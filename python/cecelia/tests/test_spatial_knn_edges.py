@@ -41,6 +41,33 @@ class TestUndirectedEdges(unittest.TestCase):
         self.assertEqual(m["nEdges"], 3)
         self.assertAlmostEqual(m["meanDegree"], 6 / 4)        # degrees 2, 2, 1, 1
         self.assertEqual(m["isolatedFrac"], 0.0)
+        # the keys the Julia QC reads by name (cellNeighbours.jl, neighbour_graph_qc.jl): one row per cell
+        self.assertEqual(m["nCells"], 4)
+        # counted undirected — what the cohort check's version gate keys on (qc_cohort.jl)
+        self.assertEqual(m["edgeCountVersion"], 2)
+
+    def test_graph_metrics_isolated_cells(self):
+        # 5 cells, one edge 0–1 stored one way: degrees 1, 1, 0, 0, 0 → mean 2/5, 3 of 5 isolated
+        import anndata as ad
+
+        a = ad.AnnData(np.zeros((5, 1), np.float32))
+        a.obsp["spatial_connectivities"] = sp.csr_matrix(([1.0], ([1], [0])), shape=(5, 5))
+        m = graph_metrics(a)
+        self.assertEqual((m["nCells"], m["nEdges"]), (5, 1))
+        self.assertAlmostEqual(m["meanDegree"], 2 / 5)
+        self.assertAlmostEqual(m["isolatedFrac"], 3 / 5)
+
+    def test_graph_metrics_empty_graph(self):
+        # no cells: no edges, and the degree summaries are 0 by definition (no cell has a degree, none
+        # is isolated) rather than a 0/0 NaN that the JSON QC handoff could not carry
+        import anndata as ad
+
+        a = ad.AnnData(np.zeros((0, 1), np.float32))
+        a.obsp["spatial_connectivities"] = sp.csr_matrix((0, 0))
+        m = graph_metrics(a)
+        self.assertEqual((m["nCells"], m["nEdges"]), (0, 0))
+        self.assertEqual(m["meanDegree"], 0.0)
+        self.assertEqual(m["isolatedFrac"], 0.0)
 
     def test_squidpy_knn_graph(self):
         # a real kNN graph: its stored entries are directed; the edge count is the brute-force set of
