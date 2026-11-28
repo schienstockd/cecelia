@@ -20,7 +20,7 @@ import { useSettingsStore } from '../../stores/settings'
 import { fetchImageAttrs } from '../../composables/useImageAttrs'
 import type { SeriesTarget } from '../../plots/types'
 import {
-  claimScopeOf, claimUnitsDefault, claimUnitsOf, findingsOf, openCount,
+  claimBlockedReason, claimScopeOf, claimUnitsDefault, claimUnitsOf, findingsOf, openCount,
   stateClaim, checkClaim, reviewClaim, type ClaimResult,
 } from '../../utils/claimApi'
 
@@ -108,7 +108,8 @@ function openEntry() {
 
 const nOpen = computed(() => openCount(result.value))
 const busy = computed(() => checking.value || !!reviewTurn.value)
-const buttonTip = computed(() => !scope.value && !props.ui.claimEntryId ? 'A claim needs a plot across a set, with a measure'
+const buttonTip = computed(() => !scope.value && !props.ui.claimEntryId
+    ? claimBlockedReason({ setUid: props.setUid, series: props.series, measure: props.measure })
   : !props.ui.claimEntryId ? 'State a claim from this plot'
   : reviewTurn.value ? 'Reviewing the claim…'
   : `“${props.ui.claimText ?? ''}” — ${nOpen.value || 'no'} open problem${nOpen.value === 1 ? '' : 's'}`)
@@ -146,7 +147,7 @@ watch(() => props.projectUid, () => { reviewTurn.value = ''; result.value = null
         <div class="cc-row cc-row-tight claim-actions">
           <button v-if="ui.claimEntryId" class="cc-btn" type="button" @click="editing = false">Cancel</button>
           <button class="cc-btn cc-btn-primary" type="button" :disabled="!draftText.trim() || !scope || checking"
-                  @click="submit">
+                  v-tooltip.top="scope ? '' : claimBlockedReason({ setUid, series, measure })" @click="submit">
             <i v-if="checking" class="pi pi-spin pi-spinner" />
             {{ checking ? 'Checking…' : ui.claimEntryId ? 'Restate' : 'Check' }}
           </button>
