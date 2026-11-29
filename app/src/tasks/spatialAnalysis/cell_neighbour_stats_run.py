@@ -42,7 +42,7 @@ def run(params):
 
     if graph_path is None or len(segments) == 0 or n_basis < 2:
         log.log("[ERROR] neighbourStats: no graph, no segments, or <2 basis populations")
-        _dump(qc_path, {"nCells": 0, "nEdges": 0, "meanDegree": 0.0, "coverage": 0.0})
+        _dump(qc_path, _empty_qc(0))
         return
 
     a, obs = spatial_utils.load_graph(graph_path)
@@ -50,7 +50,7 @@ def run(params):
         # a fixed-window graph places cells on tiles and has no cell-to-cell edges to count contacts on
         log.log(f"[ERROR] neighbourStats: graph '{graph_sfx}' is a fixed-window graph — contacts need a "
                 "cell-to-cell graph (Delaunay, kNN or radius)")
-        _dump(qc_path, {"nCells": a.n_obs, "nEdges": 0, "meanDegree": 0.0, "coverage": 0.0})
+        _dump(qc_path, _empty_qc(a.n_obs))
         return
     meta = spatial_utils.graph_meta(a)
     log.log(f">> graph '{graph_sfx}': {a.n_obs} cells, method={meta.get('method')} "
@@ -61,7 +61,7 @@ def run(params):
     if coverage == 0.0:
         log.log("[ERROR] neighbourStats: none of the selected cells are in this graph — was the graph "
                 "built over these segmentations?")
-        _dump(qc_path, {"nCells": a.n_obs, "nEdges": 0, "meanDegree": 0.0, "coverage": 0.0})
+        _dump(qc_path, _empty_qc(a.n_obs))
         return
     log.log(f">> {int((codes >= 0).sum())}/{len(codes)} graph cells in the selected populations "
             f"({coverage * 100:.1f}%)")
@@ -118,6 +118,13 @@ def run(params):
                "nSignificant": n_sig if n_perm > 0 else -1})
     _dump(qc_path, qc)
     log.log(">> neighbourStats done")
+
+
+def _empty_qc(n_cells):
+    # an early exit: no contacts counted, but by the current definition, so it carries the same
+    # edge-count marker `graph_metrics` does (the cohort check reads a missing one as the legacy count)
+    return {"nCells": n_cells, "nEdges": 0, "meanDegree": 0.0, "coverage": 0.0,
+            "edgeCountVersion": spatial_utils.EDGE_COUNT_VERSION}
 
 
 def _dump(path, obj):

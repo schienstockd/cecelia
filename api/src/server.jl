@@ -377,6 +377,7 @@ const _GET_ROUTES = Dict{String, Function}(
     "/api/viewer/pop-types" => (req, body_bytes) -> (api_viewer_pop_types(req)),
     "/api/viewer/skeletons" => (req, body_bytes) -> (api_viewer_skeletons(req)),
     "/api/viewer/spatial-graphs" => (req, body_bytes) -> (api_viewer_spatial_graphs(req)),
+    "/api/viewer/region-edges" => (req, body_bytes) -> (api_viewer_region_edges(req)),
     "/api/viewer/props" => (req, body_bytes) -> (api_viewer_props_get(req)),
     "/api/viewer/marks" => (req, body_bytes) -> (api_viewer_marks_list(req)),
     # bidir PR #8 — live plot registry read (MCP `list_open_plots`); browser populates via the two POSTs.
@@ -427,6 +428,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/config/threads/set" => (req, body_bytes) -> (api_threads_set(body_bytes)),
     "/api/tasks/custom-modules/reload" => (req, body_bytes) -> (api_custom_modules_reload(body_bytes)),
     "/api/tasks/validate" => (req, body_bytes) -> (api_task_validate(req, body_bytes)),
+    "/api/tasks/write-check" => (req, body_bytes) -> (api_task_write_check(body_bytes)),
     "/api/plugins/install" => (req, body_bytes) -> (api_plugins_install(body_bytes)),
     "/api/plugins/install-local" => (req, body_bytes) -> (api_plugins_install_local(body_bytes)),
     "/api/plugins/remove"  => (req, body_bytes) -> (api_plugins_remove(body_bytes)),

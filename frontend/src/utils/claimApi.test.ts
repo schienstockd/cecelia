@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { claimPopRef, reviewClaim, claimScopeOf, claimUnitsDefault, claimUnitsOf, defaultUnitAttr, findingsOf, openCount, parseClaimResult } from './claimApi'
+import { claimBlockedReason, claimPopRef, reviewClaim, claimScopeOf, claimUnitsDefault, claimUnitsOf, defaultUnitAttr, findingsOf, openCount, parseClaimResult } from './claimApi'
 import { reviewGroups } from './modelReview'
 
 const s = (valueName: string, pop: string) => ({ valueName, pop, popType: 'flow' })
@@ -16,6 +16,23 @@ describe('claimApi', () => {
     expect(claimScopeOf({ setUid: 'X', series: [s('B', '/qc')], measure: '' })).toBeNull()
     expect(claimScopeOf({ setUid: 'X', series: [s('B', '/qc'), s('B', '/qc'), s('T', '/qc')], measure: 'm' }))
       .toEqual({ setUid: 'X', populations: ['B/qc', 'T/qc'], measure: 'm', groupAttrs: [] })
+  })
+  // The greyed-out ✓'s tooltip names what is missing — a plot with a measure but no population must
+  // say "population", not "a measure" it already has (the run-sheet says the same).
+  it('the blocked reason names what the plot is missing, and is empty exactly when it has a scope', () => {
+    const cases = [
+      { setUid: 'X', series: [], measure: 'm' },
+      { setUid: 'X', series: [s('B', '/qc')], measure: '' },
+      { setUid: 'X', series: [], measure: '' },
+      { setUid: null, series: [s('B', '/qc')], measure: 'm' },
+      { setUid: 'X', series: [s('B', '/qc')], measure: 'm' },
+    ]
+    for (const c of cases) expect(claimBlockedReason(c) === '').toBe(claimScopeOf(c) !== null)
+    expect(claimBlockedReason(cases[0])).toMatch(/population/)
+    expect(claimBlockedReason(cases[0])).not.toMatch(/measure/)
+    expect(claimBlockedReason(cases[1])).toMatch(/measure/)
+    expect(claimBlockedReason(cases[1])).not.toMatch(/population/)
+    expect(claimBlockedReason(cases[2])).toMatch(/measure.*population/)
   })
   it('a plot compared by an attribute makes a claim between groups of images', () => {
     expect(claimScopeOf({ setUid: 'X', series: [s('B', '/qc')], measure: 'm', groupAttrs: ['Panel'] }))

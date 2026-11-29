@@ -8,7 +8,7 @@ import { COMPARE_LAYOUT_DEFAULT, COMPARE_CONTRAST_DEFAULT,
 import { parseMovieEndMode, type MovieChannelMode, type MovieEndMode } from '../utils/movies'
 import { decodeViewerBagEvent, decodeScalarPrefEvent, createEchoGuard } from '../utils/viewerBagChannel'
 import { LABEL_OPACITY, OVERLAY_Z_TOL } from '../utils/viewerLabels'
-import { SPATIAL_GRAPH_COLOUR, SPATIAL_GRAPH_WIDTH, type TrackColorMode } from '../utils/viewerOverlays'
+import { SPATIAL_GRAPH_COLOUR, SPATIAL_GRAPH_WIDTH, REGION_EDGE_COLOUR, REGION_EDGE_WIDTH, type TrackColorMode } from '../utils/viewerOverlays'
 import { debouncedSave } from '../utils/debouncedSave'
 import { fetchProfileSettings, patchProfileSettings,
          type ProfileSettingsValue } from '../utils/profileSettingsApi'
@@ -30,13 +30,14 @@ const PROFILE_KEYS = [
   'vaultOtherUsers', 'vaultOtherProjects',
   'autoRefreshOnTask', 'viewerAutoUpdate', 'preferDevChannel', 'csvIncludeAttrs',
   'importPyramidAdvisor', 'animationSyncViewer', 'viewerAutoSaveLayerProps', 'plotPickerPreviews',
+  'gestureLines',
   // Overlay preferences
   'viewerScaleBar', 'viewerTimestamp', 'viewerGrid', 'viewerGridDensity', 'viewerCursorReadout',
   'viewerLandscape', 'viewerLandscapeLabels',
   'viewerScaleBarPx', 'viewerTimestampPx',
   'viewerPointSize', 'viewerPointBorder', 'viewerTailLength', 'viewerTailWidth',
   'viewerLabelOpacity', 'viewerLabelContour', 'viewerMaskColour', 'viewerPointZTol', 'viewerTrackZTol',
-  'viewerGraphColour', 'viewerGraphWidth',
+  'viewerGraphColour', 'viewerGraphWidth', 'viewerEdgeColour', 'viewerEdgeWidth',
   // Movies + animation
   'moviesPlaybackRate', 'moviesZoom', 'moviesAutoplay', 'moviesEndMode',
   'moviesShowDetails', 'moviesChannelMode',
@@ -112,6 +113,11 @@ export const useSettingsStore = defineStore('settings', () => {
   // a plain grouped list. On by default — the sketch is what tells a new user which plot is which; a
   // user who knows the list turns it off here or with the picker's own button.
   const plotPickerPreviews = ref(_storedBool('cc.plotPickerPreviews', true))
+
+  // Whether the inline gesture lines (`.cc-gesture-line` — "Ctrl-click adds · Shift-click a range",
+  // a plot's "drag lassoes") show. On by default; a user who knows the gestures turns them off. Off
+  // puts `cc-hide-gestures` on <html>, which style.css reads — no per-component wiring.
+  const gestureLines = ref(_storedBool('cc.gestureLines', true))
 
   // Auto-refresh plots + pop lists when a task finishes successfully (the per-image task-refresh; see
   // composables/useDataRefresh). On by default; users who find plots refetching under them distracting
@@ -260,6 +266,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const viewerGraphColour = ref(localStorage.getItem('cc.viewerGraphColour') || SPATIAL_GRAPH_COLOUR)
   // and their width, in the tail width's units (image px) — `SPATIAL_GRAPH_WIDTH` until moved
   const viewerGraphWidth = ref(Number(localStorage.getItem('cc.viewerGraphWidth')) || SPATIAL_GRAPH_WIDTH)
+  // Region boundary lines (`spatialAnalysis.regionEdge`): one colour and width for every region shown
+  const viewerEdgeColour = ref(localStorage.getItem('cc.viewerEdgeColour') || REGION_EDGE_COLOUR)
+  const viewerEdgeWidth = ref(Number(localStorage.getItem('cc.viewerEdgeWidth')) || REGION_EDGE_WIDTH)
   // Where the shown mask's colours come from (`MaskColour`, `utils/maskPopTable.ts`): the per-id
   // palette, or each cell's deepest visible population — cell pops or track clusters. Seeded once from
   // the boolean *Pop colour* toggle it replaced (`cc.viewerMaskByPop`).
@@ -608,6 +617,19 @@ export const useSettingsStore = defineStore('settings', () => {
     _graphVisStore.value = { ..._graphVisStore.value, [imageUid]: { ...vis } }
     localStorage.setItem('cc.viewerGraphVisibility', JSON.stringify(_graphVisStore.value))
   }
+  // per-image region-boundary visibility (`spatialAnalysis.regionEdge`, by run name). Default ON —
+  // one outline per region, and running the task is the opt-in (as for a skeleton).
+  const _edgeVisStore = ref<Record<string, Record<string, boolean>>>(
+    JSON.parse(localStorage.getItem('cc.viewerEdgeVisibility') ?? '{}')
+  )
+  function getEdgeVisibility(imageUid: string, names: string[]): Record<string, boolean> {
+    const stored = _edgeVisStore.value[imageUid] ?? {}
+    return Object.fromEntries(names.map(s => [s, stored[s] ?? true]))
+  }
+  function setEdgeVisibility(imageUid: string, vis: Record<string, boolean>) {
+    _edgeVisStore.value = { ..._edgeVisStore.value, [imageUid]: { ...vis } }
+    localStorage.setItem('cc.viewerEdgeVisibility', JSON.stringify(_edgeVisStore.value))
+  }
   // per image: draw only the edges between cells of the populations shown (default off: every edge)
   const _graphPopsOnlyStore = ref<Record<string, boolean>>(
     JSON.parse(localStorage.getItem('cc.viewerGraphPopsOnly') ?? '{}')
@@ -918,6 +940,8 @@ export const useSettingsStore = defineStore('settings', () => {
   watch(viewerLabelContour,       v => persistPref('viewerLabelContour',       String(v)))
   watch(viewerGraphColour,        v => persistPref('viewerGraphColour',        v))
   watch(viewerGraphWidth,         v => persistPref('viewerGraphWidth',         String(v)))
+  watch(viewerEdgeColour,         v => persistPref('viewerEdgeColour',         v))
+  watch(viewerEdgeWidth,          v => persistPref('viewerEdgeWidth',          String(v)))
   watch(viewerMaskColour,         v => persistPref('viewerMaskColour',         v))
   watch(viewerPointZTol,          v => persistPref('viewerPointZTol',          String(v)))
   watch(viewerTrackZTol,          v => persistPref('viewerTrackZTol',          String(v)))
@@ -957,6 +981,10 @@ export const useSettingsStore = defineStore('settings', () => {
     applyColourScheme(s, document.documentElement)
   })
   watch(tipsOnLaunch,             v => persistPref('tipsOnLaunch',             String(v)))
+  watch(gestureLines,             v => persistPref('gestureLines',             String(v)))
+  watch(gestureLines, v => {   // immediate: the class is on before first paint; Node tests have no DOM
+    if (typeof document !== 'undefined') document.documentElement.classList.toggle('cc-hide-gestures', !v)
+  }, { immediate: true })
   watch(tipsLastShown,            v => persistPref('tipsLastShown',            v))
   watch(tipsEverShown,            v => persistPref('tipsEverShown',            String(v)))
   watch(labLogPanelOpen, open => { if (open) {          // opening clears the badge (all facets)
@@ -977,6 +1005,7 @@ export const useSettingsStore = defineStore('settings', () => {
         case 'branchVis':    _branchVisStore.value    = ev.value as Record<string, Record<string, boolean>>; break
         case 'graphVis':     _graphVisStore.value     = ev.value as Record<string, Record<string, boolean>>; break
         case 'graphPopsOnly': _graphPopsOnlyStore.value = ev.value as Record<string, boolean>; break
+        case 'edgeVis':      _edgeVisStore.value      = ev.value as Record<string, Record<string, boolean>>; break
         case 'setPrefs':     _setPrefs.value          = ev.value as Record<string, ViewerSetPrefs>; break
         case 'imageVersion': _imageVersionStore.value = ev.value as Record<string, string>; break
         case 'trackPopHidden': _trackPopHiddenStore.value = ev.value as Record<string, Record<string, string[]>>; break
@@ -1020,12 +1049,13 @@ export const useSettingsStore = defineStore('settings', () => {
     taskListAutoFollow, tasksThisProjectOnly, tasksShowHistory,
     vaultOtherUsers, vaultOtherProjects,
     autoRefreshOnTask, viewerAutoUpdate, preferDevChannel, csvIncludeAttrs,
-    importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, plotPickerPreviews,
+    importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, plotPickerPreviews, gestureLines,
     viewerScaleBar, viewerTimestamp, viewerGrid, viewerGridDensity, viewerCursorReadout,
     viewerLandscape, viewerLandscapeLabels,
     viewerScaleBarPx, viewerTimestampPx,
     viewerPointSize, viewerPointBorder, viewerTailLength, viewerTailWidth,
     viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth,
+    viewerEdgeColour, viewerEdgeWidth,
     moviesPlaybackRate, moviesZoom, moviesAutoplay, moviesEndMode,
     moviesShowDetails, moviesChannelMode,
     sidebarCollapsed, rightPanelCollapsed, viewerWindowSideCollapsed, chainPaletteCollapsed,
@@ -1137,7 +1167,7 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  return { viewProfile, colourScheme, taskListAutoFollow, tasksThisProjectOnly, tasksShowHistory, vaultOtherUsers, vaultOtherProjects, csvIncludeAttrs, plotPickerPreviews, autoRefreshOnTask, pickZMode, pickZWindow, viewerAutoUpdate, preferDevChannel, importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, viewerSteps, viewerCompress, viewerFps, viewerLoop, viewerCacheFrames, viewerVolumeLevel, viewerVolumeProjection, viewerAutoContrastPercent, viewerPlaneLevel, viewerBricksMode, viewerBrickTier, viewerCacheMB, viewerScaleBar, viewerTimestamp, viewerGrid, viewerGridDensity, viewerCursorReadout, viewerLens, viewerLensRadiusUm, viewerLandscape, viewerLandscapeLabels, viewerScaleBarPx, viewerTimestampPx, viewerPointSize, viewerPointBorder, viewerTailLength, viewerTailWidth, viewerRoiSuffix, viewerRoiStatus, viewerRoiSpotlight, viewerRoiAutoNext, getRoiChecked, setRoiChecked, viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth, moviesPlaybackRate, moviesZoom, moviesAutoplay, moviesEndMode, moviesShowDetails, moviesChannelMode, sidebarCollapsed, rightPanelCollapsed, viewerWindowSideCollapsed, chainPaletteCollapsed, plotsMaximised, viewerSelectMode, labLogPanelOpen, correctionCockpitOpen, correctionCockpitMode, correctionCockpitValueName, kiwiOpen, kiwiReasoning, kiwiModel, purgeClaudeConversations, captureAttachToKiwi, captureSendToPaired, hiddenMcpAccounts, labLogAutoContext, labLogShowNames, showImageNames, guidesShowClaude, kiwiHidden, labLogUnseen, labLogUnseenKind, labLogUnseenLevel, tipsOnLaunch, tipsLastShown, tipsEverShown, profileHydrated, hydrateFromProfile, flushProfileSettings, getLabelVisibility, setLabelVisibility, getLabelFilesHidden, setLabelFilesHidden, getTrackVisibility, setTrackVisibility, getTrackPopHidden, setTrackPopHidden, getPopEyes, getImagePopEyes, setPopEyes, getBranchVisibility, setBranchVisibility, getGraphVisibility, setGraphVisibility, getGraphPopsOnly, setGraphPopsOnly, getImageVersion, setImageVersion, getColourBy, setColourBy, getShow3D, setShow3D, getShowGatedTracks, setShowGatedTracks, getDimUntracked, setDimUntracked, getPointSize, setPointSize, getPointBorder, setPointBorder, getPopVisible, setPopVisible, getTrackColorMode, setTrackColorMode, getTrackSourceColours, setTrackSourceColour, getColourOverrides, setColourOverride, clearColourOverrides, getMovieConfig, setMovieConfig, getCropZ, setCropZ, getCropT, setCropT, getBatchMovieConfig, setBatchMovieConfig, replaceBatchMovieConfig }
+  return { viewProfile, colourScheme, taskListAutoFollow, tasksThisProjectOnly, tasksShowHistory, vaultOtherUsers, vaultOtherProjects, csvIncludeAttrs, plotPickerPreviews, gestureLines, autoRefreshOnTask, pickZMode, pickZWindow, viewerAutoUpdate, preferDevChannel, importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, viewerSteps, viewerCompress, viewerFps, viewerLoop, viewerCacheFrames, viewerVolumeLevel, viewerVolumeProjection, viewerAutoContrastPercent, viewerPlaneLevel, viewerBricksMode, viewerBrickTier, viewerCacheMB, viewerScaleBar, viewerTimestamp, viewerGrid, viewerGridDensity, viewerCursorReadout, viewerLens, viewerLensRadiusUm, viewerLandscape, viewerLandscapeLabels, viewerScaleBarPx, viewerTimestampPx, viewerPointSize, viewerPointBorder, viewerTailLength, viewerTailWidth, viewerRoiSuffix, viewerRoiStatus, viewerRoiSpotlight, viewerRoiAutoNext, getRoiChecked, setRoiChecked, viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth, viewerEdgeColour, viewerEdgeWidth, moviesPlaybackRate, moviesZoom, moviesAutoplay, moviesEndMode, moviesShowDetails, moviesChannelMode, sidebarCollapsed, rightPanelCollapsed, viewerWindowSideCollapsed, chainPaletteCollapsed, plotsMaximised, viewerSelectMode, labLogPanelOpen, correctionCockpitOpen, correctionCockpitMode, correctionCockpitValueName, kiwiOpen, kiwiReasoning, kiwiModel, purgeClaudeConversations, captureAttachToKiwi, captureSendToPaired, hiddenMcpAccounts, labLogAutoContext, labLogShowNames, showImageNames, guidesShowClaude, kiwiHidden, labLogUnseen, labLogUnseenKind, labLogUnseenLevel, tipsOnLaunch, tipsLastShown, tipsEverShown, profileHydrated, hydrateFromProfile, flushProfileSettings, getLabelVisibility, setLabelVisibility, getLabelFilesHidden, setLabelFilesHidden, getTrackVisibility, setTrackVisibility, getTrackPopHidden, setTrackPopHidden, getPopEyes, getImagePopEyes, setPopEyes, getBranchVisibility, setBranchVisibility, getGraphVisibility, setGraphVisibility, getGraphPopsOnly, setGraphPopsOnly, getEdgeVisibility, setEdgeVisibility, getImageVersion, setImageVersion, getColourBy, setColourBy, getShow3D, setShow3D, getShowGatedTracks, setShowGatedTracks, getDimUntracked, setDimUntracked, getPointSize, setPointSize, getPointBorder, setPointBorder, getPopVisible, setPopVisible, getTrackColorMode, setTrackColorMode, getTrackSourceColours, setTrackSourceColour, getColourOverrides, setColourOverride, clearColourOverrides, getMovieConfig, setMovieConfig, getCropZ, setCropZ, getCropT, setCropT, getBatchMovieConfig, setBatchMovieConfig, replaceBatchMovieConfig }
 })
 
 // Replace the live instance on hot-reload — see the note in `stores/customModules.ts`.

@@ -69,8 +69,16 @@ def undirected_edges(conn):
     return sym.row, sym.col
 
 
+# How `graph_metrics` counts edges: 1 = the upper triangle only (undercounts a directed kNN graph),
+# 2 = undirected, each pair linked in either direction once. Banked with the metrics so the cohort
+# check (`COHORT_METRIC_VERSIONS`, app/src/qc_cohort.jl) never compares counts made the two ways.
+# Bump it whenever the edge or degree definition changes.
+EDGE_COUNT_VERSION = 2
+
+
 def graph_metrics(adata):
-    """Objective graph metrics (undirected: each edge counted once, `undirected_edges`) for QC."""
+    """Objective graph metrics (undirected: each edge counted once, `undirected_edges`) for QC.
+    `edgeCountVersion` says how they were counted (`EDGE_COUNT_VERSION`)."""
     conn = adata.obsp["spatial_connectivities"]
     row, col = undirected_edges(conn)
     n = adata.n_obs
@@ -80,6 +88,7 @@ def graph_metrics(adata):
         "nEdges": int(len(row)),
         "meanDegree": float(deg.mean()) if n else 0.0,
         "isolatedFrac": float((deg == 0).sum() / n) if n else 0.0,
+        "edgeCountVersion": EDGE_COUNT_VERSION,
     }
 
 

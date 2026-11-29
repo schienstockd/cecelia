@@ -68,6 +68,48 @@ class AutoBlockSizeTest(unittest.TestCase):
         self.assertEqual(block, 20000)
         self.assertIn('unknown', why)
 
+    def test_whole_frame_reasons_are_logged_verbatim(self):
+        # These strings are the run log's `>> tiling: auto: …` line (segmentation_utils), read by
+        # the user to tell "the engine declares no cost" from "this machine cannot say what is free".
+        self.assertEqual(tb.auto_block_size(None, 900, 800, 0),
+                         (900, 'whole frame (this engine declares no tile cost)'))
+        self.assertEqual(tb.auto_block_size(self.COST, 900, 800, 0),
+                         (900, 'whole frame (free memory unknown on this machine)'))
+
+    def test_a_zero_cost_is_no_limit(self):
+        # A CPU-only engine declares vram_per_px 0 (TileCost docstring): the GPU is no limit even
+        # when its free memory is known, so a frame with RAM to spare is taken whole.
+        cpu = tb.TileCost(ram_per_px=100.0)
+        self.assertEqual(tb.auto_block_size(cpu, 1000, 1000, 0, free_ram=1000 * GB, free_vram=8 * GB),
+                         (1000, 'whole frame (1000 px fits in ram)'))
+        # ...and a 0 host cost means RAM is no limit; the GPU decides.
+        gpu = tb.TileCost(ram_per_px=0.0, vram_per_px=100.0)
+        self.assertEqual(tb.auto_block_size(gpu, 1000, 1000, 0, free_ram=1 * GB, free_vram=8 * GB),
+                         (1000, 'whole frame (1000 px fits in gpu memory)'))
+
+    def test_a_cost_below_one_byte_per_px_still_limits(self):
+        # Hand-worked: 1e6 B * 0.7 / 0.5 B = 1.4e6 px → 1183 px side → 1024 (step 256).
+        ram = tb.TileCost(ram_per_px=0.5)
+        self.assertEqual(tb.auto_block_size(ram, 20000, 20000, 0, free_ram=1e6),
+                         (1024, '1024 px tiles (limited by free ram)'))
+        # 1e6 B * 0.8 / 0.5 B = 1.6e6 px → 1264 px side → 1024.
+        vram = tb.TileCost(ram_per_px=0.0, vram_per_px=0.5)
+        block, why = tb.auto_block_size(vram, 20000, 20000, 0, free_vram=1e6)
+        self.assertEqual(block, 1024)
+        self.assertIn('limited by free gpu memory', why)
+
+    def test_overlap_comes_off_both_sides(self):
+        # Hand-worked: 2.5e6 B * 0.7 / 1 B = 1.75e6 px → 1322 px side; the tile is padded by the
+        # overlap on each side, so 1322 - 2*128 = 1066 → 1024 (with 3*128 it would be 768).
+        cost = tb.TileCost(ram_per_px=1.0)
+        self.assertEqual(tb.auto_block_size(cost, 20000, 20000, 128, free_ram=2.5e6)[0], 1024)
+
+    def test_a_frame_that_exactly_fits_is_taken_whole(self):
+        # Hand-worked: 1.0005e6/0.7 B * 0.7 / 1 B ≈ 1.0005e6 px → 1000 px side == the 1000 px frame.
+        cost = tb.TileCost(ram_per_px=1.0)
+        self.assertEqual(tb.auto_block_size(cost, 1000, 1000, 0, free_ram=1.0005e6 / 0.7),
+                         (1000, 'whole frame (1000 px fits in ram)'))
+
 
 class OverlapAndOomTest(unittest.TestCase):
 

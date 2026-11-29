@@ -17,7 +17,7 @@ stack. Per-tag notes are also on the
 
 These change results when old work is re-run:
 
-- **Neighbour stats on kNN graphs** now count edges stored one way only, which they missed (about a fifth). Re-run the graph and stats on every image of a set (#2317).
+- **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317).
 - **Region clustering (Leiden)** clusters each distinct neighbourhood mix once; small neighbourhoods used to split regions into thousands. Runs over 200 regions now fail.
 - **Track measures on z-stacks:** auto 2D/3D now judges z (it judged x), and 2D keeps x–y (it kept y–z). Re-run track measures on 3D movies.
 - **Cluster tracks** on a shape measure with few whole-number values (e.g. Euler number) now uses its per-track mean/median/…, not the share of each value. Re-run to compare.
@@ -26,6 +26,7 @@ These change results when old work is re-run:
 
 ### Added
 
+- **Claude can start runs in your session** (Cecelia plugin), in the open project, after you approve each call. Never segmentation, measuring, tracking, image changes or overwrites. Re-run Set up.
 - **Population positions — Populations on grey** (Colour): every cell in plain grey under the picked populations, instead of the density heatmap.
 - **µm sliders follow the image scale:** on fine pixels (SIM, confocal) every µm task param's slider range shrinks to fit; pick the factor by Parameters, or type any value.
 - **Add tracked cells** (a population's ⋯ menu): its tracked cells as a population to gate under; follows re-tracking.
@@ -38,10 +39,15 @@ These change results when old work is re-run:
 
 ### Changed
 
+- **Track-cluster heatmap and UMAP show the population shares the run clustered on,** not today's; the heatmap notes when gates changed since. Runs from before this read today's shares.
 - **One word for populations:** the app says *Populations* where it said *Pops* or *pop*.
 - **Summary-plot points** share one sina layout: no chevrons at thousands of points. Offset is now sina / random / none; a saved beeswarm opens as sina.
 - **Box and strip points** subsample to 500 per series by default (Points → Subsample; off draws every point). Point opacity now fades the dot outlines too.
 - **Copy gating is Tested:** a test fails if a copied gate reads the wrong marker (#2304).
+
+### Fixed
+
+- **Chain pre-flight** now warns before a run overwrites a region, cluster or HMM result of the same name, not only images and label sets.
 
 ## [0.2.13] — 2026-11-17
 

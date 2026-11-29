@@ -418,6 +418,14 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "A contact target has no cells",
         long  = "No contact columns were written for it — check that population's gate, or pick another target."),
 
+    # region edge (spatialAnalysis.regionEdge `region_edge_qc_findings`)
+    "regionEdge.no_boundary" => (
+        short = "No region edge in view",
+        long  = "The region fills the whole image, so no distance could be measured."),
+    "regionEdge.scattered" => (
+        short = "Region is scattered, not one area",
+        long  = "Most of its cells sit in small pieces; raise the radius, or use Cell contacts instead."),
+
     # neighbour graph (spatialAnalysis.cellNeighbours `_neighbours_qc_findings`): mean degree under
     # SPARSE_GRAPH_MEAN_DEGREE — composition vectors too coarse for region clustering, too few contacts
     # per cell for interaction stats. Re-judged on the graph's consumers (clustRegions, neighbourStats).
@@ -433,6 +441,10 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "cohort.mixed" => (
         short = "{metric} differs from the set",
         long  = "This image has {metric} {value}, unlike most of the set — measures aren't comparable across it. Re-run with one setting for every image."),
+    # measured by an older definition than the rest of the set (qc_cohort.jl `COHORT_METRIC_VERSIONS`)
+    "cohort.stale" => (
+        short = "Measured by an older version",
+        long  = "This image has {metric} {value}, older than the rest of the set, so its numbers can't be compared with the rest and were left out. Re-run this step on it."),
 
     # gating across a set's images (qc_gating.jl `gating_qc_findings`)
     "gating.missing_column" => (

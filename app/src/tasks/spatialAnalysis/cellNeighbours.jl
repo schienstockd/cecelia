@@ -134,7 +134,8 @@ function _run_task(::CellNeighbours, img::CciaImage, params::Dict{String,Any};
         mean_degree   = Float64(get(qc, "meanDegree", 0.0))
         write_qc(img, "spatialAnalysis.cellNeighbours", p.graphSuffix,
                  _neighbours_qc_findings(n_cells, n_edges, isolated_frac, mean_degree);
-                 metrics = Dict{String,Any}("nCells" => n_cells, "nEdges" => n_edges, "meanDegree" => mean_degree))
+                 metrics = Dict{String,Any}("nCells" => n_cells, "nEdges" => n_edges, "meanDegree" => mean_degree,
+                                            "edgeCountVersion" => _edge_count_version(qc)))
         on_log("[QC] neighbour graph: $(n_edges) edge(s) over $(n_cells) cell(s).")
     catch e
         on_log("[QC] could not compute neighbour QC: $e")
