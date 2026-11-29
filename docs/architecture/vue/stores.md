@@ -13,7 +13,7 @@ uses instead. Box also shows how many files import the store.
 flowchart LR
   subgraph BASE["base stores"]
     log["log<br/><small>48 importers</small>"]
-    project["project<br/><small>73 importers</small>"]
+    project["project<br/><small>74 importers</small>"]
     projectMeta["projectMeta<br/><small>60 importers</small>"]
     settings["settings<br/><small>63 importers</small>"]
   end
@@ -88,7 +88,7 @@ flowchart LR
 
 | Store | Importers | By group |
 |---|---|---|
-| `project` | 73 | components (flat) 22, modules 16, components/plots 9, composables 8, stores 5, components/canvas 4, utils (flat) 3, components (other) 2, tasks 2, app root 1, lib (flat) 1 |
+| `project` | 74 | components (flat) 22, modules 16, components/plots 9, composables 8, components/canvas 5, stores 5, utils (flat) 3, components (other) 2, tasks 2, app root 1, lib (flat) 1 |
 | `settings` | 63 | components (flat) 14, modules 10, components/viewerWindow 9, composables 9, stores 6, components/canvas 5, components (other) 3, tasks 3, app root 2, components/plots 1, utils (flat) 1 |
 | `projectMeta` | 60 | modules 19, components (flat) 16, stores 10, composables 5, components/canvas 3, tasks 3, components (other) 2, app root 1, utils (flat) 1 |
 | `log` | 48 | modules 16, components (flat) 13, stores 5, app root 2, components/canvas 2, composables 2, tasks 2, utils (flat) 2, utils/viewer 2, components/plots 1, lib (flat) 1 |

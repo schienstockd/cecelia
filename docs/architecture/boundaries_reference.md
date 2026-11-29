@@ -30,7 +30,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/editImages/splitTissues_run.py` | `app/src/tasks/editImages/splitTissues.jl:133`, `app/src/tasks/editImages/splitTissues.jl:97` | `channelIndices`, `imPath`, `mode`, `outputs`, `planPath` |
 | `tasks/editImages/tProject_run.py` | `app/src/tasks/editImages/tProject.jl:89` | `imOutPath`, `imPath`, `op` |
 | `tasks/editImages/zProject_run.py` | `app/src/tasks/editImages/zProject.jl:94` | `imOutPath`, `imPath`, `op` |
-| `tasks/exportImages/ome_tiff_run.py` | `app/src/tasks/exportImages/ome_tiff.jl:174` | `calibration`, `channelNames`, `channels`, `imPath`, `outPath`, `qcOutPath`, `timepoint`, `zMip` |
+| `tasks/exportImages/ome_tiff_run.py` | `app/src/tasks/exportImages/ome_tiff.jl:175` | `calibration`, `channelNames`, `channels`, `imPath`, `outPath`, `qcOutPath`, `timepoint`, `zMip` |
 | `tasks/importImages/fetch_immunemap_run.py` | `app/src/tasks/importImages/immunemapFetch.jl:54` | `destPath`, `md5`, `resultPath`, `sizeBytes`, `spacingXYZ`, `videoUid` |
 | `tasks/importImages/ims_rebuild_attrs_run.py` | `app/src/tasks/importImages/omezarr/bf2raw_run.jl:47` | `imPath` |
 | `tasks/importImages/migrate_legacy_run.py` | `app/src/tasks/importImages/migrateLegacy.jl:121` | `metaDir`, `mode`, `resultPath`, `rscript`, `sourceProjectDir`, `sourceUid`, `zeroDir` |
@@ -58,6 +58,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/spatialAnalysis/cell_contacts_mesh_run.py` | `app/src/tasks/spatialAnalysis/contactsMeshes.jl:95` | `aLabelPath`, `aLabels`, `bLabelPath`, `checkContained`, `imPath`, `maxContactDist`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath`, `targets` |
 | `tasks/spatialAnalysis/cell_neighbour_stats_run.py` | `app/src/tasks/spatialAnalysis/neighbourStats.jl:147` | `basis`, `graphPath`, `graphSuffix`, `nPermutations`, `qcOutPath`, `randomState`, `segments`, `shufflePops`, `statsPath` |
 | `tasks/spatialAnalysis/cell_neighbours_run.py` | `app/src/tasks/spatialAnalysis/cellNeighbours.jl:119` | `graphPath`, `nNeighbours`, `neighbourMethod`, `neighbourRadius`, `perTimepoint`, `physicalSizes`, `qcOutPath`, `segments`, `windowSize` |
+| `tasks/spatialAnalysis/region_edge_run.py` | `app/src/tasks/spatialAnalysis/regionEdge.jl:141` | `closeRadius`, `distCol`, `edgePath`, `fillHoles`, `imPath`, `insideCol`, `physicalSizes`, `propsPath`, `qcOutPath`, `regionLabels` |
 | `tasks/spatialAnalysis/roi_discovery_run.py` | `app/src/tasks/spatialAnalysis/roiDiscovery.jl:95` | `groupBy`, `imPath`, `labels`, `labelsPath`, `maxRois`, `mergeGap`, `minObjects`, `propsPath`, `qcOutPath`, `rankBy`, `readCols`, `reviewLabels` +4 |
 | `tasks/spatialAnalysis/spatial_pattern_run.py` | `app/src/tasks/spatialAnalysis/spatialPattern.jl:110` | `graphPath`, `graphSuffix`, `nPermutations`, `nRadii`, `outPath`, `propsPaths`, `qcOutPath`, `rMax`, `randomState`, `targets` |
 | `tasks/tracking/bayesian_tracking_run.py` | `app/src/tasks/tracking/bayesian_tracking_steps.jl:24` | — |
@@ -67,7 +68,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `utils/store_sweep.py` | `app/src/maintenance.jl:57` | `apply`, `resultPath`, `root` |
 | `writers/render_animation_run.py` | `api/src/movie_render.jl:213`, `api/src/movie_render.jl:280` +1 | `canvasH`, `canvasW`, `fps`, `labelColouring`, `labelColours`, `labelContourPx`, `labelFiles`, `labelOpacity`, `labelsPath`, `outPath`, `outPaths`, `overlaySizeUnit` +10 |
 | `writers/render_figure.py` | `app/src/figures.jl:103` | `states` |
-| `writers/stitch_movies_run.py` | `api/src/movie_rail.jl:845` | `fps`, `labels`, `layout`, `outPath`, `sources`, `titleCard` |
+| `writers/stitch_movies_run.py` | `api/src/movie_rail.jl:853` | `fps`, `labels`, `layout`, `outPath`, `sources`, `titleCard` |
 | `writers/write_categorical_obs_run.py` | `app/src/label_props.jl:1179` | — |
 
 Call sites with a computed script name (not resolved): `app/src/maintenance.jl:88`, `app/src/model/project.jl:412`, `app/src/py_runner.jl:214`
@@ -78,7 +79,7 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 
 | Area | Routes | Julia side | Vue | MCP | Python | preview | No caller |
 |---|---|---|---|---|---|---|---|
-| `/api/viewer` | 42 | `api/src/captures_api.jl`, `api/src/landscape_api.jl` +6 | 14 | 1 |  |  |  |
+| `/api/viewer` | 43 | `api/src/captures_api.jl`, `api/src/landscape_api.jl` +6 | 14 | 1 |  |  |  |
 | `/api/gating` | 30 | `api/src/gating_api.jl`, `api/src/gating_views_api.jl` | 19 | 2 | 1 |  |  |
 | `/api/images` | 24 | `api/src/image_geometry.jl`, `api/src/routes/image.jl` +4 | 18 | 2 |  |  |  |
 | `/api/kiwi` | 20 | `api/src/kiwi_api.jl`, `api/src/kiwi_profile_api.jl` +1 | 3 |  |  |  |  |
@@ -86,8 +87,8 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 | `/api/projects` | 13 | `api/src/routes/project.jl`, `api/src/server.jl` | 5 | 2 |  |  |  |
 | `/api/blackboard` | 12 | `api/src/blackboard_api.jl`, `api/src/blackboard_run_review.jl` | 1 | 1 |  |  |  |
 | `/api/chains` | 12 | `api/src/routes/chain.jl` | 3 | 2 |  |  |  |
+| `/api/tasks` | 12 | `api/src/routes.jl`, `api/src/routes/image.jl` +1 | 11 | 2 |  |  |  |
 | `/api/analysis` | 11 | `api/src/routes/chain.jl`, `api/src/routes/image.jl` | 4 | 1 |  |  |  |
-| `/api/tasks` | 11 | `api/src/routes.jl`, `api/src/routes/image.jl` +1 | 11 | 2 |  |  |  |
 | `/api/storage` | 8 | `api/src/routes.jl`, `api/src/storage_api.jl` | 1 |  |  |  |  |
 | `/api/hpc` | 7 | `api/src/hpc_api.jl` | 1 |  |  |  |  |
 | `/api/sets` | 7 | `api/src/routes.jl`, `api/src/routes/experiment_design.jl` +1 | 3 | 2 |  |  |  |
@@ -229,6 +230,7 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 | `mip_segments.wgsl` | `frontend/src/lib/webgpu/shaders/mip_segments.wgsl` | Python: `python/cecelia/utils/wgpu_host.py`; TS/Vue: `frontend/src/lib/webgpu/mipShader.ts` |
 | `overlay_quads.wgsl` | `frontend/src/lib/webgpu/shaders/overlay_quads.wgsl` | Julia: `api/src/overlay_author.jl`, `api/src/shader_constants.jl`; Python: `python/cecelia/writers/render_animation_run.py`; TS/Vue: `frontend/src/lib/webgpu/brickShader.ts`, `frontend/src/lib/webgpu/overlayPasses.ts` +3 |
 | `palettes.json` | `frontend/src/plots/palettes.json` | Julia: `api/src/gate_plot_render.jl`, `api/src/movie_render.jl` +3; TS/Vue: `frontend/src/components/AcquisitionLightPath.vue`, `frontend/src/components/LightPathSourceGlyph.vue` +6 |
+| `plugin.json` | `mcp/claude-plugin/cecelia/.claude-plugin/plugin.json` | Julia: `app/src/ai/observer_plugin.jl`; Python: `mcp/cecelia_mcp/gui_mode.py` |
 | `popTypeRegistry.json` | `frontend/src/plots/popTypeRegistry.json` | Julia: `app/src/gating/popmanager/registry.jl`; TS/Vue: `frontend/src/plots/popTypeRegistry.ts` |
 | `tools.json` | `mcp/cecelia_mcp/tools.json` | Python: `mcp/cecelia_mcp/autonomous_server.py`, `mcp/cecelia_mcp/server.py` +2; TS/Vue: `frontend/src/lib/claudeTools.ts`, `frontend/src/lib/guides/mapData.ts` |
 | `track_measures.json` | `app/src/plotDefinitions/track_measures.json` | Julia: `app/src/tasks/tracking/track_measures.jl`; TS/Vue: `frontend/src/lib/guides/taskGuides.ts` |

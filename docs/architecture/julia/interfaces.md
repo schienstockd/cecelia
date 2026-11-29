@@ -18,28 +18,28 @@ names shows nothing). How to add a task end to end: [`docs/MODULES.md`](../../MO
 
 ## `CciaTask`
 
-Defined in `app/src/tasks/task.jl:9` · 60 subtypes · 0 required, 16 with a default, 2 subtype-specific
+Defined in `app/src/tasks/task.jl:9` · 61 subtypes · 0 required, 16 with a default, 2 subtype-specific
 
 **To add a subtype** — implement the required and expected functions; override an optional one only to change its default.
 
 | Function | Kind | Implemented by |
 |---|---|---|
-| `_run_task` | **expected** — has a default, but nearly every subtype overrides it | AfCells, AfCorrect, AggregatesMeshes, BayesianTracking, BinImage, Branching, CellContacts, CellNeighbours, … (58 of 60) |
-| `_clamp_to_spec` | optional | CompositeTask (1 of 60) |
-| `_spec_path` | optional | CompositeTask (1 of 60) |
-| `_task_spec` | optional | CompositeTask (1 of 60) |
-| `live_outputs` | optional | CellposeSegment, CoastalSegment, CompositeTask (3 of 60) |
-| `manual_check` | optional | ManualGate (1 of 60) |
-| `preview_params` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, Ridges, Smooth, SplitTissues (7 of 60) |
-| `preview_py_env` | optional | CellposeSegment, CompositeTask (2 of 60) |
-| `task_output_effect` | optional | AfCorrect, BinImage, CompositeTask, CopyImage, CropImage, Denoise, DriftCorrect, DtypeConvert, … (17 of 60) |
-| `task_output_name` | optional | CompositeTask (1 of 60) |
-| `task_params_name` | optional | CompositeTask (1 of 60) |
-| `task_previewable` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, Ridges, Smooth, SplitTissues (7 of 60) |
-| `task_requires_axes` | optional | CompositeTask (1 of 60) |
-| `task_requires_scale` | optional | CompositeTask (1 of 60) |
-| `task_writes_into_key` | optional | CompositeTask (1 of 60) |
-| `validate_params` | optional | CompositeTask, SegmentCorrect, TrackCorrect, TrainFlowModel (4 of 60) |
+| `_run_task` | **expected** — has a default, but nearly every subtype overrides it | AfCells, AfCorrect, AggregatesMeshes, BayesianTracking, BinImage, Branching, CellContacts, CellNeighbours, … (59 of 61) |
+| `_clamp_to_spec` | optional | CompositeTask (1 of 61) |
+| `_spec_path` | optional | CompositeTask (1 of 61) |
+| `_task_spec` | optional | CompositeTask (1 of 61) |
+| `live_outputs` | optional | CellposeSegment, CoastalSegment, CompositeTask (3 of 61) |
+| `manual_check` | optional | ManualGate (1 of 61) |
+| `preview_params` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 61) |
+| `preview_py_env` | optional | CellposeSegment, CompositeTask (2 of 61) |
+| `task_output_effect` | optional | AfCorrect, BinImage, CompositeTask, CopyImage, CropImage, Denoise, DriftCorrect, DtypeConvert, … (17 of 61) |
+| `task_output_name` | optional | CompositeTask (1 of 61) |
+| `task_params_name` | optional | CompositeTask (1 of 61) |
+| `task_previewable` | optional | AfCorrect, CellposeSegment, CoastalSegment, CompositeTask, RegionEdge, Ridges, Smooth, SplitTissues (8 of 61) |
+| `task_requires_axes` | optional | CompositeTask (1 of 61) |
+| `task_requires_scale` | optional | CompositeTask (1 of 61) |
+| `task_writes_into_key` | optional | CompositeTask (1 of 61) |
+| `validate_params` | optional | CompositeTask, SegmentCorrect, TrackCorrect, TrainFlowModel (4 of 61) |
 
 Subtype-specific (no default; only these subtypes have one, so not part of the contract): `_staleness_changed` (SegmentStalenessReport, TrackingStalenessReport); `_staleness_fun_name` (SegmentStalenessReport, TrackingStalenessReport)
 
@@ -59,14 +59,14 @@ Subtypes by where they are defined:
 | `tasks/importImages` | ImmunemapFetch, ImportOmezarr, MeasureSignal, MigrateLegacy, RemoveImage |
 | `tasks/opticalFlow` | TrainFlowModel, TrainSupportDenoise |
 | `tasks/segment` | AfCells, Branching, CellposeSegment, CoastalSegment, ImportLabels, MeasureLabels, Ridges, SegmentCorrect, SegmentCorrectCarryOverRestore, SegmentCorrectCarryOverSnapshot |
-| `tasks/spatialAnalysis` | AggregatesMeshes, CellContacts, CellNeighbours, ContactsMeshes, DetectAggregates, NeighbourStats, ProximityProfile, RoiDiscovery, SpatialPattern |
+| `tasks/spatialAnalysis` | AggregatesMeshes, CellContacts, CellNeighbours, ContactsMeshes, DetectAggregates, NeighbourStats, ProximityProfile, RegionEdge, RoiDiscovery, SpatialPattern |
 | `tasks/task` | CompositeTask |
 | `tasks/testTasks` | IncrementalPlotTask, TestImageTask, TestSetTask |
 | `tasks/tracking` | BayesianTracking, TrackCorrect, TrackMeasures |
 
-<details><summary>37 shared operations — take any `CciaTask`, no subtype overrides them</summary>
+<details><summary>38 shared operations — take any `CciaTask`, no subtype overrides them</summary>
 
-`_apply_group_order`, `_apply_param_requires`, `_apply_param_requires_by_axes`, `_apply_spec_defaults`, `_composite_step_names`, `_composite_steps`, `_flatten_sections`, `_fun_name_from_task`, `_inject_dynamic_options!`, `_live_outputs_for`, `_needs_dynamic_options`, `_repeatable_group_keys`, `_section_keys`, `_spec_output_value_name`, `_task_pool_name`, `_with_run_target`, `effective_pool_name`, `hpc_dispatch_for`, `hpc_resources`, `hpc_task_class`, `output_registry`, `preview_env`, `preview_params_for_run`, `preview_steps_not_previewed`, `register_builtin_task!`, `register_task!`, `resolve_params_unscoped`, `resolve_run_params`, `run_task`, `run_tasks`, `task_applicability_reason`, `task_applies`, `task_citations`, `task_manual`, `task_missing_scale`, `task_runs_on_hpc`, `task_scope`
+`_apply_group_order`, `_apply_param_requires`, `_apply_param_requires_by_axes`, `_apply_spec_defaults`, `_composite_step_names`, `_composite_steps`, `_flatten_sections`, `_fun_name_from_task`, `_inject_dynamic_options!`, `_live_outputs_for`, `_needs_dynamic_options`, `_repeatable_group_keys`, `_section_keys`, `_spec_output_value_name`, `_task_pool_name`, `_will_run_params`, `_with_run_target`, `effective_pool_name`, `hpc_dispatch_for`, `hpc_resources`, `hpc_task_class`, `output_registry`, `preview_env`, `preview_params_for_run`, `preview_steps_not_previewed`, `register_builtin_task!`, `register_task!`, `resolve_params_unscoped`, `resolve_run_params`, `run_task`, `run_tasks`, `task_applicability_reason`, `task_applies`, `task_citations`, `task_manual`, `task_missing_scale`, `task_runs_on_hpc`, `task_scope`
 
 </details>
 
