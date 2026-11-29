@@ -5,6 +5,7 @@ MotionModel's validator. Cecelia used to scale G on the already-built model, whi
 `noiseProcessing` changed nothing in any run. These tests check what btrack is handed (Q, P, R),
 not the fields Cecelia wrote.
 """
+import json
 import os
 import unittest
 
@@ -13,8 +14,24 @@ from btrack import config as btrack_config
 
 from cecelia.utils.tracking_utils import BayesianTrackingUtils
 
-_CFG = os.path.join(os.path.dirname(__file__), "..", "..", "..",
-                    "app", "src", "tasks", "tracking", "cell_config.json")
+_TASKS = os.path.join(os.path.dirname(__file__), "..", "..", "..", "app", "src", "tasks", "tracking")
+_CFG = os.path.join(_TASKS, "cell_config.json")
+
+
+def _spec_default(key):
+    """The form default, from the task spec the GUI renders."""
+    with open(os.path.join(_TASKS, "bayesian_tracking.json"), encoding="utf-8") as f:
+        spec = json.load(f)
+    stack = [spec]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if node.get("key") == key and "default" in node:
+                return node["default"]
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    raise KeyError(key)
 
 
 class _Log:
@@ -42,6 +59,12 @@ class NoiseParamsTest(unittest.TestCase):
         lo = _cfg(noiseProcessing=1).motion_model.Q
         hi = _cfg(noiseProcessing=50).motion_model.Q
         self.assertFalse(np.allclose(lo, hi))
+
+    def test_default_reproduces_the_base_q_every_past_run_used(self):
+        """Before the fix every run got the base config's Q, whatever `noiseProcessing` said. The
+        default must keep reproducing it, so default runs keep their results."""
+        default = _spec_default("noiseProcessing")
+        np.testing.assert_allclose(_cfg(noiseProcessing=default).motion_model.Q, _base().Q)
 
     def test_q_is_btracks_own_q_for_the_scaled_g(self):
         g = _base().G * 50

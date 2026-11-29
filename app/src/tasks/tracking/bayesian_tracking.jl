@@ -16,7 +16,7 @@ Base.@kwdef struct BayesianTrackingParams
     accuracy::Float64            = 0.8
     probToAssign::Float64        = 0.8
     noiseInital::Int             = 300
-    noiseProcessing::Int         = 100
+    noiseProcessing::Int         = 1
     noiseMeasurements::Int       = 100
     distThresh::Float64          = 10.0
     timeThresh::Int              = 5
@@ -43,7 +43,7 @@ function parse_bayesian_tracking_params(d::AbstractDict)::BayesianTrackingParams
         accuracy             = Float64(get(d, "accuracy", 0.8)),
         probToAssign         = Float64(get(d, "probToAssign", 0.8)),
         noiseInital          = Int(get(d, "noiseInital", 300)),
-        noiseProcessing      = Int(get(d, "noiseProcessing", 100)),
+        noiseProcessing      = Int(get(d, "noiseProcessing", 1)),
         noiseMeasurements    = Int(get(d, "noiseMeasurements", 100)),
         distThresh           = Float64(get(d, "distThresh", 10.0)),
         timeThresh           = Int(get(d, "timeThresh", 5)),
