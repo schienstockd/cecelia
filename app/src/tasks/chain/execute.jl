@@ -241,8 +241,9 @@ end
 # What run.json records per node as `node_params` (types.jl → `ChainRun.node_params`): `_node_run_params`
 # (no log — the executor logs a clamp when the node runs), then `resolve_params_unscoped` (the
 # image-independent half of `resolve_run_params`: sections, group order, spec defaults) — so a reader sees
-# the values a default supplied, not only the ones somebody set. The per-image step (axis-guarded params
-# dropped) is left to each image's run log. A node whose task no longer resolves records its params as
+# the values a default supplied, not only the ones somebody set. The per-image steps (axis-guarded params
+# dropped, an omitted µm param's default at the image's scale — `um_scale.jl`) are left to each image's
+# run log, so an omitted µm key stays out of this record rather than show a ×1 value. A node whose task no longer resolves records its params as
 # stored + overrides, so the record is never empty for a step that was in the template.
 function _record_node_params(t::ChainTemplate, overrides::Dict{String,Any})::Dict{String,Any}
     out = Dict{String,Any}()
@@ -251,7 +252,7 @@ function _record_node_params(t::ChainTemplate, overrides::Dict{String,Any})::Dic
         node.after_live && (out[node.id] = _apply_overrides(node.params, node.id, overrides); continue)
         out[node.id] = try
             task = _task_from_fun_name(node.fn)
-            resolve_params_unscoped(task, _node_run_params(task, node, overrides, _ -> nothing))
+            resolve_params_unscoped(task, _node_run_params(task, node, overrides, _ -> nothing); um_scale = nothing)
         catch
             _apply_overrides(node.params, node.id, overrides)
         end

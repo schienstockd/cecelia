@@ -18,7 +18,7 @@ import type { TaskDef, ParamValues, ParamDef } from './types'
 import type { CciaImage } from '../stores/project'
 import { imageAxes, type Axis } from '../utils/taskGating'
 import { asRoleMap } from '../utils/channelRoles'
-import { isUmParam, badLength } from './umRange'
+import { isUmParam, clampLength, scaledDefault, hasUmParam } from './umRange'
 
 /** A param's saved value: its own key, else the first former key (a renamed param) holding one. */
 export function savedValueFor(p: ParamDef, saved: ParamValues): unknown {
@@ -33,16 +33,36 @@ export function savedValueFor(p: ParamDef, saved: ParamValues): unknown {
  * Section children are stored FLAT in the entry (that is what `ParamRenderer.addGroupEntry` writes), so
  * they are read flat here too.
  */
-function buildGroupEntry(params: TaskDef['params'][number]['params'], saved: ParamValues): ParamValues {
+function buildGroupEntry(params: TaskDef['params'][number]['params'], saved: ParamValues,
+                         fill: DefaultFill, path: string): ParamValues {
   const out: ParamValues = {}
   for (const p of params ?? []) {
-    if (p.type === 'section') {
-      for (const sp of p.params ?? []) out[sp.key] = clampToSpec(sp, savedValueFor(sp, saved) ?? sp.default ?? null)
-    } else {
-      out[p.key] = clampToSpec(p, savedValueFor(p, saved) ?? p.default ?? null)
+    for (const leaf of p.type === 'section' ? (p.params ?? []) : [p]) {
+      out[leaf.key] = clampToSpec(leaf, savedValueFor(leaf, saved) ?? fill.fromSpec(leaf, leaf.default, `${path}.${leaf.key}`))
     }
   }
   return out
+}
+
+/**
+ * How `buildParamValues` fills a param nothing was saved for: the spec default, a `unit` param's
+ * scaled to the image (`scaledDefault`), and — when `defaulted` is passed — a note of each µm value
+ * it filled, by path (`key`, or `group.entry.key`), so the form can move exactly those, and nothing
+ * the user or a saved run set, when the µm factor changes (`rescaleUmDefaults`).
+ */
+interface DefaultFill { fromSpec(p: ParamDef, v: unknown, path: string): unknown }
+/** path → the µm value the form filled and the spec value (×1) it was scaled from. */
+export type UmDefaulted = Map<string, { value: number; base: number }>
+function defaultFill(umScale: number, defaulted?: UmDefaulted): DefaultFill {
+  return {
+    fromSpec(p, v, path) {
+      const out = scaledDefault(p, v, umScale) ?? null
+      if (defaulted && isUmParam(p) && typeof out === 'number' && typeof v === 'number') {
+        defaulted.set(path, { value: out, base: v })
+      }
+      return out
+    },
+  }
 }
 
 /**
@@ -58,7 +78,7 @@ export function clampToSpec(p: ParamDef, v: unknown): unknown {
   if ((p.type !== 'int' && p.type !== 'float') || typeof v !== 'number' || !Number.isFinite(v)) return v
   // A length/area's spec range is a slider span scaled to the image, not a bound (`umRange.ts`); the
   // server checks only its sign — mirror `_clamp_to_range` (validate.jl).
-  if (isUmParam(p)) return badLength(p, v) ? Math.max(p.min ?? 0, 0) : v
+  if (isUmParam(p)) return clampLength(p, v)
   if (p.min !== undefined && v < p.min) return p.min
   if (p.max !== undefined && v > p.max) return p.max
   return v
@@ -130,7 +150,9 @@ export function groupOrderKeysFor(def: TaskDef): string[] {
  * weren't remembered". Same reconciliation as the top level: known keys survive, new sub-params get
  * their defaults, sub-params that no longer exist drop out.
  */
-export function buildParamValues(def: TaskDef, saved: ParamValues): ParamValues {
+export function buildParamValues(def: TaskDef, saved: ParamValues, umScale = 1,
+                                 defaulted?: UmDefaulted): ParamValues {
+  const fill = defaultFill(umScale, defaulted)
   const vals: ParamValues = {}
   for (const p of def.params) {
     if (p.type === 'section') {
@@ -138,18 +160,23 @@ export function buildParamValues(def: TaskDef, saved: ParamValues): ParamValues 
       const sectionVals: ParamValues = {}
       for (const sp of p.params ?? []) {
         sectionVals[sp.key] = clampToSpec(sp, savedValueFor(sp, savedSection) ?? savedValueFor(sp, saved)
-                                              ?? sp.default ?? null)
+                                              ?? fill.fromSpec(sp, sp.default, sp.key))
       }
       vals[p.key] = sectionVals
     } else if (p.type === 'group') {
-      const savedGroup = ((savedValueFor(p, saved) ?? p.default ?? {}) as Record<string, unknown>)
+      const stored = savedValueFor(p, saved)
+      const savedGroup = ((stored ?? p.default ?? {}) as Record<string, unknown>)
       const groupVals: Record<string, ParamValues> = {}
       for (const [entryKey, entry] of Object.entries(savedGroup)) {
-        groupVals[entryKey] = buildGroupEntry(p.params, (entry ?? {}) as ParamValues)
+        // the spec's own default entries are defaults too: their µm values scale like a leaf's
+        const e = stored === undefined
+          ? specEntryDefaults(p, (entry ?? {}) as ParamValues, fill, `${p.key}.${entryKey}`)
+          : (entry ?? {}) as ParamValues
+        groupVals[entryKey] = buildGroupEntry(p.params, e, fill, `${p.key}.${entryKey}`)
       }
       vals[p.key] = groupVals
     } else {
-      vals[p.key] = clampToSpec(p, savedValueFor(p, saved) ?? p.default ?? null)
+      vals[p.key] = clampToSpec(p, savedValueFor(p, saved) ?? fill.fromSpec(p, p.default, p.key))
     }
   }
   // The order chips' sibling keys, which no walk of `def.params` can see. Absent stays absent — an
@@ -179,10 +206,152 @@ export function buildParamValues(def: TaskDef, saved: ParamValues): ParamValues 
  */
 export function resolveInitialParams(
   def: TaskDef, draft: ParamValues | undefined, saved: ParamValues | null,
+  umScale = 1, defaulted?: UmDefaulted,
 ): ParamValues | null {
-  if (draft) return buildParamValues(def, draft)
+  if (draft) return buildParamValues(def, draft, umScale, defaulted)
   if (saved === null) return null
-  return buildParamValues(def, saved)
+  return buildParamValues(def, saved, umScale, defaulted)
+}
+
+/** Does `p`'s default depend on the image — a `unit` param, or a group holding one? The Julia twin is
+ *  `_scales_with_image` (tasks/task/um_scale.jl). */
+export function scalesWithImage(p: ParamDef): boolean {
+  return isUmParam(p) || (p.type === 'group' && hasUmParam(p.params))
+}
+
+/** `p`'s spec default at `umScale` — a leaf through `scaledDefault`, a group's default entries with
+ *  their µm values scaled. What the form shows for a param with no value (a chain node's µm param). */
+export function scaledParamDefault(p: ParamDef, umScale: number): unknown {
+  if (p.type === 'group' && p.default && typeof p.default === 'object') {
+    const fill = defaultFill(umScale)
+    return Object.fromEntries(Object.entries(p.default as Record<string, ParamValues>).map(
+      ([k, e]) => [k, specEntryDefaults(p, e ?? {}, fill, '')]))
+  }
+  return scaledDefault(p, p.default, umScale)
+}
+
+/**
+ * A group value as a chain node stores it after an edit. One rule per µm value: a value the node
+ * already stored is the user's and stays, whatever it equals; any other value that is still what an
+ * entry under its key starts with (`newEntryDefaults` at the editor's factor — the spec's default
+ * entry, an `entryDefaults` seed, or the leaf's default) is left out, and the server fills it per
+ * image from the same rule (`_fill_entry_um_defaults`). An edit of an entry's model, an added pass and
+ * a duplicate alike then run every length at the image's own scale, never the editor's.
+ */
+export function withoutEntryUmDefaults(p: ParamDef, group: unknown, umScale: number, stored: unknown): unknown {
+  if (p.type !== 'group' || !group || typeof group !== 'object') return group
+  const leaves = (p.params ?? []).flatMap(sp => sp.type === 'section' ? (sp.params ?? []) : [sp]).filter(isUmParam)
+  if (!leaves.length) return group
+  const before = stored && typeof stored === 'object' ? stored as Record<string, ParamValues> : {}
+  const first = Object.values((scaledParamDefault(p, umScale) ?? {}) as Record<string, ParamValues>)[0] ?? {}
+  return Object.fromEntries(Object.entries(group as Record<string, ParamValues>).map(([k, e]) => {
+    if (!e) return [k, e]
+    // what an entry under this key starts with (key "0": the spec's default entry) — by KEY, as the
+    // server fills it, so a reorder or a removed pass cannot hand a dropped value another pass's seed
+    const pos = Math.max(0, Number.parseInt(k, 10) || 0)
+    const start = pos === 0 ? { ...newEntryDefaults(p, 0, undefined, umScale), ...first }
+                            : newEntryDefaults(p, pos, undefined, umScale)
+    const out: ParamValues = { ...e }
+    for (const l of leaves) {
+      if (before[k]?.[l.key] !== undefined) continue
+      if (out[l.key] !== undefined && out[l.key] === start[l.key]) delete out[l.key]
+    }
+    return [k, out]
+  }))
+}
+
+/**
+ * The top-level defaults a new chain node stores. A param whose default depends on the image
+ * (`scalesWithImage`) is left out, as `section` children already are: the server fills it per image
+ * at that image's µm factor (`_apply_spec_defaults`), so one node never mixes a ×1 radius with a
+ * SIM-scaled threshold, and a node built with SIM images selected does not carry 1 µm into a 2P run.
+ */
+export function topLevelDefaults(def: TaskDef): ParamValues {
+  const out: ParamValues = {}
+  for (const p of def.params) {
+    if (p.default !== undefined && !scalesWithImage(p)) out[p.key] = p.default as ParamValues[string]
+  }
+  return out
+}
+
+/** A spec-authored group entry (`default` or `entryDefaults`) with its µm values scaled — they are
+ *  spec defaults like a leaf's. Keys the group does not declare pass through. */
+function specEntryDefaults(group: ParamDef, entry: ParamValues, fill: DefaultFill, path: string): ParamValues {
+  const out: ParamValues = { ...entry }
+  for (const p of group.params ?? []) {
+    for (const leaf of p.type === 'section' ? (p.params ?? []) : [p]) {
+      if (out[leaf.key] !== undefined) out[leaf.key] = fill.fromSpec(leaf, out[leaf.key], `${path}.${leaf.key}`) as ParamValues[string]
+    }
+  }
+  return out
+}
+
+/**
+ * The form's values as a draft stores them: without the µm values that are still the default the form
+ * filled (`defaulted`). A draft is restored as SAVED values, so keeping those would freeze a SIM-scaled
+ * default (cell diameter 1 µm) for a later 2P selection under the same draft key; left out, the
+ * restore fills them again at the factor of that moment.
+ */
+export function draftValues(def: TaskDef, vals: ParamValues, defaulted: UmDefaulted): ParamValues {
+  const out: ParamValues = { ...vals }
+  for (const [path, { value }] of defaulted) {
+    const [k0, ek, lk] = path.split('.')
+    if (ek === undefined) {
+      const sec = def.params.find(s => s.type === 'section' && (s.params ?? []).some(sp => sp.key === k0))
+      if (!sec) { if (out[k0] === value) delete out[k0]; continue }
+      const bag = out[sec.key] as ParamValues | undefined
+      if (bag?.[k0] === value) { const b = { ...bag }; delete b[k0]; out[sec.key] = b }
+    } else {
+      const group = out[k0] as Record<string, ParamValues> | undefined
+      const e = group?.[ek]
+      if (e?.[lk] === value) { const b = { ...e }; delete b[lk]; out[k0] = { ...group, [ek]: b } }
+    }
+  }
+  return out
+}
+
+/**
+ * Move the µm values the form filled from defaults (`defaulted`, from `buildParamValues`) to their
+ * default at the new factor — what the form does when the selection or the *µm ×* pick changes. A
+ * value the user has since changed no longer equals what was filled, and stays; so does everything
+ * that came from a saved run or a draft, which was never in `defaulted`. Returns the new values, or
+ * null when nothing moved; `defaulted` is updated to the new values.
+ */
+export function rescaleUmDefaults(def: TaskDef, vals: ParamValues, defaulted: UmDefaulted,
+                                  umScale: number): ParamValues | null {
+  const leavesOf = (ps: ParamDef[] | undefined) =>
+    (ps ?? []).flatMap(p => p.type === 'section' ? (p.params ?? []) : [p])
+  const out: ParamValues = { ...vals }
+  let moved = false
+  for (const [path, { value, base }] of [...defaulted]) {
+    const [k0, ek, lk] = path.split('.')
+    // where the value lives: top level, its section's bag, or a group entry
+    let p: ParamDef | undefined
+    let bag: ParamValues | undefined
+    let commit: (b: ParamValues) => void = () => {}
+    if (ek === undefined) {
+      const sec = def.params.find(s => s.type === 'section' && (s.params ?? []).some(sp => sp.key === k0))
+      p = leavesOf(def.params).find(x => x.key === k0)
+      bag = sec ? out[sec.key] as ParamValues | undefined : out
+      if (sec) commit = b => { out[sec.key] = b }
+      else commit = b => { Object.assign(out, b) }
+    } else {
+      const g = def.params.find(x => x.key === k0 && x.type === 'group')
+      const group = out[k0] as Record<string, ParamValues> | undefined
+      p = leavesOf(g?.params).find(x => x.key === lk)
+      bag = group?.[ek]
+      commit = b => { out[k0] = { ...(out[k0] as Record<string, ParamValues>), [ek]: b } }
+    }
+    const key = lk ?? k0
+    // gone, or the user has changed it since: it is theirs now
+    if (!p || !bag || bag[key] !== value) { defaulted.delete(path); continue }
+    const next = scaledDefault(p, base, umScale)
+    if (typeof next !== 'number' || next === value) continue
+    commit({ ...bag, [key]: next })
+    defaulted.set(path, { value: next, base })
+    moved = true
+  }
+  return moved ? out : null
 }
 
 
@@ -742,13 +911,15 @@ export function autoValueName(current: unknown, specDefault: unknown, available:
  * the second than like the first.
  */
 export function newEntryDefaults(param: ParamDef, position: number,
-                                 base?: ParamValues): ParamValues {
+                                 base?: ParamValues, umScale = 1): ParamValues {
+  const leafOf = (k: string) => (param.params ?? []).flatMap(p => p.type === 'section' ? (p.params ?? []) : [p])
+    .find(p => p.key === k)
   const declared: ParamValues = {}
   for (const p of param.params ?? []) {
     // Section sub-params are stored FLAT in the entry dict, so they are collected, not nested.
     const leaves = p.type === 'section' ? (p.params ?? []) : [p]
     for (const leaf of leaves) {
-      if (leaf.default !== undefined) declared[leaf.key] = leaf.default as ParamValues[string]
+      if (leaf.default !== undefined) declared[leaf.key] = scaledDefault(leaf, leaf.default, umScale) as ParamValues[string]
     }
   }
   const out: ParamValues = { ...declared }
@@ -772,7 +943,8 @@ export function newEntryDefaults(param: ParamDef, position: number,
     // exists, which would then be forwarded to the runner as an unknown key.
     if (seed) {
       for (const [k, v] of Object.entries(seed)) {
-        if (k in declared) out[k] = v as ParamValues[string]
+        // a spec value, so a µm one scales like the declared default
+        if (k in declared) out[k] = scaledDefault(leafOf(k)!, v, umScale) as ParamValues[string]
       }
     }
   }

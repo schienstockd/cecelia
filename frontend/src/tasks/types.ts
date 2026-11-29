@@ -33,8 +33,13 @@ export interface ParamDef {
   max?: number
   step?: number
   // A length (`um`) or area (`um2`): the slider range scales with the selected images' pixel size and
-  // a typed value outside it is allowed (`tasks/umRange.ts`; server checks sign only)
+  // a typed value outside it is allowed (`tasks/umRange.ts`; server checks sign only). Its default
+  // scales with the slider (`scaledDefault`)
   unit?: 'um' | 'um2'
+  // A `unit` param's limits the TOOL enforces whatever the image (btrack: join distance ≥ 1 µm), which
+  // scaling never crosses — slider, scaled default and the server check all hold them
+  hardMin?: number
+  hardMax?: number
   default?: unknown
   // select / valueNameSelection
   // `help` is per-OPTION guidance — "when would I pick this one" — shown under the select once that

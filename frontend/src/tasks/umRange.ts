@@ -29,8 +29,17 @@ export function isUmParam(p: Pick<ParamDef, 'unit' | 'type'>): boolean {
 
 /** Is `v` a value a length param refuses? Only the sign is a bound: < 0, or ≤ 0 when the spec's floor
  *  is above 0 (there 0 means nothing, not "off"). The one frontend copy of `_validate_range`'s rule. */
-export function badLength(p: Pick<ParamDef, 'min'>, v: number): boolean {
+export function badLength(p: Pick<ParamDef, 'min' | 'hardMin' | 'hardMax'>, v: number): boolean {
+  if (p.hardMin !== undefined && v < p.hardMin) return true
+  if (p.hardMax !== undefined && v > p.hardMax) return true
   return (p.min ?? 0) > 0 ? v <= 0 : v < 0
+}
+
+/** The nearest value `badLength` accepts — `_clamp_to_range` (validate.jl) for a length. */
+export function clampLength(p: Pick<ParamDef, 'min' | 'hardMin' | 'hardMax'>, v: number): number {
+  if (p.hardMin !== undefined && v < p.hardMin) return p.hardMin
+  if (p.hardMax !== undefined && v > p.hardMax) return p.hardMax
+  return badLength(p, v) ? Math.max(p.min ?? 0, 0) : v
 }
 
 /** The finest calibrated pixel size across the images (µm/px), and how many images carry one.
@@ -69,7 +78,7 @@ export interface SliderRange { min: number; max: number; step: number }
 /** The slider range for a param at `scale`: the spec's own range for a param without a unit (or at
  *  ×1); otherwise min/max × scale (× scale² for an area) and the step rounded to a 1-2-5 value. An int
  *  param keeps whole-number positions. */
-export function umSliderRange(p: Pick<ParamDef, 'unit' | 'type' | 'min' | 'max' | 'step'>,
+export function umSliderRange(p: Pick<ParamDef, 'unit' | 'type' | 'min' | 'max' | 'step' | 'hardMin' | 'hardMax'>,
                               scale: number): SliderRange {
   const base: SliderRange = {
     min: p.min ?? 0,
@@ -78,13 +87,40 @@ export function umSliderRange(p: Pick<ParamDef, 'unit' | 'type' | 'min' | 'max' 
   }
   if (!isUmParam(p) || scale === 1 || !(scale > 0)) return base
   const k = p.unit === 'um2' ? scale * scale : scale
-  // the 1-2-5 at or above; the input trimmed first, or 0.1² = 0.010000000000000002 rounds up to 0.02
-  let step = +niceStep(+(base.step * k).toPrecision(9)).toPrecision(6)
-  if (p.type === 'int') step = Math.max(1, Math.round(step))
-  const min = p.type === 'int' ? Math.floor(base.min * k) : onStep(base.min * k, step)
+  const step = scaledStep(p, k)
+  let min = p.type === 'int' ? Math.floor(base.min * k) : onStep(base.min * k, step)
   let max = p.type === 'int' ? Math.ceil(base.max * k) : onStep(base.max * k, step)
+  // the tool's own limits hold at any scale (`hardMin` / `hardMax`)
+  if (p.hardMin !== undefined) min = Math.max(min, p.hardMin)
+  if (p.hardMax !== undefined) max = Math.min(max, p.hardMax)
   if (max <= min) max = min + step
   return { min, max, step }
+}
+
+/** The slider step at factor `k` (already squared for an area): the 1-2-5 at or above the spec step
+ *  × k; the input trimmed first, or 0.1² = 0.010000000000000002 rounds up to 0.02. */
+function scaledStep(p: Pick<ParamDef, 'type' | 'step'>, k: number): number {
+  const step = +niceStep(+((p.step ?? (p.type === 'int' ? 1 : 0.01)) * k).toPrecision(9)).toPrecision(6)
+  return p.type === 'int' ? Math.max(1, Math.round(step)) : step
+}
+
+/**
+ * A param's default at `scale` — the value a form or a headless run fills in when nothing was set.
+ * A `unit` param's spec default was tuned at ×1 like its range, so it scales with it: × scale (× scale²
+ * for an area), on the scaled slider step, never rounded to 0 from a positive default, inside
+ * `hardMin`/`hardMax`. Anything else is the spec default unchanged. Cellpose diameter 10 µm on SIM
+ * (×0.1) → 1 µm. The Julia twin is `_scaled_default` (tasks/task/um_scale.jl); both are pinned to
+ * `app/test/fixtures/um_scaled_defaults.json`.
+ */
+export function scaledDefault(p: Pick<ParamDef, 'unit' | 'type' | 'step' | 'min' | 'hardMin' | 'hardMax'>,
+                              v: unknown, scale: number): unknown {
+  if (!isUmParam(p) || typeof v !== 'number' || !Number.isFinite(v) || scale === 1 || !(scale > 0)) return v
+  const k = p.unit === 'um2' ? scale * scale : scale
+  const step = scaledStep(p, k)
+  const raw = v * k
+  let out = p.type === 'int' ? Math.round(raw) : onStep(raw, step)
+  if (raw > 0 && out <= 0) out = p.type === 'int' ? 1 : step
+  return clampLength(p, out)
 }
 
 /** "×0.1" — the factor as the form shows it. */

@@ -88,7 +88,7 @@
       "max": 1,
       "step": 0.01,
       "default": 0.8,
-      "tip": "Motion-model accuracy (scaled internally)"
+      "tip": "Match window around each predicted position: 0.8 = ±8 µm, at most 1"
     },
     {
       "key": "probToAssign",
@@ -142,6 +142,7 @@
           "unit": "um",
           "type": "float",
           "min": 1,
+          "hardMin": 1,
           "max": 50,
           "step": 0.2,
           "default": 10,
@@ -169,13 +170,14 @@
         },
         {
           "key": "lambdaLink",
-          "label": "Lambda link",
-          "type": "int",
+          "label": "Lambda link (µm)",
+          "unit": "um",
+          "type": "float",
           "min": 1,
           "max": 20,
-          "step": 1,
+          "step": 0.5,
           "default": 5,
-          "tip": "Hypothesis-model link-events rate"
+          "tip": "Join distance over which a link's score falls off"
         },
         {
           "key": "lambdaBranch",
@@ -199,13 +201,14 @@
         },
         {
           "key": "lambdaDist",
-          "label": "Lambda dist",
+          "label": "Lambda dist (µm)",
+          "unit": "um",
           "type": "float",
           "min": 1,
           "max": 50,
           "step": 0.2,
           "default": 5,
-          "tip": "Hypothesis-model distance factor"
+          "tip": "Distance from the edge over which a start or end becomes unlikely"
         },
         {
           "key": "thetaTime",

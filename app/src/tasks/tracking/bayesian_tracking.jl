@@ -21,7 +21,7 @@ Base.@kwdef struct BayesianTrackingParams
     distThresh::Float64          = 10.0
     timeThresh::Int              = 5
     segmentationMissRate::Float64 = 0.1
-    lambdaLink::Int              = 5
+    lambdaLink::Float64          = 5.0   # µm: scales with the image (spec `unit`)
     lambdaBranch::Int            = 50
     lambdaTime::Int              = 5
     lambdaDist::Float64          = 5.0
@@ -48,7 +48,7 @@ function parse_bayesian_tracking_params(d::AbstractDict)::BayesianTrackingParams
         distThresh           = Float64(get(d, "distThresh", 10.0)),
         timeThresh           = Int(get(d, "timeThresh", 5)),
         segmentationMissRate = Float64(get(d, "segmentationMissRate", 0.1)),
-        lambdaLink           = Int(get(d, "lambdaLink", 5)),
+        lambdaLink           = Float64(get(d, "lambdaLink", 5)),
         lambdaBranch         = Int(get(d, "lambdaBranch", 50)),
         lambdaTime           = Int(get(d, "lambdaTime", 5)),
         lambdaDist           = Float64(get(d, "lambdaDist", 5.0)),

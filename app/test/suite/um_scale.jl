@@ -1,0 +1,114 @@
+# µm param defaults scale with the image (tasks/task/um_scale.jl) — the server half of the form's
+# `scaledDefault`; both pinned to the one table in app/test/golden/um_scaled_defaults.json.
+using JSON3
+
+const _UM_GOLDEN = JSON3.read(read(joinpath(pathof(Cecelia) |> dirname, "..", "test", "golden",
+                                            "um_scaled_defaults.json"), String))
+_um_dict(o) = Dict{String,Any}(String(k) => (v isa JSON3.Object ? _um_dict(v) : v) for (k, v) in o)
+function _um_img(px; unit = "micrometer")
+    img = CciaImage(; uid = "UM$(rand(1000:9999))", name = "um", dir = "")
+    px === nothing || merge!(img.meta, Dict{String,Any}("PhysicalSizeX" => px, "PhysicalSizeY" => px,
+                                                        "PhysicalSizeUnit" => unit))
+    img
+end
+
+@testset "µm factor and scaled default — shared golden table" begin
+    for c in _UM_GOLDEN.autoScale
+        @test Cecelia.um_auto_scale(c.px) == Float64(c.scale)
+    end
+    for c in _UM_GOLDEN.defaults
+        got = Cecelia._scaled_default(_um_dict(c.param), c.value, Float64(c.scale))
+        @test isapprox(got, c.expect; atol = 1e-12) || (@info "scaled default" c.why got; false)
+    end
+    # the slider step: the 1-2-5 at or above spec step × factor (umRange.ts `niceStep`), whole on an int
+    @test Cecelia._nice_step(1.0) == 1.0 && Cecelia._nice_step(0.1) == 0.1 && Cecelia._nice_step(3.0) == 5.0
+    @test Cecelia._scaled_step(Dict{String,Any}("type" => "int", "step" => 10), 0.5) == 5.0
+    @test Cecelia._scaled_step(Dict{String,Any}("type" => "int", "step" => 1), 0.1) == 1.0
+    # the image read: a zero or negative pixel size is no calibration
+    @test Cecelia.img_pixel_size_um(_um_img(0)) === nothing
+    @test Cecelia.img_pixel_size_um(_um_img(-0.1)) === nothing
+    # the image read: nm converted, uncalibrated → ×1, a batch takes its finest image
+    @test Cecelia.um_auto_scale(_um_img(41; unit = "nm")) == 0.1
+    @test Cecelia.um_auto_scale(_um_img(nothing)) == 1.0
+    @test Cecelia.um_auto_scale([_um_img(0.33), _um_img(0.041)]) == 0.1
+end
+
+@testset "a headless run fills µm defaults at the image's scale, never a value it was given" begin
+    task = Cecelia.BayesianTracking()
+    sim  = Cecelia.resolve_run_params(task, Dict{String,Any}("valueName" => "default"), _um_img(0.041))
+    twoP = Cecelia.resolve_run_params(task, Dict{String,Any}("valueName" => "default"), _um_img(0.33))
+    # btrack's lengths, SIM ×0.1 vs 2P ×1 (spec defaults: 20, 10, 5, 5, 5)
+    @test sim["maxSearchRadius"] == 2.0  && twoP["maxSearchRadius"] == 20
+    @test sim["distThresh"] == 1.0       && twoP["distThresh"] == 10
+    @test sim["lambdaLink"] == 0.5       && twoP["lambdaLink"] == 5
+    @test sim["lambdaDist"] == 0.5       && twoP["lambdaDist"] == 5
+    @test sim["thetaDist"] == 0.5        && twoP["thetaDist"] == 5
+    @test sim["maxLost"] == twoP["maxLost"] == 3              # not a length
+    # btrack's motion model is not scaled: `accuracy` alone at 0.08 splits tracks (result-75b11829)
+    @test sim["accuracy"] == twoP["accuracy"] == 0.8
+    # a value the caller (a saved run, a chain node) set is never rescaled
+    mine = Cecelia.resolve_run_params(task, Dict{String,Any}("valueName" => "default", "distThresh" => 10,
+                                                             "advanced" => Dict{String,Any}("lambdaLink" => 7)),
+                                      _um_img(0.041))
+    @test mine["distThresh"] == 10 && mine["lambdaLink"] == 7
+    @test mine["lambdaDist"] == 0.5
+    # the scaled defaults pass the spec
+    @test (validate_params(task, sim); true)
+
+    # a group's default entries scale too: cellpose's diameter 10 µm → 1 µm on SIM
+    seg = Cecelia.resolve_run_params(Cecelia.CellposeSegment(), Dict{String,Any}(), _um_img(0.041))
+    @test seg["models"]["0"]["cellDiameter"] == 1.0
+    @test seg["models"]["0"]["normalise"] == 99.9          # not a length
+end
+
+@testset "hardMin / hardMax hold on a length param" begin
+    p = Dict{String,Any}("key" => "distThresh", "type" => "float", "unit" => "um", "min" => 1, "hardMin" => 1)
+    @test_throws ParamValidationError Cecelia._validate_range("distThresh", 0.5, p)
+    @test Cecelia._clamp_to_range(0.5, p) == 1
+    q = Dict{String,Any}("key" => "cappedUm", "type" => "float", "unit" => "um", "min" => 0.01, "hardMax" => 1)
+    @test_throws ParamValidationError Cecelia._validate_range("cappedUm", 2.0, q)
+    @test Cecelia._clamp_to_range(2.0, q) == 1
+    @test Cecelia._validate_range("cappedUm", 0.5, q) === nothing
+end
+
+@testset "a chain's node record leaves an omitted µm default to each image's run" begin
+    rec = Cecelia.resolve_params_unscoped(Cecelia.BayesianTracking(), Dict{String,Any}("distThresh" => 3);
+                                          um_scale = nothing)
+    @test !haskey(rec, "lambdaLink") && !haskey(rec, "maxSearchRadius")   # image-dependent: not stated
+    @test rec["distThresh"] == 3 && rec["maxLost"] == 3                    # set, and not a length
+    @test !haskey(Cecelia.resolve_params_unscoped(Cecelia.CellposeSegment(), Dict{String,Any}();
+                                                  um_scale = nothing), "models")
+end
+
+@testset "a stored group entry missing a µm sub-param gets it at the image's scale" begin
+    # a chain node's cellpose entry with the diameter left to the server (result-91916486)
+    p = Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("model" => "cyto3")),
+                         "valueName" => "default")
+    sim  = Cecelia.resolve_run_params(Cecelia.CellposeSegment(), p, _um_img(0.041))
+    twoP = Cecelia.resolve_run_params(Cecelia.CellposeSegment(), p, _um_img(0.33))
+    @test sim["models"]["0"]["cellDiameter"] == 1.0 && twoP["models"]["0"]["cellDiameter"] == 10
+    @test sim["models"]["0"]["model"] == "cyto3"
+    set = Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("cellDiameter" => 7)))
+    @test Cecelia.resolve_run_params(Cecelia.CellposeSegment(), set, _um_img(0.041))["models"]["0"]["cellDiameter"] == 7
+end
+
+@testset "filling µm defaults never mutates the caller's params" begin
+    entry = Dict{String,Any}("model" => "cyto3")
+    p = Dict{String,Any}("models" => Dict{String,Any}("0" => entry))
+    got = Cecelia._apply_group_um_defaults(Cecelia.CellposeSegment(), p; um_scale = 0.1)
+    @test got["models"]["0"]["cellDiameter"] == 1.0
+    @test !haskey(entry, "cellDiameter") && p["models"]["0"] === entry
+    @test Cecelia._apply_spec_defaults(Cecelia.CellposeSegment(), p; um_scale = 0.1) !== p
+end
+
+@testset "a later pass left to the server starts from its position's seed, at the image's scale" begin
+    # coastal's second pass seeds seedSize 2.65 (`entryDefaults[1]`); a chain node stored neither pass's
+    # lengths (result-804cc41f)
+    grp = Dict{String,Any}("0" => Dict{String,Any}("model" => "a"), "1" => Dict{String,Any}("model" => "a"))
+    p = Dict{String,Any}("models" => grp)
+    sim  = Cecelia.resolve_run_params(Cecelia.CoastalSegment(), p, _um_img(0.041))["models"]
+    twoP = Cecelia.resolve_run_params(Cecelia.CoastalSegment(), p, _um_img(0.33))["models"]
+    @test twoP["1"]["seedSize"] == 2.65 && twoP["0"]["seedSize"] == 4.0
+    @test sim["1"]["seedSize"] == 0.25 && sim["0"]["seedSize"] == 0.4      # 0.265 on the 0.05 step
+    @test twoP["1"]["mergeMaxDistance"] == 0.5 && sim["1"]["mergeMaxDistance"] == 0.05
+end
