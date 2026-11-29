@@ -55,6 +55,14 @@ export function claimScopeOf(o: { setUid?: string | null; series: SeriesTarget[]
   return { setUid: o.setUid, populations: pops, measure: o.measure, groupAttrs: [...(o.groupAttrs ?? [])] }
 }
 
+/** Why a plot has no claim scope (`claimScopeOf` → null), as the greyed-out ✓'s tooltip: what to pick.
+ *  '' when it has one. Same wording as the run-sheet (trainingDoc.ts → *Check the claim*). */
+export function claimBlockedReason(o: { setUid?: string | null; series: SeriesTarget[]; measure?: string }): string {
+  if (!o.setUid) return 'A claim needs a plot across a set'
+  const missing = [!o.measure && 'a measure', !o.series.length && 'at least one population'].filter(Boolean)
+  return missing.length ? `Pick ${missing.join(' and ')} to state a claim` : ''
+}
+
 /** The attribute most likely to name the animal, for the replicate picker's default: an exact
  *  mouse/animal/donor/subject/patient name, else the first one. '' when the set has none. */
 export function defaultUnitAttr(attrs: string[]): string {
