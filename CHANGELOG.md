@@ -24,6 +24,7 @@ These change results when old work is re-run:
 - **µm defaults follow the image scale:** on fine pixels (SIM, confocal) µm params left at default — cell diameter, btrack's distances — now start scaled down. Saved settings unchanged.
 - **Imaris frame interval** from whole-second time stamps (e.g. Zeiss Elyra SIM) no longer reads as irregular. Re-import to pick it up.
 - **Irregular Imaris frame interval** is taken from the steady frames (e.g. 5.26 s after a fast start); the other timepoints are flagged. Re-import to pick it up.
+- **Bayesian tracking: Processing noise** now takes effect (it never did; btrack kept its unscaled process noise). Every btrack result can change: re-running tracking changes tracks, even at default settings.
 
 ### Added
 

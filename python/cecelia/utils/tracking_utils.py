@@ -34,6 +34,7 @@ import anndata as ad
 import btrack
 from btrack import config as btrack_config
 from btrack import utils as btrack_utils
+from btrack.models import MotionModel
 
 import cecelia.utils.label_props_utils as label_props_utils
 from cecelia.utils.atomic_io import write_h5ad_atomic
@@ -200,28 +201,30 @@ class BayesianTrackingUtils:
 
         return pd.DataFrame({"t": t, "x": x, "y": y, "z": z, "label_id": labels})
 
-    # ── run btrack ──────────────────────────────────────────────────────────────────
-    def _track(self, centroid_df: pd.DataFrame) -> pd.DataFrame:
-        if self.dist_thresh < MIN_DIST_THRESH:
-            u = "µm"
-            raise SystemExit(
-                f"[ERROR] Distance threshold {self.dist_thresh:g} {u}: btrack cannot join track "
-                f"ends below {MIN_DIST_THRESH:g} {u}. Set it to {MIN_DIST_THRESH:g} {u}.")
-        objects = btrack_utils.objects_from_dict(
-            {k: np.asarray(centroid_df[k].values) for k in centroid_df.columns})
-
+    def _btrack_config(self):
+        """The btrack config for this run: the vendored base config with the form's params applied."""
         cfg = btrack_config.load_config(self.btrack_config_path)
 
         # probability NOT to assign a track (reversed prob_to_assign), as in old cecelia:
         # assumes 0.0001 highest / 0.1 lowest.
         prob_not_assign = (0.1 - (1 / 10000)) * (1 - self.prob_to_assign)
 
-        cfg.motion_model.max_lost = self.max_lost
-        cfg.motion_model.prob_not_assign = prob_not_assign
-        cfg.motion_model.accuracy = self.accuracy * 10  # highest that worked without crashing
-        cfg.motion_model.P = cfg.motion_model.P * self.noise_inital
-        cfg.motion_model.G = cfg.motion_model.G * self.noise_processing
-        cfg.motion_model.R = cfg.motion_model.R * self.noise_measurements
+        # Rebuild the motion model through btrack's constructor rather than assigning fields.
+        # btrack derives the process noise Q = G.T @ G once, in MotionModel's validator, and only
+        # when Q is None; the C++ tracker is handed Q, never G. Assigning a scaled G onto the loaded
+        # model re-validates G but keeps the old Q, so `noiseProcessing` used to change nothing.
+        # Dropping Q and passing the scaled G makes btrack recompute Q from it.
+        mm = cfg.motion_model
+        fields = mm.model_dump(exclude={"Q"})
+        fields.update(
+            max_lost=self.max_lost,
+            prob_not_assign=prob_not_assign,
+            accuracy=self.accuracy * 10,  # highest that worked without crashing
+            P=mm.P * self.noise_inital,
+            G=mm.G * self.noise_processing,
+            R=mm.R * self.noise_measurements,
+        )
+        cfg.motion_model = MotionModel(**fields)
 
         cfg.hypothesis_model.lambda_link = self.lambda_link
         cfg.hypothesis_model.lambda_branch = self.lambda_branch
@@ -235,6 +238,19 @@ class BayesianTrackingUtils:
 
         if self.track_branching and "P_branch" not in cfg.hypothesis_model.hypotheses:
             cfg.hypothesis_model.hypotheses = list(cfg.hypothesis_model.hypotheses) + ["P_branch"]
+        return cfg
+
+    # ── run btrack ──────────────────────────────────────────────────────────────────
+    def _track(self, centroid_df: pd.DataFrame) -> pd.DataFrame:
+        if self.dist_thresh < MIN_DIST_THRESH:
+            u = "µm"
+            raise SystemExit(
+                f"[ERROR] Distance threshold {self.dist_thresh:g} {u}: btrack cannot join track "
+                f"ends below {MIN_DIST_THRESH:g} {u}. Set it to {MIN_DIST_THRESH:g} {u}.")
+        objects = btrack_utils.objects_from_dict(
+            {k: np.asarray(centroid_df[k].values) for k in centroid_df.columns})
+
+        cfg = self._btrack_config()
 
         with btrack.BayesianTracker() as tracker:
             tracker.configure(cfg)
