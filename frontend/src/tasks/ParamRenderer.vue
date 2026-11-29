@@ -5,7 +5,7 @@
 -->
 <script setup lang="ts">
 import { calibratedPixelSizesUm } from '../utils/physicalSize'
-import { isUmParam, umSliderRange, autoUmScale, finestPixelUm, badLength } from './umRange'
+import { isUmParam, umSliderRange, autoUmScale, finestPixelUm, badLength, scaledDefault, umScaleLabel } from './umRange'
 import { useFieldDraft } from '../composables/useFieldDraft'
 import { computed, ref, watch, onUnmounted, onDeactivated } from 'vue'
 import type { ParamDef, ParamValues } from './types'
@@ -22,7 +22,7 @@ import { selectedOptionHelp, selectedOptionValue } from '../utils/optionHelp'
 import { spanAnchorRate, withDurationLabels } from '../utils/frameDuration'
 import { autoValueName, valueNameOptions, paramApplies,
          resolveParamTip,
-         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels } from './paramValues'
+         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels, scaledParamDefault } from './paramValues'
 import { useViewerStore } from '../stores/viewer'
 import { useSettingsStore } from '../stores/settings'
 import { openViewerWindow } from '../utils/viewerWindow'
@@ -129,15 +129,24 @@ onDeactivated(() => { showDirBrowser.value = false; showFileBrowser.value = fals
 
 
 const val = computed({
-  get: () => props.modelValue ?? props.param.default,
+  // no value (a chain node's µm param, which the server fills per image): its default at this scale
+  get: () => props.modelValue ?? scaledParamDefault(props.param, umScale.value),
   set: (v) => emit('update:modelValue', v),
 })
 
 // int/float slider range. A `unit` param's range follows the image scale (`umRange.ts`), and a typed
 // value outside it is kept — the slider just sits at its end.
 const umParam = computed(() => isUmParam(props.param))
-const sliderRange = computed(() => umSliderRange(props.param,
-  props.context?.umScale ?? autoUmScale(finestPixelUm(props.context?.images)?.um)))
+const umScale = computed(() => props.context?.umScale ?? autoUmScale(finestPixelUm(props.context?.images)?.um))
+const sliderRange = computed(() => umSliderRange(props.param, umScale.value))
+// A µm value sitting at its scaled default says where it came from (the form fills it: `scaledDefault`)
+const umNumTip = computed(() => {
+  const d = props.param.default
+  if (umScale.value === 1 || typeof d !== 'number' || val.value !== scaledDefault(props.param, d, umScale.value)) {
+    return 'Type a value outside the slider range'
+  }
+  return `Default ${d} at µm ${umScaleLabel(umScale.value)}`
+})
 const numDraft = useFieldDraft(() => val.value as number | undefined)
 function commitNumber() {
   const n = props.param.type === 'int' ? parseInt(numDraft.value) : parseFloat(numDraft.value)
@@ -659,7 +668,7 @@ function addGroupEntry() {
   // and after a removal the next key is not the next position. See `newEntryDefaults` for why a
   // second entry must not be born as a copy of the first.
   v[nextKey] = newEntryDefaults(props.param, groupEntries.value.length,
-                                groupEntries.value[0]?.vals)
+                                groupEntries.value[0]?.vals, umScale.value)
   val.value = v
 }
 
@@ -805,7 +814,7 @@ function onChannelUpdate(next: string[]) {
       <!-- a length/area: type any value, the slider range is only the usual span at this scale -->
       <input v-if="umParam" type="number" class="cc-input-xs slider-num" min="0"
         :step="sliderRange.step" v-model="numDraft" :aria-label="param.label"
-        v-tooltip.bottom="'Type a value outside the slider range'"
+        v-tooltip.bottom="umNumTip"
         @change="commitNumber" />
       <span v-else class="slider-val">{{ val }}</span>
     </div>

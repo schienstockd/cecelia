@@ -22,7 +22,8 @@ import ComingSoonBadge from '../components/ComingSoonBadge.vue'
 import SummaryCanvas from '../components/canvas/SummaryCanvas.vue'
 import ConfirmDeleteButton from '../components/ConfirmDeleteButton.vue'
 import ParamRenderer from '../tasks/ParamRenderer.vue'
-import { clampParamsToSpec, savedValueFor } from '../tasks/paramValues'
+import { clampParamsToSpec, savedValueFor, topLevelDefaults, withoutEntryUmDefaults } from '../tasks/paramValues'
+import { autoUmScale, finestPixelUm } from '../tasks/umRange'
 import CollapsibleSection from '../components/CollapsibleSection.vue'
 import CollapsiblePanel from '../components/CollapsiblePanel.vue'
 import SplitPage from '../components/SplitPage.vue'
@@ -739,10 +740,8 @@ async function applyTemplate(
     const def = allTaskDefs.value.find(d => d.fun_name === n.fn)
     // Merge saved params over task-def defaults so nodes created before a param was added
     // (or with empty params) still get sensible defaults rather than running with nothing.
-    const defaults: Record<string, unknown> = {}
-    for (const p of def?.params ?? []) {
-      if (p.default !== undefined) defaults[p.key] = p.default
-    }
+    // µm params left out: the server scales them to each image (`topLevelDefaults`)
+    const defaults: Record<string, unknown> = def ? topLevelDefaults(def) : {}
     return {
       id:       n.id,
       type:     n.scope === 'set' ? 'picnic' : 'task',
@@ -1098,10 +1097,7 @@ function onCanvasDrop(event: DragEvent) {
   // Scope defaults from the task spec: a set-scope task (behaviour.hmm, clustTracks.cluster)
   // drops in as a picnic node. The user can still change it in the config panel.
   const scope = def.scope ?? 'image'
-  const initialParams: Record<string, unknown> = {}
-  for (const p of def.params) {
-    if (p.default !== undefined) initialParams[p.key] = p.default
-  }
+  const initialParams: Record<string, unknown> = topLevelDefaults(def)
   addNodes([{
     id,
     type: scope === 'set' ? 'picnic' : 'task',
@@ -1258,6 +1254,9 @@ function updateParam(key: string, value: unknown) {
   if (!selectedNodeId.value) return
   const node = findNode(selectedNodeId.value)
   if (!node) return
+  // a group's untouched µm values stay the server's to fill per image (`withoutEntryUmDefaults`)
+  const p = selectedTaskDef.value?.params.find(x => x.key === key)
+  if (p) value = withoutEntryUmDefaults(p, value, chainUmScale.value, savedValueFor(p, node.data.params ?? {}))
   // a write of what is already stored changes nothing — no history step, and no new `data` object
   // for the panel to re-render on
   if (JSON.stringify(node.data.params?.[key]) === JSON.stringify(value)) return
@@ -1319,6 +1318,9 @@ const paramContext = computed(() => {
            projectUid: projectMeta.current?.uid ?? '', params: selectedTaskDef.value?.params,
            funName: selectedTaskDef.value?.fun_name }
 })
+
+// The µm factor the node form shows defaults at (ParamRenderer's auto, from the run images).
+const chainUmScale = computed(() => autoUmScale(finestPixelUm(paramContext.value.images)?.um))
 
 // ── VN versioning: per-node "Input version" picker ───────────────────────────
 //

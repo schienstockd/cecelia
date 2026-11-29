@@ -67,6 +67,7 @@ end
 include("task/spec.jl")
 include("task/registry.jl")
 include("task/validate.jl")
+include("task/um_scale.jl")
 include("task/sections.jl")
 include("task/composite.jl")
 include("task/spec_tests.jl")

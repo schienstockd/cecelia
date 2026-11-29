@@ -615,7 +615,14 @@ end
                     # value past the span runs (docs/MODULES.md → Length params)
                     rejects(resolved, with(-1), key, "negative length")
                     checked_bounds += 1
-                    haskey(p, "max") && @test validate_params(resolved, with(p["max"] + 1)) === nothing
+                    # …except `hardMin`/`hardMax`, what the tool itself refuses at any scale
+                    if haskey(p, "hardMax")
+                        rejects(resolved, with(p["hardMax"] + 1), key, "above hardMax")
+                    elseif haskey(p, "max")
+                        @test validate_params(resolved, with(p["max"] + 1)) === nothing
+                    end
+                    haskey(p, "hardMin") && p["hardMin"] > 0 &&
+                        rejects(resolved, with(p["hardMin"] / 2), key, "below hardMin")
                     rejects(resolved, with("not-a-number"), key, "wrong type")
                 elseif t in ("int", "float")
                     if haskey(p, "min")

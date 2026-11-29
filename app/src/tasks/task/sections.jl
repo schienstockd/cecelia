@@ -140,11 +140,17 @@ rather than a rival answer.
 A param declaring `formerKeys` (it was renamed) takes the value stored under a former key first, so
 saved funParams and chains written before the rename keep their setting.
 
+`um_scale` (from the image a run is resolved for — `resolve_run_params`) scales a `unit` param's
+default the way the form does (`_scaled_default`, `um_scale.jl`); a value the caller passed is never
+scaled. `um_scale = nothing` (no image in hand) leaves an omitted `unit` key out rather than state a
+×1 value the image's own run will not use.
+
 Only ABSENT keys are filled: an explicit `nothing` is a caller's choice, and `""` may be meaningful
 (an empty `valueNameSelection` means "the active version"). Sub-params of a section are filled too,
 since `_flatten_sections` has already lifted them.
 """
-function _apply_spec_defaults(task::CciaTask, params::Dict{String,Any})::Dict{String,Any}
+function _apply_spec_defaults(task::CciaTask, params::Dict{String,Any};
+                              um_scale::Union{Real,Nothing} = 1.0)::Dict{String,Any}
     spec = _task_spec(task)
     isnothing(spec) && return params
     out = params; copied = false
@@ -159,9 +165,11 @@ function _apply_spec_defaults(task::CciaTask, params::Dict{String,Any})::Dict{St
             if former !== nothing && former != key
                 copied || (out = copy(out); copied = true)
                 out[key] = out[former]
-            elseif !isempty(key) && haskey(p, "default") && !haskey(out, key)
+            elseif !isempty(key) && haskey(p, "default") && !haskey(out, key) &&
+                   !(um_scale === nothing && _scales_with_image(p))
                 copied || (out = copy(out); copied = true)
-                out[key] = _spec_value(p["default"])
+                # a `unit` param's default at the image's µm factor (`um_scale.jl`), as the form fills it
+                out[key] = _spec_value(_scaled_spec_default(p, _spec_value(p["default"]), something(um_scale, 1.0)))
             end
             walk(get(p, "params", nothing))
         end
@@ -297,7 +305,8 @@ is what the form SENT, so the two are different shapes (`modelsOrder`, filled de
 does not compare them (claim checks: `_claim_same_source`).
 """
 function resolve_run_params(task::CciaTask, params::AbstractDict, scope)::Dict{String,Any}
-    _apply_param_requires(task, scope, resolve_params_unscoped(task, params))
+    # a µm default the caller left out is filled at THIS image's scale (the finest, for a set run)
+    _apply_param_requires(task, scope, resolve_params_unscoped(task, params; um_scale = um_auto_scale(scope)))
 end
 
 """
@@ -307,8 +316,10 @@ The image-independent first half of [`resolve_run_params`](@ref): sections lifte
 resolved, spec defaults filled — everything but the per-image axis guard. A chain run records each
 step's params through this (run.json `node_params`), before any image is in hand.
 """
-function resolve_params_unscoped(task::CciaTask, params::AbstractDict)::Dict{String,Any}
+function resolve_params_unscoped(task::CciaTask, params::AbstractDict;
+                                 um_scale::Union{Real,Nothing} = 1.0)::Dict{String,Any}
     p = _flatten_sections(task, Dict{String,Any}(String(k) => v for (k, v) in params))
+    p = _apply_group_um_defaults(task, p; um_scale)   # by stored entry key, so before the renumbering
     p = _apply_group_order(task, p)
-    _apply_spec_defaults(task, p)
+    _apply_spec_defaults(task, p; um_scale)
 end

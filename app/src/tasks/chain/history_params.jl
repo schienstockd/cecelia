@@ -60,23 +60,7 @@ function _hp_defaults!(out, ps)
     out
 end
 
-# What a NEW entry at `pos` (0-based) of a repeatable group starts with — the rule of the form's
-# `newEntryDefaults` (frontend/src/tasks/paramValues.ts): child defaults, the group default for the
-# first entry, `entryDefaults[min(pos, end)]` for later ones.
-function _hp_entry_defaults(g, pos::Int)::Dict{String,Any}
-    d = Dict{String,Any}(g.child)
-    seed = if pos == 0
-        g.first isa AbstractDict && !isempty(g.first) ? first(values(g.first)) : nothing
-    elseif g.table isa AbstractVector && !isempty(g.table)
-        g.table[min(pos, length(g.table) - 1) + 1]
-    else
-        nothing
-    end
-    seed isa AbstractDict && for (k, v) in seed
-        haskey(d, string(k)) && (d[string(k)] = v)
-    end
-    d
-end
+# `_hp_entry_defaults` (what a new entry at a position starts with) lives in tasks/task/um_scale.jl.
 
 # A run's params as flat `key => (value, default)`; a repeatable group's entries become `key[i].child`.
 # A key the spec gives no default for carries `missing` (always reported when set). A renamed param

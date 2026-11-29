@@ -1222,8 +1222,24 @@ intravital 2P) — not bounds:
   the slider just sits at its end.
 - **Server** — `_validate_range` / `_clamp_to_range` (`tasks/task/validate.jl`) check only the sign:
   ≥ 0, or > 0 when the spec's floor is above 0. The frontend `clampToSpec` mirrors it.
-- **Defaults are NOT scaled** — a default above the scaled span shows as the slider at its end and the
-  typed number.
+- **Default** — scaled with the slider (`scaledDefault` in umRange.ts; Julia twin `_scaled_default`,
+  `tasks/task/um_scale.jl`): × factor (× factor² for an area), on the scaled step, never rounded to 0
+  from a positive default. Only a value nothing set: the form fills it (`buildParamValues`, a group's
+  default entries and a new entry too), and moves it when the factor changes while it is still the
+  filled value (`rescaleUmDefaults`); a draft leaves such values out (`draftValues`) so its restore
+  scales them anew. A new chain node stores no image-dependent default (`topLevelDefaults`), its
+  form shows the scaled one (`scaledParamDefault`), and an edit of a group entry leaves the shown,
+  never-stored µm values out again (`withoutEntryUmDefaults`) — the server fills a stored entry's
+  missing µm sub-param per image (`_fill_entry_um_defaults`); a value the node already stored stays.
+  A position seed (`entryDefaults`) keeps the editor's scale. A run that omits the key — REPL, MCP, a chain — fills it at the image's own factor in
+  `resolve_run_params` (a set run: the finest image). A saved run's, a draft's or a chain node's
+  value the user set is never rescaled. A `(µm)` number field at its scaled default says so on hover. Both twins
+  are pinned to `app/test/golden/um_scaled_defaults.json`.
+- **`hardMin` / `hardMax`** — limits the tool itself enforces at any scale (btrack: join distance
+  ≥ 1 µm). The slider, the scaled default, `clampToSpec` and `_validate_range` all hold them.
+- **Not a `unit`: btrack's motion model** (`accuracy`, the three noise multipliers). `accuracy` is a
+  length, but it is weighed against the noise covariances (µm², and `G` is squared into `Q`): scaled
+  alone it fragments tracks on SIM. They scale together or not at all.
 
 **`collapsed`** — a `section` starts closed. Use for Advanced; a section the user needs on first run
 should not be collapsed.

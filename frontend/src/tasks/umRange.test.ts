@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { autoUmScale, finestPixelUm, umSliderRange, hasUmParam, parseUmScale, umAutoReason } from './umRange'
+import { autoUmScale, finestPixelUm, umSliderRange, hasUmParam, parseUmScale, umAutoReason, scaledDefault } from './umRange'
 import { clampToSpec } from './paramValues'
 import type { ParamDef } from './types'
 
@@ -72,5 +72,31 @@ describe('clampToSpec on a unit param', () => {
     expect(clampToSpec(windowSize, 0)).toBe(5)      // floor above 0: zero is not "off" here
     expect(clampToSpec(minCell, -1)).toBe(0)
     expect(clampToSpec({ ...windowSize, unit: undefined }, 0.4)).toBe(5)
+  })
+})
+
+// The one table both twins answer to (Julia: app/test/suite/um_scale.jl), worked by hand from the rule.
+const GOLDEN = Object.values(import.meta.glob('../../../app/test/golden/um_scaled_defaults.json',
+  { eager: true, import: 'default' }))[0] as {
+    autoScale: { px: number | null; scale: number }[]
+    defaults: { why: string; param: Omit<ParamDef, 'label'>; value: number; scale: number; expect: number }[]
+  }
+
+describe('scaledDefault — shared golden table', () => {
+  it('autoUmScale picks the factor the table says', () => {
+    for (const c of GOLDEN.autoScale) expect(autoUmScale(c.px)).toBe(c.scale)
+  })
+  for (const c of GOLDEN.defaults) {
+    it(c.why, () => {
+      expect(scaledDefault(c.param, c.value, c.scale)).toBeCloseTo(c.expect, 12)
+    })
+  }
+})
+
+describe('the slider holds hardMin / hardMax at any factor', () => {
+  it('distThresh never offers a join distance btrack refuses', () => {
+    const d: ParamDef = { key: 'distThresh', label: 'D (µm)', type: 'float', unit: 'um', min: 1, max: 50, step: 0.2, hardMin: 1 }
+    expect(umSliderRange(d, 0.05).min).toBe(1)
+    expect(clampToSpec(d, 0.5)).toBe(1)
   })
 })
