@@ -29,7 +29,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, shallowRef, toRaw, onMounted, onUnmounted } from 'vue'
 import { profileStorage } from '../utils/profileStorage'
-import { usePopRunFilter, popRuns, runShown, shownRuns } from '../utils/popRuns'
+import { usePopRunFilter, popRuns, runListed, shownRuns, runGroupKey, runEyeFlips } from '../utils/popRuns'
 import { useRoute } from 'vue-router'
 import { useSettingsStore } from '../stores/settings'
 import { useViewerStore } from '../stores/viewer'
@@ -930,14 +930,20 @@ function toggleSelectMode() {
  *  (imageUid × vn) via `settings.getPopEyes` and separate from the manager's `show`, which only seeds
  *  a pop with no stored eye — so a gate edit (which refetches) no longer resets what the user chose. */
 const popEyes = ref<Map<string, PopEyes>>(new Map())
-/** Which clustering runs the populations list shows, per layer (`utils/popRuns.ts`) — a pop of a hidden
- *  run is neither listed nor drawn (`hiddenPops`). Shared with the canvas picker, per project. Only a
- *  layer whose pops come from two or more runs gets a row of run chips. */
+/** Which clustering runs the populations list shows, per layer (`utils/popRuns.ts`) — the newest until
+ *  picked; a pop of a hidden run is neither listed nor drawn (`hiddenPops`). Shared with the canvas
+ *  picker, per project. Only a layer whose pops come from two or more runs gets a row of run chips. */
 const popRunFilter = usePopRunFilter(() => projectUid)
+const layerRuns = (picks: typeof popRunFilter.picks.value, layers: readonly PopLayer[]) =>
+  new Map(layers.map(l => [runGroupKey(l.vn, l.popType),
+                           { all: popRuns(l.payload.pops), shown: shownRuns(picks, l.vn, l.popType, l.payload.pops) }]))
+const popLayerRuns = computed(() => layerRuns(popRunFilter.picks.value, popLayers.value))
+const runListedIn = (l: PopLayer, run: string | undefined) =>
+  runListed(popLayerRuns.value.get(runGroupKey(l.vn, l.popType))?.shown ?? [], run)
 /** Populations whose eye is off, by `popKey` — what the points, capture and landscape ask. */
 const hiddenPops = computed(() => new Set(popLayers.value.flatMap(l => l.payload.pops
   .filter(x => !popEyeOn(popEyes.value, l.vn, l.popType, x.path, x.show)
-               || !runShown(popRunFilter.hidden.value, l.vn, l.popType, x.run))
+               || !runListedIn(l, x.run))
   .map(x => popKey(l.vn, l.popType, x.path)))))
 /**
  * The Tracks rows' eyes — a pop's RIBBONS, separate from its POINTS (`popEyes`). A user showing points
@@ -1388,29 +1394,30 @@ async function setTrackClass(key: string, patch: { threshold?: number; level?: n
 /** The population layers with something to list, for the Populations section — a segmentation
  *  header above each group when more than one segmentation draws. */
 const listedPopLayers = computed(() => popLayers.value.filter(l => l.payload.pops.length > 0).map(l => {
-  const pops = l.payload.pops.filter(p => runShown(popRunFilter.hidden.value, l.vn, l.popType, p.run))
+  const pops = l.payload.pops.filter(p => runListedIn(l, p.run))
   return pops.length === l.payload.pops.length ? l : { ...l, payload: { ...l.payload, pops } }
 }))
-const popLayerRuns = computed(() => new Map(popLayers.value.map(l => {
-  const all = popRuns(l.payload.pops)
-  return [`${l.vn}::${l.popType}`, { all, shown: shownRuns(popRunFilter.hidden.value, l.vn, l.popType, all) }]
-})))
-/** Show only `shown` of a layer's runs; the watch below turns the hidden run's eyes off. */
+/** Show only `shown` of a layer's runs; the watch below turns the run's eyes off or on. */
 function setPopLayerRuns(l: PopLayer, shown: string[]) {
-  const all = popLayerRuns.value.get(`${l.vn}::${l.popType}`)?.all ?? []
-  popRunFilter.setShown(l.vn, l.popType, all, shown)
+  popRunFilter.setShown(l.vn, l.popType, l.payload.pops, shown)
   rebuildOverlays()
 }
-// A pop of a hidden run gets its eye turned OFF, however the run came to be hidden — here, from the
-// canvas picker (the hidden set is shared), or a new pop of a hidden run arriving on a refetch. The eyes
-// are what a recording draws (`drawSpec.popEyes`), so a run hidden on screen must not appear in a movie.
-watch(() => [popRunFilter.hidden.value, popLayers.value] as const, ([hidden, layers]) => {
-  const off = layers.flatMap(l => l.payload.pops
-    .filter(p => !runShown(hidden, l.vn, l.popType, p.run) && popEyeOn(popEyes.value, l.vn, l.popType, p.path, p.show))
-    .map(p => ({ vn: l.vn, key: eyeKey(l.popType, p.path) })))
-  if (!off.length) return
+// A pop of a hidden run gets its eye turned OFF, however the run came to be hidden — by default (not the
+// newest), here, from the canvas picker (the picks are shared), or a new pop of a hidden run arriving on
+// a refetch. The eyes are what a recording draws (`drawSpec.popEyes`), so a run hidden on screen must
+// not appear in a movie. The eyes the filter turned off come back on when their run is listed again
+// (`runEyeFlips`); one the user turned off stays off. Kept per image so a reload can give them back.
+watch(() => [popRunFilter.picks.value, popLayers.value] as const, ([picks, layers]) => {
+  const runs = layerRuns(picks, layers)
+  const { flips, offByRuns } = runEyeFlips(
+    layers.flatMap(l => l.payload.pops.map(p => ({ vn: l.vn, popType: l.popType, path: p.path, run: p.run,
+                                                   eye: popEyeOn(popEyes.value, l.vn, l.popType, p.path, p.show) }))),
+    (vn, pt) => runs.get(runGroupKey(vn, pt))?.shown ?? [], settings.getRunEyesOff(imageUid))
+  const was = settings.getRunEyesOff(imageUid)
+  if (offByRuns.size !== was.size || [...offByRuns].some(id => !was.has(id))) settings.setRunEyesOff(imageUid, offByRuns)
+  if (!flips.length) return
   const next = new Map(popEyes.value)
-  for (const o of off) next.set(o.vn, { ...next.get(o.vn) ?? {}, [o.key]: false })
+  for (const f of flips) next.set(f.vn, { ...next.get(f.vn) ?? {}, [eyeKey(f.popType, f.path)]: f.on })
   applyPopEyes(next)
 })
 const popLayerSegs = computed(() => new Set(listedPopLayers.value.map(l => l.vn)).size)
