@@ -159,7 +159,8 @@ function _run_task(::NeighbourStats, img::CciaImage, params::Dict{String,Any};
         write_qc(img, "spatialAnalysis.neighbourStats", p.statsSuffix, findings;
                  metrics = Dict{String,Any}("nCells" => n_cells, "nEdges" => n_edges,
                                             "meanDegree" => mean_degree, "coverage" => coverage,
-                                            "nSignificant" => n_sig))
+                                            "nSignificant" => n_sig,
+                                            "edgeCountVersion" => _edge_count_version(qc)))
         on_log("[QC] interactions over $(n_cells) cell(s), $(n_edges) contact(s)" *
                (n_sig >= 0 ? ", $(n_sig) pair(s) beat chance." : "."))
     catch e

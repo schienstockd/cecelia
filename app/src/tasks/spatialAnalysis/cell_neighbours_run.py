@@ -23,7 +23,9 @@ import cecelia.utils.script_utils as script_utils
 import cecelia.utils.spatial_utils as spatial_utils
 from cecelia.utils.atomic_io import write_json_atomic
 
-_EMPTY_QC = {"nCells": 0, "nEdges": 0, "meanDegree": 0.0, "isolatedFrac": 0.0}
+# an early exit still counts by the current definition, so it carries the same marker `graph_metrics` does
+_EMPTY_QC = {"nCells": 0, "nEdges": 0, "meanDegree": 0.0, "isolatedFrac": 0.0,
+             "edgeCountVersion": spatial_utils.EDGE_COUNT_VERSION}
 
 
 def run(params):

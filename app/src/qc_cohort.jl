@@ -171,6 +171,17 @@ const COHORT_METRICS = Dict{String,Vector{String}}(
 # through `_cohort_minority`: every image that differs from the most common value is flagged.
 const COHORT_CATEGORICAL = Set{String}(["motionDims"])
 
+# Metrics whose DEFINITION changed, so a set re-run in part holds numbers counted two ways. Each entry
+# names the marker key the task banks beside them (absent = `legacy`, banked before the marker existed)
+# and the metrics the change affects. An image whose marker is older than the newest in the set is left
+# out of those metrics' comparison and flagged to re-run instead (`cohort.stale`): comparing the two
+# would flag an image, or hide one, only because of when it ran. The other metrics still compare.
+# Neighbour graphs: `graph_metrics` counted a kNN graph's upper triangle only (version 1), missing about
+# a fifth of the edges and reporting a mean degree of exactly k; it now counts undirected edges (2).
+const COHORT_METRIC_VERSIONS = Dict{String,Any}(
+    fun => (key = "edgeCountVersion", legacy = 1.0, metrics = ["nEdges", "meanDegree"])
+    for fun in ("spatialAnalysis.cellNeighbours", "spatialAnalysis.neighbourStats"))
+
 """
     register_cohort_metrics!(fun_name, keys) -> Vector{String}
 
@@ -268,6 +279,32 @@ function _cohort_minority(values_by_uid::AbstractDict)
     (; n = n, median = majority, mad = 0.0, mean = 0.0, sd = 0.0, outliers = outliers)
 end
 
+# Pure: the images whose definition marker is older than the newest one in the set, as
+# `{uid => {value, current}}` (`current` = that newest). Empty when every image agrees, or no image
+# banked anything. Unit-tested directly.
+function _cohort_stale(versions_by_uid::AbstractDict)
+    stale = Dict{String,Any}()
+    isempty(versions_by_uid) && return stale
+    current = maximum(values(versions_by_uid))
+    for (u, v) in versions_by_uid
+        v < current && (stale[string(u)] = Dict{String,Any}("value" => v, "current" => current))
+    end
+    stale
+end
+
+# Each included image's definition marker for `fun_name` (`COHORT_METRIC_VERSIONS`): its banked value,
+# or `legacy` when it banked the gated metrics without one. Images that banked none of the gated
+# metrics (no QC doc, or a fixed-window graph's grid QC) are absent: there is nothing to keep apart.
+function _cohort_versions(imgs, fun_name, value_name, ver)
+    out = Dict{String,Float64}()
+    for img in imgs
+        all(mk -> isnothing(_read_metric(img, fun_name, value_name, mk)), ver.metrics) && continue
+        v = _read_metric(img, fun_name, value_name, ver.key)
+        out[img.uid] = isnothing(v) ? Float64(ver.legacy) : v
+    end
+    out
+end
+
 # A categorical value as text: 2.0 → "2" (banked ints come back as Float64 through `_read_metric`).
 _cohort_category(v) = (v isa Real && isinteger(v)) ? string(Int(v)) : string(v)
 
@@ -305,6 +342,12 @@ function _cohort_finding(metric::AbstractString, entry::AbstractDict, med)
     detail = Dict{String,Any}("metric" => string(metric), "value" => val, "median" => med)
     haskey(entry, "z")      && (detail["z"] = entry["z"])
     haskey(entry, "relDev") && (detail["relDev"] = entry["relDev"])
+    # An image counted by an older definition is left out of the comparison, not judged by it.
+    if haskey(entry, "current")
+        detail["current"] = entry["current"]
+        return qc_finding("warn", "cohort." * string(metric); key = "cohort.stale",
+            metric = metric, value = _cohort_category(val), detail = detail)
+    end
     # A categorical metric differs from the set rather than sitting above or below it.
     if haskey(entry, "majority")
         maj = entry["majority"]
@@ -325,9 +368,15 @@ function _cohort_compute(set::CciaSet, fun_name::AbstractString, value_name::Abs
     imgs = filter(image_included, images(set))
     metrics = Dict{String,Any}()
     img_findings = Dict{String,Vector{Any}}(img.uid => Any[] for img in imgs)
+    ver = get(COHORT_METRIC_VERSIONS, string(fun_name), nothing)
+    versions = isnothing(ver) ? Dict{String,Float64}() : _cohort_versions(imgs, fun_name, value_name, ver)
+    stale = _cohort_stale(versions)
+    gated = isnothing(ver) ? String[] : ver.metrics
     for mk in metric_keys
         vals = Dict{String,Float64}()
+        skip = string(mk) in gated
         for img in imgs
+            skip && haskey(stale, img.uid) && continue
             v = _read_metric(img, fun_name, value_name, mk)
             isnothing(v) || (vals[img.uid] = v)
         end
@@ -335,9 +384,21 @@ function _cohort_compute(set::CciaSet, fun_name::AbstractString, value_name::Abs
         metrics[string(mk)] = Dict{String,Any}(
             "n" => s.n, "median" => s.median, "mad" => s.mad, "mean" => s.mean, "sd" => s.sd,
             "threshold" => Float64(threshold), "outliers" => s.outliers)
+        skip && !isempty(stale) && (metrics[string(mk)]["excluded"] = sort(collect(keys(stale))))
         for (uid, entry) in s.outliers
             haskey(img_findings, uid) && (entry isa AbstractDict) &&
                 push!(img_findings[uid], _cohort_finding(string(mk), entry, s.median))
+        end
+    end
+    # the marker itself, as a metric whose outliers are the stale images — so the lab log, the
+    # frontend's flagged count and the per-image findings pick them up with no special case
+    if !isnothing(ver) && !isempty(versions)
+        current = maximum(values(versions))
+        metrics[ver.key] = Dict{String,Any}(
+            "n" => length(versions), "median" => current, "mad" => 0.0, "mean" => 0.0, "sd" => 0.0,
+            "threshold" => Float64(threshold), "outliers" => stale)
+        for (uid, entry) in stale
+            haskey(img_findings, uid) && push!(img_findings[uid], _cohort_finding(ver.key, entry, current))
         end
     end
     doc = Dict{String,Any}("funName" => string(fun_name), "valueName" => _qc_vn(value_name),
@@ -413,6 +474,11 @@ function cohort_qc_summary_lines(doc::AbstractDict; name_of = identity)
                 maj = e["majority"]
                 push!(outs, "  $(name_of(string(uid))) — $(mk) $(_cohort_category(val)) " *
                             "(most of the set: $(isnothing(maj) ? "no single value" : _cohort_category(maj)))")
+                continue
+            end
+            if (e isa AbstractDict) && haskey(e, "current")
+                push!(outs, "  $(name_of(string(uid))) — $(mk) $(_cohort_category(val)) " *
+                            "(the set's newest: $(_cohort_category(e["current"])); left out, re-run it)")
                 continue
             end
             push!(outs, "  $(name_of(string(uid))) — $(mk) $(val) (cohort median $(med))")

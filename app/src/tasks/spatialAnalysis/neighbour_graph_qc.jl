@@ -31,6 +31,11 @@ function _neighbours_qc_findings(n_cells::Integer, n_edges::Integer, isolated_fr
     findings
 end
 
+# How the runner counted the graph's edges (`spatial_utils.EDGE_COUNT_VERSION`), banked beside nEdges /
+# meanDegree so the cohort check never compares counts made two ways (`COHORT_METRIC_VERSIONS`,
+# qc_cohort.jl). A runner that predates the marker counted the upper triangle only: version 1.
+_edge_count_version(qc::AbstractDict) = Int(get(qc, "edgeCountVersion", 1))
+
 # The same check, re-run by a graph CONSUMER (clustRegions, neighbourStats) on the graph it loaded:
 # `m` = the runner's `spatial_utils.graph_metrics` dict (nCells, nEdges = the GRAPH's edges, isolatedFrac,
 # meanDegree). Each finding's detail names the graph, since the run's QC is not the graph's own.
