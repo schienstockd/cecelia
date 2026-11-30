@@ -4,6 +4,7 @@
 // exported plot (`plotCaption`) is the short form of the same facts.
 import { popDisplayLabels } from './popName'
 import { listWords } from './acqCheck'
+import { parseCellMeasure } from './cellMeasureLabel'
 import type { StatUnit, ImageAgg } from './statUnitState'
 
 /** What a summary panel tells its legend (`SummaryPanel` → `legendFacts()`). */
@@ -40,10 +41,14 @@ const MEASURE_WORDS: Record<string, string> = {
   displacementRatio: 'displacement ratio', outreachRatio: 'outreach ratio', meanTurningAngle: 'mean turning angle',
 }
 
-/** A measure column as words: `live.track.meanTurningAngle` → "mean turning angle". */
+/** A measure column as words: `live.track.meanTurningAngle` → "mean turning angle"; a per-cell obs
+ *  measure by `cellMeasureLabel`. */
 export function measureWords(col: string): string {
   const hmm = /^live\.cell\.hmm\.(state|transitions)\.(.+)$/.exec(col)
   if (hmm) return `HMM ${hmm[1] === 'state' ? 'states' : 'transitions'} (${hmm[2]})`
+  // any other per-cell obs measure reads as on its axis (`flow.cell.edge_dist#tissue` → "Edge distance · tissue")
+  const cell = parseCellMeasure(col)
+  if (cell) return cell.label
   const s = col.replace(/^live\.(track|cell)\./, '').replace(/^live\./, '')
   if (MEASURE_WORDS[s]) return MEASURE_WORDS[s]
   return s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase()

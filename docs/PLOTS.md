@@ -58,8 +58,10 @@ beside the column, grouped by kind, and the hovered card's kind lights up in the
 
 The card sketches come from `plots/plotSketchArt.ts`: a few shared subjects (cell, track, population
 in an image, contact, spread, states, motif, movement patterns, clusters, gate, image) plus a modifier
-(× 2 images, × frames, → card), so a new plot is usually a reuse of a subject rather than a new
-drawing. Every plot names its sketch — `"sketch"` in a spec's JSON, `sketch` on a view / cluster panel
+(× 2 images, × frames, × clusters, → card), so a new plot is usually a reuse of a subject rather than a new
+drawing — but never a reuse of another plot's whole sketch: two cards that draw the same thing can't be
+told apart, so `plotPicker.test.ts` fails when two built-in plots (specs, views, cluster panels) draw
+identical shapes (`SHARED_SKETCH_OK` lists the deliberate exceptions). Every plot names its sketch — `"sketch"` in a spec's JSON, `sketch` on a view / cluster panel
 — and `plotPicker.test.ts` fails when a built-in one doesn't. A plugin spec with none, or one this
 build doesn't know, draws `generic`. `plotSketchArt.test.ts` keeps every sketch inside its box. The
 sketch is drawn, never rendered from data — no request, nothing blank before a task has run. Off, the

@@ -119,12 +119,12 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
     visControls: ['pointSize', 'fontSize'] },
   filmstrip: { label: 'Image / strip',
     answers: 'What does the image look like — still or filmstrip?',
-    component: ImageStripView, analysisBoard: true, category: 'look', sketch: 'image', rail: 'none', pluginPage: true },
+    component: ImageStripView, analysisBoard: true, category: 'look', sketch: 'filmstrip', rail: 'none', pluginPage: true },
   // A rendered figure (docs/todo/FIGURES_PLAN.md), picked by name and shown as made — the paper-quality
   // counterpart of `filmstrip`'s viewer screenshots. Read-only; the Movies & figures page edits it.
   figure: { label: 'Figure',
     answers: 'Can a saved figure sit beside the plots?',
-    component: FigureView, analysisBoard: true, category: 'look', sketch: 'image', rail: 'none' },
+    component: FigureView, analysisBoard: true, category: 'look', sketch: 'figure', rail: 'none' },
   // What the UNet reads: every flow metric plane, so the user can pick which to train on. Distinct
   // from `filmstrip`, which is a viewer SCREENSHOT montage — these planes are computed, are not
   // viewer layers, and have no reason to become any.
