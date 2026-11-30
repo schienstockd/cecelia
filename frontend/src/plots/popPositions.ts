@@ -8,6 +8,7 @@
  */
 import type { SeriesTarget } from './types'
 import { categoricalColours } from './plot'
+import { roundTicks } from '../utils/niceStep'
 
 /** Floats per cell on the wire: x, y, t, popIdx, value. */
 export const POS_STRIDE = 5
@@ -82,18 +83,16 @@ export function positionLayers(buf: Float32Array, frame: number | null, nPops: n
 }
 
 /** ONE colour scale over every tile, so one colour is one value on every image: the span of the tiles'
- *  ranges (a lens score's is fixed server-side, so every tile already agrees); ticks inside it, deduped.
- *  null when no tile has values. */
-export function sharedValueScale(metas: readonly { valueRange?: [number, number] | null;
-                                                   valueTicks?: { pos: number; label: string }[] }[]):
+ *  ranges (a lens score's is fixed server-side, so every tile already agrees), with ONE set of round ticks
+ *  over that span — never the tiles' own ticks merged: each tile spaced its six over its own range, and
+ *  their union crowds the montage's short bar into one run of digits. The scale is linear (the route's
+ *  `LinearTransform`), so a tick's position is its value. null when no tile has values. */
+export function sharedValueScale(metas: readonly { valueRange?: [number, number] | null }[], target = 4):
     { extent: [number, number]; ticks: { pos: number; label: string }[] } | null {
   const rs = metas.map(m => m.valueRange).filter((r): r is [number, number] => !!r)
   if (!rs.length) return null
   const extent: [number, number] = [Math.min(...rs.map(r => r[0])), Math.max(...rs.map(r => r[1]))]
-  const seen = new Map<number, { pos: number; label: string }>()
-  for (const m of metas) for (const t of m.valueTicks ?? [])
-    if (t.pos >= extent[0] && t.pos <= extent[1] && !seen.has(t.pos)) seen.set(t.pos, t)
-  return { extent, ticks: [...seen.values()].sort((a, b) => a.pos - b.pos) }
+  return { extent, ticks: roundTicks(extent, target) }
 }
 
 /** The frame a tile shows: the persisted pick when the data has it, else the first frame; null = all. */
