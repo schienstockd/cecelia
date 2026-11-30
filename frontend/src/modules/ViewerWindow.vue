@@ -114,7 +114,7 @@ import { isViewerOom } from '../utils/gpuErrors'
 import {
   overlaysUrl, popTypesUrl, type PresentPopTypes, buildPointBufferLayers, pooledColourScale, overlayLayersSummary,
   buildMultiTrackBuffer, filterPayloadByLabels, filterPayloadByTracks, trackedLabelCount,
-  filterPayloadByTrackSource, appendSkeletonLines, skeletonsUrl, SKELETON_BY_TYPE, spatialGraphsUrl, graphEdgesBetween, regionEdgesUrl,
+  filterPayloadByTrackSource, appendSkeletonLines, skeletonsUrl, SKELETON_BY_TYPE, spatialGraphsUrl, graphCoversFrame, graphEdgesBetween, regionEdgesUrl,
   type SkeletonPayload, type SpatialGraphPayload, type RegionEdgePayload, type OverlayPayload, type OverlayPop, type PointBuffer, type SegmentBuffer, type MultiTrackResult,
   type OverlayPopsPayload,
 } from '../utils/viewerOverlays'
@@ -181,7 +181,7 @@ import { viewerRefFor } from '../utils/kiwiTurn'
 import { useCaptureDestination } from '../composables/useCaptureDestination'
 import { useKiwiStore } from '../stores/kiwi'
 import { MEDIA_BG } from '../plots/fixedColours'
-import { ApiError, apiFetch, getBuffer, getJson, postJson, tryApi } from '../utils/api'
+import { ApiError, apiFetch, errorMessage, getBuffer, getJson, postJson, tryApi } from '../utils/api'
 
 const route = useRoute()
 const settings = useSettingsStore()
@@ -2406,7 +2406,10 @@ async function loadSkeletons(force = false) {
       next.set(vn, payload)
       // a table written before branching stored its paths: say so rather than draw nothing silently
       if (payload.note) overlaysErr.value = `Skeleton ${vn}: ${payload.note}`
-    } catch { /* no lines for this one; the rest still draw */ }
+    } catch (e) {
+      // no lines for this one (the rest still draw) — and say why, not an empty panel
+      overlaysErr.value = `Skeleton ${vn}: ${errorMessage(e)}`
+    }
   }))
   // a later eye change has overtaken this fetch
   if (want.join('\n') !== skeletonVns.value.join('\n')) return
@@ -2416,7 +2419,9 @@ async function loadSkeletons(force = false) {
 watch(() => skeletonVns.value.join('\n'), () => { void loadSkeletons() })
 
 /** Each shown neighbour graph's edges (`/api/viewer/spatial-graphs`), by run suffix — the skeletons'
- *  lifecycle: fetched once per graph, dropped when its switch goes off, refetched after a task. */
+ *  lifecycle: fetched when its switch goes on, dropped when it goes off, refetched after a task. A
+ *  time-lapse graph comes a window of frames at a time (`tLo`..`tHi`, around the frame on screen):
+ *  fetched again once the frame leaves it. */
 const graphPayloads = ref<Map<string, SpatialGraphPayload>>(new Map())
 const graphSuffixes = computed(() => {
   const vis = spec.graphVisible
@@ -2446,22 +2451,45 @@ const shownGraphs = () => {
 async function loadGraphs(force = false) {
   if (!projectUid || !imageUid) return
   const want = graphSuffixes.value
+  const frame = t.value
   const next = new Map<string, SpatialGraphPayload>()
+  let fetched = false
   await Promise.all(want.map(async sfx => {
     const cached = force ? undefined : graphPayloads.value.get(sfx)
-    if (cached) { next.set(sfx, cached); return }
+    if (cached && graphCoversFrame(cached, frame)) { next.set(sfx, cached); return }
+    fetched = true
     try {
-      const payload = await getJson<SpatialGraphPayload>(spatialGraphsUrl({ projectUid, imageUid, suffix: sfx }), { cache: 'no-store' })
+      const payload = await getJson<SpatialGraphPayload>(spatialGraphsUrl({ projectUid, imageUid, suffix: sfx, t: frame }), { cache: 'no-store' })
       next.set(sfx, payload)
       // edges it could not draw (across frames, cells gone from their table): say so
       if (payload.note) overlaysErr.value = `Graph ${sfx}: ${payload.note}`
-    } catch { /* no lines for this one; the rest still draw */ }
+    } catch (e) {
+      // no lines for this one (the rest still draw) — and say why, not an empty panel
+      overlaysErr.value = `Graph ${sfx}: ${errorMessage(e)}`
+    }
   }))
+  // a later switch has overtaken this fetch
   if (want.join('\n') !== graphSuffixes.value.join('\n')) return
+  if (!fetched && next.size === graphPayloads.value.size) return
   graphPayloads.value = next
   rebuildOverlays()
 }
 watch(() => graphSuffixes.value.join('\n'), () => { void loadGraphs() })
+// A frame outside a shown graph's window fetches its next window — one fetch at a time: frames that
+// pass during it (playback) are caught up once it lands, from wherever the frame is by then.
+let graphWindowLoading = false
+async function followGraphWindow() {
+  if (graphWindowLoading) return
+  graphWindowLoading = true
+  try {
+    while ([...graphPayloads.value.values()].some(g => !graphCoversFrame(g, t.value))) {
+      const before = graphPayloads.value
+      await loadGraphs()
+      if (graphPayloads.value === before) break   // nothing came back (an error, or overtaken)
+    }
+  } finally { graphWindowLoading = false }
+}
+watch(t, () => { void followGraphWindow() })
 // A new colour or width redraws the lines already fetched — no refetch. The width slider writes on
 // release, and the redraw is coalesced to one per frame, so a burst of picks rebuilds the buffer once.
 const graphRestyle = rafCoalesce(() => { if (graphSuffixes.value.length) rebuildOverlays() })
@@ -2488,7 +2516,10 @@ async function loadEdges(force = false) {
     if (cached) { next.set(n, cached); return }
     try {
       next.set(n, await getJson<RegionEdgePayload>(regionEdgesUrl({ projectUid, imageUid, suffix: n }), { cache: 'no-store' }))
-    } catch { /* no line for this one; the rest still draw */ }
+    } catch (e) {
+      // no line for this one (the rest still draw) — and say why, not an empty panel
+      overlaysErr.value = `Region edge ${n}: ${errorMessage(e)}`
+    }
   }))
   if (want.join('\n') !== edgeNames.value.join('\n')) return
   edgePayloads.value = next
