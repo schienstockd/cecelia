@@ -28,6 +28,35 @@ export function savedValueFor(p: ParamDef, saved: ParamValues): unknown {
 }
 
 /**
+ * What a chain node's stored params give a param's control. A `section` reads its children nested under
+ * its key OR flat — a node saved before a param moved into a section holds it flat, and the run lifts a
+ * section's entries only where no flat value exists (`_flatten_sections`, app/src/tasks/task/sections.jl),
+ * so the flat one is what runs — and what this shows where both exist (an edge's prefill writes flat).
+ */
+export function storedValueFor(p: ParamDef, saved: ParamValues): unknown {
+  const own = savedValueFor(p, saved)
+  if (p.type !== 'section') return own
+  const flat: ParamValues = {}
+  for (const sp of p.params ?? []) {
+    const v = savedValueFor(sp, saved)
+    if (v !== undefined) flat[sp.key] = v as ParamValues[string]
+  }
+  if (!Object.keys(flat).length) return own
+  return { ...((own ?? {}) as ParamValues), ...flat }
+}
+
+/** A chain node's params after an edit of `p`: a section's value is stored nested and its children's
+ *  flat copies dropped, so the run cannot read a stale flat value over the edit. */
+export function withStoredValue(p: ParamDef | undefined, key: string, value: unknown,
+                                saved: ParamValues): ParamValues {
+  const out: ParamValues = { ...saved, [key]: value as ParamValues[string] }
+  if (p?.type === 'section') {
+    for (const sp of p.params ?? []) for (const k of [sp.key, ...(sp.formerKeys ?? [])]) delete out[k]
+  }
+  return out
+}
+
+/**
  * One entry of a repeatable `group`, reconciled against the group's declared sub-params.
  *
  * Section children are stored FLAT in the entry (that is what `ParamRenderer.addGroupEntry` writes), so

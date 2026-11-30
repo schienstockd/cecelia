@@ -22,7 +22,8 @@ import ComingSoonBadge from '../components/ComingSoonBadge.vue'
 import SummaryCanvas from '../components/canvas/SummaryCanvas.vue'
 import ConfirmDeleteButton from '../components/ConfirmDeleteButton.vue'
 import ParamRenderer from '../tasks/ParamRenderer.vue'
-import { clampParamsToSpec, savedValueFor, topLevelDefaults, withoutEntryUmDefaults } from '../tasks/paramValues'
+import { clampParamsToSpec, storedValueFor, topLevelDefaults, withStoredValue,
+         withoutEntryUmDefaults } from '../tasks/paramValues'
 import { autoUmScale, finestPixelUm } from '../tasks/umRange'
 import CollapsibleSection from '../components/CollapsibleSection.vue'
 import CollapsiblePanel from '../components/CollapsiblePanel.vue'
@@ -1256,13 +1257,13 @@ function updateParam(key: string, value: unknown) {
   if (!node) return
   // a group's untouched µm values stay the server's to fill per image (`withoutEntryUmDefaults`)
   const p = selectedTaskDef.value?.params.find(x => x.key === key)
-  if (p) value = withoutEntryUmDefaults(p, value, chainUmScale.value, savedValueFor(p, node.data.params ?? {}))
+  if (p) value = withoutEntryUmDefaults(p, value, chainUmScale.value, storedValueFor(p, node.data.params ?? {}))
   // a write of what is already stored changes nothing — no history step, and no new `data` object
   // for the panel to re-render on
   if (JSON.stringify(node.data.params?.[key]) === JSON.stringify(value)) return
   recordEdit(`${node.id}:${key}`)
   updateNode(selectedNodeId.value, {
-    data: { ...node.data, params: { ...node.data.params, [key]: value } },
+    data: { ...node.data, params: withStoredValue(p, key, value, node.data.params ?? {}) },
   })
 }
 
@@ -2090,7 +2091,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
               v-for="p in selectedTaskDef.params"
               :key="p.key"
               :param="p"
-              :modelValue="savedValueFor(p, selectedNode.data.params)"
+              :modelValue="storedValueFor(p, selectedNode.data.params ?? {})"
               :context="paramContext"
               @update:modelValue="updateParam(p.key, $event)"
             />

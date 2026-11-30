@@ -1325,7 +1325,10 @@ since pixels are what the engine receives and what a reference tuned in pixels c
 with the prefix stripped from the labels (display only — the stored value stays the raw column name).
 
 **`params`** — the child params of a `section` or `group`. Their values are stored FLAT in the values
-dict, not nested, which is why a `showIf` may cross that boundary in either direction.
+dict, not nested, which is why a `showIf` may cross that boundary in either direction. A chain node may
+hold a section's values nested under its key; the run lifts them only where no flat value exists
+(`_flatten_sections`), so moving an existing param into a section is safe only because the chain editor
+reads both and drops the flat copy on an edit (`storedValueFor` / `withStoredValue`, `tasks/paramValues.ts`).
 
 **`$include`** — not a param but an item IN the params array: `{ "$include": "imageTiling" }` splices
 in every param from `app/src/tasks/fragments/imageTiling.json`. For a block repeated verbatim across

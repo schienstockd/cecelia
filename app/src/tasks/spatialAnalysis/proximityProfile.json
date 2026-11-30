@@ -100,28 +100,36 @@
       "tip": "Bands from the structure, or per side of the edge; then one open band"
     },
     {
-      "key": "maxInside",
-      "label": "Max inside (µm)",
-      "unit": "um",
-      "type": "float",
-      "min": 0,
-      "max": 2000,
-      "step": 5,
-      "default": 0,
-      "showIf": { "distanceSource": "regionEdge" },
-      "tip": "Deepest distance inside to count; 0 = Bands, then one open band"
-    },
-    {
-      "key": "maxOutside",
-      "label": "Max outside (µm)",
-      "unit": "um",
-      "type": "float",
-      "min": 0,
-      "max": 2000,
-      "step": 5,
-      "default": 0,
-      "showIf": { "distanceSource": "regionEdge" },
-      "tip": "Furthest distance outside to count; 0 = Bands, then one open band"
+      "key": "edgeLimits",
+      "label": "Edge limits",
+      "type": "section",
+      "collapsed": true,
+      "params": [
+        {
+          "key": "maxInside",
+          "label": "Max inside (µm)",
+          "unit": "um",
+          "type": "float",
+          "min": 0,
+          "max": 2000,
+          "step": 5,
+          "default": 0,
+          "showIf": { "distanceSource": "regionEdge" },
+          "tip": "Deepest distance inside to count; 0 = Bands, then one open band"
+        },
+        {
+          "key": "maxOutside",
+          "label": "Max outside (µm)",
+          "unit": "um",
+          "type": "float",
+          "min": 0,
+          "max": 2000,
+          "step": 5,
+          "default": 0,
+          "showIf": { "distanceSource": "regionEdge" },
+          "tip": "Furthest distance outside to count; 0 = Bands, then one open band"
+        }
+      ]
     }
   ]
 }
