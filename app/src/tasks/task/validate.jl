@@ -21,6 +21,9 @@ function _clamp_to_range(v::Real, spec::AbstractDict)
     mn = get(spec, "min", nothing)
     mx = get(spec, "max", nothing)
     if _is_length_param(spec)
+        lo = get(spec, "hardMin", nothing); hi = get(spec, "hardMax", nothing)
+        !isnothing(lo) && v < lo && return lo
+        !isnothing(hi) && v > hi && return hi
         positive = !isnothing(mn) && mn > 0
         return (positive ? v <= 0 : v < 0) ? (positive ? mn : 0) : v
     end
@@ -31,6 +34,10 @@ function _validate_range(key, v::Real, spec::AbstractDict)
     mn = get(spec, "min", nothing)
     mx = get(spec, "max", nothing)
     if _is_length_param(spec)
+        # `hardMin`/`hardMax`: what the tool itself refuses at any scale (btrack's join distance ≥ 1 µm)
+        lo = get(spec, "hardMin", nothing); hi = get(spec, "hardMax", nothing)
+        (!isnothing(lo) && v < lo) && throw(ParamValidationError("'$key' = $v is below minimum $lo"))
+        (!isnothing(hi) && v > hi) && throw(ParamValidationError("'$key' = $v exceeds maximum $hi"))
         positive = !isnothing(mn) && mn > 0
         (positive ? v <= 0 : v < 0) &&
             throw(ParamValidationError("'$key' = $v must be $(positive ? "above" : "at least") 0"))

@@ -465,7 +465,7 @@ end
     catch e
         sprint(showerror, e)
     end
-    @test occursin("$(nmax + 1) clusters", toomany)
+    @test occursin("st has $(nmax + 1) values", toomany)
     atmax = Cecelia._summary_agg(dfl[1:nmax, :], "matrix"; measure=nothing, granularity=:cell, nbins=0,
                                  normalize=:none, by_image=false,
                                  matrix_mode="profile", measures=["speed"], category="st")

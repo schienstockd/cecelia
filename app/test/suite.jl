@@ -223,6 +223,7 @@ include(joinpath(@__DIR__, "suite", "result_review_stats_ties.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_channel_fallback_case.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_channel_fallback_steal.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_stats_floor_pair.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_pop_run_at.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_stats_smallest_pairs.jl"))
 include(joinpath(@__DIR__, "suite", "stats_letters_and_ladder.jl"))
 include(joinpath(@__DIR__, "suite", "chain_from_history.jl"))
@@ -479,7 +480,7 @@ function each_spec(visit)
         basename(root) == "plotDefinitions" && continue
         spec = try JSON3.read(read(joinpath(root, fname), String)) catch; continue end
         spec isa AbstractDict || continue
-        visit(joinpath(basename(root), fname), spec)
+        visit(basename(root) * "/" * fname, spec)   # "/" on every OS, so allow-lists match on Windows
     end
 end
 
@@ -628,6 +629,8 @@ include(joinpath(@__DIR__, "suite", "bf2raw_series_subdir.jl"))
 # so any helpers defined earlier in suite.jl are still in scope for the extracted
 # fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "typed_params.jl"))
+include(joinpath(@__DIR__, "suite", "um_scale.jl"))   # µm defaults scale with the image
+include(joinpath(@__DIR__, "suite", "result_review_um_group_order.jl"))
 # segment.afCells: per-cell AF correction — dye groups, params, QC findings, registration
 include(joinpath(@__DIR__, "suite", "af_cells.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_afcells_order_dapi.jl"))

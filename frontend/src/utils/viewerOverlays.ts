@@ -73,6 +73,8 @@ export interface OverlayPop {
   uid?: string
   /** The clustering run a cluster pop picks from ("" or absent for a gate) — the run filter (`utils/popRuns.ts`). */
   run?: string
+  /** When that run ran — the filter shows the newest run by default. */
+  runAt?: string
   labels: number[]
 }
 
@@ -178,6 +180,10 @@ export interface SpatialGraphPayload {
   suffix: string
   flat: boolean
   nSegments: number
+  /** the whole graph's edges — `nSegments` is the window's */
+  nTotal?: number
+  /** the frames this reply holds (with the every-frame lines); null = every frame */
+  tLo?: number | null; tHi?: number | null
   t: number[]
   plane: number[]
   x0: number[]; y0: number[]; z0: number[]
@@ -193,8 +199,16 @@ export interface SpatialGraphPayload {
   note?: string
 }
 
-export function spatialGraphsUrl(q: { projectUid: string; imageUid: string; suffix: string }): string {
-  return '/api/viewer/spatial-graphs?' + new URLSearchParams(q).toString()
+/** `t`: only the frames around it that fit one reply (`tLo`..`tHi`) — a time-lapse graph runs to
+ *  millions of edges. */
+export function spatialGraphsUrl(q: { projectUid: string; imageUid: string; suffix: string; t?: number }): string {
+  const { t, ...rest } = q
+  return '/api/viewer/spatial-graphs?' + new URLSearchParams(t === undefined ? rest : { ...rest, t: String(t) }).toString()
+}
+
+/** Does `g` hold frame `t`'s edges — a reply with no window holds every frame. */
+export function graphCoversFrame(g: Pick<SpatialGraphPayload, 'tLo' | 'tHi'>, t: number): boolean {
+  return g.tLo == null || g.tHi == null || (t >= g.tLo && t <= g.tHi)
 }
 
 /** `g` with only the edges whose two cells are both in `cells` (segmentation → labels) — "only between

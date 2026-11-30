@@ -1018,8 +1018,8 @@ function api_viewer_skeletons(req::HTTP.Request)
 end
 
 # ── GET /api/viewer/spatial-graphs ────────────────────────────────────────────────
-# ?projectUid=&imageUid=&suffix= → {suffix, flat, nSegments, t, plane, x0, y0, z0, x1, y1, z1,
-#                                   nCrossFrame, nUnplaced, stale, note?, vns, aVn, aLabel, bVn, bLabel}
+# ?projectUid=&imageUid=&suffix=[&t=] → {suffix, flat, nSegments, nTotal, tLo, tHi, t, plane, x0, y0, z0,
+#                                        x1, y1, z1, nCrossFrame, nUnplaced, stale, note?, vns, aVn, aLabel, bVn, bLabel}
 #
 # A neighbour graph (`spatialAnalysis.cellNeighbours`) as line segments, one per edge, centroid to
 # centroid — or, for a fixed-window graph, one per tile border (cells ""/-1, `flat` through a stack) (`spatial_graph_segments` — the reader the movie overlay closure uses too). The skeleton
@@ -1027,22 +1027,38 @@ end
 # Edges it cannot draw are counted, never dropped silently: `nCrossFrame` (a graph pooled over time
 # joining two frames) and `nUnplaced` (a cell no longer in its table); `stale` = a mask store newer
 # than the graph, whose labels may name other cells now. `note` says every one that applies.
+#
+# With `t`: only frames `tLo..tHi` around `t` (plus the every-frame lines), as many as fit in
+# `GRAPH_WINDOW_SEGMENTS` (`spatial_graph_window`) — a time-lapse Delaunay graph runs to millions of
+# edges, which no one reply carries. The viewer asks again once its frame leaves the window. `tLo`/`tHi`
+# null = every frame is in. `nTotal`: the whole graph's edges. The placed graph is held between
+# requests (`spatial_graph_frames`), so a new window is a slice, not a re-read.
+const GRAPH_WINDOW_SEGMENTS = 200_000
+
 function api_viewer_spatial_graphs(req::HTTP.Request)
     q  = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
     err === nothing || return err
     sfx = get(q, "suffix", "")
     isempty(sfx) && return 400, JSON3.write((; error = "suffix is required"))
-    g = try
-        spatial_graph_segments(img, sfx)
+    tq = get(q, "t", "")
+    t = isempty(tq) ? nothing : tryparse(Int, tq)
+    !isempty(tq) && (t === nothing || t < 0) && return 400, JSON3.write((; error = "t must be a frame index"))
+    f = try
+        spatial_graph_frames(img, sfx)
     catch e
         @warn "viewer spatial graph: unreadable" suffix = sfx exception = e
         return 500, JSON3.write((; error = "could not read the neighbour graph '$sfx': $(sprint(showerror, e))"))
     end
-    g === nothing && return 404, JSON3.write((; error = "no neighbour graph '$sfx' on this image"))
-    n = length(g)
+    f === nothing && return 404, JSON3.write((; error = "no neighbour graph '$sfx' on this image"))
+    g = f.g
+    win = t === nothing ? nothing : spatial_graph_window(f.by_t, t, GRAPH_WINDOW_SEGMENTS)
+    ix = win === nothing ? (1:length(g)) :
+         sort!(reduce(vcat, (get(f.by_t, k, Int[]) for k in (-1, win[1]:win[2]...)); init = Int[]))
+    n = length(ix)
     n > SKELETON_MAX_SEGMENTS && return 413, JSON3.write((;
-        error = "$n graph edges is past the limit of $SKELETON_MAX_SEGMENTS"))
+        error = win === nothing ? "$n graph edges is past the limit of $SKELETON_MAX_SEGMENTS" :
+                                  "frame $t alone has $n graph edges, past the limit of $SKELETON_MAX_SEGMENTS"))
     s = g.segs
     sz = first(img_physical_sizes(img))
     ux, uy, uz = (Float32(physical_size_for_axis(sz, a)) for a in (:x, :y, :z))
@@ -1052,14 +1068,17 @@ function api_viewer_spatial_graphs(req::HTTP.Request)
     g.n_cross_frame > 0 && push!(notes, "$(g.n_cross_frame) edges join two frames and are not drawn")
     note = isempty(notes) ? nothing : join(notes, "; ")
     # each segment's two cells, `(vns[aVn + 1], aLabel)` — what "only between shown populations" matches
-    vns = unique(vcat(g.a_vn, g.b_vn))
+    a_vn = g.a_vn[ix]; b_vn = g.b_vn[ix]
+    vns = unique(vcat(a_vn, b_vn))
     vix = Dict(v => i - 1 for (i, v) in enumerate(vns))
-    200, JSON3.write((; suffix = sfx, flat = s.flat, nSegments = n, t = s.t, plane = s.plane,
-                        x0 = s.x0 .* ux, y0 = s.y0 .* uy, z0 = s.z0 .* uz,
-                        x1 = s.x1 .* ux, y1 = s.y1 .* uy, z1 = s.z1 .* uz,
+    200, JSON3.write((; suffix = sfx, flat = s.flat, nSegments = n, nTotal = length(g),
+                        tLo = win === nothing ? nothing : win[1], tHi = win === nothing ? nothing : win[2],
+                        t = s.t[ix], plane = s.plane[ix],
+                        x0 = s.x0[ix] .* ux, y0 = s.y0[ix] .* uy, z0 = s.z0[ix] .* uz,
+                        x1 = s.x1[ix] .* ux, y1 = s.y1[ix] .* uy, z1 = s.z1[ix] .* uz,
                         nCrossFrame = g.n_cross_frame, nUnplaced = g.n_unplaced, stale = g.stale, note,
-                        vns, aVn = [vix[v] for v in g.a_vn], aLabel = g.a_label,
-                        bVn = [vix[v] for v in g.b_vn], bLabel = g.b_label))
+                        vns, aVn = [vix[v] for v in a_vn], aLabel = g.a_label[ix],
+                        bVn = [vix[v] for v in b_vn], bLabel = g.b_label[ix]))
 end
 
 # ── GET /api/viewer/region-edges ──────────────────────────────────────────────────
@@ -1148,7 +1167,7 @@ function _viewer_payload_pops(img, pt, vn)
     try
         [(; path = p.path, name = p.name, colour = p.colour, uid = p.uid, show = p.show,
             isTrack = p.is_track, hasTracks = get(p, :has_tracks, false),
-            run = get(p, :run, ""), labels = p.labels)
+            run = get(p, :run, ""), runAt = get(p, :run_at, ""), labels = p.labels)
          for p in resolve_pops(img, pt; value_name = vn)]
     catch e
         @warn "viewer overlays: populations unavailable" value_name = vn exception = e

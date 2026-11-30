@@ -124,7 +124,8 @@ end
     tm = PopulationTree(pop_type="track", value_name="C")
     add_pop!(tm, "TEST"; filter_measure="live.track.speed", filter_fun="gt", filter_values=5, colour="#f59e0b")
     cm = PopulationTree(pop_type="clust", value_name="C")
-    add_pop!(cm, "myeloid"; filter_measure="clusters.default", filter_fun="in", filter_values=[1, 2])
+    add_pop!(cm, "myeloid"; filter_measure="clusters.default", filter_fun="in", filter_values=[1, 2],
+             run_at="2026-11-30T10:00:00")
     tcm = PopulationTree(pop_type="trackclust", value_name="C")
     add_pop!(tcm, "clusterA"; filter_measure="clusters.tracks", filter_fun="in", filter_values=[0])
     names_for = _ -> ["C"]
@@ -148,6 +149,13 @@ end
     @test Cecelia.pop_run(cm, "/nope") == ""
     @test Cecelia.pop_run(fm, "/qc") == ""
     @test Cecelia.pop_run(nothing, "/myeloid") == ""
+    # …and when that run ran (the pop's stamp), so the picker can default to the newest run
+    @test Dict(p.path => p.run_at for p in cells[1].populations) ==
+          Dict("/" => "", "/qc" => "", "/qc/sub" => "", "/myeloid" => "2026-11-30T10:00:00")
+    @test Cecelia.pop_run_at(cm, "/myeloid", :img1, "C") == "2026-11-30T10:00:00"
+    @test Cecelia.pop_run_at(cm, "/nope", :img1, "C") == ""
+    @test Cecelia.pop_run_at(fm, "/qc", :img1, "C") == ""
+    @test Cecelia.pop_run_at(nothing, "/myeloid", :img1, "C") == ""
 
     # CELLS, clusters excluded → drops /myeloid
     cells_nc = population_scope_groups([:img1], names_for, load, "cells"; include_clusters=false)

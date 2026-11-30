@@ -8,15 +8,7 @@
 # Unlike the chain, nothing is dropped: an import or a crop (never replayed) is a row with a note,
 # a run logged before params were recorded is a row saying so, and a training step stays in.
 
-"""
-    is_bookkeeping_param(key) -> Bool
-
-A task param that says how a run writes, not how it processes: `overwrite` (replace a label set of the
-same name) — the cells come out the same either way. `key` is the param name or a dotted path to it.
-The Methods table and the claim checks leave it out; a chain still replays it.
-"""
-const BOOKKEEPING_PARAMS = ("overwrite",)
-is_bookkeeping_param(key::AbstractString) = last(split(key, '.')) in BOOKKEEPING_PARAMS
+# `is_bookkeeping_param` (left out of the table, and of the claim checks) is in tasks/task/spec_leaves.jl.
 
 # `tkey` (frontend plots/series.ts), a plotted series' key: "popType::valueName/pop" — split on the
 # first "::" then the first "/". pop_types and value_names contain no "::", and a pop path always starts
@@ -60,23 +52,7 @@ function _hp_defaults!(out, ps)
     out
 end
 
-# What a NEW entry at `pos` (0-based) of a repeatable group starts with — the rule of the form's
-# `newEntryDefaults` (frontend/src/tasks/paramValues.ts): child defaults, the group default for the
-# first entry, `entryDefaults[min(pos, end)]` for later ones.
-function _hp_entry_defaults(g, pos::Int)::Dict{String,Any}
-    d = Dict{String,Any}(g.child)
-    seed = if pos == 0
-        g.first isa AbstractDict && !isempty(g.first) ? first(values(g.first)) : nothing
-    elseif g.table isa AbstractVector && !isempty(g.table)
-        g.table[min(pos, length(g.table) - 1) + 1]
-    else
-        nothing
-    end
-    seed isa AbstractDict && for (k, v) in seed
-        haskey(d, string(k)) && (d[string(k)] = v)
-    end
-    d
-end
+# `_hp_entry_defaults` (what a new entry at a position starts with) lives in tasks/task/um_scale.jl.
 
 # A run's params as flat `key => (value, default)`; a repeatable group's entries become `key[i].child`.
 # A key the spec gives no default for carries `missing` (always reported when set). A renamed param

@@ -319,6 +319,22 @@ function stamp_cluster_run!(p::Population, img::CciaImage, value_name::AbstractS
 end
 
 """
+    cluster_pop_run_at(p, img, value_name) -> String
+
+When the run cluster population `p` picks from last ran on `img`'s `value_name` — the run's own `at`
+(`cluster_run_at`), so a re-run counts as new even before its populations are re-picked; the pop's own
+stamp (`p.run_at`) when the run has none; `""` for a pop that is no cluster pop or has neither. The
+viewer and the canvas picker show the newest run by default (frontend/src/utils/popRuns.ts).
+"""
+function cluster_pop_run_at(p::Population, img::CciaImage, value_name::AbstractString)::String
+    sfx = cluster_pop_suffix(p)
+    sfx === nothing && return ""
+    at = cluster_run_at(cluster_props_path(img, value_name, p.pop_type), sfx;
+                        family = _cluster_measure_family(p.pop_type))
+    something(at, p.run_at, "")
+end
+
+"""
     cluster_pop_stale(p, img) -> String | nothing
 
 Why cluster population `p` on `img` no longer matches its run: its stamp (`runAt`) differs from the

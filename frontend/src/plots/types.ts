@@ -173,7 +173,7 @@ export interface SegmentationPops {
   // `run` is the clustering run a cluster pop picks from ("" for a gate) — the picker's run filter
   // (`utils/popRuns.ts`).
   populations: { path: string; name: string; colour: string; popType: string; uid: string
-                 granularity?: 'cell' | 'track'; run?: string }[]
+                 granularity?: 'cell' | 'track'; run?: string; runAt?: string }[]
 }
 
 // one heatmap cell — value is the mean (profile) / count|rate (crosstab); n/count carry the sample size

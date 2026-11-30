@@ -32,7 +32,16 @@ and reads as what we want: "go up one, then into the sibling name".
 Pure — no side effects, no `git` calls — so the test suite drives it with synthetic paths.
 """
 sibling_dst(repo_root::AbstractString, name::AbstractString) =
-    normpath(joinpath(repo_root, "..", "cecelia-$name"))
+    normpath(joinpath(repo_root, "..", "cecelia-$(worktree_name(name))"))
+
+"""
+    worktree_name(name::AbstractString) -> String
+
+`name` without a leading `cecelia-`. Agents often pass the directory name they expect
+(`cecelia-blended-regions`), and the `cecelia-` prefix was added again on top —
+`../cecelia-cecelia-blended-regions`. Stripping it makes both spellings land in the same place.
+"""
+worktree_name(name::AbstractString) = String(chopprefix(name, "cecelia-"))
 
 """
     cleanup_nudge(repo_root::AbstractString) -> Union{String,Nothing}
@@ -57,7 +66,7 @@ end
 
 function usage()
     println(stderr, "usage: pixi run bootstrap-worktree <name> [<branch>] [<ref>]")
-    println(stderr, "  name    — path suffix; the worktree lives at ../cecelia-<name>")
+    println(stderr, "  name    — path suffix; the worktree lives at ../cecelia-<name> (a leading cecelia- is dropped)")
     println(stderr, "  branch  — new branch name (default: <name>)")
     println(stderr, "  ref     — starting point (default: origin/main)")
 end
@@ -67,7 +76,7 @@ function main()
         usage()
         exit(2)
     end
-    name   = ARGS[1]
+    name   = worktree_name(ARGS[1])
     branch = length(ARGS) >= 2 ? ARGS[2] : name
     ref    = length(ARGS) >= 3 ? ARGS[3] : "origin/main"
 

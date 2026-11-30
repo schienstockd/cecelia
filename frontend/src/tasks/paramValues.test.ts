@@ -5,7 +5,8 @@ import {
   resolveInitialParams, valueNameOptions, imageNamesForField,
   showIfSatisfied, showIfKeys, scopeValueName, scopeValueNames, siblingKeyOfType, popRefList, segmentationKey,
   missingRequired, groupOrderKeysFor, newEntryDefaults,
-  paramAppliesToImages, paramApplies, resolveParamTip, findParamByKey, clampParamsToSpec } from './paramValues'
+  paramAppliesToImages, paramApplies, resolveParamTip, findParamByKey, clampParamsToSpec,
+  rescaleUmDefaults, topLevelDefaults, scaledParamDefault, type UmDefaulted } from './paramValues'
 import cellNeighbours from '../../../app/src/tasks/spatialAnalysis/cellNeighbours.json'
 import type { TaskDef, ParamValues, ParamDef } from './types'
 import type { CciaImage } from '../stores/project'
@@ -1056,5 +1057,69 @@ describe('paramApplies — empty sections', () => {
     ] } as unknown as TaskDef
     expect(missingRequired(def, { mode: 'y' })).toEqual([])
     expect(missingRequired(def, { mode: 'x' })).toEqual(['a is required'])
+  })
+})
+
+describe('µm defaults scale with the image, saved and typed values never', () => {
+  const TRACK: TaskDef = {
+    task: 't', fun_name: 'tracking.bayesian_tracking', label: 'T',
+    params: [
+      { key: 'maxSearchRadius', label: 'R (µm)', type: 'float', unit: 'um', min: 1, max: 200, step: 1, default: 20 },
+      { key: 'maxLost', label: 'Gaps', type: 'int', min: 1, max: 20, step: 1, default: 3 },
+      { key: 'advanced', label: 'Advanced', type: 'section', params: [
+        { key: 'lambdaLink', label: 'L (µm)', type: 'float', unit: 'um', min: 1, max: 20, step: 0.5, default: 5 },
+        { key: 'distThresh', label: 'D (µm)', type: 'float', unit: 'um', min: 1, max: 50, step: 0.2, default: 10, hardMin: 1 },
+      ] },
+      { key: 'models', label: 'Models', type: 'group', repeatable: true,
+        default: { 0: { cellDiameter: 10, model: 'cpsam' } },
+        params: [
+          { key: 'model', label: 'Model', type: 'select', default: 'cpsam' },
+          { key: 'cellDiameter', label: 'Diameter (µm)', type: 'float', unit: 'um', min: 2, max: 60, step: 0.5, default: 10 },
+        ] },
+    ],
+  } as unknown as TaskDef
+
+  it('fills SIM (×0.1) and 2P (×1) defaults', () => {
+    const sim = buildParamValues(TRACK, {}, 0.1)
+    expect(sim.maxSearchRadius).toBe(2)
+    expect(sim.maxLost).toBe(3)
+    expect((sim.advanced as ParamValues).lambdaLink).toBe(0.5)
+    expect((sim.advanced as ParamValues).distThresh).toBe(1)
+    expect((sim.models as Record<string, ParamValues>)['0'].cellDiameter).toBe(1)
+    const twoP = buildParamValues(TRACK, {}, 1)
+    expect(twoP.maxSearchRadius).toBe(20)
+    expect((twoP.models as Record<string, ParamValues>)['0'].cellDiameter).toBe(10)
+  })
+
+  it('keeps a saved value, a saved group entry and anything typed', () => {
+    const v = buildParamValues(TRACK, { maxSearchRadius: 20, lambdaLink: 7,
+                                        models: { 0: { cellDiameter: 10, model: 'cpsam' } } }, 0.1)
+    expect(v.maxSearchRadius).toBe(20)
+    expect((v.advanced as ParamValues).lambdaLink).toBe(7)
+    expect((v.models as Record<string, ParamValues>)['0'].cellDiameter).toBe(10)
+    expect((v.advanced as ParamValues).distThresh).toBe(1)   // not saved: scaled
+  })
+
+  it('moves only the filled defaults when the factor changes', () => {
+    const filled: UmDefaulted = new Map()
+    const v = buildParamValues(TRACK, { lambdaLink: 7 }, 1, filled)
+    v.maxSearchRadius = 15                                    // the user typed it
+    const next = rescaleUmDefaults(TRACK, v, filled, 0.1)!
+    expect(next.maxSearchRadius).toBe(15)                     // typed: untouched
+    expect((next.advanced as ParamValues).lambdaLink).toBe(7) // saved: untouched
+    expect((next.advanced as ParamValues).distThresh).toBe(1) // filled: moved
+    expect((next.models as Record<string, ParamValues>)['0'].cellDiameter).toBe(1)
+    // and back
+    const back = rescaleUmDefaults(TRACK, next, filled, 1)!
+    expect((back.advanced as ParamValues).distThresh).toBe(10)
+    expect((back.models as Record<string, ParamValues>)['0'].cellDiameter).toBe(10)
+  })
+
+  it('a chain node leaves image-dependent defaults to the server; a new group entry scales', () => {
+    const node = topLevelDefaults(TRACK)
+    expect(node).toEqual({ maxLost: 3 })                      // a µm leaf, a group holding one: left out
+    expect(scaledParamDefault(TRACK.params[0], 0.1)).toBe(2)  // what the node's form shows
+    expect((scaledParamDefault(TRACK.params[3], 0.1) as Record<string, ParamValues>)['0'].cellDiameter).toBe(1)
+    expect(newEntryDefaults(TRACK.params[3], 0, undefined, 0.1).cellDiameter).toBe(1)
   })
 })

@@ -266,7 +266,9 @@ the picked populations are not on draws no tile, rather than another segmentatio
 image uids (the name on hover): names run to two lines and push the maps down. The DOTS take the
 image's shape — equal µm per pixel on x and y — through `GateScatterCell`'s `aspect`, and the tile is
 those dots plus the cell's axis room (`tileBox`, `GATE_CELL_PAD` in `plots/popPositions.ts`); sizing
-the whole tile at the image's shape left that room as a blank band under a portrait map.
+the whole tile at the image's shape left that room as a blank band under a portrait map. Several maps in one
+unit name their axes once, under the grid and down its left (`sharedAxisNames`), and the tiles drop
+theirs (`hideAxisLabels`, the `bare` padding); a single map, or images in different units, keep their own.
 
 It is offered on the Analysis board, on the Cluster and Region pages (`clusterPage` — there it draws
 the populations the page's manager has switched on, the way the UMAP does) and on the Phenotype,
@@ -280,7 +282,8 @@ colour-by-population). Layers: `plots/popPositions.ts` (tested). Drawn by `GateS
 **Colour** (panel state `colourBy`): *Populations on density* (the default, above), *Populations on grey* (`GREY_BASE`: every cell in the themed dim ink — `PlotLayers` `baseGrey` — so the populations are the only colour; dimmed and exported like the density), or a cell column — the lens
 scores first, by name (`colourByGroups`), then every other measure. Every cell is then shaded on the
 house ramp with one colour bar above the grid (`ColourBarLegend`, the montage's rule — never on a tile), and populations are not drawn. The rail's **Legend** switch shows or hides the key / bar. **One scale over all
-tiles** (`sharedValueScale`: the span of the tiles' ranges), so the images compare side by side; a lens
+tiles** (`sharedValueScale`: the span of the tiles' ranges, with one set of round ticks over it — never
+the tiles' own ticks merged, which interleave into one run of digits on the short bar), so the images compare side by side; a lens
 score's range is fixed at 0–1 server-side (`fixed_colour_range`), so an image with no places like the
 lens reads dark. This is how a Find similar result is seen across the run's images.
 

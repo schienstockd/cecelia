@@ -1,30 +1,6 @@
 [
     {
         "kind": "julia-upward",
-        "subject": "`_history_leaves`",
-        "rank": -3,
-        "detail": "defined in scheduler+chains (tier 7), called from cell data (tier 3), qc+checks (tier 4), run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`_composite_step_names`",
-        "rank": -2,
-        "detail": "defined in task framework (tier 5), called from qc+checks (tier 4), run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`_history_output`",
-        "rank": -2,
-        "detail": "defined in scheduler+chains (tier 7), called from qc+checks (tier 4), run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
         "subject": "`_task_from_fun_name`",
         "rank": -2,
         "detail": "defined in task framework (tier 5), called from qc+checks (tier 4), run records (tier 2)",
@@ -33,9 +9,9 @@
     },
     {
         "kind": "julia-upward",
-        "subject": "`task_params_name`",
-        "rank": -2,
-        "detail": "defined in task framework (tier 5), called from qc+checks (tier 4), run records (tier 2)",
+        "subject": "`_composite_step_names`",
+        "rank": -1,
+        "detail": "defined in task framework (tier 5), called from qc+checks (tier 4)",
         "where": [
         ]
     },
@@ -49,105 +25,9 @@
     },
     {
         "kind": "julia-upward",
-        "subject": "`_keyed_strings`",
-        "rank": -1,
-        "detail": "defined in scheduler+chains (tier 7), called from run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`_preflight_fields`",
-        "rank": -1,
-        "detail": "defined in scheduler+chains (tier 7), called from run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`_preflight_has`",
-        "rank": -1,
-        "detail": "defined in scheduler+chains (tier 7), called from run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`_stored_key`",
-        "rank": -1,
-        "detail": "defined in task framework (tier 5), called from qc+checks (tier 4)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
         "subject": "`_task_spec`",
         "rank": -1,
         "detail": "defined in task framework (tier 5), called from cell data (tier 3)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`corrections_dir`",
-        "rank": -1,
-        "detail": "defined in tracking+spatial (tier 4), called from cell data (tier 3)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`gated_pop_refs`",
-        "rank": -1,
-        "detail": "defined in scheduler+chains (tier 7), called from run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`gating_path`",
-        "rank": -1,
-        "detail": "defined in gating (tier 4), called from cell data (tier 3)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`is_bookkeeping_param`",
-        "rank": -1,
-        "detail": "defined in scheduler+chains (tier 7), called from qc+checks (tier 4)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`is_gating_pop_type`",
-        "rank": -1,
-        "detail": "defined in gating (tier 4), called from run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`is_track_grained`",
-        "rank": -1,
-        "detail": "defined in gating (tier 4), called from cell data (tier 3)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`load_pop_tree`",
-        "rank": -1,
-        "detail": "defined in gating (tier 4), called from run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`pop_gate_hashes`",
-        "rank": -1,
-        "detail": "defined in gating (tier 4), called from run records (tier 2)",
         "where": [
         ]
     },
@@ -161,31 +41,7 @@
     },
     {
         "kind": "julia-upward",
-        "subject": "`resolve_pop_type`",
-        "rank": -1,
-        "detail": "defined in gating (tier 4), called from run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`roi_suffixes_on`",
-        "rank": -1,
-        "detail": "defined in tracking+spatial (tier 4), called from cell data (tier 3)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`task_source_stamp`",
-        "rank": -1,
-        "detail": "defined in task framework (tier 5), called from run records (tier 2)",
-        "where": [
-        ]
-    },
-    {
-        "kind": "julia-upward",
-        "subject": "`task_writes_into_key`",
+        "subject": "`task_params_name`",
         "rank": -1,
         "detail": "defined in task framework (tier 5), called from run records (tier 2)",
         "where": [

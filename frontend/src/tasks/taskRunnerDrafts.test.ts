@@ -50,7 +50,9 @@ describe('the run handler and the draft', () => {
   it('writes the submitted params as the draft instead', () => {
     // Same values, so it converges with the record the server is about to write; the next edit
     // replaces it as before.
-    expect(RUNNER).toMatch(/drafts\.set\(currentDraftKey\.value, paramValues\.value\)/)
+    // (through `saveDraft`, which leaves out µm values still at their filled default — `draftValues`)
+    expect(RUNNER).toMatch(/drafts\.set\(currentDraftKey\.value, def \? draftValues\(def, paramValues\.value, umDefaulted\) : paramValues\.value\)/)
+    expect(RUNNER).toMatch(/KEEP the draft[\s\S]*?saveDraft\(\)/)
   })
 
   it('still reports a failed load as "leave the form alone"', () => {

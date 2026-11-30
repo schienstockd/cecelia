@@ -5,7 +5,7 @@
 -->
 <script setup lang="ts">
 import { calibratedPixelSizesUm } from '../utils/physicalSize'
-import { isUmParam, umSliderRange, autoUmScale, finestPixelUm, badLength } from './umRange'
+import { isUmParam, umSliderRange, autoUmScale, finestPixelUm, badLength, scaledDefault, umScaleLabel } from './umRange'
 import { useFieldDraft } from '../composables/useFieldDraft'
 import { computed, ref, watch, onUnmounted, onDeactivated } from 'vue'
 import type { ParamDef, ParamValues } from './types'
@@ -22,13 +22,14 @@ import { selectedOptionHelp, selectedOptionValue } from '../utils/optionHelp'
 import { spanAnchorRate, withDurationLabels } from '../utils/frameDuration'
 import { autoValueName, valueNameOptions, paramApplies,
          resolveParamTip,
-         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels } from './paramValues'
+         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels, scaledParamDefault } from './paramValues'
 import { useViewerStore } from '../stores/viewer'
 import { useSettingsStore } from '../stores/settings'
 import { openViewerWindow } from '../utils/viewerWindow'
 import { cropPickFromValue } from '../utils/viewer/cropPick'
 import { profileStorage } from '../utils/profileStorage'
-import { groupPopulations, singlePopType, type PopGroupDef, type RawGroup } from '../utils/popGroups'
+import { groupPopulations, singlePopType, filterGroupRuns, type PopGroupDef, type RawGroup } from '../utils/popGroups'
+import { usePopRunFilter } from '../utils/popRuns'
 import { singlePopOptions, prospectivePopGroups, type ProspectivePop } from '../utils/chainProspective'
 import { measureGroups, isTrackPopType } from '../utils/measureGroups'
 import { popFractionGroup } from '../utils/trackAxis'
@@ -129,15 +130,24 @@ onDeactivated(() => { showDirBrowser.value = false; showFileBrowser.value = fals
 
 
 const val = computed({
-  get: () => props.modelValue ?? props.param.default,
+  // no value (a chain node's µm param, which the server fills per image): its default at this scale
+  get: () => props.modelValue ?? scaledParamDefault(props.param, umScale.value),
   set: (v) => emit('update:modelValue', v),
 })
 
 // int/float slider range. A `unit` param's range follows the image scale (`umRange.ts`), and a typed
 // value outside it is kept — the slider just sits at its end.
 const umParam = computed(() => isUmParam(props.param))
-const sliderRange = computed(() => umSliderRange(props.param,
-  props.context?.umScale ?? autoUmScale(finestPixelUm(props.context?.images)?.um)))
+const umScale = computed(() => props.context?.umScale ?? autoUmScale(finestPixelUm(props.context?.images)?.um))
+const sliderRange = computed(() => umSliderRange(props.param, umScale.value))
+// A µm value sitting at its scaled default says where it came from (the form fills it: `scaledDefault`)
+const umNumTip = computed(() => {
+  const d = props.param.default
+  if (umScale.value === 1 || typeof d !== 'number' || val.value !== scaledDefault(props.param, d, umScale.value)) {
+    return 'Type a value outside the slider range'
+  }
+  return `Default ${d} at µm ${umScaleLabel(umScale.value)}`
+})
 const numDraft = useFieldDraft(() => val.value as number | undefined)
 function commitNumber() {
   const n = props.param.type === 'int' ? parseInt(numDraft.value) : parseFloat(numDraft.value)
@@ -396,8 +406,13 @@ async function loadPops() {
 const popOptionsShown = computed(() => singlePopOptions(popOptions.value, props.context?.extraPops ?? [],
   scopeValueName(props.context?.params, props.context?.values, Object.keys(props.context?.images?.[0]?.labels ?? {})),
   val.value === 'NONE' ? null : val.value))
-const popMultiGroupsShown = computed(() => prospectivePopGroups(popMultiGroups.value,
-  props.context?.extraPops ?? [], props.param.accepts, chipArr()))   // a legacy one-string value as its chip
+// Which clustering runs each group lists (`utils/popRuns.ts`) — the newest until picked, shared per project
+// with the viewer and the canvas picker; a chosen population stays listed whatever its run.
+const popRunFilter = usePopRunFilter(() => props.context?.projectUid ?? '')
+const popMultiGroupsShown = computed(() => filterGroupRuns(prospectivePopGroups(popMultiGroups.value,
+  props.context?.extraPops ?? [], props.param.accepts, chipArr()),   // a legacy one-string value as its chip
+  popRunFilter.picks.value, chipArr()))
+const popRunChips = (all: string[]) => all.map(r => ({ value: r, label: r, tip: `Clustering run ${r}` }))
 
 // reload when the image or the chosen segmentation changes — `popReloadSources` says why it's per source
 watch(popReloadSources(() => props.context), () => { loadPops() }, { immediate: true })
@@ -659,7 +674,7 @@ function addGroupEntry() {
   // and after a removal the next key is not the next position. See `newEntryDefaults` for why a
   // second entry must not be born as a copy of the first.
   v[nextKey] = newEntryDefaults(props.param, groupEntries.value.length,
-                                groupEntries.value[0]?.vals)
+                                groupEntries.value[0]?.vals, umScale.value)
   val.value = v
 }
 
@@ -805,7 +820,7 @@ function onChannelUpdate(next: string[]) {
       <!-- a length/area: type any value, the slider range is only the usual span at this scale -->
       <input v-if="umParam" type="number" class="cc-input-xs slider-num" min="0"
         :step="sliderRange.step" v-model="numDraft" :aria-label="param.label"
-        v-tooltip.bottom="'Type a value outside the slider range'"
+        v-tooltip.bottom="umNumTip"
         @change="commitNumber" />
       <span v-else class="slider-val">{{ val }}</span>
     </div>
@@ -987,6 +1002,11 @@ function onChannelUpdate(next: string[]) {
       </div>
       <div v-for="grp in popMultiGroupsShown" v-else :key="grp.title" class="col-group">
         <div v-if="grp.title" class="col-group-title cc-eyebrow cc-fs-2xs">{{ grp.title }}</div>
+        <div v-for="r in grp.runs ?? []" :key="'runs' + r.vn + r.popType" class="cc-row cc-row-tight pop-runs">
+          <span class="cc-muted cc-fs-2xs">runs{{ (grp.runs?.length ?? 0) > 1 ? ` · ${r.vn}` : '' }}</span>
+          <ChipSelect multiple :options="popRunChips(r.all)" :model-value="r.shown" aria-label="Clustering runs to list"
+                      @update:model-value="v => popRunFilter.setShown(r.vn, r.popType, r.pops, v as string[])" />
+        </div>
         <ChipSelect multiple select-all :options="grp.opts"
           :model-value="chipGroupSel(grp.opts.map(o => o.value))"
           @update:model-value="v => chipGroupUpdate(popAllValues, grp.opts.map(o => o.value), v as string[])" />
@@ -1433,6 +1453,7 @@ function onChannelUpdate(next: string[]) {
 .col-group { margin-bottom: 0.4rem; }
 .col-group:last-child { margin-bottom: 0; }
 .col-group-title { margin: 0.15rem 0 0.25rem; }
+.pop-runs { margin-bottom: 0.25rem; }
 /* group */
 .param-group {
   border-bottom: 1px solid var(--cc-border);

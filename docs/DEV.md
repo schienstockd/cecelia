@@ -451,7 +451,7 @@ will then read back, pass an explicit `uid=` to `add_image!` rather than trustin
 pixi run bootstrap-worktree <name> [<branch>] [<ref>]
 ```
 
-Creates `../cecelia-<name>` off `origin/main` (override with `<ref>`), on a new branch `<branch>`
+Creates `../cecelia-<name>` (a leading `cecelia-` in `<name>` is dropped, so it is never doubled) off `origin/main` (override with `<ref>`), on a new branch `<branch>`
 (defaults to `<name>`). Does `git worktree add` + `.env` copy + a fresh per-worktree `pixi
 install`, then runs `pixi run doctor` in the new tree — which auto-repairs `npm ci`, verifies
 `.env`/`CECELIA_DEV_DIR`, and installs any `app`/`api` Manifest packages the Julia depot lacks

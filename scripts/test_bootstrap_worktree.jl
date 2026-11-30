@@ -31,4 +31,12 @@ include(joinpath(@__DIR__, "bootstrap_worktree.jl"))  # PROGRAM_FILE guard skips
     @test !occursin("cecelia-source", sibling_dst("/repo/cecelia-source/", "target"))
 end
 
+@testset "cecelia- prefix is not doubled" begin
+    @test worktree_name("cecelia-blended-regions") == "blended-regions"
+    @test worktree_name("blended-regions") == "blended-regions"
+    @test worktree_name("ceceliafoo") == "ceceliafoo"
+    @test sibling_dst("/repo/cecelia-source", "cecelia-target") ==
+        sibling_dst("/repo/cecelia-source", "target")
+end
+
 println("bootstrap_worktree unit tests OK")
