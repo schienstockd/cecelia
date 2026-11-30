@@ -459,10 +459,13 @@ include("tasks/spatialAnalysis/detectAggregates.jl")
 include("tasks/spatialAnalysis/contact_targets.jl")   # target grouping shared by both contact routes
 include("tasks/spatialAnalysis/cellContacts.jl")
 include("tasks/spatialAnalysis/proximity_bands.jl")
+include("tasks/spatialAnalysis/proximity_waves.jl")   # peak / centroid / FWHM / onset / order per population
+include("tasks/spatialAnalysis/proximity_edge.jl")    # the "Region edge" distance source
 include("tasks/spatialAnalysis/proximityProfile.jl")
 include("tasks/spatialAnalysis/contactsMeshes.jl")
 include("tasks/spatialAnalysis/aggregatesMeshes.jl")
 include("tasks/spatialAnalysis/regionEdge.jl")
+include("tasks/spatialAnalysis/region_edge_axis.jl")   # signed edge distance, the waves axis
 include("tasks/clustRegions/graph.jl")
 include("tasks/clustRegions/cluster.jl")
 include("region_lens_query.jl")   # "find regions like this one" from a lens (LENS_QUERY_PLAN)

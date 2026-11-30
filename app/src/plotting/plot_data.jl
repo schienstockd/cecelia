@@ -863,6 +863,9 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         gb_applied = gb !== nothing && gb in nms
         emit_label = granularity == :cell && "label" in nms
         emit_track = "track_id" in nms
+        # a per-image metric's second dimension (a proximity run's band, `image_metric_frame`): the
+        # held band or each row's band, so an export says which band its numbers are for
+        emit_slice = "slice" in nms
         rows = Vector{Dict{String,Any}}()
         for i in 1:nrow(rdf)
             v = rdf[i, mcol]
@@ -876,6 +879,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
                 "value"      => (v isa Real ? Float64(v) : _catkey(v)))
             emit_label && (rec["label"] = _catkey(rdf[i, "label"]))
             emit_track && (rec["track_id"] = _catkey(rdf[i, "track_id"]))
+            emit_slice && (rec["slice"] = String(rdf[i, "slice"]))
             if gb_applied
                 gv = rdf[i, gb]
                 rec["group"] = (ismissing(gv) || (gv isa Real && !isfinite(gv))) ? "" : _catkey(gv)
@@ -1716,33 +1720,47 @@ end
 # that measured the SAME thing are averaged (`matching_run_images`, the most common structure, counted
 # and reference populations and bands); a same-named run built differently is left out and counted in
 # `nSkipped`, which the panel shows. Comparing groups of images is the per-image metric plot
-# (`image_metrics.jl`, source `proximityProfile`).
+# (`image_metrics.jl`, source `proximityProfile`). The SAME response draws the wave line (chart `wave`):
+# each cell carries its band's `lo`/`hi` (signed µm for a region-edge run, `signed` = true) and the mean
+# `share`, so the line needs no second reader.
 function _proximity_matrix(imgs::AbstractVector{<:CciaImage}; suffix::AbstractString = "")
     src = IMAGE_METRIC_SOURCES["proximityProfile"]
     chosen, suffixes = _image_metric_run(imgs, src, suffix)
     keep, n_skipped = matching_run_images(imgs, src, chosen)
     rows = String[]; cols = String[]
     acc = Dict{Tuple{String,String},Vector{Float64}}(); counts = Dict{Tuple{String,String},Int}()
-    n_images = 0
+    shares = Dict{Tuple{String,String},Vector{Float64}}()
+    band_lo = Dict{String,Any}(); band_hi = Dict{String,Any}()
+    n_images = 0; signed = false; edge_name = ""
     for (img, k) in zip(imgs, keep)
         k || continue
         runs = _collect_proximity_stats(img)
         run = runs[findfirst(r -> r.suffix == chosen, runs)]
         n_images += 1
+        signed = run.distanceSource == "regionEdge"; edge_name = run.edgeName
         for r in run.records
             pop, band = String(r[:pop]), String(r[:band])
             pop in rows || push!(rows, pop); band in cols || push!(cols, band)
+            band_lo[band] = get(r, :lo, nothing); band_hi[band] = get(r, :hi, nothing)
             v = _metric_value(get(r, :log2Enrichment, nothing))
             isnan(v) || push!(get!(acc, (band, pop), Float64[]), v)
+            f = _metric_value(get(r, :fraction, nothing))
+            isnan(f) || push!(get!(shares, (band, pop), Float64[]), f)
             counts[(band, pop)] = get(counts, (band, pop), 0) + Int(something(get(r, :n, 0), 0))
         end
     end
+    # `lo`/`hi` place a band on the distance axis (the wave line); `share` is the mean share in it
     cells = Any[Dict{String,Any}("x" => x, "y" => y, "value" => mean(acc[(x, y)]),
-                                 "count" => counts[(x, y)], "nImages" => length(acc[(x, y)]))
+                                 "count" => counts[(x, y)], "nImages" => length(acc[(x, y)]),
+                                 "lo" => band_lo[x], "hi" => band_hi[x],
+                                 "share" => isempty(get(shares, (x, y), Float64[])) ? nothing : mean(shares[(x, y)]))
                 for y in rows for x in cols if !isempty(get(acc, (x, y), Float64[]))]
     Dict{String,Any}("chartType" => "matrix", "matrixMode" => "proximity",
         "xLabels" => cols, "yLabels" => rows, "cells" => cells, "valueLabel" => "log2 enrichment",
         "suffix" => chosen, "suffixes" => suffixes, "nImages" => n_images, "nSkipped" => n_skipped,
+        # a region-edge run: the axis is signed (negative inside) and 0 is the edge
+        "signed" => signed, "edgeName" => edge_name,
+        "bandLo" => Any[band_lo[c] for c in cols], "bandHi" => Any[band_hi[c] for c in cols],
         "granularity" => "cell", "series" => Any[])
 end
 

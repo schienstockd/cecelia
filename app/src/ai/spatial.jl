@@ -80,6 +80,15 @@ function _collect_proximity_stats(img::CciaImage)
                      bandWidth = Float64(something(get(d, :bandWidth, 0.0), 0.0)),
                      nStructureCells = Int(get(d, :nStructureCells, 0)),
                      nCounted = Int(get(d, :nCounted, 0)), nReference = Int(get(d, :nReference, 0)),
+                     # the distance source (absent on a sidecar written before there was a choice =
+                     # the nearest structure cell) and, for a region edge, which run and how far
+                     distanceSource = string(something(get(d, :distanceSource, "structure"), "structure")),
+                     edgeName = string(something(get(d, :edgeName, ""), "")),
+                     maxInside = Float64(something(get(d, :maxInside, 0.0), 0.0)),
+                     maxOutside = Float64(something(get(d, :maxOutside, 0.0), 0.0)),
+                     nPlaced = get(d, :nPlaced, nothing),
+                     # per population: peak, centroid, FWHM, onset, order (`proximity_wave_stats`)
+                     waves = (w = get(d, :waves, nothing); w isa AbstractVector ? w : Any[]),
                      records = recs))
     end
     out
@@ -157,7 +166,8 @@ end
 Per image: region-clustering runs (`regions.{suffix}` — n regions, sizes), pairwise cell-type contact
 statistics (observed/expected/log-odds per population pair, association vs avoidance), one-population
 spatial-pattern runs (`patternStats`: nearest-neighbour ratio vs random relabelling) and proximity
-profiles (`proximityStats`: each population's share in distance bands around a structure vs the image). Flat + MCP-friendly
+profiles (`proximityStats`: each population's share in distance bands around a structure, or signed across
+a region edge, vs the image, plus each population's wave statistics). Flat + MCP-friendly
 (docs/todo/SPATIAL_REGIONS_PLAN.md, Decision 9).
 """
 spatial_summary(proj::CciaProject; image_uid::AbstractString = "", set_uid::AbstractString = "") =

@@ -343,6 +343,8 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                           measure = measure, suffix = sfx,
                                           pop = string(something(get(body, "pop", ""), "")),
                                           pops = (pv = get(body, "pops", nothing)) === nothing ? nothing : string.(pv),
+                                          compare = string(something(get(body, "compare", "pops"), "pops")),
+                                          at = string(something(get(body, "at", ""), "")),
                                           attr_map = attr_map, attr_order = group_order,
                                           stats_enabled = stats_enabled, stats_test = stats_test, raw = raw)
             stats_enabled && _record_stats_event(proj, result)

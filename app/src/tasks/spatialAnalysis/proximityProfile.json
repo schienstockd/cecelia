@@ -2,8 +2,8 @@
   "task": "proximityProfile",
   "fun_name": "spatialAnalysis.proximityProfile",
   "label": "Proximity profile",
-  "purpose": "Which populations sit near a structure, in distance bands around it",
-  "useWhen": ["Cell types around germinal centres, follicles, vessels or aggregates", "Comparing what surrounds a structure between groups of images", "After Detect aggregates or Region clustering: their cells make the structure"],
+  "purpose": "Populations near a structure or across a region edge, in distance bands",
+  "useWhen": ["Cell types around germinal centres, follicles, vessels or aggregates", "Which populations peak inside or outside a region edge (after Region edge)", "Comparing what surrounds a structure between groups of images", "After Detect aggregates or Region clustering: their cells make the structure"],
   "notWhen": ["Each cell's own distance to a target: use Cell contacts", "Who neighbours whom across the whole tissue: use Interaction matrix"],
   "category": "Spatial analysis",
   "group": "Contacts",
@@ -22,8 +22,31 @@
       "tip": "Output name → proximity/<name>.json"
     },
     {
+      "key": "distanceSource",
+      "label": "Distance to",
+      "type": "select",
+      "default": "structure",
+      "options": [
+        { "value": "structure",  "label": "Nearest structure cell" },
+        { "value": "regionEdge", "label": "Region edge" }
+      ],
+      "tip": "Region edge: signed, negative inside, from a Distance to region edge run"
+    },
+    {
+      "key": "edgeName",
+      "required": true,
+      "requiredMessage": "Pick a region edge run",
+      "label": "Region edge",
+      "type": "valueNameSelection",
+      "field": "regionEdgeSuffixes",
+      "default": "",
+      "showIf": { "distanceSource": "regionEdge" },
+      "tip": "A Distance to region edge run; its own cells are counted too"
+    },
+    {
       "key": "structurePops",
       "required": true,
+      "showIf": { "distanceSource": "structure" },
       "requiredMessage": "Select the structure",
       "label": "Structure",
       "type": "popSelection",
@@ -74,7 +97,31 @@
       "max": 20,
       "step": 1,
       "default": 3,
-      "tip": "Number of bands; cells further out form one last band"
+      "tip": "Bands from the structure, or per side of the edge; then one open band"
+    },
+    {
+      "key": "maxInside",
+      "label": "Max inside (µm)",
+      "unit": "um",
+      "type": "float",
+      "min": 0,
+      "max": 2000,
+      "step": 5,
+      "default": 0,
+      "showIf": { "distanceSource": "regionEdge" },
+      "tip": "Deepest distance inside to count; 0 = Bands, then one open band"
+    },
+    {
+      "key": "maxOutside",
+      "label": "Max outside (µm)",
+      "unit": "um",
+      "type": "float",
+      "min": 0,
+      "max": 2000,
+      "step": 5,
+      "default": 0,
+      "showIf": { "distanceSource": "regionEdge" },
+      "tip": "Furthest distance outside to count; 0 = Bands, then one open band"
     }
   ]
 }

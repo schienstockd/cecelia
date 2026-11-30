@@ -1057,15 +1057,27 @@ def get_spatial_patterns(project_uid: str, image_uid: str = "", set_uid: str = "
 
 @_tool
 def get_proximity_profiles(project_uid: str, image_uid: str = "", set_uid: str = "") -> dict:
-    """Which populations sit NEAR A STRUCTURE (a germinal centre, follicle, vessel, aggregate), in
-    distance bands around it, per image. Scope with `image_uid` / `set_uid`; omit both for the whole
-    project.
+    """Which populations sit NEAR A STRUCTURE (a germinal centre, follicle, vessel, aggregate), or
+    where they peak ACROSS A REGION EDGE (tissue, follicle), in distance bands, per image. Scope with
+    `image_uid` / `set_uid`; omit both for the whole project.
 
     Per image, `proximityStats` is a list, one per proximityProfile run:
-      `{suffix, structurePops, pops, referencePops, bands, bandWidth, nStructureCells, nCounted,
-      nReference, records: [{pop, band, lo, hi, n, nBand, fraction, imageFraction, log2Enrichment}]}`.
-      - Each cell's distance is to the NEAREST structure cell (centroids, µm); structure cells are never
-        counted. `bands` run nearest first; the last is everything beyond the last edge.
+      `{suffix, distanceSource, edgeName, maxInside, maxOutside, nPlaced, structurePops, pops,
+      referencePops, bands, bandWidth, nStructureCells, nCounted, nReference,
+      waves: [{pop, nCells, peakBand, peakLo, peakHi, peakShare, centroid, fwhm, onset, rank}],
+      records: [{pop, band, lo, hi, side?, image?, region?, n, nBand, fraction, imageFraction, log2Enrichment}]}`.
+      - `distanceSource` "structure": distance to the NEAREST structure cell (centroids, µm); structure
+        cells are never counted. `bands` run nearest first; the last is everything beyond the last edge.
+      - `distanceSource` "regionEdge": the SIGNED distance to regionEdge run `edgeName` (negative inside,
+        positive outside); bands run both sides of 0, deepest inside first, and the region's own cells
+        ARE counted. A side with `maxInside`/`maxOutside` > 0 stops there (cells beyond are left out),
+        else it ends in an open band. On a movie every cell-frame counts once, pooled over frames.
+        `nPlaced` = counted cells that had a distance.
+      - `waves`, per population, from its share per CLOSED band: `peakBand` (highest share), `centroid`
+        (share-weighted band midpoint, µm), `fwhm` (µm of the adjacent bands ≥ half the peak share),
+        `onset` (µm where 10% of the cumulative share, from the inside, is reached), `rank` (1 = smallest
+        centroid). Absent on runs written before these existed. Share, not density: tissue area per band
+        is not measured yet.
       - Shares are of the REFERENCE cells (`referencePops`; by default every cell of the segmentation,
         `<vn>/root`, plus the counted cells). `nBand` = reference cells in the band. `fraction` = the
         population's share of them; `imageFraction` = its share of all reference cells.

@@ -758,7 +758,9 @@ export function showIfKeys(def: TaskDef): string[] {
 // reads the h5ad and nothing else — so gating those on `labels` silently dropped exactly the sets the
 // track importer creates: you could import tracks and then not measure them, in either the plugin or
 // the built-in `tracking.track_measures`.
-export const VALUE_NAME_FIELDS = ['filepaths', 'labels', 'labelPropsNames', 'spatialGraphs'] as const
+// `regionEdgeSuffixes`: regionEdge runs, listed from disk — a consumer (Proximity profile's edge source)
+// picks one by name.
+export const VALUE_NAME_FIELDS = ['filepaths', 'labels', 'labelPropsNames', 'spatialGraphs', 'regionEdgeSuffixes'] as const
 export type ValueNameField = typeof VALUE_NAME_FIELDS[number]
 
 /** Fields that hold IMAGE VERSIONS — the ones where the active version is the right default. */

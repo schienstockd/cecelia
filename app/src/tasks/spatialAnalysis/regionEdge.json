@@ -10,7 +10,7 @@
   ],
   "notWhen": [
     "Distance to the nearest cell of a population: use Cell contacts",
-    "Population shares in bands around a structure: Proximity profile"
+    "Population shares in bands along the edge: Proximity profile, Distance source Region edge"
   ],
   "category": "Spatial analysis",
   "group": "Contacts",

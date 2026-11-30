@@ -170,10 +170,11 @@ end
         end
         df, sfx, _ = image_metric_frame(imgs, uids, "proximityProfile")
         @test sfx == "gc" && nrow(df) == 12
-        @test Set(df.pop) == Set(["T · 0–15 µm", "T · >15 µm", "B · 0–15 µm", "B · >15 µm"])
-        @test isnan(only(df[(df.uID .== "i1") .& (df.pop .== "B · 0–15 µm"), :log2Enrichment]))
+        @test Set(df.pop) == Set(["T", "B"]) && Set(df.slice) == Set(["0–15 µm", ">15 µm"])
+        @test isnan(only(df[(df.uID .== "i1") .& (df.pop .== "B") .& (df.slice .== "0–15 µm"), :log2Enrichment]))
+        # by default: every population side by side at ONE band (the first, until one is picked)
         r = image_metric_summary(imgs, uids, "proximityProfile", "boxplot"; measure = "log2Enrichment")
-        @test r["pops"] == ["T · 0–15 µm", "T · >15 µm", "B · 0–15 µm", "B · >15 µm"]   # the run's order
+        @test r["pops"] == ["T", "B"] && r["at"] == "0–15 µm" && r["atOptions"] == ["0–15 µm", ">15 µm"]
 
         mx = Cecelia._proximity_matrix(imgs; suffix = "gc")
         @test mx["matrixMode"] == "proximity" && mx["nImages"] == 3
