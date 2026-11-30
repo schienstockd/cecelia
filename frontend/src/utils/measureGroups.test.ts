@@ -17,7 +17,8 @@ const FLOW = {
     'cell_id', 'live.cell.speed', 'live.cell.angle', 'live.cell.hmm.state.movement',
     'live.cell.hmm.transitions.movement', 'regions.immune', 'spatial.comp.B_qc__tracked.immune',
     'regions.default', 'live.cell.contact#live.T_qc__tracked',
-    'live.cell.min_distance#live.T_qc__tracked'],
+    'live.cell.min_distance#live.T_qc__tracked', 'flow.cell.edge_dist#regions.loc',
+    'flow.cell.inside#tissue'],
   popType: 'flow',
 }
 const MOTILITY = ['live.track.speed', 'live.track.duration', 'live.track.trackLength',
@@ -51,7 +52,7 @@ describe('measureGroups — AF-corrected channels (segment.afCells)', () => {
 describe('measureGroups — the flow axis picker', () => {
   it('splits morphology from channels, spatial last', () => {
     expect(titles(FLOW)).toEqual(['Morphology', 'Channels', 'Spatial / Time',
-                                  'Behaviour', 'Regions', 'Other measures'])
+                                  'Behaviour', 'Contacts & distances', 'Regions', 'Other measures'])
   })
 
   it('puts every intensity column under Channels and none of them under Morphology', () => {
@@ -73,8 +74,11 @@ describe('measureGroups — the flow axis picker', () => {
 
   it('groups the obs measures by family', () => {
     expect(group(FLOW, 'Behaviour')).toEqual(['live.cell.speed', 'live.cell.angle',
-      'live.cell.hmm.state.movement', 'live.cell.hmm.transitions.movement',
-      'live.cell.contact#live.T_qc__tracked', 'live.cell.min_distance#live.T_qc__tracked'])
+      'live.cell.hmm.state.movement', 'live.cell.hmm.transitions.movement'])
+    // spatial readouts group by KIND, whatever their namespace: `live.` only says "over tracked cells"
+    expect(group(FLOW, 'Contacts & distances')).toEqual(['live.cell.contact#live.T_qc__tracked',
+      'live.cell.min_distance#live.T_qc__tracked', 'flow.cell.edge_dist#regions.loc',
+      'flow.cell.inside#tissue'])
     expect(group(FLOW, 'Regions')).toEqual(['regions.immune', 'spatial.comp.B_qc__tracked.immune',
                                             'regions.default'])
     // ids are filterable but are not a measure family — they land in the catch-all, not in Behaviour
@@ -85,6 +89,18 @@ describe('measureGroups — the flow axis picker', () => {
   it('drops the groups a caller has nothing for', () => {
     expect(titles({ columns: FLOW.columns, channels: FLOW.channels })).toEqual(['Morphology', 'Channels'])
     expect(measureGroups({})).toEqual([])
+  })
+
+  it('files every spatial kind under Spatial and an unknown live column under Behaviour', () => {
+    const obs = ['flow.cell.contact#flow.B_T', 'flow.cell.min_distance#flow.B_T',
+      'flow.cell.contained_by#flow.B_T', 'live.cell.contains_n#flow.B_T', 'flow.cell.is.aggregate#agg',
+      'live.cell.aggregate.id#agg', 'live.cell.approach#flow.B_T',
+      'live.cell.window.speed', 'live.cell.something_new', 'flow.cell.something_new']
+    expect(measureGroups({ obsColumns: obs })).toEqual([
+      { title: 'Behaviour', cols: ['live.cell.window.speed', 'live.cell.something_new'] },
+      { title: 'Contacts & distances', cols: obs.slice(0, 7) },
+      { title: 'Other measures', cols: ['flow.cell.something_new'] },
+    ])
   })
 })
 
@@ -166,6 +182,11 @@ describe('summaryMeasurePicks — the measure picker of a per-cell summary plot'
 
   it('offers shape, markers and the spec measures, under their family headings', () => {
     expect(picks.map(x => x.title)).toEqual(['Morphology', 'Channels', 'Behaviour'])
+  })
+
+  it('labels a spec measure in words and keeps its stored name as the value', () => {
+    expect(picks.find(x => x.title === 'Behaviour')?.options[0])
+      .toEqual({ value: 'live.cell.speed', label: 'Speed', hint: 'live.cell.speed' })
   })
 
   it('stores a marker by its channel NAME, in channel order', () => {

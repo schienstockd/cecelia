@@ -120,27 +120,30 @@ describe('against REAL column names', () => {
 
   it('labels them readably', () => {
     expect(obsMeasureLabel('live.cell.min_distance#live.T_qc__tracked', PATTERNS))
-      .toBe('distance to live.T_qc__tracked')
-    expect(obsMeasureLabel('live.cell.is.aggregate', PATTERNS)).toBe('aggregated')
+      .toBe('Distance to T_qc__tracked (tracked)')
+    expect(obsMeasureLabel('live.cell.is.aggregate', PATTERNS)).toBe('Aggregated (tracked)')
     expect(obsMeasureLabel('spatial.comp.other.immune', PATTERNS)).toBe('composition other.immune')
   })
 })
 
 describe('obsMeasureLabel', () => {
-  it('shows the part that VARIES, not the family repeated on every row', () => {
-    expect(obsMeasureLabel('flow.cell.min_distance#flow.T_qc', PATTERNS)).toBe('distance to flow.T_qc')
-    expect(obsMeasureLabel('flow.cell.contact#flow.T_qc', PATTERNS)).toBe('contact with flow.T_qc')
+  it('reads a per-cell measure by the one cell-measure rule, whatever the pattern says', () => {
+    expect(obsMeasureLabel('flow.cell.min_distance#flow.T_qc', PATTERNS)).toBe('Distance to T_qc')
+    expect(obsMeasureLabel('flow.cell.contact#flow.T_qc', PATTERNS)).toBe('Contact · T_qc')
+  })
+
+  it('shows the part that VARIES for any other column', () => {
     expect(obsMeasureLabel('spatial.comp.B_qc__tracked.immune', PATTERNS)).toBe('composition B_qc__tracked.immune')
   })
 
   it('uses the bare label when nothing varies', () => {
-    expect(obsMeasureLabel('flow.cell.is.aggregate', PATTERNS)).toBe('aggregated')
+    expect(obsMeasureLabel('flow.cell.is.aggregate', PATTERNS)).toBe('Aggregated')
+    expect(obsMeasureLabel('motif.class', [{ match: 'motif.class', label: 'Motif class' }])).toBe('Motif class')
   })
 
   it('falls back to the raw column when unclaimed or unlabelled', () => {
-    expect(obsMeasureLabel('live.cell.speed', PATTERNS)).toBe('live.cell.speed')
-    expect(obsMeasureLabel('flow.cell.contact#x', [{ match: '.cell.contact#' }]))
-      .toBe('flow.cell.contact#x')
+    expect(obsMeasureLabel('clusters.leiden', PATTERNS)).toBe('clusters.leiden')
+    expect(obsMeasureLabel('spatial.comp.x', [{ match: 'spatial.comp.' }])).toBe('spatial.comp.x')
   })
 })
 

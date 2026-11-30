@@ -181,11 +181,19 @@ export function createGatingStore(initialPopType: string) {
 
   // resolve a raw column to its display label: intensity columns → channel name by channel index
   // (channelLabel — `nuc_mean_intensity_2` → "nuc_<ch2>"), centroids → "X position"/"Time"
-  // (centroidLabel), everything else (morphology, etc.) stays as-is.
+  // (centroidLabel), per-cell obs measures in words (cellMeasureLabel — `live.cell.speed` → "Speed"),
+  // everything else (morphology, etc.) stays as-is.
   // (a per-track summary of a cell measure reads "<channel> median" — utils/trackAxis.ts)
   function colLabel(col: string): string {
     return measureColumnLabel(col, { channels: channels.value, channelNames: channelNames.value,
       cellMeasures: cellMeasures.value, trackAggregates: trackAggregates.value }) ?? centroidLabel(col)
+  }
+  // the same, for text that is STORED (a quadrant gate's child pop names): a cell obs measure keeps its
+  // stored column name, so the name still says which run and namespace the gate was cut on
+  function nameLabel(col: string): string {
+    return measureColumnLabel(col, { channels: channels.value, channelNames: channelNames.value,
+      cellMeasures: cellMeasures.value, trackAggregates: trackAggregates.value, cellMeasureWords: false })
+      ?? centroidLabel(col)
   }
 
   // ── Undo / redo (hand-drawn gating only: flow + track) ────────────────────────
@@ -592,7 +600,7 @@ export function createGatingStore(initialPopType: string) {
     spatialColumns, temporalColumns, spatialAxes, isSpatialAxis, defaultTransformFor,
     cellMeasures, trackAggregates, stats, missingColumns, popVersion, flat,
     transientPaths,
-    projectUid, viewerSetUid, colLabel, selectImage, fetchChannels, fetchPopTree, fetchStats,
+    projectUid, viewerSetUid, colLabel, nameLabel, selectImage, fetchChannels, fetchPopTree, fetchStats,
     addPop, addClusterPop, addFilterPop, addFilterPopUnder, addTrackClassPops, updateFilterPop, addBooleanPop, updateBooleanPop, setGate, addSplit, deletePop, deletePopChildren, movePop, movePops, deletePops,
     renamePop, updatePop, setPopsShown, confirmClusterRun, applyBroadcast,
     canUndo, canRedo, undo, redo,

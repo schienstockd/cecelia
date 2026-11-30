@@ -39,6 +39,7 @@ import { statsNotice } from '../../plots/statsInfo'
 import { overrideNote, overrideTooltip, type AutoOverride } from '../../plots/autoOverride'
 import { popTypeOptions, popTypeLabel, hasPopTypeChoice, resolvePopType, granularityFor,
          filterSeriesToPopType, isPrecomputedSpec, imageMetricPicksPops } from '../../plots/popTypes'
+import { cellMeasureLabel } from '../../utils/cellMeasureLabel'
 import { discoverObsMeasures, obsMeasureLabel, distinctValueNames, mergeColumnSets } from '../../plots/obsMeasures'
 import type { ColumnSets } from '../../plots/obsMeasures'
 import CcToggle from '../CcToggle.vue'
@@ -172,8 +173,10 @@ const measureLabel = (m: string) => {
   const named = props.spec.dataSource.measureLabels?.[m]
   if (named) return named
   const p = props.spec.dataSource.obsMeasurePatterns
-  return p?.length ? obsMeasureLabel(m, p) : m
+  return p?.length ? obsMeasureLabel(m, p) : cellMeasureLabel(m)
 }
+// a group-by column: centroids / time by name, a per-cell measure (HMM state) in words
+const groupByLabel = (g: string) => (centroidLabel(g) !== g ? centroidLabel(g) : cellMeasureLabel(g))
 // each option reads the persisted panel state, falling back to the spec default; writing persists it.
 // A DISCOVERED measure has no spec default, so fall back to the first option — and drop a persisted
 // pick that is no longer present (a contact run against a different target population renames the
@@ -1403,7 +1406,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
             <span>Split by</span>
             <select v-model="groupBy">
               <option value="">none</option>
-              <option v-for="g in groupByOpts" :key="g" :value="g">{{ centroidLabel(g) }}</option>
+              <option v-for="g in groupByOpts" :key="g" :value="g">{{ groupByLabel(g) }}</option>
             </select>
           </label>
           <!-- statistical unit: each cell/track, or one point per image (its mean) — "each dot an image" -->
@@ -1447,7 +1450,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
                    v-tooltip.top="'Categorical column: profile columns / crosstab from_to pairs'">
               <span>Category</span>
               <select v-model="categorySel">
-                <option v-for="g in groupByOpts" :key="g" :value="g">{{ centroidLabel(g) }}</option>
+                <option v-for="g in groupByOpts" :key="g" :value="g">{{ groupByLabel(g) }}</option>
               </select>
             </label>
             <div v-if="hmCtl.zscore" class="sp-pop-row cc-muted"

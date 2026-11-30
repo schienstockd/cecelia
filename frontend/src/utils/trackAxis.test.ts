@@ -56,6 +56,12 @@ describe('measureColumnLabel', () => {
     expect(measureColumnLabel('area.sd', ctx)).toBe('area SD')
     expect(measureColumnLabel('live.track.speed', ctx)).toBeNull()
   })
+  it('a per-cell obs measure reads in words, also as a track summary', () => {
+    const ctx = { channels: [], channelNames: names, cellMeasures: ['live.cell.speed'], trackAggregates: AGGS }
+    expect(measureColumnLabel('flow.cell.edge_dist#regions.loc', ctx)).toBe('Edge distance · regions.loc')
+    expect(measureColumnLabel('live.cell.min_distance#flow.T_qc', ctx)).toBe('Distance to T_qc (tracked)')
+    expect(measureColumnLabel('live.cell.speed.median', ctx)).toBe('Speed median')
+  })
 })
 
 describe('popFractionGroup — Cluster tracks "Populations" chips', () => {
