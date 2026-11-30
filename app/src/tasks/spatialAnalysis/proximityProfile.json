@@ -3,7 +3,7 @@
   "fun_name": "spatialAnalysis.proximityProfile",
   "label": "Proximity profile",
   "purpose": "Populations near a structure or across a region edge, in distance bands",
-  "useWhen": ["Cell types around germinal centres, follicles, vessels or aggregates", "Which populations peak inside or outside a region edge (after Region edge)", "Comparing what surrounds a structure between groups of images", "After Detect aggregates or Region clustering: their cells make the structure"],
+  "useWhen": ["Cell types around germinal centres, follicles, vessels or aggregates", "Which populations peak inside or outside a region edge (after Region edge)", "After Detect aggregates or Region clustering: their cells make the structure"],
   "notWhen": ["Each cell's own distance to a target: use Cell contacts", "Who neighbours whom across the whole tissue: use Interaction matrix"],
   "category": "Spatial analysis",
   "group": "Contacts",
