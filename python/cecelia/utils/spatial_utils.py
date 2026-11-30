@@ -425,18 +425,168 @@ def pop_codes_for(obs_df, segs, n_pops):
     return codes, coverage
 
 
-def permutation_groups(indices, times=None):
+def permutation_groups(indices, times=None, strata=None):
     """The node groups a label-shuffle null permutes WITHIN: one group per timepoint when `times` (a
     per-node frame index over the WHOLE graph) is given, else one global group. `indices` are the nodes
     taking part in the shuffle. A per-timepoint (block-diagonal) graph must shuffle within a frame — a
     global shuffle migrates labels across frames and destroys the per-frame composition the null
     preserves. The one shuffle-grouping rule, shared by the contact test and the spatial-pattern test
-    (`spatial_pattern_utils`)."""
+    (`spatial_pattern_utils`).
+
+    `strata` (per-node integer codes over the WHOLE graph, from `stratum_codes`) splits each frame
+    further: the key becomes frame × stratum, so labels only trade places with cells at the same
+    position along a gradient (e.g. the same distance band from a region edge) — the STRATIFIED
+    random-labelling null (Baddeley, Rubak & Turner, *Spatial Point Patterns*, CRC 2015,
+    DOI 10.1201/b19708, §14.7 — random labelling conditional on a covariate). With `strata=None` the
+    grouping, and its order, are exactly the unstratified ones."""
     idx = np.asarray(indices, dtype=np.int64)
-    if times is None:
-        return [idx]
-    t = np.asarray(times).ravel()
-    return [idx[t[idx] == tv] for tv in np.unique(t[idx])]
+    if strata is None:
+        if times is None:
+            return [idx]
+        t = np.asarray(times).ravel()
+        return [idx[t[idx] == tv] for tv in np.unique(t[idx])]
+    s = np.asarray(strata, dtype=np.int64).ravel()[idx]
+    tc = np.zeros(idx.size, dtype=np.int64) if times is None else \
+        np.unique(np.asarray(times).ravel()[idx], return_inverse=True)[1].ravel()
+    key = tc * (int(s.max(initial=0)) + 1) + s
+    order = np.argsort(key, kind="stable")
+    cuts = np.flatnonzero(np.diff(key[order])) + 1
+    return [idx[g] for g in np.split(order, cuts)] if idx.size else [idx]
+
+
+# A column with at most this many distinct whole-number values is a code set (a 0/1 flag, HMM states,
+# region ids), the same cap as the Julia measure-type rule (track_props.jl `_MAX_CATEGORICAL_LEVELS`).
+MAX_CODE_SET_LEVELS = 20
+
+
+# Distances are quantities even when they come out as a few whole numbers (rounded µm, a small field).
+_DISTANCE_TAGS = ("edge_dist#", ".cell.min_distance#")
+
+
+def effective_bin_width(values, bin_width=0.0, column=None):
+    """The bin width `stratum_codes` actually uses: `bin_width`, or 0 (one stratum per value) when the
+    column is a code set: any non-numeric value, or only whole numbers with ≤ MAX_CODE_SET_LEVELS levels.
+    Binning a code set merges its values (every id or flag under 25 is bin 0) and silently runs the plain
+    shuffle. A distance column (by name, `column`) always keeps its bins."""
+    import pandas as pd
+
+    if not bin_width or bin_width <= 0:
+        return 0.0
+    if column and any(t in str(column) for t in _DISTANCE_TAGS):
+        return float(bin_width)
+    v = pd.Series(np.asarray(values, dtype=object))
+    present = v.notna().to_numpy()
+    num = pd.to_numeric(v, errors="coerce").to_numpy(dtype=np.float64)
+    if (np.isnan(num) & present).any():
+        return 0.0
+    vals = num[np.isfinite(num)]
+    if vals.size and np.all(vals == np.floor(vals)) and np.unique(vals).size <= MAX_CODE_SET_LEVELS:
+        return 0.0
+    return float(bin_width)
+
+
+def stratum_codes(values, bin_width=0.0, column=None):
+    """Per-node stratum codes for `permutation_groups(strata=)`, and how many nodes have no value.
+
+    `values` is one per-node column (a distance, a region label, …). `bin_width > 0` cuts a numeric
+    column into bins of that width (`floor(v / bin_width)`, so 0 is a bin edge and a signed distance
+    splits at the edge); `bin_width <= 0`, or a code-set column (`effective_bin_width`), uses the values
+    as they are (`column` names the column, so a distance is never mistaken for one). A node with no value (NaN / None) gets one shared extra stratum, so it is still shuffled,
+    among its own kind. Returns (codes int64, n_missing)."""
+    import pandas as pd
+
+    v = pd.Series(np.asarray(values, dtype=object) if not np.issubdtype(np.asarray(values).dtype, np.number)
+                  else np.asarray(values, dtype=np.float64))
+    missing = v.isna().to_numpy()
+    bw = effective_bin_width(values, bin_width, column)
+    if bw > 0:
+        num = pd.to_numeric(v, errors="coerce").to_numpy(dtype=np.float64)
+        missing = np.isnan(num)
+        keyed = pd.Series(np.floor(np.where(missing, 0.0, num) / bw))
+    else:
+        keyed = v.astype(object).where(~missing, None).astype(str)
+    codes = pd.factorize(keyed, sort=True)[0].astype(np.int64)
+    if missing.any():
+        codes[missing] = codes[~missing].max(initial=-1) + 1
+        # re-densify (a missing-only bin label may now be unused)
+        codes = pd.factorize(pd.Series(codes), sort=True)[0].astype(np.int64)
+    return codes, int(missing.sum())
+
+
+def fixed_stratum_share(labels, groups, of=None):
+    """Share of the cells of interest (`of`: bool per node, default every grouped node) that sit in a
+    shuffle group where swapping changes nothing — a group with fewer than two distinct labels. Under a
+    stratified null those cells keep their label in every permutation, so a high share means the strata
+    are too thin to test anything (the QC number). 0.0 when there is nothing to count."""
+    labels = np.asarray(labels)
+    n_of = n_fixed = 0
+    for g in groups:
+        if g.size == 0:
+            continue
+        k = int(of[g].sum()) if of is not None else int(g.size)
+        if k == 0:
+            continue
+        n_of += k
+        if np.unique(labels[g]).size < 2:
+            n_fixed += k
+    return float(n_fixed / n_of) if n_of else 0.0
+
+
+EDGE_DIST_TAG, INSIDE_TAG = "edge_dist#", "inside#"
+
+
+def graph_node_column(obs_df, props_paths, columns):
+    """One per-node column for a graph's nodes, read from each node's segmentation cell table —
+    the stratifying covariate of the stratified null (`stratum_codes`). `columns` maps valueName → that
+    segmentation's own column name (Julia resolves channel names per image). Returns
+    (values: object array parallel to `obs_df`, None = no value; signed: bool).
+
+    A `regionEdge` distance (`…edge_dist#<name>`, unsigned µm) is SIGNED when the same table has its
+    `…inside#<name>` flag: negative inside, positive outside (QuPath convention), so bins on either
+    side of the edge stay apart instead of folding together."""
+    import pandas as pd
+    from cecelia.utils.label_props_utils import LabelPropsView
+
+    vals = np.full(len(obs_df), None, dtype=object)
+    vns = obs_df["valueName"].astype(str).to_numpy()
+    labs = obs_df["label"].astype(np.int64).to_numpy()
+    signed = False
+    for vn in pd.unique(vns):
+        path, col = props_paths.get(vn), columns.get(vn)
+        if path is None or not col:
+            continue
+        inside_col = col.replace(EDGE_DIST_TAG, INSIDE_TAG) if EDGE_DIST_TAG in col else None
+        idx = np.where(vns == vn)[0]
+        view = LabelPropsView(path).view_cols([col] + ([inside_col] if inside_col else [])) \
+            .filter_by_label(labs[idx].tolist())
+        d = view.as_df(); view.close()
+        if col not in d.columns:
+            continue
+        v = d[col]
+        if inside_col and inside_col in d.columns:
+            num = pd.to_numeric(v, errors="coerce")
+            v = num.where(pd.to_numeric(d[inside_col], errors="coerce").fillna(0) <= 0, -num)
+            signed = True
+        v_of = dict(zip(d["label"].astype(np.int64), v.astype(object).where(v.notna(), None)))
+        vals[idx] = [v_of.get(int(l)) for l in labs[idx]]
+    return vals, signed
+
+
+def stratify_nodes(obs_df, props_paths, spec):
+    """The stratified null's per-node strata for one graph, from a task's `stratify` param
+    ({column, columns: {valueName → own column}, binWidth}) — the one entry point both the Interaction
+    matrix and Spatial pattern runners call. Returns (strata, info) with `info` the record the sidecar
+    keeps so a reader can tell which null produced the numbers ({column, binWidth, signed, nStrata,
+    nNoValue}), or (None, None) when no column is set (the plain null, unchanged)."""
+    if not spec or not spec.get("column"):
+        return None, None
+    bw = float(spec.get("binWidth") or 0.0)
+    vals, signed = graph_node_column(obs_df, props_paths, dict(spec.get("columns") or {}))
+    col = str(spec["column"])
+    strata, n_missing = stratum_codes(vals, bw, col)
+    bw = effective_bin_width(vals, bw, col)     # the record says what was used: 0 for a code set
+    return strata, {"column": str(spec["column"]), "binWidth": bw, "signed": bool(signed),
+                    "nStrata": int(np.unique(strata).size), "nNoValue": int(n_missing)}
 
 
 def _contact_counts(conn_row, conn_col, pop_codes, n_pops):
@@ -484,7 +634,8 @@ def _permutation_expected(conn_row, conn_col, pop_codes, n_pops, groups):
 
 
 def pairwise_contact_logodds(conn, pop_codes, n_pops, pseudocount=0.5,
-                             n_permutations=1000, random_state=0, times=None, shuffle_codes=None):
+                             n_permutations=1000, random_state=0, times=None, shuffle_codes=None,
+                             strata=None):
     """Pairwise cell-type contact specificity, with a permutation test.
 
     EFFECT SIZE — the log-odds ratio of OBSERVED vs EXPECTED contacts between every pair of populations
@@ -512,7 +663,7 @@ def pairwise_contact_logodds(conn, pop_codes, n_pops, pseudocount=0.5,
 
     CAVEAT: this is a complete-spatial-randomness-of-labels null. It preserves the graph and the label
     counts but not larger-scale tissue structure, so in strongly zoned tissue it can call weak
-    associations significant. squidpy's `nhood_enrichment` shares this limitation.
+    associations significant. squidpy's `nhood_enrichment` shares this limitation. The stratified null below (`strata`) narrows it.
 
     CONDITIONAL NULL — `shuffle_codes` (a subset of population codes) shuffles labels only among the
     nodes of THOSE populations; every other node keeps its label. This is the random-labelling test of
@@ -525,6 +676,15 @@ def pairwise_contact_logodds(conn, pop_codes, n_pops, pseudocount=0.5,
     so `expected` becomes the EXACT mean of the permutation null (`_permutation_expected`, no sampling —
     so `n_permutations=0` still gives the effect size) and the log-odds is observed vs that mean. Pairs
     with no shuffled member have a fixed count → z NaN, p = 1.
+
+    STRATIFIED NULL — `strata` (per-node codes from `stratum_codes`, e.g. distance bands from a region
+    edge) shuffles labels only among cells of the same stratum (and frame; `permutation_groups`). Two
+    populations that both pile up near an edge then no longer read as associated merely for sharing
+    that position: the test asks whether they touch beyond what their place along the gradient
+    explains. It is a stratified label shuffle, not a fitted intensity: zoning WITHIN a stratum is not
+    removed, and narrow strata leave little to shuffle (`fixed_stratum_share`). As with the conditional
+    null the global-frequency expected count no longer describes the null, so `expected` is its exact
+    permutation mean. Composes with `shuffle_codes` (both restrict the same groups).
 
     Returns (observed, expected, log_odds, zscore, pvalue) as (n_pops, n_pops) symmetric matrices."""
     pop_codes = np.asarray(pop_codes, dtype=np.int64)
@@ -545,9 +705,11 @@ def pairwise_contact_logodds(conn, pop_codes, n_pops, pseudocount=0.5,
 
     shuffled_nodes = assigned if shuffle_codes is None else np.isin(pop_codes, np.asarray(shuffle_codes))
     idx_shuffled = np.where(shuffled_nodes)[0]
-    groups = permutation_groups(idx_shuffled, times)   # within frame on a per-timepoint graph
-    # the conditional null's expected count is its exact permutation mean (no frequency formula fits it)
-    if shuffle_codes is not None:
+    groups = permutation_groups(idx_shuffled, times, strata)   # within frame (× stratum) per graph
+    # a conditional or stratified null's expected count is its exact permutation mean (no frequency
+    # formula fits it)
+    exact_expected = shuffle_codes is not None or strata is not None
+    if exact_expected:
         expected = _permutation_expected(row, col, pop_codes, n_pops, groups)
 
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -566,7 +728,7 @@ def pairwise_contact_logodds(conn, pop_codes, n_pops, pseudocount=0.5,
             shuffled[g] = rng.permutation(pop_codes[g])
         null[i] = _contact_counts(row, col, shuffled, n_pops)
 
-    mu = expected if shuffle_codes is not None else _permutation_expected(row, col, pop_codes, n_pops, groups)
+    mu = expected if exact_expected else _permutation_expected(row, col, pop_codes, n_pops, groups)
     sd = null.std(axis=0)
     with np.errstate(divide="ignore", invalid="ignore"):
         zscore = np.where(sd > 0, (observed - mu) / sd, np.nan)

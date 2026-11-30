@@ -44,12 +44,15 @@ def _frame_stats(frames, coords, mask, radii):
     return nn_sum, nn_n, pairs
 
 
-def _expected_pairs(frames, coords, mask, radii):
+def _expected_pairs(frames, coords, mask, radii, strata=None):
     """Random-labelling expectation of target–target pairs within each r: per frame, every reference
     pair is a target pair with probability k(k−1)/(n(n−1)) (hypergeometric), so the expectation is the
-    reference pair count scaled by that — exact, not simulated."""
+    reference pair count scaled by that — exact, not simulated. With `strata` see
+    `_expected_pairs_stratified`."""
     from scipy.spatial import cKDTree
 
+    if strata is not None:
+        return _expected_pairs_stratified(frames, coords, mask, radii, strata)
     out = np.zeros(len(radii))
     for idx in frames:
         n = idx.size; k = int(mask[idx].sum())
@@ -58,6 +61,41 @@ def _expected_pairs(frames, coords, mask, radii):
         tree = cKDTree(coords[idx])
         ref_pairs = (tree.count_neighbors(tree, radii) - n) / 2.0
         out += ref_pairs * (k * (k - 1)) / (n * (n - 1))
+    return out
+
+
+def _expected_pairs_stratified(frames, coords, mask, radii, strata):
+    """The same expectation when target membership is shuffled within frame × stratum. A node in
+    stratum s is a target with probability p_s = k_s/n_s; a pair in DIFFERENT strata is a target pair
+    with p_s·p_t (independent shuffles), a pair in the SAME stratum with k_s(k_s−1)/(n_s(n_s−1))
+    (drawn without replacement). So: the p-weighted pair count over all pairs (`count_neighbors`
+    weights), then a correction on each stratum's own pairs. Exact, not simulated."""
+    from scipy.spatial import cKDTree
+
+    out = np.zeros(len(radii))
+    for idx in frames:
+        if idx.size < 2:
+            continue
+        s = np.asarray(strata)[idx]
+        m = mask[idx]
+        p = np.zeros(idx.size)
+        same_terms = []
+        for sv in np.unique(s):
+            sel = s == sv
+            n_s = int(sel.sum()); k_s = int(m[sel].sum())
+            p[sel] = k_s / n_s
+            if n_s >= 2 and k_s >= 1:
+                same_terms.append((sel, k_s * (k_s - 1) / (n_s * (n_s - 1)) - (k_s / n_s) ** 2))
+        if not p.any():
+            continue
+        tree = cKDTree(coords[idx])
+        # ordered pairs incl. self-pairs (d = 0 ≤ r), weighted p_i·p_j → unordered distinct pairs
+        w = tree.count_neighbors(tree, radii, weights=(p, p))
+        out += (w - float((p * p).sum())) / 2.0
+        for sel, delta in same_terms:
+            sub = cKDTree(coords[idx[sel]])
+            n_s = int(sel.sum())
+            out += delta * (sub.count_neighbors(sub, radii) - n_s) / 2.0
     return out
 
 
@@ -109,17 +147,25 @@ def clark_evans_r(coords, mask, frames, min_reference=CE_MIN_REFERENCE):
 
 
 def pattern_test(coords, mask, times=None, radii=None, n_permutations=999, random_state=0,
-                 on_permutation=None):
+                 on_permutation=None, strata=None):
     """Score one target population's spacing among all reference nodes (module docstring).
 
     `coords` (n, d) µm; `mask` (n,) bool target membership; `times` optional per-node frame index;
     `radii` the r grid for the pair-ratio curve (None skips it). `n_permutations=0` skips the shuffle:
     the NN ratio, z, p and the envelope are then NaN. `on_permutation(i)` is called after each shuffle
-(the slow loop) so a runner can report progress. Returns a flat dict (floats may be NaN)."""
+(the slow loop) so a runner can report progress. Returns a flat dict (floats may be NaN).
+
+    `strata` (per-node codes, `spatial_utils.stratum_codes`) shuffles membership only within frame ×
+    stratum — e.g. within distance bands from a region edge — so a population that merely follows a
+    gradient no longer reads as clustered (the stratified null, `permutation_groups`). Distances are
+    still measured over the whole frame; only the shuffle is restricted. The NN expectation is the
+    permutation mean as always; the pair-ratio expectation becomes the stratified exact one."""
     coords = np.asarray(coords, dtype=np.float64)
     mask = np.asarray(mask, dtype=bool)
     n = mask.size
     frames = permutation_groups(np.arange(n), times)
+    # what is shuffled within: the frames themselves, or frame × stratum under the stratified null
+    shuffle_groups = frames if strata is None else permutation_groups(np.arange(n), times, strata)
     radii = None if radii is None else np.asarray(radii, dtype=np.float64)
 
     nn_sum, nn_n, obs_pairs = _frame_stats(frames, coords, mask, radii)
@@ -137,7 +183,7 @@ def pattern_test(coords, mask, times=None, radii=None, n_permutations=999, rando
         null_pairs = np.empty((n_perm, len(radii))) if radii is not None else None
         shuffled = mask.copy()
         for i in range(n_perm):
-            for g in frames:
+            for g in shuffle_groups:
                 shuffled[g] = rng.permutation(mask[g])
             s, c, p = _frame_stats(frames, coords, shuffled, radii)
             null_nn[i] = s / c if c else nan
@@ -154,7 +200,7 @@ def pattern_test(coords, mask, times=None, radii=None, n_permutations=999, rando
         out["pValue"] = (extreme + 1.0) / (n_perm + 1.0)
 
     if radii is not None:
-        exp_pairs = _expected_pairs(frames, coords, mask, radii)
+        exp_pairs = _expected_pairs(frames, coords, mask, radii, strata)
         with np.errstate(divide="ignore", invalid="ignore"):
             ratio = np.where(exp_pairs > 0, obs_pairs / exp_pairs, np.nan)
             if null_pairs is not None:

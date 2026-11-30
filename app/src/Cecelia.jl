@@ -451,6 +451,7 @@ include("tasks/clustPops/cluster.jl")
 include("tasks/clustTracks/cluster.jl")
 include("tasks/spatialAnalysis/neighbour_graph_qc.jl")
 include("tasks/spatialAnalysis/cellNeighbours.jl")
+include("tasks/spatialAnalysis/stratified_null.jl")   # "Keep position along", both tests below
 include("tasks/spatialAnalysis/neighbourStats.jl")
 include("tasks/spatialAnalysis/spatialPattern.jl")
 include("tasks/spatialAnalysis/roiDiscovery.jl")

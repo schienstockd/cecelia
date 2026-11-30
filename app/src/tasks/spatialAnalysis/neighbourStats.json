@@ -8,7 +8,7 @@
     "Testing whether two cell types associate or avoid each other",
     { "text": "After Neighbour graph; no regions needed", "check": "neighbourGraph" }
   ],
-  "notWhen": ["Zoned tissue with Shuffle only empty: weak pairs can pass"],
+  "notWhen": ["Zoned tissue with the plain shuffle: weak pairs can pass"],
   "category": "Spatial analysis",
   "group": "Neighbourhood",
   "env": [
@@ -51,20 +51,48 @@
       "tip": "Cell types to test for pairwise association; at least two"
     },
     {
-      "key": "shufflePops",
-      "label": "Shuffle only",
-      "type": "popSelection",
-      "accepts": [
-        "live",
-        "clust",
-        "region",
-        "track",
-        "trackclust"
-      ],
-      "multiple": true,
-      "acrossSegmentations": true,
-      "default": [],
-      "tip": "Shuffle labels only among these; empty shuffles all"
+      "key": "shuffle",
+      "label": "Shuffle",
+      "type": "section",
+      "collapsed": true,
+      "params": [
+        {
+          "key": "shufflePops",
+          "label": "Shuffle only",
+          "type": "popSelection",
+          "accepts": [
+            "live",
+            "clust",
+            "region",
+            "track",
+            "trackclust"
+          ],
+          "multiple": true,
+          "acrossSegmentations": true,
+          "default": [],
+          "tip": "Shuffle labels only among these; empty shuffles all"
+        },
+        {
+          "key": "keepPositionAlong",
+          "label": "Keep position along",
+          "type": "labelPropsColsSelection",
+          "multiple": true,
+          "allObs": true,
+          "default": [],
+          "tip": "Shuffle only among cells at the same place on this measure; none = whole tissue"
+        },
+        {
+          "key": "positionBinWidth",
+          "label": "Bin width",
+          "type": "float",
+          "min": 0,
+          "max": 500,
+          "step": 5,
+          "default": 25,
+          "showIf": { "keepPositionAlong": { "minItems": 1 } },
+          "tip": "Band width in the measure's units; 0 = use values as they are"
+        }
+      ]
     },
     {
       "key": "nPermutations",
