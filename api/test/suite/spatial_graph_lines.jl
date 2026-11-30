@@ -88,6 +88,29 @@
             code2, _ = api_viewer_spatial_graphs(HTTP.Request("GET", replace(q, "pooled" => "none")))
             @test code2 == 404
 
+            # with `t`: a window of frames around it — here all three fit, so the whole graph, and
+            # the window says which frames it holds
+            jt = JSON3.read(last(api_viewer_spatial_graphs(HTTP.Request("GET", q * "&t=1"))))
+            @test (jt.tLo, jt.tHi) == (0, 2) && jt.nSegments == jt.nTotal == length(gp)
+            @test sort(collect(jt.x0)) ≈ sort(gp.segs.x0 .* Float32(ux))
+            @test j.tLo === nothing && j.tHi === nothing          # no `t`: every frame, no window
+            @test first(api_viewer_spatial_graphs(HTTP.Request("GET", q * "&t=x"))) == 400
+            # held between requests: a second ask slices the same placed graph
+            @test spatial_graph_frames(img, "pooled") === spatial_graph_frames(img, "pooled")
+            # a segmentation whose table was missing when the graph was first held: its edges were
+            # unplaced, and once the table is back they are placed — the hold watches every
+            # segmentation the graph names, not only the ones it could place
+            img2 = add_image!(add_set!(proj; name = "s2"); name = "im2", uid = "grphB")
+            merge!(img2.meta, img.meta); save!(img2)
+            cp(joinpath(src, "spatialGraph"), img_spatial_graph_dir(img2))
+            q2 = "/api/viewer/spatial-graphs?projectUid=$(proj.uid)&imageUid=$(img2.uid)&suffix=net&t=0"
+            j0 = JSON3.read(last(api_viewer_spatial_graphs(HTTP.Request("GET", q2))))
+            @test j0.nSegments == 0 && j0.nUnplaced > 0
+            mkpath(img_label_props_dir(img2))
+            cp(joinpath(src, "labelProps", "B.h5ad"), img_label_props_path(img2, "B"))
+            j1 = JSON3.read(last(api_viewer_spatial_graphs(HTTP.Request("GET", q2))))
+            @test j1.nSegments > 0 && j1.nUnplaced == 0
+
             # segmented again after the graph was built (its mask store rewritten): drawn, but flagged —
             # a label may name another cell. Every note that applies is said, cross-frame included.
             @test !spatial_graph_segments(img, "pooled").stale
@@ -100,6 +123,21 @@
             had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         end
     end
+end
+
+# The window the viewer is sent (`spatial_graph_window`): frames grown out from `t`, after then
+# before, while their edges plus the every-frame ones (-1) fit the budget; `t` itself always in.
+@testset "neighbour-graph frame window" begin
+    by_t = Dict(-1 => [1], 0 => [2, 3], 1 => [4], 2 => [5, 6, 7], 3 => [8])
+    # from 1: {-1,1} = 2; frame 2 (+3) would make 5 > 4 → stop after; frame 0 (+2) = 4 fits
+    @test spatial_graph_window(by_t, 1, 4) == (0, 1)
+    @test spatial_graph_window(by_t, 1, 100) == (0, 3)
+    # a frame over budget on its own is still sent, alone
+    @test spatial_graph_window(by_t, 2, 1) == (2, 2)
+    # a frame with no edges (past the last) still reaches back to the graph's frames
+    @test spatial_graph_window(by_t, 5, 100) == (0, 5)
+    # every line on every frame (a window grid, a still): no window
+    @test spatial_graph_window(Dict(-1 => [1, 2]), 0, 1) === nothing
 end
 
 # A FIXED-WINDOW graph (`test-data/graph-cross/win.h5ad`, `make_spatial_graph_fixture.py`: B's frames 0–2,
