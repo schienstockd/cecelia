@@ -1073,7 +1073,7 @@ function viewer_overlay_closure(img; value_name::AbstractString, pop_type::PopTy
                                  for lpt in (isempty(plan.pop_types) ? [String(pop_type)] : plan.pop_types)] :
             (isempty(vn) ? Tuple{String,String,Any}[] : [(vn, String(pop_type), pops_filter)])
     # one colour-by scale over every segmentation's dots (the viewer's `pooledColourScale`)
-    cb_scale = _cb_scale(img, unique(first.(layers)), colour_by)
+    cb_scale = _cb_scale(img, dot_segmentations(img, plan, vn, show_pops), colour_by)
     for (lvn, lpt, lf) in layers
         ribbons = plan.gated && !(lvn in tc_vns)
         # a pop's points by its point eye, its ribbon by its ribbon eye (a look's; else `show`)
@@ -1425,9 +1425,20 @@ function _mask_pop_layer(img, vn::String, pt::String, pops_filter, pop_eyes = no
 end
 
 """
+    dot_segmentations(img, plan, vn, show_pops) -> Vector{String}
+
+The segmentations whose pops' dots a movie draws: every overlay segmentation when the plan shows pops on
+all of them, else `vn`; none without pops. The dots' colour-by scale pools over these, and so does the
+mask's (`mask_id_colours`'s `scale_vns`), so a value is one colour on dot and mask, as in the viewer.
+"""
+dot_segmentations(img, plan, vn::AbstractString, show_pops::Bool) =
+    !show_pops ? String[] : plan.pop_all_segs ? String.(collect(_overlay_segmentations(img))) :
+    (isempty(vn) ? String[] : [String(vn)])
+
+"""
     mask_id_colours(img; value_name, pop_type, pop_types = nothing, pops_filter = nothing,
                     pop_eyes = nothing, all_cells = false, all_cells_colour = OVERLAY_GREY,
-                    colour_by = nothing, colour_overrides = nothing) -> Dict{Int,RGB{N0f8}}
+                    colour_by = nothing, colour_overrides = nothing, scale_vns = nothing) -> Dict{Int,RGB{N0f8}}
 
 Which labels a movie's mask draws, and in what colour. A population mask is `mask_pop_colours` over
 the shown pops of `pop_types` (default `[pop_type]`) on `value_name` — the viewer's *Colour* mask:
@@ -1445,7 +1456,8 @@ function mask_id_colours(img; value_name::AbstractString, pop_type::PopTypeArg,
                          all_cells::Bool = false,
                          all_cells_colour::AbstractString = OVERLAY_GREY,
                          colour_by::Union{Nothing,AbstractString} = nothing,
-                         colour_overrides::Union{Nothing,AbstractDict} = nothing)
+                         colour_overrides::Union{Nothing,AbstractDict} = nothing,
+                         scale_vns::Union{Nothing,AbstractVector{<:AbstractString}} = nothing)
     pt = string(pop_type)
     vn = String(value_name)
     cb_col = (colour_by === nothing || isempty(String(colour_by))) ? nothing : String(colour_by)
@@ -1486,6 +1498,10 @@ function mask_id_colours(img; value_name::AbstractString, pop_type::PopTypeArg,
     # resolver the overlay authors use, so a labels layer coloured by "clusters" and a points layer
     # coloured by "clusters" pick the SAME hex per value — one palette, one place. `nothing` if the
     # column is absent OR colour_by wasn't asked for → falls through to the colours built above.
+    # the dots' pooled scale for a POPULATION mask only (the viewer's `popsMaskLayer`); the all-cells
+    # and track-cluster masks keep this segmentation's own, as the viewer's do
+    pooled = scale_vns !== nothing && !isempty(scale_vns) && !all_cells &&
+             !(pt == "trackclust" || (pop_types !== nothing && "trackclust" in pop_types))
     if cb_col !== nothing && !isempty(id_colours)
         lp = label_props(img; value_name = vn)
         select_cols(lp, [cb_col])
@@ -1497,7 +1513,8 @@ function mask_id_colours(img; value_name::AbstractString, pop_type::PopTypeArg,
         end
         if df !== nothing
             cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb;
-                                     scale = _cb_scale(img, [vn], cb_col))
+                                     scale = _cb_scale(img, pooled ? unique(vcat(String.(scale_vns), [vn])) : [vn],
+                                                       cb_col))
             if cb_resolve !== nothing
                 # "no data" until a value says otherwise: the complement, a pop cell with no value
                 for k in keys(id_colours)

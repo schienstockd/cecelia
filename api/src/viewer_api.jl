@@ -1808,6 +1808,7 @@ function _resolve_movie_overlays_mask(img, img_err, arr, caxes, ov_raw, vnn;
                                   all_cells = all_cells,
                                   all_cells_colour = all_cells_col,
                                   colour_by = mask_cb, colour_overrides = mask_co,
+                                  scale_vns = dot_segmentations(img, plan, ov_vn, show_pops),
                                   files_hidden = get(mask_files_hidden(_ov(ov_raw, :maskFilesHidden, nothing)),
                                                      mask_vn, String[]))
                 if mask === nothing

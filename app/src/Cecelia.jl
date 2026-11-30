@@ -165,6 +165,7 @@ export region_membership, region_enrichment
 export plot_summary_data
 export pop_positions, pop_index_by_label
 export image_metric_frame, image_metric_summary, IMAGE_METRIC_SOURCES
+export edge_profile_data, edge_profile_summary
 export quiver_df, branch_segments, anisotropy_df
 export track_props, track_cell_measures, track_aggregate_base, track_aggregate_measures, track_table_cols, track_name_sets, is_tracked
 export track_classes, track_class_table, track_class_children, track_class_settings, track_class_summary, track_step_children, track_pop_fractions
@@ -355,6 +356,7 @@ include("plotting/plot_data.jl")
 include("plotting/hmm_fit_curve.jl")   # HMM state-count comparison (chartType "elbow") from the hmmfit records
 include("plotting/stats.jl")
 include("plotting/image_metrics.jl")   # per-image sidecar metrics → summary plots (SPATIAL_PATTERN_PLAN D8)
+include("plotting/edge_profile.jl")    # a measure along the signed distance to a region edge
 include("plotting/pop_positions.jl")   # every cell at its position, tagged by population (popPositions plot)
 include("tracking/track_metrics.jl")     # `Track` + per-track measures (celltrackR ports; the task + windows read them)
 include("tracking/track_props.jl")
@@ -465,6 +467,7 @@ include("tasks/spatialAnalysis/proximityProfile.jl")
 include("tasks/spatialAnalysis/contactsMeshes.jl")
 include("tasks/spatialAnalysis/aggregatesMeshes.jl")
 include("tasks/spatialAnalysis/regionEdge.jl")
+include("tasks/spatialAnalysis/region_edge_axis.jl")   # signed edge distance, the waves axis
 include("tasks/clustRegions/graph.jl")
 include("tasks/clustRegions/cluster.jl")
 include("region_lens_query.jl")   # "find regions like this one" from a lens (LENS_QUERY_PLAN)

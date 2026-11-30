@@ -16,6 +16,8 @@ from __future__ import annotations
 import base64
 import json
 
+from cecelia.utils import loopback
+
 GATE_PLOT_DOC = """The gate plot as an image: the cells of population `pop` on `x` × `y` AFTER `transform` (the
 space gate coordinates are in), drawn as the app's gating plot draws them — each dot coloured by its
 local density — with `pop`'s child gates outlined and named. Axes run from 0 to the whole
@@ -297,7 +299,7 @@ def cells_query(project_uid: str, image_uid: str, value_name: str, pop: str, t: 
     if image_version:
         q["imageVersion"] = image_version
     if pops:
-        q["pops"] = ",".join(pops)
+        q["pops"] = loopback.query_list(pops)
     if z:
         q["z"] = "-".join(str(int(v)) for v in z[:2])
     if region:

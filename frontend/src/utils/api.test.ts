@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { ApiError, BACKEND_CALL, apiFetch, getBuffer, getJson, postJson, refusalMessage, tryApi, withQuery } from './api'
+import { ApiError, BACKEND_CALL, apiFetch, getBuffer, getJson, postJson, queryList, refusalMessage, tryApi, withQuery } from './api'
 
 // The real log store needs `window` (its cross-window channel); the client only calls `warn`.
 const logged: { message: string; source?: string }[] = []
@@ -127,5 +127,31 @@ describe('refusalMessage', () => {
     expect(refusalMessage(new ApiError('/api/x', 409, 'profile name taken'), 'unreachable')).toBe('profile name taken')
     expect(refusalMessage(new ApiError('/api/x', 0, 'no reply from the backend (TypeError)'), 'unreachable')).toBe('unreachable')
     expect(refusalMessage(new TypeError('Failed to fetch'), 'unreachable')).toBe('unreachable')
+  })
+})
+
+// The server's `_query_list` (api/src/routes/helpers.jl) splits on `,` and then decodes `%2C` / `%25`.
+describe('queryList', () => {
+  // the inverse of the server's parse, so the round trip is checked against its definition
+  const serverParse = (v: string) => v.split(',').map(x => x.trim()).filter(Boolean)
+    .map(x => x.replace(/%(2C|25)/gi, m => (m.toUpperCase() === '%2C' ? ',' : '%')))
+
+  it('keeps an item with a comma in it as one item', () => {
+    const toks = ['clust~cells/Lymphoid, mixed (AF)', 'clust~cells/Stromal (AF)']
+    expect(serverParse(queryList(toks))).toEqual(toks)
+  })
+
+  it('round-trips a literal % and a literal %2C', () => {
+    const toks = ['flow~cells/CD45 50%', 'flow~cells/odd %2C name']
+    expect(serverParse(queryList(toks))).toEqual(toks)
+  })
+
+  it('leaves plain items as the old comma join', () => {
+    expect(queryList(['a', 'b/c'])).toBe('a,b/c')
+  })
+
+  it('survives URLSearchParams encoding (what the server decodes first)', () => {
+    const q = new URLSearchParams({ pops: queryList(['x, y', 'z']) })
+    expect(serverParse(new URLSearchParams(q.toString()).get('pops')!)).toEqual(['x, y', 'z'])
   })
 })

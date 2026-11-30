@@ -126,7 +126,7 @@ import { popTypeInfo } from '../plots/popTypeRegistry'
 import { CELL_POP_TYPES } from '../utils/overlayAutoShow'
 import { widenLabelSlab, labelBpv, maskStoreFor, maskStoreQuery, drawnMaskVn, landscapeLabelsVn,
          shownLabelFiles, type MaskStore } from '../utils/viewerLabels'
-import { maskPopTable, trackclustMaskLayer, colourByMaskLayer, maskLayerShowsAny, type MaskPopLayer } from '../utils/maskPopTable'
+import { maskPopTable, popsMaskLayer, trackclustMaskLayer, colourByMaskLayer, maskLayerShowsAny, type MaskPopLayer } from '../utils/maskPopTable'
 import {
   buildBlob as buildBenchBlob, benchFilename, summarize as summarizeBench,
   type BenchSample, type BenchMeta, type BenchVram, type BenchWriteSample,
@@ -1096,8 +1096,12 @@ const maskColourBy = ref<{ vn: string; colourBy: string; payload: OverlayPayload
 const maskPopLayers = computed<MaskPopLayer[]>(() => {
   const vn = drawnMaskVn(maskName.value, maskHidden.value)
   if (!vn || maskStoreOf(vn).store) return []
+  // a colour-by shades the shown pops' cells (`popsMaskLayer`), as it shades their dots, on the dots'
+  // pooled scale (`colourLegend`; the movie: `dot_segmentations`). The *Colour by* and *Track clusters*
+  // masks keep their own segmentation's scale: their payloads are not among the dots' layers
   if (spec.maskColour === 'pops')
-    return popLayers.value.filter(l => l.vn === vn).map(l => ({ payload: l.payload, hidden: layerHidden(l) }))
+    return popLayers.value.filter(l => l.vn === vn).map(l => popsMaskLayer(l.payload, layerHidden(l),
+      l.payload.colourBy && l.payload.colourBy === colourBy.value ? POPULATION_PALETTE : null, colourLegend.value))
   if (spec.maskColour === 'colourBy') {
     const cb = maskColourBy.value
     return cb?.vn === vn && cb.colourBy === colourBy.value ? [colourByMaskLayer(cb.payload, POPULATION_PALETTE)] : []

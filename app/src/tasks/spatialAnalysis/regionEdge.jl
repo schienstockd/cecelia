@@ -56,6 +56,16 @@ region_edge_col(pop_type::AbstractString, kind::AbstractString, name::AbstractSt
 
 const REGION_EDGE_COL_RE = r"^(.+)\.cell\.(edge_dist|inside)#(.+)$"
 
+"""
+    region_edge_stale_cols(obs, edge_name) -> Vector{String}
+
+Every column an earlier run named `edge_name` left, in ANY namespace. A re-run drops them all first, so
+one name is one run: a re-run onto the tissue leaves no old `inside`, and a re-run on another population
+type leaves no old distances for a reader to pick up instead.
+"""
+region_edge_stale_cols(obs::AbstractVector{<:AbstractString}, edge_name::AbstractString) =
+    String[c for c in obs if (m = match(REGION_EDGE_COL_RE, c)) !== nothing && m.captures[3] == edge_name]
+
 #: More than this share of a region's cells in small pieces (`SMALL_PIECE_CELLS` in
 #: region_edge_utils.py) reads as a scattered region: no compact edge to measure from.
 const REGION_EDGE_SCATTERED_FRAC = 0.5
@@ -132,9 +142,7 @@ function _run_task(::RegionEdge, img::CciaImage, params::Dict{String,Any};
         "imPath" => img_filepath(img), "propsPath" => props_path, "regionLabels" => region_labels,
         "physicalSizes" => sizes, "closeRadius" => p.closeRadius, "fillHoles" => fill,
         "distCol" => dist_col, "insideCol" => inside_col, "edgePath" => edge_path, "qcOutPath" => qc_out_path)
-    # a re-run onto the tissue drops the old run's `inside` column, which would otherwise outlive it
-    stale = String[c for c in col_names(label_props(props_path); data_type = :obs)
-                   if c == region_edge_col(pop_type, "inside", p.edgeName)]
+    stale = region_edge_stale_cols(col_names(label_props(props_path); data_type = :obs), p.edgeName)
     isempty(stale) || (label_props(props_path) |> drop_obs(stale) |> save!)
     on_progress(2, 3)
 

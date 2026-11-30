@@ -54,7 +54,7 @@ class CeceliaClient:
         if isinstance(pops, str):
             pops = [pops]
         params = self._common(value_name, pop_type)
-        params["pops"] = ",".join(pops)
+        params["pops"] = loopback.query_list(pops)
         with self._open("/api/gating/membership", params) as r:
             return json.loads(r.read().decode())["membership"]
 
