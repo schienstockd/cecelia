@@ -1,6 +1,6 @@
 # QC correctness plan: does Cecelia's QC tell a wrong result from a right one?
 
-Status: planned (2026-12-01) · predictions fixed, not run.
+Status: first pass run (2026-12-01) · A: QC does not separate degraded results (0/21); B: stats warning catches a 0.64–0.73 false-positive rate. Fixes 1–4 open.
 
 Two tests that need no agent and no Claude quota. They come from the review of
 [`STRUCTURED_VS_FREE_AGENT_PROMPT.md`](../archive/STRUCTURED_VS_FREE_AGENT_PROMPT.md) and
@@ -152,6 +152,78 @@ covered by `app/test/suite/claim_checks.jl`, and a run adds nothing.
 - Do not tune arms after seeing scores. A new arm is added as a new row, labelled post hoc.
 - Ground truth is read only by the scorer, after the Cecelia run.
 
-## Results
+## Results (2026-12-01, first pass: 20 images, commit dc9cbaf6f)
 
-_Not run yet._
+Scripts and the image list are in `scripts/agent_eval/qc_correctness/`. Setup used
+`scripts/agent_eval/setup_project.jl` unchanged, with a `fixture.json` pointing at the BIABench TIFs.
+
+**Step 1 passed.** The RGB TIF imports as 3 channels. `api_images_meta_set` in-process sets 0.645 µm in
+both ccid and the store's OME-XML.
+
+**Deviations, all decided before any ground-truth score was read:**
+- Every arm ran at `matchThreshold` 0.05 instead of the default 0.3. The default dropped almost every
+  nucleus; see the first finding below.
+- diam_large is ×2, not ×3, because the param's maximum is 60 µm.
+- B uses cell area, not nucleus area, because the measure table has no nucleus area column.
+
+### A: segmentation QC against ground truth
+
+| Arm | PQ cyto | PQ nuc | Degraded | QC sensitivity | False alarms on not-degraded | Findings |
+|---|---|---|---|---|---|---|
+| base (threshold 0.05) | 0.545 | 0.659 | — | — | 0/20 | none |
+| **base at the default 0.3** | 0.545 | **0.054** | **20/20** | **0/20** | — | none |
+| diam_small (÷3) | 0.529 | 0.657 | 0/20 | — | 20/20 | `seg.merged` ×20 |
+| diam_large (×2) | 0.523 | 0.658 | 0/20 | — | 18/20 | `seg.fragmented` ×18 |
+| swap | 0.537 | 0.002 | 20/20 | 0/20 | — | none |
+| unused | 0.006 | 0.648 | 20/20 | 19/20 | — | `seg.fragmented` ×19 |
+| blur (σ 4 px) | 0.507 | 0.549 | 1/20 | 0/1 | 0/19 | none |
+| uncal (separate project) | 0.544 | 0.654 | 0/20 | — | 9/20 | `seg.merged` ×9, **no calibration finding** |
+
+Pooled over the subtle arms (diam_small, diam_large, swap, blur): sensitivity **0/21**, false-alarm rate
+**38/59 = 0.64**. The refutation criterion (≥ 0.7 and ≤ 0.1) is not met. **A-P5 holds:** on this data
+Cecelia's segmentation QC does not tell a degraded result from a good one.
+
+**Predictions:**
+- **A-P1 is wrong, in the other direction.** cellpose rescales each plane by 30 / diameter (`models.py`), but cpsam is robust to that rescale, so PQ did not move and
+  nothing degraded. The size findings fired on 90–100% of these images anyway, because the objects kept
+  their true size while the yardstick moved. They report a mismatched parameter, not a bad result.
+- **A-P2:** unused was caught (19/20), but through `seg.fragmented` rather than `segment.no_cells`: the
+  base model still sees nuclei through its nucleus channel. swap was missed entirely: the "nuclei" are
+  whole cells (nucleus PQ 0.002) and nothing fires.
+- **A-P3 is refuted.** uncal raised no calibration finding. The TIFs have no resolution unit; Bio-Formats
+  writes `PhysicalSizeX="1.0" µm` into the OME-XML, and `metadata.pixel_size_unknown` only fires when the
+  value is missing. An uncalibrated TIF is silently 1 µm/px.
+- **A-P4:** blur raised nothing and barely degraded (1/20).
+
+**Silent failures found, each a candidate fix (owner's call):**
+1. **Nucleus matching uses IoU** (`segmentation_utils.py::_match_nuc_cyto`, default `matchThreshold` 0.3).
+   A HeLa nucleus covers far less than 30% of its cell's area, so 0–32 nuclei survive per image against
+   20–260 cells, with no finding. Fix: match on the fraction of the nucleus inside the cell, and add a
+   finding when far fewer nuclei match than there are cells. This changes results on re-run, so it needs
+   a CHANGELOG entry.
+2. **A default scale counts as a real one.** Fix: carry the reader's "no unit" (TIFF `ResolutionUnit`
+   none) through import and raise `metadata.pixel_size_unknown` on it.
+3. **Nothing checks nuclei against cells** (swap). Candidate finding: matched nuclei about as large as
+   their cells (median nucleus-to-cell area ratio near 1).
+4. **Size findings with a scale-robust model (cpsam)** report the parameter, not the result. Rewrite them
+   as "the given diameter doesn't match the objects", or compare against the objects' own distribution.
+
+### B: null split (20 images, 1,639 cells, 1,000 splits of 10 vs 10 images)
+
+| Measure | False-positive rate, cells as n | False-positive rate, images as n | `stats.cells_as_replicates` fired |
+|---|---|---|---|
+| cell area | **0.644** | 0.045 | 100% of cells-as-n, 0% of images-as-n |
+| mean actin | **0.726** | 0.047 | 100% of cells-as-n, 0% of images-as-n |
+
+B-P1 and B-P3 hold. B-P2 holds more strongly than predicted: area is inflated too, even within one
+calibration well. **The stats warning earns its place.** Without it, two-thirds of null comparisons on
+this data come out "significant".
+
+### Verdict
+
+- The checkability claim holds for statistics: B's warning catches a false-positive rate of about 0.7,
+  every time, with no false alarms.
+- It does not hold for segmentation yet. The QC flags mismatched parameters and misses wrong outcomes,
+  and the platform's own default silently broke nucleus pairing on this data.
+- Next: fix 1 and 2 (bugs), decide 3 and 4, then re-run A on the same 20 images. Extend to 265 images
+  only after that.
