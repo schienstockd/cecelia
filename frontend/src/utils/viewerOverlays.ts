@@ -73,6 +73,8 @@ export interface OverlayPop {
   uid?: string
   /** The clustering run a cluster pop picks from ("" or absent for a gate) — the run filter (`utils/popRuns.ts`). */
   run?: string
+  /** When that run ran — the filter shows the newest run by default. */
+  runAt?: string
   labels: number[]
 }
 
