@@ -144,6 +144,27 @@ function _form_params(query::AbstractDict)::Dict{String,Any}
     end
 end
 
+# The images `/api/tasks/definitions` scales µm defaults for: `imageUids` (comma list) or a set's
+# images (`setUid`), in `projectUid`. `nothing` when none are named; a `(status, body)` on a bad uid.
+function _definitions_images(query::AbstractDict)
+    uids = _query_list(query, "imageUids")
+    set_uid = get(query, "setUid", "")
+    isempty(uids) && isempty(set_uid) && return nothing
+    project_uid = get(query, "projectUid", "")
+    isempty(project_uid) && return 400, JSON3.write((; error = "projectUid required with imageUids / setUid"))
+    try
+        if !isempty(set_uid)
+            s = init_object(project_uid, set_uid)
+            s isa CciaSet || error("Not a set: $set_uid")
+            append!(uids, s.image_uids)
+        end
+        CciaImage[(o = init_object(project_uid, u); o isa CciaImage ? o : error("Not an image: $u"))
+                  for u in unique(uids)]
+    catch e
+        404, JSON3.write((; error = sprint(showerror, e)))
+    end
+end
+
 function api_task_definitions(req::HTTP.Request)
     uri    = HTTP.URI(req.target)
     query  = HTTP.queryparams(uri)
@@ -271,6 +292,9 @@ function api_task_definitions(req::HTTP.Request)
         effect === nothing || (spec["outputEffect"] = effect)
     end
 
+    imgs = _definitions_images(query)   # µm defaults at these images' scale — after the composite merge
+    imgs isa Tuple && return imgs
+
     # Build fun_name → spec lookup so composite tasks can pull params from their steps.
     by_fun = Dict{String, Any}()
     for specs in values(raw)
@@ -360,6 +384,20 @@ function api_task_definitions(req::HTTP.Request)
             end
         end
         result[category] = out
+    end
+
+    # µm defaults at the images' scale, when the caller names images (`projectUid` + `imageUids` or
+    # `setUid`) — what the form fills for them (`um_scale.jl`). The MCP get_module_params passes them so
+    # an AI building a chain for SIM data reads cellpose's diameter as 1 µm, not the 2P reference 10.
+    # Each spec holding a `unit` param is stamped `umScale` — a composite too, so this runs AFTER the
+    # merge: its params are its steps' own objects, which `seen` scales once whichever spec reaches
+    # them first. The frontend never sends these (its form scales client-side), so its fetch is unchanged.
+    if imgs !== nothing
+        scale = Cecelia.um_auto_scale(imgs)
+        seen = Base.IdSet{Any}()
+        for specs in values(result), spec in specs
+            Cecelia.scale_spec_defaults!(spec, scale; seen) && (spec["umScale"] = scale)
+        end
     end
 
     200, JSON3.write(result)
