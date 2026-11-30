@@ -266,7 +266,9 @@ the picked populations are not on draws no tile, rather than another segmentatio
 image uids (the name on hover): names run to two lines and push the maps down. The DOTS take the
 image's shape — equal µm per pixel on x and y — through `GateScatterCell`'s `aspect`, and the tile is
 those dots plus the cell's axis room (`tileBox`, `GATE_CELL_PAD` in `plots/popPositions.ts`); sizing
-the whole tile at the image's shape left that room as a blank band under a portrait map.
+the whole tile at the image's shape left that room as a blank band under a portrait map. Several maps in one
+unit name their axes once, under the grid and down its left (`sharedAxisNames`), and the tiles drop
+theirs (`hideAxisLabels`, the `bare` padding); a single map, or images in different units, keep their own.
 
 It is offered on the Analysis board, on the Cluster and Region pages (`clusterPage` — there it draws
 the populations the page's manager has switched on, the way the UMAP does) and on the Phenotype,

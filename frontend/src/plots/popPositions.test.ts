@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { containBox, tileBox, GATE_CELL_PAD, GREY_BASE, colourColumn, framesIn, popWireToken, positionLayers, positionPops,
+import { containBox, tileBox, GATE_CELL_PAD, sharedAxisNames, GREY_BASE, colourColumn, framesIn, popWireToken, positionLayers, positionPops,
          resolveFrame, sharedValueScale } from './popPositions'
 import { POPULATION_PALETTE } from './plot'
 
@@ -127,5 +127,16 @@ describe('population positions — colour', () => {
     expect(colourColumn(GREY_BASE)).toBe('')
     expect(colourColumn('')).toBe('')
     expect(colourColumn('CD4')).toBe('CD4')
+  })
+})
+
+describe('population positions — shared axis names', () => {
+  it('several maps in one unit: the names once', () => {
+    expect(sharedAxisNames(['µm', 'µm', 'µm'])).toEqual({ x: 'X (µm)', y: 'Y (µm)' })
+  })
+  it('one map, or units that disagree: each tile keeps its own', () => {
+    expect(sharedAxisNames(['µm'])).toBeNull()
+    expect(sharedAxisNames([])).toBeNull()
+    expect(sharedAxisNames(['µm', 'px'])).toBeNull()
   })
 })

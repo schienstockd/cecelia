@@ -115,10 +115,21 @@ export function containBox(w: number, h: number, aspect: number): { w: number; h
 
 /**
  * The axis room `GateScatterCell` puts around its dots (its `.plot-capture` padding, left+right and
- * top+bottom), full-size and `compact`. Mirrors that CSS; `PopPositionsView.browser.test.ts` measures
+ * top+bottom), full-size, `compact`, and `bare` (`hideAxisLabels`, a grid with shared axis names). Mirrors that CSS; `PopPositionsView.browser.test.ts` measures
  * the real cell and fails when the two drift.
  */
-export const GATE_CELL_PAD = { full: { x: 84 + 22, y: 18 + 50 }, compact: { x: 30 + 8, y: 10 + 20 } } as const
+export const GATE_CELL_PAD = { full: { x: 84 + 22, y: 18 + 50 }, compact: { x: 30 + 8, y: 10 + 20 },
+                               bare: { x: 12 + 6, y: 6 + 10 } } as const
+
+/**
+ * The axis names a grid of maps shows ONCE (under the grid and down its left), not on every tile: every
+ * tile's axes are the same image distance, so nine "X (µm)" say nothing a single one doesn't. Null —
+ * each tile keeps its own — for a single map, or when the images disagree on the unit (µm beside px).
+ */
+export function sharedAxisNames(units: string[]): { x: string; y: string } | null {
+  if (units.length < 2 || new Set(units).size !== 1) return null
+  return { x: `X (${units[0]})`, y: `Y (${units[0]})` }
+}
 
 /**
  * A map tile's box in a `w × h` cell: the DOTS at the image's `aspect`, as large as fit once the axis
