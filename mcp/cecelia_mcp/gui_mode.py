@@ -8,10 +8,10 @@ is of its switch. In GUI mode the autonomous server:
 
 - locks each call to the project OPEN in Cecelia (the most recently opened one), checked per call, so a
   switch in the app moves the lock with it;
-- refuses a run that writes an image version or a label set (segmentation, measuring, tracking, image
-  processing): those change what the user's images open on;
-- refuses a run that would replace an existing output, naming a free name instead
-  (`POST /api/tasks/write-check`);
+- refuses a run that changes the user's results or what their images open on: measuring or tracking
+  into a label set, a new image version (denoise, AF correction), any output that already exists
+  (naming a free name instead), and a run whose writes `POST /api/tasks/write-check` cannot name.
+  A new segmentation, a new image (bin, crop, register) and a new cluster / region / HMM name run;
 - offers only the run and wait tools — gating and figures stay the observer's.
 
 Approval is Claude Code's own per-call prompt: nothing here pre-approves a tool.
@@ -40,18 +40,29 @@ def gui_mode_enabled() -> bool:
 
 
 def write_refusals(fun_name: str, check: dict) -> list[str]:
-    """Why a GUI-mode run is refused, from `/api/tasks/write-check`'s answer. Empty = allowed."""
+    """Why a GUI-mode run is refused, from `/api/tasks/write-check`'s answer. Empty = allowed.
+
+    Allowed: a run that only ADDS — a new label set from segmentation (it does not become the active
+    one), a new image (bin, crop, register), a new region / cluster / HMM name. Refused: what changes the
+    user's own results or what their images open on, and a run whose writes the check cannot name."""
     out = check.get("output") or {}
     name = str(out.get("name") or "")
     if not name:
-        return []
+        return _column_refusals(fun_name, check)
     ns, into = str(out.get("ns") or ""), bool(out.get("into"))
     bad = []
-    # a fixed `default` that is not written into is a NEW image (bin, crop, projections) — allowed
-    if ns == "labels" or (ns == "" and (into or name != "default")):
-        what = "label set" if ns == "labels" else "image version"
-        bad.append(f"{fun_name} writes {'into ' if into else ''}the {what} {name!r}, which changes what "
-                   "the user's images open on — design it (create_chain) and let the user run it")
+    if ns == "labels" and (into or check.get("measures")):
+        # writing INTO a set (measure, tracking) rebuilds or drops its columns; a segment + measure
+        # composite makes its new set the active one. A plain segmentation does neither.
+        bad.append(f"{fun_name} {'writes into' if into else 'measures'} the label set {name!r}, which "
+                   "changes the user's cell table or what their images open on — design it "
+                   "(create_chain) and let the user run it")
+    # an image version (ns "") becomes what the image opens on; a NEW image ("new-image": bin, crop,
+    # register; or a fixed `default` not written into) leaves the source alone
+    new_image = check.get("effect") == "new-image" or name == "default"
+    if ns == "" and (into or not new_image):
+        bad.append(f"{fun_name} writes {'into ' if into else ''}the image version {name!r}, which "
+                   "changes what the user's images open on — design it (create_chain) and let the user run it")
     reps = check.get("replaces") or {}
     if reps:
         free, key = check.get("free"), out.get("key")
@@ -59,3 +70,17 @@ def write_refusals(fun_name: str, check: dict) -> list[str]:
         bad.append(f"{fun_name} would replace the existing {name!r} on {len(reps)} image(s) "
                    f"({', '.join(sorted(reps))}){hint}")
     return bad
+
+
+def _column_refusals(fun_name: str, check: dict) -> list[str]:
+    """A run that names no output: allowed only when the columns it writes are declared and new."""
+    cols = check.get("columns") or []
+    if not cols:
+        return [f"{fun_name} declares no output, so what it changes cannot be checked — design it "
+                "(create_chain) and let the user run it"]
+    taken = check.get("columnsTaken") or {}
+    if taken:
+        which = sorted({c for cs in taken.values() for c in cs})
+        return [f"{fun_name} would overwrite the column(s) {', '.join(which)} on {len(taken)} image(s) "
+                f"({', '.join(sorted(taken))}) — pick a new name (e.g. colName)"]
+    return []

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   orphanTracksLine, orphanTracksTip,
-  appendSkeletonLines, skeletonLineRanges, SEG_STRIDE as SEG_W, type SkeletonPayload, type SpatialGraphPayload, graphEdgesBetween,
+  appendSkeletonLines, skeletonLineRanges, SEG_STRIDE as SEG_W, type SkeletonPayload, type SpatialGraphPayload, graphEdgesBetween, graphCoversFrame, spatialGraphsUrl,
   SKELETON_BY_TYPE, BRANCH_TYPE_COLOURS, BRANCH_TYPE_NAMES,
   overlaysUrl, buildPointBuffer, buildPointBufferLayers, overlayLayersSummary, timepointRange, hexToUnit, overlaySummary,
   buildTrackBuffer, buildMultiTrackBuffer, tailRange, tailHead, colourByValue, pooledColourScale, heatUnit, NO_VALUE_RGB,
@@ -785,6 +785,22 @@ describe('ribbon eye', () => {
     expect(isTrackDrawable({ ...pop, show: false } as typeof pop)).toBe(true)
     expect(isTrackDrawable({ ...pop, hasTracks: false })).toBe(false)
     expect(isTrackDrawable({ ...pop, labels: [] })).toBe(false)
+  })
+})
+
+describe('a neighbour graph fetched a window of frames at a time', () => {
+  it('a reply holds the frames tLo..tHi, both ends in', () => {
+    const g = { tLo: 3, tHi: 7 }
+    expect([2, 3, 7, 8].map(t => graphCoversFrame(g, t))).toEqual([false, true, true, false])
+  })
+  it('a reply with no window holds every frame', () => {
+    expect(graphCoversFrame({ tLo: null, tHi: null }, 99)).toBe(true)
+    expect(graphCoversFrame({}, 0)).toBe(true)
+  })
+  it('asks for the frame on screen, or the whole graph without one', () => {
+    const q = { projectUid: 'p', imageUid: 'i', suffix: 'del' }
+    expect(spatialGraphsUrl({ ...q, t: 0 })).toBe('/api/viewer/spatial-graphs?projectUid=p&imageUid=i&suffix=del&t=0')
+    expect(spatialGraphsUrl(q)).toBe('/api/viewer/spatial-graphs?projectUid=p&imageUid=i&suffix=del')
   })
 })
 

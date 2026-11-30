@@ -17,6 +17,11 @@
 # whether the CD69+ ones sit next to the targets more than T cells in general do. Tissue zoning cancels
 # because both compared groups share the same positions (statistics in `pairwise_contact_logodds`).
 #
+# `keepPositionAlong` (optional, one per-cell column + `positionBinWidth`) switches to the STRATIFIED
+# null: labels trade places only within bins of that column (e.g. distance to a region edge), so two
+# populations that both follow the gradient are not called associated for that alone
+# (stratified_null.jl).
+#
 # Division of labour (docs/ARCHITECTURE.md): Julia resolves the populations → per-segment (label →
 # basis code) via `pop_df` (so membership composes with gating across poptypes), and names the graph.
 # Python (`cell_neighbour_stats_run.py`) loads the graph, joins the codes onto its nodes by
@@ -34,6 +39,8 @@ Base.@kwdef struct NeighbourStatsParams
     graphSuffix::String         = "default"
     nPermutations::Int          = 1000
     shufflePops::Vector{String} = String[]
+    keepPositionAlong::Vector{String} = String[]   # one per-cell column → the stratified null
+    positionBinWidth::Float64   = 25.0
 end
 
 function parse_neighbour_stats_params(d::AbstractDict)::NeighbourStatsParams
@@ -42,7 +49,9 @@ function parse_neighbour_stats_params(d::AbstractDict)::NeighbourStatsParams
         statsSuffix   = string(get(d, "statsSuffix", "default")),
         graphSuffix   = string(get(d, "graphSuffix", "default")),
         nPermutations = Int(get(d, "nPermutations", 1000)),
-        shufflePops   = _str_list(d, "shufflePops"))
+        shufflePops   = _str_list(d, "shufflePops"),
+        keepPositionAlong = _str_list(d, "keepPositionAlong"),
+        positionBinWidth  = Float64(get(d, "positionBinWidth", 25.0)))
 end
 
 # Pure: the basis names the shuffle covers, from the shuffle pops' own pooled `pop_df` rows (named by
@@ -129,10 +138,15 @@ function _run_task(::NeighbourStats, img::CciaImage, params::Dict{String,Any};
         shuffle = names_
     end
 
+    stratify, serr = stratify_param(img, p.keepPositionAlong, p.positionBinWidth)
+    serr === nothing || (on_log("[ERROR] neighbourStats: $serr"); return nothing)
+
     stats_path = img_stats_path(img, p.statsSuffix)
     qc_out_path = joinpath(task_run_dir(img._dir), "neighbour_stats_qc.json")
     on_log("[INFO] neighbourStats: graph=$(p.graphSuffix) basis=$(basis) permutations=$(p.nPermutations)" *
-           (isempty(shuffle) ? "" : " shuffle=$(shuffle)") * " → $(p.statsSuffix)")
+           (isempty(shuffle) ? "" : " shuffle=$(shuffle)") *
+           (stratify === nothing ? "" : " keep position along $(stratify["column"]) (bin $(p.positionBinWidth))") *
+           " → $(p.statsSuffix)")
     on_progress(2, 3)
 
     task_params = Dict{String,Any}(
@@ -143,6 +157,10 @@ function _run_task(::NeighbourStats, img::CciaImage, params::Dict{String,Any};
         "randomState" => 0,
         "shufflePops" => shuffle,
         "qcOutPath" => qc_out_path)
+    if stratify !== nothing
+        task_params["stratify"] = stratify
+        task_params["propsPaths"] = Dict{String,Any}(vn => img_label_props_path(img, vn) for vn in img_value_names(img))
+    end
 
     ok = run_py("tasks/spatialAnalysis/cell_neighbour_stats_run.py", task_params, task_run_dir(img._dir);
                 on_log = on_log, on_progress = on_progress, on_process = on_process)
@@ -156,11 +174,14 @@ function _run_task(::NeighbourStats, img::CciaImage, params::Dict{String,Any};
         n_sig       = Int(get(qc, "nSignificant", -1))
         findings = _neighbour_stats_findings(n_cells, n_edges, coverage, n_sig)
         append!(findings, _neighbour_stats_graph_findings(qc, findings, p.graphSuffix))
-        write_qc(img, "spatialAnalysis.neighbourStats", p.statsSuffix, findings;
-                 metrics = Dict{String,Any}("nCells" => n_cells, "nEdges" => n_edges,
-                                            "meanDegree" => mean_degree, "coverage" => coverage,
-                                            "nSignificant" => n_sig,
-                                            "edgeCountVersion" => _edge_count_version(qc)))
+        append!(findings, _stratified_null_findings(get(qc, "fixedShare", nothing)))
+        metrics = Dict{String,Any}("nCells" => n_cells, "nEdges" => n_edges,
+                                   "meanDegree" => mean_degree, "coverage" => coverage,
+                                   "nSignificant" => n_sig,
+                                   "edgeCountVersion" => _edge_count_version(qc))
+        haskey(qc, "nStrata") && merge!(metrics, Dict{String,Any}(
+            "nStrata" => Int(qc["nStrata"]), "fixedShare" => Float64(qc["fixedShare"])))
+        write_qc(img, "spatialAnalysis.neighbourStats", p.statsSuffix, findings; metrics = metrics)
         on_log("[QC] interactions over $(n_cells) cell(s), $(n_edges) contact(s)" *
                (n_sig >= 0 ? ", $(n_sig) pair(s) beat chance." : "."))
     catch e

@@ -3,6 +3,7 @@
 // module id (moduleIdFromFun). Unknown modules fall back to grey.
 import { funCategory } from './runLog'
 import { composite, readableOn, tokenColour } from './colour'
+import { profileStorage } from './profileStorage'
 
 export const MODULE_COLORS: Record<string, string> = {
   manageimages:    '#7c3aed',
@@ -88,4 +89,15 @@ export function moduleKeyFromFun(fun: string): string {
 // keyed lowercase. Kept separate from the key so the colour map can't drift from the page identity.
 export function moduleIdFromFun(fun: string): string {
   return moduleKeyFromFun(fun).toLowerCase()
+}
+
+/** The storage key under which a page's TaskRunner remembers its selected function (`module=` prop). */
+export const taskFnKey = (module: string): string => `cc-fn:${module}`
+
+/** Pre-select `task` on the page whose TaskRunner is `module` — the ONE write behind every "open this
+ *  page with that task selected" link (Kiwi chips, jump search, "When to use" mentions, the task
+ *  manager's back arrow, the popout's open-in-main). A page already showing it picks it up from the
+ *  storage event. Navigating is the caller's: in-window or another window. */
+export function rememberTaskFn(module: string, task: string): void {
+  profileStorage.setItem(taskFnKey(module), task)
 }

@@ -18,6 +18,7 @@ import { isCentroidAxis } from './gatingAxes'
 import { popTypeInfo } from '../plots/popTypeRegistry'
 import { channelColumnName } from './channelNames'
 import { measurePickGroups, type SearchGroup } from './searchSelect'
+import { cellMeasureKind, cellMeasureLabel, rawNameTip } from './cellMeasureLabel'
 
 /** One titled block of a picker: an `<optgroup>`, or a titled chip/checkbox list. */
 export interface MeasureGroup {
@@ -63,14 +64,15 @@ export const isTrackPopType = (popType?: string): boolean => popTypeInfo(popType
  *  through. Display-only — for a stat row, a card footer or an axis title, where the family is implied. */
 export const shortTrackMeasure = (name: string): string => name.replace(/^live\.track\./, '')
 
-// obs families, in the order a picker shows them; first match wins. `live.*` deliberately catches the
-// spatial interaction readouts too (`live.cell.contact#<pop>`, `live.cell.min_distance#<pop>`) — that
-// is the same one-rule split the clustering picker already made, and a second "Spatial" heading
-// alongside "Spatial / Time" would read as two different things when it is one.
-const OBS_FAMILIES: { title: string; test: RegExp }[] = [
-  { title: 'Behaviour', test: /^live\./ },
-  { title: 'Clusters',  test: /^clusters\./ },
-  { title: 'Regions',   test: /^(?:regions|spatial)\./ },
+// obs families, in the order a picker shows them; first match wins. Grouped by measure KIND, not by the
+// `live.` prefix: that prefix only says the run was over tracked cells (`pop_namespace`), so a contact or
+// edge-distance run over tracked cells is still a spatial readout (`cellMeasureKind`), and the
+// behaviour group keeps speed, HMM states and the other tracked-motion columns.
+const OBS_FAMILIES: { title: string; test: (c: string) => boolean }[] = [
+  { title: 'Behaviour', test: c => /^live\./.test(c) && cellMeasureKind(c) !== 'spatial' },
+  { title: 'Contacts & distances',test: c => cellMeasureKind(c) === 'spatial' },
+  { title: 'Clusters',  test: c => /^clusters\./.test(c) },
+  { title: 'Regions',   test: c => /^(?:regions|spatial)\./.test(c) },
 ]
 // track ids, cell_id, track_state/generation — filterable, but not a measure family of their own.
 const OBS_REST_TITLE = 'Other measures'
@@ -112,7 +114,7 @@ export function measureGroups(input: MeasureGroupsInput): MeasureGroup[] {
   push('AF-corrected channels', columns.filter(isAfColumn))
   // declared obsm axes first, then any centroid column the data surfaces as an ordinary var
   push('Spatial / Time', [...spatial, ...columns.filter(isSpatial), ...track.filter(isSpatial)])
-  for (const f of OBS_FAMILIES) push(f.title, obs.filter(c => f.test.test(c)))
+  for (const f of OBS_FAMILIES) push(f.title, obs.filter(f.test))
   push(OBS_REST_TITLE, obs)
 
   return groups
@@ -161,7 +163,8 @@ export function summaryMeasurePicks(input: SummaryMeasureInput): SearchGroup[] {
     columns: [...morph, ...vars.filter(isChan)], channels: [...input.channels],
     obsColumns: input.options.filter(o => present.has(o)),
   })
-  // a marker's stored value IS its name, so the value doubles as the label
+  // a marker's stored value IS its name, so the value doubles as the label; a per-cell obs measure reads
+  // in words with its stored name on hover (`cellMeasureLabel` leaves a marker name as it is)
   const named = groups.map(g => ({ title: g.title, cols: g.cols.map(c => isChan(c) ? channelColumnName(c, names, shadow) : c) }))
-  return measurePickGroups(named, c => c)
+  return measurePickGroups(named, cellMeasureLabel, [], c => rawNameTip(c, cellMeasureLabel(c)))
 }

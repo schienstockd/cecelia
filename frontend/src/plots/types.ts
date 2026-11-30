@@ -173,7 +173,7 @@ export interface SegmentationPops {
   // `run` is the clustering run a cluster pop picks from ("" for a gate) — the picker's run filter
   // (`utils/popRuns.ts`).
   populations: { path: string; name: string; colour: string; popType: string; uid: string
-                 granularity?: 'cell' | 'track'; run?: string }[]
+                 granularity?: 'cell' | 'track'; run?: string; runAt?: string }[]
 }
 
 // one heatmap cell — value is the mean (profile) / count|rate (crosstab); n/count carry the sample size
@@ -269,4 +269,8 @@ export interface PlotDataResponse {
   // were left out — proximity plots only (`matching_run_images`, image_metrics.jl)
   nSkipped?: number
   popFractionsChanged?: boolean   // a track run's share rows: today's gates give other shares than it clustered on
+  // which null the run's p-values came from, in words — "" / absent = the plain whole-tissue shuffle;
+  // set for a stratified ("Keep position along") Interaction matrix or Spatial pattern run
+  // (`null_model_note`, app/src/ai/spatial.jl)
+  nullNote?: string
 }

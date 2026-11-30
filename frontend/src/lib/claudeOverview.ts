@@ -61,7 +61,7 @@ export const TERMINAL_MODE: Mode = {
   use: 'In a terminal — it builds for you',
   only: [
     'Marks cells and tracks on your viewer',  // mark_cells, mark_tracks
-    'Builds chains, boards and notebooks',    // create_chain (never run), add_analysis_board, create_notebook
+    'Builds chains, boards and notebooks',    // create_chain, add_analysis_board, create_notebook
     'Proposes gates — edits only its own',    // add_gate; set_gate / delete_gate refuse a gate it didn't make
     'Writes lab-log and Blackboard entries',  // append_lab_log, create_blackboard_entry
   ],
@@ -71,9 +71,10 @@ export const TERMINAL_MODE: Mode = {
     'Make a board of speed by condition',
   ],
   start: 'Start in terminal on Kiwi’s Chat row',
-  // Not "it can't run or delete": Claude Code's own shell sits outside Cecelia's tools, so the honest
-  // limit is who presses Run on what it builds (docs/ai-assist/OBSERVER.md).
-  note: 'You run what it builds',
+  // Not "it can't run or delete": Claude Code's own shell sits outside Cecelia's tools. With the plugin's
+  // cecelia-autonomous server (GUI mode, mcp/cecelia_mcp/gui_mode.py) it can start a run_task / run_chain,
+  // each approved at Claude Code's own prompt — so the honest limit is that it asks first.
+  note: 'It asks before it runs anything',
 }
 /** How the two meet. Said once, under both. */
 export const CLAUDE_BRIDGE = 'Either can come first — Continue in terminal hands a Kiwi reply over via the Blackboard'

@@ -13,6 +13,9 @@ using Statistics: median
 #                    `ngff_multiscales`, `ngff_version`, `zarr_array_meta`, `store_axis_sizes`) and the
 #                    stat-only `store_rev` / `store_written_at` fingerprint live in the model tier,
 #                    `app/src/model/zarr_store.jl`, because QC and the task framework ask them too.
+#   gap_timing.jl  — the frame-interval rule for per-frame timestamps (`_gap_timing`: uniform, or an
+#                    irregular series' steady part), the port of Python `ims_meta.gap_timing`, pinned to
+#                    it by `app/test/golden/steady_interval.json`. Used by `_delta_t_fallback`.
 #   source_timing.jl — `_fill_source_time_increment!`: the interval for a store with none — what the
 #                    source file measured (`_recover_ims_time_increment!`), else what the publisher
 #                    declared at registration (`_apply_declared_time_increment!`, Immunemap).
@@ -40,6 +43,7 @@ using Statistics: median
 #                    `parse_import_omezarr_params`, and the `_run_task` that stitches everything above
 #                    together.
 include(joinpath(@__DIR__, "omezarr", "reader.jl"))
+include(joinpath(@__DIR__, "omezarr", "gap_timing.jl"))
 include(joinpath(@__DIR__, "omezarr", "source_timing.jl"))
 include(joinpath(@__DIR__, "omezarr", "calibration.jl"))
 include(joinpath(@__DIR__, "omezarr", "ccid_sync.jl"))

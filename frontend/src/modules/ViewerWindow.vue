@@ -29,7 +29,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, shallowRef, toRaw, onMounted, onUnmounted } from 'vue'
 import { profileStorage } from '../utils/profileStorage'
-import { usePopRunFilter, popRuns, runShown, shownRuns } from '../utils/popRuns'
+import { usePopRunFilter, popRuns, runListed, shownRuns, runGroupKey, runEyeFlips } from '../utils/popRuns'
 import { useRoute } from 'vue-router'
 import { useSettingsStore } from '../stores/settings'
 import { useViewerStore } from '../stores/viewer'
@@ -114,7 +114,7 @@ import { isViewerOom } from '../utils/gpuErrors'
 import {
   overlaysUrl, popTypesUrl, type PresentPopTypes, buildPointBufferLayers, pooledColourScale, overlayLayersSummary,
   buildMultiTrackBuffer, filterPayloadByLabels, filterPayloadByTracks, trackedLabelCount,
-  filterPayloadByTrackSource, appendSkeletonLines, skeletonsUrl, SKELETON_BY_TYPE, spatialGraphsUrl, graphEdgesBetween, regionEdgesUrl,
+  filterPayloadByTrackSource, appendSkeletonLines, skeletonsUrl, SKELETON_BY_TYPE, spatialGraphsUrl, graphCoversFrame, graphEdgesBetween, regionEdgesUrl,
   type SkeletonPayload, type SpatialGraphPayload, type RegionEdgePayload, type OverlayPayload, type OverlayPop, type PointBuffer, type SegmentBuffer, type MultiTrackResult,
   type OverlayPopsPayload,
 } from '../utils/viewerOverlays'
@@ -181,7 +181,7 @@ import { viewerRefFor } from '../utils/kiwiTurn'
 import { useCaptureDestination } from '../composables/useCaptureDestination'
 import { useKiwiStore } from '../stores/kiwi'
 import { MEDIA_BG } from '../plots/fixedColours'
-import { ApiError, apiFetch, getBuffer, getJson, postJson, tryApi } from '../utils/api'
+import { ApiError, apiFetch, errorMessage, getBuffer, getJson, postJson, tryApi } from '../utils/api'
 
 const route = useRoute()
 const settings = useSettingsStore()
@@ -930,14 +930,20 @@ function toggleSelectMode() {
  *  (imageUid × vn) via `settings.getPopEyes` and separate from the manager's `show`, which only seeds
  *  a pop with no stored eye — so a gate edit (which refetches) no longer resets what the user chose. */
 const popEyes = ref<Map<string, PopEyes>>(new Map())
-/** Which clustering runs the populations list shows, per layer (`utils/popRuns.ts`) — a pop of a hidden
- *  run is neither listed nor drawn (`hiddenPops`). Shared with the canvas picker, per project. Only a
- *  layer whose pops come from two or more runs gets a row of run chips. */
+/** Which clustering runs the populations list shows, per layer (`utils/popRuns.ts`) — the newest until
+ *  picked; a pop of a hidden run is neither listed nor drawn (`hiddenPops`). Shared with the canvas
+ *  picker, per project. Only a layer whose pops come from two or more runs gets a row of run chips. */
 const popRunFilter = usePopRunFilter(() => projectUid)
+const layerRuns = (picks: typeof popRunFilter.picks.value, layers: readonly PopLayer[]) =>
+  new Map(layers.map(l => [runGroupKey(l.vn, l.popType),
+                           { all: popRuns(l.payload.pops), shown: shownRuns(picks, l.vn, l.popType, l.payload.pops) }]))
+const popLayerRuns = computed(() => layerRuns(popRunFilter.picks.value, popLayers.value))
+const runListedIn = (l: PopLayer, run: string | undefined) =>
+  runListed(popLayerRuns.value.get(runGroupKey(l.vn, l.popType))?.shown ?? [], run)
 /** Populations whose eye is off, by `popKey` — what the points, capture and landscape ask. */
 const hiddenPops = computed(() => new Set(popLayers.value.flatMap(l => l.payload.pops
   .filter(x => !popEyeOn(popEyes.value, l.vn, l.popType, x.path, x.show)
-               || !runShown(popRunFilter.hidden.value, l.vn, l.popType, x.run))
+               || !runListedIn(l, x.run))
   .map(x => popKey(l.vn, l.popType, x.path)))))
 /**
  * The Tracks rows' eyes — a pop's RIBBONS, separate from its POINTS (`popEyes`). A user showing points
@@ -1388,29 +1394,30 @@ async function setTrackClass(key: string, patch: { threshold?: number; level?: n
 /** The population layers with something to list, for the Populations section — a segmentation
  *  header above each group when more than one segmentation draws. */
 const listedPopLayers = computed(() => popLayers.value.filter(l => l.payload.pops.length > 0).map(l => {
-  const pops = l.payload.pops.filter(p => runShown(popRunFilter.hidden.value, l.vn, l.popType, p.run))
+  const pops = l.payload.pops.filter(p => runListedIn(l, p.run))
   return pops.length === l.payload.pops.length ? l : { ...l, payload: { ...l.payload, pops } }
 }))
-const popLayerRuns = computed(() => new Map(popLayers.value.map(l => {
-  const all = popRuns(l.payload.pops)
-  return [`${l.vn}::${l.popType}`, { all, shown: shownRuns(popRunFilter.hidden.value, l.vn, l.popType, all) }]
-})))
-/** Show only `shown` of a layer's runs; the watch below turns the hidden run's eyes off. */
+/** Show only `shown` of a layer's runs; the watch below turns the run's eyes off or on. */
 function setPopLayerRuns(l: PopLayer, shown: string[]) {
-  const all = popLayerRuns.value.get(`${l.vn}::${l.popType}`)?.all ?? []
-  popRunFilter.setShown(l.vn, l.popType, all, shown)
+  popRunFilter.setShown(l.vn, l.popType, l.payload.pops, shown)
   rebuildOverlays()
 }
-// A pop of a hidden run gets its eye turned OFF, however the run came to be hidden — here, from the
-// canvas picker (the hidden set is shared), or a new pop of a hidden run arriving on a refetch. The eyes
-// are what a recording draws (`drawSpec.popEyes`), so a run hidden on screen must not appear in a movie.
-watch(() => [popRunFilter.hidden.value, popLayers.value] as const, ([hidden, layers]) => {
-  const off = layers.flatMap(l => l.payload.pops
-    .filter(p => !runShown(hidden, l.vn, l.popType, p.run) && popEyeOn(popEyes.value, l.vn, l.popType, p.path, p.show))
-    .map(p => ({ vn: l.vn, key: eyeKey(l.popType, p.path) })))
-  if (!off.length) return
+// A pop of a hidden run gets its eye turned OFF, however the run came to be hidden — by default (not the
+// newest), here, from the canvas picker (the picks are shared), or a new pop of a hidden run arriving on
+// a refetch. The eyes are what a recording draws (`drawSpec.popEyes`), so a run hidden on screen must
+// not appear in a movie. The eyes the filter turned off come back on when their run is listed again
+// (`runEyeFlips`); one the user turned off stays off. Kept per image so a reload can give them back.
+watch(() => [popRunFilter.picks.value, popLayers.value] as const, ([picks, layers]) => {
+  const runs = layerRuns(picks, layers)
+  const { flips, offByRuns } = runEyeFlips(
+    layers.flatMap(l => l.payload.pops.map(p => ({ vn: l.vn, popType: l.popType, path: p.path, run: p.run,
+                                                   eye: popEyeOn(popEyes.value, l.vn, l.popType, p.path, p.show) }))),
+    (vn, pt) => runs.get(runGroupKey(vn, pt))?.shown ?? [], settings.getRunEyesOff(imageUid))
+  const was = settings.getRunEyesOff(imageUid)
+  if (offByRuns.size !== was.size || [...offByRuns].some(id => !was.has(id))) settings.setRunEyesOff(imageUid, offByRuns)
+  if (!flips.length) return
   const next = new Map(popEyes.value)
-  for (const o of off) next.set(o.vn, { ...next.get(o.vn) ?? {}, [o.key]: false })
+  for (const f of flips) next.set(f.vn, { ...next.get(f.vn) ?? {}, [eyeKey(f.popType, f.path)]: f.on })
   applyPopEyes(next)
 })
 const popLayerSegs = computed(() => new Set(listedPopLayers.value.map(l => l.vn)).size)
@@ -2399,7 +2406,10 @@ async function loadSkeletons(force = false) {
       next.set(vn, payload)
       // a table written before branching stored its paths: say so rather than draw nothing silently
       if (payload.note) overlaysErr.value = `Skeleton ${vn}: ${payload.note}`
-    } catch { /* no lines for this one; the rest still draw */ }
+    } catch (e) {
+      // no lines for this one (the rest still draw) — and say why, not an empty panel
+      overlaysErr.value = `Skeleton ${vn}: ${errorMessage(e)}`
+    }
   }))
   // a later eye change has overtaken this fetch
   if (want.join('\n') !== skeletonVns.value.join('\n')) return
@@ -2409,7 +2419,9 @@ async function loadSkeletons(force = false) {
 watch(() => skeletonVns.value.join('\n'), () => { void loadSkeletons() })
 
 /** Each shown neighbour graph's edges (`/api/viewer/spatial-graphs`), by run suffix — the skeletons'
- *  lifecycle: fetched once per graph, dropped when its switch goes off, refetched after a task. */
+ *  lifecycle: fetched when its switch goes on, dropped when it goes off, refetched after a task. A
+ *  time-lapse graph comes a window of frames at a time (`tLo`..`tHi`, around the frame on screen):
+ *  fetched again once the frame leaves it. */
 const graphPayloads = ref<Map<string, SpatialGraphPayload>>(new Map())
 const graphSuffixes = computed(() => {
   const vis = spec.graphVisible
@@ -2439,22 +2451,45 @@ const shownGraphs = () => {
 async function loadGraphs(force = false) {
   if (!projectUid || !imageUid) return
   const want = graphSuffixes.value
+  const frame = t.value
   const next = new Map<string, SpatialGraphPayload>()
+  let fetched = false
   await Promise.all(want.map(async sfx => {
     const cached = force ? undefined : graphPayloads.value.get(sfx)
-    if (cached) { next.set(sfx, cached); return }
+    if (cached && graphCoversFrame(cached, frame)) { next.set(sfx, cached); return }
+    fetched = true
     try {
-      const payload = await getJson<SpatialGraphPayload>(spatialGraphsUrl({ projectUid, imageUid, suffix: sfx }), { cache: 'no-store' })
+      const payload = await getJson<SpatialGraphPayload>(spatialGraphsUrl({ projectUid, imageUid, suffix: sfx, t: frame }), { cache: 'no-store' })
       next.set(sfx, payload)
       // edges it could not draw (across frames, cells gone from their table): say so
       if (payload.note) overlaysErr.value = `Graph ${sfx}: ${payload.note}`
-    } catch { /* no lines for this one; the rest still draw */ }
+    } catch (e) {
+      // no lines for this one (the rest still draw) — and say why, not an empty panel
+      overlaysErr.value = `Graph ${sfx}: ${errorMessage(e)}`
+    }
   }))
+  // a later switch has overtaken this fetch
   if (want.join('\n') !== graphSuffixes.value.join('\n')) return
+  if (!fetched && next.size === graphPayloads.value.size) return
   graphPayloads.value = next
   rebuildOverlays()
 }
 watch(() => graphSuffixes.value.join('\n'), () => { void loadGraphs() })
+// A frame outside a shown graph's window fetches its next window — one fetch at a time: frames that
+// pass during it (playback) are caught up once it lands, from wherever the frame is by then.
+let graphWindowLoading = false
+async function followGraphWindow() {
+  if (graphWindowLoading) return
+  graphWindowLoading = true
+  try {
+    while ([...graphPayloads.value.values()].some(g => !graphCoversFrame(g, t.value))) {
+      const before = graphPayloads.value
+      await loadGraphs()
+      if (graphPayloads.value === before) break   // nothing came back (an error, or overtaken)
+    }
+  } finally { graphWindowLoading = false }
+}
+watch(t, () => { void followGraphWindow() })
 // A new colour or width redraws the lines already fetched — no refetch. The width slider writes on
 // release, and the redraw is coalesced to one per frame, so a burst of picks rebuilds the buffer once.
 const graphRestyle = rafCoalesce(() => { if (graphSuffixes.value.length) rebuildOverlays() })
@@ -2481,7 +2516,10 @@ async function loadEdges(force = false) {
     if (cached) { next.set(n, cached); return }
     try {
       next.set(n, await getJson<RegionEdgePayload>(regionEdgesUrl({ projectUid, imageUid, suffix: n }), { cache: 'no-store' }))
-    } catch { /* no line for this one; the rest still draw */ }
+    } catch (e) {
+      // no line for this one (the rest still draw) — and say why, not an empty panel
+      overlaysErr.value = `Region edge ${n}: ${errorMessage(e)}`
+    }
   }))
   if (want.join('\n') !== edgeNames.value.join('\n')) return
   edgePayloads.value = next

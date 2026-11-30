@@ -19,7 +19,6 @@ function row(over: Partial<InFlightTaskRow>): InFlightTaskRow {
 const ctx = (over: Partial<QueueReasonContext> = {}): QueueReasonContext => ({
   selfProfile: 'alice',
   currentProjectUid: 'P1',
-  imageName: uid => ({ imgA: 'img_01', imgB: 'img_02' })[uid],
   projectName: uid => ({ P2: 'Lymph node' })[uid],
   labelFor: f => ({ 'segment.cellpose': 'Cellpose' })[f] ?? '',
   now: NOW,
@@ -34,13 +33,22 @@ describe('queueReason', () => {
   it('names another profile’s run in another project that holds the pool', () => {
     const r = queueReason(mine, [row({ id: 'other', project_uid: 'P2', by: 'bob' }), selfRow], ctx())
     expect(r?.short).toBe('gpu busy: Cellpose (bob)')
-    expect(r?.tip).toBe('Waiting for a free gpu slot. Running: Cellpose on Lymph node, bob, 12m 00s.')
+    expect(r?.tip).toBe('Waiting for a free gpu slot. Running: Cellpose in Lymph node (bob), 12m 00s.')
   })
 
-  it('calls this profile’s own run "you", and names the image when it is in the open project', () => {
+  it('calls this profile’s own run "you", and leaves the image out', () => {
     const r = queueReason(mine, [row({ id: 'other', by: 'alice' }), selfRow], ctx())
     expect(r?.short).toBe('gpu busy: Cellpose (you)')
-    expect(r?.tip).toContain('Cellpose on img_01, you')
+    expect(r?.tip).toBe('Waiting for a free gpu slot. Running: Cellpose (you), 12m 00s.')
+  })
+
+  it('folds a batch into one entry per function, and caps the list', () => {
+    const batch = Array.from({ length: 20 }, (_, i) => row({ id: `c${i}`, image_uid: `img${i}`,
+      by: i % 2 ? 'bob' : 'alice', started_at: `2026-11-26T03:0${i % 10}:00Z` }))
+    const others = ['a.one', 'b.two', 'c.three'].map((f, i) => row({ id: `o${i}`, fun_name: f, by: 'bob' }))
+    const r = queueReason(mine, [...batch, ...others, selfRow], ctx())
+    expect(r?.tip).toBe('Waiting for a free gpu slot. Running: Cellpose ×20 (you, bob), longest 12m 00s; '
+      + 'one (bob), 12m 00s; two (bob), 12m 00s; +1 more.')
   })
 
   it('names the default profile by its display name, as everywhere else', () => {

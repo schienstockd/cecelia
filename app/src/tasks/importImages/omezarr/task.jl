@@ -208,6 +208,8 @@ function _run_task(task::ImportOmezarr, img::CciaImage, params::Dict{String,Any}
     # Read calibration metadata from the bioformats2raw (nested) output — the only layout
     # read_ome_metadata understands (CLAUDE.md → OME-ZARR dual-format).
     zarr_meta = read_ome_metadata(resolved_zarr)
+    # per-plane DeltaT read from an irregular series' steady part (`_delta_t_fallback`): say so
+    haskey(zarr_meta, "TimeIncrementIrregular") && on_log(_irregular_interval_log(zarr_meta["TimeIncrementIrregular"]))
 
     on_progress(1, 1)
 

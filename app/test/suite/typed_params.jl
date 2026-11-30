@@ -294,6 +294,7 @@ end
         @test p.popsToTrack == String[]              # default = track whole segmentation
         @test p.maxSearchRadius === 20.0
         @test p.noiseInital === 300                  # historical spelling preserved
+        @test p.noiseProcessing === 1                # btrack base Q, what every pre-fix run got
         @test p.thetaDist === 5.0
     end
 

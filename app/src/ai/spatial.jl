@@ -18,6 +18,30 @@ function _collect_region_cols!(out, vn::AbstractString, props::AbstractString)
     end
 end
 
+# Which null a sidecar's numbers came from: its `stratify` block (stratified_null.jl — the column the
+# shuffle kept position along, the bin width, whether a regionEdge distance was signed) or `nothing`
+# for the plain whole-tissue shuffle. Carried so a reader never mistakes one null's p for the other's.
+function _stratify_record(d)
+    s = get(d, :stratify, nothing)
+    s isa AbstractDict || return nothing
+    (; column = string(get(s, :column, "")), binWidth = Float64(something(get(s, :binWidth, 0.0), 0.0)),
+       signed = Bool(get(s, :signed, false)), nStrata = Int(get(s, :nStrata, 0)))
+end
+
+"""
+    null_model_note(stratify) -> String
+
+One line saying which null produced a run's p-values, for a plot's notice and MCP: "" for the plain
+shuffle, else "Shuffled within <column> bins of <w>" (or "within each <column> value" for a label
+column, bin width 0).
+"""
+function null_model_note(s)
+    s === nothing && return ""
+    s.binWidth > 0 ? "Shuffled within $(s.column) bins of $(round(s.binWidth; digits = 3))" *
+                     (s.signed ? " (signed at the edge)" : "") :
+                     "Shuffled within each $(s.column) value"
+end
+
 # pairwise interaction sidecars (spatialStats/{suffix}.json) → flat records. Carries the permutation
 # test alongside the effect size, so a reader can tell "these avoid each other" from "these avoid each
 # other more than a random arrangement would" (`zScore`/`pValue` are null when the test was skipped).
@@ -44,6 +68,7 @@ function _collect_contact_stats(img::CciaImage)
                      graphSuffix = string(get(d, :graphSuffix, "")),
                      nPermutations = Int(get(d, :nPermutations, 0)),
                      shufflePops = String[string(x) for x in get(d, :shufflePops, [])],
+                     stratify = _stratify_record(d),
                      coverage = Float64(get(d, :coverage, 1.0)), pairs = pairs))
     end
     out
@@ -59,6 +84,7 @@ function _collect_pattern_stats(img::CciaImage)
         recs = get(d, :records, nothing); recs isa AbstractVector || continue
         push!(out, (; suffix = s, graphSuffix = string(get(d, :graphSuffix, "")),
                      nPermutations = Int(get(d, :nPermutations, 0)),
+                     stratify = _stratify_record(d),
                      rMax = Float64(something(get(d, :rMax, 0.0), 0.0)), records = recs))
     end
     out

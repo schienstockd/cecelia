@@ -1,7 +1,8 @@
 # Spatial waves and behaviour maps: plan
 
-**Status:** parked (2026-11-28). Nothing built. Waits on `regionEdge` (uncommitted on `feat/tissue-edge`)
-reaching main. Source prompt: [`docs/archive/SPATIAL_WAVES_PROMPT.md`](../archive/SPATIAL_WAVES_PROMPT.md).
+**Status:** parked (2026-11-28). P2 run: nothing detected, with three controls missing (see P2). P0/P1 in open PRs
+on `regionEdge` (#2609): edge waves #2641, edge profile #2640, position-keeping null #2628. Not built:
+the persisted mask (Decision 2: peaks use share until it exists) and a piece ID per cell (Decision 3). Source prompt: [`docs/archive/SPATIAL_WAVES_PROMPT.md`](../archive/SPATIAL_WAVES_PROMPT.md).
 Reviewed once (2026-11-28) against the code. The decisions below are proposals that need the
 maintainer's sign-off. None are locked.
 
@@ -67,9 +68,9 @@ conditional null already does), not the global frequency. This reopens ground
 ### Decision 5: circularity is broken by population, not by feature
 A region built from line A's states is circular only for line A. Lines B and C did not draw it, so their
 behaviour, HMM state and speed included, is a legitimate readout. One map per line:
-`clustRegions` with `basisPops` = that line's HMM states, **`includeOther` off**, a window graph over **that line's
-cells only** (otherwise the other lines enter as "other" and through the cells-per-window density column),
-`pooling = "movie"`. That is three runs per movie, and nothing new to build.
+`clustRegions` with `basisPops` = that line's HMM states, **`includeOther` off**, `pooling = "movie"`. The
+shared all-lines window graph is enough: with `includeOther` off, non-basis cells count in neither the
+composition nor the cells-per-window density (checked in P2 Run 1). That is three runs per movie, and nothing new to build.
 
 ### Decision 6: the test is map agreement, not rings
 - **Statistic:** per tile, each line's behaviour summary (state fractions, or fraction of time arrested).
@@ -116,7 +117,37 @@ cells only** (otherwise the other lines enter as "other" and through the cells-p
 - **"(AF)" populations:** a second clustering on `segment.afCells`-corrected markers (#2485). Run both and treat
   agreement as a robustness check.
 
-**P2: behaviour maps on RFtn9f.** Independent of P1, so it can run any time. No code to build: three `clustRegions`
+**P2: behaviour maps on RFtn9f. Parked 2026-11-28: run, nothing detected (not a clean negative).** Outcome first, original design below.
+- **Run 1, gBT map → OT-I/P14 readout.** gBT HMM-state filter pops; `clustRegions` k=3, `includeOther` off, the
+  existing all-lines `window` graph (correction to Decision 5: with `includeOther` off non-basis cells count in
+  neither composition nor density, so no per-line graph is needed). That graph is 40 µm windows on 20 µm tiles in
+  3D, not 50/25 µm 2D. OT-I/P14 state vs gBT region: non-significant in 9/9 movies against a torus shift. A
+  minimum of 3 gBT tracks per tile collapsed gBT's own circular signal in 4/9 movies, so the map mostly recorded
+  where single gBT cells dwelt.
+- **Run 2, fresh review, 16 movies.** Readout: log speed with movie×line, depth and field-edge distance
+  regressed out (HMM state was weaker). (a) 2D ~67 µm tiles, track-weighted, map from frames 0–80 and readout
+  from 100–180: cross-line r = +0.03 to +0.09, all p ≥ 0.10. Without the time split r = +0.13 to +0.20,
+  p ≤ 0.002, so the agreement is cells sharing a place *at the same time*. (b) Map-free lag kernel: only OT-I–P14
+  is above null (+0.03), and only at lags under 20 min. A static environment would give a flat profile in every
+  pair. (c) Power: a planted static field explaining 0.5% of cell-frame variance was detected 12/12, so any
+  static place effect here is at or below ~0.5%.
+- **Null:** cross-movie re-pairing of lines. The torus shift was mildly anti-conservative (9% false positives
+  at p < .05 on mismatched movies).
+- **Call:** no static environment signal detected, with three controls missing, so not a clean negative:
+  (1) drift: 5 of the 16 movies carry the "Whole field is drifting" flag and were neither registered nor left
+  out (Decision 7). Drift alone breaks the time split, and the planted field held still in image coordinates,
+  so the power check can't see it; (2) K1 (does one line's map persist across halves) was not reported, so
+  "no shared environment" can't be told from "no map persists in any line"; (3) depth was regressed out as
+  optical, but depth also follows anatomy, so part of a real place signal may have been removed. The cheapest
+  first reopen: rerun on the 11 movies without the drift flag, report K1, and report with and without depth.
+  Cross-movie null as run: random re-pairings of movies, one line read in one movie against the other line
+  in another (mouse and session not separated). What else reopens it: a labelled environment
+  (FRC/CCL19, PNAd, CD11c reporter), movies of 2 h or more or repeat imaging of one field, one dense map
+  population (100+ cells per frame), and a registration/motion QC channel. Scripts were scratch only; the
+  method (time split, cross-movie null, track-weighted tiles) is what to keep.
+
+Original design:
+Independent of P1, so it can run any time. No code to build: three `clustRegions`
 runs per movie (Decision 5) plus a notebook (Decision 6).
 - **K1 does each map persist?** Compare a line's map from the first half with its map from the second half
   (`cropImage` `t0`/`t1`, then rerun the pipeline on each half, which costs time). If a line doesn't agree with itself, it
@@ -143,8 +174,6 @@ Revisit only if P2 passes on an infected cohort.
 
 ## Open questions for the maintainer
 
-1. P2 needs no new code and doesn't depend on P1. Run it first, as the cheaper test of the live idea?
-2. The behaviour summary per tile: HMM state fractions (the existing 3-state `movement_3`), or a simpler
-   fraction of time arrested?
-3. Unverified citations in the prompt (PMC13620163, arXiv 2512.06116, 2609.27755) must be checked
+1. Answered: P2 ran first. Readout: log speed (HMM state fractions were weaker).
+2. Unverified citations in the prompt (PMC13620163, arXiv 2512.06116, 2609.27755) must be checked
    before anything cites them.

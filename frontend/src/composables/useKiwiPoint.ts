@@ -8,7 +8,6 @@
 // Must be called from `setup`.
 
 import { nextTick } from 'vue'
-import { profileStorage } from '../utils/profileStorage'
 import { useRouter } from 'vue-router'
 import { useViewerStore } from '../stores/viewer'
 import { DEFAULT_MARK_TTL_S } from '../utils/viewer/markLifetime'
@@ -25,6 +24,7 @@ import { revealPlots } from '../utils/sectionOpen'
 import type { KiwiRef, KiwiRefResult } from '../utils/kiwiRef'
 import { resolveAnchor } from '../utils/guideAnchor'
 import { useCaptureFocus } from './useCaptureFocus'
+import { rememberTaskFn } from '../utils/taskModule'
 
 const MARK_TTL_S = DEFAULT_MARK_TTL_S
 const PLOT_POINT_TTL_S = 8      // "here it is" on a panel — a short bubble, not a standing mark
@@ -73,7 +73,7 @@ export function useKiwiPoint() {
         await router.push('/manage-images')
         return ''
       case 'route':
-        if (tgt.rememberFn) profileStorage.setItem(`cc-fn:${tgt.rememberFn.module}`, tgt.rememberFn.task)
+        if (tgt.rememberFn) rememberTaskFn(tgt.rememberFn.module, tgt.rememberFn.task)
         await router.push({ path: tgt.path, ...(tgt.query ? { query: tgt.query } : {}) })
         return ''
       case 'capture': {

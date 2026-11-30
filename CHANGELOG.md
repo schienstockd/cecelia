@@ -24,10 +24,12 @@ These change results when old work is re-run:
 - **µm defaults follow the image scale:** on fine pixels (SIM, confocal) µm params left at default — cell diameter, btrack's distances — now start scaled down. Saved settings unchanged.
 - **Imaris frame interval** from whole-second time stamps (e.g. Zeiss Elyra SIM) no longer reads as irregular. Re-import to pick it up.
 - **Irregular Imaris frame interval** is taken from the steady frames (e.g. 5.26 s after a fast start); the other timepoints are flagged. Re-import to pick it up.
+- **Bayesian tracking: Processing noise** now takes effect; default 1 reproduces previous results. Images and chains that saved the old 100 now really apply it: set 1 to reproduce.
+- **Irregular OME / Immunemap frame interval** (per-plane timestamps that change partway) is taken from the steady frames too, with the other timepoints flagged. Re-import to pick it up.
 
 ### Added
 
-- **Claude can start runs in your session** (Cecelia plugin), in the open project, after you approve each call. Never segmentation, measuring, tracking, image changes or overwrites. Re-run Set up.
+- **Claude can start runs in your session** (Cecelia plugin), in the open project, after you approve each call. Adds only: no measuring, tracking, image versions or overwrites. Re-run Set up.
 - **Population positions — Populations on grey** (Colour): every cell in plain grey under the picked populations, instead of the density heatmap.
 - **µm sliders follow the image scale:** on fine pixels (SIM, confocal) every µm task param's slider range shrinks to fit; pick the factor by Parameters, or type any value.
 - **Add tracked cells** (a population's ⋯ menu): its tracked cells as a population to gate under; follows re-tracking.

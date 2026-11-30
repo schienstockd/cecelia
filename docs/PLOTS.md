@@ -121,7 +121,11 @@ Specs: `spatial_pattern_summary.json` (source `spatialPattern`), `spatial_proxim
 `proximityProfile`, `pop` = "population · band") and `spatial_interaction_pairs.json`
 (source `neighbourStats`, `pop` = the pair "A × B"). With `shufflePops` set on an interaction run (the
 conditional null), the log-odds is observed vs that null's exact mean, so ≈ 0 means "no different from
-the shuffled populations in general". See `docs/todo/SPATIAL_PATTERN_PLAN.md` Decision 8.
+the shuffled populations in general". The same holds for a stratified run ("Keep position along",
+a `stratify` block in the sidecar): the expected is the within-strata permutation mean, the response
+carries `nullNote` (shown as a footer notice, also on the single-image Interaction matrix), and a
+stratified and a plain run of one name are never pooled across images (the source's `signature`).
+See `docs/todo/SPATIAL_PATTERN_PLAN.md` Decision 8.
 
 This replaced `SpatialContactHeatmap.vue` + `GET /api/plots/contact_matrix`, which broke the rule on both
 counts and was consequently pinned in a fixed box below the image table. See `docs/MODULES.md` → *Below-table content* and `docs/ANALYSIS.md` → *Plot families*.
@@ -266,7 +270,9 @@ the picked populations are not on draws no tile, rather than another segmentatio
 image uids (the name on hover): names run to two lines and push the maps down. The DOTS take the
 image's shape — equal µm per pixel on x and y — through `GateScatterCell`'s `aspect`, and the tile is
 those dots plus the cell's axis room (`tileBox`, `GATE_CELL_PAD` in `plots/popPositions.ts`); sizing
-the whole tile at the image's shape left that room as a blank band under a portrait map.
+the whole tile at the image's shape left that room as a blank band under a portrait map. Several maps in one
+unit name their axes once, under the grid and down its left (`sharedAxisNames`), and the tiles drop
+theirs (`hideAxisLabels`, the `bare` padding); a single map, or images in different units, keep their own.
 
 It is offered on the Analysis board, on the Cluster and Region pages (`clusterPage` — there it draws
 the populations the page's manager has switched on, the way the UMAP does) and on the Phenotype,
@@ -280,7 +286,8 @@ colour-by-population). Layers: `plots/popPositions.ts` (tested). Drawn by `GateS
 **Colour** (panel state `colourBy`): *Populations on density* (the default, above), *Populations on grey* (`GREY_BASE`: every cell in the themed dim ink — `PlotLayers` `baseGrey` — so the populations are the only colour; dimmed and exported like the density), or a cell column — the lens
 scores first, by name (`colourByGroups`), then every other measure. Every cell is then shaded on the
 house ramp with one colour bar above the grid (`ColourBarLegend`, the montage's rule — never on a tile), and populations are not drawn. The rail's **Legend** switch shows or hides the key / bar. **One scale over all
-tiles** (`sharedValueScale`: the span of the tiles' ranges), so the images compare side by side; a lens
+tiles** (`sharedValueScale`: the span of the tiles' ranges, with one set of round ticks over it — never
+the tiles' own ticks merged, which interleave into one run of digits on the short bar), so the images compare side by side; a lens
 score's range is fixed at 0–1 server-side (`fixed_colour_range`), so an image with no places like the
 lens reads dark. This is how a Find similar result is seen across the run's images.
 

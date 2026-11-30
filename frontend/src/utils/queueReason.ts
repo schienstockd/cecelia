@@ -17,7 +17,7 @@ import { profileNameLabel } from './profileApi'
 export interface QueueReason {
   /** one short line under the row: `gpu busy: Segment (alice) · 2 ahead` */
   short: string
-  /** the detail: which image, which project, for how long */
+  /** the detail: each running function, how many, whose, for how long */
   tip: string
 }
 
@@ -25,8 +25,6 @@ export interface QueueReasonContext {
   /** the profile this tab runs as — its own runs read "you" */
   selfProfile?: string
   currentProjectUid?: string
-  /** imageUid → name, for the open project (another project's images can't be named here) */
-  imageName: (uid: string) => string | undefined
   projectName: (uid: string) => string | undefined
   labelFor: (fun: string) => string
   now: number
@@ -39,11 +37,17 @@ function who(by: string | undefined, self: string | undefined): string {
   return profileNameLabel(by)
 }
 
-function where(r: InFlightTaskRow, ctx: QueueReasonContext): string {
-  const img = r.image_uid ? ctx.imageName(r.image_uid) : undefined
-  if (!r.project_uid || r.project_uid === ctx.currentProjectUid) return img ?? r.image_uid ?? ''
-  return ctx.projectName(r.project_uid) ?? 'another project'
+/** Another project's name when every run is in the same other project; `''` for the open project. */
+function elsewhere(rs: InFlightTaskRow[], ctx: QueueReasonContext): string {
+  const ps = new Set(rs.map(r => r.project_uid || ctx.currentProjectUid))
+  if (ps.size !== 1) return ''
+  const p = [...ps][0]
+  if (!p || p === ctx.currentProjectUid) return ''
+  return ctx.projectName(p) ?? 'another project'
 }
+
+/** How many running groups the tip names before "+N more". */
+const TIP_GROUPS = 3
 
 /**
  * The reason, or `null` when there's nothing to say: not queued, a cluster run (its queue is the
@@ -82,11 +86,19 @@ export function queueReason(
   }
   if (ahead) short = short ? `${short} · ${ahead} ahead` : `${ahead} ahead in ${pool}`
 
-  const details = running.map(r => {
-    const bits = [where(r, ctx), who(r.by, ctx.selfProfile)].filter(Boolean)
-    const el = r.started_at ? taskElapsed(new Date(r.started_at), undefined, ctx.now) : null
-    return `${label(r)}${bits.length ? ` on ${bits.join(', ')}` : ''}${el ? `, ${el}` : ''}`
+  // One entry per function, not per run: a batch of 20 Cellpose runs is "Cellpose ×20", and image
+  // names stay out — they are long and the task list already shows them.
+  const groups = new Map<string, InFlightTaskRow[]>()
+  for (const r of running) groups.set(label(r), [...(groups.get(label(r)) ?? []), r])
+  const details = [...groups].slice(0, TIP_GROUPS).map(([name, rs]) => {
+    const ppl = [...new Set(rs.map(r => who(r.by, ctx.selfProfile)).filter(Boolean))]
+    const proj = elsewhere(rs, ctx)
+    const oldest = rs.map(r => r.started_at).filter(Boolean).sort()[0]
+    const el = oldest ? taskElapsed(new Date(oldest), undefined, ctx.now) : null
+    return `${name}${rs.length > 1 ? ` ×${rs.length}` : ''}${proj ? ` in ${proj}` : ''}`
+      + `${ppl.length ? ` (${ppl.join(', ')})` : ''}${el ? `, ${rs.length > 1 ? 'longest ' : ''}${el}` : ''}`
   })
+  if (groups.size > TIP_GROUPS) details.push(`+${groups.size - TIP_GROUPS} more`)
   const tip = `Waiting for a free ${pool} slot.`
     + (details.length ? ` Running: ${details.join('; ')}.` : '')
     + (ahead ? ` ${ahead} queued ahead.` : '')
