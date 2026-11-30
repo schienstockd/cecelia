@@ -121,7 +121,7 @@ export col_names, channel_columns, centroid_columns, temporal_columns, axis_of, 
 export obsm, obsm_keys, uns_keys, uns_array, uns_dict, uns_df, branch_paths
 export SkeletonSegments, skeleton_segments, skeleton_segments_at
 export region_edge_segments
-export SpatialGraphSegments, spatial_graph_segments, spatial_graph_edges, spatial_graph_between, spatial_graph_window_grid, window_grid_segments
+export SpatialGraphSegments, spatial_graph_segments, SpatialGraphFrames, spatial_graph_frames, spatial_graph_window, spatial_graph_edges, spatial_graph_between, spatial_graph_window_grid, window_grid_segments
 
 # ── Gating engine: transforms, gates, density ─────────────────────────────────
 export AxisTransform, LinearTransform, LogTransform, AsinhTransform, LogicleTransform
@@ -451,6 +451,7 @@ include("tasks/clustPops/cluster.jl")
 include("tasks/clustTracks/cluster.jl")
 include("tasks/spatialAnalysis/neighbour_graph_qc.jl")
 include("tasks/spatialAnalysis/cellNeighbours.jl")
+include("tasks/spatialAnalysis/stratified_null.jl")   # "Keep position along", both tests below
 include("tasks/spatialAnalysis/neighbourStats.jl")
 include("tasks/spatialAnalysis/spatialPattern.jl")
 include("tasks/spatialAnalysis/roiDiscovery.jl")

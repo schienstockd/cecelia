@@ -175,6 +175,33 @@ def deviating_frames(deviating):
     return out
 
 
+def gap_timing(gaps, tol=UNIFORM_TOL, resolution=0.0):
+    """The frame interval a list of measured gaps (seconds) supports, as a dict — or None when the gaps
+    are empty or degenerate. The one rule for every reader of per-frame timestamps (Imaris
+    `time_increment`, Immunemap `time_step_timing`; Julia's OME `DeltaT` reader ports it,
+    `_gap_timing` in `omezarr/gap_timing.jl`, pinned to this by `app/test/golden/steady_interval.json`):
+
+    - uniform (`summarise_gaps`): `{TimeIncrement, uniform: True, spread}`;
+    - irregular with a steady part (`steady_interval`): `{TimeIncrement, uniform: False, spread,
+      steadyFrames: [start, stop], irregularFrames: [[first, last], …]}` — 0-based frames;
+    - irregular with none: `{uniform: False, spread, median, reason}` — no `TimeIncrement`.
+      Deliberately not the median: a plausible number here would be indistinguishable downstream
+      from a measured one.
+    """
+    interval, uniform, spread = summarise_gaps(gaps, tol=tol, resolution=resolution)
+    if interval is None:
+        return None
+    if uniform:
+        return {'TimeIncrement': interval, 'uniform': True, 'spread': spread}
+    steady = steady_interval(gaps, tol=tol, resolution=resolution)
+    if steady is None:
+        return {'uniform': False, 'spread': spread, 'median': interval,
+                'reason': f'gaps vary by {spread:.1%} — no steady interval'}
+    step, (start, stop), deviating = steady
+    return {'TimeIncrement': step, 'uniform': False, 'spread': spread,
+            'steadyFrames': [start, stop], 'irregularFrames': deviating_frames(deviating)}
+
+
 def _from_dataset_times(f):
     """`DataSetTimes/Time` — a per-timepoint record whose `Birth` is nanoseconds from the start.
 
@@ -274,24 +301,10 @@ def time_increment(path, tol=UNIFORM_TOL):
                     continue
                 if not gaps:
                     continue
-                interval, uniform, spread = summarise_gaps(gaps, tol=tol, resolution=resolution)
-                if interval is None:
+                timing = gap_timing(gaps, tol=tol, resolution=resolution)
+                if timing is None:
                     continue
-                if not uniform:
-                    # Deliberately not the median: an irregular series' interval comes from its steady
-                    # part, and says which frames deviate (`irregularFrames`) so the caller flags it.
-                    steady = steady_interval(gaps, tol=tol, resolution=resolution)
-                    if steady is None:
-                        return {'source': name, 'frames': len(gaps) + 1, 'uniform': False,
-                                'spread': spread, 'median': interval,
-                                'reason': f'gaps vary by {spread:.1%} — no steady interval'}
-                    step, (start, stop), deviating = steady
-                    return {'TimeIncrement': step, 'source': name, 'frames': len(gaps) + 1,
-                            'uniform': False, 'spread': spread,
-                            'steadyFrames': [start, stop],
-                            'irregularFrames': deviating_frames(deviating)}
-                return {'TimeIncrement': interval, 'source': name,
-                        'frames': len(gaps) + 1, 'uniform': True, 'spread': spread}
+                return {'source': name, 'frames': len(gaps) + 1, **timing}
 
             for group, key in _NOMINAL_STEPS:
                 step = _from_nominal_step(f, group, key)

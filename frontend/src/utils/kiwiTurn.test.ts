@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { appendPrompt, taskPageLabel, refKey, refLabel, chipState, pointTarget, draftAdd, draftRemove, parseDraft, upsertTurn,
          turnMeta, searchRefs, viewerRefFor, kindLabel, claimText, plainError, attachmentRows, claimRows,
-         TASK_PAGES, taskLanding, mentionTargets, turnHeading, type KiwiTurn } from './kiwiTurn'
+         TASK_PAGES, taskLanding, taskHome, mentionTargets, turnHeading, type KiwiTurn } from './kiwiTurn'
 
 // The built-in task specs, read raw (Vite glob — this tsconfig has no node types for `fs`).
 const TASK_SPECS = import.meta.glob('../../../app/src/tasks/**/*.json',
@@ -77,6 +77,12 @@ describe('pointTarget', () => {
       const t = pointTarget({ kind: 'task', funName: s.fun_name }, defs)
       if (t.action === 'route' && t.rememberFn) expect(t.rememberFn.task).toBe(s.task)
     }
+  })
+  it('a task\'s home page: built-in with its function pre-selected, else its custom page', () => {
+    expect(taskHome('segment.cellpose', { task: 'cellposeSegment' }))
+      .toEqual({ path: '/segment', rememberFn: { module: 'segment', task: 'cellposeSegment' } })
+    expect(taskHome('myCat.thing')).toEqual({ path: '/custom/myCat' })
+    expect(taskHome('bare')).toBeNull()
   })
   it('every task page is a route the app has', () => {
     for (const p of Object.values(TASK_PAGES)) expect(p.path).toMatch(/^\/[a-z-]+$/)

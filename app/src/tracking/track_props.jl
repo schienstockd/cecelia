@@ -40,12 +40,16 @@ const _SPATIAL_NUMERIC_MEASURE =
 # numeric, but a small-range integer COUNT could be misread — pass it in `numeric` to force it (or
 # `categorical` to force the other way). The first rule is exact, so the cleanest path for a true
 # categorical is to have the producing task write it as an anndata `categorical`.
+# a cluster/region assignment column by name: always a code set, never a quantity
+_is_code_set_name(name::AbstractString) =
+    name in ("clusters", "regions") || startswith(name, "clusters.") || startswith(name, "regions.")
+
 function _is_categorical_col(col, name::AbstractString="")::Bool
     # name-rule: cluster/region assignments are always a categorical code set, however many clusters —
     # a high-resolution run can exceed the integer-level cap below, but the codes are never a count.
     # `clusters`/`clusters.{suffix}` (clustPops/clustTracks) and `regions`/`regions.{suffix}`
     # (clustRegions, spatial regions) — same rule, one check.
-    (name in ("clusters", "regions") || startswith(name, "clusters.") || startswith(name, "regions.")) && return true
+    _is_code_set_name(name) && return true
     # name-rule (the other way): spatial readouts are QUANTITIES even when stored as 0/1 integers. A
     # contact or aggregate flag is a PROPORTION once averaged over a population, and `min_distance` is
     # µm. Without this the few-integer-levels heuristic below calls them a code set, and the plot panel

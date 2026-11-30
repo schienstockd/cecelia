@@ -75,6 +75,7 @@ import { isLiveStatus } from '../lib/taskStatus'
 import { expandSweep, parseSweepState, sweepStateKey, sweepableParams, type SweepState } from '../utils/paramSweep'
 import { pinSweepTarget, runSweepInSequence, type SweepTarget } from '../utils/sweepSequence'
 import { getJson, postJson, tryApi } from '../utils/api'
+import { rememberTaskFn, taskFnKey } from '../utils/taskModule'
 
 const props = defineProps<{
   defs: TaskDef[]
@@ -662,12 +663,12 @@ onUnmounted(() => optionRefetch.cancel())
 let fallbackPick = false
 watch(selectedTask, (task) => {
   if (fallbackPick) { fallbackPick = false; return }
-  profileStorage.setItem(`cc-fn:${props.module}`, task)
+  rememberTaskFn(props.module, task)
 })
 // Another window picked a function on this page (the viewer's lens chip → "Cluster regions",
 // `openTaskInMainWindow`): select it here too — selected, never run.
 function onFnPicked(e: StorageEvent) {
-  if (e.key !== `cc-fn:${props.module}` || !e.newValue || e.newValue === selectedTask.value) return
+  if (e.key !== taskFnKey(props.module) || !e.newValue || e.newValue === selectedTask.value) return
   if (props.defs.some(d => d.task === e.newValue)) selectedTask.value = e.newValue
 }
 window.addEventListener('storage', onFnPicked)
@@ -692,7 +693,7 @@ watch(drivingImageUid, (uid) => { if (uid) initParams(taskDef.value) })
 watch(() => props.defs, (defs) => {
   if (!defs.length) return
   if (selectedTask.value && defs.some(d => d.task === selectedTask.value)) return
-  const saved = profileStorage.getItem(`cc-fn:${props.module}`)
+  const saved = profileStorage.getItem(taskFnKey(props.module))
   if (saved && defs.some(d => d.task === saved)) { selectedTask.value = saved; return }
   // fall back to the TOP row as displayed — under headings that is the first group's first def.
   // The flag is cleared after this flush either way, so it can never swallow a later real pick.
@@ -723,7 +724,7 @@ void taskCatalogue.ensureLoaded()
 const mentionList = computed(() => mentionTargets(taskCatalogue.all()))
 const lineSegments = (text: string) => linkTaskMentions(text, route.path, mentionList.value)
 function goToTask(to: MentionTarget) {
-  profileStorage.setItem(`cc-fn:${to.module}`, to.task)
+  rememberTaskFn(to.module, to.task)
   void router.push(to.path)
 }
 // Closed by default (mock frame 1): the purpose line says what it is for; "when to use" is a second
@@ -803,7 +804,7 @@ function run() {
   const paramSets = sweepPlan.value ? sweepPlan.value.runs.map(r => r.params) : [params]
 
   // params are persisted server-side on run (per image + set); just remember the last-used function
-  profileStorage.setItem(`cc-fn:${props.module}`, def.task)
+  rememberTaskFn(props.module, def.task)
   // KEEP the draft, as exactly what was submitted — do not clear it.
   //
   // THE "my params revert to default after I start a task" bug. Clearing it here assumed the
@@ -923,7 +924,7 @@ const queueAfterLive = computed(() => queueAfterTarget(queueAfterGroups.value, q
 function queueAfter(live: LiveGroup | null) {
   if (!live || !canRun.value || !taskDef.value) return
   const def = taskDef.value
-  profileStorage.setItem(`cc-fn:${props.module}`, def.task)
+  rememberTaskFn(props.module, def.task)
   saveDraft()   // as `run()`: keep what was submitted
   const template = queueAfterTemplate(live, {
     funName: def.fun_name, label: def.label, scope: def.scope === 'set' ? 'set' : 'image',

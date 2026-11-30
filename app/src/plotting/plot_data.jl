@@ -1126,8 +1126,9 @@ end
 # so a run with thousands of clusters makes a heatmap no one can read and the browser cannot draw.
 const MATRIX_MAX_LEVELS = 200
 
-_check_matrix_columns(n::Integer) = n > MATRIX_MAX_LEVELS &&
-    error("$n clusters — too many to draw (limit $MATRIX_MAX_LEVELS). Group them into populations, " *
+# Names the COLUMN: the category is often not a cluster run at all.
+_check_matrix_columns(n::Integer, col::AbstractString) = n > MATRIX_MAX_LEVELS &&
+    error("$col has $n values — too many to draw (limit $MATRIX_MAX_LEVELS). Pick a grouping column, " *
           "or re-run the clustering with fewer.")
 
 function _matrix_agg(df::DataFrame; mode::AbstractString,
@@ -1160,7 +1161,7 @@ function _matrix_agg(df::DataFrame; mode::AbstractString,
         levels = String[]; seen = Set{String}()
         for k in catkeys; (k === nothing || k in seen) || (push!(levels, k); push!(seen, k)); end
         levels = _sort_cats(levels)
-        _check_matrix_columns(length(levels))
+        _check_matrix_columns(length(levels), cat)
         # rows of each level, found in ONE pass — a scan per level was levels × rows per measure
         rows_of = Dict{String,Vector{Int}}(l => Int[] for l in levels)
         for (i, k) in enumerate(catkeys); k === nothing || push!(rows_of[k], i); end
@@ -1213,7 +1214,7 @@ function _matrix_agg(df::DataFrame; mode::AbstractString,
             counts[(f, t)] = get(counts, (f, t), 0) + 1
         end
         froms = _sort_cats(froms); tos = _sort_cats(tos)
-        _check_matrix_columns(max(length(froms), length(tos)))
+        _check_matrix_columns(max(length(froms), length(tos)), cat)
         rowtot = Dict{String,Int}(); coltot = Dict{String,Int}(); total = 0
         for ((f, t), c) in counts
             rowtot[f] = get(rowtot, f, 0) + c; coltot[t] = get(coltot, t, 0) + c; total += c
@@ -1261,7 +1262,7 @@ function _composition_matrix(df::DataFrame, cat::AbstractString, catkeys, normal
         counts[(p, k)] = get(counts, (p, k), 0) + 1
     end
     levels = _sort_cats(unique(String[k for k in catkeys if k !== nothing]))
-    _check_matrix_columns(length(levels))
+    _check_matrix_columns(length(levels), cat)
     present = unique(popkeys)
     # rows follow the caller's population order (the picker's), then any it didn't name
     want = pop_order === nothing ? String[] :
@@ -1700,6 +1701,7 @@ function _interaction_matrix(img::CciaImage; suffix::AbstractString="")
     Dict{String,Any}("chartType" => "matrix", "matrixMode" => "interaction",
         "xLabels" => labels, "yLabels" => labels, "cells" => cells,
         "valueLabel" => "log-odds", "suffix" => m.suffix,
+        "nullNote" => idx === nothing ? "" : null_model_note(stats[idx].stratify),
         "suffixes" => String[String(s) for s in m.suffixes],
         "nCells" => m.nCells, "nEdges" => m.nEdges,
         "granularity" => "cell", "series" => Any[])

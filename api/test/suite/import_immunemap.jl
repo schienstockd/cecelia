@@ -62,9 +62,18 @@ end
     @test occursin("frame rate", immunemap_declared_interval(Dict("acquisitionId" => 1,
         "intervalFromTimeStepsSec" => nothing, "intervalSec" => 30.0))["source"])
     @test immunemap_declared_interval(Dict("acquisitionId" => 1)) === nothing
-    # irregular stamps (a paused acquisition): no interval, and no fallback to the frame rate
+    # irregular stamps with no steady part: no interval, and no fallback to the frame rate
     @test immunemap_declared_interval(Dict("acquisitionId" => 1, "timeStepsIrregular" => true,
                                            "intervalSec" => 30.0)) === nothing
+    # irregular with a steady part (a pause): its interval, carrying the steady part for the import to flag
+    steady = Dict("steadyFrames" => [0, 9], "irregularFrames" => [[9, 10]], "spread" => 19.0)
+    d = immunemap_declared_interval(Dict("acquisitionId" => 1, "timeStepsIrregular" => true,
+                                         "intervalFromTimeStepsSec" => 30.0, "timeStepsSteady" => steady,
+                                         "intervalSec" => 25.0))
+    @test d["value"] == 30.0 && occursin("timestamps", d["source"])
+    @test d["irregular"]["irregularFrames"] == [[9, 10]] && d["irregular"]["steadyFrames"] == [0, 9]
+    @test !haskey(immunemap_declared_interval(Dict("acquisitionId" => 1, "intervalFromTimeStepsSec" => 30.0)),
+                  "irregular")
 end
 
 @testset "immunemap_image_attrs: condition plus the group's split, blanks dropped" begin

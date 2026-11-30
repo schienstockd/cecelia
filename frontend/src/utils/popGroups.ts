@@ -7,13 +7,20 @@
 // of one flat undifferentiated strip. Pure/presentational — selection stays keyed on `value`.
 
 import type { ParamDef } from '../tasks/types'
+import { popRuns, runGroupKey, runListed, shownRuns, type RunPicks, type RunPop } from './popRuns'
 
-export interface PopOption { label: string; value: string; colour?: string; path?: string[] }
-export interface PopGroupDef { title: string; opts: PopOption[] }
+export interface PopOption {
+  label: string; value: string; colour?: string; path?: string[]
+  /** segmentation, pop type, clustering run + when it ran — what the run filter reads (`popRuns.ts`) */
+  vn?: string; popType?: string; run?: string; runAt?: string
+}
+/** One segmentation × pop type of a group whose pops come from two or more clustering runs. */
+export interface PopRunRow { vn: string; popType: string; pops: RunPop[]; all: string[]; shown: string[] }
+export interface PopGroupDef { title: string; opts: PopOption[]; runs?: PopRunRow[] }
 
 export interface RawPop {
   path: string; name: string; colour?: string
-  popType?: string; granularity?: string; category?: string
+  popType?: string; granularity?: string; category?: string; run?: string; runAt?: string
 }
 export interface RawGroup { valueName: string; populations: RawPop[] }
 
@@ -32,7 +39,8 @@ function optOf(g: RawGroup, p: RawPop): PopOption {
   const value = `${g.valueName}${p.path}`              // "A" + "/_tracked" → "A/_tracked"
   const label = p.path === '/' ? `${g.valueName} · all` : value   // backend all-cells root
   // `path` lets ChipSelect draw the gating tree, each chip showing only its own name.
-  return { label, value, colour: p.colour, path: [g.valueName, ...p.path.split('/').filter(Boolean)] }
+  return { label, value, colour: p.colour, path: [g.valueName, ...p.path.split('/').filter(Boolean)],
+           vn: g.valueName, popType: p.popType, run: p.run, runAt: p.runAt }
 }
 
 /**
@@ -78,4 +86,28 @@ export function singlePopType(p: PopPickerSpec): string {
   if (tok) return tok === 'live' ? 'flow' : tok
   if (p.popScope === 'tracks') return 'live'
   return 'flow'
+}
+
+/**
+ * Each group listing only the clustering runs shown (`shownRuns` — the newest until one is picked; the
+ * picks are the viewer's and the canvas picker's, per project), plus a `runs` row per segmentation ×
+ * pop type with two or more runs, for its run chips. A pop already `selected` stays listed whatever its
+ * run, so a task's chosen population never silently drops out of view.
+ */
+export function filterGroupRuns(groups: readonly PopGroupDef[], picks: RunPicks,
+                                selected: readonly string[]): PopGroupDef[] {
+  return groups.map(g => {
+    const rows = new Map<string, PopRunRow>()
+    for (const o of g.opts) {
+      if (!o.run || !o.vn) continue
+      const k = runGroupKey(o.vn, o.popType ?? '')
+      if (!rows.has(k)) rows.set(k, { vn: o.vn, popType: o.popType ?? '', pops: [], all: [], shown: [] })
+      rows.get(k)!.pops.push(o)
+    }
+    for (const r of rows.values()) { r.all = popRuns(r.pops); r.shown = shownRuns(picks, r.vn, r.popType, r.pops) }
+    const opts = g.opts.filter(o => selected.includes(o.value) || !o.vn
+      || runListed(rows.get(runGroupKey(o.vn, o.popType ?? ''))?.shown ?? [], o.run))
+    const runs = [...rows.values()].filter(r => r.all.length > 1)
+    return runs.length ? { ...g, opts, runs } : { ...g, opts }
+  })
 }

@@ -78,6 +78,37 @@ describe('PopPositionsView fit', () => {
       expect(d.width / d.height).toBeCloseTo(5600 / 6500, 1)
     })
   })
+
+  it('several images: the axis names once under and left of the grid, none on the tiles', async () => {
+    serve({ xMin: 0, xMax: 5600, yMin: 0, yMax: 6500 })
+    const host = mount(700, 420, ['a', 'b', 'c'])
+    await settle(host)
+    expect(host.querySelectorAll('.plot-capture .axis-x, .plot-capture .axis-y').length).toBe(0)
+    const xs = host.querySelectorAll('.ppv-axis-x'), ys = host.querySelectorAll('.ppv-axis-y')
+    expect([xs.length, ys.length]).toEqual([1, 1])
+    expect(xs[0]!.textContent).toBe('X (µm)')
+    expect(ys[0]!.textContent).toBe('Y (µm)')
+    const grid = rect(host.querySelector('.ppv-grid')!), x = rect(xs[0]!), y = rect(ys[0]!)
+    expect(x.top).toBeGreaterThanOrEqual(grid.bottom - 1)                 // under the grid
+    expect(y.right).toBeLessThanOrEqual(grid.left + 1)                   // left of it
+    expect(y.height).toBeGreaterThan(y.width)                            // reads up the side
+    // the padding the names took goes to the maps: each still keeps its shape and fills its tile
+    const caps = [...host.querySelectorAll('.plot-capture')], tiles = [...host.querySelectorAll('.ppv-plot')]
+    caps.forEach((c, i) => {
+      expect(rect(c).height).toBeCloseTo(rect(tiles[i]!).height, 0)
+      expect(rect(c).width).toBeCloseTo(rect(tiles[i]!).width, 0)
+      const d = rect(c.querySelector('.panel-plot')!)
+      expect(d.width / d.height).toBeCloseTo(5600 / 6500, 1)
+    })
+  })
+
+  it('one image: its own axis names, no shared ones', async () => {
+    serve({ xMin: 0, xMax: 5600, yMin: 0, yMax: 6500 })
+    const host = mount(460, 420)
+    await settle(host)
+    expect(host.querySelectorAll('.ppv-axis').length).toBe(0)
+    expect(host.querySelector('.plot-capture .axis-x')!.textContent).toBe('X (µm)')
+  })
 })
 
 // Play: the button by the frame slider steps through the frames in a loop, holds while the cells are

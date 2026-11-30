@@ -22,6 +22,7 @@ struct SpatialGraphSegments
     n_cross_frame::Int
     n_unplaced::Int
     stale::Bool
+    value_names::Vector{String}   # every segmentation the graph's nodes name, placed or not
 end
 
 Base.length(g::SpatialGraphSegments) = length(g.segs)
@@ -86,7 +87,86 @@ function spatial_graph_segments(img::CciaImage, suffix::AbstractString)
             push!(b_vn, g.value_name[q]); push!(b_label, g.label[q])
         end
     end
-    SpatialGraphSegments(segs, a_vn, a_label, b_vn, b_label, cross, unplaced, stale)
+    SpatialGraphSegments(segs, a_vn, a_label, b_vn, b_label, cross, unplaced, stale, unique(g.value_name))
+end
+
+# ── The viewer reads a graph a window of frames at a time ─────────────────────────────────────────────
+# A time-lapse Delaunay graph runs to millions of edges, far past what one reply can carry, so the viewer asks for the frames around the one on screen
+# (`/api/viewer/spatial-graphs?t=`). Placing the edges reads every cell table; slicing a window
+# out of placed edges is cheap — so the placed graph is held, one slot per graph file.
+
+"""
+    SpatialGraphFrames
+
+A placed graph (`g`, `spatial_graph_segments`) with its segment indices by frame (`by_t`; -1 = every
+frame) and the stamp of the cell table + mask of every segmentation its nodes name (`deps`) — placed
+or not, so a table that comes back places the edges it could not.
+"""
+struct SpatialGraphFrames
+    g::SpatialGraphSegments
+    by_t::Dict{Int,Vector{Int}}
+    deps::Vector{Pair{String,String}}
+end
+
+_graph_dep_stamps(img::CciaImage, vns) =
+    [vn => string(file_stamp(img_label_props_path(img, vn)), "|", store_written_at(img_labels_path(img, vn)))
+     for vn in sort!(unique(filter(!isempty, collect(vns))))]
+
+# Float32 × 6 + Int × 5 + two String refs, per segment
+_graph_frames_nbytes(f::SpatialGraphFrames) = 80 * length(f.g)
+
+const _SPATIAL_GRAPH_CACHE = BoundedCache(4; max_bytes = 2 << 30, nbytes = _graph_frames_nbytes)
+
+"""
+    spatial_graph_frames(img, suffix) -> SpatialGraphFrames | nothing
+
+`spatial_graph_segments`, held across requests (`BoundedCache`): stamped by the graph file, and a hit
+re-checks the cell tables and masks its edges were placed from — a re-segmentation, or a column written
+back into a table, places them again. `nothing` when the graph file is absent.
+"""
+function spatial_graph_frames(img::CciaImage, suffix::AbstractString)
+    path = img_spatial_graph_path(img, suffix)
+    isfile(path) || return nothing
+    key = String(path); stamp = file_stamp(path)
+    hit = cache_get(_SPATIAL_GRAPH_CACHE, key, stamp)
+    if hit !== nothing
+        f = something(hit)::SpatialGraphFrames
+        _graph_dep_stamps(img, first.(f.deps)) == f.deps && return f
+    end
+    g = spatial_graph_segments(img, suffix)
+    g === nothing && return nothing
+    by_t = Dict{Int,Vector{Int}}()
+    for (k, t) in enumerate(g.segs.t)
+        push!(get!(Vector{Int}, by_t, t), k)
+    end
+    cache_put!(_SPATIAL_GRAPH_CACHE, key, stamp,
+               SpatialGraphFrames(g, by_t, _graph_dep_stamps(img, g.value_names)))
+end
+
+"""
+    spatial_graph_window(by_t, t, budget) -> (lo, hi) | nothing
+
+The frames `lo..hi` around `t` whose edges, with the every-frame ones (-1), fit in `budget` — grown a
+frame at a time after and before `t`, within the graph's frames. `t` itself is always in, whatever its
+count. `nothing` for a graph with no per-frame edges: one window holds every frame.
+"""
+function spatial_graph_window(by_t::AbstractDict{Int,<:AbstractVector}, t::Integer, budget::Integer)
+    frames = [k for k in keys(by_t) if k >= 0]
+    isempty(frames) && return nothing
+    tmin, tmax = min(t, minimum(frames)), max(t, maximum(frames))
+    cnt(k) = length(get(by_t, k, ()))
+    lo = hi = Int(t)
+    n = cnt(t) + cnt(-1)
+    up = down = true
+    while up || down
+        if up
+            (hi < tmax && n + cnt(hi + 1) <= budget) ? (hi += 1; n += cnt(hi)) : (up = false)
+        end
+        if down
+            (lo > tmin && n + cnt(lo - 1) <= budget) ? (lo -= 1; n += cnt(lo)) : (down = false)
+        end
+    end
+    (lo, hi)
 end
 
 """
@@ -111,7 +191,7 @@ function window_grid_segments(grid, sizes_zyx; is_stack::Bool = false)
     for k in 0:n("x"); line!(Float32(k * t / ux), 0f0, Float32(k * t / ux), Float32(Y)); end
     for k in 0:n("y"); line!(0f0, Float32(k * t / uy), Float32(X), Float32(k * t / uy)); end
     m = length(segs)
-    SpatialGraphSegments(segs, fill("", m), fill(-1, m), fill("", m), fill(-1, m), 0, 0, false)
+    SpatialGraphSegments(segs, fill("", m), fill(-1, m), fill("", m), fill(-1, m), 0, 0, false, String[])
 end
 
 """

@@ -142,7 +142,9 @@ descriptive only).
   as significant under a global shuffle and not under a within-frame one).
 - **Stated caveat:** this is a complete-spatial-randomness-of-labels null. It preserves the graph and
   label counts but not larger-scale tissue structure, so in strongly zoned tissue it can call weak
-  associations significant. squidpy's `nhood_enrichment` shares this limitation.
+  associations significant. squidpy's `nhood_enrichment` shares this limitation. Mitigation since
+  2026-11-29: "Keep position along" shuffles within bins of a per-cell column (the stratified null,
+  `stratified_null.jl`; SPATIAL_PATTERN_PLAN *Out of scope* note).
 
 Validated on XcPcu8/LUkCpP (1000 permutations, 9473-cell graph, 334 basis cells): B–B +0.58 (z=+13.0),
 T–T +0.82 (z=+16.6), B–T −5.38 (z=−24.9, 1 observed contact vs 324 expected) — the follicle/PALS

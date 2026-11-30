@@ -162,6 +162,17 @@ export function taskLanding(funName: string, def?: { task: string }):
   return page ? { ...page, task: def?.task ?? rest.join('.') } : null
 }
 
+/** The page a task belongs to — a built-in page with its function pre-selected (`taskLanding`), else
+ *  its custom module's `/custom/<category>` page. Shared by Kiwi's task chips and the task manager's
+ *  "back to the page" button. `null` = a fun_name with no category. */
+export function taskHome(funName: string, def?: { task: string }):
+    { path: string; rememberFn?: { module: string; task: string } } | null {
+  const land = taskLanding(funName, def)
+  if (land) return { path: land.path, rememberFn: { module: land.module, task: land.task } }
+  const [category, ...rest] = funName.split('.')
+  return rest.length ? { path: `/custom/${category}` } : null
+}
+
 /** Every task with a built-in page, as a mention target for "When to use" lines (`linkTaskMentions`):
  *  its label, its page and the pre-selection that lands on it. Hidden and custom-page tasks are left
  *  out — there is no sidebar page to name. */
@@ -223,10 +234,8 @@ export function pointTarget(ref: KiwiRef, taskDefs?: ReadonlyMap<string, { task:
     case 'ui':         return { action: 'ui', anchor: ref.anchor }
     case 'blackboard': return { action: 'route', path: '/blackboard', query: { entry: ref.entryId } }
     case 'task': {
-      const land = taskLanding(ref.funName, taskDefs?.get(ref.funName))
-      if (land) return { action: 'route', path: land.path, rememberFn: { module: land.module, task: land.task } }
-      const [category, ...rest] = ref.funName.split('.')
-      return rest.length ? { action: 'route', path: `/custom/${category}` } : { action: 'none', why: 'Unknown task' }
+      const home = taskHome(ref.funName, taskDefs?.get(ref.funName))
+      return home ? { action: 'route', ...home } : { action: 'none', why: 'Unknown task' }
     }
     case 'tile':       return { action: 'none', why: 'Tile — nothing to open yet' }
     case 'proposedPlot': return { action: 'proposedPlot' }

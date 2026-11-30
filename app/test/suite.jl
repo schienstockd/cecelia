@@ -129,6 +129,7 @@ include(joinpath(@__DIR__, "suite", "aggregate_runs_boundaries.jl"))
 # ── ROI discovery + reviews (docs/todo/ROI_TRIAGE_PLAN.md) ─────────────
 include(joinpath(@__DIR__, "suite", "rois.jl"))
 include(joinpath(@__DIR__, "suite", "spatial_pattern.jl"))
+include(joinpath(@__DIR__, "suite", "stratified_null.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_profile.jl"))
 include(joinpath(@__DIR__, "suite", "region_edge.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_single_population.jl"))
@@ -430,6 +431,8 @@ include(joinpath(@__DIR__, "suite", "import_finding_text.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_ome_xml_unit.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_first_gap.jl"))
 include(joinpath(@__DIR__, "suite", "uniform_interval_boundaries.jl"))
+include(joinpath(@__DIR__, "suite", "steady_interval.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_missing_thet.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_paused_interval.jl"))
 include(joinpath(@__DIR__, "suite", "source_timing_ims.jl"))
 
@@ -480,7 +483,7 @@ function each_spec(visit)
         basename(root) == "plotDefinitions" && continue
         spec = try JSON3.read(read(joinpath(root, fname), String)) catch; continue end
         spec isa AbstractDict || continue
-        visit(joinpath(basename(root), fname), spec)
+        visit(basename(root) * "/" * fname, spec)   # "/" on every OS, so allow-lists match on Windows
     end
 end
 

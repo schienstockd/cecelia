@@ -25,7 +25,7 @@
  * "consecutive" a tolerance question.
  */
 
-import { niceStep } from '../utils/niceStep'
+import { roundTicks } from '../utils/niceStep'
 import type { TrackPathMap } from './trackPaths'
 import type { TrackIssue } from '../lib/trackCorrection'
 
@@ -532,11 +532,8 @@ export function schemeCsvRows(lanes: readonly Lane[]): Record<string, unknown>[]
  * lands on the interval, so the last label is never crowded against the axis end.
  */
 export function frameTicks(t0: number, t1: number, target = 8): number[] {
-  const span = t1 - t0
-  if (!(span > 0) || target < 1) return [t0]
-  const step = niceStep(span / target)
-  const out: number[] = []
-  for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) out.push(t)
+  if (!(t1 - t0 > 0) || target < 1) return [t0]
+  const out = roundTicks([t0, t1], target).map(t => t.pos)
   if (!out.length || out[0] !== t0) out.unshift(t0)
   return out
 }

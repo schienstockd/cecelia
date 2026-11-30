@@ -31,7 +31,7 @@ import { usePlaybackTimer } from '../../composables/usePlaybackTimer'
 import { playbackAdvance } from '../../utils/volumeCache'
 import SearchSelect from '../SearchSelect.vue'
 import ColourBarLegend from './ColourBarLegend.vue'
-import { colourByGroups, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
+import { colourByGroups, colourByLabel, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
 import { useLensNames } from '../../composables/useLensNames'
 import { lensLabel } from '../../utils/viewer/lensQuery'
 import type { PopLayer } from './PlotLayers.vue'
@@ -43,7 +43,7 @@ import type { CompareMode } from '../../plots/trackGroups'
 import type { VisProps } from '../../plots/plot'
 import { dotRadiusFor } from '../../plots/density'
 import { GATE_CELL_PAD, GREY_BASE, colourColumn, framesIn, tileBox, positionLayers, positionPops, resolveFrame,
-         sharedValueScale } from '../../plots/popPositions'
+         sharedAxisNames, sharedValueScale } from '../../plots/popPositions'
 import { fitGridCols } from '../../plots/montage'
 import { useBoxSize } from '../../composables/usePlotResize'
 import { debouncedLatest } from '../../utils/debouncedLatest'
@@ -122,7 +122,7 @@ const valueScale = computed(() => (column.value ? sharedValueScale(tiles.value.m
 // strip above the tiles — one for the grid (`ColourBarLegend`, the montage's rule), never on a tile
 const showLegend = computed(() => props.vis?.legend !== false)
 const valueLabel = computed(() => column.value.startsWith('spatial.lens.')
-  ? `like ${lensLabel(column.value, lensNames.value)}` : column.value)
+  ? `like ${lensLabel(column.value, lensNames.value)}` : colourByLabel(column.value))
 const loading = ref(false)
 useDelayedLoading(loading)
 const error = ref('')
@@ -207,6 +207,9 @@ const gridEl = ref<HTMLElement | null>(null)
 const gridBox = useBoxSize(gridEl)
 const CAPTION_H = 16, GAP = 8
 const cols = computed(() => fitGridCols(tiles.value.length, gridBox.value.w, gridBox.value.h))
+// several maps in one unit: the axis names once, under the grid and down its left (a figure's shared
+// axes), and the tiles drop theirs — and the padding they took
+const shared = computed(() => sharedAxisNames(tiles.value.map(t => t.meta.unit)))
 // x and y are both image distance, so the DOTS take the image's shape (equal µm per pixel on both
 // axes) and the cell's axis room is added around them — not fitted inside the image's shape.
 const aspectOf = (e: Ext) => (e.xMax - e.xMin) / (e.yMax - e.yMin)
@@ -214,7 +217,8 @@ const tileStyle = (e: Ext) => {
   const n = tiles.value.length, c = cols.value, r = Math.max(1, Math.ceil(n / c))
   const cw = (gridBox.value.w - (c - 1) * GAP) / c
   const ch = (gridBox.value.h - (r - 1) * GAP) / r - (n > 1 ? CAPTION_H : 0)
-  const b = tileBox(cw, ch, aspectOf(e), n > 1 ? GATE_CELL_PAD.compact : GATE_CELL_PAD.full)
+  const pad = shared.value ? GATE_CELL_PAD.bare : n > 1 ? GATE_CELL_PAD.compact : GATE_CELL_PAD.full
+  const b = tileBox(cw, ch, aspectOf(e), pad)
   return { width: `${b.w}px`, height: `${b.h}px` }
 }
 </script>
@@ -252,23 +256,27 @@ const tileStyle = (e: Ext) => {
     </div>
 
     <p v-if="error" class="cc-muted cc-fs-xs">{{ error }}</p>
-    <div ref="gridEl" class="ppv-grid" :style="{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }">
-      <figure v-for="t in tiles" :key="t.uid" class="ppv-tile">
-        <!-- the uid, not the name: names run to two lines and push the maps down; the name is on hover -->
-        <figcaption v-if="tiles.length > 1" v-tooltip.top="imageName(t.uid)" class="cc-fs-2xs cc-muted">{{ t.uid }}</figcaption>
-        <div class="ppv-plot" :style="tileStyle(t.meta.extents)">
-          <GateScatterCell :points="layers[t.uid]!.base" :extents="t.meta.extents" :view-extents="t.meta.extents"
-                           :x-ticks="t.meta.xTicks" :y-ticks="t.meta.yTicks"
-                           :x-label="`X (${t.meta.unit})`" :y-label="`Y (${t.meta.unit})`"
-                           :pop-layers="layers[t.uid]!.popLayers" :show-pops="pops.length > 0 && !valueScale" :base-grey="greyBase"
-                           :base-values="valueScale ? layers[t.uid]!.values : null"
-                           :value-extent="valueScale?.extent ?? null" :value-ticks="valueScale?.ticks ?? []"
-                           :value-label="valueLabel" :value-legend="false"
-                           render-mode="points" mode="off" :readonly="true" :flip-y="true"
-                           :compact="tiles.length > 1" :aspect="aspectOf(t.meta.extents)" :font-size="vis?.fontSize ?? 11"
-                           :dot-size="dotRadiusFor(vis?.pointSize)" />
-        </div>
-      </figure>
+    <div class="ppv-body" :class="{ shared: !!shared }" :style="{ '--ppv-font': `${vis?.fontSize ?? 11}px` }">
+      <span v-if="shared" class="ppv-axis ppv-axis-y">{{ shared.y }}</span>
+      <div ref="gridEl" class="ppv-grid" :style="{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }">
+        <figure v-for="t in tiles" :key="t.uid" class="ppv-tile">
+          <!-- the uid, not the name: names run to two lines and push the maps down; the name is on hover -->
+          <figcaption v-if="tiles.length > 1" v-tooltip.top="imageName(t.uid)" class="cc-fs-2xs cc-muted">{{ t.uid }}</figcaption>
+          <div class="ppv-plot" :style="tileStyle(t.meta.extents)">
+            <GateScatterCell :points="layers[t.uid]!.base" :extents="t.meta.extents" :view-extents="t.meta.extents"
+                             :x-ticks="t.meta.xTicks" :y-ticks="t.meta.yTicks"
+                             :x-label="`X (${t.meta.unit})`" :y-label="`Y (${t.meta.unit})`" :hide-axis-labels="!!shared"
+                             :pop-layers="layers[t.uid]!.popLayers" :show-pops="pops.length > 0 && !valueScale" :base-grey="greyBase"
+                             :base-values="valueScale ? layers[t.uid]!.values : null"
+                             :value-extent="valueScale?.extent ?? null" :value-ticks="valueScale?.ticks ?? []"
+                             :value-label="valueLabel" :value-legend="false"
+                             render-mode="points" mode="off" :readonly="true" :flip-y="true"
+                             :compact="tiles.length > 1" :aspect="aspectOf(t.meta.extents)" :font-size="vis?.fontSize ?? 11"
+                             :dot-size="dotRadiusFor(vis?.pointSize)" />
+          </div>
+        </figure>
+      </div>
+      <span v-if="shared" class="ppv-axis ppv-axis-x">{{ shared.x }}</span>
     </div>
     <PlotSpinner v-if="loading" label="Reading cells" />
   </div>
@@ -282,7 +290,19 @@ const tileStyle = (e: Ext) => {
 .ppv-legend { flex-wrap: wrap; gap: 0.6rem; }
 .ppv-key { display: inline-flex; align-items: center; gap: 0.3rem; }
 .ppv-swatch { width: 0.7rem; height: 0.7rem; border-radius: 50%; display: inline-block; }
-.ppv-grid { flex: 1; min-height: 0; overflow: hidden; display: grid; gap: 8px; align-content: center; }
+/* the grid, with the shared axis names (several maps, one unit) as a column on its left and a row under it */
+.ppv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.ppv-body.shared { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.ppv-axis { font-size: var(--ppv-font, 11px); font-weight: 600; color: var(--cc-text); white-space: nowrap;
+  text-align: center; align-self: center; justify-self: center; }
+.ppv-axis-y { grid-row: 1; grid-column: 1; writing-mode: vertical-rl; transform: rotate(180deg); padding-right: 2px; }
+.ppv-axis-x { grid-row: 2; grid-column: 2; padding-top: 2px; }
+.ppv-body.shared .ppv-grid { grid-row: 1; grid-column: 2; }
+.ppv-grid { min-height: 0; overflow: hidden; display: grid; gap: 8px; align-content: center; }
 .ppv-tile { margin: 0; display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 0; }
 .ppv-plot { position: relative; }
+/* no axis names on the tiles (shared ones above): the capture fills the tile box, the dots its padded
+   inside at the image's shape — GateScatterCell's .no-axis rule is the pairs matrix's square cell */
+.ppv-plot :deep(.plot-capture.no-axis) { width: 100%; height: 100%; }
+.ppv-plot :deep(.plot-capture.no-axis .panel-plot) { flex: none; width: 100%; height: 100%; min-height: 0; }
 </style>

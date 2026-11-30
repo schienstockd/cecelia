@@ -6,7 +6,8 @@
  */
 import { matchesQuery } from './textQuery'
 
-export interface SearchOption { value: string; label?: string }
+/** `hint`: a tooltip on the option — the raw stored name behind a worded label. */
+export interface SearchOption { value: string; label?: string; hint?: string }
 export interface SearchGroup { title?: string; options: readonly SearchOption[] }
 
 export const optionLabel = (o: SearchOption): string => o.label ?? o.value
@@ -33,12 +34,17 @@ export function labelFor(groups: readonly SearchGroup[], value: string): string 
 }
 
 /** Measure groups (`measureGroups`' `{ title, cols }`) as SearchSelect groups, labelled by `label`;
- *  `leading` options (e.g. `density` on a colour picker) come first, untitled. */
+ *  `leading` options (e.g. `density` on a colour picker) come first, untitled; `hint` (optional) gives an
+ *  option its tooltip ('' = none). */
 export function measurePickGroups(
   groups: readonly { title: string; cols: readonly string[] }[], label: (col: string) => string,
-  leading: readonly SearchOption[] = [],
+  leading: readonly SearchOption[] = [], hint?: (col: string) => string,
 ): SearchGroup[] {
   const out: SearchGroup[] = leading.length ? [{ options: leading }] : []
-  for (const grp of groups) out.push({ title: grp.title, options: grp.cols.map(c => ({ value: c, label: label(c) })) })
+  const option = (c: string): SearchOption => {
+    const h = hint?.(c)
+    return h ? { value: c, label: label(c), hint: h } : { value: c, label: label(c) }
+  }
+  for (const grp of groups) out.push({ title: grp.title, options: grp.cols.map(option) })
   return out
 }
