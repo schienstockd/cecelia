@@ -31,9 +31,12 @@ only per-`Plane` `DeltaT` — the elapsed seconds since T=0 for each frame. Scra
 bioformats2raw's `OME/METADATA.ome.xml` sidecar with a plain regex (ports the same idea as the old
 R `cciaImage.R::omeXMLTimelapseInfo` crutch; no XML dependency, see `image.jl` header note).
 Returns the interval from successive `TheZ="0"` planes by `_uniform_interval`: their median, as long
-as the series really has one. `nothing` if the file/tag isn't there, there aren't enough planes, or
-the gaps are irregular (a paused acquisition) — then the image says it has no interval rather than
-carrying one that is wrong across the pause.
+as the series really has one. An irregular series (a fast start, a pause, a rate change) gives its
+steady part's interval instead (`_gap_timing`, the port of `ims_meta.gap_timing`), and `irregular[]`
+is set to its `TimeIncrementIrregular` marker (the deviating 0-based frames) for the caller to record.
+`nothing` if the file/tag isn't there, there aren't enough planes, or the gaps have no steady part
+(random gaps, two equal halves at different rates) — then the image says it has no interval rather
+than carrying one that is wrong.
 
 Uses the median rather than a single sample: a Leica LIF from a working microscope showed the
 first interval at 34.69 s (a scanner warm-up) while every other interval clustered at 30.26 s. The
@@ -50,8 +53,9 @@ const DELTA_T_WARMUP_TOL = 0.25
     _uniform_interval(diffs; tol = DELTA_T_UNIFORM_TOL) -> Union{Float64,Nothing}
 
 The median of `diffs` when the series has a single frame interval, else `nothing`. The same rule as
-the Imaris reader (`ims_meta.summarise_gaps`): an irregular series — a paused acquisition — has no
-interval, and its median would make every speed across the pause wrong with no warning. One
+the Imaris reader (`ims_meta.summarise_gaps`): an irregular series — a paused acquisition — is never
+given its median, which would make every speed across the pause wrong with no warning; the caller
+(`_delta_t_fallback`) then takes its steady part's interval, flagged (`_gap_timing`). One
 allowance: with three or more gaps the FIRST may run up to `warmup` longer than the rest, because a
 scanner warm-up lengthens it (the Leica case below, +15%) without the series being irregular. The
 interval is the median of the later gaps. Pure.
@@ -67,7 +71,7 @@ function _uniform_interval(diffs::AbstractVector{<:Real}; tol::Real = DELTA_T_UN
     first_ok ? Float64(med) : nothing
 end
 
-function _delta_t_fallback(zarr_path::String)::Union{Float64,Nothing}
+function _delta_t_fallback(zarr_path::String; irregular::Ref = Ref{Any}(nothing))::Union{Float64,Nothing}
     xml_file = _ome_xml_file(zarr_path)
     isnothing(xml_file) && return nothing
     try
@@ -96,10 +100,24 @@ function _delta_t_fallback(zarr_path::String)::Union{Float64,Nothing}
         get!(deltas, 0, 0.0)
         ts = sort!(collect(keys(deltas)))
         length(ts) < 2 && return nothing
-        diffs = Float64[deltas[ts[i+1]] - deltas[ts[i]] for i in 1:length(ts)-1]
+        # Per FRAME: a timepoint with no stamp leaves a gap spanning two frames, which is two
+        # intervals, not a slowdown.
+        diffs = Float64[(deltas[ts[i+1]] - deltas[ts[i]]) / (ts[i+1] - ts[i]) for i in 1:length(ts)-1]
         dt = _uniform_interval(diffs)
-        isnothing(dt) && @warn "Per-plane DeltaT gaps are irregular — no single frame interval recorded" zarr_path gaps = extrema(diffs)
-        return dt
+        isnothing(dt) || return dt
+        # Not uniform: the steady part's interval, with the deviating frames for the QC to flag —
+        # gap `k` runs from stamped plane `k` to `k + 1`, so its frames are those planes' TheT.
+        timing = _gap_timing(diffs)
+        if !isnothing(timing) && haskey(timing, "TimeIncrement")
+            irr = _irregular_marker(timing)
+            theT(r) = [ts[r[1] + 1], ts[r[2] + 1]]
+            irr["frames"] = [theT(r) for r in irr["frames"]]
+            irr["steadyFrames"] = theT(irr["steadyFrames"])
+            irregular[] = irr
+            return Float64(timing["TimeIncrement"])
+        end
+        @warn "Per-plane DeltaT gaps are irregular — no single frame interval recorded" zarr_path gaps = extrema(diffs)
+        return nothing
     catch e
         @warn "Could not read OME-XML for DeltaT fallback" zarr_path exception = e
     end
@@ -263,10 +281,12 @@ function read_ome_metadata(zarr_path::String)::Dict{String,Any}
         # scale-t gave nothing usable (missing or zero)
         size_t = get(result, "SizeT", 1)
         if size_t > 1 && get(result, "TimeIncrement", 0.0) == 0.0
-            fallback = _delta_t_fallback(zarr_path)
+            irregular = Ref{Any}(nothing)
+            fallback = _delta_t_fallback(zarr_path; irregular)
             if !isnothing(fallback)
                 result["TimeIncrement"]     = fallback
                 result["TimeIncrementUnit"] = "second"
+                isnothing(irregular[]) || (result["TimeIncrementIrregular"] = irregular[])
             end
         end
     catch e

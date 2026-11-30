@@ -287,4 +287,8 @@ export interface PlotDataResponse {
   edgeName?: string
   bandLo?: (number | null)[]
   bandHi?: (number | null)[]
+  // which null the run's p-values came from, in words — "" / absent = the plain whole-tissue shuffle;
+  // set for a stratified ("Keep position along") Interaction matrix or Spatial pattern run
+  // (`null_model_note`, app/src/ai/spatial.jl)
+  nullNote?: string
 }

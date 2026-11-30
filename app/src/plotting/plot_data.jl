@@ -1705,6 +1705,7 @@ function _interaction_matrix(img::CciaImage; suffix::AbstractString="")
     Dict{String,Any}("chartType" => "matrix", "matrixMode" => "interaction",
         "xLabels" => labels, "yLabels" => labels, "cells" => cells,
         "valueLabel" => "log-odds", "suffix" => m.suffix,
+        "nullNote" => idx === nothing ? "" : null_model_note(stats[idx].stratify),
         "suffixes" => String[String(s) for s in m.suffixes],
         "nCells" => m.nCells, "nEdges" => m.nEdges,
         "granularity" => "cell", "series" => Any[])

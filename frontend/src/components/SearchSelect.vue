@@ -88,6 +88,7 @@ function onKeydown(e: KeyboardEvent) {
             <button v-for="o in g.options" :key="o.value" type="button"
                     :class="['ss-item', { 'ss-hot': flat[highlight] === o, 'ss-on': o.value === modelValue }]"
                     role="option" :aria-selected="o.value === modelValue"
+                    v-tooltip.right="o.hint"
                     @mousedown.prevent="pick(o.value)"
                     @mouseenter="highlight = flat.indexOf(o)">{{ optionLabel(o) }}</button>
           </template>

@@ -11,7 +11,7 @@ Claude sits next to the user. Watches what's happening. Reads task logs, image n
 
 **Phase 2 — Designer** (after API and chain scheduler are stable)
 Claude proposes analysis strategies, suggests parameter adjustments, flags before things go wrong rather than after. Write-capable MCP with human confirmation on every action.
-Starting work in the user's own session is the autonomous server's GUI mode (`mcp/cecelia_mcp/gui_mode.py`, `docs/todo/AGENT_GUI_RUNS_PLAN.md`): Claude Code's per-call prompt is the confirmation, and runs that write a label set or an image version, or replace an existing output, are refused.
+Starting work in the user's own session is the autonomous server's GUI mode (`mcp/cecelia_mcp/gui_mode.py`, `docs/todo/AGENT_GUI_RUNS_PLAN.md`): Claude Code's per-call prompt is the confirmation, and runs that change the user's results or what their images open on (measuring, tracking, a new image version) or replace an existing output are refused; a new segmentation or new image runs.
 
 **Phase 3 — Analyst** (after Phase 2 is proven)
 The overnight analyst. "I have 20 images, two treatment groups, I need to know if there's a behaviour difference by tomorrow." Claude runs the pipeline, flags edge cases, writes the morning summary. User reviews results, not a blank screen.
@@ -82,7 +82,7 @@ append_lab_log            → append a dated [Claude] entry. Append-only, never 
 create_notebook           → create a Pluto notebook from cells (Phase 2). Create-only (409 on existing); the user edits/owns it.
 revise_notebook           → new version of an EXISTING notebook: snapshots it (restorable) then overwrites its cells. Real versioning, not a "-v2" copy.
 set_notebook_description  → reword a notebook's one-line description (registry sidecar). Description text only; cells untouched.
-create_chain              → author a whiteboard chain TEMPLATE (the wired task DAG). Create-only (409) + server-validated. INERT until the user presses Run — there is no tool to launch it.
+create_chain              → author a whiteboard chain TEMPLATE (the wired task DAG). Create-only (409) + server-validated. Inert here: the observer has no tool to launch it; the plugin's cecelia-autonomous server (GUI mode) can run_chain it, approved per call (AGENT_GUI_RUNS_PLAN.md).
 add_gate                  → ADD one proposed gate (new population under an existing one), stamped as Claude's (409 on a taken name, 404 on a missing parent). `dry_run` = the counts, nothing written. One stored-shape `gate` dict in gate_plot's transformed space.
 add_boolean_pop           → ADD one proposed COMBINED population — `op` and/or over `pops`, minus `not_pops`, ∩ parent ("qc but not OTI"), stamped like add_gate. Same 404 / 409 / 422 + `dry_run`. get_populations shows an existing one as `boolean: {op, pops, not}`.
 add_filter_pop            → ADD one proposed FILTER population — AND-ed `conditions` `[{measure, fun, values}]` on cell columns (raw values; centroid_* in the gates' unit), ∩ parent ("area > 50 and CD8 > 300", "clusters 3 and 7"), stamped like add_gate. Same 404 / 409 / 422 + `dry_run`. get_populations shows every condition (`filter.conditions`).

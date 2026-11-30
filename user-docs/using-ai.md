@@ -34,7 +34,7 @@ _In a terminal — it builds for you_
 - Proposes gates — edits only its own
 - Writes lab-log and Blackboard entries
 
-Start in terminal on Kiwi’s Chat row. You run what it builds.
+Start in terminal on Kiwi’s Chat row. It asks before it runs anything.
 
 ## Words used here
 

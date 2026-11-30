@@ -22,8 +22,8 @@ switch those routes stay refused and the lock is exactly as above.
 
 GUI mode (``CECELIA_MCP_GUI=1``, ``gui_mode.py``; docs/todo/AGENT_GUI_RUNS_PLAN.md) is the third: the
 Cecelia plugin starts this server in a GUI user's own session. The lock is the project OPEN in the app,
-checked per call; a run that writes an image version or a label set, or that would replace an existing
-output (``POST /api/tasks/write-check``), is refused. Only ``GUI_ROUTES`` are added.
+checked per call; a run that changes the user's results or what their images open on, or that would
+replace an existing output (``POST /api/tasks/write-check``), is refused (`gui_mode.write_refusals`). Only ``GUI_ROUTES`` are added.
 
 Stdlib + ``websockets`` (already a dependency of the observer's listener).
 """
@@ -260,7 +260,7 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
         check_project(project_uid, self.gui_project() if gui_mode_enabled() else "")
 
     def check_writes(self, project_uid: str, fun_name: str, params: dict, image_uids: list[str]) -> None:
-        """GUI mode: refuse a run that writes an image version / label set or replaces an output."""
+        """GUI mode: refuse what `gui_mode.write_refusals` refuses (it changes the user's results, or replaces an output)."""
         if not gui_mode_enabled():
             return
         check = self._request("POST", "/api/tasks/write-check",

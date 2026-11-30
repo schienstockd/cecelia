@@ -295,13 +295,20 @@ Every measure picker renders the same headings, in the same order, from the one 
 | `Morphology` | the shape descriptors (`area`, `solidity`, `sphericity`, …) |
 | `Channels` | the per-channel intensities, shown by channel name |
 | `Spatial / Time` | the centroid axes, shown as `X position` / `Time` |
-| `Behaviour` | per-cell obs `live.*` (speed, angle, HMM state, contact/distance) |
+| `Behaviour` | per-cell tracked motion `live.*` (speed, angle, HMM state, window measures) |
+| `Contacts & distances` | per-cell spatial readouts of either namespace (contact, distance, edge distance, inside, aggregate) |
 | `Clusters` / `Regions` | `clusters.*` / `regions.*` + `spatial.comp.*` |
 | `Other measures` | the rest — track ids, `cell_id`, `track_state` |
 
 Empty groups are dropped, so a picker only ever shows the families it has. `Spatial / Time` came
 first (the centroid axes arrive on their own key, so they were the only family the UI could already
 tell apart) — the rest of the split existed in the payload the whole time and just wasn't rendered.
+
+**A per-cell obs measure reads in words** (`utils/cellMeasureLabel.ts` → `cellMeasureLabel`):
+`flow.cell.edge_dist#regions.loc` → `Edge distance · regions.loc`, `live.cell.min_distance#flow.T_qc` →
+`Distance to T_qc (tracked)`, `live.cell.hmm.state.movement_3` → `HMM state · movement_3`. Never the words
+flow / live: the namespace only says the run was over tracked cells, so a spatial measure carries
+`(tracked)` and nothing else does. The stored name stays the value, shown on hover.
 
 **Add a heading, not a prefix.** Renaming columns to fake a grouping (`morph_area`) would change the
 stored name; a heading is display-only, like the labels above.

@@ -16,6 +16,8 @@
 // aggregate's number. Averaging them is meaningless, and offering them invites a plot of nonsense, so
 // they are filtered out rather than left to the user to avoid.
 
+import { parseCellMeasure } from '../utils/cellMeasureLabel'
+
 /** A measure family a spec can discover from obs. `match` is a plain substring (not a regex — spec
  *  JSON should not carry regex syntax), matched in the column's own name only — never in the `#target`
  *  part (see `matchesFamily`); `label` renames the column for display. */
@@ -96,13 +98,16 @@ export function discoverObsMeasures(obsCols: string[], patterns: ObsMeasurePatte
 }
 
 /**
- * Display label for a discovered column: strip the pattern's own prefix so the picker shows the part
- * that varies (the target population, the region basis) rather than repeating the family on every row.
- *   flow.cell.min_distance#flow.T_qc   → "distance to flow.T_qc"
+ * Display label for a discovered column. A per-cell measure reads as everywhere else (`cellMeasureLabel`:
+ * `flow.cell.min_distance#flow.T_qc` → "Distance to T_qc"); any other column falls back to the pattern:
+ * strip its prefix so the picker shows the part that varies (the region basis) rather than repeating the
+ * family on every row.
  *   spatial.comp.B_qc__tracked.immune  → "composition B_qc__tracked.immune"
  * Falls back to the raw column when no pattern claims it, so a label is never lost.
  */
 export function obsMeasureLabel(col: string, patterns: ObsMeasurePattern[]): string {
+  const cell = parseCellMeasure(col)
+  if (cell) return cell.label
   for (const p of patterns) {
     const i = col.indexOf(p.match)
     if (i < 0) continue

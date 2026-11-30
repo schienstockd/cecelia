@@ -9,7 +9,9 @@ const raw = (g: Record<string, string>) => Object.values(g)[0] ?? ''
 const TOOLS_JSON = JSON.parse(raw(import.meta.glob('../../../mcp/cecelia_mcp/tools.json', { query: '?raw', import: 'default', eager: true })) || '{}')
 const KIWI_JL = raw(import.meta.glob('../../../api/src/kiwi_turn.jl', { query: '?raw', import: 'default', eager: true }))
 
-const OBSERVER_KINDS: Record<string, string> = TOOLS_JSON.observer ?? {}
+// Both servers the Cecelia plugin starts: the observer, and cecelia-autonomous (run_task / run_chain in a
+// GUI session — mcp/cecelia_mcp/gui_mode.py). No tool name is shared between the two lists.
+const OBSERVER_KINDS: Record<string, string> = { ...(TOOLS_JSON.observer ?? {}), ...(TOOLS_JSON.autonomous ?? {}) }
 const REGISTERED = new Set(Object.keys(OBSERVER_KINDS))
 const KIWI_BLOCK = KIWI_JL.match(/const KIWI_READ_TOOLS = \[([\s\S]*?)\n\]/)?.[1] ?? ''
 const KIWI_TOOLS = new Set([...KIWI_BLOCK.replace(/#[^\n]*/g, '').matchAll(/"([a-z_]+)"/g)].map(m => m[1]))
@@ -19,6 +21,7 @@ describe('claudeTools — pinned to the real allow-lists', () => {
     // A glob or pattern that matched nothing would make every check below vacuously pass.
     expect(REGISTERED.size).toBeGreaterThan(40)
     expect(REGISTERED.has('add_figure')).toBe(true)   // the figure toolset, which the old source parse missed
+    expect(REGISTERED.has('run_chain')).toBe(true)    // the autonomous server's own list
     expect(KIWI_TOOLS.size).toBeGreaterThan(20)
   })
 
@@ -39,11 +42,13 @@ describe('claudeTools — pinned to the real allow-lists', () => {
     }
   })
 
-  it('puts only reads in the reading groups, and every add or edit under Builds', () => {
+  it('puts only reads (and the runs they start) in the reading groups, and every add or edit under Builds', () => {
     const reading: ToolGroupKey[] = ['project', 'runs', 'results', 'record']
     for (const c of CAPABILITIES) for (const t of c.tools) {
       const kind = OBSERVER_KINDS[t]
-      if (reading.includes(c.group)) expect(kind, `${t} in ${c.group}`).toBe('read')
+      // a `run` tool (starts work) sits with the runs it starts; every other line in a reading group only reads
+      if (kind === 'run') expect(c.group, t).toBe('runs')
+      else if (reading.includes(c.group)) expect(kind, `${t} in ${c.group}`).toBe('read')
       if (kind === 'add') expect(c.group, t).toBe('builds')
     }
   })

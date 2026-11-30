@@ -37,6 +37,13 @@ describe('colourByGroups', () => {
     expect(colourByGroups(cols(['area'])).map(x => x.title)).toEqual([undefined, 'Cell measures'])
     expect(colourByGroups(cols([]), {}, 'population')[0]!.options).toEqual([{ value: '', label: 'population' }])
   })
+  it('a per-cell measure reads in words, its stored name on hover, and stays the value', () => {
+    const g = colourByGroups(cols(['flow.cell.edge_dist#regions.loc', 'live.cell.min_distance#flow.T_qc', 'area']))
+    expect(g[1]!.options).toEqual([
+      { value: 'flow.cell.edge_dist#regions.loc', label: 'Edge distance · regions.loc', hint: 'flow.cell.edge_dist#regions.loc' },
+      { value: 'live.cell.min_distance#flow.T_qc', label: 'Distance to T_qc (tracked)', hint: 'live.cell.min_distance#flow.T_qc' },
+      { value: 'area', label: 'area' }])
+  })
   it('a renamed lens is listed by the name it was given', () => {
     const g = colourByGroups(cols(['spatial.lens.lens1', 'spatial.lens.lens2']), { 'spatial.lens.lens1': 'test1' })
     expect(g[1]!.options).toEqual([{ value: 'spatial.lens.lens1', label: 'test1' }, { value: 'spatial.lens.lens2', label: 'lens2' }])

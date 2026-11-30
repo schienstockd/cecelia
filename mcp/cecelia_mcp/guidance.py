@@ -55,8 +55,7 @@ is relevant.
 
 Writes add beside the user's work and change only what you added. You can DESIGN work (a chain, a board, a notebook) but nothing here can START it — that is the design, \
 not a limitation to apologise for. (Exception: the cecelia-autonomous server's run_chain / run_task — \
-unattended or with no GUI; with the GUI, only in the open project, never onto a label set, an image \
-version or a taken name.) If \
+unattended or with no GUI; with the GUI, only in the open project, only adding, never a taken name.) If \
 these tools cannot reach Cecelia, say so; do not try to install, register or configure anything.
 
 Never hand-edit or work around Cecelia's code, ccid.json or stores; call report_issue on a bug or \
@@ -296,9 +295,10 @@ save. Native pixels are the data's resolution: a larger figure shows them bigger
 say so when asked for "high res". To change one, list_figures gives its saved spec; set_figure \
 re-makes only yours, and a user's figure gets a new add_figure beside it.
 
-ON CHAINS. You can DESIGN one but you cannot run it. create_chain writes a template that sits inert \
-on the Chains page until the user presses Run, and there is no tool that starts it — so hand \
-it over as something to review, never as something you have started. Set only the params you mean to \
+ON CHAINS. You DESIGN one here. create_chain writes a template that sits inert on the Chains page \
+until the user presses Run — no tool on this server starts it, so hand it over as something to review, \
+never as something you have started. (A session that also has the cecelia-autonomous server can \
+run_chain it once the user agrees; follow that server's own instructions.) Set only the params you mean to \
 change; the rest take their task defaults when the user opens it. It cannot overwrite an existing \
 chain: to offer an alternative, create a new one named for what it does and say it sits beside the \
 original so both graphs can be compared. Resolve what you can before authoring rather than leaving \
@@ -312,7 +312,7 @@ cell/nuc channels, cannot be picked without them). Then say which values came fr
 you left at defaults, and what genuinely could not be resolved yet — a population a later node \
 creates does not exist at author time. Nothing checks that the wiring makes SENSE for this data; \
 that part is the user's. In a session that also has the cecelia-autonomous server (unattended, no GUI, or the GUI \
-through the plugin — there only for steps that write no label set or image version), the chain \
+through the plugin — there only for steps that add, never measure, track or change an image), the chain \
 IS how you run the pipeline: author it here, start it with run_chain, and the Chains page keeps it as \
 the record of what ran. A segmentation (or other label set) onto a name the image already has is \
 refused, and the refusal names a free one ("use 'default_2'") — take that name. Never set \

@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
-from cecelia.utils.ims_meta import summarise_gaps
+from cecelia.utils.ims_meta import gap_timing
 
 API_BASE = 'https://api.immunemap.org'
 APP_BASE = 'https://app.immunemap.org'
@@ -111,33 +111,43 @@ def channel_names(cell_stainings, n_channels):
     return [' + '.join(ls) if ls else f'Channel {i}' for i, ls in enumerate(labels)]
 
 
-def time_step_interval(time_steps):
-    """`(interval, irregular)` from the ISO `time_steps` stamps.
+def time_step_timing(time_steps):
+    """`ims_meta.gap_timing` of the ISO `time_steps` stamps, or None when there are fewer than two
+    readable stamps.
 
-    The same rule as the file readers (`ims_meta.summarise_gaps`): a series whose gaps aren't uniform
-    yields NO interval, not its median — a paused acquisition stamped with the typical gap would
-    make every speed across the pause wrong. `irregular` says the stamps exist but disagree, so the
-    caller doesn't fall back to the nominal frame rate either. `(None, False)` when there are fewer
-    than two readable stamps.
+    The same rule as the file readers: a uniform series gives its interval; an irregular one gives its
+    steady part's (`steady_interval`, with `steadyFrames` / `irregularFrames` for the import to flag),
+    or — with no steady part, e.g. random gaps — no `TimeIncrement` at all, never the median.
     """
     stamps = []
     for t in time_steps or []:
         try:
             stamps.append(datetime.strptime(t, '%Y-%m-%dT%H:%M:%S%z'))
         except (TypeError, ValueError):
-            return None, False
+            return None
     if len(stamps) < 2:
-        return None, False
+        return None
     # Whole-second stamps (`%S`, no fraction): their gaps carry the rounding `resolution` allows for.
-    interval, uniform, _ = summarise_gaps([(b - a).total_seconds() for a, b in zip(stamps, stamps[1:])],
-                                          resolution=1.0)
-    if interval is None:
+    return gap_timing([(b - a).total_seconds() for a, b in zip(stamps, stamps[1:])], resolution=1.0)
+
+
+def time_step_interval(time_steps):
+    """`(interval, irregular)` from the ISO `time_steps` stamps (`time_step_timing`).
+
+    `interval` is the uniform interval, or an irregular series' steady part's; `irregular` says the
+    stamps exist but disagree. `(None, True)` — irregular with no steady part — tells the caller not to
+    fall back to the nominal frame rate either. `(None, False)` when there are fewer than two readable
+    stamps.
+    """
+    timing = time_step_timing(time_steps)
+    if timing is None:
         return None, False
-    return (interval, False) if uniform else (None, True)
+    return timing.get('TimeIncrement'), timing['uniform'] is False
 
 
 def interval_from_time_steps(time_steps):
-    """The uniform interval in seconds from `time_steps`, or None (too few, unreadable, irregular)."""
+    """The interval in seconds from `time_steps` (uniform, or an irregular series' steady part), or None
+    (too few, unreadable, irregular with no steady part)."""
     return time_step_interval(time_steps)[0]
 
 
@@ -168,7 +178,8 @@ def video_record(acq, group):
     spacing = size.get('spacing') or []
     access = acq.get('access') or {}
     status = v.get('upload_status')
-    step_interval, steps_irregular = time_step_interval(v.get('time_steps'))
+    timing = time_step_timing(v.get('time_steps')) or {}
+    steps_irregular = timing.get('uniform') is False
     reasons = []
     if v.get('deleted'):
         reasons.append('deleted on Immunemap')
@@ -189,8 +200,12 @@ def video_record(acq, group):
         'nChannels': n_ch,
         'spacingXYZ': spacing,
         'intervalSec': (1.0 / fps) if fps else None,
-        'intervalFromTimeStepsSec': step_interval,
+        'intervalFromTimeStepsSec': timing.get('TimeIncrement'),
         'timeStepsIrregular': steps_irregular,
+        # an irregular series' steady part: which frames it was measured on and which deviate
+        # (0-based) — the import records them as `TimeIncrementIrregular`
+        'timeStepsSteady': ({k: timing[k] for k in ('steadyFrames', 'irregularFrames', 'spread')}
+                            if steps_irregular and 'TimeIncrement' in timing else None),
         'channelNames': channel_names(acq.get('cell_stainings'), n_ch),
         'nCuratedTracks': len(v.get('tracks') or []),
         'uploadStatus': status,

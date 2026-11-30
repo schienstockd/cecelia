@@ -212,8 +212,8 @@ class NoGuiTools(unittest.TestCase):
 
 class GuiMode(unittest.TestCase):
     """GUI mode (CECELIA_MCP_GUI=1, docs/todo/AGENT_GUI_RUNS_PLAN.md): the plugin's server in a GUI user's
-    own session. Locked per call to the project open in the app; refuses runs that write an image version
-    or a label set, or that would replace an existing output (the server's /api/tasks/write-check)."""
+    own session. Locked per call to the project open in the app; refuses runs that change the user's results
+    or what their images open on, or that would replace an existing output (the server's /api/tasks/write-check)."""
 
     GUI = {"CECELIA_MCP_GUI": "1", "CECELIA_MCP_NO_GUI": "", au.PROJECT_ENV: ""}
     PROJECTS = {"projects": [{"uid": "older1", "lastOpenedAt": "2026-11-27T10:00:00"},
@@ -265,9 +265,9 @@ class GuiMode(unittest.TestCase):
             c.run_task("open01", "clustRegions.cluster", {"valueNameSuffix": "gBT"}, ["img1"])
         self.assertNotIn("/api/tasks/write-check", [call.args[1] for call in r.call_args_list])
 
-    def test_a_chain_with_a_segmentation_node_is_refused(self):
+    def test_a_chain_with_a_segment_and_measure_node_is_refused(self):
         c = au.AutonomousClient("http://x")
-        seg = {"output": {"name": "B", "ns": "labels", "into": False, "key": "outputValueName"}}
+        seg = {"output": {"name": "B", "ns": "labels", "into": False, "key": "outputValueName"}, "measures": True}
         replies = {"/api/projects": self.PROJECTS, "/api/tasks/definitions": DEFS,
                    "/api/chains/get": {"name": "seg", "nodes": [
                        {"id": "n1", "fn": "segment.cellpose", "params": {"valueName": "B"}}]},
@@ -303,17 +303,29 @@ class GuiWriteRefusals(unittest.TestCase):
         from cecelia_mcp.gui_mode import write_refusals
         return write_refusals("t.x", {"output": output, **extra})
 
-    def test_new_outputs_outside_images_and_label_sets_run(self):
+    def test_runs_that_only_add_run(self):
         self.assertEqual(self._bad({"name": "gBT", "ns": "regions"}), [])
-        self.assertEqual(self._bad({"name": "hmm1", "ns": "obsCols"}), [])
         self.assertEqual(self._bad({"name": "default", "ns": "", "into": False}), [])   # a new image
-        from cecelia_mcp.gui_mode import write_refusals
-        self.assertEqual(write_refusals("t.x", {}), [])                                 # names nothing
+        self.assertEqual(self._bad({"name": "registered", "ns": ""}, effect="new-image"), [])  # register
+        # a plain segmentation under a new name: the new set does not become the active one
+        self.assertEqual(self._bad({"name": "B", "ns": "labels"}), [])
 
-    def test_label_sets_and_image_versions_are_refused(self):
-        self.assertTrue(self._bad({"name": "B", "ns": "labels"}))
+    def test_what_changes_the_users_results_is_refused(self):
+        self.assertTrue(self._bad({"name": "B", "ns": "labels"}, measures=True))       # segment + measure
         self.assertTrue(self._bad({"name": "B", "ns": "labels", "into": True}))        # tracking into B
-        self.assertTrue(self._bad({"name": "smoothed", "ns": ""}))
+        self.assertTrue(self._bad({"name": "smoothed", "ns": ""}))                     # undeclared effect
+        self.assertTrue(self._bad({"name": "denoised", "ns": ""}, effect="new-version"))
+        self.assertTrue(self._bad({"name": "default", "ns": "", "into": True}))        # rewrites its input
+
+    def test_a_run_naming_no_output_runs_only_on_new_declared_columns(self):
+        from cecelia_mcp.gui_mode import write_refusals
+        self.assertTrue(write_refusals("segment.correct", {}))                         # nothing declared
+        cols = ["live.cell.hmm.state.s4"]
+        self.assertEqual(write_refusals("behaviour.hmm", {"columns": cols}), [])
+        bad = write_refusals("behaviour.hmm", {"columns": cols, "columnsTaken": {"i2": cols, "i1": cols}})
+        self.assertEqual(len(bad), 1)
+        self.assertIn("live.cell.hmm.state.s4", bad[0])
+        self.assertIn("i1, i2", bad[0])
 
     def test_a_replace_names_the_images_and_the_free_name(self):
         bad = self._bad({"name": "gBT", "ns": "regions", "key": "valueNameSuffix"},

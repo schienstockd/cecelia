@@ -141,7 +141,11 @@ Specs: `spatial_pattern_summary.json` (source `spatialPattern`), `spatial_proxim
 `peak` = the peak band's midpoint) and `spatial_interaction_pairs.json`
 (source `neighbourStats`, `pop` = the pair "A × B"). With `shufflePops` set on an interaction run (the
 conditional null), the log-odds is observed vs that null's exact mean, so ≈ 0 means "no different from
-the shuffled populations in general". See `docs/todo/SPATIAL_PATTERN_PLAN.md` Decision 8.
+the shuffled populations in general". The same holds for a stratified run ("Keep position along",
+a `stratify` block in the sidecar): the expected is the within-strata permutation mean, the response
+carries `nullNote` (shown as a footer notice, also on the single-image Interaction matrix), and a
+stratified and a plain run of one name are never pooled across images (the source's `signature`).
+See `docs/todo/SPATIAL_PATTERN_PLAN.md` Decision 8.
 
 This replaced `SpatialContactHeatmap.vue` + `GET /api/plots/contact_matrix`, which broke the rule on both
 counts and was consequently pinned in a fixed box below the image table. See `docs/MODULES.md` → *Below-table content* and `docs/ANALYSIS.md` → *Plot families*.

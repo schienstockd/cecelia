@@ -42,7 +42,7 @@ describe('claudeOverview content model', () => {
     for (const re of [/Marks cells/, /chains/, /boards/, /notebooks/, /gates/, /lab-log/]) {
       expect(only(TERMINAL_MODE)).toMatch(re)
     }
-    expect(TERMINAL_MODE.note).toBe('You run what it builds')   // no promise its own shell can't keep
+    expect(TERMINAL_MODE.note).toBe('It asks before it runs anything')   // Claude Code's per-call prompt; no promise its own shell can't keep
   })
 
   // The cards sit side by side in Kiwi's `?` dialog, ~300 px each: a line that wraps there doubles the

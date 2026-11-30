@@ -438,6 +438,12 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "Very sparse neighbour graph",
         long  = "Cells average {value} neighbours — raise the radius above the cell spacing, or use a kNN graph."),
 
+    # the stratified null (stratified_null.jl `_stratified_null_findings`): many shuffled cells sit in
+    # strata holding one label only, so the shuffle barely moves anything. Share in the detail.
+    "spatial.thin_strata" => (
+        short = "Strata too thin to shuffle",
+        long  = "Widen the bin width so each band holds cells of several populations, or pick a coarser column."),
+
     # cohort comparison (qc_cohort.jl `_cohort_finding`)
     "cohort.outlier" => (
         short = "{metric} is a cohort outlier",
