@@ -51,9 +51,11 @@ Trigger: in a co-driving session Claude had to hand over a one-node chain (`clus
 - **Re-using a name silently overwrites.** `clustRegions`, cell clustering and HMM (`colName`) have no
   `overwrite` param: the same `valueNameSuffix` / `colName` rewrites `regions.<suffix>` etc.
   (`docs/audit/agent-sandbox-value-name.md` L2). The `overwrite=true` guard does not catch these.
-- **Segmentation / measure runs move `_active`** (L1; `measure_labels.jl`, `tasks/task/composite.jl`),
-  so the user's next session opens on Claude's segmentation. `labels` / `label_props` writers overwrite
-  and never version (`app/CLAUDE.md`, versioned variable pattern).
+- **Measure runs move `_active`** (L1; `measure_labels.jl`, `tasks/task/composite.jl`), so the user's
+  next session opens on Claude's measured segmentation. A plain segmentation does not
+  (`register_label_files!` passes `set_active = false`, `segmentation.jl`). `labels` / `label_props`
+  writers overwrite and never version (`app/CLAUDE.md`, versioned variable pattern), but a taken label
+  name is refused unless `overwrite = true` (`assert_labels_free`).
 - **vN versioning does not help.** `keep_previous_version()` covers only the pixel writers, and nothing
   forces it on for agent runs.
 - **GPU contention.** The `gpu` pool has limit 1, so a Claude cellpose run queues the user's own.
@@ -78,7 +80,8 @@ same way.
 1. **Any run where `run_replaces` is not `nothing`.** Covers the silent-overwrite tasks without a
    per-task list. Needs a dry-run route so the MCP side can ask before submitting.
 2. **Any task that writes `labels`, `label_props` or `filepath`** (segmentation, measure, pixel
-   cleanup). These change what the user's images open on.
+   cleanup). These change what the user's images open on. *Superseded (2026-11-30): narrowed to what
+   changes the user's results or what their images open on — see* What D3 refuses, as built.
 
 The refusal message names a free name to use instead, as the autonomous server already does.
 
@@ -125,23 +128,43 @@ GUI user's session") and `HEADLESS_MODE_PLAN.md` gap 2. Kiwi is unaffected: it g
 1. **Lock: each call's project is checked against the project open in the GUI**, i.e. the newest
    `lastOpenedAt` from `GET /api/projects`, asked per call. A switch in the app moves the lock.
 2. **"Don't ask again" is accepted** as the user's choice; no in-app dialog.
-3. **No pool restriction.** D3 already refuses segmentation (the gpu pool's work), and the user approves
-   each call; the guidance asks Claude to say what a long or GPU run is before starting it.
+3. **No pool restriction.** Since D3 was narrowed a new segmentation runs, so a Claude cellpose run can
+   queue the user's own on the `gpu` pool (limit 1). Accepted: the user approves each call, sees the run
+   in the Task Manager and can cancel it there, and the guidance asks Claude to say what a long or GPU
+   run is before starting it. Revisit if it queues real work.
 
 ## What D3 refuses, as built
 
 `gui_mode.write_refusals` on `/api/tasks/write-check`'s answer (`run_write_check`, whose params go
 through `_will_run_params`: `resolve_run_params` as `run_task` does, plus a composite's step defaults,
-so an omitted name is the default name the run will write):
-- an output in the `labels` namespace, written or written into (segmentation, measure, tracking, AF
-  cells) — covers `labels` / `label_props`;
-- an image version (namespace "") other than a fixed `default` that is not written into (that is a new
-  image: bin, crop, projections) — covers `filepath`;
-- anything `run_replaces` reports on any target image, with `free` (`<name>_2`, …, `free_label_name`'s naming) named in the refusal.
-A run that names no output (`output` absent) is allowed. Chains: every node is checked against all
-target images before `chain:run` is sent. `overwrite: true` stays refused (no prefix in GUI mode).
+so an omitted name is the default name the run will write). Loosened after a review of each reason
+against the code (2026-11-30): only what changes the user's results or what their images open on is
+refused.
+- **a write INTO a label set** (measure, tracking, AF cells, track measures): re-measuring rebuilds the
+  table; tracking renumbers tracks and drops every `live.*` column, HMM states and track measures
+  included (`tracking_utils.merge_track_lineage`). First-time tracking only adds, but is refused too
+  — telling the two apart would be a read of whether the target set already has tracks or `live.*`
+  columns (the obs-column read `_run_column_check!` does), not built;
+- **a label set a run makes and measures** (`measures`: a segment + measure composite) — measuring
+  makes it the active `label_props` (`measure_labels.jl`). A plain segmentation under a new name runs:
+  `register_label_files!` does not make it active (`segmentation.jl`);
+- **an image version** (namespace "") unless the task makes a new image (`effect == "new-image"`:
+  bin, crop, projections, register…) or is a fixed `default` not written into — a version becomes
+  what the image opens on while `keepPreviousVersion` is off, and nothing turns it on for agent runs;
+- **a run that names no output**: what it changes cannot be checked (`segment.correct` rewrites a
+  label set in place; removing or re-importing an image). Except one that declares the cell-table
+  columns it writes (`producesColumns`, HMM's `colName`): it runs when none exists yet on ANY label set
+  of the image (`columnsTaken`) — `add_obs` overwrites a column in place, and HMM resolves its
+  populations against image 1's active set, which a per-image read cannot mirror;
+- **anything `run_replaces` reports** on any target image, with `free` (`<name>_2`, …,
+  `free_label_name`'s naming) named in the refusal.
+Chains: every node is checked against all target images before `chain:run` is sent. `overwrite: true`
+stays refused (no prefix in GUI mode).
 Limits: a namespace not on the image (regions, clusters, models, …) is "replaced" only if the run log
-(or its archive) records the run that made it; an output from before the run log is not seen.
+(or its archive) records the run that made it; an output from before the run log is not seen. Not
+built: writers that do not move `_active` for an agent run, which would let measure and image versions
+run under new names — designed as L1 in `AGENT_OVERNIGHT_PLAN.md` (the autonomous prefix, a per-task
+`"writes"` declaration, and `promote_value_name!` to accept a run).
 
 The chain pre-flight's own replace warning now calls `run_replaces` too, on each node's resolved params
 (follow-up PR), so the user's chain runs see a taken regions / clusters / HMM name as well, spelled out

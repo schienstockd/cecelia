@@ -1,8 +1,9 @@
 // What Kiwi and a Claude Code session can each USE — the "What each can use" accordion in Kiwi's `?`
 // dialog (ClaudeOverviewDialog). The words are for users, so they are written here, not lifted from the
 // tool docstrings (those are written for the model). What keeps them true is `claudeTools.test.ts`:
-//   - every observer tool in `mcp/cecelia_mcp/tools.json` (the one list — the server refuses to register a
-//     tool missing there) is in exactly one capability or in HIDDEN_TOOLS —
+//   - every observer AND cecelia-autonomous tool in `mcp/cecelia_mcp/tools.json` (the one list — each server
+//     refuses to register a tool missing there; the plugin starts both) is in exactly one capability or in
+//     HIDDEN_TOOLS —
 //     a new tool fails the test until it is worded here;
 //   - a capability's `kiwi` tick matches `KIWI_READ_TOOLS` (api/src/kiwi_turn.jl) for every tool it
 //     lists — so the ticks can't claim more (or less) than Kiwi's allow-list.
@@ -61,6 +62,10 @@ export const CAPABILITIES: Capability[] = [
   { group: 'runs', label: 'How each result was produced', tools: ['get_analysis_lineage'], kiwi: true, terminal: true },
   { group: 'runs', label: 'A draft Methods section from the record', tools: ['get_methods_report'], kiwi: true, terminal: true },
   { group: 'runs', label: 'The app console', tools: ['get_recent_logs'], kiwi: false, terminal: true },
+  // cecelia-autonomous in GUI mode (mcp/cecelia_mcp/gui_mode.py): the open project only, each call approved at
+  // Claude Code's prompt; refuses measuring/tracking/image versions and any run that replaces a result
+  { group: 'runs', label: 'Runs a step or chain you agreed — asks first; adds new results, never changes yours',
+    tools: ['run_task', 'run_chain'], kiwi: false, terminal: true },
 
   { group: 'results', label: 'Populations, and gates as pictures', tools: ['get_populations', 'gate_plot', 'gate_cells_view'], kiwi: true, terminal: true },
   { group: 'results', label: 'A gate’s distribution, counts and example cells', tools: ['gate_histogram', 'gate_stats', 'gate_examples'], kiwi: true, terminal: true },
@@ -86,7 +91,7 @@ export const CAPABILITIES: Capability[] = [
   { group: 'viewer', label: 'Change contrast, channels and 3D on the viewer', tools: ['set_viewer_view'], kiwi: false, terminal: true },
   { group: 'viewer', label: 'Change how a plot is coloured or drawn', tools: ['set_plot_view'], kiwi: false, terminal: true },
 
-  { group: 'builds', label: 'A chain from what you ran — you run it', tools: ['suggest_chain', 'create_chain'], kiwi: false, terminal: true },
+  { group: 'builds', label: 'A chain from what you ran', tools: ['suggest_chain', 'create_chain'], kiwi: false, terminal: true },
   { group: 'builds', label: 'An analysis board', tools: ['add_analysis_board'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A figure of a cell — still or strip; changes only its own', tools: ['add_figure', 'set_figure', 'delete_figure'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A gate, filter or X-but-not-Y population — marked ✦; changes only its own', tools: ['add_gate', 'add_boolean_pop', 'add_filter_pop', 'set_gate', 'delete_gate'], kiwi: false, terminal: true },
@@ -113,6 +118,13 @@ export const HIDDEN_TOOLS: Record<string, string> = {
   poll_observations: 'live-observer plumbing',
   get_repl_api: 'how it writes notebook code',
   get_object_ids: 'ids it looks up before marking',
+  // cecelia-autonomous (tools.json `autonomous`)
+  get_lock: 'which project it may run in',
+  wait_for_tasks: 'waiting on its own runs',
+  wait_for_chain: 'waiting on its own runs',
+  create_project: 'sessions with no GUI only (pixi run chat)',
+  create_set: 'sessions with no GUI only (pixi run chat)',
+  register_images: 'sessions with no GUI only (pixi run chat)',
 }
 
 /** The groups in order, each with its capabilities — what the accordion renders. */
