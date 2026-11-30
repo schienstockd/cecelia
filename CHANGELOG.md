@@ -18,6 +18,7 @@ stack. Per-tag notes are also on the
 These change results when old work is re-run:
 
 - **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317).
+- **Region clustering on window graphs:** each cell now blends the windows around it, so regions no longer follow the tile grid. *Cell region → Nearest window* gives the old result.
 - **Region clustering (Leiden)** clusters each distinct neighbourhood mix once; small neighbourhoods used to split regions into thousands. Runs over 200 regions now fail.
 - **Track measures on z-stacks:** auto 2D/3D now judges z (it judged x), and 2D keeps x–y (it kept y–z). Re-run track measures on 3D movies.
 - **Cluster tracks** on a shape measure with few whole-number values (e.g. Euler number) now uses its per-track mean/median/…, not the share of each value. Re-run to compare.

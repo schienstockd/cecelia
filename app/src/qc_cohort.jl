@@ -122,7 +122,12 @@ const COHORT_METRICS = Dict{String,Vector{String}}(
     "spatialAnalysis.roiDiscovery"     => ["nCandidates", "nRois", "maskCoverage"],
     # region clustering (set-scope, one run): per-image region distribution — an image collapsed to
     # one region / a very different dominant-region fraction is an outlier. See clustRegions/cluster.jl.
-    "clustRegions.cluster"           => ["nCells", "nClusters", "largestClusterFrac"],
+    # A Blended run on a window graph adds, per image, how often the cell vote overrode windows that all
+    # agree (`interiorFlipFrac`) and how speckled the cells' regions are: an image far above its peers
+    # is where the vote fights the window clustering (REGION_WINDOWS_PLAN.md kill criteria). Absent on
+    # cell graphs and Nearest window runs, so those images simply sit out these two.
+    "clustRegions.cluster"           => ["nCells", "nClusters", "largestClusterFrac",
+                                         "interiorFlipFrac", "speckleBlended"],
     # lens query: an image whose cells mostly score high against a lens from elsewhere holds a lot of
     # "places like this"; nScored drops where the region run left cells out. See clustRegions/lensQuery.jl.
     "clustRegions.lensQuery"         => ["nScored", "nStrong"],

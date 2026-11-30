@@ -181,6 +181,80 @@ class ClusterRegionsRunnerQcTest(unittest.TestCase):
             'randomState': 0, 'qcOutPath': os.path.join(td, 'region_qc.json')})
         return props_path, labels, left
 
+    def test_blended_regions_follow_an_oblique_boundary_not_the_tiles(self):
+        """P0 of docs/todo/REGION_WINDOWS_PLAN.md. Pop A above an oblique line, pop C below, on 40 µm
+        windows (20 µm tiles) over the movie. Nearest window paints every tile one region, so the
+        boundary is a staircase; Blended lets cells of one tile take different regions, follows the
+        line better, and a cell exactly at a window centre keeps that window's region."""
+        from cecelia.utils.label_props_utils import LabelPropsView
+        from cecelia.utils.spatial_utils import window_grid, window_tiles
+        out = {}
+        for mode in ('nearest', 'blended'):
+            with tempfile.TemporaryDirectory() as td:
+                props_path, labels, xy, above, centres = self._run_oblique(td, mode)
+                d = LabelPropsView(props_path).view_cols(['regions.reg']).as_df()
+                with open(os.path.join(td, 'region_qc.json'), encoding='utf-8') as f:
+                    out[mode + '_qc'] = json.load(f)
+            reg = dict(zip(d['label'], d['regions.reg']))
+            out[mode] = np.array([reg[l] for l in labels])
+        tiles = window_tiles(xy, window_grid(xy, ['y', 'x'], 40.0))
+
+        def mixed_tiles(r):
+            return sum(len(set(r[tiles == t])) > 1 for t in np.unique(tiles))
+
+        def agreement(r):     # share of cells on the side of the line their region stands for
+            side = {v: np.mean(above[r == v]) > 0.5 for v in np.unique(r)}
+            return np.mean([side[v] == a for v, a in zip(r, above)])
+
+        self.assertEqual(mixed_tiles(out['nearest']), 0)                 # today: one region per tile
+        self.assertGreater(mixed_tiles(out['blended']), 0)
+        self.assertGreater(agreement(out['blended']), agreement(out['nearest']))
+        # a cell exactly at a window centre takes that window's region (the vote's exact match)
+        np.testing.assert_array_equal(out['blended'][centres], out['nearest'][centres])
+        qc = out['blended_qc']['blendQc']['img1']
+        self.assertGreater(qc['blendChangedFrac'], 0.0)
+        self.assertEqual(qc['speckleNearest'], qc['speckleNearest'])     # numbers, both labellings
+        self.assertEqual(qc['borderShareNearest'], 1.0)                  # every change on a tile border
+        self.assertLess(qc['borderShareBlended'], 1.0)
+        self.assertEqual(out['blended_qc']['cellRegion'], 'blended')
+        self.assertNotIn('blendQc', out['nearest_qc'])
+
+    def _run_oblique(self, td, cell_region):
+        import anndata as ad
+        import pandas as pd
+        import scipy.sparse as sp
+        from cecelia.utils.spatial_utils import save_graph, window_grid
+        rng = np.random.default_rng(1)
+        n = 4000
+        xy = rng.uniform(0, 200, size=(n, 2))                            # y, x µm → 10 × 10 tiles
+        # cells exactly at window centres ((k + 0.5) · 20 µm), well away from the line and the edge
+        centres_xy = np.array([[150.0, 30.0], [170.0, 50.0], [30.0, 150.0], [50.0, 170.0]])
+        xy = np.vstack([xy, centres_xy])
+        n = len(xy)
+        above = xy[:, 0] > 0.6 * xy[:, 1] + 40.0
+        labels = list(range(1, n + 1))
+        g = ad.AnnData(np.zeros((n, 2), dtype=np.float32))
+        g.obsm['spatial'] = xy
+        g.obsp['spatial_connectivities'] = sp.csr_matrix((n, n))
+        g.uns.update(window_grid(xy, ['y', 'x'], 40.0))
+        graph_path = os.path.join(td, 'spatialGraph', 'win.h5ad')
+        save_graph(g, pd.DataFrame({'valueName': ['T'] * n, 'label': labels, '_t': [i % 2 for i in range(n)]}),
+                   graph_path, meta={'method': 'windows'})
+        props_path = os.path.join(td, 'T.h5ad')
+        props = ad.AnnData(X=np.zeros((n, 1)), obs=pd.DataFrame(index=[str(l) for l in labels]))
+        props.var_names = ['f0']
+        props.write_h5ad(props_path)
+        _load_runner().run({
+            'suffix': 'reg', 'basis': ['A', 'C'], 'graphPaths': {'img1': graph_path},
+            'graphSuffix': 'win', 'pooling': 'movie', 'cellRegion': cell_region,
+            'segments': [{'uID': 'img1', 'valueName': 'T', 'propsPath': props_path,
+                          'labels': labels, 'popCodes': [0 if a else 1 for a in above]}],
+            'compCols': ['spatial.comp.A.reg', 'spatial.comp.C.reg'], 'includeOther': False,
+            'densityCol': 'spatial.comp.cells_per_window.reg',
+            'clusterMethod': 'kmeans', 'numClusters': 2, 'createUmap': True,
+            'randomState': 0, 'qcOutPath': os.path.join(td, 'region_qc.json')})
+        return props_path, labels, xy, above, np.arange(n - len(centres_xy), n)
+
     def test_effective_types_counts_basis_types_not_other(self):
         """Hub 1 touches one A and one C cell → 2 types. Hub 2 touches one A cell and one cell outside
         the basis → 1 type: "other" lumps unlabelled cells, so it is not a type. Lone cell 7 has no

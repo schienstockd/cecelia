@@ -149,6 +149,54 @@ end
 end
 
 
+# Cell region on window graphs (docs/todo/REGION_WINDOWS_PLAN.md): Blended by default, Nearest window
+# as the option; the runner's per-image blend QC is banked as the run's QC metrics, region runs only.
+@testset "clustRegions cell region: param, advisory, blend QC banked" begin
+    P = Cecelia.parse_clust_regions_params
+    @test P(Dict{String,Any}()).cellRegion == "blended"
+    @test P(Dict{String,Any}("cellRegion" => "nearest")).cellRegion == "nearest"
+    @test Cecelia.REGION_CELL_MODES == ("blended", "nearest")
+    spec = JSON3.read(read(Cecelia._spec_path(ClustRegions()), String))
+    cr = only(filter(p -> get(p, :key, "") == "cellRegion", spec[:params]))
+    @test cr[:default] == "blended"
+    @test Set(String(o[:value]) for o in cr[:options]) == Set(Cecelia.REGION_CELL_MODES)
+
+    A = Cecelia._region_cell_mode_advisory
+    @test A("blended", "w40", [nothing]) === nothing
+    @test occursin("cell graph", A("blended", "r30", [:frames]).message)
+    @test occursin("blends", A("blended", "w40", [:window]).message)
+    @test occursin("tile", A("nearest", "w40", [:window]).message)
+
+    d = mktempdir(); p = joinpath(d, "region_qc.json")
+    blend = Dict("speckleBlended" => 0.012, "speckleNearest" => 0.004, "borderShareBlended" => 0.3,
+                 "borderShareNearest" => 1.0, "blendChangedFrac" => 0.21, "interiorFlipFrac" => 0.01,
+                 "windowsWithoutPoint" => 2)
+    open(p, "w") do io
+        JSON3.write(io, Dict("nClusters" => 3, "cellRegion" => "blended",
+            "perSegment" => [Dict("uID" => "i1", "valueName" => "T", "n" => 50, "nClusters" => 3,
+                                  "largestClusterFrac" => 0.4)],
+            "blendQc" => Dict("i1" => merge(blend, Dict("borderShareNearest" => nothing)))))
+    end
+    bm = Cecelia._region_blend_metrics(p)
+    @test bm["i1"]["interiorFlipFrac"] == 0.01 && !haskey(bm["i1"], "borderShareNearest")   # null dropped
+    @test isempty(Cecelia._region_blend_metrics(joinpath(d, "absent.json")))
+    img = CciaImage(; uid = "i1", dir = mktempdir())
+    Cecelia.write_cluster_qc!([img], "clustRegions.cluster", p; suffix = "reg", image_metrics = bm)
+    m = read_qc(img, "clustRegions.cluster", "T.reg")["metrics"]
+    for k in ("speckleBlended", "speckleNearest", "borderShareBlended", "blendChangedFrac",
+              "interiorFlipFrac", "windowsWithoutPoint")
+        @test m[k] == blend[k]
+    end
+    @test m["nCells"] == 50 && m["nClusters"] == 3                   # the cluster counts still there
+    for k in ("interiorFlipFrac", "speckleBlended")
+        @test k in COHORT_METRICS["clustRegions.cluster"]
+    end
+    # the shared writer is unchanged for the other clusterings: no image_metrics, no blend keys
+    img2 = CciaImage(; uid = "i1", dir = mktempdir())
+    Cecelia.write_cluster_qc!([img2], "clustPops.cluster", p; suffix = "reg")
+    @test !haskey(read_qc(img2, "clustPops.cluster", "T.reg")["metrics"], "interiorFlipFrac")
+end
+
 @testset "aggregate DBSCAN ids (Clustering.jl)" begin
     # two dense blobs + one far noise point → two aggregates, noise = id 0
     coords = [0.0 0.0; 0.1 0.1; 0.2 0.0; 5.0 5.0; 5.1 5.1; 5.2 5.0; 50.0 50.0]

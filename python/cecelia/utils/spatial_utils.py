@@ -714,9 +714,9 @@ def pd_codes(values):
     return pd.factorize(pd.Series(np.asarray(values)), sort=True)[0].astype(np.int64)
 
 
-def pool_region_rows(blocks):
-    """Stack the images' `(counts, own)` blocks (from `image_region_rows`) into one matrix, dropping
-    rows nobody counted (an empty window): `(counts, inverse)`, `inverse[i]` = pooled cell i's row."""
+def _pool_remap(blocks):
+    """`pool_region_rows`' bookkeeping: the stacked counts, each block's row offset, the stacked
+    `own`, the rows kept, and old row → pooled row (-1 = dropped)."""
     counts = np.vstack([b[0] for b in blocks]) if blocks else np.zeros((0, 0))
     offsets = np.cumsum([0] + [len(b[0]) for b in blocks[:-1]])
     own = np.concatenate([np.asarray(b[1], dtype=np.int64) + o for b, o in zip(blocks, offsets)]) \
@@ -725,7 +725,183 @@ def pool_region_rows(blocks):
     used[own] = True                       # a row a cell takes its region from stays, even if empty
     remap = np.full(len(counts), -1, dtype=np.int64)
     remap[used] = np.arange(int(used.sum()))
+    return counts, offsets, own, used, remap
+
+
+def pool_region_rows(blocks):
+    """Stack the images' `(counts, own)` blocks (from `image_region_rows`) into one matrix, dropping
+    rows nobody counted (an empty window): `(counts, inverse)`, `inverse[i]` = pooled cell i's row."""
+    counts, _, own, used, remap = _pool_remap(blocks)
     return counts[used], remap[own]
+
+
+# ── window graphs: each cell's own copy of the windows around it (docs/todo/REGION_WINDOWS_PLAN.md) ──
+# The windows are still what is clustered. "Nearest window" (CytoMAP's raster-scan assignment,
+# `CytoMAP/Analysis.m`) gives every cell its tile's window — region, composition and density — so the
+# map is constant on each tile. "Blended" interpolates the windows' counts at the cell and votes its
+# region from the clustered windows, so a boundary can cross a tile.
+CELL_REGION_MODES = ("blended", "nearest")
+BLEND_VOTE_K = 15          # windows in a cell's vote (Decision 3)
+SPECKLE_K = 6              # same-frame neighbours for the speckle / tile-border QC (plan P2)
+
+
+def window_blend(coords, counts, grid, groups=None):
+    """Each cell's counts interpolated multilinearly between the 2^d window centres around it.
+
+    `counts` are window rows as `window_counts` lays them out (row `g * n_windows + w`; the region run
+    passes them coverage-corrected, per frame); `groups` the cells' frames for per-frame rows, None for
+    one set of rows (over the movie). Window k's centre sits at (k + 0.5)·tile; a cell a fraction t of
+    the way from centre k to k+1 weighs them 1 − t and t per axis. Past the outermost centres (the
+    outer half of an edge tile) the weights clamp to the edge window. At a centre the blend IS that
+    window's row, bit for bit (weight 1.0 and 0.0 elsewhere). Every window with non-zero weight is one
+    of the 2^d windows `window_counts` counted the cell in.
+
+    Returns `(blended, rows, weights)`: (n, n_cols) float64, and per cell the (n, 2^d) window rows and
+    their weights (summing to 1)."""
+    import itertools
+    c = np.asarray(coords, dtype=float)[:, grid["gridAxisIdx"]]
+    shape = np.asarray(grid["gridShape"], dtype=np.int64)
+    n_win = int(np.prod(shape))
+    g = np.zeros(len(c), dtype=np.int64) if groups is None else np.asarray(groups, dtype=np.int64)
+    u = c / grid["tile"] - 0.5                       # window k's centre at u = k
+    lo = np.floor(u).astype(np.int64)
+    t = u - lo
+    below, above = lo < 0, lo >= shape - 1
+    lo = np.where(below, 0, np.where(above, shape - 1, lo))
+    t = np.where(below | above, 0.0, t)
+    counts = np.asarray(counts, dtype=np.float64)
+    corners = list(itertools.product((0, 1), repeat=c.shape[1]))
+    rows = np.empty((len(c), len(corners)), dtype=np.int64)
+    weights = np.empty((len(c), len(corners)), dtype=np.float64)
+    blended = np.zeros((len(c), counts.shape[1]), dtype=np.float64)
+    for j, offs in enumerate(corners):
+        o = np.asarray(offs, dtype=np.int64)
+        w = np.prod(np.where(o == 1, t, 1.0 - t), axis=1)
+        idx = np.minimum(lo + o, shape - 1)          # a clamped corner's weight is 0
+        rows[:, j] = g * n_win + np.ravel_multi_index(tuple(idx.T), tuple(shape))
+        weights[:, j] = w
+        blended += w[:, None] * counts[rows[:, j]]
+    return blended, rows, weights
+
+
+def image_region_blend(a, obs_all, keep, counts, pooling):
+    """One image's blended counts on a window graph (None on a cell graph), for its basis cells
+    (`keep`): `counts` are that image's window rows from `image_region_rows`. Returns a dict with
+    `counts`/`rows`/`weights` (`window_blend`) plus `coords` and `frames` (None without `_t`) for
+    `region_blend_qc`."""
+    grid = graph_window_grid(a)
+    if grid is None:
+        return None
+    frames = pd_codes(obs_all["_t"]) if "_t" in obs_all.columns else None
+    blended, rows, weights = window_blend(a.obsm["spatial"], counts, grid,
+                                          groups=frames if pooling == "frame" else None)
+    coords = np.asarray(a.obsm["spatial"], dtype=float)[:, grid["gridAxisIdx"]]
+    return {"counts": blended[keep], "rows": rows[keep], "weights": weights[keep], "coords": coords[keep],
+            "frames": None if frames is None else frames[keep]}
+
+
+def window_features(counts, scale):
+    """What a window row is clustered on: its composition plus its cell count / `scale` (the largest
+    window's), float32. One path for the window rows and for a cell's blend, so a cell at a window
+    centre lands exactly on that window's row."""
+    counts = np.asarray(counts, dtype=np.float64)
+    return np.hstack([normalise_counts(counts), (counts.sum(axis=1) / scale)[:, None]]).astype(np.float32)
+
+
+def window_density_scale(counts):
+    """The density column's divisor: the largest window's cell count (at least 1)."""
+    return max(float(np.asarray(counts).sum(axis=1).max()) if len(counts) else 0.0, 1.0)
+
+
+def vote_regions(window_X, window_labels, cell_X, k=BLEND_VOTE_K):
+    """Each cell's region: the inverse-distance-weighted vote of its `k` nearest window rows in
+    feature space (sklearn `KNeighborsClassifier(weights="distance")`, the windows' own labels). A
+    cell on a window's row takes that row's label (sklearn gives zero-distance rows all the weight).
+    One rule for Leiden and k-means: Leiden has no centroids, and its clusters need not be convex."""
+    from sklearn.neighbors import KNeighborsClassifier
+    clf = KNeighborsClassifier(n_neighbors=min(int(k), len(window_X)), weights="distance")
+    return clf.fit(window_X, np.asarray(window_labels)).predict(cell_X)
+
+
+def blended_cell_regions(counts, window_labels, blocks, blends, uids):
+    """The *Blended* cell assignment over the pooled run. `counts` are the pooled window rows (from
+    `pool_region_rows`), `window_labels` their clustered regions, `blocks` the images' `(counts, own)`
+    and `blends` their `image_region_blend` dicts, in the same order, named by `uids`.
+
+    Returns `{X, density, labels, qc}`: per cell the blended composition, the blended cells per
+    window, the voted region, and per image `region_blend_qc`."""
+    _, offsets, own, _, remap = _pool_remap(blocks)
+    inverse = remap[own]
+    window_labels = np.asarray(window_labels).astype(str)
+    blended = np.vstack([b["counts"] for b in blends])
+    scale = window_density_scale(counts)
+    labels = vote_regions(window_features(counts, scale), window_labels,
+                          window_features(blended, scale)).astype(str)
+    qc, start = {}, 0
+    for uid, b, o in zip(uids, blends, offsets):
+        sl = slice(start, start + len(b["counts"]))
+        start = sl.stop
+        qc[uid] = region_blend_qc(b["coords"], b["frames"], inverse[sl], remap[b["rows"] + o],
+                                  b["weights"], window_labels, labels[sl])
+    return {"X": normalise_counts(blended), "density": blended.sum(axis=1), "labels": labels, "qc": qc}
+
+
+def _same_frame_pairs(coords, frames, k):
+    """Each cell paired with its `k` nearest cells of the same frame: `(i, j)` index arrays."""
+    from scipy.spatial import cKDTree
+    frames = np.zeros(len(coords), dtype=np.int64) if frames is None else np.asarray(frames)
+    pi, pj = [], []
+    for f in np.unique(frames):
+        idx = np.flatnonzero(frames == f)
+        kk = min(int(k), len(idx) - 1)
+        if kk < 1:
+            continue
+        _, nb = cKDTree(coords[idx]).query(coords[idx], k=kk + 1)
+        pi.append(np.repeat(idx, kk))
+        pj.append(idx[nb[:, 1:]].ravel())            # the first hit is the cell itself
+    if not pi:
+        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+    return np.concatenate(pi), np.concatenate(pj)
+
+
+def region_blend_qc(coords, frames, own_rows, blend_rows, blend_weights, window_labels, blended,
+                    k=SPECKLE_K):
+    """One image's QC for a *Blended* run, for both labellings from the same clustered windows
+    (docs/todo/REGION_WINDOWS_PLAN.md, P2 + kill criteria). `own_rows` are the cells' nearest-window
+    rows (pooled), `blend_rows`/`blend_weights` the rows each cell blends (pooled; -1 only at weight
+    0), `window_labels` the rows' regions, `blended` the cells' voted regions.
+
+    - `speckle{Blended,Nearest}`: share of cell-frames that disagree with more than half of their `k`
+      nearest same-frame neighbours.
+    - `borderShare{Blended,Nearest}`: of the neighbour pairs with different regions, the share whose
+      cells sit in different tiles (nearest window: 1 by construction). None when no pair differs.
+    - `blendChangedFrac`: blended region ≠ the tile's.
+    - `interiorFlipFrac`: of the cells whose blended windows all carry one region, the share whose
+      vote differs from it — the vote overriding the clustering away from any boundary.
+    - `windowsWithoutPoint`: windows with cells of their own, none carrying the window's region, so
+      no UMAP point (`broadcast_clusters`)."""
+    nearest = window_labels[own_rows]
+    # same-frame pairs: within a frame, two cells share a nearest-window row iff they share a tile
+    i, j = _same_frame_pairs(np.asarray(coords, dtype=float), frames, k)
+    n = len(own_rows)
+    out = {}
+    for name, lab in (("Blended", blended), ("Nearest", nearest)):
+        diff = lab[i] != lab[j]
+        deg = np.bincount(i, minlength=n)
+        dis = np.bincount(i, weights=diff.astype(float), minlength=n)
+        has = deg > 0
+        out[f"speckle{name}"] = round(float(np.mean(dis[has] > deg[has] / 2.0)), 4) if has.any() else 0.0
+        out[f"borderShare{name}"] = (round(float(np.mean(own_rows[i][diff] != own_rows[j][diff])), 4)
+                                     if diff.any() else None)
+    out["blendChangedFrac"] = round(float(np.mean(blended != nearest)), 4) if n else 0.0
+    # the own row always has non-zero weight, so it stands in for the corners that have none
+    wl = window_labels[np.where(blend_weights > 0, blend_rows, own_rows[:, None])]
+    interior = np.all(wl == wl[:, :1], axis=1)
+    out["interiorFlipFrac"] = (round(float(np.mean(blended[interior] != wl[interior, 0])), 4)
+                               if interior.any() else 0.0)
+    agree = np.unique(own_rows[blended == nearest])
+    out["windowsWithoutPoint"] = int(len(np.unique(own_rows)) - len(agree))
+    return out
 
 
 # ── region clustering: composition rows → clusters, then back to one row per cell ────────────────
@@ -772,11 +948,14 @@ def drop_empty_other(comp_obs, other_col):
     return False
 
 
-def broadcast_clusters(clustered, X, obs, inverse=None):
+def broadcast_clusters(clustered, X, obs, inverse=None, labels=None):
     """The per-CELL AnnData `split_back_and_write` expects, from a clustering of cells or of groups.
     `X` (n_cells, k) and `obs` (uID, valueName, label) are per cell; `inverse` maps each cell to its row
     in `clustered` (None = `clustered` IS per cell). Per group, the UMAP point goes on each group's first
-    cell only, the rest NaN — the cluster map drops non-finite rows, so a track shows as ONE point."""
+    cell only, the rest NaN — the cluster map drops non-finite rows, so a track shows as ONE point.
+    `labels` (per cell) overrides the row's region — a *Blended* window run, where a cell may carry
+    another region than its window: the point then goes on the first cell whose region is the
+    window's, and a window with no such cell has none (REGION_WINDOWS_PLAN Decision 5)."""
     import anndata as ad
     import pandas as pd
     n = X.shape[0]
@@ -785,11 +964,14 @@ def broadcast_clusters(clustered, X, obs, inverse=None):
     for c in ("uID", "valueName", "label"):
         cells.obs[c] = np.asarray(obs[c])
     rows = np.arange(n) if inverse is None else np.asarray(inverse)
-    cells.obs["clusters"] = pd.Categorical(clustered.obs["clusters"].astype(str).to_numpy()[rows])
+    row_labels = clustered.obs["clusters"].astype(str).to_numpy()[rows]
+    cell_labels = row_labels if labels is None else np.asarray(labels).astype(str)
+    cells.obs["clusters"] = pd.Categorical(cell_labels)
     if "X_umap" in clustered.obsm:
         emb = np.asarray(clustered.obsm["X_umap"])
         first = np.zeros(n, dtype=bool)
-        first[np.unique(rows, return_index=True)[1]] = True
+        agree = np.flatnonzero(cell_labels == row_labels)
+        first[agree[np.unique(rows[agree], return_index=True)[1]]] = True
         um = np.full((n, emb.shape[1]), np.nan)
         um[first] = emb[rows[first]]
         cells.obsm["X_umap"] = um
