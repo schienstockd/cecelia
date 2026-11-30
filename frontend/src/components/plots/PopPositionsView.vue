@@ -31,7 +31,7 @@ import { usePlaybackTimer } from '../../composables/usePlaybackTimer'
 import { playbackAdvance } from '../../utils/volumeCache'
 import SearchSelect from '../SearchSelect.vue'
 import ColourBarLegend from './ColourBarLegend.vue'
-import { colourByGroups, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
+import { colourByGroups, colourByLabel, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
 import { useLensNames } from '../../composables/useLensNames'
 import { lensLabel } from '../../utils/viewer/lensQuery'
 import type { PopLayer } from './PlotLayers.vue'
@@ -122,7 +122,7 @@ const valueScale = computed(() => (column.value ? sharedValueScale(tiles.value.m
 // strip above the tiles — one for the grid (`ColourBarLegend`, the montage's rule), never on a tile
 const showLegend = computed(() => props.vis?.legend !== false)
 const valueLabel = computed(() => column.value.startsWith('spatial.lens.')
-  ? `like ${lensLabel(column.value, lensNames.value)}` : column.value)
+  ? `like ${lensLabel(column.value, lensNames.value)}` : colourByLabel(column.value))
 const loading = ref(false)
 useDelayedLoading(loading)
 const error = ref('')

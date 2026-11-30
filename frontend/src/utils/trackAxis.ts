@@ -8,6 +8,7 @@
 import { channelLabel } from './channelNames'
 import { isIntensityColumn } from './measureGroups'
 import { popDisplayLabels } from './popName'
+import { parseCellMeasure } from './cellMeasureLabel'
 
 /** The aggregate a newly picked cell measure starts on: robust to a frame or two of flicker. */
 export const TRACK_AGG_DEFAULT = 'median'
@@ -39,14 +40,18 @@ export interface ColumnLabelCtx {
   cellMeasures?: readonly string[]
   /** the server's per-track summary suffixes (track branch only) */
   trackAggregates?: readonly string[]
+  /** false = a cell obs measure keeps its stored name (`null` here): for text that is STORED, such as
+   *  a quadrant gate's child pop names, where words would drop the run and namespace it was cut on */
+  cellMeasureWords?: boolean
 }
 
 /**
- * The display label of a gating axis column, or null when it is neither a channel nor a per-track
- * summary (the caller keeps its own fallback — the Gate page names centroids, the board keeps the raw
- * name). A channel reads by its name (`mean_intensity_2` → `CD4`); a track summary of one reads
- * `<name> <summary>` (`mean_intensity_1.median` → `nuc-GFP median`). One rule for the Gate page and the
- * gating-strategy board view, so an axis reads the same on both.
+ * The display label of a gating axis column, or null when it is neither a channel, a per-cell obs
+ * measure nor a per-track summary (the caller keeps its own fallback — the Gate page names centroids,
+ * the board keeps the raw name). A channel reads by its name (`mean_intensity_2` → `CD4`); a cell obs
+ * measure in words (`flow.cell.edge_dist#tissue` → `Edge distance · tissue`, `cellMeasureLabel`); a
+ * track summary of either reads `<name> <summary>` (`mean_intensity_1.median` → `nuc-GFP median`).
+ * One rule for the Gate page and the gating-strategy board view, so an axis reads the same on both.
  */
 export function measureColumnLabel(col: string, ctx: ColumnLabelCtx): string | null {
   const cells = ctx.cellMeasures ?? [], aggs = ctx.trackAggregates ?? []
@@ -56,7 +61,7 @@ export function measureColumnLabel(col: string, ctx: ColumnLabelCtx): string | n
     const name = channelLabel(col, [...ctx.channelNames])
     if (name !== col) return name
   }
-  return null
+  return ctx.cellMeasureWords === false ? null : parseCellMeasure(col)?.label ?? null
 }
 
 /** The axis column for a picked measure: a cell measure gets its aggregate suffix (the given one when
