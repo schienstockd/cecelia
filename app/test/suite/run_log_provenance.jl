@@ -180,6 +180,34 @@ end
 
         # an unknown task names nothing
         @test isempty(run_write_check("no.such.task", [img], Dict{String,Any}()))
+
+        # what the GUI-mode rule reads beside the output (mcp/cecelia_mcp/gui_mode.py):
+        # a segment + measure composite measures the set it makes (its measure step moves the active
+        # label_props); a plain segmentation does not
+        seg = Dict{String,Any}("valueName" => "default", "outputValueName" => "fresh")
+        @test get(run_write_check("segment.cellposeMeasure", [img], seg), "measures", false) == true
+        c = run_write_check("segment.cellpose", [img], seg)
+        @test c["output"]["ns"] == "labels" && !haskey(c, "measures")
+        # register adds a NEW image; denoise mints a version of this one
+        @test run_write_check("editImages.register", [img], Dict{String,Any}())["effect"] == "new-image"
+        @test run_write_check("cleanupImages.denoise", [img], Dict{String,Any}())["effect"] == "new-version"
+        # a correction rewrites its input in place and declares no output: nothing for a rule to clear
+        c = run_write_check("segment.correct", [img], Dict{String,Any}("valueName" => "B"))
+        @test !haskey(c, "output") && !haskey(c, "columns")
+        # HMM names no output, but declares the column it writes: new on this image, then taken
+        hp = Dict{String,Any}("colName" => "rwc$(rand(1000:9999))")
+        col = "live.cell.hmm.state.$(hp["colName"])"
+        c = run_write_check("behaviour.hmm_states", [img], hp)
+        @test !haskey(c, "output") && c["columns"] == [col] && !haskey(c, "columnsTaken")
+        lp = label_props(img; value_name = "B")
+        lab = (lp |> as_df).label
+        label_props(lp.path) |> v -> add_obs(v, DataFrame("label" => lab, col => fill(1.0, length(lab)))) |> save!
+        c = run_write_check("behaviour.hmm_states", [img], hp)
+        @test c["columnsTaken"][img.uid] == [col]
+        # a population named without its set: HMM resolves it against the image's active set (`B`), not
+        # the literal `default` a run with no `valueName` param would read — the column is still taken
+        c = run_write_check("behaviour.hmm_states", [img], merge(hp, Dict{String,Any}("pops" => ["_tracked"])))
+        @test c["columnsTaken"][img.uid] == [col]
         # a name under the pre-registry `outputValueName` spelling, with no writing leaf, is still keyed
         # there; a fixed output no param names has no key (and so no free name is offered)
         @test Cecelia._run_output_key(Dict{String,Any}("outputValueName" => "x"), Dict{String,Any}(), "x") == "outputValueName"

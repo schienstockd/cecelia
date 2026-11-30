@@ -50,7 +50,7 @@ export const MAP: Record<string, MapEntry> = {
   // Pipeline — run many images
   '/tasks':          { what: 'Everything running or finished; history of past runs' },
   '/chain':          { what: 'Wire the steps you settled on into a chain; run it over a set', guide: 'run-a-chain',
-                      claude: 'Claude Code designs the chain; you run it' },
+                      claude: 'Claude Code designs the chain, and runs it if you say yes' },
 }
 
 // Every observer tool that creates something (kind `add` in mcp/cecelia_mcp/tools.json) → the sidebar
