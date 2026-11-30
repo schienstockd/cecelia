@@ -28,7 +28,8 @@ import { useSettingsStore } from '../stores/settings'
 import { openViewerWindow } from '../utils/viewerWindow'
 import { cropPickFromValue } from '../utils/viewer/cropPick'
 import { profileStorage } from '../utils/profileStorage'
-import { groupPopulations, singlePopType, type PopGroupDef, type RawGroup } from '../utils/popGroups'
+import { groupPopulations, singlePopType, filterGroupRuns, type PopGroupDef, type RawGroup } from '../utils/popGroups'
+import { usePopRunFilter } from '../utils/popRuns'
 import { singlePopOptions, prospectivePopGroups, type ProspectivePop } from '../utils/chainProspective'
 import { measureGroups, isTrackPopType } from '../utils/measureGroups'
 import { popFractionGroup } from '../utils/trackAxis'
@@ -405,8 +406,13 @@ async function loadPops() {
 const popOptionsShown = computed(() => singlePopOptions(popOptions.value, props.context?.extraPops ?? [],
   scopeValueName(props.context?.params, props.context?.values, Object.keys(props.context?.images?.[0]?.labels ?? {})),
   val.value === 'NONE' ? null : val.value))
-const popMultiGroupsShown = computed(() => prospectivePopGroups(popMultiGroups.value,
-  props.context?.extraPops ?? [], props.param.accepts, chipArr()))   // a legacy one-string value as its chip
+// Which clustering runs each group lists (`utils/popRuns.ts`) — the newest until picked, shared per project
+// with the viewer and the canvas picker; a chosen population stays listed whatever its run.
+const popRunFilter = usePopRunFilter(() => props.context?.projectUid ?? '')
+const popMultiGroupsShown = computed(() => filterGroupRuns(prospectivePopGroups(popMultiGroups.value,
+  props.context?.extraPops ?? [], props.param.accepts, chipArr()),   // a legacy one-string value as its chip
+  popRunFilter.picks.value, chipArr()))
+const popRunChips = (all: string[]) => all.map(r => ({ value: r, label: r, tip: `Clustering run ${r}` }))
 
 // reload when the image or the chosen segmentation changes — `popReloadSources` says why it's per source
 watch(popReloadSources(() => props.context), () => { loadPops() }, { immediate: true })
@@ -996,6 +1002,11 @@ function onChannelUpdate(next: string[]) {
       </div>
       <div v-for="grp in popMultiGroupsShown" v-else :key="grp.title" class="col-group">
         <div v-if="grp.title" class="col-group-title cc-eyebrow cc-fs-2xs">{{ grp.title }}</div>
+        <div v-for="r in grp.runs ?? []" :key="'runs' + r.vn + r.popType" class="cc-row cc-row-tight pop-runs">
+          <span class="cc-muted cc-fs-2xs">runs{{ (grp.runs?.length ?? 0) > 1 ? ` · ${r.vn}` : '' }}</span>
+          <ChipSelect multiple :options="popRunChips(r.all)" :model-value="r.shown" aria-label="Clustering runs to list"
+                      @update:model-value="v => popRunFilter.setShown(r.vn, r.popType, r.pops, v as string[])" />
+        </div>
         <ChipSelect multiple select-all :options="grp.opts"
           :model-value="chipGroupSel(grp.opts.map(o => o.value))"
           @update:model-value="v => chipGroupUpdate(popAllValues, grp.opts.map(o => o.value), v as string[])" />
@@ -1442,6 +1453,7 @@ function onChannelUpdate(next: string[]) {
 .col-group { margin-bottom: 0.4rem; }
 .col-group:last-child { margin-bottom: 0; }
 .col-group-title { margin: 0.15rem 0 0.25rem; }
+.pop-runs { margin-bottom: 0.25rem; }
 /* group */
 .param-group {
   border-bottom: 1px solid var(--cc-border);
