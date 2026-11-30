@@ -471,9 +471,9 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
             "GET",
             "/api/claim/checks",
             {
-                "projectUid": project_uid, "setUid": set_uid, "pops": ",".join(populations),
-                "measure": measure, "unitAttrs": ",".join(unit_attrs) if unit_attrs else None,
-                "groupAttrs": ",".join(group_attrs) if group_attrs else None,
+                "projectUid": project_uid, "setUid": set_uid, "pops": loopback.query_list(populations),
+                "measure": measure, "unitAttrs": loopback.query_list(unit_attrs) if unit_attrs else None,
+                "groupAttrs": loopback.query_list(group_attrs) if group_attrs else None,
             },
         )
 

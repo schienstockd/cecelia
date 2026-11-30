@@ -306,12 +306,13 @@ export function batchTrackSources(cfg: BatchMovieCfg, trackedSegs: string[]): Tr
 }
 
 /** The mask *Colour* a batch config shows: its own, else what a config saved before it drew — a
- *  viewer look's track clusters (with a colour-by they carry `colourLabels` too, `maskColourKeys`), the
- *  old chip's colour-by, the pops with pops on, else the palette. */
+ *  viewer look's track clusters or pops (with a colour-by both carry `colourLabels` too, `maskColourKeys`
+ *  — pops on and `maskAllCells: false` tell its pops from every cell), the old chip's colour-by, the
+ *  pops with pops on, else the palette. */
 export function batchMaskColour(cfg: BatchMovieCfg): MaskColour {
   if (cfg.maskColour) return cfg.maskColour
   if (cfg.maskPopTypes?.includes('trackclust')) return 'trackclust'
-  if (cfg.colourLabels) return 'colourBy'
+  if (cfg.colourLabels) return cfg.showPopulations && cfg.maskAllCells === false ? 'pops' : 'colourBy'
   return cfg.showPopulations && !cfg.maskAllCells ? 'pops' : 'id'
 }
 

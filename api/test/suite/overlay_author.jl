@@ -286,6 +286,15 @@ end
                                        colour_by = "centroid_t", colour_overrides = ov_half)
             @test all(id -> dict_hcb[id] == (id in half ? hex_to_rgb("#ff00ff") : NO_VALUE_COLOUR),
                       keys(dict_hcb))
+            # the mask's scale pools over the dots' segmentations (`dot_segmentations`); this segmentation
+            # alone gives its own scale, as before
+            @test mask_id_colours(img; value_name = "B", pop_type = "flow", pops_filter = ["/all/half"],
+                                  colour_by = "centroid_t", scale_vns = ["B"]) ==
+                  mask_id_colours(img; value_name = "B", pop_type = "flow", pops_filter = ["/all/half"],
+                                  colour_by = "centroid_t")
+            @test dot_segmentations(img, (; pop_all_segs = false), "B", true) == ["B"]
+            @test dot_segmentations(img, (; pop_all_segs = false), "B", false) == String[]
+            @test "B" in dot_segmentations(img, (; pop_all_segs = true), "B", true)
 
             # colour_labels — recolour every id in the mask by an obs column. Total overrides
             # → every id gets the same colour, proving the resolver hits every id in the dict

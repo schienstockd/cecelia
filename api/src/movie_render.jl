@@ -740,6 +740,7 @@ function _resolve_keyframe_overlay_builders(img, overlays_config; frame = nothin
                    # the per-id palette, as the viewer's mask
                    colour_by = _ov_bool(overlays_config, "maskColourBy", true) ? colour_by : nothing,
                    colour_overrides = colour_overrides,
+                   scale_vns = dot_segmentations(img, plan, vn, show_pops),
                    files_hidden = get(mask_files_hidden(get(overlays_config, "maskFilesHidden", nothing)),
                                       mask_vn, String[]))
     (per_t3d, mask)

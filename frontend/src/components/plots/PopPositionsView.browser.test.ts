@@ -179,3 +179,43 @@ describe('PopPositionsView play', () => {
     expect(host.querySelector('[aria-label="Play"]')).toBeNull()
   })
 })
+
+// A population whose NAME holds a comma ("Lymphoid, mixed (AF)") must reach the server as one. The
+// populations go as one comma-separated `pops` param the server splits (`_query_list`,
+// api/src/routes/helpers.jl); an unescaped comma split it into two tokens that resolve to nothing, and
+// the tile read "No cells to show".
+describe('PopPositionsView population names with a comma', () => {
+  // the server's `_query_list` + `_query_item`: split on `,`, trim, drop empties, `%2C` → `,`, `%25` → `%`
+  const serverList = (v: string | null) => (v ?? '').split(',').map(x => x.trim()).filter(Boolean)
+    .map(x => x.replace(/%(2C|25)/gi, m => (m.toUpperCase() === '%2C' ? ',' : '%')))
+  const POPS = ['clust~/Lymphoid, mixed (AF)', 'clust~/Stromal (AF)']
+  const ext = { xMin: 0, xMax: 10, yMin: 0, yMax: 10 }
+
+  it('"Lymphoid, mixed (AF)" reaches the server as one population and its cells show', async () => {
+    const seen: string[][] = []
+    // as the server answers: cells only when every token names a real population (one that resolves
+    // to nothing adds no segmentation → n = 0)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = new URL(String(url), location.origin)
+      if (u.pathname !== '/api/plots/pop-positions')
+        return new Response('[]', { headers: { 'Content-Type': 'application/json' } })
+      const toks = serverList(u.searchParams.get('pops'))
+      seen.push(toks)
+      const n = toks.length && toks.every(t => POPS.includes(t)) ? 2 : 0
+      return u.searchParams.get('meta') === '1'
+        ? new Response(JSON.stringify({ n, unit: 'px', extents: ext, frames: [0, 0],
+                                        xTicks: [{ pos: 0, label: '0' }], yTicks: [{ pos: 0, label: '0' }] }),
+                       { headers: { 'Content-Type': 'application/json' } })
+        : new Response(new Float32Array([1, 1, 0, 0, NaN, 5, 5, 0, 1, NaN]).buffer)
+    }))
+    const host = mountInto({ render: () => h('div', { style: 'width:460px;height:420px;display:flex;flex-direction:column' },
+      [h(PopPositionsView, { projectUid: 'p', imageUids: ['img1'], setUid: null, popType: 'clust', state: {},
+        shownPops: [{ path: '/Lymphoid, mixed (AF)', name: 'Lymphoid, mixed (AF)', colour: '#94C56F' },
+                    { path: '/Stromal (AF)', name: 'Stromal (AF)', colour: '#888888' }] })]) })
+    for (let i = 0; i < 40 && !seen.length; i++) await new Promise(r => setTimeout(r, 25))
+    await settle(host)
+    expect(seen[0]).toEqual(POPS)
+    expect(host.textContent).not.toContain('No cells to show')
+    expect(host.querySelector('.ppv-plot')).not.toBeNull()
+  })
+})

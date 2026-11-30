@@ -27,7 +27,7 @@ import { letterboxFrame, type Frame, type FrameCell, type FrameRect } from '../.
 import { useViewerStore } from '../../stores/viewer'
 import PlotPointOutMark from './PlotPointOutMark.vue'
 import { useLogStore } from '../../stores/log'
-import { getBuffer, getJson, tryApi } from '../../utils/api'
+import { getBuffer, getJson, queryList, tryApi } from '../../utils/api'
 import { useProjectStore } from '../../stores/project'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { plotHostToImageURL, rasterPlotToImageURL, downloadDataUrl, downloadBlob, rowsToCsv,
@@ -592,7 +592,7 @@ async function fetchMap(isCurrent: () => boolean) {
     for (let ui = 0; ui < props.imageUids.length; ui++) {
       const q = new URLSearchParams({ projectUid: props.projectUid, imageUid: props.imageUids[ui], popType: props.popType,
                                       suffix: props.suffix, basis: basis.value, withLabels: '1' })
-      if (cp.length) q.set('colourPops', cp.join(','))
+      if (cp.length) q.set('colourPops', queryList(cp))
       if (feat) q.set('colourFeature', feat)
       const r = await tryApi(getBuffer(`/api/plots/cluster-map?${q}`))
       if (!isCurrent()) return

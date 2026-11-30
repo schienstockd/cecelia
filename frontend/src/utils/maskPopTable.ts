@@ -23,14 +23,13 @@
 //    `NO_VALUE_HEX` (dim, "no data" — as the points draw them) — the movie's `colourLabels` over all
 //    cells (`mask_id_colours`). `maskColourKeys` is the one translation of the choice into a movie
 //    config, for the viewer's look and a batch alike.
-//  - **Track clusters with a colour-by** — the clusters SELECT, the column SHADES (the points' rule,
-//    `buildPointBufferLayers`): a shown cluster's cells by value, every other cell `NO_VALUE_HEX`
-//    (`trackclustMaskLayer` given values; the movie's `colourLabels` on its trackclust mask). *Populations*
-//    deliberately keeps its pop colours whatever the colour-by — that is the choice for "pops on the
-//    mask, values on the dots".
+//  - **Populations / track clusters with a colour-by** — the pops SELECT, the column SHADES (the points'
+//    rule, `buildPointBufferLayers`): a shown pop's cells by value, every other cell `NO_VALUE_HEX`
+//    (`popsMaskLayer` / `trackclustMaskLayer` given values; the movie's `colourLabels` on its pop mask,
+//    `mask_id_colours`' gated). So the mask and the dots of a population are one colour.
 
 import SHADER_CONSTANTS from '../lib/webgpu/shaders/constants.json'
-import { OVERLAY_GREY, NO_VALUE_HEX, colourByValue, type OverlayPayload } from './viewerOverlays'
+import { OVERLAY_GREY, NO_VALUE_HEX, colourByValue, type ColourScale, type OverlayPayload } from './viewerOverlays'
 import { mix, parseHex, toHex } from './colour'
 import { isInSubtree } from './popName'
 import { WHITE } from '../plots/fixedColours'
@@ -67,9 +66,9 @@ export function maskColourOptions(timecourse: boolean, current: MaskColour):
  *  a look patched over an older one never inherits its track clusters. */
 export function maskColourKeys(c: MaskColour, popsOn: boolean, colourBy: string):
   { maskAllCells: boolean; maskPopTypes: string[]; colourLabels: boolean } {
-  // track clusters take the colour-by (the clusters select, the column shades); *Populations* does not
+  // pops and track clusters take the colour-by (the pops select, the column shades), as the points do
   if (c === 'trackclust') return { maskAllCells: false, maskPopTypes: ['trackclust'], colourLabels: !!colourBy }
-  if (c === 'pops' && popsOn) return { maskAllCells: false, maskPopTypes: [], colourLabels: false }
+  if (c === 'pops' && popsOn) return { maskAllCells: false, maskPopTypes: [], colourLabels: !!colourBy }
   return { maskAllCells: true, maskPopTypes: [], colourLabels: c === 'colourBy' && !!colourBy }
 }
 
@@ -120,10 +119,21 @@ export function trackclustMaskLayer(payload: {
 } | OverlayPayload, eyeOn: (path: string, show: boolean) => boolean = (_path, show) => show,
 shade: readonly string[] | null = null): MaskPopLayer {
   const hidden = new Set(payload.pops.filter(p => !eyeOn(p.path, p.show !== false)).map(p => p.path))
+  return popsMaskLayer(payload, hidden, shade)
+}
+
+/** One cell pop type's layer on the mask coloured by *Populations*: its pops not in `hidden` (the
+ *  viewer's eyes). `shade` (the colour-by palette): a payload carrying a colour-by column shades the
+ *  shown pops' cells by it (`shadeByValue`) — the points' rule, so a pop's mask and dots match; `null`
+ *  or no column = the pop colours (deepest wins, parents pale). `scale`: the dots' scale, pooled over
+ *  every shown segmentation (`pooledColourScale`) — without it a level another segmentation adds would
+ *  shift this mask's colours off its own dots. */
+export function popsMaskLayer(payload: MaskPopLayer['payload'] | OverlayPayload, hidden?: ReadonlySet<string>,
+                              shade: readonly string[] | null = null, scale: ColourScale | null = null): MaskPopLayer {
   if (shade && 'colourBy' in payload) {
     const shown = new Set<number>()
-    for (const p of payload.pops) if (!hidden.has(p.path)) for (const l of p.labels) shown.add(l)
-    const shaded = shadeByValue(payload, shade, l => shown.has(l))
+    for (const p of payload.pops) if (!hidden?.has(p.path)) for (const l of p.labels) shown.add(l)
+    const shaded = shadeByValue(payload, shade, l => shown.has(l), scale)
     if (shaded) return shaded
   }
   return { payload, hidden }
@@ -131,11 +141,12 @@ shade: readonly string[] | null = null): MaskPopLayer {
 
 /** The cells `keep` admits, each in the points' colour for its value (`colourByValue`), each colour one
  *  flat pop so none pales another; every other cell — kept with no value, or not kept — `NO_VALUE_HEX`.
- *  `null` when the payload has no column to shade by. The scale is this segmentation's own, as the
- *  movie's (`_cb_scale(img, [vn], …)` in `mask_id_colours`). */
+ *  `null` when the payload has no column to shade by. `scale`: the one to shade with (the dots' pooled
+ *  scale); `null` = this segmentation's own, as the movie's (`_cb_scale(img, [vn], …)` in
+ *  `mask_id_colours`). */
 function shadeByValue(payload: OverlayPayload, palette: readonly string[],
-                      keep: (label: number) => boolean): MaskPopLayer | null {
-  const byValue = colourByValue(payload, palette)
+                      keep: (label: number) => boolean, scale: ColourScale | null = null): MaskPopLayer | null {
+  const byValue = colourByValue(payload, palette, scale)
   if (!byValue) return null
   const labels = payload.cells.label ?? []
   const vals = payload.values ?? []
