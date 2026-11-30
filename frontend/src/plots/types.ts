@@ -3,6 +3,7 @@
 import type { HmmFitSummary } from '../utils/hmmFitNote'
 import type { HmmFitCurve } from '../utils/hmmElbow'
 import type { QcFinding } from '../lib/qc'
+import type { EdgeBand } from '../utils/edgeProfile'
 
 /**
  * The heatmap's matrix modes. `profile`/`crosstab` aggregate the ticked populations; the RUN-BACKED ones
@@ -37,6 +38,7 @@ export type ChartType =
   | 'trend'                                                // time series: measure mean per timepoint, geom_smooth (LOESS) line over t
   | 'elbow'                                                // HMM state-count comparison: fit vs number of states, from the runs' fit records
   | 'wave'                                                 // proximity profile as one line per population along the distance axis (utils/proximityWave.ts)
+  | 'edge'                                                 // a measure along the signed distance to a region edge (utils/edgeProfile.ts)
 
 export interface PlotSpec {
   id: string
@@ -114,6 +116,11 @@ export interface PlotSpec {
     // a readout fixed by analysis runs rather than the population selection (see isPrecomputedSpec):
     // 'hmmFit' = the HMM state-count elbow from the runs' fit records
     precomputed?: 'hmmFit'
+    // offer the discovered categorical obs columns (HMM states, cluster labels) as measures too
+    categoricalMeasures?: boolean
+    // the plot reads a `spatialAnalysis.regionEdge` run (by name, the header's run picker); `task` names it
+    // for the empty state
+    edgeRun?: { task: string }
   }
   scopeModes?: ('per_image' | 'summarised')[]
   params?: PlotParam[]
@@ -154,6 +161,8 @@ export interface PlotSeries {
   pointUnits?: string[]
   cellPoints?: number[]
   cellUnits?: string[]
+  // chartType 'edge': the series' distance bands (app/src/plotting/edge_profile.jl)
+  edgeBands?: EdgeBand[]
 }
 
 // A series target = a population on a specific segmentation, plus the pop_type it's fetched under.
@@ -287,6 +296,11 @@ export interface PlotDataResponse {
   edgeName?: string
   bandLo?: (number | null)[]
   bandHi?: (number | null)[]
+  // chartType 'edge': the band width and per-side limit (µm) and the unit actually applied — `track` falls
+  // back to `cell` on data without tracks
+  bandWidth?: number
+  maxDist?: number | null
+  weighting?: 'track' | 'cell'
   // which null the run's p-values came from, in words — "" / absent = the plain whole-tissue shuffle;
   // set for a stratified ("Keep position along") Interaction matrix or Spatial pattern run
   // (`null_model_note`, app/src/ai/spatial.jl)

@@ -150,6 +150,19 @@ See `docs/todo/SPATIAL_PATTERN_PLAN.md` Decision 8.
 This replaced `SpatialContactHeatmap.vue` + `GET /api/plots/contact_matrix`, which broke the rule on both
 counts and was consequently pinned in a fixed box below the image table. See `docs/MODULES.md` → *Below-table content* and `docs/ANALYSIS.md` → *Plot families*.
 
+**When the x axis is the distance to a region edge — measure along the edge.** `edge_profile.json`,
+`chartType: "edge"`: the ticked populations' measure (a marker, speed, an HMM state, a cluster label) binned
+by signed distance to a `spatialAnalysis.regionEdge` run (`signed_edge_distance`: negative inside). Bands run
+symmetrically from the edge (band k holds |d| ∈ [k·w, (k+1)·w) on either side), so 0 is always a band
+boundary. Numeric → mean per band, the spread a ribbon; categorical → shares per band, stacked, a panel per
+series. The run is picked like any run-backed plot (`suffix`, options from the response's `suffixes`); band
+width, max distance per side and the unit sit in the panel's options. **Unit: track by default** — on a movie
+each row is a cell-FRAME, so a cell-frame mean lets a cell dwelling 100 frames in a band count 100 times; track
+weighting averages each track's own value within the band first (n = tracks, spread between tracks). An
+untracked cell is its own unit; static data (no `track_id`) falls back to cells and the response's
+`weighting` says so. Compare modes are the summary plots' (`_series_groups`). `plotting/edge_profile.jl`,
+`utils/edgeProfile.ts`; the population SHARE along an edge belongs to the Proximity profile, not here.
+
 ### WHICH page a plot belongs to — explore, not define
 
 Hosting is one mechanism; *placement* is a separate decision, and it has one rule:

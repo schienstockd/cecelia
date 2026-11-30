@@ -14,6 +14,7 @@
  * server resolves the grouping in one place (`app/src/tracking/track_cohort.jl`).
  */
 import type { SeriesTarget } from './types'
+import { queryList } from '../utils/api'
 import { filterSeriesToPopType } from './popTypes'
 import { trackCountNote } from './trackPaths'
 
@@ -64,8 +65,8 @@ export function cohortParams(ctx: TrackCohortCtx): URLSearchParams {
   const uids = mode === 'image' ? ctx.imageUids.slice(0, 1) : ctx.imageUids
   if (uids.length) p.set('imageUids', uids.join(','))
   if (mode === 'by_attr' && ctx.groupAttr?.length) {
-    p.set('groupAttr', ctx.groupAttr.join(','))
-    if (ctx.groupOrder?.length) p.set('groupOrder', ctx.groupOrder.join(','))
+    p.set('groupAttr', queryList(ctx.groupAttr))
+    if (ctx.groupOrder?.length) p.set('groupOrder', queryList(ctx.groupOrder))
   }
   if (mode === 'summarised') p.set('poolImages', '1')
 
@@ -76,9 +77,8 @@ export function cohortParams(ctx: TrackCohortCtx): URLSearchParams {
   const pops = filterSeriesToPopType(ctx.series ?? [], popType)
     // the server's ref grammar is `pop_df`'s: a value-name PREFIX names the segmentation
     .map(s => `${s.valueName}${s.pop}`)
-    .filter(r => !r.includes(','))          // a comma would split one ref into two; none can contain one
   p.set('popType', popType)
-  if (pops.length) p.set('pops', pops.join(','))
+  if (pops.length) p.set('pops', queryList(pops))   // a pop named "a, b" stays one ref
   if (pops.length > 1 && ctx.poolGroups) p.set('poolPops', '1')
   return p
 }

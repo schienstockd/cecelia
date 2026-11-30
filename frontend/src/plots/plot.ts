@@ -22,6 +22,7 @@ import { isRunMatrixMode } from './types'
 import { rescaleRows01 } from '../utils/heatmapScale'
 import { elbowRows, ELBOW_METRIC_LABEL, type ElbowMetric } from '../utils/hmmElbow'
 import { waveRows, insideExtent, WAVE_VALUE_LABEL, type WaveValue } from '../utils/proximityWave'
+import { edgeLineRows, edgeShareRows, edgeExtent, edgeProfileCsv } from '../utils/edgeProfile'
 import { frameAxisLabel, timeAxisUnit } from '../utils/timeAxis'
 import { attrCsvHeaders, attrKeysOf } from '../utils/attrFilter'
 import { needsXRotation } from './autoOverride'
@@ -606,6 +607,8 @@ export function buildPlotOptions(Plot: PlotModule, r: PlotDataResponse, o: Build
   if (o.chartType === 'elbow') return fitAxisTitles(buildHmmElbow(Plot, r, o), o)
   // the proximity profile as lines along the distance axis — reads the proximity matrix response
   if (o.chartType === 'wave') return fitAxisTitles(buildProximityWave(Plot, r, o), o)
+  // a measure along the signed distance to a region edge: bands, not series positions
+  if (o.chartType === 'edge') return fitAxisTitles(buildEdgeProfile(Plot, r, o), o)
   // time series (measure/count over an ordered column, e.g. t) → a geom_smooth line, not thousands
   // of bars/boxes.
   if (o.trend && r.groupBy) return fitAxisTitles(buildTrendLine(Plot, r, o), o)
@@ -1140,6 +1143,70 @@ function buildProximityWave(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts)
   }
   ;(opts as Record<string, unknown>)._legend = color
   return opts
+}
+
+// ── measure along the edge (utils/edgeProfile.ts; app/src/plotting/edge_profile.jl) ─────────────
+// x = signed distance to the region edge in µm (negative inside), 0 ruled and the inside shaded. A numeric
+// measure is a line per series with its spread (`errorMetric`) as a ribbon; a categorical one is the
+// category shares stacked per band, one panel per series. Nothing is smoothed: each point is a band.
+function buildEdgeProfile(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): Record<string, unknown> | null {
+  const ext = edgeExtent(r.series)
+  if (!ext) return null
+  const categorical = r.measureType === 'categorical'
+  const d = { ...dimsOf(r.series, o.byImage, !!o.trackFamily), grp: false }
+  const keyOf = (s: PlotSeries) => keyFor(s, d)
+  const pal = paletteRange(o, categorical ? (r.categories ?? []).length : new Set(r.series.map(keyOf)).size)
+  let color: { domain: string[]; range: string[] }
+  if (categorical) {
+    const cats = r.categories ?? []
+    const cmap = categoryColours(cats, POPULATION_PALETTE)
+    color = { domain: cats, range: pal ?? cats.map(c => cmap.get(c) ?? NEUTRAL) }
+  } else {
+    color = colourScale(r.series, keyOf, o.colorOf)
+    if (pal) color = { ...color, range: pal }
+    else if (coloursCollide(color)) color = { ...color, range: categoricalColours(color.domain.length) }
+  }
+  const { ink: fg, ground: bg } = plotTheme(!!o.darkTheme)
+  const legend = categorical ? color : dedupLegend(color)
+  const panels = categorical && new Set(r.series.map(keyOf)).size > 1
+  const f = panels ? { fx: 'series' } : {}
+  const marks: unknown[] = [
+    Plot.rect([{ x1: ext[0], x2: 0 }], { x1: 'x1', x2: 'x2', fill: 'currentColor', fillOpacity: 0.06 }),
+  ]
+  let yDomain: number[]
+  let yLabel: string
+  if (categorical) {
+    const rows = edgeShareRows(r.series, r.categories ?? [], keyOf)
+    marks.push(Plot.areaY(rows, { x: 'x', y: 'value', fill: 'category', z: 'category', order: r.categories, ...f,
+                                  tip: true, title: (p: { category: string; value: number; n: number }) =>
+                                    `${p.category}: ${fmt(p.value)} (n ${fmtCount(p.n)})` }))
+    yDomain = distDomain({ min: 0, max: 1 }, { ...o, logScale: false, nonNegative: true }) ?? [0, 1]
+    yLabel = 'fraction'
+  } else {
+    const rows = edgeLineRows(r.series, keyOf, o.errorMetric)
+    let lo = Infinity, hi = -Infinity
+    for (const p of rows) { lo = Math.min(lo, p.lo); hi = Math.max(hi, p.hi) }
+    marks.push(
+      Plot.areaY(rows, { x: 'x', y1: 'lo', y2: 'hi', fill: 'series', z: 'series', fillOpacity: 0.15 }),
+      Plot.line(rows, { x: 'x', y: 'y', stroke: 'series', z: 'series', strokeWidth: 2 }),
+      Plot.dot(rows, { x: 'x', y: 'y', fill: 'series', r: 2.5, tip: true,
+                       title: (p: { series: string; y: number; n: number }) => `${p.series}: ${fmt(p.y)} (n ${fmtCount(p.n)})` }),
+    )
+    const pad = (hi - lo) * 0.05 || 1
+    yDomain = distDomain({ min: lo, max: hi }, { ...o, logScale: false, nonNegative: false }) ??
+      (Number.isFinite(lo) ? [lo - pad, hi + pad] : [0, 1])
+    yLabel = r.measure ?? 'value'
+  }
+  marks.push(Plot.ruleX([0], { stroke: 'currentColor', strokeWidth: 1.5 }),
+             Plot.frame({ anchor: 'bottom', stroke: 'currentColor', strokeWidth: 1 }))
+  return {
+    ...THEME, color, marginTop: legendTopPad(legend.domain.length, o), ...userRangeClip(o),
+    style: { background: bg, color: fg, fontFamily: FONT, fontSize: `${o.fontSize || 11}px` },
+    x: { label: o.labX || 'Distance to edge (µm) · inside < 0', grid: o.grid, domain: ext },
+    y: { label: o.labY || yLabel, grid: o.grid, domain: yDomain },
+    ...(panels ? { fx: { label: null } } : {}),
+    marks, _legend: legend,
+  }
 }
 
 // ── HMM state-count elbow (docs/todo/HMM_FIT_QUALITY_PLAN.md, P3) ───────────────
@@ -1961,6 +2028,10 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
   const id = (s: PlotSeries): unknown[] => [s.uID ?? '', ...img.cells(s.uID ?? ''), s.value_name, s.pop]
   const idH = ['uID', ...img.header, 'value_name', 'pop', ...tail]
   switch (r.chartType) {
+    case 'edge': {
+      const e = edgeProfileCsv(r)
+      return tbl(e.header, e.rows)
+    }
     case 'elbow':
       // one row per recorded run: the family it belongs to, its K and every fit number
       return tbl(['family', 'pops', 'modelMeasurements', 'run', 'numStates', 'logLik', 'aic', 'bic',
