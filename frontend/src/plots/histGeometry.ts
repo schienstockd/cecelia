@@ -10,7 +10,7 @@
 // x = y = that channel, so the server's outlines (plotmeta) match it like any 2D gate. Geometry is in
 // the plot's x data coordinates; the histogram's y is counts, which no gate uses.
 import type { GateSpec, GateRule } from '../stores/gating'
-import { niceStep } from '../utils/niceStep'
+import { roundTicks } from '../utils/niceStep'
 
 type Box = { xMin: number; xMax: number; yMin: number; yMax: number }
 
@@ -54,10 +54,7 @@ export function histogramView(points: Float32Array, layers: { colour: string; po
 /** Count-axis ticks from 0 to `max`: a 1/2/5 × 10^k step, at most ~5 ticks. */
 export function countTicks(max: number): { pos: number; label: string }[] {
   if (!(max > 0)) return [{ pos: 0, label: '0' }]
-  const step = niceStep(max / 5)
-  const out: { pos: number; label: string }[] = []
-  for (let v = 0; v <= max + 1e-9; v += step) out.push({ pos: v, label: String(Math.round(v)) })
-  return out
+  return roundTicks([0, max], 5, 1)    // a count: never a step under one
 }
 
 /** `base+` (above the cut) and `base-` for a new bisector. `/` is the path separator, so it is dropped. */

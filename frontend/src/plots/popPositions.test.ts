@@ -111,14 +111,24 @@ describe('population positions — tile size', () => {
 
 
 describe('population positions — colour by a value', () => {
-  it('one scale over every tile: the span of their ranges, ticks inside it once', () => {
-    const s = sharedValueScale([
-      { valueRange: [0, 10], valueTicks: [{ pos: 0, label: '0' }, { pos: 10, label: '10' }] },
-      { valueRange: null },
-      { valueRange: [-5, 4], valueTicks: [{ pos: -5, label: '-5' }, { pos: 0, label: '0' }] },
-    ])
-    expect(s).toEqual({ extent: [-5, 10], ticks: [{ pos: -5, label: '-5' }, { pos: 0, label: '0' }, { pos: 10, label: '10' }] })
+  it('one scale over every tile: the span of their ranges, one set of round ticks over it', () => {
+    const s = sharedValueScale([{ valueRange: [0, 10] }, { valueRange: null }, { valueRange: [-5, 4] }])
+    // span 15 over ~4 intervals → step 5 (the next of 1/2/5 × 10^k above 3.75): −5, 0, 5, 10
+    expect(s).toEqual({ extent: [-5, 10], ticks: [{ pos: -5, label: '-5' }, { pos: 0, label: '0' },
+                                                 { pos: 5, label: '5' }, { pos: 10, label: '10' }] })
     expect(sharedValueScale([{ valueRange: null }, {}])).toBeNull()
+  })
+  it('tiles with different ranges never interleave their own ticks on the one bar', () => {
+    // each tile's six evenly spaced ticks (the route's `_axis_ticks`) over its own range
+    const six = (lo: number, hi: number) => Array.from({ length: 6 }, (_, i) => {
+      const v = lo + (hi - lo) * i / 5
+      return { pos: v, label: String(Math.round(v * 100) / 100) }
+    })
+    const metas: { valueRange: [number, number]; valueTicks: { pos: number; label: string }[] }[] =
+      [{ valueRange: [2.51, 124.57], valueTicks: six(2.51, 124.57) }, { valueRange: [0, 310.2], valueTicks: six(0, 310.2) }]
+    const s = sharedValueScale(metas)!
+    // span 310.2 / 4 = 77.6 → step 100: 0, 100, 200, 300 — four labels, not twelve
+    expect(s.ticks.map(t => t.label)).toEqual(['0', '100', '200', '300'])
   })
 })
 
