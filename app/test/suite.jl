@@ -480,7 +480,7 @@ function each_spec(visit)
         basename(root) == "plotDefinitions" && continue
         spec = try JSON3.read(read(joinpath(root, fname), String)) catch; continue end
         spec isa AbstractDict || continue
-        visit(joinpath(basename(root), fname), spec)
+        visit(basename(root) * "/" * fname, spec)   # "/" on every OS, so allow-lists match on Windows
     end
 end
 

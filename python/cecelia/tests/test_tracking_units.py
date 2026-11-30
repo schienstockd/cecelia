@@ -45,7 +45,7 @@ class _Log:
 def _utils(physical_sizes=None):
     params = {'taskDir': '/tmp', 'btrackConfig': '/tmp/cfg.json', 'maxSearchRadius': 20,
               'maxLost': 1, 'trackBranching': False, 'minTimepoints': 5, 'accuracy': 0.8,
-              'probToAssign': 0.8, 'noiseInital': 300, 'noiseProcessing': 100,
+              'probToAssign': 0.8, 'noiseInital': 300, 'noiseProcessing': 1,
               'noiseMeasurements': 100, 'distThresh': 10, 'timeThresh': 5,
               'segmentationMissRate': 0.1, 'lambdaLink': 5, 'lambdaBranch': 50, 'lambdaTime': 5,
               'lambdaDist': 5, 'thetaTime': 5, 'thetaDist': 5}
@@ -140,7 +140,7 @@ def _run_utils(props_path, source, force=False, live=None):
     param); `live=[...]` (or `[]`) engages it against that live-UID set."""
     params = {'taskDir': os.path.dirname(props_path), 'btrackConfig': '/tmp/cfg.json',
               'maxSearchRadius': 20, 'maxLost': 1, 'trackBranching': False, 'minTimepoints': 1,
-              'accuracy': 0.8, 'probToAssign': 0.8, 'noiseInital': 300, 'noiseProcessing': 100,
+              'accuracy': 0.8, 'probToAssign': 0.8, 'noiseInital': 300, 'noiseProcessing': 1,
               'noiseMeasurements': 100, 'distThresh': 10, 'timeThresh': 5,
               'segmentationMissRate': 0.1, 'lambdaLink': 5, 'lambdaBranch': 50, 'lambdaTime': 5,
               'lambdaDist': 5, 'thetaTime': 5, 'thetaDist': 5,

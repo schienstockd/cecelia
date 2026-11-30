@@ -42,7 +42,7 @@ class _Log:
 def _cfg(**over):
     params = {'taskDir': '/tmp', 'btrackConfig': _CFG, 'maxSearchRadius': 20,
               'maxLost': 1, 'trackBranching': False, 'minTimepoints': 5, 'accuracy': 0.8,
-              'probToAssign': 0.8, 'noiseInital': 300, 'noiseProcessing': 100,
+              'probToAssign': 0.8, 'noiseInital': 300, 'noiseProcessing': 1,
               'noiseMeasurements': 100, 'distThresh': 10, 'timeThresh': 5,
               'segmentationMissRate': 0.1, 'lambdaLink': 5, 'lambdaBranch': 50, 'lambdaTime': 5,
               'lambdaDist': 5, 'thetaTime': 5, 'thetaDist': 5}
@@ -65,6 +65,26 @@ class NoiseParamsTest(unittest.TestCase):
         default must keep reproducing it, so default runs keep their results."""
         default = _spec_default("noiseProcessing")
         np.testing.assert_allclose(_cfg(noiseProcessing=default).motion_model.Q, _base().Q)
+
+    def test_default_model_is_the_pre_fix_model_field_for_field(self):
+        """At the default the rebuilt motion model equals, bit for bit, the one the pre-fix code
+        built by assigning onto the loaded config: no field dropped, reset or rounded."""
+        default = _spec_default("noiseProcessing")
+        new = _cfg(noiseProcessing=default).motion_model
+        old = _base()
+        old.max_lost = 1
+        old.prob_not_assign = (0.1 - (1 / 10000)) * (1 - 0.8)
+        old.accuracy = 0.8 * 10
+        old.P = old.P * 300
+        old.G = old.G * default
+        old.R = old.R * 100
+        for name in type(old).model_fields:
+            a, b = getattr(old, name), getattr(new, name)
+            with self.subTest(field=name):
+                if isinstance(a, np.ndarray):
+                    np.testing.assert_array_equal(b, a)
+                else:
+                    self.assertEqual(b, a)
 
     def test_q_is_btracks_own_q_for_the_scaled_g(self):
         g = _base().G * 50
