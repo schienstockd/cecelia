@@ -17,7 +17,6 @@ import { useTaskDefsStore } from '../stores/taskDefs'
 import { useCustomModulesStore } from '../stores/customModules'
 import { allNavGroups } from '../lib/navGroups'
 import { mentionTargets } from '../utils/kiwiTurn'
-import { profileStorage } from '../utils/profileStorage'
 import { openViewerWindow } from '../utils/viewerWindow'
 import { jumpHits, isJumpShortcut, type JumpHit } from '../utils/jumpSearch'
 import { useGuideStore } from '../stores/guide'
@@ -26,6 +25,7 @@ import { guidesByGroup } from '../lib/guides'
 import { guideGroupsFor } from '../utils/aiSwitch'
 import { useKiwiStore } from '../stores/kiwi'
 import { moveHighlight } from '../utils/suggestInput'
+import { rememberTaskFn } from '../utils/taskModule'
 
 const router = useRouter()
 const project = useProjectStore()
@@ -76,7 +76,7 @@ function go(h: JumpHit | undefined) {
   if (h.kind === 'page' && h.route) void router.push(h.route)
   else if (h.kind === 'guide' && h.guideId) guide.start(h.guideId)
   else if (h.kind === 'function' && h.fn) {
-    profileStorage.setItem(`cc-fn:${h.fn.module}`, h.fn.task)
+    rememberTaskFn(h.fn.module, h.fn.task)
     void router.push(h.fn.path)
   } else if (h.kind === 'image' && h.image) {
     project.activeSetUid = h.image.setUid

@@ -31,7 +31,7 @@
 // first launch, and it navigates to `/` when the wizard finishes — a window that started there must
 // end up with the whole shell running.
 import { taskLanding } from '../utils/kiwiTurn'
-import { profileStorage } from '../utils/profileStorage'
+import { rememberTaskFn } from '../utils/taskModule'
 
 /** The popout routes and the window name each one owns. One map, so a route can never be opened into
  *  the wrong window (or into an unnamed one, which is how you get two copies stacked on top). */
@@ -282,7 +282,7 @@ export function snapKeys(side: 'left' | 'right', platform: string = navigator.pl
 export function openTaskInMainWindow(funName: string, def?: { task: string }): boolean {
   const land = taskLanding(funName, def)
   if (!land) return false
-  profileStorage.setItem(`cc-fn:${land.module}`, land.task)
+  rememberTaskFn(land.module, land.task)
   const w = window.open(`${location.origin}${location.pathname}#${land.path}`, MAIN_WINDOW_NAME)
   try { w?.focus() } catch { /* opened; raising it is the browser's call */ }
   return true
