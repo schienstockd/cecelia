@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import spatialSpec from '../../../app/src/plotDefinitions/spatial_cell_properties.json'
-import { discoverObsMeasures, obsMeasureLabel, isIdLikeColumn, distinctValueNames, mergeColumnSets, type ObsMeasurePattern } from './obsMeasures'
+import { discoverObsMeasures, matchesFamily, obsMeasureLabel, isIdLikeColumn, distinctValueNames, mergeColumnSets, type ObsMeasurePattern } from './obsMeasures'
 
 // the patterns the Spatial page's spec declares
 const PATTERNS: ObsMeasurePattern[] = [
@@ -64,6 +64,17 @@ describe('discoverObsMeasures', () => {
     const overlapping = [{ match: '.cell.' }, { match: '.cell.contact#' }]
     const found = discoverObsMeasures(['flow.cell.contact#a'], overlapping)
     expect(found).toEqual(['flow.cell.contact#a'])
+  })
+
+  it('never matches a family inside a #target — an edge drawn from a region run is not a region column', () => {
+    const obs = ['flow.cell.edge_dist#regions.loc', 'flow.cell.inside#regions.loc', 'regions.default',
+                 'flow.cell.min_distance#clusters.T']
+    expect(discoverObsMeasures(obs, [{ match: 'regions.' }])).toEqual(['regions.default'])
+    expect(discoverObsMeasures(obs, [{ match: 'clusters.' }])).toEqual([])
+    // the family itself may end in '#' — the match starts before it, so it still counts
+    expect(discoverObsMeasures(obs, [{ match: '.cell.edge_dist#' }])).toEqual(['flow.cell.edge_dist#regions.loc'])
+    expect(matchesFamily('regions.default', 'regions.')).toBe(true)
+    expect(matchesFamily('flow.cell.inside#regions.loc', 'regions.')).toBe(false)
   })
 
   it('is empty before the spatial tasks have run — the honest "nothing yet" state', () => {

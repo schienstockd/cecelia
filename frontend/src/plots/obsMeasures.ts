@@ -17,7 +17,8 @@
 // they are filtered out rather than left to the user to avoid.
 
 /** A measure family a spec can discover from obs. `match` is a plain substring (not a regex — spec
- *  JSON should not carry regex syntax); `label` renames the column for display. */
+ *  JSON should not carry regex syntax), matched in the column's own name only — never in the `#target`
+ *  part (see `matchesFamily`); `label` renames the column for display. */
 export interface ObsMeasurePattern {
   match: string
   label?: string
@@ -65,6 +66,19 @@ export function isIdLikeColumn(col: string): boolean {
 }
 
 /**
+ * Does `col` belong to the family `match` names? The match must sit in the column's OWN name — before
+ * the first `#`. What follows `#` is the TARGET a readout was computed against, and a target can be any
+ * other column's name: `flow.cell.edge_dist#regions.loc` is a µm distance to an edge drawn from a region
+ * run, not a region column, yet it contains `regions.`.
+ */
+export function matchesFamily(col: string, match: string): boolean {
+  const i = col.indexOf(match)
+  if (i < 0) return false
+  const hash = col.indexOf('#')
+  return hash < 0 || i < hash
+}
+
+/**
  * The obs columns a spec's patterns discover, in the order the patterns are declared (so a spec
  * controls which family a user sees first), alphabetical within a family. Never returns an id-like
  * column, and never the same column twice even if two patterns match it.
@@ -74,7 +88,7 @@ export function discoverObsMeasures(obsCols: string[], patterns: ObsMeasurePatte
   const seen = new Set<string>()
   for (const p of patterns) {
     const hits = obsCols
-      .filter(c => c.includes(p.match) && !isIdLikeColumn(c) && !seen.has(c))
+      .filter(c => matchesFamily(c, p.match) && !isIdLikeColumn(c) && !seen.has(c))
       .sort((a, b) => a.localeCompare(b))
     for (const h of hits) { seen.add(h); out.push(h) }
   }
