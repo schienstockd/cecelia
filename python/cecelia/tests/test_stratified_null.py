@@ -139,17 +139,20 @@ class TestUnchangedDefault(unittest.TestCase):
         np.testing.assert_array_equal(e, [[13.671875, 36.9140625, 23.2421875],
                                           [36.9140625, 24.9169921875, 31.376953125],
                                           [23.2421875, 31.376953125, 9.8779296875]])
-        np.testing.assert_array_equal(z, [[1.882389969534627, 0.40870738440247745, -1.309949381659416],
+        # z and the stratified expectation divide by a std / sum whose rounding differs by platform BLAS
+        # (Windows is ~1e-13 off): exact to 1e-12, which still catches any change to the null itself.
+        _same = lambda a, b: np.testing.assert_allclose(a, b, rtol=1e-12, atol=0)
+        _same(z, [[1.882389969534627, 0.40870738440247745, -1.309949381659416],
                                           [0.40870738440247745, -0.5274537658416155, 0.1588137036724088],
                                           [-1.309949381659416, 0.1588137036724088, -0.4776721957211867]])
         np.testing.assert_array_equal(p, [[0.09, 0.81, 0.23], [0.81, 0.63, 0.87], [0.23, 0.87, 0.65]])
         _o, e2, _l, z2, p2 = pairwise_contact_logodds(conn, codes, 3, n_permutations=99, random_state=5,
                                                       times=times, shuffle_codes=[0, 1])
-        np.testing.assert_array_equal(e2, [[13.677056277056302, 40.82043290043286, 22.10727272727272],
+        _same(e2, [[13.677056277056302, 40.82043290043286, 22.10727272727272],
                                            [40.82043290043286, 25.50251082251083, 29.892727272727292],
                                            [22.10727272727272, 29.892727272727292, 8.0]])
         np.testing.assert_array_equal(p2, [[0.12, 0.9, 0.34], [0.9, 0.2, 0.34], [0.34, 0.34, 1.0]])
-        self.assertEqual(z2[0, 0], 1.6529785155504855)
+        _same(z2[0, 0], 1.6529785155504855)
 
     def test_pattern_test_is_bit_identical(self):
         coords, times, _conn, codes = _golden_scene()
