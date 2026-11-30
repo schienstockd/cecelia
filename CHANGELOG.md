@@ -25,6 +25,7 @@ These change results when old work is re-run:
 - **Imaris frame interval** from whole-second time stamps (e.g. Zeiss Elyra SIM) no longer reads as irregular. Re-import to pick it up.
 - **Irregular Imaris frame interval** is taken from the steady frames (e.g. 5.26 s after a fast start); the other timepoints are flagged. Re-import to pick it up.
 - **Bayesian tracking: Processing noise** now takes effect; default 1 reproduces previous results. Images and chains that saved the old 100 now really apply it: set 1 to reproduce.
+- **Irregular OME / Immunemap frame interval** (per-plane timestamps that change partway) is taken from the steady frames too, with the other timepoints flagged. Re-import to pick it up.
 
 ### Added
 

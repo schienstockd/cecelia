@@ -56,8 +56,43 @@ function _apply_declared_time_increment!(zarr_meta::Dict{String,Any}, img_meta::
     zarr_meta["TimeIncrementDeclared"] = string(get(d, "source", "declared at registration"))
     on_log("[INFO] Frame interval $(Float64(v)) $unit from $(zarr_meta["TimeIncrementDeclared"]) — " *
            "the file has none")
+    # Declared from irregular timestamps' steady part (Immunemap `timeStepsSteady`): flag the rest.
+    irr = _irregular_marker(get(d, "irregular", nothing))
+    if !isnothing(irr)
+        zarr_meta["TimeIncrementIrregular"] = irr
+        on_log(_irregular_interval_log(irr))
+    end
     true
 end
+
+"""
+    _irregular_marker(timing) -> Union{Dict{String,Any},Nothing}
+
+The `TimeIncrementIrregular` marker — `{"frames": [[first, last], …], "steadyFrames": [first, last],
+"spread"}`, 0-based — from a `gap_timing`-shaped result read off an irregular series' steady part
+(`steadyFrames`, `irregularFrames`, `spread`; String or Symbol keys): the Imaris runner's JSON
+(`ims_meta.gap_timing`), the OME `DeltaT` reader (`_gap_timing`), an Immunemap declaration's
+`irregular`. The one builder of the shape the calibration QC (`metadata.frame_interval_irregular`),
+the T-crop re-index (`crop_irregular_frames`) and the metadata dialog's clear read. `nothing` when it
+carries no deviating frames (a uniform series). Pure.
+"""
+function _irregular_marker(timing)::Union{Dict{String,Any},Nothing}
+    timing isa AbstractDict || return nothing
+    g(k) = get(timing, k, get(timing, Symbol(k), nothing))
+    frames = g("irregularFrames")
+    (frames isa AbstractVector && !isempty(frames)) || return nothing
+    irr = Dict{String,Any}("frames" => [collect(Int, r) for r in frames],
+                           "steadyFrames" => collect(Int, something(g("steadyFrames"), Int[])))
+    spread = g("spread")
+    spread isa Real && (irr["spread"] = Float64(spread))
+    irr
+end
+
+"""The import log line for a `TimeIncrementIrregular` marker: which timepoints the interval was taken
+from and which deviate."""
+_irregular_interval_log(irr::AbstractDict) =
+    "[WARN] Frame interval irregular: taken from the steady timepoints " *
+    "$(_frame_ranges_text([irr["steadyFrames"]])); timepoints $(_frame_ranges_text(irr["frames"])) deviate"
 
 """
     _recover_ims_time_increment!(zarr_meta, src_path, run_dir; on_log) -> Bool
@@ -105,13 +140,11 @@ function _recover_ims_time_increment!(zarr_meta::Dict{String,Any}, src_path::Abs
             # Irregular, so the interval is its steady part's (`ims_meta.steady_interval`): record
             # which frames deviate — the calibration QC flags it (`metadata.frame_interval_irregular`).
             if get(res, :uniform, nothing) === false
-                irr = Dict{String,Any}("frames" => [collect(Int, r) for r in res[:irregularFrames]],
-                                       "steadyFrames" => collect(Int, res[:steadyFrames]),
-                                       "spread" => Float64(res[:spread]))
-                zarr_meta["TimeIncrementIrregular"] = irr
-                on_log("[WARN] Frame interval irregular: taken from the steady timepoints " *
-                       "$(_frame_ranges_text([irr["steadyFrames"]])); timepoints " *
-                       "$(_frame_ranges_text(irr["frames"])) deviate")
+                irr = _irregular_marker(res)
+                if !isnothing(irr)
+                    zarr_meta["TimeIncrementIrregular"] = irr
+                    on_log(_irregular_interval_log(irr))
+                end
             end
             return true
         end
