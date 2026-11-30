@@ -62,20 +62,26 @@ function immunemap_image_meta(video::AbstractDict, experiment::AbstractDict)::Di
 end
 
 # The frame interval to declare for a video, for `omezarr` to use when the file has none. The measured
-# timestamps win over the nominal frame rate; `nothing` when Immunemap has neither, or when its
-# timestamps are irregular (a paused acquisition has no single interval, and the nominal rate would
-# hide that). Pure.
+# timestamps win over the nominal frame rate. Irregular timestamps declare their steady part's interval
+# (`ims_meta.steady_interval`) with that part as `irregular` (`timeStepsSteady`: `steadyFrames`,
+# `irregularFrames`, `spread`), which the import records as `TimeIncrementIrregular`. `nothing` when
+# Immunemap has neither, or when its timestamps are irregular with no steady part (random gaps have no
+# single interval, and the nominal rate would hide that). Pure.
 function immunemap_declared_interval(video::AbstractDict)::Union{Dict{String,Any},Nothing}
     g(k) = get(video, k, get(video, Symbol(k), nothing))
-    g("timeStepsIrregular") === true && return nothing
     acq = g("acquisitionId")
-    for (k, what) in (("intervalFromTimeStepsSec", "timestamps"), ("intervalSec", "frame rate"))
-        v = g(k)
-        (v isa Real && v > 0) && return Dict{String,Any}(
-            "value" => round(Float64(v); digits = 6), "unit" => "second",
-            "source" => "Immunemap acquisition $acq ($what)")
+    declare(v, what) = Dict{String,Any}("value" => round(Float64(v); digits = 6), "unit" => "second",
+                                        "source" => "Immunemap acquisition $acq ($what)")
+    v = g("intervalFromTimeStepsSec")
+    if v isa Real && v > 0
+        d = declare(v, "timestamps")
+        steady = g("timeStepsSteady")
+        steady isa AbstractDict && (d["irregular"] = Dict{String,Any}(String(k) => x for (k, x) in pairs(steady)))
+        return d
     end
-    nothing
+    g("timeStepsIrregular") === true && return nothing
+    v = g("intervalSec")
+    (v isa Real && v > 0) ? declare(v, "frame rate") : nothing
 end
 
 # A video's image attributes: its group's raw name as `condition`, plus whatever the user split that

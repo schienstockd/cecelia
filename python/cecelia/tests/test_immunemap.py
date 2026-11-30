@@ -73,6 +73,8 @@ class VideoRecordTest(unittest.TestCase):
         self.assertEqual(r['name'], 'Obino-Movie1-SteadyState')
         self.assertAlmostEqual(r['intervalSec'], 30.0, places=3)
         self.assertEqual(r['intervalFromTimeStepsSec'], 30.0)
+        self.assertFalse(r['timeStepsIrregular'])
+        self.assertIsNone(r['timeStepsSteady'])      # uniform: nothing to flag
         self.assertEqual(r['spacingXYZ'], [1.799537109375, 1.799537109375, 4])
         self.assertEqual(r['nCuratedTracks'], 151)
         self.assertEqual(r['dois'], ['10.1016/j.celrep.2018.11.052'])
@@ -118,6 +120,14 @@ class IntervalTest(unittest.TestCase):
         self.assertIsNone(im.interval_from_time_steps([]))
         self.assertIsNone(im.interval_from_time_steps(['2013-01-01T00:00:00+0000']))
         self.assertIsNone(im.interval_from_time_steps(['nope', 'nope']))
+
+    def test_fast_start_takes_the_steady_interval(self):
+        # Same rule as the Imaris reader (`ims_meta.gap_timing`): 2 s gaps, then a steady 30 s.
+        stamps = ['2013-01-01T00:00:%02d+0000' % s for s in (0, 2, 4)] + \
+                 ['2013-01-01T00:%02d:%02d+0000' % divmod(4 + 30 * k, 60) for k in range(1, 11)]
+        t = im.time_step_timing(stamps)
+        self.assertEqual(t['TimeIncrement'], 30.0)
+        self.assertEqual((t['steadyFrames'], t['irregularFrames']), ([2, 12], [[0, 2]]))
 
 
 class SpacingMismatchTest(unittest.TestCase):

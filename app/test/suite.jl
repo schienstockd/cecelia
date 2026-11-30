@@ -430,6 +430,8 @@ include(joinpath(@__DIR__, "suite", "import_finding_text.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_ome_xml_unit.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_first_gap.jl"))
 include(joinpath(@__DIR__, "suite", "uniform_interval_boundaries.jl"))
+include(joinpath(@__DIR__, "suite", "steady_interval.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_missing_thet.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_paused_interval.jl"))
 include(joinpath(@__DIR__, "suite", "source_timing_ims.jl"))
 
