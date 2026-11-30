@@ -12,6 +12,7 @@ import ChipSelect from '../ChipSelect.vue'
 import { computed } from 'vue'
 import { useSettingsStore } from '../../stores/settings'
 import { popRowLabels } from '../../utils/popName'
+import { runGroupKey } from '../../utils/popRuns'
 import type { ColourScale, OverlayPayload, OverlayPop } from '../../utils/viewerOverlays'
 
 /** one segmentation × pop type's populations, as the window draws them */
@@ -57,7 +58,7 @@ const emit = defineEmits<{
 const settings = useSettingsStore()
 // a layer's runs, when its pops come from two or more — one chip per run, at least one kept on
 const layerRuns = (l: VwPopLayer) => {
-  const r = props.runs.get(`${l.vn}::${l.popType}`)
+  const r = props.runs.get(runGroupKey(l.vn, l.popType))
   return r && r.all.length > 1 ? r : null
 }
 const runChips = (all: string[]) => all.map(r => ({ value: r, label: r, tip: `Clustering run ${r}` }))
