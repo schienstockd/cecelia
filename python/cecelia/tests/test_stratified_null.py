@@ -6,8 +6,9 @@ Three things are pinned:
 - CALIBRATION, the point of the feature. Two populations placed by distance from an edge alone,
   independently, share a gradient: the plain null calls them associated, the stratified null must not
   (false-positive rate near α). A planted contact on top of the gradient must still be found.
-- UNCHANGED DEFAULT: with no strata every number is bit-identical to the code before strata existed
-  (golden values captured from that code on 2026-11-28).
+- UNCHANGED DEFAULT: with no strata every number matches the code before strata existed (golden values
+  captured from that code on 2026-11-28): counts, expectations and p-values exactly; z-scores to 1e-12
+  relative, as their float sums round differently on Windows (2.6e-14 apart in CI).
 - The exact expectations under strata (`_permutation_expected`, `_expected_pairs`) against enumeration.
 
 Simulations are small and seeded; expected outcomes come from the construction, not from the code."""
@@ -139,17 +140,19 @@ class TestUnchangedDefault(unittest.TestCase):
         np.testing.assert_array_equal(e, [[13.671875, 36.9140625, 23.2421875],
                                           [36.9140625, 24.9169921875, 31.376953125],
                                           [23.2421875, 31.376953125, 9.8779296875]])
-        np.testing.assert_array_equal(z, [[1.882389969534627, 0.40870738440247745, -1.309949381659416],
+        # Float sums round differently across platforms (Windows CI: 2.6e-14 apart); a change to the
+        # default path moves these by orders of magnitude more than 1e-12.
+        np.testing.assert_allclose(z, [[1.882389969534627, 0.40870738440247745, -1.309949381659416],
                                           [0.40870738440247745, -0.5274537658416155, 0.1588137036724088],
-                                          [-1.309949381659416, 0.1588137036724088, -0.4776721957211867]])
+                                          [-1.309949381659416, 0.1588137036724088, -0.4776721957211867]], rtol=1e-12)
         np.testing.assert_array_equal(p, [[0.09, 0.81, 0.23], [0.81, 0.63, 0.87], [0.23, 0.87, 0.65]])
         _o, e2, _l, z2, p2 = pairwise_contact_logodds(conn, codes, 3, n_permutations=99, random_state=5,
                                                       times=times, shuffle_codes=[0, 1])
-        np.testing.assert_array_equal(e2, [[13.677056277056302, 40.82043290043286, 22.10727272727272],
+        np.testing.assert_allclose(e2, [[13.677056277056302, 40.82043290043286, 22.10727272727272],
                                            [40.82043290043286, 25.50251082251083, 29.892727272727292],
-                                           [22.10727272727272, 29.892727272727292, 8.0]])
+                                           [22.10727272727272, 29.892727272727292, 8.0]], rtol=1e-12)
         np.testing.assert_array_equal(p2, [[0.12, 0.9, 0.34], [0.9, 0.2, 0.34], [0.34, 0.34, 1.0]])
-        self.assertEqual(z2[0, 0], 1.6529785155504855)
+        self.assertAlmostEqual(z2[0, 0], 1.6529785155504855, delta=1e-12 * 1.6529785155504855)
 
     def test_pattern_test_is_bit_identical(self):
         coords, times, _conn, codes = _golden_scene()
