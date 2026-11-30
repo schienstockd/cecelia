@@ -64,10 +64,10 @@ describe('cohortParams — populations', () => {
       .toBeUndefined()
   })
 
-  // a comma is the list separator; a ref containing one would silently become two refs
-  it('drops a ref that would split the list', () => {
-    const c = ctx({ popType: 'live', series: series(['live', 'B', '/a,b'], ['live', 'B', '/ok']) })
-    expect(q(c).pops).toBe('B/ok')
+  // a comma is the list separator; a ref holding one is escaped (`queryList`), not split or dropped
+  it('keeps a ref with a comma in its name as one ref', () => {
+    const c = ctx({ popType: 'live', series: series(['live', 'B', '/Lymphoid, mixed'], ['live', 'B', '/ok']) })
+    expect(q(c).pops).toBe('B/Lymphoid%2C mixed,B/ok')
   })
 
   it('sends no pops at all when nothing is selected — that means the whole segmentation', () => {

@@ -5,8 +5,11 @@
 
 # A comma-separated query param as a list, items trimmed, empties dropped: `pops=B/qc, T/qc` →
 # ["B/qc", "T/qc"]; absent → []. The one parse for list-valued query params.
+# An item may itself hold a comma (a population named "Lymphoid, mixed"): the client writes it as `%2C`
+# and a literal `%` as `%25` (`queryList`, frontend/src/utils/api.ts), decoded here AFTER the split.
 _query_list(q::AbstractDict, key::AbstractString)::Vector{String} =
-    String[String(strip(x)) for x in split(get(q, key, ""), ',') if !isempty(strip(x))]
+    String[_query_item(strip(x)) for x in split(get(q, key, ""), ',') if !isempty(strip(x))]
+_query_item(x::AbstractString)::String = replace(String(x), r"%(2C|25)"i => m -> uppercase(m) == "%2C" ? "," : "%")
 
 # ── Typed request-body boundary ───────────────────────────────────────────────
 #

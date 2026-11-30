@@ -175,3 +175,11 @@ def open_url(base_url: str, path: str, *, data: bytes | None = None, headers: di
         remember(base_url, base)
         return resp
     raise ConnectionError("; ".join(errors))
+
+
+def query_list(items) -> str:
+    """A list-valued query param (`pops`, …) for the API's `_query_list` (`api/src/routes/helpers.jl`):
+    items joined by commas, a comma inside an item written `%2C` and a literal `%` as `%25`, so a
+    population named "Lymphoid, mixed" arrives as one item. Twin of the frontend's `queryList`
+    (`frontend/src/utils/api.ts`)."""
+    return ",".join(str(s).replace("%", "%25").replace(",", "%2C") for s in items)

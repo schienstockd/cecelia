@@ -19,6 +19,7 @@ These change results when old work is re-run:
 
 - **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317).
 - **Region clustering (Leiden)** clusters each distinct neighbourhood mix once; small neighbourhoods used to split regions into thousands. Runs over 200 regions now fail.
+- **Segmentation coloured by Populations with a Colour by on** now shades the shown pops' cells by the Colour by, as their dots; it kept the pop colours. Batch movies saved that way render the new look; clear Colour by for pop colours on the mask.
 - **Track measures on z-stacks:** auto 2D/3D now judges z (it judged x), and 2D keeps x–y (it kept y–z). Re-run track measures on 3D movies.
 - **Cluster tracks** on a shape measure with few whole-number values (e.g. Euler number) now uses its per-track mean/median/…, not the share of each value. Re-run to compare.
 - **µm defaults follow the image scale:** on fine pixels (SIM, confocal) µm params left at default — cell diameter, btrack's distances — now start scaled down. Saved settings unchanged.
