@@ -230,7 +230,7 @@ Details: [`docs/DEV.md`](docs/DEV.md) → *Creating a new worktree*, *Removing w
 
 ## How this software was built
 
-<p align="center"><img src="frontend/public/readme-workflow.svg" alt="Ask (docs/archive/) → Design (docs/todo/*_PLAN.md) → Ship (PRs · CI · convention tests) → Land (docs/<AREA>.md · MILESTONES.md); worked example on the chain scheduler" width="100%"></p>
+<p align="center"><img src="frontend/public/readme-workflow.svg" alt="Ask (docs/archive/) → Design (docs/todo/*_PLAN.md, reviewed by the plan review before it is shown) → Ship (PRs · CI · convention tests) → Land (docs/<AREA>.md · MILESTONES.md); worked example on the chain scheduler" width="100%"></p>
 
 This software was developed almost entirely with [Claude Code](https://claude.com/claude-code)
 (Anthropic), using the Claude Opus and Claude Sonnet models, under the Garvan Institute of Medical
@@ -260,11 +260,15 @@ its own mistakes. Before each commit, `pixi run recital` has fresh reviewer agen
 diff: the *fan-out audit* looks for a fix that missed its sibling call sites, the *convention check*
 for new code that duplicates an existing helper or breaks a convention. When the diff touches code
 that computes results, the *result review* also looks for a change that makes a number, a cell set
-or a unit wrong without any error, and tries to reproduce it in a copy of the change. Mechanical checks flag
+or a unit wrong without any error, and tries to reproduce it in a copy of the change. When the diff adds to a
+parked design plan, the *plan review* checks the plan's claims about the code, whether it rebuilds
+something that exists or another plan designs, and whether its decisions and kill criteria do what
+it says; it runs again before the plan is shown to the maintainer. Mechanical checks flag
 undocumented files and routes, and the structural rules in
 [`docs/MAINTAINABILITY.md`](docs/MAINTAINABILITY.md). A git hook blocks the commit until each finding
 is resolved in the message, and every outcome is logged (`pixi run recital-console`). Once a week an
-unattended judge re-checks what wasn't fixed. This is recent and still being measured:
+unattended judge re-checks what wasn't fixed, and asks whether later edits to a reviewed plan show
+the plan review missed something or flagged noise. This is recent and still being measured:
 [`docs/ai-assist/`](docs/ai-assist/GOVERNANCE_INDEX.md).
 
 **The architecture is checked too, not just drawn.** [`docs/architecture/`](docs/architecture/README.md)
@@ -275,23 +279,27 @@ into a list of gaps. A test holds each gap count as a ceiling: a change that add
 is told how to close it, and a closed gap stays closed. Each weekly judge pass then closes the easiest
 few, one reviewed PR each, and hands back the ones that need a decision.
 
-<p align="center"><img src="frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Fan-out plausible notes go to the weekly bug check unless tagged fixed in the commit (the tag is optional). Fan-out confirmed and convention should-reuse findings go to both the bug check and the rule count, and convention wrong-home findings to the rule count only, unless they were fixed in the commit: then they are caught and end there. Result-review reproduced findings go to the bug check unless fixed in the commit, and result-review inferred notes unless tagged fixed (the tag is optional). Convention potential duplicates, result-review display notes and the mechanical checks are only listed at commit and end there. A bug still on main becomes a GitHub issue after a verify agent has looked at it; the maintainer or the auto-fix agent opens a fix PR, and the issue is closed once the judge sees the bug gone. A rule broken in 3+ sessions becomes a proposal in a rules PR; the maintainer edits the rule or rejects it in judge-review." width="100%"></p>
+<p align="center"><img src="frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Fan-out plausible notes go to the weekly bug check unless tagged fixed in the commit (the tag is optional). Fan-out confirmed and convention should-reuse findings go to both the bug check and the rule count, and convention wrong-home findings to the rule count only, unless they were fixed in the commit: then they are caught and end there. Result-review reproduced findings go to the bug check unless fixed in the commit, and result-review inferred notes unless tagged fixed (the tag is optional). Plan-review wrong claim, already exists and design flaw findings go to the plan post-mortem unless fixed in the commit; it looks at later edits to the plan, and a pattern across 2+ plans becomes a proposal in the same rules PR. Convention potential duplicates, result-review display notes, plan-review scope, answered and unverified notes and the mechanical checks are only listed at commit and end there. A bug still on main becomes a GitHub issue after a verify agent has looked at it; the maintainer or the auto-fix agent opens a fix PR, and the issue is closed once the judge sees the bug gone. A rule broken in 3+ sessions becomes a proposal in a rules PR; the maintainer edits the rule or the reviewer prompt, or rejects it, in judge-review." width="100%"></p>
 
-Lines into the bug check are vermillion, lines into the rule count blue. *Not fixed* includes
+Lines into the bug check are vermillion, lines into the rule count blue, the line into the plan
+post-mortem reddish purple. *Not fixed* includes
 *false positive*: that's the agent's own call, so the judge re-checks it. The bug check also takes
 errors from unattended agent runs, and runs the maintainer reviewed as bad.
 
 The terms, in all three figures: *confirmed* and *plausible* are the fan-out reviewer's sure and
 unsure calls; only a confirmed one has to be resolved before commit. The result review's
 *reproduced* finding ran something that shows the wrong result and has to be resolved; *inferred*
-was read from the code only. A reproduced one shipped unfixed goes to the maintainer, not to an agent. *Gone*: the flagged code has
+was read from the code only. A reproduced one shipped unfixed goes to the maintainer, not to an agent. The plan post-mortem
+counts a *vindicated* finding (tagged through, then fixed by a later edit after all), a *miss* (a
+later edit corrects an error the review didn't flag) and *noise* (a false positive no edit has
+proved wrong). *Gone*: the flagged code has
 since changed and the problem isn't there. *Not a bug*: the judge or a verify agent read the code
 and disagreed. *Parked*: real, but nothing in today's code reaches it. *Waiting*: not on `main` yet,
 or not judged yet. Where the findings went so far:
 
-<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/findings-flow.svg" alt="Where the reviewers' findings went since logging began, redrawn by the weekly judge, each column to its own scale. Recital: findings fixed in the commit, not fixed, and untagged plausible or inferred notes. Below it, the steps from the unfixed notes to the bug check's bugs: wrong-home notes feed only the rule count; notes already gone when the judge first read them aren't listed; notes logged since the last pass wait for the next; notes on one function merge into one bug; errors from unattended agent runs are added. Bug check: bugs already gone or not a bug, waiting, or sent to a verify agent. Verify agent: not a bug, parked as not live yet, not checked yet, or real. Real bugs: fixed, open with a GitHub issue, open and not filed yet, or won't fix. The counts are in effectiveness.json on the judge-assets branch." width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/findings-flow.svg" alt="Where the reviewers' findings went since logging began, redrawn by the weekly judge, each column to its own scale. Recital: findings fixed in the commit, not fixed, and untagged plausible or inferred notes. Below it, the steps from the unfixed notes to the bug check's bugs: wrong-home notes feed only the rule count; notes already gone when the judge first read them aren't listed; notes logged since the last pass wait for the next; notes on one function merge into one bug; errors from unattended agent runs are added. Bug check: bugs already gone or not a bug, waiting, or sent to a verify agent. Verify agent: not a bug, parked as not live yet, not checked yet, or real. Real bugs: fixed, open with a GitHub issue, open and not filed yet, or won't fix. Plan-review findings aren't in it: they never reach the bug check. The counts are in effectiveness.json on the judge-assets branch." width="100%"></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/effectiveness.svg" alt="Chart of the agents' pre-commit reviews since the week of 28 September 2026, six panels: changes reviewed and PRs merged per week; the share of findings fixed before commit per week, for each reviewer (fan-out audit, convention check and result review); at each weekly judge pass, the real bugs still open stacked by how long since they were flagged (under 1 week, 1 to 2 weeks, over 2 weeks), with how many that pass found fixed; the judge's tokens per pass by stage (verify, sweep, rules); the median wait for each reviewer per week; and the reviewers' own tokens per week once a whole week is logged. The week still running isn't drawn; a hollow point with an asterisk is a week only partly logged or under 10 sessions. Early data: no trend fitted; the numbers are in the image description and in effectiveness.json on the judge-assets branch." width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/effectiveness.svg" alt="Chart of the agents' pre-commit reviews since the week of 28 September 2026, six panels: changes reviewed and PRs merged per week; the share of findings fixed before commit per week, for each reviewer (fan-out audit, convention check, result review and plan review); at each weekly judge pass, the real bugs still open stacked by how long since they were flagged (under 1 week, 1 to 2 weeks, over 2 weeks), with how many that pass found fixed; the judge's tokens per pass by stage (verify, sweep, rules); the median wait for each reviewer per week; and the reviewers' own tokens per week once a whole week is logged. The week still running isn't drawn; a hollow point with an asterisk is a week only partly logged or under 10 sessions. Early data: no trend fitted; the numbers are in the image description and in effectiveness.json on the judge-assets branch." width="100%"></p>
 
 Both charts are redrawn by the weekly judge. What they count and what they can't tell you:
 [`docs/ai-assist/AGENT_RECORD.md`](docs/ai-assist/AGENT_RECORD.md).

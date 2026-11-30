@@ -10,7 +10,9 @@ Every change an agent commits here is first read by reviewer agents (`pixi run r
 looks for a fix that missed its sibling call sites ([`FANOUT_AUDIT.md`](FANOUT_AUDIT.md)), one
 for new code that duplicates an existing helper or skips a convention
 ([`CONVENTION_CHECK.md`](CONVENTION_CHECK.md)), and, when the change touches code that computes
-results, one for a result made wrong without an error ([`RESULT_REVIEW.md`](RESULT_REVIEW.md)). Each finding they raise has to be resolved in the
+results, one for a result made wrong without an error ([`RESULT_REVIEW.md`](RESULT_REVIEW.md)), and,
+when the change adds to a parked plan, one for a plan whose claims or design don't hold
+([`PLAN_REVIEW.md`](PLAN_REVIEW.md)). Each finding they raise has to be resolved in the
 commit message, and a git hook blocks the commit until it is. All of it is logged to the
 effectiveness log ([`EFFECTIVENESS_METHODOLOGY.md`](EFFECTIVENESS_METHODOLOGY.md)).
 
@@ -22,7 +24,8 @@ the x axis:
   reviewed. Running recital again on the same change counts once; a reviewer that errored counts
   none. PRs merged counts merge and squash commits on `main` (`git log --first-parent`) beside it:
   a PR usually carries more than one reviewed change.
-- **b. Findings fixed before commit**, one line per reviewer (fan-out audit, convention check): the
+- **b. Findings fixed before commit**, one line per reviewer (fan-out audit, convention check, result review, plan review; the legends
+  use the short names): the
   share of the week's findings whose latest logged outcome is *fixed before commit*. Each finding
   counts once, in the week it was first raised. The rest were shipped knowingly, called a false
   positive, dropped, or have no outcome logged (mostly from before the hook required one); that
