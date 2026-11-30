@@ -24,7 +24,7 @@ flowchart LR
   modules["modules<br/><small>50 files · 21.5k lines</small>"]
   plots["plots<br/><small>51 files · 8.7k lines</small>"]
   stores["stores<br/><small>36 files · 7.9k lines</small>"]
-  tasks["tasks<br/><small>20 files · 9.9k lines</small>"]
+  tasks["tasks<br/><small>20 files · 10.2k lines</small>"]
   utils__flat_["utils (flat)<br/><small>297 files · 36.0k lines</small>"]
   utils_viewer["utils/viewer<br/><small>24 files · 2.9k lines</small>"]
   components__flat_ -->|226| utils__flat_
@@ -75,7 +75,7 @@ flowchart LR
 | **lib (flat)** |  |  |  |  |  |  |  |  |  | · |  |  |  |  | 5 |  | 8 |  |
 | **lib/guides** |  |  |  | 1 |  |  |  |  |  | 4 | · |  | 1 |  |  |  | 4 |  |
 | **lib/webgpu** |  |  |  |  |  |  |  |  |  |  |  | · |  |  |  |  | 27 |  |
-| **modules** |  | 128 | 1 | 40 |  | 11 | 14 | 69 |  | 15 |  | 3 | · | 48 | 104 | 19 | 170 | 24 |
+| **modules** |  | 128 | 1 | 40 |  | 11 | 14 | 69 |  | 15 |  | 3 | · | 48 | 104 | 20 | 170 | 24 |
 | **plots** |  |  |  |  |  |  |  |  |  | 1 |  |  |  | · |  |  | 14 | 1 |
 | **stores** | 1 |  |  |  |  |  |  | 4 |  | 11 | 4 |  |  | 2 | · |  | 84 | 5 |
 | **tasks** |  | 21 | 1 |  |  |  |  | 7 |  | 7 |  |  |  |  | 20 | · | 54 | 1 |

@@ -39,6 +39,8 @@ end
 # the code that reads QC files back) stays here.
 include(joinpath(@__DIR__, "qc", "text.jl"))
 include(joinpath(@__DIR__, "qc", "profile.jl"))   # depth / time findings from the import profile
+include(joinpath(@__DIR__, "qc", "segment.jl"))   # what every segmenter banks (`bank_segment_qc!`)
+include(joinpath(@__DIR__, "qc", "label_correction.jl"))   # a manual label correction's findings
 
 """
     qc_text(key; subs...) -> (short, long)

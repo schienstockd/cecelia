@@ -51,7 +51,7 @@ Functions taking each object as their first argument, by area — where the code
 | model | 31 | 10 | 75 |
 | ai+lab log | 40 |  | 22 |
 | gating |  | 2 | 50 |
-| qc+checks | 4 | 32 | 14 |
+| qc+checks | 4 | 32 | 15 |
 | plots+boards | 11 |  | 27 |
 | tracking+spatial |  |  | 27 |
 | scheduler+chains | 18 |  | 4 |
@@ -59,6 +59,6 @@ Functions taking each object as their first argument, by area — where the code
 | tasks |  |  | 16 |
 | jobs (export, import, maintenance) | 1 |  | 9 |
 | run history |  |  | 9 |
-| cell data |  |  | 8 |
-| task framework |  |  | 3 |
+| cell data |  |  | 7 |
+| task framework |  |  | 5 |
 
