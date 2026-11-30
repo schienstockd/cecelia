@@ -800,7 +800,14 @@ const sharesNote = computed(() => (result.value?.popFractionsChanged
 const skippedNote = computed(() => {
   const n = result.value?.nSkipped ?? 0
   return n > 0 ? { text: `${n} image${n === 1 ? '' : 's'} left out`,
-                   tip: 'Their run of this name used another structure, populations or bands' } : null
+                   tip: 'Their run of this name was set up differently (structure, populations, bands or null)' } : null
+})
+
+// a stratified null ("Keep position along"): the p-values answer a narrower question than the plain
+// shuffle, so the plot says which one it shows
+const nullNote = computed(() => {
+  const t = result.value?.nullNote ?? ''
+  return t ? { text: t, tip: `${t}: chance is judged among cells at the same place on this measure` } : null
 })
 
 const emptyNote = computed(() => {
@@ -1541,6 +1548,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
       <PlotNotice v-if="statsNote" class="sp-foot-note" icon-only :text="statsNote.text" :tip="statsNote.tip" />
       <PlotNotice v-if="skippedNote" class="sp-foot-note" icon-only :text="skippedNote.text" :tip="skippedNote.tip" />
       <PlotNotice v-if="sharesNote" class="sp-foot-note" icon-only :text="sharesNote.text" :tip="sharesNote.tip" />
+      <PlotNotice v-if="nullNote" class="sp-foot-note" icon-only tone="muted" :text="nullNote.text" :tip="nullNote.tip" />
       <PlotNotice v-if="clipNote" class="sp-foot-note" icon-only tone="muted" :text="clipNote.text" :tip="clipNote.tip" />
       <PlotNotice v-if="overrideText" class="sp-foot-note" icon-only :text="overrideText" :tip="overrideTip" />
       <PlotNotice v-else-if="facetNote" class="sp-foot-note" icon-only :text="facetNote.text" :tip="facetNote.tip" />

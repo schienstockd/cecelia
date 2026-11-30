@@ -53,6 +53,34 @@
       "tip": "Largest distance on the pair-ratio curve"
     },
     {
+      "key": "shuffle",
+      "label": "Shuffle",
+      "type": "section",
+      "collapsed": true,
+      "params": [
+        {
+          "key": "keepPositionAlong",
+          "label": "Keep position along",
+          "type": "labelPropsColsSelection",
+          "multiple": true,
+          "allObs": true,
+          "default": [],
+          "tip": "Shuffle only among cells at the same place on this measure; none = whole tissue"
+        },
+        {
+          "key": "positionBinWidth",
+          "label": "Bin width",
+          "type": "float",
+          "min": 0,
+          "max": 500,
+          "step": 5,
+          "default": 25,
+          "showIf": { "keepPositionAlong": { "minItems": 1 } },
+          "tip": "Band width in the measure's units; 0 = use values as they are"
+        }
+      ]
+    },
+    {
       "key": "nPermutations",
       "label": "Permutations",
       "type": "int",

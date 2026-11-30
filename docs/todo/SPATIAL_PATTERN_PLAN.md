@@ -175,5 +175,10 @@ spatstat.
 ## Out of scope
 
 - Inhomogeneous K / intensity-weighted nulls, tissue masks as windows, mark correlation.
+  **Partly reopened (2026-11-29, `feat/waves-stratified-null`, SPATIAL_WAVES_PLAN Decision 4):** an
+  optional *stratified* label shuffle — membership shuffled within frame × bins of one per-cell column
+  ("Keep position along", e.g. distance to a region edge) — on this task and on the Interaction matrix.
+  Bounded: a stratified random-labelling null, not a fitted intensity; fitted inhomogeneous K and
+  tissue-mask windows stay out of scope.
 - CSR envelopes in a hull window (the descriptive CE R is enough; see Decision 3).
 - Equivalence testing ("show the groups are the same"): report effect + CI; say so in docs.

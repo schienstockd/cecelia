@@ -15,7 +15,10 @@ spatialStats sidecar for the interaction heatmap + MCP (Decision 9).
 Membership + basis codes come from Julia (neighbourStats.jl). Params: graphPath, graphSuffix,
 segments [{valueName, labels, popCodes}], basis (population names ↔ code index), statsPath,
 nPermutations, randomState, qcOutPath, shufflePops (optional subset of `basis`: shuffle labels only
-among these populations, the rest stay fixed — the conditional random-labelling null).
+among these populations, the rest stay fixed — the conditional random-labelling null),
+stratify (optional {column, columns {valueName → column}, binWidth}: shuffle only within strata of that
+per-cell column — the stratified null, `spatial_utils.stratify_nodes`), propsPaths {valueName →
+labelProps path} (where the stratify column is read).
 """
 
 import numpy as np
@@ -38,6 +41,8 @@ def run(params):
     rs         = int(script_utils.get_param(params, "randomState", default=0))
     qc_path    = script_utils.get_param(params, "qcOutPath", default=None)
     shuffle    = list(script_utils.get_param(params, "shufflePops", default=[]) or [])
+    stratify   = script_utils.get_param(params, "stratify", default=None)
+    props_paths = script_utils.get_param(params, "propsPaths", default={}) or {}
     n_basis    = len(basis)
 
     if graph_path is None or len(segments) == 0 or n_basis < 2:
@@ -74,9 +79,21 @@ def run(params):
     if shuffle_codes is not None:
         log.log(f">> conditional null: labels shuffled among {[basis[c] for c in shuffle_codes]}; "
                 "the other populations stay fixed")
+    strata, strat_info = spatial_utils.stratify_nodes(obs, props_paths, stratify)
+    if strat_info is not None:
+        shuffled = (codes >= 0) if shuffle_codes is None else np.isin(codes, shuffle_codes)
+        groups = spatial_utils.permutation_groups(np.where(shuffled)[0], times, strata)
+        strat_info["fixedShare"] = spatial_utils.fixed_stratum_share(codes, groups)
+        log.log(f">> stratified null: labels shuffled within {strat_info['nStrata']} strata of "
+                f"{strat_info['column']}" + (f" (bins of {strat_info['binWidth']:g}"
+                + (", signed at the edge" if strat_info["signed"] else "") + ")"
+                if strat_info["binWidth"] > 0 else " (values as they are)")
+                + f"; {strat_info['fixedShare'] * 100:.0f}% of shuffled cells have nobody to swap with"
+                + (f"; {strat_info['nNoValue']} cell(s) without a value form their own stratum"
+                   if strat_info["nNoValue"] else ""))
     observed, expected, log_odds, zscore, pvalue = spatial_utils.pairwise_contact_logodds(
         conn, codes, n_basis, n_permutations=n_perm, random_state=rs, times=times,
-        shuffle_codes=shuffle_codes)
+        shuffle_codes=shuffle_codes, strata=strata)
     m = spatial_utils.graph_metrics(a)
     n_pair_edges = int(observed.sum() + np.trace(observed)) // 2
 
@@ -99,12 +116,14 @@ def run(params):
     if stats_path is not None:
         # atomic: this is a DURABLE sidecar, and discovery is a directory listing filtered by `.json`
         # (`app/src/ai/spatial.jl`), so a half-written file would be picked up as a real stats result
-        write_json_atomic(stats_path,
-                          {"basis": list(basis), "nCells": m["nCells"], "nEdges": n_pair_edges,
-                           "graphSuffix": graph_sfx, "graph": meta,
-                           "nPermutations": n_perm, "coverage": coverage,
-                           "shufflePops": [basis[c] for c in shuffle_codes or []],
-                           "records": records}, indent=1)
+        sidecar = {"basis": list(basis), "nCells": m["nCells"], "nEdges": n_pair_edges,
+                   "graphSuffix": graph_sfx, "graph": meta,
+                   "nPermutations": n_perm, "coverage": coverage,
+                   "shufflePops": [basis[c] for c in shuffle_codes or []]}
+        if strat_info is not None:          # which null made these numbers; absent = the plain one
+            sidecar["stratify"] = strat_info
+        sidecar["records"] = records
+        write_json_atomic(stats_path, sidecar, indent=1)
         log.log(f">> wrote {stats_path}: {len(records)} population pairs over {n_pair_edges} contacts")
     if n_perm > 0:
         log.log(f">> {n_sig}/{len(records)} pair(s) differ from chance at p<0.05 ({n_perm} permutations)")
@@ -116,6 +135,9 @@ def run(params):
     # so Julia can re-judge the loaded graph with the graph task's check (`_neighbours_qc_findings`).
     qc.update({"nEdges": n_pair_edges, "graphEdges": m["nEdges"], "coverage": coverage,
                "nSignificant": n_sig if n_perm > 0 else -1})
+    if strat_info is not None:
+        qc.update({"nStrata": strat_info["nStrata"], "fixedShare": strat_info["fixedShare"],
+                   "nNoValue": strat_info["nNoValue"]})
     _dump(qc_path, qc)
     log.log(">> neighbourStats done")
 
