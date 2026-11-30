@@ -32,6 +32,7 @@ import { groupPopulations, singlePopType, filterGroupRuns, type PopGroupDef, typ
 import { usePopRunFilter } from '../utils/popRuns'
 import { singlePopOptions, prospectivePopGroups, type ProspectivePop } from '../utils/chainProspective'
 import { measureGroups, isTrackPopType } from '../utils/measureGroups'
+import { cellMeasureLabel, rawNameTip } from '../utils/cellMeasureLabel'
 import { popFractionGroup } from '../utils/trackAxis'
 import { channelLabel, channelColumnName, migrateColumnSelection } from '../utils/channelNames'
 import { consumerField, type ValueNameNamespace } from '../utils/taskOutput'
@@ -451,7 +452,7 @@ function resolveColValueName(): string {
 // readouts like `flow.cell.contains_n#…` too), not just `live.*` — for a task that ranks by any measure.
 const COL_DENYLIST = new Set(['label', 'track_id', 'track_parent', 'track_root', 'track_state',
   'track_generation', 'cell_id', 'pop', 'value_name'])
-const colGroups = ref<{ title: string; opts: { label: string; value: string }[] }[]>([])
+const colGroups = ref<{ title: string; opts: { label: string; value: string; tip?: string }[] }[]>([])
 
 let colsScope = ''   // image + segmentation the shown measure chips belong to
 async function loadCols() {
@@ -514,7 +515,11 @@ async function loadCols() {
       title: grp.title, opts: grp.cols.map(c => {
         const value = channelColumnName(c, chans, shadow.filter(x => x !== c))
         rename[c] = value
-        return { label: channelLabel(c, chans), value }
+        // a marker by its channel name; a per-cell obs measure in words, its stored name on hover
+        const name = channelLabel(c, chans)
+        if (name !== c) return { label: name, value }
+        const label = cellMeasureLabel(c)
+        return { label, value, tip: rawNameTip(c, label) || undefined }
       }) })),
       // Cluster tracks: a track's share of cells in a population (`popfrac:<path>`)
       ...(track ? popFractionGroup(d.popFractions) : [])]

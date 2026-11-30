@@ -10,7 +10,9 @@
 # Division of labour: Julia resolves each target to (value_name, labels) via `pop_df_multi`, ONE call
 # per target so a cell in two selected populations counts in both (Decision 6). Python
 # (`spatial_pattern_run.py` + `python/cecelia/utils/spatial_pattern_utils.py`) loads the graph and
-# does the statistics.
+# does the statistics. `keepPositionAlong` + `positionBinWidth` shuffle membership within bins of one
+# per-cell column instead (the stratified null, stratified_null.jl): a population that only follows a
+# gradient then reads as random rather than clustered.
 
 using DataFrames: nrow, groupby
 
@@ -23,6 +25,8 @@ Base.@kwdef struct SpatialPatternParams
     patternSuffix::String = "default"
     rMax::Float64         = 100.0
     nPermutations::Int    = 1000
+    keepPositionAlong::Vector{String} = String[]   # one per-cell column → the stratified null
+    positionBinWidth::Float64 = 25.0
 end
 
 function parse_spatial_pattern_params(d::AbstractDict)::SpatialPatternParams
@@ -31,7 +35,9 @@ function parse_spatial_pattern_params(d::AbstractDict)::SpatialPatternParams
         graphSuffix   = string(get(d, "graphSuffix", "default")),
         patternSuffix = string(get(d, "patternSuffix", "default")),
         rMax          = Float64(get(d, "rMax", 100.0)),
-        nPermutations = Int(get(d, "nPermutations", 1000)))
+        nPermutations = Int(get(d, "nPermutations", 1000)),
+        keepPositionAlong = _str_list(d, "keepPositionAlong"),
+        positionBinWidth  = Float64(get(d, "positionBinWidth", 25.0)))
 end
 
 const PATTERN_MIN_TARGET = 20        # fewer target cells than this: too few to judge a spacing
@@ -60,6 +66,7 @@ function _spatial_pattern_findings(records::AbstractVector)
         Float64(r["targetFraction"]) >= PATTERN_MAX_TARGET_FRACTION &&
             push!(findings, qc_finding("warn", "pattern.target_is_reference", "Population is the whole graph",
                 "Build the neighbour graph over more cells than this population."; detail = pop))
+        append!(findings, _stratified_null_findings(get(r, "fixedShare", nothing); detail = pop))
     end
     findings
 end
@@ -95,10 +102,15 @@ function _run_task(::SpatialPattern, img::CciaImage, params::Dict{String,Any};
     all(t -> isempty(t["segments"]), targets) &&
         (on_log("[ERROR] spatialPattern: no cells for pops=$(p.pops)"); return nothing)
 
+    stratify, serr = stratify_param(img, p.keepPositionAlong, p.positionBinWidth)
+    serr === nothing || (on_log("[ERROR] spatialPattern: $serr"); return nothing)
+
     out_path = img_pattern_path(img, p.patternSuffix)
     qc_out_path = joinpath(task_run_dir(img._dir), "spatial_pattern_qc.json")
     on_log("[INFO] spatialPattern: graph=$(p.graphSuffix) pops=$(p.pops) rMax=$(p.rMax) µm " *
-           "permutations=$(p.nPermutations) → $(p.patternSuffix)")
+           "permutations=$(p.nPermutations)" *
+           (stratify === nothing ? "" : " keep position along $(stratify["column"]) (bin $(p.positionBinWidth))") *
+           " → $(p.patternSuffix)")
     on_progress(2, 3)
 
     task_params = Dict{String,Any}(
@@ -107,6 +119,7 @@ function _run_task(::SpatialPattern, img::CciaImage, params::Dict{String,Any};
         "propsPaths" => Dict{String,Any}(vn => img_label_props_path(img, vn) for vn in img_value_names(img)),
         "rMax" => p.rMax, "nRadii" => 25, "nPermutations" => p.nPermutations, "randomState" => 0,
         "outPath" => out_path, "qcOutPath" => qc_out_path)
+    stratify === nothing || (task_params["stratify"] = stratify)
     ok = run_py("tasks/spatialAnalysis/spatial_pattern_run.py", task_params, task_run_dir(img._dir);
                 on_log = on_log, on_progress = on_progress, on_process = on_process)
     ok || (on_log("[ERROR] spatialPattern: Python runner failed"); return nothing)
@@ -118,9 +131,13 @@ function _run_task(::SpatialPattern, img::CciaImage, params::Dict{String,Any};
         n_min = isempty(recs) ? 0 : minimum(Int(r["nTarget"]) for r in recs)
         frac_max = isempty(recs) ? 0.0 : maximum(Float64(r["targetFraction"]) for r in recs)
         n_sig = count(r -> r["significant"] === true, recs)
-        write_qc(img, "spatialAnalysis.spatialPattern", p.patternSuffix, findings;
-                 metrics = Dict{String,Any}("nTargetMin" => n_min, "targetFractionMax" => frac_max,
-                                            "nSignificant" => n_sig))
+        metrics = Dict{String,Any}("nTargetMin" => n_min, "targetFractionMax" => frac_max,
+                                   "nSignificant" => n_sig)
+        if haskey(qc, "nStrata")
+            metrics["nStrata"] = Int(qc["nStrata"])
+            metrics["fixedShareMax"] = maximum((Float64(get(r, "fixedShare", 0.0)) for r in recs); init = 0.0)
+        end
+        write_qc(img, "spatialAnalysis.spatialPattern", p.patternSuffix, findings; metrics = metrics)
         on_log("[QC] $(length(recs)) population(s) scored, $(n_sig) differ from random placement.")
     catch e
         on_log("[QC] could not compute spatialPattern QC: $e")

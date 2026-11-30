@@ -108,7 +108,7 @@ on real data, spot-check results; *Tested* — a test fails when the result is w
 | Page | What it's for | Summarised on | Guide | Maturity | Claude |
 |---|---|---|---|---|---|
 | Tasks | Everything running or finished; history of past runs |  |  |  |  |
-| Chains | Wire the steps you settled on into a chain; run it over a set |  | Run a pipeline over a whole set | Beta | Claude Code designs the chain; you run it |
+| Chains | Wire the steps you settled on into a chain; run it over a set |  | Run a pipeline over a whole set | Beta | Claude Code designs the chain, and runs it if you say yes |
 
 ## Panels beside the pages
 

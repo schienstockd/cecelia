@@ -51,6 +51,18 @@ function _proximity_metric_rows(img::CciaImage, suffix::AbstractString)
      for r in runs[s].records]
 end
 
+# which null a pattern / contact run used: two images' same-named runs are pooled only when it agrees,
+# since a stratified p and a whole-tissue p answer different questions (stratified_null.jl)
+function _pattern_signature(img::CciaImage, suffix::AbstractString)
+    runs = _collect_pattern_stats(img); i = findfirst(r -> r.suffix == suffix, runs)
+    i === nothing ? nothing : _null_signature(runs[i].stratify)
+end
+function _contact_signature(img::CciaImage, suffix::AbstractString)
+    runs = _collect_contact_stats(img); i = findfirst(r -> r.suffix == suffix, runs)
+    i === nothing ? nothing : _null_signature(runs[i].stratify)
+end
+_null_signature(s) = s === nothing ? ("plain",) : ("stratified", s.column, s.binWidth, s.signed)
+
 # what a proximity run measured: two images' same-named runs are comparable only when these agree
 function _proximity_signature(img::CciaImage, suffix::AbstractString)
     runs = _collect_proximity_stats(img)
@@ -101,9 +113,9 @@ plot spec), one `ImageMetricSource` each.
 """
 const IMAGE_METRIC_SOURCES = Dict{String,ImageMetricSource}(
     "spatialPattern" => ImageMetricSource(img_pattern_suffixes, _pattern_metric_rows,
-                                          ["nnRatio", "ceR", "zScore", "nnObserved"]),
+                                          ["nnRatio", "ceR", "zScore", "nnObserved"], _pattern_signature),
     "neighbourStats" => ImageMetricSource(img_stats_suffixes, _contact_metric_rows,
-                                          ["logOdds", "zScore"]),
+                                          ["logOdds", "zScore"], _contact_signature),
     "proximityProfile" => ImageMetricSource(img_proximity_suffixes, _proximity_metric_rows,
                                             ["log2Enrichment", "fraction", "n"], _proximity_signature),
 )
@@ -165,6 +177,7 @@ function image_metric_summary(imgs::AbstractVector{<:CciaImage}, uids::AbstractV
                               stats_enabled::Bool = false, stats_test::Symbol = :auto,
                               raw::Bool = false)::Dict{String,Any}
     df, chosen, suffixes, n_skipped = image_metric_frame(imgs, uids, source; suffix = suffix)
+    null_note = _image_metric_null_note(imgs, String(source), chosen)
     run_pops = unique(df.pop)
     picked = pops === nothing ? nothing : String[String(p) for p in pops]
     chosen_pop = ""
@@ -189,5 +202,18 @@ function image_metric_summary(imgs::AbstractVector{<:CciaImage}, uids::AbstractV
     result["pop"] = chosen_pop
     result["nImages"] = length(unique(df.uID))
     result["nSkipped"] = n_skipped
+    result["nullNote"] = null_note
     result
+end
+
+# The plotted run's null in words (`null_model_note`), from the signature the kept images share — ""
+# for the plain shuffle and for sources without a null (proximity).
+function _image_metric_null_note(imgs, source::AbstractString, chosen::AbstractString)
+    source in ("spatialPattern", "neighbourStats") || return ""
+    src = IMAGE_METRIC_SOURCES[source]
+    keep, _ = matching_run_images(imgs, src, chosen)
+    i = findfirst(keep); i === nothing && return ""
+    sig = src.signature(imgs[i], chosen)
+    (sig === nothing || first(sig) == "plain") ? "" :
+        null_model_note((; column = sig[2], binWidth = sig[3], signed = sig[4]))
 end

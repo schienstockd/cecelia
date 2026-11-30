@@ -385,7 +385,7 @@ const splitRegions = computed(() => {
   const p = pending.value
   if (p?.kind === 'slice') return sliceRegions(newName.value.trim(), p.vertices ?? [])
   if (p?.kind === 'bisector') return bisectorRegions(newName.value)
-  if (p?.kind === 'quadrant') return quadrantRegions(g.colLabel(xChan.value), g.colLabel(yChan.value))
+  if (p?.kind === 'quadrant') return quadrantRegions(g.nameLabel(xChan.value), g.nameLabel(yChan.value))
   return []
 })
 // reserved-prefix + same-list duplicate, live as the user types; a cross-pop-type collision (e.g. a

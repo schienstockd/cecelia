@@ -2,6 +2,7 @@ import { getJson, tryApi } from '../api'
 import { measurePickGroups, type SearchGroup } from '../searchSelect'
 import { lensLabel } from './lensQuery'
 import { isAfColumn } from '../measureGroups'
+import { cellMeasureLabel, parseCellMeasure } from '../cellMeasureLabel'
 
 /**
  * The columns a viewer can colour tracks and labels by, from `/api/gating/channels`:
@@ -40,6 +41,11 @@ export async function fetchColourByColumns(projectUid: string, imageUid: string,
   return r.ok && r.data ? colourByColumns(r.data) : NO_COLOUR_BY
 }
 
+/** How a colour-by column reads: a lens by its name, a per-cell measure in words (`cellMeasureLabel`),
+ *  a marker / anything else as is. */
+export const colourByLabel = (col: string, lensNames: Record<string, string> = {}): string =>
+  col.startsWith('spatial.lens.') ? lensLabel(col, lensNames) : cellMeasureLabel(col)
+
 /** The colour-by picker's groups: the lens scores first (Find similar's score maps), then every other
  *  cell column, then the markers, then the AF-corrected ones; '' = the default colouring, labelled `none`. */
 export function colourByGroups(c: ColourByColumns, lensNames: Record<string, string> = {},
@@ -49,6 +55,7 @@ export function colourByGroups(c: ColourByColumns, lensNames: Record<string, str
   return measurePickGroups([{ title: 'Lens scores', cols: lens }, { title: 'Cell measures', cols: rest },
                             { title: 'Markers', cols: c.markers },
                             { title: 'AF-corrected markers', cols: c.afMarkers }].filter(g => g.cols.length),
-                           x => (lens.includes(x) ? lensLabel(x, lensNames) : x),
-                           [{ value: '', label: none }])
+                           x => colourByLabel(x, lensNames),
+                           [{ value: '', label: none }],
+                           x => (parseCellMeasure(x) ? x : ''))   // a worded measure shows its stored name
 }

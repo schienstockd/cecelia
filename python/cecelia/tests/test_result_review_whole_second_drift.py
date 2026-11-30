@@ -48,9 +48,15 @@ class WholeSecondDriftTest(unittest.TestCase):
         self.assertAlmostEqual(interval, 5.3)
         self.assertFalse(irregular)
 
-    def test_immunemap_declares_nothing(self):
-        self.assertEqual(im.time_step_interval(_stamps(STALLS)), (None, True))
-        self.assertEqual(im.time_step_interval(_stamps(SLOWS)), (None, True))
+    def test_immunemap_declares_the_steady_part_flagged(self):
+        # Never a measured UNIFORM interval (the bug above). Since the Immunemap import takes an
+        # irregular series' steady part (`ims_meta.gap_timing`, as the Imaris reader does),
+        # both declare the 30 s majority rate with the slow gaps flagged.
+        self.assertEqual(im.time_step_interval(_stamps(STALLS)), (30.0, True))
+        self.assertEqual(im.time_step_timing(_stamps(STALLS))['irregularFrames'],
+                         [[3, 4], [7, 8], [11, 12], [15, 16], [19, 20]])
+        self.assertEqual(im.time_step_interval(_stamps(SLOWS)), (30.0, True))
+        self.assertTrue(im.time_step_timing(_stamps(SLOWS))['irregularFrames'])
 
 
 if __name__ == '__main__':
