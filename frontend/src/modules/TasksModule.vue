@@ -19,7 +19,7 @@ import CcProgressBar from '../components/CcProgressBar.vue'
 import SelectionTable, { type SelectionColumn } from '../components/SelectionTable.vue'
 import { taskRows, taskMatchesQuery, taskPoolOptions } from '../utils/taskRows'
 import SplitPage from '../components/SplitPage.vue'
-import { moduleTagStyle } from '../utils/taskModule'
+import { moduleTagStyle, rememberTaskFn } from '../utils/taskModule'
 import { fetchLogBackfill } from '../utils/taskLogBackfill'
 import { useNowTick } from '../composables/useNowTick'
 import { taskElapsed } from '../utils/taskElapsed'
@@ -28,6 +28,10 @@ import { canCancelTask, canRerunTask } from '../utils/taskRerun'
 import { taskInScope } from '../utils/taskScope'
 import { profileLabel } from '../utils/authorStamp'
 import { useQueueReasons } from '../composables/useQueueReasons'
+import { useRouter } from 'vue-router'
+import { useCustomModulesStore } from '../stores/customModules'
+import { allNavGroups, navItemFor } from '../lib/navGroups'
+import { taskHome } from '../utils/kiwiTurn'
 
 // `standalone` = this is the pop-out window (modules/TasksView.vue), not the /tasks page. The only
 // thing it changes is the pop-out button itself, which would otherwise offer to open the window you
@@ -248,6 +252,25 @@ function rerun(t: TaskEntry) {
 // Shared with the per-module task list — one predicate, in utils/taskRerun.ts (see its header).
 const canRerun = (t: TaskEntry) => canRerunTask(t)
 
+// The way back from the green arrow on a module page's task list: each task has a home page, so the
+// task manager offers it beside Rerun — one click back, with the task's function pre-selected there,
+// without remembering which page you came from. Not in the pop-out: it has no pages to go to.
+const router = useRouter()
+const customModules = useCustomModulesStore()
+const homePage = computed(() => {
+  const t = selected.value
+  if (!t || props.standalone) return null
+  const home = taskHome(t.funName, taskDefs.byFn.get(t.funName))
+  const item = home && navItemFor(allNavGroups(customModules.categories), home.path)
+  return home && item ? { ...home, label: item.label } : null
+})
+function goHome() {
+  const home = homePage.value
+  if (!home) return
+  if (home.rememberFn) rememberTaskFn(home.rememberFn.module, home.rememberFn.task)
+  void router.push(home.path)
+}
+
 async function copyLog() {
   if (!selected.value?.log.length) return
   await copy(selected.value.log.join('\n'))
@@ -467,6 +490,10 @@ const FILTERS: ChipOption[] = [
                 v-tooltip.left="'Reload log from disk'">
                 <i :class="['pi', syncing(selected) ? 'pi-spin pi-spinner' : 'pi-refresh']" />
               </button>
+              <button v-if="homePage" class="ra-btn home-btn cc-btn cc-btn-bare cc-btn-icon" @click="goHome"
+                v-tooltip.left="`Back to ${homePage.label}`">
+                <i class="pi pi-arrow-right" />
+              </button>
               <button v-if="canCancelTask(selected) || selected.cancelling" :disabled="selected.cancelling"
                 class="ra-btn cc-btn cc-btn-bare cc-btn-icon danger" @click="cancelTask(selected)"
                 v-tooltip.left="selected.cancelling ? 'Cancelling…' : selected.chainRunId ? 'Stop chain run' : 'Cancel task'">
@@ -564,6 +591,8 @@ const FILTERS: ChipOption[] = [
    table is sized, so its cells clip — an undersized column hides a button behind a "…". Reserving
    for three left a running row's lone ✕ floating at the far edge of an empty column. */
 .tm-table :deep(.sel-actions) .cc-btn { padding: 0.15rem 0.25rem; }
+/* the mirror of the per-module list's green "open in task manager" arrow (TaskList .jump-btn) */
+.home-btn { color: var(--cc-ink-green); -webkit-text-stroke: 0.4px var(--cc-ink-green); }
 
 /* ── Log panel ────────────────────────────────────────────────────────── */
 .tm-log-panel {
