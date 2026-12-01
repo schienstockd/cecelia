@@ -112,3 +112,35 @@ end
     @test sim["1"]["seedSize"] == 0.25 && sim["0"]["seedSize"] == 0.4      # 0.265 on the 0.05 step
     @test twoP["1"]["mergeMaxDistance"] == 0.5 && sim["1"]["mergeMaxDistance"] == 0.05
 end
+
+@testset "a served spec's µm defaults at a scale — leaves, sections, group entries and seeds" begin
+    # expected values are the golden table's rows (cellDiameter 10 → 1, seedSize 4 → 0.4, at ×0.1)
+    row(why) = only(filter(c -> c.why == why, _UM_GOLDEN.defaults))
+    dia, seed = row("cellpose diameter on SIM"), row("coastal seed size on SIM")
+    leaf(c) = merge(_um_dict(c.param), Dict{String,Any}("default" => c.value))
+    spec() = Dict{String,Any}("params" => Any[
+        Dict{String,Any}("key" => "motion", "type" => "section", "params" => Any[leaf(seed),
+            Dict{String,Any}("key" => "maxLost", "type" => "int", "default" => 3)]),
+        Dict{String,Any}("key" => "models", "type" => "group", "params" => Any[leaf(dia)],
+            "default" => Dict{String,Any}("0" => Dict{String,Any}("cellDiameter" => dia.value, "model" => "cyto3")),
+            "entryDefaults" => Any[Dict{String,Any}("cellDiameter" => dia.value)])])
+    s = spec(); seen = Base.IdSet{Any}()
+    @test Cecelia.scale_spec_defaults!(s, Float64(dia.scale); seen)     # holds a length param
+    @test s["params"][1]["params"][1]["default"] ≈ seed.expect          # inside a section
+    @test s["params"][1]["params"][2]["default"] == 3                   # not a length
+    @test s["params"][2]["params"][1]["default"] ≈ dia.expect           # a group's leaf
+    @test s["params"][2]["default"]["0"]["cellDiameter"] ≈ dia.expect   # its default entry
+    @test s["params"][2]["default"]["0"]["model"] == "cyto3"
+    @test s["params"][2]["entryDefaults"][1]["cellDiameter"] ≈ dia.expect   # a position seed
+    # a param dict reached again (a composite's merged params) is scaled once, but still counts
+    shared = Dict{String,Any}("params" => s["params"])
+    @test Cecelia.scale_spec_defaults!(shared, Float64(dia.scale); seen)
+    @test s["params"][1]["params"][1]["default"] ≈ seed.expect
+    @test s["params"][2]["default"]["0"]["cellDiameter"] ≈ dia.expect
+    # no length param → false, nothing changed
+    plain = Dict{String,Any}("params" => Any[Dict{String,Any}("key" => "n", "type" => "int", "default" => 3), "junk"])
+    @test !Cecelia.scale_spec_defaults!(plain, 0.1) && plain["params"][1]["default"] == 3
+    # ×1 leaves every default as written
+    one = spec(); Cecelia.scale_spec_defaults!(one, 1.0)
+    @test one["params"][2]["default"]["0"]["cellDiameter"] == dia.value
+end

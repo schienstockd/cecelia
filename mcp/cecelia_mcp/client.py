@@ -170,6 +170,8 @@ ALLOWED_ROUTES = frozenset(
 # visibility conditions) — is bloat Claude doesn't need, so `get_module_params` strips it at the MCP
 # boundary. The shared /api/tasks/definitions route is untouched (the frontend still gets full specs).
 _PARAM_KEEP = ("key", "label", "type", "default", "min", "max", "step", "tip",
+               # `unit` ("um" / "um2") marks a length whose default scales with the image (`_um_note`)
+               "unit",
                # `field`/`accepts` say WHAT a selection param wants (which versioned field, which pop
                # types; `popScope` is the legacy cells-vs-tracks form custom modules may still use). The option LIST is live project state, not in the spec, so these are the only
                # hint available for the params that matter most when wiring a chain — which
@@ -210,6 +212,25 @@ def _trim_param(p: dict) -> dict:
     return out
 
 
+def _has_um_param(params) -> bool:
+    return any(isinstance(p, dict) and (p.get("unit") in ("um", "um2") or _has_um_param(p.get("params")))
+               for p in params or [])
+
+
+def _um_note(spec: dict) -> dict:
+    """`{"umDefaults": …}` for a task with a length (`unit`) param, else `{}`. The defaults of those
+    params scale with the image's pixel size (app/src/tasks/task/um_scale.jl); the server applies the
+    scale when the call names images and stamps `umScale` — this only says which the reader has."""
+    if "umScale" in spec:
+        return {"umDefaults": f"µm defaults at ×{spec['umScale']:g} for these images' pixel size, as the "
+                              "form fills them; min/max stay the ×1 reference range (a length runs at any "
+                              "value ≥ 0)"}
+    if _has_um_param(spec.get("params")):
+        return {"umDefaults": "per-µm reference values (tuned at 0.3 µm/px); finer images scale them "
+                              "down — pass image_uids or set_uid for this data's defaults"}
+    return {}
+
+
 def _trim_module_params(raw: dict) -> dict:
     """Reduce raw task definitions to `{category: [{fun_name, label, purpose?, useWhen?, notWhen?,
     params: [{<kept fields>}]}]}`. The three discovery fields are dropped when discovery is off."""
@@ -227,6 +248,7 @@ def _trim_module_params(raw: dict) -> dict:
                 **({"writes": spec["outputValueName"]} if spec.get("outputValueName") else {}),
                 # what the task is for, when to use it and when not (TASK_DISCOVERY_PLAN Decision 1)
                 **(discovery_fields(spec) if on else {}),
+                **_um_note(spec),
                 "params": [_trim_param(p) for p in spec.get("params", [])],
             }
             for spec in specs
@@ -420,14 +442,20 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
         """`{version, installed}` of the running app."""
         return self._request("GET", "/api/version")
 
-    def get_module_params(self, category: str | None = None, fun_name: str | None = None):
+    def get_module_params(self, category: str | None = None, fun_name: str | None = None,
+                          project_uid: str | None = None, image_uids: list[str] | None = None,
+                          set_uid: str | None = None):
         # Task param SPECS (valid ranges/defaults/types), project-independent. Optional `category`
         # narrows to one module (the part before the dot in a fun_name, e.g. "tracking"); `fun_name`
         # to one task (a whole module can exceed what a tool result shows — segment is ~70 KB).
         # Trimmed to the suggestion-relevant fields (drops UI-widget plumbing) — see `_trim_module_params`.
+        # Images (`image_uids` or a set) → the server scales µm defaults to them, as the form does.
         if fun_name and not category:
             category = fun_name.split(".", 1)[0]
-        out = _trim_module_params(self._request("GET", "/api/tasks/definitions", {"category": category}))
+        scope = ({"projectUid": project_uid, "imageUids": ",".join(image_uids or []) or None,
+                  "setUid": set_uid} if image_uids or set_uid else {})
+        out = _trim_module_params(self._request("GET", "/api/tasks/definitions",
+                                                {"category": category, **scope}))
         if fun_name:
             out = {c: [s for s in specs if s["fun_name"] == fun_name] for c, specs in out.items()}
             out = {c: specs for c, specs in out.items() if specs}
