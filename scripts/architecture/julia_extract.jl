@@ -12,7 +12,8 @@
 #                   don't count; a `$(…)` interpolation does (`strip_comments`). Areas: julia_areas.toml.
 #
 # Introspection (subtypes, methods, fieldnames) is exact for what it sees. The name-reference graph
-# is static and approximate: a local variable that shadows a package function and is called would
+# is static and approximate: a closure or local assignment inside a block shadows a package function
+# of the same name for that block (`local_names`), but a shadowing argument or loop variable would still
 # count, and a call through a variable (`f = foo; f(x)`) would not. Good enough for a map, not for
 # proofs.
 #
@@ -198,6 +199,32 @@ function scan_string!(out, s, i, interpolates)
     i
 end
 
+# An indented closure (`f(x) = …`), `function f(` or assignment (`f = …`, `local f`): a local binding.
+const _LOCAL_BINDING = r"(?m)^[ \t]+(?:(?:function|local)[ \t]+([A-Za-z_][A-Za-z0-9_]*!?)|([A-Za-z_][A-Za-z0-9_]*!?)(?:\([^\n]*\)[ \t]*(?:::[^=\n]+)?)?[ \t]*=(?![=>]))"
+
+"""
+    local_names(code) -> Vector{Tuple{UnitRange{Int},Set{String}}}
+
+Each top-level block of `code` (already through `strip_comments`) with the names bound locally inside it:
+an indented closure (`_finite(v) = …`), `function f(`, `local f` or assignment (`f = …`). A block runs from
+a line that starts at column 0 to the next such line. A call to one of those names inside the block is to
+the local, not to a package function of the same name: `behaviour/hmm.jl`'s `_finite` closure is not
+`plotting`'s `_finite`. Approximate the other way too: a keyword argument on a continuation line
+(`    detail = …`) reads as a binding, which can only hide a same-named call in that one block.
+"""
+function local_names(code::AbstractString)
+    starts = [1; [i + 1 for i in findall(==('\n'), code) if i < ncodeunits(code) && !isspace(code[i + 1])]]
+    stops = [starts[2:end] .- 1; ncodeunits(code)]
+    blocks = Tuple{UnitRange{Int},Set{String}}[]
+    for (a, b) in zip(starts, stops)
+        names = Set{String}(something(m[1], m[2]) for m in eachmatch(_LOCAL_BINDING, SubString(code, a, b)))
+        isempty(names) || push!(blocks, (a:b, names))
+    end
+    blocks
+end
+
+_is_local(blocks, name, at) = any(((r, ns),) -> at in r && name in ns, blocks)
+
 function area_graph()
     fn_area = Dict{String,String}()
     fn_areas = Dict{String,Set}()   # every area that defines a method of the function
@@ -224,8 +251,11 @@ function area_graph()
         loc[a] = get(loc, a, 0) + count(==('\n'), src)
         nfiles[a] = get(nfiles, a, 0) + 1
         code = strip_comments(src)
+        locals = local_names(code)
         for m in eachmatch(r"(?<![\w.:])(?:Cecelia\.)?([A-Za-z_][A-Za-z0-9_]*!?)(\.?\()?", code)
             name, called = m[1], m[2] !== nothing
+            # a call to a closure / local of the same name is not a call into the package function
+            called && !startswith(m.match, "Cecelia.") && _is_local(locals, name, m.offset) && continue
             b = called ? get(fn_area, name, get(ty_area, name, nothing)) : get(ty_area, name, nothing)
             (b === nothing || b == a) && continue
             # Calling a function your own area adds a method to is dispatch into your own extension

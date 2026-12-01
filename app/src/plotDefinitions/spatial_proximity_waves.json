@@ -1,0 +1,19 @@
+{
+  "id": "spatial_proximity_waves",
+  "label": "Proximity waves",
+  "category": "profiles",
+  "sketch": "proximityWaves",
+  "answers": "Where along an edge does each population peak?",
+  "module": "spatialAnalysis",
+  "family": "summary",
+  "chartTypes": ["wave", "heatmap"],
+  "whiteboardCompatible": true,
+  "dataSource": {
+    "popTypes": [
+      { "popType": "flow", "granularity": "cell", "label": "Gated" }
+    ],
+    "matrix": { "mode": "proximity" }
+  },
+  "scopeModes": ["summarised"],
+  "params": []
+}

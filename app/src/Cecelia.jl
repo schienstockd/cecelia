@@ -337,6 +337,7 @@ include("model/zarr_store.jl")   # OME-ZARR structural reads (series_base, ngff_
 include("qc.jl")
 include("run_log.jl")
 include("run_provenance.jl")   # run history: inputs / replaces / gates a run read, read off the task specs
+include("run_params_lookup.jl")   # run history: params by output name (`read_module_fun_params*`, `run_log_params_for_output`)
 include("label_props.jl")
 include("gating/transforms.jl")
 include("gating/gates.jl")
@@ -462,6 +463,8 @@ include("tasks/spatialAnalysis/detectAggregates.jl")
 include("tasks/spatialAnalysis/contact_targets.jl")   # target grouping shared by both contact routes
 include("tasks/spatialAnalysis/cellContacts.jl")
 include("tasks/spatialAnalysis/proximity_bands.jl")
+include("tasks/spatialAnalysis/proximity_waves.jl")   # peak / centroid / FWHM / onset / order per population
+include("tasks/spatialAnalysis/proximity_edge.jl")    # the "Region edge" distance source
 include("tasks/spatialAnalysis/proximityProfile.jl")
 include("tasks/spatialAnalysis/contactsMeshes.jl")
 include("tasks/spatialAnalysis/aggregatesMeshes.jl")

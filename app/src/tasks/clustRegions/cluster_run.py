@@ -17,7 +17,8 @@ segment, the member labels and their basis-population codes.
 
 Params: suffix, segments [{uID, valueName, propsPath, labels, popCodes}], basis (population names ↔
 code index), graphPaths {uID: path}, graphSuffix, compCols (composition column names, aligned to basis),
-otherCol, densityCol, diversityCol (effective types nearby, `spatial_utils.effective_types`), includeOther, pooling ("frame"|"track"|"movie", spatial_utils.POOLINGS), clusterMethod ("leiden"|"kmeans"), numClusters, resolution, createUmap,
+otherCol, densityCol, diversityCol (effective types nearby, `spatial_utils.effective_types`), includeOther, pooling ("frame"|"track"|"movie", spatial_utils.POOLINGS), cellRegion ("blended"|"nearest", window
+graphs only: docs/todo/REGION_WINDOWS_PLAN.md), clusterMethod ("leiden"|"kmeans"), numClusters, resolution, createUmap,
 randomState, qcOutPath.
 """
 from collections import defaultdict
@@ -46,6 +47,8 @@ def run(params):
     inc_other  = bool(script_utils.get_param(params, "includeOther", default=True))
     # "track": sum each track's per-frame neighbour counts → one composition, one region per track
     pooling    = script_utils.get_param(params, "pooling", default="frame")
+    # window graphs: a cell's region voted from the windows around it, or its tile's (nearest window)
+    blend      = script_utils.get_param(params, "cellRegion", default="blended") == "blended"
     n_basis    = len(basis)
 
     if len(segments) == 0 or n_basis < 2:
@@ -58,7 +61,7 @@ def run(params):
     for seg in segments:
         by_uid[seg["uID"]].append(seg)
 
-    comp_blocks, obs_blocks, coverages = [], [], []
+    comp_blocks, obs_blocks, coverages, blends = [], [], [], []
     # per-image metrics of the graph actually loaded — banked in the run's QC so Julia can flag a graph
     # too sparse for composition vectors (the same check + threshold as the graph task, cellNeighbours.jl)
     graph_metrics = {}
@@ -89,6 +92,7 @@ def run(params):
         n_dropped = int((codes_all >= 0).sum() - keep.sum())
         if n_dropped:
             log.log(f">> {uid}: {n_dropped} basis cells are not on a track — they get no region")
+        blends.append(spatial_utils.image_region_blend(a, obs_all, keep, counts, pooling) if blend else None)
         obs_all = obs_all.loc[keep].reset_index(drop=True)
         win_grid = spatial_utils.graph_window_grid(a)
         m = spatial_utils.window_metrics(a) if win_grid else spatial_utils.graph_metrics(a)
@@ -133,7 +137,7 @@ def run(params):
     if windows:
         # a window's cell count joins its composition, so dense, sparse and near-empty places separate
         density = counts.sum(axis=1)
-        Xc = np.hstack([Xc, (density / max(density.max(), 1.0))[:, None]]).astype(np.float32)
+        Xc = spatial_utils.window_features(counts, spatial_utils.window_density_scale(counts))
     if X.shape[1] != len(comp_cols):
         log.log(f"[ERROR] clustRegions: composition has {X.shape[1]} columns, expected {len(comp_cols)}")
         return
@@ -147,8 +151,17 @@ def run(params):
         create_umap=bool(script_utils.get_param(params, "createUmap", default=True)),
         random_state=int(script_utils.get_param(params, "randomState", default=0)),
         log=log.log, run_env=run_env)
+    # Blended (window graphs): each cell's own composition, density and voted region
+    blended = None
+    if windows and blend:
+        blended = spatial_utils.blended_cell_regions(counts, clustered.obs["clusters"], comp_blocks, blends,
+                                                     list(by_uid))
+        X, cell_density = blended["X"], blended["density"]
+    elif windows:
+        cell_density = density[inverse]
     # back to one row per CELL for the write-back (per track: every cell takes its track's region)
-    adata = spatial_utils.broadcast_clusters(clustered, X, obs, inverse)
+    adata = spatial_utils.broadcast_clusters(clustered, X, obs, inverse,
+                                             labels=None if blended is None else blended["labels"])
 
     # hundreds of regions is not a result, and the pages draw a label, legend row and heatmap column per
     # region — refuse to write it rather than leave a run that freezes the browser
@@ -162,7 +175,7 @@ def run(params):
     # (SPATIAL_REGIONS_PLAN Decision 16); names are Julia's `compCols`/`otherCol`, one namer for both ──
     comp_obs = {comp_cols[j]: X[:, j] for j in range(len(comp_cols))}
     if windows:
-        comp_obs[density_col] = density[inverse]       # cells in its window per frame (edge-corrected)
+        comp_obs[density_col] = cell_density           # cells in its window per frame (edge-corrected)
     # local diversity: how many basis types each cell effectively has around it (basis only, not "other")
     diversity_col = script_utils.get_param(params, "diversityCol", default=None)
     if diversity_col is not None:
@@ -179,6 +192,10 @@ def run(params):
                                                col_prefix="regions", extra_obs=comp_obs)
     qc["otherAllZero"] = other_all_zero
     qc["windowGraph"] = windows
+    if windows:
+        qc["cellRegion"] = "blended" if blend else "nearest"
+    if blended is not None:
+        qc["blendQc"] = blended["qc"]                  # per image, both labellings (spatial_utils.region_blend_qc)
     qc["coverage"] = float(min(coverages)) if coverages else 0.0
     qc["graphMetrics"] = graph_metrics
     qc["runEnv"] = run_env

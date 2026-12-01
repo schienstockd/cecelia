@@ -191,3 +191,30 @@ function _apply_group_um_defaults(task::CciaTask, params::Dict{String,Any};
     end
     out
 end
+
+"""
+    scale_spec_defaults!(spec, scale) -> Bool
+
+A served task spec (`/api/tasks/definitions`) with its µm defaults at `scale`, as the form fills them
+for the images in hand: every param's `default` through `_scaled_spec_default` (a group's default
+entries too), a group's `entryDefaults` seeds likewise, at any depth of section / group. Mutates `spec`;
+a param dict reached twice (a composite's merged params are its steps' own objects) is scaled once.
+Returns whether the spec holds a `unit` param at all — the caller's cue to say what scale it shows.
+"""
+function scale_spec_defaults!(spec::AbstractDict, scale::Real; seen::Base.IdSet{Any} = Base.IdSet{Any}())::Bool
+    found = false
+    walk(ps) = for p in something(ps, Any[])
+        p isa AbstractDict || continue
+        _is_length_param(p) && (found = true)
+        if !(p in seen)
+            push!(seen, p)
+            haskey(p, "default") && (p["default"] = _scaled_spec_default(p, p["default"], scale))
+            tbl = get(p, "entryDefaults", nothing)
+            tbl isa AbstractVector && (p["entryDefaults"] = Any[e isa AbstractDict ?
+                only(values(_scaled_spec_default(p, Dict{String,Any}("0" => e), scale))) : e for e in tbl])
+        end
+        walk(get(p, "params", nothing))
+    end
+    walk(get(spec, "params", nothing))
+    found
+end

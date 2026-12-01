@@ -1,0 +1,134 @@
+# ── Params by output name — "pick a name, get its settings back" ────────────────────────────────
+#
+# The readers behind the module form's restore: what a task was last run with UNDER a given output
+# name. The by-name record in `ccid.json` (`meta.funParamsByName`, written by `write_module_fun_params!`,
+# model/image.jl) answers first; the run log (run_log.jl) answers for names that predate it. Resolving a
+# run's output name reads the task's spec (`task_params_name`), so these sit in run history, above the
+# task framework — the stores they read stay in model/ and run records.
+
+"""
+    read_module_fun_params(ccid_dir, fun; value_name = "") -> Dict | nothing
+
+Last-used params for task `fun` in `<ccid_dir>/ccid.json`, or `nothing` if absent. `ccid_dir` is an
+object metadata dir (`{proj}/1/{uid}/`) — image or set.
+
+With a `value_name`, prefers what was last run UNDER THAT NAME (`meta["funParamsByName"][fun][name]`)
+and falls back to the flat last-run blob (`meta["funParams"][fun]`). The fallback is the point: the
+first time a name is used there is nothing banked for it, and starting from the last run is a better
+default than the task's bare defaults — and is what the form did before this existed.
+"""
+function read_module_fun_params(ccid_dir::String, fun::String;
+                                value_name::AbstractString = "")::Union{Dict{String,Any},Nothing}
+    if !isempty(value_name)
+        hit = read_module_fun_params_by_name(ccid_dir, fun, value_name)
+        isnothing(hit) || return hit
+    end
+    meta = _read_meta(ccid_dir)
+    isnothing(meta) && return nothing
+    _fun_params_entry(get(meta, FUN_PARAMS_META_KEY, nothing), fun)
+end
+
+"""
+    read_module_fun_params_by_name(ccid_dir, fun, value_name) -> Dict | nothing
+
+ONLY what was last run under `value_name` — no fallback to the flat blob.
+
+Separate from the fallback-taking read above because the caller needs to tell the two apart. The form
+must REPLACE what the user is looking at when a name has params banked for it, and leave it alone when
+it does not: falling back there would quietly discard edits the user had just made, replacing them
+with the previous run's. "Nothing banked for this name" and "here are the previous run's params" are
+different answers and only one of them is safe to apply.
+
+Answers for names that PREDATE the by-name record too, by falling back to the run log
+(`run_log_params_for_output`) — which has always recorded every run's params, and from which the
+output name is recoverable. Without that this returns `nothing` for every existing project until each
+name is re-run once, which is the same as the feature not working. The by-name blob stays because it
+is exact and covers the SET dir (which keeps no run log); the log is the retroactive half.
+"""
+function read_module_fun_params_by_name(ccid_dir::String, fun::String,
+                                        value_name::AbstractString)::Union{Dict{String,Any},Nothing}
+    isempty(value_name) && return nothing
+    meta = _read_meta(ccid_dir)
+    if !isnothing(meta)
+        hit = _fun_params_entry(_fun_params_entry(get(meta, FUN_PARAMS_BY_NAME_META_KEY, nothing), fun),
+                                String(value_name))
+        isnothing(hit) || return hit
+    end
+    run_log_params_for_output(ccid_dir, fun, value_name)
+end
+
+"""
+    run_log_params_for_output(ccid_dir, fun, value_name) -> Dict | nothing
+
+The params of the most recent run of `fun` that wrote its output under `value_name`, or `nothing`.
+
+**This is what makes "pick a name, get its settings back" work on work that already exists.** Params
+are banked per output name in `ccid.json` (`meta.funParamsByName`) only from the run that banks them
+onwards — so on every project segmented before that existed, every name resolved to "nothing banked"
+and the form restored nothing. Nobody re-runs six segmentations to seed a convenience feature.
+
+The history was already on disk: this log records every run's params, and a run's output name is
+recoverable from them (`task_params_name`: the spec's `namespace`, or the input a task writes into). So the by-name record is a
+fast index over this, not the only copy — and a name that predates it is found here instead.
+
+Two deliberate choices:
+  • **Only a run that finished `"done"` counts.** A failed run's params are "what was tried", not what
+    the name was made with. More to the point, the two halves of this feature have to agree on one set
+    of names: the picker offers what EXISTS in the namespace, and a failed run wrote nothing — so
+    honouring one would restore settings for a name the list will never offer. (It first fell back to
+    a failed run when no successful one existed, which is exactly that mismatch.) The alternative —
+    offering failed names in the picker — cannot be had cheaply: that list is the image payload's
+    per-namespace listing, shared with `valueNameSelection`, where a name that was never written is a
+    task that fails on read.
+  • **`valueName` is put back.** `_run_log_params` strips it because the entry carries it as its own
+    field — but it is a real form param (the INPUT version a task reads), so a record restored
+    without it would silently reset which version the task runs on.
+
+The reverse mismatch stays possible and is the harmless direction: a name in the picker with nothing
+to restore (written by a different task, or before the run log existed) answers `nothing`, and the
+form is left alone rather than overwritten. A run older than `RUN_LOG_CAP` is still found: it was
+rotated into the archive, which is searched when the main file has no answer.
+"""
+function run_log_params_for_output(ccid_dir::AbstractString, fun::AbstractString,
+                                   value_name::AbstractString)::Union{Dict{String,Any},Nothing}
+    (isempty(fun) || isempty(value_name)) && return nothing
+    entries = read_run_log(ccid_dir)
+    isempty(entries) && !isfile(run_log_archive_path(ccid_dir)) && return nothing
+
+    # Resolved once so an entry for a task that no longer exists costs one lookup, not one per entry.
+    # The per-entry call stays `task_params_name` rather than its pure `_spec_output_name` half: that
+    # would skip the `::CompositeTask` method and answer `""` for exactly the tasks the module pages
+    # run. Re-entering `_task_spec` per entry is the price (a cached read, plus a deepcopy + a model-dir
+    # scan for a task with dynamic options) and it is paid only while resolving a name.
+    task = try
+        _task_from_fun_name(String(fun))
+    catch
+        nothing
+    end
+    isnothing(task) && return nothing
+
+    hit = _params_for_output_in(entries, task, fun, value_name)
+    isnothing(hit) || return hit
+    # not in the recent window: the run may have been rotated into the archive (see *Archive*)
+    _params_for_output_in(read_run_log_archive(ccid_dir), task, fun, value_name)
+end
+
+function _params_for_output_in(entries, task, fun::AbstractString, value_name::AbstractString)
+    for e in Iterators.reverse(entries)          # newest first — the most recent run under the name
+        # legacy entries carry no status and are historical successes (the log was append-on-finish
+        # for :done/:failed only — see the header). `running` is skipped with the rest: a run in
+        # flight has not written its output yet, so the picker is not offering that name either.
+        run_entry_status(e) == "done" || continue
+        run_entry_unchanged(e) && continue       # wrote nothing, so it did not produce the output
+        _rl_str(e, "fun") == String(fun) || continue
+        p = _rl_get(e, "params", nothing)
+        p isa AbstractDict || continue
+        params = Dict{String,Any}(String(k) => v for (k, v) in p)
+        # put `valueName` back first: for a task that writes into its input (tracking) it IS the name
+        vn = _rl_str(e, "valueName")
+        isempty(vn) || (params["valueName"] = vn)
+        task_params_name(task, params) == String(value_name) || continue
+        return params
+    end
+    nothing
+end

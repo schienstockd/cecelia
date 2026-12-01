@@ -857,7 +857,7 @@ out*.
 
 **`outputRegistry`** — on a label-writer's `valueNameInput`, the `ccid.json` registry the name lands in
 when it is not `labels`: `segment.branching` writes `"outputRegistry": "branch_labels"`. The run's
-taken-name guard (`output_registry` → `assert_labels_free`, `app/src/segmentation.jl`) and the form's
+taken-name guard (`output_registry`, `app/src/tasks/task/spec_leaves.jl` → `assert_labels_free`, `app/src/segmentation.jl`) and the form's
 "Exists — use …" hint (`labelsTakenAdvisory`) both read it, so they check the same registry.
 
 Unlike `text`, the value is validated (`app/src/tasks/task.jl`): non-empty, no path separator. It
@@ -1235,6 +1235,10 @@ intravital 2P) — not bounds:
   `resolve_run_params` (a set run: the finest image). A saved run's, a draft's or a chain node's
   value the user set is never rescaled. A `(µm)` number field at its scaled default says so on hover. Both twins
   are pinned to `app/test/golden/um_scaled_defaults.json`.
+- **Served** — `/api/tasks/definitions` with `projectUid` + `imageUids` (or `setUid`) serves the specs
+  with these defaults at those images' factor (`scale_spec_defaults!`, um_scale.jl) and stamps
+  `umScale` on each spec holding a `unit` param; the MCP `get_module_params` passes its images there
+  and says per task (`umDefaults`) whether it shows scaled or per-µm reference defaults.
 - **`hardMin` / `hardMax`** — limits the tool itself enforces at any scale (btrack: join distance
   ≥ 1 µm). The slider, the scaled default, `clampToSpec` and `_validate_range` all hold them.
 - **Not a `unit`: btrack's motion model** (`accuracy`, the three noise multipliers). `accuracy` is a
@@ -1325,7 +1329,10 @@ since pixels are what the engine receives and what a reference tuned in pixels c
 with the prefix stripped from the labels (display only — the stored value stays the raw column name).
 
 **`params`** — the child params of a `section` or `group`. Their values are stored FLAT in the values
-dict, not nested, which is why a `showIf` may cross that boundary in either direction.
+dict, not nested, which is why a `showIf` may cross that boundary in either direction. A chain node may
+hold a section's values nested under its key; the run lifts them only where no flat value exists
+(`_flatten_sections`), so moving an existing param into a section is safe only because the chain editor
+reads both and drops the flat copy on an edit (`storedValueFor` / `withStoredValue`, `tasks/paramValues.ts`).
 
 **`$include`** — not a param but an item IN the params array: `{ "$include": "imageTiling" }` splices
 in every param from `app/src/tasks/fragments/imageTiling.json`. For a block repeated verbatim across

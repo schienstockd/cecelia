@@ -122,7 +122,12 @@ const COHORT_METRICS = Dict{String,Vector{String}}(
     "spatialAnalysis.roiDiscovery"     => ["nCandidates", "nRois", "maskCoverage"],
     # region clustering (set-scope, one run): per-image region distribution — an image collapsed to
     # one region / a very different dominant-region fraction is an outlier. See clustRegions/cluster.jl.
-    "clustRegions.cluster"           => ["nCells", "nClusters", "largestClusterFrac"],
+    # A Blended run on a window graph adds, per image, how often the cell vote overrode windows that all
+    # agree (`interiorFlipFrac`) and how speckled the cells' regions are: an image far above its peers
+    # is where the vote fights the window clustering (REGION_WINDOWS_PLAN.md kill criteria). Absent on
+    # cell graphs and Nearest window runs, so those images simply sit out these two.
+    "clustRegions.cluster"           => ["nCells", "nClusters", "largestClusterFrac",
+                                         "interiorFlipFrac", "speckleBlended"],
     # lens query: an image whose cells mostly score high against a lens from elsewhere holds a lot of
     # "places like this"; nScored drops where the region run left cells out. See clustRegions/lensQuery.jl.
     "clustRegions.lensQuery"         => ["nScored", "nStrong"],
@@ -202,10 +207,17 @@ names. Empty for a task with its own metrics, a non-composite or an unknown name
 """
 function cohort_parts(fun_name::AbstractString)::Vector{String}
     haskey(COHORT_METRICS, fun_name) && return String[]
-    task = try _task_from_fun_name(fun_name) catch; nothing end
-    task === nothing && return String[]
-    filter(s -> haskey(COHORT_METRICS, s), _composite_step_names(task))
+    filter(s -> haskey(COHORT_METRICS, s), get(COHORT_COMPOSITE_STEPS, String(fun_name), String[]))
 end
+
+# Composite fun → its declared step names. Filled from above, like `COHORT_METRICS`: the task framework
+# records a composite's steps when it registers it (`_register_cohort_composite!`, task/registry.jl), so
+# `cohort_parts` answers without reaching up into the task layer to resolve the name.
+const COHORT_COMPOSITE_STEPS = Dict{String,Vector{String}}()
+
+register_cohort_composite!(fun_name::AbstractString, steps::AbstractVector) =
+    (COHORT_COMPOSITE_STEPS[String(fun_name)] = String[String(s) for s in steps])
+unregister_cohort_composite!(fun_name::AbstractString) = (delete!(COHORT_COMPOSITE_STEPS, String(fun_name)); nothing)
 
 # The no-metrics message, naming a composite's steps when it has them (the route's 400 and the
 # Julia API's error say the same thing).

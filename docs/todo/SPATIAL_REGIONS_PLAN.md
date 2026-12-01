@@ -646,12 +646,17 @@ behaviour over time in different areas. Mockup: the *Behaviour Regions Plan* art
   and each node's tile per frame, beside the cell-to-cell graphs, so the window definition stays in the
   one graph task (Decision 17). `clustRegions` on a window graph clusters WINDOWS — counted over the whole
   movie (default: a region is a place) or per frame — with the window's cell count as an extra density
-  column so empty windows form their own region; cells take their tile's region. Sizes: 50 µm windows on
+  column so empty windows form their own region; cells take their tile's region (now *Nearest window*;
+  the default *Blended* interpolates the windows around each cell and votes its region —
+  [`REGION_WINDOWS_PLAN.md`](REGION_WINDOWS_PLAN.md)). Sizes: 50 µm windows on
   a 266 × 265 µm field = 25 µm tiles, 11 × 11 = 121 per frame. Contact stats refuse a window graph.
   **BUILT** (`feat/behaviour-regions`): grid from the cells' extent starting at 0 µm (not the image's
   field of view — empty margins past the last cell are not windows); empty windows are dropped from the
-  clustering (no cell takes its region from one), so the "empty" region waits for the map in B3; a
-  window's UMAP point sits on one cell of its tile, so windows with no cell of their own don't show on it.
+  clustering (no cell takes its region from one), so the "empty" region waits for the map in B3 (there:
+  a lattice point whose surrounding windows hold no cells draws as empty, not as a voted region); a
+  window's UMAP point sits on one cell of its tile, so windows with no cell of their own don't show on it
+  (with *Blended* cell regions also a window none of whose tile cells voted for its region:
+  `windowsWithoutPoint` in the run's QC).
   The density column is cells per window PER FRAME (so movie length doesn't scale it) and per FULL
   window: an edge window, part outside the field, is divided by its inside fraction (`window_coverage`).
   Caveat: pooling over the movie assumes the tissue holds still — a drifting field blurs its map.
@@ -660,8 +665,10 @@ behaviour over time in different areas. Mockup: the *Behaviour Regions Plan* art
 - **B3 — region map fill + one shared tile model.** A `TileGrid` (geometry, A1 names, legend, palette,
   one JSON shape) shared by the landscape (viewport frame, on-screen aid, not recorded) and the region
   map (tissue frame, recorded). NOT one shared SVG overlay: the two live in different coordinate frames
-  and only one is recorded. Region fill = a coarse 2D region raster through the region colouring path in
-  viewer AND movie; `get_region_map` MCP tool returns the landscape's tile JSON so `mark_tile` works on it.
+  and only one is recorded. Region fill = a 2D region raster through the region colouring path in
+  viewer AND movie — under *Blended* cell regions sampled from the same classifier on a fine lattice
+  (`vote_regions`), not painted per tile, or it repaints the tile grid over cells that no longer follow
+  it (`REGION_WINDOWS_PLAN.md`); per-tile only for *Nearest window*; `get_region_map` MCP tool returns the landscape's tile JSON so `mark_tile` works on it.
   Open: whether the viewer/movie can draw a Z-flattened coarse raster without a new primitive.
 
 ---

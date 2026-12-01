@@ -25,6 +25,7 @@
 
     <text x="525"  y="70" font-size="26" font-weight="700">Design</text>
     <text x="525"  y="108" font-size="15" font-family="ui-monospace, monospace">docs/todo/*_PLAN.md</text>
+    <text x="525"  y="130" font-size="15" font-style="italic" fill="#6b6b66">plan review before it is shown</text>
 
     <text x="875"  y="70" font-size="26" font-weight="700">Ship</text>
     <text x="875"  y="108" font-size="15" font-family="ui-monospace, monospace">PRs · CI · convention tests</text>

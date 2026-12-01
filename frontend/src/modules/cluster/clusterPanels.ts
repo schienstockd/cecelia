@@ -56,14 +56,14 @@ export const CLUSTER_PANELS: Record<string, ClusterPanelDef> = {
   hmmStates: {
     label: 'HMM states',
     answers: 'How do the HMM states split across track clusters?',
-    component: ClusterHmmStatesPanel, category: 'makeup', sketch: 'states', trackOnly: true, needsCols: 'hmmState',
+    component: ClusterHmmStatesPanel, category: 'makeup', sketch: 'clusterStates', trackOnly: true, needsCols: 'hmmState',
     analysisBoard: true, rail: CLUSTER_RAIL, props: ctx => ({ hmmCols: ctx.hmmStateCols }),
     visControls: ['legend', 'grid', 'palette', 'title', 'labX', 'labY', 'fontSize'],
   },
   hmmTransitions: {
     label: 'HMM transitions',
     answers: 'How do HMM transitions differ per cluster?',
-    component: ClusterHmmTransitionsPanel, category: 'profiles', sketch: 'transitions', trackOnly: true, needsCols: 'hmmTransition',
+    component: ClusterHmmTransitionsPanel, category: 'profiles', sketch: 'clusterTransitions', trackOnly: true, needsCols: 'hmmTransition',
     analysisBoard: true, rail: CLUSTER_RAIL, props: ctx => ({ hmmCols: ctx.hmmTransitionCols }),
     visControls: ['legend', 'grid', 'title', 'labX', 'labY', 'fontSize'],
   },
