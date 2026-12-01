@@ -13,7 +13,7 @@ import CcToggle from './CcToggle.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import { useProjectStore } from '../stores/project'
 import { useTaskDefsStore } from '../stores/taskDefs'
-import { suggestUrl, conflictOptions, applyChoices, groupSteps, defaultKeep, groupLeftOut, uniqueChainName,
+import { suggestUrl, conflictOptions, applyChoices, groupSteps, defaultKeep, groupLeftOut, uniqueChainName, chainNameTaken,
          historyParamsUrl, historyParamsCsv,
          type HistorySuggestion, type HistoryFinal, type HistoryParamsRow } from '../utils/chainFromHistory'
 import { downloadText } from '../plots/export'
@@ -115,7 +115,7 @@ const leftOut = computed(() => groupLeftOut(suggestion.value?.notReplayed ?? [],
 const leftOutCount = computed(() => suggestion.value?.notReplayed.length ?? 0)
 
 // never overwrite a chain the user already has
-const nameTaken = computed(() => props.chainNames.includes(chainName.value.trim()))
+const nameTaken = computed(() => chainNameTaken(chainName.value, props.chainNames))
 
 function open() {
   const s = suggestion.value

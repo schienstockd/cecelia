@@ -262,8 +262,8 @@ function api_chains_save(body_bytes::Vector{UInt8})
     # the executor. One checker, both doors.
     # The µm stamp (`CHAIN_UM_STAMP`) is the FILE's, like `createdBy`: a chain saved before µm defaults
     # scaled stays one whatever the body says (its omitted µm values run at ×1). A new file is stamped,
-    # and so is an EMPTY template — nothing in it to misread, and it is how the whiteboard starts a new
-    # chain (`saveEmptyChain`), also under the name of an old one it replaces.
+    # and so is an EMPTY template — nothing in it to misread. (The whiteboard starts a new chain through
+    # the create route, which refuses an existing name: this one overwrites.)
     path  = joinpath(_chains_dir_for_project(uid), "$(name).json")
     prior = isfile(path) ? (try read_ccid_raw(path) catch; Dict{String,Any}() end) : nothing
     um_scaled = prior === nothing || get(prior, Cecelia.CHAIN_UM_STAMP, false) === true ||
@@ -309,8 +309,9 @@ function api_chains_save(body_bytes::Vector{UInt8})
     200, JSON3.write((; ok=true, _chain_name_reply(name, renamed_from)...))
 end
 
-# POST /api/chains/create — author a chain from OUTSIDE the whiteboard (today: Claude via the MCP's
-# `create_chain`). Body {projectUid, template:{name, nodes, edges, startTargets?}}.
+# POST /api/chains/create — author a NEW chain: from outside the whiteboard (Claude via the MCP's
+# `create_chain`), and the whiteboard's own *New chain* (`createEmptyChain`, an empty template), so a
+# name that exists is refused for both. Body {projectUid, template:{name, nodes, edges, startTargets?}}.
 #
 # Deliberately NOT a relaxation of /api/chains/save, which must stay a verbatim overwrite — that one
 # is the user saving their own canvas. This one is the additive counterpart of /api/notebooks/write:
