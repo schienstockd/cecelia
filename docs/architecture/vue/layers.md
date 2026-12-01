@@ -12,7 +12,7 @@ flowchart LR
   app_root["app root<br/><small>3 files · 0.5k lines</small>"]
   components__flat_["components (flat)<br/><small>136 files · 26.5k lines</small>"]
   components__other_["components (other)<br/><small>10 files · 2.4k lines</small>"]
-  components_canvas["components/canvas<br/><small>24 files · 7.9k lines</small>"]
+  components_canvas["components/canvas<br/><small>24 files · 8.0k lines</small>"]
   components_lightPath["components/lightPath<br/><small>6 files · 0.3k lines</small>"]
   components_plots["components/plots<br/><small>33 files · 10.2k lines</small>"]
   components_viewerWindow["components/viewerWindow<br/><small>14 files · 2.0k lines</small>"]
@@ -22,10 +22,10 @@ flowchart LR
   lib_guides["lib/guides<br/><small>23 files · 4.4k lines</small>"]
   lib_webgpu["lib/webgpu<br/><small>15 files · 5.1k lines</small>"]
   modules["modules<br/><small>50 files · 21.6k lines</small>"]
-  plots["plots<br/><small>51 files · 8.8k lines</small>"]
+  plots["plots<br/><small>51 files · 8.9k lines</small>"]
   stores["stores<br/><small>36 files · 7.9k lines</small>"]
   tasks["tasks<br/><small>20 files · 10.2k lines</small>"]
-  utils__flat_["utils (flat)<br/><small>298 files · 36.3k lines</small>"]
+  utils__flat_["utils (flat)<br/><small>299 files · 36.4k lines</small>"]
   utils_viewer["utils/viewer<br/><small>24 files · 2.9k lines</small>"]
   components__flat_ -->|226| utils__flat_
   modules -->|171| utils__flat_
@@ -35,8 +35,8 @@ flowchart LR
   components_plots -->|98| plots
   stores -->|84| utils__flat_
   composables -->|77| utils__flat_
+  components_canvas -->|69| utils__flat_
   modules -->|69| composables
-  components_canvas -->|68| utils__flat_
   components__flat_ -->|66| lib__flat_
   components__flat_ -->|61| composables
   composables -->|60| stores
@@ -66,7 +66,7 @@ flowchart LR
 | **app root** | · | 17 | 2 |  |  |  |  | 4 | 2 | 13 |  |  | 30 |  | 16 |  | 2 | 1 |
 | **components (flat)** |  | · | 2 |  | 5 |  |  | 61 |  | 66 | 11 |  |  | 11 | 138 | 2 | 226 | 2 |
 | **components (other)** |  | 17 | · |  |  |  |  | 12 |  | 8 |  |  |  |  | 23 |  | 27 | 4 |
-| **components/canvas** |  | 37 | 1 | · |  | 16 |  | 26 |  | 3 |  |  | 2 | 52 | 32 |  | 68 | 1 |
+| **components/canvas** |  | 37 | 1 | · |  | 16 |  | 26 |  | 3 |  |  | 2 | 52 | 32 |  | 69 | 1 |
 | **components/lightPath** |  |  |  |  | · |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | **components/plots** |  | 22 |  | 1 |  | · |  | 51 |  | 4 |  |  |  | 98 | 23 |  | 58 | 3 |
 | **components/viewerWindow** |  | 29 | 2 |  |  |  | · | 6 |  | 2 |  |  |  | 3 | 11 |  | 18 | 7 |
@@ -76,7 +76,7 @@ flowchart LR
 | **lib/guides** |  |  |  | 1 |  |  |  |  |  | 4 | · |  | 1 |  |  |  | 4 |  |
 | **lib/webgpu** |  |  |  |  |  |  |  |  |  |  |  | · |  |  |  |  | 27 |  |
 | **modules** |  | 128 | 1 | 40 |  | 11 | 14 | 69 |  | 16 |  | 3 | · | 48 | 105 | 20 | 171 | 24 |
-| **plots** |  |  |  |  |  |  |  |  |  | 1 |  |  |  | · |  |  | 16 | 1 |
+| **plots** |  |  |  |  |  |  |  |  |  | 1 |  |  |  | · |  |  | 18 | 1 |
 | **stores** | 1 |  |  |  |  |  |  | 4 |  | 11 | 4 |  |  | 2 | · |  | 84 | 5 |
 | **tasks** |  | 21 | 1 |  |  |  |  | 7 |  | 7 |  |  |  |  | 20 | · | 57 | 1 |
 | **utils (flat)** |  |  |  |  |  |  |  | 1 |  | 18 | 13 | 1 |  | 18 | 14 | 9 | · | 1 |
@@ -86,7 +86,7 @@ flowchart LR
 
 ## Where the backend is called
 
-Files that call the backend (a bare `fetch(` or a `utils/api.ts` shape), open a `WebSocket` or an `EventSource`: **108** of 846. HTTP calls go through `utils/api.ts` (status checked, failures logged); a bare `fetch(` is a call not moved onto it yet.
+Files that call the backend (a bare `fetch(` or a `utils/api.ts` shape), open a `WebSocket` or an `EventSource`: **108** of 847. HTTP calls go through `utils/api.ts` (status checked, failures logged); a bare `fetch(` is a call not moved onto it yet.
 
 | Group | Files |
 |---|---|
