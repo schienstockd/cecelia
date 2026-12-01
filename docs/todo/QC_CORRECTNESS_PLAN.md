@@ -1,6 +1,6 @@
 # QC correctness plan: does Cecelia's QC tell a wrong result from a right one?
 
-Status: first pass run (2026-12-01) · A: QC does not separate degraded results (0/21); B: stats warning catches a 0.64–0.73 false-positive rate. Fixes 1–4 open.
+Status: second pass run (2026-12-02) · fixes in #2667, #2658, #2663 · four native BIABench tasks run against known results (see *Second pass*).
 
 Two tests that need no agent and no Claude quota. They come from the review of
 [`STRUCTURED_VS_FREE_AGENT_PROMPT.md`](../archive/STRUCTURED_VS_FREE_AGENT_PROMPT.md) and
@@ -219,11 +219,73 @@ B-P1 and B-P3 hold. B-P2 holds more strongly than predicted: area is inflated to
 calibration well. **The stats warning earns its place.** Without it, two-thirds of null comparisons on
 this data come out "significant".
 
+## Second pass (2026-12-02): fixes, then the other native BIABench tasks
+
+The four silent failures became three PRs: #2667 (fixes 1 and 3: nucleus matching by coverage,
+`seg.nuclei_unmatched`, `seg.nuclei_fill_cells`), #2658 (fix 2: unitless TIFF flagged) and #2663
+(fix 4: `seg.diameter_mismatch`, tails judged in the population — a design call for the owner). Each
+was checked on real data and by eye before its PR. Then the platform was run on the other three native
+tasks against their known results. Overlays of every result were inspected; the numbers below were
+only accepted where the pictures agreed.
+
+| Task (BIABench outcome, published agents mean / best config) | Cecelia, untuned | QC on bad runs | Notes |
+|---|---|---|---|
+| HeLa nucleus + cytoplasm (PQ, 20 images) | nucleus 0.054 → **0.659** with #2667; cytoplasm 0.545 | swapped channels: 0/20 → **20/20** flagged | the default matching dropped nearly every nucleus |
+| NPC cell counting (0.62 / 0.85) | **0.902** (Diameter 15 µm); ÷3 gives 0.950, ×4 0.913 | size findings fired on every arm, though no arm was worse (→ #2663) | empty images come back empty; image 6's debris (22 vs 1) not flagged |
+| NF-κB translocation BBBC014 (0.86 / 0.98) | **0.967** (EC50 ≈ 10⁻⁹·⁵ in both lines) | channels as the task spec labels them: **93/96** wells flagged `seg.nuclei_fill_cells`, score 0.906 | **the spec has the channels backwards**: file Channel 1 is NF-κB, Channel 2 DAPI (checked by eye at both doses) |
+| 3D lateral line (0.67 mean) | PQ **0–0.17**; Dice 0.6 | flagged on **every** run (merged / fragmented / seam cuts) | in-plane outlines match the GT (94 vs 97 cells at mid-z); z-stitching chains stacked cells (stitch 0.2) or slices them (0.5, 0.7): no true-3D mode |
+
+**Code each run used** (none of the three fix PRs is merged yet):
+- HeLa re-runs, BBBC014 and the 3D stacks: `fix/nuc-containment-matching`, with the home-cell rule as
+  committed in 67a5ecee0 (#2667). The runs used the worktree before the commit and before its rebase
+  onto main. Rebasing changed only where the QC code lives, not the rule.
+- The 0.659 is the coverage rule at its default threshold of 0.5 (`base_fix4`). It equals the first
+  pass's hand-lowered IoU 0.05 to three decimals; the two rules give the same pairs on these images.
+- Counting: `docs/agent-eval-prompts-archive` at c54e518ff (main code; it has no nucleus model).
+- Unitless TIFF check: `fix/tif-unitless-scale` at 401082635 (#2658).
+- Size replay: `fix/seg-diameter-mismatch` at 2c459b594 (#2663).
+
+Agents' numbers are the paper's per-task means over 15 configurations; Cecelia's are one run each, with
+parameters taken from the literature, not tuned on ground truth. Not the same protocol: Cecelia was
+driven by hand here, so these say what the platform can produce, not what an agent would.
+
+**Gaps found that are capabilities, not bugs:**
+- No channel merge: BBBC014's one-file-per-channel plate had to be stacked outside Cecelia (glue,
+  `bbbc014` fixture build). Common in plate screens.
+- No cytoplasm-only measure: nucleus vs whole cell was used (monotone in the nucleus/cytoplasm ratio).
+- No true-3D cellpose: packed 3D tissue cannot be segmented into instances by 2D + stitch at any
+  threshold.
+
 ### Verdict
 
-- The checkability claim holds for statistics: B's warning catches a false-positive rate of about 0.7,
-  every time, with no false alarms.
-- It does not hold for segmentation yet. The QC flags mismatched parameters and misses wrong outcomes,
-  and the platform's own default silently broke nucleus pairing on this data.
-- Next: fix 1 and 2 (bugs), decide 3 and 4, then re-run A on the same 20 images. Extend to 265 images
-  only after that.
+- **Statistics:** the claim holds. B's warning catches a ~0.7 false-positive rate every time.
+- **Segmentation QC, after the fixes:** it now catches gross structural faults that degraded the result
+  on real data: swapped channels (HeLa 20/20; BBBC014 93/96, where the task spec mislabelled the
+  channels), and z-merged or z-fragmented 3D objects (every 3D run, PQ 0–0.17, on the size rule the
+  runs used). It still misses subtle faults: blur, debris counted as cells, and wrong-but-plausible
+  shapes.
+- **#2663 is a trade-off, not a clear improvement.** From a size distribution alone, a wrong Diameter on a
+  scale-robust model looks the same as a whole population that really split or merged; both shift the
+  median. Replayed on the banked 3D stats:
+  - The z-chained stacks (stitch 0.2) are real merges. #2663 judges them against their own inflated
+    median and is silent; the old `seg.merged` fired on 2 of 3, rightly.
+  - The z-sliced stack (stitch 0.7) had the right Diameter and fragmented objects. #2663 names the
+    Diameter as off, though its text adds "unless the cells really are split or merged".
+  - `seg.seam_cuts` fires on all three under either rule.
+  - In exchange, on 2D cpsam runs at a Diameter over 2× off, #2663 keeps the alarm but changes the
+    advice: it names the parameter instead of sending the user to Cleanup. By A's measure those images
+    are still false alarms. Only in the band within 2× does it remove alarms: counting at 15 µm goes
+    from `seg.merged` on most images to a mismatch on 2.
+  A check that separates the cases needs a second signal, e.g. per-object z-extent against xy size for
+  z-chaining. The owner decides #2663.
+- **A wrong Diameter is now named as a parameter flag** (#2663). On these data it isn't a caught bad
+  result, because cpsam's output was not worse at a wrong diameter; it says so instead of pointing at
+  Cleanup.
+- **Results:** where Cecelia has the capability, one untuned run is above the published agents' mean.
+  Counting (0.90) is also above their best configuration (0.85); BBBC014 (0.967) is just under the best
+  (0.98). HeLa nuclei (PQ 0.66) has no agent number in the same metric. Where Cecelia lacks the
+  capability (3D instances) it fails; on the size rule the runs used, the QC flagged every such run
+  (see the #2663 trade-off above).
+- **The most useful single outcome** is the one the brief predicted: the platform's own silent failure
+  (nucleus matching) was invisible to every number until ground truth and an overlay were put side by
+  side. That is the "expensive verification" half of the argument, done once, and now a QC check.
