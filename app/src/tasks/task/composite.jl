@@ -212,6 +212,30 @@ function _clamp_to_spec(task::CompositeTask, params::Dict{String,Any};
     _clamp_to_spec_params(get(spec, "params", nothing), params, on_clamp)
 end
 
+# Composite: its own spec declares no params, and its steps run through `_run_task` directly — so a µm
+# param the caller left out (a chain node, a REPL / MCP call) fell back to the STEP HANDLER's default,
+# never scaled to the image. Fill each step's µm params here instead (`_scales_with_image`, first step
+# wins a shared key; no composite shares one today), at `um_scale` as for a plain task. Only the µm
+# ones: every other omitted key keeps falling back to its own step's handler, as it always has.
+function _apply_spec_defaults(task::CompositeTask, params::Dict{String,Any};
+                              um_scale::Union{Real,Nothing} = 1.0,
+                              only::Function = _ -> true)::Dict{String,Any}
+    for sub in _composite_steps(task)
+        params = _apply_spec_defaults(sub, params; um_scale, only = p -> _scales_with_image(p) && only(p))
+    end
+    invoke(_apply_spec_defaults, Tuple{CciaTask,Dict{String,Any}}, task, params; um_scale, only)
+end
+
+# Composite: a step's repeatable groups (cellpose `models` in segment + measure) get their entries'
+# missing µm sub-params filled the same way.
+function _apply_group_um_defaults(task::CompositeTask, params::Dict{String,Any};
+                                  um_scale::Union{Real,Nothing} = 1.0)::Dict{String,Any}
+    for sub in _composite_steps(task)
+        params = _apply_group_um_defaults(sub, params; um_scale)
+    end
+    invoke(_apply_group_um_defaults, Tuple{CciaTask,Dict{String,Any}}, task, params; um_scale)
+end
+
 function validate_params(task::CompositeTask, params::Dict{String,Any};
                          extra_options::Set{String} = Set{String}(),
                          in_composite::Bool = false)
