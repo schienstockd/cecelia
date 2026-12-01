@@ -59,6 +59,7 @@ import { useWindowListener } from '../composables/useKeepAlive'
 import { withChainProducedModels } from '../utils/chainModelOptions'
 import { waitingByNode, continueFrame } from '../utils/chainManual'
 import { groupByImage, type PreflightProblem } from '../utils/chainPreflight'
+import { chainNameTaken } from '../utils/chainFromHistory'
 import BaseModal from '../components/BaseModal.vue'
 import CcToggle from '../components/CcToggle.vue'
 import { profileStorage } from '../utils/profileStorage'
@@ -647,7 +648,14 @@ function closeNameInput() {
   newChainName.value = ''
 }
 
-const submitName = () => (nameMode.value === 'rename' ? renameChain() : createChain())
+// never replace a chain the user already has — the server refuses one too (409)
+const nameTaken = computed(() =>
+  chainNameTaken(newChainName.value, chainNames.value, nameMode.value === 'rename' ? activeChain.value : ''))
+
+const submitName = () => {
+  if (nameTaken.value) return
+  return nameMode.value === 'rename' ? renameChain() : createChain()
+}
 const saving       = ref(false)
 
 async function loadChainList() {
@@ -953,11 +961,12 @@ async function renameChain() {
   }
 }
 
-// Save an empty template under `name` so it appears in the list, and make it the active chain. Returns
-// the STORED name — the server repairs one its filename guard refuses ("a + b" → "a b").
-async function saveEmptyChain(uid: string, name: string): Promise<string> {
+// Create an empty template under `name` so it appears in the list, and make it the active chain. Returns
+// the STORED name — the server repairs one its filename guard refuses ("a + b" → "a b"). The create
+// route, not save: it refuses (409) a name that exists, so a new chain never replaces an old one.
+async function createEmptyChain(uid: string, name: string): Promise<string> {
   // quiet: both callers log the failure themselves
-  const saved = await postJson<{ name?: string } | null>('/api/chains/save',
+  const saved = await postJson<{ name?: string } | null>('/api/chains/create',
     { projectUid: uid, template: { name, nodes: [], edges: [] } }, { quiet: true })
   const stored = saved?.name ?? name
   if (!chainNames.value.includes(stored)) chainNames.value.push(stored)
@@ -972,8 +981,8 @@ async function createChain() {
   const uid = projectMeta.current?.uid
   if (!uid) return
   try {
-    const stored = await saveEmptyChain(uid, name)
-    chainUmLegacy.value = false          // a new file is stamped (`umScaled`, api_chains_save)
+    const stored = await createEmptyChain(uid, name)
+    chainUmLegacy.value = false          // a new file is stamped (`umScaled`, api_chains_create)
     selectedNodeId.value = null
     await clearWhiteboard()              // unmount the old `__start__` first, or the new dot reuses its element
     addStartNode()                       // new chains get a UML start dot by default — link it to the first task
@@ -997,7 +1006,7 @@ async function openFromHistory(p: { name: string; template: ChainTemplate; valid
   const uid = projectMeta.current?.uid
   if (!uid) return
   try {
-    const stored = await saveEmptyChain(uid, p.name)
+    const stored = await createEmptyChain(uid, p.name)
     historyOpen.value = false
     await applyTemplate({ ...p.template, name: stored }, {})
     if (p.valid) await saveChain()
@@ -1855,7 +1864,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
         />
         <button class="wb-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense"
           v-tooltip.right="nameMode === 'rename' ? 'Rename the chain' : 'Create the chain'"
-          @click="submitName" :disabled="!newChainName.trim()">
+          @click="submitName" :disabled="!newChainName.trim() || nameTaken">
           <i class="pi pi-check" />
         </button>
         <button class="wb-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense"
@@ -1863,6 +1872,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
           <i class="pi pi-times" />
         </button>
       </div>
+      <InlineNote v-if="showNewInput && nameTaken" severity="warn" :short="`A chain called “${newChainName.trim()}” exists`" />
 
       <div v-if="!projectMeta.hasProject" class="palette-hint cc-muted">
         Open a project first.
