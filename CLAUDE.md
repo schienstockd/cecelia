@@ -353,6 +353,7 @@ blocks a message with no stamp, or one stamped for a different change.
 - **Inventory check** (mechanical) catches **inventory drift** — a new shared file no `docs/inventory/*.md` names, or a new route missing from `docs/API.md` → *Route index*.
 - **Maintainability lint** (mechanical) catches a task file pushed past 200 lines, incident history (dataset uids, dated authorship, phase codes, commit SHAs) in new comments, a `RESULT-REVIEW:` marker outside a file header or with an unparseable slug, and a new test line reaching a fixture by path instead of `fixture_for` — `docs/MAINTAINABILITY.md`.
 - **Changelog check** (mechanical) catches a changed task default with no `CHANGELOG.md` line on the branch: a default changes results on re-run, so it belongs under *Read this first* (`docs/RELEASING.md`).
+- **Licence check** (mechanical) catches a new dependency whose licence isn't GPL-3+ compatible: when the diff touches `pixi.lock`, `frontend/package-lock.json` or a `Manifest.toml`, every package that is new or relicensed and not plainly compatible is listed (`not GPL-3+ compatible`, or unknown — look it up). Advisory; an incompatible one is the maintainer's call.
 - **Test value** (mechanical, runs beside the reviewers) catches **tests that can't fail**: `**passes on base**` — the change edits code and adds tests, and none of them fails on the code before it (watch it fail); `**untested**` — on a result path, mutants of the changed lines survive the tests that name the function (one finding per function, ≤ 20 mutants a file); `**no browser test**` — a `fix/*` branch changes a `.vue` file, `style.css` or a layout util and adds no `*.browser.test.ts` (a bug seen on screen gets a browser test that fails without the fix — `docs/DEV.md` → Tests → GUI). Passes-on-base covers frontend vitest files too. All three need a `[tv-…: outcome]` tag: add a test whose expected value comes from a definition, never from the code's own output — or `false_positive: <refactor / why the mutant changes nothing a caller sees>`. The weekly judge mutates every `untested` function again on main, whatever the tag, and files the survivors that matter as `test-gap` issues. `docs/todo/TEST_VALUE_PLAN.md` → P4.
 
 _Below is the older manual protocol (fallback if `pixi run recital` is unavailable):_
@@ -372,6 +373,9 @@ _Below is the older manual protocol (fallback if `pixi run recital` is unavailab
   `python/cecelia/effectiveness/maintainability_lint.py`.
 - `_Changelog check: run_` (or `_run — N default change(s), `CHANGELOG.md` updated_` /
   `_skipped — no default changed_`) — mechanical. See `python/cecelia/effectiveness/changelog_check.py`.
+- `_Licence check: run_` (or `_run — N new package(s), all GPL-3+ compatible_` /
+  `_run — no new or relicensed package_` / `_skipped — no lockfile changed_`) — mechanical. See
+  `python/cecelia/effectiveness/licence_check.py`.
 - `_Test value: run_` (or `_run — nothing flagged_` / `_skipped — no added tests with a source change,
   no result path_`) — mechanical. See `python/cecelia/effectiveness/test_value.py`.
 

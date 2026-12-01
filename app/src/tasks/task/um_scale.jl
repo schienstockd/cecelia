@@ -218,3 +218,27 @@ function scale_spec_defaults!(spec::AbstractDict, scale::Real; seen::Base.IdSet{
     walk(get(spec, "params", nothing))
     found
 end
+
+"""
+    legacy_um_params(task, params) -> Dict
+
+A chain node's stored `params` with every µm value it left out filled at ×1 — the spec default, as a
+run filled it before µm defaults scaled with the image. For a chain saved before then (no
+`umScaled` stamp, `chain_template_from_raw`): it stored some µm values at their ×1 default (the
+whiteboard stored every top-level default) and left others out (section and Advanced params), so
+scaling only the omitted ones would pair a ×1 search radius with a SIM-scaled distance threshold.
+Filled ×1, the chain runs exactly as it did. Same shape as stored (sections stay nested — a filled key
+goes top level only when no section holds it); a composite fills its steps' µm params. Never mutates.
+"""
+function legacy_um_params(task::CciaTask, params::AbstractDict)::Dict{String,Any}
+    p = _apply_group_um_defaults(task, Dict{String,Any}(String(k) => v for (k, v) in params); um_scale = 1.0)
+    flat = _flatten_sections(task, p)
+    filled = _apply_spec_defaults(task, flat; um_scale = 1.0, only = _scales_with_image)
+    added = [k for k in keys(filled) if !haskey(flat, k)]
+    isempty(added) && return p
+    p = copy(p)
+    for k in added
+        p[k] = filled[k]
+    end
+    p
+end
