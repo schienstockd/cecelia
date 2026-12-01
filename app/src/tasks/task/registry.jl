@@ -23,6 +23,7 @@ function register_builtin_task!(fun_name::AbstractString, task::CciaTask; spec::
     haskey(_BUILTIN_TASKS, fn) && error("built-in task \"$fn\" is registered twice")
     if task isa CompositeTask
         _COMPOSITE_SPEC_PATHS[fn] = String(spec)
+        _register_cohort_composite!(fn, task, spec)
     else
         T = typeof(task)
         haskey(_BUILTIN_SPEC_PATHS, T) && error("built-in task type $T is registered twice (\"$fn\")")
@@ -146,8 +147,17 @@ function register_task!(fun_name::AbstractString, task::CciaTask; spec::Abstract
         _CUSTOM_TASKS[fn]                        = task
         _CUSTOM_SPEC_PATHS[string(typeof(task))] = String(spec)
         _CUSTOM_TASK_SOURCE[fn]                  = (; path, tier, plugin)
+        _register_cohort_composite!(fn, task, spec)
     end
     task
+end
+
+# Hand a composite's declared steps down to the cohort check (`COHORT_COMPOSITE_STEPS`, qc_cohort.jl),
+# which needs them to answer for a composite (`cohort_parts`) but sits below the task layer. Read off the
+# raw spec — no `_task_spec` cache entry made at registration. No-op for a non-composite.
+function _register_cohort_composite!(fn::String, task::CciaTask, spec::AbstractString)
+    task isa CompositeTask && isfile(spec) || return
+    register_cohort_composite!(fn, _composite_names_in(JSON3.read(read(spec, String), Dict{String,Any})))
 end
 
 """
@@ -204,6 +214,7 @@ function _unregister_task!(fun_name::AbstractString)::Bool
         # Drop the ownership record too, or the name stays "taken" by a file that is gone and the
         # module that was losing the clash could never take it over on a later reload.
         delete!(_CUSTOM_TASK_SOURCE, String(fun_name))
+        t isa CompositeTask && unregister_cohort_composite!(fun_name)
         true
     end
 end

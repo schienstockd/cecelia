@@ -249,7 +249,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "One cluster holds {pct}% of {unit}",
         long  = "Check the population is really this uniform, or raise resolution to split it."),
 
-    # segmentation shape (seg_object_qc_findings, segmentation.jl) — TASK_DISCOVERY_PLAN P4. Info
+    # segmentation shape (seg_object_qc_findings, qc/segment.jl) — TASK_DISCOVERY_PLAN P4. Info
     # level, and every one points BACK a step: the `long` names the Cleanup step to check before the
     # segmenter's own params get tuned, because tuning a segmenter on noisy input is the trap these
     # guard against. Grounded in the lab's record, never in one dataset: noise and uneven

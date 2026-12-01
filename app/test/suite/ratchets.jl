@@ -874,3 +874,30 @@ end
     @test n >= ceiling   # falls: lower the ceiling so it stays closed
     @test length(edges) > 50   # a scan that saw nothing (wrong root, empty area map) would pass the first test
 end
+
+# A closure or local named like a package function is not a call into it: `behaviour/hmm.jl` binds its own
+# `_finite`, which once read as a tracking → plotting upward gap. `local_names` scopes such a binding to its
+# top-level block, and only there.
+@testset "julia-upward extractor — a local binding shadows the package function in its block" begin
+    X = Module(:ArchJuliaExtractLocals)
+    Base.include(X, joinpath(_repo, "scripts", "architecture", "julia_extract.jl"))
+    code = Base.invokelatest(X.strip_comments, """
+    function f(df)
+        _finite(v) = isfinite(v)   # a closure
+        x = 3
+        y == 2 && g(1)
+        function inner(z)
+            z
+        end
+        _finite(df.a) + h(2) == 3
+    end
+
+    k(x) = _finite(x)
+    """)
+    blocks = Base.invokelatest(X.local_names, code)
+    is_local(name, at) = Base.invokelatest(X._is_local, blocks, name, at)
+    at = findfirst("_finite(df", code).start
+    @test is_local("_finite", at) && is_local("inner", at) && is_local("x", at)
+    @test !is_local("y", at) && !is_local("g", at) && !is_local("h", at)   # `==` is no binding; calls are not
+    @test !is_local("_finite", findfirst("_finite(x)", code).start)        # the next block calls the package one
+end

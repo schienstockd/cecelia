@@ -48,11 +48,9 @@ end
 # * `_composite_step_names` returns the declared names. The executor needs those for its progress log
 #   AND must **hard-fail** on one that doesn't resolve — a typo in a composite spec has to stop the run,
 #   not silently shorten it — so it resolves them itself rather than using the skipping form.
-function _composite_step_names(task::CciaTask)::Vector{String}
-    spec = _task_spec(task)
-    isnothing(spec) && return String[]
-    String[string(s) for s in get(spec, "composite", String[])]
-end
+_composite_step_names(task::CciaTask)::Vector{String} = _composite_names_in(_task_spec(task))
+_composite_names_in(spec)::Vector{String} =
+    isnothing(spec) ? String[] : String[string(s) for s in get(spec, "composite", String[])]
 
 function _composite_steps(task::CciaTask)::Vector{CciaTask}
     out = CciaTask[]

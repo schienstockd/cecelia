@@ -857,7 +857,7 @@ out*.
 
 **`outputRegistry`** — on a label-writer's `valueNameInput`, the `ccid.json` registry the name lands in
 when it is not `labels`: `segment.branching` writes `"outputRegistry": "branch_labels"`. The run's
-taken-name guard (`output_registry` → `assert_labels_free`, `app/src/segmentation.jl`) and the form's
+taken-name guard (`output_registry`, `app/src/tasks/task/spec_leaves.jl` → `assert_labels_free`, `app/src/segmentation.jl`) and the form's
 "Exists — use …" hint (`labelsTakenAdvisory`) both read it, so they check the same registry.
 
 Unlike `text`, the value is validated (`app/src/tasks/task.jl`): non-empty, no path separator. It
