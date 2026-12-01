@@ -42,6 +42,7 @@ import run_record  # noqa: E402
 import score  # noqa: E402
 import trace_view  # noqa: E402
 from cecelia.effectiveness import claude_cli  # noqa: E402
+from cecelia.effectiveness.proc_tree import exit_on_sigterm  # noqa: E402
 from cecelia.utils import vn_versioning  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 from cecelia.utils.loopback import default_base_url  # noqa: E402
@@ -193,10 +194,6 @@ def _stop(proc: subprocess.Popen) -> int:
         return proc.wait()
 
 
-def _raise_on_sigterm(signum, frame):
-    raise SystemExit(128 + signum)
-
-
 def run(a) -> dict:
     root = pathlib.Path(a.root).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -303,7 +300,7 @@ def main(argv=None) -> int:
     ap.add_argument("--prefix", default="")
     ap.add_argument("--api-url", default=default_base_url())
     ap.add_argument("--claude", default="claude")
-    signal.signal(signal.SIGTERM, _raise_on_sigterm)   # so a stopped run still tears down the agent
+    exit_on_sigterm()   # so a stopped run still tears down the agent
     rec = run(ap.parse_args(argv))
     t = rec["trace"]
     print(json.dumps({"copy": rec["copy"]["projectUid"], "wallS": rec["wallS"], "costUsd": t["costUsd"],

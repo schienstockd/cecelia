@@ -404,7 +404,7 @@ end
     # `labels` vs `labelPropsNames` is the choice that keeps going wrong — mask pixels vs a
     # measurement table, two independent registries — and is ratcheted separately; see
     # "a picker gates on `labels` only when the task needs the MASK".
-    known_value_name_fields = Set(["filepaths", "labels", "labelPropsNames", "spatialGraphs"])
+    known_value_name_fields = Set(["filepaths", "labels", "labelPropsNames", "spatialGraphs", "regionEdgeSuffixes"])
 
     # Namespaces a `valueNameInput` may write into — `VALUE_NAME_NAMESPACES`
     # (frontend/src/utils/taskOutput.ts). A superset of the fields above: several are not readable

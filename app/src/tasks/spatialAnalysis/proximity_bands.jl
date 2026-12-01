@@ -52,6 +52,67 @@ function proximity_band_index(d::Real, width::Real, n::Integer)::Int
     min(ceil(Int, d / width), n + 1)
 end
 
+# ── Signed bands: both sides of a region edge (Distance source "Region edge") ───────────────────────
+#
+# A `regionEdge` run gives each cell a SIGNED distance (`signed_edge_distance`, region_edge_axis.jl):
+# negative inside, positive outside. Bands run the same width on both sides of 0, ordered left → right
+# (deepest inside first), so a record list read in order is the profile along the axis. Each side either
+# stops at its maximum distance (cells beyond it are left out) or, with no maximum, ends in one open band.
+# docs/todo/SPATIAL_WAVES_PLAN.md → Decision 2.
+
+# a signed µm number for a label: U+2212 minus, and 0 never reads "−0"
+_signed_band_num(x::Real) = x == 0 ? "0" : x < 0 ? "−" * _band_num(-x) : _band_num(x)
+
+# how many closed bands one side holds: `n`, or as many as reach its maximum
+_side_bands(width::Float64, n::Integer, cap::Float64) = cap > 0 ? ceil(Int, cap / width - 1e-9) : Int(n)
+
+"""
+    proximity_edge_bands(width, n; max_inside = 0, max_outside = 0) -> Vector{NamedTuple}
+
+Bands on both sides of a region edge, deepest inside first. Each is `(lo, hi, label, side)` in SIGNED µm
+(`side` = `"inside"` | `"outside"`). A side with a maximum (> 0) has `ceil(max / width)` bands, the last
+one clipped at the maximum; a side without one has `n` bands plus an open band beyond (`lo = -Inf` inside,
+`hi = Inf` outside).
+"""
+function proximity_edge_bands(width::Real, n::Integer; max_inside::Real = 0, max_outside::Real = 0)
+    w = Float64(width); ci = Float64(max_inside); co = Float64(max_outside)
+    lab(lo, hi) = "$(_signed_band_num(lo)) to $(_signed_band_num(hi)) µm"
+    bands = NamedTuple[]
+    ni = _side_bands(w, n, ci)
+    ci > 0 || push!(bands, (; lo = -Inf, hi = -ni * w, label = "<$(_signed_band_num(-ni * w)) µm", side = "inside"))
+    for k in ni:-1:1
+        lo = ci > 0 ? -min(k * w, ci) : -k * w
+        push!(bands, (; lo, hi = -(k - 1) * w, label = lab(lo, -(k - 1) * w), side = "inside"))
+    end
+    no = _side_bands(w, n, co)
+    for k in 1:no
+        hi = co > 0 ? min(k * w, co) : k * w
+        push!(bands, (; lo = (k - 1) * w, hi, label = lab((k - 1) * w, hi), side = "outside"))
+    end
+    co > 0 || push!(bands, (; lo = no * w, hi = Inf, label = ">$(_signed_band_num(no * w)) µm", side = "outside"))
+    bands
+end
+
+"""
+    proximity_edge_band_index(s, width, n; max_inside = 0, max_outside = 0) -> Int
+
+Position of a signed distance in `proximity_edge_bands(width, n; …)`. A cell is inside when `s` is
+negative OR −0.0 (an inside cell on the edge), so the edge itself belongs to the band next to it on the
+cell's own side. Within a side the rule is `proximity_band_index`'s: `0 ≤ |s| ≤ width` is the first band,
+`(k-1)·width < |s| ≤ k·width` the k-th. 0 = left out: NaN (no edge in view) or beyond a side's maximum.
+"""
+function proximity_edge_band_index(s::Real, width::Real, n::Integer; max_inside::Real = 0, max_outside::Real = 0)::Int
+    isnan(s) && return 0
+    w = Float64(width); ci = Float64(max_inside); co = Float64(max_outside)
+    inside = signbit(s); a = abs(Float64(s)); cap = inside ? ci : co
+    cap > 0 && a > cap && return 0
+    nside = _side_bands(w, n, cap)
+    k = a <= w ? 1 : ceil(Int, a / w)
+    k = cap > 0 ? min(k, nside) : min(k, nside + 1)
+    n_left = _side_bands(w, n, ci) + (ci > 0 ? 0 : 1)       # every band at or below the edge
+    inside ? n_left - k + 1 : n_left + k
+end
+
 """
     proximity_records(pops, members, reference, bands) -> Vector{Dict}
 
@@ -84,10 +145,23 @@ function proximity_records(pops::AbstractVector{<:AbstractString}, members::Abst
                 "n" => counts[b], "nBand" => n_band[b],
                 "fraction" => n_band[b] == 0 ? nothing : counts[b] / n_band[b],
                 "imageFraction" => image_frac, "log2Enrichment" => enrich))
+            # a signed (edge) band says which side of the edge it is on; a structure run's records are
+            # unchanged, lo/hi included
+            hasproperty(band, :side) && (records[end]["side"] = band.side;
+                                        isinf(band.lo) && (records[end]["lo"] = nothing))
         end
     end
     records
 end
+
+"""
+    proximity_edge_findings(n_placed, n_counted) -> Vector{Dict}
+
+Advisory QC an edge-source run adds: no counted cell has a distance to the edge (the run is on another
+segmentation, or its shape has no edge in view).
+"""
+proximity_edge_findings(n_placed::Integer, n_counted::Integer) =
+    (n_counted > 0 && n_placed == 0) ? [qc_finding("warn", "proximity.no_edge_distance")] : Dict{String,Any}[]
 
 """Fewest counted cells in a band before its shares read as descriptive only."""
 const PROXIMITY_MIN_BAND_CELLS = 20
@@ -96,16 +170,18 @@ const PROXIMITY_MIN_BAND_CELLS = 20
     proximity_findings(n_structure, records) -> Vector{Dict}
 
 Advisory QC over one run: no structure cells, a picked population with no counted cells (it may BE the
-structure — its cells are never counted around itself), and bands too thin to read.
+structure — its cells are never counted around itself), and bands too thin to read. `edge = true` (a
+region-edge source) has no structure: an empty population is one with no edge distance.
 """
-function proximity_findings(n_structure::Integer, records::AbstractVector)
-    n_structure == 0 && return [qc_finding("warn", "proximity.no_structure", "No structure cells",
+function proximity_findings(n_structure::Integer, records::AbstractVector; edge::Bool = false)
+    !edge && n_structure == 0 && return [qc_finding("warn", "proximity.no_structure", "No structure cells",
         "Check the structure population: it resolved to no cells.")]
     findings = Dict{String,Any}[]
     for pop in unique(String(r["pop"]) for r in records)
         sum(Int(r["n"]) for r in records if r["pop"] == pop) == 0 &&
             push!(findings, qc_finding("warn", "proximity.empty_pop", "No cells to count",
-                "Pick a population that is not the structure itself."; detail = pop))
+                edge ? "Its cells have no distance to this edge: check its segmentation." :
+                       "Pick a population that is not the structure itself."; detail = pop))
     end
     thin = unique(String(r["band"]) for r in records if Int(r["nBand"]) < PROXIMITY_MIN_BAND_CELLS)
     isempty(thin) || push!(findings, qc_finding("warn", "proximity.thin_band", "Few cells in a band",
