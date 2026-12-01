@@ -155,6 +155,14 @@ class TestCellposeV4CallPath(unittest.TestCase):
         self.assertEqual(len(self.model.calls), 1)
 
 
+    def test_a_group_without_a_diameter_is_refused(self):
+        """No literal `cellDiameter` fallback: Julia fills it at the image's µm scale, and a Python
+        default would run cellpose at a size the spec never asked for, in silence."""
+        self.seg._model_cache['cpsam_v2'] = self.model
+        with self.assertRaisesRegex(ValueError, 'cellDiameter missing'):
+            self.seg.predict_slice(self.plane[None], {'cellChannels': [0]})
+        self.assertEqual(self.model.calls, [])
+
     def test_cellpose_does_not_renormalise(self):
         """We window every channel to [0, 1] ourselves (global when `normaliseToWhole`). Cellpose's
         default `normalize=True` re-stretches each tile to its own 1st–99th percentile, so a dim
