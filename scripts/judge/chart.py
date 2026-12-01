@@ -100,13 +100,16 @@ _OUTCOME_KEYS = set(_OUTCOME_LOOK)
 #: Ink for labels, series and axes: the README figures' shared look (`figure_style.py`), on its own
 #: light surface so the chart reads the same on GitHub's light and dark themes.
 INK = _style.INK
-#: The reviewers: key, legend name, swatch, `_run` event.
+#: The reviewers: key, full name (the image description; legends use `_SHORT`), swatch.
 REVIEWERS = (("fanout", "Fan-out audit", "blue"), ("convention", "Convention check", "orange"),
              ("result", "Result review", "bluish_green"), ("plan", "Plan review", "sky_blue"))
 _RUN_OF = {"fanout_audit_run": "fanout", "convention_check_run": "convention", "result_review_run": "result",
            "plan_review_run": "plan"}
 #: Merged PRs, beside the changes reviewed: how many checks went into each PR.
 PR_SWATCH = "reddish_purple"
+#: Legend names: four full names overrun a panel's width, so the legends use these; the footer glosses
+#: each reviewer by its full name.
+_SHORT = {"fanout": "Fan-out", "convention": "Convention", "result": "Result", "plan": "Plan"}
 _REVIEWER_OF = {"fanout_audit_finding": "fanout", "convention_check_finding": "convention",
                 "result_review_finding": "result", "plan_review_finding": "plan"}
 #: A pass's spend stages, stacked bottom-up in panel d: key, swatch.
@@ -544,7 +547,7 @@ def _fixed_labels(passes: list[dict], slot: float) -> list[tuple[str, ...] | Non
 def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     """The chart. Same `data`, same bytes: no clock, no random ids, fixed number formatting."""
     pal = palette or load_hex()
-    W, H = 1280, 692
+    W, H = 1280, 708
     left = 20
     # the week still running is in the JSON, not the picture: the judge-pass panels can't show a pass
     # that hasn't happened, so the week panels don't show a week that hasn't ended either. The thin
@@ -579,7 +582,7 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     row = (96, 376)
     hollow = [thin(w) for w in weeks]
     days = [_fmt_day(w["week"]) for w in weeks]
-    reviewer_legend = [("line", name, pal[swatch]) for _, name, swatch in REVIEWERS]
+    reviewer_legend = [("line", _SHORT[r], pal[swatch]) for r, _, swatch in REVIEWERS]
 
     def by_reviewer(value) -> list:
         return [(pal[swatch], [value(w, r) for w in weeks], hollow) for r, _, swatch in REVIEWERS]
@@ -630,7 +633,7 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
         began = week_of(_dt.date.fromisoformat(data["tokens_from"])).isoformat()
         f = _Axes(add, x=xs[2], y=row[1], w=col, letter="f", title="Reviewer tokens per week",
                   ylabel="Million tokens", labels=days, peak=max(rt) / 1e6 * 1.12 or 1, xlabel="Week starting",
-                  legend=[("box", name, pal[swatch]) for _, name, swatch in REVIEWERS])
+                  legend=[("box", _SHORT[r], pal[swatch]) for r, _, swatch in REVIEWERS])
         _bars(f, [[(w["reviewer_tokens"][r] / 1e6, pal[swatch]) for r, _, swatch in REVIEWERS]
                   if w["reviewer_tokens"] else None for w in weeks],
               hollow=[h or w["week"] == began for h, w in zip(hollow, weeks)],
@@ -661,7 +664,8 @@ def _footer(span: tuple[_dt.date, _dt.date] | None, sessions: int, x: int, H: in
                if span else "No data yet")
     lines = (
         "Fan-out audit: does a fix need making elsewhere too · Convention check: does new code copy a helper or "
-        "sit in the wrong place · Result review: does a change make a result wrong",
+        "sit in the wrong place",
+        "Result review: does a change make a result wrong · Plan review: does a parked plan hold up against the code",
         f"* beside a hollow point or bar: a week only partly logged, or under {LOW_SESSIONS} sessions · * on its own: "
         "no tokens logged · tokens include cache reads",
         "c: a real bug is one the verify agent called fix or decide (or found already fixed), or a stranded commit · "

@@ -126,6 +126,19 @@ end
                         "nodes" => [Dict("id" => "n1", "fn" => "tracking.bayesian_tracking",
                                          "params" => Dict("maxSearchRadius" => -5))],
                         "edges" => []))[1] == 400
+
+        # The µm stamp is the FILE's (`CHAIN_UM_STAMP`): a new chain is stamped, whatever the body says;
+        # a chain saved before µm defaults scaled stays unstamped when the whiteboard re-saves it, so its
+        # omitted µm values keep running at ×1.
+        @test save(Dict("name" => "fresh", "nodes" => [node("n1")], "edges" => []))[1] == 200
+        @test get(stored("fresh"), :umScaled, false) === true
+        write(path("old"), JSON3.write(Dict("name" => "old", "nodes" => [node("n1")], "edges" => [],
+                                            "startTargets" => ["n1"])))
+        @test save(Dict("name" => "old", "nodes" => [node("n1")], "edges" => [], "umScaled" => true))[1] == 200
+        @test !haskey(stored("old"), :umScaled)
+        # a new chain started under the old name (the whiteboard saves it empty first) is a new chain
+        @test save(Dict("name" => "old", "nodes" => [], "edges" => []))[1] == 200
+        @test get(stored("old"), :umScaled, false) === true
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         rm(tmp; recursive = true, force = true)

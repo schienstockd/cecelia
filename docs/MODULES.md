@@ -857,7 +857,7 @@ out*.
 
 **`outputRegistry`** — on a label-writer's `valueNameInput`, the `ccid.json` registry the name lands in
 when it is not `labels`: `segment.branching` writes `"outputRegistry": "branch_labels"`. The run's
-taken-name guard (`output_registry` → `assert_labels_free`, `app/src/segmentation.jl`) and the form's
+taken-name guard (`output_registry`, `app/src/tasks/task/spec_leaves.jl` → `assert_labels_free`, `app/src/segmentation.jl`) and the form's
 "Exists — use …" hint (`labelsTakenAdvisory`) both read it, so they check the same registry.
 
 Unlike `text`, the value is validated (`app/src/tasks/task.jl`): non-empty, no path separator. It
@@ -1233,7 +1233,12 @@ intravital 2P) — not bounds:
   missing µm sub-param per image (`_fill_entry_um_defaults`); a value the node already stored stays.
   A position seed (`entryDefaults`) keeps the editor's scale. A run that omits the key — REPL, MCP, a chain — fills it at the image's own factor in
   `resolve_run_params` (a set run: the finest image). A saved run's, a draft's or a chain node's
-  value the user set is never rescaled. A `(µm)` number field at its scaled default says so on hover. Both twins
+  value the user set is never rescaled. A composite fills its steps' µm params the same way
+  (`_apply_spec_defaults(::CompositeTask)`; other omitted keys stay the step handler's). **A chain saved
+  before µm defaults scaled** carries no `umScaled` stamp (`CHAIN_UM_STAMP`, chain/persistence.jl):
+  its omitted µm values are filled at ×1 when it is read (`legacy_um_params`), so it runs as it always
+  did, and its editor shows ×1. Every chain written since is stamped; a whiteboard re-save keeps the
+  file's stamp. A `(µm)` number field at its scaled default says so on hover. Both twins
   are pinned to `app/test/golden/um_scaled_defaults.json`.
 - **Served** — `/api/tasks/definitions` with `projectUid` + `imageUids` (or `setUid`) serves the specs
   with these defaults at those images' factor (`scale_spec_defaults!`, um_scale.jl) and stamps
@@ -1329,7 +1334,10 @@ since pixels are what the engine receives and what a reference tuned in pixels c
 with the prefix stripped from the labels (display only — the stored value stays the raw column name).
 
 **`params`** — the child params of a `section` or `group`. Their values are stored FLAT in the values
-dict, not nested, which is why a `showIf` may cross that boundary in either direction.
+dict, not nested, which is why a `showIf` may cross that boundary in either direction. A chain node may
+hold a section's values nested under its key; the run lifts them only where no flat value exists
+(`_flatten_sections`), so moving an existing param into a section is safe only because the chain editor
+reads both and drops the flat copy on an edit (`storedValueFor` / `withStoredValue`, `tasks/paramValues.ts`).
 
 **`$include`** — not a param but an item IN the params array: `{ "$include": "imageTiling" }` splices
 in every param from `app/src/tasks/fragments/imageTiling.json`. For a block repeated verbatim across

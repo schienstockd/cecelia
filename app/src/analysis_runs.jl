@@ -308,7 +308,7 @@ function _region_edge_delete!(img, run; on_log = _ -> nothing)
     _rm_if(qc_path(img, "spatialAnalysis.regionEdge", run.key); on_log)
     for vn in _run_segs(img)
         p = img_label_props_path(img, vn)
-        cols = [c for c in _run_obs_cols(p) if (m = match(REGION_EDGE_COL_RE, c)) !== nothing && m.captures[3] == run.key]
+        cols = region_edge_stale_cols(_run_obs_cols(p), run.key)
         isempty(cols) && continue
         label_props(p) |> drop_obs(cols) |> save!
         on_log("[INFO] region edge $(run.key): dropped $(join(cols, ", ")) from $(basename(p))")

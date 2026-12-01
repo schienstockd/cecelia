@@ -25,7 +25,6 @@ import json
 import os
 import pathlib
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -40,6 +39,7 @@ from cecelia.utils.loopback import default_base_url, open_url  # noqa: E402 — 
 
 import trace_view  # noqa: E402
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
+from cecelia.effectiveness.proc_tree import exit_on_sigterm  # noqa: E402
 from cecelia.effectiveness.state import state_dir, try_lock  # noqa: E402
 
 PROJECTS = HERE / "guide_projects.json"
@@ -168,10 +168,6 @@ def append_log(line: dict, path: pathlib.Path | None = None) -> None:
 
 
 # ── one run ──────────────────────────────────────────────────────────────────────────────────────
-
-def _raise_on_sigterm(signum, frame):
-    raise SystemExit(128 + signum)
-
 
 def _end(proc: subprocess.Popen | None, grace_s: float = 0) -> None:
     """Stop `run_app.py` if it is still running: wait `grace_s`, then SIGTERM (which it turns into
@@ -359,7 +355,7 @@ def main(argv=None) -> int:
         entry = test_project(a.guide)
         if a.at:
             return schedule(a.guide, a)
-        signal.signal(signal.SIGTERM, _raise_on_sigterm)   # a stopped timer still logs and tears down
+        exit_on_sigterm()   # a stopped timer still logs and tears down
         return run_batch(a.guide, entry, a)
     except GuideRunError as e:
         print(f"guide-run: {e}", file=sys.stderr)

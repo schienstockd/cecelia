@@ -833,56 +833,8 @@ const FUN_PARAMS_META_KEY = "funParams"
 # back to the flat blob, which is exactly today's behaviour.
 const FUN_PARAMS_BY_NAME_META_KEY = "funParamsByName"
 
-"""
-    read_module_fun_params(ccid_dir, fun; value_name = "") -> Dict | nothing
-
-Last-used params for task `fun` in `<ccid_dir>/ccid.json`, or `nothing` if absent. `ccid_dir` is an
-object metadata dir (`{proj}/1/{uid}/`) — image or set.
-
-With a `value_name`, prefers what was last run UNDER THAT NAME (`meta["funParamsByName"][fun][name]`)
-and falls back to the flat last-run blob (`meta["funParams"][fun]`). The fallback is the point: the
-first time a name is used there is nothing banked for it, and starting from the last run is a better
-default than the task's bare defaults — and is what the form did before this existed.
-"""
-function read_module_fun_params(ccid_dir::String, fun::String;
-                                value_name::AbstractString = "")::Union{Dict{String,Any},Nothing}
-    if !isempty(value_name)
-        hit = read_module_fun_params_by_name(ccid_dir, fun, value_name)
-        isnothing(hit) || return hit
-    end
-    meta = _read_meta(ccid_dir)
-    isnothing(meta) && return nothing
-    _fun_params_entry(get(meta, FUN_PARAMS_META_KEY, nothing), fun)
-end
-
-"""
-    read_module_fun_params_by_name(ccid_dir, fun, value_name) -> Dict | nothing
-
-ONLY what was last run under `value_name` — no fallback to the flat blob.
-
-Separate from the fallback-taking read above because the caller needs to tell the two apart. The form
-must REPLACE what the user is looking at when a name has params banked for it, and leave it alone when
-it does not: falling back there would quietly discard edits the user had just made, replacing them
-with the previous run's. "Nothing banked for this name" and "here are the previous run's params" are
-different answers and only one of them is safe to apply.
-
-Answers for names that PREDATE the by-name record too, by falling back to the run log
-(`run_log_params_for_output`) — which has always recorded every run's params, and from which the
-output name is recoverable. Without that this returns `nothing` for every existing project until each
-name is re-run once, which is the same as the feature not working. The by-name blob stays because it
-is exact and covers the SET dir (which keeps no run log); the log is the retroactive half.
-"""
-function read_module_fun_params_by_name(ccid_dir::String, fun::String,
-                                        value_name::AbstractString)::Union{Dict{String,Any},Nothing}
-    isempty(value_name) && return nothing
-    meta = _read_meta(ccid_dir)
-    if !isnothing(meta)
-        hit = _fun_params_entry(_fun_params_entry(get(meta, FUN_PARAMS_BY_NAME_META_KEY, nothing), fun),
-                                String(value_name))
-        isnothing(hit) || return hit
-    end
-    run_log_params_for_output(ccid_dir, fun, value_name)
-end
+# The readers (`read_module_fun_params`, `read_module_fun_params_by_name`) live in run_params_lookup.jl:
+# a name with nothing banked falls back to the run log, which resolves names off the task specs.
 
 function _read_meta(ccid_dir::String)
     path = state_file(ccid_dir)

@@ -217,7 +217,7 @@ function _run_task(task::CoastalSegment, img::CciaImage, params::Dict{String,Any
     register_label_files!(img, p.outputValueName, label_files)
 
     # QC (advisory): the per-type cell count every segmenter banks, plus the `seg.*` shape findings
-    # (`bank_segment_qc!`, segmentation.jl). Coastal has no cell-diameter param, so only the
+    # (`bank_segment_qc!`, qc/segment.jl). Coastal has no cell-diameter param, so only the
     # count-stability finding can fire.
     run_env = bank_segment_qc!(img, "segment.coastal", p.outputValueName, qc_out_path;
                                diameter_um = nothing, on_log = on_log)

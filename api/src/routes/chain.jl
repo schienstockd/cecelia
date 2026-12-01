@@ -260,8 +260,16 @@ function api_chains_save(body_bytes::Vector{UInt8})
     # can". It can: deleting the start dot's edge leaves `startTargets: []`, and `_prune_to_start`
     # reads that as "run the whole chain", so an unwired dot surfaced NOWHERE between the canvas and
     # the executor. One checker, both doors.
+    # The µm stamp (`CHAIN_UM_STAMP`) is the FILE's, like `createdBy`: a chain saved before µm defaults
+    # scaled stays one whatever the body says (its omitted µm values run at ×1). A new file is stamped,
+    # and so is an EMPTY template — nothing in it to misread, and it is how the whiteboard starts a new
+    # chain (`saveEmptyChain`), also under the name of an old one it replaces.
+    path  = joinpath(_chains_dir_for_project(uid), "$(name).json")
+    prior = isfile(path) ? (try read_ccid_raw(path) catch; Dict{String,Any}() end) : nothing
+    um_scaled = prior === nothing || get(prior, Cecelia.CHAIN_UM_STAMP, false) === true ||
+                isempty(get(tmpl, :nodes, get(tmpl, "nodes", [])))
     template = try
-        t = chain_template_from_raw(tmpl; name = name)
+        t = chain_template_from_raw(tmpl; name = name, um_scaled)
         # the STORED name, not the document's — a repaired name must not reach the filename unrepaired
         ChainTemplate(name, t.nodes, t.edges, t.start_targets)
     catch e
@@ -275,6 +283,7 @@ function api_chains_save(body_bytes::Vector{UInt8})
     # Only this one field is ever rewritten; everything else is written back as it arrived.
     out = Dict{String,Any}(String(k) => v for (k, v) in tmpl)
     out["name"] = name   # the stored (possibly repaired) name — the field must match the filename
+    um_scaled ? (out[Cecelia.CHAIN_UM_STAMP] = true) : delete!(out, Cecelia.CHAIN_UM_STAMP)
     if isempty(template.start_targets)
         roots    = chain_root_ids(template)
         template = ChainTemplate(template.name, template.nodes, template.edges, roots)
@@ -288,12 +297,9 @@ function api_chains_save(body_bytes::Vector{UInt8})
         return 400, JSON3.write((; error=e.msg))
     end
 
-    dir  = _chains_dir_for_project(uid)
-    mkpath(dir)
-    path = joinpath(dir, "$(name).json")
+    mkpath(_chains_dir_for_project(uid))
     # Authorship comes from the server, never the body: `createdBy` stays whatever the file on disk
     # says (absent on a chain saved before stamps — left unattributed), `updatedBy` is this save.
-    prior = isfile(path) ? (try read_ccid_raw(path) catch; Dict{String,Any}() end) : nothing
     created = prior === nothing ? author_stamp() : get(prior, "createdBy", nothing)
     delete!(out, "createdBy")
     created === nothing || (out["createdBy"] = created)
@@ -344,7 +350,8 @@ function api_chains_create(body_bytes::Vector{UInt8})
     # Parse through the package's own reader so what we validate is exactly what run_chain will
     # load, then validate. Unknown/absent fields default the same way a loaded template does.
     template = try
-        t = chain_template_from_raw(tmpl; name = name)
+        # authored now, so never a legacy chain (`CHAIN_UM_STAMP`): an omitted µm value scales
+        t = chain_template_from_raw(tmpl; name = name, um_scaled = true)
         # the STORED name, not the document's — a repaired name must not reach the filename unrepaired
         ChainTemplate(name, t.nodes, t.edges, t.start_targets)
     catch e

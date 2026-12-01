@@ -3,7 +3,7 @@
   "fun_name": "clustRegions.cluster",
   "label": "Cluster regions",
   "citations": ["10.1016/j.celrep.2020.107523", "10.2307/1934352", { "doi": "10.1038/s41598-019-41695-z", "showIf": { "clusterMethod": "leiden" } }],
-  "methodsText": ["Regions were clustered", {"showIf": {"clusterMethod": "leiden"}, "text": " by Leiden (resolution {resolution})"}, {"showIf": {"clusterMethod": "kmeans"}, "text": " by k-means ({numClusters} regions)"}, " on the local composition of {basisPops} cells", {"showIf": {"pooling": "frame"}, "text": ", per frame"}, {"showIf": {"pooling": "track"}, "text": ", pooled over each whole track"}, {"showIf": {"pooling": "movie"}, "text": ", pooled over the whole movie"}, ". Local diversity was the effective number of these cell types among each cell's neighbours (Hill number of order 1)."],
+  "methodsText": ["Regions were clustered", {"showIf": {"clusterMethod": "leiden"}, "text": " by Leiden (resolution {resolution})"}, {"showIf": {"clusterMethod": "kmeans"}, "text": " by k-means ({numClusters} regions)"}, " on the local composition of {basisPops} cells", {"showIf": {"pooling": "frame"}, "text": ", per frame"}, {"showIf": {"pooling": "track"}, "text": ", pooled over each whole track"}, {"showIf": {"pooling": "movie"}, "text": ", pooled over the whole movie"}, {"showIf": {"pooling": ["frame", "movie"], "cellRegion": "blended"}, "text": "; on a window graph, each cell's composition was interpolated between the windows around it and its region voted from its 15 nearest windows by composition (inverse-distance weighted)"}, {"showIf": {"pooling": ["frame", "movie"], "cellRegion": "nearest"}, "text": "; on a window graph, each cell took the region of its nearest window"}, ". Local diversity was the effective number of these cell types among each cell's neighbours (Hill number of order 1)."],
   "purpose": "Group cells into regions by the mix of cell types around them",
   "useWhen": [
     "Finding tissue niches from neighbourhood composition",
@@ -65,6 +65,18 @@
         { "value": "movie", "label": "Whole movie (window graphs)" }
       ],
       "tip": "Pool neighbours over a whole track (cell graph) or a whole movie (window graph)"
+    },
+    {
+      "key": "cellRegion",
+      "label": "Cell region",
+      "type": "select",
+      "default": "blended",
+      "options": [
+        { "value": "blended", "label": "Blended" },
+        { "value": "nearest", "label": "Nearest window" }
+      ],
+      "showIf": { "pooling": ["frame", "movie"] },
+      "tip": "Window graphs: blend the windows around each cell, or take its tile's window"
     },
     {
       "key": "clusterMethod",

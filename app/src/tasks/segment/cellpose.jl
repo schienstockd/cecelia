@@ -253,7 +253,7 @@ function _run_task(task::CellposeSegment, img::CciaImage, params::Dict{String,An
     register_label_files!(img, p.outputValueName, label_files)
 
     # QC (advisory): the per-type cell count every segmenter banks, plus the `seg.*` shape findings
-    # (`bank_segment_qc!`, segmentation.jl).
+    # (`bank_segment_qc!`, qc/segment.jl).
     run_env = bank_segment_qc!(img, "segment.cellpose", p.outputValueName, qc_out_path;
                                diameter_um = seg_given_diameter(models_converted), on_log = on_log)
 

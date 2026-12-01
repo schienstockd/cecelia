@@ -39,6 +39,8 @@ end
 # the code that reads QC files back) stays here.
 include(joinpath(@__DIR__, "qc", "text.jl"))
 include(joinpath(@__DIR__, "qc", "profile.jl"))   # depth / time findings from the import profile
+include(joinpath(@__DIR__, "qc", "segment.jl"))   # what every segmenter banks (`bank_segment_qc!`)
+include(joinpath(@__DIR__, "qc", "label_correction.jl"))   # a manual label correction's findings
 
 """
     qc_text(key; subs...) -> (short, long)
@@ -1131,9 +1133,12 @@ _cluster_run_env(qc_out_path::AbstractString) =
 # banked count key (nCells/nTracks) and the finding wording. Best-effort; never fails the task.
 # `image_findings` (uID → findings) appends per-IMAGE findings to every segment doc of that image — how
 # clustRegions carries its input neighbour graph's QC (`_region_graph_findings`) into the run's own QC.
+# `image_metrics` (uID → metrics) likewise adds per-IMAGE numbers to every segment doc's metrics — the
+# region run's blend QC (`_region_blend_metrics`). Both default empty: clustPops/clustTracks pass neither.
 function write_cluster_qc!(imgs::AbstractVector, fun_name::AbstractString, qc_out_path::AbstractString;
                            unit::AbstractString = "cells", suffix::AbstractString = "",
                            image_findings::AbstractDict = Dict{String,Any}(),
+                           image_metrics::AbstractDict = Dict{String,Any}(),
                            on_log::Function = _ -> nothing)
     isfile(qc_out_path) || return
     img_by_uid = Dict(img.uid => img for img in imgs)
@@ -1158,10 +1163,11 @@ function write_cluster_qc!(imgs::AbstractVector, fun_name::AbstractString, qc_ou
             # one). `runSuffix`/`labelSet` are stored explicitly so callers group by run without parsing
             # the composite key (a label set could itself contain a dot). See project_cluster_pop_scoping.
             qc_vn = isempty(suffix) ? vn : string(vn, ".", suffix)
+            metrics = Dict{String,Any}(count_key => n, "nClusters" => nc,
+                "largestClusterFrac" => round(frac; digits = 4), "nClustersTotal" => total)
+            merge!(metrics, get(image_metrics, uid, Dict{String,Any}()))
             write_qc(img, fun_name, qc_vn, findings;
-                     runSuffix = string(suffix), labelSet = vn,
-                     metrics = Dict{String,Any}(count_key => n, "nClusters" => nc,
-                         "largestClusterFrac" => round(frac; digits = 4), "nClustersTotal" => total))
+                     runSuffix = string(suffix), labelSet = vn, metrics = metrics)
         end
         on_log("[QC] $total cluster(s) over $(length(segs)) segment(s).")
     catch e

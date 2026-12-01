@@ -16,8 +16,9 @@
 
 # The params a run of `task` will execute with: `resolve_run_params`, as `run_task` prepares every run,
 # plus — for a composite, whose own spec declares no params — each step's spec defaults (first step wins
-# a shared key). The steps run through `_run_task` directly, so a name left out falls back to the
-# handler's own default, which is the step spec's default; this names it before the run does.
+# a shared key). Its steps' µm params are already in `p`, at the image's scale (`_apply_spec_defaults`
+# on a composite); any other name left out falls back to the step handler's own default, which is the
+# step spec's default — this names it before the run does.
 function _will_run_params(task::CciaTask, params::AbstractDict, scope)::Dict{String,Any}
     p = resolve_run_params(task, params, scope)
     task isa CompositeTask || return p

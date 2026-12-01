@@ -144,6 +144,7 @@ function _template_json(t::ChainTemplate)::String
         nodes = [_node_doc(n) for n in t.nodes],
         edges = [(; from=e.from, to=e.to) for e in t.edges],
         startTargets = t.start_targets,
+        umScaled = true,   # CHAIN_UM_STAMP (persistence.jl): read back, nothing is re-filled
     ))
 end
 

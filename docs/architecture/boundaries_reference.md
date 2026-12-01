@@ -37,8 +37,8 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/importImages/peek_pyramid_run.py` | `api/src/routes/image.jl:152` | `chunk`, `paths`, `resultPath`, `showinfBin`, `stillTarget` |
 | `tasks/importImages/probe_series_run.py` | `api/src/routes/image.jl:102` | `imPath`, `maxPx`, `resultPath` |
 | `tasks/importImages/read_acquisition_settings_run.py` | `app/src/tasks/importImages/omezarr/acquisition.jl:47` | `imPath`, `resultPath`, `series` |
-| `tasks/importImages/read_imagej_physical_size_run.py` | `app/src/tasks/importImages/omezarr/task.jl:222` | `imPath`, `resultPath` |
-| `tasks/importImages/read_ims_time_interval_run.py` | `app/src/tasks/importImages/omezarr/source_timing.jl:91` | `imPath`, `resultPath` |
+| `tasks/importImages/read_imagej_physical_size_run.py` | `app/src/tasks/importImages/omezarr/task.jl:224` | `imPath`, `resultPath` |
+| `tasks/importImages/read_ims_time_interval_run.py` | `app/src/tasks/importImages/omezarr/source_timing.jl:126` | `imPath`, `resultPath` |
 | `tasks/importImages/saturation_run.py` | `app/src/tasks/importImages/omezarr/saturation.jl:23` | `imPath`, `notPhotonCounting`, `photonsUntestable`, `resultPath` |
 | `tasks/importImages/scan_immunemap_run.py` | `api/src/routes/immunemap.jl:21` | `experiment`, `resultPath` |
 | `tasks/importImages/scan_legacy_run.py` | `api/src/routes/image.jl:186` | `imageUids`, `resultPath`, `rscript`, `sourceProjectDir` |
@@ -56,11 +56,11 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/segment/ridges_run.py` | `app/src/tasks/segment/ridges.jl:123` | `channelIndex`, `darkRidges`, `filter`, `imPath`, `labelsOutPath`, `minSizePx`, `perZ`, `qcOutPath`, `sigmaMax`, `sigmaMin`, `threshold` |
 | `tasks/spatialAnalysis/cell_aggregates_mesh_run.py` | `app/src/tasks/spatialAnalysis/aggregatesMeshes.jl:61` | `aggregateIdCol`, `imPath`, `isAggregateCol`, `labelPath`, `labels`, `maxClusterDist`, `minCells`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath` |
 | `tasks/spatialAnalysis/cell_contacts_mesh_run.py` | `app/src/tasks/spatialAnalysis/contactsMeshes.jl:95` | `aLabelPath`, `aLabels`, `bLabelPath`, `checkContained`, `imPath`, `maxContactDist`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath`, `targets` |
-| `tasks/spatialAnalysis/cell_neighbour_stats_run.py` | `app/src/tasks/spatialAnalysis/neighbourStats.jl:147` | `basis`, `graphPath`, `graphSuffix`, `nPermutations`, `qcOutPath`, `randomState`, `segments`, `shufflePops`, `statsPath` |
+| `tasks/spatialAnalysis/cell_neighbour_stats_run.py` | `app/src/tasks/spatialAnalysis/neighbourStats.jl:165` | `basis`, `graphPath`, `graphSuffix`, `nPermutations`, `propsPaths`, `qcOutPath`, `randomState`, `segments`, `shufflePops`, `statsPath`, `stratify` |
 | `tasks/spatialAnalysis/cell_neighbours_run.py` | `app/src/tasks/spatialAnalysis/cellNeighbours.jl:119` | `graphPath`, `nNeighbours`, `neighbourMethod`, `neighbourRadius`, `perTimepoint`, `physicalSizes`, `qcOutPath`, `segments`, `windowSize` |
 | `tasks/spatialAnalysis/region_edge_run.py` | `app/src/tasks/spatialAnalysis/regionEdge.jl:141` | `closeRadius`, `distCol`, `edgePath`, `fillHoles`, `imPath`, `insideCol`, `physicalSizes`, `propsPath`, `qcOutPath`, `regionLabels` |
 | `tasks/spatialAnalysis/roi_discovery_run.py` | `app/src/tasks/spatialAnalysis/roiDiscovery.jl:95` | `groupBy`, `imPath`, `labels`, `labelsPath`, `maxRois`, `mergeGap`, `minObjects`, `propsPath`, `qcOutPath`, `rankBy`, `readCols`, `reviewLabels` +4 |
-| `tasks/spatialAnalysis/spatial_pattern_run.py` | `app/src/tasks/spatialAnalysis/spatialPattern.jl:110` | `graphPath`, `graphSuffix`, `nPermutations`, `nRadii`, `outPath`, `propsPaths`, `qcOutPath`, `rMax`, `randomState`, `targets` |
+| `tasks/spatialAnalysis/spatial_pattern_run.py` | `app/src/tasks/spatialAnalysis/spatialPattern.jl:123` | `graphPath`, `graphSuffix`, `nPermutations`, `nRadii`, `outPath`, `propsPaths`, `qcOutPath`, `rMax`, `randomState`, `stratify`, `targets` |
 | `tasks/tracking/bayesian_tracking_run.py` | `app/src/tasks/tracking/bayesian_tracking_steps.jl:24` | — |
 | `tasks/tracking/delete_track_source_run.py` | `app/src/analysis_runs.jl:227` | `propsPath`, `trackSource` |
 | `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:196` | — |
@@ -247,4 +247,4 @@ Files per language that name each kind of project file (a reference, not necessa
 | OME-ZARR (.zarr) | 36 | 32 | 10 |
 | .h5ad (cell data) | 32 | 22 | 6 |
 | gating JSON | 28 |  | 4 |
-| run log | 41 | 5 | 23 |
+| run log | 42 | 5 | 23 |

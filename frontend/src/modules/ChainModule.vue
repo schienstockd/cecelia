@@ -22,7 +22,8 @@ import ComingSoonBadge from '../components/ComingSoonBadge.vue'
 import SummaryCanvas from '../components/canvas/SummaryCanvas.vue'
 import ConfirmDeleteButton from '../components/ConfirmDeleteButton.vue'
 import ParamRenderer from '../tasks/ParamRenderer.vue'
-import { clampParamsToSpec, savedValueFor, topLevelDefaults, withoutEntryUmDefaults } from '../tasks/paramValues'
+import { clampParamsToSpec, storedValueFor, topLevelDefaults, withStoredValue,
+         withoutEntryUmDefaults } from '../tasks/paramValues'
 import { autoUmScale, finestPixelUm } from '../tasks/umRange'
 import CollapsibleSection from '../components/CollapsibleSection.vue'
 import CollapsiblePanel from '../components/CollapsiblePanel.vue'
@@ -728,6 +729,7 @@ async function applyTemplate(
 ) {
   // The canvas has no field for `after_live`, so a wait step saved from here would become a plain run.
   assertNoAfterLive(tmpl)
+  chainUmLegacy.value = tmpl.umScaled !== true
   // Clear canvas — and let Vue unmount it before adding the next chain (why: clearCanvas in utils/startDot).
   selectedNodeId.value = null
   await clearWhiteboard()
@@ -892,6 +894,8 @@ async function saveChain() {
     const tmpl = currentTemplate()
     // quiet: the catch below logs the failure itself
     await postJson('/api/chains/save', { projectUid: uid, template: tmpl }, { quiet: true })
+    // the server stamps an empty chain (`umScaled`) — unless another chain was opened meanwhile
+    if (!tmpl.nodes.length && activeChain.value === tmpl.name) chainUmLegacy.value = false
     log.info(`Chain "${activeChain.value}" saved.`, { source: 'chains' })
     void refreshChainAuthor(activeChain.value)
   } catch (e) {
@@ -969,6 +973,7 @@ async function createChain() {
   if (!uid) return
   try {
     const stored = await saveEmptyChain(uid, name)
+    chainUmLegacy.value = false          // a new file is stamped (`umScaled`, api_chains_save)
     selectedNodeId.value = null
     await clearWhiteboard()              // unmount the old `__start__` first, or the new dot reuses its element
     addStartNode()                       // new chains get a UML start dot by default — link it to the first task
@@ -1256,13 +1261,13 @@ function updateParam(key: string, value: unknown) {
   if (!node) return
   // a group's untouched µm values stay the server's to fill per image (`withoutEntryUmDefaults`)
   const p = selectedTaskDef.value?.params.find(x => x.key === key)
-  if (p) value = withoutEntryUmDefaults(p, value, chainUmScale.value, savedValueFor(p, node.data.params ?? {}))
+  if (p) value = withoutEntryUmDefaults(p, value, chainUmScale.value, storedValueFor(p, node.data.params ?? {}))
   // a write of what is already stored changes nothing — no history step, and no new `data` object
   // for the panel to re-render on
   if (JSON.stringify(node.data.params?.[key]) === JSON.stringify(value)) return
   recordEdit(`${node.id}:${key}`)
   updateNode(selectedNodeId.value, {
-    data: { ...node.data, params: { ...node.data.params, [key]: value } },
+    data: { ...node.data, params: withStoredValue(p, key, value, node.data.params ?? {}) },
   })
 }
 
@@ -1316,11 +1321,14 @@ const paramContext = computed(() => {
   // type rather than by a hardcoded key. `funName` — the task a backend advisory is asked about.
   return { images: imgs, extraValueNames, extraPops, keepChosenNames: true, values: selectedNode.value?.data.params,
            projectUid: projectMeta.current?.uid ?? '', params: selectedTaskDef.value?.params,
-           funName: selectedTaskDef.value?.fun_name }
+           funName: selectedTaskDef.value?.fun_name, umScale: chainUmLegacy.value ? 1 : undefined }
 })
 
+// A chain saved before µm defaults scaled (no `umScaled` stamp): the server fills its omitted µm values
+// at ×1 (`legacy_um_params`), so its node form shows them at ×1 too.
+const chainUmLegacy = ref(false)
 // The µm factor the node form shows defaults at (ParamRenderer's auto, from the run images).
-const chainUmScale = computed(() => autoUmScale(finestPixelUm(paramContext.value.images)?.um))
+const chainUmScale = computed(() => chainUmLegacy.value ? 1 : autoUmScale(finestPixelUm(paramContext.value.images)?.um))
 
 // ── VN versioning: per-node "Input version" picker ───────────────────────────
 //
@@ -2090,7 +2098,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
               v-for="p in selectedTaskDef.params"
               :key="p.key"
               :param="p"
-              :modelValue="savedValueFor(p, selectedNode.data.params)"
+              :modelValue="storedValueFor(p, selectedNode.data.params ?? {})"
               :context="paramContext"
               @update:modelValue="updateParam(p.key, $event)"
             />

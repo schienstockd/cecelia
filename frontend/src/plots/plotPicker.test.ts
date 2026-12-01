@@ -1,14 +1,20 @@
 import { describe, it, expect } from 'vitest'
 import {
   PLOT_CATEGORIES, PLOT_CATEGORY_IDS, PLOT_SKETCH_KINDS, groupPlotOptions, matchesPlotQuery,
-  specOption, type PlotOption,
+  specOption, type PlotOption, type PlotSketchKind,
 } from './plotPicker'
 import { CLUSTER_PANELS } from '../modules/cluster/clusterPanels'
+import { INTERACTIVE_VIEWS } from '../components/canvas/interactiveViews'
+import { plotSketchArt } from './plotSketchArt'
 
 // the registry plot specs, exactly as the backend serves them (app/src/plotDefinitions)
 type SpecJson = { id: string; label: string; answers?: string; category?: string; sketch?: string; chartTypes?: string[] }
 const SPECS = Object.values(import.meta.glob<SpecJson>('../../../app/src/plotDefinitions/*.json',
                                                        { eager: true, import: 'default' }))
+
+// Plots allowed to share a sketch, as their sorted ids joined by ' + '. None today; add a pair only when
+// two plots deliberately draw the same thing.
+const SHARED_SKETCH_OK: string[] = []
 
 const opt = (value: string, category: PlotOption['category'], label = value, answers = ''): PlotOption =>
   ({ value, label, answers, category, sketch: 'generic' })
@@ -35,6 +41,23 @@ describe('plot picker categories', () => {
 
   // the report that started this: the plain comparison of a track measure between treatments must
   // be the first thing under the first group on the behaviour page, not item 9 of an A–Z list
+  // A card's sketch is how a user tells the plots of one kind apart, so two built-in plots must not draw
+  // the same thing — compared by the drawn shapes, so two kinds with identical art count too.
+  it('no two built-in plots draw the same sketch', () => {
+    const plots = [
+      ...SPECS.map(s => ({ id: `spec:${s.id}`, sketch: s.sketch as PlotSketchKind })),
+      ...Object.entries(INTERACTIVE_VIEWS).map(([k, v]) => ({ id: `view:${k}`, sketch: v.sketch })),
+      ...Object.entries(CLUSTER_PANELS).map(([k, v]) => ({ id: `cluster:${k}`, sketch: v.sketch })),
+    ]
+    const byArt = new Map<string, string[]>()
+    for (const p of plots) {
+      const art = JSON.stringify(plotSketchArt(p.sketch))
+      byArt.set(art, [...(byArt.get(art) ?? []), p.id])
+    }
+    const shared = [...byArt.values()].filter(ids => ids.length > 1).map(ids => ids.sort().join(' + '))
+    expect(shared.filter(s => !SHARED_SKETCH_OK.includes(s))).toEqual([])
+  })
+
   it('the plain between-group comparisons come first', () => {
     expect(PLOT_CATEGORIES[0]!.id).toBe('compare')
     const compare = SPECS.filter(s => s.category === 'compare').map(s => s.id)
