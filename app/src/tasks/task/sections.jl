@@ -148,9 +148,13 @@ scaled. `um_scale = nothing` (no image in hand) leaves an omitted `unit` key out
 Only ABSENT keys are filled: an explicit `nothing` is a caller's choice, and `""` may be meaningful
 (an empty `valueNameSelection` means "the active version"). Sub-params of a section are filled too,
 since `_flatten_sections` has already lifted them.
+
+`only(p)` narrows which params are filled (the µm ones: `_scales_with_image`) — a composite fills its
+steps' µm params through it, and a legacy chain node its omitted µm values at ×1 (`legacy_um_params`).
 """
 function _apply_spec_defaults(task::CciaTask, params::Dict{String,Any};
-                              um_scale::Union{Real,Nothing} = 1.0)::Dict{String,Any}
+                              um_scale::Union{Real,Nothing} = 1.0,
+                              only::Function = _ -> true)::Dict{String,Any}
     spec = _task_spec(task)
     isnothing(spec) && return params
     out = params; copied = false
@@ -159,6 +163,7 @@ function _apply_spec_defaults(task::CciaTask, params::Dict{String,Any};
         for p in ps
             p isa AbstractDict || continue
             key = string(get(p, "key", ""))
+            only(p) || (walk(get(p, "params", nothing)); continue)
             # a renamed param: a value stored under a former key (old funParams, saved chains) wins
             # over the default — `formerKeys`, docs/MODULES.md → *Fields any param may carry*
             former = isempty(key) ? nothing : _stored_key(key, get(p, "formerKeys", nothing), out)

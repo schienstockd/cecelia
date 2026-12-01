@@ -80,26 +80,56 @@ function _edge_from_dict(d)::ChainEdge
     )
 end
 
+# ── µm defaults: the `umScaled` stamp ─────────────────────────────────────────
+#
+# Since µm defaults scale with the image (`um_scale.jl`), a µm param a node leaves out runs at the
+# image's scale. A chain saved before that stored some µm values at their ×1 default and left others
+# out — so it carries no stamp, and its omitted µm values are filled at ×1 when it is read
+# (`legacy_um_params`): it runs exactly as it did. Every template this package writes is stamped
+# (`save_chain_template!`, `_template_json` — the run cache, so a resume reads the same answer); the
+# whiteboard's save keeps whatever the file had (`api_chains_save`). Decided by the stamp, never a date.
+const CHAIN_UM_STAMP = "umScaled"
+
+_um_stamped(raw)::Bool = get(raw, Symbol(CHAIN_UM_STAMP), get(raw, CHAIN_UM_STAMP, false)) === true
+
+# A node of an unstamped template, its omitted µm values filled at ×1. A wait step runs nothing, and
+# a function that no longer resolves is left for validation to name.
+function _legacy_um_node(n::ChainNode)::ChainNode
+    n.after_live && return n
+    task = try _task_from_fun_name(n.fn) catch; nothing end
+    task === nothing && return n
+    ChainNode(n.id, n.fn, n.scope, legacy_um_params(task, n.params), n.barrier_policy, n.resource_pool,
+              n.after_live)
+end
+
 """
-    chain_template_from_raw(raw; name="")
+    chain_template_from_raw(raw; name="", um_scaled=nothing)
 
 Build a `ChainTemplate` from a parsed template document (a `JSON3.Object` or any `AbstractDict`),
 defaulting its name to `name` when the document has none. Extra fields the whiteboard adds (e.g.
 `positions`) are ignored.
 
+A document without the `umScaled` stamp is a chain saved before µm defaults scaled: its nodes come back
+with their omitted µm values at ×1 (`_legacy_um_node`). `um_scaled` overrides the document — a
+template authored now (the create route, an inline run) is never legacy.
+
 This is the ONE parse — `load_chain_template` reads a file through it, and the API's create route
 runs an author's posted document through it before validating, so what gets validated is exactly what
 `run_chain` will later load.
 """
-chain_template_from_raw(raw; name::AbstractString = "")::ChainTemplate =
+function chain_template_from_raw(raw; name::AbstractString = "",
+                                 um_scaled::Union{Bool,Nothing} = nothing)::ChainTemplate
+    nodes = [_node_from_dict(n) for n in get(raw, :nodes, get(raw, "nodes", []))]
+    something(um_scaled, _um_stamped(raw)) || (nodes = [_legacy_um_node(n) for n in nodes])
     ChainTemplate(
         string(get(raw, :name, get(raw, "name", name))),
-        [_node_from_dict(n) for n in get(raw, :nodes, get(raw, "nodes", []))],
+        nodes,
         [_edge_from_dict(e) for e in get(raw, :edges, get(raw, "edges", []))],
         String[string(s) for s in get(raw, :startTargets,
                        get(raw, "startTargets", get(raw, :start_targets,
                        get(raw, "start_targets", []))))],
     )
+end
 
 """
 Load a chain template from `<project>/settings/chains/<name>.json`.
@@ -123,6 +153,7 @@ function save_chain_template!(proj::CciaProject, t::ChainTemplate;
         nodes = [_node_doc(n) for n in t.nodes],
         edges = [(; from=e.from, to=e.to) for e in t.edges],
         startTargets = t.start_targets,
+        umScaled = true,   # CHAIN_UM_STAMP: a parsed template's omitted µm values scale with the image
     )
     # `author_stamp()`s — the API passes them; a REPL save leaves them off.
     created_by === nothing || (doc = merge(doc, (; createdBy = created_by)))
@@ -168,13 +199,9 @@ Throws if the cache entry is missing.
 function load_template_from_cache(proj::CciaProject, hash::String)::ChainTemplate
     path = joinpath(_cache_dir(proj), "$hash.json")
     isfile(path) || error("Template cache entry not found: $hash")
-    raw = JSON3.read(read(path, String))
-    ChainTemplate(
-        string(get(raw, :name, "")),
-        [_node_from_dict(n) for n in get(raw, :nodes, [])],
-        [_edge_from_dict(e) for e in get(raw, :edges, [])],
-        String[string(s) for s in get(raw, :startTargets, get(raw, :start_targets, []))],
-    )
+    # the one parse, stamp included: `_template_json` stamps every entry (a legacy chain's nodes are
+    # already filled by then); an entry cached before the stamp existed is read as a legacy chain
+    chain_template_from_raw(JSON3.read(read(path, String)))
 end
 
 # ── Run record I/O ────────────────────────────────────────────────────────────
