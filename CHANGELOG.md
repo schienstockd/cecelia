@@ -51,6 +51,7 @@ These change results when old work is re-run:
 
 ### Fixed
 
+- **A TIFF with no scale unit** (ResolutionUnit NONE, no ImageJ or OME unit) imported as 1 µm/px with no warning. It now raises *Pixel size has no unit* until the pixel size is set. Re-import to pick it up.
 - **Chain pre-flight** now warns before a run overwrites a region, cluster or HMM result of the same name, not only images and label sets.
 
 ## [0.2.13] — 2026-11-17

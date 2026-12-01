@@ -285,6 +285,27 @@ end
     @test !haskey(Cecelia._bin_inherited_meta(plain, 2, 2), "TimeIncrementDeclared")
 end
 
+@testset "Every derived image keeps an assumed pixel unit flagged (CALIBRATION_UNIT_META_KEYS)" begin
+    # A TIFF whose XY scale had no unit is imported with `PIXEL_UNIT_ASSUMED_KEY`; a derived image that
+    # dropped it would carry the same unit-less number labelled µm with no QC finding.
+    src = Dict{String,Any}(
+        "SizeC" => 3, "SizeZ" => 1, "SizeT" => 1, "SizeX" => 696, "SizeY" => 520,
+        "PhysicalSizeX" => 1.0, "PhysicalSizeY" => 1.0, "PhysicalSizeUnit" => "micrometer",
+        Cecelia.PIXEL_UNIT_ASSUMED_KEY => true)
+    derived = Dict(
+        "copy"     => Cecelia._copied_meta(src, "abc", "default"),
+        "crop"     => Cecelia._crop_inherited_meta(src, (; x0=0, x1=100, y0=0, y1=100, z0=-1, z1=-1, t0=-1, t1=-1)),
+        "zProject" => Cecelia._zproj_inherited_meta(src),
+        "tProject" => Cecelia._tproj_inherited_meta(src),
+        "bin"      => Cecelia._bin_inherited_meta(src, 2, 2),
+        "resample" => Cecelia._resample_z_inherited_meta(src),
+        "register" => Cecelia._register_inherited_meta(src, 2))
+    for (what, m) in derived
+        @test (what, get(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY, nothing)) == (what, true)
+        @test (what, "metadata.pixel_size_no_unit" in [f["code"] for f in Cecelia.metadata_qc_findings(m)]) == (what, true)
+    end
+end
+
 @testset "Register: channel plan, names, acquisition and per-cycle QC (pure helpers)" begin
     # three cycles, DAPI first in each; cycle 3 has three channels
     plan = Cecelia._register_channel_plan([4, 4, 3], [0, 0, 0], true)

@@ -303,3 +303,40 @@ class OmeXmlStagedWriteTest(unittest.TestCase):
             f.write("x")
         ox.save_meta_in_zarr(plain, omexml=ox.from_xml(_OME_XML))
         self.assertFalse(os.path.exists(os.path.join(plain, "OME")))
+
+
+class TiffXyUnitlessTest(unittest.TestCase):
+    """`tiff_xy_unitless`: a TIFF whose XY scale has no unit (ResolutionUnit NONE and no ImageJ/OME
+    unit). Files are written by tifffile itself, the writer behind most such exports."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def _p(self, name):
+        return os.path.join(self.d, name)
+
+    def test_resolution_unit_none_with_no_other_unit_is_unitless(self):
+        """The BIABench HeLa files: XResolution 1, ResolutionUnit NONE (296 = 1)."""
+        p = self._p("none.tif")
+        tifffile.imwrite(p, np.zeros((8, 8, 3), np.uint8), resolution=(1.0, 1.0), resolutionunit=1)
+        self.assertTrue(ox.tiff_xy_unitless(p))
+
+    def test_a_real_unit_is_not_unitless(self):
+        p = self._p("cm.tif")
+        tifffile.imwrite(p, np.zeros((8, 8), np.uint16), resolution=(10000.0, 10000.0), resolutionunit=3)
+        self.assertFalse(ox.tiff_xy_unitless(p))
+
+    def test_imagej_keeps_its_unit_in_the_description(self):
+        """ImageJ writes ResolutionUnit NONE but names the unit itself — not unitless."""
+        p = self._p("ij.tif")
+        tifffile.imwrite(p, np.zeros((8, 8), np.uint16), imagej=True, resolution=(2.0, 2.0),
+                         metadata={"unit": "um"})
+        self.assertFalse(ox.tiff_xy_unitless(p))
+
+    def test_ome_tiff_is_never_unitless(self):
+        p = self._p("x.ome.tif")
+        tifffile.imwrite(p, np.zeros((8, 8), np.uint16), metadata={"PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+        self.assertFalse(ox.tiff_xy_unitless(p))

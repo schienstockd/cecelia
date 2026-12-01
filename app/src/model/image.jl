@@ -990,6 +990,12 @@ time_unit_seconds(u) = (k = _unit_key(u); k === nothing ? 1.0 : get(_TIME_UNIT_S
 # Per-axis length units: present only for an axis the reader couldn't convert into the shared unit.
 # A writer that copies an axis's PhysicalSize* copies these too, or the value is read in the wrong unit.
 const AXIS_UNIT_META_KEYS = ("PhysicalSizeXUnit", "PhysicalSizeYUnit", "PhysicalSizeZUnit")
+# Set by the import when the source TIFF's XY scale has no unit and Bio-Formats labelled it µm
+# anyway; cleared by a calibration edit. `metadata_qc_findings` then treats the unit as missing.
+const PIXEL_UNIT_ASSUMED_KEY = "PhysicalSizeUnitAssumed"
+# Every key that qualifies a stored size's unit: copy these WITH `PhysicalSize*` whenever a derived
+# image inherits its calibration, or the copy's sizes read in the wrong (or an unflagged) unit.
+const CALIBRATION_UNIT_META_KEYS = (AXIS_UNIT_META_KEYS..., PIXEL_UNIT_ASSUMED_KEY)
 
 # a per-axis unit (PhysicalSizeXUnit) when the meta has one, else the shared PhysicalSizeUnit
 _meta_axis_length_unit(m, axis) = something(get(m, "PhysicalSize$(axis)Unit", nothing), get(m, "PhysicalSizeUnit", nothing), Some(nothing))
