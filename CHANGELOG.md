@@ -53,7 +53,7 @@ These change results when old work is re-run:
 ### Fixed
 
 - **Chain pre-flight** now warns before a run overwrites a region, cluster or HMM result of the same name, not only images and label sets.
-- **Movie renders with the viewer open** no longer run out of GPU memory: open viewers lend the GPU for the render ("GPU lent to a movie render", Take back) and reload after it. The 3D viewer's cache size now includes the segmentation mask, which used to come on top (a 12 GB cache took 19 GB).
+- **Movie renders with the viewer open** no longer run out of GPU memory: the viewer lends its GPU, then reloads. Its 3D cache size now counts the mask.
 
 ## [0.2.13] — 2026-11-17
 
