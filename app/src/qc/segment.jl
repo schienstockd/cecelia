@@ -39,10 +39,10 @@ end
 # real data. They are `info`, never `warn`, until the maintainer has looked at what fires on real crops (the
 # P4 checkpoint; CLAUDE.md → *Real-data visual validation*). Move them here, nowhere else.
 const SEG_QC_MIN_OBJECTS     = 20     # fewer objects than this → too few to say anything about sizes
-const SEG_FRAG_MEDIAN_RATIO  = 0.5    # median eq. diameter below half the given diameter → fragmented
-const SEG_TINY_RATIO         = 0.33   # an object below a third of the given diameter is "tiny"…
+const SEG_MISMATCH_RATIO     = 2.0    # median eq. diameter over 2× off the given one (either way) → diameter mismatch
+const SEG_TINY_RATIO         = 0.33   # an object below a third of the objects' median is "tiny"…
 const SEG_TINY_FRAC          = 0.4    # …and this share of tiny objects → fragmented
-const SEG_MERGE_RATIO        = 1.6    # an object above 1.6× the given diameter is "far larger"…
+const SEG_MERGE_RATIO        = 1.6    # an object above 1.6× the objects' median is "far larger"…
 const SEG_MERGE_FRAC         = 0.15   # …and this share of them → merged
 const SEG_UNSTABLE_MIN_FRAMES = 5     # fewer timepoints → no count-stability verdict
 const SEG_UNSTABLE_MIN_MEAN   = 10    # fewer cells per frame on average → counting noise dominates
@@ -75,8 +75,14 @@ end
 
 Pure QC helper: a runner's `objectStats` (see `segmentation_utils.object_stats`) → advisory `seg.*`
 findings. `diameter_um` is the cell diameter the user gave the segmenter, or `nothing` when the
-backend has none — then only `seg.counts_unstable` can fire. All three are `info`, with the measured
-numbers in `detail`. Bands: the `SEG_*` placeholders above.
+backend has none — then only `seg.counts_unstable` can fire. All are `info`, with the measured numbers
+in `detail`. Bands: the `SEG_*` placeholders above.
+
+Two questions, kept apart. Does the population's median size agree with the given diameter (within
+`SEG_MISMATCH_RATIO`)? If not, `seg.diameter_mismatch` names both sizes and nothing else is judged —
+a scale-robust model (cpsam) segments well at a wrong diameter, and the shifted sizes say only that
+the parameter is off. If it does, fragments and merges are judged against the objects' OWN median, so
+a diameter that is roughly right does not turn the whole population into a tail.
 """
 function seg_object_qc_findings(stats; diameter_um::Union{Nothing,Real} = nothing)
     findings = Dict{String,Any}[]
@@ -89,18 +95,20 @@ function seg_object_qc_findings(stats; diameter_um::Union{Nothing,Real} = nothin
        n_obj >= SEG_QC_MIN_OBJECTS
         qv = Float64.(collect(q))
         d = Float64(diameter_um)
-        median_ratio = qv[cld(length(qv), 2)] / d
-        tiny_frac    = _frac_below(qv, SEG_TINY_RATIO * d)
-        large_frac   = 1.0 - _frac_below(qv, SEG_MERGE_RATIO * d)
-        detail = Dict{String,Any}("diameterUm" => d, "medianDiameterUm" => round(median_ratio * d; digits = 2),
-                                  "nObjects" => n_obj)
-        if median_ratio < SEG_FRAG_MEDIAN_RATIO || tiny_frac >= SEG_TINY_FRAC
-            push!(findings, qc_finding("info", "seg.fragmented"; detail = merge(detail,
-                Dict{String,Any}("medianRatio" => round(median_ratio; digits = 2),
-                                 "tinyFrac" => round(tiny_frac; digits = 3)))))
-        end
-        if large_frac >= SEG_MERGE_FRAC
-            push!(findings, qc_finding("info", "seg.merged"; pct = round(Int, large_frac * 100),
+        med          = qv[cld(length(qv), 2)]
+        median_ratio = med / d
+        detail = Dict{String,Any}("diameterUm" => d, "medianDiameterUm" => round(med; digits = 2),
+                                  "medianRatio" => round(median_ratio; digits = 2), "nObjects" => n_obj)
+        if median_ratio > SEG_MISMATCH_RATIO || median_ratio < 1 / SEG_MISMATCH_RATIO
+            push!(findings, qc_finding("info", "seg.diameter_mismatch"; median = round(med; sigdigits = 3),
+                given = round(d; sigdigits = 3), detail = detail))
+        else
+            tiny_frac  = _frac_below(qv, SEG_TINY_RATIO * med)
+            large_frac = 1.0 - _frac_below(qv, SEG_MERGE_RATIO * med)
+            tiny_frac >= SEG_TINY_FRAC && push!(findings, qc_finding("info", "seg.fragmented";
+                detail = merge(detail, Dict{String,Any}("tinyFrac" => round(tiny_frac; digits = 3)))))
+            large_frac >= SEG_MERGE_FRAC && push!(findings, qc_finding("info", "seg.merged";
+                pct = round(Int, large_frac * 100),
                 detail = merge(detail, Dict{String,Any}("largeFrac" => round(large_frac; digits = 3)))))
         end
     end

@@ -256,11 +256,14 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     # signal split cells and a minimum size only prunes the fragments (SEG_QUALITY_PLAN Phase 1);
     # temporal smoothing is what captured the cells on intravital data (docs/PROVENANCE.md);
     # smoothing blurs edges, and a leak between channels adds shared signal (AF correction).
+    "seg.diameter_mismatch" => (
+        short = "Cells measure ~{median} µm, Diameter is {given} µm",
+        long  = "Set the Diameter near the cells' size and re-run, unless the cells really are split or merged — then check Cleanup first."),
     "seg.fragmented" => (
-        short = "Objects far smaller than the cell diameter",
+        short = "Many objects far smaller than the rest",
         long  = "Check Cleanup (smoothing, AF correction) before changing the diameter — fragments usually come from noisy or uneven signal, and a minimum size only hides them."),
     "seg.merged" => (
-        short = "{pct}% of objects far larger than the cell diameter",
+        short = "{pct}% of objects far larger than the rest",
         long  = "Check Cleanup (AF correction, a lighter smoothing) before changing the diameter — merged cells usually mean shared background or blurred edges joining neighbours."),
     "seg.seam_cuts" => (
         short = "Cells look cut at tile seams",

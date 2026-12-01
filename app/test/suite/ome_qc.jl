@@ -913,7 +913,9 @@ end
                      "group", "design",
                      # an interval read from an irregular series' steady part
                      # (metadata.frame_interval_irregular) — the interval, the deviating timepoints
-                     "interval", "frames"])
+                     "interval", "frames",
+                     # segmentation sizes (seg.diameter_mismatch) — the Diameter the run was given
+                     "given"])
         unknown = [m.captures[1] for (_, v) in Cecelia.QC_TEXT
                    for m in eachmatch(r"\{(\w+)\}", v.short * " " * v.long)
                    if !(m.captures[1] in KNOWN)]
@@ -1554,15 +1556,24 @@ end
         @test Cecelia._frac_below(fill(5.0, 101), 5.0) == 0.0   # point mass: nothing is BELOW it
         # sizes around the given diameter → quiet
         @test isempty(Cecelia.seg_object_qc_findings(st(ramp(7, 13)); diameter_um = 10))
-        # median far below the diameter → fragmented (info, points back at Cleanup)
+        # the whole population over 2× off the given diameter → ONE diameter mismatch naming both sizes,
+        # nothing about fragments or merges (a scale-robust model segments fine at a wrong diameter)
         fr = Cecelia.seg_object_qc_findings(st(ramp(1, 6)); diameter_um = 10)
-        @test scodes(fr) == ["seg.fragmented"] && fr[1]["level"] == "info"
-        @test occursin("Cleanup", fr[1]["long"]) && fr[1]["detail"]["medianRatio"] < 0.5
-        # median fine but a large tiny tail (≥40% below a third of the diameter) → fragmented too
+        @test scodes(fr) == ["seg.diameter_mismatch"] && fr[1]["level"] == "info"
+        @test occursin("3.5", fr[1]["short"]) && occursin("10", fr[1]["short"]) && fr[1]["detail"]["medianRatio"] < 0.5
+        @test scodes(Cecelia.seg_object_qc_findings(st(ramp(20, 40)); diameter_um = 10)) == ["seg.diameter_mismatch"]
+        # exactly 2× either way is still "agrees" (the band is strict)
+        @test isempty(Cecelia.seg_object_qc_findings(st(fill(20.0, 101)); diameter_um = 10))
+        @test isempty(Cecelia.seg_object_qc_findings(st(fill(5.0, 101)); diameter_um = 10))
+        # a diameter 1.4× off with an ordinary spread is quiet: tails are judged against the objects'
+        # own median (21 µm), not the 15 µm given (BIABench NPC counting: cells ~21 µm at Diameter 15)
+        @test isempty(Cecelia.seg_object_qc_findings(st(ramp(12, 30)); diameter_um = 15))
+        # median fine but a large tiny tail (≥40% below a third of the median) → fragmented
         tail = vcat(ramp(1, 3)[1:45], ramp(9, 12)[1:56])
         @test scodes(Cecelia.seg_object_qc_findings(st(sort(tail)); diameter_um = 10)) == ["seg.fragmented"]
-        # a big share far above the diameter → merged, with the share in the short
-        mg = Cecelia.seg_object_qc_findings(st(ramp(8, 30)); diameter_um = 10)
+        # singles ~10 µm plus 20% doublets ~20 µm (> 1.6× the median) → merged, the share in the short
+        mg = Cecelia.seg_object_qc_findings(st(vcat(collect(range(8, 12; length = 81)),
+                                                    collect(range(18, 22; length = 20)))); diameter_um = 10)
         @test scodes(mg) == ["seg.merged"] && occursin("%", mg[1]["short"])
         # no diameter (coastal), a non-positive one, or too few objects → no size verdict
         @test isempty(Cecelia.seg_object_qc_findings(st(ramp(1, 6))))
@@ -1579,7 +1590,7 @@ end
         @test isempty(Cecelia.seg_object_qc_findings(st(Float64[]; n = 0, fc = [6, 2, 7, 1, 8, 2])))
         # JSON3 (Symbol keys), the shape the runner's file is read back as
         js = JSON3.read(JSON3.write(st(ramp(1, 6))))
-        @test scodes(Cecelia.seg_object_qc_findings(js; diameter_um = 10)) == ["seg.fragmented"]
+        @test scodes(Cecelia.seg_object_qc_findings(js; diameter_um = 10)) == ["seg.diameter_mismatch"]
 
         # seg.seam_cuts: contacts across tile seams vs control lines. Counts from a real 2048 px crop
         # tiled at 512: stitching off (6520 vs 52, ratio ~167) fires; stitched (72 vs 52, ~1.9) is quiet.
@@ -1612,7 +1623,7 @@ end
             Cecelia.bank_segment_qc!(img, "segment.cellpose", "seg", qp; diameter_um = 10.0,
                                      on_log = l -> push!(logs, l))
             doc = read_qc(img, "segment.cellpose", "seg")
-            @test sort(scodes(doc["findings"])) == ["seg.counts_unstable", "seg.fragmented"]
+            @test sort(scodes(doc["findings"])) == ["seg.counts_unstable", "seg.diameter_mismatch"]
             @test doc["metrics"]["nCells"] == 200 && doc["metrics"]["diameterUm"] == 10.0
             @test count(l -> startswith(l, "[QC] seg."), logs) == 2
             # the runner's `runEnv` comes back from the same parse (→ result → run log `env`);
