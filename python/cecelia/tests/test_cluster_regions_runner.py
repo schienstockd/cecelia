@@ -251,7 +251,7 @@ class ClusterRegionsRunnerQcTest(unittest.TestCase):
                           'labels': labels, 'popCodes': [0 if a else 1 for a in above]}],
             'compCols': ['spatial.comp.A.reg', 'spatial.comp.C.reg'], 'includeOther': False,
             'densityCol': 'spatial.comp.cells_per_window.reg',
-            'clusterMethod': 'kmeans', 'numClusters': 2, 'createUmap': True,
+            'clusterMethod': 'kmeans', 'numClusters': 2, 'createUmap': False,
             'randomState': 0, 'qcOutPath': os.path.join(td, 'region_qc.json')})
         return props_path, labels, xy, above, np.arange(n - len(centres_xy), n)
 
