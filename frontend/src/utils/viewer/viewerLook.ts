@@ -242,15 +242,15 @@ export function hexViewState<T extends { layers?: Record<string, { colormap?: un
   return { ...vs, layers }
 }
 
-/** The view a 3D recording renders from: the viewer's own when it is in 3D, else straight on (zoom 1,
- *  no centre → the volume midpoint) with the viewer's channels, in the projection the viewer's 3D view
+/** The view a 3D recording renders from: the viewer's own when it is in 3D, else straight on (no
+ *  zoom → the renderer fits the image, as the viewer's reset does; no centre → the volume midpoint) with the viewer's channels, in the projection the viewer's 3D view
  *  would use (`perspective`, the toggle). For a Record set to 3D while the viewer sits in 2D — there
  *  is no 3D camera on screen to copy. */
 export function volumeViewState(vs: ViewerViewState | null, perspective = false): ViewerViewState {
   if (vs?.dims?.ndisplay === 3) return vs
   const t = vs?.dims?.current_step?.[0] ?? 0
   return {
-    camera: { zoom: 1, angles: [0, 0, 0], perspective: perspective ? 1 : 0 } as unknown as ViewerViewState['camera'],
+    camera: { angles: [0, 0, 0], perspective: perspective ? 1 : 0 } as unknown as ViewerViewState['camera'],
     dims: { ndisplay: 3, current_step: [t, 0], point: [t, 0] },
     layers: vs?.layers ?? {},
     canvas: vs?.canvas ?? { width: 0, height: 0 },

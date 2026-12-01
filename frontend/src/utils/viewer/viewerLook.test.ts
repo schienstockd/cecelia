@@ -268,7 +268,7 @@ describe('volumeViewState', () => {
     const v = volumeViewState(vs)
     expect(v.dims.ndisplay).toBe(3)
     expect(v.dims.current_step).toEqual([7, 0])
-    expect(v.camera.zoom).toBe(1)
+    expect('zoom' in v.camera).toBe(false)   // the renderer fits the image (`_fit_zoom_3d`)
     expect('center' in v.camera).toBe(false)
     expect(v.layers).toBe(vs.layers)
     expect(v.canvas).toEqual({ width: 640, height: 480 })

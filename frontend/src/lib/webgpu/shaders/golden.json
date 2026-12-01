@@ -339,5 +339,37 @@
         "level": 0
       }
     ]
+  },
+  "fitCamera": {
+    "_about": "fitCamera(extent, aspect) under orthographic, face-on: the visible height in \u00b5m = 2\u00b7max(ey/2, ex/2/aspect)\u00b71.02 (2% breathing room) \u2014 dist\u00b72\u00b7VIEW_HALF_ANGLE in the viewer, canvasH\u00b7umY/zoom in the movie renderer's `_fit_zoom_3d` (api/src/movie_render.jl), for a 3D state with no zoom.",
+    "cases": [
+      {
+        "extent": [
+          100,
+          80,
+          10
+        ],
+        "aspect": 1,
+        "visibleUm": 102
+      },
+      {
+        "extent": [
+          100,
+          80,
+          10
+        ],
+        "aspect": 2,
+        "visibleUm": 81.6
+      },
+      {
+        "extent": [
+          100,
+          80,
+          10
+        ],
+        "aspect": 0.5,
+        "visibleUm": 204
+      }
+    ]
   }
 }
