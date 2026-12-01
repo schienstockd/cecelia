@@ -210,8 +210,10 @@ function record_view_movie(zarr_path::AbstractString, out_path::AbstractString;
     params["fps"] = Float64(fps)
     title_card === nothing || (params["titleCard"] = title_card)
     mkpath(task_dir)
-    ok = Cecelia.run_py("writers/render_animation_run.py", params, task_dir;
-                        on_log = on_log, on_process = on_process)
+    ok = with_gpu_lent(basename(out_path); on_log = on_log) do
+        Cecelia.run_py("writers/render_animation_run.py", params, task_dir;
+                       on_log = on_log, on_process = on_process)
+    end
     ok || error("record_view_movie: the renderer failed — see the log above")
     on_progress(length(v.frames), length(v.frames))
     (; path = out_path, frames = length(v.frames), width = v.width, height = v.height, cancelled = false)
@@ -889,8 +891,10 @@ function record_keyframes_view_movie(zarr_path::AbstractString, out_path::Abstra
     title_card === nothing || (params["titleCard"] = title_card)
     py_states = params["states"]
     canvas3_w, canvas3_h = v.width, v.height
-    ok = Cecelia.run_py("writers/render_animation_run.py", params, task_dir;
-                         on_log = on_log, on_process = on_process)
+    ok = with_gpu_lent(basename(out_path); on_log = on_log) do
+        Cecelia.run_py("writers/render_animation_run.py", params, task_dir;
+                       on_log = on_log, on_process = on_process)
+    end
     ok || error("record_keyframes_view_movie: the renderer failed — see the log above")
     (; path = out_path, frames = length(py_states),
       width = canvas3_w, height = canvas3_h, cancelled = false)

@@ -29,14 +29,16 @@ shape into the other two renderers.
 
 1. **One mask-source id for all three paths** — `tileMaskSourceId` (`utils/tileViewer.ts`), computed
    with `hidden: false` for the flat/brick paths (hiding there stays an opacity-0 redraw). A change of
-   that id is a *mask* change, never a reallocate (except Decision 4's one case).
+   that id is a *mask* change, never a reallocate (except the one case each in Decisions 3 and 4).
 2. **Per-slot mask stamp.** Each renderer slot records which mask source (flat: per timepoint slot) or
    which brick key under the current source (brick: per atlas slot) its mask bytes belong to. A
    mismatch means "draw this slot without a mask and fetch the mask alone".
 3. **Brick: a mask-source change replaces only the label textures.** Turning the mask off destroys the
    label atlases and binds the placeholder; turning it on or switching allocates fresh (zeroed) label
    atlases — zeroed so a brick whose new mask has not landed draws no outline rather than the old
-   mask's. The intensity atlas, page table and residency are untouched. No shader change.
+   mask's. The intensity atlas, page table and residency are untouched. No shader change. One
+   exception, like Decision 4's: the atlases are sized with room for the mask whenever the image has
+   a segmentation, so a preview mask on an image without one reallocates both together.
 4. **Flat: reserve mask room when the image has any segmentation.** The flat cache sizes its capacity
    from the per-timepoint cost, which includes the mask. Budgeting for it whenever `meta.labelNames`
    is non-empty (or a preview/live mask is showing) means toggling never changes capacity. The one
@@ -61,4 +63,5 @@ shape into the other two renderers.
 
 - A brick slot reused by a different brick keeps the previous brick's mask bytes until the new
   brick's mask lands (pre-existing; same source only — a source change starts zeroed).
-- The brick label atlas is still outside the atlas VRAM budget (pre-existing).
+- ~~The brick label atlas is still outside the atlas VRAM budget~~ — counted since the GPU-lend change
+  (`pickAtlasLayout`'s `maskBytesPerVoxel`; `docs/ARCHITECTURE.md` → *Mask vs channels*).

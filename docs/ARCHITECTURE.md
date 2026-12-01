@@ -399,6 +399,15 @@ rewrite stamp); `ViewerWindow`'s `applyMaskSource` hands it to whichever rendere
   mask identity (`brickLabelSourceId`). A mask change swaps only the label atlases — freed when off,
   fresh zeroed ones for a new mask — and the tick loop backfills every resident brick's mask
   (`labelBackfill`, timepoint on screen first). A label-atlas OOM falls back to a joint `setImage`.
+  The cache budget includes the mask: when the image has a segmentation, `pickAtlasLayout` sizes each
+  image atlas with room for its label atlas beside it (`maskBytesPerVoxel`), so a 12 GB pick is 12 GB
+  with the mask on. A mask on an image sized without that room (a first preview) reallocates both.
+
+**The GPU is lent to a movie render.** An offline movie render (`render_animation_run.py`) needs VRAM
+beside the viewer's cache, so `movie_render.jl` runs it inside `with_gpu_lent` (`api/src/gpu_lend.jl`):
+WS `gpu:lend` → every viewer window destroys its renderer and shows "GPU lent to a movie render"
+(`composables/useGpuLend.ts`), `gpu:return` after the last render → it rebuilds a few seconds later.
+If the render still runs out, it says what holds the GPU instead of a traceback.
 
 Design + decisions: `docs/todo/MASK_DECOUPLE_PLAN.md`. A segmentation's halo / nuc files ride the same
 mask as flag bits (their file set is part of the mask id), so toggling one is a mask change like any

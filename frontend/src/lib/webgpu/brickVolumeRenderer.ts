@@ -21,7 +21,7 @@ import { PROBE_PX } from './volumeRenderer'
 import type { ViewerMeta, ViewerChannel, OrbitCamera, ViewerLens } from '../../utils/volumeViewer'
 import {
   extentUm, slabMax, slabView, lutTextureBytes, writeLens,
-  MAX_CHANNELS, LUT_STOPS,
+  MAX_CHANNELS, LUT_STOPS, LABEL_BPV,
 } from '../../utils/volumeViewer'
 import {
   pickAtlasLayout, atlasSlotCapacity, atlasVramBytes,
@@ -235,6 +235,10 @@ interface AtlasState {
   /** Whether `labelTextures` holds real per-image r32uint atlases (true) or the placeholder
    *  N times over (false). Fetches use this to decide whether to fire label brick requests. */
   labelsEnabled: boolean
+  /** Whether the budget was split to leave room for label atlases (`pickAtlasLayout`'s
+   *  `maskBytesPerVoxel`). A mask turned on over an atlas sized without that room reallocates both
+   *  together, or the mask atlases would land on top of a budget the image atlases already fill. */
+  maskRoom: boolean
   /** The mask (`brickLabelSourceId`) the label atlases were allocated for — `''` while they are fresh
    *  and unclaimed, or off. A different mask gets fresh (zeroed) atlases rather than these, so a brick
    *  whose new mask has not landed draws no outline instead of the old mask's. */
@@ -648,7 +652,14 @@ export async function createBrickVolumeRenderer(
     a.labelSrc = ''
     a.labelOf.fill(undefined)
     needsRedraw?.()
-    if (want !== '') void allocateLabels(a, want, labelGen)
+    if (want === '') return
+    // A mask on an image the budget made no room for (a preview of a first segmentation): size the
+    // pair together, as the label-atlas OOM path does.
+    if (!a.maskRoom && lastImage !== null) {
+      setImage(lastImage.meta, lastImage.budgetBytes, lastImage.zDepth, lastImage.zLo, true)
+      return
+    }
+    void allocateLabels(a, want, labelGen)
   }
 
   const allocateLabels = async (a: AtlasState, want: string, gen: number): Promise<void> => {
@@ -757,7 +768,12 @@ export async function createBrickVolumeRenderer(
     // shows it) but no longer gates ship. `?maxAtlases=N` remains as a debug override that
     // pins the picker to a specific N regardless of budget — useful for regression testing.
     const urlMaxAtlases = readMaxAtlasesFromUrl()
-    const layouts = pickAtlasLayout(brickSize, bpv, nC, budget, limits, urlMaxAtlases)
+    // The budget is everything this image puts on the GPU, mask included: room is reserved whenever
+    // the image has a segmentation (same rule as the flat renderer's `maskRoom`), so ticking the mask
+    // on or off never changes the layout, and a 12 GB pick stays 12 GB with the mask showing.
+    const maskRoom = !!withLabels || (meta.labelNames?.length ?? 0) > 0
+    const layouts = pickAtlasLayout(brickSize, bpv, nC, budget, limits, urlMaxAtlases,
+                                    maskRoom ? LABEL_BPV : 0)
     if (layouts === null) {
       onError?.(`Brick atlas: no layout fits budget ${budget} bytes on this device`)
       return
@@ -827,7 +843,7 @@ export async function createBrickVolumeRenderer(
         prevLevel: undefined,
         bindGroup,
         currentLevel: undefined,
-        labelTextures, labelsEnabled, labelSrc: '', labelOf: new Array<string | undefined>(capacity),
+        labelTextures, labelsEnabled, maskRoom, labelSrc: '', labelOf: new Array<string | undefined>(capacity),
         variantN,
       }
     }

@@ -234,6 +234,33 @@ describe('pickAtlasLayout — real-world sizing', () => {
   })
 })
 
+describe('pickAtlasLayout — the mask counts toward the budget', () => {
+  // 3SK9EL on the lab box's A4500 (2026-12-01): 4 × u16 channels, bricks 128×128×5, a 12 GB pick.
+  // Image atlases alone took the whole 12 GB; the Bcells mask's label atlases (4 B a voxel, same
+  // layout) went on top — 19.3 GB, the card full, and every offline movie render OOM'd at frame 1.
+  const A4500: DeviceLimits = { maxTextureDimension3D: 2048, maxBufferSize: 2 ** 32 - 4 }
+  const budget = 12288 * 1024 * 1024
+  const total = (ls: AtlasLayout[], maskBpv: number) => ls.reduce((sum, l) =>
+    sum + atlasVramBytes(l) + atlasSlotCapacity(l) * l.brickSizeVox[0] * l.brickSizeVox[1] * l.brickSizeVox[2] * maskBpv, 0)
+
+  it('without a mask: unchanged — the image atlases fill the budget', () => {
+    const ls = pickAtlasLayout([128, 128, 5], 2, 4, budget, A4500)!
+    expect(ls.length).toBe(3)
+    expect(total(ls, 0)).toBeLessThanOrEqual(budget)
+    expect(total(ls, 0)).toBeGreaterThan(budget * 0.95)
+  })
+  it('with a mask: image + label atlases together stay inside the budget', () => {
+    const ls = pickAtlasLayout([128, 128, 5], 2, 4, budget, A4500, undefined, 4)!
+    expect(total(ls, 4)).toBeLessThanOrEqual(budget)
+    expect(total(ls, 4)).toBeGreaterThan(budget * 0.9)
+    for (const l of ls) expect(atlasVramBytes(l)).toBeLessThanOrEqual(A4500.maxBufferSize)
+  })
+  it('the old sizing put the mask on top: 1.5× the budget', () => {
+    const ls = pickAtlasLayout([128, 128, 5], 2, 4, budget, A4500)!
+    expect(total(ls, 4)).toBeGreaterThan(budget * 1.45)
+  })
+})
+
 describe('canReuseAtlas — the dtype-safety gate', () => {
   const base: AtlasLayout = {
     brickSizeVox: [128, 128, 4],
