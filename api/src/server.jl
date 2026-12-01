@@ -69,6 +69,7 @@ include("figures_api.jl")    # still figures in {proj}/figures/, one registry wi
 include("blackboard_api.jl") # bidirectional context — Blackboard entries (BIDIR_CONTEXT_PLAN Part 4)
 include("blackboard_run_review.jl") # agent run records: per-section verdicts (AGENT_RUN_REVIEW_PLAN P2)
 include("viewer_request.jl") # ask the open viewer — request/answer over WS (screenshot, view, landscape)
+include("gpu_lend.jl")       # lend the GPU: open viewers free their VRAM for an offline movie render
 include("landscape_api.jl")  # bidirectional context — landscape heatmap (BIDIR_CONTEXT_PLAN PR #6, Decision 14)
 include("push_api.jl")       # bidirectional context — Part 5 push pairing (BIDIR_PUSH_PLAN PR #1)
 include("push_writer.jl")    # bidirectional context — Part 5 push writer (BIDIR_PUSH_PLAN PR #2)
@@ -373,6 +374,7 @@ const _GET_ROUTES = Dict{String, Function}(
     "/api/sets/experiment-design" => (req, body_bytes) -> (api_sets_experiment_design(req)),
     "/api/data-source" => (req, body_bytes) -> (api_data_source(req)),
     "/api/viewer/meta" => (req, body_bytes) -> (api_viewer_meta(req)),
+    "/api/viewer/gpu-lend" => (req, body_bytes) -> (api_viewer_gpu_lend_get()),   # is an offline render holding the GPU
     "/api/viewer/overlays" => (req, body_bytes) -> (api_viewer_overlays(req)),
     "/api/viewer/pop-types" => (req, body_bytes) -> (api_viewer_pop_types(req)),
     "/api/viewer/skeletons" => (req, body_bytes) -> (api_viewer_skeletons(req)),
@@ -602,6 +604,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/viewer/plots/image"    => (req, body_bytes) -> (api_viewer_plot_image(body_bytes)),   # MCP get_plot_image
     "/api/viewer/plots/view"     => (req, body_bytes) -> (api_viewer_plot_view(body_bytes)),    # MCP set_plot_view
     "/api/viewer/reply"          => (req, body_bytes) -> (api_viewer_reply(body_bytes)),
+    "/api/viewer/gpu-lend/ack"   => (req, body_bytes) -> (api_viewer_gpu_lend_ack(body_bytes)),   # a viewer gave up the GPU for a render
     "/api/viewer/landscape/compute" => (req, body_bytes) -> (api_viewer_landscape_compute(body_bytes)),
     "/api/viewer/pick-cell" => (req, body_bytes) -> (api_viewer_pick_cell(body_bytes)),
     "/api/viewer/peek" => (req, body_bytes) -> (api_viewer_peek(body_bytes)),   # cursor readout, read-only
