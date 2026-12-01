@@ -1,8 +1,8 @@
 """Recital orchestrator — the single entry point for pre-commit reviewer discipline.
 
 Spawns the reviewers (fanout audit + convention check, plus the result review when the diff touches
-a result path, and the plan review when it adds to a parked plan) via `claude -p` subprocess, runs the two
-mechanical checks (inventory coverage, maintainability lint), emits log
+a result path, and the plan review when it adds to a parked plan) via `claude -p` subprocess, runs the
+mechanical checks (inventory coverage, maintainability lint, changelog, licence), emits log
 events atomically with the runs, and produces formatted recital text ready to paste into the
 commit message. Replaces the manual "agent spawns subagents, agent formats, agent emits"
 protocol previously described in `CLAUDE.md` — by centralising the whole thing in code, none
@@ -47,6 +47,7 @@ import typing as _t
 from .inventory_coverage import run_inventory_check
 from .test_value import TITLE as _TEST_VALUE_TITLE, run_test_value_check
 from .changelog_check import run_changelog_check
+from .licence_check import run_licence_check
 from .maintainability_lint import run_maintainability_lint
 from .log import SLUG_PATTERN, append_event  # SLUG_PATTERN re-exported: the commit hook imports it here
 from cecelia.utils.atomic_io import write_json_atomic
@@ -953,6 +954,7 @@ def run_recital(
     inventory_section = run_inventory_check(diff, pr=pr, commit=commit, branch=branch)
     lint_section = run_maintainability_lint(diff, pr=pr, commit=commit, branch=branch)
     changelog_section = run_changelog_check(diff, pr=pr, commit=commit, branch=branch)
+    licence_section = run_licence_check(diff, pr=pr, commit=commit, branch=branch)
     if test_value is None:
         test_value_section = f"_{_TEST_VALUE_TITLE}: skipped — not run_"
     else:
@@ -963,4 +965,5 @@ def run_recital(
                                   f"\n\n_{_TEST_VALUE_TITLE}: {ERRORED_TAIL}_")
 
     return (f"{fanout_section}\n\n{convention_section}\n\n{result_section}\n\n{plan_section}\n\n{inventory_section}\n\n{lint_section}\n\n{changelog_section}"
+            f"\n\n{licence_section}"
             f"\n\n{test_value_section}\n\n{recital_stamp(branch, commit)}")
