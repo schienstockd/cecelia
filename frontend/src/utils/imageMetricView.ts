@@ -11,6 +11,7 @@
 export type MetricLayout = 'pickPops' | 'one' | 'all' | 'slice'
 export type MetricCompare = 'pops' | 'slices'
 
+// A plot spec's `dataSource.imageMetric` (plots/types.ts) — `task` there is required.
 export interface ImageMetricSpec {
   source: string
   task?: string

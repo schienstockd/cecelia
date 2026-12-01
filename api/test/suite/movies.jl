@@ -108,10 +108,30 @@ end
     states = interpolate_keyframes(kfs)
     @test length(states) == 9
     @test [st["dims"]["current_step"][1] for st in states] == collect(2:10)
-    # no camera → straight on, zoom 1
+    # no camera → straight on, NO zoom: the renderer fits the image (`_fit_zoom_3d`)
     k0 = _config_3d_keyframes(Dict{Symbol,Any}(), 0, 0)
     @test k0[1]["viewState"]["camera"]["angles"] == [0.0, 0.0, 0.0]
+    @test !haskey(k0[1]["viewState"]["camera"], "zoom")
     @test k0[2]["steps"] == 1
+    @test viewstate_to_render_args(interpolate_keyframes(k0)[1], ["CH1"], nothing, 10, 10).zoom === nothing
+    # the fit (KiTRYL: a 1065×1114 image on a 512 canvas at zoom 1 showed half of it): the taller
+    # axis limits a square canvas, and the visible L0 rows (`captured_h / zoom`) cover it, 2% to spare
+    zf = _fit_zoom_3d(1065 * 0.25, 1114 * 0.25, 0.25, 512, 512)
+    @test zf ≈ 512 / (1114 * 1.02)
+    @test 1114 < 512 / zf < 1114 * 1.03
+    # a wide output: the height still limits; a tall one: the width does
+    @test _fit_zoom_3d(1065 * 0.25, 1114 * 0.25, 0.25, 1600, 512) ≈ 512 / (1114 * 1.02)
+    @test _fit_zoom_3d(1065 * 0.25, 1114 * 0.25, 0.25, 256, 512) ≈ 512 / (1065 * 2 * 1.02)
+    # measured against the captured canvas (a Record from a 900-px viewer), as every 3D zoom is
+    @test _fit_zoom_3d(1065 * 0.25, 1114 * 0.25, 0.25, 512, 512, 900) ≈ 900 / (1114 * 1.02)
+    @test _fit_zoom_3d(0, 0, 0.25, 512, 512) == 1.0
+    # the viewer's `fitCamera` checks the same cases (frontend/src/lib/webgpu/shaders/golden.json)
+    fit_golden = JSON3.read(read(joinpath(@__DIR__, "..", "..", "..", "frontend", "src", "lib", "webgpu",
+                                          "shaders", "golden.json"), String)).fitCamera.cases
+    for c in fit_golden
+        ch = 100.0; um_y = 0.5
+        @test ch * um_y / _fit_zoom_3d(c.extent[1], c.extent[2], um_y, c.aspect * ch, ch) ≈ c.visibleUm
+    end
     # canvas: typed size wins, else the captured viewer canvas, else 512
     @test _config_3d_canvas(cfg, nothing, nothing) == (800, 600)
     @test _config_3d_canvas(cfg, 400, nothing) == (400, 600)

@@ -934,7 +934,8 @@ function downloadBlob(name: string, blob: Blob) {
 // busy state so a slower raw-datapoint pull gives the user feedback instead of a dead-looking menu.
 const exporting = ref(false)
 function exportAs(kind: string) {
-  const stem = `${props.spec.id}_${measure.value}`.replace(/[^\w.-]+/g, '_')
+  // the board's axis descriptor (`csvName`: measure, sub-axis, held band), so both downloads name alike
+  const stem = `${props.spec.id}_${csvName() || measure.value}`.replace(/[^\w.-]+/g, '_')
   if (kind === 'csv') {
     exporting.value = true
     fetchRawCsv().then(csv => {
@@ -1037,7 +1038,7 @@ function getStatsCsv(): string { return result.value ? plotStatsToCsv(result.val
 function csvName(): string {
   const r = result.value
   const applied = !!r && (r.chartType === 'matrix' || seriesAreGrouped(r.series))
-  return plotAxisSuffix(measure.value, applied ? groupBy.value : '', hasMeasure.value)
+  return plotAxisSuffix(measure.value, applied ? groupBy.value : '', hasMeasure.value, r?.at)
 }
 // a plot-only, LIGHT-theme PNG for the PDF export (no panel chrome; dark theme is on-screen only)
 async function exportImage(): Promise<string | null> { return (await plotRef.value?.toImageURL('png', exportCaption.value)) ?? null }

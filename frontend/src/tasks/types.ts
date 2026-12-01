@@ -281,4 +281,7 @@ export interface ChainTemplate {
   // position under positions['__start__'].
   startTargets?: string[]
   positions?: Record<string, { x: number; y: number }>
+  // Stamped on every chain saved since µm defaults scale with the image. Absent = an older chain, whose
+  // omitted µm values the server fills at ×1 (`legacy_um_params`, chain/persistence.jl).
+  umScaled?: boolean
 }

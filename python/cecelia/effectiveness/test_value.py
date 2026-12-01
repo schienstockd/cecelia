@@ -45,6 +45,7 @@ import typing as _t
 
 from .git_context import FileDiff, git_dir, git_output, parse_diff, repo_root
 from .log import append_event
+from .proc_tree import run_tree
 from cecelia.utils.atomic_io import write_json_atomic
 
 MECHANISM = "test_value"
@@ -57,6 +58,11 @@ SAMPLE = 20
 #: Seconds after which no further file or Julia mutant starts (`--budget`). It runs beside the
 #: reviewers, so most of it is hidden; P4(b)'s five PRs took 27 s – 6 min unsampled.
 BUDGET_S = 480.0
+#: Seconds a file still running at the budget gets before it is killed (`mutate_changed.py --grace`).
+GRACE_S = 120.0
+#: The whole step's cap, after which it is killed with every process it started: the budget, the
+#: last file's grace, and a minute to start and to report.
+CAP_S = BUDGET_S + GRACE_S + 60.0
 #: Survivors quoted per finding.
 QUOTED = 3
 
@@ -340,17 +346,30 @@ def default_on_base(root: pathlib.Path, added: Added, sources: _t.Sequence[str],
     return out
 
 
+class MutationTimeout(RuntimeError):
+    """The mutation step ran past its cap and was killed (`secs` the cap)."""
+
+    def __init__(self, secs: float):
+        self.secs = secs
+        super().__init__(f"timed out after {secs:.0f} s")
+
+
 def run_mutate_changed(root: pathlib.Path, mode: _t.Sequence[str], *, python: _t.Sequence[str] = (sys.executable,),
                        env: dict | None = None, timeout: float | None = None) -> dict:
     """`mutate_changed.py <mode>`'s rows (`{"total_secs", "files"}`), run in checkout `root` by `python`
     (default this interpreter; the weekly judge gives the pinned worktree's `pixi run … python`).
-    `SAMPLE` mutants a file, `BUDGET_S` in all."""
+    `SAMPLE` mutants a file, `BUDGET_S` in all; past `timeout` (default `CAP_S`) it is killed with
+    every process it started and `MutationTimeout` raised."""
+    cap = timeout or CAP_S
     with tempfile.TemporaryDirectory(prefix="test_value_mut_") as tmp:
         js = pathlib.Path(tmp) / "rows.json"
-        p = subprocess.run([*python, str(root / "scripts/mutate_changed.py"), *mode,
-                            "--sample", str(SAMPLE), "--budget", str(BUDGET_S), "--json", str(js), "--out", tmp],
-                           cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           env=env, timeout=timeout)
+        try:
+            p = run_tree([*python, str(root / "scripts/mutate_changed.py"), *mode,
+                          "--sample", str(SAMPLE), "--budget", str(BUDGET_S), "--grace", str(GRACE_S),
+                          "--json", str(js), "--out", tmp],
+                         cwd=root, text=True, encoding="utf-8", errors="replace", env=env, timeout=cap)
+        except subprocess.TimeoutExpired:
+            raise MutationTimeout(cap) from None
         if not js.is_file():
             raise RuntimeError((p.stderr or p.stdout).strip()[-300:] or "mutate_changed.py wrote nothing")
         return json.loads(js.read_text(encoding="utf-8"))
@@ -497,6 +516,9 @@ def run_test_value_check(
             bullets += mutation_bullets(rows)
             note = unseen_note(rows)
             notes += [note] if note else []
+        except MutationTimeout as e:   # killed at its cap: said, so a hang is neither silent nor a pass
+            payload["mutation_timeout"] = e.secs
+            notes.append(f"_Mutation check: timed out after {e.secs:.0f} s_")
         except Exception as e:
             errors.append(f"mutation: {type(e).__name__}: {e}")
 
@@ -510,9 +532,9 @@ def run_test_value_check(
                    **({"errors": errors} if errors else {}))
     append_event("test_value_run", payload, pr=pr, commit=commit, branch=branch)
 
-    if not added and "mutated" not in payload and not errors and not browser:
+    if not added and "mutated" not in payload and "mutation_timeout" not in payload and not errors and not browser:
         return f"_{TITLE}: skipped — no added tests with a source change, no result path_"
     body = "\n\n".join(x for x in (_inject_slugs(text, MECHANISM) if text else "", *notes,
                                    *(f"> **test value check error** — {e}" for e in errors)) if x)
-    tail = "run" + ("" if bullets else " — nothing flagged")
+    tail = "run" + ("" if bullets or "mutation_timeout" in payload else " — nothing flagged")
     return (f"_{TITLE} (evidence):_\n\n{body}\n\n_{TITLE}: {tail}_" if body else f"_{TITLE}: {tail}_")

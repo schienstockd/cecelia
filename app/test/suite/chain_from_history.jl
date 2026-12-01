@@ -79,6 +79,18 @@ end
     rm(proj.root; recursive = true)
 end
 
+@testset "Chain from history — a run picker reads the namespace its task writes" begin
+    # Proximity profile's edge picker lists Region edge runs (`field: regionEdgeSuffixes`); the run it
+    # names lives in the namespace Region edge writes, or the two steps are never wired
+    read  = Cecelia._history_leaves("spatialAnalysis.proximityProfile")["edgeName"]
+    wrote = Cecelia._history_leaves("spatialAnalysis.regionEdge")["edgeName"]
+    @test wrote.writes && wrote.ns == "regionEdges"
+    @test !read.writes && read.ns == wrote.ns
+    @test Cecelia._field_ns("labelPropsNames") == "labels"
+    @test Cecelia._field_ns("filepaths") == ""
+    @test Cecelia._field_ns("spatialGraphs") == "spatialGraphs"
+end
+
 @testset "Chain from history — tracking derives `_tracked` for each picked pop" begin
     # what the spec declares: `popsToTrack` `producesPop: "_tracked"`, and a picker value that is empty,
     # "NONE" or the root names the whole segmentation (path "") — one product per picked pop

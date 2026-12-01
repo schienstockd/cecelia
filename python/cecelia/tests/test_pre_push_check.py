@@ -3,8 +3,11 @@ The PR lookup is passed in, so no test reaches GitHub."""
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
+import subprocess
 import sys
+import tempfile
 import unittest
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
@@ -48,6 +51,83 @@ class RefusalsTest(unittest.TestCase):
             raise AssertionError("looked up")
         lines = [f"(delete) {ZERO} refs/heads/x {OLD}", f"refs/tags/v1 {NEW} refs/tags/v1 {ZERO}"]
         self.assertEqual(H.refusals(lines, boom), [])
+
+
+class FileRefusalTest(unittest.TestCase):
+    def test_vendor_microscopy_and_weights_are_refused_anywhere(self):
+        for p in ("data/mouse47.czi", "test-data/acquisition/x.lif", "a/b.ome.tif", "models/net.pth"):
+            self.assertIsNotNone(H.file_refusal(p, 10), p)
+
+    def test_array_data_passes_only_under_test_data(self):
+        self.assertIsNone(H.file_refusal("test-data/projects/P/0/I/ccidImage.ome.zarr/0/0/0/0/0", 10))
+        self.assertIsNone(H.file_refusal("test-data/graph-cross/T.h5ad", 10))
+        self.assertIsNotNone(H.file_refusal("projects/P/0/I/ccidImage.ome.zarr/0/0/0", 10))
+        self.assertIsNotNone(H.file_refusal("docs/todo/labelProps/B.h5ad", 10))
+
+    def test_images_pass_only_where_a_page_or_the_app_shows_them(self):
+        self.assertIsNone(H.file_refusal("user-docs/images/gating.png", 10))
+        self.assertIsNone(H.file_refusal("frontend/public/icons/cecelia-16.png", 10))
+        self.assertIsNone(H.file_refusal("docs/todo/gui-audit/4kS67f_gate.jpg", 10))   # a plan's named evidence
+        # the class this exists for: a new screenshot beside a plan, or a capture pasted anywhere
+        self.assertIsNotNone(H.file_refusal("docs/todo/gui-audit/new_capture.jpg", 10))
+        self.assertIsNotNone(H.file_refusal("frontend/public/screen.png", 10))
+        self.assertIsNotNone(H.file_refusal("docs/demo.mp4", 10))
+
+    def test_size_cap_spares_lockfiles(self):
+        big = 3 * 1024 * 1024
+        self.assertIn("MB", H.file_refusal("docs/ai-assist/EFFECTIVENESS.md", big))
+        for p in ("pixi.lock", "frontend/package-lock.json", "app/Manifest.toml"):
+            self.assertIsNone(H.file_refusal(p, big), p)
+
+    def test_allow_takes_exact_paths_and_dir_prefixes(self):
+        files = [("docs/todo/m/a.png", 1), ("docs/todo/m/b.png", 1), ("docs/todo/x.png", 1)]
+        self.assertEqual(len(H.file_refusals(files)), 1)
+        self.assertIn("3 file(s)", H.file_refusals(files)[0])
+        self.assertIn("1 file(s)", H.file_refusals(files, ["docs/todo/m/"])[0])
+        self.assertEqual(H.file_refusals(files, ["docs/todo/m/", "docs/todo/x.png"]), [])
+        self.assertNotEqual(H.file_refusals(files, ["docs/todo/m"]), [])   # no slash = exact path only
+
+
+class PushedFilesTest(unittest.TestCase):
+    """A real repo and a bare remote: only commits the remote lacks count, and a file added then
+    deleted on the branch still counts (the history carries it)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.remote, self.repo = root / "remote.git", root / "repo"
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+               "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        self.git = lambda *a: subprocess.run(["git", *a], cwd=self.repo, env=env, check=True,
+                                             capture_output=True, text=True).stdout.strip()
+        subprocess.run(["git", "init", "-q", "--bare", str(self.remote)], check=True, env=env)
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.git("remote", "add", "origin", str(self.remote))
+        self.commit("old.png", b"x")             # already on the remote: never looked at again
+        self.git("push", "-q", "--no-verify", "origin", "main")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def commit(self, name, data):
+        (self.repo / name).write_bytes(data)
+        self.git("add", name)
+        self.git("commit", "-q", "-m", name)
+
+    def test_new_commits_only_and_deleted_files_still_count(self):
+        self.commit("notes.md", b"hello")
+        self.commit("leak.czi", b"\0" * 100)
+        self.git("rm", "-q", "leak.czi")
+        self.git("commit", "-q", "-m", "drop")
+        head = self.git("rev-parse", "HEAD")
+        files = dict(H.pushed_files([f"refs/heads/main {head} refs/heads/main {'0' * 40}"], "origin",
+                                    cwd=str(self.repo)))
+        self.assertEqual(files, {"notes.md": 5, "leak.czi": 100})
+        self.assertIn("leak.czi", H.file_refusals(files.items())[0])
+
+    def test_a_delete_push_reads_nothing(self):
+        self.assertEqual(H.pushed_files([f"(delete) {'0' * 40} refs/heads/x {OLD}"], "origin", cwd=str(self.repo)), [])
 
 
 if __name__ == "__main__":

@@ -3,14 +3,16 @@
 against only the tests that name the changed functions. TEST_VALUE_PLAN.md → P4(b).
 
     python scripts/mutate_changed.py BASE [--out DIR] [--timeout 120] [--sample N] [--dry-run] [--keep]
-    python scripts/mutate_changed.py --staged [--sample N] [--budget S] [--json FILE]   # recital's call
+    python scripts/mutate_changed.py --staged [--sample N] [--budget S] [--grace S] [--json FILE]   # recital's call
     python scripts/mutate_changed.py --at FILE:LO-HI [...]   # these lines as they are now (the weekly judge)
 
 Run in a checkout of the change itself (its HEAD is what gets mutated); BASE is the commit it is
 compared to (for a merged PR, `<merge>^1`). `--staged` takes the staged diff instead and mutates the
 files on disk; a file with unstaged edits on top is skipped (what is on disk is not what is committed).
 `--at` mutates the given lines of HEAD's files, no diff: the weekly judge's re-check of a function an
-`untested` finding named (`scripts/judge/bugs.py`). `--budget` starts no Julia mutant and no file after that many seconds; `--json` writes the rows. Result files are the `result-paths` globs of
+`untested` finding named (`scripts/judge/bugs.py`). `--budget` starts no Julia mutant and no file after
+that many seconds, and kills a file still running `--grace` seconds later, mutmut's workers and test
+runners included (its row: timed out); `--json` writes the rows. Result files are the `result-paths` globs of
 `docs/ai-assist/RESULT_REVIEW.md`, as recital reads them (`is_result_path`). Per file:
 
 - Julia (`app/src/**.jl`, included into module Cecelia): `scripts/julia_mutate.jl --lines <changed>
@@ -41,7 +43,8 @@ from pathlib import Path
 
 from cecelia.effectiveness.git_context import parse_diff, repo_root
 from cecelia.effectiveness.recital import is_result_path, repo_result_paths
-from cecelia.effectiveness.test_value import cache_get, cache_put, content_key
+from cecelia.effectiveness.proc_tree import exit_on_sigterm, run_tree
+from cecelia.effectiveness.test_value import GRACE_S, cache_get, cache_put, content_key
 
 # the checkout being mutated is the one this runs in (a copy of the script works on any checkout)
 ROOT = repo_root().resolve()
@@ -80,6 +83,11 @@ def unstaged_files() -> set[str]:
 def test_paths(tests: list[Path]) -> list[str]:
     """Repo-relative POSIX paths of the test files a row ran (`tests` keeps the bare names)."""
     return [t.resolve().relative_to(ROOT.resolve()).as_posix() for t in tests]
+
+
+def left(stop: float | None) -> float | None:
+    """Seconds until the hard stop (`--budget` + `--grace`), at least one; None without a budget."""
+    return None if stop is None else max(stop - time.time(), 1.0)
 
 
 def ranges(lines: set[int]) -> str:
@@ -163,7 +171,8 @@ def file_key(rel: str, lines: set[int], tests: list[Path], sample: int) -> str:
 
 
 def run_julia(rel: str, lines: set[int], touched: set[str], outdir: Path, timeout: int, sample: int,
-              dry: bool = False, deadline: float | None = None, cache: Path | None = None) -> dict:
+              dry: bool = False, deadline: float | None = None, cache: Path | None = None,
+              stop: float | None = None) -> dict:
     src = ROOT / rel
     names = jl_names(src, lines)
     tests, unnamed = jl_tests(with_callers(names, jl_refs(src)), touched)
@@ -177,8 +186,8 @@ def run_julia(rel: str, lines: set[int], touched: set[str], outdir: Path, timeou
     key = file_key(rel, lines, tests, sample)
     if (hit := cache_get(cache, key)) is not None:
         return hit | {"cached": True}
-    listed = subprocess.run(["julia", f"--project={ROOT / 'app'}", str(HERE / "julia_mutate.jl"), str(src), "-", "--list"],
-                            cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
+    listed = run_tree(["julia", f"--project={ROOT / 'app'}", str(HERE / "julia_mutate.jl"), str(src), "-", "--list"],
+                      cwd=ROOT, text=True, timeout=left(stop), term_grace=1).stdout.splitlines()
     on_lines = sum(int(ln.split("\t")[1]) in lines for ln in listed if ln.count("\t") >= 4)
     if not on_lines:   # a whole answer too: each round would otherwise pay a package load for it
         cache_put(cache, key, row := row | {"note": "no mutant on a changed line", "results": []})
@@ -192,7 +201,7 @@ def run_julia(rel: str, lines: set[int], touched: set[str], outdir: Path, timeou
     if deadline is not None:
         cmd += ["--deadline", str(deadline)]
     t0 = time.time()
-    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    p = run_tree(cmd, cwd=ROOT, text=True, timeout=left(stop), term_grace=1)
     row["secs"] = round(time.time() - t0)
     known = re.findall(r"fails unmutated, ignored: (\S+)", p.stderr)
     row["known"] = [k.replace(str(ROOT / "app/test/suite") + os.sep, "") for k in known]
@@ -307,7 +316,7 @@ def py_tests(module: str, keys, touched: set[str]) -> tuple[list[Path], list[str
 
 
 def run_python(rel: str, lines: set[int], touched: set[str], outdir: Path, dry: bool = False,
-               keep: bool = False, sample: int = 0, cache: Path | None = None) -> dict:
+               keep: bool = False, sample: int = 0, cache: Path | None = None, stop: float | None = None) -> dict:
     module = rel[len("python/"):-3].replace("/", ".")
     keys = py_funcs(ROOT / rel, lines)
     row = {"file": rel, "lang": "py", "lines": len(lines), "names": sorted(keys)}
@@ -355,8 +364,8 @@ def run_python(rel: str, lines: set[int], touched: set[str], outdir: Path, dry: 
             shutil.rmtree(copy / "python/mutants", ignore_errors=True)
             (copy / "python/mutants").mkdir()
             # first pass runs no mutant: it writes them and maps which tests reach which function
-            p = subprocess.run([str(py), "-m", "mutmut", "run", f"{module}.__none__"], cwd=copy / "python",
-                               env=env, capture_output=True, text=True)
+            p = run_tree([str(py), "-m", "mutmut", "run", f"{module}.__none__"], cwd=copy / "python",
+                         env=env, text=True, timeout=left(stop), term_grace=1)
             # a test failing with nothing mutated stops mutmut (it runs with -x): deselect it and go
             # again, as julia_mutate's --known-failures sets such a test aside
             bad = sorted(set(re.findall(r"^(?:FAILED|ERROR) (cecelia/tests/\S+)", p.stdout, re.M)) - set(row["known"]))
@@ -371,11 +380,11 @@ def run_python(rel: str, lines: set[int], touched: set[str], outdir: Path, dry: 
         pats = [f"{module}.{n}" for n in picked]
         if pats:
             t1 = time.time()
-            p = subprocess.run([str(py), "-m", "mutmut", "run", *pats], cwd=copy / "python", env=env,
-                               capture_output=True, text=True)
+            p = run_tree([str(py), "-m", "mutmut", "run", *pats], cwd=copy / "python", env=env,
+                         text=True, timeout=left(stop), term_grace=1)
             row["phases"].append(("mutants", round(time.time() - t1)))
-        r = subprocess.run([str(py), "-m", "mutmut", "results", "--all", "true"], cwd=copy / "python", env=env,
-                           capture_output=True, text=True)
+        r = run_tree([str(py), "-m", "mutmut", "results", "--all", "true"], cwd=copy / "python", env=env,
+                     text=True, timeout=left(stop), term_grace=1)
     row["secs"] = round(time.time() - t0)
     res = []
     for ln in r.stdout.splitlines():
@@ -409,6 +418,8 @@ def main() -> int:
     ap.add_argument("--at", action="append", default=[], metavar="FILE:LO-HI",
                     help="mutate these lines of HEAD's file, no diff (repeatable)")
     ap.add_argument("--budget", type=float, default=None, help="seconds: no file or Julia mutant starts after")
+    ap.add_argument("--grace", type=float, default=GRACE_S,
+                    help="seconds past --budget after which a running file is killed (its row: timed out)")
     ap.add_argument("--json", default=None, help="write the rows here")
     ap.add_argument("--out", default=None, help="where the per-file TSVs go (default: a temp dir)")
     ap.add_argument("--timeout", type=int, default=120)
@@ -424,6 +435,7 @@ def main() -> int:
         # fails unmutated is set aside: the mutants it would have killed then read as survivors
         sys.exit("mutate_changed: run it inside the pixi env (`pixi run python scripts/mutate_changed.py …`;"
                  " for another checkout, `pixi run --manifest-path <this>/pixi.toml -- bash -c 'cd <it> && …'`)")
+    exit_on_sigterm()   # killed from outside (recital's cap): take mutmut's / Julia's process tree along
     cache = Path(a.cache) if a.cache else None
     outdir = Path(a.out or tempfile.mkdtemp(prefix="mutate_changed_")).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
@@ -437,6 +449,7 @@ def main() -> int:
     rows = []
     t0 = time.time()
     deadline = t0 + a.budget if a.budget else None
+    stop = deadline + a.grace if deadline is not None else None
     for rel, lines in sorted(changed.items()):
         if not lines or not is_result_path(rel, globs):
             continue
@@ -448,10 +461,14 @@ def main() -> int:
             rows.append({"file": rel, "lines": len(lines), "note": "time budget spent before this file"})
         elif is_py and sys.platform == "win32" and not a.dry_run:
             rows.append({"file": rel, "lines": len(lines), "note": "mutmut does not run on Windows"})
-        elif is_jl:
-            rows.append(run_julia(rel, lines, touched, outdir, a.timeout, a.sample, a.dry_run, deadline, cache))
-        elif is_py:
-            rows.append(run_python(rel, lines, touched, outdir, a.dry_run, a.keep, a.sample, cache))
+        elif is_jl or is_py:
+            t1 = time.time()
+            try:
+                rows.append(run_julia(rel, lines, touched, outdir, a.timeout, a.sample, a.dry_run, deadline, cache, stop)
+                            if is_jl else run_python(rel, lines, touched, outdir, a.dry_run, a.keep, a.sample, cache, stop))
+            except subprocess.TimeoutExpired:   # past --budget + --grace: run_tree killed its mutmut / Julia tree
+                secs = round(time.time() - t1)
+                rows.append({"file": rel, "lines": len(lines), "secs": secs, "note": f"timed out after {secs} s"})
         else:
             rows.append({"file": rel, "lines": len(lines), "note": "not mutated (not in module Cecelia or python/cecelia)"})
     total = round(time.time() - t0)

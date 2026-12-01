@@ -4,6 +4,7 @@ import type { HmmFitSummary } from '../utils/hmmFitNote'
 import type { HmmFitCurve } from '../utils/hmmElbow'
 import type { QcFinding } from '../lib/qc'
 import type { EdgeBand } from '../utils/edgeProfile'
+import type { ImageMetricSpec } from '../utils/imageMetricView'
 
 /**
  * The heatmap's matrix modes. `profile`/`crosstab` aggregate the ticked populations; the RUN-BACKED ones
@@ -109,8 +110,7 @@ export interface PlotSpec {
     // selects which to plot instead of the run fixing them (popTypes.ts imageMetricPicksPops)
     // `allPops` plots every row side by side; `slice` names a run's second dimension (proximity bands),
     // held at one value while the other is compared (utils/imageMetricView.ts)
-    imageMetric?: { source: string; task: string; pickPops?: boolean; allPops?: boolean
-                    slice?: { label: string; popLabel?: string } }
+    imageMetric?: ImageMetricSpec & { task: string }
     // display names for the spec's own measure keys (e.g. `nnRatio` → "NN ratio")
     measureLabels?: Record<string, string>
     // a readout fixed by analysis runs rather than the population selection (see isPrecomputedSpec):
