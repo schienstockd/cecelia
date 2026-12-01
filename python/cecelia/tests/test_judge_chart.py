@@ -381,6 +381,18 @@ class RenderTest(_Fixture):
         self.assertIn("Reviewer tokens per week", whole)
         self.assertIn(">0.3M</text>", whole)
 
+    def test_every_legend_and_label_ends_inside_the_picture(self):
+        # Four full reviewer names overran slot f's legend past the right edge ("Plan r").
+        tok = {"input": 0, "cache_write": 0, "cache_read": 300_000, "output": 0}
+        logged = [_ev("fanout_audit_run", "2026-10-13T00:00:00Z", {"duration_s": 5, "tokens": tok})]
+        svg = self.c.render_svg(self.c.aggregate(_week(day="2026-09-28") + _week(day="2026-10-06") + logged
+                                                 + _week(day="2026-10-20"), [], as_of=dt.date(2026, 10, 27)))
+        self.assertIn("Reviewer tokens per week", svg)
+        width = float(re.search(r'viewBox="0 0 ([\d.]+) ', svg).group(1))
+        for x, size, text in re.findall(r'<text x="([\d.]+)" y="[\d.]+" font-size="(9|10|11)">([^<]+)</text>', svg):
+            end = float(x) + self.c._CHAR_W[int(size)] * len(text)
+            self.assertLessEqual(end, width, f"{text!r} ends at {end:.0f}, past {width:.0f}")
+
     def test_thin_weeks_before_logging_got_going_are_in_the_json_not_the_picture(self):
         rows = _week(day="2026-09-21", sessions=3) + _week(day="2026-09-28") + _week(day="2026-10-06")
         data = self.c.aggregate(rows, [], as_of=dt.date(2026, 10, 20))
