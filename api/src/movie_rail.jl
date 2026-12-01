@@ -156,7 +156,7 @@ end
 # batch movie is a one-view "animation": two keyframes identical but for t, `t0` → `t1`, one frame
 # per timepoint (the frontend's `timelapseKeyframes` does the same for the viewer's Record). The
 # camera is the authored `camera3d` — the viewer's angle + zoom, captured by Fill from view — else
-# straight on. No `center` (each image rotates about its own volume midpoint) and no `layers` (the
+# straight on with NO zoom, which the renderer fits to the image (`_fit_zoom_3d`). No `center` (each image rotates about its own volume midpoint) and no `layers` (the
 # caller passes the channel picks as `default_specs`).
 # `_cfg_get` with a missing-is-`nothing` default and a non-Dict guard — `_cfg_get` itself needs a
 # Dict and a non-`nothing` default (its `something` throws on two `nothing`s).
@@ -168,7 +168,7 @@ function _config_3d_keyframes(config, t0::Int, t1::Int)
     angles = ang_raw isa AbstractVector && length(ang_raw) >= 3 && all(a -> a isa Real, ang_raw[1:3]) ?
         Float64[Float64(a) for a in ang_raw[1:3]] : Float64[0.0, 0.0, 0.0]
     z_raw = _cfg_maybe(cam, "zoom")
-    zoom = z_raw isa Real && Float64(z_raw) > 0 ? Float64(z_raw) : 1.0
+    zoom = z_raw isa Real && Float64(z_raw) > 0 ? Float64(z_raw) : nothing
     t1 = max(t0, t1)
     # the viewer canvas the zoom was measured against — the movie host applies the zoom against it
     cdim(k) = (v = _cfg_maybe(cam, k); v isa Real && v > 0 ? Float64(v) : nothing)
@@ -181,9 +181,9 @@ function _config_3d_keyframes(config, t0::Int, t1::Int)
     function state(t)
         dims = Dict{String,Any}("ndisplay" => 3, "current_step" => [t, 0])
         zr === nothing || (dims["zRange"] = [first(zr), last(zr)])
-        st = Dict{String,Any}("camera" => Dict{String,Any}("angles" => angles, "zoom" => zoom,
-                                                            "perspective" => persp),
-                              "dims"   => dims)
+        camd = Dict{String,Any}("angles" => angles, "perspective" => persp)
+        zoom === nothing || (camd["zoom"] = zoom)
+        st = Dict{String,Any}("camera" => camd, "dims" => dims)
         (cw === nothing || ch === nothing) || (st["canvas"] = Dict{String,Any}("width" => cw, "height" => ch))
         st
     end
