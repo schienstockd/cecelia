@@ -192,7 +192,7 @@ class _Oom(_Sized):
 
 def _params(tmp, **over):
     p = {'taskDir': tmp, 'outputValueName': 'probe', 'labelOverlap': 0, 'normaliseToWhole': False,
-         'models': {'0': {'matchAs': 'base', 'cellChannels': [0]}}}
+         'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9}}}
     p.update(over)
     return p
 

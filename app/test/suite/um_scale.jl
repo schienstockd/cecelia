@@ -92,10 +92,10 @@ end
     @test Cecelia.resolve_run_params(Cecelia.CellposeSegment(), set, _um_img(0.041))["models"]["0"]["cellDiameter"] == 7
 end
 
-@testset "filling µm defaults never mutates the caller's params" begin
+@testset "filling entry defaults never mutates the caller's params" begin
     entry = Dict{String,Any}("model" => "cyto3")
     p = Dict{String,Any}("models" => Dict{String,Any}("0" => entry))
-    got = Cecelia._apply_group_um_defaults(Cecelia.CellposeSegment(), p; um_scale = 0.1)
+    got = Cecelia._apply_group_entry_defaults(Cecelia.CellposeSegment(), p; um_scale = 0.1)
     @test got["models"]["0"]["cellDiameter"] == 1.0
     @test !haskey(entry, "cellDiameter") && p["models"]["0"] === entry
     @test Cecelia._apply_spec_defaults(Cecelia.CellposeSegment(), p; um_scale = 0.1) !== p
@@ -111,6 +111,38 @@ end
     @test twoP["1"]["seedSize"] == 2.65 && twoP["0"]["seedSize"] == 4.0
     @test sim["1"]["seedSize"] == 0.25 && sim["0"]["seedSize"] == 0.4      # 0.265 on the 0.05 step
     @test twoP["1"]["mergeMaxDistance"] == 0.5 && sim["1"]["mergeMaxDistance"] == 0.05
+end
+
+@testset "a stored group entry missing a non-µm sub-param gets the spec's, by entry position" begin
+    # the runners read entry keys without fallbacks: cellpose's `stitchThreshold` was 0.0 in Python
+    # against the spec's 0.2, and coastal's second pass seeds its own thresholds (`entryDefaults[1]`)
+    p = Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("model" => "cyto3", "cellDiameter" => 7)))
+    m = Cecelia.resolve_run_params(Cecelia.CellposeSegment(), p, _um_img(0.041))["models"]["0"]
+    @test m["stitchThreshold"] == 0.2 && m["flowThreshold"] == 1.0 && m["normalise"] == 99.9
+    @test m["invert"] === false && m["nucChannels"] == Any[] && m["model"] == "cyto3" && m["cellDiameter"] == 7
+    # no image in hand (a chain's node record): the rest is filled, the µm one left to each image
+    rec = Cecelia.resolve_params_unscoped(Cecelia.CellposeSegment(),
+        Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("model" => "cyto3"))); um_scale = nothing)
+    @test rec["models"]["0"]["stitchThreshold"] == 0.2 && !haskey(rec["models"]["0"], "cellDiameter")
+    grp = Dict{String,Any}("0" => Dict{String,Any}("model" => "a"), "1" => Dict{String,Any}("model" => "a"))
+    c = Cecelia.resolve_run_params(Cecelia.CoastalSegment(), Dict{String,Any}("models" => grp), _um_img(0.33))["models"]
+    @test c["0"]["affinityThreshold"] == 0.5 && c["1"]["affinityThreshold"] == 0.8
+    @test c["0"]["mergeAffinityThreshold"] == 0.65 && c["1"]["mergeAffinityThreshold"] == 0.9
+    @test c["1"]["seedBlurSigma"] == 0.0 && c["1"]["minComponentSize"] == 1.1
+    @test c["1"]["maxIter"] == 200 && c["1"]["probWeight"] == 0.3 && c["1"]["stitchThreshold"] == 0.2
+    # a value the entry stored is never replaced
+    set = Dict{String,Any}("0" => Dict{String,Any}("model" => "a", "affinityThreshold" => 0.1))
+    @test Cecelia.resolve_run_params(Cecelia.CoastalSegment(), Dict{String,Any}("models" => set),
+                                     _um_img(0.33))["models"]["0"]["affinityThreshold"] == 0.1
+    # a renamed sub-param stored under its former spelling keeps that value
+    spec = Dict{String,Any}("key" => "models", "type" => "group", "params" => Any[
+        Dict{String,Any}("key" => "flowThreshold", "type" => "float", "default" => 1.0, "formerKeys" => ["flowThresh"])])
+    got = Cecelia._fill_entry_defaults(spec, Dict{String,Any}("0" => Dict{String,Any}("flowThresh" => 0.4)), 1.0)
+    @test got["0"]["flowThreshold"] == 0.4
+    # a legacy chain node is filled with its µm values only: the rest stays a run-time spec default
+    leg = Cecelia.legacy_um_params(Cecelia.CellposeSegment(),
+        Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("model" => "cyto3"))))
+    @test leg["models"]["0"]["cellDiameter"] == 10 && !haskey(leg["models"]["0"], "stitchThreshold")
 end
 
 @testset "a served spec's µm defaults at a scale — leaves, sections, group entries and seeds" begin

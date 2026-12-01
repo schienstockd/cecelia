@@ -162,7 +162,7 @@ class NormParamsCacheTest(unittest.TestCase):
         """The `> 100` guards mean some channels legitimately produce nothing. Caching that absence
         would make it permanent for an image that gets re-imported with real data at the same path."""
         empty = np.zeros_like(self.pixels)
-        self.assertEqual(self.seg._compute_norm_params([empty], {'cellChannels': [0]}), {})
+        self.assertEqual(self.seg._compute_norm_params([empty], {'cellChannels': [0], 'normalise': 99.9}), {})
         self.assertFalse(os.path.exists(norm_cache.path_for(self.path)),
                          'nothing was derived, so nothing should have been written')
 

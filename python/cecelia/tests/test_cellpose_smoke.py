@@ -19,6 +19,7 @@ import ome_types
 import zarr
 
 from cecelia.utils import cellpose_utils as cpu
+from cecelia.tests.spec_entries import spec_entry
 from cecelia.utils.dim_utils import DimUtils
 
 _ENABLED = os.environ.get('CECELIA_CELLPOSE_SMOKE') == '1'
@@ -79,8 +80,8 @@ class CellposeSmokeTest(unittest.TestCase):
             'matchThreshold': 0.1, 'removeUnmatched': False,
             'minCellSize': 0, 'cellSizeMax': 0, 'labelExpansion': 0, 'labelErosion': 0,
             'clearTouchingBorder': False, 'clearDepth': False, 'normaliseToWhole': False,
-            'models': {'0': {'matchAs': 'base', 'model': self.model, 'cellChannels': [0],
-                             'cellDiameter': 6, 'stitchThreshold': stitch}},
+            'models': {'0': spec_entry('cellpose', {'matchAs': 'base', 'model': self.model, 'cellChannels': [0],
+                                                    'cellDiameter': 6, 'stitchThreshold': stitch})},
         }
         seg = cpu.CellposeUtils(params, du)
 

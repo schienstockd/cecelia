@@ -227,13 +227,14 @@ function _apply_spec_defaults(task::CompositeTask, params::Dict{String,Any};
 end
 
 # Composite: a step's repeatable groups (cellpose `models` in segment + measure) get their entries'
-# missing µm sub-params filled the same way.
-function _apply_group_um_defaults(task::CompositeTask, params::Dict{String,Any};
-                                  um_scale::Union{Real,Nothing} = 1.0)::Dict{String,Any}
+# missing sub-params filled the same way.
+function _apply_group_entry_defaults(task::CompositeTask, params::Dict{String,Any};
+                                     um_scale::Union{Real,Nothing} = 1.0,
+                                     only::Function = _ -> true)::Dict{String,Any}
     for sub in _composite_steps(task)
-        params = _apply_group_um_defaults(sub, params; um_scale)
+        params = _apply_group_entry_defaults(sub, params; um_scale, only)
     end
-    invoke(_apply_group_um_defaults, Tuple{CciaTask,Dict{String,Any}}, task, params; um_scale)
+    invoke(_apply_group_entry_defaults, Tuple{CciaTask,Dict{String,Any}}, task, params; um_scale, only)
 end
 
 function validate_params(task::CompositeTask, params::Dict{String,Any};

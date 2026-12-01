@@ -16,6 +16,7 @@ from unittest import mock
 import numpy as np
 
 from cecelia.utils import cellpose_utils as cpu
+from cecelia.tests.spec_entries import spec_entry
 
 
 class _FakeV3Model:
@@ -45,7 +46,7 @@ class TestCellposeV3CallPath(unittest.TestCase):
         self.major_patch.stop()
 
     def _params(self, **over):
-        p = {'model': 'cyto3', 'cellChannels': [0], 'cellDiameter': 4, 'normalise': 99.9}
+        p = spec_entry('cellpose', {'model': 'cyto3', 'cellChannels': [0], 'cellDiameter': 4, 'normalise': 99.9})
         p.update(over)
         return p
 

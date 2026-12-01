@@ -742,18 +742,18 @@ class CoastalUtils(SegmentationUtils):
             # LENGTH or an AREA arrives in microns and is converted here. Coastal's own API is in
             # pixels — correctly, it is an array library and knows nothing about calibration — so
             # this boundary is where the unit changes, once.
-            affinity_threshold=float(model_params.get('affinityThreshold', 0.5)),
-            merge_affinity_threshold=float(model_params.get('mergeAffinityThreshold', 0.65)),
-            merge_max_distance=self.px_from_um(model_params.get('mergeMaxDistance', 0.5)),
-            prob_weight=float(model_params.get('probWeight', 0.3)),
+            affinity_threshold=float(self.entry_param(model_params, 'affinityThreshold')),
+            merge_affinity_threshold=float(self.entry_param(model_params, 'mergeAffinityThreshold')),
+            merge_max_distance=self.px_from_um(self.entry_param(model_params, 'mergeMaxDistance')),
+            prob_weight=float(self.entry_param(model_params, 'probWeight')),
             # a local-maximum WINDOW, so it must be a whole number of pixels and at least 3
-            seed_size=max(3, int(round(self.px_from_um(model_params.get('seedSize', 4.0))))),
-            prob_threshold=float(model_params.get('probThreshold', 0.3)),
-            embedding_blur_sigma=self.px_from_um(model_params.get('embeddingBlurSigma', 0.5)),
-            prob_blur_sigma=self.px_from_um(model_params.get('probBlurSigma', 0.0)),
-            seed_blur_sigma=self.px_from_um(model_params.get('seedBlurSigma', 2.5)),
-            max_iter=int(model_params.get('maxIter', 200)),
-            min_component_size=self.px_area_from_um2(model_params.get('minComponentSize', 2.0)),
+            seed_size=max(3, int(round(self.px_from_um(self.entry_param(model_params, 'seedSize'))))),
+            prob_threshold=float(self.entry_param(model_params, 'probThreshold')),
+            embedding_blur_sigma=self.px_from_um(self.entry_param(model_params, 'embeddingBlurSigma')),
+            prob_blur_sigma=self.px_from_um(self.entry_param(model_params, 'probBlurSigma')),
+            seed_blur_sigma=self.px_from_um(self.entry_param(model_params, 'seedBlurSigma')),
+            max_iter=int(self.entry_param(model_params, 'maxIter')),
+            min_component_size=self.px_area_from_um2(self.entry_param(model_params, 'minComponentSize')),
         )
         self._inference_cache[cache_key] = inference
         return inference
@@ -762,7 +762,7 @@ class CoastalUtils(SegmentationUtils):
 
     def _object_size_um(self, model_params):
         """`seedSize` — coastal's cell-scale param (the seed window), so Auto overlap tracks it."""
-        return float(model_params.get('seedSize', 4.0))
+        return float(self.entry_param(model_params, 'seedSize'))
 
     def _model_channels(self, model_params):
         """The image channel indices one model group projects — `cellChannels` and nothing else.
@@ -899,7 +899,7 @@ class CoastalUtils(SegmentationUtils):
             PREDICT_WORKERS, n_z,
             lambda z: np.asarray(inference.predict_frame(*features[z])[1]).astype(self.LABEL_DTYPE))
 
-        matched = self._match_3d(planes, float(model_params.get('stitchThreshold', 0.0)))
+        matched = self._match_3d(planes, float(self.entry_param(model_params, 'stitchThreshold')))
         return np.stack(matched).astype(self.LABEL_DTYPE)
 
     @staticmethod

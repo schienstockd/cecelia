@@ -19,6 +19,7 @@ import unittest
 import numpy as np
 
 from cecelia.utils.cellpose_utils import CellposeUtils
+from cecelia.tests.spec_entries import spec_entry
 
 
 class _FakeModel:
@@ -53,12 +54,12 @@ class TestUnwindowedChannelGuard(unittest.TestCase):
         tile[:, :8] = 500                              # 128 > the limit
         for norm in (None, {}, {1: (0.0, 1000.0)}):
             with self.assertRaisesRegex(ValueError, 'no frame/image intensity window'):
-                self.seg._prepare_channel(tile, {'normalise': 99.9}, norm, 0)
+                self.seg._prepare_channel(tile, spec_entry('cellpose'), norm, 0)
 
     def test_a_near_empty_channel_still_gets_a_window(self):
         tile = np.zeros((16, 16), np.uint16)
         tile[0, :CellposeUtils.MAX_UNWINDOWED_VOXELS // 10] = 500
-        out = self.seg._prepare_channel(tile, {'normalise': 99.9}, None, 0)
+        out = self.seg._prepare_channel(tile, spec_entry('cellpose'), None, 0)
         self.assertTrue(np.all((out >= 0) & (out <= 1)))
 
 
@@ -72,7 +73,7 @@ class TestCellposeV4CallPath(unittest.TestCase):
         self.plane[2:6, 2:6] = 1000
 
     def _params(self, **over):
-        p = {'model': 'cpsam_v2', 'cellChannels': [0], 'cellDiameter': 4, 'normalise': 99.9}
+        p = spec_entry('cellpose', {'model': 'cpsam_v2', 'cellChannels': [0], 'cellDiameter': 4, 'normalise': 99.9})
         p.update(over)
         return p
 
@@ -149,9 +150,10 @@ class TestCellposeV4CallPath(unittest.TestCase):
         self.assertEqual(env['overlap'], self.seg.overlap)       # the shared base's tiling rides along
 
     def test_default_model_is_a_v4_name(self):
-        """The `.get('model', …)` fallback. A v3 name here would load `cpsam_v2` anyway, silently."""
+        """The spec's default model, which an entry without one is filled with. A v3 name there would
+        load `cpsam_v2` anyway, silently."""
         self.seg._model_cache['cpsam_v2'] = self.model
-        self.seg.predict_slice(self.plane[None], {'cellChannels': [0], 'cellDiameter': 4})
+        self.seg.predict_slice(self.plane[None], spec_entry('cellpose', {'cellChannels': [0], 'cellDiameter': 4}))
         self.assertEqual(len(self.model.calls), 1)
 
 
@@ -160,7 +162,8 @@ class TestCellposeV4CallPath(unittest.TestCase):
         default would run cellpose at a size the spec never asked for, in silence."""
         self.seg._model_cache['cpsam_v2'] = self.model
         with self.assertRaisesRegex(ValueError, 'cellDiameter missing'):
-            self.seg.predict_slice(self.plane[None], {'cellChannels': [0]})
+            self.seg.predict_slice(self.plane[None],
+                                   {k: v for k, v in self._params().items() if k != 'cellDiameter'})
         self.assertEqual(self.model.calls, [])
 
     def test_cellpose_does_not_renormalise(self):
@@ -175,6 +178,17 @@ class TestCellposeV4CallPath(unittest.TestCase):
         kw = self._last_kwargs()
         self.assertEqual((kw['cellprob_threshold'], kw['flow_threshold'], kw['augment']),
                          (0.0, 1.0, False))
+
+    def test_a_group_missing_a_knob_is_refused_not_defaulted(self):
+        """No literal fallbacks: `resolve_run_params` fills every sub-param of an entry from the spec.
+        `stitchThreshold` fell back to 0.0 here against the spec's 0.2, so a hand-built 3D group ran
+        plane by plane in silence."""
+        vol = np.stack([np.stack([self.plane] * 3)])
+        for key in ('stitchThreshold', 'cellprobThreshold', 'flowThreshold', 'augment', 'invert', 'model'):
+            p = {k: v for k, v in self._params().items() if k != key}
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, f'{key} missing.*resolve_run_params'):
+                self.seg.predict_slice(vol, p)
+        self.assertEqual(self.model.calls, [])
 
     def test_knobs_reach_every_call_shape(self):
         knobs = dict(cellprobThreshold=-2.0, flowThreshold=0.8, augment=True)
