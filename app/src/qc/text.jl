@@ -429,6 +429,11 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "Region is scattered, not one area",
         long  = "Most of its cells sit in small pieces; raise the radius, or use Cell contacts instead."),
 
+    # proximity profile from a region edge (spatialAnalysis.proximityProfile `proximity_edge_findings`)
+    "proximity.no_edge_distance" => (
+        short = "No cell has an edge distance",
+        long  = "Run Distance to region edge on the counted populations' segmentation, or pick another edge."),
+
     # neighbour graph (spatialAnalysis.cellNeighbours `_neighbours_qc_findings`): mean degree under
     # SPARSE_GRAPH_MEAN_DEGREE — composition vectors too coarse for region clustering, too few contacts
     # per cell for interaction stats. Re-judged on the graph's consumers (clustRegions, neighbourStats).

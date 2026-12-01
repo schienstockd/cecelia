@@ -340,6 +340,22 @@ end
             c = Dict{Symbol,Any}(:titleCard => Dict(:enabled => true), :showPopulations => true,
                                  :popType => "flow", :popValueName => "B", :showTrackclust => true)
             @test card(c) == [("all", "#00ff00"), ("Scanning", nothing), ("Directed", nothing), ("Meandering", nothing)]
+            # the Colour-by swatches take their levels from the segmentations the dots are drawn on
+            # (`dot_segmentations`) and the pops' own: every one with a look's pops on all of them, only
+            # the pops' own with the pops off (the mask's scale then, `mask_id_colours`)
+            # the fixture has one segmentation, so the two cases would agree: a second entry (`T`) on the
+            # in-memory image only, removed again below
+            lps = getfield(img, :label_props); lps["T"] = lps["B"]
+            try
+                lc(cfg) = _legend_colour_segmentations(img, cfg)
+                every = Dict{Symbol,Any}(:popAllSegmentations => true, :popValueName => "B")
+                @test Set(_overlay_segmentations(img)) == Set(["B", "T"])
+                @test Set(lc(merge(every, Dict{Symbol,Any}(:showPopulations => true)))) == Set(["B", "T"])
+                @test lc(merge(every, Dict{Symbol,Any}(:showPopulations => false))) == ["B"]
+                @test lc(Dict{Symbol,Any}(:showPopulations => true, :popValueName => "B")) == ["B"]
+            finally
+                delete!(lps, "T")
+            end
             c[:trackColourMode] = "pop"
             @test card(c)[2:end] == [("Scanning", "#4c78a8"), ("Directed", "#f58518"), ("Meandering", "#54a24b")]
             # no pops → the track clusters still draw (not tied to the pops), and are named

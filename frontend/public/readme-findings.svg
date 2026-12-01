@@ -74,9 +74,10 @@
   <!-- plan post-mortem: a weekly judge step too, but outside the brace (the proposal row sits between) -->
   <rect x="500" y="452" rx="10" ry="10" width="160" height="88" fill="#ffffff" stroke="#CC79A7" stroke-width="3"/>
   <g fill="#2a2a2a" text-anchor="middle">
-    <text x="580" y="480" font-size="16" font-weight="700">Plan post-mortem</text>
-    <text x="580" y="502" font-size="13" fill="#6b6b66">weekly judge:</text>
-    <text x="580" y="520" font-size="13" fill="#6b6b66">plan edited later?</text>
+    <text x="580" y="476" font-size="16" font-weight="700">Plan post-mortem</text>
+    <text x="580" y="498" font-size="13" fill="#6b6b66">weekly judge:</text>
+    <text x="580" y="515" font-size="13" fill="#6b6b66">did later edits</text>
+    <text x="580" y="532" font-size="13" fill="#6b6b66">prove it wrong?</text>
   </g>
   <path d="M675,158 Q695,158 695,178 L695,310 Q695,330 675,330" fill="none" stroke="#6b6b66" stroke-width="1.5"/>
   <text x="708" y="240" font-size="14" fill="#6b6b66">weekly judge</text>

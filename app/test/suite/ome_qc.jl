@@ -1614,6 +1614,8 @@ end
                                                         "1" => Dict("matchAs" => "base", "cellDiameter" => 5))))
         @test isnothing(Cecelia.seg_given_diameter(Dict("0" => Dict("matchAs" => "base", "cellDiameter" => 0))))
         @test isnothing(Cecelia.seg_given_diameter(nothing))
+        # no literal stand-in for a missing key: resolve_run_params fills it before a run
+        @test isnothing(Cecelia.seg_given_diameter(Dict("0" => Dict("matchAs" => "base"))))
 
         # end to end through the shared tail: runner file → banked sidecar + `[QC] seg.*` log lines
         let img = CciaImage(; dir = mktempdir()), logs = String[]

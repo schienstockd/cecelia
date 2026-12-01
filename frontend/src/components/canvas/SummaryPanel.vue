@@ -17,6 +17,7 @@ import TeleportPopover from '../TeleportPopover.vue'
 import PlotChart from '../plots/PlotChart.vue'
 import { hmmFitNote } from '../../utils/hmmFitNote'
 import type { ElbowMetric } from '../../utils/hmmElbow'
+import type { WaveValue } from '../../utils/proximityWave'
 import PlotSpinner from '../plots/PlotSpinner.vue'
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import { debouncedLatest } from '../../utils/debouncedLatest'
@@ -63,6 +64,8 @@ import ClaimStrip from './ClaimStrip.vue'
 import { DEFAULT_STAT_UNIT, plotCaption, unitCountLabel, type StatUnit } from '../../utils/statUnitState'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { replicateNoun } from '../../utils/experimentDesign'
+import { atTooltip, compareOptions, imageMetricLayout, metricAt, metricSelectionBody,
+         type MetricCompare } from '../../utils/imageMetricView'
 import { edgeRequestFields, edgeUnitNote, type EdgeWeight } from '../../utils/edgeProfile'
 
 const props = defineProps<{
@@ -81,11 +84,13 @@ const props = defineProps<{
   // per-panel chart options, PERSISTED in the host's panel state (so chart type/measure/bins survive
   // navigation). Seeded lazily from the spec's defaults; written back on user change.
   ui: { popType?: string; chartType?: ChartType; measure?: string; bins?: number; normalize?: boolean; errorMetric?: 'sd' | 'sem' | 'ci95'; groupBy?: string;
-        statsSuffix?: string; elbowMetric?: ElbowMetric; matrixMode?: MatrixMode; zscore?: boolean; heatmapValues?: boolean; matrixNormalize?: MatrixNormalize; smooth?: number; interval?: boolean;
+        statsSuffix?: string; elbowMetric?: ElbowMetric; waveValue?: WaveValue; matrixMode?: MatrixMode; zscore?: boolean; heatmapValues?: boolean; matrixNormalize?: MatrixNormalize; smooth?: number; interval?: boolean;
         statUnit?: StatUnit; imageAgg?: 'mean' | 'median'   // datapoint = each cell/track, or each image's mean/median (one dot per image)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
         metricPop?: string    // per-image metric: which of the run's populations (or pairs) to plot
         statsPair?: string    // legacy name of metricPop, from boards saved before the pair plot became a metric
+        metricAt?: string     // sliced per-image metric (proximity): the held band, or population
+        metricCompare?: MetricCompare   // …and what goes on x: populations or bands
         claimEntryId?: string; claimText?: string; claimUnits?: string[]; claimUnit?: string }   // a claim stated from this plot (ClaimStrip)
   collapseSeries?: boolean             // pool across pops & images → series by the groupBy level only
   reloadToken?: number                 // bumped by the host to force a refetch (live gate updates)
@@ -399,6 +404,9 @@ const edgeWeight = computed<EdgeWeight>({
 // the HMM state-count elbow: y = log-likelihood (the elbow) or BIC
 const elbowMetric = computed<ElbowMetric>({
   get: () => props.ui.elbowMetric ?? 'logLik', set: v => (props.ui.elbowMetric = v) })
+// the proximity wave line: y = share of band (the default) or log2 enrichment
+const waveValue = computed<WaveValue>({
+  get: () => props.ui.waveValue ?? 'share', set: v => (props.ui.waveValue = v) })
 const statsSuffix = computed<string>({
   get: () => props.ui.statsSuffix ?? '', set: v => (props.ui.statsSuffix = v) })
 const runOptions = computed<string[]>(() => (result.value as { suffixes?: string[] } | null)?.suffixes ?? [])
@@ -412,6 +420,17 @@ const metricPicksPops = computed(() => imageMetricPicksPops(props.spec))
 const metricPopOptions = computed<string[]>(() => result.value?.pops ?? [])
 const metricPop = computed<string>({
   get: () => props.ui.metricPop ?? props.ui.statsPair ?? '', set: v => (props.ui.metricPop = v) })
+// which of the run's rows to draw (utils/imageMetricView.ts): one row from the dropdown (interaction
+// pairs), every row (wave statistics), or a sliced run (proximity: hold a band, compare populations —
+// or hold a population, compare its bands)
+const metricLayout = computed(() => imageMetricLayout(imageMetric.value))
+const metricCompare = computed<MetricCompare>({
+  get: () => props.ui.metricCompare ?? 'pops', set: v => { props.ui.metricCompare = v; props.ui.metricAt = '' } })
+const metricAtSel = computed<string>({
+  get: () => result.value?.at ?? metricAt(props.ui), set: v => (props.ui.metricAt = v) })
+const metricAtOptions = computed<string[]>(() => result.value?.atOptions ?? [])
+const metricUi = computed(() => ({ metricPop: metricPop.value, metricAt: props.ui.metricAt,
+                                   metricCompare: props.ui.metricCompare }))
 const matrixMode = computed<MatrixMode>({
   get: () => (specPinnedMode.value ? props.spec.dataSource.matrix!.mode! : (props.ui.matrixMode ?? 'profile')),
   set: v => (props.ui.matrixMode = v) })
@@ -469,7 +488,7 @@ const categorySel = computed<string>({ get: () => matrixCategory.value, set: v =
 const optsOpen = ref(false)
 const optsBtn = useTemplateRef<HTMLElement>('optsBtn')
 const hasOpts = computed(() => (groupByOpts.value.length > 0 && !composition.value)
-  || chartType.value === 'heatmap' || chartType.value === 'elbow' || isEdge.value
+  || chartType.value === 'heatmap' || chartType.value === 'elbow' || chartType.value === 'wave' || isEdge.value
   || canStatUnit.value
   || (['histogram', 'bar', 'frequency', 'count'] as ChartType[]).includes(chartType.value))
 // friendly menu labels (the internal ChartType value stays as-is, e.g. 'strip' renders a beeswarm)
@@ -485,7 +504,7 @@ const result = ref<PlotDataResponse | null>(null)
 // default to the run's first population once the response names them; drop a pick the run lacks
 // (declared after `result`: a watch evaluates its source at setup)
 watch(metricPopOptions, opts => {
-  if (!metricPicksPops.value && opts.length && !opts.includes(metricPop.value)) metricPop.value = opts[0]
+  if (metricLayout.value === 'one' && opts.length && !opts.includes(metricPop.value)) metricPop.value = opts[0]
 })
 // The temporal group levels are FRAME INDICES; the x axis should read in real elapsed time. The
 // interval is per IMAGE (OME `timeIncrement`), so this is a uID → seconds-per-frame map — and it is
@@ -562,8 +581,9 @@ const validCharts = computed<ChartType[]>(() => {
   const ok = new Set(chartsForMeasure(mt, result.value?.measureBoolean))
   // a composition spec plots a categorical measure per image on the distribution charts too
   if (mt === 'categorical' && props.spec.dataSource.composition) COMPOSITION_CHARTS.forEach(c => ok.add(c))
-  // heatmap (pooled grid) and count (row count) are measure-independent — always keep them.
-  const v = props.spec.chartTypes.filter(c => ok.has(c) || c === 'heatmap' || c === 'count' || c === 'edge')
+  // heatmap (pooled grid), wave (the same run's grid as lines), count (row count) and edge are
+  // measure-independent — always keep them.
+  const v = props.spec.chartTypes.filter(c => ok.has(c) || c === 'heatmap' || c === 'wave' || c === 'count' || c === 'edge')
   return v.length ? v : props.spec.chartTypes
 })
 watch(validCharts, v => { if (!v.includes(chartType.value)) chartType.value = v[0] })
@@ -634,7 +654,8 @@ async function fetchData(isCurrent: () => boolean) {
     return
   }
 
-  if (chartType.value === 'heatmap') {
+  // the wave line reads the same run-backed grid as the heatmap (one request, drawn as lines)
+  if (chartType.value === 'heatmap' || (chartType.value === 'wave' && isRunMatrix.value)) {
     try {
       const cat = isRunMatrix.value ? '' : matrixCategory.value
       if (!isRunMatrix.value && !cat) {
@@ -757,7 +778,7 @@ watch([() => ownSeries.value.map(t => `${t.popType}:${t.valueName}${t.pop}`).joi
        () => !!props.vis?.statsEnabled, () => props.vis?.statsTest ?? 'auto',
        // the run (interaction matrix / per-image metric) and the metric's population are fetch inputs
        // too — without them a run picked in the header changed nothing until another setting did
-       statsSuffix, metricPop, maxPoints, bandWidth, maxDist, edgeWeight],
+       statsSuffix, metricPop, () => props.ui.metricAt, metricCompare, maxPoints, bandWidth, maxDist, edgeWeight],
       scheduleFetch)
 onMounted(scheduleFetch)
 
@@ -893,6 +914,7 @@ const buildOpts = computed<BuildOpts>(() => ({
   ...vis.value,                    // logScale, legend, pointSize, pointOpacity, statsShowNs, statsUseStars
   heatmapScale: zscore.value ? 'zscore' : 'minmax', heatmapValues: heatmapValues.value,
   elbowMetric: elbowMetric.value,
+  waveValue: waveValue.value,
   brushActiveIds: pointBrushActive.value ?? null,
   // For single-image panels the server strips per-series uID (by_image=false), so the plot's
   // per-dot pointUid ends up "" and the (uid, vn) source key collapses to `|vn`. The panel
@@ -912,7 +934,8 @@ function downloadBlob(name: string, blob: Blob) {
 // busy state so a slower raw-datapoint pull gives the user feedback instead of a dead-looking menu.
 const exporting = ref(false)
 function exportAs(kind: string) {
-  const stem = `${props.spec.id}_${measure.value}`.replace(/[^\w.-]+/g, '_')
+  // the board's axis descriptor (`csvName`: measure, sub-axis, held band), so both downloads name alike
+  const stem = `${props.spec.id}_${csvName() || measure.value}`.replace(/[^\w.-]+/g, '_')
   if (kind === 'csv') {
     exporting.value = true
     fetchRawCsv().then(csv => {
@@ -948,7 +971,7 @@ function imageMetricBody(source: string, raw = false): Record<string, unknown> {
     // the picked populations, in the run's own key (`<value_name><path>`); else '' until the first
     // response names the run's populations — the server then plots them all
     ...(metricPicksPops.value ? { pops: ownSeries.value.map(t => `${t.valueName}${t.pop}`) }
-      : metricPop.value ? { pop: metricPop.value } : {}),
+      : metricSelectionBody(metricLayout.value, metricUi.value)),
     ...groupAttrBody(),
     ...(vis.value.statsEnabled && canCompareGroups.value
           ? { stats: { enabled: true, test: vis.value.statsTest ?? 'auto' } } : {}),
@@ -971,7 +994,7 @@ async function fetchRawCsv(): Promise<string | null> {
   // a precomputed readout (interaction matrix, HMM state count) has no series — export what it drew
   if (!isPrecomputed.value && !ownSeries.value.length) return null
   if (!crossImage.value && !props.imageUid) return null
-  if (chartType.value === 'heatmap' || chartType.value === 'elbow' || isEdge.value)
+  if (chartType.value === 'heatmap' || chartType.value === 'elbow' || chartType.value === 'wave' || isEdge.value)
     return result.value ? plotDataToCsv(result.value, csvMeta()) : null
   const byType = new Map<string, SeriesTarget[]>()
   for (const t of ownSeries.value) (byType.get(t.popType) ?? byType.set(t.popType, []).get(t.popType)!).push(t)
@@ -1015,7 +1038,7 @@ function getStatsCsv(): string { return result.value ? plotStatsToCsv(result.val
 function csvName(): string {
   const r = result.value
   const applied = !!r && (r.chartType === 'matrix' || seriesAreGrouped(r.series))
-  return plotAxisSuffix(measure.value, applied ? groupBy.value : '', hasMeasure.value)
+  return plotAxisSuffix(measure.value, applied ? groupBy.value : '', hasMeasure.value, r?.at)
 }
 // a plot-only, LIGHT-theme PNG for the PDF export (no panel chrome; dark theme is on-screen only)
 async function exportImage(): Promise<string | null> { return (await plotRef.value?.toImageURL('png', exportCaption.value)) ?? null }
@@ -1405,10 +1428,19 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
               v-tooltip.bottom="'Which run to show'">
         <option v-for="s in runOptions" :key="s" :value="s">{{ s }}</option>
       </select>
-      <select v-if="imageMetric && !metricPicksPops && metricPopOptions.length > 1" v-model="metricPop" class="sp-poptype"
+      <select v-if="metricLayout === 'one' && metricPopOptions.length > 1" v-model="metricPop" class="sp-poptype"
               v-tooltip.bottom="'Population from the run'">
         <option v-for="o in metricPopOptions" :key="o" :value="o">{{ o }}</option>
       </select>
+      <template v-if="metricLayout === 'slice' && imageMetric">
+        <select v-model="metricCompare" class="sp-poptype" v-tooltip.bottom="'What to compare on x'">
+          <option v-for="o in compareOptions(imageMetric)" :key="o.value" :value="o.value">{{ o.label }}</option>
+        </select>
+        <select v-if="metricAtOptions.length > 1" v-model="metricAtSel" class="sp-poptype"
+                v-tooltip.bottom="atTooltip(imageMetric, metricCompare)">
+          <option v-for="o in metricAtOptions" :key="o" :value="o">{{ o }}</option>
+        </select>
+      </template>
       <select v-if="showPopTypePicker && !isPrecomputed" v-model="popType" class="sp-poptype"
               v-tooltip.bottom="'Population type'">
         <option v-for="o in popTypeOpts" :key="o.popType" :value="o.popType">{{ popTypeLabel(o) }}</option>
@@ -1470,6 +1502,13 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
             <select v-model="elbowMetric">
               <option value="logLik">log-likelihood</option>
               <option value="bic">BIC</option>
+            </select>
+          </label>
+          <label v-if="chartType === 'wave'" class="sp-pop-row cc-muted" v-tooltip.top="'Value on the y axis'">
+            <span>Show</span>
+            <select v-model="waveValue">
+              <option value="share">share of band</option>
+              <option value="log2Enrichment">log2 enrichment</option>
             </select>
           </label>
           <template v-if="chartType === 'heatmap'">

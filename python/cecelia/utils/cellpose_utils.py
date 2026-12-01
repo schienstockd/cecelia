@@ -306,7 +306,15 @@ class CellposeUtils(SegmentationUtils):
         return not bool(model_params.get('invert', False))
 
     def _object_size_um(self, model_params):
-        return float(model_params.get('cellDiameter', 15))
+        """`cellDiameter` in µm. No fallback here: the spec default scales with the image's pixel
+        size (`um_scale.jl`), which only Julia knows, and `resolve_run_params` fills an omitted one
+        before any run or preview reaches Python, so a literal here could only disagree with it."""
+        d = model_params.get('cellDiameter')
+        if d is None:
+            raise ValueError('cellDiameter missing from a cellpose model group: resolve_run_params '
+                             '(sections.jl) fills it at the image\'s µm scale, so a caller building '
+                             '`models` by hand must set it')
+        return float(d)
 
     # Measured on `cpsam_v2` (RTX 2000 Ada, 8 GB; docs/SEGMENTATION.md → *Auto tile size*), per XY
     # pixel of the padded tile:
@@ -321,8 +329,10 @@ class CellposeUtils(SegmentationUtils):
     def _tile_cost(self, n_z):
         from cecelia.utils.tile_budget import TileCost
         # The smallest diameter is the costliest group: cellpose upsamples it the most.
-        d_px = min(self.px_from_um(self._object_size_um(mp))
-                   for mp in (self.params.get('models') or {'0': {}}).values())
+        groups = (self.params.get('models') or {}).values()
+        if not groups:
+            return None     # nothing to segment, so no cost measured
+        d_px = min(self.px_from_um(self._object_size_um(mp)) for mp in groups)
         rescale = (30.0 / max(d_px, 1.0)) ** 2
         ram = self._RAM_PER_PX_2D if n_z <= 1 else self._RAM_PER_PX_PER_PLANE * n_z
         return TileCost(ram_per_px=ram, vram_per_px=self._VRAM_PER_RESCALED_PX * rescale,
@@ -383,7 +393,7 @@ class CellposeUtils(SegmentationUtils):
         #   → *Normalisation — ours, never cellpose's*). cellprob keeps cellpose's 0.0.
         eval_kw = dict(
             channel_axis=channel_axis,
-            diameter=self.px_from_um(model_params.get('cellDiameter', 15)),
+            diameter=self.px_from_um(self._object_size_um(model_params)),
             normalize=False,
             cellprob_threshold=float(model_params.get('cellprobThreshold', 0.0)),
             flow_threshold=float(model_params.get('flowThreshold', 1.0)),

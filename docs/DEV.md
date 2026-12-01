@@ -499,6 +499,13 @@ The `pre-push` hook (`.githooks/pre-push`, on with `pixi run install-git-hooks`)
 branch whose PR already merged or closed: that push re-creates the branch on GitHub with commits no
 PR shows. Branch fresh off `origin/main` and open a new PR instead.
 
+The same hook refuses a push carrying a file that may be lab data or is too big — the repo is public
+and a push can't be taken back: vendor microscopy files and model weights anywhere, array stores
+(`.zarr/`, `.h5ad`, `.npy`, …) outside `test-data/`, an image where the image convention test wouldn't
+allow one (`cecelia/effectiveness/repo_images.py`), anything over 2 MB but the lockfiles. It reads every commit the remote lacks, so a file added
+and deleted again on the branch still counts. A person who has looked at the file lets it through with
+`CECELIA_PUSH_ALLOW="<path> <dir>/" git push …`; an agent stops and asks. `scripts/pre_push_check.py`.
+
 `bootstrap-worktree` ends with `prune-worktrees --summary` — one line, `N removable, M dead
 worktrees — …`, or nothing when none can go; agents relay it.
 
