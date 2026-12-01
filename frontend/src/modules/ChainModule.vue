@@ -729,6 +729,7 @@ async function applyTemplate(
 ) {
   // The canvas has no field for `after_live`, so a wait step saved from here would become a plain run.
   assertNoAfterLive(tmpl)
+  chainUmLegacy.value = tmpl.umScaled !== true
   // Clear canvas — and let Vue unmount it before adding the next chain (why: clearCanvas in utils/startDot).
   selectedNodeId.value = null
   await clearWhiteboard()
@@ -893,6 +894,8 @@ async function saveChain() {
     const tmpl = currentTemplate()
     // quiet: the catch below logs the failure itself
     await postJson('/api/chains/save', { projectUid: uid, template: tmpl }, { quiet: true })
+    // the server stamps an empty chain (`umScaled`) — unless another chain was opened meanwhile
+    if (!tmpl.nodes.length && activeChain.value === tmpl.name) chainUmLegacy.value = false
     log.info(`Chain "${activeChain.value}" saved.`, { source: 'chains' })
     void refreshChainAuthor(activeChain.value)
   } catch (e) {
@@ -970,6 +973,7 @@ async function createChain() {
   if (!uid) return
   try {
     const stored = await saveEmptyChain(uid, name)
+    chainUmLegacy.value = false          // a new file is stamped (`umScaled`, api_chains_save)
     selectedNodeId.value = null
     await clearWhiteboard()              // unmount the old `__start__` first, or the new dot reuses its element
     addStartNode()                       // new chains get a UML start dot by default — link it to the first task
@@ -1317,11 +1321,14 @@ const paramContext = computed(() => {
   // type rather than by a hardcoded key. `funName` — the task a backend advisory is asked about.
   return { images: imgs, extraValueNames, extraPops, keepChosenNames: true, values: selectedNode.value?.data.params,
            projectUid: projectMeta.current?.uid ?? '', params: selectedTaskDef.value?.params,
-           funName: selectedTaskDef.value?.fun_name }
+           funName: selectedTaskDef.value?.fun_name, umScale: chainUmLegacy.value ? 1 : undefined }
 })
 
+// A chain saved before µm defaults scaled (no `umScaled` stamp): the server fills its omitted µm values
+// at ×1 (`legacy_um_params`), so its node form shows them at ×1 too.
+const chainUmLegacy = ref(false)
 // The µm factor the node form shows defaults at (ParamRenderer's auto, from the run images).
-const chainUmScale = computed(() => autoUmScale(finestPixelUm(paramContext.value.images)?.um))
+const chainUmScale = computed(() => chainUmLegacy.value ? 1 : autoUmScale(finestPixelUm(paramContext.value.images)?.um))
 
 // ── VN versioning: per-node "Input version" picker ───────────────────────────
 //

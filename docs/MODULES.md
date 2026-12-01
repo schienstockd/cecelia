@@ -1233,7 +1233,12 @@ intravital 2P) — not bounds:
   missing µm sub-param per image (`_fill_entry_um_defaults`); a value the node already stored stays.
   A position seed (`entryDefaults`) keeps the editor's scale. A run that omits the key — REPL, MCP, a chain — fills it at the image's own factor in
   `resolve_run_params` (a set run: the finest image). A saved run's, a draft's or a chain node's
-  value the user set is never rescaled. A `(µm)` number field at its scaled default says so on hover. Both twins
+  value the user set is never rescaled. A composite fills its steps' µm params the same way
+  (`_apply_spec_defaults(::CompositeTask)`; other omitted keys stay the step handler's). **A chain saved
+  before µm defaults scaled** carries no `umScaled` stamp (`CHAIN_UM_STAMP`, chain/persistence.jl):
+  its omitted µm values are filled at ×1 when it is read (`legacy_um_params`), so it runs as it always
+  did, and its editor shows ×1. Every chain written since is stamped; a whiteboard re-save keeps the
+  file's stamp. A `(µm)` number field at its scaled default says so on hover. Both twins
   are pinned to `app/test/golden/um_scaled_defaults.json`.
 - **Served** — `/api/tasks/definitions` with `projectUid` + `imageUids` (or `setUid`) serves the specs
   with these defaults at those images' factor (`scale_spec_defaults!`, um_scale.jl) and stamps
