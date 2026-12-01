@@ -12,12 +12,9 @@ type SpecJson = { id: string; label: string; answers?: string; category?: string
 const SPECS = Object.values(import.meta.glob<SpecJson>('../../../app/src/plotDefinitions/*.json',
                                                        { eager: true, import: 'default' }))
 
-// Plots allowed to share a sketch, as their sorted ids joined by ' + '. Only the proximity pairs, which
-// #2641 splits (proximityBands / proximityImages); once it merges these groups no longer occur.
-const SHARED_SKETCH_OK = [
-  'spec:spatial_cell_properties + spec:spatial_proximity',
-  'spec:spatial_interaction_pairs + spec:spatial_proximity_summary',
-]
+// Plots allowed to share a sketch, as their sorted ids joined by ' + '. None today; add a pair only when
+// two plots deliberately draw the same thing.
+const SHARED_SKETCH_OK: string[] = []
 
 const opt = (value: string, category: PlotOption['category'], label = value, answers = ''): PlotOption =>
   ({ value, label, answers, category, sketch: 'generic' })
