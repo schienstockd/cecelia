@@ -1,6 +1,6 @@
 # The frame-interval rule for per-frame timestamps — the Julia port of Python's `ims_meta`
 # (`summarise_gaps`, `_rounded_uniform`, `steady_interval`, `deviating_frames`, `gap_timing`), for the
-# OME per-plane `DeltaT` reader (`_delta_t_fallback`, reader.jl). Pinned to the Python by one
+# OME per-plane `DeltaT` reader (`_delta_t_fallback`, delta_t.jl). Pinned to the Python by one
 # hand-worked table, `app/test/golden/steady_interval.json` (`app/test/suite/steady_interval.jl` and
 # `python/cecelia/tests/test_steady_interval_golden.py`): change both or neither.
 

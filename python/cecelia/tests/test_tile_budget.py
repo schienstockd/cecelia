@@ -266,6 +266,14 @@ class CellposeCostTest(unittest.TestCase):
         self.assertEqual(big._tile_cost(26).ram_per_px, 35 * 26)
         self.assertEqual(big._object_size_um({'cellDiameter': 8}), 8.0)
 
+    def test_a_missing_diameter_is_an_error_not_a_literal(self):
+        """Julia fills an omitted `cellDiameter` at the image's µm scale (`resolve_run_params`), so
+        a group without one is a caller bug: refused, not run at a made-up size."""
+        from cecelia.utils.cellpose_utils import CellposeUtils
+        with self.assertRaisesRegex(ValueError, 'cellDiameter missing'):   # Auto overlap reads it
+            CellposeUtils({'taskDir': '.', 'models': {'0': {'model': 'cpsam_v2'}}}, None)
+        self.assertIsNone(CellposeUtils({'taskDir': '.', 'models': {}}, None)._tile_cost(1))
+
 
 if __name__ == '__main__':
     unittest.main()

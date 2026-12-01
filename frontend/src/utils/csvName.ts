@@ -6,12 +6,16 @@
 // descriptor (the measure, plus `by_{groupBy}` when a sub-axis is set) that gets appended to the
 // label. Kept out of the .vue SFC so it's unit-testable in isolation.
 
-// The axis descriptor for a summary plot: its measure, plus a `by_{groupBy}` sub-axis when set.
+// The axis descriptor for a summary plot: its measure, plus a `by_{groupBy}` sub-axis when set, plus
+// `at_{held}` for a sliced per-image metric (the band or population held while the other is on x), so
+// two exports of one panel at different held values don't collide.
 // Returns '' for a measure-less population summary (count/proportion) — nothing to disambiguate.
-export function plotAxisSuffix(measure: string | undefined, groupBy: string | undefined, hasMeasure: boolean): string {
+export function plotAxisSuffix(measure: string | undefined, groupBy: string | undefined, hasMeasure: boolean,
+                               held?: string): string {
   const parts: string[] = []
   if (hasMeasure && measure) parts.push(measure)
   if (groupBy) parts.push(`by_${groupBy}`)
+  if (held) parts.push(`at_${held}`)
   return parts.join('_')
 }
 

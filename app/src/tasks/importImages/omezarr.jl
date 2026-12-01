@@ -6,13 +6,15 @@ using Statistics: median
 # does for chain.jl / task.jl. Nothing here `module`s the sub-files — the runtime is one namespace,
 # and struct/const definitions load top-down, function bodies resolve at call time.
 #
-#   reader.jl      — pure metadata reads. `_delta_t_fallback` (OME time-interval recovery),
-#                    `bf2raw_series_subdir`, `zarr_group_meta_files`, and `read_ome_metadata` — the
-#                    single flat-Dict reader every consumer (api/image_geometry.jl, qc.jl, coastal, this
-#                    task) shares. The structural readers underneath (`series_base`, `ngff_attrs`,
-#                    `ngff_multiscales`, `ngff_version`, `zarr_array_meta`, `store_axis_sizes`) and the
+#   reader.jl      — pure metadata reads. `bf2raw_series_subdir`, `zarr_group_meta_files`, and
+#                    `read_ome_metadata` — the single flat-Dict reader every consumer
+#                    (api/image_geometry.jl, qc.jl, coastal, this task) shares. The structural
+#                    readers underneath (`series_base`, `ngff_attrs`, `ngff_multiscales`,
+#                    `ngff_version`, `zarr_array_meta`, `store_axis_sizes`) and the
 #                    stat-only `store_rev` / `store_written_at` fingerprint live in the model tier,
 #                    `app/src/model/zarr_store.jl`, because QC and the task framework ask them too.
+#   delta_t.jl     — OME time-interval recovery: `_delta_t_fallback` (per-plane `DeltaT` from the
+#                    OME-XML sidecar, found by `_ome_xml_file`) and its `_uniform_interval` rule.
 #   gap_timing.jl  — the frame-interval rule for per-frame timestamps (`_gap_timing`: uniform, or an
 #                    irregular series' steady part), the port of Python `ims_meta.gap_timing`, pinned to
 #                    it by `app/test/golden/steady_interval.json`. Used by `_delta_t_fallback`.
@@ -43,6 +45,7 @@ using Statistics: median
 #                    `parse_import_omezarr_params`, and the `_run_task` that stitches everything above
 #                    together.
 include(joinpath(@__DIR__, "omezarr", "reader.jl"))
+include(joinpath(@__DIR__, "omezarr", "delta_t.jl"))
 include(joinpath(@__DIR__, "omezarr", "gap_timing.jl"))
 include(joinpath(@__DIR__, "omezarr", "source_timing.jl"))
 include(joinpath(@__DIR__, "omezarr", "calibration.jl"))

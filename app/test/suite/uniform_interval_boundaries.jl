@@ -1,4 +1,4 @@
-# `_uniform_interval` (omezarr/reader.jl) at its tolerances: a gap `DELTA_T_UNIFORM_TOL` (5%) off the
+# `_uniform_interval` (omezarr/delta_t.jl) at its tolerances: a gap `DELTA_T_UNIFORM_TOL` (5%) off the
 # median is still jitter, a first gap up to `DELTA_T_WARMUP_TOL` (25%) longer is still a warm-up, and
 # shorter than −5% never is. Each limit is inclusive ("up to"), each side tested with a value the float
 # arithmetic computes exactly. Why: docs/todo/TEST_VALUE_PLAN.md → P3.

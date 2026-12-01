@@ -192,6 +192,7 @@ _MECHANISM_STYLE: dict[str, tuple[str, str]] = {
     "inventory_coverage": ("invt", _GREY),
     "maintainability_lint": ("mlnt", _GREY),
     "changelog_check": ("chlg", _GREY),
+    "licence_check": ("licn", _GREY),
     "citation_currency": ("cite", _GREY),  # retired check — old log rows still render
     "ratchet_hit": ("ratc", _YELLOW),
     "agent_run": ("agnt", _RED),  # platform errors an unattended agent run hit (run_findings.py)
@@ -1050,6 +1051,7 @@ _MECHANICAL_RUN_COUNT: dict[str, tuple[str, str]] = {
     "inventory_coverage_run": ("new_shared_files", "new"),
     "maintainability_lint_run": ("files_checked", "checked"),
     "changelog_check_run": ("defaults_changed", "default(s) changed"),
+    "licence_check_run": ("packages_checked", "package(s) checked"),
     "citation_currency_run": ("staged_files_checked", "staged"),
 }
 
