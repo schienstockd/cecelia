@@ -549,6 +549,37 @@ class ClientTest(unittest.TestCase):
             self.c.get_module_params()
         self.assertNotIn("category", u.call_args[0][0].full_url)
 
+    def test_module_params_um_defaults_follow_the_images(self):
+        # µm (`unit`) defaults scale with the image's pixel size; the server scales them when the call
+        # names images and stamps `umScale` (api/test/suite/task_definitions_um.jl). The tool must pass
+        # the images through, keep `unit`, and say which defaults the reader got.
+        def raw(scaled):
+            radius = {"key": "maxSearchRadius", "type": "int", "unit": "um", "min": 1, "max": 200,
+                      "default": 2 if scaled else 20}
+            spec = {"fun_name": "tracking.bayesian_tracking", "label": "Tracking",
+                    "params": [{"key": "motion", "type": "section", "params": [radius]}]}
+            return {"tracking": [{**spec, **({"umScale": 0.1} if scaled else {})},
+                                 {"fun_name": "tracking.other", "label": "x",
+                                  "params": [{"key": "n", "type": "int", "default": 3}]}]}
+        with _patch_urlopen(raw(True)) as u:
+            out = self.c.get_module_params("tracking", project_uid="p", image_uids=["a", "b"])
+        url = u.call_args[0][0].full_url
+        self.assertIn("projectUid=p", url)
+        self.assertIn("imageUids=a%2Cb", url)
+        bt, other = out["tracking"]
+        self.assertEqual(bt["params"][0]["params"][0]["unit"], "um")
+        self.assertIn("×0.1", bt["umDefaults"])
+        self.assertNotIn("umDefaults", other)                   # no length param, no note
+        with _patch_urlopen(raw(True)) as u:
+            self.c.get_module_params("tracking", project_uid="p", set_uid="s")
+        self.assertIn("setUid=s", u.call_args[0][0].full_url)
+        with _patch_urlopen(raw(False)) as u:                   # no images: say they are references
+            out = self.c.get_module_params("tracking")
+        url = u.call_args[0][0].full_url
+        self.assertNotIn("projectUid", url)
+        self.assertNotIn("imageUids", url)
+        self.assertIn("per-µm reference", out["tracking"][0]["umDefaults"])
+
     def test_select_options_are_kept_but_picker_options_are_not(self):
         # A `select`'s options are a SHORT static enum and the server validates against them
         # (_validate_leaf), so stripping them left the caller able only to echo the default — it could
