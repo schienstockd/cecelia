@@ -537,6 +537,13 @@ function _track_source_items(config, img = nothing)::Vector{Dict{String,Any}}
     items
 end
 
+# The segmentations a movie's Colour-by swatches take their levels from — the ones its mask's scale
+# pools over (`pooled_scale_segmentations`), so a swatch is the colour of the dots and mask cells it labels.
+_legend_colour_segmentations(img, config)::Vector{String} =
+    (vn = String(_config_pop_segmentation(config));
+     pooled_scale_segmentations(dot_segmentations(img, _cfg_bool(config, "popAllSegmentations"), vn,
+                                                  _cfg_bool(config, "showPopulations")), vn))
+
 # Assemble the Julia-side title-card content for an image under a movie config (Phase H). Title = image
 # name + its attribute values ("MERTK — mouse 1 — location B"); the Populations / Tracks / Colour-by
 # sections all come from the CANONICAL `overlay_legend_content` helper. CHANNELS are NOT added here — the
@@ -581,12 +588,9 @@ function _title_card_content(img, config)
     # Colour-by — value → pop colour + name for the colour-by measure.
     column = String(get(config, :colourBy, ""))
     if !isempty(column)
-        # swatches from the levels of the segmentations this movie draws dots from — a look's every
-        # segmentation, else the one pop segmentation (`viewer_overlay_closure`'s layers)
-        dots = Bool(get(config, :popAllSegmentations, false)) ? _overlay_segmentations(img) :
-               filter(!isempty, [String(_config_pop_segmentation(config))])
+        segs   = _legend_colour_segmentations(img, config)
         legend = overlay_legend_content(img, column, nothing, get(config, :colourOverrides, nothing);
-                                        value_names = isempty(dots) ? nothing : dots)
+                                        value_names = isempty(segs) ? nothing : segs)
         items  = [Dict{String,Any}("label" => it["label"], "colour" => it["colour"]) for it in legend.colourBy["items"]]
         isempty(items) || push!(sections, Dict{String,Any}("heading" => "Colour by", "items" => items))
     end
