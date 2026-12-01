@@ -271,3 +271,16 @@ end
         @test _project_counts(dir, Dict{String,Any}("set_uids" => [])) == (0, 0)
     end
 end
+
+# A population named "Lymphoid, mixed (AF)" sent in a list param: the client escapes its comma
+# (`queryList`, frontend/src/utils/api.ts) and `_query_list` must hand back ONE token, not
+# "clust~cells/Lymphoid" + "mixed (AF)" (which resolve nothing → "No cells to show" on pop positions).
+@testset "_query_list keeps an escaped comma inside one item" begin
+    q = HTTP.queryparams(HTTP.URI("/x?pops=" *
+        HTTP.escapeuri("clust~cells/Lymphoid%2C mixed (AF),clust~cells/Stromal (AF),flow~cells/CD45 50%25")))
+    @test _query_list(q, "pops") == ["clust~cells/Lymphoid, mixed (AF)", "clust~cells/Stromal (AF)",
+                                     "flow~cells/CD45 50%"]
+    @test _query_list(Dict("pops" => "B/qc, T/qc"), "pops") == ["B/qc", "T/qc"]   # unescaped lists unchanged
+    @test _query_list(Dict("pops" => "a%2c b"), "pops") == ["a, b"]                 # either hex case
+    @test _query_list(Dict{String,String}(), "pops") == String[]
+end

@@ -8,7 +8,9 @@ a mask over those nodes, scored by `spatial_pattern_utils.pattern_test` against 
 (docs/todo/SPATIAL_PATTERN_PLAN.md). Writes a flat records table to `spatialPattern/{suffix}.json`.
 
 Membership comes from Julia (spatialPattern.jl). Params: graphPath, graphSuffix, propsPaths {valueName → labelProps path}, targets
-[{pop, segments: [{valueName, labels}]}], rMax, nRadii, nPermutations, randomState, outPath, qcOutPath.
+[{pop, segments: [{valueName, labels}]}], rMax, nRadii, nPermutations, randomState, outPath, qcOutPath,
+stratify (optional {column, columns {valueName → column}, binWidth}: shuffle membership only within strata
+of that per-cell column — the stratified null, `spatial_utils.stratify_nodes`).
 """
 
 import numpy as np
@@ -43,6 +45,7 @@ def run(params):
     out_path   = script_utils.get_param(params, "outPath", default=None)
     qc_path    = script_utils.get_param(params, "qcOutPath", default=None)
     props_paths = script_utils.get_param(params, "propsPaths", default={}) or {}
+    stratify   = script_utils.get_param(params, "stratify", default=None)
 
     if graph_path is None or len(targets) == 0:
         log.log("[ERROR] spatialPattern: no graph or no target populations")
@@ -66,6 +69,15 @@ def run(params):
     n_frames = len(np.unique(times)) if times is not None else 1
     log.log(f">> graph '{graph_sfx}': {len(obs)} reference cells in {coords.shape[1]}D"
             + (f", scored within {n_frames} frames (from the {frames_from})" if n_frames > 1 else ""))
+    strata, strat_info = spatial_utils.stratify_nodes(obs, props_paths, stratify)
+    if strat_info is not None:
+        log.log(f">> stratified null: membership shuffled within {strat_info['nStrata']} strata of "
+                f"{strat_info['column']}" + (f" (bins of {strat_info['binWidth']:g}"
+                + (", signed at the edge" if strat_info["signed"] else "") + ")"
+                if strat_info["binWidth"] > 0 else " (values as they are)")
+                + (f"; {strat_info['nNoValue']} cell(s) without a value form their own stratum"
+                   if strat_info["nNoValue"] else ""))
+        shuffle_groups = spatial_utils.permutation_groups(np.arange(len(obs)), times, strata)
     radii = np.linspace(r_max / n_radii, r_max, n_radii) if r_max > 0 and n_radii > 0 else None
 
     total = len(targets) * max(n_perm, 1)
@@ -76,7 +88,10 @@ def run(params):
         mask, coverage = _target_mask(obs, t["segments"])
         base = k * max(n_perm, 1)
         out = pattern_test(coords, mask, times=times, radii=radii, n_permutations=n_perm,
-                           random_state=rs, on_permutation=lambda i, b=base: log.progress(b + i, total))
+                           random_state=rs, on_permutation=lambda i, b=base: log.progress(b + i, total),
+                           strata=strata)
+        if strat_info is not None:          # target cells whose stratum leaves nothing to swap
+            out["fixedShare"] = spatial_utils.fixed_stratum_share(mask, shuffle_groups, of=mask)
         out.update({"pop": pop, "coverage": coverage,
                     "significant": bool(np.isfinite(out["pValue"]) and out["pValue"] < 0.05)})
         records.append(out)
@@ -86,12 +101,15 @@ def run(params):
 
     if out_path is not None:
         # atomic: a DURABLE sidecar discovered by directory listing (img_pattern_suffixes)
-        write_json_atomic(out_path, json_safe({
-            "graphSuffix": graph_sfx, "graph": meta, "nPermutations": n_perm,
-            "rMax": r_max, "records": records}), indent=1)
+        sidecar = {"graphSuffix": graph_sfx, "graph": meta, "nPermutations": n_perm, "rMax": r_max}
+        if strat_info is not None:          # which null made these numbers; absent = the plain one
+            sidecar["stratify"] = strat_info
+        sidecar["records"] = records
+        write_json_atomic(out_path, json_safe(sidecar), indent=1)
         log.log(f">> wrote {out_path}: {len(records)} population(s)")
     _dump(qc_path, json_safe({"records": [{k: r[k] for k in (
-        "pop", "nTarget", "nReference", "targetFraction", "coverage", "significant")} for r in records]}))
+        "pop", "nTarget", "nReference", "targetFraction", "coverage", "significant", "fixedShare") if k in r}
+        for r in records], **({"nStrata": strat_info["nStrata"]} if strat_info is not None else {})}))
     log.log(">> spatialPattern done")
 
 

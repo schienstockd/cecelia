@@ -50,6 +50,9 @@ const CASES: [string, PlotKind, PlotDataResponse, object?][] = [
   ['heatmap (profile)', { chartType: 'heatmap' }, matrix('profile')],
   ['heatmap (crosstab)', { chartType: 'heatmap' }, matrix('crosstab')],
   ['interaction matrix', { chartType: 'heatmap' }, matrix('interaction')],
+  ['edge', { chartType: 'edge' }, R({ chartType: 'edge', measureType: 'numeric', series: two({ edgeBands: [
+    { band: -1, lo: -10, hi: 0, x: -5, n: 3, nObs: 3, mean: 1, sd: 0.5, sem: 0.3, ci95: 0.6 },
+    { band: 0, lo: 0, hi: 10, x: 5, n: 3, nObs: 3, mean: 4, sd: 0.5, sem: 0.3, ci95: 0.6 }] }) })],
   ['elbow', { chartType: 'elbow' }, R({ chartType: 'elbow', series: [], curves: ['a', 'b'].map(k => ({ key: k, label: k, points: fit })) })],
 ]
 

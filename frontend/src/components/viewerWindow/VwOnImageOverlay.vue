@@ -17,7 +17,7 @@ import CcToggle from '../CcToggle.vue'
 import ChipSelect from '../ChipSelect.vue'
 import SearchSelect from '../SearchSelect.vue'
 import { useViewerStore, type LabelsDimMismatch } from '../../stores/viewer'
-import { allColourBy, colourByGroups, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
+import { allColourBy, colourByGroups, colourByLabel, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
 import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { segRows, segRowActive, flipMaskVisibility, flipTracks, mismatchTip, shortLevelsTip } from '../../utils/viewer/segRows'
 import { useSettingsStore } from '../../stores/settings'
@@ -138,7 +138,7 @@ const summary = computed(() => [
   ...switches.value.popTypes.filter(popOn).map(label),
   ...(props.timecourse && switches.value.cellTrackRibbons && ribbonsOn.value ? ['cell-track ribbons'] : []),
   ...(props.timecourse && switches.value.trackClusterRibbons && popOn('trackclust') ? ['track-cluster ribbons'] : []),
-  ...(colourBy.value ? [`by ${colourBy.value}`] : []),
+  ...(colourBy.value ? [`by ${colourByLabel(colourBy.value)}`] : []),
 ].join(' · ') || 'nothing')
 </script>
 

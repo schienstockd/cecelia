@@ -121,10 +121,27 @@ Specs: `spatial_pattern_summary.json` (source `spatialPattern`), `spatial_proxim
 `proximityProfile`, `pop` = "population · band") and `spatial_interaction_pairs.json`
 (source `neighbourStats`, `pop` = the pair "A × B"). With `shufflePops` set on an interaction run (the
 conditional null), the log-odds is observed vs that null's exact mean, so ≈ 0 means "no different from
-the shuffled populations in general". See `docs/todo/SPATIAL_PATTERN_PLAN.md` Decision 8.
+the shuffled populations in general". The same holds for a stratified run ("Keep position along",
+a `stratify` block in the sidecar): the expected is the within-strata permutation mean, the response
+carries `nullNote` (shown as a footer notice, also on the single-image Interaction matrix), and a
+stratified and a plain run of one name are never pooled across images (the source's `signature`).
+See `docs/todo/SPATIAL_PATTERN_PLAN.md` Decision 8.
 
 This replaced `SpatialContactHeatmap.vue` + `GET /api/plots/contact_matrix`, which broke the rule on both
 counts and was consequently pinned in a fixed box below the image table. See `docs/MODULES.md` → *Below-table content* and `docs/ANALYSIS.md` → *Plot families*.
+
+**When the x axis is the distance to a region edge — measure along the edge.** `edge_profile.json`,
+`chartType: "edge"`: the ticked populations' measure (a marker, speed, an HMM state, a cluster label) binned
+by signed distance to a `spatialAnalysis.regionEdge` run (`signed_edge_distance`: negative inside). Bands run
+symmetrically from the edge (band k holds |d| ∈ [k·w, (k+1)·w) on either side), so 0 is always a band
+boundary. Numeric → mean per band, the spread a ribbon; categorical → shares per band, stacked, a panel per
+series. The run is picked like any run-backed plot (`suffix`, options from the response's `suffixes`); band
+width, max distance per side and the unit sit in the panel's options. **Unit: track by default** — on a movie
+each row is a cell-FRAME, so a cell-frame mean lets a cell dwelling 100 frames in a band count 100 times; track
+weighting averages each track's own value within the band first (n = tracks, spread between tracks). An
+untracked cell is its own unit; static data (no `track_id`) falls back to cells and the response's
+`weighting` says so. Compare modes are the summary plots' (`_series_groups`). `plotting/edge_profile.jl`,
+`utils/edgeProfile.ts`; the population SHARE along an edge belongs to the Proximity profile, not here.
 
 ### WHICH page a plot belongs to — explore, not define
 

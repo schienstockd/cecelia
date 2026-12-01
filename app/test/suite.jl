@@ -129,8 +129,12 @@ include(joinpath(@__DIR__, "suite", "aggregate_runs_boundaries.jl"))
 # ── ROI discovery + reviews (docs/todo/ROI_TRIAGE_PLAN.md) ─────────────
 include(joinpath(@__DIR__, "suite", "rois.jl"))
 include(joinpath(@__DIR__, "suite", "spatial_pattern.jl"))
+include(joinpath(@__DIR__, "suite", "stratified_null.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_profile.jl"))
 include(joinpath(@__DIR__, "suite", "region_edge.jl"))
+include(joinpath(@__DIR__, "suite", "region_edge_axis.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_edge_profile_stale_ns.jl"))
+include(joinpath(@__DIR__, "suite", "edge_profile.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_single_population.jl"))
 include(joinpath(@__DIR__, "suite", "proximity_reference_superset.jl"))
 

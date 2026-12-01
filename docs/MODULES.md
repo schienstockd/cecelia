@@ -1235,6 +1235,10 @@ intravital 2P) — not bounds:
   `resolve_run_params` (a set run: the finest image). A saved run's, a draft's or a chain node's
   value the user set is never rescaled. A `(µm)` number field at its scaled default says so on hover. Both twins
   are pinned to `app/test/golden/um_scaled_defaults.json`.
+- **Served** — `/api/tasks/definitions` with `projectUid` + `imageUids` (or `setUid`) serves the specs
+  with these defaults at those images' factor (`scale_spec_defaults!`, um_scale.jl) and stamps
+  `umScale` on each spec holding a `unit` param; the MCP `get_module_params` passes its images there
+  and says per task (`umDefaults`) whether it shows scaled or per-µm reference defaults.
 - **`hardMin` / `hardMax`** — limits the tool itself enforces at any scale (btrack: join distance
   ≥ 1 µm). The slider, the scaled default, `clampToSpec` and `_validate_range` all hold them.
 - **Not a `unit`: btrack's motion model** (`accuracy`, the three noise multipliers). `accuracy` is a

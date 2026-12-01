@@ -21,7 +21,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import { usePopFamily } from '../../composables/usePopFamily'
 import { useProjectStore } from '../../stores/project'
-import { getBuffer, getJson, tryApi } from '../../utils/api'
+import { getBuffer, getJson, queryList, tryApi } from '../../utils/api'
 import GateScatterCell from './GateScatterCell.vue'
 import PopFamilySelect from './PopFamilySelect.vue'
 import PlotSpinner from './PlotSpinner.vue'
@@ -31,7 +31,7 @@ import { usePlaybackTimer } from '../../composables/usePlaybackTimer'
 import { playbackAdvance } from '../../utils/volumeCache'
 import SearchSelect from '../SearchSelect.vue'
 import ColourBarLegend from './ColourBarLegend.vue'
-import { colourByGroups, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
+import { colourByGroups, colourByLabel, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
 import { useLensNames } from '../../composables/useLensNames'
 import { lensLabel } from '../../utils/viewer/lensQuery'
 import type { PopLayer } from './PlotLayers.vue'
@@ -122,7 +122,7 @@ const valueScale = computed(() => (column.value ? sharedValueScale(tiles.value.m
 // strip above the tiles — one for the grid (`ColourBarLegend`, the montage's rule), never on a tile
 const showLegend = computed(() => props.vis?.legend !== false)
 const valueLabel = computed(() => column.value.startsWith('spatial.lens.')
-  ? `like ${lensLabel(column.value, lensNames.value)}` : column.value)
+  ? `like ${lensLabel(column.value, lensNames.value)}` : colourByLabel(column.value))
 const loading = ref(false)
 useDelayedLoading(loading)
 const error = ref('')
@@ -133,7 +133,7 @@ async function fetchTiles(isCurrent: () => boolean) {
     const out: Tile[] = []
     for (const uid of uids.value) {
       const q = new URLSearchParams({ projectUid: props.projectUid, imageUid: uid, popType: family.value })
-      if (pops.value.length) q.set('pops', pops.value.map(p => p.token).join(','))
+      if (pops.value.length) q.set('pops', queryList(pops.value.map(p => p.token)))
       if (column.value) q.set('colourBy', column.value)
       const mr = await tryApi(getJson<Meta>(`/api/plots/pop-positions?${q}&meta=1`))
       if (!mr.ok) continue
