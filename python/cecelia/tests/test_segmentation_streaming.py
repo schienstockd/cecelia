@@ -113,8 +113,8 @@ _CASE_2D = ((3, 1, 2, 24, 20), (3, 2, 24, 20))
 
 
 class PredictFromZarrTest(unittest.TestCase):
-    """base == nuc: the stub emits the same pattern on both channels, so nuc/base IoU matching makes
-    nuc adopt the base IDs verbatim. Golden captured from the pre-refactor whole-stack implementation
+    """base == nuc: the stub emits the same pattern on both channels, so nucleus matching (each
+    nucleus wholly inside its cell, coverage 1.0) makes nuc adopt the base IDs verbatim. Golden captured from the pre-refactor whole-stack implementation
     (verified to survive the per-frame streaming refactor AND the read-frame-once change), and
     re-captured when the seam stitch started actually joining labels across seams."""
 

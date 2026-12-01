@@ -10,7 +10,7 @@ Base.@kwdef struct CellposeSegmentParams
     blockSize::String            = "auto"   # px or "auto" — resolved by the Python runner
     overlap::String              = "auto"   # px or "auto" (1.5 cell sizes)
     labelOverlap::Float64        = 0.25
-    matchThreshold::Float64      = 0.3
+    matchThreshold::Float64      = 0.5
     removeUnmatched::Bool        = false
     minCellSize::Float64         = 0.0
     cellSizeMax::Float64         = 0.0
@@ -33,7 +33,7 @@ function parse_cellpose_segment_params(d::AbstractDict)::CellposeSegmentParams
         blockSize           = tiling_param(get(d, "blockSize", "auto")),
         overlap             = tiling_param(get(d, "overlap", "auto")),
         labelOverlap        = Float64(get(d, "labelOverlap", 0.25)),
-        matchThreshold      = Float64(get(d, "matchThreshold", 0.3)),
+        matchThreshold      = Float64(get(d, "matchThreshold", 0.5)),
         removeUnmatched     = Bool(get(d, "removeUnmatched", false)),
         minCellSize         = Float64(get(d, "minCellSize", 0.0)),
         cellSizeMax         = Float64(get(d, "cellSizeMax", 0.0)),
