@@ -1519,7 +1519,7 @@ JSON as `objectStats`, beside `labelCounts`. Thresholds live only in Julia.
 | `seg.counts_unstable` | median frame-to-frame change in the count ≥ 20% of it | ≥ 5 frames, ≥ 10 objects per frame on average |
 
 Why the split: cellpose-SAM segments well at a wrong diameter (the QC correctness eval, BIABench HeLa
-and NPC counting, `docs/todo/QC_CORRECTNESS_PLAN.md`): against the given diameter, a ÷3 or ×2 setting
+and NPC counting, PR #2649): against the given diameter, a ÷3 or ×2 setting
 flagged nearly every image as fragmented or merged while the result was unchanged. The sizes then
 report the parameter, so they say that, and fragments and merges are judged within the population.
 
