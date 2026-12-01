@@ -17,9 +17,15 @@ const _HistoryLeaf = @NamedTuple{type::String, ns::String, writes::Bool, accepts
                                  former::Vector{String}, columns::Vector{String}, yields::String,
                                  multiple::Bool}
 
-# a label set is named the same whether a picker lists its labels or its measurements
+# A picker's `field` → the namespace its names live in: a label set is named the same whether a picker
+# lists its labels or its measurements, and a `…Suffixes` field lists one output namespace's runs (the
+# inverse of the frontend's `consumerField`, utils/taskOutput.ts). Any other field is its own namespace.
+const _FIELD_NS = Dict("labelPropsNames" => "labels", "statsSuffixes" => "stats", "roiSuffixes" => "rois",
+                       "patternSuffixes" => "patterns", "proximitySuffixes" => "proximity",
+                       "regionEdgeSuffixes" => "regionEdges", "clusterSuffixes" => "clusters",
+                       "regionSuffixes" => "regions")
 _field_ns(field) = (f = string(something(field, ""));
-                    f in ("", "filepath", "filepaths") ? "" : f == "labelPropsNames" ? "labels" : f)
+                    f in ("", "filepath", "filepaths") ? "" : get(_FIELD_NS, f, f))
 
 function _spec_leaf_params!(out::Dict{String,_HistoryLeaf}, spec)
     walk(ps) = for p in ps

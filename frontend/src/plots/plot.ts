@@ -2133,6 +2133,9 @@ export function plotStatsToCsv(r: PlotDataResponse): string {
   const lines: string[] = []
   lines.push('# Cecelia — between-group hypothesis test')
   lines.push(`# Chart: ${r.chartType}${r.measure ? ` / ${r.measure}` : ''}`)
+  // a sliced per-image metric tests one held value of its other dimension (proximity: a band, or a
+  // population when the bands are on x) — the same value the raw CSV's `band` column carries
+  if (r.at) lines.push(`# Held ${r.compare === 'slices' ? 'population' : 'band'}: ${r.at}`)
   lines.push(`# Test: ${cmp.methodNote || cmp.test}`)
   lines.push(`# Groups: ${cmp.groups?.length ?? 0}`)
   lines.push('')
