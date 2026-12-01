@@ -340,7 +340,7 @@ class MutationTimeoutTest(unittest.TestCase):
             err = e
         self.assertLess(time.monotonic() - t0, cap + 15)
         if os.name == "posix":   # Windows: `taskkill /T` walks the tree; the time bound above is the check
-            pid = int(self.pid.read_text())
+            pid = int(self.pid.read_text(encoding="utf-8"))
             for _ in range(50):   # reparented to init, which reaps it a moment after the kill
                 try:
                     os.kill(pid, 0)
