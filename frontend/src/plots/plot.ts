@@ -21,6 +21,7 @@ import type { PlotDataResponse, PlotSeries, ChartType, MatrixCell, ComparisonsRe
 import { isRunMatrixMode } from './types'
 import { rescaleRows01 } from '../utils/heatmapScale'
 import { elbowRows, ELBOW_METRIC_LABEL, type ElbowMetric } from '../utils/hmmElbow'
+import { waveRows, insideExtent, WAVE_VALUE_LABEL, type WaveValue } from '../utils/proximityWave'
 import { edgeLineRows, edgeShareRows, edgeExtent, edgeProfileCsv } from '../utils/edgeProfile'
 import { frameAxisLabel, timeAxisUnit } from '../utils/timeAxis'
 import { attrCsvHeaders, attrKeysOf } from '../utils/attrFilter'
@@ -180,6 +181,7 @@ export interface VisProps {
   fontSize: number                           // base font size px (R adjFontSize; one knob, see note)
   // heatmap (profile) look — ports the old R heat plots (behaviourDTx.Rmd / plotHeatmaps.R)
   elbowMetric?: ElbowMetric                  // HMM state-count elbow: y = log-likelihood (default) or BIC
+  waveValue?: WaveValue                      // proximity wave line: y = share of band (default) or log2 enrichment
   heatmapScale?: 'minmax' | 'zscore'         // per-feature min-max→[0,1] (viridis, R default) vs z-score (diverging)
   heatmapValues?: boolean                    // print the value in each cell (default off for profile, matches R)
   // Between-group hypothesis test — one setting shared by every plot (governed by the pop-manager
@@ -603,6 +605,8 @@ export function buildPlotOptions(Plot: PlotModule, r: PlotDataResponse, o: Build
   if (o.chartType === 'heatmap') return fitAxisTitles(buildHeatmap(Plot, r, o), o)
   // the HMM state-count comparison: curves of fit against K from the runs' fit records, no series
   if (o.chartType === 'elbow') return fitAxisTitles(buildHmmElbow(Plot, r, o), o)
+  // the proximity profile as lines along the distance axis — reads the proximity matrix response
+  if (o.chartType === 'wave') return fitAxisTitles(buildProximityWave(Plot, r, o), o)
   // a measure along the signed distance to a region edge: bands, not series positions
   if (o.chartType === 'edge') return fitAxisTitles(buildEdgeProfile(Plot, r, o), o)
   // time series (measure/count over an ordered column, e.g. t) → a geom_smooth line, not thousands
@@ -928,6 +932,15 @@ function buildHeatmap(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): Reco
   }
   fitAxisLabels(opts, 'y', rowLabels, Y_LABEL_MARGIN_MAX - 12, o.fontSize || 11)
   ;(opts as Record<string, unknown>)._autoRotatedX = xrot.auto
+  // a region-edge proximity run: mark the edge (0) between the last inside and the first outside column.
+  // A band scale has no position between bands, so the rule sits on the first outside column, shifted
+  // half a step left (Plot's default band padding 0.1: step = width / (n + 0.1)).
+  const firstOut = (r.bandLo ?? []).findIndex(v => typeof v === 'number' && v >= 0)
+  if (r.signed && !flip && firstOut > 0 && o.plotWidth) {
+    const w = o.plotWidth - (opts.marginLeft as number) - (opts.marginRight as number)
+    const step = w / (colLabels.length + 0.1)
+    ;(opts.marks as unknown[]).push(Plot.ruleX([colLabels[firstOut]], { dx: -step / 2, stroke: 'currentColor', strokeWidth: 1.5 }))
+  }
   // continuous legend (PlotChart draws it as an overlay, reading `_colorLegend`)
   ;(opts as Record<string, unknown>)._colorLegend = { color: colorScale }
   return opts
@@ -1089,6 +1102,46 @@ function buildTrendLine(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): Re
   if (o.rotateXLabel) opts.marginBottom = xRotMargin(64, o)
   ;(opts as Record<string, unknown>)._legend = legend
   fitFacetHeaders(opts, [...new Set(fit.map(p => p.fkey))], o)
+  return opts
+}
+
+// ── Proximity wave (docs/todo/SPATIAL_WAVES_PLAN.md, Decision 2) ─────────────────
+// One line + dots per population along the distance axis, the values as the run recorded them (no
+// smoothing: a fitted curve would move the peak the wave statistics report). On a region-edge run the
+// inside (x < 0) is shaded and the edge drawn at 0. Rows: utils/proximityWave.ts.
+function buildProximityWave(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): Record<string, unknown> | null {
+  const value: WaveValue = o.waveValue ?? 'share'
+  const rows = waveRows(r, value)
+  if (!rows.length) return null
+  const { ink: fg, ground: bg } = plotTheme(!!o.darkTheme)
+  const domain = [...new Set(rows.map(p => p.pop))]
+  // the run's populations are not picker series (a proximity row is a run's population name), so
+  // they take distinct hues in the run's order
+  const color = { domain, range: categoricalColours(domain.length) }
+  const inside = insideExtent(rows, r)
+  const marks: unknown[] = []
+  if (inside) marks.push(Plot.rectX([{ x1: inside[0], x2: inside[1] }], { x1: 'x1', x2: 'x2', fill: 'currentColor', fillOpacity: 0.07 }))
+  if (r.signed) marks.push(Plot.ruleX([0], { stroke: 'currentColor', strokeWidth: 1, strokeDasharray: '3,3' }))
+  if (value === 'log2Enrichment') marks.push(Plot.ruleY([0], { stroke: 'currentColor', strokeOpacity: 0.4 }))
+  marks.push(
+    Plot.line(rows, { x: 'x', y: 'y', z: 'pop', stroke: 'pop', strokeWidth: 2 }),
+    Plot.dot(rows, { x: 'x', y: 'y', fill: 'pop', r: 3, title: 'tip', tip: true }),
+    Plot.frame({ anchor: 'left', stroke: 'currentColor', strokeWidth: 1 }),
+    Plot.frame({ anchor: 'bottom', stroke: 'currentColor', strokeWidth: 1 }),
+  )
+  const uMin = parseFloat(o.yMin), uMax = parseFloat(o.yMax)
+  const opts: Record<string, unknown> = {
+    ...THEME, color, marginTop: Math.max(legendTopPad(domain.length, o), 26), ...userRangeClip(o),
+    style: { background: bg, color: fg, fontFamily: FONT, fontSize: `${o.fontSize || 11}px` },
+    x: { label: o.labX || (r.signed ? `Distance to ${r.edgeName || 'edge'} (µm, − inside)` : 'Distance to structure (µm)'),
+         grid: o.grid },
+    y: { label: o.labY || WAVE_VALUE_LABEL[value], grid: o.grid, nice: true,
+         ...(Number.isFinite(uMin) || Number.isFinite(uMax)
+           ? { domain: [Number.isFinite(uMin) ? uMin : Math.min(0, ...rows.map(p => p.y)),
+                        Number.isFinite(uMax) ? uMax : Math.max(...rows.map(p => p.y))] } : {}) },
+    marks,
+  }
+  ;(opts as Record<string, unknown>)._legend = color
   return opts
 }
 
@@ -2026,8 +2079,9 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
       }
       // proximity: the mean enrichment, the cells behind it, and how many images it averages
       if (r.matrixMode === 'proximity') {
-        return tbl(['population', 'band', r.valueLabel ?? 'value', 'cells', 'images'],
-                   cells.map(c => [c.y, c.x, c.value, c.count ?? c.n, c.nImages]))
+        // the tidy per-band table: band edges (signed µm on a region-edge run) and the share beside it
+        return tbl(['population', 'band', 'lo', 'hi', r.valueLabel ?? 'value', 'share', 'cells', 'images'],
+                   cells.map(c => [c.y, c.x, c.lo, c.hi, c.value, c.share, c.count ?? c.n, c.nImages]))
       }
       return tbl([yH, xH, r.valueLabel ?? 'value', 'n'],
                  cells.map(c => [c.y, c.x, c.value, c.count ?? c.n]))
@@ -2039,9 +2093,11 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
       // dead columns. The value column (always kept) is named after the measure (or count/proportion).
       const rows = r.rows ?? []
       const gb = r.groupBy || ''
-      const candidates: { key: 'uID' | 'label' | 'track_id' | 'value_name' | 'pop' | 'group'; header: string }[] = [
+      const candidates: { key: 'uID' | 'label' | 'track_id' | 'value_name' | 'pop' | 'slice' | 'group'; header: string }[] = [
         { key: 'uID', header: 'uID' }, { key: 'label', header: 'label' }, { key: 'track_id', header: 'track_id' },
         { key: 'value_name', header: 'value_name' }, { key: 'pop', header: 'pop' },
+        // a per-image metric's second dimension — today only a proximity run's band
+        { key: 'slice', header: 'band' },
       ]
       if (gb) candidates.push({ key: 'group', header: gb })
       const idCols = candidates.filter(c => rows.some(x => { const v = x[c.key]; return v != null && v !== '' }))
