@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { measureGroups, groupedCols, isIntensityColumn, isTrackPopType, shortTrackMeasure, summaryMeasurePicks } from './measureGroups'
+import { measureGroups, groupedCols, isIntensityColumn, isTrackPopType, shortTrackMeasure, cardStatLabel, summaryMeasurePicks } from './measureGroups'
 
 // The real payloads of `/api/gating/channels` for one image of "unimelb 3P spleen" (4kS67f/LUkCpP,
 // segmentation "B") — captured from the running backend, not invented, so the group boundaries are
@@ -170,6 +170,19 @@ describe('shortTrackMeasure', () => {
     expect(shortTrackMeasure('live.track.meanTurningAngle')).toBe('meanTurningAngle')
     expect(shortTrackMeasure('live.cell.hmm.state.movement.1')).toBe('live.cell.hmm.state.movement.1')
     expect(shortTrackMeasure('mean_intensity_0')).toBe('mean_intensity_0')
+  })
+})
+
+describe('cardStatLabel — a behaviour card stat name', () => {
+  it('reads a per-cell measure in words (motif / HMM footers)', () => {
+    expect(cardStatLabel('live.cell.speed')).toBe('Speed')
+    expect(cardStatLabel('live.cell.angle')).toBe('Angle')
+    expect(cardStatLabel('flow.cell.edge_dist#tissue')).toBe('Edge distance · tissue')
+  })
+  it('keeps each family\'s fallback: motility without its family, the rest as served', () => {
+    expect(cardStatLabel('live.track.meanTurningAngle')).toBe('meanTurningAngle')
+    expect(cardStatLabel('live.cell.unknown_thing')).toBe('unknown_thing')
+    expect(cardStatLabel('motif.distance')).toBe('motif.distance')
   })
 })
 

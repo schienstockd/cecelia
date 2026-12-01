@@ -26,6 +26,7 @@ export const PLOT_SKETCH_KINDS = [
   'states', 'motif', 'movementPatterns', 'contacts', 'stateSignature', 'transitions', 'clusters', 'umap',
   'gate', 'image', 'tracksStar', 'trackLanes', 'trackCard', 'motifCard', 'statesCard', 'masks',
   'stateCount', 'trackCheck', 'planes', 'probability', 'curve', 'regions', 'popPositions', 'generic',
+  'filmstrip', 'figure', 'clusterStates', 'clusterTransitions',
 ] as const
 export type PlotSketchKind = typeof PLOT_SKETCH_KINDS[number]
 export const isPlotSketchKind = (v: unknown): v is PlotSketchKind =>
@@ -131,6 +132,22 @@ function tracksStar(): SketchShape[] {
   return [...out, dot(48, 30, 2, 'dim fill')]
 }
 
+/** A short track in state colours, one segment per colour, starting at (x, y). */
+const STATE_STEPS = [[8, -5], [7, 2], [7, -6]]
+function stateTrack(x: number, y: number, cols: string[]): SketchShape[] {
+  return cols.map((c, i) => {
+    const [dx, dy] = STATE_STEPS[i % STATE_STEPS.length]!
+    const d = `M${x} ${y} L${x + dx!} ${y + dy!}`
+    x += dx!; y += dy!
+    return path(`${c} thick`, d)
+  })
+}
+
+/** Two states and the switches between them; `fwd` / `back` style each direction (thick = frequent). */
+const stateGraph = (cx: number, fwd: string, back: string): SketchShape[] => [
+  dot(cx - 10, 30, 5, 'acc'), dot(cx + 10, 30, 5, 'ink'),
+  ...curvedArrow(cx - 7, 25, cx, 17, cx + 7, 25, fwd), ...curvedArrow(cx + 7, 35, cx, 43, cx - 7, 35, back)]
+
 const lane = (cls: string, x1: number, x2: number, y: number) => path(`${cls} lane`, `M${x1} ${y} L${x2} ${y}`)
 const MASKS: [number, number, number][] = [[26, 24, 8], [48, 38, 9], [70, 22, 8]]
 
@@ -203,6 +220,22 @@ const ART: Record<PlotSketchKind, () => SketchShape[]> = {
   regions: () => [frame(6, 6, 84, 48), path('dim dash', 'M48 6 C40 22 58 38 50 54'),
     ...dots([[16, 16], [26, 26], [18, 38], [32, 44], [34, 14]], 3.2, 'acc fill'), dot(24, 48, 3.2, 'fill-dim'),
     ...dots([[62, 16], [78, 22], [66, 34], [82, 44], [70, 46]], 3.2, 'fill-dim'), dot(80, 12, 3.2, 'acc fill')],
+  // the image as a row of frames, the cell moving through them
+  filmstrip: () => [3, 26, 49, 72].flatMap((fx, i) => [frame(fx, 12, 21, 32),
+    ...placed([path('acc fill-acc', BLOB)], fx - 6 + i * 1.2, 16 - i * 2.5, 0.32)]),
+  // a laid-out figure: an image panel beside a plot panel and a bar panel
+  figure: () => [frame(4, 6, 46, 48), ...placed([path('acc fill-acc', BLOB)], -8, 3, 0.75),
+    frame(54, 6, 38, 22), path('ink', 'M58 24 C64 12 72 22 78 14 C82 10 86 12 88 10'),
+    frame(54, 32, 38, 22),
+    ...[[60, 42], [69, 37], [78, 45]].map(([x, y], i): SketchShape =>
+      ({ el: 'rect', x: x!, y: y!, w: 6, h: 50 - y!, cls: i === 1 ? 'acc fill-acc' : 'fill-dim' }))],
+  // each track cluster's tracks in their states: the left cluster mostly one state, the right another
+  clusterStates: () => [group(24, 30, 21, 22), group(72, 30, 21, 22),
+    ...stateTrack(13, 26, ['acc', 'acc', 'ink']), ...stateTrack(13, 40, ['acc', 'ink', 'acc']),
+    ...stateTrack(61, 26, ['dim', 'ink', 'dim']), ...stateTrack(61, 40, ['ink', 'dim', 'dim'])],
+  // each track cluster's state switches: the left switches mostly one way, the right the other
+  clusterTransitions: () => [group(24, 30, 21, 22), group(72, 30, 21, 22),
+    ...stateGraph(24, 'acc thick', 'dim'), ...stateGraph(72, 'dim', 'acc thick')],
   // a plugin plot that names no sketch: deliberately plain, not a blank card
   generic: () => [path('dim', 'M6 6 L6 54 L90 54'), path('dim dash', 'M10 46 L86 14'),
     ...dots([[20, 40], [34, 34], [48, 30], [62, 24], [76, 20]], 2.6, 'acc fill')],

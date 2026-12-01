@@ -10,7 +10,7 @@
  */
 
 import type { CardFamily, CardFamilyContext } from './cardsPanel'
-import { shortTrackMeasure } from '../../utils/measureGroups'
+import { cardStatLabel } from '../../utils/measureGroups'
 
 // Motif / HMM request shape for "show another example": `seeds: {cardPath: n}` (only non-zero
 // entries; cell cards carry theirs per pop instead). Absent = every card on its medoid.
@@ -39,7 +39,7 @@ export const cellFamily: CardFamily = {
   emptyNoRoot: 'Select an image.',
   emptyNoSuffix: 'No clustering run in context.',
   emptyNoShownPops: 'Tick one or more track clusters in the panel on the right.',
-  footerStatLabel: shortTrackMeasure,
+  footerStatLabel: cardStatLabel,
   reshuffle: true,
 }
 
@@ -48,8 +48,8 @@ export const cellFamily: CardFamily = {
 // values, not populations). The panel exposes a segmentation picker whose options come back in
 // `CardsResponse.availableValueNames`; the picked name is forwarded here as `ctx.valueName`, so a
 // user with multiple motif-having segmentations (B, T on a co-imaged spleen) can switch.
-// Footer stats: motif.speed / motif.angle medians + `motif.distance`. Label transform strips the
-// `live.cell.` prefix so a compact footer row reads "speed" / "angle".
+// Footer stats: `live.cell.speed` / `live.cell.angle` medians + `motif.distance`, labelled by
+// `cardStatLabel` (a cell measure in words: "Speed" / "Angle").
 export const motifFamily: CardFamily = {
   id: 'motif',
   title: 'Motif cards',
@@ -65,7 +65,7 @@ export const motifFamily: CardFamily = {
     padPx: ctx.padPx,
   }),
   emptyNoRoot: 'Select an image.',
-  footerStatLabel: name => name.replace(/^live\.cell\./, ''),
+  footerStatLabel: cardStatLabel,
   reshuffle: true,
 }
 
@@ -91,7 +91,7 @@ export const hmmStateFamily: CardFamily = {
   emptyNoRoot: 'Select an image.',
   // Strip the well-known prefix so a compact footer row reads "speed" / "angle" — mirroring the
   // motif family's transform.
-  footerStatLabel: name => name.replace(/^live\.cell\./, ''),
+  footerStatLabel: cardStatLabel,
   reshuffle: true,
 }
 
