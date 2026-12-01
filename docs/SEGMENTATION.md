@@ -215,7 +215,7 @@ Further algorithms subclass `SegmentationUtils` and implement `predict_slice`.
 
 Swapping the algorithm is a Python concern (one subclass, one `predict_slice`), but a new backend also
 needs a Julia task handler, and most of what that handler does with its *output* is not specific to any
-algorithm. Those pieces live in `app/src/segmentation.jl` so a second backend adds a `_run_task` and
+algorithm. Those pieces live in `app/src/segmentation.jl` (and its QC tail in `app/src/qc/segment.jl`, with the rest of the QC layer) so a second backend adds a `_run_task` and
 its own param translation, and nothing else:
 
 | Helper | What it owns |
@@ -223,9 +223,9 @@ its own param translation, and nothing else:
 | `segment_label_files(vn, models)` | the output filename convention — mirrors `_store_path` in `segmentation_utils.py` |
 | `register_label_files!(img, vn, files)` | recording the finished set in `ccid.json` `labels` |
 | `segment_live_outputs(params)` | the live-preview declaration (below) |
-| `segment_qc_findings(counts)` | per-type counts → advisory QC findings |
-| `seg_object_qc_findings(stats; diameter_um)` | object sizes + per-frame counts → the `seg.*` findings (*QC findings* below) |
-| `bank_segment_qc!(img, fun, vn, qc_out_path; …)` | the shared QC tail every segmenter calls: read the runner's file, bank, log |
+| `segment_qc_findings(counts)` | per-type counts → advisory QC findings (`app/src/qc/segment.jl`) |
+| `seg_object_qc_findings(stats; diameter_um)` | object sizes + per-frame counts → the `seg.*` findings (*QC findings* below; `qc/segment.jl`) |
+| `bank_segment_qc!(img, fun, vn, qc_out_path; …)` | the shared QC tail every segmenter calls: read the runner's file, bank, log (`qc/segment.jl`) |
 
 What stays in the task's own `.jl`: resolving the input image, translating params for the backend, and
 any model/checkpoint lookup (for cellpose: `BUILTIN_CELLPOSE_MODELS` + `cellpose_model_path`).
@@ -1499,7 +1499,7 @@ evidence and dead ends: [`docs/todo/SEGMENTATION_OPEN_PROBLEM.md`](todo/SEGMENTA
 
 ## QC findings
 
-Cellpose and coastal bank `qc/segment.<backend>/<vn>.json` through `bank_segment_qc!` (`segmentation.jl`):
+Cellpose and coastal bank `qc/segment.<backend>/<vn>.json` through `bank_segment_qc!` (`qc/segment.jl`):
 the per-type count as `metrics.nCells`/`byType`, a `warn` `segment.no_cells` when the base count is 0,
 and three `info` **`seg.*`** findings that point back a step
 ([`TASK_DISCOVERY_PLAN.md`](todo/TASK_DISCOVERY_PLAN.md) P4). They show wherever QC shows — the image's

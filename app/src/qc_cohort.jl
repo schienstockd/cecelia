@@ -202,10 +202,17 @@ names. Empty for a task with its own metrics, a non-composite or an unknown name
 """
 function cohort_parts(fun_name::AbstractString)::Vector{String}
     haskey(COHORT_METRICS, fun_name) && return String[]
-    task = try _task_from_fun_name(fun_name) catch; nothing end
-    task === nothing && return String[]
-    filter(s -> haskey(COHORT_METRICS, s), _composite_step_names(task))
+    filter(s -> haskey(COHORT_METRICS, s), get(COHORT_COMPOSITE_STEPS, String(fun_name), String[]))
 end
+
+# Composite fun → its declared step names. Filled from above, like `COHORT_METRICS`: the task framework
+# records a composite's steps when it registers it (`_register_cohort_composite!`, task/registry.jl), so
+# `cohort_parts` answers without reaching up into the task layer to resolve the name.
+const COHORT_COMPOSITE_STEPS = Dict{String,Vector{String}}()
+
+register_cohort_composite!(fun_name::AbstractString, steps::AbstractVector) =
+    (COHORT_COMPOSITE_STEPS[String(fun_name)] = String[String(s) for s in steps])
+unregister_cohort_composite!(fun_name::AbstractString) = (delete!(COHORT_COMPOSITE_STEPS, String(fun_name)); nothing)
 
 # The no-metrics message, naming a composite's steps when it has them (the route's 400 and the
 # Julia API's error say the same thing).

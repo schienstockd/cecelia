@@ -229,14 +229,14 @@ for each task**, mirroring the old R `moduleFunParams`. Stored on both the **ima
 (the shared last-used default), **at dispatch, whatever the run's outcome** — so after a failed run
 the form comes back with what was tried. It is a **form default, not a record** of what produced an
 output: the record is `runlog.json`'s latest `done` run for that output
-(`run_log_params_for_output`, `app/src/run_log.jl`). A reader that reports what produced a result
+(`run_log_params_for_output`, `app/src/run_params_lookup.jl`). A reader that reports what produced a result
 (the claim checks' S0 params) reads the run log first and labels a funParams fallback as
 "last requested, outcome not recorded" (`claim.params_outcome_unrecorded`, naming the images), and
 never compares such an image with one read from the run log — different shapes, so a gap, not a
 difference. The module-page form
 populates from image → set → task-defaults (see `docs/MODULES.md` → *Remembering task params*).
 Written via the dir-based `write_module_fun_params!(ccid_dir, fun, params)` / read via
-`read_module_fun_params(ccid_dir, fun)` (`app/src/model/image.jl`) — a targeted `ccid.json`
+`read_module_fun_params(ccid_dir, fun)` (writer in `app/src/model/image.jl`, readers in `app/src/run_params_lookup.jl`) — a targeted `ccid.json`
 read-modify-write (same idiom a task uses to register its output `filepath`), **dir-based** so
 remembering a param blob on the set never has to load all its images. `CciaSet.meta` carries the
 same `funParams` key.
@@ -266,7 +266,7 @@ the form restored nothing — the feature was live and did nothing, and nobody r
 segmentations to seed it. `runlog.json` has always recorded each run's params, and a run's output
 name is recoverable from them (`task_params_name`: the spec's `namespace`, or the input a tracking
 run writes into — see `docs/MODULES.md` → *Remembered PER OUTPUT NAME, too*), so
-`run_log_params_for_output(ccid_dir, fun, value_name)` (`app/src/run_log.jl`) answers for the
+`run_log_params_for_output(ccid_dir, fun, value_name)` (`app/src/run_params_lookup.jl`) answers for the
 history. This key stays because it is the exact answer and is the only one the **set** dir has (a set
 keeps no run log) — an index over the log, not a second copy of the truth.
 
