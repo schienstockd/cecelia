@@ -489,6 +489,28 @@ classDiagram
 
 </details>
 
+## `CpuBudgetSource`
+
+Defined in `app/src/run_usage.jl:124` · 1 subtypes · 0 required, 1 with a default
+
+**To add a subtype** — implement the required and expected functions; override an optional one only to change its default.
+
+| Function | Kind | Implemented by |
+|---|---|---|
+| `cpu_budget` | optional | LocalCpuPool |
+
+```mermaid
+classDiagram
+  class CpuBudgetSource {
+    <<abstract>>
+    +cpu_budget()
+  }
+  class LocalCpuPool {
+    +cpu_budget()
+  }
+  CpuBudgetSource <|-- LocalCpuPool
+```
+
 ## `PyDispatch`
 
 Defined in `app/src/py_runner.jl:195` · 1 subtypes · 16 required, 1 with a default

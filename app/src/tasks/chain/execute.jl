@@ -713,9 +713,12 @@ function _run_incremental_node!(run::ChainRun, node::ChainNode,
             # invokelatest: a plugin task reloaded while this watcher runs lives in a newer world
             p = Base.invokelatest(resolve_run_params, task_struct, run_params, imgs_snap)
             Base.invokelatest(validate_params, task_struct, p)
-            Base.invokelatest(_run_task, task_struct, imgs_snap, p;
-                      on_log     = line -> Base.invokelatest(on_log, "[incr/$(node.id)] $line"),
-                      on_process = _ -> nothing)
+            # bypasses the scheduler, so it takes no pool slot; the budget binds as a job's would
+            with_run_cpu_budget(; holds_slot = false) do
+                Base.invokelatest(_run_task, task_struct, imgs_snap, p;
+                          on_log     = line -> Base.invokelatest(on_log, "[incr/$(node.id)] $line"),
+                          on_process = _ -> nothing)
+            end
         catch e
             @warn "Incremental plot task error" node=node.id exception=e
             nothing

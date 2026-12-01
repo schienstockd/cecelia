@@ -57,7 +57,10 @@ function run_task_logged!(task, img::CciaImage, fun_name::AbstractString, value_
     open_run_log!(img, fun_name, value_name, params; task_id = tid, by, caller,
                   inputs = pv.inputs, replaces = pv.replaces, gates = pv.gates, source = src)
     res = try
-        _run_task(task, img, params; on_log, on_progress, on_process)
+        # takes no pool slot; the budget an outer run bound stands (run_usage.jl)
+        with_run_cpu_budget(; holds_slot = false) do
+            _run_task(task, img, params; on_log, on_progress, on_process)
+        end
     catch
         close_run_log!(img, tid, "failed"); rethrow()
     end

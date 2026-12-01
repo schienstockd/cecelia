@@ -118,15 +118,17 @@ function pool_status()
     [(; p.name, p.limit, p.running, queued=get(queued, p.name, 0)) for p in pools]
 end
 
-# The `RUN_CPU_BUDGET` (run_usage.jl) a job runs under: the cpu pool's headroom, counting the job's own
-# slot back in (it is already claimed when `_execute_job!` binds this). 1 when the pool cannot be read.
-function _pool_cpu_budget()::@NamedTuple{cpus::Int, dedicated::Bool}
+# The `RUN_CPU_BUDGET` (run_usage.jl) a local run runs under: the cpu pool's headroom. A scheduled job
+# counts its own slot back in (it is already claimed when `_execute_job!` binds this); a run that took
+# no slot (an incremental node, `run_task_logged!`) gets what is free. 1 when the pool cannot be read.
+function _pool_cpu_budget(; holds_slot::Bool = true)::@NamedTuple{cpus::Int, dedicated::Bool}
     cpus = try
         cpu = filter(x -> x.name == "cpu", pool_status())
-        isempty(cpu) ? 1 : max(1, cpu[1].limit - cpu[1].running + 1)
+        isempty(cpu) ? 1 : max(1, cpu[1].limit - cpu[1].running + holds_slot)
     catch; 1 end
     (; cpus, dedicated = false)
 end
+cpu_budget(src::LocalCpuPool) = _pool_cpu_budget(; src.holds_slot)
 
 function cancel_chain_run!(run_id::String)
     # 1) Flag the run so the executor skips not-yet-started nodes (checked between nodes).
