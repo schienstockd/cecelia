@@ -144,3 +144,57 @@ end
     one = spec(); Cecelia.scale_spec_defaults!(one, 1.0)
     @test one["params"][2]["default"]["0"]["cellDiameter"] == dia.value
 end
+
+@testset "a composite's steps get their µm defaults at the image's scale" begin
+    # its own spec declares no params and its steps run through `_run_task` directly: without this an
+    # omitted radius ran at the step handler's ×1 default on SIM data
+    bt = Cecelia._task_from_fun_name("tracking.bayesian_track_measures")
+    sim = Cecelia.resolve_run_params(bt, Dict{String,Any}("valueName" => "default"), _um_img(0.041))
+    @test sim["maxSearchRadius"] == 2.0 && sim["distThresh"] == 1.0 && sim["lambdaLink"] == 0.5
+    @test !haskey(sim, "maxLost")   # only the µm ones: any other key stays the step handler's
+    twoP = Cecelia.resolve_run_params(bt, Dict{String,Any}("valueName" => "default"), _um_img(0.33))
+    @test twoP["maxSearchRadius"] == 20
+    @test Cecelia.resolve_run_params(bt, Dict{String,Any}("maxSearchRadius" => 9), _um_img(0.041))["maxSearchRadius"] == 9
+    # a step's group: a stored cellpose entry without a diameter, and no models at all
+    cm = Cecelia._task_from_fun_name("segment.cellposeMeasure")
+    p = Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("model" => "cyto3")))
+    @test Cecelia.resolve_run_params(cm, p, _um_img(0.041))["models"]["0"]["cellDiameter"] == 1.0
+    @test Cecelia.resolve_run_params(cm, Dict{String,Any}(), _um_img(0.041))["models"]["0"]["cellDiameter"] == 1.0
+    # the chain record still leaves them to each image's run
+    @test !haskey(Cecelia.resolve_params_unscoped(bt, Dict{String,Any}(); um_scale = nothing), "maxSearchRadius")
+end
+
+@testset "a chain saved before µm defaults scaled runs its omitted µm values at ×1" begin
+    # the whiteboard stored every top-level default (maxSearchRadius 20) and left section params out
+    # (distThresh, lambdaLink): scaling only those would pair a ×1 radius with a ×0.1 threshold
+    node(fn, params) = Dict{String,Any}("id" => "n1", "fn" => fn, "scope" => "image", "params" => params,
+                                        "barrier_policy" => "all", "resource_pool" => "")
+    doc(fn, params; stamp = nothing) = begin
+        d = Dict{String,Any}("name" => "c", "nodes" => [node(fn, params)], "edges" => [], "startTargets" => ["n1"])
+        stamp === nothing || (d["umScaled"] = stamp)
+        d
+    end
+    sim = _um_img(0.041)
+    resolved(t) = (n = only(t.nodes); Cecelia.resolve_run_params(Cecelia._task_from_fun_name(n.fn), n.params, sim))
+    stored = Dict{String,Any}("valueName" => "default", "maxSearchRadius" => 20,
+                              "advanced" => Dict{String,Any}("lambdaLink" => 7))
+    for fn in ("tracking.bayesian_tracking", "tracking.bayesian_track_measures")
+        legacy = resolved(chain_template_from_raw(doc(fn, stored)))
+        @test legacy["maxSearchRadius"] == 20 && legacy["distThresh"] == 10 && legacy["lambdaDist"] == 5
+        @test legacy["lambdaLink"] == 7   # a value nested in its section is the user's, not refilled
+        new = resolved(chain_template_from_raw(doc(fn, stored; stamp = true)))
+        @test new["maxSearchRadius"] == 20 && new["distThresh"] == 1.0 && new["lambdaDist"] == 0.5
+        @test new["lambdaLink"] == 7
+    end
+    # a legacy cellpose entry keeps its ×1 diameter
+    seg = Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("model" => "cyto3")))
+    @test resolved(chain_template_from_raw(doc("segment.cellpose", seg)))["models"]["0"]["cellDiameter"] == 10
+    @test resolved(chain_template_from_raw(doc("segment.cellpose", seg; stamp = true)))["models"]["0"]["cellDiameter"] == 1.0
+    # the stamp is written, so a template read back (a saved file, the run cache) is read as written
+    t = chain_template_from_raw(doc("tracking.bayesian_tracking", Dict{String,Any}()); um_scaled = true)
+    back = chain_template_from_raw(JSON3.read(Cecelia._template_json(t)))
+    @test !haskey(only(back.nodes).params, "distThresh")
+    @test resolved(back)["distThresh"] == 1.0
+    # the stored params themselves are never mutated by the fill
+    @test !haskey(stored, "distThresh")
+end

@@ -326,7 +326,7 @@ function execute_chain(req::ChainRequest;
         req.target === TARGET_LOCAL || throw(ArgumentError("Chains run on this computer, not the cluster"))
         proj = load_project(req.project_uid)
         if isempty(req.run_id)
-            inline = isempty(req.template) ? nothing : chain_template_from_raw(req.template; name = req.chain_name)
+            inline = isempty(req.template) ? nothing : chain_template_from_raw(req.template; name = req.chain_name, um_scaled = true)   # built now, never legacy
             run_chain(proj, req.image_uids; chain = isnothing(inline) ? req.chain_name : "", template = inline,
                       by = _request_by(req), caller = req.caller,
                       from_run = isempty(req.from_run) ? nothing : req.from_run,

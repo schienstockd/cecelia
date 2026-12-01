@@ -1432,8 +1432,15 @@ all of them, else `vn`; none without pops. The dots' colour-by scale pools over 
 mask's (`mask_id_colours`'s `scale_vns`), so a value is one colour on dot and mask, as in the viewer.
 """
 dot_segmentations(img, plan, vn::AbstractString, show_pops::Bool) =
-    !show_pops ? String[] : plan.pop_all_segs ? String.(collect(_overlay_segmentations(img))) :
+    dot_segmentations(img, Bool(plan.pop_all_segs), vn, show_pops)
+dot_segmentations(img, pop_all_segs::Bool, vn::AbstractString, show_pops::Bool) =
+    !show_pops ? String[] : pop_all_segs ? String.(collect(_overlay_segmentations(img))) :
     (isempty(vn) ? String[] : [String(vn)])
+
+# The segmentations a colour-by scale pools over for a population drawn from `vn`: the dots'
+# (`dot_segmentations`) plus `vn`'s own — shared by the mask (`mask_id_colours`) and the movie legend.
+pooled_scale_segmentations(dot_vns, vn::AbstractString)::Vector{String} =
+    unique(filter(!isempty, vcat(String.(dot_vns), [String(vn)])))
 
 """
     mask_id_colours(img; value_name, pop_type, pop_types = nothing, pops_filter = nothing,
@@ -1513,7 +1520,7 @@ function mask_id_colours(img; value_name::AbstractString, pop_type::PopTypeArg,
         end
         if df !== nothing
             cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb;
-                                     scale = _cb_scale(img, pooled ? unique(vcat(String.(scale_vns), [vn])) : [vn],
+                                     scale = _cb_scale(img, pooled ? pooled_scale_segmentations(scale_vns, vn) : [vn],
                                                        cb_col))
             if cb_resolve !== nothing
                 # "no data" until a value says otherwise: the complement, a pop cell with no value
