@@ -116,6 +116,13 @@ describe('plotStatsToCsv — between-group hypothesis test sidecar', () => {
     expect(one.some(l => l.includes('within each population'))).toBe(false)
   })
 
+  it('a sliced metric names the value it held — two exports at different bands are not the same test', () => {
+    const base = { chartType: 'boxplot' as const, measure: 'm', granularity: 'cell' as const, series: [], comparisons: twoGroupCmp }
+    expect(plotStatsToCsv({ ...base, compare: 'pops', at: '-15 to 0' }).split('\n')).toContain('# Held band: -15 to 0')
+    expect(plotStatsToCsv({ ...base, compare: 'slices', at: 'OTI' }).split('\n')).toContain('# Held population: OTI')
+    expect(plotStatsToCsv(base).includes('# Held')).toBe(false)
+  })
+
   it('emits nothing when the response carries no comparisons', () => {
     const r: PlotDataResponse = { chartType: 'boxplot', measure: 'live.cell.speed', granularity: 'cell', series: [] }
     expect(plotStatsToCsv(r)).toBe('')
