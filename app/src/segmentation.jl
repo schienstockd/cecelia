@@ -215,7 +215,9 @@ The cell diameter (µm) the size findings compare against: the `cellDiameter` of
 group(s). `nothing` when there is none to compare with — no base group, a diameter ≤ 0 (cellpose's
 own-estimate mode), or stacked base passes that disagree (a second pass with a smaller diameter is
 deliberately finding smaller things, so "smaller than the diameter" would be the design, not a fault).
-A group without the key reads 15, the runner's own default (`cellpose_utils.py`).
+A base group without the key gives `nothing` too: `resolve_run_params` fills it at the image's µm
+scale before a run, and the runner refuses a group without one (`cellpose_utils.py`), so there is no
+default to guess here.
 """
 function seg_given_diameter(models)::Union{Nothing,Float64}
     models isa AbstractDict || return nothing
@@ -223,7 +225,9 @@ function seg_given_diameter(models)::Union{Nothing,Float64}
     for (_, m) in models
         m isa AbstractDict || continue
         String(get(m, "matchAs", "base")) == "base" || continue
-        push!(ds, Float64(get(m, "cellDiameter", 15)))
+        d = get(m, "cellDiameter", nothing)
+        d isa Real || return nothing
+        push!(ds, Float64(d))
     end
     (isempty(ds) || length(unique(ds)) > 1 || ds[1] <= 0) && return nothing
     ds[1]
