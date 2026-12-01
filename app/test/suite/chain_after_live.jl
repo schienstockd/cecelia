@@ -42,11 +42,31 @@ function _al_start_live(proj, uid; wait_ms)
     id, t
 end
 
-# The run started on a thread, found by its record on disk.
+# The run started on a thread, found by its record on disk. The record is `run.json`, not the run's
+# directory: `_save_run!` makes the directory first and writes run.json into it after, so a run whose
+# directory is listed can still be "Chain run not found" (seen on a slow macOS runner).
 function _al_run_id(proj)
     d = Cecelia._runs_dir(proj)
-    _al_wait(() -> isdir(d) && length(readdir(d)) == 1) || error("no chain run appeared")
+    _al_wait(() -> isdir(d) && length(readdir(d)) == 1 && isfile(joinpath(d, only(readdir(d)), "run.json"))) ||
+        error("no chain run appeared")
     only(readdir(d))
+end
+
+@testset "Queue after — the test finds a run by its record, not by its directory" begin
+    # The window `_save_run!` leaves between mkpath and run.json, held open: the run must not be handed
+    # out until it loads.
+    proj, (a,) = _al_project(1)
+    tpl    = _al_template()
+    states = Dict(a => Dict(n.id => Cecelia.ImageNodeState() for n in tpl.nodes))
+    run    = Cecelia.ChainRun("rid", tpl.name, proj.uid, [a], tpl, Cecelia._cache_template!(proj, tpl),
+                              states, time(), "", "", joinpath(Cecelia._runs_dir(proj), "rid"),
+                              ReentrantLock(), Dict{String,Channel{Nothing}}(), Dict{String,Channel{Nothing}}())
+    mkpath(run._dir)                                    # `_save_run!`'s first step…
+    writer = Threads.@spawn (sleep(0.5); Cecelia._save_run!(run))   # …and its second, late
+    rid = _al_run_id(proj)
+    @test load_chain_run(proj, rid).id == run.id
+    fetch(writer)
+    rm(proj.root; recursive = true)
 end
 
 @testset "Queue after — template field round-trips, and only when set" begin
