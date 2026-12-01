@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import pathlib
+import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -124,7 +127,7 @@ class FunctionsAndRangesTest(unittest.TestCase):
             cache = root / "cache"
             key = mc.file_key("app/src/a.jl", {2}, [test], 20)
             mc.cache_put(cache, key, {"file": "app/src/a.jl", "results": ["killed"]})
-            with mock.patch.object(mc.subprocess, "run", side_effect=AssertionError("mutated")):
+            with mock.patch.object(mc, "run_tree", side_effect=AssertionError("mutated")):
                 row = mc.run_julia("app/src/a.jl", {2}, set(), root, 120, 20, cache=cache)
             self.assertEqual(row, {"file": "app/src/a.jl", "results": ["killed"], "cached": True})
             test.write_text("@test f(1) == 2\n@test f(2) == 3\n", encoding="utf-8")   # a test added: a miss
@@ -145,10 +148,10 @@ class FunctionsAndRangesTest(unittest.TestCase):
                     return mock.Mock(stdout="".join(f"{i}\t2\t+\t+\t-\n" for i in (1, 2, 3)), stderr="")
                 pathlib.Path(cmd[4]).write_text("0\t0\t\t\t\tsurvived\n1\t2\tf\t+\t-\tkilled\n", encoding="utf-8")
                 return mock.Mock(stdout="", stderr="")
-            with mock.patch.object(mc.subprocess, "run", side_effect=julia):
+            with mock.patch.object(mc, "run_tree", side_effect=julia):
                 row = mc.run_julia("app/src/a.jl", {2}, set(), root, 120, 20, cache=cache)
             self.assertEqual(row["partial"], "1 of 3 mutants run before the time budget")
-            with mock.patch.object(mc.subprocess, "run", side_effect=AssertionError("mutated again")):
+            with mock.patch.object(mc, "run_tree", side_effect=AssertionError("mutated again")):
                 again = mc.run_julia("app/src/a.jl", {2}, set(), root, 120, 20, cache=cache)
             self.assertTrue(again["cached"])
             self.assertEqual(again["partial"], row["partial"])
@@ -161,6 +164,35 @@ class FunctionsAndRangesTest(unittest.TestCase):
                          {"python/cecelia/x.py": {3, 4, 5, 9}, "app/src/a.jl": {2}})
         with self.assertRaises(ValueError):
             mc.at_lines(["python/cecelia/x.py"])
+
+
+class HardStopTest(unittest.TestCase):
+    def test_a_file_killed_past_budget_and_grace_is_a_timed_out_row_and_the_rest_still_runs(self):
+        changed = {"app/src/a.jl": {1}, "app/src/b.jl": {2}}   # Julia: mutmut is skipped on Windows
+        stops = []
+
+        def jl(rel, *a):
+            stops.append(a[-1])
+            if rel.endswith("a.jl"):
+                raise subprocess.TimeoutExpired(["julia"], 1)
+            return {"file": rel, "lines": 1, "results": ["killed"]}
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(mc, "changed_lines", return_value=changed), \
+                mock.patch.object(mc, "repo_result_paths", return_value=["app/src/*"]), \
+                mock.patch.object(mc, "unstaged_files", return_value=set()), \
+                mock.patch.object(mc, "exit_on_sigterm"), \
+                mock.patch.object(mc, "run_julia", side_effect=jl), \
+                mock.patch.dict(os.environ, {"PIXI_PROJECT_ROOT": d}), \
+                mock.patch("sys.argv", ["mutate_changed.py", "--staged", "--budget", "100", "--grace", "20",
+                                        "--json", f"{d}/rows.json", "--out", d]), \
+                mock.patch("builtins.print"):
+            t0 = time.time()
+            mc.main()
+            rows = json.loads(pathlib.Path(d, "rows.json").read_text(encoding="utf-8"))["files"]
+        self.assertEqual(rows[0]["note"], f"timed out after {rows[0]['secs']} s")
+        self.assertEqual(rows[1]["results"], ["killed"])
+        self.assertEqual(len(set(stops)), 1)   # one hard stop for the run: --budget + --grace from its start
+        self.assertAlmostEqual(stops[0] - t0, 120, delta=5)
 
 
 if __name__ == "__main__":

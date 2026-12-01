@@ -7,7 +7,9 @@ import importlib.util
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -298,6 +300,76 @@ class RunCheckTest(unittest.TestCase):
             raise RuntimeError("julia missing")
         body = self.run_check(_SRC + _PY_TEST, on_base=boom, mutate=lambda root: {"files": []})
         self.assertIn("test value check error** — on base: RuntimeError: julia missing", body)
+
+
+class MutationTimeoutTest(unittest.TestCase):
+    """The mutation step is killed at its cap with everything it started. mutmut's workers and the
+    test runner it starts outlive a killed parent and hold its output pipe: `subprocess.run(timeout=)`
+    killed the parent only, then waited on that pipe until they ended, so the recital hung."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = pathlib.Path(d.name)
+        self.pid = self.tmp / "grandchild.pid"
+        env = mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(self.tmp / "events.jsonl")})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def fake(self, nested: bool) -> pathlib.Path:
+        """A stand-in for `mutate_changed.py`: starts a grandchild that inherits stdout and sleeps a
+        minute (writing its pid), then sleeps itself. `nested`: the grandchild starts in its own session
+        through `run_tree`, as mutate_changed.py starts mutmut, so only a forwarded kill reaches it."""
+        sleeper = f"import os, time; open({str(self.pid)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+        start = ("from cecelia.effectiveness.proc_tree import exit_on_sigterm, run_tree\n"
+                 "exit_on_sigterm()\n"
+                 f"run_tree([sys.executable, '-c', {sleeper!r}], timeout=None)\n") if nested else (
+                 f"subprocess.Popen([sys.executable, '-c', {sleeper!r}])\ntime.sleep(60)\n")
+        f = self.tmp / "fake_mutate.py"
+        f.write_text("import subprocess, sys, time\n" + start, encoding="utf-8")
+        return f
+
+    def assert_killed_within(self, fake: pathlib.Path, cap: float, *, given: bool):
+        """`given`: the cap is passed (the weekly judge); else it is the default (recital's call)."""
+        t0, err = time.monotonic(), None
+        try:
+            with mock.patch.object(tv, "CAP_S", cap, create=True):
+                tv.run_mutate_changed(self.tmp, ["--staged"], python=(sys.executable, str(fake)),
+                                      **({"timeout": cap} if given else {}))
+        except Exception as e:
+            err = e
+        self.assertLess(time.monotonic() - t0, cap + 15)
+        if os.name == "posix":   # Windows: `taskkill /T` walks the tree; the time bound above is the check
+            pid = int(self.pid.read_text(encoding="utf-8"))
+            for _ in range(50):   # reparented to init, which reaps it a moment after the kill
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.1)
+            else:
+                os.kill(pid, 9)
+                self.fail(f"grandchild {pid} outlived the cap")
+        self.assertEqual(type(err).__name__, "MutationTimeout")
+        self.assertEqual(err.secs, cap)
+
+    def test_recitals_call_is_capped_and_a_grandchild_holding_stdout_dies_with_it(self):
+        self.assert_killed_within(self.fake(nested=False), 3.0, given=False)
+
+    def test_a_given_cap_kills_the_grandchild_too(self):
+        self.assert_killed_within(self.fake(nested=False), 3.0, given=True)
+
+    @unittest.skipUnless(os.name == "posix", "sessions are POSIX; Windows kills the tree by parent pid")
+    def test_a_grandchild_in_its_own_session_is_killed_through_its_parent(self):
+        self.assert_killed_within(self.fake(nested=True), 3.0, given=True)
+
+    def test_the_recital_says_the_step_timed_out(self):
+        def slow(root):
+            raise tv.MutationTimeout(722.0)
+        body = tv.run_test_value_check(_SRC, root=_REPO, on_base=lambda *a: self.fail("on_base ran"), mutate=slow,
+                                       staged=lambda p: "", result_globs=_GLOBS, branch="b", commit="c")
+        self.assertIn("_Mutation check: timed out after 722 s_", body)
+        self.assertNotIn("nothing flagged", body)
 
 
 class RecitalAndHookTest(unittest.TestCase):
