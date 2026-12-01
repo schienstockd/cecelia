@@ -168,20 +168,20 @@ class FunctionsAndRangesTest(unittest.TestCase):
 
 class HardStopTest(unittest.TestCase):
     def test_a_file_killed_past_budget_and_grace_is_a_timed_out_row_and_the_rest_still_runs(self):
-        changed = {"python/cecelia/utils/a.py": {1}, "python/cecelia/utils/b.py": {2}}
+        changed = {"app/src/a.jl": {1}, "app/src/b.jl": {2}}   # Julia: mutmut is skipped on Windows
         stops = []
 
-        def py(rel, *a):
+        def jl(rel, *a):
             stops.append(a[-1])
-            if rel.endswith("a.py"):
-                raise subprocess.TimeoutExpired(["mutmut"], 1)
+            if rel.endswith("a.jl"):
+                raise subprocess.TimeoutExpired(["julia"], 1)
             return {"file": rel, "lines": 1, "results": ["killed"]}
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(mc, "changed_lines", return_value=changed), \
-                mock.patch.object(mc, "repo_result_paths", return_value=["python/cecelia/utils/*"]), \
+                mock.patch.object(mc, "repo_result_paths", return_value=["app/src/*"]), \
                 mock.patch.object(mc, "unstaged_files", return_value=set()), \
                 mock.patch.object(mc, "exit_on_sigterm"), \
-                mock.patch.object(mc, "run_python", side_effect=py), \
+                mock.patch.object(mc, "run_julia", side_effect=jl), \
                 mock.patch.dict(os.environ, {"PIXI_PROJECT_ROOT": d}), \
                 mock.patch("sys.argv", ["mutate_changed.py", "--staged", "--budget", "100", "--grace", "20",
                                         "--json", f"{d}/rows.json", "--out", d]), \
