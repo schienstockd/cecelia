@@ -196,6 +196,8 @@ include(joinpath(@__DIR__, "suite", "observer_taskframes.jl"))
 # Four testsets: custom modules status/reload, plugin task options depend on the form,
 # plugin task gets a form and nav entry, observer status + feedback validation.
 include(joinpath(@__DIR__, "suite", "plugins_and_observer.jl"))
+include(joinpath(@__DIR__, "suite", "task_definitions_um.jl"))
+include(joinpath(@__DIR__, "suite", "um_composite_stamp.jl"))
 # ── Cohort + Analysis board API testsets ─────────────────────
 # Seven testsets covering /api/cohort/* and /api/analysis/*: cohort QC, cohort runs (per
 # clustering run selector), analysis lineage, analysis populations, analysis measures,
