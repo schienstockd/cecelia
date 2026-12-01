@@ -26,7 +26,7 @@ export const PLOT_SKETCH_KINDS = [
   'states', 'motif', 'movementPatterns', 'contacts', 'stateSignature', 'transitions', 'clusters', 'umap',
   'gate', 'image', 'tracksStar', 'trackLanes', 'trackCard', 'motifCard', 'statesCard', 'masks',
   'stateCount', 'trackCheck', 'planes', 'probability', 'curve', 'regions', 'popPositions',
-  'proximityBands', 'proximityWaves', 'proximityOrder', 'proximityImages', 'generic',
+  'proximityBands', 'proximityWaves', 'proximityOrder', 'proximityImages', 'edgeProfile', 'generic',
   'filmstrip', 'figure', 'clusterStates', 'clusterTransitions',
 ] as const
 export type PlotSketchKind = typeof PLOT_SKETCH_KINDS[number]
@@ -248,6 +248,10 @@ const ART: Record<PlotSketchKind, () => SketchShape[]> = {
     dot(26, 18, 4, 'acc fill'), dot(50, 26, 4, 'ink fill'), dot(74, 34, 4, 'dim fill')],
   // proximity across images: the same structure in two images, cells crowding its band in one only
   proximityImages: () => twoImages(proximityImage(2, 5, []), proximityImage(50, 1, [[7, 11], [41, 49]])),
+  // measure along the edge: the edge upright, its inside shaded, a measure falling off across it
+  edgeProfile: () => [{ el: 'rect', x: 6, y: 8, w: 42, h: 42, cls: 'fill-acc' },
+    path('dim', 'M6 50 L90 50'), path('ink dash', 'M48 6 L48 54'),
+    path('acc thick', 'M8 16 C30 16 40 20 48 30 C56 40 66 44 88 44')],
   // the image as a row of frames, the cell moving through them
   filmstrip: () => [3, 26, 49, 72].flatMap((fx, i) => [frame(fx, 12, 21, 32),
     ...placed([path('acc fill-acc', BLOB)], fx - 6 + i * 1.2, 16 - i * 2.5, 0.32)]),

@@ -57,7 +57,7 @@ neither a kind nor a card has a hover tip — a tip there covered the cards the 
 beside the column, grouped by kind, and the hovered card's kind lights up in the column; a host offering one kind only has no column.
 
 The card sketches come from `plots/plotSketchArt.ts`: a few shared subjects (cell, track, population
-in an image, contact, spread, proximity (bands, waves, order, × 2 images), states, motif, movement patterns, clusters, gate, image) plus a modifier
+in an image, contact, spread, proximity (bands, waves, order, × 2 images, edge profile), states, motif, movement patterns, clusters, gate, image) plus a modifier
 (× 2 images, × frames, × clusters, → card), so a new plot is usually a reuse of a subject rather than a new
 drawing — but never a reuse of another plot's whole sketch: two cards that draw the same thing can't be
 told apart, so `plotPicker.test.ts` fails when two built-in plots (specs, views, cluster panels) draw
