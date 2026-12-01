@@ -43,3 +43,11 @@ describe('seriesAreGrouped', () => {
     expect(seriesAreGrouped(undefined)).toBe(false)
   })
 })
+
+describe('plotAxisSuffix — sliced metrics', () => {
+  it('a held band or population names the file, after the sub-axis', () => {
+    expect(plotAxisSuffix('enrichment', '', true, '-15 to 0')).toBe('enrichment_at_-15 to 0')
+    expect(plotAxisSuffix('enrichment', 'treatment', true, 'OTI')).toBe('enrichment_by_treatment_at_OTI')
+    expect(plotAxisSuffix('enrichment', '', true, '')).toBe('enrichment')
+  })
+})

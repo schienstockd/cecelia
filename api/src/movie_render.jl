@@ -740,9 +740,20 @@ function _resolve_keyframe_overlay_builders(img, overlays_config; frame = nothin
                    # the per-id palette, as the viewer's mask
                    colour_by = _ov_bool(overlays_config, "maskColourBy", true) ? colour_by : nothing,
                    colour_overrides = colour_overrides,
+                   scale_vns = dot_segmentations(img, plan, vn, show_pops),
                    files_hidden = get(mask_files_hidden(get(overlays_config, "maskFilesHidden", nothing)),
                                       mask_vn, String[]))
     (per_t3d, mask)
+end
+
+# The zoom at which an image `ex_um` × `ey_um` fills a `cw` × `ch` output face-on, measured against
+# `captured_h` as every 3D zoom is (`wgpu_host.view_camera`: `captured_h / zoom` L0 rows fill the
+# height). `fitCamera` in `utils/volumeViewer.ts` under orthographic — half-height
+# `max(ey/2, ex/2/aspect)`, 2% breathing room; pinned for both by `shaders/golden.json` → `fitCamera`.
+function _fit_zoom_3d(ex_um::Real, ey_um::Real, um_y::Real, cw::Real, ch::Real, captured_h::Real = ch)
+    (ex_um > 0 && ey_um > 0 && um_y > 0 && cw > 0 && ch > 0 && captured_h > 0) || return 1.0
+    half_h = max(ey_um / 2, ex_um / 2 / (cw / ch))
+    Float64(captured_h) * um_y / (2 * half_h * 1.02)
 end
 
 # A 3D state's camera as the browser viewer stored it, for the movie host to apply exactly as the
@@ -927,6 +938,18 @@ function _view_state_render_params(zarr_path::AbstractString, states::AbstractVe
     snap_dim(k) = (v = _snapshot_canvas_dim(states[1], k); v === nothing ? nothing : round(Int, v))
     canvas3_h = something(canvas_h, is_3d ? nothing : snap_dim("height"), 512)
     canvas3_w = something(canvas_w, is_3d ? nothing : snap_dim("width"), 512)
+    # A 3D state with no zoom (a batch with no captured camera, a Record ticked to 3D from the 2D
+    # view) is fitted, as the viewer's reset is — not zoom 1, which is one canvas pixel per L0 pixel
+    # and showed only the middle of an image larger than the canvas.
+    if is_3d
+        pxsz = img === nothing ? Float64[] : first(img_physical_sizes(img))
+        um_x = length(pxsz) >= 3 && pxsz[3] > 0 ? Float64(pxsz[3]) : 1.0
+        um_y = length(pxsz) >= 2 && pxsz[2] > 0 ? Float64(pxsz[2]) : um_x
+        args_per_frame = [a.ndisplay == 3 && a.zoom === nothing ?
+            merge(a, (; zoom = _fit_zoom_3d(native_w * um_x, native_h * um_y, um_y, canvas3_w, canvas3_h,
+                                            something(_snapshot_canvas_h(states[i]), Float64(canvas3_h))))) : a
+            for (i, a) in enumerate(args_per_frame)]
+    end
 
     # Overlays — one build per animation (not per frame): the per-t closure the states read with
     # each frame's t, and the mask (only when asked for AND it fits this image version).

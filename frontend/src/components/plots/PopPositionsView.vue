@@ -21,7 +21,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import { usePopFamily } from '../../composables/usePopFamily'
 import { useProjectStore } from '../../stores/project'
-import { getBuffer, getJson, tryApi } from '../../utils/api'
+import { getBuffer, getJson, queryList, tryApi } from '../../utils/api'
 import GateScatterCell from './GateScatterCell.vue'
 import PopFamilySelect from './PopFamilySelect.vue'
 import PlotSpinner from './PlotSpinner.vue'
@@ -133,7 +133,7 @@ async function fetchTiles(isCurrent: () => boolean) {
     const out: Tile[] = []
     for (const uid of uids.value) {
       const q = new URLSearchParams({ projectUid: props.projectUid, imageUid: uid, popType: family.value })
-      if (pops.value.length) q.set('pops', pops.value.map(p => p.token).join(','))
+      if (pops.value.length) q.set('pops', queryList(pops.value.map(p => p.token)))
       if (column.value) q.set('colourBy', column.value)
       const mr = await tryApi(getJson<Meta>(`/api/plots/pop-positions?${q}&meta=1`))
       if (!mr.ok) continue

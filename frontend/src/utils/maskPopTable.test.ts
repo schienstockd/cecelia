@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { effectiveMaskColour,
-  maskPopTable, trackclustMaskLayer, colourByMaskLayer, maskColourKeys, maskLayerShowsAny, isMaskColour, LABEL_TABLE_W, LABEL_TABLE_MAX_ROWS, MASK_PARENT_PALE, MASK_UNGATED_GREY,
+  maskPopTable, popsMaskLayer, trackclustMaskLayer, colourByMaskLayer, maskColourKeys, maskLayerShowsAny, isMaskColour, LABEL_TABLE_W, LABEL_TABLE_MAX_ROWS, MASK_PARENT_PALE, MASK_UNGATED_GREY,
   type LabelTable, type MaskPopLayer,
 } from './maskPopTable'
 import { NO_VALUE_HEX, colourByValue, type OverlayPayload } from './viewerOverlays'
@@ -196,6 +196,51 @@ describe('track clusters with a colour-by (`trackclustMaskLayer` + values) — c
   })
 })
 
+describe('populations with a colour-by (`popsMaskLayer` + values) — the pops select, the column shades', () => {
+  // *Colour: Populations* with a colour-by (a numeric measure) on: the dots took the column's gradient
+  // (`buildPointBufferLayers`: "colour-by wins over the population colour") while the mask kept the
+  // pop colours — a cluster pop's fill in its swatch, its parent pale. The mask now follows the dots.
+  const GREEN = '#94c56f', RED = '#ff0000'
+  const layer = (popType: string, pops: { path: string; colour: string; labels: number[] }[],
+                 values: (number | null)[] | null): OverlayPayload => ({
+    nCells: 4, nDropped: 0, axes: [], hasT: false, cells: { label: [1, 2, 3, 4] },
+    pops: pops.map(p => ({ ...p, name: p.path, show: true })), popType,
+    colourColumns: ['edge'], colourBy: values ? 'edge' : null, valueKind: 'numeric', valueRange: [0, 10],
+    values: values ?? undefined,
+  } as unknown as OverlayPayload)
+  const vals = [0, 10, 5, null]
+
+  it('a shown pop\'s cells take the colour its dots take; hidden / ungated / no value draw dim', () => {
+    const p = layer('clust', [{ path: '/Lymphoid', colour: GREEN, labels: [1, 2, 4] },
+                              { path: '/Stromal', colour: RED, labels: [3] }], vals)
+    const t = maskPopTable([popsMaskLayer(p, new Set(['/Stromal']), ['#ffffff'])])!
+    const dot = colourByValue(p)!   // the points' colour for a row (`buildPointBufferLayers`)
+    expect(colourOf(t, 1)).toEqual(dot(0).map(v => Math.round(v * 255)))
+    expect(colourOf(t, 2)).toEqual(dot(1).map(v => Math.round(v * 255)))
+    expect(colourOf(t, 1)).not.toEqual(rgb255(GREEN))
+    expect(colourOf(t, 3)).toEqual(rgb255(NO_VALUE_HEX))   // its pop is hidden: no dot, so dim
+    expect(colourOf(t, 4)).toEqual(rgb255(NO_VALUE_HEX))   // shown, but no value
+  })
+
+  it('two pop types on one mask: a cell shown in either is shaded (the movie\'s gated union)', () => {
+    const flow = layer('flow', [{ path: '/qc', colour: RED, labels: [1] }], vals)
+    const clust = layer('clust', [{ path: '/Lymphoid', colour: GREEN, labels: [2] }], vals)
+    const t = maskPopTable([popsMaskLayer(flow, undefined, ['#ffffff']), popsMaskLayer(clust, undefined, ['#ffffff'])])!
+    const dot = colourByValue(clust)!
+    expect(colourOf(t, 1)).toEqual(dot(0).map(v => Math.round(v * 255)))
+    expect(colourOf(t, 2)).toEqual(dot(1).map(v => Math.round(v * 255)))
+    expect(colourOf(t, 3)).toEqual(rgb255(NO_VALUE_HEX))
+  })
+
+  it('no colour-by (or no palette passed): the pop colours, parents pale, as before', () => {
+    const p = layer('clust', [{ path: '/Lymphoid', colour: GREEN, labels: [1] }], null)
+    expect(colourOf(maskPopTable([popsMaskLayer(p, undefined, ['#ffffff'])])!, 1)).toEqual(rgb255(GREEN))
+    const withVals = layer('clust', [{ path: '/Lymphoid', colour: GREEN, labels: [1] }], vals)
+    expect(colourOf(maskPopTable([popsMaskLayer(withVals)])!, 1)).toEqual(rgb255(GREEN))
+    expect(colourOf(maskPopTable([popsMaskLayer(withVals)])!, 2)).toEqual(rgb255(MASK_UNGATED_GREY))
+  })
+})
+
 describe('isMaskColour', () => {
   it('accepts the three sources and nothing else', () => {
     expect(['id', 'pops', 'trackclust'].every(isMaskColour)).toBe(true)
@@ -262,8 +307,8 @@ describe('the mask on Colour by (`colourByMaskLayer`) — every cell by the colu
     expect(maskColourKeys('trackclust', false, '')).toEqual({ maskAllCells: false, maskPopTypes: ['trackclust'], colourLabels: false })
     // track clusters with a colour-by: the clusters select, the column shades (`mask_id_colours`' gated)
     expect(maskColourKeys('trackclust', false, 'c')).toEqual({ maskAllCells: false, maskPopTypes: ['trackclust'], colourLabels: true })
-    // Populations keeps its population colours whatever the colour-by — only the points take it
-    expect(maskColourKeys('pops', true, 'c')).toEqual({ maskAllCells: false, maskPopTypes: [], colourLabels: false })
+    // Populations with a colour-by: the pops select, the column shades — the mask follows the points
+    expect(maskColourKeys('pops', true, 'c')).toEqual({ maskAllCells: false, maskPopTypes: [], colourLabels: true })
     expect(maskColourKeys('colourBy', false, 'c')).toEqual({ maskAllCells: true, maskPopTypes: [], colourLabels: true })
     expect(maskColourKeys('colourBy', false, '')).toEqual({ maskAllCells: true, maskPopTypes: [], colourLabels: false })
     expect(isMaskColour('colourBy')).toBe(true)

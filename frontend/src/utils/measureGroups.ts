@@ -18,7 +18,7 @@ import { isCentroidAxis } from './gatingAxes'
 import { popTypeInfo } from '../plots/popTypeRegistry'
 import { channelColumnName } from './channelNames'
 import { measurePickGroups, type SearchGroup } from './searchSelect'
-import { cellMeasureKind, cellMeasureLabel, rawNameTip } from './cellMeasureLabel'
+import { cellMeasureKind, cellMeasureLabel, parseCellMeasure, rawNameTip } from './cellMeasureLabel'
 
 /** One titled block of a picker: an `<optgroup>`, or a titled chip/checkbox list. */
 export interface MeasureGroup {
@@ -61,8 +61,14 @@ export const isAfColumn = (col: string): boolean => AF_COL.test(col)
 export const isTrackPopType = (popType?: string): boolean => popTypeInfo(popType)?.grain === 'track'
 
 /** A motility column without its `live.track.` family (`live.track.speed` → `speed`); other names pass
- *  through. Display-only — for a stat row, a card footer or an axis title, where the family is implied. */
+ *  through. Display-only; a stat row, card footer or axis title goes through `cardStatLabel`, which uses it. */
 export const shortTrackMeasure = (name: string): string => name.replace(/^live\.track\./, '')
+
+/** A behaviour card's stat name (footer row, stat box, cell-card detail): a per-cell measure in words
+ *  (`live.cell.speed` → `Speed`, `cellMeasureLabel`), else without its `live.track.` / `live.cell.`
+ *  family; anything else (`motif.distance`) as served. Display-only. */
+export const cardStatLabel = (name: string): string =>
+  parseCellMeasure(name)?.label ?? shortTrackMeasure(name).replace(/^live\.cell\./, '')
 
 // obs families, in the order a picker shows them; first match wins. Grouped by measure KIND, not by the
 // `live.` prefix: that prefix only says the run was over tracked cells (`pop_namespace`), so a contact or

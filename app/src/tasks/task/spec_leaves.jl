@@ -17,9 +17,15 @@ const _HistoryLeaf = @NamedTuple{type::String, ns::String, writes::Bool, accepts
                                  former::Vector{String}, columns::Vector{String}, yields::String,
                                  multiple::Bool}
 
-# a label set is named the same whether a picker lists its labels or its measurements
+# A picker's `field` → the namespace its names live in: a label set is named the same whether a picker
+# lists its labels or its measurements, and a `…Suffixes` field lists one output namespace's runs (the
+# inverse of the frontend's `consumerField`, utils/taskOutput.ts). Any other field is its own namespace.
+const _FIELD_NS = Dict("labelPropsNames" => "labels", "statsSuffixes" => "stats", "roiSuffixes" => "rois",
+                       "patternSuffixes" => "patterns", "proximitySuffixes" => "proximity",
+                       "regionEdgeSuffixes" => "regionEdges", "clusterSuffixes" => "clusters",
+                       "regionSuffixes" => "regions")
 _field_ns(field) = (f = string(something(field, ""));
-                    f in ("", "filepath", "filepaths") ? "" : f == "labelPropsNames" ? "labels" : f)
+                    f in ("", "filepath", "filepaths") ? "" : get(_FIELD_NS, f, f))
 
 function _spec_leaf_params!(out::Dict{String,_HistoryLeaf}, spec)
     walk(ps) = for p in ps
@@ -142,3 +148,21 @@ The Methods table and the claim checks leave it out; a chain still replays it.
 """
 const BOOKKEEPING_PARAMS = ("overwrite",)
 is_bookkeeping_param(key::AbstractString) = last(split(key, '.')) in BOOKKEEPING_PARAMS
+
+"""
+    output_registry(task) -> String
+
+Which `LABEL_REGISTRIES` field a writer's output name lives in, read off its spec: the
+`outputRegistry` of its output-name `valueNameInput` (`"branch_labels"` on segment.branching),
+`"labels"` when none is declared. The form's taken-name hint reads the SAME declaration
+(`labelsTakenAdvisory`), so the two cannot disagree about which registry a name is checked in.
+"""
+function output_registry(task::CciaTask)::String
+    spec = _task_spec(task)
+    for p in (isnothing(spec) ? [] : get(spec, "params", []))
+        p isa AbstractDict && get(p, "type", "") == "valueNameInput" || continue
+        reg = get(p, "outputRegistry", nothing)
+        isnothing(reg) || return string(reg)
+    end
+    "labels"
+end

@@ -3,6 +3,8 @@
 import type { HmmFitSummary } from '../utils/hmmFitNote'
 import type { HmmFitCurve } from '../utils/hmmElbow'
 import type { QcFinding } from '../lib/qc'
+import type { EdgeBand } from '../utils/edgeProfile'
+import type { ImageMetricSpec } from '../utils/imageMetricView'
 
 /**
  * The heatmap's matrix modes. `profile`/`crosstab` aggregate the ticked populations; the RUN-BACKED ones
@@ -36,6 +38,8 @@ export type ChartType =
   | 'count'                                                // # objects per series (row count) — measure-independent; the segmentation-integrity headline
   | 'trend'                                                // time series: measure mean per timepoint, geom_smooth (LOESS) line over t
   | 'elbow'                                                // HMM state-count comparison: fit vs number of states, from the runs' fit records
+  | 'wave'                                                 // proximity profile as one line per population along the distance axis (utils/proximityWave.ts)
+  | 'edge'                                                 // a measure along the signed distance to a region edge (utils/edgeProfile.ts)
 
 export interface PlotSpec {
   id: string
@@ -104,12 +108,19 @@ export interface PlotSpec {
     // backend's IMAGE_METRIC_SOURCES; `task` names the task that produces it, for the empty state.
     // `pickPops`: the run is keyed by picker populations (`<value_name><path>`), so the population picker
     // selects which to plot instead of the run fixing them (popTypes.ts imageMetricPicksPops)
-    imageMetric?: { source: string; task: string; pickPops?: boolean }
+    // `allPops` plots every row side by side; `slice` names a run's second dimension (proximity bands),
+    // held at one value while the other is compared (utils/imageMetricView.ts)
+    imageMetric?: ImageMetricSpec & { task: string }
     // display names for the spec's own measure keys (e.g. `nnRatio` → "NN ratio")
     measureLabels?: Record<string, string>
     // a readout fixed by analysis runs rather than the population selection (see isPrecomputedSpec):
     // 'hmmFit' = the HMM state-count elbow from the runs' fit records
     precomputed?: 'hmmFit'
+    // offer the discovered categorical obs columns (HMM states, cluster labels) as measures too
+    categoricalMeasures?: boolean
+    // the plot reads a `spatialAnalysis.regionEdge` run (by name, the header's run picker); `task` names it
+    // for the empty state
+    edgeRun?: { task: string }
   }
   scopeModes?: ('per_image' | 'summarised')[]
   params?: PlotParam[]
@@ -150,6 +161,8 @@ export interface PlotSeries {
   pointUnits?: string[]
   cellPoints?: number[]
   cellUnits?: string[]
+  // chartType 'edge': the series' distance bands (app/src/plotting/edge_profile.jl)
+  edgeBands?: EdgeBand[]
 }
 
 // A series target = a population on a specific segmentation, plus the pop_type it's fetched under.
@@ -182,8 +195,11 @@ export interface MatrixCell {
   // interaction matrix only: the permutation-test result for this population PAIR. These ride along on
   // the cell so significance needs no second request — see plot_data.jl `_interaction_matrix`.
   zScore?: number; pValue?: number; significance?: string
-  // proximity matrix only: how many images the mean enrichment averages (plot_data.jl `_proximity_matrix`)
+  // proximity matrix only: how many images the mean enrichment averages (plot_data.jl `_proximity_matrix`),
+  // the band's place on the distance axis (signed µm for a region-edge run; null = an open band) and
+  // the mean share of the band's cells — what the wave line draws
   nImages?: number
+  lo?: number | null; hi?: number | null; share?: number | null
 }
 
 // one raw datapoint row (chartType "raw") — the per-cell/track value behind a plot, with the identity
@@ -192,6 +208,7 @@ export interface MatrixCell {
 export interface RawRow {
   uID: string; value_name: string; pop: string
   label?: string; track_id?: string; group?: string   // only present where meaningful (label = cell id)
+  slice?: string   // a per-image metric's second dimension: a proximity run's band
   value: number | string
 }
 
@@ -265,10 +282,25 @@ export interface PlotDataResponse {
   suffix?: string
   suffixes?: string[]
   pops?: string[]
+  // a sliced per-image metric (proximity bands): what is on x, the held dimension's values and the one drawn
+  compare?: 'pops' | 'slices'
+  atOptions?: string[]
+  at?: string
   // images whose same-named run measured something else (another structure / populations / bands) and
   // were left out — proximity plots only (`matching_run_images`, image_metrics.jl)
   nSkipped?: number
   popFractionsChanged?: boolean   // a track run's share rows: today's gates give other shares than it clustered on
+  // proximity from a region edge: the axis is signed (negative inside, 0 = the edge), per-column band
+  // edges aligned with `xLabels` (null = open)
+  signed?: boolean
+  edgeName?: string
+  bandLo?: (number | null)[]
+  bandHi?: (number | null)[]
+  // chartType 'edge': the band width and per-side limit (µm) and the unit actually applied — `track` falls
+  // back to `cell` on data without tracks
+  bandWidth?: number
+  maxDist?: number | null
+  weighting?: 'track' | 'cell'
   // which null the run's p-values came from, in words — "" / absent = the plain whole-tissue shuffle;
   // set for a stratified ("Keep position along") Interaction matrix or Spatial pattern run
   // (`null_model_note`, app/src/ai/spatial.jl)

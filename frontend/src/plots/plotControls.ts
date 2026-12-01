@@ -49,6 +49,9 @@ const TABLE: Record<ChartType, VisControl[]> = {
   // transposes the grid
   heatmap: ['legend', 'rotateXLabel', 'rotate', ...LABELS],
   elbow: ['legend', 'grid', ...LABELS],
+  wave: ['legend', 'grid', 'yRange', 'palette', ...LABELS],
+  // x is the signed distance (fixed by the bands): nothing to flip, log or facet
+  edge: ['legend', 'grid', 'yRange', 'palette', ...LABELS],
   trend: ['legend', 'logScale', 'grid', 'rotateXLabel', 'facetBy', 'yRange', 'palette', ...LABELS],
 }
 

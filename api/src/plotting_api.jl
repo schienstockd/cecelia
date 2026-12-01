@@ -212,6 +212,42 @@ function api_plot_attrs(req::HTTP.Request)
                                       for (n, vals) in attr_value_counts(picked)]))
 end
 
+# "Measure along the edge" (chartType "edge", app/src/plotting/edge_profile.jl): the picked populations'
+# measure binned by signed distance to a regionEdge run. Body adds `suffix` (the run), `bandWidth` (µm),
+# `maxDist` (µm per side, optional) and `edgeWeight` ("track" | "cell").
+function _api_edge_profile(body, proj, pop_type, targets, measure, scope, group_attrs, group_order)
+    targets === nothing && return _gerr(400, "series required (select populations to plot)")
+    measure === nothing && return _gerr(400, "measure required")
+    bw = get(body, "bandWidth", 10.0); md = get(body, "maxDist", nothing)
+    w = string(get(body, "edgeWeight", "track"))
+    w in ("track", "cell") || return _gerr(400, "edgeWeight must be track or cell")
+    try
+        set_uid = string(get(body, "setUid", ""))
+        pairs = if !isempty(set_uid)
+            obj = init_object(proj, set_uid)
+            obj isa CciaSet || return _gerr(400, "setUid is not a set: $set_uid")
+            want = Set(string.(get(body, "imageUids", obj.image_uids)))
+            [(im, uid) for (im, uid) in zip(obj._images, obj.image_uids) if uid in want]
+        else
+            img, err = _gating_image(proj, string(get(body, "imageUid", "")))
+            err === nothing || return err
+            [(img, img.uid)]
+        end
+        isempty(pairs) && return _gerr(400, "no matching images")
+        attr_map = isempty(set_uid) || isempty(group_attrs) ? nothing :
+                   image_attr_groups(first.(pairs), last.(pairs), group_attrs)
+        result = edge_profile_data(first.(pairs), last.(pairs), pop_type, targets;
+                                   edge = string(something(get(body, "suffix", ""), "")), measure = measure,
+                                   band_width = bw isa Real ? Float64(bw) : NaN,
+                                   max_dist = (md === nothing || md == 0) ? nothing : (md isa Real ? Float64(md) : NaN),
+                                   weighting = Symbol(w), scope = isempty(set_uid) ? :summarised : scope,
+                                   attr_map = attr_map, attr_order = group_order)
+        return 200, JSON3.write(_json_safe(result))
+    catch e
+        return _gerr(400, sprint(showerror, e))
+    end
+end
+
 # ── POST /api/plot_data — server-side aggregation for one summary panel ────────────
 # Body: { projectUid, popType, granularity ("cell"|"track"),
 #         chartType ("histogram"|"frequency"|"bar"|"boxplot"), measure, bins?, normalize?,
@@ -343,6 +379,8 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                           measure = measure, suffix = sfx,
                                           pop = string(something(get(body, "pop", ""), "")),
                                           pops = (pv = get(body, "pops", nothing)) === nothing ? nothing : string.(pv),
+                                          compare = string(something(get(body, "compare", "pops"), "pops")),
+                                          at = string(something(get(body, "at", ""), "")),
                                           attr_map = attr_map, attr_order = group_order,
                                           stats_enabled = stats_enabled, stats_test = stats_test, raw = raw)
             stats_enabled && _record_stats_event(proj, result)
@@ -368,6 +406,8 @@ function api_plot_data(body_bytes::Vector{UInt8})
         pops = [string(p) for p in get(body, "pops", String[])]
         isempty(pops) && return _gerr(400, "pops (or series) required (select populations to plot)")
     end
+
+    chart == "edge" && return _api_edge_profile(body, proj, pop_type, targets, measure, scope, group_attrs, group_order)
 
     set_uid = string(get(body, "setUid", ""))
     try

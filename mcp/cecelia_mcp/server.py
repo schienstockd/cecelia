@@ -556,7 +556,8 @@ def report_issue(kind: str, title: str, tried: str, observed: str, expected: str
 
 
 @_tool
-def get_module_params(category: str = "", fun_name: str = "") -> dict:
+def get_module_params(category: str = "", fun_name: str = "", project_uid: str = "",
+                      image_uids: list[str] | None = None, set_uid: str = "") -> dict:
     """Task PARAMETER SPECS — the valid range / default / type of every task's params. Read this before
     suggesting a parameter change, so the suggestion is IN RANGE and names the real param `key`.
 
@@ -571,6 +572,12 @@ def get_module_params(category: str = "", fun_name: str = "") -> dict:
     nested the same way (`{"models": {"cellDiameter": 30}}`); that is how the Chains page stores it and how
     the task reads it. Read the LABEL as well as the key: a unit usually lives there (`cellDiameter` is
     labelled "Cell diameter (µm)", so its default of 10 is 10 µm, not 10 px).
+
+    **Lengths (`unit` "um"/"um2") have image-dependent defaults.** Without images they are per-µm
+    reference values tuned at 0.3 µm/px; on finer data (SIM, confocal) the form and a run scale them
+    down (cellpose diameter 10 → 1 µm on SIM). Pass `project_uid` + `image_uids` (or `set_uid`) for the
+    defaults of THAT data — the task's `umDefaults` says which you got. Before restating a length in a
+    chain, read it with the images; leaving it out lets each image's run fill its own scaled default.
 
     A `select` param also carries `options` — its full list of legal values. Use one of them verbatim
     rather than echoing the default; anything else is not a value the task can take.
@@ -593,7 +600,8 @@ def get_module_params(category: str = "", fun_name: str = "") -> dict:
     population produced by a node in the same chain cannot be resolved at author time at all; leave it and
     say so. Project-independent; static package specs (plus any user drop-in modules). Suggest, cite the
     current value + range + QC; the user runs it — you don't."""
-    return _client.get_module_params(category or None, fun_name or None)
+    return _client.get_module_params(category or None, fun_name or None, project_uid or None,
+                                     image_uids or None, set_uid or None)
 
 
 @_tool_if(discovery_enabled())
@@ -1057,15 +1065,27 @@ def get_spatial_patterns(project_uid: str, image_uid: str = "", set_uid: str = "
 
 @_tool
 def get_proximity_profiles(project_uid: str, image_uid: str = "", set_uid: str = "") -> dict:
-    """Which populations sit NEAR A STRUCTURE (a germinal centre, follicle, vessel, aggregate), in
-    distance bands around it, per image. Scope with `image_uid` / `set_uid`; omit both for the whole
-    project.
+    """Which populations sit NEAR A STRUCTURE (a germinal centre, follicle, vessel, aggregate), or
+    where they peak ACROSS A REGION EDGE (tissue, follicle), in distance bands, per image. Scope with
+    `image_uid` / `set_uid`; omit both for the whole project.
 
     Per image, `proximityStats` is a list, one per proximityProfile run:
-      `{suffix, structurePops, pops, referencePops, bands, bandWidth, nStructureCells, nCounted,
-      nReference, records: [{pop, band, lo, hi, n, nBand, fraction, imageFraction, log2Enrichment}]}`.
-      - Each cell's distance is to the NEAREST structure cell (centroids, µm); structure cells are never
-        counted. `bands` run nearest first; the last is everything beyond the last edge.
+      `{suffix, distanceSource, edgeName, maxInside, maxOutside, nPlaced, structurePops, pops,
+      referencePops, bands, bandWidth, nStructureCells, nCounted, nReference,
+      waves: [{pop, nCells, peakBand, peakLo, peakHi, peakShare, centroid, fwhm, onset, rank}],
+      records: [{pop, band, lo, hi, side?, image?, region?, n, nBand, fraction, imageFraction, log2Enrichment}]}`.
+      - `distanceSource` "structure": distance to the NEAREST structure cell (centroids, µm); structure
+        cells are never counted. `bands` run nearest first; the last is everything beyond the last edge.
+      - `distanceSource` "regionEdge": the SIGNED distance to regionEdge run `edgeName` (negative inside,
+        positive outside); bands run both sides of 0, deepest inside first, and the region's own cells
+        ARE counted. A side with `maxInside`/`maxOutside` > 0 stops there (cells beyond are left out),
+        else it ends in an open band. On a movie every cell-frame counts once, pooled over frames.
+        `nPlaced` = counted cells that had a distance.
+      - `waves`, per population, from its share per CLOSED band: `peakBand` (highest share), `centroid`
+        (share-weighted band midpoint, µm), `fwhm` (µm of the adjacent bands ≥ half the peak share),
+        `onset` (µm where 10% of the cumulative share, from the inside, is reached), `rank` (1 = smallest
+        centroid). Absent on runs written before these existed. Share, not density: tissue area per band
+        is not measured yet.
       - Shares are of the REFERENCE cells (`referencePops`; by default every cell of the segmentation,
         `<vn>/root`, plus the counted cells). `nBand` = reference cells in the band. `fraction` = the
         population's share of them; `imageFraction` = its share of all reference cells.

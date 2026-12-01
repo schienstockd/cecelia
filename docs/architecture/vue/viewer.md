@@ -13,9 +13,9 @@ flowchart LR
     lib_webgpu["lib/webgpu<br/><small>15 files</small>"]
     utils_viewer["utils/viewer<br/><small>24 files</small>"]
   end
-  utils_viewer -->|20| utils__flat_["utils (flat)"]
+  utils_viewer -->|21| utils__flat_["utils (flat)"]
+  components_viewerWindow -->|14| utils__flat_["utils (flat)"]
   lib_webgpu -->|14| utils__flat_["utils (flat)"]
-  components_viewerWindow -->|13| utils__flat_["utils (flat)"]
   components_viewerWindow -->|11| components__flat_["components (flat)"]
   components_viewerWindow -->|6| composables["composables"]
   components_viewerWindow -->|3| plots["plots"]

@@ -46,6 +46,13 @@ describe('helpers', () => {
     expect(measureWords('live.cell.hmm.state.movement_3')).toBe('HMM states (movement_3)')
     expect(measureWords('surface_to_volume')).toBe('surface-to-volume ratio')
   })
+  it('says a per-cell obs measure as cellMeasureLabel does, never as a mangled column', () => {
+    expect(measureWords('flow.cell.edge_dist#tissue')).toBe('Edge distance · tissue')
+    expect(measureWords('flow.cell.min_distance#flow.T_qc')).toBe('Distance to T_qc')
+    expect(measureWords('live.cell.contact#flow.T')).toBe('Contact · T (tracked)')
+    expect(summaryLegend('C', facts({ measure: 'flow.cell.edge_dist#tissue', pointKind: 'cell' })))
+      .toContain('Edge distance · tissue of slow, directed and long migrating cells')
+  })
   it('puts the legends under one heading', () => {
     expect(boardLegendsMarkdown('Board 1', ['x', 'y'])).toBe('## Board 1 — legends\n\nx\n\ny\n')
   })

@@ -14,6 +14,8 @@ const DC2: BehaviourAxis = { name: 'DC2', top: [
 describe('behaviour axis titles', () => {
   it('shortens track and HMM columns', () => {
     expect(axisFeatureLabel('live.track.straightness')).toBe('straightness')
+    // a per-cell obs measure picked as a feature reads as the card stats and legends do (cellMeasureLabel)
+    expect(axisFeatureLabel('flow.cell.edge_dist#tissue')).toBe('Edge distance · tissue')
     expect(axisFeatureLabel('live.cell.hmm.state.movement.1')).toBe('HMM state 1')
     expect(axisFeatureLabel('live.cell.hmm.transitions.movement.2_3')).toBe('HMM 2→3')
     expect(axisFeatureLabel('mean_intensity_0.mean')).toBe('mean_intensity_0.mean')

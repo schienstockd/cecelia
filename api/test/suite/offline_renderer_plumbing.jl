@@ -190,6 +190,18 @@ end
         s3 = render_view_state_still(v2, joinpath(dir, "k.png"), vs, ["CH1", "CH2"];
                                      default_specs = specs, on_log = _ -> nothing)
         @test (s3.width, s3.height) == (48, 40) && size(PNGFiles.load(s3.path)) == (40, 48)
+        # a 3D state with NO zoom (a batch with no captured camera, a Record ticked to 3D from 2D) is
+        # fitted to the output, as the viewer's reset is — not zoom 1, which framed a 64-px corner
+        p3(st) = _view_state_render_params(v2, [st], ["CH1", "CH2"]; default_specs = specs,
+            canvas_h = 100, canvas_w = 200, z_aniso = 1.0, render_quality = :draft,
+            show_timestamp = false, show_scale_bar = false, pixel_size_um = nothing,
+            time_step_min = nothing, img = nothing, overlays_config = nothing,
+            on_log = _ -> nothing, caller = "test").params["states"][1]["camera"]["zoom"]
+        nz = Dict{String,Any}("camera" => Dict{String,Any}("angles" => [0, 0, 0]),
+                              "dims" => Dict{String,Any}("ndisplay" => 3, "current_step" => [0, 0]))
+        @test p3(nz) ≈ 100 / (64 * 1.02)          # 64 rows fill the 100-px height, 2% to spare
+        @test p3(merge(nz, Dict("canvas" => Dict("width" => 400, "height" => 300)))) ≈ 300 / (64 * 1.02)
+        @test p3(Dict{String,Any}(nz..., "camera" => Dict{String,Any}("angles" => [0, 0, 0], "zoom" => 2.0))) == 2.0
     end
 end
 

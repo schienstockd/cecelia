@@ -30,7 +30,8 @@ const pageName = (route: string) => navItemFor(NAV_GROUPS, route)?.label ?? rout
 const pageRef = (route: string) => `${pageName(route)} (\`${route}\`)`
 
 const CHART_WORDS: Record<string, string> = {
-  strip: 'beeswarm', stacked100: '100% stacked', count: 'count', percent: '% positive', elbow: 'fit vs states',
+  strip: 'beeswarm', stacked100: '100% stacked', count: 'count', percent: '% positive', elbow: 'fit vs states', wave: 'wave line',
+  edge: 'line over distance to the edge',
 }
 const SCOPE_WORDS: Record<string, string> = {
   per_image: 'per image', summarised: 'pooled over the selected images', by_attr: 'by image attribute (e.g. treatment)',

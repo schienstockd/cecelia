@@ -198,6 +198,17 @@ describe('viewerLook', () => {
     expect(viewerLook(base({ popVisible: { flow: true } })).maskAllCells).toBe(true)
   })
 
+  it('Colour on pops with a colour-by → the pops’ cells shaded by the column, as their dots', () => {
+    const l = viewerLook(base({ maskColour: 'pops', popVisible: { clust: true }, colourBy: 'flow.cell.edge_dist' }))
+    expect(l.maskAllCells).toBe(false)     // only the shown pops' cells (`mask_id_colours`' gated)
+    expect(l.colourLabels).toBe(true)
+    // a batch filled from it still reads Populations — not Colour by, which would shade every cell
+    expect(batchMaskColour(l)).toBe('pops')
+    const req = buildBatchMovieConfig(l, ['OTI'], {})
+    expect(req.maskAllCells).toBe(false)
+    expect(req.colourLabels).toBe(true)
+  })
+
   it('Colour on track clusters → the mask is the track clusters’, whatever pop types are on', () => {
     for (const popVisible of [{}, { flow: true }] as Record<string, boolean>[]) {
       const l = viewerLook(base({ maskColour: 'trackclust', popVisible }))
@@ -257,7 +268,7 @@ describe('volumeViewState', () => {
     const v = volumeViewState(vs)
     expect(v.dims.ndisplay).toBe(3)
     expect(v.dims.current_step).toEqual([7, 0])
-    expect(v.camera.zoom).toBe(1)
+    expect('zoom' in v.camera).toBe(false)   // the renderer fits the image (`_fit_zoom_3d`)
     expect('center' in v.camera).toBe(false)
     expect(v.layers).toBe(vs.layers)
     expect(v.canvas).toEqual({ width: 640, height: 480 })

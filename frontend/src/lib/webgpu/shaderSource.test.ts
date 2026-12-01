@@ -7,7 +7,7 @@ import { TILE_WGSL, TILE_POINTS_WGSL, TILE_SEGMENTS_WGSL } from './tileShader'
 import { BRICK_WGSL, BRICK_POINTS_WGSL, BRICK_SEGMENTS_WGSL, makeBrickShader } from './brickShader'
 import { MAX_CHANNELS, LUT_STOPS, VIEW_HALF_ANGLE } from '../../utils/volumeViewer'
 import { PICK_BITSET_CAPACITY, PICK_BITSET_WORDS, labelPaletteBytes, LABEL_PALETTE_N } from '../../utils/viewerLabels'
-import { lutTextureBytes, pickTileLevel, type ViewerChannel, type ViewerMeta } from '../../utils/volumeViewer'
+import { fitCamera, lutTextureBytes, pickTileLevel, type ViewerChannel, type ViewerMeta } from '../../utils/volumeViewer'
 import { applyViewStateToBrowser, type ViewerViewState } from '../../utils/viewer/viewState'
 import LABEL_PALETTE from './shaders/label_palette.json'
 
@@ -226,6 +226,14 @@ describe('the host-side inputs — the shared golden', () => {
     for (const c of GOLDEN.planeLevel.cases) {
       const meta = { levels: Array.from({ length: c.nLevels }, () => ({})) } as unknown as ViewerMeta
       expect(pickTileLevel(c.zoom, meta)).toBe(c.level)
+    }
+  })
+
+  // the movie renderer's `_fit_zoom_3d` (Julia) checks the same cases — a 3D state with no zoom = this fit
+  it('fit camera (orthographic, face-on): visible height', () => {
+    for (const c of GOLDEN.fitCamera.cases) {
+      const cam = fitCamera(c.extent as [number, number, number], c.aspect)
+      expect(cam.dist * 2 * VIEW_HALF_ANGLE).toBeCloseTo(c.visibleUm, 9)
     }
   })
 

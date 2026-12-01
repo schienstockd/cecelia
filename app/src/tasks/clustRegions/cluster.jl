@@ -33,6 +33,7 @@ Base.@kwdef struct ClustRegionsParams
     graphSuffix::String          = "default"
     includeOther::Bool           = true
     pooling::String              = "frame"
+    cellRegion::String           = "blended"   # window graphs: REGION_WINDOWS_PLAN.md (graph.jl)
     clusterMethod::String        = "leiden"
     numClusters::Int             = 5
     resolution::Float64          = 1.0
@@ -46,6 +47,7 @@ function parse_clust_regions_params(d::AbstractDict)::ClustRegionsParams
         graphSuffix     = string(get(d, "graphSuffix", "default")),
         includeOther    = Bool(get(d, "includeOther", true)),
         pooling         = string(get(d, "pooling", "frame")),
+        cellRegion      = string(get(d, "cellRegion", "blended")),
         clusterMethod   = string(get(d, "clusterMethod", "leiden")),
         numClusters     = Int(get(d, "numClusters", 5)),
         resolution      = Float64(get(d, "resolution", 1.0)),
@@ -117,6 +119,8 @@ function _run_task(::ClustRegions, imgs::Vector{CciaImage}, params::Dict{String,
     end
     prob = region_pooling_problem(p.pooling, region_graph_kinds(imgs, p.graphSuffix))
     prob === nothing || (on_log("[ERROR] clustRegions: graph \"$(p.graphSuffix)\": $prob"); return nothing)
+    p.cellRegion in REGION_CELL_MODES ||
+        (on_log("[ERROR] clustRegions: Cell region must be one of $(join(REGION_CELL_MODES, ", "))"); return nothing)
 
     # ── pooled basis cells: one row per cell tagged (uID, value_name, label, pop) ──
     # basis pops may mix types (gates, clusters, regions, tracked cells) — pop_df_multi resolves each.
@@ -157,7 +161,7 @@ function _run_task(::ClustRegions, imgs::Vector{CciaImage}, params::Dict{String,
         "densityCol" => density_col,
         "diversityCol" => diversity_col,
         "includeOther" => p.includeOther,
-        "pooling" => p.pooling,
+        "pooling" => p.pooling, "cellRegion" => p.cellRegion,
         "clusterMethod" => p.clusterMethod,
         "numClusters" => p.numClusters,
         "resolution" => p.resolution,
@@ -196,7 +200,8 @@ function _run_task(::ClustRegions, imgs::Vector{CciaImage}, params::Dict{String,
         on_log("[QC] neighbour graph \"$(p.graphSuffix)\" flagged for $(length(graph_findings)) image(s): " *
                join(sort!(collect(keys(graph_findings))), ", "))
     write_cluster_qc!(imgs, "clustRegions.cluster", qc_out_path; unit = "cells", suffix = p.valueNameSuffix,
-                      image_findings = graph_findings, on_log = on_log)
+                      image_findings = graph_findings, image_metrics = _region_blend_metrics(qc_out_path),
+                      on_log = on_log)
     on_progress(4, 4)
 
     on_log("[INFO] clustRegions done → regions.$(p.valueNameSuffix)")

@@ -88,3 +88,49 @@ function _region_graph_findings(qc_path::AbstractString, graph_suffix::AbstractS
         Dict{String,Vector{Dict{String,Any}}}()
     end
 end
+
+# ── Cell region (window graphs): which region each cell carries ──────────────────────────────────
+# "blended": interpolated from the windows around the cell, region voted from the clustered windows;
+# "nearest": its tile's window, as CytoMAP assigns (docs/todo/REGION_WINDOWS_PLAN.md). The runner
+# (`cluster_run.py`, `spatial_utils.CELL_REGION_MODES`) reads it on window graphs only.
+const REGION_CELL_MODES = ("blended", "nearest")
+
+# The form's word on "Cell region": what it does on the picked graph, or that a cell graph ignores it.
+function _region_cell_mode_advisory(mode, graph_suffix::AbstractString, kinds)
+    ks = [k for k in kinds if k !== nothing]
+    isempty(ks) && return nothing
+    all(==(:window), ks) || return (severity = "ok", message = "Not used: \"$graph_suffix\" is a cell graph",
+                                    tip = "Each cell already has its own neighbourhood")
+    string(mode) == "nearest" ?
+        (severity = "ok", message = "Each cell takes its tile's window", tip = "Regions follow the tile grid") :
+        (severity = "ok", message = "Each cell blends the windows around it", tip = "Regions can cross a tile")
+end
+
+function _region_cell_mode_advisory(mode, imgs, siblings::AbstractDict)
+    sfx = string(get(siblings, "graphSuffix", "default"))
+    _region_cell_mode_advisory(mode, sfx, region_graph_kinds(imgs, sfx))
+end
+
+register_param_validator!("clustRegions.cluster", "cellRegion", _region_cell_mode_advisory;
+                          reload_on = ["graphSuffix"])
+
+# The blend QC the runner banked per image (`blendQc`, `spatial_utils.region_blend_qc`) → uID → metrics
+# for `write_cluster_qc!`. Empty for a Nearest window run, a cell graph, or a run from before it.
+const REGION_BLEND_METRICS = ("speckleBlended", "speckleNearest", "borderShareBlended", "borderShareNearest",
+                              "blendChangedFrac", "interiorFlipFrac", "windowsWithoutPoint")
+
+function _region_blend_metrics(qc_path::AbstractString)
+    out = Dict{String,Dict{String,Any}}()
+    isfile(qc_path) || return out
+    try
+        bq = get(JSON3.read(read(qc_path, String), Dict{String,Any}), "blendQc", nothing)
+        bq isa AbstractDict || return out
+        for (uid, m) in bq
+            m isa AbstractDict || continue
+            out[String(uid)] = Dict{String,Any}(String(k) => v for (k, v) in m
+                                                if String(k) in REGION_BLEND_METRICS && v !== nothing)
+        end
+    catch
+    end
+    out
+end
