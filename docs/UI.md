@@ -1458,6 +1458,11 @@ image table's search box.
 - The host owns **whether it is open** (its own Filter button, in its own button idiom) and where the
   state lives — in memory per page for the image table (reset on a set switch), `cc.movies.attrFilter`
   for Movies.
+- `#actions` is a host's own toggles after Invert. The image table puts **Select shown** there: while
+  on, the selection is every image the filters leave shown (`visibleUids` through `dropExcluded`
+  unless `canSelectExcluded(module)`), re-picked whenever what is shown changes, so a
+  manual tick stands until the next filter change. Persisted per module (`cc-select-shown:<module>`);
+  absent on single-select pages.
 
 ### Image search — the Filter pane's first row
 

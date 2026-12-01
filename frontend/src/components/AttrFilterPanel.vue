@@ -9,7 +9,7 @@
   `utils/attrFilter.ts` (pure, tested); this is the chrome.
 
   It renders NOTHING when the rows carry no attributes (and the host passes no `#lead` row), so a host
-  can place it unconditionally.
+  can place it unconditionally. A host's own toggles go in `#actions`, after Invert.
 
   What it does NOT own: whether it is open. That is the host's action bar (a Filter button next to its
   own toggles), and the two pages phrase it in their own button idiom.
@@ -71,12 +71,16 @@ const reset = () => { applySoon.cancel(); emit('update:modelValue', emptyAttrFil
           @update:model-value="v => setDraft(key, v as string[])" />
       </div>
     </div>
-    <div v-if="attrKeys.length" class="filter-actions">
-      <button class="cc-btn cc-btn-ghost" :disabled="!hasApplied && !hasDraft"
-        @click="reset" v-tooltip.top="'Clear the attribute filters'">Reset</button>
-      <CcToggle class="filter-invert" :model-value="modelValue.invert" :disabled="!hasApplied"
-        label="Invert" v-tooltip.top="'Invert the filter — show what does NOT match'"
-        @update:model-value="v => emit('update:modelValue', { ...modelValue, invert: v })" />
+    <div v-if="attrKeys.length || $slots.actions" class="filter-actions">
+      <template v-if="attrKeys.length">
+        <button class="cc-btn cc-btn-ghost" :disabled="!hasApplied && !hasDraft"
+          @click="reset" v-tooltip.top="'Clear the attribute filters'">Reset</button>
+        <CcToggle class="filter-invert" :model-value="modelValue.invert" :disabled="!hasApplied"
+          label="Invert" v-tooltip.top="'Invert the filter — show what does NOT match'"
+          @update:model-value="v => emit('update:modelValue', { ...modelValue, invert: v })" />
+      </template>
+      <!-- a host's own toggles after Invert, e.g. the image table's "Select shown" -->
+      <slot name="actions" />
     </div>
   </div>
 </template>

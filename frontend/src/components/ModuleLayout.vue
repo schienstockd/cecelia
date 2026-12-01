@@ -49,7 +49,8 @@ import { onRevealPlots, setSectionOpen, useStoredSectionOpen } from '../utils/se
 import { usePlotFullscreen, reportCanvasMaximised } from '../composables/usePlotFullscreen'
 import { useProjectStore } from '../stores/project'
 import { useTaskDefsStore } from '../stores/taskDefs'
-import { isExcluded } from '../utils/inclusion'
+import { isExcluded, canSelectExcluded, dropExcluded } from '../utils/inclusion'
+import CcToggle from './CcToggle.vue'
 import { ROW_FILTERS, rowFilterKey, anyRowFilterActive, hiddenByRowFilters, nextRowFilterValue,
   parseRowFilterValue, serializeRowFilterValue, rowFilterButton, rowFilterShown, rowFiltersOff,
   type RowFilterState } from '../utils/rowFilters'
@@ -278,6 +279,23 @@ watch(filteredUids, (uids) => {
   }
 })
 
+// Visible images in table order (filtered list when a filter/hide-excluded is active, else all).
+// Exposed to #plots so a canvas can step selection through the list (gating prev/next navigation).
+const visibleUids = computed<string[]>(() =>
+  filteredUids.value ?? (activeSet.value?.images ?? []).map(i => i.uid))
+
+// "Select shown": while on, the selection follows the filters — every image they leave shown is
+// selected, re-picked whenever what is shown changes (a manual tick in between stands until then).
+// Persisted per module like the other filter toggles; not offered on single-select pages.
+const selectShownKey = `cc-select-shown:${props.module ?? 'default'}`
+const selectShown = ref(profileStorage.getItem(selectShownKey) === '1')
+watch(selectShown, v => { try { profileStorage.setItem(selectShownKey, v ? '1' : '') } catch { /* ignore */ } })
+const shownUids = computed(() => canSelectExcluded(props.module)
+  ? visibleUids.value : dropExcluded(visibleUids.value, activeSet.value?.images ?? []))
+watch([selectShown, () => shownUids.value.join(',')], ([on]) => {
+  if (on && !props.singleSelect) selectUids(shownUids.value)
+})
+
 // Reset filters on set switch, but restore that set's remembered selection (ImageTable reseeds
 // and emits too; reading the store here keeps the slot props correct without an intermediate empty)
 watch(activeSet, (s) => {
@@ -326,10 +344,6 @@ const result = computed(() => props.module
   : null)
 const resultStyle = computed(() => result.value ? TASK_STATUS[result.value.status] : null)
 
-// Visible images in table order (filtered list when a filter/hide-excluded is active, else all).
-// Exposed to #plots so a canvas can step selection through the list (gating prev/next navigation).
-const visibleUids = computed<string[]>(() =>
-  filteredUids.value ?? (activeSet.value?.images ?? []).map(i => i.uid))
 </script>
 
 <template>
@@ -490,6 +504,10 @@ const visibleUids = computed<string[]>(() =>
                 @click="imageQuery = ''" v-tooltip.top="'Clear search'"><i class="pi pi-times" /></button>
             </div>
           </template>
+          <template v-if="!singleSelect" #actions>
+            <CcToggle class="filter-select-shown" v-model="selectShown" label="Select shown"
+              v-tooltip.top="'Select every image the filters show'" />
+          </template>
         </AttrFilterPanel>
 
         <!-- scrollable body: image table + below-table content -->
@@ -565,6 +583,8 @@ const visibleUids = computed<string[]>(() =>
 </template>
 
 <style scoped>
+/* next to the filter pane's Invert, spaced like it */
+.filter-select-shown { margin-left: var(--cc-space-2xs); }
 /* the Filter pane's search box: fills its row up to a readable width (the input is SuggestInput's) */
 .image-search { flex: 1; min-width: 0; max-width: 22rem; display: flex; }
 .image-search :deep(input) { flex: 1; min-width: 0; }
