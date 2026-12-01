@@ -96,3 +96,9 @@ export function dropExcluded(uids: string[], images: Includable[]): string[] {
   const excluded = new Set(images.filter(isExcluded).map(i => i.uid))
   return uids.filter(u => !excluded.has(u))
 }
+
+/** Pages where excluded images ARE selectable — import + metadata, where you curate/edit them; everywhere
+ *  else the selection is the runnable (included) subset only. */
+export function canSelectExcluded(module: string | undefined): boolean {
+  return module === 'manageImages' || module === 'metadata'
+}
