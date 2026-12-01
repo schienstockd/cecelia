@@ -98,6 +98,29 @@ function _centre_span(len::Integer, cap::Integer)::Tuple{Int,Int}
     (lo, lo + cap)
 end
 
+# The panel's request as the params a coastal run on `img` would get: one `models` group from the
+# picked model and channels (and the panel's `modelParams`, so it shows what the CURRENT settings do),
+# then `resolve_run_params` — every sub-param the panel left out from the spec, a µm one at the image's
+# scale. The worker reads entry sub-params without fallbacks (`SegmentationUtils.entry_param`).
+function _flow_inspect_params(data::AbstractDict, value_name::AbstractString, img::CciaImage)::Dict{String,Any}
+    models = Dict{String,Any}("0" => Dict{String,Any}(
+        "model"        => String(get(data, "model", "")),
+        "matchAs"      => "base",
+        "cellChannels" => get(data, "cellChannels", Any[])))
+    # These ARE the feature set: with no model, `CoastalUtils._manifest` falls back to the group's own
+    # keys. (The fallback still yields to a real manifest wherever one exists — inference must match
+    # training — which is why it is written that way round rather than as an override.)
+    haskey(data, "temporalScales") && (models["0"]["temporalScales"] = data["temporalScales"])
+    haskey(data, "cumulativeWindow") && (models["0"]["cumulativeWindow"] = data["cumulativeWindow"])
+    for (k, v) in get(data, "modelParams", Dict{String,Any}())
+        models["0"][String(k)] = v
+    end
+    params = Dict{String,Any}("valueName" => String(value_name), "models" => models,
+                              "normaliseToWhole" => true,
+                              "colormap" => get(data, "colormap", "viridis"))
+    Cecelia.resolve_run_params(Cecelia.CoastalSegment(), params, img)
+end
+
 # ── Flow metric planes for the canvas panel ─────────────────────────────────────
 # TWO VIEWS, one route, chosen by whether a `model` is given.
 #
@@ -145,25 +168,11 @@ function api_optical_flow_inspect(body_bytes::Vector{UInt8})
     # the route rather than duplicating the geometry and the worker plumbing. With no model the
     # question is pre-training ("which of these look like cells") and no checkpoint may be involved;
     # with one it is post-training ("did it learn"), and a checkpoint is the whole point.
-    model = String(get(data, "model", ""))
-    want_prob = !isempty(model)
-    models = Dict{String,Any}("0" => Dict{String,Any}(
-        "model"        => model,
-        "matchAs"      => "base",
-        "cellChannels" => get(data, "cellChannels", Any[])))
-    # These ARE the feature set: with no model, `CoastalUtils._manifest` falls back to the group's own
-    # keys. (The fallback still yields to a real manifest wherever one exists — inference must match
-    # training — which is why it is written that way round rather than as an override.)
-    haskey(data, "temporalScales") && (models["0"]["temporalScales"] = data["temporalScales"])
-    haskey(data, "cumulativeWindow") && (models["0"]["cumulativeWindow"] = data["cumulativeWindow"])
-    params = Dict{String,Any}("valueName" => value_name, "models" => models,
-                              "normaliseToWhole" => true,
-                              "colormap" => get(data, "colormap", "viridis"))
-    # merge any inference params the panel passes through, so it shows what the CURRENT settings do
-    for (k, v) in get(data, "modelParams", Dict{String,Any}())
-        models["0"][String(k)] = v
-    end
+    want_prob = !isempty(String(get(data, "model", "")))
     prepared = try
+        img = init_object(project_uid, image_uid)
+        img isa CciaImage || error("Not an image: $image_uid")
+        params = _flow_inspect_params(data, value_name, img)
         Dict{String,Any}("valueName" => value_name, "normaliseToWhole" => true,
                          "colormap" => params["colormap"],
                          "models" => coastal_models_for_python(params, raw;

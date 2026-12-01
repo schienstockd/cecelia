@@ -649,6 +649,21 @@ end
     end
 end
 
+@testset "API: the flow panel's coastal group is filled as a run on the image fills it" begin
+    # The worker reads a `models` entry's sub-params without fallbacks (`entry_param`): a group built
+    # from only the panel's model + channels raised on `seedSize` before the first plane.
+    img = CciaImage(; uid = "FLOWUM", name = "flow", dir = "")
+    merge!(img.meta, Dict{String,Any}("PhysicalSizeX" => 0.041, "PhysicalSizeY" => 0.041,
+                                      "PhysicalSizeUnit" => "micrometer"))
+    p = _flow_inspect_params(Dict{String,Any}("cellChannels" => [0], "modelParams" => Dict("probWeight" => 0.7)),
+                             "default", img)
+    m = p["models"]["0"]
+    @test m["seedSize"] == 0.4 && m["mergeMaxDistance"] == 0.05      # µm, at the image's ×0.1
+    @test m["affinityThreshold"] == 0.5 && m["normalise"] == 99.99     # the coastal spec's
+    @test m["probWeight"] == 0.7 && m["model"] == "" && m["cellChannels"] == [0]   # the panel's own
+    @test p["colormap"] == "viridis" && p["normaliseToWhole"] === true
+end
+
 @testset "API: the flow sheet renders a centred crop, not the whole frame" begin
     # The panel used to send the FULL XY extent. On the one small image it was built against that was
     # ~1.5 MB; on a real 1044×1102 movie it is 36.3 MB in one websocket frame, and the reply died on the

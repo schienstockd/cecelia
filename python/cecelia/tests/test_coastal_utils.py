@@ -21,6 +21,8 @@ import unittest
 
 import numpy as np
 
+from cecelia.tests.spec_entries import spec_entry
+
 
 def _window(frames, index, wid=0, start=0, tile=(0, 16, 0, 16), channels=None):
     """A `TemporalWindow` for a test, with everything but the frames defaulted.
@@ -104,7 +106,7 @@ def _utils(model_params=None, dim_utils=None, task_dir='/tmp', params_extra=None
     """
     from cecelia.utils.coastal_utils import CoastalUtils
 
-    mp = {'model': '/nonexistent/model.pt', 'cellChannels': [0]}
+    mp = spec_entry('coastal', {'model': '/nonexistent/model.pt', 'cellChannels': [0]})
     mp.update(model_params or {})
     params = {'taskDir': task_dir, 'models': {'0': mp}}
     params.update(params_extra or {})
@@ -164,10 +166,10 @@ class ManifestTest(unittest.TestCase):
         It computes the metric planes so the user can decide which are worth training on, so it must
         honour the scales they picked rather than falling back to coastal's defaults.
         """
-        cu = _utils(model_params={'model': '', 'temporalScales': [1, 3],
-                                  'cumulativeWindow': 7, 'droppedMetrics': ['strain']})
-        self.assertEqual(cu._manifest({'model': '', 'temporalScales': [1, 3],
-                                       'cumulativeWindow': 7, 'droppedMetrics': ['strain']}),
+        cu = _utils(model_params=spec_entry('coastal', {'model': '', 'temporalScales': [1, 3],
+                                  'cumulativeWindow': 7, 'droppedMetrics': ['strain']}))
+        self.assertEqual(cu._manifest(spec_entry('coastal', {'model': '', 'temporalScales': [1, 3],
+                                       'cumulativeWindow': 7, 'droppedMetrics': ['strain']})),
                          {'temporalScales': [1, 3], 'cumulativeWindow': 7,
                           'droppedMetrics': ['strain']})
         self.assertEqual(cu.TEMPORAL_RADIUS, 3)
@@ -182,12 +184,30 @@ class ManifestTest(unittest.TestCase):
             with open(manifest_path(pt), 'w', encoding='utf-8') as f:
                 json.dump({'temporalScales': [1, 2], 'droppedMetrics': ['vorticity']}, f)
 
-            mp = {'model': pt, 'cellChannels': [0],
-                  'temporalScales': [16], 'droppedMetrics': ['strain']}
+            mp = spec_entry('coastal', {'model': pt, 'cellChannels': [0],
+                  'temporalScales': [16], 'droppedMetrics': ['strain']})
             cu = CoastalUtils({'taskDir': d, 'models': {'0': mp}}, _DimUtils())
             self.assertEqual(cu._manifest(mp),
                              {'temporalScales': [1, 2], 'droppedMetrics': ['vorticity']})
             self.assertEqual(cu.TEMPORAL_RADIUS, 2)
+
+
+class EntryParamTest(unittest.TestCase):
+    """No literal fallbacks for a `models` entry's sub-params: `resolve_run_params` fills every one
+    from the spec, a later pass from its own `entryDefaults` seed (seedSize 2.65, not the first
+    pass's 4.0) and a length at the image's scale, neither of which a literal here could know."""
+
+    def test_a_group_missing_a_sub_param_is_refused_not_defaulted(self):
+        cu = _utils()
+        for key in ('seedSize', 'mergeMaxDistance', 'seedBlurSigma', 'minComponentSize',
+                    'affinityThreshold', 'maxIter', 'stitchThreshold'):
+            mp = {k: v for k, v in spec_entry('coastal', pos=1).items() if k != key}
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, f'{key} missing.*resolve_run_params'):
+                cu._object_size_um(mp) if key == 'seedSize' else cu.entry_param(mp, key)
+
+    def test_a_filled_group_reads_its_own_values(self):
+        cu = _utils()
+        self.assertEqual(cu._object_size_um(spec_entry('coastal', pos=1)), 2.65)
 
 
 class TemporalRadiusTest(unittest.TestCase):
@@ -219,8 +239,8 @@ class TemporalRadiusTest(unittest.TestCase):
             with open(os.path.splitext(small)[0] + '.json', 'w', encoding='utf-8') as f:
                 json.dump({'temporalScales': [1, 2]}, f)
             params = {'taskDir': d, 'models': {
-                '0': {'model': small, 'cellChannels': [0]},
-                '1': {'model': os.path.join(d, 'big.pt'), 'cellChannels': [0]},   # no manifest → [1,2,4,8]
+                '0': spec_entry('coastal', {'model': small, 'cellChannels': [0]}),
+                '1': spec_entry('coastal', {'model': os.path.join(d, 'big.pt'), 'cellChannels': [0]}),   # no manifest → [1,2,4,8]
             }}
             cu = CoastalUtils(params, _DimUtils())
             self.assertEqual(cu.TEMPORAL_RADIUS, 8)
@@ -228,7 +248,7 @@ class TemporalRadiusTest(unittest.TestCase):
     def test_a_movie_shorter_than_the_largest_scale_raises(self):
         from cecelia.utils.coastal_utils import CoastalUtils
 
-        params = {'taskDir': '/tmp', 'models': {'0': {'model': '/nope.pt', 'cellChannels': [0]}}}
+        params = {'taskDir': '/tmp', 'models': {'0': spec_entry('coastal', {'model': '/nope.pt', 'cellChannels': [0]})}}
         with self.assertRaises(ValueError) as ctx:
             CoastalUtils(params, _DimUtils(shape=(6, 2, 4, 64, 64)))
         self.assertIn('timepoints', str(ctx.exception))
@@ -236,7 +256,7 @@ class TemporalRadiusTest(unittest.TestCase):
     def test_a_still_image_raises_rather_than_segmenting_nothing(self):
         from cecelia.utils.coastal_utils import CoastalUtils
 
-        params = {'taskDir': '/tmp', 'models': {'0': {'model': '/nope.pt', 'cellChannels': [0]}}}
+        params = {'taskDir': '/tmp', 'models': {'0': spec_entry('coastal', {'model': '/nope.pt', 'cellChannels': [0]})}}
         with self.assertRaises(ValueError) as ctx:
             CoastalUtils(params, _DimUtils(order='CZYX', shape=(2, 4, 64, 64)))
         self.assertIn('time series', str(ctx.exception))
@@ -369,8 +389,8 @@ class SharedProjectionBetweenGroupsTest(unittest.TestCase):
         return (rng.random(shape) * 4000).astype(np.uint16)
 
     def test_two_groups_on_the_same_channels_project_once(self):
-        g = {'0': {'model': 'm.pt', 'cellChannels': [1]},
-             '1': {'model': 'm.pt', 'cellChannels': [1]}}
+        g = {'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1]}),
+             '1': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1]})}
         cu = self._cu(g)
         w = _window(self._frames(), 2, wid=1)
         norm = {1: (0.0, 4000.0)}
@@ -380,8 +400,8 @@ class SharedProjectionBetweenGroupsTest(unittest.TestCase):
         self.assertIs(a, b)
 
     def test_groups_on_different_channels_do_not_share(self):
-        g = {'0': {'model': 'm.pt', 'cellChannels': [1]},
-             '1': {'model': 'm.pt', 'cellChannels': [2]}}
+        g = {'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1]}),
+             '1': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [2]})}
         cu = self._cu(g)
         w = _window(self._frames(), 2, wid=1)
         norm = {1: (0.0, 4000.0), 2: (0.0, 4000.0)}
@@ -393,8 +413,8 @@ class SharedProjectionBetweenGroupsTest(unittest.TestCase):
     def test_the_same_channels_at_different_clip_ranges_do_not_share(self):
         """The bounds reach the pixels, so two groups that disagree about them are not looking at
         the same frame."""
-        g = {'0': {'model': 'm.pt', 'cellChannels': [1]},
-             '1': {'model': 'm.pt', 'cellChannels': [1]}}
+        g = {'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1]}),
+             '1': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1]})}
         cu = self._cu(g)
         w = _window(self._frames(), 2, wid=1)
         a = cu._cached_projection(w, g['0'], {1: (0.0, 4000.0)})
@@ -404,8 +424,8 @@ class SharedProjectionBetweenGroupsTest(unittest.TestCase):
 
     def test_a_new_window_drops_the_previous_projection(self):
         """The largest single allocation this class makes; holding two windows of it is the bug."""
-        g = {'0': {'model': 'm.pt', 'cellChannels': [1]},
-             '1': {'model': 'm.pt', 'cellChannels': [1]}}
+        g = {'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1]}),
+             '1': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1]})}
         cu = self._cu(g)
         norm = {1: (0.0, 4000.0)}
         for wid in (1, 2, 3):
@@ -415,7 +435,7 @@ class SharedProjectionBetweenGroupsTest(unittest.TestCase):
 
     def test_a_single_group_caches_nothing(self):
         """The common case must not carry the memory — the same rule `_feature_key` follows."""
-        g = {'0': {'model': 'm.pt', 'cellChannels': [1]}}
+        g = {'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1]})}
         cu = self._cu(g)
         w = _window(self._frames(), 2, wid=1)
         norm = {1: (0.0, 4000.0)}
@@ -426,8 +446,8 @@ class SharedProjectionBetweenGroupsTest(unittest.TestCase):
 
     def test_the_shared_array_is_what_the_uncached_path_returns(self):
         """Sharing must not change the pixels — only how often they are computed."""
-        g = {'0': {'model': 'm.pt', 'cellChannels': [1, 2]},
-             '1': {'model': 'm.pt', 'cellChannels': [1, 2]}}
+        g = {'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1, 2]}),
+             '1': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1, 2]})}
         cu = self._cu(g)
         frames = self._frames()
         w = _window(frames, 2, wid=1)
@@ -448,7 +468,7 @@ class CarriedProjectionTest(unittest.TestCase):
 
     def _cu(self):
         from cecelia.utils.coastal_utils import CoastalUtils
-        g = {'0': {'model': 'm.pt', 'cellChannels': [1, 2]}}
+        g = {'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [1, 2]})}
         cu = CoastalUtils({'taskDir': '/tmp', 'models': g}, _DimUtils(shape=(30, 3, 4, 8, 8)))
         cu.TEMPORAL_RADIUS = self.R
         cu.frames_projected = 0
@@ -570,13 +590,13 @@ class ContextChannelsTest(unittest.TestCase):
         return CoastalUtils(params, _DimUtils(shape=(30, 4, 4, 16, 16)))
 
     def test_the_union_across_groups_is_requested(self):
-        cu = self._utils_for({'0': {'model': 'm.pt', 'cellChannels': [2]},
-                              '1': {'model': 'm.pt', 'cellChannels': [0, 2]}})
+        cu = self._utils_for({'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [2]}),
+                              '1': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0, 2]})})
         self.assertEqual(cu._context_channels(), (0, 2),
                          'one window serves every group; a per-group answer starves the others')
 
     def test_a_narrowed_window_projects_the_same_pixels(self):
-        cu = self._utils_for({'0': {'model': 'm.pt', 'cellChannels': [2]}})
+        cu = self._utils_for({'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [2]})})
         rng = np.random.default_rng(0)
         full = rng.random((5, 4, 8, 8)).astype(np.float32) * 1000
         norm = {2: (0.0, 1000.0)}
@@ -588,7 +608,7 @@ class ContextChannelsTest(unittest.TestCase):
 
     def test_a_group_whose_channel_is_absent_raises(self):
         """Better a stopped task than a label set segmented on the wrong channel."""
-        cu = self._utils_for({'0': {'model': 'm.pt', 'cellChannels': [2]}})
+        cu = self._utils_for({'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [2]})})
         window = np.zeros((5, 2, 8, 8), np.float32)
         with self.assertRaises(ValueError):
             cu._project_window(window, {'cellChannels': [3]}, None, context_channels=(0, 2))
@@ -605,7 +625,7 @@ class SharedFlowBetweenTimepointsTest(unittest.TestCase):
     def _utils(self, n_z=2):
         from cecelia.utils.coastal_utils import CoastalUtils
         params = {'taskDir': '/tmp',
-                  'models': {'0': {'model': 'm.pt', 'cellChannels': [0]}}}
+                  'models': {'0': spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]})}}
         cu = CoastalUtils(params, _DimUtils(shape=(30, 2, n_z, 16, 16)))
         cu._get_inference = lambda _mp: _StubInference()
         cu._match_3d = lambda planes, threshold: planes
@@ -636,7 +656,7 @@ class SharedFlowBetweenTimepointsTest(unittest.TestCase):
         ctx = np.ones((9, 2, n_z, 16, 16), np.float32) * 500
         if sparse:                      # near-empty: the only channel allowed to have no window
             ctx[..., 1:, :] = 0
-        cu.predict_slice(ctx[3], {'model': 'm.pt', 'cellChannels': list(channels)},
+        cu.predict_slice(ctx[3], spec_entry('coastal', {'model': 'm.pt', 'cellChannels': list(channels)}),
                          norm_params=norm,
                          window=TemporalWindow(frames=ctx, index=3, start=t - 3, tile=tile,
                                                id=t, z_span=z_span))
@@ -740,7 +760,7 @@ class SharedFlowBetweenPassesTest(unittest.TestCase):
     def _two_group_utils(self, second=None):
         from cecelia.utils.coastal_utils import CoastalUtils
 
-        base = {'model': '/nonexistent/model.pt', 'cellChannels': [0]}
+        base = spec_entry('coastal', {'model': '/nonexistent/model.pt', 'cellChannels': [0]})
         params = {'taskDir': '/tmp',
                   'models': {'0': dict(base), '1': dict(base, **(second or {}))}}
         cu = CoastalUtils(params, _DimUtils(shape=(30, 2, 3, 16, 16)))
@@ -788,7 +808,7 @@ class SharedFlowBetweenPassesTest(unittest.TestCase):
         cu = _utils(dim_utils=_DimUtils(shape=(30, 2, 3, 16, 16)))
         cu._match_3d = lambda planes, threshold: planes
         ctx = np.ones((9, 2, 3, 16, 16), np.float32) * 500
-        cu.predict_slice(ctx[3], {'model': 'm.pt', 'cellChannels': [0]},
+        cu.predict_slice(ctx[3], spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]}),
                          norm_params={0: (0.0, 1000.0)}, window=_window(ctx, 3, wid=1))
         self.assertEqual(cu._feature_cache, {},
                          'the common case must not carry the memory of a cache it cannot use')
@@ -800,7 +820,7 @@ class PredictSliceTest(unittest.TestCase):
         cu = _utils()
         ctx = np.ones((9, 2, 32, 32), np.float32) * 500
         tile = ctx[3]
-        out = cu.predict_slice(tile, {'model': 'm.pt', 'cellChannels': [0]},
+        out = cu.predict_slice(tile, spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]}),
                                norm_params={0: (0.0, 1000.0)}, window=_window(ctx, 3))
         self.assertEqual(out.shape, (32, 32))
         self.assertEqual(out.dtype, np.uint32)
@@ -816,8 +836,8 @@ class PredictSliceTest(unittest.TestCase):
         cu._match_3d = lambda planes, threshold: stitched.append(threshold) or planes
 
         ctx = np.ones((9, 2, 3, 16, 16), np.float32) * 500
-        out = cu.predict_slice(ctx[3], {'model': 'm.pt', 'cellChannels': [0],
-                                        'stitchThreshold': 0.25},
+        out = cu.predict_slice(ctx[3], spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0],
+                                        'stitchThreshold': 0.25}),
                                norm_params={0: (0.0, 1000.0)},
                                window=_window(ctx, 3))
 
@@ -832,7 +852,7 @@ class PredictSliceTest(unittest.TestCase):
         cu = _utils()
         cu._manifest_cache['m.pt'] = {'droppedMetrics': ['divergence']}
         ctx = np.ones((9, 2, 16, 16), np.float32) * 500
-        cu.predict_slice(ctx[3], {'model': 'm.pt', 'cellChannels': [0]},
+        cu.predict_slice(ctx[3], spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]}),
                          norm_params={0: (0.0, 1000.0)}, window=_window(ctx, 3))
         (_, metrics), = cu._stub.calls
         self.assertNotIn('divergence', metrics)
@@ -864,7 +884,7 @@ class PredictSliceTest(unittest.TestCase):
         cu._get_inference = lambda _mp: _PlaneIdInference()
 
         ctx = np.ones((9, 2, n_z, 16, 16), np.float32) * 500
-        out = cu.predict_slice(ctx[3], {'model': 'm.pt', 'cellChannels': [0]},
+        out = cu.predict_slice(ctx[3], spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]}),
                                norm_params={0: (0.0, 1000.0)}, window=_window(ctx, 3))
 
         self.assertEqual(out.shape, (n_z, 16, 16))
@@ -877,7 +897,7 @@ class PredictSliceTest(unittest.TestCase):
         import cecelia.utils.coastal_utils as mod
 
         ctx = np.linspace(0, 1000, 9 * 2 * 6 * 16 * 16, dtype=np.float32).reshape(9, 2, 6, 16, 16)
-        mp = {'model': 'm.pt', 'cellChannels': [0]}
+        mp = spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]})
 
         results = {}
         for workers in ((1, 1), (4, 3)):
@@ -897,7 +917,7 @@ class PredictSliceTest(unittest.TestCase):
         cu = _utils()
         with self.assertRaises(ValueError):
             cu.predict_slice(np.zeros((2, 16, 16), np.float32),
-                             {'model': 'm.pt', 'cellChannels': [0]})
+                             spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]}))
 
 
 if __name__ == '__main__':
@@ -1156,7 +1176,7 @@ class TemporalScaleModeTest(unittest.TestCase):
 
     def test_frames_mode_keeps_the_trained_offsets(self):
         cu = _utils(manifest=self._MANIFEST, dim_utils=_DimUtils(frame_interval=5.0))
-        self.assertEqual(cu._temporal_for({'model': '/nonexistent/model.pt'})[0], [1, 2, 4, 8])
+        self.assertEqual(cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))[0], [1, 2, 4, 8])
         self.assertEqual(cu.TEMPORAL_RADIUS, 8)
 
     def test_seconds_mode_resolves_them_and_widens_the_window(self):
@@ -1164,14 +1184,14 @@ class TemporalScaleModeTest(unittest.TestCase):
         window is 3x deeper, so the run reads and holds 3x the frames per tile."""
         cu = _utils(manifest=self._MANIFEST, dim_utils=_DimUtils(frame_interval=5.0),
                     params_extra={'temporalScaleMode': 'seconds'})
-        self.assertEqual(cu._temporal_for({'model': '/nonexistent/model.pt'})[0], [3, 6, 12, 24])
+        self.assertEqual(cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))[0], [3, 6, 12, 24])
         self.assertEqual(cu.TEMPORAL_RADIUS, 24)
 
     def test_the_two_modes_agree_at_the_trained_rate(self):
         for mode in ('frames', 'seconds'):
             cu = _utils(manifest=self._MANIFEST, dim_utils=_DimUtils(frame_interval=15.0),
                         params_extra={'temporalScaleMode': mode})
-            self.assertEqual(cu._temporal_for({'model': '/nonexistent/model.pt'})[0],
+            self.assertEqual(cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))[0],
                              [1, 2, 4, 8], mode)
 
     def test_an_unknown_mode_raises_rather_than_falling_back(self):
@@ -1184,26 +1204,26 @@ class TemporalScaleModeTest(unittest.TestCase):
         """Even in seconds mode: nothing is known, so nothing may be converted."""
         cu = _utils(manifest=self._MANIFEST, dim_utils=_DimUtils(frame_interval=None),
                     params_extra={'temporalScaleMode': 'seconds'})
-        self.assertEqual(cu._temporal_for({'model': '/nonexistent/model.pt'})[0], [1, 2, 4, 8])
+        self.assertEqual(cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))[0], [1, 2, 4, 8])
 
     def test_a_non_second_time_unit_is_never_rewritten(self):
         cu = _utils(manifest=self._MANIFEST,
                     dim_utils=_DimUtils(frame_interval=5.0, frame_interval_unit='ms'),
                     params_extra={'temporalScaleMode': 'seconds'})
-        self.assertEqual(cu._temporal_for({'model': '/nonexistent/model.pt'})[0], [1, 2, 4, 8])
+        self.assertEqual(cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))[0], [1, 2, 4, 8])
 
     def test_seconds_mode_returns_the_rename_that_keeps_the_channels_in_order(self):
         """Without it the resolution is worse than doing nothing: `mag_24` sorts before `mag_3`, so
         the model reads the longest lag in the channel it was fitted to read the shortest."""
         cu = _utils(manifest=self._MANIFEST, dim_utils=_DimUtils(frame_interval=5.0),
                     params_extra={'temporalScaleMode': 'seconds'})
-        self.assertEqual(cu._temporal_for({'model': '/nonexistent/model.pt'})[3],
+        self.assertEqual(cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))[3],
                          {'mag_3': 'mag_1', 'mag_6': 'mag_2',
                           'mag_12': 'mag_4', 'mag_24': 'mag_8'})
 
     def test_frames_mode_never_renames(self):
         cu = _utils(manifest=self._MANIFEST, dim_utils=_DimUtils(frame_interval=5.0))
-        self.assertEqual(cu._temporal_for({'model': '/nonexistent/model.pt'})[3], {})
+        self.assertEqual(cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))[3], {})
 
     def test_a_target_too_coarse_to_match_is_refused_not_clamped(self):
         """Trained at 5 s/frame, run on a 30 s/frame movie: every trained span is under one frame
@@ -1246,13 +1266,13 @@ class DeclaredSecondsModelTest(unittest.TestCase):
 
     def test_frames_mode_still_feeds_it_the_trained_offsets(self):
         cu = _utils(manifest=self._MANIFEST, dim_utils=_DimUtils(frame_interval=2.5))
-        scales, cum, _, rename = cu._temporal_for({'model': '/nonexistent/model.pt'})
+        scales, cum, _, rename = cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))
         self.assertEqual((scales, cum, rename), ([1, 2, 4, 8], 5, {}))
 
     def test_seconds_mode_resolves_from_the_spans_and_renames(self):
         cu = _utils(manifest=self._MANIFEST, dim_utils=_DimUtils(frame_interval=2.5),
                     params_extra={'temporalScaleMode': 'seconds'})
-        scales, cum, _, rename = cu._temporal_for({'model': '/nonexistent/model.pt'})
+        scales, cum, _, rename = cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))
         self.assertEqual(scales, [2, 4, 8, 16])
         self.assertEqual(cum, 10)
         self.assertEqual(rename, {'mag_2': 'mag_1', 'mag_4': 'mag_2',
@@ -1261,7 +1281,7 @@ class DeclaredSecondsModelTest(unittest.TestCase):
     def test_at_the_reference_rate_nothing_moves(self):
         cu = _utils(manifest=self._MANIFEST, dim_utils=_DimUtils(frame_interval=5.0),
                     params_extra={'temporalScaleMode': 'seconds'})
-        scales, cum, _, rename = cu._temporal_for({'model': '/nonexistent/model.pt'})
+        scales, cum, _, rename = cu._temporal_for(spec_entry('coastal', {'model': '/nonexistent/model.pt'}))
         self.assertEqual((scales, cum, rename), ([1, 2, 4, 8], 5, {}))
 
     def test_past_the_declared_ceiling_it_refuses_and_names_the_ceiling(self):

@@ -1230,7 +1230,8 @@ intravital 2P) — not bounds:
   scales them anew. A new chain node stores no image-dependent default (`topLevelDefaults`), its
   form shows the scaled one (`scaledParamDefault`), and an edit of a group entry leaves the shown,
   never-stored µm values out again (`withoutEntryUmDefaults`) — the server fills a stored entry's
-  missing µm sub-param per image (`_fill_entry_um_defaults`); a value the node already stored stays.
+  missing µm sub-param per image (`_fill_entry_defaults`; its other missing sub-params from the spec, so
+  the Python runners read entry keys without literal fallbacks); a value the node already stored stays.
   A position seed (`entryDefaults`) keeps the editor's scale. A run that omits the key — REPL, MCP, a chain — fills it at the image's own factor in
   `resolve_run_params` (a set run: the finest image). A saved run's, a draft's or a chain node's
   value the user set is never rescaled. A composite fills its steps' µm params the same way

@@ -324,7 +324,7 @@ step's params through this (run.json `node_params`), before any image is in hand
 function resolve_params_unscoped(task::CciaTask, params::AbstractDict;
                                  um_scale::Union{Real,Nothing} = 1.0)::Dict{String,Any}
     p = _flatten_sections(task, Dict{String,Any}(String(k) => v for (k, v) in params))
-    p = _apply_group_um_defaults(task, p; um_scale)   # by stored entry key, so before the renumbering
+    p = _apply_group_entry_defaults(task, p; um_scale)   # by stored entry key, so before the renumbering
     p = _apply_group_order(task, p)
     _apply_spec_defaults(task, p; um_scale)
 end
