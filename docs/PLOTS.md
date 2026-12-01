@@ -57,7 +57,7 @@ neither a kind nor a card has a hover tip — a tip there covered the cards the 
 beside the column, grouped by kind, and the hovered card's kind lights up in the column; a host offering one kind only has no column.
 
 The card sketches come from `plots/plotSketchArt.ts`: a few shared subjects (cell, track, population
-in an image, contact, spread, states, motif, movement patterns, clusters, gate, image) plus a modifier
+in an image, contact, spread, proximity (bands, waves, order, × 2 images, edge profile), states, motif, movement patterns, clusters, gate, image) plus a modifier
 (× 2 images, × frames, × clusters, → card), so a new plot is usually a reuse of a subject rather than a new
 drawing — but never a reuse of another plot's whole sketch: two cards that draw the same thing can't be
 told apart, so `plotPicker.test.ts` fails when two built-in plots (specs, views, cluster panels) draw
@@ -101,6 +101,16 @@ cell reports `nImages`. The per-image plot (`spatial_proximity_summary`) applies
 `isRunMatrixMode` (`plots/types.ts`): diverging colours pivoted at 0, a run picker, no population picker.
 Spec: `spatial_proximity.json`.
 
+**The same response as lines: the wave chart.** A proximity run can measure the SIGNED distance to a
+`regionEdge` run (negative inside) instead of the nearest structure cell. `_proximity_matrix` then reports
+`signed: true`, and every cell carries its band's `lo`/`hi` and the mean `share` beside the enrichment. Chart
+type `wave` (`buildProximityWave`, rows from `utils/proximityWave.ts`) draws that same response as one line
+per population at the band midpoints (open bands left out), the inside shaded and 0 marked; the heatmap marks
+0 with a rule between the inside and outside columns. `SummaryPanel` fetches `wave` exactly as a run-backed
+heatmap. The per-population peak, centroid, FWHM, onset and order the task stores (`waves` in the sidecar)
+are a per-image metric source, `proximityWaves`. Specs: `spatial_proximity_waves.json`,
+`spatial_proximity_order.json`.
+
 **When the data is one number per image from a run.** A spatial-pattern run's NN ratio, or one
 interaction pair's log-odds, is a per-IMAGE value a task wrote to a sidecar, and the question asked of
 it is "does it differ between groups of images?". The spec declares
@@ -116,11 +126,21 @@ population the run holds). Two kinds:
   order) and greys out the ones the run has no result for (`PlotReadout.available`). All six pop
   types are offered (the task accepts tracked and track-cluster populations too). Several populations
   × attribute groups are tested within each population, as every attribute-grouped plot is (below).
-- **Otherwise** (interaction pairs and proximity "population · band" rows, which are not picker populations) it is precomputed
-  (`isPrecomputedSpec`): no population selection, a header dropdown picks one of `pops`, and a stale
-  pick falls back to the first. A new per-image readout is one entry in `IMAGE_METRIC_SOURCES` plus a spec.
+- **Otherwise** (interaction pairs, proximity rows, which are not picker populations) it is precomputed
+  (`isPrecomputedSpec`): no population selection. Which rows it draws is the spec's
+  (`utils/imageMetricView.ts` → `imageMetricLayout`): by default a header dropdown picks one of `pops`
+  (`pop`; a stale pick falls back to the first); `imageMetric.allPops` draws every row side by side
+  (the wave statistics); `imageMetric.slice: { label, popLabel }` marks a run with a SECOND dimension —
+  a proximity run's bands. The source's rows are then `(pop, slice, metrics)` and the frame carries a
+  `slice` column; the request holds one value of one dimension (`at`) and puts the other on x
+  (`compare`: `pops` = every population at one band, `slices` = one population's bands in the run's
+  axis order). The header shows a "Compare" select and the held-value dropdown (`atOptions` / `at` in the
+  response; a stale `at` falls back to the first). A board saved when the rows were "population · band"
+  reads that row's band as the held value. A new per-image readout is one entry in
+  `IMAGE_METRIC_SOURCES` plus a spec.
 Specs: `spatial_pattern_summary.json` (source `spatialPattern`), `spatial_proximity_summary.json` (source
-`proximityProfile`, `pop` = "population · band") and `spatial_interaction_pairs.json`
+`proximityProfile`, sliced by band), `spatial_proximity_order.json` (source `proximityWaves`, `allPops`;
+`peak` = the peak band's midpoint) and `spatial_interaction_pairs.json`
 (source `neighbourStats`, `pop` = the pair "A × B"). With `shufflePops` set on an interaction run (the
 conditional null), the log-odds is observed vs that null's exact mean, so ≈ 0 means "no different from
 the shuffled populations in general". The same holds for a stratified run ("Keep position along",

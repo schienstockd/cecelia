@@ -2,7 +2,7 @@
   "id": "edge_profile",
   "label": "Measure along the edge",
   "category": "profiles",
-  "sketch": "cellDistance",
+  "sketch": "edgeProfile",
   "answers": "How does a measure change across an edge?",
   "modules": {
     "spatialAnalysis": ["flow", "clust", "region", "live", "track", "trackclust"]

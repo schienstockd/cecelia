@@ -25,7 +25,8 @@ export const PLOT_SKETCH_KINDS = [
   'cell', 'track', 'popImage', 'cellDistance', 'contactImages', 'spreadImages', 'popOverTime',
   'states', 'motif', 'movementPatterns', 'contacts', 'stateSignature', 'transitions', 'clusters', 'umap',
   'gate', 'image', 'tracksStar', 'trackLanes', 'trackCard', 'motifCard', 'statesCard', 'masks',
-  'stateCount', 'trackCheck', 'planes', 'probability', 'curve', 'regions', 'popPositions', 'generic',
+  'stateCount', 'trackCheck', 'planes', 'probability', 'curve', 'regions', 'popPositions',
+  'proximityBands', 'proximityWaves', 'proximityOrder', 'proximityImages', 'edgeProfile', 'generic',
   'filmstrip', 'figure', 'clusterStates', 'clusterTransitions',
 ] as const
 export type PlotSketchKind = typeof PLOT_SKETCH_KINDS[number]
@@ -132,6 +133,15 @@ function tracksStar(): SketchShape[] {
   return [...out, dot(48, 30, 2, 'dim fill')]
 }
 
+/** One image of a proximity comparison: a structure, a dashed band round it, cells near it (accent)
+ *  and away from it (accent `far`, else dim). `ox` = the image's left edge (2 or 50). */
+const PROX_NEAR: number[][] = [[14, 28], [34, 31], [24, 20], [21, 39], [29, 39]]
+const proximityImage = (ox: number, near: number, far: number[][]): SketchShape[] => [
+  ...placed([path('ink fill-dim', BLOB)], ox + 7.6, 19.5, 0.3),
+  { el: 'ellipse', x: ox + 22, y: 30, rx: 13, ry: 11, cls: 'dim dash' },
+  ...dots(PROX_NEAR.slice(0, near).map(([x, y]) => [ox - 2 + x!, y!]), 2.2, 'acc fill'),
+  ...dots(far.map(([x, y]) => [ox - 2 + x!, y!]), 2.2, 'acc fill'),
+  ...dots([[7, 11], [40, 12], [8, 48], [41, 49]].filter(p => !far.some(f => f[0] === p[0])).map(([x, y]) => [ox - 2 + x!, y!]), 2.2, 'fill-dim')]
 /** A short track in state colours, one segment per colour, starting at (x, y). */
 const STATE_STEPS = [[8, -5], [7, 2], [7, -6]]
 function stateTrack(x: number, y: number, cols: string[]): SketchShape[] {
@@ -220,6 +230,28 @@ const ART: Record<PlotSketchKind, () => SketchShape[]> = {
   regions: () => [frame(6, 6, 84, 48), path('dim dash', 'M48 6 C40 22 58 38 50 54'),
     ...dots([[16, 16], [26, 26], [18, 38], [32, 44], [34, 14]], 3.2, 'acc fill'), dot(24, 48, 3.2, 'fill-dim'),
     ...dots([[62, 16], [78, 22], [66, 34], [82, 44], [70, 46]], 3.2, 'fill-dim'), dot(80, 12, 3.2, 'acc fill')],
+  // proximity profile: a structure, distance bands round it, its cells crowding the first band
+  proximityBands: () => [
+    { el: 'ellipse', x: 48, y: 30, rx: 36, ry: 23, cls: 'dim dash' },
+    { el: 'ellipse', x: 48, y: 30, rx: 20, ry: 14, cls: 'dim dash' },
+    ...placed([path('ink fill-dim', BLOB)], 26.4, 14.25, 0.45),
+    ...dots([[33, 26], [63, 34], [42, 18], [55, 42], [34, 36]], 2.4, 'acc fill'),
+    ...dots([[7, 12], [89, 16], [10, 50], [86, 48]], 2.4, 'fill-dim')],
+  // proximity waves: a region edge, the inside shaded, one population peaking inside and one outside
+  proximityWaves: () => [{ el: 'rect', x: 6, y: 8, w: 42, h: 42, cls: 'fill-acc' },
+    path('dim', 'M6 50 L90 50'), path('ink', 'M48 6 L48 54'),
+    path('acc thick', 'M8 50 C22 50 24 16 30 16 C36 16 40 50 46 50'),
+    path('ink thick', 'M50 50 C56 50 60 26 67 26 C74 26 78 50 88 50')],
+  // proximity peak and order: from the edge outwards, each population's peak in turn
+  proximityOrder: () => [path('ink', 'M8 8 L8 54'), ...arrow(8, 48, 90, 48, 'dim'),
+    path('dim dash', 'M26 48 L26 20 M50 48 L50 28 M74 48 L74 36'),
+    dot(26, 18, 4, 'acc fill'), dot(50, 26, 4, 'ink fill'), dot(74, 34, 4, 'dim fill')],
+  // proximity across images: the same structure in two images, cells crowding its band in one only
+  proximityImages: () => twoImages(proximityImage(2, 5, []), proximityImage(50, 1, [[7, 11], [41, 49]])),
+  // measure along the edge: the edge upright, its inside shaded, a measure falling off across it
+  edgeProfile: () => [{ el: 'rect', x: 6, y: 8, w: 42, h: 42, cls: 'fill-acc' },
+    path('dim', 'M6 50 L90 50'), path('ink dash', 'M48 6 L48 54'),
+    path('acc thick', 'M8 16 C30 16 40 20 48 30 C56 40 66 44 88 44')],
   // the image as a row of frames, the cell moving through them
   filmstrip: () => [3, 26, 49, 72].flatMap((fx, i) => [frame(fx, 12, 21, 32),
     ...placed([path('acc fill-acc', BLOB)], fx - 6 + i * 1.2, 16 - i * 2.5, 0.32)]),

@@ -1,0 +1,23 @@
+{
+  "id": "spatial_proximity_order",
+  "label": "Proximity peak and order",
+  "category": "compare",
+  "sketch": "proximityOrder",
+  "answers": "Does a population's peak or order shift by group?",
+  "module": "spatialAnalysis",
+  "family": "summary",
+  "chartTypes": ["boxplot", "strip", "bar"],
+  "whiteboardCompatible": true,
+  "dataSource": {
+    "popTypes": [
+      { "popType": "flow", "granularity": "cell", "label": "Gated" }
+    ],
+    "imageMetric": { "source": "proximityWaves", "task": "Proximity profile", "allPops": true },
+    "measure": "centroid",
+    "measureOptions": ["peak", "centroid", "peakLo", "fwhm", "onset", "rank", "peakShare"],
+    "measureLabels": { "peak": "peak (µm)", "centroid": "centroid (µm)", "peakLo": "peak band start (µm)", "fwhm": "FWHM (µm)",
+                       "onset": "onset (µm)", "rank": "order rank", "peakShare": "peak share" }
+  },
+  "scopeModes": ["summarised", "by_attr"],
+  "params": []
+}
