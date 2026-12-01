@@ -1,0 +1,861 @@
+{
+  "first_day": "2026-09-27",
+  "flow": {
+    "check": {
+      "settled": 400,
+      "verify": 632,
+      "waiting": 159
+    },
+    "first_day": "2026-09-27",
+    "into_check": {
+      "agent_run": 5,
+      "last_pass": "2026-12-01",
+      "merged": 117,
+      "not_listed": 299,
+      "notes": 1467,
+      "rules_only": 13,
+      "since_pass": 0,
+      "stranded": 2,
+      "tagged_later": 24,
+      "untested": 122
+    },
+    "last_day": "2026-12-01",
+    "plausible_fixed": 736,
+    "plausible_total": 2041,
+    "real": {
+      "fixed": 233,
+      "not_filed": 88,
+      "open_issue": 57,
+      "wont_fix": 4
+    },
+    "recital": {
+      "fixed": 1960,
+      "not_fixed": 162,
+      "plausible": 1305
+    },
+    "required": 1386,
+    "required_fixed": 1224,
+    "verify": {
+      "not_a_bug": 166,
+      "parked": 65,
+      "real": 382,
+      "unchecked": 19
+    }
+  },
+  "last_day": "2026-12-01",
+  "passes": [
+    {
+      "date": "2026-10-02",
+      "fixed": 0,
+      "open": {
+        "1_2w": 0,
+        "over_2w": 0,
+        "under_1w": 0
+      },
+      "tokens": null
+    },
+    {
+      "date": "2026-10-04",
+      "fixed": 0,
+      "open": {
+        "1_2w": 0,
+        "over_2w": 0,
+        "under_1w": 4
+      },
+      "tokens": {
+        "rules": 35993,
+        "sweep": 113025,
+        "verify": 2311708
+      }
+    },
+    {
+      "date": "2026-10-05",
+      "fixed": 0,
+      "open": {
+        "1_2w": 0,
+        "over_2w": 0,
+        "under_1w": 0
+      },
+      "tokens": null
+    },
+    {
+      "date": "2026-10-06",
+      "fixed": 2,
+      "open": {
+        "1_2w": 0,
+        "over_2w": 0,
+        "under_1w": 6
+      },
+      "tokens": {
+        "rules": 51585,
+        "sweep": 88626,
+        "verify": 3040999
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "fixed": 1,
+      "open": {
+        "1_2w": 0,
+        "over_2w": 0,
+        "under_1w": 22
+      },
+      "tokens": {
+        "rules": 60672,
+        "sweep": 283054,
+        "verify": 5579804
+      }
+    },
+    {
+      "date": "2026-10-13",
+      "fixed": 12,
+      "open": {
+        "1_2w": 1,
+        "over_2w": 0,
+        "under_1w": 31
+      },
+      "tokens": {
+        "rules": 77940,
+        "sweep": 363164,
+        "verify": 6081813
+      }
+    },
+    {
+      "date": "2026-10-20",
+      "fixed": 30,
+      "open": {
+        "1_2w": 1,
+        "over_2w": 1,
+        "under_1w": 5
+      },
+      "tokens": {
+        "rules": 89877,
+        "sweep": 190684,
+        "verify": 2756462
+      }
+    },
+    {
+      "date": "2026-10-27",
+      "fixed": 4,
+      "open": {
+        "1_2w": 1,
+        "over_2w": 2,
+        "under_1w": 3
+      },
+      "tokens": {
+        "rules": 100560,
+        "sweep": 75884,
+        "verify": 946100
+      }
+    },
+    {
+      "date": "2026-11-03",
+      "fixed": 17,
+      "open": {
+        "1_2w": 0,
+        "over_2w": 3,
+        "under_1w": 11
+      },
+      "tokens": {
+        "rules": 93670,
+        "sweep": 294765,
+        "verify": 5324363
+      }
+    },
+    {
+      "date": "2026-11-10",
+      "fixed": 51,
+      "open": {
+        "1_2w": 0,
+        "over_2w": 0,
+        "under_1w": 41
+      },
+      "tokens": {
+        "rules": 87212,
+        "sweep": 474992,
+        "verify": 10436843
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "fixed": 43,
+      "open": {
+        "1_2w": 25,
+        "over_2w": 0,
+        "under_1w": 45
+      },
+      "tokens": {
+        "rules": 110552,
+        "sweep": 434623,
+        "verify": 12708250
+      }
+    },
+    {
+      "date": "2026-11-24",
+      "fixed": 40,
+      "open": {
+        "1_2w": 23,
+        "over_2w": 24,
+        "under_1w": 63
+      },
+      "tokens": {
+        "rules": 0,
+        "sweep": 536856,
+        "verify": 11534210
+      }
+    },
+    {
+      "date": "2026-12-01",
+      "fixed": 34,
+      "open": {
+        "1_2w": 51,
+        "over_2w": 42,
+        "under_1w": 52
+      },
+      "tokens": {
+        "rules": 145402,
+        "sweep": 715919,
+        "verify": 14636172
+      }
+    }
+  ],
+  "sessions": 441,
+  "tokens_from": "2026-10-27",
+  "weeks": [
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 2,
+          "shipped_with_finding": 0
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 1,
+          "fixed_pre_commit": 2,
+          "none": 5,
+          "shipped_with_finding": 0
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        }
+      },
+      "changes": 9,
+      "findings": {
+        "dropped_no_action": 0,
+        "false_positive": 1,
+        "fixed_pre_commit": 2,
+        "none": 7,
+        "shipped_with_finding": 0
+      },
+      "ongoing": false,
+      "partial": true,
+      "prompt_edits": 1,
+      "prs": 17,
+      "reviewer_tokens": null,
+      "rule_edits": 4,
+      "sessions": 5,
+      "sessions_since": 429,
+      "wait_s": {
+        "convention": 47.9,
+        "fanout": 37.5,
+        "plan": null,
+        "result": null
+      },
+      "week": "2026-09-21"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 6,
+          "false_positive": 0,
+          "fixed_pre_commit": 58,
+          "none": 2,
+          "shipped_with_finding": 2
+        },
+        "fanout": {
+          "dropped_no_action": 8,
+          "false_positive": 5,
+          "fixed_pre_commit": 75,
+          "none": 4,
+          "shipped_with_finding": 8
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        }
+      },
+      "changes": 196,
+      "findings": {
+        "dropped_no_action": 14,
+        "false_positive": 5,
+        "fixed_pre_commit": 133,
+        "none": 6,
+        "shipped_with_finding": 10
+      },
+      "ongoing": false,
+      "partial": false,
+      "prompt_edits": 4,
+      "prs": 149,
+      "reviewer_tokens": null,
+      "rule_edits": 10,
+      "sessions": 53,
+      "sessions_since": 426,
+      "wait_s": {
+        "convention": 39.1,
+        "fanout": 41.8,
+        "plan": null,
+        "result": null
+      },
+      "week": "2026-09-28"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 1,
+          "false_positive": 0,
+          "fixed_pre_commit": 68,
+          "none": 8,
+          "shipped_with_finding": 0
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 78,
+          "none": 2,
+          "shipped_with_finding": 2
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        }
+      },
+      "changes": 236,
+      "findings": {
+        "dropped_no_action": 1,
+        "false_positive": 0,
+        "fixed_pre_commit": 146,
+        "none": 10,
+        "shipped_with_finding": 2
+      },
+      "ongoing": false,
+      "partial": false,
+      "prompt_edits": 1,
+      "prs": 148,
+      "reviewer_tokens": null,
+      "rule_edits": 8,
+      "sessions": 59,
+      "sessions_since": 376,
+      "wait_s": {
+        "convention": 35.4,
+        "fanout": 36.5,
+        "plan": null,
+        "result": null
+      },
+      "week": "2026-10-05"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 40,
+          "none": 0,
+          "shipped_with_finding": 1
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 1,
+          "fixed_pre_commit": 29,
+          "none": 3,
+          "shipped_with_finding": 5
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        }
+      },
+      "changes": 145,
+      "findings": {
+        "dropped_no_action": 0,
+        "false_positive": 1,
+        "fixed_pre_commit": 69,
+        "none": 3,
+        "shipped_with_finding": 6
+      },
+      "ongoing": false,
+      "partial": false,
+      "prompt_edits": 1,
+      "prs": 88,
+      "reviewer_tokens": null,
+      "rule_edits": 5,
+      "sessions": 44,
+      "sessions_since": 319,
+      "wait_s": {
+        "convention": 34.6,
+        "fanout": 33.2,
+        "plan": null,
+        "result": null
+      },
+      "week": "2026-10-12"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 20,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 8,
+          "none": 2,
+          "shipped_with_finding": 2
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        }
+      },
+      "changes": 44,
+      "findings": {
+        "dropped_no_action": 0,
+        "false_positive": 0,
+        "fixed_pre_commit": 28,
+        "none": 2,
+        "shipped_with_finding": 2
+      },
+      "ongoing": false,
+      "partial": false,
+      "prompt_edits": 0,
+      "prs": 20,
+      "reviewer_tokens": null,
+      "rule_edits": 1,
+      "sessions": 8,
+      "sessions_since": 277,
+      "wait_s": {
+        "convention": 36.6,
+        "fanout": 32.4,
+        "plan": null,
+        "result": null
+      },
+      "week": "2026-10-19"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 78,
+          "none": 0,
+          "shipped_with_finding": 1
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 27,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        }
+      },
+      "changes": 172,
+      "findings": {
+        "dropped_no_action": 0,
+        "false_positive": 0,
+        "fixed_pre_commit": 105,
+        "none": 0,
+        "shipped_with_finding": 1
+      },
+      "ongoing": false,
+      "partial": false,
+      "prompt_edits": 1,
+      "prs": 116,
+      "reviewer_tokens": {
+        "convention": 80712102,
+        "fanout": 84765235,
+        "plan": 0,
+        "result": 0
+      },
+      "rule_edits": 5,
+      "sessions": 44,
+      "sessions_since": 271,
+      "wait_s": {
+        "convention": 33.9,
+        "fanout": 29.9,
+        "plan": null,
+        "result": null
+      },
+      "week": "2026-10-26"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 55,
+          "none": 1,
+          "shipped_with_finding": 1
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 61,
+          "none": 1,
+          "shipped_with_finding": 2
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 2,
+          "fixed_pre_commit": 34,
+          "none": 6,
+          "shipped_with_finding": 0
+        }
+      },
+      "changes": 241,
+      "findings": {
+        "dropped_no_action": 0,
+        "false_positive": 2,
+        "fixed_pre_commit": 150,
+        "none": 8,
+        "shipped_with_finding": 3
+      },
+      "ongoing": false,
+      "partial": false,
+      "prompt_edits": 9,
+      "prs": 147,
+      "reviewer_tokens": {
+        "convention": 143302663,
+        "fanout": 162109197,
+        "plan": 0,
+        "result": 73190303
+      },
+      "rule_edits": 10,
+      "sessions": 48,
+      "sessions_since": 230,
+      "wait_s": {
+        "convention": 29.9,
+        "fanout": 28.3,
+        "plan": null,
+        "result": 48.8
+      },
+      "week": "2026-11-02"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 92,
+          "none": 4,
+          "shipped_with_finding": 4
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 2,
+          "fixed_pre_commit": 105,
+          "none": 6,
+          "shipped_with_finding": 1
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 3,
+          "fixed_pre_commit": 35,
+          "none": 3,
+          "shipped_with_finding": 2
+        }
+      },
+      "changes": 281,
+      "findings": {
+        "dropped_no_action": 0,
+        "false_positive": 5,
+        "fixed_pre_commit": 232,
+        "none": 13,
+        "shipped_with_finding": 7
+      },
+      "ongoing": false,
+      "partial": false,
+      "prompt_edits": 1,
+      "prs": 186,
+      "reviewer_tokens": {
+        "convention": 185503561,
+        "fanout": 207858054,
+        "plan": 0,
+        "result": 98021412
+      },
+      "rule_edits": 2,
+      "sessions": 65,
+      "sessions_since": 186,
+      "wait_s": {
+        "convention": 28.8,
+        "fanout": 27.1,
+        "plan": null,
+        "result": 40.5
+      },
+      "week": "2026-11-09"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 0,
+          "false_positive": 1,
+          "fixed_pre_commit": 74,
+          "none": 2,
+          "shipped_with_finding": 5
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 39,
+          "none": 7,
+          "shipped_with_finding": 2
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 0,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 2,
+          "fixed_pre_commit": 32,
+          "none": 2,
+          "shipped_with_finding": 5
+        }
+      },
+      "changes": 209,
+      "findings": {
+        "dropped_no_action": 0,
+        "false_positive": 3,
+        "fixed_pre_commit": 145,
+        "none": 11,
+        "shipped_with_finding": 12
+      },
+      "ongoing": false,
+      "partial": false,
+      "prompt_edits": 0,
+      "prs": 162,
+      "reviewer_tokens": {
+        "convention": 149551782,
+        "fanout": 181881463,
+        "plan": 0,
+        "result": 83969626
+      },
+      "rule_edits": 7,
+      "sessions": 81,
+      "sessions_since": 123,
+      "wait_s": {
+        "convention": 30.3,
+        "fanout": 31.0,
+        "plan": null,
+        "result": 54.9
+      },
+      "week": "2026-11-16"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 0,
+          "false_positive": 1,
+          "fixed_pre_commit": 67,
+          "none": 1,
+          "shipped_with_finding": 0
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 3,
+          "fixed_pre_commit": 44,
+          "none": 2,
+          "shipped_with_finding": 11
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 1,
+          "fixed_pre_commit": 7,
+          "none": 0,
+          "shipped_with_finding": 0
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 4,
+          "fixed_pre_commit": 48,
+          "none": 0,
+          "shipped_with_finding": 0
+        }
+      },
+      "changes": 226,
+      "findings": {
+        "dropped_no_action": 0,
+        "false_positive": 9,
+        "fixed_pre_commit": 166,
+        "none": 3,
+        "shipped_with_finding": 11
+      },
+      "ongoing": false,
+      "partial": false,
+      "prompt_edits": 2,
+      "prs": 150,
+      "reviewer_tokens": {
+        "convention": 148070677,
+        "fanout": 167902915,
+        "plan": 2530315,
+        "result": 110765845
+      },
+      "rule_edits": 4,
+      "sessions": 45,
+      "sessions_since": 45,
+      "wait_s": {
+        "convention": 29.0,
+        "fanout": 27.8,
+        "plan": 59.7,
+        "result": 41.8
+      },
+      "week": "2026-11-23"
+    },
+    {
+      "by_reviewer": {
+        "convention": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 16,
+          "none": 0,
+          "shipped_with_finding": 3
+        },
+        "fanout": {
+          "dropped_no_action": 0,
+          "false_positive": 1,
+          "fixed_pre_commit": 25,
+          "none": 0,
+          "shipped_with_finding": 1
+        },
+        "plan": {
+          "dropped_no_action": 0,
+          "false_positive": 0,
+          "fixed_pre_commit": 33,
+          "none": 0,
+          "shipped_with_finding": 2
+        },
+        "result": {
+          "dropped_no_action": 0,
+          "false_positive": 1,
+          "fixed_pre_commit": 11,
+          "none": 0,
+          "shipped_with_finding": 2
+        }
+      },
+      "changes": 66,
+      "findings": {
+        "dropped_no_action": 0,
+        "false_positive": 2,
+        "fixed_pre_commit": 85,
+        "none": 0,
+        "shipped_with_finding": 8
+      },
+      "ongoing": true,
+      "partial": true,
+      "prompt_edits": 0,
+      "prs": 39,
+      "reviewer_tokens": {
+        "convention": 42664451,
+        "fanout": 51467389,
+        "plan": 11205423,
+        "result": 27651014
+      },
+      "rule_edits": 0,
+      "sessions": 19,
+      "sessions_since": 0,
+      "wait_s": {
+        "convention": 26.0,
+        "fanout": 24.8,
+        "plan": 62.4,
+        "result": 36.8
+      },
+      "week": "2026-11-30"
+    }
+  ]
+}
