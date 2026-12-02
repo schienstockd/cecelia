@@ -803,7 +803,7 @@ class DefaultRunnerEnvTest(unittest.TestCase):
         from cecelia.effectiveness import recital
         done = mock.Mock(returncode=0, stdout='{"result": "ok"}', stderr="")
         with mock.patch.object(recital, "_resolve_claude_bin", return_value="/bin/claude"), \
-             mock.patch.object(recital.subprocess, "run", return_value=done) as run:
+             mock.patch.object(recital, "run_tree", return_value=done) as run:
             recital._default_runner("prompt", timeout=5)
         self.assertEqual(run.call_args.kwargs["env"]["CECELIA_OBSERVER_NO_PAIR"], "1")
 
@@ -821,7 +821,7 @@ class DefaultRunnerTest(unittest.TestCase):
         big = "x" * 300_000  # > Linux MAX_ARG_STRLEN (128 KB) — E2BIG if it were argv
         done = mock.Mock(returncode=0, stdout='{"result": "ok\\n"}', stderr="")
         with mock.patch.object(r, "_resolve_claude_bin", return_value="/bin/claude"), \
-                mock.patch.object(r.subprocess, "run", return_value=done) as run:
+                mock.patch.object(r, "run_tree", return_value=done) as run:
             self.assertEqual(r._default_runner(big).text, "ok")
         argv, kwargs = run.call_args.args[0], run.call_args.kwargs
         self.assertEqual(argv, ["/bin/claude", "-p", "--model", "opus", "--output-format", "json"])
@@ -832,13 +832,13 @@ class DefaultRunnerTest(unittest.TestCase):
         from cecelia.effectiveness import recital as r
         done = mock.Mock(returncode=1, stdout="You've hit your session limit · resets 1:40am\n", stderr="")
         with mock.patch.object(r, "_resolve_claude_bin", return_value="/bin/claude"), \
-                mock.patch.object(r.subprocess, "run", return_value=done):
+                mock.patch.object(r, "run_tree", return_value=done):
             with self.assertRaisesRegex(RecitalError, "stdout:\nYou've hit your session limit"):
                 r._default_runner("p")
         # a warning on stderr doesn't hide the limit on stdout
         done.stderr = "Warning: something\n"
         with mock.patch.object(r, "_resolve_claude_bin", return_value="/bin/claude"), \
-                mock.patch.object(r.subprocess, "run", return_value=done):
+                mock.patch.object(r, "run_tree", return_value=done):
             with self.assertRaisesRegex(RecitalError, "stderr:\nWarning: something\nstdout:\nYou've hit your session"):
                 r._default_runner("p")
 
@@ -849,7 +849,7 @@ class DefaultRunnerTest(unittest.TestCase):
                '"cache_read_input_tokens": 41000, "output_tokens": 812}}')
         done = mock.Mock(returncode=0, stdout=out, stderr="")
         with mock.patch.object(r, "_resolve_claude_bin", return_value="/bin/claude"), \
-                mock.patch.object(r.subprocess, "run", return_value=done):
+                mock.patch.object(r, "run_tree", return_value=done):
             reply = r._default_runner("p")
         self.assertEqual(reply.text, "- **a.py:1** — x [**confirmed**]")
         self.assertEqual(reply.tokens, {"input": 3, "cache_write": 9000, "cache_read": 41000, "output": 812})
@@ -860,7 +860,7 @@ class DefaultRunnerTest(unittest.TestCase):
         from cecelia.effectiveness import recital as r
         done = mock.Mock(returncode=0, stdout='{"is_error": true, "result": "API Error: overloaded"}', stderr="")
         with mock.patch.object(r, "_resolve_claude_bin", return_value="/bin/claude"), \
-                mock.patch.object(r.subprocess, "run", return_value=done):
+                mock.patch.object(r, "run_tree", return_value=done):
             with self.assertRaisesRegex(RecitalError, "stdout:\nAPI Error: overloaded"):
                 r._default_runner("p")
 
@@ -869,16 +869,62 @@ class DefaultRunnerTest(unittest.TestCase):
         done = mock.Mock(returncode=1, stdout='{"is_error": true, "result": "You\'ve hit your session limit · resets 1:40am"}',
                          stderr="")
         with mock.patch.object(r, "_resolve_claude_bin", return_value="/bin/claude"), \
-                mock.patch.object(r.subprocess, "run", return_value=done):
+                mock.patch.object(r, "run_tree", return_value=done):
             with self.assertRaisesRegex(RecitalError, "stdout:\nYou've hit your session limit · resets 1:40am$"):
                 r._default_runner("p")
 
     def test_spawn_oserror_becomes_recital_error(self):
         from cecelia.effectiveness import recital as r
         with mock.patch.object(r, "_resolve_claude_bin", return_value="/bin/claude"), \
-                mock.patch.object(r.subprocess, "run", side_effect=OSError(7, "Argument list too long")):
+                mock.patch.object(r, "run_tree", side_effect=OSError(7, "Argument list too long")):
             with self.assertRaises(RecitalError):
                 r._default_runner("p")
+
+
+class DefaultRunnerTimeoutTest(unittest.TestCase):
+    """A timed-out `claude -p` dies with everything it started (its MCP servers, the tools it runs).
+    `subprocess.run(timeout=)` killed `claude` only and left its children running."""
+
+    @unittest.skipUnless(os.name == "posix", "a shebang stand-in for `claude`")
+    def test_the_prompt_reaches_a_real_process_on_stdin(self):
+        import sys
+        from cecelia.effectiveness import recital as r
+        with tempfile.TemporaryDirectory() as d:
+            fake = pathlib.Path(d) / "claude"   # echoes its stdin back as the result
+            fake.write_text(f"#!{sys.executable}\nimport json, sys\n"
+                            "print(json.dumps({'result': sys.stdin.read()}))\n", encoding="utf-8")
+            fake.chmod(0o755)
+            with mock.patch.object(r, "_resolve_claude_bin", return_value=str(fake)):
+                self.assertEqual(r._default_runner("the prompt — ü", timeout=30).text, "the prompt — ü")
+
+    @unittest.skipUnless(os.name == "posix", "Windows: `taskkill /T` walks the tree")
+    def test_a_timed_out_reviewer_takes_its_children_with_it(self):
+        import sys
+        import time
+        from cecelia.effectiveness import recital as r
+        with tempfile.TemporaryDirectory() as d:
+            pid_file = pathlib.Path(d) / "child.pid"
+            sleeper = f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+            fake = pathlib.Path(d) / "claude"   # a stand-in that starts a child, then hangs
+            fake.write_text(f"#!{sys.executable}\nimport subprocess, sys, time\n"
+                            f"subprocess.Popen([sys.executable, '-c', {sleeper!r}])\ntime.sleep(60)\n",
+                            encoding="utf-8")
+            fake.chmod(0o755)
+            t0 = time.monotonic()
+            with mock.patch.object(r, "_resolve_claude_bin", return_value=str(fake)):
+                with self.assertRaisesRegex(RecitalError, "claude timed out after 2"):
+                    r._default_runner("p", timeout=2)
+            self.assertLess(time.monotonic() - t0, 20)
+            pid = int(pid_file.read_text(encoding="utf-8"))
+            for _ in range(50):   # reparented to init, which reaps it a moment after the kill
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.1)
+            else:
+                os.kill(pid, 9)
+                self.fail(f"claude's child {pid} outlived the timeout")
 
 
 class RecitalCliMergeTest(unittest.TestCase):

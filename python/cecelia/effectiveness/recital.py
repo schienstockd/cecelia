@@ -263,6 +263,7 @@ from .git_context import current_pr as _current_pr  # noqa: E402  (kept near use
 from .git_context import git_dir as _git_dir  # noqa: E402
 from .git_context import git_output as _git_output  # noqa: E402
 from .agent_sandbox import SANDBOX_SETTINGS, WORKTREE_ROOT, agent_env  # noqa: E402
+from .proc_tree import run_tree  # noqa: E402
 from .git_context import parse_diff as _parse_diff  # noqa: E402
 from .git_context import repo_root as _repo_root  # noqa: E402
 
@@ -303,15 +304,14 @@ def _default_runner(prompt: str, timeout: float = 180.0, *, cwd: str | None = No
     # `env` replaces the whole environment (a sandboxed agent's `agent_env`, credentials stripped).
     env = {**os.environ, "CECELIA_OBSERVER_NO_PAIR": "1"} if env is None else env
     try:
-        result = subprocess.run(
+        # `run_tree`: a timeout kills claude's MCP servers and the tools it started too, not claude alone
+        result = run_tree(
             [claude_bin, "-p", "--model", REVIEWER_MODEL, "--output-format", "json", *extra_args],
             input=prompt,
             cwd=cwd,
             env=env,
-            capture_output=True,
             text=True,
             timeout=timeout,
-            check=False,
             encoding="utf-8",  # CLAUDE.md → Windows compatibility: default is cp1252 on Windows.
         )
     except subprocess.TimeoutExpired as e:
