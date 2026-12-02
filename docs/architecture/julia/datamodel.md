@@ -52,10 +52,10 @@ Functions taking each object as their first argument, by area — where the code
 | ai+lab log | 40 |  | 22 |
 | gating |  | 2 | 50 |
 | qc+checks | 4 | 32 | 15 |
-| plots+boards | 11 |  | 29 |
+| plots+boards | 11 |  | 30 |
 | tracking+spatial |  |  | 29 |
 | scheduler+chains | 18 |  | 4 |
-| tasks |  |  | 17 |
+| tasks |  |  | 20 |
 | run records |  |  | 16 |
 | jobs (export, import, maintenance) | 1 |  | 9 |
 | run history |  |  | 9 |
