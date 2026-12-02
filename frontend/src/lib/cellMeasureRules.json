@@ -9,6 +9,7 @@
     "contains_n":         { "kind": "spatial", "label": "Contains", "target": true },
     "edge_dist":          { "kind": "spatial", "label": "Edge distance" },
     "inside":             { "kind": "spatial", "label": "Inside" },
+    "edge_piece":         { "kind": "spatial", "label": "Edge piece" },
     "is.aggregate":       { "kind": "spatial", "label": "Aggregated" },
     "is.isolated":        { "kind": "spatial", "label": "Isolated" },
     "aggregate.id":       { "kind": "spatial", "label": "Aggregate ID" },
