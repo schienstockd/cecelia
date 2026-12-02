@@ -243,7 +243,8 @@ only accepted where the pictures agreed.
   pass's hand-lowered IoU 0.05 to three decimals; the two rules give the same pairs on these images.
 - Counting: `docs/agent-eval-prompts-archive` at c54e518ff (main code; it has no nucleus model).
 - Unitless TIFF check: `fix/tif-unitless-scale` at 401082635 (#2658).
-- Size replay: `fix/seg-diameter-mismatch` at 2c459b594 (#2663).
+- Size replay: `fix/seg-diameter-mismatch` at 2c459b594 (#2663, first version); the *Resolution* replay
+  at 8e8c6906d (2D/3D split).
 
 Agents' numbers are the paper's per-task means over 15 configurations; Cecelia's are one run each, with
 parameters taken from the literature, not tuned on ground truth. Not the same protocol: Cecelia was
@@ -261,31 +262,35 @@ driven by hand here, so these say what the platform can produce, not what an age
 - **Statistics:** the claim holds. B's warning catches a ~0.7 false-positive rate every time.
 - **Segmentation QC, after the fixes:** it now catches gross structural faults that degraded the result
   on real data: swapped channels (HeLa 20/20; BBBC014 93/96, where the task spec mislabelled the
-  channels), and z-merged or z-fragmented 3D objects (every 3D run, PQ 0–0.17, on the size rule the
-  runs used). It still misses subtle faults: blur, debris counted as cells, and wrong-but-plausible
+  channels), and z-merged or z-fragmented 3D objects on 4 of the 5 3D runs (PQ 0–0.17). The fifth (a
+  z-chained stack) was flagged only for tile-seam cuts, whose advice points at tiling, not z. It still misses subtle faults: blur, debris counted as cells, and wrong-but-plausible
   shapes.
-- **#2663 is a trade-off, not a clear improvement.** From a size distribution alone, a wrong Diameter on a
+- **#2663 was a trade-off, so it is now 2D only.** From a size distribution alone, a wrong Diameter on a
   scale-robust model looks the same as a whole population that really split or merged; both shift the
-  median. Replayed on the banked 3D stats:
-  - The z-chained stacks (stitch 0.2) are real merges. #2663 judges them against their own inflated
-    median and is silent; the old `seg.merged` fired on 2 of 3, rightly.
-  - The z-sliced stack (stitch 0.7) had the right Diameter and fragmented objects. #2663 names the
-    Diameter as off, though its text adds "unless the cells really are split or merged".
+  median. Replayed on the banked 3D stats, the first version of #2663:
+  - stayed silent on the z-chained stacks (stitch 0.2), which are real merges: it judged them against
+    their own inflated median. The old `seg.merged` fired on 2 of 3, rightly.
+  - named the Diameter as off on the z-sliced stack (stitch 0.7), which had the right Diameter and
+    fragmented objects.
   - `seg.seam_cuts` fires on all three under either rule.
-  - In exchange, on 2D cpsam runs at a Diameter over 2× off, #2663 keeps the alarm but changes the
-    advice: it names the parameter instead of sending the user to Cleanup. By A's measure those images
-    are still false alarms. Only in the band within 2× does it remove alarms: counting at 15 µm goes
-    from `seg.merged` on most images to a mismatch on 2.
-  A check that separates the cases needs a second signal, e.g. per-object z-extent against xy size for
-  z-chaining. The owner decides #2663.
-- **A wrong Diameter is now named as a parameter flag** (#2663). On these data it isn't a caught bad
-  result, because cpsam's output was not worse at a wrong diameter; it says so instead of pointing at
-  Cleanup.
+  In exchange, on 2D cpsam runs at a Diameter over 2× off, it names the parameter instead of sending the
+  user to Cleanup. By A's measure those images are still false alarms. Only in the band within 2× does it
+  remove alarms: counting at 15 µm goes from `seg.merged` on most images to a mismatch on 2.
+  **Resolution:** `objectStats.is3D` picks the rule. 2D keeps the mismatch check; 3D keeps the
+  given-diameter rule and never reports a mismatch. Replayed on the stats still on disk: 2D tallies
+  unchanged; the two stitch-0.2 stacks give `seg.merged` and quiet, the stitch-0.7 stack
+  `seg.fragmented` — the old rule's verdicts. A check that tells a wrong
+  Diameter from z-chaining in 3D would need a second signal (per-object z-extent against xy size); not
+  built.
+- **A wrong Diameter is now named as a parameter flag, in 2D** (#2663). On these data it isn't a caught
+  bad result, because cpsam's output was not worse at a wrong diameter; it says so instead of pointing
+  at Cleanup. In 3D a wrong Diameter still shows as fragmented or merged and points at Cleanup and the
+  Z-stitch threshold.
 - **Results:** where Cecelia has the capability, one untuned run is above the published agents' mean.
   Counting (0.90) is also above their best configuration (0.85); BBBC014 (0.967) is just under the best
   (0.98). HeLa nuclei (PQ 0.66) has no agent number in the same metric. Where Cecelia lacks the
-  capability (3D instances) it fails; on the size rule the runs used, the QC flagged every such run
-  (see the #2663 trade-off above).
+  capability (3D instances) it fails; the QC flagged every such run, 4 of 5 on the size rule (which #2663
+  keeps for 3D) and the fifth on seam cuts.
 - **The most useful single outcome** is the one the brief predicted: the platform's own silent failure
   (nucleus matching) was invisible to every number until ground truth and an overlay were put side by
   side. That is the "expensive verification" half of the argument, done once, and now a QC check.
