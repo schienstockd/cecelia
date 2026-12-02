@@ -204,6 +204,8 @@ end
     @test methods_measure_phrase("live.track.speed") == "speed"
     @test methods_measure_phrase("live.cell.hmm.state.movement_3") == "HMM states (movement_3)"
     @test methods_measure_phrase("surface_to_volume") == "surface-to-volume ratio"
+    # the words come from the file the frontend reads, not a copy
+    @test basename(Cecelia.CELL_MEASURE_RULES_FILE) == "cellMeasureRules.json" && isfile(Cecelia.CELL_MEASURE_RULES_FILE)
     # the shared case table — the frontend's `cellMeasureLabel` / `measureWords` assert the same rows
     cases = JSON3.read(read(joinpath(@__DIR__, "..", "..", "..", "frontend", "src", "lib",
                                      "cellMeasureRules.cases.json"), String)).cases
