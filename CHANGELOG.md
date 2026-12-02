@@ -44,7 +44,7 @@ These change results when old work is re-run:
 
 ### Changed
 
-- **Segmentation size QC** names a Diameter over 2× off the cells' size, rather than calling them fragmented or merged; fragments and merges are judged against the cells' own median.
+- **Segmentation size QC (2D)** names a Diameter over 2× off the cells' size instead of calling them fragmented or merged, judged against their own median. 3D is unchanged.
 - **Track-cluster heatmap and UMAP show the population shares the run clustered on,** not today's; the heatmap notes when gates changed since. Runs from before this read today's shares.
 - **One word for populations:** the app says *Populations* where it said *Pops* or *pop*.
 - **Summary-plot points** share one sina layout: no chevrons at thousands of points. Offset is now sina / random / none; a saved beeswarm opens as sina.

@@ -39,10 +39,11 @@ end
 # real data. They are `info`, never `warn`, until the maintainer has looked at what fires on real crops (the
 # P4 checkpoint; CLAUDE.md → *Real-data visual validation*). Move them here, nowhere else.
 const SEG_QC_MIN_OBJECTS     = 20     # fewer objects than this → too few to say anything about sizes
-const SEG_MISMATCH_RATIO     = 2.0    # median eq. diameter over 2× off the given one (either way) → diameter mismatch
-const SEG_TINY_RATIO         = 0.33   # an object below a third of the objects' median is "tiny"…
+const SEG_MISMATCH_RATIO     = 2.0    # 2D: median eq. diameter over 2× off the given one (either way) → diameter mismatch
+const SEG_FRAG_MEDIAN_RATIO  = 0.5    # 3D: median eq. diameter below half the given diameter → fragmented
+const SEG_TINY_RATIO         = 0.33   # an object below a third of the reference size is "tiny"…
 const SEG_TINY_FRAC          = 0.4    # …and this share of tiny objects → fragmented
-const SEG_MERGE_RATIO        = 1.6    # an object above 1.6× the objects' median is "far larger"…
+const SEG_MERGE_RATIO        = 1.6    # an object above 1.6× the reference size is "far larger"…
 const SEG_MERGE_FRAC         = 0.15   # …and this share of them → merged
 const SEG_UNSTABLE_MIN_FRAMES = 5     # fewer timepoints → no count-stability verdict
 const SEG_UNSTABLE_MIN_MEAN   = 10    # fewer cells per frame on average → counting noise dominates
@@ -78,11 +79,15 @@ findings. `diameter_um` is the cell diameter the user gave the segmenter, or `no
 backend has none — then only `seg.counts_unstable` can fire. All are `info`, with the measured numbers
 in `detail`. Bands: the `SEG_*` placeholders above.
 
-Two questions, kept apart. Does the population's median size agree with the given diameter (within
-`SEG_MISMATCH_RATIO`)? If not, `seg.diameter_mismatch` names both sizes and nothing else is judged —
-a scale-robust model (cpsam) segments well at a wrong diameter, and the shifted sizes say only that
-the parameter is off. If it does, fragments and merges are judged against the objects' OWN median, so
-a diameter that is roughly right does not turn the whole population into a tail.
+2D (`is3D` false): two questions, kept apart. Does the population's median size agree with the given
+diameter (within `SEG_MISMATCH_RATIO`)? If not, `seg.diameter_mismatch` names both sizes and nothing
+else is judged — a scale-robust model (cpsam) segments well at a wrong diameter, and the shifted sizes
+say only that the parameter is off. If it does, fragments and merges are judged against the objects'
+OWN median, so a diameter that is roughly right does not turn the whole population into a tail.
+
+3D: sizes are judged against the GIVEN diameter (the reference is the diameter itself). Z-stitching
+chains or slices whole populations, which shifts the median — exactly what the 2D rule would call a
+wrong diameter (lateral-line runs, the QC correctness eval in PR #2649).
 """
 function seg_object_qc_findings(stats; diameter_um::Union{Nothing,Real} = nothing)
     findings = Dict{String,Any}[]
@@ -99,16 +104,20 @@ function seg_object_qc_findings(stats; diameter_um::Union{Nothing,Real} = nothin
         median_ratio = med / d
         detail = Dict{String,Any}("diameterUm" => d, "medianDiameterUm" => round(med; digits = 2),
                                   "medianRatio" => round(median_ratio; digits = 2), "nObjects" => n_obj)
-        if median_ratio > SEG_MISMATCH_RATIO || median_ratio < 1 / SEG_MISMATCH_RATIO
+        is_3d = _get("is3D") === true
+        if !is_3d && (median_ratio > SEG_MISMATCH_RATIO || median_ratio < 1 / SEG_MISMATCH_RATIO)
             push!(findings, qc_finding("info", "seg.diameter_mismatch"; median = round(med; sigdigits = 3),
                 given = round(d; sigdigits = 3), detail = detail))
         else
-            tiny_frac  = _frac_below(qv, SEG_TINY_RATIO * med)
-            large_frac = 1.0 - _frac_below(qv, SEG_MERGE_RATIO * med)
-            tiny_frac >= SEG_TINY_FRAC && push!(findings, qc_finding("info", "seg.fragmented";
+            ref        = is_3d ? d : med
+            sfx        = is_3d ? "_3d" : ""   # 3D wording: judged against the Diameter, not the rest
+            tiny_frac  = _frac_below(qv, SEG_TINY_RATIO * ref)
+            large_frac = 1.0 - _frac_below(qv, SEG_MERGE_RATIO * ref)
+            frag = tiny_frac >= SEG_TINY_FRAC || (is_3d && median_ratio < SEG_FRAG_MEDIAN_RATIO)
+            frag && push!(findings, qc_finding("info", "seg.fragmented"; key = "seg.fragmented" * sfx,
                 detail = merge(detail, Dict{String,Any}("tinyFrac" => round(tiny_frac; digits = 3)))))
             large_frac >= SEG_MERGE_FRAC && push!(findings, qc_finding("info", "seg.merged";
-                pct = round(Int, large_frac * 100),
+                pct = round(Int, large_frac * 100), key = "seg.merged" * sfx,
                 detail = merge(detail, Dict{String,Any}("largeFrac" => round(large_frac; digits = 3)))))
         end
     end

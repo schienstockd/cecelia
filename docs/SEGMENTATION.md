@@ -1513,15 +1513,17 @@ JSON as `objectStats`, beside `labelCounts`. Thresholds live only in Julia.
 
 | Code | Fires when (placeholder band) | Needs |
 |---|---|---|
-| `seg.diameter_mismatch` | median equivalent diameter over 2× off the given diameter, either way; then nothing else about sizes is judged | a diameter, ≥ 20 objects |
-| `seg.fragmented` | (median within 2× of the given diameter) ≥ 40% of objects < 0.33 × the objects' own median | a diameter, ≥ 20 objects |
-| `seg.merged` | (median within 2× of the given diameter) ≥ 15% of objects > 1.6 × the objects' own median | a diameter, ≥ 20 objects |
+| `seg.diameter_mismatch` | 2D only: median equivalent diameter over 2× off the given diameter, either way; then nothing else about sizes is judged | a diameter, ≥ 20 objects |
+| `seg.fragmented` | 2D (median within 2× of the given diameter): ≥ 40% of objects < 0.33 × the objects' own median. 3D: median < 0.5 × the given diameter, or ≥ 40% of objects < 0.33 × it | a diameter, ≥ 20 objects |
+| `seg.merged` | 2D (median within 2× of the given diameter): ≥ 15% of objects > 1.6 × the objects' own median. 3D: ≥ 15% of objects > 1.6 × the given diameter | a diameter, ≥ 20 objects |
 | `seg.counts_unstable` | median frame-to-frame change in the count ≥ 20% of it | ≥ 5 frames, ≥ 10 objects per frame on average |
 
 Why the split: cellpose-SAM segments well at a wrong diameter (the QC correctness eval, BIABench HeLa
 and NPC counting, PR #2649): against the given diameter, a ÷3 or ×2 setting
 flagged nearly every image as fragmented or merged while the result was unchanged. The sizes then
 report the parameter, so they say that, and fragments and merges are judged within the population.
+3D keeps the given diameter as the reference: z-stitching chains or slices whole populations (the
+lateral-line runs, same eval), and the 2D rule would excuse exactly that as a wrong Diameter.
 
 The "given diameter" is cellpose's `cellDiameter` for the `base` group. Coastal has no diameter
 param, so only `seg.counts_unstable` can fire there; stacked `base` passes with different diameters,

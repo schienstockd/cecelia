@@ -265,6 +265,13 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "seg.merged" => (
         short = "{pct}% of objects far larger than the rest",
         long  = "Check Cleanup (AF correction, a lighter smoothing) before changing the diameter — merged cells usually mean shared background or blurred edges joining neighbours."),
+    # 3D judges sizes against the given Diameter, not the population (qc/segment.jl) — same codes
+    "seg.fragmented_3d" => (      # emitted under code `seg.fragmented`
+        short = "Objects far smaller than the cell diameter",
+        long  = "Check Cleanup (smoothing, AF correction) before changing the diameter — fragments usually come from noisy or uneven signal, and a minimum size only hides them. Also try a lower Z-stitch threshold: too high slices cells across planes."),
+    "seg.merged_3d" => (          # emitted under code `seg.merged`
+        short = "{pct}% of objects far larger than the cell diameter",
+        long  = "Check Cleanup (AF correction, a lighter smoothing) before changing the diameter — merged cells usually mean shared background or blurred edges joining neighbours. Also try a higher Z-stitch threshold: too low chains cells across planes."),
     "seg.seam_cuts" => (
         short = "Cells look cut at tile seams",
         long  = "Set Tile overlap to Auto and Seam stitch threshold above 0, or a larger Tile size, then re-run."),

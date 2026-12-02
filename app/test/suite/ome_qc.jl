@@ -1574,7 +1574,7 @@ end
         # singles ~10 µm plus 20% doublets ~20 µm (> 1.6× the median) → merged, the share in the short
         mg = Cecelia.seg_object_qc_findings(st(vcat(collect(range(8, 12; length = 81)),
                                                     collect(range(18, 22; length = 20)))); diameter_um = 10)
-        @test scodes(mg) == ["seg.merged"] && occursin("%", mg[1]["short"])
+        @test scodes(mg) == ["seg.merged"] && occursin("%", mg[1]["short"]) && occursin("the rest", mg[1]["short"])
         # no diameter (coastal), a non-positive one, or too few objects → no size verdict
         @test isempty(Cecelia.seg_object_qc_findings(st(ramp(1, 6))))
         @test isempty(Cecelia.seg_object_qc_findings(st(ramp(1, 6)); diameter_um = 0))
@@ -1591,6 +1591,17 @@ end
         # JSON3 (Symbol keys), the shape the runner's file is read back as
         js = JSON3.read(JSON3.write(st(ramp(1, 6))))
         @test scodes(Cecelia.seg_object_qc_findings(js; diameter_um = 10)) == ["seg.diameter_mismatch"]
+        # 3D: judged against the GIVEN diameter, never a mismatch — z-stitching slices (median < ½)
+        # or chains (most > 1.6×) whole populations, which the 2D rule would excuse as a wrong
+        # Diameter (lateral-line runs, QC correctness eval, PR #2649)
+        st3(q) = merge(st(q), Dict{String,Any}("is3D" => true))
+        f3 = Cecelia.seg_object_qc_findings(st3(ramp(1, 6)); diameter_um = 10)
+        @test scodes(f3) == ["seg.fragmented"] && occursin("diameter", f3[1]["short"]) && f3[1]["key"] == "seg.fragmented_3d"
+        m3 = Cecelia.seg_object_qc_findings(st3(ramp(20, 40)); diameter_um = 10)
+        @test scodes(m3) == ["seg.merged"] && occursin("diameter", m3[1]["short"]) && m3[1]["key"] == "seg.merged_3d"
+        @test isempty(Cecelia.seg_object_qc_findings(st3(ramp(7, 13)); diameter_um = 10))
+        js3 = JSON3.read(JSON3.write(st3(ramp(20, 40))))
+        @test scodes(Cecelia.seg_object_qc_findings(js3; diameter_um = 10)) == ["seg.merged"]
 
         # seg.seam_cuts: contacts across tile seams vs control lines. Counts from a real 2048 px crop
         # tiled at 512: stitching off (6520 vs 52, ratio ~167) fires; stitched (72 vs 52, ~1.9) is quiet.
