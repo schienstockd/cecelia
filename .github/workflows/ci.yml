@@ -306,8 +306,8 @@ jobs:
   # headers, frozen columns) — what the Node suite above can't, having no layout engine. Linux only:
   # the browser is Chromium on every OS, so three runners would test the same engine three times.
   # Node only (no pixi, no Julia), so it adds nothing to the cache budget. The runner's Chrome, no
-  # browser download (scripts/lib/chromium.mjs). Advisory while its flake rate is measured
-  # (docs/todo/GUI_TESTING_PLAN.md, Decision 6) — a red run here is still a red run to merge on.
+  # browser download (scripts/lib/chromium.mjs). A required check, like the jobs above
+  # (docs/todo/GUI_TESTING_PLAN.md, Decision 6 / P5).
   gui:
     name: ubuntu-latest — GUI tests (Chromium)
     runs-on: ubuntu-latest
