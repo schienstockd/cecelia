@@ -9,12 +9,16 @@ its code is wrong (`docs/todo/TEST_VALUE_PLAN.md` → P4). Three findings, all o
   added vitest files run in an export of `HEAD`'s `frontend/` and `scripts/` with the staged test files
   on top — Node tests with the default config, `*.browser.test.ts` in Chromium
   (`vitest.browser.config.ts`); never in the worktree, whose files a running dev server would hot-swap.
+  An added Julia test that walks a directory (a ratchet over `app/src`) and passes there is *not
+  judged*: the swap is in memory, the files on disk are still the change's.
 - **untested** (P4(b)): the change touches a result path and mutants on its changed lines survive the
   tests that name the changed function (`scripts/mutate_changed.py --staged`, at most `SAMPLE` mutants a
-  file, `BUDGET_S` in all). One finding per function, listing up to three survivors.
+  file, `BUDGET_S` in all; a line only moved from elsewhere in the diff isn't changed). One finding per
+  function, listing up to three survivors.
 
 - **no browser test** (GUI_TESTING_PLAN.md, Decision 7): a `fix/*` branch changes how something
-  renders (a `.vue` file, `style.css`, a layout util) and adds no `*.browser.test.ts`. A bug that was
+  renders (a `.vue` file's `<template>` or `<style>`, `style.css`, a layout util) and adds no
+  `*.browser.test.ts`. A bug that was
   seen on screen gets a browser test that fails without the fix; a fix that isn't a rendering or
   interaction bug says so in its `false_positive` tag.
 
@@ -69,6 +73,15 @@ QUOTED = 3
 _PY_TEST = re.compile(r"^python/cecelia/tests/test_\w+\.py$")
 _JL_TEST = re.compile(r"^app/test/suite/[\w-]+\.jl$")
 _JL_ADDED_TEST = re.compile(r"^\s*@test(set|_throws|_broken|_skip)?\b")
+#: An added Julia test that walks the package source (a `walkdir` among a suite's added lines, and a
+#: source root among them, often on the line before): a ratchet reading `app/src` from disk. The
+#: on-base run swaps old methods in memory and leaves the files at the change's text, so it can't judge
+#: one. A `readdir` of a test's own output is not this.
+_JL_WALK = re.compile(r"\bwalkdir\(")
+#: A closed list: a `_…src` name (`_app_src`, `_SUITE_APP_SRC`), `src_root`, `task(s)_root`, or a quoted
+#: `"src"` path part (`pkgdir(Cecelia), "src"`). `pathof(` alone reaches the repo root, from which a
+#: test may walk anywhere, so it doesn't count; a ratchet spelling its root another way still gets the finding.
+_JL_SRC_ROOT = re.compile(r"(?i)\b_\w*src\b|\bsrc_root\b|\btasks?_root\b|\"src\"")
 _FE_TEST = re.compile(r"^frontend/src/.+\.test\.ts$")
 _FE_ADDED_TEST = re.compile(r"^\s*(it|test)(\.\w+)?\(")
 _FE_BROWSER = ".browser.test.ts"
@@ -120,10 +133,11 @@ class Added(_t.NamedTuple):
     julia: list[str]               # suite files that add a @test / @testset
     first: tuple[str, int]         # where the first added test sits, for the finding's location
     frontend: tuple[str, ...] = () # vitest files (Node or `*.browser.test.ts`) that add an `it(` / `test(`
+    scans_files: bool = False      # an added Julia test walks the package source (`_JL_WALK`)
 
 
 def added_tests(files: _t.Sequence[FileDiff], staged: _t.Callable[[str], str]) -> Added | None:
-    py, jl, fe, first = {}, [], [], None
+    py, jl, fe, first, scans = {}, [], [], None, False
     for f in files:
         if f.is_deleted:
             continue
@@ -139,8 +153,10 @@ def added_tests(files: _t.Sequence[FileDiff], staged: _t.Callable[[str], str]) -
                 first = first or (f.path, f.added[0].lineno)
         elif _JL_TEST.match(f.path) and adds_julia_tests(f):
             jl.append(f.path)
+            scans = scans or (any(_JL_WALK.search(ln.text) for ln in f.added)
+                              and any(_JL_SRC_ROOT.search(ln.text) for ln in f.added))
             first = first or (f.path, next(ln.lineno for ln in f.added if _JL_ADDED_TEST.match(ln.text)))
-    return Added(py, jl, first, tuple(fe)) if first else None
+    return Added(py, jl, first, tuple(fe), scans) if first else None
 
 
 # ---------------------------------------------------------------- running on base
@@ -340,6 +356,8 @@ def default_on_base(root: pathlib.Path, added: Added, sources: _t.Sequence[str],
     if added.julia and any(s.startswith("app/src/") and s.endswith(".jl") for s in sources):
         try:
             out["jl"] = julia_on_base(root, sources, added.julia)
+            if not out["jl"] and added.scans_files:
+                raise CannotJudge("an added test walks the source on disk, which still holds this change's files")
         except CannotJudge as e:
             out.setdefault("unjudged", {})["jl"] = str(e)
     cache_put(d, key, out)
@@ -416,15 +434,48 @@ def base_bullet(added: Added, failed: dict) -> str | None:
                    "refactor that keeps behaviour is `false_positive: refactor`.", PASSES_ON_BASE)
 
 
-def browser_test_bullet(files: _t.Sequence[FileDiff], branch: str | None) -> str | None:
-    """The `no browser test` bullet: a `fix/*` branch changes what `renders` and adds no browser test.
+_SFC_BLOCK = re.compile(r"^<(/?)(template|script|style)\b")
+
+
+def sfc_blocks(text: str) -> dict[int, str]:
+    """A `.vue` file's line → the top-level block it sits in (`template` / `script` / `style`); lines
+    between blocks are absent. Only column-0 tags open or close one, so a nested `<template v-if>` doesn't."""
+    out, cur = {}, None
+    for i, ln in enumerate(text.splitlines(), 1):
+        m = _SFC_BLOCK.match(ln)
+        if m and not m.group(1):
+            cur = m.group(2)
+        if cur:
+            out[i] = cur
+        if m and m.group(1):
+            cur = None
+    return out
+
+
+def changes_rendering(f: FileDiff, staged: _t.Callable[[str], str], head: _t.Callable[[str], str]) -> bool:
+    """`f` changes what `renders`: for a component, a line added to or removed from its `<template>` or
+    `<style>` — a change only to its `<script>` (fetching, event wiring, a payload) draws nothing new."""
+    if f.is_deleted or not renders(f.path):
+        return False
+    if not f.path.endswith(".vue"):
+        return True
+    drawn = ("template", "style")
+    new = sfc_blocks(staged(f.path)) if f.added else {}
+    old = sfc_blocks(head(f.path)) if f.removed else {}
+    return (any(new.get(ln.lineno) in drawn for ln in f.added)
+            or any(old.get(ln.old_lineno) in drawn for ln in f.removed))
+
+
+def browser_test_bullet(files: _t.Sequence[FileDiff], branch: str | None,
+                        staged: _t.Callable[[str], str], head: _t.Callable[[str], str]) -> str | None:
+    """The `no browser test` bullet: a `fix/*` branch `changes_rendering` and adds no browser test.
     The branch is the trigger because the recital runs before the commit message exists; fixes already
     live on `fix/` branches (docs/DEV.md → Branches)."""
     if not (branch or "").startswith("fix/"):
         return None
     if any(f.path.endswith(_FE_BROWSER) and not f.is_deleted for f in files):
         return None
-    hit = next((f for f in files if not f.is_deleted and renders(f.path)), None)
+    hit = next((f for f in files if changes_rendering(f, staged, head)), None)
     if hit is None:
         return None
     return _bullet(hit.path, hit.added[0].lineno if hit.added else 1,
@@ -471,6 +522,7 @@ def run_test_value_check(
     on_base: _t.Callable[..., dict] | None = None,
     mutate: _t.Callable[[pathlib.Path], dict] | None = None,
     staged: _t.Callable[[str], str] | None = None,
+    head: _t.Callable[[str], str] | None = None,
     result_globs: _t.Sequence[str] = (),
     pr: str | None = None,
     commit: str | None = None,
@@ -500,7 +552,7 @@ def run_test_value_check(
         except Exception as e:   # a broken check must not cost the commit its recital
             errors.append(f"on base: {type(e).__name__}: {e}")
 
-    browser = browser_test_bullet(files, branch)
+    browser = browser_test_bullet(files, branch, staged, head or (lambda p: _head_text(root, p)))
     if browser:
         bullets.append(browser)
         payload["no_browser_test"] = True

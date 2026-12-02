@@ -51,6 +51,33 @@ end
     @test haskey(Cecelia._fun_name_map(), "cleanupImages.denoise")
 end
 
+@testset "a task file's text can be included again (_unregister_builtin_tasks_in!)" begin
+    # the on-base swap and mutation re-include a task file into the loaded package
+    spec = Cecelia._spec_path(Cecelia.Denoise())
+    line = "register_builtin_task!(\"cleanupImages.denoise\", Denoise(); spec = \"$(escape_string(spec))\")\n"
+    try
+        @test Cecelia._unregister_builtin_tasks_in!(line) == ["cleanupImages.denoise"]
+        @test !haskey(Cecelia._fun_name_map(), "cleanupImages.denoise")
+        include_string(Cecelia, line, "denoise_again.jl")
+        @test Cecelia._fun_name_map()["cleanupImages.denoise"] isa Cecelia.Denoise
+        # a renamed fun_name still holds the type: the old name goes too
+        renamed = replace(line, "cleanupImages.denoise" => "cleanupImages.denoiseRenamed")
+        @test Cecelia._unregister_builtin_tasks_in!(renamed) == ["cleanupImages.denoise"]
+        include_string(Cecelia, renamed, "denoise_renamed.jl")
+        @test Cecelia._fun_name_map()["cleanupImages.denoiseRenamed"] isa Cecelia.Denoise
+        # a composite drops its spec and its cohort entry with it, and registers again
+        comp = "register_builtin_task!(\"segment.cellposeMeasure\", CompositeTask(\"segment.cellposeMeasure\"); " *
+               "spec = \"$(escape_string(Cecelia._spec_path(CompositeTask("segment.cellposeMeasure"))))\")\n"
+        @test Cecelia._unregister_builtin_tasks_in!(comp) == ["segment.cellposeMeasure"]
+        include_string(Cecelia, comp, "cellpose_measure_again.jl")
+        @test Cecelia._fun_name_map()["segment.cellposeMeasure"] == CompositeTask("segment.cellposeMeasure")
+    finally   # leave the registry as the package loaded it
+        Cecelia._unregister_builtin_task!("cleanupImages.denoiseRenamed")
+        haskey(Cecelia._fun_name_map(), "cleanupImages.denoise") ||
+            Cecelia.register_builtin_task!("cleanupImages.denoise", Cecelia.Denoise(); spec = spec)
+    end
+end
+
 @testset "Custom module registry (drop-in tasks)" begin
     # A user drops a task by calling register_task! with an instance + a spec path; it must then
     # resolve through _task_from_fun_name / _spec_path / validate_params exactly like a built-in.

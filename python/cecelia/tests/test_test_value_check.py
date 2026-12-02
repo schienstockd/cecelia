@@ -51,6 +51,13 @@ _VUE = """diff --git a/frontend/src/components/SelectionTable.vue b/frontend/src
 -.a { top: 0 }
 +.a { top: auto }
 """
+#: A component laid out as lines 1-3 `<template>` (with a nested `<template v-if>`), 4-20 `<script>`,
+#: 21-40 `<style>`, before and after the change: `_VUE`'s line 30 is a style rule.
+_VUE_TEXT = ("<template>\n  <template v-if=\"a\"><b/></template>\n</template>\n<script setup lang=\"ts\">\n"
+             + "const x = 1\n" * 15 + "</script>\n<style scoped>\n" + ".a { top: 0 }\n" * 18 + "</style>\n")
+_VUE_SCRIPT = _VUE.replace("@@ -30,1 +30,1 @@\n-.a { top: 0 }\n+.a { top: auto }", "@@ -10,1 +10,1 @@\n-const x = 1\n+const x = 2")
+_VUE_TEMPLATE_GONE = _VUE.replace("@@ -30,1 +30,1 @@\n-.a { top: 0 }\n+.a { top: auto }", "@@ -2,1 +1,0 @@\n-  <b/>")
+_JL_SCAN_TEST = _JL_TEST.replace("+    # a comment first", "+    for (d, _, fs) in walkdir(_app_src), f in fs")
 _FE_TEST = """diff --git a/frontend/src/utils/stickyHead.test.ts b/frontend/src/utils/stickyHead.test.ts
 --- a/frontend/src/utils/stickyHead.test.ts
 +++ b/frontend/src/utils/stickyHead.test.ts
@@ -73,6 +80,23 @@ class AddedTestsTest(unittest.TestCase):
         self.assertEqual(a.python, {"python/cecelia/tests/test_czi_meta.py": ["cecelia.tests.test_czi_meta.Band.test_the_band"]})
         self.assertEqual(a.julia, ["app/test/suite/acq.jl"])
         self.assertEqual(a.first, ("python/cecelia/tests/test_czi_meta.py", 4))
+
+    def test_an_added_julia_test_that_walks_a_directory_is_marked(self):
+        self.assertFalse(tv.added_tests(parse_diff(_JL_TEST), lambda p: "").scans_files)
+        self.assertTrue(tv.added_tests(parse_diff(_JL_SCAN_TEST), lambda p: "").scans_files)
+        ratchet = _JL_TEST.replace("+    # a comment first", "+    roots = (_app_src, _api_src)\n+    for root in roots, (d, _, fs) in walkdir(root), f in fs")
+        self.assertTrue(tv.added_tests(parse_diff(ratchet.replace("@@ -20,0 +21,2 @@", "@@ -20,0 +21,3 @@")),
+                                       lambda p: "").scans_files)   # the root named on the line before
+        local_src = _JL_TEST.replace("+    # a comment first", "+    cp(src, dst)\n+    for (d, _, fs) in walkdir(dst), f in fs")
+        self.assertFalse(tv.added_tests(parse_diff(local_src.replace("@@ -20,0 +21,2 @@", "@@ -20,0 +21,3 @@")),
+                                        lambda p: "").scans_files)   # a walk of its own output
+        fixtures = _JL_TEST.replace("+    # a comment first", "+    root = joinpath(dirname(pathof(Cecelia)), \"..\", \"test-data\")\n+    for (d, _, fs) in walkdir(root), f in fs")
+        self.assertFalse(tv.added_tests(parse_diff(fixtures.replace("@@ -20,0 +21,2 @@", "@@ -20,0 +21,3 @@")),
+                                        lambda p: "").scans_files)   # pathof( to reach fixtures
+        suite_const = _JL_TEST.replace("+    # a comment first", "+    for (d, _, fs) in walkdir(joinpath(_SUITE_APP_SRC, \"tasks\")), f in fs")
+        self.assertTrue(tv.added_tests(parse_diff(suite_const), lambda p: "").scans_files)
+        own_output = _JL_TEST.replace("+    # a comment first", "+    @test readdir(img._dir) == [\"ccid.json\"]")
+        self.assertFalse(tv.added_tests(parse_diff(own_output), lambda p: "").scans_files)
 
     def test_a_julia_location_is_the_first_added_test_line(self):
         self.assertEqual(tv.added_tests(parse_diff(_JL_TEST), lambda p: "").first, ("app/test/suite/acq.jl", 22))
@@ -179,16 +203,32 @@ class JuliaOnBaseTest(unittest.TestCase):
 
 
 class BrowserTestBulletTest(unittest.TestCase):
+    @staticmethod
+    def bullet(diff, branch="fix/x"):
+        return tv.browser_test_bullet(parse_diff(diff), branch, lambda p: _VUE_TEXT, lambda p: _VUE_TEXT)
+
     def test_a_fix_that_changes_rendering_without_a_browser_test(self):
-        b = tv.browser_test_bullet(parse_diff(_VUE), "fix/imagetable-col-header")
+        b = self.bullet(_VUE, "fix/imagetable-col-header")
         self.assertIn("**frontend/src/components/SelectionTable.vue:30**", b)
         self.assertIn("[**no browser test**]", b)
 
     def test_not_a_fix_branch_or_a_browser_test_added_or_nothing_renders(self):
-        self.assertIsNone(tv.browser_test_bullet(parse_diff(_VUE), "feat/x"))
-        self.assertIsNone(tv.browser_test_bullet(parse_diff(_VUE), None))
-        self.assertIsNone(tv.browser_test_bullet(parse_diff(_VUE + _BROWSER_TEST), "fix/x"))
-        self.assertIsNone(tv.browser_test_bullet(parse_diff(_SRC + _FE_TEST), "fix/x"))
+        self.assertIsNone(self.bullet(_VUE, "feat/x"))
+        self.assertIsNone(self.bullet(_VUE, None))
+        self.assertIsNone(self.bullet(_VUE + _BROWSER_TEST))
+        self.assertIsNone(self.bullet(_SRC + _FE_TEST))
+
+    def test_a_component_change_only_to_its_script_draws_nothing_new(self):
+        # the tagged false positives: a fetch, an event's wiring, a save payload
+        self.assertIsNone(self.bullet(_VUE_SCRIPT))
+
+    def test_a_line_removed_from_the_template_is_a_rendering_change(self):
+        self.assertIn("[**no browser test**]", self.bullet(_VUE_TEMPLATE_GONE))
+
+    def test_blocks_open_and_close_only_at_column_zero(self):
+        blocks = tv.sfc_blocks(_VUE_TEXT)
+        self.assertEqual([blocks[i] for i in (1, 2, 3, 4, 10, 20, 21, 40)],
+                         ["template"] * 3 + ["script"] * 3 + ["style"] * 2)
 
 
 @unittest.skipUnless((_REPO / "frontend" / "node_modules" / ".bin" / "vitest").exists(),
@@ -232,6 +272,23 @@ class OnBaseCacheTest(unittest.TestCase):
             self.assertEqual(len(calls), 2)
 
 
+class ScanningTestOnBaseTest(unittest.TestCase):
+    """A ratchet reads `app/src` from disk, where the in-memory swap leaves the change's text."""
+    def verdict(self, jl_failed):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            added = tv.added_tests(parse_diff(_JL_SCAN_TEST), lambda p: "")
+            with mock.patch.object(tv, "julia_on_base", lambda *a: jl_failed):
+                return tv.default_on_base(root, added, ["app/src/a.jl"], lambda p: "")
+
+    def test_passing_there_is_no_verdict(self):
+        self.assertIn("walks the source on disk", self.verdict(False)["unjudged"]["jl"])
+
+    def test_failing_there_still_counts(self):
+        self.assertEqual(self.verdict(True), {"jl": True})
+
+
 class RunCheckTest(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -264,7 +321,8 @@ class RunCheckTest(unittest.TestCase):
 
     def test_a_fix_branch_rendering_change_is_flagged_without_any_test(self):
         body = tv.run_test_value_check(_VUE, root=_REPO, on_base=lambda *a: self.fail("on_base ran"),
-                                       mutate=lambda root: self.fail("mutation ran"), staged=lambda p: "",
+                                       mutate=lambda root: self.fail("mutation ran"), staged=lambda p: _VUE_TEXT,
+                                       head=lambda p: _VUE_TEXT,
                                        result_globs=_GLOBS, branch="fix/x", commit="c")
         self.assertIn("[**no browser test**]", body)
         rows = [e for e in read_events() if e["event"] == "test_value_finding"]

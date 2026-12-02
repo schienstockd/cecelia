@@ -219,6 +219,46 @@ function _unregister_task!(fun_name::AbstractString)::Bool
     end
 end
 
+"""
+    _unregister_builtin_task!(fun_name) -> Bool
+
+The built-in counterpart of `_unregister_task!`: drop a built-in's name → instance entry and its spec
+(by type, or by name for a composite) and its cohort-composite entry, so `register_builtin_task!` can
+run for it again. Returns `true` if it was registered.
+"""
+function _unregister_builtin_task!(fun_name::AbstractString)::Bool
+    fn = String(fun_name)
+    t = pop!(_BUILTIN_TASKS, fn, nothing)
+    isnothing(t) && return false
+    if t isa CompositeTask
+        delete!(_COMPOSITE_SPEC_PATHS, fn)
+        unregister_cohort_composite!(fn)
+    else
+        delete!(_BUILTIN_SPEC_PATHS, typeof(t))
+    end
+    true
+end
+
+"""
+    _unregister_builtin_tasks_in!(text) -> Vector{String}
+
+Unregister every built-in that the source `text` would register, by name and by type (a `fun_name` the
+text spells differently still holds the type), so the text can be `include_string`ed into the loaded
+package again. For tools that swap a task file in place: the test-value on-base run
+(`scripts/julia_on_base.jl`) and mutation (`scripts/julia_mutate.jl`). Returns the names dropped.
+"""
+function _unregister_builtin_tasks_in!(text::AbstractString)::Vector{String}
+    dropped = String[]
+    for m in eachmatch(r"register_builtin_task!\(\s*\"([^\"]+)\"\s*,\s*([A-Za-z_]\w*)\(", text)
+        T = isdefined(@__MODULE__, Symbol(m[2])) ? getfield(@__MODULE__, Symbol(m[2])) : nothing
+        same_type = T isa Type ? [k for (k, v) in _BUILTIN_TASKS if v isa T && !(v isa CompositeTask)] : String[]
+        for fn in unique([String(m[1]); same_type])
+            _unregister_builtin_task!(fn) && push!(dropped, fn)
+        end
+    end
+    dropped
+end
+
 # A task instance -> the `fun_name` it was registered under (falls back to the type name for a task
 # with no spec). Used by the scheduler, validation and the HPC dispatch to key logs / records.
 function _fun_name_from_task(task::CciaTask)::String
