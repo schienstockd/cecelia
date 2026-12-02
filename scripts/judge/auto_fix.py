@@ -343,7 +343,8 @@ MAX_WAIT = _dt.timedelta(hours=6)
 #: otherwise wait an hour, resume, hit the limit and wait again for days.
 MAX_LIMIT_WAITS = 2
 _sleep = time.sleep   # tests replace it
-#: The run's `until` (epoch seconds), set by `run` / `resume_run`: no limit wait may end past it.
+#: The run's `until` (epoch seconds), set by each runner (`run`, `resume_run`, `deps_fix.run`,
+#: `gaps_fix.run`): no limit wait may end past it.
 _deadline: float | None = None
 
 

@@ -694,7 +694,7 @@ end
     @test Cecelia.MOTIF_INSTANCE_ID_COL == "motif.instance_id"
     @test Cecelia.MOTIF_SEQUENCE_COL    == "motif.sequence"
     # Legacy-suffix drop list — see the `_legacy_motif_cell_cols` comment in
-    # `motif_discovery.jl`. Guards the re-run cleanup path against silent breakage
+    # `motif_discovery/outputs.jl`. Guards the re-run cleanup path against silent breakage
     # (e.g. if MOTIF_*_COL changed but the legacy helper wasn't updated in step).
     @test Cecelia._legacy_motif_cell_cols("T") ==
         String["motif.class.T", "motif.distance.T", "motif.instance_id.T"]

@@ -26,20 +26,59 @@ function _mr_unit(p)::String
     u in _MR_UNITS ? u : ""
 end
 
-# Measure columns a reader recognises: the few whose key is not already their name
-const _MR_MEASURE_WORDS = Dict(
-    "volume_mesh" => "volume", "surface_to_volume" => "surface-to-volume ratio",
-    "surface_area_mesh" => "surface area", "displacementRatio" => "displacement ratio",
-    "outreachRatio" => "outreach ratio", "meanTurningAngle" => "mean turning angle")
+# Measure columns in words, from the rules file the frontend reads (`cellMeasureLabel`, `measureWords`):
+# a per-cell measure (`flow.cell.edge_dist#tissue` → "Edge distance · tissue") and the few track /
+# morphology columns whose key is not already their name (`measureWords`). `cellMeasureRules.cases.json`
+# pins both languages to the same answers.
+const CELL_MEASURE_RULES_FILE = normpath(joinpath(@__DIR__, "..", "..", "..", "frontend", "src", "lib",
+                                                  "cellMeasureRules.json"))
+const _CELL_MEASURE_RULES = Ref{Any}(nothing)
+function _cell_measure_rules()
+    _CELL_MEASURE_RULES[] === nothing &&
+        (_CELL_MEASURE_RULES[] = JSON3.read(read(CELL_MEASURE_RULES_FILE, String)))
+    _CELL_MEASURE_RULES[]
+end
+
+"""
+    cell_measure_label(col) -> Union{String,Nothing}
+
+A per-cell measure column `<ns>.cell.<measure>[#<suffix>]` in words, as the app shows it: a contact
+target drops its namespace, a spatial measure banked under `live.` carries "(tracked)". `nothing` when
+the column is not one the rules know.
+"""
+function cell_measure_label(col)::Union{String,Nothing}
+    m = match(r"^([A-Za-z]+)\.cell\.([^#]+)(?:#(.+))?$", string(col))
+    m === nothing && return nothing
+    ns, measure, suffix = m.captures
+    rules = _cell_measure_rules()
+    rule = get(rules.rules, Symbol(measure), nothing)
+    if rule !== nothing
+        target = get(rule, :target, false) === true
+        run = suffix === nothing ? "" : target ? replace(suffix, r"^(?:flow|live)\." => "") : suffix
+        base = isempty(run) ? String(rule.label) : String(rule.label) * string(get(rule, :joiner, " · ")) * run
+        return ns == "live" && rule.kind == "spatial" ? base * " (tracked)" : base
+    end
+    suffix === nothing || return nothing
+    for t in rules.tailRules
+        startswith(measure, t.prefix) && ncodeunits(measure) > ncodeunits(t.prefix) &&
+            return "$(t.label) · $(measure[ncodeunits(t.prefix)+1:end])"
+    end
+    nothing
+end
 
 """A measure column as words: `live.track.meanTurningAngle` → "mean turning angle", an HMM column
-→ "HMM states (movement_3)"."""
+→ "HMM states (movement_3)", a per-cell measure as the app names it (`cell_measure_label`), sentence
+case ("edge distance · tissue")."""
 function methods_measure_phrase(col)::String
     s = string(col)
     m = match(r"^live\.cell\.hmm\.(state|transitions)\.(.+)$", s)
     m === nothing || return "HMM $(m.captures[1] == "state" ? "states" : "transitions") ($(m.captures[2]))"
+    l = cell_measure_label(s)
+    # "Edge distance" → "edge distance", but "HMM …" stays
+    l === nothing || return length(l) > 1 && islowercase(l[nextind(l, 1)]) ? lowercase(l[1:1]) * l[nextind(l, 1):end] : l
     s = replace(s, r"^live\.(track|cell)\." => "", r"^live\." => "")
-    haskey(_MR_MEASURE_WORDS, s) && return _MR_MEASURE_WORDS[s]
+    w = get(_cell_measure_rules().measureWords, Symbol(s), nothing)
+    w isa AbstractString && return String(w)
     s = replace(s, r"([a-z0-9])([A-Z])" => s"\1 \2")
     lowercase(replace(s, "_" => " "))
 end

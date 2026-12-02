@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { cellMeasureLabel, cellMeasureKind, parseCellMeasure, rawNameTip } from './cellMeasureLabel'
+import { measureWords } from './panelLegend'
+import CASES from '../lib/cellMeasureRules.cases.json'
 
 // Real column names as the writers produce them (regionEdge.jl, cellContacts.jl / contact_targets.jl,
 // aggregate_runs.jl, track_measures.jl, track_windows.jl, hmm_states.jl, hmm_transitions.jl). Expected
@@ -66,4 +68,16 @@ describe('rawNameTip', () => {
     expect(rawNameTip('live.cell.speed', 'Speed')).toBe('live.cell.speed')
     expect(rawNameTip('area', 'area')).toBe('')
   })
+})
+
+// The case table the Methods report's Julia twins (`cell_measure_label`, `methods_measure_phrase`) assert too.
+describe('cellMeasureRules.cases.json — the same words as the Methods report', () => {
+  // the Methods report's sentence case: "Edge distance" → "edge distance", "HMM …" stays
+  const sentence = (s: string) => s.length > 1 && /\p{Ll}/u.test(s[1]!) ? s[0]!.toLowerCase() + s.slice(1) : s
+  for (const c of CASES.cases as { col: string; label: string | null; phrase: string | null }[]) {
+    it(c.col, () => {
+      expect(cellMeasureLabel(c.col)).toBe(c.label ?? c.col)
+      if (c.phrase !== null) expect(sentence(measureWords(c.col))).toBe(c.phrase)
+    })
+  }
 })

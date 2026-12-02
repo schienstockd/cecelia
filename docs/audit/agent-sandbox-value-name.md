@@ -27,7 +27,7 @@ latent bug sat on the path.
 | Track (btrack) | lineage cols into the **same** `labelProps/{vn}.h5ad` obs; reads `gating/{vn}.json` (`tasks/tracking/bayesian_tracking.jl:63-112`) | yes (in place on `vn`) |
 | Track measures | `labelProps/{vn}__tracks.h5ad` (`tasks/tracking/track_measures.jl:413-494`) | yes |
 | HMM states / transitions | obs cols into each pop's own `{vn}.h5ad` (`tasks/behaviour/hmm_states.jl:118-134`, `hmm_transitions.jl:76-91`) | yes **iff pops are vn-prefixed** |
-| Motif discovery | obs into `{vn}.h5ad` + `{vn}__tracks.h5ad` + `.motiffeatures.json` sidecar (`tasks/behaviour/motif_discovery.jl:215-250`) | yes iff pops are vn-prefixed |
+| Motif discovery | obs into `{vn}.h5ad` + `{vn}__tracks.h5ad` + `.motiffeatures.json` sidecar (`tasks/behaviour/motif_discovery/run.jl:98-178`) | yes iff pops are vn-prefixed |
 | clustPops / clustTracks | `clusters.{suffix}` + `obsm` into the pops' h5ad; QC banked as `{vn}.{suffix}` (`tasks/clustPops/cluster.jl:125-166`, `qc.jl:767`) | yes |
 | QC | `qc/{fun}/{vn}` (`qc.jl:124-133`) | yes |
 | `ccid.json` itself | `commit_state!` holds the image transaction (`model/project.jl:380`) | safe against a concurrent human |
@@ -42,7 +42,7 @@ image's *default* segmentation and pixel version is the agent's. That default fe
 
 - gating module + every value_name picker;
 - `resolve_value_name(img)` fallbacks;
-- un-prefixed pops in HMM / motif / clustTracks (`hmm_states.jl:91`, `motif_discovery.jl:135`,
+- un-prefixed pops in HMM / motif / clustTracks (`hmm_states.jl:91`, `motif_discovery/run.jl:33`,
   `clustTracks/cluster.jl:196-202`).
 
 Nothing is lost, but the user's next session silently opens on the agent's output, and the only

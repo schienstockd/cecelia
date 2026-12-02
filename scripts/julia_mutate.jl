@@ -98,7 +98,9 @@ function worker(srcpath, out, tests, ids, known_failures)
         id > 0 && (lines[ms[id].line] = ms[id].new)
         # under SRC's own name, so its `@__DIR__` / `@__FILE__` still point where they should
         res = try
-            include_string(Cecelia, join(lines, "\n") * "\n", srcpath)
+            text = join(lines, "\n") * "\n"
+            Cecelia._unregister_builtin_tasks_in!(text)   # a task file registers at include; twice is an error
+            include_string(Cecelia, text, srcpath)
             bad = run()
             if id == 0 && known_failures
                 known = bad
@@ -107,6 +109,7 @@ function worker(srcpath, out, tests, ids, known_failures)
             end
             isempty(setdiff(bad, known)) ? "survived" : "killed"
         catch; "build-error" end
+        Cecelia._unregister_builtin_tasks_in!(join(src, "\n"))
         Base.include(Cecelia, srcpath)                                   # restore
         m = id == 0 ? (line = 0, op = "none", orig = "", new = "") : ms[id]
         open(out, "a") do io

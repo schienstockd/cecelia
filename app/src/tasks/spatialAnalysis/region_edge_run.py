@@ -49,7 +49,7 @@ def _shape_file(path, frame_ids, grid, step, axes, extent, extent_from_image, cl
     import h5py   # H5AD-OK: a plain HDF5 grid (the region's shape), not a cell table
     with atomic_path(path) as tmp, h5py.File(tmp, "w") as f:
         n, chunks = len(frame_ids), (1,) + tuple(grid)
-        f.create_dataset("t", data=np.asarray(frame_ids, np.int64))
+        f.create_dataset("t", data=np.asarray(frame_ids, np.int64), compression="gzip")
         for name, dt in (("inside", np.uint8), ("signed", np.float32), ("piece", np.int32)):
             f.create_dataset(name, shape=(n,) + tuple(grid), dtype=dt, chunks=chunks, compression="gzip")
         f.attrs["step"] = float(step)

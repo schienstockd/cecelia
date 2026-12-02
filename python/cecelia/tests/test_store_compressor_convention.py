@@ -22,8 +22,9 @@ _REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'
 _CREATORS = {'create_array', 'create_dataset'}
 _CHOOSER = 'store_compressor'
 #: Either format's codec kwarg. v2 takes `compressor=` (singular), v3 `compressors=` (plural) — passing
-#: v2's to a v3 array is rejected, which is why one helper picks.
-_CODEC_KWARGS = {'compressor', 'compressors'}
+#: v2's to a v3 array is rejected, which is why one helper picks. h5py's `create_dataset` spells it
+#: `compression=` (an HDF5 file, not a zarr store — the region-edge shape file): declared, so not a default.
+_CODEC_KWARGS = {'compressor', 'compressors', 'compression'}
 #: Helpers that expand to one of the above; `**`-unpacking one counts as declaring the codec.
 _CODEC_HELPERS = {'_codec_kwargs'}
 

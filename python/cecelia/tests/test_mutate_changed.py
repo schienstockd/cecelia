@@ -16,6 +16,8 @@ import time
 import unittest
 from unittest import mock
 
+from cecelia.effectiveness.git_context import parse_diff
+
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location("mutate_changed", _REPO / "scripts" / "mutate_changed.py")
 mc = importlib.util.module_from_spec(_spec)
@@ -67,6 +69,31 @@ class ChangedMutantsTest(unittest.TestCase):
         # the lines around it; 25 (the docstring) is where the blank lines mutmut wrote before the
         # mutant's `def` would land if the two copies were lined up from the top
         self.assertEqual(self.pick({21, 22, 23, 25, 26, 28, 30}), {})
+
+
+class MovedLinesTest(unittest.TestCase):
+    """Code moved verbatim is not new code; a lone line that repeats an old one is."""
+    _MOVE = ("diff --git a/app/src/old.jl b/app/src/old.jl\ndeleted file mode 100644\n--- a/app/src/old.jl\n+++ /dev/null\n"
+             "@@ -1,4 +0,0 @@\n-function f(x)\n-    x < 3\n-end\n-g(x) = 1\n"
+             "diff --git a/app/src/new.jl b/app/src/new.jl\n--- a/app/src/new.jl\n+++ b/app/src/new.jl\n"
+             "@@ -4,0 +5,6 @@\n+  function f(x)\n+\n+      x < 3\n+  end\n+g(x) = 2\n+x < 3\n")
+
+    def test_a_block_moved_from_a_deleted_file_is_not_changed(self):
+        # indentation and a blank line aside it is the removed block; the edited g and the lone
+        # second `x < 3` are new
+        self.assertEqual(mc.unmoved_lines(parse_diff(self._MOVE)), {"app/src/new.jl": {9, 10}})
+
+    def test_boilerplate_removed_here_and_there_is_no_block(self):
+        # `end` and `return nothing` removed in separate hunks don't make a moved block of the new guard
+        diff = ("diff --git a/app/src/a.jl b/app/src/a.jl\n--- a/app/src/a.jl\n+++ b/app/src/a.jl\n"
+                "@@ -3,1 +2,0 @@\n-end\n@@ -9,1 +7,0 @@\n-    return nothing\n"
+                "diff --git a/app/src/b.jl b/app/src/b.jl\n--- a/app/src/b.jl\n+++ b/app/src/b.jl\n"
+                "@@ -1,0 +2,3 @@\n+    x < limit || return nothing\n+    return nothing\n+end\n")
+        self.assertEqual(mc.unmoved_lines(parse_diff(diff)), {"app/src/a.jl": set(), "app/src/b.jl": {2, 3, 4}})
+
+    def test_lines_removed_from_a_test_file_excuse_nothing(self):
+        diff = self._MOVE.replace("app/src/old.jl", "app/test/suite/old.jl")
+        self.assertEqual(mc.unmoved_lines(parse_diff(diff)), {"app/src/new.jl": {5, 7, 8, 9, 10}})
 
 
 class FunctionsAndRangesTest(unittest.TestCase):
