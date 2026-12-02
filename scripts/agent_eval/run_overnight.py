@@ -26,6 +26,7 @@ import subprocess
 import sys
 
 from cecelia.effectiveness import agent_sandbox, claude_cli
+from cecelia.effectiveness.proc_tree import run_tree
 from cecelia.utils import vn_versioning
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic
 
@@ -88,17 +89,17 @@ def build_command(claude: str, root: pathlib.Path, budget_usd: float, model: str
 
 
 def default_runner(cmd: list[str], prompt: str, cwd: pathlib.Path, env: dict, timeout: int):
-    return subprocess.run(cmd, input=prompt, cwd=str(cwd), env=env, capture_output=True, text=True,
-                          timeout=timeout, check=False, encoding="utf-8")
+    # `run_tree`: a timeout kills what the agent's tools started too, not claude alone
+    return run_tree(cmd, input=prompt, cwd=str(cwd), env=env, text=True, timeout=timeout, encoding="utf-8")
 
 
 def scripted_ceiling_runner(cmd, prompt, cwd, env, timeout):
     """Stand-in for the agent: run the hand-tuned ceiling pipeline in its place and answer like one.
     Exercises setup → collect → score → canary → record at zero token cost."""
     root = pathlib.Path(cwd).parent
-    p = subprocess.run(["julia", "--project=app", str(HERE / "ceiling.jl"), "--run", str(root / "run.json"),
-                        "--value-name", "scripted"], cwd=str(cwd), env=env, capture_output=True, text=True,
-                       timeout=timeout, check=False, encoding="utf-8")
+    p = run_tree(["julia", "--project=app", str(HERE / "ceiling.jl"), "--run", str(root / "run.json"),
+                  "--value-name", "scripted"], cwd=str(cwd), env=env, text=True,
+                 timeout=timeout, encoding="utf-8")   # and the Python tasks julia started
     answer = 'done\nRESULT {"valueName": "scripted", "stateColumn": "live.cell.hmm.state.scripted"}'
     result = {"type": "result", "total_cost_usd": 0.0, "num_turns": 0, "result": answer}
     return subprocess.CompletedProcess(cmd, p.returncode, json.dumps(result) + "\n", p.stdout + p.stderr)

@@ -42,6 +42,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import agent_sandbox  # noqa: E402
 from cecelia.effectiveness.claude_cli import MEASURED_MODEL, resolve_claude_bin  # noqa: E402
+from cecelia.effectiveness.proc_tree import run_tree  # noqa: E402
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
 
 
@@ -217,13 +218,13 @@ def default_agent(prompt: str, *, sha: str, repo: pathlib.Path = _REPO,
         raise VerifyError("claude CLI not on PATH")
     dest = agent_sandbox.make_detached_worktree(repo, agent_sandbox.WORKTREE_ROOT, "verify", ref=sha)
     try:
-        proc = subprocess.run(
+        proc = run_tree(   # a timeout kills the commands the agent's Bash started too, not claude alone
             [claude, "-p", "--model", MEASURED_MODEL, "--dangerously-skip-permissions",
              "--settings", json.dumps(agent_sandbox.SANDBOX_SETTINGS), "--tools", TOOLS,
              "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
              "--max-budget-usd", str(budget_usd), "--json-schema", json.dumps(SCHEMA)],
             input=prompt, cwd=str(dest), env=agent_sandbox.agent_env(),
-            capture_output=True, text=True, encoding="utf-8", timeout=timeout, check=False)
+            text=True, encoding="utf-8", timeout=timeout)
     except subprocess.TimeoutExpired as e:   # its text is the whole argv, which buries the reason
         raise VerifyError(f"verify agent timed out after {timeout:.0f}s") from e
     except OSError as e:

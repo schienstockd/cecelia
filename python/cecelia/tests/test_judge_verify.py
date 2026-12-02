@@ -208,7 +208,7 @@ class VerifyTest(unittest.TestCase):
             returncode, stderr = 1, ""
             stdout = ('{"is_error": true, "api_error_status": 429, "total_cost_usd": 0, '
                       '"result": "You\'ve hit your session limit · resets 1:40am"}')
-        with m.patch.object(self.v.subprocess, "run", return_value=_P()), \
+        with m.patch.object(self.v, "run_tree", return_value=_P()), \
              m.patch.object(self.v.agent_sandbox, "make_detached_worktree", return_value=pathlib.Path("/tmp/wt")), \
              m.patch.object(self.v.agent_sandbox, "remove_worktree") as rm, \
              m.patch.object(self.v, "resolve_claude_bin", return_value="/bin/claude"):
@@ -230,7 +230,7 @@ class VerifyTest(unittest.TestCase):
         self.assertIn("Read only", p)
 
     def test_the_spawn_is_sandboxed_read_only_and_tool_limited(self):
-        # the real spawn, with subprocess and the worktree stubbed: the flags are the containment
+        # the real spawn, with `run_tree` and the worktree stubbed: the flags are the containment
         calls = {}
 
         class _P:
@@ -238,7 +238,7 @@ class VerifyTest(unittest.TestCase):
             stdout = '{"structured_output": {"items": []}, "total_cost_usd": 0.3}'
 
         import unittest.mock as m
-        with m.patch.object(self.v.subprocess, "run", side_effect=lambda cmd, **kw: calls.update(cmd=cmd, kw=kw) or _P()), \
+        with m.patch.object(self.v, "run_tree", side_effect=lambda cmd, **kw: calls.update(cmd=cmd, kw=kw) or _P()), \
              m.patch.object(self.v.agent_sandbox, "make_detached_worktree", return_value=pathlib.Path("/tmp/wt")) as mk, \
              m.patch.object(self.v.agent_sandbox, "remove_worktree") as rm, \
              m.patch.object(self.v, "resolve_claude_bin", return_value="/bin/claude"):
