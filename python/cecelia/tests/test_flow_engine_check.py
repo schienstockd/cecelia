@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from cecelia.utils import flow_probe
+from cecelia.tests.spec_entries import spec_entry
 
 
 class _Log:
@@ -81,7 +82,7 @@ class FlowEngineCheckTest(unittest.TestCase):
         """
         from cecelia.utils.coastal_utils import CoastalUtils, manifest_path
         params = {'taskDir': self.tmp.name,
-                  'models': {'0': {'model': self.model, 'cellChannels': [0]}}}
+                  'models': {'0': spec_entry('coastal', {'model': self.model, 'cellChannels': [0]})}}
         cu = CoastalUtils(params, _DimUtils())
         if manifest is not None:
             with open(manifest_path(self.model), 'w', encoding='utf-8') as f:
@@ -94,41 +95,41 @@ class FlowEngineCheckTest(unittest.TestCase):
     def test_matching_fingerprints_say_nothing(self):
         f = _fp(mag_1=[1.0, 4.0])
         cu = self._cu({'temporalScales': [1, 2], 'flowFingerprint': f}, f)
-        cu._manifest({'model': self.model})
+        cu._manifest(spec_entry('coastal', {'model': self.model}))
         self.assertEqual(self.log.warnings, [])
 
     def test_a_mismatch_names_the_metric(self):
         cu = self._cu({'temporalScales': [1, 2], 'flowFingerprint': _fp(mag_1=[1.0, 4.0])},
                       _fp(mag_1=[3.0, 4.0]))
-        cu._manifest({'model': self.model})
+        cu._manifest(spec_entry('coastal', {'model': self.model}))
         self.assertEqual(len(self.log.warnings), 1)
         self.assertIn('mag_1', self.log.warnings[0])
         self.assertIn('re-train', self.log.warnings[0].lower())
 
     def test_a_manifest_without_a_fingerprint_says_it_cannot_be_checked(self):
         cu = self._cu({'temporalScales': [1, 2]}, _fp(mag_1=[1.0, 4.0]))
-        cu._manifest({'model': self.model})
+        cu._manifest(spec_entry('coastal', {'model': self.model}))
         self.assertEqual(len(self.log.warnings), 1)
         self.assertIn('fingerprint', self.log.warnings[0])
 
     def test_no_manifest_at_all_is_silent(self):
         """Already reported, with better advice, by `coastal_models_for_python`."""
         cu = self._cu(None, _fp(mag_1=[1.0, 4.0]))
-        cu._manifest({'model': self.model})
+        cu._manifest(spec_entry('coastal', {'model': self.model}))
         self.assertEqual(self.log.warnings, [])
 
     def test_an_unprobeable_engine_is_not_a_mismatch(self):
         """`fingerprint()` returns {} where coastal cannot be probed. That is "unknown", not
         "different", and must not fire."""
         cu = self._cu({'temporalScales': [1, 2], 'flowFingerprint': _fp(mag_1=[1.0, 4.0])}, {})
-        cu._manifest({'model': self.model})
+        cu._manifest(spec_entry('coastal', {'model': self.model}))
         self.assertEqual(self.log.warnings, [])
 
     def test_the_warning_fires_once_per_model_path(self):
         cu = self._cu({'temporalScales': [1, 2], 'flowFingerprint': _fp(mag_1=[1.0, 4.0])},
                       _fp(mag_1=[3.0, 4.0]))
         for _ in range(4):
-            cu._manifest({'model': self.model})
+            cu._manifest(spec_entry('coastal', {'model': self.model}))
         self.assertEqual(len(self.log.warnings), 1)
 
     def test_the_probe_is_measured_at_most_once(self):
@@ -144,7 +145,7 @@ class FlowEngineCheckTest(unittest.TestCase):
         coastal_utils.flow_probe.fingerprint = counted
         try:
             for _ in range(3):
-                cu._manifest({'model': self.model})
+                cu._manifest(spec_entry('coastal', {'model': self.model}))
                 cu._manifest_cache = {}
         finally:
             coastal_utils.flow_probe.fingerprint = real
@@ -154,7 +155,7 @@ class FlowEngineCheckTest(unittest.TestCase):
         """The check is a side effect; it must not change what `_manifest` gives back."""
         m = {'temporalScales': [1, 2, 4], 'flowFingerprint': _fp(mag_1=[1.0, 4.0])}
         cu = self._cu(m, _fp(mag_1=[9.0, 4.0]))
-        self.assertEqual(cu._manifest({'model': self.model})['temporalScales'], [1, 2, 4])
+        self.assertEqual(cu._manifest(spec_entry('coastal', {'model': self.model}))['temporalScales'], [1, 2, 4])
 
 
 if __name__ == '__main__':

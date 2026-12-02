@@ -147,6 +147,48 @@ end
     end
 end
 
+# The runs that skip the scheduler bind the same budget through the same helper
+# (`with_run_cpu_budget`): `run_task_logged!` and a chain's incremental node. Neither holds a pool
+# slot, so on an idle pool each sees what a scheduled job would (the limit); inside an outer run, the
+# outer budget (a cluster job's included) stands.
+@testset "Run CPU budget: run_task_logged! and incremental chain nodes bind it like the scheduler" begin
+    proj = create_project!(name = "cpu-budget-paths-$(rand(1000:9999))")
+    img  = add_image!(add_set!(proj; name = "s"); name = "img")
+    spec = joinpath(mktempdir(), "cpuBudget.json")
+    write(spec, JSON3.write(Dict("fun_name" => "customTest.cpuBudget", "task" => "cpuBudget",
+                                 "label" => "CPU budget", "scope" => "set", "resource_pool" => "cpu",
+                                 "params" => Any[])))
+    register_task!("customTest.cpuBudget", _CpuBudgetTask(); spec = spec)
+    try
+        resize_pool!("cpu", 3)
+        scheduled = run_task(_CpuBudgetTask(), img, Dict{String,Any}())["budget"]
+        @test scheduled == (; cpus = 3, dedicated = false)
+
+        logged = Cecelia.run_task_logged!(_CpuBudgetTask(), img, "customTest.cpuBudget", "default",
+                                          Dict{String,Any}(); on_log = _ -> nothing)
+        @test logged["budget"] == scheduled
+        outer = (; cpus = 2, dedicated = true)
+        nested = Base.ScopedValues.with(Cecelia.RUN_CPU_BUDGET => outer) do
+            Cecelia.run_task_logged!(_CpuBudgetTask(), img, "customTest.cpuBudget", "default",
+                                     Dict{String,Any}(); on_log = _ -> nothing)
+        end
+        @test nested["budget"] == outer
+
+        save_chain_template!(proj, ChainTemplate("budget-chain",
+            [ChainNode(id = "n1", fn = "testTasks.image_task", scope = "image", params = Dict{String,Any}()),
+             ChainNode(id = "p1", fn = "customTest.cpuBudget", scope = "incremental",
+                       params = Dict{String,Any}("debounce_ms" => 10))],
+            [ChainEdge("n1", "p1")]))
+        run = run_chain(proj, [img.uid]; chain = "budget-chain", on_log = _ -> nothing)
+        st = run.image_states[img.uid]["p1"]
+        @test st.status == NODE_DONE
+        @test st.result["budget"] == scheduled
+    finally
+        resize_pool!("cpu", 20)
+        rm(proj.root; recursive = true)
+    end
+end
+
 @testset "run_py remote hook: a dispatch with no runner refuses, never runs locally" begin
     log = String[]
     ok = Base.ScopedValues.with(Cecelia.HPC_DISPATCH => _NoRunnerDispatch()) do

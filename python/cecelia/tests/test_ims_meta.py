@@ -30,8 +30,9 @@ def _chars(s):
     return np.frombuffer(s.encode(), dtype='S1')
 
 
-def _ims(path, births_s=None, stamps=None, oir_step=None, lsm_interval=None):
-    """A miniature .ims carrying whichever of the timing sources the test needs."""
+def _ims(path, births_s=None, stamps=None, oir_step=None, lsm_interval=None, unstamped=()):
+    """A miniature .ims carrying whichever of the timing sources the test needs; `unstamped` lists
+    1-based timepoints whose `TimePointN` stamp is left out."""
     with h5py.File(path, 'w') as f:
         if births_s is not None:
             rows = [(i, int(b * 1e9), int(b * 1e9) + 1, 0) for i, b in enumerate(births_s)]
@@ -40,7 +41,8 @@ def _ims(path, births_s=None, stamps=None, oir_step=None, lsm_interval=None):
         if stamps is not None:
             ti.attrs.create('DatasetTimePoints', _chars(str(len(stamps))))
             for i, s in enumerate(stamps, start=1):
-                ti.attrs.create(f'TimePoint{i}', _chars(s))
+                if i not in unstamped:
+                    ti.attrs.create(f'TimePoint{i}', _chars(s))
         if oir_step is not None:
             g = f.create_group('DataSetInfo/OIR Dataset Size')
             g.attrs.create('Time Step', _chars(oir_step))
@@ -270,6 +272,30 @@ class TimeIncrementTest(unittest.TestCase):
         self.assertFalse(r['uniform'])
         self.assertEqual(r['steadyFrames'], [3, 33])
         self.assertEqual(r['irregularFrames'], [[0, 3]])
+
+    @staticmethod
+    def _stamps(secs):
+        return [f'2026-07-29 14:{s // 60:02d}:{s % 60:02d}.000' for s in secs]
+
+    def test_a_timepoint_without_a_stamp_is_not_a_pause(self):
+        # 12 timepoints 30 s apart, TimePoint5 unstamped: the 60 s gap spans two frames, so the
+        # series is uniform at 30 s over all 12 frames — not irregular with frames 3-4 flagged.
+        _ims(self._p(), stamps=self._stamps(range(0, 360, 30)), unstamped={5})
+        r = ims_meta.time_increment(self._p())
+        self.assertEqual(r['TimeIncrement'], 30.0)
+        self.assertTrue(r['uniform'])
+        self.assertEqual(r['frames'], 12)
+
+    def test_flagged_frames_are_the_series_frames_not_the_stamps(self):
+        # TimePoint3 unstamped, then a 300 s pause between frames 8 and 9: the flagged range is in
+        # the series' own frames, past the unstamped one.
+        secs = [30 * i for i in range(9)] + [240 + 300 + 30 * i for i in range(8)]
+        _ims(self._p(), stamps=self._stamps(secs), unstamped={3})
+        r = ims_meta.time_increment(self._p())
+        self.assertEqual(r['TimeIncrement'], 30.0)
+        self.assertEqual(r['frames'], 17)
+        self.assertEqual(r['irregularFrames'], [[8, 9]])
+        self.assertEqual(r['steadyFrames'], [0, 8])
 
     def test_irregular_measured_series_does_not_fall_through_to_the_nominal_value(self):
         # An irregular series is an ANSWER — "there is no one interval" — not a failed lookup. Falling

@@ -136,9 +136,21 @@ end
                                             "startTargets" => ["n1"])))
         @test save(Dict("name" => "old", "nodes" => [node("n1")], "edges" => [], "umScaled" => true))[1] == 200
         @test !haskey(stored("old"), :umScaled)
-        # a new chain started under the old name (the whiteboard saves it empty first) is a new chain
+        # an emptied chain has nothing to misread: stamped
         @test save(Dict("name" => "old", "nodes" => [], "edges" => []))[1] == 200
         @test get(stored("old"), :umScaled, false) === true
+
+        # The whiteboard's *New chain* creates an EMPTY template through the create route, which refuses
+        # a name that exists: creating one under an existing chain's name used to replace it, empty.
+        create(t) = _post(api_chains_create, Dict("projectUid" => uid, "template" => t))
+        @test create(Dict("name" => "blank", "nodes" => [], "edges" => []))[1] == 200
+        @test isempty(stored("blank").nodes) && get(stored("blank"), :umScaled, false) === true
+        before = read(path("mid"), String)
+        st, body = create(Dict("name" => "mid", "nodes" => [], "edges" => []))
+        @test st == 409 && occursin("already exists", String(JSON3.read(body).error))
+        @test read(path("mid"), String) == before      # the wired chain is untouched
+        # an intentional save of an existing chain still overwrites it
+        @test save(Dict("name" => "mid", "nodes" => [node("n1")], "edges" => []))[1] == 200
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         rm(tmp; recursive = true, force = true)

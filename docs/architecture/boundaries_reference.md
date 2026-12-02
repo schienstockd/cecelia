@@ -37,7 +37,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/importImages/peek_pyramid_run.py` | `api/src/routes/image.jl:152` | `chunk`, `paths`, `resultPath`, `showinfBin`, `stillTarget` |
 | `tasks/importImages/probe_series_run.py` | `api/src/routes/image.jl:102` | `imPath`, `maxPx`, `resultPath` |
 | `tasks/importImages/read_acquisition_settings_run.py` | `app/src/tasks/importImages/omezarr/acquisition.jl:47` | `imPath`, `resultPath`, `series` |
-| `tasks/importImages/read_imagej_physical_size_run.py` | `app/src/tasks/importImages/omezarr/task.jl:224` | `imPath`, `resultPath` |
+| `tasks/importImages/read_imagej_physical_size_run.py` | `app/src/tasks/importImages/omezarr/finalise.jl:47` | `imPath`, `resultPath` |
 | `tasks/importImages/read_ims_time_interval_run.py` | `app/src/tasks/importImages/omezarr/source_timing.jl:126` | `imPath`, `resultPath` |
 | `tasks/importImages/saturation_run.py` | `app/src/tasks/importImages/omezarr/saturation.jl:23` | `imPath`, `notPhotonCounting`, `photonsUntestable`, `resultPath` |
 | `tasks/importImages/scan_immunemap_run.py` | `api/src/routes/immunemap.jl:21` | `experiment`, `resultPath` |
@@ -52,7 +52,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/segment/coastal_run.py` | `app/src/tasks/segment/coastal.jl:183` | `imPath`, `models`, `qcOutPath` |
 | `tasks/segment/correct_run.py` | `app/src/tasks/segment/correct.jl:181` | `imPath`, `labelsPath`, `ops`, `resultFile` |
 | `tasks/segment/import_labels_run.py` | `app/src/tasks/segment/import_labels.jl:109` | `imPath`, `matchIds`, `matchThreshold`, `outPaths`, `qcOutPath`, `sources` |
-| `tasks/segment/measure_labels_run.py` | `app/src/tasks/segment/measure_labels.jl:77` | `imPath`, `labelDir`, `labelFiles`, `nThreads`, `outputValueName` |
+| `tasks/segment/measure_labels_run.py` | `app/src/tasks/segment/measure_labels.jl:78` | `imPath`, `labelDir`, `labelFiles`, `nThreads`, `outputValueName` |
 | `tasks/segment/ridges_run.py` | `app/src/tasks/segment/ridges.jl:123` | `channelIndex`, `darkRidges`, `filter`, `imPath`, `labelsOutPath`, `minSizePx`, `perZ`, `qcOutPath`, `sigmaMax`, `sigmaMin`, `threshold` |
 | `tasks/spatialAnalysis/cell_aggregates_mesh_run.py` | `app/src/tasks/spatialAnalysis/aggregatesMeshes.jl:61` | `aggregateIdCol`, `imPath`, `isAggregateCol`, `labelPath`, `labels`, `maxClusterDist`, `minCells`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath` |
 | `tasks/spatialAnalysis/cell_contacts_mesh_run.py` | `app/src/tasks/spatialAnalysis/contactsMeshes.jl:95` | `aLabelPath`, `aLabels`, `bLabelPath`, `checkContained`, `imPath`, `maxContactDist`, `physicalSizes`, `popType`, `propsPath`, `qcOutPath`, `targets` |
@@ -66,7 +66,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/tracking/track_props_run.py` | `app/src/tasks/tracking/track_measures.jl:196` | — |
 | `utils/model_weights.py` | `api/src/system_api.jl:186` | `models` |
 | `utils/store_sweep.py` | `app/src/maintenance.jl:57` | `apply`, `resultPath`, `root` |
-| `writers/render_animation_run.py` | `api/src/movie_render.jl:213`, `api/src/movie_render.jl:280` +1 | `canvasH`, `canvasW`, `fps`, `labelColouring`, `labelColours`, `labelContourPx`, `labelFiles`, `labelOpacity`, `labelsPath`, `outPath`, `outPaths`, `overlaySizeUnit` +10 |
+| `writers/render_animation_run.py` | `api/src/movie_render.jl:214`, `api/src/movie_render.jl:282` +1 | `canvasH`, `canvasW`, `fps`, `labelColouring`, `labelColours`, `labelContourPx`, `labelFiles`, `labelOpacity`, `labelsPath`, `outPath`, `outPaths`, `overlaySizeUnit` +10 |
 | `writers/render_figure.py` | `app/src/figures.jl:103` | `states` |
 | `writers/stitch_movies_run.py` | `api/src/movie_rail.jl:853` | `fps`, `labels`, `layout`, `outPath`, `sources`, `titleCard` |
 | `writers/write_categorical_obs_run.py` | `app/src/label_props.jl:1179` | — |
@@ -79,7 +79,7 @@ Caller files per side; matching rules from `scripts/judge/coherence.py`, comment
 
 | Area | Routes | Julia side | Vue | MCP | Python | preview | No caller |
 |---|---|---|---|---|---|---|---|
-| `/api/viewer` | 43 | `api/src/captures_api.jl`, `api/src/landscape_api.jl` +6 | 14 | 1 |  |  |  |
+| `/api/viewer` | 45 | `api/src/captures_api.jl`, `api/src/gpu_lend.jl` +7 | 15 | 1 |  |  |  |
 | `/api/gating` | 30 | `api/src/gating_api.jl`, `api/src/gating_views_api.jl` | 19 | 2 | 1 |  |  |
 | `/api/images` | 24 | `api/src/image_geometry.jl`, `api/src/routes/image.jl` +4 | 18 | 2 |  |  |  |
 | `/api/kiwi` | 20 | `api/src/kiwi_api.jl`, `api/src/kiwi_profile_api.jl` +1 | 3 |  |  |  |  |
@@ -185,6 +185,8 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 | `chains_updated` | `api/src/routes.jl` | `frontend/src/modules/ChainModule.vue` |
 | `error` | `api/src/acq_review.jl`, `api/src/claim_review.jl` +19 | `frontend/src/lib/webgpu/compileShader.ts`, `frontend/src/stores/ws.ts`, `frontend/src/utils/webgpuProbe.ts` |
 | `gating:pop-tree` | `api/src/gating_api.jl` | `frontend/src/composables/useSummaryData.ts`, `frontend/src/composables/useViewerPickSelection.ts`, `frontend/src/stores/gating.ts` |
+| `gpu:lend` | `api/src/gpu_lend.jl` | `frontend/src/composables/useGpuLend.ts` |
+| `gpu:return` | `api/src/gpu_lend.jl` | `frontend/src/composables/useGpuLend.ts` |
 | `kiwi:done` | `api/src/kiwi_api.jl` | `frontend/src/stores/kiwi.ts` |
 | `kiwi:step` | `api/src/kiwi_api.jl` | `frontend/src/components/AcqCheckDialog.vue`, `frontend/src/stores/kiwi.ts` |
 | `lab_log_updated` | `api/src/routes/image.jl`, `api/src/routes/lab_log.jl` | `frontend/src/stores/ws.ts` |
@@ -218,7 +220,7 @@ Routes with no caller on purpose (`ARCH-EXEMPT:` on the route's line):
 |---|---|---|
 | `constants.json` | `frontend/src/lib/webgpu/shaders/constants.json` | Julia: `api/src/shader_constants.jl`; Python: `python/cecelia/utils/movie_io.py`, `python/cecelia/utils/wgpu_host.py` +1; TS/Vue: `frontend/src/lib/webgpu/mipShader.ts`, `frontend/src/lib/webgpu/shaderSource.ts` +8 |
 | `figureStyle.json` | `frontend/src/lib/figureStyle.json` | Julia: `app/src/figures.jl`; Python: `python/cecelia/writers/render_figure.py`; TS/Vue: `frontend/src/components/FigureStyleEditor.vue`, `frontend/src/utils/figureStyle.ts` |
-| `golden.json` | `frontend/src/lib/webgpu/shaders/golden.json` | Python: `python/cecelia/utils/wgpu_host.py`, `python/cecelia/utils/wgsl_utils.py`; TS/Vue: `frontend/src/lib/webgpu/wgslExpand.ts` |
+| `golden.json` | `frontend/src/lib/webgpu/shaders/golden.json` | Julia: `api/src/movie_render.jl`; Python: `python/cecelia/utils/wgpu_host.py`, `python/cecelia/utils/wgsl_utils.py`; TS/Vue: `frontend/src/lib/webgpu/wgslExpand.ts` |
 | `guides.json` | `mcp/cecelia_mcp/guides.json` | Python: `mcp/cecelia_mcp/server.py`, `scripts/agent_eval/guide_run.py` +1; TS/Vue: `frontend/src/lib/claudeOverview.ts`, `frontend/src/lib/guides/guideText.ts` +1 |
 | `kiwiRef.schema.json` | `frontend/src/lib/kiwiRef.schema.json` | Julia: `api/src/kiwi_refs.jl`, `api/src/kiwi_turn.jl` +1; TS/Vue: `frontend/src/utils/kiwiRef.ts` |
 | `label_palette.json` | `frontend/src/lib/webgpu/shaders/label_palette.json` | Julia: `api/src/overlay_author.jl`; Python: `python/cecelia/utils/wgpu_host.py` |
@@ -243,7 +245,7 @@ Files per language that name each kind of project file (a reference, not necessa
 | File kind | Julia | Python | TS/Vue |
 |---|---|---|---|
 | project.json | 11 |  |  |
-| ccid.json (image / set record) | 44 | 16 | 17 |
+| ccid.json (image / set record) | 46 | 16 | 17 |
 | OME-ZARR (.zarr) | 36 | 32 | 10 |
 | .h5ad (cell data) | 32 | 22 | 6 |
 | gating JSON | 28 |  | 4 |

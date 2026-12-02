@@ -15,15 +15,15 @@ flowchart LR
   py["Python runners + cecelia lib"]
   mcp["MCP server<br/>mcp/cecelia_mcp"]
   disk[("Project dir")]
-  vue -->|"HTTP: 129 files call it"| jl
+  vue -->|"HTTP: 130 files call it"| jl
   vue -->|"WS: 14 types in"| jl
-  jl -->|"WS: 42 types out"| vue
+  jl -->|"WS: 44 types out"| vue
   jl -->|"run_py: 59 scripts"| py
   mcp -->|"HTTP: 4 files"| jl
   py -->|"HTTP: 1 file"| jl
   vue -.-|"11 shared files"| py
-  jl -.-|"6 shared files"| py
-  vue -.-|"10 shared files"| jl
+  jl -.-|"7 shared files"| py
+  vue -.-|"11 shared files"| jl
   jl --> disk
   py --> disk
 ```
@@ -35,10 +35,10 @@ Solid: a call or a message. Dotted: a data file both sides read (a schema, a sha
 | Boundary | Julia end | Other end | Contract kept by | Size | Gaps |
 |---|---|---|---|---|---|
 | Julia → Python | `app/src/py_runner.jl` `run_py` | `script_params()` in `python/cecelia/utils/script_utils.py` | params JSON keys; `[PROGRESS] n/total`; exit code | 59 scripts (53 task runners) | none |
-| Vue → Julia, HTTP | route table in `api/src/server.jl`, handlers across `api/src` | `frontend/src/utils/api.ts` (the client), routes named in 129 files | `docs/API.md` → *Route index* | 339 routes in 57 areas | none |
+| Vue → Julia, HTTP | route table in `api/src/server.jl`, handlers across `api/src` | `frontend/src/utils/api.ts` (the client), routes named in 130 files | `docs/API.md` → *Route index* | 341 routes in 57 areas | none |
 | MCP → Julia, HTTP | same routes | `mcp/cecelia_mcp/autonomous.py`, `mcp/cecelia_mcp/client.py` +2 | `mcp/cecelia_mcp` tool specs | 4 files | — |
 | Python → Julia, HTTP | same routes | `python/cecelia/cecelia_client.py` | — | 1 file | — |
-| Vue ↔ Julia, WebSocket | `api/src/sockets.jl` `handle_message` (in), `api/src/server.jl` `broadcast_ws` (out) | `frontend/src/stores/ws.ts` | `WsMsgType` table (in); type strings (out) | 14 in, 42 out | none, none, none |
+| Vue ↔ Julia, WebSocket | `api/src/sockets.jl` `handle_message` (in), `api/src/server.jl` `broadcast_ws` (out) | `frontend/src/stores/ws.ts` | `WsMsgType` table (in); type strings (out) | 14 in, 44 out | none, none, none |
 | Shared data files | — | — | a test that names the file | 19 files + 73 task specs | none |
 
 ## Shared data files
@@ -49,7 +49,7 @@ Data files named from two or more languages. The 73 task specs (`app/src/tasks/<
 |---|---|---|
 | `constants.json` | Julia, Python, TS/Vue | `api/test/suite/movie_rail_translators.jl` +2 |
 | `figureStyle.json` | Julia, Python, TS/Vue | `python/cecelia/tests/test_render_figure.py` |
-| `golden.json` | Python, TS/Vue | `api/test/suite/overlay_3d_and_rail_3d.jl` +2 |
+| `golden.json` | Julia, Python, TS/Vue | `api/test/suite/movies.jl` +3 |
 | `guides.json` | Python, TS/Vue | `app/test/suite/guides_and_flow.jl` +3 |
 | `kiwiRef.schema.json` | Julia, TS/Vue | `frontend/src/utils/kiwiRef.test.ts` |
 | `label_palette.json` | Julia, Python | `frontend/src/lib/webgpu/shaderSource.test.ts` |

@@ -315,6 +315,7 @@ end
         "/api/setup/validate", "/api/config/tls", "/api/config/threads",
         "/api/storage/compressor", "/api/storage/layout", "/api/storage/keep-previous-version",
         "/api/viewer/chunk-cache",
+        "/api/viewer/gpu-lend",   # is an offline render holding the GPU; the ack POST is below
         "/api/storage/summary",
         "/api/versions",   # VN P3 chain-designer picker — union of vN across images
         "/api/versions/inventory",   # VN P5 prune surface — per-project inner-version listing
@@ -426,6 +427,7 @@ end
         "/api/viewer/screenshot", "/api/viewer/view",   # MCP — ask the open viewer for its picture / to change its view
         "/api/viewer/plots/image", "/api/viewer/plots/view",   # MCP — ask a plot panel for its picture / to change its settings
         "/api/viewer/reply",         # the viewer's answer to either (browser only)
+        "/api/viewer/gpu-lend/ack",  # a viewer gave up the GPU for a movie render (browser only)
         "/api/viewer/capture",   # bidir share-in write (POST); GET at same path is the read handler
 
         "/api/optical-flow/delete", "/api/optical-flow/inspect",
@@ -513,7 +515,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 136 && length(POST_ROUTES) == 208
+    @test length(GET_ROUTES) == 137 && length(POST_ROUTES) == 209
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")

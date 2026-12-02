@@ -220,6 +220,18 @@ class SegmentationUtils:
         # stored for logs / future writer routing. Path assembly stays legacy (P4b rewrites).
         self.version = params.get('version')
 
+    @staticmethod
+    def entry_param(model_params, key):
+        """Sub-param `key` of one `models` entry. No fallback: `resolve_run_params` (sections.jl) fills
+        every sub-param an entry left out from the task spec — a µm one at the image's scale, a later
+        pass from its `entryDefaults` seed — before any run or preview reaches Python, so a literal
+        here could only disagree with the spec."""
+        v = model_params.get(key)
+        if v is None:
+            raise ValueError(f'{key} missing from a model group: resolve_run_params (sections.jl) fills it '
+                             f'from the task spec, so a caller building `models` by hand must set it')
+        return v
+
     def px_from_um(self, um):
         """Microns → pixels on this image's X axis. 0 stays 0, so "off" survives the conversion."""
         um = float(um)
@@ -1093,7 +1105,7 @@ class SegmentationUtils:
         one runs depends on how many levels the caller opened, so no fingerprint can catch it.
         """
         c_idx = self.dim_utils.dim_idx('C')
-        normalise_perc = float(model_params.get('normalise', 99.9))
+        normalise_perc = float(self.entry_param(model_params, 'normalise'))
         channels = script_utils.channel_indices(
             list(model_params.get('cellChannels', [])) + list(model_params.get('nucChannels', [])),
             'cellChannels/nucChannels', 'cellpose_models_for_python (cellpose.jl)')
@@ -1185,7 +1197,7 @@ class SegmentationUtils:
         whole-image window exists to remove. `frame_channels` names the image channel at each
         position of `frame`'s channel axis when the read was narrowed (`_context_channels`).
         """
-        perc = float(model_params.get('normalise', 99.9))
+        perc = float(self.entry_param(model_params, 'normalise'))
         channels = script_utils.channel_indices(
             list(model_params.get('cellChannels', [])) + list(model_params.get('nucChannels', [])),
             'cellChannels/nucChannels', 'cellpose_models_for_python (cellpose.jl)')

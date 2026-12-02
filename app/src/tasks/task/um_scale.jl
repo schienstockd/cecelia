@@ -133,18 +133,25 @@ function _hp_entry_defaults(g, pos::Int)::Dict{String,Any}
     d
 end
 
-# A group value with each entry's MISSING µm sub-params filled at `scale`, from what a new entry
-# under that KEY starts with (`_hp_entry_defaults` at position = key — the form's `newEntryDefaults`:
-# the spec's default entry for "0", an `entryDefaults` seed for later ones, else the sub-param's own
-# default). Keyed, not by run order: the chain editor leaves out exactly the values equal to that
-# start (`withoutEntryUmDefaults`, also by key), so what it dropped is what comes back, scaled to the
+# A group value with each entry's MISSING sub-params filled from what a new entry under that KEY
+# starts with (`_hp_entry_defaults` at position = key — the form's `newEntryDefaults`: the spec's
+# default entry for "0", an `entryDefaults` seed for later ones, else the sub-param's own default).
+# A µm one at `scale` (`_scaled_default`); `scale = nothing` (no image in hand) leaves µm ones out.
+# Every other one as the spec states it, so a handler never meets a key it must invent a value for —
+# `cellpose_utils` / `coastal_utils` read entry keys without fallbacks. A renamed sub-param stored
+# under a `formerKeys` spelling takes that value. `only(leaf)` narrows which sub-params are filled
+# (a legacy chain node: the µm ones, `legacy_um_params`).
+# Keyed, not by run order: the chain editor leaves out exactly the values equal to that start
+# (`withoutEntryUmDefaults`, also by key), so what it dropped is what comes back, scaled to the
 # image, whatever order the passes run in. The same object when nothing was missing.
-function _fill_entry_um_defaults(p::AbstractDict, grp::AbstractDict, scale::Real)
+function _fill_entry_defaults(p::AbstractDict, grp::AbstractDict, scale::Union{Real,Nothing};
+                              only::Function = _ -> true)
     leaves = Dict{String,Any}()
     for sp in something(get(p, "params", nothing), Any[])
         sp isa AbstractDict || continue
         for l in (string(get(sp, "type", "")) == "section" ? something(get(sp, "params", nothing), Any[]) : (sp,))
-            l isa AbstractDict && _is_length_param(l) && haskey(l, "default") && (leaves[string(l["key"])] = l)
+            l isa AbstractDict && haskey(l, "default") && !isempty(string(get(l, "key", ""))) &&
+                only(l) && !(scale === nothing && _is_length_param(l)) && (leaves[string(l["key"])] = l)
         end
     end
     isempty(leaves) && return grp
@@ -158,7 +165,10 @@ function _fill_entry_um_defaults(p::AbstractDict, grp::AbstractDict, scale::Real
         start = _hp_entry_defaults(g, max(0, something(tryparse(Int, string(ek)), 0)))
         ne = Dict{String,Any}(string(k) => v for (k, v) in e)
         for k in miss
-            ne[k] = _scaled_default(leaves[k], start[k], scale)
+            l = leaves[k]
+            former = _stored_key(k, get(l, "formerKeys", nothing), ne)
+            ne[k] = former !== nothing ? ne[former] :
+                    _spec_value(_scaled_default(l, _spec_value(start[k]), something(scale, 1.0)))
         end
         out === nothing && (out = Dict{String,Any}(string(k) => v for (k, v) in grp))
         out[string(ek)] = ne
@@ -167,15 +177,16 @@ function _fill_entry_um_defaults(p::AbstractDict, grp::AbstractDict, scale::Real
 end
 
 """
-    _apply_group_um_defaults(task, params; um_scale) -> Dict
+    _apply_group_entry_defaults(task, params; um_scale, only) -> Dict
 
-Fill every stored group entry's missing µm sub-params at `um_scale` (`_fill_entry_um_defaults`).
-Runs BEFORE `_apply_group_order`, which renumbers entries into run order: the fill is by the key the
-entry was stored under. `um_scale = nothing` (no image in hand) leaves them out. Never mutates `params`.
+Fill every stored group entry's missing sub-params from the spec (`_fill_entry_defaults`), the µm
+ones at `um_scale`. Runs BEFORE `_apply_group_order`, which renumbers entries into run order: the
+fill is by the key the entry was stored under. `um_scale = nothing` (no image in hand) leaves the µm
+ones out. Never mutates `params`.
 """
-function _apply_group_um_defaults(task::CciaTask, params::Dict{String,Any};
-                                  um_scale::Union{Real,Nothing} = 1.0)::Dict{String,Any}
-    um_scale === nothing && return params
+function _apply_group_entry_defaults(task::CciaTask, params::Dict{String,Any};
+                                     um_scale::Union{Real,Nothing} = 1.0,
+                                     only::Function = _ -> true)::Dict{String,Any}
     spec = _task_spec(task)
     isnothing(spec) && return params
     out = params
@@ -184,7 +195,7 @@ function _apply_group_um_defaults(task::CciaTask, params::Dict{String,Any};
         key = string(get(p, "key", ""))
         grp = get(out, key, nothing)
         grp isa AbstractDict || continue
-        filled = _fill_entry_um_defaults(p, grp, um_scale)
+        filled = _fill_entry_defaults(p, grp, um_scale; only)
         filled === grp && continue
         out === params && (out = copy(params))
         out[key] = filled
@@ -231,7 +242,8 @@ Filled ×1, the chain runs exactly as it did. Same shape as stored (sections sta
 goes top level only when no section holds it); a composite fills its steps' µm params. Never mutates.
 """
 function legacy_um_params(task::CciaTask, params::AbstractDict)::Dict{String,Any}
-    p = _apply_group_um_defaults(task, Dict{String,Any}(String(k) => v for (k, v) in params); um_scale = 1.0)
+    p = _apply_group_entry_defaults(task, Dict{String,Any}(String(k) => v for (k, v) in params);
+                                    um_scale = 1.0, only = _is_length_param)
     flat = _flatten_sections(task, p)
     filled = _apply_spec_defaults(task, flat; um_scale = 1.0, only = _scales_with_image)
     added = [k for k in keys(filled) if !haskey(flat, k)]

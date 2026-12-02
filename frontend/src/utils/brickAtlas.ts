@@ -168,6 +168,11 @@ export function atlasCountForBudget(budget: number, maxBufferSize: number): numb
  * `MAX_ATLASES` for callers who don't care (tests, tooling).
  *
  * Returns `null` if even one atlas doesn't fit. The array is never empty on success.
+ *
+ * `maskBytesPerVoxel` reserves room for a label atlas beside every intensity atlas (`LABEL_BPV` when
+ * the image has a mask, 0 otherwise). The label atlases share the intensity layout, so they cost
+ * `maskBytesPerVoxel` per brick voxel on top, and the budget is the TOTAL — otherwise a mask adds half
+ * again to a 4-channel u16 image's budget.
  */
 export function pickAtlasLayout(
   brickSizeVox: readonly [number, number, number],
@@ -176,18 +181,22 @@ export function pickAtlasLayout(
   vramBudgetBytes: number,
   limits: DeviceLimits,
   maxAtlases: number = MAX_ATLASES,
+  maskBytesPerVoxel = 0,
 ): AtlasLayout[] | null {
-  const oneBrickBytes = brickSizeVox[0] * brickSizeVox[1] * brickSizeVox[2] *
-                        channelsPerBrick * bytesPerVoxel
+  const brickVox = brickSizeVox[0] * brickSizeVox[1] * brickSizeVox[2]
+  const intensityBrickBytes = brickVox * channelsPerBrick * bytesPerVoxel
+  const oneBrickBytes = intensityBrickBytes + brickVox * maskBytesPerVoxel
   if (oneBrickBytes > vramBudgetBytes) return null
 
   // One atlas is capped at maxBufferSize — Chromium/Dawn caps every texture's storage regardless
   // of card VRAM. Anything past that ceiling is what multi-atlas is FOR: the budget is split
-  // evenly over as many atlases as it takes (WEBGPU_MULTI_ATLAS_PLAN.md → Decision 4).
+  // evenly over as many atlases as it takes (WEBGPU_MULTI_ATLAS_PLAN.md → Decision 4). The cap is
+  // per TEXTURE, so it bounds the intensity atlas alone; the mask atlas is smaller than it.
   const nCap = Math.max(1, Math.min(MAX_ATLASES, Math.floor(maxAtlases)))
   const nWanted = Math.min(nCap, atlasCountForBudget(vramBudgetBytes, limits.maxBufferSize))
-  const perAtlasBudget = Math.min(limits.maxBufferSize, Math.floor(vramBudgetBytes / nWanted))
-  const budgetSlots = Math.floor(perAtlasBudget / oneBrickBytes)
+  const perAtlasBudget = Math.floor(vramBudgetBytes / nWanted)
+  const budgetSlots = Math.min(Math.floor(perAtlasBudget / oneBrickBytes),
+                               Math.floor(limits.maxBufferSize / intensityBrickBytes))
   if (budgetSlots < 1) return null
 
   // Per-axis caps from `maxTextureDimension3D`. Bricks pack channels along Z inside the atlas
@@ -242,7 +251,7 @@ export function pickAtlasLayout(
   // MAX_ATLASES; a ragged tail rounds down (Decision 3 forbids heterogeneous sizes, so any
   // unused remainder is by design). When a caller asks for less than one atlas' worth of
   // budget past the first (`nAtlases = 1`), N=1 → behaviour identical to Phase 1.
-  const perAtlasBytes = atlasVramBytes(layout)
+  const perAtlasBytes = atlasVramBytes(layout) * oneBrickBytes / intensityBrickBytes
   const nAtlases = Math.max(1, Math.min(nCap, Math.floor(vramBudgetBytes / perAtlasBytes)))
   const layouts: AtlasLayout[] = []
   for (let i = 0; i < nAtlases; i++) layouts.push(layout)

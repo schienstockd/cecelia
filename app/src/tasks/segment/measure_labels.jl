@@ -62,14 +62,15 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
     on_log("[INFO] Image:  $im_path")
     on_log("[INFO] Output: $(joinpath(task_dir, "labelProps", p.outputValueName)).h5ad")
 
-    # Intra-task workers capped at the CPU pool's current headroom. `in_flight` already includes
-    # this task, so `limit - in_flight + 1` is the total worker budget it can safely spend. Racy
+    # Intra-task workers capped at the CPU pool's current headroom: for a scheduled job, which
+    # already holds a slot, `limit - in_flight + 1`; for a run outside the scheduler, what is free
+    # (`with_run_cpu_budget`, run_usage.jl). Racy
     # (read as the job starts; a peer may submit before the workers spawn), but the cap moves down when the user
     # tightens the PoolThrottle. Also capped at 8: each worker is a process holding one block
     # (~0.4 GB measured), and more would just steal from peers. No tiling params: the block is a
     # fixed, chunk-aligned size in `measure_utils` (docs/todo/MEASURE_TILING_PLAN.md, Decision 8).
     # On a cluster the job's own allocation is the budget, not this machine's pool (HPC_PLAN code reality 7).
-    # The scheduler / HPC dispatch bind both as `RUN_CPU_BUDGET` (run_usage.jl).
+    # Both are bound as `RUN_CPU_BUDGET` (run_usage.jl): `with_run_cpu_budget`, then the HPC dispatch.
     n_threads = run_cpu_threads(; cap = 8)
     h5ad_path = joinpath(task_dir, "labelProps", "$(p.outputValueName).h5ad")
     had_af    = af_cells_had_columns(h5ad_path)   # the rebuilt table drops them; put back after

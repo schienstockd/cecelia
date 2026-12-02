@@ -493,6 +493,19 @@ def render_stills(params, host, log):
 
 def run(params):
     log = script_utils.get_logfile_utils(params)
+    try:
+        _run(params, log)
+    except Exception as e:
+        if not wgpu_host.is_out_of_memory(e):
+            raise
+        # Not a traceback: the GPU being full is the user's to fix, so say what holds it.
+        held = wgpu_host.gpu_memory_report()
+        log.log(f"[ERROR] the GPU is out of memory{f' ({held})' if held else ''} — close what "
+                f"holds it and run again")
+        raise SystemExit(1)
+
+
+def _run(params, log):
     host = wgpu_host.MipHost()
     info = host.adapter_info
     log.log(f"[INFO] render_animation_run: {info.get('device')} ({info.get('backend_type')}, "

@@ -15,7 +15,7 @@ import { metadataWarning } from '../lib/imageMetadataWarnings'
 import { qcSummary, qcState as qcStateOf, qcTooltipHtml } from '../lib/qc'
 import { staleFindings } from '../lib/staleOutputs'
 import { useStaleOutputsStore } from '../stores/staleOutputs'
-import { isExcluded, isIncluded, isImported, imageRating, IMAGE_RATINGS, type ImageRating, isBlocked, blockedReason, excludedReason } from '../utils/inclusion'
+import { isExcluded, isIncluded, isImported, imageRating, IMAGE_RATINGS, type ImageRating, isBlocked, blockedReason, excludedReason, canSelectExcluded as canSelectExcludedOn } from '../utils/inclusion'
 import { timelapseDuration, sortImages } from '../utils/imageTable'
 import { shortUnit, shortTimeUnit, fmtNum } from '../utils/physicalSize'
 import { type SortState } from '../utils/sortRows'
@@ -349,9 +349,8 @@ watch(() => project.getImageSelection(scope.value, props.setUid).join(','), (csv
   seed()
 })
 
-// On the import + metadata pages excluded images ARE selectable (you curate/edit metadata there,
-// incl. on excluded ones); everywhere else selection is the runnable (included) subset only.
-const canSelectExcluded = computed(() => props.module === 'manageImages' || props.module === 'metadata')
+// On the import + metadata pages excluded images ARE selectable (`canSelectExcluded`, utils/inclusion.ts)
+const canSelectExcluded = computed(() => canSelectExcludedOn(props.module))
 
 // Select-all and its tri-state header box are SelectionTable's; which rows it may reach is stated
 // here, as `unselectableUids`.

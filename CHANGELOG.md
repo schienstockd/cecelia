@@ -28,6 +28,7 @@ These change results when old work is re-run:
 - **Irregular Imaris frame interval** is taken from the steady frames (e.g. 5.26 s after a fast start); the other timepoints are flagged. Re-import to pick it up.
 - **Bayesian tracking: Processing noise** now takes effect; default 1 reproduces previous results. Images and chains that saved the old 100 now really apply it: set 1 to reproduce.
 - **Irregular OME / Immunemap frame interval** (per-plane timestamps that change partway) is taken from the steady frames too, with the other timepoints flagged. Re-import to pick it up.
+- **Cellpose / coastal passes missing a setting** (REPL, MCP, hand-written chain) now get the task default: cellpose 3D stitch 0.2 (was 0); a coastal second pass its own thresholds.
 
 ### Added
 
@@ -53,6 +54,7 @@ These change results when old work is re-run:
 ### Fixed
 
 - **Chain pre-flight** now warns before a run overwrites a region, cluster or HMM result of the same name, not only images and label sets.
+- **Movie renders with the viewer open** no longer run out of GPU memory: the viewer lends its GPU, then reloads. Its 3D cache size now counts the mask.
 
 ## [0.2.13] — 2026-11-17
 

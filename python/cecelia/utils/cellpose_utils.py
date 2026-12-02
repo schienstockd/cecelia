@@ -261,15 +261,15 @@ class CellposeUtils(SegmentationUtils):
         """Threshold → filter → percentile-normalise a single channel."""
         arr = ch_data.astype(np.float32)
 
-        threshold = int(model_params.get('threshold', 0))
+        threshold = int(self.entry_param(model_params, 'threshold'))
         if threshold > 0:
             arr[arr < threshold] = 0
 
-        med = int(model_params.get('medianFilter', 0))
+        med = int(self.entry_param(model_params, 'medianFilter'))
         if med > 0:
             arr = ndimage.median_filter(arr, size=med)
 
-        gauss = float(model_params.get('gaussianFilter', 0.0))
+        gauss = float(self.entry_param(model_params, 'gaussianFilter'))
         if gauss > 0:
             arr = filters.gaussian(arr, sigma=gauss)
 
@@ -278,7 +278,7 @@ class CellposeUtils(SegmentationUtils):
         else:
             # Only for a channel the base found too empty for a window (or a caller passing none).
             self._refuse_unwindowed_signal(ch_data, ch_idx)
-            rng = self._percentile_range(arr, float(model_params.get('normalise', 99.9)))
+            rng = self._percentile_range(arr, float(self.entry_param(model_params, 'normalise')))
             norm_min, norm_max = rng if rng is not None else (0.0, float(arr.max()) or 1.0)
 
         if norm_max > norm_min:
@@ -303,10 +303,13 @@ class CellposeUtils(SegmentationUtils):
 
     def _blank_is_empty(self, model_params):
         # `invert` turns zeros into ones, which is not blank
-        return not bool(model_params.get('invert', False))
+        return not bool(self.entry_param(model_params, 'invert'))
 
     def _object_size_um(self, model_params):
-        return float(model_params.get('cellDiameter', 15))
+        """`cellDiameter` in µm. No fallback here: the spec default scales with the image's pixel
+        size (`um_scale.jl`), which only Julia knows, and `resolve_run_params` fills an omitted one
+        before any run or preview reaches Python, so a literal here could only disagree with it."""
+        return float(self.entry_param(model_params, 'cellDiameter'))
 
     # Measured on `cpsam_v2` (RTX 2000 Ada, 8 GB; docs/SEGMENTATION.md → *Auto tile size*), per XY
     # pixel of the padded tile:
@@ -321,8 +324,10 @@ class CellposeUtils(SegmentationUtils):
     def _tile_cost(self, n_z):
         from cecelia.utils.tile_budget import TileCost
         # The smallest diameter is the costliest group: cellpose upsamples it the most.
-        d_px = min(self.px_from_um(self._object_size_um(mp))
-                   for mp in (self.params.get('models') or {'0': {}}).values())
+        groups = (self.params.get('models') or {}).values()
+        if not groups:
+            return None     # nothing to segment, so no cost measured
+        d_px = min(self.px_from_um(self._object_size_um(mp)) for mp in groups)
         rescale = (30.0 / max(d_px, 1.0)) ** 2
         ram = self._RAM_PER_PX_2D if n_z <= 1 else self._RAM_PER_PX_PER_PLANE * n_z
         return TileCost(ram_per_px=ram, vram_per_px=self._VRAM_PER_RESCALED_PX * rescale,
@@ -335,7 +340,7 @@ class CellposeUtils(SegmentationUtils):
         tile: [C, Z, Y, X] (3D image) or [C, Y, X] (2D)
         Returns: uint32 label array [Z, Y, X] or [Y, X]
         """
-        model_type    = model_params.get('model', 'cpsam_v2')
+        model_type    = self.entry_param(model_params, 'model')
         # indices, not names — see script_utils.channel_indices for what a name here means
         cell_channels = script_utils.channel_indices(
             model_params.get('cellChannels'), 'cellChannels', 'cellpose_models_for_python (cellpose.jl)') or [0]
@@ -357,7 +362,7 @@ class CellposeUtils(SegmentationUtils):
             prep    = self._prepare_channel(ch_data, model_params, norm_params, ch)
             nuc_im  = prep if nuc_im is None else np.maximum(nuc_im, prep)
 
-        if bool(model_params.get('invert', False)):
+        if bool(self.entry_param(model_params, 'invert')):
             # Dark cells on a bright background. Done here because cellpose's own `invert` lives in the
             # normalisation `normalize=False` switches off below.
             cell_im = 1.0 - cell_im
@@ -371,7 +376,7 @@ class CellposeUtils(SegmentationUtils):
             im_input     = cell_im
             channel_axis = None
 
-        stitch_threshold = float(model_params.get('stitchThreshold', 0.0))
+        stitch_threshold = float(self.entry_param(model_params, 'stitchThreshold'))
 
         # Shared by every call below, both versions.
         #   normalize=False — the channels are already windowed to [0, 1] above. Left at cellpose's
@@ -383,11 +388,11 @@ class CellposeUtils(SegmentationUtils):
         #   → *Normalisation — ours, never cellpose's*). cellprob keeps cellpose's 0.0.
         eval_kw = dict(
             channel_axis=channel_axis,
-            diameter=self.px_from_um(model_params.get('cellDiameter', 15)),
+            diameter=self.px_from_um(self._object_size_um(model_params)),
             normalize=False,
-            cellprob_threshold=float(model_params.get('cellprobThreshold', 0.0)),
-            flow_threshold=float(model_params.get('flowThreshold', 1.0)),
-            augment=bool(model_params.get('augment', False)),
+            cellprob_threshold=float(self.entry_param(model_params, 'cellprobThreshold')),
+            flow_threshold=float(self.entry_param(model_params, 'flowThreshold')),
+            augment=bool(self.entry_param(model_params, 'augment')),
         )
 
         model = self._get_model(model_type)

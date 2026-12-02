@@ -74,7 +74,7 @@ class HaloStoreTest(unittest.TestCase):
             'blockSize': 64, 'overlap': 4,           # one tile: no seams to reason about
             'labelOverlap': 0.0, 'matchThreshold': 0.1, 'removeUnmatched': False,
             'normaliseToWhole': False,
-            'models': {'0': {'matchAs': 'base', 'cellChannels': [0]}},
+            'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9}},
         }
         params.update(extra)
         counts = _TwoBlobSeg(params, du).predict_from_zarr([im0])
