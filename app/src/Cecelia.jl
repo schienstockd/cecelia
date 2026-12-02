@@ -83,7 +83,7 @@ export img_spatial_graph_dir, img_spatial_graph_path, img_spatial_graph_suffixes
 export img_stats_dir, img_stats_path, img_stats_suffixes, img_cluster_suffixes
 export img_pattern_dir, img_pattern_path, img_pattern_suffixes
 export img_proximity_dir, img_proximity_path, img_proximity_suffixes
-export img_region_edge_dir, img_region_edge_path, img_region_edge_suffixes
+export img_region_edge_dir, img_region_edge_path, img_region_edge_mask_path, img_region_edge_suffixes
 export img_rois_dir, img_rois_path, img_roi_reviews_path, img_rois_suffixes
 export load_roi_set, load_roi_reviews, roi_suffixes_on, apply_roi_review!, roi_review!, roi_status, roi_list_payload, roi_set_labels, roi_review_labels
 export img_branch_props_path, img_branch_value_names, img_branch_labels_dir, img_branch_labels_path

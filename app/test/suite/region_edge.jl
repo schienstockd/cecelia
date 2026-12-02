@@ -33,6 +33,11 @@ end
     # integer-looking 0/1 and few µm levels would otherwise be called a code set
     @test !Cecelia._is_categorical_col([0, 1, 1, 0], "flow.cell.inside#gc")
     @test !Cecelia._is_categorical_col([0.0, 10.0, 20.0], "flow.cell.edge_dist#tissue")
+    # a piece number names a piece, however many there are
+    @test Cecelia._is_categorical_col(Float64.(1:200), "live.cell.edge_piece#gc")
+    @test Cecelia.region_edge_col("flow", "edge_piece", "gc") == "flow.cell.edge_piece#gc"
+    @test Cecelia.region_edge_stale_cols(["flow.cell.edge_piece#gc", "flow.cell.edge_dist#gc", "x"], "gc") ==
+          ["flow.cell.edge_piece#gc", "flow.cell.edge_dist#gc"]
 end
 
 @testset "regionEdge on a real calibrated timecourse" begin
@@ -77,6 +82,26 @@ end
         d = filter(isfinite, df[!, "flow.cell.edge_dist#hi"])
         @test !isempty(d) && all(>=(0), d)
 
+        # every cell has the piece its distance is to; the region's own cells are in theirs
+        pc = label_props(img; value_name = "B") |> select_cols(["flow.cell.edge_piece#hi", "centroid_t"]) |> as_df
+        @test all(p -> isnan(p) || (p >= 1 && p == round(p)), pc[!, "flow.cell.edge_piece#hi"])
+        @test count(isfinite, pc[!, "flow.cell.edge_piece#hi"]) > 0
+        @test Cecelia._is_categorical_col(pc[!, "flow.cell.edge_piece#hi"], "flow.cell.edge_piece#hi")
+
+        # the shape file: one grid per frame; a cell's sign and piece read off the grid match its columns
+        sh = Cecelia.region_edge_shape(img, "hi")
+        @test sh !== nothing && sh.axes == ["z", "y", "x"] && sh.step ≈ 40.0 / 15
+        # this fixture ships its cell table without the image store: the extent is the cells' own, and says so
+        @test sh.extent_from_image == ispath(img_filepath(img))
+        @test length(sh.extent) == 3 && all(i -> (size(sh.inside, i + 1) - 1) * sh.step <= sh.extent[i] + sh.step, 1:3)
+        @test sort(sh.t) == sort(unique(Int.(pc.centroid_t)))
+        @test size(sh.inside) == size(sh.signed) == size(sh.piece) && size(sh.inside, 1) == length(sh.t)
+        fin = filter(isfinite, sh.signed)
+        @test any(<(0), fin) && any(>(0), fin)
+        @test all(sh.signed[sh.inside .& isfinite.(sh.signed)] .<= 0)
+        @test maximum(sh.piece) >= 1 && all(sh.piece[sh.inside] .>= 1)
+        @test Cecelia.region_edge_shape(img, "nope") === nothing
+
         # the boundary file: lines in native pixels, each on its frame and plane
         edge = JSON3.read(read(img_region_edge_path(img, "hi"), String))
         @test edge.closeRadius == 40.0 && !isempty(edge.lines)
@@ -90,7 +115,8 @@ end
         kind.delete(img, only(r for r in kind.list(img) if r.key == "hi"))
         cols = col_names(label_props(img; value_name = "B"); data_type = :obs)
         @test !any(c -> endswith(c, "#hi"), cols) && "flow.cell.edge_dist#tissue" in cols
-        @test img_region_edge_suffixes(img) == ["tissue"]
+        @test img_region_edge_suffixes(img) == ["tissue"] && !isfile(img_region_edge_mask_path(img, "hi"))
+        @test isfile(img_region_edge_mask_path(img, "tissue"))
         rm(fx.project; recursive = true)
     end
 end

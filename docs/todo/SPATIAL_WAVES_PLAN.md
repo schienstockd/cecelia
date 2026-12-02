@@ -1,8 +1,10 @@
 # Spatial waves and behaviour maps: plan
 
-**Status:** parked (2026-11-28). P2 run: nothing detected, with three controls missing (see P2). P0/P1 in open PRs
-on `regionEdge` (#2609): edge waves #2641, edge profile #2640, position-keeping null #2628. Not built:
-the persisted mask (Decision 2: peaks use share until it exists) and a piece ID per cell (Decision 3). Source prompt: [`docs/archive/SPATIAL_WAVES_PROMPT.md`](../archive/SPATIAL_WAVES_PROMPT.md).
+**Status:** parked (2026-11-28). P2 run: nothing detected, with three controls missing (see P2). P0 done; P1's
+plumbing merged (the calibration and 2dR91B run are not): `regionEdge` (#2609), edge waves #2641, edge
+profile #2640, position-keeping null #2628, the
+persisted mask (`regionEdges/<name>.h5`, `region_edge_shape`) and a piece ID per cell (`edge_piece#<name>`,
+Decision 3). Not built: density per tissue area (Decision 2: peaks use share until it exists). Source prompt: [`docs/archive/SPATIAL_WAVES_PROMPT.md`](../archive/SPATIAL_WAVES_PROMPT.md).
 Reviewed once (2026-11-28) against the code. The decisions below are proposals that need the
 maintainer's sign-off. None are locked.
 
@@ -27,7 +29,7 @@ The aim is to make static spatial methods work on live data in the same framewor
 
 | Piece | Where | Relevance |
 |---|---|---|
-| Distance to region edge | `spatialAnalysis.regionEdge` (`feat/tissue-edge`): `edge_dist#<name>` (µm, unsigned) + `inside#<name>` (0/1, absent for the all-cells root); shape from centroids closed with a radius (default 75 µm, grid step = radius/15); frame never counts as edge; `fillHoles` auto = filled for the tissue, kept for a region (user can override); **shape recomputed per frame**; QC = maximum over frames. Writes contour lines only, **not the mask** | The axis for question 1 |
+| Distance to region edge | `spatialAnalysis.regionEdge` (#2609): `edge_dist#<name>` (µm, unsigned) + `inside#<name>` (0/1, absent for the all-cells root); shape from centroids closed with a radius (default 75 µm, grid step = radius/15); frame never counts as edge; `fillHoles` auto = filled for the tissue, kept for a region (user can override); **shape recomputed per frame**; QC = maximum over frames. Writes the contour lines, and the shape per frame on its grid (`regionEdges/<name>.h5`: inside, signed µm, piece; with the image extent) | The axis for question 1 |
 | Proximity profile | `proximityProfile` + `proximity_bands.jl`: distance to the nearest structure cell, bands from 0 (`d ≤ width` → band 1), structure cells not counted, log2(share in band / share in image) | Extended by Decision 2. Cannot take a signed axis as it stands |
 | Stratified label shuffle | `spatial_utils.permutation_groups` (shuffle within groups, today per frame) + `_permutation_expected`, shared by the contact test and Spatial pattern | Decision 4 is a new grouping key, not a new null |
 | Behaviour regions | `SPATIAL_REGIONS_PLAN.md` Phase 8b (#2380): `clustRegions` on a "Fixed windows" graph (S = 50 µm, 25 µm tiles), `pooling = "movie"` gives one region per tile for the whole movie, and every cell takes its tile's region. The cells-per-window density is a clustering feature. `includeOther` (default on) counts non-basis cells | The behaviour region is already built. Which pooling RFtn9f's `regions.A` used is unchecked (the default is `frame`) |
@@ -50,14 +52,21 @@ P14-ubiTom, gBT-uGFP, OTI-CTV (via get_image_info). 5 movies are flagged "Whole 
   make the region are counted, because the B cells of a follicle belong in its profile.
 - **Peaks and order come from density per tissue area, not share.** A share is a closed composition: in a
   dense B core everything else reads depleted. Share stays as the second view.
-- **Tissue area per band** needs `regionEdge` to persist its mask (a small raster beside the contour JSON)
-  with the grid step. The tissue and region runs can differ in radius, so the step differs too; resample the area to the band edges.
+- **Tissue area per band** reads the persisted shapes (`region_edge_shape`: grid step and image extent
+  stored with it). The tissue and region runs can differ in radius, so the step differs too; resample the
+  area to the band edges, and clip every grid cell to the extent (the cells nearest the far side reach past the frame). When the
+run could not read the image store (`extent_from_image` false) the extent is the cells' own plus twice the
+radius, so an area outside the region is not the frame's: say so rather than report a density.
 - **Statistics:** per population peak, centroid, FWHM, onset (10% cumulative), order rank. One tidy table
   `(image, region, piece, population, bin, n, area, density, share)`, with the run parameters.
 
 ### Decision 3: a piece ID per cell
 `regionEdge` returns the `ndi.label` piece per cell (the QC already labels). Multi-part regions are
-handled per piece, then aggregated.
+handled per piece, then aggregated. **Built:** `<pt>.cell.edge_piece#<name>` — a piece is a connected
+part of the closed shape, so the closing radius is what merges nearby parts. A cell outside the region
+takes the nearest piece (the one its distance is to). Numbered per frame on a movie: pieces are not
+linked across frames, so "per piece, then aggregated" holds per frame (or on a still) only — grouping a
+movie's cell-frames by piece number would merge unrelated pieces. 2dR91B (P1's first case) is a still.
 
 ### Decision 4: the interaction null is stratified by distance bin
 Pass a frame × bin key to `permutation_groups`. Both Interaction matrix and Spatial pattern get a
@@ -101,7 +110,7 @@ composition nor the cells-per-window density (checked in P2 Run 1). That is thre
 
 ## Phases
 
-**P0: prerequisites.** `regionEdge` on main; Decisions 1 and 3; the persisted mask (Decision 2). Small.
+**P0: prerequisites.** Done: `regionEdge` on main; Decision 1 (`signed_edge_distance`); Decision 3 (`edge_piece#`); the persisted mask (Decision 2).
 
 **P1: static waves on 2dR91B.** Decision 2 + Decision 4.
 - **Calibration first:** simulate a pure gradient (populations placed by distance alone) and confirm the
