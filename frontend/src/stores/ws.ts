@@ -23,6 +23,7 @@ import { adoptsRailJob, railJobRow } from '../utils/railJobs'
 import { invalidateSystemEnvs } from '../utils/systemEnvs'
 import { HPC_ENV_JOB_ID, HPC_CLEAN_JOB_ID, notifyHpcEnvChanged } from '../utils/hpcSettings'
 import { writtenImageVersion } from '../utils/taskResultVersion'
+import { extraMetaAfterCalibrationEdit } from '../utils/physicalSize'
 import { refusalLines } from '../utils/chainManual'
 
 // `signedOut`: the backend is up but refuses this browser — it has no sign-in cookie (the API token,
@@ -748,6 +749,10 @@ export const useWsStore = defineStore('ws', () => {
           if (meta.PhysicalSizeY !== undefined) patch.physicalSizeY = Number(meta.PhysicalSizeY)
           if (meta.PhysicalSizeZ !== undefined) patch.physicalSizeZ = Number(meta.PhysicalSizeZ)
           if (meta.PhysicalSizeUnit !== undefined) patch.physicalSizeUnit = String(meta.PhysicalSizeUnit)
+          // a per-axis PhysicalSize{X,Y,Z}Unit lives in extraMeta — refresh it with the axis, or a stale
+          // one relabels the new value (PhysicalSizeDialog sends it back with the axis)
+          if (['X', 'Y', 'Z'].some(A => meta[`PhysicalSize${A}`] !== undefined))
+            patch.extraMeta = extraMetaAfterCalibrationEdit(useProjectStore().imageByUid(imageUid)?.extraMeta, meta)
           if (meta.PhysicalSizeZ_raw !== undefined) patch.physicalSizeZCorrected = true
           if (meta.TimeIncrement !== undefined) patch.timeIncrement = Number(meta.TimeIncrement)
           if (meta.TimeIncrementUnit !== undefined) patch.timeIncrementUnit = String(meta.TimeIncrementUnit)
