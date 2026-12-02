@@ -42,7 +42,7 @@ nuc = np.zeros((T, Z, Y, X), np.int32)
 for t in range(T):
     for i in range(6):
         y, x = 2 + (i // 3) * 14, 2 + (i % 3) * 12 + t
-        nuc[t, 0, y + 2:y + 8, x + 2:x + 8] = 40 - i   # IoU 0.36 with its cell
+        nuc[t, 0, y + 2:y + 8, x + 2:x + 8] = 40 - i   # wholly inside its cell (coverage 1.0)
 gn, ln, _ = zarr_utils.open_multiscales_for_writing(p['nucPath'], nuc.shape, nuc.dtype, None,
                                                      axes=['T', 'Z', 'Y', 'X'], kind='labels')
 ln[:] = nuc

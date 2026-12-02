@@ -20,7 +20,7 @@ import contextlib
 import numpy as np
 
 import cecelia.utils.zarr_utils as zarr_utils
-from cecelia.utils.segmentation_utils import SegmentationUtils, object_stats
+from cecelia.utils.segmentation_utils import SegmentationUtils, match_nuclei_to_cells, nuc_match_stats, object_stats
 
 LABEL_DTYPE = SegmentationUtils.LABEL_DTYPE   # the segmenters' label dtype, so the two cannot drift
 _UINT32_MAX = int(np.iinfo(np.uint32).max)
@@ -129,38 +129,22 @@ def frame_offsets(frame_ranges):
     return offsets
 
 
-def match_to_base(pair_base, pair_other, inter, base_px, other_px, threshold):
+def match_to_base(pair_base, pair_other, inter, other_px, threshold):
     """Overlap matching of non-base ids to base ids, from SPARSE overlap counts: ``(other_ids,
-    base_ids)``, the id each matched other object takes.
+    base_ids)``, the id each matched other object takes. The rule is the segmenters' own,
+    `segmentation_utils.match_nuclei_to_cells`, called on the co-occurring pairs.
 
-    The rule is the segmenters' `SegmentationUtils._match_nuc_cyto`, which the tests use as the
-    oracle: each base object takes the other object it has the highest IoU with (ties to the lower
-    id), if that IoU reaches ``threshold``; an other object two base objects both picked goes to the
-    later (higher) base id, because the segmenter writes them in ascending order. Other objects no
-    base object picked are dropped (id 0). Same float32 IoU.
-
-    Why not call `_match_nuc_cyto`: it needs both whole frames in RAM and a dense base x other IoU
+    Why sparse: the segmenter's dense path needs both whole frames in RAM and a base x other overlap
     matrix — on a 45k x 28k tilescan that is ~10 GB of frames and a matrix of cells squared. Here the
     counts are accumulated block by block and only co-occurring pairs exist.
 
     ``pair_base``/``pair_other``/``inter`` list every co-occurring pair and its shared pixels;
-    ``base_px``/``other_px`` are each pair member's total pixels."""
-    if len(pair_base) == 0:
+    ``other_px`` is each pair's other object's total pixels."""
+    pairs = match_nuclei_to_cells(pair_base, pair_other, inter, other_px, threshold)
+    if not pairs:
         return np.zeros(0, LABEL_DTYPE), np.zeros(0, LABEL_DTYPE)
-    inter = np.asarray(inter, dtype=np.float64)
-    iou = (inter / (np.asarray(base_px, np.float64) + np.asarray(other_px, np.float64) - inter)
-           ).astype(np.float32)
-    # per base id: highest IoU first, then the lower other id (np.argmax over ascending ids)
-    order = np.lexsort((pair_other, -iou, pair_base))
-    pb, po, pi = pair_base[order], pair_other[order], iou[order]
-    first = np.r_[True, pb[1:] != pb[:-1]]
-    keep = pi[first] >= threshold
-    best_b, best_o = pb[first][keep], po[first][keep]
-    # an other id picked by several base ids: the last (highest) base id wins
-    order2 = np.lexsort((best_b, best_o))
-    bo, bb = best_o[order2], best_b[order2]
-    last = np.r_[bo[1:] != bo[:-1], True] if bo.size else np.zeros(0, bool)
-    return bo[last].astype(LABEL_DTYPE), bb[last].astype(LABEL_DTYPE)
+    b, o = zip(*pairs)
+    return np.asarray(o, LABEL_DTYPE), np.asarray(b, LABEL_DTYPE)
 
 
 def remap_ids(block, src_ids, dst_ids):
@@ -235,7 +219,7 @@ def _shape_of(slices):
 
 
 def import_labels(sources, out_paths, im_path, im_shape, nscales, dim_utils, log,
-                  match_ids=False, match_threshold=0.3):
+                  match_ids=False, match_threshold=0.5):
     """Write each ``sources[role]`` (a zarr store or TIFF path) to ``out_paths[role]`` as a label
     store for the image at ``im_path``. Returns the QC payload (`labelCounts`, `objectStats`, …) the
     Julia handler banks.
@@ -310,6 +294,7 @@ def import_labels(sources, out_paths, im_path, im_shape, nscales, dim_utils, log
         frame_sizes = []
         conflict_px, shared_px = 0, 0
         n_matched = {r: 0 for r in others}
+        nuc_ratios = []   # matched nucleus/cell areas, for `seg.nuclei_fill_cells`
         for t in range(n_t):
             off = offsets[t]
             base_ids = _Counter()
@@ -356,12 +341,14 @@ def import_labels(sources, out_paths, im_path, im_shape, nscales, dim_utils, log
                 po = (p_keys & np.uint64(_UINT32_MAX)).astype(np.uint64)
                 src_ids, dst_ids = match_to_base(
                     pb, po, p_px,
-                    b_px[np.searchsorted(b_keys, pb)] if pb.size else pb,
                     o_px[np.searchsorted(o_keys, po)] if po.size else po,
                     match_threshold)
                 order = np.argsort(src_ids)
                 src_ids, dst_ids = src_ids[order], dst_ids[order]
                 n_matched[r] += int(src_ids.size)
+                if r == 'nuc' and src_ids.size:
+                    nuc_ratios.extend((o_px[np.searchsorted(o_keys, src_ids)] /
+                                       b_px[np.searchsorted(b_keys, dst_ids)]).tolist())
                 kept = _Counter()
                 for sl in _frame_blocks(label_shape, label_axes, steps, t):
                     o = remap_ids(read(r, sl), src_ids, dst_ids)
@@ -390,4 +377,6 @@ def import_labels(sources, out_paths, im_path, im_shape, nscales, dim_utils, log
         qc['idMismatchFrac'] = (conflict_px / shared_px) if shared_px else None
     if others and match_ids:
         qc['nMatched'] = n_matched
+        if 'nuc' in n_matched and counts.get('base'):
+            qc['objectStats']['nucMatch'] = nuc_match_stats(counts['base'], n_matched['nuc'], nuc_ratios)
     return qc
