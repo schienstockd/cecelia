@@ -286,6 +286,19 @@ class TimeIncrementTest(unittest.TestCase):
         self.assertTrue(r['uniform'])
         self.assertEqual(r['frames'], 12)
 
+    def test_known_limit_a_pause_spread_over_unstamped_frames_is_not_flagged(self):
+        # KNOWN LIMIT (kept; docs/inventory/DATA_ACCESS.md): 30 timepoints 60 s apart with a 14 s
+        # pause between frames 10 and 19, TimePoint12-19 unstamped. Per frame that is 554/9 s,
+        # +2.6% — within tol — so the series reads uniform. Stamped, the same pause is flagged.
+        secs = [60 * i + (14 if i >= 19 else 0) for i in range(30)]
+        _ims(self._p(), stamps=self._stamps(secs), unstamped=set(range(12, 20)))
+        r = ims_meta.time_increment(self._p())
+        self.assertEqual(r['TimeIncrement'], 60.0)
+        self.assertTrue(r['uniform'])
+        self.assertNotIn('irregularFrames', r)
+        _ims(self._p('b.ims'), stamps=self._stamps(secs))
+        self.assertEqual(ims_meta.time_increment(self._p('b.ims'))['irregularFrames'], [[18, 19]])
+
     def test_flagged_frames_are_the_series_frames_not_the_stamps(self):
         # TimePoint3 unstamped, then a 300 s pause between frames 8 and 9: the flagged range is in
         # the series' own frames, past the unstamped one.

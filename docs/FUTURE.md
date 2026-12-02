@@ -309,6 +309,24 @@ the kind of surface the hardening audit exists to catch.
 **Reference.** [`docs/SEGMENTATION.md`](SEGMENTATION.md) → extension points;
 [`docs/todo/HARDENING_AUDIT_PLAN.md`](todo/HARDENING_AUDIT_PLAN.md).
 
+## Frame-interval check that sees cumulative drift
+
+**What.** Flag a slow drift or a pause spread over unstamped frames, which the per-gap steady-interval
+rule (`ims_meta.gap_timing` / Julia `_gap_timing`) misses: a 30 → 32 s slow-down with whole-second
+stamps is flagged about 3 gaps late, and 14 s spread over 9 unstamped frames of a 60 s series (+2.6%
+per frame) is not flagged.
+
+**Why NOT — decided 2026-12-02 to keep the current rule.** Both limits share a cause: per-frame
+tolerance can't see cumulative drift. Pinned as is by `app/test/golden/steady_interval.json`
+(`KNOWN LIMIT` case) and the "pause spread over unstamped" tests in `test_ims_meta.py` /
+`app/test/suite/steady_interval.jl`.
+
+**Revisit when** a real series shows a drift or pause the rule missed. The work is a cumulative check
+(elapsed time against steady interval × frames) in both `gap_timing` and its Julia port, with the
+pinned cases flipped.
+
+**Reference.** [`docs/inventory/DATA_ACCESS.md`](inventory/DATA_ACCESS.md) → Imaris `.ims` source metadata.
+
 ## Adding entries
 
 Add an entry when you set something aside — a known-better approach, a non-goal, or work waiting on a
