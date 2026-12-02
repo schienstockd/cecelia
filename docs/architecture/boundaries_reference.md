@@ -11,7 +11,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 
 | Script | Launched from | Keys read |
 |---|---|---|
-| `tasks/behaviour/motif_discovery_run.py` | `app/src/tasks/behaviour/motif_discovery.jl:198` | `angle`, `hmmState`, `labels`, `numClasses`, `randomState`, `resolution`, `resultsOutPath`, `speed`, `suffix`, `topK`, `trackIds`, `ts` +3 |
+| `tasks/behaviour/motif_discovery_run.py` | `app/src/tasks/behaviour/motif_discovery/run.jl:66` | `angle`, `hmmState`, `labels`, `numClasses`, `randomState`, `resolution`, `resultsOutPath`, `speed`, `suffix`, `topK`, `trackIds`, `ts` +3 |
 | `tasks/cleanupImages/af_correct_run.py` | `app/src/tasks/cleanupImages/af_correct/run.jl:83` | `afCombinations`, `backgroundMethod`, `imCorrectionPath`, `imPath`, `qcOutPath` |
 | `tasks/cleanupImages/denoise_run.py` | `app/src/tasks/cleanupImages/denoise.jl:209` | `batchSize`, `channels`, `channelsSkipped`, `imOutputPath`, `imPath`, `inputFrames`, `manifest`, `mode`, `modelPath`, `perChannelModels`, `qcOutPath` |
 | `tasks/cleanupImages/drift_correct_run.py` | `app/src/tasks/cleanupImages/drift_correct.jl:245` | `driftChannel`, `driftEstimator`, `driftMaxAngle`, `driftMaxLag`, `driftNormalisation`, `driftPerPlane`, `driftSmoothSigma`, `driftZSmoothness`, `imCorrectionPath`, `imPath`, `partialTimepoint`, `qcOutPath` |
@@ -247,6 +247,6 @@ Files per language that name each kind of project file (a reference, not necessa
 | project.json | 11 |  |  |
 | ccid.json (image / set record) | 46 | 16 | 17 |
 | OME-ZARR (.zarr) | 36 | 32 | 10 |
-| .h5ad (cell data) | 32 | 22 | 6 |
+| .h5ad (cell data) | 34 | 22 | 6 |
 | gating JSON | 28 |  | 4 |
 | run log | 42 | 5 | 23 |
