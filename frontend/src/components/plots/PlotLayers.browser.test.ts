@@ -2,7 +2,7 @@
 // the drag. Each step re-sizing the canvas means a full repaint (setting `canvas.width` clears it), so
 // the canvas's pixel width is the observable: it stays put while a slow layer is being resized, and
 // lands at the final size once the resizing settles (utils/resizePaint.ts).
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { h, reactive } from 'vue'
 import PlotLayers from './PlotLayers.vue'
 import { frames, mountInto } from '../../test/browser/mount'
@@ -46,12 +46,19 @@ describe('PlotLayers resize', () => {
     expect(canvas.width).toBe(Math.round(340 * dpr))          // one crisp paint at the final size
   })
 
+  // "Cheap" is a measured paint time, and the first paint also creates the context and bins the dots:
+  // on a loaded CI runner that one paint can top LIVE_RESIZE_MS and send the whole drag down the
+  // settle path (canvas stuck at 300). A frozen clock makes every paint cost 0 ms, so this checks the
+  // live-repaint wiring, not the runner's speed; the threshold itself is resizePaint.test.ts's job.
   it('a cheap layer still repaints live on every step', async () => {
-    const { box, canvas } = mountPlot(50)
-    await frames()
-    const dpr = window.devicePixelRatio || 1
-    await dragWidth(box, 300, 3)
-    expect(canvas.width).toBe(Math.round(312 * dpr))
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+    try {
+      const { box, canvas } = mountPlot(50)
+      await frames()
+      const dpr = window.devicePixelRatio || 1
+      await dragWidth(box, 300, 3)
+      expect(canvas.width).toBe(Math.round(312 * dpr))
+    } finally { now.mockRestore() }
   })
 })
 
