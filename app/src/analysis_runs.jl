@@ -302,9 +302,10 @@ function _proximity_delete!(img, run; on_log = _ -> nothing)
     _rm_if(qc_path(img, "spatialAnalysis.proximityProfile", run.key); on_log)
 end
 
-# A region-edge run: its boundary file + QC, and its two columns in whichever cell table carries them.
+# A region-edge run: its boundary and shape files + QC, and its columns in whichever cell table carries them.
 function _region_edge_delete!(img, run; on_log = _ -> nothing)
     _rm_if(img_region_edge_path(img, run.key); on_log)
+    _rm_if(img_region_edge_mask_path(img, run.key); on_log)
     _rm_if(qc_path(img, "spatialAnalysis.regionEdge", run.key); on_log)
     for vn in _run_segs(img)
         p = img_label_props_path(img, vn)

@@ -134,3 +134,41 @@ class TestClosingByDistance(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEdgeFields(unittest.TestCase):
+    """`edge_fields`: the signed distance and the piece for every grid point — what the shape file holds
+    and what a cell's columns are sampled from."""
+
+    def setUp(self):
+        # two squares of cells 300 µm apart (far beyond twice the 30 µm radius): two pieces
+        cells = np.r_[_grid_cells(100, 300, 100, 300), _grid_cells(100, 300, 600, 800)]
+        self.mask, self.step = reu.region_mask(cells, (1000, 1000), close_um=30)
+        self.signed, self.piece = reu.edge_fields(self.mask, self.step)
+
+    def test_sign_is_negative_inside_positive_outside(self):
+        fin = np.isfinite(self.signed)
+        self.assertTrue(fin.all())
+        self.assertTrue((self.signed[self.mask] <= 0).all())
+        self.assertTrue((self.signed[~self.mask] >= 0).all())
+
+    def test_cells_read_the_same_distance_as_edge_distances(self):
+        probe = np.array([[200.0, 200.0], [200.0, 450.0], [900.0, 700.0]])
+        _, d = reu.edge_distances(self.mask, self.step, probe)
+        np.testing.assert_allclose(np.abs(reu.sample_grid(self.signed, self.step, probe)), d)
+
+    def test_a_cell_takes_the_piece_it_is_in_or_the_nearest(self):
+        left, right = reu.sample_grid(self.piece, self.step, np.array([[200.0, 200.0], [200.0, 700.0]]))
+        self.assertNotEqual(left, right)
+        self.assertEqual({int(left), int(right)}, {1, 2})
+        # outside: 400 µm is nearer the left square (ends at 290) than the right (starts at 600)
+        near_left, near_right = reu.sample_grid(self.piece, self.step, np.array([[200.0, 400.0], [200.0, 520.0]]))
+        self.assertEqual((near_left, near_right), (left, right))
+        self.assertEqual(int(self.piece.min()), 1)          # every grid point has a piece
+
+    def test_empty_and_full_shapes_have_no_boundary(self):
+        empty = np.zeros((20, 20), bool)
+        s, p = reu.edge_fields(empty, 5.0)
+        self.assertTrue(np.isnan(s).all() and (p == 0).all())
+        s, p = reu.edge_fields(~empty, 5.0)
+        self.assertTrue(np.isnan(s).all() and (p == 1).all())

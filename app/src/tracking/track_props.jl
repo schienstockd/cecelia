@@ -42,7 +42,8 @@ const _SPATIAL_NUMERIC_MEASURE =
 # categorical is to have the producing task write it as an anndata `categorical`.
 # a cluster/region assignment column by name: always a code set, never a quantity
 _is_code_set_name(name::AbstractString) =
-    name in ("clusters", "regions") || startswith(name, "clusters.") || startswith(name, "regions.")
+    name in ("clusters", "regions") || startswith(name, "clusters.") || startswith(name, "regions.") ||
+    occursin(".cell.edge_piece#", name)     # a region edge's piece number (regionEdge.jl): which piece, never a count
 
 function _is_categorical_col(col, name::AbstractString="")::Bool
     # name-rule: cluster/region assignments are always a categorical code set, however many clusters —

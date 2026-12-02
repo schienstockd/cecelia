@@ -308,12 +308,16 @@ end
 
 Region-edge runs (`spatialAnalysis.regionEdge`): `{img._dir}/regionEdges/{name}.json`, the region's
 boundary lines (native pixels, per frame and plane) that the viewer and recordings draw
-(`region_edge_lines.jl`). The per-cell distances live in the cell table. Listed from disk like the
+(`region_edge_lines.jl`), and `{name}.h5` (`img_region_edge_mask_path`), the shape itself on the grid
+it was measured on (`region_edge_shape`). The per-cell distances live in the cell table. Listed from disk like the
 proximity runs above; no ccid.json registration.
 """
 img_region_edge_dir(img::CciaImage)::String = joinpath(img._dir, "regionEdges")
 img_region_edge_path(img::CciaImage, name::AbstractString)::String =
     joinpath(img_region_edge_dir(img), "$(name).json")
+# the run's shape on its measuring grid, per frame (`region_edge_shape`; written by `region_edge_run.py`)
+img_region_edge_mask_path(img::CciaImage, name::AbstractString)::String =
+    joinpath(img_region_edge_dir(img), "$(name).h5")
 function img_region_edge_suffixes(img::CciaImage)::Vector{String}
     d = img_region_edge_dir(img)
     isdir(d) || return String[]

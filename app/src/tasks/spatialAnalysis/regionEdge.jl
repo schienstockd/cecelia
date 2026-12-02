@@ -8,10 +8,12 @@
 # `python/cecelia/utils/region_edge_utils.py`; the runner is `region_edge_run.py`.
 #
 # Writes, for every cell of the region's segmentation: `<popType>.cell.edge_dist#<name>` (µm to the
-# boundary, from either side; NaN where the shape has no boundary in view) and — unless the region is
-# every cell — `<popType>.cell.inside#<name>` (0/1). The boundary itself goes to
-# `regionEdges/<name>.json` (`img_region_edge_path`), which the viewer and every recording draw
-# (`region_edge_lines.jl`).
+# boundary, from either side; NaN where the shape has no boundary in view), `<popType>.cell.edge_piece#<name>`
+# (which connected piece of the shape that boundary belongs to — the piece the cell is in, or outside it,
+# the nearest; numbered per frame) and — unless the region is every cell — `<popType>.cell.inside#<name>`
+# (0/1). The boundary itself goes to `regionEdges/<name>.json` (`img_region_edge_path`), which the viewer
+# and every recording draw (`region_edge_lines.jl`); the shape on its measuring grid to
+# `regionEdges/<name>.h5` (`img_region_edge_mask_path`, read by `region_edge_shape`).
 
 using DataFrames: nrow
 
@@ -48,13 +50,14 @@ region_edge_fill_holes(choice::AbstractString, whole::Bool) = choice == "auto" ?
 """
     region_edge_col(pop_type, kind, name) -> String
 
-A region-edge run's obs column: `kind` `"edge_dist"` (µm) or `"inside"` (0/1) — `<pt>.cell.<kind>#<name>`.
+A region-edge run's obs column: `kind` `"edge_dist"` (µm), `"inside"` (0/1) or `"edge_piece"` (the piece's
+number) — `<pt>.cell.<kind>#<name>`.
 The one naming rule, used by the task, the run listing and the run deletion.
 """
 region_edge_col(pop_type::AbstractString, kind::AbstractString, name::AbstractString) =
     "$(pop_type).cell.$(kind)#$(name)"
 
-const REGION_EDGE_COL_RE = r"^(.+)\.cell\.(edge_dist|inside)#(.+)$"
+const REGION_EDGE_COL_RE = r"^(.+)\.cell\.(edge_dist|inside|edge_piece)#(.+)$"
 
 """
     region_edge_stale_cols(obs, edge_name) -> Vector{String}
@@ -135,13 +138,15 @@ function _run_task(::RegionEdge, img::CciaImage, params::Dict{String,Any};
     props_path = img_label_props_path(img, value_name)
     dist_col = region_edge_col(pop_type, "edge_dist", p.edgeName)
     inside_col = whole ? nothing : region_edge_col(pop_type, "inside", p.edgeName)
+    piece_col = region_edge_col(pop_type, "edge_piece", p.edgeName)
     on_log("[INFO] regionEdge: $(whole ? "every cell" : "$(length(region_labels)) cells") of $(value_name), " *
            "radius $(p.closeRadius) µm, holes $(fill ? "filled" : "kept")$(p.fillHoles == "auto" ? " (auto)" : "")")
 
     task_params = Dict{String,Any}(
         "imPath" => img_filepath(img), "propsPath" => props_path, "regionLabels" => region_labels,
         "physicalSizes" => sizes, "closeRadius" => p.closeRadius, "fillHoles" => fill,
-        "distCol" => dist_col, "insideCol" => inside_col, "edgePath" => edge_path, "qcOutPath" => qc_out_path)
+        "distCol" => dist_col, "insideCol" => inside_col, "pieceCol" => piece_col, "edgePath" => edge_path,
+        "maskPath" => img_region_edge_mask_path(img, p.edgeName), "qcOutPath" => qc_out_path)
     stale = region_edge_stale_cols(col_names(label_props(props_path); data_type = :obs), p.edgeName)
     isempty(stale) || (label_props(props_path) |> drop_obs(stale) |> save!)
     on_progress(2, 3)

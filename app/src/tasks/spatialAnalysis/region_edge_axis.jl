@@ -43,3 +43,31 @@ function region_edge_columns(obs::AbstractVector{<:AbstractString}, edge::Abstra
     ins = region_edge_col(ns, "inside", edge)
     (dists[pick], ins in obs ? ins : nothing)
 end
+
+"""
+    region_edge_shape(img, edge) -> NamedTuple | nothing
+
+A `regionEdge` run's shape on the grid its distances were measured on (`regionEdges/<edge>.h5`,
+written by `region_edge_run.py`): `(; t, step, axes, extent, extent_from_image, inside, signed, piece)`. `t` is the frame of each
+entry (-1 on a still image); `inside` (Bool), `signed` (µm, negative inside, NaN with no boundary in
+view — the waves axis, as `signed_edge_distance`) and `piece` (the piece that boundary belongs to,
+`edge_piece#`; 0 = no shape) are indexed `[frame, axes...]`, `axes` as stored (`["y","x"]` or
+`["z","y","x"]`). Grid cell `i` (1-based) covers `[(i-1)·step, i·step)` µm from the image origin;
+`extent` is the image's µm per axis — the cells nearest the far side reach past it (the last starts at or
+beyond it), so an area clips every cell to it; `extent_from_image` is false when the run could not read
+the image store, and `extent` is then the cells' own extent plus twice the radius, not the frame.
+`nothing` when the run has no shape file (one made before it was written: re-run it).
+"""
+function region_edge_shape(img::CciaImage, edge::AbstractString)
+    path = img_region_edge_mask_path(img, edge)
+    isfile(path) || return nothing
+    # HDF5.jl reads row-major arrays with their axes reversed: put the frame back first, as stored
+    file_order(a) = permutedims(a, ndims(a):-1:1)
+    _with_h5(path) do f
+        (; t = Vector{Int}(read(f["t"])), step = Float64(read_attribute(f, "step")),
+           axes = String.(read_attribute(f, "axes")), extent = Float64.(read_attribute(f, "extent")),
+           extent_from_image = Bool(read_attribute(f, "extentFromImage")),
+           inside = file_order(read(f["inside"])) .!= 0, signed = file_order(read(f["signed"])),
+           piece = file_order(read(f["piece"])))
+    end
+end

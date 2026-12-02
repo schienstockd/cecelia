@@ -13,8 +13,9 @@ image (a split tissue, a crop mid-section, a timecourse) and on any channel pane
    within `FRAME_SNAP_UM` of the frame is extended to it — it runs off the image there;
 3. holes are filled when `fill_holes` (default): in a tissue a hole is a tear, not a boundary.
 
-Then, per cell: `inside` (the cell's grid point is in the shape) and `dist` (µm to the boundary, from
-whichever side). The frame is never boundary: the inside distance is taken with the frame padded as
+Then, per cell: `inside` (the cell's grid point is in the shape), `dist` (µm to the boundary, from
+whichever side) and `piece` (which connected piece of the shape that boundary belongs to: the one the
+cell is in, or outside, the nearest — `edge_fields` holds all three for every grid point). The frame is never boundary: the inside distance is taken with the frame padded as
 region, so a cell next to where the tissue leaves the field of view reads the distance to the nearest
 edge that IS visible. Near the frame that is an upper bound — the true edge may lie outside the image.
 
@@ -157,23 +158,45 @@ def n_pieces(mask):
     return int(ndi.label(mask)[1]) if mask.any() else 0
 
 
-def edge_distances(mask, step, coords_um):
-    """``(inside, dist)`` for cells at ``coords_um``: inside the shape (bool) and µm to its boundary
-    from either side. ``dist`` is NaN for every cell when the shape has no visible boundary (empty, or
-    covering the whole frame)."""
+def edge_fields(mask, step):
+    """``(signed, piece)`` on the grid of ``mask``: every grid point's signed µm to the boundary (negative
+    inside, positive outside; NaN everywhere when the shape has no visible boundary — empty, or covering
+    the whole frame) and the piece (`ndi.label`, 1…n) whose edge that distance is to — the piece it lies
+    in, or outside, the nearest one (0 everywhere when the shape is empty). The frame is never boundary,
+    as `edge_distances` says; this is the field it samples."""
     from scipy import ndimage as ndi
-    coords_um = np.asarray(coords_um, float).reshape(-1, mask.ndim)
-    idx = _grid_index(coords_um, step, mask.shape)
-    inside = mask[idx] if len(coords_um) else np.zeros(0, bool)
-    if not mask.any() or mask.all():
-        return inside, np.full(len(coords_um), np.nan)
+    if not mask.any():
+        return np.full(mask.shape, np.nan, np.float32), np.zeros(mask.shape, np.int32)
+    lab = ndi.label(mask)[0].astype(np.int32)
+    # outside: distance to the nearest region grid point (the frame is simply not region), and which one
+    d_out, near = ndi.distance_transform_edt(~mask, sampling=step, return_indices=True)
+    piece = lab[tuple(near)]
+    if mask.all():
+        return np.full(mask.shape, np.nan, np.float32), piece
     # inside: distance to the nearest non-region grid point, the frame padded as region
     d_in = ndi.distance_transform_edt(np.pad(mask, 1, constant_values=True), sampling=step)
     d_in = d_in[tuple(slice(1, -1) for _ in range(mask.ndim))]
-    # outside: distance to the nearest region grid point (the frame is simply not region)
-    d_out = ndi.distance_transform_edt(~mask, sampling=step)
-    d = np.where(inside, d_in[idx], d_out[idx])
-    return inside, np.maximum(d - step / 2.0, 0.0)
+    # centre-to-centre on the grid: half a step off, floored at 0 (module docstring)
+    signed = np.where(mask, -np.maximum(d_in - step / 2.0, 0.0), np.maximum(d_out - step / 2.0, 0.0))
+    return signed.astype(np.float32), piece
+
+
+def sample_grid(field, step, coords_um):
+    """``field``'s value at each of ``coords_um`` (n × ndim µm): the grid cell the point falls in."""
+    coords_um = np.asarray(coords_um, float).reshape(-1, field.ndim)
+    return field[_grid_index(coords_um, step, field.shape)] if len(coords_um) else field[:0].ravel()
+
+
+def edge_distances(mask, step, coords_um, fields=None):
+    """``(inside, dist)`` for cells at ``coords_um``: inside the shape (bool) and µm to its boundary
+    from either side. ``dist`` is NaN for every cell when the shape has no visible boundary (empty, or
+    covering the whole frame). ``fields`` = `edge_fields(mask, step)` when the caller already has them
+    (the piece of each cell is `sample_grid` of its second)."""
+    coords_um = np.asarray(coords_um, float).reshape(-1, mask.ndim)
+    if len(coords_um) == 0:
+        return np.zeros(0, bool), np.zeros(0)
+    signed, _ = fields if fields is not None else edge_fields(mask, step)
+    return sample_grid(mask, step, coords_um), np.abs(sample_grid(signed, step, coords_um).astype(np.float64))
 
 
 def edge_contours(mask2d, step):
