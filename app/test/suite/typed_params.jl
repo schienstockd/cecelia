@@ -376,7 +376,7 @@ end
     let p = Cecelia.parse_cellpose_segment_params(Dict{String,Any}())
         @test p.blockSize == "auto"               # default: resolved by the Python runner
         @test p.overlap == "auto"
-        @test p.matchThreshold === 0.3
+        @test p.matchThreshold === 0.5
         @test p.normaliseToWhole === true         # default: normalise to whole image
         @test p.haloSize === 0.0 && p.haloWholeCell === false   # halo off by default
     end

@@ -67,6 +67,76 @@ def object_stats(frame_sizes, voxel_size_um, is_3d):
     return out
 
 
+def overlap_counts(a, b):
+    """Shared pixels between every non-zero label of `a` and of `b`, plus each label's own size.
+
+    Returns ``(inter, counts_a, counts_b, labels_a, labels_b)``: ``inter[i, j]`` = pixels where
+    ``a == labels_a[i]`` and ``b == labels_b[j]``. ONE co-occurrence histogram over the paired label
+    maps, not a boolean op per label pair — O(pixels) instead of O(labels²) array comparisons (the
+    old pairwise form cost ~27 s/frame at 400×400 labels). IoU and nucleus coverage are both read
+    off it (`SegmentationUtils._compute_iou_matrix`, `_match_nuc_cyto`)."""
+    labels_a = np.unique(a[a > 0])
+    labels_b = np.unique(b[b > 0])
+    na, nb = len(labels_a), len(labels_b)
+    if na == 0 or nb == 0:
+        return (np.zeros((na, nb), dtype=np.int64), np.zeros(na, np.int64), np.zeros(nb, np.int64),
+                labels_a, labels_b)
+    # Label VALUES are arbitrary and non-contiguous (cellpose leaves gaps), so histogram over
+    # dense 0..n-1 indices rather than the raw ids — searchsorted is exact here because
+    # np.unique returns sorted values and every pixel below is drawn from that same set.
+    both = (a > 0) & (b > 0)
+    ia = np.searchsorted(labels_a, a[both]).astype(np.int64)
+    ib = np.searchsorted(labels_b, b[both]).astype(np.int64)
+    inter = np.bincount(ia * nb + ib, minlength=na * nb).reshape(na, nb)
+    counts_a = np.bincount(np.searchsorted(labels_a, a[a > 0]), minlength=na)
+    counts_b = np.bincount(np.searchsorted(labels_b, b[b > 0]), minlength=nb)
+    return inter, counts_a, counts_b, labels_a, labels_b
+
+
+def nuc_match_stats(cells, matched, ratios):
+    """The `objectStats.nucMatch` payload the `seg.nuclei_*` findings read (`segmentation.jl`):
+    cells seen before any `removeUnmatched`, cells that got a nucleus, and the median nucleus/cell
+    area ratio over the matched pairs (left out when there are none)."""
+    out = {'cells': int(cells), 'matched': int(matched)}
+    if ratios:
+        out['areaRatioMedian'] = float(np.median(ratios))
+    return out
+
+
+def match_nuclei_to_cells(cell_ids, nuc_ids, shared, nuc_px, threshold):
+    """The nucleus↔cell matching rule: ``[(cell_id, nucleus_id)]``, at most one nucleus per cell.
+
+    One rule, no optimisation: a nucleus belongs only to its HOME cell — the one holding most of its
+    pixels — and is kept when at least ``threshold`` of it lies there (its coverage, ``shared /
+    nuc_px``; not IoU, which reads as the nucleus's share of a large cell). A cell offered several
+    nuclei keeps the one it shares most pixels with (ties to the lower id). A nucleus with no single
+    home (two cells hold equal shares) is ambiguous and stays unmatched — the "can't tell" answer, not
+    a guess. Domain: segmenter output where a nucleus lies mostly inside one cell; anything else is
+    left out and counted by the `seg.nuclei_unmatched` finding.
+
+    Inputs are parallel arrays over co-occurring pairs (any id type), so the dense segmenter path
+    (`_match_nuc_cyto`) and the sparse label-import path (`label_import_utils.match_to_base`) share
+    it."""
+    cell_ids, nuc_ids = np.asarray(cell_ids), np.asarray(nuc_ids)
+    shared = np.asarray(shared, np.float64)
+    keep = shared > 0
+    cell_ids, nuc_ids, shared = cell_ids[keep], nuc_ids[keep], shared[keep]
+    cover = shared / np.asarray(nuc_px, np.float64)[keep]
+    if shared.size == 0:
+        return []
+    # each nucleus's home: its largest share, held by exactly one cell
+    nu, ni = np.unique(nuc_ids, return_inverse=True)
+    best = np.full(nu.size, -1.0); np.maximum.at(best, ni, shared)
+    at_best = shared == best[ni]
+    n_best = np.bincount(ni, weights=at_best, minlength=nu.size)
+    home = at_best & (n_best[ni] == 1) & (cover >= threshold)
+    # each cell: the home nucleus it shares most pixels with, ties to the lower nucleus id
+    order = np.lexsort((nuc_ids[home], -shared[home], cell_ids[home]))
+    c, n = cell_ids[home][order], nuc_ids[home][order]
+    first = np.r_[True, c[1:] != c[:-1]] if c.size else np.zeros(0, bool)
+    return list(zip(c[first].tolist(), n[first].tolist()))
+
+
 def seam_contacts(labels, block, axis):
     """Contacts between DIFFERENT labels across tile seams, and across control lines halfway
     through each tile, along one axis (-2 = Y, -1 = X) of a frame's labels.
@@ -183,7 +253,7 @@ class SegmentationUtils:
                         else self._auto_overlap())
         # Min IoU to join a cell cut by a tile seam (see `_stitch_tile_seams`); 0 = off
         self.label_overlap = float(params.get('labelOverlap', 0.25))
-        self.match_threshold = float(params.get('matchThreshold', 0.3))
+        self.match_threshold = float(params.get('matchThreshold', 0.5))
         self.remove_unmatched = bool(params.get('removeUnmatched', False))
         # Sizes are AREAS in square microns; erosion/expansion are lengths in microns. Same reason
         # as the coastal params: a px value silently means something else the moment the zoom
@@ -548,6 +618,8 @@ class SegmentationUtils:
         # Kept from the `np.unique` that counts the labels anyway, so the QC costs no extra pass.
         stats_type = 'base' if 'base' in match_as_list else match_as_list[0]
         frame_sizes = []
+        # Nucleus matching tally, filled by `_match_nuc_cyto` (base + nuc runs only).
+        self._nuc_match = {'cells': 0, 'matched': 0, 'ratios': []}
 
         # Every timepoint's valid span, resolved UP FRONT rather than inside the loop. Two things
         # need it early: the XY span decides how many tiles a frame is cut into, and the progress
@@ -862,6 +934,8 @@ class SegmentationUtils:
             is_3d)
         if seam_totals:
             self.object_stats['seam'] = seam_totals
+        if self._nuc_match['cells']:
+            self.object_stats['nucMatch'] = nuc_match_stats(**self._nuc_match)
 
         if blank_tiles:
             self.logger.log(f'>> skipped {blank_tiles} blank tile(s): no signal above the '
@@ -1460,9 +1534,17 @@ class SegmentationUtils:
     # ── Nucleus-cytoplasm matching ────────────────────────────────────────────
 
     def _match_nuc_cyto(self, cyto, nuc, la_t, T):
-        """Re-assign nuc label IDs to match cyto IDs by IoU, per timepoint."""
+        """Re-assign nuc label IDs to match cyto IDs, per timepoint, by `match_nuclei_to_cells`: each
+        nucleus goes to the cell holding most of it when at least `match_threshold` of it lies there, one
+        per cell. The gate is the nucleus's own coverage, not IoU: a HeLa nucleus is ~15% of its cell,
+        and a 0.3 IoU gate dropped almost every one, silently.
+
+        Tallies the match on `self._nuc_match` (when the run set it up), for the `seg.nuclei_*`
+        findings: cells seen BEFORE `removeUnmatched`, cells matched, and each pair's nucleus/cell
+        area ratio (nuclei as large as their cells mean swapped channels)."""
         cyto_out = cyto.copy()
         nuc_out = np.zeros_like(nuc)
+        tally = getattr(self, '_nuc_match', None)
 
         for t in range(T):
             if la_t is not None:
@@ -1473,17 +1555,20 @@ class SegmentationUtils:
                 c_vol = cyto
                 n_vol = nuc
 
-            iou_mat, labels_c, labels_n = self._compute_iou_matrix(c_vol, n_vol)
+            inter, counts_c, counts_n, labels_c, labels_n = overlap_counts(c_vol, n_vol)
+            ii, jj = np.nonzero(inter)
+            pairs = match_nuclei_to_cells(ii, jj, inter[ii, jj], counts_n[jj], self.match_threshold)
             new_nuc = np.zeros_like(n_vol)
             matched = set()
-
-            for i, lc in enumerate(labels_c):
-                if len(labels_n) == 0:
-                    break
-                j = int(np.argmax(iou_mat[i]))
-                if iou_mat[i, j] >= self.match_threshold:
-                    new_nuc[n_vol == labels_n[j]] = lc
-                    matched.add(lc)
+            for ci, ni in pairs:
+                lc = labels_c[ci]
+                new_nuc[n_vol == labels_n[ni]] = lc
+                matched.add(lc)
+                if tally is not None:
+                    tally['ratios'].append(float(counts_n[ni]) / float(counts_c[ci]))
+            if tally is not None:
+                tally['cells'] += len(labels_c)
+                tally['matched'] += len(pairs)
 
             if la_t is not None:
                 nuc_out[idx] = new_nuc
@@ -1588,41 +1673,14 @@ class SegmentationUtils:
         return SegmentationUtils._valid_span(box, 'Z', n_z, min_span=min_span)
 
     def _compute_iou_matrix(self, a, b):
-        """IoU matrix between all pairs of non-zero labels in a and b.
-
-        ONE co-occurrence histogram over the paired label maps, not a full-plane boolean op per
-        label pair — O(pixels) instead of O(labels²) array comparisons. `_match_nuc_cyto` calls
-        this once per timepoint, so the old form cost ~27 s/frame at 400×400 labels (≈90 min on a
-        201-frame two-model movie) purely to re-assign label IDs.
-
-        The IoU values are identical to the pairwise form; `IouMatrixOracleTest` pins the two
-        against each other, so `match_threshold`/`removeUnmatched` behaviour is unchanged.
-        """
-        labels_a = np.unique(a[a > 0])
-        labels_b = np.unique(b[b > 0])
-        na, nb = len(labels_a), len(labels_b)
-        if na == 0 or nb == 0:
-            return np.zeros((na, nb), dtype=np.float32), labels_a, labels_b
-
-        # Label VALUES are arbitrary and non-contiguous (cellpose leaves gaps), so histogram over
-        # dense 0..n-1 indices rather than the raw ids — searchsorted is exact here because
-        # np.unique returns sorted values and every pixel below is drawn from that same set.
-        both = (a > 0) & (b > 0)
-        ia = np.searchsorted(labels_a, a[both]).astype(np.int64)
-        ib = np.searchsorted(labels_b, b[both]).astype(np.int64)
-        inter = np.bincount(ia * nb + ib, minlength=na * nb).reshape(na, nb)
-
-        # Union needs no second pass over the volume: |A| + |B| - |A∩B| from the per-label totals.
-        counts_a = np.bincount(np.searchsorted(labels_a, a[a > 0]), minlength=na)
-        counts_b = np.bincount(np.searchsorted(labels_b, b[b > 0]), minlength=nb)
-
-        # Only pairs that actually co-occur can have IoU > 0, and there are O(labels) of those, not
-        # O(labels²) — so index them rather than building a second dense matrix for the union.
-        iou_mat = np.zeros((na, nb), dtype=np.float32)
+        """IoU matrix between all pairs of non-zero labels in a and b, from `overlap_counts`
+        (one histogram, O(pixels)). Used by the tile-seam join. `IouMatrixOracleTest` pins it
+        against the pairwise form."""
+        inter, counts_a, counts_b, labels_a, labels_b = overlap_counts(a, b)
+        iou_mat = np.zeros(inter.shape, dtype=np.float32)
         ii, jj = np.nonzero(inter)
         overlap = inter[ii, jj]
         iou_mat[ii, jj] = overlap / (counts_a[ii] + counts_b[jj] - overlap)
-
         return iou_mat, labels_a, labels_b
 
     # ── Zarr output ───────────────────────────────────────────────────────────

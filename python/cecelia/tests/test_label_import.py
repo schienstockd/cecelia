@@ -92,10 +92,10 @@ def blobs(shape, n, seed, start=1):
 
 
 def oracle_match(base, nuc, threshold):
-    """The segmenters' own matching (`SegmentationUtils._match_nuc_cyto`) on one frame."""
-    ns = types.SimpleNamespace(
-        match_threshold=threshold, remove_unmatched=False,
-        _compute_iou_matrix=lambda a, b: SegmentationUtils._compute_iou_matrix(None, a, b))
+    """The segmenters' dense path (`SegmentationUtils._match_nuc_cyto`) on one frame. Both paths call
+    the same rule (`match_nuclei_to_cells`), so this pins the import's SPARSE block-wise overlap counting
+    against the dense histogram, not the rule itself (that has its own tests)."""
+    ns = types.SimpleNamespace(match_threshold=threshold, remove_unmatched=False)
     return SegmentationUtils._match_nuc_cyto(ns, base, nuc, None, 1)[1]
 
 
@@ -266,7 +266,34 @@ class ImportRunTest(unittest.TestCase):
             np.testing.assert_array_equal(n[t], want, f'frame {t}')
         self.assertTrue(set(np.unique(n)) - {0} <= set(np.unique(b)))
         self.assertGreater(qc['nMatched']['nuc'], 0)
+        # each nucleus is its cell shifted by one pixel: same area, so every matched pair's ratio is 1
+        nm = qc['objectStats']['nucMatch']
+        self.assertEqual((nm['cells'], nm['matched']), (qc['labelCounts']['base'], qc['nMatched']['nuc']))
+        self.assertAlmostEqual(nm['areaRatioMedian'], 1.0)
 
+
+
+class MatchToBaseRuleTest(unittest.TestCase):
+    """`match_to_base` on hand-made sparse pairs; expected values from the rule's definition."""
+
+    def test_pair_below_coverage_is_not_matched(self):
+        from cecelia.utils.label_import_utils import match_to_base
+        # nucleus 7 (100 px) shares 40 px with cell 1: coverage 0.4 < 0.5
+        o, b = match_to_base(np.array([1], np.uint64), np.array([7], np.uint64), [40], [100], 0.5)
+        self.assertEqual((o.size, b.size), (0, 0))
+
+    def test_a_nucleus_goes_only_to_its_home_cell(self):
+        from cecelia.utils.label_import_utils import match_to_base
+        # nucleus 22 (100 px): 70 in cell 1, 30 in cell 2 → home cell 1; at 0.3 cell 2 still gets none
+        pb = np.array([1, 2], np.uint64); po = np.array([22, 22], np.uint64)
+        o, b = match_to_base(pb, po, [70, 30], [100, 100], 0.3)
+        self.assertEqual(list(zip(b.tolist(), o.tolist())), [(1, 22)])
+
+    def test_equal_shares_leave_a_nucleus_unmatched(self):
+        from cecelia.utils.label_import_utils import match_to_base
+        pb = np.array([1, 2], np.uint64); po = np.array([22, 22], np.uint64)
+        o, _ = match_to_base(pb, po, [40, 40], [80, 80], 0.5)
+        self.assertEqual(o.size, 0)
 
 if __name__ == '__main__':
     unittest.main()

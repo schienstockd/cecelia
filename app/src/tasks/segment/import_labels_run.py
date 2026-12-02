@@ -10,7 +10,7 @@ Parameter contract (JSON written by Julia):
                     vocabulary ('nuc'). Each path is an OME-Zarr store or a TIFF
   outPaths        - {role: path} of the label store to write per role ({vn}.zarr, {vn}_{role}.zarr)
   matchIds        - overlap-match non-base ids to base ids (default false)
-  matchThreshold  - IoU a match needs (default 0.3)
+  matchThreshold  - share of a nucleus that must lie inside its cell (default 0.5)
   qcOutPath       - JSON written for the QC the handler banks (segment_counts.json)
 """
 
@@ -37,7 +37,7 @@ def run(params):
             dict(params['sources']), dict(params['outPaths']), im_path,
             tuple(im_dat[0].shape), len(im_dat), dim_utils, log,
             match_ids=bool(params.get('matchIds', False)),
-            match_threshold=float(params.get('matchThreshold', 0.3)))
+            match_threshold=float(params.get('matchThreshold', 0.5)))
     except LabelImportError as e:
         log.log(f'[ERROR] {e}')
         raise SystemExit(1)

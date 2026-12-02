@@ -47,6 +47,10 @@ const SEG_MERGE_FRAC         = 0.15   # …and this share of them → merged
 const SEG_UNSTABLE_MIN_FRAMES = 5     # fewer timepoints → no count-stability verdict
 const SEG_UNSTABLE_MIN_MEAN   = 10    # fewer cells per frame on average → counting noise dominates
 const SEG_UNSTABLE_STEP       = 0.2   # median frame-to-frame change above 20% of the count → unstable
+# Nucleus-anchored runs (`seg_nucleus_qc_findings`). The fill ratio sits between HeLa (median nucleus/
+# cell area 0.16) and the same images with channels swapped (0.97), QC_CORRECTNESS_PLAN.
+const SEG_NUC_MATCHED_FRAC    = 0.5    # fewer than half the cells got a nucleus → nuclei unmatched
+const SEG_NUC_FILL_RATIO      = 0.9    # matched nuclei with a median area ≥ 0.9 × their cell's → nuclei fill cells
 # Tile seams (`seg_seam_qc_findings`): label-to-label contacts across a seam vs across control lines
 # halfway through each tile. Calibrated on one tile scan, docs/SEGMENTATION.md → *Seam QC*.
 const SEG_SEAM_MIN_CONTACTS   = 20    # fewer contacts on the seams → too few to say anything
@@ -122,6 +126,37 @@ function seg_object_qc_findings(stats; diameter_um::Union{Nothing,Real} = nothin
 end
 
 """
+    seg_nucleus_qc_findings(counts, stats) -> Vector{Dict}
+
+Runs that matched nuclei to cells only. Pure. Reads the runner's `objectStats.nucMatch`
+(`nuc_match_stats`: cells seen BEFORE `removeUnmatched`, cells matched, median nucleus/cell area
+ratio); a payload without it — a cell-only run, or Import labels with matching off — gets nothing,
+since no nucleus was matched or dropped there. `counts` is kept for the caller's uniform signature.
+- `seg.nuclei_unmatched` — fewer than `SEG_NUC_MATCHED_FRAC` of the cells got a nucleus. Nuclei the
+  match can't place drop out with no error, and so do the cells when `removeUnmatched` is on.
+- `seg.nuclei_fill_cells` — the matched nuclei are about as large as their cells (median area ratio
+  ≥ `SEG_NUC_FILL_RATIO`): the nucleus model segmented whole cells, usually swapped channels.
+Both need `SEG_QC_MIN_OBJECTS` cells / matched pairs.
+"""
+function seg_nucleus_qc_findings(counts::AbstractDict, stats)
+    findings = Dict{String,Any}[]
+    _g(d, k) = d isa AbstractDict ? get(d, k, get(d, Symbol(k), nothing)) : nothing
+    nm = _g(stats, "nucMatch")
+    nm isa AbstractDict || return findings
+    cells, matched = Int(something(_g(nm, "cells"), 0)), Int(something(_g(nm, "matched"), 0))
+    if cells >= SEG_QC_MIN_OBJECTS && matched / cells < SEG_NUC_MATCHED_FRAC
+        push!(findings, qc_finding("info", "seg.nuclei_unmatched"; pct = round(Int, 100 * matched / cells),
+            detail = Dict{String,Any}("nCells" => cells, "nMatched" => matched)))
+    end
+    med = _g(nm, "areaRatioMedian")
+    if med isa Real && matched >= SEG_QC_MIN_OBJECTS && med >= SEG_NUC_FILL_RATIO
+        push!(findings, qc_finding("info", "seg.nuclei_fill_cells"; pct = round(Int, 100 * med),
+            detail = Dict{String,Any}("medianAreaRatio" => round(med; digits = 3), "nPairs" => matched)))
+    end
+    findings
+end
+
+"""
     seg_seam_qc_findings(stats) -> Vector{Dict}
 
 `seg.seam_cuts` when cells look cut at tile seams: different labels touch across a seam far more
@@ -171,7 +206,8 @@ function bank_segment_qc!(img::CciaImage, fun_name::AbstractString, out_value_na
         findings, primary = segment_qc_findings(counts)
         stats = get(qmeta, :objectStats, nothing)
         seg = vcat(seg_object_qc_findings(stats; diameter_um = diameter_um),
-                   seg_seam_qc_findings(stats), extra_findings(qmeta))
+                   seg_seam_qc_findings(stats), seg_nucleus_qc_findings(counts, stats),
+                   extra_findings(qmeta))
         append!(findings, seg)
         metrics = Dict{String,Any}("nCells" => primary, "byType" => counts)
         isnothing(diameter_um) || (metrics["diameterUm"] = diameter_um)

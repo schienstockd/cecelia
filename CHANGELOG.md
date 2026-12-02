@@ -19,6 +19,7 @@ These change results when old work is re-run:
 
 - **Cell contacts (meshes)** with A and B from two segmentations: a cell lying inside a target cell is now placed on it at distance 0. It used to take the nearest outline, which could be a neighbour's. Re-run to update.
 - **Mesh contacts and aggregates on a one-plane image** whose labels carry a length-1 Z (e.g. cellpose on a z-projection) are now measured in 2D: cells under 8 px, skipped before, now get distances, contacts and aggregates. Re-run to update.
+- **Nucleus–cell matching** keeps a nucleus when half of it lies in its cell (was IoU 0.3, which dropped nuclei of large cells). Re-run nucleus-anchored segmentation and Import labels with matching.
 - **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317).
 - **Region clustering on window graphs:** each cell now blends the windows around it, so regions no longer follow the tile grid. *Cell region → Nearest window* gives the old result.
 - **Region clustering (Leiden)** clusters each distinct neighbourhood mix once; small neighbourhoods used to split regions into thousands. Runs over 200 regions now fail.
@@ -56,6 +57,7 @@ These change results when old work is re-run:
 
 ### Fixed
 
+- **A TIFF with no scale unit** imported silently as 1 µm/px. It now raises *Pixel size has no unit* until the size is set. Re-import to pick it up.
 - **Chain pre-flight** now warns before a run overwrites a region, cluster or HMM result of the same name, not only images and label sets.
 - **Movie renders with the viewer open** no longer run out of GPU memory: the viewer lends its GPU, then reloads. Its 3D cache size now counts the mask.
 

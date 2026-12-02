@@ -39,6 +39,9 @@ Merge a metadata edit (`fields`, a JSON `null` deletes) into `meta`, and return 
 value. A per-axis unit the edit didn't touch rides along to the sync, so the store keeps it too.
 """
 function apply_calibration_edit!(meta::AbstractDict, fields::AbstractDict)::Dict{String,Any}
+    # a person entered the XY scale: it is no longer the unit-less one the import marked
+    any(k -> haskey(fields, k), ("PhysicalSizeX", "PhysicalSizeY", "PhysicalSizeUnit")) &&
+        delete!(meta, PIXEL_UNIT_ASSUMED_KEY)
     for A in ("X", "Y", "Z")
         haskey(fields, "PhysicalSize$A") && !haskey(fields, "PhysicalSize$(A)Unit") &&
             delete!(meta, "PhysicalSize$(A)Unit")

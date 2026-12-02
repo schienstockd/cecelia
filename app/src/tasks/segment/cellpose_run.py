@@ -23,7 +23,7 @@ Parameter contract (JSON written by Julia):
   blockSize         - XY tile size in pixels, or 'auto' (default: largest that fits)
   overlap           - XY tile overlap in pixels (default 64)
   labelOverlap      - min IoU to join a cell cut by a tile seam (0 = off)
-  matchThreshold    - IoU threshold for nuc/base matching (default 0.3)
+  matchThreshold    - share of a nucleus that must lie inside its cell (default 0.5)
   removeUnmatched   - remove base cells with no matching nuc (default false)
   minCellSize       - remove objects smaller than this AREA in um^2 (0 = off)
   cellSizeMax       - remove objects larger than this AREA in um^2 (0 = off)
