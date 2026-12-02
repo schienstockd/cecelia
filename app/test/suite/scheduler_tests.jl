@@ -112,7 +112,7 @@ end
     # every task whose result depends on a run-time choice hands the runner's env back as "runEnv" —
     # a handler that drops it (e.g. ignores `bank_segment_qc!`'s return) records nothing
     for f in ("clustPops/cluster.jl", "clustTracks/cluster.jl", "clustRegions/cluster.jl",
-              "segment/cellpose.jl", "segment/coastal.jl", "behaviour/motif_discovery.jl")
+              "segment/cellpose.jl", "segment/coastal.jl", "behaviour/motif_discovery/run.jl")
         @test occursin("\"runEnv\"", read(joinpath(pkgdir(Cecelia), "src", "tasks", f), String))
     end
     for f in ("clustTracks/cluster.jl", "clustRegions/cluster.jl")   # one seed, the one env.seed reports
@@ -120,7 +120,8 @@ end
         @test occursin("\"randomState\" => _CLUSTER_SEED", src) && occursin("_cluster_run_env(", src)
     end
     # motif discovery's Leiden takes the same seed, reported as `env.seed` (its runner is CPU-only)
-    motif = read(joinpath(pkgdir(Cecelia), "src", "tasks", "behaviour", "motif_discovery.jl"), String)
+    motif = join((read(joinpath(pkgdir(Cecelia), "src", "tasks", "behaviour", "motif_discovery", f), String)
+                  for f in ("translate.jl", "run.jl")), "\n")
     @test occursin(r"\"randomState\"\s*=>\s*_CLUSTER_SEED", motif) &&
           occursin(r"\"runEnv\"\s*=>\s*Dict{String,Any}\(\"seed\"\s*=>\s*_CLUSTER_SEED\)", motif)
 
