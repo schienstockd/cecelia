@@ -3,7 +3,7 @@
 > **Generated** by `scripts/architecture/python_extract.py` — do not edit; run `pixi run arch-diagrams`.
 
 
-`cecelia.utils` is 62 modules, 23.2k lines. Which ones carry the weight, and how they lean on each other.
+`cecelia.utils` is 62 modules, 23.4k lines. Which ones carry the weight, and how they lean on each other.
 
 ## The 20 most-imported modules
 
@@ -17,7 +17,7 @@ flowchart TB
   ome_xml_utils["ome_xml_utils<br/><small>imported by 34</small>"]
   dim_utils["dim_utils<br/><small>imported by 29</small>"]
   label_props_utils["label_props_utils<br/><small>imported by 15</small>"]
-  loopback["loopback<br/><small>imported by 7</small>"]
+  loopback["loopback<br/><small>imported by 8</small>"]
   cpu_utils["cpu_utils<br/><small>imported by 6</small>"]
   gpu_utils["gpu_utils<br/><small>imported by 6</small>"]
   spatial_utils["spatial_utils<br/><small>imported by 5</small>"]

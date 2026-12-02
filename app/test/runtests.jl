@@ -160,6 +160,11 @@ Cecelia._run_task(::_CpuBudgetTask, ::CciaImage, ::Dict{String,Any};
                   on_log::Function = _ -> nothing, on_progress::Function = (_, _) -> nothing,
                   on_process::Function = _ -> nothing) =
     Dict{String,Any}("budget" => Cecelia.RUN_CPU_BUDGET[], "threads" => Cecelia.run_cpu_threads(; cap = 4))
+# set scope: what a chain's incremental node runs
+Cecelia._run_task(::_CpuBudgetTask, ::Vector{CciaImage}, ::Dict{String,Any};
+                  on_log::Function = _ -> nothing, on_progress::Function = (_, _) -> nothing,
+                  on_process::Function = _ -> nothing) =
+    Dict{String,Any}("budget" => Cecelia.RUN_CPU_BUDGET[])
 
 # A `PyDispatch` with no `_run_py_remote` method of its own — the hook's fallback (suite/run_usage.jl).
 struct _NoRunnerDispatch <: Cecelia.PyDispatch end
