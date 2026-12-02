@@ -14,7 +14,7 @@ Base.@kwdef struct ImportLabelsParams
     labelsPath::String             = ""
     nucLabelsPath::String          = ""
     matchIds::Bool                 = false
-    matchThreshold::Float64        = 0.3
+    matchThreshold::Float64        = 0.5
     overwrite::Bool                = false
     version::Union{String,Nothing} = nothing   # P3 chain-pinning (docs/todo/VN_VERSIONING_PLAN.md)
 end
@@ -26,7 +26,7 @@ function parse_import_labels_params(d::AbstractDict)::ImportLabelsParams
         labelsPath      = strip(string(something(get(d, "labelsPath", ""), ""))),
         nucLabelsPath   = strip(string(something(get(d, "nucLabelsPath", ""), ""))),
         matchIds        = Bool(get(d, "matchIds", false)),
-        matchThreshold  = Float64(get(d, "matchThreshold", 0.3)),
+        matchThreshold  = Float64(get(d, "matchThreshold", 0.5)),
         overwrite       = Bool(get(d, "overwrite", false)),
         version = parse_version_pin(d))
 end
@@ -104,7 +104,7 @@ function _run_task(task::ImportLabels, img::CciaImage, params::Dict{String,Any};
     end
     on_log("[INFO] Image:  $im_path")
     on_log("[INFO] Output: $(join(label_files, ", "))" *
-           (p.matchIds ? "  (nucleus ids matched to cells, IoU ≥ $(p.matchThreshold))" : ""))
+           (p.matchIds ? "  (nucleus ids matched to cells, ≥ $(p.matchThreshold) of each nucleus inside its cell)" : ""))
 
     ok = run_py("tasks/segment/import_labels_run.py",
         (; imPath         = im_path,

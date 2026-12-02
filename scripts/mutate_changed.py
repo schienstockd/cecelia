@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Mutation-test only what a change touched: the changed lines of its Julia and Python result files,
-against only the tests that name the changed functions. TEST_VALUE_PLAN.md → P4(b).
+against only the tests that name the changed functions. A line the diff only moves (its text removed
+elsewhere) isn't changed. TEST_VALUE_PLAN.md → P4(b).
 
     python scripts/mutate_changed.py BASE [--out DIR] [--timeout 120] [--sample N] [--dry-run] [--keep]
     python scripts/mutate_changed.py --staged [--sample N] [--budget S] [--grace S] [--json FILE]   # recital's call
@@ -53,11 +54,60 @@ HERE = Path(__file__).resolve().parent
 
 def changed_lines(base: str | None) -> dict[str, set[int]]:
     """Each changed file → the line numbers its diff adds or rewrites (deleted files dropped): BASE
-    against HEAD, or (`base=None`) the staged diff."""
+    against HEAD, or (`base=None`) the staged diff. Moved lines don't count (`unmoved_lines`)."""
     rev = ["--staged"] if base is None else [base, "HEAD"]
-    out = subprocess.check_output(["git", "diff", "-U0", "--no-color", "--diff-filter=AM", *rev],
+    out = subprocess.check_output(["git", "diff", "-U0", "--no-color", *rev],
                                   cwd=ROOT, text=True, encoding="utf-8", errors="replace")
-    return {f.path: {ln.lineno for ln in f.added} for f in parse_diff(out)}
+    return unmoved_lines(parse_diff(out))
+
+
+#: Lines in a moved block: an added run counts as moved only where `MOVED_BLOCK` consecutive non-blank
+#: lines repeat, in order, `MOVED_BLOCK` consecutive lines the diff removes. A lone `return false`, or
+#: one framed by an `end` removed somewhere else, is new code.
+MOVED_BLOCK = 3
+
+
+def _runs(lines, number):
+    """`lines` split where `number` (a line's new- or old-side number) jumps; blank lines dropped,
+    so a blank line inside a moved block doesn't break it."""
+    out, cur, last = [], [], None
+    for ln in lines:
+        n = number(ln)
+        if cur and n != last + 1:
+            out.append(cur)
+            cur = []
+        last = n
+        if ln.text.strip():
+            cur.append(ln)
+    return out + [cur] if cur else out
+
+
+def unmoved_lines(files) -> dict[str, set[int]]:
+    """Each added-or-modified file → its added non-blank lines, less moved blocks (`MOVED_BLOCK`): code
+    moved verbatim (indentation aside) between functions or files, a deleted file included, is not new
+    code, and its surviving mutants were there before the change. Removed lines count only from
+    source files of the same kind, not tests."""
+    def kind(path):
+        return Path(path).suffix
+    windows = set()
+    for f in files:
+        if "/test" in f.path:
+            continue
+        for run in _runs(f.removed, lambda ln: ln.old_lineno):
+            texts = [ln.text.strip() for ln in run]
+            windows |= {(kind(f.path), *texts[i:i + MOVED_BLOCK]) for i in range(len(texts) - MOVED_BLOCK + 1)}
+    out: dict[str, set[int]] = {}
+    for f in files:
+        if f.is_deleted:
+            continue
+        moved = set()
+        for run in _runs(f.added, lambda ln: ln.lineno):
+            texts = [ln.text.strip() for ln in run]
+            for i in range(len(texts) - MOVED_BLOCK + 1):
+                if (kind(f.path), *texts[i:i + MOVED_BLOCK]) in windows:
+                    moved |= {ln.lineno for ln in run[i:i + MOVED_BLOCK]}
+        out[f.path] = {ln.lineno for ln in f.added if ln.text.strip()} - moved
+    return out
 
 
 def at_lines(specs: list[str]) -> dict[str, set[int]]:

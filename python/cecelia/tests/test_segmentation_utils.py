@@ -484,9 +484,8 @@ class IouMatrixOracleTest(unittest.TestCase):
     pairwise form it replaced.
 
     The rewrite is a pure performance change (the old form spent ~27 s on one 590×590 plane at
-    400×400 labels, and `_match_nuc_cyto` calls it once per timepoint), so the thing worth pinning
-    is that nothing about the RESULT moved: identical IoU values mean identical `match_threshold`
-    decisions and an identical `removeUnmatched` set. The previous implementation is kept here
+    400×400 labels, once per timepoint), so the thing worth pinning is that nothing about the RESULT
+    moved: identical IoU values mean identical seam joins (`_stitch_tile_seams`). The previous implementation is kept here
     verbatim as the oracle — that is the entire point of this testset, so do not "simplify" it to
     call the new code.
     """
@@ -608,3 +607,72 @@ class IouMatrixOracleTest(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertEqual(got.shape, (400, 400))
         self.assertLess(elapsed, 5.0, f'400x400 labels took {elapsed:.2f}s — quadratic again?')
+
+
+class NucleusMatchingTest(unittest.TestCase):
+    """`_match_nuc_cyto` / `match_nuclei_to_cells`: one-to-one over the pairs where at least
+    `match_threshold` of the nucleus lies in the cell; as many cells matched as possible, then the most
+    shared pixels. Expected values come from that definition: a nucleus wholly inside its cell has
+    coverage 1.0, whatever fraction of the cell it covers."""
+
+    def _match(self, cyto, nuc, threshold=0.5, remove_unmatched=False):
+        from types import SimpleNamespace
+        from cecelia.utils.segmentation_utils import SegmentationUtils
+        me = SimpleNamespace(match_threshold=threshold, remove_unmatched=remove_unmatched,
+                             _nuc_match={'cells': 0, 'matched': 0, 'ratios': []})
+        c, n = SegmentationUtils._match_nuc_cyto(me, cyto, nuc, None, 1)
+        return c, n, me._nuc_match
+
+    def test_small_nucleus_inside_a_large_cell_is_kept(self):
+        """The HeLa case: nucleus = 100 px inside a 3600 px cell (IoU 0.028, coverage 1.0)."""
+        cyto = np.zeros((80, 80), np.uint32); cyto[10:70, 10:70] = 7
+        nuc = np.zeros_like(cyto); nuc[35:45, 35:45] = 3
+        _, n, tally = self._match(cyto, nuc, threshold=0.3)
+        self.assertEqual(set(np.unique(n)) - {0}, {7})
+        self.assertEqual((n == 7).sum(), 100)
+        self.assertEqual((tally['cells'], tally['matched']), (1, 1))
+        self.assertAlmostEqual(tally['ratios'][0], 100 / 3600)
+
+    def test_nucleus_mostly_outside_its_cell_is_dropped(self):
+        """40 of 100 nucleus pixels inside the cell, the rest on background → coverage 0.4 < 0.5."""
+        cyto = np.zeros((40, 40), np.uint32); cyto[0:20, 0:20] = 1
+        nuc = np.zeros_like(cyto); nuc[10:20, 16:26] = 2
+        _, n, tally = self._match(cyto, nuc)
+        self.assertEqual(n.sum(), 0)
+        self.assertEqual((tally['cells'], tally['matched']), (1, 0))
+
+    def test_cell_with_two_nuclei_keeps_the_larger(self):
+        cyto = np.zeros((40, 40), np.uint32); cyto[0:30, 0:30] = 5
+        nuc = np.zeros_like(cyto); nuc[2:6, 2:6] = 1; nuc[10:20, 10:20] = 2   # 16 px vs 100 px
+        _, n, _ = self._match(cyto, nuc)
+        self.assertEqual((n == 5).sum(), 100)
+
+    def test_a_cell_with_no_overlap_gets_no_nucleus_even_at_threshold_zero(self):
+        """Threshold 0 still needs shared pixels: cell 2 touches no nucleus."""
+        cyto = np.zeros((40, 40), np.uint32); cyto[0:10, 0:10] = 1; cyto[30:40, 30:40] = 2
+        nuc = np.zeros_like(cyto); nuc[2:6, 2:6] = 9
+        _, n, _ = self._match(cyto, nuc, threshold=0.0)
+        self.assertEqual(set(np.unique(n)) - {0}, {1})
+
+    def test_remove_unmatched_still_tallies_the_dropped_cells(self):
+        cyto = np.zeros((40, 40), np.uint32); cyto[0:10, 0:10] = 1; cyto[20:30, 20:30] = 2
+        nuc = np.zeros_like(cyto); nuc[2:6, 2:6] = 9
+        c, _, tally = self._match(cyto, nuc, remove_unmatched=True)
+        self.assertEqual(set(np.unique(c)) - {0}, {1})
+        self.assertEqual((tally['cells'], tally['matched']), (2, 1))
+
+    def test_the_tally_adds_up_across_timepoints(self):
+        from types import SimpleNamespace
+        from cecelia.utils.segmentation_utils import SegmentationUtils
+        cyto = np.zeros((2, 20, 20), np.uint32); cyto[:, 0:10, 0:10] = 1; cyto[:, 10:20, 10:20] = 2
+        nuc = np.zeros_like(cyto); nuc[:, 2:5, 2:5] = 7                  # one nucleus per frame
+        me = SimpleNamespace(match_threshold=0.5, remove_unmatched=False,
+                             _nuc_match={'cells': 0, 'matched': 0, 'ratios': []})
+        SegmentationUtils._match_nuc_cyto(me, cyto, nuc, 0, 2)
+        self.assertEqual((me._nuc_match['cells'], me._nuc_match['matched']), (4, 2))
+
+    def test_nuclei_as_large_as_cells_report_a_ratio_near_one(self):
+        """Swapped channels: the 'nuclei' are the cells themselves."""
+        cyto = np.zeros((40, 40), np.uint32); cyto[0:20, 0:20] = 1; cyto[20:40, 20:40] = 2
+        _, _, tally = self._match(cyto, cyto.copy())
+        self.assertEqual(tally['ratios'], [1.0, 1.0])

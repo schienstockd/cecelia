@@ -39,14 +39,19 @@ end
 # real data. They are `info`, never `warn`, until the maintainer has looked at what fires on real crops (the
 # P4 checkpoint; CLAUDE.md → *Real-data visual validation*). Move them here, nowhere else.
 const SEG_QC_MIN_OBJECTS     = 20     # fewer objects than this → too few to say anything about sizes
-const SEG_FRAG_MEDIAN_RATIO  = 0.5    # median eq. diameter below half the given diameter → fragmented
-const SEG_TINY_RATIO         = 0.33   # an object below a third of the given diameter is "tiny"…
+const SEG_MISMATCH_RATIO     = 2.0    # 2D: median eq. diameter over 2× off the given one (either way) → diameter mismatch
+const SEG_FRAG_MEDIAN_RATIO  = 0.5    # 3D: median eq. diameter below half the given diameter → fragmented
+const SEG_TINY_RATIO         = 0.33   # an object below a third of the reference size is "tiny"…
 const SEG_TINY_FRAC          = 0.4    # …and this share of tiny objects → fragmented
-const SEG_MERGE_RATIO        = 1.6    # an object above 1.6× the given diameter is "far larger"…
+const SEG_MERGE_RATIO        = 1.6    # an object above 1.6× the reference size is "far larger"…
 const SEG_MERGE_FRAC         = 0.15   # …and this share of them → merged
 const SEG_UNSTABLE_MIN_FRAMES = 5     # fewer timepoints → no count-stability verdict
 const SEG_UNSTABLE_MIN_MEAN   = 10    # fewer cells per frame on average → counting noise dominates
 const SEG_UNSTABLE_STEP       = 0.2   # median frame-to-frame change above 20% of the count → unstable
+# Nucleus-anchored runs (`seg_nucleus_qc_findings`). The fill ratio sits between HeLa (median nucleus/
+# cell area 0.16) and the same images with channels swapped (0.97), QC_CORRECTNESS_PLAN.
+const SEG_NUC_MATCHED_FRAC    = 0.5    # fewer than half the cells got a nucleus → nuclei unmatched
+const SEG_NUC_FILL_RATIO      = 0.9    # matched nuclei with a median area ≥ 0.9 × their cell's → nuclei fill cells
 # Tile seams (`seg_seam_qc_findings`): label-to-label contacts across a seam vs across control lines
 # halfway through each tile. Calibrated on one tile scan, docs/SEGMENTATION.md → *Seam QC*.
 const SEG_SEAM_MIN_CONTACTS   = 20    # fewer contacts on the seams → too few to say anything
@@ -75,8 +80,18 @@ end
 
 Pure QC helper: a runner's `objectStats` (see `segmentation_utils.object_stats`) → advisory `seg.*`
 findings. `diameter_um` is the cell diameter the user gave the segmenter, or `nothing` when the
-backend has none — then only `seg.counts_unstable` can fire. All three are `info`, with the measured
-numbers in `detail`. Bands: the `SEG_*` placeholders above.
+backend has none — then only `seg.counts_unstable` can fire. All are `info`, with the measured numbers
+in `detail`. Bands: the `SEG_*` placeholders above.
+
+2D (`is3D` false): two questions, kept apart. Does the population's median size agree with the given
+diameter (within `SEG_MISMATCH_RATIO`)? If not, `seg.diameter_mismatch` names both sizes and nothing
+else is judged — a scale-robust model (cpsam) segments well at a wrong diameter, and the shifted sizes
+say only that the parameter is off. If it does, fragments and merges are judged against the objects'
+OWN median, so a diameter that is roughly right does not turn the whole population into a tail.
+
+3D: sizes are judged against the GIVEN diameter (the reference is the diameter itself). Z-stitching
+chains or slices whole populations, which shifts the median — exactly what the 2D rule would call a
+wrong diameter (lateral-line runs, the QC correctness eval in PR #2649).
 """
 function seg_object_qc_findings(stats; diameter_um::Union{Nothing,Real} = nothing)
     findings = Dict{String,Any}[]
@@ -89,18 +104,24 @@ function seg_object_qc_findings(stats; diameter_um::Union{Nothing,Real} = nothin
        n_obj >= SEG_QC_MIN_OBJECTS
         qv = Float64.(collect(q))
         d = Float64(diameter_um)
-        median_ratio = qv[cld(length(qv), 2)] / d
-        tiny_frac    = _frac_below(qv, SEG_TINY_RATIO * d)
-        large_frac   = 1.0 - _frac_below(qv, SEG_MERGE_RATIO * d)
-        detail = Dict{String,Any}("diameterUm" => d, "medianDiameterUm" => round(median_ratio * d; digits = 2),
-                                  "nObjects" => n_obj)
-        if median_ratio < SEG_FRAG_MEDIAN_RATIO || tiny_frac >= SEG_TINY_FRAC
-            push!(findings, qc_finding("info", "seg.fragmented"; detail = merge(detail,
-                Dict{String,Any}("medianRatio" => round(median_ratio; digits = 2),
-                                 "tinyFrac" => round(tiny_frac; digits = 3)))))
-        end
-        if large_frac >= SEG_MERGE_FRAC
-            push!(findings, qc_finding("info", "seg.merged"; pct = round(Int, large_frac * 100),
+        med          = qv[cld(length(qv), 2)]
+        median_ratio = med / d
+        detail = Dict{String,Any}("diameterUm" => d, "medianDiameterUm" => round(med; digits = 2),
+                                  "medianRatio" => round(median_ratio; digits = 2), "nObjects" => n_obj)
+        is_3d = _get("is3D") === true
+        if !is_3d && (median_ratio > SEG_MISMATCH_RATIO || median_ratio < 1 / SEG_MISMATCH_RATIO)
+            push!(findings, qc_finding("info", "seg.diameter_mismatch"; median = round(med; sigdigits = 3),
+                given = round(d; sigdigits = 3), detail = detail))
+        else
+            ref        = is_3d ? d : med
+            sfx        = is_3d ? "_3d" : ""   # 3D wording: judged against the Diameter, not the rest
+            tiny_frac  = _frac_below(qv, SEG_TINY_RATIO * ref)
+            large_frac = 1.0 - _frac_below(qv, SEG_MERGE_RATIO * ref)
+            frag = tiny_frac >= SEG_TINY_FRAC || (is_3d && median_ratio < SEG_FRAG_MEDIAN_RATIO)
+            frag && push!(findings, qc_finding("info", "seg.fragmented"; key = "seg.fragmented" * sfx,
+                detail = merge(detail, Dict{String,Any}("tinyFrac" => round(tiny_frac; digits = 3)))))
+            large_frac >= SEG_MERGE_FRAC && push!(findings, qc_finding("info", "seg.merged";
+                pct = round(Int, large_frac * 100), key = "seg.merged" * sfx,
                 detail = merge(detail, Dict{String,Any}("largeFrac" => round(large_frac; digits = 3)))))
         end
     end
@@ -117,6 +138,37 @@ function seg_object_qc_findings(stats; diameter_um::Union{Nothing,Real} = nothin
                                           "meanPerFrame" => round(mean_c; digits = 1),
                                           "nFrames" => length(c))))
         end
+    end
+    findings
+end
+
+"""
+    seg_nucleus_qc_findings(counts, stats) -> Vector{Dict}
+
+Runs that matched nuclei to cells only. Pure. Reads the runner's `objectStats.nucMatch`
+(`nuc_match_stats`: cells seen BEFORE `removeUnmatched`, cells matched, median nucleus/cell area
+ratio); a payload without it — a cell-only run, or Import labels with matching off — gets nothing,
+since no nucleus was matched or dropped there. `counts` is kept for the caller's uniform signature.
+- `seg.nuclei_unmatched` — fewer than `SEG_NUC_MATCHED_FRAC` of the cells got a nucleus. Nuclei the
+  match can't place drop out with no error, and so do the cells when `removeUnmatched` is on.
+- `seg.nuclei_fill_cells` — the matched nuclei are about as large as their cells (median area ratio
+  ≥ `SEG_NUC_FILL_RATIO`): the nucleus model segmented whole cells, usually swapped channels.
+Both need `SEG_QC_MIN_OBJECTS` cells / matched pairs.
+"""
+function seg_nucleus_qc_findings(counts::AbstractDict, stats)
+    findings = Dict{String,Any}[]
+    _g(d, k) = d isa AbstractDict ? get(d, k, get(d, Symbol(k), nothing)) : nothing
+    nm = _g(stats, "nucMatch")
+    nm isa AbstractDict || return findings
+    cells, matched = Int(something(_g(nm, "cells"), 0)), Int(something(_g(nm, "matched"), 0))
+    if cells >= SEG_QC_MIN_OBJECTS && matched / cells < SEG_NUC_MATCHED_FRAC
+        push!(findings, qc_finding("info", "seg.nuclei_unmatched"; pct = round(Int, 100 * matched / cells),
+            detail = Dict{String,Any}("nCells" => cells, "nMatched" => matched)))
+    end
+    med = _g(nm, "areaRatioMedian")
+    if med isa Real && matched >= SEG_QC_MIN_OBJECTS && med >= SEG_NUC_FILL_RATIO
+        push!(findings, qc_finding("info", "seg.nuclei_fill_cells"; pct = round(Int, 100 * med),
+            detail = Dict{String,Any}("medianAreaRatio" => round(med; digits = 3), "nPairs" => matched)))
     end
     findings
 end
@@ -171,7 +223,8 @@ function bank_segment_qc!(img::CciaImage, fun_name::AbstractString, out_value_na
         findings, primary = segment_qc_findings(counts)
         stats = get(qmeta, :objectStats, nothing)
         seg = vcat(seg_object_qc_findings(stats; diameter_um = diameter_um),
-                   seg_seam_qc_findings(stats), extra_findings(qmeta))
+                   seg_seam_qc_findings(stats), seg_nucleus_qc_findings(counts, stats),
+                   extra_findings(qmeta))
         append!(findings, seg)
         metrics = Dict{String,Any}("nCells" => primary, "byType" => counts)
         isnothing(diameter_um) || (metrics["diameterUm"] = diameter_um)

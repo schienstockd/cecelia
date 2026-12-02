@@ -376,7 +376,7 @@ end
     let p = Cecelia.parse_cellpose_segment_params(Dict{String,Any}())
         @test p.blockSize == "auto"               # default: resolved by the Python runner
         @test p.overlap == "auto"
-        @test p.matchThreshold === 0.3
+        @test p.matchThreshold === 0.5
         @test p.normaliseToWhole === true         # default: normalise to whole image
         @test p.haloSize === 0.0 && p.haloWholeCell === false   # halo off by default
     end
@@ -694,7 +694,7 @@ end
     @test Cecelia.MOTIF_INSTANCE_ID_COL == "motif.instance_id"
     @test Cecelia.MOTIF_SEQUENCE_COL    == "motif.sequence"
     # Legacy-suffix drop list — see the `_legacy_motif_cell_cols` comment in
-    # `motif_discovery.jl`. Guards the re-run cleanup path against silent breakage
+    # `motif_discovery/outputs.jl`. Guards the re-run cleanup path against silent breakage
     # (e.g. if MOTIF_*_COL changed but the legacy helper wasn't updated in step).
     @test Cecelia._legacy_motif_cell_cols("T") ==
         String["motif.class.T", "motif.distance.T", "motif.instance_id.T"]

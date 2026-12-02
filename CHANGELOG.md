@@ -17,6 +17,7 @@ stack. Per-tag notes are also on the
 
 These change results when old work is re-run:
 
+- **Nucleus–cell matching** keeps a nucleus when half of it lies in its cell (was IoU 0.3, which dropped nuclei of large cells). Re-run nucleus-anchored segmentation and Import labels with matching.
 - **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317).
 - **Region clustering on window graphs:** each cell now blends the windows around it, so regions no longer follow the tile grid. *Cell region → Nearest window* gives the old result.
 - **Region clustering (Leiden)** clusters each distinct neighbourhood mix once; small neighbourhoods used to split regions into thousands. Runs over 200 regions now fail.
@@ -45,6 +46,7 @@ These change results when old work is re-run:
 
 ### Changed
 
+- **Segmentation size QC (2D)** names a Diameter over 2× off the cells' size instead of calling them fragmented or merged, judged against their own median. 3D is unchanged.
 - **Track-cluster heatmap and UMAP show the population shares the run clustered on,** not today's; the heatmap notes when gates changed since. Runs from before this read today's shares.
 - **One word for populations:** the app says *Populations* where it said *Pops* or *pop*.
 - **Summary-plot points** share one sina layout: no chevrons at thousands of points. Offset is now sina / random / none; a saved beeswarm opens as sina.

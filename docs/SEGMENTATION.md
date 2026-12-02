@@ -38,7 +38,7 @@ SegmentationUtils.predict_from_zarr
 | matchAs value | Meaning | Output file |
 |---|---|---|
 | `"base"` | Primary segmentation (cytoplasm, membrane, or any single-channel cell body) | `{outputValueName}.zarr` |
-| `"nuc"` | Nucleus segmentation, matched to base IDs by IoU | `{outputValueName}_nuc.zarr` |
+| `"nuc"` | Nucleus segmentation, matched to base IDs by nucleus coverage (`match_nuclei_to_cells`) | `{outputValueName}_nuc.zarr` |
 
 **'base' is always the primary type.** It is written to `{outputValueName}.zarr` (no suffix). Non-base types are written as `{outputValueName}_{type}.zarr`. There is no `{outputValueName}_base.zarr`.
 
@@ -47,7 +47,7 @@ For a cyto-only run (one model, matchAs="base"):
 
 For a cyto+nuc run (two models, matchAs="base" and matchAs="nuc"):
 - Output: `labels.zarr`, `labels_nuc.zarr`
-- Nuc label IDs are re-mapped to match base IDs by IoU (matchThreshold param)
+- Nuc label IDs are re-mapped to match base IDs (`match_nuclei_to_cells`), one nucleus per cell: a nucleus belongs only to its home cell — the one holding most of it — and is kept when its **coverage** there (the share of the nucleus inside the cell) reaches `matchThreshold` (default 0.5); a cell offered several keeps the one it shares most pixels with. A nucleus two cells hold equally is ambiguous and left unmatched. Not IoU: a nucleus is a fraction of its cell, so IoU reads low for any cell larger than its nucleus (a HeLa nucleus is ~15% of its cell)
 - `removeUnmatched=true` removes base cells with no matching nucleus
 
 ### Halo — a grown outline from the same segmentation
@@ -250,7 +250,7 @@ any model/checkpoint lookup (for cellpose: `BUILTIN_CELLPOSE_MODELS` + `cellpose
 - Tile merge: a later pass fills only unlabelled pixels (`fill_unlabelled`)
 - Tile seam stitching (`labelOverlap > 0`): both tiles beside a seam predict the overlap band, so a cell cut by the seam is matched by IoU of those two predictions and takes one id (`_stitch_tile_seams`). The written labels cannot be matched: two tiles never share a pixel
 - Post-processing: erosion, expansion, min/max size filter, XY border clearing, Z depth clearing (per timepoint)
-- Base-nuc IoU matching
+- Base-nuc matching by nucleus coverage (`match_nuclei_to_cells`)
 - Writing multiscale OME-ZARR output
 
 ### `CellposeUtils` responsibilities
@@ -599,7 +599,7 @@ is segmented, which is most images.
 | `blockSize` | int (px) | 512 | XY tile size |
 | `overlap` | int (px) | 64 | XY tile overlap; provides border context and seam zone for stitching |
 | `labelOverlap` | float | 0.25 | Min IoU to join a cell cut by a tile seam; 0 = off |
-| `matchThreshold` | float | 0.3 | IoU threshold for base-nuc label matching |
+| `matchThreshold` | float | 0.5 | Share of a nucleus that must lie inside its cell to be matched |
 | `removeUnmatched` | bool | false | Remove base cells with no matching nucleus |
 | `minCellSize` | int (px) | 0 | Remove labels smaller than N pixels |
 | `cellSizeMax` | int (px) | 0 | Remove labels larger than N pixels (0 = off) |
@@ -1513,9 +1513,19 @@ JSON as `objectStats`, beside `labelCounts`. Thresholds live only in Julia.
 
 | Code | Fires when (placeholder band) | Needs |
 |---|---|---|
-| `seg.fragmented` | median equivalent diameter < 0.5 × the given diameter, or ≥ 40% of objects < 0.33 × it | a diameter, ≥ 20 objects |
-| `seg.merged` | ≥ 15% of objects > 1.6 × the given diameter | a diameter, ≥ 20 objects |
+| `seg.diameter_mismatch` | 2D only: median equivalent diameter over 2× off the given diameter, either way; then nothing else about sizes is judged | a diameter, ≥ 20 objects |
+| `seg.fragmented` | 2D (median within 2× of the given diameter): ≥ 40% of objects < 0.33 × the objects' own median. 3D: median < 0.5 × the given diameter, or ≥ 40% of objects < 0.33 × it | a diameter, ≥ 20 objects |
+| `seg.merged` | 2D (median within 2× of the given diameter): ≥ 15% of objects > 1.6 × the objects' own median. 3D: ≥ 15% of objects > 1.6 × the given diameter | a diameter, ≥ 20 objects |
 | `seg.counts_unstable` | median frame-to-frame change in the count ≥ 20% of it | ≥ 5 frames, ≥ 10 objects per frame on average |
+| `seg.nuclei_unmatched` | fewer than half the cells got a nucleus (counted before `removeUnmatched`) | a `base` + `nuc` run or Import labels with matching on, ≥ 20 cells |
+| `seg.nuclei_fill_cells` | matched nuclei's median area ≥ 0.9 × their cell's (swapped channels: HeLa nuclei sit at ~0.16, swapped at ~0.97) | a `base` + `nuc` run or Import labels with matching on, ≥ 20 matched pairs |
+
+Why the split: cellpose-SAM segments well at a wrong diameter (the QC correctness eval, BIABench HeLa
+and NPC counting, PR #2649): against the given diameter, a ÷3 or ×2 setting
+flagged nearly every image as fragmented or merged while the result was unchanged. The sizes then
+report the parameter, so they say that, and fragments and merges are judged within the population.
+3D keeps the given diameter as the reference: z-stitching chains or slices whole populations (the
+lateral-line runs, same eval), and the 2D rule would excuse exactly that as a wrong Diameter.
 
 The "given diameter" is cellpose's `cellDiameter` for the `base` group. Coastal has no diameter
 param, so only `seg.counts_unstable` can fire there; stacked `base` passes with different diameters,
@@ -1701,10 +1711,9 @@ level and staging the mask full-image at every level (`_stage_detection_labels`)
   boundaries and splitting match the run; counts and z-extents will not (no z-stitching)"*.
 - **Base model only.** The nucleus pass and `_match_nuc_cyto` don't run. With `removeUnmatched` the
   matching *deletes* base labels that found no nucleus, so the run finds **fewer** cells than the
-  preview shows — the warning says which case you're in. Not run because `_compute_iou_matrix` is
-  quadratic: 1.8 s at 100×100 labels, **26.9 s at 400×400**, against a 0.14–0.38 s preview (see
-  `docs/TODO.md` → *`_compute_iou_matrix` is quadratic in cell count* — the real pipeline pays this per
-  timepoint too).
+  preview shows — the warning says which case you're in. Skipped when the overlap was quadratic in
+  cell count (26.9 s at 400×400 labels against a 0.14–0.38 s preview); it is one histogram now
+  (`overlap_counts`), so what a nucleus preview would cost is the second model's inference.
 - **Not tiled like the run.** `SegmentationUtils` tiles at `blockSize` and re-stitches labels split
   across each seam; the preview segments the visible region as ONE tile. Where a seam would cross the
   region the run's mask is two inferences plus an IoU re-join and the preview's is one, so counts and
@@ -1789,11 +1798,8 @@ Output goes through `staged_store` + `open_multiscales_for_writing(kind='labels'
 **Matching is the segmenters' rule, computed sparsely.** `SegmentationUtils._match_nuc_cyto` needs
 both whole frames in RAM and a dense cell × nucleus IoU matrix — on a 45k × 28k tilescan that is ~10 GB
 of frames and a matrix of cells squared. The import accumulates per-block overlap counts instead and
-applies the same rule to the co-occurring pairs (`match_to_base`): each cell takes the nucleus with the
-highest IoU (ties to the lower id) when it reaches the threshold, and a nucleus two cells picked goes
-to the higher cell id. `test_label_import.py` pins it against `_match_nuc_cyto` as the oracle. The
-threshold is an **IoU**, as in the segmenters, so it reads low for a nucleus inside a large cell: a
-nucleus covering a third of its cell has IoU ≈ 0.33, just over the 0.3 default.
+applies the same rule (`match_nuclei_to_cells`) to the co-occurring pairs (`match_to_base`).
+`test_label_import.py` pins the sparse counting against the segmenters' dense path.
 
 **Memory is one block per source**, not a frame: blocks are chunk-aligned and up to 4096 px on a side,
 never smaller than either store's chunk. A TIFF read through tifffile's zarr view decodes one strip or

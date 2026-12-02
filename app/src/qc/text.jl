@@ -256,15 +256,31 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     # signal split cells and a minimum size only prunes the fragments (SEG_QUALITY_PLAN Phase 1);
     # temporal smoothing is what captured the cells on intravital data (docs/PROVENANCE.md);
     # smoothing blurs edges, and a leak between channels adds shared signal (AF correction).
+    "seg.diameter_mismatch" => (
+        short = "Cells measure ~{median} µm, Diameter is {given} µm",
+        long  = "Set the Diameter near the cells' size and re-run, unless the cells really are split or merged — then check Cleanup first."),
     "seg.fragmented" => (
-        short = "Objects far smaller than the cell diameter",
+        short = "Many objects far smaller than the rest",
         long  = "Check Cleanup (smoothing, AF correction) before changing the diameter — fragments usually come from noisy or uneven signal, and a minimum size only hides them."),
     "seg.merged" => (
-        short = "{pct}% of objects far larger than the cell diameter",
+        short = "{pct}% of objects far larger than the rest",
         long  = "Check Cleanup (AF correction, a lighter smoothing) before changing the diameter — merged cells usually mean shared background or blurred edges joining neighbours."),
+    # 3D judges sizes against the given Diameter, not the population (qc/segment.jl) — same codes
+    "seg.fragmented_3d" => (      # emitted under code `seg.fragmented`
+        short = "Objects far smaller than the cell diameter",
+        long  = "Check Cleanup (smoothing, AF correction) before changing the diameter — fragments usually come from noisy or uneven signal, and a minimum size only hides them. Also try a lower Z-stitch threshold: too high slices cells across planes."),
+    "seg.merged_3d" => (          # emitted under code `seg.merged`
+        short = "{pct}% of objects far larger than the cell diameter",
+        long  = "Check Cleanup (AF correction, a lighter smoothing) before changing the diameter — merged cells usually mean shared background or blurred edges joining neighbours. Also try a higher Z-stitch threshold: too low chains cells across planes."),
     "seg.seam_cuts" => (
         short = "Cells look cut at tile seams",
         long  = "Set Tile overlap to Auto and Seam stitch threshold above 0, or a larger Tile size, then re-run."),
+    "seg.nuclei_unmatched" => (
+        short = "Only {pct}% of cells kept a nucleus",
+        long  = "Check the nucleus channel and the match threshold, then re-run — unmatched nuclei are dropped, so nucleus measures are missing for the other cells."),
+    "seg.nuclei_fill_cells" => (
+        short = "Nuclei are as large as their cells ({pct}%)",
+        long  = "Check the cell and nucleus channels aren't swapped, then re-run — the nucleus model looks to have segmented whole cells."),
     "seg.counts_unstable" => (
         short = "Cell count jumps between frames",
         long  = "Check Cleanup → Smoothing with a temporal window before tuning this step — counts that jump between frames usually mean noise that changes from frame to frame."),
