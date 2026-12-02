@@ -228,6 +228,8 @@ export const UNGUIDED: UnguidedFeature[] = [
           failsIf: 'a contact pairs cells from different frames' },
         { path: 'python/cecelia/tests/test_mesh_containment.py', test: 'test_fragment_in_an_open_vacuole_is_mostly_enclosed',
           failsIf: 'an enclosed fragment reads as outside' },
+        { path: 'python/cecelia/tests/test_mesh_runner_dims.py', test: 'test_contacts_speck_inside_a_nucleus',
+          failsIf: 'a speck inside one nucleus is placed on its neighbour' },
       ],
       next: [REVIEW, todo('Mark containment columns written under the old 0/1 meaning stale')],
     }) },

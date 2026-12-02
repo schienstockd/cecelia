@@ -1,7 +1,7 @@
 # ── spatialAnalysis.contactsMeshes — cell-to-cell contact (MESH route) ──────────────
 #
 # The MESH counterpart to spatialAnalysis.cellContacts (points): surface-to-surface distance from
-# meshes built on the fly (marching cubes on the label submasks), rather than centroid distance —
+# meshes built on the fly (marching cubes on the label submasks; the outline on a 2D image), rather than centroid distance —
 # mostly for live images where cell surfaces matter (docs/todo/SPATIAL_REGIONS_PLAN.md, Decision 11).
 # Per timepoint; the nearest B surface is one KD-tree lookup over the B mesh vertices (mesh_utils); no fcl. A and B are each ONE segmentation (label ids collide across
 # segmentations). Legacy `cellContactsMeshes`, re-homed: Julia resolves membership + label-zarr paths +

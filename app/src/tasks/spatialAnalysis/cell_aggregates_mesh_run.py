@@ -25,14 +25,6 @@ from cecelia.utils.dim_utils import DimUtils
 from cecelia.utils.atomic_io import write_json_atomic
 
 
-def _extract_t(arr, t_axis, t):
-    if t_axis is None:
-        return np.asarray(arr)
-    idx = [slice(None)] * arr.ndim
-    idx[t_axis] = t
-    return np.asarray(arr[tuple(idx)])
-
-
 def run(params):
     log = script_utils.get_logfile_utils(params)
 
@@ -53,20 +45,22 @@ def run(params):
 
     dim_utils = DimUtils(ome_xml_utils.parse_meta(im_path), use_channel_axis=True)
     dim_utils.calc_image_dimensions(zarr_utils.open_as_zarr(im_path)[0][0].shape, axes=zarr_utils.read_axes(im_path))
-    # the store's own axes: a Z-projected label set on a Z stack has no Z and must fail `require_volume`
+    # the store's own axes: a Z-projected label set on a Z stack, or a one-plane image's singleton Z,
+    # is meshed as 2D outlines, not as a volume
     arr = zarr_utils.open_as_zarr(params["labelPath"])[0][0]
-    label_order = zarr_utils.store_axes(params["labelPath"], arr.ndim,
-                                        [ax for ax in dim_utils.im_dim_order if ax != "C"])
-    t_axis = label_order.index("T") if "T" in label_order else None
+    order = zarr_utils.store_axes(params["labelPath"], arr.ndim,
+                                  [ax for ax in dim_utils.im_dim_order if ax != "C"])
+    drop_z = "Z" in dim_utils.im_dim_order and not dim_utils.is_3D()
+    label_order, read_frame = zarr_utils.label_frames(arr, order, drop_z)
     n_t = int(dict(zip(dim_utils.im_dim_order, dim_utils.im_dim)).get("T", 1))
-    n_spatial = len(label_order) - (1 if t_axis is not None else 0)
-    mesh_utils.require_volume(n_spatial, "aggregatesMeshes")
+    n_spatial = len([ax for ax in label_order if ax != "T"])
+    mesh_utils.require_mesh_dims(n_spatial, "aggregatesMeshes")
     scale = phys[-n_spatial:]
 
     agg_of = {l: 0 for l in labels}
     offset = 0
     for t in range(n_t):
-        vol = _extract_t(arr, t_axis, t)
+        vol = read_frame(t)
         if vol.max() == 0:
             print(f"[PROGRESS] {t + 1}/{n_t}", flush=True)
             continue

@@ -2,9 +2,9 @@
 spatialAnalysis.contactsMeshes (image-scope) — Python runner (MESH route).
 
 Surface-to-surface contact: for each population-A cell, the minimum SURFACE distance to any
-population-B cell, from meshes built on the fly (marching cubes on the label submasks) — the accurate
-counterpart to the fast centroid (points) route, mostly for live images (docs/todo/SPATIAL_REGIONS_PLAN.md
-Decision 11). Per timepoint for live. Candidate pairs are pre-filtered by centroid distance
+population-B cell, from meshes built on the fly (marching cubes on the label submasks; the outline on a
+2D image) — the accurate counterpart to the fast centroid (points) route, mostly for live images
+(docs/todo/SPATIAL_REGIONS_PLAN.md Decision 11). Per timepoint for live. Candidate pairs are pre-filtered by centroid distance
 (mesh_utils.nearest_surface: one KD-tree over the B vertices), and needs no fcl.
 
 A and B are each a single segmentation (label ids collide across segmentations, so B is one seg). Params:
@@ -29,14 +29,6 @@ from cecelia.utils.dim_utils import DimUtils
 from cecelia.utils.atomic_io import write_json_atomic
 
 
-def _extract_t(arr, t_axis, t):
-    if t_axis is None:
-        return np.asarray(arr)
-    idx = [slice(None)] * arr.ndim
-    idx[t_axis] = t
-    return np.asarray(arr[tuple(idx)])
-
-
 def run(params):
     log = script_utils.get_logfile_utils(params)
 
@@ -57,24 +49,26 @@ def run(params):
         log.log("[ERROR] contactsMeshes: empty A or B population")
         return
 
-    # dims from the image OME metadata; label axis order = the A store's own (a Z-projected label set
-    # on a Z stack has no Z, and must fail `require_volume` before any read)
+    # dims from the image OME metadata; label axis order = each store's own (a Z-projected label set
+    # on a Z stack has no Z, and is meshed as 2D outlines; a one-plane image's singleton Z is dropped)
     dim_utils = DimUtils(ome_xml_utils.parse_meta(im_path), use_channel_axis=True)
     dim_utils.calc_image_dimensions(zarr_utils.open_as_zarr(im_path)[0][0].shape, axes=zarr_utils.read_axes(im_path))
     a_dat, _ = zarr_utils.open_as_zarr(params["aLabelPath"])
     b_dat, _ = zarr_utils.open_as_zarr(params["bLabelPath"])
     a_arr, b_arr = a_dat[0], b_dat[0]
     image_order = [ax for ax in dim_utils.im_dim_order if ax != "C"]
-    label_order = zarr_utils.store_axes(params["aLabelPath"], a_arr.ndim, image_order)
-    b_order = zarr_utils.store_axes(params["bLabelPath"], b_arr.ndim, image_order)
+    drop_z = "Z" in dim_utils.im_dim_order and not dim_utils.is_3D()
+    label_order, a_frame = zarr_utils.label_frames(
+        a_arr, zarr_utils.store_axes(params["aLabelPath"], a_arr.ndim, image_order), drop_z)
+    b_order, b_frame = zarr_utils.label_frames(
+        b_arr, zarr_utils.store_axes(params["bLabelPath"], b_arr.ndim, image_order), drop_z)
     if b_order != label_order:
-        # B is read frame by frame with A's axes — e.g. 3D cells against a Z-projected fibre set
+        # A and B are meshed frame by frame together — e.g. 3D cells against a Z-projected fibre set
         raise ValueError(f"contactsMeshes: A and B label sets differ in axes "
                          f"({''.join(label_order)} vs {''.join(b_order)}) — segment both the same way")
-    t_axis = label_order.index("T") if "T" in label_order else None
     n_t = int(dict(zip(dim_utils.im_dim_order, dim_utils.im_dim)).get("T", 1))
-    n_spatial = len(label_order) - (1 if t_axis is not None else 0)
-    mesh_utils.require_volume(n_spatial, "contactsMeshes")
+    n_spatial = len([ax for ax in label_order if ax != "T"])
+    mesh_utils.require_mesh_dims(n_spatial, "contactsMeshes")
     scale = phys[-n_spatial:]                              # spatial dims only (drops T)
 
     # per target, per-A-cell nearest B surface distance + id, accumulated across timepoints
@@ -89,15 +83,19 @@ def run(params):
     meshed = set()
 
     for t in range(n_t):
-        a_vol = _extract_t(a_arr, t_axis, t)
-        b_vol = _extract_t(b_arr, t_axis, t)
+        a_vol = a_frame(t)
+        b_vol = b_frame(t)
         if a_vol.max() == 0 or b_vol.max() == 0:
             print(f"[PROGRESS] {t + 1}/{n_t}", flush=True)
             continue
         a_meshes = mesh_utils.build_label_meshes(a_vol, a_labels, scale)
         b_meshes = mesh_utils.build_label_meshes(b_vol, b_labels, scale)
+        # an A cell lying inside a B cell is placed on it — only across two segmentations: within one,
+        # an A label that is also a B label would overlap itself
+        overlap = dict(a_vol=a_vol, b_vol=b_vol) if params["aLabelPath"] != params["bLabelPath"] else {}
         meshed |= {name for name, labs in targets if any(bl in labs for bl in b_meshes)}
-        for name, nearest in mesh_utils.nearest_surface_per_target(a_meshes, b_meshes, targets).items():
+        for name, nearest in mesh_utils.nearest_surface_per_target(
+                a_meshes, b_meshes, targets, **overlap).items():
             for al, (d, bl) in nearest.items():
                 if d < min_dist[name][al]:
                     min_dist[name][al] = d
