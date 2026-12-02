@@ -94,7 +94,7 @@ Labels registry (writes `raw["labels"][<vn>]` = filenames):
 | `app/src/qc.jl:133` (`write_qc`) | write_json_atomic to `qc/{fun}/{vn}.json` | (value_name, qc) — versioned per (run × vn) already, will need vN-scoping |
 | `app/src/tasks/clustPops/cluster.jl:96` | write_json_atomic to `{props}.clustfeatures.json` | (props' vn, clustfeatures) |
 | `app/src/tasks/behaviour/motif_discovery.jl:90` | write_json_atomic per-vn motif sidecar | (vn, sidecar) |
-| `app/src/tasks/importImages/omezarr/calibration.jl:94,139` | write_json_atomic `.zattrs` + xml under `default/<vn>/…` | (value_name, image-attrs) |
+| `app/src/tasks/importImages/omezarr/calibration.jl:94,168` | write_json_atomic `.zattrs` + xml under `default/<vn>/…` | (value_name, image-attrs) |
 | `app/src/model/image.jl:522, 645` | write_json_atomic `ccid.json` itself | **NOT vn-scoped by design (D7)** — but the writer must gain schema fields for the version list + latest pointer |
 
 ## 4. Python writers — atomic file writes on per-vn targets
