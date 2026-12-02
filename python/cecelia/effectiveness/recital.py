@@ -870,6 +870,7 @@ def run_recital(
     staged_tree: str | None = None,
     rounds_dir: pathlib.Path | None = None,
     test_value_check: _t.Callable[[], str] | None = None,
+    on_base_timeout: float | None = None,
 ) -> str:
     """Spawn the reviewers, emit `_run` events, return the formatted recital body. `claim` is what
     the result review is told the change is for (marked unverified).
@@ -881,6 +882,8 @@ def run_recital(
     - `test_value_check`: the test value section's producer (`test_value.run_test_value_check`), run in
       a thread beside the reviewers. Default: the real one, unless `claude_runner` is injected (a test),
       where it is skipped unless given.
+    - `on_base_timeout`: seconds each on-base test run of the test value check gets (default
+      `test_value.ON_BASE_CAP_S`); past it that language is `not judged`.
 
     - `diff`: the staged diff string (from `git diff --staged`).
     - `claude_runner`: optional; injected in tests to bypass real subprocess. Signature:
@@ -910,7 +913,8 @@ def run_recital(
     # Mechanical but slow (Julia, mutmut): started first so it runs while the reviewers do.
     if test_value_check is None and claude_runner is None:
         test_value_check = lambda: run_test_value_check(diff, result_globs=repo_result_paths(),   # noqa: E731
-                                                        pr=pr, commit=commit, branch=branch)
+                                                        pr=pr, commit=commit, branch=branch,
+                                                        on_base_timeout=on_base_timeout)
     test_value = None
     if test_value_check is not None:
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)

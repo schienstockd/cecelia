@@ -38,6 +38,9 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--claim", default=None,
                    help="What the change is for, in one line (the commit subject). The result reviewer "
                         "gets it marked unverified; docs/ai-assist/RESULT_REVIEW.md.")
+    p.add_argument("--on-base-timeout", type=float, default=None, metavar="SECS",
+                   help="Seconds each on-base test run of the test value check gets before it is killed "
+                        "and that language is not judged (default: test_value.ON_BASE_CAP_S).")
     return p.parse_args()
 
 
@@ -68,7 +71,8 @@ def main() -> int:
     try:
         # The index as a tree lets a repeat round review only what changed since the last one.
         staged_tree = None if args.stdin else git_output("write-tree")
-        recital = run_recital(diff, claim=args.claim, staged_tree=staged_tree)
+        recital = run_recital(diff, claim=args.claim, staged_tree=staged_tree,
+                              on_base_timeout=args.on_base_timeout)
     except RecitalError as e:
         # A hard failure that run_recital itself couldn't recover from — unusual, since each
         # reviewer's error is caught inside `_run_reviewer` and folded into its section.
