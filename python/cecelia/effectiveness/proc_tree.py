@@ -3,7 +3,8 @@
 `subprocess.run(timeout=)` kills the command alone: the workers and test runners it forked live on,
 holding the output pipe (on Windows `run` then waits on it) and the CPU. The Python twin of Julia's
 `_kill_tree` (`app/src/jobs.jl`); used by the recital's mutation step (`test_value`,
-`scripts/mutate_changed.py`) and the agent-eval runners' SIGTERM teardown (`exit_on_sigterm`).
+`scripts/mutate_changed.py`), its `claude -p` reviewers (`recital._default_runner`) and the
+agent-eval runners' SIGTERM teardown (`exit_on_sigterm`).
 """
 from __future__ import annotations
 
@@ -41,19 +42,20 @@ def kill_tree(p: subprocess.Popen, term_grace: float) -> None:
 
 
 def run_tree(cmd: _t.Sequence[str], *, timeout: float | None, term_grace: float = 5.0,
-             **kw) -> subprocess.CompletedProcess:
-    """`subprocess.run(cmd, capture_output=True, timeout=…)`, but a timeout (or an exception, a
-    Ctrl-C, a SIGTERM turned into one) kills the command's whole process tree. `subprocess.run`
+             input: _t.AnyStr | None = None, **kw) -> subprocess.CompletedProcess:
+    """`subprocess.run(cmd, capture_output=True, timeout=…, input=…)`, but a timeout (or an exception,
+    a Ctrl-C, a SIGTERM turned into one) kills the command's whole process tree. `subprocess.run`
     kills the command only: mutmut's workers and the test runners they fork live on, holding the
     output pipe (Windows then waits on it) and the CPU. Raises `subprocess.TimeoutExpired`."""
     if os.name == "posix":
         kw["start_new_session"] = True
     else:
         kw["creationflags"] = kw.get("creationflags", 0) | subprocess.CREATE_NEW_PROCESS_GROUP
-    kw.setdefault("stdin", subprocess.DEVNULL)   # its own session has no terminal to read
+    # its own session has no terminal to read
+    kw.setdefault("stdin", subprocess.DEVNULL if input is None else subprocess.PIPE)
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw) as p:
         try:
-            out, err = p.communicate(timeout=timeout)
+            out, err = p.communicate(input, timeout=timeout)
         except BaseException as e:
             kill_tree(p, term_grace)
             try:
