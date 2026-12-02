@@ -129,6 +129,18 @@ class RenderTest(_Fixture):
             self.assertIn("`app/src/spatial2.jl` · areas in px, not um", md)
             self.assertNotIn("Result bugs outside", self.rec.render_markdown(self.build(bugs=bugs[1:])))
 
+    def test_perf_and_hygiene_fixes_go_to_the_digest_worst_first(self):
+        fix = lambda i: {"verdict": "fix", "effect": f"{i} effect", **({"impact": i} if i else {})}  # noqa: E731
+        bugs = [{**_bug("B1"), "verify": fix("hygiene")}, {**_bug("B2"), "verify": fix("perf")},
+                {**_bug("B3"), "verify": fix("user")}, {**_bug("B4"), "verify": fix(None)},
+                {**_bug("B5", status="parked"), "verify": fix("perf")}]
+        self.assertEqual([b["id"] for b in self.rec.digest(bugs)], ["B1", "B2"])
+        self.assertEqual([self.rec.worth_fixing(b) for b in bugs], [False, False, True, True, False])
+        md = self.rec.render_markdown(self.build(bugs=bugs))
+        self.assertIn("## Digest: real, not worth a session", md)
+        self.assertLess(md.index("- B2 · perf"), md.index("- B1 · hygiene"))
+        self.assertNotIn("## Digest", self.rec.render_markdown(self.build(bugs=bugs[2:4])))
+
     def test_bugs_rules_and_spend_render(self):
         record = self.build(
             bugs=[_bug("B1"), _bug("B2", status="unjudged", why="waiting for the judge")],

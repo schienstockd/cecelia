@@ -1,0 +1,19 @@
+[Unit]
+Description=Nightly judge fix window — judge-review --auto on the newest record
+Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/ai-assist/WEEKLY_JUDGE.md
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+# The same worktree and PATH as weekly-judge.service (see its comments).
+Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
+Environment=PATH=%h/.pixi/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Syncs to origin/main, then runs the fix sessions; skips the night while another cron pass holds the lock.
+ExecStart=/bin/bash -c 'exec "$${REPO}/scripts/judge/cron_pass.sh" --fix'
+# No session starts 4h in; the last one (CI included, the longest seen ~2.5h) must finish inside this.
+TimeoutStartSec=8h
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

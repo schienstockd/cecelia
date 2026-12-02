@@ -257,6 +257,56 @@ class VerifyTest(unittest.TestCase):
 
 
 
+class ImpactTagTest(unittest.TestCase):
+    def setUp(self):
+        self.v = _load()
+        self.prompts: list[str] = []
+
+    def tagger(self, impacts, cost=0.1):
+        def fn(prompt):
+            self.prompts.append(prompt)
+            return {"items": [{"key": k, "impact": impacts.get(k, "user")}
+                              for k in re.findall(r"^BUG (\S+) ", prompt, re.M)]}, cost
+        return fn
+
+    def test_live_verdicts_without_an_impact_are_tagged_and_the_rest_left_alone(self):
+        fix = {"verdict": "fix", "effect": "slow render", "evidence": "a.py:1"}
+        bugs = [_bug("a", verify=fix), _bug("b", status="parked", verify={**fix, "verdict": "guard", "trigger": "t"}),
+                _bug("c", verify={**fix, "impact": "result"}),           # tagged already
+                _bug("d", status="gone", verify=fix),                    # not live
+                _bug("e", verify={**fix, "verdict": "dismiss"})]         # no defect to weigh
+        out, summary = self.v.tag_impacts(bugs, call=self.tagger({"a": "perf", "b": "hygiene"}))
+        self.assertEqual({b["key"]: b["verify"].get("impact") for b in out},
+                         {"a": "perf", "b": "hygiene", "c": "result", "d": None, "e": None})
+        self.assertEqual((summary["tagged"], len(self.prompts)), (2, 1))
+        self.assertIn("Live once: t", self.prompts[0])
+
+    def test_a_failed_tag_call_leaves_the_bugs_untagged_and_still_worked(self):
+        def broken(prompt):
+            raise self.v._judge.JudgeError("boom")
+        bugs = [_bug("a", verify={"verdict": "fix", "effect": "x", "evidence": "a.py:1"})]
+        out, summary = self.v.tag_impacts(bugs, call=broken)
+        self.assertEqual((out, summary["failed"]), (bugs, 1))
+        self.assertTrue(self.v._record.worth_fixing(out[0]))
+
+    def test_tagging_stops_at_its_cap(self):
+        bugs = [_bug(f"k{i}", file=f"f{i}.py", verify={"verdict": "fix", "effect": "x", "evidence": "a"})
+                for i in range(self.v.TAG_BATCH * 3)]
+        _, summary = self.v.tag_impacts(bugs, call=self.tagger({}, cost=self.v.TAG_USD), cap_usd=self.v.TAG_USD * 2)
+        self.assertEqual((len(self.prompts), summary["tagged"]), (2, self.v.TAG_BATCH * 2))
+
+    def test_verify_tags_after_its_agents_and_an_injected_agent_alone_skips_it(self):
+        agent = lambda p: ({"items": [{"key": "a", "verdict": "fix", "evidence": "a.py:1", "effect": "e"}]}, 0.5)  # noqa: E731
+        bugs = [_bug("a"), _bug("b", file="b.py", branch="feat/b",
+                                verify={"verdict": "fix", "effect": "x", "evidence": "b.py:1", "date": "d"})]
+        out, summary = self.v.verify(bugs, date="2026-12-01", sha="abc", agent=agent)
+        self.assertNotIn("impact", summary)
+        out, summary = self.v.verify(bugs, date="2026-12-01", sha="abc", agent=agent,
+                                     tagger=self.tagger({"a": "result", "b": "perf"}))
+        self.assertEqual({b["key"]: b["verify"]["impact"] for b in out}, {"a": "result", "b": "perf"})
+        self.assertEqual((summary["impact"]["tagged"], summary["usd"]), (2, 0.6))
+
+
 class MainLimitTest(unittest.TestCase):
     """`pixi run judge-verify` on the usage limit: one line with the reset time, exit 75 — no traceback."""
 

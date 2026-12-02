@@ -192,6 +192,20 @@ class MirrorTest(_IssuesFixture):
         self.assertEqual(record["bugs"][0]["issue"]["number"], 1)
         self.assertEqual(self.saved[0]["bugs"][0]["issue"], {"status": "pending"})   # intent before the create
 
+    def test_a_perf_or_hygiene_fix_is_not_filed_and_its_old_issue_closes(self):
+        tagged = lambda id_, i: _bug(id_, verify={"verdict": "fix", "date": "x", "effect": "slow", "evidence": "a.py:3", "impact": i})  # noqa: E731
+        record = self.build(bugs=[tagged("B1", "perf"), tagged("B2", "hygiene"), tagged("B3", "convention"), _fix("B4")])
+        self.assertEqual(self.mirror(record)["filed"], ["fanout-b3", "fanout-b4"])
+        # B4 re-verified as perf: its issue closes, not planned, and says where it went
+        record["bugs"][3]["verify"]["impact"] = "perf"
+        report = self.mirror(record)
+        self.assertEqual(report["closed"], ["fanout-b4"])
+        self.assertEqual(self.github.issues[2]["reason"], "not planned")
+        self.assertIn("digest", self.github.issues[2]["comments"][-1])
+        # worse again: reopened
+        record["bugs"][3]["verify"]["impact"] = "user"
+        self.assertEqual(self.mirror(record)["reopened"], ["fanout-b4"])
+
     def test_a_rerun_files_nothing_twice(self):
         record = self.build(bugs=[_fix("B1")])
         self.mirror(record)

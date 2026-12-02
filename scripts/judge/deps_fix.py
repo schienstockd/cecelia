@@ -214,6 +214,7 @@ def run(*, limit: int | None = None, dry_run: bool = False, out: _t.TextIO = sys
         sh: _t.Callable | None = None) -> int:
     """Every red bot PR not yet tried at its head (up to `limit`); the sessions run. Past `until`
     (epoch seconds) it starts no new one."""
+    _af._deadline = None if dry_run else until   # its limit waits end by `until` too
     main = main or _rv.main_checkout()
     sh, session = sh or _af.default_sh, session or _af.default_session
     colour = out.isatty()

@@ -1,0 +1,15 @@
+[Unit]
+Description=Nightly judge fix window — every night 00:45
+Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/ai-assist/WEEKLY_JUDGE.md
+
+[Timer]
+# 00:45, not midnight: the weekly judge fires Tuesday 23:59 plus up to 5 min, and must hold the cron
+# lock first (this run skips while it does; the other way round, the pass would skip a week). The
+# chart (Monday 00:30) is done by then too. The window runs to 04:45 (cron_pass.sh FIX_UNTIL_SEC), so
+# the usage window it opens resets before the morning.
+OnCalendar=*-*-* 00:45:00
+# Not Persistent: a night the machine was off is skipped, not run at boot in the owner's day.
+Unit=nightly-fix.service
+
+[Install]
+WantedBy=timers.target
