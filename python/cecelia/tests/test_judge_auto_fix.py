@@ -452,6 +452,35 @@ class FenceTest(_AutoFixture):
             os.kill(pid, 9)
             self.fail(f"claude's child {pid} outlived the timeout")
 
+    @unittest.skipUnless(os.name == "posix", "a shebang stand-in for the recital; Windows: `taskkill /T` walks the tree")
+    def test_a_timed_out_command_takes_its_children_with_it(self):
+        # `subprocess.run(timeout=)` killed the recital alone: its pytest, julia, mutmut and claude lived on
+        pid_file = self.tmp / "child.pid"
+        sleeper = f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+        fake = self.tmp / "recital"   # starts a child that keeps none of its pipes, then hangs
+        fake.write_text(f"#!{sys.executable}\nimport subprocess, sys, time\n"
+                        f"subprocess.Popen([sys.executable, '-c', {sleeper!r}], stdin=subprocess.DEVNULL,"
+                        " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\ntime.sleep(60)\n", encoding="utf-8")
+        fake.chmod(0o755)
+        t0 = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):   # as before: the caller sees the timeout
+            self.af.default_sh([str(fake)], self.tmp, input="diff", timeout=2)
+        self.assertLess(time.monotonic() - t0, 20)
+        for _ in range(50):   # the child may still be writing its pid when the kill lands
+            if pid_file.is_file() and pid_file.read_text(encoding="utf-8"):
+                break
+            time.sleep(0.1)
+        pid = int(pid_file.read_text(encoding="utf-8"))
+        for _ in range(50):   # reparented to init, which reaps it a moment after the kill
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            os.kill(pid, 9)
+            self.fail(f"the command's child {pid} outlived the timeout")
+
     def test_an_unreadable_reset_stops_after_max_limit_waits_instead_of_waiting_for_days(self):
         # a weekly limit this code can't read: an hour's wait each time, so the old loop never stopped
         limit = "You've hit your weekly limit · resets in a while"
