@@ -103,7 +103,9 @@ Spec: `spatial_proximity.json`.
 
 **The same response as lines: the wave chart.** A proximity run can measure the SIGNED distance to a
 `regionEdge` run (negative inside) instead of the nearest structure cell. `_proximity_matrix` then reports
-`signed: true`, and every cell carries its band's `lo`/`hi` and the mean `share` beside the enrichment. Chart
+`signed: true`, and every cell carries its band's `lo`/`hi` and the mean `share` beside the enrichment —
+and, when the run measured band areas, the mean `density` (`densityUnit` on the response; `nDensityImages`
+per cell, the images it averages), which the wave's *Show* offers as a third y value. Chart
 type `wave` (`buildProximityWave`, rows from `utils/proximityWave.ts`) draws that same response as one line
 per population at the band midpoints (open bands left out), the inside shaded and 0 marked; the heatmap marks
 0 with a rule between the inside and outside columns. `SummaryPanel` fetches `wave` exactly as a run-backed

@@ -22,6 +22,11 @@
    "phrase": "inside · regions.loc"
   },
   {
+   "col": "live.cell.edge_piece#gc",
+   "label": "Edge piece · gc (tracked)",
+   "phrase": "edge piece · gc (tracked)"
+  },
+  {
    "col": "live.cell.speed",
    "label": "Speed",
    "phrase": "speed"

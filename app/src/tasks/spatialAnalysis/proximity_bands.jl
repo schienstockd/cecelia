@@ -188,3 +188,72 @@ function proximity_findings(n_structure::Integer, records::AbstractVector; edge:
         "Read those bands as descriptive, or widen the bands."; detail = join(thin, ", ")))
     findings
 end
+
+# ── Area per band: density per tissue area (Distance source "Region edge") ──────────────────────────
+#
+# A share is a closed composition — in a dense core everything else reads depleted — so an edge run also
+# reports each band's AREA and every population's DENSITY in it (cells per mm², per mm³ on a stack). The
+# area comes from the region run's saved shape (`region_edge_shape`): every grid cell falls in the band of
+# its signed distance, clipped to the image extent (the cells nearest the far side reach past it), and —
+# with a tissue outline — counted only where that outline's shape is inside, so empty slide is no area.
+# On a movie the area is summed over frames, as the cells are pooled over frames: a density is cells per
+# area per frame. docs/todo/SPATIAL_WAVES_PLAN.md → Decision 2.
+
+"""Cells per µm² → per mm² (2D), per µm³ → per mm³ (3D)."""
+_per_mm(ndim::Integer) = ndim == 3 ? 1e9 : 1e6
+
+"""
+    proximity_band_areas(region, tissue, nb, band_of) -> (areas, problem)
+
+Area (µm², µm³ on a stack) per band, `nb` bands, from `region` (`region_edge_shape` of the edge run) and
+`tissue` (the tissue outline's, or `nothing` = the whole image). `band_of(signed)` is the band index of a
+signed distance (0 = left out). `problem` is `nothing`, or why there is no area to report: a shape whose
+extent was not read from the image (`"extent"`), a tissue outline on other axes (`"axes"`) or missing a
+frame the region has (`"frames"`). A still tissue outline stands for every frame.
+"""
+function proximity_band_areas(region, tissue, nb::Integer, band_of::Function)
+    areas = zeros(Float64, nb)
+    (region.extent_from_image && (tissue === nothing || tissue.extent_from_image)) || return areas, "extent"
+    tissue === nothing || tissue.axes == region.axes || return areas, "axes"
+    nd = length(region.axes); s = region.step
+    grid = size(region.signed)[2:end]
+    # the share of each grid cell, per axis, that lies inside the image
+    frac = [Float64[clamp((region.extent[a] - (i - 1) * s) / s, 0.0, 1.0) for i in 1:grid[a]] for a in 1:nd]
+    tframe = tissue === nothing ? Dict{Int,Int}() : Dict(t => k for (k, t) in enumerate(tissue.t))
+    still = tissue !== nothing && tissue.t == [-1]
+    tgrid = tissue === nothing ? () : size(tissue.inside)[2:end]
+    # the tissue cell holding a region cell's centre, per axis
+    tidx = tissue === nothing ? nothing :
+        [Int[clamp(floor(Int, (i - 0.5) * s / tissue.step) + 1, 1, tgrid[a]) for i in 1:grid[a]] for a in 1:nd]
+    for (f, t) in enumerate(region.t)
+        tk = tissue === nothing ? 0 : still ? 1 : get(tframe, t, 0)
+        tissue !== nothing && tk == 0 && return zeros(Float64, nb), "frames"
+        for I in CartesianIndices(grid)
+            b = band_of(region.signed[f, I])
+            1 <= b <= nb || continue
+            if tissue !== nothing
+                tissue.inside[tk, ntuple(a -> tidx[a][I[a]], nd)...] || continue
+            end
+            w = prod(frac[a][I[a]] for a in 1:nd)
+            areas[b] += w * s^nd
+        end
+    end
+    areas, nothing
+end
+
+"""
+    proximity_add_density!(records, areas, ndim) -> records
+
+Adds `area` (the band's, µm² or µm³) and `density` (this population's cells in it per mm² / mm³; `nothing`
+where the band has no area) to every record, its band found by label order (`records` are population-major
+over the same bands as `areas`).
+"""
+function proximity_add_density!(records::AbstractVector, areas::AbstractVector, ndim::Integer)
+    nb = length(areas)
+    for (i, r) in enumerate(records)
+        a = areas[mod1(i, nb)]
+        r["area"] = a
+        r["density"] = a > 0 ? Int(r["n"]) / a * _per_mm(ndim) : nothing
+    end
+    records
+end

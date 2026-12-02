@@ -113,6 +113,11 @@ function _collect_proximity_stats(img::CciaImage)
                      maxInside = Float64(something(get(d, :maxInside, 0.0), 0.0)),
                      maxOutside = Float64(something(get(d, :maxOutside, 0.0), 0.0)),
                      nPlaced = get(d, :nPlaced, nothing),
+                     # density per band (edge runs): over the image's area or inside a tissue outline;
+                     # `densityUnit` nothing = no area was measured, the records carry no density
+                     densityArea = string(something(get(d, :densityArea, "image"), "image")),
+                     tissueEdge = string(something(get(d, :tissueEdge, ""), "")),
+                     densityUnit = (u = get(d, :densityUnit, nothing); u === nothing ? nothing : string(u)),
                      # per population: peak, centroid, FWHM, onset, order (`proximity_wave_stats`)
                      waves = (w = get(d, :waves, nothing); w isa AbstractVector ? w : Any[]),
                      records = recs))

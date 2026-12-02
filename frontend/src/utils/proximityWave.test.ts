@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { waveRows, insideExtent } from './proximityWave'
+import { waveRows, insideExtent, waveValues, waveValueLabel } from './proximityWave'
 import type { PlotDataResponse } from '../plots/types'
 
 // a region-edge run, bands −30…−15, −15…0, 0…15 plus an open band beyond 15 µm
@@ -24,6 +24,16 @@ describe('waveRows', () => {
   })
   it('reads the enrichment instead of the share on request', () => {
     expect(waveRows(resp(), 'log2Enrichment').map(r => r.y)).toEqual([0.5, 0.2, 2, -1])
+  })
+  it('reads the density, and offers it only when the run measured band areas', () => {
+    const r = resp()
+    expect(waveValues(r)).toEqual(['share', 'log2Enrichment'])
+    r.densityUnit = 'cells/mm²'
+    r.cells![1]!.density = 400
+    r.cells![2]!.density = 120
+    expect(waveValues(r)).toContain('density')
+    expect(waveRows(r, 'density').map(p => [p.pop, p.x, p.y])).toEqual([['T', -7.5, 120], ['B', -22.5, 400]])
+    expect(waveValueLabel('density', r)).toBe('Density (cells/mm²)')
   })
 })
 

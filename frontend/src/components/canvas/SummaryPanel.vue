@@ -17,7 +17,7 @@ import TeleportPopover from '../TeleportPopover.vue'
 import PlotChart from '../plots/PlotChart.vue'
 import { hmmFitNote } from '../../utils/hmmFitNote'
 import type { ElbowMetric } from '../../utils/hmmElbow'
-import type { WaveValue } from '../../utils/proximityWave'
+import { waveValues, type WaveValue } from '../../utils/proximityWave'
 import PlotSpinner from '../plots/PlotSpinner.vue'
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import { debouncedLatest } from '../../utils/debouncedLatest'
@@ -404,7 +404,7 @@ const edgeWeight = computed<EdgeWeight>({
 // the HMM state-count elbow: y = log-likelihood (the elbow) or BIC
 const elbowMetric = computed<ElbowMetric>({
   get: () => props.ui.elbowMetric ?? 'logLik', set: v => (props.ui.elbowMetric = v) })
-// the proximity wave line: y = share of band (the default) or log2 enrichment
+// the proximity wave line: y = share of band (the default), log2 enrichment, or density (a run with band areas)
 const waveValue = computed<WaveValue>({
   get: () => props.ui.waveValue ?? 'share', set: v => (props.ui.waveValue = v) })
 const statsSuffix = computed<string>({
@@ -1509,6 +1509,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
             <select v-model="waveValue">
               <option value="share">share of band</option>
               <option value="log2Enrichment">log2 enrichment</option>
+              <option v-if="waveValues(result).includes('density')" value="density">density per area</option>
             </select>
           </label>
           <template v-if="chartType === 'heatmap'">

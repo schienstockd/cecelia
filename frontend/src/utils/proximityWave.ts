@@ -5,9 +5,19 @@
 // row-building here; the Observable Plot marks are `buildProximityWave` in plots/plot.ts.
 import type { MatrixCell, PlotDataResponse } from '../plots/types'
 
-/** What the y axis shows: each population's share of the band's cells, or its log2 enrichment. */
-export type WaveValue = 'share' | 'log2Enrichment'
-export const WAVE_VALUE_LABEL: Record<WaveValue, string> = { share: 'Share of band', log2Enrichment: 'log2 enrichment' }
+/** What the y axis shows: each population's share of the band's cells, its log2 enrichment, or its
+ *  density — cells per area of the band (a region-edge run that measured band areas, `densityUnit`). */
+export type WaveValue = 'share' | 'log2Enrichment' | 'density'
+export const WAVE_VALUE_LABEL: Record<WaveValue, string> = {
+  share: 'Share of band', log2Enrichment: 'log2 enrichment', density: 'Density' }
+
+/** The y axis title: a density says its unit ("Density (cells/mm²)"). */
+export const waveValueLabel = (value: WaveValue, r: PlotDataResponse): string =>
+  value === 'density' && r.densityUnit ? `${WAVE_VALUE_LABEL.density} (${r.densityUnit})` : WAVE_VALUE_LABEL[value]
+
+/** The values this response can draw: density only when its run measured band areas. */
+export const waveValues = (r: PlotDataResponse | null | undefined): WaveValue[] =>
+  r?.densityUnit ? ['share', 'log2Enrichment', 'density'] : ['share', 'log2Enrichment']
 
 export interface WaveRow {
   pop: string
@@ -28,11 +38,13 @@ export function waveRows(r: PlotDataResponse, value: WaveValue): WaveRow[] {
   const rows: WaveRow[] = []
   for (const c of (r.cells ?? []) as MatrixCell[]) {
     const lo = num(c.lo), hi = num(c.hi)
-    const y = num(value === 'share' ? c.share : c.value)
+    const y = num(value === 'share' ? c.share : value === 'density' ? c.density : c.value)
     if (lo === null || hi === null || y === null) continue
     rows.push({ pop: c.y, x: (lo + hi) / 2, y, band: c.x,
-                tip: `${c.y} · ${c.x}\n${WAVE_VALUE_LABEL[value]}: ${y.toFixed(3)}` +
-                     (c.count != null ? `\ncells ${c.count}` : '') })
+                tip: `${c.y} · ${c.x}\n${waveValueLabel(value, r)}: ${value === 'density' ? y.toFixed(1) : y.toFixed(3)}` +
+                     (c.count != null ? `\ncells ${c.count}` : '') +
+                     (value === 'density' && c.nDensityImages != null && c.nImages != null && c.nDensityImages < c.nImages
+                       ? `\ndensity from ${c.nDensityImages} of ${c.nImages} images` : '') })
   }
   return rows.sort((a, b) => ((order.get(a.pop) ?? 0) - (order.get(b.pop) ?? 0)) || a.x - b.x)
 }

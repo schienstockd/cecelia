@@ -44,6 +44,29 @@
       "tip": "A Distance to region edge run; its own cells are counted too"
     },
     {
+      "key": "densityArea",
+      "label": "Density per",
+      "type": "select",
+      "default": "image",
+      "options": [
+        { "value": "image",  "label": "Area in the image" },
+        { "value": "tissue", "label": "Area inside a tissue outline" }
+      ],
+      "showIf": { "distanceSource": "regionEdge" },
+      "tip": "Area each band covers; tissue leaves out empty slide"
+    },
+    {
+      "key": "tissueEdge",
+      "required": true,
+      "requiredMessage": "Pick the tissue's region edge run",
+      "label": "Tissue outline",
+      "type": "valueNameSelection",
+      "field": "regionEdgeSuffixes",
+      "default": "tissue",
+      "showIf": { "distanceSource": "regionEdge", "densityArea": "tissue" },
+      "tip": "A Distance to region edge run of the all-cells root"
+    },
+    {
       "key": "structurePops",
       "required": true,
       "showIf": { "distanceSource": "structure" },
