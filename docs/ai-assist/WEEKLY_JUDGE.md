@@ -89,7 +89,7 @@ test whether an agent can actually use the framework.
    - a function that no longer exists is `gone`;
    - findings on one file + function are merged into one bug;
    - a `parked` bug (verify said `guard`, step 4) skips the judge and stays parked, unless a commit
-     names its key (*Landed fixes* below: the guard `--auto` added, or one that went in elsewhere) or
+     names its key (*Landed fixes* below: a guard added from `pixi run judge-review`, or one that went in elsewhere) or
      the function it sits in changed since its verify SHA (its file, when there is no function; an
      agent-run error with no file: unless a run hit it again after it was verified). A file or
      function that no longer exists then makes it `gone` for free, as for an open bug, without taking
@@ -215,7 +215,7 @@ test whether an agent can actually use the framework.
    one of:
    - `fix`: the bug is live;
    - `guard`: it can't happen today, and the agent names what would make it live. The bug becomes
-     `parked`: off the work list, listed under *Parked*; `--auto` adds the guard (*Unattended* below), and it comes
+     `parked`: off the work list, listed under *Parked*; no `--auto` session takes it, and it comes
      back to verify when a commit names it or its function changes;
    - `decide`: the fix depends on intent only you can give (two fixes with different results, or one
      that changes stated behaviour), so it goes on the owner queue with the agent's recommendation.
@@ -230,6 +230,16 @@ test whether an agent can actually use the framework.
      previous pass), is taken as `fixed` (`record.verify_verdict`), in past records too: before
      `fixed` existed, verify answered `dismiss` for a fixed bug. Read that way, the findings-flow
      chart's history moves 10 bugs from *not a bug* to *fixed*.
+
+   Every live verdict also carries an `impact`, judged by what the defect costs and not by which
+   reviewer raised it: `result` (a scientific result is wrong), `user` (a crash, a wrong display, a
+   broken workflow), `convention` (a broken convention or a copied canonical helper), `perf`, or
+   `hygiene` (nothing a user or a later change would notice). A `fix` that is `perf` or `hygiene` is
+   reported under the record's *Digest* and gets neither an issue nor an `--auto` session
+   (`record.worth_fixing`); the rest are worked worst first. A verdict from before the tag gets one
+   from a tool-less call over its stored evidence (`verify.tag_impacts`, about $0.01 a bug); until
+   then it counts as worth fixing. `pixi run python scripts/judge/verify.py --date D --tag-impacts`
+   prints the tags without writing the record.
 5. **Rules** (`rules.py`). Every fanout + convention finding from the last 30 days is mapped to the
    one CLAUDE.md `##` section it breaks, by tool-less judge calls of 150 findings each (the judge
    answers with a section's number; one call over the whole window outgrew the timeout). Git sorts
@@ -416,18 +426,25 @@ add one comment (your words, defused like a body; on a bug filed that pass, righ
 create), and `[f]` labels it `in-progress` for one pass. A bug over the pass's create cap says
 *issue not filed yet*.
 
-**Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every `fix` bug and every
-`decide` bug you answered `open` (briefed on your answer, else the recommendation), then every
-`parked` one (or the first N sessions) without you, one session per bundle, one after another (`--dry-run` prints the briefs), with a live line
+**Every night: `nightly-fix.timer`.** At 00:45 `cron_pass.sh --fix` runs `--auto` on the newest record,
+starting no session after 04:45, so the usage window it opens resets before the morning. It skips a
+night the judge pass (or a hand-started `--auto`) is running. Costs are each call's share: a resumed
+`claude -p` reports its session's running total, which earlier runs added up once per phase
+(`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
+
+**Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every `fix` bug whose
+impact is `result`, `user` or `convention` (worst first) and every `decide` bug you answered `open`
+(briefed on your answer, else the recommendation), or the first N sessions, without you; `parked` bugs
+and the *Digest* are left to you, one session per bundle, one after another (`--dry-run` prints the briefs), with a live line
 per step: spinner, elapsed time, the agent's tool calls and its latest; `pixi run agents` lists
 the agent as `auto-fix^`. On the usage limit it waits for the reset and resumes the same
-session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`) stops the run instead, and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A bug with a landed fix
+session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A bug with a landed fix
 (`fix_landed` on the record, or a commit naming its key on origin/main since) gets no session. The agent never
 holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<key>` /
 `fix-bundle-<key>`), runs it under the verify sandbox (no network, no `~/.config/gh`) with
 `acceptEdits` keeping edits in the worktree, then stages the diff, runs recital, resumes the agent
 to act on the findings and tag them, and runs recital again while that changed the diff (up to
-`RECITAL_ROUNDS`, then it goes back to you; an agent that reverts its whole fix on a finding leaves
+`RECITAL_ROUNDS`, or once the session's agent has spent `BUNDLE_USD`, then it goes back to you; an agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main
@@ -567,7 +584,7 @@ next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
 | `pixi run judge-plans` | The plan post-mortem: cases + `M` proposals, printed (makes judge calls for unjudged plan edits) |
 | `pixi run judge-run-reviews` | The run reviews a pass would log and the agent causes per guide, printed; logs nothing |
 | `pixi run judge-review` | Decide, work the open bugs (`[f] fix now` opens a briefed session), then the rule proposals (`[e] edit the rule`); `--date D` an older record, flagged superseded on every screen |
-| `pixi run judge-review --auto` | Work the `fix` bugs and the `decide` ones you answered, then the `parked` ones (add the guard), unattended, one PR per session (`--limit N`, `--dry-run`, `--detach` to run in the background, `--resume-stopped` for worktrees a run fixed but stopped before recital) |
+| `pixi run judge-review --auto` | Work the `fix` bugs worth a session (impact `result`/`user`/`convention`, worst first) and the `decide` ones you answered, unattended, one PR per session (`--limit N`, `--dry-run`, `--detach` to run in the background, `--resume-stopped` for worktrees a run fixed but stopped before recital) |
 | `pixi run judge-deps` | Work the red Dependabot / `update-deps` PRs unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-gaps` | Close the easiest few coherence gaps from `docs/architecture/gaps.md` unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-record D --mirror` | Re-render a stored record |

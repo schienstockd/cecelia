@@ -115,6 +115,10 @@ SESSION_USD = 10.0   # each phase's budget
 #: Recital rounds before a diff that keeps changing goes back to the owner. Interactive sessions
 #: re-run it when their diff changed: 2 rounds on 100 of 505 commits, 3 on 38, 4+ on 39 (2026-10-14).
 RECITAL_ROUNDS = 4
+#: What one session (a bug or a bundle) may spend in its agent before no further recital round starts:
+#: a diff still changing past it goes back to the owner, as after `RECITAL_ROUNDS`. Sessions that never
+#: settle spent $7 each on average, and 4 of them took 15% of all agent spend (2026-12-02).
+BUNDLE_USD = 10.0
 #: Days a stopped fix's worktree may sit untouched (no PR, no commit, no edit) before a run removes it
 #: (`expire_stranded`). Its diff is kept as a patch beside `auto_fix.jsonl`; the bug goes back to the
 #: `--auto` queue, unless its fix touched `PROTECTED` (it would stop there again: it stays the owner's).
@@ -339,14 +343,19 @@ MAX_WAIT = _dt.timedelta(hours=6)
 #: otherwise wait an hour, resume, hit the limit and wait again for days.
 MAX_LIMIT_WAITS = 2
 _sleep = time.sleep   # tests replace it
+#: The run's `until` (epoch seconds), set by `run` / `resume_run`: no limit wait may end past it.
+_deadline: float | None = None
 
 
-def wait_for_reset(message: str, *, out: _t.TextIO | None = None, now: _dt.datetime | None = None) -> bool:
+def wait_for_reset(message: str, *, out: _t.TextIO | None = None, now: _dt.datetime | None = None,
+                   deadline: float | None = None) -> bool:
     """Wait out the usage limit `message` names, a minute past its reset, behind a live line. False,
-    without waiting, when that is more than `MAX_WAIT` away."""
+    without waiting, when that is more than `MAX_WAIT` away, or past `deadline` (default: the run's
+    `until`): a scheduled run must not spend the owner's next usage window."""
     now = now or _dt.datetime.now().astimezone()
     lifts = reset_at(message, now) + _dt.timedelta(minutes=1)
-    if lifts - now > MAX_WAIT:
+    deadline = _deadline if deadline is None else deadline
+    if lifts - now > MAX_WAIT or (deadline is not None and lifts.timestamp() > deadline):
         return False
     with Progress(f"usage limit · resumes {lifts:%H:%M}", out=out):
         _sleep(max(0.0, (lifts - now).total_seconds()))
@@ -478,9 +487,9 @@ def default_session(prompt: str, cwd: pathlib.Path, schema: dict, *, resume: str
     is more than `MAX_WAIT` away, or the limit cut it off again after `MAX_LIMIT_WAITS` waits."""
     spent, waits = 0.0, 0
     while True:
-        answer, cost, sid, failed, limited = _one_session(prompt, cwd, schema, resume=resume, main=main, label=label,
-                                                          out=out, budget_usd=budget_usd, timeout=timeout)
-        spent += cost
+        answer, total, sid, failed, limited = _one_session(prompt, cwd, schema, resume=resume, main=main, label=label,
+                                                           out=out, budget_usd=budget_usd, timeout=timeout)
+        spent += _new_cost(sid or resume, total)
         if not limited:
             return answer, spent, sid, failed
         if waits >= MAX_LIMIT_WAITS or not wait_for_reset(limited, out=out):
@@ -488,6 +497,21 @@ def default_session(prompt: str, cwd: pathlib.Path, schema: dict, *, resume: str
         waits += 1
         if sid or resume:   # else it was cut off before it began: the same prompt again
             prompt, resume = RESUME_PROMPT, sid or resume
+
+
+#: Session id → the cost the CLI last reported for it. A resumed `claude -p` reports the session's
+#: running total (`total_cost_usd`), not the call's; `_new_cost` turns it into the call's share, so the
+#: phases of one session, added up by the caller, count each dollar once.
+_session_totals: dict[str, float] = {}
+
+
+def _new_cost(sid: str | None, total: float) -> float:
+    """What this call added to session `sid`'s running total `total`."""
+    if not sid:
+        return total
+    before = _session_totals.get(sid, 0.0)
+    _session_totals[sid] = max(before, total)
+    return max(0.0, total - before)
 
 
 def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, timeout):
@@ -1100,6 +1124,9 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
         tags: dict[str, str] = {}   # slug → its tag
         for n in range(1, RECITAL_ROUNDS + 1):
             round_ = "" if n == 1 else f" · round {n}"
+            if n > 1 and spent >= BUNDLE_USD:
+                return stop(f"its diff still changed after recital round {n - 1}, and the session has spent "
+                            f"${spent:.2f} (cap ${BUNDLE_USD:.0f})")
             waits = 0
             while True:
                 with Progress("recital" + round_, out=out) as step:
@@ -1362,6 +1389,8 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
     caller with a hard stop (the weekly unit's timeout) passes one that leaves a session's length.
     `tracker` (not on a dry run) gets the run's progress for the consoles (`auto_run`); this writes its
     start and its normal ends, the caller the ones that raise."""
+    global _deadline
+    _deadline = None if dry_run else until
     main = main or _rv.main_checkout()
     if not dry_run:   # first: an expired bug is back in the queue this run
         expire_stranded(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log)
@@ -1451,6 +1480,8 @@ def resume_run(record: dict, *, limit: int | None = None, dry_run: bool = False,
                tracker: "auto_run.Tracker | None" = None, **kw) -> int:
     """`--auto --resume-stopped`: every `resumable` bundle (up to `limit`), the smallest change first, so
     `--limit 1` is the cheap trial. Returns the bundles it ran sessions for; `until` and `tracker` as `run`."""
+    global _deadline
+    _deadline = None if dry_run else until
     main = main or _rv.main_checkout()
     sh = kw.get("sh") or default_sh
     found = resumable(record, main, auto_log)

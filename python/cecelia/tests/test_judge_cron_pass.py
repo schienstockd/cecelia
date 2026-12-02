@@ -127,7 +127,7 @@ class CronPassTest(unittest.TestCase):
         self.assertTrue(list((self.tmp / "cron").glob("auto-*.log")))
 
     def test_a_failed_or_limited_auto_fix_never_fails_the_pass(self):
-        for plan, said in (("0,1", "exited 1"), ("0,75", "the rest wait for next week")):
+        for plan, said in (("0,1", "exited 1"), ("0,75", "the rest wait for the next run")):
             with self.subTest(plan=plan):
                 (self.tmp / "calls").unlink(missing_ok=True)
                 proc = self.run_wrapper(plan)
@@ -178,12 +178,28 @@ class CronPassTest(unittest.TestCase):
         self.assertEqual(self.run_wrapper("1", JUDGE_DEPS_FIX="1").returncode, 1)
         self.assertEqual(len(self.lines("calls")), 1)
 
+    def test_the_nightly_fix_syncs_then_works_the_fix_bugs_only_with_a_4h_deadline(self):
+        proc = self.run_wrapper("0", "--fix")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        calls = self.lines("calls")
+        self.assertEqual(len(calls), 1, calls)   # no judge-weekly, no deps or gaps
+        self.assertTrue(calls[0].startswith(" run judge-review --auto --until "), calls)
+        until = int(calls[0].split()[-1])
+        self.assertTrue(abs(until - (int(__import__("time").time()) + 4 * 3600)) < 120, until)
+        self.assertIn("reset --quiet --hard origin/main", self.lines("git"))
+        self.assertTrue(list((self.tmp / "cron").glob("auto-*.log")))
+        self.assertTrue(list((self.tmp / "cron").glob("fix-*.log")))
+
+    def test_a_limited_or_failed_nightly_fix_still_exits_clean(self):
+        for plan in ("75", "1"):
+            self.assertEqual(self.run_wrapper(plan, "--fix").returncode, 0, plan)
+
     def test_chart_and_sync_skip_while_a_pass_holds_the_lock(self):
         import fcntl   # POSIX only; the class runs on Linux alone
         (self.tmp / "cron").mkdir()
         with open(self.tmp / "cron" / ".lock", "wb") as held:
             fcntl.flock(held, fcntl.LOCK_EX)   # a pass's lock: flock(1) locks the same way
-            for mode in ("--chart", "--sync"):
+            for mode in ("--chart", "--sync", "--fix"):
                 self.assertEqual(self.run_wrapper("0", mode).returncode, 0)
         self.assertEqual((self.lines("git"), self.lines("calls")), ([], []))
 

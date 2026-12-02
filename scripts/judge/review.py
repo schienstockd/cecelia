@@ -426,9 +426,10 @@ def auto_items(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict
     owner answered `open` (its brief carries his answer, else the recommendation), with no landed fix
     (`fix_landed`), except one an auto session already called `not_real` or `left`, found `landed`
     on main, or failed on `AUTO_ATTEMPTS` times (its card says why; the owner takes it from there).
-    Then the `parked` bugs (verify said `guard`): the session adds the guard, its commit names the
-    key, and the next pass's verify closes it. That is how parked bugs leave instead of piling up.
-    One PR each: a parked bug an auto session already opened a PR for isn't taken again."""
+    Only bugs whose verified impact earns a session (`record.worth_fixing`: a wrong result, a user-facing
+    defect, a convention break), worst first; `perf` and `hygiene` go to the report's digest. `parked`
+    (`guard`) bugs aren't taken: nothing triggers them today, and the sweep unparks one when a commit
+    touches its file."""
     reviews = list(reviews)
     record = apply_reviews(record, reviews, older)   # an answer given since the pass counts
     by_id = {b["id"]: b for b in record.get("bugs", [])}
@@ -444,11 +445,10 @@ def auto_items(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict
                 and last.get("outcome") not in done
                 and not (last.get("outcome") == "failed" and last.get("attempt", 1) >= AUTO_ATTEMPTS))
     work = [it for it in pending(record, reviews, older)
-            if it["kind"] == "work" and answered_work(by_id[it["ref"]]) and eligible(it["ref"])]
-    parked = [{"kind": "work", "ref": b["id"]} for b in record.get("bugs", [])
-              if b.get("status") == "parked" and (b.get("verify") or {}).get("verdict") == "guard"
-              and eligible(b["id"], ("not_real", "left", "landed", "fixed"))]
-    return bundles(record, work + parked)
+            if it["kind"] == "work" and answered_work(by_id[it["ref"]]) and eligible(it["ref"])
+            and (_record.worth_fixing(by_id[it["ref"]]) or by_id[it["ref"]].get("owner_decision") == "open")]
+    work.sort(key=lambda it: _record.impact_rank(by_id[it["ref"]]))   # stable: queue order within a tier
+    return bundles(record, work)
 
 
 def rule_answers(records: _t.Iterable[dict], reviews: _t.Iterable[dict]) -> dict[str, str]:

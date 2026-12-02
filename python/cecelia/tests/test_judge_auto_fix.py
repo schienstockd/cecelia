@@ -165,19 +165,27 @@ class ItemsTest(_AutoFixture):
         self.assertEqual(len(self.rv.auto_items(self.record, [], tried={})), 1)
 
 
-    def test_parked_bugs_come_after_the_fix_bugs_and_get_one_pr_each(self):
+    def test_parked_bugs_get_no_session(self):
+        # nothing triggers a guard today: it waits for a commit to its file, not for an auto PR
         guard = {"verdict": "guard", "date": "2026-10-05", "trigger": "a caller passing None"}
         record = self.build(bugs=[_bug("B1", verify=FIX),
-                                  _bug("B2", status="parked", verify=guard, file="c.py", branch="feat/y"),
-                                  _bug("B3", status="parked", verify={**guard, "verdict": "fix"}, file="d.py",
-                                       branch="feat/z")])
-        self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [])], ["B1", "B2"])
-        for done in ("fixed", "not_real", "left", "landed"):   # a PR already opened for it: not again
-            self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [], tried={"fanout-b2": {"outcome": done}})],
-                             ["B1"], done)
-        landed = {**record, "bugs": [record["bugs"][0], {**record["bugs"][1], "fix_landed": [{"commit": "e44eada5"}]},
-                                     record["bugs"][2]]}
-        self.assertEqual([it["ref"] for it in self.rv.auto_items(landed, [])], ["B1"])
+                                  _bug("B2", status="parked", verify=guard, file="c.py", branch="feat/y")])
+        self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [])], ["B1"])
+
+    def test_only_impacts_worth_a_session_are_taken_worst_first(self):
+        tag = lambda i: {**FIX, "impact": i}   # noqa: E731
+        record = self.build(bugs=[_bug("B1", verify=tag("convention"), file="a.py", branch="feat/a"),
+                                  _bug("B2", verify=tag("perf"), file="b.py", branch="feat/b"),
+                                  _bug("B3", verify=tag("hygiene"), file="c.py", branch="feat/c"),
+                                  _bug("B4", verify=FIX, file="d.py", branch="feat/d"),   # from before the tag
+                                  _bug("B5", verify=tag("result"), file="e.py", branch="feat/e"),
+                                  _bug("B6", verify=tag("user"), file="f.py", branch="feat/f")])
+        self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [])], ["B5", "B6", "B1", "B4"])
+
+    def test_a_perf_decide_the_owner_kept_open_is_still_taken(self):
+        decide = {"verdict": "decide", "date": "2026-10-05", "effect": "slow", "impact": "perf", "question": "q?"}
+        record = self.build(bugs=[_bug("B1", verify=decide, owner_decision="open")])
+        self.assertEqual([it["ref"] for it in self.rv.auto_items(record, [])], ["B1"])
 
     def test_a_guard_brief_asks_for_the_guard_not_the_feature(self):
         guard = {"verdict": "guard", "date": "2026-10-05", "trigger": "a caller passing None"}
@@ -364,7 +372,8 @@ class FenceTest(_AutoFixture):
         limit = "You've hit your session limit · resets 2:20pm (Australia/Sydney)"
         runs = iter([[{"type": "system", "session_id": "s1"},
                       {"type": "result", "is_error": True, "result": limit, "session_id": "s1", "total_cost_usd": 1.0}],
-                     [{"type": "result", "structured_output": {"tags": []}, "session_id": "s1", "total_cost_usd": 0.5}]])
+                     # resumed, the CLI reports the session's running total, not the call's
+                     [{"type": "result", "structured_output": {"tags": []}, "session_id": "s1", "total_cost_usd": 1.5}]])
         seen = []
 
         class Popen:
@@ -447,6 +456,25 @@ class FenceTest(_AutoFixture):
         self.assertEqual(len(slept), 1)
         self.assertAlmostEqual(slept[0], 31 * 60, delta=5)   # a minute past the stream's reset, not the 1h fallback
         self.assertIn("--resume", seen[1])
+
+    def test_a_resumed_sessions_running_total_counts_each_dollar_once(self):
+        self.af._session_totals.clear()
+        self.assertEqual([round(self.af._new_cost("s", t), 2) for t in (6.72, 9.95, 11.02)], [6.72, 3.23, 1.07])
+        self.assertAlmostEqual(sum(self.af._new_cost(sid, t) for sid, t in (("a", 2.0), ("b", 1.0), ("a", 2.5))), 3.5)
+        self.assertEqual(self.af._new_cost(None, 0.4), 0.4)   # no id: nothing to subtract from
+
+    def test_no_limit_wait_runs_past_the_runs_deadline(self):
+        import datetime as dt
+        zone = __import__("zoneinfo").ZoneInfo("Australia/Sydney")
+        now = dt.datetime(2026, 12, 2, 4, 0, tzinfo=zone)
+        slept = []
+        with mock.patch.object(self.af, "_sleep", slept.append), mock.patch("sys.stdout", io.StringIO()):
+            msg = "limit · resets 5:10am (Australia/Sydney)"
+            self.assertFalse(self.af.wait_for_reset(msg, now=now, deadline=(now + dt.timedelta(minutes=45)).timestamp()))
+            self.assertTrue(self.af.wait_for_reset(msg, now=now, deadline=(now + dt.timedelta(hours=2)).timestamp()))
+            with mock.patch.object(self.af, "_deadline", (now + dt.timedelta(minutes=45)).timestamp()):
+                self.assertFalse(self.af.wait_for_reset(msg, now=now))   # the run's `until` by default
+        self.assertEqual(slept, [71 * 60])
 
     def test_waiting_out_the_limit(self):
         import datetime as dt
@@ -631,6 +659,15 @@ class WorkTest(_AutoFixture):
         self.assertFalse(any(c[:2] == ["git", "commit"] for c in self.calls))
         self.assertIn(f"its diff still changed after {rounds} recital rounds", out)
         self.assertIn("back in your judge-review queue", out)
+        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
+
+    def test_a_session_past_its_dollar_cap_starts_no_further_recital_round(self):
+        # each call costs 1.5: the fix and round 1's tagging reach the 3.0 cap
+        with mock.patch.object(self.af, "BUNDLE_USD", 3.0):
+            _, out = self.work(_answer(), *[{"tags": []}] * 3, diff=[f"d{i}" for i in range(6)])
+        self.assertFalse(any(c[:2] == ["git", "commit"] for c in self.calls))
+        self.assertEqual(len([c for c in self.calls if c[:3] == ["pixi", "run", "recital"]]), 1)
+        self.assertIn("its diff still changed after recital round 1, and the session has spent $3.00 (cap $3)", out)
         shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
     def limited(self, *answers):
