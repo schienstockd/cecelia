@@ -110,3 +110,12 @@ describe('isMultiphoton', () => {
     expect(isMultiphoton(null)).toBe(false)
   })
 })
+
+describe('lightPathStages — a Z kept in its own unit', () => {
+  it('labels depth and Z step with the Z unit, the pixel with the shared one', () => {
+    const img: LightPathImage = { ...real, physicalSizeZ: 3000, extraMeta: { PhysicalSizeZUnit: 'nm' } }
+    expect(texts(img, 'stack')[0]).toBe('31 planes × 3000 nm')
+    expect(stage(img, 'sample').items[0].text).toBe('90000 nm deep · 31 planes')
+    expect(stage(img, 'scanner').items).toContainEqual({ text: 'pixel 0.331 µm', source: 'ome' })
+  })
+})

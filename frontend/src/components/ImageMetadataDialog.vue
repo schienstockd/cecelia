@@ -30,7 +30,7 @@ import { useLogStore } from '../stores/log'
 import { formatBytes } from '../utils/storage'
 import { storeFormatFacts, storeFormatTitle, storeLevelRows,
          type StoreEncoding } from '../utils/storeFormat'
-import { formatPhysicalSize, formatTimeIncrement } from '../utils/physicalSize'
+import { axisOwnUnit, formatPhysicalSize, formatTimeIncrement } from '../utils/physicalSize'
 import { buildLineageForest, flattenLineage } from '../utils/versionLineage'
 import { cropSourceLine } from '../utils/cropSource'
 import { useTaskDefsStore } from '../stores/taskDefs'
@@ -94,7 +94,7 @@ const physical = computed(() => {
     x: formatPhysicalSize(i.physicalSizeX, u),
     y: formatPhysicalSize(i.physicalSizeY, u),
     // a per-axis Z unit (extraMeta.PhysicalSizeZUnit) wins, as in tissueExtent / the backend
-    z: formatPhysicalSize(i.physicalSizeZ, typeof i.extraMeta?.PhysicalSizeZUnit === 'string' ? i.extraMeta.PhysicalSizeZUnit : u),
+    z: formatPhysicalSize(i.physicalSizeZ, axisOwnUnit(i, 'Z') ?? u),
   }
 })
 

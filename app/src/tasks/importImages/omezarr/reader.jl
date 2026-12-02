@@ -66,9 +66,7 @@ function read_ome_metadata(zarr_path::String)::Dict{String,Any}
         (isnothing(multiscales) || isempty(multiscales)) && return result
         ms = first(multiscales)
 
-        ax_list    = get(ms, :axes, [])
-        axes       = [lowercase(string(get(ax, :name, ""))) for ax in ax_list]
-        ax_units   = [haskey(ax, :unit) ? string(ax[:unit]) : nothing for ax in ax_list]
+        axes, ax_units, scale = _ngff_axes_scale(ms)
         datasets   = get(ms, :datasets, [])
         level_path = isempty(datasets) ? "0" : string(get(first(datasets), :path, "0"))
         # `.zattrs` is the file's author's text: a dataset path must stay inside the store (audit F15)
@@ -102,14 +100,9 @@ function read_ome_metadata(zarr_path::String)::Dict{String,Any}
 
         # physical pixel sizes from the level-0 `scale` coordinate transform (OME-NGFF).
         # `scale[]` aligns with `axes`; map by axis name. Pure-Julia (no ome_types/Python).
-        if !isempty(datasets) && !isempty(axes)
+        if !isempty(axes)
             aidx(name) = findfirst(==(name), axes)
-            scale = nothing
-            for ct in get(first(datasets), :coordinateTransformations, [])
-                string(get(ct, :type, "")) == "scale" &&
-                    (scale = collect(Float64, get(ct, :scale, [])))
-            end
-            if !isnothing(scale) && length(scale) == length(axes)
+            if !isnothing(scale)
                 xi = aidx("x"); yi = aidx("y"); zi = aidx("z"); ti = aidx("t")
                 isnothing(xi) || (result["PhysicalSizeX"] = scale[xi])
                 isnothing(yi) || (result["PhysicalSizeY"] = scale[yi])

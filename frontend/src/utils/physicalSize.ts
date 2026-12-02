@@ -87,3 +87,41 @@ export function lengthUnitUm(unit: string | null | undefined): number | null {
   if (!unit || !unit.trim()) return 1
   return UM_PER[unit.trim().toLowerCase()] ?? null
 }
+
+export type SpatialAxis = 'X' | 'Y' | 'Z'
+type WithExtraMeta = { extraMeta?: Record<string, string | number | boolean> | null }
+
+/** An axis's own length unit (`PhysicalSize{X,Y,Z}Unit` — the import keeps one when it couldn't
+ *  convert the axis into the shared `physicalSizeUnit`; the backend's `_meta_axis_length_unit`
+ *  prefers it), or null when the axis is in the shared unit. The payload carries it in `extraMeta`. */
+export function axisOwnUnit(img: WithExtraMeta | null | undefined, axis: SpatialAxis): string | null {
+  const u = img?.extraMeta?.[`PhysicalSize${axis}Unit`]
+  return typeof u === 'string' && u.trim() ? u : null
+}
+
+/** The per-axis units to send alongside a calibration edit taken from `source`: every axis value in
+ *  `fields` whose source carries its own unit sends that unit too. Sent bare, `apply_calibration_edit!`
+ *  drops the target's per-axis unit and re-reads the number in the shared unit (Å stored as µm). */
+export function axisUnitFields(source: WithExtraMeta | null | undefined,
+                               fields: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const a of ['X', 'Y', 'Z'] as const) {
+    const own = axisOwnUnit(source, a)
+    if (`PhysicalSize${a}` in fields && own) out[`PhysicalSize${a}Unit`] = own
+  }
+  return out
+}
+
+/** A target's `extraMeta` after `fields` were written to it, mirroring `apply_calibration_edit!`:
+ *  each axis value sent sets its per-axis unit when one was sent, else clears it. */
+export function extraMetaAfterEdit(extraMeta: Record<string, string | number | boolean> | null | undefined,
+                                   fields: Record<string, unknown>): Record<string, string | number | boolean> {
+  const out = { ...(extraMeta ?? {}) }
+  for (const a of ['X', 'Y', 'Z'] as const) {
+    if (!(`PhysicalSize${a}` in fields)) continue
+    const u = fields[`PhysicalSize${a}Unit`]
+    if (typeof u === 'string' && u) out[`PhysicalSize${a}Unit`] = u
+    else delete out[`PhysicalSize${a}Unit`]
+  }
+  return out
+}

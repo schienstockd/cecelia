@@ -17,7 +17,7 @@ import { staleFindings } from '../lib/staleOutputs'
 import { useStaleOutputsStore } from '../stores/staleOutputs'
 import { isExcluded, isIncluded, isImported, imageRating, IMAGE_RATINGS, type ImageRating, isBlocked, blockedReason, excludedReason, canSelectExcluded as canSelectExcludedOn } from '../utils/inclusion'
 import { timelapseDuration, sortImages } from '../utils/imageTable'
-import { shortUnit, shortTimeUnit, fmtNum } from '../utils/physicalSize'
+import { axisOwnUnit, shortUnit, shortTimeUnit, fmtNum } from '../utils/physicalSize'
 import { type SortState } from '../utils/sortRows'
 import SelectionTable, { type SelectionColumn } from './SelectionTable.vue'
 import { useCopyFlash } from '../composables/useCopyFlash'
@@ -121,7 +121,8 @@ function scaleTip(img: CciaImage): string {
   const y = img.physicalSizeY != null ? fmtNum(img.physicalSizeY) : '?'
   const bits = [`XY ${x} × ${y} ${u}/px`]
   // a per-axis Z unit (extraMeta.PhysicalSizeZUnit) wins, as in tissueExtent / the backend
-  const zu = typeof img.extraMeta?.PhysicalSizeZUnit === 'string' ? shortUnit(img.extraMeta.PhysicalSizeZUnit) : u
+  const zOwn = axisOwnUnit(img, 'Z')
+  const zu = zOwn ? shortUnit(zOwn) : u
   if (img.physicalSizeZ != null) bits.push(`Z ${fmtNum(img.physicalSizeZ)} ${zu}`)
   if (img.timeIncrement != null)
     bits.push(`${fmtNum(img.timeIncrement)} ${shortTimeUnit(img.timeIncrementUnit)} per frame`)

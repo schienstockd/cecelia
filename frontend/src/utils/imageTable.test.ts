@@ -91,6 +91,17 @@ describe('imageTableCsvRows', () => {
     expect(row).toMatchObject({ Name: 'n', attr_name: 'mouse 1', Treatment: 'X' })
     expect(Object.keys(row).some(k => k.startsWith('attr:'))).toBe(false)
   })
+
+  it('gives Z its own unit column: the shared unit, or the one Z keeps', () => {
+    const [shared, own, none] = imageTableCsvRows([
+      img({ uid: 'a', physicalSizeZ: 2, physicalSizeUnit: 'micrometer' }),
+      img({ uid: 'b', physicalSizeZ: 3000, physicalSizeUnit: 'micrometer', extraMeta: { PhysicalSizeZUnit: 'angstrom' } }),
+      img({ uid: 'c', physicalSizeUnit: 'micrometer' }),
+    ], [])
+    expect(shared['Pixel unit Z']).toBe('micrometer')
+    expect(own).toMatchObject({ 'Pixel unit': 'micrometer', 'Pixel unit Z': 'angstrom' })
+    expect(none['Pixel unit Z']).toBe('')
+  })
 })
 
 describe('matchesImageSearch', () => {

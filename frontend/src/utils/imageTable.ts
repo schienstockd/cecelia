@@ -4,7 +4,7 @@
 import type { CciaImage } from '../stores/project'
 import { attrCsvHeaders } from './attrFilter'
 import { isExcluded, isBlocked } from './inclusion'
-import { pixelSizeUm } from './physicalSize'
+import { axisOwnUnit, pixelSizeUm } from './physicalSize'
 import { sortRows, type SortDir } from './sortRows'
 import { toSeconds } from './timeAxis'      // ONE time-unit conversion, shared with the time axis
 import { filterSuggestions, type SuggestGroup } from './suggestInput'
@@ -93,6 +93,8 @@ export function imageTableCsvRows(images: CciaImage[], attrKeys: string[]): Reco
     row['Pixel size Y'] = img.physicalSizeY ?? ''
     row['Pixel size Z'] = img.physicalSizeZ ?? ''
     row['Pixel unit'] = img.physicalSizeUnit ?? ''
+    // a Z kept in its own unit (the import couldn't convert it) is not in `Pixel unit`
+    row['Pixel unit Z'] = img.physicalSizeZ == null ? '' : (axisOwnUnit(img, 'Z') ?? img.physicalSizeUnit ?? '')
     // Exported because "which of these can I actually analyse" is a question people answer in a
     // spreadsheet, and it is not derivable from the columns above without knowing the gate's rule.
     row.Blocked = isBlocked(img) ? 'yes' : 'no'

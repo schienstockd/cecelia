@@ -8,7 +8,7 @@
  */
 
 import type { CciaImage } from '../stores/project'
-import { fmtNum, shortUnit, formatTimeIncrement } from './physicalSize'
+import { axisOwnUnit, fmtNum, shortUnit, formatTimeIncrement } from './physicalSize'
 import { afSubtractedText, depthRampName, framesShortOf, pinholeText, type AcquisitionSettings } from './acquisitionSettings'
 
 /** Where a value came from — drawn as a shape AND a colour, so it reads without colour vision. */
@@ -70,6 +70,8 @@ export interface LightPathImage {
   physicalSizeX?: number | null
   physicalSizeZ?: number | null
   physicalSizeUnit?: string | null
+  /** a per-axis `PhysicalSizeZUnit` here overrides `physicalSizeUnit` for Z (`axisOwnUnit`) */
+  extraMeta?: Record<string, string | number | boolean> | null
   timeIncrement?: number | null
   timeIncrementUnit?: string | null
   cleanupFacts?: { channels?: CleanupFactsChannel[]; tissue?: CleanupFactsTissue | null } | null
@@ -161,6 +163,7 @@ function stageItems(img: LightPathImage, laserTargets: boolean): Record<string, 
   const chans = acq.channels ?? []
   const facts = img.cleanupFacts?.channels ?? []
   const unit = shortUnit(img.physicalSizeUnit) || 'µm'
+  const zUnit = shortUnit(axisOwnUnit(img, 'Z') ?? img.physicalSizeUnit) || 'µm'   // Z may keep its own
   const zStep = img.physicalSizeZ ?? null
   const sizeZ = img.sizeZ ?? 1
   const sizeT = img.sizeT ?? 1
@@ -168,7 +171,7 @@ function stageItems(img: LightPathImage, laserTargets: boolean): Record<string, 
   // settings only when the counts agree), so the user's names apply.
   const chName = (c: { order: number; name: string | null }) =>
     img.channelNames?.[c.order - 1] || c.name || `Channel ${c.order}`
-  const depthAt = (i: number) => (zStep == null ? `plane ${i + 1}` : `${n(+(i * zStep).toFixed(2))} ${unit}`)
+  const depthAt = (i: number) => (zStep == null ? `plane ${i + 1}` : `${n(+(i * zStep).toFixed(2))} ${zUnit}`)
 
   // 1 · laser — which channels each one excites
   const laser = (acq.lasers ?? []).map(l => {
@@ -273,7 +276,7 @@ function stageItems(img: LightPathImage, laserTargets: boolean): Record<string, 
 
   // 9 · stack and time
   const stack: LightPathItem[] = []
-  if (sizeZ > 1 && zStep != null) stack.push(item(`${sizeZ} planes × ${n(zStep)} ${unit}`, 'ome'))
+  if (sizeZ > 1 && zStep != null) stack.push(item(`${sizeZ} planes × ${n(zStep)} ${zUnit}`, 'ome'))
   if (sizeT > 1) {
     const every = img.timeIncrement ? formatTimeIncrement(img.timeIncrement, img.timeIncrementUnit) : null
     stack.push(item(join([`${sizeT} frames`, every && `every ${every}`]), img.timeIncrement ? 'ome' : 'missing'))

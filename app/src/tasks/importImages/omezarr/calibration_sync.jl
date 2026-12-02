@@ -126,3 +126,31 @@ function sync_zarr_calibration!(zarr_path::String, meta::AbstractDict)
         update_ome_scale!(zarr_path, axis_updates; units = unit_updates)
     isempty(xml_attrs) || update_ome_xml_pixels!(zarr_path, xml_attrs)
 end
+
+"""
+    _repair_unconverted_axes!(meta, zarr_meta, store_scales) -> Vector{String}
+
+Replace an axis value an older reader stored unconverted. Before per-axis units, a z in nm beside x/y
+in µm went into ccid.json as its raw number (2000) under the shared unit (µm), 1000× off. The fill-only
+resync keeps any stored value, and its sync would then write that value onto the store too. An axis
+counts as legacy-unconverted only when all of these hold: the store's own unit for it (`store_scales`,
+from `ngff_spatial_scales`) differs from the shared unit, so `zarr_meta` holds a converted value; the
+meta has no per-axis unit; its shared unit is the one `zarr_meta` converted into; and its value is
+still the store's raw number. A human edit or the import's Z fix is synced into the store with the
+shared unit, so neither matches. Returns the repaired axes.
+"""
+function _repair_unconverted_axes!(meta::AbstractDict, zarr_meta::AbstractDict, store_scales::AbstractDict)
+    repaired = String[]
+    shared = get(zarr_meta, "PhysicalSizeUnit", nothing)
+    (shared isa AbstractString && get(meta, "PhysicalSizeUnit", nothing) == shared) || return repaired
+    for (A, (raw, unit)) in store_scales
+        key = "PhysicalSize$A"
+        conv, cur = get(zarr_meta, key, nothing), get(meta, key, nothing)
+        (conv isa Real && cur isa Real && unit isa AbstractString && unit != shared) || continue
+        (haskey(zarr_meta, key * "Unit") || haskey(meta, key * "Unit")) && continue
+        (isapprox(conv, raw; rtol = 1e-9) || !isapprox(cur, raw; rtol = 1e-9)) && continue
+        meta[key] = conv
+        push!(repaired, A)
+    end
+    sort!(repaired)
+end
