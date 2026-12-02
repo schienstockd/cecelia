@@ -17,8 +17,8 @@ stack. Per-tag notes are also on the
 
 These change results when old work is re-run:
 
-- **Cell contacts (meshes)** with A and B from two segmentations: a cell lying inside a target cell is now placed on it at distance 0. It used to take the nearest outline, which could be a neighbour's. Re-run to update.
-- **Mesh contacts and aggregates on a one-plane image** whose labels carry a length-1 Z (e.g. cellpose on a z-projection) are now measured in 2D: cells under 8 px, skipped before, now get distances, contacts and aggregates. Re-run to update.
+- **Cell contacts (meshes)** across two segmentations: a cell inside a target cell now goes to that cell at distance 0, not a neighbour's nearer outline. Re-run to update.
+- **Mesh contacts and aggregates on one-plane images** with a length-1 Z are now measured in 2D: cells under 8 px, skipped before, now get results. Re-run to update.
 - **Nucleus–cell matching** keeps a nucleus when half of it lies in its cell (was IoU 0.3, which dropped nuclei of large cells). Re-run nucleus-anchored segmentation and Import labels with matching.
 - **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317).
 - **Region clustering on window graphs:** each cell now blends the windows around it, so regions no longer follow the tile grid. *Cell region → Nearest window* gives the old result.
