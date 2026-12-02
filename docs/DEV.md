@@ -285,7 +285,7 @@ parallel jobs per OS**, split by what each needs installed:
 | `julia` | pixi + Julia + depot cache | **package tests** (the long pole) |
 | `server` | pixi + Julia + Node | API tests → frontend build → **frontend tests (Vitest)** → server serves `/api/health` + the frontend → **GUI route smoke** (Linux: every page renders, no project and `testpr` open) |
 | `python` | pixi only | **Python tests** → MCP tests |
-| `gui` | Node only, **Linux only** | **GUI tests** (Chromium, the runner's Chrome) — advisory while its flake rate is measured |
+| `gui` | Node only, **Linux only** | **GUI tests** (Chromium, the runner's Chrome) — required, like the other nine |
 
 Jobs run concurrently, so wall-clock is the longest job, not the sum. It runs as a
 **matrix on Linux, Windows and macOS-arm64** (`fail-fast: false`), so a
