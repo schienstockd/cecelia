@@ -189,6 +189,21 @@ def read_imagej_metadata(im_path):
     return tif.imagej_metadata
 
 
+def tiff_xy_unitless(im_path):
+  """True when a TIFF's XY scale has no physical unit: the ResolutionUnit tag says NONE (1), and
+  neither ImageJ metadata (`unit`) nor OME-XML supplies one. Bio-Formats still turns such a file's
+  XResolution into a pixel size labelled µm (1 px/unit → 1.0 µm), so the import cannot tell that
+  number from a real calibration without asking the source. ImageJ writes NONE too but keeps its unit
+  in the description, so that case is not unitless. Raises if `im_path` isn't a readable TIFF."""
+  if str((read_imagej_metadata(im_path) or {}).get('unit', '')).strip():
+    return False
+  with tifffile.TiffFile(im_path) as tif:
+    if tif.is_ome:
+      return False
+    tag = tif.pages[0].tags.get('ResolutionUnit')
+    return tag is not None and int(tag.value) == 1
+
+
 def tiff_page_descriptions(im_path):
   """Per page of a TIFF, WITHOUT reading pixels: `{'description', 'datetime', 'shape'}` (the
   ImageDescription text, the DateTime tag, the page's array shape). For vendor metadata a TIFF keeps

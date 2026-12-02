@@ -61,45 +61,7 @@ _hmm_pop_value_names(pops, default_vn::AbstractString) =
 # Coerce the pops param (array from the multi-select; tolerate a bare string) and drop placeholders.
 _hmm_pops(params)::Vector{String} = _str_list(params, "pops")
 
-# ── fit record: `{props}.hmmfit.json`, keyed by colName ─────────────────────────────────────────
-# What one run was fitted on and how well it fit (docs/todo/HMM_FIT_QUALITY_PLAN.md). Written into
-# every segmentation the run decoded, like clustering's clustfeatures. `logLik` is of the
-# PREPROCESSED observations, so the preprocessing is recorded beside it: two runs compare only when
-# pops, measures, filter and normalisation match.
-hmm_fit_path(props_path::AbstractString) = props_sidecar_path(props_path, "hmmfit")
-
-"""
-    prune_stale_hmmfit!(props_path; on_log) -> Vector{String}
-
-Drop the fit records (`{props}.hmmfit.json`) whose `live.cell.hmm.state.<colName>` column is no
-longer on `props_path`, returning the dropped keys. Every path that drops HMM state columns calls it:
-re-measure, re-track, track correction, track-set delete (all but the first drop every `live.cell.*`
-via `is_stale_track_measure`). A record left behind would be read as the fit of any later column of that name some other
-route brings back — `_hmm_profile_fit` and `_hmm_fit_summary` don't check the column.
-"""
-function prune_stale_hmmfit!(props_path::AbstractString; on_log = _ -> nothing)::Vector{String}
-    sidecar = hmm_fit_path(props_path)
-    raw = read_props_sidecar(sidecar)
-    (isempty(raw) || !isfile(props_path)) && return String[]
-    cols  = Set(col_names(label_props(props_path); data_type = :obs))
-    stale = sort!([k for k in keys(raw) if !((_HMM_STATE_PREFIX * k) in cols)])
-    isempty(stale) && return stale
-    on_log("[INFO] $(basename(props_path)) no longer carries HMM run(s) $(join(stale, ", ")) — " *
-           "dropping their fit records")
-    drop_props_sidecar_keys!(sidecar, raw, stale)
-    stale
-end
-
-"""
-    hmm_fit_entry(props_path, col_name) -> Union{Nothing,Dict{String,Any}}
-
-THE reader for one HMM run's fit record (`col_name` = the run's `colName`, i.e. the suffix of
-`live.cell.hmm.state.<colName>`). `nothing` for runs fitted before the record existed.
-"""
-function hmm_fit_entry(props_path::AbstractString, col_name::AbstractString)
-    e = get(read_props_sidecar(hmm_fit_path(props_path)), String(col_name), nothing)
-    e isa AbstractDict ? Dict{String,Any}(String(k) => v for (k, v) in e) : nothing
-end
+# Fit records (`{props}.hmmfit.json`): path, reader and pruning live in hmm_fit_records.jl.
 
 function _hmm_fit_record(p::HmmStatesParams, fit, part_of::Vector{String})
     Dict{String,Any}(

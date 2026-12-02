@@ -257,7 +257,7 @@ function _hmm_list(img)
     _cross_seg_runs("hmm", hits)
 end
 
-# `prune_stale_hmmfit!` lives beside `hmm_fit_path` (tasks/behaviour/hmm_states.jl).
+# `prune_stale_hmmfit!` lives beside `hmm_fit_path` (tasks/behaviour/hmm_fit_records.jl).
 
 function _hmm_delete!(img, run; on_log = _ -> nothing)
     for vn in run.value_names

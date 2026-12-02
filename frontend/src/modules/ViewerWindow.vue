@@ -36,6 +36,7 @@ import { useViewerStore } from '../stores/viewer'
 import { useLogStore } from '../stores/log'
 import { useWsStore } from '../stores/ws'
 import { useLivePreview } from '../composables/useLivePreview'
+import { useGpuLend } from '../composables/useGpuLend'
 import { useViewerPickSelection } from '../composables/useViewerPickSelection'
 import { pickLayerSelections, pickOutlineLabels } from '../utils/viewer/pickSelection'
 import { isStepMode, stepRgbFor, trackClassesUrl, type TrackClassInfo } from '../utils/viewer/trackClass'
@@ -1476,6 +1477,29 @@ const lastMissMs = ref(0)
  *  timepoint), so without saying so on screen a working playback is indistinguishable from a hang. */
 const waitingFor = ref(-1)
 const lostDevice = ref(false)
+/** The GPU lent to an offline movie render (`useGpuLend`): the renderer is destroyed — all its VRAM
+ *  freed — and `ensureRenderer` builds nothing until it comes back. Placed before every renderer path
+ *  so none can run ahead of it. */
+const { lentTo: gpuLentTo, takeBack: takeBackGpu } = useGpuLend({
+  holding: () => renderer.value !== null || tileRenderer.value !== null,
+  release: () => {
+    stopPlay()
+    pump.cancel(); zPump.cancel(); tilePump.cancel()
+    for (const ac of aborts.values()) ac.abort()
+    aborts.clear(); inflight.clear()
+    for (const ac of tileAborts.values()) ac.abort()
+    // Nulled before the device-lost promises resolve, so their handlers read this as OUR destroy.
+    renderer.value?.destroy(); renderer.value = null
+    tileRenderer.value?.destroy(); tileRenderer.value = null
+    currentRendererKind.value = null
+    shownT.value = -1
+    vlog('info', `GPU lent to a movie render: ${gpuLentTo.value ?? ''}`)
+  },
+  reclaim: () => {
+    vlog('info', 'GPU back from the movie render — reloading')
+    void reallocate()
+  },
+})
 /**
  * The error chip clears itself after 20 s while the viewer is still showing a frame — the same error is
  * already in the log rail, so a stale chip only covers the image. It STAYS while nothing is on the
@@ -5012,6 +5036,7 @@ function handleRendererError(kind: 'flat' | 'brick' | 'tile', msg: string) {
 let _rendererCreating: Promise<void> | null = null
 async function ensureRenderer() {
   if (_rendererCreating) return _rendererCreating
+  if (gpuLentTo.value !== null) return
   _rendererCreating = (async () => {
     // Snapshot the DESIRED kind at IIFE-entry time. Any watcher-triggered flip that queues while
     // we're mid-await won't retroactively change what THIS creation targets — the next
@@ -6898,7 +6923,14 @@ onUnmounted(() => {
                           @close="closeCaptureView" @reannotate="onReannotate" />
       <!-- Held after a crash — centred, needs attention. Offered rather than refused: the breadcrumb
            cannot tell a driver crash from a force-quit, so the honest statement is what it saw. -->
-      <div v-if="heldAfterCrash" class="cc-empty cc-empty-overlay cc-muted-warn">
+      <!-- GPU lent to a movie render (`useGpuLend`): the canvas is empty on purpose. -->
+      <div v-if="gpuLentTo" class="cc-empty cc-empty-overlay">
+        GPU lent to a movie render
+        <span class="cc-muted cc-fs-2xs">{{ gpuLentTo }}</span>
+        <button class="cc-btn cc-btn-ghost" @click="takeBackGpu"
+                v-tooltip.top="'Use the GPU now — the render may run out of memory'">Take back</button>
+      </div>
+      <div v-else-if="heldAfterCrash" class="cc-empty cc-empty-overlay cc-muted-warn">
         The last attempt to show this image did not finish
         <span v-if="heldProbe" class="cc-muted cc-fs-2xs">{{ heldProbe }}</span>
         <button class="cc-btn cc-btn-primary" @click="start"
@@ -7603,7 +7635,7 @@ onUnmounted(() => {
   </div>
   <!-- The console row (GUI_LAYOUT_PLAN V2): what the viewer is doing — loading, level, renderer, GPU —
        off the image. Errors that break the view stay on the image. -->
-  <VwConsoleRow :loading="error ? '' : starting ? `${starting}…`
+  <VwConsoleRow :loading="error || gpuLentTo ? '' : starting ? `${starting}…`
                   : shownT < 0 ? (nT > 1 ? `Loading timepoint ${t}…` : 'Loading image…')
                   : canvasPartial ? 'Loading bricks…' : ''"
                 :level="meta && (meta.levels?.length ?? 0) > 1 ? `L${bricksEnabled && mode === 'volume' && brickCurrentLevel !== undefined ? brickCurrentLevel : slabLevel}` : ''"

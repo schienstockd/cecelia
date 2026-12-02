@@ -229,11 +229,14 @@ def _verdict(b: dict) -> str | None:
 
 def filed(b: dict) -> bool:
     """D7: an `open` bug that needs a person: verify said fix or decide, stranded commits, a repeated
-    agent error."""
+    agent error. A `fix` whose impact is perf or hygiene isn't (`in_digest`): the report lists it."""
     if b.get("local"):   # stranded commits never pushed: nothing on GitHub to point at
         return False
-    return b["status"] == "open" and (_verdict(b) in FILED_VERDICTS or b.get("kind") == "stranded"
-                                      or bool(b.get("repeat")))
+    return b["status"] == "open" and not in_digest(b) and (
+        _verdict(b) in FILED_VERDICTS or b.get("kind") == "stranded" or bool(b.get("repeat")))
+
+
+in_digest = _record.in_digest
 
 
 def title(b: dict) -> str:
@@ -326,6 +329,9 @@ def _closing(b: dict, uids: _t.Collection[str] = ()) -> tuple[str, str] | None:
         return "not planned", safe("Parked: verify found it can't happen yet"
                                    + (f"; live once {defuse(v['trigger'], uids)}" if v.get("trigger") else "") + ".",
                                    "Parked: verify found it can't happen yet.", uids)
+    if in_digest(b):
+        return "not planned", (f"Real, but its impact is {_record.impact(b)}: listed in the weekly judge's digest, "
+                               "with no fix session. It reopens if a later verify finds it worse.")
     return None
 
 

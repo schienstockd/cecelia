@@ -346,16 +346,11 @@ export const FALLBACK_2D_WARN = {
 /**
  * The base-model-only warning, for a run that declares a second (nucleus) model.
  *
- * The worker previews only `matchAs: "base"`, so the nucleus pass and the IoU matching step
+ * The worker previews only `matchAs: "base"`, so the nucleus pass and the matching step
  * (`_match_nuc_cyto`) do not run — which means for a two-model segmentation the preview is not what the
  * run produces. That has to be SAID, since the whole point of previewing real compute is that you can
  * trust it.
- *
- * Why not just preview both and match? Measured 2026-07-31 on one 590² plane: `_compute_iou_matrix`
- * takes **1.8 s at 100×100 labels and 26.9 s at 400×400** — it is quadratic in cell count. A warm
- * preview is 0.14–0.38 s, so matching would cost 5×–100× the entire preview and get worse the more
- * cells there are. Honest and fast beats complete and unusable. (That cost is also paid per timepoint
- * by every real nuc+cyto RUN — see docs/TODO.md → `_compute_iou_matrix` is quadratic in cell count.)
+ * Why the nucleus pass is left out: docs/SEGMENTATION.md → *Base model only*.
  *
  * `removeUnmatched` changes the advice, so it changes the text: with it on, matching DELETES base labels
  * that found no nucleus, so the run genuinely finds fewer cells than the preview shows. With it off the

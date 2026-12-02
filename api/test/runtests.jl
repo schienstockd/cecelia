@@ -132,6 +132,7 @@ include(joinpath(@__DIR__, "suite", "notebooks_rw.jl"))
 include(joinpath(@__DIR__, "suite", "viewer_marks_capture.jl"))
 include(joinpath(@__DIR__, "suite", "viewer_nav.jl"))
 include(joinpath(@__DIR__, "suite", "viewer_request.jl"))
+include(joinpath(@__DIR__, "suite", "gpu_lend.jl"))
 include(joinpath(@__DIR__, "suite", "rois.jl"))
 include(joinpath(@__DIR__, "suite", "labels_by_category.jl"))
 

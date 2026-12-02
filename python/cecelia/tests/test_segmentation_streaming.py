@@ -87,8 +87,8 @@ def _run(tmp, sizes, arr_shape, cls=_StubSeg):
         'clearTouchingBorder': False, 'clearDepth': False,
         'normaliseToWhole': False,
         'models': {
-            '0': {'matchAs': 'base', 'cellChannels': [0]},
-            '1': {'matchAs': 'nuc',  'nucChannels': [1]},
+            '0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9},
+            '1': {'matchAs': 'nuc',  'nucChannels': [1], 'normalise': 99.9},
         },
     }
     seg = cls(params, du)
@@ -113,8 +113,8 @@ _CASE_2D = ((3, 1, 2, 24, 20), (3, 2, 24, 20))
 
 
 class PredictFromZarrTest(unittest.TestCase):
-    """base == nuc: the stub emits the same pattern on both channels, so nuc/base IoU matching makes
-    nuc adopt the base IDs verbatim. Golden captured from the pre-refactor whole-stack implementation
+    """base == nuc: the stub emits the same pattern on both channels, so nucleus matching (each
+    nucleus wholly inside its cell, coverage 1.0) makes nuc adopt the base IDs verbatim. Golden captured from the pre-refactor whole-stack implementation
     (verified to survive the per-frame streaming refactor AND the read-frame-once change), and
     re-captured when the seam stitch started actually joining labels across seams."""
 
@@ -349,7 +349,7 @@ class TemporalContextTest(unittest.TestCase):
             im0 = rng.integers(0, 4000, size=tuple(du.im_dim), dtype=np.uint16)
             seg = _TemporalStub({'taskDir': tmp, 'outputValueName': 'stub',
                                  'blockSize': 12, 'overlap': 4, 'normaliseToWhole': False,
-                                 'models': {'0': {'matchAs': 'base', 'cellChannels': [0]}}}, du)
+                                 'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9}}}, du)
             seg.predict_from_zarr([im0])
 
         shapes = [s for s, _, _ in seg.seen]
@@ -378,7 +378,7 @@ class TemporalContextTest(unittest.TestCase):
             du.calc_image_dimensions(self.SHAPE)
             im0 = np.random.default_rng(2).integers(0, 4000, size=tuple(du.im_dim), dtype=np.uint16)
             seg = _Recording({'taskDir': tmp, 'outputValueName': 'stub', 'normaliseToWhole': False,
-                              'models': {'0': {'matchAs': 'base', 'cellChannels': [0]}}}, du)
+                              'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9}}}, du)
             reads = []
             real = seg._extract_tile
 
@@ -406,7 +406,7 @@ class TemporalContextTest(unittest.TestCase):
             im0 = np.zeros(tuple(du.im_dim), dtype=np.uint16)
             seg = _TemporalStub({'taskDir': tmp, 'outputValueName': 'stub',
                                  'blockSize': 12, 'overlap': 4, 'normaliseToWhole': False,
-                                 'models': {'0': {'matchAs': 'base', 'cellChannels': [0]}}}, du)
+                                 'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9}}}, du)
             seg.predict_from_zarr([im0])
         full_y, full_x = self.SIZES[3], self.SIZES[4]
         for shp, _, _ in seg.seen:
@@ -453,8 +453,8 @@ class PassProvenanceTest(unittest.TestCase):
             'labelExpansion': 0, 'labelErosion': 0,
             'clearTouchingBorder': False, 'clearDepth': False,
             'normaliseToWhole': False,
-            'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'pass': 'cells'},
-                       '1': {'matchAs': 'base', 'cellChannels': [0], 'pass': 'fragments'}},
+            'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9, 'pass': 'cells'},
+                       '1': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9, 'pass': 'fragments'}},
         }
         seg = self._TwoPassSeg(params, du)
         seg.predict_from_zarr([im0])

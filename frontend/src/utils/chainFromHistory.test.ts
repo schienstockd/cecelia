@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { suggestUrl, conflictOptions, applyChoices, groupSteps, defaultKeep, groupLeftOut, uniqueChainName,
+import { suggestUrl, conflictOptions, applyChoices, groupSteps, defaultKeep, groupLeftOut, uniqueChainName, chainNameTaken,
          historyParamsCsv, historyParamsUrl, boardParamsScope,
          type HistoryConflict, type HistoryFinal } from './chainFromHistory'
 import type { ChainTemplate } from '../tasks/types'
@@ -141,5 +141,21 @@ describe('board parameter scope', () => {
     const csv = historyParamsCsv([{ ...row, relation: 'ran on' }]).split('\n')
     expect(csv[0].startsWith('step,task,output,relation,images')).toBe(true)
     expect(csv[1]).toContain('ran on')
+  })
+})
+
+describe('chainNameTaken', () => {
+  const names = ['tracking', 'seg cells']
+  it('a new chain under an existing name clashes, trimmed', () => {
+    expect(chainNameTaken('tracking', names)).toBe(true)
+    expect(chainNameTaken('  seg cells ', names)).toBe(true)
+  })
+  it('a free or empty name does not', () => {
+    expect(chainNameTaken('tracking 2', names)).toBe(false)
+    expect(chainNameTaken('   ', names)).toBe(false)
+  })
+  it('a rename keeping its own name is no clash; onto another chain is', () => {
+    expect(chainNameTaken('tracking', names, 'tracking')).toBe(false)
+    expect(chainNameTaken('seg cells', names, 'tracking')).toBe(true)
   })
 })

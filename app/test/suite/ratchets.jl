@@ -893,6 +893,16 @@ end
     end
 
     k(x) = _finite(x)
+
+    function m(df)
+        run_gate(df, (a = 1,
+            b = [2,
+                 3]);
+            gating_path = 1,
+            detail = (x = 2))
+        w = 2
+        gating_path(df) + detail(df)
+    end
     """)
     blocks = Base.invokelatest(X.local_names, code)
     is_local(name, at) = Base.invokelatest(X._is_local, blocks, name, at)
@@ -900,4 +910,9 @@ end
     @test is_local("_finite", at) && is_local("inner", at) && is_local("x", at)
     @test !is_local("y", at) && !is_local("g", at) && !is_local("h", at)   # `==` is no binding; calls are not
     @test !is_local("_finite", findfirst("_finite(x)", code).start)        # the next block calls the package one
+    # a keyword argument on a continuation line of a multi-line call is no binding: it must not hide a real
+    # call of the same name (a false negative); a binding after the call has closed still counts
+    at = findfirst("gating_path(df)", code).start
+    @test !is_local("gating_path", at) && !is_local("detail", at) && !is_local("b", at)
+    @test is_local("w", at)
 end

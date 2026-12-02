@@ -215,12 +215,14 @@ def _from_dataset_times(f):
     if 'Birth' not in names:
         return None
     births = [float(row['Birth']) / _NS_PER_S for row in ds[...]]
-    return [births[i + 1] - births[i] for i in range(len(births) - 1)], 0.0
+    return [births[i + 1] - births[i] for i in range(len(births) - 1)], 0.0, None
 
 
 def _from_timepoint_stamps(f):
     """`DataSetInfo/TimeInfo/TimePointN` — wall-clock stamps, one per timepoint (1-based), as
-    `(gaps, resolution)`: `resolution` is 1 s when no stamp carries fractional seconds."""
+    `(gaps, resolution, frames)`: `resolution` is 1 s when no stamp carries fractional seconds, and
+    `frames` the 0-based timepoint of each stamp. Gaps are PER FRAME (`per_frame_gaps`): a timepoint
+    with no stamp leaves a gap spanning two frames, which is two intervals, not a pause."""
     ti = f.get('DataSetInfo/TimeInfo')
     if ti is None:
         return None
@@ -245,8 +247,28 @@ def _from_timepoint_stamps(f):
                 continue
         else:
             return None                      # one unparseable stamp invalidates the series
-    gaps = [(stamps[i + 1] - stamps[i]).total_seconds() for i in range(len(stamps) - 1)]
-    return gaps, (1.0 if whole_seconds else 0.0)
+    frames = [i - 1 for i in idx]
+    return (per_frame_gaps(frames, [(s - stamps[0]).total_seconds() for s in stamps]),
+            1.0 if whole_seconds else 0.0, frames)
+
+
+def per_frame_gaps(frames, times):
+    """Gaps between consecutive stamped frames, each divided by the number of frames it spans: a
+    frame with no stamp is a missing STAMP, not a missing interval. The same rule as the OME `DeltaT`
+    reader (`_delta_t_fallback`, which skips a `TheT` the same way). Gap `k` runs from stamped frame
+    `frames[k]` to `frames[k + 1]` — `to_stamped_frames` maps a `gap_timing` result back."""
+    return [(times[k + 1] - times[k]) / (frames[k + 1] - frames[k]) for k in range(len(frames) - 1)]
+
+
+def to_stamped_frames(timing, frames):
+    """A `gap_timing` result over `per_frame_gaps` with its `steadyFrames` / `irregularFrames`
+    (indices into the stamped frames) mapped to the series' own 0-based frames."""
+    out = dict(timing)
+    if 'steadyFrames' in out:
+        out['steadyFrames'] = [frames[i] for i in out['steadyFrames']]
+    if 'irregularFrames' in out:
+        out['irregularFrames'] = [[frames[a], frames[b]] for a, b in out['irregularFrames']]
+    return out
 
 
 # The NOMINAL interval a vendor's software was set to, in seconds, by the group Imaris copies it into:
@@ -296,7 +318,7 @@ def time_increment(path, tol=UNIFORM_TOL):
             for name, fn in (('DataSetTimes/Time', _from_dataset_times),
                              ('DataSetInfo/TimeInfo', _from_timepoint_stamps)):
                 try:
-                    gaps, resolution = fn(f) or (None, 0.0)
+                    gaps, resolution, frames = fn(f) or (None, 0.0, None)
                 except (KeyError, TypeError, ValueError):
                     continue
                 if not gaps:
@@ -304,7 +326,9 @@ def time_increment(path, tol=UNIFORM_TOL):
                 timing = gap_timing(gaps, tol=tol, resolution=resolution)
                 if timing is None:
                     continue
-                return {'source': name, 'frames': len(gaps) + 1, **timing}
+                if frames is None:
+                    return {'source': name, 'frames': len(gaps) + 1, **timing}
+                return {'source': name, 'frames': frames[-1] + 1, **to_stamped_frames(timing, frames)}
 
             for group, key in _NOMINAL_STEPS:
                 step = _from_nominal_step(f, group, key)

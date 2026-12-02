@@ -1545,6 +1545,36 @@ end
         _, pf = Cecelia.segment_qc_findings(Dict("nuc" => 5))
         @test pf == 5
 
+        # nucleus-anchored runs: few cells getting a nucleus, nuclei as large as their cells.
+        # Bands by definition: unmatched when matched/cells < 0.5 (strict), fill when the median
+        # ratio ≥ 0.9; both need ≥ 20 cells / pairs.
+        codes(fs) = [f["code"] for f in fs]
+        nm(cells, matched, med = nothing) = Dict{String,Any}("nucMatch" => Dict{String,Any}(
+            "cells" => cells, "matched" => matched,
+            (isnothing(med) ? () : ("areaRatioMedian" => med,))...))
+        nucqc(st) = codes(Cecelia.seg_nucleus_qc_findings(Dict("base" => 1), st))
+        @test nucqc(nm(85, 2)) == ["seg.nuclei_unmatched"]
+        @test isempty(nucqc(nm(85, 74, 0.16)))
+        @test isempty(nucqc(nm(40, 20)))                       # exactly half: not "fewer than half"
+        @test nucqc(nm(40, 19)) == ["seg.nuclei_unmatched"]
+        @test nucqc(nm(20, 0)) == ["seg.nuclei_unmatched"]     # exactly the minimum cell count
+        @test isempty(nucqc(nm(19, 0)))                        # one below it
+        @test nucqc(nm(85, 80, 0.9)) == ["seg.nuclei_fill_cells"]   # exactly the band
+        @test isempty(nucqc(nm(85, 80, 0.89)))
+        @test isempty(nucqc(nm(85, 19, 0.97)) ∩ ["seg.nuclei_fill_cells"])  # too few pairs
+        # removeUnmatched leaves stored counts equal; nucMatch still sees the cells that were dropped
+        @test codes(Cecelia.seg_nucleus_qc_findings(Dict("base" => 2, "nuc" => 2), nm(85, 2))) == ["seg.nuclei_unmatched"]
+        # a payload missing a count reads it as 0: no "cells" → nothing to judge; no "matched" → none matched
+        @test isempty(codes(Cecelia.seg_nucleus_qc_findings(Dict("base" => 1), Dict{String,Any}("nucMatch" => Dict{String,Any}("matched" => 5)))))
+        @test codes(Cecelia.seg_nucleus_qc_findings(Dict("base" => 1), Dict{String,Any}("nucMatch" => Dict{String,Any}("cells" => 30)))) == ["seg.nuclei_unmatched"]
+        # no nucMatch → nothing matched, nothing to judge: a cell-only run, or Import labels with
+        # matching off, whose few nucleus labels were never matched or dropped
+        @test isempty(Cecelia.seg_nucleus_qc_findings(Dict("base" => 85, "nuc" => 2), nothing))
+        @test isempty(Cecelia.seg_nucleus_qc_findings(Dict("base" => 85), nothing))
+        # the banked runner JSON comes back through JSON3 with Symbol keys
+        js = Cecelia.JSON3.read("""{"nucMatch": {"cells": 40, "matched": 40, "areaRatioMedian": 0.95}}""")
+        @test codes(Cecelia.seg_nucleus_qc_findings(Dict("base" => 40, "nuc" => 40), js)) == ["seg.nuclei_fill_cells"]
+
         # ── seg.* shape findings (TASK_DISCOVERY_PLAN P4) on synthetic object stats ──────────────
         # `eqDiameterUm` is 101 percentiles; a linear ramp lo..hi is a uniform size distribution.
         ramp(lo, hi) = collect(range(lo, hi; length = 101))
@@ -1711,6 +1741,19 @@ end
         @test codes(fz) == ["metadata.z_spacing_unknown","metadata.pixel_size_no_unit","metadata.pixel_size_no_unit"]
         @test !("metadata.pixel_size_unknown" in codes(fz))    # a size IS recorded; only its unit is not
         @test fields(fz) == ["z","x","y"]     # no second z entry
+        # an XY scale the import found with no unit (a TIFF Bio-Formats labelled µm anyway) counts as
+        # unit-less for x and y, though the meta carries "micrometer"; unmarked, the same meta is clean
+        um = Dict{String,Any}("PhysicalSizeX"=>1.0,"PhysicalSizeY"=>1.0,"PhysicalSizeUnit"=>"micrometer")
+        @test isempty(Cecelia.metadata_qc_findings(um))
+        fa = Cecelia.metadata_qc_findings(merge(um, Dict{String,Any}(Cecelia.PIXEL_UNIT_ASSUMED_KEY => true)))
+        @test codes(fa) == ["metadata.pixel_size_no_unit", "metadata.pixel_size_no_unit"] && fields(fa) == ["x","y"]
+        # a calibration edit clears the mark; an edit of something else leaves it
+        m = merge(um, Dict{String,Any}(Cecelia.PIXEL_UNIT_ASSUMED_KEY => true))
+        Cecelia.apply_calibration_edit!(m, Dict{String,Any}("TimeIncrement" => 5.0))
+        @test haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
+        Cecelia.apply_calibration_edit!(m, Dict{String,Any}("PhysicalSizeX" => 0.645, "PhysicalSizeY" => 0.645))
+        @test !haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
+        @test !("metadata.pixel_size_no_unit" in codes(Cecelia.metadata_qc_findings(m)))
 
         # severity symbols: shape-distinct (✅/⚠️/❌), NOT same-shape circles; unknown → ""
         @test Cecelia.severity_symbol("ok")   == "✅"

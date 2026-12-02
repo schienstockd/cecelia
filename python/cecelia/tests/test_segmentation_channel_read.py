@@ -71,7 +71,7 @@ class FrameChannelReadTest(unittest.TestCase):
 
     def test_tile_carries_only_the_declared_channel_and_it_is_the_right_one(self):
         with tempfile.TemporaryDirectory() as tmp:
-            seg = _run(_Declaring, {'0': {'matchAs': 'base', 'cellChannels': [2]}}, tmp)
+            seg = _run(_Declaring, {'0': {'matchAs': 'base', 'cellChannels': [2], 'normalise': 99.9}}, tmp)
         self.assertTrue(seg.seen)
         for n_c, ch, values in seg.seen:
             self.assertEqual(n_c, 1, 'the frame was read with every channel')
@@ -80,8 +80,8 @@ class FrameChannelReadTest(unittest.TestCase):
             self.assertEqual(values, {3})
 
     def test_two_groups_read_the_union_and_each_maps_to_its_own(self):
-        models = {'0': {'matchAs': 'base', 'cellChannels': [3]},
-                  '1': {'matchAs': 'base', 'cellChannels': [1]}}
+        models = {'0': {'matchAs': 'base', 'cellChannels': [3], 'normalise': 99.9},
+                  '1': {'matchAs': 'base', 'cellChannels': [1], 'normalise': 99.9}}
         with tempfile.TemporaryDirectory() as tmp:
             seg = _run(_Declaring, models, tmp)
         self.assertEqual({n for n, _, _ in seg.seen}, {2})
@@ -91,7 +91,7 @@ class FrameChannelReadTest(unittest.TestCase):
         """The default must not narrow: an engine that cannot say which channels it needs would
         otherwise silently lose the rest."""
         with tempfile.TemporaryDirectory() as tmp:
-            seg = _run(_Recorder, {'0': {'matchAs': 'base', 'cellChannels': [2]}}, tmp)
+            seg = _run(_Recorder, {'0': {'matchAs': 'base', 'cellChannels': [2], 'normalise': 99.9}}, tmp)
         self.assertEqual({n for n, _, _ in seg.seen}, {4})
         self.assertEqual({tuple(v) for _, _, v in seg.seen}, {(3,)})
 
@@ -99,7 +99,7 @@ class FrameChannelReadTest(unittest.TestCase):
         """A caller handing `predict_slice` its own full-channel tile (the preview) must not inherit
         a previous run's narrowing."""
         with tempfile.TemporaryDirectory() as tmp:
-            seg = _run(_Declaring, {'0': {'matchAs': 'base', 'cellChannels': [2]}}, tmp)
+            seg = _run(_Declaring, {'0': {'matchAs': 'base', 'cellChannels': [2], 'normalise': 99.9}}, tmp)
         self.assertIsNone(seg.tile_channels)
         full = np.stack([np.full((4, 4), c + 1, np.uint16) for c in range(4)])
         self.assertEqual(set(np.unique(seg.tile_channel(full, 2)).tolist()), {3})

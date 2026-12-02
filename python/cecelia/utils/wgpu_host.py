@@ -29,6 +29,48 @@ TARGET_FORMAT = "rgba8unorm-srgb"
 POINT_STRIDE, SEG_STRIDE = 7, 11
 
 
+def is_out_of_memory(err: BaseException) -> bool:
+    """Whether a wgpu error is a failed allocation. wgpu-native reports one as a validation error
+    ("Not enough memory left") rather than a typed out-of-memory error, so the text is the signal."""
+    msg = str(err).lower()
+    return "not enough memory" in msg or "out of memory" in msg
+
+
+def gpu_memory_report(run=None) -> Optional[str]:
+    """``"19.6 of 20.0 GB in use — brave 18.5 GB, python3 0.5 GB"``: what holds the GPU, from
+    ``nvidia-smi``, for an out-of-memory message. ``None`` where there is no ``nvidia-smi`` (another
+    vendor, a Mac) or it fails — the message then goes without it. ``run`` is for tests."""
+    import shutil
+    import subprocess
+    if run is None:
+        if shutil.which("nvidia-smi") is None:
+            return None
+        run = lambda args: subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                                          timeout=10, check=True).stdout
+
+    def mib(field: str) -> float:
+        return float(field.strip().split()[0])
+
+    try:
+        used, total = (mib(f) for f in run(["nvidia-smi", "--query-gpu=memory.used,memory.total",
+                                             "--format=csv,noheader"]).splitlines()[0].split(","))
+        holders = []
+        for line in run(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory",
+                         "--format=csv,noheader"]).splitlines():
+            parts = line.split(",")
+            if len(parts) < 3:
+                continue
+            # The name is a whole command line for some processes (a browser's GPU process); its
+            # program is the first word. Memory is the LAST field, whatever commas the name holds.
+            name = ",".join(parts[1:-1]).strip().split()[0].replace("\\", "/").rsplit("/", 1)[-1]
+            holders.append((mib(parts[-1]), name))
+    except Exception:
+        return None
+    holders.sort(reverse=True)
+    top = ", ".join(f"{name} {m / 1024:.1f} GB" for m, name in holders[:3] if m >= 100)
+    return f"{used / 1024:.1f} of {total / 1024:.1f} GB in use" + (f" — {top}" if top else "")
+
+
 def _native_arm_processor() -> None:
     """Make ``platform.processor()`` agree with the process on Apple Silicon, before wgpu loads.
 

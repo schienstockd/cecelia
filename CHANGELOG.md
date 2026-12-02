@@ -17,6 +17,7 @@ stack. Per-tag notes are also on the
 
 These change results when old work is re-run:
 
+- **Nucleus–cell matching** keeps a nucleus when half of it lies in its cell (was IoU 0.3, which dropped nuclei of large cells). Re-run nucleus-anchored segmentation and Import labels with matching.
 - **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317).
 - **Region clustering on window graphs:** each cell now blends the windows around it, so regions no longer follow the tile grid. *Cell region → Nearest window* gives the old result.
 - **Region clustering (Leiden)** clusters each distinct neighbourhood mix once; small neighbourhoods used to split regions into thousands. Runs over 200 regions now fail.
@@ -28,6 +29,7 @@ These change results when old work is re-run:
 - **Irregular Imaris frame interval** is taken from the steady frames (e.g. 5.26 s after a fast start); the other timepoints are flagged. Re-import to pick it up.
 - **Bayesian tracking: Processing noise** now takes effect; default 1 reproduces previous results. Images and chains that saved the old 100 now really apply it: set 1 to reproduce.
 - **Irregular OME / Immunemap frame interval** (per-plane timestamps that change partway) is taken from the steady frames too, with the other timepoints flagged. Re-import to pick it up.
+- **Cellpose / coastal passes missing a setting** (REPL, MCP, hand-written chain) now get the task default: cellpose 3D stitch 0.2 (was 0); a coastal second pass its own thresholds.
 
 ### Added
 
@@ -53,7 +55,9 @@ These change results when old work is re-run:
 
 ### Fixed
 
+- **A TIFF with no scale unit** imported silently as 1 µm/px. It now raises *Pixel size has no unit* until the size is set. Re-import to pick it up.
 - **Chain pre-flight** now warns before a run overwrites a region, cluster or HMM result of the same name, not only images and label sets.
+- **Movie renders with the viewer open** no longer run out of GPU memory: the viewer lends its GPU, then reloads. Its 3D cache size now counts the mask.
 
 ## [0.2.13] — 2026-11-17
 

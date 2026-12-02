@@ -48,7 +48,7 @@ flowchart LR
   trackOpsQueue["trackOpsQueue<br/><small>2 importers</small>"]
   viewProfiles["viewProfiles<br/><small>5 importers</small><br/><small>uses settings</small>"]
   viewer["viewer<br/><small>39 importers</small>"]
-  ws["ws<br/><small>31 importers</small><br/><small>uses log, project, projectMeta</small>"]
+  ws["ws<br/><small>32 importers</small><br/><small>uses log, project, projectMeta</small>"]
   analysisLayout --> analysisTabs
   analysisLayout --> ws
   canvasPanelExports --> ws
@@ -93,7 +93,7 @@ flowchart LR
 | `projectMeta` | 60 | modules 19, components (flat) 16, stores 10, composables 5, components/canvas 3, tasks 3, components (other) 2, app root 1, utils (flat) 1 |
 | `log` | 48 | modules 16, components (flat) 13, stores 5, app root 2, components/canvas 2, composables 2, tasks 2, utils (flat) 2, utils/viewer 2, components/plots 1, lib (flat) 1 |
 | `viewer` | 39 | modules 11, components/plots 9, composables 5, components (flat) 4, utils/viewer 3, stores 2, app root 1, components (other) 1, components/canvas 1, components/viewerWindow 1, tasks 1 |
-| `ws` | 31 | components (flat) 8, composables 7, modules 6, stores 4, tasks 2, utils (flat) 2, app root 1, lib (flat) 1 |
+| `ws` | 32 | components (flat) 8, composables 8, modules 6, stores 4, tasks 2, utils (flat) 2, app root 1, lib (flat) 1 |
 | `observer` | 25 | components (flat) 13, components (other) 4, components/canvas 2, composables 2, stores 2, app root 1, components/viewerWindow 1 |
 | `tasks` | 25 | components (flat) 8, modules 5, tasks 3, utils (flat) 3, composables 2, stores 2, app root 1, lib (flat) 1 |
 | `appControl` | 22 | components (flat) 8, stores 4, composables 3, modules 3, app root 2, components (other) 1, lib (flat) 1 |

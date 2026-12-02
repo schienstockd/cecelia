@@ -121,6 +121,16 @@ export function uniqueChainName(base: string, existing: readonly string[]): stri
   return `${base} ${i}`
 }
 
+/**
+ * Is `name` already a chain in `existing`? `current` is the chain being renamed — keeping its own name
+ * is no clash. The server refuses a clash too (`/api/chains/create` and `/api/chains/rename` answer
+ * 409); this says so before the click.
+ */
+export function chainNameTaken(name: string, existing: readonly string[], current = ''): boolean {
+  const n = name.trim()
+  return !!n && n !== current && existing.includes(n)
+}
+
 // ── Methods parameter table (`GET /api/chains/history-params`, app/src/tasks/chain/history_params.jl) ──
 
 /** One step as it ran on the selected images — only params that differ from the task's defaults. */

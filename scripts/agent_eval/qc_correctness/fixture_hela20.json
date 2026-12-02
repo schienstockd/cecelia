@@ -1,0 +1,105 @@
+{
+ "kind": "hela",
+ "images": [
+  {
+   "name": "2408",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2408.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2408.tif"
+  },
+  {
+   "name": "2409",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2409.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2409.tif"
+  },
+  {
+   "name": "2410",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2410.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2410.tif"
+  },
+  {
+   "name": "2411",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2411.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2411.tif"
+  },
+  {
+   "name": "2412",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2412.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2412.tif"
+  },
+  {
+   "name": "2413",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2413.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2413.tif"
+  },
+  {
+   "name": "2414",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2414.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2414.tif"
+  },
+  {
+   "name": "2415",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2415.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2415.tif"
+  },
+  {
+   "name": "2416",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2416.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2416.tif"
+  },
+  {
+   "name": "2417",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2417.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2417.tif"
+  },
+  {
+   "name": "2418",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2418.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2418.tif"
+  },
+  {
+   "name": "2419",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2419.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2419.tif"
+  },
+  {
+   "name": "2420",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2420.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2420.tif"
+  },
+  {
+   "name": "2421",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2421.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2421.tif"
+  },
+  {
+   "name": "2422",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2422.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2422.tif"
+  },
+  {
+   "name": "2423",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2423.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2423.tif"
+  },
+  {
+   "name": "2424",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2424.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2424.tif"
+  },
+  {
+   "name": "2425",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2425.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2425.tif"
+  },
+  {
+   "name": "2426",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2426.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2426.tif"
+  },
+  {
+   "name": "2427",
+   "tif": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/input/2427.tif",
+   "gt": "$BIABENCH/benchmark_tasks/fluo-helacytonuc-cell-segmentation/evaluation/nuclei_masks/2427.tif"
+  }
+ ]
+}

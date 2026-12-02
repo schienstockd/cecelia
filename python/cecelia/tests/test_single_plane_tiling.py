@@ -25,6 +25,7 @@ import zarr
 from cecelia.utils.dim_utils import DimUtils
 from cecelia.utils.segmentation_utils import SegmentationUtils
 from cecelia.utils.cellpose_utils import CellposeUtils
+from cecelia.tests.spec_entries import spec_entry
 
 
 def _ome_xml(size_t, size_z, size_c, size_y, size_x):
@@ -51,8 +52,8 @@ def _dim_utils(t, z, c, y, x):
     return du
 
 
-def _params(tmp, **model):
-    mp = {'matchAs': 'base', 'cellChannels': [0], 'cellDiameter': 4}
+def _params(tmp, task='cellpose', **model):
+    mp = spec_entry(task, {'matchAs': 'base', 'cellChannels': [0], 'cellDiameter': 4})
     mp.update(model)
     return {
         'taskDir': tmp, 'outputValueName': 'seg',
@@ -177,7 +178,7 @@ class CoastalSinglePlaneTest(unittest.TestCase):
         du = _dim_utils(t, 1, 1, 36, 40)
         im = np.random.default_rng(0).integers(0, 4000, size=tuple(du.im_dim), dtype=np.uint16)
         with tempfile.TemporaryDirectory() as tmp:
-            params = _params(tmp, model='/nonexistent/model.pt', stitchThreshold=stitch)
+            params = _params(tmp, 'coastal', model='/nonexistent/model.pt', stitchThreshold=stitch)
             seg = CoastalUtils(params, du)
             windows = []
 

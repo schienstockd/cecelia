@@ -82,6 +82,31 @@ def verify_verdict(verdict: str | None, b: dict) -> str | None:
     return "fixed" if verdict == "dismiss" and landed else verdict
 
 
+#: What a live bug costs a user, from verify (`impact`), worst first. Every reviewer's findings get one:
+#: a fanout miss or a convention break is judged by what it does, not by who raised it.
+IMPACTS = ("result", "user", "convention", "perf", "hygiene")
+#: The impacts worth a fix session and an issue. `perf` and `hygiene` go to the report's digest instead.
+FIX_IMPACTS = ("result", "user", "convention")
+
+
+def impact(b: dict) -> str | None:
+    """The bug's impact from its verdict; None when verify gave none (a verdict from before the tag)."""
+    v = (b.get("verify") or {}).get("impact")
+    return v if v in IMPACTS else None
+
+
+def worth_fixing(b: dict) -> bool:
+    """A bug whose impact earns a fix session and an issue. An untagged verdict counts: it predates
+    the tag, and dropping it unseen would lose a real bug; it gets one when it is next verified."""
+    return impact(b) in FIX_IMPACTS or impact(b) is None
+
+
+def impact_rank(b: dict) -> int:
+    """Sort key, worst first; an untagged bug after the tagged fixable ones."""
+    i = impact(b)
+    return IMPACTS.index(i) if i else len(FIX_IMPACTS)
+
+
 def verified_fixed(b: dict) -> bool:
     """Verify found this bug real and already fixed. Its status is `gone`, except a repeated agent
     error's (`dismissed`, to stay muted) and an older record's dismiss of a landed fix: count it fixed."""
@@ -528,6 +553,26 @@ def _render_path_misses(misses: _t.Sequence[dict]) -> list[str]:
             ""]
 
 
+def in_digest(b: dict) -> bool:
+    """A live `fix` bug verify judged not worth a session (`perf`, `hygiene`): reported in the digest, not
+    worked by `--auto` or filed. A stranded commit or a repeated agent error isn't: it isn't weighed so."""
+    return (b.get("status") == "open" and verify_verdict((b.get("verify") or {}).get("verdict"), b) == "fix"
+            and b.get("kind") != "stranded" and not b.get("repeat") and not worth_fixing(b))
+
+
+def digest(bugs: _t.Sequence[dict]) -> list[dict]:
+    """The bugs `in_digest`."""
+    return [b for b in bugs if in_digest(b)]
+
+
+def _render_digest(rows: _t.Sequence[dict]) -> list[str]:
+    return ["## Digest: real, not worth a session", "",
+            "Verify found each live, but its impact is perf or hygiene: no issue, no `--auto` session. "
+            "Fix one by hand from `pixi run judge-review` when it matters.", "",
+            *(f"- {b['id']} · {impact(b)} · `{bug_location(b)}` · {_cell(one_line((b.get('verify') or {}).get('effect', '')))}"
+              for b in sorted(rows, key=impact_rank)), ""]
+
+
 def render_markdown(record: dict) -> str:
     if record.get("kind") == "failure":
         run = record["run"]
@@ -556,6 +601,7 @@ def render_markdown(record: dict) -> str:
              if (run.get("failed") or {}).get("sweep") else []),
            *_render_bugs(record["bugs"]), "",
            *(_render_path_misses(misses) if misses else []),
+           *(_render_digest(dg) if (dg := digest(record["bugs"])) else []),
            "## Rules", "", *_render_rules(record)]
     if record.get("agent_causes"):
         out += ["", "## Agent causes per guide", "", *_render_agent_causes(record)]

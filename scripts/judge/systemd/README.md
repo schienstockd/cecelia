@@ -17,9 +17,9 @@ Then install the units:
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp scripts/judge/systemd/weekly-{judge,chart}.{service,timer} ~/.config/systemd/user/
+cp scripts/judge/systemd/{weekly-judge,weekly-chart,nightly-fix}.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now weekly-judge.timer weekly-chart.timer
+systemctl --user enable --now weekly-judge.timer weekly-chart.timer nightly-fix.timer
 loginctl enable-linger "$USER"   # fire when you're not logged in
 ```
 
@@ -45,6 +45,12 @@ Won't fire on battery (`ConditionACPower=true`), and won't fire on boot for a mi
 `weekly-chart.timer` redraws the README's chart Monday at 00:30, the night a week completes, so the
 chart isn't a week behind waiting for Tuesday's pass. It costs nothing, so it does fire on boot for a
 missed Monday (`Persistent=true`), and it skips while a judge pass holds the cron lock.
+
+`nightly-fix.timer` runs the fix sessions every night at 00:45 (`cron_pass.sh --fix`: sync, then
+`judge-review --auto` on the newest record, no session started after 04:45, and no usage-limit wait
+past that). It skips a night another cron pass holds the lock (Tuesday's judge pass among them) or a
+hand-started `--auto` is running, and doesn't fire on battery or at boot for a missed night.
+`JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service` drop-in pauses it.
 
 ## Issues are the default
 
@@ -77,7 +83,7 @@ log: `usage limit, lifts …: waiting …s, then attempt 2/3`. Details:
 `systemctl --user edit weekly-judge.timer` to override `OnCalendar=` (`systemd.time(7)`).
 
 ```bash
-systemctl --user disable --now weekly-judge.timer weekly-chart.timer
+systemctl --user disable --now weekly-judge.timer weekly-chart.timer nightly-fix.timer
 rm ~/.config/systemd/user/weekly-{judge,chart}.{service,timer}
 systemctl --user daemon-reload
 ```

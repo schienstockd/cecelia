@@ -209,18 +209,38 @@ Each top-level block of `code` (already through `strip_comments`) with the names
 an indented closure (`_finite(v) = …`), `function f(`, `local f` or assignment (`f = …`). A block runs from
 a line that starts at column 0 to the next such line. A call to one of those names inside the block is to
 the local, not to a package function of the same name: `behaviour/hmm.jl`'s `_finite` closure is not
-`plotting`'s `_finite`. Approximate the other way too: a keyword argument on a continuation line
-(`    detail = …`) reads as a binding, which can only hide a same-named call in that one block.
+`plotting`'s `_finite`. A line that starts inside an unclosed `(`/`[`/`{` is a continuation of a call or
+literal, so its `name = …` is a keyword argument or field, not a binding (counting brackets is safe here:
+`strip_comments` has already emptied strings and dropped char literals).
 """
 function local_names(code::AbstractString)
     starts = [1; [i + 1 for i in findall(==('\n'), code) if i < ncodeunits(code) && !isspace(code[i + 1])]]
     stops = [starts[2:end] .- 1; ncodeunits(code)]
     blocks = Tuple{UnitRange{Int},Set{String}}[]
     for (a, b) in zip(starts, stops)
-        names = Set{String}(something(m[1], m[2]) for m in eachmatch(_LOCAL_BINDING, SubString(code, a, b)))
+        block = SubString(code, a, b)
+        open_at = _open_brackets_at_line_starts(block)
+        names = Set{String}(something(m[1], m[2]) for m in eachmatch(_LOCAL_BINDING, block)
+                            if get(open_at, m.offset, 0) == 0)
         isempty(names) || push!(blocks, (a:b, names))
     end
     blocks
+end
+
+# Offset of each line start in `s` => how many brackets are still open there.
+function _open_brackets_at_line_starts(s::AbstractString)
+    out = Dict{Int,Int}(1 => 0)
+    depth = 0
+    for (i, c) in pairs(s)
+        if c in ('(', '[', '{')
+            depth += 1
+        elseif c in (')', ']', '}')
+            depth = max(depth - 1, 0)
+        elseif c == '\n'
+            out[nextind(s, i)] = depth
+        end
+    end
+    out
 end
 
 _is_local(blocks, name, at) = any(((r, ns),) -> at in r && name in ns, blocks)

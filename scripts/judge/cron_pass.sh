@@ -27,6 +27,12 @@
 # docs/architecture/gaps.md (one session and PR each, the same fence and deadline, `gaps-*.log`): last,
 # because a gap is never urgent. `JUDGE_GAPS_FIX=0` skips that.
 #
+# `--fix` is the nightly fix window (systemd/nightly-fix.timer): sync, then only `judge-review --auto` on
+# the newest record, starting no session FIX_UNTIL_SEC in, so the last one ends before the morning and the
+# usage window it opened has reset by then (a limit wait never runs past the deadline: `auto_fix.py`).
+# Same lock, so it skips a night a judge pass (or anything else here) is running; `--auto` itself
+# refuses while a hand-started run holds `auto_run.lock`.
+#
 # Called by systemd/weekly-judge.service — see that dir's README. Fails loudly (exit non-zero) so
 # `systemctl --user status weekly-judge.service` shows red. Design: docs/ai-assist/WEEKLY_JUDGE.md.
 
@@ -38,6 +44,7 @@ case "${1:-}" in
     --pinned) TASK_ARGS=(--ref HEAD) ;;
     --sync) MODE=sync ;;
     --chart) MODE=chart ;;
+    --fix) MODE=fix ;;
 esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,7 +59,7 @@ AFTER_RESET_SEC=300
 SLEEP="${CECELIA_JUDGE_SLEEP:-sleep}"   # tests stand `true` in
 mkdir -p "$LOG_DIR"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
-LOG_FILE="$LOG_DIR/$([ "$MODE" = chart ] && echo chart || echo judge)-$TS.log"
+case "$MODE" in chart|fix) LOG_FILE="$LOG_DIR/$MODE-$TS.log" ;; *) LOG_FILE="$LOG_DIR/judge-$TS.log" ;; esac
 AUTO_LOG_FILE="$LOG_DIR/auto-$TS.log"
 DEPS_LOG_FILE="$LOG_DIR/deps-$TS.log"
 GAPS_LOG_FILE="$LOG_DIR/gaps-$TS.log"
@@ -60,6 +67,9 @@ STARTED_S=$(date +%s)
 # The unit's TimeoutStartSec is 12h: 4h left for the last session (the longest seen so far took ~2.5h,
 # most of it waiting on its PR's CI).
 AUTO_UNTIL_SEC=$((8 * 3600))
+# The nightly window (00:45 start): no session starts after 04:45, so the last ends about 05:30.
+FIX_UNTIL_SEC=$((4 * 3600))
+[ "$MODE" = fix ] && AUTO_UNTIL_SEC=$FIX_UNTIL_SEC
 
 log() { echo "$(date -Is) $*" | tee -a "$LOG_FILE" >&2; }
 
@@ -91,7 +101,7 @@ run_unattended() {   # $1 = its off-switch var, $2 = its log file, the rest = th
         2>&1 | tee -a "$file" || rc=${PIPESTATUS[0]}
     case "$rc" in
         0) ;;
-        "$EX_TEMPFAIL") log "$label stopped on the usage limit; the rest wait for next week" ;;
+        "$EX_TEMPFAIL") log "$label stopped on the usage limit; the rest wait for the next run" ;;
         *) log "$label exited $rc (see $file); the pass itself succeeded" ;;
     esac
     return 0
@@ -118,6 +128,11 @@ main() {
     fi
     case "$MODE" in
         sync) sync_worktree; return 0 ;;
+        fix)
+            sync_worktree
+            log "nightly fix window: no new session after $(date -Is -d "@$((STARTED_S + AUTO_UNTIL_SEC))")"
+            CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
+            return 0 ;;
         chart)
             sync_worktree
             cd "$REPO_ROOT"
