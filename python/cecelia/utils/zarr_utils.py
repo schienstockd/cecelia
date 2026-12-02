@@ -676,6 +676,21 @@ def store_axes(path, ndim, fallback):
     return list(fallback)
 
 
+def label_frames(arr, order, drop_z):
+    """Read a label store frame by frame (the mesh runners). `order` is the store's axes (`store_axes`);
+    `drop_z` drops a singleton Z — the image's real Z extent decides, the rule segmentation and measuring
+    apply (`'Z' in image axes and not dim_utils.is_3D()`), so a one-plane image is 2D whether its label
+    store was written (T)ZYX or (T)YX. Returns `(axes, frame)`: the axes after dropping (T kept), and
+    `frame(t)` → that timepoint's spatial array (t ignored when the store has no T)."""
+    axes = [ax for ax in order if not (drop_z and ax == "Z")]
+
+    def frame(t):
+        idx = tuple(t if ax == "T" else 0 if (drop_z and ax == "Z") else slice(None) for ax in order)
+        return np.asarray(arr[idx])
+
+    return axes, frame
+
+
 def trim_timepoints(path, size_t):
     """Shrink a store's time axis to its first ``size_t`` timepoints, on every pyramid level, IN PLACE.
 

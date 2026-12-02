@@ -484,6 +484,137 @@ class TestMeshUtils(unittest.TestCase):
         self.assertEqual(agg[2], 0)               # 2 not close enough → not aggregated (min_cells=2)
 
 
+class TestMeshUtils2D(unittest.TestCase):
+    """2D label images: a cell's surface is its outline (mesh_utils.Outline). Expected distances come
+    from the geometry — two squares whose facing pixel edges are `g` pixels apart are `g` µm apart at
+    1 µm/px, as the 3D cubes in TestMeshUtils are."""
+
+    def _img(self):
+        v = np.zeros((6, 20), dtype=np.int32)
+        v[1:5, 0:5] = 1        # A: cols 0–4, right edge at x = 4.5
+        v[1:5, 10:15] = 2      # far: left edge at x = 9.5 → 5 px gap
+        v[1:5, 5:9] = 3        # adjacent to A (shares the x = 4.5 edge)
+        return v
+
+    def test_outline_distances(self):
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface
+        meshes = build_label_meshes(self._img(), [1, 2, 3], [1.0, 1.0])
+        self.assertEqual(sorted(meshes), [1, 2, 3])
+        d, nb = nearest_surface({1: meshes[1]}, {2: meshes[2], 3: meshes[3]})[1]
+        self.assertEqual(nb, 3)
+        self.assertAlmostEqual(d, 0.0, places=6)
+        self.assertAlmostEqual(nearest_surface({1: meshes[1]}, {2: meshes[2]})[1][0], 5.0, places=6)
+
+    def test_scale_is_per_axis(self):
+        # 0.5 µm/px along x, 3 µm/px along y: the 5 px gap runs along x → 2.5 µm
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface
+        meshes = build_label_meshes(self._img(), [1, 2], [3.0, 0.5])
+        self.assertAlmostEqual(nearest_surface({1: meshes[1]}, {2: meshes[2]})[1][0], 2.5, places=6)
+
+    def test_scale_takes_the_last_two_of_zyx(self):
+        # a 2D label set on a Z stack gets [sz, sy, sx]; z must not be read as y
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface
+        v = np.zeros((20, 6), dtype=np.int32)
+        v[0:5, 1:5] = 1
+        v[10:15, 1:5] = 2       # 5 px gap along y
+        meshes = build_label_meshes(v, [1, 2], [7.0, 2.0, 1.0])
+        self.assertAlmostEqual(nearest_surface({1: meshes[1]}, {2: meshes[2]})[1][0], 10.0, places=6)
+
+    def test_single_pixel_object_is_kept(self):
+        # a speck of one pixel has an outline; 3D keeps its 8-voxel floor
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface
+        v = np.zeros((10, 10), dtype=np.int32)
+        v[5, 2] = 1                # edge at x = 2.5
+        v[2:8, 6:9] = 2            # edge at x = 5.5 → 3 px gap
+        meshes = build_label_meshes(v, [1, 2], [1.0, 1.0])
+        self.assertIn(1, meshes)
+        self.assertAlmostEqual(nearest_surface({1: meshes[1]}, {2: meshes[2]})[1][0], 3.0, places=6)
+
+    def test_nearest_surface_not_nearest_centre(self):
+        """The case the surface route exists for: a speck beside a large nucleus' edge is nearer to
+        that nucleus' SURFACE, though a small nucleus' CENTRE is nearer than the large one's."""
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface
+        v = np.zeros((40, 60), dtype=np.int32)
+        v[0:40, 0:30] = 1          # large nucleus, edge at x = 29.5, centre x = 14.5
+        v[20, 31] = 9              # speck: 1 px from the large edge (x = 30.5 → 29.5)
+        v[19:22, 37:40] = 2        # small nucleus, edge at x = 36.5 (6 px), centre x = 38
+        meshes = build_label_meshes(v, [1, 2, 9], [1.0, 1.0])
+        d, nb = nearest_surface({9: meshes[9]}, {1: meshes[1], 2: meshes[2]})[9]
+        self.assertEqual(nb, 1)
+        self.assertAlmostEqual(d, 1.0, places=6)
+
+    def test_speck_inside_a_nucleus_is_placed_on_it(self):
+        """A speck lying INSIDE nucleus 1 (another segmentation), nearer to nucleus 2's outline than to
+        its own host's: it belongs to its host, at distance 0."""
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface_per_target
+        nuc = np.zeros((20, 40), dtype=np.int32)
+        nuc[0:20, 0:20] = 1        # host, right edge at x = 19.5
+        nuc[0:20, 21:40] = 2       # neighbour, left edge at x = 20.5
+        spc = np.zeros_like(nuc)
+        spc[10, 18:20] = 7         # inside 1, its outline ON 1's edge (x = 19.5), 1 px from 2's
+        spc[2, 5] = 8              # deep inside 1, 14 px from its edge
+        a, b = build_label_meshes(spc, [7, 8], [1.0, 1.0]), build_label_meshes(nuc, [1, 2], [1.0, 1.0])
+        out = nearest_surface_per_target(a, b, [("nuc", {1, 2}), ("n2", {2})], a_vol=spc, b_vol=nuc)
+        self.assertEqual(out["nuc"][7], (0.0, 1))
+        self.assertEqual(out["nuc"][8], (0.0, 1))
+        # a target the speck is not inside keeps its surface distance: 8's outline (x = 5.5) to 2's
+        # edge (x = 20.5)
+        self.assertEqual(out["n2"][8][1], 2)
+        self.assertAlmostEqual(out["n2"][8][0], 15.0, places=6)
+
+    def test_overlap_takes_the_larger_share(self):
+        from cecelia.utils.mesh_utils import overlap_hosts
+        b = np.zeros((4, 10), dtype=np.int32)
+        b[:, 0:5], b[:, 5:10] = 1, 2
+        a = np.zeros_like(b)
+        a[1, 3:9] = 5              # 2 px on B1, 4 px on B2
+        self.assertEqual(overlap_hosts(a, [5], b, {1, 2}), {5: 2})
+        self.assertEqual(overlap_hosts(a, [5], b, {1}), {5: 1})     # only B1 is a target
+        self.assertEqual(overlap_hosts(a, [5], b, {9}), {})
+        a[:] = 0
+        a[1, 1:7] = 5              # 4 px on B1, 2 px on B2: the lower label has the larger share
+        self.assertEqual(overlap_hosts(a, [5], b, {1, 2}), {5: 1})
+        a[:] = 0
+        a[1, 2:8] = 5              # 3 px each: a tie goes to the lower label
+        self.assertEqual(overlap_hosts(a, [5], b, {1, 2}), {5: 1})
+
+    def test_outline_extents_and_centre(self):
+        # a 4 x 5 px block at rows 1–4, cols 0–4: its outline runs along the pixel edges, so it spans
+        # 4 px x 5 px and is centred on the block's centre
+        from cecelia.utils.mesh_utils import build_label_meshes
+        m = build_label_meshes(self._img(), [1], [2.0, 1.0])[1]
+        np.testing.assert_allclose(m.extents, [8.0, 5.0])
+        np.testing.assert_allclose(m.centroid, [5.0, 2.0])
+
+    def test_overlap_skips_a_b_cell_too_small_to_mesh(self):
+        """3D: a B cell under the 8-voxel floor has no surface, so an A cell overlapping it is not
+        placed on it — it takes the nearest B that has one, as a nearby A cell would."""
+        from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface_per_target
+        b = np.zeros((6, 6, 20), dtype=np.int32)
+        b[2, 2, 2] = 3                      # one voxel: no mesh
+        b[1:5, 1:5, 10:15] = 4              # a real cell
+        a = np.zeros_like(b)
+        a[1:5, 1:5, 0:5] = 1                # overlaps 3
+        am, bm = build_label_meshes(a, [1], [1.0] * 3), build_label_meshes(b, [3, 4], [1.0] * 3)
+        self.assertNotIn(3, bm)
+        out = nearest_surface_per_target(am, bm, [("t", {3, 4})], a_vol=a, b_vol=b)["t"]
+        self.assertEqual(out[1][1], 4)
+
+    def test_aggregates_and_enclosure_on_2d(self):
+        from cecelia.utils import mesh_utils
+        meshes = mesh_utils.build_label_meshes(self._img(), [1, 2, 3], [1.0, 1.0])
+        agg = mesh_utils.mesh_aggregates(meshes, max_dist=0.5, min_cells=2)
+        self.assertEqual(agg[1], agg[3])
+        self.assertNotEqual(agg[1], 0)
+        self.assertEqual(agg[2], 0)
+        # a speck inside a ring of host pixels is fully enclosed
+        v = np.zeros((9, 9), dtype=np.int32)
+        v[1:8, 1:8] = 7
+        v[4, 4] = 1
+        enc, held = mesh_utils.enclosure_per_target(v, {1}, v, [("host", {7})])["host"]
+        self.assertAlmostEqual(enc[1], 1.0)
+
+
 class TestBlockDiagonalGraph(unittest.TestCase):
     """Per-timepoint (behaviour-region) graph: edges must never cross timepoints, even when frames
     are interleaved in row order (exercises the inverse-permutation scatter-back). Needs squidpy."""

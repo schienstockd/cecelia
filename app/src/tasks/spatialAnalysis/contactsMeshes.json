@@ -5,7 +5,8 @@
   "purpose": "Measure surface-to-surface contact between two populations",
   "useWhen": [
     "Contact judged by cell surfaces, not cell centres",
-    "Live images where cell surfaces matter"
+    "Live images where cell surfaces matter",
+    "Specks or small objects placed on the cell they sit on or beside, 2D too"
   ],
   "notWhen": [
     "Target spread over several segmentations: use Cell contacts (points)",

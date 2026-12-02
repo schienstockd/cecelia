@@ -95,3 +95,33 @@ end
     @test Cecelia._apply_declared_time_increment!(m2, dt())
     @test !haskey(m2, "TimeIncrementIrregular") && isempty(Cecelia.metadata_qc_findings(m2))
 end
+
+# KNOWN LIMIT (kept; docs/inventory/DATA_ACCESS.md): the OME DeltaT gaps are per frame, so a pause
+# spread over planes with no DeltaT is diluted. 30 frames 60 s apart, a 14 s pause between TheT 10
+# and 19 with TheT 11–18 missing: 554/9 s per frame, +2.6%, within tol — read as uniform. The same
+# pause with every plane stamped is flagged.
+@testset "OME DeltaT: KNOWN LIMIT — a pause spread over unstamped planes is not flagged" begin
+    function store(dir, theTs, secs)
+        mkpath(joinpath(dir, "0", "0"))
+        axes = [Dict("name" => "t", "type" => "time"), Dict("name" => "y", "type" => "space", "unit" => "micrometer"),
+                Dict("name" => "x", "type" => "space", "unit" => "micrometer")]
+        write(joinpath(dir, "0", ".zattrs"), Cecelia.JSON3.write(Dict("multiscales" => [Dict("axes" => axes,
+            "datasets" => [Dict("path" => "0", "coordinateTransformations" =>
+                [Dict("type" => "scale", "scale" => [1.0, 0.5, 0.5])])])])))
+        write(joinpath(dir, "0", "0", ".zarray"), Cecelia.JSON3.write(Dict("shape" => [30, 8, 8])))
+        mkpath(joinpath(dir, "OME"))
+        planes = join(("<Plane TheZ=\"0\" TheT=\"$t\" DeltaT=\"$s\" DeltaTUnit=\"s\"/>" for (t, s) in zip(theTs, secs)))
+        write(joinpath(dir, "OME", "METADATA.ome.xml"), "<OME><Image><Pixels>$planes</Pixels></Image></OME>")
+        joinpath(dir, "0")
+    end
+    sec(t) = 60.0t + (t >= 19 ? 14.0 : 0.0)
+    mktempdir() do d
+        theTs = [0:10; 19:29]
+        m = Cecelia.read_ome_metadata(store(d, theTs, sec.(theTs)))
+        @test m["TimeIncrement"] == 60.0 && !haskey(m, "TimeIncrementIrregular")
+    end
+    mktempdir() do d
+        m = Cecelia.read_ome_metadata(store(d, 0:29, sec.(0:29)))
+        @test m["TimeIncrement"] == 60.0 && m["TimeIncrementIrregular"]["frames"] == [[18, 19]]
+    end
+end

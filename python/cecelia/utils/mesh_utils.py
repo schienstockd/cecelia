@@ -4,31 +4,61 @@ to the fast points (centroid) route — mostly used for live images where cell s
 (docs/todo/SPATIAL_REGIONS_PLAN.md, Decision 11). Meshes are built ON THE FLY from label submasks
 (marching cubes) — never persisted (the legacy saveMeshes was dropped). trimesh is a bundled dep
 (THIRD_PARTY.md); this mirrors the mesh building already in measure_utils._extended_3d_measures.
+
+On a 2D label image a cell's surface is its OUTLINE (`Outline`): the surface search below only ever
+reads a mesh's `vertices` (plus `centroid` / `extents` for the pre-filter), so contacts, aggregates and
+enclosure run on 2D images unchanged.
 """
 import numpy as np
 
 
-def require_volume(n_spatial, task):
-    """Raise unless the label store has 3 spatial axes (z, y, x). Marching cubes builds no mesh from a
-    2D frame (every cell fails and is skipped), so a 2D image would read each whole label frame into
-    RAM — the OOM on a tile scan — only to return nothing. Called by the mesh runners BEFORE any read."""
-    if n_spatial != 3:
+def require_mesh_dims(n_spatial, task):
+    """Raise unless the label store has 2 (y, x) or 3 (z, y, x) spatial axes. Called by the mesh
+    runners BEFORE any read, so a store with an axis layout we cannot mesh fails up front rather than
+    after reading each whole label frame into RAM."""
+    if n_spatial not in (2, 3):
         raise ValueError(
-            f"{task}: the mesh route needs a 3D (z, y, x) label volume, but this image has "
-            f"{n_spatial} spatial axes — use the points route for a 2D image")
+            f"{task}: the mesh route needs a 2D (y, x) or 3D (z, y, x) label image, but this image "
+            f"has {n_spatial} spatial axes")
 
 
-def build_label_meshes(vol, labels, phys, min_voxels=8, origin=None):
-    """Build a physical-scaled trimesh per label via marching cubes on its submask.
+class Outline:
+    """A 2D cell's surface: its outline as points (µm), with the slice of the trimesh interface the
+    surface search uses — `vertices`, `centroid` (bounding-box centre, so every vertex lies within
+    `_radius` of it) and `extents`."""
 
-    `vol`: 3D label volume (z, y, x, int); `labels`: label ids to build; `phys`: [sz, sy, sx] µm/voxel.
-    Returns `{label: trimesh.Trimesh}` in the full-volume physical frame (vertices offset by the
-    submask origin, then scaled). Cells with < `min_voxels` voxels or that fail marching cubes are
-    skipped. Uses `scipy.ndimage.find_objects` so each cell is meshed from its own bounding box, not
-    the whole volume. `origin` (z0, y0, x0) is where `vol` sits in a larger volume, for a crop."""
-    import trimesh
+    def __init__(self, vertices):
+        self.vertices = np.asarray(vertices, dtype=float)
+        lo, hi = self.vertices.min(axis=0), self.vertices.max(axis=0)
+        self.centroid = (lo + hi) / 2
+        self.extents = hi - lo
+
+
+def _outline_points(submask):
+    """Outline of a 2D mask in pixel units (row, col): the iso-0.5 contour of the zero-padded mask,
+    which runs along the pixel edges — the 2D counterpart of marching-cubes vertices on voxel faces.
+    Every contour is kept (a cell with a hole has an inner surface too)."""
+    from skimage.measure import find_contours
+
+    padded = np.pad(submask.astype(np.uint8), 1)
+    return np.concatenate(find_contours(padded, 0.5)) - 1.0
+
+
+def build_label_meshes(vol, labels, phys, min_voxels=None, origin=None):
+    """Build a physical-scaled surface per label: a trimesh via marching cubes in 3D, an `Outline` in 2D.
+
+    `vol`: 3D (z, y, x) or 2D (y, x) label image (int); `labels`: label ids to build; `phys`: µm per
+    voxel along the same axes. Returns `{label: mesh}` in the full-image physical frame (vertices offset
+    by the submask origin, then scaled). Cells with < `min_voxels` voxels or that fail meshing are
+    skipped — default 8 in 3D (marching cubes on fewer is degenerate), 1 in 2D (an outline exists for
+    any pixel set, and a speck of a few pixels is often the very object being placed). Uses
+    `scipy.ndimage.find_objects` so each cell is meshed from its own bounding box, not the whole image.
+    `origin` (z0, y0, x0) / (y0, x0) is where `vol` sits in a larger image, for a crop."""
     from scipy import ndimage
 
+    flat = vol.ndim == 2
+    if min_voxels is None:
+        min_voxels = 1 if flat else 8
     phys = np.asarray(phys, dtype=float)
     wanted = {int(l) for l in labels}
     objs = ndimage.find_objects(vol)          # objs[label-1] = tuple of slices, or None
@@ -40,15 +70,19 @@ def build_label_meshes(vol, labels, phys, min_voxels=8, origin=None):
         submask = vol[sl] == lb
         if submask.sum() < min_voxels:
             continue
+        start = np.array([s.start for s in sl], dtype=float)       # (z0,) y0, x0
+        if origin is not None:
+            start = start + np.asarray(origin, dtype=float)
+        if flat:
+            out[lb] = Outline((_outline_points(submask) + start) * phys[-2:])
+            continue
+        import trimesh
         try:
             m = trimesh.voxel.ops.matrix_to_marching_cubes(submask)
             if not m.is_watertight:
                 m.fill_holes()
         except Exception:
             continue
-        start = np.array([s.start for s in sl], dtype=float)       # (z0, y0, x0)
-        if origin is not None:
-            start = start + np.asarray(origin, dtype=float)
         m.vertices = (m.vertices + start) * phys[: m.vertices.shape[1]]
         out[lb] = m
     return out
@@ -61,7 +95,8 @@ def _radius(m):
 def _surface_distance(ma, mb):
     """Min surface-to-surface distance (µm) as the nearest VERTEX pair of the two meshes. Marching-cubes
     vertices sit on every voxel face, so this is within half a voxel of the true surface gap (up to
-    ~1 µm along a 2 µm z step) and ~0 when the meshes touch. The same definition `nearest_surface`
+    ~1 µm along a 2 µm z step) and ~0 when the meshes touch; a 2D `Outline` runs along the pixel edges,
+    so the same holds per pixel. The same definition `nearest_surface`
     answers in bulk; a triangle-exact search cost minutes per frame on a dense image."""
     from scipy.spatial import cKDTree
 
@@ -90,12 +125,44 @@ def nearest_surface(a_meshes, b_meshes):
     return out
 
 
-def nearest_surface_per_target(a_meshes, b_meshes, targets):
+def nearest_surface_per_target(a_meshes, b_meshes, targets, a_vol=None, b_vol=None):
     """`nearest_surface` once per target population: `targets` is `[(name, {b_label, ...}), ...]`,
     each searched only among its own B meshes (one contact column set per target, #1734). B is
-    meshed once by the caller and split here. Returns `{name: {a_label: (min_dist_µm, b_label|None)}}`."""
-    return {name: nearest_surface(a_meshes, {bl: m for bl, m in b_meshes.items() if bl in labs})
-            for name, labs in targets}
+    meshed once by the caller and split here. Returns `{name: {a_label: (min_dist_µm, b_label|None)}}`.
+
+    Given the label images (`a_vol`, `b_vol`, A and B from different segmentations), an A cell that
+    OVERLAPS the target's B cells is placed on the one it overlaps most, at distance 0
+    (`overlap_hosts`). Surfaces alone cannot see this: a speck lying inside a nucleus has its outline
+    inside the nucleus' outline, so the nearest surface can belong to the neighbouring nucleus."""
+    out = {}
+    for name, labs in targets:
+        nearest = nearest_surface(a_meshes, {bl: m for bl, m in b_meshes.items() if bl in labs})
+        if a_vol is not None and b_vol is not None:
+            # only B cells with a surface: one too small to mesh is no contact partner of a NEAR A
+            # cell either, so it must not become one of an overlapping A cell
+            meshed_b = [bl for bl in labs if bl in b_meshes]
+            for al, bl in overlap_hosts(a_vol, a_meshes.keys(), b_vol, meshed_b).items():
+                nearest[al] = (0.0, bl)
+        out[name] = nearest
+    return out
+
+
+def overlap_hosts(a_vol, a_labels, b_vol, b_labels):
+    """`{a_label: b_label}` for each listed A cell whose voxels overlap any listed B cell: the B covering
+    most of its voxels (ties → the lower B label). A and B are label images of the same shape."""
+    wanted_a = np.fromiter((int(l) for l in a_labels), dtype=np.int64)
+    wanted_b = np.fromiter((int(l) for l in b_labels), dtype=np.int64)
+    both = (a_vol > 0) & (b_vol > 0)
+    a, b = a_vol[both].astype(np.int64), b_vol[both].astype(np.int64)
+    keep = np.isin(a, wanted_a) & np.isin(b, wanted_b)
+    if not keep.any():
+        return {}
+    pairs, counts = np.unique(np.stack([a[keep], b[keep]], axis=1), axis=0, return_counts=True)
+    out, best = {}, {}
+    for (al, bl), n in zip(pairs.tolist(), counts.tolist()):   # sorted by (a, b): first max wins ties
+        if n > best.get(al, 0):
+            best[al], out[al] = n, bl
+    return out
 
 
 # how far to look for the nearest surface (µm): a near-but-not-touching neighbour is still found for
@@ -161,13 +228,13 @@ def mesh_aggregates(meshes, max_dist, min_cells):
 # it, so "inside a sealed hole" almost never holds on real segmentations; the share of its surroundings
 # that is host does, and stays a measure (0–1) rather than a verdict.
 
-ENCLOSURE_SHELL = 2          # voxels: the shell grown round the object, in 3D
+ENCLOSURE_SHELL = 2          # voxels (pixels in 2D): the shell grown round the object
 ENCLOSED_FRAC = 0.5          # a host wraps an object when this much of its shell is that host
 
 
 def _shells(vol, labels, shell):
     """`{label: (slices, ring mask)}` per listed object in `vol`: the `shell`-voxel ring round it (3D
-    dilation minus the object), inside its bounding box grown by `shell`."""
+    dilation minus the object — 2D on a 2D image), inside its bounding box grown by `shell`."""
     from scipy import ndimage
 
     wanted = {int(l) for l in labels}
