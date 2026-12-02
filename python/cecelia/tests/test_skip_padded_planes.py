@@ -101,7 +101,7 @@ class SkipPaddedPlanesTest(unittest.TestCase):
             'matchThreshold': 0.1, 'removeUnmatched': False,
             'minCellSize': 0, 'cellSizeMax': 0, 'labelExpansion': 0, 'labelErosion': 0,
             'clearTouchingBorder': False, 'clearDepth': False, 'normaliseToWhole': False,
-            'models': {'0': {'matchAs': 'base', 'cellChannels': [0]}},
+            'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9}},
         }
         params.update(over)
         seg = cls(params, self.du)

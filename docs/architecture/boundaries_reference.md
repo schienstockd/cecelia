@@ -37,7 +37,7 @@ Every touchpoint, row by row. The map and what does not line up: [`boundaries.md
 | `tasks/importImages/peek_pyramid_run.py` | `api/src/routes/image.jl:152` | `chunk`, `paths`, `resultPath`, `showinfBin`, `stillTarget` |
 | `tasks/importImages/probe_series_run.py` | `api/src/routes/image.jl:102` | `imPath`, `maxPx`, `resultPath` |
 | `tasks/importImages/read_acquisition_settings_run.py` | `app/src/tasks/importImages/omezarr/acquisition.jl:47` | `imPath`, `resultPath`, `series` |
-| `tasks/importImages/read_imagej_physical_size_run.py` | `app/src/tasks/importImages/omezarr/task.jl:224` | `imPath`, `resultPath` |
+| `tasks/importImages/read_imagej_physical_size_run.py` | `app/src/tasks/importImages/omezarr/finalise.jl:47` | `imPath`, `resultPath` |
 | `tasks/importImages/read_ims_time_interval_run.py` | `app/src/tasks/importImages/omezarr/source_timing.jl:126` | `imPath`, `resultPath` |
 | `tasks/importImages/saturation_run.py` | `app/src/tasks/importImages/omezarr/saturation.jl:23` | `imPath`, `notPhotonCounting`, `photonsUntestable`, `resultPath` |
 | `tasks/importImages/scan_immunemap_run.py` | `api/src/routes/immunemap.jl:21` | `experiment`, `resultPath` |

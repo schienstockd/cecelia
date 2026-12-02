@@ -264,7 +264,7 @@ export function scaledParamDefault(p: ParamDef, umScale: number): unknown {
  * already stored is the user's and stays, whatever it equals; any other value that is still what an
  * entry under its key starts with (`newEntryDefaults` at the editor's factor — the spec's default
  * entry, an `entryDefaults` seed, or the leaf's default) is left out, and the server fills it per
- * image from the same rule (`_fill_entry_um_defaults`). An edit of an entry's model, an added pass and
+ * image from the same rule (`_fill_entry_defaults`). An edit of an entry's model, an added pass and
  * a duplicate alike then run every length at the image's own scale, never the editor's.
  */
 export function withoutEntryUmDefaults(p: ParamDef, group: unknown, umScale: number, stored: unknown): unknown {

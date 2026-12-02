@@ -84,8 +84,9 @@ class BlankTileTest(unittest.TestCase):
 
     def test_cellpose_does_not_opt_in_when_inverting(self):
         from cecelia.utils.cellpose_utils import CellposeUtils
-        self.assertTrue(CellposeUtils._blank_is_empty(None, {}))
-        self.assertFalse(CellposeUtils._blank_is_empty(None, {'invert': True}))
+        seg = CellposeUtils({'taskDir': '/tmp'}, None)
+        self.assertTrue(seg._blank_is_empty({'invert': False}))
+        self.assertFalse(seg._blank_is_empty({'invert': True}))
 
 
 if __name__ == '__main__':

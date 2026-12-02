@@ -1,7 +1,7 @@
 // RESULT-REVIEW: result-804cc41f
 // A second coastal pass added in a chain node starts from its `entryDefaults` seed. None of its µm
 // values may be pinned at the editor's scale: still at what that position starts with, every one is
-// left to the server, which fills them per image from the same seed (`_fill_entry_um_defaults`).
+// left to the server, which fills them per image from the same seed (`_fill_entry_defaults`).
 import { describe, it, expect } from 'vitest'
 import { withoutEntryUmDefaults, newEntryDefaults } from './paramValues'
 import { isUmParam } from './umRange'

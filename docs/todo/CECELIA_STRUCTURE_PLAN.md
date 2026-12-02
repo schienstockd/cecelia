@@ -77,7 +77,7 @@ checks and a claim from a plot as the worked example. The chips, checked against
 | Step | Record chip | Evidence |
 |---|---|---|
 | Acquire | microscope settings | `importImages/omezarr/acquisition.jl` → `meta["acquisition"]` (laser, detector, scan timing; .oir/.czi/.ims) |
-| Import | source fingerprint | `omezarr/task.jl` → `meta.oriFingerprint`; `qc.jl` `source_fingerprint_findings` on resync |
+| Import | source fingerprint | `omezarr/finalise.jl` → `meta.oriFingerprint`; `qc.jl` `source_fingerprint_findings` on resync |
 | Process | parameters, inputs | `run_log.jl` `run_inputs`, `run_replaces` |
 | Populations | gate history | `gating/popmanager/history.jl` `_record_gating_history!` (append-only, with author) |
 | Analyse | frozen parameters | `frontend/src/utils/boardProvenance.ts` `snapshotDue` |

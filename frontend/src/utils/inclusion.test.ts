@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { isExcluded, isIncluded, includedUids, dropExcluded, isImported, excludedReason,
+         canSelectExcluded,
   imageRating, IMAGE_RATINGS } from './inclusion'
 
 describe('isImported', () => {
@@ -61,5 +62,14 @@ describe('imageRating', () => {
   })
   it('the button cycles not rated → good → caution, matching the backend ImageRating order', () => {
     expect(IMAGE_RATINGS.map(r => r.value)).toEqual(['', 'good', 'caution'])
+  })
+})
+
+describe('canSelectExcluded', () => {
+  it('only the import and metadata pages may select excluded images', () => {
+    expect(canSelectExcluded('manageImages')).toBe(true)
+    expect(canSelectExcluded('metadata')).toBe(true)
+    expect(canSelectExcluded('segment')).toBe(false)
+    expect(canSelectExcluded(undefined)).toBe(false)
   })
 })

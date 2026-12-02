@@ -28,6 +28,7 @@ import ome_types
 import zarr
 
 from cecelia.tests.test_cellpose_smoke import _ome_xml
+from cecelia.tests.spec_entries import spec_entry
 from cecelia.utils import cellpose_utils as cpu
 from cecelia.utils.dim_utils import DimUtils
 
@@ -68,8 +69,9 @@ class SegmentationGoldenTest(unittest.TestCase):
             "blockSize": block_size, "overlap": "auto", "labelOverlap": 0.25, "matchThreshold": 0.3,
             "removeUnmatched": False, "minCellSize": 0, "cellSizeMax": 0, "labelExpansion": 0,
             "labelErosion": 0, "clearTouchingBorder": False, "clearDepth": False, "normaliseToWhole": False,
-            "models": {"0": {"matchAs": "base", "model": self.model, "cellChannels": [0],
-                             "cellDiameter": 6, "stitchThreshold": 0.2 if size_z > 1 else 0.0}},
+            "models": {"0": spec_entry("cellpose", {"matchAs": "base", "model": self.model, "cellChannels": [0],
+                                                    "cellDiameter": 6,
+                                                    "stitchThreshold": 0.2 if size_z > 1 else 0.0})},
         }
         cpu.CellposeUtils(params, du).predict_from_zarr([im])
         labels = zarr.open_group(os.path.join(self.tmp, "labels", "golden.zarr"), mode="r")["0"][:]

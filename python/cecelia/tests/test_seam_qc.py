@@ -41,7 +41,7 @@ def _run(tmp, label_overlap, block=12):
     du.calc_image_dimensions(shape)
     seg = _StubSeg({'taskDir': tmp, 'outputValueName': 'stub', 'blockSize': block, 'overlap': 4,
                     'labelOverlap': label_overlap, 'normaliseToWhole': False,
-                    'models': {'0': {'matchAs': 'base', 'cellChannels': [0]}}}, du)
+                    'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9}}}, du)
     seg.predict_from_zarr([np.ones(tuple(du.im_dim), np.uint16)])
     return seg.object_stats.get('seam')
 

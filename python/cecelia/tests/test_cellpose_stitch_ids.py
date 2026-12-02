@@ -10,6 +10,7 @@ import unittest
 import numpy as np
 
 from cecelia.utils.cellpose_utils import CellposeUtils, split_z_gaps
+from cecelia.tests.spec_entries import spec_entry
 
 
 def _collided():
@@ -117,7 +118,7 @@ class TestPredictSliceApplies(unittest.TestCase):
         self.tile[0, :, 2:6, 2:6] = 1000
 
     def _params(self, **over):
-        p = {'model': 'cpsam_v2', 'cellChannels': [0], 'cellDiameter': 4, 'normalise': 99.9}
+        p = spec_entry('cellpose', {'model': 'cpsam_v2', 'cellChannels': [0], 'cellDiameter': 4, 'normalise': 99.9})
         p.update(over)
         return p
 

@@ -47,7 +47,7 @@ def _segment(tmp, label_overlap, overlap=4):
         'taskDir': tmp, 'outputValueName': 'seam',
         'blockSize': 16, 'overlap': overlap, 'labelOverlap': label_overlap,
         'normaliseToWhole': False,
-        'models': {'0': {'matchAs': 'base', 'cellChannels': [0]}},
+        'models': {'0': {'matchAs': 'base', 'cellChannels': [0], 'normalise': 99.9}},
     }, du)
     seg.predict_from_zarr([im])
     return np.squeeze(zarr.open_group(f'{tmp}/labels/seam.zarr', mode='r')['0'][:])[0]
