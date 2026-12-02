@@ -436,6 +436,19 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "proximity.no_edge_distance" => (
         short = "No cell has an edge distance",
         long  = "Run Distance to region edge on the counted populations' segmentation, or pick another edge."),
+    # proximityProfile density per band (`proximity_band_areas`): why a run reports share only
+    "proximity.band_area_noShape" => (
+        short = "No density: edge run has no saved shape",
+        long  = "Re-run Distance to region edge (and the tissue outline) to save its shape."),
+    "proximity.band_area_extent" => (
+        short = "No density: image size unknown",
+        long  = "Re-run Distance to region edge with the image available."),
+    "proximity.band_area_axes" => (
+        short = "No density: tissue outline is 2D vs 3D",
+        long  = "Pick a tissue outline from the same segmentation."),
+    "proximity.band_area_frames" => (
+        short = "No density: tissue outline misses frames",
+        long  = "Run the tissue outline on this movie, or use Area in the image."),
 
     # neighbour graph (spatialAnalysis.cellNeighbours `_neighbours_qc_findings`): mean degree under
     # SPARSE_GRAPH_MEAN_DEGREE — composition vectors too coarse for region clustering, too few contacts

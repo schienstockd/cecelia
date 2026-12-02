@@ -14,9 +14,10 @@
     ],
     "imageMetric": { "source": "proximityWaves", "task": "Proximity profile", "allPops": true },
     "measure": "centroid",
-    "measureOptions": ["peak", "centroid", "peakLo", "fwhm", "onset", "rank", "peakShare"],
+    "measureOptions": ["peak", "centroid", "peakLo", "fwhm", "onset", "rank", "peakShare", "peakDensity"],
     "measureLabels": { "peak": "peak (µm)", "centroid": "centroid (µm)", "peakLo": "peak band start (µm)", "fwhm": "FWHM (µm)",
-                       "onset": "onset (µm)", "rank": "order rank", "peakShare": "peak share" }
+                       "onset": "onset (µm)", "rank": "order rank", "peakShare": "peak share",
+                       "peakDensity": "peak density (cells per mm², mm³ in 3D)" }
   },
   "scopeModes": ["summarised", "by_attr"],
   "params": []

@@ -200,6 +200,9 @@ export interface MatrixCell {
   // the mean share of the band's cells — what the wave line draws
   nImages?: number
   lo?: number | null; hi?: number | null; share?: number | null
+  // the mean density in the band (cells per mm², mm³ on a stack) — a region-edge run with band areas only
+  density?: number | null
+  nDensityImages?: number   // how many of the `nImages` the density averages (those with band areas)
 }
 
 // one raw datapoint row (chartType "raw") — the per-cell/track value behind a plot, with the identity
@@ -294,6 +297,8 @@ export interface PlotDataResponse {
   // edges aligned with `xLabels` (null = open)
   signed?: boolean
   edgeName?: string
+  // the unit of each cell's `density` ("cells/mm²" | "cells/mm³"); null = the run measured no band area
+  densityUnit?: string | null
   bandLo?: (number | null)[]
   bandHi?: (number | null)[]
   // chartType 'edge': the band width and per-side limit (µm) and the unit actually applied — `track` falls

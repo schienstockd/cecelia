@@ -69,15 +69,27 @@ function _proximity_signature(img::CciaImage, suffix::AbstractString)
     i = findfirst(r -> r.suffix == suffix, runs)
     # the edge run is part of what was measured: two edge runs over the same bands but different
     # regions are not one quantity (a structure run reads "" here, as every older sidecar does)
+    # so is the area a density is over (two runs' densities over different areas are not one quantity)
     i === nothing ? nothing : (runs[i].structurePops, runs[i].pops, runs[i].referencePops, runs[i].bands,
-                               runs[i].edgeName)
+                               runs[i].edgeName, runs[i].densityArea, runs[i].tissueEdge)
+end
+
+# the wave statistics also depend on what they were read off: a peak from density and one from share (an
+# image whose edge run saved no shape) are not one quantity, nor are densities per mm² and per mm³
+function _proximity_wave_signature(img::CciaImage, suffix::AbstractString)
+    sig = _proximity_signature(img, suffix)
+    sig === nothing && return nothing
+    runs = _collect_proximity_stats(img)
+    run = runs[findfirst(r -> r.suffix == suffix, runs)]
+    basis = isempty(run.waves) ? "share" : string(something(get(first(run.waves), :waveValue, "share"), "share"))
+    (sig..., basis, basis == "density" ? run.densityUnit : nothing)
 end
 
 # one row per population from a run's wave statistics (`proximity_wave_stats`): where each population
 # peaks and in what order, compared between groups of images. A run written before the statistics
 # existed has none, so contributes no rows. `peak` is the peak band's midpoint (the stored statistics
 # keep its edges, `peakLo`/`peakHi`).
-const PROXIMITY_WAVE_MEASURES = ["peak", "centroid", "peakLo", "fwhm", "onset", "rank", "peakShare"]
+const PROXIMITY_WAVE_MEASURES = ["peak", "centroid", "peakLo", "fwhm", "onset", "rank", "peakShare", "peakDensity"]
 function _proximity_wave_rows(img::CciaImage, suffix::AbstractString)
     runs = _collect_proximity_stats(img)
     s = findfirst(r -> r.suffix == suffix, runs)
@@ -138,9 +150,9 @@ const IMAGE_METRIC_SOURCES = Dict{String,ImageMetricSource}(
     "neighbourStats" => ImageMetricSource(img_stats_suffixes, _contact_metric_rows,
                                           ["logOdds", "zScore"], _contact_signature),
     "proximityProfile" => ImageMetricSource(img_proximity_suffixes, _proximity_metric_rows,
-                                            ["log2Enrichment", "fraction", "n"], _proximity_signature),
+                                            ["log2Enrichment", "fraction", "n", "density"], _proximity_signature),
     "proximityWaves" => ImageMetricSource(img_proximity_suffixes, _proximity_wave_rows,
-                                          PROXIMITY_WAVE_MEASURES, _proximity_signature),
+                                          PROXIMITY_WAVE_MEASURES, _proximity_wave_signature),
 )
 
 # The run to plot: the requested one when some image has it, else the first run present on EVERY image

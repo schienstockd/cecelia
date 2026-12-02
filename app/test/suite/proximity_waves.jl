@@ -86,6 +86,55 @@ end
     @test only(tie)["peakBand"] == "a" && only(tie)["fwhm"] ≈ 30.0 && only(tie)["centroid"] ≈ -15.0
 end
 
+@testset "proximity band area + density — worked by hand" begin
+    # a 2D region shape on a 10 µm grid, 4 × 4 cells, image 35 µm wide in x (the last column is half in
+    # it) and 40 µm in y. Signed distances by column: −15, −5, +5, +15 (inside left, outside right).
+    sgn = Float32[-15 -5 5 15; -15 -5 5 15; -15 -5 5 15; -15 -5 5 15]
+    shape(signed; from_image = true, t = [-1]) =
+        (; t, step = 10.0, axes = ["y", "x"], extent = [40.0, 35.0], extent_from_image = from_image,
+           inside = reshape(signed .< 0, 1, size(signed)...), signed = reshape(signed, 1, size(signed)...),
+           piece = ones(Int32, 1, size(signed)...))
+    bands = Cecelia.proximity_edge_bands(10.0, 1; max_inside = 20.0, max_outside = 20.0)   # −20…−10 … 10…20
+    band_of(s) = Cecelia.proximity_edge_band_index(s, 10.0, 1; max_inside = 20.0, max_outside = 20.0)
+    areas, problem = Cecelia.proximity_band_areas(shape(sgn), nothing, length(bands), band_of)
+    # every band is one column of 4 cells (100 µm² each); the last column is clipped to half
+    @test problem === nothing && areas ≈ [400.0, 400.0, 400.0, 200.0]
+    # a tissue outline on a 20 µm grid covering only the top half (y < 20 µm): half of every band
+    tis = (; t = [-1], step = 20.0, axes = ["y", "x"], extent = [40.0, 35.0], extent_from_image = true,
+           inside = reshape(Bool[1 1; 0 0], 1, 2, 2), signed = zeros(Float32, 1, 2, 2), piece = ones(Int32, 1, 2, 2))
+    areas_t, _ = Cecelia.proximity_band_areas(shape(sgn), tis, length(bands), band_of)
+    @test areas_t ≈ [200.0, 200.0, 200.0, 100.0]
+    # a movie of 2 frames: area summed over frames; a still tissue outline stands for both
+    two = (; shape(sgn)..., t = [0, 1], inside = repeat(shape(sgn).inside, 2), signed = repeat(shape(sgn).signed, 2))
+    @test first(Cecelia.proximity_band_areas(two, tis, length(bands), band_of)) ≈ 2 .* areas_t
+    # no area to report: a guessed extent, a tissue outline on other axes, one missing a frame
+    @test last(Cecelia.proximity_band_areas(shape(sgn; from_image = false), nothing, 4, band_of)) == "extent"
+    @test last(Cecelia.proximity_band_areas(shape(sgn), (; tis..., axes = ["z", "y", "x"]), 4, band_of)) == "axes"
+    @test last(Cecelia.proximity_band_areas(two, (; tis..., t = [0]), 4, band_of)) == "frames"
+
+    # density: cells per mm²; a band with no area has none
+    recs = [Dict{String,Any}("pop" => "A", "n" => n) for n in (4, 2, 0, 1)]
+    Cecelia.proximity_add_density!(recs, [400.0, 400.0, 0.0, 200.0], 2)
+    @test [r["area"] for r in recs] == [400.0, 400.0, 0.0, 200.0]
+    @test recs[1]["density"] ≈ 4 / 400 * 1e6 && recs[3]["density"] === nothing && recs[4]["density"] ≈ 5000.0
+end
+
+@testset "proximity waves read density when the run measured band areas" begin
+    # two closed bands: the share peaks in a (a dense core: everything else reads depleted there) but
+    # the density, over a band of a quarter the area, peaks in b
+    rec(b, lo, hi, f, n, area) = Dict{String,Any}("pop" => "P", "band" => b, "lo" => lo, "hi" => hi,
+                                                  "fraction" => f, "n" => n, "area" => area,
+                                                  "density" => area > 0 ? n / area * 1e6 : nothing)
+    recs = [rec("a", -10.0, 0.0, 0.6, 6, 400.0), rec("b", 0.0, 10.0, 0.3, 3, 100.0)]
+    w = only(Cecelia.proximity_wave_stats(["P"], recs; value = "density"))
+    @test w["waveValue"] == "density" && w["peakBand"] == "b"
+    @test w["peakShare"] ≈ 0.3 && w["peakDensity"] ≈ 30000.0
+    # share by default, areas or not (density over the whole image would count empty slide as area)
+    w0 = only(Cecelia.proximity_wave_stats(["P"], recs))
+    @test w0["waveValue"] == "share" && w0["peakBand"] == "a" && w0["peakShare"] ≈ 0.6 && w0["peakDensity"] === nothing
+    @test_throws ArgumentError Cecelia.proximity_wave_stats(["P"], recs; value = "count")
+end
+
 # End to end on a real tracked movie (every row a cell-frame). The edge columns are WRITTEN BY THE TEST,
 # so each population's distance is known by construction: dim cells sit 16–25 µm inside, middle cells
 # 2–11 µm outside, bright cells 17–26 µm outside. The wave order must come out dim < middle < bright, and
@@ -149,6 +198,9 @@ end
         @test w["B/dim"][:centroid] < 0 < w["B/mid"][:centroid] < w["B/bright"][:centroid]
         qc = Cecelia.read_qc(img, "spatialAnalysis.proximityProfile", "waves")
         @test qc["metrics"]["nPlaced"] == qc["metrics"]["nCounted"] == nrow(full)
+        # these columns were written by hand, so the edge run saved no shape: no band area, share only
+        @test "proximity.band_area_noShape" in [f["code"] for f in qc["findings"]]
+        @test run.densityUnit === nothing && !haskey(r1, :density) && w["B/dim"][:waveValue] == "share"
 
         # the heatmap/wave response: signed axis, band positions, shares
         mx = Cecelia._proximity_matrix([img]; suffix = "waves")
@@ -158,6 +210,16 @@ end
         df, sfx, _ = image_metric_frame([img], [img.uid], "proximityWaves"; suffix = "waves")
         @test sfx == "waves" && sort(df.pop) == ["B/bright", "B/dim", "B/mid"]
         @test only(df[df.pop .== "B/mid", :rank]) == 2.0
+        # waves read off density and off share are not pooled as one quantity: the order plot's signature
+        # says which (the records' does not, so share plots keep every image)
+        sig_share = Cecelia._proximity_wave_signature(img, "waves")
+        @test sig_share[end-1:end] == ("share", nothing)
+        sp = img_proximity_path(img, "waves")
+        d = JSON3.read(read(sp, String), Dict{String,Any})
+        d["densityUnit"] = "cells/mm²"; foreach(w -> (w["waveValue"] = "density"), d["waves"])
+        write(sp, JSON3.write(d))
+        @test Cecelia._proximity_wave_signature(img, "waves")[end-1:end] == ("density", "cells/mm²")
+        @test Cecelia._proximity_signature(img, "waves") == sig_share[1:end-2]
 
         # an edge this segmentation has no run for: nothing placed → the QC says so
         Cecelia._run_task(ProximityProfile(), img, merge(params, Dict{String,Any}("edgeName" => "nope",

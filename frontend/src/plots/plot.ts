@@ -21,7 +21,7 @@ import type { PlotDataResponse, PlotSeries, ChartType, MatrixCell, ComparisonsRe
 import { isRunMatrixMode } from './types'
 import { rescaleRows01 } from '../utils/heatmapScale'
 import { elbowRows, ELBOW_METRIC_LABEL, type ElbowMetric } from '../utils/hmmElbow'
-import { waveRows, insideExtent, WAVE_VALUE_LABEL, type WaveValue } from '../utils/proximityWave'
+import { waveRows, insideExtent, waveValueLabel, waveValues, type WaveValue } from '../utils/proximityWave'
 import { edgeLineRows, edgeShareRows, edgeExtent, edgeProfileCsv } from '../utils/edgeProfile'
 import { frameAxisLabel, timeAxisUnit } from '../utils/timeAxis'
 import { attrCsvHeaders, attrKeysOf } from '../utils/attrFilter'
@@ -181,7 +181,7 @@ export interface VisProps {
   fontSize: number                           // base font size px (R adjFontSize; one knob, see note)
   // heatmap (profile) look — ports the old R heat plots (behaviourDTx.Rmd / plotHeatmaps.R)
   elbowMetric?: ElbowMetric                  // HMM state-count elbow: y = log-likelihood (default) or BIC
-  waveValue?: WaveValue                      // proximity wave line: y = share of band (default) or log2 enrichment
+  waveValue?: WaveValue                      // proximity wave line: y = share of band (default), log2 enrichment or density
   heatmapScale?: 'minmax' | 'zscore'         // per-feature min-max→[0,1] (viridis, R default) vs z-score (diverging)
   heatmapValues?: boolean                    // print the value in each cell (default off for profile, matches R)
   // Between-group hypothesis test — one setting shared by every plot (governed by the pop-manager
@@ -1110,7 +1110,9 @@ function buildTrendLine(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): Re
 // smoothing: a fitted curve would move the peak the wave statistics report). On a region-edge run the
 // inside (x < 0) is shaded and the edge drawn at 0. Rows: utils/proximityWave.ts.
 function buildProximityWave(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): Record<string, unknown> | null {
-  const value: WaveValue = o.waveValue ?? 'share'
+  // a board saved on density, now drawing a run with no band areas, falls back to share
+  const want: WaveValue = o.waveValue ?? 'share'
+  const value: WaveValue = waveValues(r).includes(want) ? want : 'share'
   const rows = waveRows(r, value)
   if (!rows.length) return null
   const { ink: fg, ground: bg } = plotTheme(!!o.darkTheme)
@@ -1135,7 +1137,7 @@ function buildProximityWave(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts)
     style: { background: bg, color: fg, fontFamily: FONT, fontSize: `${o.fontSize || 11}px` },
     x: { label: o.labX || (r.signed ? `Distance to ${r.edgeName || 'edge'} (µm, − inside)` : 'Distance to structure (µm)'),
          grid: o.grid },
-    y: { label: o.labY || WAVE_VALUE_LABEL[value], grid: o.grid, nice: true,
+    y: { label: o.labY || waveValueLabel(value, r), grid: o.grid, nice: true,
          ...(Number.isFinite(uMin) || Number.isFinite(uMax)
            ? { domain: [Number.isFinite(uMin) ? uMin : Math.min(0, ...rows.map(p => p.y)),
                         Number.isFinite(uMax) ? uMax : Math.max(...rows.map(p => p.y))] } : {}) },

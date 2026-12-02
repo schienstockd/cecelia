@@ -10,7 +10,8 @@
 # DISTANCE SOURCE: the nearest structure cell (above, the default) or a `regionEdge` run — then the
 # distance is signed (negative inside), bands run both sides of 0 and the region's own cells are counted
 # (`proximity_edge.jl`). Either way each population also gets wave statistics — peak, centroid, FWHM,
-# onset, order — from its share per band (`proximity_waves.jl`).
+# onset, order — from its share per band, or, on an edge run with band areas inside a tissue outline,
+# from its density per band (`proximity_waves.jl`, `proximity_band_areas`).
 #
 # Output: `proximity/{suffix}.json` (`img_proximity_path`), one record per (population, band). Read by the
 # Spatial page's proximity plots (`image_metrics.jl`, `plot_data.jl` → `_proximity_matrix`) and by MCP
@@ -32,6 +33,8 @@ Base.@kwdef struct ProximityProfileParams
     edgeName::String              = ""            # the regionEdge run, for distanceSource = "regionEdge"
     maxInside::Float64            = 0.0           # µm; 0 = no maximum (an open band beyond)
     maxOutside::Float64           = 0.0
+    densityArea::String           = "image"       # "image" | "tissue": the area a band's density is over
+    tissueEdge::String            = ""            # the tissue outline's regionEdge run, for densityArea = "tissue"
 end
 
 _edge_source(p::ProximityProfileParams) = p.distanceSource == "regionEdge"
@@ -47,7 +50,9 @@ function parse_proximity_profile_params(d::AbstractDict)::ProximityProfileParams
         distanceSource  = string(something(get(d, "distanceSource", "structure"), "structure")),
         edgeName        = string(something(get(d, "edgeName", ""), "")),
         maxInside       = Float64(something(get(d, "maxInside", 0.0), 0.0)),
-        maxOutside      = Float64(something(get(d, "maxOutside", 0.0), 0.0)))
+        maxOutside      = Float64(something(get(d, "maxOutside", 0.0), 0.0)),
+        densityArea     = string(something(get(d, "densityArea", "image"), "image")),
+        tissueEdge      = string(something(get(d, "tissueEdge", ""), "")))
 end
 
 # one counted population → `(value_name, label) => band index`, structure members left out. Each
@@ -71,6 +76,26 @@ function _proximity_members(img::CciaImage, pop::AbstractString, cloud, p::Proxi
     out
 end
 
+# The edge run's band areas and every record's density (`proximity_band_areas`) → `(; unit, problem)`:
+# the density unit, or `nothing` and why there is none — then the records carry no area and the waves
+# stay on share. Problem `"noShape"` = a run (edge or tissue outline) saved before shapes were.
+function _proximity_density!(records, img::CciaImage, p::ProximityProfileParams, bands)
+    region = region_edge_shape(img, p.edgeName)
+    region === nothing && return (; unit = nothing, problem = "noShape")
+    tissue = nothing
+    if p.densityArea == "tissue"
+        tissue = region_edge_shape(img, p.tissueEdge)
+        tissue === nothing && return (; unit = nothing, problem = "noShape")
+    end
+    band_of(s) = proximity_edge_band_index(s, p.bandWidth, p.nBands; max_inside = p.maxInside,
+                                           max_outside = p.maxOutside)
+    areas, problem = proximity_band_areas(region, tissue, length(bands), band_of)
+    problem === nothing || return (; unit = nothing, problem)
+    nd = length(region.axes)
+    proximity_add_density!(records, areas, nd)
+    (; unit = nd == 3 ? "cells/mm³" : "cells/mm²", problem = nothing)
+end
+
 function _run_task(::ProximityProfile, img::CciaImage, params::Dict{String,Any};
                    on_log::Function      = line -> println(line),
                    on_progress::Function = (n, t) -> nothing,
@@ -79,6 +104,8 @@ function _run_task(::ProximityProfile, img::CciaImage, params::Dict{String,Any};
     edge = _edge_source(p)
     isempty(p.pops) && (on_log("[ERROR] proximityProfile: select the populations to count"); return nothing)
     edge && isempty(p.edgeName) && (on_log("[ERROR] proximityProfile: pick a region edge run"); return nothing)
+    edge && p.densityArea == "tissue" && isempty(p.tissueEdge) &&
+        (on_log("[ERROR] proximityProfile: pick the tissue outline's region edge run"); return nothing)
     !edge && isempty(p.structurePops) && (on_log("[ERROR] proximityProfile: select a structure"); return nothing)
     (p.bandWidth > 0 && p.nBands >= 1 && p.maxInside >= 0 && p.maxOutside >= 0) ||
         (on_log("[ERROR] proximityProfile: band width must be > 0, bands ≥ 1, maximums ≥ 0"); return nothing)
@@ -112,7 +139,10 @@ function _run_task(::ProximityProfile, img::CciaImage, params::Dict{String,Any};
         for m in values(members); merge!(reference, m); end
     end
     records = proximity_records(p.pops, members, reference, bands)
-    waves = proximity_wave_stats(p.pops, records)
+    density = edge ? _proximity_density!(records, img, p, bands) : nothing
+    # density over the whole image counts empty slide as area: only a tissue outline's moves the waves
+    waves = proximity_wave_stats(p.pops, records;
+        value = (edge && density.problem === nothing && p.densityArea == "tissue") ? "density" : "share")
     on_progress(2, 3)
 
     band_totals = Dict(String(r["band"]) => Int(r["nBand"]) for r in records)
@@ -129,12 +159,17 @@ function _run_task(::ProximityProfile, img::CciaImage, params::Dict{String,Any};
         # the tidy per-band table: each record names its image and edge, so rows stand alone
         for r in records; r["image"] = img.uid; r["region"] = p.edgeName; end
         merge!(out, Dict{String,Any}("edgeName" => p.edgeName, "maxInside" => p.maxInside,
-                                     "maxOutside" => p.maxOutside, "nPlaced" => n_placed, "image" => img.uid))
+                                     "maxOutside" => p.maxOutside, "nPlaced" => n_placed, "image" => img.uid,
+                                     "densityArea" => p.densityArea,
+                                     "tissueEdge" => p.densityArea == "tissue" ? p.tissueEdge : "",
+                                     "densityUnit" => density.unit))
     end
     out_path = img_proximity_path(img, p.proximitySuffix)
     write_json_atomic(out_path, out)
 
     findings = vcat(edge ? proximity_edge_findings(n_placed, n_counted) : Dict{String,Any}[],
+                    (edge && density.problem !== nothing) ?
+                        [qc_finding("warn", "proximity.band_area_$(density.problem)")] : Dict{String,Any}[],
                     proximity_findings(n_structure, records; edge = edge))
     metrics = Dict{String,Any}("nStructureCells" => n_structure, "nCounted" => n_counted,
                                "nReference" => n_reference,

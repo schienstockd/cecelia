@@ -1070,10 +1070,12 @@ def get_proximity_profiles(project_uid: str, image_uid: str = "", set_uid: str =
     `image_uid` / `set_uid`; omit both for the whole project.
 
     Per image, `proximityStats` is a list, one per proximityProfile run:
-      `{suffix, distanceSource, edgeName, maxInside, maxOutside, nPlaced, structurePops, pops,
-      referencePops, bands, bandWidth, nStructureCells, nCounted, nReference,
-      waves: [{pop, nCells, peakBand, peakLo, peakHi, peakShare, centroid, fwhm, onset, rank}],
-      records: [{pop, band, lo, hi, side?, image?, region?, n, nBand, fraction, imageFraction, log2Enrichment}]}`.
+      `{suffix, distanceSource, edgeName, maxInside, maxOutside, nPlaced, densityArea, tissueEdge,
+      densityUnit, structurePops, pops, referencePops, bands, bandWidth, nStructureCells, nCounted, nReference,
+      waves: [{pop, nCells, peakBand, peakLo, peakHi, peakShare, peakDensity, centroid, fwhm, onset, rank,
+      waveValue}],
+      records: [{pop, band, lo, hi, side?, image?, region?, n, nBand, fraction, imageFraction, log2Enrichment,
+      area?, density?}]}`.
       - `distanceSource` "structure": distance to the NEAREST structure cell (centroids, µm); structure
         cells are never counted. `bands` run nearest first; the last is everything beyond the last edge.
       - `distanceSource` "regionEdge": the SIGNED distance to regionEdge run `edgeName` (negative inside,
@@ -1081,11 +1083,18 @@ def get_proximity_profiles(project_uid: str, image_uid: str = "", set_uid: str =
         ARE counted. A side with `maxInside`/`maxOutside` > 0 stops there (cells beyond are left out),
         else it ends in an open band. On a movie every cell-frame counts once, pooled over frames.
         `nPlaced` = counted cells that had a distance.
-      - `waves`, per population, from its share per CLOSED band: `peakBand` (highest share), `centroid`
-        (share-weighted band midpoint, µm), `fwhm` (µm of the adjacent bands ≥ half the peak share),
-        `onset` (µm where 10% of the cumulative share, from the inside, is reached), `rank` (1 = smallest
-        centroid). Absent on runs written before these existed. Share, not density: tissue area per band
-        is not measured yet.
+      - Density (regionEdge runs): `area` = the band's area (µm², µm³ on a stack, summed over a movie's
+        frames) — over the image (`densityArea` "image") or inside tissue outline `tissueEdge` ("tissue",
+        so empty slide is no area); `density` = the population's cells per mm² (mm³) of it, `densityUnit`
+        says which. `densityUnit` null = no area was measured (a regionEdge run saved before shapes were,
+        or an image size it could not read — the QC says which); then records carry no `area`/`density`.
+      - `waves`, per population, over the CLOSED bands, read off `waveValue`: "density" when the run has
+        band areas inside a tissue outline (`densityArea` "tissue"), else "share" (a share is closed: in a dense
+        core everything else reads depleted; area over the whole image counts empty slide).
+        `peakBand` (highest value), `centroid` (value-weighted band midpoint, µm), `fwhm` (µm of the
+        adjacent bands ≥ half the peak), `onset` (µm where 10% of the cumulative value, from the inside,
+        is reached), `rank` (1 = smallest centroid); `peakShare` = the share in the peak band, `peakDensity` its
+        density there (only when `waveValue` is "density"). Absent on runs written before these existed.
       - Shares are of the REFERENCE cells (`referencePops`; by default every cell of the segmentation,
         `<vn>/root`, plus the counted cells). `nBand` = reference cells in the band. `fraction` = the
         population's share of them; `imageFraction` = its share of all reference cells.

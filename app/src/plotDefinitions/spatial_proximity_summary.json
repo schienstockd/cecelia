@@ -15,8 +15,9 @@
     "imageMetric": { "source": "proximityProfile", "task": "Proximity profile",
                      "slice": { "label": "band", "popLabel": "population" } },
     "measure": "log2Enrichment",
-    "measureOptions": ["log2Enrichment", "fraction", "n"],
-    "measureLabels": { "log2Enrichment": "log2 enrichment", "fraction": "fraction of band", "n": "cells" }
+    "measureOptions": ["log2Enrichment", "fraction", "n", "density"],
+    "measureLabels": { "log2Enrichment": "log2 enrichment", "fraction": "fraction of band", "n": "cells",
+                       "density": "cells per mm² of band (mm³ in 3D)" }
   },
   "scopeModes": ["summarised", "by_attr"],
   "params": []

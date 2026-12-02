@@ -4,7 +4,8 @@
 plumbing merged (the calibration and 2dR91B run are not): `regionEdge` (#2609), edge waves #2641, edge
 profile #2640, position-keeping null #2628, the
 persisted mask (`regionEdges/<name>.h5`, `region_edge_shape`) and a piece ID per cell (`edge_piece#<name>`,
-Decision 3). Not built: density per tissue area (Decision 2: peaks use share until it exists). Source prompt: [`docs/archive/SPATIAL_WAVES_PROMPT.md`](../archive/SPATIAL_WAVES_PROMPT.md).
+Decision 3), and density per tissue area (Decision 2: `proximity_band_areas`; waves read off density when the
+area is inside a tissue outline). Source prompt: [`docs/archive/SPATIAL_WAVES_PROMPT.md`](../archive/SPATIAL_WAVES_PROMPT.md).
 Reviewed once (2026-11-28) against the code. The decisions below are proposals that need the
 maintainer's sign-off. None are locked.
 
@@ -57,6 +58,14 @@ P14-ubiTom, gBT-uGFP, OTI-CTV (via get_image_info). 5 movies are flagged "Whole 
   area to the band edges, and clip every grid cell to the extent (the cells nearest the far side reach past the frame). When the
 run could not read the image store (`extent_from_image` false) the extent is the cells' own plus twice the
 radius, so an area outside the region is not the frame's: say so rather than report a density.
+  **Built:** Proximity profile's *Density per* — area in the image, or inside a tissue outline run. Each
+  region grid cell (clipped to the image) goes whole to the band of its centre's signed distance, and the
+  tissue outline is read at that centre (the tissue cell holding it) — no resampling to the band edges,
+  so a band edge is accurate to a grid step. A band's area is summed over a movie's frames (cells are
+  pooled over frames too). Peaks and order move onto density only with a TISSUE outline; density over the
+  whole image is reported but the waves stay on share (empty slide would read as depletion). A run with no
+  saved shape, a guessed extent, or a tissue outline on other axes / missing frames reports share only,
+  with QC. Not built: the `piece` column of the tidy table (per-piece holds per frame only, Decision 3).
 - **Statistics:** per population peak, centroid, FWHM, onset (10% cumulative), order rank. One tidy table
   `(image, region, piece, population, bin, n, area, density, share)`, with the run parameters.
 
@@ -113,6 +122,9 @@ composition nor the cells-per-window density (checked in P2 Run 1). That is thre
 **P0: prerequisites.** Done: `regionEdge` on main; Decision 1 (`signed_edge_distance`); Decision 3 (`edge_piece#`); the persisted mask (Decision 2).
 
 **P1: static waves on 2dR91B.** Decision 2 + Decision 4.
+- **Set-up for density:** Distance to region edge on the all-cells root first (the tissue outline), then
+  the follicle's edge run, then Proximity profile with *Density per* = inside a tissue outline. With the
+  default (area in the image) the waves stay on share.
 - **Calibration first:** simulate a pure gradient (populations placed by distance alone) and confirm the
   stratified null reports no pairwise signal. Then a planted interaction and confirm it is found.
 - **Kill or simplify if:**

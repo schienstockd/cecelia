@@ -1723,7 +1723,7 @@ end
 # `nSkipped`, which the panel shows. Comparing groups of images is the per-image metric plot
 # (`image_metrics.jl`, source `proximityProfile`). The SAME response draws the wave line (chart `wave`):
 # each cell carries its band's `lo`/`hi` (signed µm for a region-edge run, `signed` = true) and the mean
-# `share`, so the line needs no second reader.
+# `share` (and `density`, when the run measured band areas), so the line needs no second reader.
 function _proximity_matrix(imgs::AbstractVector{<:CciaImage}; suffix::AbstractString = "")
     src = IMAGE_METRIC_SOURCES["proximityProfile"]
     chosen, suffixes = _image_metric_run(imgs, src, suffix)
@@ -1731,6 +1731,7 @@ function _proximity_matrix(imgs::AbstractVector{<:CciaImage}; suffix::AbstractSt
     rows = String[]; cols = String[]
     acc = Dict{Tuple{String,String},Vector{Float64}}(); counts = Dict{Tuple{String,String},Int}()
     shares = Dict{Tuple{String,String},Vector{Float64}}()
+    dens = Dict{Tuple{String,String},Vector{Float64}}(); density_units = Set{String}()
     band_lo = Dict{String,Any}(); band_hi = Dict{String,Any}()
     n_images = 0; signed = false; edge_name = ""
     for (img, k) in zip(imgs, keep)
@@ -1739,6 +1740,7 @@ function _proximity_matrix(imgs::AbstractVector{<:CciaImage}; suffix::AbstractSt
         run = runs[findfirst(r -> r.suffix == chosen, runs)]
         n_images += 1
         signed = run.distanceSource == "regionEdge"; edge_name = run.edgeName
+        run.densityUnit === nothing || push!(density_units, run.densityUnit)
         for r in run.records
             pop, band = String(r[:pop]), String(r[:band])
             pop in rows || push!(rows, pop); band in cols || push!(cols, band)
@@ -1747,20 +1749,30 @@ function _proximity_matrix(imgs::AbstractVector{<:CciaImage}; suffix::AbstractSt
             isnan(v) || push!(get!(acc, (band, pop), Float64[]), v)
             f = _metric_value(get(r, :fraction, nothing))
             isnan(f) || push!(get!(shares, (band, pop), Float64[]), f)
+            dv = _metric_value(get(r, :density, nothing))
+            isnan(dv) || push!(get!(dens, (band, pop), Float64[]), dv)
             counts[(band, pop)] = get(counts, (band, pop), 0) + Int(something(get(r, :n, 0), 0))
         end
     end
+    # density: over the images whose run measured band areas (`nDensityImages`); per mm² and per mm³
+    # (a 2D and a stack run of one name) do not average, so then there is none
+    density_unit = length(density_units) == 1 ? only(density_units) : nothing
+    density_unit === nothing && empty!(dens)
     # `lo`/`hi` place a band on the distance axis (the wave line); `share` is the mean share in it
     cells = Any[Dict{String,Any}("x" => x, "y" => y, "value" => mean(acc[(x, y)]),
                                  "count" => counts[(x, y)], "nImages" => length(acc[(x, y)]),
                                  "lo" => band_lo[x], "hi" => band_hi[x],
-                                 "share" => isempty(get(shares, (x, y), Float64[])) ? nothing : mean(shares[(x, y)]))
+                                 "share" => isempty(get(shares, (x, y), Float64[])) ? nothing : mean(shares[(x, y)]),
+                                 "density" => isempty(get(dens, (x, y), Float64[])) ? nothing : mean(dens[(x, y)]),
+                                 "nDensityImages" => length(get(dens, (x, y), Float64[])))
                 for y in rows for x in cols if !isempty(get(acc, (x, y), Float64[]))]
     Dict{String,Any}("chartType" => "matrix", "matrixMode" => "proximity",
         "xLabels" => cols, "yLabels" => rows, "cells" => cells, "valueLabel" => "log2 enrichment",
         "suffix" => chosen, "suffixes" => suffixes, "nImages" => n_images, "nSkipped" => n_skipped,
         # a region-edge run: the axis is signed (negative inside) and 0 is the edge
         "signed" => signed, "edgeName" => edge_name,
+        # each cell's mean `density` (cells per mm² / mm³ of the band's area), when the run measured one
+        "densityUnit" => density_unit,
         "bandLo" => Any[band_lo[c] for c in cols], "bandHi" => Any[band_hi[c] for c in cols],
         "granularity" => "cell", "series" => Any[])
 end
