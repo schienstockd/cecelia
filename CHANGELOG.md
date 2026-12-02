@@ -17,6 +17,8 @@ stack. Per-tag notes are also on the
 
 These change results when old work is re-run:
 
+- **Cell contacts (meshes)** with A and B from two segmentations: a cell lying inside a target cell is now placed on it at distance 0. It used to take the nearest outline, which could be a neighbour's. Re-run to update.
+- **Mesh contacts and aggregates on a one-plane image** whose labels carry a length-1 Z (e.g. cellpose on a z-projection) are now measured in 2D: cells under 8 px, skipped before, now get distances, contacts and aggregates. Re-run to update.
 - **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317).
 - **Region clustering on window graphs:** each cell now blends the windows around it, so regions no longer follow the tile grid. *Cell region → Nearest window* gives the old result.
 - **Region clustering (Leiden)** clusters each distinct neighbourhood mix once; small neighbourhoods used to split regions into thousands. Runs over 200 regions now fail.
@@ -32,6 +34,7 @@ These change results when old work is re-run:
 
 ### Added
 
+- **Mesh contacts and aggregates on 2D images:** *Cell contacts (meshes)* and *Detect aggregates (meshes)* now run on 2D images, using each cell's outline as its surface.
 - **Claude can start runs in your session** (Cecelia plugin), in the open project, after you approve each call. Adds only: no measuring, tracking, image versions or overwrites. Re-run Set up.
 - **Population positions — Populations on grey** (Colour): every cell in plain grey under the picked populations, instead of the density heatmap.
 - **µm sliders follow the image scale:** on fine pixels (SIM, confocal) every µm task param's slider range shrinks to fit; pick the factor by Parameters, or type any value.

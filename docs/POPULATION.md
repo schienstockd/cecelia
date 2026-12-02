@@ -836,8 +836,12 @@ segmentations (`B/T` + `C/T`) stays one group and pools → `#flow.B_T+C_T`. `co
 off) makes every B ref one group — the nearest of any target, the pre-#1734 behaviour. Each group's
 `<target>` is `_contact_target(pop_namespace(group), group)`; every reader (analysis runs, plots,
 measure pickers, track aggregation, viewer colour-by) matches the `contact#` / `min_distance#` prefix,
-so N column sets need no reader change. `contactsMeshes` with **Containment** on adds
-`.contained_by#<target>` (0–1: the share of a 2-voxel 3D shell round the A cell that is a B cell —
+so N column sets need no reader change. `contactsMeshes` surfaces are marching-cubes meshes in 3D and cell
+OUTLINES on a 2D image (`mesh_utils.Outline`; `aggregatesMeshes` too). With A and B from two segmentations, an A
+cell overlapping B cells is placed on the one it overlaps most at distance 0 (`mesh_utils.overlap_hosts`) — a
+speck inside a nucleus has its outline inside the nucleus', so the nearest outline can be a neighbour's.
+`contactsMeshes` with **Containment** on adds
+`.contained_by#<target>` (0–1: the share of a 2-voxel shell (2-pixel in 2D) round the A cell that is a B cell —
 how ENCLOSED it is) and `.contains_n#<target>` (B cells with ≥ 0.5 of their shell on this A cell) — on
 the label voxels. A share, not "inside a sealed hole": an engulfed fragment's vacuole is open in some
 planes, or the fragment's label spills past it, so a hole-filling test found almost nothing on real
