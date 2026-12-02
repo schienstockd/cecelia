@@ -1,6 +1,6 @@
 # Test value — do the tests fail when the result is wrong?
 
-**Status:** P1–P4 done (2026-11-13/15). P4 runs in every recital as the *Test value* check; review its tags on 2026-11-29 (below). Supersedes the three archived briefs
+**Status:** P1–P4 done (2026-11-13/15). P4 runs in every recital as the *Test value* check; tags reviewed 2026-12-02 (below). Supersedes the three archived briefs
 (`docs/archive/TEST_VALUE_AUDIT_PROMPT.md`, `TEST_VALUE_AUDIT_PROMPT_2.md`,
 `TEST_VALUE_PILOT_GATING_PROMPT.md`).
 
@@ -220,6 +220,30 @@ name a changed function.
   **Review on 2026-11-29:** read the `test_value_finding_resolved` rows (`pixi run audit-rollup`,
   *Test value*). Mostly `false_positive` with reasons that hold → drop `untested` or narrow it; tests
   added under `fixed_pre_commit` that pin the code's own output → tighten the text.
+  **Reviewed 2026-12-02** (171 findings, 165 tagged, 2026-11-15 – 12-01; each tag's reason read):
+  - `untested` (142): 86 `fixed_pre_commit`, 41 `false_positive`, 9 `shipped_with_finding` — kept.
+    ~30 of the false positives are equivalent mutants (`<` vs `<=` at a boundary no input lands on,
+    `None` vs `False`), the price of mutation. 3 were code moved verbatim (`_hp_entry_defaults`,
+    `_track`, `sync_zarr_calibration!`) → `mutate_changed.py` no longer counts 3+ consecutive added lines that
+    repeat, in order, 3+ consecutive lines the diff removes from a source file (`unmoved_lines`; a lone
+    repeated line is still new code, so the one-line `_track` move still fires; so is a moved block
+    with an edit every 3 lines or closer — a false finding, not a silenced one). 3 were mutants a suite does kill, through a caller in
+    another file; widening the test pick one cross-file caller level up reached neither missed suite
+    (`um_scale.jl`, `run_usage.jl`) and pulled 40 of 164 suites for `sync_zarr_calibration!` → not done.
+  - `no browser test` (24): 8 fixed, 11 `false_positive` ("not a rendering change": a fetch, event
+    wiring, a save payload), 5 shipped → a component counts only when a `<template>` or `<style>` line
+    changes. Replayed on the traceable commits: every `fixed` one still fires, 3 of 6 false positives
+    go quiet. Given up knowingly: a fix only in `<script>` that changes what is drawn (a computed
+    `:style`, a `v-if`'s computed, a sort order) — the next review watches for one.
+  - `passes on base` (5): 4 `false_positive`. The ratchet ones were real misses: the added test walks
+    `app/src` on disk, which the in-memory swap leaves at the change's text → *not judged* when an
+    added `walkdir` passes there with a source root among the suite's added lines — a closed list (`_…src` names such as
+    `_app_src` / `_SUITE_APP_SRC`, `src_root`, `task(s)_root`, a quoted `"src"`); a root spelled any other
+    way (`spec_dirs()`) still gets the finding, and `pathof(` alone (the repo root, from which a test may walk anywhere) doesn't count (a `readdir` of a test's own output still counts). Behind another: 39 runs over 15 commits (11 % of Julia on-base runs) were *not
+    judged* because swapping a task file registered its task twice → `_unregister_builtin_tasks_in!`
+    (registry.jl; by name and by type, so a renamed `fun_name` swaps too) before each include, in
+    `julia_on_base.jl` and in `julia_mutate.jl`, which hit the same error on any task file.
+  - Open: whether the 86 `fixed_pre_commit` tests pin the code's own output was not read.
   **The weekly judge keeps watch (2026-11-16):** every `untested` finding, whatever its tag, is swept
   as `kind: "untested"`. The pass mutates the function again in its worktree at the pinned SHA
   (`mutate_changed.py --at`; a carried one only when its file or a test it ran changed, so the

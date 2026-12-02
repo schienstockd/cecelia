@@ -1,6 +1,7 @@
 # Run test files against the code as it was before a change, in one process (no second package build):
 # load the suite preamble, delete every method the changed source files define, include each file's
-# BASE text under its own name, then run the tests. TEST_VALUE_PLAN.md → P4(a).
+# BASE text under its own name (forgetting first the tasks it registers), then run the tests.
+# TEST_VALUE_PLAN.md → P4(a).
 #
 #   pixi run julia --project=app scripts/julia_on_base.jl OUT.txt SRC=BASE … -- TEST.jl …
 #
@@ -32,7 +33,9 @@ function main(args)
                     m.module === C && String(m.file) == src && Base.delete_method(m)
                 end
             end
-            try include_string(C, read(base, String), src)
+            text = read(base, String)
+            C._unregister_builtin_tasks_in!(text)   # a task file registers at include; twice is an error
+            try include_string(C, text, src)
             catch e; push!(lines, "base-error $src: " * first(split(sprint(showerror, e), '\n'))) end
         end
     end
