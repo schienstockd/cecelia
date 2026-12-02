@@ -6,7 +6,7 @@
 
 import type { TaskEntry } from '../stores/tasks'
 import type { ChainTemplate } from '../tasks/types'
-import { isLiveStatus } from '../lib/taskStatus'
+import { isLiveStatus, taskImageUids } from '../lib/taskStatus'
 
 /** One function running on some of the selected images — what a follow-up can queue after. */
 export interface LiveGroup {
@@ -28,7 +28,7 @@ export function liveGroups(tasks: readonly TaskEntry[], selected: readonly strin
   for (const t of tasks) {
     if (t.history || t.projectUid !== projectUid || !isLiveStatus(t.status)) continue
     // a set-scope run covers all its members, not just the representative its row is keyed by
-    const on = (t.imageUids ?? [t.imageUid]).filter(u => sel.has(u))
+    const on = taskImageUids(t).filter(u => sel.has(u))
     if (!on.length) continue
     // A chain row is keyed by a synthetic id; its scheduler id comes off its frames (`backendTaskId`).
     // Not `backendTaskId || id`: a synthetic id is never banked, so the wait would hold forever.

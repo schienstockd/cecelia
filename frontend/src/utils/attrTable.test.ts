@@ -213,7 +213,7 @@ describe('round trip with the image table export', () => {
     expect(p.attrs).toEqual(['Donor', 'Tissue', 'name'])
     expect(p.ignored.filter(i => i.why === 'imageTable').map(i => i.header)).toEqual([
       'Channels', 'Channel 1', 'Channel 2', 'Z slices', 'Frames', 'Duration', 'Time increment', 'Time unit',
-      'Pixel size X', 'Pixel size Y', 'Pixel size Z', 'Pixel unit', 'Blocked', 'Excluded', 'Exclusion note'])
+      'Pixel size X', 'Pixel size Y', 'Pixel size Z', 'Pixel unit', 'Pixel unit X', 'Pixel unit Y', 'Pixel unit Z', 'Blocked', 'Excluded', 'Exclusion note'])
     expect(p.newAttrs).toEqual([])
     expect(planWrites(p)).toBe(false)
   })
@@ -228,8 +228,8 @@ describe('round trip with the image table export', () => {
   })
 
   it('an edited export writes only what was edited', () => {
-    const edited = fx('image-table-export.csv').replace('Core B1,2,DAPI,CD3,1,1,,,,0.5,0.5,1,µm,no,,Tonsil',
-                                                         'Core B1,2,DAPI,CD3,1,1,,,,0.5,0.5,1,µm,no,019,Tonsil')
+    const edited = fx('image-table-export.csv').replace('Core B1,2,DAPI,CD3,1,1,,,,0.5,0.5,1,µm,µm,µm,µm,no,,Tonsil',
+                                                         'Core B1,2,DAPI,CD3,1,1,,,,0.5,0.5,1,µm,µm,µm,µm,no,019,Tonsil')
     expect(edited).not.toBe(fx('image-table-export.csv'))
     const p = planImport(parseTable(edited)!, imgs, { column: 0, kind: 'name' })
     expect(p.writes).toEqual({ Donor: { Zc2wYb: '019' } })

@@ -2,6 +2,18 @@ import { describe, it, expect } from 'vitest'
 import { TASK_STATUS, rollupTaskStatus, isLiveStatus, type RollupTask } from './taskStatus'
 import type { TaskStatus } from '../stores/tasks'
 
+describe('tasksByImage', () => {
+  it('files a set-scope run under every member, a single-image run under its image', async () => {
+    const { tasksByImage } = await import('./taskStatus')
+    const set = { id: 's', imageUid: 'a', imageUids: ['a', 'b', 'c'] }
+    const one = { id: 'o', imageUid: 'b' }
+    const by = tasksByImage([set, one])
+    expect(by.get('a')?.map(t => t.id)).toEqual(['s'])
+    expect(by.get('b')?.map(t => t.id)).toEqual(['s', 'o'])
+    expect(by.get('c')?.map(t => t.id)).toEqual(['s'])     // a non-representative member gets the badge too
+  })
+})
+
 const ALL: TaskStatus[] = ['queued', 'running', 'done', 'failed', 'cancelled']
 const t = (status: TaskStatus, finishedAt?: string, seq?: number): RollupTask =>
   ({ status, ...(finishedAt ? { finishedAt: new Date(finishedAt) } : {}), ...(seq ? { seq } : {}) })

@@ -20,7 +20,7 @@
 // docs/MODULES.md → *Param advisories*.
 
 import type { Severity } from '../lib/severity'
-import { pixelSizeUm } from '../utils/physicalSize'
+import { axisLengthUnit, pixelSizeUm } from '../utils/physicalSize'
 import { isImageVersionField } from './paramValues'
 import { DEFAULT_VALUE_NAME } from '../utils/imageDelete'
 import { spanAnchorRate, runFrameSeconds, secondsLabel, type RateImage } from '../utils/frameDuration'
@@ -93,6 +93,10 @@ export interface AdvisorImage {
   activeValueName?: string
   /** every registered image version, valueName → filename */
   filepaths?: Record<string, string>
+  /** the active version's filename — changes when a re-run rewrites it */
+  filepath?: string | null
+  /** per-axis `PhysicalSize{X,Y,Z}Unit` overrides of `physicalSizeUnit` (`axisLengthUnit`) */
+  extraMeta?: Record<string, unknown> | null
   /** valueName → segmentation label filenames (matches `CciaImage.labels`). Used by cross-image
    *  advisors to check whether a selected pop's VN is present on every image. */
   labels?: Record<string, string[]>
@@ -126,6 +130,10 @@ export interface AdvisorContext {
   funName?: string
   images?: AdvisorImage[]
   values?: Record<string, unknown>
+  /** Per-image data revision (`project.dataVersion`, bumped when a task finishes on the image). An
+   *  advisor whose fetch reads the image's DATA keys `reloadOn` on it: a task's result is merged into
+   *  the same image object (`refreshImageMeta`), so the uid alone never changes. */
+  dataVersion?: Record<string, number>
 }
 
 /** The param an advisor is running ON — a structural subset of `ParamDef` (tasks/types.ts).
@@ -958,12 +966,18 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
   // ASYNC, not pure: the frame extent belongs to the ACTIVE image version, and only its store knows
   // it. `/api/images/geometry` reads it off that version (omit `valueName` ⇒ the ACTIVE one, which
   // is what the task will run against).
+  // Keyed by the active version + its data revision (`activeGeometryOpts`): a crop or correction that
+  // re-points the active version merges into the same image object, uid unchanged.
   anisotropyBoxUm: {
-    reloadOn: ctx => [ctx.images?.[0]?.uid],
+    reloadOn: ctx => {
+      const img = ctx.images?.[0]
+      return [img?.uid, img?.activeValueName, img?.filepath, img?.uid ? ctx.dataVersion?.[img.uid] ?? 0 : 0]
+    },
     advise: async (value, ctx) => {
       const img = ctx.images?.[0]
       if (!img?.uid || !ctx.projectUid) return null
-      const geom = await frameGeometry(ctx.projectUid, img.uid, pixelSizeUm(img.physicalSizeX, img.physicalSizeUnit))
+      const geom = await frameGeometry(ctx.projectUid, img.uid, pixelSizeUm(img.physicalSizeX, axisLengthUnit(img, 'X')),
+                                       activeGeometryOpts(img, ctx.dataVersion?.[img.uid]))
       return anisoGridAdvisory(value, geom)
     },
   },
@@ -1027,7 +1041,11 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
   popsToCluster: popsCompatAdvisor,
 
   motionDimsSelection: {
-    reloadOn: ctx => [ctx.images?.[0]?.uid, ctx.values?.valueName],
+    // the data revision too: tracking adds the track columns to the SAME image (uid unchanged)
+    reloadOn: ctx => {
+      const uid = ctx.images?.[0]?.uid
+      return [uid, ctx.values?.valueName, uid ? ctx.dataVersion?.[uid] ?? 0 : 0]
+    },
     advise: async (value, ctx) => {
       const img = ctx.images?.[0]
       if (!img || !ctx.projectUid) return null
@@ -1073,6 +1091,16 @@ export function frameGeometry(
   })()
   _geomCache.set(key, p)
   return p.then(g => g && { ...g, umPerPx })
+}
+
+/** The `frameGeometry` opts for an image's ACTIVE version at its current data revision — the active
+ *  name, plus the active filename and `project.dataVersion[uid]` as `rev`, so a version switch, a
+ *  re-run or a crop/correction re-reads instead of serving the extent cached for the old one. The ONE
+ *  key every caller that wants "the active version, now" passes. */
+export function activeGeometryOpts(
+  img: { activeValueName?: string | null; filepath?: string | null }, dataRev?: number | null,
+): { version: string | null; rev: string } {
+  return { version: img.activeValueName ?? null, rev: `${img.filepath ?? ''}|${dataRev ?? 0}` }
 }
 
 /** Drop cached geometry — call after anything that can change a version's extent (crop, correction). */

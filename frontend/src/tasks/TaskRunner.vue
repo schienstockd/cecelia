@@ -42,7 +42,7 @@ import TaskSummaryLine from './TaskSummaryLine.vue'
 import { taskGatingReason } from '../utils/taskGating'
 import { taskMaturity, taskOptionSuffix } from '../utils/maturity'
 import MaturityIndicator from '../components/MaturityIndicator.vue'
-import { frameGeometry } from './paramAdvisors'
+import { frameGeometry, activeGeometryOpts } from './paramAdvisors'
 import { groupTaskDefs } from '../utils/taskGroups'
 import { checkLine, linkTaskMentions, type MentionTarget } from '../utils/taskDiscovery'
 import { mentionTargets } from '../utils/kiwiTurn'
@@ -284,11 +284,18 @@ function setMemory(gb: number) { saveRunChoice({ ...runChoice.value, resources: 
 // The memory the largest selected image needs (the spec's measured model): frame sizes come from the
 // cached `/api/images/geometry` reads the param advisors already make.
 const hpcFrames = ref<FrameSize[]>([])
-watch([onHpc, () => props.selectedUids.join(',')], async ([on]) => {
+// Keyed by each image's ACTIVE version + data revision: a crop or drift correction changes the
+// frame size without changing the uid.
+const hpcGeomOpts = (u: string) => {
+  const img = projectStore.imageByUid(u)
+  return activeGeometryOpts(img ?? {}, projectStore.dataVersion[u])
+}
+watch([onHpc, () => props.selectedUids.map(u => JSON.stringify(hpcGeomOpts(u))).join(',')], async ([on]) => {
   if (!on) return
   const uids = props.selectedUids
   const pu = projectMeta.current?.uid ?? ''
-  const got = (await Promise.all(uids.map(u => frameGeometry(pu, u)))).filter((g): g is NonNullable<typeof g> => !!g)
+  const got = (await Promise.all(uids.map(u => frameGeometry(pu, u, undefined, hpcGeomOpts(u)))))
+    .filter((g): g is NonNullable<typeof g> => !!g)
   if (uids.join(',') === props.selectedUids.join(',')) hpcFrames.value = got   // a newer selection wins
 }, { immediate: true })
 const hpcMemory = computed(() => onHpc.value && taskDef.value && hpcForm.value

@@ -110,3 +110,59 @@ describe('calibratedPixelSizesUm', () => {
     expect(calibratedPixelSizesUm(undefined)).toEqual([])
   })
 })
+
+describe('axisLengthUnit', () => {
+  it('a non-blank per-axis unit wins over the shared one; blank or absent falls back', async () => {
+    const { axisLengthUnit } = await import('./physicalSize')
+    const img = { physicalSizeUnit: 'nm', extraMeta: { PhysicalSizeYUnit: 'micrometer', PhysicalSizeZUnit: '  ' } }
+    expect(axisLengthUnit(img, 'X')).toBe('nm')
+    expect(axisLengthUnit(img, 'Y')).toBe('micrometer')
+    expect(axisLengthUnit(img, 'Z')).toBe('nm')                 // blank = absent, as tissueExtent's axisUm
+    expect(axisLengthUnit({ physicalSizeUnit: null }, 'Z')).toBeNull()
+  })
+})
+
+describe('calibratedPixelSizesUm — per-axis X unit', () => {
+  it('converts X in its own unit when the image has one', () => {
+    expect(calibratedPixelSizesUm([{ physicalSizeX: 500, physicalSizeUnit: 'micrometer',
+                                     extraMeta: { PhysicalSizeXUnit: 'nm' } }])).toEqual([0.5])
+  })
+})
+
+describe('extraMetaAfterCalibrationEdit', () => {
+  it('drops the override of an axis entered without its own unit, as apply_calibration_edit! does', async () => {
+    const { extraMetaAfterCalibrationEdit } = await import('./physicalSize')
+    const meta = { PhysicalSizeZUnit: 'micrometer', PhysicalSizeYUnit: 'nm', Other: 1 }
+    expect(extraMetaAfterCalibrationEdit(meta, { PhysicalSizeZ: 2 })).toEqual({ PhysicalSizeYUnit: 'nm', Other: 1 })
+    expect(meta.PhysicalSizeZUnit).toBe('micrometer')                                   // not mutated
+    expect(extraMetaAfterCalibrationEdit(meta, { PhysicalSizeZ: 2, PhysicalSizeZUnit: 'micrometer' })).toBeUndefined()
+    // sent with its own unit (copied from a reference): the target takes that override
+    expect(extraMetaAfterCalibrationEdit({ Other: 1 }, { PhysicalSizeZ: 2, PhysicalSizeZUnit: 'pixel' }))
+      .toEqual({ Other: 1, PhysicalSizeZUnit: 'pixel' })
+    expect(extraMetaAfterCalibrationEdit(meta, { TimeIncrement: 2 })).toBeUndefined()   // untouched axis keeps it
+    expect(extraMetaAfterCalibrationEdit(undefined, { PhysicalSizeZ: 2 })).toBeUndefined()
+  })
+})
+
+describe('withAxisUnitFields', () => {
+  it('writes an edited axis with its own unit so the backend does not relabel it into the shared one', async () => {
+    const { withAxisUnitFields, axisUnitOverride } = await import('./physicalSize')
+    const ref = { physicalSizeUnit: 'nm', extraMeta: { PhysicalSizeZUnit: 'micrometer', PhysicalSizeXUnit: 'nm' } }
+    expect(axisUnitOverride(ref, 'Z')).toBe('micrometer')
+    expect(axisUnitOverride(ref, 'X')).toBeNull()                  // same as the shared unit: no override
+    expect(withAxisUnitFields({ PhysicalSizeZ: 2, PhysicalSizeUnit: 'nm' }, ref))
+      .toEqual({ PhysicalSizeZ: 2, PhysicalSizeUnit: 'nm', PhysicalSizeZUnit: 'micrometer' })
+    expect(withAxisUnitFields({ PhysicalSizeX: 300 }, ref)).toEqual({ PhysicalSizeX: 300 })   // Z not edited
+    expect(withAxisUnitFields({ PhysicalSizeZ: 2 }, null)).toEqual({ PhysicalSizeZ: 2 })
+  })
+})
+
+describe('xyScaleText', () => {
+  it('writes one unit when X and Y share it, one per axis when they differ', async () => {
+    const { xyScaleText } = await import('./physicalSize')
+    expect(xyScaleText({ physicalSizeX: 0.5, physicalSizeY: 0.5, physicalSizeUnit: 'micrometer' })).toBe('XY 0.5 × 0.5 µm/px')
+    expect(xyScaleText({ physicalSizeX: 500, physicalSizeY: 0.5, physicalSizeUnit: 'nm',
+                         extraMeta: { PhysicalSizeYUnit: 'micrometer' } })).toBe('XY 500 nm × 0.5 µm/px')
+    expect(xyScaleText({ physicalSizeX: null, physicalSizeY: null })).toBe('XY ? × ? µm/px')
+  })
+})

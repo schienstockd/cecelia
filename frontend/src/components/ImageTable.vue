@@ -9,7 +9,7 @@ import { openViewerWindow } from '../utils/viewerWindow'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
 import { useTaskStore, type TaskStatus, type TaskEntry } from '../stores/tasks'
-import { rollupTaskStatus } from '../lib/taskStatus'
+import { rollupTaskStatus, tasksByImage } from '../lib/taskStatus'
 import { useTaskDefsStore } from '../stores/taskDefs'
 import { metadataWarning } from '../lib/imageMetadataWarnings'
 import { qcSummary, qcState as qcStateOf, qcTooltipHtml } from '../lib/qc'
@@ -17,7 +17,7 @@ import { staleFindings } from '../lib/staleOutputs'
 import { useStaleOutputsStore } from '../stores/staleOutputs'
 import { isExcluded, isIncluded, isImported, imageRating, IMAGE_RATINGS, type ImageRating, isBlocked, blockedReason, excludedReason, canSelectExcluded as canSelectExcludedOn } from '../utils/inclusion'
 import { timelapseDuration, sortImages } from '../utils/imageTable'
-import { shortUnit, shortTimeUnit, fmtNum } from '../utils/physicalSize'
+import { shortUnit, shortTimeUnit, fmtNum, axisLengthUnit, xyScaleText } from '../utils/physicalSize'
 import { type SortState } from '../utils/sortRows'
 import SelectionTable, { type SelectionColumn } from './SelectionTable.vue'
 import { useCopyFlash } from '../composables/useCopyFlash'
@@ -109,20 +109,14 @@ function qcTip(img: CciaImage): string | Record<string, unknown> {
 // rare and silently mislabelling it would be worse than the extra character. `shortUnit` / `fmtNum`
 // live in `utils/physicalSize` so the modal renders the same "0.346 µm" instead of the raw double.
 function scaleText(img: CciaImage): string {
-  const u = shortUnit(img.physicalSizeUnit)
   const parts: string[] = []
-  if (img.physicalSizeX != null) parts.push(`${fmtNum(img.physicalSizeX)} ${u}`)
+  if (img.physicalSizeX != null) parts.push(`${fmtNum(img.physicalSizeX)} ${shortUnit(axisLengthUnit(img, 'X'))}`)
   if (img.timeIncrement != null) parts.push(`${fmtNum(img.timeIncrement)} ${shortTimeUnit(img.timeIncrementUnit)}`)
   return parts.join(' · ') || '—'
 }
 function scaleTip(img: CciaImage): string {
-  const u = shortUnit(img.physicalSizeUnit)
-  const x = img.physicalSizeX != null ? fmtNum(img.physicalSizeX) : '?'
-  const y = img.physicalSizeY != null ? fmtNum(img.physicalSizeY) : '?'
-  const bits = [`XY ${x} × ${y} ${u}/px`]
-  // a per-axis Z unit (extraMeta.PhysicalSizeZUnit) wins, as in tissueExtent / the backend
-  const zu = typeof img.extraMeta?.PhysicalSizeZUnit === 'string' ? shortUnit(img.extraMeta.PhysicalSizeZUnit) : u
-  if (img.physicalSizeZ != null) bits.push(`Z ${fmtNum(img.physicalSizeZ)} ${zu}`)
+  const bits = [xyScaleText(img)]
+  if (img.physicalSizeZ != null) bits.push(`Z ${fmtNum(img.physicalSizeZ)} ${shortUnit(axisLengthUnit(img, 'Z'))}`)
   if (img.timeIncrement != null)
     bits.push(`${fmtNum(img.timeIncrement)} ${shortTimeUnit(img.timeIncrementUnit)} per frame`)
   return bits.join(' · ')
@@ -414,12 +408,9 @@ function openViewer(img: CciaImage) {
 // change rather than re-filtered per cell: the badge, its tooltip and the spinner each ask, and the
 // scan is over EVERY task in the store.
 const moduleTasks = computed(() => {
-  const by = new Map<string, TaskEntry[]>()
-  if (!props.module) return by
-  for (const t of taskStore.forModule(props.module, projectMeta.current?.uid)) {
-    const list = by.get(t.imageUid); list ? list.push(t) : by.set(t.imageUid, [t])
-  }
-  return by
+  if (!props.module) return new Map<string, TaskEntry[]>()
+  // a set-scope run badges every member, not only its representative row
+  return tasksByImage(taskStore.forModule(props.module, projectMeta.current?.uid))
 })
 
 // An image can have SEVERAL tasks in one module — a failed run, its re-run, a second value name. The

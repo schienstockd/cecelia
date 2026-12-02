@@ -13,6 +13,7 @@ import { useProjectStore, type CciaImage } from '../stores/project'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
 import { postJson } from '../utils/api'
+import { extraMetaAfterCalibrationEdit, axisUnitOverride, withAxisUnitFields, shortUnit } from '../utils/physicalSize'
 import { metadataWarning, flaggedFields, downstreamArtifactsNote, type PhysField as WarnField } from '../lib/imageMetadataWarnings'
 import ChipSelect, { type ChipOption } from './ChipSelect.vue'
 
@@ -146,8 +147,18 @@ function currentFields(): Record<string, unknown> {
     fields.PhysicalSizeUnit = physUnit.value
   if (includeT.value && timeInc.value != null) fields.TimeIncrement     = timeInc.value
   if (includeT.value && timeUnit.value)        fields.TimeIncrementUnit = timeUnit.value
-  return fields
+  // an axis still showing the focused image's own-unit value is written with that unit; a typed one
+  // is in the shared unit selected beside it
+  return withAxisUnitFields(fields, focusedImg.value, true)
 }
+// The focused image's own unit per axis, shown beside that axis while its value is the seeded one
+// (a typed value is in the shared select's unit).
+const ownUnit = computed(() => {
+  const img = focusedImg.value
+  const own = (a: 'X' | 'Y' | 'Z', v: number | null) =>
+    v === (img?.[`physicalSize${a}`] ?? null) ? axisUnitOverride(img, a) : null
+  return { X: own('X', physX.value), Y: own('Y', physY.value), Z: own('Z', physZ.value) }
+})
 function referenceFields(img: CciaImage): Record<string, unknown> {
   const fields: Record<string, unknown> = {}
   if (includeX.value && img.physicalSizeX != null)     fields.PhysicalSizeX     = img.physicalSizeX
@@ -157,7 +168,7 @@ function referenceFields(img: CciaImage): Record<string, unknown> {
     fields.PhysicalSizeUnit = img.physicalSizeUnit
   if (includeT.value && img.timeIncrement != null)     fields.TimeIncrement     = img.timeIncrement
   if (includeT.value && img.timeIncrementUnit)         fields.TimeIncrementUnit = img.timeIncrementUnit
-  return fields
+  return withAxisUnitFields(fields, img)
 }
 // Only copies keys actually present in `fields` (i.e. actually sent to the backend) into the
 // local store patch. `Object.assign` in updateImageMeta would otherwise happily write
@@ -173,6 +184,13 @@ function patchFrom(fields: Record<string, unknown>): Record<string, unknown> {
   if ('TimeIncrement' in fields)     patch.timeIncrement     = fields.TimeIncrement
   if ('TimeIncrementUnit' in fields) patch.timeIncrementUnit = fields.TimeIncrementUnit
   return patch
+}
+
+// Per image: an edited axis loses its per-axis unit override, as the backend drops it — left in the
+// store it would relabel the new value until the image meta is re-read.
+function withAxisUnits(uid: string, patch: Record<string, unknown>, fields: Record<string, unknown>) {
+  const extraMeta = extraMetaAfterCalibrationEdit(project.imageByUid(uid)?.extraMeta, fields)
+  return extraMeta ? { ...patch, extraMeta } : patch
 }
 
 async function pushFieldsTo(fields: Record<string, unknown>, uids: string[]): Promise<boolean> {
@@ -194,7 +212,7 @@ async function apply() {
   try {
     await pushFieldsTo(fields, targetUids.value)
     const patch = patchFrom(withAutoFlagsCleared(fields))
-    for (const uid of targetUids.value) project.updateImageMeta(uid, patch)
+    for (const uid of targetUids.value) project.updateImageMeta(uid, withAxisUnits(uid, patch, fields))
     log.info(`Updated physical size/timing for ${targetUids.value.length} image(s).`, { source: 'metadata' })
     emit('close')
   } catch (e) {
@@ -216,7 +234,7 @@ async function copyToSelected() {
   try {
     await pushFieldsTo(fields, uids)
     const patch = patchFrom(withAutoFlagsCleared(fields))
-    for (const u of uids) project.updateImageMeta(u, patch)
+    for (const u of uids) project.updateImageMeta(u, withAxisUnits(u, patch, fields))
     log.info(`Copied to ${uids.length} selected image(s).`, { source: 'metadata' })
   } catch (e) {
     log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })
@@ -240,7 +258,7 @@ async function fillFlagged() {
   try {
     await pushFieldsTo(fields, targets.map(t => t.uid))
     const patch = patchFrom(withAutoFlagsCleared(fields))
-    for (const t of targets) project.updateImageMeta(t.uid, patch)
+    for (const t of targets) project.updateImageMeta(t.uid, withAxisUnits(t.uid, patch, fields))
     log.info(`Filled ${targets.length} flagged image(s) from "${img.name}".`, { source: 'metadata' })
   } catch (e) {
     log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })
@@ -279,14 +297,17 @@ async function fillFlagged() {
           <input class="field-input" :class="{ warn: targetFlags.has('x'), mixed: isMixed('physicalSizeX') }"
             type="number" step="any" v-model.number="physX" :disabled="!includeX" placeholder="—"
             v-tooltip.bottom="isMixed('physicalSizeX') ? 'Other selected images have a different X — this is just ' + focusedImg?.name + '\'s' : null" />
+          <span v-if="ownUnit.X" class="cc-muted axis-unit" v-tooltip.bottom="'X has its own unit'">{{ shortUnit(ownUnit.X) }}</span>
           <label class="dim-label cc-muted" v-tooltip.bottom="'Pixel size in Y'">Y</label>
           <input class="field-input" :class="{ warn: targetFlags.has('y'), mixed: isMixed('physicalSizeY') }"
             type="number" step="any" v-model.number="physY" :disabled="!includeY" placeholder="—"
             v-tooltip.bottom="isMixed('physicalSizeY') ? 'Other selected images have a different Y — this is just ' + focusedImg?.name + '\'s' : null" />
+          <span v-if="ownUnit.Y" class="cc-muted axis-unit" v-tooltip.bottom="'Y has its own unit'">{{ shortUnit(ownUnit.Y) }}</span>
           <label class="dim-label cc-muted" v-tooltip.bottom="'Voxel depth — the Z step'">Z</label>
           <input class="field-input" :class="{ warn: targetFlags.has('z'), mixed: isMixed('physicalSizeZ') }"
             type="number" step="any" v-model.number="physZ" :disabled="!includeZ" placeholder="—"
             v-tooltip.bottom="isMixed('physicalSizeZ') ? 'Other selected images have a different Z — this is just ' + focusedImg?.name + '\'s' : null" />
+          <span v-if="ownUnit.Z" class="cc-muted axis-unit" v-tooltip.bottom="'Z has its own unit'">{{ shortUnit(ownUnit.Z) }}</span>
           <select class="field-input unit-input" v-model="physUnit" v-tooltip.bottom="'Unit for X/Y/Z'">
             <option value="micrometer">µm</option>
             <option value="nanometer">nm</option>
@@ -357,6 +378,7 @@ async function fillFlagged() {
 .field-input.warn { border-color: var(--cc-sev-warn) !important; background: var(--cc-tint-amber); }
 .field-input.mixed { border: 1px dashed var(--cc-ink-blue) !important; background: var(--cc-tint-blue); cursor: help; }
 .unit-input { flex: 0 0 4.2rem; }
+.axis-unit { flex: 0 0 auto; }
 
 .footer-spacer { flex: 1; }
 /* buttons use the global .cc-btn utilities (style.css) */
