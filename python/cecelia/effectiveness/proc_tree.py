@@ -3,7 +3,8 @@
 `subprocess.run(timeout=)` kills the command alone: the workers and test runners it forked live on,
 holding the output pipe (on Windows `run` then waits on it) and the CPU. The Python twin of Julia's
 `_kill_tree` (`app/src/jobs.jl`); used by the recital's mutation step (`test_value`,
-`scripts/mutate_changed.py`), its `claude -p` reviewers (`recital._default_runner`) and the
+`scripts/mutate_changed.py`) and on-base test runs, its `claude -p` reviewers (`recital._default_runner`),
+the judge's streamed fix sessions (`scripts/judge/auto_fix.py`, `popen_tree` + `kill_tree`) and the
 agent-eval runners' SIGTERM teardown (`exit_on_sigterm`).
 """
 from __future__ import annotations
@@ -17,7 +18,7 @@ import typing as _t
 
 
 def kill_tree(p: subprocess.Popen, term_grace: float) -> None:
-    """Kill `p` and everything it started (`run_tree` put them in one session). POSIX: SIGTERM to
+    """Kill `p` and everything it started (`popen_tree` put them in one session). POSIX: SIGTERM to
     the group, then SIGKILL once it is empty or `term_grace` is up; the SIGTERM lets a `run_tree`
     caller inside (`exit_on_sigterm`) kill its own session's children first.
     Windows: `taskkill /T`, which walks the tree by parent pid, nested groups included."""
@@ -41,19 +42,26 @@ def kill_tree(p: subprocess.Popen, term_grace: float) -> None:
     p.kill()
 
 
+def popen_tree(cmd: _t.Sequence[str], **kw) -> subprocess.Popen:
+    """`subprocess.Popen(cmd, **kw)` in a session (Windows: a process group) of its own, so
+    `kill_tree` reaches everything it starts. For a caller that reads the output as it comes
+    (`run_tree` waits for it all); pair it with `kill_tree` on a timeout, never `p.kill()`."""
+    if os.name == "posix":
+        kw["start_new_session"] = True
+    else:
+        kw["creationflags"] = kw.get("creationflags", 0) | subprocess.CREATE_NEW_PROCESS_GROUP
+    return subprocess.Popen(cmd, **kw)
+
+
 def run_tree(cmd: _t.Sequence[str], *, timeout: float | None, term_grace: float = 5.0,
              input: _t.AnyStr | None = None, **kw) -> subprocess.CompletedProcess:
     """`subprocess.run(cmd, capture_output=True, timeout=…, input=…)`, but a timeout (or an exception,
     a Ctrl-C, a SIGTERM turned into one) kills the command's whole process tree. `subprocess.run`
     kills the command only: mutmut's workers and the test runners they fork live on, holding the
     output pipe (Windows then waits on it) and the CPU. Raises `subprocess.TimeoutExpired`."""
-    if os.name == "posix":
-        kw["start_new_session"] = True
-    else:
-        kw["creationflags"] = kw.get("creationflags", 0) | subprocess.CREATE_NEW_PROCESS_GROUP
     # its own session has no terminal to read
     kw.setdefault("stdin", subprocess.DEVNULL if input is None else subprocess.PIPE)
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw) as p:
+    with popen_tree(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw) as p:
         try:
             out, err = p.communicate(input, timeout=timeout)
         except BaseException as e:

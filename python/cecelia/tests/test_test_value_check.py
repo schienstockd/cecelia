@@ -126,21 +126,26 @@ class BulletsTest(unittest.TestCase):
         self.assertNotIn("b.py", note)
 
 
+def _py_checkout(root: pathlib.Path) -> None:
+    """A git checkout at `root` with `python/pkg/tests/` and `scripts/m.py` (`X = 1`) committed."""
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=root,   # noqa: E731
+                                    check=True, capture_output=True)
+    git("init", "-q")
+    (root / "scripts").mkdir()
+    (root / "scripts/m.py").write_text("X = 1\n", encoding="utf-8")
+    (root / "python/pkg/tests").mkdir(parents=True)
+    (root / "app").mkdir()
+    for f in ("python/pkg/__init__.py", "python/pkg/tests/__init__.py", "app/x.jl"):
+        (root / f).write_text("", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+
+
 class PythonOnBaseTest(unittest.TestCase):
     def test_a_scripts_module_a_test_loads_by_path_is_heads_not_the_changes(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
-            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=root,   # noqa: E731
-                                            check=True, capture_output=True)
-            git("init", "-q")
-            (root / "scripts").mkdir()
-            (root / "scripts/m.py").write_text("X = 1\n", encoding="utf-8")
-            (root / "python/pkg/tests").mkdir(parents=True)
-            (root / "app").mkdir()
-            for f in ("python/pkg/__init__.py", "python/pkg/tests/__init__.py", "app/x.jl"):
-                (root / f).write_text("", encoding="utf-8")
-            git("add", ".")
-            git("commit", "-q", "-m", "base")
+            _py_checkout(root)
             (root / "scripts/m.py").write_text("X = 2\n", encoding="utf-8")   # the change
             test = ("import pathlib, runpy, unittest\n"
                     "class T(unittest.TestCase):\n"
@@ -155,7 +160,7 @@ class JuliaOnBaseTest(unittest.TestCase):
     def run_with(self, out_text, sources=("app/src/a.jl",)):
         def fake(cmd, **kw):
             pathlib.Path(cmd[3]).write_text(out_text, encoding="utf-8")   # julia_on_base.jl's OUT.txt
-        with mock.patch.object(tv.subprocess, "run", fake), mock.patch.object(tv, "_head_text", lambda r, p: ""):
+        with mock.patch.object(tv, "run_tree", fake), mock.patch.object(tv, "_head_text", lambda r, p: ""):
             return tv.julia_on_base(_REPO, list(sources), ["app/test/suite/acq.jl"])
 
     def test_a_failing_test_is_a_failure_and_none_is_a_pass(self):
@@ -171,11 +176,63 @@ class JuliaOnBaseTest(unittest.TestCase):
         with self.assertRaisesRegex(tv.CannotJudge, "only `app/src/Cecelia.jl` changed"):
             self.run_with("", sources=("app/src/Cecelia.jl",))
         seen = []
-        with mock.patch.object(tv.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or
+        with mock.patch.object(tv, "run_tree", lambda cmd, **kw: seen.append(cmd) or
                                pathlib.Path(cmd[3]).write_text("", encoding="utf-8")), \
                 mock.patch.object(tv, "_head_text", lambda r, p: ""):
             tv.julia_on_base(_REPO, ["app/src/Cecelia.jl", "app/src/a.jl"], ["app/test/suite/acq.jl"])
         self.assertFalse(any("Cecelia.jl=" in a for a in seen[0]))
+
+
+class OnBaseTimeoutTest(unittest.TestCase):
+    """A hung on-base run is killed at its cap, with what it started, and is no verdict: the old
+    runs had no timeout, so a hanging test blocked the commit forever."""
+
+    def test_a_hanging_runner_is_not_judged_within_the_cap(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            _py_checkout(root)
+            pid_file = root / "child.pid"
+            sleeper = f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+            test = ("import subprocess, sys, time, unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_x(self):\n"
+                    f"        subprocess.Popen([sys.executable, '-c', {sleeper!r}], stdout=subprocess.DEVNULL)\n"
+                    "        time.sleep(60)\n")
+            path = "python/pkg/tests/test_m.py"
+            added = tv.Added({path: ["pkg.tests.test_m.T.test_x"]}, [], (path, 1))
+            t0 = time.monotonic()
+            got = tv.default_on_base(root, added, ["scripts/m.py"], lambda p: test, timeout=3)
+            self.assertLess(time.monotonic() - t0, 3 + 15)
+            self.assertEqual(got, {"unjudged": {"py": "timed out after 3 s"}})
+            if os.name == "posix":   # Windows: `taskkill /T` walks the tree; the time bound is the check
+                pid = int(pid_file.read_text(encoding="utf-8"))
+                for _ in range(50):   # reparented to init, which reaps it a moment after the kill
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(0.1)
+                else:
+                    os.kill(pid, 9)
+                    self.fail(f"the test's child {pid} outlived the cap")
+            # a timeout isn't cached: the next round runs it again
+            with mock.patch.object(tv, "python_on_base", lambda *a: True):
+                self.assertEqual(tv.default_on_base(root, added, ["scripts/m.py"], lambda p: test, timeout=3),
+                                 {"py": True})
+
+    def test_the_recital_says_it_timed_out_and_passes_its_cap_on(self):
+        seen = {}
+
+        def on_base(root, added, sources, staged, timeout):
+            seen["timeout"] = timeout
+            return {"unjudged": {"jl": str(tv.OnBaseTimeout(timeout))}}
+        with mock.patch.object(tv, "default_on_base", on_base), \
+                mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": os.devnull}):
+            body = tv.run_test_value_check(_SRC + _PY_TEST, root=_REPO, mutate=lambda root: {"files": []},
+                                           staged=lambda p: _PY_TEST_TEXT, result_globs=_GLOBS, branch="b",
+                                           commit="c", on_base_timeout=42)
+        self.assertEqual(seen["timeout"], 42)
+        self.assertIn("_Julia on base: not judged — timed out after 42 s_", body)
 
 
 class BrowserTestBulletTest(unittest.TestCase):
@@ -219,7 +276,7 @@ class OnBaseCacheTest(unittest.TestCase):
             calls = []
             text = {"app/src/a.jl": "f() = 1", "app/test/suite/acq.jl": "@test f() == 1"}
 
-            def jl(root, sources, suites):
+            def jl(root, sources, suites, timeout):
                 calls.append(1)
                 raise tv.CannotJudge("wouldn't load")
             with mock.patch.object(tv, "julia_on_base", jl):

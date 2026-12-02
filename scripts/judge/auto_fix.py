@@ -55,6 +55,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import agent_sandbox, auto_run  # noqa: E402
+from cecelia.effectiveness.proc_tree import kill_tree, popen_tree  # noqa: E402
 from cecelia.effectiveness.claude_cli import (  # noqa: E402
     RateLimited, failure_text, limit_in_text, limit_resets_at, models, rate_limit, read_result, reset_at, resolve_claude_bin,
     synthetic_limit, with_reset)
@@ -124,6 +125,8 @@ BUNDLE_USD = 10.0
 #: `--auto` queue, unless its fix touched `PROTECTED` (it would stop there again: it stays the owner's).
 STRANDED_DAYS = 14
 TIMEOUT_SEC = 3 * 3600
+#: Seconds a timed-out session's process tree gets after SIGTERM before SIGKILL (`proc_tree.kill_tree`).
+KILL_GRACE_S = 5.0
 #: A credential in the staged diff: the agent's sandbox can't reach the network, but what it writes
 #: into the worktree, this script pushes. GitHub, Anthropic and SSH-key shapes.
 SECRET_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-ant-[A-Za-z0-9_-]{20,})"
@@ -527,9 +530,10 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
     result, sid, timed_out, cut_off, resets = {}, resume, threading.Event(), None, None
     try:
         with tempfile.TemporaryFile("w+", encoding="utf-8") as err, Progress(label, out=out, cwd=cwd) as progress:
-            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, cwd=str(cwd),
-                                    env=agent_sandbox.agent_env(), text=True, encoding="utf-8")
-            timer = threading.Timer(timeout, lambda: (timed_out.set(), proc.kill()))
+            # its own session: a timeout kills the tools and MCP servers it started too, not `claude` alone
+            proc = popen_tree(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, cwd=str(cwd),
+                              env=agent_sandbox.agent_env(), text=True, encoding="utf-8")
+            timer = threading.Timer(timeout, lambda: (timed_out.set(), kill_tree(proc, KILL_GRACE_S)))
             timer.start()
             try:
                 proc.stdin.write(prompt)
@@ -546,6 +550,9 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
                         cut_off = synthetic_limit(ev) or cut_off
                         resets = limit_resets_at(ev) or resets
                 code = proc.wait()
+            except BaseException:   # a Ctrl-C mid-stream: no session left behind
+                kill_tree(proc, KILL_GRACE_S)
+                raise
             finally:
                 timer.cancel()
             progress.note = f"${float(result.get('total_cost_usd') or 0.0):.2f}"
