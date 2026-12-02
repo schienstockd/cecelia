@@ -21,7 +21,7 @@ cell `i` covering `[i·step, (i+1)·step)` from the image origin), `axes` (e.g. 
 (the image's µm per axis; the grid's cells nearest the far side reach past it — the last one starts at
 or beyond it — so an area clips every cell to it), `extentFromImage` (false when the image store could
 not be read: `extent` is then the cells' own extent plus twice the radius, not the frame), `closeRadius`,
-`fillHoles`. Piece numbers are per frame: piece 1 at one time point is not piece 1 at
+`fillHoles`, `wholeTissue` (the region was every cell — a tissue outline — not a population). Piece numbers are per frame: piece 1 at one time point is not piece 1 at
 the next.
 """
 
@@ -39,7 +39,7 @@ from cecelia.utils.atomic_io import atomic_path, write_json_atomic
 
 
 @contextlib.contextmanager
-def _shape_file(path, frame_ids, grid, step, axes, extent, extent_from_image, close_um, fill_holes):
+def _shape_file(path, frame_ids, grid, step, axes, extent, extent_from_image, close_um, fill_holes, whole):
     """The shape file (module docstring), filled one frame at a time — a long movie's grids are never all
     in memory. Yields ``put(i, mask, fields)``; the file appears only when the run gets through every
     frame (`atomic_path`). ``path`` None = not written."""
@@ -58,6 +58,7 @@ def _shape_file(path, frame_ids, grid, step, axes, extent, extent_from_image, cl
         f.attrs["extentFromImage"] = bool(extent_from_image)
         f.attrs["closeRadius"] = float(close_um)
         f.attrs["fillHoles"] = bool(fill_holes)
+        f.attrs["wholeTissue"] = bool(whole)
 
         def put(i, mask, fields):
             f["inside"][i] = mask.astype(np.uint8)
@@ -130,7 +131,7 @@ def run(params):
     piece = np.zeros(len(labels), np.int32)
     lines, pieces, small, step = [], [], [], reu.grid_step(close_um)
     with _shape_file(params.get("maskPath"), frame_ids, reu.grid_shape(extent, step), step, axes, extent,
-                     extent_from_image, close_um, fill_holes) as put:
+                     extent_from_image, close_um, fill_holes, region_labels is None) as put:
         for i, t in enumerate(frame_ids):
             here = np.where(np.isfinite(frames), frames, -1).astype(int) == t
             mask, step = reu.region_mask(coords[here & in_region], extent, close_um, fill_holes)

@@ -1105,6 +1105,7 @@ _crosstab_value_label(normalize::Symbol) =
 
 # The composition's value label — what the cell number is under each `normalize` (see `_matrix_agg`).
 _composition_value_label(normalize::Symbol) =
+    normalize == :density ? "cells per mm² of region" :
     normalize == :row ? "fraction of population" : normalize == :col ? "fraction of region" :
     normalize == :total ? "fraction" : normalize == :enrichment ? "log2 enrichment" : "count"
 
@@ -1533,7 +1534,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
                            category::Union{AbstractString,Nothing}=nothing,
                            separator::AbstractString="_", zscore::Bool=false,
-                           matrix_normalize::Symbol=:none,
+                           matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
                            cluster_suffix::Union{AbstractString,Nothing}=nothing,
                            stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
     pops = String.(collect(pops))
@@ -1560,7 +1561,8 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                  stats_enabled=stats_enabled, stats_test=stats_test), fit), shares_changed) |>
-        r -> _attach_cluster_names!(r, named)
+        r -> _attach_cluster_names!(r, named) |>
+        r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, [eff_vn])
 end
 
 # A track run's share rows (`popfrac:`) read back as the run saved them (`freeze_run_pop_fractions!`):
@@ -1608,7 +1610,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
                            category::Union{AbstractString,Nothing}=nothing,
                            separator::AbstractString="_", zscore::Bool=false,
-                           matrix_normalize::Symbol=:none,
+                           matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
                            attr_map::Union{Nothing,AbstractDict}=nothing, attr_order=nothing,
                            cluster_suffix::Union{AbstractString,Nothing}=nothing,
                            stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
@@ -1650,6 +1652,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)
     _attach_cluster_names!(result, named)
+    _maybe_region_density!(result, imgs, uids, matrix_mode, category, matrix_normalize, tissue_edge, granularity, [eff_vn])
 end
 
 # ── Multiple SEGMENTATIONS on one plot ────────────────────────────────────────────
@@ -1807,7 +1810,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
                            category::Union{AbstractString,Nothing}=nothing,
                            separator::AbstractString="_", zscore::Bool=false,
-                           matrix_normalize::Symbol=:none,
+                           matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
                            stats_suffix::AbstractString="",
                            stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
     # A PRECOMPUTED per-population-PAIR statistic has no pop_df frame — it comes from the
@@ -1838,7 +1841,8 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                  stats_enabled=stats_enabled, stats_test=stats_test), fit), shares_changed) |>
-        r -> _attach_cluster_names!(r, named)
+        r -> _attach_cluster_names!(r, named) |>
+        r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, first.(targets))
 end
 
 # multiple images AND multiple segmentations. `scope=:per_image` → one series per image per
@@ -1855,7 +1859,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
                            category::Union{AbstractString,Nothing}=nothing,
                            separator::AbstractString="_", zscore::Bool=false,
-                           matrix_normalize::Symbol=:none,
+                           matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
                            attr_map::Union{Nothing,AbstractDict}=nothing, attr_order=nothing,
                            stats_suffix::AbstractString="",
                            stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
@@ -1901,4 +1905,5 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)
     _attach_cluster_names!(result, named)
+    _maybe_region_density!(result, imgs, uids, matrix_mode, category, matrix_normalize, tissue_edge, granularity, first.(targets))
 end

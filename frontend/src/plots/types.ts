@@ -14,7 +14,7 @@ import type { ImageMetricSpec } from '../utils/imageMetricView'
  */
 export type MatrixMode = 'profile' | 'crosstab' | 'composition' | 'interaction' | 'proximity'
 // a heatmap's normalisation: crosstab uses none|row|col|total; composition adds log2 enrichment
-export type MatrixNormalize = 'none' | 'row' | 'col' | 'total' | 'enrichment'
+export type MatrixNormalize = 'none' | 'row' | 'col' | 'total' | 'enrichment' | 'density'
 export const RUN_MATRIX_MODES: readonly MatrixMode[] = ['interaction', 'proximity']
 export const isRunMatrixMode = (m: string | undefined | null): boolean =>
   !!m && (RUN_MATRIX_MODES as readonly string[]).includes(m)
@@ -298,6 +298,13 @@ export interface PlotDataResponse {
   signed?: boolean
   edgeName?: string
   // the unit of each cell's `density` ("cells/mm²" | "cells/mm³"); null = the run measured no band area
+  // composition per area (`matrixNormalize: 'density'`, region_area.jl): the tissue outline used, the
+  // region-edge runs every image has (the picker's options), each column's area (mm² / mm³) and, when
+  // there is no density, which images lacked an outline and why
+  tissueEdge?: string
+  tissueEdges?: string[]
+  xAreas?: (number | null)[]
+  densityProblems?: Record<string, string[]>
   densityUnit?: string | null
   bandLo?: (number | null)[]
   bandHi?: (number | null)[]

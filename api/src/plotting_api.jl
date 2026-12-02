@@ -305,7 +305,9 @@ function api_plot_data(body_bytes::Vector{UInt8})
     separator = string(get(body, "separator", "_"))
     zscore    = _wbool(body, "zscore", false)
     mnorm_v   = string(get(body, "matrixNormalize", "none"))
-    matrix_normalize = mnorm_v in ("row", "col", "total", "enrichment") ? Symbol(mnorm_v) : :none
+    matrix_normalize = mnorm_v in ("row", "col", "total", "enrichment", "density") ? Symbol(mnorm_v) : :none
+    # composition per area (`density`): the tissue outline's region-edge run the areas are drawn from
+    tissue_edge = let v = get(body, "tissueEdge", nothing); (v === nothing || isempty(string(v))) ? "tissue" : string(v) end
     # clustering run suffix (cluster pop_types only): lets the per-population cluster heatmap resolve
     # value_name to the run's segmentation instead of the drifting active one (plot_data.jl _cluster_pop_vn).
     sfx_v     = get(body, "suffix", nothing)
@@ -434,7 +436,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                   granularity = gran, measure = measure, nbins = nbins,
                                   normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, unit_map = unit_map,
                                   matrix_mode = matrix_mode, measures = measures, category = category,
-                                  separator = separator, zscore = zscore, matrix_normalize = matrix_normalize,
+                                  separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                                   attr_map = attr_map, attr_order = group_order, cluster_suffix = cluster_suffix,
                                   stats_enabled = stats_enabled, stats_test = stats_test) :
                 plot_summary_data(first.(pairs), last.(pairs), pop_type, targets, chart;
@@ -442,7 +444,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                   nbins = nbins, normalize = normalize, group_by = group_by,
                                   collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, unit_map = unit_map,
                                   matrix_mode = matrix_mode, measures = measures, category = category,
-                                  separator = separator, zscore = zscore, matrix_normalize = matrix_normalize,
+                                  separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                                   attr_map = attr_map, attr_order = group_order,
                                   # `suffix` names WHICH RUN — a clustering run for a cluster plot, a
                                   # neighbourStats run for the interaction matrix. Same field, same meaning.
@@ -463,14 +465,14 @@ function api_plot_data(body_bytes::Vector{UInt8})
                               measure = measure, nbins = nbins, normalize = normalize,
                               group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = (stat_unit == :replicate ? :image : stat_unit), image_agg = image_agg, composition = composition,
                               matrix_mode = matrix_mode, measures = measures, category = category,
-                              separator = separator, zscore = zscore, matrix_normalize = matrix_normalize,
+                              separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                               cluster_suffix = cluster_suffix,
                               stats_enabled = stats_enabled, stats_test = stats_test) :
             plot_summary_data(img, pop_type, targets, chart;
                               granularity = gran, measure = measure, nbins = nbins,
                               normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = (stat_unit == :replicate ? :image : stat_unit), image_agg = image_agg, composition = composition,
                               matrix_mode = matrix_mode, measures = measures, category = category,
-                              separator = separator, zscore = zscore, matrix_normalize = matrix_normalize,
+                              separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                               stats_suffix = something(cluster_suffix, ""),
                               stats_enabled = stats_enabled, stats_test = stats_test)
         stats_enabled && _record_stats_event(proj, result)

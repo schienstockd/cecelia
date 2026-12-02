@@ -249,8 +249,9 @@ Schürch 2020 doi:10.1016/j.cell.2020.07.005 and Hickey 2023 doi:10.1038/s41586-
 % of population, log2 enrichment, counts. It is the heatmap's `composition` matrix mode
 (`_composition_matrix`, plot_data.jl) behind the **Region composition** plot (`region_composition.json`:
 heatmap + stacked/box per image), and the SAME call fills `composition` on MCP `get_region_clusters`
-(`ai/spatial.jl`). Margins are over the selected populations. Region density (cells/mm²) is parked — it
-needs a region area. `region_membership`/`region_enrichment` stay REPL helpers.
+(`ai/spatial.jl`). Margins are over the selected populations. Region density (cells per mm² of region) is built:
+*Show* → cells per mm² of region, the area from a tissue outline run's Voronoi tiling
+(`region_area.jl`, docs/PLOTS.md → *composition*). `region_membership`/`region_enrichment` stay REPL helpers.
 
 ### Decision 7 — temporal handling is a user parameter (`perTimepoint`)
 
@@ -521,7 +522,9 @@ Every one reduces to the **join contract** (squidpy edges ⟕ `pop_df`, group-by
 6. Region membership ("what fraction of pop X lives in region R") — cross-poptype query (Decision 6).
 7. Spatial-association significance ("≥1 B neighbour vs chance") — squidpy `nhood_enrichment` + binary test.
 8. Spatial entropy/mixing gradient at increasing radii — squidpy `co_occurrence`/`ripley` (replaces SPIAT).
-9. Population density per area/volume — hull area (scikit-image/shapely) → cells per volume.
+9. Population density per area/volume — **built**, not from a hull: per region, the Voronoi tiling of the
+   cells cut to a tissue outline run (`region_areas`, `app/src/plotting/region_area.jl`); per distance band,
+   `proximity_band_areas` (Proximity profile).
 
 Contact-column naming schema to reproduce: `<popType>.cell.contact#<pop>`, `.min_distance#<pop>`,
 `.contact_id#<pop>`. `branch` (structures) is a first-class cross-query poptype alongside flow/clust/live/region.

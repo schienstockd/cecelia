@@ -353,6 +353,7 @@ include("skeleton_lines.jl")   # a skeleton's branch polylines as segments (view
 include("spatial_graph_lines.jl")   # a neighbour graph's edges as segments (viewer + movies)
 include("region_edge_lines.jl")   # a region's boundary as segments (viewer + movies)
 include("plotting/plot_data.jl")
+include("plotting/region_area.jl")   # region composition per mm² of region (Voronoi area inside a tissue outline)
 include("plotting/hmm_fit_curve.jl")   # HMM state-count comparison (chartType "elbow") from the hmmfit records
 include("plotting/stats.jl")
 include("plotting/image_metrics.jl")   # per-image sidecar metrics → summary plots (SPATIAL_PATTERN_PLAN D8)

@@ -86,6 +86,8 @@ function _proximity_density!(records, img::CciaImage, p::ProximityProfileParams,
     if p.densityArea == "tissue"
         tissue = region_edge_shape(img, p.tissueEdge)
         tissue === nothing && return (; unit = nothing, problem = "noShape")
+        # an outline around a population would cut the band areas to it while the counts stay whole
+        is_tissue_edge(img, p.tissueEdge) || return (; unit = nothing, problem = "notTissue")
     end
     band_of(s) = proximity_edge_band_index(s, p.bandWidth, p.nBands; max_inside = p.maxInside,
                                            max_outside = p.maxOutside)
