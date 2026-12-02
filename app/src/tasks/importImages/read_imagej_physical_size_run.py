@@ -12,8 +12,9 @@ Parameter contract (JSON written by Julia):
   imPath     - absolute path to the ORIGINAL source file (pre-conversion)
   resultPath - absolute path to write the result JSON to
 
-Result JSON: {"PhysicalSizeZ": <float, µm>, "sourceUnit": <str>} or {} if there was nothing
-usable to correct (not a TIFF, no ImageJ metadata, no `spacing`, or unit already micron).
+Result JSON: {"PhysicalSizeZ": <float, µm>, "sourceUnit": <str>} when the Z spacing needs correcting,
+and {"xyUnitless": true} when the TIFF's XY scale carries no unit at all
+(`ome_xml_utils.tiff_xy_unitless`) — Bio-Formats labels that number µm anyway. {} otherwise.
 """
 
 import cecelia.utils.ome_xml_utils as ome_xml_utils
@@ -47,6 +48,13 @@ def run(params):
             log.log(f'>> ImageJ spacing={spacing} unit={unit} -> PhysicalSizeZ={result["PhysicalSizeZ"]} um')
         elif spacing is not None and factor is None:
             log.log(f'>> ImageJ unit "{unit}" has no known micron conversion, skipping')
+
+    try:
+        if ome_xml_utils.tiff_xy_unitless(im_path):
+            result['xyUnitless'] = True
+            log.log('>> TIFF XY scale has no unit (ResolutionUnit NONE, no ImageJ/OME unit)')
+    except Exception as e:
+        log.log(f'>> could not read TIFF resolution tags: {e}')
 
     write_json_atomic(result_path, result)
 

@@ -338,8 +338,12 @@ function metadata_qc_findings(meta::AbstractDict)
                                                        "steadyFrames" => get(irr, "steadyFrames", []))))
     end
 
-    # spatial unit — one PhysicalSizeUnit covers x/y/z; flag whichever axes carry a value
-    if phys_unit === nothing
+    # spatial unit — one PhysicalSizeUnit covers x/y/z; flag whichever axes carry a value. A unit the
+    # import only assumed (`PIXEL_UNIT_ASSUMED_KEY`: a TIFF scale with no unit) counts as none for XY.
+    if phys_unit !== nothing && get(meta, PIXEL_UNIT_ASSUMED_KEY, false) === true
+        phys_x !== nothing && mf("metadata.pixel_size_no_unit", "x")
+        phys_y !== nothing && mf("metadata.pixel_size_no_unit", "y")
+    elseif phys_unit === nothing
         phys_x !== nothing && mf("metadata.pixel_size_no_unit", "x")
         phys_y !== nothing && mf("metadata.pixel_size_no_unit", "y")
         (phys_z !== nothing && !any(f -> f["detail"]["field"] == "z", fs)) &&

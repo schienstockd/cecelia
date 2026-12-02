@@ -1689,6 +1689,19 @@ end
         @test codes(fz) == ["metadata.z_spacing_unknown","metadata.pixel_size_no_unit","metadata.pixel_size_no_unit"]
         @test !("metadata.pixel_size_unknown" in codes(fz))    # a size IS recorded; only its unit is not
         @test fields(fz) == ["z","x","y"]     # no second z entry
+        # an XY scale the import found with no unit (a TIFF Bio-Formats labelled µm anyway) counts as
+        # unit-less for x and y, though the meta carries "micrometer"; unmarked, the same meta is clean
+        um = Dict{String,Any}("PhysicalSizeX"=>1.0,"PhysicalSizeY"=>1.0,"PhysicalSizeUnit"=>"micrometer")
+        @test isempty(Cecelia.metadata_qc_findings(um))
+        fa = Cecelia.metadata_qc_findings(merge(um, Dict{String,Any}(Cecelia.PIXEL_UNIT_ASSUMED_KEY => true)))
+        @test codes(fa) == ["metadata.pixel_size_no_unit", "metadata.pixel_size_no_unit"] && fields(fa) == ["x","y"]
+        # a calibration edit clears the mark; an edit of something else leaves it
+        m = merge(um, Dict{String,Any}(Cecelia.PIXEL_UNIT_ASSUMED_KEY => true))
+        Cecelia.apply_calibration_edit!(m, Dict{String,Any}("TimeIncrement" => 5.0))
+        @test haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
+        Cecelia.apply_calibration_edit!(m, Dict{String,Any}("PhysicalSizeX" => 0.645, "PhysicalSizeY" => 0.645))
+        @test !haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
+        @test !("metadata.pixel_size_no_unit" in codes(Cecelia.metadata_qc_findings(m)))
 
         # severity symbols: shape-distinct (✅/⚠️/❌), NOT same-shape circles; unknown → ""
         @test Cecelia.severity_symbol("ok")   == "✅"

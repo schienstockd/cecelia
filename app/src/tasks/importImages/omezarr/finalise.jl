@@ -57,6 +57,12 @@ function _finalise_import(img::CciaImage, p::ImportOmezarrParams, src_path::Abst
                     isnothing(raw_z) || (zarr_meta["PhysicalSizeZ_raw"] = raw_z)
                     _set_corrected_z_um!(zarr_meta, new_z)
                 end
+                # A scale with no unit: Bio-Formats called it µm anyway. Keep the number (the µm
+                # assumption every unit-less size already gets) but mark it, so the QC says so.
+                if get(corrected, :xyUnitless, false) === true && haskey(zarr_meta, "PhysicalSizeX")
+                    zarr_meta[PIXEL_UNIT_ASSUMED_KEY] = true
+                    on_log("[WARN] The file gives a pixel size with no unit; read as $(zarr_meta["PhysicalSizeX"]) µm — set it on the Metadata page")
+                end
             catch e
                 @warn "Could not read ImageJ physical-size result" exception = e
             finally
