@@ -18,6 +18,7 @@ import PlotChart from '../plots/PlotChart.vue'
 import { hmmFitNote } from '../../utils/hmmFitNote'
 import type { ElbowMetric } from '../../utils/hmmElbow'
 import { waveValues, type WaveValue } from '../../utils/proximityWave'
+import { regionDensityNote } from '../../utils/regionDensity'
 import PlotSpinner from '../plots/PlotSpinner.vue'
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import { debouncedLatest } from '../../utils/debouncedLatest'
@@ -84,7 +85,7 @@ const props = defineProps<{
   // per-panel chart options, PERSISTED in the host's panel state (so chart type/measure/bins survive
   // navigation). Seeded lazily from the spec's defaults; written back on user change.
   ui: { popType?: string; chartType?: ChartType; measure?: string; bins?: number; normalize?: boolean; errorMetric?: 'sd' | 'sem' | 'ci95'; groupBy?: string;
-        statsSuffix?: string; elbowMetric?: ElbowMetric; waveValue?: WaveValue; matrixMode?: MatrixMode; zscore?: boolean; heatmapValues?: boolean; matrixNormalize?: MatrixNormalize; smooth?: number; interval?: boolean;
+        statsSuffix?: string; elbowMetric?: ElbowMetric; waveValue?: WaveValue; matrixMode?: MatrixMode; zscore?: boolean; heatmapValues?: boolean; matrixNormalize?: MatrixNormalize; tissueEdge?: string; smooth?: number; interval?: boolean;
         statUnit?: StatUnit; imageAgg?: 'mean' | 'median'   // datapoint = each cell/track, or each image's mean/median (one dot per image)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
         metricPop?: string    // per-image metric: which of the run's populations (or pairs) to plot
@@ -452,9 +453,12 @@ const heatmapValues = computed<boolean>({
 const matrixNormalize = computed<MatrixNormalize>({
   get: () => {
     const v = props.ui.matrixNormalize ?? (matrixMode.value === 'composition' ? 'col' : 'row')
-    return v === 'enrichment' && matrixMode.value !== 'composition' ? 'row' : v
+    return (v === 'enrichment' || v === 'density') && matrixMode.value !== 'composition' ? 'row' : v
   },
   set: v => (props.ui.matrixNormalize = v) })
+// composition per mm² of region: the tissue outline (a region-edge run on all cells) the areas come from
+const tissueEdge = computed<string>({
+  get: () => props.ui.tissueEdge ?? 'tissue', set: v => (props.ui.tissueEdge = v) })
 // effective category: the user's chosen column, else the spec's pinned hint (if available), else a
 // sensible default for the mode. Crosstab needs a "from_to" transitions column; profile needs a real
 // multi-level state column — NB `track_state` also contains "state" but is usually constant, so match
@@ -678,7 +682,8 @@ async function fetchData(isCurrent: () => boolean) {
         series: ownSeries.value.map(t => ({ valueName: t.valueName, pop: t.pop })),
         ...(matrixMode.value === 'profile'
           ? { measures: measureOpts.value, zscore: zscore.value }
-          : { matrixNormalize: matrixNormalize.value }),
+          : { matrixNormalize: matrixNormalize.value,
+              ...(matrixNormalize.value === 'density' ? { tissueEdge: tissueEdge.value } : {}) }),
       }
       applyImageSelector(body)
       const r = await postJson<PlotDataResponse>('/api/plot_data', body)
@@ -772,7 +777,7 @@ const fetchToken = computed(() => clusterAwareFetchToken(props.reloadToken ?? 0,
   [measure.value, matrixCategory.value, groupBy.value]))
 watch([() => ownSeries.value.map(t => `${t.popType}:${t.valueName}${t.pop}`).join('|'), popType,
        measure, chartType, bins, normalize, groupBy, timeSeries, () => props.collapseSeries,
-       statUnit, imageAgg, matrixMode, statsSuffix, zscore, matrixNormalize, matrixCategory, colsReady,
+       statUnit, imageAgg, matrixMode, statsSuffix, zscore, matrixNormalize, tissueEdge, matrixCategory, colsReady,
        () => props.imageUid, () => props.setUid, () => (props.groupAttr ?? []).join(','), () => (props.groupOrder ?? []).join('\u0000'),
        () => (props.imageUids ?? []).join(','), () => props.scope, fetchToken,
        () => !!props.vis?.statsEnabled, () => props.vis?.statsTest ?? 'auto',
@@ -852,6 +857,10 @@ const fitNote = computed(() => (result.value?.chartType === 'matrix' ? hmmFitNot
 // a track run's share rows show what it clustered on; a gate edited since leaves the clusters out of date
 const sharesNote = computed(() => (result.value?.popFractionsChanged
   ? { text: 'Gates changed since this run', tip: 'Shares show the values clustered on. Re-run clustering to update' } : null))
+
+// composition per mm² of region: the outlines every image has, and why there is no density (if not)
+const tissueEdgeOptions = computed(() => [...new Set([tissueEdge.value, ...(result.value?.tissueEdges ?? [])])])
+const densityNote = computed(() => regionDensityNote(result.value?.densityProblems))
 
 // a run of this name that measured something else on some images (proximity plots): they are left out
 const skippedNote = computed(() => {
@@ -1539,6 +1548,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
                 <option value="col">% of region</option>
                 <option value="row">% of population</option>
                 <option value="enrichment">enrichment (log2)</option>
+                <option value="density">cells per mm² of region</option>
                 <option value="none">counts</option>
               </select>
             </label>
@@ -1549,6 +1559,13 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
                 <option value="col">col · P(from|to)</option>
                 <option value="total">total</option>
                 <option value="none">counts</option>
+              </select>
+            </label>
+            <label v-if="hmCtl.normalize && matrixMode === 'composition' && matrixNormalize === 'density'"
+                   class="sp-pop-row cc-muted" v-tooltip.top="'Region edge run on all cells; areas are inside it'">
+              <span>Tissue</span>
+              <select v-model="tissueEdge">
+                <option v-for="e in tissueEdgeOptions" :key="e" :value="e">{{ e }}</option>
               </select>
             </label>
             <div v-if="hmCtl.cellValues" class="sp-pop-row cc-muted" v-tooltip.top="'Print the value in each cell'">
@@ -1649,6 +1666,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
            Icon-only, text on hover: a wrapped sentence here made the footer row grow. -->
       <PlotNotice v-if="statsNote" class="sp-foot-note" icon-only :text="statsNote.text" :tip="statsNote.tip" />
       <PlotNotice v-if="skippedNote" class="sp-foot-note" icon-only :text="skippedNote.text" :tip="skippedNote.tip" />
+      <PlotNotice v-if="densityNote" class="sp-foot-note" icon-only :text="densityNote.text" :tip="densityNote.tip" />
       <PlotNotice v-if="sharesNote" class="sp-foot-note" icon-only :text="sharesNote.text" :tip="sharesNote.tip" />
       <PlotNotice v-if="nullNote" class="sp-foot-note" icon-only tone="muted" :text="nullNote.text" :tip="nullNote.tip" />
       <PlotNotice v-if="clipNote" class="sp-foot-note" icon-only tone="muted" :text="clipNote.text" :tip="clipNote.tip" />

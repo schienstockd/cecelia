@@ -1048,8 +1048,18 @@ not a per-series overlay. Three **modes** (generic, reusable for any data):
   (the spatial region run, `regions.{suffix}` — the plot's **measure**, so no Category control). Cell =
   `col` fraction of the region (default — what is the region made of), `row` fraction of the population
   (where does it live), `enrichment` log2(observed/expected) on a diverging scale symmetric about 0 (a
-  zero count is a blank tile), or counts. Margins are over the selected populations; named regions read
-  by name. Plot def: `region_composition.json`, which also offers the per-image stacked/box views.
+  zero count is a blank tile), `density` cells per mm² (mm³) of the region, or counts. Margins are over
+  the selected populations; named regions read by name. Plot def: `region_composition.json`, which also
+  offers the per-image stacked/box views.
+  - **Per mm² of region** (`matrixNormalize: 'density'` + `tissueEdge`, `app/src/plotting/region_area.jl`):
+    a region is a label, not a shape, so its area is the tissue outline's grid (a Distance to region
+    edge run on all cells, `region_edge_shape`) inside the tissue, each grid cell given to the region
+    of the NEAREST cell in its frame — the cells' Voronoi tiling cut to the tissue (`region_areas`).
+    Every segmentation carrying the column claims space; an unlabelled cell claims its space for no
+    region. Pooled over images as counts / areas; any image without a usable outline leaves every
+    value empty (the counts cover every image) and the response says which and why
+    (`densityProblems`; panel note `utils/regionDensity.ts`). Also `xAreas` (mm² / mm³ per column),
+    `densityUnit`, `tissueEdges` (the outlines every image has — the panel's *Tissue* picker).
 
 Backend: `_matrix_agg(df; mode, measures, category, separator, zscore, normalize)` in
 `plot_data.jl`, dispatched from `_summary_agg` when `chart_type == "matrix"` (and threaded through all

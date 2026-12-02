@@ -217,8 +217,7 @@ function proximity_band_areas(region, tissue, nb::Integer, band_of::Function)
     tissue === nothing || tissue.axes == region.axes || return areas, "axes"
     nd = length(region.axes); s = region.step
     grid = size(region.signed)[2:end]
-    # the share of each grid cell, per axis, that lies inside the image
-    frac = [Float64[clamp((region.extent[a] - (i - 1) * s) / s, 0.0, 1.0) for i in 1:grid[a]] for a in 1:nd]
+    frac = region_edge_cell_fractions(region)
     tframe = tissue === nothing ? Dict{Int,Int}() : Dict(t => k for (k, t) in enumerate(tissue.t))
     still = tissue !== nothing && tissue.t == [-1]
     tgrid = tissue === nothing ? () : size(tissue.inside)[2:end]
