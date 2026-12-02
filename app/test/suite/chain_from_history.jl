@@ -451,6 +451,18 @@ end
     # the label set's root population: every tracking on it
     @test length(_hprow(history_params_table(proj, [uids["u"]]; pops = ["live::Bcells/"]),
                         "tracking.bayesian_track_measures")) == 2
+    # a Region edge run writes its columns onto the cells it outlines, so it ran on them, as tracking
+    # does — not a separate result (`_HP_RUN_NS`) that counts only when shown; one on /qc/frags is not
+    img = init_object(proj.uid, uids["u"])
+    log = read_run_log(img)
+    edge(pops, name) = Dict{String,Any}("fun" => "spatialAnalysis.regionEdge", "at" => "2026-12-01T10:00:00",
+        "params" => Dict{String,Any}("valueName" => "Bcells", "regionPops" => Any[pops], "edgeName" => name,
+                                     "closeRadius" => 75.0, "fillHoles" => "auto"))
+    push!(log, edge("/qc/cells", "cellsEdge"), edge("/qc/frags", "fragsEdge"))
+    write(Cecelia.run_log_path(img._dir), JSON3.write(log))
+    re = _hprow(history_params_table(proj, [uids["u"]]; pops = ["live::Bcells/qc/cells/_tracked"]),
+                "spatialAnalysis.regionEdge")
+    @test length(re) == 1 && only(re)["relation"] == "ran on" && occursin("cellsEdge", only(re)["changedFromDefault"])
     rm(proj.root; recursive = true)
 
     # the segmentation walks back through denoise (and its training) and drift; stack-align fed nothing

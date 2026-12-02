@@ -11,6 +11,8 @@
 //
 // DISPLAY ONLY: values in params, gates and plots stay the raw column; an unknown column reads raw.
 
+import cellMeasureRules from '../lib/cellMeasureRules.json'
+
 /** Which picker family a cell measure belongs to (`measureGroups`). */
 export type CellMeasureKind = 'spatial' | 'behaviour'
 
@@ -21,34 +23,11 @@ const TARGET_NS = /^(?:flow|live)\./
 
 interface Rule { kind: CellMeasureKind; label: string; joiner?: ' ' | ' · '; target?: boolean }
 
-// measure (the part between `.cell.` and `#`) → its words. `joiner` ' ' reads as a phrase
-// ("Distance to T"), the default ' · ' as name · run. `target`: the suffix is a contact target.
-const RULES: Record<string, Rule> = {
-  'contact':            { kind: 'spatial', label: 'Contact', target: true },
-  'min_distance':       { kind: 'spatial', label: 'Distance to', joiner: ' ', target: true },
-  'contact_id':         { kind: 'spatial', label: 'Contact ID', target: true },
-  'approach':           { kind: 'spatial', label: 'Approach', target: true },
-  'contained_by':       { kind: 'spatial', label: 'Enclosed by', joiner: ' ', target: true },
-  'contains_n':         { kind: 'spatial', label: 'Contains', target: true },
-  'edge_dist':          { kind: 'spatial', label: 'Edge distance' },
-  'inside':             { kind: 'spatial', label: 'Inside' },
-  'is.aggregate':       { kind: 'spatial', label: 'Aggregated' },
-  'is.isolated':        { kind: 'spatial', label: 'Isolated' },
-  'aggregate.id':       { kind: 'spatial', label: 'Aggregate ID' },
-  'aggregate.event_id': { kind: 'spatial', label: 'Aggregate event ID' },
-  'aggregate.frames':   { kind: 'spatial', label: 'Aggregate frames' },
-  'aggregate.preceded': { kind: 'spatial', label: 'Aggregate preceded' },
-  'speed':              { kind: 'behaviour', label: 'Speed' },
-  'angle':              { kind: 'behaviour', label: 'Angle' },
-  'window.speed':       { kind: 'behaviour', label: 'Window speed' },
-  'window.displacement': { kind: 'behaviour', label: 'Window displacement' },
-  'window.straightness': { kind: 'behaviour', label: 'Window straightness' },
-}
-// measures whose run name is a dotted tail rather than a `#` suffix (`hmm.state.<colName>`)
-const TAIL_RULES: { prefix: string; label: string }[] = [
-  { prefix: 'hmm.state.', label: 'HMM state' },
-  { prefix: 'hmm.transitions.', label: 'HMM transitions' },
-]
+// measure (the part between `.cell.` and `#`) → its words, and the measures whose run name is a dotted
+// tail rather than a `#` suffix (`hmm.state.<colName>`) — `lib/cellMeasureRules.json`, which the Methods
+// report (app/src/ai/methods_text.jl) reads too
+const RULES = cellMeasureRules.rules as Record<string, Rule>
+const TAIL_RULES: { prefix: string; label: string }[] = cellMeasureRules.tailRules
 
 export interface CellMeasure {
   /** the display label, tag included */

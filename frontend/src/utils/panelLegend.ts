@@ -6,6 +6,7 @@ import { popDisplayLabels } from './popName'
 import { listWords } from './acqCheck'
 import { parseCellMeasure } from './cellMeasureLabel'
 import type { StatUnit, ImageAgg } from './statUnitState'
+import cellMeasureRules from '../lib/cellMeasureRules.json'
 
 /** What a summary panel tells its legend (`SummaryPanel` → `legendFacts()`). */
 export interface SummaryLegendFacts {
@@ -34,12 +35,9 @@ const CHART_WORDS: Record<string, string> = {
   histogram: 'Histogram',
 }
 
-// Measure columns a reader recognises: the few whose key is not already their name. The Julia twin is
-// `methods_measure_phrase` (app/src/ai/methods_text.jl) — the Methods report says the same words.
-const MEASURE_WORDS: Record<string, string> = {
-  volume_mesh: 'volume', surface_to_volume: 'surface-to-volume ratio', surface_area_mesh: 'surface area',
-  displacementRatio: 'displacement ratio', outreachRatio: 'outreach ratio', meanTurningAngle: 'mean turning angle',
-}
+// Measure columns a reader recognises: the few whose key is not already their name
+// (`lib/cellMeasureRules.json`, which the Methods report's `methods_measure_phrase` reads too)
+const MEASURE_WORDS = cellMeasureRules.measureWords as Record<string, string>
 
 /** A measure column as words: `live.track.meanTurningAngle` → "mean turning angle"; a per-cell obs
  *  measure by `cellMeasureLabel`. */

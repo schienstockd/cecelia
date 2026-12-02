@@ -204,6 +204,15 @@ end
     @test methods_measure_phrase("live.track.speed") == "speed"
     @test methods_measure_phrase("live.cell.hmm.state.movement_3") == "HMM states (movement_3)"
     @test methods_measure_phrase("surface_to_volume") == "surface-to-volume ratio"
+    # the words come from the file the frontend reads, not a copy
+    @test basename(Cecelia.CELL_MEASURE_RULES_FILE) == "cellMeasureRules.json" && isfile(Cecelia.CELL_MEASURE_RULES_FILE)
+    # the shared case table — the frontend's `cellMeasureLabel` / `measureWords` assert the same rows
+    cases = JSON3.read(read(joinpath(@__DIR__, "..", "..", "..", "frontend", "src", "lib",
+                                     "cellMeasureRules.cases.json"), String)).cases
+    for c in cases
+        @test Cecelia.cell_measure_label(c.col) == c.label
+        c.phrase === nothing || @test methods_measure_phrase(c.col) == c.phrase
+    end
     @test methods_pop_phrase("Tcells/qc/non-OTI/gBT/_tracked") == "gBT"
     @test methods_pop_phrase("Tcells/") == "all"
     @test methods_pop_phrase("/qc/OTI") == "OTI" && methods_pop_phrase("Tcells/_tracked") == "all"

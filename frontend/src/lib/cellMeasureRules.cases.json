@@ -1,0 +1,70 @@
+{
+ "$comment": "Column → its words, asserted by BOTH readers of cellMeasureRules.json: `cellMeasureLabel` / `measureWords` (utils/cellMeasureLabel.test.ts) and `cell_measure_label` / `methods_measure_phrase` (app/test/suite/methods_report.jl). `label` null = not a per-cell measure; `phrase` null = not asserted (an unknown column).",
+ "cases": [
+  {
+   "col": "flow.cell.edge_dist#tissue",
+   "label": "Edge distance · tissue",
+   "phrase": "edge distance · tissue"
+  },
+  {
+   "col": "live.cell.min_distance#flow.T_qc",
+   "label": "Distance to T_qc (tracked)",
+   "phrase": "distance to T_qc (tracked)"
+  },
+  {
+   "col": "flow.cell.contact#live.T/qc",
+   "label": "Contact · T/qc",
+   "phrase": "contact · T/qc"
+  },
+  {
+   "col": "flow.cell.inside#regions.loc",
+   "label": "Inside · regions.loc",
+   "phrase": "inside · regions.loc"
+  },
+  {
+   "col": "live.cell.speed",
+   "label": "Speed",
+   "phrase": "speed"
+  },
+  {
+   "col": "live.cell.window.straightness",
+   "label": "Window straightness",
+   "phrase": "window straightness"
+  },
+  {
+   "col": "live.cell.hmm.state.movement_3",
+   "label": "HMM state · movement_3",
+   "phrase": "HMM states (movement_3)"
+  },
+  {
+   "col": "live.cell.hmm.transitions.m3",
+   "label": "HMM transitions · m3",
+   "phrase": "HMM transitions (m3)"
+  },
+  {
+   "col": "flow.cell.unknown#x",
+   "label": null,
+   "phrase": null
+  },
+  {
+   "col": "live.track.meanTurningAngle",
+   "label": null,
+   "phrase": "mean turning angle"
+  },
+  {
+   "col": "live.track.speed",
+   "label": null,
+   "phrase": "speed"
+  },
+  {
+   "col": "surface_to_volume",
+   "label": null,
+   "phrase": "surface-to-volume ratio"
+  },
+  {
+   "col": "ellipticity_prolate",
+   "label": null,
+   "phrase": "ellipticity prolate"
+  }
+ ]
+}
