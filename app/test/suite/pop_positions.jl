@@ -55,6 +55,34 @@
     @test isempty(pop_positions(img, "no-such-segmentation", String[]).x)
 end
 
+# A track family's plot (the Behaviour page: `live`, `track`, `trackclust`) draws the TRACKED cells only —
+# as background and as population. A plain gate read as `live` holds untracked cells too; they must not
+# be drawn, coloured or not. Expected rows are the raw table's cells with `track_id > 0`.
+@testset "pop_positions: a track family draws tracked cells only" begin
+    fx = fixture_for(:cells, :movie, :tracked)
+    img = Cecelia._load_image(fx.dir); vn = fx.value_name
+    raw = Cecelia.as_df(Cecelia.label_props(fixture_table(fx)))
+    tracked = [x isa Real && isfinite(x) && x > 0 for x in raw.track_id]
+    @test 0 < count(tracked) < length(tracked)
+    want = Int.(raw.label[tracked])
+    for fam in ("live", "track", "trackclust")
+        @test pop_positions(img, vn, String[]; default_pop_type = fam).label == want
+    end
+    # the root gate as `live`: every drawn cell is in it, and every one is tracked
+    r = pop_positions(img, vn, ["live~$vn/root"]; default_pop_type = "live")
+    @test r.label == want && all(==(0), r.pop)
+    # a colour-by column stays aligned with the kept rows
+    got = pop_positions(img, vn, String[]; default_pop_type = "live", colour_by = "track_id").value
+    @test got == Float32.(raw.track_id[tracked])
+    # a cell family keeps every cell
+    rf = pop_positions(img, vn, String[]; default_pop_type = "flow")
+    @test length(rf.x) == nrow(raw)
+    # the axes still span EVERY cell (the image), not only where the tracks went
+    @test rf.bounds.x == Float64.(extrema(rf.x)) && rf.bounds.y == Float64.(extrema(rf.y))
+    @test r.bounds == rf.bounds
+    @test r.bounds.x != Float64.(extrema(r.x)) || r.bounds.y != Float64.(extrema(r.y))
+end
+
 # A colour-by can name a MARKER (`CD4`, `nuc_CD4`, `af_CD4`), not just a result column: the feature is
 # read by its channel name. Expected values are the raw intensity column the name resolves to.
 @testset "colour by a marker: pop_positions reads it by name" begin
