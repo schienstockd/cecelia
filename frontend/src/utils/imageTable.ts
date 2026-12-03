@@ -4,7 +4,7 @@
 import type { CciaImage } from '../stores/project'
 import { attrCsvHeaders } from './attrFilter'
 import { isExcluded, isBlocked } from './inclusion'
-import { pixelSizeUm } from './physicalSize'
+import { axisInSharedUnit, pixelSizeUm } from './physicalSize'
 import { sortRows, type SortDir } from './sortRows'
 import { toSeconds } from './timeAxis'      // ONE time-unit conversion, shared with the time axis
 import { filterSuggestions, type SuggestGroup } from './suggestInput'
@@ -89,9 +89,12 @@ export function imageTableCsvRows(images: CciaImage[], attrKeys: string[]): Reco
     row.Duration = timelapseDuration(img.sizeT, img.timeIncrement, img.timeIncrementUnit)
     row['Time increment'] = img.timeIncrement ?? ''
     row['Time unit'] = img.timeIncrementUnit ?? ''
-    row['Pixel size X'] = img.physicalSizeX ?? ''
-    row['Pixel size Y'] = img.physicalSizeY ?? ''
-    row['Pixel size Z'] = img.physicalSizeZ ?? ''
+    // each axis in the shared `Pixel unit` beside it; one in its own unit that can't be converted keeps
+    // that unit in the cell, never a bare number the reader would take in the shared unit
+    for (const A of ['X', 'Y', 'Z'] as const) {
+      const v = axisInSharedUnit(img, A)
+      row[`Pixel size ${A}`] = v.value == null ? '' : (v.unit ? `${v.value} ${v.unit}` : v.value)
+    }
     row['Pixel unit'] = img.physicalSizeUnit ?? ''
     // Exported because "which of these can I actually analyse" is a question people answer in a
     // spreadsheet, and it is not derivable from the columns above without knowing the gate's rule.
