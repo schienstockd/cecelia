@@ -4,7 +4,7 @@
 import type { CciaImage } from '../stores/project'
 import { attrCsvHeaders } from './attrFilter'
 import { isExcluded, isBlocked } from './inclusion'
-import { axisLengthUnit, pixelSizeUm } from './physicalSize'
+import { axisInSharedUnit, pixelSizeUm } from './physicalSize'
 import { sortRows, type SortDir } from './sortRows'
 import { toSeconds } from './timeAxis'      // ONE time-unit conversion, shared with the time axis
 import { filterSuggestions, type SuggestGroup } from './suggestInput'
@@ -40,7 +40,7 @@ export function imageSortValue(img: CciaImage, key: ImageSortKey): string | numb
   // Blocked FIRST, then by pixel size. Sorting this column is how you find the images that need the
   // metadata editor, so the ones with nothing recorded have to lead rather than fall to the end with
   // the other blanks — hence a real value (-1) rather than `null`.
-  if (key === 'scale') return isBlocked(img) ? -1 : (pixelSizeUm(img.physicalSizeX, axisLengthUnit(img, 'X')) ?? 0)
+  if (key === 'scale') return isBlocked(img) ? -1 : (pixelSizeUm(img.physicalSizeX, img.physicalSizeUnit) ?? 0)
   if (key.startsWith('attr:')) return img.attr?.[key.slice(5)] ?? null
   return null
 }
@@ -89,16 +89,13 @@ export function imageTableCsvRows(images: CciaImage[], attrKeys: string[]): Reco
     row.Duration = timelapseDuration(img.sizeT, img.timeIncrement, img.timeIncrementUnit)
     row['Time increment'] = img.timeIncrement ?? ''
     row['Time unit'] = img.timeIncrementUnit ?? ''
-    row['Pixel size X'] = img.physicalSizeX ?? ''
-    row['Pixel size Y'] = img.physicalSizeY ?? ''
-    row['Pixel size Z'] = img.physicalSizeZ ?? ''
-    row['Pixel unit'] = img.physicalSizeUnit ?? ''
-    // Each axis may carry its own unit (extraMeta.PhysicalSize{X,Y,Z}Unit, e.g. X in nm, Z in µm) — a
-    // value read under the shared unit would be off by orders of magnitude in the spreadsheet.
-    for (const a of ['X', 'Y', 'Z'] as const) {
-      const v = a === 'X' ? img.physicalSizeX : a === 'Y' ? img.physicalSizeY : img.physicalSizeZ
-      row[`Pixel unit ${a}`] = v != null ? (axisLengthUnit(img, a) ?? '') : ''
+    // each axis in the shared `Pixel unit` beside it; one in its own unit that can't be converted keeps
+    // that unit in the cell, never a bare number the reader would take in the shared unit
+    for (const A of ['X', 'Y', 'Z'] as const) {
+      const v = axisInSharedUnit(img, A)
+      row[`Pixel size ${A}`] = v.value == null ? '' : (v.unit ? `${v.value} ${v.unit}` : v.value)
     }
+    row['Pixel unit'] = img.physicalSizeUnit ?? ''
     // Exported because "which of these can I actually analyse" is a question people answer in a
     // spreadsheet, and it is not derivable from the columns above without knowing the gate's rule.
     row.Blocked = isBlocked(img) ? 'yes' : 'no'

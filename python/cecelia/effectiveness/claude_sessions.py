@@ -216,12 +216,23 @@ def transcript_stamp(transcript: pathlib.Path, tail_bytes: int = TAIL_BYTES) -> 
     return {}
 
 
+def session_transcripts(session: str, home: pathlib.Path | None = None) -> list[pathlib.Path]:
+    """A session's transcript(s): `session` itself when it is an existing file, else every
+    `<home>/projects/*/<session>.jsonl` (sorted); `[]` for an id that isn't one (`/`, `..`)."""
+    p = pathlib.Path(session).expanduser() if session else None
+    if p is not None and p.is_file():
+        return [p]
+    if not session or not all(c.isalnum() or c == "-" for c in session):
+        return []
+    return sorted((home or claude_home()).glob(f"projects/*/{session}.jsonl"))
+
+
 def session_stamp(session_id: str, home: pathlib.Path | None = None) -> dict[str, str]:
     """`{model, version, session}` of a finished session found by id under `<home>/projects/*/`
     (a headless `claude -p` run's, for its commit); `{}` when the transcript isn't there."""
     if not session_id or not all(c.isalnum() or c == "-" for c in session_id):
         return {}
-    for transcript in (home or claude_home()).glob(f"projects/*/{session_id}.jsonl"):
+    for transcript in session_transcripts(session_id, home):
         try:
             stamp = transcript_stamp(transcript)
         except OSError:
@@ -361,7 +372,7 @@ def _transcript_session(pid: int, name: str, status: str, meta: dict, sid: str,
                         projects: pathlib.Path, context: pathlib.Path | None) -> Session:
     """The session, filled in from its transcript and saved context fill."""
     ctx = read_context(sid, context)
-    transcript = next(projects.glob(f"*/{sid}.jsonl"), None)
+    transcript = next(iter(session_transcripts(sid, projects.parent)), None)
     if transcript is None:   # nothing written yet: still at the launch folder
         return Session(pid, name, status, meta.get("cwd"), session_id=sid, context_pct=ctx)
     try:

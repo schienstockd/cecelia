@@ -20,7 +20,7 @@
 // docs/MODULES.md → *Param advisories*.
 
 import type { Severity } from '../lib/severity'
-import { axisLengthUnit, pixelSizeUm } from '../utils/physicalSize'
+import { axisUnit, pixelSizeUm } from '../utils/physicalSize'
 import { isImageVersionField } from './paramValues'
 import { DEFAULT_VALUE_NAME } from '../utils/imageDelete'
 import { spanAnchorRate, runFrameSeconds, secondsLabel, type RateImage } from '../utils/frameDuration'
@@ -95,7 +95,7 @@ export interface AdvisorImage {
   filepaths?: Record<string, string>
   /** the active version's filename — changes when a re-run rewrites it */
   filepath?: string | null
-  /** per-axis `PhysicalSize{X,Y,Z}Unit` overrides of `physicalSizeUnit` (`axisLengthUnit`) */
+  /** per-axis `PhysicalSize{X,Y,Z}Unit` overrides of `physicalSizeUnit` (`axisUnit`) */
   extraMeta?: Record<string, unknown> | null
   /** valueName → segmentation label filenames (matches `CciaImage.labels`). Used by cross-image
    *  advisors to check whether a selected pop's VN is present on every image. */
@@ -976,7 +976,7 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
     advise: async (value, ctx) => {
       const img = ctx.images?.[0]
       if (!img?.uid || !ctx.projectUid) return null
-      const geom = await frameGeometry(ctx.projectUid, img.uid, pixelSizeUm(img.physicalSizeX, axisLengthUnit(img, 'X')),
+      const geom = await frameGeometry(ctx.projectUid, img.uid, pixelSizeUm(img.physicalSizeX, axisUnit(img, 'X')),
                                        activeGeometryOpts(img, ctx.dataVersion?.[img.uid]))
       return anisoGridAdvisory(value, geom)
     },

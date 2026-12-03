@@ -68,10 +68,10 @@ GRACE_S = 120.0
 #: The whole step's cap, after which it is killed with every process it started: the budget, the
 #: last file's grace, and a minute to start and to report.
 CAP_S = BUDGET_S + GRACE_S + 60.0
-#: Seconds one on-base test run (Python, vitest, Julia) gets before it is killed with every process it
-#: started and that language is `not judged`. Uncached runs logged to 2026-12-02: Python ≤ 69 s,
-#: vitest ≤ 30 s, Julia ≤ 162 s alone and 428 s beside a Python run; 900 is ~2× the slowest.
-#: `recital --on-base-timeout` overrides it.
+#: Seconds the whole on-base round (Python, then vitest, then Julia) gets: each run has what is left,
+#: past it is killed with every process it started, and a language left with nothing is not run; either
+#: way it is `not judged`. Uncached runs logged to 2026-12-02: Python ≤ 69 s, vitest ≤ 30 s, Julia ≤ 162 s
+#: alone and 428 s beside a Python run; 900 is ~2× the slowest round. `recital --on-base-timeout` overrides it.
 ON_BASE_CAP_S = 900.0
 #: Survivors quoted per finding.
 QUOTED = 3
@@ -306,11 +306,15 @@ def frontend_on_base(root: pathlib.Path, tests: _t.Sequence[str], staged: _t.Cal
         rel = [p[len("frontend/"):] for p in tests]
         node = [p for p in rel if not p.endswith(_FE_BROWSER)]
         browser = [p for p in rel if p.endswith(_FE_BROWSER)]
+        deadline = time.monotonic() + timeout   # both vitest runs share it: it is what the round has left
         failed = bool(node) and _vitest(fe, node, timeout=timeout)
         if browser and not failed:
             if not (fe / "vitest.browser.config.ts").is_file():
                 raise CannotJudge("no browser-test config before this change (it adds the harness)")
-            failed = _vitest(fe, browser, "vitest.browser.config.ts", timeout=timeout)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise OnBaseTimeout(timeout)
+            failed = _vitest(fe, browser, "vitest.browser.config.ts", timeout=left)
         return failed
 
 
@@ -324,7 +328,8 @@ class CannotJudge(Exception):
 
 
 class OnBaseTimeout(CannotJudge):
-    """An on-base run passed its cap (`ON_BASE_CAP_S`) and was killed: no verdict, and not cached."""
+    """An on-base run passed what was left of the round's budget (`ON_BASE_CAP_S`) and was killed: no
+    verdict, and not cached."""
 
     def __init__(self, secs: float):
         self.secs = secs
@@ -360,9 +365,11 @@ def julia_on_base(root: pathlib.Path, sources: _t.Sequence[str], suites: _t.Sequ
 def default_on_base(root: pathlib.Path, added: Added, sources: _t.Sequence[str],
                     staged: _t.Callable[[str], str], timeout: float = ON_BASE_CAP_S) -> dict:
     """Which languages' added tests fail on base: `{"py": bool, "jl": bool}` for the ones run, and
-    `unjudged: {lang: why}` for one that couldn't be (`CannotJudge`; a run past `timeout` is killed
-    and is one). Cached on HEAD plus the staged text of every source and test file (`cache_dir`): a
-    round over the same change reuses it — unless a run timed out, which the next round tries again."""
+    `unjudged: {lang: why}` for one that couldn't be (`CannotJudge`). `timeout` is the whole round's
+    budget: each run gets what is left of it, past that it is killed, and a language reached with none
+    left is not run — both are unjudged. Cached on HEAD plus the staged text of every source and test
+    file (`cache_dir`): a round over the same change reuses it — unless the budget ran out, when the
+    next round tries again."""
     d = cache_dir(root)
     paths = sorted({*sources, *added.python, *added.julia, *added.frontend})
     key = content_key(root, "on_base", git_output("rev-parse", "HEAD", cwd=str(root)) or "",
@@ -371,27 +378,36 @@ def default_on_base(root: pathlib.Path, added: Added, sources: _t.Sequence[str],
     if hit is not None:
         return {**hit, "cached": True}
     out: dict = {}
-    def jl() -> bool:
-        failed = julia_on_base(root, sources, added.julia, timeout)
+    def jl(left: float) -> bool:
+        failed = julia_on_base(root, sources, added.julia, left)
         if not failed and added.scans_files:
             raise CannotJudge("an added test walks the source on disk, which still holds this change's files")
         return failed
 
     timed_out = False
     runs = (("py", bool(added.python) and any(s.endswith(".py") for s in sources),
-             lambda: python_on_base(root, added.python, staged, timeout)),
+             lambda left: python_on_base(root, added.python, staged, left)),
             ("fe", bool(added.frontend) and any(s.startswith("frontend/src/") for s in sources),
-             lambda: frontend_on_base(root, added.frontend, staged, timeout)),
+             lambda left: frontend_on_base(root, added.frontend, staged, left)),
             ("jl", bool(added.julia) and any(s.startswith("app/src/") and s.endswith(".jl") for s in sources),
              jl))
+    spent = f"the on-base round's {timeout:.0f} s budget ran out"
+    deadline = time.monotonic() + timeout
     for lang, due, run in runs:
         if not due:
             continue
+        left = deadline - time.monotonic()
+        if left <= 0:
+            out.setdefault("unjudged", {})[lang] = f"{spent} before it ran"
+            timed_out = True
+            continue
         try:
-            out[lang] = run()
+            out[lang] = run(left)
+        except OnBaseTimeout as e:
+            out.setdefault("unjudged", {})[lang] = f"{e} — {spent}"
+            timed_out = True
         except CannotJudge as e:
             out.setdefault("unjudged", {})[lang] = str(e)
-            timed_out |= isinstance(e, OnBaseTimeout)
     if not timed_out:
         cache_put(d, key, out)
     return out
@@ -563,7 +579,7 @@ def run_test_value_check(
     on_base_timeout: float | None = None,
 ) -> str:
     """Run both checks on the staged diff, emit `test_value_run` + one `test_value_finding` per bullet,
-    return the markdown section. `on_base_timeout`: each on-base run's cap (default `ON_BASE_CAP_S`)."""
+    return the markdown section. `on_base_timeout`: the on-base round's total budget (default `ON_BASE_CAP_S`)."""
     from .recital import Finding, _parse_findings, _inject_slugs, is_result_path  # recital imports this module
     start = time.monotonic()
     root = root or repo_root()

@@ -30,7 +30,7 @@ import { useLogStore } from '../stores/log'
 import { formatBytes } from '../utils/storage'
 import { storeFormatFacts, storeFormatTitle, storeLevelRows,
          type StoreEncoding } from '../utils/storeFormat'
-import { axisLengthUnit, formatPhysicalSize, formatTimeIncrement } from '../utils/physicalSize'
+import { axisUnit, formatPhysicalSize, formatTimeIncrement } from '../utils/physicalSize'
 import { buildLineageForest, flattenLineage } from '../utils/versionLineage'
 import { cropSourceLine } from '../utils/cropSource'
 import { useTaskDefsStore } from '../stores/taskDefs'
@@ -89,11 +89,11 @@ async function resync() {
 
 const physical = computed(() => {
   const i = img.value
-  // each axis in its own unit (a per-axis extraMeta.PhysicalSize{X,Y,Z}Unit wins), as in tissueExtent
+  // a per-axis unit (extraMeta.PhysicalSize{X,Y,Z}Unit) wins, as in tissueExtent / the backend
   return {
-    x: formatPhysicalSize(i.physicalSizeX, axisLengthUnit(i, 'X')),
-    y: formatPhysicalSize(i.physicalSizeY, axisLengthUnit(i, 'Y')),
-    z: formatPhysicalSize(i.physicalSizeZ, axisLengthUnit(i, 'Z')),
+    x: formatPhysicalSize(i.physicalSizeX, axisUnit(i, 'X')),
+    y: formatPhysicalSize(i.physicalSizeY, axisUnit(i, 'Y')),
+    z: formatPhysicalSize(i.physicalSizeZ, axisUnit(i, 'Z')),
   }
 })
 

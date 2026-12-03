@@ -531,6 +531,15 @@ an import loop). `test_architecture_gaps.py` already stops the list from growing
   comes back `left` with the choice. Both stay in `gaps.md` for you. Each gap is tried once
   (`~/.cecelia-effectiveness/gaps_fix.jsonl`, keyed by kind + subject).
 - `JUDGE_GAPS_FIX=0` in the unit skips it.
+
+**The request ledger.** First, before the pass, `cron_pass.sh` runs `pixi run requests`
+(`cecelia.effectiveness.request_ledger`): the asks in the local request store whose PRs have merged
+become one `requests/<date>` PR appending to the month files in `docs/requests/`, which you read and cut before
+merging. Plain code, no model, so it runs whether or not the pass succeeds, once, not per attempt. While
+last week's ledger PR is open it does nothing; after it merges, the next run marks the records you kept
+`published` and the ones you cut `withheld`. `JUDGE_REQUESTS=0` in the unit skips it; log
+`cron/requests-*.log`. Design: [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).
+
 ## The chart
 
 The README embeds two SVGs from the orphan `judge-assets` branch: `effectiveness.svg`, the weekly

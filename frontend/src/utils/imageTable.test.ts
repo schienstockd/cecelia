@@ -57,13 +57,6 @@ describe('sortImages', () => {
     expect(names(imgs)).toEqual(['a', 'b'])
   })
 
-  it('sorts the scale column by XY pixel size in µm, honouring a per-axis X unit', () => {
-    const a = img({ uid: 'a', physicalSizeX: 0.5, physicalSizeY: 0.5, physicalSizeUnit: 'micrometer' })
-    // shared unit µm but X stored in nm: 100 nm = 0.1 µm, smaller than a
-    const b = img({ uid: 'b', physicalSizeX: 100, physicalSizeY: 100, physicalSizeUnit: 'micrometer', extraMeta: { PhysicalSizeXUnit: 'nm' } })
-    expect(names(sortImages([a, b], 'scale', 'asc'))).toEqual(['b', 'a'])
-  })
-
   it('imageSortValue reads attr columns and treats missing as null', () => {
     expect(imageSortValue(img({ attr: { Treatment: 'X' } }), 'attr:Treatment')).toBe('X')
     expect(imageSortValue(img({}), 'attr:Treatment')).toBeNull()
@@ -90,15 +83,6 @@ describe('imageTableCsvRows', () => {
       Excluded: 'yes', 'Exclusion note': 'blurry', Treatment: '',
     })
     expect(Object.keys(rows[0])).toEqual(Object.keys(rows[1]))          // identical key set → aligned
-  })
-
-  it('exports the Z pixel size with its own unit when Z carries one (X in nm, Z in µm)', () => {
-    const [row] = imageTableCsvRows([img({ physicalSizeX: 331, physicalSizeY: 331, physicalSizeZ: 2,
-                                            physicalSizeUnit: 'nm', extraMeta: { PhysicalSizeZUnit: 'micrometer' } })], [])
-    expect(row).toMatchObject({ 'Pixel size Z': 2, 'Pixel unit': 'nm', 'Pixel unit Z': 'micrometer' })
-    const [flat] = imageTableCsvRows([img({ physicalSizeZ: 2, physicalSizeUnit: 'micrometer' })], [])
-    expect(flat['Pixel unit Z']).toBe('micrometer')                     // no per-axis unit → the shared one
-    expect(imageTableCsvRows([img({ physicalSizeUnit: 'nm' })], [])[0]['Pixel unit Z']).toBe('')   // no Z
   })
 
   it('heads attribute columns with the shared rule: bare name, attr_ on a clash with a fixed column', () => {

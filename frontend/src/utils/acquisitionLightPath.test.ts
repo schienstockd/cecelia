@@ -41,15 +41,6 @@ describe('lightPathStages — real FV4000 two-photon stack', () => {
     expect(texts(real, 'stack')[1]).toMatch(/^3 frames · every /)
   })
 
-  it('labels the Z step and depths in the per-axis Z unit, the XY pixel in the XY unit', () => {
-    // X in nm, Z in µm: the reader keeps PhysicalSizeZUnit when Z has no factor into the shared unit
-    const img: LightPathImage = { ...real, physicalSizeX: 331, physicalSizeUnit: 'nm',
-                                  extraMeta: { PhysicalSizeZUnit: 'micrometer' } }
-    expect(stage(img, 'scanner').items).toContainEqual({ text: 'pixel 331 nm', source: 'ome' })
-    expect(texts(img, 'stack')[0]).toBe('31 planes × 2 µm')
-    expect(stage(img, 'sample').items[0].text).toBe('60 µm deep · 31 planes')
-  })
-
   it('names the dichroics and each channel’s emission filter from the file', () => {
     expect(texts(real, 'filters')).toEqual([
       'excitation DM: MIRROR', 'IR laser DM: LCDM690-1050', 'mirror cube 1: DM760', 'mirror cube 2: MIRROR',
