@@ -360,6 +360,23 @@ security says nothing about.
 """
 _file_sha256(path::AbstractString)::String = open(io -> bytes2hex(SHA.sha256(io)), path)
 
+"""
+    files_content_hash(named) -> String
+
+Lowercase hex SHA-256 over `(name, path)` pairs, in the order given: each name, NUL, the file's bytes,
+NUL. Names a set of code files by content (`hpc_code_hash`: the code dir on a cluster;
+`module_code_hash`: a hand-dropped module's run record).
+"""
+function files_content_hash(named)::String
+    ctx = SHA.SHA256_CTX()
+    for (name, path) in named
+        SHA.update!(ctx, codeunits(string(name, "\0")))
+        SHA.update!(ctx, read(path))
+        SHA.update!(ctx, codeunits("\0"))
+    end
+    bytes2hex(SHA.digest!(ctx))
+end
+
 # ── Server-lifetime caches ────────────────────────────────────────────────────────────────────────
 
 """

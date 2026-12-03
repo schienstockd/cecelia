@@ -161,20 +161,22 @@ function _register_cohort_composite!(fn::String, task::CciaTask, spec::AbstractS
 end
 
 """
-    task_source_stamp(fun_name) -> Union{Dict{String,Any},Nothing}
+    task_source_stamp(fun_name; bank_in = nothing) -> Union{Dict{String,Any},Nothing}
 
 Where a registered non-built-in task came from, for its run-log entry (`source`, see the run-log
 header): `{tier: "plugin", plugin, version, ref?}` from the plugin's manifest and install record, or
-`{tier: "hand-dropped", file}` for a hand-dropped module (tiers spelled by `tier_name`, as the clash report does). `nothing` for a built-in or an unknown name: the
+`{tier: "hand-dropped", file, sha256, files, changedSinceLoad?, snapshot?}` for a hand-dropped module
+(`_hand_dropped_stamp`; tiers spelled by `tier_name`, as the clash report does). `bank_in` = the
+project dir to keep a copy of a hand-dropped module's code in (`bank_module_code!`). `nothing` for a built-in or an unknown name: the
 app version and commit already name a built-in's code. Never throws.
 """
-function task_source_stamp(fun_name::AbstractString)::Union{Dict{String,Any},Nothing}
+function task_source_stamp(fun_name::AbstractString; bank_in::Union{AbstractString,Nothing} = nothing)::Union{Dict{String,Any},Nothing}
     src = lock(_CUSTOM_TASK_LOCK) do
         get(_CUSTOM_TASK_SOURCE, String(fun_name), nothing)
     end
     src === nothing && return nothing
     src.tier == TIER_PLUGIN && src.plugin !== nothing ||
-        return Dict{String,Any}("tier" => tier_name(src.tier), "file" => basename(src.path))
+        return _hand_dropped_stamp(String(fun_name), src.path, src.tier; bank_in)
     d = Dict{String,Any}("tier" => tier_name(src.tier), "plugin" => String(src.plugin))
     dir = _plugin_dir_of(src.path, String(src.plugin))
     dir === nothing && return d
@@ -183,6 +185,103 @@ function task_source_stamp(fun_name::AbstractString)::Union{Dict{String,Any},Not
     ref = string(get(read_install_record(dir), "ref", ""))
     isempty(ref) || (d["ref"] = ref)
     d
+end
+
+# A hand-dropped module has no version or install record, and is often written for one analysis (by the
+# user or by Claude) and edited between runs — so its stamp carries the code itself: `sha256` over the
+# files that make the step (`module_code_files`), the file names, and `snapshot`, the project-relative
+# folder holding a copy (`bank_module_code!`) when the caller names a project. `changedSinceLoad` = the
+# `.jl` on disk is newer than the one `include`d this session (only a restart loads it), so the Julia
+# half that RAN may differ from the hashed one; the spec and `_run.py` are read fresh on every run.
+function _hand_dropped_stamp(fn::String, path::String, tier::Int; bank_in = nothing)::Dict{String,Any}
+    d = Dict{String,Any}("tier" => tier_name(tier), "file" => basename(path))
+    files = module_code_files(fn, path)
+    isempty(files) && return d
+    d["sha256"] = module_code_hash(files)
+    d["files"]  = first.(files)
+    loaded = get(_CUSTOM_MODULES_MTIME, path, nothing)
+    loaded !== nothing && isfile(path) && mtime(path) > loaded && (d["changedSinceLoad"] = true)
+    if bank_in !== nothing
+        try
+            d["snapshot"] = bank_module_code!(bank_in, d["sha256"], files)
+        catch e
+            @warn "could not bank the module's code with the project" fun_name = fn exception = e
+        end
+    end
+    d
+end
+
+"""
+    module_code_files(fun_name, path) -> Vector{Pair{String,String}}
+
+The files that make a hand-dropped step, as `name => path` sorted by name — a name is the path below the
+`.jl`'s folder with `/` separators (a spec kept elsewhere: its base name): the `.jl` that registered it, the spec it
+registered, and every `.py` in the `.jl`'s folder and below it — its `<stem>_run.py` and the helpers
+and packages it can import, since the runner's folder is on its `sys.path` (docs/CUSTOM_MODULES.md →
+*The three files*) — except other modules' code: a `<other>_run.py` beside an `<other>.jl` in the same
+folder, and any subfolder that holds a `.jl` of its own (another module) or is `plugins/`. Python
+imported from anywhere else is not followed.
+"""
+function module_code_files(fun_name::AbstractString, path::AbstractString)::Vector{Pair{String,String}}
+    task = lock(_CUSTOM_TASK_LOCK) do
+        get(_CUSTOM_TASKS, String(fun_name), nothing)
+    end
+    spec = task === nothing ? nothing : get(_CUSTOM_SPEC_PATHS, string(typeof(task)), nothing)
+    dir  = dirname(path)
+    pys  = String[]
+    if isdir(dir)
+        others = Set(joinpath(dir, string(splitext(f)[1], "_run.py")) for f in readdir(dir)
+                     if endswith(f, ".jl") && joinpath(dir, f) != path)
+        own_module(s) = basename(s) == PLUGINS_SUBDIR || any(endswith(".jl"), readdir(s))
+        for (d, subs, fs) in walkdir(dir)
+            filter!(s -> s != "__pycache__" && !own_module(joinpath(d, s)), subs)
+            append!(pys, (joinpath(d, f) for f in fs if endswith(f, ".py") && !(joinpath(d, f) in others)))
+        end
+    end
+    files = unique(String[f for f in vcat([path, spec], pys) if f !== nothing && isfile(f)])
+    sort!([_module_code_name(f, dir) => f for f in files]; by = first)
+end
+
+function _module_code_name(f::AbstractString, dir::AbstractString)::String
+    rel = relpath(f, dir)
+    startswith(rel, "..") ? basename(f) : replace(rel, '\\' => '/')
+end
+
+"""
+    module_code_hash(files) -> String
+
+SHA-256 over each `name => path`'s name and bytes (`files_content_hash`), in the order given
+(`module_code_files`'): two runs carry the same hash only if the same files held the same code.
+"""
+module_code_hash(files::AbstractVector{<:Pair})::String = files_content_hash(files)
+
+const MODULE_CODE_DIR = "moduleCode"
+
+"""
+    bank_module_code!(project_dir, sha, files) -> String
+
+Copy `files` (`name => path`) into `<project_dir>/moduleCode/<sha>/<name>` once (content-addressed: a folder that exists already
+holds this code) and return the project-relative folder. It lives in the project, so an export carries
+it, and it outlives the module being edited or deleted from the modules folder.
+"""
+function bank_module_code!(project_dir::AbstractString, sha::AbstractString, files)::String
+    rel = joinpath(MODULE_CODE_DIR, String(sha))
+    dest = joinpath(project_dir, rel)
+    isdir(dest) && return rel
+    tmp = dest * ".tmp-" * string(rand(UInt32); base = 16)
+    mkpath(tmp)
+    for (name, f) in files
+        out = joinpath(tmp, split(name, '/')...)
+        mkpath(dirname(out))
+        cp(f, out; force = true)
+    end
+    try
+        mv(tmp, dest)
+    catch
+        rm(tmp; recursive = true, force = true)   # a concurrent run banked the same code first
+        isdir(dest) || rethrow()
+    end
+    rel
 end
 
 # The plugin directory holding `path`: the nearest ancestor named `plugin`. Walks the path instead of

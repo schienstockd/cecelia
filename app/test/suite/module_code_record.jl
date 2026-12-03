@@ -1,0 +1,121 @@
+# ── A hand-dropped module's run records the code it ran ──────────────────────────────────────────
+#
+# A hand-dropped module has no version: it is written for one analysis (by the user or by Claude) and
+# edited between runs. Its run-log `source` carries the code's hash and the project folder holding a
+# copy (`task_source_stamp(fn; bank_in)`, registry.jl); lineage shows it per step, and the methods
+# report names it. docs/CUSTOM_MODULES.md → *What a run records*.
+# Reuses `_rl_prov_fixture` / `_rl_find` from run_log_provenance.jl (included before this file).
+
+@testset "module_code_hash: same files, same code → same hash; any edit → a new one" begin
+    d = mktempdir()
+    a = joinpath(d, "m.jl"); b = joinpath(d, "m.json")
+    write(a, "x = 1\n"); write(b, "{}")
+    h = Cecelia.module_code_hash(["m.jl" => a, "m.json" => b])
+    @test occursin(r"^[0-9a-f]{64}$", h)
+    @test Cecelia.module_code_hash(["m.jl" => a, "m.json" => b]) == h
+    write(a, "x = 2\n")
+    @test Cecelia.module_code_hash(["m.jl" => a, "m.json" => b]) != h
+    # file names count: the same bytes under another name are different code
+    write(a, "x = 1\n")
+    @test Cecelia.module_code_hash(["n.jl" => a, "m.json" => b]) != h
+end
+
+@testset "a hand-dropped step's run records its code and banks a copy in the project" begin
+    cfg = mktempdir()
+    cat = joinpath(cfg, "modules", "customX"); mkpath(cat)
+    jl = joinpath(cat, "step.jl"); spec = joinpath(cat, "step.json"); py = joinpath(cat, "step_run.py")
+    helper = joinpath(cat, "helpers.py")
+    pkg = joinpath(cat, "mypkg"); mkpath(pkg); mkpath(joinpath(cat, "__pycache__"))
+    pkgf = joinpath(pkg, "x.py")
+    write(jl, "# handler v1\n"); write(py, "print('v1')\n"); write(helper, "K = 1\n"); write(pkgf, "Y = 1\n")
+    write(joinpath(cat, "__pycache__", "helpers.cpython-311.py"), "")     # not code anyone wrote
+    # another module in the same category folder: its runner is its code, not this step's
+    write(joinpath(cat, "other.jl"), "# other\n"); other_py = joinpath(cat, "other_run.py"); write(other_py, "O = 1\n")
+    nested = joinpath(cat, "sub"); mkpath(nested)                          # a module nested below this one
+    write(joinpath(nested, "deep.jl"), "# deep\n"); write(joinpath(nested, "deep_run.py"), "D = 1\n")
+    mkpath(joinpath(cat, "plugins", "p")); write(joinpath(cat, "plugins", "p", "x_run.py"), "P = 1\n")
+    write(spec, JSON3.write(Dict("fun_name" => "x", "label" => "x", "resource_pool" => "cpu",
+                                 "scope" => "image", "params" => [])))
+    fn = "customX.step$(rand(1000:9999))"
+    Cecelia._LOADING_SOURCE[] = (; path = jl, tier = Cecelia.TIER_USER, plugin = nothing)
+    try register_task!(fn, _TestCustomTask(); spec = spec) finally Cecelia._LOADING_SOURCE[] = nothing end
+    Cecelia._CUSTOM_MODULES_MTIME[jl] = mtime(jl)
+    proj = mktempdir()
+    try
+        named = ["helpers.py" => helper, "mypkg/x.py" => pkgf, "step.jl" => jl, "step.json" => spec, "step_run.py" => py]
+        @test Cecelia.module_code_files(fn, jl) == named
+        s = Cecelia.task_source_stamp(fn; bank_in = proj)
+        @test s["tier"] == "hand-dropped" && s["file"] == "step.jl"
+        @test s["files"] == first.(named)
+        @test s["sha256"] == Cecelia.module_code_hash(named)
+        @test !haskey(s, "changedSinceLoad")
+        # the copy is in the project, byte for byte, under the hash
+        @test s["snapshot"] == joinpath("moduleCode", s["sha256"])
+        @test read(joinpath(proj, s["snapshot"], "step_run.py"), String) == "print('v1')\n"
+        @test read(joinpath(proj, s["snapshot"], "step.jl"), String) == "# handler v1\n"
+        @test read(joinpath(proj, s["snapshot"], "mypkg", "x.py"), String) == "Y = 1\n"
+        # the other module's runner changing is not this step's code changing
+        write(other_py, "O = 2\n")
+        @test Cecelia.task_source_stamp(fn)["sha256"] == s["sha256"]
+        # no project named → recorded, nothing banked
+        @test !haskey(Cecelia.task_source_stamp(fn), "snapshot")
+
+        # the module is edited after loading: a new hash, a second copy, the first one kept, and the
+        # stamp says the Julia half that ran is the loaded one, not this
+        write(py, "print('v2')\n"); write(jl, "# handler v2\n")
+        Cecelia._CUSTOM_MODULES_MTIME[jl] = mtime(jl) - 10
+        s2 = Cecelia.task_source_stamp(fn; bank_in = proj)
+        @test s2["sha256"] != s["sha256"]
+        @test s2["changedSinceLoad"] == true
+        @test read(joinpath(proj, s2["snapshot"], "step_run.py"), String) == "print('v2')\n"
+        @test read(joinpath(proj, s["snapshot"], "step_run.py"), String) == "print('v1')\n"
+        # a helper the runner imports from its folder is part of the code: editing it alone is new code
+        write(helper, "K = 2\n")
+        s3 = Cecelia.task_source_stamp(fn; bank_in = proj)
+        @test s3["sha256"] != s2["sha256"]
+        @test read(joinpath(proj, s3["snapshot"], "helpers.py"), String) == "K = 2\n"
+        # …and so is a package below the folder
+        write(pkgf, "Y = 2\n")
+        s4 = Cecelia.task_source_stamp(fn; bank_in = proj)
+        @test s4["sha256"] != s3["sha256"]
+        @test read(joinpath(proj, s4["snapshot"], "mypkg", "x.py"), String) == "Y = 2\n"
+        # banking the same code again is a no-op
+        @test Cecelia.task_source_stamp(fn; bank_in = proj)["snapshot"] == s4["snapshot"]
+        @test length(readdir(joinpath(proj, "moduleCode"))) == 4
+    finally
+        Cecelia._unregister_task!(fn)
+        delete!(Cecelia._CUSTOM_MODULES_MTIME, jl)
+    end
+end
+
+@testset "lineage and the methods report name a step that ran custom code" begin
+    src = Dict{String,Any}("tier" => "hand-dropped", "file" => "step.jl", "sha256" => "abcdef1234567890" * "0"^48)
+    @test Cecelia.methods_custom_code_phrase([src, src]) == "custom code `step.jl` (sha256 abcdef123456)"
+    @test Cecelia.methods_custom_code_phrase([Dict{String,Any}("tier" => "plugin", "plugin" => "p")]) == ""
+    @test Cecelia.methods_custom_code_phrase([nothing]) == ""
+    @test Cecelia.methods_custom_code_phrase([Dict{String,Any}("tier" => "hand-dropped", "file" => "old.jl")]) ==
+          "custom code `old.jl` (code not recorded)"            # a run from before the hash was recorded
+    # edited after loading: the hash names the edited file, so the report must not present it as what ran
+    @test occursin("may not be what ran",
+        Cecelia.methods_custom_code_phrase([merge(src, Dict{String,Any}("changedSinceLoad" => true))]))
+    @test !occursin("may not be what ran", Cecelia.methods_custom_code_phrase([src]))
+
+    # MAINT-EXEMPT: run-log plumbing; no data property of the image can change what is recorded
+    have_fixture(fixture_path("testpr")) || return @test_skip "testpr fixture missing"
+    dir = _rl_prov_fixture()
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir   # in memory only — never set_projects_dir
+        img = init_object("testpr", "KDIeEm")
+        Cecelia.open_run_log!(img, "customX.step", "", Dict{String,Any}(); task_id = "mcr-c", source = src)
+        close_run_log!(img, "mcr-c", "done")
+        Cecelia.open_run_log!(img, "importImages.remove", "", Dict{String,Any}(); task_id = "mcr-b")
+        close_run_log!(img, "mcr-b", "done")
+        steps = Cecelia._run_log_steps(img)
+        c = only(s for s in steps if s.fun == "customX.step")
+        @test c.code["sha256"] == src["sha256"]
+        @test !hasproperty(only(s for s in steps if s.fun == "importImages.remove"), :code)
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+    end
+end

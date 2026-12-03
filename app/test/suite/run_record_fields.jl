@@ -42,7 +42,8 @@ end
 
     @test Cecelia.task_source_stamp(pfn) ==
           Dict{String,Any}("tier" => "plugin", "plugin" => "p-cite", "version" => "1.2.3", "ref" => "v1.2.3")
-    @test Cecelia.task_source_stamp(ufn) == Dict{String,Any}("tier" => "hand-dropped", "file" => "mine.jl")
+    us = Cecelia.task_source_stamp(ufn)
+    @test us["tier"] == "hand-dropped" && us["file"] == "mine.jl"   # its code: module_code_record.jl
     @test Cecelia.task_source_stamp("importImages.remove") === nothing    # a built-in: version + commit name it
 
     dir = _rl_prov_fixture()

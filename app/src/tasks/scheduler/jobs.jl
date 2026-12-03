@@ -37,6 +37,8 @@ end
 # to hand to `_run_task` (one image, or the vector).
 all_images(t::SingleImage)::Vector{CciaImage} = CciaImage[t.img]
 all_images(t::MultiImage)::Vector{CciaImage}  = t.imgs
+# The project a job's images live in (one per job), or `nothing` for a job with none.
+_job_project_dir(imgs::AbstractVector{CciaImage}) = isempty(imgs) ? nothing : img_project_dir(first(imgs))
 run_task_target(t::SingleImage) = t.img
 run_task_target(t::MultiImage)  = t.imgs
 representative_image(t::SingleImage)::CciaImage = t.img
@@ -101,7 +103,8 @@ function _execute_job!(job::TaskJob)
     log_targets = all_images(job.target)
     fun_name    = _fun_name_from_task(job.task)
     value_name  = string(get(job.params, "valueName", ""))
-    source      = try task_source_stamp(fun_name) catch; nothing end   # the run log's `source` (run_log.jl)
+    # the run log's `source` (run_log.jl); a hand-dropped module's code is banked in the project
+    source      = try task_source_stamp(fun_name; bank_in = _job_project_dir(log_targets)) catch; nothing end
     # Scales this run computes with no recorded value for (`run_scale_defaults`: a 3D image's missing or
     # invalid z step, an unknown unit) and the value it uses instead — the gate only blocks a missing
     # DECLARED scale. Warned in the task log now, stamped on the
