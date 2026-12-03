@@ -1,0 +1,378 @@
+"""The request ledger's publishing half (`cecelia.effectiveness.request_ledger`,
+docs/todo/REQUEST_LEDGER_PLAN.md P1b).
+
+Pinned here:
+- **One entry per ask,** with every merged PR of it and the newest record's scrubbed block (never its
+  raw prompts); records with no ask, of another repo, or whose PR hasn't merged are not offered.
+- **At most 60 entries,** oldest first; the rest wait.
+- **One ledger PR at a time:** an open `requests/*` PR makes the run a no-op.
+- **After the merge,** offered records whose entry survived become `published`, cut ones `withheld`,
+  and a cut ask never comes back.
+- **The backfill** writes one record per create, never a second for the same session, ask and branch.
+- **`--dry-run`** writes nothing: no store change, no worktree, no push, no PR.
+
+Git is real, in a temp repo with a bare `origin` (no network, no hooks); `gh` is a fake behind the
+module's injectable `run` and `heads`, its JSON shaped like `gh pr list --json` output (the judge
+tests' fixtures: `number`, `headRefName`, `title`, ISO `…Z` times). Transcripts reuse the P1a test's
+builders (real line structure, made-up text).
+"""
+from __future__ import annotations
+
+import datetime
+import io
+import json
+import pathlib
+import re
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from cecelia.effectiveness import request_block as rb
+from cecelia.effectiveness import request_ledger as rl
+from cecelia.tests.test_request_block import OK_URL, bash, human, result, write
+
+REPO = "example-org/example-repo"
+_STATE = tempfile.TemporaryDirectory()
+_env = mock.patch.dict("os.environ", {"CECELIA_EFFECTIVENESS_LOG": str(pathlib.Path(_STATE.name) / "events.jsonl")})
+
+
+def setUpModule():
+    _env.start()
+
+
+def tearDownModule():
+    _env.stop()
+    _STATE.cleanup()
+
+
+def git(*args: str, cwd: pathlib.Path) -> str:
+    return subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, text=True,
+                          encoding="utf-8").stdout.strip()
+
+
+def pr(number: int, branch: str, created: str, merged: str | None = "2026-11-21T03:00:00Z", state: str = "MERGED") -> dict:
+    return {"number": number, "state": state, "headRefName": branch, "title": f"Change {number}",
+            "createdAt": created, "mergedAt": merged, "headRefOid": "a" * 40,
+            "mergeCommit": {"oid": "b" * 40} if merged else None}
+
+
+class FakeGh:
+    """`heads` and `run` for the module: git runs for real, `gh` answers from `prs` / `open`."""
+
+    def __init__(self, prs: list[dict], open_prs: list[dict] | None = None):
+        self.prs, self.open, self.calls, self.created = prs, open_prs or [], [], []
+
+    def heads(self, branch: str, cwd=None, state: str = "merged", prefix: str | None = None):
+        self.calls.append(("heads", branch, state, prefix))
+        if prefix is not None:
+            return [p for p in self.open if p["headRefName"].startswith(prefix)]
+        return [p for p in self.prs if p["headRefName"] == branch and (state == "all" or p["state"] == state.upper())]
+
+    def run(self, cmd, *, cwd=None, input=None, check=True):
+        self.calls.append(tuple(cmd[:3]))
+        if cmd[0] == "gh" and cmd[1:3] == ["pr", "create"]:
+            self.created.append({"head": cmd[cmd.index("--head") + 1], "body": input})
+            return subprocess.CompletedProcess(cmd, 0, "https://github.com/example-org/example-repo/pull/900\n", "")
+        if cmd[0] == "gh" and cmd[1:3] == ["pr", "view"]:
+            hit = next((p for p in self.prs if p["number"] == int(cmd[3])), None)
+            return subprocess.CompletedProcess(cmd, 0 if hit else 1, json.dumps(hit), "")
+        assert cmd[0] == "git", cmd
+        return rl.default_run(cmd, cwd=cwd, input=input, check=check)
+
+
+class LedgerBase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+        self.store = self.dir / "state" / "requests"
+        self.origin = self.dir / "origin.git"
+        self.repo = self.dir / "checkout"
+        git("init", "--quiet", "--bare", "-b", "main", str(self.origin), cwd=self.dir)
+        git("clone", "--quiet", str(self.origin), str(self.repo), cwd=self.dir)
+        (self.dir / "nohooks").mkdir()
+        for k, v in (("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false"),
+                     ("core.hooksPath", str(self.dir / "nohooks"))):
+            git("config", k, v, cwd=self.repo)
+        (self.repo / "README.md").write_text("x\n", encoding="utf-8")
+        git("add", "README.md", cwd=self.repo)
+        git("commit", "--quiet", "-m", "init", cwd=self.repo)
+        git("push", "--quiet", "origin", "HEAD:main", cwd=self.repo)
+
+    def record(self, session: str, ask: str, captured: str, branch: str, block: str = "", *,
+               repo: str = REPO, status: str = "pending", prompts: str = "raw prompt text") -> pathlib.Path:
+        path = rb.record_path(self.store, repo, session, ask, captured)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "repo": repo, "branch": branch, "session": session, "ask": ask, "captured": captured, "cwd": "",
+            "status": status, "approvals": [{"ts": ask, "text": "go ahead"}],
+            "prompts": [{"ts": ask, "text": prompts}] if ask else [],
+            "block": block or f"{rb.HEADING}\n\n**{ask}**\n\n> scrubbed ask of {session}\n"}), encoding="utf-8")
+        return path
+
+    def generate(self, gh: FakeGh, **kw) -> tuple[int, str]:
+        out = io.StringIO()
+        kw.setdefault("today", datetime.date(2026, 12, 1))
+        rc = rl.generate(store=self.store, repo_dir=str(self.repo), repo=REPO, heads=gh.heads, run=gh.run,
+                         out=out, **kw)
+        return rc, out.getvalue()
+
+    def statuses(self) -> dict[str, str]:
+        return {pathlib.Path(r["_path"]).name: r["status"] for r in rb.records(self.store)}
+
+    def origin_file(self, branch: str, name: str = "2026-11.md") -> str:
+        return git("show", f"{branch}:docs/requests/{name}", cwd=self.origin)
+
+
+class EntriesTest(LedgerBase):
+    def test_one_entry_per_ask_with_all_its_prs_and_the_newest_block(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a", f"{rb.HEADING}\n\n> old block\n")
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T050000Z", "feat/b", f"{rb.HEADING}\n\n> new block\n")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-20T05:01:00Z")])
+        rc, out = self.generate(gh, dry_run=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.count("<!-- request: s1/2026-11-20T01:00:00.000Z -->"), 1)
+        self.assertIn("> new block", out)
+        self.assertNotIn("old block", out)
+        self.assertNotIn("raw prompt text", out)   # never `prompts`
+        self.assertNotIn("go ahead", out)          # never `approvals`
+        self.assertIn("- #11 Change 11 (merged 21 Nov)", out)
+        self.assertIn("- #12 Change 12 (merged", out)
+
+    def test_records_with_no_ask_another_repo_or_no_merged_pr_are_skipped(self):
+        self.record("s1", "", "20261120T013000Z", "feat/a")
+        self.record("s2", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/b", repo="other/repo")
+        self.record("s3", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/c")   # still open
+        self.record("s4", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/d")   # reused branch: old PR only
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-20T01:31:00Z"),
+                     pr(13, "feat/c", "2026-11-20T01:31:00Z", None, "OPEN"), pr(14, "feat/d", "2026-10-01T00:00:00Z")])
+        rc, out = self.generate(gh, dry_run=True)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("<!-- request:", out)
+        self.assertIn("no pending ask with a merged PR", out)
+
+    def test_at_most_the_limit_oldest_first(self):
+        for i in range(65):
+            self.record(f"s{i:02d}", f"2026-11-{10 + i // 10:02d}T0{i % 10}:00:00.000Z", "20261101T000000Z", f"feat/{i}")
+        gh = FakeGh([pr(100 + i, f"feat/{i}", "2026-11-02T00:00:00Z") for i in range(65)])
+        rc, out = self.generate(gh, dry_run=True)
+        keys = [line for line in out.splitlines() if line.startswith("<!-- request:")]
+        self.assertEqual(len(keys), 60)
+        self.assertEqual(keys[0], "<!-- request: s00/2026-11-10T00:00:00.000Z -->")
+        self.assertEqual(keys[-1], "<!-- request: s59/2026-11-15T09:00:00.000Z -->")
+        self.assertIn("60 entries (5 more wait)", out)
+
+    def test_a_backfilled_record_with_no_branch_matches_by_pr_number(self):
+        path = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "")
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**rec, "pr": 11}), encoding="utf-8")
+        rc, out = self.generate(FakeGh([pr(11, "feat/x", "2026-11-20T01:31:00Z")]), dry_run=True)
+        self.assertIn("- #11 Change 11", out)
+
+
+class RunTest(LedgerBase):
+    def test_dry_run_touches_nothing(self):
+        path = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        before = path.read_bytes()
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
+        rc, out = self.generate(gh, dry_run=True)
+        self.assertEqual(rc, 0)
+        self.assertIn(f"==> {rl.LEDGER_DIR}/2026-11.md", out)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(rl.offered_path(self.store).exists())
+        self.assertEqual(gh.created, [])
+        self.assertFalse([c for c in gh.calls if c[0] in ("git", "gh")], gh.calls)   # only reads through `heads`
+        self.assertEqual(git("branch", "--list", "requests/*", cwd=self.origin), "")
+
+    def test_an_open_ledger_pr_makes_the_run_a_no_op(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")],
+                    open_prs=[pr(800, "requests/2026-11-24", "2026-11-24T00:00:00Z", None, "OPEN")])
+        rc, out = self.generate(gh)
+        self.assertEqual(rc, 0)
+        self.assertIn("#800 (requests/2026-11-24) is still open", out)
+        self.assertEqual(gh.created, [])
+        self.assertEqual(git("branch", "--list", "requests/*", cwd=self.origin), "")
+        self.assertEqual(set(self.statuses().values()), {"pending"})
+
+    def test_a_run_opens_one_ledger_pr_from_its_own_worktree(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
+        rc, out = self.generate(gh)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([c["head"] for c in gh.created], ["requests/2026-12-01"])
+        self.assertIn("read and cut before merging", gh.created[0]["body"].lower())
+        text = self.origin_file("requests/2026-12-01")
+        self.assertTrue(text.startswith("# Requests, November 2026\n"))
+        self.assertIn("<!-- request: s1/2026-11-20T01:00:00.000Z -->", text)
+        self.assertEqual(git("status", "--porcelain", cwd=self.repo), "")   # the checkout is untouched
+        self.assertEqual(len(git("worktree", "list", cwd=self.repo).splitlines()), 1)   # its worktree is gone
+        offered = json.loads(rl.offered_path(self.store).read_text(encoding="utf-8"))
+        self.assertEqual(offered["requests/2026-12-01"]["keys"], ["s1/2026-11-20T01:00:00.000Z"])
+
+
+class SettleTest(LedgerBase):
+    def test_after_the_merge_kept_entries_publish_and_a_cut_one_never_comes_back(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        self.record("s2", "2026-11-21T01:00:00.000Z", "20261121T013000Z", "feat/b")
+        prs = [pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-21T01:31:00Z")]
+        gh = FakeGh(prs)
+        self.assertEqual(self.generate(gh)[0], 0)
+        # the maintainer cuts s2's entry, adds a keyless note, and merges
+        text = self.origin_file("requests/2026-12-01")
+        kept = text.split("### ")
+        cut = "### ".join(part for part in kept if "s2/" not in part)
+        (self.repo / "docs" / "requests").mkdir(parents=True)
+        (self.repo / "docs" / "requests" / "2026-11.md").write_text(cut + "### a note\n\nno key here\n", encoding="utf-8")
+        git("add", "docs", cwd=self.repo)
+        git("commit", "--quiet", "-m", "ledger", cwd=self.repo)
+        git("push", "--quiet", "origin", "HEAD:main", cwd=self.repo)
+        ledger = pr(900, "requests/2026-12-01", "2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z")
+        ledger["mergeCommit"] = {"oid": git("rev-parse", "HEAD", cwd=self.repo)}
+        prs.append(ledger)
+        # a later PR of the cut ask
+        self.record("s2", "2026-11-21T01:00:00.000Z", "20261125T013000Z", "feat/c")
+        prs.append(pr(13, "feat/c", "2026-11-25T01:31:00Z"))
+        rc, out = self.generate(FakeGh(prs), today=datetime.date(2026, 12, 8))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.statuses(), {
+            "20261120T010000Z--20261120T013000Z.json": "published",
+            "20261121T010000Z--20261121T013000Z.json": "withheld",
+            "20261121T010000Z--20261125T013000Z.json": "withheld"})
+        self.assertIn("warning: entry 'a note' has no request key", out)
+        self.assertIn("settled requests/2026-12-01: 1 kept, 0 rewritten, 1 cut of 2", out)
+        self.assertIn("no pending ask with a merged PR", out)   # nothing comes back
+        self.assertEqual(json.loads(rl.offered_path(self.store).read_text(encoding="utf-8")), {})
+
+    def _offer_and_merge(self, edit=lambda text: text, *, fetched: bool = True) -> list[dict]:
+        """Open a ledger PR for two asks, then merge `edit(its file)` into origin/main (or, with
+        `fetched=False`, leave the local origin/main behind it, as a failed fetch does)."""
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        self.record("s2", "2026-11-21T01:00:00.000Z", "20261121T013000Z", "feat/b")
+        prs = [pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-21T01:31:00Z")]
+        self.assertEqual(self.generate(FakeGh(prs))[0], 0)
+        merged = edit(self.origin_file("requests/2026-12-01"))
+        (self.repo / "docs" / "requests").mkdir(parents=True)
+        (self.repo / "docs" / "requests" / "2026-11.md").write_text(merged, encoding="utf-8")
+        git("add", "docs", cwd=self.repo)
+        git("commit", "--quiet", "-m", "ledger", cwd=self.repo)
+        oid = git("rev-parse", "HEAD", cwd=self.repo)
+        git("push", "--quiet", "origin", "HEAD:main", cwd=self.repo)
+        if not fetched:   # the checkout's origin/main stays at the commit before the merge
+            git("update-ref", "refs/remotes/origin/main", "HEAD~1", cwd=self.repo)
+        ledger = pr(900, "requests/2026-12-01", "2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z")
+        ledger["mergeCommit"] = {"oid": oid}
+        return prs + [ledger]
+
+    def test_a_merged_ledger_the_local_ref_lacks_waits_instead_of_reading_as_all_cut(self):
+        prs = self._offer_and_merge(fetched=False)
+        gh = FakeGh(prs)
+        real = gh.run
+        gh.run = lambda cmd, **kw: (subprocess.CompletedProcess(cmd, 1, "", "offline")
+                                    if cmd[:2] == ["git", "fetch"] else real(cmd, **kw))
+        rc, out = self.generate(gh, today=datetime.date(2026, 12, 8))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(set(self.statuses().values()), {"pending"})
+        self.assertIn("settling waits", out)
+        self.assertIn("requests/2026-12-01", json.loads(rl.offered_path(self.store).read_text(encoding="utf-8")))
+
+    def test_a_rewritten_entry_publishes_and_is_counted_as_rewritten(self):
+        prs = self._offer_and_merge(lambda text: text.replace("raw", "RAW").replace("Change 12", "Change twelve"))
+        rc, out = self.generate(FakeGh(prs), today=datetime.date(2026, 12, 8))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(set(self.statuses().values()), {"published"})
+        self.assertIn("settled requests/2026-12-01: 1 kept, 1 rewritten, 0 cut of 2", out)
+
+    def test_a_ledger_pr_closed_unmerged_leaves_its_records_pending(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        prs = [pr(11, "feat/a", "2026-11-20T01:31:00Z")]
+        self.assertEqual(self.generate(FakeGh(prs))[0], 0)
+        prs.append(pr(900, "requests/2026-12-01", "2026-12-01T00:00:00Z", None, "CLOSED"))
+        gh = FakeGh(prs)
+        rc, out = self.generate(gh, today=datetime.date(2026, 12, 8))
+        self.assertEqual(set(self.statuses().values()), {"pending"})
+        self.assertEqual([c["head"] for c in gh.created], ["requests/2026-12-08"])   # offered again
+
+
+class MergedPrHeadsTest(unittest.TestCase):
+    def ask(self, *args, **kw) -> tuple[list[str], list[dict] | None]:
+        from cecelia.effectiveness import git_context
+        listed = [pr(800, "requests/2026-11-24", "2026-11-24T00:00:00Z", None, "OPEN"),
+                  pr(801, "requests-cleanup", "2026-11-24T00:00:00Z", None, "OPEN")]   # `head:` is a word prefix
+        seen = []
+
+        def fake(cmd, **_):
+            seen.extend(cmd)
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(listed), "")
+        with mock.patch.object(git_context.shutil, "which", return_value="gh"), \
+                mock.patch.object(git_context.subprocess, "run", fake):
+            return seen, git_context.merged_pr_heads(*args, **kw)
+
+    def test_the_prefix_mode_searches_and_keeps_only_that_prefix(self):
+        cmd, prs = self.ask("", state="open", prefix=rl.REQUESTS_PREFIX)
+        self.assertIn("head:requests/", cmd)
+        self.assertNotIn("--head", cmd)
+        self.assertEqual([p["number"] for p in prs], [800])
+
+    def test_the_branch_mode_is_unchanged_and_asks_for_the_ledger_fields(self):
+        cmd, prs = self.ask("feat/a")
+        self.assertEqual(cmd[cmd.index("--head") + 1], "feat/a")
+        self.assertEqual(cmd[cmd.index("--state") + 1], "merged")
+        self.assertTrue({"title", "createdAt", "mergedAt", "headRefOid", "mergeCommit"}
+                        <= set(cmd[cmd.index("--json") + 1].split(",")))
+        self.assertEqual(len(prs), 2)
+
+
+class BackfillTest(LedgerBase):
+    def transcript(self, home: pathlib.Path) -> pathlib.Path:
+        stem = re.sub(r"[^A-Za-z0-9]", "-", str(self.dir))
+        sid = "5f0c2a7e-1b3d-4e8f-9a6b-0c1d2e3f4a5b"
+        return write(home / "projects" / f"{stem}-checkout" / f"{sid}.jsonl", [
+            human("2026-11-20T01:00:00.000Z", "the sidebar toggle hides the wrong panel"),
+            bash("2026-11-20T01:30:00.000Z", "toolu_a", "gh pr create --head feat/a --title 'Fix it' --body-file b.md"),
+            result("2026-11-20T01:31:00.000Z", "toolu_a", OK_URL),
+            # no `--head`, and the session started outside a checkout: `gitBranch` is `HEAD` (as in most real ones)
+            {**bash("2026-11-20T02:30:00.000Z", "toolu_b", "gh pr create --title 'Its test' --body-file b.md"),
+             "gitBranch": "HEAD"},
+            result("2026-11-20T02:31:00.000Z", "toolu_b", OK_URL.replace("41", "42")),
+            human("2026-11-21T01:00:00.000Z", "no PR came of this one"),
+        ])
+
+    def backfill(self, home: pathlib.Path, dry_run: bool = False) -> str:
+        out = io.StringIO()
+        self.assertEqual(rl.backfill(dry_run=dry_run, store=self.store, repo_dir=str(self.repo), repo=REPO,
+                                     home=home, uids=(), out=out), 0)
+        return out.getvalue()
+
+    def test_one_record_per_create_and_never_a_duplicate(self):
+        home = self.dir / "claude"
+        t = self.transcript(home)
+        self.assertIn("2 records over 1 asks", self.backfill(home, dry_run=True))
+        self.assertEqual(rb.records(self.store), [])   # the dry run wrote nothing
+        self.backfill(home)
+        recs = rb.records(self.store)
+        self.assertEqual(sorted((r["branch"], r.get("pr")) for r in recs), [("", 42), ("feat/a", 41)])   # no branch: the generator asks by number
+        self.assertEqual({r["ask"] for r in recs} | {r["status"] for r in recs},
+                         {"2026-11-20T01:00:00.000Z", "pending"})
+        self.assertEqual(recs[0]["session"], t.stem)
+        self.assertIn("0 records over 0 asks", self.backfill(home))   # a second run adds nothing
+        self.assertEqual(len(rb.records(self.store)), 2)
+
+    def test_a_create_the_guard_already_recorded_is_not_backfilled(self):
+        home = self.dir / "claude"
+        t = self.transcript(home)
+        self.record(t.stem, "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        self.assertIn("1 records over 1 asks", self.backfill(home))
+        self.assertEqual(len(rb.records(self.store)), 2)
+
+    def test_creates_of_another_repo_are_not_backfilled(self):
+        home = self.dir / "claude"
+        self.transcript(home)
+        out = io.StringIO()
+        rl.backfill(store=self.store, repo_dir=str(self.repo), repo="other/repo", home=home, uids=(), out=out)
+        self.assertIn("0 records", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
