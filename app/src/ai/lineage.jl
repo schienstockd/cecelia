@@ -33,12 +33,16 @@ _stage_order(stages) = vcat([s for s in _LINEAGE_STAGE_ORDER if s in stages],
 # entries lack `status` (`run_entry_status` reads them as "done"). A `skipped` entry was asked for and
 # never dispatched — it wrote nothing, so it is not a step of this image's story; listing it with its
 # `valueName` would read as "this image was segmented/tracked" to the observer.
+# A step whose task is not built in carries `code`: the run log's `source` (`task_source_stamp` — for
+# a hand-dropped module the code's hash and the project folder holding a copy), so the observer can say
+# which steps ran code outside Cecelia.
 _run_log_steps(img::CciaImage) =
     [(; stage     = _stage_of(string(get(e, "fun", ""))),
         fun       = string(get(e, "fun", "")),
         valueName = string(get(e, "valueName", "")),
         status    = run_entry_status(e),
-        at        = string(get(e, "at", "")))
+        at        = string(get(e, "at", "")),
+        (haskey(e, "source") ? (; code = e["source"]) : (;))...)
      for e in read_run_log(img) if run_entry_ran(e)]
 
 # Clustering runs banked on an image → suffix ⇒ the value_names (label sets) it clustered, read from

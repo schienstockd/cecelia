@@ -53,7 +53,7 @@ function run_task_logged!(task, img::CciaImage, fun_name::AbstractString, value_
                           on_process::Function = _ -> nothing)
     pv  = run_provenance(fun_name, img, params)
     tid = "$(id_prefix)-" * string(rand(UInt32); base = 16)
-    src = try task_source_stamp(fun_name) catch; nothing end
+    src = try task_source_stamp(fun_name; bank_in = img_project_dir(img)) catch; nothing end
     open_run_log!(img, fun_name, value_name, params; task_id = tid, by, caller,
                   inputs = pv.inputs, replaces = pv.replaces, gates = pv.gates, source = src)
     res = try

@@ -24,6 +24,7 @@ Sets group images for processing. An image belongs to one set but lives independ
 {projects_dir}/{proj_uid}/
   project.json              — project manifest (set_uids list)
   lab-log.md                — append-only AI+human analysis memory (see docs/ai-assist/LAB-LOG.md)
+  moduleCode/{sha256}/      — a copy of the hand-dropped module code a run used (`bank_module_code!`, docs/CUSTOM_MODULES.md)
   project.json.lock         — naive write lock, derived from the state file (see Transactions)
   settings/                 — per-project UI config (persisted on Save project)
     chains/{name}.json      — chain/whiteboard templates (migrated from the legacy top-level chains/)
