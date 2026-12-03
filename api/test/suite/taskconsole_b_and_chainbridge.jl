@@ -98,9 +98,13 @@
     recon([stamped("s1"; started = iso(began))])
     @test C.TASKS["s1"].exact
     @test C.TASKS["s1"].since == began
-    # ±1s tolerance: `began` and `dur_since` each call `Dates.now()`, and a second boundary crossed
-    # between them (macOS CI, ~5% of runs) rounds elapsed from 1200.999s to 1201s → "20m 01s".
-    @test C.dur_since(C.TASKS["s1"]) in ("20m 00s", "20m 01s")   # not "≥0s"
+    # bracketed by the elapsed time read just before and just after: a stalled CI runner (macOS, seconds
+    # between `began` and the call) moves the reading, so a fixed "20m 00s"/"20m 01s" window flaked
+    lo = Dates.value(Dates.now(UTC) - began)
+    shown = C.dur_since(C.TASKS["s1"])
+    hi = Dates.value(Dates.now(UTC) - began)
+    @test shown in (C.dur_str(lo), C.dur_str(hi))                 # exact: not "≥0s"
+    @test startswith(shown, "20m ")
 
     # …re-asserted every poll without drifting or resetting
     recon([stamped("s1"; started = iso(began))])
@@ -117,7 +121,11 @@
     reset_console!()
     enq = Dates.now(UTC) - Dates.Second(90)
     recon([stamped("s3"; status="queued", queued = iso(enq))])
-    @test C.TASKS["s3"].exact && C.dur_since(C.TASKS["s3"]) in ("1m 30s", "1m 31s")  # ±1s (see above)
+    @test C.TASKS["s3"].exact
+    lo = Dates.value(Dates.now(UTC) - enq)                    # bracketed, as for "s1" above
+    shown = C.dur_since(C.TASKS["s3"])
+    hi = Dates.value(Dates.now(UTC) - enq)
+    @test shown in (C.dur_str(lo), C.dur_str(hi)) && startswith(shown, "1m ")
 
     # a garbage or empty timestamp must not take the reader down — it just means "not known"
     reset_console!()
