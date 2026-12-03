@@ -41,6 +41,16 @@ export async function fetchColourByColumns(projectUid: string, imageUid: string,
   return r.ok && r.data ? colourByColumns(r.data) : NO_COLOUR_BY
 }
 
+/** The images a region run on `valueName` was made over (its `partOf`, the route's `clusterMembers` — the
+ *  cluster pages' read), [] on any failure. A lens query writes its score column on every one of them. */
+export async function fetchRegionRunMembers(projectUid: string, imageUid: string, valueName: string,
+                                            suffix: string): Promise<string[]> {
+  if (!projectUid || !imageUid || !valueName) return []
+  const r = await tryApi(getJson<{ clusterMembers?: Record<string, string[]> } | null>(
+    '/api/gating/channels', { query: { projectUid, imageUid, valueName, popType: 'region' } }))
+  return (r.ok && r.data?.clusterMembers?.[suffix]) || []
+}
+
 /** How a colour-by column reads: a lens by its name, a per-cell measure in words (`cellMeasureLabel`),
  *  a marker / anything else as is. */
 export const colourByLabel = (col: string, lensNames: Record<string, string> = {}): string =>

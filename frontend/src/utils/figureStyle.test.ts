@@ -14,6 +14,17 @@ describe('figure style', () => {
     expect(l.bands).toHaveLength(2)
     expect(figureLayout(effectiveStyle({ scaleBarOn: 'all' }), 3).tiles.every(t => t.bar)).toBe(true)
   })
+  it('a still has no title row (render_figure._compose: head_h = 0 when no column has a label)', () => {
+    const font = HOUSE_STYLE.fontPt * 25.4 / 72, band = font + 2 * font / 3
+    const still = figureLayout(HOUSE_STYLE, 1, 1, true)
+    expect(still.head).toBe(0)
+    expect(still.titles).toHaveLength(0)
+    expect(still.tiles[0].y).toBe(0)
+    expect(still.heightMm).toBeCloseTo(80 + band)                          // tile + legend band only
+    const strip = figureLayout(HOUSE_STYLE, 3)
+    expect(strip.head).toBeCloseTo(band)                                   // a strip keeps its titles
+    expect(strip.heightMm).toBeCloseTo(band + 60 + band)
+  })
   it('a project stores only what differs from the house style', () => {
     expect(styleOverrides(HOUSE_STYLE)).toEqual({})
     expect(styleOverrides(effectiveStyle({ fontPt: 8, timeFormat: 'min' }))).toEqual({ fontPt: 8, timeFormat: 'min' })

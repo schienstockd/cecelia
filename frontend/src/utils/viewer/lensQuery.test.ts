@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyLensLook, lensLabel, lensNamesOf, figureLensBody, lensFigureSpec, lensFiguresFor, lensLookOf, lensOpenPending, lensQueryParams,
-         lensScoreColumn, nextLensName, regionRunsIn, type FigureLens, type LensLook, type LensLookTarget } from './lensQuery'
+         lensRunColumns, lensScoreColumn, nextLensName, regionRunsIn, type FigureLens, type LensLook, type LensLookTarget } from './lensQuery'
 
 describe('lensQuery', () => {
   it('finds region runs: regions.<suffix> only, not the composition columns', () => {
@@ -16,6 +16,15 @@ describe('lensQuery', () => {
     expect(nextLensName(['spatial.lens.lens1', 'spatial.lens.lens3'])).toBe('lens2')
     // a lens figure whose column is gone still holds its name
     expect(nextLensName(['spatial.lens.lens1'], ['spatial.lens.lens2'])).toBe('lens3')
+  })
+  it('a name taken on another image of the region run is not reused (the query writes on all of them)', async () => {
+    const asked: string[] = []
+    const cols: Record<string, string[]> = { B: ['spatial.lens.lens1', 'regions.default'], C: ['spatial.lens.lens2'] }
+    const other = await lensRunColumns({ vn: 'cells', suffix: 'default' }, 'A',
+      async r => (r.suffix === 'default' ? ['A', 'B', 'C', 'B'] : []),
+      async (u, vn) => { asked.push(`${u}:${vn}`); return cols[u] ?? [] })
+    expect(asked).toEqual(['B:cells', 'C:cells'])                          // not this image, each once, the run's vn
+    expect(nextLensName(['regions.default', ...other])).toBe('lens3')     // A alone would have said lens1
   })
   it('params: rounded level-0 px, radius at least 1, -1 for no frame', () => {
     expect(lensQueryParams({ vn: 'cells', suffix: 'default' }, { x: 10.4, y: 20.6, r: 0.3 }, null, 'lens1'))
