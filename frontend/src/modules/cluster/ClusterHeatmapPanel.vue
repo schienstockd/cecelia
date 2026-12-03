@@ -47,7 +47,7 @@ const props = defineProps<{
   // the reload watch fires when the cluster→pop assignment changes (membership changes, same path).
   shownPops?: { path: string; name: string; colour: string; clusterIds: number[] }[]
   vis?: VisProps                 // canvas plot styling (dark-theme etc.) — see ClusterPlots panelVis
-  state: { features?: string[]; heatmapScale?: 'minmax' | 'zscore'; heatmapValues?: boolean }
+  state: { features?: string[]; featuresSeen?: string[]; heatmapScale?: 'minmax' | 'zscore'; heatmapValues?: boolean }
   docked?: boolean               // fill a grid slot (Analysis board) instead of free-floating
   reloadToken?: number           // bumped by the host to force a refetch (canvas reload button)
 }>()
@@ -151,13 +151,15 @@ watch([() => props.projectUid, () => props.imageUids.join(','), () => props.setU
 useDataRefresh(() => props.imageUids, load)   // refetch when a task finishes on one of THESE images
 onMounted(load)
 // self-seed the run's full feature set once known, and reconcile a persisted pick with the run shown:
-// drop columns a re-run no longer has, and reseed when the pick came from ANOTHER run (the board's
+// drop columns a re-run no longer has, add the ones it newly has (`featuresSeen`), and reseed when the pick came from ANOTHER run (the board's
 // cells/tracks switch) — rules in utils/clusterHeatmapFeatures. `[]` options = not loaded yet: wait.
 watch(() => props.featureOptions, opts => {
   if (!opts.length) return
-  const next = reconcileHeatmapFeatures(props.state.features, opts, props.channelNames ?? [])
+  const next = reconcileHeatmapFeatures(props.state.features, opts, props.channelNames ?? [], props.state.featuresSeen)
   const cur = props.state.features
   if (cur === undefined || next.join('\n') !== cur.join('\n')) props.state.features = next
+  // the options this pick now stands against: a re-run's NEW columns are the ones not in here
+  if (props.state.featuresSeen?.join('\n') !== opts.join('\n')) props.state.featuresSeen = [...opts]
 }, { immediate: true })
 
 // docked (Analysis board) export: plot-only LIGHT-theme PNG + the shown cells as CSV (like SummaryPanel)

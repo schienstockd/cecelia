@@ -266,6 +266,9 @@ The board can switch the run under a mounted heatmap (cells ↔ tracks, or the s
 run's columns don't exist in a track table. So the context offers no features until the new
 popType's metadata has loaded, the panel requests only the columns the run has, and a pick that shares
 nothing with the new run is reseeded to that run's features (`utils/clusterHeatmapFeatures.ts`).
+A re-run under the same name can rename columns (a region run on another basis): the panel keeps
+the options its pick last stood against (`featuresSeen`) and adds the ones new since, so the new
+columns show while a column the user unticked stays off.
 
 ### Behaviour cards — one family per registry entry
 Three snapshot-card families on the analysis board, sharing a spine. `motifCards` and

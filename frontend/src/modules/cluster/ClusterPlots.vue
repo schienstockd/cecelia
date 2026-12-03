@@ -53,7 +53,7 @@ import { getJson } from '../../utils/api'
 // `Record<string, unknown>` state (views read their own keys: umap→labels, heatmap→features).
 // `hl` = this panel's LOCAL highlighted pops (used when scope==='local'; see GatingPlots).
 // `vis` = this panel's LOCAL plot styling (used when scope==='local'; else the canvas-global vis).
-interface ClusterPanelState { [key: string]: unknown; kind: string; features?: string[]; labels?: boolean; hl?: string[]; measure?: string; vis?: VisProps }
+interface ClusterPanelState { [key: string]: unknown; kind: string; features?: string[]; featuresSeen?: string[]; labels?: boolean; hl?: string[]; measure?: string; vis?: VisProps }
 
 const props = defineProps<{
   imageUids: string[]; popType: 'clust' | 'trackclust' | 'region'
@@ -193,6 +193,7 @@ function duplicatePanel(srcId: number, s: ClusterPanelState) {
   const id = duplicate(srcId)   // same size as the source, offset
   const p = panels.value.find(x => x.id === id)
   if (p) p.state = { ...s, features: s.features ? [...s.features] : undefined,
+                     featuresSeen: s.featuresSeen ? [...s.featuresSeen] : undefined,
                      hl: s.hl ? [...s.hl] : undefined, vis: s.vis ? { ...s.vis } : undefined }
   activeId.value = id
 }

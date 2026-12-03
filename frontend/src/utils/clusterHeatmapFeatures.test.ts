@@ -40,6 +40,21 @@ describe('reconcileHeatmapFeatures', () => {
   })
 })
 
+describe('reconcileHeatmapFeatures — a re-run with another basis', () => {
+  const OLD = ['spatial.comp.B_GFP+.default', 'spatial.comp.B_GFP-.default', 'spatial.comp.cells_per_window.default']
+  const NEW = ['spatial.comp.B_GFP+__tracked.default', 'spatial.comp.B_GFP-__tracked.default',
+               'spatial.comp.cells_per_window.default']
+  it('adds the columns new since the pick was reconciled', () => {
+    expect(reconcileHeatmapFeatures(OLD, NEW, [], OLD)).toEqual([NEW[2], NEW[0], NEW[1]])
+  })
+  it('leaves a column the user unticked unticked', () => {
+    expect(reconcileHeatmapFeatures([OLD[2]], NEW, [], NEW)).toEqual([NEW[2]])
+  })
+  it('adds nothing when the options the pick stood against are unknown (saved before they were recorded)', () => {
+    expect(reconcileHeatmapFeatures(OLD, NEW)).toEqual([NEW[2]])
+  })
+})
+
 describe('heatmapRequestFeatures', () => {
   it('never requests a column the run lacks', () => {
     expect(heatmapRequestFeatures([...CELL, 'live.cell.speed.mean'], TRACK)).toEqual(['live.cell.speed.mean'])
