@@ -121,6 +121,38 @@ function versioned_keys(d::AbstractDict)::Vector{String}
     [string(k) for k in keys(d) if string(k) != VERSIONED_ACTIVE_KEY]
 end
 
+"""
+    label_props_active_name(lp) -> String
+
+The label set the gating page and its routes open a `label_props` map on (`gating_api.jl` `_active_vn`):
+its `_active` when that names a set it has, else its first set in iteration order; "" when empty. Pass
+the LOADED image's map (`img.label_props`): a raw ccid read is a `JSON3.Object` in file order, which can
+put another set first. `resolve_value_name` keeps its own fallback (a literal `default`).
+"""
+function label_props_active_name(lp::AbstractDict)::String
+    names = versioned_keys(lp)
+    isempty(names) && return ""
+    act = string(get(lp, VERSIONED_ACTIVE_KEY, get(lp, Symbol(VERSIONED_ACTIVE_KEY), "")))
+    act in names ? act : first(names)
+end
+
+"""
+    label_props_active_pin(lp) -> (pin::String, conflict::Bool)
+
+The `_active` a run must write back to add a label set without moving what the images open on (a run
+Claude starts, `run_by_ai`). Two readers answer "which set is active": gating (`label_props_active_name`)
+and `resolve_value_name` (`versioned_active`: `_active`, else a literal `default`). The pin is gating's
+set when the two agree, or when `resolve_value_name`'s names no set (nothing to keep). `conflict` when
+both name real, different sets: any pin moves one of them. Pass the field as the image loader builds it
+(`loaded_label_props`), so gating's first set is the one the loaded image has.
+"""
+function label_props_active_pin(lp::AbstractDict)
+    names = versioned_keys(lp)
+    isempty(names) && return ("", false)
+    gating, resolve = label_props_active_name(lp), versioned_active(lp)
+    (resolve in names && resolve != gating) ? ("", true) : (gating, false)
+end
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Inner-level versioning — multiple VERSIONS per value_name
 # ─────────────────────────────────────────────────────────────────────────────

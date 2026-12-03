@@ -46,9 +46,11 @@ GUI_INSTRUCTIONS = (
     "run_chain what you designed together (the observer's create_chain), then wait_for_tasks / "
     "wait_for_chain. The run shows in their Task Manager, where they can cancel it. Refused here, and "
     "for the user to run instead: anything that changes their results or what their images open on "
-    "(measuring, tracking, a new image version such as denoising), a run whose output can't be checked, "
-    "and any run that would replace an existing output — the refusal names a free name to use instead. "
-    "A new segmentation, a new image (bin, crop, register) and a new cluster, region or HMM name run. Before a long or GPU run, say what it is and roughly how "
+    "(measuring or tracking into a label set THEY made, a new image version such as denoising), a run "
+    "whose output can't be checked, and any run that would replace an existing output — the refusal "
+    "names a free name to use instead. A new segmentation (measured or not: your runs never become the "
+    "set their images open on; a measure is refused on an image whose default is unclear), measuring or tracking into a set you made, a new image (bin, crop, "
+    "register) and a new cluster, region or HMM name run. Before a long or GPU run, say what it is and roughly how "
     "long it takes."
 )
 if no_gui_enabled():
@@ -130,9 +132,11 @@ def run_task(project_uid: str, fun_name: str, params: dict, image_uids: list[str
     output (a segmentation, an HMM column) is refused unless the name carries the session prefix.
     A segmentation under a name the image already has is refused with a free one to use instead — use
     it. `overwrite: true` is refused unless every output carries the prefix (only this session's own
-    outputs). In a GUI session, a run that measures or tracks into a label set, mints an image version
-    or declares no output it can be checked by is refused, and so is any run that would replace an
-    existing output — that refusal also names a free one."""
+    outputs). In a GUI session, a run that measures or tracks into a label set the user made, mints an
+    image version or declares no output it can be checked by is refused, and so is any run that would
+    replace an existing output — that refusal also names a free one. A new segmentation, measured or
+    not, runs: a run you start never becomes the set the user's images open on. A measure is refused
+    on an image whose default segmentation is unclear (no default recorded, pages disagree)."""
     out = _client.run_task(project_uid, fun_name, params, image_uids, set_uid)
     return note_failed_runs(out, any(t.get("status") == "failed" for t in out.get("tasks") or []))
 

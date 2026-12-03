@@ -157,6 +157,22 @@ function run_replaces(fun_name::AbstractString, img::CciaImage, params::Abstract
 end
 
 """
+    output_made_by_ai(img, name, ns) -> Bool
+
+Whether the newest `done` run that made output `name` in namespace `ns` on `img` (`_run_maker`, the live
+log then the archive) was started by an AI (`AI_VIA_LABELS`). `false` when no logged run made it: an
+output with no record is treated as the user's.
+"""
+function output_made_by_ai(img::CciaImage, name::AbstractString, ns::AbstractString)::Bool
+    cache = Dict{String,Any}()
+    maker = _run_maker(read_run_log(img), "", name, ns, false, cache)
+    maker === nothing && (maker = _run_maker(read_run_log_archive(img), "", name, ns, false, cache))
+    maker === nothing && return false
+    a = _rl_get(maker, "author", nothing)
+    a isa AbstractDict && haskey(AI_VIA_LABELS, _rl_str(a, "via"))
+end
+
+"""
     run_gates(fun_name, img, params) -> Vector{Dict}
 
 The gated populations a run of `fun_name` with `params` reads on `img`, each `{valueName, path, hash}`

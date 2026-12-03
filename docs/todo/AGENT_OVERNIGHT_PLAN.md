@@ -236,6 +236,11 @@ flag; task-interface or doc fixes where the agent got lost; more real-data crops
 `crop.py` tier.
 
 **L1/L2 design — PROPOSAL, needs the maintainer's call (not built).** L1 is now confirmed by a run (P2).
+*Partly built since 2026-12-03 under another trigger:* a measure run whose author is an AI (`_via`: a run
+through `cecelia-autonomous`, so the P4b app tier) no longer moves `_active` (`run_by_ai`,
+`AGENT_GUI_RUNS_PLAN.md` → What D3 refuses). The synthetic tier's REPL `run_task` passes no caller, so
+its measure runs still move it and the P1/P3 canary still sees them. The image-version writers, L2 and
+`promote_value_name!` are not built.
 L2 is harder than "refuse an existing output name": tracking, track measures, HMM, motif and clustering
 write *in place* into the value_name (or the pops' value_name) they are given, so the rule has to say
 which value_names an unattended run may touch at all.

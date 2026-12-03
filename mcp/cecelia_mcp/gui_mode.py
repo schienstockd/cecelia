@@ -9,9 +9,12 @@ is of its switch. In GUI mode the autonomous server:
 - locks each call to the project OPEN in Cecelia (the most recently opened one), checked per call, so a
   switch in the app moves the lock with it;
 - refuses a run that changes the user's results or what their images open on: measuring or tracking
-  into a label set, a new image version (denoise, AF correction), any output that already exists
-  (naming a free name instead), and a run whose writes `POST /api/tasks/write-check` cannot name.
-  A new segmentation, a new image (bin, crop, register) and a new cluster / region / HMM name run;
+  into a label set the user made, a new image version (denoise, AF correction), any output that already
+  exists (naming a free name instead), and a run whose writes `POST /api/tasks/write-check` cannot name.
+  A new segmentation (measured or not: a run Claude starts never becomes the set the images open on;
+  measured, it is refused on an image whose default segmentation is unclear, `defaultUnclear`),
+  measuring or tracking into a set Claude made, a new image (bin, crop, register) and a new cluster /
+  region / HMM name run;
 - offers only the run and wait tools — gating and figures stay the observer's.
 
 Approval is Claude Code's own per-call prompt: nothing here pre-approves a tool.
@@ -42,27 +45,33 @@ def gui_mode_enabled() -> bool:
 def write_refusals(fun_name: str, check: dict) -> list[str]:
     """Why a GUI-mode run is refused, from `/api/tasks/write-check`'s answer. Empty = allowed.
 
-    Allowed: a run that only ADDS — a new label set from segmentation (it does not become the active
-    one), a new image (bin, crop, register), a new region / cluster / HMM name. Refused: what changes the
-    user's own results or what their images open on, and a run whose writes the check cannot name."""
+    Allowed: a run that only ADDS — a new label set from segmentation, measured or not (a run Claude
+    starts never becomes the active set: `run_by_ai`, app/src/run_log.jl), a write into a label set
+    Claude made (`aiMade`), a new image (bin, crop, register), a new region / cluster / HMM name.
+    Refused: what changes the user's own results or what their images open on, and a run whose writes
+    the check cannot name."""
     out = check.get("output") or {}
     name = str(out.get("name") or "")
     if not name:
         return _column_refusals(fun_name, check)
     ns, into = str(out.get("ns") or ""), bool(out.get("into"))
     bad = []
-    if ns == "labels" and (into or check.get("measures")):
-        # writing INTO a set (measure, tracking) rebuilds or drops its columns; a segment + measure
-        # composite makes its new set the active one. A plain segmentation does neither.
-        bad.append(f"{fun_name} {'writes into' if into else 'measures'} the label set {name!r}, which "
-                   "changes the user's cell table or what their images open on — design it "
-                   "(create_chain) and let the user run it")
+    if ns == "labels" and into and not check.get("aiMade"):
+        # writing INTO a set (measure, tracking) rebuilds or drops its columns: only Claude's own set
+        bad.append(f"{fun_name} writes into the label set {name!r}, which the user made, so it changes "
+                   "their cell table — segment a set of your own first, or design it (create_chain) "
+                   "and let the user run it")
     # an image version (ns "") becomes what the image opens on; a NEW image ("new-image": bin, crop,
     # register; or a fixed `default` not written into) leaves the source alone
     new_image = check.get("effect") == "new-image" or name == "default"
     if ns == "" and (into or not new_image):
         bad.append(f"{fun_name} writes {'into ' if into else ''}the image version {name!r}, which "
                    "changes what the user's images open on — design it (create_chain) and let the user run it")
+    unclear = check.get("defaultUnclear") or []
+    if unclear:
+        bad.append(f"{fun_name} measures, and image(s) {', '.join(sorted(unclear))} have no default "
+                   "segmentation recorded while Cecelia's pages disagree on which it is, so the run would "
+                   "change what they open on — leave those images out")
     reps = check.get("replaces") or {}
     if reps:
         free, key = check.get("free"), out.get("key")

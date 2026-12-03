@@ -3,6 +3,8 @@
 **Status:** built (2026-11-28) — P1–P3 in one PR; not yet used in a real session. Checked against the
 code twice before building; the second pass found D4 mostly built and the chain pre-flight weaker than
 `run_replaces` (see *Second check*; the pre-flight now uses it too). Open questions answered by the builder's defaults (end of file).
+**2026-12-03:** a measure run Claude starts no longer moves `_active`, so a segment + measure into a new
+set runs, and measuring or tracking into a set Claude made runs (`aiMade`); see *What D3 refuses*.
 Code: `mcp/cecelia_mcp/gui_mode.py`, `autonomous.py` (`gui_project`, `check_writes`), `run_write_check`
 (`app/src/tasks/chain/preflight.jl`) behind `POST /api/tasks/write-check`, `adoptsForeignTask`
 (`frontend/src/utils/runningTasks.ts`), the plugin's second server (`plugin.json` 1.1.0).
@@ -52,7 +54,8 @@ Trigger: in a co-driving session Claude had to hand over a one-node chain (`clus
   `overwrite` param: the same `valueNameSuffix` / `colName` rewrites `regions.<suffix>` etc.
   (`docs/audit/agent-sandbox-value-name.md` L2). The `overwrite=true` guard does not catch these.
 - **Measure runs move `_active`** (L1; `measure_labels.jl`, `tasks/task/composite.jl`), so the user's
-  next session opens on Claude's measured segmentation. A plain segmentation does not
+  next session opened on Claude's measured segmentation. Since 2026-12-03 only the user's own measure
+  runs and the image-version writers still do (see *What D3 refuses*). A plain segmentation does not
   (`register_label_files!` passes `set_active = false`, `segmentation.jl`). `labels` / `label_props`
   writers overwrite and never version (`app/CLAUDE.md`, versioned variable pattern), but a taken label
   name is refused unless `overwrite = true` (`assert_labels_free`).
@@ -140,14 +143,32 @@ through `_will_run_params`: `resolve_run_params` as `run_task` does, plus a comp
 so an omitted name is the default name the run will write). Loosened after a review of each reason
 against the code (2026-11-30): only what changes the user's results or what their images open on is
 refused.
-- **a write INTO a label set** (measure, tracking, AF cells, track measures): re-measuring rebuilds the
-  table; tracking renumbers tracks and drops every `live.*` column, HMM states and track measures
-  included (`tracking_utils.merge_track_lineage`). First-time tracking only adds, but is refused too
-  — telling the two apart would be a read of whether the target set already has tracks or `live.*`
-  columns (the obs-column read `_run_column_check!` does), not built;
-- **a label set a run makes and measures** (`measures`: a segment + measure composite) — measuring
-  makes it the active `label_props` (`measure_labels.jl`). A plain segmentation under a new name runs:
-  `register_label_files!` does not make it active (`segmentation.jl`);
+- **a write INTO a label set the user made** (measure, tracking, AF cells, track measures): re-measuring
+  rebuilds the table; tracking renumbers tracks and drops every `live.*` column, HMM states and track
+  measures included (`tracking_utils.merge_track_lineage`). A write into a set Claude made runs:
+  `run_write_check` reports `aiMade` when on every image the newest run that made the set had an AI
+  author (`output_made_by_ai`, `run_provenance.jl`); a set with no logged maker counts as the user's.
+  Re-tracking Claude's own set is still refused by the replace rule below. Accepted, not checked: a
+  set Claude made that the user has since gated on or picked still counts as Claude's for a first write
+  of another kind (tracking after Claude's measure) — the user's gates are their own files, and the
+  newest maker is what decides;
+- a label set a run makes and measures (`measures`: a segment + measure composite) **runs since
+  2026-12-03**: the scheduler hands every task `_via` beside `_by` (`_scheduler_params`, `jobs.jl`), and
+  a measure run with an AI `_via` (`run_by_ai`, `run_log.jl`) adds its `label_props` without making it
+  the active one (`measure_labels.jl`). It pins the set the images open on now
+  (`label_props_active_pin`, `helpers.jl`), so a table with no `_active` cannot fall back to Claude's.
+  Two readers answer "which set": gating (`label_props_active_name`: `_active`, else the loaded image's
+  first set, read through the loader's own `loaded_label_props`) and `resolve_value_name` (`_active`,
+  else a literal `default`). The pin is gating's set when the two agree, or when `resolve_value_name`'s
+  names no set (it then moves from a missing set to a real one). When both name real, different sets
+  (a `default` set that is not gating's first) any pin moves one, so `run_write_check` reports the
+  images as `defaultUnclear` and GUI mode refuses the run before launch; the measure step refuses it
+  too, for a run that skips the check. Both refusals say only "leave those images out": the user has
+  no non-destructive way to set the default yet (a measure of their own rebuilds a table or moves the
+  images), and that lever is part of the unbuilt accept step. The trigger is any AI `_via`, so every run through
+  `cecelia-autonomous` gets it (its client marks calls `via: claude`): the overnight app tier (P4b) and
+  `pixi run chat`, not the synthetic tier, whose REPL `run_task` passes no caller. This builds the
+  measure half of `AGENT_OVERNIGHT_PLAN.md`'s L1 proposal under a different trigger than its prefix;
 - **an image version** (namespace "") unless the task makes a new image (`effect == "new-image"`:
   bin, crop, projections, register…) or is a fixed `default` not written into — a version becomes
   what the image opens on while `keepPreviousVersion` is off, and nothing turns it on for agent runs;
@@ -161,10 +182,11 @@ refused.
 Chains: every node is checked against all target images before `chain:run` is sent. `overwrite: true`
 stays refused (no prefix in GUI mode).
 Limits: a namespace not on the image (regions, clusters, models, …) is "replaced" only if the run log
-(or its archive) records the run that made it; an output from before the run log is not seen. Not
-built: writers that do not move `_active` for an agent run, which would let measure and image versions
-run under new names — designed as L1 in `AGENT_OVERNIGHT_PLAN.md` (the autonomous prefix, a per-task
-`"writes"` declaration, and `promote_value_name!` to accept a run).
+(or its archive) records the run that made it; an output from before the run log is not seen. Built
+for measure runs only (2026-12-03): the image-version writers (`versioned_filepath_write!`,
+`composite.jl`) still move `_active`, so image versions stay refused. Not built: the user's accept step
+for Claude's set (`promote_value_name!` in `AGENT_OVERNIGHT_PLAN.md`); until then the user picks it in
+a value-name picker. Tests: `app/test/suite/agent_keeps_default.jl`, `mcp/tests/test_autonomous.py`.
 
 The chain pre-flight's own replace warning now calls `run_replaces` too, on each node's resolved params
 (follow-up PR), so the user's chain runs see a taken regions / clusters / HMM name as well, spelled out

@@ -104,6 +104,8 @@ Tests: `app/test/suite/vn_pilot_writer.jl`.
 
 1. **Autonomous runs don't move `_active`.** One condition at each of the three sites in L1. Accepting
    a run = flipping `_active` — which doubles as the missing promote / rollback lever.
+   *Done for `measure_labels.jl` (2026-12-03, `run_by_ai`); the two `filepath` sites and the accept
+   lever are not — see `docs/todo/AGENT_GUI_RUNS_PLAN.md` → What D3 refuses.*
 2. **Autonomous runs refuse an existing value_name** for any output, and the agent's pops are always
    vn-prefixed so nothing resolves through `_active`.
 

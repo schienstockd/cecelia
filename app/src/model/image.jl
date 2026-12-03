@@ -1240,22 +1240,29 @@ function _drop_dead_task_dirs(dir::String)
     end
 end
 
+# Load a `spaths` field (filepath / label_props) from the state dict `d` as `read_state_json(…; as =
+# Dict{String,Any})` gives it. A value_name entry is either a legacy String or a versioned entry — a Dict
+# with `_latest` — whose inner values are Strings. The two shapes cohabit under `Union{String,
+# Dict{String,Any}}` so mid-migration projects (some entries upgraded to v2, others not) roundtrip in one
+# go. See `docs/todo/VN_VERSIONING_PLAN.md`. Also read by a writer that must see a field exactly as the
+# loaded image does — its key order included (`measure_labels.jl`'s pin).
+_spath_entry(v) = v isa AbstractDict ?
+    Dict{String,Any}(String(k) => (vv isa AbstractDict ?
+                                      Dict{String,Any}(String(kk) => string(vvv)
+                                                       for (kk, vvv) in vv) :
+                                      string(vv))
+                     for (k, vv) in v) :
+    string(v)
+_load_spaths(d::AbstractDict, key::AbstractString) = Dict{String,Union{String,Dict{String,Any}}}(
+    string(k) => _spath_entry(v) for (k, v) in get(d, key, Dict{String,Any}()))
+
+# `label_props` of `img` as the loader builds it, read fresh from its state file.
+loaded_label_props(img) = _load_spaths(read_state_json(state_file(img); as = Dict{String,Any}), "label_props")
+
 function _load_image(dir::String)::CciaImage
     d = read_state_json(state_file(dir); as = Dict{String,Any})
     _drop_dead_task_dirs(dir)
-        # Load a `spaths` field (filepath / label_props). A value_name entry is either a legacy String
-    # or a versioned entry — a Dict with `_latest` — whose inner values are Strings. The two shapes
-    # cohabit under `Union{String, Dict{String,Any}}` so mid-migration projects (some entries
-    # upgraded to v2, others not) roundtrip in one go. See `docs/todo/VN_VERSIONING_PLAN.md`.
-    _spath_entry(v) = v isa AbstractDict ?
-        Dict{String,Any}(String(k) => (vv isa AbstractDict ?
-                                          Dict{String,Any}(String(kk) => string(vvv)
-                                                           for (kk, vvv) in vv) :
-                                          string(vv))
-                         for (k, vv) in v) :
-        string(v)
-    to_spaths(key) = Dict{String,Union{String,Dict{String,Any}}}(
-        string(k) => _spath_entry(v) for (k, v) in get(d, key, Dict{String,Any}()))
+    to_spaths(key) = _load_spaths(d, key)
     # Labels: same two-shape story, but the leaf is a Vector{String} (labels.zarr + labels_cyto.zarr).
     _labels_entry(v) = v isa AbstractDict && haskey(v, LATEST_ACTIVE_KEY) ?
         # versioned entry — inner values are Vector{String}

@@ -107,8 +107,13 @@ same question — what a run will hit, before it starts — for one run, from th
              `<name>_2`, `<name>_3`, … that replaces nothing on any of `imgs` (`free_label_name`'s naming).
   effect   — `task_output_effect`: "new-image" (bin, crop, register: the source image is untouched),
              "new-version" or "in-place". Absent = undeclared.
-  measures — true when a run that MAKES a label set also writes into it (a segment + measure composite:
-             its measure step makes the new set the image's active one).
+  measures — true when a run that MAKES a label set also writes into it (a segment + measure composite).
+             A run Claude starts leaves the active set alone (`run_by_ai`); the user's own run moves it.
+  aiMade   — for a write into a label set: true when on every image the set was made by an AI run
+             (`output_made_by_ai`), so the run changes only Claude's own work, never the user's table.
+  defaultUnclear — `[imageUid…]` where a run that measures cannot keep the active set, because the
+             image's readers already disagree on it (`label_props_active_pin`): a Claude measure there
+             would be refused by the measure step, after any segmentation before it had run.
 
 A run that names no output reports instead, when its spec declares them (`producesColumns`, HMM's
 `colName`), the cell-table columns it writes — `columns` — and `columnsTaken`, `{imageUid => [col…]}`
@@ -131,6 +136,12 @@ function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params:
     isempty(key) || (o["key"] = key)
     out["output"] = o
     (ns == "labels" && !into && !isempty(task_writes_into_key(fn))) && (out["measures"] = true)
+    (ns == "labels" && into && !isempty(imgs) && all(img -> output_made_by_ai(img, name, ns), imgs)) &&
+        (out["aiMade"] = true)
+    if "segment.measureLabels" in _run_step_funs(fn)
+        unclear = [img.uid for img in imgs if last(label_props_active_pin(loaded_label_props(img)))]
+        isempty(unclear) || (out["defaultUnclear"] = unclear)
+    end
     reps = Dict{String,Any}()
     for img in imgs
         r = run_replaces(fn, img, p)

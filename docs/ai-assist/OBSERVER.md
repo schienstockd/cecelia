@@ -11,7 +11,7 @@ Claude sits next to the user. Watches what's happening. Reads task logs, image n
 
 **Phase 2 — Designer** (after API and chain scheduler are stable)
 Claude proposes analysis strategies, suggests parameter adjustments, flags before things go wrong rather than after. Write-capable MCP with human confirmation on every action.
-Starting work in the user's own session is the autonomous server's GUI mode (`mcp/cecelia_mcp/gui_mode.py`, `docs/todo/AGENT_GUI_RUNS_PLAN.md`): Claude Code's per-call prompt is the confirmation, and runs that change the user's results or what their images open on (measuring, tracking, a new image version) or replace an existing output are refused; a new segmentation or new image runs.
+Starting work in the user's own session is the autonomous server's GUI mode (`mcp/cecelia_mcp/gui_mode.py`, `docs/todo/AGENT_GUI_RUNS_PLAN.md`): Claude Code's per-call prompt is the confirmation, and runs that change the user's results or what their images open on (measuring or tracking into a label set the user made, a new image version) or replace an existing output are refused; a new segmentation (measured or not: Claude's runs never become the set the images open on; measured, not on an image whose default segmentation is unclear), a write into a set Claude made, or a new image runs.
 
 **Phase 3 — Analyst** (after Phase 2 is proven)
 The overnight analyst. "I have 20 images, two treatment groups, I need to know if there's a behaviour difference by tomorrow." Claude runs the pipeline, flags edge cases, writes the morning summary. User reviews results, not a blank screen.
