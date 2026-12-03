@@ -813,6 +813,12 @@ class ClientTest(unittest.TestCase):
                             colour="#ff0000")
         body = json.loads(u.call_args[0][0].data)
         self.assertEqual((body["parent"], body["gate"]["kind"], body["colour"]), ("root", "polygon", "#ff0000"))
+        self.assertNotIn("parts", body)
+        # a split's own names and colours go out as given, keyed by part
+        parts = [{"part": "+", "name": "Kat+", "colour": "#F36E9F"}, {"part": "-", "name": "Kat-"}]
+        with mock.patch.dict("os.environ", {}, clear=True), _patch_urlopen({"ok": True}) as u:
+            self.c.add_gate("P", "I", "B", "kat", {"kind": "bisector", "x_channel": "a", "cut": 1}, parts=parts)
+        self.assertEqual(json.loads(u.call_args[0][0].data)["parts"], parts)
 
     def test_add_filter_pop_posts_the_conditions_as_given(self):
         # "area > 50 and in clusters 3, 7": the AND-ed conditions go out unchanged under `conditions`,
