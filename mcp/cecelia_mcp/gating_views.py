@@ -123,7 +123,7 @@ agreed to one.
 
 """ + GATE_SHAPE_DOC + """
 `value_name` is the segmentation, exactly; `parent` an existing path as gate_plot's `pop` takes it
-("root", "/qc"); `name` plain, no "/" and not starting with "_" — you cannot rename it afterwards.
+("root", "/qc"); `name` plain, no "/" and not starting with "_" — set_gate renames or recolours it later.
 
 A split's parts are `name` + their suffix (`+` / `-`, `++` / `-+` / `--` / `+-`), all in `colour`, unless
 `parts` = `[{part, name?, colour?}, …]` gives a part its own: `part` is that suffix, e.g. a bisector on Kat
@@ -152,7 +152,7 @@ existing combination as `boolean: {op, pops, not}` — pass them as op / pops / 
 Like add_gate: a PROPOSAL marked as yours (✦), only when the user asked or agreed; 404 if `parent` or a
 term does not exist, 409 on a taken name, 422 on a bad name / operator / a combination that would
 depend on itself. `dry_run=True` gives the counts and writes nothing. delete_gate removes it; set_gate
-cannot change it (not a gate) — delete and add again. The reply is add_gate's, with `gate: null` and
+renames or recolours it but cannot change its terms (not a gate) — delete and add again. The reply is add_gate's, with `gate: null` and
 the stored `boolean`. Tell the user it is a proposal, with the numbers."""
 
 ADD_FILTER_POP_DOC = """ADD one FILTER population — cells picked by RULES on their measures, AND-ed, instead of a
@@ -171,11 +171,15 @@ the conditions ∩ `parent`. get_populations shows an existing one as `filter: {
 
 Like add_gate: a PROPOSAL marked as yours (✦), only when the user asked or agreed; 404 if `parent` does not
 exist, 409 on a taken name, 422 on a bad name / operator / value / a column the cells don't have.
-`dry_run=True` gives the counts and writes nothing. delete_gate removes it; set_gate cannot change it
-(not a gate) — delete and add again. The reply is add_gate's, with `gate: null` and the stored `filter`.
+`dry_run=True` gives the counts and writes nothing. delete_gate removes it; set_gate renames or recolours
+it but cannot change its rules (not a gate) — delete and add again. The reply is add_gate's, with `gate: null` and the stored `filter`.
 Tell the user it is a proposal, with the numbers."""
 
-SET_GATE_DOC = """MOVE a gate YOU drew (✦) — same `gate` shape as add_gate; `path` the population.
+SET_GATE_DOC = """MOVE, RENAME or RECOLOUR a population YOU made (✦) — `path` the population, then any of:
+`gate` (same shape as add_gate), `name` (the new name only; it stays under the same parent), `colour` (hex).
+One part of a split (bisector / slice / quadrant) is renamed or recoloured on its own — "/cut+" → "Kat+",
+each part one call — while moving it moves its siblings. A combination or filter population takes a name
+and colour, never a gate. 409 when the new name is taken. Moving or renaming:
 403 `not_claude_made` when it, anything gated under it, or a combination built on it is the user's —
 including one of yours they have since edited; 403 `used_by_runs` when a task (clustering, tracking, …)
 read it, anything under it, or a combination built on it, naming the tasks — only they change those (propose a new gate instead). `dry_run=True` answers with the new counts and writes nothing. The
@@ -407,11 +411,15 @@ class GatingClient:
             body["colour"] = colour
         return self._request("POST", ADD_FILTER_ROUTE, body=body)
 
-    def set_gate(self, project_uid: str, image_uid: str, value_name: str, path: str, gate: dict,
-                 dry_run: bool = False) -> dict:
+    def set_gate(self, project_uid: str, image_uid: str, value_name: str, path: str, gate: dict | None = None,
+                 dry_run: bool = False, name: str | None = None, colour: str | None = None) -> dict:
         self._gating_guard(project_uid, image_uid, value_name, True)
-        return self._request("POST", SET_ROUTE, body={**self._ids(project_uid, image_uid, value_name),
-                                                      "path": path, "gate": gate, "dryRun": bool(dry_run)})
+        body = {**self._ids(project_uid, image_uid, value_name), "path": path, "dryRun": bool(dry_run)}
+        # only what changes is sent: the server refuses a call that changes nothing
+        for k, v in (("gate", gate), ("name", name), ("colour", colour)):
+            if v is not None:
+                body[k] = v
+        return self._request("POST", SET_ROUTE, body=body)
 
     def add_cluster_pops(self, project_uid: str, image_uid: str, value_name: str, run: str,
                          groups: list[dict], pop_type: str = "clust", dry_run: bool = False) -> dict:
@@ -504,9 +512,9 @@ def register_gating_tools(tool, client: GatingClient) -> dict:
 
     @tool
     @with_doc(SET_GATE_DOC)
-    def set_gate(project_uid: str, image_uid: str, value_name: str, path: str, gate: dict,
-                 dry_run: bool = False) -> dict:
-        return client.set_gate(project_uid, image_uid, value_name, path, gate, dry_run)
+    def set_gate(project_uid: str, image_uid: str, value_name: str, path: str, gate: dict | None = None,
+                 dry_run: bool = False, name: str | None = None, colour: str | None = None) -> dict:
+        return client.set_gate(project_uid, image_uid, value_name, path, gate, dry_run, name, colour)
 
     @tool
     @with_doc(DELETE_GATE_DOC)

@@ -181,7 +181,8 @@ combination, `add_filter_pop` → `POST /api/gating/pop/add-filter` for a filter
 routes change only what it drew: `set-own-gate` / `delete-own` refuse (403 `not_claude_made`) unless the
 population AND everything under it carries a Claude stamp — once the user gates under a proposal, that
 subtree is theirs. `set-own-gate` also checks every combination built on the gate (wherever it sits) and
-what is under it, for both the stamp and `used_by_runs`, since moving the gate moves their cells;
+what is under it, for both the stamp and `used_by_runs`, since moving the gate moves their cells (a rename
+likewise, since it rewrites the paths they go by; a colour-only change needs just the subtree's stamp);
 `delete-own` refuses outright (409) while anything combines what it would remove. Editing a proposal (its gate, filter, colour, name or parent — not show/hide), or copying it to
 other images, records `updatedBy` = that request's `author_stamp()` (`stamp_edit!`; only on stamped
 populations, so a GUI gate keeps its shape). A person's edit makes it theirs: `createdBy` stays,
@@ -1014,7 +1015,8 @@ window edge, a cut at its valley, or "no valley in window" when the stored posit
 A Claude-moved split region (MCP set-own-gate on one half / sector) keeps its region and group
 (`with_divider`), so its siblings follow. A divider re-sent the other way round (reversed slice vertices,
 quadrant arms from another start) is turned back so each name keeps its cells; another kind or swapped
-axes is refused (`_keep_split_region`).
+axes is refused (`_keep_split_region`). Renamed or recoloured (set-own-gate `name` / `colour`), a region
+changes alone: its siblings keep their names and colours, and the group still moves together.
 
 ### Rule gates in 2D — a rectangle or polygon that follows its cloud
 
