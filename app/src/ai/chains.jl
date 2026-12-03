@@ -27,19 +27,24 @@ _chain_run_at(t::Real) = try Dates.format(Dates.unix2datetime(t), "yyyy-mm-ddTHH
 
 # The recorded chain RUNS (executions), newest first, capped. Per run: which chain, when, how many images,
 # and a roll-up of node outcomes across images (:done/:failed/:skipped/…) — enough to spot a chain that
-# failed partway without dumping every node's state.
+# failed partway without dumping every node's state. `reusedNodes` counts the `done` nodes that reused a
+# past run's output instead of running — a field of its own, not a key of `nodeStatus`, so a total of
+# outcomes stays a total; `done - reusedNodes` is what this run executed.
 function _chain_runs(proj::CciaProject)
     dir = _runs_dir(proj); isdir(dir) || return Any[]
     acc = Tuple{Float64,Any}[]
     for rid in readdir(dir)
         isdir(joinpath(dir, rid)) || continue
         r = try load_chain_run(proj, rid) catch; continue end
-        counts = Dict{String,Int}()
+        counts = Dict{String,Int}(); reused = 0
         for (_uid, nodemap) in r.image_states, (_nid, st) in nodemap
             k = string(st.status); counts[k] = get(counts, k, 0) + 1
+            # a reused node is `done` but ran nothing this run (docs/SCHEDULER.md → *Reuse unchanged
+            # steps*): counted apart too, so the summary does not credit this run with a past run's work
+            st.reused === nothing || (reused += 1)
         end
         e = (; id = r.id, chainName = r.chain_name, at = _chain_run_at(r.created_at),
-              imageCount = length(r.image_uids), nodeStatus = counts)
+              imageCount = length(r.image_uids), nodeStatus = counts, reusedNodes = reused)
         push!(acc, (r.created_at, e))
     end
     sort!(acc; by = first, rev = true)

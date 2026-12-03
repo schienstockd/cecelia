@@ -80,7 +80,7 @@ end
     run_task(_CrashTask(), img, Dict{String,Any}(); task_id = tid2, by = "bob")
     e2 = only(filter(e -> String(get(e, "taskId", "")) == tid2, read_run_log(img)))
     @test Dict(String(k) => String(v) for (k, v) in e2["author"]) == Dict("profile" => "bob")
-    @test !haskey(e2, "env")
+    @test String.(collect(keys(e2["env"]))) == ["scale"]            # only the scheduler's own: the scale it computed with
 
     # a run that wrote nothing is logged `unchanged`; the runs above are not
     tid3 = "prov3$(rand(1000:9999))"
@@ -158,7 +158,12 @@ end
     tid2 = "scale2$(rand(1000:9999))"
     run_task(_ScaleTask(), img, Dict{String,Any}("valueName" => "default"); task_id = tid2)
     e2 = only(filter(e -> String(get(e, "taskId", "")) == tid2, read_run_log(img)))
-    @test !haskey(e2, "env")
+    @test !haskey(e2["env"], "scaleDefaulted")
+    # nothing assumed (`nothing` or an empty dict) adds no `scaleDefaulted`; `scale` rides on regardless
+    used = Dict{String,Any}("x" => 0.5)
+    @test Cecelia._run_env_with_scale(Dict{String,Any}(), Dict{String,Any}(), used) == Dict{String,Any}("scale" => used)
+    @test Cecelia._run_env_with_scale(Dict{String,Any}(), nothing) == Dict{String,Any}()
+    @test e2["env"]["scale"]["z"] == 2.0 && e["env"]["scale"]["z"] == 1.0 && e2["env"]["scale"]["x"] == 0.5
     @test isempty(Cecelia.read_qc(img, fun, "default")[:findings])
     # a task that declares no scale never gets a calibration doc
     run_task(_RunEnvTask(), img, Dict{String,Any}())

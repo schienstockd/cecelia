@@ -1070,9 +1070,21 @@ records, so the record names the number the result was made with.
 function run_scale_defaults(img::CciaImage, need::Set{Symbol})::Dict{String,Any}
     d = img_defaulted_scale(img, need)
     isempty(d) && return Dict{String,Any}()
-    (sz, _, sx), ts = img_physical_sizes(img)
-    used = Dict("xy" => sx, "z" => sz, "t" => ts)
+    u = run_scale_used(img)
+    used = Dict("xy" => u["x"], "z" => u["z"], "t" => u["t"])
     Dict{String,Any}(ax => Dict{String,Any}("reason" => r, "used" => used[ax]) for (ax, r) in d)
+end
+
+"""
+    run_scale_used(img) -> Dict{String,Any}
+
+The scale a run on `img` computes with — `img_physical_sizes`'s answer as `{x, y, z (µm), t (min/frame)}`,
+recorded or defaulted alike. Stamped on every run-log entry's `env.scale`, so chain reuse
+(`tasks/chain/reuse.jl`) sees a calibration corrected from one recorded value to another.
+"""
+function run_scale_used(img::CciaImage)::Dict{String,Any}
+    (sz, sy, sx), ts = img_physical_sizes(img)
+    Dict{String,Any}("x" => sx, "y" => sy, "z" => sz, "t" => ts)
 end
 
 """The `meta` keys that say which raw file an image came from: `ori_path` and its `oriFingerprint`

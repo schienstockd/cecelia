@@ -130,23 +130,35 @@ release-cutting checklist (`docs/RELEASING.md`) bumps all three together, and a 
 cecelia_version()::String = string(pkgversion(@__MODULE__))
 
 const _CECELIA_COMMIT = Ref{Union{Nothing,String}}(nothing)
+const _CECELIA_COMMIT_AT = Ref(0.0)     # `time()` of the read `_CECELIA_COMMIT` holds
+const _CECELIA_COMMIT_TTL = 30.0        # seconds a read is trusted for (a long-lived dev backend sees a pull)
+# Does this process's loaded code follow HEAD? `nothing` = ask (`isdefined(Main, :Revise)`); tests pin it.
+const _COMMIT_FOLLOWS_HEAD = Ref{Union{Nothing,Bool}}(nothing)
+_commit_follows_head()::Bool = something(_COMMIT_FOLLOWS_HEAD[], isdefined(Main, :Revise))
 
 """
-    cecelia_commit(root) -> String
+    cecelia_commit(root; fresh = false) -> String
 
 The git commit the running code came from, or `""` for a tagged release (its version already names
 the code). A release tag in `VERSION` means a release. Otherwise a dev-channel install's `.cecelia-version`
 (`dev @ <branch> <sha>`, written by `install.sh` / `install.ps1` and the dev-channel apply), then
 `git rev-parse HEAD` in a source checkout.
-Read once per process: a run record must not pay a `git` spawn per entry. A dev checkout with
-uncommitted edits still reports its HEAD; the commit names the base, not the working tree.
+It names the code this process RUNS. Without Revise (`pixi run prod`, the detached runner) that is the
+code it loaded, so the commit is read once and kept — a `git pull` under it changes nothing it runs.
+With Revise (`pixi run dev`), a pull or checkout reloads the code, so the commit follows HEAD: cached
+for `_CECELIA_COMMIT_TTL` seconds (no `git` spawn per run record), and `fresh = true` re-reads now
+(chain reuse, which compares code identity). A dev
+checkout with uncommitted edits still reports its HEAD; the commit names the base, not the working tree.
 Stamped as `ceceliaCommit` beside `ceceliaVersion` (run log, board export provenance). See
 `docs/todo/GALAXY_LESSONS_PLAN.md` (L0).
 """
-function cecelia_commit(root::AbstractString = dirname(pkgdir(@__MODULE__)))::String
+function cecelia_commit(root::AbstractString = dirname(pkgdir(@__MODULE__)); fresh::Bool = false)::String
     c = _CECELIA_COMMIT[]
-    c === nothing || return c
-    _CECELIA_COMMIT[] = _read_commit(root)
+    c === nothing || _commit_follows_head() || return c       # the code this process loaded
+    (c === nothing || fresh || time() - _CECELIA_COMMIT_AT[] > _CECELIA_COMMIT_TTL) || return c
+    c = _read_commit(root)
+    _CECELIA_COMMIT_AT[] = time()
+    _CECELIA_COMMIT[] = c
 end
 
 function _read_commit(root::AbstractString)::String

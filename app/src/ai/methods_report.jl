@@ -447,7 +447,8 @@ function _mr_chain(proj::CciaProject, run, ents, names, ai_lines)::Vector{String
         counts = Dict{String,Int}(); reasons = Set{String}(); ids = Set{String}()
         for uid in run.image_uids
             st = get(get(run.image_states, uid, Dict{String,Any}()), n.id, nothing)
-            s = st === nothing ? "not reached" : string(st.status)
+            # a reused node is `done` but ran nothing in this run (tasks/chain/reuse.jl): say so, never "done"
+            s = st === nothing ? "not reached" : st.reused !== nothing ? "reused" : string(st.status)
             counts[s] = get(counts, s, 0) + 1
             st !== nothing && st.reason !== nothing && push!(reasons, st.reason)
             st !== nothing && st.task_id !== nothing && push!(ids, st.task_id)
@@ -463,7 +464,8 @@ function _mr_chain(proj::CciaProject, run, ents, names, ai_lines)::Vector{String
         push!(md, "| $i | $(_mr_md(label)) | `$(n.fn)` | $(string(n.scope)) | $(_mr_md(_mr_node_params(run, n))) | $(_mr_md(status)) | " *
                   "$(_mr_fmt(a)) | $(_mr_fmt(b)) | $(_mr_took(a, b)) |")
     end
-    push!(md, "", "Times are the run log's local wall-clock times; a blank time was not recorded.", "")
+    push!(md, "", "Times are the run log's local wall-clock times; a blank time was not recorded " *
+              "(a `reused` step ran nothing in this run: it kept an earlier run's output).", "")
 
     push!(md, "### Cohort QC", "")
     # the set's stored cohort sidecars for the run's steps. A check is per set and the record keeps no

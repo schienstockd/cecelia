@@ -1118,9 +1118,11 @@ def get_chains(project_uid: str) -> dict:
       - `templates`: `[{name, nodes: [{id, fun, scope}], edges: [{from, to}], startTargets}]` — the wired
         DAG per chain (`fun` is the task, `scope` image/set/incremental; `edges` are node→node). This is
         the configured pipeline, distinct from what the run log shows actually ran.
-      - `runs`: recent chain executions, newest first — `{id, chainName, at, imageCount, nodeStatus}`;
-        `nodeStatus` counts node outcomes across images (done/failed/skipped/…). A run with `failed` nodes
-        is a pipeline that broke partway — cross-check get_task_log.
+      - `runs`: recent chain executions, newest first — `{id, chainName, at, imageCount, nodeStatus,
+        reusedNodes}`; `nodeStatus` counts node outcomes across images (done/failed/skipped/…). A run with
+        `failed` nodes is a pipeline that broke partway — cross-check get_task_log. `reusedNodes` = how
+        many of the `done` nodes reused an earlier run's output and ran nothing in this run
+        (`done - reusedNodes` actually ran).
     Project-level (no image/set scope). Reads current on-disk state."""
     return _client.get_chains(project_uid)
 

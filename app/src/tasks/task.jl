@@ -56,15 +56,18 @@ function run_task_logged!(task, img::CciaImage, fun_name::AbstractString, value_
     src = try task_source_stamp(fun_name; bank_in = img_project_dir(img)) catch; nothing end
     open_run_log!(img, fun_name, value_name, params; task_id = tid, by, caller,
                   inputs = pv.inputs, replaces = pv.replaces, gates = pv.gates, source = src)
+    # the scale it computes with, as the scheduler stamps it (`env.scale`, chain reuse compares it)
+    used = try run_scale_used(img) catch; nothing end
+    env = used === nothing ? Dict{String,Any}() : Dict{String,Any}("scale" => used)
     res = try
         # takes no pool slot; the budget an outer run bound stands (run_usage.jl)
         with_run_cpu_budget(; holds_slot = false) do
             _run_task(task, img, params; on_log, on_progress, on_process)
         end
     catch
-        close_run_log!(img, tid, "failed"); rethrow()
+        close_run_log!(img, tid, "failed"; env); rethrow()
     end
-    close_run_log!(img, tid, res === nothing ? "failed" : "done")
+    close_run_log!(img, tid, res === nothing ? "failed" : "done"; env)
     res
 end
 

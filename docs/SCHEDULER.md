@@ -1002,7 +1002,8 @@ log (`docs/todo/GALAXY_LESSONS_PLAN.md` → L3).
 | Part | Same means |
 |---|---|
 | task | the same `fun` |
-| code | the same `ceceliaVersion`, recorded on both sides (an entry without one never matches), and the same `ceceliaCommit` when the entry and this process both have one |
+| code | the same `ceceliaVersion`, recorded on both sides (an entry without one never matches); the same `ceceliaCommit` — both absent (two releases) or equal, with this process's commit re-read now in a Revise dev backend (`cecelia_commit(; fresh = true)`), never the one cached before a `git pull` — a process without Revise keeps the commit of the code it loaded; a release against a dev commit never matches; and for a plugin or hand-dropped module the same `source` (plugin + version + ref + `sha256` of the step's code, or file + `sha256`; a `.jl` edited since it was loaded never matches — `_reuse_source_same`) |
+| scale | the same `env.scale` the run computed with (`run_scale_used` — `{x, y, z}` µm, `t` min/frame); an entry without one never matches |
 | params | the sanitised params + `valueName` that `run_task` would log (`resolve_run_params` → `_run_log_params`), as canonical JSON with keys sorted at every level |
 | inputs | every name read at the same name + vN (`run_inputs`); no recorded `inputs` on a task that reads names = no match |
 | gates | every gate read at the same content hash (`run_gates`) |
@@ -1022,13 +1023,12 @@ steps, manual steps, a node whose output namespace the image cannot check (only 
 label sets are — `_preflight_fields`; clusters, graphs, stats… always run), a fixed `default` output (a
 new image's), a task with a model picker (a model retrained under the same name changes nothing the
 key sees), a run that assumed a missing scale or would now (`env.scaleDefaulted`, `run_scale_defaults`),
-or anything after a node that ran. A calibration CORRECTED from one recorded value to another is not
-seen: the run log does not record the scale a run used, so a µm-dependent step is reused at the old
-scale — turn reuse off after correcting a calibration.
+or anything after a node that ran. A calibration corrected from one recorded value to another changes
+`env.scale`, so the step re-runs.
 
-**Code identity is coarse.** "Same code" is `ceceliaVersion` plus, on a checkout, `ceceliaCommit`. Neither
-moves with a Python env upgrade, with an edited custom module, or with uncommitted edits (the commit is HEAD);
-a plugin version belongs in the key once recorded.
+**Code identity is coarse.** "Same code" is `ceceliaVersion` + `ceceliaCommit` + a non-built-in task's
+`source`. None of them moves with a Python env upgrade (cellpose/btrack/scanpy — nothing records the env's
+identity) or with uncommitted edits to a checkout (the commit is HEAD): turn reuse off after either.
 
 **Visible, never silent** (plan Decision 3):
 - the node is `:done` with `ImageNodeState.reused` = the reused entry's `taskId` (run.json `reused`,
@@ -1264,10 +1264,14 @@ nodes run as `chain_run_as(run)` — the launcher (`run.json` `by`), or whoever 
 | field | written | from |
 |---|---|---|
 | `ceceliaVersion` | at open | `cecelia_version()` of the process that RUNS it (the detached runner can lag the backend) |
-| `ceceliaCommit` | at open | `cecelia_commit()`: the git commit of a source checkout or dev-channel install (`.cecelia-version`), read once per process; absent for a release, whose version names the code. A checkout with uncommitted edits still reports its HEAD |
-| `source` | at open | `task_source_stamp(fun)`: where a non-built-in task came from — `{tier: "plugin", plugin, version?, ref?}` (manifest + install record) or `{tier: "hand-dropped", file}`; absent for a built-in |
+| `ceceliaCommit` | at open | `cecelia_commit()`: the git commit of a source checkout or dev-channel install (`.cecelia-version`), the code the process runs: read once without Revise (prod, the detached runner — a `git pull` under it changes nothing it runs), cached for 30 s under Revise (whose dev backend reloads on a `git pull`); absent for a release, whose version names the code. A checkout with uncommitted edits still reports its HEAD |
+| `source` | at open | `task_source_stamp(fun)`: where a non-built-in task came from — `{tier: "plugin", plugin, version?, ref?, sha256?}` (manifest + install record + a hash of the step's code files, which chain reuse compares — a reinstall can keep the version) or `{tier: "hand-dropped", file}`; absent for a built-in |
 | `author` | at open | `run_author(by, caller)` — the `author_stamp()` shape `{profile, via?, model?, session?}`. `caller` is `caller_stamp()` captured where `by` is (`handle_task_run` → `TaskRequest.caller` → `TaskRecord.caller`). The router binds `via`/model/session for a `/ws` connection from its upgrade headers, so a `task:run` from the autonomous MCP (which sends `X-Cecelia-Client: claude` on its connect) reads `via: claude`. A chain carries it the same way: `ChainRequest.caller` → `run_chain(; caller)` → `ChainRun.caller` (in memory only; a resume brings its own) → each node's `TaskRequest`. A REPL `run_task` / `run_chain` has no caller → `{profile}` only |
 | `env` | at close | the task result's `"runEnv"` (`run_env_of`). A runner reports it through the sidecar it already hands back (`qcOutPath` JSON — a segmenter gets it back from `bank_segment_qc!`'s own parse, anything else via `read_run_env`). Today: `segment.cellpose` → `{device, cellpose, blockSize, overlap}` (cellpose's own resolved `model.device`, installed version); `segment.coastal` → `{device, coastal, blockSize, overlap}` (the torch device inference ran on — `cuda`/`mps`/`cpu`, chosen at run time; `coastal_utils.coastal_build()` as `<version>+<commit>`, the commit read from the install's `direct_url.json`). `blockSize`/`overlap` come from the shared base (`SegmentationUtils.run_env`): the tile size `auto` resolved from the RAM/VRAM free at run time, and the overlap. `clustPops.cluster` / `clustTracks.cluster` / `clustRegions.cluster` → `{device, seed}` (`_cluster_run_env`, `qc.jl`: `"cuda"`/`"cpu"`, whichever path of `find_populations` actually ran; region k-means reports the seed only); `behaviour.motif_discovery` → `{seed}` (its Leiden runs on the CPU only). A custom checkpoint (cellpose) and every coastal model add `modelWeights`: one `source_fingerprint` per weights file (`segment_model_weights_env`); a built-in cellpose model is pinned by name + `cellpose` and gets none. A composite's result carries every step's `runEnv` merged in step order (`_with_steps_run_env`), so a segment + measure run records its segmenter's |
+
+`env.scale` is the scheduler's own addition on every run (and `run_task_logged!`'s): the scale the run
+computed with, `run_scale_used` → `{x, y, z}` µm + `t` min/frame (`img_physical_sizes`, recorded or
+defaulted), read as the run starts. Chain reuse compares it (*Reuse unchanged steps*).
 
 `env.scaleDefaulted` is the scheduler's own addition, not a task's: for a task declaring
 `requires.scale`, the axes the run computed with no recorded value for (`img_defaulted_scale` — a 3D
