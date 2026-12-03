@@ -173,6 +173,17 @@ end
     b2 = capture_context!(projS; date=d)
     @test occursin("↳ is saturated — ch 0-3 ($(iH.uid))", b2)
 
+    # a finding whose `detail` is a sentence (the spatial tasks write one) carries no channel; the
+    # digest lists it instead of failing the whole capture
+    iT = add_image!(sS; name="t-1", meta=Dict{String,Any}("ori_path"=>"/tmp/t.tif"))
+    append_run_log!(iT, "spatialAnalysis.neighbourStats", "default"; at="2026-07-22T12:00:00")
+    write_qc(iT, "spatialAnalysis.neighbourStats", "default",
+             [Dict{String,Any}("level"=>"warn","code"=>"nb.low_coverage","short"=>"Few cells in graph",
+                               "long"=>"l","detail"=>"12% of graph cells are in the selected populations")])
+    b3 = capture_context!(projS; date=d)
+    @test b3 !== nothing
+    @test occursin("↳ Few cells in graph ($(iT.uid))", b3)
+
     rm(projS.root; recursive=true)
 end
 

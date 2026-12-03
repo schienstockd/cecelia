@@ -180,9 +180,11 @@ function _warn_findings_in(doc)::Vector{Tuple{String,String,Union{Int,Nothing}}}
 end
 
 # a finding's `detail.channel` as an Int, or nothing (robust to JSON3 Symbol keys + numeric coercion).
+# `detail` is free-form: many tasks write it as a sentence (`detail = "62% of graph cells …"`), which
+# carries no channel.
 function _finding_channel(f)::Union{Int,Nothing}
     d = get(f, :detail, nothing)
-    d === nothing && return nothing
+    d isa AbstractDict || return nothing
     c = get(d, :channel, nothing)
     c === nothing && return nothing
     try Int(c) catch; nothing end
