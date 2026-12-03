@@ -13,6 +13,7 @@ import { useProjectStore, type CciaImage } from '../stores/project'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
 import { postJson } from '../utils/api'
+import { axisEditFields, axisInSharedUnit, extraMetaAfterCalibrationEdit, type LengthAxis } from '../utils/physicalSize'
 import { metadataWarning, flaggedFields, downstreamArtifactsNote, type PhysField as WarnField } from '../lib/imageMetadataWarnings'
 import ChipSelect, { type ChipOption } from './ChipSelect.vue'
 
@@ -107,9 +108,11 @@ function reseed() {
   // "Mixed" is now a passive highlight on the field (see isMixed in the template), not something
   // that hides the number.
   const seed = (field: PhysField) => focusedImg.value?.[field] ?? null
-  physX.value    = seed('physicalSizeX')
-  physY.value    = seed('physicalSizeY')
-  physZ.value    = seed('physicalSizeZ')
+  // X/Y/Z in the shared unit the unit picker shows — a Z stored in its own unit is converted
+  const axis = (a: LengthAxis) => focusedImg.value ? axisInSharedUnit(focusedImg.value, a) : { value: null, unit: null }
+  physX.value    = axis('X').value
+  physY.value    = axis('Y').value
+  physZ.value    = axis('Z').value
   timeInc.value  = seed('timeIncrement')
   physUnit.value = focusedImg.value?.physicalSizeUnit ?? 'micrometer'
   timeUnit.value = focusedImg.value?.timeIncrementUnit ?? 'second'
@@ -139,20 +142,28 @@ function zFlagPatch(fields: Record<string, unknown>): Record<string, unknown> {
 
 function currentFields(): Record<string, unknown> {
   const fields: Record<string, unknown> = {}
-  if (includeX.value && physX.value != null)   fields.PhysicalSizeX     = physX.value
-  if (includeY.value && physY.value != null)   fields.PhysicalSizeY     = physY.value
-  if (includeZ.value && physZ.value != null)   fields.PhysicalSizeZ     = physZ.value
+  // a typed axis is in the picker's unit; one left as seeded goes back exactly as stored
+  const vals = { X: physX.value, Y: physY.value, Z: physZ.value }
+  const img = focusedImg.value ?? {}
+  for (const A of includedAxes()) Object.assign(fields, axisEditFields(img, A, vals[A]))
   if ((includeX.value || includeY.value || includeZ.value) && physUnit.value)
     fields.PhysicalSizeUnit = physUnit.value
   if (includeT.value && timeInc.value != null) fields.TimeIncrement     = timeInc.value
   if (includeT.value && timeUnit.value)        fields.TimeIncrementUnit = timeUnit.value
   return fields
 }
+function includedAxes(): LengthAxis[] {
+  return (['X', 'Y', 'Z'] as const).filter(A => ({ X: includeX, Y: includeY, Z: includeZ })[A].value)
+}
 function referenceFields(img: CciaImage): Record<string, unknown> {
   const fields: Record<string, unknown> = {}
-  if (includeX.value && img.physicalSizeX != null)     fields.PhysicalSizeX     = img.physicalSizeX
-  if (includeY.value && img.physicalSizeY != null)     fields.PhysicalSizeY     = img.physicalSizeY
-  if (includeZ.value && img.physicalSizeZ != null)     fields.PhysicalSizeZ     = img.physicalSizeZ
+  // in the shared unit sent below, or with the axis's own unit when it can't be converted
+  for (const A of includedAxes()) {
+    const { value, unit } = axisInSharedUnit(img, A)
+    if (value == null) continue
+    fields[`PhysicalSize${A}`] = value
+    if (unit) fields[`PhysicalSize${A}Unit`] = unit
+  }
   if ((includeX.value || includeY.value || includeZ.value) && img.physicalSizeUnit)
     fields.PhysicalSizeUnit = img.physicalSizeUnit
   if (includeT.value && img.timeIncrement != null)     fields.TimeIncrement     = img.timeIncrement
@@ -174,6 +185,11 @@ function patchFrom(fields: Record<string, unknown>): Record<string, unknown> {
   if ('TimeIncrementUnit' in fields) patch.timeIncrementUnit = fields.TimeIncrementUnit
   return patch
 }
+// `patchFrom` plus the per-axis unit change the backend makes in this image's meta (extraMeta)
+function patchFor(uid: string, fields: Record<string, unknown>): Record<string, unknown> {
+  const img = setImages.value.find(i => i.uid === uid)
+  return { ...patchFrom(fields), extraMeta: extraMetaAfterCalibrationEdit(img?.extraMeta, fields) }
+}
 
 async function pushFieldsTo(fields: Record<string, unknown>, uids: string[]): Promise<boolean> {
   const projectUid = projectMeta.current?.uid
@@ -193,8 +209,8 @@ async function apply() {
   saving.value = true
   try {
     await pushFieldsTo(fields, targetUids.value)
-    const patch = patchFrom(withAutoFlagsCleared(fields))
-    for (const uid of targetUids.value) project.updateImageMeta(uid, patch)
+    const cleared = withAutoFlagsCleared(fields)
+    for (const uid of targetUids.value) project.updateImageMeta(uid, patchFor(uid, cleared))
     log.info(`Updated physical size/timing for ${targetUids.value.length} image(s).`, { source: 'metadata' })
     emit('close')
   } catch (e) {
@@ -215,8 +231,8 @@ async function copyToSelected() {
   copying.value = true
   try {
     await pushFieldsTo(fields, uids)
-    const patch = patchFrom(withAutoFlagsCleared(fields))
-    for (const u of uids) project.updateImageMeta(u, patch)
+    const cleared = withAutoFlagsCleared(fields)
+    for (const u of uids) project.updateImageMeta(u, patchFor(u, cleared))
     log.info(`Copied to ${uids.length} selected image(s).`, { source: 'metadata' })
   } catch (e) {
     log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })
@@ -239,8 +255,8 @@ async function fillFlagged() {
   propagating.value = true
   try {
     await pushFieldsTo(fields, targets.map(t => t.uid))
-    const patch = patchFrom(withAutoFlagsCleared(fields))
-    for (const t of targets) project.updateImageMeta(t.uid, patch)
+    const cleared = withAutoFlagsCleared(fields)
+    for (const t of targets) project.updateImageMeta(t.uid, patchFor(t.uid, cleared))
     log.info(`Filled ${targets.length} flagged image(s) from "${img.name}".`, { source: 'metadata' })
   } catch (e) {
     log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })

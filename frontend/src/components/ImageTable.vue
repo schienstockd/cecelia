@@ -17,7 +17,7 @@ import { staleFindings } from '../lib/staleOutputs'
 import { useStaleOutputsStore } from '../stores/staleOutputs'
 import { isExcluded, isIncluded, isImported, imageRating, IMAGE_RATINGS, type ImageRating, isBlocked, blockedReason, excludedReason, canSelectExcluded as canSelectExcludedOn } from '../utils/inclusion'
 import { timelapseDuration, sortImages } from '../utils/imageTable'
-import { shortUnit, shortTimeUnit, fmtNum } from '../utils/physicalSize'
+import { axisUnit, shortUnit, shortTimeUnit, fmtNum } from '../utils/physicalSize'
 import { type SortState } from '../utils/sortRows'
 import SelectionTable, { type SelectionColumn } from './SelectionTable.vue'
 import { useCopyFlash } from '../composables/useCopyFlash'
@@ -109,20 +109,18 @@ function qcTip(img: CciaImage): string | Record<string, unknown> {
 // rare and silently mislabelling it would be worse than the extra character. `shortUnit` / `fmtNum`
 // live in `utils/physicalSize` so the modal renders the same "0.346 µm" instead of the raw double.
 function scaleText(img: CciaImage): string {
-  const u = shortUnit(img.physicalSizeUnit)
   const parts: string[] = []
-  if (img.physicalSizeX != null) parts.push(`${fmtNum(img.physicalSizeX)} ${u}`)
+  if (img.physicalSizeX != null) parts.push(`${fmtNum(img.physicalSizeX)} ${shortUnit(axisUnit(img, 'X'))}`)
   if (img.timeIncrement != null) parts.push(`${fmtNum(img.timeIncrement)} ${shortTimeUnit(img.timeIncrementUnit)}`)
   return parts.join(' · ') || '—'
 }
 function scaleTip(img: CciaImage): string {
-  const u = shortUnit(img.physicalSizeUnit)
+  // a per-axis unit (extraMeta.PhysicalSize{X,Y,Z}Unit) wins, as in tissueExtent / the backend
+  const [ux, uy, uz] = (['X', 'Y', 'Z'] as const).map(A => shortUnit(axisUnit(img, A)))
   const x = img.physicalSizeX != null ? fmtNum(img.physicalSizeX) : '?'
   const y = img.physicalSizeY != null ? fmtNum(img.physicalSizeY) : '?'
-  const bits = [`XY ${x} × ${y} ${u}/px`]
-  // a per-axis Z unit (extraMeta.PhysicalSizeZUnit) wins, as in tissueExtent / the backend
-  const zu = typeof img.extraMeta?.PhysicalSizeZUnit === 'string' ? shortUnit(img.extraMeta.PhysicalSizeZUnit) : u
-  if (img.physicalSizeZ != null) bits.push(`Z ${fmtNum(img.physicalSizeZ)} ${zu}`)
+  const bits = [ux === uy ? `XY ${x} × ${y} ${ux}/px` : `XY ${x} ${ux} × ${y} ${uy}/px`]
+  if (img.physicalSizeZ != null) bits.push(`Z ${fmtNum(img.physicalSizeZ)} ${uz}`)
   if (img.timeIncrement != null)
     bits.push(`${fmtNum(img.timeIncrement)} ${shortTimeUnit(img.timeIncrementUnit)} per frame`)
   return bits.join(' · ')

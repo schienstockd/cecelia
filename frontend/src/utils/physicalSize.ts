@@ -87,3 +87,74 @@ export function lengthUnitUm(unit: string | null | undefined): number | null {
   if (!unit || !unit.trim()) return 1
   return UM_PER[unit.trim().toLowerCase()] ?? null
 }
+
+// ── Per-axis length units in a calibration edit ──────────────────────────────────────────────────
+// The backend keeps ONE shared `PhysicalSizeUnit` plus an optional per-axis `PhysicalSize{X,Y,Z}Unit`
+// (surfaced in the payload's `extraMeta`) for an axis stored in its own unit — a Z in nm beside X/Y
+// in µm. `apply_calibration_edit!` reads an edited axis with no unit of its own as the shared unit and
+// drops that axis's per-axis unit, so an edit must restate the value in the shared unit or send the
+// axis's unit with it — a bare number would be relabelled, off by the unit factor.
+
+export type LengthAxis = 'X' | 'Y' | 'Z'
+
+interface AxisUnitImage {
+  physicalSizeX?: number | null
+  physicalSizeY?: number | null
+  physicalSizeZ?: number | null
+  physicalSizeUnit?: string | null
+  extraMeta?: Record<string, string | number | boolean>
+}
+
+/** The axis's own unit (`PhysicalSize{A}Unit`), or null when it is in the shared unit. */
+export function axisOwnUnit(img: AxisUnitImage, axis: LengthAxis): string | null {
+  const u = img.extraMeta?.[`PhysicalSize${axis}Unit`]
+  return typeof u === 'string' && u.trim() ? u : null
+}
+
+/** The unit an axis is stored in: its own `PhysicalSize{A}Unit` when it has one, else the shared one. */
+export function axisUnit(img: AxisUnitImage, axis: LengthAxis): string | null {
+  return axisOwnUnit(img, axis) ?? img.physicalSizeUnit ?? null
+}
+
+/** An axis value stated in the image's shared `physicalSizeUnit` where it can be (`unit: null`), else
+ *  kept as stored with its own `unit` — an unknown unit, or no shared unit to convert into. */
+export function axisInSharedUnit(img: AxisUnitImage, axis: LengthAxis): { value: number | null; unit: string | null } {
+  const v = img[`physicalSize${axis}`]
+  const value = typeof v === 'number' && Number.isFinite(v) ? v : null
+  const own = axisOwnUnit(img, axis)
+  if (value == null || own == null) return { value, unit: null }
+  const shared = img.physicalSizeUnit
+  const fOwn = lengthUnitUm(own)
+  const fShared = shared && shared.trim() ? lengthUnitUm(shared) : null
+  if (fOwn != null && fShared != null) return { value: value * fOwn / fShared, unit: null }
+  return { value, unit: own }
+}
+
+/** The image's `extraMeta` after a calibration edit `fields` lands, mirroring
+ *  `apply_calibration_edit!`: an edited axis takes the unit sent with it, or loses its own. */
+export function extraMetaAfterCalibrationEdit(
+  extraMeta: Record<string, string | number | boolean> | undefined,
+  fields: Record<string, unknown>,
+): Record<string, string | number | boolean> {
+  const out = { ...(extraMeta ?? {}) }
+  for (const A of ['X', 'Y', 'Z'] as const) {
+    const key = `PhysicalSize${A}Unit`
+    if (typeof fields[key] === 'string') out[key] = fields[key] as string
+    else if (`PhysicalSize${A}` in fields) delete out[key]
+  }
+  return out
+}
+
+/** The calibration-edit fields for one axis of the editor form. The form shows each axis in the
+ *  shared unit where it can (`axisInSharedUnit`), and a typed number is in the form's unit picker — so
+ *  an edited axis is sent bare. An axis left at its seeded value in its own unit is sent back exactly
+ *  as stored (value + own unit), so neither a picker relabel nor the round-trip moves it. */
+export function axisEditFields(img: AxisUnitImage, axis: LengthAxis,
+                               formValue: number | null | undefined): Record<string, unknown> {
+  if (formValue == null || !Number.isFinite(formValue)) return {}
+  const own = axisOwnUnit(img, axis)
+  const stored = img[`physicalSize${axis}`]
+  if (own != null && typeof stored === 'number' && formValue === axisInSharedUnit(img, axis).value)
+    return { [`PhysicalSize${axis}`]: stored, [`PhysicalSize${axis}Unit`]: own }
+  return { [`PhysicalSize${axis}`]: formValue }
+}

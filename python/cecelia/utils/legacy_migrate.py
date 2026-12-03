@@ -110,6 +110,18 @@ def read_ome_meta(ome_xml: Path) -> dict:
     return meta
 
 
+def store_ome_xml(store: Path) -> Path:
+    """The OME-XML sidecar of a legacy image store: `<store>/OME/METADATA.ome.xml`, else the older
+    root-level `<store>/METADATA.ome.xml` (pre-0.3 bioformats2raw) — the same order as
+    `ome_xml_utils.load_ome_xml`. Returns the OME/ path when neither exists (read_ome_meta -> {})."""
+    store = Path(store)
+    canonical = store / "OME" / "METADATA.ome.xml"
+    if canonical.is_file():
+        return canonical
+    root = store / "METADATA.ome.xml"
+    return root if root.is_file() else canonical
+
+
 # ── h5ad peek (scan) + rewrite (migrate) ────────────────────────────────────────
 def _h5ad_obs_cols(path: Path):
     import anndata as ad
@@ -219,7 +231,7 @@ def scan_project(src_proj: str, rscript: str = "Rscript", uids=None) -> dict:
             img_file = next((c for c in ("ccidImage.ome.zarr", "ccidImage.zarr")
                              if (ana0 / uid / c).exists()), img_file)
         default_img = fp.get("default") or img_file
-        meta = read_ome_meta(ana0 / uid / (default_img or "") / "OME" / "METADATA.ome.xml") if default_img else {}
+        meta = read_ome_meta(store_ome_xml(ana0 / uid / default_img)) if default_img else {}
         kind = "live" if meta.get("SizeT", 1) > 1 else "static"
 
         warnings = []
@@ -383,7 +395,7 @@ def migrate_image(src_proj: str, uid: str, dst_zero_dir: str, dst_meta_dir: str,
     active_fp = next((vn for vn, f in fp.items() if f == img_file), active_fp)
 
     default_img = fp.get("default") or img_file
-    meta = read_ome_meta(old0 / default_img / "OME" / "METADATA.ome.xml")
+    meta = read_ome_meta(store_ome_xml(old0 / default_img))
     if "orifilepath" in r.get("meta", {}):
         meta["ori_path"] = r["meta"]["orifilepath"]
     kind = "live" if meta.get("SizeT", 1) > 1 else "static"
