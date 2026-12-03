@@ -29,7 +29,6 @@ import argparse
 import datetime as _dt
 import hashlib
 import json
-import os
 import pathlib
 import re
 import sys
@@ -40,6 +39,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.git_context import full_sha  # noqa: E402
 from cecelia.effectiveness.log import append_event  # noqa: E402
+from cecelia.effectiveness.public_text import agent_app_projects  # noqa: E402
 
 EVENT = "agent_run_finding"
 #: Causes that are the app's to fix; `agent` stays on the record.
@@ -48,12 +48,11 @@ CAUSE_MEANS = {"guide": "the guide didn't say it", "platform": "the agent couldn
                "agent": "the guide and tools were enough"}
 #: A guide's `agent` notes from this many separate runs are flagged as a possible guide gap.
 GAP_RUNS = 2
-DEFAULT_PROJECTS = "~/cecelia-feijoa/projects"
 _HEAD = re.compile(r"^### ([dms]\d{2,3}) · (.*)$", re.M)
 
 
 def projects_dir() -> pathlib.Path:
-    return pathlib.Path(os.environ.get("CECELIA_AGENT_APP_PROJECTS") or DEFAULT_PROJECTS).expanduser()
+    return agent_app_projects()
 
 
 def _read_json(p: pathlib.Path) -> dict | None:

@@ -240,6 +240,13 @@ def merged_pr_heads(branch: str, cwd: str | None = None, state: str = "merged") 
         return None
 
 
+def origin_slug(cwd: str | None = None) -> str | None:
+    """`owner/name` of the `origin` remote when it is on GitHub, else None (no `gh` call spent)."""
+    url = git_output("remote", "get-url", "origin", cwd=cwd) or ""
+    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url.strip())
+    return m[1] if m else None
+
+
 def git_output(*args: str, cwd: str | None = None, errors: str = "strict") -> str | None:
     """`git <args>` stdout (stripped), or None on any failure — not a repo, `git` missing, non-zero
     exit, timeout, output that is not UTF-8 text (`git show` of a binary blob). `errors="replace"`
