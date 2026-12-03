@@ -2352,26 +2352,55 @@ function _claude_gate_reply(m::PopulationTree, img::CciaImage, body, vn, path::A
                         createdBy = p.created_by, updatedBy = p.updated_by))
 end
 
-# ── POST /api/gating/pop/set-own-gate — move a gate Claude drew ──
-# { projectUid, imageUid, valueName, path, gate, dryRun? } → the add-gate reply. 404 / 403 / 422.
+# ── POST /api/gating/pop/set-own-gate — move, rename or recolour a gate Claude drew ──
+# { projectUid, imageUid, valueName, path, gate?, name?, colour?, dryRun? } → the add-gate reply, at the
+# population's new path. 404 / 403 / 409 (a taken name) / 422. Any of the three, at least one; all checked
+# before anything changes. A combination or filter population Claude made takes a name and colour, not a gate. One part of a split is renamed or recoloured alone (its siblings keep theirs); a
+# moved part moves its siblings (`set_gate!`). Moving or renaming takes the full ownership rules (a rename
+# rewrites the paths the subtree, the combinations on it and any task that read it go by); a recolour
+# changes no cells, so it needs only the population and its subtree to be Claude's.
 function api_gating_pop_set_own_gate(body_bytes::Vector{UInt8})
     img, vn, body, err = _claude_gate_body(body_bytes); err === nothing || return err
-    path = strip(_wstr(body, "path"))
+    path = String(strip(_wstr(body, "path")))
     isempty(path) && return _gerr(422, "path required")
-    gate, gerr = _proposed_gate(get(body, "gate", nothing), img, vn)
-    gerr === nothing || return _gerr(422, gerr)
+    spec = get(body, "gate", nothing)
+    gate = nothing
+    if spec !== nothing
+        gate, gerr = _proposed_gate(spec, img, vn)
+        gerr === nothing || return _gerr(422, gerr)
+    end
+    name = nothing
+    if get(body, "name", nothing) !== nothing
+        name = String(strip(string(body["name"])))
+        nerr = _claude_name_error(name); nerr === nothing || return _gerr(422, nerr)
+    end
+    colour = get(body, "colour", nothing)
+    colour === nothing || _is_hex_colour(colour) || return _gerr(422, "colour must be a hex colour like \"#22c55e\"")
+    (gate === nothing && name === nothing && colour === nothing) &&
+        return _gerr(422, "nothing to change — give gate, name or colour")
     _with_pop_tree_lock() do
         m = load_pop_tree(img; value_name = vn, pop_type = "flow")
         has_pop(m, path) || return _pop_not_found(m, path)
+        p = m.pops[path]
+        (gate === nothing || p.gate !== nothing) ||
+            return _gerr(422, "\"$path\" is not a gate — only its name and colour can change")
         sub, refusal = _own_subtree(m, path); refusal === nothing || return refusal
-        combos, refusal = _own_combinations(m, path, sub); refusal === nothing || return refusal
-        refusal = _unread_subtree(img, vn, [sub; combos]); refusal === nothing || return refusal
-        cur = m.pops[String(path)].gate
-        cur === nothing && return _gerr(422, "\"$path\" is not a gate")
-        gate, refusal = _keep_split_region(cur, gate, path); refusal === nothing || return refusal
-        set_gate!(m, String(path), gate)
+        newpath = name === nothing ? path : pop_path(p.parent, name)
+        if gate !== nothing || newpath != path
+            combos, refusal = _own_combinations(m, path, sub); refusal === nothing || return refusal
+            refusal = _unread_subtree(img, vn, [sub; combos]); refusal === nothing || return refusal
+        end
+        if newpath != path
+            refusal = _claude_place_refusal(m, img, vn, p.parent, newpath, name); refusal === nothing || return refusal
+        end
+        if gate !== nothing
+            gate, refusal = _keep_split_region(p.gate, gate, path); refusal === nothing || return refusal
+            set_gate!(m, path, gate)
+        end
+        colour === nothing || (p.colour = String(colour))
         stamp_edit!(m, path)
-        _claude_gate_reply(m, img, body, vn, path)
+        newpath == path || rename_pop!(m, path, name)
+        _claude_gate_reply(m, img, body, vn, newpath)
     end
 end
 

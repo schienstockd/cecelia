@@ -820,6 +820,23 @@ class ClientTest(unittest.TestCase):
             self.c.add_gate("P", "I", "B", "kat", {"kind": "bisector", "x_channel": "a", "cut": 1}, parts=parts)
         self.assertEqual(json.loads(u.call_args[0][0].data)["parts"], parts)
 
+    def test_set_gate_sends_only_what_changes(self):
+        # rename / recolour one part of a split with no gate: the body carries name and colour, no `gate`
+        # key (the server refuses a call that changes nothing, and a null gate would read as "not a gate")
+        with mock.patch.dict("os.environ", {}, clear=True), _patch_urlopen({"ok": True}) as u:
+            self.c.set_gate("P", "I", "B", "/cut+", name="Kat+", colour="#F36E9F")
+        req = u.call_args[0][0]
+        self.assertEqual((req.method, req.full_url), ("POST", "http://x:8080/api/gating/pop/set-own-gate"))
+        self.assertEqual(json.loads(req.data), {"projectUid": "P", "imageUid": "I", "valueName": "B",
+                                                "path": "/cut+", "dryRun": False, "name": "Kat+", "colour": "#F36E9F"})
+        gate = {"kind": "bisector", "x_channel": "a", "cut": 2}
+        with mock.patch.dict("os.environ", {}, clear=True), _patch_urlopen({"ok": True}) as u:
+            self.c.set_gate("P", "I", "B", "/cut+", gate, dry_run=True)
+        body = json.loads(u.call_args[0][0].data)
+        self.assertEqual((body["gate"], body["dryRun"]), (gate, True))
+        self.assertNotIn("name", body)
+        self.assertNotIn("colour", body)
+
     def test_add_filter_pop_posts_the_conditions_as_given(self):
         # "area > 50 and in clusters 3, 7": the AND-ed conditions go out unchanged under `conditions`,
         # the key /api/gating/pop/add stores them under — the server validates them, not this side.
