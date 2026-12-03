@@ -265,9 +265,9 @@ class GuiMode(unittest.TestCase):
             c.run_task("open01", "clustRegions.cluster", {"valueNameSuffix": "gBT"}, ["img1"])
         self.assertNotIn("/api/tasks/write-check", [call.args[1] for call in r.call_args_list])
 
-    def test_a_chain_with_a_segment_and_measure_node_is_refused(self):
+    def test_a_chain_tracking_into_the_users_set_is_refused(self):
         c = au.AutonomousClient("http://x")
-        seg = {"output": {"name": "B", "ns": "labels", "into": False, "key": "outputValueName"}, "measures": True}
+        seg = {"output": {"name": "B", "ns": "labels", "into": True, "key": "valueName"}}
         replies = {"/api/projects": self.PROJECTS, "/api/tasks/definitions": DEFS,
                    "/api/chains/get": {"name": "seg", "nodes": [
                        {"id": "n1", "fn": "segment.cellpose", "params": {"valueName": "B"}}]},
@@ -307,12 +307,18 @@ class GuiWriteRefusals(unittest.TestCase):
         self.assertEqual(self._bad({"name": "gBT", "ns": "regions"}), [])
         self.assertEqual(self._bad({"name": "default", "ns": "", "into": False}), [])   # a new image
         self.assertEqual(self._bad({"name": "registered", "ns": ""}, effect="new-image"), [])  # register
-        # a plain segmentation under a new name: the new set does not become the active one
+        # a new segmentation, measured or not: Claude's run never makes it the active set (run_by_ai)
         self.assertEqual(self._bad({"name": "B", "ns": "labels"}), [])
+        self.assertEqual(self._bad({"name": "B", "ns": "labels"}, measures=True), [])
+        # measuring or tracking into a set Claude made changes only Claude's work
+        self.assertEqual(self._bad({"name": "B", "ns": "labels", "into": True}, aiMade=True), [])
 
     def test_what_changes_the_users_results_is_refused(self):
-        self.assertTrue(self._bad({"name": "B", "ns": "labels"}, measures=True))       # segment + measure
-        self.assertTrue(self._bad({"name": "B", "ns": "labels", "into": True}))        # tracking into B
+        self.assertTrue(self._bad({"name": "B", "ns": "labels", "into": True}))        # tracking into the user's B
+        # measuring where the image's default segmentation is unclear (label_props_active_pin)
+        bad = self._bad({"name": "B", "ns": "labels"}, measures=True, defaultUnclear=["i2", "i1"])
+        self.assertEqual(len(bad), 1)
+        self.assertIn("i1, i2", bad[0])
         self.assertTrue(self._bad({"name": "smoothed", "ns": ""}))                     # undeclared effect
         self.assertTrue(self._bad({"name": "denoised", "ns": ""}, effect="new-version"))
         self.assertTrue(self._bad({"name": "default", "ns": "", "into": True}))        # rewrites its input

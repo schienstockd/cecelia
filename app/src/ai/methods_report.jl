@@ -22,7 +22,7 @@ const METHODS_CEILING = "A step Claude suggested and a person then ran is stampe
                         "so this list can miss suggestions."
 
 # `via` values that mean Claude did it, and how the text names them (`author_stamp`, kiwi_api.jl)
-const _METHODS_AI_VIAS = Dict("claude" => "Claude", "kiwi" => "Kiwi (Claude in the app)")
+const _METHODS_AI_VIAS = AI_VIA_LABELS   # run_log.jl: one list of the vias that mean an AI ran it
 
 _mr_str(d, k) = d isa AbstractDict ? string(something(get(d, k, get(d, Symbol(k), nothing)), "")) : ""
 _mr_md(s) = replace(string(s), "|" => "\\|", "\n" => " ")    # one Markdown table cell

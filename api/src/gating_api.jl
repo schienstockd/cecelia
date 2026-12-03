@@ -75,14 +75,12 @@ function _gating_image(project_uid::AbstractString, image_uid::AbstractString)
     (obj, nothing)
 end
 
-# active label_props value name. label_props is a PLAIN map {value_name => file} with no
-# "_active" pointer (unlike filepath/labels), so versioned_active would wrongly yield the
-# literal "default". Prefer an explicit _active if present, else the first real key.
+# active label_props value name. label_props may carry no "_active" pointer, so versioned_active
+# could yield a literal "default" the image lacks: `label_props_active_name` (helpers.jl) is the rule,
+# shared with measure_labels.jl, which pins it for a Claude run.
 function _active_vn(img::CciaImage)::String
-    isempty(img.label_props) && return "default"
-    act = get(img.label_props, VERSIONED_ACTIVE_KEY, nothing)
-    (act !== nothing && haskey(img.label_props, act)) && return String(act)
-    String(first(versioned_keys(img.label_props)))
+    vn = label_props_active_name(img.label_props)
+    isempty(vn) ? "default" : vn
 end
 
 # resolve a requested value_name to a real label_props key (else the active one) — the

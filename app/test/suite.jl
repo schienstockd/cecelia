@@ -546,6 +546,9 @@ include(joinpath(@__DIR__, "suite", "hpc_dispatch.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_job.jl"))
 # After label_import.jl too: re-measure prunes run records; the correction composite keeps them.
 include(joinpath(@__DIR__, "suite", "correct_carryover_sidecars.jl"))
+include(joinpath(@__DIR__, "suite", "agent_keeps_default.jl"))
+include(joinpath(@__DIR__, "suite", "label_props_active_fallback.jl"))
+include(joinpath(@__DIR__, "suite", "ai_label_props_pin.jl"))
 # ── Pipeline golden ──────────────────────────────────────────────────────────
 # A synthetic movie with planted truth (intensities, straight-line motion, calibration) through
 # import labels + measure → btrack + track measures → a rectangle gate → clustPops, asserted against

@@ -65,6 +65,12 @@ end
 _run_env_with_scale(env::AbstractDict, d) =
     (d === nothing || isempty(d)) ? env : merge(env, Dict{String,Any}("scaleDefaulted" => d))
 
+# What the scheduler hands a task beside its own params: its id, the profile that launched it (`_by`) and
+# how the asker came in (`_via` from `caller_stamp()`: "claude", "app", or "" when it did not say), which
+# `run_by_ai` (run_log.jl) reads. Underscore keys stay out of the run log's params (`_run_log_params`).
+_scheduler_params(params::AbstractDict, task_id, by, caller::AbstractDict) =
+    merge(params, Dict("_task_id" => task_id, "_by" => by, "_via" => string(get(caller, "via", ""))))
+
 """
 Run one job to completion and post its result to `job.done` — **exactly once, unconditionally**.
 
@@ -160,7 +166,7 @@ function _execute_job!(job::TaskJob)
                            line -> Base.invokelatest(job.on_log, line),
                            (stage, id) -> Base.invokelatest(job.on_hpc, stage, id)) do
             Base.invokelatest(_run_task, job.task, job_target,
-                      merge(job.params, Dict("_task_id" => job.id, "_by" => rec.by));
+                      _scheduler_params(job.params, job.id, rec.by, rec.caller);
                       on_log      = line -> Base.invokelatest(job.on_log, line),
                       on_progress = (n, t) -> Base.invokelatest(job.on_progress, n, t),
                       on_process  = proc -> begin

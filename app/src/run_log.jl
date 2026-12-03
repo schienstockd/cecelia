@@ -268,6 +268,24 @@ function run_author(by::AbstractString, caller::AbstractDict = Dict{String,Any}(
 end
 
 """
+    AI_VIA_LABELS
+
+The author `via` values that mean an AI started the run, with the name a reader shows for each. One
+list for every reader that asks "was this Claude's?" (the Methods report, the RO-Crate, `run_by_ai`).
+"""
+const AI_VIA_LABELS = Dict("claude" => "Claude", "kiwi" => "Kiwi (Claude in the app)")
+
+"""
+    run_by_ai(params) -> Bool
+
+Whether the scheduler marked this run as started by an AI (`_via`, set beside `_by` in `jobs.jl` from
+the asker's `caller_stamp()`). Such a run adds its outputs beside the user's and never makes them what
+the user's images open on (`_active`): the user picks Claude's result to use it. A REPL call or a chain
+node with no caller is not an AI run.
+"""
+run_by_ai(params::AbstractDict)::Bool = haskey(AI_VIA_LABELS, string(get(params, "_via", "")))
+
+"""
     run_env_of(result) -> Dict{String,Any}
 
 The run-time environment a task reported in its result as `"runEnv"` (e.g. `{device, cellpose, seed}`),

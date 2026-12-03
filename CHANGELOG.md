@@ -37,7 +37,7 @@ These change results when old work is re-run:
 
 - **Custom module runs record their code:** a hand-dropped module's run stores a hash and a copy of its files in the project; the methods report names it.
 - **Mesh contacts and aggregates on 2D images:** *Cell contacts (meshes)* and *Detect aggregates (meshes)* now run on 2D images, using each cell's outline as its surface.
-- **Claude can start runs in your session** (Cecelia plugin), in the open project, after you approve each call. Adds only: no measuring, tracking, image versions or overwrites. Re-run Set up.
+- **Claude can start runs in your session** (Cecelia plugin) once you approve each call. It measures and tracks only its own sets, never your default. Re-run Set up.
 - **Population positions — Populations on grey** (Colour): every cell in plain grey under the picked populations, instead of the density heatmap.
 - **µm sliders follow the image scale:** on fine pixels (SIM, confocal) every µm task param's slider range shrinks to fit; pick the factor by Parameters, or type any value.
 - **Add tracked cells** (a population's ⋯ menu): its tracked cells as a population to gate under; follows re-tracking.

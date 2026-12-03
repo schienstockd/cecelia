@@ -9,6 +9,7 @@ Base.@kwdef struct MeasureLabelsParams
     extendedMeasures::Bool     = false
     version::Union{String,Nothing} = nothing   # P3 chain-pinning (docs/todo/VN_VERSIONING_PLAN.md)
     by::String                     = ""        # scheduler-injected `_by` (jobs.jl) — stamps a re-applied afCells run
+    by_ai::Bool                    = false     # scheduler-injected `_via` is an AI (`run_by_ai`): leave `_active` alone
 end
 
 function parse_measure_labels_params(d::AbstractDict)::MeasureLabelsParams
@@ -19,7 +20,8 @@ function parse_measure_labels_params(d::AbstractDict)::MeasureLabelsParams
         gaussianFilter     = Float64(get(d, "gaussianFilter", 0.0)),
         extendedMeasures   = Bool(get(d, "extendedMeasures", false)),
         version = parse_version_pin(d),
-        by      = string(get(d, "_by", "")))
+        by      = string(get(d, "_by", "")),
+        by_ai   = run_by_ai(d))
 end
 
 function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any};
@@ -28,6 +30,11 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
                    on_process::Function  = _ -> nothing)
 
     p                    = parse_measure_labels_params(params)
+    if p.by_ai && last(label_props_active_pin(loaded_label_props(img)))   # also refused before launch
+        on_log("[ERROR] Claude can't measure here: this image has no default segmentation recorded, and " *
+               "Cecelia's pages disagree on which it is. Leave this image out of Claude's run.")
+        return nothing
+    end
     task_dir             = img._dir
     ccid                 = state_file(task_dir)
     raw                  = read_ccid_raw(ccid)
@@ -121,8 +128,13 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
 
     commit_state!(img) do raw
         # the segmentation just measured becomes the active label_props version, so gating (and any
-        # value_name fallback) defaults to the most recently produced segmentation.
-        unversioned_set_field!(raw, "label_props", h5ad_filename, p.outputValueName)
+        # value_name fallback) defaults to the most recently produced segmentation. Not Claude's: its
+        # set lands beside the user's, and the user picks it to use it (`run_by_ai`). The set the images
+        # open on now — the state as the image loader reads it, key order included — is pinned, so a
+        # table with no `_active` cannot fall back to Claude's (`label_props_active_pin`).
+        keep = p.by_ai ? first(label_props_active_pin(loaded_label_props(img))) : ""
+        unversioned_set_field!(raw, "label_props", h5ad_filename, p.outputValueName; set_active = !p.by_ai)
+        isempty(keep) || (raw["label_props"][VERSIONED_ACTIVE_KEY] = keep)
     end
     # Corrected intensities are built from this table; a gate or clustering on `af_CD4` would lose its
     # column. Redo them from the new values, as the last correction run did (`af_cells_reapply!`).

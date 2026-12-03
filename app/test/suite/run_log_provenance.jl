@@ -212,6 +212,22 @@ end
         # there; a fixed output no param names has no key (and so no free name is offered)
         @test Cecelia._run_output_key(Dict{String,Any}("outputValueName" => "x"), Dict{String,Any}(), "x") == "outputValueName"
         @test Cecelia._run_output_key(Dict{String,Any}("outputValueName" => "x"), Dict{String,Any}(), "afCorrected") == ""
+
+        # `aiMade`: a write into a label set whose newest maker was an AI run (gui_mode.py lets it run).
+        # By definition only for a write INTO a label set: not for a new set or a regions output.
+        aimk(out) = (t = "rwc-ai-$(rand(1000:9999))";
+                     Cecelia.open_run_log!(img, "segment.cellpose", "default",
+                         Dict{String,Any}("valueName" => "default", "outputValueName" => out);
+                         task_id = t, caller = Dict{String,Any}("via" => "claude"));
+                     close_run_log!(img, t, "done"))
+        aimk("aiSet")
+        # the image records its default, so a measuring run is not flagged `defaultUnclear`
+        @test !haskey(run_write_check("segment.measureLabels", [img], Dict{String,Any}("outputValueName" => "B_2")), "defaultUnclear")
+        @test run_write_check("tracking.bayesian_tracking", [img], Dict{String,Any}("valueName" => "aiSet"))["aiMade"] == true
+        @test !haskey(run_write_check("tracking.bayesian_tracking", [img], Dict{String,Any}("valueName" => "B")), "aiMade")
+        @test !haskey(run_write_check("segment.cellpose", [img],
+                          Dict{String,Any}("valueName" => "default", "outputValueName" => "aiSet")), "aiMade")
+        @test !haskey(run_write_check("tracking.bayesian_tracking", CciaImage[], Dict{String,Any}("valueName" => "aiSet")), "aiMade")   # no images: nothing to vouch for
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
         had_kpv ? (zarr["keepPreviousVersion"] = old_kpv) : delete!(zarr, "keepPreviousVersion")
