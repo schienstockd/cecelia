@@ -4,7 +4,8 @@
 holding the output pipe (on Windows `run` then waits on it) and the CPU. The Python twin of Julia's
 `_kill_tree` (`app/src/jobs.jl`); used by the recital's mutation step (`test_value`,
 `scripts/mutate_changed.py`) and on-base test runs, its `claude -p` reviewers (`recital._default_runner`),
-the judge's streamed fix sessions (`scripts/judge/auto_fix.py`, `popen_tree` + `kill_tree`) and the
+the judge's streamed fix sessions and its other commands, the recital among them (`scripts/judge/auto_fix.py`),
+the weekly judge's coherence tools (`scripts/judge/coherence.py`) and the
 agent-eval runners' SIGTERM teardown (`exit_on_sigterm`).
 """
 from __future__ import annotations
