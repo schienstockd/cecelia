@@ -182,8 +182,9 @@ records wait). Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.
 
 When a session is cleared to finish on its own, type `! pixi run park` in its window (no model turn),
 then close the window. At 20:00 a timer (`scripts/judge/systemd/park-release.timer`) resumes every parked
-session in the background with `claude --bg --resume`, telling it: commit, open the PR, merge when green
-with `gh pr merge --auto`, fix CI and conflicts, stop when merged or when it needs you.
+session in the background with `claude --bg --resume`, telling it to work through the whole arc on its
+own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto`, fix CI and
+conflicts, stop when merged or when it needs you.
 `! pixi run park "<message>"` tells one session something else; `pixi run release` releases now;
 `pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out.
 

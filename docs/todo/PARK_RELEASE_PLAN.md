@@ -55,11 +55,16 @@ The test used a throwaway session (Haiku, two one-word turns).
    - Parking a session again updates those fields and keeps its `releases` list (decision 6).
    - Then it says "parked — close this window".
    - It uses no tokens and needs no hook.
-2. **Default message (decided 2026-12-03):** "go ahead: commit, open the PR, merge it when green with
-   `gh pr merge --auto`. fix CI failures and conflicts. stop when merged or when you need me."
+2. **Default message (decided 2026-12-03, autonomy added 2026-12-04):** "go ahead and work through
+   the whole arc autonomously, I'm away: commit, open the PR, merge it when green with
+   `gh pr merge --auto`, fix CI failures and conflicts. no check-ins; stop when merged or when you
+   need me."
    - It replaces his long line. The session already knows the recital and PR steps from `CLAUDE.md`.
-     What it needs from the message is the three permissions `CLAUDE.md` withholds (commit, PR,
-     merge), and the instruction to stop instead of polling CI.
+     What it needs from the message is leave to run the whole arc alone (nobody answers a check-in
+     at night), the three permissions `CLAUDE.md` withholds (commit, PR, merge), and the instruction
+     to stop instead of polling CI. "Need me" is a design choice only he can make or a failing
+     check the session can't fix; "no check-ins" rules out asking leave for steps the line already
+     grants.
    - `! pixi run park "<message>"` overrides it for one session.
 3. **Release resumes, it does not re-prompt.** `pixi run release` checks every parked record:
    - window still open (`claude agents --json` lists it, not as background): skipped and listed, never copied;
@@ -158,4 +163,8 @@ These are the brief's dispatcher, question funnel and trust tiers. Decide after 
 
 None. Both were answered on 2026-12-03: the timer is 20:00 (decision 4), and the line is shortened
 (decision 2). Whether the short line is enough gets checked in P1: count how many released sessions
-stop to ask for permission to commit or merge.
+stop to ask for permission to commit or merge. Since 2026-12-04 the line says "no check-ins", which
+suppresses exactly those stops, and a session told so tends to stop on a statement rather than a
+question (`asks` in decision 5 only sees a trailing `?`). So count every morning row still unmerged,
+whatever its last reply, split into `asks` / CI fail / conflict / other; the *Later* fork reads the
+`asks` + other buckets, not the stop count.

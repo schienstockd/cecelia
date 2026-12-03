@@ -44,10 +44,12 @@ from cecelia.effectiveness.state import state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
 
 #: What a released session is told. The recital and PR steps it already knows from CLAUDE.md; what
-#: it needs is the three permissions CLAUDE.md withholds (commit, PR, merge), and to leave the wait
-#: for green to GitHub (`--auto` waits for the required checks) instead of polling CI.
-DEFAULT_MESSAGE = ("go ahead: commit, open the PR, merge it when green with `gh pr merge --auto`. "
-                   "fix CI failures and conflicts. stop when merged or when you need me.")
+#: it needs is leave to run the whole arc alone (nobody is at the window to answer a check-in), the
+#: three permissions CLAUDE.md withholds (commit, PR, merge), and to leave the wait for green to
+#: GitHub (`--auto` waits for the required checks) instead of polling CI.
+DEFAULT_MESSAGE = ("go ahead and work through the whole arc autonomously, I'm away: "
+                   "commit, open the PR, merge it when green with `gh pr merge --auto`, "
+                   "fix CI failures and conflicts. no check-ins; stop when merged or when you need me.")
 
 #: `releases[].id` for an entry that sent nothing: taken out with `--drop`, or merged before release.
 UNPARKED, MERGED_FIRST = "unparked", "merged"
