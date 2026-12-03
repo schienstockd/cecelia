@@ -320,6 +320,25 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(texts(rec["block"]), ["add a reset button"])
         self.assertEqual([r["session"] for r in rb.records(self.store)], [SID])
 
+    def test_a_capture_keeps_the_approvals_in_its_window_only(self):
+        t = write(self.dir / f"{SID}.jsonl", [
+            human("2026-11-20T00:50:00.000Z", "ok. go ahead"),   # before the first PR: not this window
+            human("2026-11-20T01:00:00.000Z", "add a reset button"),
+            bash("2026-11-20T01:30:00.000Z", "toolu_a", CREATE),
+            result("2026-11-20T01:30:05.000Z", "toolu_a", OK_URL),
+            human("2026-11-20T02:00:00.000Z", "now the undo button. merge when green"),
+            human("2026-11-20T02:10:00.000Z", "ok go ahead"),
+            human("2026-11-20T02:20:00.000Z", "commit pr when ready. watch ci and merge conflicts. merge when green"),
+        ])
+        path = rb.capture(t, session=SID, repo="example-org/example-repo", store=self.store, uids=(),
+                          now=1_795_000_000.0)
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual([a["text"] for a in rec["approvals"]], [   # a cut tail counts too
+            "merge when green", "ok go ahead",
+            "commit pr when ready. watch ci and merge conflicts. merge when green"])
+        self.assertEqual(texts(rec["block"]), ["now the undo button."])
+        self.assertEqual([p["text"] for p in rec["prompts"]], ["now the undo button."])
+
     def test_the_store_follows_the_effectiveness_log(self):
         self.assertEqual(rb.store_dir(), pathlib.Path(_STATE.name) / "requests")
 

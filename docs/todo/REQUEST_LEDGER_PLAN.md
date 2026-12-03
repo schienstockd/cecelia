@@ -42,7 +42,10 @@ publish gate.
    `requests/` under `state_dir()` (`cecelia.effectiveness.state`: `~/.cecelia-effectiveness/`,
    beside the judge's other local state, moved by `CECELIA_EFFECTIVENESS_LOG` for tests). Each
    record holds repo, branch, session id, the ask's first prompt time and a status (`pending`,
-   `published`, `withheld`). It neither blocks the create nor touches the PR body. Not the
+   `published`, `withheld`). It also keeps every approval in its window (`approvals`: time and
+   clauses, both approval-only prompts and a cut trailing run), local data for a later approval
+   or auto-merge tier, never published. It
+   neither blocks the create nor touches the PR body. Not the
    worktree's git dir: `prune-worktrees` removes a worktree once its PR has merged, before the
    weekly run reads it.
    - **Matching a record to its PR.** The repo wires only `PreToolUse` hooks, so the guard never
@@ -93,29 +96,17 @@ publish gate.
    or a user report becomes `[worked a user report]`, whole. Pasted report text is already
    `[pasted]` (4). A reporter's name typed in a prompt can't be detected by code. The maintainer's
    read is the check (7).
-6. **Unattended PRs say so.** `judge-review --auto`, `judge-deps`, `judge-gaps` and the judge pass
-   are scripts, not guarded sessions, so the guard writes no record for them. The generator writes
-   one instead, the first time it sees such a PR merged, and from then on the same `pending` /
-   `published` / `withheld` status as a session ask decides it, so a cut row never comes back.
-   Its key is `bot/<pr number>`.
-   It knows them from the judge's own logs, not from branch names: `auto_fix.jsonl`,
-   `deps_fix.jsonl` and `gaps_fix.jsonl` (read through their own `review.auto_path()`, `deps_fix.deps_path()` and `gaps_fix.gaps_path()`) record the PR
-   URL of every PR those scripts open. Branch names can't tell them apart: 69 session branches
-   were named `fix-<slug>` before `fix/` became the convention, and bug keys come in several
-   shapes (`<kind>-<8 hex>`, `run-<10 hex>`, `stranded-…`). The judge pass's own PR is the one
-   prefix that is unique, `judge-run/`. It moves out of `weekly.py:323` and `:353` into a
-   constant and a builder, and the generator imports both. Those PRs are listed by the prefix
-   mode of (7) with state merged. Each logged PR number is checked merged, with title and merge
-   time, by a new `git_context.pr_by_number()` (`gh pr view <n>`, None on failure like its
-   siblings). `auto_fix.pr_state()` already runs that call in `scripts/`, which the package can't
-   import, so it moves into `git_context` and `auto_fix` calls it there. Only PRs merged since 2026-11-03 get a row, as for session asks.
-   - A `fix-*` merge missing from the logs is not a lost bot row. It is a stopped bundle the
-     maintainer finished in a session (#2480), so the guard recorded it as a session ask.
-
-   The generator lists them as `Requested by: weekly judge` with the bug key, dep PR or gap.
-   Dependabot and `update-deps` PRs answer no ask and are left out, by `deps_fix.is_bot_branch()`.
-   A headless session with no human prompt gets `No human request`. These rows go through the
-   same read as the rest, and are quick to read.
+6. **Human asks only (v1).** PRs from the judge's scripts (`judge-review --auto`, `judge-deps`,
+   `judge-gaps`, the judge pass), dependency bots, and headless sessions with no typed prompt
+   are not in the ledger. The ledger is for the maintainer's asks, and the judge's PRs are
+   already recorded in its own logs (`auto_fix.jsonl`, `deps_fix.jsonl`, `gaps_fix.jsonl`) and
+   weekly records. Listing them would need its own matching (branch shapes that overlap old
+   session branches, PR lookups by number, `gh` list limits), which cost most of this plan's
+   review rounds for rows nobody needs to read. A later version can add them from those logs.
+   The judge's scripts open their PRs from code, so the guard writes no record for them. A
+   headless session's create does write one, with no ask and the `No human request` block, and the generator
+   skips every record with no ask. So does a session whose typed prompts are all
+   approvals: there is no ask to show, only the `approvals` it keeps.
 7. **Published through a weekly ledger PR the maintainer reads.** `pixi run requests` takes every
    `pending` record whose branch has a merged PR, groups them by ask (1), and appends the entries to
    `docs/requests/YYYY-MM.md`. Each entry is the ask's time, its scrubbed `block`, and its PRs (number,

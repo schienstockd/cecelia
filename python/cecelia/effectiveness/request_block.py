@@ -71,8 +71,11 @@ _APPROVAL_TAIL = re.compile(rf"(?<=[.!?,;:])\s*(?:(?:and|then|&)\s+)?(?:{_APPROV
 
 @dataclasses.dataclass
 class Prompt:
+    """A typed prompt: `text`, the ask as the block shows it ("" for a prompt that only approves),
+    and `approval`, the approval clauses dropped from it (the whole prompt, or a cut trailing run)."""
     ts: str
     text: str
+    approval: str = ""
 
 
 @dataclasses.dataclass
@@ -96,10 +99,12 @@ class Ask:
 
 @dataclasses.dataclass
 class Window:
-    """The prompts one `gh pr create` would carry; `pr` is the PR it opened (None: not opened yet)."""
+    """The prompts one `gh pr create` would carry; `pr` is the PR it opened (None: not opened yet);
+    `approvals`: every approval in it, as `Prompt`s whose `text` is the approval clauses."""
     prompts: list[Prompt]
     pr: int | None = None
     at: str = ""
+    approvals: list[Prompt] = dataclasses.field(default_factory=list)
 
 
 # ── transcript → prompts and successful creates ─────────────────────────────────────────────────
@@ -162,9 +167,9 @@ def _scan(path: pathlib.Path, *, sidechain: bool = False) -> tuple[list[Prompt],
             continue
         if sidechain or e.get("isSidechain") or not _human(e):
             continue
-        text = prompt_text(content)
-        if text:
-            prompts.append(Prompt(str(e.get("timestamp") or ""), text))
+        text, approval = split_prompt(content)
+        if text or approval:
+            prompts.append(Prompt(str(e.get("timestamp") or ""), text, approval))
     return prompts, list(calls.values())
 
 
@@ -183,19 +188,28 @@ def prompt_text(content) -> str:
     """A typed prompt as the block shows it, before scrubbing: reminders stripped, a user report
     → `[worked a user report]`, pastes → `[pasted]`, images → `[screenshot]`; "" when it is only
     approval, and a trailing run of approval clauses cut."""
+    return split_prompt(content)[0]
+
+
+def split_prompt(content) -> tuple[str, str]:
+    """(`prompt_text`, the approval clauses it dropped: the whole prompt when it only approves, the
+    cut trailing run, or "")."""
     blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
     text = "\n".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
     images = sum(1 for b in blocks if isinstance(b, dict) and b.get("type") == "image")
     text = public_text.REMINDER.sub("", text)
     if _USER_REPORT.search(text):
-        return "[worked a user report]"
+        return "[worked a user report]", ""
     text = public_text.hide_pastes(text)
     refs = len(_IMAGE_REF.findall(text))
     text = _IMAGE_REF.sub("[screenshot]", text).strip()
     text = " ".join(["[screenshot]"] * max(0, images - refs) + [text]).strip()
-    if not text or is_approval(text):
-        return ""
-    return _APPROVAL_TAIL.sub("", text).rstrip()
+    if not text:
+        return "", ""
+    if is_approval(text):
+        return "", text
+    tail = _APPROVAL_TAIL.search(text)
+    return (text[:tail.start()].rstrip(), tail[0].strip()) if tail else (text, "")
 
 
 def is_approval(text: str) -> bool:
@@ -223,11 +237,16 @@ def windows(transcript: pathlib.Path, scanned: tuple[list[Prompt], list[Create]]
     """One `Window` per create that succeeded, in order, then the open one (prompts since the last)."""
     prompts, creates = scanned or scan(transcript)
     out, since = [], None
+
+    def window(inside: list[Prompt], pr: int | None = None, at: str = "") -> Window:
+        return Window([p for p in inside if p.text], pr, at,
+                      [Prompt(p.ts, p.approval) for p in inside if p.approval])
+
     for c in sorted((c for c in creates if c.pr), key=lambda c: _when(c.result_ts)):
-        out.append(Window([p for p in prompts if (since is None or _when(p.ts) > since)
+        out.append(window([p for p in prompts if (since is None or _when(p.ts) > since)
                            and _when(p.ts) <= _when(c.call_ts)], c.pr, c.call_ts))
         since = _when(c.result_ts)
-    out.append(Window([p for p in prompts if since is None or _when(p.ts) > since]))
+    out.append(window([p for p in prompts if since is None or _when(p.ts) > since]))
     return out
 
 
@@ -312,14 +331,17 @@ def capture(transcript: pathlib.Path, *, session: str, repo: str, branch: str = 
             store: pathlib.Path | None = None, uids: _t.Collection[str] | None = None,
             now: float | None = None) -> pathlib.Path:
     """The guard's half: record the create about to run, `pending`, under its ask and branch (what the
-    ledger generator matches to the merged PR). Returns the file."""
+    ledger generator matches to the merged PR), with every approval in its window
+    (`approvals`: their time and the approval clauses, local data for an approval or auto-merge
+    tier, never published). Returns the file."""
     scanned = scan(transcript)
-    ask = asks(windows(transcript, scanned))[1]
+    ws = windows(transcript, scanned)
+    ask = asks(ws)[1]
     store = store or store_dir()
     now = time.time() if now is None else now
     rec = {"repo": repo, "branch": branch, "session": session, "ask": ask.key, "captured": _stamp(now),
-           "cwd": cwd, "status": "pending",
-           "prompts": [dataclasses.asdict(p) for p in ask.prompts],
+           "cwd": cwd, "status": "pending", "approvals": [{"ts": p.ts, "text": p.text} for p in ws[-1].approvals],
+           "prompts": [{"ts": p.ts, "text": p.text} for p in ask.prompts],
            "block": block(ask.prompts, public_text.local_uids() if uids is None else uids,
                           pr_ceiling(scanned[1]))}
     safe = lambda s: re.sub(r"[^\w.-]", "_", s) or "_"   # noqa: E731
