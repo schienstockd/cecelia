@@ -36,7 +36,7 @@ import { normaliseItems, compareSuffix, compareActionTip, compareShape,
 import { useViewerMovieDefaults } from '../composables/useViewerMovieDefaults'
 import { useMovieSuffixes } from '../composables/useMovieSuffixes'
 import { figureSpecFromView, niceFigureBarUm, figureFrames, figureName, figureTipText, type FigureSpec } from '../utils/figureSpec'
-import { pixelSizeUm } from '../utils/physicalSize'
+import { axisUnit, pixelSizeUm } from '../utils/physicalSize'
 import type { Severity } from '../lib/severity'
 import { ApiError, postJson, tryApi } from '../utils/api'
 
@@ -311,7 +311,7 @@ async function saveFigure() {
                                                                            ownCrop: recordingRois.value })
   if ('error' in r) { recordNote.value = { severity: 'warn', short: r.error }; return }
   if (recordingRois.value) { await saveRoiFigures(projectUid, img, r.spec); return }
-  r.spec.scaleBarUm = niceFigureBarUm(r.spec.sizePx, pixelSizeUm(img.physicalSizeX, img.physicalSizeUnit))
+  r.spec.scaleBarUm = niceFigureBarUm(r.spec.sizePx, pixelSizeUm(img.physicalSizeX, axisUnit(img, 'X')))
   savingFigure.value = true
   try {
     // named like a movie: the image, the frames, then the `name` field; a taken name is
@@ -340,7 +340,7 @@ async function saveRoiFigures(projectUid: string, img: NonNullable<typeof opened
   try {
     for (const roi of pick.rows) {
       const spec = roiFigureSpec(base, roi, figureEvery.value, roiPad.value, img.sizeT ?? Infinity)
-      spec.scaleBarUm = niceFigureBarUm(spec.sizePx, pixelSizeUm(img.physicalSizeX, img.physicalSizeUnit))
+      spec.scaleBarUm = niceFigureBarUm(spec.sizePx, pixelSizeUm(img.physicalSizeX, axisUnit(img, 'X')))
       try {
         await postJson('/api/figures/render',
           { projectUid, imageUid: img.uid, spec, replace: !numberIfTaken.value, roiSuffix: pick.suffix,

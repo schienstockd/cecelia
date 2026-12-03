@@ -14,7 +14,7 @@ import TeleportPopover from './TeleportPopover.vue'
 import type { CciaImage } from '../stores/project'
 import { useProjectStore } from '../stores/project'
 import { useProjectMetaStore } from '../stores/projectMeta'
-import { frameGeometry, type FrameGeometry } from '../tasks/paramAdvisors'
+import { frameGeometry, activeGeometryOpts, type FrameGeometry } from '../tasks/paramAdvisors'
 import { tissueExtent, extentShort, formatLength, formatArea, formatVolume } from '../utils/tissueExtent'
 
 const props = defineProps<{ image: CciaImage; compact?: boolean }>()
@@ -31,7 +31,7 @@ watch(() => [projectMeta.current?.uid, props.image.uid, props.image.status, prop
     const mine = ++req
     if (!pu || status !== 'done') { geom.value = null; return }
     geom.value = undefined
-    const g = await frameGeometry(pu, uid, null, { version: vn ?? null, rev: `${fp ?? ''}|${rev}` })
+    const g = await frameGeometry(pu, uid, null, activeGeometryOpts({ activeValueName: vn, filepath: fp }, rev))
     if (mine === req) geom.value = g
   }, { immediate: true })
 

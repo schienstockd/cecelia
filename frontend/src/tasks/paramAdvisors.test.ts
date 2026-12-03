@@ -3,7 +3,7 @@ import {
   anisoGridEstimate, anisoGridAdvisory, motionDimsAdvisory, imageVersionAdvisory, formatBytes,
   paramAdvisor, spatialSigmaAdvisory, temporalSpanAdvisory, backendAdvisor, taskBackendAdvisor, popsCompatAdvisor,
   cellposeModelAdvisory, pyramidLevelsAdvisory, searchRadiusSpeedAdvisory, pyramidDeepestDims, labelsTakenAdvisory, freeLabelName,
-  ANISO_BYTES_PER_BOX_PER_FRAME, ANISO_WARN_BYTES, ANISO_MIN_BOX_PX,
+  ANISO_BYTES_PER_BOX_PER_FRAME, ANISO_WARN_BYTES, ANISO_MIN_BOX_PX, type AdvisorParam, type AdvisorContext,
 } from './paramAdvisors'
 import { isImageVersionField, preferredValueName } from './paramValues'
 
@@ -846,5 +846,59 @@ describe('labelsTakenAdvisory', () => {
     const ctx = { images: [img('a', ['default'])], values: off }
     expect(await adv.advise('default', ctx, { type: 'valueNameInput', namespace: 'labels' })).not.toBeNull()
     expect(await adv.advise('default', ctx, { type: 'valueNameInput', namespace: 'clusters' })).toBeNull()
+  })
+})
+
+// A task's result is merged into the SAME image object (refreshImageMeta): uid unchanged. Advisors
+// whose fetch reads the image's data must re-run on its data revision / active version.
+describe('advisors that read image data re-run when a task changes it', () => {
+  const reloadKey = (p: AdvisorParam, ctx: AdvisorContext) => JSON.stringify(paramAdvisor(p)!.reloadOn!(ctx, p))
+  const DIMS = { type: 'motionDimsSelection', key: 'dims' }
+  const ANISO = { type: 'float', key: 'anisotropyBoxUm' }
+
+  it('motion dims: a finished tracking run (data revision bump) changes the reload key', () => {
+    const images = [{ uid: 'i1' }], values = { valueName: 'default' }
+    expect(reloadKey(DIMS, { images, values, dataVersion: { i1: 1 } }))
+      .not.toBe(reloadKey(DIMS, { images, values, dataVersion: {} }))
+  })
+
+  it('anisotropy: a new active version or a data revision changes the reload key', () => {
+    const before = { uid: 'i1', activeValueName: 'default', filepath: 'ccidImage.ome.zarr' }
+    const k0 = reloadKey(ANISO, { images: [before], dataVersion: {} })
+    expect(reloadKey(ANISO, { images: [{ uid: 'i1', activeValueName: 'corrected', filepath: 'ccidImage_corrected.ome.zarr' }],
+                              dataVersion: {} })).not.toBe(k0)
+    expect(reloadKey(ANISO, { images: [before], dataVersion: { i1: 2 } })).not.toBe(k0)
+  })
+
+  it('anisotropy: reads the ACTIVE version geometry, not the extent cached for the old one', async () => {
+    const sizes: Record<string, number> = { default: 512, corrected: 548 }
+    const asked: (string | null)[] = []
+    globalThis.fetch = vi.fn(async (url: string) => {
+      const vn = new URL(url, 'http://x').searchParams.get('valueName')
+      asked.push(vn)
+      const s = sizes[vn ?? 'default']
+      return new Response(JSON.stringify({ sizeX: s, sizeY: s, sizeT: 1 }))
+    }) as unknown as typeof fetch
+    const a = paramAdvisor(ANISO)!
+    const img = { uid: 'aniso-img', physicalSizeX: 1, physicalSizeUnit: 'micrometer', activeValueName: 'default',
+                  filepath: 'ccidImage.ome.zarr' }
+    const first = await a.advise(10, { projectUid: 'p', images: [img] }, ANISO)
+    Object.assign(img, { activeValueName: 'corrected', filepath: 'ccidImage_corrected.ome.zarr' })   // merged in place
+    const second = await a.advise(10, { projectUid: 'p', images: [img], dataVersion: { 'aniso-img': 1 } }, ANISO)
+    expect(asked).toEqual(['default', 'corrected'])
+    expect(second!.message).not.toBe(first!.message)
+  })
+
+  // A `frameGeometry(pu, uid)` with no opts keys `pu|uid||` and serves the extent read before a crop
+  // or correction for the rest of the session (the HPC memory hint did). Every caller keys by the
+  // active version + data revision; the form hands advisors that revision.
+  it('every frameGeometry caller passes activeGeometryOpts, and the form passes dataVersion', () => {
+    const srcs = import.meta.glob(['/src/**/*.vue', '/src/**/*.ts', '!/src/**/*.test.ts', '!/src/tasks/paramAdvisors.ts'],
+                                  { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+    const calls = Object.entries(srcs).flatMap(([f, s]) =>
+      [...s.matchAll(/frameGeometry\(([^\n]*)/g)].map(m => [f, m[1]] as const))
+    expect(calls.length).toBeGreaterThanOrEqual(2)
+    expect(calls.filter(([, args]) => !args.includes('activeGeometryOpts') && !args.includes('GeomOpts('))).toEqual([])
+    expect(Object.values(SFC)[0]).toMatch(/dataVersion: projectStore\.dataVersion/)
   })
 })

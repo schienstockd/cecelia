@@ -9,7 +9,7 @@ import { openViewerWindow } from '../utils/viewerWindow'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
 import { useTaskStore, type TaskStatus, type TaskEntry } from '../stores/tasks'
-import { rollupTaskStatus } from '../lib/taskStatus'
+import { rollupTaskStatus, tasksByImage } from '../lib/taskStatus'
 import { useTaskDefsStore } from '../stores/taskDefs'
 import { metadataWarning } from '../lib/imageMetadataWarnings'
 import { qcSummary, qcState as qcStateOf, qcTooltipHtml } from '../lib/qc'
@@ -412,12 +412,9 @@ function openViewer(img: CciaImage) {
 // change rather than re-filtered per cell: the badge, its tooltip and the spinner each ask, and the
 // scan is over EVERY task in the store.
 const moduleTasks = computed(() => {
-  const by = new Map<string, TaskEntry[]>()
-  if (!props.module) return by
-  for (const t of taskStore.forModule(props.module, projectMeta.current?.uid)) {
-    const list = by.get(t.imageUid); list ? list.push(t) : by.set(t.imageUid, [t])
-  }
-  return by
+  if (!props.module) return new Map<string, TaskEntry[]>()
+  // a set-scope run badges every member, not only its representative row
+  return tasksByImage(taskStore.forModule(props.module, projectMeta.current?.uid))
 })
 
 // An image can have SEVERAL tasks in one module — a failed run, its re-run, a second value name. The

@@ -87,3 +87,21 @@ export function rollupTaskStatus(tasks: Iterable<RollupTask>): TaskStatus | null
   }
   return best?.status ?? null
 }
+
+/** Every image a task row covers: a set-scope run's members (`imageUids`; `imageUid` is only the
+ *  representative), else its one image. The ONE reading of "which images is this run on". */
+export function taskImageUids(t: { imageUid: string; imageUids?: string[] }): string[] {
+  return t.imageUids?.length ? t.imageUids : [t.imageUid]
+}
+
+/** imageUid → the tasks on it, in input order — a set-scope run under EVERY member, so each member's
+ *  badge rolls it up, not just the representative's. */
+export function tasksByImage<T extends { imageUid: string; imageUids?: string[] }>(tasks: Iterable<T>): Map<string, T[]> {
+  const by = new Map<string, T[]>()
+  for (const t of tasks) {
+    for (const u of taskImageUids(t)) {
+      const list = by.get(u); list ? list.push(t) : by.set(u, [t])
+    }
+  }
+  return by
+}

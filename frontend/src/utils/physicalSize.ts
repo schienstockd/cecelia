@@ -73,10 +73,11 @@ export function pixelSizeUm(n: number | null | undefined, unit: string | null | 
 /** Each image's calibrated XY pixel size in µm, skipping images with none (or a non-positive one) —
  *  the one reader of "the selected images' pixel sizes" (task form: µm slider factor, group strip). */
 export function calibratedPixelSizesUm(
-  images: { physicalSizeX?: number | null; physicalSizeUnit?: string | null }[] | undefined,
+  images: { physicalSizeX?: number | null; physicalSizeUnit?: string | null
+             extraMeta?: Record<string, unknown> | null }[] | undefined,
 ): number[] {
   return (images ?? [])
-    .map(i => pixelSizeUm(i.physicalSizeX, i.physicalSizeUnit))
+    .map(i => pixelSizeUm(i.physicalSizeX, axisUnit(i, 'X')))   // X may keep its own unit
     .filter((v): v is number => typeof v === 'number' && v > 0)
 }
 
@@ -102,7 +103,7 @@ interface AxisUnitImage {
   physicalSizeY?: number | null
   physicalSizeZ?: number | null
   physicalSizeUnit?: string | null
-  extraMeta?: Record<string, string | number | boolean>
+  extraMeta?: Record<string, unknown> | null
 }
 
 /** The axis's own unit (`PhysicalSize{A}Unit`), or null when it is in the shared unit. */

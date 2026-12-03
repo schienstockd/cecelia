@@ -547,6 +547,7 @@ const advisoryCtx = computed<AdvisorContext>(() => ({
   images: props.context?.images,
   values: props.context?.values,
   funName: props.context?.funName,
+  dataVersion: projectStore.dataVersion,
 }))
 
 // Coalesced, latest-wins (docs/UI.md → "Continuous controls"): an advisor may hit the backend

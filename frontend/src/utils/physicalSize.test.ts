@@ -110,3 +110,10 @@ describe('calibratedPixelSizesUm', () => {
     expect(calibratedPixelSizesUm(undefined)).toEqual([])
   })
 })
+
+describe('calibratedPixelSizesUm — per-axis X unit', () => {
+  it('converts X in its own unit when the image has one', () => {
+    expect(calibratedPixelSizesUm([{ physicalSizeX: 500, physicalSizeUnit: 'micrometer',
+                                     extraMeta: { PhysicalSizeXUnit: 'nm' } }])).toEqual([0.5])
+  })
+})
