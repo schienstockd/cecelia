@@ -443,14 +443,20 @@ def calling_session(home: pathlib.Path | None = None, proc: pathlib.Path = pathl
     return None
 
 
-def session_name(session_id: str, home: pathlib.Path | None = None) -> str | None:
-    """The name Claude Code gave the session with this id (`cecelia-56`), or None. Reads only the
-    session files, no `/proc` or transcript — cheap enough for a statusline that runs every second."""
+def session_file_meta(session_id: str, home: pathlib.Path | None = None) -> dict | None:
+    """The session file (`sessions/<pid>.json`: `name`, launch `cwd`, `kind`, …) of the session with
+    this id, or None. Reads only the session files, no `/proc` or transcript — cheap enough for a
+    statusline that runs every second."""
     for path in ((home or claude_home()) / "sessions").glob("*.json"):
         try:
             meta = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if isinstance(meta, dict) and meta.get("sessionId") == session_id:
-            return meta.get("name") or None
+            return meta
     return None
+
+
+def session_name(session_id: str, home: pathlib.Path | None = None) -> str | None:
+    """The name Claude Code gave the session with this id (`cecelia-56`), or None."""
+    return (session_file_meta(session_id, home) or {}).get("name") or None

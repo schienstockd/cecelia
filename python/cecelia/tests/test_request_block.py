@@ -414,5 +414,26 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(hook.main([]), hook._EXIT_ALLOW)
 
 
+class ReleasedPromptTest(unittest.TestCase):
+    """`pixi run release` resumes a parked session with a message that the transcript stores exactly
+    like a typed prompt (`origin.kind: "human"`, `entrypoint: "cli"`, seen on Claude Code 2.1.335), so
+    the parked record's `releases` are what tell them apart."""
+
+    def test_a_prompt_release_sent_is_neither_the_ask_nor_an_approval(self):
+        from cecelia.effectiveness import park
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(pathlib.Path(tmp) / f"{SID}.jsonl", [
+                human("2026-12-03T10:00:00.000Z", "fix the gate colours"),
+                human("2026-12-03T20:00:05.000Z", park.DEFAULT_MESSAGE),
+                human("2026-12-03T21:00:00.000Z", "ok. go ahead")])
+            self.assertEqual([p.text for p in rb.scan(path)[0]][:2], ["fix the gate colours", park.DEFAULT_MESSAGE])
+            park.save({"session": SID, "parked_at": "2026-12-03T11:00:00+11:00",
+                       "releases": [{"message": park.DEFAULT_MESSAGE, "at": "2026-12-03T20:00:00+11:00", "id": "ed431782"}]})
+            self.addCleanup((park.parked_dir() / f"{SID}.json").unlink, missing_ok=True)
+            prompts = rb.scan(path)[0]
+        self.assertEqual([(p.text, p.approval) for p in prompts],
+                         [("fix the gate colours", ""), ("", "ok. go ahead")])
+
+
 if __name__ == "__main__":
     unittest.main()

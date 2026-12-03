@@ -35,7 +35,7 @@ import sys
 import time
 import typing as _t
 
-from cecelia.effectiveness import public_text
+from cecelia.effectiveness import park, public_text
 from cecelia.effectiveness.claude_sessions import session_transcripts, typed_by_a_person
 from cecelia.effectiveness.state import state_dir
 from cecelia.utils.atomic_io import write_json_atomic
@@ -151,9 +151,11 @@ def _result_text(content) -> str:
     return ""
 
 
-def _scan(path: pathlib.Path, *, sidechain: bool = False) -> tuple[list[Prompt], list[Create]]:
+def _scan(path: pathlib.Path, *, sidechain: bool = False,
+          released: _t.AbstractSet[str] = frozenset()) -> tuple[list[Prompt], list[Create]]:
     """(prompts typed by a person, every `gh pr create` call with its outcome). `sidechain`: a
-    subagent's transcript, read for its creates only."""
+    subagent's transcript, read for its creates only. `released`: prompts `pixi run release` sent
+    (whitespace-normalised) — stored like typed ones, so they are skipped here."""
     prompts: list[Prompt] = []
     calls: dict[str, Create] = {}
     for e in _entries(path, calls):   # sees the create ids found so far: a result follows its call
@@ -181,10 +183,17 @@ def _scan(path: pathlib.Path, *, sidechain: bool = False) -> tuple[list[Prompt],
             continue
         if sidechain or e.get("isSidechain") or not _human(e):
             continue
+        if released and " ".join(_raw_text(content).split()) in released:
+            continue
         text, approval = split_prompt(content)
         if text or approval:
             prompts.append(Prompt(str(e.get("timestamp") or ""), text, approval))
     return prompts, list(calls.values())
+
+
+def _raw_text(content) -> str:
+    return content if isinstance(content, str) else " ".join(
+        b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text")
 
 
 def _human(entry: dict) -> bool:
@@ -192,10 +201,7 @@ def _human(entry: dict) -> bool:
     housekeeping slash commands (`/compact`), which carry no `origin` either."""
     if not typed_by_a_person(entry) or entry.get("promptSource") == "sdk" or entry.get("entrypoint") == "sdk-cli":
         return False
-    content = (entry.get("message") or {}).get("content")
-    raw = content if isinstance(content, str) else " ".join(
-        b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text")
-    return not _LOCAL_COMMAND.search(raw)
+    return not _LOCAL_COMMAND.search(_raw_text((entry.get("message") or {}).get("content")))
 
 
 def prompt_text(content) -> str:
@@ -238,7 +244,7 @@ def _subagent_transcripts(transcript: pathlib.Path) -> list[pathlib.Path]:
 def scan(transcript: pathlib.Path) -> tuple[list[Prompt], list[Create]]:
     """The main transcript's prompts, and every create in it and its subagents' transcripts (a
     subagent's create has its result only there), by call time."""
-    prompts, creates = _scan(transcript)
+    prompts, creates = _scan(transcript, released=park.released_texts(transcript.stem))
     for sub in _subagent_transcripts(transcript):
         try:
             creates += _scan(sub, sidechain=True)[1]

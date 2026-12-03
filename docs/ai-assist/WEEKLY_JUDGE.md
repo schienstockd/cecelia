@@ -540,6 +540,12 @@ last week's ledger PR is open it does nothing; after it merges, the next run mar
 `published` and the ones you cut `withheld`. `JUDGE_REQUESTS=0` in the unit skips it; log
 `cron/requests-*.log`. Design: [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).
 
+**The tidy.** Last, after a pass's fixers and after the nightly fix window, `cron_pass.sh` runs
+`pixi run park-finish` (stops the parked sessions released at 20:00 whose PR merged:
+[`../todo/PARK_RELEASE_PLAN.md`](../todo/PARK_RELEASE_PLAN.md)) and then
+`pixi run prune-worktrees --remove`, which takes the merged, clean, unused worktrees, the fix agent's
+included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/tidy-*.log`.
+
 ## The chart
 
 The README embeds two SVGs from the orphan `judge-assets` branch: `effectiveness.svg`, the weekly

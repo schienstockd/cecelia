@@ -1,6 +1,6 @@
 # Park and release — hold a cleared session until evening, release them all with one command
 
-**Status:** plan (2026-12-03), nothing built. **Brief:**
+**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy; not yet run on a real evening. P2 waits for data, P3 for P1's numbers. **Brief:**
 [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md) (banner
 point 4). **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md) records what was asked; this
 plan changes how the asks are run. **Schematic:** `~/Downloads/TMP/park_release_workflow_mock.png`.
@@ -50,7 +50,7 @@ The test used a throwaway session (Haiku, two one-word turns).
    - It finds its own session with `claude_sessions.calling_session` (`$CLAUDE_CODE_SESSION_ID`, else
      the `/proc` parent walk), which already exists and is tested.
    - It writes `state_dir()/parked/<session-id>.json` (`effectiveness.state`, so tests get a temp
-     dir). The record holds the session id, launch cwd, worktree (the transcript's last cwd), branch,
+     dir). The record holds the session id, launch cwd, worktree (the newest folder in its transcript that is inside a git checkout, else the `pixi run` folder), branch,
      message, and the time it was parked.
    - Parking a session again updates those fields and keeps its `releases` list (decision 6).
    - Then it says "parked — close this window".
@@ -62,8 +62,9 @@ The test used a throwaway session (Haiku, two one-word turns).
      merge), and the instruction to stop instead of polling CI.
    - `! pixi run park "<message>"` overrides it for one session.
 3. **Release resumes, it does not re-prompt.** `pixi run release` checks every parked record:
-   - window still open (live in `claude_sessions`): skipped and listed, never copied;
-   - session already merged or gone: the record is cleared;
+   - window still open (`claude agents --json` lists it, not as background): skipped and listed, never copied;
+   - its PR already merged: marked finished, not resumed. A resume that fails (a session that is gone)
+     prints the reason and stays parked; `pixi run parked -- --drop <name>` takes it out;
    - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd.
    Release then appends `{message, time, short id}` to the record's `releases` list, and prints one line per session.
 4. **When release runs (decided 2026-12-03): 20:00 by timer.**
@@ -77,27 +78,45 @@ The test used a throwaway session (Haiku, two one-word turns).
    - There is no evening step for him. `pixi run release` by hand stays available for an early start.
    - A day with nothing parked does nothing.
    - 20:00 leaves 4 h 45 min before the nightly fixer at 00:45.
-5. **Morning is the existing console.** `pixi run agents` gains a *released* section, one row per
-   record: merged ✓, PR red ✗, or waiting on you ? (`claude_sessions.ends_with_question`), with the short
-   id. He answers with `claude attach <id>` and can `! pixi run park` again. No new view.
+5. **Morning is the existing console.** A released session is a live background session, so
+   `pixi run agents` already shows it as a row marked background, with its PR, CI (merged, fail,
+   conflict) and `asks` when its last reply is a question. Built: a dim *parked for 20:00* line under the
+   rows names the sessions still waiting. He answers with `claude attach <id>` (`pixi run parked` lists
+   the ids) and can `! pixi run park` again. No new view.
 6. **The ledger skips release prompts.** The released session's `gh pr create` still goes through the
    Bash guard. Release prompts look typed (see above), so the record's `releases` list is the marker.
    It is appended to and never overwritten, so a session parked and released twice before its PR
-   keeps both. `request_block` drops a prompt whose session, text and time match an entry. It is then neither the ask nor one of his approvals. Without this, the boilerplate would be
+   keeps both. `request_block` drops a prompt whose session and text (whitespace-normalised) match an entry. It is then neither the ask nor one of his approvals. Without this, the boilerplate would be
    published as the ask of every released PR.
 7. **Not in v1: starting sessions that were never opened** (the 48 fire-and-forget asks). They need a
    worktree and a first prompt, and they are the dispatcher question. That is P3.
+8. **The night ends with a tidy (added 2026-12-03, his ask).** `cron_pass.sh` runs
+   `pixi run park-finish` and then `pixi run prune-worktrees --remove` after the nightly fix window and
+   after a weekly pass's fixers, and the 20:00 unit runs `prune-worktrees --remove` after releasing.
+   - `park-finish` stops each released background session whose PR merged at its worktree's head and
+     is idle, and marks its record `finished`. A stopped session keeps its conversation. Records are
+     never deleted: their `releases` are the ledger's marker (decision 6) for any later rescan.
+   - A live session keeps its worktree *in use*, so without the stop nothing a released session
+     worked in could ever be pruned.
+   - `prune-worktrees` removes only SAFE worktrees (merged, clean, unused, older than 24 h), so a
+     worktree made that day goes the next night. The fix agent's worktrees go the same way.
 
 ## Phases
 
-- **P1: park, release, morning rows.**
-  - Code: `park.py` + `release.py`, the 20:00 timer, in `python/cecelia/effectiveness/`, `pixi run park` / `release`, and
-    the *released* section in the agents pane.
-  - The `request_block` drop of release prompts (decision 6).
-  - Tests: skip-if-live, merged-record cleanup, release command lines, and a released prompt dropped
-    from the ask and the approvals. No test reaches the real `claude` or `gh`.
+- **P1: park, release, morning rows. Built 2026-12-03.**
+  - Code: `python/cecelia/effectiveness/park.py`, `scripts/judge/systemd/park-release.{service,timer}`,
+    the tidy in `scripts/judge/cron_pass.sh`, the parked line in `console.py`, and the drop in
+    `request_block.scan`.
+  - Tests: `test_park.py` (the fakes copy 2.1.335's real `claude agents --json` and `--bg` output),
+    `test_judge_cron_pass.py` (tidy order, never fails the run), `test_request_block.py` (a released
+    prompt is neither ask nor approval), `test_agents_pane.py`. No test reaches the real `claude` or `gh`.
+  - Not yet checked on a real evening: that sessions survive a timer run (`KillMode=process`), and that
+    the login shell gives them a terminal's PATH. To check: install the timer, park two sessions, and read
+    `journalctl --user -u park-release.service` and `pixi run agents` at 20:05.
   - Done when: one evening release goes through with ≥5 parked sessions.
-- **P2: usage limits.**
+- **P2: usage limits. Not built: waits for data.** How often a released session stops on the limit has not been
+  measured. Build it if the first two weeks'
+  morning rows show sessions stopped on the limit.
   - A session stopped by the usage limit is resumed after the reset with "continue", once a night.
     - Its background process is still alive, so a plain `--bg --resume` would copy it.
       `claude stop <id>` first (the conversation is kept), then resume.
