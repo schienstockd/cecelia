@@ -130,3 +130,19 @@ describe('PopulationManager options carry no viewer controls', () => {
     })
   }
 })
+
+// The population list folds away like Options does (same CollapsibleSection, remembered per profile),
+// so a long tree can be collapsed to reach the plot options under it.
+describe('PopulationManager population list is collapsible', () => {
+  it('the Populations bar hides and restores the rows', async () => {
+    const { host } = mount('flow'); await frames()
+    const toggle = [...host.querySelectorAll<HTMLElement>('.cs-toggle')].find(t => /Populations/.test(t.textContent ?? ''))
+    expect(toggle).toBeTruthy()
+    const visibleRows = () => rows(host).filter(r => r.offsetParent !== null).length
+    expect(visibleRows()).toBeGreaterThan(0)
+    toggle!.click(); await frames()
+    expect(visibleRows()).toBe(0)
+    toggle!.click(); await frames()
+    expect(visibleRows()).toBeGreaterThan(0)
+  })
+})

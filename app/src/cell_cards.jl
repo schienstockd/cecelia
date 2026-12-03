@@ -36,8 +36,9 @@ const CELL_CARD_STATS_MEASURES = String[
 
 Concatenate the run's feature columns across every `(uid, value_name)` in the pool. `img` is the
 board's root image; `partOf` (from `_clustfeatures_entry`) names the other images in the run; each
-image's own `co_clustered_value_names` names the segmentations. Each row tags its origin with `_uid`
-and `_value_name` so `medoid_track` can return a triple.
+image's own `co_clustered_value_names` names the segmentations, a sibling's kept only while it still
+carries the same run (`same_cluster_run` — one re-clustered alone under the suffix is out). Each row
+tags its origin with `_uid` and `_value_name` so `medoid_track` can return a triple.
 
 `proj_uid` is required when `partOf` names more than the root — it's the only way to open sibling
 images. When `partOf` is a single-image run the call works without it (skipping `init_object`).
@@ -51,7 +52,8 @@ function clustering_features_pooled(img::CciaImage, value_name::AbstractString,
                                     suffix::AbstractString;
                                     proj_uid::Union{Nothing,AbstractString}=nothing,
                                     family::AbstractString="clusters")::Tuple{DataFrame,Vector{@NamedTuple{uid::String, value_name::String}}}
-    entry = _clustfeatures_entry(img_track_props_path(img, value_name), String(suffix); family=family)
+    anchor_props = img_track_props_path(img, value_name)
+    entry = _clustfeatures_entry(anchor_props, String(suffix); family=family)
     entry === nothing && error("clustering_features_pooled: no clustfeatures entry for suffix '$suffix' " *
                                "under value_name '$value_name'")
     feats = _card_features(img, value_name, suffix, family)
@@ -71,6 +73,11 @@ function clustering_features_pooled(img::CciaImage, value_name::AbstractString,
             init_object(String(proj_uid), uid)
         end
         for vn in co_clustered_value_names(sib_img, String(suffix); granularity=:track, family=family)
+            # a sibling (another image, or the root's other segmentation) re-clustered alone under the same
+            # suffix renumbered its clusters: not this run
+            (uid == img.uid && vn == value_name) ||
+                same_cluster_run(anchor_props, img.uid, img_track_props_path(sib_img, vn), uid,
+                                 String(suffix); family = family) || continue
             push!(pool, (uid = uid, value_name = vn))
             isfile(img_track_props_path(sib_img, vn)) || continue
             # the SAME per-track features clustering pooled: motility from `__tracks.h5ad` ⊕ the on-read

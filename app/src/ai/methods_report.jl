@@ -51,6 +51,27 @@ function methods_ai_phrase(stamps)::String
     _mr_join(parts)
 end
 
+"""
+    methods_custom_code_phrase(sources) -> String
+
+How the run-log `source` stamps of one step read in the report: "" when none is a hand-dropped module's;
+else "custom code `file` (sha256 abcdef123456)", one per distinct code, so a reader sees that the step
+ran code outside Cecelia and which version of it. A run whose `.jl` was edited after loading
+(`changedSinceLoad`) says so: its hash names the edited file, not the Julia that ran. Plugins are named
+by their version elsewhere.
+"""
+function methods_custom_code_phrase(sources)::String
+    seen = String[]
+    for s in sources
+        _mr_str(s, "tier") == tier_name(TIER_USER) || continue
+        sha = _mr_str(s, "sha256")
+        p = "custom code `$(_mr_str(s, "file"))`" * (isempty(sha) ? " (code not recorded)" : " (sha256 $(first(sha, 12))" *
+            (_mr_str(s, "changedSinceLoad") == "true" ? ", edited after loading: the recorded copy may not be what ran)" : ")"))
+        p in seen || push!(seen, p)
+    end
+    _mr_join(seen)
+end
+
 # "2026-11-15T14:30:35" → DateTime; nothing when absent or unreadable
 _mr_time(s) = isempty(s) ? nothing : (try DateTime(first(s, 19)) catch; nothing end)
 _mr_fmt(t) = t === nothing ? "" : Dates.format(t, "yyyy-mm-dd HH:MM")
@@ -132,6 +153,8 @@ function _mr_step_sentence(row, entries, n::Int, refs::Vector{String}, defined::
     end
     ai = methods_ai_phrase(_rl_get(e, "author", nothing) for e in entries)
     isempty(ai) || push!(extras, "started by $ai")
+    code = methods_custom_code_phrase(_rl_get(e, "source", nothing) for e in entries)
+    isempty(code) || push!(extras, code)
     nums = Int[]
     for d in split(_mr_cite(row), "; ")
         d = strip(d); isempty(d) && continue

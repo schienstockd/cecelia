@@ -211,11 +211,15 @@ def recent_prs(limit: int = 100, cwd: str | None = None) -> list[dict] | None:
         return None
 
 
-def merged_pr_heads(branch: str, cwd: str | None = None, state: str = "merged") -> list[dict] | None:
+def merged_pr_heads(branch: str, cwd: str | None = None, state: str = "merged", *,
+                    prefix: str | None = None) -> list[dict] | None:
     """Merged PRs opened from `branch`, each with `number`, `state`, `headRefOid` (the head it merged
-    at) and `mergeCommit` (`{"oid": …}`: the commit the merge put on the base branch). `state="all"`
+    at), `mergeCommit` (`{"oid": …}`: the commit the merge put on the base branch), `headRefName`,
+    `title`, `createdAt` and `mergedAt` (ISO times; `mergedAt` null when unmerged). `state="all"`
     returns every PR from the branch instead (open, closed, merged; `headRefOid` = its last head) —
-    `prune-worktrees`' GitHub-branch check.
+    `prune-worktrees`' GitHub-branch check. `prefix` instead of a branch: every PR in `state` whose
+    branch starts with it (`--search head:<prefix>`, filtered again here) — the request ledger's
+    "is one still open" check (`request_ledger.open_ledger_prs`).
 
     A squash merge leaves no ancestry link to main, so "is this branch's work merged?" is answered
     by comparing a local commit against these heads. None on any failure, so a caller can tell "no
@@ -226,8 +230,8 @@ def merged_pr_heads(branch: str, cwd: str | None = None, state: str = "merged") 
         return None
     try:
         result = subprocess.run(
-            [gh, "pr", "list", "--head", branch, "--state", state,
-             "--json", "number,state,headRefOid,mergeCommit"],
+            [gh, "pr", "list", *(["--search", f"head:{prefix}"] if prefix is not None else ["--head", branch]),
+             "--state", state, "--json", "number,state,headRefOid,mergeCommit,headRefName,title,createdAt,mergedAt"],
             capture_output=True, text=True, timeout=10.0, check=False, encoding="utf-8", cwd=cwd,
         )
     except (subprocess.TimeoutExpired, OSError):
@@ -235,9 +239,19 @@ def merged_pr_heads(branch: str, cwd: str | None = None, state: str = "merged") 
     if result.returncode != 0:
         return None
     try:
-        return json.loads(result.stdout or "[]")
+        prs = json.loads(result.stdout or "[]")
     except ValueError:
         return None
+    if prefix is not None and isinstance(prs, list):   # `head:` is a word-prefix search
+        prs = [p for p in prs if isinstance(p, dict) and str(p.get("headRefName", "")).startswith(prefix)]
+    return prs
+
+
+def origin_slug(cwd: str | None = None) -> str | None:
+    """`owner/name` of the `origin` remote when it is on GitHub, else None (no `gh` call spent)."""
+    url = git_output("remote", "get-url", "origin", cwd=cwd) or ""
+    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url.strip())
+    return m[1] if m else None
 
 
 def git_output(*args: str, cwd: str | None = None, errors: str = "strict") -> str | None:

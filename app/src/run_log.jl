@@ -41,7 +41,9 @@
 #   ceceliaCommit  — `cecelia_commit()`: the git commit of a checkout or dev install; absent for a release,
 #                    whose version already names the code. Stamped at open.
 #   source         — where a NON-built-in task came from (`task_source_stamp`): `{tier: "plugin", plugin,
-#                    version, ref?}` or `{tier: "hand-dropped", file}`. Absent for a built-in, whose code is
+#                    version, ref?}` or `{tier: "hand-dropped", file, sha256, files, changedSinceLoad?,
+#                    snapshot?}` — a hand-dropped module has no version, so its code is hashed and a copy
+#                    banked in the project (`moduleCode/<sha256>/`). Absent for a built-in, whose code is
 #                    named by the two fields above. Stamped at open, from the `source` the caller passes.
 #   author         — the `author_stamp()` shape {profile, via?, model?, session?}: `by` plus the caller
 #                    the asking side captured (`caller_stamp`). No `via` = the asker did not say (a REPL

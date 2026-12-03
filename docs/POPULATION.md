@@ -299,8 +299,12 @@ does NOT clear it — the population's other ids are still the old run's numbers
 warning once its clusters are checked does (`pop/update` `runChecked: true`, a user edit). A population
 with no stamp yet is stamped on its first edit; a population or run from before the stamp is never
 shown stale. Claude's `add-cluster-pops`, `set-cluster-pops` and `delete-own` reach only images whose entry for the run lists
-the anchor image and carries the same `at` (`_same_cluster_run`) — an image re-clustered alone under the
-same name is skipped.
+the anchor image and carries the same `at` (`same_cluster_run`) — an image re-clustered alone under the
+same name is skipped. The cell cards pool the same way (`clustering_features_pooled`): such an image's
+renumbered tracks never join the anchor run's cards — nor do the root image's other segmentations
+re-clustered alone. An `eq` or fun-less (legacy) cluster population given an id list — a tick, a
+regroup — becomes `in`: the engine compares an `eq` value as is (no cluster id equals a list) and holds
+nothing (or everything, `default_all`) for no fun.
 
 **Claude groups a run (`add_cluster_pops`).** `POST /api/gating/pop/add-cluster-pops` takes the whole
 grouping of one run — `groups: [{name, clusters}]`, several clusters per population — and writes each as
@@ -953,7 +957,8 @@ part; a split gate is never selected by a click inside it (its regions cover the
 moves it, its vertices / arm handles reshape it. A region is built by closing the divider round a box
 (`slice_left_polygon` / `quadrant_polygon` in Julia, the same in `splitGeometry.ts`); membership uses a box
 padded past every cell, display the view box. The MCP `add_gate` proposes one too: a split adds every region
-(`name+` / `name-`, or `name++`, `name-+`, `name--`, `name+-` for a quadrant), all or none.
+(`name+` / `name-`, or `name++`, `name-+`, `name--`, `name+-` for a quadrant), all or none; its `parts`
+(`[{part, name?, colour?}]`, `part` = the suffix) give any of them its own name and colour.
 
 ### 1D gates — range and bisector, on a histogram
 
@@ -1368,7 +1373,8 @@ WebGL/regl layer these notes originally described was removed; see `docs/PLOTS.m
   orientation, or **transposed** (swap x/y coords + channels + transforms) when the axes are
   flipped, so changing X/Y to a combo that has a gate reveals it (reactively, via `currentGates`).
 - **Gate display options** live in `GatingPlots` (apply to all plots) and are edited in the
-  manager's collapsible **Options** box (grouped into `plot` / `viewer` sub-headings): a **gate-labels** toggle (subtle
+  manager's collapsible **Options** box (the population list above it folds the same way — a
+  **Populations** bar, open by default, remembered per profile; grouped into `plot` / `viewer` sub-headings): a **gate-labels** toggle (subtle
   population name centred above each gate — bold with a dark halo for legibility, drawn on
   `GateOverlay`; **on by default**), a **line-width** slider (gate stroke thickness) and a **dot-size**
   slider — the PLOT twin of the manager's "Viewer dots", scaling every dot on the scatter (base speckle,

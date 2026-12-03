@@ -353,6 +353,33 @@ end
         for im in (a, b)
             m = clustmap(im); m.pops["/B cells"].filter_fun = Cecelia.FILTER_IN; Cecelia.save_pop_tree!(m, im)
         end
+        # an `eq` population (a raw pop/add can store `eq 3`) given an id list holds those clusters: it
+        # becomes `in` — kept `eq`, the engine compares each id with the list and holds no cells
+        stats(pop) = JSON3.read(api_gating_stats(HTTP.Request("GET",
+            "/x?projectUid=testpr&imageUid=KDIeEm&valueName=B&popType=clust&pop=$(HTTP.escapeuri(pop))"))[2])
+        as_eq!(path, v) = for im in (a, b)
+            m = clustmap(im); m.pops[path].filter_fun = Cecelia.FILTER_EQ; m.pops[path].filter_values = v
+            Cecelia.save_pop_tree!(m, im)
+        end
+        as_eq!("/B cells", c3)
+        @test stats("/B cells").count == n_of(col, (c3,))
+        @test set([Dict("path" => "/B cells", "clusters" => [c2, c3])])[1] == 200
+        for im in (a, b)
+            @test string(clustmap(im).pops["/B cells"].filter_fun) == "in" && ids_of(im, "/B cells") == [c2, c3]
+        end
+        @test stats("/B cells").count == n_of(col, (c2, c3))
+        # …and the manager's tick, which sends the ids alone
+        as_eq!("/B cells", c3)
+        @test gui(api_gating_pop_update, Dict("path" => "/B cells", "filter" => Dict("values" => [c3, c2])))[1] == 200
+        @test string(clustmap(a).pops["/B cells"].filter_fun) == "in"
+        @test stats("/B cells").count == n_of(col, (c2, c3))
+        # …and a fun-less (legacy) one, which `_claims_values` reads as `in` but the engine as none
+        for im in (a, b)
+            m = clustmap(im); m.pops["/B cells"].filter_fun = nothing; Cecelia.save_pop_tree!(m, im)
+        end
+        @test gui(api_gating_pop_update, Dict("path" => "/B cells", "filter" => Dict("values" => [c3])))[1] == 200
+        @test string(clustmap(a).pops["/B cells"].filter_fun) == "in"
+        @test stats("/B cells").count == n_of(col, (c3,))
 
         # the user's edit makes Claude's population theirs
         @test gui(api_gating_pop_update, Dict("path" => "/B cells", "colour" => "#abcdef"))[1] == 200

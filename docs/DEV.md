@@ -168,6 +168,16 @@ Scope: outward-facing text landing under the maintainer's identity. **Not** comm
 `Claude-Model` trailers), not PR bodies (the footer above names the model), not code comments, not
 chat.
 
+### The request ledger
+
+Each `gh pr create` from a Claude Code session records the ask behind it (the prompts you typed,
+scrubbed) in a local store, `~/.cecelia-effectiveness/requests/` (beside the effectiveness log; it
+outlives worktrees). Nothing there is public. Before each weekly judge pass, `pixi run requests` turns
+the asks whose PRs have merged into one `requests/<date>` PR to `docs/requests/`: read it, cut or
+rewrite what shouldn't be public, and merge. `pixi run requests -- --dry-run` prints what it would
+offer and writes nothing; `JUDGE_REQUESTS=0` in the judge unit skips a week (nothing is lost: the
+records wait). Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
+
 ## What to press after you change something
 
 Nothing in the Julia halves is hot-reloaded — Revise is loaded but nothing ever drains its revision

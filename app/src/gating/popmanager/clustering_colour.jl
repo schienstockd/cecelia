@@ -93,6 +93,25 @@ function cluster_run_at(props_path::AbstractString, suffix::AbstractString;
     v === nothing ? nothing : String(v)
 end
 
+"""
+    same_cluster_run(anchor_props, anchor_uid, other_props, other_uid, run; family="clusters") -> Bool
+
+Does the table at `other_props` (image `other_uid`) carry the SAME run `run` as the anchor's table at
+`anchor_props` (image `anchor_uid`) — not just one of that name? Its entry must list the anchor in
+`partOf`, and carry the same `at` when both are stamped: an image re-clustered alone under the same
+suffix has renumbered clusters, so the anchor run's cluster ids mean other cells there. THE rule for
+narrowing a run's `partOf` to the members that still share it (the gating routes, the cell cards).
+"""
+function same_cluster_run(anchor_props::AbstractString, anchor_uid::AbstractString,
+                          other_props::AbstractString, other_uid::AbstractString,
+                          run::AbstractString; family::AbstractString = "clusters")::Bool
+    run in _clustfeatures_suffixes(other_props; family = family) || return false
+    String(anchor_uid) in _clustfeatures_part_of(_clustfeatures_entry(other_props, run; family = family),
+                                                 other_uid) || return false
+    a, b = cluster_run_at(anchor_props, run; family = family), cluster_run_at(other_props, run; family = family)
+    a === nothing || b === nothing || a == b
+end
+
 
 """
     run_pop_fractions(props_path, suffix; family="clusters") -> Union{Nothing, Dict{String,Dict{Int,Float64}}}

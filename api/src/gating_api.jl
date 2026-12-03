@@ -1660,8 +1660,8 @@ end
 
 # ── POST /api/gating/pop/add-gate — ONE proposed gate, additive only (observer `add_gate`) ──────
 # { projectUid, imageUid, valueName, parent?, name, gate:{kind, x_channel, y_channel, x_transform?,
-#   y_transform?, x_min…y_max | vertices}, colour? }
-# → { ok, path, valueName, parent, count, parentCount, outside, pctParent, gate, colour, createdBy }
+#   y_transform?, x_min…y_max | vertices}, colour?, parts?:[{part, name?, colour?}, …] }
+# → { ok, path, valueName, parent, count, parentCount, outside, pctParent, gate, colour, createdBy, parts }
 #
 # The observer's write into gating, kept apart from /api/gating/pop/add exactly as /api/boards/add is
 # kept apart from the boards autosave: that route also takes filters, booleans, track pops and any pop
@@ -1677,45 +1677,83 @@ function api_gating_pop_add_gate(body_bytes::Vector{UInt8})
     gate, gerr = _proposed_gate(get(body, "gate", nothing), img, vn)
     gerr === nothing || return _gerr(422, gerr)
     # a split (slice / quadrant / bisector) is one population per region, named `name+` / `name-` (or
-    # `name++` … for a quadrant), linked by a fresh group — all added, or none
+    # `name++` … for a quadrant) unless `parts` names or colours them, linked by a fresh group — all added, or none
     split = gate isa Cecelia.SplitGate || gate isa BisectorGate
-    regions = split ? [(name * suf, r) for (suf, r) in _proposed_regions(gate)] : [(name, 0)]
+    parts, err = _split_parts(get(body, "parts", nothing), split ? _proposed_regions(gate) : [("", 0)],
+                              name, colour, split)
+    err === nothing || return err
     _with_pop_tree_lock() do
         m = load_pop_tree(img; value_name = vn, pop_type = "flow")
-        for (n, _) in regions
-            refusal = _claude_place_refusal(m, img, vn, parent, pop_path(parent, n), n)
+        for p in parts
+            refusal = _claude_place_refusal(m, img, vn, parent, pop_path(parent, p.name), p.name)
             refusal === nothing || return refusal
         end
         group = gen_uid()
-        for (n, r) in regions
+        for p in parts
             g = if split
                 d = gate_spec(gate); d["group"] = group
-                d[gate isa QuadrantGate ? "quadrant" : "side"] = r
+                d[gate isa QuadrantGate ? "quadrant" : "side"] = p.region
                 gate_from_spec(d)
             else
                 gate
             end
-            add_pop!(m, n; parent = parent, gate = g, colour = colour, show = true, created_by = author_stamp())
+            add_pop!(m, p.name; parent = parent, gate = g, colour = p.colour, show = true, created_by = author_stamp())
         end
         split || return _claude_gate_reply(m, img, body, vn, path)
-        _claude_gate_reply(m, img, body, vn, pop_path(parent, first(regions)[1]);
-                           regions = [pop_path(parent, n) for (n, _) in regions])
+        _claude_gate_reply(m, img, body, vn, pop_path(parent, first(parts).name);
+                           parts = [(; part = p.part, path = pop_path(parent, p.name)) for p in parts])
     end
+end
+
+# A proposed gate's populations, one per region (`regions`: `_proposed_regions`' (suffix, region) list, or
+# `("", 0)` for one plain gate) → ([(; part, name, colour, region)], nothing) or (nothing, 422). Each is
+# `name * suffix` in `colour` unless `spec` — add-gate's `parts`, `[{part, name?, colour?}]` keyed by that
+# suffix ("+", "-", "++" …) — gives it its own name or colour, so "Kat+ / Kat-" or a quadrant's four
+# cell types land as the user names them in one call.
+function _split_parts(spec, regions, name, colour, split)
+    out = [(; part = suf, name = name * suf, colour = String(colour), region = r) for (suf, r) in regions]
+    (spec === nothing || (spec isa AbstractVector && isempty(spec))) && return (out, nothing)
+    bad(msg) = (nothing, _gerr(422, msg))
+    split || return bad("parts are for a split gate (bisector, slice or quadrant); give a single gate its name and colour")
+    shape = "parts is a list of {part, name?, colour?}, part one of " * join(("\"$(r[1])\"" for r in regions), ", ")
+    spec isa AbstractVector || return bad(shape)
+    seen = Set{String}()
+    for p in spec
+        p isa AbstractDict || return bad(shape)
+        k = string(get(p, "part", ""))
+        i = findfirst(o -> o.part == k, out)
+        i === nothing && return bad("No part \"$k\" in this split — $shape")
+        k in seen && return bad("part \"$k\" is given twice")
+        push!(seen, k)
+        n = haskey(p, "name") ? String(strip(string(p["name"]))) : out[i].name
+        nerr = _claude_name_error(n); nerr === nothing || return bad(nerr)
+        c = get(p, "colour", out[i].colour)
+        _is_hex_colour(c) || return bad("colour must be a hex colour like \"#22c55e\"")
+        out[i] = (; part = k, name = n, colour = String(c), region = out[i].region)
+    end
+    allunique(o.name for o in out) || return bad("Two parts of the split would share a name; give each its own")
+    (out, nothing)
 end
 
 # The name / parent / colour of a NEW population Claude proposes (add-gate, add-boolean) →
 # (name, parent, colour, path, nothing), or four `nothing`s and the 422. Checked before the map is even loaded.
 function _claude_new_pop(body)
     name = String(strip(_wstr(body, "name")))
-    isempty(name) && return (nothing, nothing, nothing, nothing, _gerr(422, "name required"))
-    occursin('/', name) && return (nothing, nothing, nothing, nothing, _gerr(422,
-        "A population name cannot contain \"/\" — give the name only, and the parent separately"))
-    is_reserved_pop_name(name) && return (nothing, nothing, nothing, nothing, _gerr(422,
-        "Names beginning with \"$DERIVED_POP_PREFIX\" are reserved for derived populations — choose another name"))
+    err = _claude_name_error(name)
+    err === nothing || return (nothing, nothing, nothing, nothing, _gerr(422, err))
     parent = let p = strip(_wstr(body, "parent", ROOT)); is_root(p) ? ROOT : String(p) end
     colour = _wstr(body, "colour", "#22c55e")
     _is_hex_colour(colour) || return (nothing, nothing, nothing, nothing, _gerr(422, "colour must be a hex colour like \"#22c55e\""))
     (name, parent, colour, pop_path(parent, name), nothing)
+end
+
+# Why a name cannot be a new population's (empty, a "/", a derived prefix), or nothing.
+function _claude_name_error(name::AbstractString)
+    isempty(name) && return "name required"
+    occursin('/', name) && return "A population name cannot contain \"/\" — give the name only, and the parent separately"
+    is_reserved_pop_name(name) &&
+        return "Names beginning with \"$DERIVED_POP_PREFIX\" are reserved for derived populations — choose another name"
+    nothing
 end
 
 # A colour a proposal may carry: "#rrggbb".
@@ -2002,6 +2040,7 @@ function api_gating_pop_set_cluster_pops(body_bytes::Vector{UInt8})
                 p = m.pops[e.path]
                 if e.clusters !== nothing
                     p.filter_values = e.clusters
+                    _ids_claimed_as_in!(p)
                     stamp_cluster_run!(p, ti, vn)        # the whole list re-picked on the run as it is now
                 end
                 e.colour === nothing || (p.colour = e.colour)
@@ -2077,18 +2116,10 @@ function _cluster_run_images(proj::AbstractString, img::CciaImage, vn::AbstractS
     (targets, skipped)
 end
 
-# Does `other` carry the SAME run `run` as `img` — not just one of that name? Its entry must list `img` in
-# `partOf`, and carry the same `at` when both are stamped: an image re-clustered alone under the same suffix
-# has renumbered clusters, so a grouping of `img`'s run would mean other cells there.
-function _same_cluster_run(img::CciaImage, other::CciaImage, vn::AbstractString, pt, run::AbstractString)::Bool
-    fam = Cecelia._cluster_measure_family(pt)
-    p_img, p_oth = cluster_props_path(img, vn, pt), cluster_props_path(other, vn, pt)
-    run in Cecelia._clustfeatures_suffixes(p_oth; family = fam) || return false
-    img.uid in Cecelia._clustfeatures_part_of(Cecelia._clustfeatures_entry(p_oth, run; family = fam), other.uid) ||
-        return false
-    a, b = cluster_run_at(p_img, run; family = fam), cluster_run_at(p_oth, run; family = fam)
-    a === nothing || b === nothing || a == b
-end
+# Does `other` carry the SAME run `run` as `img` on segmentation `vn` — `Cecelia.same_cluster_run`.
+_same_cluster_run(img::CciaImage, other::CciaImage, vn::AbstractString, pt, run::AbstractString)::Bool =
+    Cecelia.same_cluster_run(cluster_props_path(img, vn, pt), img.uid, cluster_props_path(other, vn, pt),
+                             other.uid, run; family = Cecelia._cluster_measure_family(pt))
 _in_same_cluster_run(img::CciaImage, mi, vn::AbstractString, pt, run::AbstractString)::Bool =
     mi isa CciaImage && vn in versioned_keys(mi.label_props) && _same_cluster_run(img, mi, vn, pt, run)
 
@@ -2146,6 +2177,16 @@ end
 # HOLDS — none for one that doesn't claim its values (`neq`/`gt`: Cecelia._claims_values).
 _value_cluster_ids(values) = Set{Int}(filter(!isnothing, map(as_cluster_id, Cecelia._as_value_vec(values))))
 _cluster_ids_of(p) = Cecelia._claims_values(p) ? _value_cluster_ids(p.filter_values) : Set{Int}()
+
+# A cluster population's ids written as a LIST hold those clusters only under `in`: the gating engine
+# compares an `eq` filter's stored value as is, and no cluster id equals a list, so `eq 3` given [3, 5]
+# would silently hold no cells; a fun-less one (legacy, read as `in` by `_claims_values`) holds none or
+# all (`default_all`). Writers of an id list (the manager's tick, set-cluster-pops) call this.
+function _ids_claimed_as_in!(p)
+    (p.filter_fun === nothing || p.filter_fun === FILTER_EQ) && p.filter_values isa AbstractVector &&
+        (p.filter_fun = FILTER_IN)
+    p
+end
 
 # The 409 `cluster_taken` for the ids of `ids` that another population holds (`held`, `cluster_id_owners`)
 # — ids in `had`, the population's own before this write, are not re-checked — or `nothing`. `image` names
@@ -2283,9 +2324,9 @@ end
 # The reply every own-gate write gives: the population's counts on the map just written — or, for a
 # `dryRun`, on the map in hand, which is never saved. One recompute on the edited map either way, so a
 # preview and the write it previews report the same numbers.
-# `regions`: a split's populations — each with its count, beside the first region's full reply.
+# `parts`: a split's populations — each `part` (its default suffix) with its path, count and colour, beside the first one's full reply.
 function _claude_gate_reply(m::PopulationTree, img::CciaImage, body, vn, path::AbstractString;
-                            regions::Vector{String} = String[])
+                            parts = NamedTuple[])
     dry = _wbool(body, "dryRun", false)
     if !dry
         saved = _persist_and_broadcast!(m, img, body, vn, "flow")
@@ -2296,9 +2337,10 @@ function _claude_gate_reply(m::PopulationTree, img::CciaImage, body, vn, path::A
     recompute!(m, pop_membership_fetch(img, vn, "flow"))
     p = m.pops[String(path)]
     s = pop_stats(m, path)
-    reg = [(; path = r, count = pop_stats(m, r).count, pctParent = round(pop_stats(m, r).pct_parent; digits = 2))
-           for r in regions]
-    200, JSON3.write((; ok = true, dryRun = dry, path, valueName = vn, regions = reg,
+    reg = [(; part = r.part, path = r.path, count = pop_stats(m, r.path).count,
+              pctParent = round(pop_stats(m, r.path).pct_parent; digits = 2), colour = m.pops[r.path].colour)
+           for r in parts]
+    200, JSON3.write((; ok = true, dryRun = dry, path, valueName = vn, parts = reg,
                         parent = is_root(p.parent) ? "root" : p.parent,
                         count = s.count, parentCount = s.parent_count, outside = s.parent_count - s.count,
                         pctParent = round(s.pct_parent; digits = 2),
@@ -2677,6 +2719,9 @@ function api_gating_pop_update(body_bytes::Vector{UInt8})
             haskey(flt, "fun")         && (fv = get(flt, "fun", nothing);
                                            p.filter_fun = fv === nothing ? nothing : Cecelia.parse_filter_fun(String(fv)))
             haskey(flt, "values")      && (p.filter_values = get(flt, "values", nothing))
+            # the manager's tick sends the ids alone: an `eq` cluster population given a list is `in`
+            (haskey(flt, "values") && !haskey(flt, "fun") && cluster_pop_suffix(p) !== nothing) &&
+                _ids_claimed_as_in!(p)
             haskey(flt, "default_all") && (p.filter_default_all = Bool(get(flt, "default_all", false)))
             # compound filter (Decision 15): replace the AND-ed conditions, mirroring conditions[1] onto
             # the single fields (same contract as add_pop!). `conditions: []`/null clears back to single.

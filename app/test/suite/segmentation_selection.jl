@@ -44,6 +44,14 @@ const _MOVEMENT_CODES = Dict("/Scanning" => [0], "/Directed" => [1], "/Meanderin
         pool, cards = cell_cards_metadata(img, "B", "movement", pops)
         @test Set(x.value_name for x in pool) == Set(["B", "T"])
         @test length(cards) == 3
+        # the root's OTHER segmentation re-clustered alone under the suffix renumbered its clusters: out
+        # fails if: `clustering_features_pooled` skips `same_cluster_run` for every segmentation of the root
+        tp, bp = img_track_props_path(img, "T"), img_track_props_path(img, "B")
+        Cecelia._write_clust_features!(bp, "movement", Cecelia._clustfeatures_features(bp, "movement"),
+                                       [img.uid]; at = "2026-12-01T10:00:00.000")   # stamped, so `at` decides
+        Cecelia._write_clust_features!(tp, "movement", Cecelia._clustfeatures_features(tp, "movement"),
+                                       [img.uid]; at = "2026-12-02T10:00:00.000")
+        @test Set(clustering_features_pooled(img, "B", "movement")[1]._value_name) == Set(["B"])
         # the footer is "this pop on the medoid's segmentation": the 5-number summary of exactly that
         # segmentation's tracks in the pop. A footer that pools the co-clustered T into B (or B into T)
         # has extra tracks — on an identical copy those are duplicates and every quantile survives, so
@@ -77,6 +85,40 @@ end
         truth = truth[in(Set(b._track_id)).(truth.track_id), :]
         @test nrow(b) > 0 && all(isfinite, b[!, "CD4.mean"])
         @test b[!, "CD4.mean"] ≈ truth[!, "mean_intensity_0.mean"]
+    end
+end
+
+@testset "cell cards pool only the members that still carry the run" begin
+    # A two-image track run; then one member is re-clustered ALONE under the same suffix, which renumbers
+    # its clusters — its `clusters.movement` ids no longer mean the anchor run's groups, so its tracks
+    # must leave the anchor's card pool (as they leave the gating routes' members).
+    fx = fixture_for(:movie, :tracked, Symbol("track-table"), Symbol("multi-image"))
+    dir = mktempdir(); cp(fx.project, joinpath(dir, basename(fx.project)))
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir   # in memory only — never set_projects_dir
+        pu = basename(fx.project)
+        a, b = init_object(pu, fx.uid), init_object(pu, "KDIeEx")
+        feats = Cecelia._clustfeatures_features(img_track_props_path(a, "B"), "movement")
+        at1 = "2026-12-01T10:00:00.000"
+        for im in (a, b)
+            Cecelia._write_clust_features!(img_track_props_path(im, "B"), "movement", feats,
+                                           ["KDIeEm", "KDIeEx"]; at = at1)
+        end
+        uids() = Set(clustering_features_pooled(a, "B", "movement"; proj_uid = pu)[1]._uid)
+        @test uids() == Set(["KDIeEm", "KDIeEx"])
+        # fails if: `clustering_features_pooled` pools raw `partOf` without `same_cluster_run`
+        Cecelia._write_clust_features!(img_track_props_path(b, "B"), "movement", feats, ["KDIeEx"];
+                                       at = "2026-12-02T10:00:00.000")
+        @test uids() == Set(["KDIeEm"])
+        _, pool = clustering_features_pooled(a, "B", "movement"; proj_uid = pu)
+        @test all(pm -> pm.uid == "KDIeEm", pool)
+        # re-run together again (same `at` on both): back in the pool
+        Cecelia._write_clust_features!(img_track_props_path(b, "B"), "movement", feats,
+                                       ["KDIeEm", "KDIeEx"]; at = at1)
+        @test uids() == Set(["KDIeEm", "KDIeEx"])
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
     end
 end
 

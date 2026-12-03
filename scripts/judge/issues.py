@@ -43,7 +43,9 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
-from cecelia.effectiveness.git_context import git_output  # noqa: E402
+from cecelia.effectiveness import public_text as _public_text  # noqa: E402
+from cecelia.effectiveness.git_context import git_output, origin_slug  # noqa: E402
+from cecelia.effectiveness.public_text import defuse, leaks  # noqa: E402,F401 — the mirror's scrubber + backstop
 
 
 def _load_sibling(name: str):
@@ -178,47 +180,17 @@ class Gh:
 
 def repo_slug(repo: pathlib.Path = _REPO) -> str:
     """`owner/name` from the `origin` remote (git, so no `gh` call is spent on it)."""
-    url = git_output("remote", "get-url", "origin", cwd=str(repo)) or ""
-    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url.strip())
-    if not m:
-        raise GhError(f"origin {url!r} is not a GitHub repo")
-    return m[1]
+    slug = origin_slug(str(repo))
+    if slug is None:
+        raise GhError(f"origin {git_output('remote', 'get-url', 'origin', cwd=str(repo))!r} is not a GitHub repo")
+    return slug
 
 
 # ── what an issue says (D11) ───────────────────────────────────────────────────────────────────
 
-_CODE_SPAN = re.compile(r"(```.*?```|`[^`\n]*`)", re.S)
-_MENTION = re.compile(r"(?<![\w`])@[A-Za-z0-9][\w-]*(?:/[\w.-]+)?")
-_ISSUE_REF = re.compile(r"(?<![\w&`])(?:[\w.-]+/[\w.-]+)?#\d+\b|\bGH-\d+\b")
-_HOME = re.compile(r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)[^/\\\s`]+")
-
-
 def known_uids(projects: pathlib.Path | None = None) -> set[str]:
     """Project, set and image uids on this machine (`{projects}/{proj}/1/{uid}`): stripped from bodies."""
-    root = projects or _run_reviews.projects_dir()
-    names = {p.name for p in root.glob("*")} | {p.name for p in root.glob("*/1/*")} if root.is_dir() else set()
-    return {n for n in names if re.fullmatch(r"[A-Za-z0-9]{6}", n)}
-
-
-def defuse(text: str, uids: _t.Collection[str] = ()) -> str:
-    """Prose from the record, safe for a public body: `@name` and `#N` outside code go inside a code
-    span, where GitHub neither notifies nor cross-links; home paths become `~`; uids become `<uid>`."""
-    parts = _CODE_SPAN.split(text or "")
-    for i in range(0, len(parts), 2):   # even parts are outside code
-        parts[i] = _ISSUE_REF.sub(lambda m: f"`{m[0]}`", _MENTION.sub(lambda m: f"`{m[0]}`", parts[i]))
-    out = _HOME.sub("~", "".join(parts))
-    for u in uids:
-        out = re.sub(rf"\b{re.escape(u)}\b", "<uid>", out)
-    return out
-
-
-def leaks(text: str, uids: _t.Collection[str] = ()) -> list[str]:
-    """The backstop: what a filled body still carries that it mustn't. Any hit and it isn't filed."""
-    prose = _CODE_SPAN.sub("", text)
-    found = [f"mention {m}" for m in _MENTION.findall(prose)] + [f"reference {m}" for m in _ISSUE_REF.findall(prose)]
-    found += [f"home path {m}" for m in _HOME.findall(text)]
-    found += [f"uid {u}" for u in uids if re.search(rf"\b{re.escape(u)}\b", text)]
-    return found
+    return _public_text.known_uids(projects or _run_reviews.projects_dir())
 
 
 def _verdict(b: dict) -> str | None:

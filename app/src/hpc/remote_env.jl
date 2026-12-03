@@ -80,15 +80,8 @@ hpc_code_files(; root::AbstractString = _hpc_repo_root())::Vector{String} =
          _hpc_tree(root, joinpath("app", "src"), f -> endswith(f, ".py") || endswith(f, ".json")))
 
 """Content hash of `files` (paths and bytes), shortened: the name of the code dir on the cluster."""
-function hpc_code_hash(files::AbstractVector{<:AbstractString}; root::AbstractString = _hpc_repo_root())::String
-    ctx = SHA.SHA256_CTX()
-    for f in files
-        SHA.update!(ctx, codeunits(f * "\0"))
-        SHA.update!(ctx, read(joinpath(root, f)))
-        SHA.update!(ctx, codeunits("\0"))
-    end
-    bytes2hex(SHA.digest!(ctx))[1:12]
-end
+hpc_code_hash(files::AbstractVector{<:AbstractString}; root::AbstractString = _hpc_repo_root())::String =
+    files_content_hash((f, joinpath(root, f)) for f in files)[1:12]
 
 hpc_code_dir(remote_root::AbstractString, hash::AbstractString)::String = remote_root * "/code/" * hash
 

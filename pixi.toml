@@ -409,6 +409,13 @@ guide-run          = "python scripts/agent_eval/guide_run.py"
 # (docs/todo/CODRIVE_RECORD_PLAN.md): `codrive-record <transcript.jsonl | sessionId> [--dry-run DIR]`.
 # `#fix` in your message marks a correction. Spawns nothing; posts to the RUNNING app unless --dry-run.
 codrive-record     = "python scripts/agent_eval/codrive_record.py"
+# The PR `## Request` block a past session would produce (docs/todo/REQUEST_LEDGER_PLAN.md P1a):
+# `request-block -- --session <id | transcript.jsonl> [--all-prs]`. Prints locally; publishes nothing.
+request-block      = "python -m cecelia.effectiveness.request_block"
+# The request ledger PR (docs/todo/REQUEST_LEDGER_PLAN.md P1b): pending asks with a merged PR →
+# docs/requests/YYYY-MM.md, one `requests/<date>` PR at a time, before the weekly pass (cron_pass.sh).
+# `requests -- --dry-run` prints the entries and writes nothing; `--backfill` imports past transcripts.
+requests           = "python -m cecelia.effectiveness.request_ledger"
 
 # The weekly judge (docs/ai-assist/WEEKLY_JUDGE.md): pin origin/main, sweep the reviewer findings
 # nobody fixed, verify the open ones with sandboxed read-only agents, tally which CLAUDE.md rules
