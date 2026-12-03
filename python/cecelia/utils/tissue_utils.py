@@ -25,6 +25,8 @@ TISSUE_LEVEL_MAX_PX = 4 * 1024 * 1024
 TISSUE_SMOOTH_PX = 2.0
 #: Regions smaller than this fraction of the plane are dropped (debris, dust, a bright speck).
 TISSUE_MIN_REGION_FRAC = 1e-4
+#: Iterations of the 3×3 closing of the thresholded mask (= its radius in pixels).
+TISSUE_CLOSE_ITER = 2
 #: Bins of the log-intensity histogram the threshold is read from.
 TISSUE_HIST_BINS = 256
 
@@ -77,7 +79,7 @@ def tissue_mask(planes):
         return np.zeros(acc.shape, dtype=bool)
     cut = float(threshold_otsu(vals, nbins=TISSUE_HIST_BINS))
     mask = (smooth > cut) & (acc > 0)
-    mask = ndi.binary_closing(mask, structure=np.ones((3, 3), bool), iterations=2)
+    mask = _close_mask(mask)
     mask = ndi.binary_fill_holes(mask)
     labels, n = ndi.label(mask)
     if n:
@@ -86,6 +88,17 @@ def tissue_mask(planes):
         keep[0] = False
         mask = keep[labels]
     return mask
+
+
+def _close_mask(mask):
+    """Binary closing of `mask` by a (2·`TISSUE_CLOSE_ITER` + 1)-pixel square — a 3×3 square applied
+    `TISSUE_CLOSE_ITER` times. Closed on an edge-padded copy: past the plane's border is unknown, not
+    glass, and closing against a glass border would shave the radius off a section that runs off the
+    edge."""
+    from scipy import ndimage as ndi
+    r = TISSUE_CLOSE_ITER
+    return ndi.binary_closing(np.pad(mask, r, mode='edge'), structure=np.ones((3, 3), bool),
+                              iterations=r)[r:-r, r:-r]
 
 
 def level_tissue(levels, channels=None, max_px=None, lead=None):
