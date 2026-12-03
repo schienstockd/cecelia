@@ -58,16 +58,19 @@ _token_depth(path::AbstractString)::Int = count(==('/'), path)
 
 """
     pop_positions(img, value_name, tokens; default_pop_type = "flow", colour_by = "")
-        -> (; x, y, t, pop, label, value_name, unit, value)
+        -> (; x, y, t, pop, label, value_name, unit, value, bounds)
 
 The cells of every segmentation the populations in `tokens` live on (a co-clustered run spans several;
 the rail can pick from several), or — with no populations — of `value_name` (`nothing`/`""` = the
-active one). `x`/`y` the centroid (µm when the image is calibrated, else px — `unit` says which), `t`
-the frame (0 on a still), `pop` the index of the population the cell is coloured by (the deepest it is
+active one). A track family (`default_pop_type` `live`/`track`/`trackclust`) keeps only the TRACKED
+cells (`track_id > 0`; nothing from a segmentation never tracked). `x`/`y` the centroid (µm when
+the image is calibrated, else px — `unit` says which), `t` the frame (0 on a still), `pop` the index of the population the cell is coloured by (the deepest it is
 in, `pop_index_by_label(…; most_specific = true)`; -1 = none, drawn only as the base cloud), `label` and
 `value_name` the cell, `value` its `colour_by` cell column (NaN where the cell has none, its table lacks
 the column, or none was asked for — a numeric read only: a score map, an intensity). Parallel vectors
-in table order, segmentation by segmentation.
+in table order, segmentation by segmentation. `bounds` = `(; x = (lo, hi), y = (lo, hi))` over every
+cell of those segmentations, drawn or not (the map's axes: a track family's map still spans the image,
+not only where its tracks went), `nothing` when there are none.
 
 Populations that resolve on none of this image's segmentations → all empty: the image has nothing of
 them to show, and drawing its active segmentation instead would read as "these populations are empty".
@@ -77,20 +80,27 @@ function pop_positions(img::CciaImage, value_name, tokens; default_pop_type::Abs
     calibrated = img_is_calibrated(img)
     unit = calibrated ? SPATIAL_UNIT_UM : SPATIAL_UNIT_PX
     pop_of = pop_index_by_label(img, tokens, default_pop_type; granularity = :cell, most_specific = true)
+    tracked = _tracked_only(default_pop_type)
     vns = isempty(tokens) ? [resolve_value_name(img, isempty(something(value_name, "")) ? nothing : value_name)] :
                             _token_value_names(img, tokens, default_pop_type, pop_of)
     x = Float32[]; y = Float32[]; t = Float32[]; pop = Int[]; label = Int[]; vn_of = String[]; value = Float32[]
+    span = [Inf, -Inf, Inf, -Inf]          # xmin, xmax, ymin, ymax over EVERY cell, drawn or not
     for vn in vns
         path = img_label_props_path(img, vn)
         (path === nothing || !isfile(path)) && continue
         # a result column or a marker by name (`CD4`, `af_CD4`) — the image's view knows its channel names
         cb = !isempty(colour_by) && !isempty(selectable_cols(label_props(img; value_name = vn), [colour_by]))
+        # a track family draws the tracked cells only: an untracked cell is in no track of it
+        tracked && !is_tracked(img; value_name = vn) && continue
+        cols = String[(cb ? [String(colour_by)] : String[]); (tracked ? ["track_id"] : String[])]
         df = label_props(img; value_name = vn) |> v -> view_centroid_cols(v; order = [:x, :y]) |>
-             v -> (cb ? select_cols(v, [String(colour_by)]) : v) |> as_df
+             v -> (isempty(cols) ? v : select_cols(v, cols)) |> as_df
         ("centroid_x" in names(df) && "centroid_y" in names(df)) || continue
         # only a calibrated image is scaled: a missing axis defaults to 1.0, so scaling a half-calibrated
         # image would put µm on one axis and pixels on the other under one unit label
         calibrated && scale_centroids!(df, img)
+        _widen_span!(span, df.centroid_x, df.centroid_y)
+        tracked && (df = df[_has_track.(df.track_id), :])
         ls = Int.(df.label)
         append!(x, Float32.(df.centroid_x)); append!(y, Float32.(df.centroid_y))
         append!(t, "centroid_t" in names(df) ? Float32.(df.centroid_t) : zeros(Float32, length(ls)))
@@ -99,8 +109,21 @@ function pop_positions(img::CciaImage, value_name, tokens; default_pop_type::Abs
         append!(value, cb ? Float32[(v isa Real && !ismissing(v)) ? Float32(v) : NaN32 for v in df[!, colour_by]] :
                             fill(NaN32, length(ls)))
     end
-    (; x, y, t, pop, label, value_name = vn_of, unit, value)
+    bounds = span[1] <= span[2] && span[3] <= span[4] ? (; x = (span[1], span[2]), y = (span[3], span[4])) : nothing
+    (; x, y, t, pop, label, value_name = vn_of, unit, value, bounds)
 end
+
+function _widen_span!(span::Vector{Float64}, xs, ys)
+    for v in xs; (v isa Real && isfinite(v)) && (span[1] = min(span[1], v); span[2] = max(span[2], v)); end
+    for v in ys; (v isa Real && isfinite(v)) && (span[3] = min(span[3], v); span[4] = max(span[4], v)); end
+    span
+end
+
+# A track family (`live`, `track`, `trackclust` — the registry's `track_family`) is about tracks, so
+# the plot draws only tracked cells, as background and as population: a plain gate read as `live`
+# (`/qc`) would otherwise colour every cell it holds, tracked or not.
+_tracked_only(pop_type)::Bool = (i = pop_type_info(pop_type); i !== nothing && i.track_family)
+_has_track(t)::Bool = t isa Real && !ismissing(t) && !isnan(t) && t > 0
 
 # The segmentations a set of tokens covers on this image: every one a resolved population has rows on,
 # plus a token's own segmentation (`_split_pop_ref` grammar) when the population is DEFINED there but

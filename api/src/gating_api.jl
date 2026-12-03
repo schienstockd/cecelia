@@ -1390,7 +1390,9 @@ function api_plots_pop_positions(req::HTTP.Request)
     r = pop_positions(img, get(q, "valueName", ""), _query_list(q, "pops");
                       default_pop_type = get(q, "popType", "flow"), colour_by = cby)
     if get(q, "meta", "") == "1"
-        xr, yr = _finite_extrema(r.x), _finite_extrema(r.y)
+        # the axes span every cell of the segmentation, not only the drawn ones (a track family)
+        xr, yr = r.bounds === nothing ? (_finite_extrema(r.x), _finite_extrema(r.y)) :
+                 (Float64.(r.bounds.x), Float64.(r.bounds.y))
         tr = isempty(r.t) ? (0.0, 0.0) : _finite_extrema(r.t, (0.0, 0.0))
         lin = Cecelia.LinearTransform()
         vr = isempty(cby) || !any(isfinite, r.value) ? nothing :

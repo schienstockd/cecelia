@@ -298,10 +298,12 @@ DATA order and never touches pixels; `gridToPx` converts those back through the 
 segmentations the picked populations live on (a co-clustered run or a multi-segmentation pick draws
 each; with nothing picked, the active one) at its centroid — µm when calibrated, y downward like the image — in the gate plot's
 density colours (dimmed once populations are shown), with each picked population's cells in its colour, one tile per selected image, at one frame (a slider,
-with the viewer's play / pause beside it — 5 fps, looping, held while a refetch is in flight) or all frames at once. It is the old R version's read-only gating plot of X/Y with populations on top.
+with the viewer's play / pause beside it at the fps slider's rate (1–30, 5 by default, per panel) — looping, held while a refetch is in flight) or all frames at once. It is the old R version's read-only gating plot of X/Y with populations on top.
 Any population type: a track family (behaviour clusters, tracked cells) resolves to its member cells
 in every frame, so a behaviour cluster is coloured along its tracks and a region shows the cells it
-holds at each timepoint. One family per plot, like every plot here. A cell in several picked
+holds at each timepoint. A track family's plot (`live`, `track`, `trackclust`) draws only the TRACKED
+cells (`track_id > 0`), background and populations alike — a plain gate read as Tracked colours its
+tracked cells, never the untracked ones it also holds. One family per plot, like every plot here. A cell in several picked
 populations takes the colour of the deepest (a child picked after its parent stays visible). An image
 the picked populations are not on draws no tile, rather than another segmentation's cells. Captions are
 image uids (the name on hover): names run to two lines and push the maps down. The DOTS take the

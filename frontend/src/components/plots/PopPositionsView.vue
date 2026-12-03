@@ -3,13 +3,14 @@
   selected image (x/y in µm when calibrated, y downward like the image), every cell of the frame as the
   gate plot's density dots (dimmed under populations), each picked population's cells in its colour.
   Any population type: gates, cell clusters, regions, and the track families, whose cells are coloured
-  in every frame they were tracked. The populations decide the segmentations drawn (server-side).
+  in every frame they were tracked; a track family draws its tracked cells only (server-side). The
+  populations decide the segmentations drawn (server-side).
 
   Populations come from the host: the population rail (`series`, one family — the board and the summary
   module pages) or, on a Cluster / Region page, the populations its manager has switched on
   (`shownPops`). Data: `GET /api/plots/pop-positions` (`meta=1` per image for the axes, then the
   cells — both with the populations); the layer split is `plots/popPositions.ts` (tested). Drawn by the shared `GateScatterCell`,
-  read-only. A movie plays through its frames (`PlayPauseButton` + `usePlaybackTimer`, the viewer's).
+  read-only. A movie plays through its frames (`PlayPauseButton` + `usePlaybackTimer`, the viewer's) at the panel's fps.
   Colour by: the populations over the all-cells density (default), the populations over every
   cell in plain grey (`GREY_BASE` — the picked populations are then the only colour), or a cell column —
   a Find similar lens score above all (`colourByGroups`) — shading the picked populations' cells (every
@@ -59,7 +60,7 @@ const props = defineProps<{
   popType?: string
   shownPops?: { path: string; name: string; colour: string }[]
   vis?: VisProps
-  state: { popType?: string; frame?: number | null; colourBy?: string }
+  state: { popType?: string; frame?: number | null; colourBy?: string; fps?: number }
 }>()
 
 type Ext = { xMin: number; xMax: number; yMin: number; yMax: number }
@@ -177,11 +178,12 @@ const frameIdx = computed({
 
 // play: steps the slider through the frames in a loop. A frame is drawn from the cells already loaded,
 // so the only wait is a refetch in flight (a population ticked mid-play) — the step holds until it lands.
-const PLAY_FPS = 5
+// the play rate (persisted per panel): the viewer's 1–30 span, 5 until set
+const fps = computed({ get: () => props.state.fps ?? 5, set: v => (props.state.fps = v) })
 const playing = ref(false)
 const canPlay = () => isMovie.value && !allFrames.value
 const { stopPlay, togglePlay } = usePlaybackTimer({
-  playing, fps: () => PLAY_FPS, canPlay,
+  playing, fps: () => fps.value, canPlay,
   step: () => {
     const s = playbackAdvance(frameIdx.value, frames.value.length, true, () => !loading.value)
     if (s.ended) return 'ended'
@@ -243,6 +245,12 @@ const tileStyle = (e: Ext) => {
                    aria-label="Frame" v-tooltip.top="'Frame'" @pointerdown="stopPlay" />
             <span class="cc-fs-xs">t {{ frame }}</span>
           </span>
+          <span v-if="!allFrames" class="cc-row-group ppv-fps">
+            <span class="cc-fs-xs">fps</span>
+            <input v-model.number="fps" type="range" min="1" max="30" step="1"
+                   aria-label="Playback rate (fps)" v-tooltip.top="'Playback rate'" />
+            <span class="cc-readout cc-fs-xs">{{ fps }}</span>
+          </span>
         </template>
       </div>
       <div v-if="showLegend && valueScale" class="cc-row ppv-legend">
@@ -287,6 +295,8 @@ const tileStyle = (e: Ext) => {
    not its own content, or the map keeps whatever size it first had (ClusterMapView .uv, same rule) */
 .ppv { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
 .ppv-frame input { width: 10rem; }
+.ppv-fps input { width: 5rem; }
+.ppv-fps .cc-readout { min-width: 2ch; text-align: right; }
 .ppv-legend { flex-wrap: wrap; gap: 0.6rem; }
 .ppv-key { display: inline-flex; align-items: center; gap: 0.3rem; }
 .ppv-swatch { width: 0.7rem; height: 0.7rem; border-radius: 50%; display: inline-block; }
