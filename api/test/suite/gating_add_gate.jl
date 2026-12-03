@@ -512,12 +512,12 @@ end
 
         # a range: one population (y_channel may be left out — one channel)
         st, b = add(Dict("name" => "rng", "gate" => one("range"; lo = lo, hi = mid)))
-        @test st == 200 && JSON3.read(b).path == "/rng" && isempty(JSON3.read(b).regions)
+        @test st == 200 && JSON3.read(b).path == "/rng" && isempty(JSON3.read(b).parts)
         # a bisector following the valley in the whole range: two halves that tile the parent
         st, b = add(Dict("name" => "cut", "gate" => one("bisector"; cut = mid,
                                                          rule = Dict("kind" => "valley", "lo" => lo, "hi" => hi))))
         r = JSON3.read(b)
-        @test st == 200 && [x.path for x in r.regions] == ["/cut+", "/cut-"]
+        @test st == 200 && [x.path for x in r.parts] == ["/cut+", "/cut-"] && [x.part for x in r.parts] == ["+", "-"]
         @test count("/cut+") + count("/cut-") == root
         @test r.gate.rule.kind == "valley" && r.gate.side == 1
         # a slice (vertical line through the median, drawn upward → + is to its right) and a quadrant
@@ -531,8 +531,40 @@ end
         qd = Dict{String,Any}("kind" => "quadrant", "x_channel" => xc, "y_channel" => yc,
                               "centre" => [mid, sm.y.quantiles[:p50]])
         st, b = add(Dict("name" => "q", "gate" => qd))
-        @test st == 200 && length(JSON3.read(b).regions) == 4
+        @test st == 200 && length(JSON3.read(b).parts) == 4
         @test sum(count("/q$s") for s in ("++", "-+", "--", "+-")) == root
+        # `parts` name and colour each part by its suffix — the user's own names, e.g. a quadrant's four types;
+        # a part left out keeps `name` + suffix and the shared colour
+        own = [Dict("part" => "++", "name" => "TOMGFP", "colour" => "#F36E9F"),
+               Dict("part" => "--", "name" => "neither", "colour" => "#547606"),
+               Dict("part" => "-+", "name" => "GFPonly")]
+        st, b = add(Dict("name" => "tg", "colour" => "#123456", "gate" => qd, "parts" => own))
+        r = JSON3.read(b)
+        @test st == 200 && Dict(x.part => (x.path, x.colour) for x in r.parts) == Dict(
+            "++" => ("/TOMGFP", "#F36E9F"), "--" => ("/neither", "#547606"),
+            "-+" => ("/GFPonly", "#123456"), "+-" => ("/tg+-", "#123456"))
+        # the same cells as the default names: a part's name never changes which sector it holds
+        @test count("/TOMGFP") == count("/q++") && count("/neither") == count("/q--") && count("/tg+-") == count("/q+-")
+        m = Cecelia.load_pop_tree(Cecelia.init_object(pid, iid); value_name = vn, pop_type = "flow")
+        @test m.pops["/TOMGFP"].colour == "#F36E9F" && m.pops["/tg+-"].colour == "#123456"
+        # a bisector's two halves named as the user wrote them
+        st, b = add(Dict("name" => "kat", "gate" => one("bisector"; cut = mid),
+                         "parts" => [Dict("part" => "+", "name" => "Kat+", "colour" => "#F36E9F"),
+                                     Dict("part" => "-", "name" => "Kat-", "colour" => "#547606")]))
+        @test st == 200 && [x.path for x in JSON3.read(b).parts] == ["/Kat+", "/Kat-"]
+        @test count("/Kat+") + count("/Kat-") == root
+        # refused before anything is written: an unknown or repeated part, a bad name or colour, two parts
+        # under one name, parts on a single gate, a taken name
+        bad(parts; gate = qd) = add(Dict("name" => "bp", "gate" => gate, "parts" => parts))[1]
+        @test bad([Dict("part" => "+", "name" => "x")]) == 422
+        @test bad([Dict("part" => "++", "name" => "x"), Dict("part" => "++", "name" => "y")]) == 422
+        @test bad([Dict("part" => "++", "name" => "a/b")]) == 422
+        @test bad([Dict("part" => "++", "colour" => "red")]) == 422
+        @test bad([Dict("part" => "++", "name" => "same"), Dict("part" => "--", "name" => "same")]) == 422
+        @test bad([Dict("part" => "+", "name" => "x")]; gate = one("range"; lo = lo, hi = mid)) == 422
+        @test bad([Dict("part" => "++", "name" => "TOMGFP")]) == 409
+        @test !any(startswith(k, "/bp") for k in keys(Cecelia.load_pop_tree(Cecelia.init_object(pid, iid);
+                                                                            value_name = vn, pop_type = "flow").pops))
         # sectors are named by where they point, whichever arm the list starts at (here +y)
         qg = Cecelia.gate_from_spec(Dict{String,Any}("kind" => "quadrant", "x_channel" => "a", "y_channel" => "b",
             "x_transform" => lin, "y_transform" => lin, "centre" => [0, 0], "arms" => [[0, 1], [-1, 0], [0, -1], [1, 0]]))

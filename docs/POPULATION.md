@@ -953,7 +953,8 @@ part; a split gate is never selected by a click inside it (its regions cover the
 moves it, its vertices / arm handles reshape it. A region is built by closing the divider round a box
 (`slice_left_polygon` / `quadrant_polygon` in Julia, the same in `splitGeometry.ts`); membership uses a box
 padded past every cell, display the view box. The MCP `add_gate` proposes one too: a split adds every region
-(`name+` / `name-`, or `name++`, `name-+`, `name--`, `name+-` for a quadrant), all or none.
+(`name+` / `name-`, or `name++`, `name-+`, `name--`, `name+-` for a quadrant), all or none; its `parts`
+(`[{part, name?, colour?}]`, `part` = the suffix) give any of them its own name and colour.
 
 ### 1D gates — range and bisector, on a histogram
 

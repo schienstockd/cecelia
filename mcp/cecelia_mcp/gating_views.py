@@ -100,7 +100,7 @@ a 1D gate on ONE channel (`y_channel` may be left out), drawn on its histogram:
 either may follow the parent's density valley per image: a bisector's `"rule": {"kind": "valley", "lo": a,
 "hi": b}` (a search window), a range's `"lo_rule"` / `"hi_rule"` (one per end); the cut / end you give is
 where it sits when no valley is found  or
-a split of the plane into region populations:
+a split of the plane, one population per part:
 {"kind": "slice", "x_channel", "y_channel", …, "vertices": [[x1, y1], [x2, y2], …]}  — a dividing line (≥ 2
 points, may bend; its ends run on) → `name+` (the side toward higher values) and `name-`;
 {"kind": "quadrant", "x_channel", "y_channel", …, "centre": [x, y]}  — arms along the axes (or 4
@@ -125,11 +125,17 @@ agreed to one.
 `value_name` is the segmentation, exactly; `parent` an existing path as gate_plot's `pop` takes it
 ("root", "/qc"); `name` plain, no "/" and not starting with "_" — you cannot rename it afterwards.
 
+A split's parts are `name` + their suffix (`+` / `-`, `++` / `-+` / `--` / `+-`), all in `colour`, unless
+`parts` = `[{part, name?, colour?}, …]` gives a part its own: `part` is that suffix, e.g. a bisector on Kat
+→ `[{"part": "+", "name": "Kat+", "colour": "#F36E9F"}, {"part": "-", "name": "Kat-", "colour": "#547606"}]`,
+a quadrant's four cell types → four parts. A part left out keeps the default. Use it whenever the user's
+names or colours differ — never a polygon instead of the split.
+
 Place it from gate_histogram's `grid` / gate_plot on `parent` with the SAME transform. Before writing,
 `dry_run=True` answers with the counts and writes nothing, and gate_examples with `parent` + `gate`
 shows the cells the cut decides. The reply carries the stored `path`, `count` (inside) and `outside`
-over `parentCount`, and the `gate` as stored; a split lists every region's `path` / `count` in `regions`
-(all are added or none — one taken name refuses the split). Tell the user it is a proposal, with the numbers."""
+over `parentCount`, and the `gate` as stored; a split lists every part's `part` / `path` / `count` / `colour`
+in `parts` (all are added or none — one taken name refuses the split). Tell the user it is a proposal, with the numbers."""
 
 ADD_BOOLEAN_POP_DOC = """ADD one COMBINED population — a set operation over populations that already exist, instead
 of a drawn shape. The way to say "everything in qc except OTI" (`parent="/qc"`, `not_pops=["/qc/OTI"]`), "GFP+
@@ -362,7 +368,8 @@ class GatingClient:
         return self._request("GET", STATS_ROUTE, {**self._ids(project_uid, image_uid, value_name), "pop": pop})
 
     def add_gate(self, project_uid: str, image_uid: str, value_name: str, name: str, gate: dict,
-                 parent: str = "root", colour: str = "#22c55e", dry_run: bool = False) -> dict:
+                 parent: str = "root", colour: str = "#22c55e", dry_run: bool = False,
+                 parts: list[dict] | None = None) -> dict:
         # Create-only: ONE new gated population under an existing parent (409 on a taken name, 404 on a
         # missing parent, 422 on a column / transform / geometry that cannot be a gate). `gate` goes
         # out untouched — the stored `gate_spec` shape; the server validates every field of it.
@@ -371,6 +378,8 @@ class GatingClient:
                 "name": name, "gate": gate, "dryRun": bool(dry_run)}
         if colour:
             body["colour"] = colour
+        if parts:
+            body["parts"] = list(parts)
         return self._request("POST", ADD_ROUTE, body=body)
 
     def add_boolean_pop(self, project_uid: str, image_uid: str, value_name: str, name: str,
@@ -475,8 +484,9 @@ def register_gating_tools(tool, client: GatingClient) -> dict:
     @tool
     @with_doc(ADD_GATE_DOC)
     def add_gate(project_uid: str, image_uid: str, value_name: str, name: str, gate: dict,
-                 parent: str = "root", colour: str = "#22c55e", dry_run: bool = False) -> dict:
-        return client.add_gate(project_uid, image_uid, value_name, name, gate, parent, colour, dry_run)
+                 parent: str = "root", colour: str = "#22c55e", dry_run: bool = False,
+                 parts: list[dict] | None = None) -> dict:
+        return client.add_gate(project_uid, image_uid, value_name, name, gate, parent, colour, dry_run, parts)
 
     @tool
     @with_doc(ADD_BOOLEAN_POP_DOC)
