@@ -1,0 +1,22 @@
+[Unit]
+Description=Park and release — resume every parked Claude Code session in the background
+Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/todo/PARK_RELEASE_PLAN.md
+
+[Service]
+Type=oneshot
+# The judge's own worktree, like the other units (see weekly-judge.service): the timer runs main's code,
+# not a dev checkout's.
+Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
+# A login shell (`bash -l`), so a session that the release starts gets the PATH a terminal has: when
+# Claude Code's background daemon isn't running yet, `claude --bg` starts it from here, and every
+# released session inherits its environment. Then the merged, unused worktrees go.
+ExecStart=/bin/bash -lc 'cd "$${REPO}" && pixi run release; pixi run prune-worktrees --remove'
+# Only this script's own processes end with the unit. A daemon `claude --bg` starts stays: with the
+# default (control-group) a oneshot's leftover processes are killed when ExecStart returns.
+KillMode=process
+TimeoutStartSec=30min
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

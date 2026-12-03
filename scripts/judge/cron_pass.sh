@@ -32,6 +32,11 @@
 # so it neither waits on the usage limit nor depends on the pass succeeding; it runs once, not per
 # attempt. Same lock, `requests-*.log`; its exit never changes the pass's. `JUDGE_REQUESTS=0` skips it.
 #
+# (g) Last, the tidy: `park-finish` stops the parked sessions released at 20:00 whose PR has merged
+# (docs/todo/PARK_RELEASE_PLAN.md), then `prune-worktrees --remove` takes every worktree that is merged,
+# clean and no longer in use, theirs and the fix agent's. Plain code, its own log (`tidy-*.log`), never
+# fails the run. `JUDGE_TIDY=0` skips it.
+#
 # `--fix` is the nightly fix window (systemd/nightly-fix.timer): sync, then only `judge-review --auto` on
 # the newest record, starting no session FIX_UNTIL_SEC in, so the last one ends before the morning and the
 # usage window it opened has reset by then (a limit wait never runs past the deadline: `auto_fix.py`).
@@ -69,6 +74,7 @@ AUTO_LOG_FILE="$LOG_DIR/auto-$TS.log"
 DEPS_LOG_FILE="$LOG_DIR/deps-$TS.log"
 GAPS_LOG_FILE="$LOG_DIR/gaps-$TS.log"
 REQUESTS_LOG_FILE="$LOG_DIR/requests-$TS.log"
+TIDY_LOG_FILE="$LOG_DIR/tidy-$TS.log"
 STARTED_S=$(date +%s)
 # The unit's TimeoutStartSec is 12h: 4h left for the last session (the longest seen so far took ~2.5h,
 # most of it waiting on its PR's CI).
@@ -113,6 +119,18 @@ run_unattended() {   # $1 = its off-switch var, $2 = its log file, the rest = th
     return 0
 }
 
+tidy() {   # the night's sessions are done: stop the released ones that merged, then remove merged worktrees
+    local rc=0
+    if [ "${JUDGE_TIDY:-1}" = 0 ]; then
+        log "JUDGE_TIDY=0: tidy skipped"
+        return 0
+    fi
+    (cd "$REPO_ROOT" && pixi run park-finish; pixi run prune-worktrees --remove) \
+        2>&1 | tee -a "$TIDY_LOG_FILE" || rc=${PIPESTATUS[0]}
+    [ "$rc" = 0 ] || log "tidy exited $rc (see $TIDY_LOG_FILE)"
+    return 0
+}
+
 sync_worktree() {   # this checkout to origin/main; the fetch retries because this machine's resolver drops
     # lookups now and then, and if it never succeeds the local origin/main is used. `--detach` first:
     # a pass leaves it on its `judge-run/*` branch, and a reset there would move that branch.
@@ -138,6 +156,7 @@ main() {
             sync_worktree
             log "nightly fix window: no new session after $(date -Is -d "@$((STARTED_S + AUTO_UNTIL_SEC))")"
             CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
+            tidy
             return 0 ;;
         chart)
             sync_worktree
@@ -157,6 +176,7 @@ main() {
                 # the log the consoles' judge --auto line points at (`effectiveness/auto_run.py`)
                 CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
                 run_unattended JUDGE_GAPS_FIX "$GAPS_LOG_FILE" judge-gaps
+                tidy
             fi
             return "$rc"
         fi

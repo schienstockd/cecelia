@@ -416,6 +416,14 @@ request-block      = "python -m cecelia.effectiveness.request_block"
 # docs/requests/YYYY-MM.md, one `requests/<date>` PR at a time, before the weekly pass (cron_pass.sh).
 # `requests -- --dry-run` prints the entries and writes nothing; `--backfill` imports past transcripts.
 requests           = "python -m cecelia.effectiveness.request_ledger"
+# Park and release (docs/todo/PARK_RELEASE_PLAN.md): `! pixi run park ["<message>"]` in a cleared
+# session's window parks it (close the window after); the 20:00 timer (scripts/judge/systemd/
+# park-release.timer) or `pixi run release` resumes every parked session in the background. `park-finish`
+# stops released sessions whose PR merged, so `prune-worktrees --remove` can take their worktrees.
+park               = "python -m cecelia.effectiveness.park park"
+release            = "python -m cecelia.effectiveness.park release"
+park-finish        = "python -m cecelia.effectiveness.park finish"
+parked             = "python -m cecelia.effectiveness.park list"
 
 # The weekly judge (docs/ai-assist/WEEKLY_JUDGE.md): pin origin/main, sweep the reviewer findings
 # nobody fixed, verify the open ones with sandboxed read-only agents, tally which CLAUDE.md rules

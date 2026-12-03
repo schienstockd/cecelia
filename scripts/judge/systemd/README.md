@@ -17,9 +17,9 @@ Then install the units:
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp scripts/judge/systemd/{weekly-judge,weekly-chart,nightly-fix}.{service,timer} ~/.config/systemd/user/
+cp scripts/judge/systemd/{weekly-judge,weekly-chart,nightly-fix,park-release}.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now weekly-judge.timer weekly-chart.timer nightly-fix.timer
+systemctl --user enable --now weekly-judge.timer weekly-chart.timer nightly-fix.timer park-release.timer
 loginctl enable-linger "$USER"   # fire when you're not logged in
 ```
 
@@ -51,6 +51,14 @@ missed Monday (`Persistent=true`), and it skips while a judge pass holds the cro
 past that). It skips a night another cron pass holds the lock (Tuesday's judge pass among them) or a
 hand-started `--auto` is running, and doesn't fire on battery or at boot for a missed night.
 `JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service` drop-in pauses it.
+Both the nightly run and a weekly pass end with a tidy: `pixi run park-finish` stops the released
+sessions whose PR merged, then `pixi run prune-worktrees --remove` takes every merged, clean, unused
+worktree (`tidy-*.log`; `JUDGE_TIDY=0` skips it).
+
+`park-release.timer` resumes every parked Claude Code session in the background at 20:00
+(`pixi run release`, then `prune-worktrees --remove`): park one with `! pixi run park` in its window and
+close the window. It takes no cron lock (it starts sessions and returns in seconds) and does nothing
+when nothing is parked. Design: [`docs/todo/PARK_RELEASE_PLAN.md`](../../../docs/todo/PARK_RELEASE_PLAN.md).
 
 ## Issues are the default
 

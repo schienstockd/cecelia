@@ -1,0 +1,13 @@
+[Unit]
+Description=Park and release — every evening 20:00
+Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/todo/PARK_RELEASE_PLAN.md
+
+[Timer]
+# 20:00: after the working day, and 4h45 before the nightly fix window (00:45, nightly-fix.timer).
+# An evening with nothing parked does nothing.
+OnCalendar=*-*-* 20:00:00
+# Not Persistent: an evening the machine was off is skipped, not released at boot in the owner's day.
+Unit=park-release.service
+
+[Install]
+WantedBy=timers.target

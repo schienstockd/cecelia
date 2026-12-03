@@ -59,7 +59,7 @@ class CronPassTest(unittest.TestCase):
                "STUB_DIR": str(self.tmp), "STATE_DIR": str(self.tmp / "state"),
                "CECELIA_EFFECTIVENESS_LOG": str(self.tmp / "state" / "events.jsonl"),
                "CECELIA_EVAL_CRON_LOG_DIR": str(self.tmp / "cron"), "CECELIA_JUDGE_SLEEP": "fake-sleep",
-               "JUDGE_DEPS_FIX": "0", "JUDGE_GAPS_FIX": "0", "JUDGE_REQUESTS": "0",
+               "JUDGE_DEPS_FIX": "0", "JUDGE_GAPS_FIX": "0", "JUDGE_REQUESTS": "0", "JUDGE_TIDY": "0",
                **env_extra}   # their own tests switch them on
         return subprocess.run(["bash", str(_SCRIPT), mode], env=env, capture_output=True, text=True,
                               encoding="utf-8", timeout=60, check=False)
@@ -195,6 +195,25 @@ class CronPassTest(unittest.TestCase):
 
     def test_no_deps_fix_after_a_failed_pass(self):
         self.assertEqual(self.run_wrapper("1", JUDGE_DEPS_FIX="1").returncode, 1)
+        self.assertEqual(len(self.lines("calls")), 1)
+
+    def test_the_night_ends_by_finishing_released_sessions_then_pruning_worktrees(self):
+        for mode, plan, before in (("--fix", "0,0,0", 1), ("--pinned", "0,0,0,0", 2)):
+            with self.subTest(mode=mode):
+                (self.tmp / "calls").unlink(missing_ok=True)
+                self.assertEqual(self.run_wrapper(plan, mode, JUDGE_TIDY="1").returncode, 0)
+                calls = self.lines("calls")
+                self.assertEqual([c.strip() for c in calls[before:]],
+                                 ["run park-finish", "run prune-worktrees --remove"], calls)
+
+    def test_a_failed_tidy_never_fails_the_run_and_a_failed_finish_still_prunes(self):
+        proc = self.run_wrapper("0,0,1,1", JUDGE_TIDY="1")
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual([c.strip() for c in self.lines("calls")[2:]],
+                         ["run park-finish", "run prune-worktrees --remove"])
+
+    def test_no_tidy_after_a_failed_pass(self):
+        self.run_wrapper("1", JUDGE_TIDY="1")
         self.assertEqual(len(self.lines("calls")), 1)
 
     def test_the_nightly_fix_syncs_then_works_the_fix_bugs_only_with_a_4h_deadline(self):

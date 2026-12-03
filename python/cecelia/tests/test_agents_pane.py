@@ -437,6 +437,13 @@ class PrCiTest(unittest.TestCase):
         state.agents = [rows[1]]
         self.assertEqual(console.agents_block(state, 100, use_colour=False)[2].split()[1], "done")
 
+    def test_sessions_parked_for_the_evening_release_are_named_under_the_rows(self):
+        state = console.DashboardState()
+        state.agents = [AgentRow("b", "busy", "w", "x")]
+        self.assertFalse(any("parked" in line for line in console.agents_block(state, 100, use_colour=False)))
+        state.parked = ["cecelia-47", "cecelia-5d"]
+        self.assertIn("  parked for 20:00: cecelia-47, cecelia-5d", console.agents_block(state, 100, use_colour=False))
+
     def test_idle_waiting_on_running_ci_sorts_after_idle_and_done_but_before_shell(self):
         rows = [AgentRow("a", "idle", "w", "x", pr=1, pr_state="OPEN", ci="running"),
                 AgentRow("s", "shell", "w", "x"),

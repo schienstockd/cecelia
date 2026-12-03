@@ -178,6 +178,24 @@ rewrite what shouldn't be public, and merge. `pixi run requests -- --dry-run` pr
 offer and writes nothing; `JUDGE_REQUESTS=0` in the judge unit skips a week (nothing is lost: the
 records wait). Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 
+### Park a session for the evening
+
+When a session is cleared to finish on its own, type `! pixi run park` in its window (no model turn),
+then close the window. At 20:00 a timer (`scripts/judge/systemd/park-release.timer`) resumes every parked
+session in the background with `claude --bg --resume`, telling it: commit, open the PR, merge when green
+with `gh pr merge --auto`, fix CI and conflicts, stop when merged or when it needs you.
+`! pixi run park "<message>"` tells one session something else; `pixi run release` releases now;
+`pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out.
+
+- **Skipped:** a session whose window is still open (a resume would start a copy).
+- **Morning:** released sessions are background rows in `pixi run agents`, with their PR and CI;
+  `claude attach <id>` opens one that asks something, and `! pixi run park` parks it again.
+- **Tidy:** the nightly fix run ends with `pixi run park-finish` (stops the released sessions whose PR
+  merged) and `pixi run prune-worktrees --remove`, so their worktrees go once they are a day old.
+- **Ledger:** what release sends is not recorded as your ask or approval.
+
+Design: [`todo/PARK_RELEASE_PLAN.md`](todo/PARK_RELEASE_PLAN.md).
+
 ## What to press after you change something
 
 Nothing in the Julia halves is hot-reloaded — Revise is loaded but nothing ever drains its revision

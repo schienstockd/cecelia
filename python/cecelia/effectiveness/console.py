@@ -38,7 +38,7 @@ import typing as _t
 from .agents import AgentRow, PrCache, agent_rows, session_badge
 from .claude_sessions import live_sessions
 from .git_context import recent_prs
-from . import auto_run
+from . import auto_run, park
 from .judge_staleness import JudgeWarning, judge_record_warning, judge_store
 from .log import OUTCOME_DISPLAY_ORDER, default_log_path, is_errored_run, read_events
 from .recital import ADVISORY_MARKERS, TAGGABLE_ADVISORY
@@ -583,6 +583,8 @@ class DashboardState:
         #: Agents-pane rows; None = no pane (no sessions, or liveness can't be checked here).
         self.agents: list[AgentRow] | None = None
         self.agents_note: str | None = None
+        #: Sessions parked and waiting for the 20:00 release (`park.py`), by name.
+        self.parked: list[str] = []
         #: `pixi run agents` only (in `recital-console` the arrows drive the findings pane, whose
         #: rows carry the session badge instead): → shows each session's recap and recital findings with outcomes;
         #: PgUp/PgDn scroll it (`agents_offset`, step `agents_page`).
@@ -606,6 +608,7 @@ def refresh_agents(state: "DashboardState", log_path: pathlib.Path,
     """Re-read live sessions and their branches' recital state into `state.agents`; `prs` is the
     newest-first PR list the PR/CI columns join against."""
     state.auto_run = auto_run_line()
+    state.parked = [r.get("name") or r["session"][:8] for r in park.load() if park.waiting(r)]
     sessions = live_sessions()
     if sessions is None:
         state.agents, state.agents_note = [], "can't list sessions on this OS (needs /proc)"
@@ -787,6 +790,8 @@ def agents_block(state: "DashboardState", width: int, *, use_colour: bool,
         rows.insert(0, _clip(_col(_DIM, title, use_colour=use_colour), width))
     if state.agents_note:
         rows.append(_col(_DIM, f"  {state.agents_note}", use_colour=use_colour))
+    if state.parked:
+        rows.append(_clip(_col(_DIM, f"  parked for 20:00: {', '.join(state.parked)}", use_colour=use_colour), width))
     hint = ("" if not (keys and state.agents) else
             " · ← counts only" if state.agents_expanded else " · → recaps + findings")
     if any(r.judge for r in state.agents or ()):

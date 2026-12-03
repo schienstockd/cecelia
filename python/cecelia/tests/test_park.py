@@ -1,0 +1,192 @@
+"""Tests for `cecelia.effectiveness.park` — `pixi run park` / `release` / `park-finish`.
+
+No test reaches the real `claude` or `gh`: the runner is a fake, and `merged` is patched. The fake's
+`claude agents --json` entry and `claude --bg` output are copied from Claude Code 2.1.335's real output
+(a throwaway session resumed in the background, 2026-12-03).
+
+Design: docs/todo/PARK_RELEASE_PLAN.md. Run with `pixi run test-py`.
+"""
+from __future__ import annotations
+
+import io
+import json
+import pathlib
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from cecelia.effectiveness import park
+
+SID = "ed431782-41f2-4903-b1bf-bcb0e5e08164"
+#: `claude agents --json`, one background entry as 2.1.335 prints it.
+BG = {"pid": 1978916, "id": "ed431782", "cwd": "/home/me/ws", "kind": "background", "startedAt": 1796271647884,
+      "sessionId": SID, "name": "single word reply test", "status": "idle", "state": "done"}
+#: …and an open window.
+WINDOW = {"pid": 17087, "cwd": "/home/me/ws", "kind": "interactive", "startedAt": 1795990990174,
+          "sessionId": SID, "name": "cecelia-47", "status": "busy"}
+#: `claude --bg --resume <id> "<message>"`'s stdout.
+BACKGROUNDED = ("backgrounded · ed431782\n  claude agents             list sessions\n"
+                "  claude attach ed431782    open in this terminal\n")
+
+
+class FakeClaude:
+    def __init__(self, agents: list[dict] | None, resume_out: str = BACKGROUNDED, resume_rc: int = 0):
+        self.agents, self.resume_out, self.resume_rc, self.calls = agents, resume_out, resume_rc, []
+
+    def __call__(self, argv, **kw):
+        self.calls.append((argv[1:], kw.get("cwd")))
+        if argv[1:3] == ["agents", "--json"]:
+            return subprocess.CompletedProcess(argv, 0, "not json" if self.agents is None else json.dumps(self.agents), "")
+        if argv[1] == "--bg":
+            return subprocess.CompletedProcess(argv, self.resume_rc, self.resume_out, "")
+        return subprocess.CompletedProcess(argv, 0, "stopped ed431782\n", "")
+
+    def argv(self) -> list[list[str]]:
+        return [a for a, _ in self.calls if a[:2] != ["agents", "--json"]]
+
+
+class ParkTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+        for p in (mock.patch.object(park, "resolve_claude_bin", return_value="/bin/claude"),
+                  mock.patch.object(park, "merged", return_value=False)):
+            self.patched = p.start()
+            self.addCleanup(p.stop)
+
+    def parked(self, **extra) -> dict:
+        rec = {**park.park_record(SID, cwd="/home/me/ws", worktree="/home/me/ws/wt", branch="fix/x", name="cecelia-47",
+                                  message=park.DEFAULT_MESSAGE, now="2026-12-03T11:00:00+11:00", folder=self.dir), **extra}
+        park.save(rec, self.dir)
+        return rec
+
+    def release(self, fake: FakeClaude) -> tuple[int, str]:
+        out = io.StringIO()
+        rc = park.release(self.dir, run=fake, out=out)
+        return rc, out.getvalue()
+
+    def test_release_resumes_from_the_launch_folder_and_records_the_short_id(self):
+        self.parked()
+        fake = FakeClaude([])
+        self.assertEqual(self.release(fake)[0], 0)
+        self.assertEqual(fake.calls[-1], (["--bg", "--resume", SID, park.DEFAULT_MESSAGE], "/home/me/ws"))
+        rec = park.load(self.dir)[0]
+        self.assertEqual(rec["releases"][0]["id"], "ed431782")
+        self.assertFalse(park.waiting(rec))
+
+    def test_a_released_session_is_not_released_again_until_parked_again(self):
+        self.parked()
+        self.release(FakeClaude([]))
+        fake = FakeClaude([BG])
+        self.release(fake)
+        self.assertEqual(fake.argv(), [])
+        rec = park.load(self.dir)[0]
+        rec2 = park.park_record(SID, cwd="/home/me/ws", worktree="/home/me/ws/wt", branch="fix/x", name="cecelia-47",
+                                message="answer: use the default", now="2099-01-01T00:00:00+11:00", folder=self.dir)
+        self.assertEqual(rec2["releases"], rec["releases"])   # re-parking keeps the ledger's marker
+        park.save(rec2, self.dir)
+        fake = FakeClaude([BG])
+        self.release(fake)
+        # left idle in the background from the first release: stopped first, or the resume would copy it
+        self.assertEqual(fake.argv(), [["stop", "ed431782"], ["--bg", "--resume", SID, "answer: use the default"]])
+        self.assertEqual(len(park.load(self.dir)[0]["releases"]), 2)
+
+    def test_an_open_window_or_a_busy_background_run_is_skipped(self):
+        for live, word in ((WINDOW, "window is still open"), ({**BG, "status": "busy"}, "still working")):
+            with self.subTest(word=word):
+                self.parked()
+                fake = FakeClaude([live])
+                rc, out = self.release(fake)
+                self.assertEqual((rc, fake.argv()), (0, []))
+                self.assertIn(word, out)
+                self.assertTrue(park.waiting(park.load(self.dir)[0]))
+
+    def test_an_unreadable_agent_list_releases_nothing(self):
+        self.parked()
+        fake = FakeClaude(None)
+        self.assertEqual(self.release(fake)[0], 1)
+        self.assertEqual(fake.argv(), [])
+
+    def test_a_failed_resume_stays_parked(self):
+        self.parked()
+        rc, out = self.release(FakeClaude([], resume_out="Workspace not trusted. Run `claude` in /x once", resume_rc=1))
+        self.assertIn("fail", out)
+        self.assertTrue(park.waiting(park.load(self.dir)[0]))
+
+    def test_a_parked_session_merged_by_hand_is_dropped_not_released(self):
+        self.parked()
+        self.patched.return_value = True
+        fake = FakeClaude([])
+        self.release(fake)
+        self.assertEqual(fake.argv(), [])
+        self.assertFalse(park.waiting(park.load(self.dir)[0]))
+        self.assertEqual(park.released_texts(SID, self.dir), set())   # nothing was sent
+
+    def test_an_unparked_session_is_not_released(self):
+        self.parked()
+        self.assertTrue(park.unpark("cecelia-47", self.dir))
+        self.assertFalse(park.unpark("cecelia-47", self.dir))
+        fake = FakeClaude([])
+        self.release(fake)
+        self.assertEqual(fake.argv(), [])
+        self.assertEqual(park.released_texts(SID, self.dir), set())
+        self.assertIn("finished", park.load(self.dir)[0])
+
+    def test_finish_stops_a_merged_idle_session_and_keeps_the_rest(self):
+        self.parked()
+        self.release(FakeClaude([]))
+        out = io.StringIO()
+        for live, merged, stops, kept in (({**BG, "status": "busy"}, True, [], True),
+                                          (BG, False, [], True),
+                                          (WINDOW, True, [], True),
+                                          (BG, True, [["stop", "ed431782"]], False)):
+            with self.subTest(live=live["kind"], status=live["status"], merged=merged):
+                self.patched.return_value = merged
+                fake = FakeClaude([live])
+                park.finish(self.dir, run=fake, out=out)
+                self.assertEqual(fake.argv(), stops)
+                rec = park.load(self.dir)[0]
+                self.assertEqual("finished" not in rec, kept)
+        self.assertEqual(rec["releases"][0]["message"], park.DEFAULT_MESSAGE)   # kept for a later ledger rescan
+        fake = FakeClaude([])
+        park.finish(self.dir, run=fake, out=out)   # finished once is finished
+        self.assertEqual(fake.argv(), [])
+        self.release(fake)
+        self.assertEqual(fake.argv(), [])
+
+    def test_finish_leaves_a_parked_session_that_was_never_released(self):
+        self.parked()
+        self.patched.return_value = True
+        park.finish(self.dir, run=FakeClaude([]), out=io.StringIO())
+        self.assertEqual(len(park.load(self.dir)), 1)
+
+    def test_the_ledger_reads_every_release_text_of_the_session(self):
+        self.parked(releases=[{"message": "go  ahead:\ncommit", "at": "x", "id": "a"}, {"message": "continue", "at": "y", "id": "b"}])
+        self.assertEqual(park.released_texts(SID, self.dir), {"go ahead: commit", "continue"})
+        self.assertEqual(park.released_texts("other", self.dir), set())
+
+    def test_the_checkout_comes_from_where_the_session_works_not_where_pixi_ran(self):
+        repo = self.dir / "ws" / "wt"
+        repo.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "-b", "fix/x", str(repo)], check=True)
+        home = self.dir / "claude"
+        (home / "projects" / "ws").mkdir(parents=True)
+        # a transcript line keeps its `cwd`; the newest last, its shell since reset to the (non-git) root
+        lines = [{"type": "user", "cwd": str(repo), "sessionId": SID},
+                 {"type": "assistant", "cwd": str(self.dir / "ws"), "sessionId": SID}]
+        (home / "projects" / "ws" / f"{SID}.jsonl").write_text(
+            "".join(json.dumps(e, separators=(",", ":")) + "\n" for e in lines), encoding="utf-8")
+        self.assertEqual(pathlib.Path(park.session_checkout(SID, home)).resolve(), repo.resolve())
+        self.assertIsNone(park.session_checkout("0000", home))
+
+    def test_park_outside_a_session_says_how_to_run_it(self):
+        out = io.StringIO()
+        with mock.patch.object(park, "calling_session", return_value=None):
+            self.assertEqual(park.park(None, out=out), 2)
+        self.assertIn("! pixi run park", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
