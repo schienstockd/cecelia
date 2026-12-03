@@ -299,8 +299,12 @@ does NOT clear it — the population's other ids are still the old run's numbers
 warning once its clusters are checked does (`pop/update` `runChecked: true`, a user edit). A population
 with no stamp yet is stamped on its first edit; a population or run from before the stamp is never
 shown stale. Claude's `add-cluster-pops`, `set-cluster-pops` and `delete-own` reach only images whose entry for the run lists
-the anchor image and carries the same `at` (`_same_cluster_run`) — an image re-clustered alone under the
-same name is skipped.
+the anchor image and carries the same `at` (`same_cluster_run`) — an image re-clustered alone under the
+same name is skipped. The cell cards pool the same way (`clustering_features_pooled`): such an image's
+renumbered tracks never join the anchor run's cards — nor do the root image's other segmentations
+re-clustered alone. An `eq` or fun-less (legacy) cluster population given an id list — a tick, a
+regroup — becomes `in`: the engine compares an `eq` value as is (no cluster id equals a list) and holds
+nothing (or everything, `default_all`) for no fun.
 
 **Claude groups a run (`add_cluster_pops`).** `POST /api/gating/pop/add-cluster-pops` takes the whole
 grouping of one run — `groups: [{name, clusters}]`, several clusters per population — and writes each as

@@ -2004,6 +2004,7 @@ function api_gating_pop_set_cluster_pops(body_bytes::Vector{UInt8})
                 p = m.pops[e.path]
                 if e.clusters !== nothing
                     p.filter_values = e.clusters
+                    _ids_claimed_as_in!(p)
                     stamp_cluster_run!(p, ti, vn)        # the whole list re-picked on the run as it is now
                 end
                 e.colour === nothing || (p.colour = e.colour)
@@ -2079,18 +2080,10 @@ function _cluster_run_images(proj::AbstractString, img::CciaImage, vn::AbstractS
     (targets, skipped)
 end
 
-# Does `other` carry the SAME run `run` as `img` — not just one of that name? Its entry must list `img` in
-# `partOf`, and carry the same `at` when both are stamped: an image re-clustered alone under the same suffix
-# has renumbered clusters, so a grouping of `img`'s run would mean other cells there.
-function _same_cluster_run(img::CciaImage, other::CciaImage, vn::AbstractString, pt, run::AbstractString)::Bool
-    fam = Cecelia._cluster_measure_family(pt)
-    p_img, p_oth = cluster_props_path(img, vn, pt), cluster_props_path(other, vn, pt)
-    run in Cecelia._clustfeatures_suffixes(p_oth; family = fam) || return false
-    img.uid in Cecelia._clustfeatures_part_of(Cecelia._clustfeatures_entry(p_oth, run; family = fam), other.uid) ||
-        return false
-    a, b = cluster_run_at(p_img, run; family = fam), cluster_run_at(p_oth, run; family = fam)
-    a === nothing || b === nothing || a == b
-end
+# Does `other` carry the SAME run `run` as `img` on segmentation `vn` — `Cecelia.same_cluster_run`.
+_same_cluster_run(img::CciaImage, other::CciaImage, vn::AbstractString, pt, run::AbstractString)::Bool =
+    Cecelia.same_cluster_run(cluster_props_path(img, vn, pt), img.uid, cluster_props_path(other, vn, pt),
+                             other.uid, run; family = Cecelia._cluster_measure_family(pt))
 _in_same_cluster_run(img::CciaImage, mi, vn::AbstractString, pt, run::AbstractString)::Bool =
     mi isa CciaImage && vn in versioned_keys(mi.label_props) && _same_cluster_run(img, mi, vn, pt, run)
 
@@ -2148,6 +2141,16 @@ end
 # HOLDS — none for one that doesn't claim its values (`neq`/`gt`: Cecelia._claims_values).
 _value_cluster_ids(values) = Set{Int}(filter(!isnothing, map(as_cluster_id, Cecelia._as_value_vec(values))))
 _cluster_ids_of(p) = Cecelia._claims_values(p) ? _value_cluster_ids(p.filter_values) : Set{Int}()
+
+# A cluster population's ids written as a LIST hold those clusters only under `in`: the gating engine
+# compares an `eq` filter's stored value as is, and no cluster id equals a list, so `eq 3` given [3, 5]
+# would silently hold no cells; a fun-less one (legacy, read as `in` by `_claims_values`) holds none or
+# all (`default_all`). Writers of an id list (the manager's tick, set-cluster-pops) call this.
+function _ids_claimed_as_in!(p)
+    (p.filter_fun === nothing || p.filter_fun === FILTER_EQ) && p.filter_values isa AbstractVector &&
+        (p.filter_fun = FILTER_IN)
+    p
+end
 
 # The 409 `cluster_taken` for the ids of `ids` that another population holds (`held`, `cluster_id_owners`)
 # — ids in `had`, the population's own before this write, are not re-checked — or `nothing`. `image` names
@@ -2679,6 +2682,9 @@ function api_gating_pop_update(body_bytes::Vector{UInt8})
             haskey(flt, "fun")         && (fv = get(flt, "fun", nothing);
                                            p.filter_fun = fv === nothing ? nothing : Cecelia.parse_filter_fun(String(fv)))
             haskey(flt, "values")      && (p.filter_values = get(flt, "values", nothing))
+            # the manager's tick sends the ids alone: an `eq` cluster population given a list is `in`
+            (haskey(flt, "values") && !haskey(flt, "fun") && cluster_pop_suffix(p) !== nothing) &&
+                _ids_claimed_as_in!(p)
             haskey(flt, "default_all") && (p.filter_default_all = Bool(get(flt, "default_all", false)))
             # compound filter (Decision 15): replace the AND-ed conditions, mirroring conditions[1] onto
             # the single fields (same contract as add_pop!). `conditions: []`/null clears back to single.
