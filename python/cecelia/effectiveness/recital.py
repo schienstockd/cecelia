@@ -882,8 +882,8 @@ def run_recital(
     - `test_value_check`: the test value section's producer (`test_value.run_test_value_check`), run in
       a thread beside the reviewers. Default: the real one, unless `claude_runner` is injected (a test),
       where it is skipped unless given.
-    - `on_base_timeout`: seconds each on-base test run of the test value check gets (default
-      `test_value.ON_BASE_CAP_S`); past it that language is `not judged`.
+    - `on_base_timeout`: seconds the test value check's whole on-base round gets (default
+      `test_value.ON_BASE_CAP_S`); a language still running, or not reached, when it is spent is `not judged`.
 
     - `diff`: the staged diff string (from `git diff --staged`).
     - `claude_runner`: optional; injected in tests to bypass real subprocess. Signature:

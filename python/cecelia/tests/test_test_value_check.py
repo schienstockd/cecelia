@@ -227,7 +227,7 @@ class OnBaseTimeoutTest(unittest.TestCase):
             t0 = time.monotonic()
             got = tv.default_on_base(root, added, ["scripts/m.py"], lambda p: test, timeout=3)
             self.assertLess(time.monotonic() - t0, 3 + 15)
-            self.assertEqual(got, {"unjudged": {"py": "timed out after 3 s"}})
+            self.assertEqual(got, {"unjudged": {"py": "timed out after 3 s — the on-base round's 3 s budget ran out"}})
             if os.name == "posix":   # Windows: `taskkill /T` walks the tree; the time bound is the check
                 pid = int(pid_file.read_text(encoding="utf-8"))
                 for _ in range(50):   # reparented to init, which reaps it a moment after the kill
@@ -243,6 +243,73 @@ class OnBaseTimeoutTest(unittest.TestCase):
             with mock.patch.object(tv, "python_on_base", lambda *a: True):
                 self.assertEqual(tv.default_on_base(root, added, ["scripts/m.py"], lambda p: test, timeout=3),
                                  {"py": True})
+
+    def test_the_cap_is_the_whole_rounds_budget_not_each_languages(self):
+        # each language had the full cap, so a Python + frontend + Julia round could wait ~3× it
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            _py_checkout(root)
+            path = "python/pkg/tests/test_m.py"
+            added = tv.Added({path: ["pkg.tests.test_m.T.test_x"]}, ["app/test/x.jl"], (path, 1),
+                             ("frontend/src/x.test.ts",))
+            sources = ["scripts/m.py", "frontend/src/x.ts", "app/src/x.jl"]
+            seen = {}
+
+            def py(root, tests, staged, timeout):   # spends most of the round
+                seen["py"] = timeout
+                time.sleep(0.6)
+                return False
+
+            def fe(root, tests, staged, timeout):   # spends the rest
+                seen["fe"] = timeout
+                time.sleep(timeout)
+                raise tv.OnBaseTimeout(timeout)
+
+            def jl(*a):
+                seen["jl"] = a
+                return False
+            with mock.patch.object(tv, "python_on_base", py), mock.patch.object(tv, "frontend_on_base", fe), \
+                    mock.patch.object(tv, "julia_on_base", jl):
+                got = tv.default_on_base(root, added, sources, lambda p: "", timeout=1)
+            self.assertGreater(seen["py"], 0.9)                   # the first run has (about) all of it
+            self.assertLess(seen["fe"], 0.6)                      # the next, only what is left
+            self.assertNotIn("jl", seen)                          # the last, none: not run
+            self.assertFalse(got["py"])
+            self.assertEqual(got["unjudged"]["fe"],
+                             f"timed out after {seen['fe']:.0f} s — the on-base round's 1 s budget ran out")
+            self.assertEqual(got["unjudged"]["jl"], "the on-base round's 1 s budget ran out before it ran")
+            # neither is cached: the next round runs both again
+            with mock.patch.object(tv, "python_on_base", lambda *a: False), \
+                    mock.patch.object(tv, "frontend_on_base", lambda *a: True), \
+                    mock.patch.object(tv, "julia_on_base", lambda *a: True):
+                self.assertEqual(tv.default_on_base(root, added, sources, lambda p: "", timeout=1),
+                                 {"py": False, "fe": True, "jl": True})
+
+    def test_the_browser_vitest_run_gets_only_what_the_node_run_left(self):
+        # each vitest run had the whole `timeout`, so a node + browser change could take 2× it
+        seen = []
+
+        def vitest(cwd, files, config=None, timeout=None):
+            seen.append(timeout)
+            time.sleep(0.6)
+            return False
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "frontend" / "node_modules").mkdir(parents=True)
+
+            def export(root, trees, dest):
+                (dest / "frontend").mkdir(parents=True)
+                (dest / "frontend" / "vitest.browser.config.ts").write_text("", encoding="utf-8")
+            with mock.patch.object(tv, "_export_head", export), mock.patch.object(tv, "_vitest", vitest):
+                self.assertFalse(tv.frontend_on_base(root, ["frontend/src/a.test.ts", "frontend/src/b.browser.test.ts"],
+                                                     lambda p: "", timeout=2))
+                self.assertEqual(seen[0], 2)
+                self.assertLess(seen[1], 1.5)
+                seen.clear()   # nothing left for the browser run: not run, and timed out
+                with self.assertRaises(tv.OnBaseTimeout):
+                    tv.frontend_on_base(root, ["frontend/src/a.test.ts", "frontend/src/b.browser.test.ts"],
+                                        lambda p: "", timeout=0.5)
+                self.assertEqual(len(seen), 1)
 
     def test_the_recital_says_it_timed_out_and_passes_its_cap_on(self):
         seen = {}
