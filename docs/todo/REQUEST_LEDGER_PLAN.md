@@ -1,7 +1,7 @@
 # Request ledger — what the maintainer asked for, recorded with the PR that did it
 
-Status: **P1a built as a dry run** (2026-12-03, branch `feat/request-ledger`, uncommitted); plan on branch
-`requirements-pipeline-archive`. Revised after the maintainer read the P1a sample: capture stays
+Status: **P1a built** (2026-12-03, branch `feat/request-ledger`): the guard captures to the local
+store; nothing is published yet. Revised after the maintainer read the P1a sample: capture stays
 local, and a weekly ledger PR the maintainer reads is the only place an ask is published. A side
 outcome of [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md):
 its banner holds the session-pattern numbers this plan starts from. The brief's own asks (window
@@ -52,8 +52,8 @@ publish gate.
      extends `git_context.merged_pr_heads()` (which already runs `gh pr list --head … --state
      merged`) to return creation time, title and merge time, rather than adding a new `gh` call. That
      needs no transcript, so it works after the 30 days too.
-   - **Every create gets a record**, including one with no new prompt. Its prompt list is empty
-     and its ask key is the session's latest ask, so the generator lists its PR under that ask (1).
+   - **Every create gets a record**, including one with no new prompt. It carries the session's
+     latest ask, key and prompts, so the generator lists its PR under that ask, once (1).
    - **The ask key is the session id plus the ask's first prompt time,** never one per record. A
      failed create and its retry write two records with the same key and branch, and they resolve
      to one PR, so the ask appears once.
@@ -80,8 +80,9 @@ publish gate.
    - Home and `~/` paths, project/set/image uids, session ids, `@name`, `#N` and bare PR numbers
      ("2625 ci is red") go through `defuse`. IP addresses become `<host>`.
    - `defuse`, `leaks` and `known_uids` live in `cecelia.effectiveness.public_text`, which
-     `scripts/judge/issues.py` now imports. `known_uids` takes the dev projects dir as well as the
-     agent-app dir. That dir is read by `configured_projects()`, which moves out of
+     `scripts/judge/issues.py` now imports. The guard checks uids against `local_uids`, the union of
+     `known_uids` over the dev projects dir and the agent-app dir. The judge's issue mirror still
+     checks the agent-app dir only. The dev dir is read by `configured_projects()`, which moves out of
      `scripts/judge/fixture_requests.py` into the package with it, rather than a second reader of
      `custom.toml` `[dirs] projects`. Uids of data only on the lab box are not in
      either and are caught only by pattern, or by the maintainer's read.
@@ -117,7 +118,7 @@ publish gate.
    same read as the rest, and are quick to read.
 7. **Published through a weekly ledger PR the maintainer reads.** `pixi run requests` takes every
    `pending` record whose branch has a merged PR, groups them by ask (1), and appends the entries to
-   `docs/requests/YYYY-MM.md`. Each entry is the ask's time, its prompts, and its PRs (number,
+   `docs/requests/YYYY-MM.md`. Each entry is the ask's time, its scrubbed `block`, and its PRs (number,
    title, merge date). The status, not a date window, decides what is picked, so nothing falls
    between two runs.
    - **The ledger PR's branch is `requests/<date>`,** from one builder and a `REQUESTS_PREFIX`
@@ -155,23 +156,26 @@ publish gate.
 
 ## Phases
 
-- **P1a, dry run (built).** Built:
+- **P1a, capture (built).** Built:
   - the block builder (`cecelia.effectiveness.request_block`, on `claude_sessions`);
   - the shared `public_text` module;
   - the guard writing the block at each `gh pr create`;
   - `pixi run request-block --session <id>` to preview a session.
 
-  21 tests run on transcript excerpts copied from real sessions. Before commit:
-  - move the output from the git dir to the local store (2);
-  - group follow-on PRs under their ask (1);
-  - cut the approval tail (3);
-  - scrub session ids, `~/` paths and bare PR numbers (4).
-
-  Then re-run the sample.
+  The guard writes one record per create to the local store (2), grouped by ask (1), with the
+  approval tail cut (3). The strict scrubber replaces session ids, `~/` paths, IPs and PR numbers
+  in PR context ("2625 ci is red"), and withholds a block with an email or an unknown uid-shaped
+  token (4). Tests are transcript excerpts in the real line structure with made-up text. The
+  re-run sample (11 sessions) gives 32 asks over 99 PRs, none empty and none withheld.
+  Known gaps: a PR number with no PR word next to it ("add it to 1901") passes, and so does a
+  lab-box uid with a single case change and no digit. Both are left to the maintainer's read.
 - **P1b, the ledger PR.** `pixi run requests` and its `cron_pass.sh` step (7, 8). The backfill is a
   one-off import into the store: the same builder over transcripts since 2026-11-03, one `pending`
   record per session branch. The weekly runs then publish it ~60 entries at a time (7). Merged PR
   bodies are never edited. PRs older than the transcripts get no entry.
+  The generator publishes a record's `block` (scrubbed), never its `prompts` (kept unscrubbed
+  for re-scrubbing when the scrubber learns more). Records of one ask can differ in their block,
+  since each capture scrubs with the uids and PR numbers known then, so it takes the newest.
 - **P2, links.** PROVENANCE.md, the README, and `docs/DEV.md` (where the store lives, how to skip a
   week).
 
