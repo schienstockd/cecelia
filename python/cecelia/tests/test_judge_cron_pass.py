@@ -59,7 +59,8 @@ class CronPassTest(unittest.TestCase):
                "STUB_DIR": str(self.tmp), "STATE_DIR": str(self.tmp / "state"),
                "CECELIA_EFFECTIVENESS_LOG": str(self.tmp / "state" / "events.jsonl"),
                "CECELIA_EVAL_CRON_LOG_DIR": str(self.tmp / "cron"), "CECELIA_JUDGE_SLEEP": "fake-sleep",
-               "JUDGE_DEPS_FIX": "0", "JUDGE_GAPS_FIX": "0", **env_extra}   # their own tests switch them on
+               "JUDGE_DEPS_FIX": "0", "JUDGE_GAPS_FIX": "0", "JUDGE_REQUESTS": "0",
+               **env_extra}   # their own tests switch them on
         return subprocess.run(["bash", str(_SCRIPT), mode], env=env, capture_output=True, text=True,
                               encoding="utf-8", timeout=60, check=False)
 
@@ -100,6 +101,24 @@ class CronPassTest(unittest.TestCase):
     def test_another_failure_is_not_retried(self):
         self.assertEqual(self.run_wrapper("1").returncode, 1)
         self.assertEqual(len(self.lines("calls")), 1)
+
+    def test_the_request_ledger_runs_once_before_the_pass_and_never_fails_it(self):
+        for plan, rc, said in (("0,0", 0, None), ("1,0", 0, "requests exited 1"), ("0,75r,0", 0, None), ("0,1", 1, None)):
+            with self.subTest(plan=plan):
+                (self.tmp / "calls").unlink(missing_ok=True)
+                proc = self.run_wrapper(plan, JUDGE_REQUESTS="1", JUDGE_AUTO_FIX="0")
+                self.assertEqual(proc.returncode, rc, proc.stderr)
+                calls = self.lines("calls")
+                self.assertTrue(calls[0].startswith(" run requests --until "), calls)   # first, once
+                self.assertEqual(sum(c.startswith(" run requests") for c in calls), 1, calls)
+                self.assertTrue(all("judge-weekly" in c for c in calls[1:]), calls)
+                if said:
+                    self.assertIn(said, proc.stderr)
+        self.assertTrue(list((self.tmp / "cron").glob("requests-*.log")))
+
+    def test_the_request_ledger_switched_off(self):
+        self.assertEqual(self.run_wrapper("0", JUDGE_AUTO_FIX="0").returncode, 0)
+        self.assertEqual(self.lines("calls"), ["2 run judge-weekly --ref HEAD"])
 
     _RESET = ["checkout --quiet --detach", "reset --quiet --hard origin/main"]
 
