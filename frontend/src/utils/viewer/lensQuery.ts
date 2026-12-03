@@ -18,12 +18,25 @@ export function lensScoreColumn(name: string): string {
   return `spatial.lens.${name.trim().replace(/[^A-Za-z0-9_-]+/g, '_')}`
 }
 
-/** The next free lens name: lens1, lens2, … — free in every segmentation's columns on the image AND among
+/** The next free lens name: lens1, lens2, … — free in every segmentation's columns on the image, on the
+ *  run's other images (`lensRunColumns` — the query writes on each) AND among
  *  the project's lens figures (a column deleted elsewhere can leave its figure), so a new query never
  *  overwrites, or is listed under, another lens. */
 export function nextLensName(obsColumns: readonly string[], figureColumns: readonly string[] = []): string {
   const taken = new Set([...obsColumns, ...figureColumns])
   for (let i = 1; ; i++) if (!taken.has(lensScoreColumn(`lens${i}`))) return `lens${i}`
+}
+
+/** The cell columns on the region run's OTHER images, on the run's segmentation — `clustRegions.lensQuery`
+ *  writes its score column on every image in the run (`lens_run_images`), so `nextLensName` must see their
+ *  columns too, or a query from this image silently overwrites a same-named lens over there. `members`
+ *  gives the run's images (`/api/gating/channels` → `clusterMembers`), `columnsOf` one image's cell
+ *  columns; this image is skipped — the caller already has its columns. */
+export async function lensRunColumns(run: LensRegionRun, imageUid: string,
+                                     members: (run: LensRegionRun) => Promise<readonly string[]>,
+                                     columnsOf: (uid: string, vn: string) => Promise<readonly string[]>): Promise<string[]> {
+  const others = [...new Set(await members(run))].filter(u => u && u !== imageUid)
+  return (await Promise.all(others.map(u => columnsOf(u, run.vn)))).flat()
 }
 
 /** The task params for a pinned lens (level-0 px) on a region run. */

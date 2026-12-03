@@ -46,11 +46,13 @@ export interface FigureLayout {
 }
 
 /** The figure's geometry in mm — the renderer's `_compose`: a title row (one line of text plus a third
- *  of a line above and below), then per row its tiles and a legend band of the same height. */
-export function figureLayout(s: FigureStyle, nCols: number, nRows = 1): FigureLayout {
+ *  of a line above and below), then per row its tiles and a legend band of the same height. `still`
+ *  (the image has one timepoint): no column titles, so no title row — `_columns(still=True)` gives
+ *  empty labels and `_compose` then reserves no head band. */
+export function figureLayout(s: FigureStyle, nCols: number, nRows = 1, still = false): FigureLayout {
   const tile = tileMm(s, nCols), gap = s.gapMm
   const font = s.fontPt * PT_MM, line = font, pad = line / 3
-  const head = line + 2 * pad, band = head
+  const band = line + 2 * pad, head = still ? 0 : band
   const tiles: FigureLayout['tiles'] = [], bands: FigureLayout['bands'] = []
   let y = head
   for (let r = 0; r < nRows; r++) {
@@ -65,7 +67,7 @@ export function figureLayout(s: FigureStyle, nCols: number, nRows = 1): FigureLa
   }
   const widthMm = nCols * tile + (nCols - 1) * gap
   return { widthMm, heightMm: y, tile, gap, head, band, font, scaleFont: s.scaleFontPt * PT_MM, bar: s.barMm,
-           tiles, titles: Array.from({ length: nCols }, (_, c) => ({ x: c * (tile + gap) + tile / 2, y: pad + line * 0.8 })),
+           tiles, titles: Array.from({ length: still ? 0 : nCols }, (_, c) => ({ x: c * (tile + gap) + tile / 2, y: pad + line * 0.8 })),
            bands }
 }
 

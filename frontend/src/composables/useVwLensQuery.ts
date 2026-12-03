@@ -9,14 +9,14 @@ import { useTaskStore } from '../stores/tasks'
 import { useWsStore } from '../stores/ws'
 import { usePushStore } from '../stores/push'
 import { useViewerStore } from '../stores/viewer'
-import { fetchColourByColumns } from '../utils/viewer/colourByColumns'
+import { fetchColourByColumns, fetchRegionRunMembers } from '../utils/viewer/colourByColumns'
 import { niceFigureBarUm, type FigureSpec } from '../utils/figureSpec'
 import type { MovieEntry } from '../utils/movies'
 import { getJson, postJson, tryApi } from '../utils/api'
 import type { BatchMovieCfg } from '../utils/batchMovie'
 import {
-  LENS_QUERY_FUN, figureLensBody, lensFigureSpec, lensFiguresFor, lensOpenPending, lensQueryParams, lensScoreColumn,
-  nextLensName, regionRunsIn, type LensFigureRow, type LensLook, type LensRegionRun,
+  LENS_QUERY_FUN, figureLensBody, lensFigureSpec, lensFiguresFor, lensOpenPending, lensQueryParams, lensRunColumns,
+  lensScoreColumn, nextLensName, regionRunsIn, type LensFigureRow, type LensLook, type LensRegionRun,
 } from '../utils/viewer/lensQuery'
 
 export interface VwLensQueryDeps {
@@ -110,6 +110,11 @@ export function useVwLensQuery(d: VwLensQueryDeps) {
     await Promise.all([refreshLensFigures(), refreshColumns()]); columnsTick.value++
   }
 
+  /** The run's images (its `partOf`) — the query scores, and writes, all of them. */
+  const runMembers = (r: LensRegionRun) => fetchRegionRunMembers(d.projectUid, d.imageUid, r.vn, r.suffix)
+  const cellColumnsOf = async (uid: string, vn: string) =>
+    (await fetchColourByColumns(d.projectUid, uid, vn)).cells
+
   async function find() {
     const lens = d.pinned(), r = run.value
     if (!lens || !r || busy.value) return
@@ -117,8 +122,13 @@ export function useVwLensQuery(d: VwLensQueryDeps) {
     // what is on screen NOW, at the click — the figure and the look are of this, not of the scores after
     const atClick = { lens: { ...lens }, t: d.frame(), look: d.look(), base: d.figureBase(), movieLook: d.movieLook() }
     // named against what is there now — another window may have run a query, or a column was deleted
-    try { await Promise.all([refreshColumns(), refreshLensFigures()]) } catch { /* name from what was read */ }
-    const name = nextLensName(Object.values(columns.value).flat(), figureColumns)
+    // — on every image of the run, since the query writes its column on each of them
+    let runCols: string[] = []
+    try {
+      [runCols] = await Promise.all([lensRunColumns(r, d.imageUid, runMembers, cellColumnsOf).catch(() => []),
+                                     refreshColumns(), refreshLensFigures()])
+    } catch { /* name from what was read */ }
+    const name = nextLensName([...Object.values(columns.value).flat(), ...runCols], figureColumns)
     const params = lensQueryParams(r, atClick.lens, atClick.t, name)
     const t = tasks.add({ module: 'spatialAnalysis', label: 'Find regions like the lens', imageUid: d.imageUid,
                           imageName: d.imageName(), imageUids: [d.imageUid], status: 'queued', taskName: 'lensQuery',
