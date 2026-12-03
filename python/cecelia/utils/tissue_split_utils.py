@@ -8,7 +8,7 @@ The detection runs on a low-resolution pyramid level (~10 µm/px): tissue outlin
 across, so full resolution would only cost time. Steps:
 
 1. **Tissue signal** (fluorescence): every picked channel measured above its own glass level,
-   scaled to its 99.5th percentile, then averaged — a tissue
+   scaled to its tissue's typical level (dust cannot set it), then averaged — a tissue
    that is dim in DAPI but bright in another marker still counts; a channel with no contrast is left
    out. Z is max-projected.
 2. **Foreground**: smoothed, thresholded at a fraction of Otsu, gaps closed, holes filled, specks
@@ -90,7 +90,7 @@ def detection_level(level_shapes_yx, px_um, target_um=DETECT_TARGET_UM):
 
 #: Width of the slide-edge frame the glass level is read from (fraction of the shorter side).
 GLASS_FRAME_FRAC = 0.02
-#: A channel whose contrast against the glass (99.5th percentile) is under this many noise SDs of the
+#: A channel whose contrast against the glass (its tissue level, `_tissue_level`) is under this many noise SDs of the
 #: glass carries no tissue — a blank cycle, a camera offset — and is left out.
 MIN_CONTRAST_SD = 8.0
 
@@ -103,15 +103,38 @@ def _glass_frame(shape):
     return f
 
 
+#: Pixels above a channel's cut that, grown by one pixel, join into a region smaller than this are
+#: dust, not tissue (detection-level pixels: `SPECK_MM2` at the 10 µm target).
+DUST_MAX_PX = int(round(SPECK_MM2 / (DETECT_TARGET_UM / 1000.0) ** 2))
+_GROW = np.ones((3, 3), bool)
+
+
+def _tissue_level(c, scanned, cut):
+    """A channel's typical tissue level: the median of its pixels above `cut` that belong to a region
+    of at least `DUST_MAX_PX` once grown by one pixel — a section, solid or speckled (its bright pixels
+    are a pixel or two apart), not dust (isolated specks and small clumps). How much of the slide is
+    tissue does not matter, nor how much is dust. No such region (no tissue, or all of it tiny): the
+    99.5th percentile of the scanned pixels."""
+    from scipy import ndimage as ndi
+    above = (c > cut) & scanned
+    lab, n = ndi.label(ndi.binary_dilation(above, _GROW))
+    if n:
+        tissue = above & (np.bincount(lab.ravel()) >= DUST_MAX_PX)[lab]   # above is never label 0
+        if tissue.any():
+            return float(np.median(c[tissue]))
+    return float(np.percentile(c[scanned], 99.5))
+
+
 def tissue_signal(planes):
     """`planes` [C, Y, X] → one [Y, X] float map, 0 on glass, towards 1 on tissue. Fluorescence:
     tissue is brighter than the glass.
 
     Each channel is measured above its own glass level — the median of the slide-edge frame's pixels
     below the channel's Otsu cut, so a section that runs along the edge cannot pass for glass —
-    scaled to its 99.5th percentile, clipped to 1, and averaged over the channels. A channel whose
-    contrast is under `MIN_CONTRAST_SD` noise SDs of the edge is left out, so a blank or offset channel
-    cannot lift the glass into the foreground (when every channel is, all are used). Pixels the
+    scaled to its tissue's typical level (`_tissue_level`: dust cannot set it, however much of the
+    slide it covers), clipped to 1, and averaged over the channels. A channel whose contrast is under
+    `MIN_CONTRAST_SD` noise SDs of the edge is left out, so a blank or offset channel cannot lift the
+    glass into the foreground (when every channel is, all are used). Pixels the
     scanner skipped (exact zero in every channel, while most of the slide edge is not) are 0."""
     planes = np.asarray(planes, dtype=np.float32)
     out = np.zeros(planes.shape[1:], dtype=np.float32)
@@ -130,15 +153,20 @@ def tissue_signal(planes):
         rim, vals = c[frame], c[scanned]
         # the edge's glass: its pixels below the channel's own Otsu cut, so a section running along the
         # edge is not taken for glass
-        # Otsu on values clipped at the 99th percentile: bright specks (dust, precipitate) cannot drag
-        # the cut above the tissue
-        v = np.minimum(vals, np.percentile(vals, 99))
-        cut = float(threshold_otsu(v)) if float(v.max()) > float(v.min()) else float(v.max())
+        # Otsu on log values: bright specks (dust, precipitate) cannot drag the cut above the tissue —
+        # on a linear scale a few percent of dust 20× brighter than the tissue is the class Otsu splits
+        # off; on a log scale the tissue is. Not clipped first: a clip at a high percentile is the
+        # glass on a slide whose tissue covers less than the clipped share
+        # pixels AT the channel's floor were clipped there (a background-subtracted channel's glass)
+        # and say nothing about where glass ends: on a log scale they are a class of their own
+        lo = float(vals.min())
+        off = vals[vals > lo] - lo
+        cut = lo + (float(np.expm1(threshold_otsu(np.log1p(off)))) if off.size else 0.0)
         glass = rim[rim <= cut]
         glass = glass if glass.size else rim
         bg = float(np.median(glass))
         sd = 1.4826 * float(np.median(np.abs(glass - bg)))
-        hi = float(np.percentile(vals, 99.5)) - bg
+        hi = _tissue_level(c, scanned, cut) - bg
         if hi <= 0:
             continue
         (flat if hi < MIN_CONTRAST_SD * sd else scaled).append(np.clip((c - bg) / hi, 0, 1))

@@ -4,6 +4,7 @@ Synthetic slides at 10 µm/px, each built so the expected tissue count follows f
 test, not from running the code: interlaced sections, a thin neck vs a dent, crumbs of a torn section,
 dust, reading order, and the masks never overlapping."""
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -110,6 +111,41 @@ class TestSplitTissueLabels(unittest.TestCase):
         self.assertFalse(lab.any())
         self.assertEqual(lab.dtype, np.uint16)                     # same type as a slide with tissue
 
+    def test_nothing_left_after_dust_or_the_size_floor_is_uint16(self):
+        # dust only: with the speck size at 0.05 mm², the 0.0004 mm² speck's smoothed blob (~0.015 mm²)
+        # is dust — nothing survives the speck removal
+        img = np.zeros((100, 100))
+        img[50:52, 50:52] = 1
+        with mock.patch.object(T, 'SPECK_MM2', 0.05):
+            lab, areas = _split(img)
+        self.assertEqual(areas, {})
+        self.assertEqual(lab.dtype, np.uint16)
+        # a 0.04 mm² piece is not dust, but under a 0.1 mm² floor: nothing kept
+        img = np.zeros((100, 100))
+        img[40:60, 40:60] = 1
+        lab, areas = _split(img, minAreaMm2=0.1)
+        self.assertEqual(areas, {})
+        self.assertEqual(lab.dtype, np.uint16)
+
+    def test_gap_closing_bridges_a_crack_under_100_um(self):
+        # module docstring: the smoothing and gap closing bridge gaps under ~100 µm. A 100 µm crack
+        # 800 µm into a 1.2 × 2.2 mm section is inside its outline; a 200 µm one is not
+        for width_px, inside in ((10, True), (20, False)):
+            img = np.zeros((200, 300))
+            img[40:160, 40:260] = 1
+            img[40:120, 146:146 + width_px] = 0
+            lab, _ = _split(img, marginUm=0)
+            self.assertEqual(bool(lab[80, 146 + width_px // 2]), inside, msg=f"{width_px} px")
+
+    def test_section_running_off_the_edge_reaches_the_edge(self):
+        # past the image border is unknown, not glass: a section filling the left 1.5 mm from top to
+        # bottom is tissue up to the border, not shaved by the gap closing
+        img = np.zeros((200, 300))
+        img[:, :150] = 1
+        lab, areas = _split(img, marginUm=0)
+        self.assertEqual(len(areas), 1)
+        self.assertTrue((lab[:, :140] == 1).all())
+
     def test_margin_grows_the_mask_but_not_into_a_neighbour(self):
         img = np.zeros((200, 320))
         img[50:150, 20:140] = 1
@@ -131,6 +167,17 @@ class TestGeometry(unittest.TestCase):
         self.assertEqual(T.detection_level(shapes, 3.0, target_um=10), 2)
         # the ratio is read from the shapes, even for a 1-row level: 20 rows → 1 row is 20 µm at 1 µm
         self.assertEqual(T.detection_level([(20, 20), (1, 1), (1, 1)], 1.0, target_um=15), 1)
+
+    def test_detection_level_reads_the_pixel_size_from_y(self):
+        # a non-square slide: level k's pixel is px × (full Y / level-k Y). 1000 × 4000 rows × cols at
+        # 4 µm: levels at 4, 8, 16, 32 µm → level 2 is the first at least 10 µm
+        shapes = [(1000, 4000), (500, 2000), (250, 1000), (125, 500)]
+        self.assertEqual(T.detection_level(shapes, 4.0, target_um=10), 2)
+
+    def test_detection_level_exactly_at_the_target(self):
+        # "at least the target": a level whose pixel is exactly 10 µm is the one picked
+        shapes = [(8000, 8000), (4000, 4000), (2000, 2000), (1000, 1000)]
+        self.assertEqual(T.detection_level(shapes, 2.5, target_um=10), 2)   # 2.5, 5, 10, 20 µm
 
     def test_labels_block_maps_full_resolution_to_detection_pixels(self):
         lab = np.array([[1, 2], [3, 4]], np.uint16)
@@ -154,6 +201,58 @@ class TestGeometry(unittest.TestCase):
         self.assertEqual(t.area_mm2, 0.5)                          # the area passed in for label 1
         self.assertEqual(t.centroid, (3 * 4.0, 4.5 * 4.0))         # rows 2–4, cols 3–6, × 4 px
 
+    def test_tissue_too_small_for_an_interior_is_its_outline(self):
+        # `_tissue_areas` docstring: a tissue too small to have an interior is its outline — the
+        # outline's pixel count, whatever its signal
+        own = np.zeros((20, 20), np.int32)
+        own[5:8, 5:8] = 1
+        signal = np.where(own > 0, 0.5, 0.0)
+        self.assertEqual(T._tissue_areas(own, signal, inset_px=5)[1], 9)
+
+    def _dusty_plane(self):
+        """80 × 80 glass at 0 with 300 isolated dust pixels at 1000, 4 px apart (grown by a pixel, each
+        is a 9-px region), all below row 20."""
+        c = np.zeros((80, 80))
+        c[20:80:4, 2:80:4] = 1000.0
+        return c
+
+    def test_tissue_level_is_the_section_not_the_dust(self):
+        # `_tissue_level` docstring: the median of the above-cut pixels in regions of at least
+        # DUST_MAX_PX (100) once grown by a pixel. A solid 8 × 8 section grows to 10 × 10 = 100 px:
+        # tissue, at 10, though the dust outnumbers it
+        self.assertEqual(T.DUST_MAX_PX, 100)
+        scanned = np.ones((80, 80), bool)
+        c = self._dusty_plane()
+        c[2:10, 2:10] = 10.0
+        self.assertEqual(T._tissue_level(c, scanned, 5.0), 10.0)
+        # speckled: every other pixel of a 20 × 20 patch (200 px) — one region once grown
+        c = self._dusty_plane()
+        c[0:20:2, 30:50] = 10.0
+        c[1:20:2, 31:50:2] = 10.0
+        c[0:20:2, 31:50:2] = 0.0
+        self.assertEqual(T._tissue_level(c, scanned, 5.0), 10.0)
+
+    def test_tissue_level_counts_only_pixels_above_the_cut(self):
+        # a 20 × 20 region AT the cut (10) is not above it; the 8 × 8 one at 20 is the tissue
+        c = np.zeros((80, 80))
+        c[2:22, 2:22] = 10.0
+        c[40:48, 40:48] = 20.0
+        self.assertEqual(T._tissue_level(c, np.ones((80, 80), bool), 10.0), 20.0)
+
+    def test_tissue_level_without_a_section_is_the_995th_percentile(self):
+        # a 7 × 7 section grows to 81 px, under DUST_MAX_PX: no tissue region → the 99.5th percentile
+        # of the scanned pixels, here the dust (300 of 6400 pixels)
+        scanned = np.ones((80, 80), bool)
+        c = self._dusty_plane()
+        c[2:9, 2:9] = 10.0
+        self.assertEqual(T._tissue_level(c, scanned, 5.0), 1000.0)
+        # only the scanned pixels count: with the dust unscanned the percentile is the glass
+        self.assertEqual(T._tissue_level(c, c < 100, 5.0), 10.0)
+
+    def test_a_flat_channel_has_no_signal(self):
+        # one value everywhere: no contrast against the glass, so nothing is tissue
+        self.assertFalse(T.tissue_signal(np.full((1, 40, 40), 7.0)).any())
+
     def test_tissue_signal_ignores_blank_channels(self):
         planes = np.ones((3, 40, 40))                              # glass at 1 in every channel
         planes[0, 10:20, 10:20] = 100
@@ -162,6 +261,37 @@ class TestGeometry(unittest.TestCase):
         self.assertAlmostEqual(float(sig[15, 15]), 0.5)            # 1 of the 2 channels with contrast
         self.assertAlmostEqual(float(sig[27, 27]), 0.5)
         self.assertEqual(float(sig[0, 0]), 0.0)                    # glass
+
+
+class TestAgglomerate(unittest.TestCase):
+    """`_agglomerate` on hand-built pieces: `dist` is a hand-set map, the saddles and peaks follow
+    from its docstring (saddle = highest value on the shared border; peak = a piece's largest)."""
+
+    LAB = np.array([[1, 1, 2, 2],
+                    [3, 3, 3, 3],
+                    [3, 3, 3, 3]])
+    # 1|2 border: min(9, 9) = 9. 1|3: max(min(10, 6), min(9, 6)) = 6. 2|3: max(min(9, 1), min(10, 1))
+    # = 1. Every peak is 10.
+    DIST = np.array([[10., 9., 9., 10.],
+                     [6., 6., 1., 1.],
+                     [10., 10., 10., 10.]])
+
+    def test_merged_pieces_meet_a_neighbour_at_their_widest_neck(self):
+        # neck ratio 0.5: 1+2 join first (9/10). Their shared border with 3 is the union of 1|3 and
+        # 2|3, whose highest value is 6 → 6/10 ≥ 0.5, so 3 joins too: one tissue
+        out = T._agglomerate(self.LAB, self.DIST, 0.5, 0)
+        self.assertEqual(len(np.unique(out)), 1)
+
+    def test_the_neck_test_is_scale_free(self):
+        # the ratio saddle / peak does not change when every distance is scaled
+        for scale in (0.1, 1.0, 10.0):
+            out = T._agglomerate(self.LAB, self.DIST * scale, 0.5, 0)
+            self.assertEqual(len(np.unique(out)), 1, msg=f"scale {scale}")
+        # 2 alone against 3 (the right half of the pieces above): neck 1 / peak 10 = 0.1 < 0.5, at
+        # any scale
+        for scale in (0.1, 1.0):
+            out = T._agglomerate(self.LAB[:, 2:], self.DIST[:, 2:] * scale, 0.5, 0)
+            self.assertEqual(len(np.unique(out)), 2, msg=f"scale {scale}")
 
 
 if __name__ == '__main__':
