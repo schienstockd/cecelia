@@ -163,9 +163,8 @@ refused.
   names no set (it then moves from a missing set to a real one). When both name real, different sets
   (a `default` set that is not gating's first) any pin moves one, so `run_write_check` reports the
   images as `defaultUnclear` and GUI mode refuses the run before launch; the measure step refuses it
-  too, for a run that skips the check. Both refusals say only "leave those images out": the user has
-  no non-destructive way to set the default yet (a measure of their own rebuilds a table or moves the
-  images), and that lever is part of the unbuilt accept step. The trigger is any AI `_via`, so every run through
+  too, for a run that skips the check. The GUI refusal says to leave those images out or have the
+  user star their default first: the accept step below is also the non-destructive way to set it. The trigger is any AI `_via`, so every run through
   `cecelia-autonomous` gets it (its client marks calls `via: claude`): the overnight app tier (P4b) and
   `pixi run chat`, not the synthetic tier, whose REPL `run_task` passes no caller. This builds the
   measure half of `AGENT_OVERNIGHT_PLAN.md`'s L1 proposal under a different trigger than its prefix;
@@ -184,9 +183,13 @@ stays refused (no prefix in GUI mode).
 Limits: a namespace not on the image (regions, clusters, models, …) is "replaced" only if the run log
 (or its archive) records the run that made it; an output from before the run log is not seen. Built
 for measure runs only (2026-12-03): the image-version writers (`versioned_filepath_write!`,
-`composite.jl`) still move `_active`, so image versions stay refused. Not built: the user's accept step
-for Claude's set (`promote_value_name!` in `AGENT_OVERNIGHT_PLAN.md`); until then the user picks it in
-a value-name picker. Tests: `app/test/suite/agent_keeps_default.jl`, `mcp/tests/test_autonomous.py`.
+`composite.jl`) still move `_active`, so image versions stay refused. The user's accept step for
+Claude's set is built for label sets (2026-12-04): the star on a label-set row of the Image metadata
+dialog → `POST /api/images/labels/active` → `set_active_label_set!` (`model/image.jl`), which sets
+`label_props._active` — the label-set half of `promote_value_name!` in `AGENT_OVERNIGHT_PLAN.md`. On an image whose readers
+disagree (`defaultUnclear`) the dialog shows no set as default, so either can be starred if it has a
+mask (the dialog lists sets from `labels`). Not covered: `labels._active`, a set with no table, a
+table-only set (no row to star), and image versions — the rollback half of that plan stays unbuilt. Tests: `app/test/suite/agent_keeps_default.jl`, `mcp/tests/test_autonomous.py`.
 
 The chain pre-flight's own replace warning now calls `run_replaces` too, on each node's resolved params
 (follow-up PR), so the user's chain runs see a taken regions / clusters / HMM name as well, spelled out

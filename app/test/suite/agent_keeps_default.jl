@@ -85,3 +85,46 @@ end
         @test !haskey(track("cl"), "aiMade")
     end
 end
+
+@testset "set_active_label_set!: the user accepts Claude's set as the default" begin
+    mktempdir() do dir
+        img, paths = _label_import_project(dir)
+        imp(out; extra...) = Cecelia._run_task(Cecelia._task_from_fun_name("segment.importLabelsMeasure"), img,
+            Dict{String,Any}("labelsPath" => paths.basePath, "outputValueName" => out,
+                             (String(k) => v for (k, v) in extra)...);
+            on_log = _ -> nothing)
+        @test imp("mine") !== nothing
+        @test imp("claudes"; _via = "claude") !== nothing
+        @test label_props_active_name(Cecelia.loaded_label_props(img)) == "mine"
+        img.label_props = Cecelia.loaded_label_props(img)            # what the loader would hand the route
+        @test set_active_label_set!(img, "claudes") == "claudes"
+        # on disk, and as the loader and both readers of "the active set" see it
+        @test read_ccid_raw(state_file(img))["label_props"][VERSIONED_ACTIVE_KEY] == "claudes"
+        reloaded = Cecelia.loaded_label_props(img)
+        @test label_props_active_name(reloaded) == "claudes"
+        @test versioned_active(reloaded) == "claudes"
+        @test haskey(reloaded, "mine")                                # nothing else moved
+        @test img.label_props[VERSIONED_ACTIVE_KEY] == "claudes"      # the caller's object follows
+        # only a set with a measurement table can be the default
+        @test_throws ErrorException set_active_label_set!(img, "nope")
+        @test_throws ErrorException set_active_label_set!(img, "claudes__tracks")
+        @test read_ccid_raw(state_file(img))["label_props"][VERSIONED_ACTIVE_KEY] == "claudes"
+    end
+end
+
+@testset "set_active_label_set!: a companion table is never the default" begin
+    mktempdir() do dir
+        img, paths = _label_import_project(dir)
+        @test Cecelia._run_task(Cecelia._task_from_fun_name("segment.importLabelsMeasure"), img,
+            Dict{String,Any}("labelsPath" => paths.basePath, "outputValueName" => "mine"); on_log = _ -> nothing) !== nothing
+        # a `__tracks` table registered beside the set (what tracking writes): present, but reserved
+        commit_state!(img) do raw
+            raw["label_props"] = Dict{String,Any}(String(k) => v for (k, v) in raw["label_props"])
+            raw["label_props"]["mine__tracks"] = "mine__tracks.h5ad"
+        end
+        img.label_props = Cecelia.loaded_label_props(img)
+        @test haskey(img.label_props, "mine__tracks")
+        @test_throws ErrorException set_active_label_set!(img, "mine__tracks")
+        @test read_ccid_raw(state_file(img))["label_props"][VERSIONED_ACTIVE_KEY] == "mine"
+    end
+end

@@ -275,6 +275,9 @@ function _image_payload(img::CciaImage)
         # to register. Without this the client could not tell such a set exists at all — it had no
         # viewer row, so no tracks toggle, while gating and the observer listed it happily.
         labelPropsNames = [v for v in versioned_keys(img.label_props) if !is_reserved_value_name(v)],
+        # The label set the image opens on (gating, viewer, `value_name` fallbacks); "" when no `_active`
+        # is recorded and those readers disagree (`label_props_active_pin`), so the user can star either.
+        activeLabelSet  = first(label_props_active_pin(img.label_props)),
         # Skeleton labels written by segment.branching — kept separate from `labels` on purpose
         # so the generic labels picker (measure / segment / tracking) never lists them
         # (BRANCHING_PLAN Decision 6). The Viewer surfaces them as a separate toggle.

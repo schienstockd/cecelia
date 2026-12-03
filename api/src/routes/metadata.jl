@@ -233,6 +233,32 @@ function api_images_rename_labels(body_bytes::Vector{UInt8})
     200, JSON3.write((; ok=true, image=_image_payload(fresh)))
 end
 
+# POST /api/images/labels/active { projectUid, imageUid, valueName } → { ok, image }
+# Make one label set the image's default (`set_active_label_set!`): the accept step for a set Claude
+# added beside the user's. Symmetric with `api_images_rename_labels`.
+function api_images_set_active_labels(body_bytes::Vector{UInt8})
+    body = _parse_body(body_bytes)
+    body isa Tuple && return body
+    project_uid = _wstr(body, :projectUid)
+    image_uid   = _wstr(body, :imageUid)
+    value_name  = _wstr(body, :valueName)
+    isempty(project_uid) && return 400, JSON3.write((; error="projectUid required"))
+    isempty(image_uid)   && return 400, JSON3.write((; error="imageUid required"))
+    isempty(value_name)  && return 400, JSON3.write((; error="valueName required"))
+    isdir(joinpath(projects_dir(), project_uid)) || return 404, JSON3.write((; error="Project not found"))
+    img = init_object(project_uid, image_uid)
+    img isa CciaImage || return 404, JSON3.write((; error="Image not found"))
+    try
+        set_active_label_set!(img, value_name)
+    catch e
+        return 400, JSON3.write((; error=sprint(showerror, e)))
+    end
+    fresh = init_object(project_uid, image_uid)
+    fresh isa CciaImage || return 200, JSON3.write((; ok=true))
+    @info "Default label set" value_name image=image_uid project=project_uid
+    200, JSON3.write((; ok=true, image=_image_payload(fresh)))
+end
+
 function api_images_channelnames(body_bytes::Vector{UInt8})
     proj_dir, data, err = _parse_meta_request(body_bytes)
     isnothing(proj_dir) && return 400, JSON3.write((; error=err))

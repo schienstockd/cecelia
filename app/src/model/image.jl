@@ -1278,6 +1278,28 @@ _load_spaths(d::AbstractDict, key::AbstractString) = Dict{String,Union{String,Di
 # `label_props` of `img` as the loader builds it, read fresh from its state file.
 loaded_label_props(img) = _load_spaths(read_state_json(state_file(img); as = Dict{String,Any}), "label_props")
 
+"""
+    set_active_label_set!(img, value_name) -> String
+
+Make `value_name` the label set the image opens on: gating, the viewer and every `value_name`
+fallback (`label_props._active`). The user's accept step for a set Claude added beside theirs, which
+never moves it itself (`run_by_ai`). Errors unless `value_name` has a measurement table on this image.
+"""
+function set_active_label_set!(img::CciaImage, value_name::AbstractString)::String
+    vn = String(value_name)
+    (is_reserved_value_name(vn) || !haskey(img.label_props, vn)) &&
+        error("No measured label set '$(vn)' on this image")
+    commit_state!(img) do raw
+        lp = get(raw, "label_props", nothing)
+        lp isa AbstractDict && haskey(lp, vn) ||
+            error("No measured label set '$(vn)' on this image")
+        raw["label_props"] = Dict{String,Any}(String(k) => v for (k, v) in lp)
+        raw["label_props"][VERSIONED_ACTIVE_KEY] = vn
+    end
+    img.label_props[VERSIONED_ACTIVE_KEY] = vn
+    vn
+end
+
 function _load_image(dir::String)::CciaImage
     d = read_state_json(state_file(dir); as = Dict{String,Any})
     _drop_dead_task_dirs(dir)

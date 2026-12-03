@@ -223,7 +223,10 @@ writes into the project (a label set, a measure column, a population) is a custo
 (create_notebook). A loose script in the terminal is exploration, never a result. Read images and cell \
 tables through Cecelia's readers (python/cecelia/utils: zarr_utils, label_props_utils), so pixel sizes \
 and channel names stay right. Tell the user which steps used Cecelia's tools and which did not, and \
-why; when Cecelia has its own version of the step, run it too under a free name so they can compare.
+why; when Cecelia has its own version of the step, run it too under a free name so they can compare. \
+A dropped-in module's run records its code (a hash, and a copy in the project's moduleCode/). Your \
+label sets land beside the user's and never become the default: the user stars one in the Image \
+metadata dialog to use it.
 
 WHEN CECELIA IS THE PROBLEM — a tool or task fails in a way that looks like Cecelia's fault, a \
 result cannot be right, or the only way on is to edit Cecelia's files: call report_issue instead. \
