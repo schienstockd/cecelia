@@ -379,9 +379,14 @@ def _project_dirs(repo_dir: str, home: pathlib.Path | None = None) -> list[pathl
     """Claude Code's transcript dirs for sessions started in or beside this repo's checkouts (their
     names are the start dir with every non-alphanumeric character as `-`)."""
     root = main_checkout(repo_dir) or pathlib.Path(repo_dir)
-    stem = re.sub(r"[^A-Za-z0-9]", "-", str(root.parent))
     projects = (home or claude_home()) / "projects"
-    return sorted(d for d in projects.glob(f"{stem}*") if d.is_dir()) if projects.is_dir() else []
+    if not projects.is_dir():
+        return []
+    # the start dir as the session saw it, which may be a symlinked form of the resolved checkout
+    # (macOS's /var → /private/var): look under every spelling
+    parents = {root.parent, root.parent.resolve(), pathlib.Path(repo_dir).parent, pathlib.Path(repo_dir).resolve().parent}
+    stems = {re.sub(r"[^A-Za-z0-9]", "-", str(p)) for p in parents}
+    return sorted({d for stem in stems for d in projects.glob(f"{stem}*") if d.is_dir()})
 
 
 def backfill_records(transcript: pathlib.Path, repo: str, uids: _t.Collection[str],
