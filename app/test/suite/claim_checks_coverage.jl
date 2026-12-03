@@ -149,3 +149,24 @@ _cc_drift(maxlag) = Dict{String,Any}("valueName" => "default", "driftChannel" =>
     # one population: nothing to compare
     @test haskey(claim_checks(ClaimScope(_cc_set(_cc_clean()), ["B/qc"], "live.track.speed"))["skipped"], "S1.dims")
 end
+
+# A Z step left in its own unit (one the import couldn't convert) beside images whose Z is in the shared
+# unit: the numbers are in different units, so the claim names the unit difference. Clean twin: no
+# image has its own unit → no per-axis unit variable at all.
+@testset "claim checks: a per-axis Z unit is compared across images" begin
+    imgs = _cc_clean()
+    for img in imgs; img.meta["PhysicalSizeZ"] = 2.0; end
+    rows = claim_record_table(ClaimScope(_cc_set(imgs), ["B/qc"], "live.track.speed"))
+    @test !any(r -> haskey(r["vars"], "meta.PhysicalSizeZUnit"), rows)
+    @test isempty(filter(f -> f["detail"]["evidence"]["variable"] == "meta.PhysicalSizeZUnit",
+                         _cc_find(_cc_run(imgs), "claim.differs_across_images")))
+
+    imgs[3].meta["PhysicalSizeZUnit"] = "parsec"
+    rows = claim_record_table(ClaimScope(_cc_set(imgs), ["B/qc"], "live.track.speed"))
+    @test Dict(r["image"] => r["vars"]["meta.PhysicalSizeZUnit"] for r in rows) ==
+          Dict(u => (u == "c" ? "parsec" : "µm") for u in ("a", "b", "c", "d", "e", "f", "g"))
+    f = filter(f -> f["detail"]["evidence"]["variable"] == "meta.PhysicalSizeZUnit",
+               _cc_find(_cc_run(imgs), "claim.differs_across_images"))
+    @test length(f) == 1 && f[1]["detail"]["evidence"]["images"] == ["c"]
+    @test occursin("Z step unit", f[1]["short"])
+end

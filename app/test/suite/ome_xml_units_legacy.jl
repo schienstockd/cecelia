@@ -161,4 +161,92 @@
             @test Cecelia._ome_xml_file(d) == joinpath(d, "OME", "METADATA.ome.xml")
         end
     end
+
+    # An image imported before per-axis units: ccid holds the store's raw z (2000, in nm) under the
+    # shared µm. Resync replaces it with the converted 2 µm (2000 nm = 2 µm, by definition) instead of
+    # keeping it and pushing "2000 µm" onto the store. A value that isn't the raw number is kept.
+    @testset "resync converts a legacy unconverted z, keeps a corrected one" begin
+        proj = create_project!(name = "legacy-z-$(rand(1000:9999))")
+        s = add_set!(proj; name = "set")
+        function legacy_img(name, z, units)
+            img = add_image!(s; name = name, meta = Dict{String,Any}(
+                "PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5, "PhysicalSizeZ" => z,
+                "PhysicalSizeUnit" => "micrometer"))
+            root = joinpath(img_zero_dir(img), "img.ome.zarr")
+            series_store(root; axes = ["z", "y", "x"], scale = [2000.0, 0.5, 0.5], units = units)
+            mkpath(joinpath(root, "0", "0"))
+            write(joinpath(root, "0", "0", ".zarray"), JSON3.write(Dict("shape" => [10, 8, 8])))
+            img.filepath["default"] = "img.ome.zarr"
+            img.filepath[VERSIONED_ACTIVE_KEY] = "default"
+            save!(img)
+            img, root
+        end
+        nm = Dict("x" => "micrometer", "y" => "micrometer", "z" => "nanometer")
+        img, root = legacy_img("legacy", 2000.0, nm)
+        @test resync_ome_meta!(init_object(proj.uid, img.uid))
+        m = init_object(proj.uid, img.uid).meta
+        @test m["PhysicalSizeZ"] ≈ 2.0 && m["PhysicalSizeX"] == 0.5
+        @test read_ome_metadata(joinpath(root, "0"))["PhysicalSizeZ"] ≈ 2.0     # the store agrees
+        # corrected (ImageJ fix / a person): not the raw number, so fill-only keeps it
+        img, _ = legacy_img("corrected", 3.0, nm)
+        resync_ome_meta!(init_object(proj.uid, img.uid))
+        @test init_object(proj.uid, img.uid).meta["PhysicalSizeZ"] == 3.0
+        # every axis already in µm: 2000 µm is what the store says, nothing to convert
+        img, _ = legacy_img("all-um", 2000.0, Dict("x" => "micrometer", "y" => "micrometer", "z" => "micrometer"))
+        resync_ome_meta!(init_object(proj.uid, img.uid))
+        @test init_object(proj.uid, img.uid).meta["PhysicalSizeZ"] == 2000.0
+        # pure rule: a per-axis unit on either side means the value is not an unconverted legacy one
+        z = Dict{String,Any}("PhysicalSizeZ" => 2.0, "PhysicalSizeUnit" => "micrometer")
+        sc = Dict("Z" => (2000.0, "nanometer"))
+        mz = Dict{String,Any}("PhysicalSizeZ" => 2000.0, "PhysicalSizeUnit" => "micrometer", "PhysicalSizeZUnit" => "nanometer")
+        @test isempty(Cecelia._repair_unconverted_axes!(mz, z, sc)) && mz["PhysicalSizeZ"] == 2000.0
+        mz = Dict{String,Any}("PhysicalSizeZ" => 2000.0, "PhysicalSizeUnit" => "nanometer")   # another shared unit
+        @test isempty(Cecelia._repair_unconverted_axes!(mz, z, sc))
+        legacy() = Dict{String,Any}("PhysicalSizeZ" => 2000.0, "PhysicalSizeUnit" => "micrometer")
+        @test Cecelia._repair_unconverted_axes!(legacy(), z, sc) == ["Z"]        # the positive case
+        # nothing to compare against: no reader value, no stored value, no store unit, store already µm
+        @test isempty(Cecelia._repair_unconverted_axes!(legacy(), Dict{String,Any}("PhysicalSizeUnit" => "micrometer"), sc))
+        m0 = Dict{String,Any}("PhysicalSizeUnit" => "micrometer")
+        @test isempty(Cecelia._repair_unconverted_axes!(m0, z, sc)) && !haskey(m0, "PhysicalSizeZ")
+        @test isempty(Cecelia._repair_unconverted_axes!(legacy(), z, Dict("Z" => (2000.0, nothing))))
+        @test isempty(Cecelia._repair_unconverted_axes!(legacy(), z, Dict("Z" => (2000.0, "micrometer"))))
+        # a scale with fewer values than axes is not aligned to them: no per-axis reading at all
+        mktempdir() do d
+            series_store(d; axes = ["z", "y", "x"], scale = [0.5, 0.5], units = nm)
+            @test isempty(Cecelia.ngff_spatial_scales(joinpath(d, "0")))
+            series_store(d; axes = ["z", "y", "x"], scale = [2000.0, 0.5, 0.5], units = nm)
+            @test Cecelia.ngff_spatial_scales(joinpath(d, "0"))["Z"] == (2000.0, "nanometer")
+        end
+    end
+
+    # An axis left in its own unit because it has no known factor: its unit is flagged like the shared
+    # one, and the Z ratio isn't computed as if it were µm.
+    @testset "QC flags an unconvertible per-axis unit" begin
+        f = Cecelia.metadata_qc_findings(Dict{String,Any}("SizeZ" => 10, "PhysicalSizeX" => 0.5,
+            "PhysicalSizeY" => 0.5, "PhysicalSizeZ" => 3.0, "PhysicalSizeUnit" => "micrometer",
+            "PhysicalSizeZUnit" => "parsec"))
+        @test [x["code"] for x in f] == ["metadata.pixel_size_unit_unknown"]
+        @test f[1]["detail"]["field"] == "z" && f[1]["short"] == "Voxel depth unit not recognised"
+        # a Z ratio of 6000 read as µm would be "unusual" — with an unknown unit it isn't judged
+        f = Cecelia.metadata_qc_findings(Dict{String,Any}("SizeZ" => 10, "PhysicalSizeX" => 0.5,
+            "PhysicalSizeY" => 0.5, "PhysicalSizeZ" => 3000.0, "PhysicalSizeUnit" => "micrometer",
+            "PhysicalSizeZUnit" => "angstrom"))
+        @test [x["code"] for x in f] == ["metadata.pixel_size_unit_unknown"]
+        fy = Cecelia.metadata_qc_findings(Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5,
+            "PhysicalSizeUnit" => "micrometer", "PhysicalSizeYUnit" => "parsec"))
+        @test [(x["code"], x["detail"]["field"]) for x in fy] == [("metadata.pixel_size_unit_unknown", "y")]
+        # X in its own unknown unit beside a known shared one; and both unknown → one x finding, not two
+        fx = Cecelia.metadata_qc_findings(Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5,
+            "PhysicalSizeUnit" => "micrometer", "PhysicalSizeXUnit" => "parsec"))
+        @test [(x["code"], x["detail"]["field"]) for x in fx] == [("metadata.pixel_size_unit_unknown", "x")]
+        fx = Cecelia.metadata_qc_findings(Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5,
+            "PhysicalSizeUnit" => "furlong", "PhysicalSizeXUnit" => "parsec"))
+        @test [(x["code"], x["detail"]["field"]) for x in fx] == [("metadata.pixel_size_unit_unknown", "x")]
+        # a known per-axis unit is fine; one unknown shared unit on both axes still gets the ratio
+        @test isempty(Cecelia.metadata_qc_findings(Dict{String,Any}("SizeZ" => 10, "PhysicalSizeX" => 500.0,
+            "PhysicalSizeY" => 500.0, "PhysicalSizeZ" => 2.0, "PhysicalSizeUnit" => "nm", "PhysicalSizeZUnit" => "µm")))
+        @test "metadata.z_spacing_unusual" in [x["code"] for x in Cecelia.metadata_qc_findings(Dict{String,Any}(
+            "SizeZ" => 10, "PhysicalSizeX" => 1.0, "PhysicalSizeY" => 1.0, "PhysicalSizeZ" => 100.0,
+            "PhysicalSizeUnit" => "furlong"))]
+    end
 end

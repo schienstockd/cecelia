@@ -74,6 +74,7 @@ function _merge_zarr_meta_into_ccid!(img::CciaImage, zarr_meta::Dict;
                                       value_name::String = VERSIONED_DEFAULT_VAL,
                                       overwrite::Bool = true,
                                       as_new_version::Bool = false,
+                                      repair!::Function = _ -> nothing,
                                       on_log::Function = _ -> nothing)::Dict{String,Any}
     merged = Dict{String,Any}()
     isempty(zarr_meta) && isnothing(zarr_filename) && return merged
@@ -81,6 +82,7 @@ function _merge_zarr_meta_into_ccid!(img::CciaImage, zarr_meta::Dict;
     try
         commit_state!(img) do raw
             m = Dict{String,Any}(String(k) => v for (k, v) in get(raw, "meta", Dict()))
+            repair!(m)        # a caller's correction of a stored value, in the same transaction
             if overwrite
                 for k in _OME_DERIVED_META_KEYS
                     delete!(m, k)
@@ -103,8 +105,7 @@ function _merge_zarr_meta_into_ccid!(img::CciaImage, zarr_meta::Dict;
     catch e
         @warn "Could not update image metadata" exception = e
     end
-    # A re-import keeping the user's names is invisible otherwise — the store and ccid.json now
-    # disagree by design, so say which list won and what the other one was.
+    # A re-import keeping the user's names is invisible otherwise: say which list won, and the other.
     if ch_action === :kept
         on_log("[INFO] Kept the existing channel names; the store labels its channels " *
                join(collect(String, zarr_meta["channel_names"]), ", "))
@@ -124,13 +125,12 @@ never overwrites one already on disk. This is NOT equivalent to a fresh import �
 the ImageJ-TIFF Z-spacing auto-fix (that step lives in the import task, outside `read_ome_metadata`,
 and its result — a corrected `PhysicalSizeZ` + `PhysicalSizeZ_raw` marker — is stored only in
 ccid.json). Overwriting would silently revert both that auto-fix and any human correction back to
-bioformats2raw's raw value; fill-only makes resync safe to run on any image, corrected or not.
+bioformats2raw's raw value; fill-only makes resync safe to run on any image, corrected or not. The
+one value it replaces: an axis an older reader stored in the store's unit (`_repair_unconverted_axes!`).
 
-Deliberately reads the `VERSIONED_DEFAULT_VAL` ("default") zarr — the import output — rather than
-whichever version is currently `active`: physical size/timing are ACQUISITION properties, and the
-default is the one store the importer syncs its corrections into (`sync_zarr_calibration!`). A
-post-processing output (drift/AF/cellpose) is a derived copy, and pointing this at it would make
-the answer depend on which variant happens to be selected for viewing.
+Reads the `"default"` zarr, not the active version: physical size/timing are ACQUISITION properties,
+the default is the store the importer syncs its corrections into, and a derived copy would make the
+answer depend on which variant is selected for viewing.
 
 Then pushes the merged result back the OTHER way (`sync_zarr_calibration!`), so resync converges the
 two copies instead of only reading one of them. ccid.json is the authoritative side — it holds the
@@ -155,10 +155,10 @@ function resync_ome_meta!(img::CciaImage)::Bool
     # here could override a file (now deleted) whose irregular timestamps vetoed it at import.
     _fill_source_time_increment!(zarr_meta, img.meta, string(get(img.meta, "ori_path", "")),
                                  task_run_dir(img._dir); declared = false)
-    # Same repair for the acquisition settings (`_resync_acquisition_settings!`).
-    _resync_acquisition_settings!(zarr_meta, img)
+    _resync_acquisition_settings!(zarr_meta, img)     # same repair for the acquisition settings
 
-    merged = _merge_zarr_meta_into_ccid!(img, zarr_meta; overwrite = false)
+    scales = ngff_spatial_scales(zarr_path)
+    merged = _merge_zarr_meta_into_ccid!(img, zarr_meta; overwrite = false, repair! = m -> _repair_unconverted_axes!(m, zarr_meta, scales))
     has_calibration_meta(merged) && sync_zarr_calibration!(zarr_path, merged)
     write_metadata_qc!(img)     # recompute calibration QC from the refreshed meta
     true

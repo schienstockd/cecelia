@@ -83,6 +83,10 @@ function _run_task(task::ResampleZ, img::CciaImage, params::Dict{String,Any};
         on_log("[ERROR] source image has no recorded XY or Z pixel size — cannot compute isotropic target")
         return nothing
     end
+    if !_axes_um_comparable(src_meta, "X", "Z")      # an unknown unit read as µm sets a wrong SizeZ
+        on_log("[ERROR] X and Z are in different units and one is not recognised — set the pixel size in µm first")
+        return nothing
+    end
 
     proj    = load_project(proj_uid)
     set_idx = image_set_index(proj, img)

@@ -72,7 +72,8 @@ _claim_reads_tracks(measure::AbstractString)   = startswith(measure, "live.track
 
 # Image calibration compared across images. Numbers get a relative tolerance; units are categorical.
 const _CLAIM_META_NUMERIC = ("TimeIncrement", "PhysicalSizeX", "PhysicalSizeY", "PhysicalSizeZ", "SizeZ")
-const _CLAIM_META_UNITS   = ("TimeIncrementUnit", "PhysicalSizeUnit")
+# A per-axis unit (`AXIS_UNIT_META_KEYS`) is filled across images by `_claim_fill_axis_units!`.
+const _CLAIM_META_UNITS   = ("TimeIncrementUnit", "PhysicalSizeUnit", AXIS_UNIT_META_KEYS...)
 # A numeric difference below this fraction is shown, not flagged (pixel size 0.596 vs 0.5964).
 const CLAIM_REL_TOLERANCE = 0.01
 # Param keys that name inputs and outputs: equal by construction across images of one population,
@@ -344,6 +345,23 @@ function claim_record_table(scope::ClaimScope)::Vector{Dict{String,Any}}
             "unit" => isempty(scope.unit_attrs) ? "" : _claim_unit_of(img, scope.unit_attrs),
             "paramsSource" => sources, "preprocessingUnrecorded" => sort!(unique!(unrecorded)), "vars" => vars))
     end
+    _claim_fill_axis_units!(rows)
+end
+
+# An axis the import couldn't convert keeps its own unit (`AXIS_UNIT_META_KEYS`); every other image's
+# value for that axis is in its shared `PhysicalSizeUnit`. Once any image has one, say so for every
+# image recording that axis, so S1 compares the units rather than two numbers in different units.
+function _claim_fill_axis_units!(rows)
+    for k in AXIS_UNIT_META_KEYS
+        uk = "meta." * k
+        any(r -> haskey(r["vars"], uk), rows) || continue
+        axis_key = "meta." * replace(k, r"Unit$" => "")
+        for r in rows
+            v = r["vars"]
+            (!haskey(v, uk) && haskey(v, axis_key) && haskey(v, "meta.PhysicalSizeUnit")) &&
+                (v[uk] = v["meta.PhysicalSizeUnit"])
+        end
+    end
     rows
 end
 
@@ -359,6 +377,8 @@ const _CLAIM_VARIABLE_LABEL = Dict(
     "meta.TimeIncrement" => "Frame interval", "meta.TimeIncrementUnit" => "Frame interval unit",
     "meta.PhysicalSizeX" => "Pixel size (x)", "meta.PhysicalSizeY" => "Pixel size (y)",
     "meta.PhysicalSizeZ" => "Z step", "meta.PhysicalSizeUnit" => "Pixel size unit", "meta.SizeZ" => "Number of z slices",
+    "meta.PhysicalSizeXUnit" => "Pixel size unit (x)", "meta.PhysicalSizeYUnit" => "Pixel size unit (y)",
+    "meta.PhysicalSizeZUnit" => "Z step unit",
     "gate.geometry" => "Gate shape", "motionDims" => "Track dimensions (2D/3D)",
     "measureDims" => "Measured dimensions (2D/3D)", "preprocessing" => "Preprocessing steps")
 # The variables that say whether a population was measured in 2D or 3D — compared within an image by

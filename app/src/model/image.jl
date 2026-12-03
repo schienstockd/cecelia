@@ -956,6 +956,13 @@ const CALIBRATION_UNIT_META_KEYS = (AXIS_UNIT_META_KEYS..., PIXEL_UNIT_ASSUMED_K
 # a per-axis unit (PhysicalSizeXUnit) when the meta has one, else the shared PhysicalSizeUnit
 _meta_axis_length_unit(m, axis) = something(get(m, "PhysicalSize$(axis)Unit", nothing), get(m, "PhysicalSizeUnit", nothing), Some(nothing))
 
+# Whether a ratio of two axes' sizes means anything: both units convert to µm, or both are the same
+# unit. An unknown factor read as 1 makes a ratio between different units off by that factor.
+function _axes_um_comparable(m, a, b)
+    ua, ub = _meta_axis_length_unit(m, a), _meta_axis_length_unit(m, b)
+    !(isnothing(length_unit_um(ua)) || isnothing(length_unit_um(ub))) || _unit_key(ua) == _unit_key(ub)
+end
+
 """
     img_is_calibrated(img) -> Bool
 

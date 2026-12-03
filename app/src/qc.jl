@@ -314,10 +314,14 @@ function metadata_qc_findings(meta::AbstractDict)
     elseif z_corr
         mf("metadata.z_spacing_corrected", "z")
     elseif phys_z !== nothing && phys_x !== nothing && phys_x > 0
-        # each axis in µm first: Z may carry its own unit (PhysicalSizeZUnit), e.g. X in nm, Z in µm
-        um(ax) = something(length_unit_um(_meta_axis_length_unit(meta, ax)), 1.0)
-        ratio = (phys_z * um("Z")) / (phys_x * um("X"))
-        (ratio < _Z_RATIO_MIN || ratio > _Z_RATIO_MAX) && mf("metadata.z_spacing_unusual", "z")
+        # each axis in µm first: Z may carry its own unit (PhysicalSizeZUnit), e.g. X in nm, Z in µm.
+        # An unknown factor makes the ratio meaningless unless both axes share that unit; the unknown
+        # unit is flagged below instead.
+        if _axes_um_comparable(meta, "X", "Z")
+            um(ax) = something(length_unit_um(_meta_axis_length_unit(meta, ax)), 1.0)
+            ratio = (phys_z * um("Z")) / (phys_x * um("X"))
+            (ratio < _Z_RATIO_MIN || ratio > _Z_RATIO_MAX) && mf("metadata.z_spacing_unusual", "z")
+        end
     end
 
     # frame interval
@@ -350,6 +354,16 @@ function metadata_qc_findings(meta::AbstractDict)
             mf("metadata.pixel_size_no_unit", "z"; key = "metadata.voxel_depth_no_unit")
     elseif phys_x !== nothing && length_unit_um(phys_unit) === nothing
         mf("metadata.pixel_size_unit_unknown", "x")
+    end
+    # an axis the import couldn't convert keeps its own unit (`PhysicalSize{Y,Z}Unit`); an unknown one
+    # is read as µm by `img_physical_sizes`, so flag it like the shared unit
+    for (A, v, field, key) in (("X", phys_x, "x", "metadata.pixel_size_unit_unknown"),
+                               ("Y", phys_y, "y", "metadata.pixel_size_unit_unknown"),
+                               ("Z", phys_z, "z", "metadata.voxel_depth_unit_unknown"))
+        own = _cal_txt(get(meta, "PhysicalSize$(A)Unit", nothing))
+        (v !== nothing && own !== nothing && length_unit_um(own) === nothing) || continue
+        any(f -> f["code"] == "metadata.pixel_size_unit_unknown" && f["detail"]["field"] == field, fs) ||
+            mf("metadata.pixel_size_unit_unknown", field; key = key)
     end
     fs
 end

@@ -49,6 +49,7 @@ using Statistics: median
 #                    `parse_import_omezarr_params`, and the `_run_task` conversion half.
 #   finalise.jl    — `_finalise_import`, the half after conversion: read the store's metadata, apply
 #                    the corrections and probes above, sync calibration, merge into ccid.json.
+include(joinpath(@__DIR__, "omezarr", "axis_scales.jl"))   # before reader.jl, which uses it
 include(joinpath(@__DIR__, "omezarr", "reader.jl"))
 include(joinpath(@__DIR__, "omezarr", "delta_t.jl"))
 include(joinpath(@__DIR__, "omezarr", "gap_timing.jl"))

@@ -198,6 +198,10 @@ end
         "PhysicalSizeX" => 500.0, "PhysicalSizeUnit" => "nm", "PhysicalSizeZ" => 2.0,
         "PhysicalSizeZUnit" => "µm", "SizeZ" => 10))
     @test m4["SizeZ"] == 40                   # 2 µm / 0.5 µm = 4× planes
+    # the ratio gate resampleZ refuses on: an unknown factor is only comparable with the same unit
+    cmp(u, zu) = Cecelia._axes_um_comparable(Dict{String,Any}("PhysicalSizeUnit" => u, "PhysicalSizeZUnit" => zu), "X", "Z")
+    @test cmp("micrometer", "nm") && cmp("furlong", "furlong")
+    @test !cmp("micrometer", "angstrom") && !cmp("furlong", "µm")
     @test m4["PhysicalSizeZ"] ≈ 0.5 && m4["PhysicalSizeZUnit"] == "µm"
 end
 
