@@ -625,7 +625,9 @@ function addMenuPopsToKiwi() {
                         @update:manualApply="emit('update:manualApply', $event)"
                         @apply:staged="emit('apply:staged')" @discard:staged="emit('discard:staged')"
                         @reload="emit('reload')">
-    <!-- ── population list (default slot) ── -->
+    <!-- ── population list (default slot) ── collapsible like Options below, so a long tree can be folded
+         away to reach the plot options; the bar pins to the top of the scrolling list. -->
+    <CollapsibleSection label="Populations" max-height="none" sticky storage-key="popManager.populations">
       <!-- cluster mode: pops are made here (no gate to draw), then clusters ticked into them -->
       <div v-if="clusterMode && !readonly" class="pm-add cc-row cc-row-tight">
         <button class="pm-add-btn" data-guide="popmanager.addClusterPop" @click="addClusterPopulation"
@@ -916,6 +918,7 @@ function addMenuPopsToKiwi() {
         </div>
 
       </template>
+    </CollapsibleSection>
 
       <!-- ⋯ row menu — the per-population actions that don't fit beside the row. Shares the
            `.cc-actions-*` utilities with the image table's menu. -->
