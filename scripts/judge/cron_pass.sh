@@ -27,6 +27,11 @@
 # docs/architecture/gaps.md (one session and PR each, the same fence and deadline, `gaps-*.log`): last,
 # because a gap is never urgent. `JUDGE_GAPS_FIX=0` skips that.
 #
+# (f) Before the pass, the request ledger: `pixi run requests` opens this week's `requests/<date>` PR
+# from the local request store (docs/todo/REQUEST_LEDGER_PLAN.md, decision 8). Plain code, no model,
+# so it neither waits on the usage limit nor depends on the pass succeeding; it runs once, not per
+# attempt. Same lock, `requests-*.log`; its exit never changes the pass's. `JUDGE_REQUESTS=0` skips it.
+#
 # `--fix` is the nightly fix window (systemd/nightly-fix.timer): sync, then only `judge-review --auto` on
 # the newest record, starting no session FIX_UNTIL_SEC in, so the last one ends before the morning and the
 # usage window it opened has reset by then (a limit wait never runs past the deadline: `auto_fix.py`).
@@ -63,6 +68,7 @@ case "$MODE" in chart|fix) LOG_FILE="$LOG_DIR/$MODE-$TS.log" ;; *) LOG_FILE="$LO
 AUTO_LOG_FILE="$LOG_DIR/auto-$TS.log"
 DEPS_LOG_FILE="$LOG_DIR/deps-$TS.log"
 GAPS_LOG_FILE="$LOG_DIR/gaps-$TS.log"
+REQUESTS_LOG_FILE="$LOG_DIR/requests-$TS.log"
 STARTED_S=$(date +%s)
 # The unit's TimeoutStartSec is 12h: 4h left for the last session (the longest seen so far took ~2.5h,
 # most of it waiting on its PR's CI).
@@ -140,6 +146,7 @@ main() {
             return "${PIPESTATUS[0]}" ;;
     esac
     local attempt=1 rc retry reset reset_s wait_s
+    run_unattended JUDGE_REQUESTS "$REQUESTS_LOG_FILE" requests   # `--until` is accepted and ignored
     while :; do
         rm -f "$LIMIT_FILE"
         rc=0

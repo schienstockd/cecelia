@@ -45,6 +45,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
+from cecelia.effectiveness import public_text as _public_text  # noqa: E402
 from cecelia.utils.loopback import config_dir  # noqa: E402
 from cecelia.utils.vn_versioning import versioned_active, versioned_get_field_at  # noqa: E402
 
@@ -62,12 +63,7 @@ _PLACEHOLDER = re.compile(r"^(ch|c|channel)[ _-]?\d+$", re.I)
 
 def configured_projects(root: pathlib.Path = _REPO) -> pathlib.Path | None:
     """`[dirs] projects` in the Cecelia config `root`'s `.env` points at (`custom.toml`), or None."""
-    try:
-        with open(pathlib.Path(config_dir(root)) / "custom.toml", "rb") as f:
-            p = tomllib.load(f).get("dirs", {}).get("projects")
-    except (OSError, tomllib.TOMLDecodeError):
-        return None
-    return pathlib.Path(p) if isinstance(p, str) and p.strip() else None
+    return _public_text.configured_projects(pathlib.Path(config_dir(root)))
 
 
 def source_dir(arg: pathlib.Path | None = None) -> pathlib.Path | None:

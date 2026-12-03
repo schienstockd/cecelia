@@ -55,7 +55,7 @@ import typing as _t
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import agent_sandbox, auto_run  # noqa: E402
-from cecelia.effectiveness.proc_tree import kill_tree, popen_tree  # noqa: E402
+from cecelia.effectiveness.proc_tree import kill_tree, popen_tree, run_tree  # noqa: E402
 from cecelia.effectiveness.claude_cli import (  # noqa: E402
     RateLimited, failure_text, limit_in_text, limit_resets_at, models, rate_limit, read_result, reset_at, resolve_claude_bin,
     synthetic_limit, with_reset)
@@ -582,8 +582,8 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
 
 def default_sh(argv: _t.Sequence[str], cwd: pathlib.Path, *, input: str | None = None,
                timeout: float = 3600) -> subprocess.CompletedProcess:
-    return subprocess.run(list(argv), cwd=str(cwd), input=input, capture_output=True, text=True, encoding="utf-8",
-                          timeout=timeout, check=False)
+    # a timeout kills what the command started too (the recital's pytest, julia, mutmut, claude), not it alone
+    return run_tree(list(argv), cwd=str(cwd), input=input, text=True, encoding="utf-8", timeout=timeout)
 
 
 class SetupFailed(RuntimeError):

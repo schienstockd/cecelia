@@ -8,7 +8,7 @@
  */
 
 import type { CciaImage } from '../stores/project'
-import { axisOwnUnit, fmtNum, shortUnit, formatTimeIncrement } from './physicalSize'
+import { axisUnit, fmtNum, shortUnit, formatTimeIncrement } from './physicalSize'
 import { afSubtractedText, depthRampName, framesShortOf, pinholeText, type AcquisitionSettings } from './acquisitionSettings'
 
 /** Where a value came from — drawn as a shape AND a colour, so it reads without colour vision. */
@@ -70,8 +70,8 @@ export interface LightPathImage {
   physicalSizeX?: number | null
   physicalSizeZ?: number | null
   physicalSizeUnit?: string | null
-  /** a per-axis `PhysicalSizeZUnit` here overrides `physicalSizeUnit` for Z (`axisOwnUnit`) */
-  extraMeta?: Record<string, string | number | boolean> | null
+  /** may carry a per-axis `PhysicalSizeZUnit` — a Z stored in its own unit, beside the shared one */
+  extraMeta?: Record<string, string | number | boolean>
   timeIncrement?: number | null
   timeIncrementUnit?: string | null
   cleanupFacts?: { channels?: CleanupFactsChannel[]; tissue?: CleanupFactsTissue | null } | null
@@ -162,9 +162,9 @@ function stageItems(img: LightPathImage, laserTargets: boolean): Record<string, 
   const acq = img.acquisition ?? {}
   const chans = acq.channels ?? []
   const facts = img.cleanupFacts?.channels ?? []
-  const unit = shortUnit(img.physicalSizeUnit) || 'µm'
-  const zUnit = shortUnit(axisOwnUnit(img, 'Z') ?? img.physicalSizeUnit) || 'µm'   // Z may keep its own
   const zStep = img.physicalSizeZ ?? null
+  // Z's own unit wins over the shared one (a Z in nm beside X/Y in µm)
+  const zUnit = shortUnit(axisUnit(img, 'Z'))
   const sizeZ = img.sizeZ ?? 1
   const sizeT = img.sizeT ?? 1
   // The file's channel `order` is 1-based and matches the store's channels (the reader attaches the
@@ -205,7 +205,7 @@ function stageItems(img: LightPathImage, laserTargets: boolean): Record<string, 
   const scanner: LightPathItem[] = []
   if (s) scanner.push(item(join([s.type?.toLowerCase(), s.zoom != null && `zoom ${n(s.zoom)}×`,
                                  s.pixelDwellUs != null && `dwell ${n(s.pixelDwellUs)} µs`]), 'file'))
-  if (img.physicalSizeX != null) scanner.push(item(`pixel ${n(img.physicalSizeX)} ${unit}`, 'ome'))
+  if (img.physicalSizeX != null) scanner.push(item(`pixel ${n(img.physicalSizeX)} ${shortUnit(axisUnit(img, 'X'))}`, 'ome'))
 
   // 4 · objective
   const o = acq.objective

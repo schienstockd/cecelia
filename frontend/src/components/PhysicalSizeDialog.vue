@@ -13,9 +13,9 @@ import { useProjectStore, type CciaImage } from '../stores/project'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
 import { postJson } from '../utils/api'
+import { axisEditFields, axisInSharedUnit, extraMetaAfterCalibrationEdit, type LengthAxis } from '../utils/physicalSize'
 import { metadataWarning, flaggedFields, downstreamArtifactsNote, type PhysField as WarnField } from '../lib/imageMetadataWarnings'
 import ChipSelect, { type ChipOption } from './ChipSelect.vue'
-import { axisOwnUnit, axisUnitFields, extraMetaAfterEdit, shortUnit } from '../utils/physicalSize'
 
 const props = defineProps<{
   setUid: string
@@ -108,9 +108,11 @@ function reseed() {
   // "Mixed" is now a passive highlight on the field (see isMixed in the template), not something
   // that hides the number.
   const seed = (field: PhysField) => focusedImg.value?.[field] ?? null
-  physX.value    = seed('physicalSizeX')
-  physY.value    = seed('physicalSizeY')
-  physZ.value    = seed('physicalSizeZ')
+  // X/Y/Z in the shared unit the unit picker shows — a Z stored in its own unit is converted
+  const axis = (a: LengthAxis) => focusedImg.value ? axisInSharedUnit(focusedImg.value, a) : { value: null, unit: null }
+  physX.value    = axis('X').value
+  physY.value    = axis('Y').value
+  physZ.value    = axis('Z').value
   timeInc.value  = seed('timeIncrement')
   physUnit.value = focusedImg.value?.physicalSizeUnit ?? 'micrometer'
   timeUnit.value = focusedImg.value?.timeIncrementUnit ?? 'second'
@@ -140,33 +142,33 @@ function zFlagPatch(fields: Record<string, unknown>): Record<string, unknown> {
 
 function currentFields(): Record<string, unknown> {
   const fields: Record<string, unknown> = {}
-  if (includeX.value && physX.value != null)   fields.PhysicalSizeX     = physX.value
-  if (includeY.value && physY.value != null)   fields.PhysicalSizeY     = physY.value
-  if (includeZ.value && physZ.value != null)   fields.PhysicalSizeZ     = physZ.value
+  // a typed axis is in the picker's unit; one left as seeded goes back exactly as stored
+  const vals = { X: physX.value, Y: physY.value, Z: physZ.value }
+  const img = focusedImg.value ?? {}
+  for (const A of includedAxes()) Object.assign(fields, axisEditFields(img, A, vals[A]))
   if ((includeX.value || includeY.value || includeZ.value) && physUnit.value)
     fields.PhysicalSizeUnit = physUnit.value
   if (includeT.value && timeInc.value != null) fields.TimeIncrement     = timeInc.value
   if (includeT.value && timeUnit.value)        fields.TimeIncrementUnit = timeUnit.value
-  // the form shows an axis stored in its own unit in that unit (zOwnUnit) — send it with the value
-  return { ...fields, ...axisUnitFields(focusedImg.value, fields) }
+  return fields
+}
+function includedAxes(): LengthAxis[] {
+  return (['X', 'Y', 'Z'] as const).filter(A => ({ X: includeX, Y: includeY, Z: includeZ })[A].value)
 }
 function referenceFields(img: CciaImage): Record<string, unknown> {
   const fields: Record<string, unknown> = {}
-  if (includeX.value && img.physicalSizeX != null)     fields.PhysicalSizeX     = img.physicalSizeX
-  if (includeY.value && img.physicalSizeY != null)     fields.PhysicalSizeY     = img.physicalSizeY
-  if (includeZ.value && img.physicalSizeZ != null)     fields.PhysicalSizeZ     = img.physicalSizeZ
+  // in the shared unit sent below, or with the axis's own unit when it can't be converted
+  for (const A of includedAxes()) {
+    const { value, unit } = axisInSharedUnit(img, A)
+    if (value == null) continue
+    fields[`PhysicalSize${A}`] = value
+    if (unit) fields[`PhysicalSize${A}Unit`] = unit
+  }
   if ((includeX.value || includeY.value || includeZ.value) && img.physicalSizeUnit)
     fields.PhysicalSizeUnit = img.physicalSizeUnit
   if (includeT.value && img.timeIncrement != null)     fields.TimeIncrement     = img.timeIncrement
   if (includeT.value && img.timeIncrementUnit)         fields.TimeIncrementUnit = img.timeIncrementUnit
-  return { ...fields, ...axisUnitFields(img, fields) }
-}
-// The Z value is shown (and sent) in Z's own unit when the focused image stores it in one.
-const zOwnUnit = computed(() => axisOwnUnit(focusedImg.value, 'Z'))
-// The local patch for one target: its per-axis units change with the axis values sent to it.
-function patchFor(uid: string, patch: Record<string, unknown>, fields: Record<string, unknown>): Record<string, unknown> {
-  const img = setImages.value.find(i => i.uid === uid)
-  return { ...patch, extraMeta: extraMetaAfterEdit(img?.extraMeta, fields) }
+  return fields
 }
 // Only copies keys actually present in `fields` (i.e. actually sent to the backend) into the
 // local store patch. `Object.assign` in updateImageMeta would otherwise happily write
@@ -182,6 +184,11 @@ function patchFrom(fields: Record<string, unknown>): Record<string, unknown> {
   if ('TimeIncrement' in fields)     patch.timeIncrement     = fields.TimeIncrement
   if ('TimeIncrementUnit' in fields) patch.timeIncrementUnit = fields.TimeIncrementUnit
   return patch
+}
+// `patchFrom` plus the per-axis unit change the backend makes in this image's meta (extraMeta)
+function patchFor(uid: string, fields: Record<string, unknown>): Record<string, unknown> {
+  const img = setImages.value.find(i => i.uid === uid)
+  return { ...patchFrom(fields), extraMeta: extraMetaAfterCalibrationEdit(img?.extraMeta, fields) }
 }
 
 async function pushFieldsTo(fields: Record<string, unknown>, uids: string[]): Promise<boolean> {
@@ -202,8 +209,8 @@ async function apply() {
   saving.value = true
   try {
     await pushFieldsTo(fields, targetUids.value)
-    const patch = patchFrom(withAutoFlagsCleared(fields))
-    for (const uid of targetUids.value) project.updateImageMeta(uid, patchFor(uid, patch, fields))
+    const cleared = withAutoFlagsCleared(fields)
+    for (const uid of targetUids.value) project.updateImageMeta(uid, patchFor(uid, cleared))
     log.info(`Updated physical size/timing for ${targetUids.value.length} image(s).`, { source: 'metadata' })
     emit('close')
   } catch (e) {
@@ -224,8 +231,8 @@ async function copyToSelected() {
   copying.value = true
   try {
     await pushFieldsTo(fields, uids)
-    const patch = patchFrom(withAutoFlagsCleared(fields))
-    for (const u of uids) project.updateImageMeta(u, patchFor(u, patch, fields))
+    const cleared = withAutoFlagsCleared(fields)
+    for (const u of uids) project.updateImageMeta(u, patchFor(u, cleared))
     log.info(`Copied to ${uids.length} selected image(s).`, { source: 'metadata' })
   } catch (e) {
     log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })
@@ -248,8 +255,8 @@ async function fillFlagged() {
   propagating.value = true
   try {
     await pushFieldsTo(fields, targets.map(t => t.uid))
-    const patch = patchFrom(withAutoFlagsCleared(fields))
-    for (const t of targets) project.updateImageMeta(t.uid, patchFor(t.uid, patch, fields))
+    const cleared = withAutoFlagsCleared(fields)
+    for (const t of targets) project.updateImageMeta(t.uid, patchFor(t.uid, cleared))
     log.info(`Filled ${targets.length} flagged image(s) from "${img.name}".`, { source: 'metadata' })
   } catch (e) {
     log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })
@@ -296,9 +303,7 @@ async function fillFlagged() {
           <input class="field-input" :class="{ warn: targetFlags.has('z'), mixed: isMixed('physicalSizeZ') }"
             type="number" step="any" v-model.number="physZ" :disabled="!includeZ" placeholder="—"
             v-tooltip.bottom="isMixed('physicalSizeZ') ? 'Other selected images have a different Z — this is just ' + focusedImg?.name + '\'s' : null" />
-          <span v-if="zOwnUnit" class="axis-unit cc-muted"
-                v-tooltip.bottom="'Z keeps its own unit'">{{ shortUnit(zOwnUnit) }}</span>
-          <select class="field-input unit-input" v-model="physUnit" v-tooltip.bottom="zOwnUnit ? 'Unit for X/Y' : 'Unit for X/Y/Z'">
+          <select class="field-input unit-input" v-model="physUnit" v-tooltip.bottom="'Unit for X/Y/Z'">
             <option value="micrometer">µm</option>
             <option value="nanometer">nm</option>
             <option value="millimeter">mm</option>
@@ -368,7 +373,6 @@ async function fillFlagged() {
 .field-input.warn { border-color: var(--cc-sev-warn) !important; background: var(--cc-tint-amber); }
 .field-input.mixed { border: 1px dashed var(--cc-ink-blue) !important; background: var(--cc-tint-blue); cursor: help; }
 .unit-input { flex: 0 0 4.2rem; }
-.axis-unit { flex-shrink: 0; }
 
 .footer-spacer { flex: 1; }
 /* buttons use the global .cc-btn utilities (style.css) */

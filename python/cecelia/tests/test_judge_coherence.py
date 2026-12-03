@@ -6,9 +6,12 @@ nothing spawns npx or uvx. Run with `pixi run test-py`.
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -77,6 +80,34 @@ class ToolsTest(_Tree):
         self.assertIsNone(got["counts"]["clones"])
         self.assertIn("not on PATH", got["errors"]["clones"])
         self.assertEqual(got["counts"]["routes_uncalled"], 0)
+
+    @unittest.skipUnless(os.name == "posix", "a shebang stand-in for uvx; Windows: `taskkill /T` walks the tree")
+    def test_a_timed_out_tool_takes_its_children_with_it(self):
+        # `subprocess.run(timeout=)` killed `npx` / `uvx` alone: the node / python worker it started lived on
+        pid_file = self.root / "child.pid"
+        sleeper = f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+        fake = self.root / "uvx"
+        fake.write_text(f"#!{sys.executable}\nimport subprocess, sys, time\n"
+                        f"subprocess.Popen([sys.executable, '-c', {sleeper!r}], stdin=subprocess.DEVNULL,"
+                        " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\ntime.sleep(60)\n", encoding="utf-8")
+        fake.chmod(0o755)
+        with mock.patch.object(self.c.shutil, "which", lambda _name: str(fake)), \
+                mock.patch.object(self.c, "TIMEOUT_S", 2), self.assertRaises(subprocess.TimeoutExpired):
+            self.c.count_py_dead(self.root)
+        for _ in range(50):   # the child may still be writing its pid when the kill lands
+            if pid_file.is_file() and pid_file.read_text(encoding="utf-8"):
+                break
+            time.sleep(0.1)
+        pid = int(pid_file.read_text(encoding="utf-8"))
+        for _ in range(50):   # reparented to init, which reaps it a moment after the kill
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            os.kill(pid, 9)
+            self.fail(f"the tool's child {pid} outlived the timeout")
 
 
 class TrendTest(unittest.TestCase):

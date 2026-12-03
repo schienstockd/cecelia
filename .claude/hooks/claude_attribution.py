@@ -20,7 +20,8 @@ wiring, so no second hook registration is needed):
 - **PreToolUse**, on a `git commit` into a cecelia checkout: `record` writes the caller's stamp
   to `<git-dir>/cecelia-claude-author.json` (per worktree). On `gh pr create|edit` with a body, or
   `gh api` on a PR's own endpoint: `pr_body_problem` blocks until the body ends with
-  `footer(stamp)`, naming the exact line.
+  `footer(stamp)`, naming the exact line. On `gh pr create`, `record_request` also records the
+  ask behind it in the request ledger's local store (nothing is required or published).
 - **`commit-msg`**: `stamp_commit_msg` adds `Claude-Model` / `Claude-Code` / `Claude-Session`
   trailers to an agent commit (`CLAUDECODE=1` + a `Co-Authored-By: Claude` trailer). The model
   comes only from a fresh stamp of the same session; without one it's left out, never guessed
@@ -228,6 +229,47 @@ def pr_body_problem(segment: str, where: str, stamp: dict) -> str | None:
         return None
     return ("this PR body doesn't name the model that wrote it. End it with this line (it "
             f"replaces the bare Claude Code footer):\n\n{footer(stamp)}\n")
+
+
+#: Checked before `record_request` imports `request_block` (whose `GH_PR_CREATE` is the same
+#: pattern), so the package is loaded only on a create, not on every Bash call the hook sees.
+_GH_PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
+
+
+def create_head(segment: str) -> str | None:
+    """The branch a `gh pr create` segment names with `--head` / `-H` (`owner:branch` → `branch`)."""
+    try:
+        words = shlex.split(segment)
+    except ValueError:
+        return None
+    for i, w in enumerate(words):
+        flag, _, inline = w.partition("=")
+        if flag in ("--head", "-H"):
+            value = inline or (words[i + 1] if i + 1 < len(words) else "")
+            return value.split(":", 1)[-1] or None
+    return None
+
+
+def record_request(segment: str, where: str, event: dict) -> None:
+    """The request ledger's capture (docs/todo/REQUEST_LEDGER_PLAN.md, decision 2): on a
+    `gh pr create` segment, record the ask behind it, `pending`, in the local store
+    (`request_block.capture`, `requests/` under `state_dir()`), with the PR's branch (`--head`, else
+    the checkout's current branch): only PreToolUse hooks exist, so the PR number is never seen here. Read from the MAIN session's
+    transcript (the event's `transcript_path`, also when a subagent runs the create: its own
+    transcript has no human prompts). Never touches the PR body, never blocks; fails open."""
+    try:
+        transcript = event.get("transcript_path")
+        if not _GH_PR_CREATE.search(segment) or not transcript:
+            return
+        from cecelia.effectiveness import request_block  # here: an import error fails open too
+        from cecelia.effectiveness.git_context import origin_slug
+        request_block.capture(pathlib.Path(os.path.expanduser(transcript)),
+                              session=str(event.get("session_id") or pathlib.Path(transcript).stem),
+                              repo=origin_slug(where) or pathlib.Path(where).name,
+                              branch=create_head(segment) or git_output("branch", "--show-current", cwd=where) or "",
+                              cwd=where)
+    except Exception:  # noqa: BLE001 — fail open
+        pass
 
 
 #: Public text under the owner's account other than a PR body: `gh issue|pr comment`,

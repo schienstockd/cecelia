@@ -39,8 +39,9 @@ def _parse_args() -> argparse.Namespace:
                    help="What the change is for, in one line (the commit subject). The result reviewer "
                         "gets it marked unverified; docs/ai-assist/RESULT_REVIEW.md.")
     p.add_argument("--on-base-timeout", type=float, default=None, metavar="SECS",
-                   help="Seconds each on-base test run of the test value check gets before it is killed "
-                        "and that language is not judged (default: test_value.ON_BASE_CAP_S).")
+                   help="Seconds the test value check's whole on-base round gets (Python, frontend and "
+                        "Julia runs together); a run still going when it is spent is killed, and that "
+                        "language and any not yet run are not judged (default: test_value.ON_BASE_CAP_S).")
     return p.parse_args()
 
 

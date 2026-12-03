@@ -35,6 +35,8 @@ import tempfile
 import typing as _t
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO / "python"))
+from cecelia.effectiveness.proc_tree import run_tree  # noqa: E402
 
 #: Pinned so a tool release can't move the counts on its own.
 JSCPD = "jscpd@4.0.5"
@@ -50,6 +52,11 @@ TIMEOUT_S = 600
 Run = _t.Callable[..., subprocess.CompletedProcess]
 
 
+def _run_tree(cmd: list[str], *, capture_output: bool = True, **kw) -> subprocess.CompletedProcess:
+    """`subprocess.run`'s call shape on `run_tree`: a timeout kills the node workers `npx` started too."""
+    return run_tree(cmd, **kw)
+
+
 def _tool(cmd: list[str], *, cwd: pathlib.Path, run: Run) -> subprocess.CompletedProcess:
     exe = shutil.which(cmd[0])
     if not exe:
@@ -57,7 +64,7 @@ def _tool(cmd: list[str], *, cwd: pathlib.Path, run: Run) -> subprocess.Complete
     return run([exe, *cmd[1:]], cwd=str(cwd), capture_output=True, text=True, timeout=TIMEOUT_S)
 
 
-def count_clones(root: pathlib.Path, run: Run = subprocess.run) -> int:
+def count_clones(root: pathlib.Path, run: Run = _run_tree) -> int:
     with tempfile.TemporaryDirectory() as out:
         _tool(["npx", "-y", JSCPD, *CLONE_DIRS, "--min-tokens", "70",
                "--format", "julia,python,typescript,javascript,markup",
@@ -69,7 +76,7 @@ def count_clones(root: pathlib.Path, run: Run = subprocess.run) -> int:
         return int(json.loads(report.read_text(encoding="utf-8"))["statistics"]["total"]["clones"])
 
 
-def count_cycles(root: pathlib.Path, run: Run = subprocess.run) -> int:
+def count_cycles(root: pathlib.Path, run: Run = _run_tree) -> int:
     skip = {"skipTypeImports": True, "skipAsyncImports": True}
     rc = {"fileExtensions": ["ts", "vue"], "tsConfig": str(root / "frontend" / "tsconfig.app.json"),
           "detectiveOptions": {k: skip for k in ("ts", "tsx", "es6", "vue")}}
@@ -84,7 +91,7 @@ def count_cycles(root: pathlib.Path, run: Run = subprocess.run) -> int:
         raise RuntimeError(f"madge printed no JSON (exit {p.returncode})") from e
 
 
-def count_py_dead(root: pathlib.Path, run: Run = subprocess.run) -> int:
+def count_py_dead(root: pathlib.Path, run: Run = _run_tree) -> int:
     p = _tool(["uvx", VULTURE, "python/cecelia", "--min-confidence", "80", "--exclude", "*/tests/*"],
               cwd=root, run=run)
     if p.returncode not in (0, 3):   # 3 = found dead code
@@ -177,7 +184,7 @@ def count_inventory_stale(root: pathlib.Path) -> int:
     return sum(1 for n in cited - THIRD_PARTY if n not in tokens and n.rstrip("!") not in tokens)
 
 
-def run(root: pathlib.Path = _REPO, *, tool_run: Run = subprocess.run) -> dict:
+def run(root: pathlib.Path = _REPO, *, tool_run: Run = _run_tree) -> dict:
     """Every check's count at `root`; a check that can't run is `None` with its reason in `errors`."""
     fns: dict[str, _t.Callable[[], int]] = {
         "clones": lambda: count_clones(root, tool_run), "cycles": lambda: count_cycles(root, tool_run),

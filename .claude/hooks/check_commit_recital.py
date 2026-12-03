@@ -710,6 +710,16 @@ def pr_footer_guard(command: str, cwd: str | None, event: dict) -> str | None:
     return None
 
 
+def record_requests(command: str, cwd: str | None, event: dict) -> None:
+    """Record the ask behind each `gh pr create` into a cecelia checkout in the request ledger's
+    local store (`claude_attribution.record_request`). Never blocks: any error is swallowed."""
+    try:
+        for seg, target in _cecelia_targets(attribution.GH_PR_SEGMENT, command, cwd):
+            attribution.record_request(seg, target, event)
+    except Exception:  # noqa: BLE001 — fail open
+        pass
+
+
 def reply_guard(command: str, cwd: str | None, event: dict) -> str | None:
     """None to allow, else why this comment / review lacks the public-reply attribution naming the
     model. Not scoped to cecelia checkouts: a reply on any repo goes out under the owner's name."""
@@ -733,6 +743,7 @@ def main(argv: list[str] | None = None) -> int:
     if data.get("tool_name") != "Bash":
         return _EXIT_ALLOW
     command, cwd = data.get("tool_input", {}).get("command", ""), data.get("cwd")
+    record_requests(command, cwd, data)
     reason = guard(command, cwd) or pr_footer_guard(command, cwd, data) or reply_guard(command, cwd, data)
     if reason is not None:
         print(f"check_commit_recital: BLOCKED — {reason}", file=sys.stderr)

@@ -33,7 +33,9 @@ sys.path.insert(0, str(HERE))
 
 import run_record  # noqa: E402 — the run record's API helpers, capture upload and quoting
 import trace_view  # noqa: E402
-from cecelia.effectiveness.claude_sessions import calling_session, claude_home, typed_by_a_person  # noqa: E402
+from cecelia.effectiveness.claude_sessions import (  # noqa: E402
+    calling_session, claude_home, session_transcripts, typed_by_a_person)
+from cecelia.effectiveness.public_text import PASTE_TAG, PASTED, REMINDER  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic  # noqa: E402
 from cecelia.utils.loopback import default_base_url  # noqa: E402
@@ -52,8 +54,6 @@ def _wrote(call: dict) -> bool:
 
 FIX_RE = re.compile(r"(?<![\w#])#fix\b", re.IGNORECASE)
 SHARED_RE = re.compile(r"\[cecelia\] shared capture (cap-[0-9T]+-[0-9a-f]+) from project (\w+)")
-_REMINDER_RE = re.compile(r"<system-reminder>.*?</system-reminder>", re.DOTALL)
-_PASTE_RE = re.compile(r"</?pasted_content[^>]*>")    # the tags round text you pasted into a message
 USER_MAX, SAID_MAX = 1500, 1200
 
 
@@ -99,7 +99,7 @@ def events(path: str) -> list[dict]:
                     continue
                 kind = b.get("type")
                 if kind == "text" and ev["type"] == "user":
-                    text = _PASTE_RE.sub("[pasted]", _REMINDER_RE.sub("", b.get("text", ""))).strip()
+                    text = PASTE_TAG.sub(PASTED, REMINDER.sub("", b.get("text", ""))).strip()
                     shared = None if you else SHARED_RE.search(text)
                     if shared:
                         out.append({"kind": "shared", "captureId": shared.group(1),
@@ -220,7 +220,7 @@ def sections(exs: list[dict]) -> list[dict]:
 def heading(s: dict) -> str:
     if s["kind"] == "shared":
         return f"### {s['id']} · you shared · {s['captureId']}"
-    first = next((ln for ln in s["you"].splitlines() if ln.strip() and ln.strip() != "[pasted]"),
+    first = next((ln for ln in s["you"].splitlines() if ln.strip() and ln.strip() != PASTED),
                  "").replace("·", "-")
     tag = f"fix · corrects {s['corrects']}" if s.get("corrects") else s["kind"]
     return f"### {s['id']} · {tag} · {run_record._short(first, 70)}"
@@ -289,13 +289,9 @@ def resolve(arg: str | None) -> pathlib.Path:
         if arg is None:
             raise SystemExit("can't tell which Claude Code session this is — pass its session id "
                              "or its transcript path")
-    p = pathlib.Path(arg).expanduser()
-    if p.is_file():
-        return p
-    projects = claude_home() / "projects"
-    hits = sorted(projects.glob(f"*/{arg}.jsonl"))
+    hits = session_transcripts(arg)
     if not hits:
-        raise SystemExit(f"no transcript {arg!r} (a path, or a session id under {projects})")
+        raise SystemExit(f"no transcript {arg!r} (a path, or a session id under {claude_home() / 'projects'})")
     return hits[0]
 
 
