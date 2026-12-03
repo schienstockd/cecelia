@@ -136,8 +136,9 @@ Identical schema to the built-in specs in `app/src/tasks/*/*.json` (see
 
 Optional `"citations": ["10.xxxx/…"]` (bare DOIs) puts the methods your task runs in the `cite` column
 of the Parameters CSV. Every run of a custom task is recorded with where it came from (`source` in the
-run log): `{tier: "plugin", plugin, version, ref}` for a plugin, read from `plugin.json` and the install
-record — so bump `version` when you change behaviour. A hand-dropped module has no version, so its run
+run log): `{tier: "plugin", plugin, version, ref, sha256}` for a plugin, read from `plugin.json` and the install
+record, plus a SHA-256 over the step's code files as below (chain reuse compares it, since a reinstall
+can keep the version) — still bump `version` when you change behaviour. A hand-dropped module has no version, so its run
 records the code itself: `{tier: "hand-dropped", file, sha256, files, snapshot}`, a SHA-256 over the
 `.jl`, its spec and every `.py` in its folder and below (`<name>_run.py` and any helper or package it
 imports from there, not another module's `<other>_run.py` or a subfolder holding another module's

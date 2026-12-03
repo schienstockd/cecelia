@@ -41,7 +41,7 @@
 #   ceceliaCommit  — `cecelia_commit()`: the git commit of a checkout or dev install; absent for a release,
 #                    whose version already names the code. Stamped at open.
 #   source         — where a NON-built-in task came from (`task_source_stamp`): `{tier: "plugin", plugin,
-#                    version, ref?}` or `{tier: "hand-dropped", file, sha256, files, changedSinceLoad?,
+#                    version, ref?, sha256?}` or `{tier: "hand-dropped", file, sha256, files, changedSinceLoad?,
 #                    snapshot?}` — a hand-dropped module has no version, so its code is hashed and a copy
 #                    banked in the project (`moduleCode/<sha256>/`). Absent for a built-in, whose code is
 #                    named by the two fields above. Stamped at open, from the `source` the caller passes.
@@ -49,7 +49,8 @@
 #                    the asking side captured (`caller_stamp`). No `via` = the asker did not say (a REPL
 #                    call, a chain node — see `run_author`).
 #   env            — facts decided at run time (device, engine version, seed), stamped at close from the
-#                    task result's `"runEnv"` (`run_env_of`). A task that reports none gets none.
+#                    task result's `"runEnv"` (`run_env_of`). A task that reports none gets none. The
+#                    scheduler adds `scale` (`run_scale_used`, every run) and `scaleDefaulted`.
 #   usage          — not what made it but what it USED, by the same rule: `{source, host?,
 #                    peakRssBytes?, runs, …}` — a local run's peak Python memory and host, a cluster
 #                    job's scheduler accounting (shape and merge rules: app/src/run_usage.jl). Stamped

@@ -164,7 +164,8 @@ end
     task_source_stamp(fun_name; bank_in = nothing) -> Union{Dict{String,Any},Nothing}
 
 Where a registered non-built-in task came from, for its run-log entry (`source`, see the run-log
-header): `{tier: "plugin", plugin, version, ref?}` from the plugin's manifest and install record, or
+header): `{tier: "plugin", plugin, version, ref?, sha256?, changedSinceLoad?}` from the plugin's manifest
+and install record plus a hash of the step's code files (`_stamp_code_hash!`), or
 `{tier: "hand-dropped", file, sha256, files, changedSinceLoad?, snapshot?}` for a hand-dropped module
 (`_hand_dropped_stamp`; tiers spelled by `tier_name`, as the clash report does). `bank_in` = the
 project dir to keep a copy of a hand-dropped module's code in (`bank_module_code!`). `nothing` for a built-in or an unknown name: the
@@ -178,6 +179,7 @@ function task_source_stamp(fun_name::AbstractString; bank_in::Union{AbstractStri
     src.tier == TIER_PLUGIN && src.plugin !== nothing ||
         return _hand_dropped_stamp(String(fun_name), src.path, src.tier; bank_in)
     d = Dict{String,Any}("tier" => tier_name(src.tier), "plugin" => String(src.plugin))
+    _stamp_code_hash!(d, String(fun_name), src.path)   # a reinstall can change the code under the same version
     dir = _plugin_dir_of(src.path, String(src.plugin))
     dir === nothing && return d
     m = read_plugin_manifest(dir)
@@ -193,14 +195,22 @@ end
 # folder holding a copy (`bank_module_code!`) when the caller names a project. `changedSinceLoad` = the
 # `.jl` on disk is newer than the one `include`d this session (only a restart loads it), so the Julia
 # half that RAN may differ from the hashed one; the spec and `_run.py` are read fresh on every run.
-function _hand_dropped_stamp(fn::String, path::String, tier::Int; bank_in = nothing)::Dict{String,Any}
-    d = Dict{String,Any}("tier" => tier_name(tier), "file" => basename(path))
+# `sha256` (+ `changedSinceLoad`) over a module's code files — a plugin's step too: its `version` is a
+# label a reinstall or a branch update keeps, so chain reuse (`_reuse_source_same`) compares the hash.
+function _stamp_code_hash!(d::Dict{String,Any}, fn::String, path::String)
     files = module_code_files(fn, path)
-    isempty(files) && return d
+    isempty(files) && return files
     d["sha256"] = module_code_hash(files)
-    d["files"]  = first.(files)
     loaded = get(_CUSTOM_MODULES_MTIME, path, nothing)
     loaded !== nothing && isfile(path) && mtime(path) > loaded && (d["changedSinceLoad"] = true)
+    files
+end
+
+function _hand_dropped_stamp(fn::String, path::String, tier::Int; bank_in = nothing)::Dict{String,Any}
+    d = Dict{String,Any}("tier" => tier_name(tier), "file" => basename(path))
+    files = _stamp_code_hash!(d, fn, path)
+    isempty(files) && return d
+    d["files"]  = first.(files)
     if bank_in !== nothing
         try
             d["snapshot"] = bank_module_code!(bank_in, d["sha256"], files)
