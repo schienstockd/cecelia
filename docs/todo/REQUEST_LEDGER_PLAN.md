@@ -1,7 +1,8 @@
 # Request ledger — what the maintainer asked for, recorded with the PR that did it
 
-Status: **P1a built** (2026-12-03, branch `feat/request-ledger`): the guard captures to the local
-store; nothing is published yet. Revised after the maintainer read the P1a sample: capture stays
+Status: **P1b built** (2026-12-03, branch `feat/request-ledger-p1b`; P1a merged in #2715): the guard
+captures to the local store, and `pixi run requests` publishes it through a weekly ledger PR the
+maintainer reads (before the judge pass, `cron_pass.sh`). P2 (links) is next. Revised after the maintainer read the P1a sample: capture stays
 local, and a weekly ledger PR the maintainer reads is the only place an ask is published. A side
 outcome of [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md):
 its banner holds the session-pattern numbers this plan starts from. The brief's own asks (window
@@ -160,15 +161,23 @@ publish gate.
   re-run sample (11 sessions) gives 32 asks over 99 PRs, none empty and none withheld.
   Known gaps: a PR number with no PR word next to it ("add it to 1901") passes, and so does a
   lab-box uid with a single case change and no digit. Both are left to the maintainer's read.
-- **P1b, the ledger PR.** `pixi run requests` and its `cron_pass.sh` step (7, 8). The backfill is a
+- **P1b, the ledger PR (built).** `pixi run requests` (`cecelia.effectiveness.request_ledger`) and its
+  `cron_pass.sh` step (7, 8); `--dry-run` prints the entries and writes nothing. The ledger PR's
+  commit sets the hook's documented `CECELIA_SKIP_RECITAL_CHECK=1` (no recital: plain generated
+  text, read in the PR); every other hook still runs. Keys offered per ledger PR live in
+  `requests-offered.json` beside the store. The backfill (`--backfill`) takes the branch from the
+  create's `--head`; most past creates have none and their transcript's `gitBranch` is `HEAD` (the
+  sessions start outside a checkout), so those records carry the PR number from the create's result
+  instead, and the generator looks that PR up by number. The backfill is a
   one-off import into the store: the same builder over transcripts since 2026-11-03, one `pending`
-  record per session branch. The weekly runs then publish it ~60 entries at a time (7). Merged PR
+  record per successful create, deduplicated on session, ask and branch (or PR number when the
+  create had no `--head`). The weekly runs then publish it ~60 entries at a time (7). Merged PR
   bodies are never edited. PRs older than the transcripts get no entry.
   The generator publishes a record's `block` (scrubbed), never its `prompts` (kept unscrubbed
   for re-scrubbing when the scrubber learns more). Records of one ask can differ in their block,
   since each capture scrubs with the uids and PR numbers known then, so it takes the newest.
-- **P2, links.** PROVENANCE.md, the README, and `docs/DEV.md` (where the store lives, how to skip a
-  week).
+- **P2, links.** PROVENANCE.md and the README. (`docs/DEV.md` → *The request ledger*, with the
+  store, `--dry-run` and `JUDGE_REQUESTS=0`, shipped with P1b.)
 
 ## Kill criterion
 
@@ -177,6 +186,10 @@ these holds over the first four ordinary weekly PRs (after the backfill):
 - reading takes more than ~15 s an entry;
 - more than 1 in 5 entries is cut or rewritten;
 - something that shouldn't be public is found in a merged ledger after the read.
+
+The cut-or-rewritten share is read off the run's log: each settled ledger PR logs how many of its
+entries were kept, rewritten and cut (`cron/requests-*.log`). Reading time is the maintainer's own
+estimate; nothing records it.
 
 When cuts are frequent but mostly one kind a pattern can match (an id format, a path), teach the
 scrubber first and count again. Names and experiment details can't be matched, so they count

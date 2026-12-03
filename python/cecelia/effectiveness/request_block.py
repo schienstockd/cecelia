@@ -43,9 +43,13 @@ from cecelia.utils.atomic_io import write_json_atomic
 HEADING = "## Request"
 WITHHELD = "Request withheld: scrubber"
 NO_HUMAN = "No human request"
+#: A record's status: waiting for a ledger PR, in a merged ledger, or cut by the maintainer.
+PENDING, PUBLISHED, CUT = "pending", "published", "withheld"
 
 GH_PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)\b")
+_PR_REPO = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+\b")
+_HEAD_FLAG = re.compile(r"""(?:--head[=\s]|-H\s)\s*['"]?([^\s'"]+)""")
 _USER_LINE = re.compile(r'"type":\s*"user"')
 #: Housekeeping slash commands (`/compact`, `/mcp`) and their output: not a request.
 _LOCAL_COMMAND = re.compile(r"<command-name>|<local-command-(?:stdout|stderr|caveat)>")
@@ -81,11 +85,15 @@ class Prompt:
 @dataclasses.dataclass
 class Create:
     """One `gh pr create` call: its tool_use id, when it ran, when its result came, and the PR it
-    opened (None: blocked, failed, or no result yet — `result_ts` "" then)."""
+    opened (None: blocked, failed, or no result yet — `result_ts` "" then). `branch`: its `--head`,
+    else the transcript's `gitBranch` at the call ("" when that is `HEAD`); `repo`: the opened PR's
+    `owner/name` (the backfill's, `request_ledger.backfill`)."""
     id: str
     call_ts: str
     result_ts: str = ""
     pr: int | None = None
+    branch: str = ""
+    repo: str = ""
 
 
 @dataclasses.dataclass
@@ -154,7 +162,11 @@ def _scan(path: pathlib.Path, *, sidechain: bool = False) -> tuple[list[Prompt],
             for b in content:
                 if (isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash"
                         and GH_PR_CREATE.search(str((b.get("input") or {}).get("command", "")))):
-                    calls[str(b.get("id"))] = Create(str(b.get("id")), str(e.get("timestamp") or ""))
+                    head = _HEAD_FLAG.search(str(b["input"]["command"]))
+                    git_branch = str(e.get("gitBranch") or "")
+                    calls[str(b.get("id"))] = Create(
+                        str(b.get("id")), str(e.get("timestamp") or ""),
+                        branch=head[1].split(":", 1)[-1] if head else "" if git_branch == "HEAD" else git_branch)
             continue
         if e.get("type") != "user":
             continue
@@ -162,8 +174,10 @@ def _scan(path: pathlib.Path, *, sidechain: bool = False) -> tuple[list[Prompt],
             for b in content:
                 c = calls.get(str(b.get("tool_use_id"))) if isinstance(b, dict) and b.get("type") == "tool_result" else None
                 if c is not None:
-                    m = None if b.get("is_error") else PR_URL.search(_result_text(b.get("content")))
+                    out = "" if b.get("is_error") else _result_text(b.get("content"))
+                    m, where = PR_URL.search(out), _PR_REPO.search(out)
                     c.result_ts, c.pr = str(e.get("timestamp") or ""), int(m[1]) if m else None
+                    c.repo = where[1] if where else ""
             continue
         if sidechain or e.get("isSidechain") or not _human(e):
             continue
@@ -340,15 +354,20 @@ def capture(transcript: pathlib.Path, *, session: str, repo: str, branch: str = 
     store = store or store_dir()
     now = time.time() if now is None else now
     rec = {"repo": repo, "branch": branch, "session": session, "ask": ask.key, "captured": _stamp(now),
-           "cwd": cwd, "status": "pending", "approvals": [{"ts": p.ts, "text": p.text} for p in ws[-1].approvals],
+           "cwd": cwd, "status": PENDING, "approvals": [{"ts": p.ts, "text": p.text} for p in ws[-1].approvals],
            "prompts": [{"ts": p.ts, "text": p.text} for p in ask.prompts],
            "block": block(ask.prompts, public_text.local_uids() if uids is None else uids,
                           pr_ceiling(scanned[1]))}
-    safe = lambda s: re.sub(r"[^\w.-]", "_", s) or "_"   # noqa: E731
-    path = store / safe(repo.replace("/", "__")) / safe(session) / f"{_stamp(ask.key)}--{_stamp(now)}.json"
+    path = record_path(store, repo, session, ask.key, _stamp(now))
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json_atomic(path, rec)
     return path
+
+
+def record_path(store: pathlib.Path, repo: str, session: str, ask: str, captured: str) -> pathlib.Path:
+    """`<owner>__<repo>/<session>/<ask time>--<capture time>.json` under `store`."""
+    safe = lambda s: re.sub(r"[^\w.-]", "_", s) or "_"   # noqa: E731
+    return store / safe(repo.replace("/", "__")) / safe(session) / f"{_stamp(ask)}--{captured}.json"
 
 
 # ── preview CLI ─────────────────────────────────────────────────────────────────────────────────
