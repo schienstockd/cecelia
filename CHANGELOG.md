@@ -13,56 +13,148 @@ stack. Per-tag notes are also on the
 
 ## [Unreleased]
 
+## [0.2.14] — 2026-12-04
+
 ### Read this first
 
 These change results when old work is re-run:
 
-- **Cell contacts (meshes)** across two segmentations: a cell inside a target cell now goes to that cell at distance 0, not a neighbour's nearer outline. Re-run to update.
-- **Mesh contacts and aggregates on one-plane images** with a length-1 Z are now measured in 2D: cells under 8 px, skipped before, now get results. Re-run to update.
-- **Nucleus–cell matching** keeps a nucleus when half of it lies in its cell (was IoU 0.3, which dropped nuclei of large cells). Re-run nucleus-anchored segmentation and Import labels with matching.
-- **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317).
-- **Region clustering on window graphs:** each cell now blends the windows around it, so regions no longer follow the tile grid. *Cell region → Nearest window* gives the old result.
-- **Region clustering (Leiden)** clusters each distinct neighbourhood mix once; small neighbourhoods used to split regions into thousands. Runs over 200 regions now fail.
-- **Segmentation coloured by Populations with a Colour by on** now shades cells by the Colour by, matching their dots. Saved batch movies change too; clear Colour by for pop colours.
-- **Track measures on z-stacks:** auto 2D/3D now judges z (it judged x), and 2D keeps x–y (it kept y–z). Re-run track measures on 3D movies.
-- **Cluster tracks** on a shape measure with few whole-number values (e.g. Euler number) now uses its per-track mean/median/…, not the share of each value. Re-run to compare.
-- **µm defaults follow the image scale:** on fine pixels (SIM, confocal) µm params left at default — cell diameter, btrack's distances — now start scaled down. Saved settings unchanged.
-- **Imaris frame interval** from whole-second time stamps (e.g. Zeiss Elyra SIM) no longer reads as irregular. Re-import to pick it up.
-- **Irregular Imaris frame interval** is taken from the steady frames (e.g. 5.26 s after a fast start); the other timepoints are flagged. Re-import to pick it up.
-- **Bayesian tracking: Processing noise** now takes effect; default 1 reproduces previous results. Images and chains that saved the old 100 now really apply it: set 1 to reproduce.
-- **Irregular OME / Immunemap frame interval** (per-plane timestamps that change partway) is taken from the steady frames too, with the other timepoints flagged. Re-import to pick it up.
-- **Cellpose / coastal passes missing a setting** (REPL, MCP, hand-written chain) now get the task default: cellpose 3D stitch 0.2 (was 0); a coastal second pass its own thresholds.
+- **Z pixel size in another unit than x/y** (e.g. nm beside µm) is converted; it was read 1000× too large. Re-import affected images, then re-run 3D work (#2618).
+- **Legacy Z steps in nm** are converted on *Refresh metadata* (2000 → 2 µm); legacy projects with a root OME-XML migrate calibrated. Re-run 3D measures and tracks (#2709, #2710).
+- **Cell contacts (meshes)** across two segmentations: a cell inside a target cell now goes to that cell at distance 0, not a neighbour's nearer outline. Re-run to update (#2702).
+- **Mesh contacts and aggregates on one-plane images** with a length-1 Z are now measured in 2D: cells under 8 px, skipped before, now get results. Re-run to update (#2702).
+- **Nucleus–cell matching** keeps a nucleus when half of it lies in its cell (was IoU 0.3). A saved 0.3 now means 30% of the nucleus: set 0.5 and re-run (#2667).
+- **Neighbour stats on kNN graphs** now count edges stored one way (about a fifth were missed). Re-run on every image; cohort QC flags those not re-run (#2317, #2622).
+- **Region clustering (Leiden)** clusters each distinct neighbourhood mix once; small neighbourhoods used to split regions into thousands. Runs over 200 regions now fail (#2367).
+- **Region re-runs under the same name** drop the old run's share columns, which read as current; deleting a run keeps a sibling's (e.g. t2.default). Re-check gates on them (#2575).
+- **Stats on plots grouped by an image attribute** with several populations now test each population separately, with its own correction and letters. P-values on such boards change (#2314, #2343, #2418).
+- **Segmentation coloured by Populations with a Colour by on** now shades cells by the Colour by, matching their dots. Saved batch movies change; clear Colour by for population colours (#2642).
+- **Track measures on z-stacks:** auto 2D/3D now judges z (it judged x), and 2D keeps x–y (it kept y–z). Re-run track measures on 3D movies (#2589).
+- **Cluster tracks** on a shape measure with few whole-number values (e.g. Euler number) now uses its per-track mean/median/…, not the share of each value. Re-run to compare (#2534).
+- **Bayesian tracking refuses** a Distance threshold under 1 µm and stops when track ends have over 10 candidate links. Saved settings may stop: use the threshold it names (#2603).
+- **µm defaults follow the image scale:** on fine pixels (SIM, confocal) default µm params — cell diameter, btrack's distances — now start scaled down. Saved settings unchanged (#2624, #2647, #2653).
+- **Signal and SNR on camera images** (widefield, slide scanners) no longer assume photon counting, so the dim-and-noisy check changes. *Refresh metadata* re-probes older images (#2404).
+- **Slide tissue detection** ignores bright debris specks, which split the glass into fake tissues, and keeps a section's strip at the image edge. Re-run tissue masks and slide registration (#2725).
+- **Imaris frame interval** from whole-second time stamps (e.g. Zeiss Elyra SIM) no longer reads as irregular. Re-import to pick it up (#2580).
+- **Irregular Imaris frame interval** is taken from the steady frames, and a missing time stamp is no longer a pause. Re-import to pick it up (#2607, #2666).
+- **Bayesian tracking: Processing noise** now takes effect; default 1 reproduces previous results. Images and chains that saved the old 100 now really apply it: set 1 to reproduce (#2625).
+- **Irregular OME / Immunemap frame interval** (per-plane timestamps that change partway) is taken from the steady frames too, with the other timepoints flagged. Re-import to pick it up (#2631).
+- **Cellpose / coastal passes missing a setting** (REPL, MCP, hand-written chain) now get the task default: cellpose 3D stitch 0.2 (was 0); a coastal second pass its own thresholds (#2671).
+- **Several clustering runs on one segmentation:** pickers and the viewer list only the newest run's populations until you pick others. Older runs are hidden, not deleted (#2626, #2627).
 
 ### Added
 
-- **Use a label set as default:** star a label set in the Image metadata dialog to make it the one gating and the viewer open, including a set Claude made.
-- **Custom module runs record their code:** a hand-dropped module's run stores a hash and a copy of its files in the project; the methods report names it.
-- **Mesh contacts and aggregates on 2D images:** *Cell contacts (meshes)* and *Detect aggregates (meshes)* now run on 2D images, using each cell's outline as its surface.
-- **Claude can start runs in your session** (Cecelia plugin) once you approve each call. It measures and tracks only its own sets, never your default. Re-run Set up.
-- **Population positions — Populations on grey** (Colour): every cell in plain grey under the picked populations, instead of the density heatmap.
-- **µm sliders follow the image scale:** on fine pixels (SIM, confocal) every µm task param's slider range shrinks to fit; pick the factor by Parameters, or type any value.
-- **Add tracked cells** (a population's ⋯ menu): its tracked cells as a population to gate under; follows re-tracking.
-- **Cluster tracks on population shares:** a Populations group of features, each track's share of cells in a population.
-- **"Mostly" populations** (a population's ⋯ menu): per sub-population, the tracks mostly in it — every cell of those tracks, flicker included.
-- **Ribbons by sub-population** (viewer Tracks colour): each step in its cell's sub-population, or each track in the one most of its cells are in.
-- **Tracked only** (viewer Tracks section, on by default): while tracks are drawn, dots of cells with no track are dimmed; ribbon rows show tracked / gated.
-- **Track gating on cell measures:** a track gate can use any shape or channel measure, summarised per track (median by default).
-- **Proximity profile:** which populations sit near a structure (germinal centre, follicle, aggregate), in distance bands, against the image as a whole. Two Spatial plots and MCP `get_proximity_profiles`.
+- **Experiment design** (Checks → Design): what is compared and what n counts. Plots compare by it, state the n, draw SuperPlots, caption exports (#2415, #2417, #2421, #2448, #2462) (Experimental).
+- **Claim checks follow the experiment design,** comparing groups of images by its replicates (#2420, #2447) (Experimental).
+- **Methods (draft):** a Methods section for a board, set or chain run, written from what ran, with citations (#2436, #2440, #2483) (Experimental).
+- **Data source:** where a set's images came from (citation, DOI, licence), pre-filled at import from HuBMAP and Immunemap, carried to derived images (#2452) (Experimental).
+- **Attributes from a table:** paste or drop a CSV/TSV on the Metadata page, with a layout guide and fill-in template (#2445, #2461) (Experimental).
+- **Reuse unchanged steps** (Chain → Run, off by default): a step is skipped when an identical run with the same code and image scale is still current (#2444, #2726) (Experimental).
+- **Queue after:** while a run is going, queue the next function on those images; queued tasks say which runs they wait for (#2359, #2458, #2554) (Experimental).
+- **Split into tissues** (Edit → Reshape): one image per tissue on a slide scan, masked to its outline (#2378) (Experimental).
+- **Per-cell autofluorescence correction** (Segment → Measure) for cyclic multiplex panels: new `af_` channels beside the measured ones; a re-measure re-applies it (#2485, #2539) (Experimental).
+- **Slice, quadrant and histogram gates:** a bendable dividing line, a tiltable quadrant, and range or bisector gates whose ends can follow a valley per image (#2465, #2469, #2482) (Experimental).
+- **Gates that follow their cloud:** a rectangle or polygon can move with the cloud it was drawn on, per image; Check images previews it across the set (#2536, #2545) (Experimental).
+- **Refine runs:** cluster one cluster population again at a higher resolution; its clusters nest under it (#2484) (Experimental).
+- **UMAP colour by feature:** colour the cluster map by any feature the run clustered on (#2463) (Experimental).
+- **Population lists filter by clustering run:** a segmentation clustered twice shows a chip per run in the viewer and population pickers (#2613) (Experimental).
+- **Population positions:** every cell at its place on the image, picked populations coloured, others optionally grey; plays frame by frame or pools all frames (#2382, #2391, #2594, #2601) (Experimental).
+- **Cell properties** plots any marker or measure per population, for every population family, with a searchable measure list (#2363) (Experimental).
+- **Region composition:** cell types × regions as % of region, % of population, enrichment or cells per mm² of region (#2364, #2708) (Experimental).
+- **Behaviour regions:** pool a neighbourhood over a whole track, or cluster fixed windows on the image; each cell blends the windows around it (#2380, #2643) (Experimental).
+- **Local diversity:** each region run also writes, per cell, the effective number of cell types nearby (#2567) (Experimental).
+- **Proximity profile:** which populations sit near a structure (germinal centre, follicle, aggregate), in distance bands, against the image as a whole. Two Spatial plots and MCP `get_proximity_profiles` (#2318) (Experimental).
+- **Proximity waves:** measure a Proximity profile from a region edge, with per-population wave stats, waves plots and cells per mm² per band (#2641, #2664, #2707) (Experimental).
+- **Distance to region edge** (Spatial analysis → Contacts): each cell's distance to a tissue, region or population edge, inside or out, and which edge piece it borders (#2609, #2706) (Experimental).
+- **Edge profile** plot: any cell measure in signed distance bands across a region edge, track-weighted by default (#2640) (Experimental).
+- **Keep position along** (Interaction matrix, Spatial pattern): shuffle only among cells at the same depth on a measure, so a shared gradient is not called co-localisation (#2628) (Experimental).
+- **Mesh contacts and aggregates on 2D images:** *Cell contacts (meshes)* and *Detect aggregates (meshes)* now run on 2D images, using each cell's outline as its surface (#2702) (Experimental).
+- **Heading** in track diagnostics: per movie, whether cells run one way, both ways along a structure, or at random (#2316) (Experimental).
+- **Neighbour graphs drawn** in the viewer and in recordings, edges only between the populations shown, with a sketch of the graph type (#2315, #2319, #2596) (Experimental).
+- **Channel lens** on the 2D viewer, and **Find similar** regions by what the lens sees (#2369, #2392, #2394) (Experimental).
+- **Add tracked cells** (a population's ⋯ menu): its tracked cells as a population to gate under, also on Phenotype plots; follows re-tracking (#2516, #2538) (Experimental).
+- **Cluster tracks on population shares:** each track's share of cells in a population as features; the heatmap and UMAP show the shares it clustered on (#2557, #2590, #2616) (Experimental).
+- **"Mostly" populations** (a population's ⋯ menu): per sub-population, the tracks mostly in it — every cell of those tracks, flicker included (#2546, #2550) (Experimental).
+- **Ribbons by sub-population** (viewer Tracks colour): each step in its cell's sub-population, or each track in the one most of its cells are in (#2549) (Experimental).
+- **Tracked only** (viewer Tracks section, on by default): while tracks are drawn, dots of cells with no track are dimmed; ribbon rows show tracked / gated (#2537) (Experimental).
+- **Track gating on cell measures:** a track gate can use any shape or channel measure, summarised per track (median by default) (#2534) (Experimental).
+- **Colour cells by a marker** (or its AF-corrected value) in the viewer, Population positions and movies (#2569) (Experimental).
+- **Viewer cursor readout and Measure ruler,** opt-in from the viewer's top row (#2311) (Experimental).
+- **Viewer picks are marked on the viewer,** including the tiled 2D view, as well as on the gating plots (#2586, #2587) (Experimental).
+- **Movie resolution:** screen, full (one pixel per image pixel) or a custom size (#2602) (Experimental).
+- **Use a label set as default:** star one in the Image metadata dialog to make it the set gating and the viewer open, including one Claude made (#2730) (Experimental).
+- **Image thumbnails** in the image table, square with a hover preview; Claude can see a set montage (#2312, #2352, #2525) (Experimental).
+- **Image search:** find an image by name or uid in the Filter pane; attribute filters apply as you click; *Select shown* follows the filters (#2540, #2553, #2660) (Experimental).
+- **Acquisition check: Sampling notes:** pixel size and z-step against the optics, and confocal channels with different pinholes (#2372) (Experimental).
+- **Jump search (Ctrl K) finds in-app guides** (#2572) (Experimental).
+- **µm sliders follow the image scale:** on fine pixels (SIM, confocal) µm sliders shrink to fit; pick the factor by Parameters, or type any value (#2598) (Experimental).
+- **Custom module runs record their code:** a hand-dropped module's run stores a hash and a copy of its files in the project; the methods report names it (#2723) (Experimental).
+- **Claude can start runs in your session** once you approve each call. It measures and tracks only its own sets, never your default. Re-run Set up (#2614, #2639, #2717) (Experimental).
+- **Claude names and colours split gates,** and can rename and recolour the populations it made, one part at a time (#2722, #2729) (Experimental).
+- **Claude reports Cecelia bugs** it hits rather than working around them; nothing is posted for you (#2313) (Experimental).
 
 ### Changed
 
-- **Segmentation size QC (2D)** names a Diameter over 2× off the cells' size instead of calling them fragmented or merged, judged against their own median. 3D is unchanged.
-- **Track-cluster heatmap and UMAP show the population shares the run clustered on,** not today's; the heatmap notes when gates changed since. Runs from before this read today's shares.
-- **One word for populations:** the app says *Populations* where it said *Pops* or *pop*.
-- **Summary-plot points** share one sina layout: no chevrons at thousands of points. Offset is now sina / random / none; a saved beeswarm opens as sina.
-- **Box and strip points** subsample to 500 per series by default (Points → Subsample; off draws every point). Point opacity now fades the dot outlines too.
-- **Copy gating is Tested:** a test fails if a copied gate reads the wrong marker (#2304).
+- **Copy gating is Tested:** a test fails if a copied gate reads the wrong marker. The dialog shows uids and marks targets whose gating it replaces (#2304, #2541).
+- **One word for populations:** the app says *Populations* where it said *Pops* or *pop* (#2474).
+- **Same-named populations are told apart** in lists, legends and CSVs (OTI/_tracked, gBT/_tracked); such columns no longer merge on cluster and HMM heatmaps (#2384).
+- **Track pages list each population once:** picking it plots its tracked cells; the root reads *All tracks* (#2433).
+- **Cell measures read in words,** e.g. *Edge distance · tissue*, in pickers, gate axes, legends, cards and the methods report. Stored column names are unchanged (#2638, #2646, #2703).
+- **Segmentation size QC (2D)** names a Diameter over 2× off the cells' size instead of calling them fragmented or merged, judged against their own median. 3D is unchanged (#2663).
+- **Summary-plot points** share one sina layout: no chevrons at thousands of points. Offset is now sina / random / none; a saved beeswarm opens as sina (#2477).
+- **Box and strip points** subsample to 500 per series by default (Points → Subsample; off draws every point). Point opacity now fades the dot outlines too (#2477).
+- **Plot picker** shows kinds of plot beside their plots, each card sketching its subject (#2357).
+- **Plot settings** show only what the active plot reacts to; the canvas grows to its lowest panel; heatmap *Rotate 90°* transposes the grid (#2308, #2355).
+- **Plot order** for attribute groups can be dragged; the strip lists only the populations on the plot (#2358).
+- **Axis titles** sit Prism-style: y rotated beside the axis, no arrows (#2467).
+- **Snap** (magnet beside Cascade, on by default): dragged plots snap to each other and the canvas edges (#2464, #2476).
+- **Gating on large movies is faster:** adding, editing or recolouring gates on ~600k cells no longer freezes the app (#2507, #2512, #2514, #2515).
+- **Large slide scans open fast:** the viewer fetches only visible channels, and the first contrast reads a coarse level (#2345).
+- **Cluster populations:** one shared cluster strip with undo/redo; new populations are named for their run, e.g. *win50 region 1* (#2351, #2371).
+- **Population manager multi-select:** Ctrl/Shift-click rows, then move or delete them together from ⋯ (#2475).
+- **Deleting a population that made tracks** warns that its tracks stop drawing as ribbons, and the viewer names such tracks (#2568, #2573).
+- **Population picker** no longer has a viewer point-size slider; the viewer's Populations section owns it (#2595).
+- **Motif and HMM state cards** are on the Behaviour page's + Plot (#2432).
+- **Search box** for long channel lists in viewer and gate axis pickers (#2353).
+- **Image table:** a Columns popover to hide, reorder and freeze columns, a Tissue size column, and only visible rows render, so 2000-image sets stay responsive (#2481, #2519, #2543).
+- **Welcome lists only your own and shared projects;** others open from Open project (#2528).
+- **Checks collapse to icons** on the set row (#2555).
+- **Hidden gestures are shown:** Ctrl/Shift-click, lasso and gate-edit hints appear where they work; Preferences → Interface can hide them (#2520, #2530, #2612).
+- **Claude's notebook edits arrive disabled** until you run them; plugins install from https only; bundle import drops symlinks (#2386, #2390, #2393).
 
 ### Fixed
 
-- **A TIFF with no scale unit** imported silently as 1 µm/px. It now raises *Pixel size has no unit* until the size is set. Re-import to pick it up.
-- **Chain pre-flight** now warns before a run overwrites a region, cluster or HMM result of the same name, not only images and label sets.
-- **Movie renders with the viewer open** no longer run out of GPU memory: the viewer lends its GPU, then reloads. Its 3D cache size now counts the mask.
+- **Task preview masks** show again in the 2D viewer; they were invisible in 0.2.13 (#2349).
+- **A TIFF with no scale unit** imported as 1 µm/px. It is now flagged *Pixel size has no unit* until the size is set. Re-import to pick it up (#2658).
+- **Calibration edits** (Apply, Copy to selected, Fill flagged) kept a Z step in nm or Å in the wrong unit; QC now flags an unknown Y/Z unit (#2709, #2710).
+- **Imaris files with dense attribute storage** (Bio-Formats "FractalHeap" error) now import, through a local repaired copy (#2574).
+- **Older .oir files** no longer report another channel's HV, gain or offset on a shared detector. Re-import to pick it up (#2506).
+- **Acquisition settings:** *Refresh metadata* gives bins and copies their source's settings; Auto HV no longer shows a false Bright Z ramp; objectives without /NA give a magnification (#2409, #2480).
+- **Cell cards** pooled an image re-clustered on its own, giving wrong medoid tracks and stats; a cluster population given several ids held 0 cells (#2712).
+- **Old cluster runs** label features with the marker they were clustered on; cluster ticks no longer copy onto an image re-clustered alone under that name (#2398, #2407).
+- **Cluster plots keep up:** the heatmap adds a re-run's new columns, frequency plots follow regrouped populations, the map no longer paints a new run on old points (#2428, #2523, #2719).
+- **Re-measure after an aborted correction** drops stale HMM and cluster records; a correction that changed nothing no longer marks tracks stale (#2410, #2411).
+- **Populations with a comma in the name** are no longer dropped from track-group plots (#2642).
+- **Viewer z plane:** cells on some whole-voxel z steps drew one plane low (#2402).
+- **Viewer population colours** show on movies past 300k cells; the overlay was refused (#2451).
+- **Wide 2D images on integrated GPUs** no longer go blank on zoom, and 2D tile playback caches frames like 3D (#2552, #2581).
+- **Movie renders with the viewer open** no longer run out of GPU memory: the viewer lends its GPU, then reloads. Its 3D cache size now counts the mask (#2662).
+- **3D batch movies** with no saved camera fit the image; they came out zoomed into the middle (#2665).
+- **The open viewer lists a new image version** without reopening (#2585).
+- **Motion dimensions** on a 2D movie say 2D before tracking; they said "3D recommended" (#2588).
+- **Y min / Y max** works on histogram, frequency, stacked and trend charts, and marks clip to the frame (#2591, #2592, #2600).
+- **Switching a canvas to local scope** keeps each plot's populations and options (#2455).
+- **Chain pre-flight** now warns before a run overwrites a region, cluster or HMM result of the same name, not only images and label sets (#2617).
+- **New chain** with an existing name replaced that chain with an empty one; the name is now refused (#2670).
+- **Chain from history** waits for drift correction when any image segmented on it (#2532).
+- **A cancelled or failed run** removes the images it created instead of leaving them pending, and a cancelled set run no longer shows as running (#2377, #2521).
+- **An active row filter stays visible,** and a table whose filters hide every image says so (#2527).
+- **Acquisition rows** report partial scanner AF subtraction, as the light path does (#2619).
+- **Claude's population tools flag stale cluster populations,** and whole-section figures of large multiplex images render (#2570).
+- **Lab log Capture** no longer fails on days with a neighbour-stats, spatial-pattern or track-diagnostics QC finding (#2728).
+- **Model name suggestions** on training follow the Model vault's scope (#2583).
+- **Side by side** works on Wayland (#2459).
+- **A stable update** after a dev install no longer reports "dev" (#2436).
 
 ## [0.2.13] — 2026-11-17
 
@@ -127,7 +219,6 @@ And these change what you see:
 
 ### Fixed
 
-- **Population shares on track clusters**: the cluster heatmap now shows the share rows a track run clustered on, and the UMAP can be coloured by them (#2557).
 - **Channels are matched by name** when copying gates, clustering, heatmaps and HMM states; images lacking a channel are skipped with a reason (#1901, #2285).
 - **Detect aggregates** creates its population again (#2067).
 - **Tracking remembers settings per segmentation** (#1977).
@@ -1536,7 +1627,8 @@ have reached an installed client at all. This tag ends that: it outranks every p
 - **Bootstrap installer** + release workflow (`release.yml`); CI smoke-test
   workflow; README + docs.
 
-[Unreleased]: https://github.com/schienstockd/cecelia/compare/v0.2.13...HEAD
+[Unreleased]: https://github.com/schienstockd/cecelia/compare/v0.2.14...HEAD
+[0.2.14]: https://github.com/schienstockd/cecelia/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/schienstockd/cecelia/compare/v0.2.12...v0.2.13
 [0.2.12]: https://github.com/schienstockd/cecelia/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/schienstockd/cecelia/compare/v0.2.10...v0.2.11

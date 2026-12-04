@@ -197,6 +197,22 @@ conflicts, stop when merged or when it needs you.
 
 Design: [`todo/PARK_RELEASE_PLAN.md`](todo/PARK_RELEASE_PLAN.md).
 
+### Hand off a bug without opening a window
+
+`pixi run ask "<what is wrong>"` makes a worktree (`cecelia-ask-<id>`, branch `ask-<id>`; the bootstrap
+takes a few minutes) and starts a background session there with the same release line as a parked
+session: whole arc, merge when green, no check-ins. `--clip` adds the screenshot on the clipboard,
+`--image <file>…` others; `--park` waits for the 20:00 release instead of starting now.
+
+- **Watch:** it is a row named `ask-<id>` in `pixi run agents` and `pixi run recital-console`,
+  flagged `asks` when it stops on a question.
+- **Answer:** `pixi run ask --answer <id> "<text>"` (or `--file <answers.md>`) sends it now; a busy
+  session gets it at 20:00. `claude attach <id>` to talk it through instead.
+- **Tidy and ledger:** as for parked sessions. The ledger keeps your ask and your answers, not the
+  appended release line.
+
+Design: [`todo/ASK_QUEUE_PLAN.md`](todo/ASK_QUEUE_PLAN.md).
+
 ## What to press after you change something
 
 Nothing in the Julia halves is hot-reloaded — Revise is loaded but nothing ever drains its revision

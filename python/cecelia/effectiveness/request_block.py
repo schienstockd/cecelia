@@ -53,7 +53,8 @@ _HEAD_FLAG = re.compile(r"""(?:--head[=\s]|-H\s)\s*['"]?([^\s'"]+)""")
 _USER_LINE = re.compile(r'"type":\s*"user"')
 #: Housekeeping slash commands (`/compact`, `/mcp`) and their output: not a request.
 _LOCAL_COMMAND = re.compile(r"<command-name>|<local-command-(?:stdout|stderr|caveat)>")
-_IMAGE_REF = re.compile(r"\[Image #\d+\]")
+#: A pasted image (`[Image #2]`), or a screenshot `pixi run ask` names by path (`[Image: /…/clip.png]`).
+_IMAGE_REF = re.compile(r"\[Image(?: #\d+|: [^\]\n]+)\]")
 _USER_REPORT = re.compile(r"user[-_ ]?reports?\b", re.I)
 
 # One approval clause; a prompt made only of these (joined by punctuation, `and`, `then`) is dropped.
@@ -185,7 +186,7 @@ def _scan(path: pathlib.Path, *, sidechain: bool = False,
             continue
         if released and " ".join(_raw_text(content).split()) in released:
             continue
-        text, approval = split_prompt(content)
+        text, approval = split_prompt(content, released)
         if text or approval:
             prompts.append(Prompt(str(e.get("timestamp") or ""), text, approval))
     return prompts, list(calls.values())
@@ -211,13 +212,18 @@ def prompt_text(content) -> str:
     return split_prompt(content)[0]
 
 
-def split_prompt(content) -> tuple[str, str]:
+def split_prompt(content, released: _t.AbstractSet[str] = frozenset()) -> tuple[str, str]:
     """(`prompt_text`, the approval clauses it dropped: the whole prompt when it only approves, the
-    cut trailing run, or "")."""
+    cut trailing run, or ""). `released`: the session's release texts (whitespace-normalised); one
+    that ends the prompt is cut off first — `pixi run ask` puts it after the ask."""
     blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
     text = "\n".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
     images = sum(1 for b in blocks if isinstance(b, dict) and b.get("type") == "image")
     text = public_text.REMINDER.sub("", text)
+    flat = " ".join(text.split())
+    cut = next((r for r in released if flat.endswith(r) and len(flat) > len(r)), None)
+    if cut:
+        text = flat[:-len(cut)].rstrip()
     if _USER_REPORT.search(text):
         return "[worked a user report]", ""
     text = public_text.hide_pastes(text)
