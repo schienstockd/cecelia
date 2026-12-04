@@ -880,7 +880,7 @@ const nullNote = computed(() => {
 const emptyNote = computed(() => {
   const r = result.value
   if (!r || !hasMeasure.value || r.chartType === 'matrix') return ''
-  const names = emptySeriesLabels(r)
+  const names = emptySeriesLabels(r, isTrackFamily(popType.value))
   return names.length && names.length < r.series.length ? `No values: ${names.join(', ')}` : ''
 })
 

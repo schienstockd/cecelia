@@ -110,7 +110,9 @@ const COHORT_METRICS = Dict{String,Vector{String}}(
     # and one where every other image differs from random placement but this one doesn't is worth a look
     "spatialAnalysis.spatialPattern" => ["nTargetMin", "nSignificant"],
     # proximity profile: a structure far smaller than its peers', or a thin band, reads noisier
-    "spatialAnalysis.proximityProfile" => ["nStructureCells", "minBandCells"],
+    # an edge run measures from a region edge, not structure cells (its nStructureCells is 0 by
+    # construction): `nPlaced`, the counted cells the edge placed, is its "how much was measured"
+    "spatialAnalysis.proximityProfile" => ["nStructureCells", "minBandCells", "nPlaced"],
     "spatialAnalysis.detectAggregates" => ["nCells", "nAggregates", "fracAggregated"],
     "spatialAnalysis.cellContacts"     => ["nCellsA", "nContacts", "fracInContact"],
     "spatialAnalysis.contactsMeshes"   => ["nCellsA", "nContacts", "fracInContact"],
@@ -384,11 +386,15 @@ function _cohort_compute(set::CciaSet, fun_name::AbstractString, value_name::Abs
     versions = isnothing(ver) ? Dict{String,Float64}() : _cohort_versions(imgs, fun_name, value_name, ver)
     stale = _cohort_stale(versions)
     gated = isnothing(ver) ? String[] : ver.metrics
+    # same-named runs set up differently sit out the metrics their setup changes (qc/cohort_run_setup.jl)
+    setup_out = _cohort_setup_differs(imgs, fun_name, value_name)
     for mk in metric_keys
         vals = Dict{String,Float64}()
         skip = string(mk) in gated
+        differs = get(setup_out, string(mk), String[])
         for img in imgs
             skip && haskey(stale, img.uid) && continue
+            img.uid in differs && continue
             v = _read_metric(img, fun_name, value_name, mk)
             isnothing(v) || (vals[img.uid] = v)
         end
@@ -397,6 +403,7 @@ function _cohort_compute(set::CciaSet, fun_name::AbstractString, value_name::Abs
             "n" => s.n, "median" => s.median, "mad" => s.mad, "mean" => s.mean, "sd" => s.sd,
             "threshold" => Float64(threshold), "outliers" => s.outliers)
         skip && !isempty(stale) && (metrics[string(mk)]["excluded"] = sort(collect(keys(stale))))
+        isempty(differs) || (metrics[string(mk)]["setupDiffers"] = differs)
         for (uid, entry) in s.outliers
             haskey(img_findings, uid) && (entry isa AbstractDict) &&
                 push!(img_findings[uid], _cohort_finding(string(mk), entry, s.median))

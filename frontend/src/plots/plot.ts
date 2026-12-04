@@ -1325,8 +1325,12 @@ const STATS_TOP_PX    = STATS_TEXT_SIZE + STATS_TEXT_PAD + 3   // above the last
  * Joins only the dims that vary (uid / seg / path / grp) with " · ", matching frontend keyFor.
  * Must be computed over the whole series set (not per-series in isolation) because "which dims
  * vary" is a set-level property.
+ *
+ * `label` is a series' display path: raw `pathOf` for the stats brackets (they match the server's
+ * `cmp.groups`, which keep the `_tracked` leaf); `emptySeriesLabels` passes the legend's track fold.
  */
-function serverStatsLabels(series: PlotSeries[]): Map<PlotSeries, string> {
+function serverStatsLabels(series: PlotSeries[],
+                           label: (s: PlotSeries) => string = pathOf): Map<PlotSeries, string> {
   const out = new Map<PlotSeries, string>()
   if (series.length === 0) return out
   const uids  = new Set(series.map(s => String(s.uID ?? '')))
@@ -1341,7 +1345,7 @@ function serverStatsLabels(series: PlotSeries[]): Map<PlotSeries, string> {
     const parts: string[] = []
     if (dUid)  parts.push(String(s.uID ?? ''))
     if (dSeg)  parts.push(String(s.value_name ?? ''))
-    if (dPath) parts.push(pathOf(s))
+    if (dPath) parts.push(label(s))
     if (dGrp)  parts.push(String(s.group ?? ''))
     if (parts.length > 0) { out.set(s, parts.join(' · ')); continue }
     // No dims varied: fall back to server's sid convention (`vn * pop` when pop starts with '/').
@@ -1419,10 +1423,12 @@ export function reserveStatsBand(domain: number[], dataMax: number, band: number
  * difference between a bug report and an explanation.
  *
  * Reuses `serverStatsLabels` so the note names a series exactly the way the chart and the stats
- * brackets do — one label derivation, not a third.
+ * brackets do — one label derivation, not a third. `tracks` is the legend's track fold (a track
+ * family's pops; a track-grained response folds anyway, as `dimsOf` does): a `_tracked` series is
+ * then named "qc/OTI", as in the legend.
  */
-export function emptySeriesLabels(r: Pick<PlotDataResponse, 'series'>): string[] {
-  const labels = serverStatsLabels(r.series)
+export function emptySeriesLabels(r: Pick<PlotDataResponse, 'series'> & { granularity?: string }, tracks = false): string[] {
+  const labels = serverStatsLabels(r.series, dimsOf(r.series, false, r.granularity === 'track' || tracks).label)
   const out: string[] = []
   for (const s of r.series) {
     const hasArray = (s.counts?.length ?? 0) > 0 || (s.values?.length ?? 0) > 0 || (s.points?.length ?? 0) > 0
