@@ -906,14 +906,21 @@ docs/TODO.md.)
   `/api/labels/by_category` as `categories`). A category keeps its own palette slot — the population
   lends its name, never its colour. Only an `in`/`eq` cluster population claims its values (a `neq 3`
   pop holds everything but 3). Each row is named by its own image's and segmentation's populations,
-  falling back per ID to its clustering run's (`partOf`) — two runs' ID 3 are not the same cluster.
-  `_named_cluster_frame` in `plot_data.jl` rewrites the frame before aggregation, using the same claims as the viewer's colour-by legend
-  (`pop_label_overrides`).
+  falling back per ID to its clustering run's (`partOf`, the other members loaded from the project) —
+  two runs' ID 3 are not the same cluster. An image's own copy that is a SUBSET of the run's (an older
+  mirror: Directed = 3 where the run has 3, 4) is extended; one naming the population with IDs the run's
+  copy doesn't (Directed = 1) is a redefinition and is not; copies that disagree are logged.
+  `_named_cluster_frame` in `plot_data.jl` rewrites the frame before aggregation. The names come from
+  `cluster_run_names` (`gating/popmanager/cluster_names.jl`) — the SAME resolver the viewer colour-by
+  legend and the movie title card read (`_pop_labels_for`), so the two surfaces can't disagree.
 - **Composition per image** — OPT-IN per spec (`dataSource.composition: true` → request field
   `composition`; never inferred, since the integer-level sniff calls real measures categorical): a
   categorical measure on **box / beeswarm / violin / bar** (`COMPOSITION_CHARTS`): one series per (population, category), each point ONE IMAGE's fraction of
   that population in that category (`_composition_frame`). Complete cases as in the population summary:
-  an image with none of a category is a 0, not a missing point. Compare-by-attribute and the group tests
+  an image with none of a category is a 0, not a missing point — within its clustering RUN for a cluster
+  column: images of different runs don't share a category set, so an image whose run has no "Directed"
+  gives no Directed point (not a false 0), and an unnamed ID there is qualified by its run
+  (`1 (run KDIeEm)`) rather than pooled with another run's ID 1. Compare-by-attribute and the group tests
   apply as for any distribution chart; the Split-by and summary-level controls are hidden (the category
   IS the split, the image IS the unit). Boxes split by a category keep one colour per level across
   populations (its palette slot), not a hue per box.
@@ -1096,7 +1103,10 @@ extras, and the response carries `fit` (`modelMeasurements, numStates, logLik, b
 `SummaryPanel` shows it as a footer `PlotNotice` ("Fitted on speed, angle · 3 states"; amber when the
 fit did not converge), via `utils/hmmFitNote.ts`. Without it a run fitted on shape descriptors drew the
 spec's speed/angle rows, and a plotted correlate read like a modelled measure. Resolved in
-`_hmm_profile_fit` before the frame is read, in all four `plot_summary_data` methods.
+`_hmm_profile_fit` before the frame is read, in all four `plot_summary_data` methods. Across images the
+records must agree (all fields but the per-image `at`): a column re-run on a subset leaves the others
+holding the earlier run's record, so the response then carries `fitMixed: true` instead of `fit`, the
+rows are the requested ones, and the footer warns "Mixed HMM runs".
 
 **HMM state count (`elbow` chart, `hmm_state_count.json`) — a second precomputed readout.** Every
 HMM run recorded on the selected images (`{props}.hmmfit.json`), grouped into FAMILIES of runs that

@@ -280,6 +280,7 @@ export interface PlotDataResponse {
   category?: string        // the categorical column the matrix was built from
   curves?: HmmFitCurve[]   // chartType "elbow": one curve per family of HMM runs differing only in K
   fit?: HmmFitSummary      // profile over an HMM state column: the run's fit record (rows = its modelled measures first)
+  fitMixed?: boolean       // ...whose plotted images hold different runs: no `fit`, rows as requested
   comparisons?: ComparisonsResult   // between-group stats, present only when requested + applicable
   // per-image metric (imageMetric): the run plotted, every run on the images, and the run's populations
   suffix?: string

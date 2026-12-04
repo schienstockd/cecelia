@@ -364,17 +364,18 @@ end
 # (`_title_card_content` below). Pure — walks pop trees, no viewer canvas.
 
 # Gather a {value(str) => X} map for colouring by `column`, pooling every user population (across
-# segmentations, in the given pop_types) that FILTERS on `column` via `getter` (a `PopulationTree →
-# Dict`, e.g. `pop_label_overrides` for the pop name). First pop (by
-# segmentation/type order) wins a shared value. Empty when `column` is blank / a special key.
-function _gather_pop_overrides(img, column::AbstractString, pop_types, getter)::Dict{String,String}
+# segmentations, in the given pop_types) that FILTERS on `column` — `names_of(vn, pop_type)` gives one
+# (segmentation, pop type)'s map. First pop (by segmentation/type order) wins a shared value: the
+# viewer's colour-by pools the column's levels over every loaded segmentation, so the legend does too.
+# Empty when `column` is blank / a special key.
+function _gather_pop_overrides(img, column::AbstractString, pop_types, names_of)::Dict{String,String}
     out = Dict{String,String}()
     (isempty(column) || column == "track_id") && return out
     for vn in versioned_keys(img.label_props)
         is_reserved_value_name(vn) && continue
         for pt in pop_types
             try
-                for (k, val) in getter(_live_map(img, vn, pt), column)
+                for (k, val) in names_of(String(vn), pt)
                     get!(out, k, val)
                 end
             catch
@@ -386,8 +387,15 @@ function _gather_pop_overrides(img, column::AbstractString, pop_types, getter)::
 end
 
 # {value(str) => population name} — so the colour-by legend reads the pop name where one defines a value.
-_pop_labels_for(img, column::AbstractString, pop_types) =
-    _gather_pop_overrides(img, column, pop_types, pop_label_overrides)
+# A cluster column reads the SAME names the plots do (`cluster_run_names`, the image's own cluster
+# populations then its clustering run's), so a run member without its own copy of the names says
+# "Directed" here as on the plot, not the raw IDs; other pop types read the image's own populations.
+function _pop_labels_for(img, column::AbstractString, pop_types)
+    c = Cecelia.ClusterNames()           # run members load from the image's project
+    names_of(vn, pt) = (Cecelia._is_cluster_pop_type(pt) && startswith(column, Cecelia._cluster_measure_prefix(pt))) ?
+        Cecelia.cluster_run_names(c, img, vn, pt, column) : pop_label_overrides(_live_map(img, vn, pt), column)
+    _gather_pop_overrides(img, column, pop_types, names_of)
+end
 
 # Merge the client's user colour overrides ({value(str) => hex}, from recolouring a legend swatch) on
 # TOP of the slot colours — the user's explicit choice wins.

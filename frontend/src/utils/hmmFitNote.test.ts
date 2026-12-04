@@ -18,6 +18,11 @@ describe('hmmFitNote', () => {
     expect(hmmFitNote(undefined)).toBeNull()
     expect(hmmFitNote({})).toBeNull()
   })
+  it('warns, without a caption, when the images hold different runs', () => {
+    const n = hmmFitNote({ numStates: 2 }, true)
+    expect(n?.tone).toBe('warn')
+    expect(n?.text).toBe('Mixed HMM runs')
+  })
   it('tolerates missing numbers', () => {
     expect(hmmFitNote({ numStates: 2 })?.tip).toBe('Log-likelihood – · BIC –')
   })

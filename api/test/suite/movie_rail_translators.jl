@@ -723,6 +723,45 @@ end
   end
 end
 
+@testset "API: overlay legend — a clustering run's member reads the run's cluster names, as the plot does" begin
+    # Cluster populations are run-global but sit only in the sidecars the user mirrored them to. The plot
+    # names a member image's IDs from its run (`cluster_run_names`), and the legend reads the same names.
+    fx = fixture_for(:cells, :movie, Symbol("track-table"), Symbol("multi-image"))
+    if fx === nothing
+        @test_skip "multi-image tracked fixture (missing)"
+    else
+        dir = mktempdir()
+        cp(fx.project, joinpath(dir, basename(fx.project)))
+        old = Cecelia.cecelia_conf()["dirs"]["projects"]
+        try
+            Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+            puid, vn = basename(fx.project), fx.value_name
+            a = _gating_image(puid, fx.uid)[1]
+            uids = [basename(r) for (r, _, fs) in walkdir(joinpath(dir, puid)) if "ccid.json" in fs]
+            b = _gating_image(puid, only(u for u in uids if u != a.uid))[1]
+            run(part) = for im in (a, b)
+                write(Cecelia.props_sidecar_path(Cecelia.img_track_props_path(im, vn), "clustfeatures"),
+                      JSON3.write(Dict("clusters.mv" => Dict("features" => String[], "partOf" => part(im)))))
+            end
+            run(_ -> [a.uid, b.uid])                     # one run over both images …
+            m = PopulationTree(pop_type = "trackclust", value_name = vn)
+            add_pop!(m, "Directed"; filter_measure = "clusters.mv", filter_fun = "in", filter_values = [0, 2],
+                     colour = "#c061cb")
+            save_pop_tree!(m, a)                          # … its names mirrored to `a` only
+            want = Dict("0" => "Directed", "2" => "Directed")
+            @test _pop_labels_for(a, "clusters.mv", COLOUR_BY_POP_TYPES) == want
+            @test _pop_labels_for(b, "clusters.mv", COLOUR_BY_POP_TYPES) == want
+            # the plot's names for `b`, alone on its plot, are the legend's
+            @test Cecelia._cluster_category_names([b], [""], [vn], "clusters.mv", :track).names[("", vn)] == want
+            # `b` re-clustered on its own: another run's names say nothing about its IDs
+            run(im -> [im.uid])
+            @test isempty(_pop_labels_for(b, "clusters.mv", COLOUR_BY_POP_TYPES))
+        finally
+            Cecelia.cecelia_conf()["dirs"]["projects"] = old
+        end
+    end
+end
+
 @testset "API: movie rail — the server reads every key the viewer's look sends (DRAW_SPEC_PLAN D4)" begin
     # `frontend/src/utils/viewer/lookKeys.parity.json` is every key `viewerLook` sends (pinned by
     # `drawSpec.test.ts`). A key no server file names would be dropped on the way to the renderer —

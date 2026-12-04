@@ -503,27 +503,45 @@ end
 # so an image with no Directed tracks is a 0, not a missing dot (which would bias the box upward). A
 # (population, image) with no categorised object has no denominator and gives no rows. The category
 # lands in the `cat` column, for `_series_groups` to split by.
-function _composition_frame(df::DataFrame, cat::AbstractString; col::AbstractString="proportion")::DataFrame
+#
+# "Seen anywhere" is within a SCOPE — per row, `scope` (default: its segmentation). A cluster column
+# across images of different clustering runs is scoped by run (`_composition_scope`): an image whose run
+# has no "Directed" gives no Directed point rather than a false 0, since two runs' categories are not one
+# set. A unit pooling several scopes ("pool populations") takes the union of their categories.
+function _composition_frame(df::DataFrame, cat::AbstractString; col::AbstractString="proportion",
+                            scope::Union{Nothing,AbstractVector}=nothing)::DataFrame
     has_uid = :uID in propertynames(df); has_vn = :value_name in propertynames(df)
     vn  = has_vn  ? String.(df.value_name) : fill("", nrow(df))
     uid = has_uid ? String.(df.uID) : fill("", nrow(df))
     pop = String.(df.pop)
+    sc  = scope === nothing ? vn : String.(scope)
     cnt = Dict{NTuple{4,String},Int}(); tot = Dict{NTuple{3,String},Int}()
-    units = NTuple{3,String}[]; levels = Dict{String,Vector{String}}()   # segmentation → categories
+    units = NTuple{3,String}[]; levels = Dict{String,Vector{String}}()   # scope → categories
+    uscopes = Dict{NTuple{3,String},Vector{String}}()                    # unit → its scopes
     for (i, v) in enumerate(df[!, cat])
         (ismissing(v) || (v isa Real && !isfinite(v))) && continue
         k = _catkey(v); u = (vn[i], pop[i], uid[i])
         haskey(tot, u) || push!(units, u)
         tot[u] = get(tot, u, 0) + 1
         cnt[(u..., k)] = get(cnt, (u..., k), 0) + 1
-        lv = get!(levels, vn[i], String[]); k in lv || push!(lv, k)
+        lv = get!(levels, sc[i], String[]); k in lv || push!(lv, k)
+        us = get!(uscopes, u, String[]); sc[i] in us || push!(us, sc[i])
     end
     vns = String[]; pops = String[]; uids = String[]; ks = String[]; vals = Float64[]
-    for u in units, k in _sort_cats(levels[u[1]])
+    for u in units, k in _sort_cats(unique(reduce(vcat, (levels[s] for s in uscopes[u]); init = String[])))
         push!(vns, u[1]); push!(pops, u[2]); push!(uids, u[3]); push!(ks, k)
         push!(vals, get(cnt, (u..., k), 0) / tot[u])
     end
     DataFrame("value_name" => vns, "pop" => pops, "uID" => uids, String(cat) => ks, String(col) => vals)
+end
+
+# Each row's composition scope: its clustering run (`level_runs[(uID, value_name)]`, the run ids
+# `_cluster_category_names` resolved) where one is known, else its segmentation.
+function _composition_scope(df::DataFrame, level_runs)
+    vn  = :value_name in propertynames(df) ? String.(df.value_name) : fill("", nrow(df))
+    level_runs === nothing && return vn
+    uid = :uID in propertynames(df) ? String.(df.uID) : fill("", nrow(df))
+    String[get(level_runs, (uid[i], vn[i]), vn[i]) for i in 1:nrow(df)]
 end
 
 # IMAGE as the statistical unit: collapse each image to ONE datapoint per series — the MEAN (or MEDIAN,
@@ -686,26 +704,40 @@ end
 # A profile heatmap over an HMM state column shows the measures the run was FITTED on first, then the
 # requested extras — the spec's fixed rows otherwise show speed/angle whatever the run modelled, and
 # nothing tells a modelled row from a plotted correlate. Resolved before the frame is read (the rows
-# must be requested from pop_df). One joint fit per run, so the first segmentation carrying the
-# record speaks for all of them. `nothing` = not an HMM profile, or a run fitted before the record.
+# must be requested from pop_df). One joint fit writes the same record into every segmentation it
+# decoded, so one record speaks for all — but only while they ARE the same run: a column re-run on a
+# subset of the images leaves the others holding the earlier run's record, and their states are pooled
+# into the same rows. Records that disagree (`_hmm_same_fit`) → `:mixed`: no caption, no modelled-rows
+# order, and the response says the column mixes runs. `nothing` = not an HMM profile, or no record.
 function _hmm_profile_fit(imgs::AbstractVector{<:CciaImage}, vns, chart_type::AbstractString,
                           matrix_mode, category)
     (chart_type == "matrix" && matrix_mode !== nothing && String(matrix_mode) == "profile" &&
      category !== nothing && startswith(String(category), _HMM_STATE_PREFIX)) || return nothing
     run = String(category)[ncodeunits(_HMM_STATE_PREFIX)+1:end]
+    found = nothing
     for img in imgs, vn in vns
         e = try
             hmm_fit_entry(img_label_props_path(img, resolve_value_name(img, vn)), run)
         catch
             nothing
         end
-        e === nothing || return e
+        e === nothing && continue
+        if found === nothing
+            found = e
+        elseif !_hmm_same_fit(found, e)
+            @warn "HMM state column $(category) holds different runs across the plotted images — no fit caption"
+            return :mixed
+        end
     end
-    nothing
+    found
 end
 
+# Two fit records describe the same run: every field but the write time (`at`, stamped per image).
+_hmm_same_fit(a::AbstractDict, b::AbstractDict) =
+    Dict(k => v for (k, v) in a if k != "at") == Dict(k => v for (k, v) in b if k != "at")
+
 # profile rows: the modelled measures, then the requested ones not already among them
-_hmm_profile_rows(measures, fit) = fit === nothing ? measures :
+_hmm_profile_rows(measures, fit) = (fit === nothing || fit === :mixed) ? measures :
     unique(vcat(String[string(m) for m in get(fit, "modelMeasurements", String[])],
                 String[string(m) for m in something(measures, String[])]))
 
@@ -714,6 +746,7 @@ _hmm_fit_caption(fit) = Dict{String,Any}(k => get(fit, k, nothing) for k in
     ("modelMeasurements", "numStates", "logLik", "bic", "converged"))
 
 function _attach_hmm_fit!(result::Dict{String,Any}, fit)
+    fit === :mixed ? (result["fitMixed"] = true) :
     fit === nothing || (result["fit"] = _hmm_fit_caption(fit))
     result
 end
@@ -733,6 +766,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
                       matrix_normalize::Symbol=:none,
                       attr_map::Union{Nothing,AbstractDict}=nothing,
                       pop_order=nothing, attr_order=nothing,
+                      level_runs::Union{Nothing,AbstractDict}=nothing,
                       stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
     # grouped by image attribute: the boxes are population × attribute group, so test the attribute
     # groups within each population (`_stats_within_pops`); otherwise the populations ARE the comparison.
@@ -763,18 +797,21 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
     # never inferred from the column: the integer-level sniff calls plenty of real measures categorical
     # (a test frame's 1/2/3 values, a 0/1 flag), and those must keep their ordinary boxes. The panel sets
     # it for a categorical measure on these charts (plot.ts COMPOSITION_CHARTS).
-    composed = composition && measure !== nothing && chart_type in ("boxplot", "violin", "strip", "points", "bar") &&
+    composed = composition && measure !== nothing && chart_type in _COMPOSITION_CHARTS &&
                String(measure) in names(df) && !_is_var_measure(var_cols, String(measure)) &&
                _is_categorical_col(df[!, String(measure)], String(measure))
     if composed
         group_by = String(measure)
+        # each row's category scope — its clustering run where the frame spans runs (`level_runs`,
+        # `_named_cluster_frame`), read before "pool populations" blanks the segmentation
+        scope = _composition_scope(df, level_runs)
         # "pool populations": the fractions are of the POOLED objects per image — boxes of the separate
         # populations' fractions side by side would read between-population difference as image spread
         if collapse_series
             df = copy(df); df[!, :pop] = fill("", nrow(df))
             :value_name in propertynames(df) && (df[!, :value_name] = fill("", nrow(df)))
         end
-        df = _composition_frame(df, group_by; col="proportion")
+        df = _composition_frame(df, group_by; col="proportion", scope=scope)
         measure = "proportion"; normalize = :none
         by_image = attr_map !== nothing          # as the population summary: images are the points
     elseif measure === nothing && chart_type in ("boxplot", "violin", "strip", "points", "bar")
@@ -1301,85 +1338,68 @@ end
 # Where the user has NAMED clusters — a cluster population selecting IDs of that column (Directed = IDs
 # 3 and 4) — the chart reads the name, and the IDs sharing a name pool into ONE category: "what fraction
 # of the OTI tracks are Directed?" is the question; five raw IDs answer a different one. An ID no
-# population claims keeps its number. The names come from the viewer colour-by legend's resolver
-# (`pop_label_overrides`); the legend reads only the image's own maps, so on a run member without its
-# own copy the plot (run fallback below) can name what the legend numbers. Colour stays the category's
-# own palette slot — a population lends its name, never its colour.
+# population claims keeps its number. Colour stays the category's own palette slot — a population lends
+# its name, never its colour.
 #
-# PER RUN, never across runs: a row reads its own (image, segmentation)'s cluster populations, falling
-# back to the names any image of the SAME clustering run gave (cluster pops are run-global, but each
-# image's sidecar only holds them where the user mirrored them — a member image without its own copy
-# must not lose the names and read its Directed tracks as a false 0). Two images from DIFFERENT runs
-# never share: one run's "ID 3 = Directed" says nothing about another run's ID 3. The run is the
-# clustfeatures `partOf` set (the images clustered together); a run that recorded none is its own image.
+# PER RUN, never across runs, and the SAME names the viewer colour-by legend reads: each (image,
+# segmentation) resolves through `cluster_run_names` (gating/popmanager/cluster_names.jl) — its own
+# cluster populations, then, per ID, the names another image of the same clustering run gave. That file
+# holds the rule (a stale copy is extended, a redefinition is not; copies that disagree are logged).
 # `keys` parallels `imgs` — the `uID` a multi-image frame carries, or "" for a single-image frame.
 #
-# `nothing` when `measure` is not a cluster column or nothing names it; else `(own, run, run_of,
-# `own[(key, vn)]` and `run[run id]` are `{id key → name}`, `run_of[(key, vn)]` the run id. Names
-# only — a category keeps its own palette slot; a population lends its NAME, never its colour.
+# `nothing` when `measure` is not a cluster column; else `(names, run_of)`: `names[(key, vn)]` is
+# `{id key → name}` (absent where nothing names it), `run_of[(key, vn)]` the run id
+# (`cluster_recorded_run`; absent for a run that recorded no members) — what the per-image composition
+# scopes its categories by.
 function _cluster_category_names(imgs, keys, value_names, measure, granularity::Symbol)
     measure === nothing && return nothing
     m = String(measure)
-    # the cluster pop type whose family prefix the column carries, at the plot's grain (the one prefix
-    # decision is `_cluster_measure_prefix`, never spelled here)
-    pt = findfirst(t -> startswith(m, _cluster_measure_prefix(t)) && is_track_grained(t) == (granularity === :track),
-                   collect(CLUSTER_POP_TYPES))
+    pt = cluster_column_pop_type(m, granularity)
     pt === nothing && return nothing
-    pt = CLUSTER_POP_TYPES[pt]
-    family = _cluster_measure_family(pt); suffix = m[ncodeunits(family)+2:end]
-    own = Dict{Tuple{String,String},Dict{String,String}}(); run = Dict{String,Dict{String,String}}()
-    run_of = Dict{Tuple{String,String},String}()
-    # sorted by image key, so a name two images of one run disagree on resolves the same way whatever
-    # order the images were selected in (first by key wins)
-    for (img, key) in sort!(collect(zip(imgs, keys)); by = t -> String(t[2])),
-        vn in unique(resolve_value_name(img, v) for v in value_names)
-        props = granularity === :track ? img_track_props_path(img, vn) : img_label_props_path(img, vn)
-        entry = isfile(props) ? _clustfeatures_entry(props, suffix; family=family) : nothing
-        # the SEGMENTATION is part of the run: two segmentations clustered separately share image uids
-        # but not clusters (segmentations clustered TOGETHER already share names on one image through
-        # `load_pop_tree`'s co-clustered borrow)
-        rid = vn * "@" * join(sort!(unique!(vcat(_clustfeatures_part_of(entry, img.uid), [String(img.uid)]))), ",")
-        run_of[(String(key), vn)] = rid
-        pm = load_pop_tree(img; value_name=vn, pop_type=pt, backfill_save=false)   # a plot read never writes
-        names_ = pop_label_overrides(pm, m)
-        isempty(names_) && continue
-        own[(String(key), vn)] = names_
-        shared = get!(run, rid, Dict{String,String}())
-        for (k, nm) in names_; haskey(shared, k) || (shared[k] = nm); end
+    c = ClusterNames(collect(imgs))
+    names = Dict{Tuple{String,String},Dict{String,String}}(); run_of = Dict{Tuple{String,String},String}()
+    for (img, key) in zip(imgs, keys), vn in unique(resolve_value_name(img, v) for v in value_names)
+        rid = cluster_recorded_run(img, vn, pt, m)
+        rid === nothing || (run_of[(String(key), vn)] = rid)
+        nm = cluster_run_names(c, img, vn, pt, m)
+        isempty(nm) || (names[(String(key), vn)] = nm)
     end
-    isempty(own) ? nothing : (own = own, run = run, run_of = run_of)
+    (names = names, run_of = run_of)
 end
 
-# The name a row of (key, vn) reads for cluster ID `k`: its own population's, else its run's, else
-# `nothing`. PER ID: an image holding only SOME of the run's names (one population mirrored across the
-# set, a later one not) must still read the others from the run, not count them as a false 0. But never
-# a run name the image DEFINES itself: if this image's "Directed" is ID 1, the run's "Directed = 3, 4"
-# must not widen it.
+# The name a row of (key, vn) reads for cluster ID `k`, or `nothing` (it keeps its number).
 function _row_cluster_name(named, key, vn, k)
-    mine = get(named.own, (key, vn), nothing)
-    nm = mine === nothing ? nothing : get(mine, k, nothing)
-    nm === nothing || return nm
-    shared = get(named.run, get(named.run_of, (key, vn), ""), nothing)
-    nm = shared === nothing ? nothing : get(shared, k, nothing)
-    (nm === nothing || (mine !== nothing && nm in values(mine))) ? nothing : nm
+    d = get(named.names, (key, vn), nothing)
+    d === nothing ? nothing : get(d, k, nothing)
 end
+
+# A composition over images of more than one clustering run of a segmentation: an UNNAMED ID is that
+# run's cluster, not the other run's ID of the same number, so it is qualified by the run's members —
+# "1 (run a, b)". Every member, not just the first: a run re-run on a subset of its images shares its
+# first image with the earlier run. Names are the user's and stay shared.
+_run_qualified(k::AbstractString, rid::AbstractString) =
+    string(k, " (run ", join(split(last(split(rid, "@"; limit = 2)), ","), ", "), ")")
 
 # The charts that read a categorical measure's levels: the frequency family, and the per-image
 # composition (`_composition_frame`) behind box/violin/strip/bar.
-const _CATEGORY_LEVEL_CHARTS = ("frequency", "boxplot", "violin", "strip", "points", "bar")
+const _COMPOSITION_CHARTS = ("boxplot", "violin", "strip", "points", "bar")
+const _CATEGORY_LEVEL_CHARTS = ("frequency", _COMPOSITION_CHARTS...)
 
 """
-    _named_cluster_frame(df, imgs, keys, value_names, measure, granularity, chart_type) -> (df, named)
+    _named_cluster_frame(df, imgs, keys, value_names, measure, granularity, chart_type; composition) -> (df, named)
 
 Rewrite a cluster column to the names the user gave its IDs (see `_cluster_category_names`), each row
 by its own run's names, so every chart that reads the levels — frequency and the per-image composition —
-pools the IDs that share a name (Directed = 3 + 4); an unnamed ID keeps its number. Returns a COPY (a
-`pop_df` frame may be cached) and the claims, plus `members` — per `"{key}|{vn}"`, name → the ID keys
-pooled under it there — so a linked-brush chip resolves against the TARGET image's own names; or
-`(df, nothing)` untouched when the chart doesn't read levels or nothing names them.
+pools the IDs that share a name (Directed = 3 + 4); an unnamed ID keeps its number — qualified by its run
+on a composition over more than one run of a segmentation (`_run_qualified`). Returns a COPY (a `pop_df`
+frame may be cached) and `(members, run_of)`: `members` — per `"{key}|{vn}"`, category → the ID keys
+pooled under it there — so a linked-brush chip resolves against the TARGET image's own names, and
+`run_of` — each (key, vn)'s run, the composition's category scope. The frame comes back untouched when
+nothing is renamed, and with `nothing` when the chart doesn't read levels or the column isn't a cluster one.
 """
 function _named_cluster_frame(df::DataFrame, imgs, keys, value_names, measure, granularity::Symbol,
-                              chart_type::AbstractString; matrix_mode=nothing, category=nothing)
+                              chart_type::AbstractString; matrix_mode=nothing, category=nothing,
+                              composition::Bool=false)
     # a composition heatmap's columns ARE the category's levels — named regions read as their names
     if chart_type == "matrix" && matrix_mode !== nothing && String(matrix_mode) == "composition"
         measure = category
@@ -1390,16 +1410,26 @@ function _named_cluster_frame(df::DataFrame, imgs, keys, value_names, measure, g
     (nrow(df) == 0 || !(m in names(df))) && return (df, nothing)
     named = _cluster_category_names(imgs, keys, value_names, m, granularity)
     named === nothing && return (df, nothing)
+    members = Dict{String,Dict{String,Set{String}}}()
+    # the segmentations whose plotted images span more than one run (`_run_qualified`)
+    runs_per_vn = Dict{String,Set{String}}()
+    for ((_, vn), rid) in named.run_of; push!(get!(runs_per_vn, vn, Set{String}()), rid); end
+    multi = composition && chart_type in _COMPOSITION_CHARTS ?
+            Set(vn for (vn, r) in runs_per_vn if length(r) > 1) : Set{String}()
+    claims = (members = members, run_of = named.run_of)
+    isempty(named.names) && isempty(multi) && return (df, claims)
     has_uid = :uID in propertynames(df); has_vn = :value_name in propertynames(df)
     fallback_vn = resolve_value_name(first(imgs), isempty(value_names) ? nothing : first(value_names))
-    members = Dict{String,Dict{String,Set{String}}}()
     col = Vector{Union{Missing,String}}(undef, nrow(df))
     for (i, v) in enumerate(df[!, m])
         (ismissing(v) || (v isa Real && !isfinite(v))) && (col[i] = missing; continue)
         k = _val_key(v)
         key = has_uid ? String(df.uID[i]) : ""; vn = has_vn ? String(df.value_name[i]) : fallback_vn
         nm = _row_cluster_name(named, key, vn, k)
-        if nm === nothing
+        if nm === nothing && vn in multi
+            col[i] = _run_qualified(_catkey(v), get(named.run_of, (key, vn), vn))
+            push!(get!(get!(members, "$key|$vn", Dict{String,Set{String}}()), col[i], Set{String}()), k)
+        elseif nm === nothing
             col[i] = _catkey(v)
         else
             col[i] = nm
@@ -1407,13 +1437,13 @@ function _named_cluster_frame(df::DataFrame, imgs, keys, value_names, measure, g
         end
     end
     out = copy(df); out[!, m] = col
-    (out, (members = members,))
+    (out, claims)
 end
 
 # `categoryMembers` on the response (`"{uID}|{value_name}"` → name → the IDs pooled under it there; uID
 # "" on a single-image plot) lets a linked-brush chip select a named category's rows in its target image.
 function _attach_cluster_names!(result::Dict{String,Any}, named)
-    named === nothing && return result
+    (named === nothing || isempty(named.members)) && return result
     result["categoryMembers"] = Dict{String,Dict{String,Vector{String}}}(
         at => Dict(nm => sort!(collect(ids)) for (nm, ids) in per) for (at, per) in named.members)
     result
@@ -1638,7 +1668,8 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                                 pop_cols=cols) :
         pop_df(imgs, uids, pop_type, pops; value_name=eff_vn, granularity=granularity, pop_cols=cols)
     shares_changed = _freeze_cluster_shares!(df, imgs, pop_type, sfx)
-    df, named = _named_cluster_frame(df, imgs, uids, [eff_vn], measure, granularity, chart_type; matrix_mode=matrix_mode, category=category)
+    df, named = _named_cluster_frame(df, imgs, uids, [eff_vn], measure, granularity, chart_type; matrix_mode=matrix_mode, category=category,
+                                     composition=composition)
     result = _summary_agg(df, chart_type; measure=measure, granularity=granularity,
                           nbins=nbins, normalize=normalize, by_image=(scope == :per_image),
                           group_by=group_by, var_cols=_var_measure_set(imgs, eff_vn), pop_order=pops,
@@ -1647,6 +1678,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                           matrix_mode=matrix_mode, measures=measures, category=category,
                           separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                           attr_map=attr_map, attr_order=attr_order,
+                          level_runs=named === nothing ? nothing : named.run_of,
                           stats_enabled=stats_enabled, stats_test=stats_test)
     result["scope"] = String(scope)
     _attach_hmm_fit!(result, fit)
@@ -1890,7 +1922,8 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
         pop_df(imgs, uids, pop_type, pops; value_name=vn, granularity=granularity, pop_cols=pcols,
                expand_cluster_pops=false))
     shares_changed = _freeze_cluster_shares!(df, imgs, pop_type, _cluster_matrix_suffix(chart_type, category, matrix_mode))
-    df, named = _named_cluster_frame(df, imgs, uids, first.(targets), measure, granularity, chart_type; matrix_mode=matrix_mode, category=category)
+    df, named = _named_cluster_frame(df, imgs, uids, first.(targets), measure, granularity, chart_type; matrix_mode=matrix_mode, category=category,
+                                     composition=composition)
     result = _summary_agg(df, chart_type; measure=measure, granularity=granularity,
                           nbins=nbins, normalize=normalize, by_image=(scope == :per_image),
                           group_by=group_by,
@@ -1900,6 +1933,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                           matrix_mode=matrix_mode, measures=measures, category=category,
                           separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                           attr_map=attr_map, attr_order=attr_order,
+                          level_runs=named === nothing ? nothing : named.run_of,
                           stats_enabled=stats_enabled, stats_test=stats_test)
     result["scope"] = String(scope)
     _attach_hmm_fit!(result, fit)
