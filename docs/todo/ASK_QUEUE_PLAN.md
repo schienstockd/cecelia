@@ -1,6 +1,6 @@
 # Ask queue: hand work off without sitting at a console — bug asks and plan briefs
 
-**Status:** agreed (2026-12-04). Nothing built. Decisions 1–11 agreed; no open questions. **Brief:** [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md)
+**Status:** P1 built (2026-12-04): `pixi run ask` (`ask.py`), ask records in `park.py`, the ledger's cut; not yet run on a real ask. P2 next. Decisions 1–11 agreed; no open questions. **Brief:** [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md)
 ("requirements in, PRs out"). **Builds:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md) P3
 (`park-new`). Its gate ("only if P1's numbers show fire-and-forget asks still open windows") was
 lifted by the maintainer on 2026-12-04. **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md)
@@ -98,7 +98,9 @@ pasted in. The "get back to me" stop is wanted. Lane 2 batches the live back-and
    - An ask's record file is named by the ask id for its whole life. `save()` names others by
      `session` and `load()` drops a record without one, so both learn the ask kind. One file, never a
      second.
-   - The session's UUID, looked up in `claude agents --json` by name after `--bg` prints its short id.
+   - The session's UUID, looked up in `claude agents --json` by the short id `--bg` prints (three
+     looks, 2 s apart); if still missing, `release`, `finish` and `--answer` take it by the ask's
+     session name from the list they read (`fill_session`), `park` finds the record by name, and the ledger by the live session's name at capture, saving the id for a later rescan.
      The ledger matches on the UUID.
    - The start written as the first `releases` entry, holding the instruction text appended to the
      ask (decisions 6 and 8). Then `waiting()` is false, and the 20:00 release never resumes a
@@ -121,6 +123,8 @@ pasted in. The "get back to me" stop is wanted. Lane 2 batches the live back-and
    stored as a typed prompt. `request_block` drops a prompt equal to a release; for the first prompt,
    `split_prompt`'s tail step (which already cuts a trailing go-ahead off an ask, `_APPROVAL_TAIL`)
    also cuts a recorded release text, so both cuts live in one place and the ask is what is left.
+   (Built for every prompt, not just the first: a later prompt that ends in a release text is
+   boilerplate too.)
    `split_prompt` sees only the content today, so `_scan` passes the session's released texts down,
    compared after the same whitespace normalising as the exact match; `ask` always puts the appended
    text last, after the image paths. For a brief, the ask is the archived brief, already public in
@@ -176,11 +180,12 @@ pasted in. The "get back to me" stop is wanted. Lane 2 batches the live back-and
 
 ## Phases
 
-- **P1 — bug asks, now and tonight.** `ask` (text, `--image`, `--clip`, `--park`, `--answer`), the
+- **P1 — bug asks, now and tonight. Built 2026-12-04.** Checked on 2.1.336 with a throwaway session: `claude --bg -n` in a sibling worktree starts without the trust prompt, and `claude agents --json` lists it by the short id `--bg` prints, with its `sessionId`. An answer's `releases` entry carries `answer: true`, so the ledger keeps it as his words. `ask` (text, `--image`, `--clip`, `--park`, `--answer`), the
   ask record in `park.py` (`ask_kind`, kept by `park_record`), `release` starting never-run asks, the ledger's release-text cut, `agents` rows
   named `ask-<id>`. Tests in `test_park.py` style: the fakes copy 2.1.336's real `--bg` output, and no
-  test reaches the real `claude` or `gh`. Touchpoints: `park.py` (about +150 lines), `pixi.toml` (one
-  task), `request_block.py` (the cut and its plumbing from `_scan`), `test_park.py`, `test_request_block.py`. Done when: five real asks merged
+  test reaches the real `claude` or `gh`. Touchpoints as built: `ask.py` (new, the command),
+  `park.py` (+93/−28: the ask record, `release` starting never-run asks), `pixi.toml` (one task),
+  `request_block.py` (the cut and its plumbing from `_scan`), `test_ask.py` (new), `test_request_block.py`. Done when: five real asks merged
   without a window.
 - **P2 — briefs.** `--brief` (archive move and banner, the plan-first text), the stop line naming the
   plan's questions, `--answer --file`, the release line sent with the answers, `ASK_BRIEF`, `stop_pending` and its `finish` step,
