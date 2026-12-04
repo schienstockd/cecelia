@@ -4,7 +4,7 @@
 # entries of runs whose columns it dropped must go — a record never outlives its column
 # (docs/DATAMODEL.md). Inside `segment.correct_measures` the restore brings those columns back, and
 # their records must come back with them. A carry-over snapshot left on disk by an aborted run must
-# not stop a plain re-measure from pruning. Uses `_label_import_project` (label_import.jl).
+# not stop a plain re-measure from pruning, nor be restored by a later run. Uses `_label_import_project` (label_import.jl).
 
 function _seed_runs!(props::AbstractString)
     n = n_obs(label_props(props))
@@ -38,6 +38,17 @@ end
         @test !isfile(Cecelia._clustfeatures_path(props))   # nothing saved → nothing written
         Cecelia._carryover_clear_sidecars!(d)
         @test !isfile(copy_of("hmmfit"))
+        # the run-id check: only a non-empty id equal to the stamp the snapshot wrote counts
+        from_run(id) = Cecelia._carryover_from_this_run(d, id === nothing ? Dict{String,Any}() :
+                                                         Dict{String,Any}(Cecelia.COMPOSITE_RUN_ID_KEY => id))
+        @test !from_run("a")                                   # no stamp on disk
+        Cecelia._carryover_save_sidecars!(d, props, "a")
+        @test from_run("a")
+        @test !from_run("b") && !from_run(nothing) && !from_run("")
+        Cecelia._carryover_save_sidecars!(d, props, "")        # a stamp with no id matches nothing
+        @test !from_run("") && !from_run(nothing)
+        Cecelia._carryover_clear_sidecars!(d)
+        @test !from_run("a")                                   # clear removes the stamp
     end
 end
 
@@ -63,7 +74,7 @@ end
 
         # (2) the composite's phases: snapshot → re-measure → restore — columns and records both back
         _seed_runs!(props)
-        cparams = Dict{String,Any}("valueName" => "imp")
+        cparams = Dict{String,Any}("valueName" => "imp", Cecelia.COMPOSITE_RUN_ID_KEY => "run-a")
         @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverSnapshot(), img, cparams;
                                 on_log = _ -> nothing) !== nothing
         @test Cecelia._run_task(Cecelia.MeasureLabels(), img, measure; on_log = _ -> nothing) !== nothing
@@ -87,5 +98,32 @@ end
                                 on_log = _ -> nothing) !== nothing
         @test Cecelia.hmm_fit_entry(props, "gone") === nothing
         @test Cecelia.hmm_fit_entry(props, "tc") !== nothing
+
+        # (4) the real composite hands its steps one run id, so its own restore is accepted
+        _seed_runs!(props)
+        logs = String[]
+        @test Cecelia._run_task(Cecelia._task_from_fun_name("segment.correct_measures"), img,
+            Dict{String,Any}("valueName" => "imp", "labelOps" => JSON3.write(
+                [Dict("op" => "label.merge", "t" => 0, "ids" => [1, 2], "into" => 1)]));
+            on_log = l -> push!(logs, l)) !== nothing || error(join(logs, "\n"))
+        @test "live.cell.hmm.state.tc" in col_names(label_props(props); data_type = :obs)
+        @test Cecelia.hmm_fit_entry(props, "tc") !== nothing
+        @test !isfile(Cecelia._carryover_stamp_path(img._dir))
+
+        # (5) an aborted run (snapshot, re-measure, no restore) leaves its snapshot + sidecar copies:
+        # a later standalone restore, or another run's, must not put the stale obs or records back
+        _seed_runs!(props)
+        @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverSnapshot(), img, cparams;
+                                on_log = _ -> nothing) !== nothing
+        @test Cecelia._run_task(Cecelia.MeasureLabels(), img, measure; on_log = _ -> nothing) !== nothing
+        for other in (Dict{String,Any}("valueName" => "imp"),
+                      Dict{String,Any}("valueName" => "imp", Cecelia.COMPOSITE_RUN_ID_KEY => "run-b"))
+            @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverRestore(), img, other;
+                                    on_log = _ -> nothing)["nColsCarried"] == 0
+            # fails if: restore trusts any snapshot on disk — the stale HMM column and record come back
+            @test !("live.cell.hmm.state.tc" in col_names(label_props(props); data_type = :obs))
+            @test Cecelia.hmm_fit_entry(props, "tc") === nothing
+            @test Cecelia._clustfeatures_entry(props, "k1") === nothing
+        end
     end
 end
