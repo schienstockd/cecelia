@@ -61,6 +61,14 @@ end
                                            "intervalSec" => 30.0))["value"] == 29.9
     @test occursin("frame rate", immunemap_declared_interval(Dict("acquisitionId" => 1,
         "intervalFromTimeStepsSec" => nothing, "intervalSec" => 30.0))["source"])
+    # marked measured or not: a measured one outranks the file's nominal step at import
+    @test immunemap_declared_interval(Dict("acquisitionId" => 1, "intervalFromTimeStepsSec" => 29.9))["measured"] === true
+    @test immunemap_declared_interval(Dict("acquisitionId" => 1, "intervalSec" => 30.0))["measured"] === false
+    # the measurement's rounding rides along, for the import to tell it from a disagreement
+    @test immunemap_declared_interval(Dict("acquisitionId" => 1, "intervalFromTimeStepsSec" => 29.9,
+                                           "intervalFromTimeStepsUncertaintySec" => 0.1))["uncertainty"] == 0.1
+    @test !haskey(immunemap_declared_interval(Dict("acquisitionId" => 1, "intervalFromTimeStepsSec" => 29.9)),
+                  "uncertainty")
     @test immunemap_declared_interval(Dict("acquisitionId" => 1)) === nothing
     # irregular stamps with no steady part: no interval, and no fallback to the frame rate
     @test immunemap_declared_interval(Dict("acquisitionId" => 1, "timeStepsIrregular" => true,

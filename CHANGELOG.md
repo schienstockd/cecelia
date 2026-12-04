@@ -13,6 +13,12 @@ stack. Per-tag notes are also on the
 
 ## [Unreleased]
 
+### Read this first
+
+These change results when old work is re-run:
+
+- **Immunemap `.ims` imports from Zeiss or Olympus with no timestamps in the file** now take the interval Immunemap measured from its timestamps, not the requested frame interval in the file. A nominal interval that is used is now marked `TimeIncrementNominal`. Re-import affected images, then re-run tracking measures (speeds scale with the interval).
+
 ## [0.2.14] — 2026-12-04
 
 ### Read this first

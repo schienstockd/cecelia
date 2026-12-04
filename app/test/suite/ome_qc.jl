@@ -1753,6 +1753,14 @@ end
         @test haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
         Cecelia.apply_calibration_edit!(m, Dict{String,Any}("PhysicalSizeX" => 0.645, "PhysicalSizeY" => 0.645))
         @test !haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
+        # a person entering the frame interval drops its provenance markers (any caller, not only the dialog)
+        tm = Dict{String,Any}("TimeIncrement" => 12.5, "TimeIncrementNominal" => "Imaris source x",
+                              "TimeIncrementDeclared" => "Immunemap", "TimeIncrementIrregular" => Dict{String,Any}())
+        Cecelia.apply_calibration_edit!(tm, Dict{String,Any}("PhysicalSizeX" => 0.5))
+        @test haskey(tm, "TimeIncrementNominal")                      # not a time edit: kept
+        Cecelia.apply_calibration_edit!(tm, Dict{String,Any}("TimeIncrement" => 20.0))
+        @test tm["TimeIncrement"] == 20.0 &&
+              !any(k -> haskey(tm, k), ("TimeIncrementNominal", "TimeIncrementDeclared", "TimeIncrementIrregular"))
         @test !("metadata.pixel_size_no_unit" in codes(Cecelia.metadata_qc_findings(m)))
 
         # severity symbols: shape-distinct (✅/⚠️/❌), NOT same-shape circles; unknown → ""
@@ -3213,6 +3221,37 @@ end
     ok, m = fill(absent);   @test ok && m["TimeIncrement"] == 30.0
     ok, m = fill(absent; m = Dict{String,Any}("SizeT" => 1)); @test !ok && !haskey(m, "TimeIncrement")
     ok, m = fill(absent; m = Dict{String,Any}("SizeT" => 60, "TimeIncrement" => 5.0)); @test !ok && m["TimeIncrement"] == 5.0
+    # a nominal file step: kept over a declared frame rate, set aside for a declared MEASURED interval
+    nominal(zm, src, dir; irregular, nominal, kw...) =
+        (zm["TimeIncrement"] = 12.5; zm["TimeIncrementNominal"] = "Imaris source x"; nominal[] = true; true)
+    ok, m = fill(nominal); @test ok && m["TimeIncrement"] == 30.0 && !haskey(m, "TimeIncrementNominal")
+    rate = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 30.0, "unit" => "second",
+        "source" => "Immunemap acquisition 309 (frame rate)", "measured" => false))
+    m = Dict{String,Any}("SizeT" => 60)
+    @test Cecelia._fill_source_time_increment!(m, rate, "/src.ims", tempdir(); recover = nominal)
+    @test m["TimeIncrement"] == 12.5 && m["TimeIncrementNominal"] == "Imaris source x"
+    # a measured declaration with no usable value does not discard the nominal step
+    bad = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 0, "measured" => true))
+    m = Dict{String,Any}("SizeT" => 60)
+    @test Cecelia._fill_source_time_increment!(m, bad, "/src.ims", tempdir(); recover = nominal)
+    @test m["TimeIncrement"] == 12.5 && haskey(m, "TimeIncrementNominal")
+    @test "TimeIncrementNominal" in Cecelia._OME_DERIVED_META_KEYS && "TimeIncrementNominal" in Cecelia.TIME_META_KEYS
+    # agreement is within the declared rounding bound: 1/9 s around 13/9 covers 1.5, not 1.6; nothing
+    # declared, or a zero bound, agrees with nothing
+    within(u) = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 13 / 9, "uncertainty" => u))
+    @test Cecelia._declared_agrees(within(1 / 9), 1.5, 10) && !Cecelia._declared_agrees(within(1 / 9), 1.6, 10)
+    @test !Cecelia._declared_agrees(Dict{String,Any}(), 1.5, 10)
+    @test !Cecelia._declared_agrees(within(0.0), 13 / 9, 10)
+    # a legacy declaration (no bound): 1 s over the series' SizeT - 1 gaps, or its steady part's —
+    # off by 0.105 s agrees over 9 gaps (bound 0.111 s), not over 10 (0.1 s)
+    legacy(; extra...) = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 1.5 - 0.105,
+        (String(k) => x for (k, x) in extra)...))
+    @test Cecelia._declared_agrees(legacy(), 1.5, 10) && !Cecelia._declared_agrees(legacy(), 1.5, 11)
+    steadyp(a, b) = legacy(irregular = Dict{String,Any}("steadyFrames" => [a, b]))
+    @test Cecelia._declared_agrees(steadyp(20, 29), 1.5, 60) && !Cecelia._declared_agrees(steadyp(20, 30), 1.5, 60)
+    @test !Cecelia._declared_agrees(legacy(), 1.5, 1)                 # one frame: no gaps, no bound
+    @test Cecelia._declared_measured(dt) && !Cecelia._declared_measured(rate) &&
+          !Cecelia._declared_measured(Dict{String,Any}())
     # no source file at all: straight to the declared tier at import…
     m = Dict{String,Any}("SizeT" => 60)
     @test Cecelia._fill_source_time_increment!(m, dt, "", tempdir(); recover = paused) && m["TimeIncrement"] == 30.0
