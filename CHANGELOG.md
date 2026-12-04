@@ -37,7 +37,7 @@ These change results when old work is re-run:
 - **Slide tissue detection** ignores bright debris specks, which split the glass into fake tissues, and keeps a section's strip at the image edge. Re-run tissue masks and slide registration (#2725).
 - **Imaris frame interval** from whole-second time stamps (e.g. Zeiss Elyra SIM) no longer reads as irregular. Re-import to pick it up (#2580).
 - **Irregular Imaris frame interval** is taken from the steady frames, and a missing time stamp is no longer a pause. Re-import to pick it up (#2607, #2666).
-- **Bayesian tracking: Processing noise** now takes effect (max 50); default 1 reproduces previous results. Saved settings and chains holding the old 100 run with 1 (#2625, #2732).
+- **Bayesian tracking: Processing noise** now takes effect; default 1 reproduces previous results. Images and chains that saved the old 100 now really apply it: set 1 to reproduce (#2625).
 - **Irregular OME / Immunemap frame interval** (per-plane timestamps that change partway) is taken from the steady frames too, with the other timepoints flagged. Re-import to pick it up (#2631).
 - **Cellpose / coastal passes missing a setting** (REPL, MCP, hand-written chain) now get the task default: cellpose 3D stitch 0.2 (was 0); a coastal second pass its own thresholds (#2671).
 - **Several clustering runs on one segmentation:** pickers and the viewer list only the newest run's populations until you pick others. Older runs are hidden, not deleted (#2626, #2627).
