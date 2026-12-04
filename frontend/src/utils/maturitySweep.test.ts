@@ -92,6 +92,11 @@ describe('sweepRows', () => {
 })
 
 describe('sweepMarkdown', () => {
+  it('escapes a cell so a pipe or a trailing backslash in it cannot split the row', () => {
+    const r = { ...sweepRows(TASKS, [], '0.2.14')[0], title: 'a | b \\' }
+    const line = sweepMarkdown([r]).split('\n')[2]
+    expect(line.startsWith('| a \\| b \\\\ |')).toBe(true)
+  })
   it('puts the rows that suggest a promotion first', () => {
     const md = sweepMarkdown(sweepRows(TASKS, [check('behaviour.motif_discovery', '0.2.14')], '0.2.14'))
     expect(md.split('\n')[2]).toMatch(/^\| Motif discovery \| experimental \| 2\/2 \| 0\.2\.14 · P · p1\/i1 · 2026-12-04 \| — \| → Beta \|$/)

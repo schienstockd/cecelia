@@ -125,7 +125,8 @@ export function unmatchedReports(rows: SweepRow[], reports: Report[]): number[] 
 export function sweepMarkdown(rows: SweepRow[]): string {
   const order = (r: SweepRow) => (r.suggests.startsWith('→') || r.suggests.startsWith('read') ? 0 : r.suggests ? 1 : 2)
   const sorted = [...rows].sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title))
-  const cell = (s: string) => s.replace(/\|/g, '\\|')
+  // backslash first, so a title ending in `\` can't swallow the escape of the `|` after it
+  const cell = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|')
   const lines = ['| Feature | Tier | Checklist | Last hand check | Reports | Suggests |', '|---|---|---|---|---|---|']
   for (const r of sorted) {
     const last = r.last ? `${r.last.version || '?'} · ${r.last.by} · ${r.last.project}/${r.last.image} · ${r.last.at.slice(0, 10)}` : '—'
