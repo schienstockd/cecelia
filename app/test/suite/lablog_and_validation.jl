@@ -586,8 +586,8 @@ end
                 shown = Dict{String,Any}()
                 if cond isa AbstractDict
                     for (ck, want) in cond
-                        if want isa AbstractDict && haskey(want, "minItems")
-                            n = Int(want["minItems"])
+                        if want isa AbstractDict && (haskey(want, "minItems") || haskey(want, "maxItems"))
+                            n = Int(get(want, "minItems", 0))
                             eq = get(want, "equals", nothing)
                             shown[String(ck)] = isnothing(eq) ? ["probe$i" for i in 1:n] :
                                 Dict{String,Any}("probe$i" => eq for i in 1:n)

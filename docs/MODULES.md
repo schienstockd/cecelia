@@ -1013,7 +1013,8 @@ param it is about. Keys are AND-ed; a list within one key is OR-ed:
 
 Two operator forms read the value rather than matching it: `{ "csvPath": { "notEndsWith": ".xml" } }`
 (also `endsWith`) for a path's extension, and `{ "correctChannels": { "minItems": 2 } }` for a
-multi-select holding at least n entries — add `"equals": v` to count only entries equal to v, of a
+multi-select holding at least n entries (`maxItems` for at most n: `{ "groupBy": { "maxItems": 0 } }`
+is "nothing selected") — add `"equals": v` to count only entries equal to v, of a
 list or of a map's values (AF correction's "different cell types" is
 `{ "channelRoles": { "minItems": 1, "equals": "competing" } }`: it only means something when
 something competes). An operator neither side implements satisfies nothing.

@@ -430,7 +430,7 @@ export function missingParamKeys(def: TaskDef, payload: ParamValues): string[] {
 //     { "key": "sigma",       "showIf": { "method": ["gaussian", "bilateral"] } }
 //
 // Keys are AND-ed; a list of values is OR-ed within one key. `{ "key": { "minItems": n } }` asks for a
-// multi-select holding at least n entries; add `"equals": v` to count only entries equal to v (a list's
+// multi-select holding at least n entries (`maxItems`: at most n); add `"equals": v` to count only entries equal to v (a list's
 // items, or a map's values). Comparison is on the STRING form,
 // because a spec is JSON and a form control's value is a string: `"1"` in a spec has to match the
 // number 1 that a slider produced, or the same condition would work in one widget and not another.
@@ -468,13 +468,15 @@ export function showIfSatisfied(
       // multi-select holds enough entries (AF correction's "different cell types" needs two markers)
       // `equals` counts only the entries holding that value — of a list, or of a map's values (a
       // `channelRoles` map: "two or more channels set to Correct")
-      if (ops.minItems !== undefined) {
+      // `maxItems` is the other bound: `{ "groupBy": { "maxItems": 0 } }` = "nothing selected".
+      if (ops.minItems !== undefined || ops.maxItems !== undefined) {
         const items = Array.isArray(have) ? have
           : typeof have === 'object' ? Object.values(have as Record<string, unknown>)
           : (got === '' ? [] : [have])
         const n = ops.equals === undefined ? items.length
           : items.filter(i => String(i) === String(ops.equals)).length
-        if (n < Number(ops.minItems)) return false
+        if (ops.minItems !== undefined && n < Number(ops.minItems)) return false
+        if (ops.maxItems !== undefined && n > Number(ops.maxItems)) return false
         continue
       }
       const suffixes = (k: string) => {

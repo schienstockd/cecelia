@@ -273,12 +273,13 @@ function _show_if_satisfied(p::AbstractDict, params::AbstractDict;
         got = string(have)
         # Operator form — `{"csvPath": {"notEndsWith": ".xml"}}`. Mirrors the frontend exactly, or the
         # Run button and the server would disagree about which params are in play.
-        if want isa AbstractDict && haskey(want, "minItems")
+        if want isa AbstractDict && (haskey(want, "minItems") || haskey(want, "maxItems"))
             items = have isa AbstractVector ? collect(have) :
                     have isa AbstractDict   ? collect(values(have)) : (isempty(got) ? Any[] : Any[have])
             eq = get(want, "equals", nothing)
             n = isnothing(eq) ? length(items) : count(i -> string(i) == string(eq), items)
-            n >= Int(want["minItems"]) || return false
+            haskey(want, "minItems") && n < Int(want["minItems"]) && return false
+            haskey(want, "maxItems") && n > Int(want["maxItems"]) && return false
             continue
         end
         if want isa AbstractDict
