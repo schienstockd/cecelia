@@ -2,6 +2,7 @@
   "task": "spatialPattern",
   "fun_name": "spatialAnalysis.spatialPattern",
   "label": "Spatial pattern",
+  "citations": ["10.2307/1931034", "10.1201/b19708"],
   "purpose": "Test if a population is clustered, random or spread among the tissue's cells",
   "useWhen": [
     "Testing if one cell type is randomly placed, or placed alike in two groups",

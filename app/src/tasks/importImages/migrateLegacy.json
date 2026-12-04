@@ -2,6 +2,7 @@
   "task": "migrateLegacy",
   "fun_name": "importImages.migrateLegacy",
   "label": "Migrate legacy image",
+  "citations": [],
   "purpose": "Bring an old R Cecelia image across with its segmentation and tracks",
   "useWhen": ["Old R project whose segmentation and tracking you want to keep"],
   "notWhen": [

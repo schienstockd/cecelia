@@ -2,6 +2,7 @@
   "task": "contactsMeshes",
   "fun_name": "spatialAnalysis.contactsMeshes",
   "label": "Cell contacts (meshes)",
+  "citations": ["10.7717/peerj.453"],
   "purpose": "Measure surface-to-surface contact between two populations",
   "useWhen": [
     "Contact judged by cell surfaces, not cell centres",

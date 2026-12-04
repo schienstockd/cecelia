@@ -2,6 +2,7 @@
   "task": "aggregatesMeshes",
   "fun_name": "spatialAnalysis.aggregatesMeshes",
   "label": "Detect aggregates (meshes)",
+  "citations": ["10.7717/peerj.453"],
   "purpose": "Find aggregates of cells whose surfaces lie close together",
   "useWhen": [
     "Large or live cells where surfaces matter",

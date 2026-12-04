@@ -2,6 +2,7 @@
   "task": "manual_gate",
   "fun_name": "gate.manual_gate",
   "label": "Gate (manual step)",
+  "citations": [],
   "purpose": "Pause a chain run so you can gate each image",
   "useWhen": [
     "A chain step after this one reads a gated population",

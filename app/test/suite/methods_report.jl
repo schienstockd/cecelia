@@ -263,6 +263,12 @@ end
             end
         end
     end
+    # Every built-in task says what it cites, `[]` when it runs no published method (or, as a
+    # composite, cites through its steps), so a new task can't ship without the question being asked.
+    for s in specs
+        startswith(s["fun_name"], "testTasks.") && continue
+        @test (s["fun_name"], get(s, "citations", nothing) isa AbstractVector) == (s["fun_name"], true)
+    end
     refs = Cecelia.methods_references()
     for s in specs, c in something(get(s, "citations", nothing), [])
         d = c isa AbstractDict ? string(get(c, "doi", "")) : string(c)

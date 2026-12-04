@@ -12,6 +12,7 @@
 |---|---|---|
 | [`INVENTORY.md`](../../INVENTORY.md) | Index of `docs/inventory/*.md` — canonical code components. Grep before building anything new. | (none stated); implicit — refresh when parent audit finds it stale |
 | [`../MAINTAINABILITY.md`](../MAINTAINABILITY.md) | Three structural rules (typed boundaries, source-side workarounds, ordering) + the typed-task-params ratchet | (none stated); grows when a new structural rule earns a ratchet |
+| [`EXTERNAL_AUDITS.md`](EXTERNAL_AUDITS.md) | How an external tool, repo or paper-method is audited (triage, measure-don't-read, four verdicts) + the registry of every one looked at | An audit repeated because the registry missed it; a verdict of "adopt" made without a same-data run |
 | [`DRIFT_DETECTION_PRIOR_ART.md`](DRIFT_DETECTION_PRIOR_ART.md) | Prior-art scope search: what we borrowed from drift-analyzer / Revieko / Conclave / AgentSync and what we didn't | Revisit when a new open-source drift tool crosses the threshold |
 | [`../todo/DRIFT_PREVENTION_ASSESSMENT.md`](../todo/DRIFT_PREVENTION_ASSESSMENT.md) | Decision record: general prevention harness declined; four scoped fixes shipped instead | Second case-F bug; PR-trail drift rate > 2/month for 2 consecutive months; user-visual-catch lag; `INVENTORY.md` becomes causal; area-specific repeating pattern |
 | [`../todo/FANOUT_AUDIT_PLAN.md`](../todo/FANOUT_AUDIT_PLAN.md) | Case-F reviewer — plan + locked decisions | a sibling the reviewer missed surfaces later as a judge bug; leading indicator = `Fanout audit:` heading missing on non-trivial commits |

@@ -2,6 +2,7 @@
   "task": "trackCorrectMeasures",
   "fun_name": "tracking.correct_measures",
   "label": "Correct tracks + measures",
+  "citations": [],
   "purpose": "Apply track edits, re-measure tracks, then report what is out of date",
   "useWhen": ["The usual way to commit track edits, so measures match the new tracks"],
   "notWhen": ["Many tracks wrong: change the tracking settings and re-track"],

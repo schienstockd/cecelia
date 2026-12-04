@@ -172,7 +172,7 @@ the one that exists to catch a typo before a long job rather than after it — a
 `opticalFlow.train` the typo is in `temporalScales`, whose whole reason for being parsed in Julia is
 that coastal does not check it.
 """
-function _spec_defaults(spec_params::Vector)::Dict{String,Any}
+function _spec_defaults(spec_params::AbstractVector)::Dict{String,Any}
     out = Dict{String,Any}()
     for p in spec_params
         p isa AbstractDict || continue
@@ -273,12 +273,13 @@ function _show_if_satisfied(p::AbstractDict, params::AbstractDict;
         got = string(have)
         # Operator form — `{"csvPath": {"notEndsWith": ".xml"}}`. Mirrors the frontend exactly, or the
         # Run button and the server would disagree about which params are in play.
-        if want isa AbstractDict && haskey(want, "minItems")
+        if want isa AbstractDict && (haskey(want, "minItems") || haskey(want, "maxItems"))
             items = have isa AbstractVector ? collect(have) :
                     have isa AbstractDict   ? collect(values(have)) : (isempty(got) ? Any[] : Any[have])
             eq = get(want, "equals", nothing)
             n = isnothing(eq) ? length(items) : count(i -> string(i) == string(eq), items)
-            n >= Int(want["minItems"]) || return false
+            haskey(want, "minItems") && n < Int(want["minItems"]) && return false
+            haskey(want, "maxItems") && n > Int(want["maxItems"]) && return false
             continue
         end
         if want isa AbstractDict

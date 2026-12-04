@@ -2,6 +2,7 @@
   "task": "splitTissues",
   "fun_name": "editImages.splitTissues",
   "label": "Split into tissues",
+  "citations": [],
   "purpose": "Cut each tissue on a slide into its own image, masked to its outline",
   "useWhen": [
     "A slide scan carrying several tissue sections or cores",

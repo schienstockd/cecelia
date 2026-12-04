@@ -2,6 +2,7 @@
   "task": "tProject",
   "fun_name": "editImages.tProject",
   "label": "T-projection",
+  "citations": [],
   "purpose": "Collapse time into one frame with a per-pixel statistic",
   "useWhen": [
     { "text": "A steady background or structure image from a movie", "check": "timeSeries" },

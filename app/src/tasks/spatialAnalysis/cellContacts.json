@@ -2,6 +2,7 @@
   "task": "cellContacts",
   "fun_name": "spatialAnalysis.cellContacts",
   "label": "Cell contacts (points)",
+  "citations": [],
   "purpose": "Find each cell's nearest target cell and whether they touch",
   "useWhen": [
     "Quick contact check by centre-to-centre distance",

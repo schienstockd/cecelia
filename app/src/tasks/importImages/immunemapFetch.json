@@ -2,6 +2,7 @@
   "task": "immunemapFetch",
   "fun_name": "importImages.immunemapFetch",
   "label": "Download from Immunemap",
+  "citations": ["10.1038/s44318-025-00629-4"],
   "purpose": "Download a registered Immunemap video, checked against its checksum",
   "useWhen": ["Step 1 of Import from Immunemap, run by it — not on its own"],
   "notWhen": ["Images added from disk: they have nothing to download"],

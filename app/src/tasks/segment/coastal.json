@@ -2,6 +2,7 @@
   "task": "coastalSegment",
   "fun_name": "segment.coastal",
   "label": "Optical flow segmentation",
+  "citations": ["10.1007/3-540-45103-X_50"],
   "purpose": "Find cells in a movie by how they move, with a trained flow model",
   "useWhen": [
     "Dim, moving cells too faint to outline in any single frame",

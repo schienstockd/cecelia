@@ -2,6 +2,7 @@
   "task": "regionEdge",
   "fun_name": "spatialAnalysis.regionEdge",
   "label": "Distance to region edge",
+  "citations": [],
   "methodsText": ["Each cell's distance to the edge of a region outlined from {regionPops} cells (closing radius {closeRadius}) was measured; the image border was not counted as an edge."],
   "purpose": "Each cell's distance to a region's edge, and whether it is inside",
   "useWhen": [

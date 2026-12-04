@@ -2,6 +2,7 @@
   "task": "exportOmeTiff",
   "fun_name": "exportImages.ome_tiff",
   "label": "Export as OME-TIFF",
+  "citations": ["10.1083/jcb.201004104"],
   "purpose": "Write one image version to an OME-TIFF that keeps its calibration",
   "useWhen": [
     "Rendering figures in Imaris or another Bio-Formats reader",

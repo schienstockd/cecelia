@@ -250,6 +250,19 @@ the Administrators group, the Windows convention for Program Files: every accoun
 an administrator updates it by re-running the installer elevated. See `docs/SHIPPING.md` →
 *Install scope* for the full model and its verification status.
 
+## Checking a release download
+
+Every release file (`cecelia.tar.gz` and the install/uninstall scripts) carries a build-provenance
+attestation: proof that exactly this file was built by this repository's release workflow from the
+tagged commit. With the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify cecelia.tar.gz -R schienstockd/cecelia
+```
+
+`cecelia.tar.gz.sha256` beside it only proves the download is intact; the installers and the in-app
+updater check that one themselves.
+
 ## Uninstall
 
 `uninstall.sh` / `uninstall.ps1` (in the install dir, and at the same raw URL as the installers)
