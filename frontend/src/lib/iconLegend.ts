@@ -16,6 +16,8 @@
 //     "edit" was split between a pencil and a file-pencil.
 //   * `pi-spin` is a MODIFIER, not a glyph: `pi-spin pi-spinner` is the one busy state.
 
+import { matchesQuery } from '../utils/textQuery'
+
 export interface IconEntry {
   /** The class an author writes, without the `pi ` prefix (the names are PrimeIcons' — kept so no
    *  call site changed when the set moved to Lucide). */
@@ -259,6 +261,16 @@ export const ICON_LEGEND: IconFamily[] = [
 //
 // Modifiers, NOT glyphs — never document these as icons:
 //   pi-spin (spin animation) — always paired with a glyph, e.g. `pi pi-spin pi-spinner`.
+
+/** The families the glossary dialog shows for `query`: an entry stays when every word of the query is
+ *  in its glyph name or its meaning (`textQuery.matchesQuery`, the one list-search rule); a family with
+ *  no entry left is dropped. A blank query returns the whole legend. */
+export function filterIconLegend(query: string): IconFamily[] {
+  if (!query.trim()) return ICON_LEGEND
+  return ICON_LEGEND
+    .map(f => ({ ...f, icons: f.icons.filter(i => matchesQuery([i.icon, i.means], query)) }))
+    .filter(f => f.icons.length)
+}
 
 /** Every glyph the legend explains. */
 export function legendGlyphs(): Set<string> {

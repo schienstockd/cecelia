@@ -11,21 +11,14 @@
 */
 import { computed, ref } from 'vue'
 import BaseModal from './BaseModal.vue'
-import { ICON_LEGEND } from '../lib/iconLegend'
+import { ICON_LEGEND, filterIconLegend } from '../lib/iconLegend'
 import { closeIconLegend } from '../lib/iconLegendOpen'
 
 const query = ref('')
 
-// Filter on the meaning as well as the glyph name: someone looking for "delete" does not know it is
+// Filter on the meaning as well as the glyph name (every word, `filterIconLegend`): someone looking for "delete" does not know it is
 // called `pi-trash`, which is the whole reason they opened this.
-const families = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  if (!q) return ICON_LEGEND
-  return ICON_LEGEND
-    .map(f => ({ ...f, icons: f.icons.filter(i =>
-      i.icon.includes(q) || i.means.toLowerCase().includes(q)) }))
-    .filter(f => f.icons.length)
-})
+const families = computed(() => filterIconLegend(query.value))
 
 const total = computed(() => ICON_LEGEND.reduce((n, f) => n + f.icons.length, 0))
 const shown = computed(() => families.value.reduce((n, f) => n + f.icons.length, 0))
