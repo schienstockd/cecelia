@@ -32,7 +32,8 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
     p                    = parse_measure_labels_params(params)
     if p.by_ai && last(label_props_active_pin(loaded_label_props(img)))   # also refused before launch
         on_log("[ERROR] Claude can't measure here: this image has no default segmentation recorded, and " *
-               "Cecelia's pages disagree on which it is. Leave this image out of Claude's run.")
+               "Cecelia's pages disagree on which it is. Leave this image out of Claude's run, or star its " *
+               "default label set in the Image metadata dialog first.")
         return nothing
     end
     task_dir             = img._dir

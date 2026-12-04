@@ -35,6 +35,7 @@ These change results when old work is re-run:
 
 ### Added
 
+- **Use a label set as default:** star a label set in the Image metadata dialog to make it the one gating and the viewer open, including a set Claude made.
 - **Custom module runs record their code:** a hand-dropped module's run stores a hash and a copy of its files in the project; the methods report names it.
 - **Mesh contacts and aggregates on 2D images:** *Cell contacts (meshes)* and *Detect aggregates (meshes)* now run on 2D images, using each cell's outline as its surface.
 - **Claude can start runs in your session** (Cecelia plugin) once you approve each call. It measures and tracks only its own sets, never your default. Re-run Set up.

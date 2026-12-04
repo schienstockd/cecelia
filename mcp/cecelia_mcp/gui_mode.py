@@ -71,7 +71,8 @@ def write_refusals(fun_name: str, check: dict) -> list[str]:
     if unclear:
         bad.append(f"{fun_name} measures, and image(s) {', '.join(sorted(unclear))} have no default "
                    "segmentation recorded while Cecelia's pages disagree on which it is, so the run would "
-                   "change what they open on — leave those images out")
+                   "change what they open on — leave those images out, or ask the user to star their "
+                   "default label set (Image metadata dialog) first")
     reps = check.get("replaces") or {}
     if reps:
         free, key = check.get("free"), out.get("key")

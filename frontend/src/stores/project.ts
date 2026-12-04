@@ -43,6 +43,7 @@ export interface CciaImage {
   // independent ccid.json registries. A directly-imported track set has a table and NO mask, so it
   // appears here and not in `labels` — the viewer unions the two so it is not invisible.
   labelPropsNames?: string[]
+  activeLabelSet?: string                 // the label set the image opens on; '' when its readers disagree (label_props_active_pin)
   // Skeleton-labels from segment.branching — kept separate from `labels` so the generic labels
   // picker never lists them (see BRANCHING_PLAN Decision 6). Viewer surfaces them as a distinct toggle.
   branchLabels?: Record<string, string[]>

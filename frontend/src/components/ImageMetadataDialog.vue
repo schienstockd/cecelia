@@ -3,9 +3,10 @@
   each ImageTable row. Its headline is the original source file location (oriPath): the raw file
   this image was converted from, which is otherwise not visible anywhere in the UI. Built on
   BaseModal like every other dialog. Editing physical size / timing / channels lives elsewhere
-  (PhysicalSizeDialog, Metadata page). One mutation lives here: renaming a segmentation's
+  (PhysicalSizeDialog, Metadata page). Two mutations live here: renaming a segmentation's
   value_name — the operation is scoped to the label set the user is looking at (POST
-  /api/images/labels/rename → app/src/rename_value_name.jl:rename_value_name!).
+  /api/images/labels/rename → app/src/rename_value_name.jl:rename_value_name!) — and the star that
+  makes a label set the image's default (POST /api/images/labels/active → set_active_label_set!).
 -->
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, nextTick, onMounted } from 'vue'
@@ -241,6 +242,32 @@ async function saveEditVn() {
     editingBusy.value = false
   }
 }
+
+// Make a label set the one the image opens on (gating, viewer, chains). The accept step for a set
+// Claude added beside the user's: its runs never move the default themselves (`run_by_ai`).
+const defaultBusy = ref(false)
+function defaultVnTip(vn: string): string {
+  if (vn === img.value.activeLabelSet) return 'Default label set'
+  if (!img.value.labelPropsNames?.includes(vn)) return 'Measure it first'
+  return 'Use as default'
+}
+async function setDefaultVn(vn: string) {
+  const projectUid = projectMeta.current?.uid
+  if (!projectUid) return
+  defaultBusy.value = true
+  try {
+    const body = await postJson<{ image?: unknown }>('/api/images/labels/active',
+      { projectUid, imageUid: img.value.uid, valueName: vn }, { quiet: true })
+    if (body?.image) project.updateImageMeta(img.value.uid, body.image as Partial<CciaImage>)
+    toast.add({ severity: 'success', summary: 'Default label set', life: 2500, detail: vn })
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    log.error(`Set default failed: ${msg}`, { source: 'imageMetadata' })
+    toast.add({ severity: 'error', summary: 'Set default failed', life: 4000, detail: msg })
+  } finally {
+    defaultBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -464,6 +491,14 @@ async function saveEditVn() {
               </template>
               <template v-else>
                 <span class="md-store-vn">labels · {{ vn }}</span>
+                <button class="cc-btn cc-btn-bare cc-btn-icon"
+                        :class="{ 'md-vn-default': vn === img.activeLabelSet }"
+                        :disabled="editingVn !== null || defaultBusy || vn === img.activeLabelSet
+                                   || !img.labelPropsNames?.includes(vn)"
+                        @click="setDefaultVn(vn)"
+                        v-tooltip.top="defaultVnTip(vn)">
+                  <i :class="['pi', vn === img.activeLabelSet ? 'pi-star-fill' : 'pi-star']" />
+                </button>
                 <button class="cc-btn cc-btn-bare cc-btn-icon md-vn-edit"
                         :disabled="editingVn !== null"
                         @click="startEditVn(vn)"
@@ -599,5 +634,7 @@ async function saveEditVn() {
    label row would fight the size readout for attention. */
 .md-vn-edit { opacity: 0.5; }
 .md-store:hover .md-vn-edit:not(:disabled) { opacity: 1; }
+/* The default's star stays lit though disabled: it is the answer to "which set is used?". */
+.md-vn-default:disabled { opacity: 1; color: var(--cc-accent); }
 .md-acq { gap: 0.4rem; padding: 0.3rem 0; }
 </style>
