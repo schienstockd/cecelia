@@ -2,6 +2,7 @@
   "task": "afCells",
   "fun_name": "segment.afCells",
   "label": "Correct autofluorescence (per cell)",
+  "citations": [],
   "purpose": "Remove each cell's autofluorescence from its marker intensities, per fluorophore",
   "useWhen": [
     "Cyclic panels (PhenoCycler, IBEX, CODEX): markers on one dye rise together",

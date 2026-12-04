@@ -2,6 +2,7 @@
   "task": "ridges",
   "fun_name": "segment.ridges",
   "label": "Ridge segmentation",
+  "citations": ["10.7717/peerj.453", { "doi": "10.1002/cyto.a.20022", "showIf": {"filter": "meijering"} }, { "doi": "10.1016/S1361-8415(98)80009-1", "showIf": {"filter": "sato"} }, { "doi": "10.1007/BFb0056195", "showIf": {"filter": "frangi"} }],
   "purpose": "Segment fibres and other ridge-like structure in one channel",
   "useWhen": [
     "Collagen (SHG) or other label-free structure (THG)",

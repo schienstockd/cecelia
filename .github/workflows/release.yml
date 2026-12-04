@@ -14,7 +14,9 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write   # create the Release and upload assets
+  contents: write       # create the Release and upload assets
+  id-token: write       # sign the build-provenance attestation (OIDC → Sigstore)
+  attestations: write   # store it on the repo, for `gh attestation verify`
 
 jobs:
   release:
@@ -95,6 +97,19 @@ jobs:
           cd out && sha256sum cecelia.tar.gz > cecelia.tar.gz.sha256 && cd ..
           cat out/cecelia.tar.gz.sha256
           ls -lh out/
+
+      # Build provenance: a signed statement that these exact files came from this workflow at this
+      # tag. The .sha256 proves a download is intact; this proves who built it. Anyone can check with
+      # `gh attestation verify cecelia.tar.gz -R schienstockd/cecelia` (docs/INSTALL.md).
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            out/cecelia.tar.gz
+            install.sh
+            install.ps1
+            uninstall.sh
+            uninstall.ps1
 
       # The release body is the CHANGELOG section for this tag, NOT GitHub's auto-generated PR list.
       # That list is also what the in-app What's New modal renders (the update check passes the body

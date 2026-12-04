@@ -2,6 +2,7 @@
   "task": "roiDiscovery",
   "fun_name": "spatialAnalysis.roiDiscovery",
   "label": "Find ROIs",
+  "citations": ["10.1007/978-3-642-37456-2_14"],
   "purpose": "Rank the places where a population's objects gather, for review in the viewer",
   "useWhen": [
     "Too many events to find by eye, and a population that marks them",

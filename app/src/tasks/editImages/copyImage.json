@@ -2,6 +2,7 @@
   "task": "copyImage",
   "fun_name": "editImages.copyImage",
   "label": "Copy image",
+  "citations": [],
   "category": "Edit",
   "group": "Convert",
   "hidden": true,

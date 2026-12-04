@@ -2,6 +2,7 @@
   "task": "register",
   "fun_name": "editImages.register",
   "label": "Register images (staining cycles)",
+  "citations": ["10.7717/peerj.453", "10.3389/fninf.2013.00045"],
   "purpose": "Align staining cycles on a shared marker and stack them as one image",
   "useWhen": [
     "Same tissue imaged over several staining cycles",

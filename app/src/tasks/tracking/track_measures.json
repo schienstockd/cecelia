@@ -2,6 +2,7 @@
   "task": "trackMeasures",
   "fun_name": "tracking.track_measures",
   "label": "Track measures",
+  "citations": ["10.1016/j.immuno.2021.100003"],
   "methodsText": ["Speed, displacement, straightness and shape measures were computed for each track."],
   "purpose": "Compute speed, turning angle and displacement per cell and per track",
   "useWhen": [

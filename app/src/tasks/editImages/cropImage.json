@@ -2,6 +2,7 @@
   "task": "cropImage",
   "fun_name": "editImages.cropImage",
   "label": "Crop image",
+  "citations": [],
   "purpose": "Keep an XY box, Z range and time window as a new image",
   "useWhen": ["Only part of the field, depth or time is of interest"],
   "notWhen": [

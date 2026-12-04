@@ -2,6 +2,7 @@
   "task": "dtype",
   "fun_name": "editImages.dtype",
   "label": "Bit depth",
+  "citations": [],
   "purpose": "Store an image version at another bit depth",
   "useWhen": [
     "A later step needs 8-bit, 16-bit or float pixels",

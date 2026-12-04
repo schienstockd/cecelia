@@ -2,6 +2,7 @@
   "task": "trackingStalenessReport",
   "fun_name": "tracking.staleness_report",
   "label": "Correct tracks — report stale downstream",
+  "citations": [],
   "purpose": "List results that predate the latest track correction",
   "useWhen": ["After a track correction, to see which steps to re-run"],
   "notWhen": [
