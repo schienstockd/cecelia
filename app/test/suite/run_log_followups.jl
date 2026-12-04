@@ -149,6 +149,45 @@ end
     @test run_entry_format(JSON3.read("""{"format": 1}""")) == 1                   # JSON3 Symbol keys
 end
 
+@testset "A hand check stamps the newest done run of a function, and comes off again" begin
+    proj = create_project!(name = "runlog-check-$(rand(1000:9999))")
+    img  = add_image!(add_set!(proj; name = "s"); name = "img")
+    @test !set_hand_check!(img, "tracking.bayesian_tracking"; by = "P")           # nothing ran yet
+    for (tid, st) in (("h1", "done"), ("h2", "done"), ("h3", "failed"))
+        Cecelia.open_run_log!(img, "tracking.bayesian_tracking", "B", Dict{String,Any}(); task_id = tid)
+        close_run_log!(img, tid, st)
+    end
+    Cecelia.open_run_log!(img, "segment.cellpose", "B", Dict{String,Any}(); task_id = "h4")
+    close_run_log!(img, "h4", "done")
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", at = "2026-12-04T11:05:00")
+    es = Dict(e["taskId"] => e for e in read_run_log(img))
+    @test es["h2"]["handChecked"]["by"] == "P" && es["h2"]["handChecked"]["at"] == "2026-12-04T11:05:00"
+    @test !haskey(es["h1"], "handChecked") && !haskey(es["h3"], "handChecked")   # older done; failed is no result
+    @test !haskey(es["h4"], "handChecked")                                        # another function
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", checked = false)
+    @test !any(e -> haskey(e, "handChecked"), read_run_log(img))
+    # a picked run: the older output, not the newest
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", task_id = "h1")
+    es = Dict(e["taskId"] => e for e in read_run_log(img))
+    @test haskey(es["h1"], "handChecked") && !haskey(es["h2"], "handChecked")
+    @test !set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", task_id = "h3")   # failed: no result
+    @test !set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", task_id = "h4")   # another function's run
+    # an entry logged before runs carried a taskId is picked by its start; one that has a taskId never is
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", checked = false, task_id = "h1")
+    Cecelia._update_run_log!(img) do entries
+        map(entries) do e
+            d = Dict{String,Any}(String(k) => v for (k, v) in pairs(e))
+            tid = get(d, "taskId", "")
+            tid == "h1" && (delete!(d, "taskId"); d["at"] = "2026-01-01T00:00:00")
+            tid == "h2" && (d["at"] = "2026-01-01T00:00:00")
+            d
+        end
+    end
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", run_at = "2026-01-01T00:00:00")
+    stamped = filter(e -> haskey(e, "handChecked"), read_run_log(img))
+    @test length(stamped) == 1 && !haskey(only(stamped), "taskId")                # the legacy one, not h2
+end
+
 @testset "Custom segmentation weights are fingerprinted into the run env; built-ins are not" begin
     d = mktempdir()
     w = joinpath(d, "my_model")

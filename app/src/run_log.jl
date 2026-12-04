@@ -116,6 +116,13 @@
 # Readers of a torn last line skip it. Append-only, except that a label-set rename rewrites names in it
 # exactly as it does in the main file (`_rename_run_log!`).
 #
+# ── A hand check: `handChecked` ──────────────────────────────────────────────────────────────────────
+# `{by, at}` on a `done` entry: someone looked at that run's result on this image and found it right
+# (`set_hand_check!`, the "Looks right" on a module page's result line, maintainer-only behind a
+# Preferences toggle). It is the dated evidence a feature needs for Beta: the release sweep reads it
+# across projects (`scripts/maturity_sweep.mjs`, docs/todo/FEATURE_MATURITY_PLAN.md → *Hand checks*).
+# Withdrawn by deleting it. Absent = nobody recorded a check, not that the result is wrong.
+#
 # Who reads it: the readers that answer "what made this output" — `run_log_params_for_output`, the
 # `replaces` lookup, the claim checks' lineage, the last track-measure params, Kiwi's task refs — and
 # `run_pop_reads`, the guard on editing a gate runs depend on — read it too (`read_run_log_history`). The
@@ -442,6 +449,39 @@ function skip_run_log!(img::CciaImage, fun_name::AbstractString, reason::Abstrac
         push!(entries, e)
         entries
     end
+end
+
+"""
+    set_hand_check!(img, fun_name; by, checked = true, at, task_id = "", run_at = "") -> Bool
+
+Stamp a `done` run of `fun_name` on this image with `handChecked = {by, at}` (see *A hand check* in
+the header), or remove the stamp when `checked` is false: the run the user picked when the image
+holds several outputs of the function — by `task_id`, or by its start `run_at` for an entry logged
+before runs carried one (only such an entry: a start time, to the second, is not unique) — else the
+newest. `false` when there is
+no such `done` run, so there is nothing to check.
+"""
+function set_hand_check!(img::CciaImage, fun_name::AbstractString; by::AbstractString,
+                         checked::Bool = true, at::AbstractString = _run_log_now(),
+                         task_id::AbstractString = "", run_at::AbstractString = "")::Bool
+    hit = false
+    _update_run_log!(img) do entries
+        i = findlast(e -> _rl_str(e, "fun") == fun_name && run_entry_status(e) == "done" &&
+                          (isempty(task_id) || _rl_str(e, "taskId") == task_id) &&
+                          (isempty(run_at) || (_rl_str(e, "at") == run_at && isempty(_rl_str(e, "taskId")))),
+                 entries)
+        isnothing(i) && return entries
+        e = Dict{String,Any}(String(k) => v for (k, v) in pairs(entries[i]))
+        if checked
+            e["handChecked"] = Dict{String,Any}("by" => String(by), "at" => String(at))
+        else
+            delete!(e, "handChecked")
+        end
+        entries[i] = e
+        hit = true
+        entries
+    end
+    hit
 end
 
 """

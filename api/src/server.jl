@@ -496,6 +496,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/images/labels/delete" => (req, body_bytes) -> (api_images_delete_labels(body_bytes)),
     "/api/images/labels/rename" => (req, body_bytes) -> (api_images_rename_labels(body_bytes)),
     "/api/images/labels/active" => (req, body_bytes) -> (api_images_set_active_labels(body_bytes)),
+    "/api/images/handcheck" => (req, body_bytes) -> (api_images_handcheck(body_bytes)),
     "/api/chains/save" => (req, body_bytes) -> (api_chains_save(body_bytes)),
     "/api/chains/create" => (req, body_bytes) -> (api_chains_create(body_bytes)),
     "/api/chains/preflight" => (req, body_bytes) -> (api_chains_preflight(body_bytes)),

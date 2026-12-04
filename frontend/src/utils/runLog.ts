@@ -39,6 +39,9 @@ export interface RunLogEntry {
   // provenance graph treats as terminal (no outgoing edge), and for entries whose task is no longer
   // registered.
   outputValueName?: string
+  // Someone looked at this run's result on this image and found it right (`set_hand_check!`, the
+  // "Looks right" on a module page's result line). Only ever on a `done` entry; absent = not recorded.
+  handChecked?: { by: string; at: string }
 }
 
 export type ProcMode = 'ever' | 'last'
@@ -120,4 +123,22 @@ export function funCategory(fun: string): string {
 export function funModuleLabel(fun: string): string {
   const cat = funCategory(fun)
   return cat ? taskPageLabel(cat).label : ''
+}
+
+/** The runs of `fun` a hand check can go on, newest first: per output (`outputValueName`, else
+ *  `valueName`), its newest `done` run, since an older run of the same output was overwritten and its
+ *  result is no longer there to look at. One entry = nothing to pick; several = the user says which
+ *  output they checked (`set_hand_check!` takes its `taskId`). */
+export function handCheckRuns(runLog: RunLogEntry[] | null | undefined, fun: string): RunLogEntry[] {
+  const seen = new Set<string>()
+  const out: RunLogEntry[] = []
+  for (let i = (runLog?.length ?? 0) - 1; i >= 0; i--) {
+    const e = runLog![i]
+    if (e.fun !== fun || runStatus(e) !== 'done') continue
+    const key = e.outputValueName ?? e.valueName ?? ''
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(e)
+  }
+  return out
 }

@@ -119,11 +119,54 @@ Precedent: spacr labels every feature Stable/Beta/Alpha in a table.
   The discussion happens there; merging is the maintainer's decision.
 - **At the release cut.** A step in `docs/RELEASING.md`: list features whose `next` checklist is
   complete but tier unchanged, and confirmed wrong-result bugs in Tested features since the last tag.
-  Also list Beta attestations older than N releases. An agent drafts the list; the maintainer signs
-  off. The CHANGELOG carries the tier lines at the same time.
+  Also list Beta attestations older than N releases. `scripts/maturity_sweep.mjs` computes the list
+  (*Hand checks* below); the maintainer signs off. The CHANGELOG carries the tier lines at the same time.
 - **Not the weekly judge.** It runs unattended and fixes; promotion is the maintainer's call and rare. Later, if a
   demotion slips past a release cut: the judge may flag "confirmed wrong-result bug in a Tested
   feature" as an issue. It never changes a tier.
+
+## Hand checks
+
+Promotion used to wait on two things nobody kept up: a checklist ticked by hand (tests landed and the
+items stayed open), and a `checkedBy` recalled after the fact (16 of 17 Beta records had none at the
+v0.2.14 cut). Both are now recorded when they happen, and the release sweep reads them.
+
+- **A checklist item names its test** (`byTest(text, path, test, done)`, `NextItem.test`). The
+  maturity test fails while `done` disagrees with whether that test exists and is not skipped, so the
+  PR that lands the test ticks the item. Name the test when you write the item. An item with no test
+  (a hand check, a fixture ask) is still ticked by hand.
+- **A hand check is a stamp on the run that was checked.** Preferences → *Record hand checks* (off by
+  default, a profile setting) shows **Looks right** on a module page's result line. It stamps a `done`
+  run of that function on the image open in the viewer with `handChecked = {by, at}`
+  (`set_hand_check!`, `POST /api/images/handcheck`); the run already records its version, project and
+  image. With one output of the function on the image it is one click on its newest run; with several
+  (`handCheckRuns`: the newest run per output) the click opens a list of them by output name and date,
+  and the user picks the one they looked at — the viewer has no single "output on screen" to follow.
+  Clicking again withdraws it. A user's stamp stays in their project and never changes a tier.
+- **The sweep computes the table** (`node scripts/maturity_sweep.mjs <projects dir>… --cut <version>`,
+  `utils/maturitySweep.ts`): per feature its tier, checklist met/total, the newest check (a run's
+  stamp, else the record's `checkedBy`), and a suggestion — `→ Beta` (Experimental, checklist done,
+  a check), `→ Tested?` (Beta, checklist done, evidence), `needs a hand check`, `no dated hand check`,
+  `check is from <version>` (a Beta check more than `STALE_AFTER` = 3 releases old, counted over the
+  git tags up to the release being cut, so a new minor is one step), `check has no version — stamp a
+  run` (a record's hand-written `checkedBy` with no version: one stamped run replaces it, the sweep
+  does not guess a version from the date), and `read #n first` / `read #n — demote?` (below). A record's `handCheck` (a pointer
+  to a written check, no date) is not a dated check: it never fills the *Last hand check* column. The maintainer decides each
+  row in the release PR; the promote writes the tier, `checkedBy` from the stamp, and a CHANGELOG line.
+- **Beta needs a check; Tested needs tests.** Matching the scale: Beta = checked by hand on real data,
+  Tested = a test fails when the result is wrong — so `→ Tested?` is offered on the checklist and
+  evidence alone, with or without a check; the *Last hand check* column shows whether there is one.
+
+- **Reports since a check.** A "Something wrong?" report (`problemReportUrl`) carries a
+  `Feature: <title> (<tier>)` line in its body; the sweep reads those issues through `gh`
+  (`reportFeature`) and lists, per feature, the ones still open or made after its last check (compared
+  as instants: a stamp's time is local, GitHub's UTC). The title is matched as it was when the report
+  was filed, so a report on a since-renamed feature names no row: the runner lists those under the
+  table (`unmatchedReports`) rather than dropping them. Any comes before a promotion: `read #n
+  first` on Experimental and Beta, `read #n — demote?` on Tested and Stable. Not every report is a wrong
+  result, so it is a list to read, not a demotion. A bug filed by hand without that line, or a fix
+  whose commit names no feature, is not counted: those stay the release audit's read (*Promotion and
+  demotion* above).
 
 ## Example — gating (Beta → Tested)
 

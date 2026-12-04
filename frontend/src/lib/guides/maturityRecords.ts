@@ -15,6 +15,9 @@ export const REVIEW: NextItem = { text: 'Maintainer review of the fails-if lines
 /** An open checklist item. */
 export const todo = (text: string): NextItem => ({ text, done: false })
 export const done = (text: string): NextItem => ({ text, done: true })
+/** A checklist item that a named test satisfies — `done` must say whether that test exists (see `NextItem`). */
+export const byTest = (text: string, path: string, test: string, isDone: boolean): NextItem =>
+  ({ text, done: isDone, test: { path, test } })
 
 export const IV2P = 'Intravital 2-photon movies, one lab'
 export const EXEMPT: Maturity = { tier: 'exempt', testedOn: '' }
@@ -83,7 +86,8 @@ export const GUIDE_MATURITY = {
         failsIf: 'a time trim keeps the wrong frames' },
     ],
     next: [
-      todo('A backend test that crop cuts the active version, not the default'),
+      byTest('A backend test that crop cuts the active version, not the default',
+        'app/test/suite/segmentation_selection.jl', 'crop cuts the requested image version, not default', true),
       todo('Record a hand-check of cropped pixels on a drift-corrected store'),
     ],
   },
@@ -176,7 +180,8 @@ export const GUIDE_MATURITY = {
     ],
     next: [
       todo('A tiny trained checkpoint + 16-frame synthetic movie, frame interval ≠ the model’s'),
-      todo('Fix and test the empty-plane collision in 3D mask matching'),
+      byTest('Fix and test the empty-plane collision in 3D mask matching',
+        'python/cecelia/tests/test_cellpose_stitch_ids.py', 'test_empty_plane_does_not_reuse_ids', true),
     ],
   },
 
@@ -228,7 +233,8 @@ export const GUIDE_MATURITY = {
         failsIf: 'a join or split gives the wrong track ids' },
     ],
     next: [
-      todo('A test that correct + re-measure forwards the corrected output name'),
+      byTest('A test that correct + re-measure forwards the corrected output name', 'app/test/suite/segmentation_selection.jl',
+        'correct + re-measure composite re-measures the CORRECTED segmentation', true),
       todo('The op loop on ZTYX labels, not just the detector'),
     ],
     covers: ['segment.correct', 'segment.correct_measures', 'tracking.correct', 'tracking.correct_measures'],

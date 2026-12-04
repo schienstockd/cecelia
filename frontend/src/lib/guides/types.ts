@@ -136,7 +136,13 @@ export interface CheckedBy {
   data: string                // which images or dataset
 }
 
-export interface NextItem { text: string; done: boolean }
+/** A test a checklist item names — the file and the test/testset name, as `Evidence` names them. */
+export interface TestRef { path: string; test: string }
+
+/** One graduation step. With `test`, the item is the test: `utils/maturity.test.ts` fails while `done`
+ *  disagrees with whether that test exists (and is not skipped), so landing the test ticks the item in
+ *  the same PR and the checklist cannot go stale. Name the test up front when you write the item. */
+export interface NextItem { text: string; done: boolean; test?: TestRef }
 
 export interface Maturity {
   tier: Exclude<Tier, 'comingSoon'>

@@ -438,7 +438,7 @@ end
 # spanning two segmentations are refused at run time, before anything is written; a stale `valueName`
 # from an old saved chain is ignored. Both segmentations carry an HMM column, so without the refusal
 # the run would proceed and write motif columns.
-@testset "motif discovery refuses pops from two segmentations, writes nothing (KDIeEm)" begin
+@testset "motif discovery refuses populations from two segmentations, writes nothing (KDIeEm)" begin
     h5 = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B.h5ad")
     if !have_fixture(h5)
         @test_skip "motif multi-segmentation refusal (fixture missing)"
