@@ -10,7 +10,7 @@
 // Seeded from docs/todo/FEATURE_MATURITY_TIERS.md; rows proposed there for Tested are Beta + REVIEW.
 
 import type { Maturity } from './types'
-import { EXEMPT, IV2P, REVIEW, done, todo } from './maturityRecords'
+import { EXEMPT, IV2P, REVIEW, byTest, done, todo } from './maturityRecords'
 
 export interface UnguidedFeature {
   id: string
@@ -295,15 +295,18 @@ export const UNGUIDED: UnguidedFeature[] = [
   { id: 'motif-discovery', title: 'Motif discovery', group: 'Explore', maturity: covering(['behaviour.motif_discovery'], {
     tier: 'experimental', testedOn: 'A real measured + tracked fixture',
     next: [
-      todo('A regression test that motif labels don’t land on unrelated tracks'),
-      todo('A run-time refusal test for several segmentations'),
+      byTest('A regression test that motif labels don’t land on unrelated tracks',
+        'python/cecelia/tests/test_motif_discovery_runner.py', 'test_instances_land_on_their_own_track_only', true),
+      byTest('A run-time refusal test for several segmentations', 'app/test/suite/tracking_hmm.jl',
+        'motif discovery refuses populations from two segmentations, writes nothing (KDIeEm)', true),
     ],
     needs: 'Tracks with known behaviour switches',
     datasetAsk: 'behaviour-switch-tracks',
   }) },
   { id: 'behaviour-cards', title: 'Behaviour and cell cards', group: 'Explore', maturity: {
     tier: 'experimental', testedOn: 'A real measured + tracked fixture',
-    next: [todo('Footer stats on two different segmentations')],
+    next: [byTest('Footer stats on two different segmentations', 'app/test/suite/segmentation_selection.jl',
+      'cell-card stats footer reads only the medoid\'s segmentation (distinct B/T)', true)],
   } },
 
   // ── Analysis ──

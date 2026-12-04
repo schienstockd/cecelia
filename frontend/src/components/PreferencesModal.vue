@@ -356,6 +356,9 @@ const copyObserverFallback = () => copyCmdFlash(observerFallbackCommand.value)
       <CcToggle v-model="settings.viewerAutoUpdate"
                 label="Refresh the viewer"
                 v-tooltip.bottom="'Heavy on large images — default off'" />
+      <CcToggle v-model="settings.recordHandChecks"
+                label="Record hand checks"
+                v-tooltip.bottom="'A Looks right on each page’s last run — for promoting features'" />
 
       <div class="pref-group cc-eyebrow cc-fs-2xs" style="margin-top:0.8rem">Import</div>
       <CcToggle v-model="settings.importPyramidAdvisor"

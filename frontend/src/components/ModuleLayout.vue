@@ -74,6 +74,8 @@ import { moduleKeyFromFun } from '../utils/taskModule'
 import { resultLine, resultVerb } from '../utils/resultLine'
 import { formatAgo } from '../utils/formatAgo'
 import { TASK_STATUS } from '../lib/taskStatus'
+import HandCheckButton from './HandCheckButton.vue'
+import { useSettingsStore } from '../stores/settings'
 
 const props = withDefaults(defineProps<{
   module?:      string
@@ -132,6 +134,7 @@ const rightWidthKey = computed(() => props.module ? `cc.rightw.${props.module}` 
 
 const project    = useProjectStore()
 const taskDefs   = useTaskDefsStore()
+const settings   = useSettingsStore()
 const activeSet  = computed(() => project.activeSet())
 // The flag is app-wide and persisted; THIS page is only maximised when it has plots and a set. One
 // predicate for the class, the launcher strip and the floating-panel lift (reported out).
@@ -459,6 +462,8 @@ const resultStyle = computed(() => result.value ? TASK_STATUS[result.value.statu
             <span v-if="formatAgo(result.at)" class="cc-muted">· {{ formatAgo(result.at) }}</span>
             <RouterLink to="/tasks" class="result-log cc-fs-xs"
               v-tooltip.bottom="'Logs and history on the Tasks page'">Log</RouterLink>
+            <HandCheckButton v-if="settings.recordHandChecks && result.status === 'done'"
+              :fun="result.fun" :images="activeSet.images" />
           </span>
           <span class="spacer" />
           <!-- the page's actions are ONE wrap unit (like the Checks box): in a narrow panel they drop

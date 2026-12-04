@@ -161,13 +161,17 @@ acknowledgements (celltrackR GPL-2). **Satisfied** — `LICENSE`, `THIRD_PARTY.m
    > as markdown, and 450 lines of `* title by @user in #N` told a user nothing they could act on
    > (the maintainer, 2026-08-10). Write for the person opening that modal: what changed for them, and what
    > they now have to decide. The commit log is one click away on the compare link appended below.
-4. **Maturity sweep** (`docs/todo/FEATURE_MATURITY_PLAN.md` → *Promotion and demotion*). An agent can
-   draft this list; the maintainer signs off, and only the maintainer changes a tier:
-   - **Ready to promote:** features whose `next` checklist is all done but whose tier hasn't moved
-     (`frontend/src/lib/guides/maturityRecords.ts`, `unguided.ts`).
+4. **Maturity sweep** (`docs/todo/FEATURE_MATURITY_PLAN.md` → *Promotion and demotion*, *Hand checks*).
+   Run `node scripts/maturity_sweep.mjs <projects dir>… --cut <version>` over the projects where checks were recorded
+   and paste its table into the release PR; the maintainer decides each row there, and only the
+   maintainer changes a tier:
+   - **Ready to promote:** rows suggesting `→ Beta` (checklist done, an item naming a test is ticked
+     by that test, and a hand check) or `→ Tested?` (Beta, checklist done and evidence; Tested rests on
+     tests, so the *Last hand check* column may be empty) (`frontend/src/lib/guides/maturityRecords.ts`,
+     `unguided.ts`). A promotion to Beta writes `checkedBy` from the stamp the table shows.
    - **To demote:** confirmed wrong-result bugs since the last tag in a Tested feature — it drops to
      Beta in the fix PR until a test guarding that bug lands.
-   - **Stale hand checks:** Beta `checkedBy` entries several releases old.
+   - **Stale hand checks:** Beta rows reading `no dated hand check` or `check is from <version>`.
    - **New surfaces:** every `Added` bullet in this section names its tier in brackets at the end —
      `… (#N) (Experimental)`. New work starts Experimental unless its PR carried the evidence for
      more. The bullet budget includes the tag.

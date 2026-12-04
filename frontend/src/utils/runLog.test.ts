@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  handCheckRun,
   runStatus, lastRun, lastSuccessfulRun, funsRun, funsRunAcross, wasProcessedWith,
   funCategory, funModuleLabel, type RunLogEntry,
 } from './runLog'
@@ -129,5 +130,21 @@ describe('funCategory / funModuleLabel', () => {
     expect(funModuleLabel('myLabTools.thing')).toBe('My Lab Tools')
     expect(funModuleLabel('myImages.thing')).toBe('My Images')
     expect(funModuleLabel('')).toBe('')
+  })
+})
+
+describe('handCheckRun', () => {
+  const log = [
+    { fun: 'tracking.bayesian_tracking', at: '1', status: 'done' },
+    { fun: 'tracking.bayesian_tracking', at: '2' },                    // legacy: no status = done
+    { fun: 'tracking.bayesian_tracking', at: '3', status: 'failed' },
+    { fun: 'segment.cellpose', at: '4', status: 'done' },
+  ]
+  it('picks the newest done run of the function, as set_hand_check! does', () => {
+    expect(handCheckRun(log, 'tracking.bayesian_tracking')?.at).toBe('2')
+  })
+  it('has nothing to check without a done run', () => {
+    expect(handCheckRun(log.slice(2, 3), 'tracking.bayesian_tracking')).toBeUndefined()
+    expect(handCheckRun(undefined, 'segment.cellpose')).toBeUndefined()
   })
 })
