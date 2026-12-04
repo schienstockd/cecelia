@@ -29,7 +29,7 @@ class _Log:
 def _utils():
     params = {'taskDir': '/tmp', 'btrackConfig': _CONFIG, 'maxSearchRadius': 20,
               'maxLost': 1, 'trackBranching': False, 'minTimepoints': 2, 'accuracy': 0.8,
-              'probToAssign': 0.8, 'noiseInital': 300, 'noiseProcessing': 1,
+              'probToAssign': 0.8, 'noiseInital': 300, 'processNoise': 1,
               'noiseMeasurements': 100, 'distThresh': 10, 'timeThresh': 5,
               'segmentationMissRate': 0.1, 'lambdaLink': 5, 'lambdaBranch': 50, 'lambdaTime': 5,
               'lambdaDist': 5, 'thetaTime': 5, 'thetaDist': 5}

@@ -2,7 +2,7 @@
 
 btrack hands its C++ tracker the process noise Q, never G, and derives Q = G.T @ G once, in
 MotionModel's validator. Cecelia used to scale G on the already-built model, which kept the old Q:
-`noiseProcessing` changed nothing in any run. These tests check what btrack is handed (Q, P, R),
+`processNoise` changed nothing in any run. These tests check what btrack is handed (Q, P, R),
 not the fields Cecelia wrote.
 """
 import json
@@ -42,7 +42,7 @@ class _Log:
 def _cfg(**over):
     params = {'taskDir': '/tmp', 'btrackConfig': _CFG, 'maxSearchRadius': 20,
               'maxLost': 1, 'trackBranching': False, 'minTimepoints': 5, 'accuracy': 0.8,
-              'probToAssign': 0.8, 'noiseInital': 300, 'noiseProcessing': 1,
+              'probToAssign': 0.8, 'noiseInital': 300, 'processNoise': 1,
               'noiseMeasurements': 100, 'distThresh': 10, 'timeThresh': 5,
               'segmentationMissRate': 0.1, 'lambdaLink': 5, 'lambdaBranch': 50, 'lambdaTime': 5,
               'lambdaDist': 5, 'thetaTime': 5, 'thetaDist': 5}
@@ -56,21 +56,21 @@ def _base():
 
 class NoiseParamsTest(unittest.TestCase):
     def test_noise_processing_changes_q(self):
-        lo = _cfg(noiseProcessing=1).motion_model.Q
-        hi = _cfg(noiseProcessing=50).motion_model.Q
+        lo = _cfg(processNoise=1).motion_model.Q
+        hi = _cfg(processNoise=50).motion_model.Q
         self.assertFalse(np.allclose(lo, hi))
 
     def test_default_reproduces_the_base_q_every_past_run_used(self):
-        """Before the fix every run got the base config's Q, whatever `noiseProcessing` said. The
+        """Before the fix every run got the base config's Q, whatever `processNoise` said. The
         default must keep reproducing it, so default runs keep their results."""
-        default = _spec_default("noiseProcessing")
-        np.testing.assert_allclose(_cfg(noiseProcessing=default).motion_model.Q, _base().Q)
+        default = _spec_default("processNoise")
+        np.testing.assert_allclose(_cfg(processNoise=default).motion_model.Q, _base().Q)
 
     def test_default_model_is_the_pre_fix_model_field_for_field(self):
         """At the default the rebuilt motion model equals, bit for bit, the one the pre-fix code
         built by assigning onto the loaded config: no field dropped, reset or rounded."""
-        default = _spec_default("noiseProcessing")
-        new = _cfg(noiseProcessing=default).motion_model
+        default = _spec_default("processNoise")
+        new = _cfg(processNoise=default).motion_model
         old = _base()
         old.max_lost = 1
         old.prob_not_assign = (0.1 - (1 / 10000)) * (1 - 0.8)
@@ -88,7 +88,7 @@ class NoiseParamsTest(unittest.TestCase):
 
     def test_q_is_btracks_own_q_for_the_scaled_g(self):
         g = _base().G * 50
-        np.testing.assert_allclose(_cfg(noiseProcessing=50).motion_model.Q, g.T @ g)
+        np.testing.assert_allclose(_cfg(processNoise=50).motion_model.Q, g.T @ g)
 
     def test_p_and_r_are_scaled(self):
         mm = _cfg(noiseInital=7, noiseMeasurements=3).motion_model

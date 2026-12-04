@@ -290,11 +290,14 @@ end
         @test p.lambdaBranch === 100
         @test p.thetaDist === 7.5
     end
+    # Saved before v0.2.14, when the multiplier changed nothing: the old key and its default 100 must
+    # not reach Q (it would scale it 10⁴×) — the run gets the base Q it always had.
+    @test Cecelia.parse_bayesian_tracking_params(Dict{String,Any}("noiseProcessing" => 100)).processNoise === 1
     let p = Cecelia.parse_bayesian_tracking_params(Dict{String,Any}())
         @test p.popsToTrack == String[]              # default = track whole segmentation
         @test p.maxSearchRadius === 20.0
         @test p.noiseInital === 300                  # historical spelling preserved
-        @test p.noiseProcessing === 1                # btrack base Q, what every pre-fix run got
+        @test p.processNoise === 1                   # btrack base Q, what every pre-fix run got
         @test p.thetaDist === 5.0
     end
 

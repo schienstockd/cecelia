@@ -164,6 +164,10 @@ creates a track by hand (see correction, below) must follow that convention; wri
   `app/src/tasks/tracking/cell_config.json` and load it from disk. UI params override the
   motion/hypothesis fields on top of it (e.g. `accuracy*10`, `P*noiseInital`,
   reversed `prob_to_assign`, `+P_branch` when branching is on).
+- **`processNoise` scales G, so Q = GᵀG scales with its square.** Before v0.2.14 the multiplier
+  (then `noiseProcessing`, default 100) never reached btrack's Q. It was renamed rather than
+  migrated so that saved settings and chains holding the old 100 fall back to 1, the base Q those
+  runs always had; the old key is ignored.
 - **`minTimepoints` is kept** as a basic tracking cutoff (drop tracks shorter than N) — it
   bounds what btrack emits and is distinct from the dropped displacement/angle *filters*.
 - **Tracking is a one-shot task subprocess** streaming `[PROGRESS] n/total`; nothing is

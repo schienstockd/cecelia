@@ -117,11 +117,11 @@
           "tip": "Multiplier for the motion model initial covariance (P)"
         },
         {
-          "key": "noiseProcessing",
+          "key": "processNoise",
           "label": "Processing noise",
           "type": "int",
           "min": 1,
-          "max": 200,
+          "max": 50,
           "step": 1,
           "default": 1,
           "tip": "Process-noise multiplier: Q scales with its square; 1 = btrack's base model"

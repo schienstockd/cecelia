@@ -42,7 +42,7 @@ function _btrack_run(p, task_dir::AbstractString, pixel_res, label_ids, track_so
            accuracy             = p.accuracy,
            probToAssign         = p.probToAssign,
            noiseInital          = p.noiseInital,
-           noiseProcessing      = p.noiseProcessing,
+           processNoise      = p.processNoise,
            noiseMeasurements    = p.noiseMeasurements,
            distThresh           = p.distThresh,
            timeThresh           = p.timeThresh,

@@ -110,7 +110,7 @@ class BayesianTrackingUtils:
         self.accuracy            = params["accuracy"]
         self.prob_to_assign      = params["probToAssign"]
         self.noise_inital        = params["noiseInital"]
-        self.noise_processing    = params["noiseProcessing"]
+        self.noise_processing    = params["processNoise"]
         self.noise_measurements  = params["noiseMeasurements"]
         self.lambda_link         = params["lambdaLink"]
         self.lambda_branch       = params["lambdaBranch"]
@@ -212,7 +212,7 @@ class BayesianTrackingUtils:
         # Rebuild the motion model through btrack's constructor rather than assigning fields.
         # btrack derives the process noise Q = G.T @ G once, in MotionModel's validator, and only
         # when Q is None; the C++ tracker is handed Q, never G. Assigning a scaled G onto the loaded
-        # model re-validates G but keeps the old Q, so `noiseProcessing` used to change nothing.
+        # model re-validates G but keeps the old Q, so the process-noise multiplier used to change nothing.
         # Dropping Q and passing the scaled G makes btrack recompute Q from it.
         mm = cfg.motion_model
         fields = mm.model_dump(exclude={"Q"})

@@ -16,9 +16,6 @@
     # A param whose range genuinely spans orders of magnitude. Kept short on purpose: before adding one,
     # check that the DEFAULT isn't the thing that's wrong.
     ALLOWED_WIDE = [
-        # Default 1 = btrack's base Q, what every pre-fix run got. Max stays 200 so saved
-        # params holding the old default 100 are not clamped.
-        "tracking/bayesian_tracking.json/noiseProcessing",
     ]
 
     nums = Tuple[]

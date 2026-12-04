@@ -11,7 +11,7 @@ Parameter contract (JSON written by Julia):
   valueName            - segmentation label set name (default 'default')
   labelIds             - list of label IDs to track (gated population), or null (whole seg)
   maxSearchRadius, maxLost, trackBranching, minTimepoints, accuracy, probToAssign,
-  noiseInital, noiseProcessing, noiseMeasurements, distThresh, timeThresh,
+  noiseInital, processNoise, noiseMeasurements, distThresh, timeThresh,
   segmentationMissRate, lambdaLink, lambdaBranch, lambdaTime, lambdaDist, thetaTime,
   thetaDist            - btrack model parameters
 """

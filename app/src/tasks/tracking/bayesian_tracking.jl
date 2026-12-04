@@ -16,7 +16,7 @@ Base.@kwdef struct BayesianTrackingParams
     accuracy::Float64            = 0.8
     probToAssign::Float64        = 0.8
     noiseInital::Int             = 300
-    noiseProcessing::Int         = 1
+    processNoise::Int            = 1
     noiseMeasurements::Int       = 100
     distThresh::Float64          = 10.0
     timeThresh::Int              = 5
@@ -43,7 +43,10 @@ function parse_bayesian_tracking_params(d::AbstractDict)::BayesianTrackingParams
         accuracy             = Float64(get(d, "accuracy", 0.8)),
         probToAssign         = Float64(get(d, "probToAssign", 0.8)),
         noiseInital          = Int(get(d, "noiseInital", 300)),
-        noiseProcessing      = Int(get(d, "noiseProcessing", 1)),
+        # Read under a new key on purpose: before v0.2.14 the setting changed nothing, and saved
+        # settings and chains still hold its old default 100 under `noiseProcessing`. Read, that 100
+        # would now scale Q 10⁴×; ignored, those runs get 1, which is what they always ran with.
+        processNoise         = Int(get(d, "processNoise", 1)),
         noiseMeasurements    = Int(get(d, "noiseMeasurements", 100)),
         distThresh           = Float64(get(d, "distThresh", 10.0)),
         timeThresh           = Int(get(d, "timeThresh", 5)),
