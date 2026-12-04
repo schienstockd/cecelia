@@ -91,6 +91,38 @@ export function overlongBullets(section, maxWords = BULLET_MAX_WORDS) {
   return bullets.filter(b => b.split(/\s+/).filter(Boolean).length > maxWords)
 }
 
+/**
+ * Bullets in a released section that miss what a reader needs to follow them: every bullet a PR
+ * number, and every `### Added` bullet its maturity tier in brackets at the end — `(Experimental)`.
+ * Checked on released sections only: a bullet written inside its own PR does not know its number
+ * yet. See docs/RELEASING.md → *Cutting a release*, step 4.
+ */
+// The shipped tiers' labels, as `TIER_LABEL` (frontend/src/lib/guides/tiers.ts) words them; the test ties the two.
+export const TIERS = ['Experimental', 'Beta', 'Tested', 'Stable']
+export function unmarkedBullets(section) {
+  const out = []
+  let heading = ''
+  let cur = null
+  const flush = () => {
+    if (!cur) return
+    const b = cur.text.trim()
+    if (!/#\d+/.test(b)) out.push(`no PR number: ${b}`)
+    if (cur.heading === 'Added' && !new RegExp(`\\((${TIERS.join('|')})\\)\\.?$`).test(b)) {
+      out.push(`no tier: ${b}`)
+    }
+    cur = null
+  }
+  for (const line of String(section ?? '').split('\n')) {
+    const h = line.match(/^### (.+)/)
+    if (h) { flush(); heading = h[1].trim(); continue }
+    if (/^- /.test(line)) { flush(); cur = { heading, text: line.slice(2) } }
+    else if (/^\s+\S/.test(line) && cur) cur.text += ' ' + line.trim()
+    else if (line.trim()) flush()
+  }
+  flush()
+  return out
+}
+
 // ── CLI ──────────────────────────────────────────────────────────────────────
 // `import.meta.main` is Node 24+; the argv check keeps it working if this is ever run on older.
 if (process.argv[1] && process.argv[1].endsWith('changelogSection.mjs')) {
