@@ -424,6 +424,10 @@ park               = "python -m cecelia.effectiveness.park park"
 release            = "python -m cecelia.effectiveness.park release"
 park-finish        = "python -m cecelia.effectiveness.park finish"
 parked             = "python -m cecelia.effectiveness.park list"
+# Ask queue (docs/todo/ASK_QUEUE_PLAN.md): `pixi run ask "<text>" [--image F…] [--clip] [--park]` hands a
+# bug ask to a background session in its own worktree (now, or at the 20:00 release); `ask --answer <id>
+# "<text>"` answers one that stopped on a question.
+ask                = "python -m cecelia.effectiveness.ask"
 
 # The weekly judge (docs/ai-assist/WEEKLY_JUDGE.md): pin origin/main, sweep the reviewer findings
 # nobody fixed, verify the open ones with sandboxed read-only agents, tally which CLAUDE.md rules

@@ -434,6 +434,24 @@ class ReleasedPromptTest(unittest.TestCase):
         self.assertEqual([(p.text, p.approval) for p in prompts],
                          [("fix the gate colours", ""), ("", "ok. go ahead")])
 
+    def test_an_asks_first_prompt_is_the_ask_without_its_appended_release_text(self):
+        """`pixi run ask` starts the session with the ask, its screenshots by path, then the release
+        text; an answer sent with `ask --answer` is his, so it stays."""
+        from cecelia.effectiveness import park
+        appended = f"Work in /home/me/ws/cecelia-ask-1a2b3c on branch `ask-1a2b3c`; don't create another branch. {park.DEFAULT_MESSAGE}"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(pathlib.Path(tmp) / f"{SID}.jsonl", [
+                human("2026-12-04T10:00:00.000Z", "the legend overlaps the plot.\n"
+                      "[Image: /home/me/.cecelia-effectiveness/asks/1a2b3c/clip.png]\n\n" + appended),
+                human("2026-12-04T11:00:00.000Z", "use the default colours")])
+            park.save({"ask": "1a2b3c", "session": SID, "parked_at": "2026-12-04T21:00:00+11:00", "releases": [
+                {"message": appended, "at": "2026-12-04T21:00:00+11:00", "id": "be343c05"},
+                {"message": "use the default colours", "at": "2026-12-04T22:00:00+11:00", "id": "be343c05", "answer": True}]})
+            self.addCleanup((park.parked_dir() / "1a2b3c.json").unlink, missing_ok=True)
+            prompts = rb.scan(path)[0]
+        self.assertEqual([(p.text, p.approval) for p in prompts],
+                         [("the legend overlaps the plot. [screenshot]", ""), ("use the default colours", "")])
+
 
 if __name__ == "__main__":
     unittest.main()
