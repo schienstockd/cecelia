@@ -162,8 +162,8 @@ end
 @testset "API: a custom composite whose steps bank cohort metrics gets the Check cohort button" begin
     # cohortFuns drives the generic custom page's "Check cohort" button. A composite banks nothing
     # itself — its steps do — so the list must resolve it the way the cohort routes do
-    # (`cohort_has_answer`), not by a bare COHORT_METRICS lookup. register_task! does not yet fill
-    # `_COMPOSITE_SPEC_PATHS` for a custom composite, so the test does that by hand.
+    # (`cohort_has_answer`), not by a bare COHORT_METRICS lookup. Registered through `register_task!`
+    # alone, as a dropped module does — no hand-filled spec registry.
     @test haskey(Cecelia.COHORT_METRICS, "segment.cellpose")
     dir  = joinpath(Cecelia.config_dir(), "modules", "cohortcomp")
     spec = joinpath(dir, "run.json")
@@ -173,14 +173,14 @@ end
                                  "composite" => ["segment.cellpose"])))
     try
         Cecelia.register_task!("cohortcomp.run", Cecelia.CompositeTask("cohortcomp.run"); spec)
-        Cecelia._COMPOSITE_SPEC_PATHS["cohortcomp.run"] = spec
+        @test Cecelia._spec_path(Cecelia.CompositeTask("cohortcomp.run")) == spec
+        @test Cecelia._composite_step_names(Cecelia.CompositeTask("cohortcomp.run")) == ["segment.cellpose"]
         @test Cecelia.cohort_parts("cohortcomp.run") == ["segment.cellpose"]
         byname = Dict(String(c.name) => c for c in _custom_module_categories())
         @test haskey(byname, "cohortcomp")
         @test "cohortcomp.run" ∈ String.(byname["cohortcomp"].cohortFuns)
     finally
         Cecelia._unregister_task!("cohortcomp.run")
-        delete!(Cecelia._COMPOSITE_SPEC_PATHS, "cohortcomp.run")
         lock(Cecelia._SPEC_CACHE_LOCK) do
             delete!(Cecelia._SPEC_CACHE, "CompositeTask:cohortcomp.run")
         end

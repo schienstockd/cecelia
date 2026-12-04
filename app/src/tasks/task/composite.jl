@@ -31,8 +31,14 @@ end
 
 const _COMPOSITE_SPEC_PATHS = Dict{String, String}()
 
+# A built-in composite's spec is keyed by name in `_COMPOSITE_SPEC_PATHS`; a custom one (`register_task!`)
+# in `_CUSTOM_SPEC_PATHS` under `_custom_spec_key` — built-ins first, as `_spec_path(::CciaTask)` does.
 function _spec_path(task::CompositeTask)::Union{String, Nothing}
-    get(_COMPOSITE_SPEC_PATHS, task.fun_name, nothing)
+    p = get(_COMPOSITE_SPEC_PATHS, task.fun_name, nothing)
+    p === nothing || return p
+    lock(_CUSTOM_TASK_LOCK) do
+        get(_CUSTOM_SPEC_PATHS, _custom_spec_key(task.fun_name, task), nothing)
+    end
 end
 
 # ── Composite step resolution — the ONE place that reads `spec["composite"]` ───
@@ -188,7 +194,7 @@ end
 
 # Override spec caching: CompositeTask type alone is not unique — include fun_name.
 function _task_spec(task::CompositeTask)::Union{Dict{String,Any}, Nothing}
-    key = "CompositeTask:$(task.fun_name)"
+    key = _custom_spec_key(task.fun_name, task)   # "CompositeTask:<fun_name>", the custom spec key too
     lock(_SPEC_CACHE_LOCK) do
         haskey(_SPEC_CACHE, key) && return _SPEC_CACHE[key]
         spec_file = _spec_path(task)
@@ -344,14 +350,16 @@ function _run_task(task::CompositeTask, img::CciaImage, params::Dict{String,Any}
         end
     end
 
-    # Remove intermediate files from disk — they were only needed as inputs to the next step
+    # Remove intermediate files from disk — they were only needed as inputs to the next step. Through
+    # `discard!` like every other project-data delete: off its path at once, the rm of a large OME-ZARR
+    # tree in the background rather than holding the task (and its pool slot) until it finishes.
     if !isempty(intermediate_files)
         im_dir   = img_zero_dir(img)
         for fn in intermediate_files
             p = joinpath(im_dir, fn)
             if ispath(p)
                 on_log("[INFO] Removing intermediate file: $fn")
-                rm(p; recursive = true)
+                discard!(p)
             end
         end
     end
