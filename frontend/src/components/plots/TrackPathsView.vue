@@ -468,7 +468,7 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, getCsv: csv })
                 :class="{ 'cc-btn-on': showEnds }"
                 v-tooltip.top="'Mark where each track starts (circle) and ends (×)'"
                 @click="showEnds = !showEnds">ends</button>
-        <select v-model="colorBy" v-tooltip.top="'Colour each track by one of its properties'"
+        <select v-model="colorBy" v-tooltip.top="'Colour each track by a whole-track property, all its cells'"
                 aria-label="Colour by">
           <option value="">colour: track</option>
           <option v-for="c in colorOptions" :key="c" :value="c">{{ c }}</option>

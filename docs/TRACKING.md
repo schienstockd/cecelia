@@ -666,6 +666,12 @@ Three modes, because "the tracks" is three questions:
 - **The colour-by list is not a second vocabulary.** It comes from
   `/api/gating/channels?popType=track`, the same call the track-gating axes read, so anything you can
   gate on you can colour by (motility measures + the per-track cell aggregates).
+- **The colour is a whole-track value, even under a cell-level population.** A track only partly
+  inside the population is drawn from its member cells, but `area.mean` is averaged over every cell
+  of the track — the motility columns can only be whole-track (`{vn}__tracks.h5ad`), so the
+  aggregates match them. The picker's tooltip says so. One colour kind per group: a named numeric
+  aggregate (`{base}.sum`) is numeric in every source by construction, and any other column is
+  categorical only when every source in a pooled group reads it so (`_track_group_values`).
 - **The cap is stated, not silent.** Longest-first, capped PER GROUP, and the plot reports
   `shown of total` — a hairball of 500 tracks looks exactly like a hairball of 5000.
 

@@ -300,6 +300,28 @@ function track_aggregate_measures(img::CciaImage, value_name::AbstractString, co
 end
 
 """
+    track_numeric_bases(cols, bases) -> Vector{String}
+
+The `bases` that `cols` names ONLY through a numeric aggregate (`area.mean`, `live.cell.flag.sum`) —
+the `numeric` override to hand `track_props` beside `cell_measures = bases`. Asking for `{base}.mean`
+already says the base is a quantity; left to `_is_categorical_col`, a small-integer obs base reads as a
+code set on some images, `track_props` emits `{base}.{level}` there, and the requested column is simply
+absent on those images. A base also named by a category frequency (`{base}.{level}`) is left to the
+detector. `nothing` / empty `cols` → none.
+"""
+function track_numeric_bases(cols, bases)::Vector{String}
+    (cols === nothing || isempty(cols)) && return String[]
+    want = String.(collect(cols))
+    out = String[]
+    for b in String.(collect(bases))
+        named = filter(c -> startswith(c, b * "."), want)
+        isempty(named) && continue
+        all(c -> any(suf -> c == b * suf, _TRACK_NUM_AGG_SUFFIXES), named) && push!(out, b)
+    end
+    unique(out)
+end
+
+"""
     track_name_sets(img, value_name) -> (; direct, cell) | nothing
 
 The two name sets a per-track column is resolved against, from column NAMES only: `direct` — what

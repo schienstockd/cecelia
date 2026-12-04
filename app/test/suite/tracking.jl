@@ -1064,6 +1064,42 @@ end
         # a bare cell measure names no aggregate, so it stays uncoloured
         @test track_group_paths(g; limit = 2, color_by = "area").color_kind == "none"
 
+        # ONE colour kind per group, and a named numeric aggregate is never sniffed. Obs written onto
+        # the two (temp) copies so the sources disagree the way real replicates can.
+        cells(img) = label_props(img_label_props_path(img, "B")) |> as_df
+        put_obs!(path, df) = (label_props(path) |> add_obs(df) |> save!)
+        lab(img) = Int.(cells(img).label)
+        # (a) a `.sum` of a 0/1 flag: few integer sums (track lengths), which the level heuristic reads
+        # as a code set — but we built the column, so it is a quantity
+        for img in (i1, i2)
+            put_obs!(img_label_props_path(img, "B"),
+                     DataFrame("label" => lab(img), "live.cell.is.aggregate" => ones(length(lab(img)))))
+        end
+        fl = track_group_paths(g; limit = 50, color_by = "live.cell.is.aggregate.sum")
+        @test fl.color_kind == "numeric"
+        @test !isempty(fl.values) && all(v -> v isa Float64 && v >= 1, values(fl.values))
+        # (b) a base ONE source reads as a code set (integer levels) and the other as a quantity: its
+        # `.mean` must still colour BOTH, not leave one replicate's tracks blank
+        put_obs!(img_label_props_path(i1, "B"),
+                 DataFrame("label" => lab(i1), "live.cell.nbrs" => Float64.(lab(i1) .% 3)))
+        put_obs!(img_label_props_path(i2, "B"),
+                 DataFrame("label" => lab(i2), "live.cell.nbrs" => (lab(i2) .% 3) .+ 0.5))
+        nb = track_group_paths(gs4[1]; limit = 40, color_by = "live.cell.nbrs.mean")
+        @test nb.color_kind == "numeric"
+        @test Set(keys(nb.values)) == Set(keys(nb.paths))
+        @test all(v -> v isa Float64, values(nb.values))
+        # (c) a DIRECT track-table column one source reads as a code set and the other as a quantity:
+        # the group is categorical only if every source says so — not whichever came last
+        for (img, off) in ((i1, 0.0), (i2, 0.5))
+            tl = Int.((label_props(img_track_props_path(img, "B")) |> as_df).label)
+            put_obs!(img_track_props_path(img, "B"),
+                     DataFrame("label" => tl, "track.code" => Float64.(tl .% 3) .+ off))
+        end
+        tc = track_group_paths(gs4[1]; limit = 40, color_by = "track.code")
+        @test tc.color_kind == "numeric"
+        @test Set(keys(tc.values)) == Set(keys(tc.paths))
+        @test all(v -> v isa Float64, values(tc.values))
+
         # the diagnostics battery over a group, pooled through pooled_track_frame
         d = track_group_diagnostics(gs4[1]; max_lag = 4)
         @test d !== nothing
