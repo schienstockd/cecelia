@@ -22,15 +22,27 @@ function _parse_tkey(k::AbstractString)
                     (; popType = pop_type, valueName = String(rest[1:i-1]), pop = String(rest[i:end]))
 end
 
-"""Flat spec defaults of task `fn` — `key => default`; a repeatable group is `key => (params, entry)`."""
-function _history_param_defaults(fn::String)::Dict{String,Any}
+"""
+Flat spec defaults of task `fn` — `key => default`; a repeatable group is `key => (params, entry)`.
+
+`um_scale` (`um_auto_scale` of the image a run ran on): the defaults of a copy of the spec scaled by
+`scale_spec_defaults!` — a `unit` param's default, a group's default entries and `entryDefaults` seeds,
+as `resolve_run_params` filled them for that image — so a µm param left at its default on a SIM image
+reads as the default.
+"""
+function _history_param_defaults(fn::String; um_scale::Real = 1.0)::Dict{String,Any}
     task = try _task_from_fun_name(fn) catch; nothing end
     out = Dict{String,Any}()
     task === nothing && return out
     specs = task isa CompositeTask ? Any[_task_spec(s) for s in _composite_steps(task)] : Any[]
     push!(specs, _task_spec(task))
     for sp in specs
-        sp === nothing || _hp_defaults!(out, get(sp, "params", []))
+        sp === nothing && continue
+        if um_scale != 1
+            sp = deepcopy(sp)   # never the registry's own spec
+            scale_spec_defaults!(sp, um_scale)
+        end
+        _hp_defaults!(out, get(sp, "params", []))
     end
     out
 end
@@ -50,6 +62,13 @@ function _hp_defaults!(out, ps)
         end
     end
     out
+end
+
+# The µm factor of the image `uid` of `proj` (`um_auto_scale`), cached in `cache` — what a run on it
+# filled its omitted µm params at. An image that can't be loaded → 1.
+_history_um_scale(proj, uid::AbstractString, cache::AbstractDict) = get!(cache, uid) do
+    img = try init_object(proj.uid, uid) catch; nothing end
+    img isa CciaImage ? um_auto_scale(img) : 1.0
 end
 
 # `_hp_entry_defaults` (what a new entry at a position starts with) lives in tasks/task/um_scale.jl.
@@ -153,11 +172,15 @@ function history_params_table(proj::CciaProject, image_uids::Vector{String};
         relation, unmade = _history_scope(groups, leaves_of, shown, runs)
         groups = [(g[1:3]..., relation[i], g[5]) for (i, g) in enumerate(groups) if haskey(relation, i)]
     end
+    scales = Dict{String,Float64}()
     for ((fn, _), by_img, is_held, relation, use) in groups
-        defaults = _history_param_defaults(fn)
+        # each image's run against the defaults at ITS µm factor — what an omitted µm param ran with
+        defaults_at = Dict{Float64,Dict{String,Any}}()
+        defaults(uid) = get!(() -> _history_param_defaults(fn; um_scale = _history_um_scale(proj, uid, scales)),
+                             defaults_at, _history_um_scale(proj, uid, scales))
         spec = try _task_spec(_task_from_fun_name(fn)) catch; nothing end
         out_name, _ = _history_output(fn, first(values(by_img)).params, leaves_of(fn))
-        flats = [_hp_flat(r.params, defaults, leaves_of(fn)) for r in values(by_img)]
+        flats = [_hp_flat(r.params, defaults(r.uid), leaves_of(fn)) for r in values(by_img)]
         changed = String[]; conflicts = String[]; spread = Dict{String,Any}()
         for k in sort!(unique(vcat((collect(keys(f)) for f in flats)...)))
             l = get(something(leaves_of(fn), Dict{String,_HistoryLeaf}()), k, nothing)
@@ -169,7 +192,7 @@ function history_params_table(proj::CciaProject, image_uids::Vector{String};
             # a crop box is drawn per image; its coordinates mean nothing in a table
             (l !== nothing && l.type == "imagePicker") && (push!(changed, "$k=(set per image)"); continue)
             vals = [haskey(f, k) ? f[k][1] : nothing for f in flats]
-            dflt = first(f[k][2] for f in flats if haskey(f, k))
+            dflts = [f[k][2] for f in flats if haskey(f, k)]   # per image: a µm default is at its scale
             vals = [_history_value(v, l) for v in vals]
             counts = Dict{String,Tuple{Any,Int}}()
             for v in vals
@@ -179,7 +202,7 @@ function history_params_table(proj::CciaProject, image_uids::Vector{String};
             if length(counts) == 1
                 in_version && continue
                 v = first(vals)
-                same = dflt === missing ? _hp_empty(v) : _hp_key(v) == _hp_key(dflt)
+                same = all(d -> d === missing ? _hp_empty(v) : _hp_key(v) == _hp_key(d), dflts)
                 same || push!(changed, "$k=$(_hp_show(v))")
             else
                 vs = sort!(collect(values(counts)); by = x -> (-x[2], _hp_key(x[1])))   # most images first, then by value

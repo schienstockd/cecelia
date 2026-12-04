@@ -41,9 +41,10 @@ _hedge(r, from, to) = any(e -> e["from"] == from && e["to"] == to, r["template"]
     @test r["reusedModels"] == [Dict{String,Any}("fn" => "opticalFlow.train", "model" => "flow.small")]
     @test isempty(_hnode(r, "opticalFlow.train"))
     @test length(_hnode(chain_from_history(proj, [uids["u"]]; retrain = true), "opticalFlow.train")) == 1
-    # tracking per population is a fork (keep both); its versions are told apart by the populations
+    # tracking per population is a fork (keep both); its versions are told apart by what they read —
+    # the label set and the populations (`_history_inputs_read`, as they are keyed)
     tf = [f for f in r["finalOutputs"] if f["fn"] == "tracking.bayesian_track_measures"]
-    @test all(f -> f["multi"], tf) && sort([f["detail"] for f in tf]) == ["/qc/cells", "/qc/frags"]
+    @test all(f -> f["multi"], tf) && sort([f["detail"] for f in tf]) == ["Bcells, /qc/cells", "Bcells, /qc/frags"]
     # the start dot sits on the roots, so the canvas draws it straight away, saved or not
     @test r["template"]["startTargets"] == [seg["id"]]
     # the template only fails validation on the model, which this test install's vault lacks

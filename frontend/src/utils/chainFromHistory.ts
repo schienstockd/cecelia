@@ -52,7 +52,8 @@ export function conflictOptions(c: HistoryConflict, nameOf: (uid: string) => str
 /**
  * The template with each picked conflict value written into its node. `choices` is
  * nodeId → param → the JSON key from `conflictOptions`; an unpicked conflict keeps the template's value
- * (the latest run). Returns a new template; the input is untouched.
+ * (the latest run); a picked `null` (that run left it out) removes the param. Returns a new template;
+ * the input is untouched.
  */
 export function applyChoices(tpl: ChainTemplate, choices: Record<string, Record<string, string>>): ChainTemplate {
   return {
@@ -61,7 +62,13 @@ export function applyChoices(tpl: ChainTemplate, choices: Record<string, Record<
       const picked = choices[n.id]
       if (!picked) return n
       const params = { ...(n.params ?? {}) }
-      for (const [param, key] of Object.entries(picked)) params[param] = JSON.parse(key)
+      for (const [param, key] of Object.entries(picked)) {
+        const v = JSON.parse(key)
+        // null = that exemplar's run left the param out (a µm default the server scales per image, or
+        // a param it predates): left out of the node too, so the server fills it — never a stored null
+        if (v === null) delete params[param]
+        else params[param] = v
+      }
       return { ...n, params }
     }),
   }

@@ -59,6 +59,62 @@ function _history_current_params(params::AbstractDict, leaves)::Dict{String,Any}
     out
 end
 
+# A run's params (by current key) less every µm value still at the default its image filled it with
+# (`resolve_run_params` at `um_scale`, the run's image's `um_auto_scale`): a top-level `unit` param equal
+# to its scaled default, and a group entry's `unit` sub-params when ALL of them equal what an entry under
+# that KEY starts with, scaled (`_fill_entry_defaults`'s rule). Left out of a chain node, the server scales it for each
+# image the chain runs on — the chain editor's contract (`topLevelDefaults` / `withoutEntryUmDefaults`) —
+# instead of pinning a SIM run's 1 µm on a 2P image; and two exemplars at different scales that both
+# kept the default are not a conflict. A value the user set (≠ the default) stays.
+function _history_without_um_defaults(fn::AbstractString, params::Dict{String,Any}, um_scale::Real)::Dict{String,Any}
+    task = try _task_from_fun_name(String(fn)) catch; nothing end
+    task === nothing && return params
+    top = Set{String}(); grp = Dict{String,Set{String}}()
+    function walk(ps, into)
+        for p in something(ps, Any[])
+            p isa AbstractDict || continue
+            t = string(get(p, "type", "")); k = string(get(p, "key", ""))
+            if t == "group" && get(p, "repeatable", false) == true
+                walk(get(p, "params", nothing), get!(Set{String}, grp, k))
+            elseif t in ("section", "group")
+                walk(get(p, "params", nothing), into)
+            elseif !isempty(k) && _is_length_param(p)
+                push!(into, k)
+            end
+        end
+    end
+    for sub in (task isa CompositeTask ? vcat(Any[task], _composite_steps(task)) : Any[task])
+        sp = _task_spec(sub)
+        sp === nothing || walk(get(sp, "params", nothing), top)
+    end
+    (isempty(top) && isempty(grp)) && return params
+    defaults = _history_param_defaults(String(fn); um_scale)
+    out = copy(params)
+    for k in top
+        haskey(out, k) && haskey(defaults, k) && _hp_key(out[k]) == _hp_key(defaults[k]) && delete!(out, k)
+    end
+    for (gk, cks) in grp
+        g = get(defaults, gk, nothing); v = get(out, gk, nothing)
+        (g isa NamedTuple && v isa AbstractDict && !isempty(cks)) || continue
+        entries = Dict{String,Any}()
+        for (ek, e) in v
+            if e isa AbstractDict
+                start = _hp_entry_defaults(g, max(0, something(tryparse(Int, string(ek)), 0)))
+                ums = [string(ck) for ck in keys(e) if string(ck) in cks]
+                # all or none: the log holds entries renumbered into run order (`modelsOrder` is gone),
+                # so a pass run out of order meets another position's start. Dropping only the µm
+                # values that happen to match would run one pass at two scales; kept whole, the entry
+                # runs as it ran on the exemplar.
+                at_start = !isempty(ums) && all(ck -> haskey(start, ck) && _hp_key(e[ck]) == _hp_key(start[ck]), ums)
+                at_start && (e = Dict{String,Any}(string(ck) => cv for (ck, cv) in e if !(string(ck) in cks)))
+            end
+            entries[string(ek)] = e
+        end
+        out[gk] = entries
+    end
+    out
+end
+
 # A saved value as the task reads it, where an older saved shape means the same thing: a multi-select
 # population picker saved as "NONE" / one bare string before it took a list reads through the parsers'
 # `_str_list` ("NONE"/"" drop out — empty IS the whole segmentation). So an old run and a new one key,
@@ -270,7 +326,7 @@ their models. Returns, all plain JSON:
                   the start dot on the chain's roots
 - `finalOutputs`— `[{id, fn, output, detail, multi, at, imageUids, kept, siblingRead, inputs, inputsKey}]`: what the user
                   may tick. `detail` tells one version of a step from another (its output name, else
-                  its column name, else the populations it read); `multi` = keeping several versions
+                  its column name, else the input names and populations it read); `multi` = keeping several versions
                   is a real fork (it writes a label set, or runs per population), else the versions
                   are alternatives — keep one; `siblingRead` = another version of this task feeds a
                   later step, so this one was a try the exemplars moved past; `inputs` = the
@@ -287,6 +343,10 @@ function chain_from_history(proj::CciaProject, exemplars::Vector{String};
                             name::AbstractString = "From history")::Dict{String,Any}
     leaves = Dict{String,Any}()
     leaves_of(fn) = get!(() -> _history_leaves(fn), leaves, fn)
+    scales = Dict{String,Float64}()
+    # a run's params as a node holds them: by current key, µm defaults left to the server to scale
+    node_params(fn, r) = _history_without_um_defaults(fn, _history_current_params(r.params, leaves_of(fn)),
+                                                      _history_um_scale(proj, r.uid, scales))
     latest, _, skipped = _history_latest(_history_rows(proj, exemplars), leaves_of)
     not_replayed = [Dict{String,Any}("fn" => r.fn, "imageUid" => r.uid, "why" => why) for (r, why) in skipped]
     unique!(d -> (d["fn"], d["imageUid"], d["why"]), not_replayed)
@@ -303,11 +363,11 @@ function chain_from_history(proj::CciaProject, exemplars::Vector{String};
         # template node too, so a conflict's `param` names a key the node holds
         lv = leaves_of(fn)
         cols, pops = _history_products(last.params, lv)
-        push!(steps, HistoryStep(id, fn, deepcopy(_history_current_params(last.params, lv)), last.at,
+        push!(steps, HistoryStep(id, fn, deepcopy(node_params(fn, last)), last.at,
                                  sort!(collect(keys(by_img))), out, ns, cols, pops))
         reads[id] = Any[_history_current_params(r.params, lv) for r in values(by_img)]
         length(by_img) > 1 || continue
-        cur = Dict(u => _history_current_params(r.params, lv) for (u, r) in by_img)
+        cur = Dict(u => node_params(fn, r) for (u, r) in by_img)
         for k in sort!(unique(vcat((collect(keys(p)) for p in values(cur))...)))
             vals = Dict(u => get(p, k, nothing) for (u, p) in cur)
             lk = get(something(lv, Dict{String,_HistoryLeaf}()), k, nothing)
@@ -426,24 +486,15 @@ function rename_label_set_in_params(v, lv, from::String, to::String, key::String
     v
 end
 
-# What tells this version of a step from its siblings: the name it writes, else what it read (the
-# populations — tracking `/qc/frags` vs `/qc/cells`), else "" (one version only).
+# What tells this version of a step from its siblings: the name it writes, else what it read — the
+# input names and populations `_history_inputs` keys it by (tracking `Tcells, /qc/frags` vs
+# `Bcells, /qc/frags`), else "" (one version only).
 function _history_detail(s::HistoryStep, lv)::String
     isempty(s.output) || return s.output
     for (k, l) in lv     # an HMM version is told apart by its `colName`, not its long column names
         isempty(l.columns) || return string(get(s.params, k, ""))
     end
-    _history_pops_read(s.params, lv)
-end
-
-# The populations a run's pickers name, in key order — `/qc/frags`, or HMM's three `…/_tracked`.
-function _history_pops_read(params::AbstractDict, lv)::String
-    vals = String[]
-    for (k, v) in sort!(collect(params); by = first)
-        l = get(lv, k, nothing)
-        (l !== nothing && l.type == "popSelection") && append!(vals, [x for (_, x) in _keyed_strings(Dict(k => v))])
-    end
-    join(vals, ", ")
+    _history_inputs_read(s.params, lv)
 end
 
 # What a run read, for the dialog's step label: the same pickers `_history_inputs` keys alternatives
@@ -456,7 +507,8 @@ function _history_inputs_read(params::AbstractDict, lv)::String
         l = get(lv, k, nothing)
         (l === nothing || l.writes) && continue
         dest = l.type == "popSelection" ? pops : l.type == "valueNameSelection" ? names : continue
-        append!(dest, [x for (_, x) in _keyed_strings(Dict(k => params[k]))])
+        # as keyed (`_history_value`): a multi picker saved as "NONE" reads as the `[]` it means
+        append!(dest, [x for (_, x) in _keyed_strings(Dict(k => _history_value(params[k], l)))])
     end
     filter!(!isempty, names)
     join(vcat(names, pops), ", ")
