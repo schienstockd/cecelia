@@ -291,6 +291,43 @@ class AcceptTest(_StageFixture):
         with self.assertRaises(SystemExit):
             self.accept(confirm=("structure",))
 
+    def test_a_second_request_on_the_same_image_is_met_by_the_registered_fixture(self):
+        import tomllib
+        # one image often meets several requests; the judge stages a copy per request
+        (self.test_data / "NEEDS.toml").write_text(
+            NEEDS + '\n[needs.movie-again]\nproperties = ["cells", "movie"]\nwhy = "w"\nstatus = "open"\n'
+            'synthetic = false\n', encoding="utf-8")
+        again = {"movie-again": {"properties": ["cells", "movie"], "why": "w", "synthetic": False}}
+        self.fr.stage_cuts(again, {"movie-again": self.matches["movie-structure"]}, root=self.root)
+        self.assertEqual(self.fr.staged("movie-again", self.root)["uid"], self.c["uid"])
+        self.acc.accept("movie-again", test_data=self.test_data, root=self.root)
+        got = self.accept(confirm=("structure",))           # was refused: "a fixture from this image exists"
+        self.assertTrue(got["registered"])
+        uid = self.c["uid"]
+        with open(self.test_data / "fixtures.toml", "rb") as f:
+            fixtures = tomllib.load(f)["fixtures"]
+        self.assertEqual(list(fixtures), [uid])                                   # one entry, not two
+        self.assertIn("structure", fixtures[uid]["properties"])                  # the confirm reached it
+        self.assertTrue(fixtures[uid]["note"])                                    # the rest of the entry kept
+        with open(self.test_data / "NEEDS.toml", "rb") as f:
+            needs = tomllib.load(f)["needs"]
+        self.assertEqual({needs["movie-again"]["status"], needs["movie-structure"]["status"]}, {f"met: {uid}"})
+        self.assertFalse((self.root / "movie-structure").exists())
+
+    def test_a_registered_fixture_without_an_asked_property_is_refused(self):
+        self.acc.accept("movie-structure", confirm=("structure",), test_data=self.test_data, root=self.root)
+        fixtures = self.test_data / "fixtures.toml"
+        fixtures.write_text(fixtures.read_text(encoding="utf-8").replace('"structure"', '"real"'), encoding="utf-8")
+        (self.test_data / "NEEDS.toml").write_text(
+            NEEDS.replace("[needs.movie-structure]", "[needs.done]") + '\n[needs.movie-structure]\n'
+            'properties = ["cells", "movie", "structure"]\nwhy = "w"\nstatus = "open"\nsynthetic = false\n',
+            encoding="utf-8")
+        self.fr.stage_cuts(REQUESTS, self.matches, root=self.root)
+        with self.assertRaises(SystemExit) as e:
+            self.accept()                                    # not confirmed this time, and not registered with it
+        self.assertIn("structure", str(e.exception))
+        self.assertIsNotNone(self.fr.staged("movie-structure", self.root))
+
     def test_discard_drops_the_staged_cut(self):
         self.assertTrue(self.acc.discard("movie-structure", root=self.root))
         self.assertIsNone(self.fr.staged("movie-structure", self.root))

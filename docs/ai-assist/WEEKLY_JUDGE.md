@@ -57,10 +57,11 @@ test whether an agent can actually use the framework.
    planes, one level, a chunk per frame and channel, NGFF axes/scale/units kept; `FX<uid>/0/<uid>/`
    for the image) and the table keeps the cells inside it; any other request gets the table alone,
    so a multiplex panel keeps its channels. All candidates failing marks it `failed` (reasons in
-   `<id>/failed.json`, local), and the next pass tries again. `pixi run judge-fixtures` shows a ready
-   cut and its accept command; `pixi run fixture-accept -- <id> [--confirm structure]` copies it into
+   `<id>/failed.json`, local), and the next pass tries again. `pixi run judge-review` asks about every
+   ready cut first (*Working the record*); `pixi run judge-fixtures` shows them with the accept command; `pixi run fixture-accept -- <id> [--confirm structure]` copies it into
    `test-data/projects/`, appends its `fixtures.toml` entry and marks the request `met: <uid>` (a
-   property no file shows must be `--confirm`ed); `--discard` drops it. Committing it is the owner's
+   property no file shows must be `--confirm`ed; an image registered already meets the request with
+   that fixture, its entry gaining the confirmed properties); `--discard` drops it. Committing it is the owner's
    call. `pixi run fixture-cut` still cuts one by hand, straight into `test-data/`.
 3. **Bug sweep** (`bugs.py`). Candidates are fanout findings logged since the last pass that were
    never fixed (`shipped_with_finding`, `dropped_no_action`, `false_positive`, untagged, and every
@@ -391,6 +392,14 @@ only what the agents reported.
 a key answers as soon as it is pressed, no Enter (`[z]` undoes a slip). PgUp/PgDn or the mouse wheel scroll a bug taller
 than the screen, and a resize repaints it at once:
 
+0. **Fixture cuts.** Every cut the pass staged for an open `test-data/NEEDS.toml` request (step 2,
+   *Fixture requests*), read live from the staging dir, one per screen: what the request is for, the
+   tests waiting on it, and the source project and image to open in Cecelia and look at. `[y] accept`
+   runs `fixture-accept` into this checkout's `test-data/` (confirming any property no file shows,
+   such as `structure`: the card says so) and commits nothing, since it is lab data going public;
+   `[d] discard` drops it, and the next pass cuts the next candidate. A cut of an image that is a
+   fixture already meets its request with that fixture. These act on files, not the review log, so
+   `[z]` doesn't undo them. A refused accept says why and leaves the cut for the next run.
 1. **Decide.** The bugs a verify agent sent to you. `[o] follow recommendation` (stays open; a
    session follows the agent's recommendation), `[a] answer` (in your own words; a session follows yours instead), or
    `[w] won't fix` (dropped, never carried again).

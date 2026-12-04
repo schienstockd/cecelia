@@ -10,6 +10,10 @@ share a reviewed branch or a file come as one bundle (verify's grouping): `fix n
 on all of them, `one by one` splits it back into single cards. Every answer is an append-only event in `~/.cecelia-effectiveness/review.jsonl`; an undo is a
 correcting event, never an edit. The weekly pass applies the events at the start of the next pass.
 
+Before them, the fixture cuts the pass staged for `test-data/NEEDS.toml` (`fixture_requests.py`):
+`accept` moves one into this checkout's `test-data/` (`fixture_accept.py`; you commit it: it is lab
+data), `discard` drops it and the next pass cuts the next candidate. These act on files, not the log.
+
 Last, the record's rule proposals: `edit the rule` starts a session briefed on the CLAUDE.md section
 and the findings that broke it; `reject` drops it. Either way the next pass counts only the findings
 made after the answer, so a rule is proposed again only if sessions keep breaking it.
@@ -65,6 +69,7 @@ _record = _load_sibling("record")
 _issues = _load_sibling("issues")
 _rules = _load_sibling("rules")
 _verify = _load_sibling("verify")
+_fixture_requests = _load_sibling("fixture_requests")
 
 REVIEW_SCHEMA_VERSION = 1
 
@@ -76,6 +81,8 @@ ANSWERS: dict[str, dict[str, tuple[str, str] | None]] = {
     "work": {"f": ("bug_work", "fix_session"), "w": ("bug_status", "wont_fix")},
     "bundle": {"f": ("bug_work", "fix_session"), "s": None},
     "rule": {"e": ("rule_status", "accepted"), "r": ("rule_status", "rejected")},
+    # a staged fixture cut: acts on files (`fixture_accept.py`), records nothing in the log
+    "cut": {"y": None, "d": None},
 }
 REVIEW_EVENTS = ("bug_status", "bug_work", "rule_status")
 _CONTROL = {"n": "skip", "z": "undo", "q": "quit"}
@@ -202,6 +209,65 @@ UNTESTED_FIX = ("This is a test gap, not a defect: the code may well be right. T
                 "surviving mutants, its expected value taken from a definition (a paper, a spec, a hand-worked "
                 "case), never from this code's own output. Check it with `pixi run python scripts/mutate_changed.py "
                 "--at <file>:<lo>-<hi>` over the function's lines. Change the code only if that test shows it is wrong.")
+
+
+def _fixture_accept():
+    """`scripts/fixture_accept.py`, loaded on first use (it puts `scripts/` on the path)."""
+    spec = _importlib_util.spec_from_file_location("_judge_fixture_accept", _REPO / "scripts" / "fixture_accept.py")
+    mod = _importlib_util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def cut_items(test_data: pathlib.Path | None = None, root: pathlib.Path | None = None) -> list[dict]:
+    """One item per open fixture request with a staged cut waiting (`fixture_requests.stage_cuts`). Read
+    live, not from the record: the record says only how many, and an accept or discard ends it at once."""
+    try:
+        requests = _fixture_requests.open_requests(test_data or _REPO / "test-data")
+    except OSError:
+        return []
+    return [{"kind": "cut", "ref": rid} for rid in sorted(requests)
+            if _fixture_requests.staged(rid, root) is not None]
+
+
+def describe_cut(rid: str, *, test_data: pathlib.Path | None = None, root: pathlib.Path | None = None,
+                 width: int = 100, use_colour: bool = True) -> list[str]:
+    """The card for a staged cut: what the request is for, where the cut came from, what to check."""
+    test_data = test_data or _REPO / "test-data"
+    r = _fixture_requests.open_requests(test_data).get(rid) or {}
+    c = _fixture_requests.staged(rid, root) or {}
+    out = [f"  {_col(ORANGE, 'fixture cut', use_colour=use_colour)}  {_col(_BOLD, rid, use_colour=use_colour)}"]
+    texts = {"Needed for": r.get("why"),
+             "Waiting on it": "; ".join(r.get("waiting", [])) or None,
+             "The cut": (f"{c.get('cells')} cells from `{c.get('source_project')}` image `{c.get('uid')}`"
+                         + (" (a crop " + " × ".join(f"{hi - lo} {ax}" for ax, (lo, hi) in c["box"].items()) + ")"
+                            if c.get("box") else "") + f". Properties: {', '.join(c.get('properties', []))}. "
+                         f"Open the source image in Cecelia to look at it; the cut is in `{c.get('dir')}`."),
+             "Check by eye": (f"it has {', '.join(c['confirm'])}: no file shows that, so accept confirms it."
+                              if c.get("confirm") else None),
+             "Accept": (f"copies it into `{test_data}` and marks the request met. Nothing is committed: "
+                        "it is lab data and the repo is public, so commit it yourself.")}
+    colours = {"Needed for": BLUE, "Waiting on it": GREY, "The cut": BLUE, "Check by eye": YELLOW, "Accept": SKY_BLUE}
+    for label, text in texts.items():
+        if text:
+            out += ["", "  " + _col(colours[label], label, use_colour=use_colour)]
+            out += _paragraph(text, width=width, use_colour=use_colour)
+    return out
+
+
+def act_on_cut(rid: str, key: str, *, test_data: pathlib.Path | None = None,
+               root: pathlib.Path | None = None) -> str | None:
+    """`y` accepts the staged cut, `d` discards it. None when done, else why it wasn't."""
+    acc = _fixture_accept()
+    if key == "d":
+        acc.discard(rid, root=root)
+        return None
+    c = _fixture_requests.staged(rid, root) or {}
+    try:
+        acc.accept(rid, confirm=tuple(c.get("confirm", [])), test_data=test_data or _REPO / "test-data", root=root)
+    except SystemExit as e:   # its refusals are messages for the owner
+        return str(e)
+    return None
 
 
 def work_items(record: dict) -> list[dict]:
@@ -548,7 +614,7 @@ def default_launch(prompt: str, cwd: pathlib.Path) -> str | None:
 #: is sky blue against won't-fix's vermillion, not green (lost to red-green colour blindness).
 _LABELS = {"w": ("won't fix", VERMILLION), "o": ("follow recommendation", SKY_BLUE), "a": ("answer", REDDISH_PURPLE),
            "f": ("fix now", BLUE), "s": ("one by one", GREY), "e": ("edit the rule", BLUE),
-           "r": ("reject", VERMILLION)}
+           "r": ("reject", VERMILLION), "y": ("accept", SKY_BLUE), "d": ("discard", VERMILLION)}
 _VERDICT_COLOUR = {"decide": ORANGE, "fix": VERMILLION, "guard": YELLOW, "fixed": SKY_BLUE, "dismiss": GREY}
 #: Section label → colour, in the order they are shown; a card shows the ones it has text for.
 _SECTIONS = (("Question", BLUE), ("Bug", BLUE), ("Verified", ORANGE), ("Auto-fix", BLUE),
@@ -726,7 +792,8 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
               path: pathlib.Path | None = None, use_colour: bool = True, width: int | None = None,
               fullscreen: bool = False, launch: _t.Callable[[str, pathlib.Path], str | None] = default_launch,
               cwd: pathlib.Path | None = None, older: _t.Sequence[dict] = (),
-              newest: str | None = None) -> int:
+              newest: str | None = None, test_data: pathlib.Path | None = None,
+              cuts: pathlib.Path | None = None) -> int:
     """Walk the queue; returns how many answers were recorded this session (net of undos). `older`:
     the records before this one, whose late answers count as answers here (`apply_reviews`).
     `newest`: the newest pass record's date when it isn't this one; every screen then says this record
@@ -741,6 +808,8 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     (`read_key` on a terminal, no Enter); `read` reads a line: the typed answer, and the key when
     `press` is None. Full screen, PgUp/PgDn and ↑/↓ (the wheel) scroll a card taller than the terminal, and every paint
     re-measures it, so a resize (`RESIZE` from `press`) re-wraps the card.
+    The staged fixture cuts (`cut_items`, read from `cuts`, accepted into `test_data`) come first: each
+    is a quick look, and it unblocks the tests waiting on it.
     """
     press = press or read
     fixed_width = width
@@ -753,7 +822,8 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     def state() -> tuple[dict, list[dict], int]:
         rec = apply_reviews(base, read_reviews(path), older)
         left = [it for it in pending(rec, read_reviews(path), older) if (it["kind"], it["ref"]) not in skipped]
-        return rec, bundles(rec, left, apart), len(items_of(rec))
+        staged = [it for it in cut_items(test_data, cuts) if ("cut", it["ref"]) not in skipped]
+        return rec, staged + bundles(rec, left, apart), len(items_of(rec))
 
     skipped: set[tuple[str, str]] = set()
     apart: set[str] = set()   # bundled bugs the owner asked to see one by one
@@ -763,7 +833,8 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     sessions = f" in {counts['work'] + counts['bundle']} session(s)" if counts["bundle"] else ""
     title = (_col(_BOLD, "Weekly judge review", use_colour=use_colour) + "  "
              + _col(_DIM, f"{record['date']} · {counts['decide']} to decide · {work} to work{sessions}"
-                    + (f" · {counts['rule']} rule proposal(s)" if counts["rule"] else ""), use_colour=use_colour))
+                    + (f" · {counts['rule']} rule proposal(s)" if counts["rule"] else "")
+                    + (f" · {counts['cut']} fixture cut(s)" if counts["cut"] else ""), use_colour=use_colour))
     if newest and newest != record["date"]:
         title += "\n" + _col(YELLOW, f"  superseded by {newest}: answers given there don't show here",
                              use_colour=use_colour)
@@ -773,9 +844,11 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                              + (": no rule proposals" if step == "rules" else ""), use_colour=use_colour)
     if not items:
         print(title, file=out)
-        print(_col(SKY_BLUE, "  nothing to review: every open bug and rule proposal is answered", use_colour=use_colour), file=out)
+        print(_col(SKY_BLUE, "  nothing to review: every open bug, rule proposal and fixture cut is answered",
+                   use_colour=use_colour), file=out)
         return 0
     done: list[tuple[list[dict], str, str]] = []   # (event rows, key, card ref) per answer this session, for undo
+    acted: list[str] = []   # fixture cuts accepted or discarded this session
     status = ""   # the last answer, shown under the title of the next card
     if fullscreen:
         out.write(_ENTER)
@@ -806,8 +879,9 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
             label_ref = " + ".join(refs)
 
             def card(w: int) -> list[str]:
-                return [_hr(f"{label_ref} · {kind} · {len(items)} left", w, use_colour=use_colour),
-                        *describe(rec, item, width=w, use_colour=use_colour)]
+                body = (describe_cut(item["ref"], test_data=test_data, root=cuts, width=w, use_colour=use_colour)
+                        if kind == "cut" else describe(rec, item, width=w, use_colour=use_colour))
+                return [_hr(f"{label_ref} · {kind} · {len(items)} left", w, use_colour=use_colour), *body]
             offset = 0
             while True:   # scroll and resize repaint this card; any other key answers it
                 offset, page = show(card, offset)
@@ -839,6 +913,16 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                 status = _col(GREY, f"  {label_ref} → one by one", use_colour=use_colour)
             elif key not in keys:
                 status = _col(YELLOW, f"  press one of: {', '.join([*keys, *_CONTROL])}", use_colour=use_colour)
+            elif kind == "cut":   # files, not the log: no undo, so `z` stays with the last bug answer
+                failed = act_on_cut(item["ref"], key, test_data=test_data, root=cuts)
+                if failed:
+                    skipped.add(("cut", item["ref"]))   # it would come straight back; the next run asks again
+                    status = _col(YELLOW, f"  {item['ref']}: {_record.one_line(failed)}", use_colour=use_colour)
+                else:
+                    label, colour = _LABELS[key]
+                    acted.append(item["ref"])
+                    status = _col(colour, f"  ✓ {item['ref']} → {label}"
+                                  + (" (commit test-data yourself)" if key == "y" else ""), use_colour=use_colour)
             else:
                 event, value = keys[key]
                 note = None
@@ -879,8 +963,9 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
         if fullscreen:
             out.write(_LEAVE)
             out.flush()
-    left_n = len(pending(apply_reviews(base, read_reviews(path), older), read_reviews(path), older))
-    answered = sum(len(rows) for rows, _, _ in done)   # per bug: a bundle's fix now answers each of its bugs
+    left_n = (len(pending(apply_reviews(base, read_reviews(path), older), read_reviews(path), older))
+              + len(cut_items(test_data, cuts)))
+    answered = sum(len(rows) for rows, _, _ in done) + len(acted)   # per bug: a bundle's fix now answers each
     if fullscreen:   # the alternate screen is gone; leave the outcome in the shell
         print(title, file=out)
     elif status:

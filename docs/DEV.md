@@ -771,7 +771,7 @@ tested on that movie) and in the viewer overlay test (`if sizes[3] != 1.0` — n
   let the test skip with its warning. If a synthesised fixture with a known answer would do
   (`synthetic = true` — distances, band edges, a unit conversion), build it yourself like `CONTMESH`;
   only real-data behaviour waits for the maintainer — the weekly judge matches the request against
-  their projects and stages a cut under the cap outside the repo (`pixi run judge-fixtures` shows it),
+  their projects and stages a cut under the cap outside the repo (`pixi run judge-review` asks about it),
   and `pixi run fixture-accept -- <id>` takes it into `test-data/projects/FX<uid>` once they have looked
   at it. A PR reservation that says "not run on <X> data"
   names the request id. The registry testset fails once a registered fixture meets an open request, so

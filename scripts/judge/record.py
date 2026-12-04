@@ -469,7 +469,7 @@ def _render_fixture_requests(record: dict) -> list[str]:
         out += ["No source projects configured (`CECELIA_FIXTURE_SOURCE_PROJECTS`, or `[dirs] projects` in "
                 "the judge worktree's Cecelia config), so nothing was matched.", ""]
     if fr.get("cuts_ready"):
-        out += [f"**{fr['cuts_ready']} cut(s) ready for review** — `pixi run judge-fixtures` says where.", ""]
+        out += [f"**{fr['cuts_ready']} cut(s) ready for review** — `pixi run judge-review` asks about each.", ""]
     cut_note = {"ready": " · cut ready", "failed": " · every candidate failed to cut (local `failed.json`)"}
     for r in fr["requests"]:
         how = "synthetic — an agent builds it" if r.get("synthetic") else (

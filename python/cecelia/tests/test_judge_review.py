@@ -192,7 +192,7 @@ class QueueTest(_ReviewFixture):
         self.assertIn("0 answered this session · 3 left", out)
         self.queue("w", "w", "w")
         _, out = self.queue()
-        self.assertIn("nothing to review: every open bug and rule proposal is answered", out)
+        self.assertIn("nothing to review: every open bug, rule proposal and fixture cut is answered", out)
 
 
 class SupersededTest(_ReviewFixture):
@@ -347,6 +347,79 @@ class RuleTest(_ReviewFixture):
         self.rv.append_review("rule_status", "2026-10-12", "P1", None, corrects=row["id"], path=self.log)
         self.rv.append_review("rule_status", "2026-10-05", "P1", None, corrects="x", path=self.log)
         self.assertEqual(self.rv.rule_answers([self.record, later], self.rv.read_reviews(self.log)), {})
+
+
+class CutTest(_ReviewFixture):
+    """The staged fixture cuts lead the queue; accept and discard act on a temp test-data and staging root."""
+
+    NEEDS = ('[needs.still]\nproperties = ["cells", "still"]\nwhy = "the still case"\n'
+             'waiting = ["a.jl → still"]\nstatus = "open"\nsynthetic = false\n\n'
+             '[needs.structure]\nproperties = ["cells", "structure"]\nwhy = "w"\nstatus = "open"\n'
+             'synthetic = false\n')
+
+    def setUp(self):
+        super().setUp()
+        self.test_data, self.cuts = self.tmp / "test-data", self.tmp / "cuts"
+        (self.test_data / "projects").mkdir(parents=True)
+        (self.test_data / "NEEDS.toml").write_text(self.NEEDS, encoding="utf-8")
+        (self.test_data / "fixtures.toml").write_text("[vocabulary]\n", encoding="utf-8")
+        self.stage("still", "Ab12Cd")
+        self.stage("structure", "Ef34Gh", confirm=["structure"])
+
+    def stage(self, rid, uid, confirm=()):
+        """A staged cut as `fixture_requests.stage_cuts` leaves it: the project copy and its `cut.json`."""
+        img = self.cuts / rid / "projects" / f"FX{uid}" / "1" / uid
+        img.mkdir(parents=True)
+        (img / "ccid.json").write_text("{}", encoding="utf-8")
+        (self.cuts / rid / "cut.json").write_text(json.dumps(
+            {"uid": uid, "project": f"FX{uid}", "dir": str(img), "value_name": "cells", "cells": 42,
+             "properties": ["cells", "still"], "technology": None, "need": rid, "box": None,
+             "source_project": "srcProj", "confirm": list(confirm)}), encoding="utf-8")
+
+    def cut_queue(self, *presses):
+        return self.queue(*presses, test_data=self.test_data, cuts=self.cuts)
+
+    def test_cuts_lead_the_queue_and_the_title_counts_them(self):
+        _, out = self.cut_queue("q")
+        self.assertIn("2 fixture cut(s)", out)
+        self.assertIn("still · cut", out)                        # the first card, ahead of the decide bugs
+        self.assertNotIn("B1 · decide", out)
+        self.assertIn("the still case", out)                     # what the request is for
+        self.assertIn("srcProj", out)                            # where to look at it
+        self.assertIn("a.jl → still", out)
+
+    def test_accept_moves_the_cut_into_test_data_and_marks_the_request_met(self):
+        n, out = self.cut_queue("y", "q")
+        self.assertEqual(n, 1)
+        self.assertIn("still → accept", out)
+        self.assertTrue((self.test_data / "projects" / "FXAb12Cd" / "1" / "Ab12Cd" / "ccid.json").is_file())
+        self.assertIn('status = "met: Ab12Cd"', (self.test_data / "NEEDS.toml").read_text(encoding="utf-8"))
+        self.assertFalse((self.cuts / "still").exists())
+        self.assertEqual(self.log.read_text(encoding="utf-8") if self.log.exists() else "", "")   # files, not the log
+
+    def test_accepting_a_cut_to_check_by_eye_confirms_it(self):
+        _, out = self.cut_queue("n", "q")
+        self.assertIn("accept confirms it", out)
+        self.cut_queue("n", "y", "q")
+        self.assertIn('"structure"', (self.test_data / "fixtures.toml").read_text(encoding="utf-8"))
+
+    def test_discard_drops_the_cut_and_leaves_test_data_alone(self):
+        self.cut_queue("d", "q")
+        self.assertFalse((self.cuts / "still").exists())
+        self.assertFalse((self.test_data / "projects" / "FXAb12Cd").exists())
+        self.assertIn('status = "open"', (self.test_data / "NEEDS.toml").read_text(encoding="utf-8"))
+
+    def test_a_refused_accept_says_why_and_moves_on(self):
+        (self.test_data / "projects" / "FXAb12Cd").mkdir()       # a copy of that image is there already
+        n, out = self.cut_queue("y", "q")
+        self.assertEqual(n, 0)
+        self.assertIn("exists", out)
+        self.assertIn("structure", out.split("exists")[1])        # the next card came up
+        self.assertTrue((self.cuts / "still").exists())
+
+    def test_no_staged_cut_means_no_cut_items(self):
+        self.assertEqual(self.rv.cut_items(self.test_data, self.tmp / "none"), [])
+        self.assertEqual(self.rv.cut_items(self.tmp / "no-test-data", self.cuts), [])
 
 
 class WorkspaceTest(unittest.TestCase):
