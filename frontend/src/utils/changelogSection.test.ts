@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 // The extractor lives in scripts/ because release.yml runs it, not the app — but what it produces is
 // what every user reads in the What's New modal, so it is tested here with the rest of the pure logic.
 // @ts-expect-error — plain .mjs, no type declarations
-import { changelogSection, releaseBody, normaliseVersion, overlongBullets } from '../../../scripts/changelogSection.mjs'
+import { changelogSection, releaseBody, normaliseVersion, overlongBullets, unmarkedBullets, TIERS } from '../../../scripts/changelogSection.mjs'
+import { TIER_LABEL } from '../lib/guides/tiers'
 // The real CHANGELOG, read as text — the `?raw` idiom (userDocs.test.ts); node:fs has no types here.
 import CHANGELOG from '../../../CHANGELOG.md?raw'
 
@@ -107,5 +108,29 @@ describe('changelog bullet budget', () => {
     const unreleased = (md.split(/^## \[Unreleased\]/m)[1] ?? '').split(/^## /m)[0]
     expect(overlongBullets(changelogSection(md, newest))).toEqual([])
     expect(overlongBullets(unreleased)).toEqual([])
+  })
+})
+
+describe('changelog bullet marks', () => {
+  it('asks every bullet for a PR number and every Added bullet for a tier', () => {
+    const sec = [
+      '### Added', '- **Thing** you can do (#12) (Experimental).', '- **Other** thing (#13).',
+      '- **Wrapped** thing that goes on', '  and on (#14) (Beta)', '',
+      '### Fixed', '- **Bug** fixed (#15).', '- **Bug** with no number.',
+    ].join('\n')
+    expect(unmarkedBullets(sec)).toEqual(['no tier: **Other** thing (#13).',
+                                          'no PR number: **Bug** with no number.'])
+  })
+
+  // The script runs under plain node in release.yml, so it keeps its own copy of the shipped tiers.
+  it('names the same shipped tiers as the maturity badge', () => {
+    const shipped = (['experimental', 'beta', 'tested', 'stable'] as const).map(t => TIER_LABEL[t])
+    expect(TIERS).toEqual(shipped)
+  })
+
+  // The newest RELEASED section only: [Unreleased] bullets are often written before their PR has a number.
+  it('the newest released section carries them', () => {
+    const newest = CHANGELOG.match(/^## \[(\d[^\]]*)\]/m)?.[1]
+    expect(unmarkedBullets(changelogSection(CHANGELOG, newest))).toEqual([])
   })
 })

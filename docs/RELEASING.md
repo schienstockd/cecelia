@@ -146,8 +146,15 @@ acknowledgements (celltrackR GPL-2). **Satisfied** — `LICENSE`, `THIRD_PARTY.m
    Rename `[Unreleased]` to the new version + date and write the notes in (see snippet below).
    `release.yml` extracts that section (`scripts/changelogSection.mjs`) and publishes it as the
    GitHub Release body; a **missing section fails the release build** rather than shipping an empty
-   one. Don't hand-maintain `[Unreleased]` between releases — it's written here, so it can't silently
-   drift from what actually shipped.
+   one. Feature bullets are written here, not between releases, so they can't drift from what
+   actually shipped; *Read this first* lines are the exception, written in the PR that changes
+   results (see *Regenerating the CHANGELOG section*).
+
+   **Check coverage against the merged PRs, not against the section.** Split the PRs since the last
+   tag into batches of ~100 and have an agent per batch read each diff: does it change results on
+   re-run, is it a user-visible feature or fix, and does the section say so? Recital's changelog
+   check only sees a changed task default, so a reader or unit fix that changes results reaches
+   *Read this first* only through this read.
 
    > This used to be `generate_release_notes: true` — GitHub's auto PR list. That list is also what
    > the in-app **What's New** modal renders, since the update check passes the release body through
@@ -162,8 +169,8 @@ acknowledgements (celltrackR GPL-2). **Satisfied** — `LICENSE`, `THIRD_PARTY.m
      Beta in the fix PR until a test guarding that bug lands.
    - **Stale hand checks:** Beta `checkedBy` entries several releases old.
    - **New surfaces:** every `Added` bullet in this section names its tier in brackets at the end —
-     `… (Experimental)`. New work starts Experimental unless its PR carried the evidence for more.
-     The bullet budget includes the tag.
+     `… (#N) (Experimental)`. New work starts Experimental unless its PR carried the evidence for
+     more. The bullet budget includes the tag.
 5. Bump the version to this tag in the four files that carry it — the suite fails on divergence:
    - `CITATION.cff` (`version:` + `date-released:`) — the human-facing citation
    - `app/Project.toml` (`version =`) — read at runtime via `cecelia_version()`
@@ -231,7 +238,8 @@ X did Y" — that is the PR body, one click away. A read-first bullet adds the a
 "re-crop") and nothing else. Don't take the previous section's length as the model: v0.2.11 ran to
 1,700 words, and v0.2.12 was first drafted at 1,400 by copying it, then cut to ~450. Source the
 bullets from PR *titles*, not bodies. `utils/changelogSection.test.ts` fails when a bullet in the
-newest section or `[Unreleased]` is over 30 words.
+newest section or `[Unreleased]` is over 30 words, and when a bullet in the newest released section
+has no PR number or an `Added` bullet no tier (`unmarkedBullets`).
 
 ## Overdue check
 
