@@ -172,7 +172,7 @@ the one that exists to catch a typo before a long job rather than after it — a
 `opticalFlow.train` the typo is in `temporalScales`, whose whole reason for being parsed in Julia is
 that coastal does not check it.
 """
-function _spec_defaults(spec_params::Vector)::Dict{String,Any}
+function _spec_defaults(spec_params::AbstractVector)::Dict{String,Any}
     out = Dict{String,Any}()
     for p in spec_params
         p isa AbstractDict || continue

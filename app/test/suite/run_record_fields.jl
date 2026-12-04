@@ -135,8 +135,13 @@ end
         # every entry parses: a bare DOI, or a conditional one its OWN `showIf` satisfies — entries for
         # different settings of one select (drift: scikit-image vs SimpleITK) never hold together
         for e in c
-            when = e isa AbstractDict ? Dict{String,Any}(String(k) => (v isa AbstractVector ? first(v) : v)
-                                                         for (k, v) in e["showIf"]) : Dict{String,Any}()
+            # a value that satisfies each condition: the first of a list, a list of the right length for
+            # an item-count operator (`{"maxItems": 0}` = nothing picked), else the value itself
+            sat(v) = v isa AbstractVector ? first(v) :
+                     v isa AbstractDict && (haskey(v, "minItems") || haskey(v, "maxItems")) ?
+                         fill(string(get(v, "equals", "x")), Int(get(v, "minItems", 0))) : v
+            when = e isa AbstractDict ? Dict{String,Any}(String(k) => sat(v) for (k, v) in e["showIf"]) :
+                                        Dict{String,Any}()
             one = merge(spec, Dict{String,Any}("citations" => [e]))
             @test (f, length(Cecelia.task_citations(one, when))) == (f, 1)
         end
