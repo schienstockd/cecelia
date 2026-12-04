@@ -1,7 +1,6 @@
 # Ask queue: hand work off without sitting at a console — bug asks and plan briefs
 
-**Status:** draft (2026-12-04). Nothing built. Decisions 1–11 are proposed; one open question is the
-maintainer's. **Brief:** [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md)
+**Status:** agreed (2026-12-04). Nothing built. Decisions 1–11 agreed; no open questions. **Brief:** [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md)
 ("requirements in, PRs out"). **Builds:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md) P3
 (`park-new`). Its gate ("only if P1's numbers show fire-and-forget asks still open windows") was
 lifted by the maintainer on 2026-12-04. **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md)
@@ -75,7 +74,7 @@ pasted in. The "get back to me" stop is wanted. Lane 2 batches the live back-and
 - The ledger captures at `gh pr create` in the Bash guard, which a background session's own
   `gh pr create` goes through like a window's.
 
-## Decisions (proposed)
+## Decisions (agreed 2026-12-04)
 
 ### Shared by both lanes
 
@@ -217,13 +216,13 @@ them.
 
 ## Open questions (his)
 
-1. **A desktop notification** when a session stops with questions or red CI, or is the agents pane
-   enough? He watches `pixi run recital-console`, which shows the same `── agents ──` pane as
-   `pixi run agents` (`console.py`; `--agents` only adds the arrow-key detail view), so ask rows and
-   their `asks` flag already reach it.
+None.
 
 Answered 2026-12-04:
 
+- **Desktop notification:** not until the base system runs (P1 and P2). He watches
+  `pixi run recital-console`, which shows the same `── agents ──` pane as `pixi run agents`
+  (`console.py`), so ask rows and their `asks` flag already reach it. Decided in P3 from the data.
 - **Start now or park:** both, per ask. `pixi run ask "…"` starts it right away; `ask --park "…"`
   makes the worktree and parks it for the 20:00 release.
 - **Where he types:** a terminal. A box in Cecelia's UI would mean the shipped app starts Claude Code
