@@ -1,6 +1,6 @@
 # Park and release — hold a cleared session until evening, release them all with one command
 
-**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy; not yet run on a real evening. P2 waits for data, P3 for P1's numbers. **Brief:**
+**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy; not yet run on a real evening. P2 waits for data; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
 [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md) (banner
 point 4). **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md) records what was asked; this
 plan changes how the asks are run. **Schematic:** `~/Downloads/TMP/park_release_workflow_mock.png`.
@@ -135,7 +135,8 @@ The test used a throwaway session (Haiku, two one-word turns).
       called from a script.
 - **P3: park a new ask without opening a window.** `pixi run park-new "<ask>"` creates the worktree with
   `bootstrap-worktree` and parks a fresh session to start at release. Build only if P1's numbers show
-  fire-and-forget asks still open windows.
+  fire-and-forget asks still open windows. Gate lifted by the maintainer (2026-12-04): designed in
+  [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) as `pixi run ask`.
 
 ## How we know it works
 
