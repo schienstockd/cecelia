@@ -55,6 +55,52 @@ class TestDisplayRanges(unittest.TestCase):
         box = l1[0, 0, 0, 5:15, 5:15]                                      # level-0 box 10..30, halved
         self.assertEqual(out[(0, 0)], (float(np.percentile(box, lo_p)), float(np.percentile(box, hi_p))))
 
+    def test_a_crop_over_the_texture_limit_is_measured_on_the_level_it_is_drawn_from(self):
+        # A crop wider than one texture on this device (48 here; 2048 on many GPUs) is drawn from a
+        # coarser level than its zoom's (`frame_level_2d`); its contrast must be measured there too,
+        # or figure.json records ranges from pixels that were never drawn.
+        import json
+        from unittest import mock
+        import zarr
+        from cecelia.utils import wgpu_host
+        from cecelia.utils.zarr_utils import open_as_zarr, read_axes
+        from cecelia.writers import render_animation_run
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        rng = np.random.default_rng(2)
+        l0 = rng.integers(0, 50, size=(1, 1, 1, 80, 80), dtype=np.uint16)
+        l1 = rng.integers(100, 255, size=(1, 1, 1, 40, 40), dtype=np.uint16)   # unlike l0 on purpose
+        path = os.path.join(d, 'img.zarr')
+        g = zarr.open_group(path, mode='w', zarr_format=2)
+        datasets = [dict(path=str(i), coordinateTransformations=[dict(type='scale', scale=[1, 1, 1, f, f])])
+                    for i, f in ((0, 1.0), (1, 2.0))]
+        g.attrs['multiscales'] = [dict(axes=[dict(name=a) for a in 'tczyx'], datasets=datasets)]
+        g.create_array('0', data=l0, chunks=l0.shape)
+        g.create_array('1', data=l1, chunks=l1.shape)
+
+        class Host:                           # the real limit test, on a small device
+            max_texture_3d = 48
+            fits = wgpu_host.MipHost.fits
+        drawn = []
+
+        def frames(params, host, log):        # the level render_frames would draw these states from
+            levels, _ = open_as_zarr(params['zarrPath'])
+            drawn.append(render_animation_run.frame_level_2d(levels, read_axes(params['zarrPath']),
+                                                             params['states'], host,
+                                                             params['canvasH'], params['canvasW']))
+            return [np.zeros((params['canvasH'], params['canvasW'], 3), np.uint8) for _ in params['states']]
+        out = os.path.join(d, 'out')
+        spec = dict(zarrPath=path, outDir=out, center=[40, 40], sizePx=80, z=0, frames=[0], tilePx=80,
+                    interpolation='smooth', rows=[dict(channels=[dict(c=0, colour='#ff00ff')])])
+        with mock.patch.object(render_animation_run, 'render_frames', frames):
+            rf.render_figure(spec, host=Host())
+        self.assertEqual(drawn, [1])                                   # drawn from level 1…
+        with open(os.path.join(out, 'figure.json'), encoding='utf-8') as f:
+            got = json.load(f)['resolvedRanges']['0:0']
+        lo_p, hi_p = rf._DEFAULT_PERCENTILES
+        want = [float(np.percentile(l1, lo_p)), float(np.percentile(l1, hi_p))]
+        self.assertEqual(got, want)                                    # …and measured there
+
 
 class TestFigureSpec(unittest.TestCase):
     def test_defaults(self):

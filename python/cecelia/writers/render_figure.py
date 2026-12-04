@@ -40,6 +40,7 @@ font stack.
                           ``planeFilters`` = ``{"<zLo>:<zHi>": planeFilter}`` per column window. Drawn on
                           every tile by the same shader pass a movie frame uses; not kept in ``figure.json``.
 """
+import collections
 import json
 import os
 import pathlib
@@ -418,9 +419,13 @@ def render_figure(spec, host=None, log=None):
     tile = tile_px(s, style, len(cols))
     style = dict(style, tileMm=tile_mm(style, len(cols)))     # figure.json records what auto picked
     canvas = canvas_px(s, tile)
-    # measured on the level the frames are drawn from: the renderer picks it for the crop over the canvas
-    # (L0 px per output px, as the viewer does), so a whole-section crop is measured as it is drawn
-    ranges = display_ranges(s, levels, axes, cols, level=wgpu_host.plane_level(s['sizePx'] / canvas, len(levels)))
+    # measured on the level the frames are drawn from, chosen by the renderer's own pick: the zoom's level
+    # (L0 px per output px, as the viewer does), coarser when the crop does not fit one texture on this
+    # device. Every row has the same camera, so the first row's states stand for all; the level does not
+    # depend on the contrast, hence the placeholder ranges.
+    probe = _states(s, s['rows'][0], cols, collections.defaultdict(lambda: (0.0, 1.0)), nc, canvas)
+    level = render_animation_run.frame_level_2d(levels, axes, probe, host, canvas, canvas, log)
+    ranges = display_ranges(s, levels, axes, cols, level=level)
     params = {'zarrPath': s['zarrPath'], 'canvasH': canvas, 'canvasW': canvas,
               'zAniso': float(s.get('zAniso', 1.0)), 'renderQuality': 'high'}
     look = _look_params(s, screen_px_scale(style['dpi'], canvas, tile), image_px_scale(canvas, s['sizePx']))
