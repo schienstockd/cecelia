@@ -259,9 +259,9 @@ function api_images_set_active_labels(body_bytes::Vector{UInt8})
     200, JSON3.write((; ok=true, image=_image_payload(fresh)))
 end
 
-# POST /api/images/handcheck { projectUid, imageUid, fun, checked } → { ok, image }
-# Record (or withdraw) a hand check of this image's newest `done` run of `fun` (`set_hand_check!`):
-# the "Looks right" on a module page's result line. Stamped with the active profile.
+# POST /api/images/handcheck { projectUid, imageUid, fun, checked, taskId?, runAt? } → { ok, image }
+# Record (or withdraw) a hand check of this image's `done` run `taskId` (or started `runAt`) of `fun`, else its newest
+# (`set_hand_check!`): the "Looks right" on a module page's result line. Stamped with the active profile.
 function api_images_handcheck(body_bytes::Vector{UInt8})
     body = _parse_body(body_bytes)
     body isa Tuple && return body
@@ -275,7 +275,7 @@ function api_images_handcheck(body_bytes::Vector{UInt8})
     img = init_object(project_uid, image_uid)
     img isa CciaImage || return 404, JSON3.write((; error="Image not found"))
     checked = _wbool(body, :checked, true)
-    set_hand_check!(img, fun; by = active_profile_name(), checked) ||
+    set_hand_check!(img, fun; by = active_profile_name(), checked, task_id = _wstr(body, :taskId), run_at = _wstr(body, :runAt)) ||
         return 409, JSON3.write((; error="No finished run of $fun on this image"))
     fresh = init_object(project_uid, image_uid)
     fresh isa CciaImage || return 200, JSON3.write((; ok=true))

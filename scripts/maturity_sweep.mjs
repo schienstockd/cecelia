@@ -5,6 +5,7 @@
 //   node scripts/maturity_sweep.mjs <projects dir> [<projects dir> …] [--cut <version being released>]
 //
 // The projects dirs are where your checked runs live (the dev dir's `projects/`, an installed app's).
+// The Reports column comes from GitHub through `gh` ("Something wrong?" issues naming the feature).
 // The logic is `frontend/src/utils/maturitySweep.ts` (tested); this bundles it with the frontend's
 // rolldown so the records are read from source, then feeds it the task specs and the run logs.
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
@@ -74,5 +75,22 @@ for (const root of dirs) {
   }
 }
 
-console.log(sweep.sweepMarkdown(sweep.sweepRows(tasks, checks, current, releases)))
-console.log(`\n_${checks.length} hand check(s) in ${dirs.join(', ')} · Cecelia ${current}_`)
+// "Something wrong?" reports (`problemReportUrl`): issues whose body names a feature. Read through the
+// maintainer's own `gh`; without it the Reports column is empty and the footer says so.
+const reports = (() => {
+  try {
+    const out = execFileSync('gh', ['issue', 'list', '--state', 'all', '--limit', '1000', '--search', '"Feature:" in:body',
+                                    '--json', 'number,state,createdAt,body'], { cwd: ROOT, encoding: 'utf8' })
+    return JSON.parse(out).flatMap(i => {
+      const feature = sweep.reportFeature(i.body ?? '')
+      return feature ? [{ number: i.number, feature, open: i.state === 'OPEN', createdAt: i.createdAt }] : []
+    })
+  } catch { return null }
+})()
+
+const rows = sweep.sweepRows(tasks, checks, current, releases, reports ?? [])
+console.log(sweep.sweepMarkdown(rows))
+const stray = sweep.unmatchedReports(rows, reports ?? [])
+if (stray.length) console.log(`\nReports naming no feature in the table (renamed or exempt): ${stray.map(n => `#${n}`).join(' ')}`)
+console.log(`\n_${checks.length} hand check(s) in ${dirs.join(', ')} · ` +
+  `${reports ? `${reports.length} report(s)` : 'reports not read (gh unavailable)'} · Cecelia ${current}_`)

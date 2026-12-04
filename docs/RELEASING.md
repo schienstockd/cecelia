@@ -170,8 +170,12 @@ acknowledgements (celltrackR GPL-2). **Satisfied** — `LICENSE`, `THIRD_PARTY.m
      tests, so the *Last hand check* column may be empty) (`frontend/src/lib/guides/maturityRecords.ts`,
      `unguided.ts`). A promotion to Beta writes `checkedBy` from the stamp the table shows.
    - **To demote:** confirmed wrong-result bugs since the last tag in a Tested feature — it drops to
-     Beta in the fix PR until a test guarding that bug lands.
-   - **Stale hand checks:** Beta rows reading `no dated hand check` or `check is from <version>`.
+     Beta in the fix PR until a test guarding that bug lands. The *Reports* column lists the "Something
+     wrong?" issues naming each feature (open, or made after its last check; read through `gh`): rows
+     reading `read #n — demote?` or `read #n first` are read before anything is promoted. A bug filed
+     without that form's `Feature:` line is not in the column — the audit still reads the fixes.
+   - **Stale hand checks:** Beta rows reading `no dated hand check`, `check is from <version>` or
+     `check has no version — stamp a run`.
    - **New surfaces:** every `Added` bullet in this section names its tier in brackets at the end —
      `… (#N) (Experimental)`. New work starts Experimental unless its PR carried the evidence for
      more. The bullet budget includes the tag.

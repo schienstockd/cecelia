@@ -452,17 +452,24 @@ function skip_run_log!(img::CciaImage, fun_name::AbstractString, reason::Abstrac
 end
 
 """
-    set_hand_check!(img, fun_name; by, checked = true, at) -> Bool
+    set_hand_check!(img, fun_name; by, checked = true, at, task_id = "", run_at = "") -> Bool
 
-Stamp the newest `done` run of `fun_name` on this image with `handChecked = {by, at}` (see *A hand
-check* in the header), or remove the stamp when `checked` is false. `false` when the image has no
-`done` run of that function, so there is nothing to check.
+Stamp a `done` run of `fun_name` on this image with `handChecked = {by, at}` (see *A hand check* in
+the header), or remove the stamp when `checked` is false: the run the user picked when the image
+holds several outputs of the function — by `task_id`, or by its start `run_at` for an entry logged
+before runs carried one (only such an entry: a start time, to the second, is not unique) — else the
+newest. `false` when there is
+no such `done` run, so there is nothing to check.
 """
 function set_hand_check!(img::CciaImage, fun_name::AbstractString; by::AbstractString,
-                         checked::Bool = true, at::AbstractString = _run_log_now())::Bool
+                         checked::Bool = true, at::AbstractString = _run_log_now(),
+                         task_id::AbstractString = "", run_at::AbstractString = "")::Bool
     hit = false
     _update_run_log!(img) do entries
-        i = findlast(e -> _rl_str(e, "fun") == fun_name && run_entry_status(e) == "done", entries)
+        i = findlast(e -> _rl_str(e, "fun") == fun_name && run_entry_status(e) == "done" &&
+                          (isempty(task_id) || _rl_str(e, "taskId") == task_id) &&
+                          (isempty(run_at) || (_rl_str(e, "at") == run_at && isempty(_rl_str(e, "taskId")))),
+                 entries)
         isnothing(i) && return entries
         e = Dict{String,Any}(String(k) => v for (k, v) in pairs(entries[i]))
         if checked

@@ -15,6 +15,20 @@ export interface SeenCheck {
   image: string
 }
 
+/** A "Something wrong?" report (`problemReportUrl`): an issue whose body names the feature on a
+ *  `Feature: <title> (<tier>)` line. Not every one is a wrong result, so the sweep lists them to read. */
+export interface Report {
+  number: number
+  feature: string          // the title on the `Feature:` line
+  open: boolean
+  createdAt: string
+}
+
+/** `Feature: Cell tracking (Beta)` → 'Cell tracking'; null when the body has no such line. */
+export function reportFeature(body: string): string | null {
+  return body.match(/^Feature: (.+) \((\w+)\)\s*$/m)?.[1] ?? null
+}
+
 export interface SweepRow {
   id: string
   title: string
@@ -22,6 +36,8 @@ export interface SweepRow {
   checklist: { met: number; total: number }
   evidence: number
   last: SeenCheck | null
+  /** reports on it still open, or made after its last check — what a check no longer vouches for */
+  reports: number[]
   suggests: string
 }
 
@@ -44,9 +60,13 @@ export const STALE_AFTER = 3
 
 /** What a row suggests — exported for its tests; the sweep calls it per feature. */
 export function suggest(tier: string, met: number, total: number, evidence: number, last: SeenCheck | null,
-                 current: string, releases: string[]): string {
+                 current: string, releases: string[], reports: number[] = []): string {
   const complete = met === total
   const behind = last ? releasesBehind(last.version, current, releases) : Infinity
+  const refs = reports.map(n => `#${n}`).join(' ')
+  // an unanswered report comes before any promotion: read it first; on Tested or Stable, maybe demote
+  if (reports.length && (tier === 'tested' || tier === 'stable')) return `read ${refs} — demote?`
+  if (reports.length && (tier === 'experimental' || tier === 'beta')) return `read ${refs} first`
   if (tier === 'experimental') {
     if (!complete) return `checklist ${met}/${total}`
     return last ? '→ Beta' : 'needs a hand check'
@@ -55,7 +75,9 @@ export function suggest(tier: string, met: number, total: number, evidence: numb
     // Tested is earned by tests (a test fails when the result is wrong), so it does not wait on the check
     if (complete && evidence > 0) return '→ Tested?'
     if (!last) return 'no dated hand check'
-    if (behind > STALE_AFTER) return `check is from ${last.version || 'an unknown version'}`
+    // a record's hand-written check with no version can't be dated: one stamped run replaces it
+    if (!last.version) return 'check has no version — stamp a run'
+    if (behind > STALE_AFTER) return `check is from ${last.version}`
     return complete ? 'needs evidence for Tested' : `checklist ${met}/${total}`
   }
   return ''
@@ -63,7 +85,7 @@ export function suggest(tier: string, met: number, total: number, evidence: numb
 
 /** Every tiered feature (exempt ones have nothing to promote), with the newest check on any task it covers. */
 export function sweepRows(tasks: TaskSpecLite[], checks: SeenCheck[], current: string,
-                          releases: string[] = []): SweepRow[] {
+                          releases: string[] = [], allReports: Report[] = []): SweepRow[] {
   const byRow = new Map<string, SeenCheck>()
   for (const c of checks) {
     const t = tasks.find(x => x.fun_name === c.fun) ?? { fun_name: c.fun }
@@ -80,21 +102,36 @@ export function sweepRows(tasks: TaskSpecLite[], checks: SeenCheck[], current: s
     const cb = o.maturity.checkedBy
     const last = byRow.get(`${o.kind}:${o.id}`)
       ?? (cb ? { fun: '', by: cb.who, at: cb.when, version: cb.version ?? '', project: 'record', image: cb.data } : null)
+    // compare instants, not strings: a stamp's `at` is local time with no zone (`_run_log_now`), parsed
+    // here as local; GitHub's `createdAt` is UTC. A check whose time can't be read counts nothing as answered.
+    const checkedAt = last ? Date.parse(last.at) : NaN
+    const reports = allReports.filter(r => r.feature === o.title &&
+                                           (r.open || isNaN(checkedAt) || Date.parse(r.createdAt) > checkedAt))
+      .map(r => r.number).sort((a, b) => a - b)
     return { id: o.id, title: o.title, tier: o.maturity.tier, checklist: { met, total: next.length },
-             evidence, last, suggests: suggest(o.maturity.tier, met, next.length, evidence, last, current, releases) }
+             evidence, last, reports,
+             suggests: suggest(o.maturity.tier, met, next.length, evidence, last, current, releases, reports) }
   })
+}
+
+/** Reports whose `Feature:` title names no row — the feature was renamed since, or is exempt — so the
+ *  runner can list them under the table instead of letting them drop out of the Reports column unseen. */
+export function unmatchedReports(rows: SweepRow[], reports: Report[]): number[] {
+  const titles = new Set(rows.map(r => r.title))
+  return reports.filter(r => !titles.has(r.feature)).map(r => r.number).sort((a, b) => a - b)
 }
 
 /** The table for the release PR body: rows that suggest something first, then the rest. */
 export function sweepMarkdown(rows: SweepRow[]): string {
-  const order = (r: SweepRow) => (r.suggests.startsWith('→') ? 0 : r.suggests ? 1 : 2)
+  const order = (r: SweepRow) => (r.suggests.startsWith('→') || r.suggests.startsWith('read') ? 0 : r.suggests ? 1 : 2)
   const sorted = [...rows].sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title))
   const cell = (s: string) => s.replace(/\|/g, '\\|')
-  const lines = ['| Feature | Tier | Checklist | Last hand check | Suggests |', '|---|---|---|---|---|']
+  const lines = ['| Feature | Tier | Checklist | Last hand check | Reports | Suggests |', '|---|---|---|---|---|---|']
   for (const r of sorted) {
     const last = r.last ? `${r.last.version || '?'} · ${r.last.by} · ${r.last.project}/${r.last.image} · ${r.last.at.slice(0, 10)}` : '—'
     const list = r.checklist.total ? `${r.checklist.met}/${r.checklist.total}` : '—'
-    lines.push(`| ${cell(r.title)} | ${r.tier} | ${list} | ${cell(last)} | ${r.suggests} |`)
+    const reps = r.reports.length ? r.reports.map(n => `#${n}`).join(' ') : '—'
+    lines.push(`| ${cell(r.title)} | ${r.tier} | ${list} | ${cell(last)} | ${reps} | ${r.suggests} |`)
   }
   return lines.join('\n')
 }
