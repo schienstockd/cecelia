@@ -852,7 +852,7 @@ const facetNote = computed(() => {
     : null
 })
 // state signature over an HMM run: which measures drove the states, and how well the run fit
-const fitNote = computed(() => (result.value?.chartType === 'matrix' ? hmmFitNote(result.value.fit) : null))
+const fitNote = computed(() => (result.value?.chartType === 'matrix' ? hmmFitNote(result.value.fit, result.value.fitMixed) : null))
 
 // a track run's share rows show what it clustered on; a gate edited since leaves the clusters out of date
 const sharesNote = computed(() => (result.value?.popFractionsChanged
