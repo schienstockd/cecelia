@@ -21,6 +21,8 @@ using Statistics: median
 #   source_timing.jl — `_fill_source_time_increment!`: the interval for a store with none — what the
 #                    source file measured (`_recover_ims_time_increment!`), else what the publisher
 #                    declared at registration (`_apply_declared_time_increment!`, Immunemap).
+#   declared_timing.jl — that declared tier: whether a declaration was measured, whether it agrees
+#                    with the file's nominal step within its stamps' rounding, and applying it.
 #   calibration.jl — metadata WRITERS. `update_ome_scale!` (NGFF axis scale + unit) and
 #                    `update_ome_xml_pixels!` (OME-XML `Pixels` attrs) — kept together because a
 #                    calibration edit must land in BOTH halves or the store disagrees with itself —
@@ -54,6 +56,7 @@ include(joinpath(@__DIR__, "omezarr", "reader.jl"))
 include(joinpath(@__DIR__, "omezarr", "delta_t.jl"))
 include(joinpath(@__DIR__, "omezarr", "gap_timing.jl"))
 include(joinpath(@__DIR__, "omezarr", "source_timing.jl"))
+include(joinpath(@__DIR__, "omezarr", "declared_timing.jl"))
 include(joinpath(@__DIR__, "omezarr", "calibration.jl"))
 include(joinpath(@__DIR__, "omezarr", "calibration_sync.jl"))
 include(joinpath(@__DIR__, "omezarr", "ccid_sync.jl"))

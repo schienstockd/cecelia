@@ -62,7 +62,8 @@ function immunemap_image_meta(video::AbstractDict, experiment::AbstractDict)::Di
 end
 
 # The frame interval to declare for a video, for `omezarr` to use when the file has none. The measured
-# timestamps win over the nominal frame rate. Irregular timestamps declare their steady part's interval
+# timestamps win over the nominal frame rate, and are marked `measured` so they also outrank the file's
+# own nominal step (`_fill_source_time_increment!`). Irregular timestamps declare their steady part's interval
 # (`ims_meta.steady_interval`) with that part as `irregular` (`timeStepsSteady`: `steadyFrames`,
 # `irregularFrames`, `spread`), which the import records as `TimeIncrementIrregular`. `nothing` when
 # Immunemap has neither, or when its timestamps are irregular with no steady part (random gaps have no
@@ -71,10 +72,13 @@ function immunemap_declared_interval(video::AbstractDict)::Union{Dict{String,Any
     g(k) = get(video, k, get(video, Symbol(k), nothing))
     acq = g("acquisitionId")
     declare(v, what) = Dict{String,Any}("value" => round(Float64(v); digits = 6), "unit" => "second",
-                                        "source" => "Immunemap acquisition $acq ($what)")
+                                        "source" => "Immunemap acquisition $acq ($what)",
+                                        "measured" => what == "timestamps")
     v = g("intervalFromTimeStepsSec")
     if v isa Real && v > 0
         d = declare(v, "timestamps")
+        u = g("intervalFromTimeStepsUncertaintySec")
+        u isa Real && u > 0 && (d["uncertainty"] = Float64(u))
         steady = g("timeStepsSteady")
         steady isa AbstractDict && (d["irregular"] = Dict{String,Any}(String(k) => x for (k, x) in pairs(steady)))
         return d

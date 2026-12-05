@@ -42,6 +42,11 @@ function apply_calibration_edit!(meta::AbstractDict, fields::AbstractDict)::Dict
     # a person entered the XY scale: it is no longer the unit-less one the import marked
     any(k -> haskey(fields, k), ("PhysicalSizeX", "PhysicalSizeY", "PhysicalSizeUnit")) &&
         delete!(meta, PIXEL_UNIT_ASSUMED_KEY)
+    # a person entered the frame interval: it is no longer declared, nominal or read off an irregular
+    # series, so those markers go (unless the edit sets them itself)
+    haskey(fields, "TimeIncrement") &&
+        foreach(k -> haskey(fields, k) || delete!(meta, k),
+                filter(∉(("TimeIncrement", "TimeIncrementUnit")), TIME_META_KEYS))
     for A in ("X", "Y", "Z")
         haskey(fields, "PhysicalSize$A") && !haskey(fields, "PhysicalSize$(A)Unit") &&
             delete!(meta, "PhysicalSize$(A)Unit")

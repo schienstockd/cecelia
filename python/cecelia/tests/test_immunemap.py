@@ -128,6 +128,20 @@ class IntervalTest(unittest.TestCase):
         t = im.time_step_timing(stamps)
         self.assertEqual(t['TimeIncrement'], 30.0)
         self.assertEqual((t['steadyFrames'], t['irregularFrames']), ([2, 12], [[0, 2]]))
+        # the steady part spans 10 gaps, so whole-second stamps leave it at most 1/10 s off per frame
+        self.assertAlmostEqual(im.time_step_uncertainty(stamps, t), 0.1)
+
+    def test_uncertainty_of_whole_second_stamps(self):
+        # A true 1.5 s series of 10 frames, stamped to the second (floor): 0, 1, 3, 4, 6, … 13. The
+        # mean gap reads 13/9 s; the span can be off by under 1 s, so per frame under 1/9 s — enough
+        # to cover the true 1.5 s, which is what lets the import keep an agreeing nominal step.
+        stamps = ['2013-01-01T00:00:%02d+0000' % int(1.5 * k) for k in range(10)]
+        t = im.time_step_timing(stamps)
+        self.assertAlmostEqual(t['TimeIncrement'], 13 / 9)
+        u = im.time_step_uncertainty(stamps, t)
+        self.assertAlmostEqual(u, 1 / 9)
+        self.assertLess(abs(t['TimeIncrement'] - 1.5), u)
+        self.assertIsNone(im.time_step_uncertainty([], None))
 
 
 class SpacingMismatchTest(unittest.TestCase):
