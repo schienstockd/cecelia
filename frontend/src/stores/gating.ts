@@ -508,10 +508,18 @@ export function createGatingStore(initialPopType: string) {
   // means the viewer should redraw — the other ping-firing sites (`_post`, `refreshPops`,
   // `refreshOverlays`) only fire on pop mutations or explicit refresh, not on tab switches.
   // Without this the viewer keeps drawing yesterday's popType until the user gates something.
+  // A document switch is explicit navigation, like `pingViewer`: it redraws now and drops a held
+  // manual-apply ping (that ping was for the document just left). Holding it instead would leave the
+  // viewer on the old popType. Re-activation (`provideGatingStore`) is the other case: same document,
+  // so it obeys the hold. A ping held for ANOTHER image is sent, not dropped, on the way out: the
+  // new tick names the new image, so a viewer still on the old one would never redraw its gate edit.
   watch([imageUid, valueName, popType], () => {
-    if (typeof localStorage !== 'undefined' && imageUid.value) {
-      localStorage.setItem(OVERLAY_TICK_KEY, encodeOverlayTick({ imageUid: imageUid.value, scope: 'all' }))
+    const left = _heldUid
+    if (left && left !== imageUid.value) {
+      _viewerHold?.drop(); _heldUid = null
+      if (typeof localStorage !== 'undefined') _sendTick(left)
     }
+    pingViewer('all')
   })
 
   // Live updates for THIS store's document (another page's store on the same document, another tab,
@@ -561,17 +569,20 @@ export function createGatingStore(initialPopType: string) {
   // reload (`pingViewer`) does what a held one would, so it drops it.
   let _viewerHold: { defer: (run: () => void) => void; drop: () => void } | null = null
   const holdViewerPings = (h: typeof _viewerHold) => { _viewerHold = h }
+  // the image a held ping is for, until Apply sends it or a reload drops it
+  let _heldUid: string | null = null
   function _pingViewerAfterApply(scope: OverlayTickScope = 'all') {
     const uid = imageUid.value
     _pendingScope = widerScope(_pendingScope, scope)
     const ping = () => {
+      _heldUid = null
       if (typeof localStorage === 'undefined' || !uid) return
       _sendTick(uid)
     }
-    if (_viewerHold) _viewerHold.defer(ping)
+    if (_viewerHold) { _heldUid = uid || null; _viewerHold.defer(ping) }
     else ping()
   }
-  const pingViewer = (scope: OverlayTickScope = 'all') => { _viewerHold?.drop(); _pingViewer(scope) }
+  const pingViewer = (scope: OverlayTickScope = 'all') => { _viewerHold?.drop(); _heldUid = null; _pingViewer(scope) }
   // Refresh POPULATIONS on the WebGPU viewer after a per-pop visibility change (or the point size).
   // PopulationManager's per-pop checkbox is the primary surface, so a change here MUST reach the
   // popup window. Nothing about membership changed: the viewer re-reads its eyes and draws what it holds.
@@ -625,7 +636,8 @@ export function provideGatingStore(popType: string): GatingStore {
   provide(GATING_STORE, g)
   // Back on screen: the viewer follows the VISIBLE pop manager — tell it which document that is
   // (the publish watchers above were paused while the page was hidden). Held like a gate write:
-  // coming back to a half-built hierarchy must not draw it.
+  // coming back to a half-built hierarchy must not draw it. A valueName/popType switch is not held
+  // (the `[imageUid, valueName, popType]` watcher): the user asked to see that document.
   onActivated(() => g.pingViewerAfterApply())
   return g
 }
