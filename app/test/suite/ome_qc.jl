@@ -902,6 +902,8 @@ end
                      # acquisition check (acq_check.jl) — `snr` shot-noise SNR, `base` the movie's
                      # median shared-structure r, `typical` the set's median for a movie out of line
                      "snr", "base", "typical",
+                     # its verdict steps (acq.step.*) — `whats` every finding's `what`, listed
+                     "whats",
                      # the set's noun, "movie(s)" only when every member is a time-lapse, else
                      # "image(s)" — acq_check.jl, every acq.* finding
                      "item", "items",
