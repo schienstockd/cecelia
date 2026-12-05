@@ -83,6 +83,18 @@ struct _TestCustomTask <: CciaTask end
 # (`_CUSTOM_SPEC_PATHS` is keyed by concrete type, so two types is also the realistic case).
 struct _TestCustomTask2 <: CciaTask end
 
+# Composite intermediate-cleanup test (suite/task_machinery.jl): step 1 writes a store under the image's
+# `0/` dir that an in-place rm cannot remove (a read-only subdir) but a rename can, step 2 just finishes.
+struct _CompIntermediateStep <: CciaTask end
+struct _CompFinalStep <: CciaTask end
+function Cecelia._run_task(::_CompIntermediateStep, img::CciaImage, params::Dict{String,Any}; kw...)
+    ro = joinpath(Cecelia.img_zero_dir(img), "inter.zarr", "ro")
+    mkpath(ro); write(joinpath(ro, "0.0"), "x"); chmod(ro, 0o555)
+    Dict{String,Any}("valueName" => "inter", "filename" => "inter.zarr")
+end
+Cecelia._run_task(::_CompFinalStep, img::CciaImage, params::Dict{String,Any}; kw...) =
+    Dict{String,Any}("valueName" => string(get(params, "valueName", "")))
+
 # "Reuse unchanged steps" test tasks (suite/chain_reuse.jl): each run is counted and registers its output
 # label set. Defined here, not in the suite file: a pool worker started by an earlier testset runs in an
 # older world and would not see a `_run_task` method defined later.

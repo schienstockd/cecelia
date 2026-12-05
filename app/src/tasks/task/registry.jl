@@ -43,8 +43,26 @@ _fun_name_map()::Dict{String, CciaTask} = copy(_BUILTIN_TASKS)
 
 # ── Custom (user-drop-in) task registry ───────────────────────────────────────
 const _CUSTOM_TASKS      = Dict{String, CciaTask}()   # fun_name       => instance
-const _CUSTOM_SPEC_PATHS = Dict{String, String}()     # string(type)   => spec .json path
+const _CUSTOM_SPEC_PATHS = Dict{String, String}()     # _custom_spec_key(fun_name, task) => spec .json path
 const _CUSTOM_TASK_LOCK  = ReentrantLock()
+
+# The `_CUSTOM_SPEC_PATHS` key for a custom task: its concrete type name — except a `CompositeTask`, one
+# type shared by every composite, which is keyed by name (`"CompositeTask:<fun_name>"`, the same key its
+# `_task_spec` caches under). Keyed by type alone, every custom composite shared one slot, and
+# `_spec_path(::CompositeTask)` never found any of them: no steps, no cohort parts.
+_custom_spec_key(fun_name::AbstractString, task::CciaTask)::String =
+    task isa CompositeTask ? "CompositeTask:" * String(fun_name) : string(typeof(task))
+
+# Drop a custom task's cached spec, so a re-registration (a module edited, or deleted and replaced under
+# the same name) is read fresh — else a composite keeps running its OLD steps. The cache key is
+# `_custom_spec_key`. Call OUTSIDE `_CUSTOM_TASK_LOCK`: `_task_spec` takes that lock while holding
+# `_SPEC_CACHE_LOCK`, so the reverse nesting could deadlock.
+function _forget_custom_spec!(key::AbstractString)
+    lock(_SPEC_CACHE_LOCK) do
+        delete!(_SPEC_CACHE, String(key))
+    end
+    nothing
+end
 
 # ── fun_name precedence: built-in > hand-dropped > plugin (PLUGINS_PLAN Decision 3) ───────────────
 #
@@ -145,10 +163,11 @@ function register_task!(fun_name::AbstractString, task::CciaTask; spec::Abstract
             _record_task_clash!(fn, prev.path, prev.plugin, prev.tier, path, tier)
         end
         _CUSTOM_TASKS[fn]                        = task
-        _CUSTOM_SPEC_PATHS[string(typeof(task))] = String(spec)
+        _CUSTOM_SPEC_PATHS[_custom_spec_key(fn, task)] = String(spec)
         _CUSTOM_TASK_SOURCE[fn]                  = (; path, tier, plugin)
         _register_cohort_composite!(fn, task, spec)
     end
+    _forget_custom_spec!(_custom_spec_key(fn, task))
     task
 end
 
@@ -236,7 +255,7 @@ function module_code_files(fun_name::AbstractString, path::AbstractString)::Vect
     task = lock(_CUSTOM_TASK_LOCK) do
         get(_CUSTOM_TASKS, String(fun_name), nothing)
     end
-    spec = task === nothing ? nothing : get(_CUSTOM_SPEC_PATHS, string(typeof(task)), nothing)
+    spec = task === nothing ? nothing : get(_CUSTOM_SPEC_PATHS, _custom_spec_key(fun_name, task), nothing)
     dir  = dirname(path)
     pys  = String[]
     if isdir(dir)
@@ -315,17 +334,20 @@ registered. The struct/methods the module defined remain in the module (Julia ca
 but with no registry entry the task is no longer dispatchable or visible.
 """
 function _unregister_task!(fun_name::AbstractString)::Bool
-    lock(_CUSTOM_TASK_LOCK) do
+    key = lock(_CUSTOM_TASK_LOCK) do
         t = get(_CUSTOM_TASKS, String(fun_name), nothing)
-        isnothing(t) && return false
+        isnothing(t) && return nothing
         delete!(_CUSTOM_TASKS, String(fun_name))
-        delete!(_CUSTOM_SPEC_PATHS, string(typeof(t)))
+        delete!(_CUSTOM_SPEC_PATHS, _custom_spec_key(fun_name, t))
         # Drop the ownership record too, or the name stays "taken" by a file that is gone and the
         # module that was losing the clash could never take it over on a later reload.
         delete!(_CUSTOM_TASK_SOURCE, String(fun_name))
         t isa CompositeTask && unregister_cohort_composite!(fun_name)
-        true
+        _custom_spec_key(fun_name, t)
     end
+    isnothing(key) && return false
+    _forget_custom_spec!(key)
+    true
 end
 
 """

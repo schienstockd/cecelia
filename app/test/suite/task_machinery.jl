@@ -114,6 +114,104 @@ end
     @test_throws Exception _task_from_fun_name("customTest.doesNotExist")
 end
 
+@testset "A composite removes its intermediate store through discard!" begin
+    # The intermediate step's store holds a read-only subdir: an in-place rm fails on it, the rename
+    # `discard!` does first does not — so the store being gone from its path when the run returns is
+    # what tells the two apart (the background rm then fails, and the test cleans up after it).
+    # Root ignores the permission and Windows chmod does not make a dir read-only, so neither can tell.
+    if Sys.iswindows() || ccall(:getuid, Cuint, ()) == 0
+        @test_skip "needs a POSIX non-root user"
+    else
+        spec_dir = mktempdir()
+        specs = Dict("compClean.inter" => _CompIntermediateStep(), "compClean.final" => _CompFinalStep())
+        for (fn, t) in specs
+            write(joinpath(spec_dir, "$fn.json"), JSON3.write(Dict("fun_name" => fn, "label" => fn,
+                  "resource_pool" => "cpu", "scope" => "image", "params" => [])))
+            register_task!(fn, t; spec = joinpath(spec_dir, "$fn.json"))
+        end
+        cspec = joinpath(spec_dir, "compClean.run.json")
+        write(cspec, JSON3.write(Dict("fun_name" => "compClean.run", "label" => "Run", "resource_pool" => "cpu",
+              "scope" => "image", "params" => [], "composite" => ["compClean.inter", "compClean.final"])))
+        register_task!("compClean.run", CompositeTask("compClean.run"); spec = cspec)
+
+        proj  = create_project!(name = "compclean-$(rand(1000:9999))")
+        img   = add_image!(add_set!(proj; name = "s"); name = "i")
+        inter = joinpath(Cecelia.img_zero_dir(img), "inter.zarr")
+        root  = Cecelia.discard_root()
+        moved() = isdir(root) ? filter(e -> startswith(basename(e), "inter.zarr-"), readdir(root; join = true)) : String[]
+        try
+            r = Cecelia._run_task(CompositeTask("compClean.run"), img, Dict{String,Any}(); on_log = _ -> nothing)
+            @test r isa AbstractDict && r["valueName"] == "inter"   # step 2 ran, wired off step 1
+            @test !ispath(inter)                                     # gone from its path on return
+        finally
+            for d in vcat(moved(), ispath(inter) ? [inter] : String[])
+                for (dir, _, _) in walkdir(d); chmod(dir, 0o755); end
+                rm(d; recursive = true, force = true)
+            end
+            for fn in ["compClean.run"; collect(keys(specs))]
+                Cecelia._unregister_task!(fn)
+            end
+            lock(Cecelia._SPEC_CACHE_LOCK) do
+                for k in ("CompositeTask:compClean.run", string(_CompIntermediateStep), string(_CompFinalStep))
+                    delete!(Cecelia._SPEC_CACHE, k)
+                end
+            end
+            rm(proj.root; recursive = true, force = true)
+        end
+    end
+end
+
+@testset "Custom composites registered with register_task! each resolve their own spec" begin
+    # Every composite is one type (`CompositeTask`), so a spec keyed by type name alone was one slot
+    # shared by all custom composites and `_spec_path(::CompositeTask)` never looked in it: no steps
+    # (the run did nothing), no cohort parts, no module code files.
+    spec_dir = mktempdir()
+    specs = Dict("customComp.a" => ["segment.cellpose", "segment.measureLabels"],
+                 "customComp.b" => ["segment.measureLabels"])
+    paths = Dict{String,String}()
+    try
+        for (fn, steps) in specs
+            paths[fn] = joinpath(spec_dir, "$fn.json")
+            write(paths[fn], JSON3.write(Dict("fun_name" => fn, "label" => fn, "resource_pool" => "cpu",
+                                              "scope" => "image", "params" => [], "composite" => steps)))
+            register_task!(fn, CompositeTask(fn); spec = paths[fn])
+        end
+        for (fn, steps) in specs
+            t = _task_from_fun_name(fn)
+            @test t == CompositeTask(fn)
+            @test Cecelia._spec_path(t) == paths[fn]
+            @test Cecelia._composite_step_names(t) == steps
+            @test Cecelia.cohort_parts(fn) == steps   # both steps bank cohort metrics
+            @test paths[fn] ∈ last.(Cecelia.module_code_files(fn, paths[fn]))
+        end
+        # unregistering one leaves the other's spec in place
+        Cecelia._unregister_task!("customComp.a")
+        @test Cecelia._spec_path(CompositeTask("customComp.a")) === nothing
+        @test Cecelia._spec_path(CompositeTask("customComp.b")) == paths["customComp.b"]
+        # its cached spec goes with it: a module deleted and replaced under the same name, with other
+        # steps, runs the NEW steps — the same ones its cohort parts were just read from
+        @test isempty(Cecelia._composite_step_names(CompositeTask("customComp.a")))
+        new_a = joinpath(spec_dir, "customComp.a.v2.json")
+        write(new_a, JSON3.write(Dict("fun_name" => "customComp.a", "label" => "a", "resource_pool" => "cpu",
+                                      "scope" => "image", "params" => [], "composite" => ["segment.measureLabels"])))
+        register_task!("customComp.a", CompositeTask("customComp.a"); spec = new_a)
+        @test Cecelia._composite_step_names(CompositeTask("customComp.a")) == ["segment.measureLabels"]
+        @test Cecelia.cohort_parts("customComp.a") == ["segment.measureLabels"]
+        # and a re-registration from the same file after an edit is read fresh too
+        write(paths["customComp.b"], JSON3.write(Dict("fun_name" => "customComp.b", "label" => "b",
+              "resource_pool" => "cpu", "scope" => "image", "params" => [], "composite" => ["segment.cellpose"])))
+        register_task!("customComp.b", CompositeTask("customComp.b"); spec = paths["customComp.b"])
+        @test Cecelia._composite_step_names(CompositeTask("customComp.b")) == ["segment.cellpose"]
+    finally
+        for fn in keys(specs)
+            Cecelia._unregister_task!(fn)
+            lock(Cecelia._SPEC_CACHE_LOCK) do
+                delete!(Cecelia._SPEC_CACHE, "CompositeTask:$fn")
+            end
+        end
+    end
+end
+
 # ── Section-param flattening (whiteboard/chain stores section params NESTED) ───
 # Regression: a chain node saves `section` params under the section key (e.g.
 # measureOptions => {extendedMeasures: true}), but tasks read them flat. run_task must lift them.
