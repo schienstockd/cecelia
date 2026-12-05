@@ -1246,6 +1246,17 @@ intravital 2P) — not bounds:
   with these defaults at those images' factor (`scale_spec_defaults!`, um_scale.jl) and stamps
   `umScale` on each spec holding a `unit` param; the MCP `get_module_params` passes its images there
   and says per task (`umDefaults`) whether it shows scaled or per-µm reference defaults.
+- **History** — a run logs its params as resolved, so an omitted µm param is logged at its image's
+  scaled default. The Methods parameter table compares each image's run against the defaults at that
+  image's factor (`_history_param_defaults(fn; um_scale)`, chain/history_params.jl), so an untouched
+  value doesn't count as changed. *Chain from history* drops a µm value still at that default,
+  including a group entry's µm values when all of them are at its key's scaled start
+  (`_history_without_um_defaults`, chain/from_history.jl). The node then leaves them out, and the
+  server scales them per image again. An entry with any other µm value is kept whole, so a pass
+  never runs at two scales.
+  Known gap: a reordered group (`modelsOrder`) is logged renumbered, so the table compares an entry
+  with the defaults of its run position, not its stored key. A chain built from such a run keeps
+  those entries at the exemplar's scale.
 - **`hardMin` / `hardMax`** — limits the tool itself enforces at any scale (btrack: join distance
   ≥ 1 µm). The slider, the scaled default, `clampToSpec` and `_validate_range` all hold them.
 - **Not a `unit`: btrack's motion model** (`accuracy`, the three noise multipliers). `accuracy` is a

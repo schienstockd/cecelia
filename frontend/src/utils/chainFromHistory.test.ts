@@ -40,6 +40,13 @@ describe('applyChoices', () => {
     expect(out.nodes[1]).toBe(tpl.nodes[1])
     expect(tpl.nodes[0].params).toEqual({ missRate: 0.2, other: 1 })   // input untouched
   })
+  it('leaves a param out when the picked run left it out (null), so the server fills it per image', () => {
+    const c: HistoryConflict = { nodeId: 'trk', param: 'missRate', values: { a: null, b: 0.2 } }
+    const key = conflictOptions(c).find(o => o.value === null)!.key
+    const out = applyChoices(tpl, { trk: { missRate: key } })
+    expect(out.nodes[0].params).toEqual({ other: 1 })
+    expect(tpl.nodes[0].params).toEqual({ missRate: 0.2, other: 1 })   // input untouched
+  })
 })
 
 const fin = (id: string, fn: string, at: string, multi = false, detail = ''): HistoryFinal =>
