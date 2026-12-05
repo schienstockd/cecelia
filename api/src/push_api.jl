@@ -56,6 +56,7 @@ function api_push_target_get(req::HTTP.Request)
     query = HTTP.queryparams(HTTP.URI(req.target))
     uid = get(query, "projectUid", "")
     isempty(uid) && return 400, JSON3.write((; error = "projectUid required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
 
     path = _push_target_path(uid)
@@ -88,6 +89,7 @@ function api_push_target_post(body_bytes::Vector{UInt8})
     body isa Tuple && return body
     uid = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error = "projectUid required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
 
     socket_path = _wstr(body, :socketPath)
@@ -141,6 +143,7 @@ function api_push_target_probe(body_bytes::Vector{UInt8})
     body isa Tuple && return body
     uid = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error = "projectUid required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
 
     path = _push_target_path(uid)
@@ -199,6 +202,7 @@ function api_push_target_clear(body_bytes::Vector{UInt8})
     body isa Tuple && return body
     uid = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error = "projectUid required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
 
     path = _push_target_path(uid)
