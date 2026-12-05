@@ -24,7 +24,7 @@ import { hpcEligible, hpcDefaults, parseRunTargetChoice, hpcRunFields, runTarget
   hpcShownStatus, type RunTargetChoice, type HpcResourcesForm } from '../utils/hpcRun'
 import type { TaskDef, ParamValues } from './types'
 import { buildParamValues, flattenParams, resolveInitialParams, rescaleUmDefaults, draftValues, type UmDefaulted, missingRequired, findParamByKey,
-         pruneChannelSelections, sharedChannels } from './paramValues'
+         pruneChannelSelections, sharedChannels, trimmedChannelsNote } from './paramValues'
 import { cachedPyramidRecommendation } from './pyramidPeek'
 import { useSettingsStore } from '../stores/settings'
 import { vaultManifestParams } from '../utils/vaultManifest'
@@ -238,6 +238,8 @@ const runValues = computed(() => channelPrune.value.values)
 // A picker whose every channel is missing would be sent empty, which several tasks read as "all".
 const hiddenChannelsReason = computed(() => channelPrune.value.emptied.length
   ? `${channelPrune.value.emptied[0]}: none on these images` : '')
+// A picker cut in PART still runs, on fewer channels (with mixed panels possibly AF alone) — said beside Run.
+const trimmedChannels = computed(() => trimmedChannelsNote(channelPrune.value.trimmed))
 
 const sweepPlan = computed(() => (sweep.value.on && taskDef.value)
   ? expandSweep(taskDef.value, flattenParams(taskDef.value, runValues.value), sweep.value,
@@ -1102,6 +1104,8 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
                   :short="activeTaskGatingReason" detail="Selected images do not carry the axes this task needs" />
       <InlineNote v-if="staleNote" class="fn-gating cc-fs-xs" severity="warn"
                   :short="staleNote.short" :detail="staleNote.detail" />
+      <InlineNote v-if="trimmedChannels" class="fn-gating cc-fs-xs" severity="warn"
+                  :short="trimmedChannels.short" :detail="trimmedChannels.detail" />
       <div v-if="onHpc && hpcForm" class="hpc-res cc-fs-xs">
         <label v-for="f in hpcFields" :key="f.key" class="hpc-res-cell">
           <span class="hpc-res-head">

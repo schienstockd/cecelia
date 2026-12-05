@@ -777,7 +777,10 @@ that list is neither shown nor sent — the Task Runner drops it from the run's 
 not the form (until the picker is edited: a click commits what is on show)
 (`pruneChannelSelections` in `frontend/src/tasks/paramValues.ts`; `channelRoles` keys too). A picker
 whose every channel is missing is not sent empty — several tasks read `[]` as "all channels" — the
-Run button is refused with "<label>: none on these images" instead.
+Run button is refused with "<label>: none on these images" instead. A picker cut only in part still
+runs, but the Run panel shows a warn note ("Channels not on every image left out", each picker and its
+dropped names on hover — `trimmed` / `trimmedChannelsNote`): with mixed panels the shared list can be
+AF alone, and a run on it must not pass unnoticed.
 The submitted value is a list of channel **names**; the handler resolves them with
 `channel_indices(get(params, "channels", nothing), channel_names(img; value_name = value_name), …)`
 — 0-based, errors by name. Both helpers are mandatory (`app/CLAUDE.md` → *Channel names → indices*) and a
