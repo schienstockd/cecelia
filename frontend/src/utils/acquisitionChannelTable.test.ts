@@ -123,7 +123,7 @@ describe('summariseStages', () => {
 
   it('summarises the detectors of a lambda stack, and lasers lose their 33-name target list', () => {
     const s = summary(spectral)
-    expect(s.detectors).toEqual(['HV 300–630 · gain 1'])
+    expect(s.detectors).toEqual(['HV 300–630 · gain 1 · offset 0'])
     expect(s.laser[0]).toBe('HeNe633 · 633 nm')
     expect(s.filters).toEqual(['Dichroics not recorded', 'Emission filters not recorded'])
   })
@@ -143,6 +143,15 @@ describe('summariseStages', () => {
     // shared dichroic slots are lines of their own, so no splitter summary then
     const shared = { ...acq, dichroics: [{ slot: 'MBS', name: 'MBS 488/561' }] } as unknown as AcquisitionSettings
     expect(summary(shared).filters.some(t => t.startsWith('Beam splitters'))).toBe(false)
+  })
+
+  it('keeps the recorded detector offsets in the summary, not only on the selected channel', () => {
+    // Real LSM 780 reader output (offsets 0–3 across its 5 channels), repeated to pass MANY_CHANNELS
+    const lsm = CARD.lsm780_multitrack as unknown as AcquisitionSettings
+    const chans = [0, 1].flatMap(k => lsm.channels!.map(c => ({ ...c, order: c.order + k * 5 })))
+    const acq = { ...lsm, channels: chans }
+    expect(manyChannels(acq)).toBe(true)
+    expect(summary(acq).detectors).toEqual(['HV 190–800 · gain 1 · offset 0–3'])
   })
 
   it('leaves the recorded HV out of the detector summary under Auto HV', () => {
