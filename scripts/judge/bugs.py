@@ -96,7 +96,8 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import read_events  # noqa: E402
-from cecelia.effectiveness.log import RESOLVED_EVENTS, latest_resolutions_by_slug  # noqa: E402
+from cecelia.effectiveness.log import HANDLED_OUTCOMES  # noqa: E402
+from cecelia.effectiveness.log import branch_resolutions as _branch_resolutions  # noqa: E402
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads, merged_prs_since, parse_diff  # noqa: E402
 from cecelia.effectiveness.recital import _slug  # noqa: E402
 from cecelia.effectiveness import test_value as _tv  # noqa: E402
@@ -120,8 +121,7 @@ _record = _load_sibling("record")
 #: (`run_reviews.py`), carrying `cause`, `note`, `guide`, `project`, `entry`, `section`, `run`.
 AGENT_RUN_EVENT = "agent_run_finding"
 #: A tagged finding resolved one of these ways is handled; anything else may still be live.
-#: Not `false_positive`: an agent wrongly calling a real bug false was the one way past the sweep.
-_HANDLED = frozenset({"fixed_pre_commit"})
+_HANDLED = HANDLED_OUTCOMES
 _VERDICT_STATUS = {"live_bug": "open", "gone": "gone", "not_a_bug": "dismissed"}
 #: Lines either side of the flagged line when there's no function around it, or it's too long to show.
 EXCERPT_LINES = 60
@@ -270,11 +270,7 @@ def swept(row: dict) -> bool:
 
 def branch_resolutions(events: _t.Iterable[dict]) -> dict[str | None, dict[str, dict]]:
     """branch → slug → its newest resolution row on that branch: what `tag` reads."""
-    by_branch: dict[str | None, list[dict]] = {}
-    for r in events:
-        if r.get("event") in RESOLVED_EVENTS:
-            by_branch.setdefault(r.get("branch"), []).append(r)
-    return {b: latest_resolutions_by_slug(rows) for b, rows in by_branch.items()}
+    return _branch_resolutions(events)
 
 
 def tag(resolved: dict[str | None, dict[str, dict]], row: dict) -> dict:
