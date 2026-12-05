@@ -34,6 +34,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import read_events  # noqa: E402
 from cecelia.effectiveness.log import FINDING_EVENTS as _ALL_FINDING_EVENTS  # noqa: E402
+from cecelia.effectiveness.log import per_branch_resolutions_by_slug  # noqa: E402
 
 #: A result-review finding is a wrong result, not a CLAUDE.md rule broken: the bug sweep's input only.
 #: A test-value finding is a test that can't fail, read by the P4 review (TEST_VALUE_PLAN.md), not here.
@@ -282,31 +283,12 @@ def _named(assignments: _t.Iterable[dict], rule_list: _t.Sequence[str]) -> list[
 
 
 def resolutions(events: _t.Iterable[dict]) -> dict[str, str]:
-    """slug → the outcome `tally` reads. Each branch that flagged a slug answers for its own copy with
-    its newest resolution, as in the bug sweep (`bugs.tag`), so one's fix can't hide what another
-    shipped; the slug is the first unhandled copy's outcome, else the first copy's. A copy with no
-    resolution of its own takes the newest from a branch that never flagged the slug: a session that
-    switched branch before committing. The sweep gives that fix a judge look instead, so here it
-    counts as caught while the sweep may still list it."""
-    events = list(events)
-    resolved = _bugs.branch_resolutions(events)
-    flagged: dict[str, list[str | None]] = {}
-    for e in events:
-        slug = (e.get("payload") or {}).get("slug")
-        if e.get("event") in _FINDING_EVENTS and slug and e.get("branch") not in flagged.setdefault(slug, []):
-            flagged[slug].append(e.get("branch"))
-
-    def outcome(slug: str, branch: str | None) -> str:
-        row = (resolved.get(branch) or {}).get(slug) or max(
-            (rs[slug] for b, rs in resolved.items() if slug in rs and b not in flagged[slug]),
-            key=lambda r: r.get("ts") or "", default=None)
-        return ((row or {}).get("payload") or {}).get("outcome") or ""
-
-    out = {}
-    for slug, branches in flagged.items():
-        outs = [outcome(slug, b) for b in branches]
-        out[slug] = next((o for o in outs if o not in _bugs._HANDLED), outs[0])
-    return out
+    """slug → the outcome `tally` reads ("" while unresolved), by the per-branch policy the bug sweep
+    shares (`log.per_branch_resolutions_by_slug`): one branch's fix can't hide what another shipped.
+    A fix logged from a branch that never flagged the slug (a session that switched branch before
+    committing) counts as caught here, while the sweep gives it a judge look and may still list it."""
+    return {slug: ((row or {}).get("payload") or {}).get("outcome") or ""
+            for slug, row in per_branch_resolutions_by_slug(events, _FINDING_EVENTS).items()}
 
 
 def tally(findings: _t.Sequence[dict], assignments: _t.Iterable[dict], bins: _t.Mapping[str, str],
