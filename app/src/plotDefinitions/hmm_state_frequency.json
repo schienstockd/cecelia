@@ -4,6 +4,7 @@
   "category": "makeup",
   "sketch": "states",
   "answers": "How do populations split across HMM states?",
+  "keywords": ["fraction"],
   "module": "behaviourAnalysis",
   "family": "summary",
   "chartTypes": ["frequency", "stacked", "stacked100"],
