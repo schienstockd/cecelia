@@ -400,7 +400,8 @@ Each independently shippable.
    live/format, red = doesn't resolve or not seen this turn — no state claims support (Decision 10).
    Clicking points, via `composables/useKiwiPoint.ts` over the existing machinery: tracks/cells →
    viewer highlight + pop-out, viewer/image → pop-out at t/z, population → the gating page on that
-   image, task → its page with that function selected, capture → the shared refocus path
+   image, task → its page with that function selected (and, for a run claim with `imageUid`, that
+   image selected in the page's image table — `ProjectStore.focusImages`), capture → the shared refocus path
    (`composables/useCaptureFocus.ts`, extracted from its two copies), plot → its page + a plot mark at
    (u,v), ui → a pointer bubble, Blackboard → `/blackboard?entry=`. Tested: API routes with a fake
    engine (`api/test/suite/kiwi_turn.jl`), the pure half in `utils/kiwiTurn.test.ts`.
