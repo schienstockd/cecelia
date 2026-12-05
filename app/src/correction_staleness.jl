@@ -325,6 +325,15 @@ function stale_outputs_for(img::CciaImage)
     # measure run) rebuilds the centroids tracking linked on — a plain re-measure also drops the track
     # columns, a correction carries them over un-relinked — so it stales earlier tracks; a re-track (its `replaces`
     # only ever names track runs) adds track columns and leaves a re-measure's output as it was.
+    # Deliberate asymmetries: (1) `upstream` never names a rebuilding write-into as the MAKER, though
+    # `replaced_after` counts it as a replacement — a re-measure stale on its intensity image stays flagged
+    # itself, but whole-segmentation tracking links on label-geometry centroids that don't depend on it, so a
+    # later track run reads clean. Known gap: tracking restricted to a population gated on those intensities
+    # is not followed either (populations are not `inputs`). (2) A bare `segment.correct` (labels only, no
+    # measures) does not rebuild: it stales no track run — the h5ad and the centroids tracks linked on are
+    # unchanged — and the next re-measure stales the tracks. Known gap: a reader of the label PIXELS
+    # (branching) is not flagged either, as the correction records no `replaces`.
+    # docs/SCHEDULER.md → *What is stale downstream*.
     steps = Dict{String,Set{String}}()
     st(i) = (fn = _rl_str(entries[i], "fun"); get!(() -> _run_step_funs(fn), steps, fn))
     into_self(i, ref) = haskey(ident, i) && ident[i][3] && (ident[i][1], ident[i][2]) == ref
