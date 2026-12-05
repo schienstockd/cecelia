@@ -76,3 +76,22 @@ end
     # the steps come from other rules (unmeasured fixtures; three pixel sizes differ) — none from sampling
     @test r["steps"] == ["measure the remaining images", "use one pixel size for every compared image"]
 end
+
+# The cross-image "pixel size" comparison reads each image in its own unit: 40 nm and 0.04 µm are one pixel
+# size, 40 nm and 0.04 nm are not (1 nm = 0.001 µm, by definition of the units).
+@testset "acq_check — pixel size compared in µm across units" begin
+    um = _acq_conf([_acq_conf_ch(488, 1.0)]; px = 0.04)
+    nm = _acq_conf([_acq_conf_ch(488, 1.0)]; px = 40); nm["PhysicalSizeUnit"] = "nm"
+    @test Cecelia.acq_image_facts("b", "b", nm)["pixelSize"] ≈ 0.04
+    differs(a, b) = any(f -> f["code"] == "acq.settings_differ" && f["subs"]["variable"] == "pixel size",
+                        Cecelia.acq_check(nothing, [Cecelia.acq_image_facts("a", "a", a; channel_names = ["CD4"]),
+                                                    Cecelia.acq_image_facts("b", "b", b; channel_names = ["CD4"])])["findings"])
+    @test !differs(um, nm)
+    @test differs(um, _acq_conf([_acq_conf_ch(488, 1.0)]; px = 0.4))
+    # the per-axis unit wins over the shared one (as `_meta_axis_length_unit`)
+    ax = _acq_conf([_acq_conf_ch(488, 1.0)]; px = 40); ax["PhysicalSizeXUnit"] = "nm"
+    @test !differs(um, ax)
+    # an image with no settings read still takes part
+    bare(px, u) = Dict{String,Any}("PhysicalSizeX" => px, "PhysicalSizeUnit" => u, "SizeT" => 1)
+    @test Cecelia.acq_image_facts("c", "c", bare(500, "nm"))["pixelSize"] ≈ 0.5
+end
