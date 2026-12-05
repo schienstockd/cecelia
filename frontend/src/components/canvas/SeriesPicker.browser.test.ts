@@ -38,3 +38,34 @@ describe('SeriesPicker All row', () => {
     expect(host.querySelector('.pick-allrow')).toBeNull()
   })
 })
+
+// The list folds under the shared panel's Populations bar (CanvasSidePanel) — the same bar the gating
+// manager has — and the bar stays pinned while a long list scrolls under it.
+describe('SeriesPicker population list is collapsible', () => {
+  it('the Populations bar hides and restores the rows', async () => {
+    const { host } = mount([])
+    await frames()
+    const toggle = [...host.querySelectorAll<HTMLElement>('.cs-toggle')].find(t => /Populations/.test(t.textContent ?? ''))
+    expect(toggle).toBeTruthy()
+    const visibleRows = () => [...host.querySelectorAll<HTMLElement>('.pick-row:not(.pick-allrow)')]
+      .filter(r => r.offsetParent !== null).length
+    expect(visibleRows()).toBe(3)
+    toggle!.click(); await frames()
+    expect(visibleRows()).toBe(0)
+    toggle!.click(); await frames()
+    expect(visibleRows()).toBe(3)
+  })
+
+  it('the bar stays in view when the list is scrolled', async () => {
+    const many = [{ valueName: 'A', populations: Array.from({ length: 60 }, (_, i) => pop(`/p${i}`)) }]
+    const host = mountInto({ render: () => h(SeriesPicker, { groups: many, selected: [], scope: 'global', docked: true }) })
+    await frames()
+    const body = host.querySelector<HTMLElement>('.csp-body')!
+    expect(body.scrollHeight).toBeGreaterThan(body.clientHeight)
+    body.scrollTop = body.scrollHeight; await frames()
+    const bar = host.querySelector<HTMLElement>('.cs-toggle')!.getBoundingClientRect()
+    const box = body.getBoundingClientRect()
+    expect(bar.top).toBeGreaterThanOrEqual(box.top - 1)
+    expect(bar.bottom).toBeLessThanOrEqual(box.bottom)
+  })
+})

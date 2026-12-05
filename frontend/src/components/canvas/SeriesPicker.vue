@@ -146,7 +146,7 @@ function reorderAttrs(v: string[]) { if (v.length === attrChips.value.length) em
                         @update:scope="emit('update:scope', $event)" @update:vis="emit('update:vis', $event)"
                         @update:manualApply="emit('update:manualApply', $event)"
                         @apply:staged="emit('apply:staged')" @discard:staged="emit('discard:staged')"
-                        @reload="emit('reload')">
+                        @reload="emit('reload')" list-key="seriesPicker.list">
     <div v-if="selectionUnused" class="pick-empty cc-muted">
       {{ unusedNote ?? "This plot's populations come from its run." }}
     </div>
@@ -217,7 +217,7 @@ function reorderAttrs(v: string[]) { if (v.length === attrChips.value.length) em
 .pick-group-head {
   padding: 5px 8px; background: var(--cc-surface-2); color: var(--cc-text-dim);
   font-size: var(--cc-fs-2xs); text-transform: uppercase; letter-spacing: 0.06em;
-  border-bottom: 1px solid var(--cc-border); position: sticky; top: 0; z-index: 1;
+  border-bottom: 1px solid var(--cc-border); position: sticky; top: var(--cc-sticky-above); z-index: 1;   /* under the shell's pinned fold bar */
 }
 .pick-row { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 12px; cursor: pointer; border-bottom: 1px solid var(--cc-border); }
 .pick-row:hover { background: var(--cc-surface-2); }

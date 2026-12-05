@@ -3,7 +3,8 @@
   a canvas and manages the things they show. Three wrap it: the gating `PopulationManager` (single
   tree, mutating), the summary `SeriesPicker` (read-only, cross-segmentation) and the optical-flow
   `FlowModelVault` (the trained-model list). Owns everything they had in common: the container +
-  top-right placement, the draggable header (icon · title · count · collapse), the optional
+  top-right placement, the draggable header (icon · title · count · collapse), the sticky fold bar
+  over the list (`listLabel` / `listKey`, so every host folds its list the same way), the optional
   global/local scope footer, and the optional shared `PlotOptions` styling block. The differing bit —
   the LIST — is the default slot; a host with its own extra controls (the gating manager's gate/viewer
   options) uses the `#options` slot.
@@ -32,6 +33,7 @@ import { profileStorage } from '../../utils/profileStorage'
 import { useFloatingPanel } from '../../composables/useFloatingPanel'
 import { useResizeHandles } from '../../composables/useResizeHandles'
 import PlotOptions from './PlotOptions.vue'
+import CollapsibleSection from '../CollapsibleSection.vue'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import type { VisProps } from '../../plots/plot'
 import { emptyReadout, type PlotReadout } from '../../plots/plotReadout'
@@ -77,9 +79,14 @@ const props = withDefaults(defineProps<{
   // `reloadToken` so every panel that watches it refetches. Ungated by `autoRefreshOnTask`: the user
   // asked for it explicitly. Complements, does NOT replace, `useDataRefresh` (auto on task done).
   reloadable?: boolean | null
+  // The LIST folds away under its own sticky bar (open by default, remembered per profile under
+  // `listKey`), so a long list can be put away to reach the options below it — every host, one bar.
+  listLabel?: string               // the bar's label; defaults to `title`
+  listKey?: string                 // profileStorage key for the fold state
 }>(), { title: 'Populations', icon: 'pi-sitemap', count: undefined, width: 300, scope: undefined,
         vis: undefined, optionsSections: undefined, readout: emptyReadout, docked: false,
-        manualApply: null, hasStaged: false, stagedChangeCount: 0, reloadable: null })
+        manualApply: null, hasStaged: false, stagedChangeCount: 0, reloadable: null,
+        listLabel: undefined, listKey: undefined })
 const emit = defineEmits<{
   'update:scope': ['global' | 'local']
   'update:vis': [patch: Partial<VisProps>]
@@ -168,7 +175,13 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
               @click="emit('discard:staged')"><i class="pi pi-times" /></button>
     </div>
 
-    <div v-show="!collapsed" class="csp-body"><slot /></div>
+    <!-- the list folds under a bar pinned to the top of the scrolling body (CollapsibleSection `sticky`) -->
+    <div v-show="!collapsed" class="csp-body">
+      <CollapsibleSection class="csp-list" :label="listLabel ?? title" max-height="none" sticky
+                          :storage-key="listKey ?? `canvasSidePanel.list.${title}`">
+        <slot />
+      </CollapsibleSection>
+    </div>
 
     <!-- host-specific extra controls (e.g. the gating manager's gate / viewer options) -->
     <div v-show="!collapsed"><slot name="options" /></div>
@@ -259,6 +272,8 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
 .csp-count { color: var(--cc-text-dim); margin-left: auto; }
 /* the one flexible row: takes the leftover height and scrolls (min-height:0 or flex won't shrink it) */
 .csp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* the header's border-bottom already separates it; the section's own border-top would double it */
+.csp-body > .csp-list { border-top: 0; }
 /* the collapse button is `cc-btn cc-btn-bare cc-btn-icon` and nothing more — its old `.pm-icon:hover`
    rule was byte-identical to `.cc-btn-bare:hover`, so it went rather than got renamed. */
 .csp-opts { border-top: 1px solid var(--cc-border); flex-shrink: 0; }
