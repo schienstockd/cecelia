@@ -797,7 +797,9 @@ def get_analysis_lineage(project_uid: str, image_uid: str = "", set_uid: str = "
           Runs that were skipped (never dispatched) are not listed. This IS the "denoised → segmented →
           tracked → clustered" story, in order.
         - `segmentations`: the label-set value_names; `tracked`: those with a per-track table.
-        - `clusterRuns`: `[{suffix, valueNames}]` — each clustering run and the label sets it clustered.
+        - `clusterRuns`: `[{suffix, granularity, valueNames}]` — each clustering run and the label sets it
+          clustered together; a suffix shared by separate runs (cell vs track, or segmentations clustered
+          separately) is listed once per run.
         - `gatedPops`: `[{valueName, popType, n, pops}]` — gate-defined populations (names/counts only).
         - `stale`: outputs whose producing run read an input a LATER run replaced (a re-smooth under a
           segmentation, a re-segmentation under its tracking) — `{name, ns?, into?, run, because,
@@ -935,19 +937,22 @@ def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = ""
 
     Per image, `clusters` is a list, one entry per (segmentation × run):
       `{valueName, suffix, granularity: cell|track, nClusters, n, largestFrac, sizes: [{value, n,
-      fraction}]}`, and a top-level `featuresByRun: {suffix => features}`.
-      - `suffix` is the run id (e.g. "movement"/"test"); `granularity` "cell" = clustPops, "track" =
-        clustTracks. The measure list a run clustered on is in `featuresByRun[suffix]` (same for every
-        image, so it's given once — not repeated per entry).
-      - ONE `suffix` on SEVERAL `valueName`s is ONE JOINT run over those segmentations, not a run each:
-        clustering pools the selected populations, so cluster 3 means the same thing on each of them and
-        any named cluster populations are shared across them all (get_populations lists those names
-        under EVERY member segmentation). Read the sizes per valueName, but the run once.
+      fraction}], run?}`, and a top-level `featuresByRun: {run => features}`.
+      - `suffix` names the run (e.g. "movement"/"test"); `granularity` "cell" = clustPops, "track" =
+        clustTracks. The measure list a run clustered on is in `featuresByRun[run]`, given once — not
+        repeated per entry. The run key is the bare `suffix` unless two runs share it (segmentations
+        clustered SEPARATELY under one name, or a cell + a track run): then each is
+        `suffix@granularity:segmentations@images` and the entry carries it as `run`.
+      - ONE run on SEVERAL `valueName`s is ONE JOINT run over those segmentations: clustering pools the
+        selected populations, so cluster 3 means the same thing on each of them and any named cluster
+        populations are shared across them all (get_populations lists those names under EVERY member
+        segmentation). Read the sizes per valueName, but the run once. Different `run` keys on one
+        suffix are unrelated clusterings — cluster 3 of one is not cluster 3 of the other.
       - `largestFrac` near 1.0 (one cluster swallowing most points) or a very low `nClusters` vs peers
         means a near-uninformative / collapsed clustering for that image — worth flagging.
 
     WHAT DEFINES EACH CLUSTER — top-level `profiles`, one per RUN (pooled over every image + segmentation
-    it ran on, even when you scoped to one image): `{suffix, granularity, imageUids, valueNames, clusters,
+    it ran on, even when you scoped to one image): `{run, suffix, granularity, imageUids, valueNames, clusters,
     n, features: [{feature, z}], missingFeatures}` — the numbers the cluster heatmap shows. `z[i]` is
     cluster `clusters[i]`'s mean of that feature, z-scored ACROSS the run's clusters (row mean 0, sd 1;
     null = undefined), so it is relative: +1.5 = "highest of these clusters", not "fast" in µm/s. Read a
@@ -958,7 +963,7 @@ def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = ""
     features; a NAME ("scanning", "arrested") is the user's call — propose, never assert. With few
     clusters the z-scores are coarse (3 clusters ⇒ values near ±1).
 
-    REFINE RUNS — top-level `runs: {suffix => {params, refines?: {pop, run}, stale?}}` (cell runs).
+    REFINE RUNS — top-level `runs: {run => {params, refines?: {pop, run}, stale?}}` (cell runs).
     `params.resolution` is the Leiden resolution the run used (absent on runs recorded before it was).
     A run with `refines` clustered ONLY the cells of cluster population `pop` of run `run` — usually at a
     higher resolution, to split a mixed population ("gating with clustering"); its z-scores are across

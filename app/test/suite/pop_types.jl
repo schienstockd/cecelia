@@ -164,7 +164,8 @@ end
     lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
     for vn in ("B", "T")
         Cecelia._write_clust_features!(joinpath(lpdir, "$(vn).h5ad"), "immune",
-                                       ["spatial.comp.x.immune"], ["u1"]; family = "regions")
+                                       ["spatial.comp.x.immune"], ["u1"]; family = "regions",
+                                       at = "2026-01-01T00:00:00")   # ONE joint run: one stamp
     end
     m = PopulationTree(pop_type="region", value_name="B")
     add_pop!(m, "Population 1"; filter_measure="regions.immune", filter_fun="in", filter_values=[1])
@@ -200,7 +201,8 @@ end
             lab = (label_props(p) |> v -> select_cols(v, String[]) |> as_df).label
             label_props(p) |> v -> add_obs(v, DataFrame("label" => lab,
                 "regions.immune" => [Float64(l % 2) for l in lab])) |> save!
-            Cecelia._write_clust_features!(p, "immune", ["spatial.comp.x.immune"], ["u1"]; family = "regions")
+            Cecelia._write_clust_features!(p, "immune", ["spatial.comp.x.immune"], ["u1"]; family = "regions",
+                                           at = "2026-01-01T00:00:00")   # ONE joint run: one stamp
         end
         m = PopulationTree(pop_type="region", value_name="B")
         add_pop!(m, "R"; filter_measure="regions.immune", filter_fun="in", filter_values=[0, 1])

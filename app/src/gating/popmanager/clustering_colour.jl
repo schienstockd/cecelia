@@ -307,6 +307,36 @@ function co_clustered_value_names(img::CciaImage, suffix::AbstractString;
     isempty(out) ? String[resolve_value_name(img)] : out
 end
 
+"""
+    cluster_run_tables(imgs, suffix, anchor_img, anchor_vn; granularity=:cell, family="clusters")
+        -> Vector{Tuple{Int,String}}
+
+The tables (index into `imgs`, segmentation) that carry the SAME run `suffix` as the anchor's table —
+not just one of that name: on another image `same_cluster_run`; on the anchor's own image (where
+`partOf` has no say) the same `at` when both are stamped. A run is the set of tables it wrote: two
+segmentations clustered SEPARATELY under one suffix, or a member image re-clustered alone since, carry
+the suffix but other cluster ids. An anchor whose table records no run (pre-sidecar) gets its
+segmentation on every image.
+"""
+function cluster_run_tables(imgs::AbstractVector, suffix::AbstractString, anchor_img::CciaImage,
+                            anchor_vn::AbstractString; granularity::Symbol=:cell,
+                            family::AbstractString="clusters")::Vector{Tuple{Int,String}}
+    path(im, v) = granularity === :track ? img_track_props_path(im, v) : img_label_props_path(im, v)
+    ap = path(anchor_img, String(anchor_vn))
+    # a pre-sidecar run records nothing to tell runs apart: its segmentation on every image, as before
+    String(suffix) in _clustfeatures_suffixes(ap; family=family) ||
+        return [(i, String(anchor_vn)) for i in eachindex(imgs)]
+    at = cluster_run_at(ap, suffix; family=family)
+    function same(im, p)
+        im.uid == anchor_img.uid || return same_cluster_run(ap, anchor_img.uid, p, im.uid, suffix; family=family)
+        String(suffix) in _clustfeatures_suffixes(p; family=family) || return false
+        b = cluster_run_at(p, suffix; family=family)
+        at === nothing || b === nothing || at == b
+    end
+    [(i, String(v)) for (i, im) in enumerate(imgs) for v in versioned_keys(im.label_props)
+     if same(im, path(im, String(v)))]
+end
+
 # The cluster-style pop types: each is a filter on a per-run `{prefix}{suffix}` obs column written by a
 # clustering-family task, with the whole co-clustered-sibling auto-share machinery below applying
 # uniformly. `clust`/`trackclust` filter `clusters.{suffix}` (clustPops/clustTracks); `region` filters
@@ -620,17 +650,19 @@ function _expand_cluster_pops(img::CciaImage, pops, pop_type::PopTypeArg, defaul
         is_root(p) && (push!(out, p); continue)                                # root has no cluster expansion
         # find the run this pop belongs to: a value_name whose OWN sidecar defines it as a cluster filter
         prefix = _cluster_measure_prefix(pop_type)
-        suffix = nothing
+        suffix = nothing; home = ""
         for vn in vns
             m = load_pop_tree(img._dir, String(vn); pop_type=pop_type)
             has_pop(m, p) || continue
             fm = m.pops[p].filter_measure
             (fm !== nothing && startswith(String(fm), prefix)) || continue
-            suffix = String(fm)[ncodeunits(prefix)+1:end]; break
+            suffix = String(fm)[ncodeunits(prefix)+1:end]; home = String(vn); break
         end
         suffix === nothing && (push!(out, p); continue)                        # unknown → leave to default_vn
-        for vn in co_clustered_value_names(img, suffix; granularity=granularity,
-                                           family=_cluster_measure_family(pop_type))
+        # the segmentations of the defining one's RUN — one clustered separately under the same suffix
+        # has its own cluster ids, so its `/A` is another cluster (`cluster_run_tables`)
+        for (_, vn) in cluster_run_tables([img], suffix, img, home; granularity=granularity,
+                                          family=_cluster_measure_family(pop_type))
             push!(out, "$(vn)$(p)")                                            # "/A" → "B/A", "T/A", …
         end
     end
