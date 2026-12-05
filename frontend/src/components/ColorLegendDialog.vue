@@ -12,21 +12,14 @@
 */
 import { computed, ref } from 'vue'
 import BaseModal from './BaseModal.vue'
-import { COLOR_LEGEND } from '../lib/colorLegend'
+import { COLOR_LEGEND, filterColorLegend } from '../lib/colorLegend'
 import { closeColorLegend } from '../lib/colorLegendOpen'
 
 const query = ref('')
 
-// Filter on the meaning as well as the token id: someone looking for "warning" does not know the
+// Filter on the meaning as well as the token id (every word, `filterColorLegend`): someone looking for "warning" does not know the
 // token is `--cc-sev-warn`, which is the whole reason they opened this.
-const families = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  if (!q) return COLOR_LEGEND
-  return COLOR_LEGEND
-    .map(f => ({ ...f, entries: f.entries.filter(e =>
-      e.token.toLowerCase().includes(q) || e.means.toLowerCase().includes(q)) }))
-    .filter(f => f.entries.length)
-})
+const families = computed(() => filterColorLegend(query.value))
 
 const total = computed(() => COLOR_LEGEND.reduce((n, f) => n + f.entries.length, 0))
 const shown = computed(() => families.value.reduce((n, f) => n + f.entries.length, 0))

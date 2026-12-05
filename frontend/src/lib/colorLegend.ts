@@ -24,6 +24,7 @@
 //     `lib/severity.ts`.
 
 import palettesJson from '../plots/palettes.json'
+import { matchesQuery } from '../utils/textQuery'
 
 export type ColorSwatch =
   | { kind: 'var';      cssVar: string }              // `var(--cc-...)`, resolved by the browser at render
@@ -281,6 +282,16 @@ export const COLOR_LEGEND: ColorFamily[] = [
     ],
   },
 ]
+
+/** The families the glossary dialog shows for `query`: an entry stays when every word of the query is
+ *  in its token or its meaning (`textQuery.matchesQuery`, the one list-search rule); a family with no
+ *  entry left is dropped. A blank query returns the whole legend. */
+export function filterColorLegend(query: string): ColorFamily[] {
+  if (!query.trim()) return COLOR_LEGEND
+  return COLOR_LEGEND
+    .map(f => ({ ...f, entries: f.entries.filter(e => matchesQuery([e.token, e.means], query)) }))
+    .filter(f => f.entries.length)
+}
 
 /** Every token this glossary explains. */
 export function legendTokens(): Set<string> {
