@@ -1336,6 +1336,27 @@ class OwnerAnswerTest(unittest.TestCase):
         self.assertEqual([(i["kind"], i["ref"]) for i in review.pending(queued, rows, older=[older])], [("work", "B2")])
         self.assertEqual(len(review.pending(queued, rows)), 2)
 
+    def test_a_late_answer_to_a_bug_the_newer_pass_merged_reaches_its_lead(self):
+        spec = importlib.util.spec_from_file_location("review", _REPO / "scripts" / "judge" / "review.py")
+        review = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(review)
+        older = {"date": "2026-09-28", "run": {"ts": "2026-09-28T02:00:00Z"},
+                 "bugs": [{"id": "B4", "key": "K1", "status": "open"}, {"id": "B5", "key": "K2", "status": "open"}]}
+        # the 10-05 pass folded K2 into K1's lead: K2 is only in `sources` now
+        prev = {"date": "2026-10-05", "run": {"ts": "2026-10-05T02:00:00Z"},
+                "bugs": [{"id": "B1", "key": "K1", "sources": ["K1", "K2"], "status": "open"}],
+                "queue": [{"kind": "bug", "ref": "B1"}]}
+        rows = [{"record": "2026-09-28", "event": "bug_status", "ref": "B5", "value": "open",
+                 "note": "keep it, it bites", "ts": "2026-10-05T03:00:00Z"}]
+        b = review.apply_reviews(prev, rows, older=[older])["bugs"][0]
+        self.assertEqual((b.get("owner_decision"), b.get("owner_answer")), ("open", "keep it, it bites"))
+        self.assertEqual(review.pending(prev, rows, older=[older]), [])   # not asked again
+        # and the other way round: an answer to an older merged lead reaches a member that stands alone now
+        merged_older = {**older, "bugs": [{"id": "B4", "key": "K1", "sources": ["K1", "K2"], "status": "open"}]}
+        split = {**prev, "bugs": [{"id": "B2", "key": "K2", "status": "open"}], "queue": []}
+        won = [{"record": "2026-09-28", "event": "bug_status", "ref": "B4", "value": "wont_fix", "ts": "2026-10-05T03:00:00Z"}]
+        self.assertEqual(review.apply_reviews(split, won, older=[merged_older])["bugs"][0]["status"], "wont_fix")
+
 
 
 class MainLimitTest(unittest.TestCase):
