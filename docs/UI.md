@@ -169,7 +169,8 @@ Four rules, all of them load-bearing:
    actually in front of you started blank on every page load while the pop-out showed history.
 
 Filtering, grouping, gap detection and the copy format are pure functions in `utils/logFilter.ts`
-(unit-tested) — the SFC only renders.
+(unit-tested) — the SFC only renders. The search box uses the one list-search rule
+(`utils/textQuery.ts`: every word must appear, in any order) over message, source and the stacktrace.
 
 ## Settings — who sees which section
 

@@ -10,6 +10,7 @@ import { ref, computed, onMounted } from 'vue'
 import BaseModal from './BaseModal.vue'
 import { useCopyFlash } from '../composables/useCopyFlash'
 import { getJson } from '../utils/api'
+import { matchesQuery } from '../utils/textQuery'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
@@ -36,7 +37,8 @@ async function load() {
 }
 onMounted(load)
 
-const match = (name: string) => name.toLowerCase().includes(q.value.trim().toLowerCase())
+// the one list-search rule (`utils/textQuery.ts`)
+const match = (name: string) => matchesQuery([name], q.value)
 const py = computed(() => (data.value?.python ?? []).filter(p => match(p.name)))
 const jl = computed(() => (data.value?.julia  ?? []).filter(p => match(p.name)))
 
