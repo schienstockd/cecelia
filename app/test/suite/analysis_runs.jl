@@ -63,8 +63,9 @@ end
 
         labs = (label_props(props) |> select_cols(["label"]) |> as_df).label
         n = length(labs)
-        cols = ["clusters.alpha", "regions.alpha", "spatial.comp.B_qc.alpha",
+        cols = ["clusters.alpha", "clusters.beta", "regions.alpha", "spatial.comp.B_qc.alpha",
                 "live.cell.hmm.state.movement", "live.cell.hmm.transitions.movement",
+                "live.cell.hmm.state.other",   # a second HMM run on B, so the legacy QC outlives the first delete
                 "flow.cell.contact#flow.T", "flow.cell.min_distance#flow.T", "flow.cell.contact_id#flow.T",
                 "flow.cell.approach#flow.T",   # derived by trackMeasures — must go with its run
                 "flow.cell.is.aggregate", "flow.cell.aggregate.id",
@@ -88,8 +89,12 @@ end
         Cecelia.put_props_sidecar_entry!(Cecelia.hmm_fit_path(props), "movement", Dict("numStates" => 3))
         Cecelia.put_props_sidecar_entry!(Cecelia.hmm_fit_path(props), "other", Dict("numStates" => 4))
         qcf = Cecelia.qc_path(img, "clustPops.cluster", "B.alpha"); mkpath(dirname(qcf)); write(qcf, "{}")
+        lcqc = Cecelia.qc_path(img, "clustPops.cluster", "B"); write(lcqc, "{}")   # banked before per-run keys
         hqc = Cecelia.qc_path(img, "behaviour.hmm_states", "B.movement"); mkpath(dirname(hqc)); write(hqc, "{}")
         tqc = Cecelia.qc_path(img, "behaviour.hmm_transitions", "B.movement"); mkpath(dirname(tqc)); write(tqc, "{}")
+        # HMM QC banked before it was keyed per run: under the bare value name
+        lhqc = Cecelia.qc_path(img, "behaviour.hmm_states", "B"); write(lhqc, "{}")
+        ltqc = Cecelia.qc_path(img, "behaviour.hmm_transitions", "B"); write(ltqc, "{}")
         mkpath(Cecelia.img_spatial_graph_dir(img)); write(Cecelia.img_spatial_graph_path(img, "g1"), "x")
         mkpath(Cecelia.img_stats_dir(img));         write(Cecelia.img_stats_path(img, "s1"), "{}")
 
@@ -101,7 +106,7 @@ end
         @test has("aggregates", "flow#single", "B") && has("aggregates", "flow#clumps", "B")
         @test has("graphs", "g1") && has("stats", "s1")
         @test has("tracks", "", "B")                         # legacy, unattributed tracks
-        @test only(filter(r -> r.kind == "clusters", runs)).value_names == ["B"]
+        @test all(r -> r.value_names == ["B"], filter(r -> r.kind == "clusters", runs))
 
         obs() = col_names(label_props(props); data_type = :obs)
 
@@ -111,6 +116,9 @@ end
         sc = JSON3.read(read(replace(props, r"\.h5ad$" => ".clustfeatures.json"), String))
         @test !haskey(sc, Symbol("clusters.alpha")) && haskey(sc, Symbol("regions.alpha"))
         @test !isfile(qcf)
+        @test isfile(lcqc)                                  # legacy QC may describe the surviving run
+        @test delete_analysis_run!(init_object(proj.uid, img.uid), "clusters", "beta")
+        @test !isfile(lcqc)                                 # the last cell-cluster run on B takes it
 
         # regions: its composition columns go with it, and the last sidecar key takes the file
         @test delete_analysis_run!(init_object(proj.uid, img.uid), "regions", "alpha")
@@ -118,10 +126,14 @@ end
         @test !isfile(replace(props, r"\.h5ad$" => ".clustfeatures.json"))
 
         @test delete_analysis_run!(img, "hmm", "movement")
-        @test !any(c -> startswith(c, "live.cell.hmm."), obs())
+        @test !any(c -> startswith(c, "live.cell.hmm.") && !endswith(c, ".other"), obs())
         @test !isfile(hqc) && !isfile(tqc)                  # the run's QC goes with its columns
+        @test isfile(lhqc) && isfile(ltqc)                  # legacy QC may describe the surviving run
         @test Cecelia.hmm_fit_entry(props, "movement") === nothing
         @test Cecelia.hmm_fit_entry(props, "other")["numStates"] == 4
+        @test delete_analysis_run!(img, "hmm", "other")
+        @test !any(c -> startswith(c, "live.cell.hmm."), obs())
+        @test !isfile(lhqc) && !isfile(ltqc)                # the last HMM run on B takes the legacy QC
         @test delete_analysis_run!(img, "contacts", "flow#flow.T", "B")
         @test !any(c -> occursin("#flow.T", c), obs())
         @test !("flow.track.approachIndex#flow.T" in col_names(label_props(tprops); data_type = :obs))
