@@ -400,7 +400,9 @@ Advisory, like all QC — but this is the one import finding a user can only act
 experiment: clipped values are gone, so no correction, threshold or rescale recovers them. Hence the
 imperative long text points at the acquisition, not at a parameter — except at an 8-bit file's own
 ceiling with no 8-bit detector on record (`_clipped_at_export_ceiling`), where it points at the
-original file: an export rescaled to 8 bits clips there whatever the detector did.
+original file: an export rescaled to 8 bits clips there whatever the detector did; and at `info`
+(`import.channel_saturated_trace`), where a few hundred clipped voxels are an observation, not a
+reason to change the acquisition.
 
 Detection lives in `intensity_utils.is_saturated` and is structural (a pile-up in the brightest
 occupied bin), so it holds for a 12-bit sensor stored in 16-bit words — where the obvious
@@ -420,7 +422,8 @@ function saturation_qc_findings(meta::AbstractDict)
         i = _cal_int(get(ch, "index", nothing), 0)
         export_ceiling = _clipped_at_export_ceiling(meta, ch, i)
         push!(fs, qc_finding(level, "import.channel_saturated"; channel = i,
-            key = export_ceiling ? "import.channel_saturated_export" : "import.channel_saturated",
+            key = export_ceiling ? "import.channel_saturated_export" :
+                  level == "info" ? "import.channel_saturated_trace" : "import.channel_saturated",
             # the COUNT plus the SIGNAL-relative percentage. Not the all-voxel fraction: measured on a
             # real session that is ~1e-6, which rounds to "0.0001%" and says more about how much blank
             # frame there is than about the clipping.
