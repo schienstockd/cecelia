@@ -22,15 +22,31 @@
 //
 // A caller that needs to draw for another reason (new data, a mode switch) calls `redraw()`, which
 // ignores the size guard.
+//
+// A view that draws a BIG chart itself (Observable Plot, thousands of SVG elements) passes
+// `{ slowPaint: true }`: its resize / mode / theme redraws have no request behind them, so no loading
+// flag can show a wheel, and the synchronous build freezes the page — the control reads as "did
+// nothing". With the option the draw goes through `utils/slowPaint.ts` (the same rule `PlotChart`
+// uses) and `redrawing` goes true before a draw known to be slow; the view shows `PlotSpinner` and
+// dims the stale chart on it. Opt-in, not default: a canvas painter (the viewer) must never wait two
+// frames to draw.
 
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { rafCoalesce } from '../utils/rafCoalesce'
+import { slowPaint } from '../utils/slowPaint'
 
 export interface PlotResize {
   /** Draw now, ignoring the size guard — for a data or option change. */
   redraw(): void
   /** Request a draw on the next frame, but only if the box actually changed. */
   schedule(): void
+  /** True while a draw known to be slow is about to run or running — `{ slowPaint: true }` only. */
+  redrawing: Readonly<Ref<boolean>>
+}
+
+export interface PlotResizeOptions {
+  /** Announce a redraw that the previous one says will be slow (`utils/slowPaint.ts`). */
+  slowPaint?: boolean
 }
 
 /**
@@ -39,10 +55,13 @@ export interface PlotResize {
  */
 export function usePlotResize(
   host: Readonly<Ref<HTMLElement | null>>, render: () => void | Promise<void>,
+  opts: PlotResizeOptions = {},
 ): PlotResize {
   let ro: ResizeObserver | null = null
   let lastW = -1
   let lastH = -1
+  const redrawing = ref(false)
+  const painter = opts.slowPaint ? slowPaint(render, b => { redrawing.value = b }) : null
 
   const draw = async (force: boolean) => {
     const el = host.value
@@ -52,7 +71,7 @@ export function usePlotResize(
     // the guard: an unchanged box means this render was triggered BY the previous render
     if (!force && w === lastW && h === lastH) return
     lastW = w; lastH = h
-    await render()
+    await (painter ? painter.run() : render())
   }
 
   const frame = rafCoalesce<boolean>(force => { void draw(force) })
@@ -69,6 +88,7 @@ export function usePlotResize(
     // a data change must draw even though the box is identical, so it resets the remembered size
     redraw() { lastW = -1; lastH = -1; frame.schedule(true) },
     schedule() { frame.schedule(false) },
+    redrawing,
   }
 }
 
