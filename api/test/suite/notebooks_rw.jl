@@ -36,6 +36,13 @@
         @test _post(api_notebooks_create, Dict("projectUid"=>uid, "name"=>"nb1", "description"=>"first"))[1] == 200
         @test _post(api_notebooks_create, Dict("projectUid"=>uid, "name"=>"nb1"))[1] == 409
         @test _post(api_notebooks_create, Dict("projectUid"=>uid, "name"=>"../x"))[1] == 400
+        # a projectUid naming an existing directory outside projects_dir() writes nothing there
+        outside = mktempdir()
+        @test _post(api_notebooks_create, Dict("projectUid"=>outside, "name"=>"evil"))[1] == 400
+        @test _post(api_notebooks_write, Dict("projectUid"=>outside, "name"=>"evil", "cells"=>["1"]))[1] == 400
+        @test _post(api_notebooks_create, Dict("projectUid"=>joinpath("..", basename(outside)), "name"=>"evil"))[1] == 400
+        @test !ispath(joinpath(outside, "notebooks"))
+        rm(outside; recursive = true, force = true)
         nb = find("nb1.jl")
         @test nb !== nothing && nb.version == 0 && nb.description == "first"   # fresh → v0
 

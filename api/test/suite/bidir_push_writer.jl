@@ -178,6 +178,12 @@ end
         @test st400 == 400
         st404, _ = api_push_target_clear(Vector{UInt8}(JSON3.write(Dict("projectUid" => "does-not-exist"))))
         @test st404 == 404
+        # a projectUid naming a directory outside projects_dir() is refused, and its file kept
+        outside = mktempdir(); mkpath(joinpath(outside, "settings"))
+        write(joinpath(outside, "settings", "push_target.json"), "{}")
+        @test api_push_target_clear(Vector{UInt8}(JSON3.write(Dict("projectUid" => outside))))[1] == 400
+        @test isfile(joinpath(outside, "settings", "push_target.json"))
+        rm(outside; recursive = true, force = true)
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         rm(tmp; recursive = true, force = true)
