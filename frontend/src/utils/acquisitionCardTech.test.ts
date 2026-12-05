@@ -111,6 +111,15 @@ describe('the target table follows the image', () => {
     expect(c.targetCols).toEqual({ depth: true, time: false })
     expect(c.targets[0].zeros.text).toBe('4 % · no photon')
   })
+  it('a mixed camera + scanning .czi decides the photon reading per channel, as the data-path panel does', () => {
+    const ch = (order: number, mode: string) => ({ order, name: `C${order}`, dyePreset: null, laser: null, detector: null, hv: null, gain: null, offset: null, acquisitionMode: mode })
+    const two = { channels: [0, 1].map(index => ({ ...facts.channels[0], index, name: `C${index + 1}` })) }
+    const zeros = (technology: string | null) => card({ technology, camera: { model: 'Axiocam' },
+      channels: [ch(1, 'WideField'), ch(2, 'LaserScanningConfocalMicroscopy')] }, { cleanupFacts: two }).targets.map(t => t.zeros.text)
+    expect(zeros('confocal')).toEqual(['4 %', '4 % · no photon'])
+    expect(zeros(null)).toEqual(['4 %', '4 % · no photon'])
+    expect(zeros('widefield')).toEqual(['4 %', '4 % · no photon'])
+  })
   it('no measurements at all is said, not left as an empty table', () => {
     expect(card(FIX.lsm980_airyscan).targetsMissing).toBe(true)
   })
