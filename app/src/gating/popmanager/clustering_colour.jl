@@ -172,12 +172,19 @@ picked them on. The task took the first segment of its pooled cells — the firs
 cells in the clustered populations, under ITS segmentation — not `partOf[1]` (the set's first image,
 which may have had none). That segment is the first `(uid in partOf, value_name)` whose own sidecar of
 the same kind as `props_path` (cell or `__tracks` table) records this run — same `partOf`, same features
-and, when stamped, the same `at`. Two unstamped runs with identical features stay indistinguishable. The
-sidecar does not record the task's pooled segment order, so these cases stay undecidable: a reference
-whose entry was pruned since (`prune_stale_clustfeatures!`), overwritten by a later run under the same
-suffix, or whose image is gone (the next match is used, often the reader itself), and a reference image
-that took part with two segmentations (`versioned_keys` order). Falls
-back to `partOf[1]` under `r.value_name` when no image of the run can be read.
+and, when stamped, the same `at`. Two unstamped runs with identical features stay indistinguishable.
+
+The sidecar does not record the task's pooled segment order, so the first match is not provably the
+reference: an EARLIER `partOf` image without a matching entry may have been it (an entry pruned since by
+`prune_stale_clustfeatures!`, overwritten by a later run under the same suffix, or never written because
+a legacy clustTracks dropped all its tracks under `minTracklength`) — or it had no cells, which the
+sidecar can't tell apart. Likewise a matching image with several matching segmentations (`versioned_keys`
+is Dict order), or another segmentation of that image whose own entry no longer matches. So the names of
+every such candidate segment — each segmentation of each earlier image and of the first matching image
+— must agree; when they don't, `nothing` (the features
+stay raw, `mean_intensity_N`) with a warning, rather than naming them after a guessed marker. An image
+that can't be read has no names to disagree with. Falls back to `partOf[1]` under `r.value_name` when no
+image of the run matches.
 """
 function run_reference_names(r::RunChannelNames, part::AbstractVector, props_path::AbstractString,
                              suffix::AbstractString; family::AbstractString = "clusters")
@@ -193,15 +200,25 @@ function run_reference_names(r::RunChannelNames, part::AbstractVector, props_pat
             _clustfeatures_features(p, suffix; family = family) == own_feats &&
             (own_at === nothing || cluster_run_at(p, suffix; family = family) == own_at)
     end
+    names_of(im, v) = _nonempty_names(channel_names(im; value_name = v))
+    earlier = Any[]                         # names of the segments of earlier, unmatched partOf images
     for uid in part
         im = _run_image(r, uid)
         im === nothing && continue
-        for vn in versioned_keys(im.label_props)
-            v = String(vn)
-            p = track ? img_track_props_path(im, v) : img_label_props_path(im, v)
-            same_run(p) || continue
-            return _nonempty_names(channel_names(im; value_name = v))
+        vns = String.(collect(versioned_keys(im.label_props)))
+        hits = filter(v -> same_run(track ? img_track_props_path(im, v) : img_label_props_path(im, v)), vns)
+        if isempty(hits)
+            append!(earlier, (names_of(im, v) for v in vns))
+            continue
         end
+        ref = names_of(im, first(hits))
+        ref === nothing && return nothing
+        # every segmentation of this image too: one whose entry no longer matches may have been it
+        cands = filter(!isnothing, vcat(Any[names_of(im, v) for v in vns], earlier))
+        all(==(ref), cands) && return ref
+        @warn "Cluster run '$(suffix)' ($(basename(props_path))): the segments it may have picked its " *
+              "features on order their channels differently — showing the features as raw columns"
+        return nothing
     end
     r(first(part))
 end
