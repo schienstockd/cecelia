@@ -17,6 +17,8 @@
 #      columns back — filtered to columns NOT present in the fresh h5ad, so measureLabels' own
 #      morphology always wins (no stale `mean_intensity_*` overrides a fresh one).
 #
+# SAME RUN ONLY: restore refuses a snapshot another run left behind (`_carryover_from_this_run`).
+#
 # WHAT MERGES INHERIT. Nothing special here — `LabelPropsView.add_obs` aligns by label, so a merged
 # cell (the surviving `into` id) receives its OWN pre-op obs. Sacrificed ids are gone from the fresh
 # h5ad and silently skipped. That matches the pixel semantics of `label.merge` (`src → into`, `into`
@@ -67,6 +69,16 @@ _carryover_snapshot_path(task_dir::AbstractString) =
 _carryover_result_path(task_dir::AbstractString, phase::AbstractString) =
     joinpath(task_run_dir(task_dir), "correct_carryover_$(phase)_result.json")
 
+# The counts a phase's Python wrote to its result blob, 0 for any missing; an unreadable blob is a warning.
+function _carryover_counts(result_file::AbstractString, keys, on_log::Function)
+    r = try
+        isfile(result_file) ? JSON3.read(read(result_file, String), Dict{String,Any}) : Dict{String,Any}()
+    catch e
+        on_log("[WARN] could not read result blob $result_file: $e"); Dict{String,Any}()
+    end
+    Tuple(Int(get(r, k, 0)) for k in keys)
+end
+
 # ── snapshot ───────────────────────────────────────────────────────────────────
 # QC-EXEMPT: composite plumbing, no output to score (segment.correct + measureLabels bank the QC).
 
@@ -104,20 +116,10 @@ function _run_task(task::SegmentCorrectCarryOverSnapshot, img::CciaImage, params
         task_run_dir(task_dir);
         on_log = on_log, on_progress = on_progress, on_process = on_process)
     ok || return nothing
-    _carryover_save_sidecars!(task_dir, labelprops)
+    _carryover_save_sidecars!(task_dir, labelprops, _carryover_run_id(params))
     on_progress(2, 2)
 
-    n_rows, n_cols, n_cat = 0, 0, 0
-    try
-        if isfile(result_file)
-            r = JSON3.read(read(result_file, String), Dict{String,Any})
-            n_rows = Int(get(r, "nRowsSnapshotted", 0))
-            n_cols = Int(get(r, "nNumericCols", 0))
-            n_cat  = Int(get(r, "nCategoricalCols", 0))
-        end
-    catch e
-        on_log("[WARN] could not read snapshot result blob: $e")
-    end
+    n_rows, n_cols, n_cat = _carryover_counts(result_file, ("nRowsSnapshotted", "nNumericCols", "nCategoricalCols"), on_log)
 
     on_log("[INFO] Snapshotted $(n_rows) row(s), $(n_cols + n_cat) column(s) " *
            "($(n_cols) numeric + $(n_cat) categorical).")
@@ -146,6 +148,11 @@ function _run_task(task::SegmentCorrectCarryOverRestore, img::CciaImage, params:
         return Dict{String,Any}("valueName" => p.valueName, "nRowsCarried" => 0, "nColsCarried" => 0)
     end
 
+    if !_carryover_from_this_run(task_dir, params)
+        on_log("[WARN] Snapshot at $snap_path is not from this 'Correct labels + measures' run — not restoring it.")
+        return Dict{String,Any}("valueName" => p.valueName, "nRowsCarried" => 0, "nColsCarried" => 0)
+    end
+
     labelprops = _labelprops_path(task_dir, p.valueName)
     if !isfile(labelprops)
         on_log("[WARN] Snapshot exists but labelProps h5ad missing at $labelprops — nothing to restore into.")
@@ -167,17 +174,7 @@ function _run_task(task::SegmentCorrectCarryOverRestore, img::CciaImage, params:
     _carryover_restore_sidecars!(task_dir, labelprops; on_log = on_log)
     on_progress(2, 2)
 
-    n_rows, n_cols_carried, n_cols_skipped = 0, 0, 0
-    try
-        if isfile(result_file)
-            r = JSON3.read(read(result_file, String), Dict{String,Any})
-            n_rows         = Int(get(r, "nRowsCarried",   0))
-            n_cols_carried = Int(get(r, "nColsCarried",   0))
-            n_cols_skipped = Int(get(r, "nColsSkipped",   0))
-        end
-    catch e
-        on_log("[WARN] could not read restore result blob: $e")
-    end
+    n_rows, n_cols_carried, n_cols_skipped = _carryover_counts(result_file, ("nRowsCarried", "nColsCarried", "nColsSkipped"), on_log)
 
     if n_cols_carried == 0
         on_log("[INFO] Nothing to carry (snapshot had no non-measurement obs, or every column " *
