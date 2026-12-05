@@ -58,6 +58,8 @@ const EXEMPT: Record<string, string> = {
   'tasks/paramAdvisors.ts':
     'form-time advisors — fetch image/VN metadata to render an inline "before you run" line, and reload themselves via `reloadOn(ctx)` when the form context changes; not driven by task completion',
   'modules/ChainModule.vue': 'whiteboard wiring, not a plot surface',
+  'utils/hmmFrequency.ts':
+    'a fetch helper holding no state; its callers (ClusterHmmStatesPanel / ClusterHmmTransitionsPanel, in MUST_REFRESH) own the refresh',
   'composables/useTrackValueNames.ts':
     'picks the tracked-segmentation label for a picker; the list changes on segmentation completion, not on task output — reload is manual + on (project/image) change',
 }
