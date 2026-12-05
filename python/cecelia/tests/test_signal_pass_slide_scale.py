@@ -109,6 +109,9 @@ class ProcessedFloor(unittest.TestCase):
         self.assertEqual(fl0['kind'], 'photon-counted')             # the unprocessed channel keeps its reading
         self.assertEqual((fl1['kind'], fl1['photons'], fl1['photonStep']), ('indeterminate', None, None))
         self.assertIn('autofluorescence subtracted', fl1['evidence'])
+        # and the signal pass is told: no photon fit on that channel
+        self.assertEqual(out['channels'][1]['photons']['notMeasured'], 'autofluorescence subtracted by the scanner')
+        self.assertNotIn('notMeasured', out['channels'][0]['photons'])
 
     def test_a_camera_image_reads_no_photon_counted_floor_and_fits_no_zeros(self):
         # the same comb on a camera (`not_photon_counting`, from `acquisition.camera`): a camera does
@@ -190,6 +193,59 @@ class HistogramRowBlocks(unittest.TestCase):
             np.testing.assert_array_equal(hists[c], np.bincount(arr[c].ravel(), minlength=65536))
             np.testing.assert_array_equal(per_plane[c], hists[c])   # one plane each: its own histogram, whole
 
+
+class SlideTissue(unittest.TestCase):
+    """`measure_store` on a slide-sized plane with a pyramid: the tissue is found and the signal pass
+    reads its patches there. The store is glass (~60) with one bright section of known size, in
+    channel 1 only (the mask combines every channel), on a (C, Z=1, Y, X) store that is not square."""
+
+    H, W = 480, 600
+    # the section is rows 140:340, cols 180:540 of level 0 = 200 * 360 / (480 * 600) = 0.25 of the
+    # plane. At level 1 (240 x 300) that is rows 70:170, cols 90:270: on a 4 x 4 grid of 60 x 75-px
+    # cells it lies in grid rows 1-2 and grid cols 1-3, so 2 * 3 = 6 cells hold tissue, one patch each
+    # (`_tissue_starts`).
+    FRACTION, PATCHES = 200 * 360 / (480 * 600), 2 * 3
+
+    @classmethod
+    def _levels(cls):
+        rng = np.random.default_rng(5)
+        lv0 = (60 + rng.normal(0, 4, (2, 1, cls.H, cls.W))).clip(0)
+        lv0[1, :, 140:340, 180:540] += 400
+        lv0 = lv0.round().astype(np.uint16)
+        lv1 = lv0.reshape(2, 1, cls.H // 2, 2, cls.W // 2, 2).mean(axis=(3, 5)).round().astype(np.uint16)
+        return [lv0, lv1]
+
+    def _measure(self, levels, whole_plane_px):
+        lines = []
+        with mock.patch.object(data_path.ome_xml_utils, 'load_ome_xml', return_value=None), \
+             mock.patch.object(data_path, 'DimUtils') as du, \
+             mock.patch.object(data_path.zarr_utils, 'open_as_zarr', return_value=(levels, None)), \
+             mock.patch.object(data_path.zarr_utils, 'read_axes', return_value=['c', 'z', 'y', 'x']), \
+             mock.patch.object(data_path.tissue_utils, 'TISSUE_LEVEL_MAX_PX', (self.H // 2) * (self.W // 2)), \
+             mock.patch.multiple(data_path, SIGNAL_WHOLE_PLANE_PX=whole_plane_px, SIGNAL_PATCH_PX=48):
+            du.return_value.im_dim_order = 'CZYX'
+            du.return_value.dim_idx.side_effect = 'CZYX'.index
+            return data_path.measure_store('unused', log=lines.append), lines
+
+    def test_a_slide_plane_with_a_pyramid_reports_its_tissue(self):
+        # one pixel past the whole-plane limit: read as a slide
+        out, lines = self._measure(self._levels(), self.H * self.W - 1)
+        self.assertEqual(out['sampling'], 'full pass')
+        tissue = out['tissue']
+        self.assertAlmostEqual(tissue['fraction'], self.FRACTION, delta=0.01)
+        self.assertEqual(tissue['level'], 1)                     # the finest level within 240 x 300
+        self.assertEqual(tissue['patches'], self.PATCHES)
+        self.assertNotIn('patchesOnTissue', out)
+        said = [l for l in lines if l.startswith('>> tissue:')]
+        self.assertEqual(len(said), 1)
+        self.assertEqual(said[0].split()[2], f'{tissue["fraction"] * 100:.1f}%')   # the log says the same share
+        self.assertTrue(said[0].endswith('(pyramid level 1)'), said[0])
+        self.assertTrue(any(f'{self.PATCHES} patches per plane on the tissue' in l for l in lines), lines)
+
+    def test_a_plane_at_the_threshold_or_without_a_pyramid_has_no_tissue(self):
+        levels = self._levels()
+        self.assertNotIn('tissue', self._measure(levels, self.H * self.W)[0])     # not past the limit
+        self.assertNotIn('tissue', self._measure(levels[:1], self.H * self.W - 1)[0])
 
 if __name__ == '__main__':
     unittest.main()
