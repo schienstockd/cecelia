@@ -138,7 +138,10 @@ function acq_review_prompt(plan::AbstractDict, movies::AbstractVector, found::Ab
         join(("- " * f for f in found), "\n")
     isempty(noted) || (known *= "\n\nThey also noted these as expected, NOT a problem — don't act on them:\n" *
                                  join(("- " * f for f in noted), "\n"))
-    text = strip(string(get(plan, "text", "")))
+    # rebuilt with the design as it is now, so `Plan:` and `Expectation:` never disagree; the stored
+    # `text` holds the expectation the plan was saved with
+    text = Cecelia.acq_plan_sentence(plan, design)
+    isempty(text) && (text = strip(string(get(plan, "text", ""))))
     """
     Plan: “$(isempty(text) ? "(no sentence)" : text)”
     $(_acq_plan_lines(plan, design))
@@ -220,7 +223,7 @@ function _acq_review_done!(rec::AbstractDict)
     ids = ids isa AbstractDict ? Dict{String,Any}(String(k) => v for (k, v) in ids) : Dict{String,Any}()
     _review_assign_ids!(a["review"], ids)
     a["reviewIds"] = ids
-    _acq_write!(uid, id, set.name, a, Cecelia.acq_check(a["plan"], Cecelia.acq_set_facts(set)))
+    _acq_write!(uid, id, set, a, Cecelia.acq_check(a["plan"], Cecelia.acq_set_facts(set)))
     nothing
 end
 

@@ -19,7 +19,8 @@ export function listWords(xs: string[]): string {
 /** The plan as one sentence — what the modal echoes and the entry stores: "Compare movement of P14,
  *  OT-I and gBT (expected the same)". Falls back to the objects when nothing is compared. The
  *  expectation is the set's experiment design's (`designExpectPhrase`, asked once there); a plan saved
- *  before carries its own `expectation`, used when the design says nothing. */
+ *  before carries its own `expectation`, used when the design says nothing. The server rebuilds the
+ *  same sentence with the live design (`Cecelia.acq_plan_sentence`) — keep the two in step. */
 export function planSentence(plan: AcqPlan | null, expectPhrase = ''): string {
   if (!plan || !plan.objects.length) return ''
   const what = plan.measure.length ? listWords(plan.measure) : 'measurements'
