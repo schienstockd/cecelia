@@ -41,6 +41,17 @@ describe('kiwi/ naming ratchet', () => {
     expect(offenders).toEqual([])
   })
 
+  it('pairing copy names the terminal route — never "pair with your assistant"', () => {
+    // Pairing is only the Claude Code route, so its copy says so; "your assistant" next to a
+    // pair-verb leaves the user guessing which of the two ways in is meant.
+    const offenders: string[] = []
+    for (const [path, src] of Object.entries(SOURCES)) {
+      if (SELF.has(path)) continue
+      if (/\bpair\w*\b[^\n]*\byour assistant\b/i.test(STRIP_COMMENTS(src))) offenders.push(path)
+    }
+    expect(offenders).toEqual([])
+  })
+
   it('covers at least one file (glob sanity)', () => {
     // If a refactor moves KiwiCockpit.vue out of this dir the ratchet silently passes; guard it.
     const withoutSelf = Object.keys(SOURCES).filter(p => !SELF.has(p))
