@@ -625,7 +625,7 @@ function addMenuPopsToKiwi() {
                         @update:manualApply="emit('update:manualApply', $event)"
                         @apply:staged="emit('apply:staged')" @discard:staged="emit('discard:staged')"
                         @reload="emit('reload')" list-key="popManager.populations">
-    <!-- ── population list (default slot; the shell folds it under its Populations bar) ── -->
+    <!-- ── population list (default slot; the shell's header chevron folds it) ── -->
       <!-- cluster mode: pops are made here (no gate to draw), then clusters ticked into them -->
       <div v-if="clusterMode && !readonly" class="pm-add cc-row cc-row-tight">
         <button class="pm-add-btn" data-guide="popmanager.addClusterPop" @click="addClusterPopulation"

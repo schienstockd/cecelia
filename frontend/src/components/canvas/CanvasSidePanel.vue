@@ -3,8 +3,8 @@
   a canvas and manages the things they show. Three wrap it: the gating `PopulationManager` (single
   tree, mutating), the summary `SeriesPicker` (read-only, cross-segmentation) and the optical-flow
   `FlowModelVault` (the trained-model list). Owns everything they had in common: the container +
-  top-right placement, the draggable header (icon · title · count · collapse), the sticky fold bar
-  over the list (`listLabel` / `listKey`, so every host folds its list the same way), the optional
+  top-right placement, the draggable header (icon · title · count · a chevron that folds the LIST —
+  options and footer stay, remembered per profile under `listKey`), the optional
   global/local scope footer, and the optional shared `PlotOptions` styling block. The differing bit —
   the LIST — is the default slot; a host with its own extra controls (the gating manager's gate/viewer
   options) uses the `#options` slot.
@@ -33,7 +33,7 @@ import { profileStorage } from '../../utils/profileStorage'
 import { useFloatingPanel } from '../../composables/useFloatingPanel'
 import { useResizeHandles } from '../../composables/useResizeHandles'
 import PlotOptions from './PlotOptions.vue'
-import CollapsibleSection from '../CollapsibleSection.vue'
+import { useStoredSectionOpen } from '../../utils/sectionOpen'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import type { VisProps } from '../../plots/plot'
 import { emptyReadout, type PlotReadout } from '../../plots/plotReadout'
@@ -79,14 +79,13 @@ const props = withDefaults(defineProps<{
   // `reloadToken` so every panel that watches it refetches. Ungated by `autoRefreshOnTask`: the user
   // asked for it explicitly. Complements, does NOT replace, `useDataRefresh` (auto on task done).
   reloadable?: boolean | null
-  // The LIST folds away under its own sticky bar (open by default, remembered per profile under
-  // `listKey`), so a long list can be put away to reach the options below it — every host, one bar.
-  listLabel?: string               // the bar's label; defaults to `title`
-  listKey?: string                 // profileStorage key for the fold state
+  // The header chevron folds the LIST only (open by default, remembered per profile under `listKey`),
+  // so a long list can be put away to reach the options and footer below it — docked or floating.
+  listKey?: string
 }>(), { title: 'Populations', icon: 'pi-sitemap', count: undefined, width: 300, scope: undefined,
         vis: undefined, optionsSections: undefined, readout: emptyReadout, docked: false,
         manualApply: null, hasStaged: false, stagedChangeCount: 0, reloadable: null,
-        listLabel: undefined, listKey: undefined })
+        listKey: undefined })
 const emit = defineEmits<{
   'update:scope': ['global' | 'local']
   'update:vis': [patch: Partial<VisProps>]
@@ -96,7 +95,8 @@ const emit = defineEmits<{
   reload: []
 }>()
 
-const collapsed = ref(false)
+const listOpen = useStoredSectionOpen(props.listKey ?? `canvasSidePanel.list.${props.title}`)
+const collapsed = computed(() => !listOpen.value)
 // the styling block exists only when the host passes a `vis` bag AND the active plot reacts to at least
 // one of its rows — a plot that takes none (an image strip, a figure) gets no settings toggle at all
 const optionsOffered = computed(() => !!props.vis && hasAnyOption(props.readout.controls, props.optionsSections))
@@ -154,8 +154,8 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
       <i class="pi" :class="icon" />
       <span class="csp-title">{{ title }}</span>
       <span v-if="count !== undefined" class="csp-count">{{ count }}</span>
-      <button v-if="!docked" class="cc-btn cc-btn-bare cc-btn-icon" v-tooltip.left="collapsed ? 'Expand' : 'Collapse'"
-              @click.stop="collapsed = !collapsed">
+      <button class="csp-fold cc-btn cc-btn-bare cc-btn-icon" v-tooltip.left="collapsed ? 'Show list' : 'Fold list'"
+              :aria-expanded="!collapsed" @mousedown.stop @click.stop="listOpen = !listOpen">
         <i :class="collapsed ? 'pi pi-chevron-down' : 'pi pi-chevron-up'" />
       </button>
     </div>
@@ -165,7 +165,7 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
          sits in the footer next to the settings icon (see below), so it stays visible even when this
          chip is not — the previous "text-button in the row" version pulled the toggle away from the
          other footer chips for no gain. -->
-    <div v-if="manualApply && hasStaged" v-show="!collapsed" class="csp-apply">
+    <div v-if="manualApply && hasStaged" class="csp-apply">
       <span class="csp-apply-note cc-fs-2xs cc-muted">{{ stagedChangeCount }} pending</span>
       <button class="csp-apply-btn cc-btn cc-btn-primary cc-btn-dense"
               v-tooltip.top="'Apply pending selection and gate updates'"
@@ -175,21 +175,15 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
               @click="emit('discard:staged')"><i class="pi pi-times" /></button>
     </div>
 
-    <!-- the list folds under a bar pinned to the top of the scrolling body (CollapsibleSection `sticky`) -->
-    <div v-show="!collapsed" class="csp-body">
-      <CollapsibleSection class="csp-list" :label="listLabel ?? title" max-height="none" sticky
-                          :storage-key="listKey ?? `canvasSidePanel.list.${title}`">
-        <slot />
-      </CollapsibleSection>
-    </div>
+    <div v-show="!collapsed" class="csp-body"><slot /></div>
 
     <!-- host-specific extra controls (e.g. the gating manager's gate / viewer options) -->
-    <div v-show="!collapsed"><slot name="options" /></div>
+    <div><slot name="options" /></div>
 
     <!-- shared plot-styling block (only when the host passes a `vis` bag), obeys the scope below.
          `v-if` on `plotOptionsVisible` UNMOUNTS the block when the settings toggle is off, so it costs
          nothing to render while hidden. -->
-    <div v-show="!collapsed" v-if="vis && optionsOffered && plotOptionsVisible" class="csp-opts">
+    <div v-if="vis && optionsOffered && plotOptionsVisible" class="csp-opts">
       <PlotOptions :vis="vis" :sections="optionsSections" :readout="readout"
                    @update:vis="emit('update:vis', $event)" />
     </div>
@@ -199,7 +193,7 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
          meaningful — hosts without any (rare) get no footer. Manual-apply is only offered when the
          host opts in with `manualApply` defined (null = "the host doesn't support staging" — hide
          the toggle entirely). -->
-    <div v-show="!collapsed" v-if="scope || vis || reloadable" class="csp-footer">
+    <div v-if="scope || vis || reloadable" class="csp-footer">
       <button v-if="optionsOffered" class="csp-opts-toggle cc-btn cc-btn-ghost cc-btn-icon"
               :class="{ 'cc-btn-on cc-btn-on-tint': plotOptionsVisible }"
               v-tooltip.top="plotOptionsVisible ? 'Hide plot settings' : 'Show plot settings'"
@@ -224,7 +218,7 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
                   @update:model-value="v => emit('update:scope', v as 'global' | 'local')" />
     </div>
     <!-- 8-handle resize frame — shared with `FloatingPanel` + `CanvasPanel` via `useResizeHandles`.
-         Docked/collapsed panels don't resize (docked = in-flow rail; collapsed = header-only). -->
+         Docked/folded panels don't resize (docked = in-flow rail; folded = no list to size). -->
     <template v-if="!docked && !collapsed">
       <div class="csp-edge csp-edge-n" @pointerdown="e => onResizeDown(e, { n: true })" />
       <div class="csp-edge csp-edge-s" @pointerdown="e => onResizeDown(e, { s: true })" />
@@ -261,7 +255,7 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
 /* docked has no box height of its own to fill, so the list keeps its own cap (the board rail must not
    grow without bound on a long population list) */
 .canvas-side-panel.docked .csp-body { max-height: 60vh; }
-/* collapsed: shrink to the header, overriding any dragged height; handles hidden via v-if */
+/* list folded: shrink to header + options + footer, overriding any dragged height; handles hidden via v-if */
 .canvas-side-panel.collapsed { height: auto !important; min-height: 0 !important; }
 .csp-header {
   display: flex; align-items: center; gap: 6px; padding: 6px 8px; flex-shrink: 0;
@@ -272,8 +266,6 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
 .csp-count { color: var(--cc-text-dim); margin-left: auto; }
 /* the one flexible row: takes the leftover height and scrolls (min-height:0 or flex won't shrink it) */
 .csp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-/* the header's border-bottom already separates it; the section's own border-top would double it */
-.csp-body > .csp-list { border-top: 0; }
 /* the collapse button is `cc-btn cc-btn-bare cc-btn-icon` and nothing more — its old `.pm-icon:hover`
    rule was byte-identical to `.cc-btn-bare:hover`, so it went rather than got renamed. */
 .csp-opts { border-top: 1px solid var(--cc-border); flex-shrink: 0; }

@@ -211,7 +211,7 @@ const emptyText = computed(() => kind.value === 'denoiseModels'
 
 <template>
   <CanvasSidePanel title="Model vault" icon="pi-database" :count="shown.length" :width="340"
-                   list-label="Models" list-key="modelVault.list"
+                   list-key="modelVault.list"
                    :scope="scope" :docked="docked" @update:scope="emit('update:scope', $event)">
     <div class="vault">
       <div class="vault-kinds">

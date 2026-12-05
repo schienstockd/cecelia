@@ -1375,8 +1375,8 @@ WebGL/regl layer these notes originally described was removed; see `docs/PLOTS.m
   orientation, or **transposed** (swap x/y coords + channels + transforms) when the axes are
   flipped, so changing X/Y to a combo that has a gate reveals it (reactively, via `currentGates`).
 - **Gate display options** live in `GatingPlots` (apply to all plots) and are edited in the
-  manager's collapsible **Options** box (the population list above it folds the same way — a
-  **Populations** bar, open by default, remembered per profile; grouped into `plot` / `viewer` sub-headings): a **gate-labels** toggle (subtle
+  manager's collapsible **Options** box (the panel header's chevron folds the population list
+  away and keeps Options and the footer — every canvas side panel does this, open by default, remembered per profile; grouped into `plot` / `viewer` sub-headings): a **gate-labels** toggle (subtle
   population name centred above each gate — bold with a dark halo for legibility, drawn on
   `GateOverlay`; **on by default**), a **line-width** slider (gate stroke thickness) and a **dot-size**
   slider — the PLOT twin of the manager's "Viewer dots", scaling every dot on the scatter (base speckle,

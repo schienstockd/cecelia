@@ -39,33 +39,23 @@ describe('SeriesPicker All row', () => {
   })
 })
 
-// The list folds under the shared panel's Populations bar (CanvasSidePanel) — the same bar the gating
-// manager has — and the bar stays pinned while a long list scrolls under it.
-describe('SeriesPicker population list is collapsible', () => {
-  it('the Populations bar hides and restores the rows', async () => {
+// The panel header's chevron folds the list (the shared CanvasSidePanel, docked or floating) and
+// leaves the footer; there is no second Populations bar inside the list.
+describe('SeriesPicker population list folds from the header', () => {
+  it('the header chevron hides and restores the rows, the footer stays', async () => {
     const { host } = mount([])
     await frames()
-    const toggle = [...host.querySelectorAll<HTMLElement>('.cs-toggle')].find(t => /Populations/.test(t.textContent ?? ''))
-    expect(toggle).toBeTruthy()
+    expect([...host.querySelectorAll('.cs-toggle')].some(t => /Populations/.test(t.textContent ?? ''))).toBe(false)
+    const fold = host.querySelector<HTMLElement>('.csp-header .csp-fold')!
+    expect(fold).toBeTruthy()
     const visibleRows = () => [...host.querySelectorAll<HTMLElement>('.pick-row:not(.pick-allrow)')]
       .filter(r => r.offsetParent !== null).length
+    const footerShown = () => host.querySelector<HTMLElement>('.csp-footer')?.offsetParent != null
     expect(visibleRows()).toBe(3)
-    toggle!.click(); await frames()
+    fold.click(); await frames()
     expect(visibleRows()).toBe(0)
-    toggle!.click(); await frames()
+    expect(footerShown()).toBe(true)
+    fold.click(); await frames()
     expect(visibleRows()).toBe(3)
-  })
-
-  it('the bar stays in view when the list is scrolled', async () => {
-    const many = [{ valueName: 'A', populations: Array.from({ length: 60 }, (_, i) => pop(`/p${i}`)) }]
-    const host = mountInto({ render: () => h(SeriesPicker, { groups: many, selected: [], scope: 'global', docked: true }) })
-    await frames()
-    const body = host.querySelector<HTMLElement>('.csp-body')!
-    expect(body.scrollHeight).toBeGreaterThan(body.clientHeight)
-    body.scrollTop = body.scrollHeight; await frames()
-    const bar = host.querySelector<HTMLElement>('.cs-toggle')!.getBoundingClientRect()
-    const box = body.getBoundingClientRect()
-    expect(bar.top).toBeGreaterThanOrEqual(box.top - 1)
-    expect(bar.bottom).toBeLessThanOrEqual(box.bottom)
   })
 })
