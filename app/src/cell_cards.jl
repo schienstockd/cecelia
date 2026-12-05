@@ -83,8 +83,9 @@ function clustering_features_pooled(img::CciaImage, value_name::AbstractString,
             # the SAME per-track features clustering pooled: motility from `__tracks.h5ad` ⊕ the on-read
             # aggregates (`CD4.mean`, HMM-state frequencies) that table never holds — `track_props`,
             # each image resolving channel names to its own columns
-            frame = track_props(sib_img; value_name = vn,
-                                cell_measures = track_aggregate_measures(sib_img, vn, feats))
+            bases = track_aggregate_measures(sib_img, vn, feats)
+            frame = track_props(sib_img; value_name = vn, cell_measures = bases,
+                                numeric = track_numeric_bases(feats, bases))
             "track_id" in names(frame) ||
                 error("clustering_features_pooled: no tracks for $(uid)/$(vn)")
             add_pop_fraction_cols!(frame, sib_img, vn, feats; key = :track_id)   # shares: not in track_props

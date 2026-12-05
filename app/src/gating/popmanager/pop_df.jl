@@ -137,8 +137,9 @@ function _pop_df_tracks(img::CciaImage, load_map::Function, pops, default_vn::Ab
         # gate. This is why clustTracks works off `_tracked` pops. Empty → untracked seg, skip.
         # The aggregates are the caller's `cell_measures` PLUS whatever the requested columns name
         # (`_track_read_measures`) — a plot asking for `live.cell.hmm.state.movement.1` gets it.
-        ttab = track_props(img; value_name=vn, categorical=categorical,
-                           cell_measures=_track_read_measures(img, vn, cell_measures, pop_cols))
+        cm = _track_read_measures(img, vn, cell_measures, pop_cols)
+        ttab = track_props(img; value_name=vn, categorical=categorical, cell_measures=cm,
+                           numeric=track_numeric_bases(pop_cols, cm))
         nrow(ttab) == 0 && begin
             @warn "pop_df(:track): no tracks for value_name=$vn — run tracking.track_measures first" vn
             continue
@@ -265,7 +266,8 @@ function _pop_df_track_gating(img::CciaImage, pops, default_vn::AbstractString;
     cm_cache = Dict{String,Vector{String}}()
     cm_for(vn) = get!(() -> _track_read_measures(img, vn, cell_measures, pop_cols), cm_cache, vn)
     get_tp(vn) = get!(tp_cache, vn) do
-        track_props(img; value_name=vn, cell_measures=cm_for(vn), categorical=categorical)
+        track_props(img; value_name=vn, cell_measures=cm_for(vn), categorical=categorical,
+                    numeric=track_numeric_bases(pop_cols, cm_for(vn)))
     end
     load_map = vn -> _hooked(load_pop_tree(img; value_name=vn, pop_type=pop_type), map_hook)
     fetch = function (vn, cols)
@@ -280,9 +282,12 @@ function _pop_df_track_gating(img::CciaImage, pops, default_vn::AbstractString;
     # Gate evaluation needs the aggregates the GATES name, which need not be among the caller's
     # output columns (a gate on `area.mean` while plotting motility). Reuse the output table when it
     # already carries them; otherwise read through the shared source, which aggregates what is asked.
+    # "Carries" is by COLUMN, not base: the output table forces a base numeric for `x.mean`, so a gate on
+    # the share `x.1` would find no column there and the population would come back empty.
     membership_fetch = function (vn, cols)
         extra = setdiff(track_aggregate_measures(img, vn, cols), cm_for(vn))
-        isempty(extra) ? fetch(vn, cols) :
+        absent = setdiff(String.(collect(cols)), names(get_tp(vn)))
+        (isempty(extra) && isempty(track_aggregate_measures(img, vn, absent))) ? fetch(vn, cols) :
             pop_membership_fetch(img, vn, pop_type; cell_measures=cm_for(vn), categorical=categorical)(cols)
     end
 
@@ -362,8 +367,9 @@ function pop_membership_fetch(img::CciaImage, value_name::AbstractString, pop_ty
     vn = String(value_name)
     kind = _membership_table(pop_type)
     if kind == MEMBERSHIP_TRACK
-        return cols -> track_props(img; value_name=vn, categorical=categorical,
-            cell_measures=_track_read_measures(img, vn, cell_measures, cols))
+        return cols -> (cm = _track_read_measures(img, vn, cell_measures, cols);
+                        track_props(img; value_name=vn, categorical=categorical, cell_measures=cm,
+                                    numeric=track_numeric_bases(cols, cm)))
     end
     kind == MEMBERSHIP_BRANCH &&
         return cols -> (label_props(img_branch_props_path(img, vn); value_name=vn) |>
