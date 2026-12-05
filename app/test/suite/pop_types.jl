@@ -348,6 +348,33 @@ end
     @test occursin("re-run", cluster_pop_stale(m.pops["/B"], img))     # every pop of the run, not just one
 end
 
+# The MCP's region composition (`get_spatial_patterns`) counts each cluster population per region; a
+# population picked before a re-run counts another cell set, so each row carries its stale reason, as
+# the population and measure summaries do — a reader that never sees the manager gets the warning too.
+@testset "region composition rows carry their population's cluster_pop_stale_in" begin
+    td = mktempdir(); lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+    props = joinpath(lpdir, "B.h5ad")
+    Cecelia._write_clust_features!(props, "immune", ["mean_intensity_0"], ["u1"]; at = "2026-11-17T09:30:00.000")
+    img = CciaImage(; dir = td); img.label_props = Dict("B" => "B.h5ad", "_active" => "B")
+    m = Cecelia.PopulationTree(; pop_type = "clust", value_name = "B")
+    add_pop!(m, "T"; filter_measure = "clusters.immune", filter_fun = "in", filter_values = [1])
+    add_pop!(m, "B"; filter_measure = "clusters.immune", filter_fun = "in", filter_values = [2])
+    add_pop!(m, "not T"; boolean_op = "not", boolean_pops = ["/T"])
+    m.pops["/T"].run_at = "2026-11-16T10:00:00.000"                 # picked before the re-run
+    m.pops["/B"].run_at = "2026-11-17T09:30:00.000"                 # picked on the run as it is
+    # the composition matrix as `plot_summary_data` returns it: rows are pop paths, cells carry counts
+    mat = Dict{String,Any}("yLabels" => ["/T", "/B", "/not T"], "xLabels" => ["1", "2"],
+                           "cells" => [Dict("y" => "/T", "x" => "1", "count" => 3),
+                                       Dict("y" => "/B", "x" => "2", "count" => 4)])
+    g = Cecelia._composition_grid(mat, m, img)
+    @test g.pops == ["/T", "/B", "/not T"] && g.counts == [[3, 0], [0, 4], [0, 0]]
+    @test length(g.stale) == length(g.pops)
+    @test occursin("re-run", g.stale[1])
+    @test g.stale[2] === nothing
+    @test startswith(g.stale[3], "/T: ")                            # built on the stale one
+    @test Cecelia._composition_grid(Dict{String,Any}("yLabels" => [], "xLabels" => [], "cells" => []), m, img) === nothing
+end
+
 @testset "cluster_pop_suffix / cluster_id_owners — a cluster pop's run and who holds each id" begin
     clust = Cecelia.PopulationTree(; pop_type = "clust", value_name = "B")
     add_pop!(clust, "T"; filter_measure = "clusters.immune", filter_fun = "in", filter_values = [1, 2.0])

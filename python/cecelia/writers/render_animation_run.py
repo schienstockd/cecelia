@@ -140,6 +140,29 @@ def _pick_level_2d(levels, state, canvas_h):
     return wgpu_host.plane_level(per_px, len(levels))
 
 
+def frame_level_2d(levels, axes, states, host, canvas_h, canvas_w, log=None):
+    """The level a 2D movie's frames are drawn from: the zoom's (``_pick_level_2d`` on the first state),
+    or coarser while the region a frame shows (``_xy_region``) does not fit one texture on this device —
+    a frame bigger than the device's limit is the one case a 2D movie goes lower than its zoom. The one
+    choice: a figure measures its contrast at the level this returns, so measured is drawn."""
+    ax = [a.lower() for a in axes]
+    shape0 = dict(zip(ax, levels[0].shape))
+    l0_zyx = (shape0.get('z', 1), shape0.get('y', 1), shape0.get('x', 1))
+    level = _pick_level_2d(levels, states[0], canvas_h)
+    while level < len(levels) - 1:
+        lvl = dict(zip(ax, levels[level].shape))
+        nc_l = lvl.get('c', 1)
+        if all(host.fits((nc_l, 1, sl[0].stop - sl[0].start, sl[1].stop - sl[1].start))
+               for sl, _ in (_xy_region(st, l0_zyx, (lvl.get('y', 1), lvl.get('x', 1)), canvas_h, canvas_w)
+                             for st in states)):
+            break
+        level += 1
+        if log is not None:
+            log.log(f'[INFO] the frame does not fit a texture on this device at the zoom\'s level; '
+                    f'rendering level {level}')
+    return level
+
+
 def _level_z(z_range, nz, nz0):
     """The level-0 planes ``z_range`` (inclusive) as a slice of a level with ``nz`` planes — a level
     with fewer planes maps them proportionally."""
@@ -351,19 +374,7 @@ def render_frames(params, host, log):
     # that fits.
     flat = bool(states) and all(int(s.get('ndisplay', 3)) == 2 for s in states)
     if flat:
-        level = _pick_level_2d(levels, states[0], canvas_h)
-        # The region a frame shows must fit one texture; only then does a coarser level stand in —
-        # a frame bigger than the device's limit is the one case a 2D movie goes lower than its zoom.
-        while level < len(levels) - 1:
-            lvl = dict(zip(ax, levels[level].shape))
-            nc_l = lvl.get('c', 1)
-            if all(host.fits((nc_l, 1, sl[0].stop - sl[0].start, sl[1].stop - sl[1].start))
-                   for sl, _ in (_xy_region(st, l0_zyx, (lvl.get('y', 1), lvl.get('x', 1)), canvas_h, canvas_w)
-                                 for st in states)):
-                break
-            level += 1
-            log.log(f'[INFO] the frame does not fit a texture on this device at the zoom\'s level; '
-                    f'rendering level {level}')
+        level = frame_level_2d(levels, axes, states, host, canvas_h, canvas_w, log)
     else:
         level = _pick_level(levels, host, axes)
         if level:
