@@ -174,6 +174,16 @@ end
         b = only(s for s in rp["series"] if s["uID"] == "B")
         @test Set(b["cellUnits"]) == Set(b["pointUnits"])               # every cell's replicate is a dot
     end
+    # the raw export: one row per replicate, written as the replicate and the images it pools — the
+    # "D1 × M1 | A" key is no image's uID, so it never lands in the uID column; u5 (no replicate) keeps its own
+    rr = Cecelia._summary_agg(df, "boxplot"; measure = "m", granularity = :cell, nbins = 10, normalize = :none,
+                              by_image = true, stat_unit = :image, unit_map = unit_map, attr_map = attr_map, raw = true)
+    rows = Dict((rw["uID"], get(rw, "replicate", ""), get(rw, "imageUids", String[])) => rw for rw in rr["rows"])
+    @test Set(keys(rows)) == Set([("", "D1 × M1", ["u1", "u2"]), ("", "D1 × M2", ["u3"]), ("", "D1 × M1", ["u4"]),
+                                  ("u5", "", String[])])
+    @test rows[("", "D1 × M1", ["u1", "u2"])]["value"] == 3.0 && rows[("", "D1 × M1", ["u1", "u2"])]["n_images"] == 2
+    @test rows[("", "D1 × M1", ["u4"])]["value"] == 3.0 && rows[("u5", "", String[])]["value"] == 8.0
+    @test !any(rw -> occursin(" | ", rw["uID"]), rr["rows"])
     # cells as the unit, or images as the unit: no layer
     r1 = Cecelia._summary_agg(df, "boxplot"; measure = "m", granularity = :cell, nbins = 10, normalize = :none,
                               by_image = true, stat_unit = :image, attr_map = attr_map, raw_points = true)

@@ -17,7 +17,7 @@
 // on @observablehq/plot (PlotChart.vue lazy-imports it and passes it in).
 import { replicateOf, superplotCellTop, superplotColours, superplotOn } from './superplot'
 import { pointOffsets, sinaOffsets, type PointLayout } from './pointLayout'
-import type { PlotDataResponse, PlotSeries, ChartType, MatrixCell, ComparisonsResult, StatsComparisonPair } from './types'
+import type { PlotDataResponse, PlotSeries, ChartType, MatrixCell, ComparisonsResult, StatsComparisonPair, RawRow } from './types'
 import { isRunMatrixMode } from './types'
 import { rescaleRows01 } from '../utils/heatmapScale'
 import { elbowRows, ELBOW_METRIC_LABEL, type ElbowMetric } from '../utils/hmmElbow'
@@ -1993,21 +1993,27 @@ export type CsvImageMeta = {
   defaultUid?: string | null
 }
 
-// The `image` + one-column-per-attribute block for the given uIDs: the attribute keys across the
+// The `image` + one-column-per-attribute block for each row's images: the attribute keys across the
 // resolved images (`attrKeysOf` — the attribute filter's sorted union), headed by `attrCsvHeaders` —
 // the rule every CSV export shares (bare name, `attr_` on a case-insensitive clash). Empty when no uID resolves to a known image (dead columns).
-function csvImageCols(uids: string[], meta: CsvImageMeta | undefined, taken: string[]):
-    { header: string[]; cells: (uid: string) => unknown[] } {
+// A row normally has one image (`[uid]`); a replicate row pools several — its names and each attribute's
+// distinct values are joined with "; ", so an attribute the replicate's images share reads as one value.
+function csvImageCols(rowUids: string[][], meta: CsvImageMeta | undefined, taken: string[]):
+    { header: string[]; cells: (uids: string[]) => unknown[] } {
   const none = { header: [], cells: () => [] }
   if (!meta) return none
   const resolve = (uid: string) => meta.lookup(uid || meta.defaultUid || '') ?? null
-  const found = [...new Set(uids)].map(resolve).filter(im => im != null)
+  const found = [...new Set(rowUids.flat())].map(resolve).filter(im => im != null)
   if (!found.length) return none
   const attrs = attrKeysOf(found)
   const header = ['image', ...attrCsvHeaders(attrs, [...taken, 'image'])]
+  const joined = (vals: (string | undefined)[]) => [...new Set(vals.map(v => v ?? ''))].join('; ')
   return {
     header,
-    cells: uid => { const im = resolve(uid); return [im?.name ?? '', ...attrs.map(k => im?.attr?.[k] ?? '')] },
+    cells: uids => {
+      const ims = uids.map(resolve)
+      return [joined(ims.map(im => im?.name)), ...attrs.map(k => joined(ims.map(im => im?.attr?.[k])))]
+    },
   }
 }
 
@@ -2032,8 +2038,8 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
   // set for attribute headers, so an attribute named `count` / `mean` / `value` can't duplicate one.
   const tail = CSV_VALUE_COLUMNS[r.chartType] ?? []
   // `?? []`: a raw export response (`raw: true`) from a backend predating its empty `series` has none
-  const img = csvImageCols((r.series ?? []).map(s => s.uID ?? ''), meta, ['uID', 'value_name', 'pop', ...tail])
-  const id = (s: PlotSeries): unknown[] => [s.uID ?? '', ...img.cells(s.uID ?? ''), s.value_name, s.pop]
+  const img = csvImageCols((r.series ?? []).map(s => [s.uID ?? '']), meta, ['uID', 'value_name', 'pop', ...tail])
+  const id = (s: PlotSeries): unknown[] => [s.uID ?? '', ...img.cells([s.uID ?? '']), s.value_name, s.pop]
   const idH = ['uID', ...img.header, 'value_name', 'pop', ...tail]
   switch (r.chartType) {
     case 'edge': {
@@ -2101,21 +2107,27 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
       // dead columns. The value column (always kept) is named after the measure (or count/proportion).
       const rows = r.rows ?? []
       const gb = r.groupBy || ''
-      const candidates: { key: 'uID' | 'label' | 'track_id' | 'value_name' | 'pop' | 'slice' | 'group'; header: string }[] = [
-        { key: 'uID', header: 'uID' }, { key: 'label', header: 'label' }, { key: 'track_id', header: 'track_id' },
+      // a replicate row (statUnit "replicate") has no uID: it names its replicate and the images it pools
+      const candidates: { key: 'uID' | 'replicate' | 'n_images' | 'label' | 'track_id' | 'value_name' | 'pop' | 'slice' | 'group'; header: string }[] = [
+        { key: 'uID', header: 'uID' }, { key: 'replicate', header: 'replicate' }, { key: 'n_images', header: 'n_images' },
+        { key: 'label', header: 'label' }, { key: 'track_id', header: 'track_id' },
         { key: 'value_name', header: 'value_name' }, { key: 'pop', header: 'pop' },
         // a per-image metric's second dimension — today only a proximity run's band
         { key: 'slice', header: 'band' },
       ]
       if (gb) candidates.push({ key: 'group', header: gb })
       const idCols = candidates.filter(c => rows.some(x => { const v = x[c.key]; return v != null && v !== '' }))
-      const rawImg = csvImageCols(rows.map(x => x.uID ?? ''), meta,
+      const imagesOf = (x: RawRow) => x.imageUids?.length ? x.imageUids : [x.uID ?? '']
+      const rawImg = csvImageCols(rows.map(imagesOf), meta,
                                   [...candidates.map(c => c.header), r.measure || 'value'])
-      // the image block sits right after uID (or first, when a single-image plot dropped uID)
-      const at = idCols[0]?.key === 'uID' ? 1 : 0
+      // the image block sits right after the unit's identity — uID / replicate / n_images (or first,
+      // when a single-image plot dropped uID)
+      const lead = new Set(['uID', 'replicate', 'n_images'])
+      let at = 0
+      while (at < idCols.length && lead.has(idCols[at].key)) at++
       const header = [...idCols.slice(0, at).map(c => c.header), ...rawImg.header,
                       ...idCols.slice(at).map(c => c.header), r.measure || 'value']
-      return tbl(header, rows.map(x => [...idCols.slice(0, at).map(c => x[c.key] ?? ''), ...rawImg.cells(x.uID ?? ''),
+      return tbl(header, rows.map(x => [...idCols.slice(0, at).map(c => x[c.key] ?? ''), ...rawImg.cells(imagesOf(x)),
                                         ...idCols.slice(at).map(c => x[c.key] ?? ''), x.value]))
     }
     default: return ''
