@@ -825,3 +825,18 @@ import Random
         @test out == "misses=48 chunks=48 mismatches=0"
     end
 end
+
+# `spaceUnit` labels the viewer's lengths (scale bar, readout, ruler), which are `voxelUm` — already µm
+# (`img_physical_sizes` converts by the stored unit). An image stored in nm must not print its µm
+# lengths labelled "nm"; only an XY unit with no known factor (left unconverted) keeps its own name.
+@testset "API: viewer meta — spaceUnit is the unit voxelUm is in" begin
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeX" => 500.0, "PhysicalSizeUnit" => "nanometer")) == "µm"
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "micrometer")) == "µm"
+    @test viewer_space_unit(Dict{String,Any}()) == "µm"
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "furlong")) == "furlong"
+    # the X axis's own unit, as `img_physical_sizes` reads it
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "furlong", "PhysicalSizeXUnit" => "nm",
+                                             "PhysicalSizeYUnit" => "nm")) == "µm"
+    # a Y left unconverted (no known factor) is not labelled µm either
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "micrometer", "PhysicalSizeYUnit" => "furlong")) == "furlong"
+end
