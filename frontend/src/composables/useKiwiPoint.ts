@@ -74,6 +74,10 @@ export function useKiwiPoint() {
         return ''
       case 'route':
         if (tgt.rememberFn) rememberTaskFn(tgt.rememberFn.module, tgt.rememberFn.task)
+        if (tgt.focusImages) {
+          const setUid = project.setUidOfImage(tgt.focusImages.imageUids[0])
+          if (setUid) project.focusImages(tgt.focusImages.scope, setUid, tgt.focusImages.imageUids)
+        }
         await router.push({ path: tgt.path, ...(tgt.query ? { query: tgt.query } : {}) })
         return ''
       case 'capture': {

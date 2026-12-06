@@ -313,6 +313,29 @@ Where the plan's movies stand: a `test` acquisition, the rest still to be acquir
 acq_stage(plan) = plan isa AbstractDict && string(_ag(plan, "stage", "test")) == "final" ? "final" : "test"
 
 """
+    acq_plan_sentence(plan, design = nothing) -> String
+
+The plan as one sentence: "Compare movement of P14, OT-I and gBT (expected the same)"; "" with no
+objects. Mirrors `planSentence` (frontend/src/utils/acqCheck.ts). The expectation is read from the set's
+experiment design *now* (`design_expect_phrase`), falling back to the plan's own `expectation` (a plan
+saved before the design held it) — never from the stored `text`, which keeps the expectation the plan
+was saved with and goes stale when the design's is edited.
+"""
+function acq_plan_sentence(plan, design = nothing)::String
+    plan isa AbstractDict || return ""
+    objs = [string(_ag(o, "name", "")) for o in _ag(plan, "objects", Any[])]
+    isempty(objs) && return ""
+    ms = [string(m) for m in _ag(plan, "measure", Any[])]
+    cs = [string(c) for c in _ag(plan, "compare", Any[])]
+    what = isempty(ms) ? "measurements" : _acq_list(ms)
+    between = isempty(cs) ? objs : cs
+    verb = length(between) > 1 ? "Compare $(what) of $(_acq_list(between))" : "Measure $(what) of $(between[1])"
+    phrase = design === nothing ? "" : design_expect_phrase(design)
+    expected = isempty(phrase) ? strip(string(something(_ag(plan, "expectation", ""), ""))) : "expected " * phrase
+    isempty(expected) ? verb : "$(verb) ($(expected))"
+end
+
+"""
     acq_check(plan, facts) -> Dict
 
 The check. `plan` may be `nothing` (no plan yet): then only what needs none runs — settings that differ,

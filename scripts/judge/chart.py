@@ -48,7 +48,7 @@ from cecelia.effectiveness import read_events  # noqa: E402
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
 from cecelia.effectiveness.log import (  # noqa: E402
     FINDING_EVENTS as _FINDING_EVENTS, OUTCOME_DISPLAY_ORDER, OUTCOME_VOCABULARY,
-    RESOLVED_EVENTS as _RESOLVED_EVENTS, is_errored_run, latest_resolutions_by_slug)
+    RESOLVED_EVENTS as _RESOLVED_EVENTS, is_errored_run, per_branch_resolutions_by_slug)
 from cecelia.effectiveness.palette import load_hex  # noqa: E402
 from cecelia.effectiveness.rollup import _REDTEAM_SLUGS  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
@@ -174,7 +174,8 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
 
     A *change reviewed* is one branch + parent commit a recital reviewed (reruns on the same change
     count once; an errored reviewer counts none). A *finding* is one fanout, convention or result-review finding,
-    once per slug, in the week it was first raised, with its latest logged outcome. A week's *wait*
+    once per slug, in the week it was first raised, with the outcome `rules.tally` reads
+    (`log.per_branch_resolutions_by_slug`: one branch's fix can't hide a copy another shipped). A week's *wait*
     is each reviewer's median `duration_s` over its clean runs; its *reviewer tokens*, the sum over
     the runs that logged them (None before any did). A week is *partial* if logging began inside
     it, or it hasn't ended by `as_of` (default: the last logged day). `passes`: `judge_passes`."""
@@ -211,7 +212,7 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
                 slugless.append(e)
             elif slug not in first or e.get("ts", "") < first[slug].get("ts", ""):
                 first[slug] = e
-    resolved = latest_resolutions_by_slug(events, _RESOLVED_EVENTS)
+    resolved = per_branch_resolutions_by_slug(events, _FINDING_EVENTS & _REVIEWER_OF.keys(), _RESOLVED_EVENTS)
     found: dict[tuple, collections.Counter] = collections.defaultdict(collections.Counter)
     for e, outcome in [(e, ((resolved.get(s) or {}).get("payload") or {}).get("outcome")) for s, e in first.items()] \
             + [(e, (e.get("payload") or {}).get("outcome")) for e in slugless]:

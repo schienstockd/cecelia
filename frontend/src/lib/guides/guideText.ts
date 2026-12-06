@@ -18,6 +18,11 @@ import type { GuideDef, WrittenRecipe } from './index'
 import { CALL_FOR_DATASETS, datasetAskUrl } from '../callForDatasets'
 import { FEATURE_REQUEST_URL } from '../links'
 import type { CapabilityAsk } from '../callForDatasets'
+import { guideStepsFor, type GuideCtx } from './types'
+
+// The reader is Claude, so AI is on: a step with an AI-on and an AI-off wording (`aiVariants`) is
+// written once, in its AI-on wording. Machine-wide steps stay in — the MCP text is not per profile.
+const MCP_READER = { aiEnabled: true, canManageMachine: true } as GuideCtx
 
 export interface GuideTextEntry {
   id: string
@@ -37,7 +42,7 @@ export function guideText(g: GuideDef): string {
   const funs = funsOf(g)
   if (funs.length) lines.push(`Runs: ${funs.map(f => `\`${f}\``).join(', ')}.`)
   lines.push('')
-  g.steps.forEach((s, i) => {
+  guideStepsFor(g.steps, MCP_READER).forEach((s, i) => {
     lines.push(`${i + 1}. ${s.title ? `**${s.title}** — ` : ''}${s.text}`)
     for (const b of s.bullets ?? []) lines.push(`   - ${b}`)
   })

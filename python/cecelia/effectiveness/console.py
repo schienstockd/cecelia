@@ -39,7 +39,7 @@ from .agents import AgentRow, PrCache, agent_rows, session_badge
 from .claude_sessions import live_sessions
 from .git_context import recent_prs
 from . import auto_run, park
-from .judge_staleness import JudgeWarning, judge_record_warning, judge_store
+from .judge_staleness import JudgeWarning, judge_store
 from .log import OUTCOME_DISPLAY_ORDER, default_log_path, is_errored_run, read_events
 from .recital import ADVISORY_MARKERS, TAGGABLE_ADVISORY
 
@@ -61,6 +61,9 @@ from .palette import (
     VERMILLION as _VERMILLION,
     YELLOW as _YELLOW,
 )
+
+#: What a followed stream appends when an earlier judge warning no longer holds.
+JUDGE_CLEARED_LINE = "Weekly judge: earlier warning cleared"
 
 _RESET = "\033[0m"
 _BOLD = "\033[1m"
@@ -1295,8 +1298,14 @@ def _terminal_width(default: int = _DEFAULT_WIDTH) -> int:
 
 def _run_stream_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
                      *, out: _t.TextIO, use_colour: bool, follow: bool, width: int) -> int:
-    """Append-only formatted event stream. What `... | tee out.log` produces."""
-    judge_warning = judge_record_warning(judge_store(log_path))
+    """Append-only formatted event stream. What `... | tee out.log` produces.
+
+    A followed stream can run for days, so the judge warning is re-checked on every event and a
+    change is appended as a new line — a new failure, or `judge warning cleared` once a later pass
+    supersedes it. The stream can't take back a printed line; it can only say what changed.
+    """
+    judge = JudgeWarning(judge_store(log_path))
+    judge_warning = judge.get()
     if judge_warning:
         print(_col(_YELLOW, judge_warning, use_colour=use_colour), file=out, flush=True)
     line = auto_run_line()
@@ -1311,6 +1320,12 @@ def _run_stream_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
     try:
         start = log_path.stat().st_size if log_path.exists() else 0
         for event in follow_events(log_path, start_offset=start):
+            now = judge.get()
+            if now != judge_warning:
+                judge_warning = now
+                print(_col(_YELLOW, now, use_colour=use_colour) if now
+                      else _col(_BLUISH_GREEN, JUDGE_CLEARED_LINE, use_colour=use_colour),
+                      file=out, flush=True)
             line = format_event(event, use_colour=use_colour, width=width)
             if line is not None:
                 print(line, file=out, flush=True)

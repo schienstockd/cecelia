@@ -406,8 +406,11 @@ async function render() {
 }
 
 // the observer's callback appends into the element it observes — see usePlotResize for why
-// that loops, and what stops it
-const plotBox = usePlotResize(host, render)
+// that loops, and what stops it. `slowPaint`: 2000 tracks a group, split, with ends, is many thousands
+// of SVG elements built in one synchronous draw — a mode / split / ends / theme / resize redraw with no
+// request behind it, so without the wheel the control looks like it did nothing.
+const plotBox = usePlotResize(host, render, { slowPaint: true })
+const redrawing = plotBox.redrawing
 onBeforeUnmount(() => { node?.remove(); node = null })
 // `showEnds` is a REDRAW, not a refetch — the endpoints are derived from points the panel already
 // holds, so the toggle must be in this list and not in the load watchers above.
@@ -484,8 +487,9 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, getCsv: csv })
     <p v-else-if="data && !data.tracked" class="cc-muted">Not tracked — run Track cells first.</p>
     <p v-else-if="data && data.total === 0" class="cc-muted">No tracks.</p>
 
-    <div ref="host" class="tpv-host" />
+    <div ref="host" class="tpv-host" :class="{ 'tpv-host--stale': redrawing }" />
     <PlotSpinner v-if="loading" label="Reading tracks" />
+    <PlotSpinner v-else-if="redrawing" label="Redrawing…" />
     <span v-if="note" class="tpv-note cc-muted cc-fs-2xs">
       {{ note }}
       <!-- the way BACK from a selection. Without it a canvas-wide pick can only be undone in whichever
@@ -507,5 +511,7 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, getCsv: csv })
 /* overflow:hidden so a plot sized to its own floor cannot GROW this box and
    re-trigger the resize observer — see usePlotResize */
 .tpv-host { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+/* the chart on screen is about to be replaced — say so (docs/UI.md → *Plot loading state*) */
+.tpv-host--stale > :deep(*) { opacity: 0.45; }
 .tpv-note { position: absolute; right: 6px; bottom: 4px; }
 </style>

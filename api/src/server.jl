@@ -1005,14 +1005,23 @@ function handle_stream(stream::HTTP.Stream)
                 return _write_response!(stream, st, b, "Content-Type" => "application/json")
             end
         end
-        if spath == "/api/board-assets"
-            try_serve_board_asset(stream, req.target) && return   # else falls through → 404 below
-        elseif spath == "/api/movies/file"
-            try_serve_movie(stream, req.target) && return         # range-served mp4; else → 404 below
-        elseif spath == "/api/viewer/slab"
-            try_serve_slab(stream, req.target) && return          # raw voxels + Content-Encoding
-        elseif !startswith(spath, "/api/") && spath != "/ws"
-            try_serve_static(stream, spath) && return
+        if spath == "/api/viewer/slab"
+            try_serve_slab(stream, req.target) && return          # raw voxels + Content-Encoding (hops itself)
+        elseif spath in ("/api/board-assets", "/api/movies/file") || (!startswith(spath, "/api/") && spath != "/ws")
+            # Written from the thread POOL, like the router's responses below and the slab's: this task
+            # is on HTTP.jl's single `:interactive` thread, and a movie body is up to MOVIE_RANGE_MAX per
+            # 206 or the whole file chunked for a 200 — streamed here, every other response on that
+            # thread waited its turn behind it (SLAB_READ_PERF_PLAN.md, Phase 5). Board assets and the
+            # built frontend's bundles ride along: same shape, and one rule — no file or router body is
+            # written on the interactive thread (the small fixed refusals above still are). Only one task
+            # touches the stream at a time: the pool task, while this one waits in `fetch`. A false
+            # return (no such file) falls through to the router → 404.
+            served = _fetch_unwrapped(Threads.@spawn begin
+                spath == "/api/board-assets" ? try_serve_board_asset(stream, req.target) :
+                spath == "/api/movies/file"  ? try_serve_movie(stream, req.target) :   # range-served mp4
+                                               try_serve_static(stream, spath)
+            end)
+            served && return
         end
     end
 

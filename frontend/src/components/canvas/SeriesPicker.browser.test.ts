@@ -38,3 +38,24 @@ describe('SeriesPicker All row', () => {
     expect(host.querySelector('.pick-allrow')).toBeNull()
   })
 })
+
+// The panel header's chevron folds the list (the shared CanvasSidePanel, docked or floating) and
+// leaves the footer; there is no second Populations bar inside the list.
+describe('SeriesPicker population list folds from the header', () => {
+  it('the header chevron hides and restores the rows, the footer stays', async () => {
+    const { host } = mount([])
+    await frames()
+    expect([...host.querySelectorAll('.cs-toggle')].some(t => /Populations/.test(t.textContent ?? ''))).toBe(false)
+    const fold = host.querySelector<HTMLElement>('.csp-header .csp-fold')!
+    expect(fold).toBeTruthy()
+    const visibleRows = () => [...host.querySelectorAll<HTMLElement>('.pick-row:not(.pick-allrow)')]
+      .filter(r => r.offsetParent !== null).length
+    const footerShown = () => host.querySelector<HTMLElement>('.csp-footer')?.offsetParent != null
+    expect(visibleRows()).toBe(3)
+    fold.click(); await frames()
+    expect(visibleRows()).toBe(0)
+    expect(footerShown()).toBe(true)
+    fold.click(); await frames()
+    expect(visibleRows()).toBe(3)
+  })
+})
