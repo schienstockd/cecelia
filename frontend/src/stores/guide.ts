@@ -187,6 +187,12 @@ export const useGuideStore = defineStore('guide', () => {
     phase.value = 'step'
   }
 
+  /** How many steps this window would walk — what the picker and a card's "Show me" advertise. Not
+   *  `g.steps.length`: `onlyIf` drops steps, and an `aiVariants` pair counts once. */
+  function stepCount(g: GuideDef): number {
+    return guideStepsFor(g.steps, ctx.value).length
+  }
+
   function start(id: string) {
     const g = guideById(id)
     if (!g) return
@@ -343,7 +349,7 @@ export const useGuideStore = defineStore('guide', () => {
     availablePaths(applyProfile(profileNavGroups.value, useViewProfilesStore().activeItems)))
 
   const hiddenPagesOf = (g: GuideDef) =>
-    hiddenGuideRoutes(g.steps, profileVisiblePaths.value, profileCuratablePaths.value)
+    hiddenGuideRoutes(guideStepsFor(g.steps, ctx.value), profileVisiblePaths.value, profileCuratablePaths.value)
 
   function profilePrereq(g: GuideDef): (Prereq & { met: boolean }) | null {
     const hidden = hiddenPagesOf(g)
@@ -368,7 +374,7 @@ export const useGuideStore = defineStore('guide', () => {
     // actions
     start, exit, next, back, finish, satisfyClick, rearm, markDone, clearCompleted, loadCompleted,
     // picker
-    prereqState, prereqsMet,
+    prereqState, prereqsMet, stepCount,
   }
 })
 

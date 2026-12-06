@@ -319,8 +319,10 @@ def latest_resolutions_by_slug(events: _t.Iterable[dict],
     """The newest `_finding_resolved` row per slug (greatest `ts`; the first row wins a tie).
 
     Append-only log means an outcome can be revised in a later commit (rare but legal). The
-    latest resolution wins — that's what surfaces in the rendered rollup, the agents pane and the
-    effectiveness chart, and the older row stays in the log as history a reader can walk manually.
+    latest resolution wins, and the older row stays in the log as history a reader can walk manually.
+    Ignores branch: pass it one branch's rows (`resolved_findings`, `branch_resolutions`). Counting
+    findings across branches is `per_branch_resolutions_by_slug`'s job — a slug carries no branch, so
+    over every branch one worktree's fix would label the copy another shipped.
     """
     latest: dict[str, dict] = {}
     for e in events:
@@ -333,6 +335,58 @@ def latest_resolutions_by_slug(events: _t.Iterable[dict],
         if prev is None or (e.get("ts", "") > prev.get("ts", "")):
             latest[slug] = e
     return latest
+
+
+#: A finding resolved this way never shipped. Not `false_positive`: an agent wrongly calling a real
+#: finding false is the one way past the reviewer, so the bug sweep and the judge treat it as live.
+HANDLED_OUTCOMES = frozenset({"fixed_pre_commit"})
+
+
+def branch_resolutions(events: _t.Iterable[dict],
+                       resolved_event_names: _t.Collection[str] = RESOLVED_EVENTS
+                       ) -> dict[str | None, dict[str, dict]]:
+    """branch → slug → its newest `_finding_resolved` row on that branch."""
+    by_branch: dict[str | None, list[dict]] = {}
+    for r in events:
+        if r.get("event") in resolved_event_names:
+            by_branch.setdefault(r.get("branch"), []).append(r)
+    return {b: latest_resolutions_by_slug(rows, resolved_event_names) for b, rows in by_branch.items()}
+
+
+def per_branch_resolutions_by_slug(events: _t.Iterable[dict],
+                                   finding_event_names: _t.Collection[str] = FINDING_EVENTS,
+                                   resolved_event_names: _t.Collection[str] = RESOLVED_EVENTS
+                                   ) -> dict[str, dict | None]:
+    """slug → the resolution row that answers for it (None while unresolved): the per-branch policy
+    the bug sweep, the weekly judge, its chart and the rollup share.
+
+    Slugs carry no branch, so two worktrees flagging the same `file:line` share one. Each branch that
+    flagged a slug answers for its own copy with its newest resolution on that branch, so one's fix
+    can't hide what another shipped; the slug takes the first unhandled copy's (`HANDLED_OUTCOMES`),
+    else the first copy's. A copy with no resolution of its own takes the newest from a branch that
+    never flagged the slug: a session that switched branch before committing. Re-resolving on the same
+    branch is still "latest wins" (`latest_resolutions_by_slug`)."""
+    events = list(events)
+    resolved = branch_resolutions(events, resolved_event_names)
+    flagged: dict[str, list[str | None]] = {}
+    for e in events:
+        slug = (e.get("payload") or {}).get("slug")
+        if e.get("event") in finding_event_names and slug and e.get("branch") not in flagged.setdefault(slug, []):
+            flagged[slug].append(e.get("branch"))
+
+    def row_for(slug: str, branch: str | None) -> dict | None:
+        return (resolved.get(branch) or {}).get(slug) or max(
+            (rs[slug] for b, rs in resolved.items() if slug in rs and b not in flagged[slug]),
+            key=lambda r: r.get("ts") or "", default=None)
+
+    def outcome(row: dict | None) -> str:
+        return ((row or {}).get("payload") or {}).get("outcome") or ""
+
+    out: dict[str, dict | None] = {}
+    for slug, branches in flagged.items():
+        rows = [row_for(slug, b) for b in branches]
+        out[slug] = next((r for r in rows if outcome(r) not in HANDLED_OUTCOMES), rows[0])
+    return out
 
 
 def resolved_findings(rows: _t.Iterable[dict], branch: str,

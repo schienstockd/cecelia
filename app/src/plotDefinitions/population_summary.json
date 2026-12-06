@@ -4,6 +4,7 @@
   "category": "compare",
   "sketch": "popImage",
   "answers": "How big is each population, between groups?",
+  "keywords": ["proportion"],
   "modules": {
     "phenotype": ["flow", "clust"],
     "behaviourAnalysis": ["live", "track", "trackclust"],

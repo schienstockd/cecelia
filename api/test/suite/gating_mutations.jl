@@ -79,6 +79,65 @@
   end
 end
 
+# ── pop/rename + pop/move: the runs that read the population follow its path ───────────────────
+# A run names a population by path, so the rename/move routes (and an undo of them) rewrite the run
+# log through `rename_pop_refs!` — else the task history, chain-from-history and the `used_by_runs`
+# guard (`run_pop_reads`) lose every run that read it.
+@testset "API: pop/rename + pop/move carry the run log's population paths along" begin
+  fx = fixture_for(:cells)
+  if fx === nothing
+    @test_skip "cell-table fixture missing"
+  else
+    dir = mktempdir()
+    cp(fx.project, joinpath(dir, basename(fx.project)))
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    empty!(_GATING_HISTORY)
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+        puid, uid, vn = basename(fx.project), fx.uid, fx.value_name
+        base = Dict{String,Any}("projectUid" => puid, "imageUid" => uid,
+                                "valueName" => vn, "popType" => "flow")
+        post(h, extra) = h(Vector{UInt8}(JSON3.write(merge(base, extra))))
+        gate() = Dict{String,Any}("kind" => "rectangle", "x_channel" => "c1", "y_channel" => "c2",
+                                  "x_min" => 0.0, "x_max" => 1.0, "y_min" => 0.0, "y_max" => 1.0)
+        img() = _gating_image(puid, uid)[1]
+        for (n, par) in [("rnqc", "root"), ("rnA", "/rnqc"), ("rnB", "root")]
+            @test post(api_gating_pop_add, Dict{String,Any}("name" => n, "parent" => par, "gate" => gate()))[1] == 200
+        end
+        append_run_log!(img(), "spatialAnalysis.cellContacts", vn, "done",
+                        Dict{String,Any}("popsA" => ["$vn/rnqc/rnA"], "popsB" => ["/rnB"]))
+        pops() = Cecelia.run_log_row(last(read_run_log(img()))).params
+        reads() = run_pop_reads(img())
+
+        st, _ = post(api_gating_pop_rename, Dict{String,Any}("path" => "/rnqc", "newName" => "rnlive"))
+        @test st == 200
+        @test pops()["popsA"] == ["$vn/rnlive/rnA"]
+        @test haskey(reads(), (vn, "/rnlive/rnA")) && !haskey(reads(), (vn, "/rnqc/rnA"))
+
+        st, _ = post(api_gating_pop_move, Dict{String,Any}("path" => "/rnB", "parent" => "/rnlive"))
+        @test st == 200
+        @test pops()["popsB"] == ["/rnlive/rnB"]
+
+        # undo walks the path back, and the run follows it; redo forward again
+        @test post(api_gating_undo, Dict{String,Any}())[1] == 200
+        @test pops()["popsB"] == ["/rnB"]
+        @test post(api_gating_redo, Dict{String,Any}())[1] == 200
+        @test pops()["popsB"] == ["/rnlive/rnB"]
+        @test post(api_gating_undo, Dict{String,Any}())[1] == 200
+        @test post(api_gating_undo, Dict{String,Any}())[1] == 200
+        @test pops() == Dict{String,Any}("popsA" => ["$vn/rnqc/rnA"], "popsB" => ["/rnB"], "valueName" => vn)
+
+        # a refused rename writes nothing to the log
+        st, _ = post(api_gating_pop_rename, Dict{String,Any}("path" => "/rnqc", "newName" => "rnB"))
+        @test st == 400
+        @test pops()["popsA"] == ["$vn/rnqc/rnA"]
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+        empty!(_GATING_HISTORY)
+    end
+  end
+end
+
 # ── pop/move + pop/delete on a multi-selection (`paths`) ─────────────────────────────────────────
 # The population manager's multi-select: ONE request per action, so one save, one broadcast and one
 # undo step for the whole selection — not N requests each rewriting the document. Refusals (a cycle,

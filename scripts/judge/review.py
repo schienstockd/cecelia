@@ -145,18 +145,32 @@ def current(reviews: _t.Iterable[dict]) -> dict[tuple[str, str, str], dict]:
     return out
 
 
+def bug_keys(b: dict) -> list[str]:
+    """Every key a bug stands for: a merged bug (`bugs._merge`) carries its members' in `sources`."""
+    return list(b.get("sources") or ([b["key"]] if b.get("key") else []))
+
+
 def late_answers(record: dict, now: dict[tuple[str, str, str], dict],
                  older: _t.Sequence[dict]) -> dict[tuple[str, str], dict]:
-    """(event, bug key) → the latest answer given to an `older` record after `record`'s pass started."""
+    """(event, bug key) → the latest answer given to an `older` record after `record`'s pass started.
+    An answer to a merged bug counts for every key it stands for (`bug_keys`)."""
     start = (record.get("run") or {}).get("ts") or ""
     late: dict[tuple[str, str], dict] = {}
     for r in older:
-        keys = {b["id"]: b["key"] for b in r.get("bugs", [])}
+        keys = {b["id"]: bug_keys(b) for b in r.get("bugs", [])}
         for (date, event, ref), row in now.items():
             if date == r["date"] and ref in keys and row.get("ts", "") > start and row.get("value") is not None:
-                if row["ts"] > late.get((event, keys[ref]), {}).get("ts", ""):
-                    late[(event, keys[ref])] = row
+                for key in keys[ref]:
+                    if row["ts"] > late.get((event, key), {}).get("ts", ""):
+                        late[(event, key)] = row
     return late
+
+
+def late_answer(late: dict[tuple[str, str], dict], event: str, b: dict | None) -> dict | None:
+    """The latest of `late_answers` for any key `b` stands for: an answer on the older record to a
+    bug this record's pass folded into another lead reaches that lead."""
+    rows = [late[(event, k)] for k in bug_keys(b or {}) if (event, k) in late]
+    return max(rows, key=lambda r: r.get("ts") or "") if rows else None
 
 
 def apply_reviews(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] = ()) -> dict:
@@ -165,14 +179,14 @@ def apply_reviews(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[d
     `owner_answer`, a fix session sets `fix_session` (its time; the issue mirror labels it).
 
     `older`: earlier records whose answers came after `record`'s pass started. The owner was still
-    working the older record then, so those answers apply here too, matched by bug key; the latest
-    answer per bug wins."""
+    working the older record then, so those answers apply here too, matched by bug key (a merged bug's
+    `sources` included, either side); the latest answer per bug wins."""
     now = current(reviews)
     record = json.loads(json.dumps(record))   # deep copy; the caller's record is left alone
     late = late_answers(record, now, older)
 
     def answer(event: str, b: dict) -> dict | None:
-        rows = [r for r in (now.get((record["date"], event, b["id"])), late.get((event, b.get("key"))))
+        rows = [r for r in (now.get((record["date"], event, b["id"])), late_answer(late, event, b))
                 if r and r.get("value") is not None]
         return max(rows, key=lambda r: r.get("ts") or "") if rows else None
 
@@ -293,7 +307,7 @@ def pending(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] =
     reviews = list(reviews)
     now = current(reviews)
     late = late_answers(record, now, older)
-    keys = {b["id"]: b.get("key") for b in record.get("bugs", [])}
+    bugs = {b["id"]: b for b in record.get("bugs", [])}
     start = (record.get("run") or {}).get("ts") or ""
     # a rule answered on an older record after this pass proposed it again: the answer covers this one too
     late_rules = {rule for rule, ts in rule_answers(older, reviews).items() if start and _rules._utc(ts) > _rules._utc(start)}
@@ -303,7 +317,7 @@ def pending(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] =
         row = now.get((record["date"], event, ref))
         if row and row.get("value") is not None:
             return row["value"]
-        return (late.get((event, keys.get(ref))) or {}).get("value")
+        return (late_answer(late, event, bugs.get(ref)) or {}).get("value")
 
     def answered(item: dict) -> bool:
         if item["kind"] == "rule":

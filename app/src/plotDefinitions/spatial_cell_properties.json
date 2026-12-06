@@ -4,6 +4,7 @@
   "category": "compare",
   "sketch": "cellDistance",
   "answers": "How do distance or contact differ between groups?",
+  "keywords": ["neighbourhood"],
   "module": "spatialAnalysis",
   "family": "summary",
   "defaultOn": ["spatialAnalysis"],

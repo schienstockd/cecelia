@@ -63,35 +63,31 @@ function _behaviour_image(img::CciaImage)
     (; _observer_image_header(img)..., behaviour = out)
 end
 
-# The feature list a clustering run was computed on → the shared sidecar reader (population_manager.jl),
-# which knows the sidecar's family-qualified and legacy key layouts. Behaviour/HMM clustering is the
-# `clusters` family, so no family argument is needed here.
-
 # Collect the `clusters.{suffix}` distributions from one table's obs (cell props = clustPops, track props
-# = clustTracks) into `out`. The run's feature list is the SAME for a suffix across every image, so it's
-# recorded ONCE into `feats` (returned as a top-level `featuresByRun` map) rather than repeated on every
-# entry — that repetition was the bulk of a set-scoped payload.
-function _collect_cluster_cols!(out, feats::AbstractDict, vn::AbstractString, props::AbstractString, gran::Symbol;
-                                chans_of = nothing, own_uid = nothing)
+# = clustTracks) into `out`. A run's feature list is recorded ONCE in the top-level `featuresByRun` (built
+# from `_cluster_runs`) rather than repeated on every entry — that repetition was the bulk of a set-scoped
+# payload. `run_of` names each entry's run there; an entry carries `run` when that is not its bare suffix.
+function _collect_cluster_cols!(out, run_of::AbstractDict, uid::AbstractString, vn::AbstractString,
+                                props::AbstractString, gran::Symbol)
     df = _read_obs(props); df === nothing && return
     for c in names(df)
         startswith(c, "clusters.") || continue
         d = _category_distribution(df[!, c]); d.n == 0 && continue
         suffix = c[ncodeunits("clusters.")+1:end]
-        haskey(feats, suffix) || (f = _clustfeatures_features(props, suffix; chans_of = chans_of, own_uid = own_uid); isempty(f) || (feats[suffix] = f))
-        push!(out, (; valueName = vn, suffix = suffix, granularity = string(gran),
-                     nClusters = d.nDistinct, n = d.n,
-                     largestFrac = isempty(d.top) ? 0.0 : d.top[1].fraction, sizes = d.top))
+        e = (; valueName = vn, suffix = suffix, granularity = string(gran),
+             nClusters = d.nDistinct, n = d.n,
+             largestFrac = isempty(d.top) ? 0.0 : d.top[1].fraction, sizes = d.top)
+        key = get(run_of, (String(uid), String(vn), suffix, gran), suffix)
+        push!(out, key == suffix ? e : (; e..., run = key))
     end
 end
 
 # One image's clustering runs: cell-level (clustPops) + track-level (clustTracks) cluster distributions.
-function _cluster_image(img::CciaImage, feats::AbstractDict)
+function _cluster_image(img::CciaImage, run_of::AbstractDict)
     out = Any[]
     for vn in sort(img_value_names(img))
-        chans_of = run_channel_names(img, vn)      # legacy raw features → channel names
-        _collect_cluster_cols!(out, feats, vn, img_label_props_path(img, vn), :cell; chans_of, own_uid = img.uid)
-        _collect_cluster_cols!(out, feats, vn, img_track_props_path(img, vn), :track; chans_of, own_uid = img.uid)
+        _collect_cluster_cols!(out, run_of, img.uid, vn, img_label_props_path(img, vn), :cell)
+        _collect_cluster_cols!(out, run_of, img.uid, vn, img_track_props_path(img, vn), :track)
     end
     (; _observer_image_header(img)..., clusters = out)
 end
@@ -105,14 +101,66 @@ cells. Reads the `live.cell.hmm.*` obs columns via `pop_df`. Slice D of OBSERVER
 behaviour_summary(proj::CciaProject; image_uid::AbstractString = "", set_uid::AbstractString = "") =
     observer_image_summary(proj, _behaviour_image; image_uid = image_uid, set_uid = set_uid)
 
+# ── Clustering RUNS — one identity for profiles, feature lists and lineage ──────────
+# A run is the set of (image, segmentation) tables it wrote (`cluster_run_tables`: the same `at`, each
+# naming the other's image in `partOf`). The suffix alone is not one: two segmentations clustered
+# SEPARATELY under one suffix share it — and the images — but not clusters (cf. `cluster_run_id`, which
+# puts the segmentation in the run for the same reason), and a member re-clustered alone since carries
+# the suffix with other cluster ids. A joint run over B and T is one run; two separate runs are two.
+
+# Every run any in-scope table took part in, once each, in first-seen order: `anchor`/`vn` are the table
+# it was first seen on, `tables` its `(uid, segmentation)` members, `part`/`valueNames` their images and
+# segmentations, `features` its feature list (empty for a legacy entry with none).
+function _cluster_runs(by_uid::AbstractDict, scope_imgs)
+    runs = NamedTuple[]; seen = Set{Any}()
+    for img in scope_imgs, vn in sort(img_value_names(img))
+        for (gran, path) in ((:cell, img_label_props_path(img, vn)), (:track, img_track_props_path(img, vn)))
+            isfile(path) || continue
+            for sfx in sort!(collect(_clustfeatures_suffixes(path)))
+                part = _clustfeatures_part_of(_clustfeatures_entry(path, sfx), img.uid)
+                cand = vcat([img], CciaImage[by_uid[u] for u in part if u != img.uid && haskey(by_uid, u)])
+                tables = sort!([(String(cand[i].uid), v) for (i, v) in
+                                cluster_run_tables(cand, sfx, img, vn; granularity = gran)])
+                key = (sfx, gran, tables)
+                key in seen && continue
+                push!(seen, key)
+                feats = _clustfeatures_features(path, sfx; chans_of = run_channel_names(img, vn), own_uid = img.uid)
+                push!(runs, (; suffix = sfx, granularity = gran, tables = tables,
+                             part = sort!(unique(first.(tables))), valueNames = sort!(unique(last.(tables))),
+                             features = feats, anchor = img, vn = vn, props = path))
+            end
+        end
+    end
+    runs
+end
+
+# Each run's key in the summary's maps: its bare suffix while no other run in scope shares it (what
+# every single-run project has always read), else qualified `suffix@granularity:segmentations@images`.
+function _cluster_run_keys(runs)
+    n = Dict{String,Int}()
+    for r in runs; n[r.suffix] = get(n, r.suffix, 0) + 1; end
+    [n[r.suffix] == 1 ? r.suffix :
+     string(r.suffix, "@", r.granularity, ":", join(r.valueNames, "+"), "@", join(r.part, ","))
+     for r in runs]
+end
+
+# (image uid, segmentation, suffix, granularity) → the key of the run that table belongs to.
+function _cluster_run_of(runs, keys)
+    out = Dict{Tuple{String,String,String,Symbol},String}()
+    for (r, k) in zip(runs, keys), (u, v) in r.tables
+        get!(out, (u, v, r.suffix, r.granularity), k)
+    end
+    out
+end
+
 # ── Cluster PROFILES — what defines each cluster ─────────────────────────────────
 # Sizes say how the points landed, not what a cluster IS. The profile is the per-cluster heatmap's
 # matrix (ClusterHeatmapPanel: matrix/profile over `clusters.{suffix}`, root pop, z-scored), produced by
 # the SAME `plot_summary_data` call the panel's request reaches — so what an agent reads is what the user
-# sees, and there is no second aggregation to drift. One per RUN: a run is (suffix, granularity, the
-# images it pooled — `partOf`); its segmentations are pooled by `plot_summary_data` itself
-# (`co_clustered_value_names`). Run-wide even when the summary is scoped to one image: a cluster's
-# definition belongs to the run, and the z-score is across the run's clusters.
+# sees, and there is no second aggregation to drift. One per RUN (`_cluster_runs`); its segmentations are
+# pooled by `plot_summary_data` itself, from the run's own tables. Run-wide even when the
+# summary is scoped to one image: a cluster's definition belongs to the run, and the z-score is across
+# the run's clusters.
 
 const _PROFILE_DIGITS = 2
 
@@ -121,85 +169,75 @@ _round_or_null(v) = (v isa Real && isfinite(v)) ? round(Float64(v); digits = _PR
 # One run's profile — `features` as rows (`z` parallel to `clusters`), `n` the rows per cluster. A run
 # whose matrix cannot be built (a stale sidecar naming a column the table lost) reports `error` rather
 # than failing the whole summary.
-function _cluster_profile(by_uid::AbstractDict, sfx::AbstractString, gran::Symbol,
-                          part::Vector{String}, feats::Vector{String})
-    imgs = CciaImage[by_uid[u] for u in part if haskey(by_uid, u)]
-    head = (; suffix = String(sfx), granularity = string(gran), imageUids = [im.uid for im in imgs])
+function _cluster_profile(by_uid::AbstractDict, run, key::AbstractString)
+    sfx, gran, feats = run.suffix, run.granularity, run.features
+    imgs = CciaImage[by_uid[u] for u in run.part if haskey(by_uid, u)]
+    head = (; run = String(key), suffix = String(sfx), granularity = string(gran),
+            imageUids = [im.uid for im in imgs], valueNames = run.valueNames)
     isempty(imgs) && return (; head..., error = "none of the run's images are in this project")
-    vns = co_clustered_value_names(first(imgs), sfx; granularity = gran)
     pop_type = gran === :track ? "trackclust" : "clust"
+    # pooled from the first image's table of the run: `plot_summary_data` resolves the run's tables from it
+    vn = first(v for (u, v) in run.tables if u == imgs[1].uid)
     r = try
         plot_summary_data(imgs, [im.uid for im in imgs], pop_type,
                           ["root"], "matrix"; scope = :summarised, granularity = gran,
-                          matrix_mode = "profile", measures = feats,
+                          value_name = vn, matrix_mode = "profile", measures = feats,
                           category = _cluster_measure_prefix(pop_type) * sfx,
                           zscore = true, cluster_suffix = sfx)
     catch e
-        return (; head..., valueNames = vns, error = first(sprint(showerror, e), 200))
+        return (; head..., error = first(sprint(showerror, e), 200))
     end
     clusters = String.(r["xLabels"])
     val = Dict((String(c["x"]), String(c["y"])) => c["value"] for c in r["cells"])
     rows = [(; feature = String(m), z = [_round_or_null(get(val, (k, String(m)), nothing)) for k in clusters])
             for m in r["yLabels"]]
-    (; head..., valueNames = vns, clusters = clusters, n = Int.(r["xCounts"]), features = rows,
+    (; head..., clusters = clusters, n = Int.(r["xCounts"]), features = rows,
        missingFeatures = setdiff(feats, String.(r["yLabels"])))
-end
-
-# Every run any in-scope image took part in, once each, in first-seen order.
-function _cluster_profiles(proj::CciaProject, scope_imgs)
-    by_uid = Dict(im.uid => im for im in images(proj))
-    for im in scope_imgs; by_uid[im.uid] = im; end
-    runs = Dict{Tuple{String,Symbol,Vector{String}},Vector{String}}(); order = Tuple{String,Symbol,Vector{String}}[]
-    for img in scope_imgs, vn in sort(img_value_names(img))
-        for (gran, path) in ((:cell, img_label_props_path(img, vn)), (:track, img_track_props_path(img, vn)))
-            isfile(path) || continue
-            for sfx in sort!(collect(_clustfeatures_suffixes(path)))
-                feats = _clustfeatures_features(path, sfx; chans_of = run_channel_names(img, vn), own_uid = img.uid)
-                isempty(feats) && continue
-                part = sort!(_clustfeatures_part_of(_clustfeatures_entry(path, sfx), img.uid))
-                key = (sfx, gran, part)
-                haskey(runs, key) || (runs[key] = feats; push!(order, key))
-            end
-        end
-    end
-    [_cluster_profile(by_uid, k..., runs[k]) for k in order]
 end
 
 """
     cluster_summary(proj; image_uid="", set_uid="") -> NamedTuple
 
 Per image, each clustering run (`clusters.{suffix}`): n clusters, cluster sizes, largest fraction (cell
-obs for clustPops, track obs for clustTracks) — plus a top-level `featuresByRun` (`{suffix => features}`)
+obs for clustPops, track obs for clustTracks) — plus a top-level `featuresByRun` (`{run => features}`)
 holding each run's feature list ONCE instead of on every per-image entry, and `profiles`: per RUN
-(suffix × granularity × the images it pooled, over every segmentation it ran on) the cluster heatmap's
-matrix — `clusters` (ids), `n` (rows per cluster), `features: [{feature, z}]` with `z` the z-scored
-per-cluster mean (across the run's clusters, `nothing` where undefined), rounded. Computed by
+(suffix × granularity × the images it pooled × the segmentations clustered together) the cluster
+heatmap's matrix — `clusters` (ids), `n` (rows per cluster), `features: [{feature, z}]` with `z` the
+z-scored per-cluster mean (across the run's clusters, `nothing` where undefined), rounded. Computed by
 `plot_summary_data`, the heatmap's own aggregation. Slice D of OBSERVER_DATA_ACCESS_PLAN.md. `runs`: per
 cell run its params (resolution, …) and, for a refine run, what it refines (`_cluster_runs_lineage`).
+A run's key is its suffix; when two runs share a suffix (segmentations clustered separately, a cell and a
+track run) each is qualified `suffix@granularity:segmentations@images`, and the per-image entries and
+profiles carry that key as `run`.
 """
 function cluster_summary(proj::CciaProject; image_uid::AbstractString = "", set_uid::AbstractString = "")
-    feats = Dict{String,Vector{String}}()
     scope = _observer_scope_images(proj, image_uid, set_uid)
-    imgs = [_cluster_image(img, feats) for img in scope]
-    (; projectUid = proj.uid, images = imgs, featuresByRun = feats,
-       profiles = _cluster_profiles(proj, scope), runs = _cluster_runs_lineage(scope))
+    by_uid = Dict(im.uid => im for im in images(proj))
+    for im in scope; by_uid[im.uid] = im; end
+    runs = _cluster_runs(by_uid, scope); keys = _cluster_run_keys(runs)
+    run_of = _cluster_run_of(runs, keys)
+    feats = Dict{String,Vector{String}}(k => r.features for (r, k) in zip(runs, keys) if !isempty(r.features))
+    (; projectUid = proj.uid, images = [_cluster_image(img, run_of) for img in scope], featuresByRun = feats,
+       profiles = [_cluster_profile(by_uid, r, k) for (r, k) in zip(runs, keys) if !isempty(r.features)],
+       runs = _cluster_runs_lineage(runs, keys))
 end
 
 # Per CELL clustering run: the params it was made with and, for a refine run, the population and run it
-# refines and why it is stale — `{suffix => {params, refines?: {pop, run}, stale?}}`, from the first
-# image + segmentation that carries the run (docs/todo/CLUSTER_REFINE_PLAN.md). The run tree the cluster
+# refines and why it is stale — `{run => {params, refines?: {pop, run}, stale?}}`, from the image +
+# segmentation the run was first seen on (docs/todo/CLUSTER_REFINE_PLAN.md). The run tree the cluster
 # page shows, so an agent reads the levels the user built.
-function _cluster_runs_lineage(scope)::Dict{String,Any}
-    out = Dict{String,Any}()
-    for img in scope, vn in sort(img_value_names(img))
-        props = img_label_props_path(img, vn)
-        sfxs = sort!(collect(setdiff(_clustfeatures_suffixes(props), keys(out))))
-        isempty(sfxs) && continue
-        m = load_pop_tree(img; value_name = vn, pop_type = "clust", backfill_save = false)
-        for sfx in sfxs
-            run = cluster_run_info(img, vn, props, sfx; m = m)
-            run === nothing || (out[sfx] = run)
-        end
+function _cluster_runs_lineage(runs, keys)::Dict{String,Any}
+    out = Dict{String,Any}(); trees = Dict{Tuple{String,String},Any}()
+    for (r, k) in zip(runs, keys)
+        r.granularity === :cell || continue
+        m = get!(() -> load_pop_tree(r.anchor; value_name = r.vn, pop_type = "clust", backfill_save = false),
+                 trees, (r.anchor.uid, r.vn))
+        run = cluster_run_info(r.anchor, r.vn, r.props, r.suffix; m = m)
+        run === nothing || (out[k] = run)
     end
     out
 end
+
+# Over a scope of images directly (the cluster page's run tree for those images).
+_cluster_runs_lineage(scope) = (rs = _cluster_runs(Dict(im.uid => im for im in scope), scope);
+                                _cluster_runs_lineage(rs, _cluster_run_keys(rs)))

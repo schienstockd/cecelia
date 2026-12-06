@@ -371,6 +371,26 @@ class RollupTest(unittest.TestCase):
         self.assertNotIn("`false_positive`: 1", md)
         self.assertIn("[**fixed_pre_commit**]", md)
 
+    def test_rollup_a_fix_on_one_branch_does_not_hide_a_copy_another_shipped(self):
+        # slugs carry no branch: feat/x shipped `file:line`, feat/y flagged the same line and fixed
+        # it later. The judge (`rules.resolutions`, `bugs.tag`) counts the slug as shipped; so must this.
+        finding = {"event": "fanout_audit_finding", "source": "live", "pr": None,
+                   "payload": {"slug": "fanout-5a5a5a5a", "file": "d.jl", "line": 4,
+                               "desc": "same line, two worktrees", "marker": "confirmed"}}
+        events = [
+            {**finding, "ts": "2026-10-06T10:00:00Z", "branch": "feat/x"},
+            {"event": "fanout_audit_finding_resolved", "source": "live", "ts": "2026-10-06T10:05:00Z",
+             "branch": "feat/x", "payload": {"slug": "fanout-5a5a5a5a", "outcome": "shipped_with_finding",
+                                             "reason": "follow-up"}},
+            {**finding, "ts": "2026-10-06T11:00:00Z", "branch": "feat/y"},
+            {"event": "fanout_audit_finding_resolved", "source": "live", "ts": "2026-10-06T11:05:00Z",
+             "branch": "feat/y", "payload": {"slug": "fanout-5a5a5a5a", "outcome": "fixed_pre_commit"}},
+        ]
+        md = render_rollup(events, rendered_ts="2026-10-06T12:00:00Z")
+        self.assertIn("**1 findings**", md)
+        self.assertIn("`shipped_with_finding`: 1", md)
+        self.assertNotIn("`fixed_pre_commit`: 1", md)
+
     def test_rollup_row_shows_the_resolution_reason(self):
         events = [
             {"event": "fanout_audit_finding", "source": "live", "ts": "2026-10-05T10:00:00Z",

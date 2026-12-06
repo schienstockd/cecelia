@@ -569,6 +569,39 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("resolved", out)
         self.assertNotIn("1 fixed", out)
 
+    def test_a_followed_stream_reports_a_judge_state_change(self):
+        # A followed stream runs for days: a judge failure that lands after startup must be
+        # appended, and a later good pass must say the warning cleared — once each, not per event.
+        store = self.log_path.parent / "judge-runs"
+        store.mkdir()
+        today = _dt.datetime.now(_dt.timezone.utc).date()
+
+        def record(kind, days_ago):   # each pass writes its own dated record, as the judge does
+            day = today - _dt.timedelta(days=days_ago)
+            (store / f"{day}.json").write_text(json.dumps({"kind": kind}), encoding="utf-8")
+
+        record("pass", 2)
+        events = [{"event": "fanout_audit_run", "ts": "2026-09-27T10:00:00Z", "payload": {}}]
+
+        def fake_follow(*_a, **_kw):
+            yield events[0]
+            record("failure", 1)
+            yield events[0]
+            yield events[0]
+            record("pass", 0)
+            yield events[0]
+
+        buf = io.StringIO()
+        with mock.patch.object(console, "follow_events", fake_follow), \
+                mock.patch.object(console, "auto_run_line", return_value=None):
+            console._run_stream_mode([], self.log_path, out=buf, use_colour=False,
+                                     follow=True, width=120)
+        lines = buf.getvalue().splitlines()
+        self.assertEqual(sum("pass failed" in ln for ln in lines), 1)
+        self.assertEqual(lines.count(console.JUDGE_CLEARED_LINE), 1)
+        self.assertLess(next(i for i, ln in enumerate(lines) if "pass failed" in ln),
+                        lines.index(console.JUDGE_CLEARED_LINE))
+
 
 class DashboardTest(unittest.TestCase):
     """The pure renderer — build a state, ask for a frame, assert on the frame."""

@@ -29,6 +29,9 @@ struct CompositeTask <: CciaTask
     fun_name::String
 end
 
+# Param key under which the image-scope composite executor hands each step its run id.
+const COMPOSITE_RUN_ID_KEY = "_compositeRunId"   # `_`: injected, so run logs + methods skip it
+
 const _COMPOSITE_SPEC_PATHS = Dict{String, String}()
 
 # A built-in composite's spec is keyed by name in `_COMPOSITE_SPEC_PATHS`; a custom one (`register_task!`)
@@ -286,7 +289,11 @@ function _run_task(task::CompositeTask, img::CciaImage, params::Dict{String,Any}
     end
 
     n_steps            = length(steps)
-    cur_params         = copy(params)
+    # One id per composite run, seen by every step: a step that leaves state on disk for a later step
+    # of the SAME run stamps it with this and refuses an unstamped or foreign stamp (the correction
+    # carry-over — a snapshot an aborted run left behind must not be restored by a later one).
+    cur_params         = merge(copy(params),
+                               Dict{String,Any}(COMPOSITE_RUN_ID_KEY => gen_uid(16)))
     result             = nothing
     intermediate_files = String[]   # filenames created by non-final steps
 

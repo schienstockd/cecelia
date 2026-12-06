@@ -10,6 +10,8 @@
 // because `SERVER_LOG_SOURCES` is a CONTRACT with `app/src/log_stream.jl`, asserted by the
 // "log sources agree across languages" testset.
 
+import { matchesQuery } from './textQuery'
+
 export type LogLevel = 'info' | 'warn' | 'error'
 
 /** The chip axis: one per runtime component that can talk. */
@@ -125,17 +127,10 @@ export function isVisible(
   opts: { groups: LogGroup[]; level: LogLevel | 'all'; query?: string },
 ): boolean {
   if (opts.level !== 'all' && e.level !== opts.level) return false
-  if (!matchesQuery(e, opts.query)) return false
+  // The one list-search rule (`textQuery.matchesQuery`: every word, anywhere), over the row AND its
+  // detail — a stacktrace is where the file name is.
+  if (!matchesQuery([e.message, e.source, e.detail], opts.query ?? '')) return false
   return e.level === 'error' || opts.groups.includes(logGroup(e.source))
-}
-
-/** Case-insensitive substring over the row AND its detail — a stacktrace is where the file name is. */
-export function matchesQuery(e: FilterableEntry, query?: string): boolean {
-  const q = (query ?? '').trim().toLowerCase()
-  if (!q) return true
-  return e.message.toLowerCase().includes(q)
-    || (e.source ?? '').toLowerCase().includes(q)
-    || (e.detail ?? '').toLowerCase().includes(q)
 }
 
 /**

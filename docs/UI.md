@@ -169,7 +169,8 @@ Four rules, all of them load-bearing:
    actually in front of you started blank on every page load while the pop-out showed history.
 
 Filtering, grouping, gap detection and the copy format are pure functions in `utils/logFilter.ts`
-(unit-tested) — the SFC only renders.
+(unit-tested) — the SFC only renders. The search box uses the one list-search rule
+(`utils/textQuery.ts`: every word must appear, in any order) over message, source and the stacktrace.
 
 ## Settings — who sees which section
 
@@ -2345,6 +2346,10 @@ previous draw (`utils/slowPaint.ts`): if that took ≥ 200 ms, the next one firs
 ("Redrawing…") and dims the old chart, waits two frames so that paints, then draws. The wheel's CSS
 rotation is composited, so it keeps turning during the draw. A host already showing its own wheel
 passes `hostBusy` so the two don't stack (`SummaryPanel`). Fast plots never cross the threshold.
+A view that draws its own Plot through `usePlotResize` opts in with `usePlotResize(host, render,
+{ slowPaint: true })` and shows `<PlotSpinner v-else-if="redrawing" label="Redrawing…" />` on the
+returned `redrawing`, plus a stale dim on its host (`TrackPathsView`, `TrackDiagnosticsView`); a small
+one is listed with its reason in `composables/usePlotResize.test.ts`, which fails on an unlisted one.
 
 **A slow plot should also say its content is STALE.** The flow plots dim the planes while a render is
 queued or running (`.planes-stale`, tied to the same delayed flag as the wheel). Without it a slow

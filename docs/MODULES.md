@@ -777,7 +777,10 @@ that list is neither shown nor sent — the Task Runner drops it from the run's 
 not the form (until the picker is edited: a click commits what is on show)
 (`pruneChannelSelections` in `frontend/src/tasks/paramValues.ts`; `channelRoles` keys too). A picker
 whose every channel is missing is not sent empty — several tasks read `[]` as "all channels" — the
-Run button is refused with "<label>: none on these images" instead.
+Run button is refused with "<label>: none on these images" instead. A picker cut only in part still
+runs, but the Run panel shows a warn note ("Channels not on every image left out", each picker and its
+dropped names on hover — `trimmed` / `trimmedChannelsNote`): with mixed panels the shared list can be
+AF alone, and a run on it must not pass unnoticed.
 The submitted value is a list of channel **names**; the handler resolves them with
 `channel_indices(get(params, "channels", nothing), channel_names(img; value_name = value_name), …)`
 — 0-based, errors by name. Both helpers are mandatory (`app/CLAUDE.md` → *Channel names → indices*) and a
@@ -1594,7 +1597,7 @@ Files created by the final step are never deleted.
 A generic `CompositeTask` struct in `task.jl` handles execution:
 
 1. Looks up each step's task via `_task_from_fun_name`.
-2. Passes the full composite params dict to step 1.
+2. Passes the full composite params dict to step 1, plus `params["_compositeRunId"]` (`COMPOSITE_RUN_ID_KEY`) — one fresh id per image-scope composite run, the same for every step. A step that leaves state on disk for a later step of the same run stamps it with this id, and the later step refuses a missing or different one, so a run that aborted mid-way cannot hand its leftovers to a later run or to the step run on its own (the correction carry-over, `app/src/tasks/segment/carry_over_sidecars.jl`).
 3. After each step, injects `params["valueName"] = result["valueName"]` so the next step reads the previous step's output. Each step re-reads `ccid.json` from disk and finds the filepath registered by the previous step. The set-scope composite additionally threads `result["stateColumn"]` → `params["hmmStates"] = [stateColumn]`, so `behaviour.hmm` chains states → transitions on a single user-set `colName` without exposing the derived state column (see `hideInComposite` above).
 4. If any step returns `nothing` (failure), the composite aborts and returns `nothing` immediately — no cleanup is attempted.
 5. Progress from each step is scaled into a `1/N` slice of the total bar (step 1 → 0–50%, step 2 → 50–100% for a two-step composite).

@@ -32,7 +32,7 @@ end
         "references" => [Dict("name" => "Collagen", "channels" => Dict("d1" => "SHG"))],
         "measure" => ["uptake"], "compare" => String[], "expectation" => "", "text" => "Measure uptake of B cells")
     p = acq_review_prompt(plan, ["m1 — uidA"], ["Different objective between movies", "Settings differ (m1)"])
-    @test occursin("Plan: “Measure uptake of B cells”", p)
+    @test occursin("Plan: “Compare uptake of B cells and Beads”", p)    # rebuilt from the plan, not its stored `text`
     @test occursin("- B cells — Beads · GFP: GFP", p) && occursin("- Beads (points, counted) — Beads · GFP: Beads", p)
     @test occursin("Reference channels", p) && occursin("Collagen", p) && occursin("Measures: uptake", p)
     @test occursin("- m1 — uidA", p)
@@ -64,6 +64,16 @@ end
     pd = acq_review_prompt(merge(plan, Dict{String,Any}("expectation" => "old note")), ["m1 — uidA"]; design = d)
     @test occursin("Question: Do OT-I move faster than gBT?", pd) && occursin("Expectation: higher in A", pd)
     @test occursin("Image groups compared: Panel; replicate (n): Mouse", pd) && !occursin("old note", pd)
+    # the `Plan:` sentence carries the design's expectation as it is now, never the one its stored
+    # `text` was saved with — so it can't disagree with the `Expectation:` line
+    stale = merge(plan, Dict{String,Any}("text" => "Compare uptake of B cells and Beads (expected lower in B)"))
+    ps = acq_review_prompt(stale, ["m1 — uidA"]; design = d)
+    @test occursin("Plan: “Compare uptake of B cells and Beads (expected higher in A)”", ps) && !occursin("lower in B", ps)
+    @test occursin("Plan: “Compare uptake of B cells and Beads (old note)”",
+                   acq_review_prompt(merge(plan, Dict{String,Any}("expectation" => "old note")), String[];
+                                     design = experiment_design_from(Dict("group" => ["Panel"]))))
+    @test Cecelia.acq_plan_sentence(merge(plan, Dict{String,Any}("compare" => ["B cells"])), d) == "Measure uptake of B cells (expected higher in A)"
+    @test Cecelia.acq_plan_sentence(Dict{String,Any}("objects" => Any[])) == ""
     pu = acq_review_prompt(merge(plan, Dict{String,Any}("expectation" => "old note")), ["m1 — uidA"];
                            design = experiment_design_from(Dict("group" => ["Panel"])))
     @test occursin("Expectation: old note", pu) && !occursin("Question:", pu)
@@ -158,7 +168,7 @@ end
         @test st == 200 && rec.status == "running" && rec.acqReview.entryId == id && rec.acqReview.round == 1
         wait_idle(proj.uid)
         sent = only(fake.seen_opts)
-        @test occursin("Plan: “Track B cells”", sent) && occursin("- m1 — $uid1", sent)
+        @test occursin("Plan: “Measure measurements of B cells”", sent) && occursin("- m1 — $uid1", sent)
         @test occursin("do NOT repeat", sent) && occursin("carries ~1.0 photons per voxel", sent)
         allowed = match(r":allowed_tools => \[([^\]]*)\]", sent)[1]
         denied  = match(r":disallowed_tools => \[([^\]]*)\]", sent)[1]
