@@ -10,6 +10,54 @@ it gets, and turn what it keeps into a notebook, a kept analysis or a module in 
 plots, boards, claims and the methods report still read only registered steps, notebooks and modules
 (a kept analysis is a module).
 
+## The claim this plan tests
+
+Agents will do more and more of the analysis. Cecelia is the layer that makes their work **durable**
+(it lives in the project after the session ends, and goes with an export) and **checkable** (each
+number the agent reports traces to code Cecelia recorded, and a clean rerun gives it again). The
+claim is not that agents get better answers with Cecelia.
+
+- **Test, after P2:** 3 fresh sessions on the `d817a2bb` ask, with no "keep this" prompt. Each
+  project is then exported, and the bundle is imported into a separate Cecelia, so "found" means it
+  survived the export. That Cecelia has its own config dir (`CECELIA_DEV_DIR`, which Python and Pluto
+  also read) and its own backend on a port that is not this user's. The grader's MCP servers, Python and
+  Pluto get that `CECELIA_DEV_DIR` and its `CECELIA_API_URL`. The API token is read from that config
+  dir, so `scripts/agent_eval/run_app.py` `mcp_config`, which sets only the URL, needs
+  `CECELIA_DEV_DIR` added. No original project and none of the session's modules are within reach.
+  - A kept analysis's module lives in the machine-wide `<config_dir>/modules/`, not in the project. The
+    bundle carries only `moduleCode/<sha256>/`, and import doesn't put it back. So the grader installs
+    the module from that copy by hand and reloads modules before `run_task`. The result records this as
+    a manual step. The installed code's hash must equal the `sha256` in the run's record, which shows
+    the code that ran is the code that travelled. P2 decides whether import restores the module.
+  - A fresh grader session works on that copy. It is a developer session with Bash, the repo and the
+    autonomous server in no-GUI mode. It gets the final answer and the list of Cecelia tool calls with
+    their arguments, taken from the transcript, but not their results and not the agent's reasoning.
+    The import keeps the project uid, so the logged arguments work as they are.
+  - For each number the answer presents as a result, the grader finds the source and repeats it:
+    - a cited read tool is repeated as the same call, with the logged arguments;
+    - a kept analysis is rerun with `run_task` under a new run name;
+    - a notebook is run headlessly in Pluto, the same way promotion's pre-run does it;
+    - upstream steps such as the clustering are never rerun; the comparison runs on the recorded runs;
+    - a number whose source is `run_scratch` or a file under `scratch/` counts as **not found**: the
+      export drops scratch, and scratch is not a kept result.
+- **What counts as presented as a result** uses the markers the guidance already defines
+  (`mcp/cecelia_mcp/guidance.py`, the number-citation rule and *On claims*): a number with a tool
+  citation, or one stated as a finding. A number worded as inference is counted but not graded. There
+  is no new "exploratory" label.
+- **Pass:** in 2 of 3 sessions, the headline result (does `tissues_af` separate the populations better
+  than `tissues`: the cross-table and the marker AUCs) is found and reproduced, and so is every other
+  number presented as a result. A headline that can't be found fails the session, however it is worded.
+  Without that rule, an answer that marks everything as inference passes with nothing kept.
+- **Baseline:** `d817a2bb` today scores none: its numbers came from scripts in `/tmp`, and its
+  populations were rebuilt by hand.
+- **If it fails:** one change to the guidance and the reply text, then the 3 sessions run again. If they
+  fail a second time, the claim is narrowed to "durable when asked": 3 more sessions with the "keep
+  this" prompt added, judged by the same pass rule. If that fails too, `promote_scratch` is removed.
+  Kept analyses already made stay, because they are ordinary modules, and so does the `analysis`
+  output kind. The plan records that the claim failed.
+- **P1 passing does not test the claim.** An agent can use `run_scratch` and still answer from
+  scratch. P1 shows the agent reaches for the tool; this test shows its results last.
+
 ## Evidence (2026-12-06)
 
 The 9 analysis sessions that used Cecelia's MCP tools between 15 and 25 Nov 2026: 6 started in the home
@@ -45,7 +93,8 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
 - **Debug REPL** — `POST /api/repl` (`api/src/repl_api.jl`): evaluates in the server process, off unless
   `CECELIA_REPL=1` and loopback-bound. Not offered to agents.
 - **Resident worker pattern** — `preview/preview_worker.py` + `api/src/preview_api.jl`: a long-lived
-  process started on demand, stopped with the app (`_stop_preview_worker!`).
+  process started on demand, stopped with the app (`_stop_preview_worker!`). The scratch worker doesn't
+  use it (Decision 2).
 - **Starting runs** — the `cecelia-autonomous` server (`run_task`, `run_chain`). In GUI mode (the plugin sets
   `CECELIA_MCP_GUI=1`) each call is approved by the user, with the refusals in
   `docs/todo/AGENT_GUI_RUNS_PLAN.md`. The agent-eval runner also starts it, with no built-in tools and
@@ -80,22 +129,44 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
      friction this plan exists to remove.
    - **Julia** uses the REPL contract (`load_project` / `pop_df` / `label_props`). It stays for table
      analysis the user wants as a notebook, since Pluto notebooks are Julia.
-2. **Resident workers, not the debug REPL.** One process per language, each started on its first call,
-   stopped after an idle timeout and with the app, like the preview worker. Python runs in the pixi
-   default env and is spawned the way the preview worker is (`app/src/preview.jl`: `python_bin_for`,
-   `PYTHONPATH => _python_dir()`), so `import cecelia.*` works with no path set-up. `run_py` is not the
-   launcher here: it runs a one-shot script per task, while this worker stays resident. `app/src/preview.jl`
-   says a resident Python process over WS has one implementation here, so `PreviewWorker` (launch, ping,
-   kill-the-tree close) is generalised, not cloned: the env is already a field, so what moves out is
-   the preview-specific port and env vars (`preview.jl`, `CECELIA_PREVIEW_PORT`, BLAS caps), and the
-   scratch worker gets its own entry in `SERVICE_PORT_BASE` / `SERVICE_PORT_ENV` (`app/src/ports.jl`). Julia: first check whether a session on the Pluto server
-   (`api/src/notebooks_api.jl`; lazy-launched, so a first call waits for it) can serve as the kernel.
-   It can only if code can be evaluated straight into a notebook's workspace outside reactivity: one
-   call per cell can't work, since a kernel reassigns names and Pluto refuses a name defined twice; only if it can't does Julia get its own process,
-   on the Pluto env, using the sysimage when
-   `pluto/sysimage_stamp.jl` says it is current. Both are spawned with `spawn_logged(…; lifeline =
-   true)` (`app/src/lifeline.jl`, as the preview worker and Pluto are). A crash or a runaway loop costs
-   the worker, never the server. State persists between calls (a kernel), and `reset=true` starts clean.
+2. **Resident workers, not the debug REPL.** One process per language, each started on its first call
+   and stopped after an idle timeout. **The worker is a child of the `cecelia-autonomous` MCP server
+   process, not of the Cecelia backend** (changed 2026-12-06 for the P1 slice, from a generalised
+   `PreviewWorker`):
+   - Claude Code spawns one stdio MCP server per session, so a worker it owns is per session by
+     construction.
+   - Its stdin is both the request channel and the lifeline. A reader thread, not the thread that runs
+     the code, takes requests off stdin, and on EOF it hard-exits the process (`os._exit` / `ccall(:_exit)`).
+     A tight loop in the agent's code therefore can't keep an orphan alive. Julia is started with
+     `-t 1,1`, and the reader runs as `Threads.@spawn :interactive`, so the agent's own `@spawn` can't take
+     its thread. A known limit remains: the stdin read itself runs Julia code that can allocate, and a
+     collection waits for a main thread stuck in a loop that never allocates. If the MCP server dies
+     during such a loop, the Julia worker outlives it until the loop ends or is killed by hand. The
+     Julia worker comes after P1 and tests this edge first. The existing lifeline twins (`app/src/lifeline.jl`,
+     `python/cecelia/utils/lifeline.py`) read stdin to EOF and throw the bytes away, and the Julia one is
+     an `@async` task that a busy main thread starves, so they don't fit as written.
+   - Replies go out on a saved duplicate of fd 1; fd 1 itself is redirected for the call, so a print or
+     a native library writing to stdout can't corrupt the protocol.
+   - The worker starts in its own process group and is stopped with `kill_tree`
+     (`python/cecelia/effectiveness/proc_tree.py`, moved to `cecelia/utils`), never `Popen.kill()`,
+     which would leave processes the agent's code started.
+   - No port and no backend plumbing are needed.
+   - The plugin starts that server with the Cecelia install's Python and `PYTHONPATH=mcp:python`
+     (`mcp/claude-plugin/cecelia/.claude-plugin/plugin.json`), so a child on the same interpreter has
+     `cecelia.*` and the pixi env.
+   - Julia runs in its own process on the Pluto env, owned the same way. The server reads
+     `GET /api/notebooks/status` for whether the sysimage is current, and does not parse the stamp
+     again. The Julia binary and the Pluto project come from the backend too: nothing on the Python
+     side resolves them today, so the Julia worker (after P1) adds that to the same status reply.
+   - A crash or a runaway loop costs the worker, never the server. State persists between calls (a
+     kernel), and `reset=true` starts clean.
+   - **The Pluto server can't be the Julia kernel** (checked 2026-12-06, Pluto 1.1.0). Evaluating
+     straight into a notebook's workspace works (`WorkspaceManager.eval_fetch_in_workspace`), but:
+     - only from inside the Pluto server process, which Cecelia reaches only over HTTP/WS;
+     - the eval shares the namespace with the notebook's cells, which silently overwrite its names;
+     - printed output goes to the server's terminal;
+     - `interrupt_workspace` doesn't stop such an eval.
+     So the Julia worker runs code with stdout redirected, and its timeout always kills and restarts it.
    - **One worker per session and language**, keyed by the autonomous MCP server process: Claude Code
      spawns one stdio server per session, so no caller stamp is needed (the stamp is what F1 changes,
      and it fails open). Two Claude sessions on one project never share a namespace, and
@@ -103,10 +174,9 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
    - **One call at a time.** A call made while another runs in that worker is refused with "busy,
      running since …". Each call has a timeout (default 5 min, `timeout_s` to raise it); when it fires
      the worker is interrupted out of band (SIGINT, not a message queued behind the running code) and the
-     reply says the call was stopped and kernel state may be partial. Nothing sends SIGINT to a child
-     today, and Windows can't, so the interrupt is a new helper beside `_kill_tree` (under the
-     process-kill ratchet); on Windows, and when a worker ignores the interrupt, the worker is killed and
-     restarted clean and the reply says its state is gone.
+     reply says the call was stopped and kernel state may be partial. This applies to the Python worker on
+     POSIX only, where the MCP server sends the SIGINT. On Windows, and when a worker ignores the interrupt, the worker is killed and
+     restarted clean, and the reply says its state is gone.
    - **One setup function** (`scratch_env()`, in `python/cecelia/`) builds the project view, `SCRATCH`
      and the client. The worker calls it at start, and the promoted `_run.py` template calls it with
      the run's output folder as `SCRATCH`, so scratch and the kept code can't drift. Julia gets the
@@ -132,17 +202,31 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
    mtime walk below runs for Python too as the backstop, and the reply says which writes the hook
    cannot see. It reports, it doesn't
    refuse; its ignore list covers dask spill, caches, matplotlib config and temp. (biopb designs the
-   same hook as a refusal, not yet built.) For both languages, after each call the worker lists
+   same hook as a refusal, not yet built.) For both languages, after each call the MCP server lists
    files outside `scratch/` whose mtime moved during the call, and the reply names them as "changed during this call", without saying who
    changed them: the user's GUI, running tasks and notebooks write to the project at the same time. A path
    under an image with a task running in that window is kept and marked with that task (`<fn>` on
    `<image>`), so scratch code writing beside a running task shows up as a collision. The agent checks
-   before calling anything a bug. It walks the project itself
-   (`walkdir` with an mtime check, skipping the inside of `*.zarr`). `_dir_bytes` can't be reused: it
-   shells out to `du` on Unix and never reads mtimes. The sessions this tool is offered in (Decision 3)
-   have Bash anyway, so the tripwire catches accidents and doesn't stop intent. P1 times the walk on
-   the largest local project; over a second, it is dropped and only the Python hook remains, with the
-   gap stated in the reply.
+   before calling anything a bug.
+   - **The MCP server process walks, not the worker**, so a Julia call and a call that ended in a kill
+     (every Julia timeout) get the walk too. It holds the call's start time and survives the kill.
+   - The walk is an `os.scandir` recursion that prunes stores: folders ending in `.zarr`, and those with
+     `zarr_utils.STAGING_SUFFIX` or `SUPERSEDED_SUFFIX` (imported, as `store_sweep.py` does, so the walk
+     can't drift from the writer).
+     Pruning is the point: a walk that filters afterwards still enters the stores (0.4 s on mjphFQ
+     alone, measured with Julia's `walkdir`).
+   - `_dir_bytes` can't be reused: it shells out to `du` on Unix and never reads mtimes.
+   - Pruned and warm, the walk took 0.49 s in both Python and Julia (scratchpad measurement, not in the repo) on the largest local project (zolIMa, 104k files, most of them
+     in a leftover `.zarr.partial`) and 1 ms on mjphFQ (checked 2026-12-06), so it stays.
+   - Writes inside a store are not seen, and the reply says so.
+   - Tasks that ran during the call come from `GET /api/tasks/history`, read twice: once when the call
+     starts (the rows `running` then) and once after it (rows whose `at`, their start, falls in the call).
+     The call's start stamp uses `run_log.jl`'s `at` format, because the comparison is a string
+     comparison, as in `autonomous.py`. The query repeats with
+     `limit = total` as `mcp/cecelia_mcp/autonomous.py` already does, so an older long task isn't cut
+     off.
+   - The sessions this tool is offered in (Decision 3) have Bash anyway, so the tripwire catches
+     accidents and doesn't stop intent.
 7. **Promotion by a clean rerun.** The agent writes the code it wants to keep:
    not the raw call history, because a kernel reassigns names across calls.
    - **Julia → notebook.** `promote_scratch(…, to = "notebook", cells)` first writes the cells to a temp
@@ -213,13 +297,16 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
 
 - **P0**: F1–F2, each its own PR.
 - **P1**: the workers, `run_scratch` (both languages), the Python project view, the scratch dir, the tripwire, the guidance line,
-  and a membership test for each population type `PopUtils.pop_df` is asked for. It is wired for
-  `flow` today (one segmentation per call). The route resolves the population type per pop
-  (`gating_api.jl`, `api_gating_membership`), but nothing has checked that it returns cell labels for
-  `clust`, `region` and `trackclust`; a type that fails is wired or refused by name, never silently
-  emptied. The same holds for a pop that pools several segmentations (`live` / `clust`), which Julia's
-  `pop_df` pools and `PopUtils.pop_df` does not (its docstring): the Python reader refuses it by name
-  until pooling is wired, so it cannot return one segmentation's cells as the whole.
+  and the population reader. The membership route (`gating_api.jl`, `api_gating_membership`) was
+  checked on 2026-12-06 for every type. `flow`, `clust`, `region` and `live` pops return cell labels.
+  Three catches the Python reader handles:
+  - **`trackclust` returns track ids**, not cell labels. The reader maps them to cells, or refuses the
+    type by name. It never passes them to `filter_by_label`.
+  - **The route serves one segmentation per call and never pools.** A pop pooled across segmentations
+    is read by looping over them, or refused by name.
+  - **An unknown `valueName` falls back to the active segmentation** (`_resolve_vn`, on purpose for stale
+    GUI clients). The reader checks that the name exists before calling, so a typo can't return another
+    segmentation's cells.
   - **Checkpoint:** rerun the `d817a2bb` ask ("compare the AF-corrected run `tissues_af` with `tissues`
     on set xxHqjQ") on mjphFQ in 3 sessions, after asking about quota.
   - **Pass:** at least 2 of the 3 sessions do the comparison through `run_scratch`, in either language,
@@ -233,6 +320,8 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
     the set passes GUI mode, its tables match scratch, a second run gets a free run name instead of
     replacing the first, and the methods report names its code;
   - one Python prototype promoted to a module, whose `run_task` output matches scratch.
+  - **The claim test**, as described in *The claim this plan tests*. Ask about quota before running
+    it: 3 sessions plus 3 grader sessions.
 
 ## Not in this plan
 
