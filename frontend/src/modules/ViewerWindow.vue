@@ -2574,7 +2574,10 @@ async function loadTracks() {
   await Promise.all(missing.map(async vn => {
     try {
       next.set(vn, await getJson<OverlayPayload>(overlaysUrl({ projectUid, imageUid, valueName: vn }), { cache: 'no-store' }))
-    } catch { /* one vn's failure must not take the others down */ }
+    } catch (e) {
+      // no tracks for this one (the rest still draw) — and say why (the row cap, a 404), not an empty layer
+      overlaysErr.value = `Tracks ${vn}: ${errorMessage(e)}`
+    }
   }))
   trackPayloads.value = next
   // Trackclust payloads — a SECOND fetch (different popType) per vn, only when the panel's

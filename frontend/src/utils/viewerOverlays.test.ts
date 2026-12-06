@@ -707,7 +707,10 @@ describe('seedRendererOverlays', () => {
 
   const viewerSrc = (import.meta.glob('/src/modules/ViewerWindow.vue', { query: '?raw', import: 'default', eager: true }) as
     Record<string, string>)['/src/modules/ViewerWindow.vue']
-  const fnBody = (start: string, end: string) => viewerSrc.slice(viewerSrc.indexOf(start), viewerSrc.indexOf(end))
+  const fnBody = (start: string, end: string) => {
+    const at = viewerSrc.indexOf(start)
+    return viewerSrc.slice(at, viewerSrc.indexOf(end, at))
+  }
 
   it('ViewerWindow seeds every freshly constructed renderer — volume and tile', () => {
     const body = fnBody('async function ensureRenderer()', 'async function reallocate(')
@@ -723,6 +726,20 @@ describe('seedRendererOverlays', () => {
     const body = fnBody('function rebuildOverlays()', 'async function loadOverlays(')
     expect(body).toContain('seedRendererOverlays(renderer.value, points, segments)')
     expect(body).toContain('seedRendererOverlays(tileRenderer.value, points, segments)')
+  })
+
+  // A per-segmentation overlay fetch that fails (the overlays route's row cap, a 404, a 500) leaves
+  // that layer empty: each loader must put the reason in the panel, never swallow it in a bare catch.
+  it.each([
+    ['async function loadSkeletons(', 'watch(() => skeletonVns', '`Skeleton ${vn}: ${errorMessage(e)}`'],
+    ['async function loadGraphs(', 'watch(() => graphSuffixes', '`Graph ${sfx}: ${errorMessage(e)}`'],
+    ['async function loadEdges(', 'watch(() => edgeNames', '`Region edge ${n}: ${errorMessage(e)}`'],
+    ['async function loadTracks(', 'const trackclustOn =', '`Tracks ${vn}: ${errorMessage(e)}`'],
+  ])('%s reports a failed fetch in the panel', (start, end, msg) => {
+    const body = fnBody(start, end)
+    expect(body.length).toBeGreaterThan(0)
+    expect(body).not.toMatch(/catch\s*\{/)
+    expect(body).toContain(`overlaysErr.value = ${msg}`)
   })
 })
 
