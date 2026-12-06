@@ -1,6 +1,6 @@
 # Park and release — hold a cleared session until evening, release them all with one command
 
-**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy; not yet run on a real evening. P2 waits for data; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
+**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); a release not yet seen. P2 waits for data; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
 [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md) (banner
 point 4). **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md) records what was asked; this
 plan changes how the asks are run. **Schematic:** `~/Downloads/TMP/park_release_workflow_mock.png`.
@@ -115,8 +115,9 @@ The test used a throwaway session (Haiku, two one-word turns).
   - Tests: `test_park.py` (the fakes copy 2.1.335's real `claude agents --json` and `--bg` output),
     `test_judge_cron_pass.py` (tidy order, never fails the run), `test_request_block.py` (a released
     prompt is neither ask nor approval), `test_agents_pane.py`. No test reaches the real `claude` or `gh`.
-  - Not yet checked on a real evening: that sessions survive a timer run (`KillMode=process`), and that
-    the login shell gives them a terminal's PATH. To check: install the timer, park two sessions, and read
+  - Not yet checked on a real evening: that sessions survive a timer run (`KillMode=process`). The first
+    two evenings failed before releasing anything (`pixi: command not found`: the login shell never
+    reached the PATH line of `~/.bashrc`), so the unit now sets `PATH` itself, fnm's default Node included. To check: install the timer, park two sessions, and read
     `journalctl --user -u park-release.service` and `pixi run agents` at 20:05.
   - Done when: one evening release goes through with ≥5 parked sessions.
 - **P2: usage limits. Not built: waits for data.** How often a released session stops on the limit has not been
