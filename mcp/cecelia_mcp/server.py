@@ -814,7 +814,10 @@ def get_analysis_lineage(project_uid: str, image_uid: str = "", set_uid: str = "
         diverge (missing a stage the others ran, or excluded). Start here to spot the odd image out.
 
     Summary-level only (names/counts/order — no raw cell/track rows). Reads current on-disk state."""
-    return _client.get_analysis_lineage(project_uid, image_uid or None, set_uid or None)
+    out = _client.get_analysis_lineage(project_uid, image_uid or None, set_uid or None)
+    return issue_report.note_failed_runs(
+        out, any((st or {}).get("status") == "failed"
+                 for im in out.get("images") or [] for st in (im or {}).get("steps") or []))
 
 
 @_tool
@@ -1129,7 +1132,9 @@ def get_chains(project_uid: str) -> dict:
         many of the `done` nodes reused an earlier run's output and ran nothing in this run
         (`done - reusedNodes` actually ran).
     Project-level (no image/set scope). Reads current on-disk state."""
-    return _client.get_chains(project_uid)
+    out = _client.get_chains(project_uid)
+    return issue_report.note_failed_runs(
+        out, any(((r or {}).get("nodeStatus") or {}).get("failed", 0) > 0 for r in out.get("runs") or []))
 
 
 @_tool
