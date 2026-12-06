@@ -116,6 +116,22 @@ class BlendedAssignmentTest(unittest.TestCase):
         self.assertEqual(flipped["interiorFlipFrac"], 0.5)                 # cell 0, among a only, flipped
         self.assertEqual(flipped["windowsWithoutPoint"], 1)                # window a has no "a" cell left
 
+    def test_qc_speckle_golden(self):
+        # tiles 0 0 1 1, spaced so each cell's 1-NN is unique: 0↔1, 2↔3
+        coords = np.array([[0.0, 0.0], [0.0, 1.0], [0.0, 2.5], [0.0, 3.0]])
+        own = np.array([0, 0, 1, 1])
+        rows = np.array([[0, 1]] * 4)
+        weights = np.array([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]])
+        labels = np.array(["a", "b"])
+        qc = region_blend_qc(coords, None, own, rows, weights, labels, np.array(["a", "b", "b", "b"]), k=1)
+        # blended: cells 0 and 1 each disagree with their only neighbour → 2 of 4 speckled
+        self.assertEqual(qc["speckleBlended"], 0.5)
+        # the differing pairs (0,1),(1,0) sit in one tile → no change crosses a tile border
+        self.assertEqual(qc["borderShareBlended"], 0.0)
+        # nearest window: a a b b, every 1-NN pair agrees → no speckle, no differing pair
+        self.assertEqual(qc["speckleNearest"], 0.0)
+        self.assertIsNone(qc["borderShareNearest"])
+
 
 if __name__ == "__main__":
     unittest.main()

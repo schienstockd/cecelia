@@ -15,7 +15,7 @@ end
 const _OME_DERIVED_META_KEYS = (
     "SizeC", "SizeT", "SizeZ",
     "PhysicalSizeX", "PhysicalSizeY", "PhysicalSizeZ", "PhysicalSizeUnit", "PhysicalSizeZ_raw", CALIBRATION_UNIT_META_KEYS...,
-    "TimeIncrement", "TimeIncrementUnit", "TimeIncrementDeclared", "TimeIncrementIrregular",
+    TIME_META_KEYS...,
     # Read from the SOURCE file, same rule; and the new store runs in the file's plane order.
     "acquisition", "acquisitionMissing", ORI_Z_REVERSED_KEY,
     # The saturation probe of the store just written: a failed probe must not keep the previous

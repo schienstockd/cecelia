@@ -56,6 +56,18 @@ describe('guide text for the MCP', () => {
     expect(text).toMatch(/\*\*Population positions\*\*[^\n]*Also on:[^\n]*Spatial/)
   })
 
+  // The words a question line was cut down from reach the agent too, not only the picker search: the
+  // guide prints each plot's `keywords`, the list the picker search matches (plots/plotPicker.ts).
+  it.each([
+    ['Track measures', 'displacement'], ['Track measures', 'duration'], ['Population summary', 'proportion'],
+    ['HMM state frequency', 'fraction'], ['Motif class frequency', 'fraction'], ['Cell properties', 'marker'],
+    ['Cell properties', 'turning angle'], ['Spatial cell measures', 'neighbourhood'],
+    ['Image / strip', 'screenshot'], ['Track cluster frequency', 'behaviour'],
+  ])('the which-plot line for %s carries "%s"', (title, word) => {
+    const line = cat.find(e => e.id === 'which-plot')!.text.split('\n').find(l => l.startsWith(`- **${title}**`))!
+    expect(line).toMatch(new RegExp(`Also asked as: [^.]*\\b${word}\\b`))
+  })
+
   // The committed copy the MCP serves. Stale ⇒ re-run with `-u` and commit mcp/cecelia_mcp/guides.json.
   it('matches mcp/cecelia_mcp/guides.json', async () => {
     await expect(JSON.stringify(cat, null, 1) + '\n')

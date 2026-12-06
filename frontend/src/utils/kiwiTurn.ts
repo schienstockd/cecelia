@@ -135,8 +135,9 @@ export function chipState(result: KiwiRefResult | undefined, seen?: boolean): { 
 // ── What a click does ──────────────────────────────────────────────────────────────────────────────
 
 /** A task category's page, and the TaskRunner `module` key that remembers its selected function
- *  (`cc-fn:<module>` in localStorage). Categories not listed open under `/custom/<category>`. */
-export const TASK_PAGES: Record<string, { path: string; module: string }> = {
+ *  (`cc-fn:<module>` in localStorage). `scope` = the page's `ModuleLayout module=`, which keys its image
+ *  selection, where it differs from `module`. Categories not listed open under `/custom/<category>`. */
+export const TASK_PAGES: Record<string, { path: string; module: string; scope?: string }> = {
   importImages:    { path: '/manage-images',  module: 'manageImages' },
   exportImages:    { path: '/manage-images',  module: 'manageImages' },
   editImages:      { path: '/preprocess',     module: 'preprocess' },
@@ -144,7 +145,7 @@ export const TASK_PAGES: Record<string, { path: string; module: string }> = {
   opticalFlow:     { path: '/model-training', module: 'opticalFlow' },
   segment:         { path: '/segment',        module: 'segment' },
   tracking:        { path: '/track',          module: 'tracking' },
-  behaviour:       { path: '/behaviour',      module: 'behaviour' },
+  behaviour:       { path: '/behaviour',      module: 'behaviour', scope: 'behaviourAnalysis' },
   clustPops:       { path: '/clust-cells',    module: 'clustPops' },
   clustTracks:     { path: '/clust-tracks',   module: 'clustTracks' },
   clustRegions:    { path: '/regions',        module: 'clustRegions' },
@@ -159,7 +160,24 @@ export function taskLanding(funName: string, def?: { task: string }):
     { path: string; module: string; task: string } | null {
   const [category, ...rest] = funName.split('.')
   const page = TASK_PAGES[category]
-  return page ? { ...page, task: def?.task ?? rest.join('.') } : null
+  return page ? { path: page.path, module: page.module, task: def?.task ?? rest.join('.') } : null
+}
+
+/** The image-selection scope of the page a task lands on (`ProjectStore.focusImages`): a built-in
+ *  page's `ModuleLayout module=`, a custom page's category (`CustomModule` passes `:module="category"`). */
+export function taskPageScope(funName: string): string {
+  const category = funName.split('.')[0]
+  const page = TASK_PAGES[category]
+  return page ? (page.scope ?? page.module) : category
+}
+
+/** Which images to select on a task's page when landing there for a run (`ProjectStore.focusImages`):
+ *  the run's images, in its page's selection scope. `null` = the run names no image. Shared by Kiwi's
+ *  run-claim chips and the task manager's "back to the page" button. */
+export function taskImageFocus(funName: string, imageUids: readonly string[]):
+    { scope: string; imageUids: string[] } | null {
+  const uids = imageUids.filter(Boolean)
+  return uids.length ? { scope: taskPageScope(funName), imageUids: uids } : null
 }
 
 /** The page a task belongs to — a built-in page with its function pre-selected (`taskLanding`), else
@@ -202,7 +220,9 @@ export type PointTarget =
   | { action: 'viewer'; imageUid: string; t?: number; z?: number; lens?: ViewerRefLens;
       tracks?: { valueName: string; ids: number[] }; cells?: { valueName: string; ids: number[] } }
   | { action: 'set'; setUid: string }
-  | { action: 'route'; path: string; query?: Record<string, string>; rememberFn?: { module: string; task: string } }
+  | { action: 'route'; path: string; query?: Record<string, string>; rememberFn?: { module: string; task: string }
+      // select these images on the page it lands on (`taskImageFocus` → `ProjectStore.focusImages`)
+      focusImages?: { scope: string; imageUids: string[] } }
   | { action: 'capture'; captureId: string }
   | { action: 'plot'; plotId: string; u?: number; v?: number }
   | { action: 'ui'; anchor: string }
@@ -234,8 +254,11 @@ export function pointTarget(ref: KiwiRef, taskDefs?: ReadonlyMap<string, { task:
     case 'ui':         return { action: 'ui', anchor: ref.anchor }
     case 'blackboard': return { action: 'route', path: '/blackboard', query: { entry: ref.entryId } }
     case 'task': {
+      // a step that RAN on an image (`imageUid`) lands with that image selected, not just the page
       const home = taskHome(ref.funName, taskDefs?.get(ref.funName))
-      return home ? { action: 'route', ...home } : { action: 'none', why: 'Unknown task' }
+      if (!home) return { action: 'none', why: 'Unknown task' }
+      const focus = taskImageFocus(ref.funName, ref.imageUid ? [ref.imageUid] : [])
+      return { action: 'route', ...home, ...(focus ? { focusImages: focus } : {}) }
     }
     case 'tile':       return { action: 'none', why: 'Tile — nothing to open yet' }
     case 'proposedPlot': return { action: 'proposedPlot' }

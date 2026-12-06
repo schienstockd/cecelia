@@ -1,16 +1,20 @@
 # Frame interval from the SOURCE, for a store that arrives with none (Imaris: Bio-Formats hands over no
-# timing). Two tiers below the store's own value, in order: what the source file measured
-# (`_recover_ims_time_increment!`), then what the data's publisher declared at registration
-# (`_apply_declared_time_increment!`, Immunemap — import only). `_fill_source_time_increment!` is the
-# one entry point, shared by import and the resync repair path.
+# timing). Tiers below the store's own value, measured before nominal: the source file's measured
+# stamps (`_recover_ims_time_increment!`), then an interval its publisher MEASURED and declared at
+# registration (`_apply_declared_time_increment!`, Immunemap timestamps — import only), then the file's
+# nominal step (OIR/LSM settings: what was requested), then a declared frame rate. A nominal file step
+# is recorded as `TimeIncrementNominal`. `_fill_source_time_increment!` is the one entry point, shared
+# by import and the resync repair path.
 
 """
     _fill_source_time_increment!(zarr_meta, img_meta, src_path, run_dir; on_log) -> Bool
 
 Fill `TimeIncrement` for a timelapse whose store has none: the source file's measured interval, else
-the declared one — unless the file's timestamps exist and are irregular, in which case there is no
-single interval and none is invented. A no-op for a single timepoint or a store that already has one.
-`recover` is the file tier, injectable so the decision is tested without a real `.ims`.
+a declared MEASURED one (`_declared_measured`), else the file's nominal step, else a declared frame
+rate — unless the file's timestamps exist and are irregular, in which case there is no single interval
+and none is invented. A no-op for a single timepoint or a store that already has one. `recover` is the
+file tier, injectable so the decision is tested without a real `.ims`; it reports a nominal value
+through `nominal` (and stamps `TimeIncrementNominal`), which a measured declaration then replaces.
 
 `declared = false` on the resync path: a declared interval applied at import was written into the
 store (`sync_zarr_calibration!`), so resync reads it back from there. Resync must not apply one fresh:
@@ -23,46 +27,31 @@ function _fill_source_time_increment!(zarr_meta::Dict{String,Any}, img_meta::Abs
                                       declared::Bool = true)::Bool
     needs() = get(zarr_meta, "SizeT", 1) > 1 && get(zarr_meta, "TimeIncrement", 0.0) == 0.0
     needs() || return false
-    irregular = Ref(false)
-    isempty(src_path) ||
-        recover(zarr_meta, src_path, run_dir; on_log, irregular) && return true
+    irregular, nominal = Ref(false), Ref(false)
+    if !isempty(src_path) && recover(zarr_meta, src_path, run_dir; on_log, irregular, nominal)
+        # A nominal file step (what was requested) yields to an interval measured from timestamps —
+        # unless the two agree within what the stamps can resolve, when the step is the finer number.
+        (nominal[] && declared && _declared_measured(img_meta)) || return true
+        if _declared_agrees(img_meta, zarr_meta["TimeIncrement"], zarr_meta["SizeT"])
+            on_log("[INFO] Nominal frame interval kept: the measured declared one agrees within its stamps' resolution")
+            # the measurement still says which frames deviate from it (a pause): flag them
+            irr = _irregular_marker(get(img_meta["declaredTimeIncrement"], "irregular", nothing))
+            isnothing(irr) || (zarr_meta["TimeIncrementIrregular"] = irr; on_log(_irregular_interval_log(irr)))
+            return true
+        end
+        kept = copy(zarr_meta)
+        foreach(k -> delete!(zarr_meta, k), TIME_META_KEYS)
+        _apply_declared_time_increment!(zarr_meta, img_meta; on_log) &&
+            (on_log("[INFO] Nominal frame interval in the file set aside for the measured declared one"); return true)
+        merge!(zarr_meta, kept)                  # the declaration had no usable value: keep the nominal step
+        return true
+    end
     if irregular[]
         haskey(img_meta, "declaredTimeIncrement") &&
             on_log("[WARN] Declared frame interval not applied: the file's own timestamps are irregular")
         return false
     end
     declared && _apply_declared_time_increment!(zarr_meta, img_meta; on_log)
-end
-
-"""
-    _apply_declared_time_increment!(zarr_meta, img_meta; on_log) -> Bool
-
-Last-resort frame interval: one DECLARED at registration by whoever published the data, for a source
-that carries no timing of its own (Imaris files often have none). `img_meta["declaredTimeIncrement"]`
-is `{"value", "unit", "source"}` — set today only by Import from Immunemap, from the acquisition's
-timestamps or frame rate. Applies only when nothing was read from the store or the file, so a measured
-interval always wins. Records the source as `TimeIncrementDeclared` (cleared on re-import with the other
-derived keys) so the image says where its interval came from. Pure — no IO.
-"""
-function _apply_declared_time_increment!(zarr_meta::Dict{String,Any}, img_meta::AbstractDict;
-                                         on_log::Function = _ -> nothing)::Bool
-    d = get(img_meta, "declaredTimeIncrement", nothing)
-    d isa AbstractDict || return false
-    v = get(d, "value", nothing)
-    (v isa Real && v > 0) || return false
-    unit = string(get(d, "unit", "second"))
-    zarr_meta["TimeIncrement"]         = Float64(v)
-    zarr_meta["TimeIncrementUnit"]     = unit
-    zarr_meta["TimeIncrementDeclared"] = string(get(d, "source", "declared at registration"))
-    on_log("[INFO] Frame interval $(Float64(v)) $unit from $(zarr_meta["TimeIncrementDeclared"]) — " *
-           "the file has none")
-    # Declared from irregular timestamps' steady part (Immunemap `timeStepsSteady`): flag the rest.
-    irr = _irregular_marker(get(d, "irregular", nothing))
-    if !isnothing(irr)
-        zarr_meta["TimeIncrementIrregular"] = irr
-        on_log(_irregular_interval_log(irr))
-    end
-    true
 end
 
 """
@@ -95,10 +84,12 @@ _irregular_interval_log(irr::AbstractDict) =
     "$(_frame_ranges_text([irr["steadyFrames"]])); timepoints $(_frame_ranges_text(irr["frames"])) deviate"
 
 """
-    _recover_ims_time_increment!(zarr_meta, src_path, run_dir; on_log) -> Bool
+    _recover_ims_time_increment!(zarr_meta, src_path, run_dir; on_log, irregular, nominal) -> Bool
 
 Fill `TimeIncrement`/`TimeIncrementUnit` from an Imaris `.ims` SOURCE when the converted store has
-none. Returns whether it filled anything.
+none. Returns whether it filled anything. A NOMINAL value (the vendor's requested step, not measured)
+sets `nominal[]` and records its source as `TimeIncrementNominal`, so the image says the interval was
+requested rather than measured.
 
 Bio-Formats' `ImarisHDFReader` reports no `TimeIncrement` and no per-plane `DeltaT` at all — it loads
 the file's timing into the unstructured original-metadata table (what ImageJ's "Show Info" prints)
@@ -117,7 +108,8 @@ is worth acting on.
 function _recover_ims_time_increment!(zarr_meta::Dict{String,Any}, src_path::AbstractString,
                                       run_dir::AbstractString;
                                       on_log::Function = _ -> nothing,
-                                      irregular::Ref{Bool} = Ref(false))::Bool
+                                      irregular::Ref{Bool} = Ref(false),
+                                      nominal::Ref{Bool} = Ref(false))::Bool
     endswith(lowercase(src_path), ".ims") || return false
     isfile(src_path) || return false
 
@@ -134,9 +126,10 @@ function _recover_ims_time_increment!(zarr_meta::Dict{String,Any}, src_path::Abs
             # exactly as the `_delta_t_fallback` path does; `sync_zarr_calibration!` converts at the
             # OME-XML boundary (enforced by `test_ome_unit_symbols.py`).
             zarr_meta["TimeIncrementUnit"] = "second"
-            nominal = get(res, :nominal, false) === true
+            nominal[] = get(res, :nominal, false) === true
+            nominal[] && (zarr_meta["TimeIncrementNominal"] = "Imaris source $(get(res, :source, "?"))")
             on_log("[INFO] Frame interval $(zarr_meta["TimeIncrement"]) s recovered from the Imaris " *
-                   "source ($(get(res, :source, "?"))$(nominal ? ", nominal" : ""))")
+                   "source ($(get(res, :source, "?"))$(nominal[] ? ", nominal" : ""))")
             # Irregular, so the interval is its steady part's (`ims_meta.steady_interval`): record
             # which frames deviate — the calibration QC flags it (`metadata.frame_interval_irregular`).
             if get(res, :uniform, nothing) === false

@@ -116,7 +116,8 @@ drops the state columns, so each one prunes every key whose state column the tab
 carries (`prune_stale_hmmfit!`). A record never outlives its column. A re-measure prunes even inside
 `segment.correct_measures`: that composite's snapshot phase keeps a copy of the `hmmfit` and
 `clustfeatures` sidecars, and its restore puts back the records whose columns it brought back
-(`app/src/tasks/segment/carry_over_sidecars.jl`). Why and how it's used:
+(`app/src/tasks/segment/carry_over_sidecars.jl`) — only within the same composite run: the copies are
+stamped with its run id, so an aborted run's leftovers are never restored. Why and how it's used:
 `docs/todo/HMM_FIT_QUALITY_PLAN.md`.
 
 All three per-run manifests — `clustfeatures`, `motiffeatures`, `hmmfit` — go through

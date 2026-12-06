@@ -217,21 +217,21 @@ planes; ~16 s per 1.4 GB movie including drift). It writes `meta.saturation.chan
   Unsure there; a new plan round drops the review. Run on lfGUDg (2026-11-10); scoring on m5uLPh against
   the diagnosis above is still to do.
 - **The review closes with a verdict on the plan as written** (the maintainer, 2026-11-10): "Ready to
-  acquire as planned." / "Change before acquiring: …", weighing the rule findings too, heading *Before
+  acquire as planned." or the steps to change, weighing the rule findings too, heading *Before
   acquiring the rest*. The first run's "what these movies would support" (the claim review's closing
   question) narrowed the plan, ignored the rule findings and leaned on a Mouse attribute the set lacks.
   Info findings go to the model as "expected, not a problem" — the next run acted on one.
 - **The verdict's rule part is the app's** (the maintainer, 2026-11-10): two runs ignored "start from the
   rule warnings", so `Cecelia.acq_verdict` writes it — one step per warning code per stage
-  (`ACQ_VERDICT_STEPS`: "Denoise OTI, P14 and gBT; correct bleed-through between …; drift-correct before
-  tracking.") — shown even without a review. The model is shown that sentence and adds ONE step it
+  (`ACQ_VERDICT_CODES`, worded by the copy catalog's `acq.step.*` entries: "Denoise OTI, P14 and gBT;
+  correct bleed-through between ….") — shown even without a review. The model is shown that sentence and adds ONE step it
   doesn't cover ("Model adds: …"), or "Nothing to add.".
 - **Stage: test acquisition or final data** (the maintainer, 2026-11-10 — "I have no more samples, what
   should I watch for when I analyse these"): a toggle on the plan (`plan.stage`, default `test`; the
   record can't tell whether the experiment is finished). On final data each finding leads with its
   analysis action (its `.data` catalog line; a finding without one has a `long` that holds at either
   stage), the review asks what the analysis must do and never suggests the scope, and the verdict is
-  "Analyse as planned." / "Before comparing: …" — or, when the movies can't answer the plan, "These
+  "Analyse as planned." or the analysis steps — or, when the movies can't answer the plan, "These
   movies can answer: …" (the narrowed question fits finished data). Heading *Before analysing*.
 
 ## Thresholds: relative to the set, not fixed (the maintainer, 2026-11-10)

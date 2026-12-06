@@ -31,7 +31,7 @@ import { useQueueReasons } from '../composables/useQueueReasons'
 import { useRouter } from 'vue-router'
 import { useCustomModulesStore } from '../stores/customModules'
 import { allNavGroups, navItemFor } from '../lib/navGroups'
-import { taskHome } from '../utils/kiwiTurn'
+import { taskHome, taskImageFocus } from '../utils/kiwiTurn'
 
 // `standalone` = this is the pop-out window (modules/TasksView.vue), not the /tasks page. The only
 // thing it changes is the pop-out button itself, which would otherwise offer to open the window you
@@ -268,6 +268,11 @@ function goHome() {
   const home = homePage.value
   if (!home) return
   if (home.rememberFn) rememberTaskFn(home.rememberFn.module, home.rememberFn.task)
+  // land with the run's images selected, not just the page
+  const t = selected.value
+  const focus = t && taskImageFocus(t.funName, t.imageUids?.length ? t.imageUids : [t.imageUid])
+  const setUid = focus && project.setUidOfImage(focus.imageUids[0])
+  if (focus && setUid) project.focusImages(focus.scope, setUid, focus.imageUids)
   void router.push(home.path)
 }
 

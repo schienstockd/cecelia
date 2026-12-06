@@ -902,6 +902,8 @@ end
                      # acquisition check (acq_check.jl) — `snr` shot-noise SNR, `base` the movie's
                      # median shared-structure r, `typical` the set's median for a movie out of line
                      "snr", "base", "typical",
+                     # its verdict steps (acq.step.*) — `whats` every finding's `what`, listed
+                     "whats",
                      # the set's noun, "movie(s)" only when every member is a time-lapse, else
                      # "image(s)" — acq_check.jl, every acq.* finding
                      "item", "items",
@@ -1221,6 +1223,10 @@ end
         ]))
         tf = Cecelia.saturation_qc_findings(trace)
         @test length(tf) == 1 && tf[1]["level"] == "info" && tf[1]["code"] == "import.channel_saturated"
+        # …worded as an observation, not the warn level's acquisition instruction (same stored code)
+        @test tf[1]["key"] == "import.channel_saturated_trace"
+        @test tf[1]["long"] != Cecelia.QC_TEXT["import.channel_saturated"].long
+        @test !occursin("{", tf[1]["short"] * tf[1]["long"]) && occursin("Channel 0", tf[1]["short"])
         tm = Cecelia.saturation_metrics(trace)
         @test tm["nChannelsSaturated"] == 1
         @test tm["maxClippedFrac"] == 1.4e-6
@@ -1231,6 +1237,7 @@ end
             mk(0, true; top = 4095, frac = 2.0e-4, n = 75_000, sigfrac = 1.1e-2),
         ]))
         @test only(Cecelia.saturation_qc_findings(material))["level"] == "warn"
+        @test only(Cecelia.saturation_qc_findings(material))["long"] == Cecelia.QC_TEXT["import.channel_saturated"].long
 
         # the ALL-voxel fraction must not be what decides the level: a large all-voxel fraction with
         # trace signal clipping is `info`, not `warn`.
@@ -1753,6 +1760,14 @@ end
         @test haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
         Cecelia.apply_calibration_edit!(m, Dict{String,Any}("PhysicalSizeX" => 0.645, "PhysicalSizeY" => 0.645))
         @test !haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
+        # a person entering the frame interval drops its provenance markers (any caller, not only the dialog)
+        tm = Dict{String,Any}("TimeIncrement" => 12.5, "TimeIncrementNominal" => "Imaris source x",
+                              "TimeIncrementDeclared" => "Immunemap", "TimeIncrementIrregular" => Dict{String,Any}())
+        Cecelia.apply_calibration_edit!(tm, Dict{String,Any}("PhysicalSizeX" => 0.5))
+        @test haskey(tm, "TimeIncrementNominal")                      # not a time edit: kept
+        Cecelia.apply_calibration_edit!(tm, Dict{String,Any}("TimeIncrement" => 20.0))
+        @test tm["TimeIncrement"] == 20.0 &&
+              !any(k -> haskey(tm, k), ("TimeIncrementNominal", "TimeIncrementDeclared", "TimeIncrementIrregular"))
         @test !("metadata.pixel_size_no_unit" in codes(Cecelia.metadata_qc_findings(m)))
 
         # severity symbols: shape-distinct (✅/⚠️/❌), NOT same-shape circles; unknown → ""
@@ -2806,6 +2821,102 @@ end
         end
     end
 
+    @testset "cluster summary: one profile per RUN, not per suffix (fanout-d630dc1a)" begin
+        # Two segmentations clustered SEPARATELY under one suffix share it and the images, not clusters:
+        # each is its own run. Clustered JOINTLY (one `at`) they are one run. A member re-clustered alone
+        # since has left the run. One track table, copied as segmentation T / image M2, with a
+        # label-derived run column `clusters.runs` (3 clusters) and its own track measures as features.
+        fx = fixture_for(Symbol("track-table"))
+        if fx === nothing
+            @test_skip "cluster summary runs (fixture missing)"
+        else
+            lp = joinpath(fx.dir, "labelProps")
+            h5, trk = joinpath(lp, "$(fx.value_name).h5ad"), joinpath(lp, "$(fx.value_name)__tracks.h5ad")
+            sidecar(dir, vn, part, at, fs) = open(joinpath(dir, "labelProps", "$(vn)__tracks.clustfeatures.json"), "w") do io
+                JSON3.write(io, Dict("clusters.runs" => Dict("partOf" => part, "family" => "clusters",
+                                     "features" => fs, "labels" => Dict(), "at" => at)))
+            end
+            function mkimg(uid, vns)
+                td = mktempdir(); mkpath(joinpath(td, "labelProps"))
+                for vn in vns
+                    cp(h5, joinpath(td, "labelProps", "$vn.h5ad"))
+                    t = joinpath(td, "labelProps", "$(vn)__tracks.h5ad"); cp(trk, t); chmod(t, 0o644)
+                    lab = Int.((label_props(t) |> v -> select_cols(v, String[]) |> as_df).label)
+                    label_props(t) |> v -> add_obs(v, DataFrame("label" => lab,
+                        "clusters.runs" => [Float64(l % 3) for l in lab])) |> save!
+                end
+                img = CciaImage(uid = uid, dir = td)
+                for vn in vns; img.label_props[vn] = "$vn.h5ad"; end
+                img.label_props["_active"] = first(vns)
+                img, td
+            end
+            function mkproj(imgs)
+                proj = CciaProject(; uid = "rP", name = "r"); proj.root = mktempdir()
+                st = CciaSet(; uid = "rS", dir = mktempdir()); push!(proj._sets, st); push!(proj.set_uids, st.uid)
+                for im in imgs; push!(st._images, im); push!(st.image_uids, im.uid); end
+                proj
+            end
+            feats = first(sort(filter(c -> startswith(c, "live.track."),
+                                      col_names(label_props(trk)))), 4)
+            @test length(feats) == 4
+
+            img, td = mkimg("K1", ["B", "T"]); proj = mkproj([img])
+            # SEPARATE runs: own stamps, T on fewer features
+            sidecar(td, "B", ["K1"], "2026-01-01T00:00:00", feats)
+            sidecar(td, "T", ["K1"], "2026-02-01T00:00:00", feats[1:3])
+            c = cluster_summary(proj)
+            ntr = only(e for e in c.images[1].clusters if e.valueName == "B" && e.suffix == "runs").n
+            @test length(c.profiles) == 2                       # T's run is not dropped behind B's
+            pb = only(p for p in c.profiles if p.valueNames == ["B"])
+            pt = only(p for p in c.profiles if p.valueNames == ["T"])
+            @test [f.feature for f in pt.features] == feats[1:3] && [f.feature for f in pb.features] == feats
+            @test sum(pt.n) == ntr && sum(pb.n) == ntr          # each pools ITS segmentation, not both
+            # featuresByRun keeps both lists; each per-image entry names its run there
+            @test sort(collect(keys(c.featuresByRun))) == sort([pb.run, pt.run]) && pb.run != pt.run
+            for e in c.images[1].clusters
+                e.suffix == "runs" || continue
+                @test c.featuresByRun[e.run] == (e.valueName == "T" ? feats[1:3] : feats)
+            end
+
+            # lineage's clusterRuns: a run each, not one suffix over both
+            @test [r.valueNames for r in Cecelia._image_cluster_runs(img, ["B", "T"]) if r.suffix == "runs"] == [["B"], ["T"]]
+
+            # JOINT run (one stamp): one run over both segmentations, keyed by its bare suffix as before
+            sidecar(td, "B", ["K1"], "2026-03-01T00:00:00", feats)
+            sidecar(td, "T", ["K1"], "2026-03-01T00:00:00", feats)
+            c = cluster_summary(proj)
+            p = only(c.profiles)
+            @test p.valueNames == ["B", "T"] && sum(p.n) == 2ntr && p.run == "runs"
+            @test collect(keys(c.featuresByRun)) == ["runs"] && !any(e -> haskey(e, :run), c.images[1].clusters)
+            @test [r.valueNames for r in Cecelia._image_cluster_runs(img, ["B", "T"]) if r.suffix == "runs"] == [["B", "T"]]
+
+            # a member RE-CLUSTERED alone has left the anchor's run: the anchor's profile does not read it
+            a, tda = mkimg("K1", ["B"]); m, tdm = mkimg("M2", ["B"]); proj2 = mkproj([a, m])
+            sidecar(tda, "B", ["K1", "M2"], "2026-01-01T00:00:00", feats)
+            sidecar(tdm, "B", ["M2"], "2026-02-01T00:00:00", feats)
+            c = cluster_summary(proj2)
+            @test sort([p.imageUids for p in c.profiles]) == [["K1"], ["M2"]]
+            # …while both members still on the run are one run over both images
+            sidecar(tdm, "B", ["K1", "M2"], "2026-01-01T00:00:00", feats)
+            @test only(cluster_summary(proj2).profiles).imageUids == ["K1", "M2"]
+
+            # ONE TABLE of a joint run re-clustered alone (M2's T): it leaves the run, the rest stays one run
+            a, tda = mkimg("K1", ["B", "T"]); m, tdm = mkimg("M2", ["B", "T"]); proj3 = mkproj([a, m])
+            for (d, vn) in ((tda, "B"), (tda, "T"), (tdm, "B"))
+                sidecar(d, vn, ["K1", "M2"], "2026-01-01T00:00:00", feats)
+            end
+            sidecar(tdm, "T", ["M2"], "2026-02-01T00:00:00", feats[1:3])
+            c = cluster_summary(proj3)
+            @test length(c.profiles) == 2                       # not a second, K-only copy of the joint run
+            pj = only(p for p in c.profiles if p.imageUids == ["K1", "M2"])
+            ps = only(p for p in c.profiles if p.imageUids == ["M2"])
+            @test pj.valueNames == ["B", "T"] && sum(pj.n) == 3ntr   # K/B, K/T, M2/B — not M2/T
+            @test ps.valueNames == ["T"] && sum(ps.n) == ntr
+            m2t = only(e for e in c.images[2].clusters if e.valueName == "T" && e.suffix == "runs")
+            @test m2t.run == ps.run && c.featuresByRun[m2t.run] == feats[1:3]
+        end
+    end
+
     @testset "chains summary (Slice E)" begin
         proj = CciaProject(; uid = "chP", name = "ch"); proj.root = mktempdir()
         save_chain_template!(proj, ChainTemplate("pipe",
@@ -3213,6 +3324,37 @@ end
     ok, m = fill(absent);   @test ok && m["TimeIncrement"] == 30.0
     ok, m = fill(absent; m = Dict{String,Any}("SizeT" => 1)); @test !ok && !haskey(m, "TimeIncrement")
     ok, m = fill(absent; m = Dict{String,Any}("SizeT" => 60, "TimeIncrement" => 5.0)); @test !ok && m["TimeIncrement"] == 5.0
+    # a nominal file step: kept over a declared frame rate, set aside for a declared MEASURED interval
+    nominal(zm, src, dir; irregular, nominal, kw...) =
+        (zm["TimeIncrement"] = 12.5; zm["TimeIncrementNominal"] = "Imaris source x"; nominal[] = true; true)
+    ok, m = fill(nominal); @test ok && m["TimeIncrement"] == 30.0 && !haskey(m, "TimeIncrementNominal")
+    rate = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 30.0, "unit" => "second",
+        "source" => "Immunemap acquisition 309 (frame rate)", "measured" => false))
+    m = Dict{String,Any}("SizeT" => 60)
+    @test Cecelia._fill_source_time_increment!(m, rate, "/src.ims", tempdir(); recover = nominal)
+    @test m["TimeIncrement"] == 12.5 && m["TimeIncrementNominal"] == "Imaris source x"
+    # a measured declaration with no usable value does not discard the nominal step
+    bad = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 0, "measured" => true))
+    m = Dict{String,Any}("SizeT" => 60)
+    @test Cecelia._fill_source_time_increment!(m, bad, "/src.ims", tempdir(); recover = nominal)
+    @test m["TimeIncrement"] == 12.5 && haskey(m, "TimeIncrementNominal")
+    @test "TimeIncrementNominal" in Cecelia._OME_DERIVED_META_KEYS && "TimeIncrementNominal" in Cecelia.TIME_META_KEYS
+    # agreement is within the declared rounding bound: 1/9 s around 13/9 covers 1.5, not 1.6; nothing
+    # declared, or a zero bound, agrees with nothing
+    within(u) = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 13 / 9, "uncertainty" => u))
+    @test Cecelia._declared_agrees(within(1 / 9), 1.5, 10) && !Cecelia._declared_agrees(within(1 / 9), 1.6, 10)
+    @test !Cecelia._declared_agrees(Dict{String,Any}(), 1.5, 10)
+    @test !Cecelia._declared_agrees(within(0.0), 13 / 9, 10)
+    # a legacy declaration (no bound): 1 s over the series' SizeT - 1 gaps, or its steady part's —
+    # off by 0.105 s agrees over 9 gaps (bound 0.111 s), not over 10 (0.1 s)
+    legacy(; extra...) = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 1.5 - 0.105,
+        (String(k) => x for (k, x) in extra)...))
+    @test Cecelia._declared_agrees(legacy(), 1.5, 10) && !Cecelia._declared_agrees(legacy(), 1.5, 11)
+    steadyp(a, b) = legacy(irregular = Dict{String,Any}("steadyFrames" => [a, b]))
+    @test Cecelia._declared_agrees(steadyp(20, 29), 1.5, 60) && !Cecelia._declared_agrees(steadyp(20, 30), 1.5, 60)
+    @test !Cecelia._declared_agrees(legacy(), 1.5, 1)                 # one frame: no gaps, no bound
+    @test Cecelia._declared_measured(dt) && !Cecelia._declared_measured(rate) &&
+          !Cecelia._declared_measured(Dict{String,Any}())
     # no source file at all: straight to the declared tier at import…
     m = Dict{String,Any}("SizeT" => 60)
     @test Cecelia._fill_source_time_increment!(m, dt, "", tempdir(); recover = paused) && m["TimeIncrement"] == 30.0

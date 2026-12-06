@@ -110,7 +110,7 @@ _acq_ramp_has_gaps(bz; auto_hv::Bool = false) = any(p -> p isa AbstractDict && a
 """
     acq_image_facts(uid, name, meta; channel_names = String[]) -> Dict
 
-What the check reads from one image: settings (`lasers`, `brightZ`, `objective`, `pixelSize`), per
+What the check reads from one image: settings (`lasers`, `brightZ`, `objective`, `pixelSize` in µm), per
 channel the photons (`channels[i]`), the Bright Z ramp saved with the movie (`brightZRamp`, text or `nothing`), the shared-structure r per channel pair (`shared`,
 "a-b" keys) and whether the signal pass ran (`probed`). Absent fields stay `nothing`. No drift — that
 is the drift correction task's.
@@ -160,7 +160,9 @@ function acq_image_facts(uid::AbstractString, name::AbstractString, meta::Abstra
         (a === nothing || b === nothing || r === nothing) && continue
         shared["$(Int(min(a, b)))-$(Int(max(a, b)))"] = r
     end
-    px = _anum(_ag(meta, "PhysicalSizeX"))
+    # in µm through the image's unit (`_acq_um`, the sampling check's reader): one set's images may record
+    # nm and µm; a unit we can't read leaves the image out of the pixel-size comparison
+    px = _acq_um(meta, "X")
     nch = max(length(channel_names), isempty(chans) ? 0 : maximum(keys(chans)) + 1)
     Dict{String,Any}("uid" => String(uid), "name" => String(name), "designKey" => acq_design_key(channel_names),
         "channelNames" => String[i <= length(channel_names) ? String(channel_names[i]) : "Channel $i" for i in 1:nch],
@@ -263,52 +265,40 @@ _acq_lasers_text(l) = l === nothing || isempty(l) ? "—" :
     join((string(round(Int, w)) for (w, _) in l), "/") * " nm · " *
     join((p === nothing ? "?" : string(round(p; digits = 1)) |> s -> replace(s, r"\.0$" => "") for (_, p) in l), "/") * " %"
 
-# The verdict's steps, from the rule warnings: per finding code, what to do at a `test` acquisition and on
-# `final` data (`nothing` = no step at that stage). `{whats}` is every finding of the code's `what`,
-# listed ("OTI, P14 and gBT"); `{variable}` its setting; `{item}` / `{items}` the set's noun (`acq_check`).
-# In the order the verdict lists them. A step worded for one technology is `ACQ_VERDICT_STEPS_TECH`.
-const ACQ_VERDICT_STEPS = [
-    "acq.not_measured"             => (test = "measure the remaining {items}", final = "measure the remaining {items}"),
-    "acq.channels_unnamed"         => (test = "name the channels", final = "name the channels"),
-    "acq.few_photons"              => (test = "collect more light for {whats}", final = "denoise {whats}"),
-    "acq.gain_high"                => (test = "lower the detector gain", final = "check bright cells for clipping"),
-    "acq.shares_object"            => (test = "separate the {whats} channels", final = "correct bleed-through between {whats}"),
-    "acq.balance"                  => (test = "brighten {whats}", final = "check detection per object"),
-    "acq.settings_within_design"   => (test = "use one {variable} per design", final = nothing),
-    "acq.settings_differ"          => (test = "use one {variable} for every compared {item}", final = nothing),
-    "acq.settings_by_design_cross" => (test = "put every compared object in each design", final = "compare within each design"),
-    "acq.brightz_ramp_unused"      => (test = "turn Bright Z on", final = "check whether cells dim with depth")]
-
-"""Verdict steps worded for one technology, keyed like the catalog's variants (`qc_technology_key`)."""
-const ACQ_VERDICT_STEPS_TECH = Dict(
-    "acq.gain_high@widefield"  => (test = "shorten the exposure or lower the camera gain", final = "check bright cells for clipping"),
-    "acq.few_photons@widefield" => (test = "collect more light for {whats}: longer exposure or binning", final = "denoise {whats}"))
+# The warning codes that give the verdict a step, in the order it lists them. The step's wording — per stage
+# and technology — is the catalog's `acq.step.<code>` (qc/text.jl).
+const ACQ_VERDICT_CODES = ["acq.not_measured", "acq.channels_unnamed", "acq.few_photons", "acq.gain_high",
+                           "acq.shares_object", "acq.balance", "acq.settings_within_design", "acq.settings_differ",
+                           "acq.settings_by_design_cross", "acq.brightz_ramp_unused"]
 
 """
     acq_verdict(findings, stage; item, items, technology) -> (steps, text)
 
-The rule part of the verdict on a plan: one step per warning code with a step at this stage (see
-`ACQ_VERDICT_STEPS`; "measure the remaining movies" from the not-measured note too — unmeasured movies
-are unchecked, never an all-clear), and the sentence they make — "Denoise OTI, P14 and gBT." — or, with none, "Ready to acquire as planned." /
-"Analyse as planned.". The model review adds at most one step of its own after it.
+The rule part of the verdict on a plan: one step per warning code of `ACQ_VERDICT_CODES` with a step at
+this stage — the catalog's `acq.step.<code>` at a test acquisition, its `.data` entry on final data, worded
+for the technology (`qc_technology_key`); "measure the remaining movies" from the not-measured note too —
+unmeasured movies are unchecked, never an all-clear. `text` is the sentence they make — "Denoise OTI, P14
+and gBT." — or, with none, `acq.step.none` ("Ready to acquire as planned." / "Analyse as planned."). The
+model review adds at most one step of its own after it.
 """
 function acq_verdict(findings::AbstractVector, stage::AbstractString; item::AbstractString = "movie",
                      items::AbstractString = "movies", technology = nothing)
-    steps = String[]
-    for (code, st0) in ACQ_VERDICT_STEPS
-        st = get(ACQ_VERDICT_STEPS_TECH, string(code, "@", technology), st0)
-        t = getproperty(st, Symbol(stage))
-        t === nothing && continue
+    sfx = stage == "final" ? ".data" : ""
+    steps = String[]; alone = String[]
+    for code in ACQ_VERDICT_CODES
+        key = "acq.step." * chopprefix(code, "acq.") * sfx
+        haskey(QC_TEXT, key) || continue
         fs = filter(f -> f["code"] == code && f["scope"] == "set" && (f["level"] == "warn" || code == "acq.not_measured"), findings)
         isempty(fs) && continue
         sub(k) = unique(string(get(get(f, "subs", Dict()), k, "")) for f in fs)
-        for v in (occursin("{variable}", t) ? sub("variable") : [""])
-            push!(steps, replace(t, "{whats}" => _acq_list(filter(!isempty, sub("what"))), "{variable}" => v,
-                                 "{items}" => items, "{item}" => item))
+        for v in (occursin("{variable}", QC_TEXT[key].short) ? sub("variable") : [""])
+            t = qc_text(qc_technology_key(key, technology); whats = _acq_list(filter(!isempty, sub("what"))),
+                        variable = v, items = items, item = item)
+            push!(steps, t.short); push!(alone, t.long)
         end
     end
-    text = isempty(steps) ? (stage == "final" ? "Analyse as planned." : "Ready to acquire as planned.") :
-                            uppercasefirst(join(steps, "; ")) * "."
+    text = isempty(steps) ? qc_text("acq.step.none" * sfx).long :
+           length(steps) == 1 ? only(alone) : uppercasefirst(join(steps, "; ")) * "."
     steps, text
 end
 
@@ -321,6 +311,29 @@ Where the plan's movies stand: a `test` acquisition, the rest still to be acquir
 `final` data, all there is to analyse. It picks which action a finding leads with.
 """
 acq_stage(plan) = plan isa AbstractDict && string(_ag(plan, "stage", "test")) == "final" ? "final" : "test"
+
+"""
+    acq_plan_sentence(plan, design = nothing) -> String
+
+The plan as one sentence: "Compare movement of P14, OT-I and gBT (expected the same)"; "" with no
+objects. Mirrors `planSentence` (frontend/src/utils/acqCheck.ts). The expectation is read from the set's
+experiment design *now* (`design_expect_phrase`), falling back to the plan's own `expectation` (a plan
+saved before the design held it) — never from the stored `text`, which keeps the expectation the plan
+was saved with and goes stale when the design's is edited.
+"""
+function acq_plan_sentence(plan, design = nothing)::String
+    plan isa AbstractDict || return ""
+    objs = [string(_ag(o, "name", "")) for o in _ag(plan, "objects", Any[])]
+    isempty(objs) && return ""
+    ms = [string(m) for m in _ag(plan, "measure", Any[])]
+    cs = [string(c) for c in _ag(plan, "compare", Any[])]
+    what = isempty(ms) ? "measurements" : _acq_list(ms)
+    between = isempty(cs) ? objs : cs
+    verb = length(between) > 1 ? "Compare $(what) of $(_acq_list(between))" : "Measure $(what) of $(between[1])"
+    phrase = design === nothing ? "" : design_expect_phrase(design)
+    expected = isempty(phrase) ? strip(string(something(_ag(plan, "expectation", ""), ""))) : "expected " * phrase
+    isempty(expected) ? verb : "$(verb) ($(expected))"
+end
 
 """
     acq_check(plan, facts) -> Dict

@@ -68,6 +68,16 @@
         st, r4 = post(api_acqcheck_plan, Dict("projectUid" => proj.uid, "setUid" => s.uid, "plan" => plan))
         @test st == 200 && r4.round == 3 && r4.stage == "final" && all(f -> !haskey(f, :thisData), r4.findings)
         @test occursin(" · final data · round 3", read(joinpath(Cecelia.projects_dir(), proj.uid, "blackboard", id, "entry.md"), String))
+        # the plan sentence reads the experiment design as it is now: an expectation edited in the design
+        # after the plan was saved reaches the entry, not the `text` the plan was saved with
+        set_experiment_design!(proj, s.uid, experiment_design_from(Dict("group" => "Test", "expect" => "higher", "expectIn" => "A")))
+        plan = merge(plan, Dict{String,Any}("measure" => ["movement"], "text" => "Measure movement of OT-I (expected higher in A)"))
+        @test post(api_acqcheck_plan, Dict("projectUid" => proj.uid, "setUid" => s.uid, "plan" => plan))[1] == 200
+        entry() = read(joinpath(Cecelia.projects_dir(), proj.uid, "blackboard", id, "entry.md"), String)
+        @test occursin("Plan: Measure movement of OT-I (expected higher in A)", entry())
+        set_experiment_design!(proj, s.uid, experiment_design_from(Dict("group" => "Test", "expect" => "lower", "expectIn" => "B")))
+        @test post(api_acqcheck_plan, Dict("projectUid" => proj.uid, "setUid" => s.uid, "plan" => plan))[1] == 200
+        @test occursin("Plan: Measure movement of OT-I (expected lower in B)", entry()) && !occursin("higher in A", entry())
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         rm(tmp; recursive = true, force = true)

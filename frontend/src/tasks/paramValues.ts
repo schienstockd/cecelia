@@ -1015,6 +1015,13 @@ export function groupOrderKeys(
 // A selection whose EVERY name is hidden is not cut to `[]`: several tasks read an empty channel list
 // as "all channels" (smooth, OME-TIFF export), so emptying it would turn a refused run into one over
 // every channel. It is left as is and reported in `emptied`, for the form to refuse the run instead.
+//
+// A selection cut only in PART is sent, but reported in `trimmed` (label + the names dropped): with
+// mixed panels the shared list can be as small as `['AF']`, so a segmentation or a bleedthrough fit
+// would otherwise run on far fewer channels than the stored value shows, with nothing said.
+
+/** A channel picker cut in part to the shared channels: its label and the names left out. */
+export interface TrimmedChannels { label: string; dropped: string[] }
 
 /** Channel names every image carries, in the first image's order. `[]` when unknown. */
 export function sharedChannels(images: readonly CciaImage[] | undefined): string[] {
@@ -1028,9 +1035,15 @@ export function sharedChannels(images: readonly CciaImage[] | undefined): string
 // sub-object), one entry's values over the form's inside a group (`entryContext`).
 function pruneEntry(params: readonly ParamDef[] | undefined, vals: ParamValues, scope: ParamValues,
                     keep: Set<string>, flatSections: boolean, emptied: string[],
-                    images: CciaImage[] | undefined): ParamValues {
+                    trimmed: TrimmedChannels[], images: CciaImage[] | undefined): ParamValues {
   let out = vals
   const set = (k: string, v: unknown) => { out = out === vals ? { ...vals } : out; out[k] = v }
+  // one row per picker label: a group's entries share a label, so their drops are merged
+  const trim = (label: string, dropped: string[]) => {
+    const row = trimmed.find(t => t.label === label)
+    if (!row) { trimmed.push({ label, dropped: [...new Set(dropped)] }); return }
+    for (const n of dropped) if (!row.dropped.includes(n)) row.dropped.push(n)
+  }
   for (const p of params ?? []) {
     // not on the form (itself, or the section/group holding it): not the user's to fix here
     if (!paramApplies(p, scope, images)) continue
@@ -1039,20 +1052,28 @@ function pruneEntry(params: readonly ParamDef[] | undefined, vals: ParamValues, 
       const kept = (v as unknown[]).filter(n => keep.has(String(n)))
       if (kept.length === v.length) continue
       if (kept.length === 0) { if (!emptied.includes(p.label)) emptied.push(p.label) }
-      else set(p.key, kept)
+      else {
+        set(p.key, kept)
+        trim(p.label, (v as unknown[]).map(String).filter(n => !keep.has(n)))
+      }
     } else if (p.type === 'channelRoles') {
       // `{ channel: role }` — the same rule on its keys (see utils/channelRoles.ts)
       const roles = Object.entries(asRoleMap(v))
       const kept = roles.filter(([c]) => keep.has(c))
       const stored = v && typeof v === 'object' ? Object.keys(v).length : 0
       if (roles.length && !kept.length) { if (!emptied.includes(p.label)) emptied.push(p.label) }
-      else if (kept.length !== stored) set(p.key, Object.fromEntries(kept))
+      else if (kept.length !== stored) {
+        set(p.key, Object.fromEntries(kept))
+        // a stale key with no role was never a selection — only roled channels count as dropped
+        const dropped = roles.filter(([c]) => !keep.has(c)).map(([c]) => c)
+        if (dropped.length) trim(p.label, dropped)
+      }
     } else if (p.type === 'section') {
       // the form nests a section under its key; a group entry stores its children flat
       if (flatSections) {
-        out = pruneEntry(p.params, out, scope, keep, true, emptied, images)
+        out = pruneEntry(p.params, out, scope, keep, true, emptied, trimmed, images)
       } else if (v && typeof v === 'object' && !Array.isArray(v)) {
-        const next = pruneEntry(p.params, v as ParamValues, scope, keep, true, emptied, images)
+        const next = pruneEntry(p.params, v as ParamValues, scope, keep, true, emptied, trimmed, images)
         if (next !== v) set(p.key, next)
       }
     } else if (p.type === 'group' && v && typeof v === 'object' && !Array.isArray(v)) {
@@ -1060,7 +1081,7 @@ function pruneEntry(params: readonly ParamDef[] | undefined, vals: ParamValues, 
       const entries: Record<string, unknown> = {}
       for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
         const next = e && typeof e === 'object'
-          ? pruneEntry(p.params, e as ParamValues, { ...scope, ...(e as ParamValues) }, keep, true, emptied, images)
+          ? pruneEntry(p.params, e as ParamValues, { ...scope, ...(e as ParamValues) }, keep, true, emptied, trimmed, images)
           : e
         if (next !== e) changed = true
         entries[k] = next
@@ -1083,10 +1104,24 @@ function pruneEntry(params: readonly ParamDef[] | undefined, vals: ParamValues, 
  */
 export function pruneChannelSelections(params: readonly ParamDef[] | undefined, vals: ParamValues,
                                        available: readonly string[], images?: CciaImage[],
-): { values: ParamValues; emptied: string[] } {
+): { values: ParamValues; emptied: string[]; trimmed: TrimmedChannels[] } {
   const emptied: string[] = []
-  if (!available.length) return { values: vals, emptied }
-  return { values: pruneEntry(params, vals, vals, new Set(available), false, emptied, images), emptied }
+  const trimmed: TrimmedChannels[] = []
+  if (!available.length) return { values: vals, emptied, trimmed }
+  const values = pruneEntry(params, vals, vals, new Set(available), false, emptied, trimmed, images)
+  return { values, emptied, trimmed }
+}
+
+/**
+ * The Run panel's advisory for pickers cut in part: one short line, each picker and the channels it
+ * lost in the detail. `null` when nothing was cut. Advisory only — the run still goes ahead.
+ */
+export function trimmedChannelsNote(trimmed: readonly TrimmedChannels[]): { short: string; detail: string } | null {
+  if (!trimmed.length) return null
+  return {
+    short: 'Channels not on every image left out',
+    detail: trimmed.map(t => `${t.label}: ${t.dropped.join(', ')}`).join('; '),
+  }
 }
 
 /** What a population / measure picker reloads on, as SEPARATE watch sources. Vue compares a

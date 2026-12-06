@@ -253,7 +253,8 @@ end
 
     # every finding names what it is about — a category the model review files its points under too
     @test all(f -> f["category"] in Cecelia.ACQ_CATEGORIES && f["category"] != "other", r["findings"])
-    codes = [k for k in keys(Cecelia.QC_TEXT) if startswith(k, "acq.") && !endswith(k, ".data") && !startswith(k, "acq.cat.") && !occursin('@', k)]
+    codes = [k for k in keys(Cecelia.QC_TEXT) if startswith(k, "acq.") && !endswith(k, ".data") && !startswith(k, "acq.cat.") &&
+             !startswith(k, "acq.step.") && !occursin('@', k)]
     @test sort(codes) == sort(collect(keys(Cecelia.ACQ_CATEGORY_OF)))
     @test all(c -> haskey(Cecelia.QC_TEXT, "acq.cat." * c), Cecelia.ACQ_CATEGORIES)
 end
@@ -312,6 +313,32 @@ end
     @test Cecelia.acquisition_technology(Dict{String,Any}("acquisition" => Dict("technology" => "widefield"))) == "widefield"
     @test Cecelia.acquisition_technology(Dict{String,Any}("acquisition" => Dict("lasers" => [Dict("wavelengthNm" => 920)]))) == "two-photon"
     @test Cecelia.acquisition_technology(Dict{String,Any}()) === nothing
+end
+
+# The verdict's steps are catalog copy (`acq.step.*`, qc/text.jl), beside the findings they come from.
+@testset "acq_verdict — steps come from the copy catalog" begin
+    steps = [k for k in keys(Cecelia.QC_TEXT) if startswith(k, "acq.step.")]
+    # every verdict code has a step at a test acquisition, and every step belongs to a verdict code
+    @test all(c -> haskey(Cecelia.QC_TEXT, "acq.step." * chopprefix(c, "acq.")), Cecelia.ACQ_VERDICT_CODES)
+    @test all(k -> "acq." * replace(k, r"^acq\.step\." => "", r"\.data$" => "", r"@.*$" => "") in
+                   vcat(Cecelia.ACQ_VERDICT_CODES, "acq.none"), steps)
+    # `short` is the clause the verdict joins, `long` the same step alone — one wording, two forms
+    @test all(k -> Cecelia.QC_TEXT[k].long == uppercasefirst(Cecelia.QC_TEXT[k].short) * ".", steps)
+    f(code; subs...) = Dict{String,Any}("code" => code, "scope" => "set", "level" => "warn",
+                                        "subs" => Dict{String,Any}(String(k) => v for (k, v) in subs))
+    # final data: a gain warning says the same as the finding's own `.data` advice (clipping, not denoising)
+    _, t = Cecelia.acq_verdict([f("acq.gain_high")], "final")
+    @test t == "Check bright cells for clipping." && occursin("clipping", Cecelia.QC_TEXT["acq.gain_high.data"].long)
+    # a step with no final-data entry is left out on final data; one per `variable`
+    steps2, t = Cecelia.acq_verdict([f("acq.settings_differ"; variable = "scan setting"),
+                                     f("acq.settings_differ"; variable = "objective")], "test")
+    @test steps2 == ["use one scan setting for every compared movie", "use one objective for every compared movie"]
+    @test t == "Use one scan setting for every compared movie; use one objective for every compared movie."
+    @test Cecelia.acq_verdict([f("acq.settings_differ"; variable = "objective")], "final")[2] == "Analyse as planned."
+    # the widefield wording of a step is the catalog's, and says what the finding says
+    _, t = Cecelia.acq_verdict([f("acq.few_photons"; what = "OT-I")], "test"; technology = "widefield")
+    @test t == "Collect more light for OT-I: longer exposure, a brighter lamp step, or binning."
+    @test endswith(Cecelia.QC_TEXT["acq.few_photons@widefield"].long, "longer exposure, a brighter lamp step, or binning.")
 end
 
 # The verdict under the findings takes the same noun and the same technology wording as the findings.

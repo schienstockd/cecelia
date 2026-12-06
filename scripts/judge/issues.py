@@ -537,6 +537,9 @@ def status_text(record: dict, report: dict | None, *, repo: str, pr: str | None 
              f"{_record.backlog_line(record)}.", ""]
     if report is None:
         lines.append("- Issues: not mirrored this pass.")
+    elif report.get("superseded_by"):   # `--date <past>`: the newest record owns the issues
+        lines.append(f"- Issues: not mirrored, a back-dated pass; superseded by the pass of "
+                     f"{report['superseded_by']}, which the issues follow.")
     elif "error" in report:
         lines.append("- Issues: **the mirror failed**; the record's `run.issues` and the cron log say why. "
                      "The next pass catches up.")

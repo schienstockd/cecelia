@@ -131,18 +131,21 @@ describe('PopulationManager options carry no viewer controls', () => {
   }
 })
 
-// The population list folds away like Options does (same CollapsibleSection, remembered per profile),
-// so a long tree can be collapsed to reach the plot options under it.
+// The panel header's chevron folds the population list (shared CanvasSidePanel) and keeps Options,
+// so a long tree can be put away to reach the plot options under it.
 describe('PopulationManager population list is collapsible', () => {
-  it('the Populations bar hides and restores the rows', async () => {
+  it('the header chevron hides and restores the rows, Options stays', async () => {
     const { host } = mount('flow'); await frames()
-    const toggle = [...host.querySelectorAll<HTMLElement>('.cs-toggle')].find(t => /Populations/.test(t.textContent ?? ''))
-    expect(toggle).toBeTruthy()
+    const fold = host.querySelector<HTMLElement>('.csp-header .csp-fold')
+    expect(fold).toBeTruthy()
     const visibleRows = () => rows(host).filter(r => r.offsetParent !== null).length
+    const optionsShown = () => [...host.querySelectorAll<HTMLElement>('.cs-toggle')]
+      .some(t => /Options/.test(t.textContent ?? '') && t.offsetParent !== null)
     expect(visibleRows()).toBeGreaterThan(0)
-    toggle!.click(); await frames()
+    fold!.click(); await frames()
     expect(visibleRows()).toBe(0)
-    toggle!.click(); await frames()
+    expect(optionsShown()).toBe(true)
+    fold!.click(); await frames()
     expect(visibleRows()).toBeGreaterThan(0)
   })
 })

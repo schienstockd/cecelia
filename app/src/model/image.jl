@@ -1096,12 +1096,14 @@ in another set."""
 const SOURCE_META_KEYS = ("ori_path", "oriFingerprint", "data_source")
 
 """The `meta` keys that make up an image's frame interval: the value, its unit, where it came from
-when it was declared rather than read (`TimeIncrementDeclared`, Immunemap), and the timepoints that
+when it was declared rather than read (`TimeIncrementDeclared`, Immunemap) or read as the vendor's
+nominal step rather than measured (`TimeIncrementNominal`), and the timepoints that
 don't run at it when it was read from an irregular series' steady part (`TimeIncrementIrregular`). A
 derived image that keeps the source's timing carries them all, so the interval never arrives without
 its provenance — splat this into an inherited-meta key list instead of naming `TimeIncrement*` by hand.
 A T-crop re-indexes the irregular frames (`crop_irregular_frames`)."""
-const TIME_META_KEYS = ("TimeIncrement", "TimeIncrementUnit", "TimeIncrementDeclared", "TimeIncrementIrregular")
+const TIME_META_KEYS = ("TimeIncrement", "TimeIncrementUnit", "TimeIncrementDeclared", "TimeIncrementNominal",
+                        "TimeIncrementIrregular")
 
 """
     crop_irregular_frames(irr, t0, t1) -> Union{Dict,Nothing}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pruneChannelSelections, sharedChannels, flattenParams } from './paramValues'
+import { pruneChannelSelections, sharedChannels, flattenParams, trimmedChannelsNote } from './paramValues'
 import type { ParamDef, ParamValues, TaskDef } from './types'
 import type { CciaImage } from '../stores/project'
 
@@ -62,7 +62,7 @@ describe('pruneChannelSelections', () => {
   })
 
   it('keeps everything when the channel list is unknown', () => {
-    expect(pruneChannelSelections(PARAMS, stale, [])).toEqual({ values: stale, emptied: [] })
+    expect(pruneChannelSelections(PARAMS, stale, [])).toEqual({ values: stale, emptied: [], trimmed: [] })
   })
 
   it('skips a picker its showIf hides', () => {
@@ -71,14 +71,14 @@ describe('pruneChannelSelections', () => {
       { key: 'chans', label: 'Channels', type: 'channelSelection', showIf: { mode: 'per' } },
     ]
     const vals = { mode: 'all', chans: ['gBT-uGFP'] }
-    expect(pruneChannelSelections(params, vals, PANEL_A)).toEqual({ values: vals, emptied: [] })
+    expect(pruneChannelSelections(params, vals, PANEL_A)).toEqual({ values: vals, emptied: [], trimmed: [] })
   })
 
   // same rule as the form (`paramApplies`): a picker the user cannot see is never refused over
   it('skips a picker the server hid', () => {
     const params: ParamDef[] = [{ key: 'chans', label: 'Channels', type: 'channelSelection', hidden: true }]
     const vals = { chans: ['gBT-uGFP'] }
-    expect(pruneChannelSelections(params, vals, PANEL_A)).toEqual({ values: vals, emptied: [] })
+    expect(pruneChannelSelections(params, vals, PANEL_A)).toEqual({ values: vals, emptied: [], trimmed: [] })
   })
 
   it('skips a picker the images lack the axes for — but only when the images are known', () => {
@@ -86,7 +86,7 @@ describe('pruneChannelSelections', () => {
                       requires: { axes: ['T'] } }] as unknown as ParamDef[]
     const vals = { chans: ['gBT-uGFP'] }
     const still = { sizeT: 1, sizeZ: 1, sizeC: 3 } as unknown as CciaImage
-    expect(pruneChannelSelections(params, vals, PANEL_A, [still])).toEqual({ values: vals, emptied: [] })
+    expect(pruneChannelSelections(params, vals, PANEL_A, [still])).toEqual({ values: vals, emptied: [], trimmed: [] })
     expect(pruneChannelSelections(params, vals, PANEL_A).emptied).toEqual(['Channels'])
   })
 
@@ -99,7 +99,7 @@ describe('pruneChannelSelections', () => {
         { key: 'gch', label: 'Group channels', type: 'channelSelection' }] },
     ] as unknown as ParamDef[]
     const vals = { mode: 'all', adv: { chans: ['gBT-uGFP'] }, passes: { '0': { gch: ['gBT-uGFP'] } } }
-    expect(pruneChannelSelections(params, vals, PANEL_A)).toEqual({ values: vals, emptied: [] })
+    expect(pruneChannelSelections(params, vals, PANEL_A)).toEqual({ values: vals, emptied: [], trimmed: [] })
     expect(pruneChannelSelections(params, { ...vals, mode: 'per' }, PANEL_A).emptied)
       .toEqual(['Channels', 'Group channels'])
   })
@@ -150,5 +150,44 @@ describe('pruneChannelSelections — channelRoles without a role', () => {
     expect(values.channelRoles).toEqual({ AF: 'af' })
     expect(emptied).toEqual([])
     expect(pruneChannelSelections(params, { channelRoles: { 'gBT-uGFP': '' } }, PANEL_A).emptied).toEqual([])
+  })
+})
+
+// A picker cut in PART still runs — on fewer channels, with mixed panels possibly AF alone. The cut is
+// reported so the Run panel can say so; before, only a fully emptied picker left any record.
+describe('pruneChannelSelections — trimmed', () => {
+  it('names each picker cut in part and the channels it lost, merged across group entries', () => {
+    const vals: ParamValues = {
+      models: { '0': { cellChannels: ['AF', 'gBT-uGFP', 'P14-ubiTom'], nucChannels: [] },
+                '1': { cellChannels: ['AF', 'OTI-CTV', 'gBT-uGFP'], nucChannels: [] } },
+      adv: { refChannels: ['AF'] },
+    }
+    const { values, emptied, trimmed } = pruneChannelSelections(PARAMS, vals, sharedChannels([img(PANEL_A), img(PANEL_B)]))
+    expect((values.models as Record<string, ParamValues>)['0'].cellChannels).toEqual(['AF'])
+    expect(emptied).toEqual([])
+    expect(trimmed).toEqual([{ label: 'Cell channels', dropped: ['gBT-uGFP', 'P14-ubiTom', 'OTI-CTV'] }])
+  })
+
+  it('reports dropped roled channels, not stale keys with no role', () => {
+    const params: ParamDef[] = [{ key: 'channelRoles', label: 'Other channels', type: 'channelRoles' }]
+    const vals = { channelRoles: { 'gBT-uGFP': 'competing', 'P14-ubiTom': '', AF: 'af' } }
+    expect(pruneChannelSelections(params, vals, PANEL_A).trimmed)
+      .toEqual([{ label: 'Other channels', dropped: ['gBT-uGFP'] }])
+    expect(pruneChannelSelections(params, { channelRoles: { 'P14-ubiTom': '', AF: 'af' } }, PANEL_A).trimmed)
+      .toEqual([])
+  })
+
+  it('does not report a fully emptied picker as trimmed — that one refuses the run', () => {
+    const { emptied, trimmed } = pruneChannelSelections(PARAMS, { adv: { refChannels: ['gBT-uGFP'] } }, PANEL_A)
+    expect(emptied).toEqual(['Reference'])
+    expect(trimmed).toEqual([])
+  })
+
+  it('becomes one advisory line naming each picker and its dropped channels', () => {
+    expect(trimmedChannelsNote([])).toBeNull()
+    expect(trimmedChannelsNote([{ label: 'Cell channels', dropped: ['gBT-uGFP', 'OTI-CTV'] },
+                                { label: 'Other channels', dropped: ['P14-ubiTom'] }]))
+      .toEqual({ short: 'Channels not on every image left out',
+                 detail: 'Cell channels: gBT-uGFP, OTI-CTV; Other channels: P14-ubiTom' })
   })
 })

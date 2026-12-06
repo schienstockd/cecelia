@@ -26,6 +26,7 @@ The GPU upload path is not the bottleneck (`WEBGPU_UPLOAD_PATH_PLAN.md`).
 - **Serial reads.** `try_serve_slab` / `try_serve_movie` / `try_serve_board_asset` run inline on
   HTTP.jl's single `:interactive` thread (`api/src/server.jl` `handle_stream`, before the
   `Threads.@spawn` hop). While bricks stream, `GET /api/version` goes from 15 ms to 160 ms mean.
+  (All three hop now — Phase 1 for the slab, the Phase 5 follow-up for movies and board assets.)
 - **c-blosc 1.21.6 global mutex.** 16 threads reading bricks without HTTP: 0.34x of serial on the
   16-core workstation, 0.95x on the 32-thread box. `BLOSC_NOLOCK=1`: 7.0x / 8.7x, SHA-identical.
 - **Disk is not it.** Cold is 1.3x warm; NVMe at ~12% util.
@@ -119,7 +120,8 @@ cause; the "buffered body" guess was wrong).
 - Read/encode of `try_serve_slab` inside `Threads.@spawn` on the default pool, mirroring
   `handle_stream`; the stream write stays on the connection task. `try_serve_movie` and
   `try_serve_board_asset` are NOT hopped: they read files (64 KB slices, small PNGs) and make no
-  long C call, so they only ever waited behind slab decodes — which this hop removes.
+  long C call, so they only ever waited behind slab decodes — which this hop removes. (Hopped later,
+  for their writes — Phase 5 follow-up.)
 - NOLOCK per Decision 3: one in-process setter at load; `blosc_nolock()` in `/api/diagnostics`
   (`bloscNolock`); startup error in dev / warning in prod if it did not land.
 - Permanent tests: `blosc_nolock()` in-process, and a 5 x 16 serial-vs-parallel SHA-256 check in a
@@ -181,6 +183,22 @@ Two real causes, both on HTTP.jl's single interactive thread, where every respon
   and onto the socket one after another. `try_serve_slab` now writes from the pool task that read the
   slab. Same effect as raising the interactive thread count (`-t auto,4`, measured equal) without
   touching every launcher.
+- **Follow-up: movies, board assets and static files now hop too.** Phase 1 left them on the
+  connection task because their *reads* are cheap. Phase 5 found the *write* is what serialises,
+  measured on slab bodies, which carry a `Content-Length` and so are buffered whole. A movie 206 has
+  that same shape (a `Content-Length` body of up to `MOVIE_RANGE_MAX`, against ~4 MB bricks), and it is
+  what a `<video>` uses. The no-Range 200 is different: the whole file, chunked out in 64 KB writes, and
+  that it queued other responses too is reasoning, not a measurement. So `handle_stream` now
+  dispatches all three from one pool task. The rule now covers every route that serves a file or a
+  router body: that body is not written on the interactive thread. Small fixed-size refusals are still
+  written there, among them the auth 401/302, the 403 refusals, the binary routes' bad-uid 400, the
+  slab's 400/409 errors, the OPTIONS 204, and direct WebSocket replies from `handle_ws`'s receive loop
+  (broadcast frames go through the per-client `_ws_client_sender`, a pool task). Out of plan, like the
+  router hop below: Decision 10's before/after measurement was not taken. If anyone doubts the hop,
+  the check is Phase 1's bench: `/api/version` latency during a concurrent movie scrub. The movie and
+  board-asset branches are pinned by the `movie and board-asset bodies are written from the pool task`
+  testset (api/test). The static branch shares their dispatch but is not under test: it needs
+  `frontend/dist`, which the API suite has no copy of.
 
 Measured in a standalone repro (the route's read + send, own process, Dml3RG raw, warm cache):
 warm scrub at 16 in flight 1.12–1.28 s → 0.64–0.67 s; at 6 in flight (Chrome's HTTP/1.1 per-origin
@@ -189,7 +207,8 @@ Phase 2): scrub at 16 in flight 1.07 → 0.76–0.80 s, at 6 in flight 0.91–0.
 3.16 → 1.81–1.87 s; 1 in flight unchanged (2.58–2.70 s). Accept met.
 
 - **Accept:** byte-exact responses under concurrency (test: 16 in flight through a real listener);
-  scrub and flat both faster through the server; no regression for other routes (untouched).
+  scrub and flat both faster through the server; no regression for other routes (untouched at the time; the router, movie,
+  board-asset and static writes hopped later, below and above).
   Later, `handle_stream` got the same write hop for every router response (`_write_router_response!`):
   binary gating bodies took the same serial write. That change was not benchmarked.
 - **HTTP/2 (TLS)**, measured afterwards in Chromium: slower than plain HTTP/1.1 for bricks (2.5 vs

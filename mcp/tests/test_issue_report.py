@@ -92,6 +92,24 @@ class FailureTextTest(unittest.TestCase):
         with unittest.mock.patch.object(server._client, "get_task_history", lambda *a: reply):
             self.assertNotIn("onFailure", server.get_task_history("P"))
 
+    def test_failed_steps_in_lineage_carry_the_hint(self):
+        reply = {"images": [{"uid": "I", "steps": [
+            {"stage": "segment", "fun": "segment.cellpose", "status": "failed"}]}], "chains": []}
+        with unittest.mock.patch.object(server._client, "get_analysis_lineage", lambda *a: reply):
+            self.assertIn("report_issue", server.get_analysis_lineage("P")["onFailure"])
+        reply["images"][0]["steps"][0]["status"] = "done"
+        with unittest.mock.patch.object(server._client, "get_analysis_lineage", lambda *a: reply):
+            self.assertNotIn("onFailure", server.get_analysis_lineage("P"))
+
+    def test_chain_runs_with_failed_nodes_carry_the_hint(self):
+        reply = {"templates": [], "runs": [{"id": "r1", "chainName": "c", "imageCount": 1,
+                                            "nodeStatus": {"done": 2, "failed": 1}, "reusedNodes": 0}]}
+        with unittest.mock.patch.object(server._client, "get_chains", lambda *a: reply):
+            self.assertIn("report_issue", server.get_chains("P")["onFailure"])
+        reply["runs"][0]["nodeStatus"] = {"done": 3}
+        with unittest.mock.patch.object(server._client, "get_chains", lambda *a: reply):
+            self.assertNotIn("onFailure", server.get_chains("P"))
+
 
     def test_autonomous_runs_that_failed_carry_the_hint(self):
         from cecelia_mcp import autonomous_server as auto

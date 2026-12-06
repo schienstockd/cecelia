@@ -28,6 +28,7 @@ export interface ClusterCtx {
 export interface ClusterPanelDef {
   label: string
   answers: string                            // the question it answers (lib/guides/plotCatalogue.ts)
+  keywords?: string[]                     // words asked for it by beyond label + question (plotPicker.ts)
   component: Component
   category: PlotCategory                     // where the "+ Plot…" picker files it (plots/plotPicker.ts)
   sketch: PlotSketchKind                     // the schematic the picker draws

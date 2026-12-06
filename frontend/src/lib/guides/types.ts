@@ -100,6 +100,14 @@ export interface GuideStep {
 export const guideStepsFor = (steps: GuideStep[], c: GuideCtx): GuideStep[] =>
   steps.filter(s => !s.onlyIf || s.onlyIf(c))
 
+/** One step, two wordings: `on` names Kiwi or Claude and shows while AI is on; with AI off the same
+ *  step shows with `off`'s fields over it. For a step that teaches something else (profiles, the
+ *  blackboard) and only mentions AI in passing — gating the whole step would drop the lesson. */
+export const aiVariants = (on: GuideStep, off: Partial<GuideStep>): GuideStep[] => [
+  { ...on, onlyIf: c => c.aiEnabled && (!on.onlyIf || on.onlyIf(c)) },
+  { ...on, ...off, onlyIf: c => !c.aiEnabled && (!on.onlyIf || on.onlyIf(c)) },
+]
+
 export interface Prereq {
   id: string
   label: string               // short, human: "an image that finished importing"
