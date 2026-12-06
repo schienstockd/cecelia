@@ -148,15 +148,14 @@ function api_cell_cards(body_bytes::Vector{UInt8})
     img, gerr = _gating_image(pu, root_uid)
     gerr === nothing || return gerr[1], gerr[2]["body"]
 
-    # Derive value_name when absent — the run's own value_name (the trackclust map's home) is the
-    # first co-clustered vn for the suffix. Callers on a cluster panel don't have to plumb this
-    # themselves: the manager's own vn selection lives server-side in the sidecar already.
+    # Derive value_name when absent — the run's anchor segmentation (`cluster_run_anchor`: the active
+    # one if it carries the suffix, else the first), the one whose pops the cluster page's rail lists,
+    # so two segmentations clustered separately under one suffix don't give cards for the other run.
     if isempty(vn)
-        vns = try
-            co_clustered_value_names(img, suffix; granularity=:track, family="clusters")
-        catch; String[] end
-        isempty(vns) && return 404, JSON3.write((; error = "no clustering run '$suffix' on $(root_uid)"))
-        vn = String(vns[1])
+        vn = try
+            cluster_run_anchor(img, suffix; granularity=:track, family="clusters")
+        catch; "" end
+        isempty(vn) && return 404, JSON3.write((; error = "no clustering run '$suffix' on $(root_uid)"))
     end
 
     # Cache freshness check — cheapest path. Sidecar sits under the ROOT image's analysis/ dir and is

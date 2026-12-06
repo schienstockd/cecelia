@@ -308,6 +308,37 @@ function co_clustered_value_names(img::CciaImage, suffix::AbstractString;
 end
 
 """
+    cluster_run_anchor(img, suffix; granularity=:cell, family="clusters") -> String
+
+The segmentation that stands for run `suffix` on `img` when the caller names none: the active one
+if it carries the suffix, else the first that does — the pick the cluster page's rail makes
+(`/api/gating/channels`), so the pops it lists and the plots and cards beside them read one run. Two
+segmentations clustered SEPARATELY under one suffix are two runs, so a caller with no segmentation
+must pick one before `cluster_run_tables` narrows to it; `co_clustered_value_names` alone would
+pool both. Falls back like `co_clustered_value_names` when nothing is recorded.
+"""
+function cluster_run_anchor(img::CciaImage, suffix::AbstractString; granularity::Symbol=:cell,
+                            family::AbstractString="clusters")::String
+    vns = co_clustered_value_names(img, suffix; granularity=granularity, family=family)
+    active = resolve_value_name(img)
+    active in vns ? active : first(vns)
+end
+
+"""
+    cluster_run_vns(img, suffix, value_name=nothing; granularity=:cell, family="clusters") -> Vector{String}
+
+The segmentations on `img` that belong to ONE run `suffix`: the run of `value_name` when it carries
+the suffix, else of `cluster_run_anchor`. What a single-image caller with no segmentation pools.
+"""
+function cluster_run_vns(img::CciaImage, suffix::AbstractString, value_name=nothing;
+                         granularity::Symbol=:cell, family::AbstractString="clusters")::Vector{String}
+    vns = co_clustered_value_names(img, suffix; granularity=granularity, family=family)
+    anchor = (value_name !== nothing && String(value_name) in vns) ? String(value_name) :
+             cluster_run_anchor(img, suffix; granularity=granularity, family=family)
+    String[v for (_, v) in cluster_run_tables([img], suffix, img, anchor; granularity=granularity, family=family)]
+end
+
+"""
     cluster_run_tables(imgs, suffix, anchor_img, anchor_vn; granularity=:cell, family="clusters")
         -> Vector{Tuple{Int,String}}
 
