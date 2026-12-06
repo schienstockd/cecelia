@@ -127,6 +127,33 @@
         fix = run!("segment.correct_measures", cp)
         s = only(filter(d -> d["run"]["taskId"] == trk, stale_outputs_for(img).stale))
         @test only(s["because"])["replacedBy"]["taskId"] == fix
+
+        # Deliberate: a write-into is never the MAKER of what a later track run read, even one that
+        # rebuilt the table. A re-measure stale on its own intensity image stays flagged, but tracks
+        # made after it read clean — they link on label-geometry centroids, not intensities.
+        Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
+        img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
+        rm = run!("segment.measureLabels", Dict{String,Any}("outputValueName" => "B", "intensityValueName" => "smoothed"))
+        trk = run!("tracking.bayesian_tracking", tp)
+        sm = run!("cleanupImages.smooth", Dict{String,Any}("valueName" => "default"))      # replaces `smoothed`
+        st = stale_outputs_for(img)
+        s = only(filter(d -> d["run"]["taskId"] == rm, st.stale))
+        @test only(s["because"])["replacedBy"]["taskId"] == sm
+        @test !any(d -> d["run"]["taskId"] == trk, st.stale)
+        @test !any(d -> d["run"]["taskId"] == trk, st.unknown)
+
+        # Deliberate: a bare label correction (no measures) stales no track run — the h5ad and the centroids
+        # the tracks linked on are unchanged — and the next re-measure stales the tracks.
+        Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
+        img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
+        trk = run!("tracking.bayesian_tracking", tp)
+        run!("segment.correct", Dict{String,Any}("valueName" => "B"))
+        @test isempty(stale_outputs_for(img).stale)
+        rm = run!("segment.measureLabels", mp)
+        s = only(filter(d -> d["run"]["taskId"] == trk, stale_outputs_for(img).stale))
+        @test only(s["because"])["replacedBy"]["taskId"] == rm
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
         had_kpv ? (zarr["keepPreviousVersion"] = old_kpv) : delete!(zarr, "keepPreviousVersion")
