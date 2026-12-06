@@ -79,11 +79,20 @@ check(state(opts(8081)) === :current, "bob's install leaves alice's alone")
 o = read_observer_plugin().options
 tp = joinpath(dev, "t.jsonl")
 write(tp, """{"type":"assistant","message":{"role":"assistant","model":"claude-test-1","content":[]}}\n""")
-ev = JSON3.write(Dict("session_id" => "s-1", "transcript_path" => tp, "tool_input" => Dict("x" => 1)))
+ev = JSON3.write(Dict("session_id" => "s-1", "transcript_path" => tp, "tool_input" => Dict("x" => 1),
+                     "tool_use_id" => "toolu_verify1"))
 hook = Cmd([o["python"], "-I", o["mcp_dir"] * "/cecelia_mcp/caller_hook.py"])
-res = try JSON3.read(read(pipeline(hook; stdin = IOBuffer(ev)), String)) catch e; nothing end
-check(res !== nothing && res.hookSpecificOutput.updatedInput.cecelia_caller_model == "claude-test-1",
-      "the hook runs from the stored options and reads the model")
+out = try read(pipeline(hook; stdin = IOBuffer(ev)), String) catch e; nothing end
+# Nothing on stdout: an `updatedInput` there makes auto mode refuse the call. The stamp goes to a file
+# keyed by the call's id, which the server takes back with `take_stamp`.
+check(out == "", "the hook prints nothing (never rewrites the call)")
+take = Cmd([o["python"], "-I", "-c",
+            "import sys, json; sys.path.insert(0, sys.argv[1]); import caller_hook; " *
+            "print(json.dumps(caller_hook.take_stamp('toolu_verify1')))",
+            o["mcp_dir"] * "/cecelia_mcp"])
+res = try JSON3.read(read(take, String)) catch e; nothing end
+check(res !== nothing && get(res, :model, nothing) == "claude-test-1" && get(res, :session, nothing) == "s-1",
+      "the hook runs from the stored options and stamps the model + session for the call")
 
 println("\nCLI view of alice's plugin:")
 println(Cecelia._run_claude_cli(Cmd(String[a.bin, "plugin", "details", "cecelia@cecelia-local"]))[2])

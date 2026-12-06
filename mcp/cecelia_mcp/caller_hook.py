@@ -1,22 +1,29 @@
 """Claude Code PreToolUse hook: tell the Cecelia MCP servers WHICH MODEL is calling them.
 
-Claude Code passes an MCP server neither the model nor the session (measured 2026-10-29; the only
-documented env var is CLAUDE_PROJECT_DIR, and a spawn-time value would go stale after `/model`
-anyway). A PreToolUse hook does get `session_id` + `transcript_path`, and the transcript records the
-exact model on every assistant message — so this hook reads it and adds two fields to the tool call's
-arguments (`updatedInput`). The server strips them before the tool sees them (`caller.py`) and sends
-them on to the API as headers, where `author_stamp()` records them.
+Claude Code passes an MCP server neither the model nor the agent (measured 2026-10-29, re-measured
+2026-12-06 on 2.1.337: the server's env has `CLAUDE_CODE_SESSION_ID` but no model, and a spawn-time value
+would go stale after `/model` anyway). A PreToolUse hook does get `session_id` + `transcript_path`, and
+the transcript records the exact model on every assistant message — so this hook reads it.
+
+How the stamp reaches the server: the hook event's `tool_use_id` is the same id Claude Code sends the
+server in that call's `tools/call` request as `_meta["claudecode/toolUseId"]` (measured 2026-12-06, 2.1.337).
+The hook writes `{model, session}` to `<stamp_dir()>/<tool_use_id>.json`; the server (`caller.py`) reads
+and deletes that file when the call arrives. The hook finishes before the call is sent, so the file is
+there in time; the key is one call, so sessions, subagents and `/model` switches can't cross.
 
 Rules, each one measured:
-- NEVER emit `permissionDecision`. `"allow"` would auto-approve every observer call and bypass the
-  user's permission prompts; `updatedInput` alone is honoured and leaves permissions as they were.
+- NEVER print anything. `updatedInput` (how #1826 carried the stamp) makes auto mode refuse the call —
+  "a hook changed this call's input after auto mode reviewed it". `permissionDecision: "allow"` would
+  auto-approve every observer call and bypass the user's permission prompts.
 - A SUBAGENT's call carries `agent_id`, but `transcript_path` is still the PARENT's — reading it would
   stamp the parent's model. The subagent's own transcript is `<session>/subagents/agent-<id>.jsonl`.
   When that can't be read the model is left out: unknown, never a guess.
-- Fail open. Any error prints nothing and exits 0, so the call goes through unstamped.
+- Fail open. Any error writes nothing and exits 0, so the call goes through unstamped.
+- A stamp whose call never ran (denied, cancelled) is left behind; each hook run deletes stamps older
+  than a day (`_STALE_S`), so the folder stays a handful of small files.
 
 Standalone on purpose (stdlib only, no package imports): the plugin and Kiwi's `--settings` run it as
-a script with the install's Python. `caller.py` imports the field names from here, and the repo's
+a script with the install's Python. `caller.py` imports `take_stamp` from here, and the repo's
 commit/PR attribution hook (`.claude/hooks/claude_attribution.py`) loads it by path for
 `transcript_stamp` + `caller_transcript`.
 """
@@ -24,11 +31,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import stat
 import sys
+import tempfile
+import time
 
-MODEL_FIELD = "cecelia_caller_model"
-SESSION_FIELD = "cecelia_caller_session"
+TOOL_USE_META_KEY = "claudecode/toolUseId"
 
+_TOOL_USE_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_STALE_S = 24 * 3600
 _TAIL_BYTES = 512 * 1024
 
 
@@ -80,30 +92,99 @@ def caller_transcript(event: dict) -> str:
     return os.path.join(path[: -len(".jsonl")], "subagents", f"agent-{agent}.jsonl")
 
 
-def hook_output(event: dict) -> dict | None:
-    """The hook's stdout object for one PreToolUse `event`, or None to leave the call untouched."""
-    tool_input = event.get("tool_input")
-    if not isinstance(tool_input, dict):
-        return None
+def stamp_dir() -> str:
+    """The per-user folder the hook and the server share. Both are children of the same Claude Code
+    process, so they see the same temp dir; on POSIX the name carries the uid (a shared /tmp)."""
+    name = "cecelia-caller" if os.name == "nt" else f"cecelia-caller-{os.getuid()}"
+    return os.path.join(tempfile.gettempdir(), name)
+
+
+def _own_dir(create: bool) -> str:
+    """`stamp_dir()` when it is a real folder this user owns, else "" (missing, a symlink, or planted
+    by another user in a shared /tmp — then nothing is written or trusted)."""
+    d = stamp_dir()
+    if create:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+    try:
+        st = os.lstat(d)
+    except OSError:
+        return ""
+    if not stat.S_ISDIR(st.st_mode):
+        return ""
+    if os.name != "nt" and st.st_uid != os.getuid():
+        return ""
+    return d
+
+
+def _stamp_path(d: str, tool_use_id: str) -> str:
+    return os.path.join(d, f"{tool_use_id}.json") if _TOOL_USE_RE.match(tool_use_id or "") else ""
+
+
+def _sweep(d: str) -> None:
+    """Delete stamps older than `_STALE_S` — calls that were denied or cancelled after the hook ran."""
+    cutoff = time.time() - _STALE_S
+    for e in os.scandir(d):
+        try:
+            if e.name.endswith((".json", ".tmp")) and e.stat(follow_symlinks=False).st_mtime < cutoff:
+                os.remove(e.path)
+        except OSError:
+            pass
+
+
+def write_stamp(tool_use_id: str, stamp: dict) -> bool:
+    """Write `stamp` for the call `tool_use_id` (atomically: temp file, then rename). False when the id
+    is off-shape or the folder isn't ours."""
+    d = _own_dir(create=True)
+    path = _stamp_path(d, tool_use_id) if d else ""
+    if not path:
+        return False
+    _sweep(d)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(stamp, f)
+    os.replace(tmp, path)
+    return True
+
+
+def take_stamp(tool_use_id: str) -> dict:
+    """The stamp the hook wrote for the call `tool_use_id`, deleted once read; {} when there is none.
+    Never raises — the server half fails open too."""
+    try:
+        d = _own_dir(create=False)
+        path = _stamp_path(d, tool_use_id) if d else ""
+        if not path or not os.path.isfile(path):
+            return {}
+        with open(path, encoding="utf-8") as f:
+            stamp = json.load(f)
+        os.remove(path)
+        return stamp if isinstance(stamp, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def caller_stamp(event: dict) -> dict:
+    """`{model?, session?}` for one PreToolUse `event` — the model off the caller's own transcript."""
+    stamp = {}
     model = transcript_model(caller_transcript(event))
     session = str(event.get("session_id") or "")
-    if not model and not session:
-        return None
-    updated = dict(tool_input)  # updatedInput REPLACES the input: carry every original field
     if model:
-        updated[MODEL_FIELD] = model
+        stamp["model"] = model
     if session:
-        updated[SESSION_FIELD] = session
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": updated}}
+        stamp["session"] = session
+    return stamp
+
+
+def run_hook(event: dict) -> bool:
+    """Write the stamp for this call where the server will look. Never touches the call itself."""
+    stamp = caller_stamp(event)
+    return bool(stamp) and write_stamp(str(event.get("tool_use_id") or ""), stamp)
 
 
 def main() -> None:
     try:
-        out = hook_output(json.load(sys.stdin))
-        if out is not None:
-            sys.stdout.write(json.dumps(out))
+        run_hook(json.load(sys.stdin))
     except Exception:
-        pass  # fail open: an unstamped call beats a blocked one
+        pass  # fail open: an unstamped call beats a blocked one. Nothing is printed, ever.
 
 
 if __name__ == "__main__":
