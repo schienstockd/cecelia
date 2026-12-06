@@ -320,8 +320,9 @@ class ResultReviewRowsTest(unittest.TestCase):
         self.assertIn("1m", format_event(self._run(), use_colour=False))
 
     def test_the_reviewers_list_first_then_the_mechanical_checks(self):
-        labels = ["mlnt", "rslt", "invt", "conv", "fnut", "zzzz"]
-        self.assertEqual(sorted(labels, key=console._mech_rank), ["fnut", "conv", "rslt", "invt", "mlnt", "zzzz"])
+        labels = ["mlnt", "test", "rslt", "invt", "conv", "fnut", "zzzz", "plnr"]
+        self.assertEqual(sorted(labels, key=console._mech_rank),
+                         ["fnut", "conv", "rslt", "plnr", "test", "invt", "mlnt", "zzzz"])
 
     def test_skips_count_apart_from_runs(self):
         tally = console._Tally()
@@ -351,6 +352,31 @@ class ChangelogCheckRowsTest(unittest.TestCase):
         tally = console._Tally()
         tally.add(self._run(0, 0))
         self.assertIn("1 run", console._tally_row(tally, "chlg", use_colour=False))
+
+
+class TestValueRowsTest(unittest.TestCase):
+    """The test-value check's rows: `test`, quiet when it found nothing, its count when it did."""
+
+    @staticmethod
+    def _run(findings):
+        # Payload shape copied from a real `test_value_run` row in the effectiveness log.
+        return {"event": "test_value_run", "ts": "2026-12-05T03:49:11Z", "pr": None, "branch": "b", "commit": None,
+                "payload": {"duration_s": 1.21, "findings": findings, "on_base": {"fe": True}}}
+
+    def test_a_run_with_no_findings_is_quiet_and_a_count_shows(self):
+        self.assertIsNone(format_event(self._run(0), use_colour=False))
+        line = format_event(self._run(2), use_colour=False)
+        self.assertIn("test", line)
+        self.assertIn("2 finding(s)", line)
+
+    def test_a_broken_run_still_shows_as_err(self):
+        # Field shapes from test_value.py: a sub-check that raised, and a mutation run killed at its cap.
+        for extra in ({"errors": ["mutation: RuntimeError: boom"]}, {"mutation_timeout": 600.0}):
+            run = self._run(0)
+            run["payload"].update(extra)
+            line = format_event(run, use_colour=False)
+            self.assertIsNotNone(line, extra)
+            self.assertIn("ERR", line)
 
 
 class ParseSinceTest(unittest.TestCase):

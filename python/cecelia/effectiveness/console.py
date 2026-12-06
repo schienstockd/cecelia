@@ -188,6 +188,9 @@ _MECHANISM_STYLE: dict[str, tuple[str, str]] = {
     "convention_check": ("conv", _MAGENTA),
     "result_review": ("rslt", _BLUISH_GREEN),
     "plan_review": ("plnr", _ORANGE),
+    # Mechanical (test_value.py), but its `untested` findings get tagged like a reviewer's, so it
+    # sits with them. Grey: every distinct swatch is taken.
+    "test_value": ("test", _GREY),
     # Grey, not sky blue: sky blue is the console's "good" (`_GOOD`), and a label in it read as a pass.
     "inventory_coverage": ("invt", _GREY),
     "maintainability_lint": ("mlnt", _GREY),
@@ -1057,6 +1060,7 @@ _MECHANICAL_RUN_COUNT: dict[str, tuple[str, str]] = {
     "maintainability_lint_run": ("files_checked", "checked"),
     "changelog_check_run": ("defaults_changed", "default(s) changed"),
     "licence_check_run": ("packages_checked", "package(s) checked"),
+    "test_value_run": ("findings", "finding(s)"),
     "citation_currency_run": ("staged_files_checked", "staged"),
 }
 

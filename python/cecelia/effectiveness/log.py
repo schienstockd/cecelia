@@ -198,9 +198,15 @@ def is_errored_run(payload: dict) -> bool:
     per-row `format_event` verb and the header/rollup tallies MUST agree on this — a
     `verdict:"error"` run rendering as `ERR` in the stream but counted as a clean pass
     in the header was the drift this helper prevents.
+
+    The test-value check has its own shape: a non-empty `errors` list (a sub-check raised) or a
+    `mutation_timeout` (the mutation run was killed at its cap). Either one means its zero findings
+    are not a clean pass.
     """
     err = payload.get("error")
     if isinstance(err, str) and err:
+        return True
+    if payload.get("errors") or payload.get("mutation_timeout"):
         return True
     return payload.get("verdict") == "error"
 
