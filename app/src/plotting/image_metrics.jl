@@ -218,7 +218,7 @@ end
 
 """
     image_metric_summary(imgs, uids, source, chart_type; measure, suffix="", pop="", pops=nothing, attr_map=nothing,
-                         attr_order=nothing, stats_enabled=false, stats_test=:auto, raw=false) -> Dict
+                         attr_order=nothing, stats_enabled=false, stats_test=:auto, stats_paired=false, raw=false) -> Dict
 
 The summary-plot response for a per-image metric: `chart_type` ∈ boxplot | points | bar, each dot one
 image. With `attr_map` (uID → attribute value) the series are attribute groups per population and the
@@ -242,7 +242,7 @@ function image_metric_summary(imgs::AbstractVector{<:CciaImage}, uids::AbstractV
                               pops::Union{Nothing,AbstractVector{<:AbstractString}} = nothing,
                               compare::AbstractString = "pops", at::AbstractString = "",
                               attr_map::Union{Nothing,AbstractDict} = nothing, attr_order = nothing,
-                              stats_enabled::Bool = false, stats_test::Symbol = :auto,
+                              stats_enabled::Bool = false, stats_test::Symbol = :auto, stats_paired::Bool = false,
                               raw::Bool = false)::Dict{String,Any}
     df, chosen, suffixes, n_skipped = image_metric_frame(imgs, uids, source; suffix = suffix)
     sliced = any(!isempty, df.slice)
@@ -272,7 +272,7 @@ function image_metric_summary(imgs::AbstractVector{<:CciaImage}, uids::AbstractV
                           attr_order = attr_order,
                           raw_points = true, raw = raw,
                           pop_order = something(picked, run_pops),   # the picks, else the run's own order
-                          stats_enabled = stats_enabled, stats_test = stats_test)
+                          stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired)
     # the export keeps one orientation whatever is on x: `pop` the population, `slice` the band
     if raw && sliced && String(compare) == "slices"
         for r in get(result, "rows", Any[])

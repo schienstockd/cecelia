@@ -508,6 +508,12 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "stats.cells_as_replicates" => (
         short = "Test counts each cell or track as a replicate",
         long  = "Set Datapoint to image — cells from one image aren't independent samples."),
+    "stats.not_paired" => (
+        short = "Unpaired — the dots don't pair",
+        long  = "Paired needs one dot per image in each group: set Datapoint to image."),
+    "stats.partly_paired" => (
+        short = "Paired on {n} of {total} units",
+        long  = "Images or replicates missing a compared group are left out of the paired test."),
     "stats.few_replicates" => (
         short = "n = {n} — a rank test can't go below p = {p}",
         long  = "Add images, or report the comparison as descriptive."),

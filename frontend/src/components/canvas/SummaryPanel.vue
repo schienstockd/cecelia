@@ -364,6 +364,9 @@ const groupBy = computed<string>({ get: () => props.ui.groupBy ?? props.spec.dat
 // (a chart grouped by time draws a trend line, which shows no comparison — so none is requested)
 const canCompareGroups = computed(() =>
   visControlsFor({ chartType: chartType.value, trend: timeSeries.value }).includes('stats'))
+// the request's `stats` field — `paired` tests within each image/replicate where the dots pair (stats.jl)
+const statsBody = () => vis.value.statsEnabled && canCompareGroups.value
+  ? { stats: { enabled: true, test: vis.value.statsTest ?? 'auto', ...(vis.value.statsPaired ? { paired: true } : {}) } } : {}
 // drop a persisted groupBy that isn't available for the current data (avoids requesting a missing col).
 // Only once the columns have actually loaded (groupByOpts non-empty) — otherwise the transient empty
 // list during an async reload would wipe a valid selection (e.g. per-timepoint `t`) and it'd "cycle".
@@ -744,8 +747,7 @@ async function fetchData(isCurrent: () => boolean) {
         ...(composition.value ? { composition: true } : {}),
         ...(props.collapseSeries ? { collapseSeries: true } : {}),
         ...groupAttrBody(),
-        ...(vis.value.statsEnabled && canCompareGroups.value
-              ? { stats: { enabled: true, test: vis.value.statsTest ?? 'auto' } } : {}),
+        ...statsBody(),
       }
       applyImageSelector(body)
       return await postJson<PlotDataResponse>('/api/plot_data', body)
@@ -780,7 +782,7 @@ watch([() => ownSeries.value.map(t => `${t.popType}:${t.valueName}${t.pop}`).joi
        statUnit, imageAgg, matrixMode, statsSuffix, zscore, matrixNormalize, tissueEdge, matrixCategory, colsReady,
        () => props.imageUid, () => props.setUid, () => (props.groupAttr ?? []).join(','), () => (props.groupOrder ?? []).join('\u0000'),
        () => (props.imageUids ?? []).join(','), () => props.scope, fetchToken,
-       () => !!props.vis?.statsEnabled, () => props.vis?.statsTest ?? 'auto',
+       () => !!props.vis?.statsEnabled, () => props.vis?.statsTest ?? 'auto', () => !!props.vis?.statsPaired,
        // the run (interaction matrix / per-image metric) and the metric's population are fetch inputs
        // too — without them a run picked in the header changed nothing until another setting did
        statsSuffix, metricPop, () => props.ui.metricAt, metricCompare, maxPoints, bandWidth, maxDist, edgeWeight],
@@ -982,8 +984,7 @@ function imageMetricBody(source: string, raw = false): Record<string, unknown> {
     ...(metricPicksPops.value ? { pops: ownSeries.value.map(t => `${t.valueName}${t.pop}`) }
       : metricSelectionBody(metricLayout.value, metricUi.value)),
     ...groupAttrBody(),
-    ...(vis.value.statsEnabled && canCompareGroups.value
-          ? { stats: { enabled: true, test: vis.value.statsTest ?? 'auto' } } : {}),
+    ...statsBody(),
     ...(raw ? { raw: true } : {}),
   }
   applyImageSelector(body)
