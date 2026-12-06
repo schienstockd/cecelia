@@ -36,6 +36,8 @@ export interface InteractiveView {
   // the question this view answers, in the user's words — what an agent matches "how do I plot X?"
   // against (lib/guides/plotCatalogue.ts → get_guide("which-plot")). Required, so no view goes unlisted.
   answers: string
+  // words a user asks for it by that the label and question don't carry (plots/plotPicker.ts → PlotOption)
+  keywords?: string[]
   component: Component
   clusterPage?: boolean       // offered on the Cluster module page's +Plot picker (cluster map only)
   opticalFlowPage?: boolean   // offered on the Model training page's +Plot picker
@@ -105,6 +107,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   clusterMap: {
     label: 'Cluster map',
     answers: 'Where does each cluster sit on the UMAP?',
+    keywords: ['behaviour map'],
     component: ClusterMapView, clusterPage: true, analysisBoard: true,
     category: 'profiles', sketch: 'umap', square: true, rail: 'clusterPops',
     visControls: ['legend', 'pointSize', 'pointOpacity', 'palette', 'fontSize'],
@@ -119,6 +122,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
     visControls: ['pointSize', 'fontSize'] },
   filmstrip: { label: 'Image / strip',
     answers: 'What does the image look like — still or filmstrip?',
+    keywords: ['screenshot'],
     component: ImageStripView, analysisBoard: true, category: 'look', sketch: 'filmstrip', rail: 'none', pluginPage: true },
   // A rendered figure (docs/todo/FIGURES_PLAN.md), picked by name and shown as made — the paper-quality
   // counterpart of `filmstrip`'s viewer screenshots. Read-only; the Movies & figures page edits it.
@@ -311,8 +315,8 @@ export const isPluginView = (key: string): boolean => !!INTERACTIVE_VIEWS[key]?.
 /** A view as a picker row (plots/plotPicker.ts → `PlotOption`, keyed by the view id). */
 export interface ViewOption extends Omit<PlotOption, 'value'> { key: string }
 
-export const viewOption = (key: string, v: Pick<InteractiveView, 'label' | 'answers' | 'category' | 'sketch'>): ViewOption =>
-  ({ key, label: v.label, answers: v.answers, category: v.category, sketch: v.sketch })
+export const viewOption = (key: string, v: Pick<InteractiveView, 'label' | 'answers' | 'keywords' | 'category' | 'sketch'>): ViewOption =>
+  ({ key, label: v.label, answers: v.answers, keywords: v.keywords, category: v.category, sketch: v.sketch })
 
 const options = (pick: (v: InteractiveView) => boolean): ViewOption[] =>
   Object.entries(INTERACTIVE_VIEWS).filter(([, v]) => pick(v)).map(([key, v]) => viewOption(key, v))
