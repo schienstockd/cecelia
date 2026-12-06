@@ -363,7 +363,7 @@ const terminalCtaMode = computed(() => terminalCta(observer.available, observer.
       </div>
 
       <div v-if="!projectUid" class="kiwi-empty cc-muted cc-fs-sm">
-        Open a project to pair with your assistant.
+        Open a project to pair with your Claude Code session.
       </div>
       <template v-else>
         <!-- Pairing/Chat/Share come FIRST so the always-glance identity + capture affordances
