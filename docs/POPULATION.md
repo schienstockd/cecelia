@@ -906,6 +906,15 @@ after fixing a gate. The GET cohort route computes the same answer without writi
   re-appended after its new parent). Exposed as `POST /api/gating/pop/move` and the population
   manager's ⋯ → *Move under…*; before it existed the only way to change a pop's parent was to delete
   the branch and redraw every gate in it.
+- **Runs follow a renamed or moved population.** A run names a population by path (`B/qc/cd4`, or
+  `/qc/cd4` on its own label set), so every route that changes a path — `pop/rename`, `pop/move`,
+  set-own-gate and set-cluster-pops renames, and undo/redo of any of them — diffs the tree's
+  uid → path index before and after (`_follow_pop_paths!`, `api/src/gating_api.jl`) and calls
+  `rename_pop_refs!` (`app/src/rename_value_name.jl`): the run log's params and `gates` stamps
+  (archive included) and the saved form params (`funParams`, `funParamsByName`) are rewritten, the
+  same way a label-set rename rewrites them. Without it the task-history dialog and
+  chain-from-history point at a path that no longer exists, and `run_pop_reads` (the `used_by_runs`
+  guard) stops covering the population.
 - **A selection moves or deletes in one mutation** — `move_pops!(m, paths, newparent)` and
   `del_pops!(m, paths)` (the manager's multi-selection, `pop/move` / `pop/delete` with `paths`): one
   save, one broadcast, one undo step, not N requests each rewriting the sidecar. `selection_roots`

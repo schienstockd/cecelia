@@ -227,6 +227,13 @@ function _rename_run_log!(img::CciaImage, from::String, to::String)
             for g in gs])
         d
     end
+    _rewrite_run_log!(ren, img)
+end
+
+# Apply `ren` (entry → entry) to every run-log entry, the archive's included — the main file through
+# `_update_run_log!`, the archive under the same `_RUN_LOG_LOCK`. The one rewrite both renames use
+# (a label set's here, a population's in `rename_pop_refs!`).
+function _rewrite_run_log!(ren::Function, img::CciaImage)
     _update_run_log!(img) do entries
         for (i, e) in pairs(entries)
             entries[i] = ren(e)
@@ -241,6 +248,103 @@ function _rename_run_log!(img::CciaImage, from::String, to::String)
                 JSON3.write(io, ren(e)); write(io, '\n')
             end
         end
+    end
+    nothing
+end
+
+# ── A population renamed or moved: the references that name it by path ─────────────────────────────
+# A population's PATH is how a run's params name it (`B/qc/cd4`, or `/qc/cd4` on the run's own label
+# set), so renaming or moving one (`rename_pop!` / `move_pop!` and the routes that call them) must
+# rewrite those names, exactly as a label-set rename does (`_rename_run_log!`): without it the
+# task-history dialog and chain-from-history point at a path that no longer exists, and the own-gate
+# routes' `used_by_runs` guard (`run_pop_reads`) stops covering the population.
+
+# A population picker's value with each `from => to` path (and everything under it) of label set `vn`
+# rewritten; `own` is the run's own label set, which a bare `/path` is on (`_split_pop_ref` grammar).
+# The value keeps its form: a `B/…` prefix (or `B/root/…`) stays, a bare path stays bare.
+function _rename_pop_ref(str::String, own::String, vn::String, renames)::String
+    _whole_pop(str) && return str
+    ls, path = _split_pop_ref(str, own)
+    ls == vn || return str
+    for (from, to) in renames
+        newpath = _replace_prefix(path, from, to)
+        newpath == path && continue
+        endswith(str, path) || return newpath        # a bare name (`qc`): its path form is on `own`
+        return str[1:(ncodeunits(str) - ncodeunits(path))] * newpath
+    end
+    str
+end
+
+"""
+    rename_pop_in_params(params, leaves, own, vn, renames) -> params
+
+A run's (or a saved form's) params with every population picker naming a population of label set `vn`
+renamed per `renames` (`[from_path => to_path, …]`, subtrees included). Walks keys as
+`rename_label_set_in_params` does; a key the task's spec doesn't declare a `popSelection` is left alone.
+"""
+function rename_pop_in_params(v, lv, own::String, vn::String, renames, key::String = "")
+    if v isa AbstractString
+        l = get(lv, key, nothing)
+        (l !== nothing && l.type == "popSelection") || return v
+        return _rename_pop_ref(String(v), own, vn, renames)
+    elseif v isa AbstractDict
+        return Dict{String,Any}(string(k) => rename_pop_in_params(x, lv, own, vn, renames, string(k)) for (k, x) in v)
+    elseif v isa AbstractVector
+        return Any[rename_pop_in_params(x, lv, own, vn, renames, key) for x in v]
+    end
+    v
+end
+
+"""
+    rename_pop_refs!(img, vn, renames) -> nothing
+
+After populations of label set `vn` were renamed or moved (`renames = [old_path => new_path, …]`, each
+path's subtree following it), rewrite what names them by path: every run-log entry's params and its
+`gates` stamps (archive included, `_rewrite_run_log!`), and the saved form params in ccid.json
+(`funParams`, `funParamsByName`) — so history, chain-from-history and `run_pop_reads` keep following
+the population. Call it once the pop tree with the new paths is saved.
+"""
+function rename_pop_refs!(img::CciaImage, vn::AbstractString, renames::AbstractVector)
+    vn = String(vn)
+    renames = [String(f) => String(t) for (f, t) in renames if String(f) != String(t)]
+    isempty(renames) && return nothing
+    leaves = Dict{String,Any}()
+    lv_of(fn) = get!(() -> _history_leaves(fn), leaves, fn)
+    in_params(fn, p, own) = (lv = lv_of(fn);
+        (lv === nothing || !(p isa AbstractDict)) ? p : rename_pop_in_params(p, lv, own, vn, renames))
+    newpath(path) = (for (f, t) in renames
+                         q = _replace_prefix(path, f, t); q == path || return q
+                     end; path)
+    function ren(e)
+        e isa AbstractDict || return e
+        d = Dict{String,Any}(String(k) => v for (k, v) in pairs(e))
+        own = _rl_str(e, "valueName"); isempty(own) && (own = VERSIONED_DEFAULT_VAL)   # as `gated_pop_refs`
+        haskey(d, "params") && (d["params"] = in_params(_rl_str(e, "fun"), d["params"], own))
+        gs = get(d, "gates", nothing)
+        gs isa AbstractVector && (d["gates"] = Any[
+            g isa AbstractDict && _rl_str(g, "valueName") == vn ?
+                merge(Dict{String,Any}(String(k) => v for (k, v) in pairs(g)),
+                      Dict{String,Any}("path" => newpath(_rl_str(g, "path")))) : g
+            for g in gs])
+        d
+    end
+    _rewrite_run_log!(ren, img)
+    # the saved form params: a form reopened for this run would otherwise offer the old path
+    own_of(p) = p isa AbstractDict ? string(get(p, "valueName", VERSIONED_DEFAULT_VAL)) : VERSIONED_DEFAULT_VAL
+    commit_state!(img) do raw
+        meta = get(raw, "meta", nothing)
+        meta isa AbstractDict || return nothing
+        mmeta = Dict{String,Any}(String(k) => v for (k, v) in meta)
+        fpbn = get(mmeta, FUN_PARAMS_BY_NAME_META_KEY, nothing)
+        fpbn isa AbstractDict && (mmeta[FUN_PARAMS_BY_NAME_META_KEY] = Dict{String,Any}(
+            String(f) => (per isa AbstractDict ?
+                Dict{String,Any}(String(n) => in_params(String(f), p, own_of(p)) for (n, p) in per) : per)
+            for (f, per) in fpbn))
+        fp = get(mmeta, FUN_PARAMS_META_KEY, nothing)
+        fp isa AbstractDict && (mmeta[FUN_PARAMS_META_KEY] = Dict{String,Any}(
+            String(f) => in_params(String(f), p, own_of(p)) for (f, p) in fp))
+        raw["meta"] = mmeta
+        nothing
     end
     nothing
 end
