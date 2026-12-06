@@ -1013,6 +1013,17 @@ function track_count_metrics(track_ids)
     (n_tracks, mean_len, n_cells)
 end
 
+"""
+    track_qc_counts(track_ids) -> Dict("nTracks", "meanTrackLength", "nTrackedCells")
+
+`track_count_metrics` as the dict `tracking.bayesian_tracking` banks: its cohort `metrics` (the whole
+table) and its `run` counts (one run's sources) share the shape.
+"""
+function track_qc_counts(track_ids)
+    n, len, c = track_count_metrics(track_ids)
+    Dict{String,Any}("nTracks" => n, "meanTrackLength" => round(len, digits = 2), "nTrackedCells" => c)
+end
+
 # One HMM state holding ≥ this fraction of an image's cells is flagged as dominant. (Clustering uses
 # its own _CLUSTER_DOMINANT_FRAC — a single cluster is a weaker signal than a single behavioural
 # state, so the thresholds differ.) See hmm_states_qc_findings.

@@ -73,29 +73,76 @@ end
     end
 end
 
-@testset "tracking QC counts only the run's own tracks" begin
+# The cohort metrics count the whole table, so deleting a track set must recount them: a record left
+# as it was would compare the deleted tracks against the rest of the set.
+@testset "deleting a track set recounts the tracking QC it leaves" begin
+    if !_have_kdieem_b()
+        @test_skip "KDIeEm B fixture missing"
+    else
+        fun = "tracking.bayesian_tracking"
+        for (ran, gone) in (["popB"] => "popA", ["popA", "popB"] => "popA", ["popA"] => "popA")
+            img = _kdieem_b_img(); props = img_label_props_path(img, "B")
+            df = _stamp_sources!(props, t -> isodd(t) ? "popA" : "popB")
+            tids = filter(t -> isfinite(t) && t > 0, df.track_id)
+            nB, nBcells = length(unique(filter(iseven ∘ Int, tids))), count(iseven ∘ Int, tids)
+            append_run_log!(img, "tracking.track_measures", "B", "done",
+                            Dict{String,Any}("valueName" => "B", "dims" => "auto"))
+            Cecelia._tracking_qc!(img, "B", props, ran)
+            @test delete_analysis_run!(img, "tracks", gone, "B")
+            qc = Cecelia.read_qc(img, fun, "B")
+            # popB's tracks are what is left on the table, whichever run the record described
+            @test qc["metrics"]["nTracks"] == nB && qc["metrics"]["nTrackedCells"] == nBcells
+            if ran == ["popB"]                                # the record's run is untouched
+                @test collect(qc["run"]["trackSources"]) == ["popB"]
+            elseif ran == ["popA", "popB"]                    # … recomputed for the source it keeps
+                @test collect(qc["run"]["trackSources"]) == ["popB"] && qc["run"]["nTracks"] == nB
+            else                                              # … or gone with its only source
+                @test !haskey(qc, "run") && isempty(qc["findings"])
+            end
+        end
+        # the last track set: no tracks left, no tracking QC to compare
+        img = _kdieem_b_img(); props = img_label_props_path(img, "B")
+        _stamp_sources!(props, _ -> "popA")
+        Cecelia._tracking_qc!(img, "B", props, "popA")
+        @test delete_analysis_run!(img, "tracks", "popA", "B")
+        @test Cecelia.read_qc(img, fun, "B") === nothing
+    end
+end
+
+@testset "tracking QC: findings are the run's own tracks, cohort metrics the whole table" begin
     if !_have_kdieem_b()
         @test_skip "KDIeEm B fixture missing"
     else
         img = _kdieem_b_img(); props = img_label_props_path(img, "B")
         df = _stamp_sources!(props, t -> isodd(t) ? "popA" : "popB")
         tids = filter(t -> isfinite(t) && t > 0, df.track_id)
+        nAll, nAllcells = length(unique(tids)), length(tids)
         nA = length(unique(filter(isodd ∘ Int, tids)))
         nAcells = count(isodd ∘ Int, tids)
+        @test nA < nAll                                        # popB's tracks exist on the table
         Cecelia._tracking_qc!(img, "B", props, "popA")
-        m = Cecelia.read_qc(img, "tracking.bayesian_tracking", "B")["metrics"]
-        @test m["nTracks"] == nA && m["nTrackedCells"] == nAcells
-        @test nA < length(unique(tids))                        # popB's tracks are not counted
+        qc = Cecelia.read_qc(img, "tracking.bayesian_tracking", "B")
+        # `qc_cohort.jl` compares `metrics` across images for one vn: a pop-subset count there would
+        # sit beside another image's whole-segmentation count. So `metrics` is the whole table …
+        @test qc["metrics"]["nTracks"] == nAll && qc["metrics"]["nTrackedCells"] == nAllcells
+        # … and this run's own counts are banked apart, naming the source they describe
+        @test qc["run"]["nTracks"] == nA && qc["run"]["nTrackedCells"] == nAcells
+        @test collect(qc["run"]["trackSources"]) == ["popA"]
         # a run that formed nothing warns, even though popA/popB tracks exist
         Cecelia._tracking_qc!(img, "B", props, "popC")
         qc = Cecelia.read_qc(img, "tracking.bayesian_tracking", "B")
-        @test qc["metrics"]["nTracks"] == 0
+        @test qc["run"]["nTracks"] == 0 && qc["metrics"]["nTracks"] == nAll
         @test any(f -> f["code"] == "tracking.no_tracks", qc["findings"])
         # one run on two pops where one formed nothing: the counts are the other's, the finding names it
         Cecelia._tracking_qc!(img, "B", props, ["popA", "popC"]; names = Dict("popC" => "/qc/c"))
         qc = Cecelia.read_qc(img, "tracking.bayesian_tracking", "B")
-        @test qc["metrics"]["nTracks"] == nA
+        @test qc["run"]["nTracks"] == nA
         @test any(f -> f["code"] == "tracking.no_tracks" && occursin("/qc/c", f["short"]), qc["findings"])
+        # several pops and NONE formed tracks: the plain finding (catalog `tracking.no_tracks`), not one
+        # naming "the others" — there are no others that worked
+        Cecelia._tracking_qc!(img, "B", props, ["popC", "popD"])
+        qc = Cecelia.read_qc(img, "tracking.bayesian_tracking", "B")
+        @test any(f -> f["code"] == "tracking.no_tracks" && f["short"] == "No tracks formed", qc["findings"])
         Cecelia._tracking_qc!(img, "B", props, ["popA", "popB"])
         @test isempty(Cecelia.read_qc(img, "tracking.bayesian_tracking", "B")["findings"])
     end
@@ -195,10 +242,12 @@ end
             push!(get!(owner, Int(t), Set{String}()), something(get(src, Int(lbl), nothing), ""))
         end
         @test !isempty(owner) && all(s -> length(s) == 1, values(owner))
-        # QC counts both pops' tracks
+        # the run's QC counts both pops' tracks; the cohort metric counts every track on the table
         n_mine = count(s -> only(s) in (uid_l, uid_r), values(owner))
         @test n_mine > 0
-        @test Cecelia.read_qc(img, "tracking.bayesian_tracking", "B")["metrics"]["nTracks"] == n_mine
+        qc = Cecelia.read_qc(img, "tracking.bayesian_tracking", "B")
+        @test qc["run"]["nTracks"] == n_mine
+        @test qc["metrics"]["nTracks"] == length(owner)
 
         # run 2 failing after run 1 wrote back: run 1 renumbered every track id, so the per-track table
         # from before must still go. `/rt` is a slice of `/right`, whose tracks own those cells — the
