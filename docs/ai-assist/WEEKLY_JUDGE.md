@@ -378,6 +378,8 @@ doesn't stop the pass; the record's `run.failed` names the step, and the record 
 step didn't run instead of reporting a quiet week. The recital console warns when the newest record
 is more than 9 days old or failed, and when the backlog grew two passes in a row (`judge_staleness.py`).
 A console left open re-checks when a record lands or the day changes, so a later good pass clears it.
+The append-only `--stream` view (`--follow`) re-checks on each event and appends a line when the
+warning changes: the new warning, or `Weekly judge: earlier warning cleared`.
 
 **Spend.** The record's *Tokens* row has what each step used: output, uncached input, and cache read
 and write, taken from each call's `usage`. Its *Spend* row is the CLI's dollar figure, which is list
