@@ -342,7 +342,7 @@ class GuiWriteRefusals(unittest.TestCase):
 
 
 class GuiTools(unittest.TestCase):
-    """GUI mode registers the run and wait tools only — gating and figures stay the observer's."""
+    """GUI mode registers the run and wait tools (and run_scratch) only — gating and figures stay the observer's."""
 
     def test_only_the_run_tools(self):
         import importlib
@@ -352,7 +352,8 @@ class GuiTools(unittest.TestCase):
             names = {t.name for t in asyncio.run(mod.mcp.list_tools())}
             text = mod.INSTRUCTIONS
         importlib.reload(autonomous_server)
-        self.assertEqual(names, {"get_lock", "run_task", "wait_for_tasks", "run_chain", "wait_for_chain"})
+        self.assertEqual(names, {"get_lock", "run_task", "wait_for_tasks", "run_chain", "wait_for_chain",
+                                 "run_scratch"})
         self.assertIn("approving each call", text)
         self.assertIn("free name", text)
 

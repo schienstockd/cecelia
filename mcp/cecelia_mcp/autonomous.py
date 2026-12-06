@@ -37,6 +37,7 @@ import time
 
 from cecelia_mcp import gating_views as gv
 from cecelia_mcp import figure_tools as ft
+from cecelia.cecelia_client import project_folder
 from cecelia.utils import loopback
 from cecelia_mcp.client import ApiError, DisallowedRoute, claude_headers, http_json
 from cecelia_mcp.gui_mode import gui_mode_enabled, write_refusals
@@ -76,6 +77,18 @@ GUI_ROUTES = frozenset({
     ("GET", "/api/projects"),           # most recently opened first — the project open in the app
     ("POST", "/api/tasks/write-check"), # read-only: what a run would write, and whether it replaces
 })
+
+# Allowed in GUI and no-GUI mode, the two where run_scratch is offered: where the projects live, so the
+# scratch kernel can be given `<project>/scratch/<session>/` (scratch.py). Read-only.
+SCRATCH_ROUTES = frozenset({
+    ("GET", "/api/projects"),
+})
+
+def scratch_enabled() -> bool:
+    """run_scratch is offered where a user approves each call and the agent has its own file tools: GUI
+    mode and no-GUI chat. Never in the agent-eval runner, which has no unapproved code path."""
+    return gui_mode_enabled() or no_gui_enabled()
+
 
 _TERMINAL = {"done", "failed", "cancelled", "interrupted", "skipped"}
 _UID_ALPHABET = string.ascii_letters + string.digits
@@ -240,7 +253,8 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
                  raw: bool = False):
         if (method, path) not in AUTONOMOUS_ROUTES and not (
                 no_gui_enabled() and (method, path) in NO_GUI_ROUTES) and not (
-                gui_mode_enabled() and (method, path) in GUI_ROUTES):
+                gui_mode_enabled() and (method, path) in GUI_ROUTES) and not (
+                scratch_enabled() and (method, path) in SCRATCH_ROUTES):
             raise DisallowedRoute(f"{method} {path} is not an allowed autonomous route")
         uid = (body or {}).get("projectUid") or (params or {}).get("projectUid")
         if uid is not None:
@@ -258,6 +272,24 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
 
     def check_project(self, project_uid: str) -> None:
         check_project(project_uid, self.gui_project() if gui_mode_enabled() else "")
+
+    def scratch_project(self) -> str:
+        """The project run_scratch works in: the one open in Cecelia (GUI mode), else the session's lock."""
+        uid = self.gui_project() if gui_mode_enabled() else (allowed_projects() or [""])[0]
+        if not uid:
+            raise LockViolation("no project to work in — " + (
+                "ask the user to open one in Cecelia" if gui_mode_enabled()
+                else "create one with create_project, or restart `pixi run chat <project>`"))
+        self.check_project(uid)
+        return uid
+
+    def project_dir(self, project_uid: str) -> str:
+        """The project's folder on disk: its `path` in GET /api/projects."""
+        self.check_project(project_uid)
+        try:
+            return project_folder(self._request("GET", "/api/projects"), project_uid)
+        except KeyError as e:
+            raise LockViolation(str(e.args[0])) from None
 
     def check_writes(self, project_uid: str, fun_name: str, params: dict, image_uids: list[str]) -> None:
         """GUI mode: refuse what `gui_mode.write_refusals` refuses (it changes the user's results, or replaces an output)."""
