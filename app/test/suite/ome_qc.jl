@@ -1223,6 +1223,10 @@ end
         ]))
         tf = Cecelia.saturation_qc_findings(trace)
         @test length(tf) == 1 && tf[1]["level"] == "info" && tf[1]["code"] == "import.channel_saturated"
+        # …worded as an observation, not the warn level's acquisition instruction (same stored code)
+        @test tf[1]["key"] == "import.channel_saturated_trace"
+        @test tf[1]["long"] != Cecelia.QC_TEXT["import.channel_saturated"].long
+        @test !occursin("{", tf[1]["short"] * tf[1]["long"]) && occursin("Channel 0", tf[1]["short"])
         tm = Cecelia.saturation_metrics(trace)
         @test tm["nChannelsSaturated"] == 1
         @test tm["maxClippedFrac"] == 1.4e-6
@@ -1233,6 +1237,7 @@ end
             mk(0, true; top = 4095, frac = 2.0e-4, n = 75_000, sigfrac = 1.1e-2),
         ]))
         @test only(Cecelia.saturation_qc_findings(material))["level"] == "warn"
+        @test only(Cecelia.saturation_qc_findings(material))["long"] == Cecelia.QC_TEXT["import.channel_saturated"].long
 
         # the ALL-voxel fraction must not be what decides the level: a large all-voxel fraction with
         # trace signal clipping is `info`, not `warn`.

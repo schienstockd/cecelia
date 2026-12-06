@@ -93,6 +93,11 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "import.channel_saturated" => (
         short = "Channel {channel} clipped at the detector",
         long  = "Lower the gain or exposure when acquiring — clipped values cannot be recovered."),
+    # the same code at `info` (below `_SATURATION_WARN_SIGNAL_FRAC` of signal): a trace pile-up that
+    # is usually harmless, so it reads as an observation with a check, not an acquisition instruction
+    "import.channel_saturated_trace" => (
+        short = "Channel {channel}: a few voxels clipped at the detector",
+        long  = "Usually harmless at this level — check the clipped voxels only if they sit on the cells you measure."),
     # the same pile-up at an 8-bit file's own ceiling (255) with no record of an 8-bit detector: an
     # export rescaled to 8 bits clips there whatever the detector did (emitted under the same code)
     "import.channel_saturated_export" => (

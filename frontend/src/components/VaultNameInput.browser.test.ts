@@ -1,7 +1,7 @@
 // A training task's "Model name" box over the vault: its suggestions are scoped like the Model vault
 // manager (your models, this project) and widen with the same View toggles; a hidden name still marks
 // as existing, because the vault is global and training onto it collides. Real DOM, real popover.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { h, ref } from 'vue'
 import { userEvent } from 'vitest/browser'
 import VaultNameInput from './VaultNameInput.vue'
@@ -12,8 +12,9 @@ import { useSettingsStore } from '../stores/settings'
 import { _resetVaultModelCache } from '../composables/useVaultModel'
 import { endpointsFor } from '../utils/modelVaultKinds'
 
-// the vault listing (`useVaultRows`) — the one network read, answered here; anything else still
-// reaches the setup's guard and fails the test
+// the vault listing (`useVaultRows`) — the one network read, answered here — and the profile-bag PATCH
+// a View toggle sends (`profileStorage`, debounced 400 ms, so one queued by a test can land in the
+// next). Anything else still reaches the setup's guard and fails the test.
 const ROWS = [
   { name: 'mine.pt',  stem: 'mine',  hasManifest: false, manifest: {}, createdBy: 'alice', projectUid: 'P1' },
   { name: 'bobs.pt',  stem: 'bobs',  hasManifest: false, manifest: {}, createdBy: 'bob',   projectUid: 'P1' },
@@ -24,11 +25,19 @@ function serveVault() {
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
     String(input).startsWith(endpointsFor('flowModels').list)
       ? Promise.resolve(new Response(JSON.stringify({ models: ROWS }), { status: 200 }))
-      : guard(input, init)) as typeof fetch
+      : String(input).endsWith('/api/profile/settings/patch')
+        ? Promise.resolve(new Response(JSON.stringify({ profile: 'alice', settings: {} }), { status: 200 }))
+        : guard(input, init)) as typeof fetch
 }
+
+// The default scope is seeded straight into the localStorage the settings store reads at creation: a
+// store write would queue a PATCH of its own.
+const SCOPE_KEYS = ['cc.vaultOtherUsers', 'cc.vaultOtherProjects']
+afterEach(() => SCOPE_KEYS.forEach(k => localStorage.removeItem(k)))
 
 async function setup() {
   serveVault()
+  SCOPE_KEYS.forEach(k => localStorage.setItem(k, 'false'))
   _resetVaultModelCache()
   const value = ref('')
   const host = mountInto({
@@ -40,8 +49,6 @@ async function setup() {
   useAppControlStore().activeProfileName = 'alice'
   useProjectMetaStore().current = { uid: 'P1' } as NonNullable<ReturnType<typeof useProjectMetaStore>['current']>
   const settings = useSettingsStore()
-  settings.vaultOtherUsers = false
-  settings.vaultOtherProjects = false
   await frames(3)
   const input = host.querySelector<HTMLInputElement>('input')!
   const offered = async () => {
