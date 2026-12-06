@@ -191,6 +191,18 @@ the template it ran, so past runs are unaffected by any later edit, rename or de
 Chains need no snapshot/versioning of the kind notebooks have — see `docs/SCHEDULER.md` →
 *Template vs run record* and *Who may author a template, and who may run one*.
 
+### Exploring: `run_scratch` (cecelia-autonomous)
+
+The observer never runs code. The plugin's other server, `cecelia-autonomous`, offers `run_scratch` in GUI
+mode and no-GUI chat (never the eval runner): Python with state against the project open in Cecelia,
+each call approved by the user. The kernel (`python/cecelia/scratch/kernel.py`) is a child of that MCP
+server (`cecelia_mcp/scratch.py`), so it is per Claude session and exits with it; it starts with `cc`
+(the project view, `cecelia_client.ProjectView`), `SCRATCH` (`<project>/scratch/<session>/`, which export
+skips), `pd`, `np` and the readers. The reply names files it wrote in scratch, its own writes elsewhere
+(an audit hook) and files anyone changed in the project during the call (an mtime walk that skips
+stores). Each call is logged to `<scratch>/_calls.jsonl`. Scratch finds a number; a reported number
+comes from a registered step, a tool, a notebook or a module. Plan: `docs/todo/AGENT_SCRATCH_PLAN.md`.
+
 ## Running it
 
 1. Start the Cecelia backend: `pixi run dev` (serves the API on `:8080`, or your port slot's port — the MCP follows it unless `CECELIA_API_URL` says otherwise).
