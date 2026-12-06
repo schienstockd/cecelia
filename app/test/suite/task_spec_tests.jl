@@ -24,11 +24,19 @@ _sa(type, kind; vn = "vn", value = nothing, delta = 0.0, min = nothing, max = no
     # a non-finite or non-numeric reading never passes, even a one-sided bound it would satisfy
     @test !Cecelia.spec_assertion_check(_sa("mean_measure", "cells"; min = 0.0, column = "c"), Inf)[1]
     @test !Cecelia.spec_assertion_check(_sa("mean_measure", "cells"; min = 0.0, column = "c"), "0.5")[1]
+    # [min, max] is closed at both ends: a reading exactly at the declared min passes
+    @test Cecelia.spec_assertion_check(_sa("mean_measure", "cells"; min = 0.25, max = 1.0, column = "c"), 0.25)[1]
+    @test Cecelia.spec_assertion_check(_sa("mean_measure", "cells"; min = 0.25, column = "c"), 0.25)[1]
+    # the message names the declared bounds — a one-sided one too — and no range that was never declared
+    @test occursin("-2.5", Cecelia.spec_assertion_check(_sa("mean_measure", "cells"; min = -2.5, column = "c"), -3.0)[2])
+    @test occursin("7.5", Cecelia.spec_assertion_check(_sa("mean_measure", "cells"; max = 7.5, column = "c"), 8.0)[2])
+    @test !occursin("Inf", Cecelia.spec_assertion_check(_sa("n_labels", "cells"; value = 6.0), 7)[2])
     # centre of mass: a Euclidean distance over the axes the expectation names
     com = _sa("center_of_mass", "cells"; value = Dict("x" => 0.0, "y" => 0.0), delta = 5.0)
     @test Cecelia.spec_assertion_check(com, Dict("x" => 3.0, "y" => 4.0, "z" => 99.0))[1]   # distance 5
     @test !Cecelia.spec_assertion_check(com, Dict("x" => 3.0, "y" => 4.1))[1]
     @test !Cecelia.spec_assertion_check(com, Dict("x" => 0.0))[1]                           # no y axis
+    @test !Cecelia.spec_assertion_check(com, 0.0)[1]                                        # a number is no centroid
 
     # shape: the store axis, 1 when the store has no such axis (a label store has no c)
     sizes = Dict("t" => 5, "c" => 3, "z" => 4, "y" => 16, "x" => 32)
@@ -52,6 +60,12 @@ _sa(type, kind; vn = "vn", value = nothing, delta = 0.0, min = nothing, max = no
     # a centre of mass needs `area` (the weights): absent, there is nothing to measure — not an error
     @test Cecelia.spec_assertion_observed(_sa("center_of_mass", "cells"), DataFrame(label = [1], centroid_x = [1.0])) === nothing
     @test Cecelia.spec_assertion_observed(_sa("center_of_mass", "cells"), df[1:0, :]) === nothing
+    # one object of one pixel: its centroid is the centre of mass
+    one_px = DataFrame(label = [1], area = [1.0], centroid_x = [2.0], centroid_y = [5.0])
+    @test Cecelia.spec_assertion_observed(_sa("center_of_mass", "cells"), one_px) == Dict("x" => 2.0, "y" => 5.0)
+    # no labelled pixels (Σ area = 0): nothing to measure, not a NaN centre
+    @test Cecelia.spec_assertion_observed(_sa("center_of_mass", "cells"),
+                                          DataFrame(label = [1], area = [0.0], centroid_x = [2.0])) === nothing
 
     # the store reader, on a committed label store whose layout its generator states
     # (python/cecelia/tests/make_contacts_mesh_fixture.py: Z, Y, X = 4, 16, 32, no channel axis)
