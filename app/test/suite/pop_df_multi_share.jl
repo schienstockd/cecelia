@@ -334,6 +334,22 @@ end
     end
     @test Cecelia._expand_cluster_pops(img, ["/Directed"], "trackclust", "B") == ["B/Directed"]
     @test last.(Cecelia.cluster_run_tables([img], "movement", img, "T"; granularity=:track)) == ["T"]
+    # a caller that names NO segmentation (heatmap, per-pop heatmap, UMAP, cell cards) gets ONE run:
+    # the active segmentation's when it carries the suffix…
+    @test Cecelia.cluster_run_anchor(img, "movement"; granularity=:track) == "B"
+    @test Cecelia.cluster_run_vns(img, "movement"; granularity=:track) == ["B"]
+    @test first.(Cecelia._cluster_pool_tables([img], [""], "movement", :track, "clusters", nothing)) == ["B"]
+    @test Cecelia.cluster_run_vns(img, "movement", "T"; granularity=:track) == ["T"]
+    # …else the first that carries it (the rail's pick): still ONE run, the same one the per-pop
+    # heatmap evaluates against
+    img.label_props["_active"] = "T"
+    @test first.(Cecelia._cluster_pool_tables([img], [""], "movement", :track, "clusters", nothing)) == ["T"]
+    img.label_props["_active"] = "C"
+    a = Cecelia.cluster_run_anchor(img, "movement"; granularity=:track)
+    @test a == first(Cecelia.co_clustered_value_names(img, "movement"; granularity=:track))
+    @test first.(Cecelia._cluster_pool_tables([img], [""], "movement", :track, "clusters", nothing)) == [a]
+    @test Cecelia._cluster_pop_vn(img, "trackclust", nothing, "movement", :track) == a
+    img.label_props["_active"] = "B"
     # …and one stamp again = one joint run
     for vn in ("B", "T")
         open(joinpath(lpdir, "$(vn)__tracks.clustfeatures.json"), "w") do f
@@ -341,6 +357,7 @@ end
         end
     end
     @test Set(Cecelia._expand_cluster_pops(img, ["/Directed"], "trackclust", "B")) == Set(["B/Directed", "T/Directed"])
+    @test Set(Cecelia.cluster_run_vns(img, "movement"; granularity=:track)) == Set(["B", "T"])
     # a pre-sidecar run (no record on the anchor): its segmentation on every image, not just the anchor's
     other = CciaImage(; uid="u2", dir=mktempdir()); other.label_props = Dict("C" => "C.h5ad", "_active" => "C")
     img.uid = "u1"

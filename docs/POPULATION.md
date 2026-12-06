@@ -344,8 +344,11 @@ populations read empty — their parent filters a column that is gone — until 
 
 **Cluster plots resolve value_name from the RUN, not the active segmentation.** The UMAP endpoint
 (`api_plots_cluster_map`) and the per-population cluster heatmap (`/api/plot_data`) both take a `suffix` and
-resolve their value_name via `co_clustered_value_names(img, suffix)` — a segmentation that actually
-took part in the run — instead of the drifting *active* value_name. This is load-bearing: evaluating a
+resolve their value_name via `cluster_run_anchor(img, suffix)` — a segmentation that actually
+took part in the run (the active one if it did, else the first — the rail's pick) — instead of the drifting
+*active* value_name. Two segmentations clustered separately under one suffix are two runs: with no
+`valueName` the plots (and the cell cards) show the anchor's run only (`cluster_run_vns`), and a
+`valueName` picks the other. This is load-bearing: evaluating a
 cluster pop against a segmentation not in its run means the `clusters.{suffix}` column is absent, which
 otherwise 500'd the plot (`_cluster_pop_vn` in `plot_data.jl` does the resolution; the frontend always
 sends `suffix`). As a backstop, `recompute!` treats a gate/filter column missing from the fetched frame

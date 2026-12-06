@@ -1520,14 +1520,15 @@ function _cluster_matrix_suffix(chart_type, category, matrix_mode=nothing)::Unio
     nothing
 end
 
-# The (segmentation, images, uids) a per-cluster heatmap over run `sfx` pools: every co-clustered
-# segmentation over every image — or, given a `value_name` that carries the run on the first image, only
-# the tables of ITS run (`cluster_run_tables`): a segmentation clustered separately under the same suffix,
-# or an image re-clustered alone since, is another run with unrelated cluster ids.
+# The (segmentation, images, uids) a per-cluster heatmap over run `sfx` pools: the tables of ONE run
+# (`cluster_run_tables`) — `value_name`'s when it carries the run on the first image, else
+# `cluster_run_anchor`'s. A segmentation clustered separately under the same suffix, or an image
+# re-clustered alone since, is another run with unrelated cluster ids.
 function _cluster_pool_tables(imgs, uids, sfx, granularity, family, value_name)
     vns = co_clustered_value_names(first(imgs), sfx; granularity=granularity, family=family)
-    (value_name === nothing || !(String(value_name) in vns)) && return [(vn, imgs, uids) for vn in vns]
-    tabs = cluster_run_tables(imgs, sfx, first(imgs), String(value_name); granularity=granularity, family=family)
+    anchor = (value_name !== nothing && String(value_name) in vns) ? String(value_name) :
+             cluster_run_anchor(first(imgs), sfx; granularity=granularity, family=family)
+    tabs = cluster_run_tables(imgs, sfx, first(imgs), anchor; granularity=granularity, family=family)
     [(vn, imgs[idx], uids[idx]) for vn in unique(last.(tabs)) for idx in ([i for (i, v) in tabs if v == vn],)]
 end
 
@@ -1544,16 +1545,16 @@ end
 # against a segmentation that actually took part in the clustering run — NOT the drifting *active*
 # value_name, which may not be in the run at all (its track/label table then lacks `clusters.{suffix}`,
 # which is exactly what produced the `column name :clusters.default not found` crash). Mirror the UMAP
-# endpoint's resolution (api/src/gating_api.jl `api_plots_cluster_map`): pick a co-clustered value_name for the
-# run's suffix. Only kicks in for cluster pop_types with a known suffix and NO explicit value_name — the
+# endpoint's resolution (api/src/gating_api.jl `api_plots_cluster_map`): the run's anchor segmentation
+# (`cluster_run_anchor` — one run when two segmentations were clustered separately under the suffix,
+# the same one the per-cluster pooling picks). Only kicks in for cluster pop_types with a known suffix and NO explicit value_name — the
 # per-cluster path (category="clusters.{suffix}") still pools via `_pool_co_clustered`, and an explicit
 # value_name is always honoured.
 function _cluster_pop_vn(img, pop_type, value_name, cluster_suffix, granularity)
     (value_name === nothing && _is_cluster_pop_type(pop_type) &&
         cluster_suffix !== nothing && !isempty(String(cluster_suffix))) || return value_name
-    cc = co_clustered_value_names(img, String(cluster_suffix); granularity=granularity,
-                                  family=_cluster_measure_family(pop_type))
-    isempty(cc) ? value_name : first(cc)
+    cluster_run_anchor(img, String(cluster_suffix); granularity=granularity,
+                       family=_cluster_measure_family(pop_type))
 end
 
 """

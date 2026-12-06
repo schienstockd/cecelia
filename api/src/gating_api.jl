@@ -1322,13 +1322,15 @@ function api_plots_cluster_map(req::HTTP.Request)
     emb_key === nothing && return _gerr(400, "basis must be one of $(join(Cecelia.CLUSTER_MAP_BASES, ", "))")
     clust_col = "$(Cecelia._cluster_measure_prefix(pop_type))$(suffix)"
     track    = is_track_grained(pop_type)
-    # POOL across every segmentation that took part in this clustering run (co-clustered value_names),
-    # so the UMAP shows all segments' points in the ONE shared embedding — not just the active one
-    # (docs/todo/CLUSTER_POOLING_PLAN.md). An explicit `valueName` restricts to that single segmentation.
+    # POOL across every segmentation that took part in this clustering run, so the UMAP shows all
+    # segments' points in the ONE shared embedding — not just the active one
+    # (docs/todo/CLUSTER_POOLING_PLAN.md). ONE run: two segmentations clustered separately under the
+    # suffix have their own embeddings and cluster ids (`cluster_run_vns` picks the anchor's run). An
+    # explicit `valueName` restricts to that single segmentation.
     req_vn = get(q, "valueName", "")
     vns = (!isempty(req_vn) && haskey(img.label_props, req_vn)) ? String[String(req_vn)] :
-          co_clustered_value_names(img, suffix; granularity = track ? :track : :cell,
-                                   family = Cecelia._cluster_measure_family(pop_type))
+          cluster_run_vns(img, suffix; granularity = track ? :track : :cell,
+                          family = Cecelia._cluster_measure_family(pop_type))
 
     # Optional per-point POPULATION membership for colour/facet-by-population: resolve the picked pops
     # through pop_df — the canonical accessor already handles GRAIN (granularity=:track rolls a `live`
