@@ -1,8 +1,8 @@
 # Region windows without blocks: plan
 
-**Status:** parked (2026-11-30). Nothing built. Extends [`SPATIAL_REGIONS_PLAN.md`](SPATIAL_REGIONS_PLAN.md)
-Phase 8b B1 (fixed windows, on main). The decisions below are proposals that need the maintainer's
-sign-off. None are locked. Plan review run three times (2026-11-30); its findings are folded in.
+**Status:** P1 built (2026-12-01); P2, the check on RFtn9f, not yet run. Extends [`SPATIAL_REGIONS_PLAN.md`](SPATIAL_REGIONS_PLAN.md)
+Phase 8b B1 (fixed windows, on main). The decisions below were built as written but are not locked:
+they stand or fall on P2's kill criteria. Plan review run three times (2026-11-30); its findings are folded in.
 
 ## Goal
 
@@ -132,21 +132,29 @@ a cell exactly at a window centre has that window's region (Decision 3's exact m
 
 **P1: build (c).** ~7 files:
 - `spatial_utils.py`: `window_blend(coords, counts, grid, groups)` (the interpolation, ~30 lines);
-  `image_region_rows` also returns the per-cell blended counts on a window graph; `pool_region_rows`
-  passes them through; `broadcast_clusters` takes per-cell labels (Decision 5).
+  `image_region_blend` (one image's basis cells, beside `image_region_rows`, which is unchanged);
+  `blended_cell_regions` (pools the images' blends, votes each cell's region through `window_features`
+  + `vote_regions`, and calls the QC below per image); `broadcast_clusters` takes per-cell labels
+  (Decision 5);
+  `region_blend_qc(coords, frames, own_rows, blend_rows, blend_weights, window_labels, blended)`, the
+  per-image QC metrics helper (as `window_metrics` / `graph_metrics` are for the graph), computed from
+  the same clustered windows (a second run may not reproduce Leiden's labels: `backend="auto"` can
+  pick the GPU), for **both** labellings, blended and nearest window: speckle and the tile-border share
+  of neighbour label changes (P2's measures); plus `blendChangedFrac` (blended label ≠ tile's),
+  `interiorFlipFrac` (see the kill criteria) and the number of windows left without a UMAP point
+  (Decision 5). So P2 needs one run.
 - `cluster_run.py`: on a window graph with *Blended*, `X` = blended composition, labels by the kNN
-  vote, density per cell. The run QC also records per image, from the same clustered windows (a
-  second run may not reproduce Leiden's labels: `backend="auto"` can pick the GPU), for **both**
-  labellings, blended and nearest window: speckle and the tile-border share of neighbour label changes
-  (P2's measures); plus `blendChangedFrac` (blended label ≠ tile's), `interiorFlipFrac` (see the kill
-  criteria) and the number of windows left without a UMAP point (Decision 5). So P2 needs one run.
-- `cluster.jl` / `qc.jl`: bank those numbers as the run's QC metrics (today `write_cluster_qc!` keeps
-  only the cluster counts, and `region_qc.json` is overwritten by the next run), so P2 and later runs
-  can read them.
-- `cluster.json` + `cluster.jl`: the *Cell region* param, shown only for window graphs (the graph-kind
-  advisory in `graph.jl` already knows the kind), passed to Python; methods text.
+  vote, density per cell. It computes no QC itself (the file is past the ~200-line split rule,
+  `docs/MAINTAINABILITY.md` → *File responsibility*): it stores `region_blend_qc`'s per-image result
+  next to `graphMetrics`, as it does `window_metrics` today.
+- `cluster.jl` / `graph.jl` / `qc.jl`: bank those numbers as the run's QC metrics, so P2 and later runs
+  can read them (`region_qc.json` is overwritten by the next run): `_region_blend_metrics` (`graph.jl`)
+  reads `blendQc` and `cluster.jl` passes it to `write_cluster_qc!(…; image_metrics)` (`qc.jl`).
+- `cluster.json` + `cluster.jl`: the *Cell region* param, shown with frame/movie pooling (the graph-kind
+  advisory in `graph.jl` says *Not used* on a cell graph), passed to Python; methods text.
 - Tests: P0, `window_blend` (equals the window at centres; continuous across a tile border; clamps at
-  the edge; per-frame groups don't mix), the existing window runner tests.
+  the edge; per-frame groups don't mix), golden values for every `region_blend_qc` metric, the existing
+  window runner tests.
 - `SPATIAL_REGIONS_PLAN.md` Phase 8b B1: "cells take their tile's region" → points here.
 
 Frontend: none; the viewer already colours each cell by its own label.

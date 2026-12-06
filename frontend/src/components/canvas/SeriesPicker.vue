@@ -146,7 +146,7 @@ function reorderAttrs(v: string[]) { if (v.length === attrChips.value.length) em
                         @update:scope="emit('update:scope', $event)" @update:vis="emit('update:vis', $event)"
                         @update:manualApply="emit('update:manualApply', $event)"
                         @apply:staged="emit('apply:staged')" @discard:staged="emit('discard:staged')"
-                        @reload="emit('reload')">
+                        @reload="emit('reload')" list-key="seriesPicker.list">
     <div v-if="selectionUnused" class="pick-empty cc-muted">
       {{ unusedNote ?? "This plot's populations come from its run." }}
     </div>

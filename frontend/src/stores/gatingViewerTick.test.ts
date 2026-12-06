@@ -63,6 +63,34 @@ describe('viewer tick after a gate write', () => {
     expect(tick()?.scope).toBe('pops')
   })
 
+  it('a document switch redraws now and drops the held ping, like an explicit reload', async () => {
+    const { g, tick } = await setup()
+    const held: (() => void)[] = []
+    let dropped = 0
+    g.holdViewerPings({ defer: run => { held.length = 0; held.push(run) }, drop: () => { dropped++; held.length = 0 } })
+    reply = tree(0.2, '#ff0000'); await g.setGate('/A', rect(0.2) as never)
+    expect(tick()).toBeNull()                       // the gate write is held
+    g.popType = 'clust'; await nextTick()
+    expect(tick()).toEqual({ imageUid: 'img', scope: 'all' })   // the switch is not
+    expect(dropped).toBe(1)
+    expect(held).toEqual([])                        // Apply has no stale ping left to send
+  })
+
+  it('switching image sends the old image\'s held ping, so a viewer still on it redraws', async () => {
+    const { g } = await setup()
+    const sent: string[] = []
+    const set = localStorage.setItem
+    vi.stubGlobal('localStorage', { ...localStorage, setItem: (k: string, v: string) => {
+      if (k === OVERLAY_TICK_KEY) sent.push(parseOverlayTick(v)!.imageUid); set(k, v) } })
+    const held: (() => void)[] = []
+    g.holdViewerPings({ defer: run => { held.length = 0; held.push(run) }, drop: () => { held.length = 0 } })
+    reply = tree(0.2, '#ff0000'); await g.setGate('/A', rect(0.2) as never)
+    expect(sent).toEqual([])                        // held
+    g.imageUid = 'imgB'; await nextTick()
+    expect(sent).toEqual(['img', 'imgB'])           // the old image's edit, then the new image
+    expect(held).toEqual([])
+  })
+
   it('the manager\'s viewer toggle refresh fetches nothing', async () => {
     const { g, tick } = await setup()
     await g.refreshOverlays()

@@ -344,8 +344,11 @@ populations read empty — their parent filters a column that is gone — until 
 
 **Cluster plots resolve value_name from the RUN, not the active segmentation.** The UMAP endpoint
 (`api_plots_cluster_map`) and the per-population cluster heatmap (`/api/plot_data`) both take a `suffix` and
-resolve their value_name via `co_clustered_value_names(img, suffix)` — a segmentation that actually
-took part in the run — instead of the drifting *active* value_name. This is load-bearing: evaluating a
+resolve their value_name via `cluster_run_anchor(img, suffix)` — a segmentation that actually
+took part in the run (the active one if it did, else the first — the rail's pick) — instead of the drifting
+*active* value_name. Two segmentations clustered separately under one suffix are two runs: with no
+`valueName` the plots (and the cell cards) show the anchor's run only (`cluster_run_vns`), and a
+`valueName` picks the other. This is load-bearing: evaluating a
 cluster pop against a segmentation not in its run means the `clusters.{suffix}` column is absent, which
 otherwise 500'd the plot (`_cluster_pop_vn` in `plot_data.jl` does the resolution; the frontend always
 sends `suffix`). As a backstop, `recompute!` treats a gate/filter column missing from the fetched frame
@@ -906,6 +909,15 @@ after fixing a gate. The GET cohort route computes the same answer without writi
   re-appended after its new parent). Exposed as `POST /api/gating/pop/move` and the population
   manager's ⋯ → *Move under…*; before it existed the only way to change a pop's parent was to delete
   the branch and redraw every gate in it.
+- **Runs follow a renamed or moved population.** A run names a population by path (`B/qc/cd4`, or
+  `/qc/cd4` on its own label set), so every route that changes a path — `pop/rename`, `pop/move`,
+  set-own-gate and set-cluster-pops renames, and undo/redo of any of them — diffs the tree's
+  uid → path index before and after (`_follow_pop_paths!`, `api/src/gating_api.jl`) and calls
+  `rename_pop_refs!` (`app/src/rename_value_name.jl`): the run log's params and `gates` stamps
+  (archive included) and the saved form params (`funParams`, `funParamsByName`) are rewritten, the
+  same way a label-set rename rewrites them. Without it the task-history dialog and
+  chain-from-history point at a path that no longer exists, and `run_pop_reads` (the `used_by_runs`
+  guard) stops covering the population.
 - **A selection moves or deletes in one mutation** — `move_pops!(m, paths, newparent)` and
   `del_pops!(m, paths)` (the manager's multi-selection, `pop/move` / `pop/delete` with `paths`): one
   save, one broadcast, one undo step, not N requests each rewriting the sidecar. `selection_roots`
@@ -1375,8 +1387,8 @@ WebGL/regl layer these notes originally described was removed; see `docs/PLOTS.m
   orientation, or **transposed** (swap x/y coords + channels + transforms) when the axes are
   flipped, so changing X/Y to a combo that has a gate reveals it (reactively, via `currentGates`).
 - **Gate display options** live in `GatingPlots` (apply to all plots) and are edited in the
-  manager's collapsible **Options** box (the population list above it folds the same way — a
-  **Populations** bar, open by default, remembered per profile; grouped into `plot` / `viewer` sub-headings): a **gate-labels** toggle (subtle
+  manager's collapsible **Options** box (the panel header's chevron folds the population list
+  away and keeps Options and the footer — every canvas side panel does this, open by default, remembered per profile; grouped into `plot` / `viewer` sub-headings): a **gate-labels** toggle (subtle
   population name centred above each gate — bold with a dark halo for legibility, drawn on
   `GateOverlay`; **on by default**), a **line-width** slider (gate stroke thickness) and a **dot-size**
   slider — the PLOT twin of the manager's "Viewer dots", scaling every dot on the scatter (base speckle,

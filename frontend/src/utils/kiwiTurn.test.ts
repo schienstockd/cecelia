@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import { appendPrompt, taskPageLabel, refKey, refLabel, chipState, pointTarget, draftAdd, draftRemove, parseDraft, upsertTurn,
          turnMeta, searchRefs, viewerRefFor, kindLabel, claimText, plainError, attachmentRows, claimRows,
-         TASK_PAGES, taskLanding, taskHome, mentionTargets, turnHeading, type KiwiTurn } from './kiwiTurn'
+         TASK_PAGES, taskLanding, taskHome, taskPageScope, taskImageFocus, mentionTargets, turnHeading, type KiwiTurn } from './kiwiTurn'
 
 // The built-in task specs, read raw (Vite glob — this tsconfig has no node types for `fs`).
 const TASK_SPECS = import.meta.glob('../../../app/src/tasks/**/*.json',
                                     { import: 'default', eager: true }) as
   Record<string, { fun_name?: string; task?: string } | undefined>
+// Page sources + the route table, raw — to check TASK_PAGES scopes against the SFCs (as guides.test.ts does)
+const SFC = import.meta.glob('/src/**/*.vue', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const MAIN_TS = Object.values(import.meta.glob('/src/main.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)[0]
 import { KIWI_REF_KINDS, type KiwiRef } from './kiwiRef'
 import { linkTaskMentions } from './taskDiscovery'
 
@@ -63,6 +66,39 @@ describe('pointTarget', () => {
     const defs = new Map([['segment.cellpose', { task: 'cellposeSegment' }]])
     expect(pointTarget({ kind: 'task', funName: 'segment.cellpose' }, defs))
       .toEqual({ action: 'route', path: '/segment', rememberFn: { module: 'segment', task: 'cellposeSegment' } })
+  })
+  it('a run-claim chip (task + imageUid) lands on its page with that image selected', () => {
+    const defs = new Map([['segment.cellpose', { task: 'cellposeSegment' }]])
+    expect(pointTarget({ kind: 'task', funName: 'segment.cellpose', imageUid: 'IMG1', valueName: 'default' }, defs))
+      .toEqual({ action: 'route', path: '/segment', rememberFn: { module: 'segment', task: 'cellposeSegment' },
+                 focusImages: { scope: 'segment', imageUids: ['IMG1'] } })
+    // a custom page's image table is keyed by its category (CustomModule `:module="category"`)
+    expect(pointTarget({ kind: 'task', funName: 'myCat.thing', imageUid: 'IMG1' }))
+      .toEqual({ action: 'route', path: '/custom/myCat', focusImages: { scope: 'myCat', imageUids: ['IMG1'] } })
+  })
+  it('selects the image in the scope the page\'s ModuleLayout keys it by, not the TaskRunner key', () => {
+    // BehaviourModule.vue: <ModuleLayout module="behaviourAnalysis"> around <TaskRunner module="behaviour">
+    expect(taskPageScope('behaviour.trackMeasures')).toBe('behaviourAnalysis')
+    expect(taskPageScope('tracking.btrack')).toBe('tracking')
+  })
+  it('a run with no image selects nothing; a set-scope run selects its members', () => {
+    expect(pointTarget({ kind: 'task', funName: 'segment.cellpose' })).not.toHaveProperty('focusImages')
+    expect(taskImageFocus('segment.cellpose', [''])).toBeNull()
+    expect(taskImageFocus('clustPops.cluster', ['A', 'B'])).toEqual({ scope: 'clustPops', imageUids: ['A', 'B'] })
+  })
+  it('every task page\'s scope is the <ModuleLayout module="…"> its page SFC uses', () => {
+    const wrong: string[] = []
+    for (const [cat, page] of Object.entries(TASK_PAGES)) {
+      // path → component, from the one route table
+      const m = MAIN_TS.match(new RegExp(`path:\\s*'${page.path}'[^}]*?import\\('\\.(/modules/[^']+)'\\)`))
+      if (!m) { wrong.push(`${cat}: no route ${page.path} in main.ts`); continue }
+      const layout = SFC[`/src${m[1]}`]?.match(/<ModuleLayout[^>]*?\bmodule="([^"]+)"/)
+      if (!layout) { wrong.push(`${cat}: ${m[1]} has no <ModuleLayout module="…">`); continue }
+      const scope = taskPageScope(`${cat}.x`)
+      if (layout[1] !== scope) wrong.push(`${cat}: scope '${scope}' but page uses '${layout[1]}'`)
+    }
+    expect(Object.keys(TASK_PAGES).length).toBeGreaterThan(5)
+    expect(wrong).toEqual([])
   })
   it('lands every real built-in task on the key TaskRunner remembers (def.task)', () => {
     // The real specs: TaskRunner stores `def.task`, which differs from the fun_name suffix for ~20

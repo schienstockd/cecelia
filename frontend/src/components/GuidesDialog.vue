@@ -119,7 +119,7 @@ function firstFixable(g: GuideDef) {
                 <i :class="['pi', misses(g).length ? 'pi-exclamation-circle' : 'pi-check-circle']" />
                 {{ readiness(g) }}
               </span>
-              · {{ g.steps.length }} steps
+              · {{ guide.stepCount(g) }} steps
             </span>
           </div>
 

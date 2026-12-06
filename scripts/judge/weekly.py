@@ -291,8 +291,9 @@ _RULES_PREFIX = "judge: rule proposals "
 
 
 def _rules_title(record: dict) -> str:
-    n = len(record["proposals"])
-    return f"{_RULES_PREFIX}{record['date']} ({n})"
+    """The count says the two kinds apart, as the body does: a plan-only pass opens this PR too."""
+    rules, plans = len(_record.rule_proposals(record)), len(_record.plan_proposals(record))
+    return f"{_RULES_PREFIX}{record['date']} ({rules} rule" + (f", {plans} plan)" if plans else ")")
 
 
 def _rules_body(record: dict) -> str:
@@ -336,6 +337,10 @@ def publish(record: dict, *, worktree: pathlib.Path, run: _t.Callable[..., subpr
     mine = next((p["url"] for p in existing if p["headRefName"] == branch), None)
     url = mine or _create_pr(run, gh, branch, title, body)
     if record.get("kind") == "failure":   # it supersedes nothing: the last pass's bugs are still the work list
+        return url
+    newest = newer_record(record)
+    if newest:   # `--date <past>`: the newest record's PR stays open, as its issues do
+        print(f"  {record['date']} isn't the newest pass record ({newest}); no run PR closed", file=sys.stderr)
         return url
     close_run_prs(f"Superseded by {url}.", keep=branch, run=run, existing=existing)
     return url
@@ -464,15 +469,23 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
     return record
 
 
+def newer_record(record: dict) -> str | None:
+    """The newest stored pass record's date when it is later than `record`'s (`--date <past>`), else
+    None. Such a record acts on nothing a newer one owns: not the issues, not the open run PRs."""
+    newest = max((r["date"] for r in _record.pass_records()), default=record["date"])
+    return newest if newest > record["date"] else None
+
+
 def mirror_issues(record: dict, gh: "_issues.Gh | None" = None) -> dict:
     """The issue mirror for this pass's record, its report kept on `run.issues`. A failure is said
     there and on stderr, never fails the pass: the record is written, and the next pass catches up."""
     earlier = _review.applied_pass_records(before=record["date"])   # a dropped bug's close says the owner's answer
-    newest = max((r["date"] for r in _record.pass_records()), default=record["date"])
-    if newest > record["date"]:
+    newest = newer_record(record)
+    if newest:
         # the issues mirror the newest record, as `judge-issues --apply` insists: an older one
         # (`--date` in the past) would close or reopen them from superseded state
-        report = {"error": f"{record['date']} isn't the newest pass record ({newest}); issues not mirrored"}
+        report = {"error": f"{record['date']} isn't the newest pass record ({newest}); issues not mirrored",
+                  "superseded_by": newest}
         record["run"]["issues"] = report
         _record.write(record, force=True)
         return report
@@ -590,6 +603,8 @@ def main(argv: list[str] | None = None) -> int:
                 if record["proposals"]:
                     pr = publish(record, worktree=args.worktree or default_worktree(), rules_only=True)
                     print(f"  PR {pr}")
+                elif newer_record(record):   # `--date <past>`: the newest record's PRs aren't this one's to close
+                    print(f"  no run PR closed: {record['date']} isn't the newest pass record", file=sys.stderr)
                 else:   # the record PRs from before the switch: the status issue replaces them
                     close_run_prs("Superseded by the pinned Judge status issue (label `judge-status`).",
                                   records_only=True)

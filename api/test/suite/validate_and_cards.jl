@@ -174,8 +174,8 @@ end
             @test haskey(side["stamp"], "clusterMtime") && haskey(side["stamp"], "specsMtime")
             @test length(side["cards"]) == 3
 
-            # valueName omitted → server derives from co_clustered_value_names(suffix). Same medoid
-            # triples land — a Phase 2 change that lets the cluster panel skip plumbing valueName.
+            # valueName omitted → server derives the run's anchor (`cluster_run_anchor`). Same medoid
+            # triples land — the cluster panel need not plumb valueName.
             no_vn = Dict{String,Any}("projectUid" => "testpr", "rootUid" => "KDIeEm",
                                      "suffix" => "movement",
                                      "pops" => [
