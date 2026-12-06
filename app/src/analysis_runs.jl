@@ -121,6 +121,9 @@ function _clust_delete!(img, run, family, table, fun; on_log = _ -> nothing)
         drop_props_sidecar_keys!(_clustfeatures_path(p), _clustfeatures_raw(p),
                             shared ? [_clustfeatures_key(s, family)] : [_clustfeatures_key(s, family), s])
         _rm_if(qc_path(img, fun, "$vn.$s"); on_log)
+        # QC banked before it was keyed per run sits under the bare `vn` (write_cluster_qc!), written by
+        # whichever run finished last — it may describe a surviving run, so it goes only with the last one
+        any(c -> startswith(c, family * "."), _run_obs_cols(p)) || _rm_if(qc_path(img, fun, vn); on_log)
     end
 end
 
@@ -272,6 +275,15 @@ function _hmm_delete!(img, run; on_log = _ -> nothing)
     # table can be gone
     for vn in run.value_names, fun in ("behaviour.hmm_states", "behaviour.hmm_transitions")
         _rm_if(qc_path(img, fun, "$vn.$(run.key)"); on_log)
+    end
+    # QC banked before it was keyed per run sits under the bare `vn`, written by whichever HMM run
+    # finished last. It may describe a surviving run, so it goes only with the last HMM run on `vn`.
+    for vn in run.value_names
+        cols = _run_obs_cols(img_label_props_path(img, vn))
+        any(c -> startswith(c, _HMM_STATE_PREFIX) || startswith(c, _HMM_TRANS_PREFIX), cols) && continue
+        for fun in ("behaviour.hmm_states", "behaviour.hmm_transitions")
+            _rm_if(qc_path(img, fun, vn); on_log)
+        end
     end
 end
 
