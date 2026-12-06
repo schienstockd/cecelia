@@ -12,7 +12,7 @@ import { applyPdfProvenance, type ProvenanceRecord } from '../utils/boardProvena
 // Each slot carries a NORMALISED rect (0..1) measured from the on-screen board, so the PDF reproduces
 // the real layout (spans, plates, row height, gaps) rather than a re-derived uniform grid. `svg` is the
 // slot's VECTOR export (board→SVG path, plots/boardSvg.ts); `png` is the raster fallback / PDF image.
-export interface PdfSlot { rect: { x: number; y: number; w: number; h: number }; png: string | null; svg?: string | null; csv?: string | null; name?: string; title?: string }
+export interface PdfSlot { rect: { x: number; y: number; w: number; h: number }; png: string | null; svg?: string | null; csv?: string | null; name?: string; title?: string; letter?: string }
 export interface PdfPage { title: string; aspect: number; slots: PdfSlot[] }
 
 // A4 in points (1pt = 1/72"): 210×297mm → 595.28 × 841.89. Each page picks the ORIENTATION that best
@@ -55,6 +55,14 @@ export function layoutPages(pages: PdfPage[]): LaidPage[] {
   })
 }
 
+// The panel letter (A, B, C…): bold, top-left of the slot, on a paper-coloured box so it reads over a dark
+// image tile. One box for both backends; the width is estimated (not measured) so PDF and SVG agree.
+export const LETTER_SIZE = 12
+export function letterBox(ls: LaidSlot, letter: string) {
+  const h = LETTER_SIZE + 3, w = letter.length * LETTER_SIZE * 0.72 + 5
+  return { x: ls.x, yTop: ls.yTop, w, h, tx: ls.x + 2.5, ty: ls.yTop + LETTER_SIZE }
+}
+
 function dataUrlToBytes(dataUrl: string): Uint8Array {
   const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
   const bin = atob(b64)
@@ -68,10 +76,11 @@ const safe = (s: string) => s.replace(/[^\w.-]+/g, '_')
 // `provenance` (optional) goes into the document info (`applyPdfProvenance` — the board export's record).
 export async function exportTabsToPdf(pages: PdfPage[], filename = 'analysis.pdf', provenance?: ProvenanceRecord | null) {
   const lib = await import('pdf-lib')
-  const { PDFDocument, StandardFonts } = lib
+  const { PDFDocument, StandardFonts, rgb } = lib
   const doc = await PDFDocument.create()
   if (provenance) applyPdfProvenance(doc, lib, provenance)
   const font = await doc.embedFont(StandardFonts.Helvetica)   // for centring slot titles (needs width metrics)
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold)   // panel letters
   for (const lp of layoutPages(pages)) {   // shared layout (identical to the board SVG)
     const p = doc.addPage([lp.pageW, lp.pageH])
     p.drawText(lp.title, { x: MARGIN, y: lp.pageH - MARGIN - 2, size: lp.titleSize })
@@ -94,6 +103,12 @@ export async function exportTabsToPdf(pages: PdfPage[], filename = 'analysis.pdf
           const y = lp.pageH - (ls.imgTop + (ls.imgH - ih) / 2) - ih
           p.drawImage(img, { x, y, width: iw, height: ih })
         } catch { /* skip an unembeddable image */ }
+      }
+      // panel letter last, so it sits over the plot (top-origin → PDF bottom-left origin)
+      if (slot.letter) {
+        const b = letterBox(ls, slot.letter)
+        p.drawRectangle({ x: b.x, y: lp.pageH - b.yTop - b.h, width: b.w, height: b.h, color: rgb(1, 1, 1) })
+        p.drawText(slot.letter, { x: b.tx, y: lp.pageH - b.ty, size: LETTER_SIZE, font: bold })
       }
       if (slot.csv) {
         try {

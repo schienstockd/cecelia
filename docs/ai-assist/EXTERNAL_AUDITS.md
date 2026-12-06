@@ -55,6 +55,7 @@ why not.
 
 | Tool | Looked at | Licence | Question | Verdict | Outcome |
 |---|---|---|---|---|---|
+| [Fig_Space](https://sites.imagej.net/Fig-Space/) (FigureJ successor, Fiji) | 2026-12-05 | none stated (source ships in the jar) | Figure-assembly ideas for the analysis board | ideas | 2D millimetre layout tool, nothing to measure. Taken: panel letters on the board and its export, matching the Legends. Not taken: free mm layout, multi-page, FigScript macros; Markdown text slot, linked image panels and a notebook slot only if asked |
 | [EVAnalyzer](https://github.com/evanalyzer/evanalyzer) | 2026-12-04 | PolyForm NC | Competitor? Rust desktop app, "complete" | ideas | 2D-only plate/slide tool, no speed comparison exists. Taken: a citation on every task, release provenance, this procedure |
 | Published bio-agent systems | 2026-12-02 | mixed | How others set up their agents | — | No verdict recorded; only the brief: [`AGENT_APPROACHES_AUDIT_PROMPT.md`](../archive/AGENT_APPROACHES_AUDIT_PROMPT.md) |
 | [BIABench](https://github.com/BIABench/BIABench) | 2026-12-01 | BSD-3 | Do agents score higher with Cecelia? | ideas | Too noisy for a leaderboard; used as known-result data: [`QC_CORRECTNESS_PLAN.md`](../todo/QC_CORRECTNESS_PLAN.md), #2649 #2658 #2663 #2667 |
