@@ -327,7 +327,7 @@ class ResultReviewRowsTest(unittest.TestCase):
         tally = console._Tally()
         for valve in (None, "no_result_paths", "no_result_paths"):
             tally.add(self._run(valve))
-        row = console._tally_row(tally, "rslt", use_colour=False)
+        row = console._tally_lines(tally, "rslt", 10_000, use_colour=False)[0]
         self.assertIn("1 run", row)
         self.assertIn("2 skipped", row)
 
@@ -350,7 +350,33 @@ class ChangelogCheckRowsTest(unittest.TestCase):
     def test_it_counts_in_the_tally(self):
         tally = console._Tally()
         tally.add(self._run(0, 0))
-        self.assertIn("1 run", console._tally_row(tally, "chlg", use_colour=False))
+        self.assertIn("1 run", console._tally_lines(tally, "chlg", 10_000, use_colour=False)[0])
+
+    def test_quiet_mechanisms_share_one_row_and_a_flagged_one_keeps_its_own(self):
+        # Three checks that only ran → one `by mechanism` row; one with a finding → its own row.
+        state = console.DashboardState()
+        for name in ("inventory_coverage_run", "maintainability_lint_run", "changelog_check_run"):
+            state.tally.add({"event": name, "payload": {}})
+        state.tally.add({"event": "fanout_audit_run", "payload": {}})
+        state.tally.add({"event": "fanout_audit_finding", "payload": {"marker": "confirmed"}})
+        out = console.render_dashboard(state, pathlib.Path("x"), width=200, height=60, use_colour=False)
+        block = out.split("by mechanism", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
+        self.assertEqual(len(block), 2, block)
+        self.assertIn("fnut", block[0])
+        self.assertIn("1 confirmed", block[0])
+        self.assertIn("invt 1 · mlnt 1 · chlg 1", block[1])
+
+    def test_a_row_wider_than_the_terminal_wraps_under_its_counts_instead_of_losing_its_tail(self):
+        tally = console._Tally()
+        tally.add({"event": "fanout_audit_run", "payload": {}})
+        tally.add({"event": "fanout_audit_finding", "payload": {"marker": "confirmed"}})
+        tally.add({"event": "fanout_audit_advisory", "payload": {"marker": "plausible"}})
+        tally.add({"event": "fanout_audit_run", "payload": {"escape_valve": "x"}})
+        # `  fnut  1 run · 1 skipped · 1 confirmed · 1 plausible` is 51 columns wide.
+        lines = console._tally_lines(tally, "fnut", 30, use_colour=False)
+        self.assertEqual(lines, ["  fnut  1 run · 1 skipped", "        1 confirmed",
+                                 "        1 plausible"])
+        self.assertTrue(all(len(line) <= 30 for line in lines))
 
 
 class ParseSinceTest(unittest.TestCase):
