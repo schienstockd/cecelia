@@ -370,7 +370,11 @@ Three rules keep it parallel and correct (`docs/todo/SLAB_READ_PERF_PLAN.md`):
   (`/api/version` 0.7 → 60 ms during a brick burst); with the write left behind, concurrent responses
   queued on that thread (a 16-in-flight scrub took twice as long). `handle_stream`'s own hop writes
   the router response from the pool task too (`_write_router_response!`), so binary gating bodies
-  (plotdata/density/membership) don't queue there either.
+  (plotdata/density/membership) don't queue there either, and it runs `try_serve_movie`,
+  `try_serve_board_asset` and `try_serve_static` in one pool task, so a movie body (up to
+  `MOVIE_RANGE_MAX` per 206, a whole file chunked for a 200) doesn't either. What still writes on the
+  interactive thread is small and fixed-size, e.g. auth 401/302, 403 refusals, the bad-uid 400, the
+  slab's 400/409 errors, OPTIONS 204.
 - **A large response body goes to HTTP.jl as a `Vector{UInt8}`, never a `reinterpret` view** — HTTP.jl
   copies any non-`Vector` body into a fresh `Vector` first, and from a `ReinterpretArray` that copy is
   element by element. `with_slab_bytes` wraps the volume's memory without a copy.
