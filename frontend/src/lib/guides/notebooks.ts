@@ -6,7 +6,7 @@
 // what to expect, not point at it. So the steps front-load what matters — that the notebook comes
 // pre-wired to the project — and stop at the door.
 
-import type { GuideDef } from './types'
+import { aiVariants, type GuideDef } from './types'
 import { PREREQ } from './prereqs'
 import { GUIDE_MATURITY } from './maturityRecords'
 
@@ -71,13 +71,15 @@ export const notebooksGuide: GuideDef = {
         'The build takes ~10 min in the background.',
       ],
     },
-    {
+    ...aiVariants({
       title: 'One thing to know',
       text: 'Pluto is reactive: changing a cell re-runs everything that depends on it.',
       bullets: [
         'So there is no stale-state confusion, but a slow cell re-runs more often.',
         'Ask Claude to draft a notebook for you — it can create one in this registry.',
       ],
-    },
+    }, {
+      bullets: ['So there is no stale-state confusion, but a slow cell re-runs more often.'],
+    }),
   ],
 }

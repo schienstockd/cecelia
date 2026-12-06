@@ -7,7 +7,8 @@ import { TASK_RUN_USES } from './moduleTask'
 import { anchorSelector, NAV_PREFIX } from '../../utils/guideAnchor'
 import { allNavGroups } from '../navGroups'
 import { applyProfile, availablePaths, hiddenGuideRoutes } from '../../utils/viewProfiles'
-import { guideStepsFor, type GuideCtx } from './types'
+import { guideStepsFor, type GuideCtx, type GuideStep } from './types'
+import { AI_ONLY_GUIDES, AI_OFF_ONLY_GUIDES } from '../../utils/aiSwitch'
 
 // THE ratchet for the guide system (plan D4). A guide's step points at a control by anchor id; if the
 // control is renamed or the attribute dropped, the guide silently stops working — and only for the one
@@ -430,6 +431,33 @@ describe('steps a window can never show are dropped when the guide starts', () =
     const kiwi = (c: GuideCtx) => guideStepsFor(tour.steps, c).filter(s => s.anchor === 'launcher.kiwi')
     expect(kiwi(ctx(false, true)).map(s => s.title)).toEqual(['Kiwi — answers you can check'])
     expect(kiwi(ctx(false, false)).map(s => s.title)).toEqual(['Kiwi — optional AI'])
+  })
+
+  // types.ts → GuideCtx.aiEnabled: a step that presents Kiwi or Claude carries `onlyIf: c => c.aiEnabled`
+  // (or is an `aiVariants` pair). A step kept with AI off may name Kiwi only if it is the AI-off variant
+  // (dropped once AI is on).
+  it('no guide in the AI-off picker names Kiwi or Claude in a step it keeps', () => {
+    const full = (aiEnabled: boolean) => ({ canManageMachine: true, aiEnabled }) as GuideCtx
+    const words = (s: GuideStep) => [s.title ?? '', s.text, ...(s.bullets ?? []),
+      ...[s.reveal ?? []].flat().map(r => r.text)].join(' ')
+    const bad = GUIDES
+      .filter(g => !AI_ONLY_GUIDES.includes(g.id) && !AI_OFF_ONLY_GUIDES.includes(g.id))
+      .flatMap(g => guideStepsFor(g.steps, full(false))
+        .filter(s => !s.onlyIf || s.onlyIf(full(true)))       // not an AI-off-only variant
+        .filter(s => /kiwi|claude/i.test(words(s)))
+        .map(s => `${g.id} → ${s.title ?? s.text}`))
+    expect(bad).toEqual([])
+  })
+
+  it('the user-profile guide keeps every profile step with AI off, minus the Claude login', () => {
+    const g = guideById('use-a-user-profile')!
+    const anchors = (on: boolean) => guideStepsFor(g.steps, ctx(true, on)).map(s => s.anchor)
+    expect(anchors(false)).toEqual(['header.profile', 'prefs.profilesPane', 'prefs.newProfile'])
+    expect(anchors(true)).toEqual(anchors(false))
+    const login = (on: boolean) => guideStepsFor(g.steps, ctx(true, on))
+      .some(s => (s.bullets ?? []).some(b => /Claude/.test(b)))
+    expect(login(true)).toBe(true)
+    expect(login(false)).toBe(false)
   })
 
   it('a step without onlyIf is always kept', () => {

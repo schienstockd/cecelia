@@ -344,7 +344,7 @@ test whether an agent can actually use the framework.
    that still fails says so on `run.issues` and leaves the pass standing. The publish step's own
    `gh pr list` / `create` / `close` calls get the same retry. Only the newest pass record is
    mirrored: `--date` older than a stored record writes it but leaves the issues alone, as
-   `judge-issues --apply` does.
+   `judge-issues --apply` does, and closes no open `judge-run/*` PR (the newest record's stays open).
    Design: [`docs/todo/JUDGE_WORKFLOW_PLAN.md`](../todo/JUDGE_WORKFLOW_PLAN.md) D7–D11, D14.
 9. **Chart** (`chart.py`, best-effort, last). The README's chart is rendered from the log and the
    store and pushed to the `judge-assets` branch; *The chart* below. Its own timer
@@ -378,6 +378,8 @@ doesn't stop the pass; the record's `run.failed` names the step, and the record 
 step didn't run instead of reporting a quiet week. The recital console warns when the newest record
 is more than 9 days old or failed, and when the backlog grew two passes in a row (`judge_staleness.py`).
 A console left open re-checks when a record lands or the day changes, so a later good pass clears it.
+The append-only `--stream` view (`--follow`) re-checks on each event and appends a line when the
+warning changes: the new warning, or `Weekly judge: earlier warning cleared`.
 
 **Spend.** The record's *Tokens* row has what each step used: output, uncached input, and cache read
 and write, taken from each call's `usage`. Its *Spend* row is the CLI's dollar figure, which is list

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  logGroup, isVisible, matchesQuery, gapBefore, formatEntry,
+  logGroup, isVisible, gapBefore, formatEntry,
   LOG_GROUPS, DEFAULT_GROUPS, SERVER_LOG_SOURCES, restoreGroups, storeGroups, type LogGroup,
 } from './logFilter'
 
@@ -70,21 +70,35 @@ describe('isVisible', () => {
   })
 })
 
-describe('matchesQuery', () => {
+describe('isVisible search', () => {
+  const all = { groups: LOG_GROUPS.map(g => g.value), level: 'all' as const }
+  const hit = (e: ReturnType<typeof entry>, query?: string) => isVisible(e, { ...all, query })
+
   it('is case-insensitive across message, source and detail', () => {
     const e = entry({ message: 'Open failed', source: 'preview', detail: 'at zarr_utils.py:120' })
-    expect(matchesQuery(e, 'OPEN')).toBe(true)
-    expect(matchesQuery(e, 'preview')).toBe(true)
+    expect(hit(e, 'OPEN')).toBe(true)
+    expect(hit(e, 'preview')).toBe(true)
     // the file name lives in the STACK TRACE — searching only the row would miss the thing you
     // actually search for
-    expect(matchesQuery(e, 'zarr_utils')).toBe(true)
-    expect(matchesQuery(e, 'nothing here')).toBe(false)
+    expect(hit(e, 'zarr_utils')).toBe(true)
+    expect(hit(e, 'nothing here')).toBe(false)
+  })
+
+  it('answers a query like every other list search: every word, any order, any field', () => {
+    // `textQuery.matchesQuery` — the task, vault and project lists find this row for "error zarr";
+    // the console must too, though the words are neither adjacent nor in that order
+    const e = entry({ level: 'error', message: 'Open failed: zarr store missing', detail: 'ArgumentError at line 3' })
+    expect(hit(e, 'error zarr')).toBe(true)
+    expect(hit(e, 'zarr  OPEN')).toBe(true)
+    expect(hit(e, 'error spleen')).toBe(false)
+    // a pasted phrase still finds its line
+    expect(hit(e, 'zarr store missing')).toBe(true)
   })
 
   it('an empty query matches everything', () => {
-    expect(matchesQuery(entry(), '')).toBe(true)
-    expect(matchesQuery(entry(), '   ')).toBe(true)
-    expect(matchesQuery(entry(), undefined)).toBe(true)
+    expect(hit(entry(), '')).toBe(true)
+    expect(hit(entry(), '   ')).toBe(true)
+    expect(hit(entry(), undefined)).toBe(true)
   })
 })
 

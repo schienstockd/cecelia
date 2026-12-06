@@ -7,9 +7,14 @@ Type=oneshot
 # The judge's own worktree, like the other units (see weekly-judge.service): the timer runs main's code,
 # not a dev checkout's.
 Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
-# A login shell (`bash -l`), so a session that the release starts gets the PATH a terminal has: when
-# Claude Code's background daemon isn't running yet, `claude --bg` starts it from here, and every
-# released session inherits its environment. Then the merged, unused worktrees go.
+# The terminal's tools by path: a login shell alone doesn't find them, because a stock ~/.bashrc returns
+# early when not interactive, before it adds ~/.pixi/bin and fnm. fnm's default alias puts the repo's
+# Node (.node-version) first, ahead of the system's older /usr/bin/node, for released sessions that
+# build or test the frontend.
+Environment=PATH=%h/.pixi/bin:%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# A login shell (`bash -l`) for the rest (juliaup via ~/.profile): when Claude Code's background
+# daemon isn't running yet, `claude --bg` starts it from here, and every released session inherits its
+# environment. Then the merged, unused worktrees go.
 ExecStart=/bin/bash -lc 'cd "$${REPO}" && pixi run release; pixi run prune-worktrees --remove'
 # Only this script's own processes end with the unit. A daemon `claude --bg` starts stays: with the
 # default (control-group) a oneshot's leftover processes are killed when ExecStart returns.

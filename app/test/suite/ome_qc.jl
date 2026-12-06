@@ -1223,6 +1223,10 @@ end
         ]))
         tf = Cecelia.saturation_qc_findings(trace)
         @test length(tf) == 1 && tf[1]["level"] == "info" && tf[1]["code"] == "import.channel_saturated"
+        # …worded as an observation, not the warn level's acquisition instruction (same stored code)
+        @test tf[1]["key"] == "import.channel_saturated_trace"
+        @test tf[1]["long"] != Cecelia.QC_TEXT["import.channel_saturated"].long
+        @test !occursin("{", tf[1]["short"] * tf[1]["long"]) && occursin("Channel 0", tf[1]["short"])
         tm = Cecelia.saturation_metrics(trace)
         @test tm["nChannelsSaturated"] == 1
         @test tm["maxClippedFrac"] == 1.4e-6
@@ -1233,6 +1237,7 @@ end
             mk(0, true; top = 4095, frac = 2.0e-4, n = 75_000, sigfrac = 1.1e-2),
         ]))
         @test only(Cecelia.saturation_qc_findings(material))["level"] == "warn"
+        @test only(Cecelia.saturation_qc_findings(material))["long"] == Cecelia.QC_TEXT["import.channel_saturated"].long
 
         # the ALL-voxel fraction must not be what decides the level: a large all-voxel fraction with
         # trace signal clipping is `info`, not `warn`.
@@ -2813,6 +2818,102 @@ end
                                      "features" => vcat(feats, "gone.mean"), "labels" => Dict())))
             end
             @test only(cluster_summary(proj).profiles).missingFeatures == ["gone.mean"]
+        end
+    end
+
+    @testset "cluster summary: one profile per RUN, not per suffix (fanout-d630dc1a)" begin
+        # Two segmentations clustered SEPARATELY under one suffix share it and the images, not clusters:
+        # each is its own run. Clustered JOINTLY (one `at`) they are one run. A member re-clustered alone
+        # since has left the run. One track table, copied as segmentation T / image M2, with a
+        # label-derived run column `clusters.runs` (3 clusters) and its own track measures as features.
+        fx = fixture_for(Symbol("track-table"))
+        if fx === nothing
+            @test_skip "cluster summary runs (fixture missing)"
+        else
+            lp = joinpath(fx.dir, "labelProps")
+            h5, trk = joinpath(lp, "$(fx.value_name).h5ad"), joinpath(lp, "$(fx.value_name)__tracks.h5ad")
+            sidecar(dir, vn, part, at, fs) = open(joinpath(dir, "labelProps", "$(vn)__tracks.clustfeatures.json"), "w") do io
+                JSON3.write(io, Dict("clusters.runs" => Dict("partOf" => part, "family" => "clusters",
+                                     "features" => fs, "labels" => Dict(), "at" => at)))
+            end
+            function mkimg(uid, vns)
+                td = mktempdir(); mkpath(joinpath(td, "labelProps"))
+                for vn in vns
+                    cp(h5, joinpath(td, "labelProps", "$vn.h5ad"))
+                    t = joinpath(td, "labelProps", "$(vn)__tracks.h5ad"); cp(trk, t); chmod(t, 0o644)
+                    lab = Int.((label_props(t) |> v -> select_cols(v, String[]) |> as_df).label)
+                    label_props(t) |> v -> add_obs(v, DataFrame("label" => lab,
+                        "clusters.runs" => [Float64(l % 3) for l in lab])) |> save!
+                end
+                img = CciaImage(uid = uid, dir = td)
+                for vn in vns; img.label_props[vn] = "$vn.h5ad"; end
+                img.label_props["_active"] = first(vns)
+                img, td
+            end
+            function mkproj(imgs)
+                proj = CciaProject(; uid = "rP", name = "r"); proj.root = mktempdir()
+                st = CciaSet(; uid = "rS", dir = mktempdir()); push!(proj._sets, st); push!(proj.set_uids, st.uid)
+                for im in imgs; push!(st._images, im); push!(st.image_uids, im.uid); end
+                proj
+            end
+            feats = first(sort(filter(c -> startswith(c, "live.track."),
+                                      col_names(label_props(trk)))), 4)
+            @test length(feats) == 4
+
+            img, td = mkimg("K1", ["B", "T"]); proj = mkproj([img])
+            # SEPARATE runs: own stamps, T on fewer features
+            sidecar(td, "B", ["K1"], "2026-01-01T00:00:00", feats)
+            sidecar(td, "T", ["K1"], "2026-02-01T00:00:00", feats[1:3])
+            c = cluster_summary(proj)
+            ntr = only(e for e in c.images[1].clusters if e.valueName == "B" && e.suffix == "runs").n
+            @test length(c.profiles) == 2                       # T's run is not dropped behind B's
+            pb = only(p for p in c.profiles if p.valueNames == ["B"])
+            pt = only(p for p in c.profiles if p.valueNames == ["T"])
+            @test [f.feature for f in pt.features] == feats[1:3] && [f.feature for f in pb.features] == feats
+            @test sum(pt.n) == ntr && sum(pb.n) == ntr          # each pools ITS segmentation, not both
+            # featuresByRun keeps both lists; each per-image entry names its run there
+            @test sort(collect(keys(c.featuresByRun))) == sort([pb.run, pt.run]) && pb.run != pt.run
+            for e in c.images[1].clusters
+                e.suffix == "runs" || continue
+                @test c.featuresByRun[e.run] == (e.valueName == "T" ? feats[1:3] : feats)
+            end
+
+            # lineage's clusterRuns: a run each, not one suffix over both
+            @test [r.valueNames for r in Cecelia._image_cluster_runs(img, ["B", "T"]) if r.suffix == "runs"] == [["B"], ["T"]]
+
+            # JOINT run (one stamp): one run over both segmentations, keyed by its bare suffix as before
+            sidecar(td, "B", ["K1"], "2026-03-01T00:00:00", feats)
+            sidecar(td, "T", ["K1"], "2026-03-01T00:00:00", feats)
+            c = cluster_summary(proj)
+            p = only(c.profiles)
+            @test p.valueNames == ["B", "T"] && sum(p.n) == 2ntr && p.run == "runs"
+            @test collect(keys(c.featuresByRun)) == ["runs"] && !any(e -> haskey(e, :run), c.images[1].clusters)
+            @test [r.valueNames for r in Cecelia._image_cluster_runs(img, ["B", "T"]) if r.suffix == "runs"] == [["B", "T"]]
+
+            # a member RE-CLUSTERED alone has left the anchor's run: the anchor's profile does not read it
+            a, tda = mkimg("K1", ["B"]); m, tdm = mkimg("M2", ["B"]); proj2 = mkproj([a, m])
+            sidecar(tda, "B", ["K1", "M2"], "2026-01-01T00:00:00", feats)
+            sidecar(tdm, "B", ["M2"], "2026-02-01T00:00:00", feats)
+            c = cluster_summary(proj2)
+            @test sort([p.imageUids for p in c.profiles]) == [["K1"], ["M2"]]
+            # …while both members still on the run are one run over both images
+            sidecar(tdm, "B", ["K1", "M2"], "2026-01-01T00:00:00", feats)
+            @test only(cluster_summary(proj2).profiles).imageUids == ["K1", "M2"]
+
+            # ONE TABLE of a joint run re-clustered alone (M2's T): it leaves the run, the rest stays one run
+            a, tda = mkimg("K1", ["B", "T"]); m, tdm = mkimg("M2", ["B", "T"]); proj3 = mkproj([a, m])
+            for (d, vn) in ((tda, "B"), (tda, "T"), (tdm, "B"))
+                sidecar(d, vn, ["K1", "M2"], "2026-01-01T00:00:00", feats)
+            end
+            sidecar(tdm, "T", ["M2"], "2026-02-01T00:00:00", feats[1:3])
+            c = cluster_summary(proj3)
+            @test length(c.profiles) == 2                       # not a second, K-only copy of the joint run
+            pj = only(p for p in c.profiles if p.imageUids == ["K1", "M2"])
+            ps = only(p for p in c.profiles if p.imageUids == ["M2"])
+            @test pj.valueNames == ["B", "T"] && sum(pj.n) == 3ntr   # K/B, K/T, M2/B — not M2/T
+            @test ps.valueNames == ["T"] && sum(ps.n) == ntr
+            m2t = only(e for e in c.images[2].clusters if e.valueName == "T" && e.suffix == "runs")
+            @test m2t.run == ps.run && c.featuresByRun[m2t.run] == feats[1:3]
         end
     end
 

@@ -113,8 +113,8 @@
 # entries. The overflow is APPENDED to `runlog.archive.jsonl` beside it (one JSON entry per line,
 # oldest first) before the main file is rewritten — so a kill between the two duplicates an entry in
 # the archive rather than losing it, and a failed append keeps the entries in the main file instead.
-# Readers of a torn last line skip it. Append-only, except that a label-set rename rewrites names in it
-# exactly as it does in the main file (`_rename_run_log!`).
+# Readers of a torn last line skip it. Append-only, except that a label-set rename and a population
+# rename/move rewrite names in it exactly as they do in the main file (`_rewrite_run_log!`).
 #
 # ── A hand check: `handChecked` ──────────────────────────────────────────────────────────────────────
 # `{by, at}` on a `done` entry: someone looked at that run's result on this image and found it right

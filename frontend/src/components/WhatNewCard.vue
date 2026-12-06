@@ -119,7 +119,7 @@ const tipsOptOut = computed({
 
     <footer class="wn-foot">
       <button v-if="cardGuide" class="cc-btn cc-btn-primary cc-btn-dense cc-fs-xs" @click="showMe"
-              v-tooltip.top="`Walk through this in the app — ${cardGuide.steps.length} steps`">
+              v-tooltip.top="`Walk through this in the app — ${guide.stepCount(cardGuide)} steps`">
         <i class="pi pi-compass" /> Show me
       </button>
       <a v-if="card.releaseUrl" :href="card.releaseUrl" target="_blank" rel="noopener" class="wn-link cc-muted">

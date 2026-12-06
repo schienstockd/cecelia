@@ -4,11 +4,11 @@ import {
   specOption, type PlotOption, type PlotSketchKind,
 } from './plotPicker'
 import { CLUSTER_PANELS } from '../modules/cluster/clusterPanels'
-import { INTERACTIVE_VIEWS } from '../components/canvas/interactiveViews'
+import { INTERACTIVE_VIEWS, viewOption } from '../components/canvas/interactiveViews'
 import { plotSketchArt } from './plotSketchArt'
 
 // the registry plot specs, exactly as the backend serves them (app/src/plotDefinitions)
-type SpecJson = { id: string; label: string; answers?: string; category?: string; sketch?: string; chartTypes?: string[] }
+type SpecJson = { id: string; label: string; answers?: string; keywords?: string[]; category?: string; sketch?: string; chartTypes?: string[] }
 const SPECS = Object.values(import.meta.glob<SpecJson>('../../../app/src/plotDefinitions/*.json',
                                                        { eager: true, import: 'default' }))
 
@@ -123,5 +123,36 @@ describe('search still finds words the shortened question lines dropped', () => 
     ['behaviour', 'track_cluster_frequency'], ['proportion over time', 'population_over_time'],
   ])('"%s" finds %s', (q, id) => {
     expect(matchesPlotQuery(byId(id), q)).toBe(true)
+  })
+
+  // a view's words ride its registry entry, through the same option builder the pickers use
+  it('"screenshot" finds Image / strip, "behaviour map" finds Cluster map', () => {
+    expect(matchesPlotQuery({ ...viewOption('filmstrip', INTERACTIVE_VIEWS.filmstrip!), value: 'filmstrip' }, 'screenshot')).toBe(true)
+    expect(matchesPlotQuery({ ...viewOption('clusterMap', INTERACTIVE_VIEWS.clusterMap!), value: 'clusterMap' }, 'behaviour map')).toBe(true)
+  })
+
+  // general vocabulary stays a synonym: it reaches every plot whose question uses the app's word
+  it('"fraction" finds every split plot, "neighbourhood" every contact plot', () => {
+    expect(matchesPlotQuery(byId('track_cluster_frequency'), 'fraction')).toBe(true)
+    expect(matchesPlotQuery({ ...viewOption('hmmStates', CLUSTER_PANELS.hmmStates!), value: 'hmmStates' }, 'fraction')).toBe(true)
+    expect(matchesPlotQuery(byId('spatial_interaction_pairs'), 'neighbourhood')).toBe(true)
+  })
+
+  // one list: every plot's `keywords` word finds that plot (the which-plot guide prints the same list)
+  it('every keywords word finds its own plot', () => {
+    const all: [string, PlotOption][] = [
+      ...SPECS.map(s => [s.id, specOption(s)] as [string, PlotOption]),
+      ...Object.entries({ ...INTERACTIVE_VIEWS, ...CLUSTER_PANELS })
+        .map(([k, v]) => [k, { ...viewOption(k, v), value: k }] as [string, PlotOption]),
+    ]
+    expect(all.filter(([, o]) => o.keywords?.length).length).toBeGreaterThan(5)
+    for (const [id, o] of all) for (const t of o.keywords ?? [])
+      expect(matchesPlotQuery(o, t), `${id}: ${t}`).toBe(true)
+  })
+
+  it('a plugin spec with a malformed keywords keeps only its strings', () => {
+    const o = specOption({ id: 'p', label: 'P', keywords: ['ok', 3, null] as unknown as string[] })
+    expect(o.keywords).toEqual(['ok'])
+    expect(specOption({ id: 'p', label: 'P', keywords: 'oops' as unknown as string[] }).keywords).toBeUndefined()
   })
 })

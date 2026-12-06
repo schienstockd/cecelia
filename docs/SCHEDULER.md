@@ -1329,7 +1329,12 @@ logged before inputs were recorded: `unknown`, never stale — and so is what wa
 whose version has several possible makers that disagree (several writers, or a pinned version its one
 logged writer may not have made: a minted version records no `replaces`). A track run reads the labels,
 so a re-track neither stales nor clouds the one before it, and a write-into's maker is the label set's
-plain writer, never an earlier write-into. A later write-into of another kind is a replaced input only
+plain writer, never an earlier write-into — even one that rebuilt the table. That asymmetry with
+"replaced" below is deliberate: a re-measure that has itself gone stale (on the intensity image it
+read through `intensityValueName`) stays flagged, but a track run after it reads clean, because
+whole-segmentation tracking links on label-geometry centroids, which do not depend on the intensity
+image (tracking restricted to a population gated on those intensities is a known gap: populations are
+not `inputs`). A later write-into of another kind is a replaced input only
 when it rebuilds the table (its `replaces` chain leads back to a plain writer): a re-measure after
 tracking rebuilds the centroids tracking read and drops the track columns, so it stales the tracks; a
 re-track after a re-measure only adds track columns, so the measures stay current. A label correction
@@ -1339,9 +1344,13 @@ correction report above flags the per-track table — unless it rewrote no pixel
 returned `"unchanged" => true` is logged `unchanged` with no `replaces` (`run_unchanged`, stamped by
 `close_run_log!`), and the walk and `_run_maker` pass over it, as it made nothing. Known gaps (not flagged, as before): a write-into
 whose chain does not reach a plain writer — the label set came from a bare segmenter
-(`segment.cellpose`, `importLabels`), so the first standalone measure records no `replaces` — and a bare
-`segment.correct`. The record cannot tell those apart from a re-track without a spec-level "rebuilds
-the table" declaration. A write-into stays current until a later run of the same label set that shares a step with it supersedes it (a re-segment + measure supersedes a lone re-measure, a re-track a track correction); a re-measure shares no step with tracking, so it does not hide stale tracks. A re-measure `replaces` the label set as a whole: the record does not tell a reader of its pixels (branching) from a reader of its measures, so the first is flagged too, and a population reader (clustering) is not followed at all (populations are not `inputs`). Archive included. Surfaced per image as
+(`segment.cellpose`, `importLabels`), so the first standalone measure records no `replaces`. The record
+cannot tell that apart from a re-track without a spec-level "rebuilds the table" declaration. A bare
+`segment.correct` (label correction with no measures, replayed from a chain or the REPL) deliberately
+stales no track run: the h5ad and the centroids the tracks were linked on are unchanged, and the next
+re-measure rebuilds the table and stales the tracks then (the run's own log warns that the h5ad
+describes the pre-correction labels). It records no `replaces`, so a reader of the label pixels
+(branching) is not flagged after it either — a known gap. A write-into stays current until a later run of the same label set that shares a step with it supersedes it (a re-segment + measure supersedes a lone re-measure, a re-track a track correction); a re-measure shares no step with tracking, so it does not hide stale tracks. A re-measure `replaces` the label set as a whole: the record does not tell a reader of its pixels (branching) from a reader of its measures, so the first is flagged too, and a population reader (clustering) is not followed at all (populations are not `inputs`). Archive included. Surfaced per image as
 `stale` / `staleUnknown` in the analysis lineage (`GET /api/analysis/lineage`, MCP
 `get_analysis_lineage`). In the GUI, `stale` (not `staleUnknown`) shows on the image table's QC dot, one finding per output under the task that made it, and as a Run-panel note when the picked task reads a stale plain output (`lib/staleOutputs.ts`). Report only — nothing is deleted or re-run.
 

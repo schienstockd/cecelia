@@ -4,6 +4,7 @@
   "category": "time",
   "sketch": "popOverTime",
   "answers": "How does each population's size change over time?",
+  "keywords": ["proportion"],
   "modules": {
     "phenotype": ["flow", "clust", "live"],
     "behaviourAnalysis": ["flow", "live", "track", "trackclust"]

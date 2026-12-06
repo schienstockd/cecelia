@@ -4,6 +4,7 @@
   "category": "checks",
   "sketch": "masks",
   "answers": "Did segmentation work — cell counts and shapes?",
+  "keywords": ["area"],
   "module": "segment",
   "family": "summary",
   "defaultOn": ["segment"],

@@ -4,6 +4,7 @@
   "category": "compare",
   "sketch": "cell",
   "answers": "How does a cell measure differ by group?",
+  "keywords": ["marker", "shape", "turning angle"],
   "modules": {
     "phenotype": ["flow", "clust", "live"],
     "behaviourAnalysis": ["live", "track", "trackclust"],

@@ -23,7 +23,7 @@ import datetime as _dt
 import typing as _t
 
 from .git_context import pr_for_branch as _pr_for_branch
-from .log import OUTCOME_DISPLAY_ORDER, is_errored_run, latest_resolutions_by_slug
+from .log import OUTCOME_DISPLAY_ORDER, is_errored_run, per_branch_resolutions_by_slug
 
 _HEADER_TEMPLATE = """# AI-assist infrastructure — effectiveness
 
@@ -105,8 +105,9 @@ def _mechanism_section(
     `("fanout_audit_run", "sibling_audit_run")` folds both under the same "Fanout audit" header.
 
     P2 of FINDINGS_EMISSION_PLAN.md — renders per-finding rows with PR links. Each `_finding`
-    row (keyed by slug) is joined to its latest `_finding_resolved` row (via `resolved_event`,
-    written by the P3 hook). Findings without a resolution render as `[unresolved]`.
+    row (keyed by slug) is joined to its `_finding_resolved` row (via `resolved_event`, written by
+    the P3 hook) by the weekly judge's per-branch policy (`log.per_branch_resolutions_by_slug`), so
+    the outcome counts agree with the judge's. Findings without a resolution render as `[unresolved]`.
     """
     run_events = (run_event,) if isinstance(run_event, str) else run_event
     finding_events = (finding_event,) if isinstance(finding_event, str) else finding_event
@@ -120,7 +121,10 @@ def _mechanism_section(
     if not runs and not findings:
         return ""
 
-    resolutions_by_slug = latest_resolutions_by_slug(events, resolved_events)
+    # per branch, as the weekly judge counts: a slug two branches flagged shows the copy one shipped,
+    # not whichever branch tagged it last (slugs carry no branch)
+    resolutions_by_slug = {s: r for s, r in per_branch_resolutions_by_slug(
+        events, finding_events, resolved_events).items() if r is not None}
 
     # De-dupe findings by slug (a slug may repeat across recital re-runs of the same PR — the
     # substantive information is the same, so counting once matches how a reader would count).
