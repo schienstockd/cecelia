@@ -250,7 +250,7 @@ def list_images(project_uid: str) -> list:
 
 
 @_tool
-def get_image_info(project_uid: str, image_uid: str) -> dict:
+def get_image_info(project_uid: str, image_uid: str, fields: list[str] | None = None) -> dict:
     """One image's full metadata: channels, dimensions, physical sizes, label props, QC, run log,
     and for a crop `cropSource` {uid, valueName, box} — add box x0/y0/z0/t0 to map its coordinates
     into the source (-1 = axis kept whole). `acquisition` (when the source format has a reader) holds
@@ -265,9 +265,23 @@ def get_image_info(project_uid: str, image_uid: str) -> dict:
     doi, url, licence; `from` "image" or "set"; `confirmed` false = a suggestion import made from a
     repository ID) or null when unknown: cite it for someone else's images, and never guess one when
     it is null. The user's note is not here: get_image_notes reads it
-    (one tool, so a turn that must not see the analyst's notes withholds just that one)."""
+    (one tool, so a turn that must not see the analyst's notes withholds just that one).
+
+    `fields` = the top-level keys to return (e.g. ["channels", "acquisition"]) when the whole record is
+    more than you need; omit it for everything. An unknown key is an error listing the valid ones."""
     img = _strip_discovery_image(_client.get_image_meta(project_uid, image_uid).get("image", {}))
-    return {k: v for k, v in img.items() if k != "note"} if isinstance(img, dict) else img
+    if not isinstance(img, dict):
+        return img
+    info = {k: v for k, v in img.items() if k != "note"}
+    return _only_keys(info, fields, "field") if fields else info
+
+
+def _only_keys(d: dict, keys: list[str], what: str) -> dict:
+    """`d` cut to `keys`; an unknown key is a `ToolError` naming the valid ones, never an empty result."""
+    unknown = [k for k in keys if k not in d]
+    if unknown:
+        raise ToolError(f"unknown {what} {', '.join(map(repr, unknown))}; valid: {', '.join(sorted(d))}")
+    return {k: d[k] for k in keys}
 
 
 @_tool
@@ -934,7 +948,7 @@ def get_behaviour_summary(project_uid: str, image_uid: str = "", set_uid: str = 
 
 
 @_tool
-def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = "") -> dict:
+def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = "", run: str = "") -> dict:
     """CLUSTERING summary per image — for each clustering run, how the cells/tracks landed. Scope with
     `image_uid` / `set_uid`; omit both for the whole project.
 
@@ -974,8 +988,40 @@ def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = ""
     (add_cluster_pops places them there). `stale` = why it no longer matches its source (the source
     population picks other clusters, its run was re-run or deleted) — say so before reading it.
     Summary-level (sizes + per-cluster means, not raw cluster assignments). Reads current on-disk
-    state."""
-    return _client.get_cluster_summary(project_uid, image_uid or None, set_uid or None)
+    state.
+
+    `run` = ONE run's key (as `featuresByRun` / `profiles` name it, for the same scope) when the whole
+    summary is more than you need: every section then holds only that run, and images it is not on are
+    left out. An unknown key is an error listing the valid ones."""
+    out = _client.get_cluster_summary(project_uid, image_uid or None, set_uid or None)
+    return _one_cluster_run(out, run) if run else out
+
+
+def _one_cluster_run(out: dict, run: str) -> dict:
+    # A per-image entry names its run in `run` only when that is not its bare suffix (the Julia
+    # `_collect_cluster_cols!`), so its key is `run`, else `suffix`.
+    def key(e):
+        return e.get("run") or e.get("suffix")
+    images = out.get("images") or []
+    profiles = out.get("profiles") or []
+    valid = ({key(e) for im in images for e in im.get("clusters") or []}
+             | set(out.get("featuresByRun") or {}) | set(out.get("runs") or {})
+             | {p.get("run") for p in profiles})
+    valid.discard(None)
+    if run not in valid:
+        raise ToolError(f"unknown run {run!r}; valid: {', '.join(sorted(valid)) or '(no clustering runs in scope)'}")
+    kept = []
+    for im in images:
+        entries = [e for e in im.get("clusters") or [] if key(e) == run]
+        if entries:
+            kept.append({**im, "clusters": entries})
+    return {
+        **out,
+        "images": kept,
+        "featuresByRun": {k: v for k, v in (out.get("featuresByRun") or {}).items() if k == run},
+        "profiles": [p for p in profiles if p.get("run") == run],
+        "runs": {k: v for k, v in (out.get("runs") or {}).items() if k == run},
+    }
 
 
 # the per-image analysis slices of /api/analysis/spatial — one MCP tool each

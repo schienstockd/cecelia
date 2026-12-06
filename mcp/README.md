@@ -86,7 +86,7 @@ its kind becomes the tool's MCP `readOnlyHint` / `destructiveHint`.
 | `get_project_info(project_uid)` | `GET /api/images` | name, kind, image count, sets, per-status breakdown |
 | `list_images(project_uid)` | `GET /api/images` | every image: uid, name, status, set |
 | `find_object(query, limit=50)` | `GET /api/objects/find` | which PROJECT a uid (or a name fragment) lives in — image, set or project. The only tool that takes no `project_uid`; it is how a uid quoted in a note gets one, instead of `list_images` over every project |
-| `get_image_info(project_uid, image_uid)` | `GET /api/images/meta` | channels, dims, physical sizes, labels, QC, run log, note |
+| `get_image_info(project_uid, image_uid, fields=None)` | `GET /api/images/meta` | channels, dims, physical sizes, labels, QC, run log (note: `get_image_notes`); `fields` = only those top-level keys |
 | `get_image_notes(project_uid, image_uid)` | `GET /api/images/meta` | the user's note for the image |
 | `get_qc_metrics(project_uid, image_uid)` | `GET /api/images/meta` | per-image QC flags/metrics |
 | `get_task_log(project_uid, image_uid, fun, max_bytes=20000)` | `GET /api/images/tasklog` | raw log text for one task fn on one image — the newest `max_bytes`; a first line says when it was cut (`0` = whole log) |
@@ -99,7 +99,7 @@ its kind becomes the tool's MCP `readOnlyHint` / `destructiveHint`.
 | `get_populations(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/populations` | per-image population definitions: tree + gate geometry / filter rule (defs only; counts are the measure slice) |
 | `get_measure_summary(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/measures` | per-population phenotype (intensities+morphology) + motility summaries (median/quantiles/mean/n); gated pops else base |
 | `get_behaviour_summary(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/behaviour` | per-image HMM state distribution (fraction per state) + transition counts |
-| `get_cluster_summary(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/clusters` | per clustering run: n clusters, sizes, largest fraction, feature list (cell=clustPops, track=clustTracks), and per run a `profiles` entry (per-cluster n + z-scored feature means — the heatmap's matrix) |
+| `get_cluster_summary(project_uid, image_uid="", set_uid="", run="")` | `GET /api/analysis/clusters` (`run` filtered MCP-side) | per clustering run: n clusters, sizes, largest fraction, feature list (cell=clustPops, track=clustTracks), and per run a `profiles` entry (per-cluster n + z-scored feature means — the heatmap's matrix) |
 | `get_region_clusters(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/spatial` | per-image spatial region-clustering runs (regions.{suffix}: n regions, sizes) — neighbourhood-composition niches |
 | `get_contact_stats(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/spatial` | per-image pairwise cell-type contact log-odds (association/avoidance per population pair, with permutation z/p) |
 | `get_spatial_patterns(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/spatial` | per-image spatialPattern runs: per population the nearest-neighbour ratio vs random relabelling of the graph's cells (+ p), and a descriptive Clark–Evans R |
