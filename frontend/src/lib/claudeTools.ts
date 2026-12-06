@@ -66,6 +66,9 @@ export const CAPABILITIES: Capability[] = [
   // Claude Code's prompt; refuses measuring/tracking/image versions and any run that replaces a result
   { group: 'runs', label: 'Runs a step or chain you agreed — asks first; adds new results, never changes yours',
     tools: ['run_task', 'run_chain'], kiwi: false, terminal: true },
+  // cecelia-autonomous run_scratch: Python with state on the open project, each call approved; writes to scratch/
+  { group: 'runs', label: 'Runs Python on your data to explore — asks first; keeps its files in scratch/',
+    tools: ['run_scratch'], kiwi: false, terminal: true },
 
   { group: 'results', label: 'Populations, and gates as pictures', tools: ['get_populations', 'gate_plot', 'gate_cells_view'], kiwi: true, terminal: true },
   { group: 'results', label: 'A gate’s distribution, counts and example cells', tools: ['gate_histogram', 'gate_stats', 'gate_examples'], kiwi: true, terminal: true },

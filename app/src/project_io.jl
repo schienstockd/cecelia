@@ -38,6 +38,11 @@ const _SKIP_DIR_SUFFIXES = (".bak.ome.zarr", ".rechunk_tmp", ".export_tmp", ".im
 # api/src/push_api.jl), which holds this machine's socket token — a credential, not project content.
 # The importer pairs again on its own machine.
 const _SKIP_FILES        = (".cecelia.lock", "push_target.json")
+# Folders never bundled, matched by name AT THE PROJECT ROOT only: `scratch/` is the agent's exploration
+# space (run_scratch, docs/todo/AGENT_SCRATCH_PLAN.md → Decision 4) — a bundle carries results, not
+# exploration. Not a `_SKIP_DIR_SUFFIXES` entry: that matches at any depth, and a user folder called
+# `scratch` inside an image or analysis dir is theirs and goes with the export.
+const _SKIP_ROOT_DIRS    = ("scratch",)
 
 # Concurrency for parallel pack/unpack. Modest by default — too many concurrent readers thrash even an
 # SSD, and it's I/O- not CPU-bound. Overridable per call.
@@ -122,6 +127,7 @@ function _mirror_tree!(src::String, dst::String, rel::String, stores::Vector{Tup
         s = joinpath(src, name)
         if isdir(s)
             _skip_dir(name) && continue
+            isempty(rel) && name in _SKIP_ROOT_DIRS && continue
             if _is_store_dir(name)
                 push!(stores, (s, rel, name))
             else
