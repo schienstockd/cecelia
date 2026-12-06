@@ -914,8 +914,9 @@ const runLabel = computed(() => {
   if (missingRequiredReason.value) return missingRequiredReason.value
   if (hiddenChannelsReason.value) return hiddenChannelsReason.value
   if (sweepPlan.value?.error) return sweepPlan.value.error
+  // ready: the play icon says "run", so the label is just the count (the tooltip spells it out)
   const k = sweepPlan.value?.runs.length
-  return `Run ${k ? `${k}× ` : ''}on ${n} image${n > 1 ? 's' : ''}`
+  return `${k ? `${k}× ` : ''}${n}`
 })
 
 // ── Queue after: run this once what is already going on the selection finishes (utils/queueAfter.ts) ──
@@ -1246,7 +1247,7 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
           :disabled="!canRun"
           @click="run"
           v-tooltip.left="canRun
-            ? `Run '${taskDef?.label}' on ${selectedUids.length} selected image(s)`
+            ? `Run '${taskDef?.label}'${sweepPlan?.runs.length ? ` ${sweepPlan.runs.length}×` : ''} on ${selectedUids.length} selected image${selectedUids.length > 1 ? 's' : ''}`
             : (activeTaskGatingReason || 'Select at least one image from the list to enable run')"
         >
           <i class="pi pi-play" />
@@ -1262,6 +1263,24 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
           :params="previewParams"
           :previewable="canPreview"
         />
+
+        <!-- Pool: which queue this run joins, as a peer of Run (same height, end of the row), not a row
+             of its own. Changing it is rare, so the chips and the throttle sit in its popover. -->
+        <button v-if="pools.length > 0" ref="throttleBtn" class="pool-btn cc-btn cc-btn-ghost"
+          :class="{ 'cc-btn-on': throttleOpen }"
+          @click="throttleOpen = !throttleOpen"
+          v-tooltip.left="`Pool: ${selectedPool} — which queue this run joins, how many run at once`">
+          <span class="cc-pool-tag"><i class="pi pi-server" />{{ selectedPool }}</span>
+          <i :class="['pi', throttleOpen ? 'pi-chevron-up' : 'pi-chevron-down']" />
+        </button>
+        <TeleportPopover v-model="throttleOpen" :anchor="throttleBtn" placement="bottom-end">
+          <div class="pool-pop">
+            <span class="cc-eyebrow cc-fs-2xs">Pool for this run</span>
+            <ChipSelect class="pool-chips" v-model="selectedPool" :options="poolOptions" aria-label="Resource pool"
+              v-tooltip.bottom="'Which resource pool this run queues in; GPU tasks use the gpu pool'" />
+            <PoolThrottle />
+          </div>
+        </TeleportPopover>
       </div>
 
       <!-- Queue after: the same run, started when what is already going on these images finishes -->
@@ -1280,26 +1299,6 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
           <option value="" disabled>Wait for…</option>
           <option v-for="g in queueAfterGroups" :key="g.funName" :value="g.funName">{{ g.label }}</option>
         </select>
-      </div>
-
-      <!-- The pool is picked from the task; changing it is rare, so it sits behind one quiet button
-           together with the throttle (progressive disclosure), not as chips on every page. -->
-      <div class="pool-row" v-if="pools.length > 0">
-        <button ref="throttleBtn" class="pool-summary cc-btn cc-btn-bare cc-fs-2xs"
-          :class="{ 'cc-btn-on': throttleOpen }"
-          @click="throttleOpen = !throttleOpen"
-          v-tooltip.left="'Resource pool and throttle — which queue this run joins, how many run at once'">
-          <span class="cc-pool-tag"><i class="pi pi-server" />{{ selectedPool }}</span>
-          <i :class="['pi', throttleOpen ? 'pi-chevron-up' : 'pi-chevron-down']" />
-        </button>
-        <TeleportPopover v-model="throttleOpen" :anchor="throttleBtn" placement="bottom-end">
-          <div class="pool-pop">
-            <span class="cc-eyebrow cc-fs-2xs">Pool for this run</span>
-            <ChipSelect class="pool-chips" v-model="selectedPool" :options="poolOptions" aria-label="Resource pool"
-              v-tooltip.bottom="'Which resource pool this run queues in; GPU tasks use the gpu pool'" />
-            <PoolThrottle />
-          </div>
-        </TeleportPopover>
       </div>
 
       <!-- what the hidden task list would say; its "Tasks" link switches the panel to it -->
@@ -1365,9 +1364,8 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
   padding-bottom: 0.5rem;
 }
 
-/* pool row: one quiet button; the chips and the throttle open in its popover */
-.pool-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
-.pool-summary { gap: 0.25rem; color: var(--cc-text-dim); }   /* + .cc-pool-tag inside */
+/* pool: a ghost peer at the end of the Run row; `stretch` matches Run's height like the preview buttons */
+.pool-btn { flex: 0 0 auto; align-self: stretch; height: auto; gap: 0.3rem; padding-inline: 0.55rem; }   /* + .cc-pool-tag inside */
 .pool-pop { display: flex; flex-direction: column; gap: 0.5rem; }
 
 
