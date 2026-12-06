@@ -339,6 +339,10 @@ class WeeklyTest(_WeeklyFixture):
         report = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github))
         self.assertEqual(github.calls, [])
         self.assertIn("isn't the newest pass record (2026-10-12)", report["error"])
+        # its status comment says it is superseded, not that the mirror failed
+        text = self.w._issues.status_text(record, report, repo=REPO)
+        self.assertIn("superseded by the pass of 2026-10-12", text)
+        self.assertNotIn("mirror failed", text)
         self.assertEqual(self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")["run"]["issues"], report)
 
     def test_a_failure_never_replaces_a_pass_record(self):
@@ -412,6 +416,12 @@ class IssueLayoutTest(_WeeklyFixture):
         close.assert_called_once()
         self.assertTrue(close.call_args.kwargs["records_only"])   # an open rules PR still carries its rollup
         self.assertIsNone(status.call_args.kwargs["pr"])
+
+    def test_a_back_dated_pass_without_proposals_closes_no_run_pr(self):
+        self.rec.write(self.build("2026-10-12"))   # newer than the pass's 2026-10-05
+        _, _, publish, close, _ = self._main(["--issues"], proposals=False)
+        publish.assert_not_called()
+        close.assert_not_called()
 
     def test_it_is_the_default_and_only_no_issues_or_judge_issues_0_turn_it_off(self):
         for argv, env in (([], {}), ([], {"JUDGE_ISSUES": "1"}), (["--issues"], {})):
@@ -508,12 +518,31 @@ class PublishTest(_WeeklyFixture):
             [{"number": 5, "headRefName": "judge-run/2026-09-28", "url": "u5"}]))
         commit = next((c, i) for c, i in self.cmds if c[1] == "commit")
         self.assertIn("--allow-empty", commit[0])
-        self.assertTrue(commit[1].startswith("judge: rule proposals 2026-10-05 (1)"))
+        self.assertTrue(commit[1].startswith("judge: rule proposals 2026-10-05 (1 rule)\n"))
         body = next(i for c, i in self.cmds if c[1:3] == ["pr", "create"])
         self.assertIn("P1 · tighten", body)
         self.assertNotIn("**Bugs:", body)
         self.assertFalse((wt / "docs" / "ai-assist" / "judge-runs").exists())
         self.assertEqual([c[3] for c, _ in self.cmds if c[1:3] == ["pr", "close"]], ["5"])
+
+    def test_the_rules_pr_title_counts_rule_and_plan_proposals_apart(self):
+        record = self.run_pass()
+        plan = {"id": "M1", "kind": "plan_miss", "summary": "missed x in 2 plans"}
+        record["proposals"] = [*record["proposals"], plan]
+        self.assertEqual(self.w._rules_title(record), "judge: rule proposals 2026-10-05 (1 rule, 1 plan)")
+        record["proposals"] = [plan]   # a plan-only pass still opens the PR, but has no rule proposal
+        self.assertEqual(self.w._rules_title(record), "judge: rule proposals 2026-10-05 (0 rule, 1 plan)")
+        self.assertTrue(self.w._rules_title(record).startswith(self.w._RULES_PREFIX))
+
+    def test_a_back_dated_pass_leaves_the_newest_records_pr_open(self):
+        # `judge-weekly --date <past>`: the newest record's PR isn't superseded by an older one
+        self.rec.write(self.build("2026-10-12"))
+        for rules_only in (True, False):
+            with self.subTest(rules_only=rules_only):
+                url = self.w.publish(self.run_pass(), worktree=self.tmp / "wt", rules_only=rules_only, run=self._fake_run(
+                    [{"number": 7, "headRefName": "judge-run/2026-10-12", "url": "u7", "title": "x"}]))
+                self.assertEqual(url, "https://github.com/o/r/pull/9")
+                self.assertEqual([c for c, _ in self.cmds if c[1:3] == ["pr", "close"]], [])
 
     def test_a_pass_without_proposals_leaves_the_open_rules_pr_alone(self):
         prs = [{"number": 5, "headRefName": "judge-run/2026-09-28", "title": "judge: run record 2026-09-28 (3 open bugs)"},
