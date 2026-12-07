@@ -368,3 +368,114 @@ end
     @test Cecelia._cluster_matrix_suffix("matrix", "pop") === nothing      # per-population mode
     @test Cecelia._cluster_matrix_suffix("boxplot", "clusters.movement") === nothing
 end
+
+# A compound filter (Population Manager's filter form, AND-ed conditions) can sit on a cluster map with
+# its `clusters.*` condition after the first: the runs it depends on are every condition's.
+@testset "cluster pop runs read every filter condition (borrow guard, expansion)" begin
+    function _share_img(sidecars::Dict{String,Vector{String}}, prefix_file)
+        td = mktempdir()
+        lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+        for (vn, sfxs) in sidecars
+            open(joinpath(lpdir, "$(vn)$(prefix_file).clustfeatures.json"), "w") do f
+                JSON3.write(f, Dict(s => Dict("features" => ["live.track.speed"], "partOf" => ["u1"]) for s in sfxs))
+            end
+        end
+        img = CciaImage(; dir = td)
+        img.label_props = Dict{String,Any}(vn => "$vn.h5ad" for vn in keys(sidecars))
+        img.label_props["_active"] = "B"
+        td, img
+    end
+    cond(m, f, v) = Dict("measure" => m, "fun" => f, "values" => v)
+
+    p = PopulationTree(pop_type = "trackclust", value_name = "B")
+    add_pop!(p, "FastScan"; filter_conditions = [cond("live.track.speed", "gt", 2), cond("clusters.movement", "in", [0])])
+    add_pop!(p, "Both"; filter_conditions = [cond("clusters.movement", "in", [1]), cond("clusters.other", "in", [2])])
+    add_pop!(p, "Gated"; filter_measure = "live.track.speed", filter_fun = "gt", filter_values = 1)
+    @test cluster_pop_suffixes(p.pops["/FastScan"]) == ["movement"]
+    @test cluster_pop_suffixes(p.pops["/Both"]) == ["movement", "other"]
+    @test isempty(cluster_pop_suffixes(p.pops["/Gated"]))
+    @test cluster_pop_suffix(p.pops["/FastScan"]) === nothing    # the id-claiming run: condition 1 only
+
+    # B & T clustered together in "movement"; only B was in "other"
+    td, img = _share_img(Dict("B" => ["movement", "other"], "T" => ["movement"]), "__tracks")
+    # B's map holds ONLY a compound pop on "movement": T borrows it, and a bare ref pools both
+    bm = PopulationTree(pop_type = "trackclust", value_name = "B")
+    add_pop!(bm, "FastScan"; filter_conditions = [cond("live.track.speed", "gt", 2), cond("clusters.movement", "in", [0])])
+    save_pop_tree!(bm, td)
+    @test Set(keys(load_pop_tree(img; value_name = "T", pop_type = "trackclust").pops)) == Set(["/FastScan"])
+    @test Set(Cecelia._expand_cluster_pops(img, ["/FastScan"], "trackclust", "B")) == Set(["B/FastScan", "T/FastScan"])
+    # a pop whose SECOND condition reads "other" (T was not in it) is not lent to T — nor its child,
+    # nor a boolean combining it — and expands to B alone; the rest of B's map is still lent, so a bare
+    # "/FastScan" still pools T's tracks
+    add_pop!(bm, "Both"; filter_conditions = [cond("live.track.speed", "gt", 2), cond("clusters.other", "in", [2])])
+    add_pop!(bm, "Kid"; parent = "/Both", filter_measure = "live.track.speed", filter_fun = "gt", filter_values = 5)
+    add_pop!(bm, "Either"; boolean_op = "or", boolean_pops = ["/FastScan", "/Both"])
+    save_pop_tree!(bm, td)
+    @test Set(keys(load_pop_tree(img; value_name = "T", pop_type = "trackclust").pops)) == Set(["/FastScan"])
+    @test Set(keys(load_pop_tree(img; value_name = "B", pop_type = "trackclust").pops)) ==
+          Set(["/FastScan", "/Both", "/Both/Kid", "/Either"])                  # B's own map is untouched
+    @test Cecelia._expand_cluster_pops(img, ["/Both"], "trackclust", "B") == ["B/Both"]
+    @test Set(Cecelia._expand_cluster_pops(img, ["/FastScan"], "trackclust", "B")) == Set(["B/FastScan", "T/FastScan"])
+    rm(td; recursive = true)
+
+    # T clustered SEPARATELY under the same name: its "k" is another run (other cluster ids), so B's
+    # names for B's run are not lent to it; clustered together (one `at`), they are
+    for (at_t, lent) in (("2026-11-02T10:00:00", false), ("2026-11-01T10:00:00", true))
+        td = mktempdir(); lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+        for (vn, at) in (("B", "2026-11-01T10:00:00"), ("T", at_t))
+            open(joinpath(lpdir, "$(vn).clustfeatures.json"), "w") do f
+                JSON3.write(f, Dict("k" => Dict("features" => ["CD4"], "partOf" => ["u1"], "at" => at)))
+            end
+        end
+        img = CciaImage(; dir = td)
+        img.label_props = Dict{String,Any}("B" => "B.h5ad", "T" => "T.h5ad", "_active" => "B")
+        cm = PopulationTree(pop_type = "clust", value_name = "B")
+        add_pop!(cm, "Naive"; filter_measure = "clusters.k", filter_fun = "in", filter_values = [0])
+        save_pop_tree!(cm, td)
+        @test haskey(load_pop_tree(img; value_name = "T", pop_type = "clust").pops, "/Naive") == lent
+        rm(td; recursive = true)
+    end
+
+    # the run a bare pop expands by comes from the segmentation whose OWN sidecar makes it a cluster
+    # pop, whichever segmentation is visited first: here B's "/X" is a speed gate, T's reads the run
+    td, img = _share_img(Dict("B" => ["movement"], "T" => ["movement"]), "__tracks")
+    for (vn, kw) in (("B", (; filter_measure = "live.track.speed", filter_fun = "gt", filter_values = 1)),
+                     ("T", (; filter_conditions = [cond("live.track.speed", "gt", 1), cond("clusters.movement", "in", [0])])))
+        xm = PopulationTree(pop_type = "trackclust", value_name = vn)
+        add_pop!(xm, "X"; kw...)
+        save_pop_tree!(xm, td)
+    end
+    @test Set(Cecelia._expand_cluster_pops(img, ["/X"], "trackclust", "B")) == Set(["B/X", "T/X"])
+    rm(td; recursive = true)
+
+    # the region composition's rows on a segmentation that borrows its `clust` pops
+    td, img = _share_img(Dict("B" => ["k"], "T" => ["k"], "C" => String[]), "")
+    cm = PopulationTree(pop_type = "clust", value_name = "B")
+    add_pop!(cm, "Naive"; filter_measure = "clusters.k", filter_fun = "in", filter_values = [0])
+    save_pop_tree!(cm, td)
+    rows(vn) = (t = stored_pop_tree(img, vn, "clust"; backfill_save = false); t === nothing ? String[] : pop_paths(t))
+    @test rows("T") == ["/Naive"]
+    @test isempty(rows("C"))
+    rm(td; recursive = true)
+end
+
+# `stored_pop_tree` saves a legacy sidecar's freshly-picked uids by default (`load_pop_tree`'s one-shot
+# backfill, so they stay stable across loads); `backfill_save = false` keeps a reader read-only.
+@testset "stored_pop_tree: uid backfill on by default, off on request" begin
+    td = mktempdir()
+    m = PopulationTree(pop_type = "flow", value_name = "B")
+    add_pop!(m, "CD8")
+    save_pop_tree!(m, td)
+    path = gating_path(td, "B"; pop_type = "flow")
+    strip_uids(x) = x isa AbstractDict ? Dict{String,Any}(String(k) => strip_uids(v) for (k, v) in x if String(k) != "uid") :
+                    x isa AbstractVector ? Any[strip_uids(v) for v in x] : x
+    legacy = JSON3.write(strip_uids(JSON3.read(read(path, String), Dict{String,Any})))
+    img = CciaImage(; dir = td)
+    img.label_props = Dict{String,Any}("B" => "B.h5ad", "_active" => "B")
+    write(path, legacy)
+    stored_pop_tree(img, "B", "flow"; backfill_save = false)
+    @test read(path, String) == legacy
+    stored_pop_tree(img, "B", "flow")
+    @test read(path, String) != legacy && occursin("\"uid\"", read(path, String))
+    rm(td; recursive = true)
+end

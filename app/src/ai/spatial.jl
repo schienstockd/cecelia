@@ -165,8 +165,8 @@ end
 # logged and leaves that run without a composition, never the whole summary.
 function _region_composition(img::CciaImage, vn::AbstractString, suffix::AbstractString)
     pt = "clust"
-    isfile(gating_path(img._dir, vn; pop_type = pt)) || return nothing
-    tree = load_pop_tree(img; value_name = vn, pop_type = pt, backfill_save = false)
+    tree = stored_pop_tree(img, vn, pt; backfill_save = false)   # own sidecar, or borrowed from a sibling
+    tree === nothing && return nothing
     pops = pop_paths(tree)
     isempty(pops) && return nothing
     m = try

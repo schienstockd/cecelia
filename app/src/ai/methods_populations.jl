@@ -47,6 +47,12 @@ function _mr_pop_detail(p, chans, names::Dict{String,String})::Tuple{Symbol,Stri
     f = filter_spec(p)
     f === nothing && return :other, ""
     vals = something(f["values"], Any[])
+    cond(m, fun, vs) = "$(methods_measure_phrase(m)) $(something(fun, "")) $(join(string.(something(vs, Any[])), ", "))"
+    # a compound filter (AND-ed conditions — on a cluster map too, its cluster column need not come
+    # first): every condition, never condition 1 standing in for the whole
+    conds = get(f, "conditions", nothing)
+    (conds !== nothing && length(conds) > 1) &&
+        return :filter, join((cond(c["measure"], c["fun"], c["values"]) for c in conds), " and ")
     if haskey(_MR_CLUSTER_NOUN, pt)
         prefix = _cluster_measure_prefix(pt)
         run = startswith(string(f["measure"]), prefix) ? string(f["measure"])[ncodeunits(prefix)+1:end] : string(f["measure"])
@@ -54,7 +60,7 @@ function _mr_pop_detail(p, chans, names::Dict{String,String})::Tuple{Symbol,Stri
         ids = join(string.(vals), ", ")
         return :cluster, "$run|$(word)$(length(vals) == 1 ? "" : "s") $ids"
     end
-    :filter, "$(methods_measure_phrase(f["measure"])) $(something(f["fun"], "")) $(join(string.(vals), ", "))"
+    :filter, cond(f["measure"], f["fun"], vals)
 end
 
 # Each label set's population paths, across all the images, as names a reader tells apart

@@ -269,12 +269,15 @@ are authored under one value_name (whichever was active). Two mechanisms make th
 clustered segmentation):
 - **Auto-share** — `load_pop_tree(img; pop_type=clust|trackclust)` for a value_name with no OWN sidecar
   BORROWS a co-clustered sibling's named pops, relabeled to itself, so the picker and membership both
-  surface them. Read-side only (save still writes a per-vn sidecar). Guarded by the clustfeatures
-  suffix so a segmentation not in the run never gets fabricated pops.
+  surface them. Read-side only (save still writes a per-vn sidecar). Guarded per population: a pop is
+  lent only when every run its filter conditions read (`cluster_pop_suffixes`) is a run this
+  segmentation was in — the same run (`cluster_run_tables`), not just one of that name — so a
+  segmentation never gets fabricated pops; any other pop is left out with its subtree and any boolean
+  combining it, while the rest of the map still borrows.
 - **Bare-pop pooling** — `pop_df(popType=clust|trackclust, pops=["/A", …])` expands a bare (root-
   relative) cluster-pop ref to EVERY co-clustered value_name, pooled and value_name-tagged; a
   value_name-prefixed ref (`"T/A"`) stays scoped to that one segmentation. `co_clustered_value_names`
-  is the source of truth (the value_names whose clustfeatures sidecar carries the run's suffix).
+  is the source of truth (the value_names whose clustfeatures sidecar carries the run's suffix; a pop whose filter conditions read several runs expands to the value_names in all of them).
 
 **Per-RUN scoping (one sidecar, many runs).** A segmentation's `{vn}__{clust|trackclust}.json` holds
 the pops for *every* clustering run on it — each pop is tagged by its run via
