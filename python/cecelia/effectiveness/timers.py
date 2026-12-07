@@ -47,7 +47,7 @@ def link_units(units: _t.Sequence[pathlib.Path], dest: pathlib.Path, *, dry_run:
     changed = []
     for unit in units:
         target = dest / unit.name
-        if target.is_symlink() and pathlib.Path(os.readlink(target)) == unit:
+        if target.is_symlink() and target.resolve() == unit.resolve():   # resolve: Windows readlink adds \\?\ and short names
             continue
         was = "link" if target.is_symlink() else "copy" if target.exists() else "none"
         print(f"  {'would link' if dry_run else 'link'}  {unit.name} ({was} → {unit})", file=out)
