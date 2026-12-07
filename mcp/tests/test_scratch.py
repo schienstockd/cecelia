@@ -16,7 +16,8 @@ from unittest import mock
 
 from cecelia.tests import scratch_fake_api as fake
 from cecelia_mcp import autonomous as au
-from cecelia_mcp.scratch import CALLS_LOG, ScratchError, ScratchSupervisor
+from cecelia_mcp.scratch import (CALLS_LOG, KEEP_DAYS, SWEPT_LOG, ScratchError, ScratchSupervisor,
+                                 sweep_old_sessions)
 
 
 class _KernelCase(unittest.TestCase):
@@ -28,6 +29,12 @@ class _KernelCase(unittest.TestCase):
         cls.root = cls.tmp.name.replace("\\", "/")
         cls.proj = Path(cls.root) / fake.PROJECT_UID
         (cls.proj / "1" / fake.IMAGE_UID).mkdir(parents=True)
+        old = cls.proj / "scratch" / "20200101-0000-old1"   # an earlier session, unwritten for years
+        old.mkdir(parents=True)
+        (old / "t.csv").write_text("a\n", encoding="utf-8")
+        long_ago = time.time() - (KEEP_DAYS + 5) * 86400
+        for p in (old / "t.csv", old):
+            os.utime(p, (long_ago, long_ago))
         cls.ctx = fake.serve(cls.root)
         url, _ = cls.ctx.__enter__()
         cls.env = mock.patch.dict(os.environ, {"CECELIA_API_URL": url, "CECELIA_API_TOKEN": "t"})
@@ -46,6 +53,14 @@ class _KernelCase(unittest.TestCase):
 
 
 class KernelTest(_KernelCase):
+    def test_a_kernel_start_sweeps_old_sessions_and_a_reply_dates_its_files(self):
+        r = self.run_code("(SCRATCH / 'n.csv').write_text('1')")
+        self.assertFalse((self.proj / "scratch" / "20200101-0000-old1").exists())
+        swept = (self.proj / "scratch" / SWEPT_LOG).read_text(encoding="utf-8")
+        self.assertIn('"session": "20200101-0000-old1"', swept)
+        self.assertIn('"by": "sess01"', swept)
+        self.assertRegex(r["scratch_kept_until"], r"^\d{4}-\d{2}-\d{2}: scratch is deleted 30 days")
+
     def test_a_kernel_with_the_project_preset(self):
         r = self.run_code("x = 41\ncc.image('img-1').channel_names")
         self.assertTrue(r["ok"], r)
@@ -156,6 +171,35 @@ class TimeoutKillTest(_KernelCase):
         r = self.run_code("'kept' in dir()")
         self.assertEqual(r["value"], "False")
         self.assertTrue(any("kernel started" in n for n in r["notes"]))
+
+
+class SweepTest(unittest.TestCase):
+    """`sweep_old_sessions`: a session folder goes once NOTHING in it was written for KEEP_DAYS."""
+
+    def test_only_folders_unwritten_for_keep_days_go(self):
+        now = time.time()
+        day = 86400
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+
+            def session(name, file_age_days, dir_age_days=None):
+                f = root / name / "sub" / "x.csv"
+                f.parent.mkdir(parents=True)
+                f.write_text("1", encoding="utf-8")
+                for p, age in ((f, file_age_days), (f.parent, dir_age_days or file_age_days),
+                               (root / name, dir_age_days or file_age_days)):
+                    os.utime(p, (now - age * day, now - age * day))
+
+            session("stale", KEEP_DAYS + 1)
+            session("fresh", KEEP_DAYS - 1)
+            session("old-dir-new-file", 1, dir_age_days=KEEP_DAYS + 10)   # a recent write deep inside
+            session("mine", KEEP_DAYS + 1)                                # this session: never swept
+            self.assertEqual(sweep_old_sessions(root, keep="mine", now=now), ["stale"])
+            self.assertEqual(sorted(p.name for p in root.iterdir() if p.is_dir()),
+                             ["fresh", "mine", "old-dir-new-file"])
+            rows = [json.loads(line) for line in (root / SWEPT_LOG).read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([r["session"] for r in rows], ["stale"])
+            self.assertEqual(sweep_old_sessions(root / "absent", keep="mine"), [])   # no scratch yet
 
 
 class Registration(unittest.TestCase):

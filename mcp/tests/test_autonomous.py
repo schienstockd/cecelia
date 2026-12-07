@@ -340,6 +340,16 @@ class GuiWriteRefusals(unittest.TestCase):
         self.assertIn("i1, i2", bad[0])
         self.assertIn("valueNameSuffix='gBT_2'", bad[0])
 
+    def test_a_kept_analysis_replace_names_its_run_folder(self):
+        from cecelia_mcp.gui_mode import write_refusals
+        bad = write_refusals("analysis.afVsOld", {
+            "output": {"name": "run1", "ns": "analysis", "key": "run"},
+            "replaces": {"i1": {}, "i2": {}}, "free": "run1_2"})
+        self.assertEqual(len(bad), 1)
+        self.assertIn("analyses/afVsOld/run1", bad[0])
+        self.assertIn("run='run1_2'", bad[0])
+        self.assertNotIn("image(s)", bad[0])   # one project folder, not a per-image output
+
 
 class GuiTools(unittest.TestCase):
     """GUI mode registers the run and wait tools (and run_scratch) only — gating and figures stay the observer's."""
@@ -353,7 +363,7 @@ class GuiTools(unittest.TestCase):
             text = mod.INSTRUCTIONS
         importlib.reload(autonomous_server)
         self.assertEqual(names, {"get_lock", "run_task", "wait_for_tasks", "run_chain", "wait_for_chain",
-                                 "run_scratch"})
+                                 "run_scratch", "promote_scratch"})
         self.assertIn("approving each call", text)
         self.assertIn("free name", text)
 

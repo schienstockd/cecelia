@@ -77,8 +77,12 @@ def write_refusals(fun_name: str, check: dict) -> list[str]:
     if reps:
         free, key = check.get("free"), out.get("key")
         hint = f"; use {key}={free!r} instead" if free and key else ""
-        bad.append(f"{fun_name} would replace the existing {name!r} on {len(reps)} image(s) "
-                   f"({', '.join(sorted(reps))}){hint}")
+        if ns == "analysis":   # a kept analysis's run is one project folder, not a per-image output
+            bad.append(f"{fun_name} would replace its kept run analyses/{fun_name.split('.', 1)[-1]}/{name}"
+                       f"{hint}")
+        else:
+            bad.append(f"{fun_name} would replace the existing {name!r} on {len(reps)} image(s) "
+                       f"({', '.join(sorted(reps))}){hint}")
     return bad
 
 

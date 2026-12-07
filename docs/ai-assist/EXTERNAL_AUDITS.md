@@ -55,6 +55,7 @@ why not.
 
 | Tool | Looked at | Licence | Question | Verdict | Outcome |
 |---|---|---|---|---|---|
+| [Fig_Space](https://sites.imagej.net/Fig-Space/) (FigureJ successor, Fiji) | 2026-12-05 | none stated (source ships in the jar) | Figure-assembly ideas for the analysis board | ideas | 2D millimetre layout tool, nothing to measure. Taken: panel letters on the board and its export, matching the Legends. Not taken: free mm layout, multi-page, FigScript macros; Markdown text slot, linked image panels and a notebook slot only if asked |
 | [Mycolab](https://mycolab.hypha.run) | 2026-12-05 | MIT app; hosted coordinator | Run and coordinate parked agents from a browser? | reject | Not image analysis: an agent workspace. Done-by-command already = merge on green CI. Measured 9 Nov–3 Dec: 84 conflicts agents fixed alone, 4 needed him, 9 relays; same-batch overlapping PRs built on each other (5 same-topic pairs read), so no area guard or agent messaging |
 | [EVAnalyzer](https://github.com/evanalyzer/evanalyzer) | 2026-12-04 | PolyForm NC | Competitor? Rust desktop app, "complete" | ideas | 2D-only plate/slide tool, no speed comparison exists. Taken: a citation on every task, release provenance, this procedure |
 | Published bio-agent systems | 2026-12-02 | mixed | How others set up their agents | — | No verdict recorded; only the brief: [`AGENT_APPROACHES_AUDIT_PROMPT.md`](../archive/AGENT_APPROACHES_AUDIT_PROMPT.md) |

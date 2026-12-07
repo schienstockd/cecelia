@@ -1,0 +1,82 @@
+# ── Kept analyses: Python an agent explored in scratch, kept as a set-scope module ─────────────────
+#
+# `promote_scratch` (mcp/cecelia_mcp/promote.py) writes a module triple under
+# `<config_dir>/modules/analysis/`: a spec whose one param is `run` (namespace "analysis"), the agent's
+# code as `<name>_run.py`, and a FIXED `.jl` that only calls `run_kept_analysis` here. The code a run
+# used is recorded like any hand-dropped module's (`task_source_stamp`, a copy in `moduleCode/`).
+#
+# A run writes `<project>/analyses/<name>/<run>/` (`kept_analysis_dir`), which an export carries (unlike
+# `scratch/`). The code writes into that folder itself, not a staging copy, so a path it records in its
+# output stays true; a failed run's folder is removed, so a retry under the same name is not "replaces".
+# A run that finished writes `_run.json` (`KEPT_RUN_RECORD`) last: a folder without it never finished (the
+# backend died mid-run) and its tables are partial.
+# docs/CUSTOM_MODULES.md → *Kept analyses*.
+
+"""The file a kept run writes last, when its code exited cleanly: `{run, images, files, at}`."""
+const KEPT_RUN_RECORD = "_run.json"
+
+"""
+    run_kept_analysis(name, script, imgs, params; on_log, on_progress, on_process) -> Dict | nothing
+
+Run a kept analysis's `_run.py` (`script`, absolute) once over `imgs` with its output folder
+`kept_analysis_dir(<project>, "analysis.<name>", params["run"])`. The Python side gets `projectUid`,
+`imageUids`, `outDir` (the run's folder) and `params` (`cecelia.scratch.kept.kept_env`). Refuses a
+run name whose folder exists: a kept run is never written over. `nothing` = failed (logged).
+"""
+function run_kept_analysis(name::AbstractString, script::AbstractString, imgs::Vector{CciaImage},
+                           params::Dict{String,Any};
+                           on_log::Function = line -> println(line),
+                           on_progress::Function = (n, t) -> nothing,
+                           on_process::Function = _ -> nothing)
+    isempty(imgs) && (on_log("[ERROR] a kept analysis runs on a set: no images given"); return nothing)
+    run = strip(string(get(params, "run", "")))
+    valid_uid(run) || (on_log("[ERROR] run name $(repr(run)) is not a plain name (letters, digits, - and _)");
+                       return nothing)
+    proj_dir = img_project_dir(first(imgs))
+    out = kept_analysis_dir(proj_dir, "$(KEPT_ANALYSIS_NS).$(name)", run)
+    if ispath(out)
+        done = isfile(joinpath(out, KEPT_RUN_RECORD))
+        on_log("[ERROR] $(relpath(out, proj_dir)) exists$(done ? "" : " but never finished (no $(KEPT_RUN_RECORD): its tables are partial)"): " *
+               "a kept run is never replaced, pick another run name")
+        return nothing
+    end
+    mkpath(out)
+    ok = run_py(String(script),
+                (; projectUid = basename(proj_dir), imageUids = [img.uid for img in imgs], outDir = out,
+                   params = Dict{String,Any}(k => v for (k, v) in params if k != "run"), run = run),
+                task_run_dir(first(imgs)._dir);
+                on_log = on_log, on_progress = on_progress, on_process = on_process)
+    if !ok
+        rm(out; force = true, recursive = true)   # what the failed code left: a retry starts clean
+        return nothing
+    end
+    files = sort!([relpath(joinpath(r, f), out) for (r, _, fs) in walkdir(out) for f in fs])
+    write_json_atomic(joinpath(out, KEPT_RUN_RECORD), Dict{String,Any}(
+        "run" => run, "images" => [img.uid for img in imgs], "files" => files, "at" => _run_log_now()))
+    on_log("[INFO] kept analysis $(name) wrote $(length(files)) file(s) to $(relpath(out, proj_dir))")
+    Dict{String,Any}("outDir" => out, "files" => files)
+end
+
+"""
+    kept_analysis_runs(proj_dir) -> Vector{Dict}
+
+Every kept analysis run in a project, by name then run: `{name, run, outDir, finished}` plus, for a
+finished run, its `_run.json` (`images`, `files`, `at`). `finished = false` = no record: the backend
+stopped mid-run, so its tables are partial. Read by `GET /api/notebooks` (`keptAnalyses`), so a later
+session finds what an earlier one kept.
+"""
+function kept_analysis_runs(proj_dir::AbstractString)::Vector{Dict{String,Any}}
+    root = joinpath(proj_dir, KEPT_ANALYSIS_DIR)
+    out = Dict{String,Any}[]
+    isdir(root) || return out
+    for name in sort(readdir(root)), run in (isdir(joinpath(root, name)) ? sort(readdir(joinpath(root, name))) : String[])
+        dir = joinpath(root, name, run)
+        isdir(dir) || continue
+        rec_path = joinpath(dir, KEPT_RUN_RECORD)
+        rec = isfile(rec_path) ? try JSON3.read(read(rec_path, String), Dict{String,Any}) catch; nothing end : nothing
+        row = Dict{String,Any}("name" => name, "run" => run, "outDir" => dir, "finished" => rec !== nothing)
+        rec === nothing || for k in ("images", "files", "at"); haskey(rec, k) && (row[k] = rec[k]); end
+        push!(out, row)
+    end
+    out
+end

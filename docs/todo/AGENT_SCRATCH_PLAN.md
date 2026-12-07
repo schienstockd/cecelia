@@ -1,6 +1,6 @@
 # Agent scratch space: plan
 
-**Status:** planning (2026-12-06) · branch `docs/agent-scratch-plan` (worktree `agent-scratch`). No brief:
+**Status:** building (2026-12-07): P0 done (F1 #2785, F2 #2784, F3 below), thin P1 merged (#2786) and its checkpoint passed (s1–s5, plus #2800), P2's kept analysis in review (#2801); the notebook and module promotions and the claim test are open. No brief:
 from a conversation about what makes Cecelia comfortable for an agent; evidence below is a transcript count.
 
 ## Goal
@@ -29,8 +29,10 @@ claim is not that agents get better answers with Cecelia.
     the module from that copy by hand and reloads modules before `run_task`. The result records this as
     a manual step. The installed code's hash must equal the `sha256` in the run's record, which shows
     the code that ran is the code that travelled. P2 decides whether import restores the module.
+    A kept analysis's name belongs to the project it was promoted from (its `_run.py` header), so
+    promoting the same name from another project is refused instead of rewriting the first one's code.
   - A fresh grader session works on that copy. It is a developer session with Bash, the repo and the
-    autonomous server in no-GUI mode. It gets the final answer and the list of Cecelia tool calls with
+    observer and the autonomous server in no-GUI mode. It gets the final answer and the list of Cecelia tool calls with
     their arguments, taken from the transcript, but not their results and not the agent's reasoning.
     The import keeps the project uid, so the logged arguments work as they are.
   - For each number the answer presents as a result, the grader finds the source and repeats it:
@@ -40,6 +42,9 @@ claim is not that agents get better answers with Cecelia.
     - upstream steps such as the clustering are never rerun; the comparison runs on the recorded runs;
     - a number whose source is `run_scratch` or a file under `scratch/` counts as **not found**: the
       export drops scratch, and scratch is not a kept result.
+  - **Reproduced** means equal to the precision the answer gives it. A number that changes on rerun
+    because its code draws random numbers without a seed is not reproduced; promote_scratch asks for a
+    seed.
 - **What counts as presented as a result** uses the markers the guidance already defines
   (`mcp/cecelia_mcp/guidance.py`, the number-citation rule and *On claims*): a number with a tool
   citation, or one stated as a finding. A number worded as inference is counted but not graded. There
@@ -148,7 +153,7 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
    - Replies go out on a saved duplicate of fd 1; fd 1 itself is redirected for the call, so a print or
      a native library writing to stdout can't corrupt the protocol.
    - The worker starts in its own process group and is stopped with `kill_tree`
-     (`python/cecelia/effectiveness/proc_tree.py`, moved to `cecelia/utils`), never `Popen.kill()`,
+     (`python/cecelia/effectiveness/proc_tree.py`, with `popen_tree` and a new `interrupt` beside it; a move to `cecelia/utils` is left for when a second user needs it), never `Popen.kill()`,
      which would leave processes the agent's code started.
    - No port and no backend plumbing are needed.
    - The plugin starts that server with the Cecelia install's Python and `PYTHONPATH=mcp:python`
@@ -191,7 +196,10 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
    directory and is given to the code as a `SCRATCH` constant, so results outlive the session instead
    of dying in `/tmp`. **Export skips the top-level `scratch/` only**, by a name check at the project
    root in `app/src/project_io.jl`. A `_SKIP_DIR_SUFFIXES` entry won't do: it matches any folder ending
-   in `scratch` at any depth. A bundle carries results, not exploration.
+   in `scratch` at any depth. A bundle carries results, not exploration. **It is swept:** a session
+   folder nothing wrote to for 30 days is deleted when a kernel next starts on the project, logged in
+   `scratch/_swept.jsonl`; a reply that made files says the date, and an answer naming a scratch file
+   gives the user that date. A result meant to last is promoted into `analyses/` (Decision 7).
 5. **Scratch is exploration.** Nothing in Cecelia reads `scratch/`: not plots, boards, the claim check
    or the methods report. The guidance (`mcp/cecelia_mcp/guidance.py`) gains one line: a number you
    report comes from a registered step, a tool, a notebook or a module; scratch is for finding it.
@@ -292,13 +300,16 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
   input changed after review. Fix: carry the stamp without rewriting the input. How is open (Q1).
 - **F2. Oversized read outputs.** `get_image_info` gains `fields` (top-level keys to return);
   `get_cluster_summary` gains `run` (one clustering run). The default output does not change.
+- **F3. `get_populations` on a whole set overflows too** (found at the P1 checkpoint: 2 of 3 sessions
+  parsed it with Bash). It gains `value_names`, `pop_type` and `fields` (per-population keys), cut
+  MCP-side like F2.
 
 ## Phases
 
-- **P0**: F1–F2, each its own PR.
-- **P1**: the workers, `run_scratch` (both languages), the Python project view, the scratch dir, the tripwire, the guidance line,
+- **P0**: F1 and F2 each their own PR; F3 with the scratch sweep.
+- **P1**: Python first, as a thin slice (#2786): the worker, `run_scratch`, the Python project view, the scratch dir, the tripwire, the guidance line,
   and the population reader. The membership route (`gating_api.jl`, `api_gating_membership`) was
-  checked on 2026-12-06 for every type. `flow`, `clust`, `region` and `live` pops return cell labels.
+  checked on 2026-12-06 for every type. `flow`, `clust`, `region` and `live` pops return cell labels. The slice reads `flow`, `clust` and `region` and refuses the rest by name. The Julia worker, the idle timeout and marking changed paths with a running task come after the P1 checkpoint.
   Three catches the Python reader handles:
   - **`trackclust` returns track ids**, not cell labels. The reader maps them to cells, or refuses the
     type by name. It never passes them to `filter_by_label`.
@@ -309,17 +320,27 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
     segmentation's cells.
   - **Checkpoint:** rerun the `d817a2bb` ask ("compare the AF-corrected run `tissues_af` with `tissues`
     on set xxHqjQ") on mjphFQ in 3 sessions, after asking about quota.
-  - **Pass:** at least 2 of the 3 sessions do the comparison through `run_scratch`, in either language,
-    spend at most one call locating the data, and leave their outputs in `scratch/`.
-  - **Otherwise stop after P1 and remove the tool.** That holds whether the sessions went to Bash and
-    `.h5ad` instead or stopped at the read tools: either way, the worker is not what agents reach for.
+  - **Pass:** at least 2 of the 3 sessions do the comparison through `run_scratch` (Python, the only
+    kernel at this point), spend at most one call locating the data, and leave their outputs in
+    `scratch/`. `_calls.jsonl` gives each call's time, to tell "too slow" from "not wanted".
+  - **Otherwise stop after P1 and remove the tool, and don't build the Julia worker.** That holds
+    whether the sessions went to Bash and `.h5ad` instead or stopped at the read tools: either way, the
+    worker is not what agents reach for. Python is what the one agent that left reached for, so a
+    Julia kernel has no better case.
 - **P2**: promotion. Checkpoints:
-  - one P1 comparison promoted to a notebook, where the clean rerun's numbers match scratch and the
+  - **Waits on a Julia worker:** a notebook is Julia (Pluto), and P1's comparisons are Python, so
+    promoting one now means translating it with no Julia kernel to test it in. None of the 9 evidence
+    sessions or s1–s5 wrote Julia, so the Julia worker is built only when a session reaches for it; until
+    then a Python analysis is kept as a kept analysis, and this checkpoint waits:
+    one P1 comparison promoted to a notebook, where the clean rerun's numbers match scratch and the
     user gets the same numbers opening and running it in Pluto;
   - the `d817a2bb` comparison prototyped in Python and promoted to a kept analysis: one `run_task` on
     the set passes GUI mode, its tables match scratch, a second run gets a free run name instead of
-    replacing the first, and the methods report names its code;
-  - one Python prototype promoted to a module, whose `run_task` output matches scratch.
+    replacing the first, and the methods report names its code. **Passed 2026-12-07** (#2801, on a copy
+    of the project on an isolated instance: 8 images in 18 s, the table equal to s5's scratch table);
+  - one Python prototype promoted to a module, whose `run_task` output matches scratch. **Waits on an
+    ask:** no evidence session wanted to write into the project (new columns, a label set); the kept
+    analysis covers the comparisons they did.
   - **The claim test**, as described in *The claim this plan tests*. Ask about quota before running
     it: 3 sessions plus 3 grader sessions.
 
@@ -331,6 +352,8 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
 
 ## Open questions
 
-1. F1: how to pass the caller's model and session to the MCP server without `updatedInput`.
-2. Scratch retention: kept until the user deletes it, or swept after N days?
-3. Idle timeout for the workers (proposed 15 min).
+1. ~~F1: how to pass the caller's model and session without `updatedInput`.~~ A file keyed by
+   `tool_use_id` (#2785).
+2. ~~Scratch retention.~~ Swept after 30 days unused (Decision 4).
+3. Idle timeout for the workers (proposed 15 min). Not needed for the thin P1: its one kernel is the
+   MCP server's child and dies with the session (stdin lifeline). Revisit with resident workers.

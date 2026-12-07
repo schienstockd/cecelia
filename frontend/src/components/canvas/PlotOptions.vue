@@ -69,6 +69,12 @@ const coloursDraft = useFieldDraft(() => props.vis.userColors)
 // a control that changes nothing reads as broken. A section left with no rows is not drawn. The hidden
 // value is kept, not reset: under Global scope it still drives the plots that do use it.
 const can = (c: VisControl) => offers(props.readout, c)
+// the Test menu: one entry per test family, named by its paired form when Paired is on (stats.jl `_paired_test`)
+const testOptions = computed(() => props.vis.statsPaired
+  ? [{ value: 'mannwhitney', label: 'Wilcoxon signed-rank' }, { value: 'ttest', label: 'Paired t-test' },
+     { value: 'kruskal', label: 'Friedman' }, { value: 'anova', label: 'Repeated-measures ANOVA' }]
+  : [{ value: 'mannwhitney', label: 'Mann-Whitney U' }, { value: 'ttest', label: "Welch's t-test" },
+     { value: 'kruskal', label: 'Kruskal-Wallis' }, { value: 'anova', label: 'One-way ANOVA' }])
 const has = (s: OptionSection) => props.sections.includes(s) && SECTION_ROWS[s].some(can)
 </script>
 
@@ -165,14 +171,16 @@ const has = (s: OptionSection) => props.sections.includes(s) && SECTION_ROWS[s].
       <div class="po-body">
         <div class="po-row cc-muted cc-fs-xs" v-tooltip.top="'Between-group test — Mann-Whitney (2 groups) / Kruskal-Wallis (>2) by default'"><span>Compare groups</span>
           <CcToggle aria-label="Compare groups" :model-value="!!vis.statsEnabled" @update:model-value="set({ statsEnabled: $event })" /></div>
-        <label v-if="vis.statsEnabled" class="po-row cc-muted cc-fs-xs" v-tooltip.top="'auto = Mann-Whitney (2) / Kruskal-Wallis (>2)'"><span>Test</span>
+        <!-- Paired: offered where the dots pair (one per image in each population), or to switch it back off -->
+        <div v-if="vis.statsEnabled && (readout.stats.pairable || vis.statsPaired)" class="po-row cc-muted cc-fs-xs"
+             v-tooltip.top="'Test within each dot\'s image or replicate; link them'"><span>Paired</span>
+          <CcToggle aria-label="Paired" :model-value="!!vis.statsPaired" @update:model-value="set({ statsPaired: $event })" /></div>
+        <label v-if="vis.statsEnabled" class="po-row cc-muted cc-fs-xs"
+               v-tooltip.top="vis.statsPaired ? 'auto = signed-rank (2) / Friedman (>2)' : 'auto = Mann-Whitney (2) / Kruskal-Wallis (>2)'"><span>Test</span>
           <select class="po-sel" :value="vis.statsTest ?? 'auto'"
                   @change="set({ statsTest: ($event.target as HTMLSelectElement).value as VisProps['statsTest'] })">
             <option value="auto">auto</option>
-            <option value="mannwhitney">Mann-Whitney U</option>
-            <option value="ttest">Welch's t-test</option>
-            <option value="kruskal">Kruskal-Wallis</option>
-            <option value="anova">One-way ANOVA</option>
+            <option v-for="t in testOptions" :key="t.value" :value="t.value">{{ t.label }}</option>
           </select></label>
         <div v-if="vis.statsEnabled && (vis.statsTest ?? 'auto') === 'auto' && readout.stats.note"
              class="po-note cc-muted cc-fs-2xs"

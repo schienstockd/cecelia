@@ -17,6 +17,7 @@
 
 using HypothesisTests
 using Statistics: mean, median
+using Distributions: Chisq, FDist, ccdf
 
 struct StatsResult
     test::Symbol                       # :ttest, :mannwhitney, :anova, :kruskal
@@ -283,4 +284,159 @@ function _pairwise(vals::Vector{Vector{Float64}}, labels::Vector{String}, test::
     end
     adj = _bonferroni(raw_ps)
     [(ab_list[k][1], ab_list[k][2], adj[k], _significance(adj[k])) for k in eachindex(ab_list)]
+end
+
+# ── Paired (within-unit) comparison ────────────────────────────────────────────────────────────────
+# When every unit (an image, or the design's replicate) carries a value in every compared group — the
+# populations of one image — the unit is a block and the test compares the groups WITHIN it, which an
+# unpaired test can't: it treats the populations of one image as independent samples and loses the
+# image-to-image spread it should cancel. Lord et al. 2020, SuperPlots, J Cell Biol 219(6):e202001064,
+# doi:10.1083/jcb.202001064. The unpaired test names map to their paired forms, so the Test menu keeps
+# one meaning per entry (rank-based or parametric):
+#   2 groups   → Wilcoxon signed-rank (`:signedrank`); paired t-test (`:pairedttest`) for `:ttest`.
+#   >2 groups  → Friedman (`:friedman`); repeated-measures ANOVA (`:rmanova`) for `:anova`.
+# Pairwise post-hoc: signed-rank (rank family) or paired t (parametric), Bonferroni-adjusted.
+function _paired_test(test::Symbol, k::Int)::Symbol
+    test === :auto        && return k == 2 ? :signedrank : :friedman
+    test === :mannwhitney && return :signedrank
+    test === :kruskal     && return :friedman
+    test === :ttest       && return :pairedttest
+    test === :anova       && return :rmanova
+    throw(ArgumentError("unknown test: $(test)"))
+end
+
+_paired_auto_reason(k::Int)::String =
+    k == 2 ? "2 groups, paired → Wilcoxon signed-rank (rank-based)" :
+             "$(k) groups, paired → Friedman (rank-based)"
+
+# average ranks within one vector (ties share the mean of their positions) and the tie sizes
+function _tied_ranks(v::AbstractVector{<:Real})
+    p = sortperm(v); r = similar(v, Float64); ties = Int[]
+    i = 1
+    while i <= length(v)
+        j = i
+        while j < length(v) && v[p[j+1]] == v[p[i]]; j += 1; end
+        r[p[i:j]] .= (i + j) / 2
+        j > i && push!(ties, j - i + 1)
+        i = j + 1
+    end
+    r, ties
+end
+
+"""
+    friedman_test(m) -> (Q, p)
+
+Friedman's rank test for `m` (rows = blocks/units, columns = groups), tie-corrected, p from the
+χ²(k−1) approximation — Friedman, M. (1937), JASA 32(200):675–701, doi:10.1080/01621459.1937.10503522;
+tie correction as R's `friedman.test` (Hollander & Wolfe 1973). Golden values from R in the test suite.
+"""
+function friedman_test(m::AbstractMatrix{<:Real})
+    n, k = size(m)
+    (n >= 2 && k >= 2) || throw(ArgumentError("friedman needs ≥2 units and ≥2 groups (got $n×$k)"))
+    R = zeros(k); tiesum = 0.0
+    for i in 1:n
+        r, ties = _tied_ranks(view(m, i, :))
+        R .+= r
+        tiesum += sum(t^3 - t for t in ties; init = 0)
+    end
+    Q = 12 / (n * k * (k + 1)) * sum(abs2, R) - 3n * (k + 1)
+    C = 1 - tiesum / (n * (k^3 - k))
+    C <= 0 && return (NaN, NaN)            # every unit ties every group: nothing to rank
+    Q /= C
+    (Q, ccdf(Chisq(k - 1), Q))
+end
+
+"""
+    rm_anova(m) -> (F, p)
+
+One-way repeated-measures ANOVA for `m` (rows = units, columns = groups): the unit's own level is
+removed from the error term, F = MS_groups / MS_residual on (k−1, (k−1)(n−1)) df. No sphericity
+correction. Golden values from R `aov(y ~ g + Error(unit/g))` in the test suite.
+"""
+function rm_anova(m::AbstractMatrix{<:Real})
+    n, k = size(m)
+    (n >= 2 && k >= 2) || throw(ArgumentError("rmanova needs ≥2 units and ≥2 groups (got $n×$k)"))
+    g = mean(m)
+    ss_tot  = sum(abs2, m .- g)
+    ss_unit = k * sum(abs2, vec(mean(m; dims = 2)) .- g)
+    ss_grp  = n * sum(abs2, vec(mean(m; dims = 1)) .- g)
+    ss_err  = ss_tot - ss_unit - ss_grp
+    df1, df2 = k - 1, (k - 1) * (n - 1)
+    ss_err <= 0 && return (NaN, NaN)
+    F = (ss_grp / df1) / (ss_err / df2)
+    (F, ccdf(FDist(df1, df2), F))
+end
+
+function _paired_two(test::Symbol, a::Vector{Float64}, b::Vector{Float64})
+    if test === :pairedttest
+        r = OneSampleTTest(a, b)
+        return (_stat_of(r), pvalue(r), "Paired t-test (two-sided)")
+    end
+    d = a .- b
+    all(iszero, d) && return (NaN, 1.0, "Wilcoxon signed-rank (two-sided)")
+    r = SignedRankTest(a, b)
+    (_stat_of(r), pvalue(r), "Wilcoxon signed-rank (two-sided)")
+end
+
+"""
+    run_stats_paired(labels, m; test=:auto) -> StatsResult
+
+The paired counterpart of `run_stats`: `m` holds one row per unit and one column per group (`labels`),
+complete cases only — the caller keeps the units every group holds (`replicate_pairing`'s `shared`).
+`test` is the Test menu's name (`:auto`, `:mannwhitney`, `:ttest`, `:kruskal`, `:anova`), mapped to its
+paired form by `_paired_test`.
+"""
+function run_stats_paired(labels::Vector{String}, m::AbstractMatrix{<:Real}; test::Symbol = :auto)::StatsResult
+    n, k = size(m)
+    k == length(labels) || throw(ArgumentError("$(length(labels)) labels for $k groups"))
+    k < 2 && throw(ArgumentError("run_stats_paired needs ≥2 groups (got $k)"))
+    n < 2 && throw(ArgumentError("run_stats_paired needs ≥2 paired units (got $n)"))
+    auto_reason = test === :auto ? _paired_auto_reason(k) : ""
+    t = _paired_test(test, k)
+    # two groups: the omnibus IS the pair, so the k-group names fall to their 2-group form
+    k == 2 && (t = t in (:pairedttest, :rmanova) ? :pairedttest : :signedrank)
+    cols = [Float64.(m[:, j]) for j in 1:k]
+    stat, p, note = if t in (:signedrank, :pairedttest)
+        k == 2 || throw(ArgumentError("$t requires 2 groups (got $k)"))
+        _paired_two(t, cols[1], cols[2])
+    elseif t === :friedman
+        (friedman_test(m)..., "Friedman")
+    else
+        (rm_anova(m)..., "Repeated-measures ANOVA")
+    end
+    pair_test = t in (:pairedttest, :rmanova) ? :pairedttest : :signedrank
+    pairs = Tuple{String,String,Float64,String}[]
+    if k > 2
+        raw = Float64[]; ab = Tuple{String,String}[]
+        for i in 1:k-1, j in i+1:k
+            push!(raw, _paired_two(pair_test, cols[i], cols[j])[2]); push!(ab, (labels[i], labels[j]))
+        end
+        adj = _bonferroni(raw)
+        pairs = [(ab[q][1], ab[q][2], adj[q], _significance(adj[q])) for q in eachindex(ab)]
+    end
+    StatsResult(t, labels, fill(n, k), mean.(cols), median.(cols), stat, p, _significance(p),
+                note * " — paired by unit", auto_reason, pairs, _cld_letters(labels, pairs))
+end
+
+"""
+    stats_paired_qc_findings(n_units, k, n_all; test) -> Vector{Dict}
+
+PURE. QC for a paired comparison over `n_units` complete units (of `n_all` units in the plot) and `k`
+groups: `stats.partly_paired` when units without every group were left out; `stats.few_replicates` /
+`stats.few_replicates_pairs` when an exact signed-rank (2/2ⁿ, `claim_min_p_paired`) can't reach
+`CLAIM_ALPHA` — for >2 groups the floor times the Bonferroni factor of the brackets.
+"""
+function stats_paired_qc_findings(n_units::Integer, k::Integer, n_all::Integer; test::Symbol = :signedrank)
+    findings = Any[]
+    n_all > n_units && push!(findings, qc_finding("info", "stats.partly_paired"; n = n_units, total = n_all,
+        detail = Dict{String,Any}("units" => n_units, "unitsAll" => n_all)))
+    test in (:signedrank, :friedman) || return findings
+    npairs = k == 2 ? 1 : k * (k - 1) ÷ 2
+    floor = min(1.0, claim_min_p_paired(n_units) * npairs)
+    floor > CLAIM_ALPHA && push!(findings, qc_finding("warn",
+        k == 2 ? "stats.few_replicates" : "stats.few_replicates_pairs";
+        n = n_units, p = round(floor; sigdigits = 3),
+        detail = Dict{String,Any}("units" => n_units, "minP" => floor, "nPairs" => npairs,
+                                  "alpha" => CLAIM_ALPHA, "paired" => true)))
+    findings
 end

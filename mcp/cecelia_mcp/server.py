@@ -250,7 +250,7 @@ def list_images(project_uid: str) -> list:
 
 
 @_tool
-def get_image_info(project_uid: str, image_uid: str) -> dict:
+def get_image_info(project_uid: str, image_uid: str, fields: list[str] | None = None) -> dict:
     """One image's full metadata: channels, dimensions, physical sizes, label props, QC, run log,
     and for a crop `cropSource` {uid, valueName, box} — add box x0/y0/z0/t0 to map its coordinates
     into the source (-1 = axis kept whole). `acquisition` (when the source format has a reader) holds
@@ -265,9 +265,23 @@ def get_image_info(project_uid: str, image_uid: str) -> dict:
     doi, url, licence; `from` "image" or "set"; `confirmed` false = a suggestion import made from a
     repository ID) or null when unknown: cite it for someone else's images, and never guess one when
     it is null. The user's note is not here: get_image_notes reads it
-    (one tool, so a turn that must not see the analyst's notes withholds just that one)."""
+    (one tool, so a turn that must not see the analyst's notes withholds just that one).
+
+    `fields` = the top-level keys to return (e.g. ["channels", "acquisition"]) when the whole record is
+    more than you need; omit it for everything. An unknown key is an error listing the valid ones."""
     img = _strip_discovery_image(_client.get_image_meta(project_uid, image_uid).get("image", {}))
-    return {k: v for k, v in img.items() if k != "note"} if isinstance(img, dict) else img
+    if not isinstance(img, dict):
+        return img
+    info = {k: v for k, v in img.items() if k != "note"}
+    return _only_keys(info, fields, "field") if fields else info
+
+
+def _only_keys(d: dict, keys: list[str], what: str) -> dict:
+    """`d` cut to `keys`; an unknown key is a `ToolError` naming the valid ones, never an empty result."""
+    unknown = [k for k in keys if k not in d]
+    if unknown:
+        raise ToolError(f"unknown {what} {', '.join(map(repr, unknown))}; valid: {', '.join(sorted(d))}")
+    return {k: d[k] for k in keys}
 
 
 @_tool
@@ -839,7 +853,9 @@ def get_methods_report(project_uid: str, set_uid: str = "", run_id: str = "",
 
 
 @_tool
-def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "") -> dict:
+def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "",
+                    value_names: list[str] | None = None, pop_type: str = "",
+                    fields: list[str] | None = None) -> dict:
     """Population DEFINITIONS per image — the detail behind lineage's `gatedPops`. Use this to know what
     a population actually MEANS: its gate geometry, filter rule or combination, and where it sits in the tree. Scope
     with `image_uid` / `set_uid`, or omit both for the whole project.
@@ -869,8 +885,36 @@ def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "") ->
     `truncated: true` means the list was capped (many pops); the definitions are cheap sidecar reads.
 
     Definitions only — membership COUNTS (n cells/tracks per pop) are not here (they need computing gates
-    over the full table); that's the measure summary. Reads current on-disk state."""
-    return _client.get_populations(project_uid, image_uid or None, set_uid or None)
+    over the full table); that's the measure summary. Reads current on-disk state.
+
+    NARROW A SET-WIDE CALL — a whole set's definitions (every image × every pop, polygon vertices
+    included) can be more than reaches you in one result: `value_names` = the segmentations you need
+    (e.g. ["tissues"]), `pop_type` = one type ("clust", "flow", …), `fields` = the per-population keys
+    to keep (e.g. ["parent", "popType", "filter", "stale"]; `path` is always kept). An unknown value
+    name, type or field is an error listing the valid ones. Omitted, the reply is as above."""
+    out = _client.get_populations(project_uid, image_uid or None, set_uid or None)
+    return _narrow_populations(out, value_names, pop_type, fields) if (value_names or pop_type or fields) else out
+
+
+def _narrow_populations(out: dict, value_names, pop_type: str, fields) -> dict:
+    """`out` with each image's `populations` cut to `value_names` / `pop_type`, each pop to `fields`."""
+    pops = [p for im in out.get("images") or [] for p in im.get("populations") or []]
+    for what, asked, have in (("value name", value_names or [], {p.get("valueName") for p in pops}),
+                              ("pop type", [pop_type] if pop_type else [], {p.get("popType") for p in pops}),
+                              ("field", fields or [], {k for p in pops for k in p})):
+        unknown = [a for a in asked if a not in have]
+        if unknown:
+            raise ToolError(f"unknown {what} {', '.join(map(repr, unknown))}; valid: "
+                            f"{', '.join(sorted(map(str, have))) or 'none in this scope'}")
+    keep = None if not fields else ["path", *[f for f in fields if f != "path"]]
+
+    def one(p):
+        return {k: p[k] for k in keep if k in p} if keep else p
+    images = [{**im, "populations": [one(p) for p in im.get("populations") or []
+                                     if (not value_names or p.get("valueName") in value_names)
+                                     and (not pop_type or p.get("popType") == pop_type)]}
+              for im in out.get("images") or []]
+    return {**out, "images": images}
 
 
 # The gating toolset — gate_histogram, gate_plot, gate_cells_view, gate_examples, gate_stats, add_gate,
@@ -935,7 +979,7 @@ def get_behaviour_summary(project_uid: str, image_uid: str = "", set_uid: str = 
 
 
 @_tool
-def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = "") -> dict:
+def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = "", run: str = "") -> dict:
     """CLUSTERING summary per image — for each clustering run, how the cells/tracks landed. Scope with
     `image_uid` / `set_uid`; omit both for the whole project.
 
@@ -975,8 +1019,40 @@ def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = ""
     (add_cluster_pops places them there). `stale` = why it no longer matches its source (the source
     population picks other clusters, its run was re-run or deleted) — say so before reading it.
     Summary-level (sizes + per-cluster means, not raw cluster assignments). Reads current on-disk
-    state."""
-    return _client.get_cluster_summary(project_uid, image_uid or None, set_uid or None)
+    state.
+
+    `run` = ONE run's key (as `featuresByRun` / `profiles` name it, for the same scope) when the whole
+    summary is more than you need: every section then holds only that run, and images it is not on are
+    left out. An unknown key is an error listing the valid ones."""
+    out = _client.get_cluster_summary(project_uid, image_uid or None, set_uid or None)
+    return _one_cluster_run(out, run) if run else out
+
+
+def _one_cluster_run(out: dict, run: str) -> dict:
+    # A per-image entry names its run in `run` only when that is not its bare suffix (the Julia
+    # `_collect_cluster_cols!`), so its key is `run`, else `suffix`.
+    def key(e):
+        return e.get("run") or e.get("suffix")
+    images = out.get("images") or []
+    profiles = out.get("profiles") or []
+    valid = ({key(e) for im in images for e in im.get("clusters") or []}
+             | set(out.get("featuresByRun") or {}) | set(out.get("runs") or {})
+             | {p.get("run") for p in profiles})
+    valid.discard(None)
+    if run not in valid:
+        raise ToolError(f"unknown run {run!r}; valid: {', '.join(sorted(valid)) or '(no clustering runs in scope)'}")
+    kept = []
+    for im in images:
+        entries = [e for e in im.get("clusters") or [] if key(e) == run]
+        if entries:
+            kept.append({**im, "clusters": entries})
+    return {
+        **out,
+        "images": kept,
+        "featuresByRun": {k: v for k, v in (out.get("featuresByRun") or {}).items() if k == run},
+        "profiles": [p for p in profiles if p.get("run") == run],
+        "runs": {k: v for k, v in (out.get("runs") or {}).items() if k == run},
+    }
 
 
 # the per-image analysis slices of /api/analysis/spatial — one MCP tool each
@@ -1837,7 +1913,11 @@ def read_lab_log(project_uid: str) -> str:
 def list_notebooks(project_uid: str) -> dict:
     """List a project's notebooks (name, file, description, current version) plus the shipped examples.
     Use it to find the `file` for get_notebook / set_notebook_description when the user refers to a
-    notebook by name."""
+    notebook by name.
+
+    `keptAnalyses` lists the project's kept analyses (promote_scratch: Python kept as module
+    `analysis.<name>`), one entry per run: `{name, run, outDir, finished, images, files, at}`. Their
+    tables are in `outDir`; `finished: false` = the run never finished and its tables are partial."""
     return _client.list_notebooks(project_uid)
 
 

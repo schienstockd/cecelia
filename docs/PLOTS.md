@@ -796,6 +796,19 @@ per group = distinct `uID`s in the series (1 for a single-image frame). Never a 
 ephemeral and cross-series (`docs/todo/STATS_ANNOTATIONS_PLAN.md` D10), so the QC travels with the
 result, and `plotSummaryText` carries it to Claude.
 
+**Paired — the populations of one image compared within it (`stats.paired`, `vis.statsPaired`).** With the
+image (or the design's replicate) as the unit, every dot carries its unit (`pointUnits`, `_superplot!`),
+and the response says how the units sit across the compared series (`comparisons.pairing`, the design
+grid's `replicate_pairing`). The Stats section offers **Paired** only for `paired` / `partial`. On, the
+test runs within units (`stats.jl` `run_stats_paired`) and the Test menu names its paired forms: Wilcoxon
+signed-rank (2) / Friedman (>2) by default, paired t / repeated-measures ANOVA for the parametric entries;
+brackets are pairwise signed-rank or paired t, Bonferroni. A partial overlap is tested on the units that
+hold every group (`stats.partly_paired`, info); the exact signed-rank floor is 2/2ⁿ (`claim_min_p_paired`),
+so `stats.few_replicates*` fires as for the unpaired test — with 3 images no signed-rank bracket can reach
+p < 0.05. Dots that don't pair (cells as the unit, attribute groups) run unpaired with `stats.not_paired`
+(info). Box and strip draw a line through each unit's dots (`plots/pairedLinks.ts`), in its SuperPlot
+colour when the cells are drawn; not across facets.
+
 ### Segmentation QC plot
 
 The segmentation-integrity plot is a **normal registry plot**, not a bespoke preset (see *Hosting*
