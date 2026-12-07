@@ -3,10 +3,13 @@
 A `.lif` opens with one XML document that describes every image in the file; readlif
 (https://github.com/nimne/readlif) reads it, the same library the series picker uses.
 
-One file holds many images. `series` is the picker's index (`probe_series_run._probe_lif`, stored as
-`meta.ori_series`): the position in readlif's `LifFile.image_list`. The element is found from that
-entry's own path and name, never by counting elements a second way — two counts that disagree (a
-zero-size image, a nested folder) would attach a neighbour's settings.
+One file holds many images. `series` is Bio-Formats' series index (`meta.ori_series`, what the import
+hands `bioformats2raw --series`), and Bio-Formats gives each tile of a tile scan (DimID 10) its own
+series where readlif lists the scan once (Bio-Formats `LIFReader`: `core` holds each image `tileCount`
+times). `bioformats_series` and `image_index` convert between the two; the picker records the first
+form, this module reads the image it belongs to. The element is then found from readlif's entry's own
+path and name, never by counting elements a second way — two counts that disagree (a zero-size image,
+a nested folder) would attach a neighbour's settings.
 
 Two kinds of element, by what `HardwareSetting` holds:
 - camera (widefield): `ATLCameraSettingDefinition` plus one `WideFieldChannelInfo` per configured
@@ -56,10 +59,37 @@ def _int(s):
     return None if v is None else int(v)
 
 
-def image_element(root, image_list, series):
-    """The `Element` of `image_list[series]` (readlif's entries: `path` "Project/", `name` "Sub/Image002"),
+#: `DimensionDescription DimID` of a tile scan's tiles.
+_DIM_TILE = 10
+
+
+def _tiles(entry):
+    """How many Bio-Formats series a readlif entry is: its tile count, 1 when not a tile scan."""
+    return max(1, int(entry.get('dims_n', {}).get(_DIM_TILE, 1) or 1))
+
+
+def bioformats_series(image_list):
+    """Bio-Formats' series index of each readlif entry (its first tile): the number the picker records
+    and `bioformats2raw --series` converts."""
+    out, n = [], 0
+    for entry in image_list:
+        out.append(n)
+        n += _tiles(entry)
+    return out
+
+
+def image_index(image_list, series):
+    """The readlif entry Bio-Formats series `series` belongs to (a tile counts as its scan), or None."""
+    for i, (start, entry) in enumerate(zip(bioformats_series(image_list), image_list)):
+        if start <= series < start + _tiles(entry):
+            return i
+    return None
+
+
+def image_element(root, image_list, index):
+    """The `Element` of `image_list[index]` (readlif's entries: `path` "Project/", `name` "Sub/Image002"),
     or None. Same-named images under one parent are told apart by their order, as readlif lists them."""
-    entry = image_list[series]
+    entry = image_list[index]
     top = entry['path'].split('/')[0]
     segs = entry['name'].split('/')
     nodes = root.findall('./Children/Element') or root.findall('./Element')
@@ -70,7 +100,7 @@ def image_element(root, image_list, series):
     else:   # an image at the top level
         nodes = [n for n in nodes if n.get('Name') == segs[-1]]
     nodes = [n for n in nodes if n.find('Data/Image') is not None]
-    k = sum(1 for e in image_list[:series] if (e['path'], e['name']) == (entry['path'], entry['name']))
+    k = sum(1 for e in image_list[:index] if (e['path'], e['name']) == (entry['path'], entry['name']))
     return nodes[k] if k < len(nodes) else None
 
 
@@ -251,12 +281,14 @@ def _confocal_settings(el, image, hw):
 
 
 def parse_settings(root, image_list, series=0):
-    """Normalised settings dict for image `series` (readlif's `xml_root` + `image_list`), or `{'reason': …}`."""
-    if not 0 <= series < len(image_list):
+    """Normalised settings dict for Bio-Formats series `series` (readlif's `xml_root` + `image_list`), or
+    `{'reason': …}`. A tile of a tile scan reads the scan's settings."""
+    index = image_index(image_list, series)
+    if index is None:
         return {'reason': f'series {series} not in the file ({len(image_list)} images)'}
-    el = image_element(root, image_list, series)
+    el = image_element(root, image_list, index)
     if el is None:
-        return {'reason': f'image {image_list[series]["name"]!r} not found in the header'}
+        return {'reason': f'image {image_list[index]["name"]!r} not found in the header'}
     image = el.find('Data/Image')
     hw = image.find("Attachment[@Name='HardwareSetting']")
     if hw is None:
@@ -295,7 +327,8 @@ def parse_settings(root, image_list, series=0):
 
 
 def acquisition_settings(path, series=0):
-    """Settings for image `series` of a `.lif`, or `{'reason': …}` when none can be read. Never raises."""
+    """Settings for Bio-Formats series `series` of a `.lif`, or `{'reason': …}` when none can be read.
+    Never raises."""
     try:
         from readlif.reader import LifFile   # lazily: only a .lif needs it
         lf = LifFile(path)

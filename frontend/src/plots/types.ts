@@ -161,6 +161,9 @@ export interface PlotSeries {
   pointUnits?: string[]
   cellPoints?: number[]
   cellUnits?: string[]
+  // When each point is an image, a design unit or a replicate (plot_data.jl `_unit_keys!`): the keys of
+  // the units behind the series, sorted — NOT parallel to `points`. Read to count their replicates.
+  unitKeys?: string[]
   // chartType 'edge': the series' distance bands (app/src/plotting/edge_profile.jl)
   edgeBands?: EdgeBand[]
 }

@@ -55,6 +55,7 @@ why not.
 
 | Tool | Looked at | Licence | Question | Verdict | Outcome |
 |---|---|---|---|---|---|
+| [Mycolab](https://mycolab.hypha.run) | 2026-12-05 | MIT app; hosted coordinator | Run and coordinate parked agents from a browser? | reject | Not image analysis: an agent workspace. Done-by-command already = merge on green CI. Measured 9 Nov–3 Dec: 84 conflicts agents fixed alone, 4 needed him, 9 relays; same-batch overlapping PRs built on each other (5 same-topic pairs read), so no area guard or agent messaging |
 | [EVAnalyzer](https://github.com/evanalyzer/evanalyzer) | 2026-12-04 | PolyForm NC | Competitor? Rust desktop app, "complete" | ideas | 2D-only plate/slide tool, no speed comparison exists. Taken: a citation on every task, release provenance, this procedure |
 | Published bio-agent systems | 2026-12-02 | mixed | How others set up their agents | — | No verdict recorded; only the brief: [`AGENT_APPROACHES_AUDIT_PROMPT.md`](../archive/AGENT_APPROACHES_AUDIT_PROMPT.md) |
 | [BIABench](https://github.com/BIABench/BIABench) | 2026-12-01 | BSD-3 | Do agents score higher with Cecelia? | ideas | Too noisy for a leaderboard; used as known-result data: [`QC_CORRECTNESS_PLAN.md`](../todo/QC_CORRECTNESS_PLAN.md), #2649 #2658 #2663 #2667 |

@@ -13,7 +13,8 @@ import { computed, defineAsyncComponent, ref, nextTick, onMounted } from 'vue'
 import { acquisitionRows, acquisitionNotice, microscopeLine } from '../utils/acquisitionSettings'
 import { acquisitionSupportRequestUrl } from '../lib/links'
 import { acquisitionTechnology } from '../utils/acquisitionLightPath'
-import { hasDataPath } from '../utils/acquisitionDataPath'
+import { hasDataPath, dataPathChannels, dataPathNotes } from '../utils/acquisitionDataPath'
+import { kvLines, blocks, dataPathText, channelsText, storesText } from '../utils/imageMetadataText'
 import AcquisitionDataPath from './AcquisitionDataPath.vue'
 import InlineNote from './InlineNote.vue'
 import AcquisitionLightPath from './AcquisitionLightPath.vue'
@@ -176,6 +177,32 @@ const cropLine = computed(() => {
 const { isCopied, copy: copyValue } = useCopyFlash()
 const copy = (key: string, value: string) => copyValue(value, key)
 
+// Per-section "copy as text": the same rows each section renders, as "Key: value" lines
+// (utils/imageMetadataText.ts) — selecting the dialog itself gives one cell per line, no separators.
+// Tissue size is fetched inside TissueExtent, so its rows are read off the component.
+const tissueRef = ref<InstanceType<typeof TissueExtent> | null>(null)
+const kvs = (entries: [string, string][]) => kvLines(entries.map(([k, v]) => ({ k, v })))
+const sectionText: Record<string, () => string> = {
+  identity: () => kvs([['UID', img.value.uid], ['Status', img.value.status ?? '—']]),
+  dimensions: () => blocks(
+    kvs([['Channels (C)', num(img.value.sizeC)], ['Z-slices (Z)', num(img.value.sizeZ)], ['Frames (T)', num(img.value.sizeT)],
+      ['Pixel size X', physical.value.x], ['Pixel size Y', physical.value.y], ['Voxel depth Z', physical.value.z],
+      ['Frame interval', timeStr.value]]),
+    { title: 'Tissue size', body: kvLines(tissueRef.value?.rows ?? []) }),
+  acquisition: () => kvLines(acquisition.value),
+  data: () => dataPathText(dataPathNotes(img.value), dataPathChannels(img.value)),
+  channels: () => channelsText(channels.value),
+  stored: () => storesText(img.value.activeValueName || '—', [
+    ...versions.value.map(([vn, fn]) => ({ name: vn, format: storeFormatTitle(stores.value.versions[vn]),
+      size: size(stores.value.versions[vn]), files: fn, facts: storeFormatFacts(stores.value.versions[vn]) })),
+    ...labels.value.map(([vn, fns]) => ({ name: `labels · ${vn}`, size: size(stores.value.labels[vn]), files: fns.join(', ') })),
+  ]),
+  attributes: () => kvs(attrs.value),
+  other: () => kvs(extra.value.map(([k, v]) => [k, String(v)])),
+  note: () => img.value.note ?? '',
+}
+const copySection = (id: string) => copyValue(sectionText[id](), 's:' + id)
+
 // Which stored versions have their Pyramid section expanded. Default collapsed — a project with N
 // stored versions (default + drift-corrected + AF-corrected + …) would otherwise show N per-level
 // tables the moment the modal opens, and only one is usually of interest. Local ref, not persisted:
@@ -307,7 +334,13 @@ async function setDefaultVn(vn: string) {
       </section>
 
       <section class="md-section">
-        <h4 class="md-h cc-eyebrow">Identity</h4>
+        <div class="md-h-row cc-row">
+          <h4 class="md-h cc-eyebrow">Identity</h4>
+          <button class="md-copy cc-btn cc-btn-bare cc-btn-icon" @click="copySection('identity')"
+            v-tooltip.left="isCopied('s:identity') ? 'Copied!' : 'Copy as text'">
+            <i :class="isCopied('s:identity') ? 'pi pi-check' : 'pi pi-copy'" />
+          </button>
+        </div>
         <div class="md-grid">
           <span class="md-k">UID</span><span class="md-v md-mono">{{ img.uid }}</span>
           <span class="md-k">Status</span><span class="md-v">{{ img.status }}</span>
@@ -315,6 +348,12 @@ async function setDefaultVn(vn: string) {
       </section>
 
       <CollapsibleSection label="Dimensions & calibration" tip="Size and calibration" accordion="cc.imageMeta.section" section="dimensions" default-open max-height="none">
+        <template #actions>
+          <button class="md-copy cc-btn cc-btn-bare cc-btn-icon" @click="copySection('dimensions')"
+            v-tooltip.left="isCopied('s:dimensions') ? 'Copied!' : 'Copy as text'">
+            <i :class="isCopied('s:dimensions') ? 'pi pi-check' : 'pi pi-copy'" />
+          </button>
+        </template>
         <div class="md-section md-cs">
         <div class="md-grid">
           <span class="md-k">Channels (C)</span><span class="md-v">{{ num(img.sizeC) }}</span>
@@ -326,7 +365,7 @@ async function setDefaultVn(vn: string) {
           <span class="md-k">Frame interval</span><span class="md-v">{{ timeStr }}</span>
         </div>
         <h4 class="md-h md-sub cc-eyebrow">Tissue size</h4>
-        <TissueExtent :image="img" />
+        <TissueExtent ref="tissueRef" :image="img" />
         </div>
       </CollapsibleSection>
 
@@ -334,6 +373,12 @@ async function setDefaultVn(vn: string) {
            values Bio-Formats drops. Always shown: without settings (or without a diagram) it says why,
            so users of an untested microscope learn it exists and can ask for it. -->
       <CollapsibleSection label="Acquisition" tip="Microscope settings from the source file" accordion="cc.imageMeta.section" section="acquisition" max-height="none">
+        <template #actions>
+          <button class="md-copy cc-btn cc-btn-bare cc-btn-icon" @click="copySection('acquisition')"
+            v-tooltip.left="isCopied('s:acquisition') ? 'Copied!' : 'Copy as text'">
+            <i :class="isCopied('s:acquisition') ? 'pi pi-check' : 'pi pi-copy'" />
+          </button>
+        </template>
         <div class="md-section md-cs">
         <div v-if="scope || cardAvailable" class="md-scope cc-row cc-fs-sm">
           <span v-if="scope"><span class="cc-muted">Microscope</span> {{ scope }}</span>
@@ -361,12 +406,24 @@ async function setDefaultVn(vn: string) {
       </CollapsibleSection>
 
       <CollapsibleSection v-if="dataPath" label="Acquired data" tip="What landed in the file, per channel" accordion="cc.imageMeta.section" section="data" max-height="none">
+        <template #actions>
+          <button class="md-copy cc-btn cc-btn-bare cc-btn-icon" @click="copySection('data')"
+            v-tooltip.left="isCopied('s:data') ? 'Copied!' : 'Copy as text'">
+            <i :class="isCopied('s:data') ? 'pi pi-check' : 'pi pi-copy'" />
+          </button>
+        </template>
         <div class="md-section md-cs">
           <AcquisitionDataPath :image="img" />
         </div>
       </CollapsibleSection>
 
       <CollapsibleSection v-if="channels.length" label="Channels" tip="Channel names" accordion="cc.imageMeta.section" section="channels" max-height="none">
+        <template #actions>
+          <button class="md-copy cc-btn cc-btn-bare cc-btn-icon" @click="copySection('channels')"
+            v-tooltip.left="isCopied('s:channels') ? 'Copied!' : 'Copy as text'">
+            <i :class="isCopied('s:channels') ? 'pi pi-check' : 'pi pi-copy'" />
+          </button>
+        </template>
         <div class="md-section md-cs">
         <ol class="md-chips cc-row cc-row-tight">
           <li v-for="(c, i) in channels" :key="i" class="md-chip">{{ c }}</li>
@@ -375,6 +432,12 @@ async function setDefaultVn(vn: string) {
       </CollapsibleSection>
 
       <CollapsibleSection label="Stored files" tip="Versions, segmentations and their sizes" accordion="cc.imageMeta.section" section="stored" max-height="none">
+        <template #actions>
+          <button class="md-copy cc-btn cc-btn-bare cc-btn-icon" @click="copySection('stored')"
+            v-tooltip.left="isCopied('s:stored') ? 'Copied!' : 'Copy as text'">
+            <i :class="isCopied('s:stored') ? 'pi pi-check' : 'pi pi-copy'" />
+          </button>
+        </template>
         <div class="md-section md-cs">
         <div class="md-grid">
           <span class="md-k">Active version</span><span class="md-v">{{ img.activeValueName || '—' }}</span>
@@ -515,6 +578,12 @@ async function setDefaultVn(vn: string) {
       </CollapsibleSection>
 
       <CollapsibleSection v-if="attrs.length" label="Attributes" tip="Image attributes" accordion="cc.imageMeta.section" section="attributes" max-height="none">
+        <template #actions>
+          <button class="md-copy cc-btn cc-btn-bare cc-btn-icon" @click="copySection('attributes')"
+            v-tooltip.left="isCopied('s:attributes') ? 'Copied!' : 'Copy as text'">
+            <i :class="isCopied('s:attributes') ? 'pi pi-check' : 'pi pi-copy'" />
+          </button>
+        </template>
         <div class="md-section md-cs">
         <div class="md-grid">
           <template v-for="[k, v] in attrs" :key="'a-' + k">
@@ -525,6 +594,12 @@ async function setDefaultVn(vn: string) {
       </CollapsibleSection>
 
       <CollapsibleSection v-if="extra.length" label="Other metadata" tip="Other recorded metadata" accordion="cc.imageMeta.section" section="other" max-height="none">
+        <template #actions>
+          <button class="md-copy cc-btn cc-btn-bare cc-btn-icon" @click="copySection('other')"
+            v-tooltip.left="isCopied('s:other') ? 'Copied!' : 'Copy as text'">
+            <i :class="isCopied('s:other') ? 'pi pi-check' : 'pi pi-copy'" />
+          </button>
+        </template>
         <div class="md-section md-cs">
         <div class="md-grid">
           <template v-for="[k, v] in extra" :key="'e-' + k">
@@ -535,6 +610,12 @@ async function setDefaultVn(vn: string) {
       </CollapsibleSection>
 
       <CollapsibleSection v-if="img.note" label="Note" tip="Note on this image" accordion="cc.imageMeta.section" section="note" max-height="none">
+        <template #actions>
+          <button class="md-copy cc-btn cc-btn-bare cc-btn-icon" @click="copySection('note')"
+            v-tooltip.left="isCopied('s:note') ? 'Copied!' : 'Copy as text'">
+            <i :class="isCopied('s:note') ? 'pi pi-check' : 'pi pi-copy'" />
+          </button>
+        </template>
         <div class="md-section md-cs">
         <p class="md-note-text">{{ img.note }}</p>
         </div>
@@ -550,6 +631,7 @@ async function setDefaultVn(vn: string) {
 
 .md-section { display: flex; flex-direction: column; gap: 0.4rem; }
 .md-h { margin: 0; }
+.md-h-row { justify-content: space-between; }
 .md-head { justify-content: space-between; flex-wrap: nowrap; }
 .md-cs { padding: 0.2rem 0 0.4rem; }
 .md-scope, .md-acq-note { margin: 0; }

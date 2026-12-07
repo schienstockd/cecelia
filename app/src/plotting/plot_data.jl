@@ -695,6 +695,17 @@ function _superplot!(series, groups, cell_groups, m::AbstractString, max_points:
     series
 end
 
+# The units behind each series when each point is an image, a design unit or a replicate: their keys
+# (the frame's `uID` after `_replicate_frame`), sorted, NOT parallel to `points`. The panel maps them to
+# the design's replicate to say when the test counts more points than replicates ("9 locations from
+# 3 mice" — `unitsBelowReplicate`, frontend utils/experimentDesign.ts).
+function _unit_keys!(series, groups)
+    for (s, g) in zip(series, groups)
+        :uID in propertynames(g.sub) && (s["unitKeys"] = sort!(unique(String[string(u) for u in g.sub.uID])))
+    end
+    series
+end
+
 # Shared aggregation core over an already-built pop_df frame. `by_image` → one series per source
 # image (cross-image comparison); else images (if any) are pooled. Used by both the single-image
 # and the multi-image `plot_summary_data` methods so the chart logic lives in one place.
@@ -816,7 +827,9 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
     # Pooled series (`collapse_series`) never carry the attribute — they are the groupBy levels alone.
     stats_fn = (attr_map !== nothing && !collapse_series) ? _stats_within_pops : _stats_from_series
     cells_df = nothing    # set when the replicate is the unit: the cells under each replicate mean
-    unit_dots = false     # each dot is one unit (image / replicate): the dots carry their unit (`pointUnits`)
+    # each point is an image or a design unit/replicate: series carry `unitKeys`, and each dot its unit
+    # (`pointUnits`, `_superplot!`) — what a paired test pairs and the plot links
+    unit_points = false
     # matrix/heatmap pools the whole frame into one grid — handled before the per-series charts below.
     if chart_type == "matrix"
         matrix_mode === nothing && error("plot_summary_data: matrix needs a `matrix_mode` (profile | crosstab)")
@@ -876,7 +889,6 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         unit_map === nothing || ((df, attr_map) = _replicate_frame(df, unit_map, attr_map))
         # the cells under each replicate, before the collapse — the SuperPlot layer (`_superplot!`)
         unit_map === nothing || (cells_df = df)
-        unit_dots = true
         # IMAGE is the statistical unit: collapse each image to its per-series MEAN/MEDIAN, then plot
         # those per-image summaries (each dot = one image). Pool images into ONE series (by_image=false)
         # unless grouping by an image attribute — then keep one series per attribute value, points = its
@@ -884,6 +896,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         df = _image_agg_frame(df, String(measure);
                               group_col = (group_by === nothing ? nothing : String(group_by)), agg = image_agg)
         by_image = attr_map !== nothing
+        unit_points = true
     end
     # `group` is the optional categorical sub-axis level (e.g. an HMM state) — "" when not grouping.
     base(g) = Dict{String,Any}("pop" => g.sid, "value_name" => g.vn, "uID" => g.uid, "group" => g.grp)
@@ -996,7 +1009,8 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
             base_rec = merge(base(g), Dict("points" => pts, "pointIds" => pids))
             has_uid_here ? merge(base_rec, Dict("pointUids" => puids)) : base_rec
         end
-        unit_dots && _superplot!(series, groups, cells_df === nothing ? [] : sgroups(cells_df), m, max_points)
+        unit_points && _superplot!(series, groups, cells_df === nothing ? [] : sgroups(cells_df), m, max_points)
+        unit_points && _unit_keys!(series, groups)
         result = withgb(Dict{String,Any}("chartType" => "points", "measure" => m, "measureType" => mtype,
                                 "granularity" => String(granularity), "series" => series))
         any_ids && (result["pointIdKind"] = granularity == :track ? "track" : "cell")
@@ -1056,6 +1070,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
                   Dict("value" => isempty(vals) ? NaN : mean(vals),
                        "sd" => sd, "sem" => sem, "ci95" => n < 2 ? NaN : 1.96 * sem, "n" => n))
         end
+        unit_points && _unit_keys!(series, groups)
         result = withgb(Dict{String,Any}("chartType" => "bar", "measure" => m, "measureType" => mtype,
                                 "granularity" => String(granularity), "series" => series))
         stats_enabled && (cmp = stats_fn(groups, m, stats_test; paired = stats_paired)) !== nothing && (result["comparisons"] = cmp)
@@ -1150,8 +1165,9 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
             end
             has_uid_here ? merge(base_rec, Dict("pointUids" => puids)) : base_rec
         end
-        (unit_dots && raw_points) &&
+        (unit_points && raw_points) &&
             _superplot!(series, groups, cells_df === nothing ? [] : sgroups(cells_df), m, max_points)
+        unit_points && _unit_keys!(series, groups)
         result = withgb(Dict{String,Any}("chartType" => "boxplot", "measure" => m, "measureType" => mtype,
                                 "granularity" => String(granularity), "series" => series))
         any_ids && (result["pointIdKind"] = granularity == :track ? "track" : "cell")

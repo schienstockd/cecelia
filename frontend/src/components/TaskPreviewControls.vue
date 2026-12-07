@@ -99,6 +99,6 @@ const label = computed(() => {
 /* stretch, not a hardcoded height — Run's padding stays the single source of the row's height */
 .tp-btn { align-self: stretch; height: auto; min-width: 2.4rem; }
 /* full basis → wraps onto its own line under Run, so a long warning never narrows the Run button */
-.tp-status { flex: 1 0 100%; }
+.tp-status { flex: 1 0 100%; order: 1; }   /* order: last, after any peer the parent adds */
 .preview-warn { color: var(--cc-sev-warn); display: inline-flex; align-items: center; gap: 0.2rem; }
 </style>

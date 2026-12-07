@@ -131,3 +131,18 @@ end
     @test !haskey(Cecelia.stamp_backend_advisories!(other, "cleanupImages.driftCorrect")["params"][1],
                   "backendAdvisory")
 end
+
+# A validator whose verdict reads a sibling param must name it in `reload_on`: the form re-asks only when
+# the param, the images or a `reload_on` sibling changes, so an unnamed sibling leaves a stale verdict.
+# The denoise model's window depends on the `channels` pick and was registered without it.
+@testset "a validator that reads siblings declares reload_on" begin
+    @test Cecelia.PARAM_VALIDATOR_RELOAD_ON[("cleanupImages.denoise", "model")] == ["channels"]
+    for (key, f) in Cecelia.PARAM_VALIDATORS, m in methods(f)
+        names = Base.method_argnames(m)          # [#self#, value, images, siblings, …]
+        length(names) >= 4 || continue
+        nm = string(names[4])                    # `_` comes back as `#unused#`
+        reads_siblings = !startswith(nm, "_") && !startswith(nm, "#")
+        reads_siblings || continue
+        @test (key, haskey(Cecelia.PARAM_VALIDATOR_RELOAD_ON, key)) == (key, true)
+    end
+end

@@ -1105,7 +1105,7 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     _dirtyKeys.clear()
     await patchProfileSettings(snapshot)
-  }, { wait: _PROFILE_PATCH_WAIT_MS })
+  }, { wait: _PROFILE_PATCH_WAIT_MS, onCancel: () => _dirtyKeys.clear() })
 
   for (const key of PROFILE_KEYS) {
     const refX = _profileRefs[key]

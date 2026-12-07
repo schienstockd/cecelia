@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  applyRules, assignRole, attrRole, designAttrRows, designSketch, setAttrRole, baseName, dateLabel, designChange, designCompareApply, designExpectPhrase, designMark, questionChanged, withQuestion, designPlotTip, designReplicateAttrs, followsDesign, replicateNoun, roleOf, designDraft, designReservations, designSummary, emptyDesign, gridPivot, runOf, sameNameGroups, suggestDesign,
+  applyRules, assignRole, attrRole, designAttrRows, designSketch, setAttrRole, baseName, dateLabel, designChange, designCompareApply, designExpectPhrase, designMark, questionChanged, withQuestion, designPlotTip, designReplicateAttrs, designUnitAttrs, dotLevels, resolveDots, uidReplicates, unitsBelowReplicate, followsDesign, replicateNoun, roleOf, designDraft, designReservations, designSummary, emptyDesign, gridPivot, runOf, sameNameGroups, suggestDesign,
   type DesignGrid, type DesignImage,
 } from './experimentDesign'
 
@@ -257,6 +257,49 @@ describe('plots follow the design', () => {
     expect(designReplicateAttrs({ ...d, parents: [] })).toEqual([])
     expect(replicateNoun(['Date', 'Mouse'])).toEqual({ one: 'mouse', many: 'mice' })
     expect(designPlotTip(d)).toBe('From the design: Panel, n = mice')
+  })
+
+  it('names the unit inside the replicate: parents, then the unit', () => {
+    expect(designUnitAttrs({ ...d, unit: ['Location'] })).toEqual(['Date', 'Mouse', 'Location'])
+    expect(designUnitAttrs(d)).toEqual([])                                                 // no unit: the image is it
+    expect(designUnitAttrs({ ...d, unit: ['Location'], mode: 'exploratory' })).toEqual([])
+  })
+
+  it('offers each level a point can be, the design\'s last', () => {
+    const cell = { one: 'cell', many: 'cells' }
+    expect(dotLevels([], [], cell).map(l => l.value)).toEqual(['individual', 'image'])
+    // the select shows a design level by its attribute name as written; prose keeps the noun
+    expect(dotLevels(['Date', 'Mouse'], ['Date', 'Mouse', 'Location'], cell).map(l => `${l.value}:${l.label}:${l.many}`))
+      .toEqual(['individual:cells:cells', 'image:images:images', 'unit:Location:locations', 'replicate:Mouse:mice'])
+  })
+
+  it('reads a stored level against what the design still names', () => {
+    const full = dotLevels(['Mouse'], ['Mouse', 'Location'], { one: 'cell', many: 'cells' })
+    const noUnit = dotLevels(['Mouse'], [], { one: 'cell', many: 'cells' })
+    const none = dotLevels([], [], { one: 'cell', many: 'cells' })
+    expect(resolveDots('', full, 'replicate')).toBe('replicate')
+    expect(resolveDots(undefined, full, 'image')).toBe('image')
+    expect(resolveDots('unit', full, 'replicate')).toBe('unit')
+    expect(resolveDots('unit', noUnit, 'replicate')).toBe('replicate')                   // the unit was dropped: its mice
+    expect(resolveDots('unit', none, 'individual')).toBe('image')                         // no design at all: each image
+    expect(resolveDots('replicate', none, 'individual')).toBe('image')
+  })
+
+  it('counts the replicates behind each image or location', () => {
+    const grid = { cells: [
+      { group: ['WT'], parent: ['D1', 'M1'], units: [{ unit: ['L1'], images: ['a', 'b'] }, { unit: ['L2'], images: ['c'] }] },
+      { group: ['WT'], parent: ['D1', 'M2'], units: [{ unit: ['L1'], images: ['d'] }] },
+    ] } as unknown as Parameters<typeof uidReplicates>[0]
+    const rep = uidReplicates(grid)
+    expect(rep).toEqual({ a: 'D1 × M1', b: 'D1 × M1', c: 'D1 × M1', d: 'D1 × M2' })
+    // each image: 4 images from 2 mice
+    expect(unitsBelowReplicate([{ unitKeys: ['a', 'b', 'c', 'd'] }], rep, 2)).toEqual({ n: 4, reps: 2 })
+    // each location (the server's keys: parents, unit, then the group): 3 locations from 2 mice
+    expect(unitsBelowReplicate([{ unitKeys: ['D1 × M1 × L1 | WT', 'D1 × M1 × L2 | WT', 'D1 × M2 × L1 | WT'] }], rep, 2))
+      .toEqual({ n: 3, reps: 2 })
+    // one point per mouse: nothing below
+    expect(unitsBelowReplicate([{ unitKeys: ['D1 × M1 | WT', 'D1 × M2 | WT'] }], rep, 2)).toBeNull()
+    expect(unitsBelowReplicate([{ unitKeys: ['a', 'b'] }], rep, 0)).toBeNull()             // no replicate named
   })
 
   it('shows the bullseye whenever the design applies, amber when the row differs', () => {

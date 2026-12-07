@@ -12,7 +12,7 @@ import type { ParamDef, ParamValues } from './types'
 import { useProjectStore, type CciaImage } from '../stores/project'
 import { SEVERITY } from '../lib/severity'
 import { paramAdvisor, type ParamAdvisor, type ParamAdvisory, type AdvisorContext,
-         type AdvisorParam } from './paramAdvisors'
+         type AdvisorParam, advisoryReloadKey } from './paramAdvisors'
 import { debouncedLatest } from '../utils/debouncedLatest'
 import { requestEnvInstall, onSystemEnvsChanged } from '../utils/systemEnvs'
 import { useLogStore } from '../stores/log'
@@ -22,7 +22,7 @@ import { selectedOptionHelp, selectedOptionValue } from '../utils/optionHelp'
 import { spanAnchorRate, withDurationLabels } from '../utils/frameDuration'
 import { autoValueName, valueNameOptions, paramApplies,
          resolveParamTip,
-         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels, scaledParamDefault } from './paramValues'
+         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, valueNameAutoPickSources, versionsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels, scaledParamDefault } from './paramValues'
 import { useViewerStore } from '../stores/viewer'
 import { useSettingsStore } from '../stores/settings'
 import { openViewerWindow } from '../utils/viewerWindow'
@@ -31,7 +31,7 @@ import { profileStorage } from '../utils/profileStorage'
 import { groupPopulations, singlePopType, filterGroupRuns, type PopGroupDef, type RawGroup } from '../utils/popGroups'
 import { usePopRunFilter } from '../utils/popRuns'
 import { singlePopOptions, prospectivePopGroups, type ProspectivePop } from '../utils/chainProspective'
-import { measureGroups, isTrackPopType } from '../utils/measureGroups'
+import { measureGroups, isTrackPopType, isDefaultObsMeasure } from '../utils/measureGroups'
 import { cellMeasureLabel, rawNameTip } from '../utils/cellMeasureLabel'
 import { popFractionGroup } from '../utils/trackAxis'
 import { channelLabel, channelColumnName, migrateColumnSelection } from '../utils/channelNames'
@@ -198,7 +198,7 @@ const availableValueNames = computed(() => valueNameOptions(
 // image versions, the first option otherwise; a chosen name is kept while valid or while nothing is
 // offered). Keyed on the image uids and the option list, not the `images` array: the chain editor
 // rebuilds that array on every param write, so watching it by reference re-fired after each emit.
-watch(() => [(props.context?.images ?? []).map(i => i.uid).join(','), availableValueNames.value.join('\u0000')],
+watch(valueNameAutoPickSources(() => props.context, () => availableValueNames.value, () => props.modelValue),
   () => {
     if (props.param.type !== 'valueNameSelection') return
     const images = props.context?.images
@@ -229,12 +229,9 @@ async function reloadVersions() {
     availableVersions.value = r.versions
   } catch { availableVersions.value = [] }   // no versions endpoint → strip hides silently
 }
-// Re-fetch when the value_name selection, the image set, or the project changes. `val` covers the
-// value_name; `images.map(uid)` (rather than `images` itself) so a viewer-order flip that keeps the
-// same uid set doesn't refire; `projectUid` for the rare project swap.
-watch(() => [val.value, (props.context?.images ?? []).map(i => i.uid).join(','),
-             props.context?.projectUid],
-      () => { reloadVersions() }, { immediate: true })
+// Re-fetch when the value_name selection, the image set, or the project changes — and on nothing else:
+// separate sources (`versionsReloadSources`), so an unrelated param write doesn't refetch.
+watch(versionsReloadSources(() => props.context, () => val.value), () => { reloadVersions() }, { immediate: true })
 const versionChips = computed(() => versionChipOptions(availableVersions.value))
 // Read current pin off the sibling `version` key (well-known, matches P3). A missing/absent value
 // ⇒ `_latest` chip highlighted; a `vN` string ⇒ that chip. The chip's INTERNAL value uses the
@@ -445,11 +442,11 @@ function resolveColValueName(): string {
 // labelPropsColsSelection: multi-select of per-cell measure columns for the chosen image +
 // segmentation. Source: /api/gating/channels. Grouped by family via the shared `measureGroups`
 // (utils/measureGroups.ts — also the gate axis pickers and the population manager): whole-track
-// motility, then Morphology and Channels (the intensities, by CHANNEL NAME), then Behaviour (obs
-// `live.*`). The one "Object measures" heading used to hold the shape descriptors AND the markers.
-// `trimPrefix` collapses to one flat group filtered to that prefix with the label trimmed (the
-// transitions HMM-state picker shows just the suffix). `allObs` offers every obs measure (spatial
-// readouts like `flow.cell.contains_n#…` too), not just `live.*` — for a task that ranks by any measure.
+// motility, then Morphology and Channels (the intensities, by CHANNEL NAME), then the obs measures:
+// behaviour and contacts & distances (`isDefaultObsMeasure`). The one "Object measures" heading used to
+// hold the shape descriptors AND the markers. `trimPrefix` collapses to one flat group filtered to that
+// prefix with the label trimmed (the transitions HMM-state picker shows just the suffix). `allObs`
+// offers every obs measure (clusters, regions… too) — for a task that ranks by any measure.
 const COL_DENYLIST = new Set(['label', 'track_id', 'track_parent', 'track_root', 'track_state',
   'track_generation', 'cell_id', 'pop', 'value_name'])
 const colGroups = ref<{ title: string; opts: { label: string; value: string; tip?: string }[] }[]>([])
@@ -498,15 +495,15 @@ async function loadCols() {
     // cells and Cluster tracks read consistently: the only difference is that Cluster tracks
     // additionally has a "Track measures" (whole-track motility) group.
     //  • track: motility in `columns`, the per-track-aggregatable cell vars in `cellMeasures`
-    //  • flow:  the cell vars are `columns`; behaviour is the cell obs `live.*`
+    //  • flow:  the cell vars are `columns`; behaviour + contacts/distances are the cell obs
     const track = isTrackPopType(popType)
     const groups = measureGroups(track
       ? { trackColumns: vars, columns: (d.cellMeasures ?? []).filter(c => !COL_DENYLIST.has(c)),
           channels: d.channels,
           obsColumns: (d.cellObsMeasures ?? []).filter(c => !COL_DENYLIST.has(c)
-            && (props.param.allObs || c.startsWith('live.'))) }
+            && (props.param.allObs || isDefaultObsMeasure(c))) }
       : { columns: vars, channels: d.channels,
-          obsColumns: obs.filter(c => props.param.allObs || c.startsWith('live.')) })
+          obsColumns: obs.filter(c => props.param.allObs || isDefaultObsMeasure(c)) })
     // the stored value of an intensity column is its CHANNEL NAME (each image resolves it to its own
     // column — docs/todo/CHANNEL_NAMES_PLAN.md); a selection saved as raw columns migrates on load
     const shadow = [...vars, ...obs, ...(d.cellMeasures ?? []), ...(d.cellObsMeasures ?? [])]
@@ -586,8 +583,12 @@ function loadAdvisory() {
 // estimate changes as the slider moves), and `reloadOn` only covers the context. The fetch itself is
 // the expensive part, so advisors whose fetch does not depend on the value should cache — today both
 // are cheap enough (one metadata read) that correctness wins over a caching layer nobody needs yet.
-watch(() => [props.param.key, val.value, advisor.value?.reloadOn?.(advisoryCtx.value, props.param)],
-  () => { loadAdvisory() }, { immediate: true, deep: true })
+// One string key (`advisoryReloadKey`), not a fresh array under `deep`: a deep watch fires whenever its
+// getter re-runs, and `advisoryCtx` is rebuilt on every param write — which cleared the advisory and
+// re-asked the advisor on each keystroke in an unrelated field.
+watch(() => advisoryReloadKey(props.param.key, val.value, advisor.value?.reloadOn?.(advisoryCtx.value, props.param),
+                              advisoryCtx.value),
+  () => { loadAdvisory() }, { immediate: true })
 onUnmounted(() => advisoryRun.cancel())
 
 // Advisory trailing action — today the one kind is `install-env`, which shells `pixi install -e

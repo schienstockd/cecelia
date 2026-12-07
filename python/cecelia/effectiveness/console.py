@@ -191,6 +191,9 @@ _MECHANISM_STYLE: dict[str, tuple[str, str]] = {
     "convention_check": ("conv", _MAGENTA),
     "result_review": ("rslt", _BLUISH_GREEN),
     "plan_review": ("plnr", _ORANGE),
+    # Mechanical (test_value.py), but its `untested` findings get tagged like a reviewer's, so it
+    # sits with them. Grey: every distinct swatch is taken.
+    "test_value": ("test", _GREY),
     # Grey, not sky blue: sky blue is the console's "good" (`_GOOD`), and a label in it read as a pass.
     "inventory_coverage": ("invt", _GREY),
     "maintainability_lint": ("mlnt", _GREY),
@@ -505,8 +508,33 @@ _ADVISORY = {m for ms in ADVISORY_MARKERS.values() for m in ms}
 _TAGGABLE = {m for ms in TAGGABLE_ADVISORY.values() for m in ms}
 
 
-def _tally_row(tally: _Tally, mech: str, *, use_colour: bool) -> str:
-    """Render one mechanism's tally as a compact single line, colour-coded."""
+def _tally_lines(tally: _Tally, mech: str, width: int, *, use_colour: bool) -> list[str]:
+    """One mechanism's tally, colour-coded, fitted to `width`: a row that would run off-screen
+    continues on the next line, under the counts, instead of losing its tail to `…`."""
+    tag, parts = _tally_parts(tally, mech, use_colour=use_colour)
+    return _pack(f"  {tag}  ", parts, width, use_colour=use_colour)
+
+
+def _pack(head: str, parts: _t.Sequence[str], width: int, *, use_colour: bool) -> list[str]:
+    """Join `parts` with ` · ` after `head`, breaking between parts onto lines indented to
+    `head`'s width; a single part wider than a line is clipped."""
+    indent = " " * len(_ANSI_RE.sub("", head))
+    sep = _col(_DIM, " · ", use_colour=use_colour)
+    lines: list[str] = []
+    cur, cur_w = head, len(indent)
+    for i, part in enumerate(parts):
+        w = len(_ANSI_RE.sub("", part))
+        if i and cur_w + 3 + w > width:
+            lines.append(cur)
+            cur, cur_w = indent + part, len(indent) + w
+        else:
+            cur, cur_w = (cur + sep + part, cur_w + 3 + w) if i else (cur + part, cur_w + w)
+    lines.append(cur)
+    return [_clip(line, width) for line in lines]
+
+
+def _tally_parts(tally: _Tally, mech: str, *, use_colour: bool) -> tuple[str, list[str]]:
+    """The mechanism's coloured label and its ` · `-separated segments."""
     label = mech + " " * (_MECH_WIDTH - len(mech))
     tag = _col(_colour_for_label(mech), label, use_colour=use_colour)
     parts: list[str] = []
@@ -550,7 +578,21 @@ def _tally_row(tally: _Tally, mech: str, *, use_colour: bool) -> str:
         parts.append(" · ".join(
             _col(_OUTCOME_COLOUR.get(o, _GREY), f"{n} {_OUTCOME_SHORT.get(o, o)}",
                  use_colour=use_colour) for o, n in res.items()))
-    return f"{tag}  " + _col(_DIM, " · ", use_colour=use_colour).join(parts)
+    return tag, parts
+
+
+def _is_quiet(tally: _Tally, mech: str) -> bool:
+    """Ran, and nothing else to say: no skip, no errored run, no finding, no resolution."""
+    return bool(tally.runs.get(mech)) and not (
+        tally.skipped.get(mech) or tally.errored_runs.get(mech) or tally.findings.get(mech)
+        or tally.resolved.get(mech) or tally.advisory_resolved.get(mech))
+
+
+def _quiet_lines(tally: _Tally, mechs: _t.Sequence[str], width: int, *, use_colour: bool) -> list[str]:
+    """The quiet mechanisms on one row — `invt 99 · mlnt 99 · chlg 99 · runs, nothing flagged`."""
+    cells = [_col(_colour_for_label(m), m, use_colour=use_colour) + f" {tally.runs[m]}" for m in mechs]
+    return _pack("  ", [*cells, _col(_DIM, "runs, nothing flagged", use_colour=use_colour)], width,
+                 use_colour=use_colour)
 
 
 def advisory_slugs(events: _t.Iterable[dict]) -> set[str]:
@@ -897,7 +939,8 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
       - Title line: name · log path · current local time
       - Header counters: total runs · total findings by marker · total resolved by outcome
       - `judge_warning`, when given: the weekly judge has stopped or failed (`judge_staleness`)
-      - `── by mechanism ──` block: one row per mechanism
+      - `── by mechanism ──` block: one row per mechanism that flagged or skipped something
+        (wrapping when it outgrows the width), then one shared row for those that only ran
       - `── recent findings ──` pane: newest N findings with capped descriptions, scrolled by
         PgUp/PgDn (`state.findings_offset`) when they outgrow it
       - `── activity ──` pane: newest M event lines
@@ -963,14 +1006,20 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
     chrome.append("")
     chrome.extend(agents_block(state, width, use_colour=use_colour))
 
-    # By-mechanism block (compact — one row per mechanism, still counts as chrome so it
+    # By-mechanism block (compact — still counts as chrome so it
     # doesn't compete with the findings pane for the row budget).
     seen_mechs = sorted(set(state.tally.runs) | set(state.tally.skipped) | set(state.tally.findings)
                         | set(state.tally.resolved), key=_mech_rank)
     if seen_mechs:
         chrome.append(_hr("by mechanism", width, use_colour=use_colour))
+        # A mechanism that only ran — nothing skipped, errored or flagged — says one number;
+        # those share a row (`invt 99 · mlnt 99 · …`) instead of a row each.
+        quiet = [m for m in seen_mechs if _is_quiet(state.tally, m)]
         for mech in seen_mechs:
-            chrome.append(_clip("  " + _tally_row(state.tally, mech, use_colour=use_colour), width))
+            if mech not in quiet:
+                chrome.extend(_tally_lines(state.tally, mech, width, use_colour=use_colour))
+        if quiet:
+            chrome.extend(_quiet_lines(state.tally, quiet, width, use_colour=use_colour))
         chrome.append("")
 
     # ── Budgeted panes ────────────────────────────────────────────────────────────────────
@@ -1060,6 +1109,7 @@ _MECHANICAL_RUN_COUNT: dict[str, tuple[str, str]] = {
     "maintainability_lint_run": ("files_checked", "checked"),
     "changelog_check_run": ("defaults_changed", "default(s) changed"),
     "licence_check_run": ("packages_checked", "package(s) checked"),
+    "test_value_run": ("findings", "finding(s)"),
     "citation_currency_run": ("staged_files_checked", "staged"),
 }
 

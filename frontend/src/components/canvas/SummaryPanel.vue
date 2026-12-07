@@ -64,7 +64,7 @@ import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
 import { DEFAULT_STAT_UNIT, plotCaption, unitCountLabel, type StatUnit } from '../../utils/statUnitState'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
-import { replicateNoun } from '../../utils/experimentDesign'
+import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
 import { atTooltip, compareOptions, imageMetricLayout, metricAt, metricSelectionBody,
          type MetricCompare } from '../../utils/imageMetricView'
 import { edgeRequestFields, edgeUnitNote, type EdgeWeight } from '../../utils/edgeProfile'
@@ -79,6 +79,9 @@ const props = defineProps<{
   groupAttr?: string[]                 // group cross-image series by these image attributes (combined; else per-image)
   groupOrder?: string[]                // the attribute groups in the user's order (the picker's "attribute order")
   replicateAttrs?: string[]            // the set's design replicate (its parents, outermost first); [] = none
+  unitAttrs?: string[]                 // the set's design unit (parents then unit — utils/experimentDesign.ts designUnitAttrs); [] = none
+  canvasStatUnit?: StatUnit            // the canvas's "dots" (DotsSelect); a plot's own ui.statUnit overrides it
+  uidReplicate?: Record<string, string> // image uid → its replicate key, to say "9 locations from 3 mice"
   series: SeriesTarget[]               // selected (segmentation, pop) targets — each one a series
   seriesColor: (s: PlotSeries) => string
   vis?: VisProps                       // visual properties (log scale, legend, point size/opacity)
@@ -266,25 +269,52 @@ const errorMetric = computed<'sd' | 'sem' | 'ci95'>({ get: () => props.ui.errorM
 // back — see the NB below on writing `props.ui` from an effect. A saved 'replicate' with no design any
 // more reads as each image.
 const replicateAttrs = computed(() => props.replicateAttrs ?? [])
+const unitAttrs = computed(() => props.unitAttrs ?? [])
 const replicate = computed(() => replicateNoun(replicateAttrs.value))
+// the levels a point can be (each cell/track, image, the design's unit, its replicate) — the canvas's
+// "dots" picks one for every plot; a plot's own ui.statUnit overrides it (the footer line says so)
+const levels = computed(() => dotLevels(replicateAttrs.value, unitAttrs.value,
+  props.spec.dataSource.granularity === 'track' ? { one: 'track', many: 'tracks' } : { one: 'cell', many: 'cells' }))
+const canvasUnit = computed<StatUnit>(() => resolveDots(props.canvasStatUnit, levels.value,
+  replicate.value ? 'replicate' : DEFAULT_STAT_UNIT))
 const statUnit = computed<StatUnit>({
-  get: () => {
-    const u = props.ui.statUnit ?? (replicate.value ? 'replicate' : DEFAULT_STAT_UNIT)
-    return u === 'replicate' && !replicate.value ? 'image' : u
-  },
+  get: () => resolveDots(props.ui.statUnit, levels.value, canvasUnit.value),
   set: v => (props.ui.statUnit = v),
 })
-// the n drawn, for the footer: per series, when each point is an image or a replicate (mouse)
-const unitNoun = computed(() => statUnit.value === 'replicate' && replicate.value ? replicate.value : { one: 'image', many: 'images' })
+// the plot options' pick: '' = follow the canvas (the stored override is removed)
+const statUnitPick = computed<StatUnit | ''>({
+  get: () => (props.ui.statUnit ? statUnit.value : ''),
+  set: v => { if (v) props.ui.statUnit = v; else delete props.ui.statUnit },
+})
+const overridesCanvas = computed(() => !!props.ui.statUnit && statUnit.value !== canvasUnit.value)
+const levelOf = (u: StatUnit) => levels.value.find(l => l.value === u) ?? { value: u, label: 'images', one: 'image', many: 'images' }
+// the n drawn, for the footer: per series, when each point is an image, a design unit or a replicate
+const unitNoun = computed(() => { const l = levelOf(statUnit.value); return { one: l.one, many: l.many } })
 const nLabel = computed(() => !canStatUnit.value || statUnit.value === 'individual' ? ''
   : unitCountLabel((result.value?.series ?? []).map(s => s.n ?? s.points?.length ?? 0), unitNoun.value))
 // the line every export of this plot carries under it: n, what a point is, what the test ran on
 const exportCaption = computed(() => plotCaption({ nLabel: nLabel.value, statUnit: statUnit.value,
   imageAgg: imageAgg.value, noun: unitNoun.value, test: result.value?.comparisons?.methodNote, cellsBeneath: cellsDrawn.value }))
-// what the request sends for the unit: the replicate needs its attributes
+// what the request sends for the unit: a design level needs its attributes — a unit pools exactly as a
+// replicate does, keyed by the parents and then the unit (plot_data.jl `_replicate_frame`)
+const designAttrsOf = (u: StatUnit) => u === 'unit' ? unitAttrs.value : u === 'replicate' ? replicateAttrs.value : []
 const statUnitBody = () => !canStatUnit.value || statUnit.value === 'individual' ? {}
-  : statUnit.value === 'replicate' ? { statUnit: 'replicate', replicateAttrs: replicateAttrs.value, imageAgg: imageAgg.value }
-  : { statUnit: 'image', imageAgg: imageAgg.value }
+  : statUnit.value === 'image' ? { statUnit: 'image', imageAgg: imageAgg.value }
+  : { statUnit: 'replicate', replicateAttrs: designAttrsOf(statUnit.value), imageAgg: imageAgg.value }
+// the line under the plot: n, what a point is, what the test ran on — always, not only on export —
+// marked when this plot overrides the canvas's dots
+const footLine = computed(() => {
+  const line = exportCaption.value || nLabel.value
+  return line && overridesCanvas.value ? `${line} · this plot` : line
+})
+// each image or location while the design counts mice: the test counts every point as a replicate
+const belowReplicate = computed(() => {
+  if (!canStatUnit.value || !replicate.value || !result.value?.comparisons) return null
+  if (statUnit.value !== 'image' && statUnit.value !== 'unit') return null
+  const w = unitsBelowReplicate(result.value.series, props.uidReplicate ?? {}, replicateAttrs.value.length)
+  return w ? { text: `${w.n} ${unitNoun.value.many} from ${w.reps} ${w.reps === 1 ? replicate.value.one : replicate.value.many}`,
+               tip: `Test counts each ${unitNoun.value.one} as a replicate; set dots to ${replicate.value.many} for the design's n` } : null
+})
 // how each image is collapsed to its one point when statUnit==='image' (mean = average; median = robust)
 const imageAgg = computed<'mean' | 'median'>({ get: () => props.ui.imageAgg ?? 'mean', set: v => (props.ui.imageAgg = v) })
 // a categorical measure on a box/strip/violin/bar IS per image already (one point per image per category,
@@ -1092,7 +1122,7 @@ const plotSettings = (): PlotSettings => ({
   chartType: setting(chartType, () => [...props.spec.chartTypes]),
   ...(hasMeasure.value ? { measure: setting(measure, () => [...measureOpts.value]) } : {}),
   ...(showPopTypePicker.value ? { popType: setting(popType, () => popTypeOpts.value.map(o => o.popType)) } : {}),
-  statUnit: setting(statUnit, () => replicate.value ? ['individual', 'image', 'replicate'] : ['individual', 'image']),
+  statUnit: setting(statUnit, () => levels.value.map(l => l.value)),
   imageAgg: setting(imageAgg, () => ['mean', 'median']),
   errorMetric: setting(errorMetric, () => ['sd', 'sem', 'ci95']),
   normalize: setting(normalize),
@@ -1141,7 +1171,7 @@ useVisualPanel(
       series: props.series.map(s => `${s.valueName}${s.pop}`),
       ...(groupBy.value ? { groupBy: groupBy.value } : {}),
       ...(props.setUid ? { setUid: props.setUid, imageUids: props.imageUids ?? [], statUnit: statUnit.value,
-                           ...(statUnit.value === 'replicate' ? { replicateAttrs: replicateAttrs.value } : {}) }
+                           ...(designAttrsOf(statUnit.value).length ? { replicateAttrs: designAttrsOf(statUnit.value) } : {}) }
                        : props.imageUid ? { imageUid: props.imageUid } : {}),
     },
     summary: plotSummary.value,
@@ -1487,17 +1517,16 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
           </label>
           <!-- statistical unit: each cell/track, or one point per image (its mean) — "each dot an image" -->
           <label v-if="canStatUnit" class="sp-pop-row cc-muted"
-                 v-tooltip.top="replicate ? `Cells/tracks, images, or ${replicate.many} (the design's n)` : 'Individual cells/tracks, or one point per image (n = images)'">
+                 v-tooltip.top="'Each point; the test runs on these'">
             <span>Datapoint</span>
-            <select v-model="statUnit">
-              <option value="individual">individual</option>
-              <option value="image">image</option>
-              <option v-if="replicate" value="replicate">{{ replicate.one }}</option>
+            <select v-model="statUnitPick">
+              <option value="">canvas ({{ levelOf(canvasUnit).label }})</option>
+              <option v-for="l in levels" :key="l.value" :value="l.value">{{ l.label }}</option>
             </select>
           </label>
           <label v-if="canStatUnit && statUnit !== 'individual'" class="sp-pop-row cc-muted"
-                 v-tooltip.top="statUnit === 'replicate' ? `How to collapse each ${replicate?.one} to one point` : 'How to collapse each image to one point'">
-            <span>{{ statUnit === 'replicate' ? `Per ${replicate?.one}` : 'Per image' }}</span>
+                 v-tooltip.top="`How to collapse each ${unitNoun.one} to one point`">
+            <span>Per {{ unitNoun.one }}</span>
             <select v-model="imageAgg">
               <option value="mean">mean</option>
               <option value="median">median</option>
@@ -1677,7 +1706,8 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
                   tip="This measure has no values for those series" />
       <PlotNotice v-else-if="fitNote" class="sp-foot-note" icon-only :tone="fitNote.tone" :text="fitNote.text" :tip="fitNote.tip" />
       <span v-if="isEdge && edgeUnitNote(result)" class="sp-n cc-muted cc-fs-xs">{{ edgeUnitNote(result) }}</span>
-      <span v-if="nLabel" class="sp-n cc-muted cc-fs-xs" v-tooltip.top="cellsDrawn ? `One point per ${unitNoun.one}, its cells beneath in its colour; n per group` : `One point per ${unitNoun.one}; n per group`">{{ nLabel }}</span>
+      <span v-if="footLine" class="sp-n cc-muted cc-fs-xs" v-tooltip.top="cellsDrawn ? `${footLine} — cells beneath in their ${unitNoun.one}'s colour` : footLine">{{ footLine }}</span>
+      <PlotNotice v-if="belowReplicate" class="sp-foot-note" icon-only :text="belowReplicate.text" :tip="belowReplicate.tip" />
       <!-- a claim stated from this plot, and what the record checks found (claim recital) -->
       <ClaimStrip v-if="setUid && !isPrecomputed" :project-uid="projectUid" :set-uid="setUid" :series="ownSeries"
                   :measure="hasMeasure ? measure : ''" :group-attrs="crossImage ? (groupAttr ?? []) : []"
@@ -1737,7 +1767,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
 .sp-chart { font-size: var(--cc-fs-sm); max-width: 8rem; }
 .sp-export { max-width: 7rem; }
 .sp-attrs { color: var(--cc-text-dim); }
-.sp-n { white-space: nowrap; }
+.sp-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }   /* the full line is its tooltip */
 /* footer notices sit in the panel CHROME, never in `.sp-body`: the chart is height:100% there and the
    body is overflow:hidden, so a sibling after it is pushed out of view (which is why the first version
    of these notes was emitted correctly and never seen). */
