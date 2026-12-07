@@ -16,6 +16,7 @@ import CardsPanelInner from './CardsPanelInner.vue'
 import type { ArrangeCmd } from '../../composables/useFloatingPanel'
 import type { Card, CardFamily, ShownPop } from './cardsPanel'
 import type { Frame } from '../../plots/frame'
+import { usePanelExport } from '../../stores/canvasPanelExports'
 
 const props = defineProps<{
   index: number; active: boolean; arrange?: ArrangeCmd | null; persistKey?: string
@@ -42,6 +43,9 @@ const proxyFrame: Frame = {
   subFrames() { return innerRef.value?.getFrame?.().subFrames?.() ?? [] },
 }
 defineExpose({ exportImage, getFrame: (): Frame => proxyFrame })
+// Register for the plot canvas's figure export and Share, as every other panel kind does. Here, not in
+// CardsPanelInner: motif / HMM cards mount the inner inside InteractivePanel, which registers that key.
+if (props.persistKey) usePanelExport(() => props.persistKey ?? '', exportImage, { name: () => props.family.title })
 </script>
 
 <template>

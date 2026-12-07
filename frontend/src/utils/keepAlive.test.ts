@@ -50,7 +50,7 @@ describe('canvas share host on kept-alive pages', () => {
   it('panel exporters re-register on activate and unregister on deactivate', () => {
     const src = RAW['/src/stores/canvasPanelExports.ts']
     const body = src.slice(src.indexOf('export function usePanelExport'))
-    expect(body).toMatch(/onActivated\(\s*\(\)\s*=>\s*store\.register\(lastKey, exporter\)\s*\)/)
+    expect(body).toMatch(/onActivated\(\s*\(\)\s*=>\s*store\.register\(lastKey, exporter(?:, extra)?\)\s*\)/)
     expect(body).toMatch(/onDeactivated\(\s*\(\)\s*=>\s*store\.unregister\(lastKey, exporter\)\s*\)/)
   })
 })
