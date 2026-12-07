@@ -1006,7 +1006,7 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
     </section>
 
     <!-- ── Function selector ── -->
-    <section v-if="defs.length" class="runner-section cc-panel-section">
+    <section v-if="defs.length" class="runner-section cc-panel-section fn-section">
       <!-- the heading row carries what the function IS (Kiwi ref, maturity, report); WHERE it runs
            is its own labelled row below, only when there is a choice — a fixed "local" says nothing. -->
       <div class="cc-panel-heading">
@@ -1370,6 +1370,10 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
 
 
 /* function selector */
+/* The other section that gives way on a short panel: once the params are down to nothing, a tall
+   Function section (the purpose, the When-to-use lists, the HPC rows) scrolls rather than pushing Run
+   past the panel's clipped bottom. The params still shrink first — they have no height of their own. */
+.fn-section { flex-shrink: 1; min-height: 0; overflow-y: auto; }
 .fn-select {
   width: 100%;
   border-radius: var(--cc-radius-sm);
@@ -1447,8 +1451,9 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
 
 /* params */
 /* The params have the runner's space to themselves (the task list is never beside them), so they grow
-   to fill it — and are also the one section that gives way when the panel is short (a small window, or
-   the Next footer under the runner): it already scrolls, so shrinking it keeps Run in view. */
+   to fill it — and are also the first section to give way when the panel is short (a small window, or
+   the Next footer under the runner): it already scrolls, so shrinking it keeps Run in view. The Function
+   section (`.fn-section`) gives way after it. */
 .params-section {
   overflow-y: auto;
   flex: 1;

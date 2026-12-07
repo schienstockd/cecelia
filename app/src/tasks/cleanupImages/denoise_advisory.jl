@@ -76,5 +76,6 @@ function _denoise_model_advisory(value, imgs::AbstractVector, siblings::Abstract
                 "(shortest here: $(minimum(ts))). Pick longer movies or a model trained with a smaller window.")
 end
 
-register_param_validator!("cleanupImages.denoise", "model", _denoise_model_advisory)
+# `channels`: the window is the PICKED channels' (minus the saturated ones), so a new pick re-asks
+register_param_validator!("cleanupImages.denoise", "model", _denoise_model_advisory; reload_on = ["channels"])
 

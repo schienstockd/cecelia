@@ -80,6 +80,13 @@ const OBS_FAMILIES: { title: string; test: (c: string) => boolean }[] = [
   { title: 'Clusters',  test: c => /^clusters\./.test(c) },
   { title: 'Regions',   test: c => /^(?:regions|spatial)\./.test(c) },
 ]
+/** The obs measures a measure picker offers by default (a task spec's `allObs` offers every one): the
+ *  tracked-cell behaviour (`live.*`) and the per-cell spatial readouts — contacts and distances —
+ *  whichever namespace they were banked under. Chosen by measure KIND, like the families above: the
+ *  `live.`/`flow.` prefix only says whether the run was over tracked cells, so a prefix test offered a
+ *  tracked run's contacts and hid an untracked run's. */
+export const isDefaultObsMeasure = (c: string): boolean =>
+  /^live\./.test(c) || cellMeasureKind(c) === 'spatial'
 // track ids, cell_id, track_state/generation — filterable, but not a measure family of their own.
 const OBS_REST_TITLE = 'Other measures'
 
