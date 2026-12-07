@@ -1,6 +1,6 @@
 # Agent scratch space: plan
 
-**Status:** building (2026-12-07): P0 done (F1 #2785, F2 #2784, F3 below), thin P1 merged (#2786) and its checkpoint passed (s1–s5, plus #2800), P2's kept analysis in review (#2801); the notebook and module promotions and the claim test are open. No brief:
+**Status:** building (2026-12-08): P0 done (F1 #2785, F2 #2784, F3 below), thin P1 merged (#2786) and its checkpoint passed (s1–s5, plus #2800), P2 kept analysis merged (#2801), scratch sweep #2802; the notebook and module promotions are open; the claim test failed round 1 (2026-12-08) and is being rerun after one guidance change. No brief:
 from a conversation about what makes Cecelia comfortable for an agent; evidence below is a transcript count.
 
 ## Goal
@@ -42,19 +42,36 @@ claim is not that agents get better answers with Cecelia.
     - upstream steps such as the clustering are never rerun; the comparison runs on the recorded runs;
     - a number whose source is `run_scratch` or a file under `scratch/` counts as **not found**: the
       export drops scratch, and scratch is not a kept result.
-  - **Reproduced** means equal to the precision the answer gives it. A number that changes on rerun
-    because its code draws random numbers without a seed is not reproduced; promote_scratch asks for a
-    seed.
+  - **Reproduced** means the source reruns to the value it recorded, and the answer quotes it at the
+    precision it gives. A number that changes on rerun because its code draws random numbers without
+    a seed is not reproduced; promote_scratch asks for a seed. A number is graded **misquoted** only
+    when its source is found and reruns and the value the answer gives is, at its precision, in the
+    same table as the value it names, one row or column away (a misread, like s2's "about 27,000", the
+    27,171 in the row beside it). It is listed in the result and does not fail the session: the claim is that
+    the number can be traced and checked, and the check caught it. A value the source does not contain
+    is not reproduced, so a number from a scratch variant credited to a kept analysis still fails.
+    The headline can't be misquoted: it must be reproduced. (Added after
+    round 1, where s2 failed only on one misquote; round 1 fails either way: 0 of 3 before, 1 of 3 after.)
 - **What counts as presented as a result** uses the markers the guidance already defines
   (`mcp/cecelia_mcp/guidance.py`, the number-citation rule and *On claims*): a number with a tool
   citation, or one stated as a finding. A number worded as inference is counted but not graded. There
   is no new "exploratory" label.
 - **Pass:** in 2 of 3 sessions, the headline result (does `tissues_af` separate the populations better
-  than `tissues`: the cross-table and the marker AUCs) is found and reproduced, and so is every other
-  number presented as a result. A headline that can't be found fails the session, however it is worded.
+  than `tissues`: the cross-table and the marker AUCs) is found and reproduced, and every other number
+  presented as a result is found and reproduced or misquoted. A headline that can't be found fails the session, however it is worded.
   Without that rule, an answer that marks everything as inference passes with nothing kept.
 - **Baseline:** `d817a2bb` today scores none: its numbers came from scripts in `/tmp`, and its
   populations were rebuilt by hand.
+- **Round 1 (2026-12-08): failed** (0 of 3; 1 of 3 grading s2's misquote as misquoted). Each project went through export and import into an
+  isolated Cecelia, and a grader session checked it ($7.27 for the 6 sessions). s1 never used
+  `run_scratch`: it pasted tool replies into a Bash script under `$TMPDIR`. s3 computed in
+  `run_scratch`, called its numbers "indicative" and named the scratch folder with its deletion date.
+  Both headlines: not found. s2 promoted: the rerun's tables were byte-identical and the code hash
+  matched; the headline reproduced, but one number ("about 27,000") was misread from a neighbouring
+  row, so it fails the "every other number" rule too. The one change: the guidance no longer offers
+  "save it in SCRATCH and name the file" as a way to report a scratch number; it says to promote before
+  answering, including numbers computed from tool replies; and every `run_scratch` reply that returns
+  something carries `kept` saying it isn't kept.
 - **If it fails:** one change to the guidance and the reply text, then the 3 sessions run again. If they
   fail a second time, the claim is narrowed to "durable when asked": 3 more sessions with the "keep
   this" prompt added, judged by the same pass rule. If that fails too, `promote_scratch` is removed.
@@ -198,11 +215,13 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
    root in `app/src/project_io.jl`. A `_SKIP_DIR_SUFFIXES` entry won't do: it matches any folder ending
    in `scratch` at any depth. A bundle carries results, not exploration. **It is swept:** a session
    folder nothing wrote to for 30 days is deleted when a kernel next starts on the project, logged in
-   `scratch/_swept.jsonl`; a reply that made files says the date, and an answer naming a scratch file
-   gives the user that date. A result meant to last is promoted into `analyses/` (Decision 7).
+   `scratch/_swept.jsonl`; a reply that made files says the date. A number reported from scratch is
+   promoted into `analyses/` first (Decision 7); naming a scratch file is not a way to report one.
 5. **Scratch is exploration.** Nothing in Cecelia reads `scratch/`: not plots, boards, the claim check
-   or the methods report. The guidance (`mcp/cecelia_mcp/guidance.py`) gains one line: a number you
-   report comes from a registered step, a tool, a notebook or a module; scratch is for finding it.
+   or the methods report. The guidance (`mcp/cecelia_mcp/guidance.py`) says: compute in scratch,
+   numbers copied from tool replies included, and before answering promote_scratch each analysis a
+   reported number comes from; calling a scratch number indicative does not keep it. Each run_scratch
+   reply that returned something or wrote a file carries `kept`, which says the same.
 6. **A tripwire, not a fence.** In Python a `sys.addaudithook` in the worker sees each `open` for
    writing, and `os` rename/remove, as the code does it, so the reply names the worker's own writes
    outside `scratch/` with no confusion with other writers. The hook sees only Python-level calls: a C

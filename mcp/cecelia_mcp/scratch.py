@@ -41,6 +41,9 @@ _ALPHABET = string.ascii_lowercase + string.digits
 _MTIME_SLACK = 0.05          # s: file timestamps run on a coarser clock than time.time()
 KEEP_DAYS = 30               # a session folder untouched this long is swept
 SWEPT_LOG = "_swept.jsonl"   # in <project>/scratch/: one line per swept session folder
+#: On every reply that returned something or wrote a file: a scratch number is not a result until kept.
+NOT_KEPT = (f"no: an export drops scratch and it is deleted after {KEEP_DAYS} days; before you report a number "
+            "from this call, promote_scratch the code that made it")
 
 
 def new_session_id() -> str:
@@ -242,10 +245,12 @@ class ScratchSupervisor:
                 out[k] = r[k]
         made = [str(w.scratch / p) for p in r.get("scratch_created", [])]
         changed = [str(w.scratch / p) for p in r.get("scratch_modified", [])]
+        if out["ok"] and (r.get("output") or r.get("value") or made or changed):
+            out["kept"] = NOT_KEPT
         if made:
             out["scratch_files_created"] = made
             out["scratch_kept_until"] = (f"{kept_until(time.time())}: scratch is deleted {KEEP_DAYS} days after "
-                                         "its last write; keep a result with promote_scratch")
+                                         "its last write")
         if changed:
             out["scratch_files_modified"] = changed
         if r.get("outside_writes"):
