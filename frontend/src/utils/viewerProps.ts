@@ -33,6 +33,17 @@ export function channelHexFrom(lut: number[][]): string {
   return toHex([last[0] * 255, last[1] * 255, last[2] * 255])
 }
 
+/** Is a saved channel hex one the viewer's "Distinct colours" toggle produces — the server default
+ *  (`serverLut`) or the channel's distinct hue — rather than a colour the user picked? Autosave writes
+ *  every channel's hex, so saved state alone cannot tell; a toggle colour follows the toggle on
+ *  restore, a picked one wins. */
+export function isToggleChannelHex(hex: string, serverLut: number[][] | undefined, distinctHex: string | undefined): boolean {
+  const h = hex.toLowerCase()
+  if (!h) return false
+  if (serverLut && channelHexFrom(serverLut).toLowerCase() === h) return true
+  return !!distinctHex && distinctHex.toLowerCase() === h
+}
+
 export interface WebgpuChannelState {
   hex: string
   lo: number
