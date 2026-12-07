@@ -19,6 +19,30 @@ describe('plotDataToCsv — raw datapoint export', () => {
     expect(lines).toHaveLength(3)
   })
 
+  it('writes a replicate row as its replicate + images, never its key as a uID', () => {
+    // per-replicate unit: two mice, mouse 2 imaged twice; the backend sends uID "" + the pooled images
+    const r: PlotDataResponse = {
+      chartType: 'raw', measure: 'speed', granularity: 'track', series: [],
+      rows: [
+        { uID: '', replicate: 'D1 × 1', imageUids: ['a'], n_images: 1, value_name: 'B', pop: '/p', value: 3 },
+        { uID: '', replicate: 'D1 × 2', imageUids: ['b', 'c'], n_images: 2, value_name: 'B', pop: '/p', value: 5 },
+      ],
+    }
+    const imgs: Record<string, { name: string; attr: Record<string, string> }> = {
+      a: { name: 'img a', attr: { Date: 'D1', Mouse: '1', Geno: 'WT' } },
+      b: { name: 'img b', attr: { Date: 'D1', Mouse: '2', Geno: 'KO' } },
+      c: { name: 'img c', attr: { Date: 'D1', Mouse: '2', Geno: 'KO' } },
+    }
+    const meta: CsvImageMeta = { lookup: uid => imgs[uid] }
+    expect(plotDataToCsv(r).split('\n')).toEqual([
+      'replicate,n_images,value_name,pop,speed', 'D1 × 1,1,B,/p,3', 'D1 × 2,2,B,/p,5'])
+    // the attributes the replicate's images share are one value; names list every image
+    expect(plotDataToCsv(r, meta).split('\n')).toEqual([
+      'replicate,n_images,image,Date,Geno,Mouse,value_name,pop,speed',
+      'D1 × 1,1,img a,D1,WT,1,B,/p,3',
+      'D1 × 2,2,img b; img c,D1,KO,2,B,/p,5'])
+  })
+
   it('accepts a raw payload with `rows` but no `series` (backends before the empty `series` key)', () => {
     // plot_data.jl's raw branch used to return {chartType, measure, measureType, granularity, groupBy, rows}
     const r = {

@@ -632,9 +632,12 @@ end
 # doi:10.1083/jcb.202001064) take the replicate's mean. When grouping by an attribute, the unit key
 # carries the image's group too, so a mouse imaged in two panels is a unit in each and never pools
 # across groups; the returned attr_map names the new keys. An image with no replicate value stays its
-# own unit. Returns `(frame, attr_map)`.
+# own unit. Returns `(frame, attr_map, units)`: `units` maps each new key to its replicate (the
+# design's value, without the group) and the image uIDs pooled under it, in first-seen order — what a
+# raw export writes instead of the key, which is no image's uID.
 function _replicate_frame(df::DataFrame, unit_map::AbstractDict, attr_map)
-    (:uID in propertynames(df) && nrow(df) > 0) || return (df, attr_map)
+    units = Dict{String,@NamedTuple{replicate::String, images::Vector{String}}}()
+    (:uID in propertynames(df) && nrow(df) > 0) || return (df, attr_map, units)
     out = copy(df)
     am = attr_map === nothing ? nothing : Dict{String,String}(string(k) => string(v) for (k, v) in attr_map)
     keys_ = Vector{String}(undef, nrow(out))
@@ -648,10 +651,12 @@ function _replicate_frame(df::DataFrame, unit_map::AbstractDict, attr_map)
             k = grp === nothing ? string(rep) : string(rep, " | ", grp)
             keys_[i] = k
             grp === nothing || (am[k] = string(grp))
+            u = get!(units, k, (replicate = string(rep), images = String[]))
+            uid in u.images || push!(u.images, uid)
         end
     end
     out[!, :uID] = keys_
-    (out, am)
+    (out, am, units)
 end
 
 # The SuperPlot layer (Lord et al. 2020, SuperPlots, J Cell Biol 219(6):e202001064,
@@ -827,6 +832,8 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
     # Pooled series (`collapse_series`) never carry the attribute — they are the groupBy levels alone.
     stats_fn = (attr_map !== nothing && !collapse_series) ? _stats_within_pops : _stats_from_series
     cells_df = nothing    # set when the replicate is the unit: the cells under each replicate mean
+    # the replicate keys a raw export must not write as uIDs (`_replicate_frame`): key → replicate + images
+    rep_units = Dict{String,@NamedTuple{replicate::String, images::Vector{String}}}()
     # each point is an image or a design unit/replicate: series carry `unitKeys`, and each dot its unit
     # (`pointUnits`, `_superplot!`) — what a paired test pairs and the plot links
     unit_points = false
@@ -886,7 +893,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         # REPLICATE as the unit (`unit_map`: uID → the experiment design's replicate, e.g. date × mouse;
         # `_replicate_frame`): the images of one replicate pool into one unit before the collapse below,
         # so each dot is a mouse and n counts mice.
-        unit_map === nothing || ((df, attr_map) = _replicate_frame(df, unit_map, attr_map))
+        unit_map === nothing || ((df, attr_map, rep_units) = _replicate_frame(df, unit_map, attr_map))
         # the cells under each replicate, before the collapse — the SuperPlot layer (`_superplot!`)
         unit_map === nothing || (cells_df = df)
         # IMAGE is the statistical unit: collapse each image to its per-series MEAN/MEDIAN, then plot
@@ -965,13 +972,20 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         for i in 1:nrow(rdf)
             v = rdf[i, mcol]
             (ismissing(v) || (v isa Real && !isfinite(v))) && continue
+            uid = ("uID" in nms) ? String(rdf[i, "uID"]) : ""
+            # a replicate row (`_replicate_frame`) pools several images under a key that is no image's
+            # uID: write the replicate and the images behind it, never the key as a uID
+            ru = get(rep_units, uid, nothing)
             rec = Dict{String,Any}(
-                "uID"        => ("uID" in nms) ? String(rdf[i, "uID"]) : "",
+                "uID"        => ru === nothing ? uid : "",
                 "value_name" => ("value_name" in nms) ? String(rdf[i, "value_name"]) : "",
                 "pop"        => ("pop" in nms) ? String(rdf[i, "pop"]) : "",
                 # keep the actual number for a numeric measure (so Prism etc. read it as numeric); a
                 # genuinely non-numeric (string) category is emitted as its label.
                 "value"      => (v isa Real ? Float64(v) : _catkey(v)))
+            if ru !== nothing
+                rec["replicate"] = ru.replicate; rec["imageUids"] = ru.images; rec["n_images"] = length(ru.images)
+            end
             emit_label && (rec["label"] = _catkey(rdf[i, "label"]))
             emit_track && (rec["track_id"] = _catkey(rdf[i, "track_id"]))
             emit_slice && (rec["slice"] = String(rdf[i, "slice"]))

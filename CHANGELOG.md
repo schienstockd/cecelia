@@ -19,6 +19,10 @@ These change results when old work is re-run:
 
 - **Immunemap Zeiss/Olympus `.ims` with no file timestamps** take Immunemap's measured interval, not the requested one. Re-import, then re-run tracking measures.
 
+### Fixed
+
+- **Plot CSV per replicate** now has `replicate`, `n_images` and image attribute columns, not a replicate key under `uID`.
+
 ## [0.2.14] — 2026-12-04
 
 ### Read this first
