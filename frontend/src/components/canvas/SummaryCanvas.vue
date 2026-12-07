@@ -38,6 +38,7 @@ import type { SeriesTarget, ChartType, MatrixMode, MatrixNormalize } from '../..
 import { migrateSpecId, isPrecomputedSpec, popTypeLabel } from '../../plots/popTypes'
 import { emptyReadout, declaredReadout, type PlotReadout } from '../../plots/plotReadout'
 import CcToggle from '../CcToggle.vue'
+import DotsSelect from './DotsSelect.vue'
 import PlotNotice from './PlotNotice.vue'
 import CanvasSelectionOverlay from './CanvasSelectionOverlay.vue'
 import FrameAnnotator from '../FrameAnnotator.vue'
@@ -122,7 +123,7 @@ const {
   specs, specById, segPops, seriesColor, popType: listedPopType, granularity: listedGranularity, panelReloadToken, anyPopChange, localSelRemap, reload,
   compareMode, compareAttr, compareAttr2, scope, gSel, gVis, poolGroups,
   manualApply, stagedSel, hasStaged, stagedChangeCount, applyStaged, discardStaged,
-  canCompare, panelSetUid, panelImageUids, panelScope, panelGroupAttr, attrOptions2, setAttrs, designReplicate, designMarkState, useDesignCompare,
+  canCompare, panelSetUid, panelImageUids, panelScope, panelGroupAttr, attrOptions2, setAttrs, designReplicate, designMarkState, useDesignCompare, designUnit, designUidReplicate, dotsLevels, canvasDots,
   attrGroups, setAttrOrder,
 } = useSummaryData({ projectUid, imageUids: computed(() => props.imageUids), setUid, module: props.module, shared,
   // The population picker follows the ACTIVE plot's spec, exactly as on the Analysis board. This used
@@ -524,6 +525,7 @@ watch(segPops, () => {
  v-tooltip.bottom="designMarkState.tip" @click="useDesignCompare">
             <i class="pi pi-bullseye" />
           </button>
+          <DotsSelect v-model="canvasDots" :levels="dotsLevels" :design-n="dotsLevels.find(l => l.value === 'replicate')?.label" />
         </div>
         <CcToggle class="sc-pool" v-model="poolGroups" label="pool to groups"
           v-tooltip.bottom="'Pool populations and images — one series per Split-by group'" />
@@ -558,7 +560,7 @@ watch(segPops, () => {
                         :active="p.id === activeId" :spec="specById[p.state.specId]"
                         :project-uid="projectUid" :image-uid="imageUid"
                         :set-uid="panelSetUid" :image-uids="panelImageUids" :scope="panelScope"
-                        :group-attr="panelGroupAttr" :group-order="attrGroups" :replicate-attrs="designReplicate"
+                        :group-attr="panelGroupAttr" :group-order="attrGroups" :replicate-attrs="designReplicate" :unit-attrs="designUnit" :canvas-stat-unit="canvasDots" :uid-replicate="designUidReplicate"
                         :series="panelSeries(p.id, p.state)" :series-color="seriesColor" :vis="panelVis(p.state)"
                         :ui="p.state" :collapse-series="poolGroups"
                         :reload-token="panelReloadToken(panelSeries(p.id, p.state))" :persist-key="`${ckey}:${p.id}`" :any-pop-change="anyPopChange"

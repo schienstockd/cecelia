@@ -423,6 +423,8 @@ requests           = "python -m cecelia.effectiveness.request_ledger"
 park               = "python -m cecelia.effectiveness.park park"
 release            = "python -m cecelia.effectiveness.park release"
 park-finish        = "python -m cecelia.effectiveness.park finish"
+# Every 15 min overnight (park-resume.timer): resume released sessions the usage limit stopped, once it lifts.
+park-resume        = "python -m cecelia.effectiveness.park resume"
 parked             = "python -m cecelia.effectiveness.park list"
 # Ask queue (docs/todo/ASK_QUEUE_PLAN.md): `pixi run ask "<text>" [--image F…] [--clip] [--park]` hands a
 # bug ask to a background session in its own worktree (now, or at the 20:00 release); `ask --answer <id>

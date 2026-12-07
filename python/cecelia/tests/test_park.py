@@ -8,6 +8,7 @@ Design: docs/todo/PARK_RELEASE_PLAN.md. Run with `pixi run test-py`.
 """
 from __future__ import annotations
 
+import datetime as dt
 import io
 import json
 import pathlib
@@ -28,6 +29,18 @@ WINDOW = {"pid": 17087, "cwd": "/home/me/ws", "kind": "interactive", "startedAt"
 #: `claude --bg --resume <id> "<message>"`'s stdout.
 BACKGROUNDED = ("backgrounded · ed431782\n  claude agents             list sessions\n"
                 "  claude attach ed431782    open in this terminal\n")
+
+
+#: The CLI's own turn when the usage limit refuses a session, as 2.1.337 wrote it to a transcript
+#: (2026-12-06, a parked session released at 20:00 onto a spent five-hour window), trimmed.
+LIMIT_ROW = {"type": "assistant", "isSidechain": False, "timestamp": "2026-12-06T09:00:37.764Z",
+             "message": {"model": "<synthetic>", "role": "assistant", "type": "message",
+                         "content": [{"type": "text", "text": "You've hit your 5-hour limit · resets 8:50pm (Australia/Sydney)"}]},
+             "apiError": "usage_limit_reached",
+             "quotaLimits": {"status": "rejected", "resetsAt": 1796550600, "rateLimitType": "five_hour"}}
+LIFTS = dt.datetime.fromtimestamp(1796550600, dt.timezone.utc)   # 2026-12-06 20:50 Sydney
+RELEASE_PROMPT = {"type": "user", "isSidechain": False, "timestamp": "2026-12-06T09:00:22.000Z",
+                  "message": {"role": "user", "content": park.DEFAULT_MESSAGE}}
 
 
 class FakeClaude:
@@ -186,6 +199,94 @@ class ParkTest(unittest.TestCase):
         with mock.patch.object(park, "calling_session", return_value=None):
             self.assertEqual(park.park(None, out=out), 2)
         self.assertIn("! pixi run park", out.getvalue())
+
+    # --- resume after the usage limit ---------------------------------------------------------------
+
+    def transcript(self, *rows: dict) -> None:
+        path = self.dir / "home" / "projects" / "-ws" / f"{SID}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    def resume(self, fake: FakeClaude, now: dt.datetime) -> str:
+        out = io.StringIO()
+        self.assertEqual(park.resume_limited(self.dir, run=fake, out=out, now=now, home=self.dir / "home"), 0)
+        return out.getvalue()
+
+    def released(self) -> None:
+        self.parked()
+        self.release(FakeClaude([]))
+
+    def test_a_session_the_limit_stopped_is_resumed_with_continue_once_it_lifts(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW)
+        fake = FakeClaude([BG])
+        self.assertIn("went", self.resume(fake, LIFTS + dt.timedelta(minutes=5)))
+        self.assertEqual(fake.argv(), [["stop", "ed431782"], ["--bg", "--resume", SID, park.CONTINUE_MESSAGE]])
+        rec = park.load(self.dir)[0]
+        self.assertTrue(rec["releases"][-1]["resume"])
+        self.assertFalse(park.waiting(rec))   # still released: the 20:00 run doesn't send it again
+        self.assertIn(park.CONTINUE_MESSAGE, park.released_texts(SID, self.dir))   # not an ask in the ledger
+
+    def test_it_waits_while_the_limit_holds(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW)
+        fake = FakeClaude([BG])
+        self.assertIn("lifts", self.resume(fake, LIFTS - dt.timedelta(minutes=30)))
+        self.assertEqual(fake.argv(), [])
+
+    def test_the_reset_is_read_from_the_text_as_of_when_it_was_written(self):
+        self.released()
+        row = {**LIMIT_ROW, "quotaLimits": None}   # no resetsAt: "resets 8:50pm" the evening it was written
+        self.transcript(RELEASE_PROMPT, row)
+        self.assertEqual(park.limit_stop(SID, self.dir / "home")[1], LIFTS)
+
+    def test_a_session_that_went_on_after_the_limit_is_left_alone(self):
+        self.released()
+        later = {**RELEASE_PROMPT, "timestamp": "2026-12-06T10:00:00.000Z", "message": {"role": "user", "content": "go on"}}
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW, later)
+        fake = FakeClaude([BG])
+        self.assertEqual(self.resume(fake, LIFTS + dt.timedelta(hours=1)), "")
+        self.assertEqual(fake.argv(), [])
+
+    def test_a_parked_unreleased_finished_busy_or_open_session_is_not_resumed(self):
+        self.parked()
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW)
+        later = LIFTS + dt.timedelta(hours=1)
+        fake = FakeClaude([BG])
+        self.resume(fake, later)   # parked, never released
+        self.release(FakeClaude([]))
+        for agents in ([{**BG, "status": "busy"}], [WINDOW]):
+            fake = FakeClaude(agents)
+            self.resume(fake, later)
+            self.assertEqual(fake.argv(), [])
+        park.mark_finished(park.load(self.dir)[0], self.dir)
+        fake = FakeClaude([BG])
+        self.resume(fake, later)
+        self.assertEqual(fake.argv(), [])
+
+    def test_release_and_finish_wait_for_the_lock_and_resume_gives_way(self):
+        waits = {}
+
+        def held(path, wait=False):   # someone else holds it: record whether the caller would wait
+            waits[cmd] = wait
+
+        with mock.patch.object(park, "try_lock", side_effect=held), \
+                mock.patch.object(park, "parked_dir", return_value=self.dir), mock.patch("sys.stdout", io.StringIO()):
+            for cmd in ("release", "finish", "resume"):
+                park.main([cmd])
+        self.assertEqual(waits, {"release": True, "finish": True, "resume": False})
+
+    def test_resumes_after_the_limit_stop_at_the_day_cap(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW)
+        now = LIFTS + dt.timedelta(minutes=5)
+        rec = park.load(self.dir)[0]
+        recent = (now - dt.timedelta(hours=1)).astimezone().isoformat(timespec="seconds")
+        rec["releases"] += [{"message": park.CONTINUE_MESSAGE, "at": recent, "id": "x", "resume": True}] * park.MAX_LIMIT_RESUMES
+        park.save(rec, self.dir)
+        fake = FakeClaude([BG])
+        self.assertIn("hold", self.resume(fake, now))
+        self.assertEqual(fake.argv(), [])
 
 
 if __name__ == "__main__":

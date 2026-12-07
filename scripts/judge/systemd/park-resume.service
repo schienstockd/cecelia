@@ -1,0 +1,26 @@
+[Unit]
+Description=Park and release — resume released sessions the usage limit stopped, once it has lifted
+Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/todo/PARK_RELEASE_PLAN.md
+
+[Service]
+Type=oneshot
+# The judge's own worktree, like the other units (see weekly-judge.service): the timer runs main's code,
+# not a dev checkout's.
+Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
+# The terminal's tools by path: a login shell alone doesn't find them, because a stock ~/.bashrc returns
+# early when not interactive, before it adds ~/.pixi/bin and fnm. fnm's default alias puts the repo's
+# Node (.node-version) first, ahead of the system's older /usr/bin/node, for released sessions that
+# build or test the frontend.
+Environment=PATH=%h/.pixi/bin:%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# A login shell (`bash -l`), as park-release.service: a resumed session inherits this environment when
+# `claude --bg` starts the background daemon from here.
+ExecStart=/bin/bash -lc 'cd "$${REPO}" && pixi run park-resume'
+# Only this script's own processes end with the unit. A daemon `claude --bg` starts stays: with the
+# default (control-group) a oneshot's leftover processes are killed when ExecStart returns.
+KillMode=process
+TimeoutStartSec=10min
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

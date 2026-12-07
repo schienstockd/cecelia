@@ -1140,6 +1140,21 @@ export function popReloadSources(ctx: () => ReloadContext | undefined): WatchSou
           () => ctx()?.images?.[0]?.labels,
           () => scopeValueName(ctx()?.params, ctx()?.values, Object.keys(ctx()?.images?.[0]?.labels ?? {}))]
 }
+/** What the value-name auto-pick re-runs on: the image set (by uid), the offered names and the current
+ *  value (a cleared value is filled again) — separate sources, for the same reason as the pickers. The
+ *  chain editor rebuilds `images` and the form rebuilds `values` on every write, and one getter
+ *  returning a fresh array re-ran the pick each time. */
+export function valueNameAutoPickSources(ctx: () => { images?: { uid?: string }[] } | undefined,
+                                         names: () => readonly string[], value: () => unknown): WatchSource[] {
+  return [() => uidsKey(ctx()?.images), () => names().join('\u0000'), value]
+}
+/** What the inner-version strip (`GET /api/versions`) re-fetches on: the chosen value name, the image
+ *  set (by uid — a viewer-order flip of the same set refetches nothing) and the project. */
+export function versionsReloadSources(ctx: () => { images?: { uid?: string }[]; projectUid?: string } | undefined,
+                                      value: () => unknown): WatchSource[] {
+  return [value, () => uidsKey(ctx()?.images), () => ctx()?.projectUid ?? '']
+}
+const uidsKey = (images?: { uid?: string }[]) => (images ?? []).map(i => i.uid ?? '').join(',')
 /** + the channel names (a rename relabels the chips), the segmentation value and the picked pops —
  *  found BY TYPE, since specs name them differently (`popsToCluster`, `pops`). */
 export function colsReloadSources(ctx: () => ReloadContext | undefined): WatchSource[] {

@@ -57,6 +57,7 @@ import TeleportPopover from '../TeleportPopover.vue'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import { CLUSTER_PANELS, isClusterPanel, clusterPanelRail, registeredControls } from '../../modules/cluster/clusterPanels'
 import CcToggle from '../CcToggle.vue'
+import DotsSelect from './DotsSelect.vue'
 import CanvasSelectionOverlay from './CanvasSelectionOverlay.vue'
 import FrameAnnotator from '../FrameAnnotator.vue'
 import CaptureViewSurface from '../CaptureViewSurface.vue'
@@ -176,7 +177,7 @@ const {
   specs, specById, segPops, popType: listedPopType, seriesColor, reloadToken, panelReloadToken, anyPopChange, localSelRemap, reload,
   compareMode, compareAttr, compareAttr2, scope, gSel, gVis, poolGroups,
   manualApply, stagedSel, hasStaged, stagedChangeCount, applyStaged, discardStaged,
-  canCompare, panelSetUid, panelImageUids, panelScope, panelGroupAttr, attrOptions2, setAttrs, designReplicate, designMarkState, useDesignCompare,
+  canCompare, panelSetUid, panelImageUids, panelScope, panelGroupAttr, attrOptions2, setAttrs, designReplicate, designMarkState, useDesignCompare, designUnit, designUidReplicate, dotsLevels, canvasDots,
   attrGroups, setAttrOrder,
 } = useSummaryData({
   projectUid, imageUids: computed(() => props.imageUids), setUid, module: props.module,
@@ -827,6 +828,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
  v-tooltip.bottom="designMarkState.tip" @click="useDesignCompare">
                 <i class="pi pi-bullseye" />
               </button>
+              <DotsSelect v-model="canvasDots" label-class="cc-eyebrow" :levels="dotsLevels" :design-n="dotsLevels.find(l => l.value === 'replicate')?.label" />
             </div>
             <CcToggle class="lc-pool" v-model="poolGroups" label="pool to groups"
               v-tooltip.bottom="'Pool across populations and images so each plot shows one series per Split-by group only'" />
@@ -882,7 +884,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                           :spec="specById[entry.contents[i]!.ref]"
                           :project-uid="projectUid" :image-uid="imageUid"
                           :set-uid="panelSetUid" :image-uids="panelImageUids" :scope="panelScope"
-                          :group-attr="panelGroupAttr" :group-order="attrGroups" :replicate-attrs="designReplicate" :series="panelSeries(i, entry.contents[i]!)" :series-color="seriesColor"
+                          :group-attr="panelGroupAttr" :group-order="attrGroups" :replicate-attrs="designReplicate" :unit-attrs="designUnit" :canvas-stat-unit="canvasDots" :uid-replicate="designUidReplicate" :series="panelSeries(i, entry.contents[i]!)" :series-color="seriesColor"
                           :vis="panelVis(entry.contents[i]!)" :ui="entry.contents[i]!.state" :collapse-series="poolGroups"
                           :reload-token="panelReloadToken(panelSeries(i, entry.contents[i]!))" :persist-key="`${canvasKey}:slot:${i}`" :any-pop-change="anyPopChange"
                           @activate="layout.setActive(canvasKey, i)" @remove="clearSlot(i)" @duplicate="duplicateSlot(i)"

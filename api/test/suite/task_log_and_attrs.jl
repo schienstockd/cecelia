@@ -90,6 +90,15 @@
         end
         for k in ("crop_source_uid", "crop_source_value_name", "crop_box"); delete!(img2.meta, k); end
         save!(img2)
+        # `taskDir=1` adds the image's metadata dir for the Python project view (run_scratch); without
+        # the flag — what the GUI and the observer send — the payload does not carry it
+        let q = "/api/images/meta?projectUid=$uid&imageUid=$(img2.uid)"
+            @test !haskey(JSON3.read(api_images_meta(HTTP.Request("GET", q))[2]).image, :taskDir)
+            r = JSON3.read(api_images_meta(HTTP.Request("GET", q * "&taskDir=1"))[2])
+            @test normpath(r.image.taskDir) == normpath(img2._dir)
+            @test isdir(r.image.taskDir) && basename(rstrip(r.image.taskDir, ['/', '\\'])) == img2.uid
+            @test r.image.uid == img2.uid && haskey(r.image, :channelNames)   # the rest unchanged
+        end
         @test api_images_meta(HTTP.Request("GET", "/api/images/meta?projectUid=$uid"))[1] == 400           # imageUid missing
         @test api_images_meta(HTTP.Request("GET", "/api/images/meta?projectUid=$uid&imageUid=nope"))[1] == 404
 

@@ -88,3 +88,41 @@ describe('CollapsibleSection accordion', () => {
     expect(open()).toEqual([false, false, false])
   })
 })
+
+describe('CollapsibleSection actions', () => {
+  const mountWithAction = (defaultOpen: boolean) => {
+    let clicks = 0
+    const host = mountInto({
+      render: () => h(CollapsibleSection, { label: `S${n++}`, defaultOpen }, {
+        default: () => 'body',
+        actions: () => h('button', { class: 't-act', onClick: () => { clicks++ } }, 'copy'),
+      }),
+    })
+    return { host, clicks: () => clicks }
+  }
+  const opacity = (el: Element) => Number(getComputedStyle(el.closest('.cs-actions')!).opacity)
+
+  it('a click on an action runs it and does not fold the section', async () => {
+    const { host, clicks } = mountWithAction(true)
+    await frames()
+    await userEvent.click(host.querySelector<HTMLElement>('.t-act')!)
+    expect(clicks()).toBe(1)
+    expect(host.querySelector<HTMLElement>('.cs-body')!.style.display).not.toBe('none')
+  })
+
+  it('shows on the open section; on a closed one only while the bar is hovered', async () => {
+    const open = mountWithAction(true).host
+    const shut = mountWithAction(false).host
+    // read the end state, not a frame of the fade (and no real-time wait, which would let an earlier
+    // test's debounced profile write fire inside this one)
+    const noFade = document.head.appendChild(Object.assign(document.createElement('style'),
+      { textContent: '.cs-actions { transition: none !important; }' }))
+    await frames()
+    expect(opacity(open.querySelector('.t-act')!)).toBe(1)
+    expect(opacity(shut.querySelector('.t-act')!)).toBe(0)
+    // the bar, not the toggle: the toggle's tooltip would persist a profile setting (network)
+    await userEvent.hover(shut.querySelector<HTMLElement>('.cs-actions')!)
+    expect(opacity(shut.querySelector('.t-act')!)).toBe(1)
+    noFade.remove()
+  })
+})

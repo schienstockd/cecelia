@@ -302,6 +302,15 @@ end
         @test m2.valueName == "default"
         @test m2.activeValueName == "smoothed"
         @test Set(m2.valueNames) == Set(["default", "smoothed"])
+
+        # Stored in nm: `voxelUm` is converted to µm (500 nm = 0.5 µm), so the unit it is labelled
+        # with is µm — not the stored "nanometer", which printed every length 1000× off.
+        merge!(img.meta, Dict{String,Any}("PhysicalSizeX" => 500.0, "PhysicalSizeY" => 500.0,
+                                          "PhysicalSizeUnit" => "nanometer"))
+        save!(img)
+        m3 = ask("projectUid=$(proj.uid)&imageUid=$(img.uid)")
+        @test m3.voxelUm[1] ≈ 0.5
+        @test m3.spaceUnit == "µm"
     finally
         old === nothing ? delete!(dirs, "projects") : (dirs["projects"] = old)
     end
