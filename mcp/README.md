@@ -202,8 +202,9 @@ skips), `pd`, `np` and the readers. The reply names files it wrote in scratch, i
 (an audit hook) and files anyone changed in the project during the call (an mtime walk that skips
 stores). Each call is logged to `<scratch>/_calls.jsonl`. Scratch is a working folder: a session's
 folder nothing wrote to for 30 days is deleted when a kernel next starts on the project (logged in
-`scratch/_swept.jsonl`). Scratch finds a number; a reported number
-comes from a registered step, a tool, a notebook or a module. Plan: `docs/todo/AGENT_SCRATCH_PLAN.md`.
+`scratch/_swept.jsonl`). Scratch finds a number and is not kept: before answering, the agent promotes the
+code behind each number it reports (`promote_scratch`, below), and a reply that returned something or
+wrote a file says so in `kept`. Plan: `docs/todo/AGENT_SCRATCH_PLAN.md`.
 
 `promote_scratch` keeps what scratch found: the agent's self-contained code becomes a set-scope module
 `analysis.<name>` in the user's modules folder (`cecelia_mcp/promote.py`) and runs once on a set through

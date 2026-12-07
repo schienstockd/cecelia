@@ -68,6 +68,9 @@ class KernelTest(_KernelCase):
         self.assertEqual(Path(r["scratch"]), self.proj / "scratch" / "sess01")
         r = self.run_code("x + 1")                                    # state persists
         self.assertEqual(r["value"], "42")
+        self.assertIn("promote_scratch", r["kept"])                  # a returned number is not kept
+        self.assertNotIn("kept", self.run_code("y = 1"))               # nothing returned, nothing to keep
+        self.assertIn("kept", self.run_code("_ = (SCRATCH / 'm.csv').write_text('2')"))  # a saved table
         r = self.run_code("import pathlib\npathlib.Path.cwd().resolve() == SCRATCH.resolve()")
         self.assertEqual(r["value"], "True")                          # cwd is the scratch folder
 
