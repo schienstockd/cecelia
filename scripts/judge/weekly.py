@@ -51,7 +51,7 @@ from cecelia.effectiveness.attribution import footer, run_lines  # noqa: E402
 from cecelia.effectiveness import read_events  # noqa: E402
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
 from cecelia.effectiveness.judge_staleness import backlog_warning  # noqa: E402
-from cecelia.effectiveness.state import state_dir, try_lock  # noqa: E402
+from cecelia.effectiveness.state import judge_worktree, state_dir, try_lock  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 
 
@@ -115,7 +115,7 @@ def _note_rate_limit(error: Exception, stage: str) -> bool:
 
 
 def default_worktree() -> pathlib.Path:
-    return state_dir() / "judge-worktree"
+    return judge_worktree()
 
 
 _PIXI_ENV_PREFIXES = ("PIXI_", "CONDA_")

@@ -1,5 +1,6 @@
 """`pixi run park` / `pixi run release` — hold a cleared Claude Code session until evening, then
-resume every parked session in the background so it works and merges overnight.
+resume every parked session in the background so it works and merges overnight (and on, after a
+usage limit, at whatever hour it lifts).
 
 - `park` (typed as `! pixi run park ["<message>"]` in the session's window, so no model turn) finds
   its own session (`claude_sessions.calling_session`) and writes `parked/<session-id>.json` under
@@ -9,10 +10,10 @@ resume every parked session in the background so it works and merges overnight.
   appends `{message, at, id}` to the record's `releases`. A session whose window is still open is
   skipped (a resume would start a copy); one left running in the background from an earlier release
   is stopped first (`claude stop`, which keeps the conversation) unless it is busy.
-- `resume` (every 15 min overnight, `park-resume.timer`, or by hand) finds released sessions whose
+- `resume` (every 15 min, `park-resume.timer`, or by hand) finds released sessions whose
   last turn is the CLI's usage-limit refusal and, once the limit has lifted, resumes each with
   "continue" (`CONTINUE_MESSAGE`), stopping its idle background run first. A release that lands on a
-  spent limit, or a session the limit cuts off mid-night, goes on by itself, at most
+  spent limit, or a session the limit cuts off at any hour, goes on by itself, at most
   `MAX_LIMIT_RESUMES` times a day.
 - `finish` (end of the nightly fix window, start of each release, or by hand) stops every released
   session whose PR merged at its worktree's head and is no longer working, and marks its record

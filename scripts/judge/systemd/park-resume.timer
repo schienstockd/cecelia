@@ -1,14 +1,13 @@
 [Unit]
-Description=Park and release — resume sessions the usage limit stopped, every 15 min overnight
+Description=Park and release — resume sessions the usage limit stopped, every 15 min
 Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/todo/PARK_RELEASE_PLAN.md
 
 [Timer]
-# 20:15–06:45: the hours released sessions run in. A session the limit stopped is resumed within 15 min
-# of the reset. Not at 20:00, so park-release.timer's release isn't held behind a resume pass (both take
-# one lock; the release waits for it, a resume gives way). Not after 06:45: a resume starts nothing that runs on into the owner's day
-# from a late start (a run that began earlier still can).
-OnCalendar=*-*-* 20:15/15:00
-OnCalendar=*-*-* 21..23,00..06:00/15:00
+# All day: a limit lifts at any hour (a five-hour window spent in the morning resets mid-afternoon), and a
+# released session the limit stopped is resumed within 15 min of the reset. At :05/:20/:35/:50, so
+# 20:00's park-release.timer isn't held behind a resume pass (both take one lock; the release waits for
+# it, a resume gives way).
+OnCalendar=*-*-* *:05/15
 Unit=park-resume.service
 
 [Install]

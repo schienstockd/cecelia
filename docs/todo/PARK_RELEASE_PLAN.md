@@ -73,8 +73,8 @@ The test used a throwaway session (Haiku, two one-word turns).
    - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd.
    Release then appends `{message, time, short id}` to the record's `releases` list, and prints one line per session.
 4. **When release runs (decided 2026-12-03): 20:00 by timer.**
-   - It is a systemd user timer in `scripts/judge/systemd/` beside `weekly-judge.timer`, installed by the
-     same `cp` step its README documents.
+   - It is a systemd user timer in `scripts/judge/systemd/` beside `weekly-judge.timer`, installed with
+     the others by `pixi run install-timers` (links into the judge worktree; a `cp` step until 2026-12-07).
    - The service is `Type=oneshot`, so it sets `KillMode=process`. Otherwise systemd kills what is left
      in its cgroup when `ExecStart` returns, and that could include the background sessions it just
      started.
@@ -123,7 +123,7 @@ The test used a throwaway session (Haiku, two one-word turns).
 - **P2: usage limits. Built 2026-12-07.** The data: the first release (2026-12-06) sent 13 sessions at
   20:00 onto a spent five-hour window; all 13 got the CLI's limit refusal (reset 20:50) as their only
   turn and stopped, and as released records nothing sent them again. Re-armed by hand the next morning.
-  - `pixi run park-resume` (`resume_limited`), on `park-resume.timer` every 15 min 20:15–06:45 (not 20:00, so the release isn't
+  - `pixi run park-resume` (`resume_limited`), on `park-resume.timer` every 15 min all day, at :05/:20/:35/:50 (not 20:00, so the release isn't
     held behind a resume pass: `release` and `finish` wait for the lock, a resume gives way): a
     released, unfinished record whose session's last turn is the CLI's `<synthetic>` limit refusal
     (`limit_stop` reads the transcript tail; `claude_cli.synthetic_limit`) is resumed with
@@ -136,8 +136,19 @@ The test used a throwaway session (Haiku, two one-word turns).
     (`RESET_FALLBACK`) and would otherwise be resumed every hour. Past that it prints `hold` and waits for him.
   - A timer, not one process waiting for the reset (the earlier design, `auto_fix.wait_for_reset`):
     it also catches a session the limit cuts off mid-night, needs no deadline, and keeps no process
-    alive between passes. No resume STARTS after 06:45; one started late in the night can still run
-    on into his day, as any released run can.
+    alive between passes. It ran 20:15–06:45 at first, so no resume started in his day. Dropped
+    2026-12-07: three sessions re-armed by hand at 09:05 hit the five-hour limit at 10:00–10:44, it reset
+    at 14:00, and nothing would have looked before 20:15 while their PRs went into conflict with main.
+    A limit lifts at any hour once sessions run by day, and an open window is still never touched.
+    The cost: a released session the limit stops near dawn is now resumed in the morning (≤ 3 times),
+    on the same five-hour window his own windows use, which the evening release was meant to avoid.
+    Read from `journalctl --user -u park-resume.service` in the first weeks: a morning `went` line
+    on a day he hit the limit himself is the signal to bring a daytime gap back.
+  - The units are installed as links into the judge worktree (`pixi run install-timers`), so a merged
+    schedule change goes live at the next reset to main (`cron_pass.sh` reloads systemd after it)
+    instead of waiting for a hand copy. That holds for units already linked: a unit added on main needs
+    `install-timers` run again, and one removed leaves a dangling link and its timer enabled until
+    disabled by hand.
   - Released sessions and the nightly fixer share the night's limit, and every limited record is
     resumed in the same pass a few minutes after the reset (the ~01:50 one falls in the fixer window).
     Whether the fixer is starved is read from its run log in the first weeks.
