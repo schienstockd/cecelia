@@ -14,7 +14,7 @@ const cmp = (o: Partial<ComparisonsResult>): ComparisonsResult => ({
 describe('statsInfoOf', () => {
   it('carries the test and the reason together', () => {
     expect(statsInfoOf(cmp({ autoReason: '2 groups → Mann-Whitney U (rank-based)' })))
-      .toEqual({ note: 'Mann-Whitney U (two-sided)', reason: '2 groups → Mann-Whitney U (rank-based)', findings: [] })
+      .toEqual({ note: 'Mann-Whitney U (two-sided)', reason: '2 groups → Mann-Whitney U (rank-based)', findings: [], pairable: false })
   })
 
   it('has no reason when the user NAMED the test (nothing was chosen for them)', () => {
@@ -24,6 +24,13 @@ describe('statsInfoOf', () => {
   it('carries the comparison QC findings from the server', () => {
     const f = { level: 'warn' as const, code: 'stats.few_replicates', short: 'n = 3', long: 'Add images.' }
     expect(statsInfoOf(cmp({ findings: [f] })).findings).toEqual([f])
+  })
+
+  it('offers Paired only where the server found the dots pair', () => {
+    expect(statsInfoOf(cmp({ pairing: 'paired' })).pairable).toBe(true)
+    expect(statsInfoOf(cmp({ pairing: 'partial' })).pairable).toBe(true)
+    expect(statsInfoOf(cmp({ pairing: 'unpaired' })).pairable).toBe(false)
+    expect(statsInfoOf(cmp({ pairing: 'none' })).pairable).toBe(false)
   })
 
   it('is empty for no comparisons — the plot ran no test', () => {
@@ -39,7 +46,7 @@ describe('statsNotice', () => {
     long: 'Set Datapoint to image — cells from one image aren\'t independent samples.' }
   const few = { level: 'warn' as const, code: 'stats.few_replicates',
     short: 'n = 3 — a rank test can\'t go below p = 0.1', long: 'Add images, or report the comparison as descriptive.' }
-  const info = (findings: typeof rep[]) => ({ note: 'Mann-Whitney U', reason: '', findings })
+  const info = (findings: typeof rep[]) => ({ note: 'Mann-Whitney U', reason: '', findings, pairable: false })
 
   it('shows the finding on the plot, problem and action on hover — the QC badge fold', () => {
     expect(statsNotice(info([rep]), true)).toEqual({ text: rep.short, tip: `${rep.short}\n→ ${rep.long}` })
