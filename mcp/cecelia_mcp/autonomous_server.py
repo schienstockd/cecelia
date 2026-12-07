@@ -233,11 +233,13 @@ def promote_scratch(name: str, code: str, image_set: str, run: str = "run1", lab
     `code` is self-contained Python, not the kernel's history: a fresh process runs it with the names
     run_scratch presets (`cc`, `pd`, `np`, the readers), `SCRATCH` pointing at the run's own folder
     `<project>/analyses/<name>/<run>/`, plus `IMAGE_UIDS` (the set's included images), `PARAMS` and
-    `RUN`. Read the images through `IMAGE_UIDS` (`cc.image(uid)`), not `cc.images` or a set named in the
-    code: the run, its record and a rerun on another set then cover the same images. Save every table
-    and figure to SCRATCH. That folder goes with an export; scratch/ does not.
+    `RUN`. There `cc` sees only those images (`cc.images`, `cc.sets`, `cc.set_images`), so the run, its
+    record and a rerun on another set cover the same images; a set named in the code that the run is not
+    on is an error. Save every table and figure to SCRATCH. Seed anything random (`random_state=`,
+    `np.random.default_rng(0)`): a rerun must give the same numbers. That folder goes with an export; scratch/ does not.
     `name` is camelCase (`afVsOldPops`). Calling again under the same name rewrites the code; give a new
-    `run` — an existing run is never replaced (the refusal names a free run name).
+    `run` — an existing run is never replaced (the refusal names a free run name). The modules folder is
+    the machine's: a name another project's kept analysis holds is refused.
 
     Returns run_task's tasks, wait_for_tasks' `states`, `outDir` and the `files` the run wrote. Check those
     files against what you found in scratch before you report: a number you report from them names the

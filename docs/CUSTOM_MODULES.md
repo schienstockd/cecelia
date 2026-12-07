@@ -453,8 +453,11 @@ methods report names the file and its hash.
 
 - **The header** (`cecelia.scratch.kept.kept_env`) gives the code the names it had in scratch: `cc` (the
   project), `pd`, `np`, the readers. `SCRATCH` is the run's folder, and `IMAGE_UIDS` lists the set's images.
-  Code that ran in scratch runs here unchanged. Kept code should read its images through `IMAGE_UIDS`, so a
-  run covers the set it was started on.
+  Code that ran in scratch runs here unchanged, except that `cc` sees only the run's images
+  (`ProjectView.keep_only`), so a run covers the set it was started on and nothing else.
+- **A name belongs to one project.** The modules folder is the machine's, so `_run.py`'s header names the
+  project it was promoted from, and promoting the same name from another project is refused: rewriting
+  the code would change what the first project's next run does.
 - **A run never writes over another.** The output param `run` is in namespace `analysis`, so the GUI-mode
   write check (`run_write_check`) sees an existing run folder and refuses it with a free name. The run
   itself refuses an existing folder too. A failed run's folder is removed, so the name stays free.

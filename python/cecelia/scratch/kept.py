@@ -15,7 +15,7 @@ from cecelia.utils import script_utils
 
 
 def kept_env(params: dict | None = None) -> dict:
-    """`scratch_env(projectUid, outDir)` plus `IMAGE_UIDS` (the run's images, in the order given),
+    """`scratch_env(projectUid, outDir)`, its `cc` cut to the run's images, plus `IMAGE_UIDS` (the run's images, in the order given),
     `PARAMS` (the run's other params) and `RUN` (its name). `os.chdir`s into the output folder, as the
     scratch kernel does, so a bare relative path lands there too."""
     from cecelia.cecelia_client import scratch_env
@@ -26,6 +26,8 @@ def kept_env(params: dict | None = None) -> dict:
     out = Path(p["outDir"])
     env = scratch_env(p["projectUid"], out)
     os.chdir(out)
-    env.update({"IMAGE_UIDS": list(p.get("imageUids") or []), "PARAMS": dict(p.get("params") or {}),
+    uids = list(p.get("imageUids") or [])
+    env["cc"].keep_only(uids)   # code that loops `cc.images` or `cc.set_images(...)` reads the run's images
+    env.update({"IMAGE_UIDS": uids, "PARAMS": dict(p.get("params") or {}),
                 "RUN": str(p.get("run") or "")})
     return env

@@ -50,6 +50,18 @@ class WriteModule(unittest.TestCase):
             self.assertFalse(Path(d, "analysis", "kept_run.py").exists())
 
 
+class ModuleOwner(unittest.TestCase):
+    def test_another_projects_kept_analysis_is_never_rewritten(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(pr.write_module(Path(d), "kept", pr.module_files("kept", "a = 1", "", "PA"), "PA"))
+            run_py = Path(d, "analysis", "kept_run.py")
+            self.assertEqual(pr.module_owner(run_py.read_text(encoding="utf-8")), "PA")
+            with self.assertRaisesRegex(pr.PromoteError, "project PA's kept analysis"):
+                pr.write_module(Path(d), "kept", pr.module_files("kept", "b = 2", "", "PB"), "PB")
+            self.assertTrue(run_py.read_text(encoding="utf-8").endswith("a = 1\n"))   # PA's code stays
+            self.assertFalse(pr.write_module(Path(d), "kept", pr.module_files("kept", "a = 3", "", "PA"), "PA"))
+
+
 class FakeClient:
     """The AutonomousClient surface promote_analysis uses, with route replies shaped as the backend's."""
 

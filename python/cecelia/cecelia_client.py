@@ -193,6 +193,19 @@ class ProjectView:
             raise KeyError(f"{key!r}: no set with that uid or name")
         return [self.images[u] for u in self.sets[uid]["images"]]
 
+    def keep_only(self, image_uids) -> None:
+        """Cut this view to `image_uids` (a kept analysis's run): `images`, each set's `images` and
+        `sets` (a set with none of them left goes) then see only those, so code written against the
+        whole project reads exactly the run's images."""
+        keep = set(image_uids)
+        missing = keep - set(self.images)
+        if missing:
+            raise KeyError(f"images not in project {self.uid}: {', '.join(sorted(missing))}")
+        self.images = {u: im for u, im in self.images.items() if u in keep}
+        for s in self.sets.values():
+            s["images"] = [u for u in s["images"] if u in keep]
+        self.sets = {u: s for u, s in self.sets.items() if s["images"]}
+
     def __repr__(self):
         return (f"<project {self.uid} {self.name!r}: {len(self.images)} images in "
                 f"{len(self.sets)} sets — .sets, .images, .image(), .set_images()>")

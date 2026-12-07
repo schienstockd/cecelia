@@ -45,9 +45,11 @@ Cecelia._run_task(::KeptAnalysis_{name}, imgs::Vector{{Cecelia.CciaImage}}, para
 Cecelia.register_task!("{category}.{name}", KeptAnalysis_{name}(); spec = joinpath(@__DIR__, "{name}.json"))
 '''
 
+_OWNER = "# project: "   # the header line naming the project the kept code was promoted from
 _PY_HEADER = '''# Kept analysis `{name}`, written by promote_scratch. The names below are scratch's (`cc`, `pd`, `np`,
-# the readers) with SCRATCH = this run's folder in <project>/analyses/{name}/<run>/, plus IMAGE_UIDS
-# (the run's images), PARAMS and RUN. cecelia/scratch/kept.py.
+# the readers) with SCRATCH = this run's folder in <project>/analyses/{name}/<run>/ and `cc` seeing only
+# the run's images, plus IMAGE_UIDS, PARAMS and RUN. cecelia/scratch/kept.py.
+{owner}{project}
 from cecelia.scratch.kept import kept_env
 globals().update(kept_env())
 # ── kept code ──
@@ -58,7 +60,7 @@ class PromoteError(ValueError):
     """A promotion refused before anything ran: the message says why and what to do."""
 
 
-def module_files(name: str, code: str, label: str = "") -> dict[str, str]:
+def module_files(name: str, code: str, label: str = "", project_uid: str = "") -> dict[str, str]:
     """The three files of kept analysis `name`, by file name."""
     if not NAME_RE.match(name or ""):
         raise PromoteError(f"name {name!r}: use camelCase letters and digits, starting lower-case "
@@ -80,7 +82,7 @@ def module_files(name: str, code: str, label: str = "") -> dict[str, str]:
     return {
         f"{name}.json": json.dumps(spec, indent=2) + "\n",
         f"{name}.jl": _JL.format(name=name, category=CATEGORY),
-        f"{name}_run.py": _PY_HEADER.format(name=name) + code.rstrip() + "\n",
+        f"{name}_run.py": _PY_HEADER.format(name=name, owner=_OWNER, project=project_uid) + code.rstrip() + "\n",
     }
 
 
@@ -88,15 +90,28 @@ def _analyses_rel(name: str, run: str) -> str:
     return f"analyses/{name}/{run}"
 
 
-def write_module(modules_dir: Path, name: str, files: dict[str, str]) -> bool:
+def module_owner(run_py: str) -> str:
+    """The project a `_run.py` was promoted from (its header), "" when it names none."""
+    for line in run_py.splitlines()[:8]:
+        if line.startswith(_OWNER):
+            return line[len(_OWNER):].strip()
+    return ""
+
+
+def write_module(modules_dir: Path, name: str, files: dict[str, str], project_uid: str = "") -> bool:
     """Write `files` into `<modules_dir>/analysis/`. True = the `.jl` is new (the backend must load it).
-    Refuses a name whose `.jl` exists with other content: another module holds it, and a loaded `.jl`
-    changes only with a server restart."""
+    Refuses a name whose `.jl` exists with other content (another module holds it, and a loaded `.jl`
+    changes only with a server restart), and a kept analysis another project promoted: the modules
+    folder is the machine's, so rewriting its code would change what that project's next run does."""
     folder = Path(modules_dir) / CATEGORY
     jl = folder / f"{name}.jl"
     new = not jl.exists()
     if not new and jl.read_text(encoding="utf-8") != files[jl.name]:
         raise PromoteError(f"{CATEGORY}.{name} is another module's name ({jl}): pick a new name")
+    run_py = folder / f"{name}_run.py"
+    owner = module_owner(run_py.read_text(encoding="utf-8")) if run_py.exists() else ""
+    if owner and owner != project_uid:
+        raise PromoteError(f"{CATEGORY}.{name} is project {owner}'s kept analysis: pick a new name")
     folder.mkdir(parents=True, exist_ok=True)
     for fname, text in files.items():
         if fname.endswith(".jl") and not new:
@@ -126,7 +141,7 @@ def promote_analysis(client, project_uid: str, name: str, code: str, set_key: st
     `AutonomousClient`: every request goes through its route allow-list and project lock."""
     if not RUN_RE.match(run or ""):
         raise PromoteError(f"run {run!r}: letters, digits, - and _ only")
-    files = module_files(name, code, label)
+    files = module_files(name, code, label, project_uid)
     listing = client._request("GET", "/api/images", {"projectUid": project_uid})
     sets = {s.get("uid"): s.get("name", "") for s in listing.get("sets") or []}
     set_uid = set_key if set_key in sets else next((u for u, n in sets.items() if n == set_key), None)
@@ -147,7 +162,7 @@ def promote_analysis(client, project_uid: str, name: str, code: str, set_key: st
                            "replaced: " + (f"use run={free!r}" if free else "pick another run name"))
     modules_dir = Path(client._request("GET", "/api/tasks/custom-modules")["dir"])
     fun = f"{CATEGORY}.{name}"
-    if write_module(modules_dir, name, files):
+    if write_module(modules_dir, name, files, project_uid):
         res = client._request("POST", "/api/tasks/custom-modules/reload", body={})
         jl = str(modules_dir / CATEGORY / f"{name}.jl")
         failed = [f.get("error", "") for f in res.get("failed") or [] if Path(f.get("path", "")) == Path(jl)]

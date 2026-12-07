@@ -161,6 +161,27 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class KeepOnlyTest(_ViewCase):
+    """`ProjectView.keep_only`: a kept run's `cc` sees only the run's images, so code that loops
+    `cc.images` or `cc.set_images(...)` cannot read an excluded image or another set."""
+
+    def test_the_view_is_cut_to_the_run_images(self):
+        from cecelia.cecelia_client import ImageView
+        v = self.view
+        row = {"uid": "other1", "name": "o", "setUid": "S2", "setName": "set-B", "included": True}
+        v.images["other1"] = ImageView(v, row)
+        v.sets["S2"] = {"name": "set-B", "images": ["other1"]}
+        v.images["excl1"] = ImageView(v, {**row, "uid": "excl1", "setUid": fake.SET_UID, "included": False})
+        v.sets[fake.SET_UID]["images"].append("excl1")
+        v.keep_only([fake.IMAGE_UID])
+        self.assertEqual(list(v.images), [fake.IMAGE_UID])
+        self.assertEqual([im.uid for im in v.set_images("set-A")], [fake.IMAGE_UID])
+        with self.assertRaises(KeyError):          # a set none of the run's images are in is gone
+            v.set_images("set-B")
+        with self.assertRaises(KeyError):
+            v.keep_only(["nope"])
+
+
 class KeptRunTest(_ViewCase):
     """A kept analysis's `_run.py` (promote_scratch: the `kept_env` header + the agent's code) runs as
     `run_py` launches it — a subprocess with `--params` — with scratch's names and SCRATCH = its folder."""
