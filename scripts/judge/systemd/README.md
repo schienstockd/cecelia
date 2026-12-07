@@ -17,9 +17,9 @@ Then install the units:
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp scripts/judge/systemd/{weekly-judge,weekly-chart,nightly-fix,park-release}.{service,timer} ~/.config/systemd/user/
+cp scripts/judge/systemd/{weekly-judge,weekly-chart,nightly-fix,park-release,park-resume}.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now weekly-judge.timer weekly-chart.timer nightly-fix.timer park-release.timer
+systemctl --user enable --now weekly-judge.timer weekly-chart.timer nightly-fix.timer park-release.timer park-resume.timer
 loginctl enable-linger "$USER"   # fire when you're not logged in
 ```
 
@@ -58,7 +58,9 @@ worktree (`tidy-*.log`; `JUDGE_TIDY=0` skips it).
 `park-release.timer` resumes every parked Claude Code session in the background at 20:00
 (`pixi run release`, then `prune-worktrees --remove`): park one with `! pixi run park` in its window and
 close the window. It takes no cron lock (it starts sessions and returns in seconds) and does nothing
-when nothing is parked. Design: [`docs/todo/PARK_RELEASE_PLAN.md`](../../../docs/todo/PARK_RELEASE_PLAN.md).
+when nothing is parked. `park-resume.timer` (every 15 min, 20:15–06:45, `pixi run park-resume`) resumes a
+released session the usage limit stopped with "continue" once the limit has lifted — a release that
+lands on a spent limit, or a session cut off mid-night. Design: [`docs/todo/PARK_RELEASE_PLAN.md`](../../../docs/todo/PARK_RELEASE_PLAN.md).
 
 ## Issues are the default
 

@@ -1,6 +1,6 @@
 # Park and release — hold a cleared session until evening, release them all with one command
 
-**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); a release not yet seen. P2 waits for data; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
+**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); the first release ran 2026-12-06 and hit the usage limit. P2 (limit resume) built 2026-12-07; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
 [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md) (banner
 point 4). **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md) records what was asked; this
 plan changes how the asks are run. **Schematic:** `~/Downloads/TMP/park_release_workflow_mock.png`.
@@ -120,20 +120,29 @@ The test used a throwaway session (Haiku, two one-word turns).
     reached the PATH line of `~/.bashrc`), so the unit now sets `PATH` itself, fnm's default Node included. To check: install the timer, park two sessions, and read
     `journalctl --user -u park-release.service` and `pixi run agents` at 20:05.
   - Done when: one evening release goes through with ≥5 parked sessions.
-- **P2: usage limits. Not built: waits for data.** How often a released session stops on the limit has not been
-  measured. Build it if the first two weeks'
-  morning rows show sessions stopped on the limit.
-  - A session stopped by the usage limit is resumed after the reset with "continue", once a night.
-    - Its background process is still alive, so a plain `--bg --resume` would copy it.
-      `claude stop <id>` first (the conversation is kept), then resume.
-    - The limit message is read from the transcript's tail. `claude_cli.reset_at` gives the reset
-      time.
-    - The deadline passed to `auto_fix.wait_for_reset` is 04:45, the end of the fixer window
-      (`cron_pass.sh` `FIX_UNTIL_SEC`). The window opened by the 20:00 release resets around 01:00.
-      An earlier deadline would skip that reset, and that is the common case. Released sessions and
-      the fixer then share the night's limit. Whether the fixer is starved is read from its run log in
-      the first weeks. `wait_for_reset` lives in `scripts/judge/`, so it moves into the package or is
-      called from a script.
+- **P2: usage limits. Built 2026-12-07.** The data: the first release (2026-12-06) sent 13 sessions at
+  20:00 onto a spent five-hour window; all 13 got the CLI's limit refusal (reset 20:50) as their only
+  turn and stopped, and as released records nothing sent them again. Re-armed by hand the next morning.
+  - `pixi run park-resume` (`resume_limited`), on `park-resume.timer` every 15 min 20:15–06:45 (not 20:00, so the release isn't
+    held behind a resume pass: `release` and `finish` wait for the lock, a resume gives way): a
+    released, unfinished record whose session's last turn is the CLI's `<synthetic>` limit refusal
+    (`limit_stop` reads the transcript tail; `claude_cli.synthetic_limit`) is resumed with
+    `CONTINUE_MESSAGE` once the limit has lifted (+2 min). The lift is the row's `quotaLimits.resetsAt`,
+    else the message's clock time read as of when it was written (`parse_reset`).
+  - Its background process is still alive, so a plain `--bg --resume` would copy it: `claude stop <id>`
+    first (the conversation is kept), then resume. Busy or open-window sessions are skipped.
+  - At most `MAX_LIMIT_RESUMES` (3) resumes per record in 24 h. A weekly limit waits for its own
+    reset (its `resetsAt`, or its dated text); one whose reset can't be read is taken as an hour away
+    (`RESET_FALLBACK`) and would otherwise be resumed every hour. Past that it prints `hold` and waits for him.
+  - A timer, not one process waiting for the reset (the earlier design, `auto_fix.wait_for_reset`):
+    it also catches a session the limit cuts off mid-night, needs no deadline, and keeps no process
+    alive between passes. No resume STARTS after 06:45; one started late in the night can still run
+    on into his day, as any released run can.
+  - Released sessions and the nightly fixer share the night's limit, and every limited record is
+    resumed in the same pass a few minutes after the reset (the ~01:50 one falls in the fixer window).
+    Whether the fixer is starved is read from its run log in the first weeks.
+  - Each resume is a `releases` entry (`resume: true`): `waiting()` stays false (the 20:00 run never
+    resends it) and the ledger drops the text like any release.
 - **P3: park a new ask without opening a window.** `pixi run park-new "<ask>"` creates the worktree with
   `bootstrap-worktree` and parks a fresh session to start at release. Build only if P1's numbers show
   fire-and-forget asks still open windows. Gate lifted by the maintainer (2026-12-04): designed in
