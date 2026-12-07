@@ -287,7 +287,12 @@ function api_plot_data(body_bytes::Vector{UInt8})
     # `_replicate_frame`). Runs as the image collapse over the relabelled frame.
     rep_v     = get(body, "replicateAttrs", nothing)
     replicate_attrs = rep_v isa AbstractVector ? String[string(a) for a in rep_v if !isempty(string(a))] : String[]
-    image_agg = Symbol(string(get(body, "imageAgg", "mean")))         # per-image collapse: mean | median
+    image_agg = Symbol(string(get(body, "imageAgg", "mean")))         # per-image collapse: mean | median | sum
+    # `perPop` {valueName, pop}: divide each image's value by that population's count in the image —
+    # "specks in contact per nucleus" (plot_data.jl `_per_population_frame`); any segmentation
+    per_v     = get(body, "perPop", nothing)
+    per = per_v isa AbstractDict && !isempty(string(get(per_v, "valueName", ""))) && !isempty(string(get(per_v, "pop", ""))) ?
+          (string(per_v["valueName"]), string(per_v["pop"])) : nothing
     composition = _wbool(body, "composition", false)  # categorical measure → per-image category fractions
     gb_v      = get(body, "groupBy", nothing)
     group_by  = (gb_v === nothing || isempty(string(gb_v))) ? nothing : string(gb_v)
@@ -343,7 +348,14 @@ function api_plot_data(body_bytes::Vector{UInt8})
     scope in (:per_image, :summarised) || return _gerr(400, "scope must be per_image or summarised")
     stat_unit in (:individual, :image, :replicate) || return _gerr(400, "statUnit must be individual, image or replicate")
     stat_unit == :replicate && isempty(replicate_attrs) && return _gerr(400, "statUnit replicate needs replicateAttrs")
-    image_agg in (:mean, :median) || return _gerr(400, "imageAgg must be mean or median")
+    image_agg in (:mean, :median, :sum) || return _gerr(400, "imageAgg must be mean, median or sum")
+    if per !== nothing
+        # a ratio per population only for values that add up over an image: its count, or its total
+        counts = measure === nothing && chart in ("boxplot", "violin", "strip", "points", "bar") && normalize == :none
+        totals = measure !== nothing && chart in ("boxplot", "points", "bar") && stat_unit != :individual && image_agg == :sum
+        (counts || totals) ||
+            return _gerr(400, "perPop needs each point to be an image's count or total (statUnit image + imageAgg sum)")
+    end
 
     # A PRECOMPUTED per-population-PAIR statistic (the interaction matrix) has no population
     # selection: its rows/columns are fixed by the `neighbourStats` run it reads, so requiring pops
@@ -437,7 +449,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                   [string(p) for p in get(body, "pops", String[])], chart;
                                   scope = scope, value_name = isempty(vn_req) ? nothing : vn_req,
                                   granularity = gran, measure = measure, nbins = nbins,
-                                  normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, unit_map = unit_map,
+                                  normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, per = per, unit_map = unit_map,
                                   matrix_mode = matrix_mode, measures = measures, category = category,
                                   separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                                   attr_map = attr_map, attr_order = group_order, cluster_suffix = cluster_suffix,
@@ -445,7 +457,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                 plot_summary_data(first.(pairs), last.(pairs), pop_type, targets, chart;
                                   scope = scope, granularity = gran, measure = measure,
                                   nbins = nbins, normalize = normalize, group_by = group_by,
-                                  collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, unit_map = unit_map,
+                                  collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = agg_unit, image_agg = image_agg, composition = composition, per = per, unit_map = unit_map,
                                   matrix_mode = matrix_mode, measures = measures, category = category,
                                   separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                                   attr_map = attr_map, attr_order = group_order,
@@ -466,14 +478,14 @@ function api_plot_data(body_bytes::Vector{UInt8})
                               # plot_data.jl (_cluster_pop_vn) pick the run's value_name from `suffix`.
                               value_name = isempty(vn_req) ? nothing : _resolve_vn(img, vn_req), granularity = gran,
                               measure = measure, nbins = nbins, normalize = normalize,
-                              group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = (stat_unit == :replicate ? :image : stat_unit), image_agg = image_agg, composition = composition,
+                              group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = (stat_unit == :replicate ? :image : stat_unit), image_agg = image_agg, composition = composition, per = per,
                               matrix_mode = matrix_mode, measures = measures, category = category,
                               separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                               cluster_suffix = cluster_suffix,
                               stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired) :
             plot_summary_data(img, pop_type, targets, chart;
                               granularity = gran, measure = measure, nbins = nbins,
-                              normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = (stat_unit == :replicate ? :image : stat_unit), image_agg = image_agg, composition = composition,
+                              normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = (stat_unit == :replicate ? :image : stat_unit), image_agg = image_agg, composition = composition, per = per,
                               matrix_mode = matrix_mode, measures = measures, category = category,
                               separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                               stats_suffix = something(cluster_suffix, ""),

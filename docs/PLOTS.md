@@ -738,6 +738,25 @@ proportions per image are a follow-up). Per-plot, persisted in the panel's `ui.s
 the raw CSV export honours it (rows become the per-image means/medians). Surfaced as the **Datapoint**
 control (+ a **Per image** mean/median select when set to image) in the plot options popover.
 
+**An image's total (`imageAgg:"sum"`) and a value per another population (`perPop`).** "How many specks
+touch a nucleus, per nucleus" and "their area per nucleus" divide one population by another population's
+count in the same image — often from another segmentation. The specks in contact are a filter population
+on the contact column (`flow.cell.contact#…` from *Cell contacts*), so the question lives in the population,
+not in a plot setting. Two additions to the per-image collapse answer it:
+- **Total** in the *Per image* select sums the measure over each image's cells (`_image_agg_frame`
+  `agg=:sum`) — the image's total speck area.
+- **Per** (plot options) picks ONE of the plot's picked populations as the denominator: it is not drawn,
+  and every image's value of the others is divided by its count there (`_per_population_frame`, the
+  request's `perPop`). It is offered only where each point adds up over the image — the population
+  summary's count, or a measure's total — never for a mean (`utils/perPopulation.ts`
+  `canDividePerPopulation`; the API refuses the rest). An image the denominator covers but where a
+  plotted population has no cells is a 0, not a missing dot; an image with none of the denominator has no
+  ratio and is dropped. With the replicate as the unit the replicate's total is divided by its summed
+  count (a ratio of sums, not a mean of ratios), and no cells are drawn beneath a total — they are on
+  another scale. The response names the denominator (`per`) and its `measure` reads "area per
+  nuclei/nuc", which is the axis title. Population summary: pick the specks and the nuclei, Per = the
+  nuclei. Cell properties: measure area, Datapoint image, Per image total, Per = the nuclei.
+
 **The replicate from the set's experiment design** (`statUnit:"replicate"` + `replicateAttrs`, the
 design's parents outermost first; `docs/todo/EXPERIMENT_DESIGN_PLAN.md` → T2). `design_replicates`
 names each image's replicate (every parent needed — Mouse 1 with no date is no replicate), and

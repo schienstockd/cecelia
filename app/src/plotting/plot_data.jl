@@ -586,8 +586,8 @@ function _composition_scope(df::DataFrame, level_runs)
     String[get(level_runs, (uid[i], vn[i]), vn[i]) for i in 1:nrow(df)]
 end
 
-# IMAGE as the statistical unit: collapse each image to ONE datapoint per series — the MEAN (or MEDIAN,
-# per `agg`) of `measure` within each (value_name, pop, uID[, group-level]) group. Feeding these
+# IMAGE as the statistical unit: collapse each image to ONE datapoint per series — the MEAN, MEDIAN or
+# SUM (the image's TOTAL, e.g. the summed area of its specks; per `agg`) of `measure` within each (value_name, pop, uID[, group-level]) group. Feeding these
 # per-image summaries to the distribution builders (boxplot/strip/bar) makes each IMAGE a data point
 # (n = #images) instead of each cell/track — "each dot is an image", the pseudoreplication-safe view
 # where the image is the unit (biologists' n = animals/images, not cells). Rows with a missing/non-finite
@@ -598,7 +598,7 @@ function _image_agg_frame(df::DataFrame, measure::AbstractString;
                           group_col::Union{Nothing,AbstractString}=nothing, agg::Symbol=:mean)::DataFrame
     m = String(measure)
     (nrow(df) == 0 || !(m in names(df))) && return DataFrame()
-    reduce_fn = agg == :median ? median : mean
+    reduce_fn = agg == :median ? median : agg == :sum ? sum : mean
     has_uid = :uID in propertynames(df); has_vn = :value_name in propertynames(df)
     gcol = (group_col !== nothing && String(group_col) in names(df)) ? String(group_col) : nothing
     acc = Dict{NTuple{4,String},Vector{Float64}}(); order = NTuple{4,String}[]
@@ -640,18 +640,97 @@ function _replicate_frame(df::DataFrame, unit_map::AbstractDict, attr_map)
     keys_ = Vector{String}(undef, nrow(out))
     for i in 1:nrow(out)
         uid = String(out.uID[i])
-        rep = get(unit_map, uid, nothing)
-        if rep === nothing
-            keys_[i] = uid
-        else
-            grp = attr_map === nothing ? nothing : get(attr_map, uid, nothing)
-            k = grp === nothing ? string(rep) : string(rep, " | ", grp)
-            keys_[i] = k
-            grp === nothing || (am[k] = string(grp))
-        end
+        k, grp = _replicate_key(uid, unit_map, attr_map)
+        keys_[i] = k
+        grp === nothing || (am[k] = string(grp))
     end
     out[!, :uID] = keys_
     (out, am)
+end
+
+# The unit key an image's rows take when the replicate is the unit: its replicate, with its attribute
+# group after it when grouping by one; an image with no replicate stays its own unit. Returns
+# `(key, group)` — `group` is `nothing` unless the key carries one.
+function _replicate_key(uid::AbstractString, unit_map::AbstractDict, attr_map)
+    rep = get(unit_map, uid, nothing)
+    rep === nothing && return (String(uid), nothing)
+    grp = attr_map === nothing ? nothing : get(attr_map, uid, nothing)
+    (grp === nothing ? string(rep) : string(rep, " | ", grp), grp)
+end
+
+# PER ANOTHER POPULATION: divide each unit's value by the size of a population in that same unit —
+# "specks in contact per nucleus", "contact area per nucleus". `per_counts` maps a unit key (the frame's
+# `uID`: an image, or a replicate after `_replicate_frame`) to that population's count there; it may be
+# drawn from another segmentation than the plotted cells. Only for values that ADD UP over a unit (a
+# count, an image's sum): a mean per nucleus means nothing, and the API refuses it.
+#
+# COMPLETE CASES first (`fill_zero`): a unit the denominator covers but where a plotted population has no
+# cells is a genuine 0 — an image with no specks touching a nucleus — not a missing dot, which would bias
+# the box upward. A unit with no denominator (no nuclei, or not in `per_counts`) has no ratio and is
+# dropped. Rows of a group level (`group_col`) are never zero-filled: which levels a unit lacks is not
+# known here.
+function _per_population_frame(df::DataFrame, col::AbstractString, per_counts::AbstractDict;
+                               fill_zero::Bool = true)::DataFrame
+    c = String(col)
+    has_uid = :uID in propertynames(df)
+    out = copy(df)
+    if fill_zero && nrow(out) > 0 && issubset(names(out), ("value_name", "pop", "uID", c))
+        seen = Set{Tuple{String,String,String}}()
+        series = Tuple{String,String}[]
+        for i in 1:nrow(out)
+            v = String(out.value_name[i]); p = String(out.pop[i])
+            push!(seen, (v, p, has_uid ? String(out.uID[i]) : ""))
+            (v, p) in series || push!(series, (v, p))
+        end
+        for (v, p) in series, u in _sort_cats(collect(String, keys(per_counts)))
+            (v, p, u) in seen && continue
+            push!(out, Dict{String,Any}("value_name" => v, "pop" => p, "uID" => u, c => 0.0); cols = :subset)
+        end
+    end
+    keep = falses(nrow(out)); vals = Vector{Float64}(undef, nrow(out))
+    for i in 1:nrow(out)
+        d = get(per_counts, has_uid ? String(out.uID[i]) : "", 0)
+        x = out[i, c]
+        (d > 0 && !ismissing(x) && x isa Real && isfinite(x)) || continue
+        keep[i] = true; vals[i] = Float64(x) / d
+    end
+    out[!, c] = vals
+    out[keep, :]
+end
+
+# The denominator for `_per_population_frame`: `per = (value_name, pop)`'s cell count in each image,
+# keyed by uID (`""` for a single image, matching the frame), read through `pop_df` like the plotted
+# populations. An image where the population is empty gets no entry, so its ratio is dropped.
+function _per_counts(imgs::AbstractVector{<:CciaImage}, uids::AbstractVector, pop_type::PopTypeArg,
+                     per::Tuple{<:AbstractString,<:AbstractString})::Dict{String,Int}
+    out = Dict{String,Int}()
+    for (img, uid) in zip(imgs, uids)
+        n = nrow(pop_df(img, pop_type, [String(per[2])]; value_name = String(per[1]),
+                        include_obs = false, expand_cluster_pops = false))
+        n > 0 && (out[String(uid)] = n)
+    end
+    out
+end
+_per_counts(imgs, uids, pop_type, ::Nothing) = nothing
+
+# Replicate keys sum the counts of their images, as the replicate's own value sums its images' cells.
+function _per_counts_by_unit(per_counts::AbstractDict, unit_map::AbstractDict, attr_map)
+    out = Dict{String,Int}()
+    for (uid, n) in per_counts
+        k = first(_replicate_key(String(uid), unit_map, attr_map))
+        out[k] = get(out, k, 0) + n
+    end
+    out
+end
+
+_attach_per!(result::Dict{String,Any}, ::Nothing) = result
+# the response names the denominator, and its measure says so — the axis title ("count per nuclei/nuc")
+# and the CSV header are read from `measure`
+function _attach_per!(result::Dict{String,Any}, per::Tuple)
+    result["per"] = Dict{String,Any}("valueName" => String(per[1]), "pop" => String(per[2]))
+    m = get(result, "measure", nothing)
+    m isa AbstractString && (result["measure"] = string(m, " per ", per[1], per[2]))
+    result
 end
 
 # The SuperPlot layer (Lord et al. 2020, SuperPlots, J Cell Biol 219(6):e202001064,
@@ -813,6 +892,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
                       raw_points::Bool=false, max_points::Int=1500, raw::Bool=false,
                       stat_unit::Symbol=:individual, image_agg::Symbol=:mean, composition::Bool=false,
                       unit_map::Union{Nothing,AbstractDict}=nothing,
+                      per_counts::Union{Nothing,AbstractDict}=nothing,
                       matrix_mode::Union{AbstractString,Nothing}=nothing,
                       measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
                       category::Union{AbstractString,Nothing}=nothing,
@@ -875,6 +955,8 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         # friendly axis label (also the df column name so the builders read it) — count vs proportion
         metric_label = normalize in (:fraction, :total) ? "proportion" : "count"
         df = _population_metric_frame(df; normalize=normalize, col=metric_label)
+        # "per nucleus": each image's count over another population's count in it (`_per_population_frame`)
+        per_counts === nothing || (df = _per_population_frame(df, metric_label, per_counts))
         measure = metric_label
         # `by_image=false` pools images into ONE series per pop with each image's count as a dot.
         # With `attr_map` the caller asked to compare *by attribute*, so keep the per-image rows and
@@ -886,15 +968,21 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         # REPLICATE as the unit (`unit_map`: uID → the experiment design's replicate, e.g. date × mouse;
         # `_replicate_frame`): the images of one replicate pool into one unit before the collapse below,
         # so each dot is a mouse and n counts mice.
+        # a replicate's denominator sums its images' counts — keyed before `attr_map` takes the unit keys
+        (per_counts !== nothing && unit_map !== nothing) &&
+            (per_counts = _per_counts_by_unit(per_counts, unit_map, attr_map))
         unit_map === nothing || ((df, attr_map) = _replicate_frame(df, unit_map, attr_map))
-        # the cells under each replicate, before the collapse — the SuperPlot layer (`_superplot!`)
-        unit_map === nothing || (cells_df = df)
+        # the cells under each replicate, before the collapse — the SuperPlot layer (`_superplot!`). Not
+        # under a total: a sum (or a sum per nucleus) is on another scale than the cells it adds up.
+        (unit_map === nothing || image_agg == :sum) || (cells_df = df)
         # IMAGE is the statistical unit: collapse each image to its per-series MEAN/MEDIAN, then plot
         # those per-image summaries (each dot = one image). Pool images into ONE series (by_image=false)
         # unless grouping by an image attribute — then keep one series per attribute value, points = its
         # images.
         df = _image_agg_frame(df, String(measure);
                               group_col = (group_by === nothing ? nothing : String(group_by)), agg = image_agg)
+        per_counts === nothing ||
+            (df = _per_population_frame(df, String(measure), per_counts; fill_zero = group_by === nothing))
         by_image = attr_map !== nothing
         unit_points = true
     end
@@ -1634,6 +1722,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
                            nbins::Int=30, normalize::Symbol=:none,
                            group_by::Union{AbstractString,Nothing}=nothing, collapse_series::Bool=false,
                            raw_points::Bool=false, max_points::Int=1500, raw::Bool=false, stat_unit::Symbol=:individual, image_agg::Symbol=:mean, composition::Bool=false,
+                           per::Union{Nothing,Tuple{<:AbstractString,<:AbstractString}}=nothing,
                            matrix_mode::Union{AbstractString,Nothing}=nothing,
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
                            category::Union{AbstractString,Nothing}=nothing,
@@ -1661,12 +1750,13 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
     _attach_shares_changed!(_attach_hmm_fit!(_summary_agg(df, chart_type; measure=measure, granularity=granularity,
                  nbins=nbins, normalize=normalize, by_image=false, group_by=group_by,
                  var_cols=_var_measure_set(img, eff_vn), pop_order=pops,
-                 collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition,
+                 collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts([img], [""], pop_type, per),
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                  stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired), fit), shares_changed) |>
         r -> _attach_cluster_names!(r, named) |>
-        r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, [eff_vn])
+        r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, [eff_vn]) |>
+        r -> _attach_per!(r, per)
 end
 
 # A track run's share rows (`popfrac:`) read back as the run saved them (`freeze_run_pop_fractions!`):
@@ -1709,6 +1799,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                            nbins::Int=30, normalize::Symbol=:none,
                            group_by::Union{AbstractString,Nothing}=nothing, collapse_series::Bool=false,
                            raw_points::Bool=false, max_points::Int=1500, raw::Bool=false, stat_unit::Symbol=:individual, image_agg::Symbol=:mean, composition::Bool=false,
+                           per::Union{Nothing,Tuple{<:AbstractString,<:AbstractString}}=nothing,
                            unit_map::Union{Nothing,AbstractDict}=nothing,
                            matrix_mode::Union{AbstractString,Nothing}=nothing,
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
@@ -1751,13 +1842,14 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                           nbins=nbins, normalize=normalize, by_image=(scope == :per_image),
                           group_by=group_by, var_cols=_var_measure_set(imgs, eff_vn), pop_order=pops,
                           collapse_series=collapse_series,
-                          raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, unit_map=unit_map,
+                          raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map,
                           matrix_mode=matrix_mode, measures=measures, category=category,
                           separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                           attr_map=attr_map, attr_order=attr_order,
                           level_runs=named === nothing ? nothing : named.run_of,
                           stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired)
     result["scope"] = String(scope)
+    _attach_per!(result, per)
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)
     _attach_cluster_names!(result, named)
@@ -1915,6 +2007,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
                            nbins::Int=30, normalize::Symbol=:none,
                            group_by::Union{AbstractString,Nothing}=nothing, collapse_series::Bool=false,
                            raw_points::Bool=false, max_points::Int=1500, raw::Bool=false, stat_unit::Symbol=:individual, image_agg::Symbol=:mean, composition::Bool=false,
+                           per::Union{Nothing,Tuple{<:AbstractString,<:AbstractString}}=nothing,
                            matrix_mode::Union{AbstractString,Nothing}=nothing,
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
                            category::Union{AbstractString,Nothing}=nothing,
@@ -1946,12 +2039,13 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
     _attach_shares_changed!(_attach_hmm_fit!(_summary_agg(df, chart_type; measure=measure, granularity=granularity,
                  nbins=nbins, normalize=normalize, by_image=false, group_by=group_by,
                  var_cols=_var_measure_set(img, isempty(targets) ? nothing : first(targets)[1]),
-                 pop_order=targets, collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition,
+                 pop_order=targets, collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts([img], [""], pop_type, per),
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                  stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired), fit), shares_changed) |>
         r -> _attach_cluster_names!(r, named) |>
-        r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, first.(targets))
+        r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, first.(targets)) |>
+        r -> _attach_per!(r, per)
 end
 
 # multiple images AND multiple segmentations. `scope=:per_image` → one series per image per
@@ -1963,6 +2057,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                            nbins::Int=30, normalize::Symbol=:none,
                            group_by::Union{AbstractString,Nothing}=nothing, collapse_series::Bool=false,
                            raw_points::Bool=false, max_points::Int=1500, raw::Bool=false, stat_unit::Symbol=:individual, image_agg::Symbol=:mean, composition::Bool=false,
+                           per::Union{Nothing,Tuple{<:AbstractString,<:AbstractString}}=nothing,
                            unit_map::Union{Nothing,AbstractDict}=nothing,
                            matrix_mode::Union{AbstractString,Nothing}=nothing,
                            measures::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
@@ -2006,13 +2101,14 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                           group_by=group_by,
                           var_cols=_var_measure_set(imgs, isempty(targets) ? nothing : first(targets)[1]),
                           pop_order=targets, collapse_series=collapse_series,
-                          raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, unit_map=unit_map,
+                          raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map,
                           matrix_mode=matrix_mode, measures=measures, category=category,
                           separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                           attr_map=attr_map, attr_order=attr_order,
                           level_runs=named === nothing ? nothing : named.run_of,
                           stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired)
     result["scope"] = String(scope)
+    _attach_per!(result, per)
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)
     _attach_cluster_names!(result, named)

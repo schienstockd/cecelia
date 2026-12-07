@@ -202,7 +202,7 @@ board_slot_areas(cols::Int, rows::Int) =
     String["$(r) / $(c) / $(r + 1) / $(c + 1)" for r in 1:rows for c in 1:cols]
 
 const _STAT_UNITS = ("individual", "image", "replicate", "unit")   # replicate / unit: the set's design names them
-const _IMAGE_AGGS = ("mean", "median")
+const _IMAGE_AGGS = ("mean", "median", "sum")   # sum = each image's total
 
 # One entry of `plots` → a `SlotContent`. Every rejection names the offending value AND what was
 # available, because the caller is an agent that can correct itself if told what the options are.
@@ -327,6 +327,16 @@ function _expand_plot(specs::AbstractDict, pops::AbstractDict, raw, i::Int; reso
             "plots[$i]: imageAgg must be one of $(join(_IMAGE_AGGS, ", ")), got \"$agg\""))
         state["statUnit"] = su
         state["imageAgg"] = agg
+    end
+    # `perPop`: one of this plot's own populations, divided into the others per image ("per nucleus") —
+    # the panel's Per option (docs/PLOTS.md → *Per another population*); stored as the picker keys it
+    per = _bs_str(get(d, "perPop", nothing))
+    if !isempty(per)
+        per in wanted || throw(BoardSpecError(
+            "plots[$i]: perPop must be one of the plot's populations ($(join(wanted, ", "))), got \"$per\""))
+        length(wanted) > 1 || throw(BoardSpecError(
+            "plots[$i]: perPop needs another population to divide — add the plotted one to `pops`"))
+        state["perPop"] = per
     end
 
     title = _bs_str(get(d, "title", nothing))

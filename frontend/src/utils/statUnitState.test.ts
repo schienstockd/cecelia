@@ -78,6 +78,11 @@ describe('plotCaption — the line under an exported summary plot', () => {
                          noun: { one: 'image', many: 'images' } }))
       .toBe('n = 4 images · image medians')
   })
+  it('a point per image total says total, not "sums"', () => {
+    expect(plotCaption({ nLabel: 'n = 4 images', statUnit: 'image', imageAgg: 'sum',
+                         noun: { one: 'image', many: 'images' }, test: 'Kruskal-Wallis' }))
+      .toBe('n = 4 images · image totals · Kruskal-Wallis on the image totals')
+  })
   it('nothing when each point is a cell or track', () => {
     expect(plotCaption({ nLabel: '', statUnit: 'individual', imageAgg: 'mean', noun: mice, test: 'Welch t' })).toBe('')
   })

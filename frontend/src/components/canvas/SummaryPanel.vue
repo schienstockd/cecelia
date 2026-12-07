@@ -62,7 +62,8 @@ import { useLinkedSelectionStore, linkedSourceKey } from '../../stores/linkedSel
 import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
-import { DEFAULT_STAT_UNIT, plotCaption, unitCountLabel, type StatUnit } from '../../utils/statUnitState'
+import { DEFAULT_STAT_UNIT, plotCaption, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
+import { canDividePerPopulation, perKey, splitPerTarget } from '../../utils/perPopulation'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
 import { atTooltip, compareOptions, imageMetricLayout, metricAt, metricSelectionBody,
@@ -89,7 +90,8 @@ const props = defineProps<{
   // navigation). Seeded lazily from the spec's defaults; written back on user change.
   ui: { popType?: string; chartType?: ChartType; measure?: string; bins?: number; normalize?: boolean; errorMetric?: 'sd' | 'sem' | 'ci95'; groupBy?: string;
         statsSuffix?: string; elbowMetric?: ElbowMetric; waveValue?: WaveValue; matrixMode?: MatrixMode; zscore?: boolean; heatmapValues?: boolean; matrixNormalize?: MatrixNormalize; tissueEdge?: string; smooth?: number; interval?: boolean;
-        statUnit?: StatUnit; imageAgg?: 'mean' | 'median'   // datapoint = each cell/track, or each image's mean/median (one dot per image)
+        statUnit?: StatUnit; imageAgg?: ImageAgg   // datapoint = each cell/track, or each image's mean/median/total (one dot per image)
+        perPop?: string       // one of the picked populations, dividing the others per image (utils/perPopulation.ts)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
         metricPop?: string    // per-image metric: which of the run's populations (or pairs) to plot
         statsPair?: string    // legacy name of metricPop, from boards saved before the pair plot became a metric
@@ -316,7 +318,7 @@ const belowReplicate = computed(() => {
                tip: `Test counts each ${unitNoun.value.one} as a replicate; set dots to ${replicate.value.many} for the design's n` } : null
 })
 // how each image is collapsed to its one point when statUnit==='image' (mean = average; median = robust)
-const imageAgg = computed<'mean' | 'median'>({ get: () => props.ui.imageAgg ?? 'mean', set: v => (props.ui.imageAgg = v) })
+const imageAgg = computed<ImageAgg>({ get: () => props.ui.imageAgg ?? 'mean', set: v => (props.ui.imageAgg = v) })
 // a categorical measure on a box/strip/violin/bar IS per image already (one point per image per category,
 // split by that category — plot.ts COMPOSITION_CHARTS), so neither the summary level nor a second
 // "Split by" applies; the backend ignores both there.
@@ -324,6 +326,15 @@ const composition = computed(() => !!props.spec.dataSource.composition
   && COMPOSITION_CHARTS.includes(chartType.value))
 const canStatUnit = computed(() => crossImage.value && hasMeasure.value && !imageMetric.value
   && !composition.value && ['boxplot', 'violin', 'strip', 'bar'].includes(chartType.value))
+// "per nucleus": one picked population divides the others' count or total in each image — it is the
+// denominator, not a series (utils/perPopulation.ts)
+const perOffered = computed(() => !imageMetric.value && !composition.value && canDividePerPopulation({
+  hasMeasure: hasMeasure.value, chartType: chartType.value, normalize: normalize.value, canStatUnit: canStatUnit.value,
+  statUnit: statUnit.value, imageAgg: imageAgg.value, nTargets: ownSeries.value.length,
+  nPopTypes: new Set(ownSeries.value.map(t => t.popType)).size }))
+const perPop = computed<string>({ get: () => props.ui.perPop ?? '', set: v => { if (v) props.ui.perPop = v; else delete props.ui.perPop } })
+const perSplit = computed(() => splitPerTarget(ownSeries.value, props.ui.perPop, perOffered.value))
+const perBody = () => { const p = perSplit.value.per; return p ? { perPop: { valueName: p.valueName, pop: p.pop } } : {} }
 // NB an earlier version of this persisted the summary level EXPLICITLY from a `watchEffect` here, so
 // that no reader had to resolve `?? 'individual'`. REVERTED 2026-08-08: the effect both read and wrote
 // `props.ui`, which is a store-owned reactive object that every OTHER panel on the board also writes
@@ -757,7 +768,7 @@ async function fetchData(isCurrent: () => boolean) {
     // come from the first group; mixing pop_types on a histogram can misalign bars — box/violin/bar/
     // beeswarm are per-series and unaffected. Tracked as a follow-up if it matters.)
     const byType = new Map<string, SeriesTarget[]>()
-    for (const t of ownSeries.value) (byType.get(t.popType) ?? byType.set(t.popType, []).get(t.popType)!).push(t)
+    for (const t of perSplit.value.plotted) (byType.get(t.popType) ?? byType.set(t.popType, []).get(t.popType)!).push(t)
 
     const requests = [...byType.entries()].map(async ([pt, targets]) => {
       const body: Record<string, unknown> = {
@@ -774,6 +785,7 @@ async function fetchData(isCurrent: () => boolean) {
         ...(maxPoints.value != null ? { maxPoints: maxPoints.value } : {}),
         ...(groupBy.value ? { groupBy: groupBy.value } : {}),
         ...statUnitBody(),
+        ...perBody(),
         ...(composition.value ? { composition: true } : {}),
         ...(props.collapseSeries ? { collapseSeries: true } : {}),
         ...groupAttrBody(),
@@ -809,7 +821,7 @@ const fetchToken = computed(() => clusterAwareFetchToken(props.reloadToken ?? 0,
   [measure.value, matrixCategory.value, groupBy.value]))
 watch([() => ownSeries.value.map(t => `${t.popType}:${t.valueName}${t.pop}`).join('|'), popType,
        measure, chartType, bins, normalize, groupBy, timeSeries, () => props.collapseSeries,
-       statUnit, imageAgg, matrixMode, statsSuffix, zscore, matrixNormalize, tissueEdge, matrixCategory, colsReady,
+       statUnit, imageAgg, () => perSplit.value.per ? perKey(perSplit.value.per) : '', matrixMode, statsSuffix, zscore, matrixNormalize, tissueEdge, matrixCategory, colsReady,
        () => props.imageUid, () => props.setUid, () => (props.groupAttr ?? []).join(','), () => (props.groupOrder ?? []).join('\u0000'),
        () => (props.imageUids ?? []).join(','), () => props.scope, fetchToken,
        () => !!props.vis?.statsEnabled, () => props.vis?.statsTest ?? 'auto', () => !!props.vis?.statsPaired,
@@ -1037,7 +1049,7 @@ async function fetchRawCsv(): Promise<string | null> {
   if (chartType.value === 'heatmap' || chartType.value === 'elbow' || chartType.value === 'wave' || isEdge.value)
     return result.value ? plotDataToCsv(result.value, csvMeta()) : null
   const byType = new Map<string, SeriesTarget[]>()
-  for (const t of ownSeries.value) (byType.get(t.popType) ?? byType.set(t.popType, []).get(t.popType)!).push(t)
+  for (const t of perSplit.value.plotted) (byType.get(t.popType) ?? byType.set(t.popType, []).get(t.popType)!).push(t)
   const requests = [...byType.entries()].map(async ([pt, targets]) => {
     const body: Record<string, unknown> = {
       projectUid: props.projectUid,
@@ -1048,6 +1060,7 @@ async function fetchRawCsv(): Promise<string | null> {
       normalize: normalize.value,
       ...(groupBy.value ? { groupBy: groupBy.value } : {}),
       ...statUnitBody(),
+      ...perBody(),
       ...(composition.value ? { composition: true } : {}),
       ...groupAttrBody(),
     }
@@ -1123,7 +1136,7 @@ const plotSettings = (): PlotSettings => ({
   ...(hasMeasure.value ? { measure: setting(measure, () => [...measureOpts.value]) } : {}),
   ...(showPopTypePicker.value ? { popType: setting(popType, () => popTypeOpts.value.map(o => o.popType)) } : {}),
   statUnit: setting(statUnit, () => levels.value.map(l => l.value)),
-  imageAgg: setting(imageAgg, () => ['mean', 'median']),
+  imageAgg: setting(imageAgg, () => ['mean', 'median', 'sum']),
   errorMetric: setting(errorMetric, () => ['sd', 'sem', 'ci95']),
   normalize: setting(normalize),
   bins: setting(bins),
@@ -1530,6 +1543,15 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
             <select v-model="imageAgg">
               <option value="mean">mean</option>
               <option value="median">median</option>
+              <option value="sum">total</option>
+            </select>
+          </label>
+          <label v-if="perOffered" class="sp-pop-row cc-muted"
+                 v-tooltip.top="'Divide by this population\'s count in each image'">
+            <span>Per</span>
+            <select v-model="perPop">
+              <option value="">none</option>
+              <option v-for="t in ownSeries" :key="perKey(t)" :value="perKey(t)">{{ perKey(t) }}</option>
             </select>
           </label>
           <!-- heatmap (matrix) controls: mode · category · z-score (profile) / normalize (crosstab).

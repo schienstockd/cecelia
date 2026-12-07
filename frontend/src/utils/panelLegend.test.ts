@@ -28,6 +28,10 @@ describe('summaryLegend', () => {
     const l = summaryLegend('A', facts({ statUnit: 'image', series: [{ pop: 'Tcells/slow', n: 16 }] }))
     expect(l).toContain('Each point is the mean of an image (n = slow 16 images).')
   })
+  it('an image total is named a total', () => {
+    const l = summaryLegend('A', facts({ statUnit: 'image', imageAgg: 'sum', series: [{ pop: 'Tcells/slow', n: 16 }] }))
+    expect(l).toContain('Each point is the total of an image (n = slow 16 images).')
+  })
 })
 
 describe('viewLegend', () => {

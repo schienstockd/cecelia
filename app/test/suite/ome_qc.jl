@@ -2074,6 +2074,17 @@ end
         @test su["statUnit"] == "image" && su["imageAgg"] == "mean"
         @test ok([Dict("plot" => "track_measures", "statUnit" => "image",
                        "imageAgg" => "median")])["contents"][1]["state"]["imageAgg"] == "median"
+        @test ok([Dict("plot" => "track_measures", "statUnit" => "image",
+                       "imageAgg" => "sum")])["contents"][1]["state"]["imageAgg"] == "sum"
+        # perPop: one of the slot's own populations, stored as the picker keys it ("per nucleus")
+        two = Dict("B/qc" => "live", "T/qc" => "live")
+        pp = expand_board(proj, "per", [Dict("plot" => "track_measures", "pops" => ["B/qc", "T/qc"],
+                                             "perPop" => "T/qc")]; pops = two)
+        @test pp["contents"][1]["state"]["perPop"] == "T/qc"
+        @test_throws BoardSpecError expand_board(proj, "per-ghost", [Dict("plot" => "track_measures",
+            "pops" => ["B/qc", "T/qc"], "perPop" => "X/qc")]; pops = two)          # not one of its pops
+        @test_throws BoardSpecError expand_board(proj, "per-alone", [Dict("plot" => "track_measures",
+            "pops" => ["T/qc"], "perPop" => "T/qc")]; pops = two)                   # nothing left to divide
 
         # ── the rejections. Every message must name the offending value AND what was available, because
         # the caller is an agent that can correct itself if told the options.

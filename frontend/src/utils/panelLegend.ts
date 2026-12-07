@@ -5,7 +5,7 @@
 import { popDisplayLabels } from './popName'
 import { listWords } from './acqCheck'
 import { parseCellMeasure } from './cellMeasureLabel'
-import type { StatUnit, ImageAgg } from './statUnitState'
+import { IMAGE_AGG_WORD, type StatUnit, type ImageAgg } from './statUnitState'
 import cellMeasureRules from '../lib/cellMeasureRules.json'
 import { columnLetters } from './gridOverlay'
 
@@ -81,7 +81,7 @@ export function summaryLegend(letter: string, f: SummaryLegendFacts): string {
   const ns = pops.map(p => `${name(p)} ${nOf(p)}`)
   const a = (w: string) => (/^[aeiou]/i.test(w) ? 'an ' : 'a ') + w
   const point = f.statUnit === 'individual' ? `Each point is ${a(noun.one)}`
-    : `Each point is the ${f.imageAgg} of ${a(noun.one)}`
+    : `Each point is the ${IMAGE_AGG_WORD[f.imageAgg].one} of ${a(noun.one)}`
   parts.push(`${point} (n = ${listWords(ns)} ${noun.many}).`)
   parts.push(f.test ? `${f.test}.` : 'No statistical test.')
   return parts.join(' ')

@@ -658,7 +658,7 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
     click, not their work. 409 if the name is taken (pick another; never try to replace theirs).
 
     `plots` is a list, in reading order, of:
-      {plot, measure?, chart?, pops?, groupBy?, statUnit?, imageAgg?}
+      {plot, measure?, chart?, pops?, groupBy?, statUnit?, imageAgg?, perPop?}
       - `plot`     the plot-spec id from get_plot_catalogue (e.g. "track_measures"). REQUIRED.
       - `chart`    one the spec offers ("boxplot", "violin", …); defaults to its first.
       - `measure`  one the spec carries (e.g. "live.track.speed"); defaults to the spec's own.
@@ -671,12 +671,18 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
         with a population's own type produced a board where every panel said "Select one or more
         populations", and the request is now rejected rather than written.
       - `statUnit` "individual" (every cell/track a point), "image" (each image collapsed to one
-                   `imageAgg`, "mean"/"median") or "replicate" (each replicate of the set's experiment
+                   `imageAgg`, "mean"/"median"/"sum" — sum = the image's total, e.g. the summed area
+                   of its specks) or "replicate" (each replicate of the set's experiment
                    design, e.g. each mouse) or "unit" (each design unit inside a replicate, e.g. each
                    location; the test then counts locations). PREFER "image" when per-image n is
                    small — pooling every track across images treats one image's 400 tracks as 400
                    replicates. On a set with a design, leave `statUnit` and `compare_by` unset: the
                    board then compares the design's group with its replicate as the unit.
+      - `perPop`   one of the plot's `pops`, which then becomes the denominator instead of a series:
+                   each image's value is divided by that population's count in the image ("specks in
+                   contact per nucleus" = Population summary, pops [the specks, the nuclei], perPop
+                   the nuclei; "their area per nucleus" = Cell properties, measure "area", statUnit
+                   "image", imageAgg "sum"). Only for an image's count or total, not a mean.
       - `title`    optional slot caption, on any plot.
     `plot` may instead be a board VIEW key — the plots that are not specs — with its own fields:
       - "gatingStrategy" {image?, valueName?, popType?, pop?, hierarchy?} — the gates leading to `pop`
@@ -736,7 +742,7 @@ def get_analysis_boards(project_uid: str) -> dict:
     proposing a figure, so you extend the user's thinking instead of rebuilding it.
 
     Returns `boards: [{name, cols, rows, plots: [{slot, kind, ref, measure?, chart?, popType?,
-    groupBy?, statUnit?, imageAgg?, pops?, highlight?, features?, title?}]}]`. `ref` is the plot-spec
+    groupBy?, statUnit?, imageAgg?, perPop?, pops?, highlight?, features?, title?}]}]`. `ref` is the plot-spec
     id (summary) or interactive view key; `pops` are the plotted populations as `valueName/pop`. Empty
     slots are omitted, so `plots: []` means a board exists but is blank. A SUMMARY, not the stored
     layout — grid geometry and styling are the user's and are not exposed.
@@ -747,8 +753,8 @@ def get_analysis_boards(project_uid: str) -> dict:
     (e.g. each mouse), "unit" each design unit inside one (e.g. each location) — the same measures asked at two different levels, which is a
     normal and deliberate pair to keep side by side. Read it before saying a board repeats another.
     It is stored explicitly and removed where a plot has no summary level, so an ABSENT `statUnit`
-    means exactly that — not "left at the default". `imageAgg` ("mean"/"median") comes with it and
-    says how each image is collapsed.
+    means exactly that — not "left at the default". `imageAgg` ("mean"/"median"/"sum") comes with it and
+    says how each image is collapsed; `perPop`, when set, is the population each image is divided by.
 
     Use it to (a) not duplicate a board that already answers the question, (b) match the measures and
     populations the user already chose rather than inventing your own, and (c) name a new board so it
