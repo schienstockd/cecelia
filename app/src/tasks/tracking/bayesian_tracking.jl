@@ -163,10 +163,12 @@ function _run_task(task::BayesianTracking, img::CciaImage, params::Dict{String,A
     Dict{String,Any}("valueName" => p.valueName)
 end
 
-# QC (advisory): bank the track count + mean track length of the tracks THIS run wrote (rows stamped
-# with one of its `track_source`s — one per tracked pop — read through `label_track_sources`); another
-# pop's tracks are not this run's. A pop with 0 tracks (btrack linked nothing) is the one unambiguous
-# problem → an advisory finding naming it (`names`: source → pop); the counts are always metrics.
+# QC (advisory). METRICS count every track on the table, whatever source wrote it: the record is one per
+# (fun, vn) and `qc_cohort.jl` compares them across images, where a pop subset beside a whole-seg count
+# is a false outlier. The FINDING is THIS run's (rows stamped with its `track_source`s): a pop with 0
+# tracks is the one unambiguous problem → a finding naming it (`names`: source → pop). This run's own
+# counts are banked as `run`, outside the cohort comparison. A track-set delete recounts it
+# (`_tracks_qc_after_delete!`, analysis_runs.jl).
 function _tracking_qc!(img::CciaImage, vn::AbstractString, props_path::AbstractString,
                        track_sources; names::AbstractDict = Dict{String,String}(), on_log::Function = _ -> nothing)
     mine = track_sources isa AbstractString ? [String(track_sources)] : unique(String.(track_sources))
@@ -175,19 +177,16 @@ function _tracking_qc!(img::CciaImage, vn::AbstractString, props_path::AbstractS
         src   = label_track_sources(img, vn)
         cells = label_props(props_path) |> select_cols(["track_id"]) |> as_df
         of(s) = [cells.track_id[i] for i in eachindex(cells.track_id) if get(src, Int(cells.label[i]), nothing) == s]
-        tids  = reduce(vcat, (of(s) for s in mine); init = Any[])
-        n_tracks, mean_len, n_tracked = track_count_metrics(tids)
+        run   = merge(track_qc_counts(reduce(vcat, (of(s) for s in mine); init = Any[])),
+                      Dict{String,Any}("trackSources" => mine))
         none  = [get(names, s, s) for s in mine if first(track_count_metrics(of(s))) == 0]
-        some  = n_tracks > 0 && length(mine) > 1          # some pops formed tracks: name the others
+        some  = run["nTracks"] > 0 && length(mine) > 1     # some pops formed tracks: name the others
         findings = isempty(none) ? Dict{String,Any}[] : some ?
             [qc_finding("warn", "tracking.no_tracks"; key = "tracking.no_tracks_pops", pops = join(none, ", "))] :
             [qc_finding("warn", "tracking.no_tracks")]
-        write_qc(img, "tracking.bayesian_tracking", vn, findings;
-                 metrics = Dict{String,Any}("nTracks"         => n_tracks,
-                                            "meanTrackLength" => round(mean_len, digits = 2),
-                                            "nTrackedCells"   => n_tracked))
+        write_qc(img, "tracking.bayesian_tracking", vn, findings; metrics = track_qc_counts(cells.track_id), run)
         on_log(!isempty(none) ? "[QC] no tracks formed$(some ? " for " * join(none, ", ") : "") — see the image's QC badge." :
-               "[QC] $n_tracks track(s), mean length $(round(mean_len, digits = 1)) frames.")
+               "[QC] $(run["nTracks"]) track(s), mean length $(round(run["meanTrackLength"], digits = 1)) frames.")
     catch e
         on_log("[QC] could not compute tracking QC: $e")
     end
