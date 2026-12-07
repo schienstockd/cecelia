@@ -917,7 +917,9 @@ end
                      # (metadata.frame_interval_irregular) — the interval, the deviating timepoints
                      "interval", "frames",
                      # segmentation sizes (seg.diameter_mismatch) — the Diameter the run was given
-                     "given"])
+                     "given",
+                     # a paired test on part of the units (stats.partly_paired) — the units in the plot
+                     "total"])
         unknown = [m.captures[1] for (_, v) in Cecelia.QC_TEXT
                    for m in eachmatch(r"\{(\w+)\}", v.short * " " * v.long)
                    if !(m.captures[1] in KNOWN)]
