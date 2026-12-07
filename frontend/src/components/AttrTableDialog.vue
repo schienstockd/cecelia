@@ -13,6 +13,8 @@ import {
   planWrites, templateTable, toDelimited, type ImportPlan, type KeyKind, type TableImage, type TableKey,
 } from '../utils/attrTable'
 import { writeImportPlan } from '../utils/imageAttrApi'
+import { withTableRule } from '../utils/attrRules'
+import { saveAttrRules } from '../utils/attrRulesApi'
 import { downloadText } from '../plots/export'
 import { useCopyFlash } from '../composables/useCopyFlash'
 import { useProjectStore } from '../stores/project'
@@ -153,6 +155,12 @@ async function apply() {
       setAttrValues: (a, v) => project.setAttrValues(a, v),
     })
     log.info(`Wrote ${n} value(s) from a table to ${p.matched.length} image(s).`, { source: 'metadata' })
+    // kept, so images added to the set later get their values from the same table
+    const rules = project.sets.find(s => s.uid === props.setUid)?.attrRules
+    try {
+      project.setSetAttrRules(props.setUid, await saveAttrRules(props.projectUid, props.setUid,
+        withTableRule(rules, p, props.images.map(i => i.uid))))
+    } catch (e) { log.warn(`Table not kept for new images: ${(e as Error).message}`, { source: 'metadata' }) }
     emit('applied')
     emit('close')
   } catch (e) {

@@ -457,6 +457,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/sets/create" => (req, body_bytes) -> (api_sets_create(body_bytes)),
     "/api/sets/rename" => (req, body_bytes) -> (api_sets_rename(body_bytes)),
     "/api/sets/recipe" => (req, body_bytes) -> (api_sets_recipe(body_bytes)),
+    "/api/sets/attr-rules" => (req, body_bytes) -> (api_sets_attr_rules(body_bytes)),
     "/api/sets/experiment-design" => (req, body_bytes) -> (api_sets_experiment_design_save(body_bytes)),
     "/api/data-source" => (req, body_bytes) -> (api_data_source_save(body_bytes)),
     "/api/sets/experiment-design/preview" => (req, body_bytes) -> (api_sets_experiment_design_preview(body_bytes)),
