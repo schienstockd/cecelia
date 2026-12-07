@@ -161,6 +161,9 @@ export interface PlotSeries {
   pointUnits?: string[]
   cellPoints?: number[]
   cellUnits?: string[]
+  // When each point is an image, a design unit or a replicate (plot_data.jl `_unit_keys!`): the keys of
+  // the units behind the series, sorted — NOT parallel to `points`. Read to count their replicates.
+  unitKeys?: string[]
   // chartType 'edge': the series' distance bands (app/src/plotting/edge_profile.jl)
   edgeBands?: EdgeBand[]
 }
@@ -227,7 +230,7 @@ export interface StatsComparisonPair {
   significance: string   // 'ns' | '*' | '**' | '***' | '****'
 }
 export interface ComparisonsResult {
-  test: string           // 'ttest' | 'mannwhitney' | 'anova' | 'kruskal'
+  test: string           // 'ttest' | 'mannwhitney' | 'anova' | 'kruskal'; paired: 'signedrank' | 'pairedttest' | 'friedman' | 'rmanova'
   groups: string[]       // server labels — match the `grp || sid || uid` derivation of each series
   n: number[]
   means: number[]
@@ -248,6 +251,10 @@ export interface ComparisonsResult {
   // QC on the comparison itself (stats.jl `stats_qc_findings`): cells counted as replicates, too few
   // images for any test to reach p < 0.05. Catalog text, same shape as a per-image QC finding.
   findings?: QcFinding[]
+  // How the dots' units (images / replicates) sit across the compared series (`replicate_pairing`):
+  // the panel offers "Paired" only for 'paired' / 'partial'. `paired` = the test ran within units.
+  pairing?: 'paired' | 'partial' | 'unpaired' | 'none'
+  paired?: boolean
 }
 
 export interface PlotDataResponse {

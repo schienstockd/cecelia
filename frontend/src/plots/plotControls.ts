@@ -83,7 +83,7 @@ export const VIS_KEYS: Record<VisControl, string[]> = {
   rotateXLabel: ['rotateXLabel', 'rotateXAngle'], rotate: ['rotate'], facetBy: ['facetBy', 'facet'],
   yRange: ['yMin', 'yMax'], jitter: ['jitter'], colorData: ['colorData'],
   pointSize: ['pointSize'], pointOpacity: ['pointOpacity'], superplot: ['superplot'], subsample: ['subsample'], palette: ['palette', 'userColors'],
-  stats: ['statsEnabled', 'statsTest', 'statsUseLetters', 'statsShowNs', 'statsUseStars'],
+  stats: ['statsEnabled', 'statsTest', 'statsPaired', 'statsUseLetters', 'statsShowNs', 'statsUseStars'],
   title: ['title'], labX: ['labX'], labY: ['labY'], fontSize: ['fontSize'],
 }
 

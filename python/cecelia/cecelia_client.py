@@ -9,9 +9,14 @@ dependency. The same client is used in notebook development and in shipped task 
 API server is running in both (it is what launches production tasks).
 
 Uses only the stdlib (`urllib`) so it adds no dependency to the napari venv.
+
+`ProjectView` / `scratch_env` (below) are the PROJECT-level view on the same client: sets → images,
+and per image its task dir, channel names and a bound `CeceliaClient`. The agent's scratch kernel
+(`cecelia.scratch.kernel`, served by the cecelia-autonomous MCP's run_scratch) presets it.
 """
 import json
 import urllib.parse
+from pathlib import Path
 
 import numpy as np
 
@@ -44,6 +49,11 @@ class CeceliaClient:
         return loopback.open_url(self.base_url, self._path(path, params), headers=headers,
                                  timeout=self.timeout)
 
+    def get_json(self, path: str, params: dict | None = None):
+        """GET a JSON route of the backend (`/api/images`, …) and return the parsed body."""
+        with self._open(path, dict(params or {})) as r:
+            return json.loads(r.read().decode("utf-8"))
+
     def _common(self, value_name, pop_type):
         return {"projectUid": self.project_uid, "imageUid": self.image_uid,
                 "valueName": value_name, "popType": pop_type}
@@ -66,3 +76,158 @@ class CeceliaClient:
         params["binary"] = "1"
         with self._open("/api/gating/membership", params) as r:
             return np.frombuffer(r.read(), dtype="<i4")
+
+
+# ── the project view ─────────────────────────────────────────────────────────────────────────────
+# Reads the Julia API only — never ccid.json: `/api/images` (sets + images), `/api/projects` (the
+# project's folder, `path`) and, per image and only when first asked, `/api/images/meta?taskDir=1` (channel
+# names as `_image_payload` shapes them, plus the image's task dir).
+
+def project_folder(projects_reply: dict, project_uid: str) -> str:
+    """A project's folder from a `GET /api/projects` reply (each project's `path`). KeyError if absent."""
+    for p in projects_reply.get("projects") or []:
+        if p.get("uid") == project_uid and p.get("path"):
+            return str(p["path"])
+    raise KeyError(f"project {project_uid!r} is not in Cecelia's project list")
+
+
+POP_DF_TYPES = ("flow", "clust", "region")   # ImageView.pop_df: membership answered as cell labels
+
+
+class ImageView:
+    """One image of a `ProjectView`: `uid`, `name`, `set_uid`, `set_name`, `attr`, `included`,
+    `status`; `task_dir` and `channel_names` (fetched on first use); `client`, a `CeceliaClient` bound
+    to this image. `label_props(vn)` opens its cell table, `pop_df(pops, …)` reads a population."""
+
+    def __init__(self, project: "ProjectView", row: dict):
+        self._project = project
+        self.uid = row["uid"]
+        self.name = row.get("name", "")
+        self.set_uid = row.get("setUid", "")
+        self.set_name = row.get("setName", "")
+        self.attr = dict(row.get("attr") or {})
+        self.included = bool(row.get("included", True))
+        self.status = row.get("status", "")
+        self.client = CeceliaClient(project._client.base_url, project_uid=project.uid, image_uid=self.uid,
+                                    timeout=project._client.timeout, token=project._client.token)
+        self._meta = None
+
+    def meta(self) -> dict:
+        """The image's metadata as `/api/images/meta` serves it (the GUI's image payload), plus `taskDir`."""
+        if self._meta is None:
+            self._meta = self.client.get_json("/api/images/meta", {
+                "projectUid": self._project.uid, "imageUid": self.uid, "taskDir": "1"})["image"]
+        return self._meta
+
+    @property
+    def task_dir(self) -> Path:
+        """`{project}/1/{uid}` — where labelProps/ and labels/ live."""
+        return Path(self.meta()["taskDir"])
+
+    @property
+    def channel_names(self) -> list:
+        return list(self.meta().get("channelNames") or [])
+
+    def label_props(self, value_name: str = "default"):
+        """The cell table of segmentation `value_name`, as a `LabelPropsView` with channel names wired:
+        `.view_cols([...]).as_df()`, `.view_centroid_cols()`, `.filter_by_label(ids)`."""
+        from cecelia.utils.label_props_utils import LabelPropsUtils   # anndata: only when asked
+        return LabelPropsUtils(str(self.task_dir), value_name=value_name,
+                               channel_names=self.channel_names).label_props_view()
+
+    def pop_df(self, pops, cols=(), value_name: str = "default", pop_type: str = "flow"):
+        """Cells of population(s) `pops` (paths like `/T/CD4`) of ONE segmentation `value_name`, with
+        `cols` and a `pop` column. `pop_type` is "flow", "clust" or "region". Membership comes from the
+        Julia API (`PopUtils.pop_df`), so gates are evaluated once, there. Never pools segmentations."""
+        # What the membership route answers per population type is P1's membership check
+        # (docs/todo/AGENT_SCRATCH_PLAN.md → Phases, P1). Until it is wired: `trackclust` answers with
+        # TRACK ids, not cell labels; nothing pools across segmentations; and a misspelled value name
+        # silently falls back to the active segmentation (`_resolve_vn`, api/src/gating_api.jl) — so
+        # this refuses all three by name rather than return the wrong cells.
+        if pop_type not in POP_DF_TYPES:
+            raise ValueError(f"pop_type {pop_type!r}: pop_df reads {', '.join(POP_DF_TYPES)} populations "
+                             "only here (trackclust membership is track ids, not cells)")
+        have = list(self.meta().get("labelPropsNames") or [])
+        if value_name not in have:
+            raise ValueError(f"value_name {value_name!r} is not a segmentation of {self.name} "
+                             f"(it has: {', '.join(have) or 'none'})")
+        from cecelia.utils.label_props_utils import LabelPropsUtils
+        from cecelia.utils.pop_utils import PopUtils
+        lpu = LabelPropsUtils(str(self.task_dir), value_name=value_name, channel_names=self.channel_names)
+        return PopUtils(self.client).pop_df(str(self.task_dir), lpu, pop_type, pops, cols,
+                                            value_name=value_name)
+
+    def __repr__(self):
+        return f"<image {self.uid} {self.name!r} set={self.set_name!r}>"
+
+
+class ProjectView:
+    """One project as the Julia API serves it: `uid`, `name`, `dir` (a Path), `sets`
+    (`{set_uid: {"name", "images": [image uid, …]}}`), `images` (`{uid: ImageView}`, every set),
+    `image(uid_or_name)` and `set_images(set_uid_or_name)`."""
+
+    def __init__(self, project_uid: str, client: CeceliaClient | None = None):
+        self._client = client or CeceliaClient(project_uid=project_uid)
+        self.uid = project_uid
+        listing = self._client.get_json("/api/images", {"projectUid": project_uid})
+        self.name = listing.get("name", "")
+        self.dir = Path(project_folder(self._client.get_json("/api/projects"), project_uid))
+        self.images = {row["uid"]: ImageView(self, row) for row in listing.get("images") or []}
+        self.sets = {s["uid"]: {"name": s.get("name", ""), "images": []} for s in listing.get("sets") or []}
+        for im in self.images.values():
+            self.sets.setdefault(im.set_uid, {"name": im.set_name, "images": []})["images"].append(im.uid)
+
+    def image(self, key: str) -> ImageView:
+        """An image by uid, else by exact name (an error if the name is on two images)."""
+        if key in self.images:
+            return self.images[key]
+        hits = [im for im in self.images.values() if im.name == key]
+        if len(hits) != 1:
+            raise KeyError(f"{key!r}: {'no image' if not hits else f'{len(hits)} images'} with that uid or name")
+        return hits[0]
+
+    def set_images(self, key: str) -> list:
+        """The images of a set, by set uid or exact set name."""
+        uid = key if key in self.sets else next((u for u, s in self.sets.items() if s["name"] == key), None)
+        if uid is None:
+            raise KeyError(f"{key!r}: no set with that uid or name")
+        return [self.images[u] for u in self.sets[uid]["images"]]
+
+    def keep_only(self, image_uids) -> None:
+        """Cut this view to `image_uids` (a kept analysis's run): `images`, each set's `images` and
+        `sets` (a set with none of them left goes) then see only those, so code written against the
+        whole project reads exactly the run's images."""
+        keep = set(image_uids)
+        missing = keep - set(self.images)
+        if missing:
+            raise KeyError(f"images not in project {self.uid}: {', '.join(sorted(missing))}")
+        self.images = {u: im for u, im in self.images.items() if u in keep}
+        for s in self.sets.values():
+            s["images"] = [u for u in s["images"] if u in keep]
+        self.sets = {u: s for u, s in self.sets.items() if s["images"]}
+
+    def __repr__(self):
+        return (f"<project {self.uid} {self.name!r}: {len(self.images)} images in "
+                f"{len(self.sets)} sets — .sets, .images, .image(), .set_images()>")
+
+
+def scratch_env(project_uid: str, scratch_dir) -> dict:
+    """The names a scratch kernel starts with — the ONE setup, so scratch and the code kept from it
+    read the project the same way:
+
+    - ``cc``       the project (`ProjectView`): ``cc.sets``, ``cc.images``, ``cc.image(uid_or_name)``,
+                   ``cc.set_images(set)``; per image ``.task_dir``, ``.channel_names``, ``.client``,
+                   ``.label_props(value_name)`` and ``.pop_df(pops, cols, value_name, pop_type)``
+                   (flow / clust / region, on one existing segmentation)
+    - ``SCRATCH``  this session's folder (a Path; created) — write what you make here
+    - ``pd``, ``np``
+    - ``LabelPropsView``, ``PopUtils``  the readers, for a path or a client of your own
+    """
+    import numpy as np
+    import pandas as pd
+    from cecelia.utils.label_props_utils import LabelPropsView
+    from cecelia.utils.pop_utils import PopUtils
+    scratch = Path(scratch_dir)
+    scratch.mkdir(parents=True, exist_ok=True)
+    return {"cc": ProjectView(project_uid), "SCRATCH": scratch, "pd": pd, "np": np,
+            "LabelPropsView": LabelPropsView, "PopUtils": PopUtils}

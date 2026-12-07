@@ -917,7 +917,9 @@ end
                      # (metadata.frame_interval_irregular) — the interval, the deviating timepoints
                      "interval", "frames",
                      # segmentation sizes (seg.diameter_mismatch) — the Diameter the run was given
-                     "given"])
+                     "given",
+                     # a paired test on part of the units (stats.partly_paired) — the units in the plot
+                     "total"])
         unknown = [m.captures[1] for (_, v) in Cecelia.QC_TEXT
                    for m in eachmatch(r"\{(\w+)\}", v.short * " " * v.long)
                    if !(m.captures[1] in KNOWN)]
@@ -3047,6 +3049,12 @@ end
             # a notebook with the uid hardcoded — the one place copy/reidentify must rewrite
             mkpath(joinpath(proj.root, "notebooks"))
             write(joinpath(proj.root, "notebooks", "nb.jl"), "proj = load_project(\"$uid\")\n")
+            # the agent's scratch space at the project root is exploration, never bundled; a user folder
+            # that happens to be called `scratch` deeper in the tree is theirs and goes with the export
+            mkpath(joinpath(proj.root, "scratch", "sess01"))
+            write(joinpath(proj.root, "scratch", "sess01", "explore.csv"), "a,b\n1,2\n")
+            mkpath(joinpath(proj.root, "1", "img1", "scratch"))
+            write(joinpath(proj.root, "1", "img1", "scratch", "keep.txt"), "mine")
 
             out    = joinpath(tmp, "exports")
             bundle = export_project(uid; out_dir = out)
@@ -3057,6 +3065,8 @@ end
             @test !any(endswith(n, ".zarr") for (_, ds, _) in walkdir(bundle) for n in ds)  # packed, not unpacked
             @test !ispath(joinpath(bundle, ".cecelia.lock"))                                # lock skipped
             @test !ispath(joinpath(bundle, "settings", "push_target.json"))                 # pairing token skipped
+            @test !ispath(joinpath(bundle, "scratch"))                                      # agent scratch skipped
+            @test read(joinpath(bundle, "1", "img1", "scratch", "keep.txt"), String) == "mine" # nested `scratch` kept
             # staging debris excluded entirely — neither packed nor mirrored as loose chunks
             @test !any(any(s -> endswith(n, s), Cecelia.STORE_TMP_SUFFIXES)
                        for (_, ds, _) in walkdir(bundle) for n in ds)

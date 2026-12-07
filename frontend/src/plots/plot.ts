@@ -16,6 +16,7 @@
 // buildPlotOptions takes the Plot module as a parameter so this module carries no eager dependency
 // on @observablehq/plot (PlotChart.vue lazy-imports it and passes it in).
 import { replicateOf, superplotCellTop, superplotColours, superplotOn } from './superplot'
+import { pairedLinkRows, pairedLinksOn } from './pairedLinks'
 import { pointOffsets, sinaOffsets, type PointLayout } from './pointLayout'
 import type { PlotDataResponse, PlotSeries, ChartType, MatrixCell, ComparisonsResult, StatsComparisonPair, RawRow } from './types'
 import { isRunMatrixMode } from './types'
@@ -191,6 +192,7 @@ export interface VisProps {
   statsShowNs?: boolean                      // default false — non-significant brackets are noise; opt in to show them
   statsUseStars?: boolean                    // default false — swap `p = 0.003` for the star ladder when true
   statsUseLetters?: boolean                  // default false — render Compact Letter Display (one letter per group) INSTEAD of pairwise brackets
+  statsPaired?: boolean                      // default false — test within each image/replicate and link its dots (plots/pairedLinks.ts)
 }
 // Colour range for a categorical axis of `n` levels from the chosen palette (R adjustColors). Returns
 // an explicit colour list, or `null` for 'standard' — meaning "no palette override, use your default
@@ -335,6 +337,7 @@ export const defaultVis = (): VisProps => ({
   yMin: '', yMax: '', palette: 'standard', userColors: '', title: '', labX: '', labY: '', fontSize: 11,
   heatmapScale: 'minmax', heatmapValues: false,
   statsEnabled: false, statsTest: 'auto', statsShowNs: false, statsUseStars: false, statsUseLetters: false,
+  statsPaired: false,
 })
 
 /**
@@ -1594,6 +1597,16 @@ function superplotCellMarks(Plot: PlotModule, cells: SpCellRow[], o: BuildOpts, 
                                            fill: 'fill', fillOpacity: Math.min(0.3, o.pointOpacity), clip: true, ...f })] : []
 }
 
+// Paired stats: a line through each unit's dots across the series (plots/pairedLinks.ts), under the dots,
+// in the unit's SuperPlot colour when the cells are drawn
+type LinkRow = { unit: string; xi: number; xj: number; value: number; unitFill?: string }
+function pairedLinkMarks(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts, dots: LinkRow[], a: ReturnType<typeof axM>) {
+  const links = pairedLinksOn(r, o) ? pairedLinkRows(dots) : []
+  return links.length ? [Plot.line(links, { [a.pos]: 'xj', [a.meas]: 'value', z: 'unit',
+                                            stroke: (d: LinkRow) => d.unitFill ?? 'currentColor',
+                                            strokeOpacity: 0.5, strokeWidth: 1 })] : []
+}
+
 // coord_flip (R): when rotated, the series (position) axis is Y and the MEASURE axis is X; otherwise
 // position=X, measure=Y. `posLo/posHi`/`measLo/measHi` are the range-channel names (x1/x2 vs y1/y2).
 // Builders read these so each has ONE code path that works both ways.
@@ -1762,7 +1775,7 @@ function boxplot(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
   })
   // raw points overlaid around the series index (sit ON the box, not beside it) — plots/pointLayout.ts
   const activeIds = o.brushActiveIds ?? null
-  const pts: Array<{ series: string; fkey: string; xj: number; value: number; unitFill?: string;
+  const pts: Array<{ series: string; fkey: string; xi: number; xj: number; value: number; unit: string; unitFill?: string;
                      pointId: number | null; pointUid: string; pointVn: string; pointPop: string }> = []
   // SuperPlot: the dots are replicate means, coloured by replicate, with their cells underneath
   const sp = superplotOn(r.series, o.superplot) ? superplotColours(r.series, POPULATION_PALETTE) : null
@@ -1775,7 +1788,7 @@ function boxplot(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
     const units = (s.pointUnits ?? []) as string[]
     const off = pointOffsets(o.jitter, vals, 0.26)                     // ≈ box half-width, points sit over the box
     vals.forEach((v, k) => pts.push({
-      series: keyOf(s), fkey: facetKeyOf(o, s, keyOf(s)), xj: i + off[k], value: v,
+      series: keyOf(s), fkey: facetKeyOf(o, s, keyOf(s)), xi: i, xj: i + off[k], value: v, unit: units[k] ?? '',
       unitFill: sp ? sp.get(replicateOf(units[k] ?? '')) : undefined,
       // pointId + uID ride along in the SOURCE row so the render hook can stamp them onto each
       // <circle> as data-* attrs (see `stampBrushIds` below). Observable Plot binds ROW INDEX
@@ -1821,6 +1834,7 @@ function boxplot(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
                         fillOpacity: 0.55, stroke: 'currentColor', strokeWidth: 0.8, title: 'tip', tip: true, ...f }), // box
       RulePos(stat, { [a.posLo]: 'xlo', [a.posHi]: 'xhi', [a.meas]: 'median', stroke: 'currentColor', strokeWidth: 1.6, ...f }), // median
       ...superplotCellMarks(Plot, cells, o, a, f),
+      ...pairedLinkMarks(Plot, r, o, pts, a),
       ...(pts.length ? [Plot.dot(pts, { [a.pos]: 'xj', [a.meas]: 'value', r: sp ? o.pointSize * SP_MEAN_SCALE : o.pointSize, fill: ptFill,
                                         // themed outline so a whitish series colour still reads on the
                                         // white PDF / light ground (currentColor = dark there). Stroke
@@ -1939,7 +1953,7 @@ function strip(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
                keyOf: (s: PlotSeries) => string, color: object, logY: object) {
   const { labels, idx } = seriesIndex(r, keyOf, facetSingle(o))
   const activeIds = o.brushActiveIds ?? null
-  type PtRow = { series: string; fkey: string; xj: number; value: number; unitFill?: string;
+  type PtRow = { series: string; fkey: string; xi: number; xj: number; value: number; unit: string; unitFill?: string;
                  pointId: number | null; pointUid: string; pointVn: string; pointPop: string }
   const rows: PtRow[] = []
   const sp = superplotOn(r.series, o.superplot) ? superplotColours(r.series, POPULATION_PALETTE) : null  // SuperPlot: means over their cells
@@ -1952,7 +1966,7 @@ function strip(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
     const units = (s.pointUnits ?? []) as string[]
     const off = pointOffsets(o.jitter, vals, 0.42)            // wider cloud (no box to overlay)
     vals.forEach((v, k) => rows.push({
-      series: keyOf(s), fkey: facetKeyOf(o, s, keyOf(s)), xj: i + off[k], value: v,
+      series: keyOf(s), fkey: facetKeyOf(o, s, keyOf(s)), xi: i, xj: i + off[k], value: v, unit: units[k] ?? '',
       unitFill: sp ? sp.get(replicateOf(units[k] ?? '')) : undefined,
       pointId: pids[k] ?? null,
       pointUid: puids[k] ?? (s.uID || o.defaultImageUid || ''),
@@ -1972,6 +1986,7 @@ function strip(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
     [a.meas]: { label: r.measure, grid: false, ...logY },
     marks: [
       ...superplotCellMarks(Plot, cells, o, a, fxCh(o)),
+      ...pairedLinkMarks(Plot, r, o, rows, a),
       Plot.dot(rows, { [a.pos]: 'xj', [a.meas]: 'value', r: sp ? o.pointSize * SP_MEAN_SCALE : o.pointSize, fill: ptFill,
                        // themed outline so whitish series colours read on the white PDF / light ground
                        stroke: 'currentColor',

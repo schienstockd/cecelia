@@ -130,9 +130,10 @@ export interface AdvisorContext {
   funName?: string
   images?: AdvisorImage[]
   values?: Record<string, unknown>
-  /** Per-image data revision (`project.dataVersion`, bumped when a task finishes on the image). An
-   *  advisor whose fetch reads the image's DATA keys `reloadOn` on it: a task's result is merged into
-   *  the same image object (`refreshImageMeta`), so the uid alone never changes. */
+  /** Per-image data revision (`project.dataVersion`, bumped when a task finishes on the image). Every
+   *  advisor is re-asked when it moves (`advisoryReloadKey`): a task's result is merged into the same
+   *  image object (`refreshImageMeta`), so the uid alone never changes. An advisor that reads it in
+   *  `advise` (an extra cache key) still names it in `reloadOn`. */
   dataVersion?: Record<string, number>
 }
 
@@ -996,8 +997,10 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
   },
 
   valueNameSelection: {
-    // the active version changes under the form: a correction finishing mid-session re-points it
-    reloadOn: ctx => [(ctx.images ?? []).map(i => `${i.uid}:${i.activeValueName ?? ''}`).join(',')],
+    // the active version changes under the form (a correction finishing mid-session re-points it), and
+    // a task adds a version: the verdict reads both
+    reloadOn: ctx => [(ctx.images ?? [])
+      .map(i => `${i.uid}:${i.activeValueName ?? ''}:${Object.keys(i.filepaths ?? {}).join('|')}`).join(',')],
     advise: async (value, ctx, param) =>
       isImageVersionField(param?.field) ? imageVersionAdvisory(value, ctx.images) : null,
   },
@@ -1105,6 +1108,18 @@ export function activeGeometryOpts(
 
 /** Drop cached geometry — call after anything that can change a version's extent (crop, correction). */
 export function clearFrameGeometryCache(): void { _geomCache.clear() }
+
+/** The advisory watch's key: the param, its value, its advisor's `reloadOn` and each image's data
+ *  revision, as ONE string, so the watch fires when one of them changes and not merely because the
+ *  form rebuilt its context (a fresh array under `deep` fired on every param write). The data revision
+ *  (`dataVersion`, bumped when a task finishes on the image) re-asks every advisor after a run, whatever
+ *  its `reloadOn` names. Every `reloadOn` returns plain values — strings, numbers, a sibling param's
+ *  value — which is what makes a JSON key exact. */
+export function advisoryReloadKey(paramKey: string, value: unknown, reloadOn: unknown[] | undefined,
+                                  ctx: Pick<AdvisorContext, 'images' | 'dataVersion'>): string {
+  const revs = (ctx.images ?? []).map(i => `${i.uid}:${(i.uid && ctx.dataVersion?.[i.uid]) || 0}`).join(',')
+  return JSON.stringify([paramKey, value ?? null, reloadOn ?? null, revs])
+}
 
 export function paramAdvisor(param: AdvisorParam): ParamAdvisor | undefined {
   if (param.backendAdvisory) return taskBackendAdvisor

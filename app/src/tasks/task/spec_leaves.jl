@@ -139,6 +139,14 @@ end
 _preflight_has(img, name, ns) =
     (fs = _preflight_fields(ns); fs === nothing || any(f -> img_has_value_name(img, name; field = f), fs))
 
+# A kept analysis (tasks/kept_analysis.jl) names its output in namespace "analysis": a run name, whose
+# output is a folder in the PROJECT, not a field of any image — `<project>/analyses/<task>/<run>/`, where
+# `<task>` is the fun_name after its category. An export carries it.
+const KEPT_ANALYSIS_NS = "analysis"
+const KEPT_ANALYSIS_DIR = "analyses"
+kept_analysis_dir(proj_dir::AbstractString, fun_name::AbstractString, run::AbstractString)::String =
+    joinpath(proj_dir, KEPT_ANALYSIS_DIR, last(split(String(fun_name), '.'; limit = 2)), String(run))
+
 """
     is_bookkeeping_param(key) -> Bool
 

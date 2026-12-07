@@ -188,6 +188,27 @@ end
     r1 = Cecelia._summary_agg(df, "boxplot"; measure = "m", granularity = :cell, nbins = 10, normalize = :none,
                               by_image = true, stat_unit = :image, attr_map = attr_map, raw_points = true)
     @test !any(s -> haskey(s, "cellPoints"), r1["series"])
+
+    # every point names its unit (`unitKeys`), so the panel can count the replicates behind it: each
+    # image (its uid), or each design unit — the parents' values, then the unit's (Location), keyed as
+    # a replicate is. u1 + u2 are one location of M1, so they pool; u5 has no location and stays itself.
+    ri = Cecelia._summary_agg(df, "boxplot"; measure = "m", granularity = :cell, nbins = 10, normalize = :none,
+                              by_image = true, stat_unit = :image, attr_map = attr_map, raw_points = true)
+    @test Dict(s["uID"] => s["unitKeys"] for s in ri["series"]) == Dict("A" => ["u1", "u2", "u3"], "B" => ["u4", "u5"])
+    limgs = [mk("Date" => "D1", "Mouse" => "M1", "Location" => "L1"), mk("Date" => "D1", "Mouse" => "M1", "Location" => "L1"),
+             mk("Date" => "D1", "Mouse" => "M2", "Location" => "L1"), mk("Date" => "D1", "Mouse" => "M1", "Location" => "L2"),
+             mk("Date" => "D1", "Mouse" => "M1")]
+    loc_map = design_replicates(limgs, ["u1", "u2", "u3", "u4", "u5"], ["Date", "Mouse", "Location"])
+    @test loc_map == Dict("u1" => "D1 × M1 × L1", "u2" => "D1 × M1 × L1", "u3" => "D1 × M2 × L1", "u4" => "D1 × M1 × L2")
+    for chart in ("boxplot", "points", "bar")
+        ru = Cecelia._summary_agg(df, chart; measure = "m", granularity = :cell, nbins = 10, normalize = :none,
+                                  by_image = true, stat_unit = :image, unit_map = loc_map, attr_map = attr_map,
+                                  raw_points = true)
+        @test Dict(s["uID"] => s["unitKeys"] for s in ru["series"]) ==
+              Dict("A" => ["D1 × M1 × L1 | A", "D1 × M2 × L1 | A"], "B" => ["D1 × M1 × L2 | B", "u5"])
+    end
+    # cells as the unit: no keys (nothing to count against the replicate)
+    @test !any(s -> haskey(s, "unitKeys"), r0["series"])
 end
 
 @testset "Experiment design — what an exported figure records" begin

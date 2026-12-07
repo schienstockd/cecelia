@@ -277,6 +277,16 @@ describe('imageVersionAdvisory', () => {
   })
 })
 
+describe('the valueNameSelection advisor reloads on the version list', () => {
+  it('a version added by a task (same uid, same active) changes its reload key', () => {
+    const adv = paramAdvisor({ type: 'valueNameSelection', key: 'valueName', field: 'filepaths' })!
+    const img = { uid: 'i1', activeValueName: 'default', filepaths: { default: 'a.zarr' } }
+    const before = JSON.stringify(adv.reloadOn!({ images: [img] }))
+    const after = JSON.stringify(adv.reloadOn!({ images: [{ ...img, filepaths: { ...img.filepaths, denoised: 'b.zarr' } }] }))
+    expect(after).not.toBe(before)
+  })
+})
+
 describe('the valueNameSelection advisor only speaks about IMAGE VERSIONS', () => {
   const run = (field: string | undefined) =>
     paramAdvisor({ type: 'valueNameSelection', key: 'valueName', field })!

@@ -244,26 +244,66 @@ function _series_n_images(sub::DataFrame, measure::AbstractString)::Int
 end
 
 function _stats_from_series(groups, measure::AbstractString, test::Symbol;
-                            labels::AbstractVector{<:AbstractString} = _stats_labels(groups))
+                            labels::AbstractVector{<:AbstractString} = _stats_labels(groups),
+                            paired::Bool = false)
     isempty(measure) && return nothing
     pairs = Pair{String,Vector{Float64}}[]
     n_images = Int[]
+    units = Dict{String,Float64}[]      # per kept series: unit → its one value (`_series_units`)
     for (i, s) in enumerate(groups)
         (Symbol(measure) in propertynames(s.sub)) || continue
         vals = _finite(s.sub[!, measure])
         length(vals) < 2 && continue
         push!(pairs, labels[i] => vals)
         push!(n_images, _series_n_images(s.sub, measure))
+        push!(units, _series_units(s.sub, measure))
     end
     length(pairs) < 2 && return nothing
+    # how the units sit across the series (`replicate_pairing`, the design grid's and the claim check's
+    # rule): reported always, so the panel offers "Paired" only where the dots do pair
+    unit_sets = all(!isempty, units) ? Dict(i => collect(keys(u)) for (i, u) in enumerate(units)) : nothing
+    kind, shared = unit_sets === nothing ? (:none, Set{String}()) : replicate_pairing(unit_sets)
     try
-        r = _stats_result_dict(run_stats(pairs; test=test))
-        r["findings"] = stats_qc_findings(r["n"], n_images; test = Symbol(r["test"]),
-                                         exact = rank_tests_exact(last.(pairs)))
+        r = if paired && kind in (:paired, :partial) && length(shared) >= 2
+            us = sort!(collect(shared))
+            m = [units[j][u] for u in us, j in eachindex(units)]
+            pr = _stats_result_dict(run_stats_paired(String.(first.(pairs)), m; test = test))
+            pr["findings"] = stats_paired_qc_findings(length(us), length(pairs),
+                                                     length(reduce(union, values(unit_sets)));
+                                                     test = Symbol(pr["test"]))
+            pr["paired"] = true
+            pr
+        else
+            ur = _stats_result_dict(run_stats(pairs; test=test))
+            ur["findings"] = stats_qc_findings(ur["n"], n_images; test = Symbol(ur["test"]),
+                                              exact = rank_tests_exact(last.(pairs)))
+            # asked for paired, but the dots don't pair (cells, or no image in two groups): say so
+            paired && push!(ur["findings"], qc_finding("info", "stats.not_paired"))
+            ur
+        end
+        r["pairing"] = String(kind)
         r
     catch e
-        Dict{String,Any}("error" => sprint(showerror, e))
+        Dict{String,Any}("error" => sprint(showerror, e), "pairing" => String(kind))
     end
+end
+
+# A series' values keyed by their unit — the `uID` of each row, which is the image, or the design's
+# replicate after `_replicate_frame` — when every unit holds exactly one value (the image or replicate
+# is the unit, `_image_agg_frame`). Empty when the values are cells or tracks (several per image) or
+# carry no unit: then nothing pairs.
+function _series_units(sub::DataFrame, measure::AbstractString)::Dict{String,Float64}
+    out = Dict{String,Float64}()
+    :uID in propertynames(sub) || return out
+    col = sub[!, measure]
+    for i in eachindex(col)
+        v = col[i]
+        (v isa Real && isfinite(v)) || continue
+        u = String(sub.uID[i])
+        (isempty(u) || haskey(out, u)) && return Dict{String,Float64}()
+        out[u] = Float64(v)
+    end
+    out
 end
 
 # WITHIN-POPULATION stats: the series are populations × image-attribute groups, and the question is
@@ -278,19 +318,21 @@ end
 # result carries `lettersScope = "population"` and the renderer draws each family in its series colour.
 # A 2-group population gets letters from its one pair, so no population drops out of the letter view.
 # One population = the plain test, unchanged.
-function _stats_within_pops(groups, measure::AbstractString, test::Symbol)
+function _stats_within_pops(groups, measure::AbstractString, test::Symbol; paired::Bool = false)
     pkey(g) = (g.vn, g.sid, g.grp)
     pk = pkey.(groups)
     keys = unique(pk)
     # one population, or series that never took the attribute (each population a single box): the
     # populations are what is compared, so the plain test across them
     (length(keys) < 2 || all(k -> count(==(k), pk) < 2, keys)) &&
-        return _stats_from_series(groups, measure, test)
+        return _stats_from_series(groups, measure, test; paired = paired)
+    # attribute groups hold different images, so within a population nothing pairs: a Paired request
+    # runs unpaired through the same path, which says so (`stats.not_paired`)
     labels = _stats_labels(groups)
     parts = Dict{String,Any}[]
     for k in keys
         idx = findall(g -> pkey(g) == k, groups)
-        r = _stats_from_series(groups[idx], measure, test; labels = labels[idx])
+        r = _stats_from_series(groups[idx], measure, test; labels = labels[idx], paired = paired)
         (r === nothing || haskey(r, "error")) && continue
         push!(parts, r)
     end
@@ -640,7 +682,8 @@ function _superplot_values(groups, m::AbstractString, max_points::Int)
     out
 end
 
-# Give each series its replicate means with their units (`points` + `pointUnits`) and the cells under
+# Give each series its unit means with their units (`points` + `pointUnits`: an image, or the replicate)
+# and, with the replicate as the unit, the cells under
 # them (`cellPoints` + `cellUnits`). `groups` and `series` are parallel (the series are mapped from them).
 function _superplot!(series, groups, cell_groups, m::AbstractString, max_points::Int)
     means = _superplot_values(groups, m, max_points)
@@ -653,6 +696,17 @@ function _superplot!(series, groups, cell_groups, m::AbstractString, max_points:
         if haskey(cells, k)
             s["cellPoints"], s["cellUnits"] = cells[k]
         end
+    end
+    series
+end
+
+# The units behind each series when each point is an image, a design unit or a replicate: their keys
+# (the frame's `uID` after `_replicate_frame`), sorted, NOT parallel to `points`. The panel maps them to
+# the design's replicate to say when the test counts more points than replicates ("9 locations from
+# 3 mice" — `unitsBelowReplicate`, frontend utils/experimentDesign.ts).
+function _unit_keys!(series, groups)
+    for (s, g) in zip(series, groups)
+        :uID in propertynames(g.sub) && (s["unitKeys"] = sort!(unique(String[string(u) for u in g.sub.uID])))
     end
     series
 end
@@ -772,7 +826,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
                       attr_map::Union{Nothing,AbstractDict}=nothing,
                       pop_order=nothing, attr_order=nothing,
                       level_runs::Union{Nothing,AbstractDict}=nothing,
-                      stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
+                      stats_enabled::Bool=false, stats_test::Symbol=:auto, stats_paired::Bool=false)::Dict{String,Any}
     # grouped by image attribute: the boxes are population × attribute group, so test the attribute
     # groups within each population (`_stats_within_pops`); otherwise the populations ARE the comparison.
     # Pooled series (`collapse_series`) never carry the attribute — they are the groupBy levels alone.
@@ -780,6 +834,9 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
     cells_df = nothing    # set when the replicate is the unit: the cells under each replicate mean
     # the replicate keys a raw export must not write as uIDs (`_replicate_frame`): key → replicate + images
     rep_units = Dict{String,@NamedTuple{replicate::String, images::Vector{String}}}()
+    # each point is an image or a design unit/replicate: series carry `unitKeys`, and each dot its unit
+    # (`pointUnits`, `_superplot!`) — what a paired test pairs and the plot links
+    unit_points = false
     # matrix/heatmap pools the whole frame into one grid — handled before the per-series charts below.
     if chart_type == "matrix"
         matrix_mode === nothing && error("plot_summary_data: matrix needs a `matrix_mode` (profile | crosstab)")
@@ -846,6 +903,7 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         df = _image_agg_frame(df, String(measure);
                               group_col = (group_by === nothing ? nothing : String(group_by)), agg = image_agg)
         by_image = attr_map !== nothing
+        unit_points = true
     end
     # `group` is the optional categorical sub-axis level (e.g. an HMM state) — "" when not grouping.
     base(g) = Dict{String,Any}("pop" => g.sid, "value_name" => g.vn, "uID" => g.uid, "group" => g.grp)
@@ -965,11 +1023,12 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
             base_rec = merge(base(g), Dict("points" => pts, "pointIds" => pids))
             has_uid_here ? merge(base_rec, Dict("pointUids" => puids)) : base_rec
         end
-        cells_df === nothing || _superplot!(series, groups, sgroups(cells_df), m, max_points)
+        unit_points && _superplot!(series, groups, cells_df === nothing ? [] : sgroups(cells_df), m, max_points)
+        unit_points && _unit_keys!(series, groups)
         result = withgb(Dict{String,Any}("chartType" => "points", "measure" => m, "measureType" => mtype,
                                 "granularity" => String(granularity), "series" => series))
         any_ids && (result["pointIdKind"] = granularity == :track ? "track" : "cell")
-        stats_enabled && (cmp = stats_fn(groups, m, stats_test)) !== nothing && (result["comparisons"] = cmp)
+        stats_enabled && (cmp = stats_fn(groups, m, stats_test; paired = stats_paired)) !== nothing && (result["comparisons"] = cmp)
         return result
 
     elseif chart_type == "histogram"
@@ -1025,9 +1084,10 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
                   Dict("value" => isempty(vals) ? NaN : mean(vals),
                        "sd" => sd, "sem" => sem, "ci95" => n < 2 ? NaN : 1.96 * sem, "n" => n))
         end
+        unit_points && _unit_keys!(series, groups)
         result = withgb(Dict{String,Any}("chartType" => "bar", "measure" => m, "measureType" => mtype,
                                 "granularity" => String(granularity), "series" => series))
-        stats_enabled && (cmp = stats_fn(groups, m, stats_test)) !== nothing && (result["comparisons"] = cmp)
+        stats_enabled && (cmp = stats_fn(groups, m, stats_test; paired = stats_paired)) !== nothing && (result["comparisons"] = cmp)
         return result
 
     elseif chart_type == "percent"
@@ -1119,11 +1179,13 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
             end
             has_uid_here ? merge(base_rec, Dict("pointUids" => puids)) : base_rec
         end
-        (cells_df === nothing || !raw_points) || _superplot!(series, groups, sgroups(cells_df), m, max_points)
+        (unit_points && raw_points) &&
+            _superplot!(series, groups, cells_df === nothing ? [] : sgroups(cells_df), m, max_points)
+        unit_points && _unit_keys!(series, groups)
         result = withgb(Dict{String,Any}("chartType" => "boxplot", "measure" => m, "measureType" => mtype,
                                 "granularity" => String(granularity), "series" => series))
         any_ids && (result["pointIdKind"] = granularity == :track ? "track" : "cell")
-        stats_enabled && (cmp = stats_fn(groups, m, stats_test)) !== nothing && (result["comparisons"] = cmp)
+        stats_enabled && (cmp = stats_fn(groups, m, stats_test; paired = stats_paired)) !== nothing && (result["comparisons"] = cmp)
         return result
     else
         error("plot_summary_data: unknown chart_type '$chart_type' (expected points | histogram | frequency | bar | percent | count | boxplot)")
@@ -1592,7 +1654,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
                            separator::AbstractString="_", zscore::Bool=false,
                            matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
                            cluster_suffix::Union{AbstractString,Nothing}=nothing,
-                           stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
+                           stats_enabled::Bool=false, stats_test::Symbol=:auto, stats_paired::Bool=false)::Dict{String,Any}
     pops = String.(collect(pops))
     eff_vn = _cluster_pop_vn(img, pop_type, value_name, cluster_suffix, granularity)
     fit = _hmm_profile_fit([img], [eff_vn], chart_type, matrix_mode, category)
@@ -1616,7 +1678,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
                  collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition,
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
-                 stats_enabled=stats_enabled, stats_test=stats_test), fit), shares_changed) |>
+                 stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired), fit), shares_changed) |>
         r -> _attach_cluster_names!(r, named) |>
         r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, [eff_vn])
 end
@@ -1669,7 +1731,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                            matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
                            attr_map::Union{Nothing,AbstractDict}=nothing, attr_order=nothing,
                            cluster_suffix::Union{AbstractString,Nothing}=nothing,
-                           stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
+                           stats_enabled::Bool=false, stats_test::Symbol=:auto, stats_paired::Bool=false)::Dict{String,Any}
     pops = String.(collect(pops))
     # per-population cluster heatmap: resolve value_name to the run's segmentation (see _cluster_pop_vn),
     # taking the run from the first image — clustering is set-scope so the value_name set is consistent.
@@ -1708,7 +1770,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                           separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                           attr_map=attr_map, attr_order=attr_order,
                           level_runs=named === nothing ? nothing : named.run_of,
-                          stats_enabled=stats_enabled, stats_test=stats_test)
+                          stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired)
     result["scope"] = String(scope)
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)
@@ -1873,7 +1935,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
                            separator::AbstractString="_", zscore::Bool=false,
                            matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
                            stats_suffix::AbstractString="",
-                           stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
+                           stats_enabled::Bool=false, stats_test::Symbol=:auto, stats_paired::Bool=false)::Dict{String,Any}
     # A PRECOMPUTED per-population-PAIR statistic has no pop_df frame — it comes from the
     # `spatialStats/{suffix}.json` sidecar. Intercept before any membership work (see _interaction_matrix).
     chart_type == "matrix" && matrix_mode !== nothing && String(matrix_mode) == "interaction" &&
@@ -1901,7 +1963,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
                  pop_order=targets, collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition,
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
-                 stats_enabled=stats_enabled, stats_test=stats_test), fit), shares_changed) |>
+                 stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired), fit), shares_changed) |>
         r -> _attach_cluster_names!(r, named) |>
         r -> _maybe_region_density!(r, [img], [""], matrix_mode, category, matrix_normalize, tissue_edge, granularity, first.(targets))
 end
@@ -1923,7 +1985,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                            matrix_normalize::Symbol=:none, tissue_edge::AbstractString="tissue",
                            attr_map::Union{Nothing,AbstractDict}=nothing, attr_order=nothing,
                            stats_suffix::AbstractString="",
-                           stats_enabled::Bool=false, stats_test::Symbol=:auto)::Dict{String,Any}
+                           stats_enabled::Bool=false, stats_test::Symbol=:auto, stats_paired::Bool=false)::Dict{String,Any}
     # The interaction matrix belongs to ONE image's sidecar (it is a per-image statistic), so a
     # cross-image request shows the first selected image's — never a silent pool of incomparable runs.
     if chart_type == "matrix" && matrix_mode !== nothing && String(matrix_mode) == "interaction"
@@ -1963,7 +2025,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                           separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
                           attr_map=attr_map, attr_order=attr_order,
                           level_runs=named === nothing ? nothing : named.run_of,
-                          stats_enabled=stats_enabled, stats_test=stats_test)
+                          stats_enabled=stats_enabled, stats_test=stats_test, stats_paired=stats_paired)
     result["scope"] = String(scope)
     _attach_hmm_fit!(result, fit)
     _attach_shares_changed!(result, shares_changed)

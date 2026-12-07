@@ -220,7 +220,15 @@ a method from a paper) when Cecelia lacks the step or another way fits the data 
 show the user must still come through a recorded route, or they never learn how it was made: what \
 writes into the project (a label set, a measure column, a population) is a custom module you drop in \
 (docs/CUSTOM_MODULES.md) and start with run_task; an analysis of the cell table is a notebook \
-(create_notebook). A loose script in the terminal is exploration, never a result. Read images and cell \
+(create_notebook). A loose script in the terminal is exploration, never a result. Where the \
+cecelia-autonomous server offers run_scratch, explore there (Python on the project with the readers \
+preset, its files kept in the project's scratch/): scratch is for finding a number, and a number you \
+report comes from a registered step, a tool, a notebook or a module. To keep a scratch analysis, \
+promote_scratch makes it a module and reruns it clean on a set: its tables land in the project's \
+analyses/, which an export carries, and a number you report from one names that file. When a scratch \
+number reaches your answer anyway, save the table or figure it comes from in SCRATCH and name the file \
+in the answer with the date it is deleted (scratch goes 30 days after its last write; the reply's \
+scratch_kept_until), so the user can find it after the chat. Read images and cell \
 tables through Cecelia's readers (python/cecelia/utils: zarr_utils, label_props_utils), so pixel sizes \
 and channel names stay right. Tell the user which steps used Cecelia's tools and which did not, and \
 why; when Cecelia has its own version of the step, run it too under a free name so they can compare. \

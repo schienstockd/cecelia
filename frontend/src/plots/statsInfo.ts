@@ -12,9 +12,12 @@ export interface StatsInfo {
   note: string      // the test that ran, e.g. "Mann-Whitney U (two-sided)"
   reason: string    // why `auto` chose it, e.g. "2 groups → Mann-Whitney U (rank-based)"; '' if named
   findings: QcFinding[]   // QC on the comparison (stats.jl `stats_qc_findings`), shown under the test name
+  // do the dots pair across the compared series (one per image/replicate in each)? The server's
+  // `replicate_pairing` — the panel offers "Paired" only when they do
+  pairable: boolean
 }
 
-export const emptyStatsInfo = (): StatsInfo => ({ note: '', reason: '', findings: [] })
+export const emptyStatsInfo = (): StatsInfo => ({ note: '', reason: '', findings: [], pairable: false })
 
 /**
  * Read it off a plot response.
@@ -25,7 +28,8 @@ export const emptyStatsInfo = (): StatsInfo => ({ note: '', reason: '', findings
  * back to naming what ran.
  */
 export function statsInfoOf(cmp: ComparisonsResult | undefined | null): StatsInfo {
-  return { note: cmp?.methodNote ?? '', reason: cmp?.autoReason ?? '', findings: cmp?.findings ?? [] }
+  return { note: cmp?.methodNote ?? '', reason: cmp?.autoReason ?? '', findings: cmp?.findings ?? [],
+           pairable: cmp?.pairing === 'paired' || cmp?.pairing === 'partial' }
 }
 
 /**

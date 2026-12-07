@@ -7,6 +7,14 @@ import { listWords } from './acqCheck'
 import { parseCellMeasure } from './cellMeasureLabel'
 import type { StatUnit, ImageAgg } from './statUnitState'
 import cellMeasureRules from '../lib/cellMeasureRules.json'
+import { columnLetters } from './gridOverlay'
+
+/** Each slot's panel letter — A, B, C… over the FILLED slots in slot order; null for an empty slot. ONE
+ *  numbering for the letter drawn on the board, the one in the PDF / SVG export and the Legends' "B." */
+export function panelLetters(contents: readonly unknown[]): (string | null)[] {
+  let n = 0
+  return contents.map(c => (c ? columnLetters(n++) : null))
+}
 
 /** What a summary panel tells its legend (`SummaryPanel` → `legendFacts()`). */
 export interface SummaryLegendFacts {

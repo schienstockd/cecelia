@@ -751,6 +751,24 @@ offers it by name ("mouse"), and a canvas still on the untouched compare default
 design's group (`designCompareApply`, the `designApplied` view-state flag); a bullseye in the compare
 row says so. The footer states the n drawn when each point is an image or a replicate ("n = 5 vs 3 mice", worded as the design dialog's sketch; `unitCountLabel`, `utils/statUnitState.ts`), from each series' `n`. With the replicate as the unit, the box and strip charts are SuperPlots (Lord et al. 2020, doi:10.1083/jcb.202001064): each dot is a replicate's mean, larger, in the replicate's colour, and the cells it summarises sit beneath it, small and faint, in the same colour — one colour per replicate across groups (`plots/superplot.ts`; the server sends `pointUnits` / `cellPoints` / `cellUnits`, `_superplot!` in `plot_data.jl`). The cells are laid out as a sina cloud (`sinaOffsets`, *Point layout*) whatever the Offset is set to, and clipped to the frame. The measure axis's auto top covers the cells' 95th percentile (`superplotCellTop`), not just the boxes and means: fitted to the means it cut the cloud flat and hid most fast cells, while covering every cell squashes the boxes. The stats brackets sit above that top, not inside the cloud (`drawnExtent`). When cells still lie past the drawn top, the panel footer says so (`superplotCellsCut` → `superplotClipNote`, a PlotNotice); Y max overrides the top and silences it, and with the layer off the axis fits the means again. The means are drawn near-opaque over them. **SuperPlot** in the Points options switches the cell layer off (`VisProps.superplot`, absent = on); off, the means take the series colour again and Colour data returns. The row shows only when the response carries cells (`PlotKind.superplot` in `plots/plotControls.ts`). The export caption's "cells beneath" and the n tooltip follow what is drawn (`cellsBeneath`), not the unit alone. The test runs on the means. Every export of the plot (PDF, board SVG, a downloaded image, the MCP plot image) carries one line under the chart: the n, what a point is and what the test ran on — "n = 5 vs 3 mice · mouse means, cells beneath · Mann-Whitney U (two-sided) on the mouse means" (`plotCaption` → `PlotChart.toImageURL(type, caption)` → `svgWithCaption`). Nothing when each point is a cell or track.
 
+**The canvas's "dots" — what each point is, and what the test runs on.** One select in the compare row
+(`DotsSelect`, view state `dots` in `useSummaryData`) sets the level for every summary plot on the
+canvas: **cells/tracks**, **images**, and whatever the set's design names — its **unit** (e.g.
+locations; `designUnitAttrs` = the parents then the unit, so a unit key is its replicate's key with the
+unit's values after it and the server pools it exactly as a replicate: `statUnit:"replicate"` with those
+attributes on the wire) and its **replicate** (e.g. mice). The select names a design level by its attribute exactly as the user
+wrote it ("Mouse", "Position" — `DotLevel.label`); only prose (the footer line, the warn chip) uses the
+noun ("n = 5 mice"). The test always runs on the points drawn — there
+is no level where the dots show one thing and the test counts another. Untouched, the canvas follows the
+design's n (its replicate; each cell/track without a design). A plot can override it (Datapoint in its
+options; "canvas (…)" follows again); its footer line then ends "· this plot". The footer line is always on
+— the same text as the export caption: n, what a point is, what the test ran on. When the points sit below
+the design's replicate (each image or each location, several per mouse) and a test is on, the footer adds
+a warn chip "9 locations from 3 mice" whose tip says the test counts each as a replicate: the series carry
+`unitKeys` (`_unit_keys!` in `plot_data.jl`, every per-image/unit/replicate chart), mapped to their
+replicate by the design grid (`uidReplicates` / `unitsBelowReplicate`). A stored level the design no
+longer names reads as the nearest left (`resolveDots`: a dropped unit → its replicate → each image).
+
 **Grouped by image attribute, the test runs within each population.** With `attr_map` the boxes are
 population × attribute group (× `groupBy` level), so `_summary_agg` tests through `_stats_within_pops`:
 one test per (population, level) over its attribute groups, each its own Bonferroni family, as if
@@ -777,6 +795,19 @@ t-test/ANOVA, and only once each value is an image (with pooled cells, the repli
 per group = distinct `uID`s in the series (1 for a single-image frame). Never a sidecar: stats are
 ephemeral and cross-series (`docs/todo/STATS_ANNOTATIONS_PLAN.md` D10), so the QC travels with the
 result, and `plotSummaryText` carries it to Claude.
+
+**Paired — the populations of one image compared within it (`stats.paired`, `vis.statsPaired`).** With the
+image (or the design's replicate) as the unit, every dot carries its unit (`pointUnits`, `_superplot!`),
+and the response says how the units sit across the compared series (`comparisons.pairing`, the design
+grid's `replicate_pairing`). The Stats section offers **Paired** only for `paired` / `partial`. On, the
+test runs within units (`stats.jl` `run_stats_paired`) and the Test menu names its paired forms: Wilcoxon
+signed-rank (2) / Friedman (>2) by default, paired t / repeated-measures ANOVA for the parametric entries;
+brackets are pairwise signed-rank or paired t, Bonferroni. A partial overlap is tested on the units that
+hold every group (`stats.partly_paired`, info); the exact signed-rank floor is 2/2ⁿ (`claim_min_p_paired`),
+so `stats.few_replicates*` fires as for the unpaired test — with 3 images no signed-rank bracket can reach
+p < 0.05. Dots that don't pair (cells as the unit, attribute groups) run unpaired with `stats.not_paired`
+(info). Box and strip draw a line through each unit's dots (`plots/pairedLinks.ts`), in its SuperPlot
+colour when the cells are drawn; not across facets.
 
 ### Segmentation QC plot
 

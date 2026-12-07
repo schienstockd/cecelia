@@ -43,6 +43,20 @@ def kill_tree(p: subprocess.Popen, term_grace: float) -> None:
     p.kill()
 
 
+def interrupt(p: subprocess.Popen) -> bool:
+    """Ctrl-C for `p` alone (SIGINT: a KeyboardInterrupt in a Python child), so it can stop what it is
+    doing and live on. POSIX only — returns False on Windows, where a child in its own process group
+    gets no Ctrl-C; the caller then falls back to `kill_tree`. Used by run_scratch's timeout
+    (`cecelia_mcp/scratch.py`)."""
+    if os.name != "posix" or p.poll() is not None:
+        return False
+    try:
+        os.kill(p.pid, signal.SIGINT)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
 def popen_tree(cmd: _t.Sequence[str], **kw) -> subprocess.Popen:
     """`subprocess.Popen(cmd, **kw)` in a session (Windows: a process group) of its own, so
     `kill_tree` reaches everything it starts. For a caller that reads the output as it comes

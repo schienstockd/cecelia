@@ -9,6 +9,11 @@ resume every parked session in the background so it works and merges overnight.
   appends `{message, at, id}` to the record's `releases`. A session whose window is still open is
   skipped (a resume would start a copy); one left running in the background from an earlier release
   is stopped first (`claude stop`, which keeps the conversation) unless it is busy.
+- `resume` (every 15 min overnight, `park-resume.timer`, or by hand) finds released sessions whose
+  last turn is the CLI's usage-limit refusal and, once the limit has lifted, resumes each with
+  "continue" (`CONTINUE_MESSAGE`), stopping its idle background run first. A release that lands on a
+  spent limit, or a session the limit cuts off mid-night, goes on by itself, at most
+  `MAX_LIMIT_RESUMES` times a day.
 - `finish` (end of the nightly fix window, start of each release, or by hand) stops every released
   session whose PR merged at its worktree's head and is no longer working, and marks its record
   `finished`, so the `prune-worktrees --remove` that follows it can take the worktree. Records are
@@ -42,8 +47,10 @@ import sys
 import time
 import typing as _t
 
-from cecelia.effectiveness.claude_cli import resolve_claude_bin
-from cecelia.effectiveness.claude_sessions import calling_session, recent_cwds, session_file_meta, session_name, session_transcripts
+from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, limit_resets_at, parse_reset, resolve_claude_bin,
+                                              synthetic_limit)
+from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, recent_cwds,
+                                                   session_file_meta, session_name, session_transcripts)
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads
 from cecelia.effectiveness.state import state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
@@ -55,6 +62,15 @@ from cecelia.utils.atomic_io import write_json_atomic
 DEFAULT_MESSAGE = ("go ahead and work through the whole arc autonomously, I'm away: "
                    "commit, open the PR, merge it when green with `gh pr merge --auto`, "
                    "fix CI failures and conflicts. no check-ins; stop when merged or when you need me.")
+
+#: What a session the usage limit stopped is told once it lifts: the release's instructions still stand.
+CONTINUE_MESSAGE = ("the usage limit has reset: continue where you left off, same instructions as before "
+                    "(the whole arc alone, no check-ins; stop when merged or when you need me).")
+#: Resumes after a limit for one record within a day. A limit whose reset can't be read looks an hour
+#: away every hour (`claude_cli.RESET_FALLBACK`), so without a cap it would be resumed hourly.
+MAX_LIMIT_RESUMES = 3
+#: After the reset, before resuming: the seat's clock and this machine's can disagree a little.
+RESET_GRACE = _dt.timedelta(minutes=2)
 
 #: `releases[].id` for an entry that sent nothing: taken out with `--drop`, or merged before release.
 UNPARKED, MERGED_FIRST = "unparked", "merged"
@@ -247,20 +263,94 @@ def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
             run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
                 timeout=60, check=False)
         message = rec.get("message") or DEFAULT_MESSAGE
-        try:
-            proc = run([claude, "--bg", "--resume", rec["session"], message], cwd=rec.get("cwd") or None,
-                       capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            print(f"  fail  {label}: {e}", file=out)
+        short = _resume(rec, claude, message, run=run, out=out)
+        if short is None:
             continue
-        m = _BACKGROUNDED.search(proc.stdout or "")
-        if proc.returncode != 0 or not m:
-            print(f"  fail  {label}: {(proc.stderr or proc.stdout or '').strip()[:200]}", file=out)
-            continue
-        entry = {"message": message, "at": _now(), "id": m[1], **({"answer": True} if rec.pop("answering", False) else {})}
+        entry = {"message": message, "at": _now(), "id": short, **({"answer": True} if rec.pop("answering", False) else {})}
         rec["releases"] = [*(rec.get("releases") or []), entry]
         save(rec, folder)
-        print(f"  went  {label} → claude attach {m[1]}", file=out)
+        print(f"  went  {label} → claude attach {short}", file=out)
+    return 0
+
+
+def _resume(rec: dict, claude: str, message: str, *, run: Runner, out: _t.TextIO) -> str | None:
+    """`claude --bg --resume` the record's session from the folder it was launched in: its new short
+    id, or None (and a `fail` line) when it didn't go."""
+    label = rec.get("name") or rec["session"][:8]
+    try:
+        proc = run([claude, "--bg", "--resume", rec["session"], message], cwd=rec.get("cwd") or None,
+                   capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"  fail  {label}: {e}", file=out)
+        return None
+    m = _BACKGROUNDED.search(proc.stdout or "")
+    if proc.returncode != 0 or not m:
+        print(f"  fail  {label}: {(proc.stderr or proc.stdout or '').strip()[:200]}", file=out)
+        return None
+    return m[1]
+
+
+def limit_stop(session: str, home: pathlib.Path | None = None) -> tuple[str, _dt.datetime] | None:
+    """(the CLI's limit message, when the limit lifts) when the session's last turn is the CLI's own
+    usage-limit refusal (`synthetic_limit`), else None: a turn after it means it went on. The lift is
+    the refusal's `resetsAt` when the row carries it, else the message's clock time read as of when it
+    was written (not now: "resets 8:50pm" read the next morning is last night's)."""
+    for transcript in session_transcripts(session, home)[:1]:
+        try:   # newest first; turns from background notifications can follow, hence the recap's width
+            last = next((r for r in _tail_entries(transcript, RECAP_TAIL_BYTES)
+                         if r.get("type") in ("user", "assistant") and not r.get("isSidechain")), None)
+        except OSError:
+            return None
+        message = synthetic_limit(last) if last else None
+        if not message:
+            return None
+        written = _when(str(last.get("timestamp") or "").replace("Z", "+00:00"))
+        epoch = limit_resets_at(last)
+        lifts = (_dt.datetime.fromtimestamp(epoch, _dt.timezone.utc) if epoch
+                 else parse_reset(message, written) or written + RESET_FALLBACK)
+        return message, lifts
+    return None
+
+
+def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run, out: _t.TextIO = sys.stdout,
+                   now: _dt.datetime | None = None, home: pathlib.Path | None = None) -> int:
+    """Resume, with `CONTINUE_MESSAGE`, each released session the usage limit stopped, once it has
+    lifted; one whose limit still holds waits for the next pass. 0, or 1 when the list can't be read."""
+    claude, agents = resolve_claude_bin(), background_agents(run)
+    if claude is None or agents is None:
+        print("resume: can't read `claude agents --json`; nothing resumed", file=out)
+        return 1
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    by_session = {a.get("sessionId"): a for a in agents}
+    for rec in load(folder):
+        fill_session(rec, agents, folder)   # a started ask saved before its id was listed
+        if waiting(rec) or rec.get("finished") or not rec["session"] or not rec.get("releases"):
+            continue
+        stop = limit_stop(rec["session"], home)
+        if stop is None:
+            continue
+        label, (_, lifts) = rec.get("name") or rec["session"][:8], stop
+        live = by_session.get(rec["session"])
+        if live is not None and (live.get("kind") != "background" or live.get("status") == "busy"):
+            continue   # a window someone opened on it, or a turn still running
+        if now < lifts + RESET_GRACE:
+            print(f"  wait  {label}: limit lifts {lifts.astimezone():%a %H:%M}", file=out)
+            continue
+        day = [r for r in rec["releases"] if r.get("resume") and now - _when(r.get("at")) < _dt.timedelta(days=1)]
+        if len(day) >= MAX_LIMIT_RESUMES:
+            print(f"  hold  {label}: resumed {len(day)} times after the limit today; left for you", file=out)
+            continue
+        if merged(rec):
+            continue   # `finish` stops and marks it
+        if live is not None:
+            run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
+                timeout=60, check=False)
+        short = _resume(rec, claude, CONTINUE_MESSAGE, run=run, out=out)
+        if short is None:
+            continue
+        rec["releases"] = [*rec["releases"], {"message": CONTINUE_MESSAGE, "at": _now(), "id": short, "resume": True}]
+        save(rec, folder)
+        print(f"  went  {label}: limit lifted → claude attach {short}", file=out)
     return 0
 
 
@@ -354,6 +444,7 @@ def main(argv: _t.Sequence[str] | None = None) -> int:
     p.add_argument("message", nargs="?", help=f"what it is told at release (default: {DEFAULT_MESSAGE!r})")
     sub.add_parser("release", help="finish merged sessions, then resume every parked one in the background")
     sub.add_parser("finish", help="stop released sessions whose PR merged")
+    sub.add_parser("resume", help="resume released sessions the usage limit stopped, once it has lifted")
     ls = sub.add_parser("list", help="show parked and released sessions")
     ls.add_argument("--drop", metavar="NAME", help="take a parked session (name or id prefix) out of the release")
     args = ap.parse_args(argv)
@@ -369,13 +460,18 @@ def main(argv: _t.Sequence[str] | None = None) -> int:
                      else f"released → claude attach {rec['releases'][-1].get('id')}")
             print(f"  {rec.get('name') or rec['session'][:8]:<16} {rec.get('branch') or '—':<40} {state}")
         return 0
-    lock = try_lock(parked_dir() / ".lock")
+    # A release or finish waits its turn: losing the lock would skip the night's release or tidy (the
+    # nightly fixer's `park-finish` can land inside a resume pass). A resume gives way: it runs again
+    # in 15 minutes.
+    lock = try_lock(parked_dir() / ".lock", wait=args.cmd != "resume")
     if lock is None:
         print(f"{args.cmd}: another release or finish is running", file=sys.stdout)
         return 0
     with lock:
         if args.cmd == "finish":
             return finish()
+        if args.cmd == "resume":
+            return resume_limited()
         finish()
         return release()
 

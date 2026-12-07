@@ -275,7 +275,7 @@ Routes:
 | `POST /api/notebooks/launch` | ensure the server is up (202 while starting) → `{url}`; 409 `{foreign: true}` when another Cecelia's holds the port |
 | `GET  /api/notebooks/status` | `{running, starting, foreign, url, sysimage}` (`sysimage`: ready/stale/building/error/absent/shared) |
 | `POST /api/notebooks/build-sysimage` | start the background fast-plot build (idempotent) → `{status}`; 403 for a non-owner of a shared install (status `shared`) |
-| `GET  /api/notebooks?projectUid=` | list notebooks (project + example scopes) with description/version/path |
+| `GET  /api/notebooks?projectUid=` | list notebooks (project + example scopes) with description/version/path, plus `keptAnalyses` (the project's kept-analysis runs, `kept_analysis_runs`: docs/CUSTOM_MODULES.md → *Kept analyses*) |
 | `POST /api/notebooks/create` | new notebook from the template |
 | `POST /api/notebooks/describe` | set a notebook's description |
 | `POST /api/notebooks/duplicate` | copy a project/example notebook into the project |
