@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { debouncedSave } from './debouncedSave'
+import { debouncedSave, cancelAllPendingSaves } from './debouncedSave'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
@@ -119,5 +119,41 @@ describe('debouncedSave', () => {
       await vi.advanceTimersByTimeAsync(601)
       expect(s.restoring()).toBe(false)
     })
+  })
+})
+
+describe('cancelAllPendingSaves', () => {
+  it('drops every waiting save, and later edits still save', async () => {
+    const a = vi.fn(), b = vi.fn()
+    const sa = debouncedSave(a, { wait: 400 }), sb = debouncedSave(b, { wait: 100 })
+    sa.schedule(); sb.schedule()
+    cancelAllPendingSaves()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(a).not.toHaveBeenCalled()
+    expect(b).not.toHaveBeenCalled()
+    sa.schedule()
+    await vi.advanceTimersByTimeAsync(401)
+    expect(a).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a save that already ran alone', async () => {
+    const a = vi.fn()
+    const sa = debouncedSave(a, { wait: 100 })
+    sa.schedule()
+    await vi.advanceTimersByTimeAsync(101)
+    cancelAllPendingSaves()
+    await sa.flush()
+    expect(a).toHaveBeenCalledTimes(1)
+  })
+
+  it("cancel drops the caller's batch too", async () => {
+    const batch = new Set<string>()
+    const sent: string[][] = []
+    const s = debouncedSave(() => { sent.push([...batch]); batch.clear() }, { wait: 100, onCancel: () => batch.clear() })
+    batch.add('a'); s.schedule()
+    cancelAllPendingSaves()
+    batch.add('b'); s.schedule()
+    await vi.advanceTimersByTimeAsync(101)
+    expect(sent).toEqual([['b']])
   })
 })
