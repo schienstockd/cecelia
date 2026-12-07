@@ -77,16 +77,28 @@ end
 # A key the spec gives no default for carries `missing` (always reported when set). A renamed param
 # saved under a former key (`leaves`' `formerKeys`, see `_history_current_params`) is reported under
 # its current key, against that key's default — in a group entry too.
-function _hp_flat(params::AbstractDict, defaults::Dict{String,Any}, leaves = nothing)
+#
+# An entry's default is what an entry under its STORED key starts with — the key the run filled it by
+# (`_apply_group_entry_defaults`) before `_apply_group_order` renumbered it into run order.
+# `group_keys` (the run log's `groupKeys`, `run_log_row`) gives it for a group the run reordered;
+# params that still carry the note inline (a chain run's `node_params`) give it themselves. A group not
+# in it kept its keys, and is read by position.
+function _hp_flat(params::AbstractDict, defaults::Dict{String,Any}, leaves = nothing;
+                  group_keys = nothing)
     out = Dict{String,Tuple{Any,Any}}()
+    note = something(group_keys, get(params, GROUP_KEYS_PARAM, nothing), Some(nothing))
+    note = note isa AbstractDict ? Dict{String,Any}(string(gk) => gv for (gk, gv) in note) : nothing
     for (k, v) in _history_current_params(params, leaves)
+        k == GROUP_KEYS_PARAM && continue
         g = get(defaults, k, missing)
         if g isa NamedTuple && v isa AbstractDict
             ids = sort!(collect(keys(v)); by = x -> something(tryparse(Int, string(x)), typemax(Int)))
+            stored = note === nothing ? nothing : get(note, k, nothing)
             for (pos, i) in enumerate(ids)
                 e = v[i]
                 e isa AbstractDict || continue
-                ed = _hp_entry_defaults(g, pos - 1)
+                sk = stored isa AbstractVector && pos <= length(stored) ? tryparse(Int, string(stored[pos])) : nothing
+                ed = _hp_entry_defaults(g, something(sk, pos - 1))
                 for (ck, cv) in _history_current_params(e, leaves)
                     out["$k[$i].$ck"] = (cv, get(ed, ck, missing))
                 end
@@ -180,7 +192,8 @@ function history_params_table(proj::CciaProject, image_uids::Vector{String};
                              defaults_at, _history_um_scale(proj, uid, scales))
         spec = try _task_spec(_task_from_fun_name(fn)) catch; nothing end
         out_name, _ = _history_output(fn, first(values(by_img)).params, leaves_of(fn))
-        flats = [_hp_flat(r.params, defaults(r.uid), leaves_of(fn)) for r in values(by_img)]
+        flats = [_hp_flat(r.params, defaults(r.uid), leaves_of(fn); group_keys = get(r, :group_keys, nothing))
+                 for r in values(by_img)]
         changed = String[]; conflicts = String[]; spread = Dict{String,Any}()
         for k in sort!(unique(vcat((collect(keys(f)) for f in flats)...)))
             l = get(something(leaves_of(fn), Dict{String,_HistoryLeaf}()), k, nothing)
