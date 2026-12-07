@@ -240,8 +240,12 @@ too, so the `{vn}__tracks.h5ad` from before would join its motility measures and
 the wrong tracks (`track_props` joins on `track_id`). The standalone `tracking.bayesian_tracking`
 therefore removes that table and its `.clustfeatures.json` sidecar after the write-back (as a delete
 with no survivors does); track measures rebuild it — the `bayesian_track_measures` composite does so
-in the same chain. Its QC (`nTracks`, `meanTrackLength`, *No tracks formed*) counts only the rows the
-run stamped with its own `track_source`.
+in the same chain. Its QC *No tracks formed* finding, and the counts under `run` (with its
+`trackSources`), count only the rows the run stamped with its own `track_source`. The cohort `metrics`
+(`nTracks`, `meanTrackLength`, `nTrackedCells`) count every track on the table, whichever run
+wrote it, so they describe what each image holds rather than which source happened to run last; a
+track-set delete recounts them (`_tracks_qc_after_delete!`). An image only ever tracked on a pop still
+holds fewer tracks than one tracked on the whole segmentation, and the cohort sees that difference.
 
 **Corrections keep the marker.** A cell that joins a track in the correction editor (`points.add` to
 an existing track, `track.join`) adopts that track's `track_source` along with its lineage
