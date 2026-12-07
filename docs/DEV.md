@@ -189,8 +189,8 @@ conflicts, stop when merged or when it needs you.
 `pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out.
 
 - **Skipped:** a session whose window is still open (a resume would start a copy).
-- **Usage limit:** a released session the limit stops (at release, or later in the night) is resumed
-  with "continue" within 15 min of the reset (`park-resume.timer`, 20:15–06:45; at most 3 times a day).
+- **Usage limit:** a released session the limit stops (at release, or any time after) is resumed
+  with "continue" within 15 min of the reset (`park-resume.timer`, every 15 min all day; at most 3 times a day).
 - **Morning:** released sessions are background rows in `pixi run agents`, with their PR and CI;
   `claude attach <id>` opens one that asks something, and `! pixi run park` parks it again.
 - **Tidy:** the nightly fix run ends with `pixi run park-finish` (stops the released sessions whose PR
