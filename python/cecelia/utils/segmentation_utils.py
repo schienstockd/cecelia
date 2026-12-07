@@ -43,7 +43,11 @@ def object_stats(frame_sizes, voxel_size_um, is_3d):
     """Summary of a run's objects for the segmentation QC (`seg.*` findings, `segmentation.jl`).
 
     `frame_sizes` is one array of per-object voxel counts per timepoint (`label_sizes`, in frame
-    order); `voxel_size_um` is `(x, y, z)` in microns. Returns the raw numbers ONLY — every threshold
+    order); `voxel_size_um` is `(x, y, z)` in microns, None for an axis the image has no size for.
+    A diameter needs every axis it spans: one missing axis read as 1 µm beside a real 0.5 µm one gives a
+    number in no unit, which the QC would judge against `cellDiameter` — so on a PARTIAL calibration
+    `eqDiameterUm` is left out and the size findings skip, as for an empty run. With no calibration at
+    all every axis is 1 (voxels), matching how the runner reads `cellDiameter` on such an image. Returns the raw numbers ONLY — every threshold
     lives in Julia (`seg_object_qc_findings`), so a band can move without touching the runner:
 
       frameCounts    - objects per timepoint
@@ -56,13 +60,17 @@ def object_stats(frame_sizes, voxel_size_um, is_3d):
     frame_counts = [int(np.asarray(s).size) for s in frame_sizes]
     sizes = (np.concatenate([np.asarray(s, dtype=np.float64) for s in frame_sizes])
              if frame_sizes else np.zeros(0))
-    px, py, pz = (float(v) for v in voxel_size_um)
-    if is_3d:
-        eq = np.cbrt(6.0 * sizes * px * py * pz / np.pi)
-    else:
-        eq = 2.0 * np.sqrt(sizes * px * py / np.pi)
+    spanned = list(voxel_size_um[:3] if is_3d else voxel_size_um[:2])
+    if all(v is None for v in spanned):
+        spanned = [1.0] * len(spanned)     # uncalibrated: voxels, as `cellDiameter` is read then too
+    calibrated = all(v is not None for v in spanned)
+    px, py, pz = (spanned + [1.0])[:3]
     out = {'frameCounts': frame_counts, 'nObjects': int(sizes.size), 'is3D': bool(is_3d)}
-    if sizes.size:
+    if sizes.size and calibrated:
+        if is_3d:
+            eq = np.cbrt(6.0 * sizes * float(px) * float(py) * float(pz) / np.pi)
+        else:
+            eq = 2.0 * np.sqrt(sizes * float(px) * float(py) / np.pi)
         out['eqDiameterUm'] = [float(v) for v in np.percentile(eq, np.arange(101))]
     return out
 
@@ -929,8 +937,8 @@ class SegmentationUtils:
         # beside `labelCounts`.
         self.object_stats = object_stats(
             frame_sizes,
-            (self.phys_size_x, self.phys_size_y,
-             dim_utils.im_physical_size_um('z', default=1.0) if dim_utils else 1.0),
+            tuple(dim_utils.im_physical_size_um(ax, default=None) for ax in 'xyz')
+            if dim_utils else (1.0, 1.0, 1.0),
             is_3d)
         if seam_totals:
             self.object_stats['seam'] = seam_totals

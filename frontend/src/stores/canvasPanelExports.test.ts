@@ -43,4 +43,19 @@ describe('useCanvasPanelExportsStore', () => {
     const png = await s.get('k')?.()
     expect(png).toBe('second')
   })
+
+  it('keeps a panel\'s svg/csv/name extras beside its exporter and drops them with it', async () => {
+    const s = useCanvasPanelExportsStore()
+    const png = async () => 'png'
+    s.register('k', png, { svg: () => '<svg/>', csv: async () => 'a,b', name: () => 'Speed' })
+    expect(s.getExtras('k')?.name?.()).toBe('Speed')
+    expect(await s.getExtras('k')?.csv?.()).toBe('a,b')
+    s.register('k', png)                       // a re-register without extras clears stale ones
+    expect(s.getExtras('k')).toBeUndefined()
+    s.register('k', png, { name: () => 'x' })
+    s.unregister('k', async () => 'other')     // a non-owner leaves both in place
+    expect(s.getExtras('k')?.name?.()).toBe('x')
+    s.unregister('k', png)
+    expect(s.getExtras('k')).toBeUndefined()
+  })
 })

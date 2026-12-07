@@ -1,5 +1,5 @@
 import { defineStore, acceptHMRUpdate } from 'pinia'
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, watch } from 'vue'
 import { useCanvasPanelsStore } from './canvasPanels'
 import { useAnalysisTabsStore } from './analysisTabs'
 import { useAnalysisLayoutStore } from './analysisLayout'
@@ -10,6 +10,9 @@ import type { AcquisitionSettings, AcquisitionMissing } from '../utils/acquisiti
 import type { CleanupFactsChannel } from '../utils/acquisitionLightPath'
 import { publishViewerImageMeta } from '../lib/viewerImageMetaChannel'
 import { getJson, postJson } from '../utils/api'
+import type { AttrRule } from '../utils/attrRules'
+import { fillFromRules } from '../utils/attrRulesApi'
+import { useLogStore } from './log'
 
 // Image-table sort preference (which column + direction) — see utils/imageTable.sortImages.
 export interface ImageSort { key: string; dir: 'asc' | 'desc' }
@@ -74,12 +77,14 @@ export interface CciaImage {
   rating?: import('../utils/inclusion').ImageRating
   qc?: Record<string, import('../lib/qc').QcDoc>  // "funName/valueName" → QC doc (docs/todo/QC_PLAN.md)
   runLog?: import('../utils/runLog').RunLogEntry[]  // automatic per-image run history (provenance)
+  derivedFrom?: string | null   // the image it was made from (crop, copy, projection…), else null
 }
 
 export interface CciaSet {
   uid: string
   name: string
   recipe?: string | null   // the processing recipe it follows (GUI_CLARITY_PLAN Decision 13); utils/setRecipe.ts
+  attrRules?: AttrRule[] | null   // how its image attributes are derived; utils/attrRules.ts
   images: CciaImage[]
 }
 
@@ -227,6 +232,12 @@ export const useProjectStore = defineStore('project', () => {
   function setSetRecipe(uid: string, recipe: string | null) {
     const set = sets.value.find(s => s.uid === uid)
     if (set) set.recipe = recipe
+  }
+
+  // The set's attribute rules, after `POST /api/sets/attr-rules` stored them.
+  function setSetAttrRules(uid: string, rules: AttrRule[]) {
+    const set = sets.value.find(s => s.uid === uid)
+    if (set) set.attrRules = rules
   }
 
   function deleteSet(uid: string) {
@@ -422,7 +433,36 @@ export const useProjectStore = defineStore('project', () => {
     return order.map(n => ({ name: n, values: [...vals.get(n)!] }))
   }
 
-  return { focusImages, sets, loadedProjectUid, belongsToOpenProject, activeSetUid, viewerImageUid, openImageUid, dataVersion, bumpDataVersion, dataVersionFor, activeSet, setUidOfImage, imageByUid, getImageSelection, setImageSelection, getImageSort, setImageSort, loadFromApi, clear, addSetFromApi, renameSet, setSetRecipe, deleteSet, addImages, addImagesFromApi, deleteImage, ensureSet, moveImage, updateImageStatus, updateImageMeta, refreshImageMeta, resyncImageMeta, addAttrKey, removeAttrKey, setAttrValues, imageAttr, imageAttrsFor, setInclusion, removeLabelSet }
+  // Images that join a set with saved attribute rules get their missing attributes filled from them
+  // (utils/attrRules.ts → pendingFills): on project load, on import, when a conversion settles. Keyed on
+  // the settled images of sets with rules, so nothing runs for a set without any. One fill per set at a
+  // time; a change while one runs is picked up by the rerun.
+  const filling = new Set<string>()
+  const refill = new Set<string>()
+  async function runRuleFill(setUid: string) {
+    if (filling.has(setUid)) { refill.add(setUid); return }
+    const projectUid = loadedProjectUid.value
+    const set = sets.value.find(s => s.uid === setUid)
+    if (!projectUid || !set?.attrRules?.length) return
+    filling.add(setUid)
+    try {
+      const filled = await fillFromRules(projectUid, set, { setAttrValues, setSetAttrRules })
+      const parts = Object.entries(filled).map(([a, n]) => `${a} on ${n}`)
+      if (parts.length)
+        useLogStore().info(`Filled ${parts.join(', ')} new image(s) of "${set.name}" from saved rules.`, { source: 'metadata' })
+    } catch (e) {
+      useLogStore().error(`Saved attribute rules not applied: ${(e as Error).message}`, { source: 'metadata' })
+    } finally {
+      filling.delete(setUid)
+      if (refill.delete(setUid)) void runRuleFill(setUid)
+    }
+  }
+  watch(() => sets.value.filter(s => s.attrRules?.length).map(s => s.uid + ':' + s.images
+          .filter(i => i.status !== 'pending' && i.status !== 'converting').map(i => i.uid).join(',')),
+        (now, before) => { for (const k of now) if (!before?.includes(k)) void runRuleFill(k.split(':')[0]) },
+        { immediate: true })
+
+  return { focusImages, sets, loadedProjectUid, belongsToOpenProject, activeSetUid, viewerImageUid, openImageUid, dataVersion, bumpDataVersion, dataVersionFor, activeSet, setUidOfImage, imageByUid, getImageSelection, setImageSelection, getImageSort, setImageSort, loadFromApi, clear, addSetFromApi, renameSet, setSetRecipe, setSetAttrRules, deleteSet, addImages, addImagesFromApi, deleteImage, ensureSet, moveImage, updateImageStatus, updateImageMeta, refreshImageMeta, resyncImageMeta, addAttrKey, removeAttrKey, setAttrValues, imageAttr, imageAttrsFor, setInclusion, removeLabelSet }
 })
 
 // Replace the live instance on hot-reload — see the note in `stores/customModules.ts`.

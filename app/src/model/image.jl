@@ -1226,6 +1226,27 @@ function meta_str(meta::AbstractDict, key::AbstractString)::Union{String,Nothing
     isnothing(v) ? nothing : string(v)
 end
 
+# Where each editImages task that mints an image records its source (`<task>_source_uid` in the new
+# image's meta). A new task that makes an image from another adds its key here. The acquisition resync
+# reads crop/copy/bin itself (`_derived_acquisition_source`), because it needs the version and box too.
+const DERIVED_SOURCE_UID_KEYS = ("crop_source_uid", "copy_source_uid", "bin_source_uid", "zproj_source_uid",
+                                 "tproj_source_uid", "resampleZ_source_uid")
+
+"""
+    derived_source_uid(meta) -> String | nothing
+
+The image an image was made from — a crop, split, copy, bin, projection, z-resample, or the first
+cycle of a registration (`register_source_uids`) — or `nothing` for an imported image.
+"""
+function derived_source_uid(meta::AbstractDict)::Union{String,Nothing}
+    for k in DERIVED_SOURCE_UID_KEYS
+        v = meta_str(meta, k)
+        isnothing(v) || isempty(v) || return v
+    end
+    reg = get(meta, "register_source_uids", nothing)
+    reg isa AbstractVector && !isempty(reg) ? string(first(reg)) : nothing
+end
+
 """
 Task subdirs images used to be given at import that **no writer in the codebase has**. Ported over
 from the R version (`cciaImageCollection.R` created the same set) and pre-created ever since, so every

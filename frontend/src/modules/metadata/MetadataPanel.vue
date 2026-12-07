@@ -18,6 +18,8 @@ import ConfirmDeleteButton from '../../components/ConfirmDeleteButton.vue'
 import SuggestInput from '../../components/SuggestInput.vue'
 import { createImageAttr, deleteImageAttr, renameImageAttr, setImageAttr } from '../../utils/imageAttrApi'
 import { designSaves } from '../../utils/experimentDesignApi'
+import { describeRule, fillBlanks, markSeen, renameRuleAttr, ruleAttrs, ruleFor, withoutAttr, withRegexRule, type AttrRule } from '../../utils/attrRules'
+import { saveAttrRules } from '../../utils/attrRulesApi'
 
 // resizable sidebar width (persisted) — same behaviour as the TaskRunner functions panel
 // This panel does NOT own its width — `CollapsiblePanel` (its host, via ModuleLayout's `#right`) does.
@@ -66,6 +68,41 @@ const attrNames = computed(() => {
   return [...keys].sort()
 })
 
+
+// ── Saved rules: how each attribute was derived (utils/attrRules.ts) ─────────────────────────────
+const setRules = computed(() => project.sets.find(s => s.uid === props.setUid)?.attrRules ?? [])
+const selectedRule = computed(() => selectedAttr.value ? ruleFor(setRules.value, selectedAttr.value) : null)
+
+// Store the set's rules; values are already written, so a failure here is a warning, not an undo.
+async function storeRules(next: AttrRule[]) {
+  const projectUid = projectMeta.current?.uid
+  if (!projectUid || !props.setUid) return
+  try { project.setSetAttrRules(props.setUid, await saveAttrRules(projectUid, props.setUid, next)) }
+  catch (e) { log.warn(`Rule not saved: ${(e as Error).message}`, { source: 'metadata' }) }
+}
+
+// Fill every blank image of the set from the selected attribute's rule.
+async function fillFromRule() {
+  const rule = selectedRule.value, attr = selectedAttr.value
+  const projectUid = projectMeta.current?.uid
+  if (!rule || !attr || !projectUid) return
+  const values = fillBlanks(rule, attr, setImages.value)
+  const n = Object.keys(values).length
+  if (n) {
+    try { project.setAttrValues(attr, await setImageAttr(projectUid, attr, values)) }
+    catch (e) { log.error((e as Error).message, { source: 'metadata' }); return }
+  }
+  // the rules as they are after the write (a background fill may have saved meanwhile)
+  await storeRules(setRules.value.map(r => (ruleAttrs(r).includes(attr) ? markSeen(r, setImages.value.map(i => i.uid)) : r)))
+  log.info(n ? `Filled "${attr}" on ${n} image(s) from its rule.` : `No blank "${attr}" the rule can fill.`, { source: 'metadata' })
+}
+
+async function forgetRule() {
+  const attr = selectedAttr.value
+  if (!attr || !selectedRule.value) return
+  await storeRules(withoutAttr(setRules.value, attr))
+  log.info(`"${attr}" is no longer filled on new images.`, { source: 'metadata' })
+}
 
 // Values already in use for the SELECTED attribute, across the set.
 //
@@ -117,6 +154,7 @@ async function deleteAttr() {
   catch (e) { log.error((e as Error).message, { source: 'metadata' }); return }
 
   project.removeAttrKey(props.setUid, name)
+  if (ruleFor(setRules.value, name)) await storeRules(withoutAttr(setRules.value, name))
   selectedAttr.value = ''
   log.info(`Deleted attribute "${name}".`, { source: 'metadata' })
 }
@@ -140,6 +178,7 @@ async function renameAttr() {
   project.addAttrKey(props.setUid, to)
   project.setAttrValues(to, stored)
   project.removeAttrKey(props.setUid, from)
+  if (ruleFor(setRules.value, from)) await storeRules(renameRuleAttr(setRules.value, from, to))
   selectedAttr.value = to
   renaming.value = false
   designSaves.value++   // the set's design may have followed the rename
@@ -174,6 +213,12 @@ const regexpSource = ref<RegexSource>('name')
 // The regex is built (or typed) in the shared editor (components/ExtractRuleEditor.vue), which keeps
 // the builder's settings in `regexSpec` and writes the pattern into `regexpValue`.
 const regexSpec = ref<BuilderSpec | null>(null)
+// picking an attribute derived by a regex reopens that regex, to re-apply or change it
+watch(selectedAttr, () => {
+  const r = selectedRule.value
+  if (r?.kind !== 'regex') return
+  regexpValue.value = r.regex; regexpSource.value = r.source; regexSpec.value = r.spec ?? null
+})
 // the image the editor previews on: the first one Apply would target
 const regexSampleImg = computed(() => {
   const uid = targetUids.value[0] ?? setImages.value[0]?.uid
@@ -202,6 +247,9 @@ async function assignRegexp() {
 
   project.setAttrValues(selectedAttr.value, stored)
   log.info(`Applied regex to ${Object.keys(values).length} image(s).`, { source: 'metadata' })
+  await storeRules(withRegexRule(setRules.value,
+    { attr: selectedAttr.value, source: regexpSource.value, regex: regexpValue.value, spec: regexSpec.value ?? undefined },
+    setImages.value.map(i => i.uid)))
 }
 
 // ── Group sequences ────────────────────────────────────────────────────────────
@@ -375,6 +423,16 @@ const flaggedCount = computed(() => setImages.value.filter(i => metadataWarning(
           :armed-title="`Click again to permanently delete '${selectedAttr}' from every image.`"
           @confirm="deleteAttr" />
       </div>
+      <div v-if="selectedRule" class="field-row md-rule">
+        <span class="flex1 cc-muted cc-fs-xs md-rule-text" v-tooltip.bottom="'New images get this attribute from it'">{{ describeRule(selectedRule) }}</span>
+        <button class="cc-btn cc-btn-ghost" v-tooltip.bottom="'Fill images without a value from this rule'" @click="fillFromRule">
+          Fill blanks
+        </button>
+        <button class="cc-btn cc-btn-bare cc-btn-icon" aria-label="Forget rule"
+          v-tooltip.bottom="'Stop filling new images from this rule'" @click="forgetRule">
+          <i class="pi pi-times" />
+        </button>
+      </div>
       <div v-if="renaming && selectedAttr" class="field-row">
         <input class="field-input flex1" v-model="renameTo" placeholder="New name…" autofocus
           @keydown.enter="renameAttr" @keydown.escape="renaming = false"
@@ -501,6 +559,8 @@ const flaggedCount = computed(() => setImages.value.filter(i => metadataWarning(
 }
 /* `:deep` too: the Assign value field is SuggestInput's <input>, under its scope, so a bare class never reached it */
 .flex1, :deep(.flex1) { flex: 1; min-width: 0; }
+/* the selected attribute's saved rule: one line, the pattern in mono */
+.md-rule-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--cc-mono); }
 
 /* visual styling from the global form base (style.css) */
 .field-input:disabled, :deep(.field-input:disabled) { opacity: 0.4; cursor: not-allowed; }

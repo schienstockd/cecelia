@@ -423,9 +423,12 @@ requests           = "python -m cecelia.effectiveness.request_ledger"
 park               = "python -m cecelia.effectiveness.park park"
 release            = "python -m cecelia.effectiveness.park release"
 park-finish        = "python -m cecelia.effectiveness.park finish"
-# Every 15 min overnight (park-resume.timer): resume released sessions the usage limit stopped, once it lifts.
+# Every 15 min (park-resume.timer): resume released sessions the usage limit stopped, once it lifts.
 park-resume        = "python -m cecelia.effectiveness.park resume"
 parked             = "python -m cecelia.effectiveness.park list"
+# Link scripts/judge/systemd units from the judge worktree into ~/.config/systemd/user, reload, enable
+# the timers (cecelia.effectiveness.timers). Once per machine; the nightly reset keeps them on main.
+install-timers     = "python -m cecelia.effectiveness.timers"
 # Ask queue (docs/todo/ASK_QUEUE_PLAN.md): `pixi run ask "<text>" [--image F…] [--clip] [--park]` hands a
 # bug ask to a background session in its own worktree (now, or at the 20:00 release); `ask --answer <id>
 # "<text>"` answers one that stopped on a question.

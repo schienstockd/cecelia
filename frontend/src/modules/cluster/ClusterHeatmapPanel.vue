@@ -196,6 +196,7 @@ useVisualPanel(
     },
   }),
   exportImage,
+  { svg: exportSvg, csv: getCsv, name: () => (props.suffix ? `Heatmap_${props.suffix}` : 'Heatmap') },
 )
 
 // BIDIR PR #4b point-out consumer. Marks addressed at this panel (`family='heatmap'`,

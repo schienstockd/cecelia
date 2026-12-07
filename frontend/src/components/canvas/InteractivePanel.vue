@@ -57,7 +57,7 @@ useVisualPanel(
   }),
   async () => (await exportImage()) ?? plotHostToImageURL(viewRef.value?.$el ?? null, PAPER),
   // the settings MCP set_plot_view may change — declared by the view (`plotSettings`), none if it has none
-  { settings: () => viewRef.value?.plotSettings },
+  { settings: () => viewRef.value?.plotSettings, svg: exportSvg, name: () => entry.value?.label ?? props.view },
 )
 </script>
 

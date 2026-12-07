@@ -1142,7 +1142,9 @@ const plotSettings = (): PlotSettings => ({
   bins: setting(bins),
 })
 if (props.persistKey) {
-  usePanelExport(() => props.persistKey ?? '', () => exportImage(), { settings: plotSettings })
+  usePanelExport(() => props.persistKey ?? '', () => exportImage(), { settings: plotSettings,
+    // the canvas figure export (useCanvasFigureExport): the same vector + data the board's slots give
+    svg: exportSvg, csv: getCsv, name: () => [props.spec.label, csvName()].filter(Boolean).join('_') })
 }
 
 // BIDIR PR #8 — register the panel so Claude's `list_open_plots` can discover it. Family stays

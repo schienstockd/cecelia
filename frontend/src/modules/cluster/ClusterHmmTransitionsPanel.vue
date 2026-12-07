@@ -234,6 +234,7 @@ useVisualPanel(
     },
   }),
   exportImage,
+  { csv: getCsv, name: () => (props.suffix ? `HMM_transitions_${props.suffix}` : 'HMM_transitions') },
 )
 
 // BIDIR PR #4b point-out consumer. Same shape as ClusterHmmStatesPanel. This panel is faceted

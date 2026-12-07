@@ -881,6 +881,48 @@ end
     rm(proj.root; recursive=true)
 end
 
+# ── A set's attribute rules: one meta key, persisted as given, clearable ───────
+# The frontend owns the rule shape (utils/attrRules.ts); the model keeps it intact and checks the kind.
+@testset "Set attribute rules" begin
+    proj = create_project!(name="sattr-test-$(rand(1000:9999))")
+    s    = add_set!(proj; name="day 1")
+    a    = add_image!(s; name="M1-1")
+    rule = Dict("kind" => "regex", "attr" => "Mouse", "source" => "name", "regex" => "^M(\\d+)",
+                "spec" => Dict("mode" => "custom"), "seen" => [a.uid])
+
+    @test attr_rules(s) == Any[]
+    set_attr_rules!(proj, s.uid, [rule])
+    back = attr_rules(init_object(proj.uid, s.uid))                 # persisted
+    @test length(back) == 1
+    @test back[1]["attr"] == "Mouse" && back[1]["regex"] == "^M(\\d+)"
+    @test collect(back[1]["seen"]) == [a.uid]
+    @test back[1]["spec"]["mode"] == "custom"                         # nested values kept
+    @test init_object(proj.uid, s.uid).image_uids == [a.uid]          # one-field commit
+    @test init_object(proj.uid, s.uid).name == "day 1"
+
+    set_attr_rules!(proj, s, Any[])                                   # clear (set-object form)
+    @test !haskey(init_object(proj.uid, s.uid).meta, "attr_rules")
+    @test attr_rules(s) == Any[]
+
+    @test_throws ErrorException set_attr_rules!(proj, s.uid, [Dict("kind" => "magic", "seen" => [])])
+    @test_throws ErrorException set_attr_rules!(proj, s.uid, [Dict("kind" => "regex")])   # no seen
+    @test_throws ErrorException set_attr_rules!(proj, s.uid, ["not an object"])
+    @test_throws ErrorException set_attr_rules!(proj, "nosuchset", [rule])
+    rm(proj.root; recursive=true)
+end
+
+# ── The image a derived one was made from: every editImages task's key ───────────
+@testset "derived_source_uid" begin
+    @test derived_source_uid(Dict{String,Any}()) === nothing                          # an import
+    for k in ("crop_source_uid", "copy_source_uid", "bin_source_uid", "zproj_source_uid",
+              "tproj_source_uid", "resampleZ_source_uid")
+        @test derived_source_uid(Dict{String,Any}(k => "src1")) == "src1"
+    end
+    @test derived_source_uid(Dict{String,Any}("register_source_uids" => ["c1", "c2"])) == "c1"
+    @test derived_source_uid(Dict{String,Any}("register_source_uids" => String[])) === nothing
+    @test derived_source_uid(Dict{String,Any}("crop_source_uid" => "")) === nothing
+end
+
 # ── Sink-agnostic task execution (tasks/scheduler/execute.jl) ──────────────────────────
 # `execute_task` is the body `handle_task_run` used to inline. It is tested HERE, in the package, with
 # no server and no socket — which is the whole point: the API server and the detached runner drive the

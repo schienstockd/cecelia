@@ -66,7 +66,7 @@ export parse_image_status
 export save!
 export load_project, init_object
 export create_project!, add_image!, add_set!, images, image_by_uid, sets
-export delete_image!, delete_set!, rename_set!, set_recipe!,
+export delete_image!, delete_set!, rename_set!, set_recipe!, set_attr_rules!, attr_rules,
        ExperimentDesign, experiment_design, experiment_design_from, experiment_design_dict, experiment_design_hash,
        set_experiment_design!, rename_design_attr,
        DataSource, DataSourceBy, SOURCE_BY_IMPORT, SOURCE_BY_USER, data_source, data_source_from, data_source_dict,
@@ -76,7 +76,7 @@ export img_filepath, img_zero_dir, img_project_dir, img_project_uid, img_physica
        image_included, IMAGE_EXCLUDED_REASON, ImageRating, RATING_NONE, RATING_GOOD, RATING_CAUTION,
        parse_image_rating
 export img_axes, img_has_time
-export meta_int, meta_float, meta_str, crop_source
+export meta_int, meta_float, meta_str, derived_source_uid, crop_source
 export img_label_props_dir, img_label_props_path, img_track_props_path, img_track_value_names, img_value_names, img_has_value_name, resolve_value_name, resolve_version
 export img_labels_dir, img_labels_path, img_label_files
 export img_spatial_graph_dir, img_spatial_graph_path, img_spatial_graph_suffixes

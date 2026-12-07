@@ -33,6 +33,7 @@ case "$step" in
 esac
 """
 _SLEEP = '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/sleeps"\n'
+_SYSTEMCTL = '#!/usr/bin/env bash\necho "$*" >> "$STUB_DIR/systemctl"\n'
 # `git` fails `fetch` as often as $FETCH_FAILS says, then succeeds; every call is recorded
 _GIT = r"""#!/usr/bin/env bash
 echo "${*:3}" >> "$STUB_DIR/git"
@@ -49,7 +50,8 @@ class CronPassTest(unittest.TestCase):
         self.tmp = pathlib.Path(tmp.name)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
-        for name, text in (("pixi", _PIXI), ("fake-sleep", _SLEEP), ("git", _GIT)):
+        for name, text in (("pixi", _PIXI), ("fake-sleep", _SLEEP), ("git", _GIT),
+                           ("fake-systemctl", _SYSTEMCTL)):
             (self.bin / name).write_text(text, encoding="utf-8")
             (self.bin / name).chmod(0o755)
         (self.tmp / "state").mkdir()
@@ -59,6 +61,7 @@ class CronPassTest(unittest.TestCase):
                "STUB_DIR": str(self.tmp), "STATE_DIR": str(self.tmp / "state"),
                "CECELIA_EFFECTIVENESS_LOG": str(self.tmp / "state" / "events.jsonl"),
                "CECELIA_EVAL_CRON_LOG_DIR": str(self.tmp / "cron"), "CECELIA_JUDGE_SLEEP": "fake-sleep",
+               "CECELIA_JUDGE_SYSTEMCTL": "fake-systemctl",
                "JUDGE_DEPS_FIX": "0", "JUDGE_GAPS_FIX": "0", "JUDGE_REQUESTS": "0", "JUDGE_TIDY": "0",
                **env_extra}   # their own tests switch them on
         return subprocess.run(["bash", str(_SCRIPT), mode], env=env, capture_output=True, text=True,
@@ -127,6 +130,12 @@ class CronPassTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(self.lines("git"), ["fetch --quiet origin"] * 3 + self._RESET)
         self.assertEqual((self.lines("sleeps"), self.lines("calls")), (["30", "30"], []))
+        self.assertEqual(self.lines("systemctl"), ["--user daemon-reload"])   # the linked units may have changed
+
+    def test_a_missing_or_failing_systemctl_never_fails_the_sync(self):
+        for cmd in ("no-such-systemctl", "false"):
+            proc = self.run_wrapper("0", "--sync", CECELIA_JUDGE_SYSTEMCTL=cmd)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_chart_resets_then_pushes_the_chart(self):
         proc = self.run_wrapper("0", "--chart")

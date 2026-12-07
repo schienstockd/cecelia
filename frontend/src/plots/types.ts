@@ -215,6 +215,8 @@ export interface RawRow {
   uID: string; value_name: string; pop: string
   label?: string; track_id?: string; group?: string   // only present where meaningful (label = cell id)
   slice?: string   // a per-image metric's second dimension: a proximity run's band
+  // a replicate row (statUnit "replicate"): uID is empty, the row is one replicate's mean over these images
+  replicate?: string; imageUids?: string[]; n_images?: number
   value: number | string
 }
 

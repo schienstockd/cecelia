@@ -20,6 +20,7 @@ import { defaultSpecIds, shouldSeedDefaults } from '../../utils/defaultPlots'
 import { toggleSelected, narrowToSingle } from '../../utils/selection'
 import { computed, ref, watch } from 'vue'
 import CanvasArrangeButtons from './CanvasArrangeButtons.vue'
+import CanvasExportMenu from './CanvasExportMenu.vue'
 import { useProjectStore } from '../../stores/project'
 import { useProjectMetaStore } from '../../stores/projectMeta'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
@@ -82,6 +83,11 @@ const setUid = computed(() => project.activeSetUid)
 // Canvases saved under the old per-image keys are deliberately NOT ported (agreed 2026-08-15): there is
 // no honest merge from N per-image layouts into one, so they are simply no longer read.
 const ckey = computed(() => props.canvasKey ?? `summary:${props.module ?? 'universal'}:${setUid.value ?? 'none'}`)
+// export file/page title: the page the plots are on — `behaviourAnalysis` → "Behaviour plots"
+const exportTitle = computed(() => {
+  const m = (props.module ?? '').replace(/Analysis$/, '')
+  return m ? `${m[0].toUpperCase()}${m.slice(1)} plots` : 'Plots'
+})
 
 // per-plot state (edited inside SummaryPanel; persists in the panel objects). Canvas-level view state
 // + all shared data (specs/pops/attrs, compare/scope/global sel+vis) come from useSummaryData below.
@@ -533,6 +539,7 @@ watch(segPops, () => {
                               @update:cols="tileCols = $event" @update:snap="snap = $event"
                               @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
                               @close-all="removeAllPanels" />
+        <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" :source="module ?? 'analysis'" />
         <div class="cc-btn-group">
           <button class="cc-btn cc-btn-bare cc-btn-icon" :class="{ 'cc-btn-on cc-btn-on-tint': showManager }"
                   @click="showManager = !showManager"

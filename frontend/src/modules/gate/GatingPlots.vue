@@ -30,6 +30,7 @@ import { assistantMarkOn } from '../../utils/viewer/markLifetime'
 import { escapeClearsSelection } from '../../utils/typingTarget'
 import { useWindowListener } from '../../composables/useKeepAlive'
 import CanvasArrangeButtons from '../../components/canvas/CanvasArrangeButtons.vue'
+import CanvasExportMenu from '../../components/canvas/CanvasExportMenu.vue'
 import CellSelectionTools from '../../components/CellSelectionTools.vue'
 import { provideGatingStore } from '../../stores/gating'
 import { useProjectStore } from '../../stores/project'
@@ -129,6 +130,7 @@ const pageVn = ref<string>(
     : g.valueName
 )
 const ckey = computed(() => `gate:${props.popType}:${props.imageUid ?? 'none'}:${pageVn.value}`)
+const exportTitle = computed(() => `Gating plots (${props.popType})`)
 // Axis transforms (xt/yt) are intentionally LEFT UNSET here so the panels' own per-axis default
 // fires: GatePlotPanel/GatePairsPanel resolve `ui.xt ?? axisDefaultTransform(col)` (linear for
 // spatial/centroid axes via the store's defaultTransformFor, logicle for flow intensities). That fallback
@@ -616,6 +618,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                               @update:cols="tileCols = $event" @update:snap="snap = $event"
                               @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
                               @close-all="removeAll" />
+        <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" source="gating" />
         <div class="cc-btn-group">
           <button class="cc-btn cc-btn-bare cc-btn-icon" data-guide="gate.popManager"
                   :class="{ 'cc-btn-on cc-btn-on-tint': showManager }"

@@ -184,6 +184,9 @@ useVisualPanel(
     },
   }),
   async () => (await montageRef.value?.exportImage(PAPER, true)) ?? null,
+  // the canvas figure export: vector + data as this panel's own Export gives them
+  { svg: () => montageRef.value?.exportSvg(PAPER, true) ?? null, csv: () => montageRef.value?.exportCsv() ?? null,
+    name: () => `pairs_${channels.value.map(c => g.colLabel(c)).join('_')}`.slice(0, 80) },
 )
 </script>
 

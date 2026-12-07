@@ -59,9 +59,9 @@ export interface DesignImage { uid: string; name: string; oriPath?: string | nul
 
 /** One attribute's values: another attribute renamed, or read off the name / path by a regex (with
  *  the builder settings that made it, so the rule reopens as the builder). */
-export type DesignRule =
-  | { attr: string; source: 'attr'; from: string }
-  | { attr: string; source: RegexSource; regex: string; spec?: BuilderSpec }
+export type DesignRule = { attr: string; source: 'attr'; from: string } | RegexRule
+/** An attribute read off the name or path by a regex — also what a set keeps (`utils/attrRules.ts`). */
+export interface RegexRule { attr: string; source: RegexSource; regex: string; spec?: BuilderSpec }
 
 /** The value `rule` gives `img` ("" = none). */
 export function ruleValue(img: DesignImage, rule: DesignRule): string {
