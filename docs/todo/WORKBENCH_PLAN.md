@@ -1,4 +1,4 @@
-# Workspace canvas: one set, a blank canvas, you and an agent
+# Workbench: one set, a blank canvas, you and an agent
 
 **Status:** planning (2026-12-08), branch `docs/workspace-canvas-plan`.
 Depends on: branch `docs/agent-canvas-audit-archive` (PR #2816) for the archived brief linked below. No brief: it came out of the
@@ -8,7 +8,7 @@ which asked a narrower question (screening a batch for outliers). The mockups ar
 ## Goal
 
 Many users will want an AI agent (Claude Code or any other MCP client) to work on their data. A
-terminal session alone has nothing to look at: the user has to trust a transcript. The Workspace page is
+terminal session alone has nothing to look at: the user has to trust a transcript. The Workbench page is
 the place both of them put things to look at and run, without navigating between module pages:
 
 - pick a set, start from a blank canvas;
@@ -20,7 +20,8 @@ figure, a kept analysis, an image). Clearing the canvas loses the layout and not
 
 ## Decisions (2026-12-08, the maintainer)
 
-1. **A new sidebar page, one set at a time.** A set picker in the page header; each set keeps its own
+1. **A new sidebar page, *Workbench*, one set at a time.** (Not "Workspace": `docs/UI.md` uses that word for
+   the zoom layer inside every plot canvas.) A set picker in the page header; each set keeps its own
    canvas. Switching the picker switches the canvas. Builder's default, to confirm: the picker sets the
    app's active set, as the image table does, because `SummaryCanvas` reads `project.activeSetUid`
    (`SummaryCanvas.vue:71`); a `setUid` prop only if that proves wrong.
@@ -47,7 +48,7 @@ figure, a kept analysis, an image). Clearing the canvas loses the layout and not
 | Need | Exists | Gap |
 |---|---|---|
 | Free canvas | `FloatingCanvasHost` on the summary, gating, cluster and model pages; `SummaryCanvas` takes `imageUids`, `module`, `canvasKey` as props, but reads the set from `project.activeSetUid` | see Decision 1 |
-| Per-set layout file | `canvasPanels` persists keys `{prefix}:{module}:{objUid}` with prefix `summary:` / `gate:` / `clust:` / `flow:` (`MODULE_PREFIXES`, `objectOf` takes the 3rd segment, `stores/canvasPanels.ts:61-75`) to `1/{objUid}/moduleCanvases.json`; `SummaryCanvas` already builds the set-scoped `summary:{module}:{setUid}` (`SummaryCanvas.vue:85`) | none, with the key `summary:workspace:<setUid>` (a bare `workspace:<setUid>` would not be saved) |
+| Per-set layout file | `canvasPanels` persists keys `{prefix}:{module}:{objUid}` with prefix `summary:` / `gate:` / `clust:` / `flow:` (`MODULE_PREFIXES`, `objectOf` takes the 3rd segment, `stores/canvasPanels.ts:61-75`) to `1/{objUid}/moduleCanvases.json`; `SummaryCanvas` already builds the set-scoped `summary:{module}:{setUid}` (`SummaryCanvas.vue:85`) | none, with the key `summary:workbench:<setUid>` (a bare `workbench:<setUid>` would not be saved) |
 | Plot units | the summary-plot registry and the 16 interactive views (`components/canvas/interactiveViews.ts`) | none |
 | Stills | figures from a spec (`POST /api/figures/render`, MCP `add_figure`, `createdBy` stamped); image-strip frames as board-asset sidecars (`/api/board-assets`); `FigureView` on the board | a still unit with ref chips |
 | Open in viewer | `KiwiRef` kinds `viewer` / `cells` / `tile` (`utils/kiwiRef.ts`), clicked through `KiwiRefChip` → `useKiwiPoint` | none |
@@ -73,17 +74,17 @@ renderer, which reads the raw image and needs no viewer.
 
 ## Phases
 
-- **P1, the page.** Sidebar entry, set picker, `FloatingCanvasHost` keyed `summary:workspace:<setUid>` (saved
+- **P1, the page.** Sidebar entry, set picker, `FloatingCanvasHost` keyed `summary:workbench:<setUid>` (saved
   to the set's `moduleCanvases.json` with no store change), passed as an explicit `canvasKey` with
-  `module` null, so the plot picker serves the full registry as the Analysis board gets it (`module="workspace"`
+  `module` null, so the plot picker serves the full registry as the Analysis board gets it (`module="workbench"`
   would match no plot spec, `api/src/plotting_api.jl`), a unit palette, Plot / Images / Runs / Note. Manual adds only. Done
   when a user can lay out plots for a set, reload, and get the same canvas; another set has its own.
 - **P2, the agent adds.** A create-only add route + MCP tool over the catalogue (the `/api/boards/add` pattern), the `createdBy` mark,
   the Still, Cell tiles and Populations units. Done when the agent can add a still of image 3 with its
   outlines and the user's click opens the pop-out viewer there.
 - **P3, task forms.** `TaskRunner` takes the set and image selection as inputs instead of reading the
-  active set and the route; the Workspace hosts it as a unit. Done when a segment run started from the
-  Workspace is the same run as one started on the Segment page (same params record, same task list).
+  active set and the route; the Workbench hosts it as a unit. Done when a segment run started from the
+  Workbench is the same run as one started on the Segment page (same params record, same task list).
 
 ## How we know it is worth it
 
@@ -96,7 +97,7 @@ rather than the place to work: stop before P3.
 ## Risks
 
 - **Timing.** A new page while the 0.3.0 hardening phase is open.
-- **Two homes for one control.** Every plot and form exists on its module page and on the Workspace.
+- **Two homes for one control.** Every plot and form exists on its module page and on the Workbench.
   Decision 5 (same components) is what keeps that from becoming a class of divergence bugs.
 - **Clutter.** A canvas the agent keeps adding to. Units can be hidden; the agent's are marked.
 - **A second record.** If a unit ever holds results of its own, Decision 3 is broken and the canvas
