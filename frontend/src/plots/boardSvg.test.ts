@@ -38,4 +38,17 @@ describe('buildBoardSvgs — vector board stitch', () => {
     // the per-slot caption is drawn
     expect(svg).toContain('>UMAP</text>')
   })
+
+  // Panel letters: bold, top-left of the slot, on a white box so they read over a dark image tile. A slot
+  // without a letter (letters switched off) draws none.
+  it('draws a slot letter top-left on a white box, and none when the slot has no letter', () => {
+    const lettered: PdfPage = { ...page, slots: [{ ...page.slots[0], letter: 'A' }, { ...page.slots[1], letter: 'B' }] }
+    const svg = buildBoardSvgs([lettered])[0].svg
+    expect(svg).toMatch(/<text [^>]*font-weight="700"[^>]*>A<\/text>/)
+    expect(svg).toMatch(/<text [^>]*font-weight="700"[^>]*>B<\/text>/)
+    // the letter comes after the slot content, so it sits on top of the plot
+    expect(svg.indexOf('>A</text>')).toBeGreaterThan(svg.indexOf('<circle'))
+    expect(buildBoardSvgs([page])[0].svg).not.toMatch(/font-weight="700"[^>]*>[AB]<\/text>/)
+  })
 })
+
