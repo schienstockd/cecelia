@@ -162,7 +162,8 @@ function _board_slot(i::Int, c)
     # persists the resolved pair and clears it when the level is not settable
     # (frontend/src/utils/statUnitState.ts), which makes presence here meaningful on its own.
     for (key, field) in ("measure" => :measure, "chart" => :chartType, "popType" => :popType,
-                         "groupBy" => :groupBy, "statUnit" => :statUnit, "imageAgg" => :imageAgg)
+                         "groupBy" => :groupBy, "statUnit" => :statUnit, "imageAgg" => :imageAgg,
+                         "perPop" => :perPop)
         v = get(st, field, nothing)
         _nonempty(v) && (out[key] = string(v))
     end
@@ -200,7 +201,7 @@ end
     board_summaries(proj) -> Vector
 
 Every Analysis board in the project and what it shows: `[{name, cols, rows, plots: [{slot, kind, ref,
-measure?, chart?, popType?, groupBy?, statUnit?, imageAgg?, pops?, highlight?, features?, title?}]}]`.
+measure?, chart?, popType?, groupBy?, statUnit?, imageAgg?, perPop?, pops?, highlight?, features?, title?}]}]`.
 Empty slots are omitted. Read-only, summary-level — never the stored layout geometry. Returns `[]`
 when the project has no boards.
 

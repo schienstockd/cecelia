@@ -18,7 +18,12 @@
 // replicate: the set's design names it (its parents); unit: the design's unit within them (e.g. location)
 // — utils/experimentDesign.ts. The test always runs on the drawn points, whichever level they are.
 export type StatUnit = 'individual' | 'image' | 'replicate' | 'unit'
-export type ImageAgg = 'mean' | 'median'
+// sum = the image's TOTAL (summed area of its specks), the value a "per nucleus" ratio divides
+export type ImageAgg = 'mean' | 'median' | 'sum'
+/** How a collapsed point is named in prose: "image means", "image totals". */
+export const IMAGE_AGG_WORD: Record<ImageAgg, { one: string; many: string }> = {
+  mean: { one: 'mean', many: 'means' }, median: { one: 'median', many: 'medians' }, sum: { one: 'total', many: 'totals' },
+}
 
 export interface StatUnitState {
   statUnit?: StatUnit
@@ -86,7 +91,7 @@ export function plotCaption(o: {
   cellsBeneath?: boolean
 }): string {
   if (!o.nLabel || o.statUnit === 'individual') return ''
-  const points = `${o.noun.one} ${o.imageAgg}s`
+  const points = `${o.noun.one} ${IMAGE_AGG_WORD[o.imageAgg].many}`
   const parts = [o.nLabel, o.cellsBeneath ? `${points}, cells beneath` : points]
   if (o.test) parts.push(`${o.test} on the ${points}`)
   return parts.join(' · ')
