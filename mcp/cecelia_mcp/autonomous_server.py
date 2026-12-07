@@ -21,6 +21,7 @@ from cecelia_mcp.gating_views import register_gating_tools
 from cecelia_mcp.figure_tools import register_figure_tools
 from cecelia_mcp.gui_mode import gui_mode_enabled
 from cecelia_mcp.no_gui import no_gui_enabled
+from cecelia_mcp.promote import PromoteError, promote_analysis
 from cecelia_mcp.scratch import ScratchError, ScratchSupervisor
 from cecelia_mcp.tool_kinds import annotations_for
 
@@ -54,11 +55,12 @@ GUI_INSTRUCTIONS = (
     "register) and a new cluster, region or HMM name run. Before a long or GPU run, say what it is and roughly how "
     "long it takes."
 )
-# Both of those modes (scratch_enabled) also get run_scratch.
+# Both of those modes (scratch_enabled) also get run_scratch and promote_scratch.
 SCRATCH_INSTRUCTIONS = (
     " run_scratch runs Python against the project's data with the readers preset, and keeps its state "
     "between calls: use it to explore, not to report — a reported number comes from a registered step, a "
-    "tool, a notebook or a module."
+    "tool, a notebook or a module. promote_scratch keeps a scratch analysis as a module and reruns it "
+    "clean, so its tables live in the project."
 )
 if no_gui_enabled():
     INSTRUCTIONS += NO_GUI_INSTRUCTIONS
@@ -78,7 +80,7 @@ def _tool(fn):
             return fn(*args, **kwargs)
         except ToolError:
             raise
-        except (LockViolation, ScratchError) as e:
+        except (LockViolation, ScratchError, PromoteError) as e:
             raise ToolError(str(e)) from e
         except Exception as e:   # a server error or crash also points at report_issue
             raise ToolError(failure_text(e)) from e
@@ -219,6 +221,30 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     registered step, a tool, a notebook (create_notebook) or a module (docs/CUSTOM_MODULES.md)."""
     project_uid = _client.scratch_project()
     return _scratch.run(project_uid, code, reset=reset, timeout_s=timeout_s)
+
+
+@_scratch_tool
+def promote_scratch(name: str, code: str, image_set: str, run: str = "run1", label: str = "",
+                    timeout_s: int = 1800) -> dict:
+    """Keep an analysis you found in scratch, and prove it by a clean rerun: `code` becomes a kept
+    analysis — a set-scope module `analysis.<name>` in the user's modules folder — and runs ONCE on the
+    set `image_set` (uid or name) through run_task, with run_task's rules, then waits for it.
+
+    `code` is self-contained Python, not the kernel's history: a fresh process runs it with the names
+    run_scratch presets (`cc`, `pd`, `np`, the readers), `SCRATCH` pointing at the run's own folder
+    `<project>/analyses/<name>/<run>/`, plus `IMAGE_UIDS` (the set's included images), `PARAMS` and
+    `RUN`. Read the images through `IMAGE_UIDS` (`cc.image(uid)`), not `cc.images` or a set named in the
+    code: the run, its record and a rerun on another set then cover the same images. Save every table
+    and figure to SCRATCH. That folder goes with an export; scratch/ does not.
+    `name` is camelCase (`afVsOldPops`). Calling again under the same name rewrites the code; give a new
+    `run` — an existing run is never replaced (the refusal names a free run name).
+
+    Returns run_task's tasks, wait_for_tasks' `states`, `outDir` and the `files` the run wrote. Check those
+    files against what you found in scratch before you report: a number you report from them names the
+    file and `analysis.<name>` run `<run>`. A failed run's error is in the observer's get_task_log."""
+    project_uid = _client.scratch_project()
+    return promote_analysis(_client, project_uid, name, code, image_set, run, label,
+                            min(max(timeout_s, 10), 1800))
 
 
 # The gating toolset — the observer's, defined ONCE in gating_views.py. This server's client adds the

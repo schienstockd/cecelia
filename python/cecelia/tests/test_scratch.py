@@ -159,3 +159,33 @@ class TripwireTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeptRunTest(_ViewCase):
+    """A kept analysis's `_run.py` (promote_scratch: the `kept_env` header + the agent's code) runs as
+    `run_py` launches it — a subprocess with `--params` — with scratch's names and SCRATCH = its folder."""
+
+    def test_the_generated_run_py_runs_scratch_code_into_its_output_folder(self):
+        import json
+        import subprocess
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "mcp"))
+        self.addCleanup(sys.path.remove, sys.path[0])
+        from cecelia_mcp.promote import module_files
+        code = ("df = pd.DataFrame({'set': [s['name'] for s in cc.sets.values()], 'n': [len(IMAGE_UIDS)]})\n"
+                "df.to_csv(SCRATCH / 'sizes.csv', index=False)\n"
+                "open('rel.txt', 'w', encoding='utf-8').write(RUN + ' ' + str(PARAMS['k']))\n")
+        script = Path(self.tmp.name) / "kept_run.py"
+        script.write_text(module_files("kept", code)["kept_run.py"], encoding="utf-8")
+        out = Path(self.tmp.name) / "analyses" / "kept" / "run1"
+        out.mkdir(parents=True)
+        params = Path(self.tmp.name) / "params.json"
+        params.write_text(json.dumps({"projectUid": fake.PROJECT_UID, "imageUids": [fake.IMAGE_UID],
+                                      "outDir": str(out), "params": {"k": 3}, "run": "run1"}), encoding="utf-8")
+        env = {**os.environ, "CECELIA_API_URL": self.url, "CECELIA_API_TOKEN": "t",
+               "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
+        r = subprocess.run([sys.executable, str(script), "--params", str(params)], env=env,
+                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((out / "sizes.csv").read_text(encoding="utf-8").splitlines(), ["set,n", "set-A,1"])
+        self.assertEqual((out / "rel.txt").read_text(encoding="utf-8"), "run1 3")   # cwd is the folder
