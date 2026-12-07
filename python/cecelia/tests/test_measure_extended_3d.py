@@ -89,15 +89,12 @@ def _whole_volume_reference(vol, labels):
         if not mesh.is_watertight:
             mesh.fill_holes()
         ch = mesh.convex_hull
-        verts = np.array(ch.vertices)
-        eig = np.sort(np.linalg.eigvalsh(np.cov(verts.T)))[::-1]
-        radii = np.sqrt(np.maximum(eig, 0)) * 2
+        # The axis lengths are no longer mesh measures: both paths take them from the moments
+        # (`_add_3d_derived`, pinned by test_measure_shape_units), so they are not compared here.
         rows[lb] = dict(
             surface_area=float(mesh.area), volume_mesh=float(mesh.volume),
             convex_hull_area=float(ch.area), convex_hull_volume=float(ch.volume),
             euler_number_mesh=float(mesh.euler_number),
-            major_axis_length=float(radii[0]), interm_axis_length=float(radii[1]),
-            minor_axis_length=float(radii[2]),
             feret_diameter_max_mesh=float(np.max(mesh.bounding_box.extents)))
     return pd.DataFrame.from_dict(rows, orient='index')
 
