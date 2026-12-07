@@ -14,6 +14,10 @@ Output JSON shape (both success and unsupported):
       {"index": 0, "name": "...", "sizeX": …, "sizeY": …, "sizeZ": …,
        "sizeT": …, "sizeC": …, "thumbnailPngB64": "iVBOR…"}, …]}
 `thumbnailPngB64` is absent when we couldn't render a preview for that series (still returns dims).
+`index` is Bio-Formats' series index (`lif_meta.bioformats_series`), not readlif's position: it is
+recorded as `meta.ori_series` and handed to `bioformats2raw --series`, and Bio-Formats counts each tile
+of a tile scan as a series where readlif lists the scan once. A tile scan is listed one entry per tile
+("<name> tile k of N"): each entry is exactly what the conversion produces.
 """
 import base64
 import io
@@ -52,34 +56,40 @@ def _thumbnail_png_b64(arr, max_px):
 
 def _probe_lif(path, max_px, log):
     from readlif.reader import LifFile
+    from cecelia.utils.lif_meta import bioformats_series
     lf = LifFile(path)
     entries = []
-    # readlif exposes each series as a LifImage via get_iter_image() / get_image(n).
-    for idx, im in enumerate(lf.get_iter_image()):
-        dims = im.dims  # (x, y, z, t)
+    # readlif exposes each image as a LifImage via get_iter_image(); a tile scan is ONE image there but
+    # one Bio-Formats series per tile, and `--series` converts one series — so each tile gets its own
+    # card, numbered as Bio-Formats numbers it, rather than a card for the scan that imports tile 1.
+    for start, im in zip(bioformats_series(lf.image_list), lf.get_iter_image()):
+        dims = im.dims  # (x, y, z, t, m); x/y are one tile's
         sx = int(getattr(dims, 'x', 0) or 0)
         sy = int(getattr(dims, 'y', 0) or 0)
         sz = int(getattr(dims, 'z', 1) or 1)
         st = int(getattr(dims, 't', 1) or 1)
         sc = int(getattr(im, 'channels', 1) or 1)
-        entry = {
-            'index': idx,
-            'name': str(getattr(im, 'name', f'Series {idx}')),
-            'sizeX': sx, 'sizeY': sy, 'sizeZ': sz, 'sizeT': st, 'sizeC': sc,
-        }
-        # Middle Z, t=0, channel 0 — a reader can only ask for one plane at a time; a max-projection
-        # across Z is what the user would find useful but reading every Z of every series would defeat
-        # the "instant preview" the picker exists to give.
-        try:
-            z_mid = sz // 2
-            frame = im.get_frame(z=z_mid, t=0, c=0)  # PIL image
-            import numpy as np
-            b64 = _thumbnail_png_b64(np.array(frame), max_px)
-            if b64:
-                entry['thumbnailPngB64'] = b64
-        except Exception as e:
-            log.log(f'[WARN] thumbnail failed for series {idx}: {e}')
-        entries.append(entry)
+        n_tiles = max(1, int(getattr(im, 'n_mosaic', 1) or 1))
+        name = str(getattr(im, 'name', f'Series {start}'))
+        for m in range(n_tiles):
+            idx = start + m
+            entry = {
+                'index': idx,
+                'name': name if n_tiles == 1 else f'{name} tile {m + 1} of {n_tiles}',
+                'sizeX': sx, 'sizeY': sy, 'sizeZ': sz, 'sizeT': st, 'sizeC': sc,
+            }
+            # Middle Z, t=0, channel 0 — a reader can only ask for one plane at a time; a max-projection
+            # across Z is what the user would find useful but reading every Z of every series would
+            # defeat the "instant preview" the picker exists to give.
+            try:
+                frame = im.get_frame(z=sz // 2, t=0, c=0, m=m)  # PIL image
+                import numpy as np
+                b64 = _thumbnail_png_b64(np.array(frame), max_px)
+                if b64:
+                    entry['thumbnailPngB64'] = b64
+            except Exception as e:
+                log.log(f'[WARN] thumbnail failed for series {idx}: {e}')
+            entries.append(entry)
     return {'format': 'lif', 'path': path, 'series': entries}
 
 
