@@ -1231,6 +1231,57 @@ class NoGuiSurfaceTest(unittest.TestCase):
         self.assertLess(len(instructions.split()), 300)
 
 
+class PopulationsNarrowTest(unittest.TestCase):
+    """`get_populations(value_names=, pop_type=, fields=)` cuts a whole-set reply that overflows one tool
+    result. The per-pop keys are `_pop_summary`'s and the image header `_observer_image_header`'s
+    (app/src/ai/populations.jl, observer_summary.jl)."""
+
+    @staticmethod
+    def _pop(path, vn, pt, **kw):
+        return {"path": path, "name": path.rsplit("/", 1)[-1], "parent": path.rsplit("/", 1)[0] or "/",
+                "popType": pt, "valueName": vn, "colour": "#fff", "isTrack": False,
+                "gate": {"kind": "polygon", "vertices": [[0, 0], [1, 0], [1, 1]]} if pt == "flow" else None,
+                "filter": {"measure": "clusters.t", "fun": "in", "values": [3]} if pt == "clust" else None,
+                "boolean": None, "trackClassOf": None, "stale": None, **kw}
+
+    def setUp(self):
+        self.REPLY = {"projectUid": "p", "images": [
+            {"uid": "i1", "name": "a", "included": True, "truncated": False, "populations": [
+                self._pop("/qc", "tissues", "flow"), self._pop("/c1", "tissues", "clust"),
+                self._pop("/T", "cells", "flow")]},
+            {"uid": "i2", "name": "b", "included": True, "truncated": False, "populations": [
+                self._pop("/c1", "tissues", "clust", stale="re-run")]}]}
+
+    def _pops(self, **kw):
+        with unittest.mock.patch.object(server._client, "get_populations", lambda *a: self.REPLY):
+            return server.get_populations("p", set_uid="s", **kw)
+
+    def test_default_is_unchanged(self):
+        self.assertEqual(self._pops(), self.REPLY)
+
+    def test_value_name_and_type_cut_per_image(self):
+        out = self._pops(value_names=["tissues"], pop_type="clust")
+        self.assertEqual([[p["path"] for p in im["populations"]] for im in out["images"]], [["/c1"], ["/c1"]])
+        self.assertEqual(out["images"][1]["populations"][0]["stale"], "re-run")
+        self.assertEqual(len(self.REPLY["images"][0]["populations"]), 3)     # source not mutated
+
+    def test_fields_keep_path_and_drop_the_geometry(self):
+        out = self._pops(value_names=["cells"], fields=["popType"])
+        self.assertEqual(out["images"][0]["populations"], [{"path": "/T", "popType": "flow"}])
+        self.assertEqual(out["images"][1]["populations"], [])
+        self.assertEqual({k for k in out["images"][0] if k != "populations"},
+                         {"uid", "name", "included", "truncated"})
+
+    def test_unknown_names_list_the_valid_ones(self):
+        for kw, bad, valid in ((dict(value_names=["tisues"]), "tisues", "cells, tissues"),
+                               (dict(pop_type="gate"), "gate", "clust, flow"),
+                               (dict(fields=["geometry"]), "geometry", "boolean")):
+            with self.assertRaises(server.ToolError) as cm:
+                self._pops(**kw)
+            self.assertIn(repr(bad), str(cm.exception))
+            self.assertIn(valid, str(cm.exception))
+
+
 class ReadOutputFiltersTest(unittest.TestCase):
     """`get_image_info(fields=…)` and `get_cluster_summary(run=…)` cut an output too big for one tool
     result down to what was asked; the default is unchanged, and an unknown name is an error naming the

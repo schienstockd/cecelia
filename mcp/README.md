@@ -96,7 +96,7 @@ its kind becomes the tool's MCP `readOnlyHint` / `destructiveHint`.
 | `get_cohort_qc(project_uid, set_uid, fun_name, value_name=None)` | `GET /api/qc/cohort` | per-set mean/SD + z-scored outliers over a task's banked metric; no `value_name` → `byValueName` map |
 | `get_analysis_lineage(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/lineage` | synthesized pipeline: per-image `steps` + seg/track/cluster/gating links, project chains/boards, roll-up |
 | `get_methods_report(project_uid, set_uid="", run_id="", image_uids=None)` | `GET /api/analysis/methods` | draft Methods section (Markdown + parameter table) for a set, image list or chain run; who started each step, by recorded model |
-| `get_populations(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/populations` | per-image population definitions: tree + gate geometry / filter rule (defs only; counts are the measure slice) |
+| `get_populations(project_uid, image_uid="", set_uid="", value_names=None, pop_type="", fields=None)` | `GET /api/analysis/populations` | per-image population definitions: tree + gate geometry / filter rule (defs only; counts are the measure slice). `value_names` / `pop_type` / `fields` (per-pop keys) cut a whole-set reply MCP-side (`_narrow_populations`) |
 | `get_measure_summary(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/measures` | per-population phenotype (intensities+morphology) + motility summaries (median/quantiles/mean/n); gated pops else base |
 | `get_behaviour_summary(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/behaviour` | per-image HMM state distribution (fraction per state) + transition counts |
 | `get_cluster_summary(project_uid, image_uid="", set_uid="", run="")` | `GET /api/analysis/clusters` (`run` filtered MCP-side) | per clustering run: n clusters, sizes, largest fraction, feature list (cell=clustPops, track=clustTracks), and per run a `profiles` entry (per-cluster n + z-scored feature means — the heatmap's matrix) |
@@ -200,7 +200,9 @@ server (`cecelia_mcp/scratch.py`), so it is per Claude session and exits with it
 (the project view, `cecelia_client.ProjectView`), `SCRATCH` (`<project>/scratch/<session>/`, which export
 skips), `pd`, `np` and the readers. The reply names files it wrote in scratch, its own writes elsewhere
 (an audit hook) and files anyone changed in the project during the call (an mtime walk that skips
-stores). Each call is logged to `<scratch>/_calls.jsonl`. Scratch finds a number; a reported number
+stores). Each call is logged to `<scratch>/_calls.jsonl`. Scratch is a working folder: a session's
+folder nothing wrote to for 30 days is deleted when a kernel next starts on the project (logged in
+`scratch/_swept.jsonl`). Scratch finds a number; a reported number
 comes from a registered step, a tool, a notebook or a module. Plan: `docs/todo/AGENT_SCRATCH_PLAN.md`.
 
 `promote_scratch` keeps what scratch found: the agent's self-contained code becomes a set-scope module

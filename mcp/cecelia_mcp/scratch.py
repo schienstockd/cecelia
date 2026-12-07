@@ -9,6 +9,11 @@ interactive kernel, spawned through the Python process-tree helpers (`popen_tree
 One call at a time (a second is refused "busy"); a timeout interrupts the call (`interrupt`, POSIX) and kills
 the kernel if that does not stop it within `INTERRUPT_GRACE_S`, or at once on Windows. Each call is
 logged to `<scratch>/_calls.jsonl`, so "too slow" can be told from "not wanted".
+
+Scratch is a working folder, not a record: a session folder nothing has written to for `KEEP_DAYS` is
+deleted when a kernel next starts on that project (`sweep_old_sessions`), and each deletion is a line in
+`<project>/scratch/_swept.jsonl`. A result meant to last is kept with promote_scratch, in `analyses/`.
+docs/todo/AGENT_SCRATCH_PLAN.md → Decisions, 4.
 """
 from __future__ import annotations
 
@@ -16,6 +21,7 @@ import json
 import os
 import queue
 import secrets
+import shutil
 import string
 import subprocess
 import sys
@@ -33,11 +39,60 @@ CALLS_LOG = "_calls.jsonl"
 KERNEL_LOG = "_kernel.log"   # the kernel's stderr outside a call (a crash at start lands here)
 _ALPHABET = string.ascii_lowercase + string.digits
 _MTIME_SLACK = 0.05          # s: file timestamps run on a coarser clock than time.time()
+KEEP_DAYS = 30               # a session folder untouched this long is swept
+SWEPT_LOG = "_swept.jsonl"   # in <project>/scratch/: one line per swept session folder
 
 
 def new_session_id() -> str:
     """`YYYYMMDD-HHMM-xxxx`: sorts by start time, unique enough for one project's scratch folder."""
     return time.strftime("%Y%m%d-%H%M-") + "".join(secrets.choice(_ALPHABET) for _ in range(4))
+
+
+def last_written(folder: Path) -> float:
+    """The newest mtime of anything in `folder` (itself included)."""
+    newest = folder.stat().st_mtime
+    for root, dirs, files in os.walk(folder):
+        for name in dirs + files:
+            try:
+                newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)   # a link: its own time
+            except OSError:
+                continue
+    return newest
+
+
+def kept_until(written: float) -> str:
+    """The day a session folder last written at `written` is swept from (local date)."""
+    return datetime.fromtimestamp(written + KEEP_DAYS * 86400).strftime("%Y-%m-%d")
+
+
+def sweep_old_sessions(scratch_root: Path, keep: str, now: float | None = None) -> list[str]:
+    """Delete the session folders under `scratch_root` that nothing wrote to for `KEEP_DAYS`, except
+    `keep` (this session). Logs each to `<scratch_root>/_swept.jsonl`; returns their names. Never raises:
+    a folder that cannot be removed stays for the next sweep."""
+    now = time.time() if now is None else now
+    swept = []
+    try:
+        folders = [p for p in Path(scratch_root).iterdir() if p.is_dir() and p.name != keep]
+    except OSError:
+        return swept
+    for folder in sorted(folders):
+        try:
+            written = last_written(folder)
+            if now - written < KEEP_DAYS * 86400:
+                continue
+            shutil.rmtree(folder)
+        except OSError:
+            continue
+        swept.append(folder.name)
+        try:
+            with open(Path(scratch_root) / SWEPT_LOG, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"at": datetime.fromtimestamp(now).isoformat(timespec="seconds"),
+                                    "session": folder.name, "lastWritten":
+                                    datetime.fromtimestamp(written).isoformat(timespec="seconds"),
+                                    "by": keep}) + "\n")
+        except OSError:
+            pass
+    return swept
 
 
 class ScratchError(RuntimeError):
@@ -158,8 +213,12 @@ class ScratchSupervisor:
             self._worker = w = None
         if w is None:
             project_dir = Path(self._project_dir_for(project_uid))
+            swept = sweep_old_sessions(project_dir / "scratch", keep=self.session)
             w = self._worker = _Worker(project_uid, project_dir, self.scratch_dir(project_dir), self.python)
             notes.append("kernel started; preset: " + ", ".join(w.preset))
+            if swept:
+                notes.append(f"removed {len(swept)} scratch folder(s) of earlier sessions unused for "
+                             f"{KEEP_DAYS} days ({SWEPT_LOG})")
         elif reset:   # a kernel that just started is clean already
             rr = w.request("reset", 120)
             notes.append("namespace reset" if rr.get("ok") else str(rr.get("error")))
@@ -185,6 +244,8 @@ class ScratchSupervisor:
         changed = [str(w.scratch / p) for p in r.get("scratch_modified", [])]
         if made:
             out["scratch_files_created"] = made
+            out["scratch_kept_until"] = (f"{kept_until(time.time())}: scratch is deleted {KEEP_DAYS} days after "
+                                         "its last write; keep a result with promote_scratch")
         if changed:
             out["scratch_files_modified"] = changed
         if r.get("outside_writes"):
