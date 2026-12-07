@@ -365,7 +365,36 @@ class ChangelogCheckRowsTest(unittest.TestCase):
         self.assertEqual(len(block), 2, block)
         self.assertIn("fnut", block[0])
         self.assertIn("1 confirmed", block[0])
-        self.assertIn("invt 1 · mlnt 1 · chlg 1", block[1])
+        self.assertEqual(block[1], "  invt · mlnt · chlg · 1 run, nothing flagged")
+
+    def test_a_wrapped_row_keeps_a_findings_group_together_and_breaks_one_too_wide_at_comma_or_arrow(self):
+        tally = console._Tally()
+        tally.add({"event": "convention_check_run", "payload": {}})
+        for marker in ("should reuse", "should reuse", "wrong home"):
+            tally.add({"event": "convention_check_finding", "payload": {"marker": marker}})
+        tally.add({"event": "convention_check_finding_resolved", "payload": {"outcome": "fixed_pre_commit"}})
+        # `2 should reuse, 1 wrong home → 1 fixed` is 38 wide: under the 8-column indent it fits 46 whole …
+        self.assertEqual(console._tally_lines(tally, "conv", 46, use_colour=False),
+                         ["  conv  1 run", "        2 should reuse, 1 wrong home → 1 fixed"])
+        # … and on a 30-column one it breaks after the comma, then before the arrow.
+        self.assertEqual(console._tally_lines(tally, "conv", 30, use_colour=False),
+                         ["  conv  1 run", "        2 should reuse,", "        1 wrong home → 1 fixed"])
+        self.assertEqual(console._tally_lines(tally, "conv", 24, use_colour=False),
+                         ["  conv  1 run", "        2 should reuse,", "        1 wrong home",
+                          "        → 1 fixed"])
+
+    def test_the_frame_is_never_wider_than_a_narrow_terminal(self):
+        # Drawn wider than the pane, every long row wraps back to column 0.
+        with mock.patch.object(console.shutil, "get_terminal_size",
+                               return_value=os.terminal_size((45, 30))):
+            self.assertEqual(console._terminal_size()[0], 45)
+
+    def test_quiet_row_counts_per_label_when_they_differ(self):
+        tally = console._Tally()
+        for name in ("inventory_coverage_run", "inventory_coverage_run", "licence_check_run"):
+            tally.add({"event": name, "payload": {}})
+        self.assertEqual(console._quiet_lines(tally, ["invt", "licn"], 200, use_colour=False),
+                         ["  invt 2 · licn 1 · runs, nothing flagged"])
 
     def test_a_row_wider_than_the_terminal_wraps_under_its_counts_instead_of_losing_its_tail(self):
         tally = console._Tally()
