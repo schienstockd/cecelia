@@ -207,6 +207,10 @@ export interface PlanRow { row: number; key: string; uid: string; name: string; 
 export interface PlanMiss { row: number; key: string }
 
 export interface ImportPlan {
+  /** the table the plan was made from, and which column writes which attribute: what a saved rule
+   *  keeps to fill images that join the set later (`utils/attrRules.ts`) */
+  table: ParsedTable
+  columns: AttrColumn[]
   key: TableKey
   attrs: string[]
   ignored: IgnoredColumn[]
@@ -285,7 +289,7 @@ export function planImport(table: ParsedTable, images: readonly TableImage[], ke
     for (const g of groups.values()) if (g.length > 1) variants.push({ attr: a, values: g.sort() })
   }
   const imagesWithoutRow = images.filter(i => !byUid.has(i.uid)).map(i => ({ uid: i.uid, name: i.name }))
-  return { key, attrs, ignored, matched, unmatched, ambiguous, duplicates, imagesWithoutRow,
+  return { table, columns: cols, key, attrs, ignored, matched, unmatched, ambiguous, duplicates, imagesWithoutRow,
            newAttrs, nameClashes, variants, writes, counts }
 }
 

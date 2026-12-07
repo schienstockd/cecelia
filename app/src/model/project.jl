@@ -261,6 +261,47 @@ end
 set_recipe!(proj::CciaProject, s::CciaSet, recipe::Union{Nothing,AbstractString})::CciaSet =
     set_recipe!(proj, s.uid, recipe)
 
+const ATTR_RULES_KEY = "attr_rules"
+const ATTR_RULE_KINDS = ("regex", "table")
+
+"""
+    set_attr_rules!(proj, set_uid, rules) -> CciaSet
+
+Store how the set's image attributes are derived — the rules the Metadata page and the design dialog
+applied (a regex over the name or path, or a table keyed by name/path/ID) — so images that join the
+set later get the same values. Stored as `meta["attr_rules"]`; an empty list clears it.
+
+The frontend owns the rule shape and applies the rules (`frontend/src/utils/attrRules.ts`); here each
+rule is only checked to be an object with a known `kind` and a `seen` list. One-field `commit_state!`,
+as `set_recipe!`.
+"""
+function set_attr_rules!(proj::CciaProject, set_uid::String, rules::AbstractVector)::CciaSet
+    idx = findfirst(s -> s.uid == set_uid, proj._sets)
+    isnothing(idx) && error("Set not found: $set_uid")
+    clean = Dict{String,Any}[]
+    for r in rules
+        r isa AbstractDict || error("An attribute rule must be an object")
+        d = Dict{String,Any}(string(k) => v for (k, v) in r)
+        get(d, "kind", nothing) in ATTR_RULE_KINDS || error("Unknown attribute rule kind: $(get(d, "kind", nothing))")
+        get(d, "seen", nothing) isa AbstractVector || error("An attribute rule needs a seen list")
+        push!(clean, d)
+    end
+    s = proj._sets[idx]
+    commit_state!(s) do raw
+        m = Dict{String,Any}(String(k) => v for (k, v) in get(raw, "meta", Dict{String,Any}()))
+        isempty(clean) ? delete!(m, ATTR_RULES_KEY) : (m[ATTR_RULES_KEY] = clean)
+        raw["meta"] = m
+    end
+    isempty(clean) ? delete!(s.meta, ATTR_RULES_KEY) : (s.meta[ATTR_RULES_KEY] = clean)
+    s
+end
+
+set_attr_rules!(proj::CciaProject, s::CciaSet, rules::AbstractVector)::CciaSet =
+    set_attr_rules!(proj, s.uid, rules)
+
+"""The set's attribute rules as stored (`set_attr_rules!`); empty when none."""
+attr_rules(s::CciaSet)::Vector{Any} = collect(Any, get(s.meta, ATTR_RULES_KEY, Any[]))
+
 """
 Delete a set from the project: removes every member image's data + metadata dirs,
 the set's own metadata dir, drops it from the project manifest, and persists the project.

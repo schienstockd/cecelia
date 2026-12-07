@@ -1809,6 +1809,20 @@ extension can be on; anywhere else it would mangle a legitimately dotted token s
 `2026.07.16` date folder, so the *no ext* toggle is hidden for the other positions. Images with no
 recorded `ori_path` fall back to the name, and the preview shows the string actually matched.
 
+**Saved attribute rules** (`utils/attrRules.ts`, stored on the set as `meta.attr_rules`). Every write by a
+rule — *Extract via regex* → Apply, *From a table*, and the design dialog's rules and table on confirm —
+also saves the rule on the set, replacing the one before for that attribute; a rename or delete of the
+attribute carries it along. Images that **join the set later** (import, a move, a conversion settling)
+get their blank attributes filled from the rules once, by a watcher in the project store, with a log
+line saying what was filled. A value already there is never overwritten, and an image a rule has `seen`
+is not filled again. An image made from another (crop, copy, projection, bin, registration; `derivedFrom`
+in the image payload, read off the task's `*_source_uid` meta) carries its source's attributes, so only
+an attribute it never had is filled: a value cleared on the source stays clear on it. A fill checks the live rules before each write, so
+a rule changed or forgotten while it runs is not written from or saved over. The rule's images are all the set's images when it
+is saved — applied to a selection, the rest were left out on purpose. Picking an attribute shows its rule
+under the picker (`From name: ^M(\d)`), with *Fill blanks* (every blank image of the set, seen or not)
+and × to forget it; picking one derived by a regex also reopens that regex in *Extract via regex*.
+
 **Attributes from a table** (`MetadataPanel.vue` → *Attributes* → *From a table*, and the design dialog's
 Rules → *From a table*; `components/AttrTableDialog.vue` over the pure `utils/attrTable.ts`). For when the
 mouse / donor / tissue list lives in a spreadsheet rather than in the file names (the regex above). Paste a

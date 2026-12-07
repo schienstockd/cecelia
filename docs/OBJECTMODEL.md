@@ -129,6 +129,14 @@ frontend's `lib/guides/recipes.ts`). `set_recipe!(proj, set, id | nothing)` is a
 `commit_state!` behind `POST /api/sets/recipe`; the model checks only the id's shape. It lights pages and
 names the next step in the GUI (`GUI_CLARITY_PLAN.md` Decision 13) and changes no result.
 
+**A set's attribute rules** are `meta["attr_rules"]`: how its image attributes were derived (a regex over
+the name or original path, or a pasted table keyed by name / path / ID), each with the image uids it has
+`seen`. `set_attr_rules!(proj, set, rules)` is a one-field `commit_state!` behind `POST
+/api/sets/attr-rules` (`[]` clears); the model checks each rule's `kind` and keeps the rest as given. The
+frontend owns the shape and applies them (`utils/attrRules.ts`): an image that joins the set later gets its
+blank attributes filled once (a derived image, `*_source_uid` in its meta, only those it never had: it
+carries its source's, blanks included). Nothing is re-derived on the backend.
+
 **A set's experiment design** is `meta["experiment_design"]`: the question, `mode` (designed |
 exploratory), `status` (inferred | confirmed), and the image attribute names playing `group`, `unit`
 (`[]` = the image) and `parents` (outermost first). One per set. `set_experiment_design!(proj, set,
