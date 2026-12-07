@@ -1229,3 +1229,84 @@ class NoGuiSurfaceTest(unittest.TestCase):
             self.assertIn(phrase, briefing)
         self.assertIn("no GUI", instructions)
         self.assertLess(len(instructions.split()), 300)
+
+
+class ReadOutputFiltersTest(unittest.TestCase):
+    """`get_image_info(fields=…)` and `get_cluster_summary(run=…)` cut an output too big for one tool
+    result down to what was asked; the default is unchanged, and an unknown name is an error naming the
+    valid ones, never an empty result."""
+
+    META = {"image": {"uid": "i1", "name": "a", "note": "n", "channels": ["GFP"],
+                      "acquisition": {"lasers": [1, 2]}, "runLog": ["x"] * 3}}
+
+    CLUSTERS = {
+        "projectUid": "p",
+        "images": [
+            {"uid": "i1", "clusters": [
+                {"valueName": "base", "suffix": "solo", "granularity": "cell", "nClusters": 2},
+                {"valueName": "base", "suffix": "mv", "granularity": "cell", "nClusters": 3,
+                 "run": "mv@cell:base@i1"},
+                {"valueName": "base", "suffix": "mv", "granularity": "track", "nClusters": 4,
+                 "run": "mv@track:base@i1"}]},
+            {"uid": "i2", "clusters": [
+                {"valueName": "base", "suffix": "mv", "granularity": "track", "nClusters": 5,
+                 "run": "mv@track:base@i1"}]},
+            {"uid": "i3", "clusters": []},
+        ],
+        "featuresByRun": {"solo": ["a"], "mv@cell:base@i1": ["b"], "mv@track:base@i1": ["c"]},
+        "profiles": [{"run": "solo", "clusters": ["0"]}, {"run": "mv@cell:base@i1", "clusters": ["0"]},
+                     {"run": "mv@track:base@i1", "clusters": ["0"]}],
+        "runs": {"solo": {"params": {}}, "mv@cell:base@i1": {"params": {"resolution": 1.0}}},
+    }
+
+    def _info(self, **kw):
+        with unittest.mock.patch.object(server._client, "get_image_meta", lambda *a: self.META):
+            return server.get_image_info("p", "i1", **kw)
+
+    def _clusters(self, **kw):
+        with unittest.mock.patch.object(server._client, "get_cluster_summary", lambda *a: self.CLUSTERS):
+            return server.get_cluster_summary("p", **kw)
+
+    def test_image_info_default_is_every_field_but_the_note(self):
+        self.assertEqual(set(self._info()), {"uid", "name", "channels", "acquisition", "runLog"})
+
+    def test_image_info_fields_returns_only_those_keys(self):
+        self.assertEqual(self._info(fields=["channels", "name"]), {"channels": ["GFP"], "name": "a"})
+
+    def test_image_info_unknown_field_names_the_valid_ones(self):
+        for bad in ("chanels", "note"):                    # the note stays get_image_notes'
+            with self.assertRaises(server.ToolError) as cm:
+                self._info(fields=["channels", bad])
+            msg = str(cm.exception)
+            self.assertIn(repr(bad), msg)
+            for k in ("acquisition", "channels", "runLog", "uid"):
+                self.assertIn(k, msg)
+
+    def test_cluster_summary_default_is_unchanged(self):
+        self.assertEqual(self._clusters(), self.CLUSTERS)
+
+    def test_cluster_summary_run_by_bare_suffix(self):
+        out = self._clusters(run="solo")
+        self.assertEqual([im["uid"] for im in out["images"]], ["i1"])     # images without it dropped
+        self.assertEqual([e["suffix"] for e in out["images"][0]["clusters"]], ["solo"])
+        self.assertEqual(out["featuresByRun"], {"solo": ["a"]})
+        self.assertEqual([p["run"] for p in out["profiles"]], ["solo"])
+        self.assertEqual(out["runs"], {"solo": {"params": {}}})
+        self.assertEqual(out["projectUid"], "p")
+        self.assertEqual(len(self.CLUSTERS["images"]), 3)                # source not mutated
+
+    def test_cluster_summary_run_by_qualified_key(self):
+        out = self._clusters(run="mv@track:base@i1")
+        self.assertEqual([im["uid"] for im in out["images"]], ["i1", "i2"])
+        self.assertEqual([e["nClusters"] for im in out["images"] for e in im["clusters"]], [4, 5])
+        self.assertEqual(out["featuresByRun"], {"mv@track:base@i1": ["c"]})
+        self.assertEqual(out["runs"], {})                                  # track runs have no lineage
+
+    def test_cluster_summary_unknown_run_names_the_valid_ones(self):
+        for bad in ("nope", "mv"):                     # a shared suffix is not a run: its keys are
+            with self.assertRaises(server.ToolError) as cm:
+                self._clusters(run=bad)
+            msg = str(cm.exception)
+            self.assertIn(repr(bad), msg)
+            for k in ("solo", "mv@cell:base@i1", "mv@track:base@i1"):
+                self.assertIn(k, msg)
