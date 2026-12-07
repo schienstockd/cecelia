@@ -203,7 +203,9 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     `.pop_df(pops, cols, value_name, pop_type)` (a flow / clust / region population's cells on one
     existing segmentation, membership from Cecelia's gates), `.client`.
     `SCRATCH` (a Path): this session's folder in the project — save tables and figures there (matplotlib
-    is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools). Also `pd`, `np`,
+    is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools). A number from
+    scratch that goes into your answer has its table saved here (`df.to_csv(SCRATCH / "x.csv")`), and
+    the answer names the file: the chat is not kept. Also `pd`, `np`,
     `LabelPropsView`, `PopUtils`. Read cell tables and images through these readers, never a raw .h5ad.
 
     The reply: `output` (stdout + stderr), `value` (the last line's value, if it is an expression; a
