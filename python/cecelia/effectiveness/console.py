@@ -515,29 +515,71 @@ def _tally_lines(tally: _Tally, mech: str, width: int, *, use_colour: bool) -> l
     return _pack(f"  {tag}  ", parts, width, use_colour=use_colour)
 
 
-def _pack(head: str, parts: _t.Sequence[str], width: int, *, use_colour: bool) -> list[str]:
-    """Join `parts` with ` · ` after `head`, breaking between parts onto lines indented to
-    `head`'s width; a single part wider than a line is clipped."""
+#: How `_pack` joins a segment to the one before it: ` · ` between counts and outcomes, `,` between
+#: the markers of one mechanism, ` → ` from them to their outcomes.
+_DOT, _COMMA, _ARROW = " · ", ", ", " → "
+
+
+def _pack(head: str, parts: _t.Sequence[str | tuple[str, str]], width: int, *,
+          use_colour: bool) -> list[str]:
+    """Join `parts` after `head`, breaking onto lines indented to `head`'s width.
+
+    A string part starts a group and is joined with ` · `; a `(joiner, text)` pair continues
+    the group before it (`2 confirmed`, `→ 1 fixed`, `· 1 shipped`). A group that doesn't fit
+    on the line moves to the next whole; only a group wider than a line breaks inside, where a
+    `,` stays on the line it ends and a `→` starts the next. A segment wider than a line is clipped.
+    """
     indent = " " * len(_ANSI_RE.sub("", head))
-    sep = _col(_DIM, " · ", use_colour=use_colour)
+    groups: list[list[tuple[str, str]]] = []
+    for part in parts:
+        if isinstance(part, tuple) and groups:
+            groups[-1].append(part)
+        else:
+            groups.append([(_DOT, part[1] if isinstance(part, tuple) else part)])
+
+    def vis(s: str) -> int:
+        return len(_ANSI_RE.sub("", s))
+
     lines: list[str] = []
     cur, cur_w = head, len(indent)
-    for i, part in enumerate(parts):
-        w = len(_ANSI_RE.sub("", part))
-        if i and cur_w + 3 + w > width:
-            lines.append(cur)
-            cur, cur_w = indent + part, len(indent) + w
+
+    def add(joiner: str, text: str, first: bool) -> None:
+        nonlocal cur, cur_w
+        if first:
+            cur, cur_w = cur + text, cur_w + vis(text)
         else:
-            cur, cur_w = (cur + sep + part, cur_w + 3 + w) if i else (cur + part, cur_w + w)
+            cur, cur_w = cur + _col(_DIM, joiner, use_colour=use_colour) + text, cur_w + len(joiner) + vis(text)
+
+    def newline(joiner: str = "") -> None:
+        nonlocal cur, cur_w
+        lines.append(cur + (_col(_DIM, ",", use_colour=use_colour) if joiner == _COMMA else ""))
+        lead = joiner.lstrip() if joiner == _ARROW else ""
+        cur = indent + (_col(_DIM, lead, use_colour=use_colour) if lead else "")
+        cur_w = len(indent) + len(lead)
+
+    for g, group in enumerate(groups):
+        g_w = sum(len(j) + vis(t) for j, t in group) - len(_DOT)   # its first joiner isn't drawn
+        at_start = cur_w == len(indent)
+        if not at_start and cur_w + len(_DOT) + g_w > width:
+            newline()
+            at_start = True
+        for k, (joiner, text) in enumerate(group):
+            if k == 0:
+                add(_DOT, text, first=at_start)
+            elif cur_w + len(joiner) + vis(text) <= width:
+                add(joiner, text, first=False)
+            else:
+                newline(joiner)
+                add(joiner, text, first=True)
     lines.append(cur)
     return [_clip(line, width) for line in lines]
 
 
-def _tally_parts(tally: _Tally, mech: str, *, use_colour: bool) -> tuple[str, list[str]]:
-    """The mechanism's coloured label and its ` · `-separated segments."""
+def _tally_parts(tally: _Tally, mech: str, *, use_colour: bool) -> tuple[str, list[str | tuple[str, str]]]:
+    """The mechanism's coloured label and its segments, grouped as `_pack` reads them."""
     label = mech + " " * (_MECH_WIDTH - len(mech))
     tag = _col(_colour_for_label(mech), label, use_colour=use_colour)
-    parts: list[str] = []
+    parts: list[str | tuple[str, str]] = []
     runs = tally.runs.get(mech, 0)
     if runs:
         errored = tally.errored_runs.get(mech, 0)
@@ -553,31 +595,35 @@ def _tally_parts(tally: _Tally, mech: str, *, use_colour: bool) -> tuple[str, li
     required = {m: n for m, n in fnd.items() if m not in _ADVISORY}
     advisory = {m: n for m, n in fnd.items() if m in _ADVISORY}
     if fnd:
-        markers = ", ".join(
+        markers = [
             _col(_MARKER_COLOUR.get(marker, _YELLOW), f"{n} {marker}", use_colour=use_colour)
-            for marker, n in sorted(required.items(), key=lambda x: -x[1]))
+            for marker, n in sorted(required.items(), key=lambda x: -x[1])]
         res = tally.resolved.get(mech, {})
-        outcomes = " · ".join(
+        outcomes = [
             _col(_OUTCOME_COLOUR.get(o, _GREY), f"{res[o]} {_OUTCOME_SHORT.get(o, o)}",
                  use_colour=use_colour)
             for o in (*OUTCOME_DISPLAY_ORDER, *sorted(set(res) - set(OUTCOME_DISPLAY_ORDER)))
-            if res.get(o))
+            if res.get(o)]
         if required:
-            parts.append(markers + (_col(_DIM, " → ", use_colour=use_colour) + outcomes
-                                    if outcomes else ""))
+            # Each marker and outcome its own segment, so a narrow pane can break between any two.
+            parts.append(markers[0])
+            parts.extend((_COMMA, m) for m in markers[1:])
+            if outcomes:
+                parts.append((_ARROW, outcomes[0]))
+                parts.extend((_DOT, o) for o in outcomes[1:])
         # Advisory notes apart: their tag is optional, so a fix of one isn't a required outcome.
         fixed = tally.advisory_resolved.get(mech, {}).get("fixed_pre_commit", 0)
         for marker, n in sorted(advisory.items(), key=lambda x: -x[1]):
-            parts.append(_col(_MARKER_COLOUR.get(marker, _YELLOW), f"{n} {marker}", use_colour=use_colour)
-                         + (_col(_DIM, " → ", use_colour=use_colour)
-                            + _col(_OUTCOME_COLOUR.get("fixed_pre_commit", _GREY), f"{fixed} tagged fixed",
-                                   use_colour=use_colour) if fixed and marker in _TAGGABLE else ""))
+            parts.append(_col(_MARKER_COLOUR.get(marker, _YELLOW), f"{n} {marker}", use_colour=use_colour))
+            if fixed and marker in _TAGGABLE:
+                parts.append((_ARROW, _col(_OUTCOME_COLOUR.get("fixed_pre_commit", _GREY),
+                                           f"{fixed} tagged fixed", use_colour=use_colour)))
     elif tally.resolved.get(mech):
         # Resolutions whose findings fell outside the seeded window — still worth a count.
         res = tally.resolved[mech]
-        parts.append(" · ".join(
+        parts.extend(
             _col(_OUTCOME_COLOUR.get(o, _GREY), f"{n} {_OUTCOME_SHORT.get(o, o)}",
-                 use_colour=use_colour) for o, n in res.items()))
+                 use_colour=use_colour) for o, n in res.items())
     return tag, parts
 
 
@@ -589,10 +635,19 @@ def _is_quiet(tally: _Tally, mech: str) -> bool:
 
 
 def _quiet_lines(tally: _Tally, mechs: _t.Sequence[str], width: int, *, use_colour: bool) -> list[str]:
-    """The quiet mechanisms on one row — `invt 99 · mlnt 99 · chlg 99 · runs, nothing flagged`."""
-    cells = [_col(_colour_for_label(m), m, use_colour=use_colour) + f" {tally.runs[m]}" for m in mechs]
-    return _pack("  ", [*cells, _col(_DIM, "runs, nothing flagged", use_colour=use_colour)], width,
-                 use_colour=use_colour)
+    """The quiet mechanisms on one row. Recital runs the mechanical checks together, so their
+    counts usually match and the row says it once — `invt · mlnt · chlg · 99 runs, nothing
+    flagged`; counts that differ (a window reaching back before a check existed) go per label."""
+    counts = {tally.runs[m] for m in mechs}
+    tags = [_col(_colour_for_label(m), m, use_colour=use_colour) for m in mechs]
+    if len(counts) == 1:
+        n = counts.pop()
+        cells = tags
+        tail = f"{n} run{'' if n == 1 else 's'}, nothing flagged"
+    else:
+        cells = [t + f" {tally.runs[m]}" for t, m in zip(tags, mechs)]
+        tail = "runs, nothing flagged"
+    return _pack("  ", [*cells, _col(_DIM, tail, use_colour=use_colour)], width, use_colour=use_colour)
 
 
 def advisory_slugs(events: _t.Iterable[dict]) -> set[str]:
@@ -788,9 +843,9 @@ def _agent_detail(row: AgentRow, width: int, *, use_colour: bool) -> list[str]:
         return [*lines, _col(_DIM, pad + "no recital findings", use_colour=use_colour)]
     words = {**_OUTCOME_SHORT, "unresolved": "open"}
     counts = {o: sum(out == o for _, out, _ in row.findings) for o in _DETAIL_OUTCOMES}
-    tally = " · ".join(_col(_OUTCOME_COLOUR.get(o, _GREY) if n else _DIM, f"{n} {words[o]}",
-                            use_colour=use_colour) for o, n in counts.items())
-    lines.append(_clip(pad + tally, width))
+    lines.extend(_pack(pad, [_col(_OUTCOME_COLOUR.get(o, _GREY) if n else _DIM, f"{n} {words[o]}",
+                                  use_colour=use_colour) for o, n in counts.items()],
+                       width, use_colour=use_colour))
     gutter = pad + " " * 10      # under the outcome word
     for finding, outcome, res in row.findings:
         block = _render_finding_block(finding, width=width - len(gutter), use_colour=use_colour,
@@ -851,7 +906,7 @@ def agents_block(state: "DashboardState", width: int, *, use_colour: bool,
 def _hr(label: str, width: int, *, use_colour: bool) -> str:
     """`── label ─────────` divider — same look as task_console.jl's `── activity ──`."""
     dash_count = max(0, width - len(label) - 4)
-    return _col(_DIM, f"── {label} " + "─" * dash_count, use_colour=use_colour)
+    return _col(_DIM, _clip(f"── {label} " + "─" * dash_count, width), use_colour=use_colour)
 
 
 def _finding_head_line(event: dict, *, use_colour: bool, with_context: bool = True) -> str:
@@ -997,8 +1052,8 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
                                  use_colour=use_colour))
     if total_resolved:
         header_parts.append(_col(_GOOD, f"{total_resolved} resolved", use_colour=use_colour))
-    chrome.append(_col(_DIM, " · ", use_colour=use_colour).join(header_parts) or
-                  _col(_DIM, "no events yet", use_colour=use_colour))
+    chrome.extend(_pack("", header_parts, width, use_colour=use_colour) if header_parts else
+                  [_col(_DIM, "no events yet", use_colour=use_colour)])
     if judge_warning:
         chrome.append(_clip(_col(_YELLOW, judge_warning, use_colour=use_colour), width))
     if state.auto_run:
@@ -1330,10 +1385,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _terminal_size(default: tuple[int, int] = (_DEFAULT_WIDTH, 40)) -> tuple[int, int]:
-    """Return `(cols, rows)`, floor-clamped so a truly tiny report still renders the counters."""
+    """Return `(cols, rows)`. Never wider than the terminal — a frame drawn wider than a narrow
+    pane wraps every long row back to column 0; the floors only keep the arithmetic sane."""
     try:
         size = shutil.get_terminal_size(default)
-        return (max(60, size.columns), max(15, size.lines))
+        return (max(20, size.columns), max(15, size.lines))
     except (ValueError, OSError):
         return default
 
