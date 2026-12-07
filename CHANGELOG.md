@@ -21,7 +21,7 @@ These change results when old work is re-run:
 
 ### Fixed
 
-- **Plot CSV with the replicate as the unit** writes `replicate` and `n_images` columns plus the replicate's image names and attributes; the first column held a `date × mouse | group` key under a `uID` header.
+- **Plot CSV per replicate** now has `replicate`, `n_images` and image attribute columns, not a replicate key under `uID`.
 
 ## [0.2.14] — 2026-12-04
 
