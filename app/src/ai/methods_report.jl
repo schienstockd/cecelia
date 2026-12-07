@@ -114,7 +114,8 @@ function _mr_missing_pops(fn::AbstractString, entries, defined::Set{String})::Ve
     # every done run, every group entry: one image clustered on a removed pop is enough to check
     for e in entries
         run_entry_status(e) == "done" || continue
-        flat = _hp_flat(run_log_row(e).params, _history_param_defaults(String(fn)), _history_leaves(String(fn)))
+        row = run_log_row(e)
+        flat = _hp_flat(row.params, _history_param_defaults(String(fn)), _history_leaves(String(fn)); row.group_keys)
         vals = merge(defaults, Dict{String,Any}(k => v[1] for (k, v) in flat))
         vn = [v[1] for (k, v) in flat if (s = _mr_slot(k); s[1] == "valueName" && isempty(s[2]))]
         own = string(something(isempty(vn) ? nothing : first(vn), VERSIONED_DEFAULT_VAL))

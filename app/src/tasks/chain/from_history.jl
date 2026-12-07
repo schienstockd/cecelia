@@ -251,8 +251,8 @@ end
 # ── collection ──
 
 function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bool = false)
-    rows = NamedTuple{(:fn, :params, :at, :uid, :legacy, :taskId),
-                      Tuple{String,Dict{String,Any},String,String,Bool,String}}[]
+    rows = NamedTuple{(:fn, :params, :at, :uid, :legacy, :taskId, :group_keys),
+                      Tuple{String,Dict{String,Any},String,String,Bool,String,Dict{String,Vector{String}}}}[]
     want = Set(exemplars)
     # chain run records: a run's frozen template + per-image status, from before the run log existed.
     # Pushed BEFORE the run-log rows: a run's record is stamped when it starts, often in the same second
@@ -271,7 +271,9 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
             # with the overrides the run recorded — what the step ran with, not just the template's values
             params = _apply_overrides(Dict{String,Any}(node.params), node.id,
                                       something(run.overrides, Dict{String,Any}()))
-            push!(rows, (; fn = node.fn, params, at, uid, legacy = false, taskId = ""))   # a chain record holds no task id
+            # a chain record holds no task id; its node params keep their stored keys (no renumbering yet)
+            push!(rows, (; fn = node.fn, params, at, uid, legacy = false, taskId = "",
+                           group_keys = Dict{String,Vector{String}}()))
         end
     end
     for uid in exemplars
@@ -280,7 +282,7 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
         for e in (archive ? read_run_log_history(img) : read_run_log(img))
             r = run_log_row(e)
             r.status == "done" || continue
-            push!(rows, (; r.fn, r.params, r.at, uid, r.legacy, r.taskId))
+            push!(rows, (; r.fn, r.params, r.at, uid, r.legacy, r.taskId, r.group_keys))
         end
     end
     rows

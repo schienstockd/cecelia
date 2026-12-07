@@ -113,3 +113,87 @@ end
         @test Cecelia._history_without_um_defaults("segment.coastal", p, 0.1) == p
     end
 end
+
+# A coastal run whose passes ran out of order (`modelsOrder = ["1","0"]`): the server filled each pass
+# by its stored key — "1" from the second-pass seed (spec `entryDefaults[1]`: seedSize 2.65,
+# minComponentSize 1.1) — and the log holds them renumbered into run order, with the stored keys in
+# `groupKeys`. The user set nothing, so the Methods table reports no group param as changed; one they
+# did set still is.
+@testset "History params table — a reordered group pass is read against its stored key's start" begin
+    proj, imgs = _um_history_project("sim" => 0.041)
+    img = imgs["sim"]
+    function log_coastal!(order, extra0 = Dict{String,Any}(), extra1 = Dict{String,Any}())
+        p = Cecelia.resolve_run_params(Cecelia.CoastalSegment(), Dict{String,Any}("valueName" => "default",
+            "modelsOrder" => order, "models" => Dict{String,Any}(
+                "0" => merge(Dict{String,Any}("model" => "a"), extra0),
+                "1" => merge(Dict{String,Any}("model" => "a"), extra1))), img)
+        rm(Cecelia.run_log_path(img._dir); force = true)
+        Cecelia.append_run_log!(img, "segment.coastal", "default", "done", p; at = "2026-11-01T10:00:00")
+        only(r for r in history_params_table(proj, [img.uid]) if r["task"] == "segment.coastal")["changedFromDefault"]
+    end
+    for order in (["1", "0"], ["1"], ["0", "1"])
+        @test !occursin(r"models\[\d\]\.(seedSize|minComponentSize|affinityThreshold)", log_coastal!(order))
+    end
+    # the second pass with a seedSize the user set, run first: reported under its run position
+    @test occursin("models[0].seedSize=7", log_coastal!(["1", "0"], Dict{String,Any}(), Dict{String,Any}("seedSize" => 7.0)))
+    # a first pass tuned like the second pass's seed, run second: still read as the first pass
+    changed = log_coastal!(["1", "0"], Dict{String,Any}("affinityThreshold" => 0.8))
+    @test occursin("models[1].affinityThreshold=0.8", changed)
+    @test !occursin(r"models\[\d\]\.(seedSize|minComponentSize)", changed)
+    # the log keeps which stored key each logged entry is; an unmoved group logs no note
+    e = only(Cecelia.read_run_log(img))
+    @test Cecelia.run_log_row(e).group_keys == Dict("models" => ["1", "0"])
+    @test !haskey(e["params"], Cecelia.GROUP_KEYS_PARAM)
+    log_coastal!(["0", "1"])
+    @test !haskey(only(Cecelia.read_run_log(img)), "groupKeys")
+    # a run logged before the note existed is read by position, as it always was
+    log_coastal!(["1", "0"])
+    e = Dict{String,Any}(string(k) => v for (k, v) in only(Cecelia.read_run_log(img)))
+    delete!(e, "groupKeys")
+    write(Cecelia.run_log_path(img._dir), JSON3.write([e]))
+    @test isempty(Cecelia.run_log_row(e).group_keys)
+    rm(proj.root; recursive = true)
+end
+
+# The note is made where the order is resolved, and survives resolving the result again (a chain's
+# recorded node params, the reuse check and the preflight all resolve params that were resolved once).
+@testset "group order — the stored keys of a moved group are noted, and kept on a second resolve" begin
+    task = Cecelia._fun_name_map()["segment.coastal"]
+    three = Dict{String,Any}("models" => Dict{String,Any}(
+        "0" => Dict{String,Any}("model" => "a"), "1" => Dict{String,Any}("model" => "b"),
+        "2" => Dict{String,Any}("model" => "c")))
+    got = Cecelia._apply_group_order(task, merge(copy(three), Dict{String,Any}("modelsOrder" => ["2", "0"])))
+    @test got[Cecelia.GROUP_KEYS_PARAM] == Dict("models" => ["2", "0"])
+    @test Cecelia._apply_group_order(task, copy(got))[Cecelia.GROUP_KEYS_PARAM] == Dict("models" => ["2", "0"])
+    # in order, or a prefix of it: keys unchanged, no note — and a new order replaces an old note
+    @test !haskey(Cecelia._apply_group_order(task, merge(copy(three), Dict{String,Any}("modelsOrder" => ["0", "1"]))),
+                  Cecelia.GROUP_KEYS_PARAM)
+    @test !haskey(Cecelia._apply_group_order(task, merge(copy(got), Dict{String,Any}("modelsOrder" => ["0", "1"]))),
+                  Cecelia.GROUP_KEYS_PARAM)
+    @test !haskey(Cecelia._apply_group_order(task, copy(three)), Cecelia.GROUP_KEYS_PARAM)
+    # what the run logs: the note as its own field, never among the params
+    p = Cecelia.resolve_params_unscoped(task, merge(copy(three), Dict{String,Any}("modelsOrder" => ["1", "0"])))
+    @test p[Cecelia.GROUP_KEYS_PARAM] == Dict("models" => ["1", "0"])
+    @test !haskey(Cecelia._run_log_params(p), Cecelia.GROUP_KEYS_PARAM)
+end
+
+# A chain run's recorded `node_params` (`resolve_params_unscoped`, no image yet) keep the note inline;
+# the chain-run Methods row reads each pass against its stored key's start too, through JSON as run.json
+# stores it. Untouched passes run out of order read as defaults; a pass the user tuned still shows.
+@testset "chain-run Methods row — a reordered pass is read against its stored key's start" begin
+    task = Cecelia.CoastalSegment()
+    row(models) = begin
+        np = Cecelia.resolve_params_unscoped(task, Dict{String,Any}("valueName" => "default",
+            "modelsOrder" => ["1", "0"], "models" => models); um_scale = nothing)
+        np = JSON3.read(JSON3.write(np), Dict{String,Any})
+        Cecelia._mr_node_params((; node_params = Dict("x" => np)), (; id = "x", fn = "segment.coastal"))
+    end
+    seeds = r"models\[\d\]\.(affinityThreshold|mergeAffinityThreshold|seedBlurSigma)"
+    @test !occursin(seeds, row(Dict{String,Any}("0" => Dict{String,Any}("model" => "a"),
+                                                "1" => Dict{String,Any}("model" => "a"))))
+    tuned = row(Dict{String,Any}("0" => Dict{String,Any}("model" => "a"),
+                                 "1" => Dict{String,Any}("model" => "a", "affinityThreshold" => 0.5)))
+    @test occursin("models[0].affinityThreshold=0.5", tuned)
+    @test !occursin(r"models\[1\]\.(affinityThreshold|mergeAffinityThreshold|seedBlurSigma)", tuned)
+    @test !occursin("models[0].mergeAffinityThreshold", tuned) && !occursin("_groupKeys", tuned)
+end

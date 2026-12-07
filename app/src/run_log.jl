@@ -197,15 +197,20 @@ _append_run_log_archive!(ccid_dir::AbstractString, overflow::AbstractVector) =
 
 # One run-log entry as plain values: `params` with the entry's `valueName` put back in (the log keeps
 # it beside the params), `legacy` = logged before the run log recorded params, `status` per
-# `run_entry_status` (a legacy entry reads "done"). Other missing fields read "".
+# `run_entry_status` (a legacy entry reads "done"), `group_keys` the entry's `groupKeys` (group →
+# stored entry keys in run order; empty when no group moved). Other missing fields read "".
 function run_log_row(e)
     raw = _rl_get(e, "params", nothing)
     p = raw isa AbstractDict ? Dict{String,Any}(string(k) => v for (k, v) in raw) : Dict{String,Any}()
     legacy = isempty(p)
     vn = _rl_str(e, "valueName")
     isempty(vn) || (p["valueName"] = vn)
+    gk = _rl_get(e, "groupKeys", nothing)
+    group_keys = gk isa AbstractDict ?
+        Dict{String,Vector{String}}(string(k) => string.(collect(v)) for (k, v) in gk if v isa AbstractVector) :
+        Dict{String,Vector{String}}()
     (; fn = _rl_str(e, "fun"), params = p, at = _rl_str(e, "at"), status = run_entry_status(e), legacy,
-       taskId = _rl_str(e, "taskId"))
+       taskId = _rl_str(e, "taskId"), group_keys)
 end
 
 # Sanitise task params for the run-log trail: drop internal keys (any leading-underscore key, e.g. the
@@ -220,6 +225,16 @@ function _run_log_params(params)::Dict{String,Any}
         out[ks] = v
     end
     out
+end
+
+# The entry's `groupKeys`: the stored key of each entry of a repeatable group the run renumbered
+# (`_apply_group_order`'s `_groupKeys` note, which `_run_log_params` leaves out with every `_` key).
+# Absent when no group moved, so an entry is the same as before the note existed.
+function _run_log_group_keys!(e::AbstractDict, params)
+    gk = params isa AbstractDict ? get(params, GROUP_KEYS_PARAM, nothing) : nothing
+    gk isa AbstractDict && !isempty(gk) &&
+        (e["groupKeys"] = Dict{String,Any}(string(k) => collect(Any, v) for (k, v) in gk))
+    e
 end
 
 _run_log_now() = Dates.format(Dates.now(), "yyyy-mm-ddTHH:MM:SS")
@@ -372,6 +387,7 @@ function open_run_log!(img::CciaImage, fun_name::AbstractString, value_name::Abs
             "fun" => string(fun_name), "valueName" => string(value_name),
             "status" => RUN_LOG_RUNNING, "params" => _run_log_params(params),
             "at" => String(at), "taskId" => string(task_id), "pool" => String(pool))
+        _run_log_group_keys!(e, params)
         isempty(inputs) || (e["inputs"] = collect(Any, inputs))
         replaces isa AbstractDict && (e["replaces"] = replaces)
         isempty(gates) || (e["gates"] = collect(Any, gates))
@@ -410,6 +426,7 @@ function close_run_log!(img::CciaImage, task_id::AbstractString, status::Abstrac
                 "status" => string(status), "params" => _run_log_params(params),
                 "at" => String(at), "taskId" => string(task_id), "pool" => String(pool))
             _run_log_stamp!(e, by, caller; source)
+            _run_log_group_keys!(e, params)
             isempty(env) || (e["env"] = Dict{String,Any}(String(k) => v for (k, v) in env))
             isempty(usage) || (e["usage"] = Dict{String,Any}(String(k) => v for (k, v) in usage))
             unchanged && (e["unchanged"] = true)
@@ -445,6 +462,7 @@ function skip_run_log!(img::CciaImage, fun_name::AbstractString, reason::Abstrac
             "status" => RUN_LOG_SKIPPED, "reason" => string(reason),
             "params" => _run_log_params(params), "at" => String(at), "taskId" => string(task_id),
             "format" => RUN_LOG_FORMAT)
+        _run_log_group_keys!(e, params)
         isempty(by) || (e["by"] = String(by))
         push!(entries, e)
         entries
@@ -519,10 +537,10 @@ function append_run_log!(img::CciaImage, fun_name::AbstractString, value_name::A
                          status::AbstractString = "done", params = nothing;
                          at::AbstractString = _run_log_now())
     _update_run_log!(img) do entries
-        push!(entries, Dict{String,Any}(
+        push!(entries, _run_log_group_keys!(Dict{String,Any}(
             "fun" => string(fun_name), "valueName" => string(value_name), "status" => string(status),
             "params" => _run_log_params(params),
-            "at" => String(at), "taskId" => "", "format" => RUN_LOG_FORMAT))
+            "at" => String(at), "taskId" => "", "format" => RUN_LOG_FORMAT), params))
         entries
     end
 end

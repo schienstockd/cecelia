@@ -79,6 +79,9 @@ function _repeatable_group_keys(task::CciaTask)::Set{String}
     ks
 end
 
+# `_apply_group_order`'s note of each moved group's stored entry keys, in run order.
+const GROUP_KEYS_PARAM = "_groupKeys"
+
 """
     _apply_group_order(task, params) -> Dict
 
@@ -88,6 +91,13 @@ No value, or a non-list, means every entry in ascending key order — a task sav
 existed, a chain node and a REPL call all carry nothing, and each must keep running everything. An
 empty list means run NOTHING, which is what makes the off switch real. Unknown keys are ignored
 rather than raising: a saved param set outlives the group it was saved against.
+
+A renumbering that moves an entry is noted under `_groupKeys` (`GROUP_KEYS_PARAM`, `group => stored
+keys in run order`): the entry's fill (`_apply_group_entry_defaults`) went by its stored key, and the
+run log keeps the note (`groupKeys`) so a reader compares a logged entry with the start it was filled
+from (`_hp_flat`). A leading underscore, so no handler reads it and the logged params leave it out. A
+group ordered here gets a fresh note (none when it kept its keys); params resolved once already carry
+no `<groupKey>Order`, so resolving them again keeps their note.
 """
 function _apply_group_order(task::CciaTask, params::Dict{String,Any})::Dict{String,Any}
     gkeys = _repeatable_group_keys(task)
@@ -110,6 +120,11 @@ function _apply_group_order(task::CciaTask, params::Dict{String,Any})::Dict{Stri
         end
         # Renumbered into run order, so a consumer's plain ascending walk IS the order.
         out[k] = Dict{String,Any}(string(i - 1) => entries[chosen[i]] for i in eachindex(chosen))
+        note = get(out, GROUP_KEYS_PARAM, nothing)
+        note = note isa AbstractDict ? Dict{String,Any}(string(kk) => vv for (kk, vv) in note if string(kk) != k) :
+               Dict{String,Any}()
+        chosen == [string(i - 1) for i in eachindex(chosen)] || (note[k] = chosen)
+        isempty(note) ? delete!(out, GROUP_KEYS_PARAM) : (out[GROUP_KEYS_PARAM] = note)
     end
     out
 end
