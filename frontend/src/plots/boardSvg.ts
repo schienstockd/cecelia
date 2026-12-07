@@ -1,5 +1,5 @@
-import { svgDoc, svgText, svgImage, nestSvg } from './export'
-import { layoutPages, type PdfPage } from './pdf'
+import { svgDoc, svgText, svgImage, svgRect, nestSvg } from './export'
+import { layoutPages, letterBox, LETTER_SIZE, type PdfPage } from './pdf'
 import { PAPER, PAPER_INK } from './fixedColours'
 
 // Board → VECTOR SVG (docs/ANALYSIS.md). One SVG document per board tab, laid out on the SAME A4 page
@@ -22,6 +22,12 @@ export function buildBoardSvgs(pages: PdfPage[], metadata?: (i: number) => strin
       // vector when we have it; else the raster fallback, aspect-fit like the PDF image placement
       if (slot.svg) body += nestSvg(slot.svg, ls.x, ls.imgTop, ls.w, ls.imgH)
       else if (slot.png) body += svgImage(slot.png, ls.x, ls.imgTop, ls.w, ls.imgH, 'meet')
+      // panel letter last, over the plot — the same box as the PDF (`letterBox`)
+      if (slot.letter) {
+        const b = letterBox(ls, slot.letter)
+        body += svgRect(b.x, b.yTop, b.w, b.h, { fill: PAPER })
+        body += svgText(b.tx, b.ty, slot.letter, { fill: PAPER_INK, size: LETTER_SIZE, weight: 700 })
+      }
     }
     return { title: lp.title, svg: svgDoc({ width: lp.pageW, height: lp.pageH, background: PAPER, body, metadata: metadata?.(i) }) }
   })

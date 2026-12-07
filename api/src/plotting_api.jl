@@ -335,6 +335,9 @@ function api_plot_data(body_bytes::Vector{UInt8})
     stats_test_str in ("auto","ttest","mannwhitney","anova","kruskal") ||
         return _gerr(400, "stats.test must be one of auto|ttest|mannwhitney|anova|kruskal")
     stats_test      = Symbol(stats_test_str)
+    # `paired`: test within each unit (image / replicate) across the compared series — the same test
+    # names map to their paired forms (stats.jl `_paired_test`); applied only where the units pair
+    stats_paired    = stats_v isa AbstractDict && Bool(get(stats_v, "paired", false))
 
     gran in (:cell, :track) || return _gerr(400, "granularity must be cell or track")
     scope in (:per_image, :summarised) || return _gerr(400, "scope must be per_image or summarised")
@@ -384,7 +387,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                           compare = string(something(get(body, "compare", "pops"), "pops")),
                                           at = string(something(get(body, "at", ""), "")),
                                           attr_map = attr_map, attr_order = group_order,
-                                          stats_enabled = stats_enabled, stats_test = stats_test, raw = raw)
+                                          stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired, raw = raw)
             stats_enabled && _record_stats_event(proj, result)
             return 200, JSON3.write(_json_safe(result))
         catch e
@@ -438,7 +441,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                   matrix_mode = matrix_mode, measures = measures, category = category,
                                   separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                                   attr_map = attr_map, attr_order = group_order, cluster_suffix = cluster_suffix,
-                                  stats_enabled = stats_enabled, stats_test = stats_test) :
+                                  stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired) :
                 plot_summary_data(first.(pairs), last.(pairs), pop_type, targets, chart;
                                   scope = scope, granularity = gran, measure = measure,
                                   nbins = nbins, normalize = normalize, group_by = group_by,
@@ -449,7 +452,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                                   # `suffix` names WHICH RUN — a clustering run for a cluster plot, a
                                   # neighbourStats run for the interaction matrix. Same field, same meaning.
                                   stats_suffix = something(cluster_suffix, ""),
-                                  stats_enabled = stats_enabled, stats_test = stats_test)
+                                  stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired)
             stats_enabled && _record_stats_event(proj, result)
             return 200, JSON3.write(_json_safe(result))
         end
@@ -467,14 +470,14 @@ function api_plot_data(body_bytes::Vector{UInt8})
                               matrix_mode = matrix_mode, measures = measures, category = category,
                               separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                               cluster_suffix = cluster_suffix,
-                              stats_enabled = stats_enabled, stats_test = stats_test) :
+                              stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired) :
             plot_summary_data(img, pop_type, targets, chart;
                               granularity = gran, measure = measure, nbins = nbins,
                               normalize = normalize, group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = (stat_unit == :replicate ? :image : stat_unit), image_agg = image_agg, composition = composition,
                               matrix_mode = matrix_mode, measures = measures, category = category,
                               separator = separator, zscore = zscore, matrix_normalize = matrix_normalize, tissue_edge = tissue_edge,
                               stats_suffix = something(cluster_suffix, ""),
-                              stats_enabled = stats_enabled, stats_test = stats_test)
+                              stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired)
         stats_enabled && _record_stats_event(proj, result)
         return 200, JSON3.write(_json_safe(result))
     catch e

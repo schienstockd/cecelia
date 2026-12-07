@@ -483,6 +483,7 @@ include("figures.jl")         # paper figures from a spec (FIGURES_PLAN); the re
 include("analysis_runs.jl")   # per-run delete registry (IMAGE_DELETE_PLAN Decision 14); after the task files it names
 include("tasks/task_registry.jl")
 include("tasks/custom_modules.jl")
+include("tasks/kept_analysis.jl")   # run_kept_analysis: the run behind a promoted scratch analysis (mcp promote.py)
 include("tasks/plugins.jl")
 # User drop-in sidebar profiles — the other <config_dir> data surface beside modules/. Read + written
 # here; the ROUTE TABLE it filters lives in the frontend, so this validates shape only.

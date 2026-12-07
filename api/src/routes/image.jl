@@ -266,6 +266,7 @@ function api_import_register_legacy(body_bytes::Vector{UInt8})
     200, JSON3.write((; images=registered))
 end
 
+# GET /api/images/meta?projectUid&imageUid[&taskDir=1] → {image: _image_payload + dataSource [+ taskDir]}
 function api_images_meta(req::HTTP.Request)
     uri   = HTTP.URI(req.target)
     query = HTTP.queryparams(uri)
@@ -283,7 +284,12 @@ function api_images_meta(req::HTTP.Request)
     obj isa CciaImage || return 404, JSON3.write((; error="Not an image: $image_uid"))
     # where the data came from: the image's own source, else its set's (data_source.jl)
     src = data_source_reply(load_project(project_uid), obj)
-    200, JSON3.write((; image=merge(_image_payload(obj), (; dataSource = src))))
+    payload = merge(_image_payload(obj), (; dataSource = src))
+    # `taskDir=1` (opt-in): the image's metadata dir `{proj}/1/{uid}`, where its labelProps/ and labels/
+    # live — for the Python project view (`cecelia_client.ProjectView`), which reads the cell tables
+    # through the readers by path. Off by default: the GUI and the observer's get_image_info never ask.
+    get(query, "taskDir", "") == "1" && (payload = merge(payload, (; taskDir = obj._dir)))
+    200, JSON3.write((; image=payload))
 end
 
 # GET /api/images?projectUid → a read-only listing of the project's sets + images (uid, name,

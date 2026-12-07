@@ -22,6 +22,9 @@
                          The bar's height is published to the body as `--cc-sticky-above`, so a pinned
                          table header inside (SelectionTable `stickyHeader`) stops BELOW the bar, not under it.
   Slot `after-label`: a status mark after the heading (e.g. a warning icon), visible while closed.
+  Slot `actions`: buttons at the bar's right end (e.g. copy), beside the toggle rather than inside it,
+  so a click on one does not also fold the section. Shown while the section is open; on a closed one,
+  only while the bar is hovered or holds focus — a column of copy icons down a folded list is clutter.
     open        bool|null CONTROLLED mode, outside an accordion: pass it (with @update:open, or v-model:open)
                          and the parent owns open/closed. Omit it — it is `null` — and the section manages
                          itself. For one-open-at-a-time use `accordion`, not this.
@@ -109,12 +112,15 @@ const stickyVar = computed(() =>
 
 <template>
   <div :class="['collapsible-section', { 'cs-fill': fill && open, 'cs-fill-content': fill === 'content' && open, 'cs-sticky': sticky }]">
-    <button ref="toggleEl" class="cs-toggle cc-section-toggle" @click="open = !open"
-      v-tooltip.right="tip || (open ? `Collapse ${label}` : `Expand ${label}`)">
-      <i :class="['pi', open ? 'pi-chevron-up' : 'pi-chevron-down']" />
-      <span class="cs-label cc-eyebrow">{{ label }}</span>
-      <slot name="after-label" />
-    </button>
+    <div ref="toggleEl" class="cs-bar">
+      <button class="cs-toggle cc-section-toggle" @click="open = !open"
+        v-tooltip.right="tip || (open ? `Collapse ${label}` : `Expand ${label}`)">
+        <i :class="['pi', open ? 'pi-chevron-up' : 'pi-chevron-down']" />
+        <span class="cs-label cc-eyebrow">{{ label }}</span>
+        <slot name="after-label" />
+      </button>
+      <div v-if="$slots.actions" :class="['cs-actions cc-row cc-row-tight', { 'cs-actions-open': open }]"><slot name="actions" /></div>
+    </div>
     <!-- with a real max-height the body scrolls itself; with max-height:none it must NOT be a scroll
          container (overflow-y:auto would still make it the sticky scrollport, so a `position:sticky`
          descendant — e.g. the board's pop-manager rail — sticks to a box that never scrolls and never
@@ -136,14 +142,18 @@ const stickyVar = computed(() =>
 
 /* the row itself is .cc-section-toggle; what's left here is this component's own chrome — the
    panel-rail bar (a surface + generous padding) that the bare inline adopters deliberately omit */
+.cs-bar { display: flex; align-items: center; background: var(--cc-surface-1); }
 .cs-toggle {
+  flex: 1; min-width: 0;
   padding: var(--cc-section-pad);
   background: var(--cc-surface-1);
   font-size: var(--cc-fs-xs);
 }
 .cs-toggle:hover { background: var(--cc-surface-2); }
+.cs-actions { padding-right: var(--cc-space-xs); opacity: 0; transition: opacity 0.12s; }
+.cs-actions-open, .cs-bar:hover > .cs-actions, .cs-actions:focus-within { opacity: 1; }
 /* `sticky`: above the body's own pinned cells (SelectionTable's frozen columns / header go up to z 4) */
-.cs-sticky > .cs-toggle { position: sticky; top: calc(-1 * var(--cc-scroll-pad-top)); z-index: 5; }
+.cs-sticky > .cs-bar { position: sticky; top: calc(-1 * var(--cc-scroll-pad-top)); z-index: 5; }
 
 /* the heading IS the eyebrow scenario — colour/weight/tracking/case/size all come from .cc-eyebrow,
    which this component previously hand-rolled (and at a size the scale had no step for) */

@@ -31,6 +31,9 @@ interface LayoutEntry {
   // proportions (WYSIWYG with the PDF); 'free' lets it fill the page width (the old behaviour).
   // Undefined (older persisted boards) is read as 'a4-portrait' so the fix applies retroactively.
   sheet?: 'free' | 'a4-portrait' | 'a4-landscape'
+  // Panel letters (A, B, C… on each filled slot, on screen and in the PDF / SVG export — the same letters
+  // the Legends use). Undefined (older boards) reads as ON.
+  panelLetters?: boolean
   contents: (SlotContent | null)[]     // aligned 1:1 with slotAreas
   activeIndex: number
   shared: Record<string, unknown>      // canvas-level view-state for useSummaryData (compare/scope/sel/vis)

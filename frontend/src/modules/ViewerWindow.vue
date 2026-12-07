@@ -96,7 +96,7 @@ import {
   playHealthSummary, trimSamples, type PlayHealthSample,
 } from '../utils/playHealth'
 import { distinctChannelHexes } from '../utils/viewerColormap'
-import { captureViewState, applyViewState, loadViewerProps, saveViewerProps } from '../utils/viewerProps'
+import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, isToggleChannelHex } from '../utils/viewerProps'
 import {
   screenToImagePx, cameraViewL0, l0RectToScreen, l0BoxToScreen, l0BoxCorners, BOX_EDGES, screenToL0, type L0Rect,
 } from '../utils/viewerPick'
@@ -649,11 +649,16 @@ const initialLUTs = ref<number[][][]>([])
  * Assign each channel its `distinctChannelHexes` hue (utils/viewerColormap.ts — the house `distinctColors`
  *  golden-angle helper, as hex; the movie picker reads the same list). Same idiom as `randomcoloR::distinctColorPalette`
  *  in the old R viewer. Toggle off restores the server-shipped colours.
+ *
+ * A preference (`settings.viewerDistinctColours`, default ON), so a fresh image opens in distinct hues —
+ *  `loadVersion` applies it before the first frame. Saved view state still wins for a colour the user
+ *  PICKED; see `isToggleChannelHex` (utils/viewerProps.ts).
  */
-const distinctChannelColours = ref(false)
-watch(distinctChannelColours, on => {
-  const m = meta.value
-  if (!m) return
+const distinctChannelColours = computed({
+  get: () => settings.viewerDistinctColours,
+  set: (on: boolean) => { settings.viewerDistinctColours = on },
+})
+function applyChannelColours(m: ViewerMeta, on: boolean) {
   if (on) {
     const nch = Math.min(m.nC, MAX_CHANNELS)
     distinctChannelHexes(nch).forEach((hex, c) => { m.channels[c].lut = lutFromHex(hex) })
@@ -663,6 +668,11 @@ watch(distinctChannelColours, on => {
       if (init) ch.lut = init.map(stop => [...stop])
     })
   }
+}
+watch(distinctChannelColours, on => {
+  const m = meta.value
+  if (!m) return
+  applyChannelColours(m, on)
   pushChannels()
 })
 const timing = ref<{ fetchMs: number; uploadMs: number; serverMs: number } | null>(null)
@@ -5456,6 +5466,8 @@ async function loadVersion(refit: boolean) {
   // Snapshot the server's contrast + LUTs so Reset Contrast has a target that survives every drag.
   initialContrast.value = m.channels.map(ch => ({ lo: ch.lo, hi: ch.hi }))
   initialLUTs.value = m.channels.map(ch => ch.lut.map(stop => [...stop]))
+  // Distinct colours is a preference (default on): apply it before the first frame is allocated.
+  if (distinctChannelColours.value) applyChannelColours(m, true)
   // Plane is the default in EVERY case. It's what plays, it's cheaper, and it's the view the pyramid
   // was wired for. 3D is opt-in via the View chip — the honest cost belongs behind a click.
   mode.value = 'plane'
@@ -5537,7 +5549,10 @@ async function loadVersion(refit: boolean) {
           if (patch.hi !== undefined) ch.hi = patch.hi
           if (patch.visible !== undefined) ch.visible = patch.visible
           if (patch.lens !== undefined) ch.lens = patch.lens
-          if (patch.hex) ch.lut = lutFromHex(patch.hex)
+          // A saved toggle colour follows the toggle (already applied above); a picked one wins —
+          // otherwise every image opened before the default flipped would keep its old colours.
+          if (patch.hex && !isToggleChannelHex(patch.hex, initialLUTs.value[c], distinctChannelHexes(c + 1)[c]))
+            ch.lut = lutFromHex(patch.hex)
         },
         applyCamera: c => { cam.value = { ...c } },
         applyMode:   () => { /* handled pre-alloc */ },

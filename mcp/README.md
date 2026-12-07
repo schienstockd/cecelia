@@ -86,7 +86,7 @@ its kind becomes the tool's MCP `readOnlyHint` / `destructiveHint`.
 | `get_project_info(project_uid)` | `GET /api/images` | name, kind, image count, sets, per-status breakdown |
 | `list_images(project_uid)` | `GET /api/images` | every image: uid, name, status, set |
 | `find_object(query, limit=50)` | `GET /api/objects/find` | which PROJECT a uid (or a name fragment) lives in — image, set or project. The only tool that takes no `project_uid`; it is how a uid quoted in a note gets one, instead of `list_images` over every project |
-| `get_image_info(project_uid, image_uid)` | `GET /api/images/meta` | channels, dims, physical sizes, labels, QC, run log, note |
+| `get_image_info(project_uid, image_uid, fields=None)` | `GET /api/images/meta` | channels, dims, physical sizes, labels, QC, run log (note: `get_image_notes`); `fields` = only those top-level keys |
 | `get_image_notes(project_uid, image_uid)` | `GET /api/images/meta` | the user's note for the image |
 | `get_qc_metrics(project_uid, image_uid)` | `GET /api/images/meta` | per-image QC flags/metrics |
 | `get_task_log(project_uid, image_uid, fun, max_bytes=20000)` | `GET /api/images/tasklog` | raw log text for one task fn on one image — the newest `max_bytes`; a first line says when it was cut (`0` = whole log) |
@@ -96,10 +96,10 @@ its kind becomes the tool's MCP `readOnlyHint` / `destructiveHint`.
 | `get_cohort_qc(project_uid, set_uid, fun_name, value_name=None)` | `GET /api/qc/cohort` | per-set mean/SD + z-scored outliers over a task's banked metric; no `value_name` → `byValueName` map |
 | `get_analysis_lineage(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/lineage` | synthesized pipeline: per-image `steps` + seg/track/cluster/gating links, project chains/boards, roll-up |
 | `get_methods_report(project_uid, set_uid="", run_id="", image_uids=None)` | `GET /api/analysis/methods` | draft Methods section (Markdown + parameter table) for a set, image list or chain run; who started each step, by recorded model |
-| `get_populations(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/populations` | per-image population definitions: tree + gate geometry / filter rule (defs only; counts are the measure slice) |
+| `get_populations(project_uid, image_uid="", set_uid="", value_names=None, pop_type="", fields=None)` | `GET /api/analysis/populations` | per-image population definitions: tree + gate geometry / filter rule (defs only; counts are the measure slice). `value_names` / `pop_type` / `fields` (per-pop keys) cut a whole-set reply MCP-side (`_narrow_populations`) |
 | `get_measure_summary(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/measures` | per-population phenotype (intensities+morphology) + motility summaries (median/quantiles/mean/n); gated pops else base |
 | `get_behaviour_summary(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/behaviour` | per-image HMM state distribution (fraction per state) + transition counts |
-| `get_cluster_summary(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/clusters` | per clustering run: n clusters, sizes, largest fraction, feature list (cell=clustPops, track=clustTracks), and per run a `profiles` entry (per-cluster n + z-scored feature means — the heatmap's matrix) |
+| `get_cluster_summary(project_uid, image_uid="", set_uid="", run="")` | `GET /api/analysis/clusters` (`run` filtered MCP-side) | per clustering run: n clusters, sizes, largest fraction, feature list (cell=clustPops, track=clustTracks), and per run a `profiles` entry (per-cluster n + z-scored feature means — the heatmap's matrix) |
 | `get_region_clusters(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/spatial` | per-image spatial region-clustering runs (regions.{suffix}: n regions, sizes) — neighbourhood-composition niches |
 | `get_contact_stats(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/spatial` | per-image pairwise cell-type contact log-odds (association/avoidance per population pair, with permutation z/p) |
 | `get_spatial_patterns(project_uid, image_uid="", set_uid="")` | `GET /api/analysis/spatial` | per-image spatialPattern runs: per population the nearest-neighbour ratio vs random relabelling of the graph's cells (+ p), and a descriptive Clark–Evans R |
@@ -190,6 +190,25 @@ Note what makes that cheap for chains specifically: a `ChainRun` stores a **cont
 the template it ran, so past runs are unaffected by any later edit, rename or delete of a template.
 Chains need no snapshot/versioning of the kind notebooks have — see `docs/SCHEDULER.md` →
 *Template vs run record* and *Who may author a template, and who may run one*.
+
+### Exploring: `run_scratch` (cecelia-autonomous)
+
+The observer never runs code. The plugin's other server, `cecelia-autonomous`, offers `run_scratch` in GUI
+mode and no-GUI chat (never the eval runner): Python with state against the project open in Cecelia,
+each call approved by the user. The kernel (`python/cecelia/scratch/kernel.py`) is a child of that MCP
+server (`cecelia_mcp/scratch.py`), so it is per Claude session and exits with it; it starts with `cc`
+(the project view, `cecelia_client.ProjectView`), `SCRATCH` (`<project>/scratch/<session>/`, which export
+skips), `pd`, `np` and the readers. The reply names files it wrote in scratch, its own writes elsewhere
+(an audit hook) and files anyone changed in the project during the call (an mtime walk that skips
+stores). Each call is logged to `<scratch>/_calls.jsonl`. Scratch is a working folder: a session's
+folder nothing wrote to for 30 days is deleted when a kernel next starts on the project (logged in
+`scratch/_swept.jsonl`). Scratch finds a number; a reported number
+comes from a registered step, a tool, a notebook or a module. Plan: `docs/todo/AGENT_SCRATCH_PLAN.md`.
+
+`promote_scratch` keeps what scratch found: the agent's self-contained code becomes a set-scope module
+`analysis.<name>` in the user's modules folder (`cecelia_mcp/promote.py`) and runs once on a set through
+`run_task`, under the same rules. Its tables land in `<project>/analyses/<name>/<run>/`, which an export
+carries, and the run records its code like any dropped-in module. See `docs/CUSTOM_MODULES.md` → *Kept analyses*.
 
 ## Running it
 

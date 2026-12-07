@@ -717,6 +717,33 @@ end
         rec = overlay_legend_content(img, "regions.r1", nothing, Dict("1" => "#abcdef")).colourBy["items"]
         one = only(filter(it -> it["value"] == "1", rec))
         @test one["colour"] == "#abcdef" && one["label"] == "niche"
+        # a second segmentation the capture did NOT draw, holding a level below them all (-1): the
+        # viewer's scale pools over its drawn pop layers only (`pooledColourScale`), so the route's
+        # swatch for "1" stays the second slot of 0, 1, 2 — not the third of -1, 0, 1, 2
+        h5c = joinpath(dirname(h5), "C.h5ad")
+        cp(h5, h5c)
+        label_props(h5c) |> add_obs(Cecelia.DataFrames.DataFrame("label" => labs,
+            "regions.r1" => fill(-1.0, length(labs)))) |> save!
+        img.label_props["C"] = "C.h5ad"; save!(img)
+        img, _ = _gating_image("testpr", "KDIeEm")   # MAINT-EXEMPT: re-loads the copied project the testset already uses; no data property read
+        @test "C" in _overlay_segmentations(img)
+        body = JSON3.write(Dict("projectUid" => "testpr", "imageUid" => "KDIeEm", "colourBy" => "regions.r1",   # MAINT-EXEMPT: the copied project above, by uid; no data property read
+            "overlayPops" => [Dict("valueName" => "B", "popType" => "region", "path" => "/niche")]))
+        st, out = api_viewer_overlay_legend(Vector{UInt8}(body))
+        @test st == 200
+        one = only(filter(it -> it["value"] == "1", JSON3.read(out).colourBy.items))
+        @test one.colour == POPULATION_PALETTE[2]
+        @test legend_drawn_segmentations(nothing) === nothing
+        # C's whole tracks / trackclust ribbons drawn beside B's points, in the body `captureViewLegend`
+        # sends ({valueName, popType, path, colour?}): a ribbon adds no levels to the viewer's scale either
+        body = JSON3.write(Dict("projectUid" => "testpr", "imageUid" => "KDIeEm", "colourBy" => "regions.r1",   # MAINT-EXEMPT: the copied project above, by uid; no data property read
+            "overlayPops" => [Dict("valueName" => "B", "popType" => "region", "path" => "/niche"),
+                              Dict("valueName" => "C", "popType" => "track", "path" => "/_tracked", "colour" => nothing),
+                              Dict("valueName" => "C", "popType" => "trackclust", "path" => "/tc1")]))
+        one = only(filter(it -> it["value"] == "1", JSON3.read(api_viewer_overlay_legend(Vector{UInt8}(body))[2]).colourBy.items))
+        @test one.colour == POPULATION_PALETTE[2]
+        @test legend_drawn_segmentations([Dict("valueName" => "C", "popType" => "trackclust", "path" => "/tc1")]) === nothing
+        @test legend_drawn_segmentations([Dict("valueName" => "")]) === nothing
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
     end

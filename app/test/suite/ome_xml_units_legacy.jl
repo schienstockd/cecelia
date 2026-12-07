@@ -139,12 +139,56 @@
             "PhysicalSizeZ" => 2.0, "PhysicalSizeUnit" => "micrometer", "PhysicalSizeZ_raw" => nothing))
         @test meta["PhysicalSizeZ"] == 2.0 && !haskey(meta, "PhysicalSizeZUnit")
         @test !haskey(meta, "PhysicalSizeZ_raw")                   # a null still deletes
-        @test meta["PhysicalSizeYUnit"] == "parsec" && sync["PhysicalSizeYUnit"] == "parsec"
-        @test !haskey(sync, "PhysicalSizeZUnit")
+        @test meta["PhysicalSizeYUnit"] == "parsec" && !haskey(sync, "PhysicalSizeYUnit")   # untouched: not synced
+        @test sync["PhysicalSizeZ"] == 2.0 && sync["PhysicalSizeZUnit"] == "micrometer"     # in the shared unit
         # an edit that carries its own Z unit keeps it
         Cecelia.apply_calibration_edit!(meta, Dict{String,Any}(
             "PhysicalSizeZ" => 500.0, "PhysicalSizeZUnit" => "nanometer"))
         @test meta["PhysicalSizeZUnit"] == "nanometer"
+    end
+
+    # The sync is built from the MERGED meta, never the partial edit: an axis the edit leaves out must
+    # not be relabelled with the edit's shared unit (store z = 2000 nm, ccid z = 2 µm → "2000 µm"), and
+    # an edited axis always reaches the store with the unit ccid reads it in.
+    @testset "metadata edit syncs each touched axis as number + unit from the merged meta" begin
+        zattr_scale(dir) = collect(JSON3.read(read(joinpath(dir, "0", ".zattrs"), String))[:multiscales][1][:datasets][1][:coordinateTransformations][1][:scale])
+        mktempdir() do d
+            series_store(d; axes = ["z", "y", "x"], scale = [2000.0, 0.5, 0.5],
+                         units = Dict("z" => "nanometer", "y" => "micrometer", "x" => "micrometer"))
+            meta = Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5, "PhysicalSizeZ" => 2.0,
+                                    "PhysicalSizeUnit" => "micrometer")
+            # the dialog's X-only edit, which always sends the shared unit
+            sync = Cecelia.apply_calibration_edit!(meta, Dict{String,Any}(
+                "PhysicalSizeX" => 0.6, "PhysicalSizeUnit" => "micrometer"))
+            Cecelia.sync_zarr_calibration!(joinpath(d, "0"), sync)
+            u = zattr_units(d); s = zattr_scale(d)
+            @test u["z"] == "micrometer" && s[1] == 2.0          # z's number and unit land together
+            @test u["x"] == "micrometer" && s[3] == 0.6
+        end
+        mktempdir() do d
+            # a Δt-only edit writes no spatial axis: the store keeps its own z unit
+            series_store(d; axes = ["z", "y", "x"], scale = [2000.0, 0.5, 0.5],
+                         units = Dict("z" => "nanometer", "y" => "micrometer", "x" => "micrometer"))
+            meta = Dict{String,Any}("PhysicalSizeZ" => 2000.0, "PhysicalSizeUnit" => "micrometer",
+                                    "TimeIncrement" => 1.0)
+            sync = Cecelia.apply_calibration_edit!(meta, Dict{String,Any}("TimeIncrement" => 5.0))
+            @test !any(startswith("PhysicalSize"), keys(sync)) && sync["TimeIncrement"] == 5.0
+            Cecelia.sync_zarr_calibration!(joinpath(d, "0"), sync)
+            @test zattr_units(d)["z"] == "nanometer" && zattr_scale(d)[1] == 2000.0
+        end
+        # a Z edit sent without `PhysicalSizeUnit`: ccid reads it in the image's shared unit, so the
+        # store is told that unit — not left on Z's old one
+        meta = Dict{String,Any}("PhysicalSizeZ" => 2000.0, "PhysicalSizeZUnit" => "angstrom",
+                                "PhysicalSizeUnit" => "nanometer")
+        sync = Cecelia.apply_calibration_edit!(meta, Dict{String,Any}("PhysicalSizeZ" => 300.0))
+        @test !haskey(meta, "PhysicalSizeZUnit") && sync["PhysicalSizeZUnit"] == "nanometer"
+        # … and with no unit anywhere it is µm to ccid (`length_unit_um(nothing)`), so µm to the store
+        meta = Dict{String,Any}("PhysicalSizeZ" => 2000.0, "PhysicalSizeZUnit" => "nanometer")
+        sync = Cecelia.apply_calibration_edit!(meta, Dict{String,Any}("PhysicalSizeZ" => 2.0))
+        @test sync["PhysicalSizeZ"] == 2.0 && sync["PhysicalSizeZUnit"] == "micrometer"
+        # a number stored as text (older ccid) still syncs as that axis's value
+        meta = Dict{String,Any}("PhysicalSizeY" => "0.5", "PhysicalSizeUnit" => "micrometer")
+        @test Cecelia.apply_calibration_edit!(meta, Dict{String,Any}("PhysicalSizeUnit" => "micrometer"))["PhysicalSizeY"] == 0.5
     end
 
     # The legacy root-level `METADATA.ome.xml` (no `OME/` dir): the same four candidates as Python's

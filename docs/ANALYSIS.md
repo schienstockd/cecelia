@@ -467,6 +467,12 @@ The vector contract each panel exposes: `exportSvg(): string | Promise<string>` 
 - **Per-slot title (figure caption)**: each filled slot has an editable title line (`.lc-slot-cap`,
   persisted in the slot's `state.title`), shown above the plot on-screen and drawn above the slot image
   in the PDF (`pdf.ts` reserves `SLOT_TITLE_H` only when a title is set). Empty by default.
+- **Panel letters**: A, B, C… on each filled slot, top-left, on screen and in the PDF / SVG (`pdf.ts`
+  `letterBox` — one box for both backends, bold on a white box so it reads over a dark image tile). One
+  numbering, `panelLetters(contents)` (`utils/panelLegend.ts`): filled slots in slot order, so the letter
+  on a panel is the one its legend starts with (*Legends* in the export menu). The **A B C** button in the
+  Layout row switches them per board (`panelLetters` on the layout entry; undefined = on). The on-screen
+  letter is hidden while capturing, so a DOM-snapshot slot doesn't carry a second one.
 - **Light theme**: every export is light; on screen a plot follows the app scheme. Each plot exposes
   `exportImage()` → a plot-only **light-theme** PNG (summary via `PlotChart.toImageURL`; interactive/cluster via a
   `forceLight`/`.cc-light` re-render). Chrome is excluded (the plot host is captured, not the slot).

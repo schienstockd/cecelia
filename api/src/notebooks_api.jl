@@ -459,7 +459,8 @@ end
 # Next snapshot number = one past the highest on disk (robust to manual snapshot edits).
 _next_snapshot_version(uid, file) = (vs = _snapshot_versions(uid, file); isempty(vs) ? 1 : maximum(vs) + 1)
 
-# GET /api/notebooks?projectUid=…  → { notebooks: [{ name, file, scope, description, version }] }
+# GET /api/notebooks?projectUid=…  → { notebooks: [{ name, file, scope, description, version }],
+#   keptAnalyses: [{ name, run, outDir, finished, images?, files?, at? }] }
 # scope: "project" (this project's notebooks/, registry-tracked) or "example" (shipped, read-only).
 function api_notebooks_list(req::HTTP.Request)
     query = HTTP.queryparams(HTTP.URI(req.target))
@@ -481,7 +482,10 @@ function api_notebooks_list(req::HTTP.Request)
     examples = [(; name = splitext(f)[1], file = f, scope = "example", path = joinpath(edir, f),
                  description = "", version = 0, createdBy = nothing, updatedBy = nothing)
                 for f in _files(edir)]
-    200, JSON3.write((; notebooks = vcat(proj, examples)))
+    # promote_scratch's kept analyses: set-scope modules whose runs live in <project>/analyses/
+    # (docs/CUSTOM_MODULES.md → *Kept analyses*), listed here so a later session finds them
+    200, JSON3.write((; notebooks = vcat(proj, examples),
+                      keptAnalyses = Cecelia.kept_analysis_runs(joinpath(projects_dir(), uid))))
 end
 
 # GET /api/notebooks/content?projectUid=&file=  → { file, scope, content }

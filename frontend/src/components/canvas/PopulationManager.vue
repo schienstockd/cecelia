@@ -307,6 +307,9 @@ function onRowClick(p: FlatPop, e: MouseEvent) {
 function onRowMouseDown(e: MouseEvent) { if (e.shiftKey && !props.readonly) e.preventDefault() }
 // the ids a pop OWNS — none for a `neq`/`gt` pop (clusterPopIds), never the ones it excludes
 const popClusterIds = (p: FlatPop): number[] => clusterPopIds(p.filter)
+// the ids a pop SELECTS among this run's clusters — what the cluster map paints for it (useClusterContext
+// shownPopsFor): a `neq 3` pop selects every other id. Display only (hover light, row count), never ownership.
+const popShownIds = (p: FlatPop): number[] => clusterPopIds(p.filter, props.clusterIds)
 // the pops the strip assigns ids to: those that claim their values. A `neq`/`gt` pop can't be armed or
 // rewritten by a tick — writing a ticked id list into it would keep its fun and invert the meaning.
 const assignablePops = computed<FlatPop[]>(() => visiblePops.value.filter(p => p.filter && claimsClusterIds(p.filter)))
@@ -362,7 +365,7 @@ const hoverPath = ref<string | null>(null)
 const hoverPop = computed(() => hoverPath.value ? visiblePops.value.find(p => p.path === hoverPath.value) : undefined)
 // strip focus: the hovered row, else the selected (armed) one — so filling a pop keeps its clusters lit
 const focusPop = computed(() => hoverPop.value ?? armedPop.value)
-const isFocusLit = (id: number) => !!focusPop.value && popClusterIds(focusPop.value).includes(id)
+const isFocusLit = (id: number) => !!focusPop.value && popShownIds(focusPop.value).includes(id)
 const isFocusDim = (id: number) => !!focusPop.value && !isFocusLit(id)
 function chipStyle(id: number) {
   const o = clusterOwner(id)
@@ -883,8 +886,8 @@ function addMenuPopsToKiwi() {
             <i class="pi pm-missing-col" :class="SEVERITY.warn.icon" :style="{ color: SEVERITY.warn.color }" /></button>
           <i v-else-if="runStale(p)" class="pi pm-missing-col" :class="SEVERITY.warn.icon"
              :style="{ color: SEVERITY.warn.color }" v-tooltip.left="'Clustering re-run since — check its clusters'" />
-          <span v-if="clusterMode && p.filter" class="pm-ncl cc-fs-2xs" v-tooltip.left="popClusterIds(p).join(', ') || 'No clusters yet'">
-            {{ popClusterIds(p).length }} cl</span>
+          <span v-if="clusterMode && p.filter" class="pm-ncl cc-fs-2xs" v-tooltip.left="popShownIds(p).join(', ') || 'No clusters yet'">
+            {{ popShownIds(p).length }} cl</span>
           <button v-if="refinedRuns[p.path]" class="pm-icon cc-btn cc-btn-bare cc-btn-icon"
                   v-tooltip.left="`Refined in ${refinedRuns[p.path].join(', ')}`"
                   @click.stop="emit('update:suffix', refinedRuns[p.path][0])">
