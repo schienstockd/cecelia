@@ -1,6 +1,6 @@
 # Agent scratch space: plan
 
-**Status:** planning (2026-12-06) · branch `docs/agent-scratch-plan` (worktree `agent-scratch`). No brief:
+**Status:** P0 and the thin P1 slice in review (2026-12-06: F1 #2785, F2 #2784, P1 #2786) · branch `docs/agent-scratch-plan` (worktree `agent-scratch`). No brief:
 from a conversation about what makes Cecelia comfortable for an agent; evidence below is a transcript count.
 
 ## Goal
@@ -30,7 +30,7 @@ claim is not that agents get better answers with Cecelia.
     a manual step. The installed code's hash must equal the `sha256` in the run's record, which shows
     the code that ran is the code that travelled. P2 decides whether import restores the module.
   - A fresh grader session works on that copy. It is a developer session with Bash, the repo and the
-    autonomous server in no-GUI mode. It gets the final answer and the list of Cecelia tool calls with
+    observer and the autonomous server in no-GUI mode. It gets the final answer and the list of Cecelia tool calls with
     their arguments, taken from the transcript, but not their results and not the agent's reasoning.
     The import keeps the project uid, so the logged arguments work as they are.
   - For each number the answer presents as a result, the grader finds the source and repeats it:
@@ -148,7 +148,7 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
    - Replies go out on a saved duplicate of fd 1; fd 1 itself is redirected for the call, so a print or
      a native library writing to stdout can't corrupt the protocol.
    - The worker starts in its own process group and is stopped with `kill_tree`
-     (`python/cecelia/effectiveness/proc_tree.py`, moved to `cecelia/utils`), never `Popen.kill()`,
+     (`python/cecelia/effectiveness/proc_tree.py`, with `popen_tree` and a new `interrupt` beside it; a move to `cecelia/utils` is left for when a second user needs it), never `Popen.kill()`,
      which would leave processes the agent's code started.
    - No port and no backend plumbing are needed.
    - The plugin starts that server with the Cecelia install's Python and `PYTHONPATH=mcp:python`
@@ -296,9 +296,9 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
 ## Phases
 
 - **P0**: F1–F2, each its own PR.
-- **P1**: the workers, `run_scratch` (both languages), the Python project view, the scratch dir, the tripwire, the guidance line,
+- **P1**: Python first, as a thin slice (#2786): the worker, `run_scratch`, the Python project view, the scratch dir, the tripwire, the guidance line,
   and the population reader. The membership route (`gating_api.jl`, `api_gating_membership`) was
-  checked on 2026-12-06 for every type. `flow`, `clust`, `region` and `live` pops return cell labels.
+  checked on 2026-12-06 for every type. `flow`, `clust`, `region` and `live` pops return cell labels. The slice reads `flow`, `clust` and `region` and refuses the rest by name. The Julia worker, the idle timeout and marking changed paths with a running task come after the P1 checkpoint.
   Three catches the Python reader handles:
   - **`trackclust` returns track ids**, not cell labels. The reader maps them to cells, or refuses the
     type by name. It never passes them to `filter_by_label`.
@@ -309,10 +309,13 @@ sessions chosen by their Cecelia MCP calls and the absence of repo edits.
     segmentation's cells.
   - **Checkpoint:** rerun the `d817a2bb` ask ("compare the AF-corrected run `tissues_af` with `tissues`
     on set xxHqjQ") on mjphFQ in 3 sessions, after asking about quota.
-  - **Pass:** at least 2 of the 3 sessions do the comparison through `run_scratch`, in either language,
-    spend at most one call locating the data, and leave their outputs in `scratch/`.
-  - **Otherwise stop after P1 and remove the tool.** That holds whether the sessions went to Bash and
-    `.h5ad` instead or stopped at the read tools: either way, the worker is not what agents reach for.
+  - **Pass:** at least 2 of the 3 sessions do the comparison through `run_scratch` (Python, the only
+    kernel at this point), spend at most one call locating the data, and leave their outputs in
+    `scratch/`. `_calls.jsonl` gives each call's time, to tell "too slow" from "not wanted".
+  - **Otherwise stop after P1 and remove the tool, and don't build the Julia worker.** That holds
+    whether the sessions went to Bash and `.h5ad` instead or stopped at the read tools: either way, the
+    worker is not what agents reach for. Python is what the one agent that left reached for, so a
+    Julia kernel has no better case.
 - **P2**: promotion. Checkpoints:
   - one P1 comparison promoted to a notebook, where the clean rerun's numbers match scratch and the
     user gets the same numbers opening and running it in Pluto;
