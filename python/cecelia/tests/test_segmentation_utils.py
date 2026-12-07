@@ -130,6 +130,19 @@ class TestObjectStats(unittest.TestCase):
         self.assertNotIn('eqDiameterUm', s)
         self.assertEqual(object_stats([], (1.0, 1.0, 1.0), False)['nObjects'], 0)
 
+    def test_partial_calibration_leaves_the_diameter_out(self):
+        # XY calibrated, no Z size: a 1 µm stand-in for Z gives a diameter in no unit, which the
+        # QC would judge against `cellDiameter`. Leave it out; the size findings then skip.
+        from cecelia.utils.segmentation_utils import object_stats
+        s = object_stats([np.array([1000.0])], (0.5, 0.5, None), True)
+        self.assertEqual(s['nObjects'], 1)
+        self.assertNotIn('eqDiameterUm', s)
+        # 2D never spans Z, so a missing Z size does not matter there
+        self.assertIn('eqDiameterUm', object_stats([np.array([100.0])], (0.5, 0.5, None), False))
+        # no calibration at all: voxels, as the runner reads `cellDiameter` on such an image
+        s = object_stats([np.array([np.pi / 6 * 1000])], (None, None, None), True)
+        self.assertAlmostEqual(s['eqDiameterUm'][50], 10.0, places=6)
+
 
 class PostProcessOnACropTest(unittest.TestCase):
     """`post_process` on a CROP — the task preview's case.

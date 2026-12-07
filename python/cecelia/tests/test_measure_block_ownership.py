@@ -46,6 +46,9 @@ class _Dims:
         # mirrors `DimUtils.is_3D()`: a Z axis of length 1 is a single plane
         return 'Z' in self.im_dim_order and self.im_dim[self.im_dim_order.index('Z')] > 1
 
+    def im_physical_size_um(self, axis, default=1.0):
+        return 1.0
+
 
 def _labels_2d(seed=0, shape=(96, 112)):
     rng = np.random.default_rng(seed)

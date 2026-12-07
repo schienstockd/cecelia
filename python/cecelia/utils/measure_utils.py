@@ -55,12 +55,13 @@ _PROPS_2D = [
 # flooding stderr. feret_diameter_max excluded: O(n²) voxel distance matrix. bbox excluded (see 2D).
 _PROPS_3D = [
     'label', 'centroid', 'area', 'extent',
-    'equivalent_diameter_area', 'euler_number', 'inertia_tensor_eigvals',
+    'equivalent_diameter_area', 'euler_number', 'inertia_tensor',
 ]
 
-# Minimal 3D props used when trimesh handles shape descriptors.
+# Minimal 3D props used when trimesh handles shape descriptors. `inertia_tensor` stays: the ellipsoid
+# axes come from the moments on BOTH paths (see `_add_3d_derived`).
 _PROPS_3D_BASE = [
-    'label', 'centroid', 'area', 'extent',
+    'label', 'centroid', 'area', 'extent', 'inertia_tensor',
 ]
 
 
@@ -296,8 +297,24 @@ class MeasureUtils:
         block = max(64, int(self.params.get('blockSize') or block_size_for(base_arr)))
         n_workers = max(1, int(n_workers))
         pool = cf.ThreadPoolExecutor(max_workers=n_workers) if n_workers > 1 else None
+        # µm per voxel along the measured axes. Shape is measured on the voxel grid, but a 3D
+        # voxel is rarely a cube (2P: ~0.5 µm in XY, 2-5 µm in Z), and an axis RATIO cannot be
+        # rescaled afterwards — it depends on how each axis tilts against the grid. So the axis fit
+        # and the mesh take the real spacing; counts (`area`) and centroids stay in voxels.
+        # All axes or none: one uncalibrated axis read as 1 µm beside a calibrated 0.5 µm one would
+        # stretch every cell along it — the voxel grid is at least consistently wrong.
+        sizes = [self.dim_utils.im_physical_size_um(ax.lower(), default=None) for ax in spatial]
+        if all(sz is not None for sz in sizes):
+            spacing, shape_units = tuple(float(sz) for sz in sizes), 'um'
+        else:
+            spacing, shape_units = (1.0,) * len(spatial), 'px'
+            if is_3d:
+                missing = [ax for ax, sz in zip(spatial, sizes) if sz is None]
+                log.log(f'[WARN] no physical pixel size for {", ".join(missing)} — 3D shape '
+                        f'measures are in voxels; set the image calibration and re-measure')
         ctx = dict(label_zarrs=label_zarrs, im_arr=im_arr, l_la_t=l_la_t, la_t=la_t, la_c=la_c,
-                   n_c=n_c, is_3d=is_3d, spatial=spatial, store_axes=store_axes, log=log)
+                   n_c=n_c, is_3d=is_3d, spatial=spatial, store_axes=store_axes, log=log,
+                   spacing=spacing)
 
         try:
             # Pass 1 — labels only: where is every object? Secondary stores (nuc/cyto/halo) widen
@@ -381,7 +398,7 @@ class MeasureUtils:
         # Blocks finish in any order; restore the (t, label) order a single whole-plane pass gives.
         full_df = (pd.concat(all_dfs, ignore_index=True)
                      .sort_values(['t', 'label'], kind='stable').set_index('label'))
-        out_path = self._to_anndata(full_df, is_3d, n_t)
+        out_path = self._to_anndata(full_df, is_3d, n_t, shape_units)
         log.log(f'>> wrote {out_path}')
         return out_path
 
@@ -401,7 +418,7 @@ class MeasureUtils:
             _read_label_region(ctx['label_zarrs']['base'][0], ctx['l_la_t'], t_idx, store_sl), ids)
 
         df = self._measure_morphology(dense, ctx['is_3d'], ctx['log'],
-                                      origin=[s.start for s in sl])
+                                      origin=[s.start for s in sl], spacing=ctx['spacing'])
         if df is None or len(df) == 0:
             return None
         # Coordinates come out crop-local; move them into the image frame.
@@ -465,7 +482,7 @@ class MeasureUtils:
     # ── morphology ────────────────────────────────────────────────────────────
 
     def _measure_morphology(self, vol: np.ndarray, is_3d: bool, log,
-                            origin=None) -> pd.DataFrame | None:
+                            origin=None, spacing=None) -> pd.DataFrame | None:
         use_trimesh = is_3d and self.extended_measures and _HAS_TRIMESH
         if is_3d:
             props_list = _PROPS_3D_BASE if use_trimesh else _PROPS_3D
@@ -481,10 +498,10 @@ class MeasureUtils:
             return None
 
         if is_3d:
-            if not use_trimesh:
-                df = self._add_3d_derived(df)
-            if self.extended_measures:
-                df = self._extended_3d_measures(vol, df, log, origin=origin)
+            spacing = tuple(spacing) if spacing is not None else (1.0, 1.0, 1.0)
+            df = self._add_3d_derived(df, spacing)
+            if use_trimesh:
+                df = self._extended_3d_measures(vol, df, log, origin=origin, spacing=spacing)
         else:
             df = self._add_2d_derived(df)
 
@@ -508,28 +525,40 @@ class MeasureUtils:
             df['fill'] = (df['convex_area'] - df['area']) / ca
         return df
 
-    def _add_3d_derived(self, df: pd.DataFrame) -> pd.DataFrame:
-        # Derive axis lengths from inertia tensor eigenvalues.
-        # For a solid ellipsoid of uniform density:
-        #   I_x = (m/5)(b² + c²), etc.  → solve for a,b,c up to a scale.
-        # We use: axis_k ∝ sqrt(I_j + I_k − I_i) for cyclic (i,j,k).
-        ev_cols = [c for c in df.columns if c.startswith('inertia_tensor_eigvals')]
-        if len(ev_cols) == 3:
-            ev = df[ev_cols].values
-            s  = ev.sum(axis=1, keepdims=True)
-            # each axis² ∝ s − 2*ev_i
-            axis_sq = np.clip(s - 2 * ev, 0, None)
-            axes    = np.sqrt(axis_sq)
-            idx     = np.argsort(-axes, axis=1)   # descending
-            df['major_axis_length']  = axes[np.arange(len(axes)), idx[:, 0]]
-            df['interm_axis_length'] = axes[np.arange(len(axes)), idx[:, 1]]
-            df['minor_axis_length']  = axes[np.arange(len(axes)), idx[:, 2]]
-            df.drop(columns=ev_cols, inplace=True)
-            # ellipticity ratios from the ellipsoid axis lengths — cheap (no mesh, no extendedMeasures),
-            # so a plain 3D segmentation gets oblate/prolate too. Ports the old R 3D ellipticity set
-            # (measure_utils.py lines ~557-560): minor↔major and the intermediate-axis variants.
-            df = self._add_ellipticity(df)
-        return df
+    @staticmethod
+    def _add_3d_derived(df: pd.DataFrame, spacing=(1.0, 1.0, 1.0)) -> pd.DataFrame:
+        """Ellipsoid axis lengths, in µm, from each object's second moments; then the ellipticity set.
+
+        skimage's `inertia_tensor` is per unit mass, in VOXEL coordinates: I = tr(Σ)·1 − Σ, with Σ the
+        covariance of the object's voxel positions. Σ is recovered (tr I = 2 tr Σ), taken to µm by the
+        spacing (Σ_µm = S Σ S) — identical to measuring with `spacing=` — and for a solid ellipsoid
+        the variance along a semi-axis a is a²/5, so the FULL axis length is 2·√(5λ) (skimage's
+        `axis_major_length` convention).
+
+        µm, not voxels, because an axis RATIO cannot be rescaled after the fact: a Z-elongated cell
+        (the PSF) sampled at 2 µm in Z and 0.5 µm in XY is SHORT in voxels along Z, so on the voxel
+        grid the PSF axis lands in the minor slot, and `ellipticity_interm_oblate` — which exists to
+        leave the PSF axis out — reads the PSF stretch as flattening instead.
+
+        One fit for both paths: the extended (mesh) path used to overwrite these with the spread of
+        the convex-hull vertices, which is densest where the surface curves most, so its ratios
+        followed the triangulation rather than the shape. The moments treat the cell as a solid.
+        """
+        it_cols = [f'inertia_tensor-{i}-{j}' for i in range(3) for j in range(3)]
+        if not all(c in df for c in it_cols):
+            return df
+        I = df[it_cols].to_numpy(float).reshape(-1, 3, 3)
+        tr = np.trace(I, axis1=1, axis2=2)[:, None, None] / 2
+        cov = tr * np.eye(3) - I
+        S = np.diag(np.asarray(spacing, dtype=float))
+        cov = S @ cov @ S
+        ev = np.sort(np.linalg.eigvalsh(cov), axis=1)[:, ::-1]           # descending
+        axes = 2 * np.sqrt(5 * np.clip(ev, 0, None))
+        df['major_axis_length']  = axes[:, 0]
+        df['interm_axis_length'] = axes[:, 1]
+        df['minor_axis_length']  = axes[:, 2]
+        df.drop(columns=it_cols, inplace=True)
+        return MeasureUtils._add_ellipticity(df)
 
     @staticmethod
     def _add_ellipticity(df: pd.DataFrame) -> pd.DataFrame:
@@ -549,7 +578,7 @@ class MeasureUtils:
     # ── extended 3D via trimesh ───────────────────────────────────────────────
 
     def _extended_3d_measures(self, vol: np.ndarray, df: pd.DataFrame, log,
-                              origin=None) -> pd.DataFrame:
+                              origin=None, spacing=(1.0, 1.0, 1.0)) -> pd.DataFrame:
         # Meshes come from the SHARED builder (mesh_utils.build_label_meshes), which marches cubes on
         # each label's BOUNDING BOX and offsets the vertices back into the full-volume frame. This
         # used to march cubes over `vol == lb` — the WHOLE volume — once per cell, which is
@@ -559,18 +588,18 @@ class MeasureUtils:
         # per-cell cost, so a full 37x1039x1060 x 181 T movie projected to ~27 h of measurement.
         #
         # The vertex OFFSET is not cosmetic — it is what keeps qhull's input coordinates identical to
-        # the whole-volume form. With it, all nine mesh measures below are bit-identical to the old
-        # code (verified over 719 cells); without it the three convex-hull axis lengths drift by up
-        # to 0.8%, because qhull is sensitive to the coordinate range it is handed.
+        # the whole-volume form, which qhull is sensitive to (test_measure_extended_3d).
         #
-        # phys=1: these measures are in VOXEL units (the physical scale is applied downstream), which
-        # is the one thing this caller needs that the spatial/mesh caller does not.
+        # phys=spacing: the mesh is in µm, as old R built it (`mesh_from_label_volume(…, im_scale)`).
+        # Surface area, sphericity and feret are NOT scalars of their voxel-unit forms when Z is
+        # coarser than XY, so no downstream factor could repair them. Volumes and solidity convert
+        # exactly either way; they come out in µm³ / unchanged.
         from cecelia.utils.mesh_utils import build_label_meshes
 
         rows: dict[int, dict] = {}
         labels = df.index.tolist()
         # `origin` puts a block crop's vertices back in the image frame, for the same qhull reason.
-        meshes = build_label_meshes(vol, labels, phys=(1.0, 1.0, 1.0), min_voxels=4, origin=origin)
+        meshes = build_label_meshes(vol, labels, phys=tuple(spacing), min_voxels=4, origin=origin)
 
         for lb, mesh in meshes.items():
             ch = mesh.convex_hull
@@ -601,20 +630,6 @@ class MeasureUtils:
                 r_eq = (3 * mesh.volume / (4 * np.pi)) ** (1 / 3)
                 row['sphericity'] = (4 * np.pi * r_eq ** 2) / float(mesh.area)
 
-            # ellipsoid fit from convex hull vertices
-            try:
-                verts  = np.array(ch.vertices)
-                cov    = np.cov(verts.T)
-                eigvals = np.sort(np.linalg.eigvalsh(cov))[::-1]
-                radii  = np.sqrt(np.maximum(eigvals, 0)) * 2
-                row['major_axis_length']  = float(radii[0])
-                row['interm_axis_length'] = float(radii[1])
-                row['minor_axis_length']  = float(radii[2])
-                # ellipticity ratios are derived from these axis lengths below (via _add_ellipticity),
-                # so both the mesh and moments paths use the SAME formula (was inconsistent here).
-            except Exception:
-                pass
-
             # Feret diameter from mesh bounding box
             bb = mesh.bounding_box
             if hasattr(bb, 'extents') and bb.extents is not None:
@@ -625,15 +640,8 @@ class MeasureUtils:
         if rows:
             ext_df = pd.DataFrame.from_dict(rows, orient='index')
             ext_df.index.name = 'label'
-            # override axis length columns if ellipsoid fit succeeded
-            for col in ('major_axis_length', 'interm_axis_length', 'minor_axis_length'):
-                if col in ext_df.columns:
-                    df[col] = ext_df[col]
             for col in ext_df.columns:
-                if col not in ('major_axis_length', 'interm_axis_length', 'minor_axis_length'):
-                    df[col] = ext_df[col]
-            # ellipticity ratios from the mesh-derived axis lengths — same formula as the moments path
-            df = self._add_ellipticity(df)
+                df[col] = ext_df[col]
 
         return df
 
@@ -650,7 +658,8 @@ class MeasureUtils:
 
     # ── AnnData output ────────────────────────────────────────────────────────
 
-    def _to_anndata(self, df: pd.DataFrame, is_3d: bool, n_t: int) -> str:
+    def _to_anndata(self, df: pd.DataFrame, is_3d: bool, n_t: int,
+                    shape_units: str = 'um') -> str:
         # skimage names its centroid columns positionally (`centroid-0..N`, z,y,x order) — rename to
         # explicit axis names on the way into obsm so `centroid-N` never lands on disk (the readers
         # reject it; see docs/todo/CENTROID_AXES_PLAN.md). Sort by index to fix z,y,x order.
@@ -692,6 +701,12 @@ class MeasureUtils:
             adata.obsm['temporal'] = obsm_temporal
             adata.uns['temporal_cols'] = ['centroid_t']
         adata.uns['intensity_measure'] = self.intensity_measure
+        if is_3d:
+            # Same words as the population unit stamp (population.jl SPATIAL_UNIT_*). 'um': the 3D
+            # shape measures (axes, ellipticity, mesh surface/volume, feret) are in µm. 'px': the image
+            # lacks a full calibration, so they are on the voxel grid. Tables without the key predate
+            # the fix and are on the voxel grid too — re-measure to correct them.
+            adata.uns['shape_units'] = shape_units
 
         out_dir = os.path.join(self.task_dir, 'labelProps')
         os.makedirs(out_dir, exist_ok=True)

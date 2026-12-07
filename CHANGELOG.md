@@ -18,6 +18,7 @@ stack. Per-tag notes are also on the
 These change results when old work is re-run:
 
 - **Immunemap Zeiss/Olympus `.ims` with no file timestamps** take Immunemap's measured interval, not the requested one. Re-import, then re-run tracking measures.
+- **3D shape measures are in µm again**, as in old R: axis lengths, `ellipticity_*`, and with extended measures the mesh surface, volume, sphericity and feret. On the voxel grid a PSF-stretched Z axis read as the *minor* axis, so `ellipticity_interm_oblate` reported the stretch as flattening. Axes now come from the moments on both paths. Re-measure 3D labels; gates on these measures will shift.
 
 ## [0.2.14] — 2026-12-04
 
