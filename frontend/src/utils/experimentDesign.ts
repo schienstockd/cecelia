@@ -9,7 +9,8 @@
 // above a file, a leading subject token (M1-…, D3_…) and existing attributes are where any lab keeps
 // this.
 
-import { unitCountLabel } from './statUnitState'
+import { unitCountLabel, type StatUnit } from './statUnitState'
+import { replicateOf } from '../plots/superplot'
 import type { SearchGroup } from './searchSelect'
 import { buildRegex, extractWith, regexSampleFor, type BuilderSpec, type RegexSource } from './regexBuilder'
 
@@ -426,6 +427,84 @@ export const followsDesign = (d: ExperimentDesign | null | undefined, compareMod
 /** The attributes that name a replicate (the design's parents, outermost first); [] = no replicate. */
 export const designReplicateAttrs = (d: ExperimentDesign | null | undefined): string[] =>
   plotted(d)?.parents.length ? [...d!.parents] : []
+
+/**
+ * The attributes that name one design UNIT (parents, then the unit, outermost first): a unit key is its
+ * replicate's key with the unit's values after it, so the server pools by it as it pools replicates.
+ * [] = the design names no unit (the image is its unit).
+ */
+export const designUnitAttrs = (d: ExperimentDesign | null | undefined): string[] => {
+  const p = plotted(d)
+  return p?.unit.length ? [...p.parents, ...p.unit] : []
+}
+
+/**
+ * One level a plot's points can be drawn at: `label` is what the dots select shows — a design level by
+ * its attribute name as the user wrote it ("Mouse") — and `one` / `many` its noun for prose ("n = 5 mice").
+ */
+export interface DotLevel { value: StatUnit; label: string; one: string; many: string }
+
+/**
+ * The levels a canvas offers for its dots, finest first: each cell/track, each image, then whatever
+ * the set's design names — its unit (e.g. location) and its replicate (e.g. mouse). The test always
+ * runs on the points drawn, so this is also what n counts.
+ */
+export function dotLevels(replicateAttrs: string[], unitAttrs: string[],
+                          individual: { one: string; many: string }): DotLevel[] {
+  const out: DotLevel[] = [{ value: 'individual', label: individual.many, ...individual },
+                           { value: 'image', label: 'images', one: 'image', many: 'images' }]
+  const u = replicateNoun(unitAttrs)
+  if (u) out.push({ value: 'unit', label: unitAttrs[unitAttrs.length - 1]!, ...u })
+  const r = replicateNoun(replicateAttrs)
+  if (r) out.push({ value: 'replicate', label: replicateAttrs[replicateAttrs.length - 1]!, ...r })
+  return out
+}
+
+/**
+ * A stored level read against the levels on offer: '' or nothing = `fallback`; a design level the
+ * design no longer names falls to the nearest one left (its replicate, else each image) — a saved
+ * "location" on a set whose design dropped the unit reads as its mice, not as each cell.
+ */
+export function resolveDots(v: StatUnit | '' | undefined, levels: DotLevel[], fallback: StatUnit): StatUnit {
+  if (!v) return fallback
+  if (levels.some(l => l.value === v)) return v
+  if (v === 'unit' || v === 'replicate') return levels.some(l => l.value === 'replicate') ? 'replicate' : 'image'
+  return fallback
+}
+
+/** Each image's replicate key (its parents' values joined " × ", as the server's `design_replicates`). */
+export function uidReplicates(grid: DesignGrid | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const c of grid?.cells ?? []) {
+    if (!c.parent.length) continue
+    const k = c.parent.join(' × ')
+    for (const u of c.units) for (const uid of u.images) out[uid] = k
+  }
+  return out
+}
+
+/**
+ * When a series' points sit below the design's replicate (each image or each location, with several
+ * per mouse): the worst series' point count and the replicates they come from, else null. `unitKeys`
+ * are an image's uid (mapped by `uidRep`) or a unit key — its replicate's values first, then the
+ * unit's, then " | " and the compared group (plot_data.jl `_replicate_frame`).
+ */
+export function unitsBelowReplicate(series: { unitKeys?: string[] }[], uidRep: Record<string, string>,
+                                    nParents: number): { n: number; reps: number } | null {
+  if (nParents < 1) return null
+  let worst: { n: number; reps: number } | null = null
+  for (const s of series) {
+    const keys = s.unitKeys ?? []
+    if (!keys.length) continue
+    const reps = new Set(keys.map(k => {
+      const key = replicateOf(k)
+      return uidRep[key] ?? key.split(' × ').slice(0, nParents).join(' × ')
+    }))
+    if (reps.size < keys.length && (!worst || keys.length / reps.size > worst.n / worst.reps))
+      worst = { n: keys.length, reps: reps.size }
+  }
+  return worst
+}
 
 /** The replicate's noun, singular and plural ("mouse" / "mice"), for "per mouse" and "n = 5 mice". */
 export function replicateNoun(attrs: string[]): { one: string; many: string } | null {
