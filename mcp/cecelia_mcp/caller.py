@@ -1,10 +1,11 @@
 """Which model + Claude Code session is making the current MCP call — the server half of `caller_hook.py`.
 
-The hook adds `cecelia_caller_model` / `cecelia_caller_session` to a tool call's arguments.
-`CallerMCPServer.call_tool` pops them BEFORE the tool's argument validation (so no tool declares them,
-and a model can't fill them in itself — they are not in any tool schema), holds them in a ContextVar for
-the length of the call, and `client.http_json` sends them as `X-Cecelia-Model` / `X-Cecelia-Session`.
-The API puts them in `author_stamp()`.
+The hook writes `{model, session}` to a stamp file keyed by the call's `tool_use_id`; Claude Code sends
+the same id in the `tools/call` request as `_meta["claudecode/toolUseId"]`. `CallerMCPServer.call_tool`
+reads (and deletes) that stamp, holds it in a ContextVar for the length of the call, and
+`client.http_json` sends it as `X-Cecelia-Model` / `X-Cecelia-Session`. The API puts them in
+`author_stamp()`. The tool's arguments are never touched: rewriting them (`updatedInput`, #1826) made
+auto mode refuse the call.
 
 Values are checked here AND on the API side: they come from a file on disk, travel in a header, and
 end up in project JSON. Anything off-shape is dropped — an unknown model is recorded as absent.
@@ -23,7 +24,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent
 
-from cecelia_mcp.caller_hook import MODEL_FIELD, SESSION_FIELD
+from cecelia_mcp.caller_hook import TOOL_USE_META_KEY, take_stamp
 
 MODEL_HEADER = "X-Cecelia-Model"
 SESSION_HEADER = "X-Cecelia-Session"
@@ -34,17 +35,32 @@ _SESSION_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _CALLER: contextvars.ContextVar[dict[str, str]] = contextvars.ContextVar("cecelia_caller", default={})
 
 
-def pop_caller(arguments: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
-    """`(arguments without the caller fields, {model?, session?})` — the valid values only."""
-    args = dict(arguments)
-    model = args.pop(MODEL_FIELD, None)
-    session = args.pop(SESSION_FIELD, None)
+def valid_caller(stamp: dict[str, Any]) -> dict[str, str]:
+    """`{model?, session?}` — the valid values of a stamp only."""
+    model = stamp.get("model")
+    session = stamp.get("session")
     caller = {}
     if isinstance(model, str) and _MODEL_RE.match(model):
         caller["model"] = model
     if isinstance(session, str) and _SESSION_RE.match(session):
         caller["session"] = session
-    return args, caller
+    return caller
+
+
+def tool_use_id(context) -> str:
+    """Claude Code's id for the call in progress (`_meta["claudecode/toolUseId"]`), or ""."""
+    try:
+        meta = context.request_context.meta
+    except Exception:  # no context, or one built outside a request (tests, direct calls)
+        return ""
+    value = meta.get(TOOL_USE_META_KEY) if isinstance(meta, dict) else None
+    return value if isinstance(value, str) else ""
+
+
+def call_caller(context) -> dict[str, str]:
+    """The caller of the call in progress, from the hook's stamp; {} when there is none."""
+    tid = tool_use_id(context)
+    return valid_caller(take_stamp(tid)) if tid else {}
 
 
 def caller_headers() -> dict[str, str]:
@@ -84,14 +100,13 @@ def compact_json_text(result):
 
 
 class CallerMCPServer(MCPServer):
-    """`MCPServer` that takes the caller fields off every tool call, and compacts every JSON text reply
+    """`MCPServer` that picks up the caller stamp of every tool call, and compacts every JSON text reply
     (`compact_json_text`). Sync tools run in a worker thread (`anyio.to_thread.run_sync`), which copies
     the context — so the ContextVar set here reaches them."""
 
     async def call_tool(self, name, arguments, context=None):
-        args, caller = pop_caller(arguments or {})
-        token = _CALLER.set(caller)
+        token = _CALLER.set(call_caller(context))
         try:
-            return compact_json_text(await super().call_tool(name, args, context))
+            return compact_json_text(await super().call_tool(name, arguments, context))
         finally:
             _CALLER.reset(token)

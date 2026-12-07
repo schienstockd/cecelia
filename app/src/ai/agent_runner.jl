@@ -349,8 +349,9 @@ function chat_claude_env(profile_dir::AbstractString)::@NamedTuple{set::Dict{Str
        unset = String[k for (k, v) in pairs if v === nothing])
 end
 
-# The caller hook (`mcp/cecelia_mcp/caller_hook.py`): before each Cecelia MCP call it adds the calling
-# model + Claude Code session, which the MCP forwards so `author_stamp()` can record WHICH model wrote a
+# The caller hook (`mcp/cecelia_mcp/caller_hook.py`): before each Cecelia MCP call it stamps the calling
+# model + Claude Code session to a file keyed by the call's id (never the call's input — auto mode
+# refuses a rewritten call), which the MCP forwards so `author_stamp()` can record WHICH model wrote a
 # thing. Exec form (`args` set): no shell, so a path with spaces needs no quoting on any OS. `-I`: the
 # hook is stdlib-only and must not pick up the env's PYTHONPATH. The matcher is a regex and covers both
 # tool namings — `mcp__cecelia-observer__*` (an `--mcp-config` server, Kiwi) and
