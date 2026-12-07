@@ -67,6 +67,12 @@ struct _TestKeptAnalysis <: CciaTask end
                                 on_log = _ -> nothing) === nothing
         @test !ispath(Cecelia.kept_analysis_dir(proj, fn, "r3"))
         @test run_replaces(fn, img, Dict{String,Any}("run" => "r3")) === nothing
+        # the project's kept runs, as GET /api/notebooks lists them: finished ones carry their record
+        runs = Dict(r["run"] => r for r in Cecelia.kept_analysis_runs(proj) if r["name"] == name)
+        @test sort(collect(keys(runs))) == ["r2", "r4", "run1"]
+        @test runs["r2"]["finished"] && runs["r2"]["images"] == [img.uid] && runs["r2"]["outDir"] == out
+        @test !runs["r4"]["finished"] && !haskey(runs["r4"], "files")
+        @test Cecelia.kept_analysis_runs(mktempdir()) == Dict{String,Any}[]
         # a run name that is not a plain name never reaches the disk
         @test Cecelia.run_kept_analysis(name, script, [img], Dict{String,Any}("run" => "../x"); on_log = _ -> nothing) === nothing
     finally

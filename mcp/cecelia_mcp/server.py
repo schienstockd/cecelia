@@ -1913,7 +1913,11 @@ def read_lab_log(project_uid: str) -> str:
 def list_notebooks(project_uid: str) -> dict:
     """List a project's notebooks (name, file, description, current version) plus the shipped examples.
     Use it to find the `file` for get_notebook / set_notebook_description when the user refers to a
-    notebook by name."""
+    notebook by name.
+
+    `keptAnalyses` lists the project's kept analyses (promote_scratch: Python kept as module
+    `analysis.<name>`), one entry per run: `{name, run, outDir, finished, images, files, at}`. Their
+    tables are in `outDir`; `finished: false` = the run never finished and its tables are partial."""
     return _client.list_notebooks(project_uid)
 
 
