@@ -56,3 +56,27 @@ function run_kept_analysis(name::AbstractString, script::AbstractString, imgs::V
     on_log("[INFO] kept analysis $(name) wrote $(length(files)) file(s) to $(relpath(out, proj_dir))")
     Dict{String,Any}("outDir" => out, "files" => files)
 end
+
+"""
+    kept_analysis_runs(proj_dir) -> Vector{Dict}
+
+Every kept analysis run in a project, by name then run: `{name, run, outDir, finished}` plus, for a
+finished run, its `_run.json` (`images`, `files`, `at`). `finished = false` = no record: the backend
+stopped mid-run, so its tables are partial. Read by `GET /api/notebooks` (`keptAnalyses`), so a later
+session finds what an earlier one kept.
+"""
+function kept_analysis_runs(proj_dir::AbstractString)::Vector{Dict{String,Any}}
+    root = joinpath(proj_dir, KEPT_ANALYSIS_DIR)
+    out = Dict{String,Any}[]
+    isdir(root) || return out
+    for name in sort(readdir(root)), run in (isdir(joinpath(root, name)) ? sort(readdir(joinpath(root, name))) : String[])
+        dir = joinpath(root, name, run)
+        isdir(dir) || continue
+        rec_path = joinpath(dir, KEPT_RUN_RECORD)
+        rec = isfile(rec_path) ? try JSON3.read(read(rec_path, String), Dict{String,Any}) catch; nothing end : nothing
+        row = Dict{String,Any}("name" => name, "run" => run, "outDir" => dir, "finished" => rec !== nothing)
+        rec === nothing || for k in ("images", "files", "at"); haskey(rec, k) && (row[k] = rec[k]); end
+        push!(out, row)
+    end
+    out
+end

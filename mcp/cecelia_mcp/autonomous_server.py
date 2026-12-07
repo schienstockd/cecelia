@@ -207,7 +207,8 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     `SCRATCH` (a Path): this session's folder in the project — save tables and figures there (matplotlib
     is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools). A number from
     scratch that goes into your answer has its table saved here (`df.to_csv(SCRATCH / "x.csv")`), and
-    the answer names the file: the chat is not kept. Also `pd`, `np`,
+    the answer names the file and the date it is deleted: the chat is not kept, and scratch is a working
+    folder, deleted 30 days after its last write (`scratch_kept_until` in the reply). Also `pd`, `np`,
     `LabelPropsView`, `PopUtils`. Read cell tables and images through these readers, never a raw .h5ad.
 
     The reply: `output` (stdout + stderr), `value` (the last line's value, if it is an expression; a

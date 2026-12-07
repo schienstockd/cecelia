@@ -853,7 +853,9 @@ def get_methods_report(project_uid: str, set_uid: str = "", run_id: str = "",
 
 
 @_tool
-def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "") -> dict:
+def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "",
+                    value_names: list[str] | None = None, pop_type: str = "",
+                    fields: list[str] | None = None) -> dict:
     """Population DEFINITIONS per image — the detail behind lineage's `gatedPops`. Use this to know what
     a population actually MEANS: its gate geometry, filter rule or combination, and where it sits in the tree. Scope
     with `image_uid` / `set_uid`, or omit both for the whole project.
@@ -883,8 +885,36 @@ def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "") ->
     `truncated: true` means the list was capped (many pops); the definitions are cheap sidecar reads.
 
     Definitions only — membership COUNTS (n cells/tracks per pop) are not here (they need computing gates
-    over the full table); that's the measure summary. Reads current on-disk state."""
-    return _client.get_populations(project_uid, image_uid or None, set_uid or None)
+    over the full table); that's the measure summary. Reads current on-disk state.
+
+    NARROW A SET-WIDE CALL — a whole set's definitions (every image × every pop, polygon vertices
+    included) can be more than reaches you in one result: `value_names` = the segmentations you need
+    (e.g. ["tissues"]), `pop_type` = one type ("clust", "flow", …), `fields` = the per-population keys
+    to keep (e.g. ["parent", "popType", "filter", "stale"]; `path` is always kept). An unknown value
+    name, type or field is an error listing the valid ones. Omitted, the reply is as above."""
+    out = _client.get_populations(project_uid, image_uid or None, set_uid or None)
+    return _narrow_populations(out, value_names, pop_type, fields) if (value_names or pop_type or fields) else out
+
+
+def _narrow_populations(out: dict, value_names, pop_type: str, fields) -> dict:
+    """`out` with each image's `populations` cut to `value_names` / `pop_type`, each pop to `fields`."""
+    pops = [p for im in out.get("images") or [] for p in im.get("populations") or []]
+    for what, asked, have in (("value name", value_names or [], {p.get("valueName") for p in pops}),
+                              ("pop type", [pop_type] if pop_type else [], {p.get("popType") for p in pops}),
+                              ("field", fields or [], {k for p in pops for k in p})):
+        unknown = [a for a in asked if a not in have]
+        if unknown:
+            raise ToolError(f"unknown {what} {', '.join(map(repr, unknown))}; valid: "
+                            f"{', '.join(sorted(map(str, have))) or 'none in this scope'}")
+    keep = None if not fields else ["path", *[f for f in fields if f != "path"]]
+
+    def one(p):
+        return {k: p[k] for k in keep if k in p} if keep else p
+    images = [{**im, "populations": [one(p) for p in im.get("populations") or []
+                                     if (not value_names or p.get("valueName") in value_names)
+                                     and (not pop_type or p.get("popType") == pop_type)]}
+              for im in out.get("images") or []]
+    return {**out, "images": images}
 
 
 # The gating toolset — gate_histogram, gate_plot, gate_cells_view, gate_examples, gate_stats, add_gate,
@@ -1883,7 +1913,11 @@ def read_lab_log(project_uid: str) -> str:
 def list_notebooks(project_uid: str) -> dict:
     """List a project's notebooks (name, file, description, current version) plus the shipped examples.
     Use it to find the `file` for get_notebook / set_notebook_description when the user refers to a
-    notebook by name."""
+    notebook by name.
+
+    `keptAnalyses` lists the project's kept analyses (promote_scratch: Python kept as module
+    `analysis.<name>`), one entry per run: `{name, run, outDir, finished, images, files, at}`. Their
+    tables are in `outDir`; `finished: false` = the run never finished and its tables are partial."""
     return _client.list_notebooks(project_uid)
 
 
