@@ -82,6 +82,9 @@ GUI_ROUTES = frozenset({
 # scratch kernel can be given `<project>/scratch/<session>/` (scratch.py). Read-only.
 SCRATCH_ROUTES = frozenset({
     ("GET", "/api/projects"),
+    # promote_scratch (promote.py): where the machine's modules live, and loading the one it wrote there
+    ("GET", "/api/tasks/custom-modules"),
+    ("POST", "/api/tasks/custom-modules/reload"),   # WRITE-ish — includes newly dropped `.jl` files
 })
 
 def scratch_enabled() -> bool:
@@ -301,6 +304,10 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
         bad = write_refusals(fun_name, check or {})
         if bad:
             raise LockViolation("; ".join(bad))
+
+    def forget_definitions(self) -> None:
+        """Read the task specs again on next use: a module was just written or reloaded."""
+        self._definitions = None
 
     def definitions(self) -> dict:
         if self._definitions is None:

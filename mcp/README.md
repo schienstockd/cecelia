@@ -203,6 +203,11 @@ skips), `pd`, `np` and the readers. The reply names files it wrote in scratch, i
 stores). Each call is logged to `<scratch>/_calls.jsonl`. Scratch finds a number; a reported number
 comes from a registered step, a tool, a notebook or a module. Plan: `docs/todo/AGENT_SCRATCH_PLAN.md`.
 
+`promote_scratch` keeps what scratch found: the agent's self-contained code becomes a set-scope module
+`analysis.<name>` in the user's modules folder (`cecelia_mcp/promote.py`) and runs once on a set through
+`run_task`, under the same rules. Its tables land in `<project>/analyses/<name>/<run>/`, which an export
+carries, and the run records its code like any dropped-in module. See `docs/CUSTOM_MODULES.md` → *Kept analyses*.
+
 ## Running it
 
 1. Start the Cecelia backend: `pixi run dev` (serves the API on `:8080`, or your port slot's port — the MCP follows it unless `CECELIA_API_URL` says otherwise).

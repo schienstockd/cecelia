@@ -138,7 +138,9 @@ function run_replaces(fun_name::AbstractString, img::CciaImage, params::Abstract
     # an image version under keepPreviousVersion is minted beside the old one, not over it
     (ns == "" && !into && keep_previous_version()) && return nothing
     # existence: read off the image where the namespace allows it; else (and for a write-into) a run made it
-    on_img = into ? nothing : _run_has_output(img, name, ns)
+    # a kept analysis's run is a project folder: it exists or not, whatever any image's log says
+    on_img = into ? nothing : ns == KEPT_ANALYSIS_NS ?
+        ispath(kept_analysis_dir(img_project_dir(img), fun_name, name)) : _run_has_output(img, name, ns)
     on_img === false && return nothing          # a new output: no log walk at all
     cache = Dict{String,Any}()
     maker = _run_maker(read_run_log(img), fun_name, name, ns, into, cache)
