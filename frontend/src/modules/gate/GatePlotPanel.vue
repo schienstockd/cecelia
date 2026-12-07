@@ -33,6 +33,7 @@ import { ref, computed, watch, useTemplateRef } from 'vue'
 import { useGatingStore, type GateSpec, type TransformSpec } from '../../stores/gating'
 import { popNameError, popDisplayLabels } from '../../utils/popName'
 import { useLogStore } from '../../stores/log'
+import { usePanelExport } from '../../stores/canvasPanelExports'
 import CanvasPanel from '../../components/canvas/CanvasPanel.vue'
 import type { ArrangeCmd } from '../../composables/useFloatingPanel'
 import GateScatterCell from '../../components/plots/GateScatterCell.vue'
@@ -462,12 +463,13 @@ const previewPath = ref<string | null>(null)
 // export the plot — GateScatterCell owns the image composite (PNG = canvas pixels + overlays; SVG =
 // true-vector dots/gates/axes, docs/PLOTS.md); CSV = the shown per-event channel values + population
 // (Prism-ready). We name the file + assemble the CSV rows here.
+const exportStem = () => (isHist.value ? `hist_${xChan.value}` : `gate_${xChan.value}_${yChan.value}`)
 const cell = useTemplateRef<{
   exportImage(bg?: string, light?: boolean): Promise<string | null>
   exportSvg(bg?: string, light?: boolean): string
 }>('cell')
 function exportAs(kind: string) {
-  const stem = (isHist.value ? `hist_${xChan.value}` : `gate_${xChan.value}_${yChan.value}`).replace(/[^\w.-]+/g, '_')
+  const stem = exportStem().replace(/[^\w.-]+/g, '_')
   if (kind === 'png') cell.value?.exportImage(PAPER, true).then(url => url && downloadDataUrl(`${stem}.png`, url))
   else if (kind === 'svg') {
     const svg = cell.value?.exportSvg(PAPER, true)
@@ -506,6 +508,12 @@ function buildCsv(): string {
        colourOn.value && zVals?.length === pts.length / 2 ? zVals : null)
   if (showPops.value) for (const pl of popLayers.value) push(pl.points, names.get(pl.path)!)
   return rowsToCsv(rows)
+}
+// Register for the canvas figure export (and Share): the same light-ground PNG / vector SVG / CSV as
+// this panel's own Export. It registered nothing before, so the gating canvas exported without it.
+if (props.persistKey) {
+  usePanelExport(() => props.persistKey ?? '', async () => (await cell.value?.exportImage(PAPER, true)) ?? null, {
+    svg: () => cell.value?.exportSvg(PAPER, true) ?? null, csv: () => buildCsv() || null, name: exportStem })
 }
 
 // The X/Y options, headed by family (Morphology · Channels · Spatial / Time) instead of one flat run

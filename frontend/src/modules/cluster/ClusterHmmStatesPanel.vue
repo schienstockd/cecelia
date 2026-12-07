@@ -199,6 +199,7 @@ useVisualPanel(
     route: _route.path,
   }),
   exportImage,
+  { csv: getCsv, name: () => (props.suffix ? `HMM_states_${props.suffix}` : 'HMM_states') },
 )
 
 // BIDIR PR #4b point-out consumer. Same axis-rect-relative math as ClusterHeatmapPanel; the host
