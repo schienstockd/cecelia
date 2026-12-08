@@ -1,6 +1,7 @@
-import { ref, watch, type Ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { resolveTrackValueName } from '../plots/trackDiagnostics'
 import { getJson } from '../utils/api'
+import { latestRun } from '../utils/debouncedLatest'
 
 /**
  * Load the (all, tracked, active) value-name triple for an image, and resolve the picker's choice.
@@ -23,22 +24,32 @@ export function useTrackValueNames(
   const activeName = ref<string>('')
   const loading = ref(false)
 
+  // latest-wins: an image switch whose earlier reply lands last must not offer that image's segmentations
+  type Q = { projectUid: string; imageUid: string; popType: 'track'; valueName?: string }
+  const loader = latestRun<Q>(async (query, isCurrent) => {
+    try {
+      const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]; valueName?: string }>(
+        // quiet: the caller's own load of the same route reports a failure
+        '/api/gating/channels', { query, quiet: true })
+      if (!isCurrent()) return
+      valueNames.value = d.valueNames ?? []
+      trackedNames.value = d.trackedValueNames ?? []
+      activeName.value = d.valueName ?? ''
+    } catch { /* the caller's own load reports any failure the user actually needs */ }
+  })
+  if (getCurrentScope()) onScopeDispose(() => loader.cancel())
+
   async function load(): Promise<void> {
     if (!projectUid.value || !imageUid.value) {
+      loader.cancel()
       valueNames.value = []; trackedNames.value = []; activeName.value = ''
       return
     }
     loading.value = true
     try {
-      const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]; valueName?: string }>(
-        '/api/gating/channels',
-        // quiet: the caller's own load of the same route reports a failure
-        { query: { projectUid: projectUid.value, imageUid: imageUid.value, popType: 'track', valueName: wanted.value || undefined }, quiet: true })
-      valueNames.value = d.valueNames ?? []
-      trackedNames.value = d.trackedValueNames ?? []
-      activeName.value = d.valueName ?? ''
-    } catch { /* the caller's own load reports any failure the user actually needs */ }
-    finally { loading.value = false }
+      await loader.run({ projectUid: projectUid.value, imageUid: imageUid.value, popType: 'track',
+                         valueName: wanted.value || undefined })
+    } finally { loading.value = false }
   }
 
   watch([projectUid, imageUid], () => { void load() }, { immediate: true })

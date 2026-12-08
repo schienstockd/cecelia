@@ -12,7 +12,8 @@
   Folded (per profile, `cc.vw.onImage`) it is a pill naming what is on.
 -->
 <script setup lang="ts">
-import { computed, ref, toRef, watch } from 'vue'
+import { computed, ref, toRef, watch, onBeforeUnmount } from 'vue'
+import { latestRun } from '../../utils/debouncedLatest'
 import CcToggle from '../CcToggle.vue'
 import ChipSelect from '../ChipSelect.vue'
 import SearchSelect from '../SearchSelect.vue'
@@ -118,8 +119,14 @@ function setShownFiles(vn: string, shown: string[]) {
 // ── Colour by: a column of the segmentation's table (the column is a pick; recolouring is a look) ──
 const colourCols = ref<ColourByColumns>(NO_COLOUR_BY)
 // `columnsTick`: a column was just written (the lens's Find similar) — refetch so it can be picked
+// latest-wins: an image / version switch whose earlier reply lands last must not offer its columns
+const colourColsLoader = latestRun<[string, string, string]>(async ([p, i, v], isCurrent) => {
+  const cols = await fetchColourByColumns(p, i, v)
+  if (isCurrent()) colourCols.value = cols
+})
+onBeforeUnmount(() => colourColsLoader.cancel())
 watch(() => [props.projectUid, props.imageUid, props.version, props.columnsTick] as const,
-      async ([p, i, v]) => { colourCols.value = await fetchColourByColumns(p, i, v) }, { immediate: true })
+      ([p, i, v]) => { void colourColsLoader.run([p, i, v]) }, { immediate: true })
 // per set; shown only when this image's table has it (segmentations differ across a set)
 const colourBy = computed(() => {
   const c = props.setUid ? settings.getColourBy(props.setUid) : ''

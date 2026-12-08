@@ -16,7 +16,8 @@
 <script setup lang="ts">
 import { colourByGroups, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
 import SearchSelect from '../../components/SearchSelect.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { latestRun } from '../../utils/debouncedLatest'
 import { useProjectStore } from '../../stores/project'
 import { useProjectMetaStore } from '../../stores/projectMeta'
 import { useSettingsStore } from '../../stores/settings'
@@ -253,11 +254,17 @@ const overlaysModel = computed<string[]>({
 const obsCols = ref<ColourByColumns>(NO_COLOUR_BY)
 // cell columns and markers, searchable — a 60-marker panel is past a native select
 const colourGroups = computed(() => colourByGroups(obsCols.value, {}, '— none (population / default colour) —'))
-async function loadObs() {
+// latest-wins: an image or segmentation switch whose earlier reply lands last must not offer its columns
+const obsLoader = latestRun<{ projectUid: string; uid: string; seg: string }>(async (a, isCurrent) => {
+  const cols = await fetchColourByColumns(a.projectUid, a.uid, a.seg)
+  if (isCurrent()) obsCols.value = cols
+})
+function loadObs() {
   const uid = props.selectedUids[0]
   const projectUid = projectMeta.current?.uid
   const seg = segNames.value[0]
-  obsCols.value = uid && projectUid && seg ? await fetchColourByColumns(projectUid, uid, seg) : NO_COLOUR_BY
+  if (!uid || !projectUid || !seg) { obsLoader.cancel(); obsCols.value = NO_COLOUR_BY; return }
+  void obsLoader.run({ projectUid, uid, seg })
 }
 watch(() => [props.selectedUids[0], segNames.value[0]] as const, loadObs, { immediate: true })
 
@@ -272,15 +279,23 @@ watch(() => [props.selectedUids[0], segNames.value[0]] as const, loadObs, { imme
 interface PopNode { name: string; uid?: string; children?: PopNode[]; transient?: boolean }
 interface PopTree { populations?: PopNode[] }
 const popPaths = ref<{ path: string; label: string; uid: string }[]>([])
-async function loadPopPaths() {
+// latest-wins: a stale tree landing after a switch would also prune the saved popsFilter (watch below)
+type PopTreeQuery = { projectUid: string; uid: string; seg: string; pt: string }
+const popPathsLoader = latestRun<PopTreeQuery>((q, isCurrent) => readPopPaths(q, isCurrent))
+onBeforeUnmount(() => { popPathsLoader.cancel(); obsLoader.cancel() })
+function loadPopPaths() {
   const uid = props.selectedUids[0]
   const projectUid = projectMeta.current?.uid
   const seg = popValueName.value
   const pt = popType.value
-  if (!uid || !projectUid || !seg || !pt) { popPaths.value = []; return }
+  if (!uid || !projectUid || !seg || !pt) { popPathsLoader.cancel(); popPaths.value = []; return }
+  void popPathsLoader.run({ projectUid, uid, seg, pt })
+}
+async function readPopPaths({ projectUid, uid, seg, pt }: PopTreeQuery, isCurrent: () => boolean) {
   try {
     const res = await tryApi(getJson<{ tree?: PopTree }>('/api/gating/pop-tree',
       { query: { projectUid, imageUid: uid, valueName: seg, popType: pt } }))
+    if (!isCurrent()) return
     if (!res.ok) { popPaths.value = []; return }
     const j = res.data ?? {}
     const out: { path: string; label: string; uid: string }[] = []
@@ -294,7 +309,7 @@ async function loadPopPaths() {
     }
     walk(j.tree?.populations, 'root', 0)
     popPaths.value = out
-  } catch { popPaths.value = [] }
+  } catch { if (isCurrent()) popPaths.value = [] }
 }
 watch(() => [props.selectedUids[0], popValueName.value, popType.value] as const, loadPopPaths, { immediate: true })
 // Selected pop paths — persist under `popsFilter`. Empty = draw ALL pops (backend rule).

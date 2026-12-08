@@ -13,7 +13,7 @@ import { useProjectStore, type CciaImage } from '../stores/project'
 import { SEVERITY } from '../lib/severity'
 import { paramAdvisor, type ParamAdvisor, type ParamAdvisory, type AdvisorContext,
          type AdvisorParam, advisoryReloadKey } from './paramAdvisors'
-import { debouncedLatest } from '../utils/debouncedLatest'
+import { debouncedLatest, latestRun } from '../utils/debouncedLatest'
 import { requestEnvInstall, onSystemEnvsChanged } from '../utils/systemEnvs'
 import { useLogStore } from '../stores/log'
 import InlineNote from '../components/InlineNote.vue'
@@ -349,7 +349,7 @@ async function fetchPopPaths(img: CciaImage, projectUid: string, vn: string, pop
 
 interface PopGroup { valueName: string; populations: { path: string; name: string; colour?: string; popType?: string; granularity?: string; category?: string }[] }
 
-async function loadPops() {
+async function readPops(isCurrent: () => boolean) {
   if (props.param.type !== 'popSelection') return
   const img = props.context?.images?.[0]
   const projectUid = props.context?.projectUid
@@ -376,6 +376,7 @@ async function loadPops() {
         query.popType = popType; structured = false
       }
       const groups = await getJson<PopGroup[]>('/api/plots/populations', { query }) ?? []
+      if (!isCurrent()) return
       if (structured) {
         // accepts / popScope: backend tags each pop (granularity/category) AND returns existence-checked
         // roots (all-cells "/" for cells, the guarded "/_tracked" for tracks) — group them under headers.
@@ -397,8 +398,14 @@ async function loadPops() {
                                    Object.keys(img?.labels ?? {}))
   popOptions.value = [{ label: 'NONE (whole segmentation)', value: 'NONE' }]
   if (!img || !projectUid) return
-  popOptions.value.push(...(await fetchPopPaths(img, projectUid, valueName, popType)).map(p => ({ label: p, value: p })))
+  const paths = await fetchPopPaths(img, projectUid, valueName, popType)
+  if (!isCurrent()) return
+  popOptions.value = [{ label: 'NONE (whole segmentation)', value: 'NONE' }, ...paths.map(p => ({ label: p, value: p }))]
 }
+// latest-wins: an image or segmentation switch whose earlier reply lands last must not list the
+// previous image's populations
+const popsLoader = latestRun<void>((_a, isCurrent) => readPops(isCurrent))
+function loadPops() { void popsLoader.run() }
 // The image's populations + what upstream chain steps will make + the saved value(s) — so a chain
 // run on images not gated yet still shows (and keeps) the population it was built with.
 const popOptionsShown = computed(() => singlePopOptions(popOptions.value, props.context?.extraPops ?? [],
@@ -478,6 +485,9 @@ async function loadCols() {
       popFractions?: string[] }>(
       '/api/gating/channels', { query: { projectUid, imageUid: img.uid, valueName, popType,
                                         valueNames: scopedVns.length >= 2 ? scopedVns.join(',') : undefined } }) ?? {}
+    // latest-wins: `scope` covers every query arg, so a reply for any other scope is the previous
+    // image's / segmentation's and must not set the chips (or migrate the selection against them)
+    if (scope !== colsScope) return
     const vars = (d.columns ?? []).filter(c => !COL_DENYLIST.has(c))
     const obs = (d.obsColumns ?? []).filter(c => !COL_DENYLIST.has(c))
     const chans = d.channelNames ?? []
@@ -589,7 +599,7 @@ function loadAdvisory() {
 watch(() => advisoryReloadKey(props.param.key, val.value, advisor.value?.reloadOn?.(advisoryCtx.value, props.param),
                               advisoryCtx.value),
   () => { loadAdvisory() }, { immediate: true })
-onUnmounted(() => advisoryRun.cancel())
+onUnmounted(() => { advisoryRun.cancel(); popsLoader.cancel() })
 
 // Advisory trailing action — today the one kind is `install-env`, which shells `pixi install -e
 // <env>` in a jobs.jl-tracked background job. When the env state changes — the job ends (ws.ts), or

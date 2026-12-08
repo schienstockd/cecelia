@@ -9,7 +9,8 @@ import { resolvePopType, granularityFor, popTypeOptions, type PopTypeSpecLike } 
 import { defaultVis, type VisProps } from '../plots/plot'
 import { fetchImageAttrs, type ImageAttr } from './useImageAttrs'
 import type { PlotSpec, PlotSeries, SegmentationPops, SeriesTarget } from '../plots/types'
-import { fetchSegmentationPops } from '../plots/populations'
+import { fetchSegmentationPops, type PopsQuery } from '../plots/populations'
+import { latestRun } from '../utils/debouncedLatest'
 import { getJson, tryApi } from '../utils/api'
 import { makePopPathRemap, type PopIdent } from '../utils/popRenameRemap'
 import { usePopSelectionMode } from './usePopSelectionMode'
@@ -205,11 +206,18 @@ export function useSummaryData(opts: {
   const popsQuery = (pt: string, gran: string) =>
     ({ projectUid: projectUid.value, imageUids: imageUids.value, setUid: setUid.value,
        popType: pt, granularity: gran as 'cell' | 'track' })
-  async function loadPops() {
-    if (!imageUid.value && !imageUids.value.length) { segPops.value = []; return }
-    segPops.value = await fetchSegmentationPops(popsQuery(popType.value, granularity.value))
-    mergeColors(segPops.value)
+  // latest-wins: an image / set / popType switch whose earlier reply lands last must not list the
+  // previous selection's populations
+  const popsLoader = latestRun<PopsQuery>(async (q, isCurrent) => {
+    const groups = await fetchSegmentationPops(q)
+    if (!isCurrent()) return
+    segPops.value = groups
+    mergeColors(groups)
     warmColors()
+  })
+  function loadPops(): Promise<void> {
+    if (!imageUid.value && !imageUids.value.length) { popsLoader.cancel(); segPops.value = []; return Promise.resolve() }
+    return popsLoader.run(popsQuery(popType.value, granularity.value))
   }
   // Pre-warm colours for EVERY (popType, granularity) the specs can offer — the board hosts a mix, but
   // loadPops only fetches the ACTIVE slot's popType. Without this, a slot never made active has no
@@ -328,7 +336,7 @@ export function useSummaryData(opts: {
     _prevSegIdents = nextIdents
   })
   onMounted(async () => { ws.on('gating:pop-tree', onPopTree); await loadSpecs(); await loadPops(); await loadAttrs() })
-  onUnmounted(() => ws.off('gating:pop-tree', onPopTree))
+  onUnmounted(() => { ws.off('gating:pop-tree', onPopTree); popsLoader.cancel() })
 
   return {
     // data

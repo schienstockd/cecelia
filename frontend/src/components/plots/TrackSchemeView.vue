@@ -39,6 +39,7 @@ import { useDataRefresh } from '../../composables/useDataRefresh'
 import { useFieldDraft } from '../../composables/useFieldDraft'
 import { useViewerStore } from '../../stores/viewer'
 import { getJson } from '../../utils/api'
+import { latestRun } from '../../utils/debouncedLatest'
 import { usePlotResize } from '../../composables/usePlotResize'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf, svgDoc, svgEsc }
   from '../../plots/export'
@@ -263,16 +264,20 @@ const summary = computed(() => {
 })
 
 // ── data ──────────────────────────────────────────────────────────────────────
-async function loadValueNames() {
-  if (!props.projectUid || !imageUid.value) { valueNames.value = []; return }
+// latest-wins: an image switch whose earlier reply lands last must not offer that image's segmentations
+const valueNamesLoader = latestRun<string>(async (q, isCurrent) => {
   try {
-    const q = `projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
-              (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : '')
     const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]; valueName?: string }>(`/api/gating/channels?${q}`)
+    if (!isCurrent()) return
     valueNames.value = d.valueNames ?? []
     trackedNames.value = d.trackedValueNames ?? []
     activeName.value = d.valueName ?? ''
   } catch { /* the paths request reports its own failure */ }
+})
+function loadValueNames(): Promise<void> {
+  if (!props.projectUid || !imageUid.value) { valueNamesLoader.cancel(); valueNames.value = []; return Promise.resolve() }
+  return valueNamesLoader.run(`projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
+    (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : ''))
 }
 
 /**
@@ -839,7 +844,7 @@ const esc = svgEsc
 // the observer's callback writes into the element it observes — see usePlotResize for why that
 // loops and what stops it
 const plotBox = usePlotResize(host, render)
-onBeforeUnmount(() => { if (host.value) host.value.innerHTML = '' })
+onBeforeUnmount(() => { if (host.value) host.value.innerHTML = ''; valueNamesLoader.cancel() })
 watch([win, markers, links, overlaps, selected, splitAt, pendingTracks, detLane, untrackedVisible, detSel,
        claudeHighlightTracks],
       () => nextTick(() => plotBox.redraw()))

@@ -24,7 +24,7 @@ import { addBypassingStaging } from '../../utils/manualApplyStaging'
 import { remapPopKeys, watchPopRenames } from '../../utils/popRenameRemap'
 import { watchAppearingTransientPops } from '../../utils/transientPopHighlight'
 import { usePopSelectionMode } from '../../composables/usePopSelectionMode'
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useViewerStore, type TrackHighlight, type PickHighlight } from '../../stores/viewer'
 import { assistantMarkOn } from '../../utils/viewer/markLifetime'
 import { escapeClearsSelection } from '../../utils/typingTarget'
@@ -45,7 +45,8 @@ import { isInteractiveView, pageViews, migrateViewKey, railFor, popTypesFor, sin
   from '../../components/canvas/interactiveViews'
 import PlotPicker from '../../components/canvas/PlotPicker.vue'
 import SeriesPicker from '../../components/canvas/SeriesPicker.vue'
-import { fetchSegmentationPops } from '../../plots/populations'
+import { fetchSegmentationPops, type PopsQuery } from '../../plots/populations'
+import { latestRun } from '../../utils/debouncedLatest'
 import { granularityFor } from '../../plots/popTypes'
 import { usePopFamily } from '../../composables/usePopFamily'
 import { tkey, seriesMemo } from '../../plots/series'
@@ -310,9 +311,16 @@ const activeGranularity = computed<'cell' | 'track'>(() => {
 // query param rather than filtered here, because the server evaluates each tracked segmentation's
 // gates to build the list and there is no reason to buy eight answers to throw away.
 const segPops = ref<SegmentationPops[]>([])
-async function loadSegPops() {
-  if (!activeIsPopsView.value) { segPops.value = []; return }
-  segPops.value = await fetchSegmentationPops({
+// latest-wins: an image / segmentation / family switch whose earlier reply lands last must not list
+// the previous selection's populations
+const segPopsLoader = latestRun<PopsQuery>(async (q, isCurrent) => {
+  const groups = await fetchSegmentationPops(q)
+  if (isCurrent()) segPops.value = groups
+})
+onBeforeUnmount(() => segPopsLoader.cancel())
+function loadSegPops() {
+  if (!activeIsPopsView.value) { segPopsLoader.cancel(); segPops.value = []; return }
+  void segPopsLoader.run({
     projectUid: projectUid.value, imageUids: props.imageUid ? [props.imageUid] : [],
     setUid: null, valueName: g.valueName || null,
     popType: activeFamily.value, granularity: activeGranularity.value })

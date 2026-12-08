@@ -184,3 +184,41 @@ export function debouncedLatest<A>(
     state: () => state,
   }
 }
+
+export interface LatestRun<A> {
+  /** Start `work(arg)`, superseding any earlier call. Resolves once the scheduler is idle — i.e. the
+   *  LATEST call has applied (or dropped) its result — so an `await run(q)` reads the current state. */
+  run(arg: A): Promise<void>
+  /** Supersede everything: a reply in flight can no longer land. Pending `run` promises resolve. */
+  cancel(): void
+}
+
+/**
+ * Latest-wins for a plain list read that a watcher fires on every image / set / family switch — the
+ * same scheduler with no debounce (`wait: 0`), plus a promise for the caller that needs the answer.
+ *
+ * The failure it exists for is the A→B switch whose A reply arrives last: assigned unguarded, it puts
+ * A's list in a picker labelled B until the next reload. `work` must check `isCurrent()` after its
+ * await and before it assigns anything.
+ */
+export function latestRun<A>(
+  work: (arg: A, isCurrent: () => boolean) => Promise<void>,
+  onError?: (error: unknown) => void,
+): LatestRun<A> {
+  let waiters: (() => void)[] = []
+  const sched = debouncedLatest<A>(work, {
+    wait: 0,
+    onError,
+    onState: s => {
+      if (s !== 'idle') return
+      const w = waiters; waiters = []
+      for (const f of w) f()
+    },
+  })
+  return {
+    run(arg: A) {
+      return new Promise<void>(resolve => { waiters.push(resolve); sched.schedule(arg) })
+    },
+    cancel() { sched.cancel() },
+  }
+}

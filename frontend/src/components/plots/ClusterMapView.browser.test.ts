@@ -11,6 +11,7 @@ import { frames, mountInto } from '../../test/browser/mount'
 import { RESIZE_SETTLE_MS } from '../../utils/resizePaint'
 import { activePlotLoads } from '../../utils/plotReady'
 import { SPLAT_MIN } from '../../plots/dotSplat'
+import { tkey } from '../../plots/series'
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 
@@ -278,5 +279,39 @@ describe('ClusterMapView, a cloud past SPLAT_MIN', () => {
       expect(Math.max(...cells) / Math.min(...cells)).toBeLessThan(1.05)
       expect(inked(W / 2, H / 2)).toBe(0)                               // the fourth cell is empty
     } finally { restore() }
+  })
+})
+
+// An image switch A→B whose first /api/plots/populations reply is slow: the colour/facet-by population
+// picker must end on B's populations, not on A's reply landing last (fanout-b99c37a3).
+describe('ClusterMapView population picker, quick image switch', () => {
+  it('a slow earlier populations reply does not overwrite the current image’s list', async () => {
+    let releaseA: () => void = () => {}
+    let heldA = false
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = new URL(String(url), location.origin)
+      if (u.pathname === '/api/plots/cluster-map') return new Response(new Float32Array([0, 0, 0, -1, 1, 1, 1, 0, -1, 2]).buffer)
+      if (u.pathname === '/api/plots/populations') {
+        const img = u.searchParams.get('imageUid') ?? ''
+        if (img === 'A' && !heldA) { heldA = true; await new Promise<void>(r => { releaseA = r }) }
+        return new Response(JSON.stringify([{ valueName: 'cyto', populations: [
+          { path: `/${img}`, name: img, colour: '#ff0000', popType: 'live', uid: '', granularity: 'cell' }] }]),
+        { headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response('[]', { headers: { 'Content-Type': 'application/json' } })
+    }))
+    const imageUids = ref(['A'])
+    const view = ref<{ plotSettings: Record<string, { options?: () => unknown }> } | null>(null)
+    const state = reactive({ colourBy: 'population' as const })
+    mountInto(() => h(WithRoute, null, () => h('div', { style: 'width:500px;height:500px' }, [h(ClusterMapView, {
+      ref: view, projectUid: 'p', imageUids: imageUids.value, setUid: null, popType: 'clust', suffix: 'default', state })])))
+    await wait(100)
+    expect(heldA, 'A’s populations read is in flight').toBe(true)
+    imageUids.value = ['B']
+    await wait(200)                     // B asked for (and, unguarded, answered) while A is still held
+    releaseA()
+    await wait(200); await frames(2)    // A's reply lands last
+    const opts = await view.value!.plotSettings.colourPops!.options!() as string[]
+    expect(opts).toEqual([tkey('live', 'cyto', '/B')])
   })
 })
