@@ -46,7 +46,7 @@ import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import PlotSpinner from './PlotSpinner.vue'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf, figureToSvg } from '../../plots/export'
 import { useDataRefresh } from '../../composables/useDataRefresh'
-import { debouncedLatest } from '../../utils/debouncedLatest'
+import { debouncedLatest, latestRun } from '../../utils/debouncedLatest'
 import { followSelection, selectionMissed, EMPTY_TRACK_SELECTION,
          type CanvasTrackSelection } from '../../lib/trackSelection'
 import { usePlotResize } from '../../composables/usePlotResize'
@@ -161,13 +161,13 @@ const follow = computed(() =>
 const pinned = computed(() => follow.value?.ids ?? [])
 const effectiveValueName = computed(() => follow.value?.valueName || valueName.value)
 
-async function loadColumns() {
-  if (!props.projectUid || !imageUid.value) { valueNames.value = []; colorOptions.value = []; return }
+// latest-wins: an image switch whose earlier reply lands last must not offer that image's columns (and
+// clear a colour-by the current image does have)
+const columnsLoader = latestRun<string>(async (q, isCurrent) => {
   try {
-    const q = `projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
-              (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : '')
     const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]
                               valueName?: string; columns?: string[] }>(`/api/gating/channels?${q}`)
+    if (!isCurrent()) return
     valueNames.value = d.valueNames ?? []
     trackedNames.value = d.trackedValueNames ?? []
     activeName.value = d.valueName ?? ''
@@ -177,8 +177,13 @@ async function loadColumns() {
     colorOptions.value = d.columns ?? []
     if (colorBy.value && !colorOptions.value.includes(colorBy.value)) colorBy.value = ''
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    if (isCurrent()) error.value = e instanceof Error ? e.message : String(e)
   }
+})
+function loadColumns(): Promise<void> {
+  if (!props.projectUid || !imageUid.value) { columnsLoader.cancel(); valueNames.value = []; colorOptions.value = []; return Promise.resolve() }
+  return columnsLoader.run(`projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
+    (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : ''))
 }
 
 /** The cohort query: the board's compare/population context, translated once (plots/trackGroups.ts). */
@@ -411,7 +416,7 @@ async function render() {
 // request behind it, so without the wheel the control looks like it did nothing.
 const plotBox = usePlotResize(host, render, { slowPaint: true })
 const redrawing = plotBox.redrawing
-onBeforeUnmount(() => { node?.remove(); node = null })
+onBeforeUnmount(() => { node?.remove(); node = null; columnsLoader.cancel() })
 // `showEnds` is a REDRAW, not a refetch — the endpoints are derived from points the panel already
 // holds, so the toggle must be in this list and not in the load watchers above.
 watch([mode, rows, split, showEnds, claudeTrackIds], () => nextTick(() => plotBox.redraw()))

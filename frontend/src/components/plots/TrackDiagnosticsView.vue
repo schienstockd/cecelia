@@ -52,6 +52,7 @@ import { useDataRefresh } from '../../composables/useDataRefresh'
 import { usePlotResize } from '../../composables/usePlotResize'
 import { useViewerStore } from '../../stores/viewer'
 import { getJson } from '../../utils/api'
+import { latestRun } from '../../utils/debouncedLatest'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf } from '../../plots/export'
 import { fitCellTitles } from '../../plots/plot'
 import type { PopTypeOption } from '../../plots/popTypes'
@@ -117,17 +118,21 @@ const groups = computed(() => diagGroups(data.value))
 const dropped = computed(() => data.value?.dropped ?? 0)
 
 /** Which segmentations this image has — the same list the track-gating axes read. */
-async function loadValueNames() {
-  if (!props.projectUid || !imageUid.value) { valueNames.value = []; return }
+// latest-wins: an image switch whose earlier reply lands last must not offer that image's segmentations
+const valueNamesLoader = latestRun<string>(async (q, isCurrent) => {
   try {
-    const q = `projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
-              (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : '')
     const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]
                               valueName?: string }>(`/api/gating/channels?${q}`)
+    if (!isCurrent()) return
     valueNames.value = d.valueNames ?? []
     trackedNames.value = d.trackedValueNames ?? []
     activeName.value = d.valueName ?? ''
   } catch { /* the diagnostics request reports its own failure */ }
+})
+function loadValueNames(): Promise<void> {
+  if (!props.projectUid || !imageUid.value) { valueNamesLoader.cancel(); valueNames.value = []; return Promise.resolve() }
+  return valueNamesLoader.run(`projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
+    (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : ''))
 }
 
 /** The cohort query: the board's compare/population context, translated once (plots/trackGroups.ts). */
@@ -367,7 +372,7 @@ function renderHeading(d: DiagnosticsResponse) {
 // split / theme / resize redraw with no request behind it, so without the wheel it reads as nothing.
 const plotBox = usePlotResize(host, render, { slowPaint: true })
 const redrawing = plotBox.redrawing
-onBeforeUnmount(() => { node?.remove(); node = null })
+onBeforeUnmount(() => { node?.remove(); node = null; valueNamesLoader.cancel() })
 watch([mode, data, split], () => nextTick(() => plotBox.redraw()))
 
 // ── export (the generic panel contract — plots/export.ts) ──

@@ -35,7 +35,7 @@ import MethodsReportModal from '../components/MethodsReportModal.vue'
 import { downloadRoCrate } from '../utils/methodsReport'
 import PoolThrottle from '../components/PoolThrottle.vue'
 import ChipSelect, { type ChipOption } from '../components/ChipSelect.vue'
-import { debouncedLatest } from '../utils/debouncedLatest'
+import { debouncedLatest, latestRun } from '../utils/debouncedLatest'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useProjectStore } from '../stores/project'
 import { useSettingsStore } from '../stores/settings'
@@ -438,16 +438,22 @@ function defFor(fn: string) { return allTaskDefs.value.find(d => d.fun_name === 
 // picker (popType=labels → one entry per value_name). Segmentations are shared across the run's
 // images (same pipeline), so the first image is representative. Drives one QC thumbnail per value_name.
 const qcValueNames = ref<string[]>([])
-async function loadQcValueNames() {
-  const uid = projectMeta.current?.uid
-  const first = liveLayout.value.imageIds[0]
-  if (!uid || !first) { qcValueNames.value = []; return }
+// latest-wins: a run or image switch whose earlier reply lands last must not show that run's segmentations
+const qcValueNamesLoader = latestRun<{ uid: string; first: string }>(async ({ uid, first }, isCurrent) => {
+  let names: string[] = []
   try {
     const res = await tryApi(getJson<{ valueName: string }[]>('/api/plots/populations',
       { query: { projectUid: uid, imageUid: first, popType: 'labels' } }))
-    const groups = res.ok ? res.data : []
-    qcValueNames.value = groups.map(g => g.valueName)
-  } catch { qcValueNames.value = [] }
+    names = (res.ok ? res.data ?? [] : []).map(g => g.valueName)
+  } catch { names = [] }
+  if (isCurrent()) qcValueNames.value = names
+})
+onUnmounted(() => qcValueNamesLoader.cancel())
+function loadQcValueNames() {
+  const uid = projectMeta.current?.uid
+  const first = liveLayout.value.imageIds[0]
+  if (!uid || !first) { qcValueNamesLoader.cancel(); qcValueNames.value = []; return }
+  void qcValueNamesLoader.run({ uid, first })
 }
 
 // QC-producing columns in the selected run: distinct nodes whose task declares a qcPlot.

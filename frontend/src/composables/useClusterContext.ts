@@ -72,10 +72,12 @@ export function useClusterContext(opts: {
     if (!projectUid.value || !imageUids.value[0]) { clusterFeatures.value = {}; featureFallback.value = []; return }
     const pt = popType.value
     const query = { projectUid: projectUid.value, imageUid: imageUids.value[0], popType: pt }
+    const superseded = () => pt !== popType.value || query.imageUid !== imageUids.value[0]
+      || query.projectUid !== projectUid.value
     try {
       // no reply (status 0) is logged by the catch below, as before — so not twice
       const d = await getJson<Record<string, any>>('/api/gating/channels', { query, quiet: [0] }) ?? {}   // eslint-disable-line @typescript-eslint/no-explicit-any
-      if (pt !== popType.value) return              // superseded by a popType switch — that load applies
+      if (superseded()) return                      // a popType / image switch since — that load applies
       loadedPopType.value = pt
       clusterFeatures.value = d.clusterFeatures ?? {}
       clusterIds.value = d.clusterIds ?? {}
@@ -99,7 +101,7 @@ export function useClusterContext(opts: {
       suffixes.value = d.clusterSuffixes ?? []
       if (suffixes.value.length && !suffixes.value.includes(suffix.value)) suffix.value = suffixes.value[0]
     } catch (e) {
-      if (pt !== popType.value) return
+      if (superseded()) return
       // an error reply was logged by the client; it just clears the features
       if (e instanceof ApiError && e.status !== 0) { clusterFeatures.value = {}; featureFallback.value = []; return }
       log.error(`Cluster features: ${e instanceof Error ? e.message : String(e)}`, { source: 'cluster' })
