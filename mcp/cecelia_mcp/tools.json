@@ -74,6 +74,7 @@
     "create_notebook": "add",
     "create_chain": "add",
     "add_analysis_board": "add",
+    "add_to_workbench": "add",
     "add_gate": "add",
     "add_boolean_pop": "add",
     "add_filter_pop": "add",

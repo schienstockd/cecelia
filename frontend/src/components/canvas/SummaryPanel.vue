@@ -13,6 +13,7 @@
 import { isTrackFamily } from '../../plots/popTypeRegistry'
 import { ref, computed, watch, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
 import CanvasPanel from './CanvasPanel.vue'
+import { claudeProposal } from '../../utils/authorStamp'
 import TeleportPopover from '../TeleportPopover.vue'
 import PlotChart from '../plots/PlotChart.vue'
 import { hmmFitNote } from '../../utils/hmmFitNote'
@@ -90,6 +91,7 @@ const props = defineProps<{
   // navigation). Seeded lazily from the spec's defaults; written back on user change.
   ui: { popType?: string; chartType?: ChartType; measure?: string; bins?: number; normalize?: boolean; errorMetric?: 'sd' | 'sem' | 'ci95'; groupBy?: string;
         statsSuffix?: string; elbowMetric?: ElbowMetric; waveValue?: WaveValue; matrixMode?: MatrixMode; zscore?: boolean; heatmapValues?: boolean; matrixNormalize?: MatrixNormalize; tissueEdge?: string; smooth?: number; interval?: boolean;
+        createdBy?: unknown   // set on a plot Claude added (the Workbench), shown as ✦
         statUnit?: StatUnit; imageAgg?: ImageAgg   // datapoint = each cell/track, or each image's mean/median/total (one dot per image)
         perPop?: string       // one of the picked populations, dividing the others per image (utils/perPopulation.ts)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
@@ -1471,7 +1473,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
 </script>
 
 <template>
-  <CanvasPanel :index="index" :active="active" :arrange="arrange" :title="spec.label"
+  <CanvasPanel :index="index" :active="active" :arrange="arrange" :title="spec.label" :claude="claudeProposal(ui?.createdBy)"
                :persist-key="persistKey" :docked="docked"
                @activate="emit('activate', $event)" @remove="emit('remove')">
     <template #actions>

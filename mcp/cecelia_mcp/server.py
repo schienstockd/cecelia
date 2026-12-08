@@ -737,6 +737,32 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
 
 
 @_tool
+def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
+    """ADD plots to the WORKBENCH of one set — the /workbench page, where the user and you discuss a set
+    on one free canvas. NOT the Analysis page: when the user says "the workbench", use this tool, and
+    use add_analysis_board only when they ask for a board on the Analysis page.
+
+    Additive: it cannot move, change or remove anything on the Workbench, yours included. The plots
+    appear on the user's open Workbench without a reload, marked as yours (✦), beside what they placed;
+    they move or close them like their own. `set_uid` is the set whose Workbench gets them (list_images
+    reports each image's set); it is never read from what the user has open, so name it.
+
+    `plots` takes exactly the entries add_analysis_board takes (plot, measure, chart, pops, groupBy,
+    statUnit, imageAgg, perPop, title), validated the same way, with these views:
+      - "gatingStrategy", "trackPaths", "trackDiagnostics", "popPositions", "hmmStateCards",
+        "motifCards", "figure" — the fields as in add_analysis_board;
+      - "images" (the set's image table) and "runs" (the set's task runs, as the Task Manager lists
+        them) — no fields.
+    The clustering views are not on the Workbench; put those on a board.
+
+    There is no `compare_by`: what the plots compare across images is the Workbench's own control,
+    which follows the set's experiment design when it has one. Leave `statUnit` unset on such a set.
+    Name what you added and which values you defaulted. The reply's `resolvedPops` is as in
+    add_analysis_board."""
+    return _client.add_to_workbench(project_uid, set_uid, plots)
+
+
+@_tool
 def get_analysis_boards(project_uid: str) -> dict:
     """The Analysis boards this project already has, and WHAT EACH ONE SHOWS — read this before
     proposing a figure, so you extend the user's thinking instead of rebuilding it.

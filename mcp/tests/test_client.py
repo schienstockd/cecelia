@@ -118,6 +118,7 @@ class ClientTest(unittest.TestCase):
             # changes the open viewer's contrast / channels / 3D / camera, which the viewer saves as
             # that image's display settings — no data, gates or pixels; the user resets it by hand
             ("POST", "/api/viewer/view"),
+            ("POST", "/api/workbench/add"),  # create-only: appends plots to one set's Workbench
         ])
 
     def test_every_route_the_client_calls_is_on_the_allow_list(self):

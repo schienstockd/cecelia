@@ -49,6 +49,7 @@ import { useCaptureReshowStore } from '../../stores/captureReshow'
 import { resolveStoredAddress, type OverlayMark } from '../../utils/captureAddress'
 import type { CaptureEnvelope } from '../../utils/kiwiCaptures'
 import { restorePanelsFromCapture, mergePanelsFromCapture, type CapturedPanel } from '../../utils/restorePanels'
+import { unplacedUnits, unitPanelState, unitsNeedLocalScope, PLACED_KEY, type WorkbenchUnit } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 
@@ -370,7 +371,24 @@ watch(() => reshowStore.pending, () => {
 // Show a capture over this canvas — the Workbench page's handoff. A method, not a prop: reopening the
 // same capture twice must show it twice, and nothing stale is left behind once the canvas closes it.
 function reshow(env: CaptureEnvelope) { reshown.value = { ...env } }
-defineExpose({ reshow })
+// The Workbench places the agent's units (utils/workbenchUnits.ts): each one once, as a panel built
+// from its board-slot state; the placed ids persist in `shared`, so a closed unit stays closed. A unit
+// naming its own populations needs local scope, flipped through the user's own scope switch, which
+// first gives every open panel a copy of the global selection so nothing already drawn changes.
+function placeAgentUnits(units: readonly WorkbenchUnit[]) {
+  const todo = unplacedUnits(units, shared.value[PLACED_KEY])
+  if (!todo.length) return
+  if (scope.value === 'global' && unitsNeedLocalScope(todo)) setScope('local')
+  for (const u of todo) {
+    add()
+    const p = panels.value.at(-1)
+    if (p) p.state = { ...p.state, ...unitPanelState(u, u.kind === 'interactive'
+      ? INTERACTIVE_VIEWS[u.ref]?.initialState?.() : undefined) } as PanelState
+  }
+  shared.value[PLACED_KEY] = [...(Array.isArray(shared.value[PLACED_KEY]) ? shared.value[PLACED_KEY] as string[] : []),
+                              ...todo.map(u => u.id)]
+}
+defineExpose({ reshow, placeAgentUnits })
 // Address bag CaptureViewSurface expects.
 const reshownAddress = computed(() => resolveStoredAddress(reshown.value?.address, projectUid.value))
 const reshownAddressLine = computed(() => {

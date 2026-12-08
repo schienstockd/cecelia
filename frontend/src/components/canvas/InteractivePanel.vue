@@ -10,6 +10,7 @@
 import { computed, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
 import CanvasPanel from './CanvasPanel.vue'
+import { claudeProposal } from '../../utils/authorStamp'
 import type { ArrangeCmd } from '../../composables/useFloatingPanel'
 import { INTERACTIVE_VIEWS } from './interactiveViews'
 import { useVisualPanel } from '../../composables/useVisualPanel'
@@ -63,7 +64,7 @@ useVisualPanel(
 
 <template>
   <CanvasPanel :index="index" :active="active" :arrange="arrange" :persist-key="persistKey" :docked="docked"
-               :title="entry?.label ?? view" :square="entry?.square ?? false"
+               :title="entry?.label ?? view" :square="entry?.square ?? false" :claude="claudeProposal(state?.createdBy)"
                @activate="emit('activate', $event)" @remove="emit('remove')">
     <!-- `plot-id` forwards the panel's persistKey to the interactive view so the view can filter
          Claude's point-out marks (`stores/viewer.ts::plotMarks`) by (family, plotId). Views that

@@ -97,7 +97,7 @@ on real data, spot-check results; *Tested* — a test fails when the result is w
 | Page | What it's for | Summarised on | Guide | Maturity | Claude |
 |---|---|---|---|---|---|
 | Analysis board | Combine any plots across pages and images; export PDF or CSV |  | Build plots | Beta | Claude Code builds a board of plots for you |
-| Workbench | One set on one canvas: plots, figures, images and runs together |  |  | Experimental |  |
+| Workbench | One set on one canvas: plots, figures, images and runs together |  |  | Experimental | Claude Code adds plots to it, marked ✦ |
 | Blackboard | Notes for an open question, versioned, tagged good or bad |  | Use the blackboard |  | Kiwi replies you save land here; Claude Code writes entries |
 | Notebooks | Pluto (Julia) notebooks for what the board can’t do |  | Create a notebook | Experimental | Claude Code writes a notebook for you |
 | Animation | Keyframe a fly-through of one image into a movie |  | Build an animation | Beta |  |

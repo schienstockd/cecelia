@@ -42,6 +42,8 @@ const props = withDefaults(defineProps<{
   // space — snap the free-floating panel's height to its width on resize. No-op when docked (the board
   // grid owns slot size) or collapsed.
   square?: boolean
+  // set when Claude added this panel (the Workbench's agent units): the tooltip for the ✦ in the title
+  claude?: string
 }>(), { active: false, removable: true, arrange: null, docked: false, autoHide: true, square: false })
 const emit = defineEmits<{ activate: [number]; remove: [] }>()
 
@@ -217,7 +219,8 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null })
         --><i v-else class="pi pi-arrows-alt drag-icon grip" draggable="true"
              v-tooltip.bottom="'Drag to move / swap'" @mousedown.stop @click.stop /><!--
         --><span class="panel-title-txt"
-                 v-tooltip.bottom="docked ? undefined : 'Drag to move'">{{ title }}</span></span>
+                 v-tooltip.bottom="docked ? undefined : 'Drag to move'">{{ title }}</span><!--
+        --><i v-if="claude" class="pi pi-sparkles panel-claude" v-tooltip.bottom="claude" :aria-label="claude" /></span>
       <span class="panel-spacer" />
       <!-- 3-state cycle: auto (default, hover to show) → always visible → always hidden. Only
            renders when there ARE controls to reveal and auto-hide is active. -->
@@ -283,6 +286,7 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null })
 .panel-title { display: inline-flex; align-items: center; gap: var(--cc-space-2xs); font-weight: 700; font-size: var(--cc-fs-sm);
   letter-spacing: 0.02em; user-select: none; min-width: 0; }
 .panel-title-txt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.panel-claude { font-size: var(--cc-fs-2xs); color: var(--cc-claude); flex: none; }
 .drag-icon { font-size: var(--cc-fs-2xs); opacity: 0.55; flex: none; }
 /* docked panels: the drag icon IS the reorder handle (in-flow in the header → aligned with the other
    buttons, no absolute overlay to collide with the pin). Its native dragstart bubbles to the board slot. */
