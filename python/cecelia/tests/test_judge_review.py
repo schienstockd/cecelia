@@ -580,10 +580,6 @@ class EvidenceTest(unittest.TestCase):
                       self.rv._highlight("then :7 again", use_colour=True))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 @unittest.skipIf(sys.platform == "win32", "pty and termios are POSIX-only")
 class ReadKeyTest(unittest.TestCase):
     """`read_key` on a real (pseudo-)terminal: one byte answers, no Enter."""
@@ -636,3 +632,7 @@ class ReadKeyTest(unittest.TestCase):
     def test_ctrl_d_is_end_of_input(self):
         with self.assertRaises(EOFError):
             self.press(b"\x04")
+
+
+if __name__ == "__main__":
+    unittest.main()

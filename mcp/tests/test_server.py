@@ -1192,10 +1192,6 @@ class DiscoveryToggleQcTest(unittest.TestCase):
             self.assertIn("seg.fragmented", log)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NoGuiSurfaceTest(unittest.TestCase):
     """No-GUI mode (CECELIA_MCP_NO_GUI=1, HEADLESS_MODE_PLAN P2): the tools that read or drive the GUI
     are not registered, and the briefing says what replaces the GUI's half of the rules."""
@@ -1361,3 +1357,7 @@ class ReadOutputFiltersTest(unittest.TestCase):
             self.assertIn(repr(bad), msg)
             for k in ("solo", "mv@cell:base@i1", "mv@track:base@i1"):
                 self.assertIn(k, msg)
+
+
+if __name__ == "__main__":
+    unittest.main()

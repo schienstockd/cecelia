@@ -185,10 +185,6 @@ class TestContainer(unittest.TestCase):
             self.assertIn('reason', oir_meta.acquisition_settings(os.path.join(d, 'missing.oir')))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class TestTechnology(unittest.TestCase):
     """The lasers decide the technology, not the system: both lab files are two-photon."""
 
@@ -197,3 +193,7 @@ class TestTechnology(unittest.TestCase):
         for name in ('oir_fv4000_3.2.1_imageProperties.xml', 'oir_fvmpe-rs_2.3.2_imageProperties.xml'):
             with self.subTest(fixture=name), open(os.path.join(fix, name), 'rb') as f:
                 self.assertEqual(oir_meta.parse_settings(f.read())['technology'], 'two-photon')
+
+
+if __name__ == '__main__':
+    unittest.main()

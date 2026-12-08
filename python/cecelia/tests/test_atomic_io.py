@@ -241,10 +241,6 @@ class TextIoDeclaresEncodingTest(unittest.TestCase):
             + "\n  ".join(offenders))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ProgressGoesThroughTheLoggerTest(unittest.TestCase):
     """No module may print a `[PROGRESS]` line by hand — it must go through `StdoutLogger.progress`.
 
@@ -279,3 +275,7 @@ class ProgressGoesThroughTheLoggerTest(unittest.TestCase):
             "emit progress with `script_utils.get_logfile_utils(params).progress(n, total)`, "
             "not a bare print — see PROGRESS_MIN_FRACTION",
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

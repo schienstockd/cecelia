@@ -920,10 +920,6 @@ class PredictSliceTest(unittest.TestCase):
                              spec_entry('coastal', {'model': 'm.pt', 'cellChannels': [0]}))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class FrameIntervalFromManifestTest(unittest.TestCase):
     """What frame rate a model was trained at — or a refusal to guess.
 
@@ -1403,3 +1399,7 @@ class CoastalRunnerTest(unittest.TestCase):
             with open(qc, encoding='utf-8') as f:
                 out = json.load(f)
         self.assertEqual(out['runEnv'], {'device': 'cpu', 'blockSize': 512, 'overlap': 30})
+
+
+if __name__ == '__main__':
+    unittest.main()

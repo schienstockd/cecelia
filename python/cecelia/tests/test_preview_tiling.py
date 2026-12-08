@@ -73,10 +73,6 @@ class RunTileSeamsTest(unittest.TestCase):
         self.assertEqual(_run_tile_seams({}, FULL, 512), {})
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class PreviewCallsPredictSliceCorrectlyTest(unittest.TestCase):
     """The preview's call to `predict_slice` matches the method's own signature.
 
@@ -368,3 +364,7 @@ class PreviewPostProcessRunsAfterTheMergeTest(unittest.TestCase):
         self.assertEqual(passes[1]['objects'], 0)
         # the id RANGES are untouched: post_process zeroes and reshapes, it never renumbers
         self.assertEqual([(p['from'], p['to']) for p in passes], [(1, 1), (2, 2)])
+
+
+if __name__ == '__main__':
+    unittest.main()

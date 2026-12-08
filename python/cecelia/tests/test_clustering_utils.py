@@ -98,10 +98,6 @@ class TestSplitBackExtraObs(unittest.TestCase):
         self.assertIn("spatial.comp.Bqc.t2.default", cols)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class TestFindPopulationsReadOnlyMatrix(unittest.TestCase):
     """A feature matrix built from a DataFrame (as clustPops' runner does) is read-only under
     pandas copy-on-write; the in-place transform/normalise steps must not fail writing into it.
@@ -299,3 +295,7 @@ class TestSplitBackExtraObsm(unittest.TestCase):
         df = view.as_df()
         self.assertAlmostEqual(float(df.loc[df["label"] == 2, "path.mv"].iloc[0]), 1.0)
         view.close()
+
+
+if __name__ == '__main__':
+    unittest.main()

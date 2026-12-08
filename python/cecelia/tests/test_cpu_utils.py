@@ -144,10 +144,6 @@ class CoastalUsesTheBudgetTest(unittest.TestCase):
         self.assertLessEqual(coastal_utils.PREDICT_WORKERS, coastal_utils.FLOW_WORKERS)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class MemoryBoundedConcurrencyTest(unittest.TestCase):
     """`concurrency_for_memory` — how wide a RAM-bounded stage may run.
 
@@ -258,3 +254,7 @@ class LinearStageWideningTest(unittest.TestCase):
         for raw in ('0', '', 'no', 'off', 'false', 'maybe'):
             env = {self.ENV: '8', self.WIDEN: raw, self.CPUS: '32'}
             self.assertEqual(cpu_utils.task_workers(scales_linearly=True, env=env), 8, raw)
+
+
+if __name__ == '__main__':
+    unittest.main()

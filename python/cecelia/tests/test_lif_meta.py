@@ -112,10 +112,6 @@ class TestFile(_LifCase):
         self.assertIn('no camera settings', self.settings(xml, series=0)['reason'])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 CONFOCAL = os.path.join(_FIX, 'lif_sp8_las-x-3.5.7_header.xml')
 
 
@@ -161,3 +157,7 @@ class TestConfocalSequential(_LifCase):
         mer = self.settings(self.xml, series=1)
         self.assertEqual(mer['imageName'], 'Mer1')
         self.assertNotEqual([c['hv'] for c in mer['channels']], [c['hv'] for c in self.s['channels']])
+
+
+if __name__ == '__main__':
+    unittest.main()

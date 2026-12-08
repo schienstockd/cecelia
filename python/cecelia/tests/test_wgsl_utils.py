@@ -346,10 +346,6 @@ class MipRenderTest(unittest.TestCase):
         self.assertLessEqual(int(np.abs(held.astype(np.int32) - alone.astype(np.int32)).max()), 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OverlayRenderTest(unittest.TestCase):
     """A point marks the voxel it was measured from at any camera — the overlay pass shares the
     raycast's uniform block, so this checks the host's instance layout and draw, not the maths."""
@@ -401,3 +397,7 @@ class OverlayRenderTest(unittest.TestCase):
                 self.assertTrue(len(xs), "the point drew nothing")
                 self.assertLessEqual(abs(xs.mean() - vx), 1.5)
                 self.assertLessEqual(abs(ys.mean() - vy), 1.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

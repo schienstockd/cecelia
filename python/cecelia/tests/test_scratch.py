@@ -157,10 +157,6 @@ class TripwireTest(unittest.TestCase):
         self.assertEqual(tripwire.diff_snapshots(before, tripwire.snapshot(self.scratch)), (["b"], ["a"]))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class KeepOnlyTest(_ViewCase):
     """`ProjectView.keep_only`: a kept run's `cc` sees only the run's images, so code that loops
     `cc.images` or `cc.set_images(...)` cannot read an excluded image or another set."""
@@ -210,3 +206,7 @@ class KeptRunTest(_ViewCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((out / "sizes.csv").read_text(encoding="utf-8").splitlines(), ["set,n", "set-A,1"])
         self.assertEqual((out / "rel.txt").read_text(encoding="utf-8"), "run1 3")   # cwd is the folder
+
+
+if __name__ == "__main__":
+    unittest.main()

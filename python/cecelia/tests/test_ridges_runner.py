@@ -205,10 +205,6 @@ class StoreAxesTest(unittest.TestCase):
         self.assertEqual(zarr_utils.store_axes(d, 3, ['T', 'Y', 'X']), ['T', 'Y', 'X'])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class RidgesRunnerPyramidTest(RidgesRunnerTest):
     """The mask gets as many levels as the image. A shallower mask has nothing to draw when the
     viewer zooms out on a pyramided image — and reading full-res instead does not scale to a
@@ -222,3 +218,7 @@ class RidgesRunnerPyramidTest(RidgesRunnerTest):
         # Nearest (strided), so every id at a lower level is a real id of level 0 — never a blend.
         np.testing.assert_array_equal(np.asarray(levels[1][:]), labels0[:, ::2, ::2])
         np.testing.assert_array_equal(np.asarray(levels[2][:]), labels0[:, ::4, ::4])
+
+
+if __name__ == '__main__':
+    unittest.main()

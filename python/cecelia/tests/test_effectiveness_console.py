@@ -1095,10 +1095,6 @@ class MechanicalRunVisibilityTest(unittest.TestCase):
                                                   "warnings_emitted": 0}), use_colour=False))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ScrollTest(unittest.TestCase):
     """The scroll window + key decoding both full-screen consoles share."""
 
@@ -1132,3 +1128,7 @@ class ScrollTest(unittest.TestCase):
         self.assertEqual(console.decode_key("\x1b[C"), console.RIGHT)
         self.assertEqual(console.decode_key("\x1bOD"), console.LEFT)
         self.assertEqual(console.decode_key("q"), "q")
+
+
+if __name__ == "__main__":
+    unittest.main()

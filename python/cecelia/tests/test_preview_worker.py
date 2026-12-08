@@ -434,10 +434,6 @@ class PreviewWorkerRenderTest(unittest.TestCase):
             self.assertEqual(self.worker._execute_locked({'type': 'ping'})['protocol'], self.worker.PROTOCOL)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 @unittest.skipUnless(_WORKER.is_file(), f'worker not present at {_WORKER}')
 class PreviewStoreLevelsTest(unittest.TestCase):
     """A preview store has the IMAGE's levels, each equal to the strided pyramid of the full-size
@@ -545,3 +541,7 @@ class PreviewWorkerPortTest(unittest.TestCase):
                 self.assertEqual(_load_worker().PORT, 7676)       # the saved slot, plain shell
                 os.environ['CECELIA_PREVIEW_PORT'] = '7999'       # the backend pins it
                 self.assertEqual(_load_worker().PORT, 7999)
+
+
+if __name__ == '__main__':
+    unittest.main()
