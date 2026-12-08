@@ -470,6 +470,27 @@ function _runner_stream(stream::HTTP.Stream)
     write_http_body!(stream, body)
 end
 
+# The backend's live tasks, for a "Queue after" wait running here (chain/after_live.jl): a sweep the
+# backend runs in-process gets new task ids per value, which this process cannot otherwise see. The
+# backend's `/api/tasks` (merged — it includes ours too, which is harmless). The scheme is the one the
+# backend was told to speak, then the other (its TLS falls back to HTTP/1.1 when no cert can be made).
+function _backend_live_tasks()::Vector{Any}
+    port    = service_port(:backend)
+    schemes = tls_desired() ? ("https", "http") : ("http", "https")
+    err     = nothing
+    for sch in schemes
+        try
+            r = HTTP.get("$sch://127.0.0.1:$port/api/tasks", [api_auth_header(_RUNNER_TOKEN[])];
+                         request_timeout = 2, retry = false, status_exception = true,
+                         require_ssl_verification = false)   # loopback, the backend's self-signed dev cert
+            return JSON3.read(String(r.body), Vector{Any})
+        catch e
+            err = e
+        end
+    end
+    throw(err)
+end
+
 """
     runner_serve(; port = service_port(:runner), host = "127.0.0.1")
 
@@ -489,6 +510,7 @@ function runner_serve(; port::Int = service_port(:runner), host::AbstractString 
     # The chain event bus is in-process, so a chain executing here fires its events here. Same builder
     # the API server uses, so the frames are byte-identical and it can relay them untranslated.
     subscribe_chain_frames!(runner_emit)
+    set_peer_live_tasks!(_backend_live_tasks)   # a "Queue after" wait here sees the backend's runs too
     # Installed BEFORE the startup banner below, so "task runner starting" is the first line a
     # subscriber sees rather than the first one it misses.
     install_log_tee!(_emit_server_log)
