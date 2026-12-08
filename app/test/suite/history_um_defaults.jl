@@ -197,3 +197,40 @@ end
     @test !occursin(r"models\[1\]\.(affinityThreshold|mergeAffinityThreshold|seedBlurSigma)", tuned)
     @test !occursin("models[0].mergeAffinityThreshold", tuned) && !occursin("_groupKeys", tuned)
 end
+
+# A chain node's recorded `node_params` hold a µm key only when the node pinned it (`um_scale = nothing`
+# leaves an omitted one out), and each image ran that pin against ITS scaled default — so the chain-run
+# Methods row compares at the run's image scales, as `history_params_table` does per image.
+@testset "chain-run Methods row — a pinned µm value is read against the run's image scales" begin
+    proj, imgs = _um_history_project("sim" => 0.041, "twoP" => 0.33)
+    task = Cecelia.BayesianTracking()
+    np(extra) = JSON3.read(JSON3.write(Cecelia.resolve_params_unscoped(task,
+        merge(Dict{String,Any}("valueName" => "default", "popsToTrack" => Any["/qc/frags"]), extra);
+        um_scale = nothing)), Dict{String,Any})
+    tpl = ChainTemplate("um-chain", [ChainNode(id = "trk", fn = "tracking.bayesian_tracking", scope = "image",
+                                               params = Dict{String,Any}())], ChainEdge[])
+    report(uids, extra) = begin
+        run = Cecelia.ChainRun("rid", tpl.name, proj.uid, uids, tpl, "hash",
+                               Dict{String,Dict{String,Cecelia.ImageNodeState}}(), time(), "", "",
+                               joinpath(Cecelia._runs_dir(proj), "rid"), ReentrantLock(),
+                               Dict{String,Channel{Nothing}}(), Dict{String,Channel{Nothing}}())
+        run.node_params = Dict{String,Any}("trk" => np(extra))
+        only(l for l in Cecelia._mr_chain(proj, run, Dict(), Dict(), String[]) if occursin("`tracking.bayesian_tracking`", l))
+    end
+    sim = Cecelia.um_auto_scale(imgs["sim"])
+    @test sim != 1 && Cecelia.um_auto_scale(imgs["twoP"]) == 1
+    # 10 is the ×1 default, but SIM images ran 10 against their scaled default (1): changed
+    @test occursin("distThresh=10", report([imgs["sim"].uid], Dict{String,Any}("distThresh" => 10.0)))
+    # the reverse: 1 on a 2P chain is not its default (10)
+    @test occursin("distThresh=1", report([imgs["twoP"].uid], Dict{String,Any}("distThresh" => 1.0)))
+    # pinned at the SIM default on SIM images: not changed; on a mixed run it differs for the 2P image
+    @test !occursin("distThresh", report([imgs["sim"].uid], Dict{String,Any}("distThresh" => 1.0)))
+    @test occursin("distThresh=1", report([imgs["sim"].uid, imgs["twoP"].uid], Dict{String,Any}("distThresh" => 1.0)))
+    # an omitted µm param is not in node_params at all, so it is never reported
+    @test !occursin(r"distThresh|maxSearchRadius", report([imgs["sim"].uid, imgs["twoP"].uid], Dict{String,Any}()))
+    # the RO-Crate's per-image description compares at that one image's scale
+    @test Cecelia._mr_node_params((; node_params = Dict("x" => np(Dict{String,Any}("distThresh" => 10.0)))),
+                                  (; id = "x", fn = "tracking.bayesian_tracking"); um_scales = (sim,)) |>
+          s -> occursin("distThresh=10", s)
+    rm(proj.root; recursive = true)
+end
