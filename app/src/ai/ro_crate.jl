@@ -149,7 +149,7 @@ function _roc_node_action!(g::_RocGraph, run, n, img::CciaImage, root, e, label:
     a = Dict{String,Any}("@id" => _roc_local("run/$(run.id)/$(n.id)/$(img.uid)"), "@type" => "CreateAction",
                          "name" => "$label on $(img.name)", "instrument" => _roc_ref(task_app),
                          "actionStatus" => st)
-    changed = _mr_node_params(run, n)
+    changed = _mr_node_params(run, n; um_scales = (um_auto_scale(img),))   # against THIS image's µm defaults
     a["description"] = "Chain node $(n.id) (`$(n.fn)`), task $(_rl_str(e, "taskId")); parameters changed from default: $changed"
     t0 = _roc_time(_rl_str(e, "at")); t1 = _roc_time(_rl_str(e, "finishedAt"))
     isempty(t0) || (a["startTime"] = t0)

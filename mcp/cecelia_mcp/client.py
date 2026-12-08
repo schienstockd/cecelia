@@ -256,6 +256,13 @@ def _trim_module_params(raw: dict) -> dict:
     return out
 
 
+def _drop_null_params(node):
+    """A copy of chain `node` without its `None` params (an omitted param, which the server fills)."""
+    if not isinstance(node, dict) or not isinstance(node.get("params"), dict):
+        return node
+    return {**node, "params": {k: v for k, v in node["params"].items() if v is not None}}
+
+
 def claude_headers() -> dict[str, str]:
     """Marks a request as Claude's so the server stamps what it writes `via: claude` (author_stamp),
     plus the model + session making this call when the caller hook supplied them (caller.py), plus
@@ -934,6 +941,11 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
         # edge). Writes a chain TEMPLATE only — there is no route to run it, so the user launches it
         # from the whiteboard. Params may be sparse; the whiteboard merges each task's spec defaults
         # when it loads the template.
+        # A `None` param is LEFT OUT, never sent: it is how suggest_chain's conflicts say "that exemplar's
+        # run left the param out" (a µm default the server scales per image), and the server stores a
+        # sent null verbatim, so the task would get nothing instead of its per-image default. Same rule
+        # as the dialog's applyChoices (frontend/src/utils/chainFromHistory.ts).
+        nodes = [_drop_null_params(n) for n in nodes]
         template: dict = {"name": name, "nodes": nodes, "edges": edges}
         if start_targets:
             template["startTargets"] = start_targets

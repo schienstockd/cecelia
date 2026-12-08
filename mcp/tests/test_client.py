@@ -192,6 +192,17 @@ class ClientTest(unittest.TestCase):
             {"projectUid": "p", "template": {"name": "seg-track", "nodes": nodes, "edges": edges}},
         )
 
+    def test_create_chain_drops_null_params(self):
+        # suggest_chain's conflict value null = that exemplar left the param out; the server stores a
+        # sent null verbatim, so a picked null must reach it as an omitted key (as applyChoices does)
+        nodes = [{"id": "trk", "fn": "tracking.bayesian_tracking",
+                  "params": {"distThresh": None, "maxLost": 3}}]
+        with _patch_urlopen({"ok": True}) as u:
+            self.c.create_chain("p", "c", nodes, [])
+        sent = json.loads(u.call_args[0][0].data.decode())["template"]["nodes"][0]["params"]
+        self.assertEqual(sent, {"maxLost": 3})
+        self.assertIn("distThresh", nodes[0]["params"])   # the caller's list is untouched
+
     def test_create_chain_omits_empty_start_targets(self):
         # An empty startTargets must not be sent: the server treats a PRESENT-but-empty list the same
         # as absent today, but sending it invites a future reader to think the chain has a start dot.

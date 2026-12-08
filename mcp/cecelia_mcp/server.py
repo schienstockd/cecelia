@@ -1237,6 +1237,9 @@ def suggest_chain(project_uid: str, image_uids: list[str], keep: list[str] | Non
         looks the same as a kept result, so ASK which to keep; pass their ids as `keep` to rebuild.
       - `conflicts` — `[{nodeId, param, values: {imageUid: value}}]`: the exemplars used different
         values. The template holds the latest; never pick for the user — show the values and ask.
+        A `null` value means that exemplar's run LEFT THE PARAM OUT (a µm default the server scales to
+        each image, or a param the run predates): if the user picks it, DROP the key from the node's
+        `params` — never write `param: null` (create_chain drops a null param for you, too).
       - `notReplayed` (left out, with why), `reusedModels`, `gateSteps`, `valid` + `error`.
 
     Follow the SAME steps as the dialog, so a chain you build and one the user builds there are
@@ -2281,7 +2284,9 @@ def create_chain(project_uid: str, name: str, nodes: list, edges: list,
         rejected, not silently accepted.
       - `params` — **SPARSE: set only what you mean to change.** Every param you omit is filled from
         the task's spec default when the user opens the chain, so restating defaults is noise. Read
-        get_module_params first so the keys are real and numbers are in range.
+        get_module_params first so the keys are real and numbers are in range. A `null` value is
+        dropped before sending — the same as omitting the param (the server fills its default, a µm
+        one at each image's scale).
       - `scope` — omit it. It defaults from the task's own spec, so a set-scope (picnic) task like
         behaviour.hmm or clustTracks.cluster becomes a picnic node on its own.
       - `resource_pool` — omit unless you mean it (cpu / gpu / io / hpc); the task spec knows.

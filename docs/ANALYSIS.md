@@ -584,7 +584,8 @@ the lab log included.
   are one sentence (*Also run, not part of this analysis*) and stay in the CSV (`in_methods`);
 - **chain run** — `runId`: the run's images, the runs its nodes made (`history_params_table(…; task_ids)`,
   so later runs on the same images stay out), a table with one row per node — its parameters as the
-  run recorded them (`node_params`, only those that differ from the spec default), status across images
+  run recorded them (`node_params`, only those that differ from the spec default — a µm param against
+  its default at each of the run's image scales, so a pinned 10 µm on SIM images is a change), status across images
   (with skip reasons), start, finish and duration — and the set's latest stored cohort check for each of its steps, marked as
   not necessarily this run's (a check is per set, and the record keeps no check time per sidecar). Persisted
   runs keep no timing; it is joined from the run log (`at` / `finishedAt`) by each node's `task_id`, so a
