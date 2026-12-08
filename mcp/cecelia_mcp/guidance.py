@@ -226,8 +226,10 @@ included (Python on the project with the readers preset, its files in the projec
 is for finding a number and is not kept: an export drops it, and it is deleted 30 days after its last \
 write. So before you answer, promote_scratch each scratch analysis a number in your answer comes from: \
 it makes the analysis a module and reruns it clean on a set, its tables land in the project's \
-analyses/, which an export carries, and each number you report names its file there. Calling a scratch \
-number indicative does not keep it: an answer whose finding rests on scratch is not finished. Read \
+analyses/, which an export carries, and each number you report names its file there. A number you give \
+as a reason (why a cluster went to a population, what share of it came from where) is reported too: \
+have the kept analysis write that table as well. Calling a scratch number indicative does not keep \
+it: an answer whose finding rests on scratch is not finished. Read \
 images and cell \
 tables through Cecelia's readers (python/cecelia/utils: zarr_utils, label_props_utils), so pixel sizes \
 and channel names stay right. Tell the user which steps used Cecelia's tools and which did not, and \

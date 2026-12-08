@@ -1,6 +1,6 @@
 # Agent scratch space: plan
 
-**Status:** building (2026-12-08): P0 done (F1 #2785, F2 #2784, F3 below), thin P1 merged (#2786) and its checkpoint passed (s1–s5, plus #2800), P2 kept analysis merged (#2801), scratch sweep #2802; the notebook and module promotions are open; the claim test failed round 1 (2026-12-08) and is being rerun after one guidance change. No brief:
+**Status:** building (2026-12-08): P0 done (F1 #2785, F2 #2784, F3 below), thin P1 merged (#2786) and its checkpoint passed (s1–s5, plus #2800), P2 kept analysis merged (#2801), scratch sweep #2802; the notebook and module promotions are open; the claim test failed rounds 1 and 2 (2026-12-08; round 2's headline held 3 of 3); round 3 is running. No brief:
 from a conversation about what makes Cecelia comfortable for an agent; evidence below is a transcript count.
 
 ## Goal
@@ -37,6 +37,9 @@ claim is not that agents get better answers with Cecelia.
     The import keeps the project uid, so the logged arguments work as they are.
   - For each number the answer presents as a result, the grader finds the source and repeats it:
     - a cited read tool is repeated as the same call, with the logged arguments;
+    - a number from a write tool's reply (a population's `count`, `add_cluster_pops`' `total`) is
+      repeated with a read tool that reports the same quantity on the imported project
+      (`get_populations`, `get_cluster_summary`): the write already happened, so repeating it is refused;
     - a kept analysis is rerun with `run_task` under a new run name;
     - a notebook is run headlessly in Pluto, the same way promotion's pre-run does it;
     - upstream steps such as the clustering are never rerun; the comparison runs on the recorded runs;
@@ -72,6 +75,16 @@ claim is not that agents get better answers with Cecelia.
   "save it in SCRATCH and name the file" as a way to report a scratch number; it says to promote before
   answering, including numbers computed from tool replies; and every `run_scratch` reply that returns
   something carries `kept` saying it isn't kept.
+- **Round 2 (2026-12-08, after #2815): headline 3 of 3, strict rule 0 of 3** ($7.62). All three
+  promoted without being asked, and each headline reproduced: byte-identical reruns, matching code
+  hashes. Each still reported side numbers that were not kept: the per-cluster shares behind a
+  population call ("96% were old Stromal"), left in scratch by s1 and s2. s3 also quoted the
+  `add_cluster_pops` `total` (659,597, every cell of the segmentation, not the run's 649,181) and
+  miscounted one figure. The fallback below (a "keep this" prompt) does not target either failure,
+  so the maintainer chose a third round instead (outside the one-change rule, recorded here): `total`
+  became the run's clustered cells, and the guidance says a number given as a reason is reported
+  too, so the kept analysis writes that table as well. Round 3 goes before the fallback: if it fails,
+  the next step is the "durable when asked" round below, as written; no fourth unprompted round.
 - **If it fails:** one change to the guidance and the reply text, then the 3 sessions run again. If they
   fail a second time, the claim is narrowed to "durable when asked": 3 more sessions with the "keep
   this" prompt added, judged by the same pass rule. If that fails too, `promote_scratch` is removed.

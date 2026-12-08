@@ -1895,7 +1895,7 @@ end
 # { projectUid, imageUid, valueName, popType: clust|trackclust|region, run, groups:[{name, clusters:[ids],
 #   colour?}, …], dryRun? }
 # → { ok, dryRun, popType, run, valueName, images, skipped, populations:[{path, name, clusters, colour, count}],
-#     total, unassigned, createdBy }
+#     total, unassigned, createdBy }   (total = the cells/tracks the run clustered, over all its images)
 #
 # Grouping is what cluster populations are FOR: a run gives tens of clusters, and a population is several
 # of them ("clusters 2, 5 and 9 are all T cells"). So one request carries the whole grouping — every group a
@@ -1945,7 +1945,7 @@ function api_gating_pop_add_cluster_pops(body_bytes::Vector{UInt8})
             end
         end
         saved = _save_cluster_maps!(maps, body, vn, pt); saved === nothing || return saved
-        counts, total = _cluster_pop_counts!(maps, [gr.path for gr in groups], vn, pt)
+        counts, total = _cluster_pop_counts!(maps, [gr.path for gr in groups], vn, pt, measure, universe)
         held = keys(cluster_id_owners(maps[1][3], run))
         200, JSON3.write((; ok = true, dryRun = dry, popType = pt, run, valueName = vn,
             images = [u for (u, _, _) in maps], skipped,
@@ -1988,17 +1988,20 @@ function _save_cluster_maps!(maps, body, vn, pt)
     nothing
 end
 
-# Each of `paths`' count summed over the run's maps, and the run's total (cells or tracks), after one
-# recompute per map — the numbers a cluster-pops reply gives, written or dry.
-function _cluster_pop_counts!(maps, paths::AbstractVector, vn, pt)
+# Each of `paths`' count summed over the run's maps, and the run's total — the cells (or tracks) the run
+# clustered, i.e. whose `measure` holds one of the run's cluster ids (`universe`) — after one recompute per
+# map: the numbers a cluster-pops reply gives, written or dry. Not the populations' parent: that is every
+# cell of the segmentation, which a run that clustered a subset (a refine, filtered cells) is not.
+function _cluster_pop_counts!(maps, paths::AbstractVector, vn, pt, measure::AbstractString, universe::Set{Int})
     counts = zeros(Int, length(paths)); total = 0
     for (_, ti, m) in maps
-        recompute!(m, pop_membership_fetch(ti, vn, pt))
+        fetch = pop_membership_fetch(ti, vn, pt)
+        recompute!(m, fetch)
         for (i, path) in enumerate(paths)
-            s = pop_stats(m, path)
-            counts[i] += s.count
-            i == 1 && (total += s.parent_count)
+            counts[i] += pop_stats(m, path).count
         end
+        total += count(v -> (id = as_cluster_id(v); id !== nothing && id in universe),
+                       fetch([String(measure)])[!, measure])
     end
     (counts, total)
 end
@@ -2019,6 +2022,7 @@ function api_gating_pop_set_cluster_pops(body_bytes::Vector{UInt8})
     img, vn, body, err = _claude_gate_body(body_bytes); err === nothing || return err
     rq, err = _cluster_run_request(body, img, vn); err === nothing || return err
     (; pt, run, targets, skipped, universe) = rq
+    measure = Cecelia._cluster_measure_prefix(pt) * run
     edits, eerr = _cluster_pop_edits(get(body, "groups", nothing), run, universe)
     eerr === nothing || return eerr
     # only a population whose clusters this call replaces gives its old ones up; one renamed or recoloured
@@ -2070,7 +2074,7 @@ function api_gating_pop_set_cluster_pops(body_bytes::Vector{UInt8})
         saved = _save_cluster_maps!(maps, body, vn, pt); saved === nothing || return saved
         _wbool(body, "dryRun", false) ||
             foreach(((_, ti, m), before) -> _follow_pop_paths!(ti, vn, before, m), maps, befores)
-        counts, total = _cluster_pop_counts!(maps, paths, vn, pt)
+        counts, total = _cluster_pop_counts!(maps, paths, vn, pt, measure, universe)
         m1 = maps[1][3]
         pops = [m1.pops[q] for q in paths]
         200, JSON3.write((; ok = true, dryRun = _wbool(body, "dryRun", false), popType = pt, run, valueName = vn,
