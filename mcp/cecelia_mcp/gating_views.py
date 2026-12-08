@@ -201,8 +201,9 @@ members that no longer carry it), as the cluster page does. A refine run's popul
 A cluster belongs to one population of a run: 409 `cluster_taken` (naming the holder) when one is
 already in a population, 409 on a taken name, 422 on an id the run lacks or one cluster in two groups,
 404 on an unknown run — all checked on every image before anything is written. The reply gives each
-population's `count` (cells or tracks, summed over the run's images), `total`, and `unassigned` — the
-run's clusters no population holds yet. `dry_run=True` gives the same numbers and writes nothing; pass
+population's `count` (cells or tracks, summed over the run's images), `total` (the cells or tracks the
+run clustered, not every cell of the segmentation), and `unassigned` — the run's clusters no population
+holds yet. `dry_run=True` gives the same numbers and writes nothing; pass
 a partial grouping and read `unassigned` for what is left. Marked as yours (✦), only when the user asked
 or agreed. set_cluster_pops changes yours; delete_gate with `pop_type` removes one (from every image of
 the run). Tell the user it is a proposal, with the numbers."""
