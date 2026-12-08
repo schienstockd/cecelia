@@ -1,6 +1,6 @@
 # Workbench: one set, a blank canvas, you and an agent
 
-**Status:** planning (2026-12-08), branch `docs/workspace-canvas-plan`.
+**Status:** P1 built (2026-12-08, PR #2820, branch `feat/workbench-p1`), waiting on the maintainer's look before P2.
 Depends on: branch `docs/agent-canvas-audit-archive` (PR #2816) for the archived brief linked below,
 and branch `docs/agent-scratch-close` (PR #2819) for the *After an import* steps cited in the units table. No brief: it came out of the
 conversation that archived [`../archive/AGENT_CANVAS_AUDIT_PROMPT.md`](../archive/AGENT_CANVAS_AUDIT_PROMPT.md),

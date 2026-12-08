@@ -53,6 +53,7 @@ export const router = createRouter({
     { path: '/regions',   component: () => import('./modules/RegionClusteringModule.vue'), meta: { label: 'Cluster regions' } },
     { path: '/spatial',   component: () => import('./modules/SpatialAnalysisModule.vue'),  meta: { label: 'Spatial' } },
     { path: '/analysis',  component: () => import('./modules/AnalysisModule.vue'),      meta: { label: 'Analysis board' } },
+    { path: '/workbench', component: () => import('./modules/WorkbenchModule.vue'),     meta: { label: 'Workbench' } },
     { path: '/notebooks', component: () => import('./modules/NotebooksModule.vue'),     meta: { label: 'Notebooks' } },
     { path: '/animation', component: () => import('./modules/AnimationModule.vue'),     meta: { label: 'Animation' } },
     { path: '/batch-movies', component: () => import('./modules/BatchMoviesModule.vue'), meta: { label: 'Batch movies' } },

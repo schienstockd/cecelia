@@ -19,6 +19,13 @@ describe('guide text for the MCP', () => {
     expect(new Set(cat.map(e => e.id)).size).toBe(cat.length)
   })
 
+  // a view on no page but the Workbench once printed under "## undefined" — every view must name a page
+  it('files every plot under a real page, the Workbench included', () => {
+    const text = plotCatalogueEntry(SPECS).text
+    expect(text).not.toMatch(/undefined/)
+    expect(text).toContain('/workbench')
+  })
+
   it('names the function a task guide runs', () => {
     expect(cat.find(e => e.id === 'track-cells')!.text).toContain('`tracking.bayesian_track_measures`')
   })

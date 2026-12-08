@@ -48,7 +48,7 @@ export function specPages(s: PlotSpecText): string[] {
 }
 
 function viewPages(v: { modules?: Record<string, string[]>; clusterPage?: boolean; trackPage?: boolean;
-                        opticalFlowPage?: boolean; analysisBoard?: boolean },
+                        opticalFlowPage?: boolean; analysisBoard?: boolean; workbench?: boolean },
                    cluster: { trackOnly?: boolean } | null): string[] {
   // the summary pages it is on (`modules`), through the same module-tag map a spec's pages use
   const out: string[] = Object.keys(v.modules ?? {}).map(k => moduleRouteFor(k) ?? `?${k}`)
@@ -57,6 +57,7 @@ function viewPages(v: { modules?: Record<string, string[]>; clusterPage?: boolea
   if (v.trackPage) out.push('/track')
   if (v.opticalFlowPage) out.push('/model-training')
   if (v.analysisBoard) out.push(ANALYSIS)
+  if (v.workbench) out.push(moduleRouteFor('workbench')!)
   return [...new Set(out)]
 }
 
