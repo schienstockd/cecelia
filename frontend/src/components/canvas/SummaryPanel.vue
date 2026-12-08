@@ -14,6 +14,7 @@ import { isTrackFamily } from '../../plots/popTypeRegistry'
 import { ref, computed, watch, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
 import CanvasPanel from './CanvasPanel.vue'
 import { claudeProposal } from '../../utils/authorStamp'
+import { panelHeading } from '../../utils/workbenchUnits'
 import { popNamesToTkeys } from '../../utils/plotSettings'
 import TeleportPopover from '../TeleportPopover.vue'
 import PlotChart from '../plots/PlotChart.vue'
@@ -95,6 +96,7 @@ const props = defineProps<{
   ui: { popType?: string; chartType?: ChartType; measure?: string; bins?: number; normalize?: boolean; errorMetric?: 'sd' | 'sem' | 'ci95'; groupBy?: string;
         statsSuffix?: string; elbowMetric?: ElbowMetric; waveValue?: WaveValue; matrixMode?: MatrixMode; zscore?: boolean; heatmapValues?: boolean; matrixNormalize?: MatrixNormalize; tissueEdge?: string; smooth?: number; interval?: boolean;
         createdBy?: unknown   // set on a plot Claude added (the Workbench), shown as ✦
+        heading?: unknown     // the header Claude gave it (a Workbench unit's title), over the spec's label
         statUnit?: StatUnit; imageAgg?: ImageAgg   // datapoint = each cell/track, or each image's mean/median/total (one dot per image)
         perPop?: string       // one of the picked populations, dividing the others per image (utils/perPopulation.ts)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
@@ -865,6 +867,8 @@ watch(readout, n => emit('readout', n), { immediate: true, deep: true })
 
 const byImage = computed(() => crossImage.value && (props.scope ?? 'per_image') === 'per_image')
 
+/** The header (and the export's name): the heading a Workbench unit carries, else the spec's label. */
+const panelTitle = computed(() => panelHeading(props.ui, props.spec?.label || 'Summary'))
 const vis = computed<VisProps>(() => props.vis ?? DEFAULT_VIS)
 const hasData = computed(() => {
   const r = result.value
@@ -1153,12 +1157,12 @@ const plotSettings = (): PlotSettings => ({
 if (props.persistKey) {
   usePanelExport(() => props.persistKey ?? '', () => exportImage(), { settings: plotSettings,
     // the canvas figure export (useCanvasFigureExport): the same vector + data the board's slots give
-    svg: exportSvg, csv: getCsv, name: () => [props.spec.label, csvName()].filter(Boolean).join('_') })
+    svg: exportSvg, csv: getCsv, name: () => [panelTitle.value, csvName()].filter(Boolean).join('_') })
 }
 
 // BIDIR PR #8 — register the panel so Claude's `list_open_plots` can discover it. Family stays
 // `'summary'` (the same string mark_plot's frontend consumer already filters on at :727); title
-// is `spec.label`, the same one CanvasPanel already renders in the panel header. Route pulled
+// is `panelTitle`, the same one CanvasPanel renders in the panel header. Route pulled
 // from vue-router so a panel on `/gating` reads differently from one on `/analysis`, even though
 // both use SummaryPanel. Left as a SECOND registration next to the existing `usePanelExport`
 // call above — the export path already works; folding both into `useVisualPanel` would touch a
@@ -1171,7 +1175,7 @@ useVisualPanel(
   () => props.persistKey ?? '',
   () => ({
     family: 'summary',
-    title: props.spec?.label ?? 'Summary',
+    title: panelTitle.value,
     route: _route.path,
     // BIDIR PR #8 addendum — panel-specific discriminators so Claude can pick the right one when
     // several summary panels share the same title (e.g. four "Track measures" boxes differing only
@@ -1480,7 +1484,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
 </script>
 
 <template>
-  <CanvasPanel :index="index" :active="active" :arrange="arrange" :title="spec.label" :claude="claudeProposal(ui?.createdBy)"
+  <CanvasPanel :index="index" :active="active" :arrange="arrange" :title="panelTitle" :claude="claudeProposal(ui?.createdBy)"
                :persist-key="persistKey" :docked="docked"
                @activate="emit('activate', $event)" @remove="emit('remove')">
     <template #actions>

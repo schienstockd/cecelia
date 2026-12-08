@@ -11,6 +11,7 @@ import { computed, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
 import CanvasPanel from './CanvasPanel.vue'
 import { claudeProposal } from '../../utils/authorStamp'
+import { panelHeading } from '../../utils/workbenchUnits'
 import type { ArrangeCmd } from '../../composables/useFloatingPanel'
 import { INTERACTIVE_VIEWS } from './interactiveViews'
 import { useVisualPanel } from '../../composables/useVisualPanel'
@@ -48,23 +49,25 @@ defineExpose({ exportImage, exportSvg })
 // "the UMAP" resolves the same panel the user names. The exporter (canvas Share + MCP
 // `get_plot_image`) is the board export's: the view's `exportImage`, else a snapshot of the view —
 // the same fallback `LayoutCanvas.capturePage` uses.
+/** The header (and the export's name): the heading a Workbench unit carries, else the view's label. */
+const panelTitle = computed(() => panelHeading(props.state, entry.value?.label ?? props.view))
 const _route = useRoute()
 useVisualPanel(
   () => props.persistKey ?? '',
   () => ({
     family: props.view,
-    title: entry.value?.label ?? props.view,
+    title: panelTitle.value,
     route: _route.path,
   }),
   async () => (await exportImage()) ?? plotHostToImageURL(viewRef.value?.$el ?? null, PAPER),
   // the settings MCP set_plot_view may change — declared by the view (`plotSettings`), none if it has none
-  { settings: () => viewRef.value?.plotSettings, svg: exportSvg, name: () => entry.value?.label ?? props.view },
+  { settings: () => viewRef.value?.plotSettings, svg: exportSvg, name: () => panelTitle.value },
 )
 </script>
 
 <template>
   <CanvasPanel :index="index" :active="active" :arrange="arrange" :persist-key="persistKey" :docked="docked"
-               :title="entry?.label ?? view" :square="entry?.square ?? false" :claude="claudeProposal(state?.createdBy)"
+               :title="panelTitle" :square="entry?.square ?? false" :claude="claudeProposal(state?.createdBy)"
                @activate="emit('activate', $event)" @remove="emit('remove')">
     <!-- `plot-id` forwards the panel's persistKey to the interactive view so the view can filter
          Claude's point-out marks (`stores/viewer.ts::plotMarks`) by (family, plotId). Views that

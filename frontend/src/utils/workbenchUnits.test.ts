@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseWorkbenchUnits, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
+import { panelHeading, parseWorkbenchUnits, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
 
 const claude = { profile: 'default', via: 'claude', model: 'claude-opus-5-5' }
 const speed: WorkbenchUnit = { id: 'a1', kind: 'summary', ref: 'track_measures', createdBy: claude,
@@ -29,6 +29,12 @@ describe('unitPanelState', () => {
     expect(unitPanelState(speed)).toEqual({ specId: 'track_measures', chartType: 'boxplot',
       measure: 'live.track.speed', sel: ['live::T/qc/OTI'], createdBy: claude })
   })
+  it("the slot title becomes the panel heading: the canvas has no caption above a panel", () => {
+    const u: WorkbenchUnit = { ...speed, state: { ...speed.state, title: 'Track speed' } }
+    const st = unitPanelState(u)
+    expect(st.heading).toBe('Track speed')
+    expect(st).not.toHaveProperty('title')
+  })
   it('falls back to the ref when the state names no spec', () => {
     expect(unitPanelState({ id: 'c', kind: 'summary', ref: 'pop_summary' }).specId).toBe('pop_summary')
   })
@@ -45,5 +51,13 @@ describe('unitsNeedLocalScope', () => {
   it('only when a unit names populations', () => {
     expect(unitsNeedLocalScope([runs])).toBe(false)
     expect(unitsNeedLocalScope([runs, speed])).toBe(true)
+  })
+})
+
+describe('panelHeading', () => {
+  it('a heading wins over the label; none, or an empty one, keeps the label', () => {
+    expect(panelHeading({ heading: 'Track speed' }, 'Track measures')).toBe('Track speed')
+    expect(panelHeading({ heading: '' }, 'Track measures')).toBe('Track measures')
+    expect(panelHeading(undefined, 'Track measures')).toBe('Track measures')
   })
 })

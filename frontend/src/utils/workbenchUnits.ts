@@ -40,13 +40,19 @@ export function unplacedUnits(units: readonly WorkbenchUnit[], placed: unknown):
 
 /** The panel-state fields a unit sets, laid over the canvas's fresh-panel defaults. A summary unit
  *  names its spec; an interactive one its view (`kind`), over that view's own initial state. The
- *  `createdBy` stamp rides along so the panel shows Claude's ✦. */
+ *  `createdBy` stamp rides along so the panel shows Claude's ✦. The slot `title` becomes the panel's
+ *  `heading` (its header): on a board the title is a caption above the slot, here there is none. */
 export function unitPanelState(u: WorkbenchUnit, viewInitial?: Record<string, unknown>): Record<string, unknown> {
-  const st = { ...(u.state ?? {}) }
+  const { title, ...st } = { ...(u.state ?? {}) } as Record<string, unknown>
+  if (typeof title === 'string' && title) st.heading = title
   const stamp = u.createdBy === undefined ? {} : { createdBy: u.createdBy }
   if (u.kind === 'interactive') return { ...(viewInitial ?? {}), ...st, kind: u.ref, ...stamp }
   return { ...st, specId: typeof st.specId === 'string' && st.specId ? st.specId : u.ref, ...stamp }
 }
+
+/** A canvas panel's header: the heading a Workbench unit gave it, else its plot's label. */
+export const panelHeading = (state: Record<string, unknown> | undefined, label: string): string =>
+  (typeof state?.heading === 'string' && state.heading) || label
 
 /** Does placing these units need the canvas in LOCAL scope? A unit that names its own populations
  *  (`sel`) shows them only when each panel reads its own selection; in global scope every panel shows
