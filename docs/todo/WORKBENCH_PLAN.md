@@ -37,11 +37,28 @@ figure, a kept analysis, an image). Clearing the canvas loses the layout and not
 6. **The agent only adds.** One create-only MCP tool adds a unit from a declared catalogue. No move,
    change or remove, not even of its own units: the board rule ("add yes. modify no. delete no.",
    `MCP_BOARD_AUTHORING_PLAN.md`). The user can move, hide or remove anything. Units carry who added
-   them; the agent's show the AI colour and ✦.
+   them; the agent's show the AI colour and ✦. The tool takes the set uid explicitly and never reads the
+   active set, so a unit cannot land on a set the user has just switched away from.
 7. **Runs follow today's rules.** A task unit's Run is the module's run. An agent's runs go through
    `run_task` (new names only, never the image's defaults, `AGENT_GUI_RUNS_PLAN.md`).
 8. **No chat on the page.** The agent's conversation stays in its terminal; the session page idea stays
    dropped (2026-12-03).
+9. **A unit whose source is gone or changed says so.** The agent cannot clean up after itself
+   (Decision 6), so each unit kind checks its own source and shows the unit as gone (with what it
+   pointed at) or stale, never as a broken picture. Nothing is removed for the user. The check per kind:
+   a still on a figure uses the figure listing's stale reason (`_figure_stale`, `api/src/figures_api.jl`)
+   plus whether the file exists (the agent may `delete_figure` its own); a strip frame, whether its
+   board asset exists; a ref chip (`viewer`, `cells`, `tile`), the Kiwi resolver (`api/src/kiwi_refs.jl`);
+   a plot is the module canvases' panel, which today never says so: depending on the spec and on
+   whether the columns have loaded, a missing saved measure or grouping is drawn as another one, or
+   requested and fails, and in some paths the replacement is written over the saved pick (the
+   `measure` / `groupBy` getters and watchers in `SummaryPanel.vue`; P2 maps each path before changing
+   it). On the Workbench the panel shows the pick as gone and never writes over it;
+   P2 adds that to the shared panel behind an option the Workbench sets. Figures and board assets are not Kiwi ref kinds, so the
+   Kiwi resolver alone does not cover stills.
+10. **Not a screen for outliers.** The Workbench shows what was run; it flags nothing. Screening a batch
+   against the cohort needs a detector first (`QC_CORRECTNESS_PLAN.md`: 0 of 21 subtle segmentation
+   errors caught), and is out of scope here.
 
 ## What exists (read on `origin/main` 9c57fe5c9)
 
@@ -70,6 +87,7 @@ renderer, which reads the raw image and needs no viewer.
 | Still (figure / strip frame) + ref chips | figures, board assets, `KiwiRef` | P2 |
 | Cell tiles | the tile endpoint behind `gate_cells_view` | P2 |
 | Populations | `PopulationManager` | P2 |
+| Kept analysis run (its CSV tables and PNG / SVG figures, code hash, link to the methods report; rerun only through its module page) | `keptAnalyses` from `GET /api/notebooks` (`kept_analysis_runs`, `app/src/tasks/kept_analysis.jl`: name, run, outDir, finished, images, files, at), outputs in `<project>/analyses/<name>/<run>/` (`AGENT_SCRATCH_PLAN.md`). The code hash is not in that listing: it is in the run's task record (`task_source_stamp`, `docs/CUSTOM_MODULES.md` → *Kept analyses*), which the unit reads beside it | P2 |
 | Task form | `TaskRunner` | P3 |
 
 ## Phases
@@ -80,19 +98,28 @@ renderer, which reads the raw image and needs no viewer.
   would match no plot spec, `api/src/plotting_api.jl`), a unit palette, Plot / Images / Runs / Note. Manual adds only. Done
   when a user can lay out plots for a set, reload, and get the same canvas; another set has its own.
 - **P2, the agent adds.** A create-only add route + MCP tool over the catalogue (the `/api/boards/add` pattern), the `createdBy` mark,
-  the Still, Cell tiles and Populations units. Done when the agent can add a still of image 3 with its
-  outlines and the user's click opens the pop-out viewer there.
+  the Still, Cell tiles, Populations and Kept analysis units. Scratch (`run_scratch`) never appears: it is
+  not a record (`AGENT_SCRATCH_PLAN.md` Decision 5), and the agent promotes what it keeps. Done when the agent can add a still of image 3 with its
+  outlines and the user's click opens the pop-out viewer there, and that still, put beside the viewer at
+  the linked place, matches it by eye in channels, contrast and outlines. For that, the add tool renders
+  an agent's still in the image's saved viewer contrast (`contrast_limits`, read by
+  `api/src/image_render.jl` and already used by `gate_cells_view`), passed as the spec's
+  `display.ranges`, not `add_figure`'s default percentiles.
 - **P3, task forms.** `TaskRunner` takes the set and image selection as inputs instead of reading the
   active set and the route; the Workbench hosts it as a unit. Done when a segment run started from the
   Workbench is the same run as one started on the Segment page (same params record, same task list).
 
 ## How we know it is worth it
 
-After P2, two real sessions on the maintainer's data with an agent in the terminal. Before P3 the page
-cannot run tasks, so count only the steps it was meant to cover: looking at results (plots, stills,
-runs, populations). If most of those still send the user to a module page (a trip to the pop-out viewer that
-starts from a still on the canvas is the design, not a miss), the page is a second place to look
-rather than the place to work: stop before P3.
+After P2, two real sessions on the maintainer's data with an agent in the terminal, and one baseline
+session with plain Claude Code and screenshots, run first and on a matched but different task (so
+familiarity does not favour either). Before any session, fix the list of results to check; a result is
+checked when the user has looked at it in the app, not when a screenshot passed through the transcript. Before P3 the page cannot run tasks,
+so count only the steps it was meant to cover: looking at results (plots, stills, runs, populations).
+A trip to the pop-out viewer that starts from a still on the canvas is the design, not a miss. Stop
+before P3 if fewer than half of those look-steps stay on the Workbench, or if the baseline session
+needs no more steps per checked result: then the page is a second place to look rather than the place
+to work. The threshold is the maintainer's to change before the sessions run, not after.
 
 ## Risks
 
@@ -100,6 +127,8 @@ rather than the place to work: stop before P3.
 - **Two homes for one control.** Every plot and form exists on its module page and on the Workbench.
   Decision 5 (same components) is what keeps that from becoming a class of divergence bugs.
 - **Clutter.** A canvas the agent keeps adding to. Units can be hidden; the agent's are marked.
+- **One set at a time.** A comparison across sets is out of reach. Groups inside a set (treatment vs
+  control as image attributes) are not: plots already split by attribute.
 - **A second record.** If a unit ever holds results of its own, Decision 3 is broken and the canvas
   becomes the session page that was dropped.
 
@@ -108,3 +137,5 @@ rather than the place to work: stop before P3.
 - Does "follow the strip" (a unit's image choice tracks the Images unit) belong in P1, or are units
   pinned to their images at first?
 - Does a note carry refs (chips) like a Kiwi claim, or plain text only?
+- Should module pages also show a gone measure or grouping instead of falling back silently (the
+  option Decision 9 adds to the shared panel)?
