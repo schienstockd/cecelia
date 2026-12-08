@@ -467,6 +467,13 @@ methods report names the file and its hash.
 - **Editing.** Change `<name>_run.py`, which is read fresh on every run. The `.jl` holds no code, so it
   never needs the restart a `.jl` edit does. Calling `promote_scratch` again under the same name rewrites
   the code the same way.
+- **After an import.** The module is the machine's, so importing a project does not install it: a bundle
+  can come from anyone, and its code would join every project's module list. The code a run used travels
+  in `moduleCode/<sha256>/` (above). To rerun it on this machine, read those three files, copy them into
+  `<config_dir>/modules/analysis/`, then `POST /api/tasks/custom-modules/reload` or restart. A rerun's record then carries the
+  same `sha256` as the imported run's, which shows the code is the one that travelled. Check the name is
+  free first: nothing refuses a copy by hand, and copying over another project's module changes what that
+  project's next run does.
 
 ## Limits / not-goals
 
