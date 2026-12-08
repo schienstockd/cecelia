@@ -26,6 +26,11 @@ const _RUNNER_LOG_SEQ = Ref(0)
 # what makes "where does this decision get made" answerable.
 _runner_enabled() = Cecelia.runner_enabled()
 
+# The runner's live tasks, for a "Queue after" wait running in this process (chain/after_live.jl): a
+# sweep on the runner gets new task ids per value, which this process cannot otherwise see. `nothing`
+# with the runner off — then every run is here. Installed at server start (`set_peer_live_tasks!`).
+_runner_live_tasks() = _runner_enabled() ? Cecelia._runner_get_array(_RUNNER, "/api/tasks"; timeout = 2) : nothing
+
 # ── Frame relay ───────────────────────────────────────────────────────────────
 
 # One runner frame → this server's own sinks. Unknown types are ignored rather than logged: a newer

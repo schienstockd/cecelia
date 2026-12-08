@@ -1159,6 +1159,7 @@ function start(; host=HOST, port=PORT)
     Cecelia.persist_port_slot!(Cecelia.port_slot())   # ours now (we hold the lock) — reuse it next launch
     _install_log_tee!()   # tee server logs to the WS console (only when actually serving)
     _start_runner!()      # launch or ADOPT the detached task runner (no-op unless CECELIA_RUNNER=1)
+    Cecelia.set_peer_live_tasks!(_runner_live_tasks)   # a "Queue after" wait here sees the runner's runs too
     # Guarded for the same reason as `_watch_supervisor!`: on a Ctrl-C or a closed window our streams
     # may already be gone, and a throwing log line here would take the teardown with it.
     atexit() do
