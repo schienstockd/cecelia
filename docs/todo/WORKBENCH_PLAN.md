@@ -1,6 +1,6 @@
 # Workbench: one set, a blank canvas, you and an agent
 
-**Status:** P1 merged (#2820). P2 in part (2026-12-09, branch `feat/workbench-p2`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). The agent also arranges a canvas (`arrange_plots`) and sets a plot's populations (`set_plot_view` `pops`), Decision 6 as amended. Still open in P2: the rendered still with ref chips, the Populations and Kept analysis units, and the gone/stale check of Decision 9.
+**Status:** P1 merged (#2820). P2 in part (2026-12-09, branch `feat/workbench-p2`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). The agent also arranges a canvas (`arrange_plots`) and sets a plot's populations (`set_plot_view` `pops`), Decision 6 as amended. **Send to board** turns the canvas into a new Analysis board (Decision 12). Still open in P2: the rendered still with ref chips, the Populations and Kept analysis units, and the gone/stale check of Decision 9.
 Depends on: branch `docs/agent-canvas-audit-archive` (PR #2816) for the archived brief linked below,
 and branch `docs/agent-scratch-close` (PR #2819) for the *After an import* steps cited in the units table. No brief: it came out of the
 conversation that archived [`../archive/AGENT_CANVAS_AUDIT_PROMPT.md`](../archive/AGENT_CANVAS_AUDIT_PROMPT.md),
@@ -82,6 +82,13 @@ figure, a kept analysis, an image). Clearing the canvas loses the layout and not
    `list_open_plots` as on any page. The one new path is the agent's add (Decision 6), which mirrors
    the Analysis board's. An agent's unit appears without a reload, by a broadcast like the boards'
    `boards:changed` (`api/src/routes/project.jl`).
+12. **The Workbench is for working it out; the Analysis board is what is kept** (2026-12-09, the
+   maintainer, once the Workbench's plots had become a free-layout board: "go with 1, add send to
+   board"). **Send to board** (the canvas toolbar) makes a NEW Analysis board from the plots on the
+   set's canvas: each plot a slot as the board holds it (its state, its heading as the slot title), the
+   rows they sit in as the board's rows, the canvas's population scope and comparison with them. Views
+   the board does not offer (the set's images, its runs) stay, and the message says so. The canvas is
+   left as it was. The board shows the Analysis page's image selection, as every board does.
 
 ## What exists (read on `origin/main` 9c57fe5c9)
 
@@ -171,7 +178,10 @@ renderer, which reads the raw image and needs no viewer.
     saved viewer contrast (`contrast_limits`, read by `api/src/image_render.jl` and already used by
     `gate_cells_view`), passed as the spec's `display.ranges`, not `add_figure`'s default
     percentiles;
-  - the Populations and Kept analysis units.
+  - the Populations and Kept analysis units;
+  - **Send to board** (Decision 12): the canvas's plots as a new Analysis board, done when a canvas of
+    rows of 4, 2 and 2 plots arrives as a board of the same plots in the same rows, each with its
+    populations and heading, with the set's images and runs left on the canvas.
 
   Scratch (`run_scratch`) never appears: it is not a record (`AGENT_SCRATCH_PLAN.md` Decision 5), and
   the agent promotes what it keeps. Done when the agent can add a still of image 3 with its outlines,

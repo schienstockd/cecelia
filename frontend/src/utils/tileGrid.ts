@@ -204,3 +204,20 @@ export function completeRows(asked: readonly (readonly number[])[], open: readon
   for (let i = 0; i < rest.length; i += per) rows.push(rest.slice(i, i + per))
   return { rows, unknown }
 }
+
+/**
+ * The rows a canvas's panels sit in, read off their boxes: top to bottom, each row left to right. A
+ * panel joins the row above when its top is within half that row's shortest panel of the row's top,
+ * so a Tile or an `arrange_plots` layout reads back as the rows it was laid out in, and a hand-placed
+ * canvas as the rows the eye sees. The inverse of `rowsLayout`.
+ */
+export function rowsOf<T extends { geom: { x: number; y: number; w: number; h: number } }>(items: readonly T[]): T[][] {
+  const rows: T[][] = []
+  let top = 0, minH = 0
+  for (const it of [...items].sort((a, b) => a.geom.y - b.geom.y || a.geom.x - b.geom.x)) {
+    const row = rows[rows.length - 1]
+    if (row && it.geom.y < top + minH / 2) { row.push(it); minH = Math.min(minH, it.geom.h) }
+    else { rows.push([it]); top = it.geom.y; minH = it.geom.h }
+  }
+  return rows.map(r => r.sort((a, b) => a.geom.x - b.geom.x))
+}

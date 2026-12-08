@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { panelHeading, parseWorkbenchUnits, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
+import { boardFromCanvas, PLACED_KEY, panelHeading, parseWorkbenchUnits, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
 
 const claude = { profile: 'default', via: 'claude', model: 'claude-opus-5-5' }
 const speed: WorkbenchUnit = { id: 'a1', kind: 'summary', ref: 'track_measures', createdBy: claude,
@@ -59,5 +59,47 @@ describe('panelHeading', () => {
     expect(panelHeading({ heading: 'Track speed' }, 'Track measures')).toBe('Track speed')
     expect(panelHeading({ heading: '' }, 'Track measures')).toBe('Track measures')
     expect(panelHeading(undefined, 'Track measures')).toBe('Track measures')
+  })
+})
+
+describe('boardFromCanvas', () => {
+  const at = (x: number, y: number, state: Record<string, unknown>) => ({ state, geom: { x, y, w: 300, h: 300 } })
+  const sum = (m: string, extra: Record<string, unknown> = {}) => ({ specId: 'track_measures', measure: m, ...extra })
+  const onBoard = (v: string) => v !== 'images'
+
+  it('rows of 4, 2 and 2 plots make a 4-column board, the pairs two columns wide', () => {
+    const b = boardFromCanvas([
+      at(0, 0, sum('a')), at(310, 0, sum('b')), at(620, 0, sum('c')), at(930, 0, sum('d')),
+      at(0, 310, sum('e')), at(620, 315, sum('f')),
+      at(0, 620, sum('g')), at(620, 620, sum('h')),
+    ], onBoard, {})
+    expect([b.cols, b.rows]).toEqual([4, 3])
+    expect(b.slotAreas).toEqual([
+      '1 / 1 / 2 / 2', '1 / 2 / 2 / 3', '1 / 3 / 2 / 4', '1 / 4 / 2 / 5',
+      '2 / 1 / 3 / 3', '2 / 3 / 3 / 5',
+      '3 / 1 / 4 / 3', '3 / 3 / 4 / 5',
+    ])
+    expect(b.contents.map(c => c.state.measure)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
+  })
+  it('a summary panel is a summary slot by its spec, its heading the slot title', () => {
+    const b = boardFromCanvas([at(0, 0, sum('live.track.speed', { heading: 'Track speed', sel: ['live::T/a'] }))], onBoard, {})
+    expect(b.contents).toEqual([{ kind: 'summary', ref: 'track_measures',
+      state: { specId: 'track_measures', measure: 'live.track.speed', sel: ['live::T/a'], title: 'Track speed' } }])
+  })
+  it('a view is an interactive slot by its key; one the board does not offer stays behind', () => {
+    const b = boardFromCanvas([at(0, 0, { kind: 'gatingStrategy', x: 1 }), at(310, 0, { kind: 'images' })], onBoard, {})
+    expect(b.contents).toEqual([{ kind: 'interactive', ref: 'gatingStrategy', state: { x: 1 } }])
+    expect(b.skipped).toEqual(['images'])
+    expect(b.slotAreas).toEqual(['1 / 1 / 2 / 2'])
+  })
+  it('the shared bag goes along without the placed-unit list', () => {
+    const b = boardFromCanvas([at(0, 0, sum('a'))], onBoard, { scope: 'local', [PLACED_KEY]: ['u1'] })
+    expect(b.shared).toEqual({ scope: 'local' })
+  })
+  it('rows whose counts share no small multiple get one column per plot', () => {
+    const row = (y: number, n: number) => Array.from({ length: n }, (_, i) => at(i * 310, y, sum(`${y}:${i}`)))
+    const b = boardFromCanvas([...row(0, 5), ...row(310, 4)], onBoard, {})
+    expect(b.cols).toBe(5)
+    expect(b.slotAreas[5]).toBe('2 / 1 / 3 / 2')
   })
 })

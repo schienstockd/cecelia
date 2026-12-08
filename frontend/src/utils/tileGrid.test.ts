@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { tileGrid, tileCell, fitSquare, fixedGrid, rowsLayout, completeRows, MIN_TILE_W, MIN_TILE_H } from './tileGrid'
+import { tileGrid, tileCell, fitSquare, fixedGrid, rowsLayout, completeRows, MIN_TILE_W, MIN_TILE_H, rowsOf } from './tileGrid'
 
 // A wide workspace, the case the bug was reported on: the gating pages on a 16:9 screen.
 const W = 1600, H = 800
@@ -264,5 +264,18 @@ describe('completeRows', () => {
   })
   it('with nothing asked, every open panel is placed', () => {
     expect(completeRows([], [1, 2])).toEqual({ rows: [[1], [2]], unknown: [] })
+  })
+})
+
+describe('rowsOf', () => {
+  const box = (id: number, x: number, y: number, h = 300) => ({ id, geom: { x, y, w: 300, h } })
+  it('reads back the rows rowsLayout lays out', () => {
+    const cells = rowsLayout([[1, 2, 3], [4, 5]], 1200, 800)
+    const got = rowsOf(cells.map(({ id, ...g }) => ({ id, geom: g })))
+    expect(got.map(r => r.map(b => b.id))).toEqual([[1, 2, 3], [4, 5]])
+  })
+  it('a panel a little lower than its neighbour is in the same row; one half a panel lower is not', () => {
+    const got = rowsOf([box(2, 400, 20), box(1, 0, 0), box(3, 0, 160)])
+    expect(got.map(r => r.map(b => b.id))).toEqual([[1, 2], [3]])
   })
 })

@@ -52,7 +52,7 @@ import { useCaptureReshowStore } from '../../stores/captureReshow'
 import { resolveStoredAddress, type OverlayMark } from '../../utils/captureAddress'
 import type { CaptureEnvelope } from '../../utils/kiwiCaptures'
 import { restorePanelsFromCapture, mergePanelsFromCapture, type CapturedPanel } from '../../utils/restorePanels'
-import { unplacedUnits, unitPanelState, unitsNeedLocalScope, PLACED_KEY, type WorkbenchUnit } from '../../utils/workbenchUnits'
+import { boardFromCanvas, unplacedUnits, unitPanelState, unitsNeedLocalScope, PLACED_KEY, type WorkbenchUnit } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 
@@ -391,7 +391,17 @@ function placeAgentUnits(units: readonly WorkbenchUnit[]) {
   shared.value[PLACED_KEY] = [...(Array.isArray(shared.value[PLACED_KEY]) ? shared.value[PLACED_KEY] as string[] : []),
                               ...todo.map(u => u.id)]
 }
-defineExpose({ reshow, placeAgentUnits })
+// "Send to board" (the Workbench, utils/workbenchUnits.ts → boardFromCanvas): this canvas's plots, in
+// the rows they sit in, as the Analysis board would hold them. The page makes the board.
+function boardSnapshot() {
+  const boxes = panels.value.flatMap(p => {
+    const geom = geomStore.getGeom(`${ckey.value}:${p.id}`)
+    return geom ? [{ state: p.state as unknown as Record<string, unknown>, geom }] : []
+  })
+  return boardFromCanvas(boxes, v => !!INTERACTIVE_VIEWS[v]?.analysisBoard, shared.value)
+}
+const emit = defineEmits<{ 'send-to-board': [] }>()
+defineExpose({ reshow, placeAgentUnits, boardSnapshot })
 
 // MCP `set_plot_view` `pops`: one plot's own populations. On a global-scope canvas the user's own scope
 // switch runs first, giving every plot a copy of the global selection, so nothing else drawn changes.
@@ -604,6 +614,12 @@ watch(segPops, () => {
                               @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
                               @close-all="removeAllPanels" />
         <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" :source="module ?? 'analysis'" />
+        <div v-if="workbench" class="cc-btn-group">
+          <button class="cc-btn cc-btn-bare cc-btn-icon" :disabled="!panels.length"
+                  @click="emit('send-to-board')" v-tooltip.bottom="'Send these plots to a new Analysis board'">
+            <i class="pi pi-clone" />
+          </button>
+        </div>
         <div class="cc-btn-group">
           <button class="cc-btn cc-btn-bare cc-btn-icon" :class="{ 'cc-btn-on cc-btn-on-tint': showManager }"
                   @click="showManager = !showManager"

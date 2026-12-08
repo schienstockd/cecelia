@@ -26,6 +26,9 @@ import { parseWorkbenchUnits } from '../utils/workbenchUnits'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useWsStore } from '../stores/ws'
 import { getJson } from '../utils/api'
+import { useAnalysisTabsStore } from '../stores/analysisTabs'
+import { useAnalysisLayoutStore } from '../stores/analysisLayout'
+import { useLogStore } from '../stores/log'
 
 const project = useProjectStore()
 const reshowStore = useCaptureReshowStore()
@@ -63,13 +66,38 @@ const onChanged = (frame: unknown) => {
 const ws = useWsStore()
 ws.on('workbench:changed', onChanged)
 onBeforeUnmount(() => ws.off('workbench:changed', onChanged))
+
+// "Send to board": the plots on this set's canvas become a NEW Analysis board, in the rows they sit
+// in (docs/todo/WORKBENCH_PLAN.md → Decision 12). The Workbench is where the two of you work it out,
+// the board is what is kept; the canvas is left as it was. The board autosaves like any other.
+const tabs = useAnalysisTabsStore()
+const boards = useAnalysisLayoutStore()
+const log = useLogStore()
+function sendToBoard() {
+  const uid = meta.current?.uid
+  const b = canvas.value?.boardSnapshot()
+  if (!uid || !b) return
+  const left = b.skipped.length ? ` ${b.skipped.length} stay here: the board has no ${[...new Set(b.skipped)].join(' or ')} plot.` : ''
+  if (!b.contents.length) { log.info(`No plots to send.${left}`, { source: 'workbench' }); return }
+  const group = `analysis:${uid}`
+  const setName = project.activeSet()?.name ?? 'Workbench'
+  const name = `${setName} · Workbench`
+  const key = `${group}:tab:${tabs.addTab(group, name)}`
+  boards.applyTemplate(key, { id: 'workbench', label: 'Workbench', cols: b.cols, rows: b.rows, slots: b.slotAreas })
+  b.contents.forEach((c, i) => boards.setContent(key, i, c))
+  const entry = boards.ensure(key)
+  entry.shared = b.shared
+  entry.sheet = b.cols > b.rows ? 'a4-landscape' : 'a4-portrait'
+  log.info(`Sent ${b.contents.length} plot${b.contents.length === 1 ? '' : 's'} to the Analysis board "${name}".${left}`,
+           { source: 'workbench' })
+}
 </script>
 
 <template>
   <ModuleLayout module="workbench" :show-attrs="true" :show-filter="true" plots-label="Workbench">
     <template #plots="{ selectedUids }">
       <SummaryCanvas ref="canvas" :key="canvasKey" :canvas-key="canvasKey" :module="null" workbench
-                     :image-uids="selectedUids" />
+                     :image-uids="selectedUids" @send-to-board="sendToBoard" />
     </template>
   </ModuleLayout>
 </template>
