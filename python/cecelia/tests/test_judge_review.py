@@ -503,6 +503,52 @@ class BundleTest(_ReviewFixture):
         self.assertIn("── B3 · work · 2 left", out)
 
 
+class SettleTest(_ReviewFixture):
+    """Work that needs no session isn't offered (`settle`): a bug a commit on main names is dropped, and
+    the ones an --auto session called `not_real` come as one `agreed` card."""
+
+    def setUp(self):
+        super().setUp()
+        fix = {"verdict": "fix", "date": "2026-10-05", "effect": "drops the tail", "evidence": "b.py:9"}
+        # own file and branch each, so nothing bundles
+        self.record = self.build(bugs=[
+            _bug(f"B{i}", file=f"{i}.py", branch=f"feat/{i}", verify=fix) for i in range(1, 6)])
+        self.record["bugs"][0]["fix_landed"] = [{"commit": "c" * 40, "subject": "fix it", "pr": 9}]
+        for ref, outcome in (("B3", "not_real"), ("B4", "left"), ("B5", "not_real")):
+            self.rv.append_auto({"record": "2026-10-05", "ref": ref, "key": f"fanout-{ref.lower()}",
+                                 "outcome": outcome, "reason": f"{ref} said {outcome}.", "pr_url": ""})
+
+    def queue(self, *presses, landed=frozenset(), **kw):
+        return super().queue(*presses, landed=lambda record, keys: set(landed) & set(keys), **kw)
+
+    def test_landed_bugs_are_dropped_and_not_real_ones_share_a_card(self):
+        items, gone = self.rv.settle(self.record, self.rv.pending(self.record, []), self.rv.read_auto(),
+                                     landed={"fanout-b2"})
+        self.assertEqual(gone, ["B1", "B2"])
+        self.assertEqual([(i["kind"], i["ref"], i.get("refs")) for i in items],
+                         [("agreed", "B3", ["B3", "B5"]), ("work", "B4", None)])
+
+    def test_the_queue_says_what_it_hid_and_won_t_fix_closes_the_whole_card(self):
+        n, out = self.queue("w", "q", landed={"fanout-b2"})
+        self.assertIn("2 not shown: a commit on main names them (B1, B2)", out)
+        self.assertIn("3 to work", out)
+        self.assertIn("── B3 + B5 · agreed · 2 left", out)
+        self.assertIn("2 bug(s) the auto-fix agent found nothing to fix in", out)
+        self.assertIn("not real: B5 said not_real.", out)
+        self.assertIn("✓ B3 + B5 → won't fix", out)
+        self.assertEqual(n, 2)
+        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)],
+                         [("B3", "wont_fix"), ("B5", "wont_fix")])
+        self.assertIn("1 left", out.splitlines()[-2])   # B4; the hidden B1/B2 aren't counted
+
+    def test_one_undo_takes_the_card_back_and_a_split_shows_each(self):
+        _, out = self.queue("w", "z", "s", "f", "q", landed={"fanout-b2"})
+        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)],
+                         [("B3", "wont_fix"), ("B5", "wont_fix"), ("B3", None), ("B5", None), ("B3", "fix_session")])
+        self.assertIn("B3 + B5 → one by one", out)
+        self.assertIn("── B3 · work", out)
+
+
 class FullscreenTest(_ReviewFixture):
     def test_one_card_per_screen_and_the_shell_gets_the_outcome(self):
         _, text = self.queue("o", "q", fullscreen=True)
