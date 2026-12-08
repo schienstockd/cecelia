@@ -681,6 +681,7 @@ the updated `pixi.toml` + `pixi.lock`.
 |---------|-----|--------|
 | `cellpose>=4.2` | lower bound | v4 (Cellpose-SAM). v4 dropped `DenoiseModel`, the cyto*/nuclei zoo and v3-checkpoint loading — `cleanupImages.cellposeCorrect` was retired for it and `cleanupImages.smooth` covers the cleanup case. `cpsam_v2` weights (1.2 GB) are fetched by the installer (else at app start) from HuggingFace; `CELLPOSE_LOCAL_MODELS_PATH` can pre-seed them. See docs/todo/CELLPOSE_V4_PLAN.md. |
 | `zarr>=3.0` | lower bound | v3 API: string keys only (`"0"` not `0`), `create_array` not `create_dataset`, `zarr.Array` not `zarr.core.Array`. `zarr_utils.py` is already updated. |
+| `opencv-python-headless<5.1` | osx-arm64 upper bound | Pulled by cellpose + coastal. 5.1.0.95 has no macOS-arm64 wheel, so a Mac solve falls back to the sdist and compiles OpenCV (CMake + Apple clang, blocked until the Xcode licence is accepted). Lift once a 5.1.x `macosx_*_arm64` wheel is on PyPI. |
 
 ### GPU detection (cellpose tasks)
 Auto-detected in Python — no user checkbox needed. Use the one helper, don't inline the branch:
