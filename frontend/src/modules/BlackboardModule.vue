@@ -934,7 +934,7 @@ onUnmounted(() => { mermaidRenderSeq++ })
 .bb-list-table { width: 100%; }
 .bb-list-title { color: var(--cc-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bb-list-title-profile { font-weight: 600; }
-.bb-list-pin { color: var(--cc-accent); margin-right: 4px; font-size: 0.75em; }
+.bb-list-pin { color: var(--cc-kiwi); margin-right: 4px; font-size: 0.75em; }
 
 /* ── status + outcome chips (list cells + entry-pane outcome row) ────────────── */
 /* A compact one-letter status pill; colour-coded so the list is scannable without reading. */

@@ -286,7 +286,7 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null })
 .panel-title { display: inline-flex; align-items: center; gap: var(--cc-space-2xs); font-weight: 700; font-size: var(--cc-fs-sm);
   letter-spacing: 0.02em; user-select: none; min-width: 0; }
 .panel-title-txt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.panel-claude { font-size: var(--cc-fs-2xs); color: var(--cc-claude); flex: none; }
+.panel-claude { font-size: var(--cc-fs-2xs); color: var(--cc-kiwi); flex: none; }
 .drag-icon { font-size: var(--cc-fs-2xs); opacity: 0.55; flex: none; }
 /* docked panels: the drag icon IS the reorder handle (in-flow in the header → aligned with the other
    buttons, no absolute overlay to collide with the pin). Its native dragstart bubbles to the board slot. */
