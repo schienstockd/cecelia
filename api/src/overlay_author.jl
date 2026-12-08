@@ -346,9 +346,8 @@ _finite_mask(v::AbstractVector) = BitVector(map(x -> x isa Real && isfinite(Floa
 _col_f64(v::AbstractVector, idx) = Float64[Float64(v[i]) for i in idx]
 _col_f32(v::AbstractVector, idx) = Float32[Float32(v[i]) for i in idx]
 _col_int(v::AbstractVector, idx) = Int[Int(v[i]) for i in idx]
-# Whole column, a non-number (missing/nothing/string) replaced by `d` — NaN where the caller then
-# tests `isfinite`, 0.0 where a missing value has a meaning (a missing z draws on the flat plane).
-_col_or(v::AbstractVector, d::Float64) = Float64[x isa Real ? Float64(x) : d for x in v]
+# `Cecelia._col_or` (whole column as Float64, a non-number → `d`) and `Cecelia._col_str` (as text) live
+# in the package (`app/src/utils.jl`) — the pop resolvers there loop cell tables the same way.
 # The columns `_build_overlay_state`'s loops read, typed ONCE per frame — every branch indexes these
 # instead of `df[i, name]`. A non-number or NaN x/y/t/track reads as NaN and the loops skip it; `z`
 # keeps the flat-plane 0.0 for a missing value. An absent column is an empty vector — the loops test
@@ -358,8 +357,8 @@ const _OverlayCols = NamedTuple{(:x, :y, :t, :z, :k, :ts, :pop),
 function _overlay_cols(df)::_OverlayCols
     has(c) = hasproperty(df, Symbol(c))
     C(c) = getproperty(df, Symbol(c))
-    f(c, d) = has(c) ? _col_or(C(c), d) : Float64[]
-    s(c) = has(c) ? String[x isa AbstractString ? String(x) : "" for x in C(c)] : String[]
+    f(c, d) = has(c) ? Cecelia._col_or(C(c), d) : Float64[]
+    s(c) = has(c) ? Cecelia._col_str(C(c)) : String[]
     (; x = f("centroid_x", NaN), y = f("centroid_y", NaN), t = f("centroid_t", NaN),
        z = f("centroid_z", 0.0), k = f("track_id", NaN), ts = s("track_source"), pop = s("pop"))
 end
@@ -1135,9 +1134,11 @@ function viewer_overlay_closure(img; value_name::AbstractString, pop_type::PopTy
         length(s) == 0 && continue
         push!(skels, (s, col == SKELETON_BY_TYPE || isempty(col) ? nothing : rgb(col), static_line_t1(nothing)))
     end
-    # Neighbour graphs — the same static lines, one per edge (`spatial_graph_segments`, the viewer's reader)
+    # Neighbour graphs — the same static lines, one per edge, placed once and held across renders and
+    # the viewer route (`spatial_graph_frames` — a time-lapse graph runs to millions of edges)
     for (sfx, col) in get(plan, :spatial_graphs, Tuple{String,String}[])
-        gs = spatial_graph_segments(img, sfx)
+        gf = spatial_graph_frames(img, sfx)
+        gs = gf === nothing ? nothing : gf.g
         gs === nothing && (@warn "neighbour graph '$sfx' is gone — re-run the graph" image = img.uid; continue)
         length(gs) == 0 && continue
         segs_g = get(plan, :spatial_graph_pops_only, false) ? spatial_graph_between(gs, shown_cells) : gs.segs
@@ -1414,12 +1415,21 @@ function _mask_pop_layer(img, vn::String, pt::String, pops_filter, pop_eyes = no
     end
     (df === nothing || size(df, 1) == 0) && return pops
     at = Dict(p.path => i for (i, p) in enumerate(pops))
-    has_pop = "pop" in names(df)
-    @inbounds for i in 1:size(df, 1)
-        lab = df[i, :label]
-        (lab isa Real && isfinite(Float64(lab))) || continue
-        j = get(at, has_pop ? String(df[i, :pop]) : first(pops).path, nothing)
-        j === nothing || push!(pops[j].labels, Int(round(Float64(lab))))
+    # typed columns once (`_col_or`, `_col_str`), never `df[i, name]` per cell
+    labs = Cecelia._col_or(getproperty(df, :label), NaN)
+    cpop = hasproperty(df, :pop) ? Cecelia._col_str(getproperty(df, :pop)) : nothing
+    _mask_pop_fill!(pops, at, labs, cpop)
+end
+
+# Each finite label into the pop its `pop` path names (every label into the first pop with no
+# column). Typed vectors in, so the per-cell loop is type-stable (`_finite_rows`'s function barrier).
+function _mask_pop_fill!(pops, at::Dict, labs::Vector{Float64}, cpop::Union{Nothing,Vector{String}})
+    fallback = first(pops).path
+    @inbounds for i in eachindex(labs)
+        lab = labs[i]
+        isfinite(lab) || continue
+        j = get(at, cpop === nothing ? fallback : cpop[i], nothing)
+        j === nothing || push!(pops[j].labels, Int(round(lab)))
     end
     pops
 end
@@ -1527,10 +1537,12 @@ function mask_id_colours(img; value_name::AbstractString, pop_type::PopTypeArg,
                 for k in keys(id_colours)
                     id_colours[k] = NO_VALUE_COLOUR
                 end
-                @inbounds for i in 1:size(df, 1)
-                    lab = df[i, :label]
-                    (lab isa Real && isfinite(Float64(lab))) || continue
-                    lid = Int(round(Float64(lab)))
+                # the label column typed once (`_col_or`), never `df[i, :label]` per cell
+                labs = Cecelia._col_or(getproperty(df, :label), NaN)
+                @inbounds for i in eachindex(labs)
+                    lab = labs[i]
+                    isfinite(lab) || continue
+                    lid = Int(round(lab))
                     haskey(id_colours, lid) || continue
                     (gated === nothing || lid in gated) || continue
                     id_colours[lid] = cb_resolve(NO_VALUE_COLOUR, i)

@@ -916,3 +916,47 @@ end
     @test !is_local("gating_path", at) && !is_local("detail", at) && !is_local("b", at)
     @test is_local("w", at)
 end
+
+# ── per-cell column-lookup ratchet ────────────────────────────────────────────
+# A loop over a cell table reads its columns ONCE (`df[!, c]`, `_col_or`, `_col_str` in
+# `app/src/utils.jl`) and indexes those vectors — never `df[i, :name]` / `df[i, "name"]` / `df[i, c]`
+# per row. A by-name lookup per row returns an untyped value on every call; over a whole table it
+# dominates the loop. The exemptions below read a handful of rows, not the table; their counts may
+# only go DOWN.
+const _PER_ROW_LOOKUP = r"\b[A-Za-z_]\w*\[(i|j|k|r|row), *(:[A-Za-z_]|\"[^\"]+\"|Symbol\()|\b\w*df\[(i|j|k|r|row), *[A-Za-z_]\w*\]"
+const _PER_ROW_LOOKUP_EXEMPT = Dict(
+    # a correction edits the rows of one or two tracks, not the table
+    joinpath("app", "src", "tracking", "track_correction.jl") => 16,
+    # one row per requested track (`first_row`)
+    joinpath("app", "src", "tasks", "tracking", "track_measures.jl") => 1,
+    # one cell's identity
+    joinpath("app", "src", "cell_cards.jl") => 2,
+)
+# code only: a whole-line comment, and a trailing `# …` after code, may name the pattern they forbid
+_strip_jl_comment(line) = startswith(strip(line), "#") ? "" : replace(line, r"\s#[^\"]*$" => "")
+function _per_row_lookup_counts(roots, base)
+    counts = Dict{String,Vector{String}}()
+    for root in roots, (dir, _, files) in walkdir(root), f in files
+        endswith(f, ".jl") || continue
+        path = joinpath(dir, f)
+        for (i, line) in enumerate(eachline(path))
+            occursin(_PER_ROW_LOOKUP, _strip_jl_comment(line)) &&
+                push!(get!(counts, relpath(path, base), String[]), "$(relpath(path, base)):$i")
+        end
+    end
+    counts
+end
+
+@testset "per-cell column-lookup ratchet — cell-table loops read whole columns, not `df[i, name]`" begin
+    counts = _per_row_lookup_counts([_app_src, _api_src], _repo)
+    over = [string(f, " (", length(hits), " > ", get(_PER_ROW_LOOKUP_EXEMPT, f, 0), "): ", join(hits, ", "))
+            for (f, hits) in counts if length(hits) > get(_PER_ROW_LOOKUP_EXEMPT, f, 0)]
+    isempty(over) || @error "per-row `df[i, name]` lookup: read the column once (`df[!, c]`, " *
+                            "`_col_or`/`_col_str` in app/src/utils.jl) and index that vector.\n  " * join(over, "\n  ")
+    @test isempty(over)
+    # the pattern still catches each form it exists for, and not the column-wise read
+    @test all(l -> occursin(_PER_ROW_LOOKUP, l),
+              ["lab = df[i, :label]", "j = String(df[i, :pop])", "t = cell[i, \"track_id\"]", "v = df[k, c]"])
+    @test !any(l -> occursin(_PER_ROW_LOOKUP, _strip_jl_comment(l)),
+               ["labs = _col_or(df[!, :label], NaN)", "lab = labs[i]", "x = c.x[i]  # not `df[i, :x]`"])
+end

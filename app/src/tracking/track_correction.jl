@@ -532,14 +532,17 @@ const TRACK_JUMP_FACTOR    = 4.0     # a step this many × the track's OWN media
 const TRACK_JUMP_QUANTILE  = 0.99
 
 # per-track (t, coords) sorted by time; coords already in µm
-function _track_paths(df::DataFrame, spatial::Vector{String})
+# Whole columns in (a function barrier), never `df[r, name]` per cell — this walks the whole cell table.
+_track_paths(df::DataFrame, spatial::Vector{String}) =
+    _track_paths(df[!, :track_id], df[!, :centroid_t], Tuple(df[!, Symbol(c)] for c in spatial))
+function _track_paths(tids::AbstractVector, ts::AbstractVector, coords::Tuple)
     paths = Dict{Int,Vector{Tuple{Float64,Vector{Float64}}}}()
-    for r in 1:nrow(df)
-        v = df[r, :track_id]
+    @inbounds for r in eachindex(tids, ts)
+        v = tids[r]
         _is_untracked(v) && continue
         tid = Int(round(Float64(v)))
         push!(get!(paths, tid, Tuple{Float64,Vector{Float64}}[]),
-              (Float64(df[r, :centroid_t]), Float64[Float64(df[r, Symbol(c)]) for c in spatial]))
+              (Float64(ts[r]), Float64[Float64(c[r]) for c in coords]))
     end
     for (_, p) in paths; sort!(p; by = first); end
     paths
@@ -568,9 +571,22 @@ y = 0 rather than as an error.
 function track_path_dicts(df::DataFrame, spatial::Vector{String};
                           ids = nothing, occupancy::Bool = false)::Dict{String,Any}
     want = ids === nothing ? nothing : Set{Int}(Int.(ids))
+    # whole columns once (a function barrier), never `df[r, name]` per cell — every track's rows
+    # together are the whole cell table
+    # together are the whole cell table. Occupancy reads only the times (`nothing` for the rest).
+    col(c) = df[!, Symbol(c)]
+    geo = !occupancy
+    _track_path_dicts(col("track_id"), col("centroid_t"), geo ? col(spatial[1]) : nothing,
+                      (geo && length(spatial) >= 2) ? col(spatial[2]) : nothing,
+                      geo ? col("label") : nothing, want)
+end
+
+function _track_path_dicts(tids::AbstractVector, ts::AbstractVector, xs::Union{Nothing,AbstractVector},
+                           ys::Union{Nothing,AbstractVector}, labs::Union{Nothing,AbstractVector},
+                           want::Union{Nothing,Set{Int}})::Dict{String,Any}
     rows_by_track = Dict{Int,Vector{Int}}()
-    for r in 1:nrow(df)
-        v = df[r, :track_id]
+    @inbounds for r in eachindex(tids)
+        v = tids[r]
         _is_untracked(v) && continue
         tid = Int(round(Float64(v)))
         (want === nothing || tid in want) || continue
@@ -578,13 +594,12 @@ function track_path_dicts(df::DataFrame, spatial::Vector{String};
     end
     out = Dict{String,Any}()
     for (tid, rows) in rows_by_track
-        rs = rows[sortperm(Float64[df[r, :centroid_t] for r in rows])]
+        rs = rows[sortperm(Float64[ts[r] for r in rows])]
         out[string(tid)] = Dict{String,Any}(
-            "t"     => Float64[df[r, :centroid_t] for r in rs],
-            "x"     => occupancy ? Float64[] : Float64[df[r, Symbol(spatial[1])] for r in rs],
-            "y"     => (occupancy || length(spatial) < 2) ? Float64[] :
-                       Float64[df[r, Symbol(spatial[2])] for r in rs],
-            "label" => occupancy ? Int[] : Int[Int(round(Float64(df[r, :label]))) for r in rs])
+            "t"     => Float64[ts[r] for r in rs],
+            "x"     => xs === nothing ? Float64[] : Float64[xs[r] for r in rs],
+            "y"     => ys === nothing ? Float64[] : Float64[ys[r] for r in rs],
+            "label" => labs === nothing ? Int[] : Int[Int(round(Float64(labs[r]))) for r in rs])
     end
     out
 end

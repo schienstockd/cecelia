@@ -293,3 +293,31 @@ end
         @test pop_track_sources(img, "no-such-seg") == String[]
     end
 end
+
+# The column-wise cell-table loops keep each row rule of the per-row reads they
+# replaced: a missing / NaN / non-positive id is untracked, an empty or missing `track_source` is legacy,
+# a missing measure drops its row.
+@testset "column-wise cell-table loops keep the per-row rules" begin
+    using DataFrames: DataFrame
+    labs = Any[1, 2, 3, 4, 5]
+    tids = Any[7.0, NaN, 0.0, missing, 9.0]
+    @test Cecelia._tracked_label_ids(labs, tids) == Dict(1 => 7, 5 => 9)
+    src = Dict{Int,Union{String,Nothing}}()
+    Cecelia._fill_track_sources!(src, Cecelia._col_or(labs, NaN), Cecelia._col_or(tids, NaN),
+                                 Cecelia._col_str(Any["popA", "x", "y", "z", missing]))
+    @test src == Dict(1 => "popA", 5 => nothing)
+    @test Cecelia._labels_per_pop(Cecelia._col_or(Any[1, missing, 3.0], NaN), ["/a", "/a", "/b"]) ==
+          Dict("/a" => [1], "/b" => [3])
+    df = DataFrame("label" => [1, 2, 3], "m" => Any[1.0, missing, NaN])
+    @test Cecelia._drop_na_rows(df, ["m"]).label == [1]
+    tdf = DataFrame("track_id" => [2.0, NaN, 2.0, 5.0], "centroid_t" => [1.0, 0.0, 0.0, 3.0],
+                    "centroid_x" => [10.0, 0.0, 11.0, 12.0], "centroid_y" => [1.0, 0.0, 2.0, 3.0],
+                    "label" => [4, 5, 6, 7])
+    d = Cecelia.track_path_dicts(tdf, ["centroid_x", "centroid_y"])
+    @test sort(collect(keys(d))) == ["2", "5"]
+    @test d["2"]["t"] == [0.0, 1.0] && d["2"]["x"] == [11.0, 10.0] && d["2"]["label"] == [6, 4]
+    # occupancy reads only the times: no label or coordinate column needed
+    occ = Cecelia.track_path_dicts(tdf[:, ["track_id", "centroid_t"]], String[]; occupancy = true)
+    @test occ["2"]["t"] == [0.0, 1.0] && isempty(occ["2"]["x"]) && isempty(occ["2"]["label"])
+    @test sort(Cecelia._track_paths(tdf, ["centroid_x"])[2]; by = first) == [(0.0, [11.0]), (1.0, [10.0])]
+end

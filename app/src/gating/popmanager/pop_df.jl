@@ -54,11 +54,18 @@ function _drop_na_rows(df::DataFrame, pop_cols)::DataFrame
     cols = intersect(String.(pop_cols), names(df))
     isempty(cols) && return df
     keep = trues(nrow(df))
-    for c in cols, i in 1:nrow(df)
-        v = df[i, c]
-        (ismissing(v) || (v isa AbstractFloat && isnan(v))) && (keep[i] = false)
+    for c in cols
+        _keep_present!(keep, df[!, c])       # the column once, never `df[i, c]` per cell
     end
     df[keep, :]
+end
+# A function barrier: one concrete column, so the per-cell test is type-stable.
+function _keep_present!(keep::BitVector, col::AbstractVector)
+    @inbounds for i in eachindex(col)
+        v = col[i]
+        (ismissing(v) || (v isa AbstractFloat && isnan(v))) && (keep[i] = false)
+    end
+    keep
 end
 
 # core pop_df over injectable providers (testable headless):
@@ -158,9 +165,11 @@ function _pop_df_tracks(img::CciaImage, load_map::Function, pops, default_vn::Ab
         cellobs = label_props(img; value_name=vn, version=labels_version) |>
                   lp -> select_cols(lp, ["track_id"]) |> as_df
         cell_tid = Dict{Int,Int}()
-        for r in eachrow(cellobs)
-            (r.track_id isa Number && !isnan(r.track_id)) || continue
-            cell_tid[Int(r.label)] = Int(r.track_id)
+        cl = cellobs[!, "label"]; ct = cellobs[!, "track_id"]   # the columns once, not a row lookup per cell
+        for i in eachindex(cl, ct)
+            t = ct[i]
+            (t isa Number && !isnan(t)) || continue
+            cell_tid[Int(cl[i])] = Int(t)
         end
 
         trow = Dict(Int(t) => i for (i, t) in enumerate(ttab.label))
@@ -644,17 +653,24 @@ function tracked_pop_parents(img::CciaImage; value_name::Union{AbstractString,No
     end::Set{String}
 end
 
+# Each tracked cell's label → its track_id. Whole columns in (a function barrier), never `cell[i, name]`
+# per cell — this walks the whole cell table.
+function _tracked_label_ids(labs::AbstractVector, tids::AbstractVector)::Dict{Int,Int}
+    out = Dict{Int,Int}()
+    @inbounds for i in eachindex(labs, tids)
+        t = tids[i]
+        (t isa Real && isfinite(t) && t > 0) && (out[Int(labs[i])] = Int(t))
+    end
+    out
+end
+
 function _tracked_pop_parents(img::CciaImage, vn::AbstractString,
                               pop_type::PopTypeArg)::Set{String}
     out = Set{String}()
     is_tracked(img; value_name=vn) || return out
     cell = label_props(img; value_name=vn) |> lp -> select_cols(lp, ["track_id"]) |> as_df
     "track_id" in names(cell) || return out
-    tid = Dict{Int,Int}()                              # cell label → track_id, tracked cells only
-    for i in eachindex(cell[!, "label"])
-        t = cell[i, "track_id"]
-        (t isa Real && isfinite(t) && t > 0) && (tid[Int(cell[i, "label"])] = Int(t))
-    end
+    tid = _tracked_label_ids(cell[!, "label"], cell[!, "track_id"])   # cell label → track_id, tracked only
     isempty(tid) && return out
     # No stored gates (or an unreadable map) → the root is the only population there is.
     m = try; load_pop_tree(img; value_name=vn, pop_type=pop_type); catch; nothing; end

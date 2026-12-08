@@ -339,6 +339,22 @@ function api_track_diagnostics(req::HTTP.Request)
     end
 end
 
+# The untracked cells by frame: `t => [(label, x, y, z)]`. Typed columns in (a function barrier). A
+# missing / NaN coordinate skips the cell: rounding a NaN `t` throws, and a NaN x/y/z would reach the
+# payload as a bare `NaN` token, which is not JSON.
+function _untracked_buckets(labs::AbstractVector, tids::AbstractVector, ts::Vector{Float64},
+                            xs::Vector{Float64}, ys::Vector{Float64}, zs::Vector{Float64})
+    buckets = Dict{Int,Vector{Tuple{Int,Float64,Float64,Float64}}}()
+    @inbounds for r in eachindex(labs, tids, ts, xs, ys, zs)
+        Cecelia._is_untracked(tids[r]) || continue
+        tf = ts[r]; x = xs[r]; y = ys[r]; z = zs[r]
+        all(isfinite, (tf, x, y, z)) || continue
+        lab = Int(round(Float64(labs[r])))
+        push!(get!(buckets, Int(round(tf)), Tuple{Int,Float64,Float64,Float64}[]), (lab, x, y, z))
+    end
+    buckets
+end
+
 # ── GET /api/tracking/selection — what is picked in the viewer, as TRACKS ─────
 # The bridge from "I can see that track is wrong" to an edit. Pick-cell / pick-rect store the
 # enclosed label ids as the transient pick selection (`_set_pick_selection!`); this resolves them
@@ -348,6 +364,26 @@ end
 # can SEE meant reading its id off the viewer and hunting for it in a table — the exact chore the
 # worklist exists to remove, reintroduced for the case the detector misses.
 #
+# Each `want`ed cell's track into `counts` (cells per track); returns how many are untracked. Whole
+# columns in (a function barrier), never `df[r, name]` per cell — this walks the whole cell table.
+# "Is this tracked" is `Cecelia._is_untracked`, the tracking code's one rule — a 0 or NaN id is a cell
+# with no track, and those are exactly the ones `points.add` exists for.
+function _track_selection_counts!(counts::Dict{Int,Int}, labs::AbstractVector, tids::AbstractVector,
+                                  want::Set{Int})::Int
+    n_untracked = 0
+    @inbounds for r in eachindex(labs, tids)
+        Int(round(Float64(labs[r]))) in want || continue
+        v = tids[r]
+        if !Cecelia._is_untracked(v)
+            tid = Int(round(Float64(v)))
+            counts[tid] = get(counts, tid, 0) + 1
+        else
+            n_untracked += 1
+        end
+    end
+    n_untracked
+end
+
 # Read-only, and cheap: the selection is in memory and the cell table is read for one obs column.
 function api_track_selection(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
@@ -370,23 +406,9 @@ function api_track_selection(req::HTTP.Request)
         select_cols(lp, ["track_id"])
         df = as_df(lp; include_x = false, include_obs = true)
 
-        want = Set{Int}(labels)
         counts = Dict{Int,Int}()
-        n_untracked = 0
-        # `length(df.label)`, not `nrow` — `api/` does not `using DataFrames`, and the empty-selection
-        # path returns before this line, so the 500 would only appear once someone actually drew
-        for r in 1:length(df.label)
-            Int(round(Float64(df[r, :label]))) in want || continue
-            v = df[r, :track_id]
-            # the same "is this tracked" rule the rest of the tracking code uses — a 0 or NaN id is
-            # a cell with no track, and those are exactly the ones `points.add` exists for
-            if v isa Real && !isnan(Float64(v)) && Float64(v) > 0
-                tid = Int(round(Float64(v)))
-                counts[tid] = get(counts, tid, 0) + 1
-            else
-                n_untracked += 1
-            end
-        end
+        # the columns, not `df[r, name]` per cell — `api/` does not `using DataFrames` (no `nrow`)
+        n_untracked = _track_selection_counts!(counts, df.label, df.track_id, Set{Int}(labels))
         # most-represented track first: the one the user drew around is the one with the most cells
         # inside the region, not the one with the lowest id
         order = sort!(collect(keys(counts)); by = t -> (-counts[t], t))
@@ -463,22 +485,13 @@ function api_track_detections(req::HTTP.Request)
         has_x = "centroid_x" in spatial
         has_y = "centroid_y" in spatial
         has_z = "centroid_z" in spatial
-        buckets = Dict{Int,Vector{Tuple{Int,Float64,Float64,Float64}}}()
-        # `length(df.label)`, not `nrow` — `api/` does not `using DataFrames`; same as api_track_selection
-        for r in 1:length(df.label)
-            Cecelia._is_untracked(df[r, :track_id]) || continue
-            # a missing / NaN coordinate skips the cell: rounding a NaN `t` throws, and a NaN x/y/z
-            # would reach the payload as a bare `NaN` token, which is not JSON
-            num(v) = v isa Real ? Float64(v) : NaN
-            tf = num(df[r, :centroid_t])
-            x = has_x ? num(df[r, :centroid_x]) : 0.0
-            y = has_y ? num(df[r, :centroid_y]) : 0.0
-            z = has_z ? num(df[r, :centroid_z]) : 0.0
-            all(isfinite, (tf, x, y, z)) || continue
-            t = Int(round(tf))
-            lab = Int(round(Float64(df[r, :label])))
-            push!(get!(buckets, t, Tuple{Int,Float64,Float64,Float64}[]), (lab, x, y, z))
-        end
+        # whole columns once (`_col_or`: a missing / non-number reads NaN), never `df[r, name]` per
+        # cell; an absent axis is the flat 0.0. `length(df.label)`, not `nrow` — no DataFrames in `api/`
+        n = length(df.label)
+        axis(c, has) = has ? Cecelia._col_or(getproperty(df, Symbol(c)), NaN) : zeros(n)
+        buckets = _untracked_buckets(df.label, df.track_id, Cecelia._col_or(df.centroid_t, NaN),
+                                     axis("centroid_x", has_x), axis("centroid_y", has_y),
+                                     axis("centroid_z", has_z))
         ts = sort!(collect(keys(buckets)))
         frames = Any[]
         for t in ts

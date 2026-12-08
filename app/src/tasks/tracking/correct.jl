@@ -210,7 +210,8 @@ function _run_task(task::TrackCorrect, img::CciaImage, params::Dict{String,Any};
     # unstamped, a re-track of that source would delete the rest of the track and keep this cell as
     # an unowned 1-cell track. Categorical → the Python writer, full label set.
     if has_source && !isequal(source_before, df[!, TRACK_SOURCE_OBS])
-        n_src = count(i -> !isequal(source_before[i], df[i, TRACK_SOURCE_OBS]), 1:nrow(df))
+        src_after = df[!, TRACK_SOURCE_OBS]                  # the column once, not `df[i, name]` per cell
+        n_src = count(i -> !isequal(source_before[i], src_after[i]), eachindex(src_after))
         ok = write_categorical_obs(props_path,
             [CategoricalObsColumn(; name = TRACK_SOURCE_OBS, labels = Int.(df.label),
                                   values = collect(df[!, TRACK_SOURCE_OBS]))];
