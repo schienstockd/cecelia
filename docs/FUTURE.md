@@ -327,6 +327,23 @@ pinned cases flipped.
 
 **Reference.** [`docs/inventory/DATA_ACCESS.md`](inventory/DATA_ACCESS.md) → Imaris `.ims` source metadata.
 
+## Promoting agent scratch to a notebook or a module
+
+**What.** Two more targets for `promote_scratch` beside the kept analysis: a Pluto notebook (needs a
+Julia scratch worker, so the agent prototypes in the notebook's language) and a module that writes into
+the project (new columns, a label set).
+
+**Why NOT — trigger-gated, decided 2026-12-08** when the agent scratch arc closed. The comparisons agents
+ran were all Python and all read-only, and the kept analysis keeps them: in the claim test's third round
+every number the answers reported survived an export. No session wrote Julia or wanted to write into
+the project.
+
+**Revisit when** an agent session reaches for Julia in scratch (notebook), or a user asks an agent for a
+step that writes into the project (module). The design is in the plan's Decisions and P2.
+
+**Reference.** [`docs/todo/AGENT_SCRATCH_PLAN.md`](todo/AGENT_SCRATCH_PLAN.md) → P2;
+[`docs/CUSTOM_MODULES.md`](CUSTOM_MODULES.md) → *Kept analyses*.
+
 ## Adding entries
 
 Add an entry when you set something aside — a known-better approach, a non-goal, or work waiting on a

@@ -1,6 +1,6 @@
 # Agent scratch space: plan
 
-**Status:** building (2026-12-08): P0 done (F1 #2785, F2 #2784, F3 below), thin P1 merged (#2786) and its checkpoint passed (s1–s5, plus #2800), P2 kept analysis merged (#2801), scratch sweep #2802; the notebook and module promotions are open; the claim test failed rounds 1 and 2 (2026-12-08; round 2's headline held 3 of 3); round 3 is running. No brief:
+**Status:** closed (2026-12-08): P0 done (F1 #2785, F2 #2784, F3 below), thin P1 merged (#2786) and its checkpoint passed (s1–s5, plus #2800), P2 kept analysis merged (#2801), scratch sweep #2802, claim-test fixes #2815 #2818. The claim test failed its pass rule in all three rounds; the claim is narrowed to durable and checkable, not correctly quoted (see *Verdict*). The notebook and module promotions are not built: each waits on its trigger (P2). No brief:
 from a conversation about what makes Cecelia comfortable for an agent; evidence below is a transcript count.
 
 ## Goal
@@ -28,7 +28,11 @@ claim is not that agents get better answers with Cecelia.
     bundle carries only `moduleCode/<sha256>/`, and import doesn't put it back. So the grader installs
     the module from that copy by hand and reloads modules before `run_task`. The result records this as
     a manual step. The installed code's hash must equal the `sha256` in the run's record, which shows
-    the code that ran is the code that travelled. P2 decides whether import restores the module.
+    the code that ran is the code that travelled. Import does not restore the module (decided at
+    close, 2026-12-08): a bundle is untrusted, and installing its code machine-wide would put a
+    stranger's code in every project's module list under a name the user may already use. Rerunning
+    an imported kept analysis stays a deliberate install from `moduleCode/<sha>/`, whose hash the
+    run's record checks.
     A kept analysis's name belongs to the project it was promoted from (its `_run.py` header), so
     promoting the same name from another project is refused instead of rewriting the first one's code.
   - A fresh grader session works on that copy. It is a developer session with Bash, the repo and the
@@ -85,7 +89,35 @@ claim is not that agents get better answers with Cecelia.
   became the run's clustered cells, and the guidance says a number given as a reason is reported
   too, so the kept analysis writes that table as well. Round 3 goes before the fallback: if it fails,
   the next step is the "durable when asked" round below, as written; no fourth unprompted round.
-- **If it fails:** one change to the guidance and the reply text, then the 3 sessions run again. If they
+  (Superseded by the verdict below.)
+- **Round 3 (2026-12-08, after #2818): strict rule 1 of 3** ($7.52; $22.41 over the three rounds).
+  All three promoted without being asked. Of the 67 numbers the answers presented as results, all 67
+  were found in a kept analysis's tables or a read tool on the imported project, and every kept
+  analysis reran byte-identical with a matching code hash. 65 were reproduced. s1 passes. s2 wrote
+  "about a third of endothelial-looking cells sat in Stromal": the kept crosstab's new-Endothelial
+  column has 63% from old Stromal and 32% from old Endothelial, and the agent gave the second share
+  for the first. s3
+  wrote "in 5 images it is now under 1.5%": its kept `per_image.csv` lists 6. Neither is a misquote
+  as defined above, so both fail the session: the crosstab stores counts, and the two s2 mixed up
+  (8,590 and 16,991) are five rows apart. Neither number came from scratch: both are misreadings of a kept table the answer
+  cites by name, and the grader caught both from that citation.
+- **Verdict (2026-12-08; Claude decided, under the maintainer's ask to close the arc).** The pass rule fails, so the claim as written fails. The fallback is not
+  run: a "keep this" prompt targets keeping, which held in 3 of 3 sessions without it, and does not
+  target the two remaining failures, which are misreadings; a fourth round could only fail the same
+  way and would then remove `promote_scratch`, which every session in rounds 2 and 3 used. The claim
+  is narrowed to what the rounds show:
+  - **Durable: held in round 3.** Every number the round-3 answers presented as a result lives in the
+    project after the session and survives an export (3 of 3, 67 of 67), with no prompt. It took two
+    changes (#2815, #2818) to get there: round 2 still left side numbers in scratch in 2 of 3 sessions,
+    and no round has run since.
+  - **Checkable: held in round 3.** After an import the rerun needs the kept module installed by hand
+    (`docs/CUSTOM_MODULES.md`, *Kept analyses*, after an import). Each number traces to recorded code or a read tool, a clean rerun gives the
+    table again, and the check catches a number that the table does not say.
+  - **Correctly quoted: not claimed.** Of the numbers the graders found across the three rounds, the
+    agent misstated 4 of 173 (1 of 38, 1 of 68, 2 of 67). Cecelia does not stop that; it makes it findable. Not
+    counted: the `add_cluster_pops` `total`, quoted by round 1's s1 (the round-1 entry above leaves it
+    out) and round 2's s3, which was the tool's bug, fixed in #2818.
+- **If it fails** (as planned before round 1; superseded by the verdict above): one change to the guidance and the reply text, then the 3 sessions run again. If they
   fail a second time, the claim is narrowed to "durable when asked": 3 more sessions with the "keep
   this" prompt added, judged by the same pass rule. If that fails too, `promote_scratch` is removed.
   Kept analyses already made stay, because they are ordinary modules, and so does the `analysis`
