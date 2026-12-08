@@ -58,8 +58,8 @@ GUI_INSTRUCTIONS = (
 # Both of those modes (scratch_enabled) also get run_scratch and promote_scratch.
 SCRATCH_INSTRUCTIONS = (
     " run_scratch runs Python against the project's data with the readers preset, and keeps its state "
-    "between calls: use it to explore, not to report — a reported number comes from a registered step, a "
-    "tool, a notebook or a module. promote_scratch keeps a scratch analysis as a module and reruns it "
+    "between calls: use it to explore, not to report — before you answer, promote_scratch the code behind "
+    "each number you report. promote_scratch keeps a scratch analysis as a module and reruns it "
     "clean, so its tables live in the project."
 )
 if no_gui_enabled():
@@ -205,21 +205,23 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     `.pop_df(pops, cols, value_name, pop_type)` (a flow / clust / region population's cells on one
     existing segmentation, membership from Cecelia's gates), `.client`.
     `SCRATCH` (a Path): this session's folder in the project — save tables and figures there (matplotlib
-    is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools). A number from
-    scratch that goes into your answer has its table saved here (`df.to_csv(SCRATCH / "x.csv")`), and
-    the answer names the file and the date it is deleted: the chat is not kept, and scratch is a working
-    folder, deleted 30 days after its last write (`scratch_kept_until` in the reply). Also `pd`, `np`,
+    is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools). It is a working
+    folder: an export drops it, and it is deleted 30 days after its last write (`scratch_kept_until` in
+    the reply). Also `pd`, `np`,
     `LabelPropsView`, `PopUtils`. Read cell tables and images through these readers, never a raw .h5ad.
 
     The reply: `output` (stdout + stderr), `value` (the last line's value, if it is an expression; a
     DataFrame as shape + head), `error` (the traceback), the files the call made or changed in SCRATCH,
-    `wrote_outside_scratch` (your code's own writes elsewhere — scratch never writes into the project)
+    `kept` (what it returned or saved is not kept), `wrote_outside_scratch` (your code's own writes elsewhere —
+    scratch never writes into the project)
     and `changed_during_this_call_by_anyone` (a walk of the project; it does not see writes inside a
     .zarr store). Output over ~20k characters is cut: write big things to a
     file. One call at a time; past `timeout_s` the call is stopped and the namespace may be partial.
 
-    Scratch is for finding a number, never for reporting one: a number you report comes from a
-    registered step, a tool, a notebook (create_notebook) or a module (docs/CUSTOM_MODULES.md)."""
+    Scratch is for finding a number, never for reporting one: before you answer, promote_scratch the
+    code behind each number you report, so it reruns clean and its table lands in the project's
+    analyses/ (or report it from a registered step, a tool or a notebook). Calling it indicative does
+    not keep it."""
     project_uid = _client.scratch_project()
     return _scratch.run(project_uid, code, reset=reset, timeout_s=timeout_s)
 

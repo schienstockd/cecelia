@@ -4,7 +4,7 @@
 # too, and the run stamp (`runAt`) that marks a population picked on an earlier run under the same name.
 #
 # The testpr image's cell table has no cell clustering, so the test writes one — `clusters.immune`, five
-# clusters by label — through the obs writer, onto the image and a second image derived from KDIeEx
+# clusters by label, every seventh cell left out of the run (NaN) — through the obs writer, onto the image and a second image derived from KDIeEx
 # (TgtImg: a known third fewer cells, so a count that reads one image twice shows), and records the
 # run's manifest on both: a run spanning two images, as a set-wide clustering does.
 
@@ -29,7 +29,7 @@
             p = img_label_props_path(im, "B")
             labs = (label_props(p) |> select_cols(["label"]) |> as_df)[!, "label"]
             label_props(p) |> add_obs(Cecelia.DataFrames.DataFrame("label" => labs,
-                "clusters.immune" => Float64[mod(l, 5) for l in labs])) |> save!
+                "clusters.immune" => Float64[mod(l, 7) == 0 ? NaN : mod(l, 5) for l in labs])) |> save!   # some cells left out of the run
         end
         record_run!(at) = for im in (a, b)
             Cecelia._write_clust_features!(img_label_props_path(im, "B"), "immune", String["mean_intensity_0"],
@@ -72,6 +72,8 @@
         @test r.populations[1].count == n_in((c1, c2)) && r.populations[2].count == n_in((c3,))
         @test r.populations[1].clusters == [c1, c2]                   # sorted, as the manager stores them
         @test sort(Int.(r.unassigned)) == setdiff(universe, [c1, c2, c3])
+        # total = the cells the run clustered on both images, not every cell of the segmentation
+        @test r.total == n_in(universe) && r.total < length(col.label) + length(colb.label)
         @test isempty(clustmap(a).pops) && isempty(clustmap(b).pops)
 
         # the write: one stamped cluster population per group, on every image of the run
@@ -259,7 +261,7 @@ end
             p = img_label_props_path(im, "B")
             labs = (label_props(p) |> select_cols(["label"]) |> as_df)[!, "label"]
             label_props(p) |> add_obs(Cecelia.DataFrames.DataFrame("label" => labs,
-                "clusters.immune" => Float64[mod(l, 5) for l in labs])) |> save!
+                "clusters.immune" => Float64[mod(l, 7) == 0 ? NaN : mod(l, 5) for l in labs])) |> save!   # some cells left out of the run
         end
         record_run!(at) = for im in (a, b)
             Cecelia._write_clust_features!(img_label_props_path(im, "B"), "immune", String["mean_intensity_0"],
