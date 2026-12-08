@@ -95,7 +95,8 @@ export const CAPABILITIES: Capability[] = [
   { group: 'viewer', label: 'Jump to a frame, open a plot, point at a control',
     tools: ['seek_viewer', 'open_analysis_board_plot', 'point_at_ui'], kiwi: false, terminal: true },
   { group: 'viewer', label: 'Change contrast, channels and 3D on the viewer', tools: ['set_viewer_view'], kiwi: false, terminal: true },
-  { group: 'viewer', label: 'Change how a plot is coloured or drawn', tools: ['set_plot_view'], kiwi: false, terminal: true },
+  { group: 'viewer', label: 'Change how a plot is coloured or drawn, or which populations it shows', tools: ['set_plot_view'], kiwi: false, terminal: true },
+  { group: 'viewer', label: 'Lay out the plots on a canvas in rows', tools: ['arrange_plots'], kiwi: false, terminal: true },
 
   { group: 'builds', label: 'A chain from what you ran', tools: ['suggest_chain', 'create_chain'], kiwi: false, terminal: true },
   { group: 'builds', label: 'An analysis board', tools: ['add_analysis_board'], kiwi: false, terminal: true },

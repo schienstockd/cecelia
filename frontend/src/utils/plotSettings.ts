@@ -3,6 +3,8 @@
 // checked against what the panel's own controls offer, never written blind into its saved state.
 // Declared by the plot (ClusterMapView, SummaryPanel …); passed to `usePanelExport` (stores/canvasPanelExports.ts).
 
+import { tkey, parseTkey } from '../plots/series'
+
 type Prim = string | number | boolean
 
 export interface PlotSetting {
@@ -64,3 +66,9 @@ export async function checkSettingsPatch(s: PlotSettings, patch: unknown):
   }
   return { apply, rejected }
 }
+
+/** Population names ("valueName/pop", as get_populations gives them) → the plot's series keys, tagged
+ *  with the plot's family as the picker tags them (`plots/series.ts` `tkey`). A value that is already a
+ *  key ("live::B/qc") is kept. */
+export const popNamesToTkeys = (names: readonly string[], family: string): string[] =>
+  names.map(n => { if (n.includes('::')) return n; const t = parseTkey(n); return tkey(family, t.valueName, t.pop) })

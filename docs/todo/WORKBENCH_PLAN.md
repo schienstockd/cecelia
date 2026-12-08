@@ -1,6 +1,6 @@
 # Workbench: one set, a blank canvas, you and an agent
 
-**Status:** P1 merged (#2820). P2 in part (2026-12-09, branch `feat/workbench-p2`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). Still open in P2: the rendered still with ref chips, the Populations and Kept analysis units, and the gone/stale check of Decision 9.
+**Status:** P1 merged (#2820). P2 in part (2026-12-09, branch `feat/workbench-p2`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). The agent also arranges a canvas (`arrange_plots`) and sets a plot's populations (`set_plot_view` `pops`), Decision 6 as amended. Still open in P2: the rendered still with ref chips, the Populations and Kept analysis units, and the gone/stale check of Decision 9.
 Depends on: branch `docs/agent-canvas-audit-archive` (PR #2816) for the archived brief linked below,
 and branch `docs/agent-scratch-close` (PR #2819) for the *After an import* steps cited in the units table. No brief: it came out of the
 conversation that archived [`../archive/AGENT_CANVAS_AUDIT_PROMPT.md`](../archive/AGENT_CANVAS_AUDIT_PROMPT.md),
@@ -48,6 +48,14 @@ figure, a kept analysis, an image). Clearing the canvas loses the layout and not
    `MCP_BOARD_AUTHORING_PLAN.md`). The user can move, hide or remove anything. Units carry who added
    them; the agent's show the AI colour and ✦. The tool takes the set uid explicitly and never reads the
    active set, so a unit cannot land on a set the user has just switched away from.
+   **Amended 2026-12-09** (the maintainer, after a live session: "it can't organise plots", and it
+   could not add populations to a plot): the agent may also LAY OUT the open canvas
+   (`arrange_plots`: rows of plot ids on a summary canvas, written as the user's Tile, positions and
+   sizes), and set the populations a plot draws through the existing `set_plot_view` (`pops`; on a
+   canvas in global scope, the user's own scope switch runs first, so every other plot keeps what it
+   shows; the canvas stays per-plot after, so the user's ticks change only the active plot, and the
+   agent says so). Both go through the page on screen, never a KeepAlive-hidden copy. It still closes,
+   removes and deletes nothing.
 7. **Runs follow today's rules.** A task unit's Run is the module's run. An agent's runs go through
    `run_task` (new names only, never the image's defaults, `AGENT_GUI_RUNS_PLAN.md`).
 8. **No chat on the page.** The agent's conversation stays in its terminal; the session page idea stays

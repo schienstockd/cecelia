@@ -427,6 +427,7 @@ end
         "/api/viewer/landscape/compute",   # bidir landscape complementary compute — per-channel per-tile stats
         "/api/viewer/landscape/request",   # MCP get_landscape — ask the open viewer for one now
         "/api/viewer/screenshot", "/api/viewer/view",   # MCP — ask the open viewer for its picture / to change its view
+        "/api/viewer/plots/arrange",   # MCP arrange_plots — rows of one canvas's plots
         "/api/viewer/plots/image", "/api/viewer/plots/view",   # MCP — ask a plot panel for its picture / to change its settings
         "/api/viewer/reply",         # the viewer's answer to either (browser only)
         "/api/viewer/gpu-lend/ack",  # a viewer gave up the GPU for a movie render (browser only)
@@ -517,7 +518,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 138 && length(POST_ROUTES) == 213
+    @test length(GET_ROUTES) == 138 && length(POST_ROUTES) == 214
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")

@@ -171,7 +171,7 @@ set_figure / delete_figure (list_figures shows which are yours). Revise a notebo
 revise_notebook / set_notebook_description, revise_blackboard_entry — a revise snapshots first, so \
 nothing is lost — and tag one with set_blackboard_status / set_blackboard_outcome / \
 set_blackboard_section_outcome. Saved like the user's own change, so change only what they asked: \
-set_viewer_view, set_plot_view, set_labarchives_context. Nothing can delete the user's analysis \
+set_viewer_view, set_plot_view, arrange_plots, set_labarchives_context. Nothing can delete the user's analysis \
 data, edit a gate the user drew, or start any work.
 
 CITE THE TOOL FOR EVERY NUMBER. Any numeric claim in a reply — a count, a rate, a p-value, a \
@@ -490,7 +490,8 @@ populations inside; `view.lens` `{x, y, r, channels}` (level-0 px) pins one ther
 SEEING AND ADJUSTING A PLOT. `get_plot_image(plot_id)` returns an open plot panel's picture (a \
 UMAP, heatmap, summary chart, gate pairs …) as the user has it set up, plus the `settings` it lets \
 you change; `plot_id` from `list_open_plots`. `set_plot_view(plot_id, settings)` changes them (colour a \
-UMAP by population, switch a chart) and is saved on the plot like the user's own change. Loop: \
+UMAP by population, switch a chart, set the populations a plot draws) and is saved on the plot like \
+the user's own change; arrange_plots lays a canvas's plots out in rows ("organise them"). Loop: \
 look → adjust → look; never ask the user to switch a setting or Share a plot you can reach.
 
 Nothing gets saved by pointing; if the finding is worth keeping, propose a board or a notebook.

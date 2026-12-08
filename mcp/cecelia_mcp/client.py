@@ -150,6 +150,7 @@ ALLOWED_ROUTES = frozenset(
         ("POST", "/api/viewer/landscape/request"),  # ASK the open viewer for its landscape now (WS `viewer:landscape-request`); nothing on disk changes
         ("POST", "/api/viewer/screenshot"),  # ASK the open viewer for its Save-image picture now; nothing changes
         ("POST", "/api/viewer/plots/image"), # ASK an open plot panel for its export picture now; nothing changes
+        ("POST", "/api/viewer/plots/arrange"),  # lay one canvas's open plots out in rows, as Tile does (positions only; nothing closes)
         ("POST", "/api/viewer/plots/view"),  # change an open plot's settings (colouring, chart …) like its own controls (its answer: the settings after)
         ("POST", "/api/viewer/view"),        # change the open viewer's contrast / channels / 3D / camera (its answer: the view it landed on)
         # NB: /api/viewer/reply is the BROWSER's answer to either — never on this surface.
@@ -786,6 +787,11 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
         # (`rejected` names the refused ones), or `{reason: "not_open" | "not_on_screen"}` (≤ 25 s).
         return self._request("POST", "/api/viewer/plots/view",
                              body={"projectUid": project_uid, "plotId": plot_id, "settings": settings})
+
+    def arrange_plots(self, project_uid: str, rows: list):
+        # Rows of plot ids on ONE canvas; the open canvas lays them out (≤ 25 s), the rest below.
+        return self._request("POST", "/api/viewer/plots/arrange",
+                             body={"projectUid": project_uid, "rows": rows})
 
     def set_viewer_view(self, project_uid: str, image_uid: str, view: dict):
         # A partial view state the viewer merges onto its own and applies; answers with the view

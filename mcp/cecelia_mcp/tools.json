@@ -95,6 +95,7 @@
     "delete_figure": "edit",
     "set_viewer_view": "edit",
     "set_plot_view": "edit",
+    "arrange_plots": "edit",
 
     "mark_tracks": "point",
     "mark_cells": "point",

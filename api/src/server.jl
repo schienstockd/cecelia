@@ -609,6 +609,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/viewer/view"           => (req, body_bytes) -> (api_viewer_view(body_bytes)),
     "/api/viewer/plots/image"    => (req, body_bytes) -> (api_viewer_plot_image(body_bytes)),   # MCP get_plot_image
     "/api/viewer/plots/view"     => (req, body_bytes) -> (api_viewer_plot_view(body_bytes)),    # MCP set_plot_view
+    "/api/viewer/plots/arrange"  => (req, body_bytes) -> (api_viewer_plot_arrange(body_bytes)), # MCP arrange_plots
     "/api/viewer/reply"          => (req, body_bytes) -> (api_viewer_reply(body_bytes)),
     "/api/viewer/gpu-lend/ack"   => (req, body_bytes) -> (api_viewer_gpu_lend_ack(body_bytes)),   # a viewer gave up the GPU for a render
     "/api/viewer/landscape/compute" => (req, body_bytes) -> (api_viewer_landscape_compute(body_bytes)),

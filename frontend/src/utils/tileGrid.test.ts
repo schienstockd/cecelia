@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { tileGrid, tileCell, fitSquare, fixedGrid, MIN_TILE_W, MIN_TILE_H } from './tileGrid'
+import { tileGrid, tileCell, fitSquare, fixedGrid, rowsLayout, completeRows, MIN_TILE_W, MIN_TILE_H } from './tileGrid'
 
 // A wide workspace, the case the bug was reported on: the gating pages on a 16:9 screen.
 const W = 1600, H = 800
@@ -235,5 +235,34 @@ describe('fixedGrid', () => {
   it('never fewer than one column, never more than the panels', () => {
     expect(fixedGrid(3, 400, 300, 100).cols).toBe(1)
     expect(fixedGrid(2, 400, 300, Infinity).cols).toBe(2)
+  })
+})
+
+describe('rowsLayout — panels by row (arrange_plots)', () => {
+  it('splits each row evenly across the width, rows stacked at one height', () => {
+    // 1600 wide, 2 rows: row 1 two cells of (1600 - 3*8)/2 = 788, row 2 three of (1600 - 4*8)/3 = 522
+    const got = rowsLayout([[1, 2], [3, 4, 5]], 1600, 1000)
+    expect(got.map(c => c.id)).toEqual([1, 2, 3, 4, 5])
+    expect(got[0]).toEqual({ id: 1, x: 8, y: 8, w: 788, h: 488 })     // h = (1000 - 3*8)/2
+    expect(got[1].x).toBe(8 + 788 + 8)
+    expect(got[2]).toEqual({ id: 3, x: 8, y: 8 + 488 + 8, w: 522, h: 488 })
+  })
+  it('never taller than the narrowest cell is wide (Tile aspect cap)', () => {
+    const got = rowsLayout([[1, 2, 3, 4]], 1600, 1000)
+    expect(got[0].h).toBe(got[0].w)
+  })
+  it('keeps the floors on a narrow workspace, and skips empty rows', () => {
+    const got = rowsLayout([[], [1, 2, 3]], 600, 300)
+    expect(got.every(c => c.w === MIN_TILE_W && c.h === MIN_TILE_H)).toBe(true)
+    expect(got[0].y).toBe(8)
+  })
+})
+
+describe('completeRows', () => {
+  it('drops ids that are not open, keeps a repeat once, and rows the rest after', () => {
+    expect(completeRows([[3, 1], [9, 2, 1]], [1, 2, 3, 4, 5, 6])).toEqual({ rows: [[3, 1], [2], [4, 5], [6]], unknown: [9] })
+  })
+  it('with nothing asked, every open panel is placed', () => {
+    expect(completeRows([], [1, 2])).toEqual({ rows: [[1], [2]], unknown: [] })
   })
 })

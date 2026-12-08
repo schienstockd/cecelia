@@ -109,9 +109,12 @@ class ClientTest(unittest.TestCase):
             ("POST", "/api/viewer/marks/tracks"),
             ("POST", "/api/viewer/marks/ui"),
             ("POST", "/api/viewer/navigate"),
+            # lays one canvas's open plots out in rows, as the user's Tile does: positions only
+            ("POST", "/api/viewer/plots/arrange"),
             ("POST", "/api/viewer/plots/image"),  # asks a plot panel for its picture; nothing changes
             # changes a plot's settings (colouring, chart type, measure …) the way its own controls
-            # do, saved as that plot's settings on its board — no data, gates or populations
+            # do, saved as that plot's settings on its board — which populations it draws included,
+            # never the populations themselves (no data, no gates)
             ("POST", "/api/viewer/plots/view"),
             ("POST", "/api/viewer/screenshot"),  # asks the viewer for its picture; nothing changes
             ("POST", "/api/viewer/seek"),

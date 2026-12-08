@@ -14,6 +14,7 @@ import { isTrackFamily } from '../../plots/popTypeRegistry'
 import { ref, computed, watch, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
 import CanvasPanel from './CanvasPanel.vue'
 import { claudeProposal } from '../../utils/authorStamp'
+import { popNamesToTkeys } from '../../utils/plotSettings'
 import TeleportPopover from '../TeleportPopover.vue'
 import PlotChart from '../plots/PlotChart.vue'
 import { hmmFitNote } from '../../utils/hmmFitNote'
@@ -82,6 +83,8 @@ const props = defineProps<{
   groupOrder?: string[]                // the attribute groups in the user's order (the picker's "attribute order")
   replicateAttrs?: string[]            // the set's design replicate (its parents, outermost first); [] = none
   unitAttrs?: string[]                 // the set's design unit (parents then unit — utils/experimentDesign.ts designUnitAttrs); [] = none
+  // the canvas lets `set_plot_view` set this plot's own populations (`set-pops`; it owns the scope)
+  ownPops?: boolean
   canvasStatUnit?: StatUnit            // the canvas's "dots" (DotsSelect); a plot's own ui.statUnit overrides it
   uidReplicate?: Record<string, string> // image uid → its replicate key, to say "9 locations from 3 mice"
   series: SeriesTarget[]               // selected (segmentation, pop) targets — each one a series
@@ -107,7 +110,7 @@ const props = defineProps<{
   docked?: boolean                     // fill a grid slot (Analysis board) instead of free-floating
 }>()
 const emit = defineEmits<{ activate: [number]; remove: []; duplicate: []; explode: [string[]]
-                           readout: [PlotReadout] }>()
+                           readout: [PlotReadout]; 'set-pops': [string[]] }>()
 const plotRef = useTemplateRef<{
   toImageURL(t: 'png' | 'svg', caption?: string): Promise<string | null>
   axisRect(): FrameRect | null
@@ -1142,6 +1145,10 @@ const plotSettings = (): PlotSettings => ({
   errorMetric: setting(errorMetric, () => ['sd', 'sem', 'ci95']),
   normalize: setting(normalize),
   bins: setting(bins),
+  // the plot's populations as "valueName/pop" (get_populations' names), written as this plot's
+  // family, as the picker would tag them
+  ...(props.ownPops ? { pops: { multi: true, get: () => props.series.map(t => `${t.valueName}${t.pop}`),
+                                set: (v: unknown) => emit('set-pops', popNamesToTkeys(v as string[], popType.value)) } } : {}),
 })
 if (props.persistKey) {
   usePanelExport(() => props.persistKey ?? '', () => exportImage(), { settings: plotSettings,

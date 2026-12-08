@@ -7,6 +7,7 @@
 /** The request addressed to this panel, or null when it is for another panel / project / malformed. */
 export function plotRequestFor(data: unknown, plotId: string, projectUid: string):
     { requestId: string; kind: 'image' | 'view'; maxSide?: number; settings?: unknown } | null {
+  if ((data as Record<string, unknown> | null)?.kind === 'arrange') return null   // a canvas's, below
   if (!data || typeof data !== 'object' || !plotId || !projectUid) return null
   const d = data as Record<string, unknown>
   if (String(d.plotId ?? '') !== plotId || String(d.projectUid ?? '') !== projectUid) return null
@@ -16,4 +17,18 @@ export function plotRequestFor(data: unknown, plotId: string, projectUid: string
   if (d.kind === 'view') return { requestId, kind: 'view', settings: args.settings }
   const ms = Number(args.maxSide)
   return { requestId, kind: 'image', ...(Number.isFinite(ms) && ms > 0 ? { maxSide: ms } : {}) }
+}
+
+/** An `arrange` request (MCP `arrange_plots`) addressed to the CANVAS `canvasKey`: the rows of panel
+ *  ids to lay out. Null when it is for another canvas / project, or malformed. */
+export function arrangeRequestFor(data: unknown, canvasKey: string, projectUid: string):
+    { requestId: string; rows: number[][] } | null {
+  if (!data || typeof data !== 'object' || !canvasKey || !projectUid) return null
+  const d = data as Record<string, unknown>
+  if (d.kind !== 'arrange' || String(d.plotId ?? '') !== canvasKey || String(d.projectUid ?? '') !== projectUid) return null
+  const requestId = String(d.requestId ?? '')
+  const raw = (d.args as { rows?: unknown } | undefined)?.rows
+  if (!requestId || !Array.isArray(raw)) return null
+  const rows = raw.map(r => (Array.isArray(r) ? r : []).map(Number).filter(Number.isInteger))
+  return { requestId, rows }
 }
