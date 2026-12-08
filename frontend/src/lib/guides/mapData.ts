@@ -39,6 +39,7 @@ export const MAP: Record<string, MapEntry> = {
   // Analysis — your own figures and notes
   '/analysis':       { what: 'Combine any plots across pages and images; export PDF or CSV', guide: 'build-plots',
                       claude: 'Claude Code builds a board of plots for you' },
+  '/workbench':      { what: 'One set on one canvas: plots, figures, images and runs together' },
   '/blackboard':     { what: 'Notes for an open question, versioned, tagged good or bad', guide: 'use-the-blackboard',
                       claude: 'Kiwi replies you save land here; Claude Code writes entries' },
   '/notebooks':      { what: 'Pluto (Julia) notebooks for what the board can’t do', guide: 'create-a-notebook',

@@ -16,7 +16,7 @@ import { useViewerStore } from '../stores/viewer'
 import { useCaptureReshowStore } from '../stores/captureReshow'
 import { moduleRouteFor } from '../utils/moduleRoute'
 import { openViewerWindow } from '../utils/viewerWindow'
-import type { CaptureEnvelope } from '../utils/kiwiCaptures'
+import { capturePageTag, type CaptureEnvelope } from '../utils/kiwiCaptures'
 
 export function useCaptureFocus() {
   const router = useRouter()
@@ -30,7 +30,7 @@ export function useCaptureFocus() {
     // Blackboard shows it in its gallery instead
     if (env.surface === 'agent_run') return false
     if (env.surface === 'plot') {
-      const mod = (env.address?.plotSpec?.params as { module?: string } | undefined)?.module
+      const mod = capturePageTag(env.address)
       const path = mod ? moduleRouteFor(mod) : null
       if (mod && path) {
         reshow.setPending({ module: mod, envelope: env })

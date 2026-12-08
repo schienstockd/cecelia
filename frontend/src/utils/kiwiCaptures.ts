@@ -59,6 +59,13 @@ function parseCapture(raw: unknown): CaptureRow | null {
 
 /** Compact address label — `image 1SqevM · t=3, z=7` / `plot dotplot` / `ui viewer.share`.
  *  Uses `·` as the visual separator so it renders as ONE line at the row's width. */
+/** The page tag a plot capture was shared from (`params.module`: `phenotype`, `workbench`, …) — what
+ *  the reopen routes by (`moduleRouteFor`). Null for a capture that names none. */
+export function capturePageTag(a: StoredCaptureAddress | null | undefined): string | null {
+  const mod = (a?.plotSpec?.params as { module?: unknown } | undefined)?.module
+  return typeof mod === 'string' && mod ? mod : null
+}
+
 export function formatAddress(row: CaptureRow): string {
   const a = row.address
   if (row.surface === 'ui') {
@@ -68,8 +75,8 @@ export function formatAddress(row: CaptureRow): string {
     // Multi-panel plot capture reads more usefully as "3 panels · behaviourAnalysis" than as its
     // internal specId "multi-panel". Single-plot captures keep the specId label as before.
     if (row.panelCount && row.panelCount > 1) {
-      const modParam = a?.plotSpec?.params as { module?: string } | undefined
-      const mod = modParam?.module ? ` · ${modParam.module}` : ''
+      const tag = capturePageTag(a)
+      const mod = tag ? ` · ${tag}` : ''
       return `plot · ${row.panelCount} panels${mod}`
     }
     return a?.plotSpec?.specId ? `plot · ${a.plotSpec.specId}` : 'plot'
