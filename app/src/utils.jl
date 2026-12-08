@@ -735,3 +735,13 @@ to call on already-native input.
 json_native(x) = x
 json_native(x::JSON3.Object) = Dict{String,Any}(String(k) => json_native(v) for (k, v) in x)
 json_native(x::JSON3.Array)  = Any[json_native(v) for v in x]
+
+# ── Typed whole columns — the function barrier for per-cell loops ──────────────────────────────
+# A cell-table loop reads typed vectors made ONCE per column, never `df[i, name]` per cell (a by-name
+# lookup returning an untyped value on every call — over a whole cell table it dominates the loop).
+# Shared by the API's overlay/mask authors (`api/src/overlay_author.jl`) and the pop resolvers here.
+# Whole column, a non-number (missing/nothing/string) replaced by `d` — NaN where the caller then
+# tests `isfinite`, 0.0 where a missing value has a meaning (a missing z draws on the flat plane).
+_col_or(v::AbstractVector, d::Float64) = Float64[x isa Real ? Float64(x) : d for x in v]
+# Whole column as text, a non-string (missing/nothing) as "".
+_col_str(v::AbstractVector) = String[x isa AbstractString ? String(x) : "" for x in v]

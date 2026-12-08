@@ -602,17 +602,20 @@ function _image_agg_frame(df::DataFrame, measure::AbstractString;
     has_uid = :uID in propertynames(df); has_vn = :value_name in propertynames(df)
     gcol = (group_col !== nothing && String(group_col) in names(df)) ? String(group_col) : nothing
     acc = Dict{NTuple{4,String},Vector{Float64}}(); order = NTuple{4,String}[]
+    # each column looked up ONCE, never `df[i, name]` / `df.name[i]` per cell
+    cm = df[!, m]; cg = gcol === nothing ? nothing : df[!, gcol]
+    cvn = has_vn ? df.value_name : nothing; cpop = df.pop; cuid = has_uid ? df.uID : nothing
     for i in 1:nrow(df)
-        v = df[i, m]
+        v = cm[i]
         (ismissing(v) || !(v isa Real) || !isfinite(v)) && continue
         g = ""
-        if gcol !== nothing
-            gv = df[i, gcol]
+        if cg !== nothing
+            gv = cg[i]
             (ismissing(gv) || (gv isa Real && !isfinite(gv))) && continue
             g = _catkey(gv)
         end
-        k = (has_vn ? String(df.value_name[i]) : "", String(df.pop[i]),
-             has_uid ? String(df.uID[i]) : "", g)
+        k = (cvn === nothing ? "" : String(cvn[i]), String(cpop[i]),
+             cuid === nothing ? "" : String(cuid[i]), g)
         haskey(acc, k) || (acc[k] = Float64[]; push!(order, k))
         push!(acc[k], Float64(v))
     end
@@ -1059,28 +1062,33 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         # held band or each row's band, so an export says which band its numbers are for
         emit_slice = "slice" in nms
         rows = Vector{Dict{String,Any}}()
+        # each column looked up ONCE, never `rdf[i, name]` per row (a raw export is the whole cell table)
+        C(c, on = c in nms) = on ? rdf[!, c] : nothing
+        cv = rdf[!, mcol]; cuid = C("uID"); cvn = C("value_name"); cpop = C("pop")
+        clab = C("label", emit_label); ctrk = C("track_id", emit_track); cslc = C("slice", emit_slice)
+        cgb = gb_applied ? rdf[!, gb] : nothing
         for i in 1:nrow(rdf)
-            v = rdf[i, mcol]
+            v = cv[i]
             (ismissing(v) || (v isa Real && !isfinite(v))) && continue
-            uid = ("uID" in nms) ? String(rdf[i, "uID"]) : ""
+            uid = cuid === nothing ? "" : String(cuid[i])
             # a replicate row (`_replicate_frame`) pools several images under a key that is no image's
             # uID: write the replicate and the images behind it, never the key as a uID
             ru = get(rep_units, uid, nothing)
             rec = Dict{String,Any}(
                 "uID"        => ru === nothing ? uid : "",
-                "value_name" => ("value_name" in nms) ? String(rdf[i, "value_name"]) : "",
-                "pop"        => ("pop" in nms) ? String(rdf[i, "pop"]) : "",
+                "value_name" => cvn === nothing ? "" : String(cvn[i]),
+                "pop"        => cpop === nothing ? "" : String(cpop[i]),
                 # keep the actual number for a numeric measure (so Prism etc. read it as numeric); a
                 # genuinely non-numeric (string) category is emitted as its label.
                 "value"      => (v isa Real ? Float64(v) : _catkey(v)))
             if ru !== nothing
                 rec["replicate"] = ru.replicate; rec["imageUids"] = ru.images; rec["n_images"] = length(ru.images)
             end
-            emit_label && (rec["label"] = _catkey(rdf[i, "label"]))
-            emit_track && (rec["track_id"] = _catkey(rdf[i, "track_id"]))
-            emit_slice && (rec["slice"] = String(rdf[i, "slice"]))
-            if gb_applied
-                gv = rdf[i, gb]
+            clab === nothing || (rec["label"] = _catkey(clab[i]))
+            ctrk === nothing || (rec["track_id"] = _catkey(ctrk[i]))
+            cslc === nothing || (rec["slice"] = String(cslc[i]))
+            if cgb !== nothing
+                gv = cgb[i]
                 rec["group"] = (ismissing(gv) || (gv isa Real && !isfinite(gv))) ? "" : _catkey(gv)
             end
             push!(rows, rec)

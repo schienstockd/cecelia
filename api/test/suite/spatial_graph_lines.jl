@@ -66,6 +66,10 @@
             # the movie closure: each frame's own edges, static, in the look's colour
             cl = viewer_overlay_closure(img; value_name = "", plan = overlay_track_plan(ov))
             @test cl !== nothing
+            # … reading the held graph the viewer route reads (`spatial_graph_frames`), never placing
+            # the whole graph again per render
+            net_path = img_spatial_graph_path(img, "net")
+            @test Cecelia.cache_get(Cecelia._SPATIAL_GRAPH_CACHE, String(net_path), Cecelia._spatial_graph_stamp(img, net_path)) !== nothing
             _, s0 = cl(0)
             n0 = count(==(0), s.t)
             # static, at the graph's own width: t1 = -(1 + width) (`lineWidth` in overlay_quads.wgsl)
@@ -171,6 +175,12 @@ end
             @test xs ≈ Float32[k * 30 / 0.5 for k in 0:17]
             @test maximum(s.y1) ≈ 17 * 30 / 0.5               # down to the last tile
             @test length(spatial_graph_between(g, Set{Tuple{String,Int}}())) == length(s)
+            # the held graph (viewer route and movies) follows a recalibration, which writes neither the
+            # graph file nor a cell table: the borders are placed again at the new µm per voxel
+            held(img) = spatial_graph_frames(img, "win").g.segs
+            @test sort(unique(held(img).x0)) ≈ Float32[k * 30 / 0.5 for k in 0:17]
+            merge!(img.meta, Dict("PhysicalSizeX" => "1.0", "PhysicalSizeY" => "1.0")); save!(img)
+            @test sort(unique(held(img).x0)) ≈ Float32[k * 30 / 1.0 for k in 0:17]
             # a cell-to-cell graph has no grid
             net = api_fixture("testpr", "1", "KDIeEm", "spatialGraph", "net.h5ad")   # MAINT-EXEMPT: any cell graph will do; the registry has no graph property
             @test spatial_graph_window_grid(net) === nothing

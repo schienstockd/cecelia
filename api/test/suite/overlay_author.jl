@@ -433,3 +433,22 @@ end
         end
     end
 end
+
+# The movie mask's track-pop fill and the tracking routes' cell walks read typed columns — each keeps
+# the per-row rule it replaced.
+@testset "API: overlay_author — column-wise mask/track fills keep the per-row rules" begin
+    pops = [(; path = "/a", colour = "#ff0000", labels = Int[]), (; path = "/b", colour = "#00ff00", labels = Int[])]
+    at = Dict(p.path => i for (i, p) in enumerate(pops))
+    _mask_pop_fill!(pops, at, Cecelia._col_or(Any[1, missing, 3.0, 4], NaN), Cecelia._col_str(Any["/a", "/a", "/b", missing]))
+    @test pops[1].labels == [1] && pops[2].labels == [3]          # a missing label / pop draws nowhere
+    pops2 = [(; path = "/a", colour = "#ff0000", labels = Int[])]
+    _mask_pop_fill!(pops2, Dict("/a" => 1), [5.0, NaN, 6.0], nothing)   # no `pop` column: the first pop
+    @test pops2[1].labels == [5, 6]
+
+    counts = Dict{Int,Int}()
+    @test _track_selection_counts!(counts, Any[1, 2, 3, 4], Any[7.0, NaN, 7.0, 0.0], Set([1, 2, 3])) == 1
+    @test counts == Dict(7 => 2)
+    b = _untracked_buckets(Any[1, 2, 3], Any[NaN, 4.0, 0.0], [0.0, 0.0, 1.0], [1.0, 2.0, NaN],
+                           [5.0, 6.0, 7.0], zeros(3))
+    @test b == Dict(0 => [(1, 1.0, 5.0, 0.0)])                    # tracked skipped, NaN x skipped
+end
