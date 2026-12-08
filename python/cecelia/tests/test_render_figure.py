@@ -307,10 +307,6 @@ class TestLookWidths(unittest.TestCase):
                          {'labelContourPx': 1})
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class TestFigureStyleFile(unittest.TestCase):
     """`frontend/src/lib/figureStyle.json` is read by three languages: the renderer here, the per-project
     override (`app/src/figures.jl` `clean_figure_style`, which validates by `limits` / `choices`) and the
@@ -338,3 +334,7 @@ class TestFigureStyleFile(unittest.TestCase):
     def test_every_default_can_be_validated_by_the_override(self):
         bounded = set(self.schema.get('limits', {})) | set(self.schema.get('choices', {}))
         self.assertEqual(sorted(set(self.schema['defaults']) - bounded), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

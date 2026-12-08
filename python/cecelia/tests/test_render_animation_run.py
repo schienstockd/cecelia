@@ -334,10 +334,6 @@ class Render2DRunTest(unittest.TestCase):
         self.assertLess(f[46:50, 16:48].mean(), 40)       # plane 10: not in plane 3's window
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Render2DRegionTest(unittest.TestCase):
     """A 2D frame uploads only the region it shows (``_xy_region``) — the same picture as the whole
     plane, and the reason a crop of a plane wider than the device's texture limit renders at all."""
@@ -523,3 +519,7 @@ class RayStepsTests(unittest.TestCase):
         self.assertEqual(render_animation_run._ray_steps({'renderQuality': 'viewer', 'raySteps': 384}), 384)
         self.assertEqual(render_animation_run._ray_steps({'renderQuality': 'high', 'raySteps': 384}), 512)
         self.assertEqual(render_animation_run._ray_steps({}), 256)
+
+
+if __name__ == "__main__":
+    unittest.main()

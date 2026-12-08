@@ -488,10 +488,6 @@ class DeleteTrackSourceTest(unittest.TestCase):
         self.assertTrue(_obs(self.path)["track_id"].isna().all())
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class StaleTrackMeasureTest(unittest.TestCase):
     def test_approach_goes_stale_with_the_tracks_any_prefix(self):
         self.assertTrue(is_stale_track_measure("live.cell.speed"))
@@ -499,3 +495,7 @@ class StaleTrackMeasureTest(unittest.TestCase):
         self.assertTrue(is_stale_track_measure("flow.cell.approach#flow.T"))
         self.assertFalse(is_stale_track_measure("flow.cell.min_distance#flow.T"))
         self.assertFalse(is_stale_track_measure("track_id"))
+
+
+if __name__ == '__main__':
+    unittest.main()

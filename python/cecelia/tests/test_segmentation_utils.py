@@ -267,10 +267,6 @@ class ModelOrderTest(unittest.TestCase):
         self.assertEqual(self._order({'0': {}}), ['0'])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class StackedModelGroupsFillTest(unittest.TestCase):
     """Stacking model groups is how multi-pass segmentation is expressed — a second group with a
     smaller diameter picks up what the first missed. Every group's labels are offset by the running
@@ -689,3 +685,7 @@ class NucleusMatchingTest(unittest.TestCase):
         cyto = np.zeros((40, 40), np.uint32); cyto[0:20, 0:20] = 1; cyto[20:40, 20:40] = 2
         _, _, tally = self._match(cyto, cyto.copy())
         self.assertEqual(tally['ratios'], [1.0, 1.0])
+
+
+if __name__ == '__main__':
+    unittest.main()

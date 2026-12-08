@@ -808,10 +808,6 @@ class DefaultRunnerEnvTest(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["env"]["CECELIA_OBSERVER_NO_PAIR"], "1")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DefaultRunnerTest(unittest.TestCase):
     """`_default_runner` passes the prompt on stdin and turns a spawn failure into
     `RecitalError`, so `_run_reviewer` logs an errored `_run` row instead of crashing."""
@@ -1168,3 +1164,7 @@ class RepeatProbingTest(unittest.TestCase):
                      [["calibration.jl"], [], []],
                      [[iu], [], ["saturation_run.py"], []]):
             self.assertFalse(any(_probe_note(real[:i]) for i in range(1, len(real) + 1)), real)
+
+
+if __name__ == "__main__":
+    unittest.main()

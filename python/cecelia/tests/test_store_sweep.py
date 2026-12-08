@@ -119,10 +119,6 @@ class SweepTest(unittest.TestCase):
         self.assertEqual((removed, skipped, freed), (0, 0, 0))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 def _ccid(meta_dir, **fields):
     """Write a ccid.json registering the given fields (filepath / labels / branch_labels)."""
     os.makedirs(meta_dir, exist_ok=True)
@@ -412,3 +408,7 @@ class SummariseTest(unittest.TestCase):
         _age(_store(self.zero, 'ccidImage.ome.zarr'), 3600)
         self.assertEqual(sweep_mod.summarise(self.proj),
                          {'count': 0, 'bytes': 0, 'activeSkipped': 0, 'byWhy': {}})
+
+
+if __name__ == '__main__':
+    unittest.main()

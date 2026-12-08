@@ -185,10 +185,6 @@ class RunMaintainabilityLintTest(unittest.TestCase):
                                                 "line": 1, "detail": "4kS67f"}])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # Built split so this file carries no whole marker itself (the hook would guard it, the lint flag it).
 _M = "RESULT-" "REVIEW: "
 
@@ -261,3 +257,7 @@ class FixtureByPathTest(unittest.TestCase):
         self.assertIn("fixture_for(", section)
         self.assertIn("NEEDS.toml", section)
         self.assertIn("MAINT-EXEMPT", section)
+
+
+if __name__ == "__main__":
+    unittest.main()

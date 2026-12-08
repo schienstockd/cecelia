@@ -154,10 +154,6 @@ class NoBareChannelCoercionTest(unittest.TestCase):
             self.assertIsNone(self._BARE.search(ok), f'detector false-positived: {ok}')
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class ContractVersionTest(unittest.TestCase):
     """The params-contract guard: a runner must refuse a params file from an older backend.
 
@@ -264,3 +260,6 @@ class ProgressCoalescingTest(unittest.TestCase):
         self.assertEqual(len([l for l in buf.getvalue().splitlines()
                               if l.startswith('[PROGRESS]')]), 2)
 
+
+if __name__ == '__main__':
+    unittest.main()

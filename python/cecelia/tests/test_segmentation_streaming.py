@@ -209,17 +209,6 @@ class ComputeNormParamsStreamingTest(unittest.TestCase):
         self.assertLessEqual(abs(got[1][1] - hi_ref), 1.0)
 
 
-if __name__ == "__main__":
-    import json
-    d = tempfile.mkdtemp()
-    try:
-        counts, base, nuc = _run(d, *_CASE_2D)
-        print(json.dumps({'counts': counts, 'base': _fingerprint(base),
-                          'nuc': _fingerprint(nuc)}, default=str))
-    finally:
-        shutil.rmtree(d, ignore_errors=True)
-
-
 class MidRunReadabilityTest(unittest.TestCase):
     """A label store must be READABLE while the run that writes it is still going — that is what the
     napari live preview shows (`show_labels(preview=True)`).
@@ -551,3 +540,14 @@ class MergePrimitivesTest(unittest.TestCase):
         models = {str(i): {} for i in range(12)}
         self.assertEqual(SegmentationUtils.model_order(models),
                          [str(i) for i in range(12)])
+
+
+if __name__ == "__main__":
+    import json
+    d = tempfile.mkdtemp()
+    try:
+        counts, base, nuc = _run(d, *_CASE_2D)
+        print(json.dumps({'counts': counts, 'base': _fingerprint(base),
+                          'nuc': _fingerprint(nuc)}, default=str))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)

@@ -132,10 +132,6 @@ class TestClosingByDistance(unittest.TestCase):
         self.assertFalse(e[2, 3]) ; self.assertTrue(e[3, 3])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestEdgeFields(unittest.TestCase):
     """`edge_fields`: the signed distance and the piece for every grid point — what the shape file holds
     and what a cell's columns are sampled from."""
@@ -172,3 +168,7 @@ class TestEdgeFields(unittest.TestCase):
         self.assertTrue(np.isnan(s).all() and (p == 0).all())
         s, p = reu.edge_fields(~empty, 5.0)
         self.assertTrue(np.isnan(s).all() and (p == 1).all())
+
+
+if __name__ == "__main__":
+    unittest.main()
