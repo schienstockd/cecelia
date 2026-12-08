@@ -420,6 +420,12 @@ than the screen, and a resize repaints it at once:
    saying which it left and why. Every bug in the bundle gets its own fix-session answer, and one `[z]`
    takes them all back. `[s] one by one` splits the bundle into single cards for this session. A
    decide bug you answer joins its file's or branch's bundle at once.
+
+   **Nothing to do.** The queue doesn't offer a work bug that a commit on `origin/main` names: either
+   the record's `fix_landed`, or a commit since the pass, as the main checkout last fetched it. That
+   covers an `--auto` PR that merged after its run stopped on red CI. The title lists these bugs, and the
+   next pass re-checks them. The bugs an `--auto` session called `not_real` come as one card. `[w]`
+   closes all of them as won't fix, one `[z]` takes them all back, and `[s]` shows them one by one.
 3. **Rules.** The pass's rule proposals, one per screen: the section, what to do (`tighten` or
    `ratchet`), and the findings that broke it. The plan post-mortem's `M` proposals come after them,
    with their cases in place of findings; `[e]` briefs a session to edit `PLAN_REVIEW.md` or the plan

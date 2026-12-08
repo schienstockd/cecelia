@@ -76,7 +76,6 @@ def _load_review():
 
 
 _rv = _load_review()
-_bugs = _rv._load_sibling("bugs")
 
 #: What the agent reports per bug: `fixed` (in its diff), `not_real` (nothing to fix) or `left`.
 OUTCOMES = ("fixed", "not_real", "left")
@@ -1297,9 +1296,8 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
     return spent
 
 
-def landed(record: dict, keys: _t.Iterable[str], main: pathlib.Path) -> dict[str, list[dict]]:
-    """Keys a commit on origin/main names since the record's run: fixed by hand after the pass."""
-    return _bugs.landed_fixes(keys, (record.get("run") or {}).get("sha"), "origin/main", main)
+#: Keys a commit on origin/main names since the record's run: the judge-review queue's lookup too.
+landed = _rv.landed_since_pass
 
 
 def _without(items: list[dict], by_id: dict, keys: _t.Container[str]) -> list[dict]:
