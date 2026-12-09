@@ -15,11 +15,13 @@ const props = defineProps<{ projectUid: string; state: { name?: string } }>()
 
 const figures = ref<MovieEntry[]>([])
 const loaded = ref(false)
+const failed = ref(false)
 
 async function refresh() {
   if (!props.projectUid) { figures.value = []; return }
   try {
     const r = await tryApi(getJson<{ movies?: MovieEntry[] }>('/api/movies', { query: { projectUid: props.projectUid } }))
+    failed.value = !r.ok
     figures.value = sortMovies(((r.ok ? r.data?.movies : undefined) ?? []).filter(isFigure))
     // a new slot shows the newest figure rather than an empty picker
     if (!props.state.name && figures.value.length) props.state.name = figures.value[0].name
@@ -37,6 +39,8 @@ watch(() => push.tick, () => {
 })
 
 const current = computed(() => figures.value.find(f => f.name === props.state.name))
+// Decision 9 (WORKBENCH_PLAN): a saved figure no longer listed is named as gone, never swapped for another
+const gone = computed(() => loaded.value && !failed.value && !!props.state.name && !current.value)
 // a re-made figure keeps its name — its mtime busts the browser's copy of the old bytes
 const src = computed(() => current.value
   ? movieStreamUrl(props.projectUid, current.value.name, current.value.mtime) : '')
@@ -59,15 +63,16 @@ defineExpose({ exportImage })
 
 <template>
   <div class="fv">
-    <div v-if="figures.length > 1" class="fv-ctrl cc-panel-controls">
+    <div v-if="figures.length > 1 || (gone && figures.length)" class="fv-ctrl cc-panel-controls">
       <select class="select-input" :value="state.name" v-tooltip.top="'Which figure'"
               @change="state.name = ($event.target as HTMLSelectElement).value">
+        <option v-if="gone" :value="state.name" disabled>{{ state.name }} (gone)</option>
         <option v-for="f in figures" :key="f.name" :value="f.name">{{ movieDisplayName(f) }}</option>
       </select>
     </div>
     <img v-if="src" class="fv-img" :src="src" :alt="current ? movieDisplayName(current) : ''" />
     <div v-else-if="loaded" class="fv-empty cc-muted cc-fs-sm">
-      {{ figures.length ? 'Pick a figure' : state.name ? `Figure ${state.name} is gone` : 'No figures yet — make one from the viewer' }}
+      {{ failed ? 'Could not list figures' : gone ? `Figure ${state.name} is gone` : figures.length ? 'Pick a figure' : 'No figures yet — make one from the viewer' }}
     </div>
     <span v-if="current?.figureStale" class="fv-stale cc-muted-warn"
           v-tooltip.top="current.staleReason ?? 'Out of date'">out of date</span>

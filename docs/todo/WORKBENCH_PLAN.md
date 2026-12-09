@@ -1,6 +1,6 @@
 # Workbench: one set, a blank canvas, you and an agent
 
-**Status:** P1 merged (#2820). P2 in part (2026-12-09, branch `feat/workbench-p2`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). The agent also arranges a canvas (`arrange_plots`) and sets a plot's populations (`set_plot_view` `pops`), Decision 6 as amended. **Send to board** turns the canvas into a new Analysis board (Decision 12). Still open in P2: the rendered still with ref chips, the Populations and Kept analysis units, and the gone/stale check of Decision 9.
+**Status:** P1 merged (#2820). P2 built (2026-12-09; #2851, #2855, #2856, then branch `feat/workbench-units`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). The agent also arranges a canvas (`arrange_plots`) and sets a plot's populations (`set_plot_view` `pops`), Decision 6 as amended. **Send to board** turns the canvas into a new Analysis board (Decision 12). A Workbench plot whose saved measure or "Split by" column is gone says so and keeps the pick (`keepMissingPicks`, Decision 9); a still, a Populations unit and a Kept analysis unit name a gone source the same way (`FigureView`, `SetPopulationsView`, `KeptAnalysisView`). A still opens the viewer at its view, and the agent's still takes the saved viewer contrast (Decision 4 as amended). The Populations and Kept analysis units are built. Before P3: P2's done-when check on real data (a still beside the viewer at its place; #2856 notes the agent's still takes its spec's colours, not the viewer's).
 Depends on: branch `docs/agent-canvas-audit-archive` (PR #2816) for the archived brief linked below,
 and branch `docs/agent-scratch-close` (PR #2819) for the *After an import* steps cited in the units table. No brief: it came out of the
 conversation that archived [`../archive/AGENT_CANVAS_AUDIT_PROMPT.md`](../archive/AGENT_CANVAS_AUDIT_PROMPT.md),
@@ -71,7 +71,10 @@ figure, a kept analysis, an image). Clearing the canvas loses the layout and not
    `measure` / `groupBy` getters and watchers in `SummaryPanel.vue`; P2 maps each path before changing
    it). On the Workbench the panel shows the pick as gone and never writes over it;
    P2 adds that to the shared panel behind an option the Workbench sets. Figures are not a Kiwi ref kind, so the
-   Kiwi resolver alone does not cover stills.
+   Kiwi resolver alone does not cover stills; a still whose figure is no longer listed names it as gone
+   and is never swapped for another figure (`FigureView`). A Populations unit whose saved image has left the set
+   names that image as gone and shows no other image's tree (`SetPopulationsView`); a Kept analysis
+   unit whose run is no longer listed as finished names `name/run` as gone (`KeptAnalysisView`).
 10. **Not a screen for outliers.** The Workbench shows what was run; it flags nothing. Screening a batch
    against the cohort needs a detector first (`QC_CORRECTNESS_PLAN.md`: 0 of 21 subtle segmentation
    errors caught), and is out of scope here.
@@ -117,8 +120,8 @@ renderer, which reads the raw image and needs no viewer.
 | Runs (this set) | a new interactive view over `taskHistoryEntries` for the set's images, flagged `workbench` with `rail: 'none'` (no other surface in P1) | P1 |
 | Still (a figure) | the `figure` view, flagged `workbench` | P1 (placed by the user) |
 | Ref chips on a still, the agent's rendered still | `KiwiRef`, `POST /api/figures/render` | P2 |
-| Populations | `PopulationManager` | P2 |
-| Kept analysis run (its CSV tables and PNG / SVG figures, code hash, link to the methods report; rerun only through its module page) | `keptAnalyses` from `GET /api/notebooks` (`kept_analysis_runs`, `app/src/tasks/kept_analysis.jl`: name, run, outDir, finished, images, files, at), outputs in `<project>/analyses/<name>/<run>/` (`AGENT_SCRATCH_PLAN.md`). After an import the module is not installed (bundles are untrusted; `docs/CUSTOM_MODULES.md` → *Kept analyses* → "After an import"): the unit still shows the tables and figures, and shows rerun as unavailable until the module is installed. The code hash is not in that listing: it is in the run's task record (`task_source_stamp`, `docs/CUSTOM_MODULES.md` → *Kept analyses*), which the unit reads beside it | P2 |
+| Populations | `PopulationManager`, read-only, in `SetPopulationsView` (its own gating store; `add_to_workbench` `populations` with `image`, `popType`) | P2 (built) |
+| Kept analysis run (its CSV tables and PNG / SVG figures, code hash, link to the methods report; rerun only through its module page) | `keptAnalyses` from `GET /api/notebooks` (`kept_analysis_runs`, `app/src/tasks/kept_analysis.jl`: name, run, outDir, finished, images, files, at), outputs in `<project>/analyses/<name>/<run>/` (`AGENT_SCRATCH_PLAN.md`). After an import the module is not installed (bundles are untrusted; `docs/CUSTOM_MODULES.md` → *Kept analyses* → "After an import"): the unit still shows the tables and figures, and shows rerun as unavailable until the module is installed. The code hash is in that listing as `sha256`: `kept_analysis_runs` reads it from the run log's `source` stamp (`task_source_stamp`) on the run's newest done entry (`kept_run_code_hash`) | P2 (built: `KeptAnalysisView`, `GET /api/analyses/file`, the hash as `keptAnalyses[].sha256`; `add_to_workbench` `analysis` with `name`, `run`) |
 | Task form | `TaskRunner` | P3 |
 
 ## Phases
@@ -178,7 +181,7 @@ renderer, which reads the raw image and needs no viewer.
     saved viewer contrast (`contrast_limits`, read by `api/src/image_render.jl` and already used by
     `gate_cells_view`), passed as the spec's `display.ranges`, not `add_figure`'s default
     percentiles;
-  - the Populations and Kept analysis units;
+  - built: the Populations unit (`SetPopulationsView`) and the Kept analysis unit (`KeptAnalysisView`);
   - **Send to board** (Decision 12): the canvas's plots as a new Analysis board, done when a canvas of
     rows of 4, 2 and 2 plots arrives as a board of the same plots in the same rows, each with its
     populations and heading, with the set's images and runs left on the canvas.

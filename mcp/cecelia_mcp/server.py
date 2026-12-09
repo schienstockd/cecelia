@@ -752,7 +752,11 @@ def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
       - "gatingStrategy", "trackPaths", "trackDiagnostics", "popPositions", "hmmStateCards",
         "motifCards", "figure" — the fields as in add_analysis_board;
       - "images" (the set's image table) and "runs" (the set's task runs, as the Task Manager lists
-        them) — no fields.
+        them) — no fields;
+      - "populations" — one image's population tree, gates and counts, read-only: optional `image`
+        (an image uid; default the set's first) and `popType` ("flow" gated cells, default, or "track");
+      - "analysis" — one finished kept analysis run's tables and figures (promote_scratch keeps them):
+        `name` and `run`, both required (list_notebooks `keptAnalyses` lists the runs).
     The clustering views are not on the Workbench; put those on a board.
 
     There is no `compare_by`: what the plots compare across images is the Workbench's own control,
@@ -1971,7 +1975,8 @@ def list_notebooks(project_uid: str) -> dict:
     notebook by name.
 
     `keptAnalyses` lists the project's kept analyses (promote_scratch: Python kept as module
-    `analysis.<name>`), one entry per run: `{name, run, outDir, finished, images, files, at}`. Their
+    `analysis.<name>`), one entry per run: `{name, run, outDir, finished, images, files, at, sha256}`
+    (`sha256`: the code the run ran, when its run log still has it). Their
     tables are in `outDir`; `finished: false` = the run never finished and its tables are partial."""
     return _client.list_notebooks(project_uid)
 

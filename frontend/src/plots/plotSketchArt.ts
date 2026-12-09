@@ -27,7 +27,7 @@ export const PLOT_SKETCH_KINDS = [
   'gate', 'image', 'tracksStar', 'trackLanes', 'trackCard', 'motifCard', 'statesCard', 'masks',
   'stateCount', 'trackCheck', 'planes', 'probability', 'curve', 'regions', 'popPositions',
   'proximityBands', 'proximityWaves', 'proximityOrder', 'proximityImages', 'edgeProfile', 'generic',
-  'filmstrip', 'figure', 'clusterStates', 'clusterTransitions',
+  'filmstrip', 'figure', 'clusterStates', 'clusterTransitions', 'popTree', 'resultFiles',
 ] as const
 export type PlotSketchKind = typeof PLOT_SKETCH_KINDS[number]
 export const isPlotSketchKind = (v: unknown): v is PlotSketchKind =>
@@ -268,6 +268,15 @@ const ART: Record<PlotSketchKind, () => SketchShape[]> = {
   // each track cluster's state switches: the left switches mostly one way, the right the other
   clusterTransitions: () => [group(24, 30, 21, 22), group(72, 30, 21, 22),
     ...stateGraph(24, 'acc thick', 'dim'), ...stateGraph(72, 'dim', 'acc thick')],
+  // a population tree: a root, two children, one grandchild, each with a count bar
+  popTree: () => [path('dim', 'M14 12 L14 48 M14 24 L28 24 M14 48 L28 48 M28 36 L42 36 M28 24 L28 36'),
+    ...dots([[14, 12]], 3, 'ink fill'), ...dots([[28, 24], [28, 48]], 3, 'acc fill'), ...dots([[42, 36]], 3, 'acc fill'),
+    ...[[54, 8, 34], [54, 20, 24], [54, 32, 10], [54, 44, 16]].map(([x, y, w], i): SketchShape =>
+      ({ el: 'rect', x: x!, y: y!, w: w!, h: 7, cls: i === 0 ? 'fill-dim' : 'acc fill-acc' }))],
+  // an analysis run's results: a small plot beside a table
+  resultFiles: () => [frame(4, 6, 42, 48), path('ink', 'M10 44 C18 30 26 38 32 22 C36 14 40 16 42 12'),
+    frame(52, 6, 40, 48), path('dim', 'M52 16 L92 16 M52 26 L92 26 M52 36 L92 36 M52 46 L92 46 M66 6 L66 54'),
+    ...[[58, 21], [58, 31], [58, 41]].map(([x, y]) => dot(x!, y!, 1.6, 'acc fill'))],
   // a plugin plot that names no sketch: deliberately plain, not a blank card
   generic: () => [path('dim', 'M6 6 L6 54 L90 54'), path('dim dash', 'M10 46 L86 14'),
     ...dots([[20, 40], [34, 34], [48, 30], [62, 24], [76, 20]], 2.6, 'acc fill')],

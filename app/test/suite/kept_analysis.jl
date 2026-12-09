@@ -73,6 +73,44 @@ struct _TestKeptAnalysis <: CciaTask end
         @test runs["r2"]["finished"] && runs["r2"]["images"] == [img.uid] && runs["r2"]["outDir"] == out
         @test !runs["r4"]["finished"] && !haskey(runs["r4"], "files")
         @test Cecelia.kept_analysis_runs(mktempdir()) == Dict{String,Any}[]
+        # the code a run ran: the run log's source stamp on that run's entry, newest first
+        @test !haskey(runs["r2"], "sha256")                                  # no run log entry yet
+        logged(run, sha, id, status) = begin
+            Cecelia.open_run_log!(img, fn, "", Dict{String,Any}("run" => run); task_id = id,
+                                  source = Dict("tier" => "hand-dropped", "sha256" => sha))
+            status === nothing || Cecelia.close_run_log!(img, id, status)
+        end
+        logged("r1", "old", "t1", "done")
+        logged("r2", "abc", "t2", "done")
+        logged("r9", "zzz", "t3", "done")
+        # a later attempt at r2 with edited code is refused (never written over): failed, or still running
+        logged("r2", "edited", "t4", "failed")
+        logged("r2", "edited2", "t5", nothing)
+        runs = Dict(r["run"] => r for r in Cecelia.kept_analysis_runs(proj) if r["name"] == name)
+        @test runs["r2"]["sha256"] == "abc"
+        @test !haskey(runs["r4"], "sha256")                                  # unfinished: no images to read
+        @test Cecelia.kept_run_code_hash(img._dir, name, "nope") === nothing
+        # one output file, as the Workbench unit reads it: only what the run's record lists
+        @test Cecelia.kept_analysis_file(proj, name, "r2", "out.json") == joinpath(out, "out.json")
+        @test Cecelia.kept_analysis_file(proj, name, "r2", joinpath("sub", "part.txt")) == joinpath(out, "sub", "part.txt")
+        @test Cecelia.kept_analysis_file(proj, name, "r2", "_run.json") === nothing        # not an output
+        @test Cecelia.kept_analysis_file(proj, name, "r4", "out.json") === nothing          # never finished
+        @test Cecelia.kept_analysis_file(proj, name, "..", "out.json") === nothing
+        @test Cecelia.kept_analysis_file(proj, "..", "r2", "out.json") === nothing
+        @test Cecelia.kept_analysis_file(proj, name, "r2", joinpath("..", "r2", "out.json")) === nothing
+        # a record that lists a path out of its folder (to a file that exists) or a file never written
+        # serves neither: listed is not enough, the file must be inside the run folder AND exist
+        r6 = Cecelia.kept_analysis_dir(proj, fn, "r6"); mkpath(r6)
+        write(joinpath(r6, "_run.json"), JSON3.write(Dict("run" => "r6", "images" => [img.uid],
+              "files" => [joinpath("..", "r2", "out.json"), "missing.csv"])))
+        @test isfile(normpath(joinpath(r6, "..", "r2", "out.json")))
+        @test Cecelia.kept_analysis_file(proj, name, "r6", joinpath("..", "r2", "out.json")) === nothing
+        @test Cecelia.kept_analysis_file(proj, name, "r6", "missing.csv") === nothing
+        # each of name and run must be one plain path segment
+        for (n, r) in (("", "r2"), (name, ""), (".", "r2"), (name, "."), (joinpath(name, "r2"), "r2"), (name, joinpath("r2", "sub")),
+                       (name, joinpath("r2", ".")))   # resolves to r2's own folder: refused by the segment rule alone
+            @test Cecelia.kept_analysis_file(proj, n, r, "out.json") === nothing
+        end
         # a run name that is not a plain name never reaches the disk
         @test Cecelia.run_kept_analysis(name, script, [img], Dict{String,Any}("run" => "../x"); on_log = _ -> nothing) === nothing
     finally

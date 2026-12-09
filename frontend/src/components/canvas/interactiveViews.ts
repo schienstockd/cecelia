@@ -21,6 +21,8 @@ import HmmStateCardsView from '../plots/HmmStateCardsView.vue'
 import PopPositionsView from '../plots/PopPositionsView.vue'
 import SetImagesView from '../plots/SetImagesView.vue'
 import SetRunsView from '../plots/SetRunsView.vue'
+import SetPopulationsView from '../plots/SetPopulationsView.vue'
+import KeptAnalysisView from '../plots/KeptAnalysisView.vue'
 
 // Registry of INTERACTIVE plot views (client/WebGL point clouds with per-point interaction, e.g.
 // 2D-canvas dot plots), keyed by a stable view id. This is the counterpart to SUMMARY plots — those are
@@ -233,6 +235,18 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
     answers: 'What has been run on this set, and did it finish?',
     keywords: ['tasks', 'history', 'task manager'],
     component: SetRunsView, workbench: true, category: 'checks', sketch: 'generic', rail: 'none' },
+  // One image's population tree, as the Gate / Track pages' manager shows it, read-only: its own gating
+  // store, so the Gate page's document never moves.
+  populations: { label: 'Populations',
+    answers: 'Which populations does this image have, how are they gated, and how many cells are in each?',
+    keywords: ['gates', 'population tree', 'hierarchy', 'counts'],
+    component: SetPopulationsView, workbench: true, category: 'checks', sketch: 'popTree', rail: 'none' },
+  // One kept analysis run's tables and figures (`<project>/analyses/<name>/<run>/`); rerun only through
+  // its own module page.
+  analysis: { label: 'Kept analysis',
+    answers: 'What did a kept analysis run find — its tables and figures?',
+    keywords: ['promoted', 'scratch', 'custom analysis', 'tables', 'results'],
+    component: KeptAnalysisView, workbench: true, category: 'checks', sketch: 'resultFiles', rail: 'none' },
   trackScheme: {
     label: 'Track timeline',
     answers: 'Which tracks overlap in time, to join or split them?',
