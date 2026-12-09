@@ -2,7 +2,9 @@
 
 **Status:** P1 merged (#2820). P2 in part (2026-12-09, branch `feat/workbench-p2`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). The agent also arranges a canvas (`arrange_plots`) and sets a plot's populations (`set_plot_view` `pops`), Decision 6 as amended. **Send to board** turns the canvas into a new Analysis board (Decision 12). A Workbench plot whose saved measure or "Split by" column is gone says so and keeps the pick (`keepMissingPicks`, Decision 9; a still says gone or out of date through `FigureView`). A still opens the viewer at its view, and the agent's still takes the saved viewer contrast (Decision 4 as amended). Still open in P2: the Populations and Kept analysis units.
 Depends on: branch `docs/agent-canvas-audit-archive` (PR #2816) for the archived brief linked below,
-and branch `docs/agent-scratch-close` (PR #2819) for the *After an import* steps cited in the units table. No brief: it came out of the
+and branch `docs/agent-scratch-close` (PR #2819) for the *After an import* steps cited in the units table.
+P4 depends on branch `flow-rail` (worktree `cecelia-flow-rail`, where `FLOW_RAIL_PLAN.md` is not yet committed) for decision F and the icon row.
+No brief: it came out of the
 conversation that archived [`../archive/AGENT_CANVAS_AUDIT_PROMPT.md`](../archive/AGENT_CANVAS_AUDIT_PROMPT.md),
 which asked a narrower question (screening a batch for outliers). The mockups are local, not in the repo.
 
@@ -193,6 +195,35 @@ renderer, which reads the raw image and needs no viewer.
 - **P3, task forms.** `TaskRunner` takes the set and image selection as inputs instead of reading the
   active set and the route; the Workbench hosts it as a unit. Done when a segment run started from the
   Workbench is the same run as one started on the Segment page (same params record, same task list).
+- **P4, pages as presets** (the maintainer's decision, 2026-12-09; after the flow rail). A module page
+  becomes the Workbench canvas with a preset:
+  - **The frame stays fixed.** `ModuleLayout` has two columns: the image table with the plot canvas
+    section under it on the left, `TaskRunner` on the right. Only the canvas section becomes the
+    Workbench canvas; the table and the form stay where they are, because a table and a form that
+    move on a page used every day would drift.
+  - **A preset is a function plus its starting units.** The function is picked as the flow rail picks a
+    step's (its decision F: a rail row opens the page with that function chosen, through `taskHome` /
+    `rememberTaskFn`); the preset adds the units the canvas starts with. Today a summary canvas starts
+    from the `defaultOn` specs (`utils/defaultPlots.ts`, seeded once by `SummaryCanvas`); Gating and
+    Tracking add two starter plots whenever an image's canvas is empty; the cluster panels fill their
+    own defaults. A preset takes over from these and adds **Reset**, which puts the preset back.
+  - **The Workbench is the page with no preset**, not a page of its own (the flow rail's icon row
+    reaches it as a place, as it does now).
+  - **Editors stay their own unit kinds**, each with its own canvas scope, and appear only in their
+    page's preset: the gating tree and track correction (saved per image and value name,
+    `gate:{pt}:{img}:{vn}`), the cluster canvases (`clust:{pt}:{set}`), model training
+    (`flow:model:{img}`). Folding a per-image canvas into the per-set one would either give every image
+    one gating layout or make the Workbench per image, so those keys stay. The read-only rule (P1, the
+    `workbench` flag) still holds for every other unit.
+  - Why: `add_to_workbench` then reaches every page (`arrange_plots` already does, and still refuses
+    the editor canvases). If the canvas is one per set (Open questions), a plot has one home instead of
+    two.
+  - What it costs: 19 module files mount `ModuleLayout`, the Workbench among them. 12 have a plot
+    canvas, under four key shapes: `summary:{module}:{set}` (Segment, Phenotype, Spatial, Behaviour,
+    Custom, the Analysis page), `clust:{pt}:{set}` (the three Cluster pages), `gate:{pt}:{img}:{vn}`
+    (Gating, and Tracking, which mounts `GatingPlots`) and `flow:model:{img}` (Model training). The
+    rest, Cleanup and Metadata among them, have no canvas section. Done for a page when its preset
+    reproduces what the page shows today, and Reset after the user's changes returns to it.
 
 ## How we know it is worth it
 
@@ -217,7 +248,10 @@ to change before the sessions run, not after.
 
 - **Timing.** A new page while the 0.3.0 hardening phase is open.
 - **Two homes for one control.** Every plot and form exists on its module page and on the Workbench.
-  Decision 5 (same components) is what keeps that from becoming a class of divergence bugs.
+  Decision 5 (same components) is what keeps that from becoming a class of divergence bugs; P4 removes
+  the second home only if the canvas is one per set (Open questions).
+- **The agent's units pile up on a preset** (P4). One way out: they sit in a layer the user can clear
+  without touching the preset — see Open questions.
 - **Clutter.** A canvas the agent keeps adding to. Units can be hidden; the agent's are marked.
 - **One set at a time.** A comparison across sets is out of reach. Groups inside a set (treatment vs
   control as image attributes) are not: plots already split by attribute.
@@ -228,5 +262,14 @@ to change before the sessions run, not after.
 
 - Does "follow the Images unit" (a unit's image choice tracks the Images unit's selection) belong in P1, or are units
   pinned to their images at first?
+- **P4: where do the agent's units live?** `workbenchUnits.json` is per set; presets are per page.
+  Per page and set, or one per set shown on every page, and is the agent's layer clearable on its own?
+  Undecided.
+- **P4: one preset per page or per function?** Segment has several functions. Does changing the
+  function swap the canvas, and which preset does Reset restore? Undecided; settle before the first
+  page is rebuilt.
+- **P4: what does "How we know it is worth it" ask now?** The test compares the Workbench with the module
+  pages; with presets it would ask whether presets plus adding help. Undecided; run whichever test is
+  chosen before rebuilding any page.
 - Should module pages also show a gone measure or grouping instead of falling back silently (the
   option Decision 9 adds to the shared panel)?
