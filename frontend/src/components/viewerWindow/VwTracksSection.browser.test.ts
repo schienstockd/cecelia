@@ -13,7 +13,7 @@ async function emptySection(props: Record<string, unknown>): Promise<string> {
   const host = mountInto({
     render: () => h('div', { style: 'width:260px' }, [h(VwTracksSection, {
       segCount: 0, pops: [], colorMode: 'track', speedRange: null, rampStyle: {}, sources: [],
-      singlePlane: true, hasZ: false, dimUntracked: false, ...props,
+      singlePlane: true, hasZ: false, untracked: 'dim', ...props,
     })]),
   })
   await frames()

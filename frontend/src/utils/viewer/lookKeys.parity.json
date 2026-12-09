@@ -8,6 +8,7 @@
   "colourOverrides",
   "dimUntracked",
   "hiddenTrackPops",
+  "hideUntracked",
   "labelContour",
   "labelFilesHidden",
   "labelOpacity",

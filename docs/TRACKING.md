@@ -881,11 +881,12 @@ Phase 3 shipped 2026-08-20.
   the browser viewer, kept in sync with the gating selection. The source plan's "napari Tracks
   layer" bullet is defunct — napari is being dropped in favour of the browser viewer + the offline
   renderer.
-- **Tracked only.** With a segmentation's tracks drawn (its Tracks eye, or the pops' cell-track
-  ribbons), a gated cell the tracker never followed keeps its dot at `UNTRACKED_DIM` (0.35) of its
-  colour — dimmed, not hidden, so the mismatch stays visible. A per-set switch in the Tracks section, on
-  by default; the draw spec's `dimUntracked` lists the segmentations it applies to, and a recording
-  dims the same dots (`_overlay_parts`, `api/src/overlay_author.jl`). Each ribbon row reads
+- **Untracked dots (dim / hide / show).** With a segmentation's tracks drawn (its Tracks eye, or the
+  pops' cell-track ribbons), a gated cell the tracker never followed keeps its dot at `UNTRACKED_DIM`
+  (0.35) of its colour — dimmed, not hidden, so the mismatch stays visible. A per-set select in the
+  Tracks section, *dim* by default; *hide* drops those dots, *show* draws them as usual. The draw
+  spec's `dimUntracked` lists the segmentations dimming applies to, `hideUntracked` the subset whose
+  untracked dots are dropped; a recording does the same (`_overlay_parts`, `api/src/overlay_author.jl`). Each ribbon row reads
   `tracked / gated` cells (`trackedLabelCount`). `docs/todo/TRACK_SUBPOP_GATING_PLAN.md` Decision 9.
 - **Ribbons by sub-population.** Two Tracks colour modes for a flow population with sub-populations:
   *sub-population* paints each hop in its arriving cell's sub-population colour (the raw flicker; a
