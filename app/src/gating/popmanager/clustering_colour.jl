@@ -702,6 +702,24 @@ function has_stored_pops(img::CciaImage, value_name::AbstractString, pop_type::A
     m !== nothing && any(path -> !pop_at(m, path).transient, pop_paths(m))
 end
 
+"""The value_names whose cell gates (`flow`) hold at least one population the user made below the root:
+what "this image is gated" means to the sidebar's flow rail (`docs/todo/FLOW_RAIL_PLAN.md`, decision G).
+A task's reserved `_`-prefixed pops (`_aggregated…`, `_isolated…`, `ensure_filter_pop!`) don't count:
+an aggregate run on the all-cells root writes them into `gating/{vn}.json` with no gate drawn.
+Read-only (no uid backfill write — it runs inside every image listing); the maps are found by
+`gating_value_names` (qc_gating.jl), one small JSON read each. A corrupt map reads as not gated."""
+function img_gated_value_names(img::CciaImage)::Vector{String}
+    user_made(m, p) = !is_root(p) && !is_reserved_pop_name(pop_name(p)) && !pop_at(m, p).transient
+    filter(gating_value_names(img, "flow")) do vn
+        m = try
+            stored_pop_tree(img, vn, "flow"; backfill_save = false)
+        catch
+            nothing
+        end
+        m !== nothing && any(p -> user_made(m, p), pop_paths(m))
+    end
+end
+
 # Old-R `popDT(popType="clust", pops=c("A","B","C"))` returned those cluster pops across ALL
 # segmentations used in the clustering run — pooled, tagged by value_name. Cluster pops are GLOBAL to a
 # run (one shared `clusters.{suffix}` column across its segments), NOT per-segmentation like gates. So a

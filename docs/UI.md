@@ -1238,7 +1238,7 @@ plausible-looking one.
 (`funsRun`) says which runs *this app executed*; it is silent about data that arrived any other way.
 `tracked` shipped as a scan for `tracking.*` and told a project migrated from the R version — tracks on
 disk, already clustered — that it "needs a tracked image". Prereqs now read what exists
-(`trackValueNames`, `labels`, `filepaths` via `isImported`); `runLog` is for showing history, not for
+(`trackValueNames`, `gatedValueNames`, `labels`, `filepaths` via `isImported`); `runLog` is for showing history, not for
 gating. Second time this substitution bit, after `status` for imported. Two structural halves of that discipline are enforced — `funName`/`taskKey` must
 be a real matching pair, and teaching the bare half of a composite must be declared in
 `app/test/suite.jl` with a reason (see *a guide teaching a composite's bare half is declared*).
@@ -2832,14 +2832,21 @@ their order, with `selectAll` for all/none and `ConfirmDeleteButton` for delete.
   spinner naming the project while it loads; with one open, only the active set's recipe (picked
   there, stored per set) and one Start / Continue button to the earliest step that has run on only some of the
   set's images, else the step after the furthest one that has run on it (`recipeProgress`; `GUI_CLARITY_PLAN.md` Decisions 13, 16).
-- **A set's recipe lights the sidebar and names each page's next step.** `utils/setRecipe.ts`
-  (`resolveSetRecipe`, `suggestRecipe`, `nextStepFor`, `litRoutes`), saved through
-  `composables/useSetRecipe.ts` (`POST /api/sets/recipe`). Pages on a confirmed recipe stay bright and
-  the rest dim (still clickable); a suggestion from the axes restyles nothing until it is picked.
+- **A set's recipe drives the sidebar's flow and names each page's next step.** `utils/setRecipe.ts`
+  (`resolveSetRecipe`, `suggestRecipe`, `pageCoverage`), saved through
+  `composables/useSetRecipe.ts` (`POST /api/sets/recipe`). The sidebar is one view: an icon row of
+  **places** (`ICON_ROW_ROUTES`: Workbench, Analysis board, Notebooks, Blackboard, Movies & figures,
+  Chains; Tasks is a header launcher with a running dot), then the recipe's name as its picker
+  (`SetRecipePicker titled`), the confirmed recipe one row per page with n/N while a row is part-done
+  and the next arrow (`pi-arrow-right`, on the place's icon when the next step is one), then every other
+  page, flat, folded under *Other pages* (`utils/flowRail.ts`). Clicking a row opens its page on the
+  step's function (`rowFunction`, written through `rememberTaskFn`; the link stays the bare route).
+  With no recipe the page list is the menu, unfolded. A suggestion from the axes changes
+  nothing until it is picked. `docs/todo/FLOW_RAIL_PLAN.md`.
   The picker sits in the set row (`SetRecipePicker.vue`) as the recipe's own icon (from
   `lib/guides/recipes.ts`) with a menu, never its spelled-out title: the row is on every page and
-  the title was too wide. An unconfirmed suggestion shows dimmed with a dot. The Next button is
-  `NextStep.vue`.
+  the title was too wide. An unconfirmed suggestion shows dimmed with a dot. The next step is the
+  flow's arrow; the right panel's Next button was dropped (FLOW_RAIL_PLAN decision N).
 - A guide whose steps visit hidden pages gets one **derived prereq** in the picker
   (`stores/guide.ts` → `profilePrereq`) — an amber "needs pages your view profile hides (…)" line,
   counted in "N missing", with **Start still working**. Derived from the guide's own `steps`, so a new

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The header's launcher group — Viewer chip, Lab log, Help, Ask Kiwi. AppHeader mounts it, and so does
+// The header's launcher group — Viewer chip, Lab log, Tasks, Help, Ask Kiwi. AppHeader mounts it, and so does
 // ModuleLayout's set row while the plot canvas is maximised (which covers the header), so both places
 // show the same buttons. The root is `display: contents`: the buttons take their host row's gap.
 // Every copy carries the same role-named `data-guide` anchors (`launcher.*`); `resolveAnchor`
@@ -10,11 +10,18 @@ import { useObserverStore } from '../stores/observer'
 import { showKiwiLauncher } from '../utils/aiSwitch'
 import { unseenBadgeColour, labLogLauncherTip } from '../utils/labLog'
 import { useViewerLauncher } from '../composables/useViewerLauncher'
+import { useTaskStore } from '../stores/tasks'
 import HelpMenu from './HelpMenu.vue'
 
 const settings = useSettingsStore()
 const observer = useObserverStore()
 const viewer = useViewerLauncher()
+const tasks = useTaskStore()
+
+// Tasks: monitoring, not a place (docs/todo/FLOW_RAIL_PLAN.md) — the dot says something is running or
+// queued, the tip says how many.
+const liveTasks = computed(() => tasks.running().length)
+const tasksTip = computed(() => liveTasks.value ? `Tasks: ${liveTasks.value} running or queued` : 'Tasks')
 
 // Lab-log launcher: the unseen dot and tip follow the shared rule in utils/labLog.ts.
 const bellDotStyle = computed(() => {
@@ -40,6 +47,11 @@ const bellTip = computed(() => labLogLauncherTip({ unseen: settings.labLogUnseen
       <i class="pi pi-book" />
       <span v-if="settings.labLogUnseen" class="cc-dot bell-unseen" :style="bellDotStyle" />
     </button>
+    <RouterLink to="/tasks" class="bell cc-btn cc-btn-bare cc-btn-icon" data-guide="launcher.tasks"
+                aria-label="Tasks" v-tooltip.bottom="tasksTip">
+      <i class="pi pi-list-check" />
+      <span v-if="liveTasks" class="cc-dot cc-dot-info tasks-live" />
+    </RouterLink>
     <HelpMenu />
     <!-- Visible with AI off: it is how AI gets turned on (GUI_CLARITY_PLAN Decision 9) -->
     <button v-if="showKiwiLauncher(observer.ai, settings.kiwiHidden)" type="button"
@@ -70,4 +82,6 @@ const bellTip = computed(() => labLogLauncherTip({ unseen: settings.labLogUnseen
 /* Lab-log bell — the unseen dot sits on the bell's shoulder. */
 .bell { position: relative; }
 .bell-unseen { position: absolute; top: 3px; right: 3px; background: var(--cc-accent); }
+.tasks-live { position: absolute; top: 3px; right: 3px; }
+.bell.router-link-active { background: var(--cc-surface-2); color: var(--cc-text); }
 </style>

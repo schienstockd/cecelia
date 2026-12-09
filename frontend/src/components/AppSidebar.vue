@@ -6,17 +6,21 @@ import { useLayoutFoldStore } from '../stores/layoutFold'
 import { useAppControlStore } from '../stores/appControl'
 import { useCustomModulesStore } from '../stores/customModules'
 import { useViewProfilesStore } from '../stores/viewProfiles'
-import { allNavGroups, navGroupFor, stageTint, type NavItem } from '../lib/navGroups'
+import { allNavGroups, navGroupFor, placeItems, withoutPlaces, stageTint, type NavItem } from '../lib/navGroups'
 import { applyProfile } from '../utils/viewProfiles'
 import { isSettingsOpen, openSettings } from '../lib/settingsOpen'
-import { useSingleOpenSection } from '../composables/useSingleOpenSection'
 import { useGuideStore } from '../stores/guide'
 import { NAV_PREFIX } from '../utils/guideAnchor'
 import { pageMaturity } from '../utils/maturity'
 import MaturityIndicator from './MaturityIndicator.vue'
-import ComingSoonBadge from './ComingSoonBadge.vue'
 import { useProjectStore } from '../stores/project'
-import { litRoutes } from '../utils/setRecipe'
+import { writtenRecipe } from '../utils/setRecipe'
+import { flowRows, flowCount, splitPlaces, FLOW_TONE, type FlowRow } from '../utils/flowRail'
+import { dotClass } from '../utils/statusDot'
+import { taskHome } from '../utils/kiwiTurn'
+import { rememberTaskFn } from '../utils/taskModule'
+import { useStoredSectionOpen } from '../utils/sectionOpen'
+import SetRecipePicker from './SetRecipePicker.vue'
 
 const projectMeta = useProjectMetaStore()
 const fold = useLayoutFoldStore()
@@ -32,51 +36,30 @@ onMounted(() => { appCtl.refreshDev(); customModules.ensureLoaded(); viewProfile
 // `ensureLoaded` fetched once at boot and never retried). Also refreshes the per-category cohortFuns.
 watch(() => projectMeta.current?.uid, uid => { if (uid) customModules.refresh() })
 
-// Accordion: ONE nav group open at a time (maintainer, 2026-11-11: accordions show one entry by
-// default). Same rule + composable as the viewer window's control accordion and Settings. On
-// first-ever load, pick the first shown group so the sidebar isn't empty; after that profileStorage
-// takes over (including an intentional "all closed" state). The headings are plain buttons, not
-// CollapsibleSections, so this script drives the group directly.
-const navGroup = useSingleOpenSection('cc.sidebar.openGroup', '')
-const { open: openGroup, isOpen, toggle: toggleGroup } = navGroup
-
 // static pipeline groups + the dynamic custom-module group (when any new-category modules exist).
 // The catalogue itself lives in lib/navGroups.ts — the view-profile editor and the guide picker read
 // the SAME list, so nothing can offer a page this sidebar doesn't have.
 const allGroups = computed(() => allNavGroups(customModules.categories))
 
-// The first visible group is the DEFAULT until the user picks one — offered, not written, so it never
-// overrides a choice (an explicit "all closed" included) and a later default reaches users who never
-// chose. A blank sidebar reads as broken.
-watch(() => allGroups.value, gs => { if (gs.length) navGroup.offerDefault(gs[0].heading) }, { immediate: true })
-
 // A guide step pointing at a sidebar link (`nav:/gate`, or the page an off-route step belongs to)
-// needs that link on screen: open its group, as arriving on the page would.
+// needs that link on screen: a page that is neither a rail row nor a place opens the page list.
 const guide = useGuideStore()
 watch(() => {
   const s = guide.currentStep
   const nav = s?.anchor?.startsWith(NAV_PREFIX) ? s.anchor.slice(NAV_PREFIX.length) : null
   return guide.offRoute && s?.route ? s.route : nav
-}, path => {
-  const g = path ? navGroupFor(allGroups.value, path) : null
-  if (g && !isOpen(g)) openGroup.value = g
-})
+}, path => { if (path && inPageList(path)) othersOpen.value = true })
 
-// Follow navigation: arriving on a page — by a link elsewhere, a guide, Kiwi pointing at a plot — opens
-// its group, else the accordion keeps showing the old one and the menu reads as if nothing changed.
-// Only on a route CHANGE, so a group the user closes on the page they're on stays closed.
+// Follow navigation: arriving on a listed page — by a link elsewhere, a guide, Kiwi — opens the list,
+// so the page you are on is always visible in the menu. Only on a route CHANGE, so a list the user
+// folds on the page they're on stays folded.
 const route = useRoute()
 // on a narrow window the open menu covers the page: a pick has done its job, so it folds again
 watch(() => route.fullPath, () => { if (fold.narrow) fold.sidebarFolded = true })
-watch(() => route.path, p => {
-  const g = navGroupFor(allGroups.value, p)
-  if (g && !isOpen(g)) openGroup.value = g
-})
+watch(() => route.path, p => { if (inPageList(p)) othersOpen.value = true })
 
-// The page's maturity: the open page carries its full indicator (dot → map row, and "Something
-// wrong?"), moved here from the header; other rows show a dot only when results need checking by hand
-// (experimental) — a dot on every row would be noise (GUI_CLARITY_PLAN Decision 8 keeps dots, not words).
-const handCheck = (to: string) => pageMaturity(to)?.tier === 'experimental'
+// The open page's row in the list carries its maturity dot (dot only; the report is on the function
+// heading and in the dialog the dot opens). Other rows carry none: dots on the menu are progress.
 
 // …then curated by the active VIEW PROFILE: an ordered subset of the above, so a user doing narrow
 // work isn't navigating 20 items they never touch. No profile ⇒ the implicit "All" ⇒ untouched.
@@ -89,15 +72,48 @@ const stageStyle = (heading: string): Record<string, string> | undefined => {
   const t = stageTint(heading)
   return t ? { '--stage': t } : undefined
 }
-// The active set's recipe lights its pages; the rest dim but stay clickable (GUI_CLARITY_PLAN D16).
+// ── The menu (docs/todo/FLOW_RAIL_PLAN.md): the places as an icon row, the active set's recipe as rows
+// (one per page, with how many of its images each is done on: utils/flowRail.ts), then every other
+// page, grouped, folded under the rail. With no recipe there is no rail and the list is the menu.
 const project = useProjectStore()
-const lit = computed(() => litRoutes(project.activeSet()))
+const activeSet = computed(() => project.activeSet())
+const recipe = computed(() => writtenRecipe(activeSet.value?.recipe))
+const split = computed(() => splitPlaces(recipe.value && activeSet.value
+  ? flowRows(recipe.value, activeSet.value.images, allGroups.value) : []))
+const rows = computed<FlowRow[]>(() => split.value.steps)
+const flowRoutes = computed(() => new Set(rows.value.map(r => r.route)))
+const places = computed(() => placeItems(shownGroups.value))
+
+// Every page that is neither a rail row nor a place, after the view profile — folded, never hidden.
+const pageGroups = computed(() => withoutPlaces(shownGroups.value, flowRoutes.value))
+// flat, in catalogue order: the group headings took ~40% of the open fold; the stage colour stays on the row
+const pageItems = computed(() => pageGroups.value.flatMap(g => g.items.map(i => ({ ...i, group: g.heading }))))
+const pageCount = computed(() => pageItems.value.length)
+const othersOpen = useStoredSectionOpen('cc.sidebar.flowOthers', false)
+// no rail ⇒ nothing to fold under: the list shows, without a toggle
+const listShown = computed(() => !rows.value.length || othersOpen.value)
+function inPageList(path: string): boolean {
+  return navGroupFor(pageGroups.value, path) !== null
+}
+
+// the tooltip is the recipe's own reason for the row's first required step; an optional row says so
+// there, so the row itself stays one line (page · count)
+function flowTip(row: FlowRow): string {
+  const why = (row.steps.find(s => !s.step.optional) ?? row.steps[0]).step.why
+  return row.optional ? `Optional. ${why}` : why
+}
+
+// decision F: a row opens its page on the step's function (`rowFunction`). The link stays the bare
+// route, so guides still find the row by its href; the pick goes through the one pre-selection write.
+function pickRowFunction(row: FlowRow) {
+  if (!row.fn) return
+  const home = taskHome(row.fn.funName, { task: row.fn.taskKey })
+  if (home?.rememberFn && home.path === row.route) rememberTaskFn(home.rememberFn.module, home.rememberFn.task)
+}
 
 function navTip(item: NavItem): string {
   if (item.disabled && item.soon) return `${item.tip} (coming soon)`
   if (item.requiresProject && !projectMeta.hasProject) return 'Open or create a project first.'
-  // dimmed: say why, or the dimming reads as disabled
-  if (lit.value && !lit.value.has(item.to)) return `${item.tip} · not in this set's recipe`
   return item.tip
 }
 
@@ -113,38 +129,58 @@ function isNavDisabled(item: NavItem): boolean {
     <!-- ── Navigation groups ───────────────────────────────────────────────
          ONLY this region scrolls (flex:1 + overflow); the footer below stays pinned. The project moved
          to the header crumb (ProjectCrumb.vue). Rows are text only (mock frame 1). -->
-    <div class="nav-scroll">
-      <template v-for="group in shownGroups" :key="group.heading">
-        <button class="group-heading" :class="{ staged: stageTint(group.heading) }"
-          :style="stageStyle(group.heading)"
-          @click="toggleGroup(group.heading)">
-          <span>{{ group.heading }}</span>
-          <i :class="['pi', isOpen(group.heading) ? 'pi-chevron-up' : 'pi-chevron-down', 'group-chevron']" />
-        </button>
+    <!-- Places (PLACE_ROUTES): project-wide pages you go to, not steps — an icon row above the flow.
+         A place the set's recipe points to next carries the next arrow, as a next row does (and the Next button). -->
+    <div v-if="places.length" class="place-row">
+      <RouterLink v-for="item in places" :key="item.to" :to="isNavDisabled(item) ? '' : item.to"
+                  class="cc-btn cc-btn-bare cc-btn-icon place-btn" :class="{ disabled: isNavDisabled(item) }"
+                  :aria-label="item.label" :aria-disabled="isNavDisabled(item)"
+                  v-tooltip.bottom="`${split.nextPlace === item.to ? 'Next: ' : ''}${item.label}: ${navTip(item)}`">
+        <i :class="['pi', item.icon]" />
+        <i v-if="split.nextPlace === item.to" class="pi pi-arrow-right place-next" aria-label="next" />
+      </RouterLink>
+    </div>
 
-        <template v-if="isOpen(group.heading)">
-          <RouterLink
-            v-for="item in group.items"
-            :key="item.to"
-            :to="isNavDisabled(item) ? '' : item.to"
-            class="nav-item"
-            :style="stageStyle(group.heading)"
-            :class="{ disabled: isNavDisabled(item), 'off-recipe': lit && !lit.has(item.to) }"
-            v-tooltip.right="navTip(item)"
-            :aria-disabled="isNavDisabled(item)"
-          >
-            <span class="nav-label">{{ item.label }}</span>
-            <MaturityIndicator v-if="route.path === item.to" class="nav-maturity" micro :maturity="pageMaturity(item.to)"
-                               :page="item.to" @click.stop.prevent />
-            <ComingSoonBadge v-else-if="handCheck(item.to)" tier="experimental" dot class="nav-maturity" />
-            <span v-if="item.soon" class="soon-badge">soon</span>
-            <!-- no tip of its own: the row's navTip already says "Open or create a project first."
-                 in exactly this state, and a second one inside it fired on top of it -->
-            <span v-else-if="item.requiresProject && !projectMeta.hasProject" class="lock-badge cc-muted cc-fs-xs">
-              <i class="pi pi-lock" />
-            </span>
-          </RouterLink>
-        </template>
+    <!-- ONLY this region scrolls (flex:1 + overflow); the footer below stays pinned. -->
+    <div class="nav-scroll" data-guide="sidebar.flow">
+      <div v-if="projectMeta.hasProject" class="flow-recipe">
+        <span v-if="!activeSet" class="cc-muted cc-fs-xs">No set open</span>
+        <SetRecipePicker v-else titled />
+      </div>
+      <RouterLink v-for="(row, i) in rows" :key="row.route + i" :to="row.route" class="nav-item flow-row"
+                  :class="{ 'flow-optional': row.optional }" :style="row.group ? stageStyle(row.group) : undefined"
+                  v-tooltip.right="row.next ? `Next: ${flowTip(row)}` : flowTip(row)" @click="pickRowFunction(row)">
+        <span :class="['cc-dot', dotClass(FLOW_TONE[row.status])]" :style="FLOW_TONE[row.status] ? undefined : { visibility: 'hidden' }" />
+        <span class="nav-label">{{ row.label }}<i v-if="row.next" class="pi pi-arrow-right flow-next" aria-label="next" /></span>
+        <span class="flow-count cc-readout cc-fs-xs">{{ flowCount(row) }}</span>
+      </RouterLink>
+
+      <button v-if="rows.length && pageCount" type="button" class="cc-section-toggle flow-others"
+              :aria-expanded="othersOpen" @click="othersOpen = !othersOpen">
+        <i :class="['pi', othersOpen ? 'pi-chevron-down' : 'pi-chevron-right']" />
+        Other pages · {{ pageCount }}
+      </button>
+      <template v-if="listShown">
+        <RouterLink
+          v-for="item in pageItems"
+          :key="item.to"
+          :to="isNavDisabled(item) ? '' : item.to"
+          class="nav-item page-item"
+          :style="stageStyle(item.group)"
+          :class="{ disabled: isNavDisabled(item) }"
+          v-tooltip.right="navTip(item)"
+          :aria-disabled="isNavDisabled(item)"
+        >
+          <span class="nav-label">{{ item.label }}</span>
+          <MaturityIndicator v-if="route.path === item.to" class="nav-maturity" micro no-report :maturity="pageMaturity(item.to)"
+                             :page="item.to" @click.stop.prevent />
+          <span v-if="item.soon" class="soon-badge">soon</span>
+          <!-- no tip of its own: the row's navTip already says "Open or create a project first."
+               in exactly this state, and a second one inside it fired on top of it -->
+          <span v-else-if="item.requiresProject && !projectMeta.hasProject" class="lock-badge cc-muted cc-fs-xs">
+            <i class="pi pi-lock" />
+          </span>
+        </RouterLink>
       </template>
     </div>
 
@@ -191,30 +227,20 @@ function isNavDisabled(item: NavItem): boolean {
   overflow-y: auto;
 }
 
-.nav-item.off-recipe:not(.router-link-active) .nav-label { opacity: 0.5; }
+/* ── Flow ─────────────────────────────────────────────────────────────── */
+.place-row { display: flex; gap: var(--cc-space-2xs); padding: 0.45rem 0.6rem 0.2rem;
+             border-bottom: 1px solid var(--cc-border); }
+.place-btn { position: relative; }
+.place-btn.router-link-active { background: var(--cc-surface-2); color: var(--cc-text); }
+.place-btn.disabled { opacity: 0.4; cursor: not-allowed; }
+.place-next { position: absolute; top: -1px; right: -2px; font-size: var(--cc-fs-3xs); color: var(--cc-accent); }
+.flow-recipe { display: flex; align-items: center; padding: 0.35rem 0.6rem 0.1rem; min-width: 0; }
+.flow-optional .nav-label { color: var(--cc-text-dim); }
+.flow-next { margin-left: 0.4rem; color: var(--cc-accent); font-size: var(--cc-fs-xs); }
+.flow-count { flex-shrink: 0; margin-left: auto; }
+.flow-others { padding: 0.75rem 0.85rem 0.25rem; }
 
 /* ── Group headings ───────────────────────────────────────────────────────── */
-.group-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-size: var(--cc-fs-2xs);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--cc-text-dim);
-  padding: 0.75rem 0.85rem 0.25rem;
-  transition: color 0.1s;
-}
-.group-heading:hover { color: var(--cc-text); }
-/* a stage's heading carries its colour, softened so the labels stay quiet (Decision 15) */
-.group-heading.staged { color: color-mix(in srgb, var(--stage) 75%, var(--cc-text-dim)); }
-.group-chevron { font-size: var(--cc-fs-3xs); opacity: 0.6; }
-
 /* ── Nav items ────────────────────────────────────────────────────────────── */
 .nav-item {
   display: flex;
