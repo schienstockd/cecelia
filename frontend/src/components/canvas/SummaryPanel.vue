@@ -62,7 +62,7 @@ import { useLinkedSelectionStore, linkedSourceKey } from '../../stores/linkedSel
 import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
-import { DEFAULT_STAT_UNIT, plotCaption, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
+import { DEFAULT_STAT_UNIT, plotCaption, statUnitApplies, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
 import { canDividePerPopulation, perKey, splitPerTarget } from '../../utils/perPopulation'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
@@ -275,8 +275,10 @@ const unitAttrs = computed(() => props.unitAttrs ?? [])
 const replicate = computed(() => replicateNoun(replicateAttrs.value))
 // the levels a point can be (each cell/track, image, the design's unit, its replicate) — the canvas's
 // "dots" picks one for every plot; a plot's own ui.statUnit overrides it (the footer line says so)
+// a plot with no measure has no cell level: each point is at least an image's count or share
 const levels = computed(() => dotLevels(replicateAttrs.value, unitAttrs.value,
-  props.spec.dataSource.granularity === 'track' ? { one: 'track', many: 'tracks' } : { one: 'cell', many: 'cells' }))
+  props.spec.dataSource.granularity === 'track' ? { one: 'track', many: 'tracks' } : { one: 'cell', many: 'cells' })
+  .filter(l => hasMeasure.value || l.value !== 'individual'))
 const canvasUnit = computed<StatUnit>(() => resolveDots(props.canvasStatUnit, levels.value,
   replicate.value ? 'replicate' : DEFAULT_STAT_UNIT))
 const statUnit = computed<StatUnit>({
@@ -318,14 +320,19 @@ const belowReplicate = computed(() => {
                tip: `Test counts each ${unitNoun.value.one} as a replicate; set dots to ${replicate.value.many} for the design's n` } : null
 })
 // how each image is collapsed to its one point when statUnit==='image' (mean = average; median = robust)
-const imageAgg = computed<ImageAgg>({ get: () => props.ui.imageAgg ?? 'mean', set: v => (props.ui.imageAgg = v) })
+// "total" is a count's alone: a share or a count per nucleus summed is no longer one, and the server
+// takes the mean there (plot_data.jl), so a stored "total" reads as the mean the plot draws
+const sumOffered = computed(() => hasMeasure.value || (!normalize.value && !props.ui.perPop))
+const imageAgg = computed<ImageAgg>({
+  get: () => { const v = props.ui.imageAgg ?? 'mean'; return v === 'sum' && !sumOffered.value ? 'mean' : v },
+  set: v => (props.ui.imageAgg = v) })
 // a categorical measure on a box/strip/violin/bar IS per image already (one point per image per category,
 // split by that category — plot.ts COMPOSITION_CHARTS), so neither the summary level nor a second
 // "Split by" applies; the backend ignores both there.
 const composition = computed(() => !!props.spec.dataSource.composition
   && COMPOSITION_CHARTS.includes(chartType.value))
-const canStatUnit = computed(() => crossImage.value && hasMeasure.value && !imageMetric.value
-  && !composition.value && ['boxplot', 'violin', 'strip', 'bar'].includes(chartType.value))
+const canStatUnit = computed(() => statUnitApplies({ crossImage: crossImage.value, imageMetric: !!imageMetric.value,
+  composition: composition.value, chartType: chartType.value }))
 // "per nucleus": one picked population divides the others' count or total in each image — it is the
 // denominator, not a series (utils/perPopulation.ts)
 const perOffered = computed(() => !imageMetric.value && !composition.value && canDividePerPopulation({
@@ -1136,7 +1143,7 @@ const plotSettings = (): PlotSettings => ({
   ...(hasMeasure.value ? { measure: setting(measure, () => [...measureOpts.value]) } : {}),
   ...(showPopTypePicker.value ? { popType: setting(popType, () => popTypeOpts.value.map(o => o.popType)) } : {}),
   statUnit: setting(statUnit, () => levels.value.map(l => l.value)),
-  imageAgg: setting(imageAgg, () => ['mean', 'median', 'sum']),
+  imageAgg: setting(imageAgg, () => (sumOffered.value ? ['mean', 'median', 'sum'] : ['mean', 'median'])),
   errorMetric: setting(errorMetric, () => ['sd', 'sem', 'ci95']),
   normalize: setting(normalize),
   bins: setting(bins),
@@ -1545,7 +1552,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
             <select v-model="imageAgg">
               <option value="mean">mean</option>
               <option value="median">median</option>
-              <option value="sum">total</option>
+              <option v-if="sumOffered" value="sum">total</option>
             </select>
           </label>
           <label v-if="perOffered" class="sp-pop-row cc-muted"

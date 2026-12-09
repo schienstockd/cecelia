@@ -507,7 +507,8 @@ The vector contract each panel exposes: `exportSvg(): string | Promise<string>` 
   on-screen box stats), so the export can be re-plotted externally (Prism etc.). Each row carries the
   identity needed to reproduce the plot: `uID` (source image), `label` (cell id) / `track_id`,
   `value_name`, `pop`, the `groupBy` level (when split), and the measure value; a measure-less
-  count/proportion plot exports per-image counts. With the replicate as the unit, a row is one
+  count/proportion plot exports per-image counts, or with the replicate as the unit the mean of its
+  images' counts or shares (a share is never summed). With the replicate as the unit, a row is one
   replicate's mean: `uID` is empty and the row carries `replicate` (the design's value, e.g.
   `date × mouse`), `n_images` and the pooled images (`imageUids`, which feed the `image` and
   attribute columns, values joined with `; ` where the images differ). **Only useful columns are emitted** — `label` is

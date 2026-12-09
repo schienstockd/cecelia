@@ -18,6 +18,7 @@ stack. Per-tag notes are also on the
 These change results when old work is re-run:
 
 - **Immunemap Zeiss/Olympus `.ims` with no file timestamps** take Immunemap's measured interval, not the requested one. Re-import, then re-run tracking measures.
+- **Population summary plots** (counts and shares per population) now draw one point per mouse when the set's design names its replicates, as every other plot does; they drew one per image, and their test counted images. Re-open the plot to see it.
 - **3D shape measures** (axes, `ellipticity_*`, mesh surface/sphericity/feret) are in µm again; the PSF-stretched Z axis read as minor. Re-measure 3D labels; gates shift (#2812).
 
 ### Fixed
