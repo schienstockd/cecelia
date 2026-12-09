@@ -111,6 +111,9 @@ Source-scanning tests name `ViewerWindow.vue` and must follow the moved code:
 Later and optional, not part of this plan: tile fetching (2592–3130), pointer (3216–3761) and crop
 mode (3786–4588) as composables, once the layout is in.
 
+Phase 2, the script, including the two rows above that never landed (`VwAdvanced.vue`,
+`useVwShare.ts`): [`VIEWER_SPLIT_PLAN.md`](VIEWER_SPLIT_PLAN.md).
+
 ## Slices
 
 Sizes: S under a day, M one to two days, L more. Each slice has its own PR, its row group from the
