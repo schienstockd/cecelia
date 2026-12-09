@@ -239,6 +239,59 @@ function api_boards_add(body_bytes::Vector{UInt8})
     end
 end
 
+# POST /api/workbench/add  { projectUid, setUid, plots:[…] }
+# CREATE-ONLY: appends the agent's plots to ONE set's Workbench — the write behind the MCP
+# `add_to_workbench` tool (docs/todo/WORKBENCH_PLAN.md → P2). The set is named by the caller and never
+# read from the active set, so a unit cannot land on a set the user has just switched away from. The
+# units go to a list the browser never writes (`app/src/workbench_units.jl`), and `workbench:changed`
+# tells an open Workbench to place them. 422 on a plot the Workbench cannot show, before writing.
+function _workbench_set(body)
+    uid = _wstr(body, :projectUid)
+    isempty(uid) && return 400, JSON3.write((; error="projectUid required"))
+    sid = _wstr(body, :setUid)
+    isempty(sid) && return 400, JSON3.write((; error="setUid required"))
+    isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error="Project not found: $uid"))
+    proj = try load_project(uid) catch e
+        return 404, JSON3.write((; error="Could not load project: $(sprint(showerror, e))"))
+    end
+    i = findfirst(s -> s.uid == sid, sets(proj))
+    i === nothing && return 404, JSON3.write((; error="No set \"$sid\" in this project. Sets: " *
+                                                join((s.uid for s in sets(proj)), ", ")))
+    uid, proj, sets(proj)[i]
+end
+
+function api_workbench_add(body_bytes::Vector{UInt8})
+    body = _parse_body(body_bytes)
+    body isa Tuple && return body
+    r = _workbench_set(body)
+    r[1] isa Integer && return r
+    uid, proj, set = r
+    try
+        resolved = Any[]
+        units = expand_workbench_units(proj, get(body, :plots, nothing); resolved_pops = resolved)
+        added = append_workbench_units!(set, units; created_by = author_stamp())
+        broadcast_ws(Dict{String,Any}("type" => "workbench:changed", "projectUid" => uid, "setUid" => set.uid))
+        return 200, JSON3.write((; ok=true, setUid=set.uid, added=[u["id"] for u in added],
+                                   units=length(added), resolvedPops=resolved))
+    catch e
+        e isa BoardSpecError && return 422, JSON3.write((; error=e.msg, code="invalid_workbench_spec"))
+        return 500, JSON3.write((; error=sprint(showerror, e)))
+    end
+end
+
+# GET /api/workbench/units?projectUid&setUid — the agent's units on that set's Workbench, oldest first.
+# Read by the Workbench page on open and on `workbench:changed`.
+function api_workbench_units(req::HTTP.Request)
+    q = HTTP.queryparams(HTTP.URI(req.target))
+    r = _workbench_set(Dict{Symbol,Any}(:projectUid => get(q, "projectUid", ""), :setUid => get(q, "setUid", "")))
+    r[1] isa Integer && return r
+    try
+        return 200, JSON3.write((; units=read_workbench_units(r[3])))
+    catch e
+        return 500, JSON3.write((; error=sprint(showerror, e)))
+    end
+end
+
 # GET /api/projects/boards?projectUid — the boards document on its own, with its `version`.
 # The cheap read behind both recovery paths: a 409'd autosave reloading before it retries, and a client
 # reacting to the `boards:changed` broadcast. Project OPEN still gets boards inline in

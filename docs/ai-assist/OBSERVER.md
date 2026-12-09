@@ -94,6 +94,7 @@ add_figure                → ADD one figure (a still / strip / z-strip) from a 
 set_figure / delete_figure → re-make / remove a figure CLAUDE made — the server refuses (403) the user's, and Claude's once the user re-made it. `dry_run` too. list_figures = the figures, their saved specs and which are Claude's.
                             The figure toolset is ONE definition, `mcp/cecelia_mcp/figure_tools.py`, registered by the autonomous server too (docs/todo/FIGURES_PLAN.md).
 add_analysis_board        → ADD one board to /analysis. Add-only (409 on a duplicate name): cannot modify, rename, reorder or delete a board, so it sits beside the user's own. Server-validated against the project (422 rather than a board that renders blank).
+add_to_workbench          → ADD plots to ONE named set's Workbench (/workbench). Create-only; validated as a board is; the units go to `1/{setUid}/workbenchUnits.json`, which the browser never writes, and appear live via `workbench:changed` (docs/todo/WORKBENCH_PLAN.md → P2).
 ```
 
 **Escaped newlines are repaired on the way in.** A model filling a JSON tool argument sometimes escapes

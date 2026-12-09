@@ -18,11 +18,14 @@ import { scopeCopy, scopeSetter } from '../../utils/scopeSwitch'
 import { isTrackFamily } from '../../plots/popTypeRegistry'
 import { defaultSpecIds, shouldSeedDefaults } from '../../utils/defaultPlots'
 import { toggleSelected, narrowToSingle } from '../../utils/selection'
-import { computed, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onScopeDispose, ref, watch } from 'vue'
 import CanvasArrangeButtons from './CanvasArrangeButtons.vue'
 import CanvasExportMenu from './CanvasExportMenu.vue'
 import { useProjectStore } from '../../stores/project'
 import { useProjectMetaStore } from '../../stores/projectMeta'
+import { useWsStore } from '../../stores/ws'
+import { arrangeRequestFor } from '../../utils/plotRequest'
+import { replyToRequest } from '../../utils/viewer/viewerRequest'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
 import FloatingCanvasHost from './FloatingCanvasHost.vue'
 import { useSummaryData } from '../../composables/useSummaryData'
@@ -49,6 +52,7 @@ import { useCaptureReshowStore } from '../../stores/captureReshow'
 import { resolveStoredAddress, type OverlayMark } from '../../utils/captureAddress'
 import type { CaptureEnvelope } from '../../utils/kiwiCaptures'
 import { restorePanelsFromCapture, mergePanelsFromCapture, type CapturedPanel } from '../../utils/restorePanels'
+import { boardFromCanvas, unplacedUnits, unitPanelState, unitsNeedLocalScope, PLACED_KEY, type WorkbenchUnit } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 
@@ -120,7 +124,7 @@ interface PanelState {
 const {
   bindCanvas, bindZoom, workspaceStyle, hostStyle,
   panels, activeId, activePanel, shared, snap,
-  add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade,
+  add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows,
   zoom, fitWidth, fitHeight, setZoom, resetZoom,
 } = useFloatingCanvas<PanelState>(
   ckey,
@@ -370,7 +374,57 @@ watch(() => reshowStore.pending, () => {
 // Show a capture over this canvas — the Workbench page's handoff. A method, not a prop: reopening the
 // same capture twice must show it twice, and nothing stale is left behind once the canvas closes it.
 function reshow(env: CaptureEnvelope) { reshown.value = { ...env } }
-defineExpose({ reshow })
+// The Workbench places the agent's units (utils/workbenchUnits.ts): each one once, as a panel built
+// from its board-slot state; the placed ids persist in `shared`, so a closed unit stays closed. A unit
+// naming its own populations needs local scope, flipped through the user's own scope switch, which
+// first gives every open panel a copy of the global selection so nothing already drawn changes.
+function placeAgentUnits(units: readonly WorkbenchUnit[]) {
+  const todo = unplacedUnits(units, shared.value[PLACED_KEY])
+  if (!todo.length) return
+  if (scope.value === 'global' && unitsNeedLocalScope(todo)) setScope('local')
+  for (const u of todo) {
+    add()
+    const p = panels.value.at(-1)
+    if (p) p.state = { ...p.state, ...unitPanelState(u, u.kind === 'interactive'
+      ? INTERACTIVE_VIEWS[u.ref]?.initialState?.() : undefined) } as PanelState
+  }
+  shared.value[PLACED_KEY] = [...(Array.isArray(shared.value[PLACED_KEY]) ? shared.value[PLACED_KEY] as string[] : []),
+                              ...todo.map(u => u.id)]
+}
+// "Send to board" (the Workbench, utils/workbenchUnits.ts → boardFromCanvas): this canvas's plots, in
+// the rows they sit in, as the Analysis board would hold them. The page makes the board.
+function boardSnapshot() {
+  const boxes = panels.value.flatMap(p => {
+    const geom = geomStore.getGeom(`${ckey.value}:${p.id}`)
+    return geom ? [{ state: p.state as unknown as Record<string, unknown>, geom }] : []
+  })
+  return boardFromCanvas(boxes, v => !!INTERACTIVE_VIEWS[v]?.analysisBoard, shared.value)
+}
+const emit = defineEmits<{ 'send-to-board': [] }>()
+defineExpose({ reshow, placeAgentUnits, boardSnapshot })
+
+// MCP `set_plot_view` `pops`: one plot's own populations. On a global-scope canvas the user's own scope
+// switch runs first, giving every plot a copy of the global selection, so nothing else drawn changes.
+function setPanelPops(p: { state: PanelState }, sel: string[]) {
+  if (scope.value === 'global') setScope('local')
+  p.state.sel = sel
+}
+
+// MCP `arrange_plots`: rows of this canvas's panels, laid out as Tile lays them (api/src/viewer_request.jl).
+// Only while this page is on screen: a <KeepAlive>-hidden page keeps its canvas mounted, may share the
+// key (the Whiteboard QC canvas and the Segment page), and measures a 0×0 box — the same gating the
+// panels' own `plot:request` answers have (stores/canvasPanelExports.ts).
+const ws = useWsStore()
+const onScreen = ref(true)
+onActivated(() => { onScreen.value = true })
+onDeactivated(() => { onScreen.value = false })
+function onArrange(data: Record<string, unknown>) {
+  if (!onScreen.value) return
+  const req = arrangeRequestFor(data, ckey.value, meta.current?.uid ?? '')
+  if (req) replyToRequest(req.requestId, arrangeRows(req.rows))
+}
+ws.on('plot:request', onArrange)
+onScopeDispose(() => ws.off('plot:request', onArrange))
 // Address bag CaptureViewSurface expects.
 const reshownAddress = computed(() => resolveStoredAddress(reshown.value?.address, projectUid.value))
 const reshownAddressLine = computed(() => {
@@ -560,6 +614,12 @@ watch(segPops, () => {
                               @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
                               @close-all="removeAllPanels" />
         <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" :source="module ?? 'analysis'" />
+        <div v-if="workbench" class="cc-btn-group">
+          <button class="cc-btn cc-btn-bare cc-btn-icon" :disabled="!panels.length"
+                  @click="emit('send-to-board')" v-tooltip.bottom="'Send these plots to a new Analysis board'">
+            <i class="pi pi-clone" />
+          </button>
+        </div>
         <div class="cc-btn-group">
           <button class="cc-btn cc-btn-bare cc-btn-icon" :class="{ 'cc-btn-on cc-btn-on-tint': showManager }"
                   @click="showManager = !showManager"
@@ -593,6 +653,7 @@ watch(segPops, () => {
                         :reload-token="panelReloadToken(panelSeries(p.id, p.state))" :persist-key="`${ckey}:${p.id}`" :any-pop-change="anyPopChange"
                         @activate="activeId = p.id" @remove="removePanel(p.id)"
                         @duplicate="duplicatePanel(p)" @explode="explodePanel(p, $event)"
+                        :own-pops="true" @set-pops="setPanelPops(p, $event)"
                         @readout="readouts[p.id] = $event" />
         </template>
         <!-- Share mode: dim veil + drag/click selection + toolbar. Inside the zoom workspace so

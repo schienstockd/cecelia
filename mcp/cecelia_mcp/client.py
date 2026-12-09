@@ -54,6 +54,11 @@ from cecelia_mcp.no_gui import no_gui_enabled
 # Keep this in sync with the backing routes in api/src/routes.jl; the test pins the exact write set.
 ALLOWED_ROUTES = frozenset(
     {
+        ("POST", "/api/workbench/add"),   # create-only: appends plots to ONE set's Workbench, never
+                                          # moves/edits/removes a unit. Validated as a board is (422
+                                          # before writing); the units go to a list the browser never
+                                          # writes, so no autosave is allow-listed
+        ("GET", "/api/workbench/units"),
         ("POST", "/api/boards/add"),      # WRITE 6/8 — create-only: adds ONE Analysis board, never
                                           # edits/deletes/reorders one. Server-validated against the
                                           # project (unknown plot id, chart the spec doesn't offer, a
@@ -145,6 +150,7 @@ ALLOWED_ROUTES = frozenset(
         ("POST", "/api/viewer/landscape/request"),  # ASK the open viewer for its landscape now (WS `viewer:landscape-request`); nothing on disk changes
         ("POST", "/api/viewer/screenshot"),  # ASK the open viewer for its Save-image picture now; nothing changes
         ("POST", "/api/viewer/plots/image"), # ASK an open plot panel for its export picture now; nothing changes
+        ("POST", "/api/viewer/plots/arrange"),  # lay one canvas's open plots out in rows, as Tile does (positions only; nothing closes)
         ("POST", "/api/viewer/plots/view"),  # change an open plot's settings (colouring, chart …) like its own controls (its answer: the settings after)
         ("POST", "/api/viewer/view"),        # change the open viewer's contrast / channels / 3D / camera (its answer: the view it landed on)
         # NB: /api/viewer/reply is the BROWSER's answer to either — never on this surface.
@@ -782,6 +788,11 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
         return self._request("POST", "/api/viewer/plots/view",
                              body={"projectUid": project_uid, "plotId": plot_id, "settings": settings})
 
+    def arrange_plots(self, project_uid: str, rows: list):
+        # Rows of plot ids on ONE canvas; the open canvas lays them out (≤ 25 s), the rest below.
+        return self._request("POST", "/api/viewer/plots/arrange",
+                             body={"projectUid": project_uid, "rows": rows})
+
     def set_viewer_view(self, project_uid: str, image_uid: str, view: dict):
         # A partial view state the viewer merges onto its own and applies; answers with the view
         # it landed on, or `{view: null, reason: "no_viewer"}` (≤ 30 s: a 3D switch reallocates).
@@ -966,3 +977,9 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
             # name). Server-validated against the project's real attributes.
             body["compareBy"] = compare_by
         return self._request("POST", "/api/boards/add", body=body)
+
+    def add_to_workbench(self, project_uid: str, set_uid: str, plots: list):
+        # Create-only: appends plots to ONE set's Workbench (the set named here, never the active one).
+        # 422 on a plot the Workbench cannot show, before anything is written.
+        return self._request("POST", "/api/workbench/add",
+                             body={"projectUid": project_uid, "setUid": set_uid, "plots": plots})

@@ -303,6 +303,7 @@ const _GET_ROUTES = Dict{String, Function}(
     # NB same path as the POST autosave, different method — the cheap reload behind a 409'd write and
     # the boards:changed broadcast (see api_projects_boards_get).
     "/api/projects/boards" => (req, body_bytes) -> (api_projects_boards_get(req)),
+    "/api/workbench/units" => (req, body_bytes) -> (api_workbench_units(req)),
     "/api/analysis/measures" => (req, body_bytes) -> (api_analysis_measures(req)),
     "/api/analysis/behaviour" => (req, body_bytes) -> (api_analysis_behaviour(req)),
     "/api/analysis/clusters" => (req, body_bytes) -> (api_analysis_clusters(req)),
@@ -505,6 +506,8 @@ const _POST_ROUTES = Dict{String, Function}(
     # create-only: adds ONE board, never edits one. NOT /api/projects/boards, which overwrites the
     # whole document (see api_boards_add).
     "/api/boards/add" => (req, body_bytes) -> (api_boards_add(body_bytes)),
+    # create-only: the agent adds plots to one set's Workbench (see api_workbench_add)
+    "/api/workbench/add" => (req, body_bytes) -> (api_workbench_add(body_bytes)),
     "/api/chains/rename" => (req, body_bytes) -> (api_chains_rename(body_bytes)),
     "/api/chains/delete" => (req, body_bytes) -> (api_chains_delete(body_bytes)),
     "/api/optical-flow/inspect" => (req, body_bytes) -> (api_optical_flow_inspect(body_bytes)),
@@ -606,6 +609,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/viewer/view"           => (req, body_bytes) -> (api_viewer_view(body_bytes)),
     "/api/viewer/plots/image"    => (req, body_bytes) -> (api_viewer_plot_image(body_bytes)),   # MCP get_plot_image
     "/api/viewer/plots/view"     => (req, body_bytes) -> (api_viewer_plot_view(body_bytes)),    # MCP set_plot_view
+    "/api/viewer/plots/arrange"  => (req, body_bytes) -> (api_viewer_plot_arrange(body_bytes)), # MCP arrange_plots
     "/api/viewer/reply"          => (req, body_bytes) -> (api_viewer_reply(body_bytes)),
     "/api/viewer/gpu-lend/ack"   => (req, body_bytes) -> (api_viewer_gpu_lend_ack(body_bytes)),   # a viewer gave up the GPU for a render
     "/api/viewer/landscape/compute" => (req, body_bytes) -> (api_viewer_landscape_compute(body_bytes)),

@@ -58,7 +58,7 @@ STEPS = ("cleanup", "segment", "measure", "gate", "track", "behaviour", "report"
 GATE_TOOLS = {"add_gate", "set_gate", "delete_gate", "add_boolean_pop", "add_filter_pop", "add_cluster_pops",
               "set_cluster_pops"}
 FIGURE_TOOLS = {"add_figure", "set_figure", "delete_figure"}
-REPORT_TOOLS = {"add_analysis_board", "append_lab_log", "create_blackboard_entry", "revise_blackboard_entry",
+REPORT_TOOLS = {"add_analysis_board", "add_to_workbench", "append_lab_log", "create_blackboard_entry", "revise_blackboard_entry",
                 "create_notebook", "revise_notebook"} | FIGURE_TOOLS
 # Tools whose `dry_run` only previews — a look, not an action.
 DRY_RUN_TOOLS = GATE_TOOLS | FIGURE_TOOLS

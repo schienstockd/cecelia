@@ -40,6 +40,7 @@
 "qc+checks"        = ["app/src/qc/", "app/src/qc.jl", "app/src/qc_cohort.jl", "app/src/acq_check.jl",
                       "app/src/acq_sampling.jl", "app/src/experiment_design.jl"]
 "plots+boards"     = ["app/src/plotting/", "app/src/analysis_board_spec.jl", "app/src/analysis_boards.jl",
+                      "app/src/workbench_units.jl",
                       "app/src/analysis_runs.jl", "app/src/analysis_export_provenance.jl",
                       "app/src/figures.jl", "app/src/cell_cards.jl", "app/src/view_profiles.jl"]
 "hpc"              = ["app/src/hpc/"]

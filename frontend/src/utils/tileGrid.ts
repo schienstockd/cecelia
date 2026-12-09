@@ -166,3 +166,58 @@ export function fitSquare(
   const side = Math.max(minSide, Math.min(box.w, box.h - Math.max(0, chromeH)))
   return { w: side, h: side + Math.max(0, chromeH) }
 }
+
+/**
+ * Rows of panels, each row its own width share: the layout someone asked for by row ("speed and paths
+ * on top, the shape measures below, the checks last" — MCP `arrange_plots`). Each row splits the
+ * workspace width evenly; every row gets the same height, as Tile's would for that many rows, never
+ * taller than the row's narrowest cell is wide (Tile's aspect cap). Floors as Tile's. Returns each
+ * id's cell, in the order given.
+ */
+export function rowsLayout(rows: readonly (readonly number[])[], W: number, H: number, gap = TILE_GAP):
+    { id: number; x: number; y: number; w: number; h: number }[] {
+  const used = rows.filter(r => r.length)
+  if (!used.length) return []
+  const widths = used.map(r => Math.max(MIN_TILE_W, Math.floor(cellW(W, r.length, gap))))
+  const h = Math.max(MIN_TILE_H, Math.min(Math.floor(cellH(H, used.length, gap)), Math.min(...widths)))
+  const out: { id: number; x: number; y: number; w: number; h: number }[] = []
+  used.forEach((r, ri) => r.forEach((id, ci) =>
+    out.push({ id, x: gap + ci * (widths[ri] + gap), y: gap + ri * (h + gap), w: widths[ri], h })))
+  return out
+}
+
+/**
+ * The rows to lay out, from the rows asked for and the panels that exist: ids that are not open are
+ * dropped (`unknown`), a repeat keeps its first place, and every open panel not named goes in rows
+ * after them, as wide as the widest row asked for, so nothing is left under another panel.
+ */
+export function completeRows(asked: readonly (readonly number[])[], open: readonly number[]):
+    { rows: number[][]; unknown: number[] } {
+  const have = new Set(open), seen = new Set<number>(), unknown: number[] = []
+  const rows = asked.map(r => r.filter(id => {
+    if (!have.has(id)) { unknown.push(id); return false }
+    if (seen.has(id)) return false
+    seen.add(id); return true
+  })).filter(r => r.length)
+  const rest = open.filter(id => !seen.has(id))
+  const per = Math.max(1, ...rows.map(r => r.length))
+  for (let i = 0; i < rest.length; i += per) rows.push(rest.slice(i, i + per))
+  return { rows, unknown }
+}
+
+/**
+ * The rows a canvas's panels sit in, read off their boxes: top to bottom, each row left to right. A
+ * panel joins the row above when its top is within half that row's shortest panel of the row's top,
+ * so a Tile or an `arrange_plots` layout reads back as the rows it was laid out in, and a hand-placed
+ * canvas as the rows the eye sees. The inverse of `rowsLayout`.
+ */
+export function rowsOf<T extends { geom: { x: number; y: number; w: number; h: number } }>(items: readonly T[]): T[][] {
+  const rows: T[][] = []
+  let top = 0, minH = 0
+  for (const it of [...items].sort((a, b) => a.geom.y - b.geom.y || a.geom.x - b.geom.x)) {
+    const row = rows[rows.length - 1]
+    if (row && it.geom.y < top + minH / 2) { row.push(it); minH = Math.min(minH, it.geom.h) }
+    else { rows.push([it]); top = it.geom.y; minH = it.geom.h }
+  }
+  return rows.map(r => r.sort((a, b) => a.geom.x - b.geom.x))
+}

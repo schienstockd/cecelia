@@ -177,6 +177,45 @@ function api_viewer_plot_view(body_bytes::Vector{UInt8})
 end
 
 """
+    POST /api/viewer/plots/arrange
+
+Body: `{ projectUid, rows: [[plotId, …], …] }` — plot ids as `list_open_plots` lists them, all on ONE
+canvas. The canvas lays them out row by row, each row splitting the width (`rowsLayout`,
+`frontend/src/utils/tileGrid.ts`); the panels not named go in rows below, so none sits under another.
+It writes positions and sizes as the user's Tile does, so they persist with the canvas layout; nothing
+is closed or changed. Only the summary canvases answer (keys `summary:…`); another canvas is a 400. Reply: `{ arranged, unknown? }`; `{ reason: "not_open" | "not_on_screen" }` (see
+`_ask_plot`). MCP `arrange_plots`.
+"""
+function api_viewer_plot_arrange(body_bytes::Vector{UInt8})
+    body = _parse_body(body_bytes)
+    body isa Tuple && return body
+    project_uid = _wstr(body, :projectUid)
+    isempty(project_uid) && return 400, JSON3.write((; error = "projectUid required"))
+    isdir(joinpath(projects_dir(), project_uid)) || return 404, JSON3.write((; error = "Project not found"))
+    rows = get(body, :rows, nothing)
+    ok = rows isa AbstractVector && !isempty(rows) &&
+         all(r -> r isa AbstractVector && all(x -> x isa AbstractString && !isempty(x), r), rows)
+    ok || return 400, JSON3.write((; error = "rows must be a list of lists of plot ids"))
+    ids = String[String(x) for r in rows for x in r]
+    isempty(ids) && return 400, JSON3.write((; error = "rows name no plot"))
+    # a plot id is `<canvasKey>:<panelId>`; one canvas per call
+    canvas_of(id) = (i = findlast(':', id); i === nothing ? "" : id[1:prevind(id, i)])
+    canvases = unique(canvas_of.(ids))
+    length(canvases) == 1 && !isempty(canvases[1]) || return 400, JSON3.write((;
+        error = "all plots must be on one canvas; these are on: $(join(canvases, ", "))"))
+    # only the summary canvases (the Workbench, the module pages' plot canvases) answer an arrange;
+    # refuse the others here rather than let the agent wait out the timeout for "not_on_screen"
+    startswith(canvases[1], "summary:") || return 400, JSON3.write((;
+        error = "arrange_plots lays out the Workbench and the module pages' plot canvases; $(canvases[1]) is not one"))
+    any(id -> _plot_registered(project_uid, id), ids) || return 200, JSON3.write((; reason = "not_open"))
+    panel_rows = [[let t = String(x); t[nextind(t, findlast(':', t)):end] end for x in r] for r in rows]
+    a = _ask_browser("plot:request", project_uid, "plotId" => canvases[1], "arrange",
+                     Dict{String,Any}("rows" => panel_rows), _PLOT_VIEW_TIMEOUT_S)
+    a === nothing && return 200, JSON3.write((; reason = "not_on_screen"))
+    200, JSON3.write(a)
+end
+
+"""
     POST /api/viewer/reply
 
 Body: `{ requestId, result: {…} }` — a viewer window's answer to a `viewer:request`, or a plot
