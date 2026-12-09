@@ -137,6 +137,12 @@ describe('buildPlotOptions — facet headers', () => {
     expect(opts.fx.tickFormat).toBeUndefined()
     expect(opts._tickTitles?.fx).toBeUndefined()
   })
+  it('reserves a header row in the top margin, below the legend/title room', () => {
+    // with one colour there is no legend, so the top margin used to stay at 12 px and the header
+    // (an axis drawn in that margin) was cut off at the top
+    const flat = build({ rotateXLabel: false }), faceted = build({ facetBy: 'image', rotateXLabel: false })
+    expect(faceted.marginTop).toBeGreaterThanOrEqual(flat.marginTop + 11 + 6)
+  })
   it('unfaceted: no facet header fit at all', () => {
     expect(build({ rotateXLabel: false }).fx).toBeUndefined()
   })
