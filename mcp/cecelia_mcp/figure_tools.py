@@ -30,8 +30,12 @@ SPEC_DOC = """`spec` (what to show; the image supplies its store, channel names,
     tiles per entry; `c` is a channel NAME (get_image_info) or 0-based index, `colour` #rrggbb, `name` the
     legend's (paper) name.
   - `valueName`: the image version (default the active one; prefer the denoised version when there is one)
-  - `display`: {"percentiles": [1, 99.8]} measured over ALL tiles (default) | {"ranges": {"mem-TOM": [0, 68]}}
+  - `display`: omit it to use the contrast the user left the viewer on for that version (else
+    {"percentiles": [1, 99.8]} over ALL tiles) | {"percentiles": [lo, hi]} | {"ranges": {"mem-TOM": [0, 68]}}
     | add "perTile": true for a range per tile (the legend then says so). Shared is what makes frames comparable.
+  - `look`: overlays on every tile, drawn as the viewer draws them — a segmentation's cells:
+    {"labelValueNames": ["<segmentation>"], "labelContour": 2 (outline px; 0 = filled), "labelOpacity": 1.0};
+    a neighbour graph: {"spatialGraphs": {"<name>": "#00ff00"}}. Omit for pixels only.
   - `scaleBarUm`: bar length (none if omitted); `interpolation`: "pixels" (default, crisp) | "smooth"
   - `layout`: "strip" (default, frames in one line) | "grid" (frames wrapped into a near-square matrix)
   - `style`: {"tileMm": 20, "dpi": 300, "scaleBarOn": "first"|"last"|"all", "timeFormat": "clock"|"min"} —
