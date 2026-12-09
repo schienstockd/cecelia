@@ -94,6 +94,7 @@ Each answer is marked **measured** (read in the code at the cited lines) or **re
   no caller check. The guard it needs exists: `_from_claude(req)` (`server.jl:258`), already used to
   make Claude's section verdicts proposals (`blackboard_run_review.jl:141`) and for ROI reviews
   (`rois_api.jl:35`). A 409 on `resolved` from Claude for a `plotNote` entry is a few lines.
+  Listed in `WORKBENCH_PLAN.md` as a P2 follow-up, since it holds for any entry, not only notes.
   **Measured** (gap) / **reasoned** (fix).
 - **Outbound context:** `list_open_plots` reads the session-only plot registry (`server.py:2503-2528`,
   `stores/plotRegistry.ts`). Adding open notes there means a blackboard read per plot on every call.
@@ -207,8 +208,9 @@ The stop rule is the kill line in §3.
 ## 5. Reservations
 
 - **Not run.** Every count in §1 and §2 Q6 is a reasoned estimate.
-- **`feat/workbench-units` was not read.** If its Populations or Kept analysis views register in the
-  plot registry under the same persist key, notes anchor to them the same way. Not verified.
+- **The Populations and Kept analysis units (#2861) were not read in the code.** Their session
+confirmed they are panels on the same `summary:workbench:<set>` canvas, so the plotId anchor holds
+for them, and their state has no unit id, so the `unitId` gap applies too.
 - **Agent-written notes during the test rely on the agent's discipline,** not on server checks: an
   invalid `plotId` will not fail the write. Acceptable for a measurement, not for the feature.
 - **The "re-raised" count is a judgement** made when reading the transcript. Fix its definition with the
