@@ -29,6 +29,8 @@ import { getJson } from '../utils/api'
 import { useAnalysisTabsStore } from '../stores/analysisTabs'
 import { useAnalysisLayoutStore } from '../stores/analysisLayout'
 import { useLogStore } from '../stores/log'
+import { useToast } from '../composables/useToast'
+import { useRouter } from 'vue-router'
 
 const project = useProjectStore()
 const reshowStore = useCaptureReshowStore()
@@ -73,12 +75,18 @@ onBeforeUnmount(() => ws.off('workbench:changed', onChanged))
 const tabs = useAnalysisTabsStore()
 const boards = useAnalysisLayoutStore()
 const log = useLogStore()
+const toast = useToast()
+const router = useRouter()
 function sendToBoard() {
   const uid = meta.current?.uid
   const b = canvas.value?.boardSnapshot()
   if (!uid || !b) return
   const left = b.skipped.length ? ` ${b.skipped.length} stay here: the board has no ${[...new Set(b.skipped)].join(' or ')} plot.` : ''
-  if (!b.contents.length) { log.info(`No plots to send.${left}`, { source: 'workbench' }); return }
+  if (!b.contents.length) {
+    log.info(`No plots to send.${left}`, { source: 'workbench' })
+    toast.add({ severity: 'info', summary: 'No plots to send', detail: left.trim() || undefined, life: 4000 })
+    return
+  }
   const group = `analysis:${uid}`
   const setName = project.activeSet()?.name ?? 'Workbench'
   const name = `${setName} · Workbench`
@@ -88,8 +96,12 @@ function sendToBoard() {
   const entry = boards.ensure(key)
   entry.shared = b.shared
   entry.sheet = b.cols > b.rows ? 'a4-landscape' : 'a4-portrait'
-  log.info(`Sent ${b.contents.length} plot${b.contents.length === 1 ? '' : 's'} to the Analysis board "${name}".${left}`,
-           { source: 'workbench' })
+  const sent = `Sent ${b.contents.length} plot${b.contents.length === 1 ? '' : 's'} to the Analysis board "${name}".`
+  log.info(sent + left, { source: 'workbench' })
+  // on screen too: the log rail alone left the click looking like it did nothing
+  toast.add({ severity: 'success', summary: `Board "${name}" made`, life: 6000,
+              detail: `${b.contents.length} plot${b.contents.length === 1 ? '' : 's'} · click to open${left}`,
+              onClick: () => { void router.push('/analysis') } })
 }
 </script>
 
