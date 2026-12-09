@@ -238,7 +238,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   // One image's population tree, as the Gate / Track pages' manager shows it, read-only: its own gating
   // store, so the Gate page's document never moves.
   populations: { label: 'Populations',
-    answers: 'Which populations does this image have, how are they gated, and how many cells are in each?',
+    answers: 'Which populations does this image have, and how many cells in each?',
     keywords: ['gates', 'population tree', 'hierarchy', 'counts'],
     component: SetPopulationsView, workbench: true, category: 'checks', sketch: 'popTree', rail: 'none' },
   // One kept analysis run's tables and figures (`<project>/analyses/<name>/<run>/`); rerun only through
