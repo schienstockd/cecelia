@@ -1,7 +1,7 @@
 import { computed, unref, watch, type Ref } from 'vue'
 import { useCanvasPanelsStore } from '../stores/canvasPanels'
 import type { ArrangeCmd } from './useFloatingPanel'
-import { tileGrid, tileCell, fixedGrid, TILE_GAP } from '../utils/tileGrid'
+import { tileGrid, tileCell, fixedGrid, rowsLayout, completeRows, TILE_GAP } from '../utils/tileGrid'
 import { contentBox } from './useCanvasWorkspace'
 
 /** One panel on a canvas: a stable id, an optional Tile/Cascade command, and opaque per-panel
@@ -124,6 +124,20 @@ export function useCanvasPanels<S>(
     e.panels = e.panels.map((p, i) =>
       ({ ...p, arrange: { ...tileCell(i, g), w: g.w, h: g.h, cell: true, seq: ++e.arrangeSeq } }))
   }
+  // Rows asked for by id (MCP `arrange_plots`): each row splits the width, the panels not named go in
+  // rows below (utils/tileGrid.ts `completeRows` / `rowsLayout`). Written as Tile writes, so it persists.
+  function arrangeRows(asked: number[][]): { arranged: number; unknown: number[] } {
+    const e = cur()
+    const box = tileBoxNow()
+    const { rows, unknown } = completeRows(asked, e.panels.map(p => p.id))
+    if (!box) return { arranged: 0, unknown }
+    const cells = new Map(rowsLayout(rows, box.w, box.h).map(c => [c.id, c]))
+    e.panels = e.panels.map(p => {
+      const c = cells.get(p.id)
+      return c ? { ...p, arrange: { x: c.x, y: c.y, w: c.w, h: c.h, cell: true, seq: ++e.arrangeSeq } } : p
+    })
+    return { arranged: cells.size, unknown }
+  }
   const activePanel = computed(() => panels.value.find(p => p.id === activeId.value))
 
   // Bounding box of the placed panels (max right/bottom over this canvas's persisted geometry), in
@@ -133,5 +147,5 @@ export function useCanvasPanels<S>(
   // but that panel (see `contentBox`).
   const contentBounds = computed<{ w: number; h: number }>(prev => contentBox(store.geom, `${keyRef.value}:`, prev))
 
-  return { panels, activeId, activePanel, shared, add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, contentBounds }
+  return { panels, activeId, activePanel, shared, add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows, contentBounds }
 }

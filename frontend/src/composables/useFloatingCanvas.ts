@@ -66,6 +66,7 @@ export function useFloatingCanvas<S>(
     remove: canvas.remove,
     removeAll: canvas.removeAll,
     arrangeGrid: canvas.arrangeGrid,
+    arrangeRows: canvas.arrangeRows,
     arrangeCascade: canvas.arrangeCascade,
     contentBounds: canvas.contentBounds,
     // useCanvasZoom
