@@ -57,7 +57,7 @@ const AID = { notRecorded: 'on-screen aid (maintainer, 2026-11-12)' }
 export const RECORDED: Record<keyof ViewerDrawSpec, RecordStatus> = {
   viewState: 'recorded', channelNames: 'recorded', nZ: 'recorded', version: 'recorded',
   maskValueName: 'recorded', labelFilesHidden: 'recorded', gating: 'recorded', popVisible: 'recorded',
-  trackVisible: 'recorded', trackSourceColours: 'recorded', showGatedTracks: 'recorded', dimUntracked: 'recorded',
+  trackVisible: 'recorded', trackSourceColours: 'recorded', showGatedTracks: 'recorded', dimUntracked: 'recorded', hideUntracked: 'recorded',
   hiddenTrackPops: 'recorded', popEyes: 'recorded', ribbonEyes: 'recorded', pointSize: 'recorded',
   pointBorder: 'recorded', labelOpacity: 'recorded', pointZTol: 'recorded', trackZTol: 'recorded',
   tailWidth: 'recorded', tailLength: 'recorded', labelContour: 'recorded', maskColour: 'recorded',
@@ -138,6 +138,10 @@ export function drawSpecOf(src: DrawSpecSource, settings: DrawSpecSettings): Vie
       if (!perSet(su => settings.getDimUntracked(su), true)) return []
       const vis = this.trackVisible, ribbons = this.showGatedTracks
       return src.trackNames.filter(vn => ribbons || !!vis[vn])
+    },
+    // ... and with "hide" picked, drops them instead — the same segmentations, a subset of `dimUntracked`
+    get hideUntracked() {
+      return perSet(su => settings.getHideUntracked(su), false) ? this.dimUntracked : []
     },
     get hiddenTrackPops() {
       return Object.fromEntries(src.trackNames.map(vn => [vn, [...settings.getTrackPopHidden(src.imageUid, vn)]]))

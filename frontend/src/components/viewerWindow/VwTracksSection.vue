@@ -12,7 +12,7 @@ import CcToggle from '../CcToggle.vue'
 import ColourPicker from '../ColourPicker.vue'
 import { PALETTES } from '../../plots/plot'
 import { useSettingsStore } from '../../stores/settings'
-import { orphanTracksLine, orphanTracksTip, type OrphanTracks, type TrackColorMode } from '../../utils/viewerOverlays'
+import { orphanTracksLine, orphanTracksTip, type OrphanTracks, type TrackColorMode, type UntrackedDots } from '../../utils/viewerOverlays'
 import type { TrackPopRow } from '../../utils/viewer/popEyes'
 import { computed } from 'vue'
 import { popRowLabels } from '../../utils/popName'
@@ -33,8 +33,8 @@ const props = defineProps<{
   hasZ: boolean
   /** the points' Colour by column — what the `cell` mode paints hops by; null when none is picked */
   colourBy?: string | null
-  /** "Tracked only": dim the dots of cells with no track while tracks are drawn */
-  dimUntracked: boolean
+  /** the dots of cells with no track, while tracks are drawn: dimmed, dropped or as usual */
+  untracked: UntrackedDots
   /** the sub-population modes: each drawn ribbon pop's track classes, by row key */
   classes?: ReadonlyMap<string, TrackClassInfo>
   /** tracks whose population was deleted — nothing can draw them, so they are named instead */
@@ -43,7 +43,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   togglePop: [pop: TrackPopRow]
   'update:colorMode': [mode: TrackColorMode]
-  'update:dimUntracked': [on: boolean]
+  'update:untracked': [mode: UntrackedDots]
   trackClass: [key: string, patch: { threshold?: number; level?: number }]
   sourceColour: [vn: string, hex: string]
   redraw: []
@@ -109,10 +109,14 @@ const orphanLines = computed(() => (props.orphans ?? []).map(o => ({ text: orpha
         </div>
       </template>
       <div class="cc-row cc-row-tight">
-        <span class="cc-muted cc-fs-2xs cc-lbl-col">Tracked only</span>
-        <CcToggle :model-value="dimUntracked" aria-label="Tracked only"
-                  v-tooltip.bottom="'Dim the dots of cells that are not in a track'"
-                  @update:modelValue="emit('update:dimUntracked', $event)" />
+        <span class="cc-muted cc-fs-2xs cc-lbl-col">Untracked</span>
+        <select :value="untracked" aria-label="Untracked dots" class="cc-fs-2xs vw-grow"
+                v-tooltip.bottom="'Dots of cells that are not in a track'"
+                @change="emit('update:untracked', ($event.target as HTMLSelectElement).value as UntrackedDots)">
+          <option value="dim">dim</option>
+          <option value="hide">hide</option>
+          <option value="show">show</option>
+        </select>
       </div>
       <div class="cc-row cc-row-tight">
         <span class="cc-muted cc-fs-2xs cc-lbl-col">Colour by</span>

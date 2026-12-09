@@ -525,7 +525,7 @@ function _overlay_parts(img; value_name::AbstractString, pop_type::PopTypeArg,
                         colour_overrides::Union{Nothing,AbstractDict} = nothing,
                         cb_scale = nothing,
                         point_on::Function = _shown, track_on::Function = _shown,
-                        dim_untracked::Bool = false)
+                        dim_untracked::Bool = false, hide_untracked::Bool = false)
     cb_col = (colour_by === nothing || isempty(String(colour_by))) ? nothing : String(colour_by)
     cb_overrides_rgb = _prep_overrides(colour_overrides)
     pt = string(pop_type)
@@ -642,8 +642,9 @@ function _overlay_parts(img; value_name::AbstractString, pop_type::PopTypeArg,
                 pz = has_z ? cz[i] : 0.0
                 ti = hasT ? Int(round(t)) : 0
                 colour = cb_resolve === nothing ? default_col : cb_resolve(default_col, i)
-                pon && _push_point!(ti, (px, py, pz),
-                                    (dim_untracked && hasK && !_is_tracked_id(ck[i])) ? _dim_untracked(colour) : colour)
+                untracked = hasK && !_is_tracked_id(ck[i])
+                pon && !(hide_untracked && untracked) &&
+                    _push_point!(ti, (px, py, pz), (dim_untracked && untracked) ? _dim_untracked(colour) : colour)
                 if ton
                     traw = ck[i]
                     isfinite(traw) || continue
@@ -961,9 +962,12 @@ function overlay_track_plan(ov)
     # "Tracked only": the segmentations whose untracked cells' dots are dimmed (a viewer look's)
     du_raw = g("dimUntracked", nothing)
     dim_untracked = du_raw isa AbstractVector ? Set{String}(String(x) for x in du_raw) : Set{String}()
+    # "Untracked: hide": the segmentations whose untracked cells' dots are not drawn at all
+    hu_raw = g("hideUntracked", nothing)
+    hide_untracked = hu_raw isa AbstractVector ? Set{String}(String(x) for x in hu_raw) : Set{String}()
     rest = (; hidden_track_pops, trackclust, pop_types, mask_pop_types, pop_all_segs, track_colours, pop_eyes,
               ribbon_eyes, skeletons, spatial_graphs, spatial_graph_width, spatial_graph_pops_only,
-              region_edges, region_edge_width, dim_untracked)
+              region_edges, region_edge_width, dim_untracked, hide_untracked)
     segs_raw = g("trackSegs", nothing)
     if segs_raw isa AbstractVector
         segs = Tuple{String,String}[(_wstr_any(s, "valueName", :valueName), _wstr_any(s, "colour", :colour))
@@ -1081,7 +1085,8 @@ function viewer_overlay_closure(img; value_name::AbstractString, pop_type::PopTy
         parts = _overlay_parts(img; value_name = lvn, pop_type = lpt, pops_filter = lf,
                                include_tracks = ribbons, colour_by, colour_overrides, cb_scale,
                                point_on, track_on = ribbon_on,
-                               dim_untracked = lvn in get(plan, :dim_untracked, Set{String}()))
+                               dim_untracked = lvn in get(plan, :dim_untracked, Set{String}()),
+                               hide_untracked = lvn in get(plan, :hide_untracked, Set{String}()))
         has_t |= parts.hasT
         add_points!(parts.pts_by_t)
         if get(plan, :spatial_graph_pops_only, false)

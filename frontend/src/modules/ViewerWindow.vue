@@ -122,7 +122,7 @@ import {
 } from '../utils/viewerOverlays'
 import { OVERLAY_TICK_KEY, parseOverlayTick, patchPopsLook, layerFetches, type OverlayTick, type PopLook } from '../utils/viewer/overlayTick'
 import { heatUnit, seedRendererOverlays, setOverlayWindow, overlayPlaneWindow, type OverlayStyle,
-         isTrackDrawable, type TrackColorMode } from '../utils/viewerOverlays'
+         isTrackDrawable, type TrackColorMode, type UntrackedDots } from '../utils/viewerOverlays'
 import { captureOverlayLayers, trackPopSourceKey, type CapturedLayer } from '../utils/overlayLayers'
 import { popTypeInfo } from '../plots/popTypeRegistry'
 import { CELL_POP_TYPES } from '../utils/overlayAutoShow'
@@ -859,10 +859,17 @@ const trackColorMode = computed<TrackColorMode>({
   get: () => spec.trackColourMode as TrackColorMode,
   set: (v) => { if (setUid.value) settings.setTrackColorMode(setUid.value, v); rebuildOverlays() },
 })
-/** "Tracked only" (per set, on by default) — `spec.dimUntracked` follows it. */
-const dimUntracked = computed<boolean>({
-  get: () => !setUid.value || settings.getDimUntracked(setUid.value),
-  set: (v) => { if (setUid.value) settings.setDimUntracked(setUid.value, v) },
+/** Untracked dots while tracks are drawn (per set): dim ("Tracked only", the default), hide or show —
+ *  `spec.dimUntracked` / `spec.hideUntracked` follow it. */
+const untrackedDots = computed<UntrackedDots>({
+  get: () => !setUid.value ? 'dim'
+    : !settings.getDimUntracked(setUid.value) ? 'show'
+    : settings.getHideUntracked(setUid.value) ? 'hide' : 'dim',
+  set: (v) => {
+    if (!setUid.value) return
+    settings.setDimUntracked(setUid.value, v !== 'show')
+    settings.setHideUntracked(setUid.value, v === 'hide')
+  },
 })
 /** Set the per-source override colour (Solid mode legend picker). No-op without a setUid, since the
  *  override is per set — a rare viewer opened without one just keeps the palette default. */
@@ -913,7 +920,7 @@ watch(() => [spec.showGatedTracks, !!spec.popVisible.trackclust, ...Object.entri
       () => { void loadTracks() })
 // "Tracked only" dims untracked dots of the segmentations whose tracks are drawn — a recolour of the
 // points, so a rebuild, no fetch
-watch(() => spec.dimUntracked.join(','), () => rebuildOverlays())
+watch(() => [spec.dimUntracked.join(','), spec.hideUntracked.join(',')].join('|'), () => rebuildOverlays())
 
 /**
  * `settings.viewerSelectMode` reactivity ACROSS windows. The popup viewer is its own Pinia
@@ -2082,11 +2089,12 @@ const frame = usePlotResize(canvas, () => {
 function rebuildOverlays() {
   // categories (a cluster column) default to the population palette, the one the UMAP and Julia's
   // `category_colours` default to
-  const dimmed = spec.dimUntracked
+  const dimmed = spec.dimUntracked, dropped = spec.hideUntracked
   // the viewer's pick selection: the dots outside it dim, so the picked cells stand out
   const picked = pickLayerSelections(pickSelection.value, popLayers.value.map(l => l.vn))
   points = buildPointBufferLayers(popLayers.value.map((l, i) => ({ payload: l.payload, hidden: layerHidden(l),
                                                              dimUntracked: dimmed.includes(l.vn),
+                                                             hideUntracked: dropped.includes(l.vn),
                                                              selected: picked[i] })),
                                  meta.value, POPULATION_PALETTE)
   pointCount.value = points.count
@@ -7255,7 +7263,7 @@ onUnmounted(() => {
 
         <!-- a still image has no tracks -->
         <VwTracksSection v-if="nT > 1" :seg-count="segCount" :pops="trackRibbonRows" :orphans="presentPopTypes?.orphanTracks ?? []" v-model:color-mode="trackColorMode"
-                         v-model:dim-untracked="dimUntracked"
+                         v-model:untracked="untrackedDots"
                          :colour-by="colourBy" :classes="trackClassInfo" @track-class="setTrackClass"
                          :speed-range="trackSpeedRange" :ramp-style="rampStyle" :sources="trackSources"
                          :single-plane="singlePlane" :has-z="meta!.nZ > 1"
