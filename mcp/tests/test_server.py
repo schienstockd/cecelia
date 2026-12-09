@@ -1198,7 +1198,7 @@ class NoGuiSurfaceTest(unittest.TestCase):
 
     GUI_ONLY = {"mark_tracks", "mark_cells", "select_on_plot", "point_at_ui", "mark_freeform", "list_open_plots",
                 "mark_plot", "open_analysis_board_plot", "seek_viewer", "mark_tile", "get_landscape",
-                "get_viewer_screenshot", "set_viewer_view", "get_plot_image", "set_plot_view",
+                "get_viewer_screenshot", "set_viewer_view", "get_plot_image", "set_plot_view", "arrange_plots",
                 "get_recent_captures", "get_capture", "get_capture_landscape_tiles", "register_push_target",
                 "poll_observations", "set_observer_active", "get_observer_stats"}
 
