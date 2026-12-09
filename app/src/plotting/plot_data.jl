@@ -974,6 +974,17 @@ function _summary_agg(df::DataFrame, chart_type::AbstractString;
         # With `attr_map` the caller asked to compare *by attribute*, so keep the per-image rows and
         # let `_series_groups` relabel them by attribute value — otherwise the population summary
         # ignores groupAttr and pools every image into a single per-pop box regardless of the mode.
+        # REPLICATE as the unit: the images of one replicate become one point, the MEAN of their
+        # per-image values, so each image weighs the same (complete-case zeros from
+        # `_population_metric_frame` count). A count may sum (image_agg = sum); a share, or a count per
+        # nucleus, summed is no longer one, so those take the mean. Per nucleus this is the mean of the
+        # images' ratios, where the measure branch below divides the replicate's totals.
+        if stat_unit == :image && unit_map !== nothing
+            (df, attr_map, rep_units) = _replicate_frame(df, unit_map, attr_map)
+            ratio = metric_label == "proportion" || per_counts !== nothing
+            df = _image_agg_frame(df, metric_label; agg = (image_agg == :sum && ratio) ? :mean : image_agg)
+            unit_points = true
+        end
         by_image = attr_map !== nothing
         normalize = :none
     elseif stat_unit == :image && measure !== nothing && chart_type in ("boxplot", "points", "bar")
