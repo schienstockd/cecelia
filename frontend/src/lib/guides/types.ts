@@ -168,6 +168,11 @@ export interface Maturity {
   covers?: string[]
 }
 
+/** The one function a guide teaches running: what the task rail reports (`funName`), what
+ *  TaskRunner's dropdown holds (`taskKey`, the spec's `task`) and the dropdown's own wording. Set by
+ *  `moduleTaskGuide` / `guideTask`, never written by hand, so the Julia ratchet still sees each pair once. */
+export interface GuideTask { funName: string; taskKey: string; label: string }
+
 export interface GuideDef {
   id: string
   title: string
@@ -182,4 +187,7 @@ export interface GuideDef {
   prereqs: Prereq[]
   steps: GuideStep[]
   maturity: Maturity          // the taught feature's tier — required, no silent default (Decision 5)
+  // The function the guide runs, for a link that opens its page with it picked (`utils/guideMap.ts`
+  // → `stepFunction`). Absent for a guide about a page with no function list (gate, metadata, …).
+  task?: GuideTask
 }
