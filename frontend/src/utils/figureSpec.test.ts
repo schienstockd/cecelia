@@ -149,6 +149,10 @@ describe('figureViewState', () => {
     expect(r.layers['mem-TOM']).toEqual({ visible: true, colormap: '#ff00ff', contrast_limits: [0, 68] })
     expect(figureViewState({ rows: [] })).toBeNull()
   })
+  it("leaves the viewer's contrast on a channel the spec has no range for", () => {
+    const r = figureViewState({ center: [5, 5], sizePx: 10, rows: [{ channels: [{ c: 'a' }] }] })!
+    expect(r.layers.a.contrast_limits).toBeUndefined()
+  })
 })
 
 describe('split channels', () => {

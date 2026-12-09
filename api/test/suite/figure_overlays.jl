@@ -87,3 +87,42 @@
         end
     end
 end
+
+# A figure that sets no contrast draws with the contrast the viewer was left on for that version — the
+# browser viewer's autosave shape (`webgpu.channels`, raw lo/hi per channel index).
+@testset "API: a figure without contrast takes the viewer's saved contrast" begin
+    conf = cecelia_conf()
+    dirs = get!(conf, "dirs", Dict{String,Any}())
+    had = haskey(dirs, "projects"); old = get(dirs, "projects", nothing)
+    dirs["projects"] = mktempdir()
+    try
+        proj = create_project!(name = "figure-contrast")
+        img = add_image!(add_set!(proj; name = "s"); name = "im", uid = "figCt1")
+        img.filepath = Dict("default" => "ccidImage.ome.zarr", "_active" => "default")
+        img.im_channel_names = Dict{String,Union{Vector{String},String}}("default" => ["a", "b"], "_active" => "default")
+        save!(img)
+        zp = img_filepath(img, nothing)
+        mkpath(zp)
+        spec = Dict{String,Any}("center" => [5, 5], "sizePx" => 10,
+                                "rows" => [Dict("channels" => [Dict("c" => "a")])])
+        # nobody opened it: the renderer's percentile default stands
+        @test !haskey(figure_spec_with_viewer_contrast(img, spec), "display")
+        props = _props_path(img._dir, zp)
+        mkpath(dirname(props))
+        write(props, JSON3.write((; webgpu = (; channels = [(; lo = 10, hi = 900, hex = "#ff0000", visible = true),
+                                                             (; lo = 3, hi = 40, hex = "#00ff00", visible = false)]))))
+        got = figure_spec_with_viewer_contrast(img, spec)
+        @test got["display"]["ranges"] == Dict("a" => [10.0, 900.0], "b" => [3.0, 40.0])
+        @test !haskey(spec, "display")                                   # the authored spec is untouched
+        # another display option survives; the figure's own contrast wins, per-tile contrast included
+        @test figure_spec_with_viewer_contrast(img, merge(spec, Dict("display" => Dict("perTile" => false))))["display"]["perTile"] === false
+        for own in (Dict("ranges" => Dict("a" => [0, 5])), Dict("percentiles" => [2, 98]), Dict("perTile" => true))
+            s = merge(spec, Dict{String,Any}("display" => own))
+            @test figure_spec_with_viewer_contrast(img, s)["display"] == own
+        end
+        # the ranges feed the renderer's params as channel indices
+        @test figure_params(img, got)["display"]["ranges"]["1"] == [3.0, 40.0]
+    finally
+        had ? (dirs["projects"] = old) : delete!(dirs, "projects")
+    end
+end
