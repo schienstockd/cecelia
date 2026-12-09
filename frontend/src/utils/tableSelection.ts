@@ -26,15 +26,29 @@ export function someSelected(selectableIds: string[], selectedIds: string[]): bo
 }
 
 /**
- * The selection after the header checkbox is clicked.
+ * Whether an "all" toggle (header checkbox, All row, every-eye button) turns everything ON. Nothing
+ * on → on; everything on → off. From a PARTIAL state it is the user's preference
+ * (`settings.bulkToggleClearsFirst`, Preferences → Interface): clear first (the default), or fill.
+ * Every bulk toggle asks this one function, so they cannot disagree about which way a click goes.
+ */
+export function bulkTurnsOn(nOn: number, nTotal: number, clearFirst: boolean): boolean {
+  if (nOn <= 0) return true
+  if (nOn >= nTotal) return false
+  return !clearFirst
+}
+
+/**
+ * The selection after the header checkbox is clicked — direction from `bulkTurnsOn`.
  *
  * Selecting adds the selectable rows to what is already chosen; clearing removes ONLY those. Both
  * directions leave ids outside the current view untouched — a filtered-out row the user selected
  * before narrowing the list must not silently vanish from the selection, and must not silently be
  * acted on either.
  */
-export function toggleAllSelection(selectableIds: string[], selectedIds: string[]): string[] {
-  if (allSelected(selectableIds, selectedIds)) {
+export function toggleAllSelection(selectableIds: string[], selectedIds: string[], clearFirst: boolean): string[] {
+  const chosen = new Set(selectedIds)
+  const nOn = selectableIds.filter(id => chosen.has(id)).length
+  if (!bulkTurnsOn(nOn, selectableIds.length, clearFirst)) {
     const drop = new Set(selectableIds)
     return selectedIds.filter(id => !drop.has(id))
   }

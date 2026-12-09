@@ -32,6 +32,7 @@ const props = defineProps<{
   types: number
   isDrawn: (l: VwPopLayer, path: string) => boolean
   allVisible: boolean
+  turnsOn: boolean      // what the every-eye does next (`bulkTurnsOn`, utils/tableSelection)
   /** one at a time — showing a population hides the others */
   solo: boolean
   colourBy: string
@@ -100,8 +101,8 @@ const popLabels = computed(() => props.layers.map(l => {
         <div class="cc-row cc-row-tight">
           <div class="cc-row-group">
           <button :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': allVisible }]"
-                  @click="emit('setAll', !allVisible)" :aria-pressed="allVisible"
-                  v-tooltip.right="allVisible ? 'Hide every population' : 'Show every population'"
+                  @click="emit('setAll', turnsOn)" :aria-pressed="allVisible"
+                  v-tooltip.right="turnsOn ? 'Show every population' : 'Hide every population'"
                   aria-label="Toggle every population">
             <i :class="['pi', allVisible ? 'pi-eye' : 'pi-eye-slash']" />
           </button>

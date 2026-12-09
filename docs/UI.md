@@ -374,8 +374,11 @@ semantic colour — rendered as a readable tint). Pure logic in `utils/chipSelec
 `select-all` (multiple only, opt-in) prepends an **All** chip that fills the selection or empties a
 full one, with an `n/total` badge so "how many are on?" stops being a counting exercise on a long
 channel list. It is dashed, because it acts *on* the set rather than being a member of it. The rule
-worth knowing: from a **partial** selection it COMPLETES rather than clears — throwing away picks is
-the one outcome nobody wants from a bulk control — and disabled options are excluded from both the
+worth knowing: from a **partial** selection it CLEARS by default, or COMPLETES if the user turned off
+Preferences → Interface → *'All' toggles clear first* (`settings.bulkToggleClearsFirst`). Every bulk
+toggle in the app — table header checkboxes, All rows, the viewer's every-channel / every-population
+eyes, thumbnails — takes its direction from one function, `bulkTurnsOn` (`utils/tableSelection.ts`),
+so they cannot disagree. Disabled options are excluded from both the
 tally and the fill, or the toggle strands at partial with no way to reach all. Every chip multi-select
 in the task-param form turns it on (`ParamRenderer`: `chipSelect`, `channelSelection`,
 `labelPropsColsSelection`, multi `popSelection`); on a grouped list each group gets its own All.
