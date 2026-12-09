@@ -22,17 +22,24 @@ export interface WorkbenchUnit {
   at?: string
 }
 
+/** Views the Workbench no longer has. `images` was the set's image table as a panel, beside the page's
+ *  own image table that already lists and selects the same images. A saved panel of one is dropped on
+ *  load, and an agent unit naming one is never placed. */
+export const RETIRED_WORKBENCH_VIEWS: ReadonlySet<string> = new Set(['images'])
+
 /** The `shared` key holding the unit ids this canvas has placed. */
 export const PLACED_KEY = 'agentPlaced'
 
-/** Parse the route's reply, dropping anything that is not a unit (a newer server's kind included). */
+/** Parse the route's reply, dropping anything that is not a unit (a newer server's kind included) and
+ *  any unit of a retired view. */
 export function parseWorkbenchUnits(raw: unknown): WorkbenchUnit[] {
   const list = (raw as { units?: unknown } | null)?.units
   if (!Array.isArray(list)) return []
   return list.filter((u): u is WorkbenchUnit => !!u && typeof u === 'object'
     && typeof (u as WorkbenchUnit).id === 'string'
     && ((u as WorkbenchUnit).kind === 'summary' || (u as WorkbenchUnit).kind === 'interactive')
-    && typeof (u as WorkbenchUnit).ref === 'string')
+    && typeof (u as WorkbenchUnit).ref === 'string'
+    && !((u as WorkbenchUnit).kind === 'interactive' && RETIRED_WORKBENCH_VIEWS.has((u as WorkbenchUnit).ref)))
 }
 
 /** The units this canvas has not placed yet, oldest first. */
@@ -70,7 +77,7 @@ export interface BoardFromCanvas {
   cols: number; rows: number; slotAreas: string[]
   contents: SlotContent[]
   shared: Record<string, unknown>
-  /** Views the board does not offer (the set's images, its runs): left on the Workbench. */
+  /** Views the board does not offer (the Workbench's own: runs, populations, kept analyses): left on the Workbench. */
   skipped: string[]
 }
 

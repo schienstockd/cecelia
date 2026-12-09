@@ -52,7 +52,7 @@ import { useCaptureReshowStore } from '../../stores/captureReshow'
 import { resolveStoredAddress, type OverlayMark } from '../../utils/captureAddress'
 import type { CaptureEnvelope } from '../../utils/kiwiCaptures'
 import { restorePanelsFromCapture, mergePanelsFromCapture, type CapturedPanel } from '../../utils/restorePanels'
-import { boardFromCanvas, unplacedUnits, unitPanelState, unitsNeedLocalScope, PLACED_KEY, type WorkbenchUnit } from '../../utils/workbenchUnits'
+import { boardFromCanvas, unplacedUnits, unitPanelState, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 
@@ -178,6 +178,12 @@ const stopSeed = watch(specs, list => {
 // with a family picker. Without this a saved panel's specId no longer resolves and the panel silently
 // renders nothing (`v-if="specById[...]"` below). Mirrors ClusterPlots' KIND_ALIASES.
 for (const p of panels.value) if (!p.state.kind) migrateSpecId(p.state)
+// A Workbench panel of a view it no longer has (the Images panel), from a saved layout or a Share
+// reopened later, is dropped rather than shown as "Unknown interactive plot".
+function dropRetiredPanels() {
+  if (props.workbench) for (const p of [...panels.value]) if (RETIRED_WORKBENCH_VIEWS.has(String(p.state.kind ?? ''))) remove(p.id)
+}
+dropRetiredPanels()
 
 // ── interactive views (PLUGINS_PLAN Decision 11) ──────────────────────────────────────────────────
 // A declared id is resolved against the registry HERE, because the registry is a frontend module and
@@ -485,6 +491,7 @@ function onReshowZoomToSource() {
   if (props.workbench) mergePanelsFromCapture<PanelState>(geomStore, ckey.value, cps, buildState, env.workspaceOrigin,
     st => ({ ...st, vis: { ...defaultVis(), ...(st.vis ?? {}) } }))
   else restorePanelsFromCapture<PanelState>(geomStore, ckey.value, cps, buildState, env.workspaceOrigin)
+  dropRetiredPanels()
   reshown.value = null
 }
 

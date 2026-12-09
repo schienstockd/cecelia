@@ -2336,9 +2336,8 @@ end
         units = expand_workbench_units(proj, [
             Dict("plot" => "track_measures", "measure" => "live.track.speed", "pops" => ["T/qc/OTI"]),
             Dict("plot" => "runs"),
-            Dict("plot" => "trackPaths", "pops" => ["T/qc/OTI"]),
-            Dict("plot" => "images")]; pops = pops)
-        @test [u["ref"] for u in units] == ["track_measures", "runs", "trackPaths", "images"]   # caller's order
+            Dict("plot" => "trackPaths", "pops" => ["T/qc/OTI"])]; pops = pops)
+        @test [u["ref"] for u in units] == ["track_measures", "runs", "trackPaths"]   # caller's order
         @test units[1]["kind"] == "summary" && units[1]["state"]["sel"] == ["live::T/qc/OTI"]
         @test units[2] == Dict("kind" => "interactive", "ref" => "runs", "state" => Dict{String,Any}())
         @test units[3]["kind"] == "interactive" && units[3]["state"]["sel"] == ["live::T/qc/OTI"]
@@ -2348,8 +2347,11 @@ end
         @test_throws BoardSpecError expand_workbench_units(proj, [Dict("plot" => "filmstrip")]; pops = pops)
         @test_throws BoardSpecError expand_workbench_units(proj, [Dict("plot" => "runs", "pops" => ["T/qc/OTI"])]; pops = pops)
         @test_throws BoardSpecError expand_workbench_units(proj, Any[]; pops = pops)
+        # no images unit: the page's own image table lists the set, and the refusal says so
+        e = try expand_workbench_units(proj, [Dict("plot" => "images")]; pops = pops) catch err; err end
+        @test e isa BoardSpecError && occursin("own image table", e.msg)
         # an error from the board expander names the CALLER's index, not the sub-list's
-        e = try expand_workbench_units(proj, [Dict("plot" => "images"), Dict("plot" => "no_such_plot")]; pops = pops)
+        e = try expand_workbench_units(proj, [Dict("plot" => "runs"), Dict("plot" => "no_such_plot")]; pops = pops)
             catch err; err end
         @test e isa BoardSpecError && occursin("plots[2]", e.msg) && !occursin("plots[1]", e.msg)
 
