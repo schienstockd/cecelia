@@ -22,7 +22,7 @@ import { selectedOptionHelp, selectedOptionValue } from '../utils/optionHelp'
 import { spanAnchorRate, withDurationLabels } from '../utils/frameDuration'
 import { autoValueName, valueNameOptions, paramApplies,
          resolveParamTip,
-         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, valueNameAutoPickSources, versionsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels, scaledParamDefault } from './paramValues'
+         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, valueNameAutoPickSources, versionsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels, scaledParamDefault, clampToSpec } from './paramValues'
 import { useViewerStore } from '../stores/viewer'
 import { useSettingsStore } from '../stores/settings'
 import { openViewerWindow } from '../utils/viewerWindow'
@@ -142,8 +142,14 @@ const umParam = computed(() => isUmParam(props.param))
 const umScale = computed(() => props.context?.umScale ?? autoUmScale(finestPixelUm(props.context?.images)?.um))
 const sliderRange = computed(() => umSliderRange(props.param, umScale.value))
 // A µm value sitting at its scaled default says where it came from (the form fills it: `scaledDefault`)
-const umNumTip = computed(() => {
-  const d = props.param.default
+// Every int/float gets the box (a slider alone can't land on 0.32 with a 0.05 step). A plain number's
+// `min`/`max` ARE bounds (`_validate_range`), so a typed value is clamped into them and the tip says so.
+const numTip = computed(() => {
+  const p = props.param
+  if (!umParam.value) {
+    return p.min !== undefined && p.max !== undefined ? `Range ${p.min}–${p.max}` : 'Type a value'
+  }
+  const d = p.default
   if (umScale.value === 1 || typeof d !== 'number' || val.value !== scaledDefault(props.param, d, umScale.value)) {
     return 'Type a value outside the slider range'
   }
@@ -151,9 +157,14 @@ const umNumTip = computed(() => {
 })
 const numDraft = useFieldDraft(() => val.value as number | undefined)
 function commitNumber() {
-  const n = props.param.type === 'int' ? parseInt(numDraft.value) : parseFloat(numDraft.value)
-  if (Number.isFinite(n) && !badLength(props.param, n)) val.value = n
-  else numDraft.value = String(val.value ?? '')
+  // an int is rounded, not truncated: parseInt cut a typed `2.7` to 2
+  const f = parseFloat(numDraft.value)
+  const n = props.param.type === 'int' ? Math.round(f) : f
+  if (Number.isFinite(n) && !(umParam.value && badLength(props.param, n))) {
+    val.value = clampToSpec(props.param, n)
+  }
+  // resync: a clamp to the value already held, or a refused entry, does not move `val`
+  numDraft.value = String(val.value ?? '')
 }
 
 // valueNameSelection: intersection of available names across selected images.
@@ -834,12 +845,13 @@ function onChannelUpdate(next: string[]) {
           : parseFloat(($event.target as HTMLInputElement).value)"
         v-tooltip.bottom="`${val} (range ${sliderRange.min}–${sliderRange.max})`"
       />
-      <!-- a length/area: type any value, the slider range is only the usual span at this scale -->
-      <input v-if="umParam" type="number" class="cc-input-xs slider-num" min="0"
+      <!-- typed value: a length/area may go past the slider (its range is only the usual span at this
+           scale); a plain number is clamped to its spec range -->
+      <input type="number" class="cc-input-xs slider-num"
+        :min="umParam ? 0 : param.min" :max="umParam ? undefined : param.max"
         :step="sliderRange.step" v-model="numDraft" :aria-label="param.label"
-        v-tooltip.bottom="umNumTip"
+        v-tooltip.bottom="numTip"
         @change="commitNumber" />
-      <span v-else class="slider-val">{{ val }}</span>
     </div>
 
     <!-- bool → shared toggle switch. No `v-tooltip`: `param-label` above already carries `param.tip`
@@ -1382,13 +1394,6 @@ function onChannelUpdate(next: string[]) {
 /* the look is the global slider base (style.css → Sliders) */
 .slider { flex: 1; }
 .slider-num { width: 5.5em; text-align: right; }
-.slider-val {
-  font-size: var(--cc-fs-sm);
-  font-family: var(--cc-mono);
-  color: var(--cc-text);
-  min-width: 28px;
-  text-align: right;
-}
 
 /* bool → shared CcToggle switch (see components/CcToggle.vue) */
 
