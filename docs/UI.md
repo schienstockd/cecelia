@@ -405,7 +405,7 @@ napari command, a full chart rebuild — must be one of:
 
 | | Use | When |
 |---|---|---|
-| **Coalesced — a request** | `utils/debouncedLatest.ts` | Someone is waiting for the answer (a preview, a plot fetch, a live napari push). One run per burst, never two in flight, and the running call gets `isCurrent()` so a superseded reply can't land — false as soon as a newer request is QUEUED, not only once one has started, so work with several awaits in it can give up partway. Keep the wait SHORT (~80 ms) for something judged by watching — this is coalescing, not deferral. **For a scrub — a slider whose user wants to see intermediate positions during the drag — set `maxWait` (~200 ms) too**: trailing debounce alone never fires until the drag stops, so planes wouldn't go past. Same one-at-a-time and `isCurrent()` guarantees; only the START cadence changes. |
+| **Coalesced — a request** | `utils/debouncedLatest.ts` | Someone is waiting for the answer (a preview, a plot fetch, a live napari push). One run per burst, never two in flight, and the running call gets `isCurrent()` so a superseded reply can't land — false as soon as a newer request is QUEUED, not only once one has started, so work with several awaits in it can give up partway. The call also gets an `AbortSignal`, aborted once a newer request is due (its window elapsed) or on `cancel()` — pass it to `apiFetch`/`getJson`/`postJson` (`{ signal }`) so a superseded fetch stops instead of holding the queue until its reply; an abort never reaches `onError`. Keep the wait SHORT (~80 ms) for something judged by watching — this is coalescing, not deferral. **For a scrub — a slider whose user wants to see intermediate positions during the drag — set `maxWait` (~200 ms) too**: trailing debounce alone never fires until the drag stops, so planes wouldn't go past. Same one-at-a-time and `isCurrent()` guarantees; only the START cadence changes. |
 | **Coalesced — a paint** | `utils/rafCoalesce.ts` | The effect is pure drawing (`PlotChart`, `useCanvasZoom`). The frame is the right unit: the last value before the browser paints is the only one worth drawing, and there is no result to keep. `peek()` exposes the pending value so steps within one frame compound instead of cancelling. |
 | **Coalesced — a write** | `utils/debouncedSave.ts` | Write-behind autosave (boards, canvases, animations). Nothing waits on it, but a RESTORE writes the same state a user edit does — `duringRestore()` suppresses the echo for a window derived from the debounce, so the two can't drift apart. |
 | **On release** | `@change` instead of `@input` | The effect is expensive and there is nothing to see mid-drag. `@input` still writes the value so the readout tracks the thumb; `@change` fires once, on release. See `PoolThrottle` and the napari-dots slider in `PopulationManager`. |
@@ -1462,7 +1462,10 @@ image table's search box.
 - `#actions` is a host's own toggles after Invert. The image table puts **Select shown** there: while
   on, the selection is every image the filters leave shown (`visibleUids` through `dropExcluded`
   unless `canSelectExcluded(module)`), re-picked whenever what is shown changes, so a
-  manual tick stands until the next filter change. Persisted per module (`cc-select-shown:<module>`);
+  manual tick stands until the next filter change. The re-pick waits until what is shown has been
+  still for `SELECT_SHOWN_WAIT` (1 s, `utils/attrFilter.ts`) — every selection change refetches each
+  plot on the page, and a filter built in a few steps would otherwise fetch for each half-built one;
+  switching the toggle on selects at once. Persisted per module (`cc-select-shown:<module>`);
   absent on single-select pages.
 
 ### Image search — the Filter pane's first row

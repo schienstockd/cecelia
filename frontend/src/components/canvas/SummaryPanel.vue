@@ -627,7 +627,7 @@ const error = ref('')
 const STICKY_MS = 200                                // just longer than a natural click cadence
 let stickyTimer: ReturnType<typeof setTimeout> | null = null
 const fetchRun = debouncedLatest<void>(
-  (_arg, isCurrent) => fetchData(isCurrent),
+  (_arg, isCurrent, signal) => fetchData(isCurrent, signal),
   { wait: 80,
     onState: s => {
       if (stickyTimer !== null) { clearTimeout(stickyTimer); stickyTimer = null }
@@ -678,8 +678,10 @@ function applyImageSelector(body: Record<string, unknown>) {
   }
 }
 
-/** `isCurrent()` comes from the scheduler: false once a newer fetch has started. */
-async function fetchData(isCurrent: () => boolean) {
+/** `isCurrent()` comes from the scheduler: false once a newer fetch has started. `signal` aborts the
+ *  request itself once a newer one is due (a filter changed the images mid-fetch); every catch below
+ *  returns on `!isCurrent()` first, so the abort never shows as an error. */
+async function fetchData(isCurrent: () => boolean, signal?: AbortSignal) {
   // a precomputed readout has no series — its content is fixed by the runs it reads
   // (a picker-keyed metric still asks with none picked: the reply names the run's populations, which
   // is what the picker greys the rest out against)
@@ -707,7 +709,7 @@ async function fetchData(isCurrent: () => boolean) {
       const body: Record<string, unknown> = {
         projectUid: props.projectUid, popType: popType.value, granularity: granularity.value, chartType: 'elbow' }
       applyImageSelector(body)
-      const r = await postJson<PlotDataResponse>('/api/plot_data', body)
+      const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
       if (!isCurrent()) return
       result.value = r
     } catch (e) {
@@ -726,7 +728,7 @@ async function fetchData(isCurrent: () => boolean) {
         ...edgeRequestFields(props.ui, param), ...groupAttrBody(),
       }
       applyImageSelector(body)
-      const r = await postJson<PlotDataResponse>('/api/plot_data', body)
+      const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
       if (!isCurrent()) return
       result.value = r
     } catch (e) {
@@ -764,7 +766,7 @@ async function fetchData(isCurrent: () => boolean) {
               ...(matrixNormalize.value === 'density' ? { tissueEdge: tissueEdge.value } : {}) }),
       }
       applyImageSelector(body)
-      const r = await postJson<PlotDataResponse>('/api/plot_data', body)
+      const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
       if (!isCurrent()) return                             // superseded by a newer request — discard
       result.value = r
     } catch (e) {
@@ -779,7 +781,7 @@ async function fetchData(isCurrent: () => boolean) {
   if (imageMetric.value) {
     try {
       const body = imageMetricBody(imageMetric.value.source)
-      const r = await postJson<PlotDataResponse>('/api/plot_data', body)
+      const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
       if (!isCurrent()) return
       result.value = r
     } catch (e) {
@@ -826,7 +828,7 @@ async function fetchData(isCurrent: () => boolean) {
         ...statsBody(),
       }
       applyImageSelector(body)
-      return await postJson<PlotDataResponse>('/api/plot_data', body)
+      return await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
     })
 
     const parts = await Promise.all(requests)

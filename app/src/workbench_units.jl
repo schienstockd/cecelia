@@ -18,6 +18,9 @@ const WORKBENCH_BOARD_VIEWS = ("gatingStrategy", "figure", "trackPaths", "trackD
                                "motifCards", "hmmStateCards", "popPositions")
 # The Workbench's own views: they show the set itself and take no fields.
 const WORKBENCH_SET_VIEWS = ("images", "runs")
+# The Workbench's own views that take a field or two (`_workbench_own_unit`): one image's population tree
+# (`image`, `popType`), and one kept analysis run's tables and figures (`name`, `run`).
+const WORKBENCH_OWN_VIEWS = ("populations", "analysis")
 
 const _WORKBENCH_UNITS_FILE = "workbenchUnits.json"
 const _WORKBENCH_UNITS_LOCK = ReentrantLock()   # one read-append-write at a time, across sets
@@ -45,11 +48,12 @@ end
 
 Validate and expand the agent's plots into Workbench units, in order. A plot is a summary plot spec
 id, one of `WORKBENCH_BOARD_VIEWS` (with the fields the board spec takes) or one of
-`WORKBENCH_SET_VIEWS`. Throws `BoardSpecError` naming the bad value, before anything is written.
-`pops` / `figures` / `image_uids` are injectable for tests, as in `expand_board`.
+`WORKBENCH_SET_VIEWS` / `WORKBENCH_OWN_VIEWS`. Throws `BoardSpecError` naming the bad value, before
+anything is written. `pops` / `figures` / `image_uids` are injectable for tests, as in `expand_board`;
+`kept` too (`[(name, run)]`, the finished kept analysis runs).
 """
 function expand_workbench_units(proj::CciaProject, plots; pops = nothing, figures = nothing,
-                                image_uids = nothing, resolved_pops = nothing)
+                                image_uids = nothing, resolved_pops = nothing, kept = nothing)
     plots isa AbstractVector || throw(BoardSpecError("`plots` must be a list"))
     isempty(plots) && throw(BoardSpecError("add at least one plot"))
     specs = plot_spec_index()
@@ -64,11 +68,13 @@ function expand_workbench_units(proj::CciaProject, plots; pops = nothing, figure
             isempty(extra) || throw(BoardSpecError(
                 "plots[$i]: \"$key\" shows the set itself and takes no fields (got $(join(sort(extra), ", ")))"))
             units[i] = Dict{String,Any}("kind" => "interactive", "ref" => key, "state" => Dict{String,Any}())
+        elseif key in WORKBENCH_OWN_VIEWS
+            units[i] = _workbench_own_unit(proj, key, p, i; image_uids, kept)
         elseif haskey(specs, key) || key in WORKBENCH_BOARD_VIEWS
             push!(board, p); push!(at, i)
         elseif haskey(BOARD_VIEWS, key) || haskey(BOARD_VIEWS_UNSUPPORTED, key)
             throw(BoardSpecError("plots[$i]: \"$key\" is not offered on the Workbench. Views it offers: " *
-                                 join((WORKBENCH_BOARD_VIEWS..., WORKBENCH_SET_VIEWS...), ", ") *
+                                 join((WORKBENCH_BOARD_VIEWS..., WORKBENCH_SET_VIEWS..., WORKBENCH_OWN_VIEWS...), ", ") *
                                  ", and any summary plot (get_plot_catalogue)"))
         else
             push!(board, p); push!(at, i)   # unknown id: the board expander names it and lists the specs
@@ -90,6 +96,43 @@ function expand_workbench_units(proj::CciaProject, plots; pops = nothing, figure
         end
     end
     Any[u for u in units]
+end
+
+# A `populations` or `analysis` unit: its fields checked against the project, as panel state.
+function _workbench_own_unit(proj::CciaProject, key::AbstractString, p::AbstractDict, i::Integer;
+                             image_uids = nothing, kept = nothing)
+    field(k) = get(p, Symbol(k), get(p, k, nothing))
+    allowed = key == "populations" ? ("image", "popType") : ("name", "run")
+    extra = setdiff(string.(keys(p)), ("plot", "specId", allowed...))
+    isempty(extra) || throw(BoardSpecError(
+        "plots[$i]: \"$key\" takes $(join(allowed, " and ")) (got $(join(sort(extra), ", ")))"))
+    state = Dict{String,Any}()
+    if key == "populations"
+        img = field("image")
+        if img !== nothing
+            uids = image_uids === nothing ? _project_image_uids(proj) : image_uids
+            (img isa AbstractString && img in uids) ||
+                throw(BoardSpecError("plots[$i]: image \"$img\" is not an image of this project (list_images)"))
+            state["imageUid"] = String(img)
+        end
+        pt = field("popType")
+        if pt !== nothing
+            pt in GATING_POP_TYPES || throw(BoardSpecError(
+                "plots[$i]: popType \"$pt\" — the Populations unit shows $(join(GATING_POP_TYPES, " or "))"))
+            state["popType"] = String(pt)
+        end
+    else
+        name, run = field("name"), field("run")
+        (name isa AbstractString && run isa AbstractString) ||
+            throw(BoardSpecError("plots[$i]: \"analysis\" needs the kept analysis's name and run"))
+        runs = kept === nothing ? [(String(r["name"]), String(r["run"])) for r in kept_analysis_runs(proj.root)
+                                   if r["finished"] === true] : kept
+        (name, run) in runs || throw(BoardSpecError(
+            "plots[$i]: no finished kept analysis \"$name\" run \"$run\". Kept: " *
+            (isempty(runs) ? "none" : join(("$n/$r" for (n, r) in runs), ", "))))
+        state["name"] = String(name); state["run"] = String(run)
+    end
+    Dict{String,Any}("kind" => "interactive", "ref" => key, "state" => state)
 end
 
 """

@@ -4,7 +4,8 @@ import { describe, it, expect } from 'vitest'
 // It used to be ONE app-wide store every page rebound to its own document — so returning to a page was
 // a full reload, and every consumer carried guards against the store "flipping under us". These keep
 // it from drifting back.
-const OWNERS = ['modules/gate/GatingPlots.vue', 'modules/cluster/ClusterPlots.vue', 'components/canvas/LayoutCanvas.vue']
+const OWNERS = ['modules/gate/GatingPlots.vue', 'modules/cluster/ClusterPlots.vue', 'components/canvas/LayoutCanvas.vue',
+                'components/plots/SetPopulationsView.vue']
 
 const RAW = import.meta.glob('/src/**/*.{vue,ts}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 // code only — a comment naming `provideGatingStore()` is not a call

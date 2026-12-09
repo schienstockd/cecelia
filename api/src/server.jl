@@ -712,6 +712,7 @@ const _STATIC_MIME = Dict(
     ".webp" => "image/webp", ".ico" => "image/x-icon", ".woff" => "font/woff",
     ".woff2" => "font/woff2", ".ttf" => "font/ttf", ".wasm" => "application/wasm",
     ".map"  => "application/json", ".txt" => "text/plain; charset=utf-8",
+    ".csv"  => "text/csv; charset=utf-8", ".tsv" => "text/tab-separated-values; charset=utf-8",
 )
 
 _static_content_type(p) = get(_STATIC_MIME, lowercase(splitext(p)[2]), "application/octet-stream")
@@ -758,6 +759,24 @@ function try_serve_board_asset(stream::HTTP.Stream, target::AbstractString)::Boo
     HTTP.setstatus(stream, 200)
     HTTP.setheader(stream, "Content-Type"                => "image/png")
     HTTP.setheader(stream, "Access-Control-Allow-Origin" => "*")
+    HTTP.startwrite(stream)
+    write_http_body!(stream, data)
+    true
+end
+
+# Serve one output file of a kept analysis run (a CSV table, a PNG / SVG figure) for the Workbench's
+# Kept analysis unit. GET /api/analyses/file?projectUid=…&name=…&run=…&file=… — only a file the run's
+# `_run.json` lists (`Cecelia.kept_analysis_file`). Returns true if it wrote a response.
+function try_serve_kept_analysis_file(stream::HTTP.Stream, target::AbstractString)::Bool
+    q = HTTP.queryparams(HTTP.URI(target))
+    uid = String(get(q, "projectUid", ""))
+    _valid_asset_id(uid) || return false
+    f = Cecelia.kept_analysis_file(joinpath(projects_dir(), uid), String(get(q, "name", "")),
+                                   String(get(q, "run", "")), String(get(q, "file", "")))
+    f === nothing && return false
+    data = read(f)
+    HTTP.setstatus(stream, 200)
+    HTTP.setheader(stream, "Content-Type" => _static_content_type(f))
     HTTP.startwrite(stream)
     write_http_body!(stream, data)
     true
@@ -1002,7 +1021,7 @@ function handle_stream(stream::HTTP.Stream)
     if req.method == "GET"
         spath = split(HTTP.URI(req.target).path, '?')[1]
         # the binary routes below skip `handle_http`, so its uid check runs here for them
-        if spath in ("/api/board-assets", "/api/movies/file", "/api/viewer/slab")
+        if spath in ("/api/board-assets", "/api/analyses/file", "/api/movies/file", "/api/viewer/slab")
             bad = _bad_request_uid(req, spath)
             if bad !== nothing
                 read(stream)
@@ -1012,7 +1031,7 @@ function handle_stream(stream::HTTP.Stream)
         end
         if spath == "/api/viewer/slab"
             try_serve_slab(stream, req.target) && return          # raw voxels + Content-Encoding (hops itself)
-        elseif spath in ("/api/board-assets", "/api/movies/file") || (!startswith(spath, "/api/") && spath != "/ws")
+        elseif spath in ("/api/board-assets", "/api/analyses/file", "/api/movies/file") || (!startswith(spath, "/api/") && spath != "/ws")
             # Written from the thread POOL, like the router's responses below and the slab's: this task
             # is on HTTP.jl's single `:interactive` thread, and a movie body is up to MOVIE_RANGE_MAX per
             # 206 or the whole file chunked for a 200 — streamed here, every other response on that
@@ -1023,6 +1042,7 @@ function handle_stream(stream::HTTP.Stream)
             # return (no such file) falls through to the router → 404.
             served = _fetch_unwrapped(Threads.@spawn begin
                 spath == "/api/board-assets" ? try_serve_board_asset(stream, req.target) :
+                spath == "/api/analyses/file" ? try_serve_kept_analysis_file(stream, req.target) :
                 spath == "/api/movies/file"  ? try_serve_movie(stream, req.target) :   # range-served mp4
                                                try_serve_static(stream, spath)
             end)
