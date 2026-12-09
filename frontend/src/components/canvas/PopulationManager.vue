@@ -876,7 +876,7 @@ function addMenuPopsToKiwi() {
           <i v-if="p.trackClassOf" class="pi pi-share-alt pm-filter-badge" v-tooltip.top="mostlyTip(p)" />
 
           <!-- a gate Claude proposed (observer add_gate) — the same ✦ that marks Claude's work elsewhere -->
-          <i v-if="claudeProposal(p.createdBy)" class="pi pi-sparkles pm-filter-badge"
+          <i v-if="claudeProposal(p.createdBy)" class="pi pi-sparkles pm-filter-badge pm-claude-badge"
              v-tooltip.top="claudeProposal(p.createdBy, p.updatedBy)"
              :aria-label="claudeProposal(p.createdBy, p.updatedBy)" />
 
@@ -1163,6 +1163,7 @@ function addMenuPopsToKiwi() {
 .pm-filter-badge { font-size: var(--cc-fs-2xs); color: var(--cc-accent); margin-left: 2px; opacity: 0.8; }
 button.pm-filter-badge { border: none; background: none; cursor: pointer; padding: 2px; }
 button.pm-filter-badge:hover { opacity: 1; }
+.pm-claude-badge { color: var(--cc-kiwi); }
 .pm-clusters { padding: 4px 8px 6px; border-bottom: 1px solid var(--cc-border); }
 /* fixed height: the armed name + ✕ appearing must not push the chips down */
 .pm-clusters-head { height: 1rem; line-height: 1rem; color: var(--cc-text-dim); margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

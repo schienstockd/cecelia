@@ -464,6 +464,9 @@ export function fitFacetHeaders(opts: Record<string, unknown>, labels: readonly 
                                 o: Pick<BuildOpts, 'plotWidth' | 'fontSize'>) {
   if (!opts.fx || !labels.length) return
   const fs = o.fontSize || 11
+  // The headers are an axis IN the top margin, but the margin was sized for the legend/title overlay
+  // only (12 px with neither) — so the header text was cut off at the top. Give it its own row below.
+  opts.marginTop = Number(opts.marginTop ?? THEME.marginTop) + yTitleRoomPx(fs)   // one line + its gap
   const inner = (o.plotWidth ?? 0) - Number(opts.marginLeft ?? THEME.marginLeft)
                                    - Number(opts.marginRight ?? THEME.marginRight)
   fitAxisLabels(opts, 'fx', labels, facetHeaderMaxPx(inner, labels.length, fs), fs)
@@ -611,7 +614,7 @@ export function buildPlotOptions(Plot: PlotModule, r: PlotDataResponse, o: Build
   // the proximity profile as lines along the distance axis — reads the proximity matrix response
   if (o.chartType === 'wave') return fitAxisTitles(buildProximityWave(Plot, r, o), o)
   // a measure along the signed distance to a region edge: bands, not series positions
-  if (o.chartType === 'edge') return fitAxisTitles(buildEdgeProfile(Plot, r, o), o)
+  if (o.chartType === 'edge') return buildEdgeProfile(Plot, r, o)   // fits its own titles + headers
   // time series (measure/count over an ordered column, e.g. t) → a geom_smooth line, not thousands
   // of bars/boxes.
   if (o.trend && r.groupBy) return fitAxisTitles(buildTrendLine(Plot, r, o), o)
@@ -1204,7 +1207,7 @@ function buildEdgeProfile(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): 
   }
   marks.push(Plot.ruleX([0], { stroke: 'currentColor', strokeWidth: 1.5 }),
              Plot.frame({ anchor: 'bottom', stroke: 'currentColor', strokeWidth: 1 }))
-  return {
+  const opts: Record<string, unknown> = {
     ...THEME, color, marginTop: legendTopPad(legend.domain.length, o), ...userRangeClip(o),
     style: { background: bg, color: fg, fontFamily: FONT, fontSize: `${o.fontSize || 11}px` },
     x: { label: o.labX || 'Distance to edge (µm) · inside < 0', grid: o.grid, domain: ext },
@@ -1212,6 +1215,10 @@ function buildEdgeProfile(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): 
     ...(panels ? { fx: { label: null } } : {}),
     marks, _legend: legend,
   }
+  // the y title's room first: the headers' band width reads the final left margin
+  fitAxisTitles(opts, o)
+  fitFacetHeaders(opts, panels ? [...new Set(r.series.map(keyOf))] : [], o)
+  return opts
 }
 
 // ── HMM state-count elbow (docs/todo/HMM_FIT_QUALITY_PLAN.md, P3) ───────────────

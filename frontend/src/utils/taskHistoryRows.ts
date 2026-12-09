@@ -101,6 +101,12 @@ export function computeNextSameFunStart(log: RunLogEntry[]): Map<number, Date> {
   return out
 }
 
+/** The scheduler ids of the store's LIVE rows — what a history row is deduped against (`hasId`). A
+ *  chain row carries its scheduler id on `backendTaskId`, not `id` (same rule as `taskReconcile.ts`). */
+export function liveSchedulerIds(tasks: readonly Pick<TaskEntry, 'id' | 'backendTaskId' | 'history'>[]): Set<string> {
+  return new Set(tasks.filter(t => !t.history).map(t => t.backendTaskId || t.id))
+}
+
 /**
  * Every image's run log → task rows, newest first.
  *

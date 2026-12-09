@@ -1198,7 +1198,7 @@ class NoGuiSurfaceTest(unittest.TestCase):
 
     GUI_ONLY = {"mark_tracks", "mark_cells", "select_on_plot", "point_at_ui", "mark_freeform", "list_open_plots",
                 "mark_plot", "open_analysis_board_plot", "seek_viewer", "mark_tile", "get_landscape",
-                "get_viewer_screenshot", "set_viewer_view", "get_plot_image", "set_plot_view",
+                "get_viewer_screenshot", "set_viewer_view", "get_plot_image", "set_plot_view", "arrange_plots",
                 "get_recent_captures", "get_capture", "get_capture_landscape_tiles", "register_push_target",
                 "poll_observations", "set_observer_active", "get_observer_stats"}
 
@@ -1267,6 +1267,20 @@ class PopulationsNarrowTest(unittest.TestCase):
         self.assertEqual(out["images"][1]["populations"], [])
         self.assertEqual({k for k in out["images"][0] if k != "populations"},
                          {"uid", "name", "included", "truncated"})
+
+    def test_an_identical_list_points_at_the_first_image(self):
+        same = [self._pop("/qc", "cells", "flow"), self._pop("/qc/T", "cells", "flow")]
+        self.REPLY = {"projectUid": "p", "images": [
+            {"uid": "i1", "name": "a", "included": True, "populations": same},
+            {"uid": "i2", "name": "b", "included": False, "populations": [dict(p) for p in same]},
+            {"uid": "i3", "name": "c", "included": True, "populations": same[:1]}]}
+        out = self._pops()
+        self.assertEqual(out["images"][0]["populations"], same)
+        self.assertEqual(out["images"][1], {"uid": "i2", "name": "b", "included": False, "populationsSameAs": "i1"})
+        self.assertEqual(out["images"][2]["populations"], same[:1])          # differs → kept whole
+        # after narrowing, lists that only differed in a dropped field become one
+        out = self._pops(fields=["popType"])
+        self.assertEqual(out["images"][1]["populationsSameAs"], "i1")
 
     def test_unknown_names_list_the_valid_ones(self):
         for kw, bad, valid in ((dict(value_names=["tisues"]), "tisues", "cells, tissues"),

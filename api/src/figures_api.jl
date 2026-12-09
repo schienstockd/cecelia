@@ -128,6 +128,7 @@ function make_figure!(project_uid::AbstractString, img::CciaImage, spec::Abstrac
                       tags = String[], lens = nothing,
                       on_log::Function = line -> nothing)
     tmp = mktempdir()
+    spec = figure_spec_with_viewer_contrast(img, spec)   # registered as drawn: reopen and redraw match it
     try
         r = render_figure(img, spec; out_dir = tmp, on_log = on_log,
                           look_overlays = figure_look_overlays(img, spec; on_log = on_log))
@@ -154,6 +155,36 @@ function make_figure!(project_uid::AbstractString, img::CciaImage, spec::Abstrac
     finally
         isdir(tmp) && rm(tmp; force = true, recursive = true)
     end
+end
+
+"""
+    figure_spec_with_viewer_contrast(img, spec) -> spec
+
+A spec that sets no contrast (`display.ranges` / `display.percentiles` / `perTile`) draws with the
+contrast the user left the viewer on for that image version (`resolved_display_specs`, the movies' and
+cards' reader), as raw `display.ranges` keyed by channel NAME — the key "open in viewer"
+(`figureViewState`) looks a layer's contrast up by; by index when names repeat. An image nobody has
+opened keeps the renderer's percentile default. `make_figure!` registers the returned spec, so the
+figure's entry records the contrast it was drawn with. `spec` itself is not modified.
+"""
+function figure_spec_with_viewer_contrast(img::CciaImage, spec::AbstractDict)
+    disp = get(spec, "display", nothing)
+    disp isa AbstractDict && (haskey(disp, "ranges") || haskey(disp, "percentiles") ||
+                              get(disp, "perTile", false) === true) && return spec
+    vn = _spec_value_name(spec)
+    zp = img_filepath(img, vn)
+    zp === nothing && return spec                       # figure_params names the missing version
+    names = something(channel_names(img; value_name = vn), String[])
+    nc = length(names)
+    nc == 0 && return spec
+    saved = resolved_display_specs(_props_path(img._dir, zp), nc)
+    saved === nothing && return spec
+    d = disp isa AbstractDict ? Dict{String,Any}(String(k) => v for (k, v) in disp) : Dict{String,Any}()
+    key(i) = allunique(names) ? names[i] : string(i - 1)
+    d["ranges"] = Dict{String,Any}(key(i) => [s.lo, s.hi] for (i, s) in enumerate(saved))
+    out = Dict{String,Any}(String(k) => v for (k, v) in spec)
+    out["display"] = d
+    out
 end
 
 """

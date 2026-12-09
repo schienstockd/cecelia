@@ -303,6 +303,7 @@ const _GET_ROUTES = Dict{String, Function}(
     # NB same path as the POST autosave, different method — the cheap reload behind a 409'd write and
     # the boards:changed broadcast (see api_projects_boards_get).
     "/api/projects/boards" => (req, body_bytes) -> (api_projects_boards_get(req)),
+    "/api/workbench/units" => (req, body_bytes) -> (api_workbench_units(req)),
     "/api/analysis/measures" => (req, body_bytes) -> (api_analysis_measures(req)),
     "/api/analysis/behaviour" => (req, body_bytes) -> (api_analysis_behaviour(req)),
     "/api/analysis/clusters" => (req, body_bytes) -> (api_analysis_clusters(req)),
@@ -505,6 +506,8 @@ const _POST_ROUTES = Dict{String, Function}(
     # create-only: adds ONE board, never edits one. NOT /api/projects/boards, which overwrites the
     # whole document (see api_boards_add).
     "/api/boards/add" => (req, body_bytes) -> (api_boards_add(body_bytes)),
+    # create-only: the agent adds plots to one set's Workbench (see api_workbench_add)
+    "/api/workbench/add" => (req, body_bytes) -> (api_workbench_add(body_bytes)),
     "/api/chains/rename" => (req, body_bytes) -> (api_chains_rename(body_bytes)),
     "/api/chains/delete" => (req, body_bytes) -> (api_chains_delete(body_bytes)),
     "/api/optical-flow/inspect" => (req, body_bytes) -> (api_optical_flow_inspect(body_bytes)),
@@ -606,6 +609,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/viewer/view"           => (req, body_bytes) -> (api_viewer_view(body_bytes)),
     "/api/viewer/plots/image"    => (req, body_bytes) -> (api_viewer_plot_image(body_bytes)),   # MCP get_plot_image
     "/api/viewer/plots/view"     => (req, body_bytes) -> (api_viewer_plot_view(body_bytes)),    # MCP set_plot_view
+    "/api/viewer/plots/arrange"  => (req, body_bytes) -> (api_viewer_plot_arrange(body_bytes)), # MCP arrange_plots
     "/api/viewer/reply"          => (req, body_bytes) -> (api_viewer_reply(body_bytes)),
     "/api/viewer/gpu-lend/ack"   => (req, body_bytes) -> (api_viewer_gpu_lend_ack(body_bytes)),   # a viewer gave up the GPU for a render
     "/api/viewer/landscape/compute" => (req, body_bytes) -> (api_viewer_landscape_compute(body_bytes)),
@@ -708,6 +712,7 @@ const _STATIC_MIME = Dict(
     ".webp" => "image/webp", ".ico" => "image/x-icon", ".woff" => "font/woff",
     ".woff2" => "font/woff2", ".ttf" => "font/ttf", ".wasm" => "application/wasm",
     ".map"  => "application/json", ".txt" => "text/plain; charset=utf-8",
+    ".csv"  => "text/csv; charset=utf-8", ".tsv" => "text/tab-separated-values; charset=utf-8",
 )
 
 _static_content_type(p) = get(_STATIC_MIME, lowercase(splitext(p)[2]), "application/octet-stream")
@@ -754,6 +759,24 @@ function try_serve_board_asset(stream::HTTP.Stream, target::AbstractString)::Boo
     HTTP.setstatus(stream, 200)
     HTTP.setheader(stream, "Content-Type"                => "image/png")
     HTTP.setheader(stream, "Access-Control-Allow-Origin" => "*")
+    HTTP.startwrite(stream)
+    write_http_body!(stream, data)
+    true
+end
+
+# Serve one output file of a kept analysis run (a CSV table, a PNG / SVG figure) for the Workbench's
+# Kept analysis unit. GET /api/analyses/file?projectUid=…&name=…&run=…&file=… — only a file the run's
+# `_run.json` lists (`Cecelia.kept_analysis_file`). Returns true if it wrote a response.
+function try_serve_kept_analysis_file(stream::HTTP.Stream, target::AbstractString)::Bool
+    q = HTTP.queryparams(HTTP.URI(target))
+    uid = String(get(q, "projectUid", ""))
+    _valid_asset_id(uid) || return false
+    f = Cecelia.kept_analysis_file(joinpath(projects_dir(), uid), String(get(q, "name", "")),
+                                   String(get(q, "run", "")), String(get(q, "file", "")))
+    f === nothing && return false
+    data = read(f)
+    HTTP.setstatus(stream, 200)
+    HTTP.setheader(stream, "Content-Type" => _static_content_type(f))
     HTTP.startwrite(stream)
     write_http_body!(stream, data)
     true
@@ -998,7 +1021,7 @@ function handle_stream(stream::HTTP.Stream)
     if req.method == "GET"
         spath = split(HTTP.URI(req.target).path, '?')[1]
         # the binary routes below skip `handle_http`, so its uid check runs here for them
-        if spath in ("/api/board-assets", "/api/movies/file", "/api/viewer/slab")
+        if spath in ("/api/board-assets", "/api/analyses/file", "/api/movies/file", "/api/viewer/slab")
             bad = _bad_request_uid(req, spath)
             if bad !== nothing
                 read(stream)
@@ -1008,7 +1031,7 @@ function handle_stream(stream::HTTP.Stream)
         end
         if spath == "/api/viewer/slab"
             try_serve_slab(stream, req.target) && return          # raw voxels + Content-Encoding (hops itself)
-        elseif spath in ("/api/board-assets", "/api/movies/file") || (!startswith(spath, "/api/") && spath != "/ws")
+        elseif spath in ("/api/board-assets", "/api/analyses/file", "/api/movies/file") || (!startswith(spath, "/api/") && spath != "/ws")
             # Written from the thread POOL, like the router's responses below and the slab's: this task
             # is on HTTP.jl's single `:interactive` thread, and a movie body is up to MOVIE_RANGE_MAX per
             # 206 or the whole file chunked for a 200 — streamed here, every other response on that
@@ -1019,6 +1042,7 @@ function handle_stream(stream::HTTP.Stream)
             # return (no such file) falls through to the router → 404.
             served = _fetch_unwrapped(Threads.@spawn begin
                 spath == "/api/board-assets" ? try_serve_board_asset(stream, req.target) :
+                spath == "/api/analyses/file" ? try_serve_kept_analysis_file(stream, req.target) :
                 spath == "/api/movies/file"  ? try_serve_movie(stream, req.target) :   # range-served mp4
                                                try_serve_static(stream, spath)
             end)
@@ -1159,6 +1183,7 @@ function start(; host=HOST, port=PORT)
     Cecelia.persist_port_slot!(Cecelia.port_slot())   # ours now (we hold the lock) — reuse it next launch
     _install_log_tee!()   # tee server logs to the WS console (only when actually serving)
     _start_runner!()      # launch or ADOPT the detached task runner (no-op unless CECELIA_RUNNER=1)
+    Cecelia.set_peer_live_tasks!(_runner_live_tasks)   # a "Queue after" wait here sees the runner's runs too
     # Guarded for the same reason as `_watch_supervisor!`: on a Ctrl-C or a closed window our streams
     # may already be gone, and a throwing log line here would take the teardown with it.
     atexit() do

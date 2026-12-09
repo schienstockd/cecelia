@@ -58,10 +58,54 @@ function run_kept_analysis(name::AbstractString, script::AbstractString, imgs::V
 end
 
 """
+    kept_analysis_file(proj_dir, name, run, file) -> Union{String,Nothing}
+
+The path of one output file of a finished kept run, or `nothing`: only a file its `_run.json` lists
+(`files`, relative to the run folder) is served, so a name, run or file that walks out of the folder
+(`..`, an absolute path) or names something the run did not write is never read.
+"""
+function kept_analysis_file(proj_dir::AbstractString, name::AbstractString, run::AbstractString,
+                            file::AbstractString)::Union{String,Nothing}
+    seg_ok(s) = !isempty(s) && s == basename(s) && s ∉ (".", "..")
+    (seg_ok(name) && seg_ok(run)) || return nothing
+    dir = joinpath(proj_dir, KEPT_ANALYSIS_DIR, name, run)
+    rec_path = joinpath(dir, KEPT_RUN_RECORD)
+    isfile(rec_path) || return nothing
+    rec = try JSON3.read(read(rec_path, String), Dict{String,Any}) catch; return nothing end
+    files = get(rec, "files", nothing)
+    (files isa AbstractVector && any(f -> f isa AbstractString && f == file, files)) || return nothing
+    f = normpath(joinpath(dir, file))
+    (path_inside(dir, f) && isfile(f)) ? f : nothing
+end
+
+"""
+    kept_run_code_hash(ccid_dir, name, run) -> Union{String,Nothing}
+
+The `sha256` of the code a kept run ran: the run log's `source` stamp (`task_source_stamp`) on the
+newest DONE `analysis.<name>` entry whose `run` param is `run`, in one of the run's images — a later
+attempt at the same run name is refused (never written over) and logged failed or still running, with
+whatever code was there then. `nothing` when the log has no such entry (rotated into the archive past
+`RUN_LOG_CAP`, or a run from before stamps).
+"""
+function kept_run_code_hash(ccid_dir::AbstractString, name::AbstractString, run::AbstractString)
+    fn = "$(KEPT_ANALYSIS_NS).$(name)"
+    for e in Iterators.reverse(read_run_log(ccid_dir))
+        (_rl_str(e, "fun") == fn && run_entry_status(e) == "done") || continue
+        p = _rl_get(e, "params", nothing)
+        (p isa AbstractDict && string(something(_rl_get(p, "run", nothing), "")) == run) || continue
+        src = _rl_get(e, "source", nothing)
+        h = src isa AbstractDict ? _rl_get(src, "sha256", nothing) : nothing
+        return h isa AbstractString ? String(h) : nothing
+    end
+    nothing
+end
+
+"""
     kept_analysis_runs(proj_dir) -> Vector{Dict}
 
 Every kept analysis run in a project, by name then run: `{name, run, outDir, finished}` plus, for a
-finished run, its `_run.json` (`images`, `files`, `at`). `finished = false` = no record: the backend
+finished run, its `_run.json` (`images`, `files`, `at`) and the `sha256` of the code it ran when its
+first image's run log stamps one (`kept_run_code_hash`). `finished = false` = no record: the backend
 stopped mid-run, so its tables are partial. Read by `GET /api/notebooks` (`keptAnalyses`), so a later
 session finds what an earlier one kept.
 """
@@ -76,6 +120,11 @@ function kept_analysis_runs(proj_dir::AbstractString)::Vector{Dict{String,Any}}
         rec = isfile(rec_path) ? try JSON3.read(read(rec_path, String), Dict{String,Any}) catch; nothing end : nothing
         row = Dict{String,Any}("name" => name, "run" => run, "outDir" => dir, "finished" => rec !== nothing)
         rec === nothing || for k in ("images", "files", "at"); haskey(rec, k) && (row[k] = rec[k]); end
+        imgs = get(row, "images", nothing)
+        if imgs isa AbstractVector && !isempty(imgs)
+            h = kept_run_code_hash(obj_meta_dir(proj_dir, String(first(imgs))), name, run)
+            h === nothing || (row["sha256"] = h)
+        end
         push!(out, row)
     end
     out

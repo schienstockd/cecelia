@@ -17,7 +17,7 @@ import { useProjectMetaStore } from '../stores/projectMeta'
 import { useProjectStore } from '../stores/project'
 import { useAnalysisTabsStore } from '../stores/analysisTabs'
 import { useAnalysisLayoutStore } from '../stores/analysisLayout'
-import { waitForPlotsIdle } from '../utils/plotReady'
+import { waitForPlotsIdle, FIGURE_EXPORT_TIMEOUT_MS } from '../utils/plotReady'
 import { parseBoardRenderQuery, findBoardTab, captureSignature, type RenderedSlot } from '../utils/boardRender'
 
 const MAX_ROUNDS = 6
@@ -61,7 +61,7 @@ const api: RenderApi = {
     let page: Capture | undefined
     let prev = ''
     for (let round = 0; round < MAX_ROUNDS; round++) {
-      await waitForPlotsIdle({ settleMs: 1500, timeoutMs: 180000 })
+      await waitForPlotsIdle({ settleMs: 1500, timeoutMs: FIGURE_EXPORT_TIMEOUT_MS })
       page = await canvasRef.value?.capturePage(false)
       if (!page) return { ok: false, error: 'the board did not mount', slots: [] }
       const sig = captureSignature(page.slots)

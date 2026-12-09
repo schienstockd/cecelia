@@ -114,7 +114,7 @@ export const RECIPES: RecipeDef[] = [
       },
       {
         guide: 'gate-populations',
-        why: 'Drop debris on volume × surface:volume; gate sparse populations first, the abundant last.',
+        why: 'Gate the populations the spatial steps compare; sparse populations first, the abundant last.',
         assist: { where: 'terminal', text: 'Proposes a gate you review (✦), and moves or removes only its own; Kiwi describes one' },
       },
       { guide: 'spatial-analysis', why: 'The neighbour graph first, then who touches whom.', assist: READOUT },
@@ -207,7 +207,7 @@ export const RECIPES: RecipeDef[] = [
       },
       {
         guide: 'gate-populations',
-        why: 'QC before tracking: gate out debris and doublets on size × intensity, then track the gate.',
+        why: 'You track what you gate: gate the cells you want to follow, e.g. leave out debris on size × intensity.',
         assist: { where: 'terminal', text: 'Proposes a gate you review (✦), and moves or removes only its own; Kiwi describes one' },
       },
       {
@@ -250,7 +250,7 @@ export const RECIPES: RecipeDef[] = [
         why: 'The cells and the structure as separate segmentations, each with its own model.',
         assist: SEGMENT_QC,
       },
-      { guide: 'gate-populations', why: 'Gate out debris before tracking, then track the gate.' },
+      { guide: 'gate-populations', why: 'You track what you gate: gate the cells you want to follow along the structure.' },
       { guide: 'track-cells', why: 'The composite, so tracks arrive measured.' },
       {
         page: '/spatial', label: 'Cell contacts (meshes)',
@@ -278,7 +278,7 @@ export const RECIPES: RecipeDef[] = [
       ACQ_CHECK,
       { guide: 'fix-metadata', why: 'Pixel size and frame interval set every speed.' },
       { guide: 'segment-an-image', why: 'Cellpose on the nuclear stain finds the cells.', assist: SEGMENT_QC },
-      { guide: 'gate-populations', why: 'Gate out debris and fragments before tracking, then track the gate.' },
+      { guide: 'gate-populations', why: 'You track what you gate: gate the cells you want to follow, e.g. leave out fragments.' },
       {
         guide: 'track-cells',
         why: 'The composite, so tracks arrive measured, e.g. straightness for directed motion.',

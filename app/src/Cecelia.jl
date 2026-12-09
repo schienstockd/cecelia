@@ -387,6 +387,8 @@ include("analysis_boards.jl")
 # the semantic board spec + its expander/validator (MCP board authoring, Phase 2). After
 # analysis_boards.jl for BoardsDoc; `_observer_each_population` (ai/) is resolved at call time.
 include("analysis_board_spec.jl")
+# the agent's create-only units on a set's Workbench, expanded by the board spec above
+include("workbench_units.jl")
 include("tasks/task.jl")
 # Form-time param advisories, single source of truth. After task.jl (uses no task types yet, but the
 # registration sites in tasks/**/ are all beneath the task registry) and before any task file that
@@ -561,7 +563,8 @@ export analysis_lineage, board_summaries, populations_summary, measure_summary, 
 export BoardsDoc, boards_doc_path, normalise_boards, read_boards_doc, write_boards_doc, boards_doc_payload
 export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, board_template_grid,
        BOARD_VIEWS, BOARD_VIEWS_UNSUPPORTED, board_spec_cluster_suffixes,
-       board_slot_areas, board_display_name
+       board_slot_areas, board_display_name,
+       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path
 export chains_summary, session_briefing
 export NOTEBOOK_API, repl_api_reference, repl_api_section, write_repl_doc
 export spatial_summary, contact_matrix
