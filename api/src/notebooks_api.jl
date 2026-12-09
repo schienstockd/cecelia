@@ -460,7 +460,7 @@ end
 _next_snapshot_version(uid, file) = (vs = _snapshot_versions(uid, file); isempty(vs) ? 1 : maximum(vs) + 1)
 
 # GET /api/notebooks?projectUid=…  → { notebooks: [{ name, file, scope, description, version }],
-#   keptAnalyses: [{ name, run, outDir, finished, images?, files?, at? }] }
+#   keptAnalyses: [{ name, run, outDir, finished, images?, files?, at?, sha256? }] }
 # scope: "project" (this project's notebooks/, registry-tracked) or "example" (shipped, read-only).
 function api_notebooks_list(req::HTTP.Request)
     query = HTTP.queryparams(HTTP.URI(req.target))
