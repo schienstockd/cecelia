@@ -12,6 +12,7 @@
   "resource_pool": "io",
   "qcPlot": "segmentation_qc",
   "requires": { "scale": ["xy"] },
+  "rewritesInPlace": "valueName",
   "params": [
     {
       "key": "valueName",

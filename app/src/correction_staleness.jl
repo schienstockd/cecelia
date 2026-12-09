@@ -325,20 +325,34 @@ function stale_outputs_for(img::CciaImage)
     # measure run) rebuilds the centroids tracking linked on — a plain re-measure also drops the track
     # columns, a correction carries them over un-relinked — so it stales earlier tracks; a re-track (its `replaces`
     # only ever names track runs) adds track columns and leaves a re-measure's output as it was.
-    # Deliberate asymmetries: (1) `upstream` never names a rebuilding write-into as the MAKER, though
-    # `replaced_after` counts it as a replacement — a re-measure stale on its intensity image stays flagged
-    # itself, but whole-segmentation tracking links on label-geometry centroids that don't depend on it, so a
-    # later track run reads clean. Known gap: tracking restricted to a population gated on those intensities
-    # is not followed either (populations are not `inputs`). (2) A bare `segment.correct` (labels only, no
-    # measures) does not rebuild: it stales no track run — the h5ad and the centroids tracks linked on are
-    # unchanged — and the next re-measure stales the tracks. Known gap: a reader of the label PIXELS
-    # (branching) is not flagged either, as the correction records no `replaces`.
+    # Deliberate asymmetries: (1) for a write-into, `upstream` names a rebuilding write-into as the MAKER
+    # only when the run reads the label set's TABLE through a gated population on it (`reads_table`:
+    # tracking limited to `popsToTrack`) — whole-segmentation tracking links on label-geometry centroids
+    # that don't depend on a re-measure's intensity image, so it reads clean after a stale re-measure, while
+    # gated tracking picked its cells with gates on those intensities and is flagged through it. A PLAIN
+    # reader of the label set reads every column on it: its makers are the newest writer and each write-into
+    # before it back to the newest that rebuilt the table, so a track run in between hides no stale
+    # re-measure. (2) A bare `segment.correct` (labels only, no measures) rewrites the pixels in place
+    # (`rewritesInPlace`: it records a `replaces` of the label set, dropped when no pixel changed): a reader
+    # of the pixels (branching) is flagged, but no write-into of that label set is — the h5ad and the
+    # centroids tracks linked on are unchanged — and the next re-measure stales the tracks.
     # docs/SCHEDULER.md → *What is stale downstream*.
     steps = Dict{String,Set{String}}()
     st(i) = (fn = _rl_str(entries[i], "fun"); get!(() -> _run_step_funs(fn), steps, fn))
     into_self(i, ref) = haskey(ident, i) && ident[i][3] && (ident[i][1], ident[i][2]) == ref
     writes_into(j)    = haskey(ident, j) && ident[j][3]
     same_into(i, j)   = writes_into(j) && !isdisjoint(st(i), st(j))
+    # a replacer that rewrote the label set in place (`rewritesInPlace`, a bare `segment.correct`): the
+    # pixels changed, the table and its centroids did not
+    in_place(j)       = !haskey(ident, j) && !isempty(task_rewrites_in_place_key(_rl_str(entries[j], "fun")))
+    # does run `i` read the table of label set `ref` through a gated population on it (`popsToTrack`)?
+    function reads_table(i, ref)
+        ref[2] == "labels" || return false
+        r = run_log_row(entries[i]); l = lv(r.fn)
+        l === nothing && return false
+        refs = try gated_pop_refs(r.params, l; all_pickers = true) catch; Tuple{String,String}[] end
+        any(p -> first(p) == ref[1], refs)
+    end
     by_task = Dict{String,Int}(_rl_str(entries[j], "taskId") => j for j in done if !isempty(_rl_str(entries[j], "taskId")))
     # does write-into `j` rebuild what a plain writer made? Follow its `replaces` chain back by taskId; a
     # chain that ends at nothing, or at a run not in the log, is not known to rebuild and is skipped.
@@ -361,6 +375,7 @@ function stale_outputs_for(img::CciaImage)
         for j in done
             j > i || continue
             (skip_into && writes_into(j) && (same_into(i, j) || !rebuilds(j))) && continue
+            (skip_into && in_place(j)) && continue
             rep = _rl_get(entries[j], "replaces", nothing)
             rep isa AbstractDict && _stale_ref(rep) == ref || continue
             rv = _stale_ver(rep)
@@ -369,22 +384,43 @@ function stale_outputs_for(img::CciaImage)
         nothing
     end
     # The maker of the version run `i` read: the newest done run before `i` that wrote (name, ns), as a
-    # write or a write-into. It is taken at its word when the read names no version, when it overwrote
-    # exactly the version read (`replaces`), or when it is the only writer of a read that follows the
-    # latest. Otherwise (several writers, or a pinned read) the record cannot say which run made the
-    # version read — a run minting a version records no `replaces`, and one before the log is not in it —
-    # so all candidates are asked: all clean is clean, and any stale one makes the answer `:unknown`.
+    # write or a write-into. It is taken at its word when the read names no version, when the newest
+    # PLAIN writer overwrote exactly the version read (`replaces`), or when it is the only plain writer of
+    # a read that follows the latest (a write-into mints no version, so it never makes the choice
+    # ambiguous). Otherwise (several plain writers, or a pinned read) the record cannot say which run made
+    # the version read — a run minting a version records no `replaces`, and one before the log is not in
+    # it — so all candidates are asked: all clean is clean, and any stale one makes the answer `:unknown`.
+    #
+    # A write-into's maker is the label set's plain writer, never an earlier write-into — unless it reads
+    # the table through a gated population (`reads_table`), when a rebuilding write-into of another kind
+    # counts too. A plain reader's makers are the newest writer AND each write-into before it back to the
+    # newest that rebuilt the table (a track run adds columns, the re-measure under it made the rest);
+    # the oldest stale one is reported.
     function upstream(i, inp)
         ref, ver = _stale_ref(inp), _stale_ver(inp)
         skip_into = into_self(i, ref)
+        table = skip_into && reads_table(i, ref)
         ks = Int[j for j in done if j < i && haskey(ident, j) && (ident[j][1], ident[j][2]) == ref &&
-                                    !(skip_into && writes_into(j))]
+                                    !(skip_into && writes_into(j) && (!table || same_into(i, j) || !rebuilds(j)))]
         isempty(ks) && return (nothing, 0)
         k   = last(ks)
-        rep = _rl_get(entries[k], "replaces", nothing)
+        # which run made the VERSION read is a question for the plain writers: a write-into changes the
+        # label set in place and mints none (its `replaces` carries no version)
+        ps  = filter(j -> !writes_into(j), ks)
+        vs  = isempty(ps) ? ks : ps
+        rep = _rl_get(entries[last(vs)], "replaces", nothing)
         pinned = _rl_get(inp, "pinned", false) === true
-        (isempty(ver) || (rep isa AbstractDict && _stale_ver(rep) == ver) || (length(ks) == 1 && !pinned)) &&
-            return (chain(k), k)
+        if isempty(ver) || (rep isa AbstractDict && _stale_ver(rep) == ver) || (length(vs) == 1 && !pinned)
+            m = length(ks)
+            skip_into || while m > 1 && writes_into(ks[m]) && !rebuilds(ks[m]); m -= 1; end
+            unk = false
+            for j in ks[m:end]
+                c = chain(j)
+                c isa AbstractVector && return (c, j)
+                c === :unknown && (unk = true)
+            end
+            return (unk ? :unknown : nothing, k)
+        end
         rs = Any[chain(j) for j in ks]
         all(isnothing, rs) ? (nothing, k) : (:unknown, k)
     end

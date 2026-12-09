@@ -573,16 +573,21 @@ end
     @test Cecelia.task_params_name("cleanupImages.driftCorrect", Dict{String,Any}("valueName" => "default")) == ""
     @test Cecelia.task_params_name("no.such.task", Dict{String,Any}("valueName" => "B")) == ""
 
-    # every `writesInto` names a real param of its spec
+    # every `writesInto` / `rewritesInPlace` names a real param of its spec
     for (fun, task) in Cecelia._fun_name_map()
         spec = Cecelia._task_spec(task)
-        (isnothing(spec) || !haskey(spec, "writesInto")) && continue
+        isnothing(spec) && continue
         keys_ = String[]
         each_spec_param(get(spec, "params", [])) do p, _gk
             push!(keys_, String(something(spec_get(p, "key", ""), "")))
         end
-        @test String(spec["writesInto"]) in keys_
+        for k in ("writesInto", "rewritesInPlace")
+            haskey(spec, k) && @test String(spec[k]) in keys_
+        end
     end
+    @test Cecelia.task_rewrites_in_place_key("segment.correct") == "valueName"
+    @test Cecelia.task_rewrites_in_place_key("segment.correct_measures") == ""   # composites don't fold
+    @test Cecelia.task_rewrites_in_place_key("tracking.bayesian_tracking") == ""
 end
 
 # The bug this fixes: B and T tracked on one image, T last. The run log answers B's tracking params
