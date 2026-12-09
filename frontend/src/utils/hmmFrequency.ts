@@ -41,11 +41,13 @@ export function hmmFrequencyBody(a: HmmFrequencyArgs): Record<string, unknown> {
   return body
 }
 
-/** Fetch and label the series; `null` when superseded (a newer request exists) — apply nothing. */
-export async function fetchHmmFrequency(a: HmmFrequencyArgs, isCurrent: () => boolean): Promise<HmmFrequencyResult | null> {
+/** Fetch and label the series; `null` when superseded (a newer request exists) — apply nothing.
+ *  `signal` (the scheduler's) stops the request itself; its abort rejects past `tryApi`. */
+export async function fetchHmmFrequency(a: HmmFrequencyArgs, isCurrent: () => boolean,
+                                        signal?: AbortSignal): Promise<HmmFrequencyResult | null> {
   const pops = [...a.shownPops]
   const popMode = pops.length > 0
-  const res = await tryApi(postJson<Partial<PlotDataResponse>>('/api/plot_data', hmmFrequencyBody(a)))
+  const res = await tryApi(postJson<Partial<PlotDataResponse>>('/api/plot_data', hmmFrequencyBody(a), { signal }))
   if (!isCurrent()) return null
   if (!res.ok) return { ok: false, error: res.error }
   const r = res.data ?? {}

@@ -313,8 +313,8 @@ const activeGranularity = computed<'cell' | 'track'>(() => {
 const segPops = ref<SegmentationPops[]>([])
 // latest-wins: an image / segmentation / family switch whose earlier reply lands last must not list
 // the previous selection's populations
-const segPopsLoader = latestRun<PopsQuery>(async (q, isCurrent) => {
-  const groups = await fetchSegmentationPops(q)
+const segPopsLoader = latestRun<PopsQuery>(async (q, isCurrent, signal) => {
+  const groups = await fetchSegmentationPops(q, signal)
   if (isCurrent()) segPops.value = groups
 })
 onBeforeUnmount(() => segPopsLoader.cancel())

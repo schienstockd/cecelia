@@ -9,7 +9,7 @@ import ModuleLayout from './ModuleLayout.vue'
 import { useProjectStore } from '../stores/project'
 import { useTaskDefsStore, type TaskDefSummary } from '../stores/taskDefs'
 import { frames, mountInto } from '../test/browser/mount'
-import { APPLY_WAIT } from '../utils/attrFilter'
+import { APPLY_WAIT, SELECT_SHOWN_WAIT } from '../utils/attrFilter'
 
 const LABELS = ['Add images', 'Import from…', 'Copy', 'Move', 'Delete']
 const rowsOf = (els: Element[]) => new Set(els.map(e => Math.round(e.getBoundingClientRect().top))).size
@@ -120,5 +120,52 @@ describe('ModuleLayout filter pane', () => {
     chip(host, 'control').click()          // a second value of the same key widens (ANY within a key)
     await settle()
     expect(names(host)).toHaveLength(3)
+  })
+})
+
+// "Select shown" re-picks the selection only once the filters have stopped changing: every selection
+// change refetches each plot on the page over all selected images, so a filter built in steps (two
+// chips, ~0.5 s apart) must not fetch for each half-built step.
+describe('ModuleLayout select shown', () => {
+  const IMGS = [
+    { uid: 'aaa111', name: 'LN_ctrl_1', attr: { Treatment: 'control' } },
+    { uid: 'bbb222', name: 'LN_mertk_1', attr: { Treatment: 'MERTK' } },
+    { uid: 'ccc333', name: 'spleen_ctrl', attr: { Treatment: 'control' } },
+  ]
+  function mountShown(onSel: (uids: string[]) => void) {
+    localStorage.setItem('cc-filters-open:selShownTest', '1')
+    localStorage.setItem('cc-select-shown:selShownTest', '1')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] })
+    return mountInto({
+      setup() {
+        const project = useProjectStore()
+        project.sets = [{ uid: 'set1', name: 'S', images: IMGS.map(i => ({ ...i, status: 'done' as const })) }]
+        project.activeSetUid = 'set1'
+        useTaskDefsStore().byFn = new Map([['importImages.omezarr', { label: 'Convert' } as TaskDefSummary]])
+        return () => h('div', { style: 'width:900px;height:600px;display:flex' }, [
+          h(ModuleLayout, { module: 'selShownTest', onSelectionChange: onSel })])
+      },
+    }, app => app.use(router))
+  }
+  const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+  const checked = (host: HTMLElement) =>
+    [...host.querySelectorAll<HTMLElement>('tr[data-sel-id]')].filter(r => r.querySelector('input:checked')).map(r => r.dataset.selId)
+  const chip = (host: HTMLElement, v: string) =>
+    [...host.querySelectorAll<HTMLElement>('.cc-filter-chips button')].find(b => b.textContent?.trim() === v)!
+
+  it('waits for the filters to settle before selecting what they show', async () => {
+    const emitted: string[][] = []
+    const host = mountShown(u => emitted.push([...u]))
+    await frames()
+    chip(host, 'MERTK').click()
+    await sleep(APPLY_WAIT + 50); await frames()
+    expect(host.querySelectorAll('tbody tr[data-sel-id]')).toHaveLength(1)   // the table follows at once …
+    expect(emitted.filter(u => u.length)).toEqual([])                        // … the selection not yet
+    chip(host, 'control').click()                                            // second step, still inside the wait
+    await sleep(APPLY_WAIT + 50); await frames()
+    expect(emitted.filter(u => u.length)).toEqual([])
+    await sleep(SELECT_SHOWN_WAIT); await frames()
+    expect(checked(host)).toEqual(['aaa111', 'bbb222', 'ccc333'])
+    expect(emitted.filter(u => u.length)).toHaveLength(1)                    // one selection, for the settled filter
   })
 })
