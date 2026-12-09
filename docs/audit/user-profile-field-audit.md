@@ -124,7 +124,7 @@ so today every classification below is a *change* from the status quo.
 `viewerAutoUpdate`, `preferDevChannel`, `importPyramidAdvisor`, `animationSyncViewer`,
 `viewerAutoSaveLayerProps`, `viewerScaleBar`, `viewerTimestamp`, `viewerGrid`,
 `viewerLandscape`, `viewerLandscapeLabels`, `viewerMaskColour`, `viewerDistinctColours`, `viewProfile`, `colourScheme`, `csvIncludeAttrs`,
-`plotPickerPreviews`, `gestureLines`.
+`plotPickerPreviews`, `gestureLines`, `bulkToggleClearsFirst`.
 
 ### Personal overlay sizes → **per-profile** (~6)
 

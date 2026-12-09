@@ -10,6 +10,7 @@
   the cards by name (a multiplex panel has 40+); it only hides cards, never changes what is shown.
 -->
 <script setup lang="ts">
+import { bulkTurnsOn } from '../../utils/tableSelection'
 import { computed, ref } from 'vue'
 import CollapsibleSection from '../CollapsibleSection.vue'
 import CcToggle from '../CcToggle.vue'
@@ -35,6 +36,7 @@ const props = defineProps<{
   nC: number
   clipped: boolean
   allVisible: boolean
+  turnsOn: boolean      // what the every-eye does next (`bulkTurnsOn`, utils/tableSelection)
   distinct: boolean
   solo: boolean
   /** cards compact by default, and the ones flipped from that default */
@@ -51,6 +53,8 @@ const props = defineProps<{
 }>()
 /** every shown channel is in the lens — the master aperture button's state */
 const allLens = computed(() => props.channels.length > 0 && props.channels.every(ch => ch.lens))
+const lensTurnsOn = computed(() => bulkTurnsOn(props.channels.filter(ch => ch.lens).length, props.channels.length,
+                                               settings.bulkToggleClearsFirst))
 const emit = defineEmits<{
   setAll: [visible: boolean]
   'update:distinct': [on: boolean]
@@ -104,8 +108,8 @@ const channelHex = (ch: { lut: number[][] }): string => channelHexFrom(ch.lut ??
          switching on (the lens) adds an item there instead of shifting the row. -->
     <div class="cc-row cc-row-tight vw-ch-master">
       <button :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': allVisible }]"
-              @click="emit('setAll', !allVisible)" :aria-pressed="allVisible"
-              v-tooltip.right="allVisible ? 'Hide every channel' : 'Show every channel'"
+              @click="emit('setAll', turnsOn)" :aria-pressed="allVisible"
+              v-tooltip.right="turnsOn ? 'Show every channel' : 'Hide every channel'"
               aria-label="Toggle every channel">
         <i :class="['pi', allVisible ? 'pi-eye' : 'pi-eye-slash']" />
       </button>
@@ -136,7 +140,7 @@ const channelHex = (ch: { lut: number[][] }): string => channelHexFrom(ch.lut ??
       <TeleportPopover v-model="menuOpen" :anchor="menuTrigger" placement="bottom-end" flush>
         <div class="cc-actions-menu" role="menu">
           <button v-if="lensOn" class="cc-actions-item" role="menuitemcheckbox" :aria-checked="allLens"
-                  @click="emit('lensAll', !allLens)">
+                  @click="emit('lensAll', lensTurnsOn)">
             <i class="pi pi-lens" /> Every channel in the lens
             <i v-if="allLens" class="pi pi-check cc-actions-check" />
           </button>

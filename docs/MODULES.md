@@ -708,7 +708,9 @@ task_applies*.
 
 Full reference (see CLAUDE.md for the concise table):
 
-**`int` / `float`** — slider widget when `min`+`max` are set:
+**`int` / `float`** — slider plus a number field when `min`+`max` are set. A typed value is clamped
+into `[min, max]` (the server's bound), so off-step values like 0.32 on a 0.05 step are reachable; a
+`unit` param is the exception (below):
 ```json
 { "key": "radius", "label": "Radius", "type": "int", "min": 0, "max": 40, "step": 1, "default": 10 }
 ```
@@ -1223,8 +1225,8 @@ intravital 2P) — not bounds:
   span), or one the user picks in the *µm ×…* select by the Parameters heading (kept per project in
   `profileStorage`). SIM at 0.041 µm/px → ×0.1: `windowSize` 5–500 becomes 0.5–50 µm in 0.1 steps.
   The chain editor uses auto.
-- **Typed value** — the param gets a number field beside the slider; any non-negative value is kept,
-  the slider just sits at its end.
+- **Typed value** — the number field beside the slider keeps any non-negative value, past the span
+  too; the slider just sits at its end.
 - **Server** — `_validate_range` / `_clamp_to_range` (`tasks/task/validate.jl`) check only the sign:
   ≥ 0, or > 0 when the spec's floor is above 0. The frontend `clampToSpec` mirrors it.
 - **Default** — scaled with the slider (`scaledDefault` in umRange.ts; Julia twin `_scaled_default`,

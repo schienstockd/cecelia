@@ -219,7 +219,7 @@ function open() {
              v-tooltip.top="'Name for the new chain'" />
       <button class="cc-btn cc-btn-primary" :disabled="!suggestion || !chainName.trim() || nameTaken"
               v-tooltip.top="'Create the chain and open it on the whiteboard'" @click="open">
-        <i class="pi pi-cog" /> Open in whiteboard
+        <i class="pi pi-workflow" /> Open in whiteboard
       </button>
     </template>
   </BaseModal>

@@ -54,15 +54,17 @@ export function sniffDelimiter(text: string): Delimiter {
 /**
  * Records of a delimited text (RFC 4180): `"` quotes a field, `""` inside one is a quote, a quoted
  * field may hold the delimiter and line breaks. A leading BOM is dropped; `\r\n`, `\n` and `\r` all end
- * a record. Records whose every field is empty (a trailing newline, a blank spreadsheet row) are left out.
+ * a record. Records whose every field is empty (a trailing newline, a blank spreadsheet row) are left out,
+ * unless `keepEmpty`: then every line break ends a record, so an empty one is a row of missing values in a
+ * written table (a NaN in a one-column CSV), at the end too; only an unterminated empty tail is no record.
  */
-export function parseDelimited(text: string, delimiter: Delimiter): string[][] {
+export function parseDelimited(text: string, delimiter: Delimiter, keepEmpty = false): string[][] {
   const s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
   const out: string[][] = []
   let row: string[] = []
   let field = ''
   let q = false
-  const endRow = () => { row.push(field); field = ''; if (row.some(f => f !== '')) out.push(row); row = [] }
+  const endRow = () => { row.push(field); field = ''; if (keepEmpty || row.some(f => f !== '')) out.push(row); row = [] }
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
     if (q) {
@@ -72,7 +74,13 @@ export function parseDelimited(text: string, delimiter: Delimiter): string[][] {
     } else if (c === '"' && field === '') q = true
     else if (c === delimiter) { row.push(field); field = '' }
     else if (c === '\n') endRow()
-    else if (c === '\r') { if (s[i + 1] === '\n') i++; endRow() }
+    else if (c === '\r') {
+      // `\r\r\n` (Python's csv.writer through a text-mode file on Windows) is one line end, not two
+      let j = i + 1
+      if (keepEmpty) while (s[j] === '\r') j++
+      if (s[j] === '\n') i = j
+      endRow()
+    }
     else field += c
   }
   if (field !== '' || row.length) endRow()
@@ -87,10 +95,11 @@ export interface ParsedTable {
   rows: string[][]
 }
 
-/** A pasted or loaded text as a header + records; `null` when there is no header row. */
-export function parseTable(text: string, delimiter: Delimiter | 'auto' = 'auto'): ParsedTable | null {
+/** A pasted or loaded text as a header + records; `null` when there is no header row. `keepEmpty` as
+ *  for `parseDelimited`. */
+export function parseTable(text: string, delimiter: Delimiter | 'auto' = 'auto', keepEmpty = false): ParsedTable | null {
   const d = delimiter === 'auto' ? sniffDelimiter(text) : delimiter
-  const recs = parseDelimited(text, d)
+  const recs = parseDelimited(text, d, keepEmpty)
   if (!recs.length) return null
   const width = Math.max(...recs.map(r => r.length))
   const pad = (r: string[]) => r.length < width ? [...r, ...Array(width - r.length).fill('')] : r

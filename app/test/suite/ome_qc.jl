@@ -2353,6 +2353,22 @@ end
             catch err; err end
         @test e isa BoardSpecError && occursin("plots[2]", e.msg) && !occursin("plots[1]", e.msg)
 
+        # the Workbench's own views with fields: one image's population tree, one kept analysis run
+        own = expand_workbench_units(proj, [
+            Dict("plot" => "populations"),
+            Dict("plot" => "populations", "image" => "imgA", "popType" => "track"),
+            Dict("plot" => "analysis", "name" => "speeds", "run" => "r1")];
+            pops = pops, image_uids = ["imgA"], kept = [("speeds", "r1")])
+        @test own[1] == Dict("kind" => "interactive", "ref" => "populations", "state" => Dict{String,Any}())
+        @test own[2]["state"] == Dict("imageUid" => "imgA", "popType" => "track")
+        @test own[3]["state"] == Dict("name" => "speeds", "run" => "r1")
+        bad(p) = expand_workbench_units(proj, [p]; pops = pops, image_uids = ["imgA"], kept = [("speeds", "r1")])
+        @test_throws BoardSpecError bad(Dict("plot" => "populations", "image" => "nope"))
+        @test_throws BoardSpecError bad(Dict("plot" => "populations", "popType" => "clust"))
+        @test_throws BoardSpecError bad(Dict("plot" => "populations", "pops" => ["T/qc/OTI"]))
+        @test_throws BoardSpecError bad(Dict("plot" => "analysis", "name" => "speeds"))
+        @test_throws BoardSpecError bad(Dict("plot" => "analysis", "name" => "speeds", "run" => "r2"))
+
         # append-only, stamped, ids unique; an earlier unit is never rewritten
         set = CciaSet(; uid = "wbset", dir = mktempdir())
         @test read_workbench_units(set) == Any[]

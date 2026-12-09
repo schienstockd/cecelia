@@ -83,7 +83,7 @@ const nStates = computed(() => {
 // Fetches go through the shared scheduler (utils/debouncedLatest), like ClusterHeatmapPanel: the
 // instance is reused across a run switch, so an older run's slower response must not land over the
 // newer run's rows — utils/hmmFrequency drops a superseded reply.
-const loadRun = debouncedLatest<void>((_arg, isCurrent) => fetchRows(isCurrent), {
+const loadRun = debouncedLatest<void>((_arg, isCurrent, signal) => fetchRows(isCurrent, signal), {
   wait: 80,
   onState: s => { loading.value = s !== 'idle' },
   onError: e => {
@@ -95,7 +95,7 @@ const loadRun = debouncedLatest<void>((_arg, isCurrent) => fetchRows(isCurrent),
 const load = () => loadRun.schedule()
 onBeforeUnmount(() => loadRun.cancel())
 
-async function fetchRows(isCurrent: () => boolean) {
+async function fetchRows(isCurrent: () => boolean, signal?: AbortSignal) {
   err.value = ''
   rows.value = []
   if (!props.projectUid || !props.imageUids.length) { render(); return }
@@ -103,7 +103,7 @@ async function fetchRows(isCurrent: () => boolean) {
   const r = await fetchHmmFrequency({
     projectUid: props.projectUid, setUid: props.setUid, imageUids: props.imageUids,
     suffix: props.suffix, measure: measure.value, shownPops: props.shownPops,
-  }, isCurrent)
+  }, isCurrent, signal)
   if (!r) return                                            // superseded — a newer request applies
   if (!r.ok) { err.value = r.error; render(); return }
   const out: { group: string; from: string; to: string; freq: number }[] = []
@@ -133,8 +133,8 @@ async function render() {
   const colorScale = { scheme: 'YlOrRd', label: 'freq', domain: [0, hi] }
   // The continuous colour ramp is placed as a VERTICAL bar in the right margin (not a top overlay) so
   // it never overlaps the faceted grid / facet-label row. Reserve `marginRight` for it; the top margin
-  // only needs room for facet labels (+ title).
-  const topPad = Math.max(o.title ? 24 : 0, 20)
+  // only needs room for the title (+ the facet-label row, which fitFacetHeaders reserves).
+  const topPad = o.title ? 24 : 4   // fitFacetHeaders adds the header row below this
   const opts: Record<string, unknown> = {
     width: w, height: h, marginLeft: 40, marginBottom: 40, marginTop: topPad, marginRight: o.legend ? 52 : 12, grid: o.grid,
     style: { background: bg, color: fg, fontSize: `${o.fontSize || 11}px` },

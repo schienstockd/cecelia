@@ -32,6 +32,8 @@ import TissueExtent from './TissueExtent.vue'
 import CcCycleButton from './CcCycleButton.vue'
 import { isTimeSeries } from '../utils/imageState'
 import { profileStorage } from '../utils/profileStorage'
+import { useSettingsStore } from '../stores/settings'
+import { bulkTurnsOn } from '../utils/tableSelection'
 import { allShown, loadThumb, parseShown, PREVIEW_PX, previewCaption, previewHtml, serializeShown, thumbsStorageKey, toggleAllShown, toggleShown } from '../utils/imageThumbs'
 import ThumbSlot from './ThumbSlot.vue'
 import type { TooltipBinding } from '../utils/tooltipOptions'
@@ -58,6 +60,7 @@ const emit = defineEmits<{
 const project     = useProjectStore()
 const kiwi        = useKiwiStore()
 const observer = useObserverStore()   // "Add to Kiwi" hides while AI is off (utils/aiSwitch.ts)
+const settings = useSettingsStore()
 const projectMeta = useProjectMetaStore()
 const log         = useLogStore()
 const route       = useRoute()
@@ -627,7 +630,9 @@ function saveThumbsShown(next: Set<string>) {
 const thumbableUids = computed(() => images.value.filter(isImported).map(i => i.uid))
 const allThumbsShown = computed(() => allShown(thumbsShown.value, thumbableUids.value))
 const toggleThumb = (img: CciaImage) => saveThumbsShown(toggleShown(thumbsShown.value, img.uid))
-const toggleAllThumbs = () => saveThumbsShown(toggleAllShown(thumbsShown.value, thumbableUids.value))
+const thumbsTurnOn = computed(() => bulkTurnsOn(thumbableUids.value.filter(u => thumbsShown.value.has(u)).length,
+                                               thumbableUids.value.length, settings.bulkToggleClearsFirst))
+const toggleAllThumbs = () => saveThumbsShown(toggleAllShown(thumbsShown.value, thumbableUids.value, settings.bulkToggleClearsFirst))
 const thumbShown = (img: CciaImage) => isImported(img) && thumbsShown.value.has(img.uid)
 const anyThumbShown = computed(() => images.value.some(thumbShown))   // narrow column until one is on
 
@@ -844,7 +849,7 @@ function thumbTip(img: CciaImage): TooltipBinding {
     <template #head-thumb>
       <button v-if="thumbableUids.length" class="cc-btn cc-btn-bare cc-btn-icon"
         :class="{ 'cc-btn-on': allThumbsShown }" @click.stop="toggleAllThumbs"
-        v-tooltip.bottom="allThumbsShown ? 'Hide all thumbnails' : 'Show all thumbnails'">
+        v-tooltip.bottom="thumbsTurnOn ? 'Show all thumbnails' : 'Hide all thumbnails'">
         <i class="pi pi-image" />
       </button>
     </template>

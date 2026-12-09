@@ -32,6 +32,7 @@ import { profileStorage } from '../utils/profileStorage'
 import { usePopRunFilter, popRuns, runListed, shownRuns, runGroupKey, runEyeFlips } from '../utils/popRuns'
 import { useRoute } from 'vue-router'
 import { useSettingsStore } from '../stores/settings'
+import { bulkTurnsOn } from '../utils/tableSelection'
 import { useViewerStore } from '../stores/viewer'
 import { useLogStore } from '../stores/log'
 import { useWsStore } from '../stores/ws'
@@ -2367,6 +2368,8 @@ const listedPops = computed<ListedPop[]>(() => listPops(listedPopLayers.value))
 const listedPopOn = (p: ListedPop) => !hiddenPops.value.has(popKey(p.vn, p.popType, p.path))
 /** True when every listed pop is on; a mixed state reads "not all on", as for channels. */
 const allPopsVisible = computed(() => listedPops.value.length > 0 && listedPops.value.every(listedPopOn))
+const popsTurnOn = computed(() => bulkTurnsOn(listedPops.value.filter(listedPopOn).length, listedPops.value.length,
+                                              settings.bulkToggleClearsFirst))
 /** One-at-a-time for populations: switching a pop ON switches every other listed one OFF. Kept per
  *  image, like the eyes it drives. */
 const popSoloKey = `cc.vw.popSolo.${imageUid}`
@@ -2718,11 +2721,14 @@ watch(soloChannel, on => {
   applySolo(m)
   pushChannels()
 })
-/** True when every channel is on. False when any is off — a mixed state reads as "not all on" so
- *  the toggle's next click will flip everything ON, not OFF. Same discipline as select-all
- *  checkboxes elsewhere. */
+/** True when every channel is on — the every-eye's lit state. Which way its next click goes from a
+ *  mixed state is the user's preference (`bulkTurnsOn`), as for every other bulk toggle. */
 const allChannelsVisible = computed(() =>
   (meta.value?.channels ?? []).every(ch => ch.visible))
+const channelsTurnOn = computed(() => {
+  const chs = meta.value?.channels ?? []
+  return bulkTurnsOn(chs.filter(ch => ch.visible).length, chs.length, settings.bulkToggleClearsFirst)
+})
 
 // ── Fetching a timepoint ─────────────────────────────────────────────────────────
 // One entry per in-flight timepoint, so a prefetch already running is joined rather than started
@@ -7231,7 +7237,7 @@ onUnmounted(() => {
                          @show-scores="lensQuery.setShowScores" @go-to="lensQuery.goToLens" @rename="lensQuery.renameLens" @remove="lensQuery.deleteLens" />
 
         <VwChannelsSection :channels="meta!.channels.slice(0, MAX_CHANNELS)" :n-c="meta!.nC" :clipped="clipped" :lens-on="lensOn"
-                           :all-visible="allChannelsVisible" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
+                           :all-visible="allChannelsVisible" :turns-on="channelsTurnOn" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
                            :compact="channelsCompact" :flips="channelFlips" :all-compact="allCardsCompact"
                            :af-badge="c => hasAfPreview(c) ? previewBadge(c) : ''" :af-suspended="afSuspended"
                            :ch-max="chMax" :hi-ceiling="hiCeiling" :samples="channelSamples"
@@ -7249,7 +7255,7 @@ onUnmounted(() => {
 
         <VwPopulationsSection :panel-on="popsPanelOn" :summary="summary" :error="overlaysErr"
                               :layers="listedPopLayers" :runs="popLayerRuns" :segs="popLayerSegs" :types="popLayerTypes" :is-drawn="popDrawn"
-                              :all-visible="allPopsVisible" v-model:solo="soloPop" :colour-by="colourBy"
+                              :all-visible="allPopsVisible" :turns-on="popsTurnOn" v-model:solo="soloPop" :colour-by="colourBy"
                               :legend="colourLegend" :ramp-style="rampStyle" :single-plane="singlePlane"
                               :has-z="meta!.nZ > 1" v-model:point-size="pointSize" v-model:point-border="pointBorder"
                               :point-count="pointCount" :mode="mode" :z-loaded="zLoaded"

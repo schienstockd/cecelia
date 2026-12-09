@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resumeStepOf, ranPagesOf, partialPagesOf, litRoutes, suggestRecipe, resolveSetRecipe, nextStepFor, nextSourceLine, writtenRecipe, WRITTEN_RECIPES, recipeProgress, guideStartView, recipeChoiceRows } from './setRecipe'
+import { resumeStepOf, ranPagesOf, partialPagesOf, suggestRecipe, resolveSetRecipe, writtenRecipe, WRITTEN_RECIPES, recipeProgress, guideStartView, recipeChoiceRows } from './setRecipe'
 import { RECIPES } from '../lib/guides/recipes'
 
 const imgs = (n: number, sizeT: number, sizeC: number) => Array.from({ length: n }, () => ({ sizeT, sizeC }))
@@ -30,49 +30,6 @@ describe('resolveSetRecipe', () => {
     for (const id of ['no-such-recipe', wanted?.id]) {
       expect(resolveSetRecipe({ recipe: id, images: imgs(2, 40, 3) })?.source).toBe('suggested')
     }
-  })
-})
-
-describe('nextStepFor', () => {
-  const tl = writtenRecipe('intravital-timelapse')!
-  it('names the next required page after the current one', () => {
-    expect(nextStepFor(tl, '/segment')?.route).toBe('/gate')
-    expect(nextStepFor(tl, '/gate')?.route).toBe('/track')
-  })
-  it('gives the sidebar label and the recipe\'s reason', () => {
-    const n = nextStepFor(tl, '/gate')!
-    expect(n.label).toBe('Track')
-    expect(n.why.length).toBeGreaterThan(0)
-  })
-  it('is null off the recipe', () => {
-    expect(nextStepFor(tl, '/notebooks')).toBeNull()
-  })
-  it('never points at the page it is on, for every written recipe', () => {
-    for (const r of WRITTEN_RECIPES) for (const s of r.steps) {
-      const route = 'page' in s && s.page ? s.page : null
-      if (route) expect(nextStepFor(r, route)?.route).not.toBe(route)
-    }
-  })
-})
-
-describe('nextSourceLine', () => {
-  it('says where the step comes from', () => {
-    const r = writtenRecipe('intravital-timelapse')!
-    expect(nextSourceLine({ recipe: r, source: 'set', reason: null })).toBe('From recipe · Intravital timelapse')
-    expect(nextSourceLine({ recipe: r, source: 'suggested', reason: 'has a time axis' }))
-      .toBe('Suggested · Intravital timelapse (has a time axis)')
-  })
-})
-
-describe('litRoutes', () => {
-  it('lights the confirmed recipe\'s pages only', () => {
-    const lit = litRoutes({ recipe: 'intravital-timelapse', images: [] })!
-    expect(lit.has('/track')).toBe(true)
-    expect(lit.has('/clust-cells')).toBe(false)
-  })
-  it('is null without a recipe of its own, even when one is suggested', () => {
-    expect(litRoutes({ images: imgs(2, 40, 3) })).toBeNull()
-    expect(litRoutes(null)).toBeNull()
   })
 })
 

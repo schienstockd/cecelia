@@ -297,6 +297,10 @@ function _image_payload(img::CciaImage)
         # migrated project has tracks and no `tracking.*` entry), and `labels`/`label_props` look
         # identical tracked or not. One readdir per image, no HDF5 open.
         trackValueNames = img_track_value_names(img),
+        # Which segmentations have cell gates (a population below the root), from `gating/{vn}.json` —
+        # the sidebar's flow rail counts an image as gated from it (FLOW_RAIL_PLAN decision G). The run
+        # log cannot say: gating is not a task.
+        gatedValueNames = img_gated_value_names(img),
         # Interaction-stats runs (spatialAnalysis.neighbourStats), keyed by run suffix — same listing
         # convention as spatialGraphs above. Feeds the `stats` namespace of a `valueNameInput`.
         statsSuffixes   = img_stats_suffixes(img),
