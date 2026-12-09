@@ -133,8 +133,8 @@ async function render() {
   const colorScale = { scheme: 'YlOrRd', label: 'freq', domain: [0, hi] }
   // The continuous colour ramp is placed as a VERTICAL bar in the right margin (not a top overlay) so
   // it never overlaps the faceted grid / facet-label row. Reserve `marginRight` for it; the top margin
-  // only needs room for facet labels (+ title).
-  const topPad = Math.max(o.title ? 24 : 0, 20)
+  // only needs room for the title (+ the facet-label row, which fitFacetHeaders reserves).
+  const topPad = o.title ? 24 : 4   // fitFacetHeaders adds the header row below this
   const opts: Record<string, unknown> = {
     width: w, height: h, marginLeft: 40, marginBottom: 40, marginTop: topPad, marginRight: o.legend ? 52 : 12, grid: o.grid,
     style: { background: bg, color: fg, fontSize: `${o.fontSize || 11}px` },
