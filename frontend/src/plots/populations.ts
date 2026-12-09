@@ -54,8 +54,9 @@ export function popsUrl(q: PopsQuery): string {
  * "no populations" state either way, and the surfaces that must report a broken read (the plots
  * themselves) do it from their own request.
  */
-export async function fetchSegmentationPops(q: PopsQuery): Promise<SegmentationPops[]> {
+export async function fetchSegmentationPops(q: PopsQuery, signal?: AbortSignal): Promise<SegmentationPops[]> {
   if (!q.imageUids.length) return []
-  const r = await tryApi(getJson<SegmentationPops[] | null>(popsUrl(q)))
+  // an abort is rethrown by `tryApi`, not folded into the `[]` fallback — the caller's scheduler owns it
+  const r = await tryApi(getJson<SegmentationPops[] | null>(popsUrl(q), { signal }))
   return r.ok ? r.data ?? [] : []
 }

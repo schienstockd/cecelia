@@ -77,7 +77,7 @@ const cats = ref<string[]>([])           // HMM state levels, in order (for the 
 // Fetches go through the shared scheduler (utils/debouncedLatest), like ClusterHeatmapPanel: the
 // instance is reused across a run switch, so an older run's slower response must not land over the
 // newer run's rows — utils/hmmFrequency drops a superseded reply.
-const loadRun = debouncedLatest<void>((_arg, isCurrent) => fetchRows(isCurrent), {
+const loadRun = debouncedLatest<void>((_arg, isCurrent, signal) => fetchRows(isCurrent, signal), {
   wait: 80,
   onState: s => { loading.value = s !== 'idle' },
   onError: e => {
@@ -89,7 +89,7 @@ const loadRun = debouncedLatest<void>((_arg, isCurrent) => fetchRows(isCurrent),
 const load = () => loadRun.schedule()
 onBeforeUnmount(() => loadRun.cancel())
 
-async function fetchRows(isCurrent: () => boolean) {
+async function fetchRows(isCurrent: () => boolean, signal?: AbortSignal) {
   err.value = ''
   rows.value = []
   if (!props.projectUid || !props.imageUids.length) { render(); return }
@@ -97,7 +97,7 @@ async function fetchRows(isCurrent: () => boolean) {
   const r = await fetchHmmFrequency({
     projectUid: props.projectUid, setUid: props.setUid, imageUids: props.imageUids,
     suffix: props.suffix, measure: measure.value, shownPops: props.shownPops,
-  }, isCurrent)
+  }, isCurrent, signal)
   if (!r) return                                            // superseded — a newer request applies
   if (!r.ok) { err.value = r.error; render(); return }
   cats.value = r.categories

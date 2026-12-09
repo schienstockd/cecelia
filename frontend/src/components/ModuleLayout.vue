@@ -54,7 +54,7 @@ import CcToggle from './CcToggle.vue'
 import { ROW_FILTERS, rowFilterKey, anyRowFilterActive, hiddenByRowFilters, nextRowFilterValue,
   parseRowFilterValue, serializeRowFilterValue, rowFilterButton, rowFilterShown, rowFiltersOff,
   type RowFilterState } from '../utils/rowFilters'
-import { emptyAttrFilter, attrFilterActive, matchesAttrFilter, attrKeysOf, APPLY_WAIT,
+import { emptyAttrFilter, attrFilterActive, matchesAttrFilter, attrKeysOf, APPLY_WAIT, SELECT_SHOWN_WAIT,
          type AttrFilterState } from '../utils/attrFilter'
 import AttrFilterPanel from './AttrFilterPanel.vue'
 import { funsRunAcross, wasProcessedWith, funModuleLabel, type ProcMode } from '../utils/runLog'
@@ -271,9 +271,10 @@ function clearFilters() {
   appliedQuery.value = ''
 }
 
-// Drop out-of-view selections when filter changes
+// Drop out-of-view selections when filter changes. With "Select shown" on, the settled re-pick below
+// does this too — dropping here as well would fetch every plot for the half-built filter at once.
 watch(filteredUids, (uids) => {
-  if (uids == null) return
+  if (uids == null || followsShown.value) return
   const keep = new Set(uids)
   const next = selectedUids.value.filter(uid => keep.has(uid))
   if (next.length !== selectedUids.value.length) {
@@ -290,14 +291,21 @@ const visibleUids = computed<string[]>(() =>
 // "Select shown": while on, the selection follows the filters — every image they leave shown is
 // selected, re-picked whenever what is shown changes (a manual tick in between stands until then).
 // Persisted per module like the other filter toggles; not offered on single-select pages.
+// The re-pick waits until the filters have been still for SELECT_SHOWN_WAIT: every selection change
+// refetches each plot on the page over all selected images (seconds on a big set), and a filter is
+// often built in steps — a few chips, a toggle — each of which would otherwise start that fetch.
 const selectShownKey = `cc-select-shown:${props.module ?? 'default'}`
 const selectShown = ref(profileStorage.getItem(selectShownKey) === '1')
 watch(selectShown, v => { try { profileStorage.setItem(selectShownKey, v ? '1' : '') } catch { /* ignore */ } })
+const followsShown = computed(() => selectShown.value && !props.singleSelect)
 const shownUids = computed(() => canSelectExcluded(props.module)
   ? visibleUids.value : dropExcluded(visibleUids.value, activeSet.value?.images ?? []))
-watch([selectShown, () => shownUids.value.join(',')], ([on]) => {
-  if (on && !props.singleSelect) selectUids(shownUids.value)
-})
+const selectShownSoon = debouncedSave(() => { if (followsShown.value) selectUids(shownUids.value) },
+                                      { wait: SELECT_SHOWN_WAIT })
+onBeforeUnmount(() => selectShownSoon.cancel())
+// switching it on selects at once; only a change to what is shown waits
+watch(followsShown, on => { selectShownSoon.cancel(); if (on) selectUids(shownUids.value) })
+watch(() => shownUids.value.join(','), () => { if (followsShown.value) selectShownSoon.schedule() })
 
 // Reset filters on set switch, but restore that set's remembered selection (ImageTable reseeds
 // and emits too; reading the store here keeps the slot props correct without an intermediate empty)
