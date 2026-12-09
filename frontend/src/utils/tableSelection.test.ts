@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { allSelected, someSelected, toggleAllSelection, toggleOneSelection, rangeSelection, edgeScrollStep,
+import { allSelected, someSelected, bulkTurnsOn, toggleAllSelection, toggleOneSelection, rangeSelection, edgeScrollStep,
          fileManagerPick } from './tableSelection'
 
 describe('allSelected', () => {
@@ -25,21 +25,45 @@ describe('someSelected', () => {
   })
 })
 
-describe('toggleAllSelection', () => {
+describe('bulkTurnsOn', () => {
+  it('nothing on → on, everything on → off, whatever the preference', () => {
+    for (const clearFirst of [true, false]) {
+      expect(bulkTurnsOn(0, 3, clearFirst)).toBe(true)
+      expect(bulkTurnsOn(3, 3, clearFirst)).toBe(false)
+    }
+  })
+  it('from a partial state: clear first turns everything off, fill first turns it on', () => {
+    expect(bulkTurnsOn(1, 3, true)).toBe(false)
+    expect(bulkTurnsOn(1, 3, false)).toBe(true)
+  })
+})
+
+describe('toggleAllSelection (clear first — the default)', () => {
+  it('clears a partial selection, then selects every row from empty', () => {
+    const cleared = toggleAllSelection(['a', 'b'], ['a'], true)
+    expect(cleared).toEqual([])
+    expect(toggleAllSelection(['a', 'b'], cleared, true)).toEqual(['a', 'b'])
+  })
+  it('clears only the rows in view', () => {
+    expect(toggleAllSelection(['a', 'b'], ['a', 'hidden'], true)).toEqual(['hidden'])
+  })
+})
+
+describe('toggleAllSelection (fill first)', () => {
   it('selects every selectable row when not all are chosen', () => {
-    expect(toggleAllSelection(['a', 'b'], ['a'])).toEqual(['a', 'b'])
+    expect(toggleAllSelection(['a', 'b'], ['a'], false)).toEqual(['a', 'b'])
   })
   it('clears them when all are chosen', () => {
-    expect(toggleAllSelection(['a', 'b'], ['a', 'b'])).toEqual([])
+    expect(toggleAllSelection(['a', 'b'], ['a', 'b'], false)).toEqual([])
   })
   it('never touches ids outside the current view — either direction', () => {
     // a row the user selected BEFORE narrowing the list must not silently vanish from the
     // selection, and must not silently be acted on either
-    expect(toggleAllSelection(['a'], ['a', 'hidden'])).toEqual(['hidden'])   // clearing
-    expect(toggleAllSelection(['a', 'b'], ['hidden'])).toEqual(['hidden', 'a', 'b'])   // selecting
+    expect(toggleAllSelection(['a'], ['a', 'hidden'], false)).toEqual(['hidden'])   // clearing
+    expect(toggleAllSelection(['a', 'b'], ['hidden'], false)).toEqual(['hidden', 'a', 'b'])   // selecting
   })
   it('does not duplicate an already-selected row', () => {
-    expect(toggleAllSelection(['a', 'b'], ['b'])).toEqual(['b', 'a'])
+    expect(toggleAllSelection(['a', 'b'], ['b'], false)).toEqual(['b', 'a'])
   })
 })
 

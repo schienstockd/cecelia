@@ -52,7 +52,7 @@ import { missingColumnsReason } from '../../utils/gatingCopyWarnings'
 import { SEVERITY } from '../../lib/severity'
 import { measureGroups, groupedCols } from '../../utils/measureGroups'
 import { convertGateKind, otherGateKind } from '../../plots/gateGeometry'
-import { allSelected, fileManagerPick } from '../../utils/tableSelection'
+import { allSelected, bulkTurnsOn, fileManagerPick } from '../../utils/tableSelection'
 import { actionEnabled, actionTargets, deleteArmedTip, deleteCount, deletedTrackPops, moveTargetsFor, selectionRoots, sharedParent,
          SINGLE_ONLY_TIP, type PopAction } from '../../utils/popSelection'
 import { contextAncestors, refinedBy, runLabel, type ClusterRun } from '../../utils/clusterRefine'
@@ -180,17 +180,21 @@ async function setViewer(pops: FlatPop[], on: boolean) {
 }
 const toggleViewer = (p: FlatPop) => setViewer([p], !viewerEyeOn(p))
 
-// "All" row: one click instead of ticking every row. Mixed → turn the rest ON (the first click
-// completes the set; the second clears it), so a partly-lit list never needs two clicks to show all.
+// "All" row: one click instead of ticking every row. Mixed → the user's preference (`bulkTurnsOn`):
+// clear first by default, or complete the set.
 const allLit = computed(() => allSelected(visiblePops.value.map(p => p.path), props.highlighted))
+const highlightTurnsOn = computed(() => bulkTurnsOn(visiblePops.value.filter(isLit).length,
+                                                    visiblePops.value.length, settings.bulkToggleClearsFirst))
 function toggleAllHighlight() {
-  const on = !allLit.value
+  const on = highlightTurnsOn.value
   for (const p of visiblePops.value) if (isLit(p) !== on) emit('toggleHighlight', p.path)
 }
 const viewerPops = computed(() => visiblePops.value.filter(p => !p.transient))
 const allViewerOn = computed(() => viewerPops.value.length > 0 && viewerPops.value.every(viewerEyeOn))
+const viewerTurnsOn = computed(() => bulkTurnsOn(viewerPops.value.filter(viewerEyeOn).length,
+                                                 viewerPops.value.length, settings.bulkToggleClearsFirst))
 const toggleAllViewer = () => {
-  const on = !allViewerOn.value
+  const on = viewerTurnsOn.value
   return setViewer(viewerPops.value.filter(p => viewerEyeOn(p) !== on), on)
 }
 
@@ -807,12 +811,12 @@ function addMenuPopsToKiwi() {
       <div v-if="visiblePops.length > 1" class="pm-row pm-allrow" data-guide="popmanager.allToggles">
         <span class="pm-name cc-fs-2xs cc-muted">All populations</span>
         <button class="pm-icon cc-btn cc-btn-bare cc-btn-icon" :class="{ lit: allLit }"
-                v-tooltip.left="allLit ? 'Hide all on plots' : 'Highlight all on plots'"
+                v-tooltip.left="highlightTurnsOn ? 'Highlight all on plots' : 'Hide all on plots'"
                 @click.stop="toggleAllHighlight">
           <i :class="allLit ? 'pi pi-eye' : 'pi pi-eye-slash'" />
         </button>
         <button v-if="viewerPops.length" class="pm-icon cc-btn cc-btn-bare cc-btn-icon" :class="{ lit: allViewerOn }"
-                v-tooltip.left="allViewerOn ? 'Hide all in viewer' : 'Show all in viewer'"
+                v-tooltip.left="viewerTurnsOn ? 'Show all in viewer' : 'Hide all in viewer'"
                 @click.stop="toggleAllViewer">
           <i class="pi pi-images" />
         </button>

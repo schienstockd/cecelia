@@ -23,13 +23,19 @@ describe('image table thumbnails — which rows show one', () => {
   it('the header button shows all unless all are shown, and leaves other sets alone', () => {
     const other = 'x-other-set'
     const some = new Set(['a', other])
-    const all = toggleAllShown(some, ['a', 'b', 'c'])
+    const all = toggleAllShown(some, ['a', 'b', 'c'], false)
     expect(allShown(all, ['a', 'b', 'c'])).toBe(true)
     expect(all.has(other)).toBe(true)
-    const none = toggleAllShown(all, ['a', 'b', 'c'])
+    const none = toggleAllShown(all, ['a', 'b', 'c'], false)
     expect([...none]).toEqual([other])
     expect(allShown(new Set(), [])).toBe(false)
-    expect(toggleAllShown(new Set(), []).size).toBe(0)
+    expect(toggleAllShown(new Set(), [], false).size).toBe(0)
+  })
+
+  it('with clear first (the default) a partial set hides, leaving other sets alone', () => {
+    const other = 'x-other-set'
+    const none = toggleAllShown(new Set(['a', other]), ['a', 'b', 'c'], true)
+    expect([...none]).toEqual([other])
   })
 
   it('keys storage per project and the cache per version', () => {
