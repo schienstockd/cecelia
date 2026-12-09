@@ -15,7 +15,7 @@ import { paginateCanvas, type CanvasPanelOut } from '../plots/pdf'
 import { writeFigure } from '../plots/figureExport'
 import { downloadBlob } from '../plots/export'
 import { zipTextFiles } from '../utils/zip'
-import { waitForPlotsIdle } from '../utils/plotReady'
+import { waitForPlotsIdle, FIGURE_EXPORT_TIMEOUT_MS } from '../utils/plotReady'
 import { useLogStore } from '../stores/log'
 import { safeNamePart as safe } from '../utils/batchMovie'
 
@@ -48,7 +48,8 @@ export function useCanvasFigureExport(opts: UseCanvasFigureExportOpts) {
     exporting.value = true
     try {
       // a plot still fetching or drawing would land blank in the file (the board's lesson)
-      await waitForPlotsIdle({ timeoutMs: 20000 })
+      if (!(await waitForPlotsIdle({ timeoutMs: FIGURE_EXPORT_TIMEOUT_MS })))
+        log.warn('A plot was still loading — exported as it was.', { source })
       const key = opts.canvasKey()
       const out: CanvasPanelOut[] = []
       for (const p of opts.panels()) {

@@ -20,7 +20,7 @@ describe('plotReady counter', () => {
 
 describe('waitForPlotsIdle', () => {
   it('resolves after the settle window when already idle', async () => {
-    await expect(waitForPlotsIdle({ settleMs: 60, timeoutMs: 1000, pollMs: 10 })).resolves.toBeUndefined()
+    await expect(waitForPlotsIdle({ settleMs: 60, timeoutMs: 1000, pollMs: 10 })).resolves.toBe(true)
   })
 
   it('does not resolve while a load is active, then resolves after it ends + settles', async () => {
@@ -36,7 +36,8 @@ describe('waitForPlotsIdle', () => {
 
   it('gives up after timeout even if a load never ends', async () => {
     beginPlotLoad()
-    await expect(waitForPlotsIdle({ settleMs: 60, timeoutMs: 150, pollMs: 10 })).resolves.toBeUndefined()
+    // false = cut short: the export warns that a plot was still loading
+    await expect(waitForPlotsIdle({ settleMs: 60, timeoutMs: 150, pollMs: 10 })).resolves.toBe(false)
     endPlotLoad()
   })
 })
