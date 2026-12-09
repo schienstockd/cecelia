@@ -653,7 +653,7 @@ watch(segPops, () => {
                         :reload-token="panelReloadToken(panelSeries(p.id, p.state))" :persist-key="`${ckey}:${p.id}`" :any-pop-change="anyPopChange"
                         @activate="activeId = p.id" @remove="removePanel(p.id)"
                         @duplicate="duplicatePanel(p)" @explode="explodePanel(p, $event)"
-                        :own-pops="true" @set-pops="setPanelPops(p, $event)"
+                        :own-pops="true" @set-pops="setPanelPops(p, $event)" :keep-missing-picks="workbench"
                         @readout="readouts[p.id] = $event" />
         </template>
         <!-- Share mode: dim veil + drag/click selection + toolbar. Inside the zoom workspace so

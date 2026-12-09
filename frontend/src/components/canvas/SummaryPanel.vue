@@ -52,6 +52,7 @@ import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import SearchSelect from '../SearchSelect.vue'
 import { STRUCTURAL_COL, summaryMeasurePicks } from '../../utils/measureGroups'
 import PlotNotice from './PlotNotice.vue'
+import { gonePick } from '../../utils/gonePicks'
 import { facetLoad, explodeLoad } from '../../plots/renderLoad'
 import { usePanelExport } from '../../stores/canvasPanelExports'
 import { setting, type PlotSettings } from '../../utils/plotSettings'
@@ -86,6 +87,9 @@ const props = defineProps<{
   unitAttrs?: string[]                 // the set's design unit (parents then unit — utils/experimentDesign.ts designUnitAttrs); [] = none
   // the canvas lets `set_plot_view` set this plot's own populations (`set-pops`; it owns the scope)
   ownPops?: boolean
+  // keep a saved measure / "Split by" the data no longer has, and say it is gone, rather than drawing
+  // another or writing over it (the Workbench: utils/gonePicks.ts)
+  keepMissingPicks?: boolean
   canvasStatUnit?: StatUnit            // the canvas's "dots" (DotsSelect); a plot's own ui.statUnit overrides it
   uidReplicate?: Record<string, string> // image uid → its replicate key, to say "9 locations from 3 mice"
   series: SeriesTarget[]               // selected (segmentation, pop) targets — each one a series
@@ -209,6 +213,7 @@ const measure = computed<string>({
   get: () => {
     const want = props.ui.measure ?? props.spec.dataSource.measure
     if (want && measureOpts.value.includes(want)) return want
+    if (props.keepMissingPicks && props.ui.measure) return props.ui.measure
     return want && !props.spec.dataSource.obsMeasurePatterns?.length ? want : (measureOpts.value[0] ?? '')
   },
   set: v => (props.ui.measure = v) })
@@ -221,7 +226,7 @@ const measure = computed<string>({
 // population-count view rather than offering a measure that would 400 — the honest empty state, and the
 // reason it must be computed from the discovered columns and not from the spec alone.
 const hasMeasure = computed(() =>
-  !!props.spec.dataSource.measure ||
+  !!props.spec.dataSource.measure || (!!props.keepMissingPicks && !!props.ui.measure) ||
   (!!props.spec.dataSource.obsMeasurePatterns?.length && measureOpts.value.length > 0))
 
 // ── population family (pop type) ───────────────────────────────────────────────────────────────────
@@ -245,7 +250,7 @@ const ownSeries = computed(() => filterSeriesToPopType(props.series, popType.val
 // list would reset the user's pick mid-load and it'd "cycle"). No-op writes are skipped by the guard.
 const colsLoaded = computed(() => varCols.value.length > 0 || obsCols.value.length > 0)
 watch([measureOpts, colsLoaded], () => {
-  if (colsLoaded.value && measureOpts.value.length && !measureOpts.value.includes(measure.value))
+  if (!props.keepMissingPicks && colsLoaded.value && measureOpts.value.length && !measureOpts.value.includes(measure.value))
     measure.value = measureOpts.value[0]
 })
 const chartType = computed<ChartType>({ get: () => props.ui.chartType ?? props.spec.chartTypes[0], set: v => (props.ui.chartType = v) })
@@ -418,7 +423,19 @@ const statsBody = () => vis.value.statsEnabled && canCompareGroups.value
 // drop a persisted groupBy that isn't available for the current data (avoids requesting a missing col).
 // Only once the columns have actually loaded (groupByOpts non-empty) — otherwise the transient empty
 // list during an async reload would wipe a valid selection (e.g. per-timepoint `t`) and it'd "cycle".
-watch(groupByOpts, opts => { if (opts.length && groupBy.value && !opts.includes(groupBy.value)) groupBy.value = '' })
+watch(groupByOpts, opts => { if (!props.keepMissingPicks && opts.length && groupBy.value && !opts.includes(groupBy.value)) groupBy.value = '' })
+// a saved pick the loaded columns lack, when the host keeps it (keepMissingPicks): said, never redrawn.
+// A static measure list is read against the columns themselves — it falls back to the whole spec list
+// when none is present, which would hide a gone one.
+const pickColsReady = computed(() => !!props.keepMissingPicks && colsReady.value && colsLoaded.value)
+const goneMeasure = computed(() => {
+  const ds = props.spec.dataSource
+  const discovered = ds.measuresFromData || ds.channelMeasures || ds.obsMeasurePatterns?.length
+  return gonePick(props.ui.measure, discovered ? measureOpts.value : [...varCols.value, ...obsCols.value], pickColsReady.value)
+})
+const goneGroupBy = computed(() => gonePick(props.ui.groupBy, [...obsCols.value, ...temporalCols.value], pickColsReady.value))
+const goneNote = computed(() => goneMeasure.value ? `${measureLabel(goneMeasure.value)} is gone`
+  : goneGroupBy.value ? `Split by ${groupByLabel(goneGroupBy.value)} is gone` : '')
 
 // TIME SERIES: grouping by a TEMPORAL column (t) → a geom_smooth LOESS line over time (thousands of
 // frames would be thousands of bars/boxes otherwise). Applies to count and to any measure — the
@@ -641,7 +658,7 @@ const validCharts = computed<ChartType[]>(() => {
   const v = props.spec.chartTypes.filter(c => ok.has(c) || c === 'heatmap' || c === 'wave' || c === 'count' || c === 'edge')
   return v.length ? v : props.spec.chartTypes
 })
-watch(validCharts, v => { if (!v.includes(chartType.value)) chartType.value = v[0] })
+watch(validCharts, v => { if (!goneNote.value && !v.includes(chartType.value)) chartType.value = v[0] })
 
 // image/set selector shared by every request body (single image vs cross-image set + scope)
 function applyImageSelector(body: Record<string, unknown>) {
@@ -667,6 +684,9 @@ async function fetchData(isCurrent: () => boolean) {
   // until loadObsCols reports the current (imageUid, valueName)'s columns; the `colsReady` fetch-watch
   // re-fires this, by which point the measure-reset watch has moved `measure` onto a valid option.
   if ((props.spec.dataSource.measuresFromData || props.spec.dataSource.channelMeasures) && !colsReady.value) return
+  // a host that keeps missing picks asks only once it knows this image's columns, and not at all for a
+  // pick that is gone: the body says so instead
+  if (props.keepMissingPicks && (!colsReady.value || goneNote.value)) { if (goneNote.value) result.value = null; return }
   // `loading` is driven by the scheduler's onState (with a small sticky window), not per-fetch —
   // toggling it here would flash the spinner off between two fast fetches during a click burst.
   error.value = ''
@@ -1519,6 +1539,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
                     v-model="measure" :groups="measurePicks" class="sp-measure" aria-label="Measure to plot"
                     v-tooltip.bottom="'Measure to plot'" />
       <select v-else-if="chartType !== 'heatmap' && chartType !== 'count' && hasMeasure" v-model="measure" class="sp-measure" v-tooltip.bottom="'Measure to plot'">
+        <option v-if="goneMeasure" disabled :value="goneMeasure">{{ measureLabel(goneMeasure) }} (gone)</option>
         <option v-for="m in measureOpts" :key="m" :value="m">{{ measureLabel(m) }}</option>
       </select>
       <select v-if="validCharts.length > 1" v-model="chartType" class="sp-chart"
@@ -1540,6 +1561,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
             <span>Split by</span>
             <select v-model="groupBy">
               <option value="">none</option>
+              <option v-if="goneGroupBy" disabled :value="goneGroupBy">{{ groupByLabel(goneGroupBy) }} (gone)</option>
               <option v-for="g in groupByOpts" :key="g" :value="g">{{ groupByLabel(g) }}</option>
             </select>
           </label>
@@ -1763,6 +1785,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
 
     <div ref="summaryBodyEl" class="sp-body">
       <div v-if="!series.length && !isPrecomputed" class="sp-msg cc-muted">Select one or more populations (eye icon) to plot.</div>
+      <PlotNotice v-else-if="goneNote" variant="banner" :text="goneNote" tip="Pick another, or re-run the task that made it" />
       <div v-else-if="error" class="sp-msg cc-muted-error">{{ error }}</div>
       <div v-else-if="!hasData && !loading" class="sp-msg cc-muted">{{ emptyMessage }}</div>
       <PlotChart v-else-if="hasData" ref="plotRef" class="sp-plot" :data="result" :opts="buildOpts" :host-busy="showSpinner"

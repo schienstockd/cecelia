@@ -12,8 +12,28 @@
 import type { GuideDef } from './types'
 import { PREREQ } from './prereqs'
 import { isImported } from '../../utils/inclusion'
-import { taskRunSteps } from './moduleTask'
+import { taskRunSteps, guideTask, type TaskRunStepsOpts } from './moduleTask'
 import { GUIDE_MATURITY } from './maturityRecords'
+
+// The convert phase's task run: spliced into the steps below, and the guide's `task` (what a recipe
+// step on this guide preselects).
+const CONVERT: TaskRunStepsOpts = {
+  route: '/manage-images',
+  taskKey: 'omezarr',
+  funName: 'importImages.omezarr',
+  funLabel: 'Convert to OME-ZARR',
+  selectionModule: 'manageImages',
+  waitLabel: 'Converting',
+  withSet: false,                       // the set was chosen four steps ago
+  selectTitle: 'Tick what to convert',
+  selectText: 'Select the images you just added — one conversion is queued per image.',
+  selectHint: ['The flag icon in the Name header selects everything that needs attention.'],
+  params: [
+    'Pyramid levels — downscaled copies for fast zoomed-out viewing; 2-3 suits a 512-1024 px frame.',
+    'Copy to local scratch first — much faster when the source is on a network share.',
+    'The defaults are right for most files; you can leave Advanced alone.',
+  ],
+}
 
 export const importImagesGuide: GuideDef = {
   id: 'import-images',
@@ -23,6 +43,7 @@ export const importImagesGuide: GuideDef = {
   icon: 'pi-upload',
   summary: 'Register microscopy files and convert them to OME-Zarr, ready to analyse.',
   prereqs: [PREREQ.projectOpen],
+  task: guideTask(CONVERT),
 
   steps: [
     {
@@ -95,23 +116,7 @@ export const importImagesGuide: GuideDef = {
 
     // The convert phase IS a task run, through the same ModuleLayout + TaskRunner furniture as every
     // module page — so it is the shared block, not a seventh hand-written copy of those five steps.
-    ...taskRunSteps({
-      route: '/manage-images',
-      taskKey: 'omezarr',
-      funName: 'importImages.omezarr',
-      funLabel: 'Convert to OME-ZARR',
-      selectionModule: 'manageImages',
-      waitLabel: 'Converting',
-      withSet: false,                       // the set was chosen four steps ago
-      selectTitle: 'Tick what to convert',
-      selectText: 'Select the images you just added — one conversion is queued per image.',
-      selectHint: ['The flag icon in the Name header selects everything that needs attention.'],
-      params: [
-        'Pyramid levels — downscaled copies for fast zoomed-out viewing; 2-3 suits a 512-1024 px frame.',
-        'Copy to local scratch first — much faster when the source is on a network share.',
-        'The defaults are right for most files; you can leave Advanced alone.',
-      ],
-    }),
+    ...taskRunSteps(CONVERT),
 
     {
       anchor: 'images.table',
