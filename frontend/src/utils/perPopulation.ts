@@ -3,7 +3,7 @@
 // divided by its count in that image (the server's `_per_population_frame`, docs/PLOTS.md → *Per another
 // population*). Picking it in the canvas's population picker is how it gets on the list — no second picker.
 import type { SeriesTarget } from '../plots/types'
-import type { ImageAgg, StatUnit } from './statUnitState'
+import { STAT_UNIT_CHARTS, type ImageAgg, type StatUnit } from './statUnitState'
 
 /** A population's key as the picker and the board store it: `nuclei/nuc`. */
 export const perKey = (t: { valueName: string; pop: string }): string => `${t.valueName}${t.pop}`
@@ -19,7 +19,7 @@ export function canDividePerPopulation(o: {
   nPopTypes: number   // one request per population family, and the server counts the denominator in its request's family
 }): boolean {
   if (o.nTargets < 2 || o.nPopTypes !== 1) return false
-  if (!o.hasMeasure) return ['boxplot', 'violin', 'strip', 'bar'].includes(o.chartType) && !o.normalize
+  if (!o.hasMeasure) return (STAT_UNIT_CHARTS as readonly string[]).includes(o.chartType) && !o.normalize
   return o.canStatUnit && o.statUnit !== 'individual' && o.imageAgg === 'sum'
     && ['boxplot', 'strip', 'bar'].includes(o.chartType)
 }

@@ -35,7 +35,7 @@ import type { RecordedLens } from './channelLens'
 
 export interface ViewerLayerState {
   visible: boolean
-  contrast_limits: [number, number]
+  contrast_limits?: [number, number]
   colormap: string | null
 }
 

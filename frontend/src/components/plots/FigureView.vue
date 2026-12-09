@@ -10,6 +10,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { usePushStore } from '../../stores/push'
 import { apiFetch, getJson, tryApi } from '../../utils/api'
 import { movieStreamUrl, movieDisplayName, isFigure, sortMovies, type MovieEntry } from '../../utils/movies'
+import { useOpenMovieSource } from '../../composables/useOpenMovieSource'
 
 const props = defineProps<{ projectUid: string; state: { name?: string } }>()
 
@@ -41,6 +42,12 @@ watch(() => push.tick, () => {
 const current = computed(() => figures.value.find(f => f.name === props.state.name))
 // Decision 9 (WORKBENCH_PLAN): a saved figure no longer listed is named as gone, never swapped for another
 const gone = computed(() => loaded.value && !failed.value && !!props.state.name && !current.value)
+// the image this figure is of, at the figure's view — the Movies page's open-at-source
+const openMovieSource = useOpenMovieSource()
+function openInViewer() {
+  const f = current.value
+  if (f?.imageUid) openMovieSource(props.projectUid, { name: f.name, imageUid: f.imageUid, lens: f.lens })
+}
 // a re-made figure keeps its name — its mtime busts the browser's copy of the old bytes
 const src = computed(() => current.value
   ? movieStreamUrl(props.projectUid, current.value.name, current.value.mtime) : '')
@@ -74,6 +81,10 @@ defineExpose({ exportImage })
     <div v-else-if="loaded" class="fv-empty cc-muted cc-fs-sm">
       {{ failed ? 'Could not list figures' : gone ? `Figure ${state.name} is gone` : figures.length ? 'Pick a figure' : 'No figures yet — make one from the viewer' }}
     </div>
+    <button v-if="current?.imageUid" class="fv-open cc-btn cc-btn-bare cc-btn-icon cc-btn-micro"
+            v-tooltip.left="'Open in the viewer at this view'" @click="openInViewer">
+      <i class="pi pi-locate" />
+    </button>
     <span v-if="current?.figureStale" class="fv-stale cc-muted-warn"
           v-tooltip.top="current.staleReason ?? 'Out of date'">out of date</span>
   </div>
@@ -84,5 +95,6 @@ defineExpose({ exportImage })
 .fv-img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .fv-ctrl { position: absolute; top: 0; left: 0; padding: 4px 6px; }
 .fv-empty { padding: 1rem; text-align: center; }
+.fv-open { position: absolute; top: 4px; right: 6px; }
 .fv-stale { position: absolute; bottom: 4px; right: 6px; }
 </style>

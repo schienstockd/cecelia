@@ -31,6 +31,19 @@ export interface StatUnitState {
 }
 
 export const DEFAULT_STAT_UNIT: StatUnit = 'individual'
+
+/** The charts whose points can be a summary level (each dot a cell, an image, a mouse). */
+export const STAT_UNIT_CHARTS = ['boxplot', 'violin', 'strip', 'bar'] as const
+
+/**
+ * Does a plot have a summary level? A distribution chart across images, unless each point is already
+ * fixed by the plot: a per-image metric, or a categorical measure's per-image composition. A plot with
+ * NO measure (the population summary: each image's count or share) has one too: its points are images,
+ * and the design's replicate pools them, so n counts mice as on every other plot.
+ */
+export function statUnitApplies(o: { crossImage: boolean; imageMetric: boolean; composition: boolean; chartType: string }): boolean {
+  return o.crossImage && !o.imageMetric && !o.composition && (STAT_UNIT_CHARTS as readonly string[]).includes(o.chartType)
+}
 export const DEFAULT_IMAGE_AGG: ImageAgg = 'mean'
 
 /**
