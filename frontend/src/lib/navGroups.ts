@@ -74,9 +74,9 @@ export const NAV_GROUPS: NavGroup[] = [
     heading: 'Analysis',
     items: [
       { to: '/analysis',   label: 'Analysis board', icon: 'pi-clone',     tip: 'Free-form canvas combining plots across modules, images and segmentations.', requiresProject: true },
-      { to: '/workbench',  label: 'Workbench',      icon: 'pi-th-large',  tip: 'One set on one canvas, to discuss with Claude Code.', requiresProject: true },
+      { to: '/workbench',  label: 'Workbench',      icon: 'pi-layout-dashboard',  tip: 'One set on one canvas, to discuss with Claude Code.', requiresProject: true },
       { to: '/blackboard', label: 'Blackboard',     icon: 'pi-align-left', tip: 'Shared Markdown notes and diagrams — the working record of an analysis.', requiresProject: true },
-      { to: '/notebooks',  label: 'Notebooks',      icon: 'pi-book',      tip: 'Pure-Julia downstream analysis in Pluto notebooks (load objects, pop_df, plot, export).', requiresProject: true },
+      { to: '/notebooks',  label: 'Notebooks',      icon: 'pi-file-code',      tip: 'Pure-Julia downstream analysis in Pluto notebooks (load objects, pop_df, plot, export).', requiresProject: true },
       { to: '/animation', label: 'Animation',      icon: 'pi-video', tip: 'Capture viewer snapshots and record them as movies (channels, populations, colour-by).', requiresProject: true },
       { to: '/batch-movies', label: 'Batch movies', icon: 'pi-images', tip: 'Author one config (channels, overlays, colour-by) and generate a timelapse mp4 for every selected image.', requiresProject: true },
       { to: '/movies',    label: 'Movies & figures', icon: 'pi-play-circle', tip: 'Play the project\'s movies and view its still figures — native player with adjustable speed and zoom.', requiresProject: true },
@@ -86,10 +86,30 @@ export const NAV_GROUPS: NavGroup[] = [
     heading: 'Pipeline',
     items: [
       { to: '/tasks',    label: 'Tasks',      icon: 'pi-list-check', tip: 'View and manage all running and completed analysis tasks.' },
-      { to: '/chain',    label: 'Chains', icon: 'pi-cog',        tip: 'Wire tasks into a chain and run it over a set.', requiresProject: true },
+      { to: '/chain',    label: 'Chains', icon: 'pi-workflow',        tip: 'Wire tasks into a chain and run it over a set.', requiresProject: true },
     ],
   },
 ]
+
+// Places, not steps (docs/todo/FLOW_RAIL_PLAN.md): project-wide pages you GO to, rather than steps you
+// work through on a set's images. They never appear as rail rows or in the page list. The sidebar shows
+// ICON_ROW_ROUTES as an icon row above the flow, in this order; Tasks is monitoring, so it sits in the
+// header beside the lab log (`HeaderLaunchers.vue`).
+export const ICON_ROW_ROUTES: readonly string[] = ['/workbench', '/analysis', '/notebooks', '/blackboard', '/movies', '/chain']
+export const PLACE_ROUTES: readonly string[] = [...ICON_ROW_ROUTES, '/tasks']
+
+/** The icon row's items, in order, from whatever groups are shown (a view profile may hide one). */
+export function placeItems(groups: NavGroup[]): NavItem[] {
+  const all = groups.flatMap(g => g.items)
+  return ICON_ROW_ROUTES.flatMap(to => all.filter(i => i.to === to))
+}
+
+/** The groups without the places (the page list under the flow); a group left empty is dropped. */
+export function withoutPlaces(groups: NavGroup[], drop: ReadonlySet<string> = new Set()): NavGroup[] {
+  return groups
+    .map(g => ({ ...g, items: g.items.filter(i => !PLACE_ROUTES.includes(i.to) && !drop.has(i.to)) }))
+    .filter(g => g.items.length)
+}
 
 // User custom-module categories that have NO built-in page get their own generic page + nav entry
 // (docs/CUSTOM_MODULES.md). Tasks in an existing category surface on that category's real page, so

@@ -170,6 +170,7 @@ export const RECIPES: RecipeDef[] = [
     steps: [
       { guide: 'import-images', why: 'One movie per acquisition; group them into sets by mouse or condition.' },
       ACQ_CHECK,
+      { guide: 'fix-metadata', why: 'Pixel size and frame interval set every speed; channel names are what you gate on.' },
       {
         guide: 'drift-correct',
         why: 'Tissue drift would read as movement in every track — remove it before any analysis.',
@@ -243,6 +244,7 @@ export const RECIPES: RecipeDef[] = [
     steps: [
       { guide: 'import-images', why: 'One movie per acquisition; group them into sets by condition.' },
       ACQ_CHECK,
+      { guide: 'fix-metadata', why: 'Pixel size and frame interval set every speed and distance to the structure.' },
       { guide: 'drift-correct', why: 'Tissue drift would read as movement in every track — remove it first.' },
       { guide: 'af-correct', optional: true, why: 'Only if one channel\'s signal shows in another.' },
       {

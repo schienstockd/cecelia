@@ -67,7 +67,6 @@ import ImageTable from './ImageTable.vue'
 import CollapsibleSection from './CollapsibleSection.vue'
 import CollapsiblePanel from './CollapsiblePanel.vue'
 import HeaderLaunchers from './HeaderLaunchers.vue'
-import NextStep from './NextStep.vue'
 import TeleportPopover from './TeleportPopover.vue'
 import { useCopyFlash } from '../composables/useCopyFlash'
 import { moduleKeyFromFun } from '../utils/taskModule'
@@ -571,15 +570,13 @@ const resultStyle = computed(() => result.value ? TASK_STATUS[result.value.statu
             :select-uids="selectUids"
           />
         </div>
-        <!-- a page with no right panel keeps Next in the same corner as a task page's (GUI_LAYOUT_PLAN M5) -->
-        <NextStep v-if="!$slots.right && !isMaximised" footer />
       </div>
 
       <!-- ── Right: module-specific panel (collapsible + resizable) ── -->
       <CollapsiblePanel v-if="$slots.right" :storage-key="rightWidthKey" label="functions panel"
                         :min="rightMinWidth ?? 200" :max="rightMaxWidth ?? 680"
                         :default-width="rightDefaultWidth ?? 280">
-        <!-- the module's panel, then the set recipe's next step under it (GUI_CLARITY_PLAN D13/D16) -->
+        <!-- the module's panel (the recipe's next step is the sidebar flow's arrow, FLOW_RAIL_PLAN N) -->
         <div class="right-stack">
           <slot
             name="right"
@@ -587,7 +584,6 @@ const resultStyle = computed(() => result.value ? TASK_STATUS[result.value.statu
             :selected-uids="selectedUids"
             :selected-names="selectedNames"
           />
-          <NextStep />
         </div>
       </CollapsiblePanel>
 

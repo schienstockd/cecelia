@@ -229,7 +229,7 @@ export const runChainGuide: GuideDef = {
   maturity: GUIDE_MATURITY['run-a-chain'],
   title: 'Run a pipeline over a whole set',
   group: 'Pipeline',
-  icon: 'pi-sitemap',
+  icon: 'pi-workflow',
   summary: 'Wire your steps into a chain once, then run the lot across every image in a set.',
   prereqs: [PREREQ.projectOpen, PREREQ.imageImported],
 
