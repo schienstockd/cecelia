@@ -117,6 +117,10 @@ export const RECIPES: RecipeDef[] = [
         why: 'Gate the populations the spatial steps compare; sparse populations first, the abundant last.',
         assist: { where: 'terminal', text: 'Proposes a gate you review (✦), and moves or removes only its own; Kiwi describes one' },
       },
+      {
+        guide: 'check-populations',
+        why: 'Check each gate caught the cells you meant: their markers, counts and proportions across images.',
+      },
       { guide: 'spatial-analysis', why: 'The neighbour graph first, then who touches whom.', assist: READOUT },
       {
         page: '/spatial', label: 'Detect aggregates', optional: true,
@@ -145,6 +149,10 @@ export const RECIPES: RecipeDef[] = [
         guide: 'cluster-cells',
         why: 'Too many markers to gate by hand: Leiden finds the populations, you name them.',
         assist: { where: 'kiwi', text: 'Describes a cluster from its marker profile; you name it' },
+      },
+      {
+        guide: 'check-populations',
+        why: 'Check each named population is what you called it: its markers, counts and proportions across sections.',
       },
       { guide: 'spatial-analysis', why: 'The neighbour graph is what tissue regions are clustered from.', assist: READOUT },
       {

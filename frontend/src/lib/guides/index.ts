@@ -25,6 +25,7 @@ import { acquisitionCheckGuide } from './acquisitionCheck'
 import { gatePopulationsGuide } from './gatePopulations'
 import { notebooksGuide } from './notebooks'
 import { plotsGuide } from './plots'
+import { phenotypeGuide } from './phenotype'
 import { recordMovieGuide } from './movies'
 import { animationGuide } from './animation'
 import {
@@ -58,6 +59,7 @@ export const GUIDES: GuideDef[] = [
   clusterRegionsGuide,
   correctAMaskGuide,
   // Explore — use those populations
+  phenotypeGuide,
   behaviourStatesGuide,
   spatialAnalysisGuide,
   // Analysis — free-form surfaces

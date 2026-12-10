@@ -212,14 +212,6 @@ export const UNGUIDED: UnguidedFeature[] = [
   } },
 
   // ── Explore ──
-  { id: 'phenotype', title: 'Phenotype page', group: 'Explore', maturity: covering(['/phenotype'], {
-    tier: 'experimental', testedOn: 'A real measured fixture; synthetic',
-    evidence: [
-      { path: 'app/test/suite/plots.jl', test: 'plot count (raw + proportion normalize) — population summary',
-        failsIf: 'a population count or proportion is wrong' },
-    ],
-    next: [todo('Record a hand-check: counts against a manual tally on one image')],
-  }) },
   { id: 'cell-contacts', title: 'Cell contacts', group: 'Explore', maturity: covering(
     ['spatialAnalysis.cellContacts', 'spatialAnalysis.contactsMeshes'], {
       tier: 'beta', testedOn: 'A real measured fixture; a real movie',
