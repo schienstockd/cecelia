@@ -1,6 +1,6 @@
 # Viewer split — phase 2 (the script)
 
-**Status:** plan, 2026-12-10. Follows [`GUI_LAYOUT_PLAN.md`](GUI_LAYOUT_PLAN.md) § Splitting the viewer,
+**Status:** built, 2026-12-10 (S1–S6 in PRs). Follows [`GUI_LAYOUT_PLAN.md`](GUI_LAYOUT_PLAN.md) § Splitting the viewer,
 whose V0 moved the sidebar sections, the time rows and the playback loop out. It deliberately left
 the script alone, and two of its rows (`VwAdvanced.vue`, `useVwShare.ts`) never landed.
 
@@ -111,6 +111,8 @@ commit time, where a finding can ship with a tag. The vitest ceiling fails CI in
 file that grew 2.5k lines in a month needs.
 
 ## Expected result
+
+**Landed (2026-12-10):** 7,982 → 5,496 lines over S1–S6, ceiling 5,650. That is about 600 more than estimated, because S4 kept `benchSave`, the crash hold and the shader / canvas probes with the render core that writes them. The share toast became `composables/useShareToast.ts`, shared with `useCanvasShare`, and that is the one reuse S6 found.
 
 S1–S6 move about 2,850 script lines and about 200 template lines. That leaves **about 4,900
 lines**: a script of about 3,910 (the render core, overlay data and the hub), about 680 of template
