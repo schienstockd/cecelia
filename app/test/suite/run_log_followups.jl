@@ -128,32 +128,76 @@
         s = only(filter(d -> d["run"]["taskId"] == trk, stale_outputs_for(img).stale))
         @test only(s["because"])["replacedBy"]["taskId"] == fix
 
-        # Deliberate: a write-into is never the MAKER of what a later track run read, even one that
+        # A write-into is not the MAKER of what a later whole-segmentation track run read, even one that
         # rebuilt the table. A re-measure stale on its own intensity image stays flagged, but tracks
         # made after it read clean — they link on label-geometry centroids, not intensities.
+        add_br!(img) = commit_state!(img) do raw
+            l = Dict{String,Any}(String(k) => v for (k, v) in raw["labels"])
+            l["br"] = ["br.zarr"]; raw["labels"] = l
+        end
         Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
         img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        add_br!(img); img = init_object("testpr", "KDIeEm")
         run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
         rm = run!("segment.measureLabels", Dict{String,Any}("outputValueName" => "B", "intensityValueName" => "smoothed"))
         trk = run!("tracking.bayesian_tracking", tp)
+        # a plain reader of B after the track run reads the re-measure's columns too
+        br = run!("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "br"))
+        @test isempty(stale_outputs_for(img).stale)
         sm = run!("cleanupImages.smooth", Dict{String,Any}("valueName" => "default"))      # replaces `smoothed`
         st = stale_outputs_for(img)
         s = only(filter(d -> d["run"]["taskId"] == rm, st.stale))
         @test only(s["because"])["replacedBy"]["taskId"] == sm
         @test !any(d -> d["run"]["taskId"] == trk, st.stale)
         @test !any(d -> d["run"]["taskId"] == trk, st.unknown)
-
-        # Deliberate: a bare label correction (no measures) stales no track run — the h5ad and the centroids
-        # the tracks linked on are unchanged — and the next re-measure stales the tracks.
+        s = only(filter(d -> d["name"] == "br", st.stale))
+        @test s["run"]["taskId"] == br && first(s["because"])["madeBy"]["taskId"] == rm
+        @test last(s["because"])["replacedBy"]["taskId"] == sm
+        # tracking limited to a population gated on B reads B's table: its cells were picked by gates on
+        # the intensities the re-measure took from the replaced `smoothed`
+        gtrk = run!("tracking.bayesian_tracking", Dict{String,Any}("valueName" => "B", "popsToTrack" => ["/qc"]))
+        s = only(filter(d -> d["run"]["taskId"] == gtrk, stale_outputs_for(img).stale))
+        @test first(s["because"])["madeBy"]["taskId"] == rm
+        @test last(s["because"])["replacedBy"]["taskId"] == sm
+        # a re-measure after the tracks rebuilt the table: the plain reader's maker stops there
         Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
         img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        add_br!(img); img = init_object("testpr", "KDIeEm")
         run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
+        run!("segment.measureLabels", Dict{String,Any}("outputValueName" => "B", "intensityValueName" => "smoothed"))
+        run!("tracking.bayesian_tracking", tp)
+        run!("segment.measureLabels", mp)
+        run!("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "br"))
+        run!("cleanupImages.smooth", Dict{String,Any}("valueName" => "default"))
+        @test !any(d -> d["name"] == "br", stale_outputs_for(img).stale)
+
+        # A bare label correction (no measures) rewrites B's pixels in place: it records a `replaces` of
+        # B, so a reader of the pixels (branching) is flagged — but no track run is: the h5ad and the
+        # centroids the tracks linked on are unchanged, and the next re-measure stales the tracks.
+        Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
+        img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        add_br!(img); img = init_object("testpr", "KDIeEm")
+        seg = run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
         trk = run!("tracking.bayesian_tracking", tp)
-        run!("segment.correct", Dict{String,Any}("valueName" => "B"))
+        br = run!("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "br"))
+        r = run_replaces("segment.correct", img, Dict{String,Any}("valueName" => "B"))
+        @test r !== nothing && r["name"] == "B" && r["ns"] == "labels" && r["taskId"] == seg
+        cor = run!("segment.correct", Dict{String,Any}("valueName" => "B"))
+        st = stale_outputs_for(img)
+        s = only(st.stale)
+        @test s["name"] == "br" && s["run"]["taskId"] == br && only(s["because"])["replacedBy"]["taskId"] == cor
+        @test !any(d -> d["run"]["taskId"] == trk, st.unknown)
+        # a branching run after the correction read the corrected pixels
+        run!("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "br"))
         @test isempty(stale_outputs_for(img).stale)
         rm = run!("segment.measureLabels", mp)
         s = only(filter(d -> d["run"]["taskId"] == trk, stale_outputs_for(img).stale))
         @test only(s["because"])["replacedBy"]["taskId"] == rm
+        # a correction that rewrote no pixel is logged `unchanged`, which drops its `replaces`
+        Cecelia.open_run_log!(img, "segment.correct", "B", Dict{String,Any}("valueName" => "B");
+                              task_id = "noop2", replaces = r)
+        close_run_log!(img, "noop2", "done"; unchanged = true)
+        @test !haskey(_rl_find(img, "noop2"), "replaces")
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
         had_kpv ? (zarr["keepPreviousVersion"] = old_kpv) : delete!(zarr, "keepPreviousVersion")

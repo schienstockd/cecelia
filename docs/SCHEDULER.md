@@ -1327,7 +1327,7 @@ what says it happened. All three fields are absent on older entries and when the
 | `inputs` | `[{param, name, ns?, version?, pinned?}]` — every `valueNameSelection` param that does not write (the leaves `_history_leaves` reads for pre-flight and chain-from-history). An empty picker is resolved to the active name it meant. `version` is the pin (`params["version"]`, `pinned: true`) for `valueName`, else `_latest` of a fresh `ccid.json` read — on image versions and label sets; other namespaces carry the name only. Populations stay in `params` (`run_pop_reads`) |
 | `gates` | `[{valueName, path, hash, popType?}]` — every gated population the run reads (`run_gates`: every population picker, track pickers included — `B/qc/_tracked` reads the cell gate `/qc`; `popType: "track"` for a track gate; cluster/region pops are not gates), with the content hash of its gate definition when the run started (`pop_gate_hashes`; covers the parent chain — it names the gate, not the data: a re-segmentation changes cells under the same hash). Gates are edited in place; `gate_state_for_hash` finds the gate a hash names in the sidecar or `gating/{vn}.history.jsonl` (`docs/POPULATION.md` → Storage). A population not in the sidecar is left out |
 | `unchanged` | `true` on a `done` run that left its output byte-identical (its task returned `"unchanged" => true` — a `segment.correct` whose every op was a no-op). Stamped at close, which drops `replaces`: nothing was overwritten, and the run is never anyone's maker |
-| `replaces` | `{name, ns?, version?, taskId?, at?, fun?}` when the output already existed and this run overwrites it: an image version (unless `keepPreviousVersion`), a label set (always — label writers never version), or for a write-into task (tracking, `segment.measureLabels`) the newest earlier run that shares a step with it and wrote that label set — a re-measure names the segment + measure run, a re-track the tracking composite, never the segmentation the tracks went into. `taskId`/`at`/`fun` name the newest `done` run that made it, from the log or its archive; absent = the output predates the log or came from outside it |
+| `replaces` | `{name, ns?, version?, taskId?, at?, fun?}` when the output already existed and this run overwrites it: an image version (unless `keepPreviousVersion`), a label set (always — label writers never version), or for a write-into task (tracking, `segment.measureLabels`) the newest earlier run that shares a step with it and wrote that label set — a re-measure names the segment + measure run, a re-track the tracking composite, never the segmentation the tracks went into; for a task that rewrites a label set in place (`"rewritesInPlace"`, a bare `segment.correct`) that label set, naming its newest plain writer. `taskId`/`at`/`fun` name the newest `done` run that made it, from the log or its archive; absent = the output predates the log or came from outside it |
 
 **What is stale downstream** — `stale_outputs_for(img)` (`app/src/correction_staleness.jl`, beside the
 correction staleness enumerator) reads the two fields back. An output is stale when its current maker
@@ -1336,15 +1336,21 @@ maker is stale; each entry carries `because`, the chain of links (`{read, replac
 `{read, madeBy}`). A `replaces` with a version matches a read of that version only, so a step pinned to
 `v1` is not stale when `v2` is overwritten. A maker with no `inputs` for a task that reads names was
 logged before inputs were recorded: `unknown`, never stale — and so is what was made from it, and a read
-whose version has several possible makers that disagree (several writers, or a pinned version its one
-logged writer may not have made: a minted version records no `replaces`). A track run reads the labels,
+whose version has several possible makers that disagree (several plain writers, or a pinned version its
+one logged writer may not have made: a minted version records no `replaces`; a write-into mints none, so
+it never adds a candidate version). A track run reads the labels,
 so a re-track neither stales nor clouds the one before it, and a write-into's maker is the label set's
-plain writer, never an earlier write-into — even one that rebuilt the table. That asymmetry with
+plain writer, never an earlier write-into — even one that rebuilt the table, unless the run reads the
+table through a gated population (below). That asymmetry with
 "replaced" below is deliberate: a re-measure that has itself gone stale (on the intensity image it
-read through `intensityValueName`) stays flagged, but a track run after it reads clean, because
-whole-segmentation tracking links on label-geometry centroids, which do not depend on the intensity
-image (tracking restricted to a population gated on those intensities is a known gap: populations are
-not `inputs`). A later write-into of another kind is a replaced input only
+read through `intensityValueName`) stays flagged, but a whole-segmentation track run after it reads
+clean, because it links on label-geometry centroids, which do not depend on the intensity image. A
+track run limited to a gated population on the label set (`popsToTrack`, any population picker naming
+it — `gated_pop_refs`) reads the table: its cells were picked by gates on those columns, so a rebuilding
+write-into of another kind is its maker too, and a stale re-measure stales it (`madeBy`). A PLAIN reader
+of the label set (branching, a clustering) reads every column on it: its makers are the newest writer and
+each write-into before it back to the newest that rebuilt the table, so a track run in between does not
+hide a stale re-measure. A later write-into of another kind is a replaced input only
 when it rebuilds the table (its `replaces` chain leads back to a plain writer): a re-measure after
 tracking rebuilds the centroids tracking read and drops the track columns, so it stales the tracks; a
 re-track after a re-measure only adds track columns, so the measures stay current. A label correction
@@ -1359,8 +1365,10 @@ cannot tell that apart from a re-track without a spec-level "rebuilds the table"
 `segment.correct` (label correction with no measures, replayed from a chain or the REPL) deliberately
 stales no track run: the h5ad and the centroids the tracks were linked on are unchanged, and the next
 re-measure rebuilds the table and stales the tracks then (the run's own log warns that the h5ad
-describes the pre-correction labels). It records no `replaces`, so a reader of the label pixels
-(branching) is not flagged after it either — a known gap. A write-into stays current until a later run of the same label set that shares a step with it supersedes it (a re-segment + measure supersedes a lone re-measure, a re-track a track correction); a re-measure shares no step with tracking, so it does not hide stale tracks. A re-measure `replaces` the label set as a whole: the record does not tell a reader of its pixels (branching) from a reader of its measures, so the first is flagged too, and a population reader (clustering) is not followed at all (populations are not `inputs`). Archive included. Surfaced per image as
+describes the pre-correction labels). It does rewrite the pixels in place: its spec declares
+`"rewritesInPlace": "valueName"` (`task_rewrites_in_place_key`), so it records a `replaces` of the label
+set (naming its newest plain writer; dropped when no pixel changed, as above), and a reader of the
+label pixels (branching) made before it is flagged — while no write-into of that set is. A write-into stays current until a later run of the same label set that shares a step with it supersedes it (a re-segment + measure supersedes a lone re-measure, a re-track a track correction); a re-measure shares no step with tracking, so it does not hide stale tracks. A re-measure `replaces` the label set as a whole: the record does not tell a reader of its pixels (branching) from a reader of its measures, so the first is flagged too — and so is a pixel-only reader whose makers include a stale re-measure under a track run. A population picker is followed only for a write-into on its own label set (gated tracking, above); otherwise a population reader (clustering) is not followed through it (populations are not `inputs`). Archive included. Surfaced per image as
 `stale` / `staleUnknown` in the analysis lineage (`GET /api/analysis/lineage`, MCP
 `get_analysis_lineage`). In the GUI, `stale` (not `staleUnknown`) shows on the image table's QC dot, one finding per output under the task that made it, and as a Run-panel note when the picked task reads a stale plain output (`lib/staleOutputs.ts`). Report only — nothing is deleted or re-run.
 

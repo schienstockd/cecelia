@@ -119,7 +119,8 @@ function _run_task(task::SegmentCorrect, img::CciaImage, params::Dict{String,Any
     ops = p.labelOps
     if isempty(ops)
         on_log("[INFO] No correction ops — nothing to do.")
-        return Dict{String,Any}("valueName" => p.valueName, "nOps" => 0)
+        # nothing written: logged `unchanged`, so its in-place `replaces` stales no pixel reader
+        return Dict{String,Any}("valueName" => p.valueName, "nOps" => 0, "unchanged" => true)
     end
     on_log("[INFO] $(length(ops)) label correction op(s) on $(p.valueName)")
     on_progress(1, 5)
@@ -198,12 +199,14 @@ function _run_task(task::SegmentCorrect, img::CciaImage, params::Dict{String,Any
     # an id the user believed was there is itself an interesting audit trail.
     per_op_pixels = Int[]
     n_before, n_after = 0, 0
+    counted = false        # the pixel counts were read: only then can "0 rewritten" mean unchanged
     try
         if isfile(result_file)
             r = JSON3.read(read(result_file, String), Dict{String,Any})
             per_op_pixels = [Int(x) for x in get(r, "perOpPixels", Int[])]
             n_before = Int(get(r, "nLabelsBefore", 0))
             n_after  = Int(get(r, "nLabelsAfter",  0))
+            counted = true
         end
     catch e
         on_log("[WARN] could not read the runner's result blob: $e")
@@ -242,10 +245,11 @@ function _run_task(task::SegmentCorrect, img::CciaImage, params::Dict{String,Any
     # Otherwise call out the staleness plainly — running this task alone (REPL escape hatch) leaves
     # the h5ad describing the PRE-correction row set; the composite (segment.correct_measures) is
     # what chains the re-measure + obs carry-over.
-    n_pixels = Int(get(metrics, "nPixelsRewritten", 0))
-    if n_pixels == 0
+    noop = label_correction_noop(counted, metrics)
+    if noop
         on_log("[INFO] No pixels rewritten — labels store unchanged; downstream composite steps skipped.")
     else
+        counted || on_log("[WARN] the runner's pixel counts could not be read — treating the labels as changed.")
         on_log("[WARN] labelProps h5ad still describes the pre-correction labels — run " *
                "segment.correct_measures (composite) to re-measure with obs carry-over, or " *
                "segment.measureLabels manually.")
@@ -265,8 +269,14 @@ function _run_task(task::SegmentCorrect, img::CciaImage, params::Dict{String,Any
                      "outputValueName" => p.valueName,
                      "nOps"            => length(ops),
                      "metrics"         => metrics,
-                     "skipDownstream"  => n_pixels == 0,
+                     "skipDownstream"  => noop,
                      # …and the run log records the run as `unchanged` (no `replaces`), so the tracks
                      # and measures on this label set are not reported stale by a no-op (`run_unchanged`)
-                     "unchanged"       => n_pixels == 0)
+                     "unchanged"       => noop)
 end
+
+# Did the correction rewrite no pixel? Only when the runner's counts were read (`counted`): a missing or
+# unreadable result blob says nothing, so the labels are treated as changed — the composite re-measures
+# and the run log keeps its `replaces`.
+label_correction_noop(counted::Bool, metrics::AbstractDict)::Bool =
+    counted && Int(get(metrics, "nPixelsRewritten", 0)) == 0
