@@ -24,6 +24,30 @@ from skimage import morphology, segmentation
 from scipy import ndimage
 
 
+def px_radius(um, phys_size_um):
+    """Microns → a whole-pixel morphological radius on an axis of ``phys_size_um`` µm/px. 0 stays off,
+    and a value the user SET is at least 1 px — rounding it to "off" reads as the control being broken."""
+    um = float(um)
+    if um <= 0:
+        return 0
+    return max(1, int(round(um / max(float(phys_size_um), 1e-6))))
+
+
+def halo_labels(labels, radius_px, whole_cell=False):
+    """The halo store for ``labels``: each object grown by ``radius_px``, keeping its id, so Measure
+    pairs it with its object (``halo_{measure}_intensity_N``).
+
+    A RING by default (the grown object minus the object itself), so a marker is read around the
+    object rather than diluted by its inside; ``whole_cell`` keeps the whole grown object. Growth stops
+    where two objects meet (``expand_labels``), so rings never overlap. Shared by every segmenter that
+    offers ``haloSize`` — SegmentationUtils' subclasses and ``segment.ridges``.
+    """
+    grown = segmentation.expand_labels(labels, radius_px)
+    if not whole_cell:
+        grown[labels > 0] = 0
+    return grown.astype(labels.dtype, copy=False)
+
+
 def count_labels(arr):
     """Number of distinct non-zero label IDs in a label array — the objective cell count for QC.
     Label IDs are assigned globally-incrementing across tiles AND timepoints, so this is the total
@@ -316,9 +340,8 @@ class SegmentationUtils:
         return 0.0 if um <= 0 else um / max(self.phys_size_x, 1e-6)
 
     def _px_radius(self, um):
-        """Microns → a whole-pixel morphological radius. 0 stays off; anything set is at least 1 px."""
-        px = self.px_from_um(um)
-        return 0 if px <= 0 else max(1, int(round(px)))
+        """Microns → a whole-pixel morphological radius — see the module ``px_radius``."""
+        return px_radius(um, self.phys_size_x)
 
     def px_area_from_um2(self, um2):
         """Square microns → pixel COUNT. Uses both axes: assuming square pixels is fine on this
@@ -1376,16 +1399,8 @@ class SegmentationUtils:
         return arr
 
     def halo_labels(self, labels):
-        """The halo store for ``labels``: each object grown by ``halo_size`` px, keeping its id.
-
-        A RING by default (the grown object minus the object itself), so a membrane marker is read
-        around the nucleus rather than diluted by its inside; ``halo_whole_cell`` keeps the whole grown
-        object. Growth stops where two objects meet (``expand_labels``), so rings never overlap.
-        """
-        grown = segmentation.expand_labels(labels, self.halo_size)
-        if not self.halo_whole_cell:
-            grown[labels > 0] = 0
-        return grown.astype(labels.dtype, copy=False)
+        """The halo store for ``labels`` at this run's ``halo_size`` — see the module ``halo_labels``."""
+        return halo_labels(labels, self.halo_size, self.halo_whole_cell)
 
     # The two Y/X faces of each axis, as an index into the LAST two axes of `vol` — so one table
     # serves a 2D [Y,X] mask and a 3D [Z,Y,X] volume (`Ellipsis` absorbs the leading axes).

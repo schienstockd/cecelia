@@ -240,7 +240,7 @@ export function brickWorldFromMeta(
 export function viewFootprintAabb(
   cam: OrbitCamera, ext: Vec3, aspect: number, ortho: boolean,
 ): { min: Vec3; max: Vec3 } | null {
-  const { fwd, right, up } = cameraBasis(cam.yaw, cam.pitch)
+  const { fwd, right, up } = cameraBasis(cam.yaw, cam.pitch, cam.roll)
   const tw = VIEW_HALF_ANGLE * Math.max(aspect, 1e-3)
   const th = VIEW_HALF_ANGLE
   const dist = Math.max(cam.dist, 1e-3)
@@ -347,7 +347,7 @@ export function brickViewportFromCamera(
     }
   }
   const halfH = Math.max(1e-3, visibleExtentUm(cam.dist, 1)[1] / 2)
-  const { right, up } = cameraBasis(cam.yaw, cam.pitch)
+  const { right, up } = cameraBasis(cam.yaw, cam.pitch, cam.roll)
   const aim = [0, 1, 2].map(a => right[a] * cam.panX + up[a] * cam.panY)
   return {
     t,

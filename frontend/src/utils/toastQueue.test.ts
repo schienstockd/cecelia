@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toEntry, pushToast, droppedIds, lifeLeft, TOAST_MAX, TOAST_STYLE } from './toastQueue'
+import { toEntry, pushToast, droppedIds, lifeLeft, TOAST_MAX, TOAST_STYLE, toastSeverity } from './toastQueue'
 import { SEVERITY } from '../lib/severity'
 
 describe('toEntry', () => {
@@ -52,5 +52,13 @@ describe('TOAST_STYLE', () => {
     expect(TOAST_STYLE.success.icon).toBe(SEVERITY.ok.icon)
     expect(TOAST_STYLE.warn.color).toBe(SEVERITY.warn.color)
     expect(TOAST_STYLE.error.icon).toBe(SEVERITY.fail.icon)
+  })
+})
+
+describe('toastSeverity', () => {
+  it('maps each traffic-light level onto the toast with the same style', () => {
+    expect(toastSeverity('ok')).toBe('success')
+    expect(toastSeverity('warn')).toBe('warn')
+    expect(toastSeverity('fail')).toBe('error')
   })
 })

@@ -128,11 +128,40 @@ export function landscapeViewL0(opts: {
 }): L0Rect | null {
   const { mode, cam, meta, canvasW, canvasH, perspective } = opts
   if (canvasW <= 0 || canvasH <= 0) return null
+  // A turned picture (quarter turns) still shows one image rectangle; its tiles are placed back onto
+  // the screen's by `imageTileGrid` / `screenTileIds`.
   if (mode === 'volume') {
     const faceOn = Math.abs(Math.sin(cam.yaw)) < 1e-3 && Math.cos(cam.yaw) > 0 && Math.abs(cam.pitch) < 1e-3
     if (perspective || !faceOn) return null
   }
   return cameraViewL0(cam, meta, canvasW, canvasH)
+}
+
+/**
+ * The image-aligned grid the backend tiles `landscapeViewL0` with, for a screen grid of `rows × cols`
+ * turned `quarters` clockwise (`OrbitCamera.roll`): on its side the image rect is `cols × rows` tiles.
+ */
+export function imageTileGrid(rows: number, cols: number, quarters: number): { rows: number; cols: number } {
+  return ((quarters % 4) + 4) % 2 === 1 ? { rows: cols, cols: rows } : { rows, cols }
+}
+
+/**
+ * Image-grid tile id → the screen tile showing it, for a screen grid `rows × cols` turned `quarters`
+ * clockwise. A clockwise turn puts the image's top-left at the screen's top-right, so screen
+ * (r, c) shows image tile (row R'−1−c, col r) at 90°, (R−1−r, C−1−c) at 180°, (c, R−1−r) at 270°.
+ */
+export function screenTileIds(rows: number, cols: number, quarters: number): Map<string, string> {
+  const q = ((Math.round(quarters) % 4) + 4) % 4
+  const img = imageTileGrid(rows, cols, q)
+  const out = new Map<string, string>()
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const [ri, ci] = q === 0 ? [r, c]
+      : q === 1 ? [img.rows - 1 - c, r]
+      : q === 2 ? [rows - 1 - r, cols - 1 - c]
+      : [c, rows - 1 - r]
+    out.set(cellLabel(ri, ci), cellLabel(r, c))
+  }
+  return out
 }
 
 type SourceRunValue = string | number | Record<string, [number, number]>

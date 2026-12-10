@@ -252,8 +252,9 @@ export function hexViewState<T extends { layers?: Record<string, { colormap?: un
 export function volumeViewState(vs: ViewerViewState | null, perspective = false): ViewerViewState {
   if (vs?.dims?.ndisplay === 3) return vs
   const t = vs?.dims?.current_step?.[0] ?? 0
+  const roll = Number(vs?.camera?.angles?.[2] ?? 0)   // the picture's turn carries; straight on otherwise
   return {
-    camera: { angles: [0, 0, 0], perspective: perspective ? 1 : 0 } as unknown as ViewerViewState['camera'],
+    camera: { angles: [0, 0, roll], perspective: perspective ? 1 : 0 } as unknown as ViewerViewState['camera'],
     dims: { ndisplay: 3, current_step: [t, 0], point: [t, 0] },
     layers: vs?.layers ?? {},
     canvas: vs?.canvas ?? { width: 0, height: 0 },

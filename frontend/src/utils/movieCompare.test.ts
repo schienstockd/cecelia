@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  normaliseItems, isComparison, compareSuffix, comparePasses, compareActionTip, versionsFromConfig,
+  normaliseItems, isComparison, compareSuffix, shownVersionSuffix, comparePasses, compareActionTip, versionsFromConfig,
   segmentationsFromConfig, compareShape,
 } from './movieCompare'
 
@@ -156,5 +156,14 @@ describe('segmentationsFromConfig', () => {
 
   it('has NO legacy migration — no config ever carried masks', () => {
     expect(segmentationsFromConfig({}, ['a'])).toEqual([])
+  })
+})
+
+describe('shownVersionSuffix', () => {
+  it('names a recording after the version shown, but not the default one', () => {
+    expect(shownVersionSuffix('denoised')).toBe('denoised')
+    expect(shownVersionSuffix('default')).toBe('')
+    expect(shownVersionSuffix('')).toBe('')
+    expect(shownVersionSuffix(null)).toBe('')
   })
 })

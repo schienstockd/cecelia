@@ -2132,11 +2132,17 @@ in 2D a top-down MIP of the neighbouring planes, in 3D the same box rotatable, m
 (hand / pointer / pencil, the name leads each tooltip — worded chips wrapped 2D/3D onto a second row on a
 narrow panel) (what a click does —
 Select is the same knob as the pop manager's pointer button, same glyph; **Edit** is the reserved slot for the redesigned
-correction tools: a Coming soon banner under the header, an empty panel, nothing edits, not persisted), **2D / 3D**, reset view ⟳ and **⚙**. ⚙ holds renderer, cache,
+correction tools: a Coming soon banner under the header, an empty panel, nothing edits, not persisted), **2D / 3D**, reset view ⟳, **turn 90°** anticlockwise / clockwise (plus a **90°/180°/270°** button, shown only while turned, that straightens) and **⚙**. ⚙ holds renderer, cache,
 quality, 3D projection, the **corner** overlay (overview in 2D, XYZ axes in 3D)
 and the **Debug** switch, which shows the Debug section (off by default, `cc.vw.debug`). The overview / axes
 sit top right (80 px tall); both floating boxes start under them, level. The cache maps (tile / brick residency) are
 in the Debug section, off by default — a renderer diagnostic, not on the image.
+**Turn** (`rotateView` → `rotateQuarter`, `utils/volumeViewer.ts`) is `OrbitCamera.roll`, quarter turns only,
+applied last in every shader's camera (`camera()` / `tileNdc`), so 2D and 3D, overlays and picking all turn
+together; quarter turns keep every screen rectangle an image rectangle (`viewerPick.ts`). Reset view keeps the turn (the angle button straightens); the AI landscape's per-tile counts are asked on the
+image-aligned grid (`imageTileGrid`) and mapped back onto the screen tiles (`screenTileIds`, `utils/landscape.ts`);
+it persists with the camera and records: `angles[2]` of the view state (degrees), read by
+`render_animation_run.py` (`view_camera`) and the Julia crop (`view_quarters`, `movie_render.jl`).
 **Shortcuts** sits at the panel's foot (and in the header's Help ▾).
 **Playback bar** (V2, `VwPlaybackBar` + `VwTimeControls`): time, z and level float on the image,
 bottom centre, just above the strip where the scale bar and the status chips sit. Two rows on one grid
@@ -2908,7 +2914,7 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
   *Colour* and *Cell ids*.
 - **HOW it looks** — the right sidebar sections (`components/viewerWindow/Vw*Section.vue`).
 - **Version** — the provenance chip in `VwHeader.vue` (a picker when the image has several).
-- **Share ▾** (`VwHeader.vue`) — Record movie… (`QuickMovie.vue` in a popover), Save image, Draw and
+- **Share ▾** (`VwHeader.vue`) — Save image, Save as figure (one click, the frame on screen, `utils/viewFigure.ts`), Record movie… (`QuickMovie.vue` in a popover), Draw and
   note (AI on only).
 - **⚙ Advanced** — Remember (`viewerAutoSaveLayerProps`) and Re-read from disk.
 - **Auto-update on task results** — `composables/useViewerAutoUpdate.ts`, mounted once in `App.vue`

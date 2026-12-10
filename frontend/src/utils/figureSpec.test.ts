@@ -117,10 +117,10 @@ describe('figureName / figureTipText', () => {
     expect(figureName('img', [64], '')).toBe('img_t64')
   })
   it('says which frames the button will take, auto included', () => {
-    expect(figureTipText(figureFrames(50, 110, 10))).toBe('Save t50–110, every 10: 7 frames → Movies')
-    expect(figureTipText(figureFrames(0, 180, null))).toBe('Save t0–161, every 23 (auto): 8 frames → Movies')
-    expect(figureTipText(figureFrames(64, 64, null))).toBe('Save this view as a figure (t64) → Movies')
-    expect(figureTipText(null)).toBe('Save this view as a figure → Movies')
+    expect(figureTipText(figureFrames(50, 110, 10))).toBe('Save t50–110, every 10: 7 frames → Movies & figures')
+    expect(figureTipText(figureFrames(0, 180, null))).toBe('Save t0–161, every 23 (auto): 8 frames → Movies & figures')
+    expect(figureTipText(figureFrames(64, 64, null))).toBe('Save this view as a figure (t64) → Movies & figures')
+    expect(figureTipText(null)).toBe('Save this view as a figure → Movies & figures')
   })
 })
 

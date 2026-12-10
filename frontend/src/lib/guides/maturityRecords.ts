@@ -291,6 +291,15 @@ export const GUIDE_MATURITY = {
     needs: 'Tracks with known behaviour switches',
     datasetAsk: 'behaviour-switch-tracks',
   },
+  'check-populations': {
+    tier: 'experimental',
+    testedOn: 'A real measured fixture; synthetic',
+    evidence: [
+      { path: 'app/test/suite/plots.jl', test: 'plot count (raw + proportion normalize) — population summary',
+        failsIf: 'a population count or proportion is wrong' },
+    ],
+    next: [todo('Record a hand-check: counts against a manual tally on one image')],
+  },
   'spatial-analysis': {
     tier: 'experimental',
     testedOn: 'A real measured fixture; synthetic',

@@ -459,6 +459,21 @@ function task_writes_into_key(task::CciaTask)::String
 end
 
 """
+    task_rewrites_in_place_key(fun_name) -> String
+
+The param key naming the label set a task rewrites IN PLACE (its spec's `"rewritesInPlace"`), or `""`.
+A bare `segment.correct` edits the label pixels of the set it reads and names no output, so the run log
+records a `replaces` of that set (`run_replaces`) and the staleness walk flags readers of its pixels.
+Not folded through a composite: `segment.correct_measures` writes into the set through its re-measure.
+"""
+function task_rewrites_in_place_key(fun_name::AbstractString)::String
+    t = try _task_from_fun_name(String(fun_name)) catch; nothing end
+    (t === nothing || t isa CompositeTask) && return ""
+    spec = _task_spec(t)
+    isnothing(spec) ? "" : string(something(get(spec, "rewritesInPlace", nothing), ""))
+end
+
+"""
     task_fixed_output(fun_name) -> String
 
 The output version a task ALWAYS writes, declared at its spec's top level (`"outputValueName":

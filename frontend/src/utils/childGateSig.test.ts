@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { childGateSignature, type FlatPopLite } from './childGateSig'
+import { childGateSignature, liveGateColour, type FlatPopLite } from './childGateSig'
 
 // The signature drives when GatePlotPanel re-fetches its (server-projected) gate outlines: it must
 // move exactly when the DIRECT children of the displayed parent, or their gates, change — and stay
@@ -58,5 +58,17 @@ describe('childGateSignature', () => {
   it('serialises a gate-less (filter/cluster) pop stably as null', () => {
     const filterPops: FlatPopLite[] = [{ path: '/A/c', parent: '/A' }]
     expect(childGateSignature(filterPops, '/A')).toBe('/A/c:null')
+  })
+})
+
+// A recolour leaves the gate spec alone, so childGateSignature doesn't move and the outlines are not
+// re-fetched — the plot painted the gate in the colour it was fetched with until a new plot was made.
+describe('liveGateColour', () => {
+  it('paints an outline in the store colour, not the stale one it was fetched with', () => {
+    const colourOf = liveGateColour([{ path: '/nuc', colour: '#f59e0b' }])
+    expect(colourOf('/nuc', '#ec4899')).toBe('#f59e0b')
+  })
+  it('falls back to the fetched colour for a pop the store does not know (yet)', () => {
+    expect(liveGateColour([])('/new', '#ec4899')).toBe('#ec4899')
   })
 })

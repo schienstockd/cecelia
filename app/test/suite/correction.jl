@@ -342,6 +342,18 @@ end
     for empty_val in (nothing, "", "[]", Any[])
         @test isempty(Cecelia.parse_label_ops(empty_val))
     end
+    # …and a run with no ops wrote nothing: it says `unchanged`, so the run log drops its in-place
+    # `replaces` and no reader of the label pixels is reported stale by it
+    let img = add_image!(add_set!(create_project!(name = "segcorrect-noop-$(rand(1000:9999))"); name = "s"); name = "img")
+        r = Cecelia._run_task(Cecelia.SegmentCorrect(), img,
+                              Dict{String,Any}("valueName" => "B", "labelOps" => "[]"); on_log = _ -> nothing)
+        @test r["nOps"] == 0 && Cecelia.run_unchanged(r)
+    end
+    # a no-op only when the runner's pixel counts were read: unread counts mean "maybe changed", so the
+    # composite still re-measures and the run keeps its `replaces`
+    @test Cecelia.label_correction_noop(true, Dict{String,Any}("nPixelsRewritten" => 0))
+    @test !Cecelia.label_correction_noop(true, Dict{String,Any}("nPixelsRewritten" => 5))
+    @test !Cecelia.label_correction_noop(false, Dict{String,Any}("nPixelsRewritten" => 0))
 
     # every malformed shape is a ParamValidationError at submit time
     for bad in ("not json", "{\"op\":\"label.remove\"}",

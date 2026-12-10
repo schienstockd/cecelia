@@ -107,7 +107,7 @@ def request_adapter(prefer: str = "high-performance"):
 def view_camera(camera: Mapping, snap_h: Optional[float], n_x: int, n_y: int,
                 voxel_um: Sequence[float], canvas_h: int, half_angle: Optional[float] = None) -> dict:
     """A view state's ``camera`` ({zoom, center: [z, y, x], angles: [rx°, ry°, rz°]}) → the viewer's
-    orbit camera ``{yaw, pitch, dist, panX, panY}`` (radians, µm). ``applyViewStateToBrowser`` in
+    orbit camera ``{yaw, pitch, roll, dist, panX, panY}`` (radians, µm). ``applyViewStateToBrowser`` in
     ``utils/viewer/viewState.ts``, line for line.
 
     - The zoom was measured against the snapshot's canvas (``snap_h``), so the output shows the image
@@ -125,10 +125,17 @@ def view_camera(camera: Mapping, snap_h: Optional[float], n_x: int, n_y: int,
     centre = camera.get("center")
     cy = float(centre[1]) if centre is not None else n_y / 2
     cx = float(centre[2]) if centre is not None else n_x / 2
-    angles = camera.get("angles") or [0, 0, 0]
+    angles = list(camera.get("angles") or [0, 0, 0]) + [0, 0, 0]
+    pan_x = (cx - (n_x or 1) / 2) * um_x
+    pan_y = -((cy - (n_y or 1) / 2) * um_y)
+    # angles[2] = the screen roll in quarter turns (``rotateQuarter``): the pan is in screen axes, so
+    # it turns with the screen and the centre pixel stays put.
+    roll = round(float(angles[2] or 0) / 90) % 4 * math.pi / 2
+    c, s = round(math.cos(roll)), round(math.sin(roll))
     return {"dist": dist,
-            "panX": (cx - (n_x or 1) / 2) * um_x,
-            "panY": -((cy - (n_y or 1) / 2) * um_y),
+            "panX": c * pan_x + s * pan_y,
+            "panY": -s * pan_x + c * pan_y,
+            "roll": roll,
             "yaw": float(angles[1] or 0) * math.pi / 180,
             "pitch": float(angles[0] or 0) * math.pi / 180}
 

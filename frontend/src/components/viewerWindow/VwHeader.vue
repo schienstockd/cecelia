@@ -26,6 +26,10 @@ import { focusMainWindow, isSideBySide, snapKeys, toggleSideBySide, PLACE_VERDIC
 import { useToast } from '../../composables/useToast'
 import { useWindowListener } from '../../composables/useKeepAlive'
 import { getJson, tryApi } from '../../utils/api'
+import { saveViewFigure } from '../../utils/viewFigure'
+import { shownVersionSuffix } from '../../utils/movieCompare'
+import { toastSeverity } from '../../utils/toastQueue'
+import { useSettingsStore } from '../../stores/settings'
 
 const props = defineProps<{
   imageName: string
@@ -58,6 +62,31 @@ function share(ev: 'saveImage' | 'draw') {
   if (ev === 'saveImage') emit('saveImage'); else emit('draw')
 }
 
+// Save as figure — one click, no movie form to open first: the view on screen, its current frame only
+// (the form's button takes the Record range). Split, grid and name are the form's per-set options.
+const settings = useSettingsStore()
+const savingFigure = ref(false)
+async function loadImage(): Promise<CciaImage | null> {
+  const r = await tryApi(getJson<{ image: CciaImage }>('/api/images/meta',
+    { query: { projectUid: props.projectUid, imageUid: props.imageUid } }))
+  return r.ok ? r.data.image : null
+}
+async function saveFigure() {
+  shareOpen.value = false
+  savingFigure.value = true
+  try {
+    const img = await loadImage()
+    if (!img) { toast.add({ severity: 'error', summary: 'Could not save the figure', life: 6000 }); return }
+    const stored = settings.getMovieConfig(props.setUid).suffix
+    const suffix = stored ?? shownVersionSuffix(props.valueName)
+    const note = await saveViewFigure(props.projectUid, img, props.setUid, settings, suffix, { currentFrame: true })
+    toast.add({ severity: toastSeverity(note.severity),
+                summary: note.short, detail: note.detail, life: 6000 })
+  } finally {
+    savingFigure.value = false
+  }
+}
+
 // Record movie… — the quick movie form, here rather than on the Movies page. The window has no project
 // loaded, so the image object the form needs is fetched when it opens.
 const movieOpen = ref(false)
@@ -65,9 +94,7 @@ const movieImg = ref<CciaImage | null>(null)
 async function openMovie() {
   shareOpen.value = false
   movieOpen.value = true
-  const r = await tryApi(getJson<{ image: CciaImage }>('/api/images/meta',
-    { query: { projectUid: props.projectUid, imageUid: props.imageUid } }))
-  movieImg.value = r.ok ? r.data.image : null
+  movieImg.value = await loadImage()
 }
 
 // The opener's page, read when the pointer reaches the button — same origin, so its hash is readable;
@@ -157,8 +184,11 @@ const prov = computed(() => [
         <button class="cc-actions-item" role="menuitem" @click="share('saveImage')">
           Save image (PNG) <span class="cc-muted cc-fs-xs">with the scale bar and overlays</span>
         </button>
+        <button class="cc-actions-item" role="menuitem" :disabled="savingFigure" @click="saveFigure">
+          Save as figure <span class="cc-muted cc-fs-xs">this view → Movies &amp; figures</span>
+        </button>
         <button class="cc-actions-item" role="menuitem" data-guide="viewer.recordMovie" @click="openMovie">
-          Record movie… <span class="cc-muted cc-fs-xs">or save a figure</span>
+          Record movie… <span class="cc-muted cc-fs-xs">and figure options</span>
         </button>
         <button v-if="observer.ai.enabled" class="cc-actions-item" role="menuitem" @click="share('draw')">
           Draw and note <span class="cc-muted cc-fs-xs">mark the view for Kiwi</span>

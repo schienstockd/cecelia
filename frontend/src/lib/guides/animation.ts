@@ -124,7 +124,7 @@ export const animationGuide: GuideDef = {
       anchor: 'nav:/movies',
       placement: 'right',
       title: 'Where it lands',
-      text: 'Animations join the recordings and batch movies on the Movies page.',
+      text: 'Animations join the recordings and batch movies in Movies & figures.',
       bullets: ['Keyframes are saved with the project, so you can come back and adjust.'],
     },
   ],

@@ -3,7 +3,7 @@
 // renders it. Replaces PrimeVue's ToastService (docs/todo/PRIMEVUE_RETIRE_PLAN.md, P1) behind the
 // same `add({ severity, summary, detail, life })` call, so no caller changed.
 
-import { SEVERITY } from '../lib/severity'
+import { SEVERITY, type Severity } from '../lib/severity'
 
 /** The traffic-light scale (docs/UI.md → *Toast notifications*). */
 export type ToastSeverity = 'info' | 'success' | 'warn' | 'error'
@@ -15,6 +15,11 @@ export const TOAST_STYLE: Record<ToastSeverity, { icon: string; color: string }>
   success: SEVERITY.ok,
   warn:    SEVERITY.warn,
   error:   SEVERITY.fail,
+}
+
+/** A traffic-light `Severity` (an InlineNote's, a QC finding's) as a toast's. */
+export function toastSeverity(s: Severity): ToastSeverity {
+  return s === 'ok' ? 'success' : s === 'warn' ? 'warn' : 'error'
 }
 
 /** What a caller passes to `toast.add()` — PrimeVue's ToastMessageOptions, minus what we never used, plus a click action. */

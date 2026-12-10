@@ -77,7 +77,7 @@ describe('recipes light real pages', () => {
 
 // The sidebar is to open a step's page with its function picked (`taskHome`), so every step names
 // one — except a step on a page with no function list, listed here by guide.
-const NO_FUNCTION = ['acquisition-check', 'fix-metadata', 'gate-populations', 'build-plots', 'run-a-chain']
+const NO_FUNCTION = ['acquisition-check', 'fix-metadata', 'gate-populations', 'check-populations', 'build-plots', 'run-a-chain']
 // …and of those, the ones on a page that does have a function list, with why the step picks none.
 const NO_FUNCTION_ON_A_TASK_PAGE: Record<string, string> = {
   'acquisition-check': 'a dialog on Manage images, not a task run',

@@ -1842,6 +1842,11 @@ working untouched; there is no migration.
   `segment.measureLabels` (its `outputValueName` picks the label set it re-measures, so the run log records
   the re-measure as a write INTO that set and its `replaces`); a composite inherits its first step's
   (`task_writes_into_key` folds the same way).
+  A task that rewrites the label set it reads IN PLACE, adding no columns and naming no output (a bare
+  `segment.correct`), declares `"rewritesInPlace": "<param key>"` instead — not `writesInto`: it banks
+  nothing by name and is never a maker; the run log records a `replaces` of that set, so a reader of its
+  pixels is reported stale (`task_rewrites_in_place_key`, `docs/SCHEDULER.md` → *What is stale
+  downstream*). Not folded through a composite.
   The track-set delete reads the rebuild's `dims` + `windowMinutes` from the run log's latest done
   measures run for the name — never from the by-name record, which dispatch writes whatever the
   outcome and which every params-era run also logged (one with no log entry means the log was lost) —

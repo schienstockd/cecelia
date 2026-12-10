@@ -127,7 +127,7 @@ export const recordMovieGuide: GuideDef = {
       title: 'Two more things worth knowing',
       text: 'Movies are rendered frame by frame, so they cost real time on long timelapses.',
       bullets: [
-        'Everything lands in movies/ and is playable on the Movies page.',
+        'Everything lands in movies/ and is playable in Movies & figures.',
         'Want a camera move instead of a straight sweep? See the "Build an animation" guide.',
       ],
     },
