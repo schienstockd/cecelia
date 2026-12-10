@@ -145,6 +145,31 @@ class RidgesRunnerTest(unittest.TestCase):
             self.assertTrue(seen_by_t[t].isdisjoint(seen_by_t[t - 1]),
                             f't={t}: ids overlap with t-1')
 
+    def test_halo_is_a_second_store_grown_from_the_ridges_same_ids(self):
+        """`haloSize` writes `{vn}_halo.zarr` beside the ridges: each component grown by the halo
+        radius (1 µm at 0.5 µm/px = 2 px), a ring around it by default, keeping the component's id so
+        Measure pairs the two."""
+        from skimage.segmentation import expand_labels
+        halo_path = os.path.join(self.dir, 'ridges_halo.zarr')
+        labels = self._run(haloOutPath=halo_path, haloSize=1.0)
+        halo = np.asarray(zarr_utils.open_as_zarr(halo_path, as_dask=False)[0][0][:])
+        self.assertEqual(halo.shape, labels.shape)
+        self.assertEqual(zarr_utils.read_axes(halo_path), zarr_utils.read_axes(self.out_path))
+        for t in range(labels.shape[0]):
+            want = expand_labels(labels[t], 2)
+            want[labels[t] > 0] = 0
+            np.testing.assert_array_equal(halo[t], want, f't={t}: halo is not the 2 px ring')
+            self.assertTrue(set(np.unique(halo[t])) - {0} <= set(np.unique(labels[t])) - {0})
+        whole = os.path.join(self.dir, 'whole_halo.zarr')
+        self._run(haloOutPath=whole, haloSize=1.0, haloWholeCell=True)
+        np.testing.assert_array_equal(
+            np.asarray(zarr_utils.open_as_zarr(whole, as_dask=False)[0][0][:])[0],
+            expand_labels(labels[0], 2))
+
+    def test_no_halo_path_writes_no_halo(self):
+        self._run(haloSize=1.0)                           # Julia passes no path when it's off
+        self.assertFalse(any('halo' in f for f in os.listdir(self.dir)))
+
     def test_z_mip_run_drops_the_Z_axis(self):
         """`perZ=False` collapses Z on the way in; the output store must have no Z axis."""
         labels = self._run(perZ=False)

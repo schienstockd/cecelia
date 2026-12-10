@@ -29,9 +29,13 @@ Parameter contract (JSON written by Julia):
   perZ            - bool; True runs the 2D filter per Z, False runs on a Z-MIP first
   minSizePx       - int; drop connected components smaller than this (2D area). 0 = keep all
   outputValueName - label set name (registry key in ccid.json)
+  haloOutPath     - optional; output path of the halo store (`{vn}_halo.zarr`). None/absent = no halo
+  haloSize        - float µm; how far each ridge component grows for its halo (0 = off)
+  haloWholeCell   - bool; the halo is the whole grown component, not the ring around it
 """
 from __future__ import annotations
 
+import contextlib
 import os
 
 import numpy as np
@@ -44,6 +48,7 @@ import cecelia.utils.ome_xml_utils as ome_xml_utils
 import cecelia.utils.script_utils as script_utils
 import cecelia.utils.zarr_utils as zarr_utils
 from cecelia.utils.dim_utils import DimUtils
+from cecelia.utils.segmentation_utils import halo_labels, px_radius
 
 
 _FILTERS = {"meijering": meijering, "sato": sato, "frangi": frangi}
@@ -136,6 +141,9 @@ def run(params):
     dark_ridges     = bool(params["darkRidges"])
     per_z           = bool(params["perZ"])
     min_size_px     = int(params["minSizePx"])
+    halo_out_path   = params.get("haloOutPath")
+    halo_size_um    = float(params.get("haloSize", 0.0) or 0.0)
+    halo_whole_cell = bool(params.get("haloWholeCell", False))
 
     if filt_name not in _FILTERS:
         raise ValueError(f"unknown filter {filt_name!r}; expected one of {sorted(_FILTERS)}")
@@ -156,6 +164,12 @@ def run(params):
     # keeps the Z axis in `im_dim_order`, so reading has to squeeze it whether or not is_3D() says
     # so. Same for time. `n_z==1 && per_z==True` behaves the same as `per_z==False` because both
     # collapse to one 2D filter call, so the output store also drops Z.
+    # Halo: a second store grown from each frame's final ridge labels, same ids — the ridge keeps its
+    # outline while the halo reads a marker AROUND the fibre (cells against collagen). Same helper,
+    # same µm→px rule, as SegmentationUtils' `haloSize`; the Julia side only passes a path when it's on.
+    halo_px = px_radius(halo_size_um, dim_utils.im_physical_size_um('x', default=1.0)) \
+        if halo_out_path else 0
+
     order = list(dim_utils.im_dim_order)
     has_time = "T" in order
     z_axis_present = "Z" in order
@@ -174,6 +188,9 @@ def run(params):
     log.log(f'> filter {filt_name}   sigmas {sig_min}..{sig_max}   '
             f'{"per-Z" if is_3d_output else "Z-MIP" if has_z else "2D"}   ch={ch}')
     log.log(f'> output shape {out_shape} axes {"".join(kept_axes)}')
+    if halo_px > 0:
+        log.log(f'> halo {halo_size_um:g} µm = {halo_px} px '
+                f'({"whole component" if halo_whole_cell else "ring"}) → {halo_out_path}')
 
     label_offset = 0
     total_frames = n_t if has_time else 1
@@ -190,7 +207,8 @@ def run(params):
     t_out_pos = kept_axes.index("T") if has_time else None
 
     os.makedirs(os.path.dirname(labels_out_path), exist_ok=True)
-    with zarr_utils.staged_store(labels_out_path) as staging:
+    with contextlib.ExitStack() as stores:
+        staging = stores.enter_context(zarr_utils.staged_store(labels_out_path))
         # Streaming label writer: allocate the empty store up front and fill one timepoint at a
         # time. Passing `axes=kept_axes` overrides the source's `im_dim_order` so the metadata
         # matches the LABEL rank (no C, no Z when Z-MIPped) — same discipline as `create_multiscales`
@@ -204,6 +222,13 @@ def run(params):
             reference_zarr=im_path,   # inherit source zarr format (ZARR_V3_PLAN D9)
             kind='labels',
         )
+        # The halo store mirrors the base store's shape, axes and levels — one more staged write.
+        halo_group = halo_level0 = halo_staging = None
+        if halo_px > 0:
+            halo_staging = stores.enter_context(zarr_utils.staged_store(halo_out_path))
+            halo_group, halo_level0, _ = zarr_utils.open_multiscales_for_writing(
+                halo_staging, out_shape, np.uint32, dim_utils,
+                axes=kept_axes, nscales=len(im_list), reference_zarr=im_path, kind='labels')
 
         for t in range(n_t):
             # One read per frame, through the canonical helper (ZARR_STREAMING_PLAN Decision 1).
@@ -235,15 +260,22 @@ def run(params):
                     raw, filt_name, sigmas, dark_ridges, threshold,
                     min_size_px, label_offset)
 
+            halo = halo_labels(lab, halo_px, halo_whole_cell) if halo_px > 0 else None
             if has_time:
                 wr = [slice(None)] * len(out_shape)
                 wr[t_out_pos] = slice(t, t + 1)
                 level0_out[tuple(wr)] = np.expand_dims(lab, axis=t_out_pos)
+                if halo is not None:
+                    halo_level0[tuple(wr)] = np.expand_dims(halo, axis=t_out_pos)
             else:
                 level0_out[:] = lab
+                if halo is not None:
+                    halo_level0[:] = halo
             log.progress(t + 1, total_frames)
 
         zarr_utils.write_label_pyramid(group, level0_out, kept_axes, len(im_list), out_chunks)
+        if halo_group is not None:
+            zarr_utils.write_label_pyramid(halo_group, halo_level0, kept_axes, len(im_list), out_chunks)
 
         # Ridges is per-pixel-per-frame — it doesn't move pixels, only picks the ridge ones — so
         # the source's valid box (if any) applies unchanged. `carry_valid_box` refuses when the
@@ -251,6 +283,8 @@ def run(params):
         # Enforced by test_valid_box_propagation.
         if zarr_utils.carry_valid_box(im_path, staging):
             log.log('   carried the image valid box onto the ridge labels')
+        if halo_staging is not None:
+            zarr_utils.carry_valid_box(im_path, halo_staging)
 
     log.log(f'> {label_offset} label component(s) total')
     write_json_atomic(qc_out_path, {"nLabels": int(label_offset)})

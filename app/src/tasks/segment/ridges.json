@@ -118,6 +118,24 @@
           "step": 1,
           "default": 5,
           "tip": "Drop connected components smaller than this in pixels; 0 keeps everything"
+        },
+        {
+          "key": "haloSize",
+          "label": "Halo (µm)",
+          "unit": "um",
+          "type": "float",
+          "min": 0.0,
+          "max": 10.0,
+          "step": 0.25,
+          "default": 0.0,
+          "tip": "Also save a ring around each fibre, to measure markers next to it (0 = off)"
+        },
+        {
+          "key": "haloWholeCell",
+          "label": "Halo includes fibre",
+          "type": "bool",
+          "default": false,
+          "tip": "Save the grown fibre instead of only the ring"
         }
       ]
     }

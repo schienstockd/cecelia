@@ -69,6 +69,12 @@ instead. Unlike `labelExpansion`, which grows the base labels **in place**, the 
 nucleus outline. Ported from the old R version's halo mode (its Python `SegmentationUtils`,
 `haloSize` / `haloWholeCell`). The task preview shows the base labels only.
 
+`segment.ridges` offers the same two params (Advanced section): a ring around each fibre component, to
+read a marker next to collagen. Its runner is not a `SegmentationUtils` subclass, so both share the
+module-level `halo_labels` / `px_radius` in `segmentation_utils.py`. On a per-Z 3D run the growth is in
+voxels on all three axes — the same as the other segmenters — so with coarse Z it reaches further in Z
+than the µm value says.
+
 ---
 
 ## ccid.json `labels` field

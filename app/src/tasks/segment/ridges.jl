@@ -26,6 +26,8 @@ Base.@kwdef struct RidgesParams
     darkRidges::Bool               = false
     perZ::Bool                     = true
     minSizePx::Int                 = 5
+    haloSize::Float64              = 0.0     # µm; > 0 also writes `{vn}_halo.zarr` (segmentation.jl)
+    haloWholeCell::Bool            = false
     overwrite::Bool                = false
     version::Union{String,Nothing} = nothing   # P3 chain-pinning (docs/todo/VN_VERSIONING_PLAN.md)
 end
@@ -42,6 +44,8 @@ function parse_ridges_params(d::AbstractDict)::RidgesParams
         darkRidges      = Bool(get(d, "darkRidges", false)),
         perZ            = Bool(get(d, "perZ", true)),
         minSizePx       = Int(get(d, "minSizePx", 5)),
+        haloSize        = Float64(get(d, "haloSize", 0.0)),
+        haloWholeCell   = Bool(get(d, "haloWholeCell", false)),
         overwrite       = Bool(get(d, "overwrite", false)),
         version = parse_version_pin(d))
 end
@@ -113,8 +117,10 @@ function _run_task(task::Ridges, img::CciaImage, params::Dict{String,Any};
     end
 
     task_dir     = img._dir
-    label_files  = segment_label_files(p.outputValueName, nothing)  # ["{vn}.zarr"]
+    # ["{vn}.zarr"], plus "{vn}_halo.zarr" when haloSize > 0 — the same rule every segmenter registers by
+    label_files  = segment_label_files(p.outputValueName, nothing; halo = p.haloSize > 0)
     labels_out   = joinpath(task_dir, "labels", first(label_files))
+    halo_out     = p.haloSize > 0 ? joinpath(task_dir, "labels", last(label_files)) : nothing
     qc_out_path  = joinpath(task_run_dir(task_dir), "ridges_qc.json")
 
     on_log("[INFO] Ridge filter: $(p.filter)   sigmas $(p.sigmaMinPx)..$(p.sigmaMaxPx) px")
@@ -132,6 +138,9 @@ function _run_task(task::Ridges, img::CciaImage, params::Dict{String,Any};
            darkRidges      = p.darkRidges,
            perZ            = p.perZ,
            minSizePx       = p.minSizePx,
+           haloOutPath     = halo_out,
+           haloSize        = p.haloSize,
+           haloWholeCell   = p.haloWholeCell,
            outputValueName = p.outputValueName),
         task_run_dir(task_dir);
         on_log = on_log, on_progress = on_progress, on_process = on_process)
