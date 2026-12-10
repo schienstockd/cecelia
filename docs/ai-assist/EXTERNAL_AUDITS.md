@@ -10,6 +10,18 @@ The session adds the tool's row to the [registry](#registry) in the same change 
 
 ## The procedure
 
+### 0. Which kind of audit is this?
+
+| Mode | Starts from | Question | What it usually yields |
+|---|---|---|---|
+| **Pull** | A gap we already have (an open plan, bug or need) | Should we adopt this for that gap? | Every *adopt* in the registry so far |
+| **Probe** | A link that arrived with no gap attached | Where do we disagree on our data? | Bugs in Cecelia: TACIT → per-cell AF correction, CoReg → drift fix, FastTIFF → OIR timepoint |
+
+A probe goes on only if **we can run it head-to-head on our data**, or **it makes the opposite
+assumption from ours on something we care about** (units, anisotropic z, the statistical unit, AF).
+Neither → one-line registry row and stop. "Can we learn anything?" is not a question for either mode.
+Say the mode in the row's *Question*.
+
 ### 1. Triage — about 10 minutes, answers four questions
 
 | | Question | Stop here when |
@@ -31,6 +43,11 @@ A tool's own claims (speed, "matches ImageJ", coverage badges) are hypotheses un
 - Language is not evidence: our heavy steps already run compiled code (cellpose on the GPU, numpy,
   Julia). A Rust or C++ tool is faster only where a timing says so.
 - Without the run, the verdict is at most **ideas**.
+- **Run it even when the verdict will be reject.** Where outputs disagree, find out which tool is
+  wrong before writing the verdict: a disagreement that is our bug gets fixed or handed off, and
+  the row names the PR. Most of what audits have shipped came this way.
+- A disagreement that is their bug may go to their tracker as a short note, once we have reproduced
+  it and with his go-ahead. Mark it as written by Claude.
 
 ### 3. Verdict — one of four
 
