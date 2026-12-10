@@ -105,9 +105,9 @@ export function figureName(image: string, frames: number[], suffix = ''): string
 
 /** The Save-as-figure button's tooltip: which frames it will take, so "auto" says what it picked. */
 export function figureTipText(r: { frames: number[]; every: number; auto: boolean } | null): string {
-  if (!r || r.frames.length <= 1) return `Save this view as a figure${r ? ` (t${r.frames[0]})` : ''} → Movies`
+  if (!r || r.frames.length <= 1) return `Save this view as a figure${r ? ` (t${r.frames[0]})` : ''} → Movies & figures`
   const last = r.frames[r.frames.length - 1]
-  return `Save t${r.frames[0]}–${last}, every ${r.every}${r.auto ? ' (auto)' : ''}: ${r.frames.length} frames → Movies`
+  return `Save t${r.frames[0]}–${last}, every ${r.every}${r.auto ? ' (auto)' : ''}: ${r.frames.length} frames → Movies & figures`
 }
 
 /** A round scale bar about a fifth of the crop — the movies' `niceScaleBar` ladder. */
