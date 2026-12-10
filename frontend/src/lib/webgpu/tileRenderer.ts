@@ -168,7 +168,8 @@ export interface TileRenderer {
   readonly loadedLevel: () => number
   /** Set the camera. Pan in µm across screen axes, dist in µm (same convention as the volume renderer's
    *  `OrbitCamera` — no orbit angles here since 2D is always face-on). */
-  setCamera(panX: number, panY: number, dist: number): void
+  /** `roll` — the screen-plane turn, radians, + = clockwise (`OrbitCamera.roll`). */
+  setCamera(panX: number, panY: number, dist: number, roll?: number): void
   setChannels(channels: ViewerChannel[]): void
   /** The channel lens, or `null` for none (`ViewerLens`). Takes effect on the next draw. */
   setLens(lens: ViewerLens | null): void
@@ -825,8 +826,8 @@ export async function createTileRenderer(
     slotCapacity: () => capacity,
     loadedLevel: () => currentLevel,
 
-    setCamera(panX, panY, dist) {
-      u[U.cam.panX] = panX; u[U.cam.panY] = panY; u[U.cam.dist] = dist
+    setCamera(panX, panY, dist, roll = 0) {
+      u[U.cam.panX] = panX; u[U.cam.panY] = panY; u[U.cam.dist] = dist; u[U.vp.roll] = roll
     },
     setChannels: setChannelsImpl,
     setLens(lens) { writeLens(u, U.lens, lens) },

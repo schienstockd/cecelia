@@ -18,6 +18,47 @@
 
 import { visibleExtentUm, projectWorld, extentUm, type OrbitCamera, type ViewerMeta, type Vec3 } from './volumeViewer'
 
+/**
+ * The 2D view's one screen ↔ world map, roll included — `tileNdc` (`shaders/tile_common.wgsl`) and the
+ * orbit shaders' face-on `camera()`, inverted. Screen µm `(sx, sy)` are measured from the world origin
+ * along the screen's right / up; at roll r those axes are right = (c, −s), up = (−s, −c) in world x/y,
+ * so world = M·screen with M = [[c, −s], [−s, −c]] — and M is its own inverse, so the same matrix maps
+ * back. Roll 0 is `wx = sx`, `wy = −sy`: the "screen up = −y world" convention.
+ */
+function rollMatrix(cam: OrbitCamera): [number, number] {
+  const r = cam.roll ?? 0
+  if (!r) return [1, 0]
+  const c = Math.cos(r), s = Math.sin(r)
+  // snap the cos/sin residue at quarter turns, so a rect edge maps to an exact rect edge
+  const snap = (v: number) => (Math.abs(v) < 1e-12 ? 0 : v)
+  return [snap(c), snap(s)]
+}
+
+/** Canvas CSS px → world µm (image centred on the origin), 2D / face-on. */
+function screenToWorld(
+  px: number, py: number, canvasW: number, canvasH: number, cam: OrbitCamera,
+): [number, number] {
+  const [visW, visH] = visibleExtentUm(cam.dist, Math.max(canvasW, 1) / Math.max(canvasH, 1))
+  const ndcX = (2 * px) / Math.max(canvasW, 1) - 1
+  const ndcY = 1 - (2 * py) / Math.max(canvasH, 1)
+  const sx = cam.panX + ndcX * visW / 2
+  const sy = cam.panY + ndcY * visH / 2
+  const [c, s] = rollMatrix(cam)
+  return [c * sx - s * sy, -s * sx - c * sy]
+}
+
+/** World µm → canvas CSS px — `screenToWorld` inverted. */
+function worldToScreen(
+  wx: number, wy: number, canvasW: number, canvasH: number, cam: OrbitCamera,
+): [number, number] {
+  const [visW, visH] = visibleExtentUm(cam.dist, Math.max(canvasW, 1) / Math.max(canvasH, 1))
+  const [c, s] = rollMatrix(cam)
+  const sx = c * wx - s * wy, sy = -s * wx - c * wy
+  const ndcX = (sx - cam.panX) / Math.max(visW / 2, 1e-12)
+  const ndcY = (sy - cam.panY) / Math.max(visH / 2, 1e-12)
+  return [(ndcX + 1) / 2 * canvasW, (1 - ndcY) / 2 * canvasH]
+}
+
 export interface PickCoord {
   /** Image pixel column, 0-based, floored. */
   x: number
@@ -51,30 +92,11 @@ export function screenToImagePx(
   // Level-N voxel size: `ext / nLevel`. Reduces to `meta.voxelUm[..]` at level 0.
   const vxL = extX / Math.max(nX, 1)
   const vyL = extY / Math.max(nY, 1)
-  // Visible extent in world µm at the current zoom (`visibleExtentUm`) — the extent the shader inverts
-  // to build the ray origin.
-  const [visW, visH] = visibleExtentUm(cam.dist, Math.max(canvasW, 1) / Math.max(canvasH, 1))
-  const halfW = visW / 2
-  const halfH = visH / 2
-  // NDC — right is +, up is +. Canvas y is top-down so it flips.
-  const ndcX = (2 * cx) / Math.max(canvasW, 1) - 1
-  const ndcY = 1 - (2 * cy) / Math.max(canvasH, 1)
-  // Invert the shader's projection. `shaders/tile_common.wgsl` `tileNdc` (and the volume shaders it mirrors) place
-  // screen-centre at world `(panX, -panY)`:
-  //   ndcX = (wx - panX) / halfW      →  wx = panX + ndcX * halfW
-  //   ndcY = -(wy + panY) / halfH     →  wy = -panY - ndcY * halfH
-  // Previously the picker used `-panX` on wx and `-ndcY * halfH` on wy (self-consistent, but off
-  // from the shader by `2*panX` and `2*panY`). At fit-view (pan=0) they agreed, so a rect drawn
-  // on a PANNED image highlighted the diagonally-opposite cells — that's the bug the correction
-  // cockpit's pick-outline surfaced. The shader is ground truth here: any picker that disagrees
-  // is the one to fix.
-  const worldX =  cam.panX + ndcX * halfW
-  const worldY = -cam.panY - ndcY * halfH
-  // Image is centred on the world origin and, per the shader's "screen up = -y in world"
-  // convention (shaders/tile_common.wgsl `tileNdc`, shaders/mip_common.wgsl `camera()`), image row 0 lives at
-  // world y = -extY/2 and grows downward through world. So the absolute image µm is `world + ext/2` on BOTH axes —
-  // no reflection. The previous version negated worldY here because its `worldY` was computed
-  // with the opposite y-sign to the shader; the same fix above made this negation wrong too.
+  // Invert the shader's projection (`screenToWorld`: `tileNdc` in `shaders/tile_common.wgsl` and the
+  // volume shaders it mirrors, roll included). The shader is ground truth here: any picker that
+  // disagrees is the one to fix — a picker off by the pan's sign highlighted the diagonally-opposite
+  // cells on a PANNED image, and agreed with the shader only at fit-view.
+  const [worldX, worldY] = screenToWorld(cx, cy, canvasW, canvasH, cam)
   const absX_um = worldX + extX / 2
   const absY_um = worldY + extY / 2
   const x = Math.floor(absX_um / vxL)
@@ -97,36 +119,39 @@ export interface L0Rect { x0: number; y0: number; x1: number; y1: number }
 export function cameraViewL0(
   cam: OrbitCamera, meta: ViewerMeta, canvasW: number, canvasH: number,
 ): L0Rect {
-  const vx = meta.voxelUm[0] || 1
-  const vy = meta.voxelUm[1] || 1
-  const [visW, visH] = visibleExtentUm(cam.dist, Math.max(canvasW, 1) / Math.max(canvasH, 1))
-  const halfW = visW / 2
-  const halfH = visH / 2
-  // Same shader convention as `screenToImagePx`: screen centre sits at image µm (panX + extX/2,
-  // -panY + extY/2).
-  const cx = cam.panX + (meta.nX * vx) / 2
-  const cy = -cam.panY + (meta.nY * vy) / 2
-  return { x0: (cx - halfW) / vx, y0: (cy - halfH) / vy, x1: (cx + halfW) / vx, y1: (cy + halfH) / vy }
+  const w = Math.max(canvasW, 1), h = Math.max(canvasH, 1)
+  const xs: number[] = [], ys: number[] = []
+  for (const [px, py] of [[0, 0], [w, 0], [0, h], [w, h]]) {
+    const [x, y] = screenToL0(px, py, cam, meta, w, h)
+    xs.push(x); ys.push(y)
+  }
+  // Exact, not a bound: the roll is a quarter turn, so the canvas corners ARE the rect's corners.
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }
 }
 
-/** An L0 rectangle → canvas CSS pixels (`{x, y, w, h}` from the canvas top-left) — the inverse of
- *  `cameraViewL0`, for drawing an image-anchored box over the canvas. */
+/** An L0 rectangle → canvas CSS pixels (`{x, y, w, h}` from the canvas top-left), for drawing an
+ *  image-anchored box over the canvas. Under a quarter-turn roll the box's sides swap, still a rect. */
 export function l0RectToScreen(
   r: L0Rect, cam: OrbitCamera, meta: ViewerMeta, canvasW: number, canvasH: number,
 ): { x: number; y: number; w: number; h: number } {
-  const v = cameraViewL0(cam, meta, canvasW, canvasH)
-  const sx = canvasW / Math.max(v.x1 - v.x0, 1e-9)
-  const sy = canvasH / Math.max(v.y1 - v.y0, 1e-9)
-  return { x: (r.x0 - v.x0) * sx, y: (r.y0 - v.y0) * sy, w: (r.x1 - r.x0) * sx, h: (r.y1 - r.y0) * sy }
+  const vx = meta.voxelUm[0] || 1, vy = meta.voxelUm[1] || 1
+  const ex = meta.nX * vx, ey = meta.nY * vy
+  const xs: number[] = [], ys: number[] = []
+  for (const lx of [r.x0, r.x1]) for (const ly of [r.y0, r.y1]) {
+    const [px, py] = worldToScreen(lx * vx - ex / 2, ly * vy - ey / 2, canvasW, canvasH, cam)
+    xs.push(px); ys.push(py)
+  }
+  const x = Math.min(...xs), y = Math.min(...ys)
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
 }
 
 /** Canvas CSS pixels → L0 pixels (floats, unclamped). The inverse of `l0RectToScreen` for one point. */
 export function screenToL0(
   px: number, py: number, cam: OrbitCamera, meta: ViewerMeta, canvasW: number, canvasH: number,
 ): [number, number] {
-  const v = cameraViewL0(cam, meta, canvasW, canvasH)
-  return [v.x0 + (px / Math.max(canvasW, 1)) * (v.x1 - v.x0),
-          v.y0 + (py / Math.max(canvasH, 1)) * (v.y1 - v.y0)]
+  const vx = meta.voxelUm[0] || 1, vy = meta.voxelUm[1] || 1
+  const [wx, wy] = screenToWorld(px, py, canvasW, canvasH, cam)
+  return [(wx + meta.nX * vx / 2) / vx, (wy + meta.nY * vy / 2) / vy]
 }
 
 /** An image box in L0 voxels, z included — inclusive bounds, so a one-voxel box has a size. */

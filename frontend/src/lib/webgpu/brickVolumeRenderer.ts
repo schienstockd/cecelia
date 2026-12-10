@@ -1481,6 +1481,7 @@ export async function createBrickVolumeRenderer(
     const zScale = Math.pow(2, atlas?.currentLevel ?? 0)
     uniformCpu[BU.ZWIN + 0] = sb.off / zScale
     uniformCpu[BU.ZWIN + 1] = sb.n === currentZDepth ? 0 : sb.n / zScale
+    uniformCpu[BU.ZWIN + 2] = camState.roll ?? 0
     if (currentMeta !== null) {
       // Voxel dims AT THE CURRENT LOD LEVEL — the shader treats `p.dims` as "voxels along each
       // axis at this level" and `vi = uvw * dims.xyz`. Wrong dims here = wrong per-voxel address.
@@ -1762,7 +1763,7 @@ export async function createBrickVolumeRenderer(
 
     setCamera(c) {
       camState.dist = c.dist; camState.yaw = c.yaw; camState.pitch = c.pitch
-      camState.panX = c.panX; camState.panY = c.panY
+      camState.panX = c.panX; camState.panY = c.panY; camState.roll = c.roll ?? 0
       uniform.dist = c.dist
       uniform.pan = [c.panX, c.panY]
     },

@@ -18,8 +18,8 @@
 //      keeps them exclusive — the one just switched on wins.
 
 import { niceStep } from '../niceStep'
-import type { OrbitCamera, ViewerChannel, ViewerLens, ViewerMeta } from '../volumeViewer'
-import { cameraViewL0 } from '../viewerPick'
+import { visibleExtentUm, type OrbitCamera, type ViewerChannel, type ViewerLens, type ViewerMeta } from '../volumeViewer'
+import { screenToL0, l0RectToScreen } from '../viewerPick'
 import { zPlaneOf } from '../viewerOverlays'
 import { buildFocusViewState } from './focusOnCell'
 import type { ViewerViewState } from './viewState'
@@ -136,11 +136,9 @@ export function lensCircleL0(
   cam: OrbitCamera, meta: Pick<ViewerMeta, 'nX' | 'nY' | 'voxelUm'>,
 ): { x: number; y: number; r: number } | null {
   if (!at || canvasW <= 0 || canvasH <= 0) return null
-  // The canvas's rectangle of the image, in float L0 px — the pointer is a fraction across it.
-  const v = cameraViewL0(cam, meta as ViewerMeta, canvasW, canvasH)
-  return { x: v.x0 + (at.cx / canvasW) * (v.x1 - v.x0),
-           y: v.y0 + (at.cy / canvasH) * (v.y1 - v.y0),
-           r: Math.max(0, radiusCss) * (v.y1 - v.y0) / canvasH }
+  // Through the pick map (`screenToL0`), so a turned view (`OrbitCamera.roll`) lands on the same tissue.
+  const [x, y] = screenToL0(at.cx, at.cy, cam, meta as ViewerMeta, canvasW, canvasH)
+  return { x, y, r: Math.max(0, radiusCss) * l0PerCssPx(cam, meta, canvasH) }
 }
 
 /** A pinned lens's centre on the canvas (CSS px) — `lensCircleL0` the other way: the pin is a place
@@ -149,17 +147,22 @@ export function lensScreenAt(
   pin: { x: number; y: number }, cam: OrbitCamera, meta: Pick<ViewerMeta, 'nX' | 'nY' | 'voxelUm'>,
   canvasW: number, canvasH: number,
 ): { cx: number; cy: number } {
-  const v = cameraViewL0(cam, meta as ViewerMeta, Math.max(canvasW, 1), Math.max(canvasH, 1))
-  return { cx: ((pin.x - v.x0) / Math.max(v.x1 - v.x0, 1e-9)) * canvasW,
-           cy: ((pin.y - v.y0) / Math.max(v.y1 - v.y0, 1e-9)) * canvasH }
+  const s = l0RectToScreen({ x0: pin.x, y0: pin.y, x1: pin.x, y1: pin.y }, cam, meta as ViewerMeta,
+    Math.max(canvasW, 1), Math.max(canvasH, 1))
+  return { cx: s.x, cy: s.y }
 }
 
 /** A radius in level-0 px as the canvas shows it now, CSS px — how the µm radius is drawn. */
 export function lensRadiusCss(
-  rL0: number, cam: OrbitCamera, meta: Pick<ViewerMeta, 'nX' | 'nY' | 'voxelUm'>, canvasW: number, canvasH: number,
+  rL0: number, cam: OrbitCamera, meta: Pick<ViewerMeta, 'nX' | 'nY' | 'voxelUm'>, _canvasW: number, canvasH: number,
 ): number {
-  const v = cameraViewL0(cam, meta as ViewerMeta, Math.max(canvasW, 1), Math.max(canvasH, 1))
-  return Math.max(0, (rL0 * canvasH) / Math.max(v.y1 - v.y0, 1e-9))
+  return Math.max(0, rL0 / Math.max(l0PerCssPx(cam, meta, Math.max(canvasH, 1)), 1e-12))
+}
+
+/** Level-0 y pixels per canvas CSS px — the view's scale, the same along any screen direction (the
+ *  2D view is orthographic and metrically uniform), so a roll does not change it. */
+function l0PerCssPx(cam: OrbitCamera, meta: Pick<ViewerMeta, 'voxelUm'>, canvasH: number): number {
+  return visibleExtentUm(cam.dist, 1)[1] / Math.max(canvasH, 1) / (meta.voxelUm[1] || 1)
 }
 
 /** The view a Kiwi ref's pinned lens reopens on: centred on the lens, and zoomed only as far as the

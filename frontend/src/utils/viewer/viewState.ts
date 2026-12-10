@@ -28,7 +28,7 @@
 //    renderer's 2D branch computes a crop from `center` + `zoom` — so this only affects animations
 //    authored from the volume mode.
 
-import { visibleExtentUm, type ViewerMeta, type OrbitCamera } from '../volumeViewer'
+import { visibleExtentUm, rotateQuarter, quarterTurns, type ViewerMeta, type OrbitCamera } from '../volumeViewer'
 import { viewerColormapForHex } from '../viewerColormap'
 import { toHex } from '../colour'
 import type { RecordedLens } from './channelLens'
@@ -43,7 +43,7 @@ export interface ViewerViewState {
   camera: {
     center: [number, number, number]        // [cz, cy, cx] in image L0 pixels
     zoom:   number                          // canvas_h_px / visible_image_h_pixels
-    angles: [number, number, number]        // (rx, ry, rz) degrees; [0,0,0] in 2D
+    angles: [number, number, number]        // (rx, ry, rz) degrees; rz = screen roll (quarter turns), the only one in 2D
     perspective: number                     // 1 = the 3D view is perspective, 0 = orthographic (always 0 in 2D)
   }
   dims: {
@@ -118,8 +118,11 @@ export function buildViewState(input: BuildViewStateInput): ViewerViewState {
   // meaning — a `buildFocusViewState({cx: 6})` then panned to `nX - 6` (the mirror), so a track at
   // the mid-left of the image landed the camera on the bottom-right corner.
   // Fixed as a pair with `applyViewStateToBrowser` so the round-trip is preserved.
-  const panXpx = cam.panX / umPerL0X                      // image-pixel pan X
-  const panYpx = -cam.panY / umPerL0Y                     // screen-up = negative image-Y
+  // The pan is in SCREEN axes, which a roll turns: un-turn it first, so `center` is the image pixel at
+  // screen centre whatever the roll (the roll itself rides `angles[2]`).
+  const flat = rotateQuarter(cam, -Math.round(quarterTurns(cam)))
+  const panXpx = flat.panX / umPerL0X                     // image-pixel pan X
+  const panYpx = -flat.panY / umPerL0Y                    // screen-up = negative image-Y
   const cx = (meta.nX || 1) / 2 + panXpx
   const cy = (meta.nY || 1) / 2 + panYpx
   const cz = ndisplay === 3
@@ -132,9 +135,11 @@ export function buildViewState(input: BuildViewStateInput): ViewerViewState {
 
   // Angles. 2D → identity. 3D → best-effort orbit→viewer mapping (yaw around Y, pitch around X).
   // See file header — this is the approximate half of the shape.
+  // angles[2] = the screen-plane roll (quarter turns, clockwise), in 2D and 3D alike.
+  const rollDeg = Math.round(quarterTurns(cam)) % 4 * 90
   const angles: [number, number, number] = ndisplay === 3
-    ? [cam.pitch * RAD_TO_DEG, cam.yaw * RAD_TO_DEG, 0]
-    : [0, 0, 0]
+    ? [cam.pitch * RAD_TO_DEG, cam.yaw * RAD_TO_DEG, rollDeg]
+    : [0, 0, rollDeg]
 
   const layers: Record<string, ViewerLayerState> = {}
   for (const ch of meta.channels ?? []) {
@@ -206,17 +211,19 @@ export function applyViewStateToBrowser(input: ApplyViewStateInput): AppliedView
   const panX =   panXpx * umPerL0X
   const panY = -(panYpx * umPerL0Y)
 
-  // 3D angles → yaw / pitch. Inverse of the forward mapping ([pitch°, yaw°, 0]).
+  // 3D angles → yaw / pitch, and angles[2] → the roll. Inverse of the forward mapping ([pitch°, yaw°, roll°]).
   const angles = vs.camera.angles ?? [0, 0, 0]
   const pitchDeg = Number(angles[0] ?? 0)
   const yawDeg   = Number(angles[1] ?? 0)
-  const cam: OrbitCamera = {
+  const rollQuarters = Math.round(Number(angles[2] ?? 0) / 90)
+  const cam: OrbitCamera = rotateQuarter({
     ...currentCam,
     dist,
     panX, panY,
+    roll: 0,
     yaw:   yawDeg   * (Math.PI / 180),
     pitch: pitchDeg * (Math.PI / 180),
-  }
+  }, rollQuarters)
 
   const step = vs.dims?.current_step ?? []
   const t = Number(step[0] ?? 0)

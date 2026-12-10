@@ -153,6 +153,8 @@ export const ICON_LEGEND: IconFamily[] = [
       { icon: 'pi-tiles', lucide: 'grid-2x2', means: 'Tile cache map' },
       { icon: 'pi-bricks', lucide: 'boxes', means: 'Brick cache map' },
       { icon: 'pi-reset-view', lucide: 'scan', means: 'Reset the view — fit and face square' },
+      { icon: 'pi-rotate-view-ccw', lucide: 'rotate-ccw-square', means: 'Turn the picture 90° anticlockwise' },
+      { icon: 'pi-rotate-view-cw', lucide: 'rotate-cw-square', means: 'Turn the picture 90° clockwise' },
       { icon: 'pi-hand', lucide: 'hand', means: 'View mode — a drag moves the view, a click picks nothing' },
       { icon: 'pi-mouse-pointer', lucide: 'mouse-pointer-2', means: 'Select mode — a click picks a cell' },
       { icon: 'pi-measure', lucide: 'pencil-ruler', means: 'Measure mode — drag a line to read its length' },
