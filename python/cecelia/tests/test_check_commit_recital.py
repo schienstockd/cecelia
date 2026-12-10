@@ -626,6 +626,12 @@ class GuardTest(unittest.TestCase):
         self.assertIsNone(self._guard("git commit -m x && git log -n 1"))
         self.assertIsNone(self._guard("git commit -m x | head -n 5"))
 
+    def test_a_separator_inside_the_message_does_not_end_the_segment(self):
+        # `[^;&|]` stopped at the quoted `;`, so the `--no-verify` after it went unseen
+        self.assertIsNotNone(self._guard('git commit -m "fix a; then b" --no-verify'))
+        self.assertIsNotNone(self._guard("git commit -m 'x & y' -n"))
+        self.assertIsNone(self._guard('git commit -m "a; b" && git log -n 1'))
+
 
 class GuardScopeTest(unittest.TestCase):
     """The guard only applies to commits into a cecelia checkout. A session started here also
