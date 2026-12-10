@@ -18,3 +18,14 @@ export function childGateSignature(flat: readonly FlatPopLite[], parent: string)
     .map(p => `${p.path}:${JSON.stringify(p.gate ?? null)}`)
     .join('|')
 }
+
+/**
+ * The colour to paint each server-projected outline in: the store's LIVE pop colour when the pop is
+ * known, else the colour plotmeta sent. The outlines are only re-fetched when the children's gates
+ * change (childGateSignature), so the colour that arrived with them goes stale on a recolour — the
+ * store already has the new one (its tree is replaced on every pop update), so read it from there.
+ */
+export function liveGateColour(flat: readonly { path: string; colour?: string }[]): (path: string, sent: string) => string {
+  const byPath = new Map(flat.map(p => [p.path, p.colour]))
+  return (path, sent) => byPath.get(path) || sent
+}
