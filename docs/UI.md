@@ -2894,7 +2894,7 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
   `utils/viewer/colourByColumns.ts`.
 - **HOW it looks** — the right sidebar sections (`components/viewerWindow/Vw*Section.vue`).
 - **Version** — the provenance chip in `VwHeader.vue` (a picker when the image has several).
-- **Share ▾** (`VwHeader.vue`) — Record movie… (`QuickMovie.vue` in a popover), Save image, Draw and
+- **Share ▾** (`VwHeader.vue`) — Save image, Save as figure (one click, the frame on screen, `utils/viewFigure.ts`), Record movie… (`QuickMovie.vue` in a popover), Draw and
   note (AI on only).
 - **⚙ Advanced** — Remember (`viewerAutoSaveLayerProps`) and Re-read from disk.
 - **Auto-update on task results** — `composables/useViewerAutoUpdate.ts`, mounted once in `App.vue`

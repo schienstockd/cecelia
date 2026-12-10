@@ -434,10 +434,10 @@ const copyObserverFallback = () => copyCmdFlash(observerFallbackCommand.value)
       <div class="pref-group cc-eyebrow cc-fs-2xs">Playback</div>
       <label class="pref-num">Playback rate
         <input type="number" min="0.1" max="8" step="0.1" v-model.number="settings.moviesPlaybackRate"
-               v-tooltip.bottom="'Movies page playback speed multiplier'" /></label>
+               v-tooltip.bottom="'Movies & figures playback speed multiplier'" /></label>
       <label class="pref-num">Zoom
         <input type="number" min="0.1" max="8" step="0.1" v-model.number="settings.moviesZoom"
-               v-tooltip.bottom="'Movies page zoom multiplier'" /></label>
+               v-tooltip.bottom="'Movies & figures zoom multiplier'" /></label>
       <CcToggle v-model="settings.moviesAutoplay" label="Autoplay on select"
                 v-tooltip.bottom="'Start playback as soon as a movie is opened'" />
 
