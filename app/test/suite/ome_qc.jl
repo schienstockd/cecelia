@@ -2328,6 +2328,65 @@ end
         @test qc["contents"][1]["state"]["popType"] == "labels"
     end
 
+    @testset "Workbench agent units (WORKBENCH_PLAN P2)" begin
+        # The agent's add to a set's Workbench: the board spec's own expansion, limited to what the
+        # Workbench shows, appended to a list the browser never writes.
+        proj = CciaProject(; uid = "wbu", name = "wb"); proj.root = mktempdir()
+        pops = Dict("T/qc/OTI" => "live")
+        units = expand_workbench_units(proj, [
+            Dict("plot" => "track_measures", "measure" => "live.track.speed", "pops" => ["T/qc/OTI"]),
+            Dict("plot" => "runs"),
+            Dict("plot" => "trackPaths", "pops" => ["T/qc/OTI"])]; pops = pops)
+        @test [u["ref"] for u in units] == ["track_measures", "runs", "trackPaths"]   # caller's order
+        @test units[1]["kind"] == "summary" && units[1]["state"]["sel"] == ["live::T/qc/OTI"]
+        @test units[2] == Dict("kind" => "interactive", "ref" => "runs", "state" => Dict{String,Any}())
+        @test units[3]["kind"] == "interactive" && units[3]["state"]["sel"] == ["live::T/qc/OTI"]
+
+        # not on the Workbench: a clustering view, a view the GUI picks, fields on a set view
+        @test_throws BoardSpecError expand_workbench_units(proj, [Dict("plot" => "heatmap", "suffix" => "a")]; pops = pops)
+        @test_throws BoardSpecError expand_workbench_units(proj, [Dict("plot" => "filmstrip")]; pops = pops)
+        @test_throws BoardSpecError expand_workbench_units(proj, [Dict("plot" => "runs", "pops" => ["T/qc/OTI"])]; pops = pops)
+        @test_throws BoardSpecError expand_workbench_units(proj, Any[]; pops = pops)
+        # no images unit: the page's own image table lists the set, and the refusal says so
+        e = try expand_workbench_units(proj, [Dict("plot" => "images")]; pops = pops) catch err; err end
+        @test e isa BoardSpecError && occursin("own image table", e.msg)
+        # an error from the board expander names the CALLER's index, not the sub-list's
+        e = try expand_workbench_units(proj, [Dict("plot" => "runs"), Dict("plot" => "no_such_plot")]; pops = pops)
+            catch err; err end
+        @test e isa BoardSpecError && occursin("plots[2]", e.msg) && !occursin("plots[1]", e.msg)
+
+        # the Workbench's own views with fields: one image's population tree, one kept analysis run
+        own = expand_workbench_units(proj, [
+            Dict("plot" => "populations"),
+            Dict("plot" => "populations", "image" => "imgA", "popType" => "track"),
+            Dict("plot" => "analysis", "name" => "speeds", "run" => "r1")];
+            pops = pops, image_uids = ["imgA"], kept = [("speeds", "r1")])
+        @test own[1] == Dict("kind" => "interactive", "ref" => "populations", "state" => Dict{String,Any}())
+        @test own[2]["state"] == Dict("imageUid" => "imgA", "popType" => "track")
+        @test own[3]["state"] == Dict("name" => "speeds", "run" => "r1")
+        bad(p) = expand_workbench_units(proj, [p]; pops = pops, image_uids = ["imgA"], kept = [("speeds", "r1")])
+        @test_throws BoardSpecError bad(Dict("plot" => "populations", "image" => "nope"))
+        @test_throws BoardSpecError bad(Dict("plot" => "populations", "popType" => "clust"))
+        @test_throws BoardSpecError bad(Dict("plot" => "populations", "pops" => ["T/qc/OTI"]))
+        @test_throws BoardSpecError bad(Dict("plot" => "analysis", "name" => "speeds"))
+        @test_throws BoardSpecError bad(Dict("plot" => "analysis", "name" => "speeds", "run" => "r2"))
+
+        # append-only, stamped, ids unique; an earlier unit is never rewritten
+        set = CciaSet(; uid = "wbset", dir = mktempdir())
+        @test read_workbench_units(set) == Any[]
+        a = append_workbench_units!(set, units[1:2]; created_by = Dict("via" => "claude"))
+        b = append_workbench_units!(set, units[3:3])
+        have = read_workbench_units(set)
+        @test length(have) == 3
+        @test [string(u[:id]) for u in have] == vcat([u["id"] for u in a], [u["id"] for u in b])
+        @test length(unique(string(u[:id]) for u in have)) == 3
+        @test string(have[1][:createdBy][:via]) == "claude" && !haskey(have[3], :createdBy)
+        # an unreadable list is an error, so an add cannot write over units it could not read
+        write(workbench_units_path(set), "{not json")
+        @test_throws Exception append_workbench_units!(set, units[1:1])
+        @test read(workbench_units_path(set), String) == "{not json"
+    end
+
     @testset "boards document — one reader, both shapes, versioned writes" begin
         # analysisBoards.json has had two shapes. The tab ARRAY used to sit at `tabs.tabs` (a TabGroup
         # nested under `tabs`) — the collision that made a second parser read `b.tabs` as the array and

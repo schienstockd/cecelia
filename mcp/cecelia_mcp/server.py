@@ -737,6 +737,36 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
 
 
 @_tool
+def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
+    """ADD plots to the WORKBENCH of one set — the /workbench page, where the user and you discuss a set
+    on one free canvas. NOT the Analysis page: when the user says "the workbench", use this tool, and
+    use add_analysis_board only when they ask for a board on the Analysis page.
+
+    Additive: it cannot move, change or remove anything on the Workbench, yours included. The plots
+    appear on the user's open Workbench without a reload, marked as yours (✦), beside what they placed;
+    they move or close them like their own. `set_uid` is the set whose Workbench gets them (list_images
+    reports each image's set); it is never read from what the user has open, so name it.
+
+    `plots` takes exactly the entries add_analysis_board takes (plot, measure, chart, pops, groupBy,
+    statUnit, imageAgg, perPop, title), validated the same way, with these views:
+      - "gatingStrategy", "trackPaths", "trackDiagnostics", "popPositions", "hmmStateCards",
+        "motifCards", "figure" — the fields as in add_analysis_board;
+      - "runs" (the set's task runs, as the Task Manager lists them) — no fields. There is no images
+        unit: the Workbench page lists the set's images in its own table, so don't add one;
+      - "populations" — one image's population tree, gates and counts, read-only: optional `image`
+        (an image uid; default the set's first) and `popType` ("flow" gated cells, default, or "track");
+      - "analysis" — one finished kept analysis run's tables and figures (promote_scratch keeps them):
+        `name` and `run`, both required (list_notebooks `keptAnalyses` lists the runs).
+    The clustering views are not on the Workbench; put those on a board.
+
+    There is no `compare_by`: what the plots compare across images is the Workbench's own control,
+    which follows the set's experiment design when it has one. Leave `statUnit` unset on such a set.
+    Name what you added and which values you defaulted. The reply's `resolvedPops` is as in
+    add_analysis_board."""
+    return _client.add_to_workbench(project_uid, set_uid, plots)
+
+
+@_tool
 def get_analysis_boards(project_uid: str) -> dict:
     """The Analysis boards this project already has, and WHAT EACH ONE SHOWS — read this before
     proposing a figure, so you extend the user's thinking instead of rebuilding it.
@@ -889,6 +919,8 @@ def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "",
         = the `pops` combined with `op`, minus every `not`, ∩ parent ("qc except OTI" = parent /qc,
         pops [], not [/qc/OTI]). Reproduce one with add_boolean_pop, never by drawing a gate.
     `truncated: true` means the list was capped (many pops); the definitions are cheap sidecar reads.
+    An image whose list is IDENTICAL to an earlier image's carries `populationsSameAs: <that uid>`
+    instead of a copy (a set gated alike repeats one tree per image).
 
     Definitions only — membership COUNTS (n cells/tracks per pop) are not here (they need computing gates
     over the full table); that's the measure summary. Reads current on-disk state.
@@ -899,7 +931,25 @@ def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "",
     to keep (e.g. ["parent", "popType", "filter", "stale"]; `path` is always kept). An unknown value
     name, type or field is an error listing the valid ones. Omitted, the reply is as above."""
     out = _client.get_populations(project_uid, image_uid or None, set_uid or None)
-    return _narrow_populations(out, value_names, pop_type, fields) if (value_names or pop_type or fields) else out
+    out = _narrow_populations(out, value_names, pop_type, fields) if (value_names or pop_type or fields) else out
+    return _share_repeated_populations(out)
+
+
+def _share_repeated_populations(out: dict) -> dict:
+    """`out` with each image's `populations` that repeats an earlier image's exactly replaced by
+    `populationsSameAs: <uid>` — 16 movies gated alike were 16 copies of one tree, 36 KB of a result."""
+    first: dict[str, str] = {}
+    images = []
+    for im in out.get("images") or []:
+        pops = im.get("populations")
+        key = json.dumps(pops, sort_keys=True) if pops else None
+        if key is not None and key in first:
+            images.append({**{k: v for k, v in im.items() if k != "populations"}, "populationsSameAs": first[key]})
+            continue
+        if key is not None and im.get("uid"):
+            first[key] = im["uid"]
+        images.append(im)
+    return {**out, "images": images} if "images" in out else out
 
 
 def _narrow_populations(out: dict, value_names, pop_type: str, fields) -> dict:
@@ -1237,6 +1287,9 @@ def suggest_chain(project_uid: str, image_uids: list[str], keep: list[str] | Non
         looks the same as a kept result, so ASK which to keep; pass their ids as `keep` to rebuild.
       - `conflicts` — `[{nodeId, param, values: {imageUid: value}}]`: the exemplars used different
         values. The template holds the latest; never pick for the user — show the values and ask.
+        A `null` value means that exemplar's run LEFT THE PARAM OUT (a µm default the server scales to
+        each image, or a param the run predates): if the user picks it, DROP the key from the node's
+        `params` — never write `param: null` (create_chain drops a null param for you, too).
       - `notReplayed` (left out, with why), `reusedModels`, `gateSteps`, `valid` + `error`.
 
     Follow the SAME steps as the dialog, so a chain you build and one the user builds there are
@@ -1922,7 +1975,8 @@ def list_notebooks(project_uid: str) -> dict:
     notebook by name.
 
     `keptAnalyses` lists the project's kept analyses (promote_scratch: Python kept as module
-    `analysis.<name>`), one entry per run: `{name, run, outDir, finished, images, files, at}`. Their
+    `analysis.<name>`), one entry per run: `{name, run, outDir, finished, images, files, at, sha256}`
+    (`sha256`: the code the run ran, when its run log still has it). Their
     tables are in `outDir`; `finished: false` = the run never finished and its tables are partial."""
     return _client.list_notebooks(project_uid)
 
@@ -2281,7 +2335,9 @@ def create_chain(project_uid: str, name: str, nodes: list, edges: list,
         rejected, not silently accepted.
       - `params` — **SPARSE: set only what you mean to change.** Every param you omit is filled from
         the task's spec default when the user opens the chain, so restating defaults is noise. Read
-        get_module_params first so the keys are real and numbers are in range.
+        get_module_params first so the keys are real and numbers are in range. A `null` value is
+        dropped before sending — the same as omitting the param (the server fills its default, a µm
+        one at each image's scale).
       - `scope` — omit it. It defaults from the task's own spec, so a set-scope (picnic) task like
         behaviour.hmm or clustTracks.cluster becomes a picnic node on its own.
       - `resource_pool` — omit unless you mean it (cpu / gpu / io / hpc); the task spec knows.
@@ -2508,14 +2564,36 @@ def set_plot_view(project_uid: str, plot_id: str, settings: dict) -> dict:
     `measure`, `statUnit` … Each name and value must be one `get_plot_image`'s `settings` lists for
     this plot (take one first); a multi setting takes the full list, e.g.
     `{"colourBy": "population", "colourPops": ["trackclust::B/movement/fast", …]}`.
+    A summary plot also lists `pops`: the populations it draws, as "valueName/pop" exactly as
+    get_populations names them, e.g. `{"pops": ["Tcells/qc/OTI/_tracked", …]}`. On a canvas where one
+    selection drives every plot, setting it first gives each plot its own copy of that selection (the
+    canvas's per-plot scope, as the user's switch does, so nothing else drawn changes), then sets this one.
+    Tell the user when that happens: from then on their own population ticks change only the active plot.
 
     PARTIAL — only the names given change. SAVED as that plot's settings on its board, like a change
     the user makes by hand — so change only what they asked for, or what you need to look at and
-    say so. Never touches data, gates or populations. Returns `{settings}` after the change
+    say so. Never touches data, gates or the populations themselves. Returns `{settings}` after the change
     (`rejected` = names refused and why; the others still applied); `{reason: "not_open" |
     "not_on_screen"}` as `get_plot_image`. Then `get_plot_image` to see the result.
     """
     return _client.set_plot_view(project_uid, plot_id, settings)
+
+
+@_gui_tool
+def arrange_plots(project_uid: str, rows: list) -> dict:
+    """LAY OUT the plots on one open canvas (the Workbench, or a module page's summary-plot canvas —
+    ids starting `summary:`; not the gating, clustering or model canvases, nor a board) in rows —
+    "organise the plots". `rows` is a list of rows, top to bottom, each a list of plot ids left to
+    right, as list_open_plots gives them (all on ONE canvas), e.g.
+    `[["summary:workbench:S:3", "summary:workbench:S:8"], ["summary:workbench:S:4", …]]`.
+
+    Each row splits the canvas width; every row gets the same height, as the user's Tile does. Plots
+    you leave out go in rows below, so none ends up under another. Positions and sizes only, as Tile:
+    nothing is closed or changed — the user's plots included. Saved like the user's own Tile,
+    so do it when they ask, and say which plots went where (a plot that does not help, name it and let
+    them close it). Returns `{arranged, unknown?}` (`unknown`: ids not open on that canvas), or
+    `{reason: "not_open" | "not_on_screen"}` as `get_plot_image`."""
+    return _client.arrange_plots(project_uid, rows)
 
 
 @_gui_tool

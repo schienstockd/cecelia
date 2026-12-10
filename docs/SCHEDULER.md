@@ -781,7 +781,15 @@ frozen copy, so resume and replay work as for any run). It has two nodes:
   at the click), it still holds while a run of that `fn` is going on any other image of the chain (local,
   or an id seen there), then looks again for 2 s: a sequential sweep sends its next value only once the
   previous one has ended on every image, so an image done early would otherwise run the follow-up on
-  that value's output. The outcome is still its own runs' only. A set run's ids reach `waitFor` under
+  that value's output. "A run of that `fn` going" includes the **other process's** live runs
+  (`_peer_live_runs_of`): a sweep's next value gets new task ids that neither `_TASKS` nor the click-time
+  `waitFor` holds, so with the sweep on the runner and the chain in the backend (or the other way round)
+  the wait used to end after value 1. Each process installs a reader of the other's `/api/tasks`
+  (`set_peer_live_tasks!` — the backend's reads the runner, the runner's reads the backend), cached
+  0.4 s. A missed read (a busy peer's timeout) keeps its last answer for 30 s; a peer silent longer counts
+  as idle (it is gone, and holding on it would stall the chain). A code bug in the reader is rethrown.
+  A peer run found on the image itself counts toward its outcome when this process banked one (the
+  backend banks every runner outcome it relays). The outcome is still its own runs' only. A set run's ids reach `waitFor` under
   every member: the browser takes them from `imageUids` on a row it dispatched, and from the in-flight
   snapshot's `image_uids` (`list_tasks`) on one it adopted. A chain
   cancel stops the wait, never the run waited for. It fires **no** `chain:node:*` events (`quiet`): the

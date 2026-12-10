@@ -9,6 +9,7 @@
 
 import { escapeHtml } from './escapeHtml'
 import { getJson } from './api'
+import { bulkTurnsOn } from './tableSelection'
 
 export const THUMB_PX = 160
 /** The hover preview's render — its own request, so the row's slot never pays for it. */
@@ -41,13 +42,13 @@ export function toggleShown(shown: ReadonlySet<string>, uid: string): Set<string
   return next
 }
 
-/** The header button: all of `uids` shown → hide them all; otherwise show them all. Rows outside
+/** The header button: show or hide all of `uids`, direction from `bulkTurnsOn`. Rows outside
  *  `uids` (another set's images) keep their state. */
-export function toggleAllShown(shown: ReadonlySet<string>, uids: readonly string[]): Set<string> {
+export function toggleAllShown(shown: ReadonlySet<string>, uids: readonly string[], clearFirst: boolean): Set<string> {
   const next = new Set(shown)
-  const allOn = uids.length > 0 && uids.every(u => next.has(u))
+  const on = bulkTurnsOn(uids.filter(u => next.has(u)).length, uids.length, clearFirst)
   for (const u of uids) {
-    if (allOn) next.delete(u)
+    if (!on) next.delete(u)
     else next.add(u)
   }
   return next

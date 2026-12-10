@@ -507,7 +507,8 @@ The vector contract each panel exposes: `exportSvg(): string | Promise<string>` 
   on-screen box stats), so the export can be re-plotted externally (Prism etc.). Each row carries the
   identity needed to reproduce the plot: `uID` (source image), `label` (cell id) / `track_id`,
   `value_name`, `pop`, the `groupBy` level (when split), and the measure value; a measure-less
-  count/proportion plot exports per-image counts. With the replicate as the unit, a row is one
+  count/proportion plot exports per-image counts, or with the replicate as the unit the mean of its
+  images' counts or shares (a share is never summed). With the replicate as the unit, a row is one
   replicate's mean: `uID` is empty and the row carries `replicate` (the design's value, e.g.
   `date × mouse`), `n_images` and the pooled images (`imageUids`, which feed the `image` and
   attribute columns, values joined with `; ` where the images differ). **Only useful columns are emitted** — `label` is
@@ -584,7 +585,8 @@ the lab log included.
   are one sentence (*Also run, not part of this analysis*) and stay in the CSV (`in_methods`);
 - **chain run** — `runId`: the run's images, the runs its nodes made (`history_params_table(…; task_ids)`,
   so later runs on the same images stay out), a table with one row per node — its parameters as the
-  run recorded them (`node_params`, only those that differ from the spec default), status across images
+  run recorded them (`node_params`, only those that differ from the spec default — a µm param against
+  its default at each of the run's image scales, so a pinned 10 µm on SIM images is a change), status across images
   (with skip reasons), start, finish and duration — and the set's latest stored cohort check for each of its steps, marked as
   not necessarily this run's (a check is per set, and the record keeps no check time per sidecar). Persisted
   runs keep no timing; it is joined from the run log (`at` / `finishedAt`) by each node's `task_id`, so a

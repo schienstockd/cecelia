@@ -16,6 +16,7 @@ export function moduleRouteFor(module: string): string | null {
     case 'clustTracks':       return '/clust-tracks'
     case 'clustPops':         return '/clust-cells'
     case 'analysis':          return '/analysis'
+    case 'workbench':         return '/workbench'      // utils/workbench.ts → WORKBENCH_TAG
     default:                  return null
   }
 }

@@ -192,7 +192,7 @@ end
     end
 end
 
-@testset "pop_label_overrides — a population names its values, never recolours them" begin
+@testset "pop_label_overrides — a population names its values; the raw palette keeps its slots" begin
     m = PopulationTree(pop_type="clust", value_name="B")
     add_pop!(m, "directed";   filter_measure="clusters.mov", filter_fun="in", filter_values=[2],       colour="#ff1493")
     add_pop!(m, "crawling";   filter_measure="clusters.mov", filter_fun="in", filter_values=[0, 3, 4], colour="#ffd700")
@@ -209,4 +209,15 @@ end
     add_pop!(mx, "motile"; filter_measure="clusters.mov", filter_fun="neq", filter_values=[3], colour="#123456")
     add_pop!(mx, "fast"; filter_measure="clusters.mov", filter_fun="eq", filter_values=[1], colour="#654321")
     @test pop_label_overrides(mx, "clusters.mov") == Dict("1" => "fast")
+end
+
+@testset "pop_name_colours — each population claiming the column, its colour" begin
+    m = PopulationTree(pop_type="trackclust", value_name="B")
+    add_pop!(m, "long migrating"; filter_measure="clusters.mov", filter_fun="in", filter_values=[0, 1],    colour="#1271C5")
+    add_pop!(m, "slow";           filter_measure="clusters.mov", filter_fun="in", filter_values=[2.0, 3], colour="#F36E9F")
+    add_pop!(m, "other run";      filter_measure="clusters.x",   filter_fun="in", filter_values=[4],      colour="#000001")
+    add_pop!(m, "not 4";          filter_measure="clusters.mov", filter_fun="neq", filter_values=[4],     colour="#000002")
+    # only selecting filters on THIS column claim: "not 4" and the other run's population give none
+    @test pop_name_colours(m, "clusters.mov") == Dict("long migrating" => "#1271C5", "slow" => "#F36E9F")
+    @test isempty(pop_name_colours(m, "clusters.absent"))
 end

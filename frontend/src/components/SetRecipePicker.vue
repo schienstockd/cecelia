@@ -5,13 +5,14 @@
   keeps its width (the full title on every page was too wide). A set with no recipe shows the
   suggested one's icon, dimmed and dotted, and the menu offers it; nothing is applied silently.
   Stored per set via `POST /api/sets/recipe`. Logic: utils/setRecipe.ts. Welcome asks the question
-  in full.
+  in full. `titled`: the recipe's name IS the button (the sidebar's flow heading), bare, with the caret.
 */
 import { computed, ref } from 'vue'
 import TeleportPopover from './TeleportPopover.vue'
 import { useSetRecipe } from '../composables/useSetRecipe'
 import { WRITTEN_RECIPES } from '../utils/setRecipe'
 
+defineProps<{ titled?: boolean }>()
 const { set, own, suggestion, busy, save } = useSetRecipe()
 const open = ref(false)
 const anchor = ref<HTMLElement | null>(null)
@@ -26,7 +27,14 @@ async function pick(id: string | null) { open.value = false; await save(id) }
 
 <template>
   <template v-if="set">
-    <button ref="anchor" class="cc-btn cc-btn-ghost cc-btn-dense set-recipe" :class="{ 'set-recipe-unset': !own }"
+    <button v-if="titled" ref="anchor" class="cc-btn cc-btn-bare cc-btn-dense set-recipe set-recipe-titled"
+      :class="{ 'set-recipe-unset': !own }" data-guide="set.recipe" :disabled="busy" aria-label="Recipe"
+      aria-haspopup="menu" @click="open = !open" v-tooltip.bottom="tip">
+      <span class="set-recipe-title">{{ own?.title ?? 'No recipe' }}</span>
+      <span v-if="!own && suggestion" class="cc-dot set-recipe-dot" aria-hidden="true" />
+      <i class="pi pi-chevron-down set-recipe-caret" />
+    </button>
+    <button v-else ref="anchor" class="cc-btn cc-btn-ghost cc-btn-dense set-recipe" :class="{ 'set-recipe-unset': !own }"
       data-guide="set.recipe" :disabled="busy" aria-label="Recipe" aria-haspopup="menu"
       @click="open = !open" v-tooltip.bottom="tip">
       <i v-if="shown" :class="['pi', shown.icon]" />
@@ -58,4 +66,7 @@ async function pick(id: string | null) { open.value = false; await save(id) }
 .set-recipe-dot { position: absolute; top: 1px; right: 1px; }
 .set-recipe-caret { font-size: var(--cc-fs-2xs); color: var(--cc-text-dim); }
 .set-recipe-name { flex: 1; }
+.set-recipe-titled { max-width: 100%; color: var(--cc-text-dim); }
+.set-recipe-titled .set-recipe-dot { position: static; }
+.set-recipe-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

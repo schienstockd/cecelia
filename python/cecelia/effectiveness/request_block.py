@@ -49,7 +49,7 @@ PENDING, PUBLISHED, CUT = "pending", "published", "withheld"
 GH_PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)\b")
 _PR_REPO = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+\b")
-_HEAD_FLAG = re.compile(r"""(?:--head[=\s]|-H\s)\s*['"]?([^\s'"]+)""")
+_HEAD_FLAG = re.compile(r"""(?:--head[=\s]|-H\s)\s*['"]?([^\s'";&|)]+)""")
 _USER_LINE = re.compile(r'"type":\s*"user"')
 #: Housekeeping slash commands (`/compact`, `/mcp`) and their output: not a request.
 _LOCAL_COMMAND = re.compile(r"<command-name>|<local-command-(?:stdout|stderr|caveat)>")

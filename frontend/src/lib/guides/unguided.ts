@@ -311,6 +311,10 @@ export const UNGUIDED: UnguidedFeature[] = [
 
   // ── Analysis ──
   { id: 'movies-page', title: 'Movies and figures page', group: 'Analysis', maturity: covering(['/movies'], EXEMPT) },
+  { id: 'workbench', title: 'Workbench', group: 'Analysis', maturity: covering(['/workbench'], {
+    tier: 'experimental', testedOn: '—',
+    next: [todo('The agent’s rendered still, Populations and Kept analysis units (docs/todo/WORKBENCH_PLAN.md P2)')],
+  }) },
   { id: 'still-figures', title: 'Still figures', group: 'Analysis', maturity: {
     tier: 'experimental', testedOn: '—',
     evidence: [

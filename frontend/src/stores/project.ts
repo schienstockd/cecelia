@@ -68,6 +68,7 @@ export interface CciaImage {
   regionEdgeSuffixes?: string[] // spatialAnalysis.regionEdge runs (regionEdges/{name}.json)
   clusterSuffixes?: string[]    // clustPops / clustTracks runs, for the ACTIVE segmentation
   regionSuffixes?: string[]     // clustRegions runs, same segmentation, separate family
+  gatedValueNames?: string[]    // segmentations with cell gates below the root (`img_gated_value_names`)
   attr?: Record<string, string>           // user-defined metadata attributes
   included?: boolean                      // false ⇒ excluded from processing (default/absent = included)
   note?: string                           // optional free-text reason (e.g. why excluded)

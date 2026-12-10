@@ -225,3 +225,43 @@ describe('SelectionTable picking', () => {
     expect(selected.value).toEqual(['r1', 'r2', 'r3', 'r4'])
   })
 })
+
+// The header box with "'All' toggles clear first" (the default): a half-ticked box clears. The box's
+// own click would tick it, and Vue never un-ticks it — `:checked` stays false → false — so the box must
+// show what the selection is, not what the browser did. Expected states come from the rows picked.
+describe('SelectionTable header checkbox', () => {
+  function picked(initial: string[]) {
+    const sel = ref<string[]>(initial)
+    const host = mountInto({
+      render: () => h(SelectionTable, {
+        columns: NARROW, rows: ROWS.slice(0, 3), idKey: 'id', selectionMode: 'multi', selected: sel.value,
+        columnWidthKey: `gui-test-${keyN++}`, 'onUpdate:selected': (v: string[]) => { sel.value = v },
+      }),
+    })
+    const box = () => host.querySelector<HTMLInputElement>('thead input[type=checkbox]')!
+    return { sel, box }
+  }
+
+  it('a partial selection clears, and the box shows unticked', async () => {
+    const { sel, box } = picked(['r1'])
+    await frames()
+    expect(box().indeterminate).toBe(true)
+    await userEvent.click(box())
+    await frames()
+    expect(sel.value).toEqual([])
+    expect(box().checked).toBe(false)
+    expect(box().indeterminate).toBe(false)
+  })
+
+  it('from empty it selects every row and shows ticked; again clears', async () => {
+    const { sel, box } = picked([])
+    await userEvent.click(box())
+    await frames()
+    expect(sel.value).toEqual(['r0', 'r1', 'r2'])
+    expect(box().checked).toBe(true)
+    await userEvent.click(box())
+    await frames()
+    expect(sel.value).toEqual([])
+    expect(box().checked).toBe(false)
+  })
+})

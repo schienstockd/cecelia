@@ -47,6 +47,31 @@ end
     @test isempty(read_run_log(img))
 end
 
+# "Is this image gated" for the sidebar's flow rail (FLOW_RAIL_PLAN decision G): gating is not a task,
+# so the run log can't say. The state is a cell-gate map with a population below the root.
+@testset "gated value_names come from the cell-gate maps" begin
+    proj = create_project!(name="gvn-$(rand(1000:9999))")
+    s = add_set!(proj; name="set-A")
+    img = add_image!(s; name="img-a", uid="gvnImgA")   # explicit uid: `@testset` reseeds the RNG
+    @test img_gated_value_names(img) == String[]           # no gating dir yet
+    img.label_props = Dict("T" => "T.h5ad", "B" => "B.h5ad", "A" => "A.h5ad", "S" => "S.h5ad")
+    t = PopulationTree(pop_type = "flow", value_name = "T")
+    add_pop!(t, "live"; gate = RectangleGate("x", "y", 0.0, 1.0, 0.0, 1.0))
+    save_pop_tree!(t, img._dir)
+    save_pop_tree!(PopulationTree(pop_type = "flow", value_name = "B"), img._dir)    # root only
+    tr = PopulationTree(pop_type = "track", value_name = "S")                        # a track gate
+    add_pop!(tr, "fast"; gate = RectangleGate("x", "y", 0.0, 1.0, 0.0, 1.0))
+    save_pop_tree!(tr, img._dir)
+    write(joinpath(gating_dir(img._dir), "bad.json"), "{ not json")                  # half-written
+    # an aggregate run on the all-cells root writes its reserved `_` pops with no gate drawn
+    a = PopulationTree(pop_type = "flow", value_name = "A")
+    add_pop!(a, "_aggregated"; filter_measure = "is.aggregate", filter_fun = "gt", filter_values = [0], reserved_ok = true)
+    save_pop_tree!(a, img._dir)
+    # only T: B holds just the root, A only a task's pop, S is not a cell gate, a corrupt map never
+    # fails the listing
+    @test img_gated_value_names(img) == ["T"]
+end
+
 @testset "plot groupBy (generic categorical sub-axis)" begin
     # split a numeric measure by a categorical column (the hmmPlotParams port): each (pop × level)
     # becomes its own series tagged with `group`. Deterministic synthetic frame — no fixture.

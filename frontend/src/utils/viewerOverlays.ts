@@ -110,6 +110,11 @@ export interface OverlayPayload {
   valueKind?: 'categorical' | 'numeric' | null
   /** Distinct values, for `categorical`. */
   valueLevels?: (number | string)[] | null
+  /** a cluster column with cluster populations: each claimed id → its population's colour (an id in
+   *  none draws "no value") — the server's `cluster_pop_colours`, which the movie draws too */
+  valueColours?: Record<string, string> | null
+  /** those populations, for the legend: one per name, in the ids' order */
+  valueGroups?: { name: string; colour: string }[] | null
   /** `[lo, hi]`, for `numeric`. */
   valueRange?: [number, number] | null
   values: (number | string | null)[] | null
@@ -332,6 +337,8 @@ export interface PointLayer {
   hidden?: ReadonlySet<string>
   /** dim the dots of cells with no track ("Tracked only", `UNTRACKED_DIM`) */
   dimUntracked?: boolean
+  /** drop the dots of cells with no track instead (Untracked: hide) — wins over `dimUntracked` */
+  hideUntracked?: boolean
   /** The viewer's pick selection as it applies to this layer (`pickLayerSelection`): absent = no
    *  selection, every dot as usual; a set = dim every dot whose label is NOT in it (`PICK_DIM`). */
   selected?: ReadonlySet<number>
@@ -341,6 +348,10 @@ export interface PointLayer {
  *  a gated cell the tracker missed stays visible. The movie dims by the same factor
  *  (`UNTRACKED_DIM`, api/src/overlay_author.jl). docs/todo/TRACK_SUBPOP_GATING_PLAN.md (Decision 9). */
 export const UNTRACKED_DIM = 0.35
+
+/** What the viewer does with an untracked cell's dot while its segmentation's tracks are drawn: dim it
+ *  ("Tracked only", the default), drop it, or draw it as usual. */
+export type UntrackedDots = 'dim' | 'hide' | 'show'
 
 /** How much of its colour a dot OUTSIDE the viewer's pick selection keeps while one is active — the
  *  linked-brushing convention (select in one view, dim the rest), so the picked cells stand out in
@@ -388,9 +399,11 @@ export function buildPointBufferLayers(
   const cols = new Float32Array(cap * 3)
   let k = 0
   for (let li = 0; li < layers.length; li++) {
-    const { payload, hidden, dimUntracked, selected } = layers[li]
+    const { payload, hidden, dimUntracked, hideUntracked, selected } = layers[li]
     const { label, x, y, track } = payload.cells
-    const dim = !!dimUntracked && !!track && track.length > 0
+    const hasTracks = !!track && track.length > 0
+    const dim = !!dimUntracked && hasTracks
+    const hide = !!hideUntracked && hasTracks
     if (!label || !x || !y || label.length === 0) continue
     const row = labelRows(label)
     const byValue = colourByValue(payload, palette, scale)
@@ -403,6 +416,7 @@ export function buildPointBufferLayers(
       for (const l of pop.labels) {
         const r = row(l)
         if (r < 0) continue                    // membership can name a cell the table no longer holds
+        if (hide && !isTrackedRow(track, r)) continue
         lay[k] = li
         rows[k] = r
         // Colour-by wins over the population colour when it is on, which is what makes it useful: the
@@ -1225,8 +1239,10 @@ export function colourByValue(
 
   if (s?.kind === 'categorical') {
     // THE category rule (plots/categoryColours.ts): every level its palette slot by sorted position —
-    // what the movie draws (`category_colours`)
-    const colours = categoryColours(s.levels, palette.length ? palette : [WHITE])
+    // what the movie draws (`category_colours`); a cluster column with cluster populations draws the
+    // populations' colours instead (`valueColours`, the movie's `_cb_groups`)
+    const groups = payload.valueColours
+    const colours = groups ? new Map(Object.entries(groups)) : categoryColours(s.levels, palette.length ? palette : [WHITE])
     const rgb = new Map([...colours].map(([k, hex]) => [k, hexToUnit(hex)]))
     return (r: number) => {
       const v = vals[r]

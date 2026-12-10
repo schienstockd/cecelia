@@ -96,8 +96,14 @@ export const taskFnKey = (module: string): string => `cc-fn:${module}`
 
 /** Pre-select `task` on the page whose TaskRunner is `module` — the ONE write behind every "open this
  *  page with that task selected" link (Kiwi chips, jump search, "When to use" mentions, the task
- *  manager's back arrow, the popout's open-in-main). A page already showing it picks it up from the
- *  storage event. Navigating is the caller's: in-window or another window. */
+ *  manager's back arrow, the popout's open-in-main, the sidebar's Flow rows). A page already showing
+ *  it picks it up from the storage event (TaskRunner's `onFnPicked`). The browser fires that event
+ *  only in OTHER windows, so it is also dispatched here: a kept-alive page (`KEPT_ALIVE_PAGES`) in this
+ *  window would otherwise keep the function it had. Navigating is the caller's. */
 export function rememberTaskFn(module: string, task: string): void {
-  profileStorage.setItem(taskFnKey(module), task)
+  const key = taskFnKey(module)
+  profileStorage.setItem(key, task)
+  if (typeof window !== 'undefined' && typeof StorageEvent !== 'undefined') {
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: task }))
+  }
 }

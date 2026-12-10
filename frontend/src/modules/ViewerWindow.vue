@@ -32,6 +32,7 @@ import { profileStorage } from '../utils/profileStorage'
 import { usePopRunFilter, popRuns, runListed, shownRuns, runGroupKey, runEyeFlips } from '../utils/popRuns'
 import { useRoute } from 'vue-router'
 import { useSettingsStore } from '../stores/settings'
+import { bulkTurnsOn } from '../utils/tableSelection'
 import { useViewerStore } from '../stores/viewer'
 import { useLogStore } from '../stores/log'
 import { useWsStore } from '../stores/ws'
@@ -121,7 +122,7 @@ import {
 } from '../utils/viewerOverlays'
 import { OVERLAY_TICK_KEY, parseOverlayTick, patchPopsLook, layerFetches, type OverlayTick, type PopLook } from '../utils/viewer/overlayTick'
 import { heatUnit, seedRendererOverlays, setOverlayWindow, overlayPlaneWindow, type OverlayStyle,
-         isTrackDrawable, type TrackColorMode } from '../utils/viewerOverlays'
+         isTrackDrawable, type TrackColorMode, type UntrackedDots } from '../utils/viewerOverlays'
 import { captureOverlayLayers, trackPopSourceKey, type CapturedLayer } from '../utils/overlayLayers'
 import { popTypeInfo } from '../plots/popTypeRegistry'
 import { CELL_POP_TYPES } from '../utils/overlayAutoShow'
@@ -858,10 +859,17 @@ const trackColorMode = computed<TrackColorMode>({
   get: () => spec.trackColourMode as TrackColorMode,
   set: (v) => { if (setUid.value) settings.setTrackColorMode(setUid.value, v); rebuildOverlays() },
 })
-/** "Tracked only" (per set, on by default) — `spec.dimUntracked` follows it. */
-const dimUntracked = computed<boolean>({
-  get: () => !setUid.value || settings.getDimUntracked(setUid.value),
-  set: (v) => { if (setUid.value) settings.setDimUntracked(setUid.value, v) },
+/** Untracked dots while tracks are drawn (per set): dim ("Tracked only", the default), hide or show —
+ *  `spec.dimUntracked` / `spec.hideUntracked` follow it. */
+const untrackedDots = computed<UntrackedDots>({
+  get: () => !setUid.value ? 'dim'
+    : !settings.getDimUntracked(setUid.value) ? 'show'
+    : settings.getHideUntracked(setUid.value) ? 'hide' : 'dim',
+  set: (v) => {
+    if (!setUid.value) return
+    settings.setDimUntracked(setUid.value, v !== 'show')
+    settings.setHideUntracked(setUid.value, v === 'hide')
+  },
 })
 /** Set the per-source override colour (Solid mode legend picker). No-op without a setUid, since the
  *  override is per set — a rare viewer opened without one just keeps the palette default. */
@@ -912,7 +920,7 @@ watch(() => [spec.showGatedTracks, !!spec.popVisible.trackclust, ...Object.entri
       () => { void loadTracks() })
 // "Tracked only" dims untracked dots of the segmentations whose tracks are drawn — a recolour of the
 // points, so a rebuild, no fetch
-watch(() => spec.dimUntracked.join(','), () => rebuildOverlays())
+watch(() => [spec.dimUntracked.join(','), spec.hideUntracked.join(',')].join('|'), () => rebuildOverlays())
 
 /**
  * `settings.viewerSelectMode` reactivity ACROSS windows. The popup viewer is its own Pinia
@@ -1097,7 +1105,7 @@ watch(maskSourceId, () => { if (!starting.value) applyMaskSource() })
 // filled while it is on). Kept with an empty `pops`, so a segmentation without track clusters draws
 // its cells grey, as a movie's mask does (`mask_pop_colours`).
 const maskTrackclust = ref<{ vn: string; payload: OverlayPayload } | null>(null)
-// The shown mask's colour-by payload, for *Colour: Colour by* (`loadMaskColourBy`).
+// The shown mask's colour-by payload, for a mask coloured by every cell's value (`maskColourFor` → `colourBy`) (`loadMaskColourBy`).
 const maskColourBy = ref<{ vn: string; colourBy: string; payload: OverlayPayload } | null>(null)
 // The mask's *Colour* (`settings.viewerMaskColour`): the shown mask's colour table from the population
 // layers on ITS segmentation (`utils/maskPopTable.ts` — deepest visible pop wins, parents pale, the
@@ -1108,7 +1116,7 @@ const maskPopLayers = computed<MaskPopLayer[]>(() => {
   const vn = drawnMaskVn(maskName.value, maskHidden.value)
   if (!vn || maskStoreOf(vn).store) return []
   // a colour-by shades the shown pops' cells (`popsMaskLayer`), as it shades their dots, on the dots'
-  // pooled scale (`colourLegend`; the movie: `dot_segmentations`). The *Colour by* and *Track clusters*
+  // pooled scale (`colourLegend`; the movie: `dot_segmentations`). The every-cell and track-cluster
   // masks keep their own segmentation's scale: their payloads are not among the dots' layers
   if (spec.maskColour === 'pops')
     return popLayers.value.filter(l => l.vn === vn).map(l => popsMaskLayer(l.payload, layerHidden(l),
@@ -1188,7 +1196,7 @@ async function loadMaskTrackclust() {
   maskTrackclust.value = payload ? { vn, payload } : null
 }
 watch([() => spec.maskColour, maskName, colourBy], () => { void loadMaskTrackclust() })
-// The shown mask's colour-by values, for *Colour: Colour by* — every cell of its segmentation with its
+// The shown mask's colour-by values, for a mask coloured by every cell's value (`maskColourFor` → `colourBy`) — every cell of its segmentation with its
 // value of the column (a pop layer of it already carries them; else one fetch). No column, or no cell
 // table: the per-id palette, as the movie's (`movie_mask`). `maskColourBy` is declared beside
 // `maskTrackclust`.
@@ -1706,14 +1714,15 @@ const PROJECTIONS = [
   { value: 'ortho', label: '', icon: 'pi pi-stop', tip: 'Orthographic — head-on, no foreshortening (matches movie output)' },
   { value: 'persp', label: '', icon: 'pi pi-box', tip: 'Perspective — closer geometry looks larger' },
 ]
-/** Why the mask's *Colour* draws the palette or all grey — '' when it draws what was asked. */
+/** The *Colour* column's cluster populations (`valueGroups`) — the legend's rows when it has them. */
+const colourLegendGroups = computed(() => popLayers.value.find(l => l.payload.valueGroups?.length)?.payload.valueGroups ?? null)
+/** Why the mask (as the points, `maskColourFor`) draws the palette or all grey — '' when it draws what was asked. */
 const maskColourNote = computed(() => {
   const mode = spec.maskColour
   if (mode === 'id') return ''
   if (previewVn.value || liveVn.value) return 'Not for a preview mask'
   if (mode === 'pops') return maskTable.value ? '' : 'No populations shown on this mask'
-  if (mode === 'colourBy')
-    return !colourBy.value ? 'Pick a colour-by in On the image' : maskTable.value ? '' : 'No values on this mask'
+  if (mode === 'colourBy') return maskTable.value ? '' : 'No values on this mask'
   const tc = maskTrackclust.value, vn = maskName.value
   // by the eyes the mask draws by (`maskPopLayers`), not `show`
   return tc?.vn === vn && maskLayerShowsAny(trackclustMaskLayer(tc.payload,
@@ -2081,11 +2090,12 @@ const frame = usePlotResize(canvas, () => {
 function rebuildOverlays() {
   // categories (a cluster column) default to the population palette, the one the UMAP and Julia's
   // `category_colours` default to
-  const dimmed = spec.dimUntracked
+  const dimmed = spec.dimUntracked, dropped = spec.hideUntracked
   // the viewer's pick selection: the dots outside it dim, so the picked cells stand out
   const picked = pickLayerSelections(pickSelection.value, popLayers.value.map(l => l.vn))
   points = buildPointBufferLayers(popLayers.value.map((l, i) => ({ payload: l.payload, hidden: layerHidden(l),
                                                              dimUntracked: dimmed.includes(l.vn),
+                                                             hideUntracked: dropped.includes(l.vn),
                                                              selected: picked[i] })),
                                  meta.value, POPULATION_PALETTE)
   pointCount.value = points.count
@@ -2359,6 +2369,8 @@ const listedPops = computed<ListedPop[]>(() => listPops(listedPopLayers.value))
 const listedPopOn = (p: ListedPop) => !hiddenPops.value.has(popKey(p.vn, p.popType, p.path))
 /** True when every listed pop is on; a mixed state reads "not all on", as for channels. */
 const allPopsVisible = computed(() => listedPops.value.length > 0 && listedPops.value.every(listedPopOn))
+const popsTurnOn = computed(() => bulkTurnsOn(listedPops.value.filter(listedPopOn).length, listedPops.value.length,
+                                              settings.bulkToggleClearsFirst))
 /** One-at-a-time for populations: switching a pop ON switches every other listed one OFF. Kept per
  *  image, like the eyes it drives. */
 const popSoloKey = `cc.vw.popSolo.${imageUid}`
@@ -2710,11 +2722,14 @@ watch(soloChannel, on => {
   applySolo(m)
   pushChannels()
 })
-/** True when every channel is on. False when any is off — a mixed state reads as "not all on" so
- *  the toggle's next click will flip everything ON, not OFF. Same discipline as select-all
- *  checkboxes elsewhere. */
+/** True when every channel is on — the every-eye's lit state. Which way its next click goes from a
+ *  mixed state is the user's preference (`bulkTurnsOn`), as for every other bulk toggle. */
 const allChannelsVisible = computed(() =>
   (meta.value?.channels ?? []).every(ch => ch.visible))
+const channelsTurnOn = computed(() => {
+  const chs = meta.value?.channels ?? []
+  return bulkTurnsOn(chs.filter(ch => ch.visible).length, chs.length, settings.bulkToggleClearsFirst)
+})
 
 // ── Fetching a timepoint ─────────────────────────────────────────────────────────
 // One entry per in-flight timepoint, so a prefetch already running is joined rather than started
@@ -7223,7 +7238,7 @@ onUnmounted(() => {
                          @show-scores="lensQuery.setShowScores" @go-to="lensQuery.goToLens" @rename="lensQuery.renameLens" @remove="lensQuery.deleteLens" />
 
         <VwChannelsSection :channels="meta!.channels.slice(0, MAX_CHANNELS)" :n-c="meta!.nC" :clipped="clipped" :lens-on="lensOn"
-                           :all-visible="allChannelsVisible" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
+                           :all-visible="allChannelsVisible" :turns-on="channelsTurnOn" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
                            :compact="channelsCompact" :flips="channelFlips" :all-compact="allCardsCompact"
                            :af-badge="c => hasAfPreview(c) ? previewBadge(c) : ''" :af-suspended="afSuspended"
                            :ch-max="chMax" :hi-ceiling="hiCeiling" :samples="channelSamples"
@@ -7236,20 +7251,20 @@ onUnmounted(() => {
                                v-model:hidden="maskHidden" :shown-label-count="shownLabelCount"
                                :label-name="labelName" :colour-note="maskColourNote"
                                :truncated-past="maskTable?.truncated ? maskTable.width * maskTable.rows - 1 : null"
-                               :single-plane="singlePlane" :mode="mode" :timecourse="nT > 1"
+                               :single-plane="singlePlane" :mode="mode"
                                :graph-shown="graphSuffixes.length > 0" :edge-shown="edgeNames.length > 0" @redraw="frame.redraw()" />
 
         <VwPopulationsSection :panel-on="popsPanelOn" :summary="summary" :error="overlaysErr"
                               :layers="listedPopLayers" :runs="popLayerRuns" :segs="popLayerSegs" :types="popLayerTypes" :is-drawn="popDrawn"
-                              :all-visible="allPopsVisible" v-model:solo="soloPop" :colour-by="colourBy"
-                              :legend="colourLegend" :ramp-style="rampStyle" :single-plane="singlePlane"
+                              :all-visible="allPopsVisible" :turns-on="popsTurnOn" v-model:solo="soloPop" :colour-by="colourBy"
+                              :legend="colourLegend" :legend-groups="colourLegendGroups" :ramp-style="rampStyle" :single-plane="singlePlane"
                               :has-z="meta!.nZ > 1" v-model:point-size="pointSize" v-model:point-border="pointBorder"
                               :point-count="pointCount" :mode="mode" :z-loaded="zLoaded"
                               @set-all="setAllPops" @pop-eye="setPopEye" @set-runs="setPopLayerRuns" @redraw="frame.redraw()" />
 
         <!-- a still image has no tracks -->
         <VwTracksSection v-if="nT > 1" :seg-count="segCount" :pops="trackRibbonRows" :orphans="presentPopTypes?.orphanTracks ?? []" v-model:color-mode="trackColorMode"
-                         v-model:dim-untracked="dimUntracked"
+                         v-model:untracked="untrackedDots"
                          :colour-by="colourBy" :classes="trackClassInfo" @track-class="setTrackClass"
                          :speed-range="trackSpeedRange" :ramp-style="rampStyle" :sources="trackSources"
                          :single-plane="singlePlane" :has-z="meta!.nZ > 1"

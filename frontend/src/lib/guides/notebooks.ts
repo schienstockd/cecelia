@@ -15,7 +15,7 @@ export const notebooksGuide: GuideDef = {
   maturity: GUIDE_MATURITY['create-a-notebook'],
   title: 'Create a notebook',
   group: 'Analysis',
-  icon: 'pi-book',
+  icon: 'pi-file-code',
   summary: 'Open a Pluto notebook wired to your project for analysis the built-in plots do not cover.',
   prereqs: [PREREQ.projectOpen],
 

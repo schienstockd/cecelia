@@ -474,6 +474,10 @@ methods report names the file and its hash.
   same `sha256` as the imported run's, which shows the code is the one that travelled. Check the name is
   free first: nothing refuses a copy by hand, and copying over another project's module changes what that
   project's next run does.
+- **On the Workbench.** A finished run is a unit (`add_to_workbench` `analysis` with `name` and `run`, or
+  **+ Plot… → Kept analysis**): its figures and tables (`GET /api/analyses/file`, only the files its
+  `_run.json` lists), when it ran, the first 8 characters of its code's `sha256`, Methods for its images,
+  and rerun, which opens the module's page and is off while the module is not installed here.
 
 ## Limits / not-goals
 

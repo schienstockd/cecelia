@@ -126,7 +126,8 @@ watch([() => uids.value[0], columnsVn], ([uid, vn]) => {
 const lensNames = useLensNames(() => props.projectUid)
 // the two population colourings lead the list: on the density (default) or on plain grey
 const colourGroups = computed(() => {
-  const [lead, ...rest] = colourByGroups(columns.value, lensNames.value, 'Populations on density')
+  // track clusterings colour the viewer through each cell's track; this plot reads cell columns only
+  const [lead, ...rest] = colourByGroups({ ...columns.value, trackClusters: [] }, lensNames.value, 'Populations on density')
   return [{ options: [...lead!.options, { value: GREY_BASE, label: 'Populations on grey' }] }, ...rest]
 })
 const valueScale = computed(() => (column.value ? sharedValueScale(tiles.value.map(t => t.meta)) : null))

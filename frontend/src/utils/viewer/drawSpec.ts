@@ -8,9 +8,10 @@
 
 import type { useSettingsStore } from '../../stores/settings'
 import { useViewerStore } from '../../stores/viewer'
-import { SPEC_POP_TYPES, trackableValueNames } from '../overlayAutoShow'
+import { CELL_POP_TYPES, SPEC_POP_TYPES, trackableValueNames } from '../overlayAutoShow'
 import type { ViewerLookInput } from './viewerLook'
-import { effectiveMaskColour } from '../maskPopTable'
+import { maskColourFor } from '../maskPopTable'
+import { ribbonColourMode } from './trackClass'
 
 /** The pop manager's current (segmentation, popType) for one image, as published to
  *  `cc.gatingCurrent` by the gating store. Empty strings = nothing selected yet. */
@@ -57,7 +58,7 @@ const AID = { notRecorded: 'on-screen aid (maintainer, 2026-11-12)' }
 export const RECORDED: Record<keyof ViewerDrawSpec, RecordStatus> = {
   viewState: 'recorded', channelNames: 'recorded', nZ: 'recorded', version: 'recorded',
   maskValueName: 'recorded', labelFilesHidden: 'recorded', gating: 'recorded', popVisible: 'recorded',
-  trackVisible: 'recorded', trackSourceColours: 'recorded', showGatedTracks: 'recorded', dimUntracked: 'recorded',
+  trackVisible: 'recorded', trackSourceColours: 'recorded', showGatedTracks: 'recorded', dimUntracked: 'recorded', hideUntracked: 'recorded',
   hiddenTrackPops: 'recorded', popEyes: 'recorded', ribbonEyes: 'recorded', pointSize: 'recorded',
   pointBorder: 'recorded', labelOpacity: 'recorded', pointZTol: 'recorded', trackZTol: 'recorded',
   tailWidth: 'recorded', tailLength: 'recorded', labelContour: 'recorded', maskColour: 'recorded',
@@ -86,7 +87,7 @@ export interface DrawSpecSource {
   regionEdgeNames: string[]
   channelNames: string[]
   nZ: number
-  /** frames; a still (≤ 1) never colours its mask by track clusters (`effectiveMaskColour`). Absent = unknown, as stored */
+  /** frames; a still (≤ 1) never colours its mask by track clusters (`maskColourFor`). Absent = unknown, taken as a time-lapse */
   nT?: number
   version: string
   viewState: ViewerLookInput['viewState']
@@ -139,6 +140,10 @@ export function drawSpecOf(src: DrawSpecSource, settings: DrawSpecSettings): Vie
       const vis = this.trackVisible, ribbons = this.showGatedTracks
       return src.trackNames.filter(vn => ribbons || !!vis[vn])
     },
+    // ... and with "hide" picked, drops them instead — the same segmentations, a subset of `dimUntracked`
+    get hideUntracked() {
+      return perSet(su => settings.getHideUntracked(su), false) ? this.dimUntracked : []
+    },
     get hiddenTrackPops() {
       return Object.fromEntries(src.trackNames.map(vn => [vn, [...settings.getTrackPopHidden(src.imageUid, vn)]]))
     },
@@ -152,8 +157,15 @@ export function drawSpecOf(src: DrawSpecSource, settings: DrawSpecSettings): Vie
     get tailWidth() { return settings.viewerTailWidth },
     get tailLength() { return settings.viewerTailLength },
     get labelContour() { return settings.viewerLabelContour },
-    get maskColour() { return src.nT === undefined ? settings.viewerMaskColour : effectiveMaskColour(settings.viewerMaskColour, src.nT > 1) },
-    get trackColourMode() { return perSet(su => settings.getTrackColorMode(su), 'track') },
+    // *Cell ids*, else as the points — the one *Colour* pick decides (`maskColourFor`)
+    get maskColour() {
+      const pops = this.popVisible
+      return maskColourFor(settings.viewerMaskColour, {
+        colourBy: this.colourBy, track: perSet(su => settings.getColourByTrack(su), false),
+        popsOn: CELL_POP_TYPES.some(pt => pops[pt]), timecourse: src.nT === undefined || src.nT > 1 })
+    },
+    // *as cells* resolves against the *Colour* pick (`ribbonColourMode`)
+    get trackColourMode() { return ribbonColourMode(perSet(su => settings.getTrackColorMode(su), 'track'), this.colourBy) },
     get colourBy() { return perSet(su => settings.getColourBy(su), '') },
     get colourOverrides() {
       const by = this.colourBy

@@ -20,7 +20,7 @@ import { zipTextFiles } from '../../utils/zip'
 import { historyParamsUrl, historyParamsCsv, type HistoryParamsRow, type BoardParamsScope } from '../../utils/chainFromHistory'
 import { boardProvenanceUrl, buildProvenanceRecord, recordForBoard, resolveParamsExport, snapshotScope,
          type BoardProvenanceResponse, type ParamsSnapshot, type ProvenanceBoardIn } from '../../utils/boardProvenance'
-import { waitForPlotsIdle } from '../../utils/plotReady'
+import { waitForPlotsIdle, FIGURE_EXPORT_TIMEOUT_MS } from '../../utils/plotReady'
 import { walkAssetRefs, collectAssetIds } from '../../utils/boardAssets'
 import { useLogStore } from '../../stores/log'
 import { getJson, postJson } from '../../utils/api'
@@ -115,7 +115,7 @@ function onDrop(targetId: number) {
 
 // ── Export every tab to a multipage PDF (one page per tab = its grid) ──────────────────────────────
 // Only the ACTIVE board is mounted, so we visit each tab in turn, let it render, capture its slots, then
-// restore the original tab. (Timing is a fixed settle delay — plots have no unified "loaded" signal.)
+// restore the original tab. Each board waits on the plot-load counter (utils/plotReady) before capture.
 type CapturedPage = { aspect: number; slots: { rect: { x: number; y: number; w: number; h: number }; png: string | null; svg?: string | null; name?: string; csv?: string | null }[] }
 const layoutRef = useTemplateRef<{ capturePage: (vector?: boolean) => Promise<CapturedPage>
   collectCsvs: () => Promise<{ name: string; csv: string | null }[]>
@@ -139,9 +139,9 @@ async function runExport(figure: 'pdf' | 'svg' | null, csv: boolean) {
     for (const t of tabs.value) {
       tabsStore.setActive(groupKey, t.id)
       await nextTick()
-      await waitForPlotsIdle()   // wait for THIS board's plots to finish fetching + rendering — a fixed
-                                 // sleep captured slow plots blank; idle-tracking waits exactly as long
-                                 // as needed (a mid-render frame exports sparse/blurry)
+      // wait for THIS board's plots to finish fetching + rendering; say so if the ceiling cut it short
+      if (!(await waitForPlotsIdle({ timeoutMs: FIGURE_EXPORT_TIMEOUT_MS })))
+        log.warn(`“${t.name}”: a plot was still loading — exported as it was.`, { source: 'analysis' })
       if (figure) {
         // raster page for PDF, vector page for SVG (same layout math, different slot content)
         const page = await layoutRef.value?.capturePage?.(figure === 'svg')

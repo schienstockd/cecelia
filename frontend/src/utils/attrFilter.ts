@@ -13,6 +13,9 @@
 
 /** How long after the last chip click the draft is applied (ms). */
 export const APPLY_WAIT = 250
+/** How long the shown images must stay put before "Select shown" re-picks the selection (ms) — longer
+ *  than APPLY_WAIT because every selection change refetches each plot on the page (`ModuleLayout`). */
+export const SELECT_SHOWN_WAIT = 1000
 
 /** Anything carrying a user-attribute bag — an image, or a movie row joined to one. */
 export interface AttrBearing {

@@ -13,6 +13,9 @@
 import { isTrackFamily } from '../../plots/popTypeRegistry'
 import { ref, computed, watch, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
 import CanvasPanel from './CanvasPanel.vue'
+import { claudeProposal } from '../../utils/authorStamp'
+import { panelHeading } from '../../utils/workbenchUnits'
+import { popNamesToTkeys } from '../../utils/plotSettings'
 import TeleportPopover from '../TeleportPopover.vue'
 import PlotChart from '../plots/PlotChart.vue'
 import { hmmFitNote } from '../../utils/hmmFitNote'
@@ -49,6 +52,7 @@ import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import SearchSelect from '../SearchSelect.vue'
 import { STRUCTURAL_COL, summaryMeasurePicks } from '../../utils/measureGroups'
 import PlotNotice from './PlotNotice.vue'
+import { gonePick } from '../../utils/gonePicks'
 import { facetLoad, explodeLoad } from '../../plots/renderLoad'
 import { usePanelExport } from '../../stores/canvasPanelExports'
 import { setting, type PlotSettings } from '../../utils/plotSettings'
@@ -62,7 +66,7 @@ import { useLinkedSelectionStore, linkedSourceKey } from '../../stores/linkedSel
 import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
-import { DEFAULT_STAT_UNIT, plotCaption, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
+import { DEFAULT_STAT_UNIT, plotCaption, statUnitApplies, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
 import { canDividePerPopulation, perKey, splitPerTarget } from '../../utils/perPopulation'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
@@ -81,6 +85,11 @@ const props = defineProps<{
   groupOrder?: string[]                // the attribute groups in the user's order (the picker's "attribute order")
   replicateAttrs?: string[]            // the set's design replicate (its parents, outermost first); [] = none
   unitAttrs?: string[]                 // the set's design unit (parents then unit — utils/experimentDesign.ts designUnitAttrs); [] = none
+  // the canvas lets `set_plot_view` set this plot's own populations (`set-pops`; it owns the scope)
+  ownPops?: boolean
+  // keep a saved measure / "Split by" the data no longer has, and say it is gone, rather than drawing
+  // another or writing over it (the Workbench: utils/gonePicks.ts)
+  keepMissingPicks?: boolean
   canvasStatUnit?: StatUnit            // the canvas's "dots" (DotsSelect); a plot's own ui.statUnit overrides it
   uidReplicate?: Record<string, string> // image uid → its replicate key, to say "9 locations from 3 mice"
   series: SeriesTarget[]               // selected (segmentation, pop) targets — each one a series
@@ -90,6 +99,8 @@ const props = defineProps<{
   // navigation). Seeded lazily from the spec's defaults; written back on user change.
   ui: { popType?: string; chartType?: ChartType; measure?: string; bins?: number; normalize?: boolean; errorMetric?: 'sd' | 'sem' | 'ci95'; groupBy?: string;
         statsSuffix?: string; elbowMetric?: ElbowMetric; waveValue?: WaveValue; matrixMode?: MatrixMode; zscore?: boolean; heatmapValues?: boolean; matrixNormalize?: MatrixNormalize; tissueEdge?: string; smooth?: number; interval?: boolean;
+        createdBy?: unknown   // set on a plot Claude added (the Workbench), shown as ✦
+        heading?: unknown     // the header Claude gave it (a Workbench unit's title), over the spec's label
         statUnit?: StatUnit; imageAgg?: ImageAgg   // datapoint = each cell/track, or each image's mean/median/total (one dot per image)
         perPop?: string       // one of the picked populations, dividing the others per image (utils/perPopulation.ts)
         bandWidth?: number; maxDist?: number; edgeWeight?: EdgeWeight   // measure along the edge (utils/edgeProfile.ts)
@@ -103,9 +114,10 @@ const props = defineProps<{
   anyPopChange?: number                // bumped on EVERY pop edit — followed only while a cluster column is read
   persistKey?: string                  // CanvasPanel geometry persistence key
   docked?: boolean                     // fill a grid slot (Analysis board) instead of free-floating
+  sendable?: boolean                   // show Send to Workbench in the footer (a module page's plot)
 }>()
-const emit = defineEmits<{ activate: [number]; remove: []; duplicate: []; explode: [string[]]
-                           readout: [PlotReadout] }>()
+const emit = defineEmits<{ activate: [number]; remove: []; duplicate: []; explode: [string[]]; 'to-workbench': []
+                           readout: [PlotReadout]; 'set-pops': [string[]] }>()
 const plotRef = useTemplateRef<{
   toImageURL(t: 'png' | 'svg', caption?: string): Promise<string | null>
   axisRect(): FrameRect | null
@@ -202,6 +214,7 @@ const measure = computed<string>({
   get: () => {
     const want = props.ui.measure ?? props.spec.dataSource.measure
     if (want && measureOpts.value.includes(want)) return want
+    if (props.keepMissingPicks && props.ui.measure) return props.ui.measure
     return want && !props.spec.dataSource.obsMeasurePatterns?.length ? want : (measureOpts.value[0] ?? '')
   },
   set: v => (props.ui.measure = v) })
@@ -214,7 +227,7 @@ const measure = computed<string>({
 // population-count view rather than offering a measure that would 400 — the honest empty state, and the
 // reason it must be computed from the discovered columns and not from the spec alone.
 const hasMeasure = computed(() =>
-  !!props.spec.dataSource.measure ||
+  !!props.spec.dataSource.measure || (!!props.keepMissingPicks && !!props.ui.measure) ||
   (!!props.spec.dataSource.obsMeasurePatterns?.length && measureOpts.value.length > 0))
 
 // ── population family (pop type) ───────────────────────────────────────────────────────────────────
@@ -238,7 +251,7 @@ const ownSeries = computed(() => filterSeriesToPopType(props.series, popType.val
 // list would reset the user's pick mid-load and it'd "cycle"). No-op writes are skipped by the guard.
 const colsLoaded = computed(() => varCols.value.length > 0 || obsCols.value.length > 0)
 watch([measureOpts, colsLoaded], () => {
-  if (colsLoaded.value && measureOpts.value.length && !measureOpts.value.includes(measure.value))
+  if (!props.keepMissingPicks && colsLoaded.value && measureOpts.value.length && !measureOpts.value.includes(measure.value))
     measure.value = measureOpts.value[0]
 })
 const chartType = computed<ChartType>({ get: () => props.ui.chartType ?? props.spec.chartTypes[0], set: v => (props.ui.chartType = v) })
@@ -275,8 +288,10 @@ const unitAttrs = computed(() => props.unitAttrs ?? [])
 const replicate = computed(() => replicateNoun(replicateAttrs.value))
 // the levels a point can be (each cell/track, image, the design's unit, its replicate) — the canvas's
 // "dots" picks one for every plot; a plot's own ui.statUnit overrides it (the footer line says so)
+// a plot with no measure has no cell level: each point is at least an image's count or share
 const levels = computed(() => dotLevels(replicateAttrs.value, unitAttrs.value,
-  props.spec.dataSource.granularity === 'track' ? { one: 'track', many: 'tracks' } : { one: 'cell', many: 'cells' }))
+  props.spec.dataSource.granularity === 'track' ? { one: 'track', many: 'tracks' } : { one: 'cell', many: 'cells' })
+  .filter(l => hasMeasure.value || l.value !== 'individual'))
 const canvasUnit = computed<StatUnit>(() => resolveDots(props.canvasStatUnit, levels.value,
   replicate.value ? 'replicate' : DEFAULT_STAT_UNIT))
 const statUnit = computed<StatUnit>({
@@ -318,14 +333,19 @@ const belowReplicate = computed(() => {
                tip: `Test counts each ${unitNoun.value.one} as a replicate; set dots to ${replicate.value.many} for the design's n` } : null
 })
 // how each image is collapsed to its one point when statUnit==='image' (mean = average; median = robust)
-const imageAgg = computed<ImageAgg>({ get: () => props.ui.imageAgg ?? 'mean', set: v => (props.ui.imageAgg = v) })
+// "total" is a count's alone: a share or a count per nucleus summed is no longer one, and the server
+// takes the mean there (plot_data.jl), so a stored "total" reads as the mean the plot draws
+const sumOffered = computed(() => hasMeasure.value || (!normalize.value && !props.ui.perPop))
+const imageAgg = computed<ImageAgg>({
+  get: () => { const v = props.ui.imageAgg ?? 'mean'; return v === 'sum' && !sumOffered.value ? 'mean' : v },
+  set: v => (props.ui.imageAgg = v) })
 // a categorical measure on a box/strip/violin/bar IS per image already (one point per image per category,
 // split by that category — plot.ts COMPOSITION_CHARTS), so neither the summary level nor a second
 // "Split by" applies; the backend ignores both there.
 const composition = computed(() => !!props.spec.dataSource.composition
   && COMPOSITION_CHARTS.includes(chartType.value))
-const canStatUnit = computed(() => crossImage.value && hasMeasure.value && !imageMetric.value
-  && !composition.value && ['boxplot', 'violin', 'strip', 'bar'].includes(chartType.value))
+const canStatUnit = computed(() => statUnitApplies({ crossImage: crossImage.value, imageMetric: !!imageMetric.value,
+  composition: composition.value, chartType: chartType.value }))
 // "per nucleus": one picked population divides the others' count or total in each image — it is the
 // denominator, not a series (utils/perPopulation.ts)
 const perOffered = computed(() => !imageMetric.value && !composition.value && canDividePerPopulation({
@@ -411,7 +431,19 @@ const statsBody = () => vis.value.statsEnabled && canCompareGroups.value
 // drop a persisted groupBy that isn't available for the current data (avoids requesting a missing col).
 // Only once the columns have actually loaded (groupByOpts non-empty) — otherwise the transient empty
 // list during an async reload would wipe a valid selection (e.g. per-timepoint `t`) and it'd "cycle".
-watch(groupByOpts, opts => { if (opts.length && groupBy.value && !opts.includes(groupBy.value)) groupBy.value = '' })
+watch(groupByOpts, opts => { if (!props.keepMissingPicks && opts.length && groupBy.value && !opts.includes(groupBy.value)) groupBy.value = '' })
+// a saved pick the loaded columns lack, when the host keeps it (keepMissingPicks): said, never redrawn.
+// A static measure list is read against the columns themselves — it falls back to the whole spec list
+// when none is present, which would hide a gone one.
+const pickColsReady = computed(() => !!props.keepMissingPicks && colsReady.value && colsLoaded.value)
+const goneMeasure = computed(() => {
+  const ds = props.spec.dataSource
+  const discovered = ds.measuresFromData || ds.channelMeasures || ds.obsMeasurePatterns?.length
+  return gonePick(props.ui.measure, discovered ? measureOpts.value : [...varCols.value, ...obsCols.value], pickColsReady.value)
+})
+const goneGroupBy = computed(() => gonePick(props.ui.groupBy, [...obsCols.value, ...temporalCols.value], pickColsReady.value))
+const goneNote = computed(() => goneMeasure.value ? `${measureLabel(goneMeasure.value)} is gone`
+  : goneGroupBy.value ? `Split by ${groupByLabel(goneGroupBy.value)} is gone` : '')
 
 // TIME SERIES: grouping by a TEMPORAL column (t) → a geom_smooth LOESS line over time (thousands of
 // frames would be thousands of bars/boxes otherwise). Applies to count and to any measure — the
@@ -596,7 +628,7 @@ const error = ref('')
 const STICKY_MS = 200                                // just longer than a natural click cadence
 let stickyTimer: ReturnType<typeof setTimeout> | null = null
 const fetchRun = debouncedLatest<void>(
-  (_arg, isCurrent) => fetchData(isCurrent),
+  (_arg, isCurrent, signal) => fetchData(isCurrent, signal),
   { wait: 80,
     onState: s => {
       if (stickyTimer !== null) { clearTimeout(stickyTimer); stickyTimer = null }
@@ -634,7 +666,7 @@ const validCharts = computed<ChartType[]>(() => {
   const v = props.spec.chartTypes.filter(c => ok.has(c) || c === 'heatmap' || c === 'wave' || c === 'count' || c === 'edge')
   return v.length ? v : props.spec.chartTypes
 })
-watch(validCharts, v => { if (!v.includes(chartType.value)) chartType.value = v[0] })
+watch(validCharts, v => { if (!goneNote.value && !v.includes(chartType.value)) chartType.value = v[0] })
 
 // image/set selector shared by every request body (single image vs cross-image set + scope)
 function applyImageSelector(body: Record<string, unknown>) {
@@ -647,8 +679,10 @@ function applyImageSelector(body: Record<string, unknown>) {
   }
 }
 
-/** `isCurrent()` comes from the scheduler: false once a newer fetch has started. */
-async function fetchData(isCurrent: () => boolean) {
+/** `isCurrent()` comes from the scheduler: false once a newer fetch has started. `signal` aborts the
+ *  request itself once a newer one is due (a filter changed the images mid-fetch); every catch below
+ *  returns on `!isCurrent()` first, so the abort never shows as an error. */
+async function fetchData(isCurrent: () => boolean, signal?: AbortSignal) {
   // a precomputed readout has no series — its content is fixed by the runs it reads
   // (a picker-keyed metric still asks with none picked: the reply names the run's populations, which
   // is what the picker greys the rest out against)
@@ -660,6 +694,9 @@ async function fetchData(isCurrent: () => boolean) {
   // until loadObsCols reports the current (imageUid, valueName)'s columns; the `colsReady` fetch-watch
   // re-fires this, by which point the measure-reset watch has moved `measure` onto a valid option.
   if ((props.spec.dataSource.measuresFromData || props.spec.dataSource.channelMeasures) && !colsReady.value) return
+  // a host that keeps missing picks asks only once it knows this image's columns, and not at all for a
+  // pick that is gone: the body says so instead
+  if (props.keepMissingPicks && (!colsReady.value || goneNote.value)) { if (goneNote.value) result.value = null; return }
   // `loading` is driven by the scheduler's onState (with a small sticky window), not per-fetch —
   // toggling it here would flash the spinner off between two fast fetches during a click burst.
   error.value = ''
@@ -673,7 +710,7 @@ async function fetchData(isCurrent: () => boolean) {
       const body: Record<string, unknown> = {
         projectUid: props.projectUid, popType: popType.value, granularity: granularity.value, chartType: 'elbow' }
       applyImageSelector(body)
-      const r = await postJson<PlotDataResponse>('/api/plot_data', body)
+      const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
       if (!isCurrent()) return
       result.value = r
     } catch (e) {
@@ -692,7 +729,7 @@ async function fetchData(isCurrent: () => boolean) {
         ...edgeRequestFields(props.ui, param), ...groupAttrBody(),
       }
       applyImageSelector(body)
-      const r = await postJson<PlotDataResponse>('/api/plot_data', body)
+      const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
       if (!isCurrent()) return
       result.value = r
     } catch (e) {
@@ -730,7 +767,7 @@ async function fetchData(isCurrent: () => boolean) {
               ...(matrixNormalize.value === 'density' ? { tissueEdge: tissueEdge.value } : {}) }),
       }
       applyImageSelector(body)
-      const r = await postJson<PlotDataResponse>('/api/plot_data', body)
+      const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
       if (!isCurrent()) return                             // superseded by a newer request — discard
       result.value = r
     } catch (e) {
@@ -745,7 +782,7 @@ async function fetchData(isCurrent: () => boolean) {
   if (imageMetric.value) {
     try {
       const body = imageMetricBody(imageMetric.value.source)
-      const r = await postJson<PlotDataResponse>('/api/plot_data', body)
+      const r = await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
       if (!isCurrent()) return
       result.value = r
     } catch (e) {
@@ -792,7 +829,7 @@ async function fetchData(isCurrent: () => boolean) {
         ...statsBody(),
       }
       applyImageSelector(body)
-      return await postJson<PlotDataResponse>('/api/plot_data', body)
+      return await postJson<PlotDataResponse>('/api/plot_data', body, { signal })
     })
 
     const parts = await Promise.all(requests)
@@ -860,6 +897,8 @@ watch(readout, n => emit('readout', n), { immediate: true, deep: true })
 
 const byImage = computed(() => crossImage.value && (props.scope ?? 'per_image') === 'per_image')
 
+/** The header (and the export's name): the heading a Workbench unit carries, else the spec's label. */
+const panelTitle = computed(() => panelHeading(props.ui, props.spec?.label || 'Summary'))
 const vis = computed<VisProps>(() => props.vis ?? DEFAULT_VIS)
 const hasData = computed(() => {
   const r = result.value
@@ -1136,20 +1175,24 @@ const plotSettings = (): PlotSettings => ({
   ...(hasMeasure.value ? { measure: setting(measure, () => [...measureOpts.value]) } : {}),
   ...(showPopTypePicker.value ? { popType: setting(popType, () => popTypeOpts.value.map(o => o.popType)) } : {}),
   statUnit: setting(statUnit, () => levels.value.map(l => l.value)),
-  imageAgg: setting(imageAgg, () => ['mean', 'median', 'sum']),
+  imageAgg: setting(imageAgg, () => (sumOffered.value ? ['mean', 'median', 'sum'] : ['mean', 'median'])),
   errorMetric: setting(errorMetric, () => ['sd', 'sem', 'ci95']),
   normalize: setting(normalize),
   bins: setting(bins),
+  // the plot's populations as "valueName/pop" (get_populations' names), written as this plot's
+  // family, as the picker would tag them
+  ...(props.ownPops ? { pops: { multi: true, get: () => props.series.map(t => `${t.valueName}${t.pop}`),
+                                set: (v: unknown) => emit('set-pops', popNamesToTkeys(v as string[], popType.value)) } } : {}),
 })
 if (props.persistKey) {
   usePanelExport(() => props.persistKey ?? '', () => exportImage(), { settings: plotSettings,
     // the canvas figure export (useCanvasFigureExport): the same vector + data the board's slots give
-    svg: exportSvg, csv: getCsv, name: () => [props.spec.label, csvName()].filter(Boolean).join('_') })
+    svg: exportSvg, csv: getCsv, name: () => [panelTitle.value, csvName()].filter(Boolean).join('_') })
 }
 
 // BIDIR PR #8 — register the panel so Claude's `list_open_plots` can discover it. Family stays
 // `'summary'` (the same string mark_plot's frontend consumer already filters on at :727); title
-// is `spec.label`, the same one CanvasPanel already renders in the panel header. Route pulled
+// is `panelTitle`, the same one CanvasPanel renders in the panel header. Route pulled
 // from vue-router so a panel on `/gating` reads differently from one on `/analysis`, even though
 // both use SummaryPanel. Left as a SECOND registration next to the existing `usePanelExport`
 // call above — the export path already works; folding both into `useVisualPanel` would touch a
@@ -1162,7 +1205,7 @@ useVisualPanel(
   () => props.persistKey ?? '',
   () => ({
     family: 'summary',
-    title: props.spec?.label ?? 'Summary',
+    title: panelTitle.value,
     route: _route.path,
     // BIDIR PR #8 addendum — panel-specific discriminators so Claude can pick the right one when
     // several summary panels share the same title (e.g. four "Track measures" boxes differing only
@@ -1471,7 +1514,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
 </script>
 
 <template>
-  <CanvasPanel :index="index" :active="active" :arrange="arrange" :title="spec.label"
+  <CanvasPanel :index="index" :active="active" :arrange="arrange" :title="panelTitle" :claude="claudeProposal(ui?.createdBy)"
                :persist-key="persistKey" :docked="docked"
                @activate="emit('activate', $event)" @remove="emit('remove')">
     <template #actions>
@@ -1506,6 +1549,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
                     v-model="measure" :groups="measurePicks" class="sp-measure" aria-label="Measure to plot"
                     v-tooltip.bottom="'Measure to plot'" />
       <select v-else-if="chartType !== 'heatmap' && chartType !== 'count' && hasMeasure" v-model="measure" class="sp-measure" v-tooltip.bottom="'Measure to plot'">
+        <option v-if="goneMeasure" disabled :value="goneMeasure">{{ measureLabel(goneMeasure) }} (gone)</option>
         <option v-for="m in measureOpts" :key="m" :value="m">{{ measureLabel(m) }}</option>
       </select>
       <select v-if="validCharts.length > 1" v-model="chartType" class="sp-chart"
@@ -1527,6 +1571,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
             <span>Split by</span>
             <select v-model="groupBy">
               <option value="">none</option>
+              <option v-if="goneGroupBy" disabled :value="goneGroupBy">{{ groupByLabel(goneGroupBy) }} (gone)</option>
               <option v-for="g in groupByOpts" :key="g" :value="g">{{ groupByLabel(g) }}</option>
             </select>
           </label>
@@ -1545,7 +1590,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
             <select v-model="imageAgg">
               <option value="mean">mean</option>
               <option value="median">median</option>
-              <option value="sum">total</option>
+              <option v-if="sumOffered" value="sum">total</option>
             </select>
           </label>
           <label v-if="perOffered" class="sp-pop-row cc-muted"
@@ -1691,6 +1736,10 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
               v-tooltip.top="docked ? 'Duplicate this plot into the next empty slot' : 'Duplicate this plot (same series + settings) to tweak one thing'">
         <i class="pi pi-copy" />
       </button>
+      <button v-if="sendable" class="sp-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('to-workbench')"
+              v-tooltip.top="'Send to the Workbench'">
+        <i class="pi pi-send" />
+      </button>
       <!-- Show series: pick measures → one copy of this plot per measure, to see them all at once -->
       <template v-if="canExplode">
         <button ref="explodeBtn" class="sp-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button"
@@ -1750,6 +1799,7 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
 
     <div ref="summaryBodyEl" class="sp-body">
       <div v-if="!series.length && !isPrecomputed" class="sp-msg cc-muted">Select one or more populations (eye icon) to plot.</div>
+      <PlotNotice v-else-if="goneNote" variant="banner" :text="goneNote" tip="Pick another, or re-run the task that made it" />
       <div v-else-if="error" class="sp-msg cc-muted-error">{{ error }}</div>
       <div v-else-if="!hasData && !loading" class="sp-msg cc-muted">{{ emptyMessage }}</div>
       <PlotChart v-else-if="hasData" ref="plotRef" class="sp-plot" :data="result" :opts="buildOpts" :host-busy="showSpinner"

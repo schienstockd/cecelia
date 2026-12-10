@@ -15,7 +15,7 @@ vi.mock('../plots/export', async (orig) => ({
 const logged: string[] = []
 vi.mock('../stores/log', () => ({ useLogStore: () => ({
   info: (m: string) => logged.push(m), warn: (m: string) => logged.push(m), error: (m: string) => logged.push(`ERR ${m}`) }) }))
-vi.mock('../utils/plotReady', () => ({ waitForPlotsIdle: vi.fn(async () => {}) }))
+vi.mock('../utils/plotReady', () => ({ waitForPlotsIdle: vi.fn(async () => true), FIGURE_EXPORT_TIMEOUT_MS: 1 }))
 
 import { useCanvasFigureExport } from './useCanvasFigureExport'
 import { useCanvasPanelsStore } from '../stores/canvasPanels'

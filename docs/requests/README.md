@@ -14,5 +14,8 @@ shouldn't be public (a project, lab or collaborator name, experiment details) be
 entry is never offered again. Each entry ends with a `<!-- request: … -->` line that ties it to its
 local record; keep it when rewriting an entry.
 
+An entry the scrubber can't clear reads *Request withheld*. Code paths quoted in an ask are as they
+were when it was asked; they aren't kept current.
+
 Only asks typed by a person are listed: PRs opened by the weekly judge's scripts or by bots are not.
 Design: [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).

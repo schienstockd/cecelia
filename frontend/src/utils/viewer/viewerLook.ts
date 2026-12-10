@@ -43,6 +43,8 @@ export interface ViewerLookInput {
   showGatedTracks: boolean
   /** the segmentations whose untracked cells' dots are dimmed ("Tracked only", `UNTRACKED_DIM`) */
   dimUntracked: string[]
+  /** of those, the segmentations whose untracked dots are not drawn at all (Untracked: hide) */
+  hideUntracked: string[]
   /** per segmentation, the pops whose ribbon eye is off (`settings.getTrackPopHidden`) */
   hiddenTrackPops: Record<string, string[]>
   /** per segmentation, the viewer's point / ribbon eyes `{ "<popType>::<path>": on }`
@@ -143,6 +145,7 @@ export function viewerLook(i: ViewerLookInput): BatchMovieCfg {
     ...(Object.keys(ribbonEyes).length ? { ribbonEyes } : {}),
     showGatedTracks: i.showGatedTracks,
     ...(i.dimUntracked.length ? { dimUntracked: [...i.dimUntracked] } : {}),
+    ...(i.hideUntracked.length ? { hideUntracked: [...i.hideUntracked] } : {}),
     ...(Object.keys(hidden).length ? { hiddenTrackPops: hidden } : {}),
     // every segmentation's track clusters — not tied to the pops' segmentation (ViewerWindow
     // `loadTracks` fetches them for every trackable one)

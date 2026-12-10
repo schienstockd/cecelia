@@ -21,6 +21,9 @@ import { imagesWithValueName } from '../../lib/valueNames'
 import CcToggle from '../../components/CcToggle.vue'
 import InlineNote from '../../components/InlineNote.vue'
 import { copyWarningLines, copySkippedLines, copyRemappedLines, renamePanelColumns, copyWarningAction, overwriteSummary, type CopyWarnings, type CopyWarningLine, type ChannelRemap } from '../../utils/gatingCopyWarnings'
+import { useSettingsStore } from '../../stores/settings'
+import { bulkTurnsOn } from '../../utils/tableSelection'
+import { resyncCheckbox } from '../../utils/checkboxResync'
 
 const props = defineProps<{
   setUid: string
@@ -68,7 +71,13 @@ const imageName = (uid: string) => siblings.value.find(i => i.uid === uid)?.name
 
 function toggle(uid: string) { picked.value.has(uid) ? picked.value.delete(uid) : picked.value.add(uid); picked.value = new Set(picked.value) }
 const allPicked = computed(() => available.value.length > 0 && available.value.every(i => picked.value.has(i.uid)))
-function toggleAll() { picked.value = allPicked.value ? new Set() : new Set(available.value.map(i => i.uid)) }
+const settings = useSettingsStore()
+function toggleAll(e: Event) {
+  const on = bulkTurnsOn(available.value.filter(i => picked.value.has(i.uid)).length, available.value.length,
+                         settings.bulkToggleClearsFirst)
+  picked.value = on ? new Set(available.value.map(i => i.uid)) : new Set()
+  resyncCheckbox(e, () => allPicked.value)
+}
 
 const label = computed(() => props.popType === 'track' ? 'track gating' : 'cell gating')
 const overwriteNote = computed(() => overwriteSummary(picked.value, gatedUids.value))

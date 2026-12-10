@@ -623,6 +623,23 @@ function pop_label_overrides(m::PopulationTree, column::AbstractString)::Dict{St
 end
 
 """
+    pop_name_colours(m, column) -> Dict{String,String}
+
+`{population name => colour}` for the populations of `m` that claim values of `column` (the same
+claim rule as `pop_label_overrides`). With the run's names (`cluster_run_names`) it gives each
+cluster id its population's colour (`cluster_run_colours`).
+"""
+function pop_name_colours(m::PopulationTree, column::AbstractString)::Dict{String,String}
+    col = String(column); out = Dict{String,String}()
+    for path in m.order
+        p = m.pops[path]
+        (p.filter_measure === nothing || String(p.filter_measure) != col || !_claims_values(p)) && continue
+        get!(out, p.name, p.colour)
+    end
+    out
+end
+
+"""
     category_sort_key(v)
 
 The order categories take everywhere — legends, palette slots, the viewer, the UMAP: numbers by value
@@ -700,6 +717,24 @@ not evaluated — an authored pop that matches no cell still counts: the type ex
 function has_stored_pops(img::CciaImage, value_name::AbstractString, pop_type::AbstractString)::Bool
     m = stored_pop_tree(img, value_name, pop_type)
     m !== nothing && any(path -> !pop_at(m, path).transient, pop_paths(m))
+end
+
+"""The value_names whose cell gates (`flow`) hold at least one population the user made below the root:
+what "this image is gated" means to the sidebar's flow rail (`docs/todo/FLOW_RAIL_PLAN.md`, decision G).
+A task's reserved `_`-prefixed pops (`_aggregated…`, `_isolated…`, `ensure_filter_pop!`) don't count:
+an aggregate run on the all-cells root writes them into `gating/{vn}.json` with no gate drawn.
+Read-only (no uid backfill write — it runs inside every image listing); the maps are found by
+`gating_value_names` (qc_gating.jl), one small JSON read each. A corrupt map reads as not gated."""
+function img_gated_value_names(img::CciaImage)::Vector{String}
+    user_made(m, p) = !is_root(p) && !is_reserved_pop_name(pop_name(p)) && !pop_at(m, p).transient
+    filter(gating_value_names(img, "flow")) do vn
+        m = try
+            stored_pop_tree(img, vn, "flow"; backfill_save = false)
+        catch
+            nothing
+        end
+        m !== nothing && any(p -> user_made(m, p), pop_paths(m))
+    end
 end
 
 # Old-R `popDT(popType="clust", pops=c("A","B","C"))` returned those cluster pops across ALL

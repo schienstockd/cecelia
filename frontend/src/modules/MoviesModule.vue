@@ -12,22 +12,15 @@ import { useSettingsStore } from '../stores/settings'
 import { useLogStore } from '../stores/log'
 import { useTaskStore } from '../stores/tasks'
 import { usePushStore } from '../stores/push'
-import { useViewerStore } from '../stores/viewer'
-import { openViewerWindow } from '../utils/viewerWindow'
-import { lensOpenPending } from '../utils/viewer/lensQuery'
-import { figureViewState } from '../utils/figureSpec'
-import type { ViewerViewState } from '../utils/viewer/viewState'
 import { formatBytes } from '../utils/storage'
 import { formatWhen } from '../utils/formatWhen'
 import { movieStreamUrl, sortMovies, anchoredScroll, movieRows,
          filterMovieRows, movieFilterOptions, parseMovieTags,
-         movieChannelCells, movieChannelCount, nextMovieName, isFigure, mediaNouns, sourceOf,
+         movieChannelCells, movieChannelCount, nextMovieName, isFigure, mediaNouns,
          type MovieEntry, type MovieRow } from '../utils/movies'
 import { sortRows, parseSortState, type SortState, type SortValue } from '../utils/sortRows'
 import { rafCoalesce } from '../utils/rafCoalesce'
-import { RESTORE_ROUTE, ROI_CONFIG_KIND, fetchMovieEntry, roiRerecordRequest, roiMovieFocus, type RestoreKind } from '../utils/movieRestore'
-import { fetchRois, roiFocusTarget } from '../utils/rois'
-import { buildFocusViewState } from '../utils/viewer/focusOnCell'
+import { RESTORE_ROUTE, ROI_CONFIG_KIND, fetchMovieEntry, roiRerecordRequest, type RestoreKind } from '../utils/movieRestore'
 import { useWsStore } from '../stores/ws'
 import FigureEditor from '../components/FigureEditor.vue'
 import FigureStyleEditor from '../components/FigureStyleEditor.vue'
@@ -35,6 +28,7 @@ import InlineNote from '../components/InlineNote.vue'
 import { attrKeysOf, emptyAttrFilter, attrFilterActive, matchesAttrFilter, pruneAttrFilter,
          type AttrFilterState } from '../utils/attrFilter'
 import { useInlineEdit } from '../composables/useInlineEdit'
+import { useOpenMovieSource } from '../composables/useOpenMovieSource'
 import CcToggle from '../components/CcToggle.vue'
 import ModulePage from '../components/ModulePage.vue'
 import CollapsiblePanel from '../components/CollapsiblePanel.vue'
@@ -459,33 +453,8 @@ const toggleStar = (r: MovieRow) => patchMeta([r.name], { starred: !r.starred })
 // URL so a reload can't silently re-apply it (composables/useMovieRestore.ts).
 // Open at the source: the image (its version) in the viewer, at the saved view when there is one — a
 // figure's, an animation's first keyframe. Same route as the board strip's zoom-to-source.
-const viewer = useViewerStore()
-async function openSource(r: MovieRow) {
-  if (!projectUid.value || !r.imageUid) return
-  // a lens figure opens its image with the lens pinned again; its scores are offered, not shown
-  if (r.lens) {
-    viewer.setPendingViewState(lensOpenPending(r.lens))
-    openViewerWindow({ projectUid: projectUid.value, imageUid: r.lens.sourceUid })
-    return
-  }
-  let entry: Record<string, unknown> = { imageUid: r.imageUid }
-  try { entry = { imageUid: r.imageUid, ...(await fetchMovieEntry(projectUid.value, r.name)) } }
-  catch { /* no entry — open the image anyway */ }
-  const src = sourceOf(entry, figureViewState)
-  if (!src) return
-  // an ROI movie opens at its ROI (as the ROI list focuses one), not at whatever was on screen when it
-  // was recorded — and the ROI list shows that ROI's set
-  const focus = entry.configKind === ROI_CONFIG_KIND ? roiMovieFocus(entry.config as Record<string, unknown>) : null
-  if (focus) {
-    const row = (await fetchRois(projectUid.value, src.imageUid, focus.suffix)).rois.find(x => x.id === focus.id)
-    if (row) {
-      settings.viewerRoiSuffix = focus.suffix
-      src.viewState = buildFocusViewState(src.viewState as ViewerViewState | null, roiFocusTarget(row)) ?? src.viewState
-    }
-  }
-  if (src.viewState) viewer.setPendingViewState(src.viewState as ViewerViewState)
-  openViewerWindow({ projectUid: projectUid.value, imageUid: src.imageUid, valueName: src.valueName })
-}
+const openMovieSource = useOpenMovieSource()
+const openSource = (r: MovieRow) => openMovieSource(projectUid.value, r)
 const styleDialog = ref(false)       // the project's figure style editor
 const sourceTip = (r: MovieRow) => r.lens ? 'Open the image with this lens pinned'
   : r.kind === 'figure'

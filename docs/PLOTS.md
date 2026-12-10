@@ -919,6 +919,8 @@ waiting:
   serves both modes.
 - **Facet headers are fitted like tick labels** (#1770): each is capped at one facet band and
   middle-shortened past it, full name on hover (`fitFacetHeaders` → `plots/axisLabelFit.ts`).
+  `fitFacetHeaders` also adds the header row (one text line, `yTitleRoomPx`) to `marginTop`, below the
+  legend/title room — Plot draws the headers inside that margin, so without it they clip at the top.
 - The `facetBy` field replaced a boolean `facet`; read it through **`facetMode`**, which migrates
   saved canvases (`facet: true` → `'series'`). A plot that silently un-facets on upgrade is a
   regression nobody reports — pinned in `plots/facetMode.test.ts`.

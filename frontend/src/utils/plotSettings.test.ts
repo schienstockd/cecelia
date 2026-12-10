@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { setting, describeSettings, checkSettingsPatch, type PlotSettings } from './plotSettings'
+import { setting, describeSettings, checkSettingsPatch, popNamesToTkeys, type PlotSettings } from './plotSettings'
 
 function umapLike() {
   const colourBy = { value: 'cluster' as unknown }, pops = { value: [] as unknown }, bins = { value: 30 as unknown }
@@ -48,5 +48,12 @@ describe('checkSettingsPatch', () => {
   it('refuses a patch that is not an object', async () => {
     const { s } = umapLike()
     expect((await checkSettingsPatch(s, ['colourBy'])).rejected).toHaveProperty('')
+  })
+})
+
+describe('popNamesToTkeys', () => {
+  it('tags a name with the plot family, as the picker keys it, and keeps a key', () => {
+    expect(popNamesToTkeys(['Tcells/qc/OTI/_tracked', 'trackclust::Tcells/m/fast'], 'live'))
+      .toEqual(['live::Tcells/qc/OTI/_tracked', 'trackclust::Tcells/m/fast'])
   })
 })

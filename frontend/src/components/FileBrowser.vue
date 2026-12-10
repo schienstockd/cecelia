@@ -10,6 +10,9 @@ import { useLogStore } from '../stores/log'
 import { fsBreadcrumbs, isPickable } from '../utils/fsPath'
 import { profileStorage } from '../utils/profileStorage'
 import { getJson } from '../utils/api'
+import { useSettingsStore } from '../stores/settings'
+import { bulkTurnsOn } from '../utils/tableSelection'
+import { resyncCheckbox } from '../utils/checkboxResync'
 
 const emit = defineEmits<{
   (e: 'select', paths: string[]): void
@@ -80,6 +83,7 @@ interface FsListing {
 }
 
 const log      = useLogStore()
+const settings = useSettingsStore()
 const listing  = ref<FsListing | null>(null)
 const loading  = ref(false)
 const selected = ref<Set<string>>(new Set())
@@ -130,12 +134,11 @@ function onRow(entry: FsEntry) {
   else if (entry.isdir) navigate(entry.path)
 }
 
-function selectAll() {
+function selectAll(e: Event) {
   const images = listing.value?.entries.filter(e => e.isimage) ?? []
-  if (selected.value.size === images.length)
-    selected.value = new Set()
-  else
-    selected.value = new Set(images.map(e => e.path))
+  selected.value = bulkTurnsOn(selected.value.size, images.length, settings.bulkToggleClearsFirst)
+    ? new Set(images.map(e => e.path)) : new Set()
+  resyncCheckbox(e, () => allSelected.value, () => someSelected.value)
 }
 
 function confirm() {

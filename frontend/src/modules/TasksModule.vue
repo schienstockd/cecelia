@@ -10,7 +10,7 @@ import { useSettingsStore, TASK_VIEW_DEFAULTS } from '../stores/settings'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useProjectStore } from '../stores/project'
 import { useTaskDefsStore } from '../stores/taskDefs'
-import { taskHistoryEntries } from '../utils/taskHistoryRows'
+import { taskHistoryEntries, liveSchedulerIds } from '../utils/taskHistoryRows'
 import TeleportPopover from '../components/TeleportPopover.vue'
 import PoolThrottle from '../components/PoolThrottle.vue'
 import ChipSelect, { type ChipOption } from '../components/ChipSelect.vue'
@@ -60,7 +60,7 @@ async function hydrateHistory() {
   await taskDefs.ensureLoaded()             // so a row is labelled "Cellpose", not "cellpose"
   // A live row always wins over its own record — matched on the SCHEDULER id, which for a chain row
   // lives on `backendTaskId` rather than `id` (same rule as `utils/taskReconcile.ts`).
-  const live = new Set(tasks.tasks.filter(t => !t.history).map(t => t.backendTaskId || t.id))
+  const live = liveSchedulerIds(tasks.tasks)
   tasks.setHistory(taskHistoryEntries(project.sets.flatMap(s => s.images), {
     projectUid: uid,
     labelFor:   (f: string) => taskDefs.labelFor(f),

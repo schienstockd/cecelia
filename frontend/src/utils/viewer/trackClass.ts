@@ -15,6 +15,11 @@ export const TRACK_MIXED_HEX: string = palettesJson.trackMixed
 export const TRACK_STEP_MODES: readonly TrackColorMode[] = ['subpop', 'class']
 export const isStepMode = (m: TrackColorMode) => TRACK_STEP_MODES.includes(m)
 
+/** The ribbons' mode drawn for the stored one: *as cells* (`cell`) paints each step as its cell's dot —
+ *  by the *Colour* column when one is picked, else by the cell's deepest sub-population (`subpop`). */
+export const ribbonColourMode = (stored: TrackColorMode, colourBy: string): TrackColorMode =>
+  (stored === 'cell' || stored === 'subpop') ? (colourBy ? 'cell' : 'subpop') : stored
+
 /** `GET /api/gating/track-classes` (with `tracks=1`). */
 export interface TrackClassInfo {
   pop: string

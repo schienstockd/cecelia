@@ -421,9 +421,9 @@ const optsBtn = useTemplateRef<HTMLElement>('optsBtn')
 const popGroups = ref<SegmentationPops[]>([])
 // latest-wins: a quick image / set / popType switch fires this per switch, and the earlier reply
 // arriving last would list the previous selection's populations in the picker
-const popGroupsLoader = latestRun<string>(async (url, isCurrent) => {
+const popGroupsLoader = latestRun<string>(async (url, isCurrent, signal) => {
   let groups: SegmentationPops[]
-  try { groups = await getJson<SegmentationPops[]>(url) ?? [] } catch { groups = [] }
+  try { groups = await getJson<SegmentationPops[]>(url, { signal }) ?? [] } catch { groups = [] }
   if (isCurrent()) popGroups.value = groups
 })
 function loadPopGroups(): Promise<void> {
@@ -577,10 +577,12 @@ function recolour() {
 // changes `colourPops`) is one fetch of the last pick, and a fetch a newer pick superseded never paints.
 // A large map is a multi-MB body per image, so firing per tick queued seconds of stale redraws.
 // `loading` follows the scheduler, so a queued refetch already reads as busy (an export waits for it)
-const loader = debouncedLatest<void>((_a, isCurrent) => fetchMap(isCurrent),
+const loader = debouncedLatest<void>((_a, isCurrent, signal) => fetchMap(isCurrent, signal),
   { wait: 200, onState: st => { loading.value = st !== 'idle' } })
 function load() { loader.schedule() }
-async function fetchMap(isCurrent: () => boolean) {
+// `signal` aborts the per-image requests once a newer map is due; the catch's `isCurrent()` check
+// keeps the abort from reading as an error
+async function fetchMap(isCurrent: () => boolean, signal?: AbortSignal) {
   err.value = ''
   const key = runKey.value
   if (!props.projectUid || !props.imageUids.length) { points.value = null; rawPoints = null; codesRef.value = null; legend.value = []; centroids.value = []; return }
@@ -600,7 +602,7 @@ async function fetchMap(isCurrent: () => boolean) {
                                       suffix: props.suffix, basis: basis.value, withLabels: '1' })
       if (cp.length) q.set('colourPops', queryList(cp))
       if (feat) q.set('colourFeature', feat)
-      const r = await tryApi(getBuffer(`/api/plots/cluster-map?${q}`))
+      const r = await tryApi(getBuffer(`/api/plots/cluster-map?${q}`, { signal }))
       if (!isCurrent()) return
       if (!r.ok) continue
       const f = new Float32Array(r.data)

@@ -332,6 +332,9 @@ const copyObserverFallback = () => copyCmdFlash(observerFallbackCommand.value)
       <CcToggle v-model="settings.gestureLines"
                 label="Show gesture hints"
                 v-tooltip.bottom="'The Ctrl-click / Shift-drag lines under tables and plots'" />
+      <CcToggle v-model="settings.bulkToggleClearsFirst"
+                label="'All' toggles clear first"
+                v-tooltip.bottom="'From a partial selection, select-all / show-all turns everything off'" />
 
       <div class="pref-group cc-eyebrow cc-fs-2xs" style="margin-top:0.8rem">Task Manager</div>
       <CcToggle v-model="settings.taskListAutoFollow"

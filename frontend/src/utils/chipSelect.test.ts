@@ -75,19 +75,27 @@ describe('selectAllState', () => {
   const opts = [{ value: 'a' }, { value: 'b' }, { value: 'c' }]
 
   it('fills from empty', () => {
-    const r = selectAllState(opts, [])
+    const r = selectAllState(opts, [], false)
     expect(r.state).toBe('none')
     expect(r.next).toEqual(['a', 'b', 'c'])
   })
 
-  it('completes a partial selection instead of clearing it', () => {
-    const r = selectAllState(opts, ['b'])
+  it('with fill first, completes a partial selection instead of clearing it', () => {
+    const r = selectAllState(opts, ['b'], false)
     expect(r.state).toBe('some')
     expect(r.next).toEqual(['b', 'a', 'c'])   // kept first — the array is in PICK order
   })
 
+  it('with clear first (the default), a partial selection clears', () => {
+    const r = selectAllState(opts, ['b'], true)
+    expect(r.state).toBe('some')
+    expect(r.fills).toBe(false)
+    expect(r.next).toEqual([])
+    expect(selectAllState(opts, [], true).next).toEqual(['a', 'b', 'c'])   // empty still fills
+  })
+
   it('clears only when everything is already selected', () => {
-    const r = selectAllState(opts, ['a', 'b', 'c'])
+    const r = selectAllState(opts, ['a', 'b', 'c'], false)
     expect(r.state).toBe('all')
     expect(r.next).toEqual([])
   })
@@ -96,20 +104,20 @@ describe('selectAllState', () => {
     // Counting an unpickable option would strand the toggle at 'some' with no way to reach 'all',
     // and filling it would select something the user cannot deselect one by one.
     const withDisabled = [{ value: 'a' }, { value: 'b', disabled: true }, { value: 'c' }]
-    const r = selectAllState(withDisabled, ['a', 'c'])
+    const r = selectAllState(withDisabled, ['a', 'c'], false)
     expect(r.state).toBe('all')
     expect(r.next).toEqual([])
-    expect(selectAllState(withDisabled, []).next).toEqual(['a', 'c'])
+    expect(selectAllState(withDisabled, [], false).next).toEqual(['a', 'c'])
   })
 
   it('reports disabled when there is nothing pickable', () => {
-    expect(selectAllState([], []).enabled).toBe(false)
-    expect(selectAllState([{ value: 'a', disabled: true }], []).enabled).toBe(false)
+    expect(selectAllState([], [], false).enabled).toBe(false)
+    expect(selectAllState([{ value: 'a', disabled: true }], [], false).enabled).toBe(false)
   })
 
   it('drops stale values that are no longer options', () => {
     // Channel lists change with the image selection; a leftover value must not survive a fill.
-    expect(selectAllState(opts, ['gone', 'b']).next).toEqual(['b', 'a', 'c'])
+    expect(selectAllState(opts, ['gone', 'b'], false).next).toEqual(['b', 'a', 'c'])
   })
 })
 

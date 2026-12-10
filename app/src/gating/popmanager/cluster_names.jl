@@ -107,28 +107,62 @@ the file header for the rule). Empty when nothing names the column.
 function cluster_run_names(c::ClusterNames, img::CciaImage, vn::AbstractString, pt,
                            column::AbstractString)::Dict{String,String}
     mine = _cn_own(c, img, vn, pt, column)
-    part = cluster_run_members(img, vn, pt, column)
+    donors = _cn_donors(c, img, vn, pt, column)
+    isempty(donors) && return copy(mine)
     out = copy(mine)
-    length(part) == 1 && return out
-    donors = Dict{String,String}[]
-    for uid in part                                       # sorted: the same answer in any selection order
-        uid == String(img.uid) && continue
-        d = _cn_image(c, img, uid)
-        d === nothing && continue
-        a, b = _cn_run(img, vn, pt, column), _cn_run(d, vn, pt, column)
-        # the SAME run, not just its name: a member re-clustered elsewhere has renumbered IDs
-        same_cluster_run(a.props, img.uid, b.props, uid, a.suffix; family = a.family) || continue
+    named = Dict{String,String}[]
+    for d in donors
         names = _cn_own(c, d, vn, pt, column)
-        isempty(names) || push!(donors, names)
+        isempty(names) || push!(named, names)
     end
-    _warn_diverging_copies(c, cluster_run_id(vn, part), column, isempty(mine) ? donors : vcat([mine], donors))
+    _warn_diverging_copies(c, cluster_run_id(vn, cluster_run_members(img, vn, pt, column)), column,
+                           isempty(mine) ? named : vcat([mine], named))
     decided = Set(keys(mine))
-    for d in donors, (k, nm) in d
+    for d in named, (k, nm) in d
         k in decided && continue
         push!(decided, k)                                 # the first member naming an ID speaks for the run
         _ids_named(mine, nm) ⊆ _ids_named(d, nm) && (out[k] = nm)
     end
     out
+end
+
+# The OTHER images of the column's run on this segmentation, loaded, in uid order — only members of
+# the SAME run (a member re-clustered elsewhere has renumbered IDs); empty for a single-image run.
+function _cn_donors(c::ClusterNames, img::CciaImage, vn::AbstractString, pt, column::AbstractString)
+    part = cluster_run_members(img, vn, pt, column)
+    donors = CciaImage[]
+    length(part) == 1 && return donors
+    for uid in part                                       # sorted: the same answer in any selection order
+        uid == String(img.uid) && continue
+        d = _cn_image(c, img, uid)
+        d === nothing && continue
+        a, b = _cn_run(img, vn, pt, column), _cn_run(d, vn, pt, column)
+        same_cluster_run(a.props, img.uid, b.props, uid, a.suffix; family = a.family) || continue
+        push!(donors, d)
+    end
+    donors
+end
+
+"""
+    cluster_run_colours(c, img, value_name, pop_type, column) -> Dict{String,String}
+
+`{ID key → population colour}` for `column` on this image's segmentation: each ID the run's names give
+(`cluster_run_names`) takes the colour of the population of that name — the image's own, else the
+first run member's that has one. So a run member without its own copy of the populations draws them
+in the same colours as the anchor, as it reads the same names. Empty when nothing names the column.
+"""
+function cluster_run_colours(c::ClusterNames, img::CciaImage, vn::AbstractString, pt,
+                             column::AbstractString)::Dict{String,String}
+    names = cluster_run_names(c, img, vn, pt, column)
+    isempty(names) && return Dict{String,String}()
+    by_name = Dict{String,String}()
+    for im in vcat([img], _cn_donors(c, img, vn, pt, column))
+        m = load_pop_tree(im; value_name = vn, pop_type = pt, backfill_save = false)   # a read never writes
+        for (nm, hex) in pop_name_colours(m, column)
+            get!(by_name, nm, hex)
+        end
+    end
+    Dict{String,String}(k => by_name[nm] for (k, nm) in names if haskey(by_name, nm))
 end
 
 # Copies of one run's names that disagree — an ID named differently, or a name over different IDs.

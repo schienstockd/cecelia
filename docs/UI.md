@@ -374,8 +374,11 @@ semantic colour — rendered as a readable tint). Pure logic in `utils/chipSelec
 `select-all` (multiple only, opt-in) prepends an **All** chip that fills the selection or empties a
 full one, with an `n/total` badge so "how many are on?" stops being a counting exercise on a long
 channel list. It is dashed, because it acts *on* the set rather than being a member of it. The rule
-worth knowing: from a **partial** selection it COMPLETES rather than clears — throwing away picks is
-the one outcome nobody wants from a bulk control — and disabled options are excluded from both the
+worth knowing: from a **partial** selection it CLEARS by default, or COMPLETES if the user turned off
+Preferences → Interface → *'All' toggles clear first* (`settings.bulkToggleClearsFirst`). Every bulk
+toggle in the app — table header checkboxes, All rows, the viewer's every-channel / every-population
+eyes, thumbnails — takes its direction from one function, `bulkTurnsOn` (`utils/tableSelection.ts`),
+so they cannot disagree. Disabled options are excluded from both the
 tally and the fill, or the toggle strands at partial with no way to reach all. Every chip multi-select
 in the task-param form turns it on (`ParamRenderer`: `chipSelect`, `channelSelection`,
 `labelPropsColsSelection`, multi `popSelection`); on a grouped list each group gets its own All.
@@ -405,7 +408,7 @@ napari command, a full chart rebuild — must be one of:
 
 | | Use | When |
 |---|---|---|
-| **Coalesced — a request** | `utils/debouncedLatest.ts` | Someone is waiting for the answer (a preview, a plot fetch, a live napari push). One run per burst, never two in flight, and the running call gets `isCurrent()` so a superseded reply can't land — false as soon as a newer request is QUEUED, not only once one has started, so work with several awaits in it can give up partway. Keep the wait SHORT (~80 ms) for something judged by watching — this is coalescing, not deferral. **For a scrub — a slider whose user wants to see intermediate positions during the drag — set `maxWait` (~200 ms) too**: trailing debounce alone never fires until the drag stops, so planes wouldn't go past. Same one-at-a-time and `isCurrent()` guarantees; only the START cadence changes. |
+| **Coalesced — a request** | `utils/debouncedLatest.ts` | Someone is waiting for the answer (a preview, a plot fetch, a live napari push). One run per burst, never two in flight, and the running call gets `isCurrent()` so a superseded reply can't land — false as soon as a newer request is QUEUED, not only once one has started, so work with several awaits in it can give up partway. The call also gets an `AbortSignal`, aborted once a newer request is due (its window elapsed) or on `cancel()` — pass it to `apiFetch`/`getJson`/`postJson` (`{ signal }`) so a superseded fetch stops instead of holding the queue until its reply; an abort never reaches `onError`. On `/api/plot_data` the server stops too, at its next image (`docs/API.md` → *A client that has gone*). Keep the wait SHORT (~80 ms) for something judged by watching — this is coalescing, not deferral. **For a scrub — a slider whose user wants to see intermediate positions during the drag — set `maxWait` (~200 ms) too**: trailing debounce alone never fires until the drag stops, so planes wouldn't go past. Same one-at-a-time and `isCurrent()` guarantees; only the START cadence changes. |
 | **Coalesced — a paint** | `utils/rafCoalesce.ts` | The effect is pure drawing (`PlotChart`, `useCanvasZoom`). The frame is the right unit: the last value before the browser paints is the only one worth drawing, and there is no result to keep. `peek()` exposes the pending value so steps within one frame compound instead of cancelling. |
 | **Coalesced — a write** | `utils/debouncedSave.ts` | Write-behind autosave (boards, canvases, animations). Nothing waits on it, but a RESTORE writes the same state a user edit does — `duringRestore()` suppresses the echo for a window derived from the debounce, so the two can't drift apart. |
 | **On release** | `@change` instead of `@input` | The effect is expensive and there is nothing to see mid-drag. `@input` still writes the value so the readout tracks the thumb; `@change` fires once, on release. See `PoolThrottle` and the napari-dots slider in `PopulationManager`. |
@@ -1235,7 +1238,7 @@ plausible-looking one.
 (`funsRun`) says which runs *this app executed*; it is silent about data that arrived any other way.
 `tracked` shipped as a scan for `tracking.*` and told a project migrated from the R version — tracks on
 disk, already clustered — that it "needs a tracked image". Prereqs now read what exists
-(`trackValueNames`, `labels`, `filepaths` via `isImported`); `runLog` is for showing history, not for
+(`trackValueNames`, `gatedValueNames`, `labels`, `filepaths` via `isImported`); `runLog` is for showing history, not for
 gating. Second time this substitution bit, after `status` for imported. Two structural halves of that discipline are enforced — `funName`/`taskKey` must
 be a real matching pair, and teaching the bare half of a composite must be declared in
 `app/test/suite.jl` with a reason (see *a guide teaching a composite's bare half is declared*).
@@ -1462,7 +1465,10 @@ image table's search box.
 - `#actions` is a host's own toggles after Invert. The image table puts **Select shown** there: while
   on, the selection is every image the filters leave shown (`visibleUids` through `dropExcluded`
   unless `canSelectExcluded(module)`), re-picked whenever what is shown changes, so a
-  manual tick stands until the next filter change. Persisted per module (`cc-select-shown:<module>`);
+  manual tick stands until the next filter change. The re-pick waits until what is shown has been
+  still for `SELECT_SHOWN_WAIT` (1 s, `utils/attrFilter.ts`) — every selection change refetches each
+  plot on the page, and a filter built in a few steps would otherwise fetch for each half-built one;
+  switching the toggle on selects at once. Persisted per module (`cc-select-shown:<module>`);
   absent on single-select pages.
 
 ### Image search — the Filter pane's first row
@@ -2826,14 +2832,21 @@ their order, with `selectAll` for all/none and `ConfirmDeleteButton` for delete.
   spinner naming the project while it loads; with one open, only the active set's recipe (picked
   there, stored per set) and one Start / Continue button to the earliest step that has run on only some of the
   set's images, else the step after the furthest one that has run on it (`recipeProgress`; `GUI_CLARITY_PLAN.md` Decisions 13, 16).
-- **A set's recipe lights the sidebar and names each page's next step.** `utils/setRecipe.ts`
-  (`resolveSetRecipe`, `suggestRecipe`, `nextStepFor`, `litRoutes`), saved through
-  `composables/useSetRecipe.ts` (`POST /api/sets/recipe`). Pages on a confirmed recipe stay bright and
-  the rest dim (still clickable); a suggestion from the axes restyles nothing until it is picked.
+- **A set's recipe drives the sidebar's flow and names each page's next step.** `utils/setRecipe.ts`
+  (`resolveSetRecipe`, `suggestRecipe`, `pageCoverage`), saved through
+  `composables/useSetRecipe.ts` (`POST /api/sets/recipe`). The sidebar is one view: an icon row of
+  **places** (`ICON_ROW_ROUTES`: Workbench, Analysis board, Notebooks, Blackboard, Movies & figures,
+  Chains; Tasks is a header launcher with a running dot), then the recipe's name as its picker
+  (`SetRecipePicker titled`), the confirmed recipe one row per page with n/N while a row is part-done
+  and the next arrow (`pi-arrow-right`, on the place's icon when the next step is one), then every other
+  page, flat, folded under *Other pages* (`utils/flowRail.ts`). Clicking a row opens its page on the
+  step's function (`rowFunction`, written through `rememberTaskFn`; the link stays the bare route).
+  With no recipe the page list is the menu, unfolded. A suggestion from the axes changes
+  nothing until it is picked. `docs/todo/FLOW_RAIL_PLAN.md`.
   The picker sits in the set row (`SetRecipePicker.vue`) as the recipe's own icon (from
   `lib/guides/recipes.ts`) with a menu, never its spelled-out title: the row is on every page and
-  the title was too wide. An unconfirmed suggestion shows dimmed with a dot. The Next button is
-  `NextStep.vue`.
+  the title was too wide. An unconfirmed suggestion shows dimmed with a dot. The next step is the
+  flow's arrow; the right panel's Next button was dropped (FLOW_RAIL_PLAN decision N).
 - A guide whose steps visit hidden pages gets one **derived prereq** in the picker
   (`stores/guide.ts` → `profilePrereq`) — an amber "needs pages your view profile hides (…)" line,
   counted in "N missing", with **Start still working**. Derived from the guide's own `steps`, so a new
@@ -2876,9 +2889,23 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
 
 - **WHAT is shown** — the "On the image" overlay (`components/viewerWindow/VwOnImageOverlay.vue`):
   segmentation rows (mask eye, one at a time; tracks; label-file chips; ⚡ live-preview rows via
-  `composables/useLivePreview.ts`), population types, track ribbons, colour-by column, clear
+  `composables/useLivePreview.ts`), population types, track ribbons, **Colour**, clear
   highlights. Rows/bags from `utils/viewer/segRows.ts`, colour-by columns from
   `utils/viewer/colourByColumns.ts`.
+- **One colour pick** — *Colour* (per set, `settings.getColourBy`) is the only "colour by" in the viewer:
+  Populations (default), a **track clustering** (the track table's `clusters.*` runs, their own group
+  first, broadcast to cells — `ColourByColumns.trackClusters`), a lens score, a cell measure or a marker.
+  The list (`colourByGroups`) uses the measure pickers' families (`measureGroups`) and splits the regions
+  one group per run — *Region*, then each population *nearby* (`spatial.comp.<pop>.<run>`).
+  Points, mask and ribbons all follow it; a clustering with cluster populations draws the populations'
+  colours, listed by name in the Populations legend (`docs/POPULATION.md` → *Colouring by a categorical
+  measure*). The mask: *Cell ids* (Segmentation section) or as the points
+  (`maskColourFor` — a track clustering on a time-lapse draws the track-cluster pops by their eyes, a
+  column with no population on paints every cell, else the shown pops shaded by the column). The
+  ribbons: *Ribbons* (Tracks section) — *as cells* (each step as its cell's point: the column, else its
+  sub-population, `ribbonColourMode`), population, dominant sub-population, track, speed, source. The
+  Populations section shows the column's legend, not a second picker. Batch movies offer the same
+  *Colour* and *Cell ids*.
 - **HOW it looks** — the right sidebar sections (`components/viewerWindow/Vw*Section.vue`).
 - **Version** — the provenance chip in `VwHeader.vue` (a picker when the image has several).
 - **Share ▾** (`VwHeader.vue`) — Record movie… (`QuickMovie.vue` in a popover), Save image, Draw and
@@ -2950,9 +2977,8 @@ doi:10.1109/TVCG.2021.3114786); no code is taken from it.
   `lensFiguresFor`): per lens its name (the figure's display name, else `lensN` — click to rename, the same
   display name Movies & figures sets), **Show scores** (colour by its column; off = no colour-by), Go to
   (centred on the lens: the saved view's channels and zoom, re-centred by `lensFocusView`), delete. The chip only says `✓ lensN` once its figure is saved.
-  Scores land wherever colour-by does — the dots; a mask on *Colour by*, or on *Track clusters* (the shown
-  clusters' cells by value, `trackclustMaskLayer`); ribbons in the Tracks *colour by* mode, track-cluster
-  ribbons included. Unscored cells (no value — e.g. untracked) draw `NO_VALUE_HEX`, a dark grey below the
+  Scores land wherever *Colour* does — the dots; the mask unless *Cell ids*; ribbons on *as cells*,
+  track-cluster ribbons included. Unscored cells (no value — e.g. untracked) draw `NO_VALUE_HEX`, a dark grey below the
   ramp's floor, so they never outshine a low score; a movie draws the same (`NO_VALUE_COLOUR`).
 - **On a time-lapse** the chip counts the frame on screen (cells inside at that frame; tracks with a cell
   inside at that frame), like everything it draws — or, with the pinned chip's **this frame / all frames**
@@ -2979,7 +3005,7 @@ doi:10.1109/TVCG.2021.3114786); no code is taken from it.
   clustered tracks' cells inside on this frame, one per track; each cluster's share of them, a hidden
   cluster still in the total), counted as drawn — the ribbons' eyes and colours
   (`trackclustPayloads`, `trackSourceColours`) while the Track-cluster ribbons are on, else the mask's
-  when its *Colour* is Track clusters; then **regions** (the `region` pop type's populations, on
+  when it draws the track clusters (`maskColourFor`); then **regions** (the `region` pop type's populations, on
   with its switch — shares of the same cells as the cell pops; left off when none is inside). Viewer only — a recording
   draws the lens, not the chip. Scope2Screen's lens shows a cell-type summary the same way.
 - **Drawing**: `shaders/lens.wgsl`, included by every pass that draws the 2D view (tile, flat,

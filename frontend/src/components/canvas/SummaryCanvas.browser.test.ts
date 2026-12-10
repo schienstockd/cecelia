@@ -6,6 +6,7 @@ import { h, provide, reactive } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import SummaryCanvas from './SummaryCanvas.vue'
 import { useCanvasPanelsStore } from '../../stores/canvasPanels'
+import { useProjectStore } from '../../stores/project'
 import { defaultVis } from '../../plots/plot'
 import { frames, mountInto } from '../../test/browser/mount'
 import spec from '../../../../app/src/plotDefinitions/cell_properties.json'
@@ -95,5 +96,60 @@ describe('SummaryCanvas Show series', () => {
     const overlap = (a: typeof SRC, b: typeof SRC) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
     for (let i = 0; i < boxes.length; i++)
       for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i], boxes[j]), `${i} vs ${j}`).toBe(false)
+  })
+})
+
+// "Send to Workbench": a module page's plot lands on its set's Workbench canvas as a copy, drawing the
+// populations it draws on the page (utils/workbench.ts → sendPanelToWorkbench). The Workbench itself
+// has no such button.
+describe('SummaryCanvas Send to Workbench', () => {
+  const stubDefs = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const u = String(url)
+    const body = u.startsWith('/api/plots/definitions') ? [spec] : u.startsWith('/api/plots/populations') ? [] : {}
+    return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+  }))
+  const mount = (canvasKey: string, workbench: boolean) => {
+    let store!: ReturnType<typeof useCanvasPanelsStore>
+    const host = mountInto({
+      setup() {
+        provide(routeLocationKey, reactive({ path: '/segment', query: {}, params: {} }) as never)
+        useProjectStore().activeSetUid = 'S1'
+        store = useCanvasPanelsStore()
+        const e = store.ensure(canvasKey)
+        e.panels = [{ id: 1, arrange: null, state: { specId: 'cell_properties', sel: [], vis: defaultVis(), measure: 'area' } }]
+        e.nextId = 1; e.activeId = 1
+        e.shared = { scope: 'global', sel: [POP], vis: defaultVis() }
+        store.setGeom(`${canvasKey}:1`, { x: 30, y: 30, w: 410, h: 300 })
+      },
+      render: () => h('div', { style: 'width:1000px;height:700px' },
+        [h(SummaryCanvas, { imageUids: ['A'], canvasKey, workbench })]),
+    })
+    return { host, store: () => store }
+  }
+  const sendBtn = (host: HTMLElement) =>
+    [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.querySelector('.pi-send'))
+
+  it('copies the plot, with the populations it shows, onto the set\'s Workbench', async () => {
+    stubDefs()
+    const { host, store } = mount('summary:segment:S1', false)
+    await frames(4)
+    const btn = sendBtn(host)
+    expect(btn, 'send button rendered').toBeTruthy()
+    btn!.click()
+    await frames(1)
+    const wb = store().ensure('summary:workbench:S1')
+    expect(wb.panels).toHaveLength(1)
+    expect(wb.panels[0]!.state).toMatchObject({ specId: 'cell_properties', measure: 'area', sel: [POP] })
+    const src = store().getGeom('summary:segment:S1:1')!   // as the panel measured itself on mount
+    expect(store().getGeom(`summary:workbench:S1:${wb.panels[0]!.id}`)).toMatchObject({ w: src.w, h: src.h })
+    expect(store().ensure('summary:segment:S1').panels).toHaveLength(1)   // the page keeps its plot
+  })
+
+  it('the Workbench offers no send button', async () => {
+    stubDefs()
+    const { host } = mount('summary:workbench:S1', true)
+    await frames(4)
+    expect(host.querySelector('.panel')).toBeTruthy()
+    expect(sendBtn(host)).toBeUndefined()
   })
 })
