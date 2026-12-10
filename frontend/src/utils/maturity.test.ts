@@ -194,7 +194,7 @@ describe('the Feature maturity dialog’s rows', () => {
       const firstUnguided = g.rows.findIndex(r => !r.guided)
       if (firstUnguided >= 0) expect(g.rows.slice(firstUnguided).every(r => !r.guided), g.heading).toBe(true)
     }
-    expect(rows.find(r => r.id === 'unguided:phenotype')?.guided).toBe(false)
+    expect(rows.find(r => r.id === 'unguided:workbench')?.guided).toBe(false)
   })
   it('derives Coming soon from the task flag, with its note', () => {
     const soon = maturityGroups(WITH_SOON).find(g => g.heading === 'Coming soon')!
@@ -211,7 +211,8 @@ describe('the Feature maturity dialog’s rows', () => {
 describe('badges on the pages and in the task picker (P2)', () => {
   const rowIds = new Set(maturityGroups(TASKS).flatMap(g => g.rows.map(r => r.id)))
   it('gives a page its tier and the map row its link opens', () => {
-    expect(pageMaturity('/phenotype')).toMatchObject({ tier: 'experimental', rowId: 'unguided:phenotype' })
+    expect(pageMaturity('/workbench')).toMatchObject({ tier: 'experimental', rowId: 'unguided:workbench' })
+    expect(pageMaturity('/phenotype')).toMatchObject({ tier: 'experimental', rowId: 'guide:check-populations' })
     expect(pageMaturity('/gate')?.tier).toBe('beta')
     expect(pageMaturity('/tasks')).toBeNull()        // exempt: no row, no link
     expect(pageMaturity('/settings')).toBeNull()     // not a sidebar page

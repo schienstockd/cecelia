@@ -33,7 +33,7 @@ export const MAP: Record<string, MapEntry> = {
   '/clust-tracks':   { what: 'Group tracks by behaviour', pairedWith: '/behaviour', guide: 'cluster-tracks' },
   '/regions':        { what: 'Find tissue neighbourhoods', pairedWith: '/spatial', guide: 'cluster-regions' },
   // Explore — summarise those populations
-  '/phenotype':      { what: 'Counts and proportions per population, across images' },
+  '/phenotype':      { what: 'Counts and proportions per population, across images', guide: 'check-populations' },
   '/behaviour':      { what: 'Speed, HMM states and other track measures', guide: 'behaviour-states' },
   '/spatial':        { what: 'Neighbours, interactions, contacts — build the graph first', guide: 'spatial-analysis' },
   // Analysis — your own figures and notes
