@@ -157,7 +157,7 @@ export copy_gating!, plan_gating_copy, has_gating, with_pop_tree_lock
 export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_run_at, cluster_pop_run_at, cluster_pop_stale, cluster_pop_stale_in, refine_source, refine_source_pop, cluster_refine_stale, cluster_run_info, cluster_pop_suffix, cluster_pop_suffixes, cluster_props_path, stamp_cluster_run!,
        cluster_id_owners, as_cluster_id
 export clustering_features_pooled, medoid_track, pick_card_example, track_bbox, card_stats, cell_cards_metadata, CELL_CARD_STATS_MEASURES
-export category_colours, category_sort_key, pop_label_overrides, POPULATION_PALETTE
+export category_colours, category_sort_key, pop_label_overrides, pop_name_colours, POPULATION_PALETTE
 export recompute!, cells_in_pop, pop_membership, pop_stats, pop_df, resolve_pops, missing_gate_columns, pop_membership_cols
 export pop_plot_cols, computed_pop_tree, recompute_cached!, pop_membership_fetch, is_track_grained, gates_in_um, gate_axis_scale
 export pop_df_multi, resolve_pop_type, read_pop_type, pop_namespace, pop_name_conflict, pops_value_name

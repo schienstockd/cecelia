@@ -46,7 +46,13 @@ cluster 10 after 9). **A population never repaints a value** — a cluster keeps
 even when a population is defined on it, so a population's colour and a cluster's colour are never
 mistaken for one another, and turning a pop on or off never repaints a cluster (maintainer decision
 2026-11-15, reverting #2196's "a claimed cluster takes its population's colour"). A population
-contributes only its **name** to a colour-by legend (`pop_label_overrides`). Clusters, HMM states,
+contributes only its **name** to a colour-by legend (`pop_label_overrides`). **One exception — the
+viewer's *Colour* pick (and the movie / its legend):** a cluster column (`clusters.*`) with cluster
+populations draws those populations' colours, an id in none as "no value" — the run's colours by
+name, as its names are, and only the populations of the column's own grain and segmentation
+(`cluster_run_colours` → `cluster_pop_colours`, the payload's `valueColours`), so the dots and ribbons match the track-cluster
+ribbons and the population-coloured mask (maintainer, 2026-12-10). The UMAP, plots and cards keep the
+slot rule. Clusters, HMM states,
 regions and any categorical measure resolve identically. The frontend twin is
 `plots/categoryColours.ts` (`categoryColours`) — the viewer's colour-by and the UMAP use it; both
 sides are checked against `share/category_colour_cases.json`. `POPULATION_PALETTE` equals

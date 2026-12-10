@@ -1187,6 +1187,24 @@ function _viewer_payload_pops(img, pt, vn)
     end
 end
 
+# `{colours: {value => hex}, groups: [{name, colour}]}` for a cluster column's cluster populations on
+# segmentation `vn` (`cluster_pop_colours`; `track` = a track-table column), named as the run names
+# them (`Cecelia.cluster_run_names`), or `nothing` when no population claims an id. Groups in the ids'
+# order, one per population name.
+function _viewer_value_groups(img, column::AbstractString, vn::AbstractString; track::Bool)
+    colours = cluster_pop_colours(img, column, vn; track)
+    isempty(colours) && return nothing
+    pt = Cecelia.cluster_column_pop_type(column, track ? :track : :cell)
+    names = Cecelia.cluster_run_names(Cecelia.ClusterNames(), img, vn, pt, column)
+    seen = Set{String}(); groups = NamedTuple{(:name, :colour),Tuple{String,String}}[]
+    for k in sort(collect(keys(colours)); by = k -> category_sort_key(something(tryparse(Float64, k), k)))
+        nm = get(names, k, k)
+        nm in seen && continue
+        push!(seen, nm); push!(groups, (; name = nm, colour = colours[k]))
+    end
+    (; colours, groups)
+end
+
 function api_viewer_overlays(req::HTTP.Request)
     q  = HTTP.queryparams(HTTP.URI(req.target))
     pu = get(q, "projectUid", ""); iu = get(q, "imageUid", "")
@@ -1220,9 +1238,11 @@ function api_viewer_overlays(req::HTTP.Request)
         ("track_source" in obs) && push!(extra, "track_source")
         # a result column or a marker by name (`CD4`, `af_CD4`) — whatever the read can resolve
         (!isempty(cby) && !isempty(selectable_cols(lp, [cby]))) && push!(extra, String(cby))
+        # …or a track clustering, each cell its track's value (`_add_track_colour_col!`)
+        tv = isempty(cby) ? nothing : _track_colour_values(img, vn, cby)
         view_centroid_cols(lp; order = [:x, :y, :z])
         isempty(extra) || select_cols(lp, extra)
-        df = as_df(lp)
+        df = _add_track_colour_col!(as_df(lp), tv, cby)
         # `size(df, 1)` and `hasproperty`, never `nrow`/`names` — `api/` does not import DataFrames, and
         # a test enforces it (those two would dispatch to Base and fail at runtime, not at load).
         n  = size(df, 1)
@@ -1287,14 +1307,19 @@ function api_viewer_overlays(req::HTTP.Request)
         # same reason, so the legend agrees with what a plot of this column would show. The movie
         # reads a column's scale through the same `_cb_scale_of`.
         scale = used === nothing ? nothing : _cb_scale_of([vals], used; kind_col = df[!, used],
-                                                          feature = !(used in obs))
+                                                          feature = tv === nothing && !(used in obs))
         kind = scale === nothing ? nothing : (scale.continuous ? "numeric" : "categorical")
         levels = kind == "categorical" ? scale.levels : nothing
         range_ = (kind == "numeric" && scale.range !== nothing) ? collect(scale.range) : nothing
+        # A cluster column with cluster populations draws the populations' colours (an id in none = no
+        # value), as the movie does (`_cb_groups`); `valueGroups` names them for the legend.
+        grp = kind == "categorical" ? _viewer_value_groups(img, used, vn; track = tv !== nothing) : nothing
         200, JSON3.write((; nCells = length(idx), nDropped = n - length(idx),
                             axes, hasT = has("centroid_t"), cells, pops,
                             colourColumns = obs, colourBy = used, valueKind = kind,
                             valueLevels = levels, valueRange = range_,
+                            valueColours = grp === nothing ? nothing : grp.colours,
+                            valueGroups = grp === nothing ? nothing : grp.groups,
                             values = vals, valueName = vn, popType = pt))
     catch e
         500, JSON3.write((; error = sprint(showerror, e)))
