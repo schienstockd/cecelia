@@ -119,8 +119,11 @@ function _run_task(task::SegmentCorrect, img::CciaImage, params::Dict{String,Any
     ops = p.labelOps
     if isempty(ops)
         on_log("[INFO] No correction ops — nothing to do.")
-        # nothing written: logged `unchanged`, so its in-place `replaces` stales no pixel reader
-        return Dict{String,Any}("valueName" => p.valueName, "nOps" => 0, "unchanged" => true)
+        # nothing written: logged `unchanged`, so its in-place `replaces` stales no pixel reader — and,
+        # as for a no-op below, the composite stops here (`skipDownstream`): a re-measure would have
+        # nothing new to read, and without the forwarded `outputValueName` it measured `default`
+        return Dict{String,Any}("valueName" => p.valueName, "outputValueName" => p.valueName,
+                                "nOps" => 0, "skipDownstream" => true, "unchanged" => true)
     end
     on_log("[INFO] $(length(ops)) label correction op(s) on $(p.valueName)")
     on_progress(1, 5)

@@ -193,6 +193,14 @@ table-only set (no row to star), and image versions — the rollback half of tha
 
 The chain pre-flight's own replace warning now calls `run_replaces` too, on each node's resolved params
 (follow-up PR), so the user's chain runs see a taken regions / clusters / HMM name as well, spelled out
-or left at its default. Known gap, not changed: the run log's own stamp at open (`run_provenance` from
-`scheduler/jobs.jl`) resolves a composite without its step defaults, so a composite run with its name
-left out records no `replaces` and its entry names no output for a later `run_replaces` to match.
+or left at its default. The run log's own stamp at open (`run_provenance` + `open_run_log!` from
+`scheduler/jobs.jl`, and `run_task_logged!`) records the same params — `with_step_defaults`
+(`tasks/task/composite.jl`), the composite step-default fill `_will_run_params` uses — so a composite run
+with its name left out records the `replaces` pre-flight warned about, and its entry names the output a
+later `run_replaces` matches. Chain reuse keys on the same params (`_will_run_params` in `chain/reuse.jl`);
+accepted cost: a composite run logged before this change whose params left a step default out was
+stamped without it, so its key no longer matches and it re-runs once (one that set every step key
+still matches). Only the FIRST step's `valueName` / `outputValueName` default
+fills — a later step's comes from the step before it (`segment.correct` → `measureLabels`). The
+scheduler's duplicate-run guard needs no fill: `task_params_name` already falls back to the spec default
+(`_saved_value_for`), so a name left out and the same name spelled out register as one output.

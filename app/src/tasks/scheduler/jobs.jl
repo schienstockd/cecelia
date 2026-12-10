@@ -111,7 +111,11 @@ function _execute_job!(job::TaskJob)
     # target images for the run log — the whole vector on a set-scope job, else the one image
     log_targets = all_images(job.target)
     fun_name    = _fun_name_from_task(job.task)
-    value_name  = string(get(job.params, "valueName", ""))
+    # what the run is RECORDED with: its params plus a composite's step defaults (`with_step_defaults`),
+    # so an output name left at its default is named in the entry and its `replaces` — as the chain
+    # pre-flight and write-check warned. The handler still gets `job.params`.
+    log_params  = try with_step_defaults(job.task, job.params) catch; job.params end   # never fail a task over its log
+    value_name  = string(get(log_params, "valueName", ""))
     # the run log's `source` (run_log.jl); a hand-dropped module's code is banked in the project
     source      = try task_source_stamp(fun_name; bank_in = _job_project_dir(log_targets)) catch; nothing end
     # Scales this run computes with no recorded value for (`run_scale_defaults`: a 3D image's missing or
@@ -146,8 +150,8 @@ function _execute_job!(job::TaskJob)
         # the one it overwrites.
         try
             for tgt in log_targets
-                prov = run_provenance(fun_name, tgt, job.params)
-                open_run_log!(tgt, fun_name, value_name, job.params; task_id = job.id, pool = rec.pool_name,
+                prov = run_provenance(fun_name, tgt, log_params)
+                open_run_log!(tgt, fun_name, value_name, log_params; task_id = job.id, pool = rec.pool_name,
                               by = rec.by, caller = rec.caller, inputs = prov.inputs, replaces = prov.replaces,
                               gates = prov.gates, source)
             end
@@ -217,7 +221,7 @@ function _execute_job!(job::TaskJob)
         try
             for tgt in log_targets
                 close_run_log!(tgt, job.id, string(final);
-                               fun_name = fun_name, value_name = value_name, params = job.params,
+                               fun_name = fun_name, value_name = value_name, params = log_params,
                                pool = rec.pool_name, by = rec.by, caller = rec.caller,
                                env = _run_env_with_scale(run_env_of(result), get(defaulted, tgt.uid, nothing),
                                                          get(scale_used, tgt.uid, nothing)),
@@ -253,7 +257,7 @@ function _execute_job!(job::TaskJob)
         try
             for tgt in log_targets
                 close_run_log!(tgt, job.id, "failed";
-                               fun_name = fun_name, value_name = value_name, params = job.params,
+                               fun_name = fun_name, value_name = value_name, params = log_params,
                                pool = rec.pool_name, by = rec.by, caller = rec.caller,
                                env = _run_env_with_scale(Dict{String,Any}(), get(defaulted, tgt.uid, nothing),
                                                          get(scale_used, tgt.uid, nothing)),

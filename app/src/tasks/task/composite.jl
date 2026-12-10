@@ -70,6 +70,44 @@ function _composite_steps(task::CciaTask)::Vector{CciaTask}
     out
 end
 
+"""
+    with_step_defaults(task, params) -> Dict
+
+`params` (already `resolve_run_params`-resolved) as a run of `task` will actually execute them: for a
+composite, whose own spec declares no params, each step's spec defaults added where `params` leaves a key
+out (first step wins a shared key) — a name left out falls back to the step handler's own default, which
+is the step spec's default; this names it before the run does. Its steps' µm params are already in
+`params`, at the image's scale (`_apply_spec_defaults` on a composite). Any other task: `params` itself.
+Never mutates `params`. Used for what a run is RECORDED and CHECKED with — the run log's stamp at open
+(scheduler/jobs.jl), the chain pre-flight and write-check (`_will_run_params`), chain reuse — never for
+what the handler is passed.
+"""
+with_step_defaults(task::CciaTask, params::Dict{String,Any})::Dict{String,Any} = params
+function with_step_defaults(task::CompositeTask, params::Dict{String,Any})::Dict{String,Any}
+    p = copy(params)
+    for (i, sub) in enumerate(_composite_steps(task)), (k, v) in resolve_params_unscoped(sub, params)
+        # a later step's `valueName` / `outputValueName` is what the step before it RETURNED (the
+        # composite executor forwards both — `_run_task` below), never its own spec default:
+        # `segment.correct` hands `measureLabels` the label set it corrected, not `default`
+        (i > 1 && k in COMPOSITE_FORWARDED_KEYS) && continue
+        haskey(p, k) || (p[k] = v)
+    end
+    p
+end
+
+# The keys the composite executor forwards from one step's result to the next step's params
+# (`_forward_step_names`) — and so the keys a later step never takes from its own spec default.
+const COMPOSITE_FORWARDED_KEYS = ("valueName", "outputValueName")
+
+# `params` with each `COMPOSITE_FORWARDED_KEYS` name a step returned in `result` set for the next step.
+function _forward_step_names(params::Dict{String,Any}, result::AbstractDict)::Dict{String,Any}
+    for k in COMPOSITE_FORWARDED_KEYS
+        v = get(result, k, nothing)
+        isnothing(v) || (params = merge(params, Dict{String,Any}(k => string(v))))
+    end
+    params
+end
+
 # Composite: union the steps' live outputs. This is the overload that MATTERS in practice — the
 # segmentation module page runs `segment.cellposeMeasure` (cellpose → measureLabels), not
 # `segment.cellpose`, and a composite's steps run via `_run_task` directly, so they never register
@@ -332,12 +370,7 @@ function _run_task(task::CompositeTask, img::CciaImage, params::Dict{String,Any}
         # `outputValueName` (cellpose, coastal, segment.correct) carries it through so the next
         # step doesn't fall back to `VERSIONED_DEFAULT_VAL` and re-measure the WRONG segmentation.
         if result isa AbstractDict
-            vn  = get(result, "valueName",       nothing)
-            ovn = get(result, "outputValueName", nothing)
-            isnothing(vn)  || (cur_params = merge(cur_params,
-                                                  Dict{String,Any}("valueName"       => string(vn))))
-            isnothing(ovn) || (cur_params = merge(cur_params,
-                                                  Dict{String,Any}("outputValueName" => string(ovn))))
+            cur_params = _forward_step_names(cur_params, result)
 
             # `skipDownstream` — a step-level "chain complete, no more work needed" signal. Distinct
             # from a failure (`nothing`): the run succeeded, but the remaining steps have nothing to
@@ -443,12 +476,7 @@ function _run_task(task::CompositeTask, imgs::Vector{CciaImage}, params::Dict{St
         isnothing(result) && return nothing
         if result isa AbstractDict
             # Same dual-key forwarding as the per-image executor above — see the note there.
-            vn  = get(result, "valueName",       nothing)
-            ovn = get(result, "outputValueName", nothing)
-            isnothing(vn)  || (cur_params = merge(cur_params,
-                                                 Dict{String,Any}("valueName"       => string(vn))))
-            isnothing(ovn) || (cur_params = merge(cur_params,
-                                                 Dict{String,Any}("outputValueName" => string(ovn))))
+            cur_params = _forward_step_names(cur_params, result)
             # Thread an HMM states step's produced column into the next step (transitions) as its
             # `hmmStates` input, so `behaviour.hmm` (states → transitions) chains on a single
             # user-set `colName` without exposing the derived state column in the composite form.

@@ -125,6 +125,66 @@ end
     end
 end
 
+# A composite whose output name is left out writes its step's default name. The chain pre-flight and the
+# write-check already warned about that name (`_will_run_params`); the scheduler's stamp at open must
+# record the same name, or the entry has no `replaces` and names no output a later `run_replaces` finds.
+@testset "Scheduler records a composite's defaulted output name, as pre-flight warned" begin
+    have_fixture(fixture_path("testpr")) || return @test_skip "testpr fixture missing"   # MAINT-EXEMPT: the testpr copy the testsets above use (`_rl_prov_fixture`); the label set it asserts on is registered here
+    dir = _rl_prov_fixture()
+    ccid = joinpath(dir, "testpr", "1", "KDIeEm", "ccid.json")
+    raw = JSON3.read(read(ccid, String), Dict{String,Any})
+    # a pixel size, so the segmenter applies; and a label set under the step's default output name
+    merge!(get!(raw, "meta", Dict{String,Any}()), Dict{String,Any}("PhysicalSizeX" => "0.5", "PhysicalSizeY" => "0.5"))
+    get!(raw, "labels", Dict{String,Any}())["default"] = "default.zarr"
+    write(ccid, JSON3.write(raw))
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir   # in memory only — never set_projects_dir
+        img = init_object("testpr", "KDIeEm")
+        fn = "segment.cellposeMeasure"
+        task = Cecelia._task_from_fun_name(fn)
+        sp = Dict{String,Any}("valueName" => "default")          # `outputValueName` left out
+        # what pre-flight / the write-check warn about
+        @test run_write_check(fn, [img], sp)["output"]["name"] == "default"
+        # a real run through the scheduler: the handler refuses to overwrite `default` (no overwrite
+        # flag) before any work, but the entry was opened — and stamped — first
+        tid = "rlpc-$(rand(1000:9999))"
+        run_task(task, img, copy(sp); task_id = tid)
+        e = _rl_find(img, tid)
+        @test e["params"]["outputValueName"] == "default"
+        @test e["replaces"]["name"] == "default" && e["replaces"]["ns"] == "labels"
+        # once it is a finished run, a later run with the name left out names it as the maker
+        Cecelia._update_run_log!(img) do entries
+            for x in entries
+                String(get(x, "taskId", "")) == tid && (x["status"] = "done")
+            end
+            entries
+        end
+        r = run_replaces(fn, img, Cecelia._will_run_params(task, sp, img))
+        @test r !== nothing && r["taskId"] == tid
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+    end
+end
+
+# A later step's output name is what the step before it returns, not its own spec default: the GUI's
+# label correction sends `{valueName, labelOps}` (frontend/src/utils/labelOpsRun.ts), `segment.correct`
+# rewrites that set in place and hands it to `measureLabels` as `outputValueName`. The record must not
+# say the run wrote into a label set called `default`.
+@testset "with_step_defaults: a later step's forwarded name is never its spec default" begin
+    fn = "segment.correct_measures"
+    task = Cecelia._task_from_fun_name(fn)
+    p = Cecelia.with_step_defaults(task, Dict{String,Any}("valueName" => "B", "labelOps" => Any[]))
+    @test get(p, "outputValueName", "B") == "B"
+    @test p["valueName"] == "B"
+    name, ns, _ = Cecelia._run_output_identity(fn, p, Cecelia._history_leaves(fn))
+    @test name != "default" || ns != "labels"
+    # the first step's own default still fills (the cellpose + measure case above)
+    q = Cecelia.with_step_defaults(Cecelia._task_from_fun_name("segment.cellposeMeasure"),
+                                   Dict{String,Any}("valueName" => "default"))
+    @test q["outputValueName"] == "default"
+end
+
 # docs/todo/AGENT_GUI_RUNS_PLAN.md D3: Claude, starting work in a GUI user's project, asks first what the
 # run would write. A region clustering re-run under an existing suffix is the case the chain pre-flight
 # does not see (its namespace is not on the image) — `run_replaces` finds it through the run log.

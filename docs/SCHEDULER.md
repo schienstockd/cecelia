@@ -1014,7 +1014,7 @@ log (`docs/todo/GALAXY_LESSONS_PLAN.md` → L3).
 | task | the same `fun` |
 | code | the same `ceceliaVersion`, recorded on both sides (an entry without one never matches); the same `ceceliaCommit` — both absent (two releases) or equal, with this process's commit re-read now in a Revise dev backend (`cecelia_commit(; fresh = true)`), never the one cached before a `git pull` — a process without Revise keeps the commit of the code it loaded; a release against a dev commit never matches; and for a plugin or hand-dropped module the same `source` (plugin + version + ref + `sha256` of the step's code, or file + `sha256`; a `.jl` edited since it was loaded never matches — `_reuse_source_same`) |
 | scale | the same `env.scale` the run computed with (`run_scale_used` — `{x, y, z}` µm, `t` min/frame); an entry without one never matches |
-| params | the sanitised params + `valueName` that `run_task` would log (`resolve_run_params` → `_run_log_params`), as canonical JSON with keys sorted at every level |
+| params | the sanitised params + `valueName` that `run_task` would log (`resolve_run_params` + a composite's step defaults, `_will_run_params` → `_run_log_params`), as canonical JSON with keys sorted at every level. A composite run logged before step defaults were stamped, with a step default left out of its params, no longer matches and re-runs once |
 | inputs | every name read at the same name + vN (`run_inputs`); no recorded `inputs` on a task that reads names = no match |
 | gates | every gate read at the same content hash (`run_gates`) |
 
