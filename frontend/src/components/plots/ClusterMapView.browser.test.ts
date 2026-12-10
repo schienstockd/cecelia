@@ -100,6 +100,28 @@ describe('ClusterMapView colour by population', () => {
   })
 })
 
+// A set map fetches one image at a time; every request must read the run the FIRST image anchors (the
+// heatmap's run), not each image's own active segmentation's — else two unrelated runs share one scatter.
+describe('ClusterMapView over a set', () => {
+  it('sends the set and its images on every per-image request, so the server anchors on set order', async () => {
+    const calls: { image: string | null; set: string | null; images: string | null }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = new URL(String(url), location.origin)
+      if (u.pathname === '/api/plots/cluster-map') {
+        calls.push({ image: u.searchParams.get('imageUid'), set: u.searchParams.get('setUid'),
+                     images: u.searchParams.get('imageUids') })
+        return new Response(new Float32Array([0, 0, 0, -1, 1, 1, 1, 0, -1, 2]).buffer)
+      }
+      return new Response('[]', { headers: { 'Content-Type': 'application/json' } })
+    }))
+    mountInto(() => h(WithRoute, null, () => h('div', { style: 'width:400px;height:400px' }, [h(ClusterMapView, {
+      projectUid: 'p', imageUids: ['u2', 'u1', 'u3'], setUid: 's', popType: 'clust', suffix: 'default', state: {} })])))
+    for (let i = 0; i < 80 && calls.length < 3; i++) await wait(25)
+    expect(calls.map(c => c.image)).toEqual(['u2', 'u1', 'u3'])
+    expect(calls.every(c => c.set === 's' && c.images === 'u2,u1,u3')).toBe(true)
+  })
+})
+
 // Colour by a feature the run clustered on: the map asks for that column and shows its range as a colour
 // bar instead of a cluster legend.
 describe('ClusterMapView colour by feature', () => {

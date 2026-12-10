@@ -1301,6 +1301,11 @@ function _pack_cluster_map!(out::Vector{Float32}, stride::Int, idx::Vector{Int},
     out
 end
 
+# Index (into the set's `image_uids`) of the set-order first of `picked` — the image a set-wide
+# cluster plot anchors its run on, whatever order the caller listed the images in. `nothing` if none.
+_set_anchor_index(set_uids, picked)::Union{Int,Nothing} =
+    (want = Set(string.(picked)); findfirst(u -> string(u) in want, set_uids))
+
 function api_plots_cluster_map(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     # The embedding, the codes and the `pop`/`colourPops` membership below all read `_latest`; a
@@ -1326,11 +1331,23 @@ function api_plots_cluster_map(req::HTTP.Request)
     # segments' points in the ONE shared embedding — not just the active one
     # (docs/todo/CLUSTER_POOLING_PLAN.md). ONE run: two segmentations clustered separately under the
     # suffix have their own embeddings and cluster ids (`cluster_run_vns` picks the anchor's run). An
-    # explicit `valueName` restricts to that single segmentation.
+    # explicit `valueName` restricts to that single segmentation. A set view fetches one image at a
+    # time: with `setUid` + `imageUids` (the view's images) every request resolves the run on the
+    # SET-ORDER first of those images (`_set_anchor_index`) — the image the heatmap anchors on
+    # (`first(imgs)` after plotting_api puts its images back in set order), not the view's click order
+    # and not each image's own active segmentation, which concatenated unrelated runs into one map.
     req_vn = get(q, "valueName", "")
+    anchor_img = img
+    set_uid = get(q, "setUid", "")
+    if !isempty(set_uid)
+        sobj = try init_object(get(q, "projectUid", ""), set_uid) catch; nothing end
+        sobj isa CciaSet || return _gerr(400, "setUid is not a set: $set_uid")
+        k = _set_anchor_index(sobj.image_uids, _query_list(q, "imageUids"))
+        k === nothing || (anchor_img = sobj._images[k])
+    end
     vns = (!isempty(req_vn) && haskey(img.label_props, req_vn)) ? String[String(req_vn)] :
           cluster_run_vns(img, suffix; granularity = track ? :track : :cell,
-                          family = Cecelia._cluster_measure_family(pop_type))
+                          family = Cecelia._cluster_measure_family(pop_type), anchor_img = anchor_img)
 
     # Optional per-point POPULATION membership for colour/facet-by-population: resolve the picked pops
     # through pop_df — the canonical accessor already handles GRAIN (granularity=:track rolls a `live`
