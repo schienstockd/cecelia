@@ -36,6 +36,7 @@ import type { Frame, FrameCell } from '../../plots/frame'
 import { PAPER, PAPER_INK } from '../../plots/fixedColours'
 import { popDisplayLabels } from '../../utils/popName'
 import { getBuffer, getJson } from '../../utils/api'
+import { liveGateColour } from '../../utils/childGateSig'
 
 const isScatter = (d: PanelDef) => (d.role ?? 'scatter') === 'scatter'
 
@@ -246,6 +247,12 @@ const sig = computed(() => JSON.stringify({
   hl: props.highlight, rk: props.reloadKey, fz: props.axisFromZero, cb: props.colourBy,
 }))
 watch(sig, loadPanels, { immediate: true })
+// outline colours baked in at load go stale on a recolour (it doesn't move `sig`, and reloading every
+// tile for a colour would be heavy) — repaint from the defs' live child colours instead
+const liveGates = computed(() => Object.fromEntries(props.defs.filter(d => panelData.value[d.key]).map(d => {
+  const colourOf = liveGateColour(d.children)
+  return [d.key, panelData.value[d.key].gates.map(g => ({ ...g, colour: colourOf(g.path, g.colour) }))]
+})))
 
 // ONE legend for the grid — see ColourBarLegend. Only when the dots are actually taking the ramp:
 // contour/outlier modes describe a distribution, so PlotLayers ignores the values there and a bar would
@@ -425,7 +432,7 @@ const nRow = computed(() => Math.max(1, Math.ceil(props.defs.length / nCol.value
                            :extents="panelData[d.key].extents"
                            :view-extents="panelData[d.key].extents"
                            :x-ticks="panelData[d.key].xTicks" :y-ticks="panelData[d.key].yTicks"
-                           :gates="panelData[d.key].gates" :x-label="colLabel(d.xChan)"
+                           :gates="liveGates[d.key]" :x-label="colLabel(d.xChan)"
                            :y-label="panelData[d.key].hist ? 'count' : colLabel(d.yChan)"
                            :pop-layers="panelData[d.key].popLayers" :show-pops="(highlight?.length ?? 0) > 0"
                            :hist="panelData[d.key].hist"

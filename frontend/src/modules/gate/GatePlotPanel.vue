@@ -41,7 +41,7 @@ import RenderModeToggle, { type RenderMode } from '../../components/plots/Render
 import ChipSelect, { type ChipOption } from '../../components/ChipSelect.vue'
 import type { PopLayer } from '../../components/plots/PlotLayers.vue'
 import { downloadDataUrl, downloadText, rowsToCsv, svgSizeWarning } from '../../plots/export'
-import { childGateSignature } from '../../utils/childGateSig'
+import { childGateSignature, liveGateColour } from '../../utils/childGateSig'
 import { axisLabelWithUnit, isImageYAxis } from '../../utils/gatingAxes'
 import { measureGroups, groupedCols, isTrackPopType, STRUCTURAL_COL } from '../../utils/measureGroups'
 import { splitTrackAxis, trackAxisColumn, TRACK_AGG_LABEL } from '../../utils/trackAxis'
@@ -136,6 +136,15 @@ const xUnit = ref(''); const yUnit = ref(''); const zUnit = ref('')   // served 
 const xTicks = ref<{ pos: number; label: string }[]>([])
 const yTicks = ref<{ pos: number; label: string }[]>([])
 const popLayers = ref<PopLayer[]>([])
+// painted in the store's LIVE colour: a recolour moves no popVersion, so the layers aren't re-fetched.
+// The same array back unless a colour moved — g.flat changes on every pop edit, and a new array
+// repaints every dot (PlotLayers' deep watch).
+const livePopLayers = computed(() => {
+  const colourOf = liveGateColour(g.flat)
+  const live = popLayers.value.map(pl => colourOf(pl.path, pl.colour))
+  return live.every((c, i) => c === popLayers.value[i].colour) ? popLayers.value
+    : popLayers.value.map((pl, i) => ({ ...pl, colour: live[i] }))
+})
 // colour-by: one transformed value per base point, plus the ramp's whole-dataset range and its
 // raw-value labels (both served by plotmeta — the client has no transform math to invert a logicle
 // ramp itself). Cleared whenever the colour measure is off.
@@ -221,14 +230,15 @@ const cofTip = (axis: 'x' | 'y') => props.ui[`${axis}cof`] ? 'asinh cofactor —
 // different transform onto these axes. Colour/path arrive with them; we attach the current channels +
 // effective transforms so a drag-edit round-trips (a moved gate is re-stored in the displayed transform).
 const serverGates = ref<SrvGate[]>([])
-const currentGates = computed(() => serverGates.value.map(s => ({
-  path: s.path, colour: s.colour,
-  gate: outlineToGate(s, xChan.value, yAxis.value, effXs.value, effYs.value) })))
+// colour from the store, not plotmeta: a recolour doesn't move childGateSig, so no re-fetch brings it
+const currentGates = computed(() => { const colourOf = liveGateColour(g.flat); return serverGates.value.map(s => ({
+  path: s.path, colour: colourOf(s.path, s.colour),
+  gate: outlineToGate(s, xChan.value, yAxis.value, effXs.value, effYs.value) })) })
 
 // The histogram (1D mode): the shown population's X values and each highlighted pop's, binned over the
 // X view — the count axis replaces Y (extent, ticks), so the bars and the axis agree.
 const histView = computed(() => isHist.value && points.value
-  ? histogramView(points.value, popLayers.value, viewExtents.value.xMin, viewExtents.value.xMax) : null)
+  ? histogramView(points.value, livePopLayers.value, viewExtents.value.xMin, viewExtents.value.xMax) : null)
 const hist = computed(() => histView.value?.hist ?? null)
 const cellExtents = computed(() => histView.value ? { ...extents.value, yMin: 0, yMax: histView.value.yMax } : extents.value)
 const cellViewExtents = computed(() => histView.value ? { ...viewExtents.value, yMin: 0, yMax: histView.value.yMax } : viewExtents.value)
@@ -685,7 +695,7 @@ watch(() => props.reloadToken, fetchPlot)
                      :y-label="isHist ? 'count' : axisLabelWithUnit(g.colLabel(yChan), yUnit)"
                      :base-values="baseValues" :value-extent="valueExtent" :value-ticks="valueTicks"
                      :value-label="axisLabelWithUnit(g.colLabel(zChan), zUnit)"
-                     :pop-layers="popLayers" :render-mode="renderMode" :show-pops="showPops"
+                     :pop-layers="livePopLayers" :render-mode="renderMode" :show-pops="showPops"
                      :dot-size="props.dotSize"
                      :mode="mode" :gate-line-width="gateLineWidth" :gate-labels="gateLabels"
                      :view-tick="viewTick" :loading="loading"
