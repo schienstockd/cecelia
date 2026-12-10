@@ -321,7 +321,8 @@ resolution in the house style — never a script that draws pixels. Find the cel
 (get_object_ids or the REPL), prefer the denoised image version when there is one, and keep one \
 display range per channel across frames (the default) so the frames are comparable. add_figure \
 dry_run=True renders and keeps nothing — LOOK at it (channel colours, the cell centred) before you \
-save. Native pixels are the data's resolution: a larger figure shows them bigger, it adds no detail — \
+save. A still you discuss cells on carries the segmentation's outlines (`look`) and a ring on each \
+cell you name (`circles`): raw pixels alone don't show which blob is the cell, or a merge. Native pixels are the data's resolution: a larger figure shows them bigger, it adds no detail — \
 say so when asked for "high res". To change one, list_figures gives its saved spec; set_figure \
 re-makes only yours, and a user's figure gets a new add_figure beside it.
 
