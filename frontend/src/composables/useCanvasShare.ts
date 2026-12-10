@@ -33,7 +33,8 @@ import { composePanelGrid, type PanelTile } from '../utils/overlayCompose'
 import type { CaptureAddress, OverlayMark } from '../utils/captureAddress'
 import type { CaptureEnvelope } from '../utils/kiwiCaptures'
 import type { PanelHit } from '../utils/panelSelectionHit'
-import { announceShareOutcome, shareFailMessage, type ShareOutcome } from '../utils/shareOutcome'
+import { announceShareOutcome, shareFailMessage } from '../utils/shareOutcome'
+import { useShareToast } from './useShareToast'
 import { useCaptureDestination } from './useCaptureDestination'
 import { useKiwiStore } from '../stores/kiwi'
 import { postJson } from '../utils/api'
@@ -119,20 +120,8 @@ export function useCanvasShare(opts: UseCanvasShareOpts) {
   const pendingShare = ref<PendingShare | null>(null)
   const shareBusy = ref(false)
 
-  // Post-Save toast — same role as ViewerWindow's share chip. FrameAnnotator dismisses on Save,
-  // taking the "paste to Claude" hint with it, so surface the outcome inside the canvas for a
-  // few seconds. Auto-dismisses after ~7s to match the viewer's timing.
-  const shareToast = ref<ShareOutcome | null>(null)
-  let shareToastTimer: number | null = null
-  function showShareToast(kind: 'ok' | 'fail', message: string, ms = 7000) {
-    shareToast.value = { kind, message }
-    if (shareToastTimer) clearTimeout(shareToastTimer)
-    shareToastTimer = window.setTimeout(() => { shareToast.value = null; shareToastTimer = null }, ms)
-  }
-  function dismissShareToast() {
-    shareToast.value = null
-    if (shareToastTimer) { clearTimeout(shareToastTimer); shareToastTimer = null }
-  }
+  // Post-Save toast — the same chip as the viewer's (`useShareToast`).
+  const { shareToast, showShareToast, dismissShareToast } = useShareToast()
 
   // Kiwi enable — the button in the cockpit fires `beginShare()` here; label goes into its
   // tooltip. Registered once per composable instance (i.e. once per host mount).
