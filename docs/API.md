@@ -73,6 +73,19 @@ Settings → Debug console UI shows a note to this effect.
   `HTTP.setstatus` / `HTTP.startwrite`.
 - WS message loop: `while true; msg = HTTP.WebSockets.receive(ws); ...` — not `for msg in ws`.
 
+#### A client that has gone
+
+A Julia handler can't be killed from outside, so a request the browser cancelled (a newer plot replaced
+it) used to run to the end. On the routes in `_CANCELLABLE_ROUTES` (`api/src/server.jl`; today
+`/api/plot_data`) the handler runs under `_with_client_watch`: `Cecelia.request_cancelled()` turns true
+when the client goes, and the set-level `pop_df` and the perPop denominator (`_per_counts`) call
+`check_request_cancelled()` before each image, so
+the request ends at the next image with a 499 nobody reads. HTTP/2 cancels the request's
+`HTTP.RequestContext` itself; for HTTP/1 a watcher peeks the connection for the close and is woken by an
+expired read deadline when the handler ends. Only routes that read go on the list — a write must not stop
+halfway. Add a check in a new long read loop the same way. Tests: `api/test/suite/client_cancel.jl`,
+`app/test/suite/request_cancel.jl`.
+
 ## Route index
 
 | Method | Path | Purpose |
