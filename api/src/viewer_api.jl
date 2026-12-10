@@ -1757,7 +1757,7 @@ function _resolve_movie_overlays_mask(img, img_err, arr, caxes, ov_raw, vnn;
     plan = overlay_track_plan(ov_raw)
     # cell-track ribbons ride on the pops — without them they are nothing to draw
     any_tracks = !isempty(plan.segs) || (plan.gated && show_pops) || plan.trackclust || plan_draws_lines(plan)
-    # Same three modes the browser's viewer setting exposes: "track" | "speed" | "solid".
+    # The modes the browser's viewer setting exposes (`TRACK_COLOR_MODES`, from `palettes.json`).
     track_color_mode = String(_ov(ov_raw, :trackColorMode, "track"))
     style = movie_overlay_style(k -> _ov(ov_raw, Symbol(k), nothing))
     mask_contour_px = 1

@@ -563,8 +563,9 @@ end
 # drawn source ("tracks" for the overlays' own segmentation). A segmentation drawing track clusters is
 # left out — its plain tracks stand down (`viewer_overlay_closure`). A swatch only when one colour IS
 # what the tails are (`_colour_hops`): "solid" is the source's colour (else the palette's by position),
-# "pop" the palette's by position (the unnamed batch source: its grey) — and "cell" too, where a
-# per-segmentation source has no colour-by and draws its "pop" colour; by track or speed, none.
+# "pop" the palette's by position (the unnamed batch source: its grey) — and "cell" and "subpop" /
+# "class" too, where a per-segmentation source has no colour-by and no sub-populations, so draws its
+# "pop" colour; by track or speed, none.
 function _track_source_items(config, img = nothing)::Vector{Dict{String,Any}}
     ov = _overlays_raw_from_config(config, false)
     ov === nothing && return Dict{String,Any}[]
@@ -583,7 +584,7 @@ function _track_source_items(config, img = nothing)::Vector{Dict{String,Any}}
         i += 1
         own = rgb_to_hex(CECELIA_TRACK_PALETTE[mod(i - 1, length(CECELIA_TRACK_PALETTE)) + 1])
         swatch = mode == "solid" ? (isempty(vn) ? own : !isempty(col) ? col : get(colours, vn, own)) :
-                 mode in ("pop", "cell") ? (isempty(vn) ? col : own) : nothing
+                 (mode in ("pop", "cell") || mode in TRACK_STEP_MODES) ? (isempty(vn) ? col : own) : nothing
         push!(items, Dict{String,Any}("label" => isempty(vn) ? "tracks" : "$(vn) tracks", "colour" => swatch))
     end
     items
@@ -616,23 +617,30 @@ function _title_card_content(img, config)
     sections = Vector{Dict{String,Any}}()
     # Populations (incl. track pops) — the shown pops through the canonical legend helper → {name, colour}
     # rows. ONE section, matching the strip / single-record card (overlay_legend_content dedups by name).
-    # A ribbon-only row's swatch is the pop's colour only when the tails ARE that colour ("pop" mode,
-    # `_build_overlay_state`) — or "cell" with no Colour by, which draws the pop colour; by track id,
-    # speed, one solid colour or a colour-by, no pop swatch is true.
+    # A ribbon-only row's swatch is the pop's colour only when the tails ARE that colour (`_colour_hops`):
+    # "pop" mode; "cell" with no Colour by; "subpop" / "class" where the row's pop has no per-step
+    # colours (`_step_colours` → nothing: not a flow pop, or no sub-populations). By track id, speed,
+    # one solid colour or a colour-by, no pop swatch is true.
     plist = _config_overlay_pops(img, config)
     ov    = _overlays_raw_from_config(config, false)
-    pop_coloured = ov !== nothing && (ov["trackColorMode"] == "pop" ||
-                                      (ov["trackColorMode"] == "cell" && isempty(String(get(config, :colourBy, "")))))
+    mode  = ov === nothing ? "" : String(ov["trackColorMode"])
+    pop_coloured(row) = mode == "pop" ||
+        (mode == "cell" && isempty(String(get(config, :colourBy, "")))) ||
+        (mode in TRACK_STEP_MODES &&
+         _step_colours(img, row["valueName"], row["popType"], String(row["path"]), mode) === nothing)
     items = Dict{String,Any}[]
     seen  = Set{String}()
     for ribbon in (false, true)
         part = filter(p -> p["ribbon"] == ribbon, plist)
         isempty(part) && continue
+        # the legend helper merges rows by name, so the rule is asked of every ribbon row: a swatch only
+        # when all of them draw their pop colour (track-cluster rows, `_config_overlay_pops`, always do)
+        swatch = !ribbon || all(pop_coloured, part)
         for p in overlay_legend_content(img, "", part, nothing).populations
             p["name"] in seen && continue
             push!(seen, p["name"])
             push!(items, Dict{String,Any}("label" => p["name"],
-                                          "colour" => (!ribbon || pop_coloured) ? p["colour"] : nothing))
+                                          "colour" => swatch ? p["colour"] : nothing))
         end
     end
     append!(items, _track_source_items(config, img))
