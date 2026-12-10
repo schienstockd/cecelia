@@ -16,9 +16,9 @@
 //  - **Cells in no visible pop** are `MASK_UNGATED_GREY` (`OVERLAY_GREY`), so the gate's complement
 //    stays visible to check against the tissue. Ids outside the cell table (no centroid, so never
 //    sent) and in no pop are not drawn.
-//  - **Which pop family** is the mask's *Colour* choice (`MaskColour`): the cell pop types on, or the
-//    segmentation's track clusters (each tracked cell in its track's cluster pop). The movie takes the
-//    family as `maskPopTypes` (`mask_pop_scope`).
+//  - **Which pop family** follows the viewer's one *Colour* pick (`maskColourFor`): the cell pop types
+//    on, or — a track clustering picked — the segmentation's track clusters (each tracked cell in its
+//    track's cluster pop). The movie takes the family as `maskPopTypes` (`mask_pop_scope`).
 //  - **Colour by** paints every cell by the colour-by column (`colourByMaskLayer`), cells with no value
 //    `NO_VALUE_HEX` (dim, "no data" — as the points draw them) — the movie's `colourLabels` over all
 //    cells (`mask_id_colours`). `maskColourKeys` is the one translation of the choice into a movie
@@ -40,24 +40,29 @@ export type MaskColour = 'id' | 'pops' | 'trackclust' | 'colourBy'
 export const MASK_COLOURS: readonly MaskColour[] = ['id', 'pops', 'trackclust', 'colourBy']
 export const isMaskColour = (v: unknown): v is MaskColour => MASK_COLOURS.includes(v as MaskColour)
 
-/** The *Colour* the mask is drawn in: the stored choice, except *Track clusters* on a still — the
- *  choice is one setting for every image, and a still has no tracks, so it would grey out every cell
- *  (carried over from a time-lapse opened before). *Populations* there instead; the setting is left alone. */
-export function effectiveMaskColour(stored: MaskColour, timecourse: boolean): MaskColour {
-  return stored === 'trackclust' && !timecourse ? 'pops' : stored
+/** What the viewer's one *Colour* pick says about the mask. */
+export interface MaskPick {
+  /** the *Colour* column ('' = populations) */
+  colourBy: string
+  /** that column is a track clustering (`ColourByColumns.trackClusters`) */
+  track: boolean
+  /** some cell pop type is drawn as points */
+  popsOn: boolean
+  /** more than one timepoint — a still has no tracks */
+  timecourse: boolean
 }
 
-/** The *Colour* choices, as the viewer's Segmentation section and the batch list them. Track clusters
- *  only on a timecourse — unless `current`, so a stored choice stays visible and switchable. */
-export function maskColourOptions(timecourse: boolean, current: MaskColour):
-  { value: MaskColour; label: string; tip: string }[] {
-  return [
-    { value: 'id', label: 'Cell id', tip: 'A colour per cell' },
-    { value: 'pops', label: 'Populations', tip: 'Each cell by its deepest shown population' },
-    ...(timecourse || current === 'trackclust'
-      ? [{ value: 'trackclust' as const, label: 'Track clusters', tip: 'Each tracked cell by its track cluster' }] : []),
-    { value: 'colourBy', label: 'Colour by', tip: 'Each cell by the colour-by measure' },
-  ]
+/** The mask's colour: *Cell ids* (`stored === 'id'`, the per-id palette), else **as the points** — the
+ *  one *Colour* pick decides (`MaskColour` stays the movie's vocabulary, `maskColourKeys`):
+ *  - a track clustering on a time-lapse → `trackclust`: its cluster pops select (their eyes), the column shades;
+ *  - a column with no population drawn → `colourBy`: every cell by it;
+ *  - otherwise → `pops`: the shown pops, shaded by the column when one is picked.
+ *  Any other stored value (an older *Colour* choice) reads as "as the points". */
+export function maskColourFor(stored: MaskColour, p: MaskPick): MaskColour {
+  if (stored === 'id') return 'id'
+  if (p.colourBy && p.track && p.timecourse) return 'trackclust'
+  if (p.colourBy && !p.popsOn) return 'colourBy'
+  return 'pops'
 }
 
 /** The movie config's mask keys for a *Colour* choice — what `mask_pop_scope` / `movie_mask` read.

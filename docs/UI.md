@@ -2889,9 +2889,23 @@ viewer panel. Design: [`docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md`](todo/VIEWER_ON_T
 
 - **WHAT is shown** — the "On the image" overlay (`components/viewerWindow/VwOnImageOverlay.vue`):
   segmentation rows (mask eye, one at a time; tracks; label-file chips; ⚡ live-preview rows via
-  `composables/useLivePreview.ts`), population types, track ribbons, colour-by column, clear
+  `composables/useLivePreview.ts`), population types, track ribbons, **Colour**, clear
   highlights. Rows/bags from `utils/viewer/segRows.ts`, colour-by columns from
   `utils/viewer/colourByColumns.ts`.
+- **One colour pick** — *Colour* (per set, `settings.getColourBy`) is the only "colour by" in the viewer:
+  Populations (default), a **track clustering** (the track table's `clusters.*` runs, their own group
+  first, broadcast to cells — `ColourByColumns.trackClusters`), a lens score, a cell measure or a marker.
+  The list (`colourByGroups`) uses the measure pickers' families (`measureGroups`) and splits the regions
+  one group per run — *Region*, then each population *nearby* (`spatial.comp.<pop>.<run>`).
+  Points, mask and ribbons all follow it; a clustering with cluster populations draws the populations'
+  colours, listed by name in the Populations legend (`docs/POPULATION.md` → *Colouring by a categorical
+  measure*). The mask: *Cell ids* (Segmentation section) or as the points
+  (`maskColourFor` — a track clustering on a time-lapse draws the track-cluster pops by their eyes, a
+  column with no population on paints every cell, else the shown pops shaded by the column). The
+  ribbons: *Ribbons* (Tracks section) — *as cells* (each step as its cell's point: the column, else its
+  sub-population, `ribbonColourMode`), population, dominant sub-population, track, speed, source. The
+  Populations section shows the column's legend, not a second picker. Batch movies offer the same
+  *Colour* and *Cell ids*.
 - **HOW it looks** — the right sidebar sections (`components/viewerWindow/Vw*Section.vue`).
 - **Version** — the provenance chip in `VwHeader.vue` (a picker when the image has several).
 - **Share ▾** (`VwHeader.vue`) — Record movie… (`QuickMovie.vue` in a popover), Save image, Draw and
@@ -2963,9 +2977,8 @@ doi:10.1109/TVCG.2021.3114786); no code is taken from it.
   `lensFiguresFor`): per lens its name (the figure's display name, else `lensN` — click to rename, the same
   display name Movies & figures sets), **Show scores** (colour by its column; off = no colour-by), Go to
   (centred on the lens: the saved view's channels and zoom, re-centred by `lensFocusView`), delete. The chip only says `✓ lensN` once its figure is saved.
-  Scores land wherever colour-by does — the dots; a mask on *Colour by*, or on *Track clusters* (the shown
-  clusters' cells by value, `trackclustMaskLayer`); ribbons in the Tracks *colour by* mode, track-cluster
-  ribbons included. Unscored cells (no value — e.g. untracked) draw `NO_VALUE_HEX`, a dark grey below the
+  Scores land wherever *Colour* does — the dots; the mask unless *Cell ids*; ribbons on *as cells*,
+  track-cluster ribbons included. Unscored cells (no value — e.g. untracked) draw `NO_VALUE_HEX`, a dark grey below the
   ramp's floor, so they never outshine a low score; a movie draws the same (`NO_VALUE_COLOUR`).
 - **On a time-lapse** the chip counts the frame on screen (cells inside at that frame; tracks with a cell
   inside at that frame), like everything it draws — or, with the pinned chip's **this frame / all frames**
@@ -2992,7 +3005,7 @@ doi:10.1109/TVCG.2021.3114786); no code is taken from it.
   clustered tracks' cells inside on this frame, one per track; each cluster's share of them, a hidden
   cluster still in the total), counted as drawn — the ribbons' eyes and colours
   (`trackclustPayloads`, `trackSourceColours`) while the Track-cluster ribbons are on, else the mask's
-  when its *Colour* is Track clusters; then **regions** (the `region` pop type's populations, on
+  when it draws the track clusters (`maskColourFor`); then **regions** (the `region` pop type's populations, on
   with its switch — shares of the same cells as the cell pops; left off when none is inside). Viewer only — a recording
   draws the lens, not the chip. Scope2Screen's lens shows a cell-type summary the same way.
 - **Drawing**: `shaders/lens.wgsl`, included by every pass that draws the 2D view (tile, flat,

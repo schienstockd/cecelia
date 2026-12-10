@@ -122,6 +122,46 @@ end
     end
 end
 
+@testset "a clustering run's names and colours reach a member without its own populations" begin
+    # Cluster populations are run-global but sit only in the sidecars they were mirrored to. A member's
+    # ids take the run's names (`cluster_run_names`) and, by name, those populations' colours
+    # (`cluster_run_colours`) — its own population of a name first, as its own name is.
+    fx = fixture_for(:movie, :tracked, Symbol("track-table"), Symbol("multi-image"))
+    dir = mktempdir(); cp(fx.project, joinpath(dir, basename(fx.project)))
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir   # in memory only — never set_projects_dir
+        pu = basename(fx.project)
+        a, b = init_object(pu, fx.uid), init_object(pu, "KDIeEx")   # MAINT-EXEMPT: the fixture run's second member; fixture_for names one image, no data property read
+        at1 = "2026-12-01T10:00:00.000"
+        both = [String(a.uid), String(b.uid)]
+        for im in (a, b)
+            Cecelia._write_clust_features!(img_track_props_path(im, "B"), "mv", String[], both; at = at1)
+        end
+        m = PopulationTree(pop_type = "trackclust", value_name = "B")
+        add_pop!(m, "Directed"; filter_measure = "clusters.mv", filter_fun = "in", filter_values = [0, 2], colour = "#c061cb")
+        add_pop!(m, "Slow";     filter_measure = "clusters.mv", filter_fun = "in", filter_values = [1],    colour = "#123456")
+        save_pop_tree!(m, a)
+        mb = PopulationTree(pop_type = "trackclust", value_name = "B")
+        add_pop!(mb, "Slow"; filter_measure = "clusters.mv", filter_fun = "in", filter_values = [1], colour = "#abcdef")
+        save_pop_tree!(mb, b)
+        names(im) = Cecelia.cluster_run_names(Cecelia.ClusterNames(), im, "B", "trackclust", "clusters.mv")
+        hues(im)  = Cecelia.cluster_run_colours(Cecelia.ClusterNames(), im, "B", "trackclust", "clusters.mv")
+        @test names(b) == Dict("0" => "Directed", "1" => "Slow", "2" => "Directed")
+        # b's own "Slow" keeps b's colour; "Directed", which only a holds, draws a's
+        @test hues(b) == Dict("0" => "#c061cb", "1" => "#abcdef", "2" => "#c061cb")
+        @test hues(a) == Dict("0" => "#c061cb", "1" => "#123456", "2" => "#c061cb")
+        # a cell clustering under the same column holds no population here
+        @test isempty(Cecelia.cluster_run_colours(Cecelia.ClusterNames(), b, "B", "clust", "clusters.mv"))
+        # b re-clustered alone: a's populations say nothing about its renumbered ids
+        Cecelia._write_clust_features!(img_track_props_path(b, "B"), "mv", String[], [String(b.uid)];
+                                       at = "2026-12-02T10:00:00.000")
+        @test hues(b) == Dict("1" => "#abcdef")
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+    end
+end
+
 @testset "AI measure summaries stay on their segmentation (distinct B/T)" begin
     pair = _kdieem_distinct_pair()
     if pair === nothing

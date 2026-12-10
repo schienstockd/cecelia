@@ -770,6 +770,13 @@ end
                 write(Cecelia.props_sidecar_path(Cecelia.img_track_props_path(im, vn), "clustfeatures"),
                       JSON3.write(Dict("clusters.mv" => Dict("features" => String[], "partOf" => part(im)))))
             end
+            # the run's column on each track table (ids 0, 1, 2 by track), so it reads as a track column
+            for im in (a, b)
+                tp = Cecelia.img_track_props_path(im, vn)
+                tl = Int.((label_props(tp) |> v -> select_cols(v, String[]) |> as_df).label)
+                label_props(tp) |> add_obs(Cecelia.DataFrames.DataFrame("label" => tl,
+                    "clusters.mv" => [Float64(l % 3) for l in tl])) |> save!
+            end
             run(_ -> [a.uid, b.uid])                     # one run over both images …
             m = PopulationTree(pop_type = "trackclust", value_name = vn)
             add_pop!(m, "Directed"; filter_measure = "clusters.mv", filter_fun = "in", filter_values = [0, 2],
@@ -780,9 +787,20 @@ end
             @test _pop_labels_for(b, "clusters.mv", COLOUR_BY_POP_TYPES) == want
             # the plot's names for `b`, alone on its plot, are the legend's
             @test Cecelia._cluster_category_names([b], [""], [vn], "clusters.mv", :track).names[("", vn)] == want
+            # … and its colours are the run's too, where the dots, ribbons and mask take them; the same
+            # column read as a CELL column is a cell clustering's, which no population here claims
+            hues = Dict("0" => "#c061cb", "2" => "#c061cb")
+            @test cluster_pop_colours(a, "clusters.mv", vn; track = true) == hues
+            @test cluster_pop_colours(b, "clusters.mv", vn; track = true) == hues
+            @test isempty(cluster_pop_colours(b, "clusters.mv", vn; track = false))
+            # the movie legend's rows: the run's name beside the run's colour, on the member too
+            rows = overlay_legend_content(b, "clusters.mv", nothing, nothing; value_names = [vn]).colourBy["items"]
+            @test Set((r["value"], r["label"], r["colour"]) for r in rows) ==
+                  Set([("0", "Directed", "#c061cb"), ("2", "Directed", "#c061cb")])
             # `b` re-clustered on its own: another run's names say nothing about its IDs
             run(im -> [im.uid])
             @test isempty(_pop_labels_for(b, "clusters.mv", COLOUR_BY_POP_TYPES))
+            @test isempty(cluster_pop_colours(b, "clusters.mv", vn; track = true))
         finally
             Cecelia.cecelia_conf()["dirs"]["projects"] = old
         end
