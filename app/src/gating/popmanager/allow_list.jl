@@ -868,6 +868,7 @@ function pop_df(imgs::AbstractVector{<:CciaImage}, uids::AbstractVector, pop_typ
         error("pop_df: imgs and uids must be parallel (got $(length(imgs)) vs $(length(uids)))")
     frames = DataFrame[]
     for (img, uid) in zip(imgs, uids)
+        check_request_cancelled()   # a replaced plot request stops here, not after every image
         d = pop_df(img, pop_type, pops; kwargs...)
         nrow(d) == 0 && continue
         d[!, :uID] = fill(String(uid), nrow(d))

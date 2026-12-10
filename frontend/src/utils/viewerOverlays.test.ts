@@ -526,6 +526,18 @@ describe('colourByValue', () => {
     expect(colourByValue(num({ colourBy: null }))).toBeNull()
   })
 
+  it('a cluster column with cluster populations: each id in its population colour, an id in none no value', () => {
+    // long migrating = ids 0, 1; slow = 2 — id 3 is in no population
+    const f = colourByValue(num({ colourBy: 'clusters.movement', valueKind: 'categorical', valueRange: null,
+                                  valueLevels: [0, 1, 2, 3], values: [0, 1, 2, 3, null],
+                                  valueColours: { '0': '#ff0000', '1': '#ff0000', '2': '#00ff00' } }), palettesJson.palettes.population)!
+    expect(f(0)).toEqual([1, 0, 0])
+    expect(f(1)).toEqual([1, 0, 0])
+    expect(f(2)).toEqual([0, 1, 0])
+    expect(f(3)).toEqual(NO_VALUE_RGB)
+    expect(f(4)).toEqual(NO_VALUE_RGB)
+  })
+
   it('spreads a numeric column across the ramp', () => {
     const f = colourByValue(num())!
     const lo = f(0), mid = f(1), hi = f(2)

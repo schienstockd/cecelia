@@ -1,9 +1,9 @@
 <!--
   The viewer window's Tracks section (docs/todo/GUI_LAYOUT_PLAN.md, V0: split the viewer): one ribbon
-  row per gated population with tracks and per track-cluster pop, colour mode (track / speed / source / population /
-  colour-by — each hop in its cell's Colour by colour, e.g. HMM states / sub-population — each hop in its
-  cell's sub-population / dominant sub-population — each track in its class, `utils/viewer/trackClass.ts`) with its
-  legend, z reach and tail. Which segmentations draw is ticked under "On the image" (`VwOnImageOverlay`); the
+  row per gated population with tracks and per track-cluster pop, the *Ribbons* colour (as cells — each hop
+  as its cell's dot: by the *Colour* column, else its sub-population, `ribbonColourMode` / population /
+  dominant sub-population — each track in its class, `utils/viewer/trackClass.ts` / track / speed / source)
+  with its legend, z reach and tail. Which segmentations draw is ticked under "On the image" (`VwOnImageOverlay`); the
   window owns the ribbon state, this renders it and reports the user's changes.
 -->
 <script setup lang="ts">
@@ -31,7 +31,7 @@ const props = defineProps<{
   sources: { vn: string; hex: string; count: number }[]
   singlePlane: boolean
   hasZ: boolean
-  /** the points' Colour by column — what the `cell` mode paints hops by; null when none is picked */
+  /** the *Colour* column — what *as cells* paints hops by; null when none is picked */
   colourBy?: string | null
   /** the dots of cells with no track, while tracks are drawn: dimmed, dropped or as usual */
   untracked: UntrackedDots
@@ -60,6 +60,8 @@ const classOf = (key: string) => {
 const thresholds = (c: TrackClassInfo) =>
   TRACK_CLASS_THRESHOLDS.includes(c.threshold) ? TRACK_CLASS_THRESHOLDS : [...TRACK_CLASS_THRESHOLDS, c.threshold].sort()
 const pct = (t: number) => `> ${Math.round(t * 100)} %`
+// *as cells* is drawn as `cell` or `subpop` (`ribbonColourMode`): one option for both
+const shownMode = computed(() => props.colorMode === 'subpop' ? 'cell' : props.colorMode)
 const orphanLines = computed(() => (props.orphans ?? []).map(o => ({ text: orphanTracksLine(o), tip: orphanTracksTip(o) })))
 </script>
 
@@ -119,21 +121,16 @@ const orphanLines = computed(() => (props.orphans ?? []).map(o => ({ text: orpha
         </select>
       </div>
       <div class="cc-row cc-row-tight">
-        <span class="cc-muted cc-fs-2xs cc-lbl-col">Colour by</span>
-        <select :value="colorMode" @change="emit('update:colorMode', ($event.target as HTMLSelectElement).value as TrackColorMode)" class="cc-fs-2xs vw-grow"
-                v-tooltip.bottom="'How ribbons are coloured'">
-          <option value="track">track</option>
-          <option value="speed">speed</option>
-          <option value="solid">source</option>
-          <option value="pop">population</option>
-          <option value="cell">colour by</option>
-          <option value="subpop">sub-population</option>
-          <option value="class">dominant sub-population</option>
+        <span class="cc-muted cc-fs-2xs cc-lbl-col">Ribbons</span>
+        <select :value="shownMode" @change="emit('update:colorMode', ($event.target as HTMLSelectElement).value as TrackColorMode)" class="cc-fs-2xs vw-grow"
+                aria-label="Ribbon colour" v-tooltip.bottom="'How ribbons are coloured'">
+          <option value="cell" title="Each step as its cell's point">as cells</option>
+          <option value="pop" title="The whole ribbon in its population's colour">population</option>
+          <option value="class" title="Each track in its main sub-population">dominant sub-population</option>
+          <option value="track" title="A colour per track">track</option>
+          <option value="speed" title="Step length per frame">speed</option>
+          <option value="solid" title="A colour per segmentation">source</option>
         </select>
-      </div>
-      <!-- Colour-by mode: hops take the points' Colour by colours (legend under Populations). -->
-      <div v-if="colorMode === 'cell'" class="cc-muted cc-fs-3xs">
-        {{ colourBy ? 'Each step in its cell\'s ' + colourBy + ' colour' : 'Pick a Colour by under Populations' }}
       </div>
       <!-- Numeric ramp for speed mode — same shape as the point colour-by legend, so the reading
            stays consistent across overlay kinds. µm per frame (Δt = 1 hop). -->

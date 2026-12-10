@@ -1065,13 +1065,72 @@ function handle_stream(stream::HTTP.Stream)
     # task touches the stream at a time: the pool task, while this one waits in `fetch`.
     _fetch_unwrapped(Threads.@spawn begin
         status, body = try
-            handle_http(req, body_bytes)
+            _with_client_watch(() -> handle_http(req, body_bytes), stream, path)
         catch e
-            @error "Unhandled error in $(req.method) $(req.target)" exception = (e, catch_backtrace())
-            500, JSON3.write((; error = sprint(showerror, e)))
+            if e isa Cecelia.RequestCancelledError
+                # no one is listening; the write below fails like any write to a client that has gone
+                499, JSON3.write((; error = "request cancelled"))
+            else
+                @error "Unhandled error in $(req.method) $(req.target)" exception = (e, catch_backtrace())
+                500, JSON3.write((; error = sprint(showerror, e)))
+            end
         end
         _write_router_response!(stream, status, body)
     end)
+end
+
+# ── Stopping work for a client that has gone (app/src/request_cancel.jl) ─────────────────────────────
+#
+# The frontend cancels a plot request a newer one replaced (`debouncedLatest`), but a Julia handler
+# can't be killed from outside: it runs to the end unless it checks. On these routes the handler runs
+# with `Cecelia.request_cancelled()` bound to the request's `HTTP.RequestContext`, and the long reads
+# call `check_request_cancelled()` between images. Only routes that READ: a write must not stop halfway.
+# HTTP/2 cancels the context itself when the stream is reset. HTTP/1 doesn't watch the connection while
+# a handler runs, so a watcher waits for the client to close it (`eof` peeks, consuming nothing) and is
+# woken by an expired read deadline when the handler finishes, before HTTP.jl reads the connection again.
+# TLS over HTTP/1 is not watched: its `eof` reads a record. The watcher reaches HTTP.jl's internal
+# `stream.tracked.conn` / `stream.h2_conn`; `api/test/suite/client_cancel.jl` pins the HTTP/1 path over
+# a real connection (the HTTP/2 path is HTTP.jl's own, documented on `RequestContext`).
+const _CANCELLABLE_ROUTES = Set(["/api/plot_data"])
+
+function _with_client_watch(f::Function, stream::HTTP.Stream, path::AbstractString)
+    path in _CANCELLABLE_ROUTES || return f()
+    ctx = HTTP.get_request_context(stream.message)
+    conn = _watchable_conn(stream)
+    watcher = conn === nothing ? nothing : Threads.@spawn _watch_client_close(conn, ctx)
+    try
+        Cecelia.with_request_cancel(f, () -> HTTP.canceled(ctx))
+    finally
+        watcher === nothing || _stop_client_watch(conn, watcher)
+    end
+end
+
+# The plain-TCP connection of an HTTP/1 request, or `nothing` (HTTP/2, TLS, a test's fake stream).
+function _watchable_conn(stream::HTTP.Stream)
+    stream.h2_conn === nothing || return nothing
+    tracked = stream.tracked
+    tracked === nothing && return nothing
+    conn = tracked.conn
+    conn isa HTTP.TCP.Conn ? conn : nothing
+end
+
+function _watch_client_close(conn, ctx)
+    try
+        eof(conn) && HTTP.cancel!(ctx; message = "client closed the connection")
+    catch e
+        e isa HTTP.TCP.DeadlineExceededError && return     # stopped: the handler finished
+        HTTP.cancel!(ctx; message = "client connection failed")   # a reset is a client gone too
+    end
+    nothing
+end
+
+function _stop_client_watch(conn, watcher::Task)
+    if !istaskdone(watcher)
+        HTTP.TCP.set_read_deadline!(conn, 1)   # already past: wakes the parked peek
+        wait(watcher)
+    end
+    HTTP.TCP.set_read_deadline!(conn, 0)       # clear it before HTTP.jl reads the next request
+    nothing
 end
 
 # A failed WRITE (the client went away) has no response left to shape, so it propagates — but as the

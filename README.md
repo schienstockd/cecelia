@@ -230,7 +230,7 @@ Details: [`docs/DEV.md`](docs/DEV.md) → *Creating a new worktree*, *Removing w
 
 ## How this software was built
 
-<p align="center"><img src="frontend/public/readme-workflow.svg" alt="Ask (docs/archive/) → Design (docs/todo/*_PLAN.md, reviewed by the plan review before it is shown) → Ship (PRs · CI · convention tests) → Land (docs/<AREA>.md · MILESTONES.md); worked example on the chain scheduler" width="100%"></p>
+<p align="center"><img src="frontend/public/readme-workflow.svg" alt="Ask (docs/archive/, docs/requests/) → Design (docs/todo/*_PLAN.md, reviewed by the plan review before it is shown) → Ship (PRs · CI · convention tests) → Land (docs/<AREA>.md · MILESTONES.md); worked example on the chain scheduler" width="100%"></p>
 
 This software was developed almost entirely with [Claude Code](https://claude.com/claude-code)
 (Anthropic), using the Claude Opus and Claude Sonnet models, under the Garvan Institute of Medical
@@ -254,6 +254,9 @@ proposed dropping it. On real intravital output, temporal smoothing was in fact 
 cells being analysed — the metric had been optimising something other than the biological signal.
 The final choice was made on the images, not on the number. Per-subsystem validation record:
 [`docs/PROVENANCE.md`](docs/PROVENANCE.md).
+What the maintainer asked for, in their own words and next to the PRs that came of it, is kept
+week by week in [`docs/requests/`](docs/requests/README.md), cut only for names and unpublished
+experiment details.
 
 **Claude checks its own drift.** The maintainer can't review every change, so the setup lets Claude catch
 its own mistakes. Before each commit, `pixi run recital` has fresh reviewer agents read the

@@ -82,7 +82,9 @@ _BACKTICK_ROOTED_PATH = re.compile(
 #: pointer inside an archived brief is a record of what was asked, not a defect to fix.
 #: `docs/ai-assist/judge-runs/` holds rendered weekly judge records: they quote reviewer findings as
 #: they were, so their paths go stale by design (`docs/ai-assist/WEEKLY_JUDGE.md`).
-_SKIP_DIRS = ('docs/archive/', 'docs/ai-assist/judge-runs/')
+#: `docs/requests/` is the request ledger: the maintainer's asks as typed, a record that cites the
+#: code of its day (`docs/todo/REQUEST_LEDGER_PLAN.md`).
+_SKIP_DIRS = ('docs/archive/', 'docs/ai-assist/judge-runs/', 'docs/requests/')
 #: This file itself: the docstring above has to spell out the pointer shapes being checked
 #: (`docs/todo/X_PLAN.md`, `CLAUDE.md` -> *Section*), and every one of them is a placeholder.
 #: It flagged itself the moment it was staged, which is at least evidence the matcher works.
