@@ -623,20 +623,24 @@ function cohort_qc_reply(set::CciaSet, fun_name::AbstractString;
 end
 
 """
-    cohort_qc_by_step(set, fun_name; value_name="", threshold=3.5, run="", persist=false) -> Dict
+    cohort_qc_by_step(set, fun_name; value_name="", threshold=3.5, run="", step_runs=Dict(), persist=false) -> Dict
 
 A COMPOSITE's cohort QC, answered from its steps (`segment.cellposeMeasure` → `segment.cellpose` +
 `segment.measureLabels`): `{funName, parts, byStep: {step => cohort_qc_reply(step)}}`, keyed per step so
-a caller sees which step each metric came from. Errors for a fun with no parts.
+a caller sees which step each metric came from. Each step is judged under `step_runs[step]` when given,
+else `run` — a composite's steps bank their own runs (`behaviour.hmm` → `hmm_states` + `hmm_transitions`).
+Errors for a fun with no parts.
 """
 function cohort_qc_by_step(set::CciaSet, fun_name::AbstractString; value_name::AbstractString = "",
                            threshold::Real = _COHORT_MODZ_THRESHOLD, run::AbstractString = "",
+                           step_runs::AbstractDict = Dict{String,String}(),
                            persist::Bool = false)::Dict{String,Any}
     parts = cohort_parts(fun_name)
     isempty(parts) && error(cohort_no_metrics_message(fun_name))
     Dict{String,Any}("funName" => string(fun_name), "parts" => parts,
                      "byStep" => Dict{String,Any}(
-                         step => cohort_qc_reply(set, step; value_name, threshold, run, persist)
+                         step => cohort_qc_reply(set, step; value_name, threshold,
+                                                 run = String(get(step_runs, step, run)), persist)
                          for step in parts))
 end
 
@@ -666,20 +670,21 @@ cohort_has_answer(fun_name::AbstractString) =
     haskey(COHORT_METRICS, fun_name) || is_gating_qc_fun(fun_name) || !isempty(cohort_parts(fun_name))
 
 """
-    cohort_reply(set, fun_name; value_name="", threshold, run="", persist=false) -> Dict
+    cohort_reply(set, fun_name; value_name="", threshold, run="", step_runs=Dict(), persist=false) -> Dict
 
 The cohort answer for one fun in the route's shape: its own reply (`cohort_qc_reply`), a composite's
-steps (`cohort_qc_by_step`), or — for a gating QC fun — the set-wide gating check (`gating_qc!`, which
-writes its per-image docs only when `persist`).
+steps (`cohort_qc_by_step`, each under `step_runs[step]` when given, else `run`), or — for a gating QC
+fun — the set-wide gating check (`gating_qc!`, which writes its per-image docs only when `persist`).
 """
 function cohort_reply(set::CciaSet, fun_name::AbstractString; value_name::AbstractString = "",
                       threshold::Real = _COHORT_MODZ_THRESHOLD, run::AbstractString = "",
+                      step_runs::AbstractDict = Dict{String,String}(),
                       persist::Bool = false)::Dict{String,Any}
     is_gating_qc_fun(fun_name) && return gating_qc!(set, gating_qc_pop_type(fun_name);
                                                     value_name, threshold, write = persist)
     haskey(COHORT_METRICS, fun_name) ?
         cohort_qc_reply(set, fun_name; value_name, threshold, run, persist) :
-        cohort_qc_by_step(set, fun_name; value_name, threshold, run, persist)
+        cohort_qc_by_step(set, fun_name; value_name, threshold, run, step_runs, persist)
 end
 
 # The lab-log lines for one doc of a check reply: a gating doc has its own summary, every other doc the
@@ -688,7 +693,7 @@ _check_summary_lines(d::AbstractDict) = is_gating_qc_fun(string(get(d, "funName"
     gating_qc_summary_lines(d) : cohort_qc_summary_lines(d)
 
 """
-    cohort_check!(proj, set, fun_name; value_name="", threshold, run="") -> Dict
+    cohort_check!(proj, set, fun_name; value_name="", threshold, run="", step_runs=Dict()) -> Dict
 
 The explicit check action: `cohort_reply(...; persist = true)` — the set sidecar and the per-image
 `cohort.{fun}` findings (or the gating docs) — then a "Cecelia — Cohort check" lab-log entry for each
@@ -697,8 +702,9 @@ fails the check. Shared by `POST /api/qc/cohort/check` and `chain_cohort_qc!`.
 """
 function cohort_check!(proj::CciaProject, set::CciaSet, fun_name::AbstractString;
                        value_name::AbstractString = "", threshold::Real = _COHORT_MODZ_THRESHOLD,
-                       run::AbstractString = "")::Dict{String,Any}
-    reply = cohort_reply(set, fun_name; value_name, threshold, run, persist = true)
+                       run::AbstractString = "",
+                       step_runs::AbstractDict = Dict{String,String}())::Dict{String,Any}
+    reply = cohort_reply(set, fun_name; value_name, threshold, run, step_runs, persist = true)
     try
         stamp_cohort_check!(set, fun_name)   # the GUI's Checks cluster reads when it last ran
     catch e
@@ -717,19 +723,25 @@ end
 
 # The run a chain-end check should judge for a fun: clustering and HMM bank QC per run, and the run a
 # chain node just made is the newest — the same default the button's run selector picks. "" for a fun
-# that keeps no runs, and for a composite (its steps are judged whole, as the button does).
+# that keeps no runs (segment/tracking) or no cohort metrics of its own.
 function _newest_cohort_run(set::CciaSet, fun_name::AbstractString)::String
     haskey(COHORT_METRICS, fun_name) || return ""
     runs = cohort_runs(set, fun_name)
     isempty(runs) ? "" : String(first(runs).run)
 end
 
+# A composite's per-step runs for the chain-end check: each step's own newest run (`behaviour.hmm` →
+# `hmm_states` + `hmm_transitions`), so the check judges what this chain made rather than every past run
+# of the steps. Empty for a non-composite.
+_newest_cohort_step_runs(set::CciaSet, fun_name::AbstractString)::Dict{String,String} =
+    Dict{String,String}(step => _newest_cohort_run(set, step) for step in cohort_parts(fun_name))
+
 """
     chain_cohort_qc!(proj, image_uids, fun_names; on_log) -> Vector{Dict}
 
 Cohort QC at the end of a chain run: for every set holding one of the run's images, `cohort_check!` each
-of `fun_names` the check can answer (clustering/HMM: the newest run), then the gating check on that
-set's hand-drawn gates (`gating.flow`, `gating.track`) — a chain that re-segments or re-tracks changes
+of `fun_names` the check can answer (clustering/HMM: the newest run; a composite: each step's newest
+run), then the gating check on that set's hand-drawn gates (`gating.flow`, `gating.track`) — a chain that re-segments or re-tracks changes
 what every gate selects. Writes one log line per check and returns `[{setUid, funName, flagged}]`.
 Never throws: QC is advisory, and a failed check must not turn a finished chain into a failed one.
 """
@@ -746,7 +758,8 @@ function chain_cohort_qc!(proj::CciaProject, image_uids::AbstractVector, fun_nam
             # the gating check only where the set has gates of that kind — otherwise there is nothing to say
             is_gating_qc_fun(fun) && !set_has_gating(set, gating_qc_pop_type(fun)) && continue
             try
-                reply = cohort_check!(proj, set, fun; run = _newest_cohort_run(set, fun))
+                reply = cohort_check!(proj, set, fun; run = _newest_cohort_run(set, fun),
+                                      step_runs = _newest_cohort_step_runs(set, fun))
                 docs = [d for d in cohort_reply_docs(reply) if d isa AbstractDict]
                 n = length(unique(String(string(u)) for d in docs
                                   for m in values(get(d, "metrics", Dict())) if m isa AbstractDict

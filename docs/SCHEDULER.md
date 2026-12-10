@@ -891,7 +891,9 @@ When every image thread, set node and incremental watcher has returned, `run_cha
 cohort consistency* button posts to (`POST /api/qc/cohort/check`), not a parallel pipeline. For every
 set holding one of the run's images it checks each step that finished (`:done`) on some image and that
 the check can answer (`cohort_has_answer`: banked `COHORT_METRICS`, or a composite's steps), judging
-the **newest** clustering/HMM run as the button's run selector does; then, where the set has
+the **newest** clustering/HMM run as the button's run selector does — for a composite
+(`behaviour.hmm`), each step's own newest run, so an older run's outliers are not re-logged as this
+run's; then, where the set has
 hand-drawn gates, the gating check (`gating.flow`/`gating.track`, `app/src/qc_gating.jl`) — a run that
 re-segments or re-tracks changes what every gate selects. Same artefacts as the button: the set
 sidecar, per-image `cohort.{fun}` / `gating.*` findings, and a *Cecelia — Cohort check* lab-log entry
