@@ -1,6 +1,6 @@
 # Workbench: one set, a blank canvas, you and an agent
 
-**Status:** P1 merged (#2820). P2 built (2026-12-09; #2851, #2855, #2856, then branch `feat/workbench-units`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). The agent also arranges a canvas (`arrange_plots`) and sets a plot's populations (`set_plot_view` `pops`), Decision 6 as amended. **Send to board** turns the canvas into a new Analysis board (Decision 12). A Workbench plot whose saved measure or "Split by" column is gone says so and keeps the pick (`keepMissingPicks`, Decision 9); a still, a Populations unit and a Kept analysis unit name a gone source the same way (`FigureView`, `SetPopulationsView`, `KeptAnalysisView`). A still opens the viewer at its view, and the agent's still takes the saved viewer contrast (Decision 4 as amended). The Populations and Kept analysis units are built. Before P3: P2's done-when check on real data (a still beside the viewer at its place; #2856 notes the agent's still takes its spec's colours, not the viewer's). Stickies: audit 2026-12-09 ([`WORKBENCH_STICKIES_AUDIT.md`](WORKBENCH_STICKIES_AUDIT.md)): not built; the P2 sessions count plot notes as blackboard entries with a plot ref; the #2420 strip is dropped. P2 follow-up: `/api/blackboard/status` has no `_from_claude` guard, so the agent can resolve any entry.
+**Status:** P1 merged (#2820). P2 built (2026-12-09; #2851, #2855, #2856, then branch `feat/workbench-units`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). The agent also arranges a canvas (`arrange_plots`) and sets a plot's populations (`set_plot_view` `pops`), Decision 6 as amended. **Send to board** turns the canvas into a new Analysis board (Decision 12). A Workbench plot whose saved measure or "Split by" column is gone says so and keeps the pick (`keepMissingPicks`, Decision 9); a still, a Populations unit and a Kept analysis unit name a gone source the same way (`FigureView`, `SetPopulationsView`, `KeptAnalysisView`). A still opens the viewer at its view, and the agent's still takes the saved viewer contrast (Decision 4 as amended). The Populations and Kept analysis units are built. The Images unit is dropped (2026-12-10; the page's own image table lists and selects the set). Before P3: P2's done-when check on real data (a still beside the viewer at its place; #2856 notes the agent's still takes its spec's colours, not the viewer's). Stickies: audit 2026-12-09 ([`WORKBENCH_STICKIES_AUDIT.md`](WORKBENCH_STICKIES_AUDIT.md)): not built; the P2 sessions count plot notes as blackboard entries with a plot ref; the #2420 strip is dropped. P2 follow-up: `/api/blackboard/status` has no `_from_claude` guard, so the agent can resolve any entry.
 Depends on: branch `docs/agent-canvas-audit-archive` (PR #2816) for the archived brief linked below,
 and branch `docs/agent-scratch-close` (PR #2819) for the *After an import* steps cited in the units table.
 P4 depends on branch `flow-rail` (worktree `cecelia-flow-rail`, where `FLOW_RAIL_PLAN.md` is not yet committed) for decision F and the icon row.
@@ -93,7 +93,7 @@ figure, a kept analysis, an image). Clearing the canvas loses the layout and not
    board"). **Send to board** (the canvas toolbar) makes a NEW Analysis board from the plots on the
    set's canvas: each plot a slot as the board holds it (its state, its heading as the slot title), the
    rows they sit in as the board's rows, the canvas's population scope and comparison with them. Views
-   the board does not offer (the set's images, its runs) stay, and the message says so. The canvas is
+   the board does not offer (the Workbench's own: runs, populations, kept analyses) stay, and the message says so. The canvas is
    left as it was. The board shows the Analysis page's image selection, as every board does.
 
 ## What exists (read on `origin/main` 9c57fe5c9)
@@ -119,7 +119,7 @@ renderer, which reads the raw image and needs no viewer.
 | Unit | Source | Phase |
 |---|---|---|
 | Plot (any summary plot or interactive view) | plot registry | P1 |
-| Images (the set's images; a selection other units can follow, open question) | a new view over the image table's data, flagged `workbench` | P1 |
+| ~~Images~~ (the set's images as a panel) | built in P1, dropped 2026-12-10 (the maintainer): the Workbench page has the image table on its left, where the images are already listed and selected, so a second one on the canvas was a duplicate. A saved Images panel is dropped on load; `add_to_workbench` refuses `images` and says why | — |
 | Runs (this set) | a new interactive view over `taskHistoryEntries` for the set's images, flagged `workbench` with `rail: 'none'` (no other surface in P1) | P1 |
 | Still (a figure) | the `figure` view, flagged `workbench` | P1 (placed by the user) |
 | Open in viewer from a still, the agent's rendered still in the saved viewer contrast | `useOpenMovieSource`, `POST /api/figures/render` | P2 (built) |
@@ -158,7 +158,7 @@ renderer, which reads the raw image and needs no viewer.
   `trackPaths`, `trackDiagnostics`, `motifCards`, `hmmStateCards`, `popPositions` (8 of 13;
   `clusterMap`, `flowTraining`, `flowProbability` need rails it lacks, `trackScheme` mutates,
   `filmstrip` captures new frames, which only the canvas would record, against Decision 3), and on
-  two new views: **Images** (the set's images as the image table lists them) and **Runs**. The
+  two new views: **Images** (the set's images as the image table lists them; dropped 2026-12-10, see Units) and **Runs**. The
   `figure` view is the Still unit's renderer, so from P1 the user can place an existing figure; P2 adds open-in-viewer and the agent's rendered still. The
   registry tests that hold `pluginPage` to its rails and keep mutating views out
   (`interactiveViews.test.ts:124-152`) are extended to `workbench`. So P1
@@ -187,7 +187,7 @@ renderer, which reads the raw image and needs no viewer.
   - built: the Populations unit (`SetPopulationsView`) and the Kept analysis unit (`KeptAnalysisView`);
   - **Send to board** (Decision 12): the canvas's plots as a new Analysis board, done when a canvas of
     rows of 4, 2 and 2 plots arrives as a board of the same plots in the same rows, each with its
-    populations and heading, with the set's images and runs left on the canvas.
+    populations and heading, with the Workbench's own views (runs, populations, kept analyses) left on the canvas.
 
   Scratch (`run_scratch`) never appears: it is not a record (`AGENT_SCRATCH_PLAN.md` Decision 5), and
   the agent promotes what it keeps. Done when the agent can add a still of image 3 with its outlines,
@@ -263,8 +263,6 @@ to change before the sessions run, not after.
 
 ## Open questions
 
-- Does "follow the Images unit" (a unit's image choice tracks the Images unit's selection) belong in P1, or are units
-  pinned to their images at first?
 - **P4: where do the agent's units live?** `workbenchUnits.json` is per set; presets are per page.
   Per page and set, or one per set shown on every page, and is the agent's layer clearable on its own?
   Undecided.

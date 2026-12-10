@@ -17,7 +17,9 @@
 const WORKBENCH_BOARD_VIEWS = ("gatingStrategy", "figure", "trackPaths", "trackDiagnostics",
                                "motifCards", "hmmStateCards", "popPositions")
 # The Workbench's own views: they show the set itself and take no fields.
-const WORKBENCH_SET_VIEWS = ("images", "runs")
+const WORKBENCH_SET_VIEWS = ("runs",)
+# Views the Workbench no longer has, with why: an add naming one is refused with that reason.
+const WORKBENCH_RETIRED_VIEWS = Dict("images" => "the Workbench page lists the set's images in its own image table, where the user selects them")
 # The Workbench's own views that take a field or two (`_workbench_own_unit`): one image's population tree
 # (`image`, `popType`), and one kept analysis run's tables and figures (`name`, `run`).
 const WORKBENCH_OWN_VIEWS = ("populations", "analysis")
@@ -63,7 +65,9 @@ function expand_workbench_units(proj::CciaProject, plots; pops = nothing, figure
         p isa AbstractDict || throw(BoardSpecError("plots[$i] must be an object"))
         key = _bs_str(get(p, :plot, get(p, "plot", get(p, :specId, get(p, "specId", nothing)))))
         key = get(BOARD_VIEW_ALIASES, key, key)
-        if key in WORKBENCH_SET_VIEWS
+        if haskey(WORKBENCH_RETIRED_VIEWS, key)
+            throw(BoardSpecError("plots[$i]: \"$key\" is not a Workbench unit: $(WORKBENCH_RETIRED_VIEWS[key])"))
+        elseif key in WORKBENCH_SET_VIEWS
             extra = setdiff(string.(keys(p)), ("plot", "specId"))
             isempty(extra) || throw(BoardSpecError(
                 "plots[$i]: \"$key\" shows the set itself and takes no fields (got $(join(sort(extra), ", ")))"))
