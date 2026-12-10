@@ -8,9 +8,10 @@
 
 import type { useSettingsStore } from '../../stores/settings'
 import { useViewerStore } from '../../stores/viewer'
-import { SPEC_POP_TYPES, trackableValueNames } from '../overlayAutoShow'
+import { CELL_POP_TYPES, SPEC_POP_TYPES, trackableValueNames } from '../overlayAutoShow'
 import type { ViewerLookInput } from './viewerLook'
-import { effectiveMaskColour } from '../maskPopTable'
+import { maskColourFor } from '../maskPopTable'
+import { ribbonColourMode } from './trackClass'
 
 /** The pop manager's current (segmentation, popType) for one image, as published to
  *  `cc.gatingCurrent` by the gating store. Empty strings = nothing selected yet. */
@@ -86,7 +87,7 @@ export interface DrawSpecSource {
   regionEdgeNames: string[]
   channelNames: string[]
   nZ: number
-  /** frames; a still (≤ 1) never colours its mask by track clusters (`effectiveMaskColour`). Absent = unknown, as stored */
+  /** frames; a still (≤ 1) never colours its mask by track clusters (`maskColourFor`). Absent = unknown, taken as a time-lapse */
   nT?: number
   version: string
   viewState: ViewerLookInput['viewState']
@@ -156,8 +157,15 @@ export function drawSpecOf(src: DrawSpecSource, settings: DrawSpecSettings): Vie
     get tailWidth() { return settings.viewerTailWidth },
     get tailLength() { return settings.viewerTailLength },
     get labelContour() { return settings.viewerLabelContour },
-    get maskColour() { return src.nT === undefined ? settings.viewerMaskColour : effectiveMaskColour(settings.viewerMaskColour, src.nT > 1) },
-    get trackColourMode() { return perSet(su => settings.getTrackColorMode(su), 'track') },
+    // *Cell ids*, else as the points — the one *Colour* pick decides (`maskColourFor`)
+    get maskColour() {
+      const pops = this.popVisible
+      return maskColourFor(settings.viewerMaskColour, {
+        colourBy: this.colourBy, track: perSet(su => settings.getColourByTrack(su), false),
+        popsOn: CELL_POP_TYPES.some(pt => pops[pt]), timecourse: src.nT === undefined || src.nT > 1 })
+    },
+    // *as cells* resolves against the *Colour* pick (`ribbonColourMode`)
+    get trackColourMode() { return ribbonColourMode(perSet(su => settings.getTrackColorMode(su), 'track'), this.colourBy) },
     get colourBy() { return perSet(su => settings.getColourBy(su), '') },
     get colourOverrides() {
       const by = this.colourBy

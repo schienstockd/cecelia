@@ -140,6 +140,11 @@ what the human's role is called, whether a tool built this way is publishable �
 converged. Cecelia's README describes what happened rather than picking a position on questions
 the field hasn't answered.
 
+The asks themselves are public: [`docs/requests/`](requests/README.md) holds the maintainer's
+prompts, as typed, beside the merged PRs that answered them, from December 2026 (the earlier big
+asks are the briefs in [`docs/archive/`](archive/README.md)). Each week's entries are read before
+they merge, and cut only for names and unpublished experiment details.
+
 ## When this document changes
 
 Add a dated line here when the disclosure or validation record is materially updated, so that a
@@ -148,3 +153,4 @@ future reader can see whether the position has drifted from the one first writte
 - **2026-09-01** — first version. Written from the AI-disclosure-audit exercise; supersedes an
   earlier README paragraph that asserted validated correctness without the specific per-subsystem
   detail.
+- **2026-12-10** — the request ledger (`docs/requests/`) linked here and from the README.

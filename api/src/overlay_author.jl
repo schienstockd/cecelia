@@ -278,7 +278,8 @@ end
 #
 # Viewer colours points / track ribbons by a chosen obs column: categorical values
 # (String, Bool, Integer) go through `category_colours` (the population palette by
-# sorted position — a population never repaints a value); continuous columns (Float) go through a viridis-ish heat ramp
+# sorted position — a population never repaints a value, except a cluster column with cluster
+# populations: their colours, `_cb_groups`); continuous columns (Float) go through a viridis-ish heat ramp
 # normalised over the frame's df range. `colour_overrides` is a
 # `{value_string → hex}` map that wins per-value.
 #
@@ -297,6 +298,17 @@ end
 
 _prep_overrides(colour_overrides) = colour_overrides === nothing ? nothing :
     Dict{String,RGB{N0f8}}(String(k) => hex_to_rgb(String(v)) for (k, v) in colour_overrides)
+
+# `_cb_prepare`'s `groups` for `cb_col` on segmentation `vn`: its cluster populations' colours
+# (`cluster_pop_colours`; `track` = a track-table column), or `nothing` — no column, not a cluster
+# column, or no population claims an id.
+function _cb_groups(img, vn, cb_col; track::Bool)
+    cb_col === nothing && return nothing
+    g = cluster_pop_colours(img, cb_col, vn; track)
+    isempty(g) ? nothing : _prep_overrides(g)
+end
+# a value's wire key, missing / nothing included (never a key)
+_val_key_of(v) = (v === nothing || ismissing(v)) ? "" : Cecelia._val_key(v)
 
 # The scale a colour-by column maps onto: `continuous` → the heat ramp over `range` (`nothing` = no
 # finite value); else the categorical `levels`, sorted by `string`. Decided by `_is_categorical_col`
@@ -370,6 +382,42 @@ One colour-by scale over the cell tables of `value_names` (`_cb_scale_of`), over
 can draw — a finite centroid on every axis, as its overlays payload. `nothing` when there is no
 colour-by or no table holds the column — `_cb_prepare` then reads its own table's.
 """
+# ── A track-table colour-by column on the cells ───────────────────────────────────
+# A track clustering (`clusters.*` of `{vn}__tracks.h5ad`, clustTracks) is offered as a colour-by
+# (`trackColourColumns`, gating_api.jl) but is not a cell column: each cell takes its TRACK's value
+# through `track_id` (the track table's `label`). Every colour-by read goes through these two, so the
+# viewer's dots, its scale, and the movie's dots, ribbons and mask all see the column.
+
+"""`{track_id => value}` when `col` is a track-table column of `vn` and not a cell one, else `nothing`."""
+function _track_colour_values(img, vn::AbstractString, col)
+    _is_track_colour_col(img, vn, col) || return nothing
+    c = String(col)
+    tlp = label_props(img_track_props_path(img, vn))
+    select_cols(tlp, [c])
+    tdf = as_df(tlp)
+    ids = Cecelia._col_or(getproperty(tdf, :label), NaN)
+    vals = tdf[!, c]
+    Dict{Int,Any}(Int(ids[i]) => vals[i] for i in eachindex(ids) if isfinite(ids[i]))
+end
+
+"""Whether `col` is a track-table column of `vn` and not a cell one (no read of its values)."""
+function _is_track_colour_col(img, vn::AbstractString, col)::Bool
+    col === nothing && return false
+    c = String(col)
+    lp = label_props(img; value_name = vn)
+    (c in col_names(lp; data_type = :obs) || !isempty(selectable_cols(lp, [c]))) && return false
+    path = img_track_props_path(img, vn)
+    isfile(path) && c in col_names(label_props(path); data_type = :obs)
+end
+
+"""Add `col` to a cell `df` holding `track_id`: each cell its track's value (`missing` untracked)."""
+function _add_track_colour_col!(df, tv, col)
+    (tv === nothing || hasproperty(df, Symbol(col)) || !hasproperty(df, :track_id)) && return df
+    tid = Cecelia._col_or(getproperty(df, :track_id), NaN)
+    df[!, String(col)] = Any[(isfinite(t) && t > 0) ? get(tv, Int(t), missing) : missing for t in tid]
+    df
+end
+
 function _cb_scale(img, value_names, colour_by)
     (colour_by === nothing || isempty(String(colour_by))) && return nothing
     cb_col = String(colour_by)
@@ -377,11 +425,13 @@ function _cb_scale(img, value_names, colour_by)
     for v in unique(String.(value_names))
         try
             lp = label_props(img; value_name = v)
-            isempty(selectable_cols(lp, [cb_col])) && continue
-            kind_col === nothing && (feature = !(cb_col in col_names(lp; data_type = :obs)))
+            tv = _track_colour_values(img, v, cb_col)
+            tv === nothing && isempty(selectable_cols(lp, [cb_col])) && continue
+            # a marker by name is a feature (a quantity); an obs or track-table result is not
+            kind_col === nothing && (feature = tv === nothing && !(cb_col in col_names(lp; data_type = :obs)))
             view_centroid_cols(lp)
-            select_cols(lp, [cb_col])
-            df = as_df(lp)
+            select_cols(lp, tv === nothing ? [cb_col] : ["track_id"])
+            df = _add_track_colour_col!(as_df(lp), tv, cb_col)
             keep = _finite_rows(df, [c for c in String.(propertynames(df)) if startswith(c, "centroid_")])
             kind_col === nothing && (kind_col = df[!, cb_col])
             push!(cols, df[keep, cb_col])
@@ -400,7 +450,8 @@ end
 # NaN, a level outside the scale) is `NO_VALUE_COLOUR` — the viewer's `colourByValue` — not
 # `default_col`: a pop colour there read as a value. An override for the value still wins.
 function _cb_prepare(df, cb_col::Union{Nothing,String},
-                     cb_overrides::Union{Nothing,Dict{String,RGB{N0f8}}}; scale = nothing)
+                     cb_overrides::Union{Nothing,Dict{String,RGB{N0f8}}}; scale = nothing,
+                     groups::Union{Nothing,Dict{String,RGB{N0f8}}} = nothing)
     cb_col === nothing && return nothing
     sym = Symbol(cb_col)
     sym in propertynames(df) || return nothing
@@ -443,6 +494,8 @@ function _cb_prepare(df, cb_col::Union{Nothing,String},
                     haskey(cb_overrides, ki) && return cb_overrides[ki]
                 end
             end
+            # a cluster column with cluster populations: the population's colour, an id in none "no value"
+            groups === nothing || return get(groups, _val_key_of(v), NO_VALUE_COLOUR)
             haskey(palette, v) && return palette[v]
             NO_VALUE_COLOUR
         end
@@ -530,6 +583,8 @@ function _overlay_parts(img; value_name::AbstractString, pop_type::PopTypeArg,
     cb_overrides_rgb = _prep_overrides(colour_overrides)
     pt = string(pop_type)
     vn = String(value_name)
+    cb_track = _track_colour_values(img, vn, cb_col)
+    cb_groups = _cb_groups(img, vn, cb_col; track = cb_track !== nothing)
     # the scale is the whole table's drawable cells (as the viewer's payload), never the subset a
     # pop-filtered read holds
     cb_col === nothing || cb_scale !== nothing || (cb_scale = _cb_scale(img, [vn], cb_col))
@@ -564,11 +619,11 @@ function _overlay_parts(img; value_name::AbstractString, pop_type::PopTypeArg,
         else
             view_centroid_cols(lp; order = [:x, :y, :z])
             select_cols(lp, ["track_id"])
-            cb_col === nothing || select_cols(lp, [cb_col])
-            df = as_df(lp)
+            cb_col === nothing || cb_track !== nothing || select_cols(lp, [cb_col])
+            df = _add_track_colour_col!(as_df(lp), cb_track, cb_col)
             has_z = "centroid_z" in names(df)
             default_col = hex_to_rgb(String(all_tracks_colour))
-            cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb; scale = cb_scale)
+            cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb; scale = cb_scale, groups = cb_groups)
             c = _overlay_cols(df)
             @inbounds for i in 1:size(df, 1)
                 px = c.x[i]; py = c.y[i]
@@ -605,8 +660,8 @@ function _overlay_parts(img; value_name::AbstractString, pop_type::PopTypeArg,
         # keeps its own tracks and unattributed ones, as the viewer's `filterPayloadByTrackSource`
         hasTS = hasK && "track_source" in obs
         hasTS && select_cols(lp, ["track_source"])
-        cb_col === nothing || select_cols(lp, [cb_col])
-        df = as_df(lp)
+        cb_col === nothing || cb_track !== nothing || select_cols(lp, [cb_col])
+        df = _add_track_colour_col!(as_df(lp), cb_track, cb_col)
         has_z = "centroid_z" in names(df)
         n = size(df, 1)
         # Typed columns ONCE (`_overlay_cols`), then index them per label — never `df[i, name]`.
@@ -618,7 +673,7 @@ function _overlay_parts(img; value_name::AbstractString, pop_type::PopTypeArg,
         @inbounds for i in 1:n
             row_of[clab[i]] = i
         end
-        cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb; scale = cb_scale)
+        cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb; scale = cb_scale, groups = cb_groups)
         for p in pops
             show = Bool(get(p, :show, true))
             pon = point_on(String(p.path), show)
@@ -695,12 +750,13 @@ function _overlay_parts(img; value_name::AbstractString, pop_type::PopTypeArg,
                 @warn "_build_overlay_state: pop_df failed" value_name pop_type paths = want_paths exception = e
                 nothing
             end
+            df === nothing || _add_track_colour_col!(df, cb_track, cb_col)
             if df !== nothing && size(df, 1) > 0
                 col_exists(c) = c in names(df)
                 has_z = col_exists("centroid_z")
                 # `pop_df(include_obs=true)` already surfaced every obs column; a marker colour-by
                 # (`cb_var`) was asked for by name through `pop_cols`.
-                cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb; scale = cb_scale)
+                cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb; scale = cb_scale, groups = cb_groups)
                 c = _overlay_cols(df)
                 # presence tested ONCE, not `names(df)` per row per column
                 hx = col_exists("centroid_x") && col_exists("centroid_y")
@@ -1484,6 +1540,7 @@ function mask_id_colours(img; value_name::AbstractString, pop_type::PopTypeArg,
     vn = String(value_name)
     cb_col = (colour_by === nothing || isempty(String(colour_by))) ? nothing : String(colour_by)
     cb_overrides_rgb = _prep_overrides(colour_overrides)
+    cb_groups = _cb_groups(img, vn, cb_col; track = _is_track_colour_col(img, vn, cb_col))
     # the cell table's labels — one `.h5ad` read of `obs/_index`; scanning the mask per frame for its
     # ids would be nT reads over the whole label store
     cell_ids() = try
@@ -1526,15 +1583,16 @@ function mask_id_colours(img; value_name::AbstractString, pop_type::PopTypeArg,
              !(pt == "trackclust" || (pop_types !== nothing && "trackclust" in pop_types))
     if cb_col !== nothing && !isempty(id_colours)
         lp = label_props(img; value_name = vn)
-        select_cols(lp, [cb_col])
+        tv = _track_colour_values(img, vn, cb_col)
+        select_cols(lp, tv === nothing ? [cb_col] : ["track_id"])
         df = try
-            as_df(lp)
+            _add_track_colour_col!(as_df(lp), tv, cb_col)
         catch e
             @warn "mask_id_colours: colour_by column read failed" value_name colour_by exception = e
             nothing
         end
         if df !== nothing
-            cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb;
+            cb_resolve = _cb_prepare(df, cb_col, cb_overrides_rgb; groups = cb_groups,
                                      scale = _cb_scale(img, pooled ? pooled_scale_segmentations(scale_vns, vn) : [vn],
                                                        cb_col))
             if cb_resolve !== nothing

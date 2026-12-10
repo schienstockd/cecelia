@@ -52,7 +52,9 @@ import { useCaptureReshowStore } from '../../stores/captureReshow'
 import { resolveStoredAddress, type OverlayMark } from '../../utils/captureAddress'
 import type { CaptureEnvelope } from '../../utils/kiwiCaptures'
 import { restorePanelsFromCapture, mergePanelsFromCapture, type CapturedPanel } from '../../utils/restorePanels'
-import { boardFromCanvas, unplacedUnits, unitPanelState, unitsNeedLocalScope, PLACED_KEY, type WorkbenchUnit } from '../../utils/workbenchUnits'
+import { sendPanelToWorkbench, workbenchCanvasKey } from '../../utils/workbench'
+import { useToast } from '../../composables/useToast'
+import { boardFromCanvas, unplacedUnits, unitPanelState, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 
@@ -178,6 +180,12 @@ const stopSeed = watch(specs, list => {
 // with a family picker. Without this a saved panel's specId no longer resolves and the panel silently
 // renders nothing (`v-if="specById[...]"` below). Mirrors ClusterPlots' KIND_ALIASES.
 for (const p of panels.value) if (!p.state.kind) migrateSpecId(p.state)
+// A Workbench panel of a view it no longer has (the Images panel), from a saved layout or a Share
+// reopened later, is dropped rather than shown as "Unknown interactive plot".
+function dropRetiredPanels() {
+  if (props.workbench) for (const p of [...panels.value]) if (RETIRED_WORKBENCH_VIEWS.has(String(p.state.kind ?? ''))) remove(p.id)
+}
+dropRetiredPanels()
 
 // ── interactive views (PLUGINS_PLAN Decision 11) ──────────────────────────────────────────────────
 // A declared id is resolved against the registry HERE, because the registry is a frontend module and
@@ -401,6 +409,21 @@ function boardSnapshot() {
   return boardFromCanvas(boxes, v => !!INTERACTIVE_VIEWS[v]?.analysisBoard, shared.value)
 }
 const emit = defineEmits<{ 'send-to-board': [] }>()
+
+// "Send to Workbench" (a module page's plot, utils/workbench.ts → sendPanelToWorkbench): a copy on the
+// set's Workbench canvas, drawing the populations it draws here. Module pages only: not the Workbench
+// itself, not a board; a view only if the Workbench offers it.
+const canSendToWorkbench = computed(() => !props.workbench && ckey.value.startsWith('summary:') && !!setUid.value)
+const sendable = (st: PanelState) => canSendToWorkbench.value && (!st.kind || !!INTERACTIVE_VIEWS[String(st.kind)]?.workbench)
+function sendToWorkbench(p: { id: number; state: PanelState }) {
+  const key = workbenchCanvasKey(setUid.value)
+  const target = geomStore.ensure(key) as unknown as Parameters<typeof sendPanelToWorkbench>[0]
+  const boxes = target.panels.flatMap(q => { const g = geomStore.getGeom(`${key}:${q.id}`); return g ? [g] : [] })
+  const { id, box } = sendPanelToWorkbench(target, p.state, { sel: panelSel(p.state), vis: panelVis(p.state) },
+                                           geomStore.getGeom(`${ckey.value}:${p.id}`) ?? null, boxes)
+  if (box) geomStore.setGeom(`${key}:${id}`, box)
+  useToast().add({ severity: 'success', summary: 'Sent to the Workbench', life: 3000 })
+}
 defineExpose({ reshow, placeAgentUnits, boardSnapshot })
 
 // MCP `set_plot_view` `pops`: one plot's own populations. On a global-scope canvas the user's own scope
@@ -485,6 +508,7 @@ function onReshowZoomToSource() {
   if (props.workbench) mergePanelsFromCapture<PanelState>(geomStore, ckey.value, cps, buildState, env.workspaceOrigin,
     st => ({ ...st, vis: { ...defaultVis(), ...(st.vis ?? {}) } }))
   else restorePanelsFromCapture<PanelState>(geomStore, ckey.value, cps, buildState, env.workspaceOrigin)
+  dropRetiredPanels()
   reshown.value = null
 }
 
@@ -640,9 +664,9 @@ watch(segPops, () => {
           <InteractivePanel v-if="p.state.kind" :index="i" :arrange="p.arrange"
                             :active="p.id === activeId" :view="p.state.kind"
                             :context="viewContext(p.id, p.state)" :state="p.state" :duplicable="true"
-                            :persist-key="`${ckey}:${p.id}`"
+                            :persist-key="`${ckey}:${p.id}`" :sendable="sendable(p.state)"
                             @activate="activeId = p.id" @remove="removePanel(p.id)"
-                            @duplicate="duplicatePanel(p)" />
+                            @duplicate="duplicatePanel(p)" @to-workbench="sendToWorkbench(p)" />
           <SummaryPanel v-else-if="specById[p.state.specId]" :index="i" :arrange="p.arrange"
                         :active="p.id === activeId" :spec="specById[p.state.specId]"
                         :project-uid="projectUid" :image-uid="imageUid"
@@ -653,6 +677,7 @@ watch(segPops, () => {
                         :reload-token="panelReloadToken(panelSeries(p.id, p.state))" :persist-key="`${ckey}:${p.id}`" :any-pop-change="anyPopChange"
                         @activate="activeId = p.id" @remove="removePanel(p.id)"
                         @duplicate="duplicatePanel(p)" @explode="explodePanel(p, $event)"
+                        :sendable="sendable(p.state)" @to-workbench="sendToWorkbench(p)"
                         :own-pops="true" @set-pops="setPanelPops(p, $event)" :keep-missing-picks="workbench"
                         @readout="readouts[p.id] = $event" />
         </template>

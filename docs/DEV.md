@@ -176,7 +176,9 @@ outlives worktrees). Nothing there is public. Before each weekly judge pass, `pi
 the asks whose PRs have merged into one `requests/<date>` PR to `docs/requests/`: read it, cut or
 rewrite what shouldn't be public, and merge. `pixi run requests -- --dry-run` prints what it would
 offer and writes nothing; `JUDGE_REQUESTS=0` in the judge unit skips a week (nothing is lost: the
-records wait). Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
+records wait). Each run also replays the last 14 days of transcripts and adds a `recovered` record
+for a merged PR whose create the guard missed (a `cd $W && gh pr create`, say); the log names them.
+Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 
 ### Park a session for the evening
 

@@ -751,8 +751,8 @@ def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
     statUnit, imageAgg, perPop, title), validated the same way, with these views:
       - "gatingStrategy", "trackPaths", "trackDiagnostics", "popPositions", "hmmStateCards",
         "motifCards", "figure" — the fields as in add_analysis_board;
-      - "images" (the set's image table) and "runs" (the set's task runs, as the Task Manager lists
-        them) — no fields;
+      - "runs" (the set's task runs, as the Task Manager lists them) — no fields. There is no images
+        unit: the Workbench page lists the set's images in its own table, so don't add one;
       - "populations" — one image's population tree, gates and counts, read-only: optional `image`
         (an image uid; default the set's first) and `popType` ("flow" gated cells, default, or "track");
       - "analysis" — one finished kept analysis run's tables and figures (promote_scratch keeps them):

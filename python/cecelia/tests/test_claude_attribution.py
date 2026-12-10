@@ -266,6 +266,9 @@ class GuardWiringTest(unittest.TestCase):
             ok = f"gh pr create --title t --body '{footer({'model': 'claude-opus-5-5', 'version': '2.1.312'})}'"
             self.assertIsNone(hook.pr_footer_guard(ok, str(_REPO), event))
             self.assertIsNone(hook.pr_footer_guard("gh pr create --body x", tmp, event))  # not cecelia
+            # a `;` inside the quoted title no longer cuts the segment before `--body`
+            self.assertIn("claude-opus-5-5", hook.pr_footer_guard(
+                "gh pr create --title 'Fix a; then b' --body 'no footer' 2>&1 | tail -1", str(_REPO), event))
             # a reply is checked whatever the checkout: it goes out under the owner's name anywhere
             self.assertIn(reply_phrase({"model": "claude-opus-5-5"}),
                           hook.reply_guard("gh issue comment 1 --repo o/r --body hi", tmp, event))

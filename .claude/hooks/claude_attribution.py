@@ -158,8 +158,12 @@ def stamp_commit_msg(message_path: str, env: dict | None = None) -> None:
         pass
 
 
+#: The rest of a shell segment: up to the next `;`, `&`, `|` or newline that isn't inside quotes, so
+#: a PR title "a; b" or a quoted multi-line `--body` stays in its segment. A stray unpaired quote
+#: ends the segment there (it then reads as if cut short, never as running on).
+SEGMENT_REST = r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|[^;&|\n"'])*"""
 #: `gh pr create|edit …` or `gh api …`, up to the next shell separator.
-GH_PR_SEGMENT = re.compile(r"\bgh\s+(?:pr\s+(?:create|edit)|api)\b[^;&|\n]*")
+GH_PR_SEGMENT = re.compile(r"\bgh\s+(?:pr\s+(?:create|edit)|api)\b" + SEGMENT_REST)
 #: A PR's own endpoint (`repos/o/r/pulls`, `…/pulls/12`): not its comments or reviews, whose
 #: attribution line is the public-reply one (docs/DEV.md → *Agent-authored public replies*).
 _PULLS_ENDPOINT = re.compile(r"(?:^|/)pulls(?:/\d+)?/?$")
@@ -275,7 +279,7 @@ def record_request(segment: str, where: str, event: dict) -> None:
 #: Public text under the owner's account other than a PR body: `gh issue|pr comment`,
 #: `gh pr review`, `gh issue create|edit`, or `gh api`.
 GH_REPLY_SEGMENT = re.compile(
-    r"\bgh\s+(?:(?:issue|pr)\s+comment|pr\s+review|issue\s+(?:create|edit)|api)\b[^;&|\n]*")
+    r"\bgh\s+(?:(?:issue|pr)\s+comment|pr\s+review|issue\s+(?:create|edit)|api)\b" + SEGMENT_REST)
 #: Comment and review endpoints (`issues/5/comments`, `pulls/5/reviews`, `issues/comments/9`,
 #: `pulls/5/comments/9/replies`) and an issue's own (`issues`, `issues/5`): not a PR's body.
 _REPLY_ENDPOINT = re.compile(r"(?:^|/)(?:(?:comments|reviews|replies)(?:/\d+)?|issues(?:/\d+)?)/?$")

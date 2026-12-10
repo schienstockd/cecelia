@@ -1105,7 +1105,7 @@ watch(maskSourceId, () => { if (!starting.value) applyMaskSource() })
 // filled while it is on). Kept with an empty `pops`, so a segmentation without track clusters draws
 // its cells grey, as a movie's mask does (`mask_pop_colours`).
 const maskTrackclust = ref<{ vn: string; payload: OverlayPayload } | null>(null)
-// The shown mask's colour-by payload, for *Colour: Colour by* (`loadMaskColourBy`).
+// The shown mask's colour-by payload, for a mask coloured by every cell's value (`maskColourFor` → `colourBy`) (`loadMaskColourBy`).
 const maskColourBy = ref<{ vn: string; colourBy: string; payload: OverlayPayload } | null>(null)
 // The mask's *Colour* (`settings.viewerMaskColour`): the shown mask's colour table from the population
 // layers on ITS segmentation (`utils/maskPopTable.ts` — deepest visible pop wins, parents pale, the
@@ -1116,7 +1116,7 @@ const maskPopLayers = computed<MaskPopLayer[]>(() => {
   const vn = drawnMaskVn(maskName.value, maskHidden.value)
   if (!vn || maskStoreOf(vn).store) return []
   // a colour-by shades the shown pops' cells (`popsMaskLayer`), as it shades their dots, on the dots'
-  // pooled scale (`colourLegend`; the movie: `dot_segmentations`). The *Colour by* and *Track clusters*
+  // pooled scale (`colourLegend`; the movie: `dot_segmentations`). The every-cell and track-cluster
   // masks keep their own segmentation's scale: their payloads are not among the dots' layers
   if (spec.maskColour === 'pops')
     return popLayers.value.filter(l => l.vn === vn).map(l => popsMaskLayer(l.payload, layerHidden(l),
@@ -1196,7 +1196,7 @@ async function loadMaskTrackclust() {
   maskTrackclust.value = payload ? { vn, payload } : null
 }
 watch([() => spec.maskColour, maskName, colourBy], () => { void loadMaskTrackclust() })
-// The shown mask's colour-by values, for *Colour: Colour by* — every cell of its segmentation with its
+// The shown mask's colour-by values, for a mask coloured by every cell's value (`maskColourFor` → `colourBy`) — every cell of its segmentation with its
 // value of the column (a pop layer of it already carries them; else one fetch). No column, or no cell
 // table: the per-id palette, as the movie's (`movie_mask`). `maskColourBy` is declared beside
 // `maskTrackclust`.
@@ -1714,14 +1714,15 @@ const PROJECTIONS = [
   { value: 'ortho', label: '', icon: 'pi pi-stop', tip: 'Orthographic — head-on, no foreshortening (matches movie output)' },
   { value: 'persp', label: '', icon: 'pi pi-box', tip: 'Perspective — closer geometry looks larger' },
 ]
-/** Why the mask's *Colour* draws the palette or all grey — '' when it draws what was asked. */
+/** The *Colour* column's cluster populations (`valueGroups`) — the legend's rows when it has them. */
+const colourLegendGroups = computed(() => popLayers.value.find(l => l.payload.valueGroups?.length)?.payload.valueGroups ?? null)
+/** Why the mask (as the points, `maskColourFor`) draws the palette or all grey — '' when it draws what was asked. */
 const maskColourNote = computed(() => {
   const mode = spec.maskColour
   if (mode === 'id') return ''
   if (previewVn.value || liveVn.value) return 'Not for a preview mask'
   if (mode === 'pops') return maskTable.value ? '' : 'No populations shown on this mask'
-  if (mode === 'colourBy')
-    return !colourBy.value ? 'Pick a colour-by in On the image' : maskTable.value ? '' : 'No values on this mask'
+  if (mode === 'colourBy') return maskTable.value ? '' : 'No values on this mask'
   const tc = maskTrackclust.value, vn = maskName.value
   // by the eyes the mask draws by (`maskPopLayers`), not `show`
   return tc?.vn === vn && maskLayerShowsAny(trackclustMaskLayer(tc.payload,
@@ -7293,13 +7294,13 @@ onUnmounted(() => {
                                v-model:hidden="maskHidden" :shown-label-count="shownLabelCount"
                                :label-name="labelName" :colour-note="maskColourNote"
                                :truncated-past="maskTable?.truncated ? maskTable.width * maskTable.rows - 1 : null"
-                               :single-plane="singlePlane" :mode="mode" :timecourse="nT > 1"
+                               :single-plane="singlePlane" :mode="mode"
                                :graph-shown="graphSuffixes.length > 0" :edge-shown="edgeNames.length > 0" @redraw="frame.redraw()" />
 
         <VwPopulationsSection :panel-on="popsPanelOn" :summary="summary" :error="overlaysErr"
                               :layers="listedPopLayers" :runs="popLayerRuns" :segs="popLayerSegs" :types="popLayerTypes" :is-drawn="popDrawn"
                               :all-visible="allPopsVisible" :turns-on="popsTurnOn" v-model:solo="soloPop" :colour-by="colourBy"
-                              :legend="colourLegend" :ramp-style="rampStyle" :single-plane="singlePlane"
+                              :legend="colourLegend" :legend-groups="colourLegendGroups" :ramp-style="rampStyle" :single-plane="singlePlane"
                               :has-z="meta!.nZ > 1" v-model:point-size="pointSize" v-model:point-border="pointBorder"
                               :point-count="pointCount" :mode="mode" :z-loaded="zLoaded"
                               @set-all="setAllPops" @pop-eye="setPopEye" @set-runs="setPopLayerRuns" @redraw="frame.redraw()" />
