@@ -541,9 +541,6 @@ class RayStepsTests(unittest.TestCase):
         self.assertEqual(render_animation_run._ray_steps({}), 256)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TurnedRegionTest(unittest.TestCase):
     """A view turned on its side (``angles[2]`` = 90): the canvas HEIGHT runs along the image's x, so
@@ -558,3 +555,7 @@ class TurnedRegionTest(unittest.TestCase):
         st['camera']['angles'] = [0, 0, 180]
         _, (_, _, h, w) = _xy_region(st, (1, 1000, 1000), (1000, 1000), 100, 200)
         self.assertEqual((h, w), (100 + 2, 200 + 2))
+
+
+if __name__ == "__main__":
+    unittest.main()
