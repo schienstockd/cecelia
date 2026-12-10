@@ -8,7 +8,8 @@ update this file rather than spawning a new one.
 ([`ai-assist/CONVENTION_CHECK.md`](ai-assist/CONVENTION_CHECK.md) — `should reuse` for type shapes,
 `wrong home` for misplaced comments), the **maintainability lint**
 (`python/cecelia/effectiveness/maintainability_lint.py`, mechanical), or a CI **ratchet**. All run at
-commit via `pixi run recital` or in CI. A rule marked *reference only* is for authors and PR review;
+commit via `pixi run recital` or in CI; the lint's reuse rules (`REUSE_RULES`) also block an agent's
+Edit/Write that adds one of their shapes (`.claude/hooks/check_reuse_on_write.py`). A rule marked *reference only* is for authors and PR review;
 nothing checks it. Plan: [`todo/MAINTAINABILITY_ENFORCEMENT_PLAN.md`](todo/MAINTAINABILITY_ENFORCEMENT_PLAN.md).
 
 Companion to the "where things live" index in [`MAP.md`](MAP.md) and the discovery step in the root
