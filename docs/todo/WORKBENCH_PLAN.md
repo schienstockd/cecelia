@@ -3,7 +3,7 @@
 **Status:** P1 merged (#2820). P2 built (2026-12-09; #2851, #2855, #2856, then branch `feat/workbench-units`): the agent adds plots and views (`add_to_workbench`, `POST /api/workbench/add`, units in `1/{setUid}/workbenchUnits.json`, live via `workbench:changed`, marked ✦). The agent also arranges a canvas (`arrange_plots`) and sets a plot's populations (`set_plot_view` `pops`), Decision 6 as amended. **Send to board** turns the canvas into a new Analysis board (Decision 12). A Workbench plot whose saved measure or "Split by" column is gone says so and keeps the pick (`keepMissingPicks`, Decision 9); a still, a Populations unit and a Kept analysis unit name a gone source the same way (`FigureView`, `SetPopulationsView`, `KeptAnalysisView`). A still opens the viewer at its view, and the agent's still takes the saved viewer contrast (Decision 4 as amended). The Populations and Kept analysis units are built. The Images unit is dropped (2026-12-10; the page's own image table lists and selects the set). Before P3: P2's done-when check on real data (a still beside the viewer at its place; #2856 notes the agent's still takes its spec's colours, not the viewer's). Stickies: audit 2026-12-09 ([`WORKBENCH_STICKIES_AUDIT.md`](WORKBENCH_STICKIES_AUDIT.md)): not built; the P2 sessions count plot notes as blackboard entries with a plot ref; the #2420 strip is dropped. P2 follow-up: `/api/blackboard/status` has no `_from_claude` guard, so the agent can resolve any entry.
 Depends on: branch `docs/agent-canvas-audit-archive` (PR #2816) for the archived brief linked below,
 and branch `docs/agent-scratch-close` (PR #2819) for the *After an import* steps cited in the units table.
-P4 depends on branch `flow-rail` (worktree `cecelia-flow-rail`, where `FLOW_RAIL_PLAN.md` is not yet committed) for decision F and the icon row.
+P4 builds on the flow rail (merged, [`FLOW_RAIL_PLAN.md`](FLOW_RAIL_PLAN.md)): its decision F and the icon row.
 No brief: it came out of the
 conversation that archived [`../archive/AGENT_CANVAS_AUDIT_PROMPT.md`](../archive/AGENT_CANVAS_AUDIT_PROMPT.md),
 which asked a narrower question (screening a batch for outliers). The mockups are local, not in the repo.
@@ -210,6 +210,11 @@ renderer, which reads the raw image and needs no viewer.
     from the `defaultOn` specs (`utils/defaultPlots.ts`, seeded once by `SummaryCanvas`); Gating and
     Tracking add two starter plots whenever an image's canvas is empty; the cluster panels fill their
     own defaults. A preset takes over from these and adds **Reset**, which puts the preset back.
+  - **Send to Workbench** (built 2026-12-10, before P4): a footer button on a module page's plot puts a
+    copy on its set's Workbench, drawing the populations it draws there
+    (`utils/workbench.ts::sendPanelToWorkbench`; a view only if `workbench`-flagged). Summary
+    canvases only (the Chains page's QC canvas is the Segment page's, so it has the button too); the
+    gating, cluster and model-training canvases are editors (below).
   - **The Workbench is the page with no preset**, not a page of its own (the flow rail's icon row
     reaches it as a place, as it does now).
   - **Editors stay their own unit kinds**, each with its own canvas scope, and appear only in their
@@ -252,7 +257,8 @@ to change before the sessions run, not after.
 - **Timing.** A new page while the 0.3.0 hardening phase is open.
 - **Two homes for one control.** Every plot and form exists on its module page and on the Workbench.
   Decision 5 (same components) is what keeps that from becoming a class of divergence bugs; P4 removes
-  the second home only if the canvas is one per set (Open questions).
+  the second home only if the canvas is one per set (Open questions). Send to Workbench (P4) makes a third on purpose:
+  a copy of the plot's state, which then drifts from its source on the module page.
 - **The agent's units pile up on a preset** (P4). One way out: they sit in a layer the user can clear
   without touching the preset — see Open questions.
 - **Clutter.** A canvas the agent keeps adding to. Units can be hidden; the agent's are marked.
