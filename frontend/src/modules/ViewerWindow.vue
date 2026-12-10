@@ -51,6 +51,7 @@ import { usePlotResize, observeBoxChanges } from '../composables/usePlotResize'
 import { useVwPlayback } from '../composables/useVwPlayback'
 import { useVwChannels } from '../composables/useVwChannels'
 import { useVwBoxTools } from '../composables/useVwBoxTools'
+import { useVwRendererConfig } from '../composables/useVwRendererConfig'
 import { useVwOverlayLook } from '../composables/useVwOverlayLook'
 import { useSingleOpenSection } from '../composables/useSingleOpenSection'
 import { debouncedLatest } from '../utils/debouncedLatest'
@@ -60,7 +61,7 @@ import {
   // Kiln brick renderer (KILN_BRICK_PLAN.md P5) — dev-flagged via `?bricks=1`. Same interface
   // as `createVolumeRenderer`; P5a's build is a proof-of-plumbing that clears the canvas
   // magenta so a screenshot proves the swap works before the shader lands.
-  type VolumeRenderer, type UniformState, type FrameSample, type AdapterReport,
+  type VolumeRenderer, type UniformState, type FrameSample,
 } from '../lib/webgpu/volumeRenderer'
 import { createBrickVolumeRenderer, type BrickSource } from '../lib/webgpu/brickVolumeRenderer'
 import { createTileRenderer, type TileRenderer, type TileDraw } from '../lib/webgpu/tileRenderer'
@@ -73,17 +74,16 @@ import {
 import { publishUiLog } from '../lib/uiLogChannel'
 import { onViewerImageMeta } from '../lib/viewerImageMetaChannel'
 import { fetchCaptureEnvelope } from '../utils/kiwiCaptures'
-import { onViewerCacheClear, publishViewerCacheClear, readViewerCacheClearRev,
+import { onViewerCacheClear, readViewerCacheClearRev,
          viewerCacheClearMatches, mergeCacheClearJobs, cacheClearReload,
          type CacheClearJob } from '../lib/viewerCacheClearChannel'
 import { sampleCanvas, type CanvasSample } from '../utils/canvasSample'
-import { adapterNameText, classifiedByText, collectGpuDiagnostics, groupAdapterDiags, probeWebGpu, type GpuDiagnostics } from '../utils/webgpuProbe'
-import { MAX_ATLASES, atlasCountForBudget } from '../utils/brickAtlas'
+import { adapterNameText, collectGpuDiagnostics, groupAdapterDiags, probeWebGpu } from '../utils/webgpuProbe'
 import { markViewerAttempt, clearViewerAttempt, viewerCrashedLastTime } from '../utils/viewerCrashGuard'
 import {
   metaUrl, slabUrl, slabShapeError, extentUm, fitCamera, carryCamera, rotateQuarter, quarterTurns, orbitDrag, panDrag, orbitZoom, contrastFromSlab,
   slabMax, slabView, slabZ, loadedPlanes, heldPlanes, canMovePlanesInPlace, zControlsForLoaded, visibleExtentUm, lutFromHex, pickVolumeLevel, pickTileLevel,
-  shouldUseBricks, CACHE_BUDGET_BYTES, VRAM_SAFETY, labelDimsMismatch, labelLevelsShort, changedStores, refreshMetaInPlace,
+  labelDimsMismatch, labelLevelsShort, changedStores, refreshMetaInPlace,
   VIEW_HALF_ANGLE, MAX_CHANNELS,
   type ViewerMeta, type OrbitCamera,
 } from '../utils/volumeViewer'
@@ -123,9 +123,8 @@ import { popTypeInfo } from '../plots/popTypeRegistry'
 import { widenLabelSlab, labelBpv, maskStoreQuery, drawnMaskVn, landscapeLabelsVn } from '../utils/viewerLabels'
 import { trackclustMaskLayer, maskLayerShowsAny } from '../utils/maskPopTable'
 import {
-  buildBlob as buildBenchBlob, benchFilename, summarize as summarizeBench,
-  type BenchSample, type BenchMeta, type BenchVram, type BenchWriteSample,
-  type GpuFrameSample,
+  buildBlob as buildBenchBlob, benchFilename,
+  type BenchSample, type BenchMeta, type BenchVram,
 } from '../utils/benchRecorder'
 import { PALETTES, POPULATION_PALETTE } from '../plots/plot'
 import StillOverlay from '../components/StillOverlay.vue'
@@ -168,6 +167,8 @@ import VwTimeControls from '../components/viewerWindow/VwTimeControls.vue'
 import VwOverlayToggles from '../components/viewerWindow/VwOverlayToggles.vue'
 import VwAnnotationsSection from '../components/viewerWindow/VwAnnotationsSection.vue'
 import VwSegmentationSection from '../components/viewerWindow/VwSegmentationSection.vue'
+import VwDebugSection from '../components/viewerWindow/VwDebugSection.vue'
+import VwAdvanced from '../components/viewerWindow/VwAdvanced.vue'
 import VwTracksSection from '../components/viewerWindow/VwTracksSection.vue'
 import VwChannelsSection from '../components/viewerWindow/VwChannelsSection.vue'
 import VwPopulationsSection, { type VwPopLayer } from '../components/viewerWindow/VwPopulationsSection.vue'
@@ -206,46 +207,6 @@ const maskRev = ref(cacheClearRev.value)
 /** Last cache-clear event handled — dedupes events that matched but didn't need a reload. */
 let seenClearRev = ''
 /**
- * `?bricks=1` — swap the flat-3D volume renderer for the brick-atlas one
- * (`docs/todo/KILN_BRICK_PLAN.md`). URL-scoped rather than a setting so the two paths can be
- * compared side-by-side by opening the same image in two windows. Read once on mount; the
- * renderer swap on mid-session flip needs a full destroy/recreate and isn't worth the
- * scaffolding for a dev-only flag.
- */
-/** URL override for the auto-select — ephemeral, wins over the persisted setting. `?bricks=1`
- *  forces brick, `?bricks=0` forces flat, absent defers to `settings.viewerBricksMode` and then
- *  the predicate. Dev-only tool for A/B side-by-side comparisons. */
-const bricksOverride = String(route.query.bricks ?? '')
-/**
- * The FIRST adapter this session saw, held across renderer destroy/recreate cycles. Used by
- * `bricksEnabled`'s budget gate and by `AUTO_CACHE_MB`/`cacheHardCapMB` (hardware limits don't
- * change under us), NOT by template chips (those want the LIVE renderer's adapter — see
- * `activeAdapter`).
- *
- * Why this exists rather than reusing `activeAdapter`: `bricksEnabled` reads a budget that
- * depends on whether the adapter is known. With `activeAdapter` (live) as that signal,
- * destroying the current renderer flipped the budget back to the static floor / 512 MB Auto,
- * flipping the classification, which destroyed the new renderer, which flipped it back — an
- * oscillator that never stabilised on images sitting between the static floor (1.5 GB) and the
- * Auto budget (2 GB), i.e. ldYr8J-plane at 1.75 GB ("when i select bricks
- * from the toggle it works. but when i select auto which goes to bricks it doesn't"). Manual
- * `viewerBricksMode==='brick'` sidestepped it by short-circuiting the budget check.
- *
- * Set once inside `ensureRenderer` on the first successful renderer construction; never cleared.
- * The hardware doesn't change under a running tab.
- */
-const stableAdapterReport = ref<AdapterReport | null>(null)
-/** Raw adapter readout (every `powerPreference`, plus page context) for the Debug panel's GPU block and
- *  the bench JSON — the evidence for WHY `stableAdapterReport.looksDiscrete` came out the way it did. */
-const gpuDiag = ref<GpuDiagnostics | null>(null)
-/** `gpuDiag.adapters` with identical readouts merged — one row when every preference got the same GPU. */
-const adapterRows = computed(() => groupAdapterDiags(gpuDiag.value?.adapters ?? []))
-/** Which signal decided `stableAdapterReport.looksDiscrete` — the Debug panel's "Classified" row. */
-const classifiedByLabel = computed(() => {
-  const a = stableAdapterReport.value
-  return a ? classifiedByText(a.name, a.maxTextureDimension3D, a.subgroupMinSize) : ''
-})
-/**
  * Which renderer kind currently backs `renderer.value` / `tileRenderer.value`. Consulted inside
  * `ensureRenderer` to decide "reuse vs. destroy+recreate" atomically, so a `bricksEnabled` flip
  * that races with an in-flight `reallocate` can't leave both callers looking at a null renderer.
@@ -259,148 +220,6 @@ const classifiedByLabel = computed(() => {
  * so the create branch runs whenever the desired kind isn't already live.
  */
 const currentRendererKind = ref<'brick' | 'flat' | 'tile' | null>(null)
-/** Session OOM-fallback flags — bidirectional AND mode-scoped. When the FLAT (or TILE) renderer
- *  surfaces an OOM under mode `m`, `bricksForcedByOom` holds that `m`; the fallback then only
- *  applies while `mode.value === m`. Scoping matters: 3D flat legitimately OOMs on a big volume
- *  (that is what `shouldUseBricks` exists to catch), but 2D flat on the SAME image fits in the
- *  cache and must not be short-circuited by a stale 3D failure (on 2h06xA:
- *  3D toggle was on, flat OOM'd on the 3D attempt, the auto swap to 2D then found the flag still
- *  forcing bricks and never re-consulted `shouldUseBricks`). Same treatment for `flatForcedByOom`
- *  — a brick-atlas OOM in 3D says nothing about a brick attempt in 2D. Not persisted (recovery,
- *  not preference) and cleared on Reload / Try again. `null` = no failure recorded. */
-const bricksForcedByOom = ref<'plane' | 'volume' | null>(null)
-const flatForcedByOom = ref<'plane' | 'volume' | null>(null)
-/** Reactive on `meta`, `settings.viewerBricksMode`, `mode` (2D/3D) AND `effectiveCacheBytes`
- *  (which folds in `settings.viewerCacheMB`). Auto flips the renderer when the per-view working
- *  set crosses the RUNTIME cache budget — a Dml3RG-shape store bricks in 3D and stays flat in
- *  2D at the default budget, and if you bump the Cache size setting the threshold moves with it.
- *  Consumers that snapshot the value once (e.g. `ensureRenderer`) see the current classification
- *  because `reallocate` guards on `meta.value` being non-null first, and a mode / setting /
- *  budget flip fires the reallocate watcher below. */
-const bricksEnabled = computed<boolean>(() => {
-  if (bricksOverride === '1') return true
-  if (bricksOverride === '0') return false
-  const bmode = settings.viewerBricksMode
-  // Explicit user setting wins over the fallback flag — if the user has manually picked Brick or
-  // Flat, honour it. The fallback only steers the Auto path so a session that OOM'd once does
-  // not silently ignore a manual override (locking the flag above the user
-  // setting made the chip look broken).
-  if (bmode === 'brick') return true
-  if (bmode === 'flat') return false
-  // Auto path: apply the fallback only WITHIN the mode it fired under. `shouldUseBricks` picks
-  // the right renderer per mode from scratch on a mode change (3D → bricks for anything big, 2D
-  // → flat for anything that fits), and a mode-scoped flag lets that decision run fresh.
-  // Nullness gate is load-bearing: `mode` is declared LATER in the setup, so touching `mode.value`
-  // during the initial `watch(bricksEnabled)` dep-collect throws a TDZ ReferenceError. When both
-  // flags are null (the setup-time state), we cannot possibly be forcing anything anyway.
-  const brf = bricksForcedByOom.value
-  const flf = flatForcedByOom.value
-  if (brf !== null && brf === mode.value) return true
-  if (flf !== null && flf === mode.value) return false
-  const m = meta.value
-  if (m === null) return false
-  // Runtime budget when the adapter is up (folds in `settings.viewerCacheMB`); the static floor
-  // otherwise so a pre-adapter first classification isn't skewed by the 512 MB AUTO fallback.
-  // The one flip we accept: Dml3RG-2D creates bricks first (static floor says "no fit"), then
-  // adapter lands, budget grows past 1.6 GB, watcher swaps in the flat renderer.
-  //
-  // ⚠️ Uses `stableAdapterReport` (set once on first renderer creation, never cleared), NOT the
-  // live `activeAdapter`. Otherwise the watcher below oscillated: destroying the brick renderer
-  // to swap in flat also nulled `activeAdapter`, which put the budget back on the static floor,
-  // which flipped the classifier back to brick, which recreated the brick renderer, and so on.
-  // Symptom on ldYr8J-plane (1.75 GB, sitting between floor 1.5 GB and Auto 2 GB): no renderer
-  // ever stabilised, `Frames 0`, "Loading timepoint N" forever.
-  const budget = stableAdapterReport.value !== null ? effectiveCacheBytes.value : CACHE_BUDGET_BYTES
-  // 2D ±n window: the FULL `2n+1`, not the edge-clipped `zDepth` — so scrubbing the Plane slider
-  // to the end of the stack never flips the renderer mid-drag.
-  return shouldUseBricks(m, mode.value, budget, zWindowActive.value ? 2 * zWindowHalf.value + 1 : 1)
-})
-/**
- * Brick LOD tuning knobs — URL params for interactive feel-testing. Applied ONCE at mount to
- * the renderer. Defaults reproduce the shipped behaviour; refresh with a new value to try
- * something else.
- * - `?brickThr=N`     — core intersect ceiling for the over-fetch guard (default 256).
- * - `?brickBias=N`    — added to the SSE-picked level (positive = coarser, negative = finer).
- * - `?brickHold=0|1`  — hold going-finer swaps until current level is stable (default 1).
- */
-const parseNumQuery = (v: unknown, fallback: number): number => {
-  // `Number('')` returns 0 (finite), so an unset URL param would silently override the fallback
-  // with 0. Guard on the raw string being empty before converting.
-  const s = String(v ?? '')
-  if (s === '') return fallback
-  const n = Number(s)
-  return Number.isFinite(n) ? n : fallback
-}
-const brickKnobThr = parseNumQuery(route.query.brickThr, 256)
-// URL param present? Only then does `?brickThr` win over the persisted quality tier — an unset
-// param must NOT collapse to 256 and freeze the tier control, which is why the raw string is
-// checked here rather than trusting `brickKnobThr`'s fallback.
-const brickKnobThrFromUrl = String(route.query.brickThr ?? '') !== ''
-const brickKnobBias = parseNumQuery(route.query.brickBias, 0)
-const brickKnobHold = String(route.query.brickHold ?? '1') !== '0'
-/**
- * `?bench=1` — turn on the debug bench harness. Records first-frame time, per-frame CPU
- * draw cost and bytes fetched via a `PerformanceObserver` on `/api/viewer/slab` responses.
- * User drives the workload (scrubbing, zooming); Save button downloads a JSON blob for
- * off-line comparison of flat vs brick on the five reference images.
- */
-/** Bench harness state — initial value from the URL query, then toggleable from the Debug panel
- *  so a session can be turned into a saveable full-history capture without editing the URL. Not
- *  persisted: bench mode is a per-session diagnostic, not a preference. Reactive so the wiring
- *  and the Save/Reset chrome update as the toggle flips. */
-const benchEnabled = ref(String(route.query.bench ?? '') === '1')
-/** Ring size for perf recording (Debug panel Perf block) when Debug is open. Under `?bench=1`
- *  the arrays grow unbounded so a full session can be saved. Otherwise held at the last ~200
- *  samples — enough for p50/p95 to stabilise, small enough to be cheap. */
-const PERF_RING = 200
-const benchT0 = ref<number>(0)
-const benchFirstFrameMs = ref<number | null>(null)
-const benchFrames = shallowRef<BenchSample[]>([])
-const benchBytes = ref(0)
-/** Per-writeBrick timing samples, brick-only. Populated via `setOnBrickWritten` on the
- *  renderer. Times the atlas-upload path — durationMs is the CPU-side cost of one writeBrick. */
-const benchWrites = shallowRef<BenchWriteSample[]>([])
-/** Per-frame GPU + fine-grained CPU sub-frame samples, brick-only, best-effort. Populated
- *  asynchronously via `setOnFrameTimings` — GPU-side `gpuFrameMs` requires the adapter's
- *  `timestamp-query` feature; CPU-side buckets always populate. Not correlated 1:1 with
- *  `benchFrames`; the blob stores them as a parallel stream. */
-const benchGpuFrames = shallowRef<GpuFrameSample[]>([])
-/** Save-time live tally so the panel shows progress without allocating on every frame. */
-const benchLive = computed(() => {
-  const now = performance.now()
-  const session = benchT0.value > 0 ? now - benchT0.value : 0
-  return summarizeBench(benchFrames.value, session, benchGpuFrames.value)
-})
-/** Reset the bench counters. Called from setImage() so first-frame is measured from an honest
- *  boundary; also from the panel's Reset button when the user wants a clean segment. */
-/** Rendererref that `wireFrameTimings` retargets when Debug opens/closes. Held as a module-scope
- *  reference so the watcher on `openSection` (declared later, once that ref exists) can flip the
- *  wiring without needing the renderer handle passed in. */
-let lastWiredRenderer: VolumeRenderer | null = null
-/** Wire or unwire the renderer's per-frame GPU/CPU sub-frame callback based on whether the
- *  Debug section is currently open (or `?bench=1` is set). Skipping the wire means the renderer
- *  never creates the query-set write into the render pass, so the whole timestamp path is
- *  zero-cost for a normal viewer session. Called from `ensureRenderer` (initial wire) and from
- *  a watch on `openSection` (state change). */
-function wireFrameTimings(r: VolumeRenderer | null) {
-  lastWiredRenderer = r
-  if (r?.setOnFrameTimings === undefined) return
-  const on = benchEnabled.value || openSection.value === 'debug'
-  if (!on) { r.setOnFrameTimings(null); return }
-  r.setOnFrameTimings(sample => {
-    benchGpuFrames.value = benchEnabled.value
-      ? [...benchGpuFrames.value, sample]
-      : [...benchGpuFrames.value.slice(-(PERF_RING - 1)), sample]
-  })
-}
-function benchReset() {
-  benchT0.value = performance.now()
-  benchFirstFrameMs.value = null
-  benchFrames.value = []
-  benchBytes.value = 0
-  benchWrites.value = []
-  benchGpuFrames.value = []
-}
 /** Save the current bench state as a JSON download. Filename encodes mode + image + iso date
  *  so a directory of them doesn't collide across images or renderers. */
 function benchSave() {
@@ -561,6 +380,19 @@ const shownT = ref(-1)
 const resident = ref<number[]>([])
 const loadingT = ref<number[]>([])
 const playing = ref(false)
+const {
+  stableAdapterReport, gpuDiag, adapterRows, classifiedByLabel, bricksForcedByOom, flatForcedByOom, bricksEnabled,
+  brickKnobThr, brickKnobThrFromUrl, brickKnobBias, brickKnobHold, benchEnabled, PERF_RING, benchT0, benchFirstFrameMs,
+  benchFrames, benchBytes, benchWrites, benchGpuFrames, benchLive, wireFrameTimings, rewireFrameTimings, benchReset,
+  effectiveMaxIntersect, tierHasNoEffect, CACHE_MB_OPTIONS, effectiveRendererLabel, effectiveCacheMBLabel, cacheSeverity,
+  cacheMBAsString, cacheMBFromUrl, cacheMBUrl, effectiveCacheBytes, effectiveSchedulerBias,
+} = useVwRendererConfig({
+  query: route.query, meta,
+  mode: () => mode.value,
+  zWindow: () => zWindowActive.value ? 2 * zWindowHalf.value + 1 : 1,
+  playing: () => playing.value,
+  debugOpen: () => openSection.value === 'debug',
+})
 /**
  * Brightest voxel SEEN SO FAR per channel, from the timepoints this client has actually loaded. The
  * slider's ceiling is derived from it (`contrastCeiling`) rather than being the dtype maximum, which
@@ -1096,14 +928,6 @@ const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },
 ]
-// 3D projection toggle — Imaris-style. Ortho is the default (matches the offline movie renderer and
-// reads more head-on for intravital movies, ); Persp adds foreshortening depth cue.
-const PROJECTIONS = [
-  // Flat square = head-on / no depth cue; angled box = converging depth. Tooltips carry the
-  // full name — the glyphs are the recognisable shortcut once you know which is which.
-  { value: 'ortho', label: '', icon: 'pi pi-stop', tip: 'Orthographic — head-on, no foreshortening (matches movie output)' },
-  { value: 'persp', label: '', icon: 'pi pi-box', tip: 'Perspective — closer geometry looks larger' },
-]
 /** The *Colour* column's cluster populations (`valueGroups`) — the legend's rows when it has them. */
 const colourLegendGroups = computed(() => popLayers.value.find(l => l.payload.valueGroups?.length)?.payload.valueGroups ?? null)
 /** Why the mask (as the points, `maskColourFor`) draws the palette or all grey — '' when it draws what was asked. */
@@ -1118,194 +942,6 @@ const maskColourNote = computed(() => {
   return tc?.vn === vn && maskLayerShowsAny(trackclustMaskLayer(tc.payload,
     (path, show) => popEyeOn(popEyes.value, vn, 'trackclust', path, show))) ? ''
     : 'No track clusters on this mask'
-})
-/** 3D renderer selection. Auto uses `shouldUseBricks(meta)`; the two overrides are the safety
- *  valves for images the predicate gets wrong. Copy stays short — "Auto/Brick/Flat" reads faster
- *  than "Auto-select/Force brick/Force flat" in a segmented control. All three chips stay
- *  enabled even after an OOM fallback — the flag is mode-scoped, so a 3D flat OOM does not
- *  block a 2D flat pick, and an explicit user pick beats the fallback in `bricksEnabled`. */
-const BRICKS_MODES = [
-  { value: 'auto', label: 'Auto', tip: 'Pick based on image size vs cache' },
-  { value: 'brick', label: 'Brick', tip: 'Force per-viewport streaming' },
-  { value: 'flat', label: 'Flat', tip: 'Force per-timepoint cache' },
-]
-/** Brick-scheduler quality tier → `maxIntersect` (core-brick ceiling in the over-fetch guard).
- *  Balanced = `MAX_INTERSECT_BRICKS` shipped default. Quick halves it (wider viewports stay
- *  coarser but drop fewer bricks); Detailed doubles it — do NOT read that as a validated safe
- *  maximum, per KILN_BRICK_PLAN.md #705 the values were tuned against two reference images and
- *  the upper end is where f8gzA2's shader-scaling regression (200ms drawP95) lives for any large
- *  single-level volume routed through bricks. */
-const BRICK_TIER_THRESHOLD: Record<'quick' | 'balanced' | 'detailed', number> = {
-  quick: 128,
-  balanced: 256,
-  detailed: 512,
-}
-const BRICK_TIERS = [
-  { value: 'quick', label: 'Quick', tip: 'Fewer bricks per view — faster on wide zooms, coarser' },
-  { value: 'balanced', label: 'Balanced', tip: 'Shipped default' },
-  { value: 'detailed', label: 'Detailed', tip: 'More bricks per view — finer at cost' },
-]
-/** Core-brick ceiling actually shipped to the scheduler. URL `?brickThr=N` wins so a dev
- *  measurement pass isn't overwritten by the tier control; otherwise the tier decides. */
-const effectiveMaxIntersect = computed(() =>
-  brickKnobThrFromUrl ? brickKnobThr : BRICK_TIER_THRESHOLD[settings.viewerBrickTier])
-/** Predicts whether the tier can change ANY level pick on the current image. The over-fetch
- *  guard (`guardIntersectCost` in `brickScheduler.ts`) only coarsens the SSE-picked level when
- *  the core brick count exceeds the tier's `maxIntersect`. If the store's L0 grid — the largest
- *  the scheduler ever intersects — is smaller than Quick's threshold (128), no viewport can
- *  ever trigger the guard, and Quick / Balanced / Detailed all resolve to the same level pick.
- *  Dml3RG at 1060 × 1039 lands at 9 × 9 = 81 bricks per plane → guard is dead code on this image.
- *  Brick XY size pinned at 128 per BRICK_INTEGRATION_PLAN.md Decision 2; brick Z clamps at nZ so
- *  a thin store has one z-brick regardless of the atlas's brickZ preference. */
-const tierHasNoEffect = computed<boolean>(() => {
-  const m = meta.value
-  if (m === null || !bricksEnabled.value) return false
-  const brickXY = 128
-  const zBricks = Math.max(1, Math.ceil(m.nZ / Math.max(1, Math.min(m.nZ, 37))))
-  const maxCore = Math.ceil(m.nX / brickXY) * Math.ceil(m.nY / brickXY) * zBricks
-  return maxCore < BRICK_TIER_THRESHOLD.quick
-})
-/** Cache size options — chips, not a spinner. Bytes are the honest currency (unlike Quality tier,
- *  where the safe range isn't measured), but a spinner offering arbitrary MB values implies
- *  "any value is fine" — same trap. */
-/** Fallback for Auto when no adapter is known yet (renderer not constructed). Conservative;
- *  matches `webgpuProbe`'s pattern of "never claim a value you don't have." */
-const AUTO_CACHE_MB_FALLBACK = 512
-/** Auto derivation: integrated → 512 MB, discrete → 2 GB. Both capped at `VRAM_SAFETY` of the
- *  browser's `maxBufferSize` — the atlas is one big 3D texture and can't exceed the biggest
- *  allocatable buffer. */
-// Uses `stableAdapterReport` — the hardware's limits don't change under us, and using the LIVE
-// adapter here re-entered `bricksEnabled`'s oscillator via `effectiveCacheBytes` (destroying the
-// renderer collapsed Auto back to 512 MB, which flipped the brick classifier back on).
-const AUTO_CACHE_MB = computed(() => {
-  const a = stableAdapterReport.value
-  if (!a) return AUTO_CACHE_MB_FALLBACK
-  const target = a.looksDiscrete ? 2048 : 512
-  const cap = Math.floor((a.maxBufferSize * VRAM_SAFETY) / (1024 * 1024))
-  return Math.min(target, Math.max(128, cap))
-})
-// ChipSelect takes string values; the setting stores a number. Convert at the boundary.
-// Options list is a computed — the numeric chips get `disabled` when they exceed what the
-// browser's `maxBufferSize` will actually allocate (`VRAM_SAFETY` margin, same as `AUTO_CACHE_MB`),
-// so a user on a 256-MB-buffer laptop can't pick 4 GB and hit the renderer's own OOM guard.
-// Renderers self-guard: `volumeRenderer.ts:729` and `brickAtlasTexture.ts:87` both catch
-// `out-of-memory` on the underlying texture allocation. Disabling oversized chips is UX (don't
-// let the user pick a value that WILL trip that guard), not correctness.
-const BASE_CACHE_OPTIONS: Array<{ value: string; label: string; mb: number; tip: string }> = [
-  { value: 'auto', label: 'Auto', mb: 0, tip: 'The shipped default' },
-  { value: '512', label: '512 MB', mb: 512, tip: 'Small — leaves VRAM for other apps' },
-  { value: '1024', label: '1 GB', mb: 1024, tip: '' },
-  { value: '2048', label: '2 GB', mb: 2048, tip: 'Large — more timepoints / bricks resident' },
-  { value: '4096', label: '4 GB', mb: 4096, tip: 'Fills one atlas at Chromium/Dawn\'s ~4 GiB buffer cap' },
-  // S4 (WEBGPU_MULTI_ATLAS_SHADER_VARIANTS_PLAN.md): budgets above ~4 GiB spill into
-  // additional atlas textures — one shader variant compiles per N ∈ 1..MAX_ATLASES so
-  // the picker's choice is bound only by hardware. Chip disabled/enabled state and the
-  // N annotation on the label communicate the trade-off per device.
-  { value: '8192',  label: '8 GB',  mb: 8192,  tip: 'Two atlases — needs a discrete GPU with headroom' },
-  { value: '12288', label: '12 GB', mb: 12288, tip: 'Three atlases — workstation-class VRAM' },
-  { value: '16384', label: '16 GB', mb: 16384, tip: 'Four atlases — MAX_ATLASES ceiling' },
-]
-/** One atlas in whole MiB. Chromium reports `maxBufferSize` as 2³² − 4 B, so a plain floor read it
- *  as 4095 MiB and the 16 GB chip (4 × 4096) came out 4 MiB over the ceiling and disabled. The
- *  picker caps each atlas at `maxBufferSize` anyway, so rounding to the nearest MiB can't
- *  over-allocate. */
-const perAtlasMB = computed(() => {
-  const a = stableAdapterReport.value
-  return a ? Math.max(1, Math.round(a.maxBufferSize / (1024 * 1024))) : 0
-})
-/** Hard cap for the cache chips: `MAX_ATLASES × maxBufferSize`. No VRAM_SAFETY here —
- *  the safety margin only exists for AUTO's conservative default (leave VRAM for other apps);
- *  a user explicitly picking a chip should be able to hit the full multi-atlas ceiling.
- *  Renderers still self-guard against actual OOM at texture allocation. */
-const cacheHardCapMB = computed(() => {
-  const a = stableAdapterReport.value
-  return a ? perAtlasMB.value * MAX_ATLASES : Infinity
-})
-/** How many atlases the picker will allocate for this budget on this hardware — the picker's own
- *  `atlasCountForBudget`, capped at MAX_ATLASES. The real picker in
- *  `frontend/src/utils/brickAtlas.ts` can return fewer if a single brick already exceeds the
- *  per-atlas budget (pathological cases only) — for the chip strip this budget-only estimate
- *  is close enough, and doesn't depend on which image is loaded. */
-function estimateAtlasesForBudget(budgetMB: number): number {
-  if (perAtlasMB.value <= 0 || budgetMB <= 0) return 1
-  return Math.min(MAX_ATLASES, atlasCountForBudget(budgetMB, perAtlasMB.value))
-}
-const CACHE_MB_OPTIONS = computed(() => BASE_CACHE_OPTIONS.map(o => {
-  const overCap = o.mb > 0 && o.mb > cacheHardCapMB.value
-  // Auto chip labels itself with its resolved value (matches the "Auto shows what was picked"
-  // convention); the resolved budget uses AUTO_CACHE_MB, not the user's mb=0 sentinel.
-  const resolvedMB = o.mb > 0 ? o.mb : AUTO_CACHE_MB.value
-  const nAtlases = estimateAtlasesForBudget(resolvedMB)
-  // Only annotate N when it's > 1 — the strip already has 8 chips and "1×" on every
-  // single-atlas option is pure clutter. Multi-atlas chips carry the N because that's the
-  // trade-off the user needs to see before picking.
-  const nSuffix = nAtlases > 1 ? `, ${nAtlases}×` : ''
-  const label = o.value === 'auto'
-    ? `Auto · ${formatCacheMB(resolvedMB)}${nSuffix}`
-    : `${o.label}${nSuffix}`
-  return {
-    value: o.value,
-    label,
-    disabled: overCap,
-    tip: overCap
-      ? `Would need ${atlasCountForBudget(o.mb, Math.max(1, perAtlasMB.value))} atlases — beyond this GPU's ${cacheHardCapMB.value} MB ceiling (max ${MAX_ATLASES} × maxBufferSize)`
-      : o.tip,
-  }
-}))
-/** Short MB → GB formatter for chip labels ("2 GB" not "2048 MB", "512 MB" stays as-is). */
-function formatCacheMB(mb: number): string {
-  return mb >= 1024 ? `${Math.round(mb / 1024)} GB` : `${mb} MB`
-}
-/** Human-readable resolved values for the "Using: X" captions under the Advanced chips. Applies
- *  whether the user picked Auto or forced a value — a caption that only appears under Auto would
- *  jump the layout on every flip. */
-const effectiveRendererLabel = computed(() => bricksEnabled.value ? 'Brick' : 'Flat')
-const effectiveCacheMBLabel = computed(() => {
-  const mb = Math.round(effectiveCacheBytes.value / (1024 * 1024))
-  const n = estimateAtlasesForBudget(mb)
-  return `${mb} MB across ${n} ${n === 1 ? 'atlas' : 'atlases'}`
-})
-/** Colour class for the cache-size caption: green when the pick is comfortably below the GPU's
- *  buffer cap, amber when it's within the top half of the safe range. Chips above `cacheHardCapMB`
- *  are already disabled, so amber flags "you're picking large for this GPU", not "you'll crash". */
-const cacheSeverity = computed(() => {
-  const cap = cacheHardCapMB.value
-  if (!Number.isFinite(cap)) return 'ok'
-  const pickedMB = effectiveCacheBytes.value / (1024 * 1024)
-  return pickedMB > cap * 0.5 ? 'warn' : 'ok'
-})
-const cacheMBAsString = computed(() =>
-  settings.viewerCacheMB > 0 ? String(settings.viewerCacheMB) : 'auto')
-/** URL override for the cache size. `?cacheMB=N` wins over the persisted setting (same shape as
- *  `?brickThr=`). Empty = defer to setting. */
-const cacheMBFromUrl = String(route.query.cacheMB ?? '') !== ''
-const cacheMBUrl = parseNumQuery(route.query.cacheMB, AUTO_CACHE_MB_FALLBACK)
-/** Effective VRAM budget in BYTES for `setImage`. URL wins, then the persisted setting, then Auto. */
-const effectiveCacheBytes = computed(() => {
-  if (cacheMBFromUrl) return Math.max(1, cacheMBUrl) * 1024 * 1024
-  const mb = settings.viewerCacheMB
-  return (mb > 0 ? mb : AUTO_CACHE_MB.value) * 1024 * 1024
-})
-/** Effective scheduler bias — user's URL knob plus two conditional bumps:
- *  - When the user explicitly picks a level from the dropdown, add that pick so SSE cannot go
- *    finer than the pick. `scheduleBricks`'s `floor` alone is a CAP on coarseness (`chosen =
- *    min(biased, floor)`), not a pin — SSE picks 0 based on zoom, `min(0, 2)` returns 0, and the
- *    "L2" dropdown loads L0 anyway.
- *    Adding `pick` to bias pushes SSE's raw pick past `pick`, then the clamp at `[0, nLevels-1]`
- *    lands biased at `min(sse+pick, nLevels-1)` — coarser or equal to `pick`, never finer.
- *  - During playback, force coarsest available. Blocky-but-in-motion beats sharp-but-frozen —
- *    same reason every video player drops quality on playback.
- *  Both are `max`-ed together with `brickKnobBias` so an explicit dropdown pick coexists with
- *  playback (playback wins if it's coarser). No-op on single-level stores (`nLevels-1 = 0`,
- *  `userPick` clamped to 0). */
-const effectiveSchedulerBias = computed(() => {
-  const nLevels = meta.value?.levels?.length ?? 1
-  const maxLevel = Math.max(0, nLevels - 1)
-  let extra = 0
-  if (playing.value) extra = Math.max(extra, maxLevel)
-  const userPick = settings.viewerVolumeLevel
-  if (userPick >= 0) extra = Math.max(extra, Math.min(userPick, maxLevel))
-  return brickKnobBias + extra
 })
 // Live-apply the tier + bias without reallocating the renderer. Ignored on the flat renderer
 // (setter is optional). Nudge the frame pump so the new threshold takes effect on the next draw
@@ -3521,7 +3157,7 @@ const { open: openSection } = useSingleOpenSection('cc.vw.section', 'channels')
 // Re-wire the renderer's frame-timings callback when Debug opens/closes OR when the bench
 // toggle flips, so the query-set resolve path is only paid when someone is looking at the
 // readouts. The bench toggle also gates whether the arrays grow unbounded (save-blob) or roll.
-watch([openSection, benchEnabled], () => wireFrameTimings(lastWiredRenderer))
+watch([openSection, benchEnabled], () => rewireFrameTimings())
 /**
  * Scale bar + elapsed time, through the SAME component the captured stills and the animation timeline
  * use (`StillOverlay` / `elapsedLabel` / `niceScaleBar`) — a fourth implementation of a scale bar
@@ -4212,7 +3848,7 @@ async function ensureRenderer() {
       // Apply the initial LOD knobs. `maxIntersect` = URL override if present, else the
       // persisted quality tier; a subsequent tier change goes through the watcher below without
       // a reallocate. `bias`/`hold` stay URL-only (dev knobs). No-ops on the flat renderer.
-      // See `parseNumQuery` block at the top of the module for the param names.
+      // The param names are in `useVwRendererConfig` (`parseNumQuery`).
       r.setSchedulerKnobs?.({ maxIntersect: effectiveMaxIntersect.value, bias: effectiveSchedulerBias.value })
       r.setHoldFinerEnabled?.(brickKnobHold)
       // Flat-renderer OOM signal — the flat `uploadFrame` catches OOM in its OWN error scope and
@@ -6295,255 +5931,24 @@ onUnmounted(() => {
         <CollapsibleSection v-if="debugShown" label="Debug" tip="Render knobs, live perf and diagnostics"
                             accordion="cc.vw.section" section="debug"
                             fill="content">
-          <!-- ── Controls (throttles first): the knobs that shape everything the readouts below
-               measure. Steps + Keep for volume mode, then three toggles. Eyebrow matches the
-               readouts below so the whole panel reads as one column of labelled sub-blocks. -->
-          <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Render</div>
-          <div class="cc-row cc-row-tight" v-if="mode === 'volume'">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Steps</span>
-            <input
-              type="range" class="vw-grow" :min="64" :max="512" :step="64"
-              v-model.number="settings.viewerSteps" @input="frame.redraw()"
-              v-tooltip.bottom="'Ray steps per pixel — higher is sharper and slower'"
-            >
-            <span class="cc-readout cc-fs-2xs vw-num">{{ settings.viewerSteps }}</span>
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Keep</span>
-            <input
-              type="range" class="vw-grow" :min="0" :max="Math.max(nT, 1)" :step="1"
-              v-model.number="settings.viewerCacheFrames" @change="reallocate()"
-              v-tooltip.bottom="'How many timepoints stay instant — 0 keeps as many as fit'"
-            >
-            <span class="cc-readout cc-fs-2xs vw-num">
-              {{ settings.viewerCacheFrames || 'all' }}
-            </span>
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Compress slabs on the wire — a win remotely, a cost locally'">Compress</span>
-            <CcToggle v-model="settings.viewerCompress" aria-label="Compress slabs on the wire" />
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Composite the canvas as opaque — same pixels, different browser path'">Opaque</span>
-            <CcToggle :model-value="opaqueCanvas" aria-label="Composite the canvas as opaque"
-                      @update:modelValue="v => { opaqueCanvas = v; frame.redraw(); void checkFill() }" />
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Fill the canvas with one colour and draw nothing — is the canvas shown at all?'">Test fill</span>
-            <CcToggle :model-value="testPattern" aria-label="Fill the canvas with a test colour"
-                      @update:modelValue="v => { testPattern = v; frame.redraw(); void checkFill() }" />
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Uncap perf arrays for a full-session Save (default is a 200-frame rolling snapshot)'">Bench</span>
-            <CcToggle v-model="benchEnabled" aria-label="Bench harness — uncap perf arrays" />
-          </div>
-
-          <!-- ── Perf — always-on p50/p95 for CPU draw + GPU render pass (brick only for GPU).
-               Under `?bench=1` the arrays grow unbounded (Save covers the full session); otherwise
-               they roll over a fixed window. -->
-          <div class="cc-eyebrow cc-fs-2xs vw-debug-head">
-            Perf <span class="cc-muted cc-fs-3xs">· {{ bricksEnabled ? 'brick' : 'flat' }}</span>
-            <span v-if="benchEnabled" class="vw-rec-pill cc-fs-3xs"
-                  v-tooltip.top="'Bench on: uncapped arrays, Save covers the whole session'">● REC</span>
-          </div>
-          <div class="vw-bench-grid cc-fs-3xs">
-            <span class="cc-muted">First frame</span>
-            <span>{{ benchFirstFrameMs !== null ? benchFirstFrameMs.toFixed(0) + ' ms' : '—' }}</span>
-            <span class="cc-muted">Frames</span>
-            <span>{{ benchLive.nFrames }}
-              <span v-if="benchEnabled" class="vw-rec cc-fs-3xs">(session)</span>
-              <span v-else class="cc-muted cc-fs-3xs">(rolling {{ PERF_RING }})</span>
-            </span>
-            <span class="cc-muted" v-tooltip.left="'CPU-side draw() submission — GPU still runs after we return'">Draw p50/p95</span>
-            <span>
-              <template v-if="benchLive.drawMedianMs !== null">
-                {{ benchLive.drawMedianMs.toFixed(2) }} / {{ benchLive.drawP95Ms!.toFixed(2) }} ms
-              </template>
-              <template v-else>—</template>
-            </span>
-            <template v-if="bricksEnabled">
-              <span class="cc-muted" v-tooltip.left="'GPU render pass p50/p95 (raycast + overlays)'">GPU p50/p95</span>
-              <span :class="benchLive.gpuSummary?.gpuFrameMs95 != null
-                  ? (benchLive.gpuSummary.gpuFrameMs95 > 33 ? 'vw-gpu-fail'
-                    : benchLive.gpuSummary.gpuFrameMs95 > 16 ? 'vw-gpu-warn' : '')
-                  : ''">{{ benchLive.gpuSummary?.gpuFrameMs50 != null ? benchLive.gpuSummary.gpuFrameMs50.toFixed(2) + ' / ' + benchLive.gpuSummary.gpuFrameMs95!.toFixed(2) + ' ms' : (benchLive.gpuSummary ? 'n/a' : '—') }}</span>
-              <span class="cc-muted" v-tooltip.left="'CPU split p50·p95: scheduler tick / page-table upload / encoder+submit'">CPU tick/pt/es</span>
-              <span>
-                <template v-if="benchLive.gpuSummary">
-                  {{ benchLive.gpuSummary.tickSchedulerCpuMs50.toFixed(2) }}·{{ benchLive.gpuSummary.tickSchedulerCpuMs95.toFixed(2) }}
-                  / {{ benchLive.gpuSummary.writePageTableCpuMs50.toFixed(2) }}·{{ benchLive.gpuSummary.writePageTableCpuMs95.toFixed(2) }}
-                  / {{ benchLive.gpuSummary.encoderSubmitCpuMs50.toFixed(2) }}·{{ benchLive.gpuSummary.encoderSubmitCpuMs95.toFixed(2) }} ms
-                </template>
-                <template v-else>—</template>
-              </span>
-            </template>
-            <span class="cc-muted">Bytes</span>
-            <span>{{ (benchBytes / 1e6).toFixed(1) }} MB</span>
-          </div>
-
-          <!-- ── GPU — what the viewer classified this adapter as, and the raw readout behind it. -->
-          <div class="cc-eyebrow cc-fs-2xs vw-debug-head">GPU</div>
-          <div class="vw-bench-grid cc-fs-3xs">
-            <template v-if="stableAdapterReport">
-              <span class="cc-muted" v-tooltip.left="'Name first; subgroup size, then the 3D texture limit, when the name is blank'">Classified</span>
-              <span>{{ stableAdapterReport.looksDiscrete ? 'discrete' : 'integrated' }} ({{ classifiedByLabel }})</span>
-            </template>
-            <template v-for="row in adapterRows" :key="row.prefs.join()">
-              <span class="cc-muted" v-tooltip.left="row.prefs.join(' · ')">{{ adapterRows.length === 1 ? 'Adapter' : row.prefs.join(' · ') }}</span>
-              <span>{{ row.text }}</span>
-            </template>
-            <template v-if="gpuDiag">
-              <span class="cc-muted">Page</span>
-              <span>{{ gpuDiag.page.origin }} · {{ gpuDiag.page.isSecureContext ? 'secure' : 'insecure' }}{{ gpuDiag.page.hasOpener ? ' · popup' : '' }}</span>
-            </template>
-          </div>
-
-          <!-- ── Play health — shown when the rolling window has samples, whether or not playback
-               is still running. Left visible after stop so the numbers can be read before Save;
-               a fresh play START clears the samples (watch on `playing`). See `utils/playHealth.ts`. -->
-          <template v-if="bricksEnabled && playHealth.count > 0">
-            <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Play{{ playing ? '' : ' (last)' }}</div>
-            <div class="vw-bench-grid cc-fs-3xs">
-              <span class="cc-muted" v-tooltip.left="'missing bricks at displayT — avg · p95 over the 2 s window'">Hole-fill</span>
-              <span>{{ playHealth.avgMissingAtDisplay.toFixed(1) }} avg · {{ playHealth.p95MissingAtDisplay }} p95</span>
-              <span class="cc-muted" v-tooltip.left="'boundT − displayT p95 — frames the scheduler is chasing that the shader has not drawn'">Lag p95</span>
-              <span>{{ playHealth.p95BoundTLag }} frames</span>
-              <span class="cc-muted" v-tooltip.left="'displayT advances per second vs the requested fps'">Fps</span>
-              <span>{{ Number.isFinite(playHealth.achievedFps) ? playHealth.achievedFps.toFixed(1) : '—' }} / {{ settings.viewerFps }}</span>
-              <span class="cc-muted" v-tooltip.left="'effective LOD bias applied by the scheduler for this session'">Knobs</span>
-              <span>bias {{ effectiveSchedulerBias }}</span>
-            </div>
-          </template>
-
-          <!-- ── Cache / bricks — mode-conditional state. -->
-          <template v-if="bricksEnabled">
-            <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Bricks</div>
-            <div class="vw-bench-grid cc-fs-3xs">
-              <span class="cc-muted">Level</span>
-              <span>{{ brickCurrentLevel !== undefined ? 'L' + brickCurrentLevel : '—' }}</span>
-              <span class="cc-muted">Cam</span>
-              <span>d {{ cam.dist.toFixed(0) }} / p {{ cam.panX.toFixed(0) }},{{ cam.panY.toFixed(0) }}</span>
-              <span class="cc-muted" v-tooltip.left="'missing@dis: bricks the shader wants at displayT · missing@bnd: bricks needed at boundT'">Bricks</span>
-              <span>{{ brickResidentsAtLevel }} res / {{ brickInflightAtLevel }} inflight / {{ brickMissing }}@dis / {{ brickMissingAtBoundT }}@bnd</span>
-              <span class="cc-muted" v-tooltip.left="'displayT (drawn) → boundT (scheduler target); divergence = hold-on-cold'">t</span>
-              <span>{{ brickDisplayT }} → {{ brickBoundT }}</span>
-              <span class="cc-muted" v-tooltip.left="'?brickThr=N · ?brickBias=N · ?brickHold=0|1'">Knobs</span>
-              <span>thr {{ effectiveMaxIntersect }}{{ brickKnobThrFromUrl ? '' : ` (${settings.viewerBrickTier})` }} · bias {{ brickKnobBias }} · hold {{ brickKnobHold ? 'on' : 'off' }}</span>
-              <span class="cc-muted"
-                    v-tooltip.left="'N × slots per atlas · VRAM allocated · ?maxAtlases=N pins the picker'">Atlas</span>
-              <span>{{ brickAtlasSummary }}</span>
-            </div>
-          </template>
-          <template v-else>
-            <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Cache</div>
-            <div class="vw-bench-grid cc-fs-3xs">
-              <span class="cc-muted">Timepoints</span>
-              <span>{{ resident.length }} / {{ gpu.capacity }}{{ gpu.capped ? ' (GPU limit)' : '' }}</span>
-              <span class="cc-muted">Per-t</span>
-              <span>{{ (gpu.bytesPerTimepoint / 1e6).toFixed(1) }} MB</span>
-              <span class="cc-muted" v-tooltip.left="'Cache hits / misses / last miss cost'">Hits</span>
-              <span>{{ hits }} / {{ misses }}<template v-if="lastMissMs"> · miss {{ lastMissMs }} ms</template></span>
-              <template v-if="timing">
-                <span class="cc-muted">Last fetch</span>
-                <span>{{ timing.fetchMs }} ms (server {{ timing.serverMs }}) · upload {{ timing.uploadMs }} ms</span>
-              </template>
-            </div>
-          </template>
-
-          <!-- ── Image — dims, level, MB/channel, contrast. -->
-          <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Image</div>
-          <div class="vw-bench-grid cc-fs-3xs">
-            <span class="cc-muted">Dims</span>
-            <span>{{ meta!.nX }} × {{ meta!.nY }} × {{ meta!.nZ }} · {{ meta!.nT }} t · {{ meta!.nC }} ch</span>
-            <span class="cc-muted">Level</span>
-            <span>
-              <template v-if="slabLevel > 0">L{{ slabLevel }} @ {{ renderNX }}×{{ renderNY }}</template>
-              <template v-else>L0</template>
-              · {{ (renderNX * renderNY * gpu.zDepth * meta!.bytesPerVoxel / 1e6).toFixed(1) }} MB/ch
-            </span>
-            <span class="cc-muted">Contrast</span>
-            <span>{{ meta!.contrastSource }}</span>
-          </div>
-
-          <!-- ── Shader — what the WGSL saw on the last frame. -->
-          <div v-if="shader" class="cc-eyebrow cc-fs-2xs vw-debug-head">Shader</div>
-          <div v-if="shader" class="vw-bench-grid cc-fs-3xs">
-            <span class="cc-muted">Box</span>
-            <span>{{ shader.ext[0].toFixed(0) }} × {{ shader.ext[1].toFixed(0) }} × {{ shader.ext[2].toFixed(1) }} µm · {{ shader.nch }} ch</span>
-            <span class="cc-muted">Camera</span>
-            <span>{{ shader.dist.toFixed(0) }} µm · pan {{ shader.pan[0].toFixed(0) }},{{ shader.pan[1].toFixed(0) }} · {{ shader.steps }} step{{ shader.steps === 1 ? '' : 's' }} · {{ shader.ortho ? 'ortho' : 'perspective' }}</span>
-            <span class="cc-muted">Canvas</span>
-            <span>{{ shader.canvas[0] }} × {{ shader.canvas[1] }}</span>
-            <template v-if="probe">
-              <span class="cc-muted">Shader probe</span>
-              <span>{{ (probe.lit * 100).toFixed(1) }}% lit · {{ (probe.max * 100).toFixed(1) }}% max</span>
-            </template>
-            <template v-if="canvasProbe">
-              <span class="cc-muted">Canvas probe</span>
-              <span>{{ (canvasProbe.lit * 100).toFixed(1) }}% lit · {{ (canvasProbe.max * 100).toFixed(1) }}% max</span>
-            </template>
-          </div>
-
-          <!-- ── Cache maps: which tiles / bricks the renderer holds (blue) or is fetching (amber). A
-               renderer diagnostic, so it lives here, off by default, not on the image. -->
-          <template v-if="tileMapGrid || brickMapGrid">
-            <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Cache map</div>
-            <div v-if="tileMapGrid || brickMapGrid" class="cc-row cc-row-tight">
-              <span class="cc-muted cc-fs-2xs cc-lbl-col">Show</span>
-              <button v-if="tileMapGrid" :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': tilesMapShown }]"
-                      @click="tilesMapShown = !tilesMapShown" :aria-pressed="tilesMapShown"
-                      v-tooltip.top="'Tile cache map — blue is loaded, amber is fetching'" aria-label="Show the tile cache map">
-                <i class="pi pi-tiles" />
-              </button>
-              <button v-if="brickMapGrid" :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': bricksMapShown }]"
-                      @click="bricksMapShown = !bricksMapShown" :aria-pressed="bricksMapShown"
-                      v-tooltip.top="'Brick cache map — blue is loaded, amber is fetching'" aria-label="Show the brick cache map">
-                <i class="pi pi-bricks" />
-              </button>
-            </div>
-            <div v-if="tileMapGrid && tilesMapShown" class="vw-tilemap vw-cachemap"
-             
-                 :style="{ gridTemplateColumns: `repeat(${tileMapGrid.nTx}, 1fr)`,
-                           gridTemplateRows: `repeat(${tileMapGrid.nTy}, 1fr)`,
-                           width: overviewSize.w + 'px', height: overviewSize.h + 'px' }">
-              <span v-for="c in tileMapCellsView" :key="c.key"
-                    class="vw-tilemap-cell" :class="'is-' + c.state" />
-            </div>
-            <div v-if="brickMapGrid && bricksMapShown" class="vw-brickmapgrid vw-cachemap"
-             
-                 :style="{ gridTemplateColumns: `repeat(${brickMapSlices.gridCols}, 1fr)`,
-                           width: Math.min(overviewSize.w, overviewSize.h * brickMapSlices.gridCols * brickMapSlices.displayNBx
-                             / (Math.ceil(brickMapSlices.slices.length / brickMapSlices.gridCols) * brickMapSlices.displayNBy)) + 'px' }">
-              <div v-for="s in brickMapSlices.slices" :key="s.z" class="vw-brickmap-col">
-                <div class="vw-tilemap vw-brickmap-slice"
-                     :style="{ gridTemplateColumns: `repeat(${brickMapSlices.displayNBx}, 1fr)`,
-                               gridTemplateRows: `repeat(${brickMapSlices.displayNBy}, 1fr)`,
-                               aspectRatio: `${brickMapSlices.displayNBx} / ${brickMapSlices.displayNBy}` }">
-                  <span v-for="c in s.cells" :key="c.key"
-                        class="vw-tilemap-cell" :class="'is-' + c.state" />
-                </div>
-                <!-- Only meaningful when there are MULTIPLE Z slices to disambiguate — in 2D
-                     plane mode `nBz === 1` so a single "z0" label just added a row of vertical
-                     space under the grid with nothing to compare it against. -->
-                <span v-if="brickMapSlices.slices.length > 1"
-                      class="cc-muted cc-fs-3xs vw-brickmap-zlabel">z{{ s.z }}</span>
-              </div>
-            </div>
-          </template>
-
-          <!-- ── Save / Reset — always visible. Save downloads the current perf arrays plus the
-               shader/bricks/image/knobs snapshot; when Bench is off that's the 200-frame rolling
-               window, when Bench is on it's the full session. Reset clears the arrays either way. -->
-          <div class="cc-row cc-row-tight vw-bench-btns">
-            <button class="cc-btn cc-btn-bare cc-btn-micro" @click="benchReset"
-                    v-tooltip.top="benchEnabled ? 'Restart the session capture' : 'Clear the rolling window'">Reset</button>
-            <button class="cc-btn cc-btn-primary cc-btn-micro" @click="benchSave"
-                    v-tooltip.top="benchEnabled ? 'Download the full session as JSON' : 'Download the rolling snapshot as JSON'">Save</button>
-          </div>
+          <VwDebugSection
+            v-model:bench-enabled="benchEnabled" v-model:tiles-map-shown="tilesMapShown" v-model:bricks-map-shown="bricksMapShown"
+            :mode="mode" :n-t="nT" :bricks-enabled="bricksEnabled" :opaque-canvas="opaqueCanvas" :test-pattern="testPattern"
+            :bench-live="benchLive" :perf-ring="PERF_RING" :bench-first-frame-ms="benchFirstFrameMs" :bench-bytes="benchBytes"
+            :stable-adapter-report="stableAdapterReport" :classified-by-label="classifiedByLabel" :adapter-rows="adapterRows" :gpu-diag="gpuDiag"
+            :play-health="playHealth" :playing="playing" :effective-scheduler-bias="effectiveSchedulerBias"
+            :brick-current-level="brickCurrentLevel" :cam="cam" :brick-residents-at-level="brickResidentsAtLevel"
+            :brick-inflight-at-level="brickInflightAtLevel" :brick-missing="brickMissing" :brick-missing-at-bound-t="brickMissingAtBoundT"
+            :brick-display-t="brickDisplayT" :brick-bound-t="brickBoundT" :effective-max-intersect="effectiveMaxIntersect"
+            :brick-knob-thr-from-url="brickKnobThrFromUrl" :brick-knob-bias="brickKnobBias" :brick-knob-hold="brickKnobHold"
+            :brick-atlas-summary="brickAtlasSummary" :resident="resident" :gpu="gpu" :hits="hits" :misses="misses"
+            :last-miss-ms="lastMissMs" :timing="timing" :meta="meta" :slab-level="slabLevel" :render-n-x="renderNX" :render-n-y="renderNY"
+            :shader="shader" :probe="probe" :canvas-probe="canvasProbe" :tile-map-grid="tileMapGrid" :tile-map-cells-view="tileMapCellsView"
+            :brick-map-grid="brickMapGrid" :brick-map-slices="brickMapSlices" :overview-size="overviewSize"
+            @redraw="frame.redraw()" @reallocate="reallocate()"
+            @opaque="v => { opaqueCanvas = v; frame.redraw(); void checkFill() }"
+            @test-fill="v => { testPattern = v; frame.redraw(); void checkFill() }"
+            @bench-reset="benchReset" @bench-save="benchSave" />
         </CollapsibleSection>
         </template>
       <!-- the panel's foot: the shortcuts reference (also in Help ▾ in the header) -->
@@ -6581,106 +5986,14 @@ onUnmounted(() => {
           </tbody>
         </table>
       </TeleportPopover>
-      <!-- Advanced viewer popover — Renderer + brick Quality tier. Trigger is the sidebar's
-           gear (`advancedTrigger` above). Renderer flip persists in `settings.viewerBricksMode`
-           and forces a full reallocate via the existing watcher (short canvas flash). Quality
-           tier writes `settings.viewerBrickTier` and rides through `effectiveMaxIntersect` +
-           watcher — no reallocate, applies within a few scheduler ticks. Tier hidden when the
-           effective renderer is Flat (`?brickThr=` overriding is still visible in the label).
-           URL `?bricks=` / `?brickThr=` win over both controls; the tier chip shows disabled
-           with the URL value in its tooltip in that case, so the user isn't quietly ignored. -->
-      <TeleportPopover v-model="advancedOpen" :anchor="advancedTrigger" placement="bottom-end">
-        <div class="cc-eyebrow cc-fs-2xs">Advanced viewer</div>
-        <div class="vw-adv-body">
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col" v-tooltip.right="'Save contrast, colours, T and Z as you change them'">Remember</span>
-            <CcToggle v-model="settings.viewerAutoSaveLayerProps" aria-label="Save contrast, colours, T and Z as you change them" />
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Pixels</span>
-            <button class="cc-btn cc-btn-ghost cc-btn-dense cc-fs-2xs" :disabled="!imageUid"
-                    v-tooltip.right="'Use if the image looks stale after a task re-ran'"
-                    @click="imageUid && publishViewerCacheClear({ imageUid, force: true })">
-              <i class="pi pi-sync" /> Re-read from disk
-            </button>
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Auto picks based on image size vs cache'">Renderer</span>
-            <ChipSelect
-              :options="BRICKS_MODES" :model-value="settings.viewerBricksMode"
-              variant="segmented" aria-label="Renderer"
-              @update:model-value="v => (settings.viewerBricksMode = v as 'auto' | 'brick' | 'flat')"
-            />
-          </div>
-          <div class="cc-fs-3xs vw-adv-using cc-sev-ok">{{ effectiveRendererLabel }}</div>
-          <!-- Cache size — one budget for both renderers. Flat uses it as its timepoint-cache
-               ceiling; brick uses it as its atlas ceiling. Auto = 1500 MB, the pre-setting default.
-               `?cacheMB=N` in the URL disables the chip and shows the override in its tooltip.
-               Placed BEFORE Quality so the popover height doesn't reflow when Flat hides Quality. -->
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="cacheMBFromUrl
-                    ? `?cacheMB=${cacheMBUrl} overrides the setting`
-                    : 'VRAM the viewer may hold — bigger = smoother scrub'">Cache</span>
-            <!-- S4: 8 cache chips (Auto + 7 sizes) wrap into a 3-cell grid so the popover
-                 stays narrow — 3 rows × 3 columns (last row has 2). Same segmented visual. -->
-            <ChipSelect
-              :options="CACHE_MB_OPTIONS" :model-value="cacheMBAsString"
-              variant="grid" :columns="3" aria-label="Viewer cache size"
-              :disabled="cacheMBFromUrl"
-              @update:model-value="v => (settings.viewerCacheMB = v === 'auto' ? -1 : Number(v))"
-            />
-          </div>
-          <div class="cc-fs-3xs vw-adv-using" :class="`cc-sev-${cacheSeverity}`">{{ effectiveCacheMBLabel }}</div>
-          <div class="cc-row cc-row-tight" v-if="bricksEnabled">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="brickKnobThrFromUrl
-                    ? `?brickThr=${brickKnobThr} overrides the tier`
-                    : 'Caps bricks per view — limits detail at wide zoom'">Quality</span>
-            <ChipSelect
-              :options="BRICK_TIERS" :model-value="settings.viewerBrickTier"
-              variant="segmented" aria-label="Brick quality tier"
-              :disabled="brickKnobThrFromUrl"
-              @update:model-value="v => (settings.viewerBrickTier = v as 'quick' | 'balanced' | 'detailed')"
-            />
-          </div>
-          <div v-if="bricksEnabled && tierHasNoEffect" class="cc-muted-warn cc-fs-2xs vw-adv-note">
-            No effect on this image
-          </div>
-          <!-- 3D projection: Ortho (default) matches the offline movie renderer's parallel-ray MIP
-               and reads head-on; Persp adds foreshortening. Hidden in 2D because the plane view is
-               always orthographic (perspective would foreshorten a flat plane). Imaris analogue. -->
-          <div v-if="mode === 'volume'" class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Projection</span>
-            <ChipSelect
-              :options="PROJECTIONS" :model-value="settings.viewerVolumeProjection"
-              variant="segmented" aria-label="3D projection"
-              @update:model-value="v => (settings.viewerVolumeProjection = v as 'ortho' | 'persp')"
-            />
-          </div>
-          <!-- The corner overlay (overview in 2D, XYZ axes in 3D) and the Debug section are set-once
-               switches, so they live here and the panel's top row stays one line (GUI_LAYOUT_PLAN V3). -->
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Corner</span>
-            <button v-if="mode === 'plane'" :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': overviewShown }]"
-                    @click="overviewShown = !overviewShown" :aria-pressed="overviewShown"
-                    v-tooltip.top="'Overview in the corner — click it to jump'" aria-label="Show the overview minimap">
-              <i class="pi pi-overview" />
-            </button>
-            <button v-if="mode === 'volume'" :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': gizmoShown }]"
-                    @click="gizmoShown = !gizmoShown" :aria-pressed="gizmoShown"
-                    v-tooltip.top="'XYZ axes in the corner'" aria-label="Show the orientation gizmo">
-              <i class="pi pi-axes" />
-            </button>
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Render knobs, live perf and diagnostics, as a section in the panel'">Debug</span>
-            <CcToggle v-model="debugShown" aria-label="Show the Debug section" />
-          </div>
-        </div>
-      </TeleportPopover>
+      <VwAdvanced
+        v-model:open="advancedOpen" v-model:overview-shown="overviewShown" v-model:gizmo-shown="gizmoShown"
+        v-model:debug-shown="debugShown" :anchor="advancedTrigger" :image-uid="imageUid" :mode="mode"
+        :bricks-enabled="bricksEnabled" :tier-has-no-effect="tierHasNoEffect"
+        :effective-renderer-label="effectiveRendererLabel" :effective-cache-m-b-label="effectiveCacheMBLabel"
+        :cache-severity="cacheSeverity" :cache-m-b-from-url="cacheMBFromUrl" :cache-m-b-url="cacheMBUrl"
+        :cache-m-b-as-string="cacheMBAsString" :cache-mb-options="CACHE_MB_OPTIONS"
+        :brick-knob-thr-from-url="brickKnobThrFromUrl" :brick-knob-thr="brickKnobThr" />
   </div>
   <!-- The console row (GUI_LAYOUT_PLAN V2): what the viewer is doing — loading, level, renderer, GPU —
        off the image. Errors that break the view stay on the image. -->
@@ -6712,11 +6025,6 @@ onUnmounted(() => {
    reads as a slider title, not another row of controls. */
 /* Resolved-value caption under a control in the Advanced popover: sits just under the chip, one
    line, "Using: X" — : an Auto option must show what was picked. */
-.vw-adv-using { margin: -0.15rem 0 0.15rem calc(var(--cc-lbl-col) + 0.4rem); }
-.vw-adv-using.cc-sev-ok { color: var(--cc-sev-ok); }
-.vw-adv-using.cc-sev-warn { color: var(--cc-sev-warn); }
-.vw-adv-body { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 4px; min-width: 16rem; }
-.vw-adv-note { padding: 0.2rem 0 0.1rem; margin-left: calc(var(--cc-lbl-col) + 0.4rem); }
 .vw-keys { border-collapse: collapse; margin-top: 4px; }
 .vw-keys th, .vw-keys td { padding: 3px 8px 3px 0; text-align: left; vertical-align: middle; white-space: nowrap; }
 .vw-keys th { font-weight: normal; }
@@ -6940,62 +6248,5 @@ onUnmounted(() => {
 /* The numbers beside a slider change width as they count up (9 → 10 → 100), and the slider is `flex: 1`
    next to them — so without a fixed box the track resized on every frame of playback. That is the other
    half of what read as the panel jiggling. */
-.vw-num { flex: none; min-width: 4.5rem; text-align: right; }
-/* Tile residency mini map — spatial analog of the timecourse strip. Same visual language: cells on
-   `--cc-surface-2`, filled `--cc-accent` when resident. Loading is amber (`--cc-sev-warn`) rather
-   than the strip's `--cc-accent-tint`, per "just blue dots and amber for loading"
-   (2026-08-26) — a loading tile in flight has a different meaning from a queued next timepoint. */
-.vw-tilemaprow { display: flex; align-items: flex-start; gap: 0.3rem; }
-.vw-tilemap {
-  display: grid; gap: 1px; flex: 1; min-width: 0;
-  background: var(--cc-surface-2);
-  padding: 1px; border-radius: var(--cc-radius-xs);
-}
-.vw-tilemap-cell { background: var(--cc-surface-2); border-radius: var(--cc-radius-xs); }
-.vw-tilemap-cell.is-resident { background: var(--cc-accent); }
-.vw-tilemap-cell.is-loading { background: var(--cc-sev-warn); }
-/* Bench-chip GPU-cost budget hints — color only, no font-size change (the chip uses `cc-fs-3xs`,
-   and `cc-muted-warn`/`cc-muted-error` also bump size). Thresholds: p95 > 16 ms = 60 Hz budget
-   slipped; p95 > 33 ms = 30 Hz too. Standard fps split. */
-.vw-gpu-warn { color: var(--cc-sev-warn); }
-.vw-gpu-fail { color: var(--cc-sev-fail); }
-/* Brick residency map: `gridCols` per row so multi-Z stacks look square-ish rather than a long
-   horizontal strip. Each cell wraps one Z slice with a small z label below. Same cell language as
-   the tile map (blue = resident, amber = fetching). */
-.vw-brickmapgrid { display: grid; gap: 0.25rem; }
-.vw-brickmap-col { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
-.vw-brickmap-slice { min-width: 0; width: 100%; }
-.vw-brickmap-zlabel { line-height: 1; }
-/* Cache map in the Debug section: the tile map takes the overview's size (same image extent); the
-   brick grid fits that box by its own aspect. `flex: none` so `.vw-tilemap`'s `flex: 1` cannot stretch it. */
-.vw-cachemap {
-  flex: none;
-  background: var(--cc-hud-bg); border: 1px solid var(--cc-border);
-  border-radius: var(--cc-radius-xs); padding: 2px;
-}
 .vw-icon-spacer { display: inline-block; flex: none; }
-/* Debug panel readout — two-column grid so labels and values line up without a table. Flush
-   with the controls above (no horizontal inset), consistent vertical rhythm. `align-items:
-   center` keeps the value baselines centered against the taller label text — grid's default
-   `start` alignment left values crowded to the top of each row. */
-.vw-bench-grid {
-  display: grid; grid-template-columns: auto 1fr;
-  align-items: center;
-  column-gap: 0.5rem; row-gap: 0.15rem;
-  padding: 0.1rem 0 0.2rem;
-}
-/* Every eyebrow inside the Debug section gets the same top rhythm. Scoped via `.vw-debug-head`
-   so it doesn't reach the other sidebar sections. The first eyebrow inside CollapsibleSection
-   drops its top gap so the section header isn't followed by dead space. */
-.vw-debug-head { margin-top: 0.55rem; }
-.vw-debug-head:first-child { margin-top: 0.2rem; }
-.vw-bench-btns { justify-content: flex-end; gap: 0.3rem; margin-top: 0.55rem; }
-/* Bench-recording state visibility. `.vw-rec-pill` sits inline in the Perf eyebrow — a small
-   amber dot + "REC" that's hard to miss without stealing space. `.vw-rec` tints the "(session)"
-   suffix on the Frames row so the mode is legible from the number itself. */
-.vw-rec-pill {
-  color: var(--cc-sev-warn); font-weight: 700; letter-spacing: 0.04em;
-  margin-left: 0.4rem;
-}
-.vw-rec { color: var(--cc-sev-warn); }
 </style>
