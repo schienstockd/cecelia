@@ -128,13 +128,31 @@ export function uniqueChainName(base: string, existing: readonly string[]): stri
   return `${base} ${i}`
 }
 
+/** The server's chain-name guard (`_valid_chain_name`, api/src/routes.jl): the name becomes a filename. */
+export function validChainName(name: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$/.test(name) && !name.includes('..')
+}
+
+/**
+ * The name a chain route STORES for `name` — a port of `_repair_chain_name` / `_chain_name_suggestion`
+ * (api/src/routes.jl): a valid name is kept; otherwise what the guard refuses (`+`, `(…)`, `/`…) becomes
+ * spaces ("a + b" → "a b"). `''` when nothing is left to keep (the server answers 400 then).
+ */
+export function repairChainName(name: string): string {
+  if (validChainName(name)) return name
+  let s = name.replace(/[^A-Za-z0-9._ -]/gu, ' ').replace(/\.{2,}/g, '.')
+  s = s.replace(/\s+/g, ' ').replace(/^[ ._-]+|[ ._-]+$/g, '')
+  s = s.slice(0, 64).trim()
+  return validChainName(s) ? s : ''
+}
+
 /**
  * Is `name` already a chain in `existing`? `current` is the chain being renamed — keeping its own name
  * is no clash. The server refuses a clash too (`/api/chains/create` and `/api/chains/rename` answer
- * 409); this says so before the click.
+ * 409) — on the REPAIRED name, so this compares that: "a + b" clashes with an existing "a b".
  */
 export function chainNameTaken(name: string, existing: readonly string[], current = ''): boolean {
-  const n = name.trim()
+  const n = repairChainName(name.trim())
   return !!n && n !== current && existing.includes(n)
 }
 
