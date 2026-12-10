@@ -312,6 +312,22 @@ end
     @test collect(args_fb.crop.x) == collect(40:60)
 end
 
+@testset "API: crop_from_view_state — a view turned on its side swaps the crop's sides" begin
+    # `camera.angles[3]` = the viewer's clockwise quarter turn. Turned 90°, the 60 px canvas HEIGHT
+    # runs along the image's x: half-widths 15 in x and 10 in y (zoom 2), the unturned crop's swapped.
+    cam(a) = Dict("center" => [0.0, 50.0, 50.0], "zoom" => 2.0, "angles" => [0.0, 0.0, a])
+    vs(a) = Dict{String,Any}("dims" => Dict("ndisplay" => 2), "camera" => cam(a),
+                             "canvas" => Dict("width" => 40, "height" => 60))
+    flat = crop_from_view_state(vs(0.0), 100, 100)
+    side = crop_from_view_state(vs(90.0), 100, 100)
+    @test collect(flat.x) == collect(40:60) && collect(flat.y) == collect(35:65)
+    @test collect(side.x) == collect(35:65) && collect(side.y) == collect(40:60)
+    @test collect(crop_from_view_state(vs(180.0), 100, 100).x) == collect(flat.x)
+    @test view_quarters(vs(270.0)) == 3 && view_quarters(vs(-90.0)) == 3
+    @test view_quarters(Dict{String,Any}()) == 0
+    @test view_quarters(450.0) == 1 && view_quarters(-180) == 2   # a bare roll in degrees (the 3D fit)
+end
+
 @testset "API: crop_from_view_state — one-shot record uses the viewer's rectangle" begin
     # The one-shot record needs the SAME visible rectangle the viewer is looking at, or it renders
     # a full-image movie at native aspect regardless of the user's zoom + pan (bug 2026-08-29). Pin

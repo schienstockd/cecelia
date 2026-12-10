@@ -83,7 +83,7 @@ import { adapterNameText, classifiedByText, collectGpuDiagnostics, groupAdapterD
 import { MAX_ATLASES, atlasCountForBudget } from '../utils/brickAtlas'
 import { markViewerAttempt, clearViewerAttempt, viewerCrashedLastTime } from '../utils/viewerCrashGuard'
 import {
-  metaUrl, slabUrl, slabShapeError, extentUm, fitCamera, carryCamera, orbitDrag, panDrag, orbitZoom, contrastFromSlab,
+  metaUrl, slabUrl, slabShapeError, extentUm, fitCamera, carryCamera, rotateQuarter, quarterTurns, orbitDrag, panDrag, orbitZoom, contrastFromSlab,
   slabMax, slabView, contrastCeiling, stridedSamples, slabZ, loadedPlanes, heldPlanes, canMovePlanesInPlace, zControlsForLoaded, visibleExtentUm, lutFromHex, pickVolumeLevel, pickTileLevel,
   shouldUseBricks, CACHE_BUDGET_BYTES, VRAM_SAFETY, labelDimsMismatch, labelLevelsShort, changedStores, refreshMetaInPlace,
   VIEW_HALF_ANGLE, MAX_CHANNELS,
@@ -140,7 +140,7 @@ import StillOverlay from '../components/StillOverlay.vue'
 import GridOverlay from '../components/GridOverlay.vue'
 import LandscapeOverlay from '../components/LandscapeOverlay.vue'
 import TileMarkOverlay from '../components/TileMarkOverlay.vue'
-import { computeLandscape, readCanvasImageData, augmentLandscape, landscapeViewL0,
+import { computeLandscape, readCanvasImageData, augmentLandscape, landscapeViewL0, imageTileGrid, screenTileIds,
          type LandscapeResult, type AugmentTile } from '../utils/landscape'
 import { plotHostToImageURL, loadImg, downloadDataUrl, fitPngLongSide } from '../plots/export'
 import { screenshotFilename, isScreenshotChrome } from '../utils/viewerScreenshot'
@@ -3699,7 +3699,7 @@ function drawTiles() {
   if (!tr || !m) return
   const resized = tr.resize()
   seen.value = visibleExtentUm(cam.value.dist, canvasAspect())
-  tr.setCamera(cam.value.panX, cam.value.panY, cam.value.dist)
+  tr.setCamera(cam.value.panX, cam.value.panY, cam.value.dist, cam.value.roll ?? 0)
   // The mask on screen and its style — the same settings the volume path's frame closure applies.
   tr.setLabelSource(tileMaskSource.value)
   tr.setLabelStyle(tileMaskSource.value ? spec.labelOpacity : 0, spec.labelContour)
@@ -4945,7 +4945,10 @@ function overviewNavigate(e: PointerEvent) {
   const ey = m.nY * vy
   // Center the camera on the clicked image point. Reverses the panY sign convention (see
   // computeViewportL0): positive panY looks at SMALLER image_y.
-  cam.value = { ...cam.value, panX: fx * ex - ex / 2, panY: -(fy * ey - ey / 2) }
+  // The pan for an unturned view, then turned with the screen (`rotateQuarter`) so a turned view
+  // centres on the same point.
+  cam.value = rotateQuarter({ ...cam.value, roll: 0, panX: fx * ex - ex / 2, panY: -(fy * ey - ey / 2) },
+                            Math.round(quarterTurns(cam.value)))
   frame.redraw()
   if (useTiles.value) scheduleTilePump()
 }
@@ -4996,10 +4999,31 @@ const reload = () => location.reload()
  *  black margins around the volume. 2D is always ortho. */
 const fitNow = (m: ViewerMeta) =>
   fitCamera(extentUm(m, zDepth.value), canvasAspect(),
-            mode.value === 'volume' && settings.viewerVolumeProjection === 'persp')
+            mode.value === 'volume' && settings.viewerVolumeProjection === 'persp', cam.value.roll ?? 0)
+/** Reset keeps the turn: the picture's orientation is a choice, like the channels — the turn
+ *  buttons undo it. */
 function resetView() {
   cam.value = { ...fitNow(meta.value!) }
   frame.redraw()
+}
+/** Turn the picture a quarter clockwise (+1) or anticlockwise (−1), about the screen centre, then
+ *  refit so a turned-sideways image fills the canvas. */
+/** The turn on screen, clockwise degrees (0 = straight) — the Straighten button's label. */
+const turnDeg = computed(() => Math.round(quarterTurns(cam.value)) % 4 * 90)
+/** Back to straight, keeping the zoom and the point at screen centre (`rotateView`). */
+function straightenView() { rotateView(-Math.round(quarterTurns(cam.value)) % 4) }
+function rotateView(quarters: number) {
+  const m = meta.value
+  if (!m) return
+  const turned = rotateQuarter(cam.value, quarters)
+  const fit = fitCamera(extentUm(m, zDepth.value), canvasAspect(),
+                        mode.value === 'volume' && settings.viewerVolumeProjection === 'persp', turned.roll)
+  // Keep the zoom relative to the fit: at fit before → at fit after; zoomed in → as zoomed in.
+  const rel = cam.value.dist / Math.max(fitDist.value, 1e-9)
+  fitDist.value = fit.dist
+  cam.value = { ...turned, dist: fit.dist * rel }
+  frame.redraw()
+  if (useTiles.value) scheduleTilePump()
 }
 
 /**
@@ -5692,7 +5716,7 @@ const publishRegionSink = debouncedLatest<void>(async (_v, isCurrent) => {
   viewerStore.setVisibleRegion(region)
 }, { wait: 100 })
 
-watch([() => cam.value.panX, () => cam.value.panY, () => cam.value.dist,
+watch([() => cam.value.panX, () => cam.value.panY, () => cam.value.dist, () => cam.value.roll,
        zPlane, t, mode, meta, zWindowActive, previewRegionBox],
       () => publishRegionSink.schedule(undefined))
 
@@ -5726,7 +5750,7 @@ const publishViewStateSink = debouncedLatest<void>(async (_v, isCurrent) => {
 // mutations in place fire meta reactively; the deep watch on channels catches the lo/hi updates
 // that don't replace the array reference.
 watch([() => cam.value.panX, () => cam.value.panY, () => cam.value.dist,
-       () => cam.value.yaw, () => cam.value.pitch,
+       () => cam.value.yaw, () => cam.value.pitch, () => cam.value.roll,
        zPlane, zLoaded, t, mode, meta, () => settings.viewerVolumeProjection],
       () => publishViewStateSink.schedule(undefined))
 watch(() => meta.value?.channels?.map(ch => `${ch.name}|${ch.visible}|${ch.lens}|${ch.lo}|${ch.hi}`).join(','),
@@ -6468,7 +6492,7 @@ watch([shownT, zPlane], () => { if (spec.landscape) recomputeLandscape() })
 // Without this the tile fills sit over the OLD viewport region while the underlying image scrolls
 // past — the "funky" symptom the maintainer flagged 2026-09-20. Debounced by the shared sink so a scroll
 // gesture emits one recompute at the release cadence rather than per-wheel-tick.
-watch(() => [cam.value.panX, cam.value.panY, cam.value.dist, cam.value.yaw, cam.value.pitch],
+watch(() => [cam.value.panX, cam.value.panY, cam.value.dist, cam.value.yaw, cam.value.pitch, cam.value.roll],
       () => { if (spec.landscape) recomputeLandscape() })
 function onReannotate(payload: {
   captureId: string; frameDataUrl: string; overlay: OverlayMark[]; notes: string
@@ -6566,7 +6590,8 @@ async function snapshotLandscape(): Promise<LandscapeResult | null> {
           projectUid, imageUid, valueName: valueName.value,
           t: shownT.value, z: zPlane.value,
           renderMode: rm, zLo, zHi, view: landscapeView,
-          cols: baseLandscape.grid.cols, rows: baseLandscape.grid.rows,
+          // turned: the backend tiles the IMAGE rect, so on its side its grid is the screen's swapped
+          ...imageTileGrid(baseLandscape.grid.rows, baseLandscape.grid.cols, quarterTurns(cam.value)),
           channels: visibleChannels,
           ...(labelsVn ? { labelsValueName: labelsVn } : {}),
           ...(popLayersSnap.length ? { popLayers: popLayersSnap } : {}),
@@ -6575,7 +6600,11 @@ async function snapshotLandscape(): Promise<LandscapeResult | null> {
         if (cRes.ok && cRes.data) {
           const cJson = cRes.data
           if (Array.isArray(cJson.tiles)) {
-            landscapeSnapshot = augmentLandscape(baseLandscape, cJson.tiles,
+            // image-grid tile ids → the screen tiles showing them (identity unturned)
+            const toScreen = screenTileIds(baseLandscape.grid.rows, baseLandscape.grid.cols,
+                                           Math.round(quarterTurns(cam.value)))
+            const tiles = cJson.tiles.map(a => ({ ...a, tileId: toScreen.get(a.tileId) ?? a.tileId }))
+            landscapeSnapshot = augmentLandscape(baseLandscape, tiles,
                                                  cJson.sourceRun, cJson.viewport)
           }
         }
@@ -7166,7 +7195,7 @@ onUnmounted(() => {
              projection lives in `utils/axesGizmo.ts` and is derived from the same basis as the
              mip shader, so it cannot drift off the volume behind it. -->
         <AxesGizmo v-if="gizmoShown && mode === 'volume'"
-                   :yaw="cam.yaw" :pitch="cam.pitch" :zoom="volumeZoom" />
+                   :yaw="cam.yaw" :pitch="cam.pitch" :roll="cam.roll ?? 0" :zoom="volumeZoom" />
       </div>
       <!-- Right column: How it looks, level with On the image (`overlayTop`); it grows to its content
            and scrolls only when the column runs out. -->
@@ -7186,9 +7215,23 @@ onUnmounted(() => {
             @update:model-value="v => onModeChange(v as 'plane' | 'volume')"
           />
           <div class="cc-row-group vw-top-end">
+          <!-- Leftmost: the group is right-aligned, so showing it must not shift the turn buttons. -->
+          <button v-if="turnDeg" class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-on cc-btn-on-tint vw-turn-deg"
+                  @click="straightenView"
+                  v-tooltip.top="'Straighten'" :aria-label="`Turned ${turnDeg}° — straighten`">
+            {{ turnDeg }}
+          </button>
           <button class="cc-btn cc-btn-ghost cc-btn-icon" @click="resetView"
                   v-tooltip.top="'Reset view — fit the image and face it square'" aria-label="Reset view">
             <i class="pi pi-reset-view" />
+          </button>
+          <button class="cc-btn cc-btn-ghost cc-btn-icon" @click="rotateView(-1)"
+                  v-tooltip.top="'Turn 90° anticlockwise'" aria-label="Turn 90° anticlockwise">
+            <i class="pi pi-rotate-view-ccw" />
+          </button>
+          <button class="cc-btn cc-btn-ghost cc-btn-icon" @click="rotateView(1)"
+                  v-tooltip.top="'Turn 90° clockwise'" aria-label="Turn 90° clockwise">
+            <i class="pi pi-rotate-view-cw" />
           </button>
           <button ref="advancedTrigger" class="cc-btn cc-btn-ghost cc-btn-icon"
                   :class="{ 'cc-btn-on cc-btn-on-tint': advancedOpen }"
@@ -7856,6 +7899,8 @@ onUnmounted(() => {
 .vw-bar-level { width: 5.4rem; }
 .vw-top { display: flex; flex-direction: column; gap: 0.35rem; }
 .vw-top-end { margin-left: auto; }
+/* The turn's angle, in an icon button's square so the top row does not wrap (degrees in the tooltip). */
+.vw-turn-deg { font-size: var(--cc-fs-2xs); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .vw-edit-banner {
   flex-shrink: 0; gap: 0.5rem; padding: 0.35rem 0.75rem;
   background: var(--cc-tint-amber); border-bottom: 1px solid var(--cc-border);

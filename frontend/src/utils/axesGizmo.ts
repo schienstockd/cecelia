@@ -30,11 +30,11 @@ export interface GizmoAxisTip {
  */
 export function projectAxes(
   yaw: number, pitch: number, radius: number,
-  centre: { x: number; y: number } = { x: 0, y: 0 },
+  centre: { x: number; y: number } = { x: 0, y: 0 }, roll = 0,
 ): GizmoAxisTip[] {
   // `fwd` points TOWARD the eye, so a world vector with a large positive `dot(v, fwd)` is on the
   // near side of the volume.
-  const { fwd, right, up } = cameraBasis(yaw, pitch)
+  const { fwd, right, up } = cameraBasis(yaw, pitch, roll)
 
   const dot = (a: Readonly<Vec3>, b: Readonly<Vec3>) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
@@ -62,10 +62,10 @@ export function projectAxes(
  *  do not rotate the volume) and return the six tips. Kept trivial rather than folded into
  *  `projectAxes` so unit tests can hit the projection without constructing a camera. */
 export function projectAxesForCamera(
-  cam: Pick<OrbitCamera, 'yaw' | 'pitch'>, radius: number,
+  cam: Pick<OrbitCamera, 'yaw' | 'pitch' | 'roll'>, radius: number,
   centre?: { x: number; y: number },
 ): GizmoAxisTip[] {
-  return projectAxes(cam.yaw, cam.pitch, radius, centre)
+  return projectAxes(cam.yaw, cam.pitch, radius, centre, cam.roll ?? 0)
 }
 
 /**

@@ -11,7 +11,7 @@
       { "name": "lab",  "lanes": ["opacity", "contourPx", "paletteRows", "pointBorderPx"] },
       { "name": "pan",  "lanes": ["x", "y", "ribbonLo", "ribbonHi"] },
       { "name": "trail", "lanes": ["head", "length", "umPerSize", "unused1"] },
-      { "name": "zwin", "lanes": ["off", "shown", "unused0", "unused1"] },
+      { "name": "zwin", "lanes": ["off", "shown", "roll", "unused1"] },
       { "name": "ch",   "count": "MAX_CHANNELS", "lanes": ["lo", "hi", "visible", "lens"] },
       { "name": "lens", "lanes": ["x", "y", "r", "rimPx"] }
     ]
@@ -21,7 +21,7 @@
     "file": "tile_common.wgsl",
     "fields": [
       { "name": "cam",  "lanes": ["panX", "panY", "dist", "aspect"] },
-      { "name": "vp",   "lanes": ["nch", "canvasW", "canvasH", "unused"] },
+      { "name": "vp",   "lanes": ["nch", "canvasW", "canvasH", "roll"] },
       { "name": "ext",  "lanes": ["x", "y", "umPerSize", "unused1"] },
       { "name": "slot", "lanes": ["channelsPerSlot", "unused0", "unused1", "unused2"] },
       { "name": "lab",  "lanes": ["opacity", "contourPx", "paletteRows", "pointBorderPx"] },
@@ -48,7 +48,7 @@
       { "name": "prevGrid", "lanes": ["nBx", "nBy", "nBz", "valid"] },
       { "name": "prevDims", "lanes": ["nx", "ny", "nz", "unused"] },
       { "name": "trail",    "lanes": ["head", "length", "umPerSize", "unused1"] },
-      { "name": "zwin",     "lanes": ["off", "shown", "unused0", "unused1"] },
+      { "name": "zwin",     "lanes": ["off", "shown", "roll", "unused1"] },
       { "name": "ch",       "count": "MAX_CHANNELS", "lanes": ["lo", "hi", "visible", "lens"] },
       { "name": "lens", "lanes": ["x", "y", "r", "rimPx"] }
     ]

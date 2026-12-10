@@ -20,7 +20,7 @@ struct P {
   lab:  vec4<f32>,                       // labels: opacity (0 = off), contour width (px, 0 = filled), palette rows, POINT border width (px, 0 = no outline)
   pan:  vec4<f32>,                       // pan xy (screen µm), then z/w = track ribbon planeLo/planeHi
   trail: vec4<f32>,                      // track tail fade: newest end timepoint shown, tail length (frames); µm per overlay size unit (0 = sizes are screen px), _
-  zwin: vec4<f32>,                       // first shown plane within the held ones, shown plane count (0 = all), _, _ — see voxelAt
+  zwin: vec4<f32>,                       // first shown plane within the held ones, shown plane count (0 = all), screen roll (rad), _ — see voxelAt
   ch:   array<vec4<f32>, ${MAX_CHANNELS}>, // per channel: lo, hi, visible, in lens
   lens: vec4<f32>,                       // channel lens: centre x/y, radius, rim (px) — lens.wgsl
 };
@@ -36,6 +36,13 @@ fn camera() -> Cam {
   // screen up is -y in world: see the note above. Written as the cross product in the other order
   // rather than as a negation, so there is no minus sign for someone to 'tidy away'.
   c.up = cross(c.right, c.fwd);
+  // ROLL (zwin.z): the user's quarter turn of the picture, applied last, about fwd — so it turns what
+  // is on screen without touching the orbit. right' = c·right + s·up: the picture turns clockwise.
+  // `cameraBasis` (volumeViewer.ts) is the TS copy.
+  let cr = cos(p.zwin.z); let sr = sin(p.zwin.z);
+  let r0 = c.right;
+  c.right = cr * r0 + sr * c.up;
+  c.up = -sr * r0 + cr * c.up;
   // PAN moves the eye across the screen's own axes. Here rather than at the ray, because project()
   // inverts this same origin — so the overlays pan with the pixels and cannot drift apart. Moving the
   // eye rather than the box is also what keeps the pan correct once the view is rotated: 'right' is

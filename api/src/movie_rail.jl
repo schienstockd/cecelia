@@ -563,6 +563,7 @@ function run_single_offline(task_id::String, project_uid::String, image_uid::Str
                                    ts = ts, fps = fps,
                                    z = z_slice, channels = 0:(nc - 1), specs = specs,
                                    crop = view_crop, max_px = max_px,
+                                   quarters = view_quarters(view_state),
                                    title_card = title_card, lens = lens,
                                    overlays3d_for = ov.overlays3d_for, mask = ov.mask,
                                    style = ov.style,
@@ -914,7 +915,7 @@ function _resolve_grid_cell(pu::AbstractString, iu::AbstractString, img, cfg;
                                        mask_value_name = label_vn,
                                        tally = false,
                                        on_log = on_log)
-    (; zp, arr, caxes, specs = effective_specs, ov, z_slice, nc, view_crop,
+    (; zp, arr, caxes, specs = effective_specs, ov, z_slice, nc, view_crop, quarters = view_quarters(view_state),
        banked_specs = picked_specs, lens = _movie_lens(cfg, img, vnn))
 end
 
@@ -1003,6 +1004,7 @@ function _render_grid_offline(task_id::String, pu::String, iu::String, img,
                                                  z = cell.z_slice, channels = 0:(cell.nc - 1),
                                                  specs = cell.specs,
                                                  crop = cell.view_crop, max_px = cell_max_px,
+                                                 quarters = cell.quarters,
                                                  lens = cell.lens,
                                                  title_card = nothing,           # applied at end
                                                  overlays3d_for = cell.ov.overlays3d_for, mask = cell.ov.mask,

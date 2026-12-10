@@ -179,6 +179,17 @@ def _same_yx(a, a_axes, b, b_axes):
     return yx(a, a_axes) == yx(b, b_axes)
 
 
+def _quarters(cam):
+    """The camera's screen roll in clockwise quarter turns, 0…3 (``angles[2]``, ``rotateQuarter``)."""
+    angles = list(cam.get('angles') or [0, 0, 0]) + [0, 0, 0]
+    return round(float(angles[2] or 0) / 90) % 4
+
+
+def _sideways(cam):
+    """Turned 90° or 270°: the frame's width runs along the image's y."""
+    return _quarters(cam) % 2 == 1
+
+
 def _xy_region(state, l0_zyx, level_yx, canvas_h, canvas_w):
     """The part of a level a 2D frame shows: ``(y_slice, x_slice)`` in that level's pixels, plus the
     region's origin and size in L0 pixels ``(oy, ox, h, w)``. The visible rect is the camera's —
@@ -191,6 +202,8 @@ def _xy_region(state, l0_zyx, level_yx, canvas_h, canvas_w):
     snap_h = float(state.get('snapH') or canvas_h)
     vis_h = snap_h / max(1e-6, float(cam.get('zoom') or 1))
     vis_w = vis_h * canvas_w / max(1, canvas_h)
+    if _sideways(cam):     # turned 90°/270°: the canvas height runs along the image's x
+        vis_h, vis_w = vis_w, vis_h
     centre = cam.get('center')
     cy = float(centre[1]) if centre is not None else ny0 / 2
     cx = float(centre[2]) if centre is not None else nx0 / 2
@@ -237,8 +250,13 @@ def lens_lanes(state, l0_zyx, canvas_h, canvas_w):
     cy = float(centre[1]) if centre is not None else ny0 / 2
     cx = float(centre[2]) if centre is not None else nx0 / 2
     rim = float(wgsl_utils.shader_constants()['LENS_RIM_PX']) * canvas_h / max(1e-6, snap_h)
-    u = {'lens.x': canvas_w / 2 + (float(lens['x']) - cx) * k,
-         'lens.y': canvas_h / 2 + (float(lens['y']) - cy) * k,
+    # image offset → screen offset: the roll turns the picture clockwise (``viewerPick.ts`` → ``worldToScreen``)
+    dx, dy = float(lens['x']) - cx, float(lens['y']) - cy
+    q = _quarters(cam)
+    for _ in range(q):
+        dx, dy = -dy, dx
+    u = {'lens.x': canvas_w / 2 + dx * k,
+         'lens.y': canvas_h / 2 + dy * k,
          'lens.r': max(0.0, float(lens['r']) * k), 'lens.rimPx': max(1.0, rim)}
     for c in lens.get('channels') or []:
         u[f'ch[{int(c)}].lens'] = 1
@@ -320,7 +338,7 @@ def frame_uniforms(state, dims_czyx, l0_zyx, voxel_um, canvas_h, steps, label_st
          'vp.nch': nc, 'vp.ortho': 0 if perspective else 1,
          'ext.x': nx0 * vx, 'ext.y': ny0 * vy, 'ext.z': (z_hi - z_lo + 1) * vz, 'ext.zOriginUm': z_lo * vz,
          'dims.nx': nx, 'dims.ny': ny, 'dims.nz': nz, 'dims.zPerChannel': nz,
-         'pan.x': cam['panX'], 'pan.y': cam['panY'],
+         'pan.x': cam['panX'], 'pan.y': cam['panY'], 'zwin.roll': cam['roll'],
          'ov.planeLo': p_lo, 'ov.planeHi': p_hi, 'pan.ribbonLo': r_lo, 'pan.ribbonHi': r_hi,
          'ov.pointPx': max(1, overlay_style['pointPx']), 'ov.tailPx': max(1, overlay_style['tailPx']),
          'lab.pointBorderPx': max(0, overlay_style['borderPx']),
