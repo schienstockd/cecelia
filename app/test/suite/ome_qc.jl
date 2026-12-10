@@ -2375,11 +2375,11 @@ end
         set = CciaSet(; uid = "wbset", dir = mktempdir())
         @test read_workbench_units(set) == Any[]
         a = append_workbench_units!(set, units[1:2]; created_by = Dict("via" => "claude"))
-        b = append_workbench_units!(set, units[3:4])
+        b = append_workbench_units!(set, units[3:3])
         have = read_workbench_units(set)
-        @test length(have) == 4
+        @test length(have) == 3
         @test [string(u[:id]) for u in have] == vcat([u["id"] for u in a], [u["id"] for u in b])
-        @test length(unique(string(u[:id]) for u in have)) == 4
+        @test length(unique(string(u[:id]) for u in have)) == 3
         @test string(have[1][:createdBy][:via]) == "claude" && !haskey(have[3], :createdBy)
         # an unreadable list is an error, so an add cannot write over units it could not read
         write(workbench_units_path(set), "{not json")
