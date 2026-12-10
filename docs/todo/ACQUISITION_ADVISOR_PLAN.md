@@ -425,6 +425,8 @@ ZEN API streaming (`napari-zenapi-streaming`, audited 2026-11-19) is **not adopt
 needs a gateway token and certificate on the scope PC, and a watch folder gives the same loop on every
 scope. Its one idea worth keeping — settings rules — runs on the imported file instead
 (ACQUISITION_TEST_CHECK_PLAN.md → *Sampling against the optics*).
+**Reopened 2026-12-10** for a possible ZEN-blue test microscope: read-only streaming for analysis and QC
+while acquiring, no hardware control — [`STREAMING_ACQUISITION_PLAN.md`](STREAMING_ACQUISITION_PLAN.md).
 
 ### Later, optional
 
