@@ -23,7 +23,7 @@ describe('viewerWindowQuery', () => {
 // The viewer window is being split into `useVw*` composables (docs/todo/VIEWER_SPLIT_PLAN.md). This
 // ceiling keeps the split from being eaten by growth: each slice lowers it. Over the ceiling? Put the
 // new code in the composable that owns its concern, not here — don't raise the number.
-const VIEWER_WINDOW_MAX_LINES = 7850
+const VIEWER_WINDOW_MAX_LINES = 7650
 
 describe('ViewerWindow.vue size', () => {
   it(`stays under ${VIEWER_WINDOW_MAX_LINES} lines`, () => {
