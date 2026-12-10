@@ -24,9 +24,10 @@ const props = defineProps<{
   context: Record<string, unknown>
   state: Record<string, unknown>
   duplicable?: boolean            // show a footer Duplicate button (host wires @duplicate)
+  sendable?: boolean              // show a footer Send to Workbench button (host wires @to-workbench)
   docked?: boolean                // fill a grid slot (Analysis board) instead of free-floating
 }>()
-const emit = defineEmits<{ activate: [number]; remove: []; duplicate: [] }>()
+const emit = defineEmits<{ activate: [number]; remove: []; duplicate: []; 'to-workbench': [] }>()
 const entry = computed(() => INTERACTIVE_VIEWS[props.view])
 
 // a view MAY expose `exportFormats: string[]` + `exportAs(kind)` (defineExpose) — if so, the footer
@@ -75,9 +76,11 @@ useVisualPanel(
     <component v-if="entry" :is="entry.component" ref="viewRef" v-bind="context" :state="state"
                :plot-id="persistKey" />
     <div v-else class="ip-missing cc-muted cc-fs-md">Unknown interactive plot “{{ view }}”.</div>
-    <template v-if="duplicable || exportFormats.length" #footer>
+    <template v-if="duplicable || sendable || exportFormats.length" #footer>
       <button v-if="duplicable" class="ip-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
               v-tooltip.top="'Duplicate this plot (same settings) to tweak one thing'"><i class="pi pi-copy" /></button>
+      <button v-if="sendable" class="ip-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('to-workbench')"
+              v-tooltip.top="'Send to the Workbench'"><i class="pi pi-send" /></button>
       <select v-if="exportFormats.length && !docked" class="ip-export" v-tooltip.top="'Export the shown plot'"
               @change="onExport(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
         <option value="">⤓ Export</option>

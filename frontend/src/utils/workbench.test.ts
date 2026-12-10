@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { workbenchCanvasKey, workbenchCaptureSet, WORKBENCH_TAG } from './workbench'
+import { workbenchCanvasKey, workbenchCaptureSet, sendPanelToWorkbench, WORKBENCH_TAG, type CanvasEntryLike } from './workbench'
 import { moduleRouteFor } from './moduleRoute'
 
 describe('workbench keys', () => {
@@ -18,5 +18,45 @@ describe('workbench keys', () => {
     expect(workbenchCaptureSet(env({ module: 'phenotype', setUid: 'S1' }))).toBeNull()
     expect(workbenchCaptureSet(env({ module: 'workbench' }))).toBeNull()
     expect(workbenchCaptureSet({ address: null })).toBeNull()
+  })
+})
+
+describe('sendPanelToWorkbench', () => {
+  const entry = (over: Partial<CanvasEntryLike> = {}): CanvasEntryLike =>
+    ({ panels: [], activeId: 0, nextId: 0, shared: {}, ...over })
+
+  it('adds a copy drawing the populations shown, not the panel’s stale own pick', () => {
+    const t = entry()
+    const src = { specId: 'track_measures', measure: 'speed', sel: ['old'], vis: { a: 1 } }
+    const { id } = sendPanelToWorkbench(t, src, { sel: ['live::T/OTI'], vis: { a: 2 } }, null, [])
+    expect(id).toBe(1)
+    expect(t.panels[0].state).toEqual({ specId: 'track_measures', measure: 'speed', sel: ['live::T/OTI'], vis: { a: 2 } })
+    expect(t.activeId).toBe(1)
+    src.measure = 'changed'                 // a copy: editing the module page's plot leaves it
+    expect(t.panels[0].state.measure).toBe('speed')
+  })
+
+  it('switches a global Workbench to local, each open plot keeping the global pick', () => {
+    const t = entry({ panels: [{ id: 3, arrange: null, state: { specId: 'x', sel: [] } }], nextId: 3,
+                      shared: { scope: 'global', sel: ['g'], vis: { v: 1 } } })
+    sendPanelToWorkbench(t, { specId: 'y' }, { sel: ['mine'], vis: null }, null, [])
+    expect(t.shared.scope).toBe('local')
+    expect(t.panels[0].state.sel).toEqual(['g'])
+    expect(t.panels[0].state.vis).toEqual({ v: 1 })
+    expect(t.panels[1]).toMatchObject({ id: 4, state: { sel: ['mine'] } })
+  })
+
+  it('leaves a local Workbench’s plots alone', () => {
+    const t = entry({ panels: [{ id: 1, arrange: null, state: { sel: ['own'] } }], nextId: 1,
+                      shared: { scope: 'local', sel: ['g'] } })
+    sendPanelToWorkbench(t, { specId: 'y' }, { sel: [], vis: null }, null, [])
+    expect(t.panels[0].state.sel).toEqual(['own'])
+  })
+
+  it('places the copy at the source size under the lowest plot', () => {
+    const t = entry()
+    const { box } = sendPanelToWorkbench(t, { specId: 'y' }, { sel: [], vis: null },
+      { x: 500, y: 40, w: 320, h: 240 }, [{ x: 8, y: 8, w: 100, h: 100 }, { x: 200, y: 50, w: 100, h: 300 }], 8)
+    expect(box).toEqual({ x: 8, y: 358, w: 320, h: 240 })
   })
 })
