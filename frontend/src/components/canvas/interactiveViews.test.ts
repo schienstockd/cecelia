@@ -163,7 +163,8 @@ describe('interactive view surface flags', () => {
     }
     expect(flagged).not.toContain('trackScheme')               // mutates
     expect(flagged).not.toContain('filmstrip')                 // its frames would live only in the panel
-    expect(flagged).toEqual(expect.arrayContaining(['figure', 'images', 'runs']))
+    expect(flagged).toEqual(expect.arrayContaining(['figure', 'runs']))
+    expect(flagged).not.toContain('images')                    // the page's own image table lists the set
   })
 
   // The recurrence guard. `flowMetrics` shipped with `analysisBoard: true` and never showed up, because

@@ -328,6 +328,7 @@ include(joinpath(@__DIR__, "suite", "pop_pickers.jl"))
 # testset scope, so any helpers defined earlier in suite.jl are still in scope for the
 # extracted fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "pop_df_multi_share.jl"))
+include(joinpath(@__DIR__, "suite", "request_cancel.jl"))
 
 # ── Gating engine: recompute, membership, filtered (tracked) pops ─────────
 # ── Gate + centroids + spatial-gate-units testsets ────────────────────
