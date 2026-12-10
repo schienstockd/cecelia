@@ -11,6 +11,11 @@ describe('parseWorkbenchUnits', () => {
     const got = parseWorkbenchUnits({ units: [speed, runs, null, { id: 'x', kind: 'still', ref: 'y' }, { kind: 'summary' }] })
     expect(got.map(u => u.id)).toEqual(['a1', 'b2'])
   })
+  it('drops a unit of a view the Workbench no longer has: an Images unit beside the page\'s own image table', () => {
+    const images: WorkbenchUnit = { id: 'i', kind: 'interactive', ref: 'images' }
+    const summaryNamedImages: WorkbenchUnit = { id: 's', kind: 'summary', ref: 'images' }
+    expect(parseWorkbenchUnits({ units: [images, runs, summaryNamedImages] }).map(u => u.id)).toEqual([runs.id, 's'])
+  })
   it('reads a missing or malformed reply as no units', () => {
     expect(parseWorkbenchUnits(null)).toEqual([])
     expect(parseWorkbenchUnits({ units: 'no' })).toEqual([])
@@ -65,7 +70,7 @@ describe('panelHeading', () => {
 describe('boardFromCanvas', () => {
   const at = (x: number, y: number, state: Record<string, unknown>) => ({ state, geom: { x, y, w: 300, h: 300 } })
   const sum = (m: string, extra: Record<string, unknown> = {}) => ({ specId: 'track_measures', measure: m, ...extra })
-  const onBoard = (v: string) => v !== 'images'
+  const onBoard = (v: string) => v !== 'runs'
 
   it('rows of 4, 2 and 2 plots make a 4-column board, the pairs two columns wide', () => {
     const b = boardFromCanvas([
@@ -87,9 +92,9 @@ describe('boardFromCanvas', () => {
       state: { specId: 'track_measures', measure: 'live.track.speed', sel: ['live::T/a'], title: 'Track speed' } }])
   })
   it('a view is an interactive slot by its key; one the board does not offer stays behind', () => {
-    const b = boardFromCanvas([at(0, 0, { kind: 'gatingStrategy', x: 1 }), at(310, 0, { kind: 'images' })], onBoard, {})
+    const b = boardFromCanvas([at(0, 0, { kind: 'gatingStrategy', x: 1 }), at(310, 0, { kind: 'runs' })], onBoard, {})
     expect(b.contents).toEqual([{ kind: 'interactive', ref: 'gatingStrategy', state: { x: 1 } }])
-    expect(b.skipped).toEqual(['images'])
+    expect(b.skipped).toEqual(['runs'])
     expect(b.slotAreas).toEqual(['1 / 1 / 2 / 2'])
   })
   it('the shared bag goes along without the placed-unit list', () => {

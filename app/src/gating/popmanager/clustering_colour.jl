@@ -623,6 +623,23 @@ function pop_label_overrides(m::PopulationTree, column::AbstractString)::Dict{St
 end
 
 """
+    pop_name_colours(m, column) -> Dict{String,String}
+
+`{population name => colour}` for the populations of `m` that claim values of `column` (the same
+claim rule as `pop_label_overrides`). With the run's names (`cluster_run_names`) it gives each
+cluster id its population's colour (`cluster_run_colours`).
+"""
+function pop_name_colours(m::PopulationTree, column::AbstractString)::Dict{String,String}
+    col = String(column); out = Dict{String,String}()
+    for path in m.order
+        p = m.pops[path]
+        (p.filter_measure === nothing || String(p.filter_measure) != col || !_claims_values(p)) && continue
+        get!(out, p.name, p.colour)
+    end
+    out
+end
+
+"""
     category_sort_key(v)
 
 The order categories take everywhere — legends, palette slots, the viewer, the UMAP: numbers by value

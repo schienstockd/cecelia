@@ -163,9 +163,10 @@ def _outcome_help() -> str:
         lines.append(f"  - `[{tag}: <reason>]`")
     return "\n".join(lines)
 
-#: One `git … commit …` invocation inside a Bash command, up to the next `;`/`&`/`|`/newline —
-#: subshells count (`cd path && git commit …`), and so do global options (`git -c k=v commit`).
-_GIT_COMMIT_SEGMENT = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+[^\s;&|-]\S*)?)*\s+commit\b[^;&|\n]*")
+#: One `git … commit …` invocation inside a Bash command, up to the next unquoted `;`/`&`/`|`/newline
+#: (`attribution.SEGMENT_REST`: `-m "a; b" --no-verify` is one segment) — subshells count
+#: (`cd path && git commit …`), and so do global options (`git -c k=v commit`).
+_GIT_COMMIT_SEGMENT = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+[^\s;&|-]\S*)?)*\s+commit\b" + attribution.SEGMENT_REST)
 
 #: `_run` events the SHA-anchored check considers. A recital run always emits both; findings-
 #: carrying commits must have at least one row with `commit == HEAD-at-hook-time`.

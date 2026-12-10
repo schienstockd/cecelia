@@ -110,6 +110,11 @@ export interface OverlayPayload {
   valueKind?: 'categorical' | 'numeric' | null
   /** Distinct values, for `categorical`. */
   valueLevels?: (number | string)[] | null
+  /** a cluster column with cluster populations: each claimed id → its population's colour (an id in
+   *  none draws "no value") — the server's `cluster_pop_colours`, which the movie draws too */
+  valueColours?: Record<string, string> | null
+  /** those populations, for the legend: one per name, in the ids' order */
+  valueGroups?: { name: string; colour: string }[] | null
   /** `[lo, hi]`, for `numeric`. */
   valueRange?: [number, number] | null
   values: (number | string | null)[] | null
@@ -1234,8 +1239,10 @@ export function colourByValue(
 
   if (s?.kind === 'categorical') {
     // THE category rule (plots/categoryColours.ts): every level its palette slot by sorted position —
-    // what the movie draws (`category_colours`)
-    const colours = categoryColours(s.levels, palette.length ? palette : [WHITE])
+    // what the movie draws (`category_colours`); a cluster column with cluster populations draws the
+    // populations' colours instead (`valueColours`, the movie's `_cb_groups`)
+    const groups = payload.valueColours
+    const colours = groups ? new Map(Object.entries(groups)) : categoryColours(s.levels, palette.length ? palette : [WHITE])
     const rgb = new Map([...colours].map(([k, hex]) => [k, hexToUnit(hex)]))
     return (r: number) => {
       const v = vals[r]

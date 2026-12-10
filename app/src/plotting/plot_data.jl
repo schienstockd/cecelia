@@ -715,6 +715,7 @@ function _per_counts(imgs::AbstractVector{<:CciaImage}, uids::AbstractVector, po
                      per::Tuple{<:AbstractString,<:AbstractString})::Dict{String,Int}
     out = Dict{String,Int}()
     for (img, uid) in zip(imgs, uids)
+        check_request_cancelled()   # a replaced plot request stops here too (app/src/request_cancel.jl)
         n = nrow(pop_df(img, pop_type, [String(per[2])]; value_name = String(per[1]),
                         include_obs = false, expand_cluster_pops = false))
         n > 0 && (out[String(uid)] = n)

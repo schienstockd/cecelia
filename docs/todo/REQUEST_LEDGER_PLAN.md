@@ -1,8 +1,9 @@
 # Request ledger — what the maintainer asked for, recorded with the PR that did it
 
-Status: **P1b built** (2026-12-03, branch `feat/request-ledger-p1b`; P1a merged in #2715): the guard
-captures to the local store, and `pixi run requests` publishes it through a weekly ledger PR the
-maintainer reads (before the judge pass, `cron_pass.sh`). P2 (links) is next. Revised after the maintainer read the P1a sample: capture stays
+Status: **built** (P1a #2715, P1b #2716; recovery of missed creates and P2 links 2026-12-10). The
+guard captures to the local store, and `pixi run requests` publishes it through a weekly ledger PR the
+maintainer reads (before the judge pass, `cron_pass.sh`); the first one was #2826. The backfill is
+still the maintainer's call. Revised after the maintainer read the P1a sample: capture stays
 local, and a weekly ledger PR the maintainer reads is the only place an ask is published. A side
 outcome of [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md):
 its banner holds the session-pattern numbers this plan starts from. The brief's own asks (window
@@ -173,16 +174,27 @@ publish gate.
   record per successful create, deduplicated on session, ask and branch (or PR number when the
   create had no `--head`). The weekly runs then publish it ~60 entries at a time (7). Merged PR
   bodies are never edited. PRs older than the transcripts get no entry.
+  **Recovery (2026-12-09).** The guard missed 9 creates in its first week: 5 had a `;` in a quoted
+  title, which cut the hook's segment so its directory never resolved (fixed: the segment patterns
+  now skip separators inside quotes), and others `cd`'d into a shell variable (`cd $W && gh pr
+  create`), which no text read can resolve. So each weekly run also replays the last 14 days of
+  transcripts through the backfill builder and adds a `recovered` record for every merged PR that
+  no record of that window resolves to. It never reaches back before the guard's first record
+  (that past stays `--backfill`'s, the maintainer's call) and never re-adds a published or cut ask.
+  Accepted gap: a missed later PR of an ask already published is not added either (the ask's entry
+  is on main and is never rebuilt).
   The generator publishes a record's `block` (scrubbed), never its `prompts` (kept unscrubbed
   for re-scrubbing when the scrubber learns more). Records of one ask can differ in their block,
   since each capture scrubs with the uids and PR numbers known then, so it takes the newest.
-- **P2, links.** PROVENANCE.md and the README. (`docs/DEV.md` → *The request ledger*, with the
+- **P2, links (built 2026-12-10).** PROVENANCE.md, the README's *How this software was built* and its
+  workflow figure's *Ask* box. (`docs/DEV.md` → *The request ledger*, with the
   store, `--dry-run` and `JUDGE_REQUESTS=0`, shipped with P1b.)
 
 ## Kill criterion
 
 Stop and fall back to the agent's one-line summary of each ask, marked as a summary, if any of
-these holds over the first four ordinary weekly PRs (after the backfill):
+these holds over the first four weekly ledger PRs (from #2826; backfill PRs, if the maintainer runs
+the backfill, don't count):
 - reading takes more than ~15 s an entry;
 - more than 1 in 5 entries is cut or rewritten;
 - something that shouldn't be public is found in a merged ledger after the read.

@@ -114,8 +114,9 @@ const props = defineProps<{
   anyPopChange?: number                // bumped on EVERY pop edit — followed only while a cluster column is read
   persistKey?: string                  // CanvasPanel geometry persistence key
   docked?: boolean                     // fill a grid slot (Analysis board) instead of free-floating
+  sendable?: boolean                   // show Send to Workbench in the footer (a module page's plot)
 }>()
-const emit = defineEmits<{ activate: [number]; remove: []; duplicate: []; explode: [string[]]
+const emit = defineEmits<{ activate: [number]; remove: []; duplicate: []; explode: [string[]]; 'to-workbench': []
                            readout: [PlotReadout]; 'set-pops': [string[]] }>()
 const plotRef = useTemplateRef<{
   toImageURL(t: 'png' | 'svg', caption?: string): Promise<string | null>
@@ -1734,6 +1735,10 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
       <button class="sp-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
               v-tooltip.top="docked ? 'Duplicate this plot into the next empty slot' : 'Duplicate this plot (same series + settings) to tweak one thing'">
         <i class="pi pi-copy" />
+      </button>
+      <button v-if="sendable" class="sp-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('to-workbench')"
+              v-tooltip.top="'Send to the Workbench'">
+        <i class="pi pi-send" />
       </button>
       <!-- Show series: pick measures → one copy of this plot per measure, to see them all at once -->
       <template v-if="canExplode">

@@ -613,6 +613,19 @@ end
     @test _cb_prepare(ca, "clusters.leiden", nothing; scale = sc)(d, 1) ==
           _cb_prepare(cb, "clusters.leiden", nothing; scale = sc)(d, 2)
     @test sc.levels == ["1", "2", "3"]   # category order (`category_sort_key`), as the viewer payload's
+    # a track-table column reaches the cells through `track_id` (untracked / unknown track: missing)
+    tdf = DataFrame(label = [1, 2, 3], track_id = [5.0, 0.0, 7.0])
+    _add_track_colour_col!(tdf, Dict{Int,Any}(5 => 2.0), "clusters.mov")
+    @test isequal(tdf[!, "clusters.mov"], Any[2.0, missing, missing])
+    @test !hasproperty(_add_track_colour_col!(DataFrame(label = [1]), Dict{Int,Any}(5 => 2.0), "clusters.mov"), Symbol("clusters.mov"))
+    # cluster populations (`groups`): a claimed id in its population's colour, an id in none "no value",
+    # a user override still first
+    g = Dict("1" => RGB{N0f8}(1, 0, 0), "2" => RGB{N0f8}(1, 0, 0))
+    cg = DataFrame(var"clusters.leiden" = [1, 2, 3])
+    rg = _cb_prepare(cg, "clusters.leiden", nothing; groups = g)
+    @test rg(d, 1) == rg(d, 2) == RGB{N0f8}(1, 0, 0)
+    @test rg(d, 3) == NO_VALUE_COLOUR
+    @test _cb_prepare(cg, "clusters.leiden", Dict("3" => RGB{N0f8}(0, 1, 0)); groups = g)(d, 3) == RGB{N0f8}(0, 1, 0)
     # a table storing the codes as numbers does not pool with text ones (no sort across types)
     mixed = _cb_scale_of(Any[["2", "3"], [1, 2]], "clusters.leiden")
     @test mixed.levels == ["2", "3"]

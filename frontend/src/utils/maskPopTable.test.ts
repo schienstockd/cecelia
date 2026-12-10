@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { effectiveMaskColour,
+import { maskColourFor,
   maskPopTable, popsMaskLayer, trackclustMaskLayer, colourByMaskLayer, maskColourKeys, maskLayerShowsAny, isMaskColour, LABEL_TABLE_W, LABEL_TABLE_MAX_ROWS, MASK_PARENT_PALE, MASK_UNGATED_GREY,
   type LabelTable, type MaskPopLayer,
 } from './maskPopTable'
@@ -315,10 +315,26 @@ describe('the mask on Colour by (`colourByMaskLayer`) — every cell by the colu
   })
 })
 
-describe('effectiveMaskColour', () => {
-  it('a stored Track clusters draws Populations on a still, as stored on a time-lapse; others untouched', () => {
-    expect(effectiveMaskColour('trackclust', false)).toBe('pops')
-    expect(effectiveMaskColour('trackclust', true)).toBe('trackclust')
-    expect(effectiveMaskColour('colourBy', false)).toBe('colourBy')
+describe('maskColourFor', () => {
+  const pick = (o: Partial<Parameters<typeof maskColourFor>[1]> = {}) =>
+    ({ colourBy: '', track: false, popsOn: true, timecourse: true, ...o })
+  it('Cell ids wins whatever is picked', () => {
+    expect(maskColourFor('id', pick({ colourBy: 'clusters.t', track: true }))).toBe('id')
+  })
+  it('otherwise the mask is as the points: the shown pops, shaded by a column if one is picked', () => {
+    expect(maskColourFor('pops', pick())).toBe('pops')
+    expect(maskColourFor('pops', pick({ colourBy: 'area' }))).toBe('pops')
+  })
+  it('a track clustering on a time-lapse colours by the track clusters; on a still by the pops', () => {
+    expect(maskColourFor('pops', pick({ colourBy: 'clusters.t', track: true }))).toBe('trackclust')
+    expect(maskColourFor('pops', pick({ colourBy: 'clusters.t', track: true, timecourse: false }))).toBe('pops')
+  })
+  it('a column with no population drawn paints every cell by it', () => {
+    expect(maskColourFor('pops', pick({ colourBy: 'area', popsOn: false }))).toBe('colourBy')
+    expect(maskColourFor('pops', pick({ popsOn: false }))).toBe('pops')
+  })
+  it('an older stored choice reads as "as the points"', () => {
+    expect(maskColourFor('trackclust', pick())).toBe('pops')
+    expect(maskColourFor('colourBy', pick({ colourBy: 'area' }))).toBe('pops')
   })
 })

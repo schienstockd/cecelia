@@ -1,6 +1,7 @@
 <!--
   The viewer window's Segmentation section (docs/todo/GUI_LAYOUT_PLAN.md, V0: split the viewer): what
-  mask is on screen, its visibility, opacity, outline and colour mode; and the neighbour graph's and region edge's colour. No picker — which segmentation
+  mask is on screen, its visibility, opacity, outline and *Cell ids* (else the mask is coloured as the points,
+  by the one *Colour* pick under "On the image" — `maskColourFor`); and the neighbour graph's and region edge's colour. No picker — which segmentation
   is shown is picked under "On the image" (docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md, Decision 2).
   The window owns the mask state; this renders it and asks for a redraw.
 -->
@@ -9,8 +10,6 @@ import CollapsibleSection from '../CollapsibleSection.vue'
 import CcToggle from '../CcToggle.vue'
 import ColourPicker from '../ColourPicker.vue'
 import { useSettingsStore } from '../../stores/settings'
-import { computed } from 'vue'
-import { effectiveMaskColour, maskColourOptions, type MaskColour } from '../../utils/maskPopTable'
 
 const props = defineProps<{
   /** the mask on screen ('' = none) */
@@ -21,14 +20,12 @@ const props = defineProps<{
   /** stored segmentations ticked on ("On the image") — only the first renders */
   shownLabelCount: number
   labelName: string
-  /** why Colour draws the palette or all grey; '' when it draws what was asked */
+  /** why the mask draws the palette or all grey; '' when it draws what was asked */
   colourNote: string
   /** the last cell id the colour table could hold, when it was truncated */
   truncatedPast: number | null
   singlePlane: boolean
   mode: 'plane' | 'volume'
-  /** more than one timepoint; a still image has no track clusters to colour by */
-  timecourse: boolean
   /** a neighbour graph is drawn ("On the image") — its lines' colour is picked here */
   graphShown: boolean
   /** a region boundary is drawn ("On the image") — its lines' colour is picked here */
@@ -37,11 +34,8 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:hidden': [hidden: boolean]; redraw: [] }>()
 const settings = useSettingsStore()
 
-// the colour drawn — a still shows Populations for a stored Track clusters (`effectiveMaskColour`)
-const shownColour = computed(() => effectiveMaskColour(settings.viewerMaskColour, props.timecourse))
-// A select, not chips: the choices outgrew the rail's width (as the Tracks section's Colour by)
-const colourOptions = computed(() => maskColourOptions(props.timecourse, shownColour.value))
-const colourTip = computed(() => colourOptions.value.find(o => o.value === shownColour.value)?.tip ?? 'What colours the mask')
+// *Cell ids*: a colour per cell; off = as the points (`maskColourFor`). An older *Colour* choice reads as off.
+const setCellIds = (on: boolean) => { settings.viewerMaskColour = on ? 'id' : 'pops'; emit('redraw') }
 </script>
 
 <template>
@@ -94,12 +88,10 @@ const colourTip = computed(() => colourOptions.value.find(o => o.value === shown
         <span class="cc-readout cc-fs-2xs vw-num">{{ settings.viewerLabelContour || 'fill' }}</span>
       </div>
       <div class="cc-row cc-row-tight">
-        <span class="cc-muted cc-fs-2xs cc-lbl-col">Colour</span>
-        <select :value="shownColour" class="cc-fs-2xs vw-grow" aria-label="Colour mask by"
-                v-tooltip.bottom="colourTip"
-                @change="settings.viewerMaskColour = ($event.target as HTMLSelectElement).value as MaskColour">
-          <option v-for="o in colourOptions" :key="o.value" :value="o.value" :title="o.tip">{{ o.label }}</option>
-        </select>
+        <span class="cc-muted cc-fs-2xs cc-lbl-col">Cell ids</span>
+        <CcToggle :model-value="settings.viewerMaskColour === 'id'" aria-label="Colour the mask by cell id"
+                  v-tooltip.bottom="'A colour per cell — off: coloured as the points'"
+                  @update:model-value="setCellIds" />
       </div>
       <div v-if="colourNote" class="cc-muted cc-fs-3xs">{{ colourNote }}</div>
       <div v-else-if="truncatedPast !== null" class="cc-muted-warn cc-fs-3xs">
