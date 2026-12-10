@@ -417,7 +417,7 @@ export function pickVolumeLevel(meta: ViewerMeta, override?: number, fit?: Volum
 /**
  * Fallback whole-movie byte budget for `shouldUseBricks` when the caller doesn't know the
  * runtime budget yet (adapter not up, first classification). The RUNTIME budget is
- * `effectiveCacheBytes` in `ViewerWindow` — derived from `maxBufferSize × VRAM_SAFETY`, then overridden
+ * `effectiveCacheBytes` in `useVwRendererConfig` — derived from `maxBufferSize × VRAM_SAFETY`, then overridden
  * by `settings.viewerCacheMB` if the user has picked a specific size. Callers that know it
  * should pass it in; this constant only guards the first-classify path.
  *

@@ -198,7 +198,7 @@ describe('pickAtlasLayout — real-world sizing', () => {
   it('the cache chips count atlases through atlasCountForBudget, never a second ceil', () => {
     // A hand-rolled `Math.ceil(mb / perAtlasMB)` drops the 1 % tolerance, so a chip just over a
     // multiple of maxBufferSize names one atlas more than the picker allocates.
-    const src = Object.values(import.meta.glob('/src/modules/ViewerWindow.vue',
+    const src = Object.values(import.meta.glob('/src/composables/useVwRendererConfig.ts',
       { query: '?raw', import: 'default', eager: true }) as Record<string, string>)[0]
     expect(src).toBeTruthy()
     expect(src.match(/Math\.ceil\([^\n]*perAtlasMB/g) ?? []).toEqual([])

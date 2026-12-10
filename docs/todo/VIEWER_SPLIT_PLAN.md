@@ -65,7 +65,7 @@ before and after on an isolated instance (`CECELIA_DEV_DIR`). S3 adds more (belo
 | S1 | `composables/useVwChannels.ts` | S | `utils/continuousControls.test.ts` |
 | S2 | `composables/useVwBoxTools.ts` (preview box, crop pick, ruler state and handlers) | S | none known |
 | S3 | `composables/useVwOverlayLook.ts` | M | `utils/viewerOverlays.test.ts`, `stores/settings.trackPopHidden.test.ts` |
-| S4 | `composables/useVwRendererConfig.ts` + `components/viewerWindow/VwAdvanced.vue` (the Debug section and the Advanced popover: the V0 row) | M | `utils/brickAtlas.test.ts` |
+| S4 | `composables/useVwRendererConfig.ts` + `components/viewerWindow/VwAdvanced.vue` (the Advanced popover) + `VwDebugSection.vue` (the Debug section's body; two components because the two sit in different places in the template). The crash hold (`heldAfterCrash`, `markViewerAttempt`) and the shader / probe readouts stay in the window: the render core writes them | M | `utils/brickAtlas.test.ts` |
 | S5 | `composables/useVwOverview.ts`, `composables/useVwReadout.ts` | M | none known |
 | S6 | `composables/useVwShare.ts` (the V0 row) | M | none known |
 
