@@ -9,6 +9,8 @@ Pinned here:
 - **After the merge,** offered records whose entry survived become `published`, cut ones `withheld`,
   and a cut ask never comes back.
 - **The backfill** writes one record per create, never a second for the same session, ask and branch.
+- **Recovery:** each run adds a merged PR the guard didn't record, once, never from before the
+  guard's first record (that past is `--backfill`'s) and never for an ask already cut.
 - **`--dry-run`** writes nothing: no store change, no worktree, no push, no PR.
 
 Git is real, in a temp repo with a bare `origin` (no network, no hooks); `gh` is a fake behind the
@@ -114,6 +116,7 @@ class LedgerBase(unittest.TestCase):
     def generate(self, gh: FakeGh, **kw) -> tuple[int, str]:
         out = io.StringIO()
         kw.setdefault("today", datetime.date(2026, 12, 1))
+        kw.setdefault("home", self.dir / "claude")   # never the real ~/.claude
         rc = rl.generate(store=self.store, repo_dir=str(self.repo), repo=REPO, heads=gh.heads, run=gh.run,
                          out=out, **kw)
         return rc, out.getvalue()
@@ -372,6 +375,46 @@ class BackfillTest(LedgerBase):
         out = io.StringIO()
         rl.backfill(store=self.store, repo_dir=str(self.repo), repo="other/repo", home=home, uids=(), out=out)
         self.assertIn("0 records", out.getvalue())
+
+
+
+class RecoverTest(LedgerBase):
+    """A create the guard didn't record (it couldn't resolve the directory: `cd $W && gh pr create`)
+    is recovered from the transcript by the weekly run, once, and only from when the guard began."""
+
+    transcript = BackfillTest.transcript
+
+    def gh(self) -> FakeGh:
+        return FakeGh([pr(41, "feat/a", "2026-11-20T01:31:00Z"), pr(42, "feat/b", "2026-11-20T02:31:00Z")])
+
+    def test_a_merged_pr_the_guard_missed_is_recovered_once(self):
+        t = self.transcript(self.dir / "claude")
+        self.record(t.stem, "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")   # the guard saw #41 only
+        rc, out = self.generate(self.gh(), dry_run=True)
+        self.assertIn("recovered 1 merged PR(s) the guard didn't record: #42 (dry run: not written)", out)
+        self.assertIn("- #41 Change 41", out)
+        self.assertIn("- #42 Change 42", out)
+        self.assertEqual(len(rb.records(self.store)), 1)   # the dry run wrote nothing
+        self.generate(self.gh())
+        [rec] = [r for r in rb.records(self.store) if r.get("source") == "recovered"]
+        self.assertEqual((rec["pr"], rec["status"]), (42, "pending"))
+        self.assertEqual(rl.recover(rb.records(self.store), rl.PrFinder(self.gh().heads, self.gh().run, str(self.repo)),
+                                    REPO, str(self.repo), datetime.datetime(2026, 11, 17, tzinfo=datetime.timezone.utc),
+                                    home=self.dir / "claude", uids=()), [])   # a second run adds nothing
+
+    def test_nothing_before_the_guard_began_is_recovered(self):
+        self.transcript(self.dir / "claude")
+        rc, out = self.generate(self.gh(), dry_run=True)   # no guard record at all: that past is --backfill's
+        self.assertNotIn("recovered", out)
+        self.record("s9", "2026-11-25T01:00:00.000Z", "20261125T013000Z", "feat/z")   # the guard began after
+        rc, out = self.generate(self.gh(), dry_run=True)
+        self.assertNotIn("recovered", out)
+
+    def test_an_ask_already_cut_is_not_recovered(self):
+        t = self.transcript(self.dir / "claude")
+        self.record(t.stem, "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a", status=rb.CUT)
+        rc, out = self.generate(self.gh(), dry_run=True)
+        self.assertNotIn("recovered", out)
 
 
 if __name__ == "__main__":

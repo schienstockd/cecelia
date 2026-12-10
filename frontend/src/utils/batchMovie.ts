@@ -139,6 +139,8 @@ export interface BatchMovieCfg {
   regionEdgeWidth?: number
   // the segmentations whose untracked cells' dots are dimmed — a viewer look's "Tracked only"
   dimUntracked?: string[]
+  // of those, the segmentations whose untracked cells' dots are not drawn at all ("Untracked: hide")
+  hideUntracked?: string[]
   /** the viewer's scale bar / timestamp (on / off, text px on its canvas of `textCanvasPx` height)
    *  and 3D Steps — a look filled from the viewer. Absent: on, at the movie's own size. */
   showScaleBar?: boolean
@@ -228,6 +230,7 @@ export interface BatchMovieRequestConfig {
   regionEdges?: Record<string, string>
   regionEdgeWidth?: number
   dimUntracked?: string[]
+  hideUntracked?: string[]
   showScaleBar?: boolean
   showTimestamp?: boolean
   scaleBarPx?: number
@@ -391,6 +394,7 @@ export function buildBatchMovieConfig(
       ? { regionEdges: { ...cfg.regionEdges },
           ...(cfg.regionEdgeWidth ? { regionEdgeWidth: cfg.regionEdgeWidth } : {}) } : {}),
     ...(cfg.dimUntracked?.length ? { dimUntracked: [...cfg.dimUntracked] } : {}),
+    ...(cfg.hideUntracked?.length ? { hideUntracked: [...cfg.hideUntracked] } : {}),
     ...(cfg.scaleBarPx ? { scaleBarPx: cfg.scaleBarPx } : {}),
     ...(cfg.timestampPx ? { timestampPx: cfg.timestampPx } : {}),
     ...(cfg.textCanvasPx ? { textCanvasPx: cfg.textCanvasPx } : {}),

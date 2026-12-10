@@ -101,6 +101,7 @@ export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_
 export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates
 export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
+export RequestCancelledError, with_request_cancel, request_cancelled, check_request_cancelled
 export RunUsage, with_run_usage, record_run_usage!, run_usage, merge_run_usage!, read_local_py_usage, run_usage_from_hpc
 export read_lab_log, append_lab_log!, lab_log_user_author, lab_log_claude_author, lab_log_author_kind, upsert_daily_context_block!, parse_lab_log, lab_log_path, LAB_LOG_FILENAME
 export read_dismissed, set_dismissed!
@@ -157,7 +158,7 @@ export copy_gating!, plan_gating_copy, has_gating, with_pop_tree_lock
 export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_run_at, cluster_pop_run_at, cluster_pop_stale, cluster_pop_stale_in, refine_source, refine_source_pop, cluster_refine_stale, cluster_run_info, cluster_pop_suffix, cluster_pop_suffixes, cluster_props_path, stamp_cluster_run!,
        cluster_id_owners, as_cluster_id
 export clustering_features_pooled, medoid_track, pick_card_example, track_bbox, card_stats, cell_cards_metadata, CELL_CARD_STATS_MEASURES
-export category_colours, category_sort_key, pop_label_overrides, POPULATION_PALETTE
+export category_colours, category_sort_key, pop_label_overrides, pop_name_colours, POPULATION_PALETTE
 export recompute!, cells_in_pop, pop_membership, pop_stats, pop_df, resolve_pops, missing_gate_columns, pop_membership_cols
 export pop_plot_cols, computed_pop_tree, recompute_cached!, pop_membership_fetch, is_track_grained, gates_in_um, gate_axis_scale
 export pop_df_multi, resolve_pop_type, read_pop_type, pop_namespace, pop_name_conflict, pops_value_name
@@ -326,6 +327,7 @@ include("single_instance.jl")  # at-most-one Cecelia per host — before any HTT
 include("lifeline.jl")       # Base-only: also included standalone by pluto/launch.jl
 include("log_stream.jl")
 include("run_usage.jl")     # the per-run usage accumulator run_py and the HPC dispatch report into
+include("request_cancel.jl") # a request whose client has gone: `check_request_cancelled` between reads
 include("py_runner.jl")
 # OS process control (kill primitives) + the background-job registry (track/cancel by task_id) shared
 # by data patches and project export/import. Foundational; before the scheduler + jobs that use it.

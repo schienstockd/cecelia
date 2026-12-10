@@ -145,7 +145,7 @@ describe('buildPointBuffer', () => {
   })
 })
 
-describe('Tracked only — dim untracked dots', () => {
+describe('Untracked dots — dim / hide', () => {
   // cell 12 (pop B, green, t=0) has no track (-1); every other cell has one
   const green = (buf: { data: Float32Array }) =>
     Array.from({ length: buf.data.length / POINT_STRIDE }, (_, i) => at(buf, i))
@@ -162,6 +162,16 @@ describe('Tracked only — dim untracked dots', () => {
     expect(green(buildPointBufferLayers([{ payload: payload() }], meta()))).toEqual([[0, 1, 0]])
     const untrackedSeg = payload({ cells: { ...payload().cells, track: [] } })
     expect(green(buildPointBufferLayers([{ payload: untrackedSeg, dimUntracked: true }], meta()))).toEqual([[0, 1, 0]])
+  })
+  it('hide drops the untracked dots and keeps the tracked ones at full colour', () => {
+    const buf = buildPointBufferLayers([{ payload: payload(), dimUntracked: true, hideUntracked: true }], meta())
+    expect(buf.count).toBe(3)
+    expect(green(buf)).toEqual([])
+    expect(at(buf, 0).slice(3, 6)).toEqual([1, 0, 0])
+  })
+  it('hide on a segmentation with no tracks drops nothing', () => {
+    const untrackedSeg = payload({ cells: { ...payload().cells, track: [] } })
+    expect(buildPointBufferLayers([{ payload: untrackedSeg, hideUntracked: true }], meta()).count).toBe(4)
   })
 })
 
@@ -514,6 +524,18 @@ describe('colourByValue', () => {
     expect(colourByValue(payload())).toBeNull()
     expect(colourByValue(num({ values: null }))).toBeNull()
     expect(colourByValue(num({ colourBy: null }))).toBeNull()
+  })
+
+  it('a cluster column with cluster populations: each id in its population colour, an id in none no value', () => {
+    // long migrating = ids 0, 1; slow = 2 — id 3 is in no population
+    const f = colourByValue(num({ colourBy: 'clusters.movement', valueKind: 'categorical', valueRange: null,
+                                  valueLevels: [0, 1, 2, 3], values: [0, 1, 2, 3, null],
+                                  valueColours: { '0': '#ff0000', '1': '#ff0000', '2': '#00ff00' } }), palettesJson.palettes.population)!
+    expect(f(0)).toEqual([1, 0, 0])
+    expect(f(1)).toEqual([1, 0, 0])
+    expect(f(2)).toEqual([0, 1, 0])
+    expect(f(3)).toEqual(NO_VALUE_RGB)
+    expect(f(4)).toEqual(NO_VALUE_RGB)
   })
 
   it('spreads a numeric column across the ramp', () => {

@@ -391,6 +391,19 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.attr.create_head("gh pr create -H feat/x --title t"), "feat/x")
         self.assertIsNone(self.attr.create_head(CREATE))
 
+    def test_a_separator_inside_the_title_keeps_the_create(self):
+        # #2802, #2818: `[^;&|]` cut the segment at the title's `;`, its quote never closed, and the
+        # create went unrecorded
+        cmd = "gh pr create --head feat/sweep --title \"Sweep scratch; narrow a reply\" --body-file b.md 2>&1 | tail -1"
+        [seg] = [m.group(0) for m in self.attr.GH_PR_SEGMENT.finditer(cmd)]
+        self.assertTrue(seg.endswith("--body-file b.md 2>"), seg)
+        self.attr.record_request(seg, str(self.repo), {"session_id": SID, "transcript_path": str(self.transcript)})
+        self.assertEqual([r["branch"] for r in rb.records(self.store)], ["feat/sweep"])
+
+    def test_the_head_flag_stops_at_a_shell_separator(self):
+        for cmd in ("gh pr create --head fix/csv; echo done", "gh pr create -H fix/csv&& echo", "(gh pr create --head fix/csv)"):
+            self.assertEqual(rb._HEAD_FLAG.search(cmd)[1], "fix/csv", cmd)
+
     def test_only_on_create(self):
         event = {"session_id": SID, "transcript_path": str(self.transcript)}
         self.attr.record_request("gh pr edit 41 --body x", str(self.repo), event)

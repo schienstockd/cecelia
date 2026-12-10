@@ -116,7 +116,9 @@ function setShownFiles(vn: string, shown: string[]) {
   if (props.imageUid) settings.setLabelFilesHidden(props.imageUid, vn, new Set(filesOf(vn).filter(f => !shown.includes(f))))
 }
 
-// ── Colour by: a column of the segmentation's table (the column is a pick; recolouring is a look) ──
+// ── Colour: the one pick for points, mask and ribbons — populations, a track clustering, or a column of the
+//    segmentation's table (the column is a pick; recolouring is a look). The mask and the ribbons follow it
+//    (`maskColourFor`, `ribbonColourMode`). ──
 const colourCols = ref<ColourByColumns>(NO_COLOUR_BY)
 // `columnsTick`: a column was just written (the lens's Find similar) — refetch so it can be picked
 // latest-wins: an image / version switch whose earlier reply lands last must not offer its columns
@@ -133,8 +135,16 @@ const colourBy = computed(() => {
   return allColourBy(colourCols.value).includes(c) ? c : ''
 })
 // a long list on a 60-marker panel: searchable, cell columns and markers grouped
-const colourGroups = computed(() => colourByGroups(colourCols.value, {}, 'population'))
-const setColourBy = (c: string) => { if (props.setUid) settings.setColourBy(props.setUid, c) }
+const colourGroups = computed(() => colourByGroups(colourCols.value))
+const setColourBy = (c: string) => {
+  if (props.setUid) settings.setColourBy(props.setUid, c, colourCols.value.trackClusters.includes(c))
+}
+// a pick written without knowing its kind (a lens, an older pick, a restored still) is told it here
+watch([colourBy, colourCols], ([c, cols]) => {
+  if (!props.setUid || !c) return
+  const track = cols.trackClusters.includes(c)
+  if (track !== settings.getColourByTrack(props.setUid)) settings.setColourBy(props.setUid, c, track)
+})
 
 /** the folded pill's summary: the population types and ribbon families that are on */
 const summary = computed(() => [
@@ -231,9 +241,9 @@ const summary = computed(() => [
                   @update:model-value="v => setPop('trackclust', v)" />
       </div>
       <div v-if="colourGroups.length > 1" class="vw-onimg-group">
-        <div class="cc-eyebrow cc-fs-3xs" v-tooltip.bottom="'Colour tracks and labels by a cell property'">Colour by</div>
-        <SearchSelect class="cc-fs-2xs" :model-value="colourBy" :groups="colourGroups" aria-label="Colour by"
-                      v-tooltip.bottom="'Column that colours tracks and labels'" @update:model-value="setColourBy" />
+        <div class="cc-eyebrow cc-fs-3xs" v-tooltip.bottom="'Colours points, masks and ribbons'">Colour</div>
+        <SearchSelect class="cc-fs-2xs" :model-value="colourBy" :groups="colourGroups" aria-label="Colour"
+                      v-tooltip.bottom="'Populations, track clusters or a measure'" @update:model-value="setColourBy" />
       </div>
       <div v-if="viewerStore.trackHighlight || viewerStore.pickHighlight" class="vw-onimg-group vw-onimg-clear">
         <button v-if="viewerStore.pickHighlight" class="cc-btn cc-btn-ghost cc-btn-dense cc-fs-2xs"

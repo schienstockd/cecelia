@@ -19,7 +19,6 @@ import TrackSchemeView from '../plots/TrackSchemeView.vue'
 import MotifCardsView from '../plots/MotifCardsView.vue'
 import HmmStateCardsView from '../plots/HmmStateCardsView.vue'
 import PopPositionsView from '../plots/PopPositionsView.vue'
-import SetImagesView from '../plots/SetImagesView.vue'
 import SetRunsView from '../plots/SetRunsView.vue'
 import SetPopulationsView from '../plots/SetPopulationsView.vue'
 import KeptAnalysisView from '../plots/KeptAnalysisView.vue'
@@ -225,12 +224,8 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
       spatialAnalysis: ['region'],
     },
     visControls: ['legend', 'pointSize', 'fontSize'] },
-  // The set's images and its runs, as the image table and the Task Manager list them — so the Workbench
-  // shows what those pages show without leaving it. Read-only: neither selects for, runs or edits anything.
-  images: { label: 'Images',
-    answers: 'Which images are in this set, and how far along is each?',
-    keywords: ['image table', 'set'],
-    component: SetImagesView, workbench: true, category: 'look', sketch: 'image', rail: 'none' },
+  // The set's runs, as the Task Manager lists them — so the Workbench shows them without leaving it.
+  // Read-only: it runs nothing. (No Images view: the page's own image table already lists the set.)
   runs: { label: 'Runs',
     answers: 'What has been run on this set, and did it finish?',
     keywords: ['tasks', 'history', 'task manager'],

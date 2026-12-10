@@ -35,7 +35,12 @@ SPEC_DOC = """`spec` (what to show; the image supplies its store, channel names,
     | add "perTile": true for a range per tile (the legend then says so). Shared is what makes frames comparable.
   - `look`: overlays on every tile, drawn as the viewer draws them — a segmentation's cells:
     {"labelValueNames": ["<segmentation>"], "labelContour": 2 (outline px; 0 = filled), "labelOpacity": 1.0};
-    a neighbour graph: {"spatialGraphs": {"<name>": "#00ff00"}}. Omit for pixels only.
+    a neighbour graph: {"spatialGraphs": {"<name>": "#00ff00"}}. Omit for pixels only — but a still you
+    discuss a cell on wants the outlines, so the user can see which blob is a cell and whether touching
+    cells were split.
+  - `circles`: [{"x": 412, "y": 230, "r": 12, "colour": "#ffffff"}, …] — rings in level-0 px, at the same
+    place on every tile: mark the cell(s) you are talking about (x, y from get_object_ids; r a little over
+    the cell's radius). A moving cell leaves its ring, so ring it on one frame or a short strip.
   - `scaleBarUm`: bar length (none if omitted); `interpolation`: "pixels" (default, crisp) | "smooth"
   - `layout`: "strip" (default, frames in one line) | "grid" (frames wrapped into a near-square matrix)
   - `style`: {"tileMm": 20, "dpi": 300, "scaleBarOn": "first"|"last"|"all", "timeFormat": "clock"|"min"} —
