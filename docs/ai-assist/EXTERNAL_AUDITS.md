@@ -10,6 +10,18 @@ The session adds the tool's row to the [registry](#registry) in the same change 
 
 ## The procedure
 
+### 0. Which kind of audit is this?
+
+| Mode | Starts from | Question | What it usually yields |
+|---|---|---|---|
+| **Pull** | A gap we already have (an open plan, bug or need) | Should we adopt this for that gap? | Every *adopt* in the registry so far |
+| **Probe** | A link that arrived with no gap attached | Where do we disagree on our data? | Bugs in Cecelia: TACIT → per-cell AF correction, CoReg → drift fix, FastTIFF → OIR timepoint |
+
+A probe goes on only if **we can run it head-to-head on our data**, or **it makes the opposite
+assumption from ours on something we care about** (units, anisotropic z, the statistical unit, AF).
+Neither → one-line registry row and stop. "Can we learn anything?" is not a question for either mode.
+Say the mode in the row's *Question*.
+
 ### 1. Triage — about 10 minutes, answers four questions
 
 | | Question | Stop here when |
@@ -31,6 +43,11 @@ A tool's own claims (speed, "matches ImageJ", coverage badges) are hypotheses un
 - Language is not evidence: our heavy steps already run compiled code (cellpose on the GPU, numpy,
   Julia). A Rust or C++ tool is faster only where a timing says so.
 - Without the run, the verdict is at most **ideas**.
+- **Run it even when the verdict will be reject.** Where outputs disagree, find out which tool is
+  wrong before writing the verdict: a disagreement that is our bug gets fixed or handed off, and
+  the row names the PR. Most of what audits have shipped came this way.
+- A disagreement that is their bug may go to their tracker as a short note, once we have reproduced
+  it and with his go-ahead. Mark it as written by Claude.
 
 ### 3. Verdict — one of four
 
@@ -55,6 +72,8 @@ why not.
 
 | Tool | Looked at | Licence | Question | Verdict | Outcome |
 |---|---|---|---|---|---|
+| [biopb agent-napari](https://github.com/biopb/biopb) ([image.sc post](https://forum.image.sc/t/announcing-biopb-agent-napari/121352)) | 2026-12-06 | MIT | Check the agent scratch plan against theirs | ideas | Design matched; four gaps folded into [`AGENT_SCRATCH_PLAN.md`](../todo/AGENT_SCRATCH_PLAN.md) #2783: one worker per session, shared `scratch_env()` (from their `workflow_env()`), one call at a time per worker, audit hook as the write guard |
+| [Fiberpose](https://github.com/vikba/Fiberpose) | 2026-12-05 | GPL-3.0-only | Adopt, or build our own, for SHG fibres? | reject | Trained on 2D electron-microscope nanofibre mats; on our SHG it found noise, not fibres. Run beside `segment.ridges` on 3 planes; a size cutoff for the remaining speckle was dropped, and no softer option cleared it |
 | [Fig_Space](https://sites.imagej.net/Fig-Space/) (FigureJ successor, Fiji) | 2026-12-05 | none stated (source ships in the jar) | Figure-assembly ideas for the analysis board | ideas | 2D millimetre layout tool, nothing to measure. Taken: panel letters on the board and its export, matching the Legends. Not taken: free mm layout, multi-page, FigScript macros; Markdown text slot, linked image panels and a notebook slot only if asked |
 | [Mycolab](https://mycolab.hypha.run) | 2026-12-05 | MIT app; hosted coordinator | Run and coordinate parked agents from a browser? | reject | Not image analysis: an agent workspace. Done-by-command already = merge on green CI. Measured 9 Nov–3 Dec: 84 conflicts agents fixed alone, 4 needed him, 9 relays; same-batch overlapping PRs built on each other (5 same-topic pairs read), so no area guard or agent messaging |
 | [EVAnalyzer](https://github.com/evanalyzer/evanalyzer) | 2026-12-04 | PolyForm NC | Competitor? Rust desktop app, "complete" | ideas | 2D-only plate/slide tool, no speed comparison exists. Taken: a citation on every task, release provenance, this procedure |
