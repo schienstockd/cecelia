@@ -282,8 +282,11 @@ end
 # are `voxelUm` — `img_physical_sizes`, already converted to µm — so the label is µm, never the stored
 # unit (an image stored in nm would print µm values labelled "nm"). The one exception is an X or Y
 # unit with no known factor: `img_physical_sizes` leaves that number as stored, so it keeps its own name.
-function viewer_space_unit(meta::AbstractDict)::String
-    for A in ("X", "Y")
+#
+# `axes`: a bar measured along X alone (a movie's, sized from the X pixel size) names X's unit only — a
+# Y with an unknown unit says nothing about a bar in µm of X.
+function viewer_space_unit(meta::AbstractDict; axes = ("X", "Y"))::String
+    for A in axes
         u = Cecelia._meta_axis_length_unit(meta, A)
         (u isa AbstractString && !isempty(strip(u)) && Cecelia.length_unit_um(u) === nothing) && return String(u)
     end
@@ -1628,7 +1631,7 @@ end
 
 # The segmentations a captured view's pop POINT layers draw (`overlayPops[].valueName`), or `nothing`
 # when it names none — `overlay_legend_content` then pools over every segmentation. A ribbon entry is
-# skipped — the viewer's `pooledColourScale` pools its point layers only, so a ribbon's segmentation adds
+# skipped — the viewer's `drawnColourScale` pools its point layers with a pop drawn only, so a ribbon's segmentation adds
 # no levels there. A ribbon is told by its pop type: a track-grained one (`track` — cell-track and
 # whole-segmentation `_tracked` ribbons — or `trackclust`), never a point layer's type.
 _legend_is_ribbon(pp) = is_track_grained(_wstr_any(pp, :popType, "popType"))
@@ -1861,7 +1864,7 @@ function _resolve_movie_overlays_mask(img, img_err, arr, caxes, ov_raw, vnn;
                                   all_cells = all_cells,
                                   all_cells_colour = all_cells_col,
                                   colour_by = mask_cb, colour_overrides = mask_co,
-                                  scale_vns = dot_segmentations(img, plan, ov_vn, show_pops),
+                                  scale_vns = dot_segmentations(img, plan, ov_vn, show_pops; pop_type = ov_pt),
                                   files_hidden = get(mask_files_hidden(_ov(ov_raw, :maskFilesHidden, nothing)),
                                                      mask_vn, String[]))
                 if mask === nothing

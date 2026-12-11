@@ -891,4 +891,9 @@ end
                                              "PhysicalSizeYUnit" => "nm")) == "µm"
     # a Y left unconverted (no known factor) is not labelled µm either
     @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "micrometer", "PhysicalSizeYUnit" => "furlong")) == "furlong"
+    # a movie's bar is measured along X alone (µm of X): a Y in an unknown unit does not rename it
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "micrometer", "PhysicalSizeYUnit" => "furlong");
+                            axes = ("X",)) == "µm"
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "micrometer", "PhysicalSizeXUnit" => "pixel");
+                            axes = ("X",)) == "pixel"
 end

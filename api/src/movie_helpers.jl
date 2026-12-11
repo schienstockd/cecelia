@@ -593,8 +593,12 @@ end
 # pools over (`pooled_scale_segmentations`), so a swatch is the colour of the dots and mask cells it labels.
 _legend_colour_segmentations(img, config)::Vector{String} =
     (vn = String(_config_pop_segmentation(config));
+     pts = _cfg_maybe(config, "popTypes");
      pooled_scale_segmentations(dot_segmentations(img, _cfg_bool(config, "popAllSegmentations"), vn,
-                                                  _cfg_bool(config, "showPopulations")), vn))
+                                                  _cfg_bool(config, "showPopulations");
+                                                  pop_types = pts isa AbstractVector ? String[String(x) for x in pts] : String[],
+                                                  pop_eyes = parse_look_eyes(_cfg_maybe(config, "popEyes")),
+                                                  pop_type = _cfg_str(config, "popType", "flow")), vn))
 
 # Assemble the Julia-side title-card content for an image under a movie config (Phase H). Title = image
 # name + its attribute values ("MERTK — mouse 1 — location B"); the Populations / Tracks / Colour-by

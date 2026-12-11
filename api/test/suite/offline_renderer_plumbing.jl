@@ -202,6 +202,22 @@ end
         @test p3(nz) ≈ 100 / (64 * 1.02)          # 64 rows fill the 100-px height, 2% to spare
         @test p3(merge(nz, Dict("canvas" => Dict("width" => 400, "height" => 300)))) ≈ 300 / (64 * 1.02)
         @test p3(Dict{String,Any}(nz..., "camera" => Dict{String,Any}("angles" => [0, 0, 0], "zoom" => 2.0))) == 2.0
+        # The scale bar names the viewer's unit (`viewer_space_unit`): an XY unit with no known factor
+        # keeps its own name, so a movie and the viewer of the same image label the same bar alike.
+        seen = Ref{Any}(nothing)
+        bar(unit) = (render_view_stills(v2, [joinpath(dir, "sb.png")], [0]; specs = specs, channels = 0:1,
+                                        show_scale_bar = true, pixel_size_um = 0.5, space_unit = unit,
+                                        on_log = _ -> nothing,
+                                        via = (p, _d; on_log) -> (seen[] = p; nothing));
+                     seen[]["overlays"][1]["scaleBar"]["label"])
+        @test bar("µm") == "5 µm"                   # 64 px × 0.5 = 32 µm; 30 % = 9.6 → the 5 step
+        @test bar("pixel") == "5 pixel"
+        sb3(unit) = _view_state_render_params(v2, [nz], ["CH1", "CH2"]; default_specs = specs,
+            canvas_h = 100, canvas_w = 200, z_aniso = 1.0, render_quality = :draft,
+            show_timestamp = false, show_scale_bar = true, pixel_size_um = 0.5, time_step_min = nothing,
+            space_unit = unit, img = nothing, overlays_config = nothing,
+            on_log = _ -> nothing, caller = "test").params["overlays"][1]["scaleBar"]["label"]
+        @test endswith(sb3("furlong"), " furlong") && endswith(sb3("µm"), " µm")
     end
 end
 

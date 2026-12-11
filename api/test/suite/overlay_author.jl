@@ -295,6 +295,15 @@ end
             @test dot_segmentations(img, (; pop_all_segs = false), "B", true) == ["B"]
             @test dot_segmentations(img, (; pop_all_segs = false), "B", false) == String[]
             @test "B" in dot_segmentations(img, (; pop_all_segs = true), "B", true)
+            # a segmentation whose pops are all hidden by the look's eyes draws no dot and adds no level
+            # (the viewer's `drawnColourScale`); one eye on brings it back
+            pops_b = resolve_pops(img, "flow"; value_name = "B")
+            @test !isempty(pops_b)
+            eyes(on) = Dict("B" => Dict{String,Bool}("flow::$(p.path)" => on(p) for p in pops_b))
+            @test !("B" in dot_segmentations(img, (; pop_all_segs = true, pop_types = ["flow"],
+                                                     pop_eyes = eyes(_ -> false)), "B", true))
+            @test "B" in dot_segmentations(img, (; pop_all_segs = true, pop_types = ["flow"],
+                                                  pop_eyes = eyes(p -> p.path == pops_b[1].path)), "B", true)
 
             # colour_labels — recolour every id in the mask by an obs column. Total overrides
             # → every id gets the same colour, proving the resolver hits every id in the dict

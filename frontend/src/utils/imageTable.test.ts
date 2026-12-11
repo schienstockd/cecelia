@@ -57,6 +57,15 @@ describe('sortImages', () => {
     expect(names(imgs)).toEqual(['a', 'b'])
   })
 
+  it('sorts scale by X in its own unit (PhysicalSizeXUnit), as the scale column shows it', () => {
+    // a: X = 800 nm = 0.8 µm; b: X = 0.5 µm. Read in the shared µm, a would be 800 µm.
+    const a = img({ uid: 'a', physicalSizeX: 800, physicalSizeY: 800, physicalSizeUnit: 'micrometer',
+                    extraMeta: { PhysicalSizeXUnit: 'nm' } })
+    const b = img({ uid: 'b', physicalSizeX: 0.5, physicalSizeY: 0.5, physicalSizeUnit: 'micrometer' })
+    expect(imageSortValue(a, 'scale')).toBeCloseTo(0.8)
+    expect(names(sortImages([a, b], 'scale', 'asc'))).toEqual(['b', 'a'])
+  })
+
   it('imageSortValue reads attr columns and treats missing as null', () => {
     expect(imageSortValue(img({ attr: { Treatment: 'X' } }), 'attr:Treatment')).toBe('X')
     expect(imageSortValue(img({}), 'attr:Treatment')).toBeNull()
