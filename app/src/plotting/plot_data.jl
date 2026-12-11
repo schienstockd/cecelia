@@ -211,7 +211,7 @@ end
 # position (was the population-summary "stats does nothing" bug).
 function _path_from_sid(vn::AbstractString, sid::AbstractString)::String
     if !isempty(vn) && startswith(sid, vn * "/")
-        return String(sid[length(vn)+2:end])
+        return String(chopprefix(sid, vn * "/"))   # bytes, not chars: vn may be non-ASCII
     end
     return String(sid)
 end

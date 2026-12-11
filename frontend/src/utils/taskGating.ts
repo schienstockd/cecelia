@@ -16,6 +16,7 @@
 
 import type { TaskDef } from '../tasks/types'
 import type { CciaImage } from '../stores/project'
+import { pixelUnitAssumed } from './physicalSize'
 
 export type Axis = 'T' | 'Z' | 'C' | 'Y' | 'X'
 
@@ -35,12 +36,13 @@ export type ScaleAxis = 'XY' | 'Z' | 'T'
 /**
  * Which physical scales the image RECORDS. Mirrors Cecelia.img_scale_axes (Julia): `XY` needs both
  * pixel sizes, `Z` needs the z spacing, `T` needs the frame interval — each present and > 0, because
- * a zero is not a measurement.
+ * a zero is not a measurement. A pixel size whose unit the import only assumed (`pixelUnitAssumed`)
+ * is not recorded either.
  */
 export function imageScales(img: CciaImage): Set<ScaleAxis> {
   const out = new Set<ScaleAxis>()
   const pos = (v: number | null | undefined) => v != null && v > 0
-  if (pos(img.physicalSizeX) && pos(img.physicalSizeY)) out.add('XY')
+  if (pos(img.physicalSizeX) && pos(img.physicalSizeY) && !pixelUnitAssumed(img)) out.add('XY')
   if (pos(img.physicalSizeZ)) out.add('Z')
   if (pos(img.timeIncrement)) out.add('T')
   return out

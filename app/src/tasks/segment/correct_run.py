@@ -14,6 +14,9 @@ Parameter contract (JSON written by Julia):
   ops         - list of ops, each `{op: 'label.merge'|'label.remove', t: int, ids: [int, ...],
                                     into?: int}` — pre-validated Julia-side
   resultFile  - absolute path to write `{perOpPixels, nLabelsBefore, nLabelsAfter}` for Julia
+  siblings    - the segmentation's other stores, `[{path, derived}]` (`derived` = grown from the base,
+                the halo; else matched to it, a nucleus). Rewritten onto the corrected ids in the same
+                pass and swapped with the base (`label_sibling_utils.carry_label_rewrite`).
 
 WHY OP-BY-OP INSTEAD OF THE FOLDED REWRITE. Julia's `build_rewrite` folds ops within a frame into a
 single {src → tgt} table (one pass per frame). We choose the OP-BY-OP path here because the per-op
@@ -27,6 +30,7 @@ store gets as many levels as the IMAGE — a single-level input comes out pyrami
 viewer has a level to draw.
 """
 
+import contextlib
 import json
 import os
 
@@ -41,6 +45,7 @@ import cecelia.utils.ome_xml_utils as ome_xml_utils
 import cecelia.utils.script_utils as script_utils
 from cecelia.utils.atomic_io import write_json_atomic
 from cecelia.utils.dim_utils import DimUtils
+from cecelia.utils.label_sibling_utils import carry_label_rewrite
 
 
 def _t_axis(dim_utils, level_shape):
@@ -107,10 +112,15 @@ def _rasterise_polyline(xs, ys, shape):
     return mask
 
 
-def _apply_split_2d_inplace(frame2d, id_, xs, ys, log):
+def _apply_split_2d_inplace(frame2d, id_, xs, ys, log, next_free=None):
     """Core 2D split: mutate `frame2d` in place; return pixels reassigned. Called with a plane —
     either a 2D labels frame (T-only, ZYX-less) OR one z-slice of a 3D frame. The 3D dispatch
-    lives in `_apply_split_inplace` below."""
+    lives in `_apply_split_inplace` below.
+
+    `next_free` — a one-item list holding the lowest id no store of the segmentation uses at ANY
+    timepoint, advanced past each id minted here. Ids are unique across timepoints and a sibling
+    store may still hold a ring or nucleus under an id the base lost, so the frame's own max + 1
+    (the fallback, `None`) can name another timepoint's cell or inherit a leftover."""
     from scipy.ndimage import label as cc_label
     mask = (frame2d == id_)
     if not mask.any():
@@ -126,7 +136,7 @@ def _apply_split_2d_inplace(frame2d, id_, xs, ys, log):
     sizes = np.bincount(labeled.ravel())
     ordering = sorted(range(1, n + 1), key=lambda k: -int(sizes[k]))
     frame_max = int(frame2d.max())
-    next_id = frame_max + 1
+    next_id = frame_max + 1 if next_free is None else max(frame_max + 1, next_free[0])
     reassigned = 0
     # Smaller fragments get fresh ids first, before the cut pixels are explicitly re-stamped —
     # order matters: if the cut re-stamp ran first, a small fragment sitting adjacent to the cut
@@ -139,6 +149,8 @@ def _apply_split_2d_inplace(frame2d, id_, xs, ys, log):
         reassigned += n_pix
         log.log(f'>> split label {id_} → new label {next_id} ({n_pix} px)')
         next_id += 1
+    if next_free is not None:
+        next_free[0] = next_id
     # Cut pixels: explicitly re-stamped to id_ (the largest fragment inherits the id). Today they
     # already hold id_ because we never zero the mask before the fragment loop — but that's an
     # invariant we shouldn't rely on. A future reorder (e.g. zeroing the mask first, then filling
@@ -147,7 +159,7 @@ def _apply_split_2d_inplace(frame2d, id_, xs, ys, log):
     return reassigned
 
 
-def _apply_split_inplace(frame, op, log):
+def _apply_split_inplace(frame, op, log, next_free=None):
     """Dispatch a split op to the right plane. `frame` is:
       - 2D `(Y, X)`   — labels store has no Z axis, apply straight.
       - 3D `(Z, Y, X)` — one t-frame of a `(T, Z, Y, X)` store, slice the plane given by `op['z']`
@@ -159,7 +171,7 @@ def _apply_split_inplace(frame, op, log):
     xs = [int(x) for x in op['xs']]
     ys = [int(y) for y in op['ys']]
     if frame.ndim == 2:
-        return _apply_split_2d_inplace(frame, id_, xs, ys, log)
+        return _apply_split_2d_inplace(frame, id_, xs, ys, log, next_free)
     if frame.ndim == 3:
         # 3D labels: split is per-plane. `z` MUST be present — the brush passes it. A caller-side
         # bug that drops it surfaces as a warn + no-op rather than a silent apply-to-plane-0.
@@ -172,7 +184,7 @@ def _apply_split_inplace(frame, op, log):
             log.log(f'[WARN] label.split: z={zi} out of range [0, {frame.shape[0]-1}] — skipping.')
             return 0
         plane = frame[zi]
-        n = _apply_split_2d_inplace(plane, id_, xs, ys, log)
+        n = _apply_split_2d_inplace(plane, id_, xs, ys, log, next_free)
         # `plane` is a view into `frame`; in-place mutation already reached the parent array. The
         # explicit re-assign is redundant on a numpy view but cheap, and keeps the dispatch honest
         # if a future refactor materialises `plane` via `.copy()`.
@@ -182,7 +194,7 @@ def _apply_split_inplace(frame, op, log):
     return 0
 
 
-def _apply_op_inplace(frame, op, log):
+def _apply_op_inplace(frame, op, log, next_free=None):
     """Apply one op to `frame` in place; return the number of pixels rewritten by this op.
 
     The count is measured AT THE TIME the op fires — a merge queued after another merge that
@@ -192,7 +204,7 @@ def _apply_op_inplace(frame, op, log):
     """
     kind = op['op']
     if kind == 'label.split':
-        return _apply_split_inplace(frame, op, log)
+        return _apply_split_inplace(frame, op, log, next_free)
     ids = [int(x) for x in op['ids']]
     if kind == 'label.merge':
         into = int(op['into'])
@@ -286,16 +298,55 @@ def run(params: dict):
     else:
         labels_before |= _unique_labels(np.asarray(src[:]))
 
+    # The siblings carry the base's ids pixel for pixel, so they must have its shape — checked before
+    # anything is staged, so a mismatch fails the run with every store as it was.
+    siblings = []
+    for sib in params.get('siblings') or []:
+        sib_levels, _ = zarr_utils.open_as_zarr(sib['path'], as_dask=False)
+        if tuple(sib_levels[0].shape) != tuple(src.shape):
+            raise RuntimeError(f"sibling store {sib['path']} has shape {tuple(sib_levels[0].shape)}, "
+                               f'the labels {tuple(src.shape)} — cannot carry the correction onto it')
+        siblings.append((sib['path'], sib_levels[0], bool(sib.get('derived'))))
+
+    # A split mints ids above every id any store of the segmentation holds, at any timepoint.
+    next_free = None
+    if any(op['op'] == 'label.split' for op in ops):
+        top = max(labels_before, default=0)
+        for (_, sib_src, _) in siblings:
+            frames = (np.asarray(sib_src[tt]) for tt in range(n_frames)) if t_idx == 0 \
+                else (np.asarray(sib_src[:]),)
+            top = max([top] + [int(f.max()) for f in frames])
+        next_free = [top + 1]
+
     # ── Stage the write ─────────────────────────────────────────────────────
     log.log(f'>> stage: {labels_path}')
     per_op_pixels = [0] * len(ops)
     labels_after = set()
 
-    with zarr_utils.staged_store(labels_path) as staging:
+    with contextlib.ExitStack() as stack:
+        staging = stack.enter_context(zarr_utils.staged_store(labels_path))
         # `kind='labels'` picks the store_compressor labels codec — Decision 3.
         group, level0, pchunks = zarr_utils.open_multiscales_for_writing(
             staging, src.shape, src.dtype, dim_utils, nscales=nscales, kind='labels',
             axes=labels_axes, reference_zarr=labels_path)
+        sib_out = []
+        for (sib_path, sib_src, derived) in siblings:
+            log.log(f'>> stage sibling: {sib_path}')
+            sib_staging = stack.enter_context(zarr_utils.staged_store(sib_path))
+            sg, s0, sch = zarr_utils.open_multiscales_for_writing(
+                sib_staging, sib_src.shape, sib_src.dtype, dim_utils, nscales=nscales, kind='labels',
+                axes=labels_axes, reference_zarr=sib_path)
+            sib_out.append((sib_path, sib_src, derived, sib_staging, sg, s0, sch))
+
+        # A frame no op touched is copied — except a halo, which is carried anyway: that drops a ring
+        # left under an id the base no longer holds (an earlier correction that rewrote the base only).
+        def write_siblings(idx, old, new):
+            for (_, sib_src, derived, _, _, s0, _) in sib_out:
+                sib = np.asarray(sib_src[idx])
+                if old is None and not derived:
+                    s0[idx] = sib
+                else:
+                    s0[idx] = carry_label_rewrite(new if old is None else old, new, sib, derived)
 
         # Group ops by t so we process each frame once and apply all its ops in sequence.
         ops_by_t = {}
@@ -305,18 +356,22 @@ def run(params: dict):
         if t_idx == 0:
             for tt in range(n_frames):
                 frame = np.asarray(src[tt])                     # numpy copy — mutation-safe
+                old = frame.copy() if sib_out and tt in ops_by_t else None
                 for (i, op) in ops_by_t.get(tt, []):
-                    per_op_pixels[i] = _apply_op_inplace(frame, op, log)
+                    per_op_pixels[i] = _apply_op_inplace(frame, op, log, next_free)
                 level0[tt] = frame
+                write_siblings(tt, old, frame)
                 labels_after |= _unique_labels(frame)
                 if (tt + 1) % max(1, n_frames // 10) == 0:
                     log.log(f'[PROGRESS] {tt + 1}/{n_frames}')
         else:
             # Still image / no T axis: whole array in one pass, all ops apply against t=0.
             frame = np.asarray(src[:])
+            old = frame.copy() if sib_out and ops_by_t.get(0) else None
             for (i, op) in ops_by_t.get(0, []):
-                per_op_pixels[i] = _apply_op_inplace(frame, op, log)
+                per_op_pixels[i] = _apply_op_inplace(frame, op, log, next_free)
             level0[:] = frame
+            write_siblings(slice(None), old, frame)
             labels_after |= _unique_labels(frame)
             log.log(f'[PROGRESS] 1/1')
 
@@ -328,6 +383,9 @@ def run(params: dict):
         # consumer treat the padded borders as data (that's the incident `carry_valid_box`
         # exists for).
         zarr_utils.carry_valid_box(labels_path, staging)
+        for (sib_path, _, _, sib_staging, sg, s0, sch) in sib_out:
+            zarr_utils.write_label_pyramid(sg, s0, labels_axes, nscales, sch)
+            zarr_utils.carry_valid_box(sib_path, sib_staging)
 
     log.log(f'>> {len(labels_before)} labels before → {len(labels_after)} after')
     log.log(f'>> per-op pixels: {per_op_pixels}')

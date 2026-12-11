@@ -223,7 +223,7 @@ function img_label_files(img::CciaImage, value_name::AbstractString)::Vector{Pai
     out = Pair{String,String}[]
     for f in filenames[2:end]
         s = stem(f)
-        suffix = startswith(s, base) && length(s) > length(base) ? s[length(base)+1:end] : s
+        suffix = startswith(s, base) && ncodeunits(s) > ncodeunits(base) ? String(chopprefix(s, base)) : s
         path = joinpath(img_labels_dir(img), String(f))
         isdir(path) && push!(out, suffix => path)
     end
@@ -467,7 +467,7 @@ function img_track_value_names(img::CciaImage)::Vector{String}
     dir = img_label_props_dir(img)
     isdir(dir) || return String[]
     suffix = TRACK_PROPS_SUFFIX * ".h5ad"
-    sort!(String[f[1:end-length(suffix)] for f in readdir(dir) if endswith(f, suffix)])
+    sort!(String[String(chopsuffix(f, suffix)) for f in readdir(dir) if endswith(f, suffix)])
 end
 
 # Per-branch (skeleton) table suffix. A skeletonised segmentation gets a companion `.h5ad` holding
@@ -507,7 +507,7 @@ function img_branch_value_names(img::CciaImage)::Vector{String}
     dir = img_label_props_dir(img)
     isdir(dir) || return String[]
     suffix = BRANCH_PROPS_SUFFIX * ".h5ad"
-    sort!(String[f[1:end-length(suffix)] for f in readdir(dir) if endswith(f, suffix)])
+    sort!(String[String(chopsuffix(f, suffix)) for f in readdir(dir) if endswith(f, suffix)])
 end
 
 """The image's branch-labels directory — `{proj}/1/{uid}/branchLabels`. Skeleton label zarrs live
@@ -1020,7 +1020,10 @@ end
     img_is_calibrated(img) -> Bool
 
 Whether the image carries a real physical pixel size (`PhysicalSizeX` **and** `PhysicalSizeY` present
-and > 0). `PhysicalSizeZ` is not required — a 2D image legitimately has none.
+and > 0, with a unit the source really recorded). `PhysicalSizeZ` is not required — a 2D image
+legitimately has none. A size whose unit the import only assumed (`PIXEL_UNIT_ASSUMED_KEY`: a TIFF
+with ResolutionUnit NONE, its number labelled µm by Bio-Formats) is not calibrated — that number is
+pixels per pixel, the case this gate exists to stop; a calibration edit clears the mark.
 
 The companion to `img_physical_sizes`, which defaults a missing axis to `1.0` so that measures stay
 correct in pixel units. That default is deliberately indistinguishable from a genuine 1 µm/px, so any
@@ -1029,6 +1032,12 @@ consumer that *reports* µm (rather than just computing) needs this to tell "unc
 as microns. (`api_images_meta_get` keeps the same distinction for the UI by reading `meta` raw.)
 """
 img_is_calibrated(img::CciaImage)::Bool =
+    img_xy_size_recorded(img) && get(img.meta, PIXEL_UNIT_ASSUMED_KEY, false) !== true
+
+"""`PhysicalSizeX` and `PhysicalSizeY` present and > 0, whatever their unit — `img_is_calibrated` minus the
+assumed-unit rule. For a reader that must keep using an assumed scale something was already built on
+(a gating map drawn in µm), never to decide whether µm may be used."""
+img_xy_size_recorded(img::CciaImage)::Bool =
     _meta_positive(img, "PhysicalSizeX") && _meta_positive(img, "PhysicalSizeY")
 
 """One `meta` key, present and parseable and > 0. The definition of "recorded" for a scale — a
@@ -1087,7 +1096,9 @@ function img_defaulted_scale(img::CciaImage, need::Set{Symbol})::Dict{String,Str
     isempty(need) && return out
     m, axes, have = img.meta, img_axes(img), img_scale_axes(img)
     absent(keys...) = any(k -> (v = get(m, k, nothing); isnothing(v) || v == ""), keys)
-    bad(keys...) = absent(keys...) ? "missing" : "invalid"
+    # recorded and positive yet not `have`: only an assumed unit (`img_is_calibrated`) — used as µm
+    bad(keys...) = absent(keys...) ? "missing" :
+                   all(k -> _meta_positive(img, k), keys) ? "unknownUnit" : "invalid"
     if :XY ∈ need || :Z ∈ need
         if :XY ∉ have
             out["xy"] = bad("PhysicalSizeX", "PhysicalSizeY")

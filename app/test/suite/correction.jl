@@ -681,3 +681,18 @@ end
     @test Set(keys(d)) == Set(["kind", "op", "trackIds", "atT", "centroid", "severity", "reason", "advice"])
     @test d["centroid"] isa Vector && length(d["centroid"]) == 2
 end
+
+# result-93b0d68f — a correction rewrites the segmentation's halo / nuc stores with the base, so the
+# runner is handed each one and told which is grown from the base (halo) and which matched (nuc).
+@testset "label correction — sibling stores go to the runner" begin
+    img = CciaImage(; uid = "i1", dir = mktempdir())
+    img.labels["cells"] = ["cells.zarr", "cells_nuc.zarr", "cells_halo.zarr"]
+    for f in img.labels["cells"]
+        mkpath(joinpath(img._dir, "labels", f))
+    end
+    sibs = Cecelia.correction_sibling_stores(img, "cells")
+    @test [basename(s.path) for s in sibs] == ["cells_nuc.zarr", "cells_halo.zarr"]
+    @test [s.derived for s in sibs] == [false, true]
+    img.labels["solo"] = ["solo.zarr"]
+    @test isempty(Cecelia.correction_sibling_stores(img, "solo"))
+end

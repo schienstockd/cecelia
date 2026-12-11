@@ -109,7 +109,7 @@ function _chain_summaries(proj::CciaProject)
     out = Any[]
     for f in sort(readdir(dir))
         endswith(f, ".json") || continue
-        t = try load_chain_template(proj, f[1:end-5]) catch; continue end
+        t = try load_chain_template(proj, String(chopsuffix(f, ".json"))) catch; continue end
         push!(out, (; name = t.name, tasks = unique(String[n.fn for n in t.nodes])))
     end
     out

@@ -310,6 +310,24 @@ end
     end
 end
 
+# fanout-f3b76c80 — an assumed unit is not a calibration: the µm gate (`requires.scale`, `um_scale`)
+# blocks the image until a calibration edit clears the mark, as QC's `pixel_size_no_unit` says.
+@testset "An assumed pixel unit does not pass the µm calibration gate" begin
+    img = CciaImage(; uid = "i1", dir = mktempdir())
+    img.meta = Dict{String,Any}("PhysicalSizeX" => 1.0, "PhysicalSizeY" => 1.0, "PhysicalSizeZ" => 2.0,
+                                "PhysicalSizeUnit" => "micrometer", "SizeZ" => 5,
+                                Cecelia.PIXEL_UNIT_ASSUMED_KEY => true)
+    @test !img_is_calibrated(img)
+    @test :XY ∉ img_scale_axes(img)
+    @test img_defaulted_scale(img, Set([:Z]))["xy"] == "unknownUnit"   # the number is used as µm
+    img.meta["PhysicalSizeX"] = 0.0                                     # a zero is still invalid
+    @test img_defaulted_scale(img, Set([:Z]))["xy"] == "invalid"
+    img.meta["PhysicalSizeX"] = 1.0
+    delete!(img.meta, Cecelia.PIXEL_UNIT_ASSUMED_KEY)                   # what a calibration edit does
+    @test img_is_calibrated(img)
+    @test :XY ∈ img_scale_axes(img)
+end
+
 @testset "Register: channel plan, names, acquisition and per-cycle QC (pure helpers)" begin
     # three cycles, DAPI first in each; cycle 3 has three channels
     plan = Cecelia._register_channel_plan([4, 4, 3], [0, 0, 0], true)

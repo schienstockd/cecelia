@@ -439,7 +439,9 @@ const _POP_DF_CACHE = BoundedCache(64; max_bytes = 1 << 30, nbytes = _df_nbytes)
 #     only ccid.json.
 function _gating_inputs_stamp(img::CciaImage, vn::AbstractString)::String
     io = IOBuffer()
-    print(io, img_is_calibrated(img) ? first(img_physical_sizes(img)) : "uncal")
+    # the sizes `load_pop_tree` may scale by — incl. an assumed unit under a µm map — and the mark
+    print(io, img_xy_size_recorded(img) ? first(img_physical_sizes(img)) : "uncal",
+          img_is_calibrated(img) ? "" : "?")
     gd = gating_dir(img._dir)
     if isdir(gd)
         for f in sort(readdir(gd))

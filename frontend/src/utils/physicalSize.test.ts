@@ -109,6 +109,13 @@ describe('calibratedPixelSizesUm', () => {
     ])).toEqual([0.5, 0.041])
     expect(calibratedPixelSizesUm(undefined)).toEqual([])
   })
+
+  it('skips a pixel size whose unit the import only assumed (fanout-f3b76c80)', () => {
+    expect(calibratedPixelSizesUm([
+      { physicalSizeX: 1, physicalSizeUnit: 'micrometer', extraMeta: { PhysicalSizeUnitAssumed: true } },
+      { physicalSizeX: 0.5, physicalSizeUnit: 'micrometer' },
+    ])).toEqual([0.5])
+  })
 })
 
 describe('calibratedPixelSizesUm — per-axis X unit', () => {
