@@ -55,6 +55,7 @@ class _ReviewFixture(_Fixture):
         out = io.StringIO()
         self.launched = []
         launch = kw.pop("launch", lambda prompt, cwd: self.launched.append(prompt))
+        kw.setdefault("show_all", True)   # the cards' mechanics; `AutoHeldTest` covers what --auto holds back
         n = self.rv.run_queue(self.record, read=self.keys(*presses), out=out, path=self.log, use_colour=False,
                               width=80, launch=launch, **kw)
         return n, out.getvalue()
@@ -681,6 +682,43 @@ class ReadKeyTest(unittest.TestCase):
     def test_ctrl_d_is_end_of_input(self):
         with self.assertRaises(EOFError):
             self.press(b"\x04")
+
+
+
+class AutoHeldTest(_ReviewFixture):
+    """Work `--auto` still has in hand isn't a card: the owner would only start what the nightly window
+    starts anyway. What it gave up on, and what it may never take, still is."""
+
+    def setUp(self):
+        super().setUp()
+        fix = {"verdict": "fix", "date": "2026-10-05", "effect": "drops the tail", "evidence": "b.py:9",
+               "impact": "result"}
+        self.record = self.build(bugs=[
+            _bug("B1", file="1.py", branch="feat/1", verify=fix),                                 # --auto takes it
+            _bug("B2", file="2.py", branch="feat/2", verify=fix),                                 # --auto left it
+            _bug("B3", file="3.py", branch="feat/3"),                                             # never verified
+            _bug("B4", file="4.py", branch="feat/4", verify={**fix, "impact": "hygiene"}),        # digest only
+            _bug("B5", file="5.py", branch="feat/5", verify=fix)])                                # PR waits on CI
+        self.rv.append_auto({"record": "2026-10-05", "ref": "B2", "key": "fanout-b2", "outcome": "left",
+                             "reason": "Stopped at its PR: CI fails.", "pr_url": "u2", "stage": "pr"})
+        self.rv.append_auto({"record": "2026-10-05", "ref": "B5", "key": "fanout-b5", "outcome": "left",
+                             "reason": "CI couldn't run.", "pr_url": "u5", "stage": "ci-infra"})
+
+    def test_queued_and_ci_waiting_bugs_are_held_the_rest_are_the_owners(self):
+        self.assertEqual(self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()), {"B1", "B5"})
+
+    def test_the_queue_hides_them_and_says_so(self):
+        _, out = self.queue("q", show_all=False)
+        self.assertIn("2 not shown: queued for the nightly --auto fix, or its PR waits on a CI re-check", out)
+        self.assertIn("B2 · work", out)
+        self.assertNotIn("B1 · work", out)
+        self.assertNotIn("B5 · work", out)
+
+    def test_all_shows_them(self):
+        _, out = self.queue("n", "n", "n", "n", "q", show_all=True)
+        self.assertNotIn("not shown: queued", out)
+        self.assertIn("B1 · work", out)
+        self.assertIn("B5 · work", out)
 
 
 if __name__ == "__main__":
