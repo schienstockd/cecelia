@@ -2,9 +2,12 @@
 docs/todo/REQUEST_LEDGER_PLAN.md P1b).
 
 Pinned here:
-- **One entry per ask,** with every merged PR of it and the newest record's scrubbed block (never its
-  raw prompts); records with no ask, of another repo, or whose PR hasn't merged are not offered.
-- **At most 60 entries,** oldest first; the rest wait.
+- **One entry per ask, headed by its first merged PR,** its other PRs listed under it, then the newest
+  record's scrubbed block (never its raw prompts); records with no ask, of another repo, or whose PR
+  hasn't merged are not offered.
+- **Only typed prompts:** a brief code wrote (judge-review's) or a `!` command is dropped from a stored
+  record and the block rebuilt; an ask with nothing typed has no entry.
+- **At most 60 entries,** by merge date; the rest wait.
 - **One ledger PR at a time:** an open `requests/*` PR makes the run a no-op.
 - **After the merge,** offered records whose entry survived become `published`, cut ones `withheld`,
   and a cut ask never comes back.
@@ -130,18 +133,62 @@ class LedgerBase(unittest.TestCase):
 
 class EntriesTest(LedgerBase):
     def test_one_entry_per_ask_with_all_its_prs_and_the_newest_block(self):
-        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a", f"{rb.HEADING}\n\n> old block\n")
-        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T050000Z", "feat/b", f"{rb.HEADING}\n\n> new block\n")
+        old = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a", f"{rb.HEADING}\n\n> old block\n")
+        new = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T050000Z", "feat/b", f"{rb.HEADING}\n\n> new block\n")
+        self._with_prompts(old, "old block")
+        self._with_prompts(new, "new block, at /mnt/share/x")
         gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-20T05:01:00Z")])
         rc, out = self.generate(gh, dry_run=True)
         self.assertEqual(rc, 0)
         self.assertEqual(out.count("<!-- request: s1/2026-11-20T01:00:00.000Z -->"), 1)
         self.assertIn("> new block", out)
         self.assertNotIn("old block", out)
-        self.assertNotIn("raw prompt text", out)   # never `prompts`
         self.assertNotIn("go ahead", out)          # never `approvals`
-        self.assertIn("- #11 Change 11 (merged 21 Nov)", out)
-        self.assertIn("- #12 Change 12 (merged", out)
+        self.assertIn("### #11 Change 11 (merged 21 Nov)\n\n- also #12 Change 12 (merged 21 Nov)\n\n**", out)
+        self.assertIn("> new block, at <path>", out)   # scrubbed today, from the raw prompts
+        self.assertNotIn("/mnt/share", out)
+
+    def test_entries_follow_the_merge_dates_not_the_asks(self):
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        self.record("s2", "2026-11-21T01:00:00.000Z", "20261121T013000Z", "feat/b")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z", "2026-11-25T00:00:00Z"),
+                     pr(12, "feat/b", "2026-11-21T01:31:00Z", "2026-11-22T00:00:00Z")])
+        rc, out = self.generate(gh, dry_run=True)
+        self.assertLess(out.index("### #12 Change 12"), out.index("### #11 Change 11"))
+
+    def _with_prompts(self, path: pathlib.Path, *texts: str) -> None:
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        rec["prompts"] = [{"ts": f"2026-11-20T01:0{i}:00.000Z", "text": t} for i, t in enumerate(texts)]
+        path.write_text(json.dumps(rec), encoding="utf-8")
+
+    def test_a_judge_brief_or_a_shell_command_is_not_an_ask(self):
+        brief = ("Work bug B49 (`fanout-d630dc1a`) from the weekly judge record of 2026-12-01 "
+                 "(`/state/judge-runs/2026-12-01.json`).\n\nWhere: `a.jl:3`")
+        only = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        self._with_prompts(only, brief, "<bash-input>pixi run park</bash-input>")
+        mixed = self.record("s2", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/b")
+        self._with_prompts(mixed, brief, "the fix also needs the legend renamed")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z"), pr(12, "feat/b", "2026-11-20T01:31:00Z")])
+        offer, waiting = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
+        self.assertEqual([e.key for e in offer], ["s2/2026-11-20T01:00:00.000Z"])
+        self.assertIn("> the fix also needs the legend renamed", offer[0].text())
+        self.assertNotIn("judge record", offer[0].text())
+
+    def test_a_block_withheld_for_an_unknown_uid_is_rebuilt(self):
+        path = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a", f"{rb.HEADING}\n\n{rb.WITHHELD}\n")
+        self._with_prompts(path, "the data is in Zq4Rt8 on the other box")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
+        [entry], _ = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
+        self.assertIn("> the data is in <uid> on the other box", entry.text())
+        self.assertNotIn(rb.WITHHELD, entry.text())
+
+    def test_a_stored_block_todays_check_flags_is_rebuilt(self):
+        path = self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a",
+                           f"{rb.HEADING}\n\n> check /mnt/staging/Lab/someone\n")
+        self._with_prompts(path, "check /mnt/staging/Lab/someone")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z")])
+        [entry], _ = rl.entries(rb.records(self.store), rl.PrFinder(gh.heads, gh.run, None), REPO, uids=())
+        self.assertIn("> check <path>", entry.text())
 
     def test_records_with_no_ask_another_repo_or_no_merged_pr_are_skipped(self):
         self.record("s1", "", "20261120T013000Z", "feat/a")
@@ -171,7 +218,7 @@ class EntriesTest(LedgerBase):
         rec = json.loads(path.read_text(encoding="utf-8"))
         path.write_text(json.dumps({**rec, "pr": 11}), encoding="utf-8")
         rc, out = self.generate(FakeGh([pr(11, "feat/x", "2026-11-20T01:31:00Z")]), dry_run=True)
-        self.assertIn("- #11 Change 11", out)
+        self.assertIn("### #11 Change 11", out)
 
 
 class RunTest(LedgerBase):
@@ -197,6 +244,20 @@ class RunTest(LedgerBase):
         self.assertIn("#800 (requests/2026-11-24) is still open", out)
         self.assertEqual(gh.created, [])
         self.assertEqual(git("branch", "--list", "requests/*", cwd=self.origin), "")
+        self.assertEqual(set(self.statuses().values()), {"pending"})
+
+    def test_an_open_offer_on_any_branch_makes_the_run_a_no_op(self):
+        # entries offered from a branch outside requests/ (the first batch rode in a fix/ PR) are still
+        # pending while it is open: a second ledger PR would offer them again, and both merging doubles them
+        self.record("s1", "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")
+        rl.offered_path(self.store).write_text(json.dumps(
+            {"fix/ledger": {"keys": ["s1/2026-11-20T01:00:00.000Z"], "records": [], "texts": {}}}), encoding="utf-8")
+        gh = FakeGh([pr(11, "feat/a", "2026-11-20T01:31:00Z"),
+                     pr(700, "fix/ledger", "2026-11-24T00:00:00Z", None, "OPEN")])
+        rc, out = self.generate(gh)
+        self.assertEqual(rc, 0)
+        self.assertIn("fix/ledger is still open", out)
+        self.assertEqual(gh.created, [])
         self.assertEqual(set(self.statuses().values()), {"pending"})
 
     def test_a_run_opens_one_ledger_pr_from_its_own_worktree(self):
@@ -281,7 +342,7 @@ class SettleTest(LedgerBase):
         self.assertIn("requests/2026-12-01", json.loads(rl.offered_path(self.store).read_text(encoding="utf-8")))
 
     def test_a_rewritten_entry_publishes_and_is_counted_as_rewritten(self):
-        prs = self._offer_and_merge(lambda text: text.replace("raw", "RAW").replace("Change 12", "Change twelve"))
+        prs = self._offer_and_merge(lambda text: text.replace("Change 12", "Change twelve"))
         rc, out = self.generate(FakeGh(prs), today=datetime.date(2026, 12, 8))
         self.assertEqual(rc, 0, out)
         self.assertEqual(set(self.statuses().values()), {"published"})
@@ -392,8 +453,8 @@ class RecoverTest(LedgerBase):
         self.record(t.stem, "2026-11-20T01:00:00.000Z", "20261120T013000Z", "feat/a")   # the guard saw #41 only
         rc, out = self.generate(self.gh(), dry_run=True)
         self.assertIn("recovered 1 merged PR(s) the guard didn't record: #42 (dry run: not written)", out)
-        self.assertIn("- #41 Change 41", out)
-        self.assertIn("- #42 Change 42", out)
+        self.assertIn("### #41 Change 41", out)
+        self.assertIn("- also #42 Change 42", out)
         self.assertEqual(len(rb.records(self.store)), 1)   # the dry run wrote nothing
         self.generate(self.gh())
         [rec] = [r for r in rb.records(self.store) if r.get("source") == "recovered"]

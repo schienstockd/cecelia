@@ -935,6 +935,31 @@ end
     @test !ispath(stale)
 end
 
+# with_prior_aside: a rewrite keeps the old tree until it has succeeded, and never deletes it in place.
+@testset "with_prior_aside — old tree back on failure, discarded on success" begin
+    root = Cecelia.discard_root()
+    _drained() = !isdir(root) || isempty(readdir(root))
+    @test timedwait(_drained, 30.0) === :ok
+    base = mktempdir(Cecelia.projects_dir())
+    p = joinpath(base, "store.zarr")
+    _fill(tag) = (mkpath(joinpath(p, "0")); write(joinpath(p, "0", "c"), tag))
+    _tag() = read(joinpath(p, "0", "c"), String)
+
+    _fill("old")
+    @test with_prior_aside(() -> (@test !ispath(p); _fill("half"); nothing), p) === nothing
+    @test _tag() == "old"                                         # failed → the old one is back
+    @test with_prior_aside(() -> (_fill("half"); false), p) === false
+    @test _tag() == "old"
+    @test_throws ErrorException with_prior_aside(() -> (_fill("half"); error("boom")), p)
+    @test _tag() == "old"                                         # a throw restores too
+    @test with_prior_aside(() -> (_fill("new"); true), p) === true
+    @test _tag() == "new"                                         # succeeded → the new one stays…
+    @test timedwait(_drained, 30.0) === :ok                       # …and the old one is gone from disk
+    rm(p; recursive = true)
+    @test with_prior_aside(() -> (_fill("first"); true), p) && _tag() == "first"   # nothing to set aside
+    rm(base; recursive = true)
+end
+
 # ── Boundary contract: run a REAL module function end-to-end, no api/ ───────
 # The whole suite loads only `using Cecelia` (api/ is not on the path). This runs
 # an actual task (RemoveImage — real ccid.json + disk work, no external binary) to

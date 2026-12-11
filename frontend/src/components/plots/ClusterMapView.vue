@@ -600,6 +600,8 @@ async function fetchMap(isCurrent: () => boolean, signal?: AbortSignal) {
     for (let ui = 0; ui < props.imageUids.length; ui++) {
       const q = new URLSearchParams({ projectUid: props.projectUid, imageUid: props.imageUids[ui], popType: props.popType,
                                       suffix: props.suffix, basis: basis.value, withLabels: '1' })
+      // every image reads the run of the set-order first image, the heatmap's anchor (server resolves it)
+      if (props.setUid) { q.set('setUid', props.setUid); q.set('imageUids', queryList(props.imageUids)) }
       if (cp.length) q.set('colourPops', queryList(cp))
       if (feat) q.set('colourFeature', feat)
       const r = await tryApi(getBuffer(`/api/plots/cluster-map?${q}`, { signal }))

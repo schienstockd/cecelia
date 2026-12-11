@@ -22,9 +22,14 @@ Containment: read-only tools, a detached worktree at the pinned SHA under
 worktree, no credentials), no MCP servers, no session persisted. The bug text is data
 in the prompt; the answer is schema-validated. Per-pass cap: groups over it wait, oldest first.
 
+The pass's cap leaves bugs waiting (55 of 182 on 2026-12-08); unverified, `--auto` can't take them and
+they reach the owner as cards. `--write` (the nightly fix window, before `judge-review --auto`) verifies
+what waits on the newest record against origin/main and writes the verdicts into it (`topup`).
+
 Usage:
     pixi run judge-verify --date 2026-10-02 --ref fff22d82 [--only B5,B7] [--cap 10]
     # prints verdicts and cost; never writes the record
+    pixi run judge-verify --write [--until <epoch>]   # verify the newest record's waiting bugs, write them in
 """
 from __future__ import annotations
 
@@ -35,6 +40,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 import typing as _t
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -243,12 +249,13 @@ def default_agent(prompt: str, *, sha: str, repo: pathlib.Path = _REPO,
 def verify(bugs: _t.Sequence[dict], *, date: str, sha: str,
            agent: _t.Callable[[str], tuple[dict, float]] | None = None,
            tagger: _t.Callable[[str], tuple] | None = None,
-           cap_usd: float = PASS_USD, group_usd: float = GROUP_USD) -> tuple[list[dict], dict]:
+           cap_usd: float = PASS_USD, group_usd: float = GROUP_USD, until: float | None = None,
+           clock: _t.Callable[[], float] = time.time) -> tuple[list[dict], dict]:
     """The bugs list with `verify` filled in where an agent answered, and a summary.
 
     A group starts only while `reserved + group_usd <= cap_usd`, so the cap holds even if every
     agent spends its whole budget. A group that fails or isn't reached stays unverified and waits
-    for the next pass. `fixed` sets the bug's status to `gone` (a repeated agent error's to
+    for the next pass; so does one not started by `until` (epoch seconds). `fixed` sets the bug's status to `gone` (a repeated agent error's to
     `dismissed`, which keeps it muted), `dismiss` to `dismissed`, `guard` to `parked` (on a
     duplicate, where it can't apply, `guard` becomes `fix`). A `dismiss` on a bug with a landed
     fix is `fixed`.
@@ -265,7 +272,7 @@ def verify(bugs: _t.Sequence[dict], *, date: str, sha: str,
     verdicts: dict[str, dict] = {}
     spent, reserved, ran, failed, waiting, costs, meter = 0.0, 0.0, 0, 0, 0, [], {}
     for g in todo:
-        if reserved + group_usd > cap_usd:
+        if reserved + group_usd > cap_usd or until is not None and clock() >= until:
             waiting += len(g)
             continue
         try:
@@ -386,6 +393,28 @@ def tag_impacts(bugs: _t.Sequence[dict], *, call: _t.Callable[[str], tuple] | No
     return out, {"tagged": len(tags), "failed": failed, "usd": round(spent, 4), "tokens": meter}
 
 
+def topup(record: dict, *, sha: str, date: str, cap_usd: float = PASS_USD, until: float | None = None,
+          agent: _t.Callable[[str], tuple[dict, float]] | None = None,
+          tagger: _t.Callable[[str], tuple] | None = None) -> tuple[dict, dict | None]:
+    """`record` with the bugs its pass left unverified (`eligible`) verified now, at `sha`, and the
+    summary; (record, None) when none wait. A new `decide` joins the owner's queue, as at the pass; the
+    run's verify summary says how many still wait, and `run.verify_topups` keeps each top-up's."""
+    before = {b["key"] for b in eligible(record.get("bugs", []))}
+    if not before:
+        return record, None
+    bugs, summary = verify(record["bugs"], date=date, sha=sha, agent=agent, tagger=tagger, cap_usd=cap_usd, until=until)
+    queued = {q["ref"] for q in record.get("queue", [])}
+    decided = [{"kind": "bug", "ref": b["id"]} for b in bugs
+               if b["key"] in before and b["id"] not in queued and _record.owner_bug(b, date)]
+    run = dict(record["run"])
+    spend = dict(run.get("spend") or {})
+    spend["verify"] = {**(spend.get("verify") or {}), "waiting": summary["waiting"]}
+    run["spend"] = spend
+    run["verify_topups"] = [*run.get("verify_topups", []),
+                            {"date": date, "sha": sha, **{k: summary[k] for k in ("verified", "failed", "waiting", "usd")}}]
+    return {**record, "bugs": bugs, "queue": [*record.get("queue", []), *decided], "run": run}, summary
+
+
 def precision(bugs: _t.Sequence[dict]) -> dict[str, dict[str, int]]:
     """Reviewer label → verdict counts over verified bugs: how often a `confirmed` / `plausible`
     finding turned out live (the evidence the convention-check plan needs). A fixed bug counts as
@@ -401,14 +430,27 @@ def precision(bugs: _t.Sequence[dict]) -> dict[str, dict[str, int]]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--date", required=True, help="the record whose bugs to verify")
+    ap.add_argument("--date", help="the record whose bugs to verify (required, except with --write: the newest)")
     ap.add_argument("--ref", help="the code to verify against (default: the record's pinned SHA)")
     ap.add_argument("--only", help="comma-separated bug ids (any status) instead of the open ones")
     ap.add_argument("--cap", type=float, default=PASS_USD, help="total budget, USD")
     ap.add_argument("--tag-impacts", action="store_true",
                     help="only tag the record's live verdicts that have no impact, and print what the gate "
                          "would leave in the --auto queue; never writes the record")
+    ap.add_argument("--write", action="store_true",
+                    help="verify the bugs the record's pass left waiting, against origin/main (or --ref), and "
+                         "write the verdicts into the record")
+    ap.add_argument("--until", type=float, default=None,
+                    help="--write: start no agent after this time (epoch seconds)")
     args = ap.parse_args(argv)
+    if args.write:
+        if args.only or args.tag_impacts:
+            print("judge-verify: --write goes without --only and --tag-impacts", file=sys.stderr)
+            return 2
+        return write_topup(args.date, ref=args.ref or "origin/main", cap_usd=args.cap, until=args.until)
+    if not args.date:
+        print("judge-verify: --date is required without --write", file=sys.stderr)
+        return 2
     record = json.loads((_record.store_root() / f"{args.date}.json").read_text(encoding="utf-8"))
     if args.tag_impacts:
         try:
@@ -433,6 +475,36 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps([{"id": b["id"], "key": b["key"], **(b.get("verify") or {})} for b in out], indent=2,
                      ensure_ascii=False))
     print(json.dumps(summary), file=sys.stderr)
+    return 0
+
+
+def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | None) -> int:
+    """`--write`: top up the record of `date` (default: the newest pass record) and write it back."""
+    if date:
+        record = _record.load(_record.store_root() / f"{date}.json")
+    else:
+        records = _record.pass_records()
+        if not records:
+            print(f"judge-verify: no pass records in {_record.store_root()}", file=sys.stderr)
+            return 1
+        record = records[-1]
+    sha = git_output("rev-parse", ref, cwd=str(_REPO))
+    try:
+        out, summary = topup(record, sha=sha, date=_dt.date.today().isoformat(), cap_usd=cap_usd, until=until)
+    except _judge.RateLimited as e:
+        return _judge.limit_exit("judge-verify --write", e)
+    if summary is None:
+        print(f"judge-verify --write: {record['date']}: nothing waits for verify")
+        return 0
+    _record.write(out, force=True)
+    counts: dict[str, int] = {}
+    for b in out["bugs"]:
+        v = (b.get("verify") or {})
+        if v.get("date") == _dt.date.today().isoformat() and v.get("sha") == sha:
+            counts[v["verdict"]] = counts.get(v["verdict"], 0) + 1
+    print(f"judge-verify --write: {record['date']} at {sha[:8]}: {summary['verified']} verified "
+          f"({', '.join(f'{n} {k}' for k, n in sorted(counts.items())) or 'none'}), {summary['failed']} failed, "
+          f"{summary['waiting']} still waiting · ${summary['usd']:.2f}")
     return 0
 
 

@@ -167,6 +167,41 @@ class VerifyTest(unittest.TestCase):
         # a fix closes nothing by itself: its PR goes to the owner, so verify's call stands
         self.assertEqual((by["result-5"]["verify"]["verdict"], by["result-5"]["status"]), ("fix", "open"))
 
+    def test_no_agent_starts_past_until_and_what_it_didn_t_reach_waits(self):
+        bugs = [_bug("a", file="x.py", branch="b1"), _bug("b", file="y.py", branch="b2")]
+        ticks = iter([0.0, 10.0])
+        out, summary = self.v.verify(bugs, date="d", sha="s", agent=self.agent(), until=5.0, clock=lambda: next(ticks))
+        self.assertEqual((summary["verified"], summary["waiting"]), (1, 1))
+        self.assertEqual([bool(b.get("verify")) for b in out], [True, False])
+
+    def record(self, bugs, queue=()):
+        return {"date": "2026-12-08", "run": {"ts": "t", "sha": "p" * 40,
+                                               "spend": {"verify": {"waiting": 2, "cap_usd": 20.0, "usd": 18.0}}},
+                "bugs": bugs, "queue": list(queue)}
+
+    def test_topup_verifies_what_the_pass_left_and_queues_a_new_decide(self):
+        done = {"verdict": "fix", "date": "2026-12-08", "effect": "x", "evidence": "a.py:1", "impact": "user"}
+        old = {"verdict": "decide", "date": "2026-12-08", "effect": "x", "evidence": "a.py:1", "impact": "user"}
+        bugs = [_bug("v", file="v.py", branch="bv", verify=done), _bug("q", file="q.py", branch="bq", verify=old),
+                _bug("a", file="x.py", branch="b1"), _bug("b", file="y.py", branch="b2")]
+        rec = self.record(bugs, queue=[{"kind": "bug", "ref": "Q"}])
+        out, summary = self.v.topup(rec, sha="m" * 40, date="2026-12-11",
+                                    agent=self.agent({"a": "fix", "b": "decide"}), tagger=lambda p: ({"items": []}, 0.0))
+        self.assertEqual(len(self.prompts), 2)   # only the two the pass left: v and q keep their verdicts
+        by = {b["key"]: b for b in out["bugs"]}
+        self.assertEqual((by["a"]["verify"]["verdict"], by["a"]["verify"]["sha"]), ("fix", "m" * 40))
+        self.assertIs(by["v"]["verify"], done)
+        self.assertEqual(out["queue"], [{"kind": "bug", "ref": "Q"}, {"kind": "bug", "ref": "B"}])
+        self.assertEqual(out["run"]["spend"]["verify"], {"waiting": 0, "cap_usd": 20.0, "usd": 18.0})
+        self.assertEqual(out["run"]["verify_topups"], [{"date": "2026-12-11", "sha": "m" * 40, "verified": 2,
+                                                        "failed": 0, "waiting": 0, "usd": 2.0}])
+        self.assertEqual(rec["queue"], [{"kind": "bug", "ref": "Q"}])   # the record passed in is untouched
+
+    def test_topup_with_nothing_waiting_runs_no_agent(self):
+        rec = self.record([_bug("a", status="parked")])
+        out, summary = self.v.topup(rec, sha="m", date="d", agent=self.agent())
+        self.assertEqual((out, summary, self.prompts), (rec, None, []))
+
     def test_the_cap_holds_even_if_every_agent_spends_its_budget(self):
         bugs = [_bug(k, file=f"{k}.py", branch=k) for k in "abc"]
         out, summary = self.v.verify(bugs, date="d", sha="s", agent=self.agent(cost=0.2),

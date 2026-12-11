@@ -1617,7 +1617,9 @@ register_builtin_task!("myCategory.myComposite", CompositeTask("myCategory.myCom
     spec = joinpath(@__DIR__, "myCategory", "my_composite.json"))
 ```
 
-No `.py` script for the composite — the steps' Python scripts are reused.
+No `.py` script for the composite — the steps' Python scripts are reused. A **custom** composite
+(a user drop-in or plugin) registers the same `CompositeTask` through `register_task!` instead:
+[`docs/CUSTOM_MODULES.md`](CUSTOM_MODULES.md) → *A composite*.
 
 **Adding a task trait? Give it a `::CompositeTask` method.** A composite's steps run through
 `_run_task` directly and are never consulted as tasks in their own right, so whatever the composite

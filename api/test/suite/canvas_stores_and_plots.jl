@@ -249,6 +249,11 @@ end
     @test _cluster_map_key("umap", "mv") == "X_umap.mv"
     @test _cluster_map_key("diffmap", "mv") == "X_diffmap.mv"
     @test _cluster_map_key("pca", "mv") === nothing
+    # a set map anchors its run on the SET-ORDER first of the picked images (the heatmap's first(imgs)),
+    # not on the order the view listed them in — a u2-first click order still anchors on u1
+    @test _set_anchor_index(["u1", "u2", "u3"], ["u2", "u1"]) == 1
+    @test _set_anchor_index(["u1", "u2", "u3"], ["u3", "u2"]) == 2
+    @test _set_anchor_index(["u1", "u2"], ["x"]) === nothing
     # the cluster map reads `_latest` throughout (embedding, codes, pop membership): a labels pin is
     # refused up front, not silently ignored. Without one the request reaches the image lookup (404).
     cm(qs) = api_plots_cluster_map(HTTP.Request("GET", "/api/plots/cluster-map?projectUid=NOPE&imageUid=x&pop=/gated$qs"))[1]

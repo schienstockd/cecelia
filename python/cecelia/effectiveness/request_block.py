@@ -51,8 +51,16 @@ PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)\b")
 _PR_REPO = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+\b")
 _HEAD_FLAG = re.compile(r"""(?:--head[=\s]|-H\s)\s*['"]?([^\s'";&|)]+)""")
 _USER_LINE = re.compile(r'"type":\s*"user"')
-#: Housekeeping slash commands (`/compact`, `/mcp`) and their output: not a request.
-_LOCAL_COMMAND = re.compile(r"<command-name>|<local-command-(?:stdout|stderr|caveat)>")
+#: Housekeeping slash commands (`/compact`, `/mcp`), `!` shell commands (`!pixi run park`) and their
+#: output: not a request.
+_LOCAL_COMMAND = re.compile(r"<command-name>|<local-command-(?:stdout|stderr|caveat)>|<bash-(?:input|stdout|stderr)>")
+#: A bare slash command (`/compact`) an older transcript kept as plain text, without the tags.
+_SLASH_ONLY = re.compile(r"\A\s*/[a-z][\w:-]*\s*\Z")
+#: A brief code wrote and opened an interactive session on (`claude "<brief>"`): judge-review's bug and
+#: rule-proposal briefs (`scripts/judge/review.py`). The session reads it as typed; it isn't the
+#: maintainer's ask. `test_judge_review` pins that every brief matches.
+GENERATED_BRIEF = re.compile(r"\A\s*Work (?:bug B\d+|these \d+ bugs|rule proposal)\b"
+                             r"[^\n]{0,200}?\bfrom the weekly judge record of \d{4}-\d{2}-\d{2}\b")
 #: A pasted image (`[Image #2]`), or a screenshot `pixi run ask` names by path (`[Image: /…/clip.png]`).
 _IMAGE_REF = re.compile(r"\[Image(?: #\d+|: [^\]\n]+)\]")
 _USER_REPORT = re.compile(r"user[-_ ]?reports?\b", re.I)
@@ -220,6 +228,8 @@ def split_prompt(content, released: _t.AbstractSet[str] = frozenset()) -> tuple[
     text = "\n".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
     images = sum(1 for b in blocks if isinstance(b, dict) and b.get("type") == "image")
     text = public_text.REMINDER.sub("", text)
+    if is_generated(text):
+        return "", ""
     flat = " ".join(text.split())
     cut = next((r for r in released if flat.endswith(r) and len(flat) > len(r)), None)
     if cut:
@@ -236,6 +246,12 @@ def split_prompt(content, released: _t.AbstractSet[str] = frozenset()) -> tuple[
         return "", text
     tail = _APPROVAL_TAIL.search(text)
     return (text[:tail.start()].rstrip(), tail[0].strip()) if tail else (text, "")
+
+
+def is_generated(text: str) -> bool:
+    """A brief code wrote (`GENERATED_BRIEF`) or a local command (`_LOCAL_COMMAND`, `_SLASH_ONLY`),
+    not a typed ask."""
+    return bool(GENERATED_BRIEF.search(text) or _LOCAL_COMMAND.search(text) or _SLASH_ONLY.match(text))
 
 
 def is_approval(text: str) -> bool:

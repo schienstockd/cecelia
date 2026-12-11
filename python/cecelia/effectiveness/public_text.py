@@ -21,7 +21,17 @@ HOME = re.compile(r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)[^/\\\s`]+")
 IPV4 = re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])")
 SESSION_ID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 TILDE_PATH = re.compile(r"(?<![\w/])~[/\\](?:[^\s`'\")\]]*[^\s`'\")\].,;:!?])?")   # a sentence's full stop stays
-_BARE_NUMBER = re.compile(r"(?<![\w.#/<-])(\d{2,5})(?![\w.%/>-]|\.\d)")
+#: An absolute path of two or more segments outside home (`/mnt/staging/<lab>/…`, `/media/<user>/…`):
+#: share, drive and collaborator names. Not a URL's path (after `host/`) or a `~/` path.
+ROOT_PATH = re.compile(r"(?<![\w.:/~<>])/[\w.-]+/(?:[^\s`'\")\]]*[^\s`'\")\].,;:!?])?")
+#: A link: a scheme (`https://`, `smb://`, any case), `www.`, or a bare host on a common web TLD
+#: (`cecelia.readthedocs.io/…`; a file name such as `x.py` or `README.md` is not one).
+_TLD = r"(?:com|org|net|io|edu|gov|ac|au|uk|de|ch|nl|fr|eu|us|ca|jp|cn|ai|dev|app|co|info|me|ly|be|se|no|dk|nz)"
+URL = re.compile(rf"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.|(?<![@\w.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.{_TLD}\b(?=/|[\s,;:!?)]|\.?$))"
+                 r"(?:[^\s`'\"<>)\]]*[^\s`'\"<>)\].,;:!?])?", re.I)
+#: A quoted path, whole: a folder name with a space in it is one path, not a path and some words.
+QUOTED_PATH = re.compile(r"""(['"])(?:~[/\\]|/[\w.-]+/)[^'"\n]*\1""")
+_BARE_NUMBER = re.compile(r"(?<![\w.#/<-])(\d{2,5})(?![\w%/>-]|\.\w)")
 _LINK_WORDS = frozenset({"is", "has", "was", "still", "just", "got", "now"})
 _PR_WORD = re.compile(r"prs?|pull|ci|merged?|merges|merging|landed|rebased?|conflicts?|checks?|fails?|failing|failed|red|green")
 EMAIL = re.compile(r"[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
@@ -95,24 +105,30 @@ def _pr_numbers(text: str, pr_max: int | None) -> list[re.Match]:
     return out
 
 
+_SIX = re.compile(r"(?<![\w<])[A-Za-z0-9]{6}(?![\w>])")
+
+
+def _is_uid_like(t: str) -> bool:
+    """A six-character token that looks like a Cecelia uid no local projects dir knows (data on
+    another machine): a digit with both cases (`Qx7Lm2`), or two lower→upper turns (`jFWePN`). Words
+    such as `GitHub` or `OpenAI` have one turn and no digit."""
+    turns = len(re.findall(r"[a-z][A-Z]", t))
+    mixed = bool(re.search(r"\d", t) and re.search(r"[a-z]", t) and re.search(r"[A-Z]", t))
+    return mixed or turns >= 2
+
+
 def _uid_like(text: str) -> list[str]:
-    """Six-character tokens that look like a Cecelia uid no local projects dir knows (data on another
-    machine): a digit with both cases (`Qx7Lm2`), or two lower→upper turns (`jFWePN`). Words such as
-    `GitHub` or `OpenAI` have one turn and no digit."""
-    hits = []
-    for t in re.findall(r"(?<![\w<])[A-Za-z0-9]{6}(?![\w>])", text):
-        turns = len(re.findall(r"[a-z][A-Z]", t))
-        mixed = bool(re.search(r"\d", t) and re.search(r"[a-z]", t) and re.search(r"[A-Z]", t))
-        if mixed or turns >= 2:
-            hits.append(t)
-    return hits
+    return [t for t in _SIX.findall(text) if _is_uid_like(t)]
 
 
 def defuse(text: str, uids: _t.Collection[str] = (), *, strict: bool = False, pr_max: int | None = None) -> str:
     """Prose safe for a public body: `@name` and `#N` outside code go inside a code span, where GitHub
     neither notifies nor cross-links; home paths become `~`; uids become `<uid>`. `strict` (the
     request ledger) also turns IPv4 addresses into `<host>`, session ids into `<session>`, `~/` paths
-    into `<path>` and bare PR numbers (`_pr_numbers`, up to `pr_max`) into `<pr>`."""
+    and absolute paths (`ROOT_PATH`) into `<path>`, links (`URL`) into `<link>`, bare PR numbers (`_pr_numbers`, up to `pr_max`) into `<pr>`, and uid-shaped tokens
+    no projects dir knows (`_is_uid_like`: a lab-box or deleted project) into `<uid>`."""
+    if strict:   # first: a link's `@name`, `#N` or uid is part of the link, not left behind it
+        text = URL.sub("<link>", text or "")
     parts = CODE_SPAN.split(text or "")
     for i in range(0, len(parts), 2):   # even parts are outside code
         parts[i] = ISSUE_REF.sub(lambda m: f"`{m[0]}`", MENTION.sub(lambda m: f"`{m[0]}`", parts[i]))
@@ -120,7 +136,10 @@ def defuse(text: str, uids: _t.Collection[str] = (), *, strict: bool = False, pr
     for u in uids:
         out = re.sub(rf"\b{re.escape(u)}\b", "<uid>", out)
     if strict:
+        out = QUOTED_PATH.sub(lambda m: f"{m[1]}<path>{m[1]}", out)
         out = TILDE_PATH.sub("<path>", SESSION_ID.sub("<session>", IPV4.sub("<host>", out)))
+        out = ROOT_PATH.sub("<path>", out)
+        out = _SIX.sub(lambda m: "<uid>" if _is_uid_like(m[0]) else m[0], out)
         for m in reversed(_pr_numbers(out, pr_max)):
             out = out[:m.start(1)] + "<pr>" + out[m.end(1):]
     return out
@@ -129,7 +148,7 @@ def defuse(text: str, uids: _t.Collection[str] = (), *, strict: bool = False, pr
 def leaks(text: str, uids: _t.Collection[str] = (), *, strict: bool = False, pr_max: int | None = None) -> list[str]:
     """The backstop: what a filled body still carries that it mustn't. Any hit and it isn't published.
     `strict` (the request ledger): also IPv4 and email addresses, session ids, `~/` paths, bare PR
-    numbers, and uid-shaped tokens `defuse` can't know (`_uid_like`). Off for the judge's bodies,
+    numbers, and uid-shaped tokens (`_uid_like`; strict `defuse` rewrites them). Off for the judge's bodies,
     which quote loopback addresses as code facts."""
     prose = CODE_SPAN.sub("", text)
     found = [f"mention {m}" for m in MENTION.findall(prose)] + [f"reference {m}" for m in ISSUE_REF.findall(prose)]
@@ -138,5 +157,6 @@ def leaks(text: str, uids: _t.Collection[str] = (), *, strict: bool = False, pr_
     if strict:
         found += [f"address {m}" for m in IPV4.findall(text)] + [f"email {m}" for m in EMAIL.findall(text)]
         found += [f"session {m}" for m in SESSION_ID.findall(text)] + [f"path {m}" for m in TILDE_PATH.findall(text)]
+        found += [f"path {m}" for m in ROOT_PATH.findall(text)] + [f"link {m}" for m in URL.findall(text)]
         found += [f"pr number {m[1]}" for m in _pr_numbers(text, pr_max)] + [f"uid-like {t}" for t in _uid_like(text)]
     return found

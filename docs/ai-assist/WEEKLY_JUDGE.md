@@ -346,7 +346,7 @@ test whether an agent can actually use the framework.
    mirrored: `--date` older than a stored record writes it but leaves the issues alone, as
    `judge-issues --apply` does, and closes no open `judge-run/*` PR (the newest record's stays open).
    Design: [`docs/todo/JUDGE_WORKFLOW_PLAN.md`](../todo/JUDGE_WORKFLOW_PLAN.md) D7–D11, D14.
-9. **Chart** (`chart.py`, best-effort, last). The README's chart is rendered from the log and the
+9. **Chart** (`chart.py`, best-effort, last). The public charts are rendered from the log and the
    store and pushed to the `judge-assets` branch; *The chart* below. Its own timer
    (`weekly-chart.timer`, Monday 00:30) draws it too, the night a week completes. With `--no-pr` it is rendered
    but not pushed. Whatever happens is kept on `run.chart` (`pushed`, `skipped`, or `error`) and
@@ -426,6 +426,11 @@ than the screen, and a resize repaints it at once:
    covers an `--auto` PR that merged after its run stopped on red CI. The title lists these bugs, and the
    next pass re-checks them. The bugs an `--auto` session called `not_real` come as one card. `[w]`
    closes all of them as won't fix, one `[z]` takes them all back, and `[s]` shows them one by one.
+
+   **Still `--auto`'s.** Nor does it offer a work bug `--auto` will take anyway (`review.queued_for_auto`):
+   one in its queue that the nightly window hasn't reached yet, a `decide` bug you answered (it joins that
+   queue), and one whose PR waits on a CI re-check (below). The title counts them; `--all` shows them as
+   cards. What `--auto` gave up on (`left`, out of attempts) or never takes (unverified, *Digest*) stays yours.
 3. **Rules.** The pass's rule proposals, one per screen: the section, what to do (`tighten` or
    `ratchet`), and the findings that broke it. The plan post-mortem's `M` proposals come after them,
    with their cases in place of findings; `[e]` briefs a session to edit `PLAN_REVIEW.md` or the plan
@@ -443,8 +448,11 @@ add one comment (your words, defused like a body; on a bug filed that pass, righ
 create), and `[f]` labels it `in-progress` for one pass. A bug over the pass's create cap says
 *issue not filed yet*.
 
-**Every night: `nightly-fix.timer`.** At 00:45 `cron_pass.sh --fix` runs `--auto` on the newest record,
-starting no session after 04:45, so the usage window it opens resets before the morning. It skips a
+**Every night: `nightly-fix.timer`.** At 00:45 `cron_pass.sh --fix` first verifies the bugs the pass's
+verify cap left waiting on the newest record (`judge-verify --write`, against origin/main, the same $20 cap,
+`verify-*.log`): unverified, `--auto` can't take them, and they used to reach you as cards (55 of the
+12-08 pass's). The verdicts go into the record; a new `decide` joins your queue. Then it runs `--auto` on
+the newest record, starting no session (and no verify agent) after 04:45, so the usage window it opens resets before the morning. It skips a
 night the judge pass (or a hand-started `--auto`) is running. Costs are each call's share: a resumed
 `claude -p` reports its session's running total, which earlier runs added up once per phase
 (`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
@@ -465,7 +473,12 @@ to act on the findings and tag them, and runs recital again while that changed t
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main
-as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. A bug
+as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. A job whose
+log is GitHub's `BlobNotFound` storage error never ran its tests: no agent and no round, its jobs are
+re-run (`INFRA_RERUNS`, 2); still lost, the PR is left open at stage `ci-infra`, and each later run looks
+again (`recheck_infra`): green, its bugs are fixed; lost again, re-run (`INFRA_RECHECKS`, 3 runs);
+red for a real reason, conflicting or closed, it is yours. A `gh pr create` that GitHub fails (`HTTP 5xx`,
+GraphQL's *Something went wrong*) is tried again, after checking the branch's PR wasn't opened anyway. A bug
 counts as fixed only once its PR is green and mergeable. It never merges. After the agent, nothing of the worktree's
 runs outside the sandbox: recital and the commit-msg hook run from your checkout, and git with the
 hooks path pointed there. The script stops, worktree left, if the agent changed the worktree's
@@ -565,7 +578,15 @@ included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/ti
 
 ## The chart
 
-The README embeds two SVGs from the orphan `judge-assets` branch: `effectiveness.svg`, the weekly
+[`AGENT_RECORD.md`](AGENT_RECORD.md) embeds three SVGs from the orphan `judge-assets` branch (the
+README links there). `week-by-area.svg`
+(`week_chart.py`): the seven days up to the newest pass, each merged PR in one area by the files it
+changed (weighted by lines, its title one more vote; on the hand-labelled week of 5 Dec the rule agreed
+on 80 of 96 PRs), split by who started it (a typed ask in the request store; a judge-review brief: a `fix-…` branch
+with a session record or a brief among its prompts; the judge's auto-fix: a `fix-…` branch with no
+record, its sessions run headless; else no recorded ask; blues for the maintainer, the findings
+flow's purple for the judge, grey for nothing logged), with the
+prompts behind each area and the real bugs that pass found on those branches. `effectiveness.svg`, the weekly
 chart, and `findings-flow.svg`, where every finding went (`flow_chart.py`: recital → bug check →
 verify agent → real bugs, cumulative since logging began up to the weekly chart's *Data through* day, so both end together, each column to its own scale; under it, the
 lines from recital's unfixed notes to the bug check's total, which add up: wrong home, gone before the
@@ -589,7 +610,7 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   low-session weeks are hollow points on dashed segments with a `*` (leading low-session ones aren't
   drawn); a pass with no token data gets a `*` at d's baseline. c's ages are an ordinal orange ramp
   (`chart.AGES`), the rest Okabe-Ito swatches from
-  `share/console_palette.json` on the README figures' shared light surface and dark ink
+  `share/console_palette.json` on the public figures' shared light surface and dark ink
   (`figure_style.py`), so it reads the same on GitHub's light and dark themes; the numbers are in its
   `<desc>` too. The flow chart is drawn the same way, its counts under `flow` in `effectiveness.json`. Every label is fixed text or a
   number, XML-escaped anyway; an outcome the code doesn't know is drawn as *no outcome logged*.
@@ -602,7 +623,7 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   push writes nothing, so the next pass tries again.
 
 `raw.githubusercontent.com` serves the SVG as `image/svg+xml` with a 5-minute cache, so a push
-shows in the README within minutes. If the branch is deleted, the README image breaks until the
+shows in `AGENT_RECORD.md` within minutes. If the branch is deleted, the images break until the
 next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
 
 ## Commands
@@ -611,16 +632,16 @@ next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
 |---|---|
 | `pixi run judge-weekly` | The pass. `-- --no-pr` writes the record only, `-- --dry-run` prints it, `-- --no-issues` publishes the old record-PR layout |
 | `pixi run judge-bugs` | The sweep, printed (`--no-judge` is free) |
-| `pixi run judge-verify --date D` | Verify a record's bugs; prints, never writes |
+| `pixi run judge-verify --date D` | Verify a record's bugs; prints, never writes. `--write` verifies what the newest record's pass left waiting and writes it in (the nightly window) |
 | `pixi run judge-rules` | The rule table + proposals, printed |
 | `pixi run judge-plans` | The plan post-mortem: cases + `M` proposals, printed (makes judge calls for unjudged plan edits) |
 | `pixi run judge-run-reviews` | The run reviews a pass would log and the agent causes per guide, printed; logs nothing |
-| `pixi run judge-review` | Decide, work the open bugs (`[f] fix now` opens a briefed session), then the rule proposals (`[e] edit the rule`); `--date D` an older record, flagged superseded on every screen |
+| `pixi run judge-review` | Decide, work the open bugs (`[f] fix now` opens a briefed session), then the rule proposals (`[e] edit the rule`); `--date D` an older record, flagged superseded on every screen; `--all` also shows the work `--auto` still holds |
 | `pixi run judge-review --auto` | Work the `fix` bugs worth a session (impact `result`/`user`/`convention`, worst first) and the `decide` ones you answered, unattended, one PR per session (`--limit N`, `--dry-run`, `--detach` to run in the background, `--resume-stopped` for worktrees a run fixed but stopped before recital) |
 | `pixi run judge-deps` | Work the red Dependabot / `update-deps` PRs unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-gaps` | Close the easiest few coherence gaps from `docs/architecture/gaps.md` unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-record D --mirror` | Re-render a stored record |
-| `pixi run effectiveness-chart` | Render the README chart to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
+| `pixi run effectiveness-chart` | Render the public charts to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
 | `pixi run judge-issues` | What the issue mirror would do for the newest record, every body printed; reads only. `-- --apply` does it, for the newest record only |
 
 On the usage limit, `judge-bugs` / `judge-verify` / `judge-rules` print one line with when it lifts
