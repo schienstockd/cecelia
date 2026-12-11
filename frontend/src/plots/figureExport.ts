@@ -15,7 +15,7 @@ export interface WriteFigureOpts {
   record?: ProvenanceRecord | null
   /** per-page SVG metadata (board export: the page's provenance JSON) */
   svgMetadata?: (i: number) => string | undefined
-  /** where a heavy-SVG warning goes */
+  /** where a heavy-SVG warning, or a too-large-to-embed note, goes */
   warn?: (message: string) => void
 }
 /** Write `pages` as `${stem}.pdf`, or as SVG: `<page title>.svg` for one page, `${stem}_svgs.zip` for
@@ -23,7 +23,9 @@ export interface WriteFigureOpts {
 export async function writeFigure(figure: 'pdf' | 'svg', pages: PdfPage[], stem: string, opts: WriteFigureOpts = {}): Promise<number> {
   if (!pages.length) return 0
   if (figure === 'pdf') {
-    await exportTabsToPdf(pages, `${stem}.pdf`, opts.record ?? null)
+    const notEmbedded = await exportTabsToPdf(pages, `${stem}.pdf`, opts.record ?? null)
+    const n = notEmbedded.length
+    if (n) opts.warn?.(`Data of ${n} plot${n === 1 ? '' : 's'} not embedded (too large) — export PDF + CSV for it.`)
     return pages.length
   }
   const svgs = buildBoardSvgs(pages, opts.svgMetadata)
