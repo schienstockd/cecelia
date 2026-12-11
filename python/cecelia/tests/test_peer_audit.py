@@ -50,7 +50,7 @@ class SnapshotTests(unittest.TestCase):
 class PromptAndCommandTests(unittest.TestCase):
     def test_brief_fills_every_placeholder(self):
         p = run.render_brief("Tool T (github.com/x/t)", pathlib.Path("/tmp/t"), "How is Q answered?")
-        self.assertIn("PEER X (the other tool): Tool T (github.com/x/t). Its source is at /tmp/t.", p)
+        self.assertIn(f"PEER X (the other tool): Tool T (github.com/x/t). Its source is at {pathlib.Path('/tmp/t')}.", p)
         self.assertIn("Narrow question: How is Q answered?", p)
         self.assertNotIn("{", p)
         self.assertIn("5. One question worth sending to PEER X's author", p)
@@ -59,7 +59,7 @@ class PromptAndCommandTests(unittest.TestCase):
         cmd = run.build_command("claude", pathlib.Path("/tmp/t"), 6.0)
         self.assertNotIn("--model", cmd)
         self.assertEqual(cmd[cmd.index("--tools") + 1], "Read,Grep,Glob,Bash")
-        self.assertEqual(cmd[cmd.index("--add-dir") + 1], "/tmp/t")
+        self.assertEqual(cmd[cmd.index("--add-dir") + 1], str(pathlib.Path("/tmp/t")))  # native separators on Windows
         for flag in ("--settings", "--strict-mcp-config", "--no-session-persistence"):
             self.assertIn(flag, cmd)
         self.assertEqual(run.build_command("claude", pathlib.Path("/tmp/t"), 6.0, "opus")[-2:], ["--model", "opus"])
