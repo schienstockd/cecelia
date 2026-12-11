@@ -717,6 +717,37 @@ end
     # without the source's acquisition settings
     @test inherited_channel_names(raw) == ["Blue", "CH2", "Red"]
     @test inherited_channel_names(Dict{String,Any}()) === nothing
+
+    # The omezarr reader's OLD default for an unlabelled channel was 0-based `Ch$(i-1)`; Zeiss ZEN names
+    # channel 0 `Ch1` and bioformats2raw `CH1`, and the resolver ignores case — so a kept legacy `Ch1`
+    # (channel 1) silently read another image's channel 0. Read as an import today would name it.
+    legacy(names; m = nothing) = ccid_channel_names(Dict{String,Any}(
+        "imChannelNames" => Dict{String,Any}("default" => names, "_active" => "default"), "meta" => m))
+    zen(names...) = Dict{String,Any}("acquisition" => Dict{String,Any}("channels" =>
+        [Dict{String,Any}("name" => n, "order" => i) for (i, n) in enumerate(names)]))
+    @test legacy(["Ch0", "Ch1", "Ch2"]) == ["CH1", "CH2", "CH3"]
+    @test legacy(["DAPI", "Ch1", "CD4"]) == ["DAPI", "CH2", "CD4"]            # one unlabelled channel
+    @test legacy(["Ch0", "Ch1"]; m = zen("Ch1", "Ch2")) == ["CH1", "CH2"]    # a CZI: never ZEN's `Ch<n>` for a dropped one
+    @test legacy(["Ch1", "Ch2", "Ch3"]) == ["Ch1", "Ch2", "Ch3"]             # ZEN's 1-based names are real
+    @test legacy(["ChS1", "Ch1"]; m = zen("ChS1", "Ch1")) == ["ChS1", "Ch1"] # the acquisition gives it: real
+    @test legacy(["Ch1", "Ch0"]) == ["Ch1", "Ch0"]                           # not at its legacy position
+    # the helper itself: a name the acquisition gives that channel is real, up to its last channel
+    @test drop_legacy_channel_placeholders(["ChS1", "Ch1"]; acquisition = ["ChS1", "Ch1"]) == ["ChS1", "Ch1"]
+    @test drop_legacy_channel_placeholders(["Ch0", "Ch1"]; acquisition = ["Ch1"]) == ["", ""]
+    @test legacy(["Ch0", "Ch1"]) == ["CH1", "CH2"]                           # legacy list (unversioned) too
+    @test ccid_channel_names(Dict{String,Any}("imChannelNames" => ["Ch0", "Ch1"])) == ["CH1", "CH2"]
+    # a saved `channelSelection` `Ch1` on those names errors, and the hint never steers to `CH1` alone
+    # (channel 0 — right only for a ZEN pick): it names channel 1's `CH2` too
+    msg(ch) = try channel_index(ch, ["CH1", "CH2", "CH3"]); "" catch e; sprint(showerror, e) end
+    @test occursin("channel 1 (now 'CH2')", msg("Ch1")) && !occursin("Did you mean 'CH1'", msg("Ch1"))
+    @test occursin("channel 0, now 'CH1'", msg("Ch0"))
+    @test occursin("Did you mean 'CD4'", (try channel_index("cd4", ["CD4"]) catch e; sprint(showerror, e) end))
+    # a column picked on the legacy image's channel 1 resolves to channel 1 on a CZI image, not channel 0
+    old_chans = legacy(["Ch0", "Ch1", "Ch2"])
+    picked = Cecelia.canonical_channel_columns(["mean_intensity_1"], old_chans)
+    czi_vars = ["mean_intensity_0", "mean_intensity_1", "mean_intensity_2"]
+    @test Cecelia.resolve_channel_columns(picked, czi_vars, ["Ch1", "Ch2", "Ch3"]).cols == ["mean_intensity_1"]
+    @test Cecelia.resolve_channel_columns(picked, czi_vars, ["CH1", "CH2", "CH3"]).cols == ["mean_intensity_1"]
     img.meta = merge(img.meta, meta)
     versioned_set!(img.im_channel_names, ["", "", ""], "default")   # as stored on disk, bypassing the setter
     @test channel_names(img) == ["Blue", "CH2", "Red"]

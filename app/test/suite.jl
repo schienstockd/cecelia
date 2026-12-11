@@ -413,6 +413,10 @@ include(joinpath(@__DIR__, "suite", "drift_partial_timepoint.jl"))
 include(joinpath(@__DIR__, "suite", "acquisition_settings.jl"))
 # the import probe's signal pass (photons, shared structure, drift) — ome_qc.jl is review-guarded
 include(joinpath(@__DIR__, "suite", "acq_signal.jl"))
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick.jl"))   # RESULT-REVIEW repro: legacy Ch<n> picks
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_czi.jl"))   # RESULT-REVIEW repro: … on a legacy CZI
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_czi_renamed.jl"))   # RESULT-REVIEW repro: … renamed channel
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick_read.jl"))   # RESULT-REVIEW repro: … on the as_df read
 include(joinpath(@__DIR__, "suite", "acq_camera_unlisted.jl"))   # RESULT-REVIEW repro: a camera's unlisted channels
 # test-acquisition check over a set (acq_check.jl): seeded facts, each rule firing and not
 include(joinpath(@__DIR__, "suite", "acq_check.jl"))
