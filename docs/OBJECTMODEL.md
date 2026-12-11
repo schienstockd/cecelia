@@ -25,6 +25,8 @@ Sets group images for processing. An image belongs to one set but lives independ
   project.json              — project manifest (set_uids list)
   lab-log.md                — append-only AI+human analysis memory (see docs/ai-assist/LAB-LOG.md)
   moduleCode/{sha256}/      — a copy of the hand-dropped module code a run used (`bank_module_code!`, docs/CUSTOM_MODULES.md)
+  analyses/{name}/{run}/    — a kept analysis's output files, one folder per run, never written over (`run_kept_analysis`, docs/CUSTOM_MODULES.md → Kept analyses)
+  scratch/{session}/        — an agent's run_scratch folder; export skips it (`_SKIP_ROOT_DIRS`)
   project.json.lock         — naive write lock, derived from the state file (see Transactions)
   settings/                 — per-project UI config (persisted on Save project)
     chains/{name}.json      — chain/whiteboard templates (migrated from the legacy top-level chains/)
@@ -126,6 +128,14 @@ at their set by uid, and the per-set UI settings are uid-keyed. It uses `commit_
 frontend's `lib/guides/recipes.ts`). `set_recipe!(proj, set, id | nothing)` is a one-field
 `commit_state!` behind `POST /api/sets/recipe`; the model checks only the id's shape. It lights pages and
 names the next step in the GUI (`GUI_CLARITY_PLAN.md` Decision 13) and changes no result.
+
+**A set's attribute rules** are `meta["attr_rules"]`: how its image attributes were derived (a regex over
+the name or original path, or a pasted table keyed by name / path / ID), each with the image uids it has
+`seen`. `set_attr_rules!(proj, set, rules)` is a one-field `commit_state!` behind `POST
+/api/sets/attr-rules` (`[]` clears); the model checks each rule's `kind` and keeps the rest as given. The
+frontend owns the shape and applies them (`utils/attrRules.ts`): an image that joins the set later gets its
+blank attributes filled once (a derived image, `*_source_uid` in its meta, only those it never had: it
+carries its source's, blanks included). Nothing is re-derived on the backend.
 
 **A set's experiment design** is `meta["experiment_design"]`: the question, `mode` (designed |
 exploratory), `status` (inferred | confirmed), and the image attribute names playing `group`, `unit`

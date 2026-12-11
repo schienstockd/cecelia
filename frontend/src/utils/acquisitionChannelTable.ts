@@ -164,7 +164,9 @@ function stageSummary(key: string, acq: AcquisitionSettings | null | undefined):
     case 'detectors': {
       // under Auto HV the recorded HV is not a setting (FV4000 records 0); the stage's Auto HV line says so
       const hv = acq?.autoHV === true ? null : range(chans.map(c => c.hv))
-      return file(join([count(distinct(chans.map(c => c.detector)).length, 'detector', 'detectors'), hv && `HV ${hv}`, gain && `gain ${gain}`]))
+      const offset = range(chans.map(c => c.offset))
+      return file(join([count(distinct(chans.map(c => c.detector)).length, 'detector', 'detectors'), hv && `HV ${hv}`,
+                        gain && `gain ${gain}`, offset && `offset ${offset}`]))
     }
     case 'processing':
       return file(distinct(chans.map(c => c.airyscan)).join(', '))

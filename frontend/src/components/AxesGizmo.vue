@@ -18,6 +18,8 @@ import { AXIS_XYZ } from '../plots/fixedColours'
 const props = withDefaults(defineProps<{
   yaw: number
   pitch: number
+  /** Screen-plane turn (`OrbitCamera.roll`), so the gizmo turns with the picture. */
+  roll?: number
   /** Fit-relative zoom multiplier — 1.0 at Reset view, >1 zoomed in. Optional so the same
    *  component works with or without a readout; `undefined` hides the strip entirely. */
   zoom?: number
@@ -30,7 +32,7 @@ const PAD = 12
 const centre = computed(() => ({ x: props.size / 2, y: props.size / 2 }))
 const radius = computed(() => props.size / 2 - PAD)
 const tips = computed(() =>
-  projectAxes(props.yaw, props.pitch, radius.value, centre.value))
+  projectAxes(props.yaw, props.pitch, radius.value, centre.value, props.roll ?? 0))
 
 /** Blender/viewer convention — the axis identity, not tied to the app's purple/warn palette
  *  (which is UI chrome, not a coordinate frame). */

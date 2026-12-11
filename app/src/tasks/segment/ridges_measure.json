@@ -2,6 +2,7 @@
   "task": "ridgesMeasure",
   "fun_name": "segment.ridgesMeasure",
   "label": "Ridge segmentation + measure",
+  "citations": [],
   "purpose": "Run Ridge segmentation, then Measure labels",
   "useWhen": ["The usual choice for fibres: labels alone leave nothing to gate or cluster"],
   "notWhen": ["Round cells rather than fibres: use Cellpose segment + measure"],

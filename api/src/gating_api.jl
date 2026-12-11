@@ -434,6 +434,17 @@ function _anchor_follow_rules!(m::PopulationTree, img, vn, pop_type)
     recompute!(m, pop_membership_fetch(img, vn, pop_type); anchor = true)
 end
 
+# A population renamed or moved keeps its uid but changes its path, and runs name it by path: once the
+# tree with the new paths is saved, rewrite the run log's and the saved forms' references to it
+# (`rename_pop_refs!`) for every population whose path changed between `before` (`m.uid_index` copied
+# before the edit) and `m`. A diff, not the edit's own arguments, so a subtree, a multi-move and an
+# undo/redo of either all take the one call.
+function _follow_pop_paths!(img::CciaImage, vn, before::AbstractDict, m::PopulationTree)
+    moved = [String(before[u]) => String(p) for (u, p) in m.uid_index if haskey(before, u) && before[u] != p]
+    isempty(moved) || rename_pop_refs!(img, String(vn), moved)
+    nothing
+end
+
 # POST /api/gating/undo · /api/gating/redo — pop one snapshot off the stack, put the CURRENT state
 # on the other one, write it back through the same save+broadcast path a normal edit uses (so every
 # open client converges the same way). Deliberately does NOT go through `_persist_and_broadcast!`:
@@ -455,8 +466,10 @@ function _history_step(body_bytes::Vector{UInt8}, dir::Symbol)
             timg, _ = _gating_image(proj, uid)
             timg === nothing && continue                      # image gone — skip, don't fail the step
             push!(counter, (uid, _gating_snapshot(timg, vn, pt)))
+            before = copy(load_pop_tree(timg; value_name = vn, pop_type = pt).uid_index)
             save_pop_tree!(from_tree(tree), timg)
             m = load_pop_tree(timg; value_name = vn, pop_type = pt)
+            _follow_pop_paths!(timg, vn, before, m)          # undoing a rename/move: its runs follow it back
             _inject_pick_pop!(m, timg)
             _broadcast_pop_tree(proj, uid, vn, pt, m, timg)
         end
@@ -1288,6 +1301,11 @@ function _pack_cluster_map!(out::Vector{Float32}, stride::Int, idx::Vector{Int},
     out
 end
 
+# Index (into the set's `image_uids`) of the set-order first of `picked` — the image a set-wide
+# cluster plot anchors its run on, whatever order the caller listed the images in. `nothing` if none.
+_set_anchor_index(set_uids, picked)::Union{Int,Nothing} =
+    (want = Set(string.(picked)); findfirst(u -> string(u) in want, set_uids))
+
 function api_plots_cluster_map(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     # The embedding, the codes and the `pop`/`colourPops` membership below all read `_latest`; a
@@ -1309,13 +1327,27 @@ function api_plots_cluster_map(req::HTTP.Request)
     emb_key === nothing && return _gerr(400, "basis must be one of $(join(Cecelia.CLUSTER_MAP_BASES, ", "))")
     clust_col = "$(Cecelia._cluster_measure_prefix(pop_type))$(suffix)"
     track    = is_track_grained(pop_type)
-    # POOL across every segmentation that took part in this clustering run (co-clustered value_names),
-    # so the UMAP shows all segments' points in the ONE shared embedding — not just the active one
-    # (docs/todo/CLUSTER_POOLING_PLAN.md). An explicit `valueName` restricts to that single segmentation.
+    # POOL across every segmentation that took part in this clustering run, so the UMAP shows all
+    # segments' points in the ONE shared embedding — not just the active one
+    # (docs/todo/CLUSTER_POOLING_PLAN.md). ONE run: two segmentations clustered separately under the
+    # suffix have their own embeddings and cluster ids (`cluster_run_vns` picks the anchor's run). An
+    # explicit `valueName` restricts to that single segmentation. A set view fetches one image at a
+    # time: with `setUid` + `imageUids` (the view's images) every request resolves the run on the
+    # SET-ORDER first of those images (`_set_anchor_index`) — the image the heatmap anchors on
+    # (`first(imgs)` after plotting_api puts its images back in set order), not the view's click order
+    # and not each image's own active segmentation, which concatenated unrelated runs into one map.
     req_vn = get(q, "valueName", "")
+    anchor_img = img
+    set_uid = get(q, "setUid", "")
+    if !isempty(set_uid)
+        sobj = try init_object(get(q, "projectUid", ""), set_uid) catch; nothing end
+        sobj isa CciaSet || return _gerr(400, "setUid is not a set: $set_uid")
+        k = _set_anchor_index(sobj.image_uids, _query_list(q, "imageUids"))
+        k === nothing || (anchor_img = sobj._images[k])
+    end
     vns = (!isempty(req_vn) && haskey(img.label_props, req_vn)) ? String[String(req_vn)] :
-          co_clustered_value_names(img, suffix; granularity = track ? :track : :cell,
-                                   family = Cecelia._cluster_measure_family(pop_type))
+          cluster_run_vns(img, suffix; granularity = track ? :track : :cell,
+                          family = Cecelia._cluster_measure_family(pop_type), anchor_img = anchor_img)
 
     # Optional per-point POPULATION membership for colour/facet-by-population: resolve the picked pops
     # through pop_df — the canonical accessor already handles GRAIN (granularity=:track rolls a `live`
@@ -1880,7 +1912,7 @@ end
 # { projectUid, imageUid, valueName, popType: clust|trackclust|region, run, groups:[{name, clusters:[ids],
 #   colour?}, …], dryRun? }
 # → { ok, dryRun, popType, run, valueName, images, skipped, populations:[{path, name, clusters, colour, count}],
-#     total, unassigned, createdBy }
+#     total, unassigned, createdBy }   (total = the cells/tracks the run clustered, over all its images)
 #
 # Grouping is what cluster populations are FOR: a run gives tens of clusters, and a population is several
 # of them ("clusters 2, 5 and 9 are all T cells"). So one request carries the whole grouping — every group a
@@ -1930,7 +1962,7 @@ function api_gating_pop_add_cluster_pops(body_bytes::Vector{UInt8})
             end
         end
         saved = _save_cluster_maps!(maps, body, vn, pt); saved === nothing || return saved
-        counts, total = _cluster_pop_counts!(maps, [gr.path for gr in groups], vn, pt)
+        counts, total = _cluster_pop_counts!(maps, [gr.path for gr in groups], vn, pt, measure, universe)
         held = keys(cluster_id_owners(maps[1][3], run))
         200, JSON3.write((; ok = true, dryRun = dry, popType = pt, run, valueName = vn,
             images = [u for (u, _, _) in maps], skipped,
@@ -1973,17 +2005,20 @@ function _save_cluster_maps!(maps, body, vn, pt)
     nothing
 end
 
-# Each of `paths`' count summed over the run's maps, and the run's total (cells or tracks), after one
-# recompute per map — the numbers a cluster-pops reply gives, written or dry.
-function _cluster_pop_counts!(maps, paths::AbstractVector, vn, pt)
+# Each of `paths`' count summed over the run's maps, and the run's total — the cells (or tracks) the run
+# clustered, i.e. whose `measure` holds one of the run's cluster ids (`universe`) — after one recompute per
+# map: the numbers a cluster-pops reply gives, written or dry. Not the populations' parent: that is every
+# cell of the segmentation, which a run that clustered a subset (a refine, filtered cells) is not.
+function _cluster_pop_counts!(maps, paths::AbstractVector, vn, pt, measure::AbstractString, universe::Set{Int})
     counts = zeros(Int, length(paths)); total = 0
     for (_, ti, m) in maps
-        recompute!(m, pop_membership_fetch(ti, vn, pt))
+        fetch = pop_membership_fetch(ti, vn, pt)
+        recompute!(m, fetch)
         for (i, path) in enumerate(paths)
-            s = pop_stats(m, path)
-            counts[i] += s.count
-            i == 1 && (total += s.parent_count)
+            counts[i] += pop_stats(m, path).count
         end
+        total += count(v -> (id = as_cluster_id(v); id !== nothing && id in universe),
+                       fetch([String(measure)])[!, measure])
     end
     (counts, total)
 end
@@ -2004,6 +2039,7 @@ function api_gating_pop_set_cluster_pops(body_bytes::Vector{UInt8})
     img, vn, body, err = _claude_gate_body(body_bytes); err === nothing || return err
     rq, err = _cluster_run_request(body, img, vn); err === nothing || return err
     (; pt, run, targets, skipped, universe) = rq
+    measure = Cecelia._cluster_measure_prefix(pt) * run
     edits, eerr = _cluster_pop_edits(get(body, "groups", nothing), run, universe)
     eerr === nothing || return eerr
     # only a population whose clusters this call replaces gives its old ones up; one renamed or recoloured
@@ -2036,6 +2072,7 @@ function api_gating_pop_set_cluster_pops(body_bytes::Vector{UInt8})
             end
         end
         paths = String[]
+        befores = [copy(m.uid_index) for (_, _, m) in maps]
         for (u, ti, m) in maps
             empty!(paths)
             for e in edits
@@ -2052,7 +2089,9 @@ function api_gating_pop_set_cluster_pops(body_bytes::Vector{UInt8})
             Cecelia._invalidate!(m)
         end
         saved = _save_cluster_maps!(maps, body, vn, pt); saved === nothing || return saved
-        counts, total = _cluster_pop_counts!(maps, paths, vn, pt)
+        _wbool(body, "dryRun", false) ||
+            foreach(((_, ti, m), before) -> _follow_pop_paths!(ti, vn, before, m), maps, befores)
+        counts, total = _cluster_pop_counts!(maps, paths, vn, pt, measure, universe)
         m1 = maps[1][3]
         pops = [m1.pops[q] for q in paths]
         200, JSON3.write((; ok = true, dryRun = _wbool(body, "dryRun", false), popType = pt, run, valueName = vn,
@@ -2352,26 +2391,58 @@ function _claude_gate_reply(m::PopulationTree, img::CciaImage, body, vn, path::A
                         createdBy = p.created_by, updatedBy = p.updated_by))
 end
 
-# ── POST /api/gating/pop/set-own-gate — move a gate Claude drew ──
-# { projectUid, imageUid, valueName, path, gate, dryRun? } → the add-gate reply. 404 / 403 / 422.
+# ── POST /api/gating/pop/set-own-gate — move, rename or recolour a gate Claude drew ──
+# { projectUid, imageUid, valueName, path, gate?, name?, colour?, dryRun? } → the add-gate reply, at the
+# population's new path. 404 / 403 / 409 (a taken name) / 422. Any of the three, at least one; all checked
+# before anything changes. A combination or filter population Claude made takes a name and colour, not a gate. One part of a split is renamed or recoloured alone (its siblings keep theirs); a
+# moved part moves its siblings (`set_gate!`). Moving or renaming takes the full ownership rules (a rename
+# rewrites the paths the subtree, the combinations on it and any task that read it go by); a recolour
+# changes no cells, so it needs only the population and its subtree to be Claude's.
 function api_gating_pop_set_own_gate(body_bytes::Vector{UInt8})
     img, vn, body, err = _claude_gate_body(body_bytes); err === nothing || return err
-    path = strip(_wstr(body, "path"))
+    path = String(strip(_wstr(body, "path")))
     isempty(path) && return _gerr(422, "path required")
-    gate, gerr = _proposed_gate(get(body, "gate", nothing), img, vn)
-    gerr === nothing || return _gerr(422, gerr)
+    spec = get(body, "gate", nothing)
+    gate = nothing
+    if spec !== nothing
+        gate, gerr = _proposed_gate(spec, img, vn)
+        gerr === nothing || return _gerr(422, gerr)
+    end
+    name = nothing
+    if get(body, "name", nothing) !== nothing
+        name = String(strip(string(body["name"])))
+        nerr = _claude_name_error(name); nerr === nothing || return _gerr(422, nerr)
+    end
+    colour = get(body, "colour", nothing)
+    colour === nothing || _is_hex_colour(colour) || return _gerr(422, "colour must be a hex colour like \"#22c55e\"")
+    (gate === nothing && name === nothing && colour === nothing) &&
+        return _gerr(422, "nothing to change — give gate, name or colour")
     _with_pop_tree_lock() do
         m = load_pop_tree(img; value_name = vn, pop_type = "flow")
         has_pop(m, path) || return _pop_not_found(m, path)
+        p = m.pops[path]
+        (gate === nothing || p.gate !== nothing) ||
+            return _gerr(422, "\"$path\" is not a gate — only its name and colour can change")
         sub, refusal = _own_subtree(m, path); refusal === nothing || return refusal
-        combos, refusal = _own_combinations(m, path, sub); refusal === nothing || return refusal
-        refusal = _unread_subtree(img, vn, [sub; combos]); refusal === nothing || return refusal
-        cur = m.pops[String(path)].gate
-        cur === nothing && return _gerr(422, "\"$path\" is not a gate")
-        gate, refusal = _keep_split_region(cur, gate, path); refusal === nothing || return refusal
-        set_gate!(m, String(path), gate)
+        newpath = name === nothing ? path : pop_path(p.parent, name)
+        if gate !== nothing || newpath != path
+            combos, refusal = _own_combinations(m, path, sub); refusal === nothing || return refusal
+            refusal = _unread_subtree(img, vn, [sub; combos]); refusal === nothing || return refusal
+        end
+        if newpath != path
+            refusal = _claude_place_refusal(m, img, vn, p.parent, newpath, name); refusal === nothing || return refusal
+        end
+        if gate !== nothing
+            gate, refusal = _keep_split_region(p.gate, gate, path); refusal === nothing || return refusal
+            set_gate!(m, path, gate)
+        end
+        colour === nothing || (p.colour = String(colour))
         stamp_edit!(m, path)
-        _claude_gate_reply(m, img, body, vn, path)
+        before = copy(m.uid_index)
+        newpath == path || rename_pop!(m, path, name)
+        reply = _claude_gate_reply(m, img, body, vn, newpath)
+        (first(reply) == 200 && !_wbool(body, "dryRun", false)) && _follow_pop_paths!(img, vn, before, m)
+        reply
     end
 end
 
@@ -2790,12 +2861,15 @@ function api_gating_pop_rename(body_bytes::Vector{UInt8})
         m = load_pop_tree(img; value_name = vn, pop_type = pt)
         has_pop(m, body["path"]) || return _pop_not_found(m, body["path"])
         stamp_edit!(m, String(body["path"]))
+        before = copy(m.uid_index)
         newpath = try
             rename_pop!(m, String(body["path"]), String(body["newName"]))
         catch e
             return _gerr(400, sprint(showerror, e))
         end
         r = _persist_and_broadcast!(m, img, body, vn, pt)
+        r isa Tuple && return r
+        _follow_pop_paths!(img, vn, before, m)
         200, JSON3.write((; r..., path = newpath))
     end
 end
@@ -2827,12 +2901,15 @@ function api_gating_pop_move(body_bytes::Vector{UInt8})
                 "unique across population types so a population can be selected unambiguously. Rename it first.")
         end
         foreach(r -> stamp_edit!(m, r), roots)
+        before = copy(m.uid_index)
         newpaths = try
             move_pops!(m, roots, _parent)
         catch e
             return _gerr(400, sprint(showerror, e))
         end
         r = _persist_and_broadcast!(m, img, body, vn, pt)
+        r isa Tuple && return r
+        _follow_pop_paths!(img, vn, before, m)
         200, JSON3.write((; r..., path = first(newpaths), paths = newpaths))
     end
 end

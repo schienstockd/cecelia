@@ -12,7 +12,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { tkey, pickedOrderChips, mergePickOrder, pickerRows, rowTarget, type PickerRow } from '../../plots/series'
-import { allSelected, toggleAllSelection } from '../../utils/tableSelection'
+import { allSelected, bulkTurnsOn, toggleAllSelection } from '../../utils/tableSelection'
+import { useSettingsStore } from '../../stores/settings'
 import ChipSelect from '../ChipSelect.vue'
 import type { VisProps } from '../../plots/plot'
 import type { SegmentationPops } from '../../plots/types'
@@ -131,7 +132,10 @@ const listedKeys = computed(() => rowGroups.value.flatMap(g => g.rows
   .filter(p => !isOff(g.valueName, p.path, p.popType)).map(p => tkey(p.popType, g.valueName, p.path))))
 const showAll = computed(() => !props.selectionUnused && !props.single && listedKeys.value.length > 1)
 const allLit = computed(() => allSelected(listedKeys.value, props.selected))
-const toggleAll = () => emit('reorder', toggleAllSelection(listedKeys.value, props.selected))
+const settings = useSettingsStore()
+const allTurnsOn = computed(() => bulkTurnsOn(listedKeys.value.filter(k => props.selected.includes(k)).length,
+                                              listedKeys.value.length, settings.bulkToggleClearsFirst))
+const toggleAll = () => emit('reorder', toggleAllSelection(listedKeys.value, props.selected, settings.bulkToggleClearsFirst))
 const attrChips = computed(() => (props.attrGroups ?? []).map(g => ({ value: g, label: g, tip: g })))
 // a chip clicked off would drop the group from the order, not from the plot — so only a reorder counts
 function reorderAttrs(v: string[]) { if (v.length === attrChips.value.length) emit('reorder:attrs', v) }
@@ -146,7 +150,7 @@ function reorderAttrs(v: string[]) { if (v.length === attrChips.value.length) em
                         @update:scope="emit('update:scope', $event)" @update:vis="emit('update:vis', $event)"
                         @update:manualApply="emit('update:manualApply', $event)"
                         @apply:staged="emit('apply:staged')" @discard:staged="emit('discard:staged')"
-                        @reload="emit('reload')">
+                        @reload="emit('reload')" list-key="seriesPicker.list">
     <div v-if="selectionUnused" class="pick-empty cc-muted">
       {{ unusedNote ?? "This plot's populations come from its run." }}
     </div>
@@ -171,7 +175,7 @@ function reorderAttrs(v: string[]) { if (v.length === attrChips.value.length) em
     <div v-if="showAll" class="pick-row pick-allrow">
       <span class="pick-name cc-fs-2xs cc-muted">All populations</span>
       <button class="pick-eye cc-btn cc-btn-bare cc-btn-icon" :class="{ lit: allLit }"
-              v-tooltip.left="allLit ? 'Remove all from plots' : 'Plot all populations'" @click="toggleAll">
+              v-tooltip.left="allTurnsOn ? 'Plot all populations' : 'Remove all from plots'" @click="toggleAll">
         <i :class="allLit ? 'pi pi-eye' : 'pi pi-eye-slash'" />
       </button>
     </div>

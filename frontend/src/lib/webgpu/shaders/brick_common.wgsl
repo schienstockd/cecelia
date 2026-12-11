@@ -17,7 +17,7 @@ struct BU {
   prevGrid: vec4<f32>,  // prevNBx, prevNBy, prevNBz, prevValid (0.0 = no fallback)
   prevDims: vec4<f32>,  // prevNX, prevNY, prevNZ (previous level), _
   trail:    vec4<f32>,  // track tail fade: newest end timepoint shown, tail length (frames); µm per overlay size unit (0 = screen px), _
-  zwin:     vec4<f32>,  // first shown plane within the held ones, shown plane count (0 = all), at this level; _, _ — see voxelAt
+  zwin:     vec4<f32>,  // first shown plane within the held ones, shown plane count (0 = all), at this level; screen roll (rad), _ — see voxelAt
   ch:       array<vec4<f32>, ${MAX_CHANNELS}>,  // per-channel (lo, hi, visible, in lens)
   lens: vec4<f32>,                       // channel lens: centre x/y, radius, rim (px) — lens.wgsl
 };
@@ -32,6 +32,13 @@ fn camera() -> Cam {
   c.right = normalize(cross(vec3(0.0, 1.0, 0.0), c.fwd));
   // Same vertical-flip discipline as mip_common.wgsl — cross(right, fwd), not cross(fwd, right).
   c.up = cross(c.right, c.fwd);
+  // ROLL (zwin.z): the user's quarter turn of the picture, applied last, about fwd — so it turns what
+  // is on screen without touching the orbit. right' = c·right + s·up: the picture turns clockwise.
+  // `cameraBasis` (volumeViewer.ts) is the TS copy.
+  let cr = cos(p.zwin.z); let sr = sin(p.zwin.z);
+  let r0 = c.right;
+  c.right = cr * r0 + sr * c.up;
+  c.up = -sr * r0 + cr * c.up;
   c.ro = c.fwd * p.cam.z + c.right * p.pan.x + c.up * p.pan.y;
   return c;
 }

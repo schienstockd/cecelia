@@ -220,6 +220,7 @@ include(joinpath(@__DIR__, "suite", "chain.jl"))
 include(joinpath(@__DIR__, "suite", "chain_manual.jl"))
 include(joinpath(@__DIR__, "suite", "chain_after_live.jl"))   # "Queue after": wait for a run already going
 include(joinpath(@__DIR__, "suite", "chain_after_live_sweep_early_review.jl"))
+include(joinpath(@__DIR__, "suite", "chain_after_live_peer_process.jl"))
 include(joinpath(@__DIR__, "suite", "gate_manual.jl"))
 include(joinpath(@__DIR__, "suite", "channel_names_dotted.jl"))   # a dotted channel name is a name, not an aggregate
 # Gating + statistics QC and the chain's end-of-run cohort QC (CECELIA_STRUCTURE_PLAN rank 8).
@@ -232,6 +233,7 @@ include(joinpath(@__DIR__, "suite", "result_review_stats_floor_pair.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_pop_run_at.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_stats_smallest_pairs.jl"))
 include(joinpath(@__DIR__, "suite", "stats_letters_and_ladder.jl"))
+include(joinpath(@__DIR__, "suite", "stats_paired.jl"))
 include(joinpath(@__DIR__, "suite", "chain_from_history.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_hmm_sibling.jl"))
 include(joinpath(@__DIR__, "suite", "chain_preflight.jl"))
@@ -249,6 +251,7 @@ include(joinpath(@__DIR__, "suite", "run_log_provenance.jl"))
 # …and its follow-ups: re-measure `replaces`, format number, custom weights, raw source check.
 include(joinpath(@__DIR__, "suite", "run_log_followups.jl"))
 include(joinpath(@__DIR__, "suite", "run_record_fields.jl"))
+include(joinpath(@__DIR__, "suite", "kept_analysis.jl"))
 include(joinpath(@__DIR__, "suite", "module_code_record.jl"))
 include(joinpath(@__DIR__, "suite", "gate_history.jl"))
 # Reuse unchanged steps: a chain node marked reused instead of dispatched (tasks/chain/reuse.jl).
@@ -280,6 +283,7 @@ include(joinpath(@__DIR__, "suite", "split_gates.jl"))
 include(joinpath(@__DIR__, "suite", "hist_gates.jl"))
 include(joinpath(@__DIR__, "suite", "valley_outlier.jl"))
 include(joinpath(@__DIR__, "suite", "range_ends_overlap.jl"))
+include(joinpath(@__DIR__, "suite", "rename_non_ascii.jl"))
 include(joinpath(@__DIR__, "suite", "range_ends_fixed_end.jl"))
 include(joinpath(@__DIR__, "suite", "range_ends_flags.jl"))
 include(joinpath(@__DIR__, "suite", "follow_rule.jl"))
@@ -324,6 +328,7 @@ include(joinpath(@__DIR__, "suite", "pop_pickers.jl"))
 # testset scope, so any helpers defined earlier in suite.jl are still in scope for the
 # extracted fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "pop_df_multi_share.jl"))
+include(joinpath(@__DIR__, "suite", "request_cancel.jl"))
 
 # ── Gating engine: recompute, membership, filtered (tracked) pops ─────────
 # ── Gate + centroids + spatial-gate-units testsets ────────────────────
@@ -390,6 +395,8 @@ include(joinpath(@__DIR__, "suite", "spatial_graph_knn.jl"))   # RESULT-REVIEW r
 # testset scope, so any helpers defined earlier in suite.jl are still in scope for the
 # extracted fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "plots.jl"))
+include(joinpath(@__DIR__, "suite", "plot_per_population.jl"))   # image totals + a value per another population
+include(joinpath(@__DIR__, "suite", "run_qualified_labels.jl"))   # two runs never share a run label
 include(joinpath(@__DIR__, "suite", "region_area.jl"))   # region composition per mm² of region
 include(joinpath(@__DIR__, "suite", "summary_channel_measure.jl"))   # a marker per population, by name
 include(joinpath(@__DIR__, "suite", "pop_positions.jl"))   # the population positions plot read
@@ -437,6 +444,7 @@ include(joinpath(@__DIR__, "suite", "claim_checks_design.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_claim_same_source.jl"))
 include(joinpath(@__DIR__, "suite", "cohort_categorical.jl"))
 include(joinpath(@__DIR__, "suite", "cohort_metric_versions.jl"))
+include(joinpath(@__DIR__, "suite", "cohort_run_setup.jl"))
 include(joinpath(@__DIR__, "suite", "qc_profile.jl"))
 include(joinpath(@__DIR__, "suite", "import_finding_text.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_ome_xml_unit.jl"))
@@ -445,6 +453,8 @@ include(joinpath(@__DIR__, "suite", "uniform_interval_boundaries.jl"))
 include(joinpath(@__DIR__, "suite", "steady_interval.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_missing_thet.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_paused_interval.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_rounded_declared_interval.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_legacy_declared_interval.jl"))
 include(joinpath(@__DIR__, "suite", "source_timing_ims.jl"))
 
 include(joinpath(@__DIR__, "suite", "vn_pilot_writer.jl"))
@@ -628,6 +638,7 @@ include(joinpath(@__DIR__, "suite", "segmentation_selection.jl"))
 # inside this file's aggregating testset scope, so any helpers defined earlier in suite.jl
 # are still in scope for the tracking fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "tracking.jl"))
+include(joinpath(@__DIR__, "suite", "track_colour_built_cols.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_heading_rayleigh_p.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_heading_small_n.jl"))
 include(joinpath(@__DIR__, "suite", "tracking_provenance.jl"))
@@ -648,6 +659,8 @@ include(joinpath(@__DIR__, "suite", "bf2raw_series_subdir.jl"))
 include(joinpath(@__DIR__, "suite", "typed_params.jl"))
 include(joinpath(@__DIR__, "suite", "um_scale.jl"))   # µm defaults scale with the image
 include(joinpath(@__DIR__, "suite", "result_review_um_group_order.jl"))
+include(joinpath(@__DIR__, "suite", "history_um_defaults.jl"))   # history readers vs image-scaled µm defaults
+include(joinpath(@__DIR__, "suite", "result_review_history_um_group_order.jl"))
 # segment.afCells: per-cell AF correction — dye groups, params, QC findings, registration
 include(joinpath(@__DIR__, "suite", "af_cells.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_afcells_order_dapi.jl"))

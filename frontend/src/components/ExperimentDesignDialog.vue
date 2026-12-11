@@ -21,6 +21,8 @@ import {
 import { previewDesign, saveDesign } from '../utils/experimentDesignApi'
 import { createImageAttr, renameImageAttr, setImageAttr, writeImportPlan } from '../utils/imageAttrApi'
 import { buildRegex, defaultSpec } from '../utils/regexBuilder'
+import { renameRuleAttr, withRegexRule, withTableRule } from '../utils/attrRules'
+import { saveAttrRules } from '../utils/attrRulesApi'
 import ExtractRuleEditor from './ExtractRuleEditor.vue'
 import AttrTableDialog from './AttrTableDialog.vue'
 import { writesByImage, type ImportPlan } from '../utils/attrTable'
@@ -212,6 +214,23 @@ async function writeAttributes() {
     const values = Object.fromEntries(uids.map(u => [u, ruleValues.value[u]?.[name] ?? '']))
     project.setAttrValues(name, await setImageAttr(props.projectUid, name, values))
   }
+  await keepRules(uids)
+}
+
+// Keep the table and the rules on the set, so images added later get the same values (utils/attrRules.ts).
+// The values are written by now: a failure here is a warning, the design still saves.
+async function keepRules(uids: string[]) {
+  if (!table.value && !rules.value.some(r => r.attr.trim())) return
+  let next = project.sets.find(s => s.uid === props.setUid)?.attrRules ?? []
+  if (table.value) next = withTableRule(next, table.value, uids)
+  for (const r of rules.value) {
+    const name = r.attr.trim()
+    if (!name) continue
+    if (r.source === 'attr') { if (r.from && r.from !== name) next = renameRuleAttr(next, r.from, name); continue }
+    next = withRegexRule(next, { ...r, attr: name }, uids)
+  }
+  try { project.setSetAttrRules(props.setUid, await saveAttrRules(props.projectUid, props.setUid, next)) }
+  catch (e) { log.warn(`Rules not kept for new images: ${(e as Error).message}`, { source: 'experimentDesign' }) }
 }
 
 async function save(how: 'confirmed' | 'exploratory') {

@@ -33,12 +33,14 @@ export const MAP: Record<string, MapEntry> = {
   '/clust-tracks':   { what: 'Group tracks by behaviour', pairedWith: '/behaviour', guide: 'cluster-tracks' },
   '/regions':        { what: 'Find tissue neighbourhoods', pairedWith: '/spatial', guide: 'cluster-regions' },
   // Explore — summarise those populations
-  '/phenotype':      { what: 'Counts and proportions per population, across images' },
+  '/phenotype':      { what: 'Counts and proportions per population, across images', guide: 'check-populations' },
   '/behaviour':      { what: 'Speed, HMM states and other track measures', guide: 'behaviour-states' },
   '/spatial':        { what: 'Neighbours, interactions, contacts — build the graph first', guide: 'spatial-analysis' },
   // Analysis — your own figures and notes
   '/analysis':       { what: 'Combine any plots across pages and images; export PDF or CSV', guide: 'build-plots',
                       claude: 'Claude Code builds a board of plots for you' },
+  '/workbench':      { what: 'One set on one canvas: plots, figures, images and runs together',
+                      claude: 'Claude Code adds plots to it, marked ✦' },
   '/blackboard':     { what: 'Notes for an open question, versioned, tagged good or bad', guide: 'use-the-blackboard',
                       claude: 'Kiwi replies you save land here; Claude Code writes entries' },
   '/notebooks':      { what: 'Pluto (Julia) notebooks for what the board can’t do', guide: 'create-a-notebook',
@@ -59,6 +61,7 @@ export const MAP: Record<string, MapEntry> = {
 // these pages and the `claude` lines above must agree — so the ✦ can't drift from what Claude can do.
 export const CLAUDE_MAKES: Record<string, string | null> = {
   add_analysis_board: '/analysis',
+  add_to_workbench: '/workbench',
   add_gate: '/gate',
   add_boolean_pop: '/gate',
   add_filter_pop: '/gate',

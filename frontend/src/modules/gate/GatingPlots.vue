@@ -24,12 +24,13 @@ import { addBypassingStaging } from '../../utils/manualApplyStaging'
 import { remapPopKeys, watchPopRenames } from '../../utils/popRenameRemap'
 import { watchAppearingTransientPops } from '../../utils/transientPopHighlight'
 import { usePopSelectionMode } from '../../composables/usePopSelectionMode'
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useViewerStore, type TrackHighlight, type PickHighlight } from '../../stores/viewer'
 import { assistantMarkOn } from '../../utils/viewer/markLifetime'
 import { escapeClearsSelection } from '../../utils/typingTarget'
 import { useWindowListener } from '../../composables/useKeepAlive'
 import CanvasArrangeButtons from '../../components/canvas/CanvasArrangeButtons.vue'
+import CanvasExportMenu from '../../components/canvas/CanvasExportMenu.vue'
 import CellSelectionTools from '../../components/CellSelectionTools.vue'
 import { provideGatingStore } from '../../stores/gating'
 import { useProjectStore } from '../../stores/project'
@@ -44,7 +45,8 @@ import { isInteractiveView, pageViews, migrateViewKey, railFor, popTypesFor, sin
   from '../../components/canvas/interactiveViews'
 import PlotPicker from '../../components/canvas/PlotPicker.vue'
 import SeriesPicker from '../../components/canvas/SeriesPicker.vue'
-import { fetchSegmentationPops } from '../../plots/populations'
+import { fetchSegmentationPops, type PopsQuery } from '../../plots/populations'
+import { latestRun } from '../../utils/debouncedLatest'
 import { granularityFor } from '../../plots/popTypes'
 import { usePopFamily } from '../../composables/usePopFamily'
 import { tkey, seriesMemo } from '../../plots/series'
@@ -129,6 +131,7 @@ const pageVn = ref<string>(
     : g.valueName
 )
 const ckey = computed(() => `gate:${props.popType}:${props.imageUid ?? 'none'}:${pageVn.value}`)
+const exportTitle = computed(() => `Gating plots (${props.popType})`)
 // Axis transforms (xt/yt) are intentionally LEFT UNSET here so the panels' own per-axis default
 // fires: GatePlotPanel/GatePairsPanel resolve `ui.xt ?? axisDefaultTransform(col)` (linear for
 // spatial/centroid axes via the store's defaultTransformFor, logicle for flow intensities). That fallback
@@ -308,9 +311,16 @@ const activeGranularity = computed<'cell' | 'track'>(() => {
 // query param rather than filtered here, because the server evaluates each tracked segmentation's
 // gates to build the list and there is no reason to buy eight answers to throw away.
 const segPops = ref<SegmentationPops[]>([])
-async function loadSegPops() {
-  if (!activeIsPopsView.value) { segPops.value = []; return }
-  segPops.value = await fetchSegmentationPops({
+// latest-wins: an image / segmentation / family switch whose earlier reply lands last must not list
+// the previous selection's populations
+const segPopsLoader = latestRun<PopsQuery>(async (q, isCurrent, signal) => {
+  const groups = await fetchSegmentationPops(q, signal)
+  if (isCurrent()) segPops.value = groups
+})
+onBeforeUnmount(() => segPopsLoader.cancel())
+function loadSegPops() {
+  if (!activeIsPopsView.value) { segPopsLoader.cancel(); segPops.value = []; return }
+  void segPopsLoader.run({
     projectUid: projectUid.value, imageUids: props.imageUid ? [props.imageUid] : [],
     setUid: null, valueName: g.valueName || null,
     popType: activeFamily.value, granularity: activeGranularity.value })
@@ -616,6 +626,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                               @update:cols="tileCols = $event" @update:snap="snap = $event"
                               @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
                               @close-all="removeAll" />
+        <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" source="gating" />
         <div class="cc-btn-group">
           <button class="cc-btn cc-btn-bare cc-btn-icon" data-guide="gate.popManager"
                   :class="{ 'cc-btn-on cc-btn-on-tint': showManager }"

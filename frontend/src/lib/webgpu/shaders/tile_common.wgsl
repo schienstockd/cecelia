@@ -9,7 +9,7 @@
 // `cam`   x = camera pan X (µm, screen right), y = camera pan Y (µm, screen up),
 //         z = camera dist (µm; half-height at unit-µm-per-µm ortho = `dist * VIEW_HALF_ANGLE`),
 //         w = aspect (canvas w / h).
-// `vp`    x = channel count, y = canvas W (px), z = canvas H (px), w = unused.
+// `vp`    x = channel count, y = canvas W (px), z = canvas H (px), w = screen roll (rad, + = clockwise).
 // `ext`   x = image extent X µm, y = image extent Y µm, z = µm per overlay size unit (0 = sizes are
 //         screen px — `overlayPx`, overlay_quads.wgsl), w = unused.
 // `slot`  x = channels per slot (nC — how far to step in z per channel), y/z/w = unused.
@@ -43,10 +43,15 @@ fn tileHalfH() -> f32 { return p.cam.z * ${VIEW_HALF_ANGLE}; }
 // convention as the MIP shader's project():
 //   halfH = dist * VIEW_HALF_ANGLE, halfW = halfH * aspect
 //   ndc.x = (wx - panX) / halfW,    ndc.y = -(wy + panY) / halfH
+// ROLL (vp.w) turns the screen basis, as `camera()` does in the orbit shaders: at roll r the screen
+// axes are right = c·(1,0) + s·(0,-1), up = -s·(1,0) + c·(0,-1) in world — roll 0 is the formula above.
 fn tileNdc(w: vec2<f32>) -> vec2<f32> {
   let halfH = tileHalfH();
   let halfW = halfH * max(p.cam.w, 1e-6);
-  return vec2((w.x - p.cam.x) / max(halfW, 1e-6), -(w.y + p.cam.y) / max(halfH, 1e-6));
+  let cr = cos(p.vp.w); let sr = sin(p.vp.w);
+  let sx = cr * w.x - sr * w.y;
+  let sy = -sr * w.x - cr * w.y;
+  return vec2((sx - p.cam.x) / max(halfW, 1e-6), (sy - p.cam.y) / max(halfH, 1e-6));
 }
 
 // Absolute image µm (what the overlay buffers carry) → the centred world the tiles are drawn in.

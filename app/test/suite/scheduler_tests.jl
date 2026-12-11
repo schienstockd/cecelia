@@ -80,7 +80,7 @@ end
     run_task(_CrashTask(), img, Dict{String,Any}(); task_id = tid2, by = "bob")
     e2 = only(filter(e -> String(get(e, "taskId", "")) == tid2, read_run_log(img)))
     @test Dict(String(k) => String(v) for (k, v) in e2["author"]) == Dict("profile" => "bob")
-    @test !haskey(e2, "env")
+    @test String.(collect(keys(e2["env"]))) == ["scale"]            # only the scheduler's own: the scale it computed with
 
     # a run that wrote nothing is logged `unchanged`; the runs above are not
     tid3 = "prov3$(rand(1000:9999))"
@@ -158,7 +158,12 @@ end
     tid2 = "scale2$(rand(1000:9999))"
     run_task(_ScaleTask(), img, Dict{String,Any}("valueName" => "default"); task_id = tid2)
     e2 = only(filter(e -> String(get(e, "taskId", "")) == tid2, read_run_log(img)))
-    @test !haskey(e2, "env")
+    @test !haskey(e2["env"], "scaleDefaulted")
+    # nothing assumed (`nothing` or an empty dict) adds no `scaleDefaulted`; `scale` rides on regardless
+    used = Dict{String,Any}("x" => 0.5)
+    @test Cecelia._run_env_with_scale(Dict{String,Any}(), Dict{String,Any}(), used) == Dict{String,Any}("scale" => used)
+    @test Cecelia._run_env_with_scale(Dict{String,Any}(), nothing) == Dict{String,Any}()
+    @test e2["env"]["scale"]["z"] == 2.0 && e["env"]["scale"]["z"] == 1.0 && e2["env"]["scale"]["x"] == 0.5
     @test isempty(Cecelia.read_qc(img, fun, "default")[:findings])
     # a task that declares no scale never gets a calibration doc
     run_task(_RunEnvTask(), img, Dict{String,Any}())
@@ -874,6 +879,48 @@ end
     @test_throws ErrorException set_recipe!(proj, s.uid, "Not An Id")
     @test_throws ErrorException set_recipe!(proj, "nosuchset", "few-marker-tissue")
     rm(proj.root; recursive=true)
+end
+
+# ── A set's attribute rules: one meta key, persisted as given, clearable ───────
+# The frontend owns the rule shape (utils/attrRules.ts); the model keeps it intact and checks the kind.
+@testset "Set attribute rules" begin
+    proj = create_project!(name="sattr-test-$(rand(1000:9999))")
+    s    = add_set!(proj; name="day 1")
+    a    = add_image!(s; name="M1-1")
+    rule = Dict("kind" => "regex", "attr" => "Mouse", "source" => "name", "regex" => "^M(\\d+)",
+                "spec" => Dict("mode" => "custom"), "seen" => [a.uid])
+
+    @test attr_rules(s) == Any[]
+    set_attr_rules!(proj, s.uid, [rule])
+    back = attr_rules(init_object(proj.uid, s.uid))                 # persisted
+    @test length(back) == 1
+    @test back[1]["attr"] == "Mouse" && back[1]["regex"] == "^M(\\d+)"
+    @test collect(back[1]["seen"]) == [a.uid]
+    @test back[1]["spec"]["mode"] == "custom"                         # nested values kept
+    @test init_object(proj.uid, s.uid).image_uids == [a.uid]          # one-field commit
+    @test init_object(proj.uid, s.uid).name == "day 1"
+
+    set_attr_rules!(proj, s, Any[])                                   # clear (set-object form)
+    @test !haskey(init_object(proj.uid, s.uid).meta, "attr_rules")
+    @test attr_rules(s) == Any[]
+
+    @test_throws ErrorException set_attr_rules!(proj, s.uid, [Dict("kind" => "magic", "seen" => [])])
+    @test_throws ErrorException set_attr_rules!(proj, s.uid, [Dict("kind" => "regex")])   # no seen
+    @test_throws ErrorException set_attr_rules!(proj, s.uid, ["not an object"])
+    @test_throws ErrorException set_attr_rules!(proj, "nosuchset", [rule])
+    rm(proj.root; recursive=true)
+end
+
+# ── The image a derived one was made from: every editImages task's key ───────────
+@testset "derived_source_uid" begin
+    @test derived_source_uid(Dict{String,Any}()) === nothing                          # an import
+    for k in ("crop_source_uid", "copy_source_uid", "bin_source_uid", "zproj_source_uid",
+              "tproj_source_uid", "resampleZ_source_uid")
+        @test derived_source_uid(Dict{String,Any}(k => "src1")) == "src1"
+    end
+    @test derived_source_uid(Dict{String,Any}("register_source_uids" => ["c1", "c2"])) == "c1"
+    @test derived_source_uid(Dict{String,Any}("register_source_uids" => String[])) === nothing
+    @test derived_source_uid(Dict{String,Any}("crop_source_uid" => "")) === nothing
 end
 
 # ── Sink-agnostic task execution (tasks/scheduler/execute.jl) ──────────────────────────

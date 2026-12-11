@@ -14,6 +14,10 @@ Accepting it:
 - marks the request `status = "met: <uid>"` in `test-data/NEEDS.toml`,
 - and clears the staged cut.
 
+A cut of an image that is a fixture already (one image can meet several requests) is not copied
+again: the request is marked met by the registered fixture, whose entry gains the properties you
+`--confirm`.
+
 It commits nothing: read `git status` / `git diff`, fill in the entry's note, and commit it yourself.
 `--discard` drops the staged cut instead; the next pass cuts the next candidate that matches.
 """
@@ -69,12 +73,12 @@ def accept(rid: str, *, confirm: tuple[str, ...] = (), test_data: pathlib.Path =
                          f"cut ({c['dir']}) and pass --confirm for each one it has")
     src = root / rid / "projects" / c["project"]
     dst = test_data / "projects" / c["project"]
+    fixtures = test_data / "fixtures.toml"
+    needs = test_data / "NEEDS.toml"
+    if re.search(rf"^\[fixtures\.{re.escape(c['uid'])}\]", fixtures.read_text(encoding="utf-8"), re.M):
+        return _meet_with_registered(rid, c, requests[rid], confirm, test_data=test_data, root=root)
     if dst.exists():
         raise SystemExit(f"{dst} exists — a fixture from this image is already in test-data")
-    fixtures = test_data / "fixtures.toml"
-    if re.search(rf"^\[fixtures\.{re.escape(c['uid'])}\]", fixtures.read_text(encoding="utf-8"), re.M):
-        raise SystemExit(f"fixtures.toml already has [fixtures.{c['uid']}]")
-    needs = test_data / "NEEDS.toml"
     needs_text = mark_met(needs.read_text(encoding="utf-8"), rid, c["uid"])   # fails before anything is copied
     props = sorted(set(c["properties"]) | set(confirm))
     entry = fc.toml_entry({**c, "properties": props})
@@ -86,6 +90,38 @@ def accept(rid: str, *, confirm: tuple[str, ...] = (), test_data: pathlib.Path =
         f.write(needs_text)
     shutil.rmtree(root / rid)
     return {**c, "properties": props, "dir": str(dst / "1" / c["uid"])}
+
+
+def _meet_with_registered(rid: str, c: dict, request: dict, confirm: tuple[str, ...], *,
+                          test_data: pathlib.Path, root: pathlib.Path) -> dict:
+    """The cut's image is a fixture already (one image often meets several requests): mark `rid` met by
+    it instead of copying the image twice. Its entry gains the properties `confirm`ed here; a request
+    asking for one the registered fixture lacks is refused."""
+    import tomllib
+    fixtures = test_data / "fixtures.toml"
+    text = fixtures.read_text(encoding="utf-8")
+    entry = tomllib.loads(text)["fixtures"][c["uid"]]
+    if entry.get("dir") != f"{c['project']}/1/{c['uid']}":
+        raise SystemExit(f"fixtures.toml has [fixtures.{c['uid']}] from another source ({entry.get('dir')})")
+    props = sorted(set(entry["properties"]) | set(confirm))
+    if lost := sorted(set(request["properties"]) - set(props)):
+        raise SystemExit(f"[fixtures.{c['uid']}] is registered without {', '.join(lost)}, which {rid} asks for: "
+                         "discard this cut")
+    needs = test_data / "NEEDS.toml"
+    needs_text = mark_met(needs.read_text(encoding="utf-8"), rid, c["uid"])
+    if props != sorted(entry["properties"]):   # a line edit inside the entry, so comments and layout stay
+        head = re.search(rf"^\[fixtures\.{re.escape(c['uid'])}\]\s*$", text, re.M)
+        nxt = re.search(r"^\[", text[head.end():], re.M)
+        end = head.end() + (nxt.start() if nxt else len(text) - head.end())
+        body = re.sub(r"^properties\s*=.*$", lambda _: f"properties = {json.dumps(props)}", text[head.end():end],
+                      count=1, flags=re.M)
+        with write_atomic(fixtures) as f:
+            f.write(text[:head.end()] + body + text[end:])
+    with write_atomic(needs) as f:
+        f.write(needs_text)
+    shutil.rmtree(root / rid)
+    return {**c, "properties": props, "dir": str(test_data / "projects" / c["project"] / "1" / c["uid"]),
+            "registered": True}
 
 
 def discard(rid: str, root: pathlib.Path | None = None) -> bool:
@@ -107,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"discarded the staged cut for {args.need}" if discard(args.need) else f"nothing staged for {args.need}")
         return 0
     c = accept(args.need, confirm=tuple(args.confirm))
+    if c.get("registered"):
+        print(f'{args.need} is met by the registered fixture {c["uid"]}: NEEDS.toml → "met: {c["uid"]}". '
+              "Run the fixture registry tests and commit it yourself.")
+        return 0
     print(f"wrote {c['dir']} ({c['cells']} cells), its entry in test-data/fixtures.toml and "
           f'NEEDS.toml → {args.need}: "met: {c["uid"]}".\n'
           "Fill in the entry's note, run the fixture registry tests, and commit it yourself — it is lab data.")

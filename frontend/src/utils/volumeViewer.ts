@@ -417,7 +417,7 @@ export function pickVolumeLevel(meta: ViewerMeta, override?: number, fit?: Volum
 /**
  * Fallback whole-movie byte budget for `shouldUseBricks` when the caller doesn't know the
  * runtime budget yet (adapter not up, first classification). The RUNTIME budget is
- * `effectiveCacheBytes` in `ViewerWindow` — derived from `maxBufferSize × VRAM_SAFETY`, then overridden
+ * `effectiveCacheBytes` in `useVwRendererConfig` — derived from `maxBufferSize × VRAM_SAFETY`, then overridden
  * by `settings.viewerCacheMB` if the user has picked a specific size. Callers that know it
  * should pass it in; this constant only guards the first-classify path.
  *
@@ -785,7 +785,43 @@ export interface OrbitCamera {
    */
   panX: number
   panY: number
+  /**
+   * Turn of the picture IN THE SCREEN PLANE, radians, positive = the image turns clockwise. Applied
+   * last, on top of yaw/pitch, so it rotates what you see (2D and 3D alike) without moving the orbit.
+   * The UI only ever sets quarter turns (`rotateQuarter`), which is what keeps every screen rectangle
+   * an image rectangle in the 2D helpers (`viewerPick.ts`). Optional so a camera literal that predates
+   * it reads as unrotated.
+   */
+  roll?: number
 }
+
+/** The camera turned by `quarters` × 90° clockwise in the screen plane — the viewer's Rotate buttons.
+ *  The pan is turned with it so the point at screen centre stays at screen centre. Kept in [0, 2π). */
+export function rotateQuarter(cam: OrbitCamera, quarters: number): OrbitCamera {
+  const q = ((Math.round(quarterTurns(cam)) + quarters) % 4 + 4) % 4
+  const d = quarters * Math.PI / 2
+  // pan is in screen axes; turning the screen basis by d clockwise means the old (panX, panY) vector,
+  // re-expressed in the new basis, is the same world point (`cameraBasis`'s roll rotation inverted).
+  const c = Math.cos(d), s = Math.sin(d)
+  const panX = c * cam.panX + s * cam.panY
+  const panY = -s * cam.panX + c * cam.panY
+  return { ...cam, roll: q * Math.PI / 2, panX: snap(panX), panY: snap(panY) }
+}
+
+/** The camera's roll in quarter turns (0…3, float if someone set an odd angle). */
+export function quarterTurns(cam: { roll?: number }): number {
+  const q = ((cam.roll ?? 0) / (Math.PI / 2)) % 4
+  return q < 0 ? q + 4 : q
+}
+
+/** Is the picture turned on its side (90° or 270°)? Then the image's width runs up the screen. */
+export function isSideways(cam: { roll?: number }): boolean {
+  return Math.round(quarterTurns(cam)) % 2 === 1
+}
+
+// cos(π/2) is 6e-17, not 0: snap the residue so a rotated pan of 0 stays exactly 0 (tests, and a
+// "Reset view" that compares to zero).
+function snap(v: number): number { return Math.abs(v) < 1e-9 ? 0 : v }
 
 const PITCH_LIMIT = Math.PI / 2 - 0.01
 
@@ -799,7 +835,7 @@ export type Vec3 = [number, number, number]
  * Anything that maps between screen and world (the axes gizmo, `carryCamera`) goes through this, or
  * it drifts from the pixels when the volume is rotated.
  */
-export function cameraBasis(yaw: number, pitch: number): { fwd: Vec3; right: Vec3; up: Vec3 } {
+export function cameraBasis(yaw: number, pitch: number, roll = 0): { fwd: Vec3; right: Vec3; up: Vec3 } {
   const cy = Math.cos(yaw), sy = Math.sin(yaw)
   const cp = Math.cos(pitch), sp = Math.sin(pitch)
   const fwd: Vec3 = [cp * sy, sp, cp * cy]
@@ -811,7 +847,13 @@ export function cameraBasis(yaw: number, pitch: number): { fwd: Vec3; right: Vec
     right[2] * fwd[0] - right[0] * fwd[2],
     right[0] * fwd[1] - right[1] * fwd[0],
   ]
-  return { fwd, right, up }
+  if (!roll) return { fwd, right, up }
+  // Roll: turn the screen basis about fwd — the shaders' `camera()` does the same after the cross
+  // products. right' = c·right + s·up puts what WAS screen-up at screen-right: the picture turns clockwise.
+  const c = Math.cos(roll), s = Math.sin(roll)
+  const r2: Vec3 = [c * right[0] + s * up[0], c * right[1] + s * up[1], c * right[2] + s * up[2]]
+  const u2: Vec3 = [-s * right[0] + c * up[0], -s * right[1] + c * up[1], -s * right[2] + c * up[2]]
+  return { fwd, right: r2, up: u2 }
 }
 
 /**
@@ -823,7 +865,7 @@ export function cameraBasis(yaw: number, pitch: number): { fwd: Vec3; right: Vec
 export function projectWorld(
   world: Vec3, cam: OrbitCamera, aspect: number, orthographic: boolean,
 ): Vec3 {
-  const { fwd, right, up } = cameraBasis(cam.yaw, cam.pitch)
+  const { fwd, right, up } = cameraBasis(cam.yaw, cam.pitch, cam.roll)
   const d: Vec3 = [
     world[0] - (fwd[0] * cam.dist + right[0] * cam.panX + up[0] * cam.panY),
     world[1] - (fwd[1] * cam.dist + right[1] * cam.panX + up[1] * cam.panY),
@@ -895,13 +937,15 @@ export const SAFE_CACHE_BYTES = 1.5e9
  * such term, magnification being depth-independent, so the plane view is unaffected either way.
  */
 export function fitCamera(
-  extent: [number, number, number], aspect = 1, perspective = false,
+  extent: [number, number, number], aspect = 1, perspective = false, roll = 0,
 ): OrbitCamera {
-  const [ex, ey, ez] = extent
+  // On its side the image's x runs up the screen, so it is x that must fit the height.
+  const side = isSideways({ roll })
+  const [ex, ey, ez] = side ? [extent[1], extent[0], extent[2]] : extent
   const halfH = Math.max(ey / 2, ex / 2 / Math.max(aspect, 1e-6))
   const toNearFace = perspective ? Math.max(ez, 0) / 2 : 0
   //                            2% of breathing room ↓
-  return { yaw: 0, pitch: 0, dist: (halfH / VIEW_HALF_ANGLE) * 1.02 + toNearFace, panX: 0, panY: 0 }
+  return { yaw: 0, pitch: 0, dist: (halfH / VIEW_HALF_ANGLE) * 1.02 + toNearFace, panX: 0, panY: 0, roll }
 }
 
 /**
@@ -922,11 +966,18 @@ export function fitCamera(
 export function carryCamera(
   cam: OrbitCamera, fromFitDist: number, to: OrbitCamera, band: { min: number; max: number },
 ): OrbitCamera {
-  const { right, up } = cameraBasis(cam.yaw, cam.pitch)
+  const { right, up } = cameraBasis(cam.yaw, cam.pitch, cam.roll)
   const wx = right[0] * cam.panX + up[0] * cam.panY
   const wy = right[1] * cam.panX + up[1] * cam.panY
   const ratio = Math.max(band.min, Math.min(band.max, cam.dist / Math.max(fromFitDist, 1e-9)))
-  return { yaw: 0, pitch: 0, dist: to.dist * ratio, panX: wx, panY: -wy }
+  // The roll is the user's chosen orientation of the picture — it survives the 2D↔3D switch. The
+  // world point (wx, wy) is re-expressed in the face-on basis carrying that roll.
+  const roll = cam.roll ?? 0
+  const b = cameraBasis(0, 0, roll)
+  return {
+    yaw: 0, pitch: 0, dist: to.dist * ratio, roll,
+    panX: snap(b.right[0] * wx + b.right[1] * wy), panY: snap(b.up[0] * wx + b.up[1] * wy),
+  }
 }
 
 /**
@@ -956,6 +1007,13 @@ export function visibleExtentUm(dist: number, aspect: number, halfAngle = VIEW_H
 /** Drag in canvas px → a new camera. `width` normalises so the same drag turns the same amount
  *  whatever the canvas size. */
 export function orbitDrag(cam: OrbitCamera, dx: number, dy: number, width: number): OrbitCamera {
+  // A turned picture (`roll`): un-turn the drag, so dragging toward any screen edge tips the volume
+  // that way, as it does unturned. (dx, dy) are screen px, y down.
+  const r = cam.roll ?? 0
+  if (r) {
+    const c = Math.cos(r), s = Math.sin(r)
+    ;[dx, dy] = [c * dx + s * dy, -s * dx + c * dy]
+  }
   const k = (2 * Math.PI) / Math.max(width, 1)
   return {
     ...cam,

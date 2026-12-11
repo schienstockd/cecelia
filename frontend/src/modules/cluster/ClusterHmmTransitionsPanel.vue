@@ -30,8 +30,8 @@ import { useViewerStore } from '../../stores/viewer'
 import PlotPointOutMark from '../../components/plots/PlotPointOutMark.vue'
 import { useVisualPanel } from '../../composables/useVisualPanel'
 import { useRoute } from 'vue-router'
-import { popRowLabels } from '../../utils/popName'
-import { postJson, tryApi } from '../../utils/api'
+import { fetchHmmFrequency } from '../../utils/hmmFrequency'
+import { debouncedLatest } from '../../utils/debouncedLatest'
 
 const props = defineProps<{
   index: number; active: boolean; arrange?: ArrangeCmd | null; persistKey?: string
@@ -80,47 +80,42 @@ const nStates = computed(() => {
   return s.size
 })
 
-async function load() {
+// Fetches go through the shared scheduler (utils/debouncedLatest), like ClusterHeatmapPanel: the
+// instance is reused across a run switch, so an older run's slower response must not land over the
+// newer run's rows — utils/hmmFrequency drops a superseded reply.
+const loadRun = debouncedLatest<void>((_arg, isCurrent, signal) => fetchRows(isCurrent, signal), {
+  wait: 80,
+  onState: s => { loading.value = s !== 'idle' },
+  onError: e => {
+    err.value = e instanceof Error ? e.message : String(e)
+    log.error(`HMM transitions: ${err.value}`, { source: 'cluster' })
+    render()
+  },
+})
+const load = () => loadRun.schedule()
+onBeforeUnmount(() => loadRun.cancel())
+
+async function fetchRows(isCurrent: () => boolean, signal?: AbortSignal) {
   err.value = ''
   rows.value = []
   if (!props.projectUid || !props.imageUids.length) { render(); return }
   if (!measure.value) { err.value = 'No HMM transition columns found for this run.'; render(); return }
-  const popMode = props.shownPops.length > 0
-  loading.value = true
-  try {
-    const body: Record<string, unknown> = {
-      projectUid: props.projectUid, popType: 'trackclust', granularity: 'cell',
-      chartType: 'frequency', measure: measure.value, normalize: true, scope: 'summarised',
-      pops: popMode ? props.shownPops.map(p => p.path) : ['root'],
-      ...(popMode ? {} : { groupBy: `clusters.${props.suffix}`, collapseSeries: true }),
-    }
-    if (props.setUid) { body.setUid = props.setUid; if (props.imageUids.length) body.imageUids = props.imageUids }
-    else if (props.imageUids[0]) body.imageUid = props.imageUids[0]
-    const res = await tryApi(postJson<{ categories?: string[]; series?: { pop?: string; value_name?: string; group?: string; values?: number[] }[] }>('/api/plot_data', body))
-    if (!res.ok) { err.value = res.error; render(); return }
-    const r = res.data ?? {}
-    const cats = r.categories ?? []
-    // two pops sharing a name would merge into one group: name each by as much path as tells it apart
-    const popNames = popRowLabels(props.shownPops)
-    const labelOf = (s: { pop?: string; value_name?: string; group?: string }) => popMode
-      ? (popNames[props.shownPops.findIndex(p => String(s.pop) === (String(s.value_name ?? '') + p.path) || String(s.pop) === p.path)] ?? String(s.pop))
-      : `cluster ${s.group}`
-    const out: { group: string; from: string; to: string; freq: number }[] = []
-    for (const s of r.series ?? []) {
-      const g = labelOf(s)
-      cats.forEach((c, i) => {
-        const sep = c.indexOf('_')                        // "from_to" — split on the first "_" (matches crosstab)
-        if (sep < 0) return
-        out.push({ group: g, from: c.slice(0, sep), to: c.slice(sep + 1), freq: (s.values ?? [])[i] ?? 0 })
-      })
-    }
-    rows.value = out
-    render()
-  } catch (e) {
-    err.value = e instanceof Error ? e.message : String(e)
-    log.error(`HMM transitions: ${err.value}`, { source: 'cluster' })
-    render()
-  } finally { loading.value = false }
+  const r = await fetchHmmFrequency({
+    projectUid: props.projectUid, setUid: props.setUid, imageUids: props.imageUids,
+    suffix: props.suffix, measure: measure.value, shownPops: props.shownPops,
+  }, isCurrent, signal)
+  if (!r) return                                            // superseded — a newer request applies
+  if (!r.ok) { err.value = r.error; render(); return }
+  const out: { group: string; from: string; to: string; freq: number }[] = []
+  for (const g of r.groups) {
+    r.categories.forEach((c, i) => {
+      const sep = c.indexOf('_')                          // "from_to" — split on the first "_" (matches crosstab)
+      if (sep < 0) return
+      out.push({ group: g.group, from: c.slice(0, sep), to: c.slice(sep + 1), freq: g.values[i] ?? 0 })
+    })
+  }
+  rows.value = out
+  render()
 }
 
 async function render() {
@@ -138,8 +133,8 @@ async function render() {
   const colorScale = { scheme: 'YlOrRd', label: 'freq', domain: [0, hi] }
   // The continuous colour ramp is placed as a VERTICAL bar in the right margin (not a top overlay) so
   // it never overlaps the faceted grid / facet-label row. Reserve `marginRight` for it; the top margin
-  // only needs room for facet labels (+ title).
-  const topPad = Math.max(o.title ? 24 : 0, 20)
+  // only needs room for the title (+ the facet-label row, which fitFacetHeaders reserves).
+  const topPad = o.title ? 24 : 4   // fitFacetHeaders adds the header row below this
   const opts: Record<string, unknown> = {
     width: w, height: h, marginLeft: 40, marginBottom: 40, marginTop: topPad, marginRight: o.legend ? 52 : 12, grid: o.grid,
     style: { background: bg, color: fg, fontSize: `${o.fontSize || 11}px` },
@@ -239,6 +234,7 @@ useVisualPanel(
     },
   }),
   exportImage,
+  { csv: getCsv, name: () => (props.suffix ? `HMM_transitions_${props.suffix}` : 'HMM_transitions') },
 )
 
 // BIDIR PR #4b point-out consumer. Same shape as ClusterHmmStatesPanel. This panel is faceted

@@ -119,10 +119,6 @@ class SweepTest(unittest.TestCase):
         self.assertEqual((removed, skipped, freed), (0, 0, 0))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 def _ccid(meta_dir, **fields):
     """Write a ccid.json registering the given fields (filepath / labels / branch_labels)."""
     os.makedirs(meta_dir, exist_ok=True)
@@ -145,6 +141,96 @@ def _multiscale_store(root, name, declared, present):
         with open(os.path.join(path, str(i), '0.0.0'), 'wb') as f:
             f.write(b'x' * 16)
     return path
+
+
+def _b2r_store(root, name, declared, present):
+    """A bioformats2raw-layout store (its README → "Output layout", `bioformats2raw.layout: 3`): the
+    root group carries only the layout marker and an `OME/` dir; the series group `0/` carries the
+    `multiscales`, and the levels are arrays at `0/0`, `0/1`, …. Only `present` of the `declared`
+    levels are written — what a cancelled import leaves at the FINAL name."""
+    path = os.path.join(root, name)
+    series = os.path.join(path, '0')
+    os.makedirs(os.path.join(path, 'OME'), exist_ok=True)
+    os.makedirs(series, exist_ok=True)
+    for grp in (path, series):
+        with open(os.path.join(grp, '.zgroup'), 'w', encoding='utf-8') as f:
+            json.dump({'zarr_format': 2}, f)
+    with open(os.path.join(path, '.zattrs'), 'w', encoding='utf-8') as f:
+        json.dump({'bioformats2raw.layout': 3}, f)
+    with open(os.path.join(series, '.zattrs'), 'w', encoding='utf-8') as f:
+        json.dump({'multiscales': [{'axes': [{'name': a} for a in ('t', 'c', 'z', 'y', 'x')],
+                                    'datasets': [{'path': str(i)} for i in range(declared)]}]}, f)
+    for i in range(present):
+        os.makedirs(os.path.join(series, str(i)), exist_ok=True)
+        with open(os.path.join(series, str(i), '0.0.0.0.0'), 'wb') as f:
+            f.write(b'x' * 16)
+    return path
+
+
+class IncompleteLevelsLayoutTest(unittest.TestCase):
+    """`_incomplete_levels` on the bioformats2raw layout — what every IMPORTED image is on disk. The
+    level count must be read from where the levels are (`0/<n>`), not the store root: counting at the
+    root finds only the `0/` series wrapper (and `OME/`), so a complete import reads as truncated and
+    an Apply sweep deletes it."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_a_complete_bioformats2raw_store_counts_every_level(self):
+        store = _b2r_store(self.d, 'ccidImage.ome.zarr', declared=3, present=3)
+        self.assertEqual(sweep_mod._incomplete_levels(store), (3, 3))
+
+    def test_a_truncated_bioformats2raw_store_counts_only_the_levels_on_disk(self):
+        store = _b2r_store(self.d, 'ccidImage.ome.zarr', declared=4, present=2)
+        self.assertEqual(sweep_mod._incomplete_levels(store), (4, 2))
+
+    def test_the_sweep_keeps_a_complete_import_and_flags_a_truncated_one(self):
+        proj = os.path.join(self.d, 'projZ')
+        zero = os.path.join(proj, '0', 'imgA')
+        os.makedirs(zero, exist_ok=True)
+        _ccid(os.path.join(proj, '1', 'imgA'),
+              filepath={'a': 'whole.ome.zarr', 'b': 'half.ome.zarr', '_active': 'a'})
+        whole = _b2r_store(zero, 'whole.ome.zarr', declared=3, present=3)
+        half = _b2r_store(zero, 'half.ome.zarr', declared=3, present=1)
+        found = {x['path']: x for x in sweep_mod.find_store_debris(proj)}
+        self.assertNotIn(whole, found)
+        self.assertEqual(found[half]['why'], 'incomplete')
+        self.assertEqual(found[half]['detail'], '.zattrs declares 3 pyramid levels, 1 on disk')
+
+    def test_a_flat_store_with_levels_not_named_by_number(self):
+        # NGFF 0.4 → "multiscales": a dataset `path` is any key in the group, not necessarily `0`,`1`,…
+        # With no `0/` at all the levels live at the root, so both `s0` and `s1` are present
+        store = os.path.join(self.d, 'named.zarr')
+        os.makedirs(store)
+        with open(os.path.join(store, '.zgroup'), 'w', encoding='utf-8') as f:
+            json.dump({'zarr_format': 2}, f)
+        with open(os.path.join(store, '.zattrs'), 'w', encoding='utf-8') as f:
+            json.dump({'multiscales': [{'axes': [{'name': a} for a in ('y', 'x')],
+                                        'datasets': [{'path': 's0'}, {'path': 's1'}]}]}, f)
+        for lv in ('s0', 's1'):
+            os.makedirs(os.path.join(store, lv))
+        self.assertEqual(sweep_mod._incomplete_levels(store), (2, 2))
+
+    def test_a_single_level_store_cannot_be_judged(self):
+        # the docstring's contract: one declared level promises nothing, so even with that level
+        # missing the answer is None ("can't be judged"), never a (1, 0) the caller would flag
+        store = _multiscale_store(self.d, 'one.zarr', declared=1, present=0)
+        self.assertIsNone(sweep_mod._incomplete_levels(store))
+
+    def test_a_dataset_entry_with_no_path_names_no_level(self):
+        # NGFF 0.4 → "multiscales": each `datasets` entry MUST carry `path`. One without it points at
+        # no array, so it is declared but cannot be present — not "the store root, which exists"
+        store = _multiscale_store(self.d, 'flat.zarr', declared=2, present=2)
+        za = os.path.join(store, '.zattrs')
+        with open(za, encoding='utf-8') as f:
+            attrs = json.load(f)
+        attrs['multiscales'][0]['datasets'].append({})
+        with open(za, 'w', encoding='utf-8') as f:
+            json.dump(attrs, f)
+        self.assertEqual(sweep_mod._incomplete_levels(store), (3, 2))
 
 
 class StructuralDetectionTest(unittest.TestCase):
@@ -322,3 +408,7 @@ class SummariseTest(unittest.TestCase):
         _age(_store(self.zero, 'ccidImage.ome.zarr'), 3600)
         self.assertEqual(sweep_mod.summarise(self.proj),
                          {'count': 0, 'bytes': 0, 'activeSkipped': 0, 'byWhy': {}})
+
+
+if __name__ == '__main__':
+    unittest.main()

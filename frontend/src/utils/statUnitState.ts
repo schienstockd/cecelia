@@ -15,8 +15,15 @@
 // reader could not tell a real setting from a leftover. Presence now means "this slot has a summary
 // level, and it is this one"; absence means "this slot has no summary level".
 
-export type StatUnit = 'individual' | 'image' | 'replicate'   // replicate: the set's design names it (utils/experimentDesign.ts)
-export type ImageAgg = 'mean' | 'median'
+// replicate: the set's design names it (its parents); unit: the design's unit within them (e.g. location)
+// — utils/experimentDesign.ts. The test always runs on the drawn points, whichever level they are.
+export type StatUnit = 'individual' | 'image' | 'replicate' | 'unit'
+// sum = the image's TOTAL (summed area of its specks), the value a "per nucleus" ratio divides
+export type ImageAgg = 'mean' | 'median' | 'sum'
+/** How a collapsed point is named in prose: "image means", "image totals". */
+export const IMAGE_AGG_WORD: Record<ImageAgg, { one: string; many: string }> = {
+  mean: { one: 'mean', many: 'means' }, median: { one: 'median', many: 'medians' }, sum: { one: 'total', many: 'totals' },
+}
 
 export interface StatUnitState {
   statUnit?: StatUnit
@@ -24,6 +31,19 @@ export interface StatUnitState {
 }
 
 export const DEFAULT_STAT_UNIT: StatUnit = 'individual'
+
+/** The charts whose points can be a summary level (each dot a cell, an image, a mouse). */
+export const STAT_UNIT_CHARTS = ['boxplot', 'violin', 'strip', 'bar'] as const
+
+/**
+ * Does a plot have a summary level? A distribution chart across images, unless each point is already
+ * fixed by the plot: a per-image metric, or a categorical measure's per-image composition. A plot with
+ * NO measure (the population summary: each image's count or share) has one too: its points are images,
+ * and the design's replicate pools them, so n counts mice as on every other plot.
+ */
+export function statUnitApplies(o: { crossImage: boolean; imageMetric: boolean; composition: boolean; chartType: string }): boolean {
+  return o.crossImage && !o.imageMetric && !o.composition && (STAT_UNIT_CHARTS as readonly string[]).includes(o.chartType)
+}
 export const DEFAULT_IMAGE_AGG: ImageAgg = 'mean'
 
 /**
@@ -84,7 +104,7 @@ export function plotCaption(o: {
   cellsBeneath?: boolean
 }): string {
   if (!o.nLabel || o.statUnit === 'individual') return ''
-  const points = `${o.noun.one} ${o.imageAgg}s`
+  const points = `${o.noun.one} ${IMAGE_AGG_WORD[o.imageAgg].many}`
   const parts = [o.nLabel, o.cellsBeneath ? `${points}, cells beneath` : points]
   if (o.test) parts.push(`${o.test} on the ${points}`)
   return parts.join(' · ')

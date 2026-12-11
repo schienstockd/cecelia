@@ -14,6 +14,7 @@ using JSON3
 #   mutations.jl          — the write API (add/rename/move/remove/gate/filter/colour swaps).
 #   persistence.jl        — nested-tree (de)serialisation + `gating/{value_name}[__tracks].json` I/O.
 #   clustering_colour.jl  — co-clustered segmentations + cluster-pop share + categorical palette.
+#   cluster_names.jl      — the names a cluster column's IDs read, with the clustering run's fallback.
 #   pop_df.jl             — pop_df + Derived populations (the ONE population accessor).
 #   picker.jl             — summary-canvas population picker + popScope (author-time selection).
 #   allow_list.jl         — accepts allow-list (Decision 14) — one gate for pop-type mismatches.
@@ -28,6 +29,7 @@ include("popmanager/mutations.jl")
 include("popmanager/persistence.jl")
 include("popmanager/history.jl")
 include("popmanager/clustering_colour.jl")
+include("popmanager/cluster_names.jl")
 include("popmanager/pop_df.jl")
 include("popmanager/picker.jl")
 include("popmanager/allow_list.jl")

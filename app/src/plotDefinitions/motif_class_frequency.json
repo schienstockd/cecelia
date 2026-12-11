@@ -4,6 +4,7 @@
   "category": "makeup",
   "sketch": "motif",
   "answers": "How do populations split across motifs?",
+  "keywords": ["fraction"],
   "module": "behaviourAnalysis",
   "family": "summary",
   "chartTypes": ["frequency", "stacked", "stacked100"],

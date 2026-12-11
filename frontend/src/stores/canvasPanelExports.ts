@@ -30,8 +30,14 @@ export const useCanvasPanelExportsStore = defineStore('canvasPanelExports', () =
   // can look up the export next to the geom without a second index. The alternative — a nested
   // map — buys nothing and complicates the register/unregister path.
   const exporters = ref<Record<string, PanelExporter>>({})
+  // What else the panel can hand the canvas figure export (useCanvasFigureExport): vector SVG, its
+  // data CSV, a name. Kept beside `exporters`, set and cleared with it, so the PNG path is unchanged.
+  const extras: Record<string, PanelExportExtras> = {}
 
-  function register(key: string, exporter: PanelExporter) { exporters.value[key] = exporter }
+  function register(key: string, exporter: PanelExporter, extra?: PanelExportExtras) {
+    exporters.value[key] = exporter
+    if (extra) extras[key] = extra; else delete extras[key]
+  }
   // `owner`: remove only if the entry is still that exporter. Two mounted canvases can share a key (the
   // Whiteboard's QC canvas and the Segment page are both `summary:segment:<set>`, and both are kept
   // alive) — the one unmounting must not take the other's registration with it.
@@ -39,10 +45,12 @@ export const useCanvasPanelExportsStore = defineStore('canvasPanelExports', () =
     if (!(key in exporters.value)) return
     if (owner && exporters.value[key] !== owner) return
     delete exporters.value[key]
+    delete extras[key]
   }
   function get(key: string): PanelExporter | undefined { return exporters.value[key] }
+  function getExtras(key: string): PanelExportExtras | undefined { return extras[key] }
 
-  return { exporters, register, unregister, get }
+  return { exporters, register, unregister, get, getExtras }
 })
 
 /** Lifecycle-safe registration helper — registered while the caller is mounted AND visible. Under
@@ -52,16 +60,26 @@ export const useCanvasPanelExportsStore = defineStore('canvasPanelExports', () =
  *  only while registered, so a hidden page's panel stays silent and the server's wait says so.
  *  `opts.settings` = what `set_plot_view` may change (utils/plotSettings.ts). Both asks wait for every
  *  plot load to settle first (`waitForPlotsIdle`), so the picture is never of a half-loaded plot. */
-export interface PanelExportOpts { settings?: () => PlotSettings | undefined }
+export interface PanelExportExtras {
+  /** full vector <svg> markup (null → the figure embeds the PNG) */
+  svg?: () => Promise<string | null> | string | null
+  /** the plot's data as CSV — attached to the PDF, zipped beside an SVG */
+  csv?: () => Promise<string | null> | string | null
+  /** a filename-safe hint naming what the plot shows (e.g. the measure) */
+  name?: () => string
+}
+export interface PanelExportOpts extends PanelExportExtras { settings?: () => PlotSettings | undefined }
 export function usePanelExport(key: () => string, exporter: PanelExporter, opts: PanelExportOpts = {}): void {
   const store = useCanvasPanelExportsStore()
   // Register under the current key; re-register when the key changes (a persistKey rebind).
   let lastKey = key()
-  store.register(lastKey, exporter)
+  const extra: PanelExportExtras | undefined = opts.svg || opts.csv || opts.name
+    ? { svg: opts.svg, csv: opts.csv, name: opts.name } : undefined
+  store.register(lastKey, exporter, extra)
   // The key is expected to be stable for the lifetime of the panel (panel id + canvas key don't
   // change under a mounted CanvasPanel), so a watch is overkill; refresh only if the caller opts
   // to re-invoke this composable, and clean the previous entry.
-  onActivated(() => store.register(lastKey, exporter))
+  onActivated(() => store.register(lastKey, exporter, extra))
   onDeactivated(() => store.unregister(lastKey, exporter))
   onScopeDispose(() => store.unregister(lastKey, exporter))
 

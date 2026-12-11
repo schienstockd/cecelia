@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Effectiveness chart — the README's public picture of how the agents' pre-commit reviews go.
+"""Effectiveness chart — the public picture (`docs/ai-assist/AGENT_RECORD.md`) of how the agents'
+pre-commit reviews go.
 
 Design and what it can't tell you: docs/ai-assist/AGENT_RECORD.md. Operator notes:
 docs/ai-assist/WEEKLY_JUDGE.md → *The chart*.
@@ -29,7 +30,6 @@ import argparse
 import collections
 import datetime as _dt
 import hashlib
-import html
 import importlib.util as _importlib_util
 import json
 import math
@@ -45,10 +45,11 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import read_events  # noqa: E402
-from cecelia.effectiveness.git_context import git_output  # noqa: E402
+from cecelia.effectiveness.git_context import git_output, merged_prs_since  # noqa: E402
+from cecelia.effectiveness.request_block import records as _request_records  # noqa: E402
 from cecelia.effectiveness.log import (  # noqa: E402
     FINDING_EVENTS as _FINDING_EVENTS, OUTCOME_DISPLAY_ORDER, OUTCOME_VOCABULARY,
-    RESOLVED_EVENTS as _RESOLVED_EVENTS, is_errored_run, latest_resolutions_by_slug)
+    RESOLVED_EVENTS as _RESOLVED_EVENTS, is_errored_run, per_branch_resolutions_by_slug)
 from cecelia.effectiveness.palette import load_hex  # noqa: E402
 from cecelia.effectiveness.rollup import _REDTEAM_SLUGS  # noqa: E402
 from cecelia.effectiveness.state import state_dir  # noqa: E402
@@ -66,6 +67,7 @@ _record = _load_sibling("record")
 _bugs = _load_sibling("bugs")
 _style = _load_sibling("figure_style")
 _flow = _load_sibling("flow_chart")
+_week = _load_sibling("week_chart")
 
 BRANCH = "judge-assets"
 REF = f"refs/heads/{BRANCH}"
@@ -97,7 +99,7 @@ assert set(_OUTCOME_LOOK) == OUTCOME_VOCABULARY, "a new outcome needs a legend e
 OUTCOMES = tuple((k, *_OUTCOME_LOOK[k]) for k in OUTCOME_DISPLAY_ORDER if k in _OUTCOME_LOOK) \
     + (("none", "no outcome logged", "grey"),)
 _OUTCOME_KEYS = set(_OUTCOME_LOOK)
-#: Ink for labels, series and axes: the README figures' shared look (`figure_style.py`), on its own
+#: Ink for labels, series and axes: the public figures' shared look (`figure_style.py`), on its own
 #: light surface so the chart reads the same on GitHub's light and dark themes.
 INK = _style.INK
 #: The reviewers: key, full name (the image description; legends use `_SHORT`), swatch.
@@ -174,7 +176,8 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
 
     A *change reviewed* is one branch + parent commit a recital reviewed (reruns on the same change
     count once; an errored reviewer counts none). A *finding* is one fanout, convention or result-review finding,
-    once per slug, in the week it was first raised, with its latest logged outcome. A week's *wait*
+    once per slug, in the week it was first raised, with the outcome `rules.tally` reads
+    (`log.per_branch_resolutions_by_slug`: one branch's fix can't hide a copy another shipped). A week's *wait*
     is each reviewer's median `duration_s` over its clean runs; its *reviewer tokens*, the sum over
     the runs that logged them (None before any did). A week is *partial* if logging began inside
     it, or it hasn't ended by `as_of` (default: the last logged day). `passes`: `judge_passes`."""
@@ -211,7 +214,7 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
                 slugless.append(e)
             elif slug not in first or e.get("ts", "") < first[slug].get("ts", ""):
                 first[slug] = e
-    resolved = latest_resolutions_by_slug(events, _RESOLVED_EVENTS)
+    resolved = per_branch_resolutions_by_slug(events, _FINDING_EVENTS & _REVIEWER_OF.keys(), _RESOLVED_EVENTS)
     found: dict[tuple, collections.Counter] = collections.defaultdict(collections.Counter)
     for e, outcome in [(e, ((resolved.get(s) or {}).get("payload") or {}).get("outcome")) for s, e in first.items()] \
             + [(e, (e.get("payload") or {}).get("outcome")) for e in slugless]:
@@ -309,12 +312,9 @@ def judge_passes(records: _t.Sequence[dict]) -> list[dict]:
 
 # ── 2. render ──────────────────────────────────────────────────────────────────────────────────
 
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
-def esc(text: _t.Any) -> str:
-    """Text for an SVG text node or attribute: XML-escaped, control characters dropped."""
-    return html.escape(_CONTROL.sub("", str(text)), quote=True)
+esc = _style.esc
 
 
 def _fmt_day(d: str) -> str:
@@ -400,15 +400,7 @@ def thin(w: dict) -> bool:
     return w["partial"] or w["sessions"] < LOW_SESSIONS
 
 
-def _ticks(peak: float, *, percent: bool = False) -> list[float]:
-    """Round axis ticks from 0 to at least `peak`: steps of 1, 2, 2.5 or 5 × 10ⁿ, four or so."""
-    if percent:
-        return [0, 25, 50, 75, 100]
-    peak = max(peak, 1)
-    raw = max(peak / 4, 1)  # counts: no fractional steps
-    mag = 10 ** math.floor(math.log10(raw))
-    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
-    return [k * step for k in range(math.ceil(peak / step - 1e-9) + 1)]
+_ticks = _style.ticks
 
 
 #: Rough text widths at the chart's sizes, to keep labels apart: px per character.
@@ -743,11 +735,14 @@ BRANCH_README = """# judge-assets
 Generated by the weekly judge (`scripts/judge/chart.py`). One commit, force-pushed each week:
 history is not kept here. Do not edit; do not merge into `main`.
 
-- `effectiveness.svg` — the chart the main README embeds: per week, and per judge pass.
+- `effectiveness.svg` — the weekly chart: per week, and per judge pass.
 - `findings-flow.svg` — where every finding went, start to finish (`flow_chart.py`).
-- `effectiveness.json` — the numbers behind both (aggregates only; the flow's under `flow`).
+- `week-by-area.svg` — the week up to the last pass: PRs merged per area, who started them, the real
+  bugs found in them (`week_chart.py`).
+- `effectiveness.json` — the numbers behind them (aggregates only; the flow's under `flow`, the week's
+  under `week`).
 
-Method and limits: `docs/ai-assist/AGENT_RECORD.md` on `main`.
+All three are shown, with method and limits, in `docs/ai-assist/AGENT_RECORD.md` on `main`.
 """
 
 
@@ -755,10 +750,13 @@ def chart_dir() -> pathlib.Path:
     return state_dir() / "chart"
 
 
-def publish(svg: str, data: dict, *, git: Git, state_path: pathlib.Path, flow_svg: str | None = None) -> dict:
-    """Put `svg`, `flow_svg` and `data` on `judge-assets` as its only commit. Returns what happened:
-    `{"pushed": sha}` or `{"skipped": why}`. Raises on a failed git call; `update` catches it."""
-    digest = hashlib.sha256((svg + (flow_svg or "")).encode("utf-8")).hexdigest()
+def publish(svg: str, data: dict, *, git: Git, state_path: pathlib.Path,
+            others: _t.Mapping[str, str] | None = None) -> dict:
+    """Put `svg`, the `others` (file name → SVG: the flow and week charts) and `data` on `judge-assets`
+    as its only commit. Returns what happened: `{"pushed": sha}` or `{"skipped": why}`. Raises on a
+    failed git call; `update` catches it."""
+    others = dict(others or {})
+    digest = hashlib.sha256((svg + "".join(others[k] for k in sorted(others))).encode("utf-8")).hexdigest()
     try:
         last = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -767,7 +765,7 @@ def publish(svg: str, data: dict, *, git: Git, state_path: pathlib.Path, flow_sv
     if last.get("svg_sha256") == digest and remote and remote == last.get("commit"):
         return {"skipped": "unchanged"}
     files = {"README.md": BRANCH_README, DATA_NAME: json.dumps(data, indent=2, sort_keys=True) + "\n",
-             SVG_NAME: svg, **({_flow.FLOW_NAME: flow_svg} if flow_svg else {})}
+             SVG_NAME: svg, **others}
     entries = []
     for name in sorted(files):
         blob = git("hash-object", "-w", "--stdin", input=files[name]).strip()
@@ -783,6 +781,28 @@ def publish(svg: str, data: dict, *, git: Git, state_path: pathlib.Path, flow_sv
     return {"pushed": commit}
 
 
+#: The week chart's PR fields, and room for a busy week.
+_WEEK_FIELDS, _WEEK_LIMIT = "number,title,headRefName,mergedAt,files", 500
+
+
+def week_data(records: _t.Sequence[dict], *, prs: _t.Callable[..., list[dict] | None] = merged_prs_since,
+              requests: _t.Callable[[], list[dict]] | None = None, repo: pathlib.Path = _REPO) -> dict | None:
+    """`week_chart.aggregate` for the week up to the newest pass: its real bugs, the PRs merged in the
+    seven days before it, the request store. None with no pass yet, or when `gh` can't list the PRs."""
+    if not records:
+        return None
+    last = records[-1]
+    end = (last.get("run") or {}).get("ts")
+    if not end:
+        return None
+    since = (_dt.datetime.fromisoformat(end.replace("Z", "+00:00")) - _dt.timedelta(days=8)).date().isoformat()
+    merged = prs(since, cwd=str(repo), fields=_WEEK_FIELDS, limit=_WEEK_LIMIT)
+    if merged is None:
+        return None
+    store = (requests or _request_records)()
+    return _week.aggregate(merged, store, [b.get("branch") for b in last.get("bugs") or [] if real_bug(b)], end=end)
+
+
 def update(*, push: bool, repo: pathlib.Path = _REPO, git: Git | None = None, dry: bool = False,
            out_dir: pathlib.Path | None = None) -> dict:
     """Render from the local log and records, write the files beside the log, and push if asked.
@@ -795,17 +815,21 @@ def update(*, push: bool, repo: pathlib.Path = _REPO, git: Git | None = None, dr
         svg = render_svg(data)
         span = drawn_span(data)   # the flow figure ends where this one does
         data["flow"] = _flow.aggregate(events, records, through=span and span[1].isoformat())
-        flow_svg = _flow.render_svg(data["flow"])
+        others = {_flow.FLOW_NAME: _flow.render_svg(data["flow"])}
+        week = week_data(records)
+        if week is not None:
+            data["week"] = week
+            others[_week.WEEK_NAME] = _week.render_svg(week)
         out_dir = out_dir or chart_dir()
         out_dir.mkdir(parents=True, exist_ok=True)
-        for name, text in ((SVG_NAME, svg), (_flow.FLOW_NAME, flow_svg)):
+        for name, text in ((SVG_NAME, svg), *others.items()):
             with write_atomic(out_dir / name) as f:
                 f.write(text)
         write_json_atomic(out_dir / DATA_NAME, data, indent=2, sort_keys=True)
         result: dict = {"path": str(out_dir / SVG_NAME), "weeks": len(data["weeks"])}
         if push or dry:
             g = git or Git(repo, dry=dry)
-            result.update(publish(svg, data, git=g, state_path=out_dir / "pushed.json", flow_svg=flow_svg))
+            result.update(publish(svg, data, git=g, state_path=out_dir / "pushed.json", others=others))
             if dry:
                 result["calls"] = [" ".join(c) for c in g.planned]
         return result

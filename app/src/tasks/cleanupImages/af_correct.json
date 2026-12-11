@@ -2,6 +2,7 @@
   "task": "afCorrect",
   "fun_name": "cleanupImages.afCorrect",
   "label": "AF correction",
+  "citations": [{ "doi": "10.1177/25.7.70454", "showIf": {"backgroundMethod": "triangle"} }, { "doi": "10.1109/TSMC.1979.4310076", "showIf": {"backgroundMethod": "otsu"} }],
   "purpose": "Remove autofluorescence and bleedthrough shared across channels",
   "useWhen": [
     "Broadband autofluorescent objects show up in several channels",

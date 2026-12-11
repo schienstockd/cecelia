@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { NAV_GROUPS } from '../lib/navGroups'
 import { MAP, GROUP_BLURB, CLAUDE_MAKES } from '../lib/guides/mapData'
 import { guideById, RECIPES, isWanted, type WrittenRecipe } from '../lib/guides'
-import { recipeRoutes, defaultOpenGroup, stepRoute } from './guideMap'
+import { recipeRoutes, defaultOpenGroup, stepRoute, stepFunction } from './guideMap'
+import { isGuideStep } from '../lib/guides/recipes'
+import { TASK_PAGES, taskLanding } from './kiwiTurn'
 import { pageTier } from './maturity'
 
 const ROUTES = NAV_GROUPS.flatMap(g => g.items.map(i => i.to))
@@ -70,6 +72,49 @@ describe('recipes light real pages', () => {
     expect(at('/segment')).toBeLessThan(at('/gate'))
     expect(at('/gate')).toBeLessThan(at('/track'))
     expect(at('/track')).toBeLessThan(at('/behaviour'))
+  })
+})
+
+// The sidebar is to open a step's page with its function picked (`taskHome`), so every step names
+// one — except a step on a page with no function list, listed here by guide.
+const NO_FUNCTION = ['acquisition-check', 'fix-metadata', 'gate-populations', 'check-populations', 'build-plots', 'run-a-chain']
+// …and of those, the ones on a page that does have a function list, with why the step picks none.
+const NO_FUNCTION_ON_A_TASK_PAGE: Record<string, string> = {
+  'acquisition-check': 'a dialog on Manage images, not a task run',
+}
+const SPECS = Object.values(import.meta.glob('../../../app/src/tasks/**/*.json', { eager: true, import: 'default' }) as
+  Record<string, { fun_name?: string; task?: string; label?: string }>)
+const specFor = (fun: string) => SPECS.find(s => s && !Array.isArray(s) && s.fun_name === fun)
+
+describe('every recipe step names its function', () => {
+  const steps = written.flatMap(r => r.steps.map(s => ({ r: r.id, s })))
+  const name = (x: (typeof steps)[number]) => `${x.r} → ${isGuideStep(x.s) ? x.s.guide : x.s.label}`
+
+  it('resolves, or is on a page with no function list', () => {
+    const missing = steps.filter(x => !stepFunction(x.s) && !(isGuideStep(x.s) && NO_FUNCTION.includes(x.s.guide)))
+    expect(missing.map(name)).toEqual([])
+    const listed = steps.filter(x => isGuideStep(x.s) && NO_FUNCTION.includes(x.s.guide))
+    expect(listed.filter(x => stepFunction(x.s)).map(name)).toEqual([])         // the list stays honest
+    expect(NO_FUNCTION.filter(g => !listed.some(x => isGuideStep(x.s) && x.s.guide === g))).toEqual([])
+  })
+  it('a step with no function is on a page that has none', () => {
+    const runnerPages = new Set(Object.values(TASK_PAGES).map(p => p.path))
+    const wrong = steps.filter(x => !stepFunction(x.s) && runnerPages.has(stepRoute(x.s) ?? '')
+      && !(isGuideStep(x.s) && NO_FUNCTION_ON_A_TASK_PAGE[x.s.guide]))
+    expect(wrong.map(name)).toEqual([])
+  })
+  it('names a real task, by its spec key, on the step’s own page', () => {
+    expect(SPECS.length).toBeGreaterThan(0)
+    for (const x of steps) {
+      const f = stepFunction(x.s)
+      if (!f) continue
+      const spec = specFor(f.funName)
+      expect(spec, `${name(x)}: ${f.funName}`).toBeDefined()
+      expect(spec?.task, name(x)).toBe(f.taskKey)
+      expect(taskLanding(f.funName)?.path, name(x)).toBe(stepRoute(x.s))
+      expect(f.label.trim(), name(x)).not.toBe('')
+      if (!isGuideStep(x.s)) expect(spec?.label, name(x)).toBe(x.s.label)   // the page's own wording
+    }
   })
 })
 

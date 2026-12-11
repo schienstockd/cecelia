@@ -210,6 +210,17 @@ end
     write(Cecelia.img_branch_props_path(img, "A"), "branches")
     @test bkey().stamp != kb.stamp
     @test key().stamp == kf.stamp
+    # a :track-granularity read (any pop type) and a track-grained pop type (any granularity) both
+    # read the per-track table, so a tracking re-run — which rewrites it — must invalidate them; a
+    # flow read at :cell granularity never touches that table, so its stamp must not move.
+    tkey(pt, g) = Cecelia._pop_df_cache_key(img, pt, "A", ["/qc"], nothing,
+                                            false, true, true, false, false, g, String[], String[])
+    k_live_track = tkey("live", :track); k_track_cell = tkey("track", :cell)
+    k_flow_cell = tkey("flow", :cell)
+    write(Cecelia.img_track_props_path(img, "A"), "tracks")
+    @test tkey("live", :track).stamp != k_live_track.stamp
+    @test tkey("track", :cell).stamp != k_track_cell.stamp
+    @test tkey("flow", :cell).stamp == k_flow_cell.stamp
 end
 
 # ── pop_df: integration on real KDIeEm (gate eval over real H5AD) ─────────

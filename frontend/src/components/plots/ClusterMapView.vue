@@ -42,7 +42,7 @@ import { placeChips } from '../../plots/chipPlacement'
 import { asinhSpread } from '../../plots/diffmapScale'
 import { tkey, parseTkey } from '../../plots/series'
 import { popWireToken } from '../../plots/popPositions'
-import { debouncedLatest } from '../../utils/debouncedLatest'
+import { debouncedLatest, latestRun } from '../../utils/debouncedLatest'
 import { popDisplayLabels, popRowLabels, withOwnName } from '../../utils/popName'
 import { setting, type PlotSettings } from '../../utils/plotSettings'
 import type { SegmentationPops } from '../../plots/types'
@@ -419,14 +419,20 @@ const optsBtn = useTemplateRef<HTMLElement>('optsBtn')
 // pops, clust → cell-grained), clusters excluded (we colour by the INPUT cell-type pops, not the
 // clusters). Same /api/plots/populations picker the summary canvas uses.
 const popGroups = ref<SegmentationPops[]>([])
-async function loadPopGroups() {
-  if (!props.projectUid || !props.imageUids.length) { popGroups.value = []; return }
+// latest-wins: a quick image / set / popType switch fires this per switch, and the earlier reply
+// arriving last would list the previous selection's populations in the picker
+const popGroupsLoader = latestRun<string>(async (url, isCurrent, signal) => {
+  let groups: SegmentationPops[]
+  try { groups = await getJson<SegmentationPops[]>(url, { signal }) ?? [] } catch { groups = [] }
+  if (isCurrent()) popGroups.value = groups
+})
+function loadPopGroups(): Promise<void> {
+  if (!props.projectUid || !props.imageUids.length) { popGroupsLoader.cancel(); popGroups.value = []; return Promise.resolve() }
   const p = new URLSearchParams({ projectUid: props.projectUid, popType: props.popType,
     popScope: props.popType === 'trackclust' ? 'tracks' : 'cells', includeClusters: 'false' })
   if (props.setUid) { p.set('setUid', props.setUid); p.set('imageUids', props.imageUids.join(',')) }
   else p.set('imageUid', props.imageUids[0])
-  try { popGroups.value = await getJson<SegmentationPops[]>(`/api/plots/populations?${p}`) }
-  catch { popGroups.value = [] }
+  return popGroupsLoader.run(`/api/plots/populations?${p}`)
 }
 // attributes available to colour by — derived from the SAME client-side source (project store) the
 // colouring reads, so the picker can't offer an attr we can't resolve (and needs no setUid, unlike
@@ -571,10 +577,12 @@ function recolour() {
 // changes `colourPops`) is one fetch of the last pick, and a fetch a newer pick superseded never paints.
 // A large map is a multi-MB body per image, so firing per tick queued seconds of stale redraws.
 // `loading` follows the scheduler, so a queued refetch already reads as busy (an export waits for it)
-const loader = debouncedLatest<void>((_a, isCurrent) => fetchMap(isCurrent),
+const loader = debouncedLatest<void>((_a, isCurrent, signal) => fetchMap(isCurrent, signal),
   { wait: 200, onState: st => { loading.value = st !== 'idle' } })
 function load() { loader.schedule() }
-async function fetchMap(isCurrent: () => boolean) {
+// `signal` aborts the per-image requests once a newer map is due; the catch's `isCurrent()` check
+// keeps the abort from reading as an error
+async function fetchMap(isCurrent: () => boolean, signal?: AbortSignal) {
   err.value = ''
   const key = runKey.value
   if (!props.projectUid || !props.imageUids.length) { points.value = null; rawPoints = null; codesRef.value = null; legend.value = []; centroids.value = []; return }
@@ -592,9 +600,11 @@ async function fetchMap(isCurrent: () => boolean) {
     for (let ui = 0; ui < props.imageUids.length; ui++) {
       const q = new URLSearchParams({ projectUid: props.projectUid, imageUid: props.imageUids[ui], popType: props.popType,
                                       suffix: props.suffix, basis: basis.value, withLabels: '1' })
+      // every image reads the run of the set-order first image, the heatmap's anchor (server resolves it)
+      if (props.setUid) { q.set('setUid', props.setUid); q.set('imageUids', queryList(props.imageUids)) }
       if (cp.length) q.set('colourPops', queryList(cp))
       if (feat) q.set('colourFeature', feat)
-      const r = await tryApi(getBuffer(`/api/plots/cluster-map?${q}`))
+      const r = await tryApi(getBuffer(`/api/plots/cluster-map?${q}`, { signal }))
       if (!isCurrent()) return
       if (!r.ok) continue
       const f = new Float32Array(r.data)
@@ -705,7 +715,7 @@ onMounted(() => {
   if (plotBoxEl.value) dro = observeBoxChanges(plotBoxEl.value, onBoxResize)
   repaint()
 })
-onBeforeUnmount(() => { dro?.disconnect(); dro = null; painter.cancel(); paintSoon.cancel(); loader.cancel() })
+onBeforeUnmount(() => { dro?.disconnect(); dro = null; painter.cancel(); paintSoon.cancel(); loader.cancel(); popGroupsLoader.cancel() })
 
 // ── export (surfaced by the host InteractivePanel via defineExpose) ──
 // PNG composites the 2D dot canvas + the HTML labels/legend (plots/export.ts); CSV is x,y,cluster.

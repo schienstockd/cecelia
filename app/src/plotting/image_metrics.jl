@@ -155,6 +155,30 @@ const IMAGE_METRIC_SOURCES = Dict{String,ImageMetricSource}(
                                           PROXIMITY_WAVE_MEASURES, _proximity_wave_signature),
 )
 
+# The cohort check pools the same images these plots do: an image whose same-named run was set up
+# differently sits out the QC metrics that setup changes (qc/cohort_run_setup.jl). A pattern run's null
+# changes how many populations come out significant, not its target counts. A proximity run's structure
+# count depends only on its structure (an edge run's is 0 by construction); its band and placed counts
+# on the whole setup. Images without the run's sidecar are not judged.
+function _run_setup_differs(imgs, src::ImageMetricSource, suffix::AbstractString)::Vector{String}
+    keep, n_skipped = matching_run_images(imgs, src, suffix)
+    n_skipped == 0 && return String[]
+    String[img.uid for (img, k) in zip(imgs, keep) if !k && String(suffix) in src.suffixes(img)]
+end
+# what a proximity run's structure count depends on: the structure populations, or the edge it used instead
+function _proximity_structure_signature(img::CciaImage, suffix::AbstractString)
+    runs = _collect_proximity_stats(img); i = findfirst(r -> r.suffix == suffix, runs)
+    i === nothing ? nothing : (runs[i].structurePops, runs[i].edgeName)
+end
+let prox = IMAGE_METRIC_SOURCES["proximityProfile"]
+    structure = ImageMetricSource(prox.suffixes, prox.rows, prox.measures, _proximity_structure_signature)
+    for (fun, src, metrics) in (("spatialAnalysis.spatialPattern", IMAGE_METRIC_SOURCES["spatialPattern"], ["nSignificant"]),
+                                ("spatialAnalysis.proximityProfile", structure, ["nStructureCells"]),
+                                ("spatialAnalysis.proximityProfile", prox, ["minBandCells", "nPlaced"]))
+        register_cohort_run_setup!(fun, metrics, (imgs, vn) -> _run_setup_differs(imgs, src, vn))
+    end
+end
+
 # The run to plot: the requested one when some image has it, else the first run present on EVERY image
 # (a run missing on some images would silently drop them), else the first run on any — so a stale pick
 # saved on a board falls back rather than drawing nothing. Returns (suffix, all suffixes).
@@ -194,7 +218,7 @@ end
 
 """
     image_metric_summary(imgs, uids, source, chart_type; measure, suffix="", pop="", pops=nothing, attr_map=nothing,
-                         attr_order=nothing, stats_enabled=false, stats_test=:auto, raw=false) -> Dict
+                         attr_order=nothing, stats_enabled=false, stats_test=:auto, stats_paired=false, raw=false) -> Dict
 
 The summary-plot response for a per-image metric: `chart_type` ∈ boxplot | points | bar, each dot one
 image. With `attr_map` (uID → attribute value) the series are attribute groups per population and the
@@ -218,7 +242,7 @@ function image_metric_summary(imgs::AbstractVector{<:CciaImage}, uids::AbstractV
                               pops::Union{Nothing,AbstractVector{<:AbstractString}} = nothing,
                               compare::AbstractString = "pops", at::AbstractString = "",
                               attr_map::Union{Nothing,AbstractDict} = nothing, attr_order = nothing,
-                              stats_enabled::Bool = false, stats_test::Symbol = :auto,
+                              stats_enabled::Bool = false, stats_test::Symbol = :auto, stats_paired::Bool = false,
                               raw::Bool = false)::Dict{String,Any}
     df, chosen, suffixes, n_skipped = image_metric_frame(imgs, uids, source; suffix = suffix)
     sliced = any(!isempty, df.slice)
@@ -248,7 +272,7 @@ function image_metric_summary(imgs::AbstractVector{<:CciaImage}, uids::AbstractV
                           attr_order = attr_order,
                           raw_points = true, raw = raw,
                           pop_order = something(picked, run_pops),   # the picks, else the run's own order
-                          stats_enabled = stats_enabled, stats_test = stats_test)
+                          stats_enabled = stats_enabled, stats_test = stats_test, stats_paired = stats_paired)
     # the export keeps one orientation whatever is on x: `pop` the population, `slice` the band
     if raw && sliced && String(compare) == "slices"
         for r in get(result, "rows", Any[])

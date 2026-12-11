@@ -189,6 +189,21 @@ end
     @test endswith(Cecelia._mr_pop_detail(mp, String[], names["Tcells"])[2], "mostly in qc/OTI")
 end
 
+@testset "Methods report — a compound filter is every condition, on a cluster map too" begin
+    m = PopulationTree(pop_type = "trackclust", value_name = "Tcells")
+    add_pop!(m, "Directed"; filter_measure = "clusters.movement", filter_fun = "in", filter_values = [3])
+    add_pop!(m, "FastScan"; filter_conditions = [
+        Dict("measure" => "live.track.speed", "fun" => "gt", "values" => 2),
+        Dict("measure" => "clusters.movement", "fun" => "in", "values" => [0])])
+    names = Dict{String,String}()
+    # one condition on the run's column: the run's cluster
+    @test Cecelia._mr_pop_detail(m.pops["/Directed"], String[], names) == (:cluster, "movement|cluster 3")
+    # the speed threshold is not a run, and the run is not left out
+    kind, d = Cecelia._mr_pop_detail(m.pops["/FastScan"], String[], names)
+    @test kind == :filter
+    @test startswith(d, "speed gt 2 and ") && occursin("movement", d) && occursin(" in 0", d)
+end
+
 @testset "Methods report — what a population is, and what Claude did to make it" begin
     mk(kind, pt, detail) = Cecelia._MrPop(pt, "Tcells", "/x", "x", "root", kind, Dict(detail => 1), 1,
                                           Any[Dict("via" => "claude", "model" => "m")], false)
@@ -262,6 +277,12 @@ end
                 @test (fn, string(k), haskey(idx, string(k))) == (fn, string(k), true)
             end
         end
+    end
+    # Every built-in task says what it cites, `[]` when it runs no published method (or, as a
+    # composite, cites through its steps), so a new task can't ship without the question being asked.
+    for s in specs
+        startswith(s["fun_name"], "testTasks.") && continue
+        @test (s["fun_name"], get(s, "citations", nothing) isa AbstractVector) == (s["fun_name"], true)
     end
     refs = Cecelia.methods_references()
     for s in specs, c in something(get(s, "citations", nothing), [])
@@ -338,5 +359,104 @@ end
     usage = [row["usage"] for row in r["table"]
              if row["task"] == "behaviour.hmm" && occursin("colName=movement_5", row["changedFromDefault"])]
     @test !isempty(usage) && all(==("trial"), usage)
+    rm(proj.root; recursive = true)
+end
+
+# ── What a set's Methods keeps (`_history_usage`, `_hs_reads` — tasks/chain/history_scope.jl) ──
+# Expected values from the rules in history_scope.jl's *Set scope* comment, worked by hand on the real
+# RFtn9f log: B reads A only when A ran first (the same second counts); `redone` = a LATER run of the
+# task re-made it on every image; `trial` = nothing reads it and it covered part of the set or is a
+# passed-over sweep version; a run that made a population still defined (`usage_runs`) is the analysis.
+
+# the RFtn9f project on `n` images, each image's log passed through `edit(k, log)` first
+function _mr_edited(edit, n::Int = 1)
+    proj, s, imgs = _mr_project("RFtn9f_TKufLV", n)
+    for (k, img) in enumerate(imgs)
+        write(Cecelia.run_log_path(img._dir), JSON3.write(edit(k, read_run_log(img))))
+    end
+    proj, s, imgs
+end
+_mr_hmm(t) = Dict(m.captures[1] => row["usage"] for row in t if row["task"] == "behaviour.hmm"
+                  for m in [match(r"colName=(movement_\d)", row["changedFromDefault"])] if m !== nothing)
+_mr_none = Set{Tuple{String,String,String}}()
+
+@testset "Methods usage — a step read the same second it was made is read (_hs_reads)" begin
+    # the clustering that read HMM movement_3 logged in the same second as it: still its reader, so
+    # movement_3 is the analysis and the other sweep versions are tries
+    at3 = "2026-11-15T14:27:30"
+    proj, s, imgs = _mr_edited(1) do _, log
+        foreach(e -> e["fun"] == "clustTracks.cluster" && (e["at"] = at3), log); log
+    end
+    t = history_params_table(proj, [imgs[1].uid]; usage_runs = _mr_none)
+    @test _mr_hmm(t) == Dict("movement_2" => "trial", "movement_3" => "", "movement_4" => "trial",
+                             "movement_5" => "trial", "movement_6" => "trial")
+    rm(proj.root; recursive = true)
+    # movement_3 re-run AFTER the clustering: the clustering read the earlier one, not this run, so no
+    # sweep version is read — none was passed over, all five are full-set steps of the analysis
+    proj, s, imgs = _mr_edited(1) do _, log
+        foreach(e -> e["taskId"] == "L3rb9J" && (e["at"] = "2026-11-15T15:00:00"), log); log
+    end
+    t = history_params_table(proj, [imgs[1].uid]; usage_runs = _mr_none)
+    @test all(==(""), values(_mr_hmm(t))) && length(_mr_hmm(t)) == 5
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods usage — redone only by a LATER run (_history_usage)" begin
+    # the run tracking all three populations logged BEFORE the three single runs: it re-made nothing
+    # after them, so none of them is redone
+    proj, s, imgs = _mr_edited(1) do _, log
+        redo = deepcopy(only(filter(e -> e["taskId"] == "rCQPDq", log)))
+        redo["taskId"] = "EARLY1"; redo["at"] = "2026-11-15T14:00:00"
+        redo["params"]["popsToTrack"] = ["/qc/OTI", "/qc/non-OTI/gBT", "/qc/non-OTI/P14"]
+        push!(log, redo); log
+    end
+    t = history_params_table(proj, [imgs[1].uid]; usage_runs = _mr_none)
+    @test !any(row -> row["usage"] == "redone", t)
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods usage — a partial-set run current populations filter on is the analysis (_history_usage)" begin
+    # two images; the track clustering ("movement") ran on the first only, so it is a partial-set step
+    # nothing reads: a trial — unless a current population filters on that run
+    proj, s, imgs = _mr_edited(2) do k, log
+        k == 1 ? log : filter(e -> e["fun"] != "clustTracks.cluster", log)
+    end
+    uids = [i.uid for i in imgs]
+    usage(runs) = only(row["usage"] for row in history_params_table(proj, uids; usage_runs = runs)
+                       if row["task"] == "clustTracks.cluster")
+    @test usage(_mr_none) == "trial"
+    @test usage(Set([("clusters", "movement", "clustTracks.")])) == ""
+    # a run with another name, from another task, or in another namespace is not this one
+    @test usage(Set([("clusters", "other", "clustTracks.")])) == "trial"
+    @test usage(Set([("clusters", "movement", "clustPops.")])) == "trial"
+    @test usage(Set([("regions", "other", "clustTracks.")])) == "trial"
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods table — held rows say why; rows run in order of their first run (history_params_table)" begin
+    # the import is held (never replayed) and its row says so
+    proj, s, imgs = _mr_project("RFtn9f_TKufLV")
+    t = history_params_table(proj, [imgs[1].uid])
+    @test only(row["note"] for row in t if row["task"] == "importImages.omezarr") == "imports an image — never replayed"
+    rm(proj.root; recursive = true)
+    # a tracking run logged before params were recorded, then a recorded one: the recorded run is a row
+    # of its own params, with no note — the older run's "ran before params were recorded" is not its
+    proj, s, imgs = _mr_edited(1) do _, log
+        old = deepcopy(only(filter(e -> e["taskId"] == "rCQPDq", log)))
+        old["taskId"] = "LEGACY"; old["at"] = "2026-11-15T14:00:00"; old["params"] = Dict{String,Any}()
+        push!(log, old); log
+    end
+    t = history_params_table(proj, [imgs[1].uid])
+    @test only(row["note"] for row in t if "rCQPDq" in row["taskIds"]) == ""
+    rm(proj.root; recursive = true)
+    # segmentation first ran 13:25 (image 1) and again 16:00 (image 2); tracking ran 14:15–14:18 on image
+    # 1. A Methods table lists a step before the steps that used it: segmentation, then tracking
+    proj, s, imgs = _mr_edited(2) do k, log
+        k == 1 && return log
+        filter!(e -> e["fun"] in ("importImages.omezarr", "segment.cellposeMeasure"), log)
+        foreach(e -> e["taskId"] == "xuTaCr" && (e["at"] = "2026-11-15T16:00:00"), log); log
+    end
+    tasks = [row["task"] for row in history_params_table(proj, [i.uid for i in imgs])]
+    @test findfirst(==("segment.cellposeMeasure"), tasks) < findfirst(==("tracking.bayesian_track_measures"), tasks)
     rm(proj.root; recursive = true)
 end

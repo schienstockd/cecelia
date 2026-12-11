@@ -52,7 +52,7 @@ import { missingColumnsReason } from '../../utils/gatingCopyWarnings'
 import { SEVERITY } from '../../lib/severity'
 import { measureGroups, groupedCols } from '../../utils/measureGroups'
 import { convertGateKind, otherGateKind } from '../../plots/gateGeometry'
-import { allSelected, fileManagerPick } from '../../utils/tableSelection'
+import { allSelected, bulkTurnsOn, fileManagerPick } from '../../utils/tableSelection'
 import { actionEnabled, actionTargets, deleteArmedTip, deleteCount, deletedTrackPops, moveTargetsFor, selectionRoots, sharedParent,
          SINGLE_ONLY_TIP, type PopAction } from '../../utils/popSelection'
 import { contextAncestors, refinedBy, runLabel, type ClusterRun } from '../../utils/clusterRefine'
@@ -180,17 +180,21 @@ async function setViewer(pops: FlatPop[], on: boolean) {
 }
 const toggleViewer = (p: FlatPop) => setViewer([p], !viewerEyeOn(p))
 
-// "All" row: one click instead of ticking every row. Mixed → turn the rest ON (the first click
-// completes the set; the second clears it), so a partly-lit list never needs two clicks to show all.
+// "All" row: one click instead of ticking every row. Mixed → the user's preference (`bulkTurnsOn`):
+// clear first by default, or complete the set.
 const allLit = computed(() => allSelected(visiblePops.value.map(p => p.path), props.highlighted))
+const highlightTurnsOn = computed(() => bulkTurnsOn(visiblePops.value.filter(isLit).length,
+                                                    visiblePops.value.length, settings.bulkToggleClearsFirst))
 function toggleAllHighlight() {
-  const on = !allLit.value
+  const on = highlightTurnsOn.value
   for (const p of visiblePops.value) if (isLit(p) !== on) emit('toggleHighlight', p.path)
 }
 const viewerPops = computed(() => visiblePops.value.filter(p => !p.transient))
 const allViewerOn = computed(() => viewerPops.value.length > 0 && viewerPops.value.every(viewerEyeOn))
+const viewerTurnsOn = computed(() => bulkTurnsOn(viewerPops.value.filter(viewerEyeOn).length,
+                                                 viewerPops.value.length, settings.bulkToggleClearsFirst))
 const toggleAllViewer = () => {
-  const on = !allViewerOn.value
+  const on = viewerTurnsOn.value
   return setViewer(viewerPops.value.filter(p => viewerEyeOn(p) !== on), on)
 }
 
@@ -307,6 +311,9 @@ function onRowClick(p: FlatPop, e: MouseEvent) {
 function onRowMouseDown(e: MouseEvent) { if (e.shiftKey && !props.readonly) e.preventDefault() }
 // the ids a pop OWNS — none for a `neq`/`gt` pop (clusterPopIds), never the ones it excludes
 const popClusterIds = (p: FlatPop): number[] => clusterPopIds(p.filter)
+// the ids a pop SELECTS among this run's clusters — what the cluster map paints for it (useClusterContext
+// shownPopsFor): a `neq 3` pop selects every other id. Display only (hover light, row count), never ownership.
+const popShownIds = (p: FlatPop): number[] => clusterPopIds(p.filter, props.clusterIds)
 // the pops the strip assigns ids to: those that claim their values. A `neq`/`gt` pop can't be armed or
 // rewritten by a tick — writing a ticked id list into it would keep its fun and invert the meaning.
 const assignablePops = computed<FlatPop[]>(() => visiblePops.value.filter(p => p.filter && claimsClusterIds(p.filter)))
@@ -362,7 +369,7 @@ const hoverPath = ref<string | null>(null)
 const hoverPop = computed(() => hoverPath.value ? visiblePops.value.find(p => p.path === hoverPath.value) : undefined)
 // strip focus: the hovered row, else the selected (armed) one — so filling a pop keeps its clusters lit
 const focusPop = computed(() => hoverPop.value ?? armedPop.value)
-const isFocusLit = (id: number) => !!focusPop.value && popClusterIds(focusPop.value).includes(id)
+const isFocusLit = (id: number) => !!focusPop.value && popShownIds(focusPop.value).includes(id)
 const isFocusDim = (id: number) => !!focusPop.value && !isFocusLit(id)
 function chipStyle(id: number) {
   const o = clusterOwner(id)
@@ -624,10 +631,8 @@ function addMenuPopsToKiwi() {
                         @update:scope="emit('update:scope', $event)" @update:vis="emit('update:vis', $event)"
                         @update:manualApply="emit('update:manualApply', $event)"
                         @apply:staged="emit('apply:staged')" @discard:staged="emit('discard:staged')"
-                        @reload="emit('reload')">
-    <!-- ── population list (default slot) ── collapsible like Options below, so a long tree can be folded
-         away to reach the plot options; the bar pins to the top of the scrolling list. -->
-    <CollapsibleSection label="Populations" max-height="none" sticky storage-key="popManager.populations">
+                        @reload="emit('reload')" list-key="popManager.populations">
+    <!-- ── population list (default slot; the shell's header chevron folds it) ── -->
       <!-- cluster mode: pops are made here (no gate to draw), then clusters ticked into them -->
       <div v-if="clusterMode && !readonly" class="pm-add cc-row cc-row-tight">
         <button class="pm-add-btn" data-guide="popmanager.addClusterPop" @click="addClusterPopulation"
@@ -806,12 +811,12 @@ function addMenuPopsToKiwi() {
       <div v-if="visiblePops.length > 1" class="pm-row pm-allrow" data-guide="popmanager.allToggles">
         <span class="pm-name cc-fs-2xs cc-muted">All populations</span>
         <button class="pm-icon cc-btn cc-btn-bare cc-btn-icon" :class="{ lit: allLit }"
-                v-tooltip.left="allLit ? 'Hide all on plots' : 'Highlight all on plots'"
+                v-tooltip.left="highlightTurnsOn ? 'Highlight all on plots' : 'Hide all on plots'"
                 @click.stop="toggleAllHighlight">
           <i :class="allLit ? 'pi pi-eye' : 'pi pi-eye-slash'" />
         </button>
         <button v-if="viewerPops.length" class="pm-icon cc-btn cc-btn-bare cc-btn-icon" :class="{ lit: allViewerOn }"
-                v-tooltip.left="allViewerOn ? 'Hide all in viewer' : 'Show all in viewer'"
+                v-tooltip.left="viewerTurnsOn ? 'Show all in viewer' : 'Hide all in viewer'"
                 @click.stop="toggleAllViewer">
           <i class="pi pi-images" />
         </button>
@@ -871,7 +876,7 @@ function addMenuPopsToKiwi() {
           <i v-if="p.trackClassOf" class="pi pi-share-alt pm-filter-badge" v-tooltip.top="mostlyTip(p)" />
 
           <!-- a gate Claude proposed (observer add_gate) — the same ✦ that marks Claude's work elsewhere -->
-          <i v-if="claudeProposal(p.createdBy)" class="pi pi-sparkles pm-filter-badge"
+          <i v-if="claudeProposal(p.createdBy)" class="pi pi-sparkles pm-filter-badge pm-claude-badge"
              v-tooltip.top="claudeProposal(p.createdBy, p.updatedBy)"
              :aria-label="claudeProposal(p.createdBy, p.updatedBy)" />
 
@@ -885,8 +890,8 @@ function addMenuPopsToKiwi() {
             <i class="pi pm-missing-col" :class="SEVERITY.warn.icon" :style="{ color: SEVERITY.warn.color }" /></button>
           <i v-else-if="runStale(p)" class="pi pm-missing-col" :class="SEVERITY.warn.icon"
              :style="{ color: SEVERITY.warn.color }" v-tooltip.left="'Clustering re-run since — check its clusters'" />
-          <span v-if="clusterMode && p.filter" class="pm-ncl cc-fs-2xs" v-tooltip.left="popClusterIds(p).join(', ') || 'No clusters yet'">
-            {{ popClusterIds(p).length }} cl</span>
+          <span v-if="clusterMode && p.filter" class="pm-ncl cc-fs-2xs" v-tooltip.left="popShownIds(p).join(', ') || 'No clusters yet'">
+            {{ popShownIds(p).length }} cl</span>
           <button v-if="refinedRuns[p.path]" class="pm-icon cc-btn cc-btn-bare cc-btn-icon"
                   v-tooltip.left="`Refined in ${refinedRuns[p.path].join(', ')}`"
                   @click.stop="emit('update:suffix', refinedRuns[p.path][0])">
@@ -918,7 +923,6 @@ function addMenuPopsToKiwi() {
         </div>
 
       </template>
-    </CollapsibleSection>
 
       <!-- ⋯ row menu — the per-population actions that don't fit beside the row. Shares the
            `.cc-actions-*` utilities with the image table's menu. -->
@@ -1159,6 +1163,7 @@ function addMenuPopsToKiwi() {
 .pm-filter-badge { font-size: var(--cc-fs-2xs); color: var(--cc-accent); margin-left: 2px; opacity: 0.8; }
 button.pm-filter-badge { border: none; background: none; cursor: pointer; padding: 2px; }
 button.pm-filter-badge:hover { opacity: 1; }
+.pm-claude-badge { color: var(--cc-kiwi); }
 .pm-clusters { padding: 4px 8px 6px; border-bottom: 1px solid var(--cc-border); }
 /* fixed height: the armed name + ✕ appearing must not push the chips down */
 .pm-clusters-head { height: 1rem; line-height: 1rem; color: var(--cc-text-dim); margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

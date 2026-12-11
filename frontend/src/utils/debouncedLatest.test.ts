@@ -310,3 +310,78 @@ describe('debouncedLatest', () => {
     expect(r.ran).toEqual([9])
   })
 })
+
+// The signal: a run whose result can no longer be wanted has its request stopped, so the queue behind
+// it moves at once (filtering the image list twice no longer waits for the first plot reply).
+describe('debouncedLatest — abort signal', () => {
+  /** Work that behaves like a fetch handed the signal: settles on its own resolve, rejects on abort. */
+  function abortable() {
+    const ran: number[] = []
+    const applied: number[] = []
+    const signals: AbortSignal[] = []
+    let resolve: (() => void) | null = null
+    const work = (arg: number, isCurrent: () => boolean, signal: AbortSignal) => {
+      ran.push(arg); signals.push(signal)
+      return new Promise<void>((res, rej) => {
+        resolve = () => { if (isCurrent()) applied.push(arg); res() }
+        signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')), { once: true })
+      })
+    }
+    return { ran, applied, signals, work,
+      async finish() { resolve?.(); resolve = null; await vi.advanceTimersByTimeAsync(0) } }
+  }
+
+  it('aborts the running request once a newer one is due, and starts the newer one at once', async () => {
+    const a = abortable()
+    const onError = vi.fn()
+    const s = debouncedLatest(a.work, { wait: 100, onError })
+    s.schedule(1)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(a.ran).toEqual([1])
+    s.schedule(2)
+    await vi.advanceTimersByTimeAsync(99)
+    expect(a.signals[0].aborted).toBe(false)        // still inside the newer request's window
+    await vi.advanceTimersByTimeAsync(1)
+    expect(a.signals[0].aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(100)          // the re-armed window after the aborted run returns
+    expect(a.ran).toEqual([1, 2])                   // without the abort, 2 would still wait on 1
+    await a.finish()
+    expect(a.applied).toEqual([2])
+    expect(onError).not.toHaveBeenCalled()          // an abort is the supersede working, not a failure
+    expect(s.state()).toBe('idle')
+  })
+
+  it('cancel() aborts the running request', async () => {
+    const a = abortable()
+    const onError = vi.fn()
+    const s = debouncedLatest(a.work, { wait: 10, onError })
+    s.schedule(1)
+    await vi.advanceTimersByTimeAsync(10)
+    s.cancel()
+    expect(a.signals[0].aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onError).not.toHaveBeenCalled()
+    expect(s.state()).toBe('idle')
+  })
+
+  it('dropPending() inside the window leaves the running request alone', async () => {
+    const a = abortable()
+    const s = debouncedLatest(a.work, { wait: 100 })
+    s.schedule(1)
+    await vi.advanceTimersByTimeAsync(100)
+    s.schedule(2)
+    s.dropPending()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(a.signals[0].aborted).toBe(false)
+    await a.finish()
+    expect(a.applied).toEqual([1])
+  })
+
+  it('a real failure still reaches onError', async () => {
+    const onError = vi.fn()
+    const s = debouncedLatest<number>(async () => { throw new Error('boom') }, { wait: 0, onError })
+    s.schedule(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onError).toHaveBeenCalledOnce()
+  })
+})

@@ -146,24 +146,39 @@ acknowledgements (celltrackR GPL-2). **Satisfied** — `LICENSE`, `THIRD_PARTY.m
    Rename `[Unreleased]` to the new version + date and write the notes in (see snippet below).
    `release.yml` extracts that section (`scripts/changelogSection.mjs`) and publishes it as the
    GitHub Release body; a **missing section fails the release build** rather than shipping an empty
-   one. Don't hand-maintain `[Unreleased]` between releases — it's written here, so it can't silently
-   drift from what actually shipped.
+   one. Feature bullets are written here, not between releases, so they can't drift from what
+   actually shipped; *Read this first* lines are the exception, written in the PR that changes
+   results (see *Regenerating the CHANGELOG section*).
+
+   **Check coverage against the merged PRs, not against the section.** Split the PRs since the last
+   tag into batches of ~100 and have an agent per batch read each diff: does it change results on
+   re-run, is it a user-visible feature or fix, and does the section say so? Recital's changelog
+   check only sees a changed task default, so a reader or unit fix that changes results reaches
+   *Read this first* only through this read.
 
    > This used to be `generate_release_notes: true` — GitHub's auto PR list. That list is also what
    > the in-app **What's New** modal renders, since the update check passes the release body through
    > as markdown, and 450 lines of `* title by @user in #N` told a user nothing they could act on
    > (the maintainer, 2026-08-10). Write for the person opening that modal: what changed for them, and what
    > they now have to decide. The commit log is one click away on the compare link appended below.
-4. **Maturity sweep** (`docs/todo/FEATURE_MATURITY_PLAN.md` → *Promotion and demotion*). An agent can
-   draft this list; the maintainer signs off, and only the maintainer changes a tier:
-   - **Ready to promote:** features whose `next` checklist is all done but whose tier hasn't moved
-     (`frontend/src/lib/guides/maturityRecords.ts`, `unguided.ts`).
+4. **Maturity sweep** (`docs/todo/FEATURE_MATURITY_PLAN.md` → *Promotion and demotion*, *Hand checks*).
+   Run `node scripts/maturity_sweep.mjs <projects dir>… --cut <version>` over the projects where checks were recorded
+   and paste its table into the release PR; the maintainer decides each row there, and only the
+   maintainer changes a tier:
+   - **Ready to promote:** rows suggesting `→ Beta` (checklist done, an item naming a test is ticked
+     by that test, and a hand check) or `→ Tested?` (Beta, checklist done and evidence; Tested rests on
+     tests, so the *Last hand check* column may be empty) (`frontend/src/lib/guides/maturityRecords.ts`,
+     `unguided.ts`). A promotion to Beta writes `checkedBy` from the stamp the table shows.
    - **To demote:** confirmed wrong-result bugs since the last tag in a Tested feature — it drops to
-     Beta in the fix PR until a test guarding that bug lands.
-   - **Stale hand checks:** Beta `checkedBy` entries several releases old.
+     Beta in the fix PR until a test guarding that bug lands. The *Reports* column lists the "Something
+     wrong?" issues naming each feature (open, or made after its last check; read through `gh`): rows
+     reading `read #n — demote?` or `read #n first` are read before anything is promoted. A bug filed
+     without that form's `Feature:` line is not in the column — the audit still reads the fixes.
+   - **Stale hand checks:** Beta rows reading `no dated hand check`, `check is from <version>` or
+     `check has no version — stamp a run`.
    - **New surfaces:** every `Added` bullet in this section names its tier in brackets at the end —
-     `… (Experimental)`. New work starts Experimental unless its PR carried the evidence for more.
-     The bullet budget includes the tag.
+     `… (#N) (Experimental)`. New work starts Experimental unless its PR carried the evidence for
+     more. The bullet budget includes the tag.
 5. Bump the version to this tag in the four files that carry it — the suite fails on divergence:
    - `CITATION.cff` (`version:` + `date-released:`) — the human-facing citation
    - `app/Project.toml` (`version =`) — read at runtime via `cecelia_version()`
@@ -231,7 +246,8 @@ X did Y" — that is the PR body, one click away. A read-first bullet adds the a
 "re-crop") and nothing else. Don't take the previous section's length as the model: v0.2.11 ran to
 1,700 words, and v0.2.12 was first drafted at 1,400 by copying it, then cut to ~450. Source the
 bullets from PR *titles*, not bodies. `utils/changelogSection.test.ts` fails when a bullet in the
-newest section or `[Unreleased]` is over 30 words.
+newest section or `[Unreleased]` is over 30 words, and when a bullet in the newest released section
+has no PR number or an `Added` bullet no tier (`unmarkedBullets`).
 
 ## Overdue check
 

@@ -618,7 +618,7 @@ export const behaviourStatesGuide = moduleTaskGuide({
       anchor: 'viewer.onImage',
       placement: 'right',
       title: 'Colour tracks by state',
-      text: 'In the viewer, Colour by the new state column.',
+      text: 'In the viewer, set Colour to the new state column.',
       bullets: ['That is the quickest sanity check that the states mean something.'],
     },
     {

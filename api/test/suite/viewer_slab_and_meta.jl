@@ -317,6 +317,58 @@ Base.getindex(p::_WriterProbe, i::Int) = p.data[i]
     end
 end
 
+# Records the task that writes each byte body while `_BODY_WRITERS[]` is a vector. The file servers
+# (`try_serve_movie`'s `_stream_file!` chunks, board assets, static files) write plain byte vectors
+# through `write_http_body!`, so a more specific method is the one place their writing task is visible.
+const _BODY_WRITERS = Ref{Union{Nothing,Vector{Task}}}(nothing)
+const _BODY_WRITERS_LOCK = ReentrantLock()
+function Cecelia.write_http_body!(stream::HTTP.Stream, body::AbstractVector{UInt8})
+    log = _BODY_WRITERS[]
+    log === nothing || lock(() -> push!(log, current_task()), _BODY_WRITERS_LOCK)
+    invoke(Cecelia.write_http_body!, Tuple{Any,Any}, stream, body)
+end
+
+@testset "API: movie and board-asset bodies are written from the pool task, not the connection's" begin
+    # The movie route used to stream its body (up to MOVIE_RANGE_MAX per 206, the whole file chunked
+    # for a 200) on the connection's task — HTTP.jl's single `:interactive` thread — so every other
+    # response queued behind it (SLAB_READ_PERF_PLAN.md, Phase 5). Sent through `handle_stream`.
+    conf = cecelia_conf(); dirs = get!(conf, "dirs", Dict{String,Any}())
+    had  = haskey(dirs, "projects"); old = get(dirs, "projects", nothing)
+    tmp  = mktempdir(); dirs["projects"] = tmp
+    conns = Task[]
+    srv = HTTP.listen!(s -> (lock(() -> push!(conns, current_task()), _BODY_WRITERS_LOCK); handle_stream(s)),
+                       "127.0.0.1", 0)
+    try
+        uid = "TESTMOVIEHOP"; aid = "asset01"
+        movie = UInt8.(mod.(1:(300 * 1024), 251))             # > one 64 KB `_stream_file!` chunk
+        mkpath(_movies_dir_for_project(uid)); write(joinpath(_movies_dir_for_project(uid), "m.mp4"), movie)
+        png = UInt8.(mod.(1:5000, 253))
+        mkpath(_board_assets_dir(uid)); write(joinpath(_board_assets_dir(uid), aid * ".png"), png)
+        port = HTTP.port(srv)
+        base = "http://127.0.0.1:$port"
+        _BODY_WRITERS[] = Task[]
+        rs = fetch.(vcat(
+            [Threads.@spawn HTTP.get("$base/api/movies/file?projectUid=$uid&name=m.mp4"; retry = false) for _ in 1:4],
+            [Threads.@spawn HTTP.get("$base/api/movies/file?projectUid=$uid&name=m.mp4";
+                                     headers = ["Range" => "bytes=100-"], retry = false) for _ in 1:4],
+            [Threads.@spawn HTTP.get("$base/api/board-assets?projectUid=$uid&assetId=$aid"; retry = false) for _ in 1:4]))
+        writers = _BODY_WRITERS[]
+        for r in rs[1:4];  @test r.status == 200 && r.body == movie;            end
+        for r in rs[5:8];  @test r.status == 206 && r.body == movie[101:end];   end
+        for r in rs[9:12]; @test r.status == 200 && r.body == png;              end
+        @test HTTP.header(rs[5], "Content-Range") == "bytes 100-$(length(movie) - 1)/$(length(movie))"
+        @test length(writers) >= 12                       # every response wrote through the probe
+        @test isdisjoint(writers, conns)                  # …and none of them from a connection's task
+        # a missing movie still falls through to the router's 404 after the hop
+        @test HTTP.get("$base/api/movies/file?projectUid=$uid&name=gone.mp4"; status_exception = false,
+                       retry = false).status == 404
+    finally
+        _BODY_WRITERS[] = nothing
+        close(srv)
+        had ? (dirs["projects"] = old) : delete!(dirs, "projects")
+    end
+end
+
 @testset "API: viewer slab — XY tile + pyramid level (spatial audit Phase 2)" begin
     # The pan/zoom viewer's access pattern: a rectangular TILE at a chosen pyramid LEVEL, out of a store
     # too big to slab whole. L0 of `f8gzA2` is 20329×16898 and 687 MB per channel; one 1024² chunk is
@@ -824,4 +876,19 @@ import Random
         out = read(`$(Base.julia_cmd()) -t 4 --project=$proj $child $render $(joinpath(d, "s.zarr"))`, String)
         @test out == "misses=48 chunks=48 mismatches=0"
     end
+end
+
+# `spaceUnit` labels the viewer's lengths (scale bar, readout, ruler), which are `voxelUm` — already µm
+# (`img_physical_sizes` converts by the stored unit). An image stored in nm must not print its µm
+# lengths labelled "nm"; only an XY unit with no known factor (left unconverted) keeps its own name.
+@testset "API: viewer meta — spaceUnit is the unit voxelUm is in" begin
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeX" => 500.0, "PhysicalSizeUnit" => "nanometer")) == "µm"
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "micrometer")) == "µm"
+    @test viewer_space_unit(Dict{String,Any}()) == "µm"
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "furlong")) == "furlong"
+    # the X axis's own unit, as `img_physical_sizes` reads it
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "furlong", "PhysicalSizeXUnit" => "nm",
+                                             "PhysicalSizeYUnit" => "nm")) == "µm"
+    # a Y left unconverted (no known factor) is not labelled µm either
+    @test viewer_space_unit(Dict{String,Any}("PhysicalSizeUnit" => "micrometer", "PhysicalSizeYUnit" => "furlong")) == "furlong"
 end

@@ -131,14 +131,16 @@ function run_replaces(fun_name::AbstractString, img::CciaImage, params::Abstract
     leaves === nothing && return nothing
     p = Dict{String,Any}(String(k) => v for (k, v) in params)
     name, ns, into = _run_output_identity(fun_name, p, leaves)
-    isempty(name) && return nothing
+    isempty(name) && return _run_replaces_in_place(fun_name, img, p, leaves)
     # a fixed `default` output is a NEW image's (bin, crop, the projections) or a file (export) — the
     # source image's `default` is never written over. Same exclusion as the chain pre-flight.
     (ns == "" && !into && name == VERSIONED_DEFAULT_VAL) && return nothing
     # an image version under keepPreviousVersion is minted beside the old one, not over it
     (ns == "" && !into && keep_previous_version()) && return nothing
     # existence: read off the image where the namespace allows it; else (and for a write-into) a run made it
-    on_img = into ? nothing : _run_has_output(img, name, ns)
+    # a kept analysis's run is a project folder: it exists or not, whatever any image's log says
+    on_img = into ? nothing : ns == KEPT_ANALYSIS_NS ?
+        ispath(kept_analysis_dir(img_project_dir(img), fun_name, name)) : _run_has_output(img, name, ns)
     on_img === false && return nothing          # a new output: no log walk at all
     cache = Dict{String,Any}()
     maker = _run_maker(read_run_log(img), fun_name, name, ns, into, cache)
@@ -148,6 +150,30 @@ function run_replaces(fun_name::AbstractString, img::CciaImage, params::Abstract
     isempty(ns) || (d["ns"] = ns)
     ver = into ? "" : _run_name_version(img, name, ns)
     isempty(ver) || (d["version"] = ver)
+    if maker !== nothing
+        d["taskId"] = _rl_str(maker, "taskId")
+        d["at"]     = _rl_str(maker, "at")
+        d["fun"]    = _rl_str(maker, "fun")
+    end
+    d
+end
+
+# A task that rewrites the label set it reads in place (`rewritesInPlace`, a bare `segment.correct`)
+# replaces that set: `{name, ns, taskId?, at?, fun?}`, naming its newest logged plain writer. It has no
+# output identity, so it is never anyone's maker; a run that changed no pixel is logged `unchanged`,
+# which drops this. `nothing` when the task declares none or the set is not on the image.
+function _run_replaces_in_place(fun_name, img::CciaImage, p::Dict{String,Any}, leaves)
+    key = task_rewrites_in_place_key(fun_name)
+    l = isempty(key) ? nothing : get(leaves, key, nothing)
+    l === nothing && return nothing
+    name = String(strip(string(something(get(p, key, nothing), ""))))
+    isempty(name) && l.ns == "labels" && (name = resolve_value_name(img))
+    (isempty(name) || _run_has_output(img, name, l.ns) !== true) && return nothing
+    d = Dict{String,Any}("name" => name)
+    isempty(l.ns) || (d["ns"] = l.ns)
+    cache = Dict{String,Any}()
+    maker = _run_maker(read_run_log(img), "", name, l.ns, false, cache)
+    maker === nothing && (maker = _run_maker(read_run_log_archive(img), "", name, l.ns, false, cache))
     if maker !== nothing
         d["taskId"] = _rl_str(maker, "taskId")
         d["at"]     = _rl_str(maker, "at")

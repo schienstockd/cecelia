@@ -10,7 +10,7 @@ import { useSettingsStore, TASK_VIEW_DEFAULTS } from '../stores/settings'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useProjectStore } from '../stores/project'
 import { useTaskDefsStore } from '../stores/taskDefs'
-import { taskHistoryEntries } from '../utils/taskHistoryRows'
+import { taskHistoryEntries, liveSchedulerIds } from '../utils/taskHistoryRows'
 import TeleportPopover from '../components/TeleportPopover.vue'
 import PoolThrottle from '../components/PoolThrottle.vue'
 import ChipSelect, { type ChipOption } from '../components/ChipSelect.vue'
@@ -31,7 +31,7 @@ import { useQueueReasons } from '../composables/useQueueReasons'
 import { useRouter } from 'vue-router'
 import { useCustomModulesStore } from '../stores/customModules'
 import { allNavGroups, navItemFor } from '../lib/navGroups'
-import { taskHome } from '../utils/kiwiTurn'
+import { taskHome, taskImageFocus } from '../utils/kiwiTurn'
 
 // `standalone` = this is the pop-out window (modules/TasksView.vue), not the /tasks page. The only
 // thing it changes is the pop-out button itself, which would otherwise offer to open the window you
@@ -60,7 +60,7 @@ async function hydrateHistory() {
   await taskDefs.ensureLoaded()             // so a row is labelled "Cellpose", not "cellpose"
   // A live row always wins over its own record — matched on the SCHEDULER id, which for a chain row
   // lives on `backendTaskId` rather than `id` (same rule as `utils/taskReconcile.ts`).
-  const live = new Set(tasks.tasks.filter(t => !t.history).map(t => t.backendTaskId || t.id))
+  const live = liveSchedulerIds(tasks.tasks)
   tasks.setHistory(taskHistoryEntries(project.sets.flatMap(s => s.images), {
     projectUid: uid,
     labelFor:   (f: string) => taskDefs.labelFor(f),
@@ -268,6 +268,11 @@ function goHome() {
   const home = homePage.value
   if (!home) return
   if (home.rememberFn) rememberTaskFn(home.rememberFn.module, home.rememberFn.task)
+  // land with the run's images selected, not just the page
+  const t = selected.value
+  const focus = t && taskImageFocus(t.funName, t.imageUids?.length ? t.imageUids : [t.imageUid])
+  const setUid = focus && project.setUidOfImage(focus.imageUids[0])
+  if (focus && setUid) project.focusImages(focus.scope, setUid, focus.imageUids)
   void router.push(home.path)
 }
 

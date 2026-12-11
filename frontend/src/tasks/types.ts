@@ -22,7 +22,7 @@ export interface ParamDef {
   tips?: Array<{ text: string; requires?: { axes?: string[] } }>
   placeholder?: string  // text / dirPath / filePath: shown when empty — for dirPath, the default destination
   trimPrefix?: string   // labelPropsColsSelection: strip this prefix from option labels (display only)
-  allObs?: boolean      // labelPropsColsSelection: offer every obs measure, not just `live.*`
+  allObs?: boolean      // labelPropsColsSelection: offer every obs measure, not just behaviour + contacts/distances
   acrossSegmentations?: boolean  // popSelection: list populations across ALL segmentations (value_name-prefixed)
   includeRoot?: boolean          // popSelection (across, legacy popType path): also offer each segmentation's whole population ("<seg> · all")
   popScope?: 'cells' | 'tracks'  // popSelection: LEGACY two-scope shim (cells → live+clust+region, tracks → track+trackclust). Built-ins all declare `accepts`; kept so user custom modules written against it still render
@@ -97,7 +97,7 @@ export interface ParamDef {
   producesColumns?: string[]
   showIf?: Record<string, string | number | boolean | (string | number | boolean)[]
                         | { endsWith?: string | string[]; notEndsWith?: string | string[];
-                            minItems?: number; equals?: string }>
+                            minItems?: number; maxItems?: number; equals?: string }>
   // Gate this param on the IMAGE, not the form — `showIf`'s image-side counterpart. Same shape as
   // `TaskDef.requires`: `axes` lists axis codes the image must carry (e.g. `["T"]`). A param that
   // fails renders nowhere AND is filtered out of the effective run server-side, so the handler's

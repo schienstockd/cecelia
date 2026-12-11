@@ -71,13 +71,18 @@ def write_refusals(fun_name: str, check: dict) -> list[str]:
     if unclear:
         bad.append(f"{fun_name} measures, and image(s) {', '.join(sorted(unclear))} have no default "
                    "segmentation recorded while Cecelia's pages disagree on which it is, so the run would "
-                   "change what they open on — leave those images out")
+                   "change what they open on — leave those images out, or ask the user to star their "
+                   "default label set (Image metadata dialog) first")
     reps = check.get("replaces") or {}
     if reps:
         free, key = check.get("free"), out.get("key")
         hint = f"; use {key}={free!r} instead" if free and key else ""
-        bad.append(f"{fun_name} would replace the existing {name!r} on {len(reps)} image(s) "
-                   f"({', '.join(sorted(reps))}){hint}")
+        if ns == "analysis":   # a kept analysis's run is one project folder, not a per-image output
+            bad.append(f"{fun_name} would replace its kept run analyses/{fun_name.split('.', 1)[-1]}/{name}"
+                       f"{hint}")
+        else:
+            bad.append(f"{fun_name} would replace the existing {name!r} on {len(reps)} image(s) "
+                       f"({', '.join(sorted(reps))}){hint}")
     return bad
 
 

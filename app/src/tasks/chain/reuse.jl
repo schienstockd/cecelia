@@ -11,7 +11,13 @@
 # The key, all of it against the NEWEST `done` run that made the output (`_run_maker`):
 #   task        — the same `fun` (a composite sharing a step is not the same task)
 #   code        — the same `ceceliaVersion`, recorded on both sides (an entry without one never matches),
-#                 and the same `ceceliaCommit` when both the entry and this process have one
+#                 the same `ceceliaCommit` (both blank = two releases; one blank = a release against a
+#                 dev commit, never a match; a Revise dev backend re-reads its commit now, never the
+#                 one cached before a pull — `cecelia_commit`), and
+#                 the same `source` for a plugin / hand-dropped module (plugin version + ref, and for
+#                 both the code's sha256 — `task_source_stamp`; a `.jl` edited since load never matches)
+#   scale       — the same `env.scale` the run computed with (`run_scale_used`; an entry without one
+#                 never matches), so a calibration corrected from one recorded value to another re-runs
 #   params      — the sanitised params + `valueName` as `run_task` would log them (`resolve_run_params`,
 #                 `_run_log_params`), compared as canonical JSON (`_gate_canon`: keys sorted at every
 #                 level, since a stored entry comes back in file order)
@@ -22,10 +28,32 @@
 # (`stale_outputs_for` lists it neither stale nor unknown) — the staleness walk run in reverse.
 # Never reused, because the key cannot see what changed: a task with a model picker (a model retrained
 # under the same name is a new model with an old name), and a run that assumed a scale or would now
-# (`env.scaleDefaulted` / `run_scale_defaults` — a calibration set since is not a run).
+# (`env.scaleDefaulted` / `run_scale_defaults` — a calibration set since is not a run). Not seen at all:
+# an upgraded Python env (nothing records its identity) and uncommitted edits to a checkout.
 
 _reuse_params_key(params::AbstractDict, value_name::AbstractString) =
     _gate_canon(merge(_run_log_params(params), Dict{String,Any}("valueName" => String(value_name))))
+
+# The code identity of a non-built-in task: a plugin's name/version/ref, a hand-dropped module's file, and
+# either's code sha256 (`task_source_stamp`; a plugin reinstalled from a branch keeps its version). Where a copy was banked (`snapshot`) is not identity. A module whose `.jl`
+# changed since it was loaded (`changedSinceLoad`) ran code nobody hashed — never a match.
+const _REUSE_SOURCE_FIELDS = ("tier", "plugin", "version", "ref", "file", "sha256")
+function _reuse_source_same(was, now)::Bool
+    (was === nothing && now === nothing) && return true
+    (was isa AbstractDict && now isa AbstractDict) || return false
+    any(d -> _rl_get(d, "changedSinceLoad", false) === true, (was, now)) && return false
+    _reuse_record(was, _REUSE_SOURCE_FIELDS) == _reuse_record(now, _REUSE_SOURCE_FIELDS)
+end
+
+# The scale a run computed with (`env.scale`) against the one a run would use now (`run_scale_used`).
+# An entry without one (written before it was stamped) never matches.
+function _reuse_scale_same(was, now::AbstractDict)::Bool
+    was isa AbstractDict || return false
+    all(("x", "y", "z", "t")) do k
+        a, b = _rl_get(was, k, nothing), get(now, k, nothing)
+        a isa Real && b isa Real && isapprox(Float64(a), Float64(b); rtol = 1e-9)
+    end
+end
 
 # One recorded `{…}` (an input or a gate) as a comparable tuple of the named fields.
 _reuse_record(d, fields) = Tuple(_rl_str(d, f) for f in fields)
@@ -68,10 +96,13 @@ function _reusable_run(img::CciaImage, task, fn::String, run_params::Dict{String
     (_rl_str(e, "fun") == fn && !isempty(tid)) || return nothing
     v = _rl_str(e, "ceceliaVersion")
     (!isempty(v) && v == (try cecelia_version() catch; "" end)) || return nothing
-    c, c_now = _rl_str(e, "ceceliaCommit"), (try cecelia_commit() catch; "" end)
-    (isempty(c) || isempty(c_now) || c == c_now) || return nothing
+    c_now = try cecelia_commit(; fresh = true) catch; return nothing end
+    _rl_str(e, "ceceliaCommit") == c_now || return nothing
+    _reuse_source_same(_rl_get(e, "source", nothing), task_source_stamp(fn)) || return nothing
     env = _rl_get(e, "env", nothing)
-    (env isa AbstractDict && _rl_get(env, "scaleDefaulted", nothing) !== nothing) && return nothing
+    env isa AbstractDict || return nothing
+    _rl_get(env, "scaleDefaulted", nothing) === nothing || return nothing
+    _reuse_scale_same(_rl_get(env, "scale", nothing), run_scale_used(fresh)) || return nothing
     isempty(run_scale_defaults(fresh, task_requires_scale(task))) || return nothing
     _reuse_params_key(Dict{String,Any}(String(k) => x for (k, x) in _rl_get(e, "params", Dict{String,Any}())),
                       _rl_str(e, "valueName")) == _reuse_params_key(p, vn) || return nothing

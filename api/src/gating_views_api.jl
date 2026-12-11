@@ -362,9 +362,12 @@ function api_gating_examples(req::HTTP.Request)
     df = as_df(label_props(img; value_name = vn) |>
                select_cols(["label", "centroid_t", "centroid_z", "centroid_y", "centroid_x"]))
     pos = Dict{Int,NTuple{4,Float64}}()
-    for r in eachrow(df)
-        l = Int(r.label); l in want || continue
-        pos[l] = (get(r, :centroid_t, 0.0), get(r, :centroid_z, 0.0), r.centroid_y, r.centroid_x)
+    # the columns once, not a row lookup per cell (the whole label table is read); no t/z → 0.0
+    col(c) = hasproperty(df, c) ? getproperty(df, c) : nothing
+    cl = df.label; ct = col(:centroid_t); cz = col(:centroid_z); cy = df.centroid_y; cx = df.centroid_x
+    for i in eachindex(cl)
+        l = Int(cl[i]); l in want || continue
+        pos[l] = (ct === nothing ? 0.0 : ct[i], cz === nothing ? 0.0 : cz[i], cy[i], cx[i])
     end
     zp, td, verr = resolve_image_version(pu, iu, nothing)
     verr === nothing || return _gerr(404, verr)

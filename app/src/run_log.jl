@@ -41,7 +41,7 @@
 #   ceceliaCommit  — `cecelia_commit()`: the git commit of a checkout or dev install; absent for a release,
 #                    whose version already names the code. Stamped at open.
 #   source         — where a NON-built-in task came from (`task_source_stamp`): `{tier: "plugin", plugin,
-#                    version, ref?}` or `{tier: "hand-dropped", file, sha256, files, changedSinceLoad?,
+#                    version, ref?, sha256?}` or `{tier: "hand-dropped", file, sha256, files, changedSinceLoad?,
 #                    snapshot?}` — a hand-dropped module has no version, so its code is hashed and a copy
 #                    banked in the project (`moduleCode/<sha256>/`). Absent for a built-in, whose code is
 #                    named by the two fields above. Stamped at open, from the `source` the caller passes.
@@ -49,7 +49,8 @@
 #                    the asking side captured (`caller_stamp`). No `via` = the asker did not say (a REPL
 #                    call, a chain node — see `run_author`).
 #   env            — facts decided at run time (device, engine version, seed), stamped at close from the
-#                    task result's `"runEnv"` (`run_env_of`). A task that reports none gets none.
+#                    task result's `"runEnv"` (`run_env_of`). A task that reports none gets none. The
+#                    scheduler adds `scale` (`run_scale_used`, every run) and `scaleDefaulted`.
 #   usage          — not what made it but what it USED, by the same rule: `{source, host?,
 #                    peakRssBytes?, runs, …}` — a local run's peak Python memory and host, a cluster
 #                    job's scheduler accounting (shape and merge rules: app/src/run_usage.jl). Stamped
@@ -112,8 +113,15 @@
 # entries. The overflow is APPENDED to `runlog.archive.jsonl` beside it (one JSON entry per line,
 # oldest first) before the main file is rewritten — so a kill between the two duplicates an entry in
 # the archive rather than losing it, and a failed append keeps the entries in the main file instead.
-# Readers of a torn last line skip it. Append-only, except that a label-set rename rewrites names in it
-# exactly as it does in the main file (`_rename_run_log!`).
+# Readers of a torn last line skip it. Append-only, except that a label-set rename and a population
+# rename/move rewrite names in it exactly as they do in the main file (`_rewrite_run_log!`).
+#
+# ── A hand check: `handChecked` ──────────────────────────────────────────────────────────────────────
+# `{by, at}` on a `done` entry: someone looked at that run's result on this image and found it right
+# (`set_hand_check!`, the "Looks right" on a module page's result line, maintainer-only behind a
+# Preferences toggle). It is the dated evidence a feature needs for Beta: the release sweep reads it
+# across projects (`scripts/maturity_sweep.mjs`, docs/todo/FEATURE_MATURITY_PLAN.md → *Hand checks*).
+# Withdrawn by deleting it. Absent = nobody recorded a check, not that the result is wrong.
 #
 # Who reads it: the readers that answer "what made this output" — `run_log_params_for_output`, the
 # `replaces` lookup, the claim checks' lineage, the last track-measure params, Kiwi's task refs — and
@@ -189,15 +197,20 @@ _append_run_log_archive!(ccid_dir::AbstractString, overflow::AbstractVector) =
 
 # One run-log entry as plain values: `params` with the entry's `valueName` put back in (the log keeps
 # it beside the params), `legacy` = logged before the run log recorded params, `status` per
-# `run_entry_status` (a legacy entry reads "done"). Other missing fields read "".
+# `run_entry_status` (a legacy entry reads "done"), `group_keys` the entry's `groupKeys` (group →
+# stored entry keys in run order; empty when no group moved). Other missing fields read "".
 function run_log_row(e)
     raw = _rl_get(e, "params", nothing)
     p = raw isa AbstractDict ? Dict{String,Any}(string(k) => v for (k, v) in raw) : Dict{String,Any}()
     legacy = isempty(p)
     vn = _rl_str(e, "valueName")
     isempty(vn) || (p["valueName"] = vn)
+    gk = _rl_get(e, "groupKeys", nothing)
+    group_keys = gk isa AbstractDict ?
+        Dict{String,Vector{String}}(string(k) => string.(collect(v)) for (k, v) in gk if v isa AbstractVector) :
+        Dict{String,Vector{String}}()
     (; fn = _rl_str(e, "fun"), params = p, at = _rl_str(e, "at"), status = run_entry_status(e), legacy,
-       taskId = _rl_str(e, "taskId"))
+       taskId = _rl_str(e, "taskId"), group_keys)
 end
 
 # Sanitise task params for the run-log trail: drop internal keys (any leading-underscore key, e.g. the
@@ -212,6 +225,16 @@ function _run_log_params(params)::Dict{String,Any}
         out[ks] = v
     end
     out
+end
+
+# The entry's `groupKeys`: the stored key of each entry of a repeatable group the run renumbered
+# (`_apply_group_order`'s `_groupKeys` note, which `_run_log_params` leaves out with every `_` key).
+# Absent when no group moved, so an entry is the same as before the note existed.
+function _run_log_group_keys!(e::AbstractDict, params)
+    gk = params isa AbstractDict ? get(params, GROUP_KEYS_PARAM, nothing) : nothing
+    gk isa AbstractDict && !isempty(gk) &&
+        (e["groupKeys"] = Dict{String,Any}(string(k) => collect(Any, v) for (k, v) in gk))
+    e
 end
 
 _run_log_now() = Dates.format(Dates.now(), "yyyy-mm-ddTHH:MM:SS")
@@ -364,6 +387,7 @@ function open_run_log!(img::CciaImage, fun_name::AbstractString, value_name::Abs
             "fun" => string(fun_name), "valueName" => string(value_name),
             "status" => RUN_LOG_RUNNING, "params" => _run_log_params(params),
             "at" => String(at), "taskId" => string(task_id), "pool" => String(pool))
+        _run_log_group_keys!(e, params)
         isempty(inputs) || (e["inputs"] = collect(Any, inputs))
         replaces isa AbstractDict && (e["replaces"] = replaces)
         isempty(gates) || (e["gates"] = collect(Any, gates))
@@ -402,6 +426,7 @@ function close_run_log!(img::CciaImage, task_id::AbstractString, status::Abstrac
                 "status" => string(status), "params" => _run_log_params(params),
                 "at" => String(at), "taskId" => string(task_id), "pool" => String(pool))
             _run_log_stamp!(e, by, caller; source)
+            _run_log_group_keys!(e, params)
             isempty(env) || (e["env"] = Dict{String,Any}(String(k) => v for (k, v) in env))
             isempty(usage) || (e["usage"] = Dict{String,Any}(String(k) => v for (k, v) in usage))
             unchanged && (e["unchanged"] = true)
@@ -437,10 +462,44 @@ function skip_run_log!(img::CciaImage, fun_name::AbstractString, reason::Abstrac
             "status" => RUN_LOG_SKIPPED, "reason" => string(reason),
             "params" => _run_log_params(params), "at" => String(at), "taskId" => string(task_id),
             "format" => RUN_LOG_FORMAT)
+        _run_log_group_keys!(e, params)
         isempty(by) || (e["by"] = String(by))
         push!(entries, e)
         entries
     end
+end
+
+"""
+    set_hand_check!(img, fun_name; by, checked = true, at, task_id = "", run_at = "") -> Bool
+
+Stamp a `done` run of `fun_name` on this image with `handChecked = {by, at}` (see *A hand check* in
+the header), or remove the stamp when `checked` is false: the run the user picked when the image
+holds several outputs of the function — by `task_id`, or by its start `run_at` for an entry logged
+before runs carried one (only such an entry: a start time, to the second, is not unique) — else the
+newest. `false` when there is
+no such `done` run, so there is nothing to check.
+"""
+function set_hand_check!(img::CciaImage, fun_name::AbstractString; by::AbstractString,
+                         checked::Bool = true, at::AbstractString = _run_log_now(),
+                         task_id::AbstractString = "", run_at::AbstractString = "")::Bool
+    hit = false
+    _update_run_log!(img) do entries
+        i = findlast(e -> _rl_str(e, "fun") == fun_name && run_entry_status(e) == "done" &&
+                          (isempty(task_id) || _rl_str(e, "taskId") == task_id) &&
+                          (isempty(run_at) || (_rl_str(e, "at") == run_at && isempty(_rl_str(e, "taskId")))),
+                 entries)
+        isnothing(i) && return entries
+        e = Dict{String,Any}(String(k) => v for (k, v) in pairs(entries[i]))
+        if checked
+            e["handChecked"] = Dict{String,Any}("by" => String(by), "at" => String(at))
+        else
+            delete!(e, "handChecked")
+        end
+        entries[i] = e
+        hit = true
+        entries
+    end
+    hit
 end
 
 """
@@ -478,10 +537,10 @@ function append_run_log!(img::CciaImage, fun_name::AbstractString, value_name::A
                          status::AbstractString = "done", params = nothing;
                          at::AbstractString = _run_log_now())
     _update_run_log!(img) do entries
-        push!(entries, Dict{String,Any}(
+        push!(entries, _run_log_group_keys!(Dict{String,Any}(
             "fun" => string(fun_name), "valueName" => string(value_name), "status" => string(status),
             "params" => _run_log_params(params),
-            "at" => String(at), "taskId" => "", "format" => RUN_LOG_FORMAT))
+            "at" => String(at), "taskId" => "", "format" => RUN_LOG_FORMAT), params))
         entries
     end
 end

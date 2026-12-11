@@ -24,7 +24,7 @@ import { hpcEligible, hpcDefaults, parseRunTargetChoice, hpcRunFields, runTarget
   hpcShownStatus, type RunTargetChoice, type HpcResourcesForm } from '../utils/hpcRun'
 import type { TaskDef, ParamValues } from './types'
 import { buildParamValues, flattenParams, resolveInitialParams, rescaleUmDefaults, draftValues, type UmDefaulted, missingRequired, findParamByKey,
-         pruneChannelSelections, sharedChannels } from './paramValues'
+         pruneChannelSelections, sharedChannels, trimmedChannelsNote } from './paramValues'
 import { cachedPyramidRecommendation } from './pyramidPeek'
 import { useSettingsStore } from '../stores/settings'
 import { vaultManifestParams } from '../utils/vaultManifest'
@@ -238,6 +238,8 @@ const runValues = computed(() => channelPrune.value.values)
 // A picker whose every channel is missing would be sent empty, which several tasks read as "all".
 const hiddenChannelsReason = computed(() => channelPrune.value.emptied.length
   ? `${channelPrune.value.emptied[0]}: none on these images` : '')
+// A picker cut in PART still runs, on fewer channels (with mixed panels possibly AF alone) — said beside Run.
+const trimmedChannels = computed(() => trimmedChannelsNote(channelPrune.value.trimmed))
 
 const sweepPlan = computed(() => (sweep.value.on && taskDef.value)
   ? expandSweep(taskDef.value, flattenParams(taskDef.value, runValues.value), sweep.value,
@@ -912,8 +914,9 @@ const runLabel = computed(() => {
   if (missingRequiredReason.value) return missingRequiredReason.value
   if (hiddenChannelsReason.value) return hiddenChannelsReason.value
   if (sweepPlan.value?.error) return sweepPlan.value.error
+  // ready: the play icon says "run", so the label is just the count (the tooltip spells it out)
   const k = sweepPlan.value?.runs.length
-  return `Run ${k ? `${k}× ` : ''}on ${n} image${n > 1 ? 's' : ''}`
+  return `${k ? `${k}× ` : ''}${n}`
 })
 
 // ── Queue after: run this once what is already going on the selection finishes (utils/queueAfter.ts) ──
@@ -1003,7 +1006,7 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
     </section>
 
     <!-- ── Function selector ── -->
-    <section v-if="defs.length" class="runner-section cc-panel-section">
+    <section v-if="defs.length" class="runner-section cc-panel-section fn-section">
       <!-- the heading row carries what the function IS (Kiwi ref, maturity, report); WHERE it runs
            is its own labelled row below, only when there is a choice — a fixed "local" says nothing. -->
       <div class="cc-panel-heading">
@@ -1102,6 +1105,8 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
                   :short="activeTaskGatingReason" detail="Selected images do not carry the axes this task needs" />
       <InlineNote v-if="staleNote" class="fn-gating cc-fs-xs" severity="warn"
                   :short="staleNote.short" :detail="staleNote.detail" />
+      <InlineNote v-if="trimmedChannels" class="fn-gating cc-fs-xs" severity="warn"
+                  :short="trimmedChannels.short" :detail="trimmedChannels.detail" />
       <div v-if="onHpc && hpcForm" class="hpc-res cc-fs-xs">
         <label v-for="f in hpcFields" :key="f.key" class="hpc-res-cell">
           <span class="hpc-res-head">
@@ -1242,7 +1247,7 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
           :disabled="!canRun"
           @click="run"
           v-tooltip.left="canRun
-            ? `Run '${taskDef?.label}' on ${selectedUids.length} selected image(s)`
+            ? `Run '${taskDef?.label}'${sweepPlan?.runs.length ? ` ${sweepPlan.runs.length}×` : ''} on ${selectedUids.length} selected image${selectedUids.length > 1 ? 's' : ''}`
             : (activeTaskGatingReason || 'Select at least one image from the list to enable run')"
         >
           <i class="pi pi-play" />
@@ -1258,6 +1263,24 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
           :params="previewParams"
           :previewable="canPreview"
         />
+
+        <!-- Pool: which queue this run joins, as a peer of Run (same height, end of the row), not a row
+             of its own. Changing it is rare, so the chips and the throttle sit in its popover. -->
+        <button v-if="pools.length > 0" ref="throttleBtn" class="pool-btn cc-btn cc-btn-ghost"
+          :class="{ 'cc-btn-on': throttleOpen }"
+          @click="throttleOpen = !throttleOpen"
+          v-tooltip.left="`Pool: ${selectedPool} — which queue this run joins, how many run at once`">
+          <span class="cc-pool-tag"><i class="pi pi-server" />{{ selectedPool }}</span>
+          <i :class="['pi', throttleOpen ? 'pi-chevron-up' : 'pi-chevron-down']" />
+        </button>
+        <TeleportPopover v-model="throttleOpen" :anchor="throttleBtn" placement="bottom-end">
+          <div class="pool-pop">
+            <span class="cc-eyebrow cc-fs-2xs">Pool for this run</span>
+            <ChipSelect class="pool-chips" v-model="selectedPool" :options="poolOptions" aria-label="Resource pool"
+              v-tooltip.bottom="'Which resource pool this run queues in; GPU tasks use the gpu pool'" />
+            <PoolThrottle />
+          </div>
+        </TeleportPopover>
       </div>
 
       <!-- Queue after: the same run, started when what is already going on these images finishes -->
@@ -1276,26 +1299,6 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
           <option value="" disabled>Wait for…</option>
           <option v-for="g in queueAfterGroups" :key="g.funName" :value="g.funName">{{ g.label }}</option>
         </select>
-      </div>
-
-      <!-- The pool is picked from the task; changing it is rare, so it sits behind one quiet button
-           together with the throttle (progressive disclosure), not as chips on every page. -->
-      <div class="pool-row" v-if="pools.length > 0">
-        <button ref="throttleBtn" class="pool-summary cc-btn cc-btn-bare cc-fs-2xs"
-          :class="{ 'cc-btn-on': throttleOpen }"
-          @click="throttleOpen = !throttleOpen"
-          v-tooltip.left="'Resource pool and throttle — which queue this run joins, how many run at once'">
-          <span class="cc-pool-tag"><i class="pi pi-server" />{{ selectedPool }}</span>
-          <i :class="['pi', throttleOpen ? 'pi-chevron-up' : 'pi-chevron-down']" />
-        </button>
-        <TeleportPopover v-model="throttleOpen" :anchor="throttleBtn" placement="bottom-end">
-          <div class="pool-pop">
-            <span class="cc-eyebrow cc-fs-2xs">Pool for this run</span>
-            <ChipSelect class="pool-chips" v-model="selectedPool" :options="poolOptions" aria-label="Resource pool"
-              v-tooltip.bottom="'Which resource pool this run queues in; GPU tasks use the gpu pool'" />
-            <PoolThrottle />
-          </div>
-        </TeleportPopover>
       </div>
 
       <!-- what the hidden task list would say; its "Tasks" link switches the panel to it -->
@@ -1361,13 +1364,16 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
   padding-bottom: 0.5rem;
 }
 
-/* pool row: one quiet button; the chips and the throttle open in its popover */
-.pool-row { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
-.pool-summary { gap: 0.25rem; color: var(--cc-text-dim); }   /* + .cc-pool-tag inside */
+/* pool: a ghost peer at the end of the Run row; `stretch` matches Run's height like the preview buttons */
+.pool-btn { flex: 0 0 auto; align-self: stretch; height: auto; gap: 0.3rem; padding-inline: 0.55rem; }   /* + .cc-pool-tag inside */
 .pool-pop { display: flex; flex-direction: column; gap: 0.5rem; }
 
 
 /* function selector */
+/* The other section that gives way on a short panel: once the params are down to nothing, a tall
+   Function section (the purpose, the When-to-use lists, the HPC rows) scrolls rather than pushing Run
+   past the panel's clipped bottom. The params still shrink first — they have no height of their own. */
+.fn-section { flex-shrink: 1; min-height: 0; overflow-y: auto; }
 .fn-select {
   width: 100%;
   border-radius: var(--cc-radius-sm);
@@ -1445,8 +1451,9 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
 
 /* params */
 /* The params have the runner's space to themselves (the task list is never beside them), so they grow
-   to fill it — and are also the one section that gives way when the panel is short (a small window, or
-   the Next footer under the runner): it already scrolls, so shrinking it keeps Run in view. */
+   to fill it — and are also the first section to give way when the panel is short (a small window, or
+   the Next footer under the runner): it already scrolls, so shrinking it keeps Run in view. The Function
+   section (`.fn-section`) gives way after it. */
 .params-section {
   overflow-y: auto;
   flex: 1;

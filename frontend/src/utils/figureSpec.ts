@@ -62,7 +62,7 @@ export function figureSpecFromView(vs: ViewerViewState | null | undefined, chann
     const l = vs.layers[name]
     if (!l || l.visible === false || typeof l.colormap !== 'string') continue
     channels.push({ c: name, colour: colourForRender(l.colormap) })
-    ranges[name] = [l.contrast_limits[0], l.contrast_limits[1]]
+    if (l.contrast_limits) ranges[name] = [l.contrast_limits[0], l.contrast_limits[1]]
   }
   if (!channels.length) return { error: 'No channel is visible' }
   const spec: FigureSpec = {
@@ -105,9 +105,9 @@ export function figureName(image: string, frames: number[], suffix = ''): string
 
 /** The Save-as-figure button's tooltip: which frames it will take, so "auto" says what it picked. */
 export function figureTipText(r: { frames: number[]; every: number; auto: boolean } | null): string {
-  if (!r || r.frames.length <= 1) return `Save this view as a figure${r ? ` (t${r.frames[0]})` : ''} → Movies`
+  if (!r || r.frames.length <= 1) return `Save this view as a figure${r ? ` (t${r.frames[0]})` : ''} → Movies & figures`
   const last = r.frames[r.frames.length - 1]
-  return `Save t${r.frames[0]}–${last}, every ${r.every}${r.auto ? ' (auto)' : ''}: ${r.frames.length} frames → Movies`
+  return `Save t${r.frames[0]}–${last}, every ${r.every}${r.auto ? ' (auto)' : ''}: ${r.frames.length} frames → Movies & figures`
 }
 
 /** A round scale bar about a fifth of the crop — the movies' `niceScaleBar` ladder. */
@@ -186,7 +186,8 @@ export function applyFigureEdits<T extends Record<string, unknown>>(spec: T, e: 
 
 /** The view a figure was made from, for "open in viewer": the viewer snapshot it was saved with
  *  (`spec.view`), else rebuilt from the spec — crop centre and size as the camera, its first frame and
- *  z window, its channels at its display ranges. A figure Claude made has no snapshot. */
+ *  z window, its channels at its display ranges (a channel without one keeps the viewer's). A figure
+ *  Claude made has no snapshot. */
 export function figureViewState(spec: Record<string, unknown> | null | undefined): ViewerViewState | null {
   if (!spec) return null
   const view = spec.view as ViewerViewState | undefined
@@ -204,8 +205,8 @@ export function figureViewState(spec: Record<string, unknown> | null | undefined
       const name = String(ch.c)
       if (layers[name]) continue
       const r = ranges[name]
-      layers[name] = { visible: true, colormap: ch.colour ?? null,
-                       contrast_limits: r ? [r[0], r[1]] : [0, 0] }
+      // no range of its own (measured per figure): the viewer keeps the contrast it has
+      layers[name] = { visible: true, colormap: ch.colour ?? null, ...(r ? { contrast_limits: [r[0], r[1]] as [number, number] } : {}) }
     }
   }
   return {

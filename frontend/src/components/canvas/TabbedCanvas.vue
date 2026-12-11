@@ -13,14 +13,14 @@ import { ref, computed, nextTick, useTemplateRef } from 'vue'
 import { useProjectMetaStore } from '../../stores/projectMeta'
 import { useAnalysisTabsStore } from '../../stores/analysisTabs'
 import { useAnalysisLayoutStore } from '../../stores/analysisLayout'
-import { exportTabsToPdf } from '../../plots/pdf'
-import { buildBoardSvgs } from '../../plots/boardSvg'
-import { downloadBlob, downloadText, svgSizeWarning } from '../../plots/export'
+import { writeFigure } from '../../plots/figureExport'
+import { safeNamePart as safe } from '../../utils/batchMovie'
+import { downloadBlob, downloadText } from '../../plots/export'
 import { zipTextFiles } from '../../utils/zip'
 import { historyParamsUrl, historyParamsCsv, type HistoryParamsRow, type BoardParamsScope } from '../../utils/chainFromHistory'
 import { boardProvenanceUrl, buildProvenanceRecord, recordForBoard, resolveParamsExport, snapshotScope,
          type BoardProvenanceResponse, type ParamsSnapshot, type ProvenanceBoardIn } from '../../utils/boardProvenance'
-import { waitForPlotsIdle } from '../../utils/plotReady'
+import { waitForPlotsIdle, FIGURE_EXPORT_TIMEOUT_MS } from '../../utils/plotReady'
 import { walkAssetRefs, collectAssetIds } from '../../utils/boardAssets'
 import { useLogStore } from '../../stores/log'
 import { getJson, postJson } from '../../utils/api'
@@ -115,7 +115,7 @@ function onDrop(targetId: number) {
 
 // ── Export every tab to a multipage PDF (one page per tab = its grid) ──────────────────────────────
 // Only the ACTIVE board is mounted, so we visit each tab in turn, let it render, capture its slots, then
-// restore the original tab. (Timing is a fixed settle delay — plots have no unified "loaded" signal.)
+// restore the original tab. Each board waits on the plot-load counter (utils/plotReady) before capture.
 type CapturedPage = { aspect: number; slots: { rect: { x: number; y: number; w: number; h: number }; png: string | null; svg?: string | null; name?: string; csv?: string | null }[] }
 const layoutRef = useTemplateRef<{ capturePage: (vector?: boolean) => Promise<CapturedPage>
   collectCsvs: () => Promise<{ name: string; csv: string | null }[]>
@@ -127,7 +127,6 @@ const layoutRef = useTemplateRef<{ capturePage: (vector?: boolean) => Promise<Ca
 // items (PDF + CSV, …) that do BOTH in one pass: no second click, no two spinners, and no chance of two
 // exports interleaving over the shared active-tab slot (only the active board is mounted at a time).
 const exporting = ref(false)
-const safe = (s: string) => s.replace(/[^\w.-]+/g, '_')
 async function runExport(figure: 'pdf' | 'svg' | null, csv: boolean) {
   if (exporting.value || !group.value || !tabs.value.length || (!figure && !csv)) return
   exporting.value = true
@@ -140,9 +139,9 @@ async function runExport(figure: 'pdf' | 'svg' | null, csv: boolean) {
     for (const t of tabs.value) {
       tabsStore.setActive(groupKey, t.id)
       await nextTick()
-      await waitForPlotsIdle()   // wait for THIS board's plots to finish fetching + rendering — a fixed
-                                 // sleep captured slow plots blank; idle-tracking waits exactly as long
-                                 // as needed (a mid-render frame exports sparse/blurry)
+      // wait for THIS board's plots to finish fetching + rendering; say so if the ceiling cut it short
+      if (!(await waitForPlotsIdle({ timeoutMs: FIGURE_EXPORT_TIMEOUT_MS })))
+        log.warn(`“${t.name}”: a plot was still loading — exported as it was.`, { source: 'analysis' })
       if (figure) {
         // raster page for PDF, vector page for SVG (same layout math, different slot content)
         const page = await layoutRef.value?.capturePage?.(figure === 'svg')
@@ -163,18 +162,14 @@ async function runExport(figure: 'pdf' | 'svg' | null, csv: boolean) {
     // one record across the boards, or none at all: a record missing a board would misdescribe the file
     const record = prov.every(Boolean) ? buildProvenanceRecord(prov as ProvenanceBoardIn[], new Date().toISOString()) : null
     if (figure && pages.length && !record) log.warn('Exported without provenance — could not read it.', { source: 'analysis' })
-    if (figure === 'pdf' && pages.length) {
-      await exportTabsToPdf(pages, 'analysis.pdf', record)
-      log.info('Exported analysis boards to PDF.', { source: 'analysis' })
-    } else if (figure === 'svg' && pages.length) {
-      // stitch one SVG per board (same A4 layout as the PDF); dots/gates/summary are editable vector,
-      // image + HMM slots embed as raster. One `.svg` for a single board; a `.zip` when several.
-      const boards = buildBoardSvgs(pages, i => (record ? JSON.stringify(recordForBoard(record, i)) : undefined))
-      // non-blocking heads-up if a board came out heavy (a big UMAP/point cloud kept as vector)
-      for (const b of boards) { const warn = svgSizeWarning(b.svg, `Board “${b.title}”`); if (warn) log.warn(warn, { source: 'analysis' }) }
-      if (boards.length === 1) downloadText(`${safe(boards[0].title) || 'analysis'}.svg`, boards[0].svg, 'image/svg+xml')
-      else if (boards.length > 1) downloadBlob('analysis_svgs.zip', zipTextFiles(boards.map((b, i) => ({ name: `${String(i + 1).padStart(2, '0')}_${safe(b.title)}.svg`, text: b.svg }))))
-      log.info(`Exported ${boards.length} analysis board${boards.length === 1 ? '' : 's'} to SVG.`, { source: 'analysis' })
+    if (figure && pages.length) {
+      // same writer as a floating canvas's export (plots/figureExport.ts); SVG: one `.svg` for a single
+      // board, a `.zip` when several — dots/gates/summary editable vector, image + HMM slots raster
+      const n = await writeFigure(figure, pages, 'analysis', { record,
+        svgMetadata: i => (record ? JSON.stringify(recordForBoard(record, i)) : undefined),
+        warn: m => log.warn(m, { source: 'analysis' }) })
+      log.info(figure === 'pdf' ? 'Exported analysis boards to PDF.'
+        : `Exported ${n} analysis board${n === 1 ? '' : 's'} to SVG.`, { source: 'analysis' })
     }
     if (csv) {
       if (csvFiles.length) {

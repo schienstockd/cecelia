@@ -151,6 +151,22 @@ describe('interactive view surface flags', () => {
         expect(popTypesFor(key).length, `view "${key}"`).toBeGreaterThan(0)
   })
 
+  // The Workbench is a summary canvas too (docs/todo/WORKBENCH_PLAN.md), so its flag carries the same
+  // limits as `pluginPage`: a rail the canvas renders, families on a pops-rail view, nothing that mutates
+  // — and nothing that creates a record only its panel would hold (`filmstrip` captures frames).
+  it('every Workbench view wants a rail the summary canvas renders, and declares its families', () => {
+    const flagged = pageViews('workbench').map(v => v.key)
+    expect(flagged.length).toBeGreaterThan(5)                  // anti-vacuity
+    for (const key of flagged) {
+      expect(SUMMARY_CANVAS_RAILS, `view "${key}"`).toContain(railFor(key))
+      if (railFor(key) === 'pops') expect(popTypesFor(key).length, `view "${key}"`).toBeGreaterThan(0)
+    }
+    expect(flagged).not.toContain('trackScheme')               // mutates
+    expect(flagged).not.toContain('filmstrip')                 // its frames would live only in the panel
+    expect(flagged).toEqual(expect.arrayContaining(['figure', 'runs']))
+    expect(flagged).not.toContain('images')                    // the page's own image table lists the set
+  })
+
   // The recurrence guard. `flowMetrics` shipped with `analysisBoard: true` and never showed up, because
   // LayoutCanvas filtered a HARDCODED key list (`ANALYSIS_VIEWS`/`IMAGE_VIEWS`) that the flag could not
   // reach — the flag was a checkbox wired to nothing, and nothing failed. A board host must therefore

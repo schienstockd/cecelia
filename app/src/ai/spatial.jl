@@ -159,12 +159,15 @@ end
 # the same segmentation) sit in each region — the counts behind the Region composition plot, read
 # through the SAME `plot_summary_data` composition matrix (one computation, two readers). Regions read
 # by their population names where the user named them. Compact grid: `pops` × `regions` → `counts`
-# (row = pop). `nothing` when the segmentation has no cluster populations. A failure on one image is
+# (row = pop). `stale` (parallel to `pops`) is each one's `cluster_pop_stale_in` reason — its cluster ids
+# picked before a re-run, so its counts are another cell set — as the measure and population summaries
+# give it. `nothing` when the segmentation has no cluster populations. A failure on one image is
 # logged and leaves that run without a composition, never the whole summary.
 function _region_composition(img::CciaImage, vn::AbstractString, suffix::AbstractString)
     pt = "clust"
-    isfile(gating_path(img._dir, vn; pop_type = pt)) || return nothing
-    pops = pop_paths(load_pop_tree(img; value_name = vn, pop_type = pt, backfill_save = false))
+    tree = stored_pop_tree(img, vn, pt; backfill_save = false)   # own sidecar, or borrowed from a sibling
+    tree === nothing && return nothing
+    pops = pop_paths(tree)
     isempty(pops) && return nothing
     m = try
         plot_summary_data(img, pt, [(String(vn), p) for p in pops], "matrix";
@@ -174,11 +177,18 @@ function _region_composition(img::CciaImage, vn::AbstractString, suffix::Abstrac
         @warn "spatial summary: region composition failed" uid = img.uid vn suffix exception = e
         return nothing
     end
+    _composition_grid(m, tree, img)
+end
+
+# The composition matrix (`plot_summary_data`, rows = pop paths) as the compact grid, each row with the
+# stale reason of the population it counts.
+function _composition_grid(m::AbstractDict, tree::PopulationTree, img::CciaImage)
     rows = String[string(x) for x in m["yLabels"]]; cols = String[string(x) for x in m["xLabels"]]
     isempty(rows) && return nothing
     at = Dict((string(c["y"]), string(c["x"])) => Int(c["count"]) for c in m["cells"])
-    (; popType = pt, pops = rows, regions = cols,
-       counts = [Int[get(at, (r, c), 0) for c in cols] for r in rows])
+    (; popType = "clust", pops = rows, regions = cols,
+       counts = [Int[get(at, (r, c), 0) for c in cols] for r in rows],
+       stale = Union{String,Nothing}[cluster_pop_stale_in(tree, r, img) for r in rows])
 end
 
 function _spatial_image(img::CciaImage)

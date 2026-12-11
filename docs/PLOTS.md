@@ -11,6 +11,11 @@ build a bespoke chart component or a bespoke `/api/plots/<thing>` route.
    answers, in the user's words — required (as on `INTERACTIVE_VIEWS` and `CLUSTER_PANELS` entries):
    it is what an agent matches "how do I plot X?" against in `get_guide("which-plot")`
    (`frontend/src/lib/guides/plotCatalogue.ts`, rendered into `mcp/cecelia_mcp/guides.json`).
+   Optional `keywords` (also on views and cluster panels) lists words users ask for this plot by
+   that the label and question don't contain (`["displacement", "duration"]`). The picker search
+   matches them and the which-plot guide prints them as *Also asked as*. Put a word here when only
+   one plot should match it, and in `SYNONYMS` (`plots/plotPicker.ts`) when it is general vocabulary.
+   It has the same name and meaning as a guide's `keywords` (`lib/guides/types.ts`, used by jump search).
    `category` files it in the `+ Plot…` picker — see *The `+ Plot…` picker* below. Required on a
    built-in spec (`plots/plotPicker.test.ts`).
 2. Rendered by `SummaryCanvas` → `SummaryPanel` → `PlotChart` (Observable Plot). Data comes from the
@@ -53,7 +58,7 @@ shape (`PlotKindSketch.vue`) — every Compare-groups plot opens as a box plot, 
 once, there, not on every card. Beside the column are the picked kind's plots (the first kind until one is hovered — after a short rest, so crossing the column doesn't flip
 it — or clicked), a card each with a sketch of what the plot is ABOUT (`PlotSketch.vue`: a cell, a track,
 two images, a track coloured by state) plus its `answers` line. The kind's blurb heads its cards, and
-neither a kind nor a card has a hover tip — a tip there covered the cards the pointer was heading for. Cards sit in one column and a question line fits two lines (≤ ~46 characters — `PlotPicker.browser.test.ts` checks every real plot at a wide and a narrow window); a word cut from a question to fit stays searchable through `SYNONYMS` in `plots/plotPicker.ts`. Typing in the search shows every match
+neither a kind nor a card has a hover tip — a tip there covered the cards the pointer was heading for. Cards sit in one column and a question line fits two lines (≤ ~46 characters — `PlotPicker.browser.test.ts` checks every real plot at a wide and a narrow window); a word cut from a question to fit stays searchable through the plot's `keywords` (see the registry entry above), which the which-plot guide also prints. Typing in the search shows every match
 beside the column, grouped by kind, and the hovered card's kind lights up in the column; a host offering one kind only has no column.
 
 The card sketches come from `plots/plotSketchArt.ts`: a few shared subjects (cell, track, population
@@ -733,6 +738,25 @@ proportions per image are a follow-up). Per-plot, persisted in the panel's `ui.s
 the raw CSV export honours it (rows become the per-image means/medians). Surfaced as the **Datapoint**
 control (+ a **Per image** mean/median select when set to image) in the plot options popover.
 
+**An image's total (`imageAgg:"sum"`) and a value per another population (`perPop`).** "How many specks
+touch a nucleus, per nucleus" and "their area per nucleus" divide one population by another population's
+count in the same image — often from another segmentation. The specks in contact are a filter population
+on the contact column (`flow.cell.contact#…` from *Cell contacts*), so the question lives in the population,
+not in a plot setting. Two additions to the per-image collapse answer it:
+- **Total** in the *Per image* select sums the measure over each image's cells (`_image_agg_frame`
+  `agg=:sum`) — the image's total speck area.
+- **Per** (plot options) picks ONE of the plot's picked populations as the denominator: it is not drawn,
+  and every image's value of the others is divided by its count there (`_per_population_frame`, the
+  request's `perPop`). It is offered only where each point adds up over the image — the population
+  summary's count, or a measure's total — never for a mean (`utils/perPopulation.ts`
+  `canDividePerPopulation`; the API refuses the rest). An image the denominator covers but where a
+  plotted population has no cells is a 0, not a missing dot; an image with none of the denominator has no
+  ratio and is dropped. With the replicate as the unit the replicate's total is divided by its summed
+  count (a ratio of sums, not a mean of ratios), and no cells are drawn beneath a total — they are on
+  another scale. The response names the denominator (`per`) and its `measure` reads "area per
+  nuclei/nuc", which is the axis title. Population summary: pick the specks and the nuclei, Per = the
+  nuclei. Cell properties: measure area, Datapoint image, Per image total, Per = the nuclei.
+
 **The replicate from the set's experiment design** (`statUnit:"replicate"` + `replicateAttrs`, the
 design's parents outermost first; `docs/todo/EXPERIMENT_DESIGN_PLAN.md` → T2). `design_replicates`
 names each image's replicate (every parent needed — Mouse 1 with no date is no replicate), and
@@ -745,6 +769,24 @@ each. An image with no replicate stays its own unit. The test and its findings t
 offers it by name ("mouse"), and a canvas still on the untouched compare default switches once to the
 design's group (`designCompareApply`, the `designApplied` view-state flag); a bullseye in the compare
 row says so. The footer states the n drawn when each point is an image or a replicate ("n = 5 vs 3 mice", worded as the design dialog's sketch; `unitCountLabel`, `utils/statUnitState.ts`), from each series' `n`. With the replicate as the unit, the box and strip charts are SuperPlots (Lord et al. 2020, doi:10.1083/jcb.202001064): each dot is a replicate's mean, larger, in the replicate's colour, and the cells it summarises sit beneath it, small and faint, in the same colour — one colour per replicate across groups (`plots/superplot.ts`; the server sends `pointUnits` / `cellPoints` / `cellUnits`, `_superplot!` in `plot_data.jl`). The cells are laid out as a sina cloud (`sinaOffsets`, *Point layout*) whatever the Offset is set to, and clipped to the frame. The measure axis's auto top covers the cells' 95th percentile (`superplotCellTop`), not just the boxes and means: fitted to the means it cut the cloud flat and hid most fast cells, while covering every cell squashes the boxes. The stats brackets sit above that top, not inside the cloud (`drawnExtent`). When cells still lie past the drawn top, the panel footer says so (`superplotCellsCut` → `superplotClipNote`, a PlotNotice); Y max overrides the top and silences it, and with the layer off the axis fits the means again. The means are drawn near-opaque over them. **SuperPlot** in the Points options switches the cell layer off (`VisProps.superplot`, absent = on); off, the means take the series colour again and Colour data returns. The row shows only when the response carries cells (`PlotKind.superplot` in `plots/plotControls.ts`). The export caption's "cells beneath" and the n tooltip follow what is drawn (`cellsBeneath`), not the unit alone. The test runs on the means. Every export of the plot (PDF, board SVG, a downloaded image, the MCP plot image) carries one line under the chart: the n, what a point is and what the test ran on — "n = 5 vs 3 mice · mouse means, cells beneath · Mann-Whitney U (two-sided) on the mouse means" (`plotCaption` → `PlotChart.toImageURL(type, caption)` → `svgWithCaption`). Nothing when each point is a cell or track.
+
+**The canvas's "dots" — what each point is, and what the test runs on.** One select in the compare row
+(`DotsSelect`, view state `dots` in `useSummaryData`) sets the level for every summary plot on the
+canvas: **cells/tracks**, **images**, and whatever the set's design names — its **unit** (e.g.
+locations; `designUnitAttrs` = the parents then the unit, so a unit key is its replicate's key with the
+unit's values after it and the server pools it exactly as a replicate: `statUnit:"replicate"` with those
+attributes on the wire) and its **replicate** (e.g. mice). The select names a design level by its attribute exactly as the user
+wrote it ("Mouse", "Position" — `DotLevel.label`); only prose (the footer line, the warn chip) uses the
+noun ("n = 5 mice"). The test always runs on the points drawn — there
+is no level where the dots show one thing and the test counts another. Untouched, the canvas follows the
+design's n (its replicate; each cell/track without a design). A plot can override it (Datapoint in its
+options; "canvas (…)" follows again); its footer line then ends "· this plot". The footer line is always on
+— the same text as the export caption: n, what a point is, what the test ran on. When the points sit below
+the design's replicate (each image or each location, several per mouse) and a test is on, the footer adds
+a warn chip "9 locations from 3 mice" whose tip says the test counts each as a replicate: the series carry
+`unitKeys` (`_unit_keys!` in `plot_data.jl`, every per-image/unit/replicate chart), mapped to their
+replicate by the design grid (`uidReplicates` / `unitsBelowReplicate`). A stored level the design no
+longer names reads as the nearest left (`resolveDots`: a dropped unit → its replicate → each image).
 
 **Grouped by image attribute, the test runs within each population.** With `attr_map` the boxes are
 population × attribute group (× `groupBy` level), so `_summary_agg` tests through `_stats_within_pops`:
@@ -772,6 +814,19 @@ t-test/ANOVA, and only once each value is an image (with pooled cells, the repli
 per group = distinct `uID`s in the series (1 for a single-image frame). Never a sidecar: stats are
 ephemeral and cross-series (`docs/todo/STATS_ANNOTATIONS_PLAN.md` D10), so the QC travels with the
 result, and `plotSummaryText` carries it to Claude.
+
+**Paired — the populations of one image compared within it (`stats.paired`, `vis.statsPaired`).** With the
+image (or the design's replicate) as the unit, every dot carries its unit (`pointUnits`, `_superplot!`),
+and the response says how the units sit across the compared series (`comparisons.pairing`, the design
+grid's `replicate_pairing`). The Stats section offers **Paired** only for `paired` / `partial`. On, the
+test runs within units (`stats.jl` `run_stats_paired`) and the Test menu names its paired forms: Wilcoxon
+signed-rank (2) / Friedman (>2) by default, paired t / repeated-measures ANOVA for the parametric entries;
+brackets are pairwise signed-rank or paired t, Bonferroni. A partial overlap is tested on the units that
+hold every group (`stats.partly_paired`, info); the exact signed-rank floor is 2/2ⁿ (`claim_min_p_paired`),
+so `stats.few_replicates*` fires as for the unpaired test — with 3 images no signed-rank bracket can reach
+p < 0.05. Dots that don't pair (cells as the unit, attribute groups) run unpaired with `stats.not_paired`
+(info). Box and strip draw a line through each unit's dots (`plots/pairedLinks.ts`), in its SuperPlot
+colour when the cells are drawn; not across facets.
 
 ### Segmentation QC plot
 
@@ -864,6 +919,8 @@ waiting:
   serves both modes.
 - **Facet headers are fitted like tick labels** (#1770): each is capped at one facet band and
   middle-shortened past it, full name on hover (`fitFacetHeaders` → `plots/axisLabelFit.ts`).
+  `fitFacetHeaders` also adds the header row (one text line, `yTitleRoomPx`) to `marginTop`, below the
+  legend/title room — Plot draws the headers inside that margin, so without it they clip at the top.
 - The `facetBy` field replaced a boolean `facet`; read it through **`facetMode`**, which migrates
   saved canvases (`facet: true` → `'series'`). A plot that silently un-facets on upgrade is a
   regression nobody reports — pinned in `plots/facetMode.test.ts`.
@@ -906,14 +963,21 @@ docs/TODO.md.)
   `/api/labels/by_category` as `categories`). A category keeps its own palette slot — the population
   lends its name, never its colour. Only an `in`/`eq` cluster population claims its values (a `neq 3`
   pop holds everything but 3). Each row is named by its own image's and segmentation's populations,
-  falling back per ID to its clustering run's (`partOf`) — two runs' ID 3 are not the same cluster.
-  `_named_cluster_frame` in `plot_data.jl` rewrites the frame before aggregation, using the same claims as the viewer's colour-by legend
-  (`pop_label_overrides`).
+  falling back per ID to its clustering run's (`partOf`, the other members loaded from the project) —
+  two runs' ID 3 are not the same cluster. An image's own copy that is a SUBSET of the run's (an older
+  mirror: Directed = 3 where the run has 3, 4) is extended; one naming the population with IDs the run's
+  copy doesn't (Directed = 1) is a redefinition and is not; copies that disagree are logged.
+  `_named_cluster_frame` in `plot_data.jl` rewrites the frame before aggregation. The names come from
+  `cluster_run_names` (`gating/popmanager/cluster_names.jl`) — the SAME resolver the viewer colour-by
+  legend and the movie title card read (`_pop_labels_for`), so the two surfaces can't disagree.
 - **Composition per image** — OPT-IN per spec (`dataSource.composition: true` → request field
   `composition`; never inferred, since the integer-level sniff calls real measures categorical): a
   categorical measure on **box / beeswarm / violin / bar** (`COMPOSITION_CHARTS`): one series per (population, category), each point ONE IMAGE's fraction of
   that population in that category (`_composition_frame`). Complete cases as in the population summary:
-  an image with none of a category is a 0, not a missing point. Compare-by-attribute and the group tests
+  an image with none of a category is a 0, not a missing point — within its clustering RUN for a cluster
+  column: images of different runs don't share a category set, so an image whose run has no "Directed"
+  gives no Directed point (not a false 0), and an unnamed ID there is qualified by its run
+  (`1 (run KDIeEm)`) rather than pooled with another run's ID 1. Compare-by-attribute and the group tests
   apply as for any distribution chart; the Split-by and summary-level controls are hidden (the category
   IS the split, the image IS the unit). Boxes split by a category keep one colour per level across
   populations (its palette slot), not a hue per box.
@@ -1096,7 +1160,10 @@ extras, and the response carries `fit` (`modelMeasurements, numStates, logLik, b
 `SummaryPanel` shows it as a footer `PlotNotice` ("Fitted on speed, angle · 3 states"; amber when the
 fit did not converge), via `utils/hmmFitNote.ts`. Without it a run fitted on shape descriptors drew the
 spec's speed/angle rows, and a plotted correlate read like a modelled measure. Resolved in
-`_hmm_profile_fit` before the frame is read, in all four `plot_summary_data` methods.
+`_hmm_profile_fit` before the frame is read, in all four `plot_summary_data` methods. Across images the
+records must agree (all fields but the per-image `at`): a column re-run on a subset leaves the others
+holding the earlier run's record, so the response then carries `fitMixed: true` instead of `fit`, the
+rows are the requested ones, and the footer warns "Mixed HMM runs".
 
 **HMM state count (`elbow` chart, `hmm_state_count.json`) — a second precomputed readout.** Every
 HMM run recorded on the selected images (`{props}.hmmfit.json`), grouped into FAMILIES of runs that

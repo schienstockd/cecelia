@@ -178,6 +178,24 @@ end
     @test occursin("series required", String(empty_series[2]))
 end
 
+@testset "API: perPop — only an image's count or total, refused before any IO" begin
+    # "per nucleus" divides values that ADD UP over an image; a mean per nucleus means nothing
+    refused(r) = r[1] == 400 && occursin("perPop needs", String(r[2]))
+    base = Dict("projectUid" => "nope-not-a-project", "popType" => "flow", "granularity" => "cell",
+                "series" => [Dict("valueName" => "specs", "pop" => "/c")],
+                "perPop" => Dict("valueName" => "nuclei", "pop" => "/nuc"))
+    @test !refused(_post(api_plot_data, merge(base, Dict("chartType" => "boxplot"))))   # a count: past the guard
+    @test !refused(_post(api_plot_data, merge(base, Dict("chartType" => "boxplot", "measure" => "area",
+                                                         "statUnit" => "image", "imageAgg" => "sum"))))
+    @test refused(_post(api_plot_data, merge(base, Dict("chartType" => "boxplot", "measure" => "area",
+                                                        "statUnit" => "image", "imageAgg" => "mean"))))
+    @test refused(_post(api_plot_data, merge(base, Dict("chartType" => "boxplot", "measure" => "area"))))
+    @test refused(_post(api_plot_data, merge(base, Dict("chartType" => "boxplot", "normalize" => true))))
+    @test refused(_post(api_plot_data, merge(base, Dict("chartType" => "count"))))
+    @test occursin("mean, median or sum", String(_post(api_plot_data, merge(base, Dict("chartType" => "boxplot",
+        "measure" => "area", "statUnit" => "image", "imageAgg" => "mode")))[2]))
+end
+
 @testset "API: per-image metric (imageMetric) — validated, no population selection" begin
     # SPATIAL_PATTERN_PLAN Decision 8: a run's per-image number, populations fixed by the run, so the
     # body carries no series/pops. Bad source / measure / chart are rejected by name before any IO.
@@ -231,6 +249,11 @@ end
     @test _cluster_map_key("umap", "mv") == "X_umap.mv"
     @test _cluster_map_key("diffmap", "mv") == "X_diffmap.mv"
     @test _cluster_map_key("pca", "mv") === nothing
+    # a set map anchors its run on the SET-ORDER first of the picked images (the heatmap's first(imgs)),
+    # not on the order the view listed them in — a u2-first click order still anchors on u1
+    @test _set_anchor_index(["u1", "u2", "u3"], ["u2", "u1"]) == 1
+    @test _set_anchor_index(["u1", "u2", "u3"], ["u3", "u2"]) == 2
+    @test _set_anchor_index(["u1", "u2"], ["x"]) === nothing
     # the cluster map reads `_latest` throughout (embedding, codes, pop membership): a labels pin is
     # refused up front, not silently ignored. Without one the request reaches the image lookup (404).
     cm(qs) = api_plots_cluster_map(HTTP.Request("GET", "/api/plots/cluster-map?projectUid=NOPE&imageUid=x&pop=/gated$qs"))[1]

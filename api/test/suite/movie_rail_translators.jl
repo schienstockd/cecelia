@@ -312,6 +312,22 @@ end
     @test collect(args_fb.crop.x) == collect(40:60)
 end
 
+@testset "API: crop_from_view_state — a view turned on its side swaps the crop's sides" begin
+    # `camera.angles[3]` = the viewer's clockwise quarter turn. Turned 90°, the 60 px canvas HEIGHT
+    # runs along the image's x: half-widths 15 in x and 10 in y (zoom 2), the unturned crop's swapped.
+    cam(a) = Dict("center" => [0.0, 50.0, 50.0], "zoom" => 2.0, "angles" => [0.0, 0.0, a])
+    vs(a) = Dict{String,Any}("dims" => Dict("ndisplay" => 2), "camera" => cam(a),
+                             "canvas" => Dict("width" => 40, "height" => 60))
+    flat = crop_from_view_state(vs(0.0), 100, 100)
+    side = crop_from_view_state(vs(90.0), 100, 100)
+    @test collect(flat.x) == collect(40:60) && collect(flat.y) == collect(35:65)
+    @test collect(side.x) == collect(35:65) && collect(side.y) == collect(40:60)
+    @test collect(crop_from_view_state(vs(180.0), 100, 100).x) == collect(flat.x)
+    @test view_quarters(vs(270.0)) == 3 && view_quarters(vs(-90.0)) == 3
+    @test view_quarters(Dict{String,Any}()) == 0
+    @test view_quarters(450.0) == 1 && view_quarters(-180) == 2   # a bare roll in degrees (the 3D fit)
+end
+
 @testset "API: crop_from_view_state — one-shot record uses the viewer's rectangle" begin
     # The one-shot record needs the SAME visible rectangle the viewer is looking at, or it renders
     # a full-image movie at native aspect regardless of the user's zoom + pan (bug 2026-08-29). Pin
@@ -717,10 +733,94 @@ end
         rec = overlay_legend_content(img, "regions.r1", nothing, Dict("1" => "#abcdef")).colourBy["items"]
         one = only(filter(it -> it["value"] == "1", rec))
         @test one["colour"] == "#abcdef" && one["label"] == "niche"
+        # a second segmentation the capture did NOT draw, holding a level below them all (-1): the
+        # viewer's scale pools over its drawn pop layers only (`pooledColourScale`), so the route's
+        # swatch for "1" stays the second slot of 0, 1, 2 — not the third of -1, 0, 1, 2
+        h5c = joinpath(dirname(h5), "C.h5ad")
+        cp(h5, h5c)
+        label_props(h5c) |> add_obs(Cecelia.DataFrames.DataFrame("label" => labs,
+            "regions.r1" => fill(-1.0, length(labs)))) |> save!
+        img.label_props["C"] = "C.h5ad"; save!(img)
+        img, _ = _gating_image("testpr", "KDIeEm")   # MAINT-EXEMPT: re-loads the copied project the testset already uses; no data property read
+        @test "C" in _overlay_segmentations(img)
+        body = JSON3.write(Dict("projectUid" => "testpr", "imageUid" => "KDIeEm", "colourBy" => "regions.r1",   # MAINT-EXEMPT: the copied project above, by uid; no data property read
+            "overlayPops" => [Dict("valueName" => "B", "popType" => "region", "path" => "/niche")]))
+        st, out = api_viewer_overlay_legend(Vector{UInt8}(body))
+        @test st == 200
+        one = only(filter(it -> it["value"] == "1", JSON3.read(out).colourBy.items))
+        @test one.colour == POPULATION_PALETTE[2]
+        @test legend_drawn_segmentations(nothing) === nothing
+        # C's whole tracks / trackclust ribbons drawn beside B's points, in the body `captureViewLegend`
+        # sends ({valueName, popType, path, colour?}): a ribbon adds no levels to the viewer's scale either
+        body = JSON3.write(Dict("projectUid" => "testpr", "imageUid" => "KDIeEm", "colourBy" => "regions.r1",   # MAINT-EXEMPT: the copied project above, by uid; no data property read
+            "overlayPops" => [Dict("valueName" => "B", "popType" => "region", "path" => "/niche"),
+                              Dict("valueName" => "C", "popType" => "track", "path" => "/_tracked", "colour" => nothing),
+                              Dict("valueName" => "C", "popType" => "trackclust", "path" => "/tc1")]))
+        one = only(filter(it -> it["value"] == "1", JSON3.read(api_viewer_overlay_legend(Vector{UInt8}(body))[2]).colourBy.items))
+        @test one.colour == POPULATION_PALETTE[2]
+        @test legend_drawn_segmentations([Dict("valueName" => "C", "popType" => "trackclust", "path" => "/tc1")]) === nothing
+        @test legend_drawn_segmentations([Dict("valueName" => "")]) === nothing
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
     end
   end
+end
+
+@testset "API: overlay legend — a clustering run's member reads the run's cluster names, as the plot does" begin
+    # Cluster populations are run-global but sit only in the sidecars the user mirrored them to. The plot
+    # names a member image's IDs from its run (`cluster_run_names`), and the legend reads the same names.
+    fx = fixture_for(:cells, :movie, Symbol("track-table"), Symbol("multi-image"))
+    if fx === nothing
+        @test_skip "multi-image tracked fixture (missing)"
+    else
+        dir = mktempdir()
+        cp(fx.project, joinpath(dir, basename(fx.project)))
+        old = Cecelia.cecelia_conf()["dirs"]["projects"]
+        try
+            Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+            puid, vn = basename(fx.project), fx.value_name
+            a = _gating_image(puid, fx.uid)[1]
+            uids = [basename(r) for (r, _, fs) in walkdir(joinpath(dir, puid)) if "ccid.json" in fs]
+            b = _gating_image(puid, only(u for u in uids if u != a.uid))[1]
+            run(part) = for im in (a, b)
+                write(Cecelia.props_sidecar_path(Cecelia.img_track_props_path(im, vn), "clustfeatures"),
+                      JSON3.write(Dict("clusters.mv" => Dict("features" => String[], "partOf" => part(im)))))
+            end
+            # the run's column on each track table (ids 0, 1, 2 by track), so it reads as a track column
+            for im in (a, b)
+                tp = Cecelia.img_track_props_path(im, vn)
+                tl = Int.((label_props(tp) |> v -> select_cols(v, String[]) |> as_df).label)
+                label_props(tp) |> add_obs(Cecelia.DataFrames.DataFrame("label" => tl,
+                    "clusters.mv" => [Float64(l % 3) for l in tl])) |> save!
+            end
+            run(_ -> [a.uid, b.uid])                     # one run over both images …
+            m = PopulationTree(pop_type = "trackclust", value_name = vn)
+            add_pop!(m, "Directed"; filter_measure = "clusters.mv", filter_fun = "in", filter_values = [0, 2],
+                     colour = "#c061cb")
+            save_pop_tree!(m, a)                          # … its names mirrored to `a` only
+            want = Dict("0" => "Directed", "2" => "Directed")
+            @test _pop_labels_for(a, "clusters.mv", COLOUR_BY_POP_TYPES) == want
+            @test _pop_labels_for(b, "clusters.mv", COLOUR_BY_POP_TYPES) == want
+            # the plot's names for `b`, alone on its plot, are the legend's
+            @test Cecelia._cluster_category_names([b], [""], [vn], "clusters.mv", :track).names[("", vn)] == want
+            # … and its colours are the run's too, where the dots, ribbons and mask take them; the same
+            # column read as a CELL column is a cell clustering's, which no population here claims
+            hues = Dict("0" => "#c061cb", "2" => "#c061cb")
+            @test cluster_pop_colours(a, "clusters.mv", vn; track = true) == hues
+            @test cluster_pop_colours(b, "clusters.mv", vn; track = true) == hues
+            @test isempty(cluster_pop_colours(b, "clusters.mv", vn; track = false))
+            # the movie legend's rows: the run's name beside the run's colour, on the member too
+            rows = overlay_legend_content(b, "clusters.mv", nothing, nothing; value_names = [vn]).colourBy["items"]
+            @test Set((r["value"], r["label"], r["colour"]) for r in rows) ==
+                  Set([("0", "Directed", "#c061cb"), ("2", "Directed", "#c061cb")])
+            # `b` re-clustered on its own: another run's names say nothing about its IDs
+            run(im -> [im.uid])
+            @test isempty(_pop_labels_for(b, "clusters.mv", COLOUR_BY_POP_TYPES))
+            @test isempty(cluster_pop_colours(b, "clusters.mv", vn; track = true))
+        finally
+            Cecelia.cecelia_conf()["dirs"]["projects"] = old
+        end
+    end
 end
 
 @testset "API: movie rail — the server reads every key the viewer's look sends (DRAW_SPEC_PLAN D4)" begin

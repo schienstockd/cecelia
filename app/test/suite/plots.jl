@@ -47,6 +47,31 @@ end
     @test isempty(read_run_log(img))
 end
 
+# "Is this image gated" for the sidebar's flow rail (FLOW_RAIL_PLAN decision G): gating is not a task,
+# so the run log can't say. The state is a cell-gate map with a population below the root.
+@testset "gated value_names come from the cell-gate maps" begin
+    proj = create_project!(name="gvn-$(rand(1000:9999))")
+    s = add_set!(proj; name="set-A")
+    img = add_image!(s; name="img-a", uid="gvnImgA")   # explicit uid: `@testset` reseeds the RNG
+    @test img_gated_value_names(img) == String[]           # no gating dir yet
+    img.label_props = Dict("T" => "T.h5ad", "B" => "B.h5ad", "A" => "A.h5ad", "S" => "S.h5ad")
+    t = PopulationTree(pop_type = "flow", value_name = "T")
+    add_pop!(t, "live"; gate = RectangleGate("x", "y", 0.0, 1.0, 0.0, 1.0))
+    save_pop_tree!(t, img._dir)
+    save_pop_tree!(PopulationTree(pop_type = "flow", value_name = "B"), img._dir)    # root only
+    tr = PopulationTree(pop_type = "track", value_name = "S")                        # a track gate
+    add_pop!(tr, "fast"; gate = RectangleGate("x", "y", 0.0, 1.0, 0.0, 1.0))
+    save_pop_tree!(tr, img._dir)
+    write(joinpath(gating_dir(img._dir), "bad.json"), "{ not json")                  # half-written
+    # an aggregate run on the all-cells root writes its reserved `_` pops with no gate drawn
+    a = PopulationTree(pop_type = "flow", value_name = "A")
+    add_pop!(a, "_aggregated"; filter_measure = "is.aggregate", filter_fun = "gt", filter_values = [0], reserved_ok = true)
+    save_pop_tree!(a, img._dir)
+    # only T: B holds just the root, A only a task's pop, S is not a cell gate, a corrupt map never
+    # fails the listing
+    @test img_gated_value_names(img) == ["T"]
+end
+
 @testset "plot groupBy (generic categorical sub-axis)" begin
     # split a numeric measure by a categorical column (the hmmPlotParams port): each (pop × level)
     # becomes its own series tagged with `group`. Deterministic synthetic frame — no fixture.
@@ -773,6 +798,29 @@ end
         @test s2["counts"][findfirst(==("Directed"), cats)] == 0
         @test s2["counts"][findfirst(==("0"), cats)] == n(0)
         @test !haskey(m["categoryMembers"], "KDIeE2|B")
+        # a legacy joint run (no recorded members) is ONE scope: complete cases across both images, no
+        # per-image run labels
+        cl = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "boxplot";
+                               scope=:per_image, granularity=:track, measure="clusters.movement",
+                               raw_points=true, composition=true)
+        @test Set(s["group"] for s in cl["series"]) == Set(["0", "1", "2", "Directed"])
+        # two RECORDED runs, one per image
+        for (d, u) in ((td, "KDIeEm"), (td2, "KDIeE2"))
+            write(joinpath(d, "labelProps", "B__tracks.clustfeatures.json"),
+                  JSON3.write(Dict("clusters.movement" => Dict("features" => String[], "partOf" => [u]))))
+        end
+        # …and on the per-image COMPOSITION two runs' categories are not one set: image 2 (whose run named
+        # nothing) gives no Directed point rather than a false 0, image 1 no false 0 for the IDs it pooled,
+        # and an unnamed ID is its own run's cluster, not the other run's ID of that number
+        cb = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "boxplot";
+                               scope=:per_image, granularity=:track, measure="clusters.movement",
+                               raw_points=true, composition=true)
+        grp(g) = only(s for s in cb["series"] if s["group"] == g)
+        @test Set(s["group"] for s in cb["series"]) ==
+              Set(["Directed", "1 (run KDIeEm)", "0 (run KDIeE2)", "1 (run KDIeE2)", "2 (run KDIeE2)"])
+        @test grp("Directed")["n"] == 1 && grp("Directed")["median"] ≈ (n(0) + n(2)) / (n(0) + n(1) + n(2))
+        @test all(s -> s["n"] == 1, cb["series"])
+        @test cb["categoryMembers"]["KDIeE2|B"]["0 (run KDIeE2)"] == ["0"]   # a brush chip still finds ID 0
 
         # …but an image of the SAME run (clustfeatures `partOf`) without its own copy of the names
         # reads the run's — else its Directed tracks would count as a false 0
@@ -800,6 +848,18 @@ end
         m4 = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "frequency";
                                scope=:per_image, granularity=:track, measure="clusters.movement")
         @test m4["categoryMembers"]["KDIeE2|B"] == Dict("Directed" => ["1"])
+        # …but a STALE copy is extended, not read as a redefinition: image 2 still holds "Directed = 0"
+        # from before ID 2 joined it on image 1, so its ID 2 is Directed too — and the drift is logged
+        t4 = PopulationTree(pop_type="trackclust", value_name="B")
+        add_pop!(t4, "Directed"; filter_measure="clusters.movement", filter_fun="in", filter_values=[0], colour="#333333")
+        save_pop_tree!(t4, img2)
+        m5 = @test_logs (:warn, r"name clusters.movement differently") match_mode=:any plot_summary_data(
+            [img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "frequency";
+            scope=:per_image, granularity=:track, measure="clusters.movement")
+        @test m5["categoryMembers"]["KDIeE2|B"] == Dict("Directed" => ["0", "2"])
+        s5 = only(s for s in m5["series"] if s["uID"] == "KDIeE2")
+        @test s5["counts"][findfirst(==("Directed"), m5["categories"])] == n(0) + n(2)
+        @test !("2" in m5["categories"])
     end
 end
 
@@ -827,6 +887,13 @@ end
                              nbins=30, normalize=:none, by_image=false, composition=true, collapse_series=true)
     dir = only(s for s in c["series"] if s["group"] == "Directed")
     @test sort(dir["points"]) ≈ [0.0, 2 / 5]            # m1: 2 of 5 pooled tracks; m2: 0 of 1
+    # SCOPED (two clustering runs of one segmentation): complete cases within a run only — m2's run has
+    # no "Directed", so no 0 for it; m1 pooled its IDs, so no 0 for "0"
+    ds = DataFrame("value_name" => fill("T", 4), "pop" => fill("OTI", 4), "uID" => ["m1", "m1", "m2", "m2"],
+                   "clusters.movement" => ["Directed", "1", "0", "1"])
+    fs = Cecelia._composition_frame(ds, "clusters.movement"; scope = ["r1", "r1", "r2", "r2"])
+    @test nrow(fs) == 4
+    @test Set(zip(fs.uID, fs[!, "clusters.movement"])) == Set([("m1", "Directed"), ("m1", "1"), ("m2", "0"), ("m2", "1")])
 end
 
 # ── the state-signature heatmap follows its HMM run (docs/todo/HMM_FIT_QUALITY_PLAN.md) ─────────
@@ -860,6 +927,23 @@ end
         # the (value_name, pop) target form and the multi-image form resolve the same record
         rt = plot_summary_data([img], ["KDIeEm"], "live", [("B", "_tracked")], "matrix"; req..., measures=extra)
         @test rt["yLabels"] == r["yLabels"] && rt["fit"]["numStates"] == 2
+        # images holding DIFFERENT runs under the column (re-run on a subset): no record speaks for the
+        # pooled rows — no caption, the requested rows, and the response says the column mixes runs
+        td2 = mktempdir(); mkpath(joinpath(td2, "labelProps"))
+        cp(props, joinpath(td2, "labelProps", "B.h5ad"))
+        img2 = CciaImage(uid="KDIeE2", dir=td2)
+        img2.label_props["B"] = "B.h5ad"; img2.label_props["_active"] = "B"
+        props2 = img_label_props_path(img2, "B")
+        rec(ll; at = "2026-11-01T10:00:00") = Dict("modelMeasurements" => ["live.cell.speed", "live.cell.angle"],
+            "numStates" => 2, "logLik" => ll, "bic" => 40.0, "converged" => true, "nObs" => 99, "at" => at)
+        Cecelia.put_props_sidecar_entry!(Cecelia.hmm_fit_path(props), "mv", rec(-12.5))
+        Cecelia.put_props_sidecar_entry!(Cecelia.hmm_fit_path(props2), "mv", rec(-7.0))
+        rm2 = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "matrix"; req..., measures=extra)
+        @test !haskey(rm2, "fit") && rm2["fitMixed"] == true && rm2["yLabels"] == extra
+        # …the same joint run, stamped at another moment on each image, is still one record
+        Cecelia.put_props_sidecar_entry!(Cecelia.hmm_fit_path(props2), "mv", rec(-12.5; at = "2026-11-01T10:00:09"))
+        rs2 = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "matrix"; req..., measures=extra)
+        @test rs2["fit"]["logLik"] == -12.5 && !haskey(rs2, "fitMixed")
         # not an HMM column → untouched
         rc = plot_summary_data(img, "live", ["B/_tracked"], "matrix"; granularity=:cell,
                                matrix_mode="crosstab", category="live.cell.hmm.state.mv")

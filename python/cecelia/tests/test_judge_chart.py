@@ -138,6 +138,20 @@ class AggregateTest(_Fixture):
         self.assertEqual(sum(w["findings"].values()), 4)
         self.assertEqual(sum(w["by_reviewer"]["result"].values()), 1)
 
+    def test_a_fix_on_one_branch_does_not_catch_what_another_shipped(self):
+        # slugs carry no branch: feat/x shipped the line, feat/y flagged the same line and fixed it.
+        # `rules.tally` counts it shipped (`rules.resolutions`); the chart must agree.
+        rows = [_ev("fanout_audit_finding", "2026-10-06T01:00:00Z", {"slug": "fanout-9", "marker": "confirmed"},
+                    branch="feat/x"),
+                _ev("fanout_audit_finding_resolved", "2026-10-06T01:10:00Z",
+                    {"slug": "fanout-9", "outcome": "shipped_with_finding"}, branch="feat/x"),
+                _ev("fanout_audit_finding", "2026-10-06T02:00:00Z", {"slug": "fanout-9", "marker": "confirmed"},
+                    branch="feat/y"),
+                _ev("fanout_audit_finding_resolved", "2026-10-06T02:10:00Z",
+                    {"slug": "fanout-9", "outcome": "fixed_pre_commit"}, branch="feat/y")]
+        [w] = self.c.aggregate(rows, [])["weeks"]
+        self.assertEqual((w["findings"]["shipped_with_finding"], w["findings"]["fixed_pre_commit"]), (1, 0))
+
     def test_an_unknown_outcome_is_bucketed_not_echoed(self):
         rows = _week() + [_ev("fanout_audit_finding_resolved", "2026-10-06T05:00:00Z",
                               {"slug": "fanout-3", "outcome": "<script>evil</script>"})]
@@ -451,16 +465,20 @@ class PublishTest(_Fixture):
         self.assertEqual([line.split("\t")[1] for line in tree.splitlines()[1:]],
                          ["README.md", "effectiveness.json", "effectiveness.svg"])
 
-    def test_the_flow_chart_is_published_beside_the_weekly_one_and_a_flow_change_pushes(self):
+    def test_the_flow_and_week_charts_are_published_beside_the_weekly_one_and_a_change_pushes(self):
         flow = self.c._flow.render_svg(self.c._flow.aggregate([], []))
-        result = self.c.publish(self.svg, self.data, git=self.git(), state_path=self.state, flow_svg=flow)
+        week = self.c._week.render_svg(self.c._week.aggregate([], [], [], end="2026-12-08T13:00:00Z"))
+        others = {"findings-flow.svg": flow, "week-by-area.svg": week}
+        result = self.c.publish(self.svg, self.data, git=self.git(), state_path=self.state, others=others)
         [commit] = [c for c in self.remote.calls if c[0] == "commit-tree"]
         tree = self.remote.objects[commit[1]]
-        self.assertIn("findings-flow.svg", [line.split("\t")[1] for line in tree.splitlines()[1:]])
+        names = [line.split("\t")[1] for line in tree.splitlines()[1:]]
+        self.assertIn("findings-flow.svg", names)
+        self.assertIn("week-by-area.svg", names)
         self.assertIn("pushed", result)
-        changed = flow.replace("Recital", "Recital ")
+        changed = {**others, "week-by-area.svg": week.replace("Week to", "Week to ")}
         self.assertIn("pushed", self.c.publish(self.svg, self.data, git=self.git(), state_path=self.state,
-                                               flow_svg=changed))
+                                               others=changed))
 
     def test_an_empty_history_is_published_too(self):
         empty = self.c.aggregate([], [])

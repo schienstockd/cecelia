@@ -33,6 +33,7 @@ import { ref, computed, watch, useTemplateRef } from 'vue'
 import { useGatingStore, type GateSpec, type TransformSpec } from '../../stores/gating'
 import { popNameError, popDisplayLabels } from '../../utils/popName'
 import { useLogStore } from '../../stores/log'
+import { usePanelExport } from '../../stores/canvasPanelExports'
 import CanvasPanel from '../../components/canvas/CanvasPanel.vue'
 import type { ArrangeCmd } from '../../composables/useFloatingPanel'
 import GateScatterCell from '../../components/plots/GateScatterCell.vue'
@@ -40,7 +41,7 @@ import RenderModeToggle, { type RenderMode } from '../../components/plots/Render
 import ChipSelect, { type ChipOption } from '../../components/ChipSelect.vue'
 import type { PopLayer } from '../../components/plots/PlotLayers.vue'
 import { downloadDataUrl, downloadText, rowsToCsv, svgSizeWarning } from '../../plots/export'
-import { childGateSignature } from '../../utils/childGateSig'
+import { childGateSignature, liveGateColour } from '../../utils/childGateSig'
 import { axisLabelWithUnit, isImageYAxis } from '../../utils/gatingAxes'
 import { measureGroups, groupedCols, isTrackPopType, STRUCTURAL_COL } from '../../utils/measureGroups'
 import { splitTrackAxis, trackAxisColumn, TRACK_AGG_LABEL } from '../../utils/trackAxis'
@@ -135,6 +136,15 @@ const xUnit = ref(''); const yUnit = ref(''); const zUnit = ref('')   // served 
 const xTicks = ref<{ pos: number; label: string }[]>([])
 const yTicks = ref<{ pos: number; label: string }[]>([])
 const popLayers = ref<PopLayer[]>([])
+// painted in the store's LIVE colour: a recolour moves no popVersion, so the layers aren't re-fetched.
+// The same array back unless a colour moved — g.flat changes on every pop edit, and a new array
+// repaints every dot (PlotLayers' deep watch).
+const livePopLayers = computed(() => {
+  const colourOf = liveGateColour(g.flat)
+  const live = popLayers.value.map(pl => colourOf(pl.path, pl.colour))
+  return live.every((c, i) => c === popLayers.value[i].colour) ? popLayers.value
+    : popLayers.value.map((pl, i) => ({ ...pl, colour: live[i] }))
+})
 // colour-by: one transformed value per base point, plus the ramp's whole-dataset range and its
 // raw-value labels (both served by plotmeta — the client has no transform math to invert a logicle
 // ramp itself). Cleared whenever the colour measure is off.
@@ -220,14 +230,15 @@ const cofTip = (axis: 'x' | 'y') => props.ui[`${axis}cof`] ? 'asinh cofactor —
 // different transform onto these axes. Colour/path arrive with them; we attach the current channels +
 // effective transforms so a drag-edit round-trips (a moved gate is re-stored in the displayed transform).
 const serverGates = ref<SrvGate[]>([])
-const currentGates = computed(() => serverGates.value.map(s => ({
-  path: s.path, colour: s.colour,
-  gate: outlineToGate(s, xChan.value, yAxis.value, effXs.value, effYs.value) })))
+// colour from the store, not plotmeta: a recolour doesn't move childGateSig, so no re-fetch brings it
+const currentGates = computed(() => { const colourOf = liveGateColour(g.flat); return serverGates.value.map(s => ({
+  path: s.path, colour: colourOf(s.path, s.colour),
+  gate: outlineToGate(s, xChan.value, yAxis.value, effXs.value, effYs.value) })) })
 
 // The histogram (1D mode): the shown population's X values and each highlighted pop's, binned over the
 // X view — the count axis replaces Y (extent, ticks), so the bars and the axis agree.
 const histView = computed(() => isHist.value && points.value
-  ? histogramView(points.value, popLayers.value, viewExtents.value.xMin, viewExtents.value.xMax) : null)
+  ? histogramView(points.value, livePopLayers.value, viewExtents.value.xMin, viewExtents.value.xMax) : null)
 const hist = computed(() => histView.value?.hist ?? null)
 const cellExtents = computed(() => histView.value ? { ...extents.value, yMin: 0, yMax: histView.value.yMax } : extents.value)
 const cellViewExtents = computed(() => histView.value ? { ...viewExtents.value, yMin: 0, yMax: histView.value.yMax } : viewExtents.value)
@@ -462,12 +473,13 @@ const previewPath = ref<string | null>(null)
 // export the plot — GateScatterCell owns the image composite (PNG = canvas pixels + overlays; SVG =
 // true-vector dots/gates/axes, docs/PLOTS.md); CSV = the shown per-event channel values + population
 // (Prism-ready). We name the file + assemble the CSV rows here.
+const exportStem = () => (isHist.value ? `hist_${xChan.value}` : `gate_${xChan.value}_${yChan.value}`)
 const cell = useTemplateRef<{
   exportImage(bg?: string, light?: boolean): Promise<string | null>
   exportSvg(bg?: string, light?: boolean): string
 }>('cell')
 function exportAs(kind: string) {
-  const stem = (isHist.value ? `hist_${xChan.value}` : `gate_${xChan.value}_${yChan.value}`).replace(/[^\w.-]+/g, '_')
+  const stem = exportStem().replace(/[^\w.-]+/g, '_')
   if (kind === 'png') cell.value?.exportImage(PAPER, true).then(url => url && downloadDataUrl(`${stem}.png`, url))
   else if (kind === 'svg') {
     const svg = cell.value?.exportSvg(PAPER, true)
@@ -506,6 +518,12 @@ function buildCsv(): string {
        colourOn.value && zVals?.length === pts.length / 2 ? zVals : null)
   if (showPops.value) for (const pl of popLayers.value) push(pl.points, names.get(pl.path)!)
   return rowsToCsv(rows)
+}
+// Register for the canvas figure export (and Share): the same light-ground PNG / vector SVG / CSV as
+// this panel's own Export. It registered nothing before, so the gating canvas exported without it.
+if (props.persistKey) {
+  usePanelExport(() => props.persistKey ?? '', async () => (await cell.value?.exportImage(PAPER, true)) ?? null, {
+    svg: () => cell.value?.exportSvg(PAPER, true) ?? null, csv: () => buildCsv() || null, name: exportStem })
 }
 
 // The X/Y options, headed by family (Morphology · Channels · Spatial / Time) instead of one flat run
@@ -677,7 +695,7 @@ watch(() => props.reloadToken, fetchPlot)
                      :y-label="isHist ? 'count' : axisLabelWithUnit(g.colLabel(yChan), yUnit)"
                      :base-values="baseValues" :value-extent="valueExtent" :value-ticks="valueTicks"
                      :value-label="axisLabelWithUnit(g.colLabel(zChan), zUnit)"
-                     :pop-layers="popLayers" :render-mode="renderMode" :show-pops="showPops"
+                     :pop-layers="livePopLayers" :render-mode="renderMode" :show-pops="showPops"
                      :dot-size="props.dotSize"
                      :mode="mode" :gate-line-width="gateLineWidth" :gate-labels="gateLabels"
                      :view-tick="viewTick" :loading="loading"

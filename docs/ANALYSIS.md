@@ -395,6 +395,14 @@ two exports can't interleave over the shared active-tab slot (only the active bo
   image name + attributes after `uID` — on by default; one setting (`settings.csvIncludeAttrs`) for
   every summary-plot CSV (the zip, the PDF attachment, a floating plot's Export). The per-view CSVs
   (gating, UMAP, track plots, HMM panels) carry no image uID and are unaffected.
+- **Plot canvases (no board)** — the module pages' floating canvases (`SummaryCanvas`, `ClusterPlots`,
+  `GatingPlots`) carry the same `⤓ Export` (PDF / SVG / CSV / both) via `CanvasExportMenu` →
+  `composables/useCanvasFigureExport.ts`. No grid to measure: each plot's workspace rect comes from the
+  `canvasPanels` store and its PNG / SVG / CSV from `canvasPanelExports` (what Share already reads), fed
+  to the same page writers. A canvas taller than a sheet is **split between rows**, never through a plot
+  (`plots/pdf.ts` `paginateCanvas`): width-fit scale, one orientation for the whole export (wide canvas →
+  landscape), a plot taller than a page on a page of its own. Text size on paper therefore follows the
+  canvas WIDTH — fewer Tile columns = larger. No provenance record yet (the board's is built from slots).
 - **Parameters (CSV)** — the steps behind the ACTIVE board, for "what did you use for this plot?":
   `<board>_parameters.csv`, the same table as the From-history dialog's Export CSV (one row per step,
   only what differs from the defaults, the images' spread where they disagree) cut to what the board
@@ -467,6 +475,12 @@ The vector contract each panel exposes: `exportSvg(): string | Promise<string>` 
 - **Per-slot title (figure caption)**: each filled slot has an editable title line (`.lc-slot-cap`,
   persisted in the slot's `state.title`), shown above the plot on-screen and drawn above the slot image
   in the PDF (`pdf.ts` reserves `SLOT_TITLE_H` only when a title is set). Empty by default.
+- **Panel letters**: A, B, C… on each filled slot, top-left, on screen and in the PDF / SVG (`pdf.ts`
+  `letterBox` — one box for both backends, bold on a white box so it reads over a dark image tile). One
+  numbering, `panelLetters(contents)` (`utils/panelLegend.ts`): filled slots in slot order, so the letter
+  on a panel is the one its legend starts with (*Legends* in the export menu). The **A B C** button in the
+  Layout row switches them per board (`panelLetters` on the layout entry; undefined = on). The on-screen
+  letter is hidden while capturing, so a DOM-snapshot slot doesn't carry a second one.
 - **Light theme**: every export is light; on screen a plot follows the app scheme. Each plot exposes
   `exportImage()` → a plot-only **light-theme** PNG (summary via `PlotChart.toImageURL`; interactive/cluster via a
   `forceLight`/`.cc-light` re-render). Chrome is excluded (the plot host is captured, not the slot).
@@ -493,7 +507,11 @@ The vector contract each panel exposes: `exportSvg(): string | Promise<string>` 
   on-screen box stats), so the export can be re-plotted externally (Prism etc.). Each row carries the
   identity needed to reproduce the plot: `uID` (source image), `label` (cell id) / `track_id`,
   `value_name`, `pop`, the `groupBy` level (when split), and the measure value; a measure-less
-  count/proportion plot exports per-image counts. **Only useful columns are emitted** — `label` is
+  count/proportion plot exports per-image counts, or with the replicate as the unit the mean of its
+  images' counts or shares (a share is never summed). With the replicate as the unit, a row is one
+  replicate's mean: `uID` is empty and the row carries `replicate` (the design's value, e.g.
+  `date × mouse`), `n_images` and the pooled images (`imageUids`, which feed the `image` and
+  attribute columns, values joined with `; ` where the images differ). **Only useful columns are emitted** — `label` is
   cell-table only (it duplicates `track_id` on the track table), `group` only when the groupBy was
   actually applied, and any column left empty for every row (single-image `uID`, a summary's `label`)
   is dropped — so the CSV never carries dead/empty columns. With `settings.csvIncludeAttrs` on, the
@@ -567,7 +585,8 @@ the lab log included.
   are one sentence (*Also run, not part of this analysis*) and stay in the CSV (`in_methods`);
 - **chain run** — `runId`: the run's images, the runs its nodes made (`history_params_table(…; task_ids)`,
   so later runs on the same images stay out), a table with one row per node — its parameters as the
-  run recorded them (`node_params`, only those that differ from the spec default), status across images
+  run recorded them (`node_params`, only those that differ from the spec default — a µm param against
+  its default at each of the run's image scales, so a pinned 10 µm on SIM images is a change), status across images
   (with skip reasons), start, finish and duration — and the set's latest stored cohort check for each of its steps, marked as
   not necessarily this run's (a check is per set, and the record keeps no check time per sidecar). Persisted
   runs keep no timing; it is joined from the run log (`at` / `finishedAt`) by each node's `task_id`, so a

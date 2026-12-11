@@ -121,6 +121,9 @@ function _clust_delete!(img, run, family, table, fun; on_log = _ -> nothing)
         drop_props_sidecar_keys!(_clustfeatures_path(p), _clustfeatures_raw(p),
                             shared ? [_clustfeatures_key(s, family)] : [_clustfeatures_key(s, family), s])
         _rm_if(qc_path(img, fun, "$vn.$s"); on_log)
+        # QC banked before it was keyed per run sits under the bare `vn` (write_cluster_qc!), written by
+        # whichever run finished last — it may describe a surviving run, so it goes only with the last one
+        any(c -> startswith(c, family * "."), _run_obs_cols(p)) || _rm_if(qc_path(img, fun, vn); on_log)
     end
 end
 
@@ -228,6 +231,7 @@ function _tracks_delete!(img, run; on_log = _ -> nothing)
                 (; propsPath = props, trackSource = run.key), task_run_dir(img._dir); on_log = on_log)
     ok || error("deleting track set '$(run.label)' failed — see the log")
     prune_stale_hmmfit!(props; on_log)   # the HMM state columns went with the track-derived `live.*`
+    _tracks_qc_after_delete!(img, vn, props, run.key; on_log)
     if isempty(label_track_sources(img, vn))
         _rm_if(img_track_props_path(img, vn); on_log)
         _rm_if(_clustfeatures_path(img_track_props_path(img, vn)); on_log)
@@ -239,6 +243,33 @@ function _tracks_delete!(img, run; on_log = _ -> nothing)
     res = run_task_logged!(TrackMeasures(), img, "tracking.track_measures", vn, rebuild;
                            id_prefix = "tracks-delete-rebuild", on_log)
     res === nothing && error("track set deleted, but rebuilding track measures for $vn failed — re-run track measures")
+end
+
+# The segmentation's tracking QC after one track set goes. Its cohort `metrics` count the whole table
+# (`_tracking_qc!`), so they are recounted for what survives, or the record goes with the last track.
+# When the deleted set was one of the sources the record's `run` describes, that run is recomputed for
+# its remaining sources; with none left, its counts and finding go. Advisory: never fails the delete.
+function _tracks_qc_after_delete!(img, vn, props, removed::AbstractString; on_log = _ -> nothing)
+    fun = "tracking.bayesian_tracking"
+    doc = read_qc(img, fun, vn)
+    doc === nothing && return
+    isempty(label_track_sources(img, vn)) && return _rm_if(qc_path(img, fun, vn); on_log)
+    run  = get(doc, :run, nothing)
+    srcs = run === nothing ? String[] : String.(collect(get(run, :trackSources, String[])))
+    keep = filter(!=(removed), srcs)
+    if removed in srcs && !isempty(keep)
+        m = try; load_pop_tree(img; value_name = vn, pop_type = "flow"); catch; nothing; end
+        names = Dict(s => something(m === nothing ? nothing : pop_path_by_uid(m, s), s) for s in keep)
+        return _tracking_qc!(img, vn, props, keep; names, on_log)
+    end
+    try
+        tids = (label_props(props) |> select_cols(["track_id"]) |> as_df).track_id
+        removed in srcs ? write_qc(img, fun, vn, Any[]; metrics = track_qc_counts(tids)) :
+            write_qc(img, fun, vn, collect(get(doc, :findings, Any[])); metrics = track_qc_counts(tids),
+                     (run === nothing ? (;) : (; run))...)
+    catch e
+        on_log("[QC] could not recount tracking QC: $e")
+    end
 end
 
 # ── HMM: one run per colName, across segmentations ─────────────────────────────────────────────
@@ -272,6 +303,15 @@ function _hmm_delete!(img, run; on_log = _ -> nothing)
     # table can be gone
     for vn in run.value_names, fun in ("behaviour.hmm_states", "behaviour.hmm_transitions")
         _rm_if(qc_path(img, fun, "$vn.$(run.key)"); on_log)
+    end
+    # QC banked before it was keyed per run sits under the bare `vn`, written by whichever HMM run
+    # finished last. It may describe a surviving run, so it goes only with the last HMM run on `vn`.
+    for vn in run.value_names
+        cols = _run_obs_cols(img_label_props_path(img, vn))
+        any(c -> startswith(c, _HMM_STATE_PREFIX) || startswith(c, _HMM_TRANS_PREFIX), cols) && continue
+        for fun in ("behaviour.hmm_states", "behaviour.hmm_transitions")
+            _rm_if(qc_path(img, fun, vn); on_log)
+        end
     end
 end
 

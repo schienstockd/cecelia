@@ -28,17 +28,18 @@ import { roiRecordSelection, roiRecordBlock, roiFigureSpec, roiPadFrames, ROI_OU
 import { readViewerLook, timelapseKeyframes, volumeViewState, hexViewState, lookForRender } from '../utils/viewer/viewerLook'
 import type { ViewerViewState } from '../utils/viewer/viewState'
 import { movieSizeParams, MOVIE_RESOLUTION_DEFAULT, type MovieResolution } from '../utils/movieSize'
-import { clampContour, seedConfigFromViewState, RENDER_QUALITY_DEFAULT, resolveFrameRange,
+import { clampContour, seedConfigFromViewState, RENDER_QUALITY_DEFAULT,
          type ViewStateLike, type RenderQuality } from '../utils/batchMovie'
-import { normaliseItems, compareSuffix, compareActionTip, compareShape,
+import { normaliseItems, compareSuffix, shownVersionSuffix, compareActionTip, compareShape,
          COMPARE_LAYOUT_DEFAULT, COMPARE_CONTRAST_DEFAULT,
          type CompareLayout, type CompareContrast } from '../utils/movieCompare'
 import { useViewerMovieDefaults } from '../composables/useViewerMovieDefaults'
 import { useMovieSuffixes } from '../composables/useMovieSuffixes'
-import { figureSpecFromView, niceFigureBarUm, figureFrames, figureName, figureTipText, type FigureSpec } from '../utils/figureSpec'
+import { niceFigureBarUm, figureName, figureTipText, type FigureSpec } from '../utils/figureSpec'
+import { saveViewFigure, viewFigureSpec, viewFigureFrames } from '../utils/viewFigure'
 import { axisUnit, pixelSizeUm } from '../utils/physicalSize'
 import type { Severity } from '../lib/severity'
-import { ApiError, postJson, tryApi } from '../utils/api'
+import { ApiError, postJson } from '../utils/api'
 
 const props = withDefaults(defineProps<{
   /** the image recorded — the store's image object (`/api/images/meta` in the viewer window) */
@@ -113,10 +114,8 @@ const figureGrid = computed<boolean>({
 const numberIfTaken = computed<boolean>({
   get: () => currentSetUid.value ? settings.getMovieConfig(currentSetUid.value).numberIfTaken : false,
   set: v => { if (currentSetUid.value) settings.setMovieConfig(currentSetUid.value, { numberIfTaken: v }) } })
-const figureRange = computed(() => {
-  const r = resolveFrameRange(movieTStart.value, movieTEnd.value, openedImage.value?.sizeT ?? 1)
-  return figureFrames(r.lo, r.hi, figureEvery.value)
-})
+const figureRange = computed(() =>
+  viewFigureFrames(openedImage.value ?? {}, currentSetUid.value ?? '', settings))
 const figureTip = computed(() => figureTipText((openedImage.value?.sizeT ?? 1) > 1 ? figureRange.value : null))
 const movieTEnd = computed<number | null>({
   get: () => currentSetUid.value ? settings.getMovieConfig(currentSetUid.value).tEnd : null,
@@ -144,7 +143,7 @@ const movieResolution = computed<MovieResolution>({
 const movieSuffixDefault = computed(() =>
   (!matchViewer.value && (compareVersions.value.length || compareSegmentations.value.length))
     ? compareSuffix(compareVersions.value, compareSegmentations.value)
-    : (selectedValueName.value && selectedValueName.value !== 'default' ? selectedValueName.value : ''))
+    : shownVersionSuffix(selectedValueName.value))
 const movieSuffix = computed<string>({
   get: () => {
     const stored = currentSetUid.value ? settings.getMovieConfig(currentSetUid.value).suffix : null
@@ -298,33 +297,16 @@ const savingFigure = ref(false)
 async function saveFigure() {
   const img = openedImage.value
   const projectUid = props.projectUid
+  const setUid = currentSetUid.value ?? ''
   if (!img || !projectUid) return
-  const vs = viewerStore.openImage?.imageUid === img.uid ? viewerStore.viewState as unknown as ViewerViewState | null : null
-  const valueName = viewerStore.openImage?.valueName || undefined
-  // the Record range, every Nth frame — a one-frame range is a single still
-  const frames = (img.sizeT ?? 1) > 1 ? figureRange.value.frames : undefined
-  // the look on screen (mask, populations, tracks, graph edges) is drawn on the tiles, as a Record draws it
-  const look = vs ? readViewerLook(img, currentSetUid.value ?? '', settings) : null
-  const r = figureSpecFromView(vs, img.channelNames ?? [], { valueName, frames, split: figureSplit.value,
-                                                                           grid: figureGrid.value,
-                                                                           look: look ? lookForRender(look) : null,
-                                                                           ownCrop: recordingRois.value })
-  if ('error' in r) { recordNote.value = { severity: 'warn', short: r.error }; return }
-  if (recordingRois.value) { await saveRoiFigures(projectUid, img, r.spec); return }
-  r.spec.scaleBarUm = niceFigureBarUm(r.spec.sizePx, pixelSizeUm(img.physicalSizeX, axisUnit(img, 'X')))
+  if (recordingRois.value) {
+    const r = viewFigureSpec(img, setUid, settings, { ownCrop: true })
+    if ('error' in r) { recordNote.value = { severity: 'warn', short: r.error }; return }
+    await saveRoiFigures(projectUid, img, r.spec); return
+  }
   savingFigure.value = true
   try {
-    // named like a movie: the image, the frames, then the `name` field; a taken name is
-    // overwritten unless "_001" is on
-    const res = await tryApi(postJson<{ name: string }>('/api/figures/render',
-      { projectUid, imageUid: img.uid, spec: r.spec,
-        name: figureName(img.name ?? img.uid, r.spec.frames, movieSuffix.value),
-        replace: !numberIfTaken.value }))
-    recordNote.value = res.ok
-      ? { severity: 'ok', short: `Saved figure ${res.data.name}`, detail: 'Open it on the Movies page.' }
-      : { severity: 'fail', short: 'Could not save the figure', detail: res.error }
-  } catch (e) {
-    recordNote.value = { severity: 'fail', short: 'Could not save the figure', detail: String(e) }
+    recordNote.value = await saveViewFigure(projectUid, img, setUid, settings, movieSuffix.value)
   } finally {
     savingFigure.value = false
   }
@@ -353,7 +335,7 @@ async function saveRoiFigures(projectUid: string, img: NonNullable<typeof opened
       }
     }
     recordNote.value = saved === pick.rows.length
-      ? { severity: 'ok', short: `Saved ${saved} ROI figure(s)`, detail: 'Open them on the Movies page.' }
+      ? { severity: 'ok', short: `Saved ${saved} ROI figure(s)`, detail: 'Open them in Movies & figures.' }
       : { severity: 'fail', short: `Saved ${saved} of ${pick.rows.length} ROI figures` }
   } catch (e) {
     recordNote.value = { severity: 'fail', short: 'Could not save the ROI figures', detail: String(e) }

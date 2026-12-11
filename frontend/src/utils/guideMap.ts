@@ -7,7 +7,8 @@ import { availablePaths, guideRoutes } from './viewProfiles'
 import { MAP } from '../lib/guides/mapData'
 import { GUIDES, guideById } from '../lib/guides'
 import { isGuideStep, type WrittenRecipe, type RecipeStep } from '../lib/guides/recipes'
-import type { GuideDef, Tier } from '../lib/guides/types'
+import type { GuideDef, GuideTask, Tier } from '../lib/guides/types'
+import { PAGE_STEP_TASKS } from '../lib/guides/pageStepTasks'
 import { TIER_LABEL, TIER_DOT, chipDot } from '../lib/guides/tiers'
 
 const SIDEBAR = new Set(availablePaths(NAV_GROUPS))
@@ -25,6 +26,18 @@ export function stepRoute(s: RecipeStep): string | null {
   if (!isGuideStep(s)) return s.page
   const g = guideById(s.guide)
   return g ? guideRoute(g) : null
+}
+
+/** The function a recipe step runs, for a link that opens its page with it picked (`taskHome`): a
+ *  guide step's from its guide, a page step's from `PAGE_STEP_TASKS`. Null for a step on a page with
+ *  no function list (gate, metadata, the analysis board, chains) or that is a dialog, not a
+ *  task run (the acquisition check). */
+export function stepFunction(s: RecipeStep): GuideTask | null {
+  if (!isGuideStep(s)) {
+    const t = PAGE_STEP_TASKS[s.label]
+    return t ? { ...t, label: s.label } : null
+  }
+  return guideById(s.guide)?.task ?? null
 }
 
 /** The pages a recipe walks through, in order of first visit. */

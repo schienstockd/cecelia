@@ -2,6 +2,7 @@
   "task": "remove",
   "fun_name": "importImages.remove",
   "label": "Remove image data",
+  "citations": [],
   "category": "Manage images",
   "group": "Manage",
   "env": ["local"],

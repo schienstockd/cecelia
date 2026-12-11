@@ -778,6 +778,14 @@ describe('showIfSatisfied — suffix operators', () => {
     expect(showIfSatisfied(cond, { correctChannels: [] })).toBe(false)
   })
 
+  it('maxItems: 0 means nothing selected', () => {
+    // ROI discovery runs HDBSCAN (and cites it) only when no group-by column is chosen
+    const cond = { groupBy: { maxItems: 0 } }
+    expect(showIfSatisfied(cond, { groupBy: [] })).toBe(true)
+    expect(showIfSatisfied(cond, { groupBy: ['event_id'] })).toBe(false)
+    expect(showIfSatisfied(cond, { groupBy: '' })).toBe(true)
+  })
+
   it('an operator nobody implements does not silently pass', () => {
     // Better a control that is missing and reported than one that renders on a rule that was ignored.
     expect(showIfSatisfied({ csvPath: { matches: '.*' } } as never, { csvPath: 'a.csv' })).toBe(false)

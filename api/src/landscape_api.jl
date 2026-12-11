@@ -369,11 +369,11 @@ function _tile_pop_counts(img::CciaImage, pop_vn::AbstractString, pop_type::Abst
     # Typed columns once (non-number → NaN, then skipped), never `df[i, name]` per cell — the rule by
     # `_finite_rows` (overlay_author.jl).
     C(c) = getproperty(df, Symbol(c))
-    clab = _col_or(C("label"), NaN)::Vector{Float64}
-    cx = _col_or(C("centroid_x"), NaN)::Vector{Float64}
-    cy = _col_or(C("centroid_y"), NaN)::Vector{Float64}
-    ct = (has_t ? _col_or(C("centroid_t"), NaN) : Float64[])::Vector{Float64}
-    cz = (has_z ? _col_or(C("centroid_z"), NaN) : Float64[])::Vector{Float64}
+    clab = Cecelia._col_or(C("label"), NaN)::Vector{Float64}
+    cx = Cecelia._col_or(C("centroid_x"), NaN)::Vector{Float64}
+    cy = Cecelia._col_or(C("centroid_y"), NaN)::Vector{Float64}
+    ct = (has_t ? Cecelia._col_or(C("centroid_t"), NaN) : Float64[])::Vector{Float64}
+    cz = (has_z ? Cecelia._col_or(C("centroid_z"), NaN) : Float64[])::Vector{Float64}
     label_to_tile = Dict{Int,Int}()
     @inbounds for i in eachindex(clab)
         lab = clab[i]
@@ -526,12 +526,12 @@ function _tile_track_summary(img::CciaImage, vn::AbstractString, t::Int,
     # this cell been alive." The Z filter belongs on the second pass (tile membership) only.
     # Typed columns once (non-number → NaN, then skipped) — never `df[i, name]` per cell.
     C(c) = getproperty(df, Symbol(c))
-    ck = _col_or(C("track_id"), NaN)::Vector{Float64}
-    cx = _col_or(C("centroid_x"), NaN)::Vector{Float64}
-    cy = _col_or(C("centroid_y"), NaN)::Vector{Float64}
-    ct = (has_t ? _col_or(C("centroid_t"), NaN) : Float64[])::Vector{Float64}
-    cz = (has_z ? _col_or(C("centroid_z"), NaN) : Float64[])::Vector{Float64}
-    csp = (has_speed ? _col_or(C("live.cell.speed"), NaN) : Float64[])::Vector{Float64}
+    ck = Cecelia._col_or(C("track_id"), NaN)::Vector{Float64}
+    cx = Cecelia._col_or(C("centroid_x"), NaN)::Vector{Float64}
+    cy = Cecelia._col_or(C("centroid_y"), NaN)::Vector{Float64}
+    ct = (has_t ? Cecelia._col_or(C("centroid_t"), NaN) : Float64[])::Vector{Float64}
+    cz = (has_z ? Cecelia._col_or(C("centroid_z"), NaN) : Float64[])::Vector{Float64}
+    csp = (has_speed ? Cecelia._col_or(C("live.cell.speed"), NaN) : Float64[])::Vector{Float64}
     duration_by_track = Dict{Int,Int}()
     @inbounds for i in eachindex(ck)
         tid = ck[i]

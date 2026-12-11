@@ -39,6 +39,8 @@ import { fillColumnKey, fillExtraPx, lengthPx } from '../utils/columnFill'
 import { rafCoalesce } from '../utils/rafCoalesce'
 import { headerLift, liftScrollBox, verticalScrollBox } from '../utils/stickyHead'
 import { nextRange, rowOffsets, type RowRange } from '../utils/rowWindow'
+import { useSettingsStore } from '../stores/settings'
+import { resyncCheckbox } from '../utils/checkboxResync'
 import { allSelected as allChosen, someSelected as someChosen,
          toggleAllSelection, toggleOneSelection, rangeSelection, edgeScrollStep,
          fileManagerPick } from '../utils/tableSelection'
@@ -409,9 +411,11 @@ function toggleBox(row: Row) {
   if (props.disabled || props.disabledIds.includes(id)) return
   emit('update:selected', toggleOneSelection(id, selectedIds.value))
 }
-function toggleAll() {
+const settings = useSettingsStore()
+function toggleAll(e: Event) {
   if (props.disabled) return
-  emit('update:selected', toggleAllSelection(selectableIds.value, selectedIds.value))
+  emit('update:selected', toggleAllSelection(selectableIds.value, selectedIds.value, settings.bulkToggleClearsFirst))
+  resyncCheckbox(e, () => allSelected.value, () => someSelected.value)
 }
 
 // ── Sorting (opt-in per column) ────────────────────────────────────────────────

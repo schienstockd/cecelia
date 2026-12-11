@@ -9,14 +9,17 @@ import { resolvePopType, granularityFor, popTypeOptions, type PopTypeSpecLike } 
 import { defaultVis, type VisProps } from '../plots/plot'
 import { fetchImageAttrs, type ImageAttr } from './useImageAttrs'
 import type { PlotSpec, PlotSeries, SegmentationPops, SeriesTarget } from '../plots/types'
-import { fetchSegmentationPops } from '../plots/populations'
+import { fetchSegmentationPops, type PopsQuery } from '../plots/populations'
+import { latestRun } from '../utils/debouncedLatest'
 import { getJson, tryApi } from '../utils/api'
 import { makePopPathRemap, type PopIdent } from '../utils/popRenameRemap'
 import { usePopSelectionMode } from './usePopSelectionMode'
 import { gateSignatures, changedPopPaths, booleanDeps, popChangeKey, seriesReloadToken, type SigNode } from '../utils/popChanges'
 import { UNASSIGNED_POP } from '../plots/fixedColours'
 import { useSetDesign } from './useSetDesign'
-import { designCompare, designCompareApply, designMark, designReplicateAttrs } from '../utils/experimentDesign'
+import { designCompare, designCompareApply, designMark, designReplicateAttrs, designUnitAttrs, dotLevels, resolveDots,
+         uidReplicates } from '../utils/experimentDesign'
+import type { StatUnit } from '../utils/statUnitState'
 
 // Data + shared view-state for a summary-plot surface — the part that is IDENTICAL whether the plots
 // float freely (SummaryCanvas, per-module) or sit in a grid (LayoutCanvas, /analysis). Extracted so the
@@ -54,7 +57,7 @@ export function useSummaryData(opts: {
   const ws = useWsStore()
   const imageUid = computed(() => imageUids.value[0] ?? null)
 
-  const { compareMode, compareAttr, compareAttr2, attrOrder, scope, sel: gSel, vis: gVis, poolGroups, designApplied } =
+  const { compareMode, compareAttr, compareAttr2, attrOrder, scope, sel: gSel, vis: gVis, poolGroups, designApplied, dots } =
     useViewState(opts.shared, {
       // DEFAULT = per_image, not 'image'. `'image'` means "the first selected image only", so with the
       // old default you could tick five images and see one, with nothing but a dropdown labelled
@@ -74,6 +77,9 @@ export function useSummaryData(opts: {
       poolGroups: false as boolean,
       // the set's experiment design was applied to the compare row once (designCompareApply)
       designApplied: false as boolean,
+      // what each point on the canvas's plots is — each cell/track, image, or the design's unit or
+      // replicate; '' = the design's replicate (each cell/track with no design). A plot can override it.
+      dots: '' as StatUnit | '',
     })
   // MANUAL APPLY (opt-in) — for a user with many pops/images where every toggle firing a fetch
   // trickles pops into the plot. When on, the picker's toggles stage into `stagedSel` and the
@@ -109,7 +115,7 @@ export function useSummaryData(opts: {
   })
   // The set's experiment design (T1, T2): an untouched canvas compares by its group, once; the plots
   // take its replicate as the unit they offer (`designReplicateAttrs`).
-  const { design } = useSetDesign(projectUid, setUid)
+  const { design, grid: designGrid } = useSetDesign(projectUid, setUid)
   watch([design, setAttrs], () => {
     const patch = designCompareApply({ compareMode: compareMode.value, compareAttr: compareAttr.value,
       compareAttr2: compareAttr2.value, designApplied: designApplied.value }, design.value, setAttrs.value.map(a => a.name))
@@ -120,6 +126,16 @@ export function useSummaryData(opts: {
     designApplied.value = true
   })
   const designReplicate = computed(() => designReplicateAttrs(design.value))
+  const designUnit = computed(() => designUnitAttrs(design.value))
+  // image uid → its replicate key, so a plot can say "9 locations from 3 mice"
+  const designUidReplicate = computed(() => uidReplicates(designGrid.value))
+  // the canvas's dots: the levels on offer, and the one picked (the design's n until someone picks)
+  const dotsLevels = computed(() => dotLevels(designReplicate.value, designUnit.value,
+    granularity.value === 'track' ? { one: 'track', many: 'tracks' } : { one: 'cell', many: 'cells' }))
+  const canvasDots = computed<StatUnit>({
+    get: () => resolveDots(dots.value, dotsLevels.value, designReplicate.value.length ? 'replicate' : 'individual'),
+    set: v => (dots.value = v),
+  })
   const designMarkState = computed(() =>
     designMark(design.value, compareMode.value, panelGroupAttr.value, setAttrs.value.map(a => a.name)))
   // the bullseye's click: compare as the design does (the user can change it again; it sticks)
@@ -190,11 +206,18 @@ export function useSummaryData(opts: {
   const popsQuery = (pt: string, gran: string) =>
     ({ projectUid: projectUid.value, imageUids: imageUids.value, setUid: setUid.value,
        popType: pt, granularity: gran as 'cell' | 'track' })
-  async function loadPops() {
-    if (!imageUid.value && !imageUids.value.length) { segPops.value = []; return }
-    segPops.value = await fetchSegmentationPops(popsQuery(popType.value, granularity.value))
-    mergeColors(segPops.value)
+  // latest-wins: an image / set / popType switch whose earlier reply lands last must not list the
+  // previous selection's populations
+  const popsLoader = latestRun<PopsQuery>(async (q, isCurrent, signal) => {
+    const groups = await fetchSegmentationPops(q, signal)
+    if (!isCurrent()) return
+    segPops.value = groups
+    mergeColors(groups)
     warmColors()
+  })
+  function loadPops(): Promise<void> {
+    if (!imageUid.value && !imageUids.value.length) { popsLoader.cancel(); segPops.value = []; return Promise.resolve() }
+    return popsLoader.run(popsQuery(popType.value, granularity.value))
   }
   // Pre-warm colours for EVERY (popType, granularity) the specs can offer — the board hosts a mix, but
   // loadPops only fetches the ACTIVE slot's popType. Without this, a slot never made active has no
@@ -313,7 +336,7 @@ export function useSummaryData(opts: {
     _prevSegIdents = nextIdents
   })
   onMounted(async () => { ws.on('gating:pop-tree', onPopTree); await loadSpecs(); await loadPops(); await loadAttrs() })
-  onUnmounted(() => ws.off('gating:pop-tree', onPopTree))
+  onUnmounted(() => { ws.off('gating:pop-tree', onPopTree); popsLoader.cancel() })
 
   return {
     // data
@@ -326,6 +349,7 @@ export function useSummaryData(opts: {
     manualApply, stagedSel, hasStaged, stagedChangeCount, applyStaged, discardStaged,
     // compare-derived
     canCompare, crossImage, panelSetUid, panelImageUids, panelScope, panelGroupAttr, attrOptions2, designReplicate, designMarkState, useDesignCompare,
+    designUnit, designUidReplicate, dotsLevels, canvasDots,
     attrGroups, setAttrOrder,
   }
 }

@@ -1,8 +1,8 @@
 <!--
   The viewer window's Populations section (docs/todo/GUI_LAYOUT_PLAN.md, V0: split the viewer): one
-  row per gated population drawn as points, the section-wide eyes, the colour-by in use and its
-  legend, z reach, point size and border. No colour-by picker: the column is
-  picked under "On the image" (docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md, Decision 2). The window owns the layers and the eyes;
+  row per gated population drawn as points, the section-wide eyes, the legend of the *Colour* column
+  when one is picked, z reach, point size and border. The *Colour* pick itself is under "On the image"
+  (docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md, Decision 2) — one pick for points, mask and ribbons. The window owns the layers and the eyes;
   this renders them and reports the user's changes.
 -->
 <script setup lang="ts">
@@ -13,6 +13,7 @@ import { computed } from 'vue'
 import { useSettingsStore } from '../../stores/settings'
 import { popRowLabels } from '../../utils/popName'
 import { runGroupKey } from '../../utils/popRuns'
+import { colourByLabel } from '../../utils/viewer/colourByColumns'
 import type { ColourScale, OverlayPayload, OverlayPop } from '../../utils/viewerOverlays'
 
 /** one segmentation × pop type's populations, as the window draws them */
@@ -32,10 +33,13 @@ const props = defineProps<{
   types: number
   isDrawn: (l: VwPopLayer, path: string) => boolean
   allVisible: boolean
+  turnsOn: boolean      // what the every-eye does next (`bulkTurnsOn`, utils/tableSelection)
   /** one at a time — showing a population hides the others */
   solo: boolean
   colourBy: string
   legend: ColourScale | null
+  /** the *Colour* column's cluster populations, when it has them — the legend lists these, not ids */
+  legendGroups?: { name: string; colour: string }[] | null
   rampStyle: Record<string, string>
   singlePlane: boolean
   hasZ: boolean
@@ -100,8 +104,8 @@ const popLabels = computed(() => props.layers.map(l => {
         <div class="cc-row cc-row-tight">
           <div class="cc-row-group">
           <button :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': allVisible }]"
-                  @click="emit('setAll', !allVisible)" :aria-pressed="allVisible"
-                  v-tooltip.right="allVisible ? 'Hide every population' : 'Show every population'"
+                  @click="emit('setAll', turnsOn)" :aria-pressed="allVisible"
+                  v-tooltip.right="turnsOn ? 'Show every population' : 'Hide every population'"
                   aria-label="Toggle every population">
             <i :class="['pi', allVisible ? 'pi-eye' : 'pi-eye-slash']" />
           </button>
@@ -135,25 +139,22 @@ const popLabels = computed(() => props.layers.map(l => {
             />
           </div>
         </template>
-        <!-- No colour-by picker: the column is a pick, so it is under "On the image", keyed per set.
-             This row shows what it resolved to; the legend below shows its scale. -->
-        <div class="cc-row cc-row-tight">
-          <span class="cc-muted cc-fs-2xs cc-lbl-col">Colour by</span>
-          <span class="cc-fs-2xs vw-grow" :title="colourBy || 'population'">
-            {{ colourBy || 'population' }}
-          </span>
-        </div>
-        <!-- The legend says which SCALE is in use, because that is the server's decision (the same
-             rule the plots use) and the two kinds look nothing alike. -->
-        <div v-if="legend?.kind === 'numeric'"
-             class="cc-row cc-row-tight cc-fs-3xs">
+        <!-- The *Colour* column's legend, titled by it (picked under "On the image"). It says which
+             SCALE is in use, because that is the server's decision (the same rule the plots use) and
+             the two kinds look nothing alike. Without a column the swatches above are the legend. -->
+        <div v-if="colourBy && legend?.kind === 'numeric'" class="cc-row cc-row-tight cc-fs-3xs" :title="colourBy">
+          <span class="cc-fs-2xs vw-legend-name">{{ colourByLabel(colourBy) }}</span>
           <span class="cc-muted">{{ (legend.range?.[0] ?? 0).toPrecision(3) }}</span>
           <span class="vw-ramp" :style="rampStyle" />
           <span class="cc-muted">{{ (legend.range?.[1] ?? 1).toPrecision(3) }}</span>
         </div>
-        <div v-else-if="legend?.kind === 'categorical'"
-             class="cc-muted cc-fs-3xs">
-          {{ legend.levels.length }} levels
+        <div v-else-if="colourBy" class="cc-row cc-row-tight cc-fs-3xs" :title="colourBy">
+          <span class="cc-fs-2xs vw-legend-name">{{ colourByLabel(colourBy) }}</span>
+          <span v-if="legend?.kind === 'categorical' && !legendGroups?.length" class="cc-muted">{{ legend.levels.length }} levels</span>
+        </div>
+        <div v-for="g in (colourBy ? legendGroups ?? [] : [])" :key="g.name" class="cc-row cc-row-tight">
+          <span class="vw-swatch" :style="{ background: g.colour }" />
+          <span class="cc-fs-2xs vw-pop-name">{{ g.name }}</span>
         </div>
 
         <div v-if="singlePlane && hasZ" class="cc-row cc-row-tight">
@@ -204,5 +205,6 @@ const popLabels = computed(() => props.layers.map(l => {
 .vw-swatch { flex: none; width: 0.7rem; height: 0.7rem; border-radius: var(--cc-radius-xs);
   border: 1px solid var(--cc-border); }
 .vw-pop-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-legend-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vw-ramp { flex: 1; min-width: 2rem; height: 0.5rem; border-radius: var(--cc-radius-xs); }
 </style>

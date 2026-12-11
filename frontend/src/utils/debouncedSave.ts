@@ -39,17 +39,34 @@ export interface DebouncedSave {
   duringRestore<T>(hydrate: () => T): T
 }
 
-export function debouncedSave(save: () => void | Promise<void>, { wait }: { wait: number }): DebouncedSave {
+// Every save waiting on its timer, so the browser-test setup can drop them all when a test ends: a
+// save a test scheduled would otherwise fire inside the NEXT test (failing its no-network guard) or,
+// once the guard is gone, through the real `fetch`.
+const _waiting = new Set<() => void>()
+
+/** Drop every save still waiting on its debounce. Browser-test teardown only (test/browser/setup.ts). */
+export function cancelAllPendingSaves(): void {
+  for (const cancel of [..._waiting]) cancel()
+}
+
+/**
+ * `onCancel`: drop the batch the CALLER collects between schedule and save (dirty keys, a pending
+ * patch) when the save is cancelled — otherwise it rides along with the next, unrelated save.
+ */
+export function debouncedSave(save: () => void | Promise<void>,
+                              { wait, onCancel }: { wait: number; onCancel?: () => void }): DebouncedSave {
   let timer: ReturnType<typeof setTimeout> | null = null
   let pending = false
   // a DEPTH, not a boolean: two restores overlapping (a project switch during a reload) must not have
   // the first one's timer unsuppress while the second is still hydrating
   let holds = 0
 
-  const clearTimer = () => { if (timer !== null) { clearTimeout(timer); timer = null } }
+  const clearTimer = () => { if (timer !== null) { clearTimeout(timer); timer = null } _waiting.delete(cancel) }
+  function cancel() { clearTimer(); pending = false; onCancel?.() }
 
   async function run(): Promise<void> {
     timer = null
+    _waiting.delete(cancel)
     if (!pending) return
     pending = false
     await save()
@@ -61,9 +78,10 @@ export function debouncedSave(save: () => void | Promise<void>, { wait }: { wait
       pending = true
       clearTimer()
       timer = setTimeout(() => { void run() }, wait)
+      _waiting.add(cancel)
     },
     async flush() { clearTimer(); await run() },
-    cancel() { clearTimer(); pending = false },
+    cancel,
     restoring: () => holds > 0,
     duringRestore<T>(hydrate: () => T): T {
       holds++

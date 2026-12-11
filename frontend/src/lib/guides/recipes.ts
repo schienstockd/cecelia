@@ -114,8 +114,12 @@ export const RECIPES: RecipeDef[] = [
       },
       {
         guide: 'gate-populations',
-        why: 'Drop debris on volume × surface:volume; gate sparse populations first, the abundant last.',
+        why: 'Gate the populations the spatial steps compare; sparse populations first, the abundant last.',
         assist: { where: 'terminal', text: 'Proposes a gate you review (✦), and moves or removes only its own; Kiwi describes one' },
+      },
+      {
+        guide: 'check-populations',
+        why: 'Check each gate caught the cells you meant: their markers, counts and proportions across images.',
       },
       { guide: 'spatial-analysis', why: 'The neighbour graph first, then who touches whom.', assist: READOUT },
       {
@@ -146,6 +150,10 @@ export const RECIPES: RecipeDef[] = [
         why: 'Too many markers to gate by hand: Leiden finds the populations, you name them.',
         assist: { where: 'kiwi', text: 'Describes a cluster from its marker profile; you name it' },
       },
+      {
+        guide: 'check-populations',
+        why: 'Check each named population is what you called it: its markers, counts and proportions across sections.',
+      },
       { guide: 'spatial-analysis', why: 'The neighbour graph is what tissue regions are clustered from.', assist: READOUT },
       {
         guide: 'cluster-regions',
@@ -170,6 +178,7 @@ export const RECIPES: RecipeDef[] = [
     steps: [
       { guide: 'import-images', why: 'One movie per acquisition; group them into sets by mouse or condition.' },
       ACQ_CHECK,
+      { guide: 'fix-metadata', why: 'Pixel size and frame interval set every speed; channel names are what you gate on.' },
       {
         guide: 'drift-correct',
         why: 'Tissue drift would read as movement in every track — remove it before any analysis.',
@@ -207,7 +216,7 @@ export const RECIPES: RecipeDef[] = [
       },
       {
         guide: 'gate-populations',
-        why: 'QC before tracking: gate out debris and doublets on size × intensity, then track the gate.',
+        why: 'You track what you gate: gate the cells you want to follow, e.g. leave out debris on size × intensity.',
         assist: { where: 'terminal', text: 'Proposes a gate you review (✦), and moves or removes only its own; Kiwi describes one' },
       },
       {
@@ -243,6 +252,7 @@ export const RECIPES: RecipeDef[] = [
     steps: [
       { guide: 'import-images', why: 'One movie per acquisition; group them into sets by condition.' },
       ACQ_CHECK,
+      { guide: 'fix-metadata', why: 'Pixel size and frame interval set every speed and distance to the structure.' },
       { guide: 'drift-correct', why: 'Tissue drift would read as movement in every track — remove it first.' },
       { guide: 'af-correct', optional: true, why: 'Only if one channel\'s signal shows in another.' },
       {
@@ -250,7 +260,7 @@ export const RECIPES: RecipeDef[] = [
         why: 'The cells and the structure as separate segmentations, each with its own model.',
         assist: SEGMENT_QC,
       },
-      { guide: 'gate-populations', why: 'Gate out debris before tracking, then track the gate.' },
+      { guide: 'gate-populations', why: 'You track what you gate: gate the cells you want to follow along the structure.' },
       { guide: 'track-cells', why: 'The composite, so tracks arrive measured.' },
       {
         page: '/spatial', label: 'Cell contacts (meshes)',
@@ -278,7 +288,7 @@ export const RECIPES: RecipeDef[] = [
       ACQ_CHECK,
       { guide: 'fix-metadata', why: 'Pixel size and frame interval set every speed.' },
       { guide: 'segment-an-image', why: 'Cellpose on the nuclear stain finds the cells.', assist: SEGMENT_QC },
-      { guide: 'gate-populations', why: 'Gate out debris and fragments before tracking, then track the gate.' },
+      { guide: 'gate-populations', why: 'You track what you gate: gate the cells you want to follow, e.g. leave out fragments.' },
       {
         guide: 'track-cells',
         why: 'The composite, so tracks arrive measured, e.g. straightness for directed motion.',

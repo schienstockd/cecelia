@@ -300,9 +300,10 @@ function hmm_fit_states(df::DataFrame, measures::AbstractVector{<:AbstractString
 
     seqs    = Vector{Vector{Float64}}[]   # per-track obs vectors
     seq_idx = Vector{Int}[]               # original row indices, aligned
+    mcols = [_col_or(df[!, m], NaN) for m in measures]   # each measure once (only valid rows are read), never `df[i, m]` per cell
     for key in order
         idxs = sort(groups[key]; by=i -> Float64(tcol[i]))
-        M = [Float64[Float64(df[i, m]) for m in measures] for i in idxs]
+        M = [Float64[mc[i] for mc in mcols] for i in idxs]
         noise_filter > 1 && (M = _running_mean_vecs(M, noise_filter))
         push!(seqs, M)
         push!(seq_idx, idxs)

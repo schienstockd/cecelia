@@ -60,10 +60,13 @@ struct TaskJob
     on_hpc::Function            # (stage, job_id) — a cluster run's progress (HPC_PLAN Q4)
 end
 
-# The run's env plus `scaleDefaulted` ({axis: {reason, used}}, see `run_scale_defaults`) when it
-# assumed a scale.
-_run_env_with_scale(env::AbstractDict, d) =
-    (d === nothing || isempty(d)) ? env : merge(env, Dict{String,Any}("scaleDefaulted" => d))
+# The run's env plus `scale` (the scale it computed with, `run_scale_used` — chain reuse compares it) and
+# `scaleDefaulted` ({axis: {reason, used}}, see `run_scale_defaults`) when it assumed a scale.
+function _run_env_with_scale(env::AbstractDict, d, used = nothing)
+    out = used === nothing ? env : merge(env, Dict{String,Any}("scale" => used))
+    (d === nothing || isempty(d)) ? out : merge(out, Dict{String,Any}("scaleDefaulted" => d))
+end
+_run_scale_used_or_nothing(img) = try run_scale_used(img) catch; nothing end
 
 # What the scheduler hands a task beside its own params: its id, the profile that launched it (`_by`) and
 # how the asker came in (`_via` from `caller_stamp()`: "claude", "app", or "" when it did not say), which
@@ -116,6 +119,8 @@ function _execute_job!(job::TaskJob)
     # DECLARED scale. Warned in the task log now, stamped on the
     # run log's `env.scaleDefaulted` at close, and banked as QC once the run is done. Never blocks.
     defaulted = Dict{String,Dict{String,Any}}()   # image uid → axis → {reason, used}
+    # The scale each target computes with, read now (before the run) — `env.scale`, see `run_scale_used`.
+    scale_used = Dict{String,Any}(tgt.uid => _run_scale_used_or_nothing(tgt) for tgt in log_targets)
     try
         need = task_requires_scale(job.task)
         for tgt in log_targets
@@ -214,7 +219,8 @@ function _execute_job!(job::TaskJob)
                 close_run_log!(tgt, job.id, string(final);
                                fun_name = fun_name, value_name = value_name, params = job.params,
                                pool = rec.pool_name, by = rec.by, caller = rec.caller,
-                               env = _run_env_with_scale(run_env_of(result), get(defaulted, tgt.uid, nothing)),
+                               env = _run_env_with_scale(run_env_of(result), get(defaulted, tgt.uid, nothing),
+                                                         get(scale_used, tgt.uid, nothing)),
                                usage = run_usage(usage), source,
                                unchanged = final === TASK_DONE && run_unchanged(result))
             end
@@ -249,7 +255,8 @@ function _execute_job!(job::TaskJob)
                 close_run_log!(tgt, job.id, "failed";
                                fun_name = fun_name, value_name = value_name, params = job.params,
                                pool = rec.pool_name, by = rec.by, caller = rec.caller,
-                               env = _run_env_with_scale(Dict{String,Any}(), get(defaulted, tgt.uid, nothing)),
+                               env = _run_env_with_scale(Dict{String,Any}(), get(defaulted, tgt.uid, nothing),
+                                                         get(scale_used, tgt.uid, nothing)),
                                usage = run_usage(usage), source)
             end
         catch; end

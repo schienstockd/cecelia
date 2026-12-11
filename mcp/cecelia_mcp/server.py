@@ -250,7 +250,7 @@ def list_images(project_uid: str) -> list:
 
 
 @_tool
-def get_image_info(project_uid: str, image_uid: str) -> dict:
+def get_image_info(project_uid: str, image_uid: str, fields: list[str] | None = None) -> dict:
     """One image's full metadata: channels, dimensions, physical sizes, label props, QC, run log,
     and for a crop `cropSource` {uid, valueName, box} — add box x0/y0/z0/t0 to map its coordinates
     into the source (-1 = axis kept whole). `acquisition` (when the source format has a reader) holds
@@ -265,9 +265,23 @@ def get_image_info(project_uid: str, image_uid: str) -> dict:
     doi, url, licence; `from` "image" or "set"; `confirmed` false = a suggestion import made from a
     repository ID) or null when unknown: cite it for someone else's images, and never guess one when
     it is null. The user's note is not here: get_image_notes reads it
-    (one tool, so a turn that must not see the analyst's notes withholds just that one)."""
+    (one tool, so a turn that must not see the analyst's notes withholds just that one).
+
+    `fields` = the top-level keys to return (e.g. ["channels", "acquisition"]) when the whole record is
+    more than you need; omit it for everything. An unknown key is an error listing the valid ones."""
     img = _strip_discovery_image(_client.get_image_meta(project_uid, image_uid).get("image", {}))
-    return {k: v for k, v in img.items() if k != "note"} if isinstance(img, dict) else img
+    if not isinstance(img, dict):
+        return img
+    info = {k: v for k, v in img.items() if k != "note"}
+    return _only_keys(info, fields, "field") if fields else info
+
+
+def _only_keys(d: dict, keys: list[str], what: str) -> dict:
+    """`d` cut to `keys`; an unknown key is a `ToolError` naming the valid ones, never an empty result."""
+    unknown = [k for k in keys if k not in d]
+    if unknown:
+        raise ToolError(f"unknown {what} {', '.join(map(repr, unknown))}; valid: {', '.join(sorted(d))}")
+    return {k: d[k] for k in keys}
 
 
 @_tool
@@ -644,7 +658,7 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
     click, not their work. 409 if the name is taken (pick another; never try to replace theirs).
 
     `plots` is a list, in reading order, of:
-      {plot, measure?, chart?, pops?, groupBy?, statUnit?, imageAgg?}
+      {plot, measure?, chart?, pops?, groupBy?, statUnit?, imageAgg?, perPop?}
       - `plot`     the plot-spec id from get_plot_catalogue (e.g. "track_measures"). REQUIRED.
       - `chart`    one the spec offers ("boxplot", "violin", …); defaults to its first.
       - `measure`  one the spec carries (e.g. "live.track.speed"); defaults to the spec's own.
@@ -657,11 +671,18 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
         with a population's own type produced a board where every panel said "Select one or more
         populations", and the request is now rejected rather than written.
       - `statUnit` "individual" (every cell/track a point), "image" (each image collapsed to one
-                   `imageAgg`, "mean"/"median") or "replicate" (each replicate of the set's experiment
-                   design, e.g. each mouse). PREFER "image" when per-image n is
+                   `imageAgg`, "mean"/"median"/"sum" — sum = the image's total, e.g. the summed area
+                   of its specks) or "replicate" (each replicate of the set's experiment
+                   design, e.g. each mouse) or "unit" (each design unit inside a replicate, e.g. each
+                   location; the test then counts locations). PREFER "image" when per-image n is
                    small — pooling every track across images treats one image's 400 tracks as 400
                    replicates. On a set with a design, leave `statUnit` and `compare_by` unset: the
                    board then compares the design's group with its replicate as the unit.
+      - `perPop`   one of the plot's `pops`, which then becomes the denominator instead of a series:
+                   each image's value is divided by that population's count in the image ("specks in
+                   contact per nucleus" = Population summary, pops [the specks, the nuclei], perPop
+                   the nuclei; "their area per nucleus" = Cell properties, measure "area", statUnit
+                   "image", imageAgg "sum"). Only for an image's count or total, not a mean.
       - `title`    optional slot caption, on any plot.
     `plot` may instead be a board VIEW key — the plots that are not specs — with its own fields:
       - "gatingStrategy" {image?, valueName?, popType?, pop?, hierarchy?} — the gates leading to `pop`
@@ -716,12 +737,42 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
 
 
 @_tool
+def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
+    """ADD plots to the WORKBENCH of one set — the /workbench page, where the user and you discuss a set
+    on one free canvas. NOT the Analysis page: when the user says "the workbench", use this tool, and
+    use add_analysis_board only when they ask for a board on the Analysis page.
+
+    Additive: it cannot move, change or remove anything on the Workbench, yours included. The plots
+    appear on the user's open Workbench without a reload, marked as yours (✦), beside what they placed;
+    they move or close them like their own. `set_uid` is the set whose Workbench gets them (list_images
+    reports each image's set); it is never read from what the user has open, so name it.
+
+    `plots` takes exactly the entries add_analysis_board takes (plot, measure, chart, pops, groupBy,
+    statUnit, imageAgg, perPop, title), validated the same way, with these views:
+      - "gatingStrategy", "trackPaths", "trackDiagnostics", "popPositions", "hmmStateCards",
+        "motifCards", "figure" — the fields as in add_analysis_board;
+      - "runs" (the set's task runs, as the Task Manager lists them) — no fields. There is no images
+        unit: the Workbench page lists the set's images in its own table, so don't add one;
+      - "populations" — one image's population tree, gates and counts, read-only: optional `image`
+        (an image uid; default the set's first) and `popType` ("flow" gated cells, default, or "track");
+      - "analysis" — one finished kept analysis run's tables and figures (promote_scratch keeps them):
+        `name` and `run`, both required (list_notebooks `keptAnalyses` lists the runs).
+    The clustering views are not on the Workbench; put those on a board.
+
+    There is no `compare_by`: what the plots compare across images is the Workbench's own control,
+    which follows the set's experiment design when it has one. Leave `statUnit` unset on such a set.
+    Name what you added and which values you defaulted. The reply's `resolvedPops` is as in
+    add_analysis_board."""
+    return _client.add_to_workbench(project_uid, set_uid, plots)
+
+
+@_tool
 def get_analysis_boards(project_uid: str) -> dict:
     """The Analysis boards this project already has, and WHAT EACH ONE SHOWS — read this before
     proposing a figure, so you extend the user's thinking instead of rebuilding it.
 
     Returns `boards: [{name, cols, rows, plots: [{slot, kind, ref, measure?, chart?, popType?,
-    groupBy?, statUnit?, imageAgg?, pops?, highlight?, features?, title?}]}]`. `ref` is the plot-spec
+    groupBy?, statUnit?, imageAgg?, perPop?, pops?, highlight?, features?, title?}]}]`. `ref` is the plot-spec
     id (summary) or interactive view key; `pops` are the plotted populations as `valueName/pop`. Empty
     slots are omitted, so `plots: []` means a board exists but is blank. A SUMMARY, not the stored
     layout — grid geometry and styling are the user's and are not exposed.
@@ -729,11 +780,11 @@ def get_analysis_boards(project_uid: str) -> dict:
     `statUnit` is the SUMMARY LEVEL, and two boards that differ only there are NOT duplicates:
     "individual" plots every cell/track as its own point, "image" collapses each image to one
     `imageAgg` (e.g. mean) value first, "replicate" each replicate of the set's experiment design
-    (e.g. each mouse) — the same measures asked at two different levels, which is a
+    (e.g. each mouse), "unit" each design unit inside one (e.g. each location) — the same measures asked at two different levels, which is a
     normal and deliberate pair to keep side by side. Read it before saying a board repeats another.
     It is stored explicitly and removed where a plot has no summary level, so an ABSENT `statUnit`
-    means exactly that — not "left at the default". `imageAgg` ("mean"/"median") comes with it and
-    says how each image is collapsed.
+    means exactly that — not "left at the default". `imageAgg` ("mean"/"median"/"sum") comes with it and
+    says how each image is collapsed; `perPop`, when set, is the population each image is divided by.
 
     Use it to (a) not duplicate a board that already answers the question, (b) match the measures and
     populations the user already chose rather than inventing your own, and (c) name a new board so it
@@ -797,7 +848,9 @@ def get_analysis_lineage(project_uid: str, image_uid: str = "", set_uid: str = "
           Runs that were skipped (never dispatched) are not listed. This IS the "denoised → segmented →
           tracked → clustered" story, in order.
         - `segmentations`: the label-set value_names; `tracked`: those with a per-track table.
-        - `clusterRuns`: `[{suffix, valueNames}]` — each clustering run and the label sets it clustered.
+        - `clusterRuns`: `[{suffix, granularity, valueNames}]` — each clustering run and the label sets it
+          clustered together; a suffix shared by separate runs (cell vs track, or segmentations clustered
+          separately) is listed once per run.
         - `gatedPops`: `[{valueName, popType, n, pops}]` — gate-defined populations (names/counts only).
         - `stale`: outputs whose producing run read an input a LATER run replaced (a re-smooth under a
           segmentation, a re-segmentation under its tracking) — `{name, ns?, into?, run, because,
@@ -812,7 +865,10 @@ def get_analysis_lineage(project_uid: str, image_uid: str = "", set_uid: str = "
         diverge (missing a stage the others ran, or excluded). Start here to spot the odd image out.
 
     Summary-level only (names/counts/order — no raw cell/track rows). Reads current on-disk state."""
-    return _client.get_analysis_lineage(project_uid, image_uid or None, set_uid or None)
+    out = _client.get_analysis_lineage(project_uid, image_uid or None, set_uid or None)
+    return issue_report.note_failed_runs(
+        out, any((st or {}).get("status") == "failed"
+                 for im in out.get("images") or [] for st in (im or {}).get("steps") or []))
 
 
 @_tool
@@ -833,7 +889,9 @@ def get_methods_report(project_uid: str, set_uid: str = "", run_id: str = "",
 
 
 @_tool
-def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "") -> dict:
+def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "",
+                    value_names: list[str] | None = None, pop_type: str = "",
+                    fields: list[str] | None = None) -> dict:
     """Population DEFINITIONS per image — the detail behind lineage's `gatedPops`. Use this to know what
     a population actually MEANS: its gate geometry, filter rule or combination, and where it sits in the tree. Scope
     with `image_uid` / `set_uid`, or omit both for the whole project.
@@ -861,10 +919,58 @@ def get_populations(project_uid: str, image_uid: str = "", set_uid: str = "") ->
         = the `pops` combined with `op`, minus every `not`, ∩ parent ("qc except OTI" = parent /qc,
         pops [], not [/qc/OTI]). Reproduce one with add_boolean_pop, never by drawing a gate.
     `truncated: true` means the list was capped (many pops); the definitions are cheap sidecar reads.
+    An image whose list is IDENTICAL to an earlier image's carries `populationsSameAs: <that uid>`
+    instead of a copy (a set gated alike repeats one tree per image).
 
     Definitions only — membership COUNTS (n cells/tracks per pop) are not here (they need computing gates
-    over the full table); that's the measure summary. Reads current on-disk state."""
-    return _client.get_populations(project_uid, image_uid or None, set_uid or None)
+    over the full table); that's the measure summary. Reads current on-disk state.
+
+    NARROW A SET-WIDE CALL — a whole set's definitions (every image × every pop, polygon vertices
+    included) can be more than reaches you in one result: `value_names` = the segmentations you need
+    (e.g. ["tissues"]), `pop_type` = one type ("clust", "flow", …), `fields` = the per-population keys
+    to keep (e.g. ["parent", "popType", "filter", "stale"]; `path` is always kept). An unknown value
+    name, type or field is an error listing the valid ones. Omitted, the reply is as above."""
+    out = _client.get_populations(project_uid, image_uid or None, set_uid or None)
+    out = _narrow_populations(out, value_names, pop_type, fields) if (value_names or pop_type or fields) else out
+    return _share_repeated_populations(out)
+
+
+def _share_repeated_populations(out: dict) -> dict:
+    """`out` with each image's `populations` that repeats an earlier image's exactly replaced by
+    `populationsSameAs: <uid>` — 16 movies gated alike were 16 copies of one tree, 36 KB of a result."""
+    first: dict[str, str] = {}
+    images = []
+    for im in out.get("images") or []:
+        pops = im.get("populations")
+        key = json.dumps(pops, sort_keys=True) if pops else None
+        if key is not None and key in first:
+            images.append({**{k: v for k, v in im.items() if k != "populations"}, "populationsSameAs": first[key]})
+            continue
+        if key is not None and im.get("uid"):
+            first[key] = im["uid"]
+        images.append(im)
+    return {**out, "images": images} if "images" in out else out
+
+
+def _narrow_populations(out: dict, value_names, pop_type: str, fields) -> dict:
+    """`out` with each image's `populations` cut to `value_names` / `pop_type`, each pop to `fields`."""
+    pops = [p for im in out.get("images") or [] for p in im.get("populations") or []]
+    for what, asked, have in (("value name", value_names or [], {p.get("valueName") for p in pops}),
+                              ("pop type", [pop_type] if pop_type else [], {p.get("popType") for p in pops}),
+                              ("field", fields or [], {k for p in pops for k in p})):
+        unknown = [a for a in asked if a not in have]
+        if unknown:
+            raise ToolError(f"unknown {what} {', '.join(map(repr, unknown))}; valid: "
+                            f"{', '.join(sorted(map(str, have))) or 'none in this scope'}")
+    keep = None if not fields else ["path", *[f for f in fields if f != "path"]]
+
+    def one(p):
+        return {k: p[k] for k in keep if k in p} if keep else p
+    images = [{**im, "populations": [one(p) for p in im.get("populations") or []
+                                     if (not value_names or p.get("valueName") in value_names)
+                                     and (not pop_type or p.get("popType") == pop_type)]}
+              for im in out.get("images") or []]
+    return {**out, "images": images}
 
 
 # The gating toolset — gate_histogram, gate_plot, gate_cells_view, gate_examples, gate_stats, add_gate,
@@ -929,25 +1035,28 @@ def get_behaviour_summary(project_uid: str, image_uid: str = "", set_uid: str = 
 
 
 @_tool
-def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = "") -> dict:
+def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = "", run: str = "") -> dict:
     """CLUSTERING summary per image — for each clustering run, how the cells/tracks landed. Scope with
     `image_uid` / `set_uid`; omit both for the whole project.
 
     Per image, `clusters` is a list, one entry per (segmentation × run):
       `{valueName, suffix, granularity: cell|track, nClusters, n, largestFrac, sizes: [{value, n,
-      fraction}]}`, and a top-level `featuresByRun: {suffix => features}`.
-      - `suffix` is the run id (e.g. "movement"/"test"); `granularity` "cell" = clustPops, "track" =
-        clustTracks. The measure list a run clustered on is in `featuresByRun[suffix]` (same for every
-        image, so it's given once — not repeated per entry).
-      - ONE `suffix` on SEVERAL `valueName`s is ONE JOINT run over those segmentations, not a run each:
-        clustering pools the selected populations, so cluster 3 means the same thing on each of them and
-        any named cluster populations are shared across them all (get_populations lists those names
-        under EVERY member segmentation). Read the sizes per valueName, but the run once.
+      fraction}], run?}`, and a top-level `featuresByRun: {run => features}`.
+      - `suffix` names the run (e.g. "movement"/"test"); `granularity` "cell" = clustPops, "track" =
+        clustTracks. The measure list a run clustered on is in `featuresByRun[run]`, given once — not
+        repeated per entry. The run key is the bare `suffix` unless two runs share it (segmentations
+        clustered SEPARATELY under one name, or a cell + a track run): then each is
+        `suffix@granularity:segmentations@images` and the entry carries it as `run`.
+      - ONE run on SEVERAL `valueName`s is ONE JOINT run over those segmentations: clustering pools the
+        selected populations, so cluster 3 means the same thing on each of them and any named cluster
+        populations are shared across them all (get_populations lists those names under EVERY member
+        segmentation). Read the sizes per valueName, but the run once. Different `run` keys on one
+        suffix are unrelated clusterings — cluster 3 of one is not cluster 3 of the other.
       - `largestFrac` near 1.0 (one cluster swallowing most points) or a very low `nClusters` vs peers
         means a near-uninformative / collapsed clustering for that image — worth flagging.
 
     WHAT DEFINES EACH CLUSTER — top-level `profiles`, one per RUN (pooled over every image + segmentation
-    it ran on, even when you scoped to one image): `{suffix, granularity, imageUids, valueNames, clusters,
+    it ran on, even when you scoped to one image): `{run, suffix, granularity, imageUids, valueNames, clusters,
     n, features: [{feature, z}], missingFeatures}` — the numbers the cluster heatmap shows. `z[i]` is
     cluster `clusters[i]`'s mean of that feature, z-scored ACROSS the run's clusters (row mean 0, sd 1;
     null = undefined), so it is relative: +1.5 = "highest of these clusters", not "fast" in µm/s. Read a
@@ -958,7 +1067,7 @@ def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = ""
     features; a NAME ("scanning", "arrested") is the user's call — propose, never assert. With few
     clusters the z-scores are coarse (3 clusters ⇒ values near ±1).
 
-    REFINE RUNS — top-level `runs: {suffix => {params, refines?: {pop, run}, stale?}}` (cell runs).
+    REFINE RUNS — top-level `runs: {run => {params, refines?: {pop, run}, stale?}}` (cell runs).
     `params.resolution` is the Leiden resolution the run used (absent on runs recorded before it was).
     A run with `refines` clustered ONLY the cells of cluster population `pop` of run `run` — usually at a
     higher resolution, to split a mixed population ("gating with clustering"); its z-scores are across
@@ -966,8 +1075,40 @@ def get_cluster_summary(project_uid: str, image_uid: str = "", set_uid: str = ""
     (add_cluster_pops places them there). `stale` = why it no longer matches its source (the source
     population picks other clusters, its run was re-run or deleted) — say so before reading it.
     Summary-level (sizes + per-cluster means, not raw cluster assignments). Reads current on-disk
-    state."""
-    return _client.get_cluster_summary(project_uid, image_uid or None, set_uid or None)
+    state.
+
+    `run` = ONE run's key (as `featuresByRun` / `profiles` name it, for the same scope) when the whole
+    summary is more than you need: every section then holds only that run, and images it is not on are
+    left out. An unknown key is an error listing the valid ones."""
+    out = _client.get_cluster_summary(project_uid, image_uid or None, set_uid or None)
+    return _one_cluster_run(out, run) if run else out
+
+
+def _one_cluster_run(out: dict, run: str) -> dict:
+    # A per-image entry names its run in `run` only when that is not its bare suffix (the Julia
+    # `_collect_cluster_cols!`), so its key is `run`, else `suffix`.
+    def key(e):
+        return e.get("run") or e.get("suffix")
+    images = out.get("images") or []
+    profiles = out.get("profiles") or []
+    valid = ({key(e) for im in images for e in im.get("clusters") or []}
+             | set(out.get("featuresByRun") or {}) | set(out.get("runs") or {})
+             | {p.get("run") for p in profiles})
+    valid.discard(None)
+    if run not in valid:
+        raise ToolError(f"unknown run {run!r}; valid: {', '.join(sorted(valid)) or '(no clustering runs in scope)'}")
+    kept = []
+    for im in images:
+        entries = [e for e in im.get("clusters") or [] if key(e) == run]
+        if entries:
+            kept.append({**im, "clusters": entries})
+    return {
+        **out,
+        "images": kept,
+        "featuresByRun": {k: v for k, v in (out.get("featuresByRun") or {}).items() if k == run},
+        "profiles": [p for p in profiles if p.get("run") == run],
+        "runs": {k: v for k, v in (out.get("runs") or {}).items() if k == run},
+    }
 
 
 # the per-image analysis slices of /api/analysis/spatial — one MCP tool each
@@ -1118,11 +1259,15 @@ def get_chains(project_uid: str) -> dict:
       - `templates`: `[{name, nodes: [{id, fun, scope}], edges: [{from, to}], startTargets}]` — the wired
         DAG per chain (`fun` is the task, `scope` image/set/incremental; `edges` are node→node). This is
         the configured pipeline, distinct from what the run log shows actually ran.
-      - `runs`: recent chain executions, newest first — `{id, chainName, at, imageCount, nodeStatus}`;
-        `nodeStatus` counts node outcomes across images (done/failed/skipped/…). A run with `failed` nodes
-        is a pipeline that broke partway — cross-check get_task_log.
+      - `runs`: recent chain executions, newest first — `{id, chainName, at, imageCount, nodeStatus,
+        reusedNodes}`; `nodeStatus` counts node outcomes across images (done/failed/skipped/…). A run with
+        `failed` nodes is a pipeline that broke partway — cross-check get_task_log. `reusedNodes` = how
+        many of the `done` nodes reused an earlier run's output and ran nothing in this run
+        (`done - reusedNodes` actually ran).
     Project-level (no image/set scope). Reads current on-disk state."""
-    return _client.get_chains(project_uid)
+    out = _client.get_chains(project_uid)
+    return issue_report.note_failed_runs(
+        out, any(((r or {}).get("nodeStatus") or {}).get("failed", 0) > 0 for r in out.get("runs") or []))
 
 
 @_tool
@@ -1142,6 +1287,9 @@ def suggest_chain(project_uid: str, image_uids: list[str], keep: list[str] | Non
         looks the same as a kept result, so ASK which to keep; pass their ids as `keep` to rebuild.
       - `conflicts` — `[{nodeId, param, values: {imageUid: value}}]`: the exemplars used different
         values. The template holds the latest; never pick for the user — show the values and ask.
+        A `null` value means that exemplar's run LEFT THE PARAM OUT (a µm default the server scales to
+        each image, or a param the run predates): if the user picks it, DROP the key from the node's
+        `params` — never write `param: null` (create_chain drops a null param for you, too).
       - `notReplayed` (left out, with why), `reusedModels`, `gateSteps`, `valid` + `error`.
 
     Follow the SAME steps as the dialog, so a chain you build and one the user builds there are
@@ -1824,7 +1972,12 @@ def read_lab_log(project_uid: str) -> str:
 def list_notebooks(project_uid: str) -> dict:
     """List a project's notebooks (name, file, description, current version) plus the shipped examples.
     Use it to find the `file` for get_notebook / set_notebook_description when the user refers to a
-    notebook by name."""
+    notebook by name.
+
+    `keptAnalyses` lists the project's kept analyses (promote_scratch: Python kept as module
+    `analysis.<name>`), one entry per run: `{name, run, outDir, finished, images, files, at, sha256}`
+    (`sha256`: the code the run ran, when its run log still has it). Their
+    tables are in `outDir`; `finished: false` = the run never finished and its tables are partial."""
     return _client.list_notebooks(project_uid)
 
 
@@ -2182,7 +2335,9 @@ def create_chain(project_uid: str, name: str, nodes: list, edges: list,
         rejected, not silently accepted.
       - `params` — **SPARSE: set only what you mean to change.** Every param you omit is filled from
         the task's spec default when the user opens the chain, so restating defaults is noise. Read
-        get_module_params first so the keys are real and numbers are in range.
+        get_module_params first so the keys are real and numbers are in range. A `null` value is
+        dropped before sending — the same as omitting the param (the server fills its default, a µm
+        one at each image's scale).
       - `scope` — omit it. It defaults from the task's own spec, so a set-scope (picnic) task like
         behaviour.hmm or clustTracks.cluster becomes a picnic node on its own.
       - `resource_pool` — omit unless you mean it (cpu / gpu / io / hpc); the task spec knows.
@@ -2409,14 +2564,36 @@ def set_plot_view(project_uid: str, plot_id: str, settings: dict) -> dict:
     `measure`, `statUnit` … Each name and value must be one `get_plot_image`'s `settings` lists for
     this plot (take one first); a multi setting takes the full list, e.g.
     `{"colourBy": "population", "colourPops": ["trackclust::B/movement/fast", …]}`.
+    A summary plot also lists `pops`: the populations it draws, as "valueName/pop" exactly as
+    get_populations names them, e.g. `{"pops": ["Tcells/qc/OTI/_tracked", …]}`. On a canvas where one
+    selection drives every plot, setting it first gives each plot its own copy of that selection (the
+    canvas's per-plot scope, as the user's switch does, so nothing else drawn changes), then sets this one.
+    Tell the user when that happens: from then on their own population ticks change only the active plot.
 
     PARTIAL — only the names given change. SAVED as that plot's settings on its board, like a change
     the user makes by hand — so change only what they asked for, or what you need to look at and
-    say so. Never touches data, gates or populations. Returns `{settings}` after the change
+    say so. Never touches data, gates or the populations themselves. Returns `{settings}` after the change
     (`rejected` = names refused and why; the others still applied); `{reason: "not_open" |
     "not_on_screen"}` as `get_plot_image`. Then `get_plot_image` to see the result.
     """
     return _client.set_plot_view(project_uid, plot_id, settings)
+
+
+@_gui_tool
+def arrange_plots(project_uid: str, rows: list) -> dict:
+    """LAY OUT the plots on one open canvas (the Workbench, or a module page's summary-plot canvas —
+    ids starting `summary:`; not the gating, clustering or model canvases, nor a board) in rows —
+    "organise the plots". `rows` is a list of rows, top to bottom, each a list of plot ids left to
+    right, as list_open_plots gives them (all on ONE canvas), e.g.
+    `[["summary:workbench:S:3", "summary:workbench:S:8"], ["summary:workbench:S:4", …]]`.
+
+    Each row splits the canvas width; every row gets the same height, as the user's Tile does. Plots
+    you leave out go in rows below, so none ends up under another. Positions and sizes only, as Tile:
+    nothing is closed or changed — the user's plots included. Saved like the user's own Tile,
+    so do it when they ask, and say which plots went where (a plot that does not help, name it and let
+    them close it). Returns `{arranged, unknown?}` (`unknown`: ids not open on that canvas), or
+    `{reason: "not_open" | "not_on_screen"}` as `get_plot_image`."""
+    return _client.arrange_plots(project_uid, rows)
 
 
 @_gui_tool

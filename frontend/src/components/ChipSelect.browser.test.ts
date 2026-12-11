@@ -1,18 +1,27 @@
 // ChipSelect and CcToggle with real clicks, keys and drags, and the layout each dialect promises.
 // docs/todo/GUI_TESTING_PLAN.md, P3c.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { h, ref } from 'vue'
 import { userEvent } from 'vitest/browser'
 import ChipSelect, { type ChipOption } from './ChipSelect.vue'
 import CcToggle from './CcToggle.vue'
+import { useSettingsStore } from '../stores/settings'
 import { frames, mountInto } from '../test/browser/mount'
 
 const opts = (n: number) => Array.from({ length: n }, (_, i) => ({ value: `v${i}`, label: `Chip ${i}` }))
 
+const PREF_KEY = 'cc.bulkToggleClearsFirst'
+afterEach(() => localStorage.removeItem(PREF_KEY))
+
 function chips(props: { options: ChipOption[] } & Record<string, unknown>, initial: string | string[] | null,
-               style = 'width:600px') {
+               style = 'width:600px', clearFirst = true) {
   const model = ref<string | string[] | null>(initial)
+  // The preference is read when the store is made (each mount has its own pinia), so it is seeded in
+  // localStorage rather than assigned: an assignment is a change, and a change PATCHes the profile.
+  if (clearFirst) localStorage.removeItem(PREF_KEY)
+  else localStorage.setItem(PREF_KEY, 'false')
   const host = mountInto({
+    setup() { expect(useSettingsStore().bulkToggleClearsFirst).toBe(clearFirst) },
     render: () => h('div', { style }, [h(ChipSelect, { ...props, modelValue: model.value,
       'onUpdate:modelValue': (v: string | string[]) => { model.value = v } })]),
   })
@@ -31,8 +40,16 @@ describe('ChipSelect picking', () => {
     expect(model.value).toBe('')
   })
 
-  it('multiple keeps PICK order; All fills, and clears a full selection', async () => {
-    const { model, chip } = chips({ options: opts(4), multiple: true, selectAll: true }, [])
+  it('All clears a partial selection first (the default), then fills', async () => {
+    const { model, chip } = chips({ options: opts(4), multiple: true, selectAll: true }, ['v3', 'v1'])
+    await userEvent.click(chip('All'))
+    expect(model.value).toEqual([])
+    await userEvent.click(chip('All'))
+    expect([...(model.value as string[])].sort()).toEqual(['v0', 'v1', 'v2', 'v3'])
+  })
+
+  it('multiple keeps PICK order; with fill first All completes, and clears a full selection', async () => {
+    const { model, chip } = chips({ options: opts(4), multiple: true, selectAll: true }, [], undefined, false)
     await userEvent.click(chip('Chip 3'))
     await userEvent.click(chip('Chip 1'))
     expect(model.value).toEqual(['v3', 'v1'])
@@ -69,7 +86,8 @@ describe('ChipSelect picking', () => {
   })
 
   it('reorderable: All picks the rest where they sit, not at the end', async () => {
-    const { model, chip } = chips({ options: opts(3), multiple: true, reorderable: true, selectAll: true }, ['v0', 'v2'])
+    const { model, chip } = chips({ options: opts(3), multiple: true, reorderable: true, selectAll: true }, ['v0', 'v2'],
+                                  undefined, false)
     await frames()
     await userEvent.click(chip('All'))
     await frames()

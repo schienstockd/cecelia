@@ -117,7 +117,7 @@ pop_path(parent::AbstractString, name::AbstractString) =
 # replace the `old` path prefix with `new` (boundary-aware: matches `old` or `old/…`)
 function _replace_prefix(path::AbstractString, old::AbstractString, new::AbstractString)::String
     path == old && return new
-    startswith(path, old * "/") && return new * path[(length(old)+1):end]
+    startswith(path, old * "/") && return new * path[(ncodeunits(old)+1):end]   # bytes: "γδ" is 2 chars, 4 bytes
     path
 end
 

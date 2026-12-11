@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  captureViewState, applyViewState, channelHexFrom, propsUrl,
+  captureViewState, applyViewState, channelHexFrom, isToggleChannelHex, propsUrl,
   type ApplyTarget, type ViewerViewState,
 } from './viewerProps'
 import type { ViewerChannel, ViewerMeta, OrbitCamera } from './volumeViewer'
@@ -24,6 +24,19 @@ describe('channelHexFrom', () => {
   })
   it('empty LUT → empty string', () => {
     expect(channelHexFrom([])).toBe('')
+  })
+})
+
+describe('isToggleChannelHex', () => {
+  const server = [[0, 0, 0], [0, 1, 0]]   // #00ff00
+  it('the server default and the distinct hue are toggle colours, case-insensitive', () => {
+    expect(isToggleChannelHex('#00FF00', server, '#3366cc')).toBe(true)
+    expect(isToggleChannelHex('#3366CC', server, '#3366cc')).toBe(true)
+  })
+  it('any other hex is a user pick', () => {
+    expect(isToggleChannelHex('#ff00ff', server, '#3366cc')).toBe(false)
+    expect(isToggleChannelHex('#ff00ff', undefined, undefined)).toBe(false)
+    expect(isToggleChannelHex('', server, '#3366cc')).toBe(false)
   })
 })
 

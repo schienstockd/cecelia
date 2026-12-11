@@ -197,7 +197,8 @@ export interface TestLookup { found: boolean; skipped: string | null }
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Find a test by name in a test file's source and say whether it is marked skipped or broken.
- *  Julia: `@testset "name"` (its block must hold no `@test_skip`/`@test_broken`). Python: `def name(`
+ *  Julia: `@testset "name"` (no `@test_skip`/`@test_broken` at its own level — one under an `if`, as
+ *  on a missing fixture, is conditional). Python: `def name(`
  *  (no unconditional `skip`/`xfail` decorator on it or its class, no module-level skip mark — a
  *  `skipif` on a missing fixture is fine). TypeScript: `it|test|describe('name'` (not `.skip`/`.todo`). */
 export function findTest(path: string, source: string, name: string): TestLookup {
@@ -207,9 +208,12 @@ export function findTest(path: string, source: string, name: string): TestLookup
     if (i < 0) return { found: false, skipped: null }
     const indent = lines[i].match(/^\s*/)![0].length
     const end = lines.findIndex((l, j) => j > i && /^\s*end\b/.test(l) && l.match(/^\s*/)![0].length === indent)
-    const block = lines.slice(i, end < 0 ? undefined : end).join('\n')
-    const m = block.match(/@test_skip|@test_broken/)
-    return { found: true, skipped: m ? m[0] : null }
+    // Only a skip at the testset's own level disables it. One inside an `if` (deeper indent) is
+    // conditional — `if !have_fixture(…) @test_skip … else … end` — like Python's `skipif` above.
+    const body = lines.slice(i + 1, end < 0 ? undefined : end).filter(l => l.trim())
+    const level = Math.min(...body.map(l => l.match(/^\s*/)![0].length))
+    const hit = body.find(l => /@test_skip|@test_broken/.test(l) && l.match(/^\s*/)![0].length === level)
+    return { found: true, skipped: hit ? hit.match(/@test_skip|@test_broken/)![0] : null }
   }
   if (path.endsWith('.py')) {
     const i = lines.findIndex(l => new RegExp(`^\\s*(async\\s+)?def\\s+${esc(name)}\\(`).test(l))

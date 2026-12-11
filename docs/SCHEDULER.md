@@ -781,7 +781,15 @@ frozen copy, so resume and replay work as for any run). It has two nodes:
   at the click), it still holds while a run of that `fn` is going on any other image of the chain (local,
   or an id seen there), then looks again for 2 s: a sequential sweep sends its next value only once the
   previous one has ended on every image, so an image done early would otherwise run the follow-up on
-  that value's output. The outcome is still its own runs' only. A set run's ids reach `waitFor` under
+  that value's output. "A run of that `fn` going" includes the **other process's** live runs
+  (`_peer_live_runs_of`): a sweep's next value gets new task ids that neither `_TASKS` nor the click-time
+  `waitFor` holds, so with the sweep on the runner and the chain in the backend (or the other way round)
+  the wait used to end after value 1. Each process installs a reader of the other's `/api/tasks`
+  (`set_peer_live_tasks!` — the backend's reads the runner, the runner's reads the backend), cached
+  0.4 s. A missed read (a busy peer's timeout) keeps its last answer for 30 s; a peer silent longer counts
+  as idle (it is gone, and holding on it would stall the chain). A code bug in the reader is rethrown.
+  A peer run found on the image itself counts toward its outcome when this process banked one (the
+  backend banks every runner outcome it relays). The outcome is still its own runs' only. A set run's ids reach `waitFor` under
   every member: the browser takes them from `imageUids` on a row it dispatched, and from the in-flight
   snapshot's `image_uids` (`list_tasks`) on one it adopted. A chain
   cancel stops the wait, never the run waited for. It fires **no** `chain:node:*` events (`quiet`): the
@@ -883,7 +891,9 @@ When every image thread, set node and incremental watcher has returned, `run_cha
 cohort consistency* button posts to (`POST /api/qc/cohort/check`), not a parallel pipeline. For every
 set holding one of the run's images it checks each step that finished (`:done`) on some image and that
 the check can answer (`cohort_has_answer`: banked `COHORT_METRICS`, or a composite's steps), judging
-the **newest** clustering/HMM run as the button's run selector does; then, where the set has
+the **newest** clustering/HMM run as the button's run selector does — for a composite
+(`behaviour.hmm`), each step's own newest run, so an older run's outliers are not re-logged as this
+run's; then, where the set has
 hand-drawn gates, the gating check (`gating.flow`/`gating.track`, `app/src/qc_gating.jl`) — a run that
 re-segments or re-tracks changes what every gate selects. Same artefacts as the button: the set
 sidecar, per-image `cohort.{fun}` / `gating.*` findings, and a *Cecelia — Cohort check* lab-log entry
@@ -1002,7 +1012,8 @@ log (`docs/todo/GALAXY_LESSONS_PLAN.md` → L3).
 | Part | Same means |
 |---|---|
 | task | the same `fun` |
-| code | the same `ceceliaVersion`, recorded on both sides (an entry without one never matches), and the same `ceceliaCommit` when the entry and this process both have one |
+| code | the same `ceceliaVersion`, recorded on both sides (an entry without one never matches); the same `ceceliaCommit` — both absent (two releases) or equal, with this process's commit re-read now in a Revise dev backend (`cecelia_commit(; fresh = true)`), never the one cached before a `git pull` — a process without Revise keeps the commit of the code it loaded; a release against a dev commit never matches; and for a plugin or hand-dropped module the same `source` (plugin + version + ref + `sha256` of the step's code, or file + `sha256`; a `.jl` edited since it was loaded never matches — `_reuse_source_same`) |
+| scale | the same `env.scale` the run computed with (`run_scale_used` — `{x, y, z}` µm, `t` min/frame); an entry without one never matches |
 | params | the sanitised params + `valueName` that `run_task` would log (`resolve_run_params` → `_run_log_params`), as canonical JSON with keys sorted at every level |
 | inputs | every name read at the same name + vN (`run_inputs`); no recorded `inputs` on a task that reads names = no match |
 | gates | every gate read at the same content hash (`run_gates`) |
@@ -1022,13 +1033,12 @@ steps, manual steps, a node whose output namespace the image cannot check (only 
 label sets are — `_preflight_fields`; clusters, graphs, stats… always run), a fixed `default` output (a
 new image's), a task with a model picker (a model retrained under the same name changes nothing the
 key sees), a run that assumed a missing scale or would now (`env.scaleDefaulted`, `run_scale_defaults`),
-or anything after a node that ran. A calibration CORRECTED from one recorded value to another is not
-seen: the run log does not record the scale a run used, so a µm-dependent step is reused at the old
-scale — turn reuse off after correcting a calibration.
+or anything after a node that ran. A calibration corrected from one recorded value to another changes
+`env.scale`, so the step re-runs.
 
-**Code identity is coarse.** "Same code" is `ceceliaVersion` plus, on a checkout, `ceceliaCommit`. Neither
-moves with a Python env upgrade, with an edited custom module, or with uncommitted edits (the commit is HEAD);
-a plugin version belongs in the key once recorded.
+**Code identity is coarse.** "Same code" is `ceceliaVersion` + `ceceliaCommit` + a non-built-in task's
+`source`. None of them moves with a Python env upgrade (cellpose/btrack/scanpy — nothing records the env's
+identity) or with uncommitted edits to a checkout (the commit is HEAD): turn reuse off after either.
 
 **Visible, never silent** (plan Decision 3):
 - the node is `:done` with `ImageNodeState.reused` = the reused entry's `taskId` (run.json `reused`,
@@ -1264,10 +1274,14 @@ nodes run as `chain_run_as(run)` — the launcher (`run.json` `by`), or whoever 
 | field | written | from |
 |---|---|---|
 | `ceceliaVersion` | at open | `cecelia_version()` of the process that RUNS it (the detached runner can lag the backend) |
-| `ceceliaCommit` | at open | `cecelia_commit()`: the git commit of a source checkout or dev-channel install (`.cecelia-version`), read once per process; absent for a release, whose version names the code. A checkout with uncommitted edits still reports its HEAD |
-| `source` | at open | `task_source_stamp(fun)`: where a non-built-in task came from — `{tier: "plugin", plugin, version?, ref?}` (manifest + install record) or `{tier: "hand-dropped", file}`; absent for a built-in |
+| `ceceliaCommit` | at open | `cecelia_commit()`: the git commit of a source checkout or dev-channel install (`.cecelia-version`), the code the process runs: read once without Revise (prod, the detached runner — a `git pull` under it changes nothing it runs), cached for 30 s under Revise (whose dev backend reloads on a `git pull`); absent for a release, whose version names the code. A checkout with uncommitted edits still reports its HEAD |
+| `source` | at open | `task_source_stamp(fun)`: where a non-built-in task came from — `{tier: "plugin", plugin, version?, ref?, sha256?}` (manifest + install record + a hash of the step's code files, which chain reuse compares — a reinstall can keep the version) or `{tier: "hand-dropped", file}`; absent for a built-in |
 | `author` | at open | `run_author(by, caller)` — the `author_stamp()` shape `{profile, via?, model?, session?}`. `caller` is `caller_stamp()` captured where `by` is (`handle_task_run` → `TaskRequest.caller` → `TaskRecord.caller`). The router binds `via`/model/session for a `/ws` connection from its upgrade headers, so a `task:run` from the autonomous MCP (which sends `X-Cecelia-Client: claude` on its connect) reads `via: claude`. A chain carries it the same way: `ChainRequest.caller` → `run_chain(; caller)` → `ChainRun.caller` (in memory only; a resume brings its own) → each node's `TaskRequest`. A REPL `run_task` / `run_chain` has no caller → `{profile}` only |
 | `env` | at close | the task result's `"runEnv"` (`run_env_of`). A runner reports it through the sidecar it already hands back (`qcOutPath` JSON — a segmenter gets it back from `bank_segment_qc!`'s own parse, anything else via `read_run_env`). Today: `segment.cellpose` → `{device, cellpose, blockSize, overlap}` (cellpose's own resolved `model.device`, installed version); `segment.coastal` → `{device, coastal, blockSize, overlap}` (the torch device inference ran on — `cuda`/`mps`/`cpu`, chosen at run time; `coastal_utils.coastal_build()` as `<version>+<commit>`, the commit read from the install's `direct_url.json`). `blockSize`/`overlap` come from the shared base (`SegmentationUtils.run_env`): the tile size `auto` resolved from the RAM/VRAM free at run time, and the overlap. `clustPops.cluster` / `clustTracks.cluster` / `clustRegions.cluster` → `{device, seed}` (`_cluster_run_env`, `qc.jl`: `"cuda"`/`"cpu"`, whichever path of `find_populations` actually ran; region k-means reports the seed only); `behaviour.motif_discovery` → `{seed}` (its Leiden runs on the CPU only). A custom checkpoint (cellpose) and every coastal model add `modelWeights`: one `source_fingerprint` per weights file (`segment_model_weights_env`); a built-in cellpose model is pinned by name + `cellpose` and gets none. A composite's result carries every step's `runEnv` merged in step order (`_with_steps_run_env`), so a segment + measure run records its segmenter's |
+
+`env.scale` is the scheduler's own addition on every run (and `run_task_logged!`'s): the scale the run
+computed with, `run_scale_used` → `{x, y, z}` µm + `t` min/frame (`img_physical_sizes`, recorded or
+defaulted), read as the run starts. Chain reuse compares it (*Reuse unchanged steps*).
 
 `env.scaleDefaulted` is the scheduler's own addition, not a task's: for a task declaring
 `requires.scale`, the axes the run computed with no recorded value for (`img_defaulted_scale` — a 3D
@@ -1303,6 +1317,8 @@ Several reports in one run merge (`merge_run_usage!`): maxima for peaks and book
 
 **Format.** Every entry written now carries `format` (`RUN_LOG_FORMAT`, 1), stamped where the entry is created; a close keeps the number its open wrote. Absent = format 0, written before the field existed. Entries are never migrated in place: readers stay tolerant of every older format (a missing field reads as not recorded) and check `run_entry_format(e)` only when they need a field a newer format guarantees. The number is bumped when a field changes meaning, not for a new optional field (`run_log.jl` → *Format*).
 
+**`groupKeys`** — `{group: [stored entry key, …]}` in run order, for a repeatable group the run ran out of key order (`modelsOrder = ["1","0"]`). The logged `params` hold the group renumbered into run order (`_apply_group_order`), but each entry was filled from the start of the key it was stored under; the Methods table compares a logged entry with that start (`_hp_flat`). Absent when no group moved, and on entries written before the field — read by position then.
+
 **What it read and what it replaced** — stamped at open by `run_provenance` (`app/src/run_provenance.jl`),
 from the task spec alone, so every task gets it with no per-task code. Re-runs overwriting their
 output is by design (`keep_previous_version()` is the opt-in that keeps image versions); the record is
@@ -1313,7 +1329,7 @@ what says it happened. All three fields are absent on older entries and when the
 | `inputs` | `[{param, name, ns?, version?, pinned?}]` — every `valueNameSelection` param that does not write (the leaves `_history_leaves` reads for pre-flight and chain-from-history). An empty picker is resolved to the active name it meant. `version` is the pin (`params["version"]`, `pinned: true`) for `valueName`, else `_latest` of a fresh `ccid.json` read — on image versions and label sets; other namespaces carry the name only. Populations stay in `params` (`run_pop_reads`) |
 | `gates` | `[{valueName, path, hash, popType?}]` — every gated population the run reads (`run_gates`: every population picker, track pickers included — `B/qc/_tracked` reads the cell gate `/qc`; `popType: "track"` for a track gate; cluster/region pops are not gates), with the content hash of its gate definition when the run started (`pop_gate_hashes`; covers the parent chain — it names the gate, not the data: a re-segmentation changes cells under the same hash). Gates are edited in place; `gate_state_for_hash` finds the gate a hash names in the sidecar or `gating/{vn}.history.jsonl` (`docs/POPULATION.md` → Storage). A population not in the sidecar is left out |
 | `unchanged` | `true` on a `done` run that left its output byte-identical (its task returned `"unchanged" => true` — a `segment.correct` whose every op was a no-op). Stamped at close, which drops `replaces`: nothing was overwritten, and the run is never anyone's maker |
-| `replaces` | `{name, ns?, version?, taskId?, at?, fun?}` when the output already existed and this run overwrites it: an image version (unless `keepPreviousVersion`), a label set (always — label writers never version), or for a write-into task (tracking, `segment.measureLabels`) the newest earlier run that shares a step with it and wrote that label set — a re-measure names the segment + measure run, a re-track the tracking composite, never the segmentation the tracks went into. `taskId`/`at`/`fun` name the newest `done` run that made it, from the log or its archive; absent = the output predates the log or came from outside it |
+| `replaces` | `{name, ns?, version?, taskId?, at?, fun?}` when the output already existed and this run overwrites it: an image version (unless `keepPreviousVersion`), a label set (always — label writers never version), or for a write-into task (tracking, `segment.measureLabels`) the newest earlier run that shares a step with it and wrote that label set — a re-measure names the segment + measure run, a re-track the tracking composite, never the segmentation the tracks went into; for a task that rewrites a label set in place (`"rewritesInPlace"`, a bare `segment.correct`) that label set, naming its newest plain writer. `taskId`/`at`/`fun` name the newest `done` run that made it, from the log or its archive; absent = the output predates the log or came from outside it |
 
 **What is stale downstream** — `stale_outputs_for(img)` (`app/src/correction_staleness.jl`, beside the
 correction staleness enumerator) reads the two fields back. An output is stale when its current maker
@@ -1322,10 +1338,21 @@ maker is stale; each entry carries `because`, the chain of links (`{read, replac
 `{read, madeBy}`). A `replaces` with a version matches a read of that version only, so a step pinned to
 `v1` is not stale when `v2` is overwritten. A maker with no `inputs` for a task that reads names was
 logged before inputs were recorded: `unknown`, never stale — and so is what was made from it, and a read
-whose version has several possible makers that disagree (several writers, or a pinned version its one
-logged writer may not have made: a minted version records no `replaces`). A track run reads the labels,
+whose version has several possible makers that disagree (several plain writers, or a pinned version its
+one logged writer may not have made: a minted version records no `replaces`; a write-into mints none, so
+it never adds a candidate version). A track run reads the labels,
 so a re-track neither stales nor clouds the one before it, and a write-into's maker is the label set's
-plain writer, never an earlier write-into. A later write-into of another kind is a replaced input only
+plain writer, never an earlier write-into — even one that rebuilt the table, unless the run reads the
+table through a gated population (below). That asymmetry with
+"replaced" below is deliberate: a re-measure that has itself gone stale (on the intensity image it
+read through `intensityValueName`) stays flagged, but a whole-segmentation track run after it reads
+clean, because it links on label-geometry centroids, which do not depend on the intensity image. A
+track run limited to a gated population on the label set (`popsToTrack`, any population picker naming
+it — `gated_pop_refs`) reads the table: its cells were picked by gates on those columns, so a rebuilding
+write-into of another kind is its maker too, and a stale re-measure stales it (`madeBy`). A PLAIN reader
+of the label set (branching, a clustering) reads every column on it: its makers are the newest writer and
+each write-into before it back to the newest that rebuilt the table, so a track run in between does not
+hide a stale re-measure. A later write-into of another kind is a replaced input only
 when it rebuilds the table (its `replaces` chain leads back to a plain writer): a re-measure after
 tracking rebuilds the centroids tracking read and drops the track columns, so it stales the tracks; a
 re-track after a re-measure only adds track columns, so the measures stay current. A label correction
@@ -1335,9 +1362,15 @@ correction report above flags the per-track table — unless it rewrote no pixel
 returned `"unchanged" => true` is logged `unchanged` with no `replaces` (`run_unchanged`, stamped by
 `close_run_log!`), and the walk and `_run_maker` pass over it, as it made nothing. Known gaps (not flagged, as before): a write-into
 whose chain does not reach a plain writer — the label set came from a bare segmenter
-(`segment.cellpose`, `importLabels`), so the first standalone measure records no `replaces` — and a bare
-`segment.correct`. The record cannot tell those apart from a re-track without a spec-level "rebuilds
-the table" declaration. A write-into stays current until a later run of the same label set that shares a step with it supersedes it (a re-segment + measure supersedes a lone re-measure, a re-track a track correction); a re-measure shares no step with tracking, so it does not hide stale tracks. A re-measure `replaces` the label set as a whole: the record does not tell a reader of its pixels (branching) from a reader of its measures, so the first is flagged too, and a population reader (clustering) is not followed at all (populations are not `inputs`). Archive included. Surfaced per image as
+(`segment.cellpose`, `importLabels`), so the first standalone measure records no `replaces`. The record
+cannot tell that apart from a re-track without a spec-level "rebuilds the table" declaration. A bare
+`segment.correct` (label correction with no measures, replayed from a chain or the REPL) deliberately
+stales no track run: the h5ad and the centroids the tracks were linked on are unchanged, and the next
+re-measure rebuilds the table and stales the tracks then (the run's own log warns that the h5ad
+describes the pre-correction labels). It does rewrite the pixels in place: its spec declares
+`"rewritesInPlace": "valueName"` (`task_rewrites_in_place_key`), so it records a `replaces` of the label
+set (naming its newest plain writer; dropped when no pixel changed, as above), and a reader of the
+label pixels (branching) made before it is flagged — while no write-into of that set is. A write-into stays current until a later run of the same label set that shares a step with it supersedes it (a re-segment + measure supersedes a lone re-measure, a re-track a track correction); a re-measure shares no step with tracking, so it does not hide stale tracks. A re-measure `replaces` the label set as a whole: the record does not tell a reader of its pixels (branching) from a reader of its measures, so the first is flagged too — and so is a pixel-only reader whose makers include a stale re-measure under a track run. A population picker is followed only for a write-into on its own label set (gated tracking, above); otherwise a population reader (clustering) is not followed through it (populations are not `inputs`). Archive included. Surfaced per image as
 `stale` / `staleUnknown` in the analysis lineage (`GET /api/analysis/lineage`, MCP
 `get_analysis_lineage`). In the GUI, `stale` (not `staleUnknown`) shows on the image table's QC dot, one finding per output under the task that made it, and as a Run-panel note when the picked task reads a stale plain output (`lib/staleOutputs.ts`). Report only — nothing is deleted or re-run.
 

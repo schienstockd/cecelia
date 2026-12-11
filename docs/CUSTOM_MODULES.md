@@ -136,8 +136,9 @@ Identical schema to the built-in specs in `app/src/tasks/*/*.json` (see
 
 Optional `"citations": ["10.xxxx/…"]` (bare DOIs) puts the methods your task runs in the `cite` column
 of the Parameters CSV. Every run of a custom task is recorded with where it came from (`source` in the
-run log): `{tier: "plugin", plugin, version, ref}` for a plugin, read from `plugin.json` and the install
-record — so bump `version` when you change behaviour. A hand-dropped module has no version, so its run
+run log): `{tier: "plugin", plugin, version, ref, sha256}` for a plugin, read from `plugin.json` and the install
+record, plus a SHA-256 over the step's code files as below (chain reuse compares it, since a reinstall
+can keep the version) — still bump `version` when you change behaviour. A hand-dropped module has no version, so its run
 records the code itself: `{tier: "hand-dropped", file, sha256, files, snapshot}`, a SHA-256 over the
 `.jl`, its spec and every `.py` in its folder and below (`<name>_run.py` and any helper or package it
 imports from there, not another module's `<other>_run.py` or a subfolder holding another module's
@@ -433,6 +434,50 @@ worktree. (Then restart the server — a replaced `.jl` cannot be swapped into a
 
 > **A plugin is not sandboxed.** Its Julia is `Base.include`d into `Cecelia` with full access to your
 > machine, exactly like a module you dropped in yourself. Installing one is trusting whoever wrote it.
+
+## Kept analyses — a module Claude writes from its scratch
+
+When Claude works in your project through the plugin, it explores with `run_scratch` (Python, files kept
+in `<project>/scratch/`). To keep an analysis it found there, it calls `promote_scratch`. You approve that
+call like any other. The code becomes a set-scope module in the **`analysis`** category:
+
+```
+<config_dir>/modules/analysis/<name>.json     the form: one `run` param (the output folder's name)
+<config_dir>/modules/analysis/<name>.jl       a fixed template that calls Cecelia.run_kept_analysis
+<config_dir>/modules/analysis/<name>_run.py   a two-line header + the code
+```
+
+It then runs once on a set, and every run writes `<project>/analyses/<name>/<run>/`. That folder goes with
+an export; `scratch/` does not. The run records its code like any hand-dropped module (above), so the
+methods report names the file and its hash.
+
+- **The header** (`cecelia.scratch.kept.kept_env`) gives the code the names it had in scratch: `cc` (the
+  project), `pd`, `np`, the readers. `SCRATCH` is the run's folder, and `IMAGE_UIDS` lists the set's images.
+  Code that ran in scratch runs here unchanged, except that `cc` sees only the run's images
+  (`ProjectView.keep_only`), so a run covers the set it was started on and nothing else.
+- **A name belongs to one project.** The modules folder is the machine's, so `_run.py`'s header names the
+  project it was promoted from, and promoting the same name from another project is refused: rewriting
+  the code would change what the first project's next run does.
+- **A run never writes over another.** The output param `run` is in namespace `analysis`, so the GUI-mode
+  write check (`run_write_check`) sees an existing run folder and refuses it with a free name. The run
+  itself refuses an existing folder too. A failed run's folder is removed, so the name stays free.
+- **A finished run writes `_run.json` last** (its images, its files, when). A folder without one never
+  finished, because the backend stopped mid-run, so treat its tables as partial.
+- **Rerun it by hand** on the generic `/custom/analysis` page (sidebar → Custom), with a new run name.
+- **Editing.** Change `<name>_run.py`, which is read fresh on every run. The `.jl` holds no code, so it
+  never needs the restart a `.jl` edit does. Calling `promote_scratch` again under the same name rewrites
+  the code the same way.
+- **After an import.** The module is the machine's, so importing a project does not install it: a bundle
+  can come from anyone, and its code would join every project's module list. The code a run used travels
+  in `moduleCode/<sha256>/` (above). To rerun it on this machine, read those three files, copy them into
+  `<config_dir>/modules/analysis/`, then `POST /api/tasks/custom-modules/reload` or restart. A rerun's record then carries the
+  same `sha256` as the imported run's, which shows the code is the one that travelled. Check the name is
+  free first: nothing refuses a copy by hand, and copying over another project's module changes what that
+  project's next run does.
+- **On the Workbench.** A finished run is a unit (`add_to_workbench` `analysis` with `name` and `run`, or
+  **+ Plot… → Kept analysis**): its figures and tables (`GET /api/analyses/file`, only the files its
+  `_run.json` lists), when it ran, the first 8 characters of its code's `sha256`, Methods for its images,
+  and rerun, which opens the module's page and is off while the module is not installed here.
 
 ## Limits / not-goals
 

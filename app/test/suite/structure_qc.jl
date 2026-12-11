@@ -174,3 +174,42 @@ end
         rm(proj.root; recursive = true)
     end
 end
+
+@testset "chain-end cohort check judges a composite's steps on their newest run" begin
+    # A composite (`behaviour.hmm` → hmm_states + hmm_transitions) banks QC per run under its steps. The
+    # chain that just ran made each step's newest run; an older run's outlier is not this chain's finding
+    # and must not be re-judged or logged.
+    comp, step, plain = "testTasks.cohortComposite", "testTasks.cohortRunStep", "testTasks.cohortPlainStep"
+    proj = create_project!(name = "chain-cohort-comp-$(rand(1000:9999))")
+    s    = add_set!(proj; name = "s")
+    imgs = [add_image!(s; name = "img-$i") for i in 1:4]
+    # the OLD run has a far-off last image; the NEW run (banked after it) is clean
+    for (img, v) in zip(imgs, (100, 104, 98, 9))
+        write_qc(img, step, "B.old", Any[]; metrics = Dict{String,Any}("nThings" => v), runSuffix = "old")
+    end
+    sleep(0.05)
+    for (img, v) in zip(imgs, (100, 104, 98, 101))
+        write_qc(img, step, "B.new", Any[]; metrics = Dict{String,Any}("nThings" => v), runSuffix = "new")
+        write_qc(img, plain, "default", Any[]; metrics = Dict{String,Any}("nThings" => v))   # keeps no runs
+    end
+    register_cohort_metrics!(step, ["nThings"]); register_cohort_metrics!(plain, ["nThings"])
+    Cecelia.register_cohort_composite!(comp, [step, plain])
+    try
+        @test first(cohort_runs(s, step)).run == "new"
+        logs = String[]
+        out = chain_cohort_qc!(proj, [i.uid for i in imgs], [comp]; on_log = l -> push!(logs, l))
+        r = only(o for o in out if o["funName"] == comp)
+        @test r["flagged"] == 0
+        # only the newest run was judged: no sidecar for the old run, one for the new; the run-less step whole
+        @test !isfile(cohort_qc_path(s, step, "B.old"))
+        @test isfile(cohort_qc_path(s, step, "B.new"))
+        @test isfile(cohort_qc_path(s, plain, "default"))
+        @test read_qc(imgs[4], "cohort." * step, "B.old") === nothing
+        @test !occursin(imgs[4].uid, read_lab_log(proj))
+        @test any(l -> occursin("Cohort QC $comp", l) && occursin("no outliers", l), logs)
+    finally
+        delete!(COHORT_METRICS, step); delete!(COHORT_METRICS, plain)
+        Cecelia.unregister_cohort_composite!(comp)
+        rm(proj.root; recursive = true)
+    end
+end

@@ -16,9 +16,12 @@
 -->
 <script setup lang="ts">
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
-import { ref, computed, watch, useTemplateRef } from 'vue'
+import { ref, computed, watch, useTemplateRef, onBeforeUnmount, onMounted } from 'vue'
+import { latestRun } from '../../utils/debouncedLatest'
 import TeleportPopover from '../TeleportPopover.vue'
 import { getJson } from '../../utils/api'
+import { useWsStore } from '../../stores/ws'
+import { gateSignatures } from '../../utils/popChanges'
 import type { Frame } from '../../plots/frame'
 import type { GateSpec, TransformSpec, PopNode, PopTree } from '../../stores/gating'
 import { useDataRefresh } from '../../composables/useDataRefresh'
@@ -113,15 +116,21 @@ async function counted<T>(p: Promise<T>): Promise<T> {
   pending.value++
   try { return await p } finally { pending.value-- }
 }
-async function loadChannels() { return counted(loadChannelsInner()) }
-async function loadTree() { return counted(loadTreeInner()) }
-async function loadChannelsInner() {
+// latest-wins: an image / popType / segmentation switch whose earlier reply lands last must not
+// overwrite the current image's channels or tree
+const channelsLoader = latestRun<void>((_a, isCurrent) => loadChannelsInner(isCurrent))
+const treeLoader = latestRun<void>((_a, isCurrent) => loadTreeInner(isCurrent))
+onBeforeUnmount(() => { channelsLoader.cancel(); treeLoader.cancel() })
+async function loadChannels() { return counted(channelsLoader.run()) }
+async function loadTree() { return counted(treeLoader.run()) }
+async function loadChannelsInner(isCurrent: () => boolean) {
   if (!props.projectUid || !imageUid.value) { valueNames.value = []; return }
   try {
     type Ls = string[] | undefined
     const d = await getJson<{ valueNames: Ls; channels: Ls; channelNames: Ls; columns: Ls; obsColumns: Ls; cellMeasures: Ls
                               trackAggregates: Ls; spatialColumns: Ls; temporalColumns: Ls }>(
       `/api/gating/channels?projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=${popType.value}`)
+    if (!isCurrent()) return
     valueNames.value = d.valueNames ?? []
     channels.value = d.channels ?? []
     channelNames.value = d.channelNames ?? []
@@ -132,17 +141,18 @@ async function loadChannelsInner() {
     spatialAxes.value = [...(d.spatialColumns ?? []), ...(d.temporalColumns ?? [])]
     if (valueNames.value.length && !valueNames.value.includes(valueName.value)) valueName.value = valueNames.value[0]
   } catch {
+    if (!isCurrent()) return
     valueNames.value = []; channels.value = []; channelNames.value = []
     columns.value = []; obsColumns.value = []; spatialAxes.value = []
     cellMeasures.value = []; trackAggregates.value = []
   }
 }
-async function loadTreeInner() {
+async function loadTreeInner(isCurrent: () => boolean) {
   if (!props.projectUid || !imageUid.value) { tree.value = null; return }
   try {
     const d = await getJson<{ tree: PopTree }>(`/api/gating/pop-tree?${idQ()}`)
-    tree.value = d.tree ?? null
-  } catch { tree.value = null }
+    if (isCurrent()) tree.value = d.tree ?? null
+  } catch { if (isCurrent()) tree.value = null }
 }
 
 // flat pop paths (for the "root population" selector)
@@ -236,6 +246,25 @@ const singleDef = computed<PanelDef | null>(() => {
 const panelDefs = computed<PanelDef[]>(() =>
   showHierarchy.value ? hierarchyDefs.value : (singleDef.value ? [singleDef.value] : []))
 
+// live: the server pushes the document's new tree to every client after any pop write (gate edit,
+// recolour, add/delete — from the Gate page, another tab, the viewer, an MCP edit). Without this the
+// board kept the tree it opened with until reopened. A recolour only repaints (GateMontage reads the
+// child colours live); a membership change moves `membershipKey`, which reloads the tiles' cells.
+const ws = useWsStore()
+function onPopTree(raw: unknown) {
+  const d = raw as { imageUid?: string; valueName?: string; popType?: string; tree?: PopTree }
+  if (!d.tree || d.imageUid !== imageUid.value || d.valueName !== valueName.value) return
+  if (d.popType !== undefined && d.popType !== popType.value) return
+  treeLoader.cancel()                         // an older fetch in flight must not land over the push
+  tree.value = d.tree
+}
+onMounted(() => ws.on('gating:pop-tree', onPopTree))
+onBeforeUnmount(() => ws.off('gating:pop-tree', onPopTree))
+// every pop's membership definition, colour excluded: an ancestor's gate edit moves a deeper tile's
+// cells without touching that tile's own child gates (all the montage's signature looks at)
+const membershipKey = computed(() =>
+  tree.value ? [...gateSignatures(tree.value.populations ?? [])].map(([p, sig]) => `${p}=${sig}`).join('\n') : '')
+
 watch([imageUid, popType], () => { loadChannels().then(loadTree) }, { immediate: true })
 watch([valueName], loadTree)
 // a task finishing on THIS image → gates/stats may have changed; reload the tree (cascades to tiles)
@@ -318,7 +347,7 @@ useVisualPanel(
 
     <GateMontage ref="montageRef" :project-uid="projectUid" :image-uid="imageUid" :value-name="valueName"
                  :pop-type="popType" :defs="panelDefs" :col-label="colLabel" :render-mode="renderMode"
-                 :colour-by="colourBy" :gate-labels="true" :font-size="vis?.fontSize ?? 11"
+                 :colour-by="colourBy" :gate-labels="true" :font-size="vis?.fontSize ?? 11" :reload-key="membershipKey"
                  :dot-size="dotRadiusFor(vis?.pointSize)"
                  point-out-family="gating-strategy" :plot-id="plotId">
       <template #empty>

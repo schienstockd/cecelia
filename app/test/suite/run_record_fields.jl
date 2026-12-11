@@ -17,6 +17,23 @@
     odd = mktempdir(); write(joinpath(odd, ".cecelia-version"), "dev @ main unknown\n")   # install.sh's fallback
     @test Cecelia._read_commit(odd) == ""
     @test Cecelia._read_commit(mktempdir()) == ""                      # no marker, no git: nothing, no throw
+    # a Revise dev backend reloads code on a `git pull`, so its commit follows HEAD: cached, not for life
+    old_c, old_at, old_f = Cecelia._CECELIA_COMMIT[], Cecelia._CECELIA_COMMIT_AT[], Cecelia._COMMIT_FOLLOWS_HEAD[]
+    try
+        # without Revise (prod, the detached runner) the loaded code never changes: the commit read at start
+        # stays, however old the read and even when reuse asks for a fresh one
+        Cecelia._COMMIT_FOLLOWS_HEAD[] = false
+        Cecelia._CECELIA_COMMIT[] = "loaded"; Cecelia._CECELIA_COMMIT_AT[] = time() - 2 * Cecelia._CECELIA_COMMIT_TTL
+        @test Cecelia.cecelia_commit(dev) == "loaded" && Cecelia.cecelia_commit(dev; fresh = true) == "loaded"
+        Cecelia._COMMIT_FOLLOWS_HEAD[] = true
+        Cecelia._CECELIA_COMMIT[] = "stale"; Cecelia._CECELIA_COMMIT_AT[] = time()
+        @test Cecelia.cecelia_commit(dev) == "stale"                   # a fresh read is trusted for a while
+        @test Cecelia.cecelia_commit(dev; fresh = true) == sha         # …unless the caller asks for now
+        Cecelia._CECELIA_COMMIT[] = "stale"; Cecelia._CECELIA_COMMIT_AT[] = time() - 2 * Cecelia._CECELIA_COMMIT_TTL
+        @test Cecelia.cecelia_commit(dev) == sha                       # …and an old read is re-read
+    finally
+        Cecelia._CECELIA_COMMIT[] = old_c; Cecelia._CECELIA_COMMIT_AT[] = old_at; Cecelia._COMMIT_FOLLOWS_HEAD[] = old_f
+    end
     # this checkout: a full SHA (CI and dev both run from a git checkout)
     @test occursin(r"^[0-9a-f]{40}$", Cecelia._read_commit(dirname(pkgdir(Cecelia))))
 end
@@ -40,8 +57,17 @@ end
     _as(pfn, joinpath(pdir, "tracking", "t.jl"), Cecelia.TIER_PLUGIN, "p-cite")
     _as(ufn, joinpath(cfg, "modules", "tracking", "mine.jl"), Cecelia.TIER_USER, nothing)
 
-    @test Cecelia.task_source_stamp(pfn) ==
-          Dict{String,Any}("tier" => "plugin", "plugin" => "p-cite", "version" => "1.2.3", "ref" => "v1.2.3")
+    ppath = joinpath(pdir, "tracking", "t.jl")
+    write(joinpath(pdir, "tracking", "t_run.py"), "print('v1')\n")
+    ps = Cecelia.task_source_stamp(pfn)
+    @test ps == Dict{String,Any}("tier" => "plugin", "plugin" => "p-cite", "version" => "1.2.3", "ref" => "v1.2.3",
+                                 "sha256" => Cecelia.module_code_hash(Cecelia.module_code_files(pfn, ppath)))
+    # a reinstall from a branch keeps version and ref but changes the code: the stamp says so, and reuse
+    # (`_reuse_source_same`) no longer matches the earlier run
+    write(joinpath(pdir, "tracking", "t_run.py"), "print('v2')\n")
+    ps2 = Cecelia.task_source_stamp(pfn)
+    @test ps2["version"] == ps["version"] && ps2["sha256"] != ps["sha256"]
+    @test !Cecelia._reuse_source_same(ps, ps2) && Cecelia._reuse_source_same(ps2, Cecelia.task_source_stamp(pfn))
     us = Cecelia.task_source_stamp(ufn)
     @test us["tier"] == "hand-dropped" && us["file"] == "mine.jl"   # its code: module_code_record.jl
     @test Cecelia.task_source_stamp("importImages.remove") === nothing    # a built-in: version + commit name it
@@ -52,7 +78,7 @@ end
     sha = "0123456789abcdef0123456789abcdef01234567"
     try
         Cecelia.cecelia_conf()["dirs"]["projects"] = dir   # in memory only — never set_projects_dir
-        Cecelia._CECELIA_COMMIT[] = sha
+        Cecelia._CECELIA_COMMIT[] = sha; Cecelia._CECELIA_COMMIT_AT[] = time()
         img = init_object("testpr", "KDIeEm")
         # the caller hands the log its `source`, as the scheduler and `run_task_logged!` do
         Cecelia.open_run_log!(img, pfn, "", Dict{String,Any}(); task_id = "cite-p",
@@ -63,7 +89,7 @@ end
         @test ep["ceceliaCommit"] == sha && eb["ceceliaCommit"] == sha
         @test ep["source"]["plugin"] == "p-cite" && ep["source"]["version"] == "1.2.3"
         @test !haskey(eb, "source")
-        Cecelia._CECELIA_COMMIT[] = ""                      # a release: no commit field, not an empty one
+        Cecelia._CECELIA_COMMIT[] = ""; Cecelia._CECELIA_COMMIT_AT[] = time()   # a release: no commit field, not an empty one
         Cecelia.open_run_log!(img, "importImages.remove", "", Dict{String,Any}(); task_id = "cite-r")
         @test !haskey(_rl_find(img, "cite-r"), "ceceliaCommit")
     finally
@@ -109,8 +135,13 @@ end
         # every entry parses: a bare DOI, or a conditional one its OWN `showIf` satisfies — entries for
         # different settings of one select (drift: scikit-image vs SimpleITK) never hold together
         for e in c
-            when = e isa AbstractDict ? Dict{String,Any}(String(k) => (v isa AbstractVector ? first(v) : v)
-                                                         for (k, v) in e["showIf"]) : Dict{String,Any}()
+            # a value that satisfies each condition: the first of a list, a list of the right length for
+            # an item-count operator (`{"maxItems": 0}` = nothing picked), else the value itself
+            sat(v) = v isa AbstractVector ? first(v) :
+                     v isa AbstractDict && (haskey(v, "minItems") || haskey(v, "maxItems")) ?
+                         fill(string(get(v, "equals", "x")), Int(get(v, "minItems", 0))) : v
+            when = e isa AbstractDict ? Dict{String,Any}(String(k) => sat(v) for (k, v) in e["showIf"]) :
+                                        Dict{String,Any}()
             one = merge(spec, Dict{String,Any}("citations" => [e]))
             @test (f, length(Cecelia.task_citations(one, when))) == (f, 1)
         end

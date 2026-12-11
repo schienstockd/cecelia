@@ -1,5 +1,5 @@
 # "Tracked only" (docs/todo/TRACK_SUBPOP_GATING_PLAN.md Decision 9): while a segmentation's tracks are
-# drawn, a gated cell the tracker never followed keeps its dot, dimmed. The viewer dims in
+# drawn, a gated cell the tracker never followed keeps its dot, dimmed — or, with "Untracked: hide", loses it. The viewer dims in
 # `buildPointBufferLayers` (`UNTRACKED_DIM`); a recording reads the look's `dimUntracked` segmentations
 # and dims the same dots in `_overlay_parts`. Fixture: a tracked movie, with one flow gate over every
 # cell added to a temp copy, so the pop holds tracked and untracked cells alike.
@@ -27,6 +27,11 @@
             plan_of(dim) = overlay_track_plan(_overlays_raw_from_config(look(dim), false))
             @test plan_of([vn]).dim_untracked == Set([vn])
             @test isempty(plan_of(String[]).dim_untracked)
+            # "Untracked: hide" reaches it the same way
+            hide_plan = overlay_track_plan(_overlays_raw_from_config(
+                merge(look([vn]), Dict{String,Any}("hideUntracked" => [vn])), false))
+            @test hide_plan.hide_untracked == Set([vn])
+            @test isempty(plan_of([vn]).hide_untracked)
 
             # which cells have a track, frame 0, from the table itself
             df = Cecelia.label_props(img; value_name = vn) |> lp -> Cecelia.select_cols(lp, ["track_id", "centroid_t"]) |> Cecelia.as_df
@@ -44,6 +49,11 @@
             @test count(==(red), on.pts_by_t[0].colour) == tracked_t0
             @test count(==(_dim_untracked(red)), on.pts_by_t[0].colour) == length(t0) - tracked_t0
             @test _dim_untracked(red) == RGB{N0f8}(UNTRACKED_DIM, 0, 0)
+            # hide: exactly the untracked dots are dropped, the tracked ones keep the pop colour
+            hid = _overlay_parts(img; value_name = vn, pop_type = "flow", include_tracks = false,
+                                 dim_untracked = true, hide_untracked = true)
+            @test length(hid.pts_by_t[0].colour) == tracked_t0
+            @test all(==(red), hid.pts_by_t[0].colour)
         finally
             old === nothing ? delete!(Cecelia.cecelia_conf()["dirs"], "projects") :
                               (Cecelia.cecelia_conf()["dirs"]["projects"] = old)

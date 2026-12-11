@@ -25,6 +25,18 @@ buf = b'\\x01' * ({mb} * 2**20)
 """
 
 
+# an excerpt of a real Linux /proc/self/status, verbatim (tabs and kB padding as the kernel prints them)
+_REAL_STATUS = (
+    "Name:\tcat\nUmask:\t0002\nState:\tR (running)\nTgid:\t3\n"
+    "VmPeak:\t    8436 kB\nVmSize:\t    8436 kB\nVmLck:\t       0 kB\nVmPin:\t       0 kB\n"
+    "VmHWM:\t    1792 kB\nVmRSS:\t    1792 kB\nRssAnon:\t       0 kB\nRssFile:\t    1792 kB\n")
+
+
+def _vmhwm_kb():
+    with open('/proc/self/status', encoding='utf-8') as fh:
+        return next(int(l.split()[1]) for l in fh if l.startswith('VmHWM:'))
+
+
 def _run_child(code, env_extra):
     env = dict(os.environ, PYTHONPATH=_PYTHON_DIR, **env_extra)
     return subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True,
@@ -51,6 +63,70 @@ class LinuxHighWaterTest(unittest.TestCase):
             kb = next(int(l.split()[1]) for l in fh if l.startswith('VmHWM:'))
         self.assertAlmostEqual(cpu_utils._linux_vm_hwm(), kb * 1024, delta=64 * 2**20)
         self.assertAlmostEqual(cpu_utils.peak_rss_bytes(), kb * 1024, delta=64 * 2**20)
+
+    def test_peak_lies_between_two_reads_of_vmhwm(self):
+        # VmHWM never decreases, so a read taken between two reads lies between them, in kB * 1024
+        before = _vmhwm_kb()
+        got = cpu_utils._linux_vm_hwm()
+        after = _vmhwm_kb()
+        self.assertLessEqual(before * 1024, got)
+        self.assertLessEqual(got, after * 1024)
+
+    def test_reads_vmhwm_kb_from_a_real_status_file(self):
+        # copied from a real Linux /proc/self/status (kernel 6.8); VmHWM 1792 kB = 1835008 bytes
+        with mock.patch.object(cpu_utils, 'open', mock.mock_open(read_data=_REAL_STATUS), create=True):
+            self.assertEqual(cpu_utils._linux_vm_hwm(), 1792 * 1024)
+
+    def test_a_runner_does_not_inherit_its_parents_peak(self):
+        # getrusage(2)/proc(5): ru_maxrss survives execve, so a child exec'd from a 500 MiB parent would
+        # read >= 500 MiB through it. The runner's own peak (VmHWM, new address space) stays far below.
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'u.usage.json')
+            parent = (
+                "import os, subprocess, sys\n"
+                "big = b'\\x01' * (500 * 2**20)\n"
+                f"subprocess.run([sys.executable, '-c', {_ALLOC.format(mb=10)!r}], check=True)\n")
+            r = _run_child(parent, {script_utils.USAGE_OUT_ENV: out})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(out, encoding='utf-8') as fh:
+                peak = json.load(fh)['peakRssBytes']
+            self.assertGreaterEqual(peak, 10 * 2**20)
+            self.assertLess(peak, 250 * 2**20)
+
+
+class PeakRssBranchTest(unittest.TestCase):
+    """Each platform branch of `peak_rss_bytes`, reachable from any CI runner."""
+
+    @unittest.skipIf(os.name == 'nt', 'no resource module on Windows')
+    def test_without_vmhwm_it_falls_back_to_this_process_ru_maxrss(self):
+        # getrusage(2): ru_maxrss is in kB on Linux, bytes on macOS
+        import resource
+        with mock.patch.object(cpu_utils, '_linux_vm_hwm', return_value=None):
+            got = cpu_utils.peak_rss_bytes()
+        ru = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        self.assertEqual(got, ru if sys.platform == 'darwin' else ru * 1024)
+
+    def test_off_windows_vmhwm_wins_when_readable(self):
+        # the docstring's rule: VmHWM, not the exec-inherited ru_maxrss, whenever /proc offers it
+        with mock.patch.object(cpu_utils.os, 'name', 'posix'), \
+                mock.patch.object(cpu_utils, '_linux_vm_hwm', return_value=4242 * 1024):
+            self.assertEqual(cpu_utils.peak_rss_bytes(), 4242 * 1024)
+
+    @unittest.skipIf(os.name == 'nt', 'no resource module on Windows')
+    def test_ru_maxrss_units_per_platform(self):
+        # getrusage(2): ru_maxrss is kilobytes on Linux; macOS getrusage(2) gives bytes
+        import resource
+        with mock.patch.object(resource, 'getrusage', return_value=mock.Mock(ru_maxrss=5000)):
+            with mock.patch.object(sys, 'platform', 'linux'):
+                self.assertEqual(cpu_utils._ru_maxrss_bytes(resource.RUSAGE_SELF), 5000 * 1024)
+            with mock.patch.object(sys, 'platform', 'darwin'):
+                self.assertEqual(cpu_utils._ru_maxrss_bytes(resource.RUSAGE_SELF), 5000)
+
+    def test_windows_reports_the_peak_working_set(self):
+        with mock.patch.object(cpu_utils.os, 'name', 'nt'), \
+                mock.patch.object(cpu_utils, '_windows_peak_working_set', return_value=123456789), \
+                mock.patch.object(cpu_utils, '_linux_vm_hwm', return_value=1):
+            self.assertEqual(cpu_utils.peak_rss_bytes(), 123456789)
 
 
 class UsageReportTest(unittest.TestCase):

@@ -327,16 +327,53 @@ end
                                    at = "2026-01-01T00:00:00")
     Cecelia._write_clust_features!(Cecelia.img_label_props_path(y, "C"), "m", ["mean_intensity_0"], part;
                                    at = "2026-02-01T00:00:00")
+    # uY orders its channels like uZ, so whichever was the reference the names are the same
+    _set_names!(y, ["CD4", "CD8"]); Cecelia.save!(y)
     of = Cecelia.run_channel_names(x, "B")
     for p in (Cecelia.img_label_props_path(x, "B"), Cecelia.img_track_props_path(x, "B"))
         @test Cecelia.run_reference_names(of, part, p, "m") == ["CD4", "CD8"]
         @test Cecelia._clustfeatures_features(p, "m"; chans_of = of, own_uid = "uX") == ["CD4"]
+    end
+    # uY orders them differently: it may have been the reference (its entry overwritten or pruned since,
+    # or its tracks all dropped under minTracklength) or had no cells — undecidable, so the features stay
+    # raw rather than being named after a guessed marker
+    _set_names!(y, ["CD8", "CD4"]); Cecelia.save!(y)
+    of = Cecelia.run_channel_names(x, "B")
+    for p in (Cecelia.img_label_props_path(x, "B"), Cecelia.img_track_props_path(x, "B"))
+        @test (@test_logs (:warn, r"order their channels differently") Cecelia.run_reference_names(of, part, p, "m")) === nothing
+        @test Cecelia._clustfeatures_features(p, "m"; chans_of = of, own_uid = "uX") == ["mean_intensity_0"]
     end
     # a run whose images can't be read falls back to partOf[1], under the reader's value_name
     @test Cecelia.run_reference_names(of, ["uY"], Cecelia.img_label_props_path(x, "B"), "m") == ["CD8", "CD4"]
     # a run that already stores names needs no reference (nothing loaded)
     Cecelia._write_clust_features!(Cecelia.img_label_props_path(x, "B"), "n", ["CD4", "area"], ["uQ"])
     @test Cecelia._clustfeatures_features(Cecelia.img_label_props_path(x, "B"), "n"; chans_of = of) == ["CD4", "area"]
+end
+
+@testset "run_reference_names — a reference image in the run with two segmentations that name channels differently" begin
+    # The reference uZ took part with segmentations A and B; both carry the identical entry, and B's
+    # value_name has its own channel order. Which one the features were picked on isn't recorded.
+    proj = mktempdir()
+    part = ["uZ", "uX"]
+    z = _run_img!(proj, "uZ", ["CD4", "CD8"]; vns = ["A", "B"])
+    x = _run_img!(proj, "uX", ["CD4", "CD8"])
+    for (im, vn) in ((z, "A"), (z, "B"), (x, "B"))
+        Cecelia._write_clust_features!(Cecelia.img_label_props_path(im, vn), "m", ["mean_intensity_0"], part;
+                                       at = "2026-01-01T00:00:00")
+    end
+    p = Cecelia.img_label_props_path(x, "B")
+    @test Cecelia.run_reference_names(Cecelia.run_channel_names(x, "B"), part, p, "m") == ["CD4", "CD8"]  # agree
+    z.im_channel_names["B"] = ["CD8", "CD4"]; Cecelia.save!(z)
+    of = Cecelia.run_channel_names(x, "B")
+    @test (@test_logs (:warn, r"order their channels differently") Cecelia.run_reference_names(of, part, p, "m")) === nothing
+    @test Cecelia._clustfeatures_features(p, "m"; chans_of = of, own_uid = "uX") == ["mean_intensity_0"]
+    # A's entry overwritten by a later run on A alone: A may still have been the reference, so the
+    # reader's own image's other segmentation counts too — B's names alone don't settle it
+    Cecelia._write_clust_features!(Cecelia.img_label_props_path(z, "A"), "m", ["mean_intensity_0"], ["uZ"];
+                                   at = "2026-02-01T00:00:00")
+    pz = Cecelia.img_label_props_path(z, "B")
+    ofz = Cecelia.run_channel_names(z, "B")
+    @test (@test_logs (:warn, r"order their channels differently") Cecelia.run_reference_names(ofz, part, pz, "m")) === nothing
 end
 
 @testset "_clustfeatures_axes — a track run's axis features named like its features" begin

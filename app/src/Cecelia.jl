@@ -48,14 +48,14 @@ export LOG_SOURCE_BACKEND, LOG_SOURCE_NAPARI, LOG_SOURCE_PREVIEW, LOG_SOURCE_RUN
 # ── Versioned-variable helpers ────────────────────────────────────────────────
 export VERSIONED_ACTIVE_KEY, VERSIONED_DEFAULT_VAL
 export versioned_active, versioned_get, versioned_set!
-export versioned_get_field, versioned_set_field!, unversioned_set_field!, assert_unversioned_field, versioned_keys, label_props_active_name, label_props_active_pin, read_ccid_raw, read_state_json
+export versioned_get_field, versioned_set_field!, unversioned_set_field!, assert_unversioned_field, versioned_keys, label_props_active_name, label_props_active_pin, set_active_label_set!, read_ccid_raw, read_state_json
 export version_latest, version_get, version_set!, version_keys, version_next, version_write!, parse_version_pin
 export versioned_get_field_at, is_versioned_entry, unversion_value, versioned_upgrade_entry!
 export plan_versioned_target, versioned_filepath_write!
 export LATEST_ACTIVE_KEY, LATEST_DEFAULT_VAL
 export json_native
 export project_storage_summary, reclaim_inactive!, remove_image_version!, reclaimable_versions, image_storage
-export rename_value_name!
+export rename_value_name!, rename_pop_refs!
 export inner_versions_of, prune_inner_versions!
 export reset_image_analysis!, analysis_bytes_of, ANALYSIS_KEEP
 
@@ -66,17 +66,17 @@ export parse_image_status
 export save!
 export load_project, init_object
 export create_project!, add_image!, add_set!, images, image_by_uid, sets
-export delete_image!, delete_set!, rename_set!, set_recipe!,
+export delete_image!, delete_set!, rename_set!, set_recipe!, set_attr_rules!, attr_rules,
        ExperimentDesign, experiment_design, experiment_design_from, experiment_design_dict, experiment_design_hash,
        set_experiment_design!, rename_design_attr,
        DataSource, DataSourceBy, SOURCE_BY_IMPORT, SOURCE_BY_USER, data_source, data_source_from, data_source_dict,
        data_source_reply, set_data_source!, set_image_data_source!, image_set, image_set_index, inherit_data_source!, suggest_data_source, immunemap_data_source, experiment_design_history, experiment_design_version, experiment_design_grid, replicate_pairing, design_replicates, design_expect_phrase, set_name_taken, move_image!
 export discard!, move_aside, discard_later, sweep_discarded!
-export img_filepath, img_zero_dir, img_project_dir, img_project_uid, img_physical_sizes, physical_size_for_axis, img_is_calibrated, img_scale_axes, img_defaulted_scale, run_scale_defaults,
+export img_filepath, img_zero_dir, img_project_dir, img_project_uid, img_physical_sizes, physical_size_for_axis, img_is_calibrated, img_scale_axes, img_defaulted_scale, run_scale_defaults, run_scale_used,
        image_included, IMAGE_EXCLUDED_REASON, ImageRating, RATING_NONE, RATING_GOOD, RATING_CAUTION,
        parse_image_rating
 export img_axes, img_has_time
-export meta_int, meta_float, meta_str, crop_source
+export meta_int, meta_float, meta_str, derived_source_uid, crop_source
 export img_label_props_dir, img_label_props_path, img_track_props_path, img_track_value_names, img_value_names, img_has_value_name, resolve_value_name, resolve_version
 export img_labels_dir, img_labels_path, img_label_files
 export img_spatial_graph_dir, img_spatial_graph_path, img_spatial_graph_suffixes
@@ -99,8 +99,9 @@ export cohort_has_answer, cohort_reply, cohort_check!, chain_cohort_qc!, cohort_
 export gating_qc!, gating_qc_findings, gating_value_names, gating_qc_summary_lines
 export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
 export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates
-export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
+export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
+export RequestCancelledError, with_request_cancel, request_cancelled, check_request_cancelled
 export RunUsage, with_run_usage, record_run_usage!, run_usage, merge_run_usage!, read_local_py_usage, run_usage_from_hpc
 export read_lab_log, append_lab_log!, lab_log_user_author, lab_log_claude_author, lab_log_author_kind, upsert_daily_context_block!, parse_lab_log, lab_log_path, LAB_LOG_FILENAME
 export read_dismissed, set_dismissed!
@@ -152,13 +153,13 @@ export is_track_pop, pop_category, population_scope_groups, population_accept_gr
 export AGGREGATED_POP_NAME, ensure_filter_pop!
 export pop_at, has_pop, pop_paths, direct_children, descendants, topo_order
 export pop_uid, pop_path_by_uid, pop_by_uid
-export to_tree, from_tree, save_pop_tree!, load_pop_tree, gating_dir, gating_path, stored_pop_tree, has_stored_pops
+export to_tree, from_tree, save_pop_tree!, load_pop_tree, gating_dir, gating_path, stored_pop_tree, has_stored_pops, img_gated_value_names
 export pop_gate_hashes, gating_history_path, read_gating_history, gate_state_for_hash
 export copy_gating!, plan_gating_copy, has_gating, with_pop_tree_lock
-export co_clustered_value_names, cluster_run_at, cluster_pop_run_at, cluster_pop_stale, cluster_pop_stale_in, refine_source, refine_source_pop, cluster_refine_stale, cluster_run_info, cluster_pop_suffix, cluster_props_path, stamp_cluster_run!,
+export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_run_at, cluster_pop_run_at, cluster_pop_stale, cluster_pop_stale_in, refine_source, refine_source_pop, cluster_refine_stale, cluster_run_info, cluster_pop_suffix, cluster_pop_suffixes, cluster_props_path, stamp_cluster_run!,
        cluster_id_owners, as_cluster_id
 export clustering_features_pooled, medoid_track, pick_card_example, track_bbox, card_stats, cell_cards_metadata, CELL_CARD_STATS_MEASURES
-export category_colours, category_sort_key, pop_label_overrides, POPULATION_PALETTE
+export category_colours, category_sort_key, pop_label_overrides, pop_name_colours, POPULATION_PALETTE
 export recompute!, cells_in_pop, pop_membership, pop_stats, pop_df, resolve_pops, missing_gate_columns, pop_membership_cols
 export pop_plot_cols, computed_pop_tree, recompute_cached!, pop_membership_fetch, is_track_grained, gates_in_um, gate_axis_scale
 export pop_df_multi, resolve_pop_type, read_pop_type, pop_namespace, pop_name_conflict, pops_value_name
@@ -327,6 +328,7 @@ include("single_instance.jl")  # at-most-one Cecelia per host — before any HTT
 include("lifeline.jl")       # Base-only: also included standalone by pluto/launch.jl
 include("log_stream.jl")
 include("run_usage.jl")     # the per-run usage accumulator run_py and the HPC dispatch report into
+include("request_cancel.jl") # a request whose client has gone: `check_request_cancelled` between reads
 include("py_runner.jl")
 # OS process control (kill primitives) + the background-job registry (track/cancel by task_id) shared
 # by data patches and project export/import. Foundational; before the scheduler + jobs that use it.
@@ -388,6 +390,8 @@ include("analysis_boards.jl")
 # the semantic board spec + its expander/validator (MCP board authoring, Phase 2). After
 # analysis_boards.jl for BoardsDoc; `_observer_each_population` (ai/) is resolved at call time.
 include("analysis_board_spec.jl")
+# the agent's create-only units on a set's Workbench, expanded by the board spec above
+include("workbench_units.jl")
 include("tasks/task.jl")
 # Form-time param advisories, single source of truth. After task.jl (uses no task types yet, but the
 # registration sites in tasks/**/ are all beneath the task registry) and before any task file that
@@ -484,6 +488,7 @@ include("figures.jl")         # paper figures from a spec (FIGURES_PLAN); the re
 include("analysis_runs.jl")   # per-run delete registry (IMAGE_DELETE_PLAN Decision 14); after the task files it names
 include("tasks/task_registry.jl")
 include("tasks/custom_modules.jl")
+include("tasks/kept_analysis.jl")   # run_kept_analysis: the run behind a promoted scratch analysis (mcp promote.py)
 include("tasks/plugins.jl")
 # User drop-in sidebar profiles — the other <config_dir> data surface beside modules/. Read + written
 # here; the ROUTE TABLE it filters lives in the frontend, so this validates shape only.
@@ -561,7 +566,8 @@ export analysis_lineage, board_summaries, populations_summary, measure_summary, 
 export BoardsDoc, boards_doc_path, normalise_boards, read_boards_doc, write_boards_doc, boards_doc_payload
 export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, board_template_grid,
        BOARD_VIEWS, BOARD_VIEWS_UNSUPPORTED, board_spec_cluster_suffixes,
-       board_slot_areas, board_display_name
+       board_slot_areas, board_display_name,
+       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path
 export chains_summary, session_briefing
 export NOTEBOOK_API, repl_api_reference, repl_api_section, write_repl_doc
 export spatial_summary, contact_matrix

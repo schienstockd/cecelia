@@ -573,16 +573,21 @@ end
     @test Cecelia.task_params_name("cleanupImages.driftCorrect", Dict{String,Any}("valueName" => "default")) == ""
     @test Cecelia.task_params_name("no.such.task", Dict{String,Any}("valueName" => "B")) == ""
 
-    # every `writesInto` names a real param of its spec
+    # every `writesInto` / `rewritesInPlace` names a real param of its spec
     for (fun, task) in Cecelia._fun_name_map()
         spec = Cecelia._task_spec(task)
-        (isnothing(spec) || !haskey(spec, "writesInto")) && continue
+        isnothing(spec) && continue
         keys_ = String[]
         each_spec_param(get(spec, "params", [])) do p, _gk
             push!(keys_, String(something(spec_get(p, "key", ""), "")))
         end
-        @test String(spec["writesInto"]) in keys_
+        for k in ("writesInto", "rewritesInPlace")
+            haskey(spec, k) && @test String(spec[k]) in keys_
+        end
     end
+    @test Cecelia.task_rewrites_in_place_key("segment.correct") == "valueName"
+    @test Cecelia.task_rewrites_in_place_key("segment.correct_measures") == ""   # composites don't fold
+    @test Cecelia.task_rewrites_in_place_key("tracking.bayesian_tracking") == ""
 end
 
 # The bug this fixes: B and T tracked on one image, T last. The run log answers B's tracking params
@@ -1381,6 +1386,66 @@ end
 
     # idempotency: renaming the same from again now fails cleanly (no partial state to reason about)
     @test_throws Exception rename_value_name!(ri, src_vn, dst_vn)
+
+    rm(proj.root; recursive=true)
+end
+
+# ── rename_pop_refs! — a population renamed or moved: the runs that name it by path follow ──────
+# One level down from the label-set rename above: runs name a population by its PATH (`B/qc/cd4`, or a
+# bare `/qc/cd4` on the run's own label set), so a rename/move of `/qc` must rewrite those names in the
+# run log (archive included), its `gates` stamps and the saved form params — or the task-history dialog,
+# chain-from-history and the `used_by_runs` guard (`run_pop_reads`) lose those runs.
+@testset "rename_pop_refs! rewrites population paths in the run log and saved params" begin
+    proj = create_project!(name="poprn-$(rand(1000:9999))")
+    s    = add_set!(proj; name="s")
+    img  = add_image!(s; name="a")
+    fun  = "spatialAnalysis.cellContacts"        # popsA / popsB are population pickers
+    img.meta = Dict{String,Any}(
+        Cecelia.FUN_PARAMS_META_KEY => Dict{String,Any}(fun => Dict{String,Any}(
+            "valueName" => "B", "popsA" => ["/qc/cd4"], "popsB" => ["T/qc"])),
+        Cecelia.FUN_PARAMS_BY_NAME_META_KEY => Dict{String,Any}(fun => Dict{String,Any}(
+            "B" => Dict{String,Any}("valueName" => "B", "popsA" => ["B/qc"]))))
+    save!(img)
+    # an archived run: the bare form, on its own label set `B`, and a system segment under the pop
+    Cecelia._append_run_log_archive!(img._dir, Any[Dict{String,Any}(
+        "fun" => fun, "valueName" => "B", "status" => "done",
+        "params" => Dict{String,Any}("popsA" => ["/qc/cd4/_tracked"], "popsB" => ["/qcx"]))])
+    # recent runs: prefixed (`B/…`, `B/root/…`), another label set's same path (left alone), a key the
+    # spec doesn't declare a picker (left alone), and a gate stamp
+    append_run_log!(img, fun, "nuc", "done",
+                    Dict{String,Any}("popsA" => ["B/qc/cd4", "B/root/qc", "T/qc"], "popsB" => ["nuc/qc"],
+                                     "note" => "B/qc"))
+    Cecelia._update_run_log!(img) do es
+        es[end]["gates"] = Any[Dict{String,Any}("valueName" => "B", "path" => "/qc/cd4", "hash" => "h1"),
+                               Dict{String,Any}("valueName" => "T", "path" => "/qc", "hash" => "h2")]
+        es
+    end
+    @test haskey(run_pop_reads(img), ("B", "/qc/cd4"))
+
+    rename_pop_refs!(img, "B", ["/qc" => "/live/QC"])
+
+    old_ = Cecelia.run_log_row(only(read_run_log_archive(img))).params
+    @test old_["popsA"] == ["/live/QC/cd4/_tracked"]     # the subtree and its system segment follow
+    @test old_["popsB"] == ["/qcx"]                      # a sibling sharing the prefix is not under `/qc`
+    e = only(read_run_log(img))
+    p = Cecelia.run_log_row(e).params
+    @test p["popsA"] == ["B/live/QC/cd4", "B/root/live/QC", "T/qc"]
+    @test p["popsB"] == ["nuc/qc"]
+    @test p["note"] == "B/qc"
+    @test [(String(g["valueName"]), String(g["path"])) for g in e["gates"]] == [("B", "/live/QC/cd4"), ("T", "/qc")]
+    reads = run_pop_reads(img)
+    @test haskey(reads, ("B", "/live/QC/cd4")) && haskey(reads, ("B", "/live/QC"))
+    @test !haskey(reads, ("B", "/qc/cd4")) && !haskey(reads, ("B", "/qc"))
+    @test haskey(reads, ("T", "/qc"))
+
+    ri = init_object(proj.uid, img.uid)
+    @test ri.meta[Cecelia.FUN_PARAMS_META_KEY][fun]["popsA"] == ["/live/QC/cd4"]
+    @test ri.meta[Cecelia.FUN_PARAMS_META_KEY][fun]["popsB"] == ["T/qc"]
+    @test ri.meta[Cecelia.FUN_PARAMS_BY_NAME_META_KEY][fun]["B"]["popsA"] == ["B/live/QC"]
+
+    # a move back (`/live/QC/cd4` → `/cd4`) and a no-op rename leave the rest alone
+    rename_pop_refs!(img, "B", ["/live/QC/cd4" => "/cd4", "/x" => "/x"])
+    @test Cecelia.run_log_row(only(read_run_log(img))).params["popsA"] == ["B/cd4", "B/root/live/QC", "T/qc"]
 
     rm(proj.root; recursive=true)
 end

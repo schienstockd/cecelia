@@ -41,9 +41,10 @@ _hedge(r, from, to) = any(e -> e["from"] == from && e["to"] == to, r["template"]
     @test r["reusedModels"] == [Dict{String,Any}("fn" => "opticalFlow.train", "model" => "flow.small")]
     @test isempty(_hnode(r, "opticalFlow.train"))
     @test length(_hnode(chain_from_history(proj, [uids["u"]]; retrain = true), "opticalFlow.train")) == 1
-    # tracking per population is a fork (keep both); its versions are told apart by the populations
+    # tracking per population is a fork (keep both); its versions are told apart by what they read —
+    # the label set and the populations (`_history_inputs_read`, as they are keyed)
     tf = [f for f in r["finalOutputs"] if f["fn"] == "tracking.bayesian_track_measures"]
-    @test all(f -> f["multi"], tf) && sort([f["detail"] for f in tf]) == ["/qc/cells", "/qc/frags"]
+    @test all(f -> f["multi"], tf) && sort([f["detail"] for f in tf]) == ["Bcells, /qc/cells", "Bcells, /qc/frags"]
     # the start dot sits on the roots, so the canvas draws it straight away, saved or not
     @test r["template"]["startTargets"] == [seg["id"]]
     # the template only fails validation on the model, which this test install's vault lacks
@@ -499,6 +500,54 @@ end
     @test only(_hprow(t, "clustTracks.cluster"))["note"] == "parameters unknown — ran before params were recorded"
     @test any(r -> r["step"] == "label set B", t)          # this log holds no segmentation of B
     rm(proj.root; recursive = true)
+end
+
+@testset "History scope — a cluster pop names its run on a borrowing segmentation, any condition" begin
+    td = mktempdir()
+    lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+    # B & T were clustered together ("movement"); the named pops were authored under B only
+    for vn in ("B", "T")
+        open(joinpath(lpdir, "$(vn)__tracks.clustfeatures.json"), "w") do f
+            JSON3.write(f, Dict("movement" => Dict("features" => ["live.track.speed"], "partOf" => ["u1"])))
+        end
+    end
+    bm = PopulationTree(pop_type = "trackclust", value_name = "B")
+    add_pop!(bm, "Directed"; filter_measure = "clusters.movement", filter_fun = "in", filter_values = [3])
+    # a compound filter whose cluster condition is not the first
+    add_pop!(bm, "FastScan"; filter_conditions = [
+        Dict("measure" => "live.track.speed", "fun" => "gt", "values" => 2),
+        Dict("measure" => "clusters.movement", "fun" => "in", "values" => [0])])
+    save_pop_tree!(bm, td)
+    img = CciaImage(; dir = td)
+    img.label_props = Dict("B" => "B.h5ad", "T" => "T.h5ad", "_active" => "B")
+    runs(keys) = Cecelia._hp_pop_cluster_runs!(Set{Tuple{String,String,String}}(), img,
+                                              [Cecelia._parse_tkey(k) for k in keys])
+    want = Set([("clusters", "movement", "clustTracks.")])
+    @test runs(["trackclust::B/Directed"]) == want
+    # T has no sidecar of its own: it borrows B's map, and the run that made its pop is still named
+    @test runs(["trackclust::T/Directed"]) == want
+    @test runs(["trackclust::B/FastScan"]) == want
+    @test runs(["trackclust::T/FastScan"]) == want
+    # the lookup is read-only: a legacy sidecar (no uids) is not rewritten by asking it which run
+    path = gating_path(td, "B"; pop_type = "trackclust")
+    strip_uids(x) = x isa AbstractDict ? Dict{String,Any}(String(k) => strip_uids(v) for (k, v) in x if String(k) != "uid") :
+                    x isa AbstractVector ? Any[strip_uids(v) for v in x] : x
+    legacy = JSON3.write(strip_uids(JSON3.read(read(path, String), Dict{String,Any})))
+    write(path, legacy)
+    @test runs(["trackclust::B/Directed", "trackclust::T/FastScan"]) == want
+    @test read(path, String) == legacy
+    # a pop on a run only B was in is not lent to T, so T's history never names that run
+    open(joinpath(lpdir, "B__tracks.clustfeatures.json"), "w") do f
+        JSON3.write(f, Dict(s => Dict("features" => ["live.track.speed"], "partOf" => ["u1"]) for s in ("movement", "other")))
+    end
+    add_pop!(bm, "OtherFast"; filter_conditions = [
+        Dict("measure" => "live.track.speed", "fun" => "gt", "values" => 2),
+        Dict("measure" => "clusters.other", "fun" => "in", "values" => [1])])
+    save_pop_tree!(bm, td)
+    @test runs(["trackclust::B/OtherFast"]) == Set([("clusters", "other", "clustTracks.")])
+    @test isempty(runs(["trackclust::T/OtherFast"]))      # T was not in "other": no run named for it
+    @test runs(["trackclust::T/OtherFast", "trackclust::T/Directed"]) == want   # T's other pops still do
+    rm(td; recursive = true)
 end
 
 # ── Board export provenance (analysis_export_provenance.jl) ──

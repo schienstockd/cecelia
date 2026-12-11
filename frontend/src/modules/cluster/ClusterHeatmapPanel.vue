@@ -97,7 +97,7 @@ const requestFeatures = computed(() => heatmapRequestFeatures(features.value, pr
 
 // Fetches go through the shared scheduler (utils/debouncedLatest), like SummaryPanel: a run switch
 // fires several watchers in a burst, and an older response must not land over a newer state.
-const loadRun = debouncedLatest<void>((_arg, isCurrent) => fetchHeatmap(isCurrent), {
+const loadRun = debouncedLatest<void>((_arg, isCurrent, signal) => fetchHeatmap(isCurrent, signal), {
   wait: 80,
   onState: s => { loading.value = s !== 'idle' },
   onError: e => {
@@ -108,7 +108,9 @@ const loadRun = debouncedLatest<void>((_arg, isCurrent) => fetchHeatmap(isCurren
 const load = () => loadRun.schedule()
 onBeforeUnmount(() => loadRun.cancel())
 
-async function fetchHeatmap(isCurrent: () => boolean) {
+// `signal` aborts the request once a newer one is due; the abort rejects past `tryApi` and the
+// scheduler keeps it out of `onError`
+async function fetchHeatmap(isCurrent: () => boolean, signal?: AbortSignal) {
   err.value = ''
   if (!props.projectUid || !props.imageUids.length) { heatmap.value = null; return }
   if (!props.featureOptions.length) { heatmap.value = null; return }   // run metadata not loaded yet
@@ -124,7 +126,7 @@ async function fetchHeatmap(isCurrent: () => boolean) {
   })
   const popMode = pops.length > 0
   const res = await tryApi(postJson<PlotDataResponse & { yLabels?: string[]; xLabels?: string[]; cells?: { x: string; y: string }[] }>(
-    '/api/plot_data', body))
+    '/api/plot_data', body, { signal }))
   if (!isCurrent()) return                                  // superseded — a newer request applies
   if (!res.ok) { heatmap.value = null; err.value = res.error; return }
   const r = res.data
@@ -196,6 +198,7 @@ useVisualPanel(
     },
   }),
   exportImage,
+  { svg: exportSvg, csv: getCsv, name: () => (props.suffix ? `Heatmap_${props.suffix}` : 'Heatmap') },
 )
 
 // BIDIR PR #4b point-out consumer. Marks addressed at this panel (`family='heatmap'`,

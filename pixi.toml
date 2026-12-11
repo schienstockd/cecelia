@@ -185,6 +185,11 @@ torchvision = { version = ">=0.21", index = "https://download.pytorch.org/whl/cu
 # cellpose 3.1.0 (#1063). Do NOT lower this pin — it removes a class of Mac-only silent crashes.
 torch       = ">=2.7"
 torchvision = ">=0.22"
+# opencv-python-headless (pulled by cellpose + coastal) 5.1.0.95 ships wheels for linux/win only;
+# on osx-arm64 the solve falls back to the sdist and tries to compile OpenCV with CMake + Apple
+# clang, which fails until the Xcode licence is accepted (admin rights). Hold Macs on the last
+# release with a macOS-arm64 wheel; lift once a 5.1.x macosx_*_arm64 wheel is on PyPI.
+opencv-python-headless = "<5.1"
 
 # --- Cellpose v3 / v4 features + environments -------------------------------------------------
 # v3 and v4 are the SAME PyPI package name with incompatible major versions, so they cannot
@@ -402,6 +407,10 @@ agent-eval-ceiling = "julia --project=app scripts/agent_eval/ceiling.jl"
 agent-eval-score   = "python scripts/agent_eval/score.py"
 # Spawns ONE sandboxed `claude -p` (unless --dry-run) — cost capped by --budget-usd (default $10).
 agent-eval-run     = "python scripts/agent_eval/run_overnight.py"
+# Peer comparison for a Probe audit (docs/ai-assist/EXTERNAL_AUDITS.md → How a Probe is run): ONE
+# sandboxed `claude -p` on a CLAUDE.md-free `git archive origin/main` in a temp dir. `peer-audit
+# --ext-path DIR --ext-desc .. --mechanism ..`; `--dry-run` prints the prompt. Real spend, ~$0.70, capped by --budget-usd (default $6).
+peer-audit         = "python scripts/peer_audit/run.py"
 # An agent follows one in-app guide against the RUNNING app (docs/todo/GUIDE_RUNS_PLAN.md):
 # `guide-run <guide> [--runs N] [--at HH:MM] [--knowledge]`. Spends real money, ≤ $5 per run.
 guide-run          = "python scripts/agent_eval/guide_run.py"
@@ -423,7 +432,16 @@ requests           = "python -m cecelia.effectiveness.request_ledger"
 park               = "python -m cecelia.effectiveness.park park"
 release            = "python -m cecelia.effectiveness.park release"
 park-finish        = "python -m cecelia.effectiveness.park finish"
+# Every 15 min (park-resume.timer): resume released sessions the usage limit stopped, once it lifts.
+park-resume        = "python -m cecelia.effectiveness.park resume"
 parked             = "python -m cecelia.effectiveness.park list"
+# Link scripts/judge/systemd units from the judge worktree into ~/.config/systemd/user, reload, enable
+# the timers (cecelia.effectiveness.timers). Once per machine; the nightly reset keeps them on main.
+install-timers     = "python -m cecelia.effectiveness.timers"
+# Ask queue (docs/todo/ASK_QUEUE_PLAN.md): `pixi run ask "<text>" [--image F…] [--clip] [--park]` hands a
+# bug ask to a background session in its own worktree (now, or at the 20:00 release); `ask --answer <id>
+# "<text>"` answers one that stopped on a question.
+ask                = "python -m cecelia.effectiveness.ask"
 
 # The weekly judge (docs/ai-assist/WEEKLY_JUDGE.md): pin origin/main, sweep the reviewer findings
 # nobody fixed, verify the open ones with sandboxed read-only agents, tally which CLAUDE.md rules

@@ -105,10 +105,10 @@ Julia decoded-chunk cache (budget from the user setting, set at server start).
 | 3 | `api/src/viewer_api.jl` | `function api_viewer_meta(` |
 | 3 | `api/src/image_geometry.jl` | `function resolve_image_version(` |
 | 4 | `api/src/viewer_api.jl` | `_display_specs_with_source(props, zp, nc` |
-| 5 | `frontend/src/modules/ViewerWindow.vue` | `shouldUseBricks(m, mode.value, budget` |
+| 5 | `frontend/src/composables/useVwRendererConfig.ts` | `shouldUseBricks(m, d.mode(), budget` |
 | 5 | `frontend/src/utils/volumeViewer.ts` | `export function pickTileLevel(` |
 | 5 | `frontend/src/utils/volumeViewer.ts` | `export function pickVolumeLevel(` |
-| 5 | `frontend/src/modules/ViewerWindow.vue` | `function pushChannels()` |
+| 5 | `frontend/src/composables/useVwChannels.ts` | `function pushChannels()` |
 | 6 | `frontend/src/modules/ViewerWindow.vue` | `async function fetchTile(` |
 | 6 | `frontend/src/modules/ViewerWindow.vue` | `function fetchTimepoint(` |
 | 6 | `frontend/src/lib/webgpu/brickVolumeRenderer.ts` | `const kickFetch = (brick: VirtualBrick)` |

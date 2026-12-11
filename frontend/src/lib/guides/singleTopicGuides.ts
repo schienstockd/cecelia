@@ -23,7 +23,7 @@
 //                         share) plus the lab-log sibling that most users find first. Replaced the
 //                         earlier `lab-log-and-claude` two-step pointer in 2026-09 — see D13.
 
-import type { GuideDef, Reveal } from './types'
+import { aiVariants, type GuideDef, type Reveal } from './types'
 import { PREREQ } from './prereqs'
 import { settingsClosed, settingsReveal, preferencesClosed } from './settingsSteps'
 import { KIWI_LOOP, TERMINAL_MODE } from '../claudeOverview'
@@ -56,17 +56,19 @@ export const userProfileGuide: GuideDef = {
       anchor: 'prefs.profilesPane',
       placement: 'right',
       title: 'The Profiles pane',
-      text: 'Every profile has its own Kiwi credentials, preferences and project list — switching one over reloads the app.',
+      text: 'Every profile has its own credentials, preferences and project list — switching one over reloads the app.',
       bullets: ['No cross-profile sharing by default.'],
     },
-    {
+    ...aiVariants({
       anchor: 'prefs.newProfile',
       placement: 'top',
       title: 'Add a profile',
       text: 'New profile = fresh credentials and an empty project list.',
       bullets: ['Retire one from the row above; the record stays resolvable for old turn logs.',
                 'Log it in to Claude from Kiwi\'s Account row.'],
-    },
+    }, {
+      bullets: ['Retire one from the row above; the record stays resolvable for old turn logs.'],
+    }),
   ],
 }
 
@@ -227,7 +229,7 @@ export const runChainGuide: GuideDef = {
   maturity: GUIDE_MATURITY['run-a-chain'],
   title: 'Run a pipeline over a whole set',
   group: 'Pipeline',
-  icon: 'pi-sitemap',
+  icon: 'pi-workflow',
   summary: 'Wire your steps into a chain once, then run the lot across every image in a set.',
   prereqs: [PREREQ.projectOpen, PREREQ.imageImported],
 
@@ -329,22 +331,26 @@ export const useTheBlackboardGuide: GuideDef = {
   prereqs: [PREREQ.projectOpen],
 
   steps: [
-    {
+    ...aiVariants({
       anchor: 'nav:/blackboard',
       placement: 'right',
       title: 'Blackboard',
       text: 'One markdown surface per project — save a Kiwi reply here to keep it.',
       bullets: ['Reach it from the sidebar; the list opens straight away.'],
       clickAnchor: true,
-    },
-    {
+    }, {
+      text: 'One markdown surface per project — where a conclusion is kept.',
+    }),
+    ...aiVariants({
       anchor: 'blackboard.new',
       route: '/blackboard',
       placement: 'bottom',
       title: 'Start an entry',
       text: 'One entry per thought you are chasing — captures land under it as they arrive from the viewer or Kiwi.',
       bullets: ['Entries are per project — open a project first.'],
-    },
+    }, {
+      text: 'One entry per thought you are chasing — captures land under it as they arrive from the viewer.',
+    }),
     {
       anchor: 'blackboard.list',
       route: '/blackboard',

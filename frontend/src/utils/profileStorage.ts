@@ -121,7 +121,7 @@ const _save = debouncedSave(async () => {
   const patch = { ..._pending }
   for (const k of Object.keys(_pending)) delete _pending[k]
   if (Object.keys(patch).length) await patchProfileSettings(patch)
-}, { wait: PATCH_WAIT_MS })
+}, { wait: PATCH_WAIT_MS, onCancel: () => { for (const k of Object.keys(_pending)) delete _pending[k] } })
 
 function _queue(k: string, v: string | null) {
   _pending[BAG_PREFIX + k] = v

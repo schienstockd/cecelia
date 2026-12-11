@@ -238,6 +238,26 @@ class Render2DRunTest(unittest.TestCase):
                                   "fps": 2, "states": [st, st], **extra})
         return _frames(out)[0]
 
+    def test_a_turned_view_turns_the_frame(self):
+        # plane 3's square sits at the image's top-left; turned 90° clockwise (`angles[2]`, the
+        # viewer's Rotate) the top-left corner goes to the frame's top-RIGHT, 180° to bottom-right
+        from cecelia.writers import render_animation_run
+        def frame(deg):
+            out = os.path.join(self.d, f"r{deg}.mp4")
+            st = {"t": 0, "ndisplay": 2, "zRange": [3, 3], "snapH": N,
+                  "camera": {"center": [3, N / 2, N / 2], "zoom": 1.0, "angles": [0, 0, deg]},
+                  "specs": [{"lo": 0, "hi": 1000, "lut": [[0, 0, 0], [1, 0, 0]], "visible": True}]}
+            render_animation_run.run({"zarrPath": self.zarr, "outPath": out, "canvasH": 64, "canvasW": 64,
+                                      "fps": 2, "states": [st, st]})
+            return _frames(out)[0][..., 0]
+        tl, tr, br = (slice(10, 22), slice(10, 22)), (slice(10, 22), slice(42, 54)), (slice(42, 54), slice(42, 54))
+        f90 = frame(90)
+        self.assertGreater(f90[tr].mean(), 150)
+        self.assertLess(f90[tl].mean(), 40)
+        f180 = frame(180)
+        self.assertGreater(f180[br].mean(), 150)
+        self.assertLess(f180[tl].mean(), 40)
+
     def test_one_plane_is_that_plane(self):
         f = self._frame([3, 3])[..., 0]
         self.assertGreater(f[10:22, 10:22].mean(), 150)
@@ -332,10 +352,6 @@ class Render2DRunTest(unittest.TestCase):
                         segmentWidthPx=4)[..., 1]
         self.assertGreater(f[14:18, 16:48].mean(), 200)   # every plane, unfaded
         self.assertLess(f[46:50, 16:48].mean(), 40)       # plane 10: not in plane 3's window
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class Render2DRegionTest(unittest.TestCase):
@@ -523,3 +539,23 @@ class RayStepsTests(unittest.TestCase):
         self.assertEqual(render_animation_run._ray_steps({'renderQuality': 'viewer', 'raySteps': 384}), 384)
         self.assertEqual(render_animation_run._ray_steps({'renderQuality': 'high', 'raySteps': 384}), 512)
         self.assertEqual(render_animation_run._ray_steps({}), 256)
+
+
+
+class TurnedRegionTest(unittest.TestCase):
+    """A view turned on its side (``angles[2]`` = 90): the canvas HEIGHT runs along the image's x, so
+    the region uploaded is the canvas's rows-by-columns swapped — 200 × 100 canvas at 1 L0 px per
+    output px shows 100 image columns by 200 rows."""
+
+    def test_sideways_region_swaps_sides(self):
+        from cecelia.writers.render_animation_run import _xy_region
+        st = {'camera': {'zoom': 1.0, 'center': [0, 500, 500], 'angles': [0, 0, 90]}, 'snapH': 100}
+        _, (_, _, h, w) = _xy_region(st, (1, 1000, 1000), (1000, 1000), 100, 200)
+        self.assertEqual((h, w), (200 + 2, 100 + 2))   # + the one-pixel margin on each side
+        st['camera']['angles'] = [0, 0, 180]
+        _, (_, _, h, w) = _xy_region(st, (1, 1000, 1000), (1000, 1000), 100, 200)
+        self.assertEqual((h, w), (100 + 2, 200 + 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

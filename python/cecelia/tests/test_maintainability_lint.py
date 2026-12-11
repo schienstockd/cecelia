@@ -9,6 +9,7 @@ from unittest import mock
 
 from cecelia.effectiveness.git_context import parse_diff
 from cecelia.effectiveness.maintainability_lint import (
+    REUSE_RULES,
     comment_text,
     format_section,
     is_task_file,
@@ -185,10 +186,6 @@ class RunMaintainabilityLintTest(unittest.TestCase):
                                                 "line": 1, "detail": "4kS67f"}])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # Built split so this file carries no whole marker itself (the hook would guard it, the lint flag it).
 _M = "RESULT-" "REVIEW: "
 
@@ -261,3 +258,137 @@ class FixtureByPathTest(unittest.TestCase):
         self.assertIn("fixture_for(", section)
         self.assertIn("NEEDS.toml", section)
         self.assertIn("MAINT-EXEMPT", section)
+
+
+#: Per rule: (path, a line that hand-rolls the shape, the line written with the helper).
+REUSE_CASES = {
+    "atomic_write": ("scripts/x.py", '    OUT.write_text("\\n".join(L), encoding="utf-8")',
+                     '    write_atomic(OUT).write("\\n".join(L))'),
+    "git_subprocess": ("scripts/x.py", '    sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO)',
+                       '    sha = git_output("rev-parse", "HEAD")'),
+    "versioned_unwrap": ("python/cecelia/x.py", '    p = d["filepath"]["_latest"]',
+                         '    p = versioned_get_field(d, "filepath")'),
+    "hand_built_path": ("app/src/x.jl", '    labels_path = joinpath(img._dir, "labels", f)',
+                        '    sidecar = joinpath(img._dir, "data", f)'),
+    "outcome_vocab_literal": ("scripts/x.py", '_NOT_FIXED = ("shipped_with_finding", "false_positive")',
+                              '    if outcome == "false_positive":'),
+    "cluster_prefix_literal": ("app/src/x.jl", '    startswith(c, "clusters.") || continue',
+                               '    startswith(c, _cluster_measure_prefix(pt)) || continue'),
+    "ui_table": ("frontend/src/components/X.vue", '    <table class="x-stats">',
+                 '    <SelectionTable selection-mode="none" :rows="rows" />'),
+    "subtree_prefix": ("frontend/src/utils/x.ts", "  g.flat.filter(x => x.path.startsWith(p.path + '/'))",
+                       "  g.flat.filter(x => x.path.startsWith(p.path))"),
+    "image_lookup": ("frontend/src/components/X.vue",
+                     "  project.sets.flatMap(s => s.images).find(i => i.uid === uid)?.name",
+                     "  project.imageByUid(uid)?.name"),
+    "sym_or_string_get": ("api/src/x.jl", '    v = something(get(cfg, :popTypes, nothing), get(cfg, "popTypes", nothing))',
+                          '    w = something(get(c, "yLabel", nothing), get(c, "measure", nothing), "")'),
+}
+
+
+class ReuseRulesTest(unittest.TestCase):
+    def _checks(self, path, added, **kw):
+        return [f.check for f in _lint(_diff(path, added, **kw))]
+
+    def test_every_rule_has_a_case(self):
+        self.assertEqual(set(REUSE_CASES), {r.name for r in REUSE_RULES})
+
+    def test_each_rule_fires_on_its_shape_only(self):
+        for name, (path, bad, good) in REUSE_CASES.items():
+            with self.subTest(name):
+                self.assertEqual(self._checks(path, [bad]), [f"reuse:{name}"])
+                self.assertEqual(self._checks(path, [good]), [])
+
+    def test_only_added_lines(self):
+        path, bad, _ = REUSE_CASES["image_lookup"]
+        self.assertEqual(self._checks(path, ["x"], context=[bad]), [])
+        self.assertEqual(self._checks(path, ["x"], removed=[bad]), [])
+
+    def test_home_tests_comments_docs_and_exempt_lines_are_quiet(self):
+        _, bad, _ = REUSE_CASES["atomic_write"]
+        self.assertEqual(self._checks("python/cecelia/utils/atomic_io.py", [bad]), [])
+        self.assertEqual(self._checks("python/cecelia/tests/test_x.py", [bad]), [])
+        self.assertEqual(self._checks("docs/todo/spike/x.py", [bad]), [])
+        self.assertEqual(self._checks("scripts/x.py", ["# " + bad.strip()]), [])
+        self.assertEqual(self._checks("scripts/x.py", ["# MAINT-EXEMPT: scratch file", bad]), [])
+        self.assertEqual(self._checks("app/src/x.jl", ['  p = f(c)   # "clusters." | "regions." — never hardcoded']), [])
+
+    def test_the_warning_names_the_helper(self):
+        path, bad, _ = REUSE_CASES["image_lookup"]
+        section = format_section(_lint(_diff(path, [bad])), files_checked=1)
+        self.assertIn("imageByUid", section)
+        self.assertIn("MAINT-EXEMPT", section)
+
+
+class ReuseOnWriteHookTest(unittest.TestCase):
+    """`.claude/hooks/check_reuse_on_write.py` — the same rules on an Edit / Write's new lines."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        hook = pathlib.Path(__file__).resolve().parents[3] / ".claude" / "hooks" / "check_reuse_on_write.py"
+        spec = importlib.util.spec_from_file_location("check_reuse_on_write", hook)
+        cls.hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.hook)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        (self.root / ".git").mkdir()
+        (self.root / ".claude" / "hooks").mkdir(parents=True)
+        (self.root / ".claude" / "hooks" / "check_commit_recital.py").write_text("", encoding="utf-8")
+        self.log = self.root / "events.jsonl"
+        env = mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(self.log)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.file = self.root / "frontend" / "src" / "utils" / "x.ts"
+        self.file.parent.mkdir(parents=True)
+        _, self.bad, self.good = REUSE_CASES["image_lookup"]
+
+    def _event(self, tool, **ti):
+        return {"tool_name": tool, "tool_input": {"file_path": str(self.file), **ti}}
+
+    def test_write_of_a_new_file_is_blocked_with_the_fix(self):
+        msg = self.hook.check(self._event("Write", content=f"const a = 1\n{self.bad}\n"))
+        self.assertIn("x.ts:2", msg)
+        self.assertIn("imageByUid", msg)
+
+    def test_existing_debt_does_not_block_an_unrelated_edit(self):
+        self.file.write_text(f"const a = 1\n{self.bad}\n", encoding="utf-8")
+        self.assertIsNone(self.hook.check(self._event("Edit", old_string="const a = 1", new_string="const a = 2")))
+        self.assertIsNone(self.hook.check(self._event("Write", content=f"const a = 2\n{self.bad}\n")))
+
+    def test_edit_adding_the_shape_is_blocked_at_its_file_line(self):
+        self.file.write_text("const a = 1\nconst b = 2\n", encoding="utf-8")
+        msg = self.hook.check(self._event("Edit", old_string="const b = 2", new_string=f"const b = 2\n{self.bad}"))
+        self.assertIn("x.ts:3", msg)
+        self.assertIsNone(self.hook.check(self._event("MultiEdit", edits=[
+            {"old_string": "const b = 2", "new_string": f"const b = 2\n{self.good}"}])))
+
+    def test_outside_a_cecelia_checkout_passes(self):
+        (self.root / ".claude" / "hooks" / "check_commit_recital.py").unlink()
+        self.assertIsNone(self.hook.check(self._event("Write", content=self.bad)))
+
+    def _rows(self):
+        return [json.loads(r)["payload"] for r in self.log.read_text(encoding="utf-8").splitlines()]
+
+    def test_blocks_and_exemptions_are_logged(self):
+        self.hook.check(self._event("Write", content=f"{self.bad}\n// MAINT-EXEMPT: walks every set on purpose\n{self.bad}\n"))
+        rows = self._rows()
+        self.assertEqual([(r["ratchet_id"], r["line"], r.get("outcome")) for r in rows],
+                         [("reuse:image_lookup", 3, "shipped_with_finding"),
+                          ("reuse:image_lookup", 1, None)])
+
+    def test_main_exits_2_on_a_hit_and_0_on_bad_input(self):
+        import contextlib, io
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(self._event("Write", content=self.bad)))), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.hook.main(), 2)
+        self.assertIn("imageByUid", err.getvalue())
+        with mock.patch("sys.stdin", io.StringIO("not json")):
+            self.assertEqual(self.hook.main(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

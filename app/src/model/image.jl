@@ -1123,9 +1123,21 @@ records, so the record names the number the result was made with.
 function run_scale_defaults(img::CciaImage, need::Set{Symbol})::Dict{String,Any}
     d = img_defaulted_scale(img, need)
     isempty(d) && return Dict{String,Any}()
-    (sz, _, sx), ts = img_physical_sizes(img)
-    used = Dict("xy" => sx, "z" => sz, "t" => ts)
+    u = run_scale_used(img)
+    used = Dict("xy" => u["x"], "z" => u["z"], "t" => u["t"])
     Dict{String,Any}(ax => Dict{String,Any}("reason" => r, "used" => used[ax]) for (ax, r) in d)
+end
+
+"""
+    run_scale_used(img) -> Dict{String,Any}
+
+The scale a run on `img` computes with — `img_physical_sizes`'s answer as `{x, y, z (µm), t (min/frame)}`,
+recorded or defaulted alike. Stamped on every run-log entry's `env.scale`, so chain reuse
+(`tasks/chain/reuse.jl`) sees a calibration corrected from one recorded value to another.
+"""
+function run_scale_used(img::CciaImage)::Dict{String,Any}
+    (sz, sy, sx), ts = img_physical_sizes(img)
+    Dict{String,Any}("x" => sx, "y" => sy, "z" => sz, "t" => ts)
 end
 
 """The `meta` keys that say which raw file an image came from: `ori_path` and its `oriFingerprint`
@@ -1137,12 +1149,14 @@ in another set."""
 const SOURCE_META_KEYS = ("ori_path", "oriFingerprint", "data_source")
 
 """The `meta` keys that make up an image's frame interval: the value, its unit, where it came from
-when it was declared rather than read (`TimeIncrementDeclared`, Immunemap), and the timepoints that
+when it was declared rather than read (`TimeIncrementDeclared`, Immunemap) or read as the vendor's
+nominal step rather than measured (`TimeIncrementNominal`), and the timepoints that
 don't run at it when it was read from an irregular series' steady part (`TimeIncrementIrregular`). A
 derived image that keeps the source's timing carries them all, so the interval never arrives without
 its provenance — splat this into an inherited-meta key list instead of naming `TimeIncrement*` by hand.
 A T-crop re-indexes the irregular frames (`crop_irregular_frames`)."""
-const TIME_META_KEYS = ("TimeIncrement", "TimeIncrementUnit", "TimeIncrementDeclared", "TimeIncrementIrregular")
+const TIME_META_KEYS = ("TimeIncrement", "TimeIncrementUnit", "TimeIncrementDeclared", "TimeIncrementNominal",
+                        "TimeIncrementIrregular")
 
 """
     crop_irregular_frames(irr, t0, t1) -> Union{Dict,Nothing}
@@ -1265,6 +1279,27 @@ function meta_str(meta::AbstractDict, key::AbstractString)::Union{String,Nothing
     isnothing(v) ? nothing : string(v)
 end
 
+# Where each editImages task that mints an image records its source (`<task>_source_uid` in the new
+# image's meta). A new task that makes an image from another adds its key here. The acquisition resync
+# reads crop/copy/bin itself (`_derived_acquisition_source`), because it needs the version and box too.
+const DERIVED_SOURCE_UID_KEYS = ("crop_source_uid", "copy_source_uid", "bin_source_uid", "zproj_source_uid",
+                                 "tproj_source_uid", "resampleZ_source_uid")
+
+"""
+    derived_source_uid(meta) -> String | nothing
+
+The image an image was made from — a crop, split, copy, bin, projection, z-resample, or the first
+cycle of a registration (`register_source_uids`) — or `nothing` for an imported image.
+"""
+function derived_source_uid(meta::AbstractDict)::Union{String,Nothing}
+    for k in DERIVED_SOURCE_UID_KEYS
+        v = meta_str(meta, k)
+        isnothing(v) || isempty(v) || return v
+    end
+    reg = get(meta, "register_source_uids", nothing)
+    reg isa AbstractVector && !isempty(reg) ? string(first(reg)) : nothing
+end
+
 """
 Task subdirs images used to be given at import that **no writer in the codebase has**. Ported over
 from the R version (`cciaImageCollection.R` created the same set) and pre-created ever since, so every
@@ -1318,6 +1353,28 @@ _load_spaths(d::AbstractDict, key::AbstractString) = Dict{String,Union{String,Di
 
 # `label_props` of `img` as the loader builds it, read fresh from its state file.
 loaded_label_props(img) = _load_spaths(read_state_json(state_file(img); as = Dict{String,Any}), "label_props")
+
+"""
+    set_active_label_set!(img, value_name) -> String
+
+Make `value_name` the label set the image opens on: gating, the viewer and every `value_name`
+fallback (`label_props._active`). The user's accept step for a set Claude added beside theirs, which
+never moves it itself (`run_by_ai`). Errors unless `value_name` has a measurement table on this image.
+"""
+function set_active_label_set!(img::CciaImage, value_name::AbstractString)::String
+    vn = String(value_name)
+    (is_reserved_value_name(vn) || !haskey(img.label_props, vn)) &&
+        error("No measured label set '$(vn)' on this image")
+    commit_state!(img) do raw
+        lp = get(raw, "label_props", nothing)
+        lp isa AbstractDict && haskey(lp, vn) ||
+            error("No measured label set '$(vn)' on this image")
+        raw["label_props"] = Dict{String,Any}(String(k) => v for (k, v) in lp)
+        raw["label_props"][VERSIONED_ACTIVE_KEY] = vn
+    end
+    img.label_props[VERSIONED_ACTIVE_KEY] = vn
+    vn
+end
 
 function _load_image(dir::String)::CciaImage
     d = read_state_json(state_file(dir); as = Dict{String,Any})

@@ -207,6 +207,7 @@ include(joinpath(@__DIR__, "suite", "cohort_and_analysis.jl"))
 include(joinpath(@__DIR__, "suite", "claim_entries.jl"))
 include(joinpath(@__DIR__, "suite", "acq_check_routes.jl"))
 include(joinpath(@__DIR__, "suite", "experiment_design_routes.jl"))
+include(joinpath(@__DIR__, "suite", "attr_rules_routes.jl"))
 include(joinpath(@__DIR__, "suite", "data_source_routes.jl"))
 include(joinpath(@__DIR__, "suite", "claim_review.jl"))
 include(joinpath(@__DIR__, "suite", "acq_review.jl"))
@@ -369,3 +370,4 @@ include(joinpath(@__DIR__, "suite", "project_ownership.jl"))
 # Blackboard / notebooks / chains record {profile, via}; task + chain requests carry the asker.
 include(joinpath(@__DIR__, "suite", "authorship.jl"))
 include(joinpath(@__DIR__, "suite", "api_token_gate.jl"))   # the loopback gate: only the launching user gets in
+include(joinpath(@__DIR__, "suite", "client_cancel.jl"))    # a handler stops when its client has gone

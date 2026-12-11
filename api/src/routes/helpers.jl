@@ -265,6 +265,9 @@ function _image_payload(img::CciaImage)
         # Any other meta the dialog can show generically (see _extra_meta) — empty for most images.
         extraMeta       = _extra_meta(img.meta),
         cropSource      = _crop_source_payload(img.meta),
+        # the image this one was made from (crop, copy, projection, bin, registration), or nothing.
+        # Attribute rules read it (`utils/attrRules.ts`): a derived image carries its source's attributes.
+        derivedFrom     = derived_source_uid(img.meta),
         filepath        = active_fn,
         activeValueName = active_vn,
         filepaths       = fps,
@@ -275,6 +278,9 @@ function _image_payload(img::CciaImage)
         # to register. Without this the client could not tell such a set exists at all — it had no
         # viewer row, so no tracks toggle, while gating and the observer listed it happily.
         labelPropsNames = [v for v in versioned_keys(img.label_props) if !is_reserved_value_name(v)],
+        # The label set the image opens on (gating, viewer, `value_name` fallbacks); "" when no `_active`
+        # is recorded and those readers disagree (`label_props_active_pin`), so the user can star either.
+        activeLabelSet  = first(label_props_active_pin(img.label_props)),
         # Skeleton labels written by segment.branching — kept separate from `labels` on purpose
         # so the generic labels picker (measure / segment / tracking) never lists them
         # (BRANCHING_PLAN Decision 6). The Viewer surfaces them as a separate toggle.
@@ -291,6 +297,10 @@ function _image_payload(img::CciaImage)
         # migrated project has tracks and no `tracking.*` entry), and `labels`/`label_props` look
         # identical tracked or not. One readdir per image, no HDF5 open.
         trackValueNames = img_track_value_names(img),
+        # Which segmentations have cell gates (a population below the root), from `gating/{vn}.json` —
+        # the sidebar's flow rail counts an image as gated from it (FLOW_RAIL_PLAN decision G). The run
+        # log cannot say: gating is not a task.
+        gatedValueNames = img_gated_value_names(img),
         # Interaction-stats runs (spatialAnalysis.neighbourStats), keyed by run suffix — same listing
         # convention as spatialGraphs above. Feeds the `stats` namespace of a `valueNameInput`.
         statsSuffixes   = img_stats_suffixes(img),
@@ -341,5 +351,6 @@ function _image_payload(img::CciaImage)
 end
 
 # `recipe`: the processing recipe the set follows (GUI_CLARITY_PLAN Decision 13), or `nothing`.
+# `attrRules`: how its image attributes are derived (`set_attr_rules!`, `utils/attrRules.ts`).
 _set_payload(s::CciaSet) = (; uid=s.uid, name=s.name, recipe=get(s.meta, "recipe", nothing),
-                              images=[_image_payload(i) for i in s._images])
+                              attrRules=attr_rules(s), images=[_image_payload(i) for i in s._images])

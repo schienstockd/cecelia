@@ -364,17 +364,18 @@ end
 # (`_title_card_content` below). Pure — walks pop trees, no viewer canvas.
 
 # Gather a {value(str) => X} map for colouring by `column`, pooling every user population (across
-# segmentations, in the given pop_types) that FILTERS on `column` via `getter` (a `PopulationTree →
-# Dict`, e.g. `pop_label_overrides` for the pop name). First pop (by
-# segmentation/type order) wins a shared value. Empty when `column` is blank / a special key.
-function _gather_pop_overrides(img, column::AbstractString, pop_types, getter)::Dict{String,String}
+# segmentations, in the given pop_types) that FILTERS on `column` — `names_of(vn, pop_type)` gives one
+# (segmentation, pop type)'s map. First pop (by segmentation/type order) wins a shared value: the
+# viewer's colour-by pools the column's levels over every loaded segmentation, so the legend does too.
+# Empty when `column` is blank / a special key.
+function _gather_pop_overrides(img, column::AbstractString, pop_types, names_of)::Dict{String,String}
     out = Dict{String,String}()
     (isempty(column) || column == "track_id") && return out
     for vn in versioned_keys(img.label_props)
         is_reserved_value_name(vn) && continue
         for pt in pop_types
             try
-                for (k, val) in getter(_live_map(img, vn, pt), column)
+                for (k, val) in names_of(String(vn), pt)
                     get!(out, k, val)
                 end
             catch
@@ -386,8 +387,53 @@ function _gather_pop_overrides(img, column::AbstractString, pop_types, getter)::
 end
 
 # {value(str) => population name} — so the colour-by legend reads the pop name where one defines a value.
-_pop_labels_for(img, column::AbstractString, pop_types) =
-    _gather_pop_overrides(img, column, pop_types, pop_label_overrides)
+# A cluster column reads the SAME names the plots do (`cluster_run_names`, the image's own cluster
+# populations then its clustering run's), so a run member without its own copy of the names says
+# "Directed" here as on the plot, not the raw IDs; other pop types read the image's own populations.
+function _pop_labels_for(img, column::AbstractString, pop_types)
+    c = Cecelia.ClusterNames()           # run members load from the image's project
+    names_of(vn, pt) = (Cecelia._is_cluster_pop_type(pt) && startswith(column, Cecelia._cluster_measure_prefix(pt))) ?
+        Cecelia.cluster_run_names(c, img, vn, pt, column) : pop_label_overrides(_live_map(img, vn, pt), column)
+    _gather_pop_overrides(img, column, pop_types, names_of)
+end
+
+# {value(str) => population colour} for a cluster column (`clusters.*`) on segmentation `vn`: each id a
+# CLUSTER population claims takes that population's colour, so the dots, the ribbons, the mask and the
+# legend draw the user's groups — "slow" = ids 2, 3, 6 — in one colour, as the population-coloured mask
+# does. An id no population claims is "no value" (`_cb_prepare`'s `groups`). The pop type is the one
+# that filters the column at its grain — a track-table column (`track`) is a track clustering's, a cell
+# one a cell clustering's, so two runs sharing a suffix never lend each other colours — and the
+# colours are the run's, by name, as the legend's names are (`Cecelia.cluster_run_colours`). Empty for
+# a non-cluster column or a run no population was made from.
+function cluster_pop_colours(img, column::AbstractString, vn::AbstractString; track::Bool)::Dict{String,String}
+    pt = Cecelia.cluster_column_pop_type(column, track ? :track : :cell)
+    pt === nothing && return Dict{String,String}()
+    try
+        Cecelia.cluster_run_colours(Cecelia.ClusterNames(), img, vn, pt, column)
+    catch
+        Dict{String,String}()       # pop tree or run sidecar unreadable → the column's own slots
+    end
+end
+
+# ({id => name}, {id => colour}) for a cluster column over the segmentations `vns`: each one's run at the
+# column's grain (a track-table column → its track clustering), names and colours from the SAME run, so
+# a legend row never reads one run's name beside another's colour; first segmentation to name an id wins.
+function _cluster_legend_groups(img, column::AbstractString, vns)
+    labels = Dict{String,String}(); groups = Dict{String,String}()
+    for v in vns
+        track = try _is_track_colour_col(img, v, column) catch; false end
+        pt = Cecelia.cluster_column_pop_type(column, track ? :track : :cell)
+        pt === nothing && continue
+        nm = try Cecelia.cluster_run_names(Cecelia.ClusterNames(), img, v, pt, column) catch; Dict{String,String}() end
+        hx = cluster_pop_colours(img, column, v; track)
+        for (k, n) in nm
+            haskey(labels, k) && continue
+            labels[k] = n
+            haskey(hx, k) && (groups[k] = hx[k])
+        end
+    end
+    labels, groups
+end
 
 # Merge the client's user colour overrides ({value(str) => hex}, from recolouring a legend swatch) on
 # TOP of the slot colours — the user's explicit choice wins.
@@ -406,7 +452,8 @@ end
 #  • colourBy:    {column, items:[{value, colour, label(pop name)}]} for each value on `column` a
 #    population names or the user recoloured. The colour is the value's OWN slot (`category_colours`
 #    over the column's levels on `value_names` — a movie's dot segmentations — else on every
-#    segmentation, as the viewer pools every loaded segmentation's levels), never the population's: a cluster keeps its cluster colour.
+#    segmentation, as the viewer pools every loaded segmentation's levels) — or, for an id a cluster
+#    population claims, that population's colour (`cluster_pop_colours`, as the dots draw it).
 #  • populations: [{name, colour}] for each requested point/track pop (deduped by name); `colour` is
 #    `nothing` (no swatch) for tracks coloured by track id / speed.
 # POP-TYPES-OK: priority order (first pop wins a shared value); every type that can filter a
@@ -438,9 +485,14 @@ end
 
 function overlay_legend_content(img, column::AbstractString, overlay_pops, user_overrides;
                                 value_names = nothing)
-    labels  = _pop_labels_for(img, column, COLOUR_BY_POP_TYPES)
     drawn() = something(value_names, _overlay_segmentations(img))
-    colours = _apply_user_overrides!(_legend_slot_colours(img, column, keys(labels), drawn), user_overrides)
+    # a cluster column's rows: each drawn segmentation's run at the column's grain, its names with its
+    # colours (`_cluster_legend_groups`); any other column, every population that names a value
+    labels, groups = startswith(column, "clusters.") ? _cluster_legend_groups(img, column, drawn()) :
+                     (_pop_labels_for(img, column, COLOUR_BY_POP_TYPES), Dict{String,String}())
+    colours = merge(_legend_slot_colours(img, column, keys(labels), drawn),
+                    filter(kv -> haskey(labels, kv.first), groups))
+    _apply_user_overrides!(colours, user_overrides)
     cby = [Dict{String,Any}("value" => k, "colour" => colours[k], "label" => get(labels, k, k))
            for k in sort(collect(keys(colours)); by = k -> category_sort_key(something(tryparse(Float64, k), k)))]
 

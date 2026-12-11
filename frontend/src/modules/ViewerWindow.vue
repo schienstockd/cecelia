@@ -29,30 +29,30 @@
 <script setup lang="ts">
 import { ref, computed, watch, shallowRef, toRaw, onMounted, onUnmounted } from 'vue'
 import { profileStorage } from '../utils/profileStorage'
-import { usePopRunFilter, popRuns, runListed, shownRuns, runGroupKey, runEyeFlips } from '../utils/popRuns'
 import { useRoute } from 'vue-router'
 import { useSettingsStore } from '../stores/settings'
+import { bulkTurnsOn } from '../utils/tableSelection'
 import { useViewerStore } from '../stores/viewer'
 import { useLogStore } from '../stores/log'
-import { useWsStore } from '../stores/ws'
 import { useLivePreview } from '../composables/useLivePreview'
 import { useGpuLend } from '../composables/useGpuLend'
-import { useViewerPickSelection } from '../composables/useViewerPickSelection'
 import { pickLayerSelections, pickOutlineLabels } from '../utils/viewer/pickSelection'
-import { isStepMode, stepRgbFor, trackClassesUrl, type TrackClassInfo } from '../utils/viewer/trackClass'
+import { isStepMode, stepRgbFor } from '../utils/viewer/trackClass'
 import { visibleRegion as computeVisibleRegion, type VisibleRegion } from '../utils/viewer/visibleRegion'
-import { soloVisibility, stepChannel } from '../utils/viewer/channelSolo'
 import { reconcilePopEyes, reconcileRibbonEyes, samePopEyes, setAllPopEyes, soloPopEyes, popEyeOn,
-         eyeKey, flipPopEye, offPaths, reconcileTrackclustEyes, trackclustRibbonRows,
-         eyeTurnedOn, type PopEyes, type ListedPop, type TrackclustEyePop } from '../utils/viewer/popEyes'
-import { toggleFlip, nextAllCompact, defaultCompact } from '../utils/viewer/channelCards'
+         eyeKey, flipPopEye,
+         eyeTurnedOn, type PopEyes, type ListedPop } from '../utils/viewer/popEyes'
+import { toggleFlip } from '../utils/viewer/channelCards'
 import { buildViewState, applyViewStateToBrowser, type ViewerViewState } from '../utils/viewer/viewState'
-import { mergeViewState, replyToRequest } from '../utils/viewer/viewerRequest'
-import { awaitIdle } from '../utils/awaitIdle'
-import { readGatingCurrent as readGatingCurrentFor } from '../utils/viewer/viewerLook'
-import { drawSpecOf, type DrawSpecSource, type ViewerDrawSpec } from '../utils/viewer/drawSpec'
 import { usePlotResize, observeBoxChanges } from '../composables/usePlotResize'
 import { useVwPlayback } from '../composables/useVwPlayback'
+import { useVwChannels } from '../composables/useVwChannels'
+import { useVwBoxTools } from '../composables/useVwBoxTools'
+import { useVwRendererConfig } from '../composables/useVwRendererConfig'
+import { useVwReadout } from '../composables/useVwReadout'
+import { useVwOverview } from '../composables/useVwOverview'
+import { useVwShare } from '../composables/useVwShare'
+import { useVwOverlayLook } from '../composables/useVwOverlayLook'
 import { useSingleOpenSection } from '../composables/useSingleOpenSection'
 import { debouncedLatest } from '../utils/debouncedLatest'
 import { rafCoalesce } from '../utils/rafCoalesce'
@@ -61,7 +61,7 @@ import {
   // Kiln brick renderer (KILN_BRICK_PLAN.md P5) — dev-flagged via `?bricks=1`. Same interface
   // as `createVolumeRenderer`; P5a's build is a proof-of-plumbing that clears the canvas
   // magenta so a screenshot proves the swap works before the shader lands.
-  type VolumeRenderer, type UniformState, type FrameSample, type AdapterReport,
+  type VolumeRenderer, type UniformState, type FrameSample,
 } from '../lib/webgpu/volumeRenderer'
 import { createBrickVolumeRenderer, type BrickSource } from '../lib/webgpu/brickVolumeRenderer'
 import { createTileRenderer, type TileRenderer, type TileDraw } from '../lib/webgpu/tileRenderer'
@@ -74,17 +74,16 @@ import {
 import { publishUiLog } from '../lib/uiLogChannel'
 import { onViewerImageMeta } from '../lib/viewerImageMetaChannel'
 import { fetchCaptureEnvelope } from '../utils/kiwiCaptures'
-import { onViewerCacheClear, publishViewerCacheClear, readViewerCacheClearRev,
+import { onViewerCacheClear, readViewerCacheClearRev,
          viewerCacheClearMatches, mergeCacheClearJobs, cacheClearReload,
          type CacheClearJob } from '../lib/viewerCacheClearChannel'
 import { sampleCanvas, type CanvasSample } from '../utils/canvasSample'
-import { adapterNameText, classifiedByText, collectGpuDiagnostics, groupAdapterDiags, probeWebGpu, type GpuDiagnostics } from '../utils/webgpuProbe'
-import { MAX_ATLASES, atlasCountForBudget } from '../utils/brickAtlas'
+import { adapterNameText, collectGpuDiagnostics, groupAdapterDiags, probeWebGpu } from '../utils/webgpuProbe'
 import { markViewerAttempt, clearViewerAttempt, viewerCrashedLastTime } from '../utils/viewerCrashGuard'
 import {
-  metaUrl, slabUrl, slabShapeError, extentUm, fitCamera, carryCamera, orbitDrag, panDrag, orbitZoom, contrastFromSlab,
-  slabMax, slabView, contrastCeiling, stridedSamples, slabZ, loadedPlanes, heldPlanes, canMovePlanesInPlace, zControlsForLoaded, visibleExtentUm, lutFromHex, pickVolumeLevel, pickTileLevel,
-  shouldUseBricks, CACHE_BUDGET_BYTES, VRAM_SAFETY, labelDimsMismatch, labelLevelsShort, changedStores, refreshMetaInPlace,
+  metaUrl, slabUrl, slabShapeError, extentUm, fitCamera, carryCamera, rotateQuarter, quarterTurns, orbitDrag, panDrag, orbitZoom, contrastFromSlab,
+  slabMax, slabView, slabZ, loadedPlanes, heldPlanes, canMovePlanesInPlace, zControlsForLoaded, visibleExtentUm, lutFromHex, pickVolumeLevel, pickTileLevel,
+  labelDimsMismatch, labelLevelsShort, changedStores, refreshMetaInPlace,
   VIEW_HALF_ANGLE, MAX_CHANNELS,
   type ViewerMeta, type OrbitCamera,
 } from '../utils/volumeViewer'
@@ -96,53 +95,40 @@ import {
   playHealthSummary, trimSamples, type PlayHealthSample,
 } from '../utils/playHealth'
 import { distinctChannelHexes } from '../utils/viewerColormap'
-import { captureViewState, applyViewState, loadViewerProps, saveViewerProps } from '../utils/viewerProps'
+import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, isToggleChannelHex } from '../utils/viewerProps'
 import {
-  screenToImagePx, cameraViewL0, l0RectToScreen, l0BoxToScreen, l0BoxCorners, BOX_EDGES, screenToL0, type L0Rect,
+  screenToImagePx, cameraViewL0, l0BoxToScreen, l0BoxCorners, BOX_EDGES,
 } from '../utils/viewerPick'
-import { placeBox } from '../utils/anchorPosition'
-import { peekPoint, fmtPosition, fmtMeasure, rulerLength, labelPopIndex, readoutChannels, READOUT_CHANNEL_ROWS } from '../utils/viewer/cursorReadout'
 import { lensFetchChannels, lensChipCounts, lensCountLayer, type LensCountLayer, lensRadiusWheel, lensFocusView } from '../utils/viewer/channelLens'
 import { useVwLens } from '../composables/useVwLens'
 import { useVwLensQuery } from '../composables/useVwLensQuery'
-import { BOX_HANDLES, resizeBox, drawnBox, squareBox, previewBoxNeeded, type BoxHandle, type BoxLimits } from '../utils/viewer/previewBox'
-import { cropTaskBox, type CropPick } from '../utils/viewer/cropPick'
+import { BOX_HANDLES } from '../utils/viewer/previewBox'
 import ViewerCropBar from '../components/ViewerCropBar.vue'
-import { overviewNeedsLoad, overviewKey } from '../utils/viewer/overviewThumb'
-import { beginRect, updateRect, finishRect, type RectDraft } from '../utils/drawGeometry'
 import { debouncedSave } from '../utils/debouncedSave'
 import { isViewerOom } from '../utils/gpuErrors'
 import {
-  overlaysUrl, popTypesUrl, type PresentPopTypes, buildPointBufferLayers, pooledColourScale, overlayLayersSummary,
-  buildMultiTrackBuffer, filterPayloadByLabels, filterPayloadByTracks, trackedLabelCount,
+  overlaysUrl, buildPointBufferLayers,
+  buildMultiTrackBuffer, filterPayloadByLabels, filterPayloadByTracks,
   filterPayloadByTrackSource, appendSkeletonLines, skeletonsUrl, SKELETON_BY_TYPE, spatialGraphsUrl, graphCoversFrame, graphEdgesBetween, regionEdgesUrl,
-  type SkeletonPayload, type SpatialGraphPayload, type RegionEdgePayload, type OverlayPayload, type OverlayPop, type PointBuffer, type SegmentBuffer, type MultiTrackResult,
+  type SkeletonPayload, type SpatialGraphPayload, type RegionEdgePayload, type OverlayPayload, type OverlayPop, type PointBuffer, type SegmentBuffer,
   type OverlayPopsPayload,
 } from '../utils/viewerOverlays'
-import { OVERLAY_TICK_KEY, parseOverlayTick, patchPopsLook, layerFetches, type OverlayTick, type PopLook } from '../utils/viewer/overlayTick'
-import { heatUnit, seedRendererOverlays, setOverlayWindow, overlayPlaneWindow, type OverlayStyle,
-         isTrackDrawable, type TrackColorMode } from '../utils/viewerOverlays'
-import { captureOverlayLayers, trackPopSourceKey, type CapturedLayer } from '../utils/overlayLayers'
+import { OVERLAY_TICK_KEY, parseOverlayTick, patchPopsLook, layerFetches, type OverlayTick } from '../utils/viewer/overlayTick'
+import { seedRendererOverlays, setOverlayWindow, overlayPlaneWindow } from '../utils/viewerOverlays'
+import { trackPopSourceKey } from '../utils/overlayLayers'
 import { popTypeInfo } from '../plots/popTypeRegistry'
-import { CELL_POP_TYPES } from '../utils/overlayAutoShow'
-import { widenLabelSlab, labelBpv, maskStoreFor, maskStoreQuery, drawnMaskVn, landscapeLabelsVn,
-         shownLabelFiles, type MaskStore } from '../utils/viewerLabels'
-import { maskPopTable, popsMaskLayer, trackclustMaskLayer, colourByMaskLayer, maskLayerShowsAny, type MaskPopLayer } from '../utils/maskPopTable'
+import { widenLabelSlab, labelBpv, maskStoreQuery, drawnMaskVn } from '../utils/viewerLabels'
+import { trackclustMaskLayer, maskLayerShowsAny } from '../utils/maskPopTable'
 import {
-  buildBlob as buildBenchBlob, benchFilename, summarize as summarizeBench,
-  type BenchSample, type BenchMeta, type BenchVram, type BenchWriteSample,
-  type GpuFrameSample,
+  buildBlob as buildBenchBlob, benchFilename,
+  type BenchSample, type BenchMeta, type BenchVram,
 } from '../utils/benchRecorder'
-import { toHex as rgbHex } from '../utils/colour'
 import { PALETTES, POPULATION_PALETTE } from '../plots/plot'
 import StillOverlay from '../components/StillOverlay.vue'
 import GridOverlay from '../components/GridOverlay.vue'
 import LandscapeOverlay from '../components/LandscapeOverlay.vue'
 import TileMarkOverlay from '../components/TileMarkOverlay.vue'
-import { computeLandscape, readCanvasImageData, augmentLandscape, landscapeViewL0,
-         type LandscapeResult, type AugmentTile } from '../utils/landscape'
-import { plotHostToImageURL, loadImg, downloadDataUrl, fitPngLongSide } from '../plots/export'
-import { screenshotFilename, isScreenshotChrome } from '../utils/viewerScreenshot'
+import type { LandscapeResult } from '../utils/landscape'
 import DrawSurface from '../components/DrawSurface.vue'
 import VwLensChip from '../components/viewerWindow/VwLensChip.vue'
 import { figureSpecFromView } from '../utils/figureSpec'
@@ -153,9 +139,7 @@ import { lensReadiness, type LensReadiness } from '../utils/viewer/lensReadiness
 import { openTaskInMainWindow } from '../lib/popout'
 import { useTaskDefsStore } from '../stores/taskDefs'
 import CaptureViewSurface from '../components/CaptureViewSurface.vue'
-import { buildCaptureAddress, captureTimeS, resolveStoredAddress, type OverlayMark, type CaptureAddress } from '../utils/captureAddress'
-import { composeFrameWithOverlay } from '../utils/overlayCompose'
-import { announceShareOutcome, shareFailMessage } from '../utils/shareOutcome'
+import { resolveStoredAddress, type OverlayMark } from '../utils/captureAddress'
 import AxesGizmo from '../components/AxesGizmo.vue'
 import { elapsedLabel } from '../utils/stillOverlay'
 import CcToggle from '../components/CcToggle.vue'
@@ -175,14 +159,14 @@ import VwTimeControls from '../components/viewerWindow/VwTimeControls.vue'
 import VwOverlayToggles from '../components/viewerWindow/VwOverlayToggles.vue'
 import VwAnnotationsSection from '../components/viewerWindow/VwAnnotationsSection.vue'
 import VwSegmentationSection from '../components/viewerWindow/VwSegmentationSection.vue'
+import VwDebugSection from '../components/viewerWindow/VwDebugSection.vue'
+import VwAdvanced from '../components/viewerWindow/VwAdvanced.vue'
 import VwTracksSection from '../components/viewerWindow/VwTracksSection.vue'
 import VwChannelsSection from '../components/viewerWindow/VwChannelsSection.vue'
 import VwPopulationsSection, { type VwPopLayer } from '../components/viewerWindow/VwPopulationsSection.vue'
 import { viewerRefFor } from '../utils/kiwiTurn'
 import { useCaptureDestination } from '../composables/useCaptureDestination'
-import { useKiwiStore } from '../stores/kiwi'
-import { MEDIA_BG } from '../plots/fixedColours'
-import { ApiError, apiFetch, errorMessage, getBuffer, getJson, postJson, tryApi } from '../utils/api'
+import { ApiError, apiFetch, errorMessage, getJson } from '../utils/api'
 
 const route = useRoute()
 const settings = useSettingsStore()
@@ -198,7 +182,6 @@ const imageUid = String(route.query.image ?? '')
 // KIWI_CAPTURE_AND_BLACKBOARD_PLAN P1: DrawSurface's two capture-destination toggles resolve
 // through this composable (persists to settings, refreshes pairing state on WS broadcasts).
 const captureDest = useCaptureDestination(() => projectUid)
-const kiwiStore = useKiwiStore()
 
 // The cache-clear rev — bumped by `useViewerAutoUpdate` on task completion (or by any other publisher on
 // the channel). Threaded into `sourceId` (tile atlas) and `BrickSource.rev` (brick page table) so a
@@ -213,46 +196,6 @@ const maskRev = ref(cacheClearRev.value)
 /** Last cache-clear event handled — dedupes events that matched but didn't need a reload. */
 let seenClearRev = ''
 /**
- * `?bricks=1` — swap the flat-3D volume renderer for the brick-atlas one
- * (`docs/todo/KILN_BRICK_PLAN.md`). URL-scoped rather than a setting so the two paths can be
- * compared side-by-side by opening the same image in two windows. Read once on mount; the
- * renderer swap on mid-session flip needs a full destroy/recreate and isn't worth the
- * scaffolding for a dev-only flag.
- */
-/** URL override for the auto-select — ephemeral, wins over the persisted setting. `?bricks=1`
- *  forces brick, `?bricks=0` forces flat, absent defers to `settings.viewerBricksMode` and then
- *  the predicate. Dev-only tool for A/B side-by-side comparisons. */
-const bricksOverride = String(route.query.bricks ?? '')
-/**
- * The FIRST adapter this session saw, held across renderer destroy/recreate cycles. Used by
- * `bricksEnabled`'s budget gate and by `AUTO_CACHE_MB`/`cacheHardCapMB` (hardware limits don't
- * change under us), NOT by template chips (those want the LIVE renderer's adapter — see
- * `activeAdapter`).
- *
- * Why this exists rather than reusing `activeAdapter`: `bricksEnabled` reads a budget that
- * depends on whether the adapter is known. With `activeAdapter` (live) as that signal,
- * destroying the current renderer flipped the budget back to the static floor / 512 MB Auto,
- * flipping the classification, which destroyed the new renderer, which flipped it back — an
- * oscillator that never stabilised on images sitting between the static floor (1.5 GB) and the
- * Auto budget (2 GB), i.e. ldYr8J-plane at 1.75 GB ("when i select bricks
- * from the toggle it works. but when i select auto which goes to bricks it doesn't"). Manual
- * `viewerBricksMode==='brick'` sidestepped it by short-circuiting the budget check.
- *
- * Set once inside `ensureRenderer` on the first successful renderer construction; never cleared.
- * The hardware doesn't change under a running tab.
- */
-const stableAdapterReport = ref<AdapterReport | null>(null)
-/** Raw adapter readout (every `powerPreference`, plus page context) for the Debug panel's GPU block and
- *  the bench JSON — the evidence for WHY `stableAdapterReport.looksDiscrete` came out the way it did. */
-const gpuDiag = ref<GpuDiagnostics | null>(null)
-/** `gpuDiag.adapters` with identical readouts merged — one row when every preference got the same GPU. */
-const adapterRows = computed(() => groupAdapterDiags(gpuDiag.value?.adapters ?? []))
-/** Which signal decided `stableAdapterReport.looksDiscrete` — the Debug panel's "Classified" row. */
-const classifiedByLabel = computed(() => {
-  const a = stableAdapterReport.value
-  return a ? classifiedByText(a.name, a.maxTextureDimension3D, a.subgroupMinSize) : ''
-})
-/**
  * Which renderer kind currently backs `renderer.value` / `tileRenderer.value`. Consulted inside
  * `ensureRenderer` to decide "reuse vs. destroy+recreate" atomically, so a `bricksEnabled` flip
  * that races with an in-flight `reallocate` can't leave both callers looking at a null renderer.
@@ -266,148 +209,6 @@ const classifiedByLabel = computed(() => {
  * so the create branch runs whenever the desired kind isn't already live.
  */
 const currentRendererKind = ref<'brick' | 'flat' | 'tile' | null>(null)
-/** Session OOM-fallback flags — bidirectional AND mode-scoped. When the FLAT (or TILE) renderer
- *  surfaces an OOM under mode `m`, `bricksForcedByOom` holds that `m`; the fallback then only
- *  applies while `mode.value === m`. Scoping matters: 3D flat legitimately OOMs on a big volume
- *  (that is what `shouldUseBricks` exists to catch), but 2D flat on the SAME image fits in the
- *  cache and must not be short-circuited by a stale 3D failure (on 2h06xA:
- *  3D toggle was on, flat OOM'd on the 3D attempt, the auto swap to 2D then found the flag still
- *  forcing bricks and never re-consulted `shouldUseBricks`). Same treatment for `flatForcedByOom`
- *  — a brick-atlas OOM in 3D says nothing about a brick attempt in 2D. Not persisted (recovery,
- *  not preference) and cleared on Reload / Try again. `null` = no failure recorded. */
-const bricksForcedByOom = ref<'plane' | 'volume' | null>(null)
-const flatForcedByOom = ref<'plane' | 'volume' | null>(null)
-/** Reactive on `meta`, `settings.viewerBricksMode`, `mode` (2D/3D) AND `effectiveCacheBytes`
- *  (which folds in `settings.viewerCacheMB`). Auto flips the renderer when the per-view working
- *  set crosses the RUNTIME cache budget — a Dml3RG-shape store bricks in 3D and stays flat in
- *  2D at the default budget, and if you bump the Cache size setting the threshold moves with it.
- *  Consumers that snapshot the value once (e.g. `ensureRenderer`) see the current classification
- *  because `reallocate` guards on `meta.value` being non-null first, and a mode / setting /
- *  budget flip fires the reallocate watcher below. */
-const bricksEnabled = computed<boolean>(() => {
-  if (bricksOverride === '1') return true
-  if (bricksOverride === '0') return false
-  const bmode = settings.viewerBricksMode
-  // Explicit user setting wins over the fallback flag — if the user has manually picked Brick or
-  // Flat, honour it. The fallback only steers the Auto path so a session that OOM'd once does
-  // not silently ignore a manual override (locking the flag above the user
-  // setting made the chip look broken).
-  if (bmode === 'brick') return true
-  if (bmode === 'flat') return false
-  // Auto path: apply the fallback only WITHIN the mode it fired under. `shouldUseBricks` picks
-  // the right renderer per mode from scratch on a mode change (3D → bricks for anything big, 2D
-  // → flat for anything that fits), and a mode-scoped flag lets that decision run fresh.
-  // Nullness gate is load-bearing: `mode` is declared LATER in the setup, so touching `mode.value`
-  // during the initial `watch(bricksEnabled)` dep-collect throws a TDZ ReferenceError. When both
-  // flags are null (the setup-time state), we cannot possibly be forcing anything anyway.
-  const brf = bricksForcedByOom.value
-  const flf = flatForcedByOom.value
-  if (brf !== null && brf === mode.value) return true
-  if (flf !== null && flf === mode.value) return false
-  const m = meta.value
-  if (m === null) return false
-  // Runtime budget when the adapter is up (folds in `settings.viewerCacheMB`); the static floor
-  // otherwise so a pre-adapter first classification isn't skewed by the 512 MB AUTO fallback.
-  // The one flip we accept: Dml3RG-2D creates bricks first (static floor says "no fit"), then
-  // adapter lands, budget grows past 1.6 GB, watcher swaps in the flat renderer.
-  //
-  // ⚠️ Uses `stableAdapterReport` (set once on first renderer creation, never cleared), NOT the
-  // live `activeAdapter`. Otherwise the watcher below oscillated: destroying the brick renderer
-  // to swap in flat also nulled `activeAdapter`, which put the budget back on the static floor,
-  // which flipped the classifier back to brick, which recreated the brick renderer, and so on.
-  // Symptom on ldYr8J-plane (1.75 GB, sitting between floor 1.5 GB and Auto 2 GB): no renderer
-  // ever stabilised, `Frames 0`, "Loading timepoint N" forever.
-  const budget = stableAdapterReport.value !== null ? effectiveCacheBytes.value : CACHE_BUDGET_BYTES
-  // 2D ±n window: the FULL `2n+1`, not the edge-clipped `zDepth` — so scrubbing the Plane slider
-  // to the end of the stack never flips the renderer mid-drag.
-  return shouldUseBricks(m, mode.value, budget, zWindowActive.value ? 2 * zWindowHalf.value + 1 : 1)
-})
-/**
- * Brick LOD tuning knobs — URL params for interactive feel-testing. Applied ONCE at mount to
- * the renderer. Defaults reproduce the shipped behaviour; refresh with a new value to try
- * something else.
- * - `?brickThr=N`     — core intersect ceiling for the over-fetch guard (default 256).
- * - `?brickBias=N`    — added to the SSE-picked level (positive = coarser, negative = finer).
- * - `?brickHold=0|1`  — hold going-finer swaps until current level is stable (default 1).
- */
-const parseNumQuery = (v: unknown, fallback: number): number => {
-  // `Number('')` returns 0 (finite), so an unset URL param would silently override the fallback
-  // with 0. Guard on the raw string being empty before converting.
-  const s = String(v ?? '')
-  if (s === '') return fallback
-  const n = Number(s)
-  return Number.isFinite(n) ? n : fallback
-}
-const brickKnobThr = parseNumQuery(route.query.brickThr, 256)
-// URL param present? Only then does `?brickThr` win over the persisted quality tier — an unset
-// param must NOT collapse to 256 and freeze the tier control, which is why the raw string is
-// checked here rather than trusting `brickKnobThr`'s fallback.
-const brickKnobThrFromUrl = String(route.query.brickThr ?? '') !== ''
-const brickKnobBias = parseNumQuery(route.query.brickBias, 0)
-const brickKnobHold = String(route.query.brickHold ?? '1') !== '0'
-/**
- * `?bench=1` — turn on the debug bench harness. Records first-frame time, per-frame CPU
- * draw cost and bytes fetched via a `PerformanceObserver` on `/api/viewer/slab` responses.
- * User drives the workload (scrubbing, zooming); Save button downloads a JSON blob for
- * off-line comparison of flat vs brick on the five reference images.
- */
-/** Bench harness state — initial value from the URL query, then toggleable from the Debug panel
- *  so a session can be turned into a saveable full-history capture without editing the URL. Not
- *  persisted: bench mode is a per-session diagnostic, not a preference. Reactive so the wiring
- *  and the Save/Reset chrome update as the toggle flips. */
-const benchEnabled = ref(String(route.query.bench ?? '') === '1')
-/** Ring size for perf recording (Debug panel Perf block) when Debug is open. Under `?bench=1`
- *  the arrays grow unbounded so a full session can be saved. Otherwise held at the last ~200
- *  samples — enough for p50/p95 to stabilise, small enough to be cheap. */
-const PERF_RING = 200
-const benchT0 = ref<number>(0)
-const benchFirstFrameMs = ref<number | null>(null)
-const benchFrames = shallowRef<BenchSample[]>([])
-const benchBytes = ref(0)
-/** Per-writeBrick timing samples, brick-only. Populated via `setOnBrickWritten` on the
- *  renderer. Times the atlas-upload path — durationMs is the CPU-side cost of one writeBrick. */
-const benchWrites = shallowRef<BenchWriteSample[]>([])
-/** Per-frame GPU + fine-grained CPU sub-frame samples, brick-only, best-effort. Populated
- *  asynchronously via `setOnFrameTimings` — GPU-side `gpuFrameMs` requires the adapter's
- *  `timestamp-query` feature; CPU-side buckets always populate. Not correlated 1:1 with
- *  `benchFrames`; the blob stores them as a parallel stream. */
-const benchGpuFrames = shallowRef<GpuFrameSample[]>([])
-/** Save-time live tally so the panel shows progress without allocating on every frame. */
-const benchLive = computed(() => {
-  const now = performance.now()
-  const session = benchT0.value > 0 ? now - benchT0.value : 0
-  return summarizeBench(benchFrames.value, session, benchGpuFrames.value)
-})
-/** Reset the bench counters. Called from setImage() so first-frame is measured from an honest
- *  boundary; also from the panel's Reset button when the user wants a clean segment. */
-/** Rendererref that `wireFrameTimings` retargets when Debug opens/closes. Held as a module-scope
- *  reference so the watcher on `openSection` (declared later, once that ref exists) can flip the
- *  wiring without needing the renderer handle passed in. */
-let lastWiredRenderer: VolumeRenderer | null = null
-/** Wire or unwire the renderer's per-frame GPU/CPU sub-frame callback based on whether the
- *  Debug section is currently open (or `?bench=1` is set). Skipping the wire means the renderer
- *  never creates the query-set write into the render pass, so the whole timestamp path is
- *  zero-cost for a normal viewer session. Called from `ensureRenderer` (initial wire) and from
- *  a watch on `openSection` (state change). */
-function wireFrameTimings(r: VolumeRenderer | null) {
-  lastWiredRenderer = r
-  if (r?.setOnFrameTimings === undefined) return
-  const on = benchEnabled.value || openSection.value === 'debug'
-  if (!on) { r.setOnFrameTimings(null); return }
-  r.setOnFrameTimings(sample => {
-    benchGpuFrames.value = benchEnabled.value
-      ? [...benchGpuFrames.value, sample]
-      : [...benchGpuFrames.value.slice(-(PERF_RING - 1)), sample]
-  })
-}
-function benchReset() {
-  benchT0.value = performance.now()
-  benchFirstFrameMs.value = null
-  benchFrames.value = []
-  benchBytes.value = 0
-  benchWrites.value = []
-  benchGpuFrames.value = []
-}
 /** Save the current bench state as a JSON download. Filename encodes mode + image + iso date
  *  so a directory of them doesn't collide across images or renderers. */
 function benchSave() {
@@ -568,6 +369,19 @@ const shownT = ref(-1)
 const resident = ref<number[]>([])
 const loadingT = ref<number[]>([])
 const playing = ref(false)
+const {
+  stableAdapterReport, gpuDiag, adapterRows, classifiedByLabel, bricksForcedByOom, flatForcedByOom, bricksEnabled,
+  brickKnobThr, brickKnobThrFromUrl, brickKnobBias, brickKnobHold, benchEnabled, PERF_RING, benchT0, benchFirstFrameMs,
+  benchFrames, benchBytes, benchWrites, benchGpuFrames, benchLive, wireFrameTimings, rewireFrameTimings, benchReset,
+  effectiveMaxIntersect, tierHasNoEffect, CACHE_MB_OPTIONS, effectiveRendererLabel, effectiveCacheMBLabel, cacheSeverity,
+  cacheMBAsString, cacheMBFromUrl, cacheMBUrl, effectiveCacheBytes, effectiveSchedulerBias,
+} = useVwRendererConfig({
+  query: route.query, meta,
+  mode: () => mode.value,
+  zWindow: () => zWindowActive.value ? 2 * zWindowHalf.value + 1 : 1,
+  playing: () => playing.value,
+  debugOpen: () => openSection.value === 'debug',
+})
 /**
  * Brightest voxel SEEN SO FAR per channel, from the timepoints this client has actually loaded. The
  * slider's ceiling is derived from it (`contrastCeiling`) rather than being the dtype maximum, which
@@ -579,91 +393,19 @@ const playing = ref(false)
  * under a value the user had already set.
  */
 const seenMax = ref<number[]>([])
-/**
- * Per-channel monotone ceiling of `ch.hi` values the user (or Reset) has actually asked for.
- *
- * Why it exists: the slider's `max` used to be `max(chMax, ch.hi, 1)`. When `hi > chMax` — the
- * usual state right after "Reset to full bit range", which sets `hi = dtypeMax` on data whose
- * `seenMax` is a fraction of that — every drag of `hi` downward pulled the slider's ceiling down
- * with it, so the handle appeared pinned at the right edge and the whole travel range collapsed
- * under the pointer, with no way to drag `hi` back up.
- *
- * `hiCeiling` grows monotonically to include every `ch.hi` ever set — via slider drag, Reset, or
- * a restored autosave — so the slider max never shrinks under a value the user has seen. Auto is
- * the ONE deliberate exception: it explicitly shrinks the ceiling back to `autoWin.max` (via
- * `shrinkHiCeilingToAuto`) because Auto's semantics are "put me at a smart window on the data",
- * pair to Reset's "put me at the raw sensor range". Reset to meta change (with `seenMax`) so a
- * fresh image doesn't inherit the previous one's range.
- */
-const hiCeiling = ref<number[]>([])
-const chMax = computed(() =>
-  seenMax.value.map(v => contrastCeiling(v, meta.value?.bytesPerVoxel ?? 2)))
-/** Per-channel percentile window of the first timepoint loaded, behind the "Auto" button. Taken ONCE
- *  per image, like the server's: recomputed per timepoint, playback flickers as the window chases each
- *  frame's own distribution (WEB_VIEWER_PLAN.md decision 5). */
-const autoWin = ref<({ lo: number; hi: number; max: number } | undefined)[]>([])
-/** Stash of the LAST fetch's raw per-channel buffers + the row length + bytes-per-voxel needed to
- *  interpret them. Kept so `viewerAutoContrastPercent` can recompute `autoWin` in place without
- *  waiting for the next scrub — the reason the previous "just clear it" approach silently no-op'd
- *  the Auto button. `shallowRef` because the elements are big ArrayBuffers
- *  we never mutate, only replace whole. */
-const lastFetchedBufs = shallowRef<(ArrayBuffer | undefined)[] | null>(null)
-const lastFetchedRowLen = ref(1)
-const lastFetchedBpv = ref(2)
-/** Per-channel strided subsample of the last-fetched slab, drawn as the histogram behind each
- *  contrast slider's rail. `shallowRef` because the elements are big typed arrays we never mutate.
- *  Populated in the same place as `lastFetchedBufs` so the histogram lands the moment the pixels
- *  do; null while nothing has landed yet (brick renderer path never populates — see the
- *  `setOnBrickLoaded` callback, which only sees per-channel maxima, not the pixels). */
-const channelSamples = shallowRef<((Uint16Array | Uint8Array) | undefined)[] | null>(null)
-/** `bufs` may have holes — a tile fetch brings only the visible channels. A hole keeps the channel's
- *  previous buffer when it has the same row length (same geometry), so a hidden channel's histogram
- *  survives the next tile; otherwise it stays empty until that channel is fetched. */
-function stashForAutoRecompute(bufs: readonly (ArrayBuffer | undefined)[], rowLength: number, bpv: number) {
-  const prev = lastFetchedRowLen.value === rowLength && lastFetchedBpv.value === bpv
-    ? lastFetchedBufs.value : null
-  const merged = Array.from({ length: Math.max(bufs.length, prev?.length ?? 0) },
-                            (_, c) => bufs[c] ?? prev?.[c])
-  lastFetchedBufs.value = merged
-  lastFetchedRowLen.value = rowLength
-  lastFetchedBpv.value = bpv
-  channelSamples.value = merged.map(b => (b ? stridedSamples(slabView(b, bpv), rowLength) : undefined))
-}
-function recomputeAutoWin() {
-  const bufs = lastFetchedBufs.value
-  if (!bufs) { autoWin.value = []; return }
-  autoWin.value = bufs.map(b => (b
-    ? contrastFromSlab(slabView(b, lastFetchedBpv.value), lastFetchedRowLen.value,
-                       undefined, settings.viewerAutoContrastPercent)
-    : undefined))
-}
-/** The channels' `lo`/`hi` as the SERVER shipped them (autosaved or first-load percentile) — the
- *  reset target. Snapshot once at meta load; a drag on the slider only changes the live values, so
- *  restoring these gets the user back to a picture they know worked. */
-const initialContrast = ref<{ lo: number; hi: number }[]>([])
-/** Same snapshot for the per-channel LUT (the colour), so the "Distinct colours" toggle can be
- *  turned OFF and put every channel back to the server default. Deep-copied — the toggle mutates
- *  `channels[c].lut` in place. */
-const initialLUTs = ref<number[][][]>([])
-/**
- * Assign each channel its `distinctChannelHexes` hue (utils/viewerColormap.ts — the house `distinctColors`
- *  golden-angle helper, as hex; the movie picker reads the same list). Same idiom as `randomcoloR::distinctColorPalette`
- *  in the old R viewer. Toggle off restores the server-shipped colours.
- */
-const distinctChannelColours = ref(false)
-watch(distinctChannelColours, on => {
-  const m = meta.value
-  if (!m) return
-  if (on) {
-    const nch = Math.min(m.nC, MAX_CHANNELS)
-    distinctChannelHexes(nch).forEach((hex, c) => { m.channels[c].lut = lutFromHex(hex) })
-  } else {
-    m.channels.forEach((ch, c) => {
-      const init = initialLUTs.value[c]
-      if (init) ch.lut = init.map(stop => [...stop])
-    })
-  }
-  pushChannels()
+const {
+  hiCeiling, chMax, autoWin, lastFetchedBufs, channelSamples, stashForAutoRecompute,
+  initialContrast, initialLUTs, distinctChannelColours, applyChannelColours, setChannelRange, setChannelColour,
+  pushChannels, setAllChannels, soloChannel, channelsCompact, channelFlips, allCardsCompact,
+  toggleAllCards, setChannelLens, setAllChannelsLens, setChannelVisible, applySolo, stepSolo,
+  soloIndex, allChannelsVisible, channelsTurnOn, resetContrast, resetAllContrast, autoContrast,
+  autoAllContrast,
+} = useVwChannels({
+  meta, seenMax, imageUid,
+  nChannels: () => nChannels.value,
+  renderers: () => [renderer.value, tileRenderer.value],
+  redraw: () => frame.redraw(),
+  renderOverview: () => renderOverview(),
 })
 const timing = ref<{ fetchMs: number; uploadMs: number; serverMs: number } | null>(null)
 /**
@@ -765,243 +507,30 @@ const heldAfterCrash = ref(false)
  *  means finding another window; the probe is one call and the answer belongs next to the question. */
 const heldProbe = ref('')
 
-/**
- * The population layers: one h5ad-derived overlays payload per (segmentation × cell pop type that is
- * on). Only the MASK is one segmentation at a time; populations are not a property of the shown
- * segmentation, so every segmentation's flow / clust / region pops draw together
- * (docs/todo/VIEWER_OVERLAY_PARITY_PLAN.md).
- *
- * Fetched whole, not per timepoint, because each is small — measured at 2.0 MB for the largest cell
- * table in the dev projects and 0.13 MB for the typical one, against 8.8 MB for a single 2D slab. So
- * there is no request path here that a scrub can spam, and nothing to keep coherent with the
- * timepoint cache.
- */
 type PopLayer = VwPopLayer
-const popLayers = ref<PopLayer[]>([])
-/** Which pop types this image has pops of (`/api/viewer/pop-types`) — "On the image" shows a switch
- *  only for those. `null` until answered. Refetched with every overlay load, so a gate write or a
- *  finished task updates it on the same pings. */
-const presentPopTypes = ref<PresentPopTypes | null>(null)
-async function loadPresentPopTypes() {
-  if (!projectUid || !imageUid) return
-  try {
-    presentPopTypes.value = await getJson<PresentPopTypes>(popTypesUrl({ projectUid, imageUid }),
-                                                           { cache: 'no-store', quiet: true })
-  } catch { /* keep the last answer: a failed probe must not hide switches */ }
-}
-/** A pop's key across layers — paths collide between segmentations and pop types (`/qc` on two). */
-const popKey = (vn: string, popType: string, path: string) => `${vn}::${popType}::${path}`
-/** Whether a layer's pop is DRAWN — its eye (`hiddenPops`) is the only authority; the manager's
- *  `show` only seeds a pop the viewer has no stored eye for. The points, the capture snapshot and the landscape counts all ask
- *  here, so they agree on what is on screen. */
-const popDrawn = (l: PopLayer, path: string) => !hiddenPops.value.has(popKey(l.vn, l.popType, path))
-/** A layer's hidden pop paths — `popDrawn`'s complement, the shape the points and the mask table take. */
-const layerHidden = (l: PopLayer) => new Set(l.payload.pops.filter(p => !popDrawn(l, p.path)).map(p => p.path))
-/** Whether a layer's pop draws a cell-track ribbon — its OWN eye, not the point eye: the "Show
- *  cell-track ribbons" chip on, the segmentation not stood down for trackclust, a track-drawable pop
- *  (`isTrackDrawable`), its ribbon eye on (`ribbonEyes` — kept over the manager's `show` like the
- *  point eye, so the eye is the one authority). The ribbons ask here; the capture snapshot reads the
- *  sources they built (`trackSources`). */
-function popRibbonDrawn(l: PopLayer, p: OverlayPop): boolean {
-  if (!spec.showGatedTracks) return false
-  if (trackclustHolds(l.vn)) return false
-  return isTrackDrawable(p) && popEyeOn(ribbonEyes.value, l.vn, l.popType, p.path, p.show)
-}
-/** Trackclust is drawing this segmentation, which stands its cell-track ribbons down. */
-function trackclustHolds(vn: string): boolean {
-  return !!spec.popVisible.trackclust && trackclustPayloads.value.has(vn)
-}
-const overlaysErr = ref('')
-/**
- * Track ribbons are drawn from PER-SEGMENTATION payloads, one per vn the panel's track eye has
- * ticked — so a user can see coastalFg's tracks AND coastalSm15's tracks at the same time, whatever
- * segmentation the pop manager is on. Cached across renders so a repeat toggle is instant; refreshed when trackVisibility
- * changes or the viewer is pinged for an overlay update. Viewer draws one Tracks layer per vn;
- * this is the WebGPU analogue.
- */
-const trackPayloads = ref<Map<string, OverlayPayload>>(new Map())
-/** Trackclust pops payload per ticked vn — a SECOND cache, keyed on the same vns but fetched with
- *  `popType=trackclust` so `pops` carries the track-cluster populations for that vn. Populated on
- *  loadTracks when the panel's Trackclust master toggle is on; used by rebuildOverlays to add one
- *  filtered-by-pop-labels source per trackclust pop with `pop.colour`. See
- *  VIEWER_CONTROLS_SPLIT_PLAN.md → P7 tail. */
-const trackclustPayloads = ref<Map<string, OverlayPayload>>(new Map())
 /** The colour-by column `trackclustPayloads` were fetched with (`fetchTrackclustPayload`). */
 let trackclustPayloadsCb = ''
-/** Per-source (per-vn) counts + palette hex from the last `buildMultiTrackBuffer` result. Feeds the
- *  Tracks legend so a viewer with several ticked eyes shows a swatch key rather than a rainbow with
- *  no reading. */
-const trackSources = ref<MultiTrackResult['sources']>([])
-/** Speed range in µm per hop (Δt = 1 frame), or null when the mode isn't speed. Feeds the ramp
- *  legend under the Tracks control block, same shape as the point colour-by numeric scale. */
-const trackSpeedRange = ref<[number, number] | null>(null)
-/** The cell pop types the panel has on — the ones `loadOverlays` fetches, for every segmentation.
- *  Reactive through `_setPrefs`, which the storage bridge updates whenever the panel toggles an icon. */
-const shownPopTypes = computed(() => {
-  const on = spec.popVisible
-  return CELL_POP_TYPES.filter(pt => on[pt])
+const {
+  popLayers, presentPopTypes, loadPresentPopTypes, popKey, popDrawn, layerHidden,
+  popRibbonDrawn, overlaysErr, trackPayloads, trackclustPayloads, trackSources,
+  trackSpeedRange, shownPopTypes, popsPanelOn, trackColorMode, untrackedDots, setTrackSourceColour,
+  readGatingCurrent, cellTableNames, gatingCurrent, specSource, spec, selectModeActive,
+  readSelectMode, toggleSelectMode, popEyes, popLayerRuns, hiddenPops, ribbonEyes,
+  storeRibbonEyes, pointSize, pointBorder, colourBy, labelName, pickSelection,
+  pickLabelName, previewVn, liveVn, maskName, maskStoreOf, maskFilesOf,
+  maskHidden, maskTrackclust, maskPopLayers, reconcileTrackclustEyesFor, applyTrackclustLook, maskTable,
+  fetchTrackclustPayload, loadMaskTrackclust, loadMaskColourBy, overlayStyle, summary, trackDrawablePops,
+  trackRibbonRows, trackClassInfo, setTrackClass, listedPopLayers, setPopLayerRuns, popLayerSegs,
+  popLayerTypes, colourLegend, rampStyle,
+} = useVwOverlayLook({
+  projectUid, imageUid, meta, valueName, setUid,
+  redraw: () => frame.redraw(),
+  rebuildOverlays: () => rebuildOverlays(),
+  loadOverlays: () => loadOverlays(),
+  loadTracks: () => loadTracks(),
+  applyPopEyes: next => applyPopEyes(next),
+  trackclustPayloadsCb: () => trackclustPayloadsCb,
 })
-const popsPanelOn = computed(() => shownPopTypes.value.length > 0)
-/** Track colour mode — persisted per set. Empty setUid = a viewer opened without a set context
- *  (rare); falls back to the default 'track'. */
-const trackColorMode = computed<TrackColorMode>({
-  get: () => spec.trackColourMode as TrackColorMode,
-  set: (v) => { if (setUid.value) settings.setTrackColorMode(setUid.value, v); rebuildOverlays() },
-})
-/** "Tracked only" (per set, on by default) — `spec.dimUntracked` follows it. */
-const dimUntracked = computed<boolean>({
-  get: () => !setUid.value || settings.getDimUntracked(setUid.value),
-  set: (v) => { if (setUid.value) settings.setDimUntracked(setUid.value, v) },
-})
-/** Set the per-source override colour (Solid mode legend picker). No-op without a setUid, since the
- *  override is per set — a rare viewer opened without one just keeps the palette default. */
-function setTrackSourceColour(vn: string, hex: string) {
-  if (!setUid.value) return
-  settings.setTrackSourceColour(setUid.value, vn, hex)
-  rebuildOverlays()
-}
-/**
- * The pop manager's CURRENT (valueName, popType) for THIS image. Published to `cc.gatingCurrent`
- * by the gating store (main window) on selectImage + on any (valueName, popType) change, and
- * refreshed here on `storage` events. Read by `loadOverlays` so the viewer draws the pops the
- * user is authoring, not the pops of the "active segmentation" resolved server-side. Empty
- * strings = fall back to the server default (`_resolve_vn` + popType=flow) — the previous
- * behaviour, preserved for a viewer opened before the pop manager has selected anything.
- * "why do you have flowtom as the only pop source for fXgbTl. it should
- * switch depending on the pop manager not depending on the segmentation being shown on the image".
- */
-const readGatingCurrent = () => readGatingCurrentFor(imageUid ?? '')
-/** The segmentations overlays draw from — every one with a cell table, mask or not. */
-const cellTableNames = () => meta.value?.cellTableNames ?? meta.value?.labelNames ?? []
-const gatingCurrent = ref(readGatingCurrent())
-/** What this viewer draws (`utils/viewer/drawSpec.ts`) — the one reader of the settings that decide
- *  the picture, the same one every recording reads. Each field is a getter: reading one tracks only
- *  its own settings. Eye reconciles and write-backs still go to the settings store. */
-const specSource: DrawSpecSource = {
-  get imageUid() { return imageUid ?? '' },
-  get setUid() { return setUid.value },
-  get labelNames() { return meta.value?.labelNames ?? [] },
-  get trackNames() { return cellTableNames() },
-  get branchNames() { return meta.value?.branchNames ?? [] },
-  get spatialGraphNames() { return meta.value?.spatialGraphNames ?? [] },
-  get regionEdgeNames() { return meta.value?.regionEdgeNames ?? [] },
-  get channelNames() { return meta.value?.channels.map(c => c.name) ?? [] },
-  get nZ() { return meta.value?.nZ ?? 0 },
-  get nT() { return meta.value ? meta.value.nT : undefined },
-  get version() { return meta.value?.valueName ?? valueName.value ?? '' },
-  get viewState() { return (viewerStore.viewState ?? null) as unknown as ViewerDrawSpec['viewState'] },
-  get gating() { return gatingCurrent.value },
-}
-const spec = drawSpecOf(specSource, settings)
-// The pop-type and ribbon switches are also set in THIS window now ("On the image",
-// docs/todo/VIEWER_ON_THE_IMAGE_PLAN.md), and a window's own localStorage write fires no `storage`
-// event here — so the window watches the switches itself rather than waiting for a ping. Mask and label-file
-// choices need no watch: the mask is read through `spec`, reactively.
-watch(() => shownPopTypes.value.join(','), () => { void loadOverlays() })
-watch(() => [spec.showGatedTracks, !!spec.popVisible.trackclust, ...Object.entries(spec.trackVisible).filter(([, v]) => v).map(([k]) => k)].join(','),
-      () => { void loadTracks() })
-// "Tracked only" dims untracked dots of the segmentations whose tracks are drawn — a recolour of the
-// points, so a rebuild, no fetch
-watch(() => spec.dimUntracked.join(','), () => rebuildOverlays())
-
-/**
- * `settings.viewerSelectMode` reactivity ACROSS windows. The popup viewer is its own Pinia
- * instance, so a change to `viewerSelectMode` in the main window's settings store does NOT
- * propagate — a localStorage `storage` event does. Same idiom as `cc.gatingCurrent` above and
- * `cc.viewerOverlaysTick` below. Kept as a local ref rather than reading `settings.viewerSelectMode`
- * so the storage listener has a single obvious target.
- */
-const selectModeActive = ref<boolean>(
-  (typeof localStorage !== 'undefined' && localStorage.getItem('cc.viewerSelectMode') === 'select')
-  || settings.viewerSelectMode === 'select',
-)
-function readSelectMode(): boolean {
-  if (typeof localStorage === 'undefined') return false
-  return localStorage.getItem('cc.viewerSelectMode') === 'select'
-}
-/** Flip the mode from the viewer itself — mirrors what the gating toolbar's pointer does, so a user
- *  can stay in the viewer window without reaching back to the module page. Writes both the local
- *  ref (immediate) AND localStorage (the main-window's settings store watches this key). */
-function toggleSelectMode() {
-  const next = !selectModeActive.value
-  selectModeActive.value = next
-  try { localStorage.setItem('cc.viewerSelectMode', next ? 'select' : 'off') } catch { /* noop */ }
-}
-/** The population rows' eyes, per segmentation (`utils/viewer/popEyes.ts`). PERSISTED per
- *  (imageUid × vn) via `settings.getPopEyes` and separate from the manager's `show`, which only seeds
- *  a pop with no stored eye — so a gate edit (which refetches) no longer resets what the user chose. */
-const popEyes = ref<Map<string, PopEyes>>(new Map())
-/** Which clustering runs the populations list shows, per layer (`utils/popRuns.ts`) — the newest until
- *  picked; a pop of a hidden run is neither listed nor drawn (`hiddenPops`). Shared with the canvas
- *  picker, per project. Only a layer whose pops come from two or more runs gets a row of run chips. */
-const popRunFilter = usePopRunFilter(() => projectUid)
-const layerRuns = (picks: typeof popRunFilter.picks.value, layers: readonly PopLayer[]) =>
-  new Map(layers.map(l => [runGroupKey(l.vn, l.popType),
-                           { all: popRuns(l.payload.pops), shown: shownRuns(picks, l.vn, l.popType, l.payload.pops) }]))
-const popLayerRuns = computed(() => layerRuns(popRunFilter.picks.value, popLayers.value))
-const runListedIn = (l: PopLayer, run: string | undefined) =>
-  runListed(popLayerRuns.value.get(runGroupKey(l.vn, l.popType))?.shown ?? [], run)
-/** Populations whose eye is off, by `popKey` — what the points, capture and landscape ask. */
-const hiddenPops = computed(() => new Set(popLayers.value.flatMap(l => l.payload.pops
-  .filter(x => !popEyeOn(popEyes.value, l.vn, l.popType, x.path, x.show)
-               || !runListedIn(l, x.run))
-  .map(x => popKey(l.vn, l.popType, x.path)))))
-/**
- * The Tracks rows' eyes — a pop's RIBBONS, separate from its POINTS (`popEyes`). A user showing points
- * for `/qc/CD169-/cells` and hiding its tracks is a valid state — collapsing the two would silently link
- * them, which the plan (MULTI_POP_TRACKING_PLAN.md Decision 5) rejects.
- *
- * Same shape and rules as the point eyes (`utils/viewer/popEyes.ts`, #1766): PERSISTED per
- * (imageUid × vn) via `settings.getPopEyes(…, 'ribbons')`, the manager's `show` only seeds a pop with no
- * stored eye, and a refetch (the manager pings on every gate write) reconciles rather than reseeds.
- * The off paths are published to `settings.setTrackPopHidden` for the movie recorder (`viewerLook`).
- */
-const ribbonEyes = ref<Map<string, PopEyes>>(new Map())
-/** Store the ribbon eyes of every segmentation that changed, and publish their off paths. */
-function storeRibbonEyes(next: Map<string, PopEyes>) {
-  if (imageUid) for (const [vn, e] of next) {
-    if (!samePopEyes(settings.getPopEyes(imageUid, vn, 'ribbons'), e)) settings.setPopEyes(imageUid, vn, e, 'ribbons')
-    const off = offPaths(e), published = settings.getTrackPopHidden(imageUid, vn)
-    if (off.length !== published.size || off.some(x => !published.has(x)))
-      settings.setTrackPopHidden(imageUid, vn, new Set(off))
-  }
-  ribbonEyes.value = next
-}
-/**
- * Point size, SHARED with the panel when the set is known. `computed` with a setter so every read
- * and write goes to the one store the panel already uses — the same image cannot then look different
- * depending on which eye opened it. Falls back to the window's own setting when there is no set uid.
- */
-const pointSize = computed({
-  get: () => spec.pointSize,
-  set: (v: number) => setUid.value ? settings.setPointSize(setUid.value, v) : (settings.viewerPointSize = v),
-})
-// Screen-px width of the black outline drawn around every point. 0 disables it, so the default keeps
-// the existing rendering pixel-identical. Shares `pointSize`'s per-set/global fallback.
-const pointBorder = computed({
-  get: () => spec.pointBorder,
-  set: (v: number) => setUid.value ? settings.setPointBorder(setUid.value, v) : (settings.viewerPointBorder = v),
-})
-/**
- * Which obs column shades the points, '' for the population colour. **Read only** in the viewer —
- * locked decision 3. The CHOICE is the "On the image" colour-by select (VwOnImageOverlay), keyed per
- * set in `settings.setColourBy`. A change here
- * is a request for the server (the values come from disk), so a watch refetches the overlays.
- * See docs/todo/VIEWER_CONTROLS_SPLIT_PLAN.md P4.
- */
-const colourBy = computed(() => spec.colourBy)
-// the track-cluster payloads carry the column too (ribbons + mask), so they refetch with it
-watch(colourBy, () => { void loadOverlays(); if (spec.popVisible.trackclust) void loadTracks() })
-/**
- * Which segmentation's MASK is drawn, '' for none.
- *
- * The CHOICE is the mask eye in "On the image" (VwOnImageOverlay), keyed per image in
- * `settings.getLabelVisibility`. Here we read whichever vn is ticked on and render it.
- *
- * STILL ONE AT A TIME. Multi-mask rendering (multi-texture bind group) is a later phase; if the
- * panel has more than one ticked, the first one wins deterministically. This is the visible
- * limitation the row hint below spells out.
- */
 /** The `bricksEnabled` the latest `reallocate()` started with — see the `bricksEnabled` watcher. */
 let allocatedBricks: boolean | null = null
 /** The held-plane block (`zHeld`) the latest `reallocate()` / z move gave the renderer — the z pump
@@ -1009,49 +538,6 @@ let allocatedBricks: boolean | null = null
  *  plane moved. `null` before the first allocation. */
 let allocatedZDepth: number | null = null
 let allocatedZLo: number | null = null
-const labelName = computed(() => spec.maskValueName)
-/** `/Pick selection` for this image — marked on the viewer (dimmed backdrop + outline), not only on
- *  the plots. Read under the segmentation a pick goes to (the `pickCellAt` vn rule). */
-const pickSelection = useViewerPickSelection(projectUid, imageUid,
-  () => labelName.value || gatingCurrent.value.valueName || '')
-/** The mask a meta about to land would draw — `spec.maskValueName` over `names`, before `meta` is set. */
-function pickLabelName(names: string[]): string {
-  return drawSpecOf({ ...specSource, labelNames: names }, settings).maskValueName
-}
-// The task preview's mask for THIS image, '' when none. It wins over the ticked mask while it exists:
-// a preview is "show me what these params do, here", and losing it under a ticked segmentation made it
-// look like it never ran. Clearing the preview falls back to the ticked one (`previewLabelsKey`).
-const previewVn = computed(() => {
-  const p = viewerStore.previewLabels
-  return p && p.imageUid === imageUid ? p.valueName : ''
-})
-// A running segmentation's store the user asked to watch (the ⚡ row in "On the image", `useLivePreview`) — read from the run's staging store, refetched on each re-stamp (`maskSourceId`).
-const liveVn = computed(() => {
-  const l = viewerStore.liveLabels
-  return l && l.imageUid === imageUid ? l.valueName : ''
-})
-const maskName = computed(() => previewVn.value || liveVn.value || labelName.value)
-/** Which store a mask's bytes come from (`maskStoreFor`) plus that store's rewrite stamp — the
- *  cache-buster every mask fetch path sends. */
-function maskStoreOf(vn: string): {
-  store: MaskStore | undefined; storeId: number | undefined; liveSince: string | undefined
-} {
-  const store = maskStoreFor(vn, previewVn.value, liveVn.value)
-  return { store, storeId: store === 'preview' ? viewerStore.previewLabels?.updateId
-    : store === 'live' ? viewerStore.liveLabels?.updateId : undefined,
-    // when the run started — lets the server serve the store a composite's segment step already
-    // promoted (see `live_labels_store_path`)
-    liveSince: store === 'live' ? viewerStore.liveLabels?.startedAt : undefined }
-}
-/** The segmentation's derived files (`halo`, `nuc`) packed into its mask — the panel's file chips,
- *  `settings.getLabelFilesHidden` (docs/todo/MASK_FILE_LAYERS_PLAN.md). Every mask fetch sends them and
- *  the mask id carries them, so a toggle refetches the mask alone. */
-function maskFilesOf(vn: string): string[] {
-  return shownLabelFiles(vn, meta.value?.labelFiles?.[vn],
-    imageUid ? settings.getLabelFilesHidden(imageUid, vn) : new Set(), maskStoreOf(vn).store)
-}
-// The region the task preview last segmented, for THIS image, in the plane view — what seeds the
-// user's preview box (`previewBox`) the first time a preview lands.
 const previewedRegion = computed(() => {
   const own = (r: { imageUid: string; region?: VisibleRegion } | null | undefined) =>
     r && r.imageUid === imageUid ? r.region : undefined
@@ -1059,9 +545,6 @@ const previewedRegion = computed(() => {
     ?? own(viewerStore.previewImages?.find(p => p.imageUid === imageUid))
   return reg?.ndisplay === 2 ? reg : null
 })
-// Session-only on/off for the mask on screen, so it can be compared against the signal it was drawn
-// from. Display state only — the mask stays loaded, so flipping it is a redraw, not a refetch.
-const maskHidden = ref(false)
 // The mask on screen as one id (`tileMaskSourceId`): which segmentation, from which store, at which
 // rewrite stamp. A change of it is a MASK change — ticked off, another segmentation, a preview re-run,
 // a live run's re-stamp — and only the mask is refetched: every renderer stamps its slots with the id
@@ -1082,123 +565,6 @@ let appliedMaskSource: string | null = null
 // `starting.value` guard: `maskName` recomputes when `meta.value` is set during `loadVersion`, which is
 // about to run its own reallocate reading the mask at call time.
 watch(maskSourceId, () => { if (!starting.value) applyMaskSource() })
-// The shown mask's track-cluster pops, for *Colour: Track clusters* — fetched for the mask's
-// segmentation whatever the trackclust ribbon chip says (the ribbons' `trackclustPayloads` is only
-// filled while it is on). Kept with an empty `pops`, so a segmentation without track clusters draws
-// its cells grey, as a movie's mask does (`mask_pop_colours`).
-const maskTrackclust = ref<{ vn: string; payload: OverlayPayload } | null>(null)
-// The shown mask's colour-by payload, for *Colour: Colour by* (`loadMaskColourBy`).
-const maskColourBy = ref<{ vn: string; colourBy: string; payload: OverlayPayload } | null>(null)
-// The mask's *Colour* (`settings.viewerMaskColour`): the shown mask's colour table from the population
-// layers on ITS segmentation (`utils/maskPopTable.ts` — deepest visible pop wins, parents pale, the
-// rest grey) — the cell pop types on, or the segmentation's track clusters (`maskTrackclust`). `null` =
-// the per-id palette: *Cell id*, no mask, no pops loaded for it, or a preview / live store, whose ids
-// are not the cell table's. Every renderer takes it per frame; the same object is a no-op there.
-const maskPopLayers = computed<MaskPopLayer[]>(() => {
-  const vn = drawnMaskVn(maskName.value, maskHidden.value)
-  if (!vn || maskStoreOf(vn).store) return []
-  // a colour-by shades the shown pops' cells (`popsMaskLayer`), as it shades their dots, on the dots'
-  // pooled scale (`colourLegend`; the movie: `dot_segmentations`). The *Colour by* and *Track clusters*
-  // masks keep their own segmentation's scale: their payloads are not among the dots' layers
-  if (spec.maskColour === 'pops')
-    return popLayers.value.filter(l => l.vn === vn).map(l => popsMaskLayer(l.payload, layerHidden(l),
-      l.payload.colourBy && l.payload.colourBy === colourBy.value ? POPULATION_PALETTE : null, colourLegend.value))
-  if (spec.maskColour === 'colourBy') {
-    const cb = maskColourBy.value
-    return cb?.vn === vn && cb.colourBy === colourBy.value ? [colourByMaskLayer(cb.payload, POPULATION_PALETTE)] : []
-  }
-  const tc = maskTrackclust.value
-  // a colour-by shades the shown clusters' cells (`trackclustMaskLayer`), as the movie (`colourLabels`)
-  const shade = tc?.payload.colourBy && tc.payload.colourBy === colourBy.value ? POPULATION_PALETTE : null
-  return spec.maskColour === 'trackclust' && tc?.vn === vn
-    ? [trackclustMaskLayer(tc.payload, (path, show) => popEyeOn(popEyes.value, vn, 'trackclust', path, show), shade)] : []
-})
-/** The trackclust pops last fetched per segmentation — the `prev` a reconcile tells a delete by. */
-const trackclustSeen = new Map<string, TrackclustEyePop[]>()
-/**
- * Reconcile one segmentation's trackclust eyes (points + ribbons, the two bags the manager's button
- * writes) against a fresh `popType=trackclust` payload. `loadOverlays` never fetches trackclust, so
- * without this a deleted cluster pop's eye outlived it and a pop recreated at its path inherited it.
- */
-function reconcileTrackclustEyesFor(vn: string, payload: OverlayPayload) {
-  if (!imageUid) return
-  const next = (payload.pops ?? []).map(p => ({ path: p.path, uid: p.uid, show: p.show }))
-  const prev = trackclustSeen.get(vn) ?? []
-  trackclustSeen.set(vn, next)
-  const points = reconcileTrackclustEyes(settings.getPopEyes(imageUid, vn), prev, next)
-  if (!samePopEyes(settings.getPopEyes(imageUid, vn), points)) settings.setPopEyes(imageUid, vn, points)
-  popEyes.value = new Map(popEyes.value).set(vn, points)
-  const ribbons = reconcileTrackclustEyes(settings.getPopEyes(imageUid, vn, 'ribbons'), prev, next)
-  storeRibbonEyes(new Map(ribbonEyes.value).set(vn, ribbons))
-}
-/** A track-cluster colour / show change (`look` tick): patched onto the held payloads, ribbons and
- *  mask alike — nothing is refetched. The eyes are re-read either way: the manager's viewer toggle
- *  writes them and sends a `look` tick. */
-function applyTrackclustLook(vn: string, look: Record<string, PopLook>) {
-  let tc = trackclustPayloads.value.get(vn)
-  if (tc) {
-    const pops = patchPopsLook(tc.pops, look)
-    if (pops !== tc.pops) {
-      tc = { ...tc, pops }
-      trackclustPayloads.value = new Map(trackclustPayloads.value).set(vn, tc)
-    }
-  }
-  const m = maskTrackclust.value
-  if (m?.vn === vn) {
-    const pops = patchPopsLook(m.payload.pops, look)
-    if (pops !== m.payload.pops) maskTrackclust.value = { vn, payload: { ...m.payload, pops } }
-  }
-  const held = tc ?? (maskTrackclust.value?.vn === vn ? maskTrackclust.value.payload : null)
-  if (held) reconcileTrackclustEyesFor(vn, held)
-  rebuildOverlays()
-}
-const maskTable = computed(() => maskPopLayers.value.length ? maskPopTable(maskPopLayers.value) : null)
-watch(maskTable, () => frame.redraw())
-/** One segmentation's track-cluster pops (`popType=trackclust`) — the ribbons' and the mask's one
- *  fetch. `null` when it failed (no cell table); a segmentation without track clusters has `pops: []`.
- *  Carries the colour-by column's values, so the ribbons ('colour by' mode) and the mask shade by it as
- *  the dots do; `trackclustPayloadsCb` is the column the cached ribbons' payloads were fetched with. */
-async function fetchTrackclustPayload(vn: string, cb: string): Promise<OverlayPayload | null> {
-  if (!projectUid || !imageUid) return null
-  try {
-    return await getJson<OverlayPayload>(overlaysUrl({ projectUid, imageUid, valueName: vn, popType: 'trackclust',
-                                                       colourBy: cb || undefined }), { cache: 'no-store' })
-  } catch { return null }
-}
-async function loadMaskTrackclust() {
-  const vn = spec.maskColour === 'trackclust' ? maskName.value : ''
-  const cb = colourBy.value
-  if (!vn || !projectUid || !imageUid) { maskTrackclust.value = null; return }
-  // null = no cell table: the palette, as for pops. The ribbons' payload only when fetched with this column.
-  const cached = trackclustPayloadsCb === cb ? trackclustPayloads.value.get(vn) : undefined
-  const payload = cached ?? await fetchTrackclustPayload(vn, cb)
-  if (payload && !cached) reconcileTrackclustEyesFor(vn, payload)
-  // a later mask / mode / column change has overtaken this fetch
-  if (spec.maskColour !== 'trackclust' || maskName.value !== vn || colourBy.value !== cb) return
-  maskTrackclust.value = payload ? { vn, payload } : null
-}
-watch([() => spec.maskColour, maskName, colourBy], () => { void loadMaskTrackclust() })
-// The shown mask's colour-by values, for *Colour: Colour by* — every cell of its segmentation with its
-// value of the column (a pop layer of it already carries them; else one fetch). No column, or no cell
-// table: the per-id palette, as the movie's (`movie_mask`). `maskColourBy` is declared beside
-// `maskTrackclust`.
-async function loadMaskColourBy() {
-  const vn = spec.maskColour === 'colourBy' ? maskName.value : ''
-  const cb = colourBy.value
-  if (!vn || !cb || !projectUid || !imageUid) { maskColourBy.value = null; return }
-  const have = popLayers.value.find(l => l.vn === vn && l.payload.colourBy === cb)?.payload
-  let payload: OverlayPayload | null = have ?? null
-  if (!payload) {
-    try {
-      payload = await getJson<OverlayPayload>(overlaysUrl({ projectUid, imageUid, valueName: vn, popType: 'flow', colourBy: cb }),
-                                              { cache: 'no-store' })
-    } catch { payload = null }
-  }
-  // a later mask / mode / column change has overtaken this fetch
-  if (spec.maskColour !== 'colourBy' || maskName.value !== vn || colourBy.value !== cb) return
-  maskColourBy.value = payload ? { vn, colourBy: cb, payload } : null
-}
-watch([() => spec.maskColour, maskName, colourBy], () => { void loadMaskColourBy() })
 // Renderer swap when the classification flips — user toggled `viewerBricksMode`, or `mode`
 // crossed the plane/volume threshold on a Dml3RG-shape store (2D fits flat, 3D doesn't; auto
 // picks per view). `ensureRenderer` now owns the destroy+recreate atomically (see
@@ -1329,114 +695,6 @@ const EMPTY_SEGMENTS: SegmentBuffer = {
 let segments: SegmentBuffer = EMPTY_SEGMENTS
 const pointCount = ref(0)
 const segCount = ref(0)
-/** The point + track settings every renderer's overlay draw reads (`setOverlayWindow`). The z
- *  tolerance exists because a cell spans several planes: a marker only on its CENTROID's plane shows a
- *  handful of points against a mask full of cells, which reads as random rather than as a strict slice. */
-const overlayStyle = computed<OverlayStyle>(() => ({
-  pointPx: pointSize.value, borderPx: pointBorder.value, umPerSize: meta.value?.voxelUm[0] ?? 0,
-  pointZTol: spec.pointZTol,
-  tailFrames: spec.tailLength, tailPx: spec.tailWidth, trackZTol: spec.trackZTol,
-}))
-const summary = computed(() => overlayLayersSummary(popLayers.value))
-/**
- * Ribbon-drawable pops from the current overlays payload — pops the Tracks section enumerates as
- * per-pop layer rows (swatch/name/count/eye), mirroring the Populations section. A pop qualifies
- * when it was TYPED as a track pop (`isTrack`) OR when it currently holds cells with `track_id > 0`
- * (`hasTracks`, MULTI_POP_TRACKING_PLAN.md Decision 2) — whatever the manager's `show`: a pop it hides
- * lists with its ribbon eye off, so it can be turned on here. Sorted by path so the ordering is stable
- * across refetches. `count` is the pop's label count from the payload — a cell-level number that
- * matches what the Populations section shows for the same pop, so the two sections read the same.
- */
-const trackDrawablePops = computed(() =>
-  popLayers.value.flatMap(l => l.payload.pops
-    .filter(isTrackDrawable)
-    .map(p => ({ vn: l.vn, popType: l.popType, path: p.path, show: p.show,
-                 key: popKey(l.vn, l.popType, p.path), name: p.name,
-                 colour: p.colour, count: p.labels.length, tracked: trackedLabelCount(l.payload, p.labels),
-                 drawn: popRibbonDrawn(l, p), clusterHeld: trackclustHolds(l.vn) })))
-    .sort((a, b) => a.vn.localeCompare(b.vn) || a.path.localeCompare(b.path)))
-/** The track-cluster pops' ribbon rows — listed while the "Track-cluster ribbons" switch is on (the
- *  ribbons draw from the same payloads), each with its own eye as the gated pops have. */
-const trackclustRows = computed(() =>
-  spec.popVisible.trackclust ? trackclustRibbonRows(trackclustPayloads.value, ribbonEyes.value) : [])
-/** Every row of the Tracks section: the gated pops, then the track-cluster pops. */
-const trackRibbonRows = computed(() => [...trackDrawablePops.value, ...trackclustRows.value])
-/** Ribbons by sub-population ("sub-population" / "dominant sub-population" colour modes): each drawn
- *  flow ribbon's track classes (`GET /api/gating/track-classes`), by row key. Fetched while such a mode
- *  is on — again after a payload refetch (a gate edit) or a stored threshold change — and read by
- *  `rebuildOverlays` through `stepRgbFor` (docs/todo/TRACK_SUBPOP_GATING_PLAN.md P6). */
-const trackClassInfo = shallowRef(new Map<string, TrackClassInfo>())
-let trackClassSeq = 0
-async function loadTrackClasses() {
-  const seq = ++trackClassSeq
-  const want = isStepMode(trackColorMode.value) && projectUid && imageUid
-    ? trackDrawablePops.value.filter(r => r.popType === 'flow' && r.drawn) : []
-  const next = new Map<string, TrackClassInfo>()
-  await Promise.all(want.map(async r => {
-    try {
-      next.set(r.key, await getJson<TrackClassInfo>(trackClassesUrl({ projectUid, imageUid, valueName: r.vn, pop: r.path }),
-                                                    { cache: 'no-store', quiet: true }))
-    } catch { /* that ribbon keeps its population colour */ }
-  }))
-  if (seq !== trackClassSeq || (!next.size && !trackClassInfo.value.size)) return
-  trackClassInfo.value = next
-  rebuildOverlays()
-}
-watch(() => [trackColorMode.value, popLayers.value,
-             trackDrawablePops.value.filter(r => r.drawn).map(r => r.key).join()], () => loadTrackClasses())
-/** Store a ribbon population's class setting (`trackClass` on the pop, so the plots and a recording
- *  read the same), then re-read its classes. */
-async function setTrackClass(key: string, patch: { threshold?: number; level?: number }) {
-  const row = trackDrawablePops.value.find(r => r.key === key)
-  const cur = trackClassInfo.value.get(key)
-  if (!row || !cur) return
-  const res = await tryApi(postJson('/api/gating/pop/update',
-    { projectUid, imageUid, valueName: row.vn, popType: 'flow', path: row.path,
-      trackClass: { threshold: patch.threshold ?? cur.threshold, level: patch.level ?? cur.level } }, { quiet: true }))
-  if (!res.ok) { logStore.error(`Could not save the track class for ${row.name}: ${res.error}`, { source: 'viewer' }); return }
-  loadTrackClasses()
-}
-/** The population layers with something to list, for the Populations section — a segmentation
- *  header above each group when more than one segmentation draws. */
-const listedPopLayers = computed(() => popLayers.value.filter(l => l.payload.pops.length > 0).map(l => {
-  const pops = l.payload.pops.filter(p => runListedIn(l, p.run))
-  return pops.length === l.payload.pops.length ? l : { ...l, payload: { ...l.payload, pops } }
-}))
-/** Show only `shown` of a layer's runs; the watch below turns the run's eyes off or on. */
-function setPopLayerRuns(l: PopLayer, shown: string[]) {
-  popRunFilter.setShown(l.vn, l.popType, l.payload.pops, shown)
-  rebuildOverlays()
-}
-// A pop of a hidden run gets its eye turned OFF, however the run came to be hidden — by default (not the
-// newest), here, from the canvas picker (the picks are shared), or a new pop of a hidden run arriving on
-// a refetch. The eyes are what a recording draws (`drawSpec.popEyes`), so a run hidden on screen must
-// not appear in a movie. The eyes the filter turned off come back on when their run is listed again
-// (`runEyeFlips`); one the user turned off stays off. Kept per image so a reload can give them back.
-watch(() => [popRunFilter.picks.value, popLayers.value] as const, ([picks, layers]) => {
-  const runs = layerRuns(picks, layers)
-  const { flips, offByRuns } = runEyeFlips(
-    layers.flatMap(l => l.payload.pops.map(p => ({ vn: l.vn, popType: l.popType, path: p.path, run: p.run,
-                                                   eye: popEyeOn(popEyes.value, l.vn, l.popType, p.path, p.show) }))),
-    (vn, pt) => runs.get(runGroupKey(vn, pt))?.shown ?? [], settings.getRunEyesOff(imageUid))
-  const was = settings.getRunEyesOff(imageUid)
-  if (offByRuns.size !== was.size || [...offByRuns].some(id => !was.has(id))) settings.setRunEyesOff(imageUid, offByRuns)
-  if (!flips.length) return
-  const next = new Map(popEyes.value)
-  for (const f of flips) next.set(f.vn, { ...next.get(f.vn) ?? {}, [eyeKey(f.popType, f.path)]: f.on })
-  applyPopEyes(next)
-})
-const popLayerSegs = computed(() => new Set(listedPopLayers.value.map(l => l.vn)).size)
-const popLayerTypes = computed(() => new Set(listedPopLayers.value.map(l => l.popType)).size)
-/** The colour-by legend: the one scale every layer's points are shaded with (`pooledColourScale`,
- *  as `buildPointBufferLayers`) — levels and range over every segmentation drawn. */
-const colourLegend = computed(() => pooledColourScale(popLayers.value.map(l => l.payload)))
-/** The ramp as a CSS gradient, from the same 256-entry lookup the points are shaded with — a legend
- *  built from a different set of stops would be a second answer about the same scale. */
-const rampStyle = computed(() => {
-  const stops = Array.from({ length: 12 }, (_, i) =>
-    rgbHex(heatUnit(i / 11).map(v => v * 255)))
-  return { background: `linear-gradient(to right, ${stops.join(', ')})` }
-})
 
 const cam = ref<OrbitCamera>({ yaw: 0, pitch: 0, dist: 1, panX: 0, panY: 0 })
 const fitDist = ref(1)
@@ -1629,32 +887,6 @@ const useTiles = computed(() =>
 /** Whichever renderer is currently alive — for template reads that don't care which one. */
 const activeAdapter = computed(() =>
   renderer.value?.adapter ?? tileRenderer.value?.adapter ?? null)
-/** A contrast window edit from the Channels section. */
-function setChannelRange(c: number, lo: number, hi: number) {
-  const ch = meta.value?.channels[c]
-  if (!ch) return
-  ch.lo = lo; ch.hi = hi
-  pushChannels()
-}
-/**
- * Channel colour, through the shared `ColourPicker` — the pop manager's design (a swatch you click,
- * not a labelled dropdown; `SwatchSelect` spells the option out in text and had squeezed the channel
- * names to one character each) with the CHANNEL colours rather than the population palette. Both halves
- * are the call (2026-08-24): the house palette is tuned for telling populations apart on a plot,
- * whereas these are the colormaps a channel is actually rendered in, and the batch-movie panel already
- * offers exactly this set.
- *
- * A picked colour becomes a two-stop black→colour LUT, which is EXACT for a channel: `image_render.jl`
- * verified every channel colormap is a linear ramp from black. It is a SESSION-LOCAL override — the
- * server still ships the real stops on load (`resolved_display_specs`, which handles the perceptual maps
- * a two-stop ramp cannot).
- */
-function setChannelColour(c: number, hex: string) {
-  const m = meta.value
-  if (!m) return
-  m.channels[c].lut = lutFromHex(hex)
-  pushChannels()
-}
 
 /** What a click on the image does: View moves the view, Select picks cells (the same knob, and
  *  glyph, as the pop manager's pointer button), Edit is the slot the redesigned correction tools fill (GUI_LAYOUT_PLAN
@@ -1674,9 +906,6 @@ const interactOpen = ref(false)
 const interactBtn = ref<HTMLElement | null>(null)
 /** The Edit slot is open. Not persisted: it edits nothing yet, so a reload lands back on the view. */
 const editMode = ref(false)
-/** Measure mode is on, and its ruler in L0 pixels (`rulerScreen` draws it). Not persisted, as Edit. */
-const measureMode = ref(false)
-const ruler = ref<{ a: [number, number]; b: [number, number] } | null>(null)
 function setInteractMode(v: string) {
   editMode.value = v === 'edit'
   // Measure is a tool, not a remembered mode (like Edit): leaving it clears the ruler
@@ -1688,215 +917,20 @@ const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },
 ]
-// 3D projection toggle — Imaris-style. Ortho is the default (matches the offline movie renderer and
-// reads more head-on for intravital movies, ); Persp adds foreshortening depth cue.
-const PROJECTIONS = [
-  // Flat square = head-on / no depth cue; angled box = converging depth. Tooltips carry the
-  // full name — the glyphs are the recognisable shortcut once you know which is which.
-  { value: 'ortho', label: '', icon: 'pi pi-stop', tip: 'Orthographic — head-on, no foreshortening (matches movie output)' },
-  { value: 'persp', label: '', icon: 'pi pi-box', tip: 'Perspective — closer geometry looks larger' },
-]
-/** Why the mask's *Colour* draws the palette or all grey — '' when it draws what was asked. */
+/** The *Colour* column's cluster populations (`valueGroups`) — the legend's rows when it has them. */
+const colourLegendGroups = computed(() => popLayers.value.find(l => l.payload.valueGroups?.length)?.payload.valueGroups ?? null)
+/** Why the mask (as the points, `maskColourFor`) draws the palette or all grey — '' when it draws what was asked. */
 const maskColourNote = computed(() => {
   const mode = spec.maskColour
   if (mode === 'id') return ''
   if (previewVn.value || liveVn.value) return 'Not for a preview mask'
   if (mode === 'pops') return maskTable.value ? '' : 'No populations shown on this mask'
-  if (mode === 'colourBy')
-    return !colourBy.value ? 'Pick a colour-by in On the image' : maskTable.value ? '' : 'No values on this mask'
+  if (mode === 'colourBy') return maskTable.value ? '' : 'No values on this mask'
   const tc = maskTrackclust.value, vn = maskName.value
   // by the eyes the mask draws by (`maskPopLayers`), not `show`
   return tc?.vn === vn && maskLayerShowsAny(trackclustMaskLayer(tc.payload,
     (path, show) => popEyeOn(popEyes.value, vn, 'trackclust', path, show))) ? ''
     : 'No track clusters on this mask'
-})
-/** 3D renderer selection. Auto uses `shouldUseBricks(meta)`; the two overrides are the safety
- *  valves for images the predicate gets wrong. Copy stays short — "Auto/Brick/Flat" reads faster
- *  than "Auto-select/Force brick/Force flat" in a segmented control. All three chips stay
- *  enabled even after an OOM fallback — the flag is mode-scoped, so a 3D flat OOM does not
- *  block a 2D flat pick, and an explicit user pick beats the fallback in `bricksEnabled`. */
-const BRICKS_MODES = [
-  { value: 'auto', label: 'Auto', tip: 'Pick based on image size vs cache' },
-  { value: 'brick', label: 'Brick', tip: 'Force per-viewport streaming' },
-  { value: 'flat', label: 'Flat', tip: 'Force per-timepoint cache' },
-]
-/** Brick-scheduler quality tier → `maxIntersect` (core-brick ceiling in the over-fetch guard).
- *  Balanced = `MAX_INTERSECT_BRICKS` shipped default. Quick halves it (wider viewports stay
- *  coarser but drop fewer bricks); Detailed doubles it — do NOT read that as a validated safe
- *  maximum, per KILN_BRICK_PLAN.md #705 the values were tuned against two reference images and
- *  the upper end is where f8gzA2's shader-scaling regression (200ms drawP95) lives for any large
- *  single-level volume routed through bricks. */
-const BRICK_TIER_THRESHOLD: Record<'quick' | 'balanced' | 'detailed', number> = {
-  quick: 128,
-  balanced: 256,
-  detailed: 512,
-}
-const BRICK_TIERS = [
-  { value: 'quick', label: 'Quick', tip: 'Fewer bricks per view — faster on wide zooms, coarser' },
-  { value: 'balanced', label: 'Balanced', tip: 'Shipped default' },
-  { value: 'detailed', label: 'Detailed', tip: 'More bricks per view — finer at cost' },
-]
-/** Core-brick ceiling actually shipped to the scheduler. URL `?brickThr=N` wins so a dev
- *  measurement pass isn't overwritten by the tier control; otherwise the tier decides. */
-const effectiveMaxIntersect = computed(() =>
-  brickKnobThrFromUrl ? brickKnobThr : BRICK_TIER_THRESHOLD[settings.viewerBrickTier])
-/** Predicts whether the tier can change ANY level pick on the current image. The over-fetch
- *  guard (`guardIntersectCost` in `brickScheduler.ts`) only coarsens the SSE-picked level when
- *  the core brick count exceeds the tier's `maxIntersect`. If the store's L0 grid — the largest
- *  the scheduler ever intersects — is smaller than Quick's threshold (128), no viewport can
- *  ever trigger the guard, and Quick / Balanced / Detailed all resolve to the same level pick.
- *  Dml3RG at 1060 × 1039 lands at 9 × 9 = 81 bricks per plane → guard is dead code on this image.
- *  Brick XY size pinned at 128 per BRICK_INTEGRATION_PLAN.md Decision 2; brick Z clamps at nZ so
- *  a thin store has one z-brick regardless of the atlas's brickZ preference. */
-const tierHasNoEffect = computed<boolean>(() => {
-  const m = meta.value
-  if (m === null || !bricksEnabled.value) return false
-  const brickXY = 128
-  const zBricks = Math.max(1, Math.ceil(m.nZ / Math.max(1, Math.min(m.nZ, 37))))
-  const maxCore = Math.ceil(m.nX / brickXY) * Math.ceil(m.nY / brickXY) * zBricks
-  return maxCore < BRICK_TIER_THRESHOLD.quick
-})
-/** Cache size options — chips, not a spinner. Bytes are the honest currency (unlike Quality tier,
- *  where the safe range isn't measured), but a spinner offering arbitrary MB values implies
- *  "any value is fine" — same trap. */
-/** Fallback for Auto when no adapter is known yet (renderer not constructed). Conservative;
- *  matches `webgpuProbe`'s pattern of "never claim a value you don't have." */
-const AUTO_CACHE_MB_FALLBACK = 512
-/** Auto derivation: integrated → 512 MB, discrete → 2 GB. Both capped at `VRAM_SAFETY` of the
- *  browser's `maxBufferSize` — the atlas is one big 3D texture and can't exceed the biggest
- *  allocatable buffer. */
-// Uses `stableAdapterReport` — the hardware's limits don't change under us, and using the LIVE
-// adapter here re-entered `bricksEnabled`'s oscillator via `effectiveCacheBytes` (destroying the
-// renderer collapsed Auto back to 512 MB, which flipped the brick classifier back on).
-const AUTO_CACHE_MB = computed(() => {
-  const a = stableAdapterReport.value
-  if (!a) return AUTO_CACHE_MB_FALLBACK
-  const target = a.looksDiscrete ? 2048 : 512
-  const cap = Math.floor((a.maxBufferSize * VRAM_SAFETY) / (1024 * 1024))
-  return Math.min(target, Math.max(128, cap))
-})
-// ChipSelect takes string values; the setting stores a number. Convert at the boundary.
-// Options list is a computed — the numeric chips get `disabled` when they exceed what the
-// browser's `maxBufferSize` will actually allocate (`VRAM_SAFETY` margin, same as `AUTO_CACHE_MB`),
-// so a user on a 256-MB-buffer laptop can't pick 4 GB and hit the renderer's own OOM guard.
-// Renderers self-guard: `volumeRenderer.ts:729` and `brickAtlasTexture.ts:87` both catch
-// `out-of-memory` on the underlying texture allocation. Disabling oversized chips is UX (don't
-// let the user pick a value that WILL trip that guard), not correctness.
-const BASE_CACHE_OPTIONS: Array<{ value: string; label: string; mb: number; tip: string }> = [
-  { value: 'auto', label: 'Auto', mb: 0, tip: 'The shipped default' },
-  { value: '512', label: '512 MB', mb: 512, tip: 'Small — leaves VRAM for other apps' },
-  { value: '1024', label: '1 GB', mb: 1024, tip: '' },
-  { value: '2048', label: '2 GB', mb: 2048, tip: 'Large — more timepoints / bricks resident' },
-  { value: '4096', label: '4 GB', mb: 4096, tip: 'Fills one atlas at Chromium/Dawn\'s ~4 GiB buffer cap' },
-  // S4 (WEBGPU_MULTI_ATLAS_SHADER_VARIANTS_PLAN.md): budgets above ~4 GiB spill into
-  // additional atlas textures — one shader variant compiles per N ∈ 1..MAX_ATLASES so
-  // the picker's choice is bound only by hardware. Chip disabled/enabled state and the
-  // N annotation on the label communicate the trade-off per device.
-  { value: '8192',  label: '8 GB',  mb: 8192,  tip: 'Two atlases — needs a discrete GPU with headroom' },
-  { value: '12288', label: '12 GB', mb: 12288, tip: 'Three atlases — workstation-class VRAM' },
-  { value: '16384', label: '16 GB', mb: 16384, tip: 'Four atlases — MAX_ATLASES ceiling' },
-]
-/** One atlas in whole MiB. Chromium reports `maxBufferSize` as 2³² − 4 B, so a plain floor read it
- *  as 4095 MiB and the 16 GB chip (4 × 4096) came out 4 MiB over the ceiling and disabled. The
- *  picker caps each atlas at `maxBufferSize` anyway, so rounding to the nearest MiB can't
- *  over-allocate. */
-const perAtlasMB = computed(() => {
-  const a = stableAdapterReport.value
-  return a ? Math.max(1, Math.round(a.maxBufferSize / (1024 * 1024))) : 0
-})
-/** Hard cap for the cache chips: `MAX_ATLASES × maxBufferSize`. No VRAM_SAFETY here —
- *  the safety margin only exists for AUTO's conservative default (leave VRAM for other apps);
- *  a user explicitly picking a chip should be able to hit the full multi-atlas ceiling.
- *  Renderers still self-guard against actual OOM at texture allocation. */
-const cacheHardCapMB = computed(() => {
-  const a = stableAdapterReport.value
-  return a ? perAtlasMB.value * MAX_ATLASES : Infinity
-})
-/** How many atlases the picker will allocate for this budget on this hardware — the picker's own
- *  `atlasCountForBudget`, capped at MAX_ATLASES. The real picker in
- *  `frontend/src/utils/brickAtlas.ts` can return fewer if a single brick already exceeds the
- *  per-atlas budget (pathological cases only) — for the chip strip this budget-only estimate
- *  is close enough, and doesn't depend on which image is loaded. */
-function estimateAtlasesForBudget(budgetMB: number): number {
-  if (perAtlasMB.value <= 0 || budgetMB <= 0) return 1
-  return Math.min(MAX_ATLASES, atlasCountForBudget(budgetMB, perAtlasMB.value))
-}
-const CACHE_MB_OPTIONS = computed(() => BASE_CACHE_OPTIONS.map(o => {
-  const overCap = o.mb > 0 && o.mb > cacheHardCapMB.value
-  // Auto chip labels itself with its resolved value (matches the "Auto shows what was picked"
-  // convention); the resolved budget uses AUTO_CACHE_MB, not the user's mb=0 sentinel.
-  const resolvedMB = o.mb > 0 ? o.mb : AUTO_CACHE_MB.value
-  const nAtlases = estimateAtlasesForBudget(resolvedMB)
-  // Only annotate N when it's > 1 — the strip already has 8 chips and "1×" on every
-  // single-atlas option is pure clutter. Multi-atlas chips carry the N because that's the
-  // trade-off the user needs to see before picking.
-  const nSuffix = nAtlases > 1 ? `, ${nAtlases}×` : ''
-  const label = o.value === 'auto'
-    ? `Auto · ${formatCacheMB(resolvedMB)}${nSuffix}`
-    : `${o.label}${nSuffix}`
-  return {
-    value: o.value,
-    label,
-    disabled: overCap,
-    tip: overCap
-      ? `Would need ${atlasCountForBudget(o.mb, Math.max(1, perAtlasMB.value))} atlases — beyond this GPU's ${cacheHardCapMB.value} MB ceiling (max ${MAX_ATLASES} × maxBufferSize)`
-      : o.tip,
-  }
-}))
-/** Short MB → GB formatter for chip labels ("2 GB" not "2048 MB", "512 MB" stays as-is). */
-function formatCacheMB(mb: number): string {
-  return mb >= 1024 ? `${Math.round(mb / 1024)} GB` : `${mb} MB`
-}
-/** Human-readable resolved values for the "Using: X" captions under the Advanced chips. Applies
- *  whether the user picked Auto or forced a value — a caption that only appears under Auto would
- *  jump the layout on every flip. */
-const effectiveRendererLabel = computed(() => bricksEnabled.value ? 'Brick' : 'Flat')
-const effectiveCacheMBLabel = computed(() => {
-  const mb = Math.round(effectiveCacheBytes.value / (1024 * 1024))
-  const n = estimateAtlasesForBudget(mb)
-  return `${mb} MB across ${n} ${n === 1 ? 'atlas' : 'atlases'}`
-})
-/** Colour class for the cache-size caption: green when the pick is comfortably below the GPU's
- *  buffer cap, amber when it's within the top half of the safe range. Chips above `cacheHardCapMB`
- *  are already disabled, so amber flags "you're picking large for this GPU", not "you'll crash". */
-const cacheSeverity = computed(() => {
-  const cap = cacheHardCapMB.value
-  if (!Number.isFinite(cap)) return 'ok'
-  const pickedMB = effectiveCacheBytes.value / (1024 * 1024)
-  return pickedMB > cap * 0.5 ? 'warn' : 'ok'
-})
-const cacheMBAsString = computed(() =>
-  settings.viewerCacheMB > 0 ? String(settings.viewerCacheMB) : 'auto')
-/** URL override for the cache size. `?cacheMB=N` wins over the persisted setting (same shape as
- *  `?brickThr=`). Empty = defer to setting. */
-const cacheMBFromUrl = String(route.query.cacheMB ?? '') !== ''
-const cacheMBUrl = parseNumQuery(route.query.cacheMB, AUTO_CACHE_MB_FALLBACK)
-/** Effective VRAM budget in BYTES for `setImage`. URL wins, then the persisted setting, then Auto. */
-const effectiveCacheBytes = computed(() => {
-  if (cacheMBFromUrl) return Math.max(1, cacheMBUrl) * 1024 * 1024
-  const mb = settings.viewerCacheMB
-  return (mb > 0 ? mb : AUTO_CACHE_MB.value) * 1024 * 1024
-})
-/** Effective scheduler bias — user's URL knob plus two conditional bumps:
- *  - When the user explicitly picks a level from the dropdown, add that pick so SSE cannot go
- *    finer than the pick. `scheduleBricks`'s `floor` alone is a CAP on coarseness (`chosen =
- *    min(biased, floor)`), not a pin — SSE picks 0 based on zoom, `min(0, 2)` returns 0, and the
- *    "L2" dropdown loads L0 anyway.
- *    Adding `pick` to bias pushes SSE's raw pick past `pick`, then the clamp at `[0, nLevels-1]`
- *    lands biased at `min(sse+pick, nLevels-1)` — coarser or equal to `pick`, never finer.
- *  - During playback, force coarsest available. Blocky-but-in-motion beats sharp-but-frozen —
- *    same reason every video player drops quality on playback.
- *  Both are `max`-ed together with `brickKnobBias` so an explicit dropdown pick coexists with
- *  playback (playback wins if it's coarser). No-op on single-level stores (`nLevels-1 = 0`,
- *  `userPick` clamped to 0). */
-const effectiveSchedulerBias = computed(() => {
-  const nLevels = meta.value?.levels?.length ?? 1
-  const maxLevel = Math.max(0, nLevels - 1)
-  let extra = 0
-  if (playing.value) extra = Math.max(extra, maxLevel)
-  const userPick = settings.viewerVolumeLevel
-  if (userPick >= 0) extra = Math.max(extra, Math.min(userPick, maxLevel))
-  return brickKnobBias + extra
 })
 // Live-apply the tier + bias without reallocating the renderer. Ignored on the flat renderer
 // (setter is optional). Nudge the frame pump so the new threshold takes effect on the next draw
@@ -2071,11 +1105,12 @@ const frame = usePlotResize(canvas, () => {
 function rebuildOverlays() {
   // categories (a cluster column) default to the population palette, the one the UMAP and Julia's
   // `category_colours` default to
-  const dimmed = spec.dimUntracked
+  const dimmed = spec.dimUntracked, dropped = spec.hideUntracked
   // the viewer's pick selection: the dots outside it dim, so the picked cells stand out
   const picked = pickLayerSelections(pickSelection.value, popLayers.value.map(l => l.vn))
   points = buildPointBufferLayers(popLayers.value.map((l, i) => ({ payload: l.payload, hidden: layerHidden(l),
                                                              dimUntracked: dimmed.includes(l.vn),
+                                                             hideUntracked: dropped.includes(l.vn),
                                                              selected: picked[i] })),
                                  meta.value, POPULATION_PALETTE)
   pointCount.value = points.count
@@ -2349,6 +1384,8 @@ const listedPops = computed<ListedPop[]>(() => listPops(listedPopLayers.value))
 const listedPopOn = (p: ListedPop) => !hiddenPops.value.has(popKey(p.vn, p.popType, p.path))
 /** True when every listed pop is on; a mixed state reads "not all on", as for channels. */
 const allPopsVisible = computed(() => listedPops.value.length > 0 && listedPops.value.every(listedPopOn))
+const popsTurnOn = computed(() => bulkTurnsOn(listedPops.value.filter(listedPopOn).length, listedPops.value.length,
+                                              settings.bulkToggleClearsFirst))
 /** One-at-a-time for populations: switching a pop ON switches every other listed one OFF. Kept per
  *  image, like the eyes it drives. */
 const popSoloKey = `cc.vw.popSolo.${imageUid}`
@@ -2574,7 +1611,10 @@ async function loadTracks() {
   await Promise.all(missing.map(async vn => {
     try {
       next.set(vn, await getJson<OverlayPayload>(overlaysUrl({ projectUid, imageUid, valueName: vn }), { cache: 'no-store' }))
-    } catch { /* one vn's failure must not take the others down */ }
+    } catch (e) {
+      // no tracks for this one (the rest still draw) — and say why (the row cap, a 404), not an empty layer
+      overlaysErr.value = `Tracks ${vn}: ${errorMessage(e)}`
+    }
   }))
   trackPayloads.value = next
   // Trackclust payloads — a SECOND fetch (different popType) per vn, only when the panel's
@@ -2614,94 +1654,6 @@ async function loadTracks() {
   void loadMaskTrackclust()
   void loadMaskColourBy()
 }
-
-function pushChannels() {
-  const m = meta.value
-  if (!m) return
-  renderer.value?.setChannels(m.channels)
-  tileRenderer.value?.setChannels(m.channels)
-  frame.redraw()
-  // Same LUT + contrast on the thumbnail so it moves with the main view — a background image the
-  // main viewer disagrees with reads as broken.
-  renderOverview()
-}
-
-/** Flip every channel's visibility in one go — a 24-channel image would otherwise want 23 toggle
- *  clicks to hide-then-solo a marker. */
-function setAllChannels(visible: boolean) {
-  const m = meta.value
-  if (!m) return
-  // "All on" is an explicit ask for more than one channel, so it ends one-at-a-time mode.
-  if (visible) soloChannel.value = false
-  for (const ch of m.channels) ch.visible = visible
-  pushChannels()
-}
-/** One-at-a-time mode: switching a channel ON switches every other one OFF, so stepping through
- *  markers is one click each instead of on-this-then-off-that. Turning the mode on keeps the first
- *  visible channel (or the first channel, if none is) and hides the rest. */
-const soloChannel = ref(false)
-/** Compact channel cards (name, colour, toggle — no histogram), so a 38-channel panel fits on screen.
- *  The section-wide mode starts from the channel count (`defaultCompact`); once the user picks one with
- *  the compact-all button it persists for THIS image. One-card flips are session-local. */
-const chCompactKey = `cc.vw.chCompact.${imageUid}`
-const storedCompact = profileStorage.getItem(chCompactKey)
-const channelsCompactPick = ref<boolean | null>(storedCompact === null ? null : storedCompact === 'true')
-const channelsCompact = computed(() => channelsCompactPick.value ?? defaultCompact(nChannels.value))
-const channelFlips = ref<Set<number>>(new Set())
-const allCardsCompact = computed(() => !nextAllCompact(channelsCompact.value, channelFlips.value, nChannels.value))
-function toggleAllCards() {
-  const next = nextAllCompact(channelsCompact.value, channelFlips.value, nChannels.value)
-  channelsCompactPick.value = next
-  profileStorage.setItem(chCompactKey, String(next))
-  channelFlips.value = new Set()
-}
-/** Put a channel in (or take it out of) the channel lens — its own set, independent of `visible`. */
-function setChannelLens(c: number, inLens: boolean) {
-  const ch = meta.value?.channels[c]
-  if (!ch) return
-  ch.lens = inLens
-  pushChannels()
-}
-/** Every shown channel in the lens, or none (the spotlight lens — `shaders/lens.wgsl`). */
-function setAllChannelsLens(inLens: boolean) {
-  const m = meta.value
-  if (!m) return
-  for (const ch of m.channels.slice(0, MAX_CHANNELS)) ch.lens = inLens
-  pushChannels()
-}
-function setChannelVisible(c: number, visible: boolean) {
-  const m = meta.value
-  if (!m) return
-  if (visible && soloChannel.value) m.channels.forEach((ch, i) => { ch.visible = i === c })
-  else m.channels[c].visible = visible
-  pushChannels()
-}
-function applySolo(m: ViewerMeta, keep = m.channels.findIndex(ch => ch.visible)) {
-  if (!soloChannel.value) return
-  const vis = soloVisibility(m.channels.length, keep)
-  m.channels.forEach((ch, i) => { ch.visible = vis[i] })
-}
-/** Step the shown channel up/down the list (wraps) — the canvas chip's arrows and ↑/↓. */
-function stepSolo(dir: 1 | -1) {
-  const m = meta.value
-  if (!m) return
-  const next = stepChannel(m.channels.findIndex(ch => ch.visible), dir, Math.min(m.channels.length, MAX_CHANNELS))
-  if (next >= 0) setChannelVisible(next, true)
-}
-/** Index of the channel on screen in one-at-a-time mode, for the canvas chip; -1 when none is. */
-const soloIndex = computed(() =>
-  (meta.value?.channels.slice(0, MAX_CHANNELS) ?? []).findIndex(ch => ch.visible))
-watch(soloChannel, on => {
-  const m = meta.value
-  if (!on || !m) return
-  applySolo(m)
-  pushChannels()
-})
-/** True when every channel is on. False when any is off — a mixed state reads as "not all on" so
- *  the toggle's next click will flip everything ON, not OFF. Same discipline as select-all
- *  checkboxes elsewhere. */
-const allChannelsVisible = computed(() =>
-  (meta.value?.channels ?? []).every(ch => ch.visible))
 
 // ── Fetching a timepoint ─────────────────────────────────────────────────────────
 // One entry per in-flight timepoint, so a prefetch already running is joined rather than started
@@ -3672,7 +2624,7 @@ function drawTiles() {
   if (!tr || !m) return
   const resized = tr.resize()
   seen.value = visibleExtentUm(cam.value.dist, canvasAspect())
-  tr.setCamera(cam.value.panX, cam.value.panY, cam.value.dist)
+  tr.setCamera(cam.value.panX, cam.value.panY, cam.value.dist, cam.value.roll ?? 0)
   // The mask on screen and its style — the same settings the volume path's frame closure applies.
   tr.setLabelSource(tileMaskSource.value)
   tr.setLabelStyle(tileMaskSource.value ? spec.labelOpacity : 0, spec.labelContour)
@@ -4194,7 +3146,7 @@ const { open: openSection } = useSingleOpenSection('cc.vw.section', 'channels')
 // Re-wire the renderer's frame-timings callback when Debug opens/closes OR when the bench
 // toggle flips, so the query-set resolve path is only paid when someone is looking at the
 // readouts. The bench toggle also gates whether the arrays grow unbounded (save-blob) or roll.
-watch([openSection, benchEnabled], () => wireFrameTimings(lastWiredRenderer))
+watch([openSection, benchEnabled], () => rewireFrameTimings())
 /**
  * Scale bar + elapsed time, through the SAME component the captured stills and the animation timeline
  * use (`StillOverlay` / `elapsedLabel` / `niceScaleBar`) — a fourth implementation of a scale bar
@@ -4347,105 +3299,15 @@ const canvasPartial = computed(() =>
 /** Fractional viewport rect within the image, clamped to [0, 1]. Reads from `cam` and `meta`, so
  *  it re-derives every time either changes without a separate signal. Empty when the viewport is
  *  degenerate — the SVG then draws just the outer frame. */
-// ── The preview box (#1554) ───────────────────────────────────────────────────
-// The task preview's region is a box on the image the user owns: seeded from the first preview (the
-// view, capped), then panning leaves it alone and a parameter change re-runs the same box. Edges and
-// corners resize, the grip moves, the pencil draws a new one (`drawGeometry`'s rect gesture). Geometry
-// is `utils/viewer/previewBox.ts`; the box itself is bridged through `viewerStore.previewBox`.
-// An image that fits the budget has no box: the whole image is the region (`previewRegionBox`).
-const boxNeeded = computed(() => !!meta.value && previewBoxNeeded(meta.value.nX, meta.value.nY)
-  // a preview of the whole image (split into tissues) ignores the region, so a box would mislead
-  && !(viewerStore.previewLabels?.imageUid === imageUid && viewerStore.previewLabels?.wholeImage))
-const ownPreviewBox = computed(() => {
-  const b = viewerStore.previewBox
-  return boxNeeded.value && b && b.imageUid === imageUid ? b : null
-})
-/** The box the region is computed from: the user's, or the whole image when it needs none — so a pan
- *  doesn't re-run the preview there either. */
-const previewRegionBox = computed<L0Rect | null>(() => {
-  const m = meta.value
-  if (m && !boxNeeded.value) return { x0: 0, y0: 0, x1: m.nX, y1: m.nY }
-  return ownPreviewBox.value
-})
-/** a drag in flight — drawn locally, written to the store on release so the preview re-runs once */
-const boxDraft = ref<L0Rect | null>(null)
-/** the pencil was pressed: the next canvas drag draws a new box */
-const boxDrawing = ref(false)
-let boxRectDraft: RectDraft | null = null
-
-// ── Crop mode ─────────────────────────────────────────────────────────────────
-// A crop task form asked for an area on THIS image (`utils/viewer/cropPick.ts`): the same box, with
-// no budget and optionally square, edits the crop area instead of the preview region until Use or
-// Cancel. The box is in the L0 px of the version on screen, so Use waits for the form's version.
-const cropPickHere = computed<CropPick | null>(() => {
-  const p = viewerStore.cropPick
-  return p && p.status === 'drawing' && p.imageUid === imageUid ? p : null
-})
-// The version whose pixels the box is in: the LOADED meta's, not the picker's — `changeVersion` sets
-// `valueName` before the new meta lands, and until then nX/nZ/nT are still the old version's.
-const cropShownVersion = computed(() => meta.value?.valueName || valueName.value || '')
-const cropVersionOk = computed(() => {
-  const p = cropPickHere.value, shown = cropShownVersion.value
-  return !p || !p.valueName || !shown || p.valueName === shown
-})
-// A box drawn over one version is in that version's pixels; any version change drops it (and re-arms
-// the pencil), so a box can never carry over to another extent.
-watch(cropShownVersion, (now, before) => {
-  if (!cropPickHere.value || !before || now === before) return
-  if (cropPickHere.value.box) patchCropPick({ box: null })
-  boxDraft.value = null; boxRectDraft = null
-  boxDrawing.value = true
-})
-const cropBlocked = computed(() =>
-  !cropVersionOk.value ? `Show version ${cropPickHere.value?.valueName} to crop it`
-  : mode.value !== 'plane' ? 'Switch to 2D to draw'
-  : !cropPickHere.value?.box ? 'Draw the area first'
-  : '')
-function patchCropPick(patch: Partial<CropPick>) {
-  const p = cropPickHere.value
-  if (!p) return
-  const next = { ...p, ...patch }
-  // Square switched on over an existing box: square it now, not on the next drag.
-  if (patch.square && next.box) next.box = squareBox(next.box, boxLimits())
-  viewerStore.setCropPick(next)
-}
-function useCropPick() {
-  const p = cropPickHere.value, m = meta.value
-  if (!p?.box || !m || cropBlocked.value) return
-  viewerStore.setCropPick({ ...p, status: 'done', result: cropTaskBox(p.box, p.z, p.t, m.nZ, m.nT) })
-}
-// Entering crop mode with no area yet arms the pencil, so the first drag draws it.
-watch(() => cropPickHere.value?.requestId, id => {
-  boxDraft.value = null; boxRectDraft = null
-  boxDrawing.value = !!id && !cropPickHere.value?.box
-}, { immediate: true })
-
-/** The box the handles edit: the crop area in crop mode, else the preview region. */
-const activeBox = computed<L0Rect | null>(() =>
-  cropPickHere.value ? cropPickHere.value.box : ownPreviewBox.value)
-function commitBox(b: L0Rect) {
-  if (cropPickHere.value) patchCropPick({ box: b })
-  else viewerStore.setPreviewBox({ imageUid, ...b })
-}
-const boxLimits = (): BoxLimits => {
-  const lim = { imageW: meta.value?.nX ?? 1, imageH: meta.value?.nY ?? 1 }
-  const p = cropPickHere.value
-  return p ? { ...lim, maxSide: Infinity, square: p.square } : lim
-}
-const boxNoun = computed(() => cropPickHere.value ? 'crop area' : 'preview region')
-
-// Seed: the first preview that lands for this image becomes the box.
-watch(previewedRegion, r => {
-  if (!r || !boxNeeded.value || ownPreviewBox.value) return
-  viewerStore.setPreviewBox({ imageUid, x0: r.xy.X[0], x1: r.xy.X[1], y0: r.xy.Y[0], y1: r.xy.Y[1] })
-})
-
-/** The box (or the drag in flight) in canvas CSS px — follows pan and zoom, it is anchored to the image. */
-const previewBoxScreen = computed(() => {
-  const r = boxDraft.value ?? activeBox.value
-  const m = meta.value, { w, h } = canvasSize.value
-  if (!r || !m || mode.value !== 'plane' || h <= 0) return null
-  return l0RectToScreen(r, cam.value, m, w, h)
+const {
+  measureMode, ruler, previewRegionBox, boxDraft, boxDrawing,
+  cropPickHere, cropBlocked, patchCropPick, useCropPick, boxNoun, previewBoxScreen,
+  measurePboxBar, previewBarStyle, onBoxDown, onBoxMove, onBoxUp, previewBoxToView,
+  boxDrawDown, boxDrawMove, boxDrawUp, rulerScreen, rulerDown, rulerMove,
+  rulerUp,
+} = useVwBoxTools({
+  meta, cam, canvas, canvasSize, mode, valueName, previewedRegion, imageUid,
+  clickMaxTravelPx: CLICK_MAX_TRAVEL_PX,
 })
 /** The ROI under review (RoiSection's `focus`) and its box in canvas CSS px — the spotlight dims the
  *  rest of the image. Anchored to the image like the preview box, so pan and zoom keep it on the ROI. */
@@ -4466,165 +3328,6 @@ const roiBoxLines = computed(() => {
   const top = c.reduce((a, b) => (b.y < a.y ? b : a))
   return { lines: BOX_EDGES.map(([a, b]) => ({ x1: c[a].x, y1: c[a].y, x2: c[b].x, y2: c[b].y })), top }
 })
-/** the box's button bar, measured once it renders — `placeBox` needs its size */
-const pboxBarSize = ref({ width: 0, height: 0 })
-function measurePboxBar(el: unknown) {
-  if (!(el instanceof HTMLElement)) return
-  const { offsetWidth: width, offsetHeight: height } = el
-  if (width !== pboxBarSize.value.width || height !== pboxBarSize.value.height) pboxBarSize.value = { width, height }
-}
-/** The bar above the box's top-left corner, kept inside the canvas — the box is clipped to it, so a
- *  bar that followed the corner off-screen would take the controls with it. */
-const previewBarStyle = computed(() => {
-  const b = previewBoxScreen.value, { w, h } = canvasSize.value
-  if (!b) return undefined
-  const p = placeBox({
-    anchor: { left: b.x, top: b.y, width: b.w, height: b.h }, box: pboxBarSize.value,
-    viewport: { width: w, height: h },
-    placement: 'top-start', gap: 6, margin: 4, fallbacks: [],
-  })
-  return { left: p.left + 'px', top: p.top + 'px' }
-})
-
-/** canvas-relative L0 point under a pointer event */
-function eventL0(e: PointerEvent): [number, number] | null {
-  const c = canvas.value, m = meta.value
-  if (!c || !m) return null
-  const rect = c.getBoundingClientRect()
-  return screenToL0(e.clientX - rect.left, e.clientY - rect.top, cam.value, m, c.clientWidth, c.clientHeight)
-}
-
-let boxGrab: { handle: BoxHandle; from: [number, number]; box: L0Rect } | null = null
-function onBoxDown(e: PointerEvent, handle: BoxHandle) {
-  const b = activeBox.value, p = eventL0(e)
-  if (!b || !p) return
-  boxGrab = { handle, from: p, box: { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 } }
-  ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
-}
-function onBoxMove(e: PointerEvent) {
-  const p = boxGrab && eventL0(e)
-  if (!boxGrab || !p) return
-  boxDraft.value = resizeBox(boxGrab.box, boxGrab.handle, p[0] - boxGrab.from[0], p[1] - boxGrab.from[1],
-                             boxLimits())
-}
-function onBoxUp() {
-  if (boxGrab && boxDraft.value) commitBox(boxDraft.value)
-  boxGrab = null
-  boxDraft.value = null
-}
-/** Drop the box back onto what is on screen (capped) — the "follow me here" escape after a long pan. */
-function previewBoxToView() {
-  const m = meta.value, c = canvas.value
-  if (!m || !c) return
-  if (cropPickHere.value) {
-    // crop: what is on screen, clipped to the image — no budget
-    const v = cameraViewL0(cam.value, m, Math.max(1, c.clientWidth), Math.max(1, c.clientHeight))
-    commitBox(drawnBox([v.x0, v.y0], [v.x1, v.y1], boxLimits()))
-    return
-  }
-  const r = computeVisibleRegion({
-    view: cameraViewL0(cam.value, m, Math.max(1, c.clientWidth), Math.max(1, c.clientHeight)),
-    imageW: m.nX, imageH: m.nY, currentZ: 0, currentT: 0, ndisplay: 2,
-  })
-  viewerStore.setPreviewBox({ imageUid, x0: r.xy.X[0], x1: r.xy.X[1], y0: r.xy.Y[0], y1: r.xy.Y[1] })
-}
-/** Canvas pointer hooks for the pencil's draw gesture. Return true when they consumed the event. */
-function boxDrawDown(e: PointerEvent): boolean {
-  if (!boxDrawing.value || mode.value !== 'plane') return false
-  const p = eventL0(e)
-  if (!p) return false
-  boxRectDraft = beginRect(p)
-  ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
-  return true
-}
-function boxDrawMove(e: PointerEvent): boolean {
-  if (!boxRectDraft) return false
-  const p = eventL0(e)
-  if (p) {
-    boxRectDraft = updateRect(boxRectDraft, p)
-    boxDraft.value = drawnBox(boxRectDraft.start, p, boxLimits())
-  }
-  return true
-}
-function boxDrawUp(e: PointerEvent): boolean {
-  if (!boxRectDraft) return false
-  const p = eventL0(e)
-  // click-vs-drag is judged in canvas px (the user's gesture), not L0 px
-  const m = meta.value, c = canvas.value
-  const toPx = (q: [number, number]): [number, number] => {
-    const s = m && c ? l0RectToScreen({ x0: q[0], y0: q[1], x1: q[0], y1: q[1] }, cam.value, m,
-                                       c.clientWidth, c.clientHeight) : { x: q[0], y: q[1] }
-    return [s.x, s.y]
-  }
-  if (p && finishRect({ start: toPx(boxRectDraft.start), cur: toPx(p) }, toPx(p))) {
-    commitBox(drawnBox(boxRectDraft.start, p, boxLimits()))
-  }
-  boxRectDraft = null
-  boxDraft.value = null
-  boxDrawing.value = false
-  return true
-}
-// ── Measure mode: a ruler on the image (2D) ───────────────────────────────────────
-// A drag draws a line, its length in the image's unit (`rulerLength` — x and y scaled by their own
-// voxel size). Either end drags; a click or Esc clears it. Anchored in L0 pixels so pan and zoom keep
-// it on the image. A tool on screen, like the select rectangle: not part of the look, not recorded.
-let rulerGrab: 'a' | 'b' | null = null
-/** How close (canvas px) a press must land to an end to drag it rather than start a new line. */
-const RULER_GRAB_PX = 8
-function l0ToCanvas(p: readonly [number, number]): { x: number; y: number } | null {
-  const m = meta.value, { w, h } = canvasSize.value
-  if (!m || h <= 0) return null
-  const s = l0RectToScreen({ x0: p[0], y0: p[1], x1: p[0], y1: p[1] }, cam.value, m, w, h)
-  return { x: s.x, y: s.y }
-}
-const rulerScreen = computed(() => {
-  const r = ruler.value, m = meta.value
-  if (!r || !m || mode.value !== 'plane') return null
-  const a = l0ToCanvas(r.a), b = l0ToCanvas(r.b)
-  if (!a || !b) return null
-  const len = rulerLength(r.a, r.b, m)
-  return { a, b, label: `${fmtMeasure(len.value)} ${len.unit}` }
-})
-function rulerDown(e: PointerEvent): boolean {
-  // Shift+drag still pans, as in Select mode
-  if (!measureMode.value || mode.value !== 'plane' || e.shiftKey) return false
-  const p = eventL0(e), c = canvas.value
-  if (!p || !c) return false
-  const s = rulerScreen.value
-  const rect = c.getBoundingClientRect()
-  const near = (q: { x: number; y: number }) =>
-    Math.hypot(e.clientX - rect.left - q.x, e.clientY - rect.top - q.y) <= RULER_GRAB_PX
-  if (s && ruler.value && near(s.b)) rulerGrab = 'b'
-  else if (s && ruler.value && near(s.a)) rulerGrab = 'a'
-  else { ruler.value = { a: p, b: p }; rulerGrab = 'b' }
-  ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
-  return true
-}
-function rulerMove(e: PointerEvent): boolean {
-  if (!rulerGrab || !ruler.value) return false
-  const p = eventL0(e)
-  if (p) ruler.value = { ...ruler.value, [rulerGrab]: p }
-  return true
-}
-function rulerUp(): boolean {
-  if (!rulerGrab) return false
-  rulerGrab = null
-  // a click (no travel) clears rather than leaving a zero-length line
-  const s = rulerScreen.value
-  if (s && Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) < CLICK_MAX_TRAVEL_PX) ruler.value = null
-  return true
-}
-
-// ── Cursor readout (opt-in, 2D) ──────────────────────────────────────────────────
-// Position, every channel's intensity, the cell and its deepest populations under the pointer, in a
-// box beside it. Position is computed here at once; intensities and the cell id come from
-// `/api/viewer/peek` once the pointer rests (`debouncedLatest`), and only show while they belong to the
-// pixel under the pointer. Populations come from the overlay payloads already drawn — no extra request.
-const hoverAt = ref<{ cx: number; cy: number } | null>(null)
-/** `vn`: the image version read — a version swap under a resting pointer must refetch, not keep the old values */
-interface PeekKey { x: number; y: number; t: number; z: number; labels: string; vn: string }
-const peeked = ref<{ key: PeekKey; values: number[]; label: number | null; note: string | null } | null>(null)
-const readoutOn = computed(() => settings.viewerCursorReadout && mode.value === 'plane' && !!meta.value)
 const taskDefs = useTaskDefsStore()   // the lens chip's readiness line names the task it opens
 void taskDefs.ensureLoaded()
 // The channel lens: state, pin, renderers' copy and MCP surface in `useVwLens`; the chip is
@@ -4704,239 +3407,23 @@ function lensTrackLayers(): LensCountLayer[] {
     ? [lensCountLayer(tc.vn, tc.payload, trackclustMaskLayer(tc.payload,
         (path, show) => popEyeOn(popEyes.value, tc.vn, 'trackclust', path, show)).hidden ?? new Set<string>())] : []
 }
-/** The mask the readout names a cell in: the one drawn, never a preview / live store (no cell ids yet). */
-const readoutMaskVn = computed(() =>
-  previewVn.value || liveVn.value ? '' : drawnMaskVn(labelName.value, maskHidden.value))
-const readoutPopIndex = computed(() => labelPopIndex(
-  popLayers.value.filter(l => l.vn === readoutMaskVn.value)
-    .flatMap(l => l.payload.pops.filter(p => popDrawn(l, p.path)))))   // the pops on screen, not hidden ones
-const hoverPoint = computed(() => {
-  const h = hoverAt.value, m = meta.value, { w, h: ch } = canvasSize.value
-  if (!readoutOn.value || !h || !m || ch <= 0) return null
-  const p = peekPoint(h.cx, h.cy, w, ch, cam.value, m, renderNX.value, renderNY.value)
-  if (!p.in) return null
-  const z = Math.max(0, Math.min(m.nZ - 1, Math.round(zPlane.value)))
-  const tt = Math.max(0, Math.round(t.value))
-  return { ...p, z, t: tt, key: { x: p.x, y: p.y, t: tt, z, labels: readoutMaskVn.value, vn: valueName.value } as PeekKey }
+const { hoverAt, readout, readoutStyle, measureReadout, trackHover, onCanvasLeave } = useVwReadout({
+  projectUid, imageUid, meta, cam,
+  mode: () => mode.value, canvas: () => canvas.value, canvasSize: () => canvasSize.value,
+  renderNX: () => renderNX.value, renderNY: () => renderNY.value, zPlane: () => zPlane.value, t: () => t.value,
+  valueName: () => valueName.value, slabLevel: () => slabLevel.value,
+  previewVn: () => previewVn.value, liveVn: () => liveVn.value, labelName: () => labelName.value,
+  maskHidden: () => maskHidden.value, popLayers: () => popLayers.value, popDrawn, vlog,
 })
-const samePeek = (a: PeekKey, b: PeekKey) =>
-  a.x === b.x && a.y === b.y && a.t === b.t && a.z === b.z && a.labels === b.labels && a.vn === b.vn
-const peekRequest = debouncedLatest<{ key: PeekKey; lx: number; ly: number; level: number }>(
-  async ({ key, lx, ly, level }, isCurrent) => {
-    const m = meta.value
-    if (!m) return
-    // quiet: fires on hover; a refused read shows no readout, and onError logs a backend with no reply
-    let j: { values?: number[]; label?: number | null; labelNote?: string | null } | null
-    try {
-      j = await postJson('/api/viewer/peek', {
-        projectUid, imageUid, valueName: key.vn, t: key.t, z: key.z, x: key.x, y: key.y,
-        ...(key.labels ? { labels: key.labels, lx, ly, level, imageNX: m.nX, imageNY: m.nY } : {}),
-      }, { quiet: true })
-    } catch (e) {
-      if (e instanceof ApiError && e.status > 0) return
-      throw e
-    }
-    if (!isCurrent() || !j) return
-    peeked.value = { key, values: j.values ?? [], label: j.label ?? null, note: j.labelNote ?? null }
-  },
-  { wait: 150, onError: err => vlog('warn', 'Readout: ' + (err instanceof Error ? err.message : String(err))) },
-)
-watch(hoverPoint, p => {
-  if (!p) { peekRequest.cancel(); return }
-  if (peeked.value && samePeek(peeked.value.key, p.key)) return
-  peekRequest.schedule({ key: p.key, lx: p.lx, ly: p.ly, level: slabLevel.value })
-})
-function trackHover(e: PointerEvent) {
-  if (!readoutOn.value || !canvas.value) { hoverAt.value = null; return }
-  const rect = canvas.value.getBoundingClientRect()
-  hoverAt.value = { cx: e.clientX - rect.left, cy: e.clientY - rect.top }
-}
-function onCanvasLeave() { hoverAt.value = null }
-/** The readout's lines, or null when there is nothing to show. */
-const readout = computed(() => {
-  const p = hoverPoint.value, m = meta.value
-  if (!p || !m) return null
-  const got = peeked.value && samePeek(peeked.value.key, p.key) ? peeked.value : null
-  const pops = got?.label ? readoutPopIndex.value.get(got.label) ?? [] : []
-  const ch = got ? readoutChannels(got.values, m.channels) : null
-  return {
-    // what it is first, then what it reads, then where — the order a glance needs them in
-    cell: !got || !p.key.labels ? null : got.note ? got.note : got.label ? `Cell ${got.label}` : 'Background',
-    pops,
-    channels: ch?.shown ?? null,
-    rows: Math.min(READOUT_CHANNEL_ROWS, ch?.shown.length || 1),
-    hidden: ch?.hidden ?? 0,
-    position: fmtPosition(p, p.z, p.t, m),
-  }
-})
-const readoutSize = ref({ width: 0, height: 0 })
-function measureReadout(el: unknown) {
-  if (!(el instanceof HTMLElement)) return
-  const { offsetWidth: width, offsetHeight: height } = el
-  if (width !== readoutSize.value.width || height !== readoutSize.value.height) readoutSize.value = { width, height }
-}
-/** Beside the pointer, never over it: right of it, flipping left at the canvas edge. */
-const readoutStyle = computed(() => {
-  const h = hoverAt.value, { w, h: ch } = canvasSize.value
-  if (!h) return undefined
-  const p = placeBox({
-    anchor: { left: h.cx, top: h.cy, width: 0, height: 0 }, box: readoutSize.value,
-    viewport: { width: w, height: ch }, placement: 'right-start', gap: 16, margin: 4,
-  })
-  return { left: p.left + 'px', top: p.top + 'px' }
-})
-
-const overviewRect = computed(() => {
-  const m = meta.value, { w, h } = canvasSize.value
-  if (!m || h <= 0 || w <= 0) return null
-  const v = cameraViewL0(cam.value, m, w, h)
-  const nX = Math.max(m.nX, 1), nY = Math.max(m.nY, 1)
-  return {
-    x: Math.max(0, Math.min(1, v.x0 / nX)),
-    y: Math.max(0, Math.min(1, v.y0 / nY)),
-    w: Math.max(0, Math.min(1, (v.x1 - v.x0) / nX)),
-    h: Math.max(0, Math.min(1, (v.y1 - v.y0) / nY)),
-  }
-})
-/** Fixed height in CSS px; the width follows the image aspect so the fractional rect maps 1:1. */
-const OVERVIEW_H = 80
-const overviewSize = computed(() => {
-  const m = meta.value
-  if (!m) return { w: 0, h: 0 }
-  const vx = m.voxelUm[0] || 1
-  const vy = m.voxelUm[1] || 1
-  const asp = (m.nX * vx) / Math.max(m.nY * vy, 1)
-  return { w: Math.min(160, Math.round(OVERVIEW_H * asp)), h: OVERVIEW_H }
-})
-/**
- * Tissue thumbnail behind the minimap rect. Fetched ONCE per image version — the deepest pyramid level's
- * whole slab, all channels — and composited on the CPU using the same LUTs the shader uses. Small
- * enough to be cheap: for a 20k×17k slide with 5 levels, the deepest is ~635×528 × 24 ch × 2 B ≈
- * 16 MB, one-off, and the composite is ~350k pixels × 24 ch ≈ 8M multiplies (~10-30 ms). Redrawn on
- * every channel change (visibility, contrast, colour) because pushChannels calls `renderOverview`.
- */
+/** The overview thumbnail's `<canvas>` (template ref); `useVwOverview` paints it. */
 const overviewCanvas = ref<HTMLCanvasElement | null>(null)
-const overviewChans = shallowRef<(Uint16Array | Uint8Array)[] | null>(null)
-const overviewDims = ref<{ nX: number; nY: number } | null>(null)
-/** `overviewKey` of the thumbnail held or in flight; `''` = none, so the next trigger fetches. */
-let overviewLoadedKey = ''
-async function loadOverviewThumbnail() {
-  const m = meta.value
-  const key = overviewKey(valueName.value, cacheClearRev.value)
-  if (!overviewNeedsLoad({ mode: mode.value, shown: overviewShown.value, starting: !!starting.value,
-                           hasMeta: !!m, key, loadedKey: overviewLoadedKey }) || !m) return
-  overviewLoadedKey = key
-  // Another version's tissue must not sit under this one while the new thumbnail is on its way.
-  overviewChans.value = null
-  overviewDims.value = null
-  // Deepest pyramid level for multi-level stores; for a single-level store `m.levels` is empty and
-  // L0 = meta.nX/nY is the only choice (SRPabw: no thumbnail because
-  // `levels.length === 0` bailed here). L0 is bigger, but still bounded — SRPabw is 441×420×2 B ×
-  // 4 ch ≈ 1.5 MB and 350k pixels to composite.
-  const lvl = m.levels && m.levels.length > 0
-    ? m.levels[m.levels.length - 1]
-    : { level: 0, nX: m.nX, nY: m.nY }
-  const nch = Math.min(m.nC, MAX_CHANNELS)
-  const enc = settings.viewerCompress ? 'zstd' : 'identity'
-  try {
-    const bufs = await Promise.all(Array.from({ length: nch }, async (_, c) => {
-      const url = slabUrl({
-        projectUid, imageUid, valueName: valueName.value, t: 0, c, enc, level: lvl.level,
-        z: zPlane.value,
-        x: 0, xTo: lvl.nX - 1, y: 0, yTo: lvl.nY - 1,
-        rev: cacheClearRev.value || undefined,
-      })
-      // quiet: the catch below logs it
-      return slabView(await getBuffer(url, { quiet: true }), m.bytesPerVoxel)
-    }))
-    if (overviewLoadedKey !== key) return     // a newer version took over mid-flight
-    overviewChans.value = bufs
-    overviewDims.value = { nX: lvl.nX, nY: lvl.nY }
-    renderOverview()
-  } catch (e) {
-    if (overviewLoadedKey === key) overviewLoadedKey = ''   // retry on the next trigger
-    vlog('warn', 'Overview thumbnail unavailable', e instanceof Error ? e.message : String(e))
-  }
-}
-// Fetch whenever the mini map can be seen without one: switching 3D → 2D, turning it on, a version
-// swap or cache clear. A no-op once the key matches.
-watch([mode, overviewShown, starting, meta, valueName, cacheClearRev], () => { void loadOverviewThumbnail() })
-// The canvas is `v-if`'d off when Overview toggles off, so its ref goes null. A fresh canvas mounts
-// blank when the user toggles back on — nothing repaints it until the next channel change, so the
-// thumbnail stays black. Watch the ref: whenever it mounts (null → element),
-// repaint. Cheap — one full pass per toggle.
-watch(overviewCanvas, cv => { if (cv) renderOverview() })
-function renderOverview() {
-  const cv = overviewCanvas.value
-  const dims = overviewDims.value
-  const chans = overviewChans.value
-  const m = meta.value
-  if (!cv || !dims || !chans || !m) return
-  const w = dims.nX, h = dims.nY
-  if (cv.width !== w) cv.width = w
-  if (cv.height !== h) cv.height = h
-  const ctx = cv.getContext('2d')
-  if (!ctx) return
-  const img = ctx.createImageData(w, h)
-  const px = img.data
-  const nch = chans.length
-  const specs = m.channels.slice(0, nch).map(ch => {
-    const top = ch.lut[ch.lut.length - 1] ?? [1, 1, 1]
-    return {
-      visible: ch.visible, lo: ch.lo, span: Math.max(ch.hi - ch.lo, 1),
-      r: top[0], g: top[1], b: top[2],
-    }
-  })
-  const N = w * h
-  for (let i = 0; i < N; i++) {
-    let r = 0, g = 0, b = 0
-    for (let c = 0; c < nch; c++) {
-      const s = specs[c]
-      if (!s.visible) continue
-      const v = Math.max(0, Math.min(1, (chans[c][i] - s.lo) / s.span))
-      r += v * s.r; g += v * s.g; b += v * s.b
-    }
-    const pi = i * 4
-    px[pi] = Math.min(255, r * 255) | 0
-    px[pi + 1] = Math.min(255, g * 255) | 0
-    px[pi + 2] = Math.min(255, b * 255) | 0
-    px[pi + 3] = 255
-  }
-  ctx.putImageData(img, 0, 0)
-}
-let overviewDragging = false
-function overviewNavigate(e: PointerEvent) {
-  const m = meta.value
-  const el = e.currentTarget as HTMLElement | null
-  if (!m || !el) return
-  const rect = el.getBoundingClientRect()
-  const fx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-  const fy = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
-  const vx = m.voxelUm[0] || 1
-  const vy = m.voxelUm[1] || 1
-  const ex = m.nX * vx
-  const ey = m.nY * vy
-  // Center the camera on the clicked image point. Reverses the panY sign convention (see
-  // computeViewportL0): positive panY looks at SMALLER image_y.
-  cam.value = { ...cam.value, panX: fx * ex - ex / 2, panY: -(fy * ey - ey / 2) }
-  frame.redraw()
-  if (useTiles.value) scheduleTilePump()
-}
-function onOverviewDown(e: PointerEvent) {
-  overviewDragging = true
-  ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
-  overviewNavigate(e)
-  e.stopPropagation()          // do not bubble to the canvas pan/orbit handlers
-}
-function onOverviewMove(e: PointerEvent) {
-  if (!overviewDragging) return
-  overviewNavigate(e)
-  e.stopPropagation()
-}
-function onOverviewUp(e: PointerEvent) {
-  overviewDragging = false
-  ;(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId)
-}
+const {
+  overviewRect, overviewSize, loadOverviewThumbnail, renderOverview, onOverviewDown, onOverviewMove, onOverviewUp,
+} = useVwOverview({
+  projectUid, imageUid, meta, cam, mode, overviewShown, starting, valueName, cacheClearRev, overviewCanvas,
+  canvasSize: () => canvasSize.value, zPlane: () => zPlane.value, useTiles: () => useTiles.value,
+  redraw: () => frame.redraw(), scheduleTilePump: () => scheduleTilePump(), vlog,
+})
 const overlayExtent = computed(() => {
   const m = meta.value
   if (!m || !m.calibrated.xy) return null          // uncalibrated: voxels, so there is no bar to draw
@@ -4969,10 +3456,31 @@ const reload = () => location.reload()
  *  black margins around the volume. 2D is always ortho. */
 const fitNow = (m: ViewerMeta) =>
   fitCamera(extentUm(m, zDepth.value), canvasAspect(),
-            mode.value === 'volume' && settings.viewerVolumeProjection === 'persp')
+            mode.value === 'volume' && settings.viewerVolumeProjection === 'persp', cam.value.roll ?? 0)
+/** Reset keeps the turn: the picture's orientation is a choice, like the channels — the turn
+ *  buttons undo it. */
 function resetView() {
   cam.value = { ...fitNow(meta.value!) }
   frame.redraw()
+}
+/** Turn the picture a quarter clockwise (+1) or anticlockwise (−1), about the screen centre, then
+ *  refit so a turned-sideways image fills the canvas. */
+/** The turn on screen, clockwise degrees (0 = straight) — the Straighten button's label. */
+const turnDeg = computed(() => Math.round(quarterTurns(cam.value)) % 4 * 90)
+/** Back to straight, keeping the zoom and the point at screen centre (`rotateView`). */
+function straightenView() { rotateView(-Math.round(quarterTurns(cam.value)) % 4) }
+function rotateView(quarters: number) {
+  const m = meta.value
+  if (!m) return
+  const turned = rotateQuarter(cam.value, quarters)
+  const fit = fitCamera(extentUm(m, zDepth.value), canvasAspect(),
+                        mode.value === 'volume' && settings.viewerVolumeProjection === 'persp', turned.roll)
+  // Keep the zoom relative to the fit: at fit before → at fit after; zoomed in → as zoomed in.
+  const rel = cam.value.dist / Math.max(fitDist.value, 1e-9)
+  fitDist.value = fit.dist
+  cam.value = { ...turned, dist: fit.dist * rel }
+  frame.redraw()
+  if (useTiles.value) scheduleTilePump()
 }
 
 /**
@@ -5100,7 +3608,7 @@ async function ensureRenderer() {
       // Apply the initial LOD knobs. `maxIntersect` = URL override if present, else the
       // persisted quality tier; a subsequent tier change goes through the watcher below without
       // a reallocate. `bias`/`hold` stay URL-only (dev knobs). No-ops on the flat renderer.
-      // See `parseNumQuery` block at the top of the module for the param names.
+      // The param names are in `useVwRendererConfig` (`parseNumQuery`).
       r.setSchedulerKnobs?.({ maxIntersect: effectiveMaxIntersect.value, bias: effectiveSchedulerBias.value })
       r.setHoldFinerEnabled?.(brickKnobHold)
       // Flat-renderer OOM signal — the flat `uploadFrame` catches OOM in its OWN error scope and
@@ -5314,93 +3822,6 @@ async function reallocate(refit: boolean | ((fit: OrbitCamera) => OrbitCamera) =
   }
 }
 
-/**
- * Reset a channel to the FULL bit range of the image — `[0, dtype_max]`. Deliberately not a
- * percentile / server-default restore: the semantics that make Reset useful is "put me back to
- * the raw sensor range so I can see what's actually there, unclipped". If a
- * user wants a smart window they hit Auto instead; Reset now can never LAND at Auto's numbers,
- * which was the redundancy that made both buttons look broken.
- */
-function dtypeMax(): number {
-  return (meta.value?.bytesPerVoxel ?? 2) >= 2 ? 65535 : 255
-}
-function resetContrast(c: number) {
-  const m = meta.value
-  if (!m) return
-  m.channels[c].lo = 0
-  m.channels[c].hi = dtypeMax()
-  pushChannels()
-}
-/** Reset every channel to the raw bit range in one click — master pair to the per-channel button. */
-function resetAllContrast() {
-  const m = meta.value
-  if (!m) return
-  const hi = dtypeMax()
-  for (let i = 0; i < m.channels.length; i++) {
-    m.channels[i].lo = 0
-    m.channels[i].hi = hi
-  }
-  pushChannels()
-}
-/** Auto-window a channel on the percentiles of the first frame/tile loaded — the ImageJ-style
- *  quick adjust. Feeds off `autoWin`, which is a one-shot per image (see `fetchTile` /
- *  `fetchTimepoint`) so consecutive presses land at the same place. Free — no refetch. */
-function autoContrast(c: number) {
-  const w = autoWin.value[c], m = meta.value
-  if (!w || !m) return
-  m.channels[c].lo = w.lo
-  m.channels[c].hi = w.hi
-  shrinkHiCeilingToAuto(c, w.max)
-  pushChannels()
-}
-function autoAllContrast() {
-  const m = meta.value
-  if (!m) return
-  const next = hiCeiling.value.slice()
-  autoWin.value.forEach((w, c) => {
-    if (!w || !m.channels[c]) return
-    m.channels[c].lo = w.lo
-    m.channels[c].hi = w.hi
-    next[c] = Math.max(w.max, 1)
-  })
-  hiCeiling.value = next
-  pushChannels()
-}
-/**
- * Auto is the pair to Reset — Reset grows the slider ceiling to the raw dtype range, Auto shrinks
- * it back to a data-appropriate range. Without this, after a Reset the ceiling stays at
- * dtypeMax forever and Auto's tight window (typically hi < 1% of dtypeMax on sparse microscopy)
- * lives in the leftmost sliver of the slider with no way back.
- * The `hiCeiling` monotone-grow watch would immediately raise this to the new `hi` if the shrink
- * target were smaller — but `w.max` is `>= w.hi` by construction, so this settles as written.
- */
-function shrinkHiCeilingToAuto(c: number, wMax: number) {
-  const next = hiCeiling.value.slice()
-  next[c] = Math.max(wMax, 1)
-  hiCeiling.value = next
-}
-
-// The top-percentile knob for Auto is a fetch-time computation. On change, recompute IN PLACE
-// from the last-fetched buffers so pressing Auto right after picking a chip lands at the new
-// percentile — the earlier "just clear it" approach silently no-op'd the button until the next
-// scrub.
-watch(() => settings.viewerAutoContrastPercent, () => { recomputeAutoWin() })
-
-// Grow `hiCeiling` from every `ch.hi` we see — see the ref's docstring. All hi-writing paths
-// (slider drag, Reset, Auto, autosave restore, undo) flow through `ch.hi = …`, so a single
-// watch catches them and callers don't need to remember to grow the ceiling themselves.
-watch(() => meta.value?.channels.map(c => c.hi) ?? [], his => {
-  if (his.length === 0) return
-  const cur = hiCeiling.value
-  let changed = cur.length !== his.length
-  const next = new Array<number>(his.length)
-  for (let c = 0; c < his.length; c++) {
-    const nv = Math.max(cur[c] ?? 0, his[c] ?? 0)
-    next[c] = nv
-    if (nv !== cur[c]) changed = true
-  }
-  if (changed) hiCeiling.value = next
-}, { immediate: true })
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────────
 
@@ -5453,6 +3874,8 @@ async function loadVersion(refit: boolean) {
   // Snapshot the server's contrast + LUTs so Reset Contrast has a target that survives every drag.
   initialContrast.value = m.channels.map(ch => ({ lo: ch.lo, hi: ch.hi }))
   initialLUTs.value = m.channels.map(ch => ch.lut.map(stop => [...stop]))
+  // Distinct colours is a preference (default on): apply it before the first frame is allocated.
+  if (distinctChannelColours.value) applyChannelColours(m, true)
   // Plane is the default in EVERY case. It's what plays, it's cheaper, and it's the view the pyramid
   // was wired for. 3D is opt-in via the View chip — the honest cost belongs behind a click.
   mode.value = 'plane'
@@ -5534,7 +3957,10 @@ async function loadVersion(refit: boolean) {
           if (patch.hi !== undefined) ch.hi = patch.hi
           if (patch.visible !== undefined) ch.visible = patch.visible
           if (patch.lens !== undefined) ch.lens = patch.lens
-          if (patch.hex) ch.lut = lutFromHex(patch.hex)
+          // A saved toggle colour follows the toggle (already applied above); a picked one wins —
+          // otherwise every image opened before the default flipped would keep its old colours.
+          if (patch.hex && !isToggleChannelHex(patch.hex, initialLUTs.value[c], distinctChannelHexes(c + 1)[c]))
+            ch.lut = lutFromHex(patch.hex)
         },
         applyCamera: c => { cam.value = { ...c } },
         applyMode:   () => { /* handled pre-alloc */ },
@@ -5660,7 +4086,7 @@ const publishRegionSink = debouncedLatest<void>(async (_v, isCurrent) => {
   viewerStore.setVisibleRegion(region)
 }, { wait: 100 })
 
-watch([() => cam.value.panX, () => cam.value.panY, () => cam.value.dist,
+watch([() => cam.value.panX, () => cam.value.panY, () => cam.value.dist, () => cam.value.roll,
        zPlane, t, mode, meta, zWindowActive, previewRegionBox],
       () => publishRegionSink.schedule(undefined))
 
@@ -5694,7 +4120,7 @@ const publishViewStateSink = debouncedLatest<void>(async (_v, isCurrent) => {
 // mutations in place fire meta reactively; the deep watch on channels catches the lo/hi updates
 // that don't replace the array reference.
 watch([() => cam.value.panX, () => cam.value.panY, () => cam.value.dist,
-       () => cam.value.yaw, () => cam.value.pitch,
+       () => cam.value.yaw, () => cam.value.pitch, () => cam.value.roll,
        zPlane, zLoaded, t, mode, meta, () => settings.viewerVolumeProjection],
       () => publishViewStateSink.schedule(undefined))
 watch(() => meta.value?.channels?.map(ch => `${ch.name}|${ch.visible}|${ch.lens}|${ch.lo}|${ch.hi}`).join(','),
@@ -6214,494 +4640,25 @@ async function applyCacheClear(job: CacheClearJob): Promise<void> {
 }
 let stopImageMetaWatch: (() => void) | null = null
 
-// The frame on screen as a 2D canvas — the ONE reader of the viewer's pixels (Save PNG, the board
-// strip, Share, the landscape). Rendered off the GPU by the active renderer (`readFrame`,
-// `lib/webgpu/frameReadback.ts`) rather than snapshotted from the canvas: the browser's snapshot of
-// a WebGPU canvas is the browser's business and can read back black while the screen shows the
-// image. The snapshot stays as the fallback for a frame the GPU read cannot give (past the
-// device's texture limit).
-async function readViewerFrame(): Promise<HTMLCanvasElement | null> {
-  const el = canvas.value
-  if (!el) return null
-  const tr = tileRenderer.value, m = meta.value
-  const data = useTiles.value
-    ? (tr && m ? await tr.readFrame(tileDrawList(tr, m)) : null)
-    : (await renderer.value?.readFrame()) ?? null
-  const out = document.createElement('canvas')
-  const ctx2d = out.getContext('2d')
-  if (!ctx2d) return null
-  if (data) {
-    out.width = data.width; out.height = data.height
-    ctx2d.putImageData(data, 0, 0)
-    return out
-  }
-  const img = await loadImg(el.toDataURL('image/png'))
-  if (!img) return null
-  out.width = el.width; out.height = el.height
-  ctx2d.drawImage(img, 0, 0)
-  return out
-}
-
-// Analysis-board "image strip" capture — the browser equivalent of napari's screenshot.
-// A caller in the OPENER window (same-origin) reads the popup's `Window.__cceceliaViewerCapture`
-// and gets back the viewer's current pixels (`readViewerFrame`), plus the physical extent so a downstream vector
-// scale bar aligns with the image. Overlays (tracks / populations / mask outlines) are already baked
-// into the canvas by the shader, so the capture matches what the user is looking at — no server
-// re-render, no divergence, no 2D/3D branching. Set on mount, cleared on unmount so a closed viewer
-// popup cleanly refuses.
-//
-// `overlayLayers` restores the napari-parity legend: `captureViewState` (`utils/viewerProps.ts`) only
-// records CHANNEL layer entries — the pre-napari-retire snapshot also carried overlay layer NAMES
-// (`(popType) (vn) path`, `(track) (vn) Tracks path`, `(vn) Labels`), which the strip's
-// `parseOverlays` + `/api/viewer/overlay-legend` path uses to name populations and tracks in the
-// legend. We synthesise those names here (only the ones actually drawn) so the strip's legend
-// matches what the user sees, without threading pop/track state through the shared viewState.
-interface ViewerCapture {
-  png: string           // data URL (base64 PNG)
-  extentUm: { x: number; y: number; unit?: string | null } | null
-  imageUid: string
-  valueName: string
-  overlayLayers: Record<string, CapturedLayer>
-}
-;(window as unknown as { __cceceliaViewerCapture?: () => Promise<ViewerCapture> }).__cceceliaViewerCapture = async () => {
-  const frame = await readViewerFrame()
-  if (!frame) throw new Error('viewer canvas not ready')
-  const ext = overlayExtent.value
-  const layers = captureOverlayLayers({
-    popLayers: popLayers.value.map(l => ({ layer: l, pops: l.payload.pops })),
-    pointDrawn: (l, p) => popDrawn(l, p.path),
-    trackVns: trackPayloads.value.keys(),
-    trackclust: trackclustPayloads.value.entries(),
-    drawn: new Map(trackSources.value.map(s => [s.vn, s.drawn])),   // source key → tails' colour
-    labelName: drawnMaskVn(maskName.value, maskHidden.value),
-  })
-  return {
-    png: frame.toDataURL('image/png'),
-    extentUm: ext && ext.x > 0 && ext.y > 0 ? { x: ext.x, y: ext.y, unit: ext.unit ?? 'µm' } : null,
-    imageUid, valueName: valueName.value, overlayLayers: layers,
-  }
-}
-
-// User-facing "Save PNG" (napari-parity screenshot). Different from `__cceceliaViewerCapture`
-// above — that one is the strip's canvas-pixels-only path, used by an internal reader that already
-// draws its own scale bar / legend. This one is what a HUMAN wants when they hit a Screenshot button:
-// the WebGPU canvas WITH StillOverlay's scale bar + timestamp composited on top — the look a movie or
-// still records. Everything else in the canvas wrap (playback bar, overview minimap, grid, chips) is
-// GUI chrome and stays out (`isScreenshotChrome`, an allow-list on `data-screenshot-keep`).
-//
-// Composited through `plots/export.ts::plotHostToImageURL` — the canonical canvas-pixels + HTML/SVG
-// overlay compositor (the plot/board exports already use it): it clones the host, inlines computed
-// styles onto the clone (Vue scoped styles do not survive `XMLSerializer` otherwise), rasterises
-// the overlays through an SVG foreignObject wrapper, and drawImages canvas pixels + overlay onto
-// one target. The WebGPU canvas is fed in via the `hiRes` hook as `readViewerFrame`'s GPU read —
-// never the canvas itself, whose snapshot can read back blank.
-async function viewerScreenshot(): Promise<{ png: string; imageName: string }> {
-  const el = canvas.value
-  if (!el) throw new Error('viewer canvas not ready')
-  const host = el.parentElement as HTMLElement | null
-  if (!host) throw new Error('viewer host not found')
-  const frame = await readViewerFrame()
-  if (!frame) throw new Error('viewer frame unavailable')
-  const png = await plotHostToImageURL(host, MEDIA_BG, {
-    hiRes: async (cv) => cv === el ? frame : null,
-    exclude: (n) => isScreenshotChrome(n, host, el),
-  })
-  if (!png) throw new Error('screenshot composite failed')
-  return { png, imageName: imageName.value ?? '' }
-}
-;(window as unknown as { __cceceliaViewerScreenshot?: typeof viewerScreenshot }).__cceceliaViewerScreenshot = viewerScreenshot
-/** Share ▾ → Save image: the same composite, downloaded here. */
-async function saveViewImage() {
-  try {
-    const { png, imageName: name } = await viewerScreenshot()
-    downloadDataUrl(screenshotFilename(name), png)
-  } catch (e) {
-    showShareToast('fail', `Save image failed: ${e instanceof Error ? e.message : String(e)}`)
-  }
-}
-
-// ── Share-in draw mode (BIDIR PR #3 of docs/todo/BIDIR_CONTEXT_PLAN.md) ────────────────────────
-// Draw directly on the viewer (no modal, no frozen frame): Share ▾ → Draw and note (VwHeader) calls
-// `beginDraw`, and the OPENER window (Kiwi's Share, via `stores/shareTarget.ts`) invokes
-// `__cceceliaViewerBeginDraw()` on this popup. Either flips `drawMode` on. `DrawSurface.vue` mounts as a peer of the canvas + StillOverlay /
-// GridOverlay, absolute-positioned to cover the canvas, and drives its own tools. On Save it
-// hands back the overlay marks; we grab the CURRENT frame (`readViewerFrame`), build the address
-// from live viewer state, and POST.
-const drawMode  = ref(false)
-const drawBusy  = ref(false)
-// Post-save toast: the draw layer dismisses on Save, taking the "paste to Claude" hint with it,
-// so we surface the same message inside the viewer itself for a few seconds — long enough to
-// Cmd-Tab and paste. `ok` on success (clipboard prefilled), `fail` if the POST didn't land.
-const shareToast = ref<{ kind: 'ok' | 'fail'; message: string } | null>(null)
-let shareToastTimer: number | null = null
-function showShareToast(kind: 'ok' | 'fail', message: string, ms = 7000) {
-  shareToast.value = { kind, message }
-  if (shareToastTimer) clearTimeout(shareToastTimer)
-  shareToastTimer = window.setTimeout(() => { shareToast.value = null; shareToastTimer = null }, ms)
-}
-function dismissShareToast() {
-  shareToast.value = null
-  if (shareToastTimer) { clearTimeout(shareToastTimer); shareToastTimer = null }
-}
-const drawAddressLine = computed(() => {
-  const bits: string[] = []
-  if (imageUid) bits.push(imageUid)
-  if (valueName.value) bits.push(valueName.value)
-  if (shownT.value >= 0) bits.push(`t=${shownT.value}`)
-  if (zPlane.value >= 0) bits.push(`z=${zPlane.value}`)
-  return bits.join(' · ')
+const {
+  saveViewImage, drawMode, drawBusy, shareToast, dismissShareToast, drawAddressLine,
+  beginDraw, captureView, closeCaptureView, landscape, onReannotate, onDrawSave, onDrawCancel,
+} = useVwShare({
+  projectUid, imageUid, meta, cam, shownT, zPlane, spec, captureDest,
+  canvas: () => canvas.value, renderer: () => renderer.value, tileRenderer: () => tileRenderer.value,
+  useTiles: () => useTiles.value, tileDrawList, overlayExtent: () => overlayExtent.value,
+  popLayers: () => popLayers.value, popDrawn, trackPayloads: () => trackPayloads.value,
+  trackclustPayloads: () => trackclustPayloads.value, trackSources: () => trackSources.value,
+  maskName: () => maskName.value, maskHidden: () => maskHidden.value, previewVn: () => previewVn.value,
+  liveVn: () => liveVn.value, cellTableNames, valueName: () => valueName.value, imageName: () => imageName.value,
+  mode: () => mode.value, singlePlane: () => singlePlane.value, zLoaded: () => zLoaded.value,
+  busy: () => busy.value, t: () => t.value, liveViewState, lensReport, placeLens,
 })
-// Sharing over an already-open capture starts fresh: close the capture view so DrawSurface
-// mounts on the LIVE viewer (what the user is currently looking at), not on the frozen PNG.
-function beginDraw() { captureView.value = null; drawMode.value = true }
-;(window as unknown as { __cceceliaViewerBeginDraw?: () => void }).__cceceliaViewerBeginDraw = beginDraw
 
-// The frozen frame that survives Save (`CaptureViewSurface` renders it). Set here on a
-// successful POST; cleared by the surface's close button or by a new draw.
-interface CaptureView {
-  captureId: string
-  frameDataUrl: string
-  overlay: OverlayMark[]
-  // Full address envelope from the ORIGINAL capture — re-annotate reuses it so the refined
-  // capture stays anchored to the same frame.
-  address: CaptureAddress
-  addressLine: string
-  // Camera / channels / t / z snapshot from the ORIGINAL capture — same reasoning as `address`:
-  // a re-annotate is more strokes on the same frame, so the refined capture inherits it verbatim
-  // and a later Refocus takes the full-restore branch rather than the seek-only fallback.
-  viewStateSnapshot: unknown | null
-  // Landscape snapshotted at share time — same frame, so a refined capture inherits it too.
-  landscape: LandscapeResult | null
-  // Free-text notes the user typed at share time (BIDIR follow-up). Shown on the frozen-frame
-  // surface so the user sees what context Claude received; preserved on re-annotate so a refined
-  // capture doesn't lose the "here's what I meant" line.
-  notes: string
-}
-const captureView = ref<CaptureView | null>(null)
-function closeCaptureView() { captureView.value = null }
-
-// Landscape overlay (BIDIR PR #6, Decision 14): a categorical heatmap over the same tiles as
-// GridOverlay. Recompute on toggle / density / frame changes; the categorical output is a small
-// prior for Claude AND a pass at "where is the interesting stuff" for the eye. The overlay is for
-// the eye; what Claude reads (Share, MCP `get_landscape`) is `snapshotLandscape()` below.
-const landscape = ref<LandscapeResult | null>(null)
-// One category pass over the current canvas at the grid density. Shared by the overlay's
-// recompute AND by Share, which snapshots a landscape whether or not the overlay is on.
-async function readViewLandscape(): Promise<LandscapeResult | null> {
-  const frame = await readViewerFrame()
-  if (!frame) return null
-  const data = await readCanvasImageData(frame)
-  if (!data) return null
-  return computeLandscape(data, {
-    cols: spec.gridDensity, rows: spec.gridDensity,
-  })
-}
-// Landscape recompute goes through the canonical `debouncedLatest` scheduler — the density
-// slider and the t/z scrubs both fire in bursts, and `readCanvasImageData` synchronously runs
-// `canvas.toDataURL('image/png')` on the full-size frame (hundreds of ms on a 4K canvas),
-// which BLOCKS the main thread. Firing per event froze the slider on the second drag tick —
-// the input queue backed up behind the previous compute. `wait: 200` collapses a slider drag
-// into one run after release; `maxWait: 400` gives a scrub cadence while dragging so the
-// heatmap moves with you rather than only landing on release. Same shape as the viewer's
-// other continuous controls (see `frontend/CLAUDE.md` → *A continuous control's effect is
-// coalesced*).
-const recomputeLandscapeSched = debouncedLatest<void>(
-  async (_arg, isCurrent) => {
-    if (!spec.landscape || !meta.value || shownT.value < 0) { landscape.value = null; return }
-    if (!canvas.value) return
-    const result = await readViewLandscape()
-    if (!isCurrent()) return
-    landscape.value = result
-    if (!result) return
-    if (projectUid) {
-      // Fire-and-forget publish for Kiwi's landscape refs (`kiwi_refs.jl`). MCP `get_landscape`
-      // does not read this — it asks for `snapshotLandscape()`. A failed publish is harmless.
-      postJson('/api/viewer/landscape', {
-        projectUid, imageUid, valueName: valueName.value,
-        t: shownT.value, z: zPlane.value, landscape: result,
-      }, { quiet: true }).catch(() => { /* silent — non-blocking */ })
-    }
-  },
-  { wait: 200, maxWait: 400 },
-)
-const recomputeLandscape = () => recomputeLandscapeSched.schedule()
-watch(() => spec.landscape, on => {
-  if (on) recomputeLandscape()
-  else { recomputeLandscapeSched.cancel(); landscape.value = null }
-})
-watch(() => spec.gridDensity, () => { if (spec.landscape) recomputeLandscape() })
-watch([shownT, zPlane], () => { if (spec.landscape) recomputeLandscape() })
-// Recompute on pan / zoom too — the landscape is in VIEWPORT coords (same rule as GridOverlay:
-// "B3 is a quarter of what's currently visible"), so a camera move changes what the tiles cover.
-// Without this the tile fills sit over the OLD viewport region while the underlying image scrolls
-// past — the "funky" symptom the maintainer flagged 2026-09-20. Debounced by the shared sink so a scroll
-// gesture emits one recompute at the release cadence rather than per-wheel-tick.
-watch(() => [cam.value.panX, cam.value.panY, cam.value.dist, cam.value.yaw, cam.value.pitch],
-      () => { if (spec.landscape) recomputeLandscape() })
-function onReannotate(payload: {
-  captureId: string; frameDataUrl: string; overlay: OverlayMark[]; notes: string
-}) {
-  // Preserve the same address + viewStateSnapshot on a refined capture (server also links via
-  // `previousCaptureId`). The snapshot rides through the spread from the existing captureView.
-  // Notes come pre-merged from CaptureViewSurface (original + new joined with `---`), so the
-  // frozen surface shows the accumulated context of every refine pass.
-  if (!captureView.value) return
-  captureView.value = {
-    ...captureView.value,
-    captureId: payload.captureId,
-    frameDataUrl: payload.frameDataUrl,
-    overlay: payload.overlay,
-    notes: payload.notes,
-  }
-}
-
-// The landscape as the viewer shows it NOW — what Share attaches and what an MCP `get_landscape`
-// request gets back (`viewer:landscape-request`). Overlay on or off: the toggle only decides whether
-// the user SEES it. Always a fresh category pass — the overlay's copy trails a pan by its debounce,
-// and the backend half below is registered to the camera at this instant.
-async function snapshotLandscape(): Promise<LandscapeResult | null> {
-  // `view` = the image rectangle on screen; the backend tiles exactly that, so "C4" is one region
-  // in both halves. No flat rectangle (rotated / perspective 3D) ⇒ category only.
-  // Augment the frontend-computed category landscape with backend-only fields
-  // (LANDSCAPE_COMPLEMENTARY_PLAN.md Phase 1 + 2a + 2b): per-channel mean/SNR untangled
-  // from the colour-blend, per-tile segCount from label_props centroids, and per-tile
-  // pops from the current pop manager's visible populations. Visibility rule (Decision 3):
-  // only channels currently ticked on, the currently-shown labels vn, and the pop
-  // manager's active (vn, popType) travel — the response only carries what the user is
-  // looking at, matching the RGB composite. Every field optional; failure is soft
-  // (category-only stays a valid v1).
-  let landscapeSnapshot: LandscapeResult | null = null
-  const el = canvas.value
-  if (!el) return null
-  const canvasW = Math.max(1, el.clientWidth)
-  const canvasH = Math.max(1, el.clientHeight)
-  const baseLandscape = meta.value && shownT.value >= 0 ? await readViewLandscape() : null
-  const landscapeView = meta.value ? landscapeViewL0({
-    mode: mode.value, cam: cam.value, meta: meta.value, canvasW, canvasH,
-    perspective: settings.viewerVolumeProjection === 'persp',
-  }) : null
-  if (baseLandscape && meta.value) {
-    const visibleChannels = meta.value.channels
-      .map((ch, i) => ({ index: i, name: ch.name, visible: ch.visible }))
-      .filter(ch => ch.visible)
-      .map(({ index, name }) => ({ index, name }))
-    // '' when no durable mask is drawn (eye off, or a preview / live store covering it — those have
-    // no label_props) — backend skips segCount
-    const labelsVn = landscapeLabelsVn(maskName.value, maskHidden.value, previewVn.value, liveVn.value)
-    // Pops snapshot: every population layer the viewer draws — each (segmentation, pop type)
-    // and the pops in it whose eye is on — so the tile counts are the dots on screen.
-    const popLayersSnap = popLayers.value.map(l => ({
-      valueName: l.vn, popType: l.popType,
-      paths: l.payload.pops.filter(p => popDrawn(l, p.path)).map(p => p.path),
-    })).filter(l => l.paths.length > 0)
-    // Tracks snapshot: first vn the panel has ticked visible under the tracks eye. Same
-    // "one at a time" discipline `labelName` uses for the labels layer — the backend
-    // computes ONE tracks summary per tile, not per-vn. Untracked vn ⇒ backend drops.
-    const trackVn = (() => {
-      const names = cellTableNames()
-      if (!imageUid || !names.length) return ''
-      const vis = spec.trackVisible
-      return names.find(n => vis[n]) ?? ''
-    })()
-    // At least one augmentable dimension has to be on before we ask; if the frontend has
-    // nothing to snapshot, an empty POST would just round-trip an empty tile bag.
-    const anyAugment = visibleChannels.length > 0 || !!labelsVn ||
-                       popLayersSnap.length > 0 || !!trackVn
-    if (anyAugment && projectUid && landscapeView) {
-      // Z-awareness (LANDSCAPE_COMPLEMENTARY_PLAN.md Phase 6, Decision 5 successor): match
-      // the viewer's mode + Z scope so tile counts / channel MIP mean what the user is
-      // looking at.
-      //   plane  → z ± 1 tolerance (a centroid at z=8.6 belongs to slice 9; ± 1 catches
-      //            neighbouring-plane cells the same way the gating page's pick-rect scope
-      //            defaults to). Channels still read the single plane at `z`.
-      //   volume → the loaded planes (Depth range or ±n window) — channels MIP over them and
-      //            counts filter to them, so both match what the volume view actually paints.
-      //            A 2D ±n window is a MIP too, so it asks as `volume` over the same planes.
-      // A 2D image has `meta.nZ == 1` and `mode.value === 'plane'` at all times, so
-      // zLo == zHi == 0 and the backend's z-filter is a no-op — zero behaviour change.
-      const nZ = Math.max(1, meta.value?.nZ ?? 1)
-      const maxZ = nZ - 1
-      const rm: 'plane' | 'volume' = singlePlane.value ? 'plane' : 'volume'
-      const [zLo, zHi] = rm === 'volume'
-        ? zLoaded.value
-        : [Math.max(0, zPlane.value - 1), Math.min(maxZ, zPlane.value + 1)]
-      try {
-        const cRes = await tryApi(postJson<{
-          tiles?: AugmentTile[],
-          sourceRun?: LandscapeResult['sourceRun'],
-          viewport?: { renderMode: string; zLo?: number; zHi?: number; view?: L0Rect },
-        } | null>('/api/viewer/landscape/compute', {
-          projectUid, imageUid, valueName: valueName.value,
-          t: shownT.value, z: zPlane.value,
-          renderMode: rm, zLo, zHi, view: landscapeView,
-          cols: baseLandscape.grid.cols, rows: baseLandscape.grid.rows,
-          channels: visibleChannels,
-          ...(labelsVn ? { labelsValueName: labelsVn } : {}),
-          ...(popLayersSnap.length ? { popLayers: popLayersSnap } : {}),
-          ...(trackVn ? { tracksValueName: trackVn } : {}),
-        }))
-        if (cRes.ok && cRes.data) {
-          const cJson = cRes.data
-          if (Array.isArray(cJson.tiles)) {
-            landscapeSnapshot = augmentLandscape(baseLandscape, cJson.tiles,
-                                                 cJson.sourceRun, cJson.viewport)
-          }
-        }
-      } catch { /* soft fail — fall through to category-only */ }
-    }
-    landscapeSnapshot ??= baseLandscape
-  }
-  return landscapeSnapshot
-}
-
-async function onDrawSave(payload: { overlay: OverlayMark[]; notes: string }) {
-  const el = canvas.value
-  if (!el || !projectUid) { drawMode.value = false; return }
-  drawBusy.value = true
-  try {
-    // Composite the drawn marks INTO the frame PNG so `get_capture(id)` returns pixels-with-marks,
-    // not a bare frame + colourless vector overlay Claude can't tie back to what the user meant.
-    // See utils/overlayCompose.ts for the palette + rationale (2026-09-19 fix — the shipped share
-    // flow stored marks as a separate colourless overlay).
-    const png = await composeFrameWithOverlay((await readViewerFrame()) ?? el, payload.overlay)
-    const ext = overlayExtent.value
-    const address = buildCaptureAddress({
-      projectUid, imageUid, valueName: valueName.value,
-      t: shownT.value >= 0 ? shownT.value : undefined,
-      z: zPlane.value >= 0 ? zPlane.value : undefined,
-      extentUm: ext && ext.x > 0 && ext.y > 0 ? { x: ext.x, y: ext.y, unit: ext.unit ?? 'µm' } : undefined,
-      timeS: captureTimeS(shownT.value, meta.value?.frameIntervalMin),
-    })
-    // Full viewState snapshot so a later Refocus / Blackboard-attachment click can restore the
-    // exact camera + channels the user saw when they shared — same shape ImageStripView's
-    // zoom-to-source uses. Blackboard + Kiwi push this into the pending-viewState channel; the
-    // popup applies it through the SAME apply path a keyframe restore uses. Backend accepts the
-    // field via `envelope.viewStateSnapshot` (captures_api.jl) and returns it on read.
-    const viewStateSnapshot = liveViewState(shownT.value)
-    // Snapshot the CURRENT landscape into the capture envelope, so `get_capture(id)` returns
-    // pixels + marks + view state + landscape in one call. The live in-memory landscape bag is
-    // ephemeral (1 h TTL, gone on restart); the capture-attached copy is durable.
-    const landscapeSnapshot = await snapshotLandscape()
-    // KIWI_CAPTURE_AND_BLACKBOARD_PLAN P1: read the toggle values ONCE here so a toggle flip while
-    // the POST is in flight doesn't split the request/response semantics — the flags decide both
-    // what we ask the backend to do and what we do locally afterwards.
-    const sendToPaired = captureDest.sendToPaired.value
-    const attachToKiwi = captureDest.attachToKiwi.value
-    // A refusal throws with the server's error text, which the catch below toasts.
-    const respJson = await postJson<Record<string, unknown> | null>('/api/viewer/capture', {
-      projectUid, surface: 'viewer_frame', address,
-      frames: [{ png }], overlay: payload.overlay,
-      ...(viewStateSnapshot ? { viewStateSnapshot } : {}),
-      ...(landscapeSnapshot ? { landscape: landscapeSnapshot } : {}),
-      // Session-wide notes the user typed on DrawSurface — the free-text
-      // context that travels alongside the pixels + marks. Only sent when
-      // non-empty; a Save with no notes stays lean.
-      ...(payload.notes ? { notes: payload.notes } : {}),
-      ...(sendToPaired ? {} : { noPush: true }) })
-    const captureId = String(respJson?.captureId ?? '')
-    // BIDIR PR #2: backend reports `push: "sent" | "fallback" | "not_paired"`. "sent" means the
-    // Julia writer landed the plain-text notification on the paired Claude Code session's inbox
-    // socket — the user doesn't need the clipboard round-trip. Anything else falls back to the
-    // existing `#1040` clipboard/toast flow so a broken push never blocks a share.
-    const pushOutcome = String(respJson?.push ?? 'not_paired')
-    // Frozen frame stays visible regardless of push outcome: user can discuss it with Claude
-    // while seeing exactly what was shared, and Claude's marks land where they were drawn.
-    captureView.value = {
-      captureId, frameDataUrl: png, overlay: payload.overlay,
-      address, addressLine: drawAddressLine.value,
-      viewStateSnapshot, landscape: landscapeSnapshot,
-      notes: payload.notes,
-    }
-    // Attach-to-Kiwi (KIWI_CAPTURE_AND_BLACKBOARD_PLAN P1): drop the freshly-created captureId
-    // into the Kiwi prompt as a ref chip, same shape `AddToKiwiButton` uses on capture rows.
-    let attachedToKiwi = false
-    if (attachToKiwi && captureId) {
-      try {
-        attachedToKiwi = kiwiStore.addRef({ kind: 'capture', captureId }, projectUid)   // false with AI off
-      } catch { /* attach failure is silent — the capture itself succeeded */ }
-    }
-    // Announce the outcome — push landed OR fall back to the clipboard prompt. Shared with the
-    // plot canvas's Save via `utils/shareOutcome.ts` so both surfaces stay in lockstep.
-    const outcome = await announceShareOutcome(pushOutcome, payload.notes,
-                                                { sendRequested: sendToPaired, attachedToKiwi })
-    showShareToast(outcome.kind, outcome.message)
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.warn('[share-in] capture POST failed', e)
-    showShareToast('fail', shareFailMessage(e))
-  } finally {
-    drawBusy.value = false
-    drawMode.value = false
-  }
-}
-function onDrawCancel() { drawMode.value = false }
-
-// MCP `get_landscape` (api/src/landscape_api.jl `api_viewer_landscape_request`): the server asks
-// every window; the one showing this image answers with the landscape it shows now, tagged with the
-// request id the server is waiting on. Overlay toggle irrelevant — same snapshot Share attaches.
-const ws = useWsStore()
 // a running segmentation's store, watched while it writes (⚡ rows in "On the image")
 useLivePreview(imageUid)
-async function onLandscapeRequest(data: Record<string, unknown>) {
-  if (String(data.imageUid ?? '') !== imageUid || String(data.projectUid ?? '') !== projectUid) return
-  const requestId = String(data.requestId ?? '')
-  if (!requestId || !meta.value || shownT.value < 0) return
-  const snap = await snapshotLandscape()
-  if (!snap) return
-  postJson('/api/viewer/landscape', {
-    projectUid, imageUid, valueName: valueName.value,
-    t: shownT.value, z: zPlane.value, landscape: snap, requestId,
-  }, { quiet: true }).catch(() => { /* the server's wait times out into "no_viewer" */ })
-}
-
-// MCP `get_viewer_screenshot` / `set_viewer_view` (api/src/viewer_request.jl): the window showing this
-// image answers. A screenshot is Save image's composite; a view is merged onto the live one and
-// applied through the keyframe restore (`pendingViewState`), then answered with the view it landed on.
-/** Resolves once a frame is on the canvas (`shownT`), no timepoint is loading (`busy`) and two frames
- *  have drawn, or after `ms`. */
-async function renderIdle(ms = 20000) {
-  await awaitIdle(() => busy.value || shownT.value < 0, { timeoutMs: ms })
-  for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(() => r(null)))
-}
-async function onViewerRequest(data: Record<string, unknown>) {
-  if (String(data.imageUid ?? '') !== imageUid || String(data.projectUid ?? '') !== projectUid) return
-  const requestId = String(data.requestId ?? '')
-  if (!requestId || !meta.value || !canvas.value) return
-  const args = (data.args ?? {}) as Record<string, unknown>
-  let result: Record<string, unknown>
-  try {
-    if (data.kind === 'screenshot') {
-      await renderIdle()
-      // never a silent black picture: no frame on the canvas is an answer of its own
-      if (shownT.value < 0) throw new Error(`no frame drawn at t ${t.value} (${mode.value === 'volume' ? '3D' : '2D'}) — still loading, or stuck`)
-      const shot = await viewerScreenshot()
-      const fit = await fitPngLongSide(shot.png, Number(args.maxSide) || undefined)
-      const lens = lensReport()
-      result = { ...fit, view: liveViewState(shownT.value), ...(lens ? { lens } : {}) }
-    } else if (data.kind === 'view') {
-      const live = liveViewState()
-      if (!live) throw new Error('viewer not ready')
-      const { view, unknown } = mergeViewState(live, args.view)
-      viewerStore.setPendingViewState({ viewState: view, imageUid })
-      const id = viewerStore.pendingViewState?.updateId
-      // applied = the restore watcher consumed it; then let the frame it asked for land
-      await awaitIdle(() => viewerStore.pendingViewState?.updateId === id, { timeoutMs: 20000, settleMs: 0 })
-      placeLens((args.view as Record<string, unknown> | undefined)?.lens, live)
-      await renderIdle()
-      const lens = lensReport()
-      result = { view: liveViewState(), ...(lens ? { lens } : {}), ...(unknown.length ? { unknownLayers: unknown } : {}) }
-    } else {
-      result = { error: `unknown request ${String(data.kind)}` }
-    }
-  } catch (e) {
-    result = { error: e instanceof Error ? e.message : String(e) }
-  }
-  replyToRequest(requestId, result)
-}
 
 onMounted(() => {
-  ws.on('viewer:landscape-request', onLandscapeRequest)
-  ws.on('viewer:request', onViewerRequest)
   // Channel renamed elsewhere (image table, metadata panel), or a version added / removed / made
   // active (a cleanup task, a delete, a reclaim) while we're open: refetch meta and take only the
   // names and the version list — contrast / LUT / visibility are the user's live view and stay.
@@ -6747,14 +4704,9 @@ onUnmounted(() => {
   window.removeEventListener('storage', onOverlaysTick)
   window.removeEventListener('storage', onSelectModeTick)
   window.removeEventListener('focus', publishViewerFocus)
-  delete (window as unknown as { __cceceliaViewerCapture?: unknown }).__cceceliaViewerCapture
-  delete (window as unknown as { __cceceliaViewerScreenshot?: unknown }).__cceceliaViewerScreenshot
-  delete (window as unknown as { __cceceliaViewerBeginDraw?: unknown }).__cceceliaViewerBeginDraw
   stopCacheClearWatch?.(); stopCacheClearWatch = null
   cacheClears.cancel()
   stopImageMetaWatch?.(); stopImageMetaWatch = null
-  ws.off('viewer:landscape-request', onLandscapeRequest)
-  ws.off('viewer:request', onViewerRequest)
   stopPlay()
   pump.cancel()
   zPump.cancel()
@@ -7134,7 +5086,7 @@ onUnmounted(() => {
              projection lives in `utils/axesGizmo.ts` and is derived from the same basis as the
              mip shader, so it cannot drift off the volume behind it. -->
         <AxesGizmo v-if="gizmoShown && mode === 'volume'"
-                   :yaw="cam.yaw" :pitch="cam.pitch" :zoom="volumeZoom" />
+                   :yaw="cam.yaw" :pitch="cam.pitch" :roll="cam.roll ?? 0" :zoom="volumeZoom" />
       </div>
       <!-- Right column: How it looks, level with On the image (`overlayTop`); it grows to its content
            and scrolls only when the column runs out. -->
@@ -7154,9 +5106,23 @@ onUnmounted(() => {
             @update:model-value="v => onModeChange(v as 'plane' | 'volume')"
           />
           <div class="cc-row-group vw-top-end">
+          <!-- Leftmost: the group is right-aligned, so showing it must not shift the turn buttons. -->
+          <button v-if="turnDeg" class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-on cc-btn-on-tint vw-turn-deg"
+                  @click="straightenView"
+                  v-tooltip.top="'Straighten'" :aria-label="`Turned ${turnDeg}° — straighten`">
+            {{ turnDeg }}
+          </button>
           <button class="cc-btn cc-btn-ghost cc-btn-icon" @click="resetView"
                   v-tooltip.top="'Reset view — fit the image and face it square'" aria-label="Reset view">
             <i class="pi pi-reset-view" />
+          </button>
+          <button class="cc-btn cc-btn-ghost cc-btn-icon" @click="rotateView(-1)"
+                  v-tooltip.top="'Turn 90° anticlockwise'" aria-label="Turn 90° anticlockwise">
+            <i class="pi pi-rotate-view-ccw" />
+          </button>
+          <button class="cc-btn cc-btn-ghost cc-btn-icon" @click="rotateView(1)"
+                  v-tooltip.top="'Turn 90° clockwise'" aria-label="Turn 90° clockwise">
+            <i class="pi pi-rotate-view-cw" />
           </button>
           <button ref="advancedTrigger" class="cc-btn cc-btn-ghost cc-btn-icon"
                   :class="{ 'cc-btn-on cc-btn-on-tint': advancedOpen }"
@@ -7205,7 +5171,7 @@ onUnmounted(() => {
                          @show-scores="lensQuery.setShowScores" @go-to="lensQuery.goToLens" @rename="lensQuery.renameLens" @remove="lensQuery.deleteLens" />
 
         <VwChannelsSection :channels="meta!.channels.slice(0, MAX_CHANNELS)" :n-c="meta!.nC" :clipped="clipped" :lens-on="lensOn"
-                           :all-visible="allChannelsVisible" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
+                           :all-visible="allChannelsVisible" :turns-on="channelsTurnOn" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
                            :compact="channelsCompact" :flips="channelFlips" :all-compact="allCardsCompact"
                            :af-badge="c => hasAfPreview(c) ? previewBadge(c) : ''" :af-suspended="afSuspended"
                            :ch-max="chMax" :hi-ceiling="hiCeiling" :samples="channelSamples"
@@ -7218,20 +5184,20 @@ onUnmounted(() => {
                                v-model:hidden="maskHidden" :shown-label-count="shownLabelCount"
                                :label-name="labelName" :colour-note="maskColourNote"
                                :truncated-past="maskTable?.truncated ? maskTable.width * maskTable.rows - 1 : null"
-                               :single-plane="singlePlane" :mode="mode" :timecourse="nT > 1"
+                               :single-plane="singlePlane" :mode="mode"
                                :graph-shown="graphSuffixes.length > 0" :edge-shown="edgeNames.length > 0" @redraw="frame.redraw()" />
 
         <VwPopulationsSection :panel-on="popsPanelOn" :summary="summary" :error="overlaysErr"
                               :layers="listedPopLayers" :runs="popLayerRuns" :segs="popLayerSegs" :types="popLayerTypes" :is-drawn="popDrawn"
-                              :all-visible="allPopsVisible" v-model:solo="soloPop" :colour-by="colourBy"
-                              :legend="colourLegend" :ramp-style="rampStyle" :single-plane="singlePlane"
+                              :all-visible="allPopsVisible" :turns-on="popsTurnOn" v-model:solo="soloPop" :colour-by="colourBy"
+                              :legend="colourLegend" :legend-groups="colourLegendGroups" :ramp-style="rampStyle" :single-plane="singlePlane"
                               :has-z="meta!.nZ > 1" v-model:point-size="pointSize" v-model:point-border="pointBorder"
                               :point-count="pointCount" :mode="mode" :z-loaded="zLoaded"
                               @set-all="setAllPops" @pop-eye="setPopEye" @set-runs="setPopLayerRuns" @redraw="frame.redraw()" />
 
         <!-- a still image has no tracks -->
         <VwTracksSection v-if="nT > 1" :seg-count="segCount" :pops="trackRibbonRows" :orphans="presentPopTypes?.orphanTracks ?? []" v-model:color-mode="trackColorMode"
-                         v-model:dim-untracked="dimUntracked"
+                         v-model:untracked="untrackedDots"
                          :colour-by="colourBy" :classes="trackClassInfo" @track-class="setTrackClass"
                          :speed-range="trackSpeedRange" :ramp-style="rampStyle" :sources="trackSources"
                          :single-plane="singlePlane" :has-z="meta!.nZ > 1"
@@ -7246,255 +5212,24 @@ onUnmounted(() => {
         <CollapsibleSection v-if="debugShown" label="Debug" tip="Render knobs, live perf and diagnostics"
                             accordion="cc.vw.section" section="debug"
                             fill="content">
-          <!-- ── Controls (throttles first): the knobs that shape everything the readouts below
-               measure. Steps + Keep for volume mode, then three toggles. Eyebrow matches the
-               readouts below so the whole panel reads as one column of labelled sub-blocks. -->
-          <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Render</div>
-          <div class="cc-row cc-row-tight" v-if="mode === 'volume'">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Steps</span>
-            <input
-              type="range" class="vw-grow" :min="64" :max="512" :step="64"
-              v-model.number="settings.viewerSteps" @input="frame.redraw()"
-              v-tooltip.bottom="'Ray steps per pixel — higher is sharper and slower'"
-            >
-            <span class="cc-readout cc-fs-2xs vw-num">{{ settings.viewerSteps }}</span>
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Keep</span>
-            <input
-              type="range" class="vw-grow" :min="0" :max="Math.max(nT, 1)" :step="1"
-              v-model.number="settings.viewerCacheFrames" @change="reallocate()"
-              v-tooltip.bottom="'How many timepoints stay instant — 0 keeps as many as fit'"
-            >
-            <span class="cc-readout cc-fs-2xs vw-num">
-              {{ settings.viewerCacheFrames || 'all' }}
-            </span>
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Compress slabs on the wire — a win remotely, a cost locally'">Compress</span>
-            <CcToggle v-model="settings.viewerCompress" aria-label="Compress slabs on the wire" />
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Composite the canvas as opaque — same pixels, different browser path'">Opaque</span>
-            <CcToggle :model-value="opaqueCanvas" aria-label="Composite the canvas as opaque"
-                      @update:modelValue="v => { opaqueCanvas = v; frame.redraw(); void checkFill() }" />
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Fill the canvas with one colour and draw nothing — is the canvas shown at all?'">Test fill</span>
-            <CcToggle :model-value="testPattern" aria-label="Fill the canvas with a test colour"
-                      @update:modelValue="v => { testPattern = v; frame.redraw(); void checkFill() }" />
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Uncap perf arrays for a full-session Save (default is a 200-frame rolling snapshot)'">Bench</span>
-            <CcToggle v-model="benchEnabled" aria-label="Bench harness — uncap perf arrays" />
-          </div>
-
-          <!-- ── Perf — always-on p50/p95 for CPU draw + GPU render pass (brick only for GPU).
-               Under `?bench=1` the arrays grow unbounded (Save covers the full session); otherwise
-               they roll over a fixed window. -->
-          <div class="cc-eyebrow cc-fs-2xs vw-debug-head">
-            Perf <span class="cc-muted cc-fs-3xs">· {{ bricksEnabled ? 'brick' : 'flat' }}</span>
-            <span v-if="benchEnabled" class="vw-rec-pill cc-fs-3xs"
-                  v-tooltip.top="'Bench on: uncapped arrays, Save covers the whole session'">● REC</span>
-          </div>
-          <div class="vw-bench-grid cc-fs-3xs">
-            <span class="cc-muted">First frame</span>
-            <span>{{ benchFirstFrameMs !== null ? benchFirstFrameMs.toFixed(0) + ' ms' : '—' }}</span>
-            <span class="cc-muted">Frames</span>
-            <span>{{ benchLive.nFrames }}
-              <span v-if="benchEnabled" class="vw-rec cc-fs-3xs">(session)</span>
-              <span v-else class="cc-muted cc-fs-3xs">(rolling {{ PERF_RING }})</span>
-            </span>
-            <span class="cc-muted" v-tooltip.left="'CPU-side draw() submission — GPU still runs after we return'">Draw p50/p95</span>
-            <span>
-              <template v-if="benchLive.drawMedianMs !== null">
-                {{ benchLive.drawMedianMs.toFixed(2) }} / {{ benchLive.drawP95Ms!.toFixed(2) }} ms
-              </template>
-              <template v-else>—</template>
-            </span>
-            <template v-if="bricksEnabled">
-              <span class="cc-muted" v-tooltip.left="'GPU render pass p50/p95 (raycast + overlays)'">GPU p50/p95</span>
-              <span :class="benchLive.gpuSummary?.gpuFrameMs95 != null
-                  ? (benchLive.gpuSummary.gpuFrameMs95 > 33 ? 'vw-gpu-fail'
-                    : benchLive.gpuSummary.gpuFrameMs95 > 16 ? 'vw-gpu-warn' : '')
-                  : ''">{{ benchLive.gpuSummary?.gpuFrameMs50 != null ? benchLive.gpuSummary.gpuFrameMs50.toFixed(2) + ' / ' + benchLive.gpuSummary.gpuFrameMs95!.toFixed(2) + ' ms' : (benchLive.gpuSummary ? 'n/a' : '—') }}</span>
-              <span class="cc-muted" v-tooltip.left="'CPU split p50·p95: scheduler tick / page-table upload / encoder+submit'">CPU tick/pt/es</span>
-              <span>
-                <template v-if="benchLive.gpuSummary">
-                  {{ benchLive.gpuSummary.tickSchedulerCpuMs50.toFixed(2) }}·{{ benchLive.gpuSummary.tickSchedulerCpuMs95.toFixed(2) }}
-                  / {{ benchLive.gpuSummary.writePageTableCpuMs50.toFixed(2) }}·{{ benchLive.gpuSummary.writePageTableCpuMs95.toFixed(2) }}
-                  / {{ benchLive.gpuSummary.encoderSubmitCpuMs50.toFixed(2) }}·{{ benchLive.gpuSummary.encoderSubmitCpuMs95.toFixed(2) }} ms
-                </template>
-                <template v-else>—</template>
-              </span>
-            </template>
-            <span class="cc-muted">Bytes</span>
-            <span>{{ (benchBytes / 1e6).toFixed(1) }} MB</span>
-          </div>
-
-          <!-- ── GPU — what the viewer classified this adapter as, and the raw readout behind it. -->
-          <div class="cc-eyebrow cc-fs-2xs vw-debug-head">GPU</div>
-          <div class="vw-bench-grid cc-fs-3xs">
-            <template v-if="stableAdapterReport">
-              <span class="cc-muted" v-tooltip.left="'Name first; subgroup size, then the 3D texture limit, when the name is blank'">Classified</span>
-              <span>{{ stableAdapterReport.looksDiscrete ? 'discrete' : 'integrated' }} ({{ classifiedByLabel }})</span>
-            </template>
-            <template v-for="row in adapterRows" :key="row.prefs.join()">
-              <span class="cc-muted" v-tooltip.left="row.prefs.join(' · ')">{{ adapterRows.length === 1 ? 'Adapter' : row.prefs.join(' · ') }}</span>
-              <span>{{ row.text }}</span>
-            </template>
-            <template v-if="gpuDiag">
-              <span class="cc-muted">Page</span>
-              <span>{{ gpuDiag.page.origin }} · {{ gpuDiag.page.isSecureContext ? 'secure' : 'insecure' }}{{ gpuDiag.page.hasOpener ? ' · popup' : '' }}</span>
-            </template>
-          </div>
-
-          <!-- ── Play health — shown when the rolling window has samples, whether or not playback
-               is still running. Left visible after stop so the numbers can be read before Save;
-               a fresh play START clears the samples (watch on `playing`). See `utils/playHealth.ts`. -->
-          <template v-if="bricksEnabled && playHealth.count > 0">
-            <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Play{{ playing ? '' : ' (last)' }}</div>
-            <div class="vw-bench-grid cc-fs-3xs">
-              <span class="cc-muted" v-tooltip.left="'missing bricks at displayT — avg · p95 over the 2 s window'">Hole-fill</span>
-              <span>{{ playHealth.avgMissingAtDisplay.toFixed(1) }} avg · {{ playHealth.p95MissingAtDisplay }} p95</span>
-              <span class="cc-muted" v-tooltip.left="'boundT − displayT p95 — frames the scheduler is chasing that the shader has not drawn'">Lag p95</span>
-              <span>{{ playHealth.p95BoundTLag }} frames</span>
-              <span class="cc-muted" v-tooltip.left="'displayT advances per second vs the requested fps'">Fps</span>
-              <span>{{ Number.isFinite(playHealth.achievedFps) ? playHealth.achievedFps.toFixed(1) : '—' }} / {{ settings.viewerFps }}</span>
-              <span class="cc-muted" v-tooltip.left="'effective LOD bias applied by the scheduler for this session'">Knobs</span>
-              <span>bias {{ effectiveSchedulerBias }}</span>
-            </div>
-          </template>
-
-          <!-- ── Cache / bricks — mode-conditional state. -->
-          <template v-if="bricksEnabled">
-            <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Bricks</div>
-            <div class="vw-bench-grid cc-fs-3xs">
-              <span class="cc-muted">Level</span>
-              <span>{{ brickCurrentLevel !== undefined ? 'L' + brickCurrentLevel : '—' }}</span>
-              <span class="cc-muted">Cam</span>
-              <span>d {{ cam.dist.toFixed(0) }} / p {{ cam.panX.toFixed(0) }},{{ cam.panY.toFixed(0) }}</span>
-              <span class="cc-muted" v-tooltip.left="'missing@dis: bricks the shader wants at displayT · missing@bnd: bricks needed at boundT'">Bricks</span>
-              <span>{{ brickResidentsAtLevel }} res / {{ brickInflightAtLevel }} inflight / {{ brickMissing }}@dis / {{ brickMissingAtBoundT }}@bnd</span>
-              <span class="cc-muted" v-tooltip.left="'displayT (drawn) → boundT (scheduler target); divergence = hold-on-cold'">t</span>
-              <span>{{ brickDisplayT }} → {{ brickBoundT }}</span>
-              <span class="cc-muted" v-tooltip.left="'?brickThr=N · ?brickBias=N · ?brickHold=0|1'">Knobs</span>
-              <span>thr {{ effectiveMaxIntersect }}{{ brickKnobThrFromUrl ? '' : ` (${settings.viewerBrickTier})` }} · bias {{ brickKnobBias }} · hold {{ brickKnobHold ? 'on' : 'off' }}</span>
-              <span class="cc-muted"
-                    v-tooltip.left="'N × slots per atlas · VRAM allocated · ?maxAtlases=N pins the picker'">Atlas</span>
-              <span>{{ brickAtlasSummary }}</span>
-            </div>
-          </template>
-          <template v-else>
-            <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Cache</div>
-            <div class="vw-bench-grid cc-fs-3xs">
-              <span class="cc-muted">Timepoints</span>
-              <span>{{ resident.length }} / {{ gpu.capacity }}{{ gpu.capped ? ' (GPU limit)' : '' }}</span>
-              <span class="cc-muted">Per-t</span>
-              <span>{{ (gpu.bytesPerTimepoint / 1e6).toFixed(1) }} MB</span>
-              <span class="cc-muted" v-tooltip.left="'Cache hits / misses / last miss cost'">Hits</span>
-              <span>{{ hits }} / {{ misses }}<template v-if="lastMissMs"> · miss {{ lastMissMs }} ms</template></span>
-              <template v-if="timing">
-                <span class="cc-muted">Last fetch</span>
-                <span>{{ timing.fetchMs }} ms (server {{ timing.serverMs }}) · upload {{ timing.uploadMs }} ms</span>
-              </template>
-            </div>
-          </template>
-
-          <!-- ── Image — dims, level, MB/channel, contrast. -->
-          <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Image</div>
-          <div class="vw-bench-grid cc-fs-3xs">
-            <span class="cc-muted">Dims</span>
-            <span>{{ meta!.nX }} × {{ meta!.nY }} × {{ meta!.nZ }} · {{ meta!.nT }} t · {{ meta!.nC }} ch</span>
-            <span class="cc-muted">Level</span>
-            <span>
-              <template v-if="slabLevel > 0">L{{ slabLevel }} @ {{ renderNX }}×{{ renderNY }}</template>
-              <template v-else>L0</template>
-              · {{ (renderNX * renderNY * gpu.zDepth * meta!.bytesPerVoxel / 1e6).toFixed(1) }} MB/ch
-            </span>
-            <span class="cc-muted">Contrast</span>
-            <span>{{ meta!.contrastSource }}</span>
-          </div>
-
-          <!-- ── Shader — what the WGSL saw on the last frame. -->
-          <div v-if="shader" class="cc-eyebrow cc-fs-2xs vw-debug-head">Shader</div>
-          <div v-if="shader" class="vw-bench-grid cc-fs-3xs">
-            <span class="cc-muted">Box</span>
-            <span>{{ shader.ext[0].toFixed(0) }} × {{ shader.ext[1].toFixed(0) }} × {{ shader.ext[2].toFixed(1) }} µm · {{ shader.nch }} ch</span>
-            <span class="cc-muted">Camera</span>
-            <span>{{ shader.dist.toFixed(0) }} µm · pan {{ shader.pan[0].toFixed(0) }},{{ shader.pan[1].toFixed(0) }} · {{ shader.steps }} step{{ shader.steps === 1 ? '' : 's' }} · {{ shader.ortho ? 'ortho' : 'perspective' }}</span>
-            <span class="cc-muted">Canvas</span>
-            <span>{{ shader.canvas[0] }} × {{ shader.canvas[1] }}</span>
-            <template v-if="probe">
-              <span class="cc-muted">Shader probe</span>
-              <span>{{ (probe.lit * 100).toFixed(1) }}% lit · {{ (probe.max * 100).toFixed(1) }}% max</span>
-            </template>
-            <template v-if="canvasProbe">
-              <span class="cc-muted">Canvas probe</span>
-              <span>{{ (canvasProbe.lit * 100).toFixed(1) }}% lit · {{ (canvasProbe.max * 100).toFixed(1) }}% max</span>
-            </template>
-          </div>
-
-          <!-- ── Cache maps: which tiles / bricks the renderer holds (blue) or is fetching (amber). A
-               renderer diagnostic, so it lives here, off by default, not on the image. -->
-          <template v-if="tileMapGrid || brickMapGrid">
-            <div class="cc-eyebrow cc-fs-2xs vw-debug-head">Cache map</div>
-            <div v-if="tileMapGrid || brickMapGrid" class="cc-row cc-row-tight">
-              <span class="cc-muted cc-fs-2xs cc-lbl-col">Show</span>
-              <button v-if="tileMapGrid" :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': tilesMapShown }]"
-                      @click="tilesMapShown = !tilesMapShown" :aria-pressed="tilesMapShown"
-                      v-tooltip.top="'Tile cache map — blue is loaded, amber is fetching'" aria-label="Show the tile cache map">
-                <i class="pi pi-tiles" />
-              </button>
-              <button v-if="brickMapGrid" :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': bricksMapShown }]"
-                      @click="bricksMapShown = !bricksMapShown" :aria-pressed="bricksMapShown"
-                      v-tooltip.top="'Brick cache map — blue is loaded, amber is fetching'" aria-label="Show the brick cache map">
-                <i class="pi pi-bricks" />
-              </button>
-            </div>
-            <div v-if="tileMapGrid && tilesMapShown" class="vw-tilemap vw-cachemap"
-             
-                 :style="{ gridTemplateColumns: `repeat(${tileMapGrid.nTx}, 1fr)`,
-                           gridTemplateRows: `repeat(${tileMapGrid.nTy}, 1fr)`,
-                           width: overviewSize.w + 'px', height: overviewSize.h + 'px' }">
-              <span v-for="c in tileMapCellsView" :key="c.key"
-                    class="vw-tilemap-cell" :class="'is-' + c.state" />
-            </div>
-            <div v-if="brickMapGrid && bricksMapShown" class="vw-brickmapgrid vw-cachemap"
-             
-                 :style="{ gridTemplateColumns: `repeat(${brickMapSlices.gridCols}, 1fr)`,
-                           width: Math.min(overviewSize.w, overviewSize.h * brickMapSlices.gridCols * brickMapSlices.displayNBx
-                             / (Math.ceil(brickMapSlices.slices.length / brickMapSlices.gridCols) * brickMapSlices.displayNBy)) + 'px' }">
-              <div v-for="s in brickMapSlices.slices" :key="s.z" class="vw-brickmap-col">
-                <div class="vw-tilemap vw-brickmap-slice"
-                     :style="{ gridTemplateColumns: `repeat(${brickMapSlices.displayNBx}, 1fr)`,
-                               gridTemplateRows: `repeat(${brickMapSlices.displayNBy}, 1fr)`,
-                               aspectRatio: `${brickMapSlices.displayNBx} / ${brickMapSlices.displayNBy}` }">
-                  <span v-for="c in s.cells" :key="c.key"
-                        class="vw-tilemap-cell" :class="'is-' + c.state" />
-                </div>
-                <!-- Only meaningful when there are MULTIPLE Z slices to disambiguate — in 2D
-                     plane mode `nBz === 1` so a single "z0" label just added a row of vertical
-                     space under the grid with nothing to compare it against. -->
-                <span v-if="brickMapSlices.slices.length > 1"
-                      class="cc-muted cc-fs-3xs vw-brickmap-zlabel">z{{ s.z }}</span>
-              </div>
-            </div>
-          </template>
-
-          <!-- ── Save / Reset — always visible. Save downloads the current perf arrays plus the
-               shader/bricks/image/knobs snapshot; when Bench is off that's the 200-frame rolling
-               window, when Bench is on it's the full session. Reset clears the arrays either way. -->
-          <div class="cc-row cc-row-tight vw-bench-btns">
-            <button class="cc-btn cc-btn-bare cc-btn-micro" @click="benchReset"
-                    v-tooltip.top="benchEnabled ? 'Restart the session capture' : 'Clear the rolling window'">Reset</button>
-            <button class="cc-btn cc-btn-primary cc-btn-micro" @click="benchSave"
-                    v-tooltip.top="benchEnabled ? 'Download the full session as JSON' : 'Download the rolling snapshot as JSON'">Save</button>
-          </div>
+          <VwDebugSection
+            v-model:bench-enabled="benchEnabled" v-model:tiles-map-shown="tilesMapShown" v-model:bricks-map-shown="bricksMapShown"
+            :mode="mode" :n-t="nT" :bricks-enabled="bricksEnabled" :opaque-canvas="opaqueCanvas" :test-pattern="testPattern"
+            :bench-live="benchLive" :perf-ring="PERF_RING" :bench-first-frame-ms="benchFirstFrameMs" :bench-bytes="benchBytes"
+            :stable-adapter-report="stableAdapterReport" :classified-by-label="classifiedByLabel" :adapter-rows="adapterRows" :gpu-diag="gpuDiag"
+            :play-health="playHealth" :playing="playing" :effective-scheduler-bias="effectiveSchedulerBias"
+            :brick-current-level="brickCurrentLevel" :cam="cam" :brick-residents-at-level="brickResidentsAtLevel"
+            :brick-inflight-at-level="brickInflightAtLevel" :brick-missing="brickMissing" :brick-missing-at-bound-t="brickMissingAtBoundT"
+            :brick-display-t="brickDisplayT" :brick-bound-t="brickBoundT" :effective-max-intersect="effectiveMaxIntersect"
+            :brick-knob-thr-from-url="brickKnobThrFromUrl" :brick-knob-bias="brickKnobBias" :brick-knob-hold="brickKnobHold"
+            :brick-atlas-summary="brickAtlasSummary" :resident="resident" :gpu="gpu" :hits="hits" :misses="misses"
+            :last-miss-ms="lastMissMs" :timing="timing" :meta="meta" :slab-level="slabLevel" :render-n-x="renderNX" :render-n-y="renderNY"
+            :shader="shader" :probe="probe" :canvas-probe="canvasProbe" :tile-map-grid="tileMapGrid" :tile-map-cells-view="tileMapCellsView"
+            :brick-map-grid="brickMapGrid" :brick-map-slices="brickMapSlices" :overview-size="overviewSize"
+            @redraw="frame.redraw()" @reallocate="reallocate()"
+            @opaque="v => { opaqueCanvas = v; frame.redraw(); void checkFill() }"
+            @test-fill="v => { testPattern = v; frame.redraw(); void checkFill() }"
+            @bench-reset="benchReset" @bench-save="benchSave" />
         </CollapsibleSection>
         </template>
       <!-- the panel's foot: the shortcuts reference (also in Help ▾ in the header) -->
@@ -7532,106 +5267,14 @@ onUnmounted(() => {
           </tbody>
         </table>
       </TeleportPopover>
-      <!-- Advanced viewer popover — Renderer + brick Quality tier. Trigger is the sidebar's
-           gear (`advancedTrigger` above). Renderer flip persists in `settings.viewerBricksMode`
-           and forces a full reallocate via the existing watcher (short canvas flash). Quality
-           tier writes `settings.viewerBrickTier` and rides through `effectiveMaxIntersect` +
-           watcher — no reallocate, applies within a few scheduler ticks. Tier hidden when the
-           effective renderer is Flat (`?brickThr=` overriding is still visible in the label).
-           URL `?bricks=` / `?brickThr=` win over both controls; the tier chip shows disabled
-           with the URL value in its tooltip in that case, so the user isn't quietly ignored. -->
-      <TeleportPopover v-model="advancedOpen" :anchor="advancedTrigger" placement="bottom-end">
-        <div class="cc-eyebrow cc-fs-2xs">Advanced viewer</div>
-        <div class="vw-adv-body">
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col" v-tooltip.right="'Save contrast, colours, T and Z as you change them'">Remember</span>
-            <CcToggle v-model="settings.viewerAutoSaveLayerProps" aria-label="Save contrast, colours, T and Z as you change them" />
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Pixels</span>
-            <button class="cc-btn cc-btn-ghost cc-btn-dense cc-fs-2xs" :disabled="!imageUid"
-                    v-tooltip.right="'Use if the image looks stale after a task re-ran'"
-                    @click="imageUid && publishViewerCacheClear({ imageUid, force: true })">
-              <i class="pi pi-sync" /> Re-read from disk
-            </button>
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Auto picks based on image size vs cache'">Renderer</span>
-            <ChipSelect
-              :options="BRICKS_MODES" :model-value="settings.viewerBricksMode"
-              variant="segmented" aria-label="Renderer"
-              @update:model-value="v => (settings.viewerBricksMode = v as 'auto' | 'brick' | 'flat')"
-            />
-          </div>
-          <div class="cc-fs-3xs vw-adv-using cc-sev-ok">{{ effectiveRendererLabel }}</div>
-          <!-- Cache size — one budget for both renderers. Flat uses it as its timepoint-cache
-               ceiling; brick uses it as its atlas ceiling. Auto = 1500 MB, the pre-setting default.
-               `?cacheMB=N` in the URL disables the chip and shows the override in its tooltip.
-               Placed BEFORE Quality so the popover height doesn't reflow when Flat hides Quality. -->
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="cacheMBFromUrl
-                    ? `?cacheMB=${cacheMBUrl} overrides the setting`
-                    : 'VRAM the viewer may hold — bigger = smoother scrub'">Cache</span>
-            <!-- S4: 8 cache chips (Auto + 7 sizes) wrap into a 3-cell grid so the popover
-                 stays narrow — 3 rows × 3 columns (last row has 2). Same segmented visual. -->
-            <ChipSelect
-              :options="CACHE_MB_OPTIONS" :model-value="cacheMBAsString"
-              variant="grid" :columns="3" aria-label="Viewer cache size"
-              :disabled="cacheMBFromUrl"
-              @update:model-value="v => (settings.viewerCacheMB = v === 'auto' ? -1 : Number(v))"
-            />
-          </div>
-          <div class="cc-fs-3xs vw-adv-using" :class="`cc-sev-${cacheSeverity}`">{{ effectiveCacheMBLabel }}</div>
-          <div class="cc-row cc-row-tight" v-if="bricksEnabled">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="brickKnobThrFromUrl
-                    ? `?brickThr=${brickKnobThr} overrides the tier`
-                    : 'Caps bricks per view — limits detail at wide zoom'">Quality</span>
-            <ChipSelect
-              :options="BRICK_TIERS" :model-value="settings.viewerBrickTier"
-              variant="segmented" aria-label="Brick quality tier"
-              :disabled="brickKnobThrFromUrl"
-              @update:model-value="v => (settings.viewerBrickTier = v as 'quick' | 'balanced' | 'detailed')"
-            />
-          </div>
-          <div v-if="bricksEnabled && tierHasNoEffect" class="cc-muted-warn cc-fs-2xs vw-adv-note">
-            No effect on this image
-          </div>
-          <!-- 3D projection: Ortho (default) matches the offline movie renderer's parallel-ray MIP
-               and reads head-on; Persp adds foreshortening. Hidden in 2D because the plane view is
-               always orthographic (perspective would foreshorten a flat plane). Imaris analogue. -->
-          <div v-if="mode === 'volume'" class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Projection</span>
-            <ChipSelect
-              :options="PROJECTIONS" :model-value="settings.viewerVolumeProjection"
-              variant="segmented" aria-label="3D projection"
-              @update:model-value="v => (settings.viewerVolumeProjection = v as 'ortho' | 'persp')"
-            />
-          </div>
-          <!-- The corner overlay (overview in 2D, XYZ axes in 3D) and the Debug section are set-once
-               switches, so they live here and the panel's top row stays one line (GUI_LAYOUT_PLAN V3). -->
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col">Corner</span>
-            <button v-if="mode === 'plane'" :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': overviewShown }]"
-                    @click="overviewShown = !overviewShown" :aria-pressed="overviewShown"
-                    v-tooltip.top="'Overview in the corner — click it to jump'" aria-label="Show the overview minimap">
-              <i class="pi pi-overview" />
-            </button>
-            <button v-if="mode === 'volume'" :class="['cc-btn cc-btn-ghost cc-btn-icon', { 'cc-btn-on cc-btn-on-tint': gizmoShown }]"
-                    @click="gizmoShown = !gizmoShown" :aria-pressed="gizmoShown"
-                    v-tooltip.top="'XYZ axes in the corner'" aria-label="Show the orientation gizmo">
-              <i class="pi pi-axes" />
-            </button>
-          </div>
-          <div class="cc-row cc-row-tight">
-            <span class="cc-muted cc-fs-2xs cc-lbl-col"
-                  v-tooltip.right="'Render knobs, live perf and diagnostics, as a section in the panel'">Debug</span>
-            <CcToggle v-model="debugShown" aria-label="Show the Debug section" />
-          </div>
-        </div>
-      </TeleportPopover>
+      <VwAdvanced
+        v-model:open="advancedOpen" v-model:overview-shown="overviewShown" v-model:gizmo-shown="gizmoShown"
+        v-model:debug-shown="debugShown" :anchor="advancedTrigger" :image-uid="imageUid" :mode="mode"
+        :bricks-enabled="bricksEnabled" :tier-has-no-effect="tierHasNoEffect"
+        :effective-renderer-label="effectiveRendererLabel" :effective-cache-m-b-label="effectiveCacheMBLabel"
+        :cache-severity="cacheSeverity" :cache-m-b-from-url="cacheMBFromUrl" :cache-m-b-url="cacheMBUrl"
+        :cache-m-b-as-string="cacheMBAsString" :cache-mb-options="CACHE_MB_OPTIONS"
+        :brick-knob-thr-from-url="brickKnobThrFromUrl" :brick-knob-thr="brickKnobThr" />
   </div>
   <!-- The console row (GUI_LAYOUT_PLAN V2): what the viewer is doing — loading, level, renderer, GPU —
        off the image. Errors that break the view stay on the image. -->
@@ -7663,11 +5306,6 @@ onUnmounted(() => {
    reads as a slider title, not another row of controls. */
 /* Resolved-value caption under a control in the Advanced popover: sits just under the chip, one
    line, "Using: X" — : an Auto option must show what was picked. */
-.vw-adv-using { margin: -0.15rem 0 0.15rem calc(var(--cc-lbl-col) + 0.4rem); }
-.vw-adv-using.cc-sev-ok { color: var(--cc-sev-ok); }
-.vw-adv-using.cc-sev-warn { color: var(--cc-sev-warn); }
-.vw-adv-body { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 4px; min-width: 16rem; }
-.vw-adv-note { padding: 0.2rem 0 0.1rem; margin-left: calc(var(--cc-lbl-col) + 0.4rem); }
 .vw-keys { border-collapse: collapse; margin-top: 4px; }
 .vw-keys th, .vw-keys td { padding: 3px 8px 3px 0; text-align: left; vertical-align: middle; white-space: nowrap; }
 .vw-keys th { font-weight: normal; }
@@ -7824,6 +5462,8 @@ onUnmounted(() => {
 .vw-bar-level { width: 5.4rem; }
 .vw-top { display: flex; flex-direction: column; gap: 0.35rem; }
 .vw-top-end { margin-left: auto; }
+/* The turn's angle, in an icon button's square so the top row does not wrap (degrees in the tooltip). */
+.vw-turn-deg { font-size: var(--cc-fs-2xs); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .vw-edit-banner {
   flex-shrink: 0; gap: 0.5rem; padding: 0.35rem 0.75rem;
   background: var(--cc-tint-amber); border-bottom: 1px solid var(--cc-border);
@@ -7889,62 +5529,5 @@ onUnmounted(() => {
 /* The numbers beside a slider change width as they count up (9 → 10 → 100), and the slider is `flex: 1`
    next to them — so without a fixed box the track resized on every frame of playback. That is the other
    half of what read as the panel jiggling. */
-.vw-num { flex: none; min-width: 4.5rem; text-align: right; }
-/* Tile residency mini map — spatial analog of the timecourse strip. Same visual language: cells on
-   `--cc-surface-2`, filled `--cc-accent` when resident. Loading is amber (`--cc-sev-warn`) rather
-   than the strip's `--cc-accent-tint`, per "just blue dots and amber for loading"
-   (2026-08-26) — a loading tile in flight has a different meaning from a queued next timepoint. */
-.vw-tilemaprow { display: flex; align-items: flex-start; gap: 0.3rem; }
-.vw-tilemap {
-  display: grid; gap: 1px; flex: 1; min-width: 0;
-  background: var(--cc-surface-2);
-  padding: 1px; border-radius: var(--cc-radius-xs);
-}
-.vw-tilemap-cell { background: var(--cc-surface-2); border-radius: var(--cc-radius-xs); }
-.vw-tilemap-cell.is-resident { background: var(--cc-accent); }
-.vw-tilemap-cell.is-loading { background: var(--cc-sev-warn); }
-/* Bench-chip GPU-cost budget hints — color only, no font-size change (the chip uses `cc-fs-3xs`,
-   and `cc-muted-warn`/`cc-muted-error` also bump size). Thresholds: p95 > 16 ms = 60 Hz budget
-   slipped; p95 > 33 ms = 30 Hz too. Standard fps split. */
-.vw-gpu-warn { color: var(--cc-sev-warn); }
-.vw-gpu-fail { color: var(--cc-sev-fail); }
-/* Brick residency map: `gridCols` per row so multi-Z stacks look square-ish rather than a long
-   horizontal strip. Each cell wraps one Z slice with a small z label below. Same cell language as
-   the tile map (blue = resident, amber = fetching). */
-.vw-brickmapgrid { display: grid; gap: 0.25rem; }
-.vw-brickmap-col { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
-.vw-brickmap-slice { min-width: 0; width: 100%; }
-.vw-brickmap-zlabel { line-height: 1; }
-/* Cache map in the Debug section: the tile map takes the overview's size (same image extent); the
-   brick grid fits that box by its own aspect. `flex: none` so `.vw-tilemap`'s `flex: 1` cannot stretch it. */
-.vw-cachemap {
-  flex: none;
-  background: var(--cc-hud-bg); border: 1px solid var(--cc-border);
-  border-radius: var(--cc-radius-xs); padding: 2px;
-}
 .vw-icon-spacer { display: inline-block; flex: none; }
-/* Debug panel readout — two-column grid so labels and values line up without a table. Flush
-   with the controls above (no horizontal inset), consistent vertical rhythm. `align-items:
-   center` keeps the value baselines centered against the taller label text — grid's default
-   `start` alignment left values crowded to the top of each row. */
-.vw-bench-grid {
-  display: grid; grid-template-columns: auto 1fr;
-  align-items: center;
-  column-gap: 0.5rem; row-gap: 0.15rem;
-  padding: 0.1rem 0 0.2rem;
-}
-/* Every eyebrow inside the Debug section gets the same top rhythm. Scoped via `.vw-debug-head`
-   so it doesn't reach the other sidebar sections. The first eyebrow inside CollapsibleSection
-   drops its top gap so the section header isn't followed by dead space. */
-.vw-debug-head { margin-top: 0.55rem; }
-.vw-debug-head:first-child { margin-top: 0.2rem; }
-.vw-bench-btns { justify-content: flex-end; gap: 0.3rem; margin-top: 0.55rem; }
-/* Bench-recording state visibility. `.vw-rec-pill` sits inline in the Perf eyebrow — a small
-   amber dot + "REC" that's hard to miss without stealing space. `.vw-rec` tints the "(session)"
-   suffix on the Frames row so the mode is legible from the number itself. */
-.vw-rec-pill {
-  color: var(--cc-sev-warn); font-weight: 700; letter-spacing: 0.04em;
-  margin-left: 0.4rem;
-}
-.vw-rec { color: var(--cc-sev-warn); }
 </style>

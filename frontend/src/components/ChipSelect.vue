@@ -26,6 +26,7 @@
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useSettingsStore } from '../stores/settings'
 import { toggleValue, toggleInPlace, inPlaceOrder, moveItem, selectAllState, chipTree,
          visibleChips, CHIP_COLLAPSE_ABOVE } from '../utils/chipSelect'
 
@@ -76,10 +77,11 @@ const fullOrder = computed(() => inPlaceOrder(props.options.map(o => o.value), r
 const selected = computed<string[]>(() =>
   props.multiple ? ((props.modelValue as string[]) ?? []) : [])
 
-// `selectAll` — one chip that fills the selection, or empties a full one. Opt-in, and multiple-only:
+// `selectAll` — one chip that fills or empties the selection (direction: `bulkTurnsOn`). Opt-in, and multiple-only:
 // a two-option list does not need it, and on a single-select "all" is meaningless. Logic is in
 // utils/chipSelect (unit-tested) so the partial-selection rule can't drift.
-const allToggle = computed(() => selectAllState(props.options, selected.value))
+const settings = useSettingsStore()
+const allToggle = computed(() => selectAllState(props.options, selected.value, settings.bulkToggleClearsFirst))
 const showSelectAll = computed(() => props.selectAll && props.multiple && allToggle.value.enabled)
 function toggleAll() {
   if (props.disabled) return
@@ -197,7 +199,7 @@ function activeStyle(o: ChipOption, on: boolean): Record<string, string> | undef
       v-if="showSelectAll" type="button"
       class="chip chip-all" :class="{ on: allToggle.state === 'all', part: allToggle.state === 'some' }"
       :disabled="disabled"
-      v-tooltip.bottom="allToggle.state === 'all' ? 'Clear the selection' : 'Select every option'"
+      v-tooltip.bottom="allToggle.fills ? 'Select every option' : 'Clear the selection'"
       @click="toggleAll"
     >
       <span class="chip-lbl">All</span>

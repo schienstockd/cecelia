@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  handCheckRuns,
   runStatus, lastRun, lastSuccessfulRun, funsRun, funsRunAcross, wasProcessedWith,
   funCategory, funModuleLabel, type RunLogEntry,
 } from './runLog'
@@ -129,5 +130,27 @@ describe('funCategory / funModuleLabel', () => {
     expect(funModuleLabel('myLabTools.thing')).toBe('My Lab Tools')
     expect(funModuleLabel('myImages.thing')).toBe('My Images')
     expect(funModuleLabel('')).toBe('')
+  })
+})
+
+describe('handCheckRuns', () => {
+  const log: RunLogEntry[] = [
+    { fun: 'tracking.bayesian_tracking', at: '1', status: 'done', taskId: 'a', valueName: 'A' },
+    { fun: 'tracking.bayesian_tracking', at: '2', taskId: 'b', valueName: 'B' },           // legacy: no status = done
+    { fun: 'tracking.bayesian_tracking', at: '3', status: 'done', taskId: 'c', valueName: 'A' },
+    { fun: 'tracking.bayesian_tracking', at: '4', status: 'failed', taskId: 'd', valueName: 'B' },
+    { fun: 'segment.cellpose', at: '5', status: 'done', taskId: 'e', valueName: 'A' },
+  ]
+  it('offers the newest done run of each output, newest first', () => {
+    expect(handCheckRuns(log, 'tracking.bayesian_tracking').map(e => e.taskId)).toEqual(['c', 'b'])
+  })
+  it('keys an output by outputValueName when the run wrote a new one', () => {
+    const l: RunLogEntry[] = [{ fun: 'f', at: '1', valueName: 'A', outputValueName: 'X' },
+                              { fun: 'f', at: '2', valueName: 'A', outputValueName: 'Y' }]
+    expect(handCheckRuns(l, 'f').map(e => e.at)).toEqual(['2', '1'])
+  })
+  it('has nothing to check without a done run', () => {
+    expect(handCheckRuns(log.slice(3, 4), 'tracking.bayesian_tracking')).toEqual([])
+    expect(handCheckRuns(undefined, 'segment.cellpose')).toEqual([])
   })
 })

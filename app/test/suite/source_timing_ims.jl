@@ -15,6 +15,7 @@ _ims(p['paused'], stamps=s([0, 30, 60, 600, 630]))
 _ims(p['faststart'], stamps=['2025-09-29 01:%02d:%02d' % divmod(t, 60)
                              for t in [0, 2, 5, 7] + [int(7 + 5.26 * k) for k in range(1, 31)]])
 _ims(p['nominal'], oir_step='12.5')
+_ims(p['lsm'], lsm_interval='20.0')
 _ims(p['none'])
 """
 
@@ -22,7 +23,7 @@ _ims(p['none'])
     dir = mktempdir()
     ims = (uniform = joinpath(dir, "uniform.ims"), paused = joinpath(dir, "paused.ims"),
            nominal = joinpath(dir, "nominal.ims"), none = joinpath(dir, "none.ims"),
-           faststart = joinpath(dir, "faststart.ims"))
+           faststart = joinpath(dir, "faststart.ims"), lsm = joinpath(dir, "lsm.ims"))
     script = joinpath(dir, "make_ims.py"); write(script, _IMS_FIXTURE_PY)
     log = String[]
     Cecelia.run_py(script, ims, joinpath(dir, "fixture_tasks"); on_log = l -> push!(log, l)) ||
@@ -61,12 +62,35 @@ _ims(p['none'])
     ok, m, lines, _ = fill(ims.paused; dt = Dict{String,Any}())
     @test !ok && !any(contains("Declared frame interval not applied"), lines)
 
-    # only the vendor's nominal step: used, and the log says it is nominal
-    ok, m, lines, _ = fill(ims.nominal)
-    @test ok && m["TimeIncrement"] == 12.5
+    # only the vendor's nominal step: it beats a declared FRAME RATE, and the log and ccid say it is nominal
+    rate(v) = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}(
+        "value" => v, "unit" => "second", "source" => "Immunemap acquisition 1 (frame rate)", "measured" => false))
+    ok, m, lines, _ = fill(ims.nominal; dt = rate(99.0))
+    @test ok && m["TimeIncrement"] == 12.5 && !haskey(m, "TimeIncrementDeclared")
+    @test m["TimeIncrementNominal"] == "Imaris source DataSetInfo/OIR Dataset Size"
     @test any(l -> contains(l, "recovered from the Imaris") && contains(l, ", nominal"), lines)
     ok, m, lines, _ = fill(ims.uniform)
-    @test !any(contains(", nominal"), lines)
+    @test !any(contains(", nominal"), lines) && !haskey(m, "TimeIncrementNominal")
+
+    # … but an interval MEASURED from timestamps (Immunemap) beats the requested step, Olympus or Zeiss
+    measured(v) = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}(
+        "value" => v, "unit" => "second", "source" => "Immunemap acquisition 1 (timestamps)", "measured" => true))
+    for src in (ims.nominal, ims.lsm)
+        ok, m, _, _ = fill(src; dt = measured(21.3))
+        @test ok && m["TimeIncrement"] == 21.3 && haskey(m, "TimeIncrementDeclared")
+        @test !haskey(m, "TimeIncrementNominal")
+    end
+    # a declaration registered before `measured` existed: its source names timestamps
+    ok, m, _, _ = fill(ims.lsm)                                   # "declared at registration": not measured
+    @test ok && m["TimeIncrement"] == 20.0 && haskey(m, "TimeIncrementNominal")
+    ok, m, _, _ = fill(ims.lsm; dt = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}(
+        "value" => 21.3, "unit" => "second", "source" => "Immunemap acquisition 1 (timestamps)")))
+    @test ok && m["TimeIncrement"] == 21.3
+    # resync (no declared tier): the nominal step, marked
+    m = Dict{String,Any}("SizeT" => 5)
+    @test Cecelia._fill_source_time_increment!(m, measured(21.3), ims.lsm, mkpath(joinpath(dir, "run", "resync"));
+                                               declared = false)
+    @test m["TimeIncrement"] == 20.0 && m["TimeIncrementNominal"] == "Imaris source DataSetInfo/LSM Dataset Size"
 
     # no timing in the file → the declared tier
     ok, m, _, _ = fill(ims.none)

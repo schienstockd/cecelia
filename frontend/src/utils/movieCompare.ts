@@ -82,6 +82,14 @@ function wrapShape(cells: number, layout: CompareLayout): { rows: number; cols: 
 export const isComparison = (shape: CompareShape): boolean => shape.cells > 1
 
 /**
+ * A single version's filename addition — its name, blank for `default` (the plain movie; see below).
+ * Also the plain recording's and the viewer's Save as figure default `name`.
+ */
+export function shownVersionSuffix(version: string | null | undefined): string {
+  return version && version !== 'default' ? version : ''
+}
+
+/**
  * Filename addition for a selection, or '' when there is nothing to disambiguate.
  *
  * A movie is named after the IMAGE, so recording two variants of one would otherwise write the same
@@ -94,8 +102,7 @@ export const isComparison = (shape: CompareShape): boolean => shape.cells > 1
  * a movie with its mask drawn on is not the plain movie.
  */
 export function compareSuffix(versions: string[], segmentations: string[]): string {
-  const vPart = versions.length > 1 ? versions.join('-vs-')
-              : (versions[0] && versions[0] !== 'default' ? versions[0] : '')
+  const vPart = versions.length > 1 ? versions.join('-vs-') : shownVersionSuffix(versions[0])
   const sPart = segmentations.length > 1 ? segmentations.join('-vs-') : (segmentations[0] ?? '')
   return [vPart, sPart].filter(Boolean).join('_')
 }

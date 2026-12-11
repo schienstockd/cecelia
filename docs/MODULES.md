@@ -142,12 +142,12 @@ plot — a `plotDefinitions/*.json` registry id (e.g. `segment.cellposeMeasure` 
 `segment.measureLabels` → `"segmentation_qc"`). The whiteboard Live view then auto-shows a QC
 thumbnail for that node (see `docs/SCHEDULER.md` → *Live QC row*); no other wiring needed.
 
-**`citations` (optional).** The published methods the task runs, as bare DOIs:
+**`citations` (required on every built-in task; `[]` when it runs no published method).** The published methods the task runs, as bare DOIs:
 `"citations": ["10.1038/s41592-020-01018-x"]`. A method only one setting runs takes a param-style
 condition: `{ "doi": "10.1038/s41598-019-41695-z", "showIf": { "clusterMethod": "leiden" } }`. A
 composite cites its steps' citations too. They fill the `cite` column of the Parameters CSV
 (`history_params_table`, read through `task_citations`, which drops anything that is not a bare DOI).
-Check every DOI against Crossref before adding it; a testset fails on a malformed one in a built-in spec.
+Check every DOI against Crossref before adding it; a testset fails on a malformed one in a built-in spec, and on a built-in spec with no `citations` key. A composite whose steps carry the citations says `[]`.
 
 **`purpose` / `useWhen` / `notWhen` (required on every visible task).** What the task is for, and
 when it is — and is not — the right step. `purpose` is one line; `useWhen` takes 1–3 lines and
@@ -708,7 +708,9 @@ task_applies*.
 
 Full reference (see CLAUDE.md for the concise table):
 
-**`int` / `float`** — slider widget when `min`+`max` are set:
+**`int` / `float`** — slider plus a number field when `min`+`max` are set. A typed value is clamped
+into `[min, max]` (the server's bound), so off-step values like 0.32 on a 0.05 step are reachable; a
+`unit` param is the exception (below):
 ```json
 { "key": "radius", "label": "Radius", "type": "int", "min": 0, "max": 40, "step": 1, "default": 10 }
 ```
@@ -777,7 +779,10 @@ that list is neither shown nor sent — the Task Runner drops it from the run's 
 not the form (until the picker is edited: a click commits what is on show)
 (`pruneChannelSelections` in `frontend/src/tasks/paramValues.ts`; `channelRoles` keys too). A picker
 whose every channel is missing is not sent empty — several tasks read `[]` as "all channels" — the
-Run button is refused with "<label>: none on these images" instead.
+Run button is refused with "<label>: none on these images" instead. A picker cut only in part still
+runs, but the Run panel shows a warn note ("Channels not on every image left out", each picker and its
+dropped names on hover — `trimmed` / `trimmedChannelsNote`): with mixed panels the shared list can be
+AF alone, and a run on it must not pass unnoticed.
 The submitted value is a list of channel **names**; the handler resolves them with
 `channel_indices(get(params, "channels", nothing), channel_names(img; value_name = value_name), …)`
 — 0-based, errors by name. Both helpers are mandatory (`app/CLAUDE.md` → *Channel names → indices*) and a
@@ -971,14 +976,15 @@ Track-grained pops (`track`/`trackclust`/`_tracked`) selected into a **cell** fu
 
 Current users: `behaviour.hmm_states` / `behaviour.hmm_transitions` / `behaviour.motif_discovery` (`:cell`) and `clustTracks.cluster` (`:track`) → `accepts:["track","trackclust"]`, read through `pop_df_multi` so a per-track gate or track cluster resolves beside the `_tracked` sets; `tracking.bayesian_tracking` → `accepts:["live"]` (across segmentations; each picked pop is tracked on its own under its flow pop's uid, so only flow gates — tracked pops would be nonsensical. The exception to *derive the segmentation from the pops*: it keeps its Segmentation dropdown because it writes into that segmentation and the track + measures composite shares it, and refuses a pop from another segmentation); `segment.branching` → `accepts:["live"]` (single mode; its resolver is wider, but the picker lists one map); all spatial-analysis functions + `clustPops.cluster` / `clustRegions.cluster` → `accepts:["live","clust","region","track","trackclust"]` (any population, resolved to cells via `pop_df_multi`). A built-in popSelection without `accepts` (or with `popScope`/`popType`) fails `task_spec_ratchets.jl`.
 
-**`labelPropsColsSelection`** — multi-select chip list of per-cell measure columns. Fetches `GET /api/gating/channels` for the segmentation of the **first selected population** (pops carry their value_name as a prefix; falls back to a sibling `valueName`, then the image's first segmentation). Renders **two groups** (matching the R UI): **Tracking** — obs columns starting with `live.` (`live.cell.speed`, `live.cell.hmm.state.*`, …); and **Object** — the var feature columns, with **intensity columns shown by channel name** (`mean_intensity_0` → `channelNames[0]`, `nuc_mean_intensity_0` → `nuc_<name>`, mirroring Julia `_channel_label`) plus shape columns. Structural columns (`label`, `track_id`, lineage, `pop`, `value_name`) are excluded. The stored value of an **intensity column is its channel name** (`CD4`, `nuc_CD4` — `channelColumnName`, `utils/channelNames.ts`), resolved to each image's own column by the task (`pooled_channel_columns`); every other column is stored as its column name. A selection saved as raw `mean_intensity_N` migrates to names when the form loads (`docs/todo/CHANNEL_NAMES_PLAN.md`). Optional `"trimPrefix"` collapses to one flat group filtered to that prefix with the label trimmed — e.g. the standalone transitions state picker offers only `live.cell.hmm.state.*` shown as their bare suffix. Used by `behaviour.hmm_states` (`modelMeasurements`) and `behaviour.hmm_transitions` (`hmmStates`):
+**`labelPropsColsSelection`** — multi-select chip list of per-cell measure columns. Fetches `GET /api/gating/channels` for the segmentation of the **first selected population** (pops carry their value_name as a prefix; falls back to a sibling `valueName`, then the image's first segmentation). Renders the `measureGroups` headings (Morphology, Channels, … *Behaviour*, *Contacts & distances* — see `allObs` below); the var feature columns are shown with **intensity columns shown by channel name** (`mean_intensity_0` → `channelNames[0]`, `nuc_mean_intensity_0` → `nuc_<name>`, mirroring Julia `_channel_label`) plus shape columns. Structural columns (`label`, `track_id`, lineage, `pop`, `value_name`) are excluded. The stored value of an **intensity column is its channel name** (`CD4`, `nuc_CD4` — `channelColumnName`, `utils/channelNames.ts`), resolved to each image's own column by the task (`pooled_channel_columns`); every other column is stored as its column name. A selection saved as raw `mean_intensity_N` migrates to names when the form loads (`docs/todo/CHANNEL_NAMES_PLAN.md`). Optional `"trimPrefix"` collapses to one flat group filtered to that prefix with the label trimmed — e.g. the standalone transitions state picker offers only `live.cell.hmm.state.*` shown as their bare suffix. Used by `behaviour.hmm_states` (`modelMeasurements`) and `behaviour.hmm_transitions` (`hmmStates`):
 ```json
 { "key": "modelMeasurements", "label": "Properties", "type": "labelPropsColsSelection", "multiple": true, "default": ["live.cell.speed", "live.cell.angle"] }
 ```
 
-**`allObs`** — on a `labelPropsColsSelection`, `"allObs": true` offers EVERY obs measure rather than only `live.*` — the spatial readouts
-(`flow.cell.contact#…`, `…contains_n#…`, `…min_distance#…`) land under *Other measures*. For a task
-that can rank or weight by any measure (`spatialAnalysis.roiDiscovery` → *Rank by*); a model-fitting
+**`allObs`** — on a `labelPropsColsSelection`, the default offers the behaviour obs (`live.*`) and the
+contacts & distances (`…contact#…`, `…min_distance#…`, tracked or not — `isDefaultObsMeasure`, chosen by
+measure kind, not the `live.`/`flow.` prefix); `"allObs": true` offers EVERY obs measure, clusters,
+regions and the rest too. For a task that can rank or weight by any measure (`spatialAnalysis.roiDiscovery` → *Rank by*); a model-fitting
 picker keeps the default, where an id-like obs column would be a feature nobody meant.
 
 **`motionDimsSelection`** — `auto | 2D | 3D` selector for whether track/behaviour measures are computed in-plane or in full 3D (used by `tracking.track_measures`). In `auto` it calls `GET /api/tracking/motion-dims` for the selected image + sibling `valueName` (server-side detector, cached by h5ad mtime) and shows the recommendation **+ a warning before Run** (e.g. "Auto → 2D — z is non-migratory jitter…"), with override to 2D/3D. Value sent: `"auto"`/`"2D"`/`"3D"`; the handler resolves `auto` via `detect_motion_dims`. See `docs/TRACKING.md` → *Motion dimensionality*.
@@ -1013,7 +1019,8 @@ param it is about. Keys are AND-ed; a list within one key is OR-ed:
 
 Two operator forms read the value rather than matching it: `{ "csvPath": { "notEndsWith": ".xml" } }`
 (also `endsWith`) for a path's extension, and `{ "correctChannels": { "minItems": 2 } }` for a
-multi-select holding at least n entries — add `"equals": v` to count only entries equal to v, of a
+multi-select holding at least n entries (`maxItems` for at most n: `{ "groupBy": { "maxItems": 0 } }`
+is "nothing selected") — add `"equals": v` to count only entries equal to v, of a
 list or of a map's values (AF correction's "different cell types" is
 `{ "channelRoles": { "minItems": 1, "equals": "competing" } }`: it only means something when
 something competes). An operator neither side implements satisfies nothing.
@@ -1218,8 +1225,8 @@ intravital 2P) — not bounds:
   span), or one the user picks in the *µm ×…* select by the Parameters heading (kept per project in
   `profileStorage`). SIM at 0.041 µm/px → ×0.1: `windowSize` 5–500 becomes 0.5–50 µm in 0.1 steps.
   The chain editor uses auto.
-- **Typed value** — the param gets a number field beside the slider; any non-negative value is kept,
-  the slider just sits at its end.
+- **Typed value** — the number field beside the slider keeps any non-negative value, past the span
+  too; the slider just sits at its end.
 - **Server** — `_validate_range` / `_clamp_to_range` (`tasks/task/validate.jl`) check only the sign:
   ≥ 0, or > 0 when the spec's floor is above 0. The frontend `clampToSpec` mirrors it.
 - **Default** — scaled with the slider (`scaledDefault` in umRange.ts; Julia twin `_scaled_default`,
@@ -1245,6 +1252,17 @@ intravital 2P) — not bounds:
   with these defaults at those images' factor (`scale_spec_defaults!`, um_scale.jl) and stamps
   `umScale` on each spec holding a `unit` param; the MCP `get_module_params` passes its images there
   and says per task (`umDefaults`) whether it shows scaled or per-µm reference defaults.
+- **History** — a run logs its params as resolved, so an omitted µm param is logged at its image's
+  scaled default. The Methods parameter table compares each image's run against the defaults at that
+  image's factor (`_history_param_defaults(fn; um_scale)`, chain/history_params.jl), so an untouched
+  value doesn't count as changed. *Chain from history* drops a µm value still at that default,
+  including a group entry's µm values when all of them are at its key's scaled start
+  (`_history_without_um_defaults`, chain/from_history.jl). The node then leaves them out, and the
+  server scales them per image again. An entry with any other µm value is kept whole, so a pass
+  never runs at two scales.
+  Known gap: a reordered group (`modelsOrder`) is logged renumbered, so the table compares an entry
+  with the defaults of its run position, not its stored key. A chain built from such a run keeps
+  those entries at the exemplar's scale.
 - **`hardMin` / `hardMax`** — limits the tool itself enforces at any scale (btrack: join distance
   ≥ 1 µm). The slider, the scaled default, `clampToSpec` and `_validate_range` all hold them.
 - **Not a `unit`: btrack's motion model** (`accuracy`, the three noise multipliers). `accuracy` is a
@@ -1437,7 +1455,9 @@ because one widget type can mean different things — see the version advisory b
 One entry point, `advise`, async. It started as two kinds — a pure `compute` and an async `load` —
 until both real advisors needed to fetch and `compute` had no user; a purely local advisory is just
 an `advise` that never awaits. `ParamRenderer` re-runs it on the value and on `reloadOn`, and
-sequences the results so a slider drag can't land an out-of-order answer.
+sequences the results so a slider drag can't land an out-of-order answer. `reloadOn` returns plain
+values (strings, numbers, a sibling's value): the watch compares them as one JSON key
+(`advisoryReloadKey`), so it re-runs when one changes, not on every unrelated param write.
 
 - **Keyed by param TYPE first, then param KEY.** Types are global (`motionDimsSelection` can only mean
   one thing); keys are per-task and repeat — the motion param's key is just `dims`. So register a
@@ -1582,7 +1602,7 @@ Files created by the final step are never deleted.
 A generic `CompositeTask` struct in `task.jl` handles execution:
 
 1. Looks up each step's task via `_task_from_fun_name`.
-2. Passes the full composite params dict to step 1.
+2. Passes the full composite params dict to step 1, plus `params["_compositeRunId"]` (`COMPOSITE_RUN_ID_KEY`) — one fresh id per image-scope composite run, the same for every step. A step that leaves state on disk for a later step of the same run stamps it with this id, and the later step refuses a missing or different one, so a run that aborted mid-way cannot hand its leftovers to a later run or to the step run on its own (the correction carry-over, `app/src/tasks/segment/carry_over_sidecars.jl`).
 3. After each step, injects `params["valueName"] = result["valueName"]` so the next step reads the previous step's output. Each step re-reads `ccid.json` from disk and finds the filepath registered by the previous step. The set-scope composite additionally threads `result["stateColumn"]` → `params["hmmStates"] = [stateColumn]`, so `behaviour.hmm` chains states → transitions on a single user-set `colName` without exposing the derived state column (see `hideInComposite` above).
 4. If any step returns `nothing` (failure), the composite aborts and returns `nothing` immediately — no cleanup is attempted.
 5. Progress from each step is scaled into a `1/N` slice of the total bar (step 1 → 0–50%, step 2 → 50–100% for a two-step composite).
@@ -1822,6 +1842,11 @@ working untouched; there is no migration.
   `segment.measureLabels` (its `outputValueName` picks the label set it re-measures, so the run log records
   the re-measure as a write INTO that set and its `replaces`); a composite inherits its first step's
   (`task_writes_into_key` folds the same way).
+  A task that rewrites the label set it reads IN PLACE, adding no columns and naming no output (a bare
+  `segment.correct`), declares `"rewritesInPlace": "<param key>"` instead — not `writesInto`: it banks
+  nothing by name and is never a maker; the run log records a `replaces` of that set, so a reader of its
+  pixels is reported stale (`task_rewrites_in_place_key`, `docs/SCHEDULER.md` → *What is stale
+  downstream*). Not folded through a composite.
   The track-set delete reads the rebuild's `dims` + `windowMinutes` from the run log's latest done
   measures run for the name — never from the by-name record, which dispatch writes whatever the
   outcome and which every params-era run also logged (one with no log entry means the log was lost) —

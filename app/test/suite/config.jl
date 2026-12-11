@@ -211,6 +211,12 @@ end
     @test Cecelia.bad_uid_in_json("""{"uid":"../x"}""") === nothing                             # key not asked for
     @test Cecelia.bad_uid_in_json("""{"uid":"../x"}"""; keys = ("projectUid", "uid")) == "../x"
     @test Cecelia.bad_uid_in_json(String(UInt8[0xff, 0xfe, 0x22])) === nothing                  # binary upload
+    # an escaped KEY is decoded by the handler's parse, so the scan must see through it too
+    @test Cecelia.bad_uid_in_json("""{"\\u0070rojectUid":"/some/dir"}""") == "/some/dir"
+    @test Cecelia.bad_uid_in_json("""{"a":[{"projec\\u0074Uid":"../x"}]}""") == "../x"           # any depth
+    @test Cecelia.bad_uid_in_json("""{"\\u0075id":"/abs"}"""; keys = ("projectUid", "uid")) == "/abs"
+    @test Cecelia.bad_uid_in_json("""{"\\u0075id":"/abs"}""") === nothing                       # key not asked for
+    @test Cecelia.bad_uid_in_json("""{"\\u0070rojectUid":"aB3","t":"\\u00e9"}""") === nothing  # escaped, valid
 end
 
 # Security audit F14/F15: containment is by a separator, not a bare prefix.

@@ -12,8 +12,8 @@ import type { ParamDef, ParamValues } from './types'
 import { useProjectStore, type CciaImage } from '../stores/project'
 import { SEVERITY } from '../lib/severity'
 import { paramAdvisor, type ParamAdvisor, type ParamAdvisory, type AdvisorContext,
-         type AdvisorParam } from './paramAdvisors'
-import { debouncedLatest } from '../utils/debouncedLatest'
+         type AdvisorParam, advisoryReloadKey } from './paramAdvisors'
+import { debouncedLatest, latestRun } from '../utils/debouncedLatest'
 import { requestEnvInstall, onSystemEnvsChanged } from '../utils/systemEnvs'
 import { useLogStore } from '../stores/log'
 import InlineNote from '../components/InlineNote.vue'
@@ -22,7 +22,7 @@ import { selectedOptionHelp, selectedOptionValue } from '../utils/optionHelp'
 import { spanAnchorRate, withDurationLabels } from '../utils/frameDuration'
 import { autoValueName, valueNameOptions, paramApplies,
          resolveParamTip,
-         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels, scaledParamDefault } from './paramValues'
+         scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, valueNameAutoPickSources, versionsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels, scaledParamDefault, clampToSpec } from './paramValues'
 import { useViewerStore } from '../stores/viewer'
 import { useSettingsStore } from '../stores/settings'
 import { openViewerWindow } from '../utils/viewerWindow'
@@ -31,7 +31,7 @@ import { profileStorage } from '../utils/profileStorage'
 import { groupPopulations, singlePopType, filterGroupRuns, type PopGroupDef, type RawGroup } from '../utils/popGroups'
 import { usePopRunFilter } from '../utils/popRuns'
 import { singlePopOptions, prospectivePopGroups, type ProspectivePop } from '../utils/chainProspective'
-import { measureGroups, isTrackPopType } from '../utils/measureGroups'
+import { measureGroups, isTrackPopType, isDefaultObsMeasure } from '../utils/measureGroups'
 import { cellMeasureLabel, rawNameTip } from '../utils/cellMeasureLabel'
 import { popFractionGroup } from '../utils/trackAxis'
 import { channelLabel, channelColumnName, migrateColumnSelection } from '../utils/channelNames'
@@ -142,8 +142,14 @@ const umParam = computed(() => isUmParam(props.param))
 const umScale = computed(() => props.context?.umScale ?? autoUmScale(finestPixelUm(props.context?.images)?.um))
 const sliderRange = computed(() => umSliderRange(props.param, umScale.value))
 // A µm value sitting at its scaled default says where it came from (the form fills it: `scaledDefault`)
-const umNumTip = computed(() => {
-  const d = props.param.default
+// Every int/float gets the box (a slider alone can't land on 0.32 with a 0.05 step). A plain number's
+// `min`/`max` ARE bounds (`_validate_range`), so a typed value is clamped into them and the tip says so.
+const numTip = computed(() => {
+  const p = props.param
+  if (!umParam.value) {
+    return p.min !== undefined && p.max !== undefined ? `Range ${p.min}–${p.max}` : 'Type a value'
+  }
+  const d = p.default
   if (umScale.value === 1 || typeof d !== 'number' || val.value !== scaledDefault(props.param, d, umScale.value)) {
     return 'Type a value outside the slider range'
   }
@@ -151,9 +157,14 @@ const umNumTip = computed(() => {
 })
 const numDraft = useFieldDraft(() => val.value as number | undefined)
 function commitNumber() {
-  const n = props.param.type === 'int' ? parseInt(numDraft.value) : parseFloat(numDraft.value)
-  if (Number.isFinite(n) && !badLength(props.param, n)) val.value = n
-  else numDraft.value = String(val.value ?? '')
+  // an int is rounded, not truncated: parseInt cut a typed `2.7` to 2
+  const f = parseFloat(numDraft.value)
+  const n = props.param.type === 'int' ? Math.round(f) : f
+  if (Number.isFinite(n) && !(umParam.value && badLength(props.param, n))) {
+    val.value = clampToSpec(props.param, n)
+  }
+  // resync: a clamp to the value already held, or a refused entry, does not move `val`
+  numDraft.value = String(val.value ?? '')
 }
 
 // valueNameSelection: intersection of available names across selected images.
@@ -198,7 +209,7 @@ const availableValueNames = computed(() => valueNameOptions(
 // image versions, the first option otherwise; a chosen name is kept while valid or while nothing is
 // offered). Keyed on the image uids and the option list, not the `images` array: the chain editor
 // rebuilds that array on every param write, so watching it by reference re-fired after each emit.
-watch(() => [(props.context?.images ?? []).map(i => i.uid).join(','), availableValueNames.value.join('\u0000')],
+watch(valueNameAutoPickSources(() => props.context, () => availableValueNames.value, () => props.modelValue),
   () => {
     if (props.param.type !== 'valueNameSelection') return
     const images = props.context?.images
@@ -229,12 +240,9 @@ async function reloadVersions() {
     availableVersions.value = r.versions
   } catch { availableVersions.value = [] }   // no versions endpoint → strip hides silently
 }
-// Re-fetch when the value_name selection, the image set, or the project changes. `val` covers the
-// value_name; `images.map(uid)` (rather than `images` itself) so a viewer-order flip that keeps the
-// same uid set doesn't refire; `projectUid` for the rare project swap.
-watch(() => [val.value, (props.context?.images ?? []).map(i => i.uid).join(','),
-             props.context?.projectUid],
-      () => { reloadVersions() }, { immediate: true })
+// Re-fetch when the value_name selection, the image set, or the project changes — and on nothing else:
+// separate sources (`versionsReloadSources`), so an unrelated param write doesn't refetch.
+watch(versionsReloadSources(() => props.context, () => val.value), () => { reloadVersions() }, { immediate: true })
 const versionChips = computed(() => versionChipOptions(availableVersions.value))
 // Read current pin off the sibling `version` key (well-known, matches P3). A missing/absent value
 // ⇒ `_latest` chip highlighted; a `vN` string ⇒ that chip. The chip's INTERNAL value uses the
@@ -352,7 +360,7 @@ async function fetchPopPaths(img: CciaImage, projectUid: string, vn: string, pop
 
 interface PopGroup { valueName: string; populations: { path: string; name: string; colour?: string; popType?: string; granularity?: string; category?: string }[] }
 
-async function loadPops() {
+async function readPops(isCurrent: () => boolean) {
   if (props.param.type !== 'popSelection') return
   const img = props.context?.images?.[0]
   const projectUid = props.context?.projectUid
@@ -379,6 +387,7 @@ async function loadPops() {
         query.popType = popType; structured = false
       }
       const groups = await getJson<PopGroup[]>('/api/plots/populations', { query }) ?? []
+      if (!isCurrent()) return
       if (structured) {
         // accepts / popScope: backend tags each pop (granularity/category) AND returns existence-checked
         // roots (all-cells "/" for cells, the guarded "/_tracked" for tracks) — group them under headers.
@@ -400,8 +409,14 @@ async function loadPops() {
                                    Object.keys(img?.labels ?? {}))
   popOptions.value = [{ label: 'NONE (whole segmentation)', value: 'NONE' }]
   if (!img || !projectUid) return
-  popOptions.value.push(...(await fetchPopPaths(img, projectUid, valueName, popType)).map(p => ({ label: p, value: p })))
+  const paths = await fetchPopPaths(img, projectUid, valueName, popType)
+  if (!isCurrent()) return
+  popOptions.value = [{ label: 'NONE (whole segmentation)', value: 'NONE' }, ...paths.map(p => ({ label: p, value: p }))]
 }
+// latest-wins: an image or segmentation switch whose earlier reply lands last must not list the
+// previous image's populations
+const popsLoader = latestRun<void>((_a, isCurrent) => readPops(isCurrent))
+function loadPops() { void popsLoader.run() }
 // The image's populations + what upstream chain steps will make + the saved value(s) — so a chain
 // run on images not gated yet still shows (and keeps) the population it was built with.
 const popOptionsShown = computed(() => singlePopOptions(popOptions.value, props.context?.extraPops ?? [],
@@ -445,11 +460,11 @@ function resolveColValueName(): string {
 // labelPropsColsSelection: multi-select of per-cell measure columns for the chosen image +
 // segmentation. Source: /api/gating/channels. Grouped by family via the shared `measureGroups`
 // (utils/measureGroups.ts — also the gate axis pickers and the population manager): whole-track
-// motility, then Morphology and Channels (the intensities, by CHANNEL NAME), then Behaviour (obs
-// `live.*`). The one "Object measures" heading used to hold the shape descriptors AND the markers.
-// `trimPrefix` collapses to one flat group filtered to that prefix with the label trimmed (the
-// transitions HMM-state picker shows just the suffix). `allObs` offers every obs measure (spatial
-// readouts like `flow.cell.contains_n#…` too), not just `live.*` — for a task that ranks by any measure.
+// motility, then Morphology and Channels (the intensities, by CHANNEL NAME), then the obs measures:
+// behaviour and contacts & distances (`isDefaultObsMeasure`). The one "Object measures" heading used to
+// hold the shape descriptors AND the markers. `trimPrefix` collapses to one flat group filtered to that
+// prefix with the label trimmed (the transitions HMM-state picker shows just the suffix). `allObs`
+// offers every obs measure (clusters, regions… too) — for a task that ranks by any measure.
 const COL_DENYLIST = new Set(['label', 'track_id', 'track_parent', 'track_root', 'track_state',
   'track_generation', 'cell_id', 'pop', 'value_name'])
 const colGroups = ref<{ title: string; opts: { label: string; value: string; tip?: string }[] }[]>([])
@@ -481,6 +496,9 @@ async function loadCols() {
       popFractions?: string[] }>(
       '/api/gating/channels', { query: { projectUid, imageUid: img.uid, valueName, popType,
                                         valueNames: scopedVns.length >= 2 ? scopedVns.join(',') : undefined } }) ?? {}
+    // latest-wins: `scope` covers every query arg, so a reply for any other scope is the previous
+    // image's / segmentation's and must not set the chips (or migrate the selection against them)
+    if (scope !== colsScope) return
     const vars = (d.columns ?? []).filter(c => !COL_DENYLIST.has(c))
     const obs = (d.obsColumns ?? []).filter(c => !COL_DENYLIST.has(c))
     const chans = d.channelNames ?? []
@@ -498,15 +516,15 @@ async function loadCols() {
     // cells and Cluster tracks read consistently: the only difference is that Cluster tracks
     // additionally has a "Track measures" (whole-track motility) group.
     //  • track: motility in `columns`, the per-track-aggregatable cell vars in `cellMeasures`
-    //  • flow:  the cell vars are `columns`; behaviour is the cell obs `live.*`
+    //  • flow:  the cell vars are `columns`; behaviour + contacts/distances are the cell obs
     const track = isTrackPopType(popType)
     const groups = measureGroups(track
       ? { trackColumns: vars, columns: (d.cellMeasures ?? []).filter(c => !COL_DENYLIST.has(c)),
           channels: d.channels,
           obsColumns: (d.cellObsMeasures ?? []).filter(c => !COL_DENYLIST.has(c)
-            && (props.param.allObs || c.startsWith('live.'))) }
+            && (props.param.allObs || isDefaultObsMeasure(c))) }
       : { columns: vars, channels: d.channels,
-          obsColumns: obs.filter(c => props.param.allObs || c.startsWith('live.')) })
+          obsColumns: obs.filter(c => props.param.allObs || isDefaultObsMeasure(c)) })
     // the stored value of an intensity column is its CHANNEL NAME (each image resolves it to its own
     // column — docs/todo/CHANNEL_NAMES_PLAN.md); a selection saved as raw columns migrates on load
     const shadow = [...vars, ...obs, ...(d.cellMeasures ?? []), ...(d.cellObsMeasures ?? [])]
@@ -586,9 +604,13 @@ function loadAdvisory() {
 // estimate changes as the slider moves), and `reloadOn` only covers the context. The fetch itself is
 // the expensive part, so advisors whose fetch does not depend on the value should cache — today both
 // are cheap enough (one metadata read) that correctness wins over a caching layer nobody needs yet.
-watch(() => [props.param.key, val.value, advisor.value?.reloadOn?.(advisoryCtx.value, props.param)],
-  () => { loadAdvisory() }, { immediate: true, deep: true })
-onUnmounted(() => advisoryRun.cancel())
+// One string key (`advisoryReloadKey`), not a fresh array under `deep`: a deep watch fires whenever its
+// getter re-runs, and `advisoryCtx` is rebuilt on every param write — which cleared the advisory and
+// re-asked the advisor on each keystroke in an unrelated field.
+watch(() => advisoryReloadKey(props.param.key, val.value, advisor.value?.reloadOn?.(advisoryCtx.value, props.param),
+                              advisoryCtx.value),
+  () => { loadAdvisory() }, { immediate: true })
+onUnmounted(() => { advisoryRun.cancel(); popsLoader.cancel() })
 
 // Advisory trailing action — today the one kind is `install-env`, which shells `pixi install -e
 // <env>` in a jobs.jl-tracked background job. When the env state changes — the job ends (ws.ts), or
@@ -823,12 +845,13 @@ function onChannelUpdate(next: string[]) {
           : parseFloat(($event.target as HTMLInputElement).value)"
         v-tooltip.bottom="`${val} (range ${sliderRange.min}–${sliderRange.max})`"
       />
-      <!-- a length/area: type any value, the slider range is only the usual span at this scale -->
-      <input v-if="umParam" type="number" class="cc-input-xs slider-num" min="0"
+      <!-- typed value: a length/area may go past the slider (its range is only the usual span at this
+           scale); a plain number is clamped to its spec range -->
+      <input type="number" class="cc-input-xs slider-num"
+        :min="umParam ? 0 : param.min" :max="umParam ? undefined : param.max"
         :step="sliderRange.step" v-model="numDraft" :aria-label="param.label"
-        v-tooltip.bottom="umNumTip"
+        v-tooltip.bottom="numTip"
         @change="commitNumber" />
-      <span v-else class="slider-val">{{ val }}</span>
     </div>
 
     <!-- bool → shared toggle switch. No `v-tooltip`: `param-label` above already carries `param.tip`
@@ -1371,13 +1394,6 @@ function onChannelUpdate(next: string[]) {
 /* the look is the global slider base (style.css → Sliders) */
 .slider { flex: 1; }
 .slider-num { width: 5.5em; text-align: right; }
-.slider-val {
-  font-size: var(--cc-fs-sm);
-  font-family: var(--cc-mono);
-  color: var(--cc-text);
-  min-width: 28px;
-  text-align: right;
-}
 
 /* bool → shared CcToggle switch (see components/CcToggle.vue) */
 

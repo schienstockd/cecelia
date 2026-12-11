@@ -57,10 +57,11 @@ test whether an agent can actually use the framework.
    planes, one level, a chunk per frame and channel, NGFF axes/scale/units kept; `FX<uid>/0/<uid>/`
    for the image) and the table keeps the cells inside it; any other request gets the table alone,
    so a multiplex panel keeps its channels. All candidates failing marks it `failed` (reasons in
-   `<id>/failed.json`, local), and the next pass tries again. `pixi run judge-fixtures` shows a ready
-   cut and its accept command; `pixi run fixture-accept -- <id> [--confirm structure]` copies it into
+   `<id>/failed.json`, local), and the next pass tries again. `pixi run judge-review` asks about every
+   ready cut first (*Working the record*); `pixi run judge-fixtures` shows them with the accept command; `pixi run fixture-accept -- <id> [--confirm structure]` copies it into
    `test-data/projects/`, appends its `fixtures.toml` entry and marks the request `met: <uid>` (a
-   property no file shows must be `--confirm`ed); `--discard` drops it. Committing it is the owner's
+   property no file shows must be `--confirm`ed; an image registered already meets the request with
+   that fixture, its entry gaining the confirmed properties); `--discard` drops it. Committing it is the owner's
    call. `pixi run fixture-cut` still cuts one by hand, straight into `test-data/`.
 3. **Bug sweep** (`bugs.py`). Candidates are fanout findings logged since the last pass that were
    never fixed (`shipped_with_finding`, `dropped_no_action`, `false_positive`, untagged, and every
@@ -343,9 +344,9 @@ test whether an agent can actually use the framework.
    that still fails says so on `run.issues` and leaves the pass standing. The publish step's own
    `gh pr list` / `create` / `close` calls get the same retry. Only the newest pass record is
    mirrored: `--date` older than a stored record writes it but leaves the issues alone, as
-   `judge-issues --apply` does.
+   `judge-issues --apply` does, and closes no open `judge-run/*` PR (the newest record's stays open).
    Design: [`docs/todo/JUDGE_WORKFLOW_PLAN.md`](../todo/JUDGE_WORKFLOW_PLAN.md) D7–D11, D14.
-9. **Chart** (`chart.py`, best-effort, last). The README's chart is rendered from the log and the
+9. **Chart** (`chart.py`, best-effort, last). The public charts are rendered from the log and the
    store and pushed to the `judge-assets` branch; *The chart* below. Its own timer
    (`weekly-chart.timer`, Monday 00:30) draws it too, the night a week completes. With `--no-pr` it is rendered
    but not pushed. Whatever happens is kept on `run.chart` (`pushed`, `skipped`, or `error`) and
@@ -377,6 +378,8 @@ doesn't stop the pass; the record's `run.failed` names the step, and the record 
 step didn't run instead of reporting a quiet week. The recital console warns when the newest record
 is more than 9 days old or failed, and when the backlog grew two passes in a row (`judge_staleness.py`).
 A console left open re-checks when a record lands or the day changes, so a later good pass clears it.
+The append-only `--stream` view (`--follow`) re-checks on each event and appends a line when the
+warning changes: the new warning, or `Weekly judge: earlier warning cleared`.
 
 **Spend.** The record's *Tokens* row has what each step used: output, uncached input, and cache read
 and write, taken from each call's `usage`. Its *Spend* row is the CLI's dollar figure, which is list
@@ -391,6 +394,14 @@ only what the agents reported.
 a key answers as soon as it is pressed, no Enter (`[z]` undoes a slip). PgUp/PgDn or the mouse wheel scroll a bug taller
 than the screen, and a resize repaints it at once:
 
+0. **Fixture cuts.** Every cut the pass staged for an open `test-data/NEEDS.toml` request (step 2,
+   *Fixture requests*), read live from the staging dir, one per screen: what the request is for, the
+   tests waiting on it, and the source project and image to open in Cecelia and look at. `[y] accept`
+   runs `fixture-accept` into this checkout's `test-data/` (confirming any property no file shows,
+   such as `structure`: the card says so) and commits nothing, since it is lab data going public;
+   `[d] discard` drops it, and the next pass cuts the next candidate. A cut of an image that is a
+   fixture already meets its request with that fixture. These act on files, not the review log, so
+   `[z]` doesn't undo them. A refused accept says why and leaves the cut for the next run.
 1. **Decide.** The bugs a verify agent sent to you. `[o] follow recommendation` (stays open; a
    session follows the agent's recommendation), `[a] answer` (in your own words; a session follows yours instead), or
    `[w] won't fix` (dropped, never carried again).
@@ -409,6 +420,12 @@ than the screen, and a resize repaints it at once:
    saying which it left and why. Every bug in the bundle gets its own fix-session answer, and one `[z]`
    takes them all back. `[s] one by one` splits the bundle into single cards for this session. A
    decide bug you answer joins its file's or branch's bundle at once.
+
+   **Nothing to do.** The queue doesn't offer a work bug that a commit on `origin/main` names: either
+   the record's `fix_landed`, or a commit since the pass, as the main checkout last fetched it. That
+   covers an `--auto` PR that merged after its run stopped on red CI. The title lists these bugs, and the
+   next pass re-checks them. The bugs an `--auto` session called `not_real` come as one card. `[w]`
+   closes all of them as won't fix, one `[z]` takes them all back, and `[s]` shows them one by one.
 3. **Rules.** The pass's rule proposals, one per screen: the section, what to do (`tighten` or
    `ratchet`), and the findings that broke it. The plan post-mortem's `M` proposals come after them,
    with their cases in place of findings; `[e]` briefs a session to edit `PLAN_REVIEW.md` or the plan
@@ -548,7 +565,15 @@ included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/ti
 
 ## The chart
 
-The README embeds two SVGs from the orphan `judge-assets` branch: `effectiveness.svg`, the weekly
+[`AGENT_RECORD.md`](AGENT_RECORD.md) embeds three SVGs from the orphan `judge-assets` branch (the
+README links there). `week-by-area.svg`
+(`week_chart.py`): the seven days up to the newest pass, each merged PR in one area by the files it
+changed (weighted by lines, its title one more vote; on the hand-labelled week of 5 Dec the rule agreed
+on 80 of 96 PRs), split by who started it (a typed ask in the request store; a judge-review brief: a `fix-…` branch
+with a session record or a brief among its prompts; the judge's auto-fix: a `fix-…` branch with no
+record, its sessions run headless; else no recorded ask; blues for the maintainer, the findings
+flow's purple for the judge, grey for nothing logged), with the
+prompts behind each area and the real bugs that pass found on those branches. `effectiveness.svg`, the weekly
 chart, and `findings-flow.svg`, where every finding went (`flow_chart.py`: recital → bug check →
 verify agent → real bugs, cumulative since logging began up to the weekly chart's *Data through* day, so both end together, each column to its own scale; under it, the
 lines from recital's unfixed notes to the bug check's total, which add up: wrong home, gone before the
@@ -572,7 +597,7 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   low-session weeks are hollow points on dashed segments with a `*` (leading low-session ones aren't
   drawn); a pass with no token data gets a `*` at d's baseline. c's ages are an ordinal orange ramp
   (`chart.AGES`), the rest Okabe-Ito swatches from
-  `share/console_palette.json` on the README figures' shared light surface and dark ink
+  `share/console_palette.json` on the public figures' shared light surface and dark ink
   (`figure_style.py`), so it reads the same on GitHub's light and dark themes; the numbers are in its
   `<desc>` too. The flow chart is drawn the same way, its counts under `flow` in `effectiveness.json`. Every label is fixed text or a
   number, XML-escaped anyway; an outcome the code doesn't know is drawn as *no outcome logged*.
@@ -585,7 +610,7 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   push writes nothing, so the next pass tries again.
 
 `raw.githubusercontent.com` serves the SVG as `image/svg+xml` with a 5-minute cache, so a push
-shows in the README within minutes. If the branch is deleted, the README image breaks until the
+shows in `AGENT_RECORD.md` within minutes. If the branch is deleted, the images break until the
 next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
 
 ## Commands
@@ -603,7 +628,7 @@ next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
 | `pixi run judge-deps` | Work the red Dependabot / `update-deps` PRs unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-gaps` | Close the easiest few coherence gaps from `docs/architecture/gaps.md` unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-record D --mirror` | Re-render a stored record |
-| `pixi run effectiveness-chart` | Render the README chart to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
+| `pixi run effectiveness-chart` | Render the public charts to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
 | `pixi run judge-issues` | What the issue mirror would do for the newest record, every body printed; reads only. `-- --apply` does it, for the newest record only |
 
 On the usage limit, `judge-bugs` / `judge-verify` / `judge-rules` print one line with when it lifts

@@ -4,16 +4,14 @@
 [![Release](https://github.com/schienstockd/cecelia/actions/workflows/release.yml/badge.svg)](https://github.com/schienstockd/cecelia/actions/workflows/release.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPLv3+-blue.svg)](LICENSE)
 
-A Julia package with a graphical interface for cellular image cytometry — import, segmentation,
-gating, clustering, spatial and behavioural analysis — for fixed tissue (few-marker or multiplex) and
-live imaging (intravital or in vitro). It is a ground-up reimplementation of the original R/Shiny
-[cecelia](https://github.com/schienstockd/cecelia-legacy) in a Julia + Python + Vue stack.
+A Julia package with a graphical interface for cellular image cytometry: import, segmentation,
+gating, clustering, and spatial and behavioural analysis. It handles fixed tissue (few-marker or
+multiplex) and live imaging (intravital or in vitro). It is a ground-up reimplementation of the
+original R/Shiny [cecelia](https://github.com/schienstockd/cecelia-legacy) in Julia + Python + Vue.
 
-> **This software was written almost entirely by AI.** Cecelia Feijoa's code was written by
-> [Claude Code](https://claude.com/claude-code) under the maintainer's direction. It has not yet been
-> independently tested by other users. How the
-> workflow works, per-subsystem validation, and sources:
-> [How this software was built](#how-this-software-was-built).
+> **This software was written almost entirely by AI.** The code was written by
+> [Claude Code](https://claude.com/claude-code) under the maintainer's direction, and has not yet
+> been independently tested by other users. See [How this software was built](#how-this-software-was-built).
 
 - **New to Cecelia:** [`user-docs/`](user-docs/README.md) — what each part is for and what you need on day one
 - **Developer setup:** [`docs/INSTALL.md`](docs/INSTALL.md) · **Architecture:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [diagrams and coherence gaps](docs/architecture/README.md) · **FAQ (why it's built this way):** [`FAQ.md`](FAQ.md)
@@ -28,40 +26,26 @@ live imaging (intravital or in vitro). It is a ground-up reimplementation of the
 
 <p align="center"><img src="frontend/public/readme-structure.svg" alt="Cecelia overview: a strip of recipes over three panels. Recipes for your data: few-marker tissue (confocal), multiplex tissue (IBEX, PhenoCycler), intravital timelapse (multiphoton), in vitro migration (cells in a dish); any Bio-Formats file is converted to OME-Zarr. Few-marker tissue is picked; the loop follows that recipe, which suggests the next step. 1, Design first: groups A and B, one ring per replicate (the n) with its images inside, the question (does it differ between A and B?) and the expected answer, or the set declared exploratory. 2, Every step is recorded: images, segment, populations, analyse and claim check around one record of settings, version, who, when and design. Each step carries a check that warns but never blocks, and the claim check is checked against the design. Kiwi and Claude Code are optional sidekicks that read the same record. 3, What the record gives you: trace any number back to its settings, replay the same steps on new images, flag results made from an older step (segment again, and the old clusters warn), and write it up as a Methods draft with the parameter table." width="100%"></p>
 
-Cecelia is a structured platform for image analysis: analysis you can hand off and check afterwards.
-It reads any Bio-Formats file (converted to OME-Zarr at import), and has **recipes** for few-marker
-tissue, multiplex tissue, intravital time-lapse and in vitro migration. A recipe suggests the next
-step for that kind of data; it never runs anything.
+Cecelia makes analysis you can hand off and check afterwards. It reads any Bio-Formats file (converted
+to OME-Zarr at import) and has **recipes** for few-marker tissue, multiplex tissue, intravital
+time-lapse and in vitro migration. A recipe suggests the next step; it never runs anything.
 
-Every set starts with a **design**: the question, the groups, and what counts as a replicate. Images
-are added into that design, or the set is declared exploratory. Plots, statistics and checks read the
-design and warn when the data drift from it.
-
-Every step runs through one scheduler that checks its params and logs the run, so the **record** says
-what was done, by whom, with which version, what it read and what it replaced. Raw files are
-fingerprinted at import, gates keep their history, and exported figures carry their provenance.
-**Checks** read that record: quality checks at each step, and claim checks that ask whether the images
-you compare were treated the same and the statistical unit is right. Checks warn; they never block.
-
-The record is what lets you trace a number back to its settings, re-run the steps on new images with
-**chains** (or replay a past run with its exact settings), see which results a re-run made out of
-date, and write the analysis up as a **Methods** draft with its parameter table, for an exploratory set
-too. AI (Kiwi, Claude Code) is optional and reads the same record; everything works with it off.
-
-How the structure was audited, and the decisions still open, are in
-[`docs/todo/CECELIA_STRUCTURE_PLAN.md`](docs/todo/CECELIA_STRUCTURE_PLAN.md).
-How a claim from a plot is checked: [*Checking a claim*](user-docs/README.md#checking-a-claim).
+Every set starts with a **design**: the question, the groups, and what counts as a replicate, or
+the set is declared exploratory. Every step is **recorded**: settings, version, who, when, what it
+read and what it replaced. **Checks** read that record and warn but never block. Quality checks run
+at each step, and [claim checks](user-docs/README.md#checking-a-claim) ask whether the compared
+images were treated the same and the statistical unit is right. From the record you can trace a
+number back to its settings, replay the steps on new images with **chains**, see which results a
+re-run made stale, and draft a **Methods** section with its parameter table. AI (Kiwi, Claude Code)
+is optional and reads the same record.
 
 ---
 
 ## Install & run
 
-The installer sets up [Pixi](https://pixi.sh) + [Julia](https://julialang.org) if missing, fetches
-the latest release, and provisions the environment (a few GB on first run; later launches are fast).
-Bioformats2raw and the Cellpose checkpoints download on first launch. Installs **just for you** by
-default — no admin rights needed.
-
-**Install** — in a terminal:
+The installer sets up [Pixi](https://pixi.sh) and [Julia](https://julialang.org) if they are
+missing, fetches the latest release and provisions the environment (a few GB on the first run).
+It installs **just for you**, with no admin rights needed.
 
 ```sh
 # Linux / macOS
@@ -73,135 +57,62 @@ curl -LsSf https://raw.githubusercontent.com/schienstockd/cecelia/main/install.s
 irm https://raw.githubusercontent.com/schienstockd/cecelia/main/install.ps1 | iex
 ```
 
-**Run** — launch **Cecelia** from your applications menu (Start Menu on Windows), or from a terminal:
+**Run:** launch **Cecelia** from your applications menu, or from a terminal (which shows the logs live):
 
 ```sh
-# Linux / macOS
-cd ~/.local/share/cecelia && pixi run app
+cd ~/.local/share/cecelia && pixi run app          # Linux / macOS
 ```
 
 ```powershell
-# Windows (PowerShell)
-cd $env:LOCALAPPDATA\cecelia ; pixi run app
+cd $env:LOCALAPPDATA\cecelia ; pixi run app        # Windows
 ```
 
-Running from a terminal streams stdout/stderr live — useful when diagnosing a launch failure. On
-macOS the `.app` bundle redirects logs to `~/Library/Logs/Cecelia/launcher.log` instead.
+It opens at <http://localhost:8080>. On first launch, a wizard asks where to keep your projects
+(to move them later: [`INSTALL.md`](docs/INSTALL.md) → *First launch*).
 
-**First launch.** Cecelia opens in your browser at <http://localhost:8080>. A one-screen wizard asks
-where to store your projects — accept the default or pick a folder. The choice is saved to
-`~/.cecelia/custom.toml` (`%USERPROFILE%\.cecelia\custom.toml` on Windows); to move the folder later,
-edit that file or delete it and relaunch.
-
-**Shared lab machine** — one install for every account, each with their own settings and projects:
+**Shared lab machine** (one install for every account). On Linux/macOS, run this as your admin
+account *without* sudo; on Windows, run it in an administrator PowerShell:
 
 ```sh
-# Linux / macOS — run as your admin account, WITHOUT sudo (it asks for your password when needed)
 curl -LsSf https://raw.githubusercontent.com/schienstockd/cecelia/main/install.sh | CECELIA_INSTALL_SCOPE=system sh
 ```
 
 ```powershell
-# Windows — in PowerShell opened with "Run as administrator"
 $env:CECELIA_INSTALL_SCOPE='system'; irm https://raw.githubusercontent.com/schienstockd/cecelia/main/install.ps1 | iex
 ```
 
-It installs to `/opt/cecelia`, `/Applications/cecelia` or `C:\Program Files\cecelia`, and adds a
-**Cecelia** entry to every account's menu. Other accounts can run it but can't change it. On
-Linux/macOS the install belongs to the admin account that ran the installer. On Windows it belongs to
-the administrators.
+**Update:** re-run the install command, run `pixi run update` in the install folder, or use the
+in-app **Update** button.
 
-**Advanced setup** — custom install location,
-remote-server access — is in [`docs/INSTALL.md`](docs/INSTALL.md). To use your own
-`bioformats2raw` instead of the bundled one, add `bioformats2raw = "/path/to/bioformats2raw"` under
-`[dirs]` in `~/.cecelia/custom.toml`; every setting is listed in the bundled `app/config.toml`.
+**Uninstall:** run `uninstall.sh` (`uninstall.ps1` on Windows) in the install folder. It asks
+before deleting your settings and projects.
 
----
+**Dev channel:** set `CECELIA_CHANNEL=dev` the way `CECELIA_INSTALL_SCOPE` is set above to track
+`main` instead of the latest release ([`SHIPPING.md`](docs/SHIPPING.md) → *Install channels*).
 
-## Updating
-
-Re-run the install command, run `pixi run update` from the install directory, or use the in-app
-**Update** button. A shared install is updated by re-running its install command. On Linux/macOS that
-means the admin account that installed it, and on Windows an administrator.
+Install locations, macOS logs, custom paths, remote servers and every uninstall option are in
+[`docs/INSTALL.md`](docs/INSTALL.md).
 
 ---
 
-## Uninstalling
+## Monitoring tasks
 
-Run the uninstaller that sits in the install folder. It removes the app, its environment and the
-menu entry. **Your settings and projects are kept** unless you say otherwise — it asks.
-
-```sh
-# Linux / macOS
-sh ~/.local/share/cecelia/uninstall.sh          # shared install: sh /opt/cecelia/uninstall.sh
-                                                # (macOS: sh /Applications/cecelia/uninstall.sh)
-```
-
-```powershell
-# Windows (PowerShell; "Run as administrator" for a shared install)
-powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\cecelia\uninstall.ps1"
-# shared install: powershell -ExecutionPolicy Bypass -File "$env:ProgramFiles\cecelia\uninstall.ps1"
-```
-
-To delete everything without being asked, add `--wipe-settings --wipe-projects --yes`
-(`-WipeSettings -WipeProjects -Yes` on Windows). Projects are deleted one by one, so anything else
-in your projects folder stays. Pixi, Julia and their caches stay installed, because other software
-may use them. The uninstaller lists them so you can remove them yourself. Details:
-[`docs/INSTALL.md`](docs/INSTALL.md) → *Uninstall*.
-
----
-
-## Bleeding-edge builds (dev channel)
-
-Set `CECELIA_CHANNEL=dev` to track `main` instead of the latest release; the frontend is built
-locally. Node.js is fetched on demand via `pixi exec` (~40 MB, cached), so no host Node is required.
-Re-run the same command to update.
-
-```sh
-# Linux / macOS
-curl -LsSf https://raw.githubusercontent.com/schienstockd/cecelia/main/install.sh | CECELIA_CHANNEL=dev sh
-```
-
-```powershell
-# Windows (PowerShell)
-$env:CECELIA_CHANNEL='dev'; irm https://raw.githubusercontent.com/schienstockd/cecelia/main/install.ps1 | iex
-```
-
----
-
-## Monitoring tasks (terminal console)
-
-Long jobs — segmentation, tracking, chain runs — go through a background scheduler. A read-only
-terminal dashboard shows what's running, queued and finished, per-task elapsed, and per-pool
-concurrency (cpu/gpu/io/hpc). Run alongside the app, from the install directory:
-
-```sh
-# Linux / macOS
-cd ~/.local/share/cecelia && pixi run console
-```
-
-```powershell
-# Windows (PowerShell)
-cd $env:LOCALAPPDATA\cecelia ; pixi run console
-```
-
-Add `-- --stream` for an append-only log (`pixi run console -- --stream | tee run.log`). `Ctrl-C`
-closes it — your tasks keep running.
+`pixi run console` in the install folder is a read-only terminal view of the task scheduler: what
+is running, queued and finished, with the load on each pool. `-- --stream` gives an append-only log
+instead. `Ctrl-C` closes it, and your tasks keep running.
 
 ---
 
 ## Adding your own analysis step
 
-Cecelia is extensible without touching the package or rebuilding. Drop two files into your config
-directory — a JSON describing the form, a Julia file saying what happens on Run — and your task
-appears on the page you named. Package the same files as a **plugin** and you get a page of your
-own; plugins install from a URL in **Settings → Plugins**.
+Drop two files into your config directory: a JSON describing the form, and a Julia file saying
+what happens on Run. Your task then appears on the page you named. Packaged as a **plugin**, it
+gets a page of its own and installs from a URL in **Settings → Plugins**. Guide:
+[`docs/CUSTOM_MODULES.md`](docs/CUSTOM_MODULES.md); examples, loaded by CI:
+[`custom-modules/`](docs/examples/custom-modules/), [`plugins/`](docs/examples/plugins/).
 
-Guide: [`docs/CUSTOM_MODULES.md`](docs/CUSTOM_MODULES.md). Two runnable examples ship in the repo
-(loaded by CI on every commit): [`docs/examples/custom-modules/`](docs/examples/custom-modules/) and
-[`docs/examples/plugins/`](docs/examples/plugins/).
-
-> Neither is sandboxed — a custom module is arbitrary code with full access to your machine, exactly
-> like an R package. Only run what you wrote or trust.
+> Neither is sandboxed. A custom module is arbitrary code with full access to your machine, like an
+> R package. Only run what you wrote or trust.
 
 ---
 
@@ -209,168 +120,86 @@ Guide: [`docs/CUSTOM_MODULES.md`](docs/CUSTOM_MODULES.md). Two runnable examples
 
 Running from source with hot-reload (`pixi run dev`) is covered in [`docs/DEV.md`](docs/DEV.md).
 
-### Terminal tools
-
 | Command | What it does |
 |---|---|
 | `pixi run bootstrap-worktree <name>` | New git worktree, ready to run (own env, `.env`, `npm ci`) |
 | `pixi run prune-worktrees` | Lists worktrees safe to remove; `--remove` removes them |
-| `pixi run console` | Live view of the task scheduler: running, queued, finished, per-pool load (see [*Monitoring tasks*](#monitoring-tasks-terminal-console) above) |
-| `pixi run chat [<projectUid>]` | Cecelia with no GUI — Claude in the terminal is the front end. Uses your running server, or starts one and stops it when Claude exits (see [`docs/INSTALL.md`](docs/INSTALL.md) → *Without the GUI*) |
-| `pixi run agents` | One row per live Claude Code session: state, context fill, branch, PR + CI; → shows each session's recap and recital findings |
+| `pixi run chat [<projectUid>]` | Cecelia without the GUI: Claude in the terminal is the front end ([`INSTALL.md`](docs/INSTALL.md) → *Without the GUI*) |
+| `pixi run agents` | One row per live Claude Code session: state, context, branch, PR + CI |
 | `pixi run recital` | Runs the pre-commit reviewers on the current diff |
-| `pixi run recital-console` | Live view of reviewer runs and findings, with the agents pane on top |
-| `pixi run judge-review` | Walks you through the weekly judge's open bugs, one Claude session each |
-
-Details: [`docs/DEV.md`](docs/DEV.md) → *Creating a new worktree*, *Removing worktrees* (also
-`agents`), *Commits* (`recital`); [`docs/ai-assist/WEEKLY_JUDGE.md`](docs/ai-assist/WEEKLY_JUDGE.md)
-→ *Working the record* (`judge-review`).
+| `pixi run recital-console` | Live view of reviewer runs and findings |
+| `pixi run judge-review` | Walks through the weekly judge's open bugs, one Claude session each |
 
 ---
 
 ## How this software was built
 
-<p align="center"><img src="frontend/public/readme-workflow.svg" alt="Ask (docs/archive/) → Design (docs/todo/*_PLAN.md, reviewed by the plan review before it is shown) → Ship (PRs · CI · convention tests) → Land (docs/<AREA>.md · MILESTONES.md); worked example on the chain scheduler" width="100%"></p>
-
 This software was developed almost entirely with [Claude Code](https://claude.com/claude-code)
 (Anthropic), using the Claude Opus and Claude Sonnet models, under the Garvan Institute of Medical
-Research enterprise license. The field hasn't settled on how to develop, disclose, credit, or
-validate AI-assisted scientific software — this section is what we did. Longer version in
+Research enterprise license. The field hasn't settled on how to develop, disclose, credit or
+validate AI-assisted scientific software, so this section describes what we did. The longer version is
 [`docs/PROVENANCE.md`](docs/PROVENANCE.md).
 
-**Claude's role.** Claude wrote essentially all of the code — both the port of the original R/Shiny
-`cecelia` and the newer subsystems that have no direct predecessor (the WebGPU browser viewer, the
-offline renderer, the analysis board, the notebook playground, the chain executor). On engineering
-decisions it was consulted like a colleague with opinions worth listening to; on scientific
-decisions it was the implementer, not the judge.
+**Claude's role.** Claude wrote essentially all of the code, both the port of the R/Shiny
+`cecelia` and the subsystems with no predecessor (the WebGPU viewer, the offline renderer, the
+analysis board, notebooks, the chain executor). On engineering it was consulted like a colleague;
+on science it was the implementer, not the judge.
 
-**The human role — direction, and validation on real data.** The maintainer set every goal and every
-design decision, and provided the immunology and intravital-microscopy judgment the analysis has to
-be correct for. The automated test suite checks *code correctness* — that a function does what it's
-supposed to. It doesn't check *scientific correctness* — whether a segmentation captured the cells
-that mattered. Early in the port, a segmentation model was being tuned by an accuracy metric
-computed without ground truth; on those numbers temporal smoothing looked unhelpful, and the AI
-proposed dropping it. On real intravital output, temporal smoothing was in fact what captured the
-cells being analysed — the metric had been optimising something other than the biological signal.
-The final choice was made on the images, not on the number. Per-subsystem validation record:
-[`docs/PROVENANCE.md`](docs/PROVENANCE.md).
+**The maintainer's role: direction, and validation on real data.** The maintainer set every goal
+and design decision and supplied the immunology and intravital-microscopy judgment. Tests check
+that the code does what it should; they can't check that a segmentation caught the cells that
+matter. Early on, Claude proposed dropping temporal smoothing from segmentation on a metric
+with no ground truth. On real intravital images, smoothing turned out to be what captured the cells, so the
+decision was made on the images and not the number. Each merged PR, with the maintainer's ask in their own words, is kept
+in [`docs/requests/`](docs/requests/README.md).
 
-**Claude checks its own drift.** The maintainer can't review every change, so the setup lets Claude catch
-its own mistakes. Before each commit, `pixi run recital` has fresh reviewer agents read the
-diff: the *fan-out audit* looks for a fix that missed its sibling call sites, the *convention check*
-for new code that duplicates an existing helper or breaks a convention. When the diff touches code
-that computes results, the *result review* also looks for a change that makes a number, a cell set
-or a unit wrong without any error, and tries to reproduce it in a copy of the change. When the diff adds to a
-parked design plan, the *plan review* checks the plan's claims about the code, whether it rebuilds
-something that exists or another plan designs, and whether its decisions and kill criteria do what
-it says; it runs again before the plan is shown to the maintainer. Mechanical checks flag
-undocumented files and routes, and the structural rules in
-[`docs/MAINTAINABILITY.md`](docs/MAINTAINABILITY.md). A git hook blocks the commit until each finding
-is resolved in the message, and every outcome is logged (`pixi run recital-console`). Once a week an
-unattended judge re-checks what wasn't fixed, and asks whether later edits to a reviewed plan show
-the plan review missed something or flagged noise. This is recent and still being measured:
-[`docs/ai-assist/`](docs/ai-assist/GOVERNANCE_INDEX.md).
-
-**The architecture is checked too, not just drawn.** [`docs/architecture/`](docs/architecture/README.md)
-maps the processes, the cross-language boundaries and the key flows, mostly generated from the code.
-Three declared rules — both ends of every boundary match, Julia areas call down a declared layer
-order, the viewer engine takes inputs instead of reaching into app stores — turn what the maps show
-into a list of gaps. A test holds each gap count as a ceiling: a change that adds a gap fails CI and
-is told how to close it, and a closed gap stays closed. Each weekly judge pass then closes the easiest
-few, one reviewed PR each, and hands back the ones that need a decision.
-
-<p align="center"><img src="frontend/public/readme-findings.svg" alt="Where a reviewer finding goes. Fan-out plausible notes go to the weekly bug check unless tagged fixed in the commit (the tag is optional). Fan-out confirmed and convention should-reuse findings go to both the bug check and the rule count, and convention wrong-home findings to the rule count only, unless they were fixed in the commit: then they are caught and end there. Result-review reproduced findings go to the bug check unless fixed in the commit, and result-review inferred notes unless tagged fixed (the tag is optional). Plan-review wrong claim, already exists and design flaw findings go to the plan post-mortem unless fixed in the commit; it looks at later edits to the plan, and a pattern across 2+ plans becomes a proposal in the same rules PR. Convention potential duplicates, result-review display notes, plan-review scope, answered and unverified notes and the mechanical checks are only listed at commit and end there. A bug still on main becomes a GitHub issue after a verify agent has looked at it; the maintainer or the auto-fix agent opens a fix PR, and the issue is closed once the judge sees the bug gone. A rule broken in 3+ sessions becomes a proposal in a rules PR; the maintainer edits the rule or the reviewer prompt, or rejects it, in judge-review." width="100%"></p>
-
-Lines into the bug check are vermillion, lines into the rule count blue, the line into the plan
-post-mortem reddish purple. *Not fixed* includes
-*false positive*: that's the agent's own call, so the judge re-checks it. The bug check also takes
-errors from unattended agent runs, and runs the maintainer reviewed as bad.
-
-The terms, in all three figures: *confirmed* and *plausible* are the fan-out reviewer's sure and
-unsure calls; only a confirmed one has to be resolved before commit. The result review's
-*reproduced* finding ran something that shows the wrong result and has to be resolved; *inferred*
-was read from the code only. A reproduced one shipped unfixed goes to the maintainer, not to an agent. The plan post-mortem
-counts a *vindicated* finding (tagged through, then fixed by a later edit after all), a *miss* (a
-later edit corrects an error the review didn't flag) and *noise* (a false positive no edit has
-proved wrong). *Gone*: the flagged code has
-since changed and the problem isn't there. *Not a bug*: the judge or a verify agent read the code
-and disagreed. *Parked*: real, but nothing in today's code reaches it. *Waiting*: not on `main` yet,
-or not judged yet. Where the findings went so far:
-
-<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/findings-flow.svg" alt="Where the reviewers' findings went since logging began, redrawn by the weekly judge, each column to its own scale. Recital: findings fixed in the commit, not fixed, and untagged plausible or inferred notes. Below it, the steps from the unfixed notes to the bug check's bugs: wrong-home notes feed only the rule count; notes already gone when the judge first read them aren't listed; notes logged since the last pass wait for the next; notes on one function merge into one bug; errors from unattended agent runs are added. Bug check: bugs already gone or not a bug, waiting, or sent to a verify agent. Verify agent: not a bug, parked as not live yet, not checked yet, or real. Real bugs: fixed, open with a GitHub issue, open and not filed yet, or won't fix. Plan-review findings aren't in it: they never reach the bug check. The counts are in effectiveness.json on the judge-assets branch." width="100%"></p>
-
-<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/effectiveness.svg" alt="Chart of the agents' pre-commit reviews since the week of 28 September 2026, six panels: changes reviewed and PRs merged per week; the share of findings fixed before commit per week, for each reviewer (fan-out audit, convention check, result review and plan review); at each weekly judge pass, the real bugs still open stacked by how long since they were flagged (under 1 week, 1 to 2 weeks, over 2 weeks), with how many that pass found fixed; the judge's tokens per pass by stage (verify, sweep, rules); the median wait for each reviewer per week; and the reviewers' own tokens per week once a whole week is logged. The week still running isn't drawn; a hollow point with an asterisk is a week only partly logged or under 10 sessions. Early data: no trend fitted; the numbers are in the image description and in effectiveness.json on the judge-assets branch." width="100%"></p>
-
-Both charts are redrawn by the weekly judge. What they count and what they can't tell you:
+**Claude checks its own drift.** Before each commit, `pixi run recital` has fresh reviewer agents
+read the diff. They look for a fix that missed sibling call sites, code that duplicates a helper or
+breaks a convention, a change that makes a result silently wrong, and a design plan whose claims
+don't hold. A git hook blocks the commit until every required finding is resolved, and each outcome is
+logged. Once a week an unattended judge re-checks what wasn't fixed and files the real bugs. The
+setup is recent and is still being measured ([`docs/ai-assist/`](docs/ai-assist/GOVERNANCE_INDEX.md)).
+How the agents' work is checked, with charts the judge redraws each week:
 [`docs/ai-assist/AGENT_RECORD.md`](docs/ai-assist/AGENT_RECORD.md).
 
-**Attribution.** Claude wrote the code. The maintainer directed it, reviewed as much as was practical, and
-made every scientific and design decision. Neither is the sole author in the sense the word meant a
-few years ago. Every public disclosure the field has landed on so far agrees on one thing: AI isn't
-a listed author. On everything else — how loudly to say "AI wrote this", what to call the human's
-role, where maintenance responsibility sits — there isn't a convention yet. This section doesn't
-try to invent one.
+**The architecture is checked, not just drawn.** [`docs/architecture/`](docs/architecture/README.md)
+maps processes, cross-language boundaries and key flows, mostly generated from the code. Three
+declared rules turn the maps into a list of gaps. A test holds each gap count as a ceiling, so a
+change that adds a gap fails CI.
+
+**Attribution.** The maintainer reviewed as much as was practical. The disclosures the field has settled on
+so far agree on one point: AI is not a listed author. Beyond that there is no convention yet, and
+this section doesn't try to invent one.
 
 ### Sources
 
-- The original **`cecelia`** R/Shiny package by Dominik and colleagues — the behavioural
-  specification this project ports. Published in *Nature Communications* (2025),
-  [doi:10.1038/s41467-025-57193-y](https://doi.org/10.1038/s41467-025-57193-y); source (R version):
+- The original **`cecelia`** R/Shiny package by Dominik and colleagues, the behavioural
+  specification this project ports: *Nature Communications* (2025),
+  [doi:10.1038/s41467-025-57193-y](https://doi.org/10.1038/s41467-025-57193-y); source:
   [github.com/schienstockd/cecelia-legacy](https://github.com/schienstockd/cecelia-legacy).
-- The scientific tools this pipeline orchestrates, each retaining its own license and citation:
-  **Cellpose** (segmentation), **btrack** (Bayesian cell tracking), **scanpy** / **anndata**
-  (single-cell data + clustering), **scikit-image**, **PyTorch**.
-- The **celltrackR** R package (Wortel & Textor) — its track-measurement algorithms are ported in
-  `app/src/tasks/tracking/track_measures.jl`. Cited work, not just a dependency: Wortel et al.
-  (2021), *ImmunoInformatics*, [doi:10.1016/j.immuno.2021.100003](https://doi.org/10.1016/j.immuno.2021.100003).
-- The **radiatR** R package (J. D. Kirwan) — its circular model comparison and critical-ring display
-  are ported for the track *Heading* diagnostic (`app/src/tracking/track_headings.jl`); cite with
-  Fitak & Johnsen (2017), *J. Exp. Biol.*, [doi:10.1242/jeb.167056](https://doi.org/10.1242/jeb.167056).
-- The **Julia**, **Python**, and **Vue** (with Observable Plot) open-source ecosystems.
+- The scientific tools this pipeline orchestrates, each with its own license and citation:
+  **Cellpose**, **btrack**, **scanpy** / **anndata**, **scikit-image**, **PyTorch**.
+- **celltrackR** (Wortel & Textor): track-measurement algorithms ported in
+  `app/src/tasks/tracking/track_measures.jl`. Wortel et al. (2021), *ImmunoInformatics*,
+  [doi:10.1016/j.immuno.2021.100003](https://doi.org/10.1016/j.immuno.2021.100003).
+- **radiatR** (J. D. Kirwan): circular model comparison and critical-ring display, ported for the
+  track *Heading* diagnostic (`app/src/tracking/track_headings.jl`). Cite with Fitak & Johnsen
+  (2017), *J. Exp. Biol.*, [doi:10.1242/jeb.167056](https://doi.org/10.1242/jeb.167056).
+- The **Julia**, **Python** and **Vue** (with Observable Plot) open-source ecosystems.
 
 ---
 
-## Contributing & how to change this codebase
+## Contributing
 
-This project is being actively made maintainable by contributors beyond its original author. It
-has been AI-assisted from the start — see [How this software was built](#how-this-software-was-built)
-above — and the goal is a codebase a competent Julia / Python / TypeScript developer can change
-safely within a day of onboarding, not one that requires holding an AI agent's context in prompt
-history.
-
-**Where to start:**
-
-- **[`docs/MAP.md`](docs/MAP.md)** — task-first index of where things live ("I want to change how
-  QC findings are reported", "I want to add a resource pool"). Organised by what you're trying to
-  do, not by module name.
-- **[`docs/MAINTAINABILITY.md`](docs/MAINTAINABILITY.md)** — the standard a change gets checked
-  against: comment/docstring rules, cross-module contract rules, file-responsibility rules.
-  Checklist at the bottom.
-- **[`docs/DEV.md`](docs/DEV.md)** — running tests, branches and PRs, dev-loop conventions.
-- **Root [`CLAUDE.md`](CLAUDE.md)** — cross-cutting rules everyone must follow (H5AD access,
-  OME-ZARR access, `run_py` for Python subprocesses).
-
-**Files flagged concurrency-critical** (do not casually trim comments — they document lock
-ordering, cancellation races, silent-failure contracts): see [`docs/MAP.md`](docs/MAP.md) →
-*Concurrency-critical files*. Currently: `app/src/tasks/scheduler.jl`.
-
-**Files with monolith pressure** (new functionality should NOT be appended by default): see
-[`docs/MAP.md`](docs/MAP.md) → *Structure register*.
-
-**What is not yet in place** (a stranger reading this should know rather than infer):
-
-- No `CONTRIBUTING.md`, issue templates, or a "good first issue" label yet.
-- No single "who to ask" pointer for questions. File an issue.
-- The test-running command is in [`docs/DEV.md`](docs/DEV.md); there is no per-category CI badge
-  above yet.
+Start with [`CONTRIBUTING.md`](CONTRIBUTING.md). To find where things live, use
+[`docs/MAP.md`](docs/MAP.md), which also lists the concurrency-critical files and the files not to
+grow. Every change is checked against [`docs/MAINTAINABILITY.md`](docs/MAINTAINABILITY.md), and
+cross-cutting rules are in [`CLAUDE.md`](CLAUDE.md).
 
 ---
 
 ## License
 
-Cecelia Feijoa is licensed under **GPL-3.0-or-later** — see [`LICENSE`](LICENSE). This is
-inherited from the original `cecelia` R package (`GPL (>= 3)`) that this project ports.
-
-Third-party software it derives from, bundles, or depends on — including **celltrackR** (GPL-2.0),
-whose track-measure algorithms are reimplemented in `app/src/tasks/tracking/track_measures.jl` — is
-acknowledged in [`THIRD_PARTY.md`](THIRD_PARTY.md).
+**GPL-3.0-or-later** ([`LICENSE`](LICENSE)), inherited from the original `cecelia` R package.
+Third-party software it derives from, bundles or depends on, including **celltrackR** (GPL-2.0),
+is acknowledged in [`THIRD_PARTY.md`](THIRD_PARTY.md).

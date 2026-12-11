@@ -66,6 +66,12 @@ export const CAPABILITIES: Capability[] = [
   // Claude Code's prompt; refuses measuring/tracking/image versions and any run that replaces a result
   { group: 'runs', label: 'Runs a step or chain you agreed — asks first; adds new results, never changes yours',
     tools: ['run_task', 'run_chain'], kiwi: false, terminal: true },
+  // cecelia-autonomous run_scratch: Python with state on the open project, each call approved; writes to scratch/
+  { group: 'runs', label: 'Runs Python on your data to explore — asks first; keeps its files in scratch/',
+    tools: ['run_scratch'], kiwi: false, terminal: true },
+  // cecelia-autonomous promote_scratch: scratch code kept as a set-scope module, run once, outputs in analyses/
+  { group: 'runs', label: 'Keeps an analysis it explored as a step, reruns it — asks first',
+    tools: ['promote_scratch'], kiwi: false, terminal: true },
 
   { group: 'results', label: 'Populations, and gates as pictures', tools: ['get_populations', 'gate_plot', 'gate_cells_view'], kiwi: true, terminal: true },
   { group: 'results', label: 'A gate’s distribution, counts and example cells', tools: ['gate_histogram', 'gate_stats', 'gate_examples'], kiwi: true, terminal: true },
@@ -89,10 +95,12 @@ export const CAPABILITIES: Capability[] = [
   { group: 'viewer', label: 'Jump to a frame, open a plot, point at a control',
     tools: ['seek_viewer', 'open_analysis_board_plot', 'point_at_ui'], kiwi: false, terminal: true },
   { group: 'viewer', label: 'Change contrast, channels and 3D on the viewer', tools: ['set_viewer_view'], kiwi: false, terminal: true },
-  { group: 'viewer', label: 'Change how a plot is coloured or drawn', tools: ['set_plot_view'], kiwi: false, terminal: true },
+  { group: 'viewer', label: 'Change how a plot is coloured or drawn, or which populations it shows', tools: ['set_plot_view'], kiwi: false, terminal: true },
+  { group: 'viewer', label: 'Lay out the plots on a canvas in rows', tools: ['arrange_plots'], kiwi: false, terminal: true },
 
   { group: 'builds', label: 'A chain from what you ran', tools: ['suggest_chain', 'create_chain'], kiwi: false, terminal: true },
   { group: 'builds', label: 'An analysis board', tools: ['add_analysis_board'], kiwi: false, terminal: true },
+  { group: 'builds', label: 'Plots on a set’s Workbench — marked ✦', tools: ['add_to_workbench'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A figure of a cell — still or strip; changes only its own', tools: ['add_figure', 'set_figure', 'delete_figure'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A gate, filter or X-but-not-Y population — marked ✦; changes only its own', tools: ['add_gate', 'add_boolean_pop', 'add_filter_pop', 'set_gate', 'delete_gate'], kiwi: false, terminal: true },
   { group: 'builds', label: 'Populations that group a run’s clusters — marked ✦; regroups only its own', tools: ['add_cluster_pops', 'set_cluster_pops'], kiwi: false, terminal: true },

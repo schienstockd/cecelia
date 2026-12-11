@@ -265,7 +265,7 @@ end
 # black→colour (or white→colour) ramp the client uploads as a small 1D lookup texture; resolving it
 # here rather than in TypeScript is what keeps the legacy 30 colormaps from being re-guessed by name (originally the legacy viewer's set).
 #
-# `frameIntervalMin` and `spaceUnit` are for the on-image overlays (scale bar + elapsed time), which
+# `frameIntervalMin` and `spaceUnit` (`viewer_space_unit`) are for the on-image overlays (scale bar + elapsed time), which
 # are the legacy ones the browser has to match. Both are NULLABLE and that is the point: the interval
 # is minutes/frame from `img_physical_sizes`, which defaults a missing value to 1.0 — a real 1 min/frame
 # and "no idea" are indistinguishable in the number, so the flag decides and the client falls back to a
@@ -278,6 +278,18 @@ end
 # `img_physical_sizes`, the image-owned accessor, and `calibrated` says whether each axis is a REAL
 # measurement — that helper defaults a missing axis to 1.0 on purpose, indistinguishable from a genuine
 # 1 um/px, so a consumer that displays a scale must ask separately (see its docstring).
+# The unit the viewer labels lengths in (`spaceUnit`: scale bar, cursor readout, ruler). Those lengths
+# are `voxelUm` — `img_physical_sizes`, already converted to µm — so the label is µm, never the stored
+# unit (an image stored in nm would print µm values labelled "nm"). The one exception is an X or Y
+# unit with no known factor: `img_physical_sizes` leaves that number as stored, so it keeps its own name.
+function viewer_space_unit(meta::AbstractDict)::String
+    for A in ("X", "Y")
+        u = Cecelia._meta_axis_length_unit(meta, A)
+        (u isa AbstractString && !isempty(strip(u)) && Cecelia.length_unit_um(u) === nothing) && return String(u)
+    end
+    "µm"
+end
+
 function api_viewer_meta(req::HTTP.Request)
     q  = HTTP.queryparams(HTTP.URI(req.target))
     pu = get(q, "projectUid", ""); iu = get(q, "imageUid", "")
@@ -307,7 +319,7 @@ function api_viewer_meta(req::HTTP.Request)
             (something(channel_names(img; value_name = vnn), String[]),
              [sizes[3], sizes[2], sizes[1]],           # → [x, y, z], the renderer's axis order
              (; xy = :XY in ax, z = :Z in ax, t = has_t),
-             meta_str(img.meta, "PhysicalSizeUnit"),
+             viewer_space_unit(img.meta),
              has_t ? ts : nothing,
              img.name)
         catch
@@ -1175,6 +1187,24 @@ function _viewer_payload_pops(img, pt, vn)
     end
 end
 
+# `{colours: {value => hex}, groups: [{name, colour}]}` for a cluster column's cluster populations on
+# segmentation `vn` (`cluster_pop_colours`; `track` = a track-table column), named as the run names
+# them (`Cecelia.cluster_run_names`), or `nothing` when no population claims an id. Groups in the ids'
+# order, one per population name.
+function _viewer_value_groups(img, column::AbstractString, vn::AbstractString; track::Bool)
+    colours = cluster_pop_colours(img, column, vn; track)
+    isempty(colours) && return nothing
+    pt = Cecelia.cluster_column_pop_type(column, track ? :track : :cell)
+    names = Cecelia.cluster_run_names(Cecelia.ClusterNames(), img, vn, pt, column)
+    seen = Set{String}(); groups = NamedTuple{(:name, :colour),Tuple{String,String}}[]
+    for k in sort(collect(keys(colours)); by = k -> category_sort_key(something(tryparse(Float64, k), k)))
+        nm = get(names, k, k)
+        nm in seen && continue
+        push!(seen, nm); push!(groups, (; name = nm, colour = colours[k]))
+    end
+    (; colours, groups)
+end
+
 function api_viewer_overlays(req::HTTP.Request)
     q  = HTTP.queryparams(HTTP.URI(req.target))
     pu = get(q, "projectUid", ""); iu = get(q, "imageUid", "")
@@ -1208,9 +1238,11 @@ function api_viewer_overlays(req::HTTP.Request)
         ("track_source" in obs) && push!(extra, "track_source")
         # a result column or a marker by name (`CD4`, `af_CD4`) — whatever the read can resolve
         (!isempty(cby) && !isempty(selectable_cols(lp, [cby]))) && push!(extra, String(cby))
+        # …or a track clustering, each cell its track's value (`_add_track_colour_col!`)
+        tv = isempty(cby) ? nothing : _track_colour_values(img, vn, cby)
         view_centroid_cols(lp; order = [:x, :y, :z])
         isempty(extra) || select_cols(lp, extra)
-        df = as_df(lp)
+        df = _add_track_colour_col!(as_df(lp), tv, cby)
         # `size(df, 1)` and `hasproperty`, never `nrow`/`names` — `api/` does not import DataFrames, and
         # a test enforces it (those two would dispatch to Base and fail at runtime, not at load).
         n  = size(df, 1)
@@ -1275,14 +1307,19 @@ function api_viewer_overlays(req::HTTP.Request)
         # same reason, so the legend agrees with what a plot of this column would show. The movie
         # reads a column's scale through the same `_cb_scale_of`.
         scale = used === nothing ? nothing : _cb_scale_of([vals], used; kind_col = df[!, used],
-                                                          feature = !(used in obs))
+                                                          feature = tv === nothing && !(used in obs))
         kind = scale === nothing ? nothing : (scale.continuous ? "numeric" : "categorical")
         levels = kind == "categorical" ? scale.levels : nothing
         range_ = (kind == "numeric" && scale.range !== nothing) ? collect(scale.range) : nothing
+        # A cluster column with cluster populations draws the populations' colours (an id in none = no
+        # value), as the movie does (`_cb_groups`); `valueGroups` names them for the legend.
+        grp = kind == "categorical" ? _viewer_value_groups(img, used, vn; track = tv !== nothing) : nothing
         200, JSON3.write((; nCells = length(idx), nDropped = n - length(idx),
                             axes, hasT = has("centroid_t"), cells, pops,
                             colourColumns = obs, colourBy = used, valueKind = kind,
                             valueLevels = levels, valueRange = range_,
+                            valueColours = grp === nothing ? nothing : grp.colours,
+                            valueGroups = grp === nothing ? nothing : grp.groups,
                             values = vals, valueName = vn, popType = pt))
     catch e
         500, JSON3.write((; error = sprint(showerror, e)))
@@ -1581,9 +1618,25 @@ function api_viewer_overlay_legend(body_bytes::Vector{UInt8})
     column      = _wstr(data, :colourBy)
     img, err = _gating_image(project_uid, image_uid)
     err === nothing || return err
-    content = overlay_legend_content(img, column, get(data, :overlayPops, nothing),
-                                     get(data, :colourOverrides, nothing))
+    # the colour-by slots pool over the segmentations the capture DREW (the viewer's
+    # `pooledColourScale` over its pop layers), as the movie path does — not every segmentation
+    ops = get(data, :overlayPops, nothing)
+    content = overlay_legend_content(img, column, ops, get(data, :colourOverrides, nothing);
+                                     value_names = legend_drawn_segmentations(ops))
     200, JSON3.write((; ok = true, colourBy = content.colourBy, populations = content.populations))
+end
+
+# The segmentations a captured view's pop POINT layers draw (`overlayPops[].valueName`), or `nothing`
+# when it names none — `overlay_legend_content` then pools over every segmentation. A ribbon entry is
+# skipped — the viewer's `pooledColourScale` pools its point layers only, so a ribbon's segmentation adds
+# no levels there. A ribbon is told by its pop type: a track-grained one (`track` — cell-track and
+# whole-segmentation `_tracked` ribbons — or `trackclust`), never a point layer's type.
+_legend_is_ribbon(pp) = is_track_grained(_wstr_any(pp, :popType, "popType"))
+function legend_drawn_segmentations(overlay_pops)::Union{Nothing,Vector{String}}
+    overlay_pops isa AbstractVector || return nothing
+    vns = unique(String[v for v in (_wstr_any(pp, :valueName, "valueName") for pp in overlay_pops
+                                    if pp isa AbstractDict && !_legend_is_ribbon(pp)) if !isempty(v)])
+    isempty(vns) ? nothing : vns
 end
 
 # ── POST /api/viewer/pick-set ────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { applyStatUnitState, resolveStatUnitState, unitCountLabel, plotCaption, type StatUnitState } from './statUnitState'
+import { applyStatUnitState, resolveStatUnitState, statUnitApplies, unitCountLabel, plotCaption, type StatUnitState } from './statUnitState'
 
 describe('statUnitState', () => {
   it('fills BOTH fields when the level is settable, so nothing has to infer the default', () => {
@@ -78,7 +78,25 @@ describe('plotCaption — the line under an exported summary plot', () => {
                          noun: { one: 'image', many: 'images' } }))
       .toBe('n = 4 images · image medians')
   })
+  it('a point per image total says total, not "sums"', () => {
+    expect(plotCaption({ nLabel: 'n = 4 images', statUnit: 'image', imageAgg: 'sum',
+                         noun: { one: 'image', many: 'images' }, test: 'Kruskal-Wallis' }))
+      .toBe('n = 4 images · image totals · Kruskal-Wallis on the image totals')
+  })
   it('nothing when each point is a cell or track', () => {
     expect(plotCaption({ nLabel: '', statUnit: 'individual', imageAgg: 'mean', noun: mice, test: 'Welch t' })).toBe('')
+  })
+})
+
+describe('statUnitApplies', () => {
+  const base = { crossImage: true, imageMetric: false, composition: false, chartType: 'boxplot' }
+  it('a distribution chart across images has a summary level, with or without a measure', () => {
+    for (const chartType of ['boxplot', 'violin', 'strip', 'bar']) expect(statUnitApplies({ ...base, chartType })).toBe(true)
+  })
+  it('one image, a per-image metric, a composition or a non-distribution chart has none', () => {
+    expect(statUnitApplies({ ...base, crossImage: false })).toBe(false)
+    expect(statUnitApplies({ ...base, imageMetric: true })).toBe(false)
+    expect(statUnitApplies({ ...base, composition: true })).toBe(false)
+    expect(statUnitApplies({ ...base, chartType: 'histogram' })).toBe(false)
   })
 })

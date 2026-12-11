@@ -643,6 +643,10 @@ class PaneTest(unittest.TestCase):
         head = next(line for line in lines if "a.py:3" in line)
         self.assertRegex(head, r"^\s+dropped\s+\S+ fnut FIND confirmed  a\.py:3$")
         self.assertIn("↳ guard missing", text)
+        # A pane too narrow for the outcome counts wraps them under the first, losing none.
+        narrow = console.agents_block(state, 40, use_colour=False, keys=True)
+        i = narrow.index("      0 open · 1 fixed · 0 shipped")
+        self.assertEqual(narrow[i + 1], "      0 false pos · 1 dropped")
         self.assertIn("why out of scope", text)
         self.assertIn("fixed", next(line for line in lines if "b.py:9" in line))
         self.assertIn("no recital findings", text)

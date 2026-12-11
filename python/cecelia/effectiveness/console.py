@@ -39,7 +39,7 @@ from .agents import AgentRow, PrCache, agent_rows, session_badge
 from .claude_sessions import live_sessions
 from .git_context import recent_prs
 from . import auto_run, park
-from .judge_staleness import JudgeWarning, judge_record_warning, judge_store
+from .judge_staleness import JudgeWarning, judge_store
 from .log import OUTCOME_DISPLAY_ORDER, default_log_path, is_errored_run, read_events
 from .recital import ADVISORY_MARKERS, TAGGABLE_ADVISORY
 
@@ -61,6 +61,9 @@ from .palette import (
     VERMILLION as _VERMILLION,
     YELLOW as _YELLOW,
 )
+
+#: What a followed stream appends when an earlier judge warning no longer holds.
+JUDGE_CLEARED_LINE = "Weekly judge: earlier warning cleared"
 
 _RESET = "\033[0m"
 _BOLD = "\033[1m"
@@ -188,6 +191,9 @@ _MECHANISM_STYLE: dict[str, tuple[str, str]] = {
     "convention_check": ("conv", _MAGENTA),
     "result_review": ("rslt", _BLUISH_GREEN),
     "plan_review": ("plnr", _ORANGE),
+    # Mechanical (test_value.py), but its `untested` findings get tagged like a reviewer's, so it
+    # sits with them. Grey: every distinct swatch is taken.
+    "test_value": ("test", _GREY),
     # Grey, not sky blue: sky blue is the console's "good" (`_GOOD`), and a label in it read as a pass.
     "inventory_coverage": ("invt", _GREY),
     "maintainability_lint": ("mlnt", _GREY),
@@ -502,11 +508,78 @@ _ADVISORY = {m for ms in ADVISORY_MARKERS.values() for m in ms}
 _TAGGABLE = {m for ms in TAGGABLE_ADVISORY.values() for m in ms}
 
 
-def _tally_row(tally: _Tally, mech: str, *, use_colour: bool) -> str:
-    """Render one mechanism's tally as a compact single line, colour-coded."""
+def _tally_lines(tally: _Tally, mech: str, width: int, *, use_colour: bool) -> list[str]:
+    """One mechanism's tally, colour-coded, fitted to `width`: a row that would run off-screen
+    continues on the next line, under the counts, instead of losing its tail to `…`."""
+    tag, parts = _tally_parts(tally, mech, use_colour=use_colour)
+    return _pack(f"  {tag}  ", parts, width, use_colour=use_colour)
+
+
+#: How `_pack` joins a segment to the one before it: ` · ` between counts and outcomes, `,` between
+#: the markers of one mechanism, ` → ` from them to their outcomes.
+_DOT, _COMMA, _ARROW = " · ", ", ", " → "
+
+
+def _pack(head: str, parts: _t.Sequence[str | tuple[str, str]], width: int, *,
+          use_colour: bool) -> list[str]:
+    """Join `parts` after `head`, breaking onto lines indented to `head`'s width.
+
+    A string part starts a group and is joined with ` · `; a `(joiner, text)` pair continues
+    the group before it (`2 confirmed`, `→ 1 fixed`, `· 1 shipped`). A group that doesn't fit
+    on the line moves to the next whole; only a group wider than a line breaks inside, where a
+    `,` stays on the line it ends and a `→` starts the next. A segment wider than a line is clipped.
+    """
+    indent = " " * len(_ANSI_RE.sub("", head))
+    groups: list[list[tuple[str, str]]] = []
+    for part in parts:
+        if isinstance(part, tuple) and groups:
+            groups[-1].append(part)
+        else:
+            groups.append([(_DOT, part[1] if isinstance(part, tuple) else part)])
+
+    def vis(s: str) -> int:
+        return len(_ANSI_RE.sub("", s))
+
+    lines: list[str] = []
+    cur, cur_w = head, len(indent)
+
+    def add(joiner: str, text: str, first: bool) -> None:
+        nonlocal cur, cur_w
+        if first:
+            cur, cur_w = cur + text, cur_w + vis(text)
+        else:
+            cur, cur_w = cur + _col(_DIM, joiner, use_colour=use_colour) + text, cur_w + len(joiner) + vis(text)
+
+    def newline(joiner: str = "") -> None:
+        nonlocal cur, cur_w
+        lines.append(cur + (_col(_DIM, ",", use_colour=use_colour) if joiner == _COMMA else ""))
+        lead = joiner.lstrip() if joiner == _ARROW else ""
+        cur = indent + (_col(_DIM, lead, use_colour=use_colour) if lead else "")
+        cur_w = len(indent) + len(lead)
+
+    for g, group in enumerate(groups):
+        g_w = sum(len(j) + vis(t) for j, t in group) - len(_DOT)   # its first joiner isn't drawn
+        at_start = cur_w == len(indent)
+        if not at_start and cur_w + len(_DOT) + g_w > width:
+            newline()
+            at_start = True
+        for k, (joiner, text) in enumerate(group):
+            if k == 0:
+                add(_DOT, text, first=at_start)
+            elif cur_w + len(joiner) + vis(text) <= width:
+                add(joiner, text, first=False)
+            else:
+                newline(joiner)
+                add(joiner, text, first=True)
+    lines.append(cur)
+    return [_clip(line, width) for line in lines]
+
+
+def _tally_parts(tally: _Tally, mech: str, *, use_colour: bool) -> tuple[str, list[str | tuple[str, str]]]:
+    """The mechanism's coloured label and its segments, grouped as `_pack` reads them."""
     label = mech + " " * (_MECH_WIDTH - len(mech))
     tag = _col(_colour_for_label(mech), label, use_colour=use_colour)
-    parts: list[str] = []
+    parts: list[str | tuple[str, str]] = []
     runs = tally.runs.get(mech, 0)
     if runs:
         errored = tally.errored_runs.get(mech, 0)
@@ -522,32 +595,59 @@ def _tally_row(tally: _Tally, mech: str, *, use_colour: bool) -> str:
     required = {m: n for m, n in fnd.items() if m not in _ADVISORY}
     advisory = {m: n for m, n in fnd.items() if m in _ADVISORY}
     if fnd:
-        markers = ", ".join(
+        markers = [
             _col(_MARKER_COLOUR.get(marker, _YELLOW), f"{n} {marker}", use_colour=use_colour)
-            for marker, n in sorted(required.items(), key=lambda x: -x[1]))
+            for marker, n in sorted(required.items(), key=lambda x: -x[1])]
         res = tally.resolved.get(mech, {})
-        outcomes = " · ".join(
+        outcomes = [
             _col(_OUTCOME_COLOUR.get(o, _GREY), f"{res[o]} {_OUTCOME_SHORT.get(o, o)}",
                  use_colour=use_colour)
             for o in (*OUTCOME_DISPLAY_ORDER, *sorted(set(res) - set(OUTCOME_DISPLAY_ORDER)))
-            if res.get(o))
+            if res.get(o)]
         if required:
-            parts.append(markers + (_col(_DIM, " → ", use_colour=use_colour) + outcomes
-                                    if outcomes else ""))
+            # Each marker and outcome its own segment, so a narrow pane can break between any two.
+            parts.append(markers[0])
+            parts.extend((_COMMA, m) for m in markers[1:])
+            if outcomes:
+                parts.append((_ARROW, outcomes[0]))
+                parts.extend((_DOT, o) for o in outcomes[1:])
         # Advisory notes apart: their tag is optional, so a fix of one isn't a required outcome.
         fixed = tally.advisory_resolved.get(mech, {}).get("fixed_pre_commit", 0)
         for marker, n in sorted(advisory.items(), key=lambda x: -x[1]):
-            parts.append(_col(_MARKER_COLOUR.get(marker, _YELLOW), f"{n} {marker}", use_colour=use_colour)
-                         + (_col(_DIM, " → ", use_colour=use_colour)
-                            + _col(_OUTCOME_COLOUR.get("fixed_pre_commit", _GREY), f"{fixed} tagged fixed",
-                                   use_colour=use_colour) if fixed and marker in _TAGGABLE else ""))
+            parts.append(_col(_MARKER_COLOUR.get(marker, _YELLOW), f"{n} {marker}", use_colour=use_colour))
+            if fixed and marker in _TAGGABLE:
+                parts.append((_ARROW, _col(_OUTCOME_COLOUR.get("fixed_pre_commit", _GREY),
+                                           f"{fixed} tagged fixed", use_colour=use_colour)))
     elif tally.resolved.get(mech):
         # Resolutions whose findings fell outside the seeded window — still worth a count.
         res = tally.resolved[mech]
-        parts.append(" · ".join(
+        parts.extend(
             _col(_OUTCOME_COLOUR.get(o, _GREY), f"{n} {_OUTCOME_SHORT.get(o, o)}",
-                 use_colour=use_colour) for o, n in res.items()))
-    return f"{tag}  " + _col(_DIM, " · ", use_colour=use_colour).join(parts)
+                 use_colour=use_colour) for o, n in res.items())
+    return tag, parts
+
+
+def _is_quiet(tally: _Tally, mech: str) -> bool:
+    """Ran, and nothing else to say: no skip, no errored run, no finding, no resolution."""
+    return bool(tally.runs.get(mech)) and not (
+        tally.skipped.get(mech) or tally.errored_runs.get(mech) or tally.findings.get(mech)
+        or tally.resolved.get(mech) or tally.advisory_resolved.get(mech))
+
+
+def _quiet_lines(tally: _Tally, mechs: _t.Sequence[str], width: int, *, use_colour: bool) -> list[str]:
+    """The quiet mechanisms on one row. Recital runs the mechanical checks together, so their
+    counts usually match and the row says it once — `invt · mlnt · chlg · 99 runs, nothing
+    flagged`; counts that differ (a window reaching back before a check existed) go per label."""
+    counts = {tally.runs[m] for m in mechs}
+    tags = [_col(_colour_for_label(m), m, use_colour=use_colour) for m in mechs]
+    if len(counts) == 1:
+        n = counts.pop()
+        cells = tags
+        tail = f"{n} run{'' if n == 1 else 's'}, nothing flagged"
+    else:
+        cells = [t + f" {tally.runs[m]}" for t, m in zip(tags, mechs)]
+        tail = "runs, nothing flagged"
+    return _pack("  ", [*cells, _col(_DIM, tail, use_colour=use_colour)], width, use_colour=use_colour)
 
 
 def advisory_slugs(events: _t.Iterable[dict]) -> set[str]:
@@ -743,9 +843,9 @@ def _agent_detail(row: AgentRow, width: int, *, use_colour: bool) -> list[str]:
         return [*lines, _col(_DIM, pad + "no recital findings", use_colour=use_colour)]
     words = {**_OUTCOME_SHORT, "unresolved": "open"}
     counts = {o: sum(out == o for _, out, _ in row.findings) for o in _DETAIL_OUTCOMES}
-    tally = " · ".join(_col(_OUTCOME_COLOUR.get(o, _GREY) if n else _DIM, f"{n} {words[o]}",
-                            use_colour=use_colour) for o, n in counts.items())
-    lines.append(_clip(pad + tally, width))
+    lines.extend(_pack(pad, [_col(_OUTCOME_COLOUR.get(o, _GREY) if n else _DIM, f"{n} {words[o]}",
+                                  use_colour=use_colour) for o, n in counts.items()],
+                       width, use_colour=use_colour))
     gutter = pad + " " * 10      # under the outcome word
     for finding, outcome, res in row.findings:
         block = _render_finding_block(finding, width=width - len(gutter), use_colour=use_colour,
@@ -806,7 +906,7 @@ def agents_block(state: "DashboardState", width: int, *, use_colour: bool,
 def _hr(label: str, width: int, *, use_colour: bool) -> str:
     """`── label ─────────` divider — same look as task_console.jl's `── activity ──`."""
     dash_count = max(0, width - len(label) - 4)
-    return _col(_DIM, f"── {label} " + "─" * dash_count, use_colour=use_colour)
+    return _col(_DIM, _clip(f"── {label} " + "─" * dash_count, width), use_colour=use_colour)
 
 
 def _finding_head_line(event: dict, *, use_colour: bool, with_context: bool = True) -> str:
@@ -894,7 +994,8 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
       - Title line: name · log path · current local time
       - Header counters: total runs · total findings by marker · total resolved by outcome
       - `judge_warning`, when given: the weekly judge has stopped or failed (`judge_staleness`)
-      - `── by mechanism ──` block: one row per mechanism
+      - `── by mechanism ──` block: one row per mechanism that flagged or skipped something
+        (wrapping when it outgrows the width), then one shared row for those that only ran
       - `── recent findings ──` pane: newest N findings with capped descriptions, scrolled by
         PgUp/PgDn (`state.findings_offset`) when they outgrow it
       - `── activity ──` pane: newest M event lines
@@ -951,8 +1052,8 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
                                  use_colour=use_colour))
     if total_resolved:
         header_parts.append(_col(_GOOD, f"{total_resolved} resolved", use_colour=use_colour))
-    chrome.append(_col(_DIM, " · ", use_colour=use_colour).join(header_parts) or
-                  _col(_DIM, "no events yet", use_colour=use_colour))
+    chrome.extend(_pack("", header_parts, width, use_colour=use_colour) if header_parts else
+                  [_col(_DIM, "no events yet", use_colour=use_colour)])
     if judge_warning:
         chrome.append(_clip(_col(_YELLOW, judge_warning, use_colour=use_colour), width))
     if state.auto_run:
@@ -960,14 +1061,20 @@ def render_dashboard(state: DashboardState, log_path: pathlib.Path, *,
     chrome.append("")
     chrome.extend(agents_block(state, width, use_colour=use_colour))
 
-    # By-mechanism block (compact — one row per mechanism, still counts as chrome so it
+    # By-mechanism block (compact — still counts as chrome so it
     # doesn't compete with the findings pane for the row budget).
     seen_mechs = sorted(set(state.tally.runs) | set(state.tally.skipped) | set(state.tally.findings)
                         | set(state.tally.resolved), key=_mech_rank)
     if seen_mechs:
         chrome.append(_hr("by mechanism", width, use_colour=use_colour))
+        # A mechanism that only ran — nothing skipped, errored or flagged — says one number;
+        # those share a row (`invt 99 · mlnt 99 · …`) instead of a row each.
+        quiet = [m for m in seen_mechs if _is_quiet(state.tally, m)]
         for mech in seen_mechs:
-            chrome.append(_clip("  " + _tally_row(state.tally, mech, use_colour=use_colour), width))
+            if mech not in quiet:
+                chrome.extend(_tally_lines(state.tally, mech, width, use_colour=use_colour))
+        if quiet:
+            chrome.extend(_quiet_lines(state.tally, quiet, width, use_colour=use_colour))
         chrome.append("")
 
     # ── Budgeted panes ────────────────────────────────────────────────────────────────────
@@ -1057,6 +1164,7 @@ _MECHANICAL_RUN_COUNT: dict[str, tuple[str, str]] = {
     "maintainability_lint_run": ("files_checked", "checked"),
     "changelog_check_run": ("defaults_changed", "default(s) changed"),
     "licence_check_run": ("packages_checked", "package(s) checked"),
+    "test_value_run": ("findings", "finding(s)"),
     "citation_currency_run": ("staged_files_checked", "staged"),
 }
 
@@ -1277,10 +1385,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _terminal_size(default: tuple[int, int] = (_DEFAULT_WIDTH, 40)) -> tuple[int, int]:
-    """Return `(cols, rows)`, floor-clamped so a truly tiny report still renders the counters."""
+    """Return `(cols, rows)`. Never wider than the terminal — a frame drawn wider than a narrow
+    pane wraps every long row back to column 0; the floors only keep the arithmetic sane."""
     try:
         size = shutil.get_terminal_size(default)
-        return (max(60, size.columns), max(15, size.lines))
+        return (max(20, size.columns), max(15, size.lines))
     except (ValueError, OSError):
         return default
 
@@ -1291,8 +1400,14 @@ def _terminal_width(default: int = _DEFAULT_WIDTH) -> int:
 
 def _run_stream_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
                      *, out: _t.TextIO, use_colour: bool, follow: bool, width: int) -> int:
-    """Append-only formatted event stream. What `... | tee out.log` produces."""
-    judge_warning = judge_record_warning(judge_store(log_path))
+    """Append-only formatted event stream. What `... | tee out.log` produces.
+
+    A followed stream can run for days, so the judge warning is re-checked on every event and a
+    change is appended as a new line — a new failure, or `judge warning cleared` once a later pass
+    supersedes it. The stream can't take back a printed line; it can only say what changed.
+    """
+    judge = JudgeWarning(judge_store(log_path))
+    judge_warning = judge.get()
     if judge_warning:
         print(_col(_YELLOW, judge_warning, use_colour=use_colour), file=out, flush=True)
     line = auto_run_line()
@@ -1307,6 +1422,12 @@ def _run_stream_mode(seed_events: _t.Iterable[dict], log_path: pathlib.Path,
     try:
         start = log_path.stat().st_size if log_path.exists() else 0
         for event in follow_events(log_path, start_offset=start):
+            now = judge.get()
+            if now != judge_warning:
+                judge_warning = now
+                print(_col(_YELLOW, now, use_colour=use_colour) if now
+                      else _col(_BLUISH_GREEN, JUDGE_CLEARED_LINE, use_colour=use_colour),
+                      file=out, flush=True)
             line = format_event(event, use_colour=use_colour, width=width)
             if line is not None:
                 print(line, file=out, flush=True)

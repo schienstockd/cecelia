@@ -10,6 +10,10 @@ share a reviewed branch or a file come as one bundle (verify's grouping): `fix n
 on all of them, `one by one` splits it back into single cards. Every answer is an append-only event in `~/.cecelia-effectiveness/review.jsonl`; an undo is a
 correcting event, never an edit. The weekly pass applies the events at the start of the next pass.
 
+Before them, the fixture cuts the pass staged for `test-data/NEEDS.toml` (`fixture_requests.py`):
+`accept` moves one into this checkout's `test-data/` (`fixture_accept.py`; you commit it: it is lab
+data), `discard` drops it and the next pass cuts the next candidate. These act on files, not the log.
+
 Last, the record's rule proposals: `edit the rule` starts a session briefed on the CLAUDE.md section
 and the findings that broke it; `reject` drops it. Either way the next pass counts only the findings
 made after the answer, so a rule is proposed again only if sessions keep breaking it.
@@ -65,6 +69,7 @@ _record = _load_sibling("record")
 _issues = _load_sibling("issues")
 _rules = _load_sibling("rules")
 _verify = _load_sibling("verify")
+_fixture_requests = _load_sibling("fixture_requests")
 
 REVIEW_SCHEMA_VERSION = 1
 
@@ -75,7 +80,11 @@ ANSWERS: dict[str, dict[str, tuple[str, str] | None]] = {
     "decide": {"w": ("bug_status", "wont_fix"), "o": ("bug_status", "open"), "a": ("bug_status", "open")},
     "work": {"f": ("bug_work", "fix_session"), "w": ("bug_status", "wont_fix")},
     "bundle": {"f": ("bug_work", "fix_session"), "s": None},
+    # the bugs an --auto session called `not_real` (`settle`): one won't-fix closes them all
+    "agreed": {"w": ("bug_status", "wont_fix"), "s": None},
     "rule": {"e": ("rule_status", "accepted"), "r": ("rule_status", "rejected")},
+    # a staged fixture cut: acts on files (`fixture_accept.py`), records nothing in the log
+    "cut": {"y": None, "d": None},
 }
 REVIEW_EVENTS = ("bug_status", "bug_work", "rule_status")
 _CONTROL = {"n": "skip", "z": "undo", "q": "quit"}
@@ -138,18 +147,32 @@ def current(reviews: _t.Iterable[dict]) -> dict[tuple[str, str, str], dict]:
     return out
 
 
+def bug_keys(b: dict) -> list[str]:
+    """Every key a bug stands for: a merged bug (`bugs._merge`) carries its members' in `sources`."""
+    return list(b.get("sources") or ([b["key"]] if b.get("key") else []))
+
+
 def late_answers(record: dict, now: dict[tuple[str, str, str], dict],
                  older: _t.Sequence[dict]) -> dict[tuple[str, str], dict]:
-    """(event, bug key) → the latest answer given to an `older` record after `record`'s pass started."""
+    """(event, bug key) → the latest answer given to an `older` record after `record`'s pass started.
+    An answer to a merged bug counts for every key it stands for (`bug_keys`)."""
     start = (record.get("run") or {}).get("ts") or ""
     late: dict[tuple[str, str], dict] = {}
     for r in older:
-        keys = {b["id"]: b["key"] for b in r.get("bugs", [])}
+        keys = {b["id"]: bug_keys(b) for b in r.get("bugs", [])}
         for (date, event, ref), row in now.items():
             if date == r["date"] and ref in keys and row.get("ts", "") > start and row.get("value") is not None:
-                if row["ts"] > late.get((event, keys[ref]), {}).get("ts", ""):
-                    late[(event, keys[ref])] = row
+                for key in keys[ref]:
+                    if row["ts"] > late.get((event, key), {}).get("ts", ""):
+                        late[(event, key)] = row
     return late
+
+
+def late_answer(late: dict[tuple[str, str], dict], event: str, b: dict | None) -> dict | None:
+    """The latest of `late_answers` for any key `b` stands for: an answer on the older record to a
+    bug this record's pass folded into another lead reaches that lead."""
+    rows = [late[(event, k)] for k in bug_keys(b or {}) if (event, k) in late]
+    return max(rows, key=lambda r: r.get("ts") or "") if rows else None
 
 
 def apply_reviews(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] = ()) -> dict:
@@ -158,14 +181,14 @@ def apply_reviews(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[d
     `owner_answer`, a fix session sets `fix_session` (its time; the issue mirror labels it).
 
     `older`: earlier records whose answers came after `record`'s pass started. The owner was still
-    working the older record then, so those answers apply here too, matched by bug key; the latest
-    answer per bug wins."""
+    working the older record then, so those answers apply here too, matched by bug key (a merged bug's
+    `sources` included, either side); the latest answer per bug wins."""
     now = current(reviews)
     record = json.loads(json.dumps(record))   # deep copy; the caller's record is left alone
     late = late_answers(record, now, older)
 
     def answer(event: str, b: dict) -> dict | None:
-        rows = [r for r in (now.get((record["date"], event, b["id"])), late.get((event, b.get("key"))))
+        rows = [r for r in (now.get((record["date"], event, b["id"])), late_answer(late, event, b))
                 if r and r.get("value") is not None]
         return max(rows, key=lambda r: r.get("ts") or "") if rows else None
 
@@ -204,6 +227,65 @@ UNTESTED_FIX = ("This is a test gap, not a defect: the code may well be right. T
                 "--at <file>:<lo>-<hi>` over the function's lines. Change the code only if that test shows it is wrong.")
 
 
+def _fixture_accept():
+    """`scripts/fixture_accept.py`, loaded on first use (it puts `scripts/` on the path)."""
+    spec = _importlib_util.spec_from_file_location("_judge_fixture_accept", _REPO / "scripts" / "fixture_accept.py")
+    mod = _importlib_util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def cut_items(test_data: pathlib.Path | None = None, root: pathlib.Path | None = None) -> list[dict]:
+    """One item per open fixture request with a staged cut waiting (`fixture_requests.stage_cuts`). Read
+    live, not from the record: the record says only how many, and an accept or discard ends it at once."""
+    try:
+        requests = _fixture_requests.open_requests(test_data or _REPO / "test-data")
+    except OSError:
+        return []
+    return [{"kind": "cut", "ref": rid} for rid in sorted(requests)
+            if _fixture_requests.staged(rid, root) is not None]
+
+
+def describe_cut(rid: str, *, test_data: pathlib.Path | None = None, root: pathlib.Path | None = None,
+                 width: int = 100, use_colour: bool = True) -> list[str]:
+    """The card for a staged cut: what the request is for, where the cut came from, what to check."""
+    test_data = test_data or _REPO / "test-data"
+    r = _fixture_requests.open_requests(test_data).get(rid) or {}
+    c = _fixture_requests.staged(rid, root) or {}
+    out = [f"  {_col(ORANGE, 'fixture cut', use_colour=use_colour)}  {_col(_BOLD, rid, use_colour=use_colour)}"]
+    texts = {"Needed for": r.get("why"),
+             "Waiting on it": "; ".join(r.get("waiting", [])) or None,
+             "The cut": (f"{c.get('cells')} cells from `{c.get('source_project')}` image `{c.get('uid')}`"
+                         + (" (a crop " + " × ".join(f"{hi - lo} {ax}" for ax, (lo, hi) in c["box"].items()) + ")"
+                            if c.get("box") else "") + f". Properties: {', '.join(c.get('properties', []))}. "
+                         f"Open the source image in Cecelia to look at it; the cut is in `{c.get('dir')}`."),
+             "Check by eye": (f"it has {', '.join(c['confirm'])}: no file shows that, so accept confirms it."
+                              if c.get("confirm") else None),
+             "Accept": (f"copies it into `{test_data}` and marks the request met. Nothing is committed: "
+                        "it is lab data and the repo is public, so commit it yourself.")}
+    colours = {"Needed for": BLUE, "Waiting on it": GREY, "The cut": BLUE, "Check by eye": YELLOW, "Accept": SKY_BLUE}
+    for label, text in texts.items():
+        if text:
+            out += ["", "  " + _col(colours[label], label, use_colour=use_colour)]
+            out += _paragraph(text, width=width, use_colour=use_colour)
+    return out
+
+
+def act_on_cut(rid: str, key: str, *, test_data: pathlib.Path | None = None,
+               root: pathlib.Path | None = None) -> str | None:
+    """`y` accepts the staged cut, `d` discards it. None when done, else why it wasn't."""
+    acc = _fixture_accept()
+    if key == "d":
+        acc.discard(rid, root=root)
+        return None
+    c = _fixture_requests.staged(rid, root) or {}
+    try:
+        acc.accept(rid, confirm=tuple(c.get("confirm", [])), test_data=test_data or _REPO / "test-data", root=root)
+    except SystemExit as e:   # its refusals are messages for the owner
+        return str(e)
+    return None
+
+
 def work_items(record: dict) -> list[dict]:
     """Every open bug, live ones first, except a decide item the owner hasn't answered yet and a
     `guard` one: parked (`bugs.py`), though a record from before parking still has it `open`."""
@@ -227,7 +309,7 @@ def pending(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] =
     reviews = list(reviews)
     now = current(reviews)
     late = late_answers(record, now, older)
-    keys = {b["id"]: b.get("key") for b in record.get("bugs", [])}
+    bugs = {b["id"]: b for b in record.get("bugs", [])}
     start = (record.get("run") or {}).get("ts") or ""
     # a rule answered on an older record after this pass proposed it again: the answer covers this one too
     late_rules = {rule for rule, ts in rule_answers(older, reviews).items() if start and _rules._utc(ts) > _rules._utc(start)}
@@ -237,7 +319,7 @@ def pending(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] =
         row = now.get((record["date"], event, ref))
         if row and row.get("value") is not None:
             return row["value"]
-        return (late.get((event, keys.get(ref))) or {}).get("value")
+        return (late_answer(late, event, bugs.get(ref)) or {}).get("value")
 
     def answered(item: dict) -> bool:
         if item["kind"] == "rule":
@@ -270,6 +352,43 @@ def bundles(record: dict, items: _t.Sequence[dict], apart: _t.Collection[str] = 
             continue   # in a bundle already placed
         out.append({"kind": "bundle", "ref": refs[0], "refs": refs} if len(refs) > 1 else it)
     return out
+
+
+def settle(record: dict, items: _t.Sequence[dict], tried: _t.Mapping[str, dict],
+           landed: _t.Collection[str] = (), apart: _t.Collection[str] = ()) -> tuple[list[dict], list[str]]:
+    """`items` without the work that needs no session. A bug a commit on main names (the record's
+    `fix_landed`, or a key in `landed`: named since the pass) is dropped: the next pass re-checks it,
+    and `[f]` would only hear the agent say it's done. Every bug an `--auto` session called `not_real`
+    (`tried`) comes as one `agreed` card where the first one was, so one won't-fix answers them all;
+    `apart` (the owner split it) stay single. Returns the items and the dropped bug ids."""
+    by_id = {b["id"]: b for b in record.get("bugs", [])}
+
+    def work(it: dict) -> dict | None:
+        return by_id.get(it["ref"]) if it["kind"] == "work" else None
+    gone = [it["ref"] for it in items if (b := work(it)) and (b.get("fix_landed") or b["key"] in landed)]
+    agreed = [it["ref"] for it in items if (b := work(it)) and it["ref"] not in gone and it["ref"] not in apart
+              and (tried.get(b["key"]) or {}).get("outcome") == "not_real"]
+    out: list[dict] = []
+    for it in items:
+        if it["kind"] == "work" and it["ref"] in gone:
+            continue
+        if it["kind"] == "work" and it["ref"] in agreed:
+            if it["ref"] == agreed[0]:
+                out.append({"kind": "agreed", "ref": agreed[0], "refs": agreed})
+            continue
+        out.append(it)
+    return out, gone
+
+
+def landed_since_pass(record: dict, keys: _t.Collection[str],
+                      main: pathlib.Path | None = None) -> dict[str, list[dict]]:
+    """Keys a commit on origin/main names since the record's pass, with those commits: fixed by hand
+    after the pass, or by a PR that merged after its `--auto` run stopped. Reads origin/main as `main`
+    (the main checkout) last fetched it; a caller that needs it current fetches first."""
+    if not keys:
+        return {}
+    bugs = _load_sibling("bugs")
+    return bugs.landed_fixes(keys, (record.get("run") or {}).get("sha"), "origin/main", main or main_checkout())
 
 
 def _origin(bug: dict) -> str:
@@ -548,7 +667,7 @@ def default_launch(prompt: str, cwd: pathlib.Path) -> str | None:
 #: is sky blue against won't-fix's vermillion, not green (lost to red-green colour blindness).
 _LABELS = {"w": ("won't fix", VERMILLION), "o": ("follow recommendation", SKY_BLUE), "a": ("answer", REDDISH_PURPLE),
            "f": ("fix now", BLUE), "s": ("one by one", GREY), "e": ("edit the rule", BLUE),
-           "r": ("reject", VERMILLION)}
+           "r": ("reject", VERMILLION), "y": ("accept", SKY_BLUE), "d": ("discard", VERMILLION)}
 _VERDICT_COLOUR = {"decide": ORANGE, "fix": VERMILLION, "guard": YELLOW, "fixed": SKY_BLUE, "dismiss": GREY}
 #: Section label → colour, in the order they are shown; a card shows the ones it has text for.
 _SECTIONS = (("Question", BLUE), ("Bug", BLUE), ("Verified", ORANGE), ("Auto-fix", BLUE),
@@ -631,6 +750,15 @@ def describe(record: dict, item: dict, *, width: int = _MAX_WIDTH, use_colour: b
         out = ["  " + _col(_BOLD, f"{len(item['refs'])} bugs on one branch or file", use_colour=use_colour)
                + _col(_DIM, ": one session fixes them together; the brief carries each one's evidence",
                       use_colour=use_colour)]
+        for ref in item["refs"]:
+            out += ["", *describe(record, {"kind": "work", "ref": ref}, width=width, use_colour=use_colour,
+                                  evidence=False)]
+        return out
+    if item["kind"] == "agreed":
+        out = ["  " + _col(_BOLD, f"{len(item['refs'])} bug(s) the auto-fix agent found nothing to fix in",
+                           use_colour=use_colour)
+               + _col(_DIM, ": already fixed on main, or intended. [w] closes them all as won't fix; "
+                            "[s] shows them one by one", use_colour=use_colour)]
         for ref in item["refs"]:
             out += ["", *describe(record, {"kind": "work", "ref": ref}, width=width, use_colour=use_colour,
                                   evidence=False)]
@@ -726,7 +854,9 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
               path: pathlib.Path | None = None, use_colour: bool = True, width: int | None = None,
               fullscreen: bool = False, launch: _t.Callable[[str, pathlib.Path], str | None] = default_launch,
               cwd: pathlib.Path | None = None, older: _t.Sequence[dict] = (),
-              newest: str | None = None) -> int:
+              newest: str | None = None, test_data: pathlib.Path | None = None,
+              cuts: pathlib.Path | None = None,
+              landed: _t.Callable[[dict, _t.Collection[str]], _t.Collection[str]] = landed_since_pass) -> int:
     """Walk the queue; returns how many answers were recorded this session (net of undos). `older`:
     the records before this one, whose late answers count as answers here (`apply_reviews`).
     `newest`: the newest pass record's date when it isn't this one; every screen then says this record
@@ -741,6 +871,10 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     (`read_key` on a terminal, no Enter); `read` reads a line: the typed answer, and the key when
     `press` is None. Full screen, PgUp/PgDn and ↑/↓ (the wheel) scroll a card taller than the terminal, and every paint
     re-measures it, so a resize (`RESIZE` from `press`) re-wraps the card.
+    The staged fixture cuts (`cut_items`, read from `cuts`, accepted into `test_data`) come first: each
+    is a quick look, and it unblocks the tests waiting on it.
+    Work that needs no session (`settle`) isn't offered: a bug a commit on main names (`landed` looks
+    once, at the start), and the `--auto` `not_real` ones come as one `agreed` card.
     """
     press = press or read
     fixed_width = width
@@ -750,20 +884,30 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
         return fixed_width or min(cols, _MAX_WIDTH), rows
     base = record
 
+    tried = read_auto()
+    on_main = landed(record, {b["key"] for b in record.get("bugs", []) if b["status"] == "open"})
+
     def state() -> tuple[dict, list[dict], int]:
         rec = apply_reviews(base, read_reviews(path), older)
         left = [it for it in pending(rec, read_reviews(path), older) if (it["kind"], it["ref"]) not in skipped]
-        return rec, bundles(rec, left, apart), len(items_of(rec))
+        left, gone[:] = settle(rec, left, tried, on_main, apart)
+        staged = [it for it in cut_items(test_data, cuts) if ("cut", it["ref"]) not in skipped]
+        return rec, staged + bundles(rec, left, apart), len(items_of(rec))
 
     skipped: set[tuple[str, str]] = set()
-    apart: set[str] = set()   # bundled bugs the owner asked to see one by one
+    apart: set[str] = set()   # bundled or agreed bugs the owner asked to see one by one
+    gone: list[str] = []   # pending work a commit on main names: not offered (`settle`)
     rec, items, total = state()
     counts = {k: sum(it["kind"] == k for it in items) for k in ANSWERS}
-    work = counts["work"] + sum(len(it["refs"]) for it in items if it["kind"] == "bundle")
+    work = counts["work"] + sum(len(it["refs"]) for it in items if it["kind"] in ("bundle", "agreed"))
     sessions = f" in {counts['work'] + counts['bundle']} session(s)" if counts["bundle"] else ""
     title = (_col(_BOLD, "Weekly judge review", use_colour=use_colour) + "  "
              + _col(_DIM, f"{record['date']} · {counts['decide']} to decide · {work} to work{sessions}"
-                    + (f" · {counts['rule']} rule proposal(s)" if counts["rule"] else ""), use_colour=use_colour))
+                    + (f" · {counts['rule']} rule proposal(s)" if counts["rule"] else "")
+                    + (f" · {counts['cut']} fixture cut(s)" if counts["cut"] else ""), use_colour=use_colour))
+    if gone:
+        title += "\n" + _col(_DIM, f"  {len(gone)} not shown: a commit on main names them ({', '.join(gone)}); "
+                                   "the next pass re-checks them", use_colour=use_colour)
     if newest and newest != record["date"]:
         title += "\n" + _col(YELLOW, f"  superseded by {newest}: answers given there don't show here",
                              use_colour=use_colour)
@@ -773,9 +917,11 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                              + (": no rule proposals" if step == "rules" else ""), use_colour=use_colour)
     if not items:
         print(title, file=out)
-        print(_col(SKY_BLUE, "  nothing to review: every open bug and rule proposal is answered", use_colour=use_colour), file=out)
+        print(_col(SKY_BLUE, "  nothing to review: every open bug, rule proposal and fixture cut is answered",
+                   use_colour=use_colour), file=out)
         return 0
     done: list[tuple[list[dict], str, str]] = []   # (event rows, key, card ref) per answer this session, for undo
+    acted: list[str] = []   # fixture cuts accepted or discarded this session
     status = ""   # the last answer, shown under the title of the next card
     if fullscreen:
         out.write(_ENTER)
@@ -806,8 +952,9 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
             label_ref = " + ".join(refs)
 
             def card(w: int) -> list[str]:
-                return [_hr(f"{label_ref} · {kind} · {len(items)} left", w, use_colour=use_colour),
-                        *describe(rec, item, width=w, use_colour=use_colour)]
+                body = (describe_cut(item["ref"], test_data=test_data, root=cuts, width=w, use_colour=use_colour)
+                        if kind == "cut" else describe(rec, item, width=w, use_colour=use_colour))
+                return [_hr(f"{label_ref} · {kind} · {len(items)} left", w, use_colour=use_colour), *body]
             offset = 0
             while True:   # scroll and resize repaint this card; any other key answers it
                 offset, page = show(card, offset)
@@ -824,7 +971,7 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
             if key == "q":
                 break
             if key == "n":
-                skipped.update(("work" if kind == "bundle" else kind, r) for r in refs)
+                skipped.update(("work" if kind in ("bundle", "agreed") else kind, r) for r in refs)
             elif key == "z":
                 if not done:
                     status = _col(YELLOW, "  nothing to undo in this session", use_colour=use_colour)
@@ -834,11 +981,21 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                         append_review(prev["event"], prev["record"], prev["ref"], None, corrects=prev["id"], path=path)
                     status = _col(REDDISH_PURPLE, f"  ↺ undid {prev_ref} = {_LABELS[prev_key][0]}",
                                   use_colour=use_colour)
-            elif key == "s" and kind == "bundle":
+            elif key == "s" and kind in ("bundle", "agreed"):
                 apart.update(refs)
                 status = _col(GREY, f"  {label_ref} → one by one", use_colour=use_colour)
             elif key not in keys:
                 status = _col(YELLOW, f"  press one of: {', '.join([*keys, *_CONTROL])}", use_colour=use_colour)
+            elif kind == "cut":   # files, not the log: no undo, so `z` stays with the last bug answer
+                failed = act_on_cut(item["ref"], key, test_data=test_data, root=cuts)
+                if failed:
+                    skipped.add(("cut", item["ref"]))   # it would come straight back; the next run asks again
+                    status = _col(YELLOW, f"  {item['ref']}: {_record.one_line(failed)}", use_colour=use_colour)
+                else:
+                    label, colour = _LABELS[key]
+                    acted.append(item["ref"])
+                    status = _col(colour, f"  ✓ {item['ref']} → {label}"
+                                  + (" (commit test-data yourself)" if key == "y" else ""), use_colour=use_colour)
             else:
                 event, value = keys[key]
                 note = None
@@ -869,18 +1026,19 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
                                      key, label_ref))
                         status = _col(BLUE, f"  ✓ {label_ref} → {'fix' if key == 'f' else 'rule'} session ended",
                                       use_colour=use_colour)
-                else:
-                    done.append(([append_review(event, record["date"], item["ref"], value, note=note, path=path)],
-                                 key, item["ref"]))
+                else:   # an `agreed` card answers each of its bugs; one undo takes them all back
+                    done.append(([append_review(event, record["date"], r, value, note=note, path=path)
+                                  for r in refs], key, label_ref))
                     label, colour = _LABELS[key]
-                    status = _col(colour, f"  ✓ {item['ref']} → {label}", use_colour=use_colour)
+                    status = _col(colour, f"  ✓ {label_ref} → {label}", use_colour=use_colour)
             rec, items, total = state()
     finally:
         if fullscreen:
             out.write(_LEAVE)
             out.flush()
-    left_n = len(pending(apply_reviews(base, read_reviews(path), older), read_reviews(path), older))
-    answered = sum(len(rows) for rows, _, _ in done)   # per bug: a bundle's fix now answers each of its bugs
+    left_n = (len(pending(apply_reviews(base, read_reviews(path), older), read_reviews(path), older)) - len(gone)
+              + len(cut_items(test_data, cuts)))
+    answered = sum(len(rows) for rows, _, _ in done) + len(acted)   # per bug: a bundle's fix now answers each
     if fullscreen:   # the alternate screen is gone; leave the outcome in the shell
         print(title, file=out)
     elif status:

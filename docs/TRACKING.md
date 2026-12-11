@@ -240,8 +240,12 @@ too, so the `{vn}__tracks.h5ad` from before would join its motility measures and
 the wrong tracks (`track_props` joins on `track_id`). The standalone `tracking.bayesian_tracking`
 therefore removes that table and its `.clustfeatures.json` sidecar after the write-back (as a delete
 with no survivors does); track measures rebuild it — the `bayesian_track_measures` composite does so
-in the same chain. Its QC (`nTracks`, `meanTrackLength`, *No tracks formed*) counts only the rows the
-run stamped with its own `track_source`.
+in the same chain. Its QC *No tracks formed* finding, and the counts under `run` (with its
+`trackSources`), count only the rows the run stamped with its own `track_source`. The cohort `metrics`
+(`nTracks`, `meanTrackLength`, `nTrackedCells`) count every track on the table, whichever run
+wrote it, so they describe what each image holds rather than which source happened to run last; a
+track-set delete recounts them (`_tracks_qc_after_delete!`). An image only ever tracked on a pop still
+holds fewer tracks than one tracked on the whole segmentation, and the cohort sees that difference.
 
 **Corrections keep the marker.** A cell that joins a track in the correction editor (`points.add` to
 an existing track, `track.join`) adopts that track's `track_source` along with its lineage
@@ -666,6 +670,12 @@ Three modes, because "the tracks" is three questions:
 - **The colour-by list is not a second vocabulary.** It comes from
   `/api/gating/channels?popType=track`, the same call the track-gating axes read, so anything you can
   gate on you can colour by (motility measures + the per-track cell aggregates).
+- **The colour is a whole-track value, even under a cell-level population.** A track only partly
+  inside the population is drawn from its member cells, but `area.mean` is averaged over every cell
+  of the track — the motility columns can only be whole-track (`{vn}__tracks.h5ad`), so the
+  aggregates match them. The picker's tooltip says so. One colour kind per group: a named numeric
+  aggregate (`{base}.sum`) is numeric in every source by construction, and any other column is
+  categorical only when every source in a pooled group reads it so (`_track_group_values`).
 - **The cap is stated, not silent.** Longest-first, capped PER GROUP, and the plot reports
   `shown of total` — a hairball of 500 tracks looks exactly like a hairball of 5000.
 
@@ -871,11 +881,12 @@ Phase 3 shipped 2026-08-20.
   the browser viewer, kept in sync with the gating selection. The source plan's "napari Tracks
   layer" bullet is defunct — napari is being dropped in favour of the browser viewer + the offline
   renderer.
-- **Tracked only.** With a segmentation's tracks drawn (its Tracks eye, or the pops' cell-track
-  ribbons), a gated cell the tracker never followed keeps its dot at `UNTRACKED_DIM` (0.35) of its
-  colour — dimmed, not hidden, so the mismatch stays visible. A per-set switch in the Tracks section, on
-  by default; the draw spec's `dimUntracked` lists the segmentations it applies to, and a recording
-  dims the same dots (`_overlay_parts`, `api/src/overlay_author.jl`). Each ribbon row reads
+- **Untracked dots (dim / hide / show).** With a segmentation's tracks drawn (its Tracks eye, or the
+  pops' cell-track ribbons), a gated cell the tracker never followed keeps its dot at `UNTRACKED_DIM`
+  (0.35) of its colour — dimmed, not hidden, so the mismatch stays visible. A per-set select in the
+  Tracks section, *dim* by default; *hide* drops those dots, *show* draws them as usual. The draw
+  spec's `dimUntracked` lists the segmentations dimming applies to, `hideUntracked` the subset whose
+  untracked dots are dropped; a recording does the same (`_overlay_parts`, `api/src/overlay_author.jl`). Each ribbon row reads
   `tracked / gated` cells (`trackedLabelCount`). `docs/todo/TRACK_SUBPOP_GATING_PLAN.md` Decision 9.
 - **Ribbons by sub-population.** Two Tracks colour modes for a flow population with sub-populations:
   *sub-population* paints each hop in its arriving cell's sub-population colour (the raw flicker; a

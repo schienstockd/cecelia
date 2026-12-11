@@ -52,6 +52,7 @@ import { useDataRefresh } from '../../composables/useDataRefresh'
 import { usePlotResize } from '../../composables/usePlotResize'
 import { useViewerStore } from '../../stores/viewer'
 import { getJson } from '../../utils/api'
+import { latestRun } from '../../utils/debouncedLatest'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf } from '../../plots/export'
 import { fitCellTitles } from '../../plots/plot'
 import type { PopTypeOption } from '../../plots/popTypes'
@@ -117,17 +118,21 @@ const groups = computed(() => diagGroups(data.value))
 const dropped = computed(() => data.value?.dropped ?? 0)
 
 /** Which segmentations this image has — the same list the track-gating axes read. */
-async function loadValueNames() {
-  if (!props.projectUid || !imageUid.value) { valueNames.value = []; return }
+// latest-wins: an image switch whose earlier reply lands last must not offer that image's segmentations
+const valueNamesLoader = latestRun<string>(async (q, isCurrent) => {
   try {
-    const q = `projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
-              (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : '')
     const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]
                               valueName?: string }>(`/api/gating/channels?${q}`)
+    if (!isCurrent()) return
     valueNames.value = d.valueNames ?? []
     trackedNames.value = d.trackedValueNames ?? []
     activeName.value = d.valueName ?? ''
   } catch { /* the diagnostics request reports its own failure */ }
+})
+function loadValueNames(): Promise<void> {
+  if (!props.projectUid || !imageUid.value) { valueNamesLoader.cancel(); valueNames.value = []; return Promise.resolve() }
+  return valueNamesLoader.run(`projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
+    (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : ''))
 }
 
 /** The cohort query: the board's compare/population context, translated once (plots/trackGroups.ts). */
@@ -362,9 +367,12 @@ function renderHeading(d: DiagnosticsResponse) {
 }
 
 // the observer's callback appends into the element it observes — see usePlotResize for why
-// that loops, and what stops it
-const plotBox = usePlotResize(host, render)
-onBeforeUnmount(() => { node?.remove(); node = null })
+// that loops, and what stops it. `slowPaint`: the plane / pairs / length clouds are one SVG dot per
+// point (the pair scan alone covers up to 800 tracks a group), built in one synchronous draw — a mode /
+// split / theme / resize redraw with no request behind it, so without the wheel it reads as nothing.
+const plotBox = usePlotResize(host, render, { slowPaint: true })
+const redrawing = plotBox.redrawing
+onBeforeUnmount(() => { node?.remove(); node = null; valueNamesLoader.cancel() })
 watch([mode, data, split], () => nextTick(() => plotBox.redraw()))
 
 // ── export (the generic panel contract — plots/export.ts) ──
@@ -429,10 +437,11 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
       </span>
     </div>
 
-    <div ref="host" class="tdv-host" />
+    <div ref="host" class="tdv-host" :class="{ 'tdv-host--stale': redrawing }" />
     <!-- below the plot, in flow: in the overlaid controls it covered the top of the y-axis -->
     <span v-if="summary" class="cc-muted cc-fs-xs tdv-summary">{{ summary }}</span>
     <PlotSpinner v-if="loading" label="Running the checks" />
+    <PlotSpinner v-else-if="redrawing" label="Redrawing…" />
     <span v-if="capNote || dropped" class="tdv-note cc-muted cc-fs-2xs">
       {{ [capNote, dropped ? `${dropped} more group${dropped === 1 ? '' : 's'} not shown` : ''].filter(Boolean).join(' · ') }}
     </span>
@@ -459,6 +468,8 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
 /* overflow:hidden so a plot sized to its own floor cannot GROW this box and
    re-trigger the resize observer — see usePlotResize */
 .tdv-host { flex: 1; min-height: 0; overflow: hidden; }
+/* the chart on screen is about to be replaced — say so (docs/UI.md → *Plot loading state*) */
+.tdv-host--stale > :deep(*) { opacity: 0.45; }
 .tdv-note { position: absolute; right: 6px; bottom: 4px; }
 /* BIDIR PR #4b Decision 19 residual — matches `.sp-claude-chip` in SummaryPanel. Top-right so it
    doesn't collide with the diagnostic-mode ChipSelect (top-left) or the cap note (bottom-right). */

@@ -10,7 +10,7 @@
 // What a caller supplies is only what is genuinely per-guide: which page, which function, what its
 // parameters mean, and what to do with the output afterwards.
 
-import type { GuideCtx, GuideDef, GuideStep, Maturity, Prereq, Reveal } from './types'
+import type { GuideCtx, GuideDef, GuideStep, GuideTask, Maturity, Prereq, Reveal } from './types'
 import { PREREQ } from './prereqs'
 
 // The reusable half: the steps that drive `ModuleLayout` + `TaskRunner`. Exported on its own because
@@ -202,6 +202,10 @@ export function taskRunSteps(o: TaskRunStepsOpts): GuideStep[] {
   ]
 }
 
+/** The function a task-run block runs, as a guide exposes it (`GuideDef.task`). */
+export const guideTask = (o: TaskRunStepsOpts): GuideTask =>
+  ({ funName: o.funName, taskKey: o.taskKey, label: o.funLabel })
+
 // A whole guide for a module page: get there, then run the task, then look at what came out.
 export function moduleTaskGuide(o: ModuleTaskGuideOpts): GuideDef {
   return {
@@ -224,5 +228,6 @@ export function moduleTaskGuide(o: ModuleTaskGuideOpts): GuideDef {
       ...(o.after ?? []),
     ],
     maturity: o.maturity,
+    task: guideTask(o),
   }
 }

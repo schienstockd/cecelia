@@ -4,12 +4,15 @@
 //  - NO NETWORK. The tests mount components that persist through `profileStorage`, which PATCHes
 //    /api/profile/settings — and a browser test must never reach a backend (the maintainer's live one
 //    is on :8080). `fetch` and `WebSocket` are replaced for each test; any call fails it, by URL.
+//    A save still waiting on its debounce when a test ends (profileStorage, the settings store, any
+//    `debouncedSave`) is dropped, so it can neither fail the next test nor go out through the real `fetch`.
 //  - A "ResizeObserver loop" error fails the test that caused it: a callback resized what it observes
 //    (utils/roLoopTrace.ts is the app's dev-time attribution of the same event).
 import '../../icons.css'
 import '../../style.css'
 import { afterEach, beforeEach, expect } from 'vitest'
 import { unmountAll } from './mount'
+import { cancelAllPendingSaves } from '../../utils/debouncedSave'
 
 let netCalls: string[] = []
 let roLoops: string[] = []
@@ -39,6 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   unmountAll()
+  cancelAllPendingSaves()
   window.fetch = realFetch
   window.WebSocket = RealWebSocket
   window.removeEventListener('error', onError)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildMultiTrackBuffer, SEG_STRIDE, type OverlayPayload } from '../viewerOverlays'
 import type { ViewerMeta } from '../volumeViewer'
-import { stepRgbFor, TRACK_MIXED_HEX, trackClassesUrl, type TrackClassInfo } from './trackClass'
+import { ribbonColourMode, stepRgbFor, TRACK_MIXED_HEX, trackClassesUrl, type TrackClassInfo } from './trackClass'
 import palettesJson from '../../plots/palettes.json'
 
 const RED: [number, number, number] = [1, 0, 0]
@@ -82,5 +82,16 @@ describe('buildMultiTrackBuffer — subpop / class ribbons', () => {
     const buf = buildMultiTrackBuffer([{ vn: 'k', payload: payload(), popColour: '#0000ff' }], meta, ['#ffffff'], 'class')
     expect(new Set(rgbs(buf).map(c => c.join()))).toEqual(new Set(['0,0,1']))
     expect(buf.sources[0].drawn).toBe('#0000ff')
+  })
+})
+
+describe('ribbonColourMode', () => {
+  it('as cells follows the Colour pick: the column when picked, else the sub-populations', () => {
+    expect(ribbonColourMode('cell', 'clusters.t')).toBe('cell')
+    expect(ribbonColourMode('cell', '')).toBe('subpop')
+    expect(ribbonColourMode('subpop', 'area')).toBe('cell')
+  })
+  it('every other mode is its own', () => {
+    for (const m of ['track', 'speed', 'solid', 'pop', 'class'] as const) expect(ribbonColourMode(m, 'area')).toBe(m)
   })
 })

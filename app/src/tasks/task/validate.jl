@@ -172,7 +172,7 @@ the one that exists to catch a typo before a long job rather than after it — a
 `opticalFlow.train` the typo is in `temporalScales`, whose whole reason for being parsed in Julia is
 that coastal does not check it.
 """
-function _spec_defaults(spec_params::Vector)::Dict{String,Any}
+function _spec_defaults(spec_params::AbstractVector)::Dict{String,Any}
     out = Dict{String,Any}()
     for p in spec_params
         p isa AbstractDict || continue
@@ -273,12 +273,13 @@ function _show_if_satisfied(p::AbstractDict, params::AbstractDict;
         got = string(have)
         # Operator form — `{"csvPath": {"notEndsWith": ".xml"}}`. Mirrors the frontend exactly, or the
         # Run button and the server would disagree about which params are in play.
-        if want isa AbstractDict && haskey(want, "minItems")
+        if want isa AbstractDict && (haskey(want, "minItems") || haskey(want, "maxItems"))
             items = have isa AbstractVector ? collect(have) :
                     have isa AbstractDict   ? collect(values(have)) : (isempty(got) ? Any[] : Any[have])
             eq = get(want, "equals", nothing)
             n = isnothing(eq) ? length(items) : count(i -> string(i) == string(eq), items)
-            n >= Int(want["minItems"]) || return false
+            haskey(want, "minItems") && n < Int(want["minItems"]) && return false
+            haskey(want, "maxItems") && n > Int(want["maxItems"]) && return false
             continue
         end
         if want isa AbstractDict
@@ -455,6 +456,21 @@ function task_writes_into_key(task::CciaTask)::String
     spec = _task_spec(task)
     isnothing(spec) && return ""
     string(something(get(spec, "writesInto", nothing), ""))
+end
+
+"""
+    task_rewrites_in_place_key(fun_name) -> String
+
+The param key naming the label set a task rewrites IN PLACE (its spec's `"rewritesInPlace"`), or `""`.
+A bare `segment.correct` edits the label pixels of the set it reads and names no output, so the run log
+records a `replaces` of that set (`run_replaces`) and the staleness walk flags readers of its pixels.
+Not folded through a composite: `segment.correct_measures` writes into the set through its re-measure.
+"""
+function task_rewrites_in_place_key(fun_name::AbstractString)::String
+    t = try _task_from_fun_name(String(fun_name)) catch; nothing end
+    (t === nothing || t isa CompositeTask) && return ""
+    spec = _task_spec(t)
+    isnothing(spec) ? "" : string(something(get(spec, "rewritesInPlace", nothing), ""))
 end
 
 """

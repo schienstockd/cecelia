@@ -10,16 +10,19 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { usePushStore } from '../../stores/push'
 import { apiFetch, getJson, tryApi } from '../../utils/api'
 import { movieStreamUrl, movieDisplayName, isFigure, sortMovies, type MovieEntry } from '../../utils/movies'
+import { useOpenMovieSource } from '../../composables/useOpenMovieSource'
 
 const props = defineProps<{ projectUid: string; state: { name?: string } }>()
 
 const figures = ref<MovieEntry[]>([])
 const loaded = ref(false)
+const failed = ref(false)
 
 async function refresh() {
   if (!props.projectUid) { figures.value = []; return }
   try {
     const r = await tryApi(getJson<{ movies?: MovieEntry[] }>('/api/movies', { query: { projectUid: props.projectUid } }))
+    failed.value = !r.ok
     figures.value = sortMovies(((r.ok ? r.data?.movies : undefined) ?? []).filter(isFigure))
     // a new slot shows the newest figure rather than an empty picker
     if (!props.state.name && figures.value.length) props.state.name = figures.value[0].name
@@ -37,6 +40,14 @@ watch(() => push.tick, () => {
 })
 
 const current = computed(() => figures.value.find(f => f.name === props.state.name))
+// Decision 9 (WORKBENCH_PLAN): a saved figure no longer listed is named as gone, never swapped for another
+const gone = computed(() => loaded.value && !failed.value && !!props.state.name && !current.value)
+// the image this figure is of, at the figure's view — the Movies page's open-at-source
+const openMovieSource = useOpenMovieSource()
+function openInViewer() {
+  const f = current.value
+  if (f?.imageUid) openMovieSource(props.projectUid, { name: f.name, imageUid: f.imageUid, lens: f.lens })
+}
 // a re-made figure keeps its name — its mtime busts the browser's copy of the old bytes
 const src = computed(() => current.value
   ? movieStreamUrl(props.projectUid, current.value.name, current.value.mtime) : '')
@@ -59,16 +70,21 @@ defineExpose({ exportImage })
 
 <template>
   <div class="fv">
-    <div v-if="figures.length > 1" class="fv-ctrl cc-panel-controls">
+    <div v-if="figures.length > 1 || (gone && figures.length)" class="fv-ctrl cc-panel-controls">
       <select class="select-input" :value="state.name" v-tooltip.top="'Which figure'"
               @change="state.name = ($event.target as HTMLSelectElement).value">
+        <option v-if="gone" :value="state.name" disabled>{{ state.name }} (gone)</option>
         <option v-for="f in figures" :key="f.name" :value="f.name">{{ movieDisplayName(f) }}</option>
       </select>
     </div>
     <img v-if="src" class="fv-img" :src="src" :alt="current ? movieDisplayName(current) : ''" />
     <div v-else-if="loaded" class="fv-empty cc-muted cc-fs-sm">
-      {{ figures.length ? 'Pick a figure' : state.name ? `Figure ${state.name} is gone` : 'No figures yet — make one from the viewer' }}
+      {{ failed ? 'Could not list figures' : gone ? `Figure ${state.name} is gone` : figures.length ? 'Pick a figure' : 'No figures yet — make one from the viewer' }}
     </div>
+    <button v-if="current?.imageUid" class="fv-open cc-btn cc-btn-bare cc-btn-icon cc-btn-micro"
+            v-tooltip.left="'Open in the viewer at this view'" @click="openInViewer">
+      <i class="pi pi-locate" />
+    </button>
     <span v-if="current?.figureStale" class="fv-stale cc-muted-warn"
           v-tooltip.top="current.staleReason ?? 'Out of date'">out of date</span>
   </div>
@@ -79,5 +95,6 @@ defineExpose({ exportImage })
 .fv-img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .fv-ctrl { position: absolute; top: 0; left: 0; padding: 4px 6px; }
 .fv-empty { padding: 1rem; text-align: center; }
+.fv-open { position: absolute; top: 4px; right: 6px; }
 .fv-stale { position: absolute; bottom: 4px; right: 6px; }
 </style>

@@ -131,6 +131,19 @@ def time_step_timing(time_steps):
     return gap_timing([(b - a).total_seconds() for a, b in zip(stamps, stamps[1:])], resolution=1.0)
 
 
+def time_step_uncertainty(time_steps, timing):
+    """How far, per frame, the interval `time_step_timing` measured can be from the true one, in
+    seconds: the stamps are whole seconds, so the span the interval is the mean over is off by under
+    1 s, divided by the number of gaps it spans (the steady part's for an irregular series). None with
+    no interval. Lets the import tell a measurement that contradicts the file's nominal step from one
+    that only rounds it (`_declared_agrees`)."""
+    if not timing or 'TimeIncrement' not in timing:
+        return None
+    steady = timing.get('steadyFrames')
+    gaps = (steady[1] - steady[0]) if steady else len(time_steps) - 1
+    return 1.0 / gaps if gaps > 0 else None
+
+
 def time_step_interval(time_steps):
     """`(interval, irregular)` from the ISO `time_steps` stamps (`time_step_timing`).
 
@@ -201,6 +214,7 @@ def video_record(acq, group):
         'spacingXYZ': spacing,
         'intervalSec': (1.0 / fps) if fps else None,
         'intervalFromTimeStepsSec': timing.get('TimeIncrement'),
+        'intervalFromTimeStepsUncertaintySec': time_step_uncertainty(v.get('time_steps'), timing),
         'timeStepsIrregular': steps_irregular,
         # an irregular series' steady part: which frames it was measured on and which deviate
         # (0-based) — the import records them as `TimeIncrementIrregular`

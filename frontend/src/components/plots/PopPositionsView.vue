@@ -39,7 +39,7 @@ import type { PopLayer } from './PlotLayers.vue'
 import type { PopTypeOption } from '../../plots/popTypes'
 import { filterSeriesToPopType } from '../../plots/popTypes'
 import type { SeriesTarget } from '../../plots/types'
-import { fetchSegmentationPops } from '../../plots/populations'
+import { fetchSegmentationPops, type PopsQuery } from '../../plots/populations'
 import type { CompareMode } from '../../plots/trackGroups'
 import type { VisProps } from '../../plots/plot'
 import { dotRadiusFor } from '../../plots/density'
@@ -47,7 +47,7 @@ import { GATE_CELL_PAD, GREY_BASE, colourColumn, framesIn, tileBox, positionLaye
          sharedAxisNames, sharedValueScale } from '../../plots/popPositions'
 import { fitGridCols } from '../../plots/montage'
 import { useBoxSize } from '../../composables/usePlotResize'
-import { debouncedLatest } from '../../utils/debouncedLatest'
+import { debouncedLatest, latestRun } from '../../utils/debouncedLatest'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 
 const props = defineProps<{
@@ -89,13 +89,18 @@ const uids = computed(() => (props.compareMode === 'image' ? props.imageUids.sli
 
 // a rail population keeps its gating-map colour (the manager's swatch)
 const popColours = ref<Record<string, string>>({})
-async function loadColours() {
-  if (!onRail.value || !props.projectUid || !uids.value.length) { popColours.value = {}; return }
-  const groups = await fetchSegmentationPops({ projectUid: props.projectUid, imageUids: uids.value.slice(0, 1),
-                                               popType: family.value, granularity: 'cell' })
+// latest-wins: an image or family switch whose earlier reply lands last must not keep its colours
+const coloursLoader = latestRun<PopsQuery>(async (q, isCurrent) => {
+  const groups = await fetchSegmentationPops(q)
+  if (!isCurrent()) return
   const out: Record<string, string> = {}
   for (const g of groups) for (const pp of g.populations) if (pp.colour) out[`${g.valueName}${pp.path}`] = pp.colour
   popColours.value = out
+})
+function loadColours() {
+  if (!onRail.value || !props.projectUid || !uids.value.length) { coloursLoader.cancel(); popColours.value = {}; return }
+  void coloursLoader.run({ projectUid: props.projectUid, imageUids: uids.value.slice(0, 1),
+                           popType: family.value, granularity: 'cell' })
 }
 const pops = computed(() => positionPops({
   series: onRail.value ? ownSeries.value : undefined,
@@ -108,14 +113,21 @@ const tiles = ref<Tile[]>([])
 // the columns to offer: the first image's cell table the tiles draw (a lens score is on every image of its run)
 const columns = ref<ColourByColumns>(NO_COLOUR_BY)
 const columnsVn = computed(() => tiles.value[0]?.meta.valueNames?.[0] ?? '')
-watch([() => uids.value[0], columnsVn], async ([uid, vn]) => {
-  columns.value = uid && vn ? await fetchColourByColumns(props.projectUid, uid, vn) : NO_COLOUR_BY
+// latest-wins: an image switch whose earlier reply lands last must not offer that image's columns
+const columnsLoader = latestRun<{ uid: string; vn: string }>(async ({ uid, vn }, isCurrent) => {
+  const cols = await fetchColourByColumns(props.projectUid, uid, vn)
+  if (isCurrent()) columns.value = cols
+})
+watch([() => uids.value[0], columnsVn], ([uid, vn]) => {
+  if (!uid || !vn) { columnsLoader.cancel(); columns.value = NO_COLOUR_BY; return }
+  void columnsLoader.run({ uid, vn })
 }, { immediate: true })
 // a lens is named as it was renamed (Movies & figures / the viewer's Lenses), not by its column
 const lensNames = useLensNames(() => props.projectUid)
 // the two population colourings lead the list: on the density (default) or on plain grey
 const colourGroups = computed(() => {
-  const [lead, ...rest] = colourByGroups(columns.value, lensNames.value, 'Populations on density')
+  // track clusterings colour the viewer through each cell's track; this plot reads cell columns only
+  const [lead, ...rest] = colourByGroups({ ...columns.value, trackClusters: [] }, lensNames.value, 'Populations on density')
   return [{ options: [...lead!.options, { value: GREY_BASE, label: 'Populations on grey' }] }, ...rest]
 })
 const valueScale = computed(() => (column.value ? sharedValueScale(tiles.value.map(t => t.meta)) : null))
@@ -158,7 +170,7 @@ const run = debouncedLatest<void>((_a, isCurrent) => fetchTiles(isCurrent),
     onError: e => { error.value = e instanceof Error ? e.message : String(e) } })
 watch([() => uids.value.join(','), family, () => pops.value.map(p => p.token).join(','), () => column.value],
       () => run.schedule(), { immediate: true })
-onBeforeUnmount(() => run.cancel())
+onBeforeUnmount(() => { run.cancel(); coloursLoader.cancel(); columnsLoader.cancel() })
 // a task finishing on one of these images (a new region run, a re-gate) redraws the plot
 useDataRefresh(() => uids.value, () => { loadColours(); run.schedule() })
 watch([() => uids.value.join(','), family], loadColours, { immediate: true })

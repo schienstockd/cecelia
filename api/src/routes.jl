@@ -77,6 +77,8 @@ _valid_chain_name(name::AbstractString) =
 
 # The name with what the guard refuses turned into spaces — offered back in the 400, so a caller
 # (a person, or an agent writing "Drift + segment") gets a name that works instead of a rule to apply.
+# Ported to the frontend as `repairChainName` (frontend/src/utils/chainFromHistory.ts) — its name-clash
+# check runs on the repaired name; change both together.
 function _chain_name_suggestion(name::AbstractString)::String
     s = replace(String(name), r"[^A-Za-z0-9._ -]" => " ", r"\.{2,}" => ".")
     s = strip(replace(s, r"\s+" => " "), [' ', '.', '_', '-'])
@@ -1187,6 +1189,32 @@ function api_sets_recipe(body_bytes::Vector{UInt8})
         return 400, JSON3.write((; error=e.msg))
     end
     200, JSON3.write((; uid=s.uid, recipe=get(s.meta, "recipe", nothing)))
+end
+
+# POST /api/sets/attr-rules  { projectUid, setUid, rules }  → { uid, attrRules }
+#
+# How the set's image attributes are derived (regex over name/path, or a table), so images added later
+# get the same values. The frontend owns the rule shape and applies them (`utils/attrRules.ts`); the
+# model (`set_attr_rules!`) checks each rule's kind. `[]` clears.
+function api_sets_attr_rules(body_bytes::Vector{UInt8})
+    body = _parse_body(body_bytes)
+    body isa Tuple && return body
+    project_uid = _wstr(body, :projectUid)
+    set_uid     = _wstr(body, :setUid)
+    rules       = get(body, :rules, nothing)
+    isempty(project_uid) && return 400, JSON3.write((; error="projectUid required"))
+    isempty(set_uid)     && return 400, JSON3.write((; error="setUid required"))
+    rules isa AbstractVector || return 400, JSON3.write((; error="rules must be a list"))
+    proj_dir = joinpath(projects_dir(), project_uid)
+    isdir(proj_dir)                         || return 404, JSON3.write((; error="Project not found"))
+    isfile(state_file(proj_dir, set_uid))   || return 404, JSON3.write((; error="Set not found: $set_uid"))
+    s = try
+        set_attr_rules!(load_project(project_uid), set_uid, rules)
+    catch e
+        e isa ErrorException || rethrow()
+        return 400, JSON3.write((; error=e.msg))
+    end
+    200, JSON3.write((; uid=s.uid, attrRules=attr_rules(s)))
 end
 
 function api_sets_delete(body_bytes::Vector{UInt8})

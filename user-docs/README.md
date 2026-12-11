@@ -48,10 +48,10 @@ as a chain.
 
 | Recipe | When this is you | Steps |
 |---|---|---|
-| **Few-marker tissue** | A fixed section with a handful of markers, e.g. a confocal stack of spleen. | 10 (3 optional) |
-| **Multiplex tissue** | Many markers on one section, e.g. IBEX or PhenoCycler of a lymph node or spleen. | 10 (2 optional) |
-| **Intravital timelapse** | A time-lapse of cells moving in tissue, e.g. T cells in a lymph node. | 14 (6 optional) |
-| **Live cells and structures** | A time-lapse where cells move along a structure, e.g. T cells and lymphatics in skin. | 11 (2 optional) |
+| **Few-marker tissue** | A fixed section with a handful of markers, e.g. a confocal stack of spleen. | 11 (3 optional) |
+| **Multiplex tissue** | Many markers on one section, e.g. IBEX or PhenoCycler of a lymph node or spleen. | 11 (2 optional) |
+| **Intravital timelapse** | A time-lapse of cells moving in tissue, e.g. T cells in a lymph node. | 15 (6 optional) |
+| **Live cells and structures** | A time-lapse where cells move along a structure, e.g. T cells and lymphatics in skin. | 12 (2 optional) |
 | **In vitro migration** | Cells migrating in a dish or chamber, e.g. a cancer cell line under two treatments. | 9 (1 optional) |
 
 ## The sidebar
@@ -88,7 +88,7 @@ on real data, spot-check results; *Tested* — a test fails when the result is w
 
 | Page | What it's for | Summarised on | Guide | Maturity | Claude |
 |---|---|---|---|---|---|
-| Phenotype | Counts and proportions per population, across images |  |  | Experimental |  |
+| Phenotype | Counts and proportions per population, across images |  | Check populations | Experimental |  |
 | Behaviour | Speed, HMM states and other track measures |  | Classify behaviour states | Experimental |  |
 | Spatial | Neighbours, interactions, contacts — build the graph first |  | Score spatial interactions | Experimental |  |
 
@@ -97,6 +97,7 @@ on real data, spot-check results; *Tested* — a test fails when the result is w
 | Page | What it's for | Summarised on | Guide | Maturity | Claude |
 |---|---|---|---|---|---|
 | Analysis board | Combine any plots across pages and images; export PDF or CSV |  | Build plots | Beta | Claude Code builds a board of plots for you |
+| Workbench | One set on one canvas: plots, figures, images and runs together |  |  | Experimental | Claude Code adds plots to it, marked ✦ |
 | Blackboard | Notes for an open question, versioned, tagged good or bad |  | Use the blackboard |  | Kiwi replies you save land here; Claude Code writes entries |
 | Notebooks | Pluto (Julia) notebooks for what the board can’t do |  | Create a notebook | Experimental | Claude Code writes a notebook for you |
 | Animation | Keyframe a fly-through of one image into a movie |  | Build an animation | Beta |  |

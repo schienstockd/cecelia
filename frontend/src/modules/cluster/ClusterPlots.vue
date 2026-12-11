@@ -21,6 +21,7 @@ import { remapPopKeys, watchPopRenames } from '../../utils/popRenameRemap'
 import { usePopSelectionMode } from '../../composables/usePopSelectionMode'
 import { ref, computed, watch } from 'vue'
 import CanvasArrangeButtons from '../../components/canvas/CanvasArrangeButtons.vue'
+import CanvasExportMenu from '../../components/canvas/CanvasExportMenu.vue'
 import { useProjectMetaStore } from '../../stores/projectMeta'
 import CanvasZoomControl from '../../components/canvas/CanvasZoomControl.vue'
 import { useProjectStore } from '../../stores/project'
@@ -69,6 +70,7 @@ const setUid = computed(() => project.activeSetUid)
 // Clustering is SET-scope (plots pool across the set's images), so persist per-set — rebinds when the
 // active set changes. (Gating/summary key per-image; cluster per-set is the "where it makes sense".)
 const ckey = computed(() => `clust:${props.popType}:${setUid.value ?? 'none'}`)
+const exportTitle = computed(() => `Cluster plots (${props.popType === 'trackclust' ? 'tracks' : props.popType})`)
 // Workspace shell + zoomable panels + zoom provided to plot components inside. See
 // useFloatingCanvas — the wiring that used to be four hand-rolled statements here (and identically
 // in SummaryCanvas + GatingPlots).
@@ -359,6 +361,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                               @update:cols="tileCols = $event" @update:snap="snap = $event"
                               @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
                               @close-all="removeAll" />
+        <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" source="cluster" />
         <div class="cc-btn-group">
           <button class="cc-btn cc-btn-bare cc-btn-icon" data-guide="cluster.popManager"
                   :class="{ 'cc-btn-on cc-btn-on-tint': showManager }"

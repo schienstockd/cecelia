@@ -140,6 +140,29 @@ def _pick_level_2d(levels, state, canvas_h):
     return wgpu_host.plane_level(per_px, len(levels))
 
 
+def frame_level_2d(levels, axes, states, host, canvas_h, canvas_w, log=None):
+    """The level a 2D movie's frames are drawn from: the zoom's (``_pick_level_2d`` on the first state),
+    or coarser while the region a frame shows (``_xy_region``) does not fit one texture on this device —
+    a frame bigger than the device's limit is the one case a 2D movie goes lower than its zoom. The one
+    choice: a figure measures its contrast at the level this returns, so measured is drawn."""
+    ax = [a.lower() for a in axes]
+    shape0 = dict(zip(ax, levels[0].shape))
+    l0_zyx = (shape0.get('z', 1), shape0.get('y', 1), shape0.get('x', 1))
+    level = _pick_level_2d(levels, states[0], canvas_h)
+    while level < len(levels) - 1:
+        lvl = dict(zip(ax, levels[level].shape))
+        nc_l = lvl.get('c', 1)
+        if all(host.fits((nc_l, 1, sl[0].stop - sl[0].start, sl[1].stop - sl[1].start))
+               for sl, _ in (_xy_region(st, l0_zyx, (lvl.get('y', 1), lvl.get('x', 1)), canvas_h, canvas_w)
+                             for st in states)):
+            break
+        level += 1
+        if log is not None:
+            log.log(f'[INFO] the frame does not fit a texture on this device at the zoom\'s level; '
+                    f'rendering level {level}')
+    return level
+
+
 def _level_z(z_range, nz, nz0):
     """The level-0 planes ``z_range`` (inclusive) as a slice of a level with ``nz`` planes — a level
     with fewer planes maps them proportionally."""
@@ -156,6 +179,17 @@ def _same_yx(a, a_axes, b, b_axes):
     return yx(a, a_axes) == yx(b, b_axes)
 
 
+def _quarters(cam):
+    """The camera's screen roll in clockwise quarter turns, 0…3 (``angles[2]``, ``rotateQuarter``)."""
+    angles = list(cam.get('angles') or [0, 0, 0]) + [0, 0, 0]
+    return round(float(angles[2] or 0) / 90) % 4
+
+
+def _sideways(cam):
+    """Turned 90° or 270°: the frame's width runs along the image's y."""
+    return _quarters(cam) % 2 == 1
+
+
 def _xy_region(state, l0_zyx, level_yx, canvas_h, canvas_w):
     """The part of a level a 2D frame shows: ``(y_slice, x_slice)`` in that level's pixels, plus the
     region's origin and size in L0 pixels ``(oy, ox, h, w)``. The visible rect is the camera's —
@@ -168,6 +202,8 @@ def _xy_region(state, l0_zyx, level_yx, canvas_h, canvas_w):
     snap_h = float(state.get('snapH') or canvas_h)
     vis_h = snap_h / max(1e-6, float(cam.get('zoom') or 1))
     vis_w = vis_h * canvas_w / max(1, canvas_h)
+    if _sideways(cam):     # turned 90°/270°: the canvas height runs along the image's x
+        vis_h, vis_w = vis_w, vis_h
     centre = cam.get('center')
     cy = float(centre[1]) if centre is not None else ny0 / 2
     cx = float(centre[2]) if centre is not None else nx0 / 2
@@ -214,8 +250,13 @@ def lens_lanes(state, l0_zyx, canvas_h, canvas_w):
     cy = float(centre[1]) if centre is not None else ny0 / 2
     cx = float(centre[2]) if centre is not None else nx0 / 2
     rim = float(wgsl_utils.shader_constants()['LENS_RIM_PX']) * canvas_h / max(1e-6, snap_h)
-    u = {'lens.x': canvas_w / 2 + (float(lens['x']) - cx) * k,
-         'lens.y': canvas_h / 2 + (float(lens['y']) - cy) * k,
+    # image offset → screen offset: the roll turns the picture clockwise (``viewerPick.ts`` → ``worldToScreen``)
+    dx, dy = float(lens['x']) - cx, float(lens['y']) - cy
+    q = _quarters(cam)
+    for _ in range(q):
+        dx, dy = -dy, dx
+    u = {'lens.x': canvas_w / 2 + dx * k,
+         'lens.y': canvas_h / 2 + dy * k,
          'lens.r': max(0.0, float(lens['r']) * k), 'lens.rimPx': max(1.0, rim)}
     for c in lens.get('channels') or []:
         u[f'ch[{int(c)}].lens'] = 1
@@ -297,7 +338,7 @@ def frame_uniforms(state, dims_czyx, l0_zyx, voxel_um, canvas_h, steps, label_st
          'vp.nch': nc, 'vp.ortho': 0 if perspective else 1,
          'ext.x': nx0 * vx, 'ext.y': ny0 * vy, 'ext.z': (z_hi - z_lo + 1) * vz, 'ext.zOriginUm': z_lo * vz,
          'dims.nx': nx, 'dims.ny': ny, 'dims.nz': nz, 'dims.zPerChannel': nz,
-         'pan.x': cam['panX'], 'pan.y': cam['panY'],
+         'pan.x': cam['panX'], 'pan.y': cam['panY'], 'zwin.roll': cam['roll'],
          'ov.planeLo': p_lo, 'ov.planeHi': p_hi, 'pan.ribbonLo': r_lo, 'pan.ribbonHi': r_hi,
          'ov.pointPx': max(1, overlay_style['pointPx']), 'ov.tailPx': max(1, overlay_style['tailPx']),
          'lab.pointBorderPx': max(0, overlay_style['borderPx']),
@@ -351,19 +392,7 @@ def render_frames(params, host, log):
     # that fits.
     flat = bool(states) and all(int(s.get('ndisplay', 3)) == 2 for s in states)
     if flat:
-        level = _pick_level_2d(levels, states[0], canvas_h)
-        # The region a frame shows must fit one texture; only then does a coarser level stand in —
-        # a frame bigger than the device's limit is the one case a 2D movie goes lower than its zoom.
-        while level < len(levels) - 1:
-            lvl = dict(zip(ax, levels[level].shape))
-            nc_l = lvl.get('c', 1)
-            if all(host.fits((nc_l, 1, sl[0].stop - sl[0].start, sl[1].stop - sl[1].start))
-                   for sl, _ in (_xy_region(st, l0_zyx, (lvl.get('y', 1), lvl.get('x', 1)), canvas_h, canvas_w)
-                                 for st in states)):
-                break
-            level += 1
-            log.log(f'[INFO] the frame does not fit a texture on this device at the zoom\'s level; '
-                    f'rendering level {level}')
+        level = frame_level_2d(levels, axes, states, host, canvas_h, canvas_w, log)
     else:
         level = _pick_level(levels, host, axes)
         if level:

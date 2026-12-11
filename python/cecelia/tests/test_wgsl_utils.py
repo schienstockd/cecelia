@@ -9,6 +9,7 @@
 """
 import json
 import os
+import math
 import unittest
 
 import numpy as np
@@ -116,6 +117,29 @@ class GoldenHostInputsTest(unittest.TestCase):
         from cecelia.utils import wgpu_host
         got = wgpu_host.view_camera({"zoom": 1, "angles": [10, 20, 0]}, None, 100, 80, [1, 1, 1], 400)
         self.assertEqual((got["panX"], got["panY"]), (0, 0))
+
+    def test_view_camera_turned_keeps_the_centre_pixel(self):
+        # angles[2] = the viewer's clockwise quarter turn (`rotateQuarter`). The pan is in screen axes:
+        # unturned, centre (60, 40) on a 100 × 80 image is panX = +10 µm. Turned 90° clockwise, screen
+        # right is what was screen up, so that same image offset is screen-DOWN: panY = −10.
+        from cecelia.utils import wgpu_host
+        cam = {"zoom": 1, "center": [0, 40, 60], "angles": [0, 0, 90]}
+        got = wgpu_host.view_camera(cam, None, 100, 80, [1, 1, 1], 400)
+        self.assertAlmostEqual(got["roll"], math.pi / 2)
+        self.assertAlmostEqual(got["panX"], 0)
+        self.assertAlmostEqual(got["panY"], -10)
+
+    def test_view_camera_without_angles_faces_square(self):
+        # No angles (a batch camera, an older snapshot) = the viewer's reset: straight on, unturned.
+        from cecelia.utils import wgpu_host
+        got = wgpu_host.view_camera({"zoom": 1}, None, 100, 80, [1, 1, 1], 400)
+        self.assertEqual((got["yaw"], got["pitch"], got["roll"]), (0, 0, 0))
+
+    def test_view_camera_anticlockwise_is_three_clockwise_quarters(self):
+        # The viewer stores −90° for one anticlockwise turn; that is 270° clockwise, never a 4th quarter.
+        from cecelia.utils import wgpu_host
+        got = wgpu_host.view_camera({"zoom": 1, "angles": [0, 0, -90]}, None, 100, 80, [1, 1, 1], 400)
+        self.assertAlmostEqual(got["roll"], 3 * math.pi / 2)
 
     def test_plane_level(self):
         from cecelia.utils import wgpu_host
@@ -346,10 +370,6 @@ class MipRenderTest(unittest.TestCase):
         self.assertLessEqual(int(np.abs(held.astype(np.int32) - alone.astype(np.int32)).max()), 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OverlayRenderTest(unittest.TestCase):
     """A point marks the voxel it was measured from at any camera — the overlay pass shares the
     raycast's uniform block, so this checks the host's instance layout and draw, not the maths."""
@@ -401,3 +421,7 @@ class OverlayRenderTest(unittest.TestCase):
                 self.assertTrue(len(xs), "the point drew nothing")
                 self.assertLessEqual(abs(xs.mean() - vx), 1.5)
                 self.assertLessEqual(abs(ys.mean() - vy), 1.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

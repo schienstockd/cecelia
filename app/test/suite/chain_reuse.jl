@@ -217,8 +217,80 @@ end
         restamp!("0"^40)                                   # made by another commit: both nodes run
         run = _reuse_run(proj, uid; reuse = true)
         @test _reuse_runs() == (2, 2) && _reused(run, uid, "r") === nothing
-        restamp!(nothing)                                  # no commit recorded: the version decides
+        restamp!(nothing)                                  # no commit recorded (a release) against a dev commit
         run = _reuse_run(proj, uid; reuse = true)
-        @test _reuse_runs() == (2, 2) && _reused(run, uid, "r") !== nothing && _reused(run, uid, "s") !== nothing
+        @test _reuse_runs() == (3, 3) && _reused(run, uid, "r") === nothing && _reused(run, uid, "s") === nothing
+        # …and in a Revise dev backend (its code follows HEAD) the commit compared is HEAD now, not the one
+        # this process cached before a `git pull`
+        old_f = Cecelia._COMMIT_FOLLOWS_HEAD[]
+        Cecelia._COMMIT_FOLLOWS_HEAD[] = true
+        c_head = Cecelia.cecelia_commit(; fresh = true)
+        Cecelia._CECELIA_COMMIT[] = "0"^40; Cecelia._CECELIA_COMMIT_AT[] = time()
+        try
+            restamp!("0"^40)                               # made under the cached (pre-pull) commit
+            run = _reuse_run(proj, uid; reuse = true)
+            @test _reuse_runs() == (4, 4) && _reused(run, uid, "r") === nothing
+            @test Cecelia.cecelia_commit() == c_head       # and later stamps name HEAD
+        finally
+            Cecelia._CECELIA_COMMIT[] = nothing; Cecelia._COMMIT_FOLLOWS_HEAD[] = old_f
+        end
+    end
+end
+
+@testset "Reuse: a calibration corrected since the run re-runs it" begin
+    _with_reuse_project() do proj, uid, img, _
+        _reuse_run(proj, uid; reuse = true)
+        was = only(e for e in read_run_log(img) if e["fun"] == "reuseTest.relabel")["env"]["scale"]
+        @test was == run_scale_used(init_object(proj.uid, uid))     # stamped: what the run computed with
+        # one recorded value corrected to another (no scale was missing either time)
+        x = Cecelia.tryparse_f64(init_object(proj.uid, uid).meta["PhysicalSizeX"])
+        Cecelia.commit_state!(img) do raw
+            raw["meta"] = merge(Dict{String,Any}(String(k) => v for (k, v) in pairs(raw["meta"])),
+                                Dict{String,Any}("PhysicalSizeX" => x * 2))
+        end
+        run = _reuse_run(proj, uid; reuse = true)
+        @test _reuse_runs() == (2, 2)
+        @test _reused(run, uid, "r") === nothing && _reused(run, uid, "s") === nothing
+        # unchanged since that run: reused again
+        run = _reuse_run(proj, uid; reuse = true)
+        @test _reuse_runs() == (2, 2) && _reused(run, uid, "r") !== nothing
+        # an entry written before the scale was stamped never matches
+        Cecelia._update_run_log!(img) do entries
+            map(entries) do e
+                d = Dict{String,Any}(String(k) => v for (k, v) in pairs(e))
+                haskey(d, "env") && (d["env"] = Dict{String,Any}(String(k) => v for (k, v) in pairs(d["env"]) if String(k) != "scale"))
+                d
+            end
+        end
+        run = _reuse_run(proj, uid; reuse = true)
+        @test _reuse_runs() == (3, 3) && _reused(run, uid, "r") === nothing
+    end
+end
+
+@testset "Reuse: a plugin or hand-dropped module's code is part of the key" begin
+    same = Cecelia._reuse_source_same
+    @test same(nothing, nothing)                                    # built-in both times
+    h(sha; kw...) = Dict{String,Any}("tier" => "hand-dropped", "file" => "mine.jl", "sha256" => sha,
+                                     (String(k) => v for (k, v) in kw)...)
+    @test same(h("a"; snapshot = "modules/a"), h("a"))              # where a copy was banked is not code
+    @test !same(h("a"), h("b"))                                     # the module was edited
+    @test !same(h("a"), h("a"; changedSinceLoad = true))            # the .jl that ran is not the hashed one
+    p(v) = Dict{String,Any}("tier" => "plugin", "plugin" => "p", "version" => v)
+    @test same(p("1.0"), p("1.0")) && !same(p("1.0"), p("1.1"))     # a plugin upgrade
+    @test !same(nothing, p("1.0")) && !same(h("a"), nothing)        # a built-in now a module, or back
+end
+
+@testset "Reuse: the chains summary counts reused nodes apart from those that ran" begin
+    _with_reuse_project() do proj, uid, img, _
+        _reuse_run(proj, uid; reuse = true)
+        second = _reuse_run(proj, uid; reuse = true)
+        runs = Dict(r.id => r for r in chains_summary(proj).runs)
+        @test runs[second.id].nodeStatus == Dict("done" => 2) && runs[second.id].reusedNodes == 2
+        first_id = only(k for k in keys(runs) if k != second.id)
+        @test runs[first_id].reusedNodes == 0
+        # the methods report's per-node status says the same: reused, not done, in the run that ran nothing
+        rows(id) = [l for l in split(methods_report(proj; run_id = id)["markdown"], '\n') if occursin("| `reuseTest.", l)]
+        @test length(rows(second.id)) == 2 && all(l -> occursin("reused 1/1", l) && !occursin("done", l), rows(second.id))
+        @test all(l -> occursin("done 1/1", l), rows(first_id))
     end
 end

@@ -19,6 +19,9 @@ import TrackSchemeView from '../plots/TrackSchemeView.vue'
 import MotifCardsView from '../plots/MotifCardsView.vue'
 import HmmStateCardsView from '../plots/HmmStateCardsView.vue'
 import PopPositionsView from '../plots/PopPositionsView.vue'
+import SetRunsView from '../plots/SetRunsView.vue'
+import SetPopulationsView from '../plots/SetPopulationsView.vue'
+import KeptAnalysisView from '../plots/KeptAnalysisView.vue'
 
 // Registry of INTERACTIVE plot views (client/WebGL point clouds with per-point interaction, e.g.
 // 2D-canvas dot plots), keyed by a stable view id. This is the counterpart to SUMMARY plots — those are
@@ -29,18 +32,27 @@ import PopPositionsView from '../plots/PopPositionsView.vue'
 // reference) and add ONE line here. The generic InteractivePanel + the canvases pick it up — no panel
 // or canvas changes. Shared infra (not cluster-specific) so the future universal canvas reuses it.
 // See docs/UI.md "Interactive plots".
-export type PageFlag = 'clusterPage' | 'opticalFlowPage' | 'trackPage'
+export type PageFlag = 'clusterPage' | 'opticalFlowPage' | 'trackPage' | 'workbench'
 
 export interface InteractiveView {
   label: string
   // the question this view answers, in the user's words — what an agent matches "how do I plot X?"
   // against (lib/guides/plotCatalogue.ts → get_guide("which-plot")). Required, so no view goes unlisted.
   answers: string
+  // words a user asks for it by that the label and question don't carry (plots/plotPicker.ts → PlotOption)
+  keywords?: string[]
   component: Component
   clusterPage?: boolean       // offered on the Cluster module page's +Plot picker (cluster map only)
   opticalFlowPage?: boolean   // offered on the Model training page's +Plot picker
   trackPage?: boolean         // offered in the Track canvas's "+ Track…" picker
   analysisBoard?: boolean     // offered on the Analysis board's +Plot picker
+  // Offered on the Workbench (docs/todo/WORKBENCH_PLAN.md), a SUMMARY canvas for one set with no module
+  // filter. Same two limits as `pluginPage`, for the same reasons: that canvas renders only the
+  // population rail (`none` or `pops`), and nothing that mutates. Unlike `pluginPage` it makes no id
+  // public — it is a surface checkbox like `analysisBoard`. One more: a view that CREATES a record only
+  // its panel holds (`filmstrip` captures frames) stays off, since clearing the canvas must lose only
+  // the layout.
+  workbench?: boolean
   // NAMEABLE BY A PLUGIN, in `plugin.json` → `contributions.views` (PLUGINS_PLAN Decision 11), to show
   // on that plugin's custom module page. A separate opt-in rather than "any registered id", for two
   // reasons a plugin author cannot be expected to know: that page is the SUMMARY canvas, which renders
@@ -105,6 +117,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   clusterMap: {
     label: 'Cluster map',
     answers: 'Where does each cluster sit on the UMAP?',
+    keywords: ['behaviour map'],
     component: ClusterMapView, clusterPage: true, analysisBoard: true,
     category: 'profiles', sketch: 'umap', square: true, rail: 'clusterPops',
     visControls: ['legend', 'pointSize', 'pointOpacity', 'palette', 'fontSize'],
@@ -115,16 +128,17 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   // reads font size and dot size from it.
   gatingStrategy: { label: 'Gating strategy',
     answers: 'How was a population gated, from the root down?',
-    component: GatingStrategyView, analysisBoard: true, category: 'look', sketch: 'gate', rail: 'none', pluginPage: true,
+    component: GatingStrategyView, analysisBoard: true, workbench: true, category: 'look', sketch: 'gate', rail: 'none', pluginPage: true,
     visControls: ['pointSize', 'fontSize'] },
   filmstrip: { label: 'Image / strip',
     answers: 'What does the image look like — still or filmstrip?',
+    keywords: ['screenshot'],
     component: ImageStripView, analysisBoard: true, category: 'look', sketch: 'filmstrip', rail: 'none', pluginPage: true },
   // A rendered figure (docs/todo/FIGURES_PLAN.md), picked by name and shown as made — the paper-quality
   // counterpart of `filmstrip`'s viewer screenshots. Read-only; the Movies & figures page edits it.
   figure: { label: 'Figure',
     answers: 'Can a saved figure sit beside the plots?',
-    component: FigureView, analysisBoard: true, category: 'look', sketch: 'figure', rail: 'none' },
+    component: FigureView, analysisBoard: true, workbench: true, category: 'look', sketch: 'figure', rail: 'none' },
   // What the UNet reads: every flow metric plane, so the user can pick which to train on. Distinct
   // from `filmstrip`, which is a viewer SCREENSHOT montage — these planes are computed, are not
   // viewer layers, and have no reason to become any.
@@ -132,7 +146,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   // exists, so it must not be handed one.
   flowMetrics: { label: 'Flow metrics',
     answers: 'Which flow metrics should the motion model train on?',
-    component: FlowMetricsView, opticalFlowPage: true, analysisBoard: true, category: 'checks', sketch: 'planes', rail: 'none' },
+    component: FlowMetricsView, opticalFlowPage: true, analysisBoard: true, workbench: true, category: 'checks', sketch: 'planes', rail: 'none' },
   // Training convergence per loss TERM. A plot, not a chart in the vault's details modal, so it gets
   // the canvas chrome and the CSV/PNG/SVG + board-PDF export for free.
   flowTraining: { label: 'Training convergence',
@@ -151,7 +165,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   // a wrong one; the facet cells stay square too (`plots/facetGrid.ts`).
   trackPaths: { label: 'Tracks',
     answers: 'What do the tracks look like — paths, star or rose?',
-    component: TrackPathsView, trackPage: true, analysisBoard: true, category: 'look', sketch: 'tracksStar',
+    component: TrackPathsView, trackPage: true, analysisBoard: true, workbench: true, category: 'look', sketch: 'tracksStar',
                 square: true, rail: 'pops', popTypes: TRACK_FAMILIES, pluginPage: true },
   // Can this tracking result be trusted — the celltrackR QC battery (docs/TRACKING.md). Read-only, so
   // it belongs on the board: "is this movie comparable to its peers" is a board question, and it answers
@@ -160,7 +174,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   trackDiagnostics: { label: 'Track diagnostics',
     answers: 'Can this tracking be trusted?',
     component: TrackDiagnosticsView, trackPage: true, category: 'checks', sketch: 'trackCheck',
-                      analysisBoard: true, rail: 'pops', popTypes: TRACK_FAMILIES, pluginPage: true },
+                      analysisBoard: true, workbench: true, rail: 'pops', popTypes: TRACK_FAMILIES, pluginPage: true },
   // Tracks as LANES OVER FRAMES — the correction workspace (docs/todo/TRACK_SCHEME_PLAN.md). This
   // REPLACED the `trackCorrection` worklist, deleted with it: that surface drew each candidate on
   // SPATIAL axes and so could not answer the question every join turns on — are these two tracks in
@@ -176,7 +190,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   motifCards: {
     label: 'Motif cards',
     answers: 'What does each motif class look like on real cells?',
-    component: MotifCardsView, analysisBoard: true,
+    component: MotifCardsView, analysisBoard: true, workbench: true,
     category: 'look', sketch: 'motifCard', rail: 'none',
     // a behaviour question, so the Behaviour page offers it too; no families — it reads h5ad obs
     modules: { behaviourAnalysis: [] },
@@ -189,7 +203,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   hmmStateCards: {
     label: 'HMM state cards',
     answers: 'What does each HMM state look like on a real track?',
-    component: HmmStateCardsView, analysisBoard: true,
+    component: HmmStateCardsView, analysisBoard: true, workbench: true,
     category: 'look', sketch: 'statesCard', rail: 'none',
     modules: { behaviourAnalysis: [] },
   },
@@ -198,7 +212,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   // populations their manager shows. `square`: x and y are both image distance.
   popPositions: { label: 'Population positions',
     answers: 'Where do the populations sit, frame by frame?',
-    component: PopPositionsView, analysisBoard: true, clusterPage: true, category: 'look', sketch: 'popPositions',
+    component: PopPositionsView, analysisBoard: true, clusterPage: true, workbench: true, category: 'look', sketch: 'popPositions',
     square: true, rail: 'pops', popTypes: CELL_FAMILIES,
     modules: {
       // POP-TYPES-OK: per-page curation, the same lists as a cell-grain summary spec's `modules`
@@ -210,6 +224,24 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
       spatialAnalysis: ['region'],
     },
     visControls: ['legend', 'pointSize', 'fontSize'] },
+  // The set's runs, as the Task Manager lists them — so the Workbench shows them without leaving it.
+  // Read-only: it runs nothing. (No Images view: the page's own image table already lists the set.)
+  runs: { label: 'Runs',
+    answers: 'What has been run on this set, and did it finish?',
+    keywords: ['tasks', 'history', 'task manager'],
+    component: SetRunsView, workbench: true, category: 'checks', sketch: 'generic', rail: 'none' },
+  // One image's population tree, as the Gate / Track pages' manager shows it, read-only: its own gating
+  // store, so the Gate page's document never moves.
+  populations: { label: 'Populations',
+    answers: 'Which populations does this image have, and how many cells in each?',
+    keywords: ['gates', 'population tree', 'hierarchy', 'counts'],
+    component: SetPopulationsView, workbench: true, category: 'checks', sketch: 'popTree', rail: 'none' },
+  // One kept analysis run's tables and figures (`<project>/analyses/<name>/<run>/`); rerun only through
+  // its own module page.
+  analysis: { label: 'Kept analysis',
+    answers: 'What did a kept analysis run find — its tables and figures?',
+    keywords: ['promoted', 'scratch', 'custom analysis', 'tables', 'results'],
+    component: KeptAnalysisView, workbench: true, category: 'checks', sketch: 'resultFiles', rail: 'none' },
   trackScheme: {
     label: 'Track timeline',
     answers: 'Which tracks overlap in time, to join or split them?',
@@ -311,8 +343,8 @@ export const isPluginView = (key: string): boolean => !!INTERACTIVE_VIEWS[key]?.
 /** A view as a picker row (plots/plotPicker.ts → `PlotOption`, keyed by the view id). */
 export interface ViewOption extends Omit<PlotOption, 'value'> { key: string }
 
-export const viewOption = (key: string, v: Pick<InteractiveView, 'label' | 'answers' | 'category' | 'sketch'>): ViewOption =>
-  ({ key, label: v.label, answers: v.answers, category: v.category, sketch: v.sketch })
+export const viewOption = (key: string, v: Pick<InteractiveView, 'label' | 'answers' | 'keywords' | 'category' | 'sketch'>): ViewOption =>
+  ({ key, label: v.label, answers: v.answers, keywords: v.keywords, category: v.category, sketch: v.sketch })
 
 const options = (pick: (v: InteractiveView) => boolean): ViewOption[] =>
   Object.entries(INTERACTIVE_VIEWS).filter(([, v]) => pick(v)).map(([key, v]) => viewOption(key, v))

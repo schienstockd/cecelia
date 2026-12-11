@@ -338,32 +338,50 @@ end
 # derived with `track_aggregate_measures`, the same way `pop_df` does it. A bare cell measure (`area`)
 # names no aggregate and stays out. An unknown column comes back as "none", so the caller drops the
 # picker rather than painting a scale with no data behind it.
+#
+# WHOLE-TRACK values, deliberately. A track only partly inside a cell-level population is drawn from its
+# member cells, but its colour is `track_props` over every cell of the track — the motility columns can
+# only be whole-track (`{vn}__tracks.h5ad`), so the aggregates match them. The picker's tooltip says so.
+#
+# ONE kind for the group. A column `track_props` builds is a quantity BY CONSTRUCTION, so it is never
+# sniffed: a named numeric aggregate (`{base}.sum`, its base forced numeric by `track_numeric_bases` so
+# every source emits it — a small-count base read as a code set emitted `{base}.{level}` instead) and a
+# category share (`clusters.leiden.3`, a 0–1 fraction the code-set name rule would call a category). A
+# `.sum` of 0/1 flags has few integer levels and would read as categorical. Any other column is sniffed
+# per source, and the group is categorical when EVERY source reads it so — or when any source holds it as
+# strings, which have no place on a numeric scale.
 function _track_group_values(g::TrackPlotGroup, shown_keys, owner, color_by::AbstractString)
     values = Dict{String,Any}()
-    kind = "none"
     by_src = Dict{Int,Vector{String}}()
     for k in shown_keys; push!(get!(by_src, owner[k][1], String[]), k); end
+    reads = []
     for (i, ks) in by_src
         s = g.sources[i]
-        tp = track_props(s.img; value_name = s.value_name,
-                         cell_measures = track_aggregate_measures(s.img, s.value_name, [color_by]))
+        bases = track_aggregate_measures(s.img, s.value_name, [color_by])
+        built = !isempty(bases)            # an aggregate or category share WE computed, not a stored column
+        tp = track_props(s.img; value_name = s.value_name, cell_measures = bases,
+                         numeric = track_numeric_bases([color_by], bases))
         (color_by in names(tp)) || continue
         col = tp[!, color_by]
         # the ONE measure-type detector (`track_props`' own) — `eltype <: Real` is not it: a joined
         # column decodes as Union{Missing,Float64} and would read as categorical. A per-track summary of
         # a var (`euler_number_mesh.sum`) is a quantity whatever its values (`_is_var_measure`).
-        cat = !_is_var_measure(_var_measure_set(s.img, s.value_name), color_by) &&
+        cat = !built && !_is_var_measure(_var_measure_set(s.img, s.value_name), color_by) &&
               _is_categorical_col(col, color_by)
-        kind = cat ? "categorical" : "numeric"
-        want = Dict{String,String}(owner[k][2] => k for k in ks)
-        for (r, tid) in enumerate(tp[!, :track_id])
+        push!(reads, (; ks, tids = tp[!, :track_id], col, cat))
+    end
+    isempty(reads) && return (values, "none")
+    cat = all(r -> r.cat, reads) || any(r -> !(nonmissingtype(eltype(r.col)) <: Real), reads)
+    for r in reads
+        want = Dict{String,String}(owner[k][2] => k for k in r.ks)
+        for (j, tid) in enumerate(r.tids)
             key = get(want, string(Int(tid)), "")
             isempty(key) && continue
-            v = col[r]
+            v = r.col[j]
             values[key] = cat ? string(v) : (v isa Real && !isnan(Float64(v)) ? Float64(v) : nothing)
         end
     end
-    (values, kind)
+    (values, cat ? "categorical" : "numeric")
 end
 
 """

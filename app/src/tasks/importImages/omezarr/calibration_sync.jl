@@ -36,12 +36,25 @@ end
 Merge a metadata edit (`fields`, a JSON `null` deletes) into `meta`, and return what to hand
 `sync_zarr_calibration!`. An edited `PhysicalSize{X,Y,Z}` with no unit of its own is in the shared
 `PhysicalSizeUnit`, so that axis's per-axis unit is dropped — left in place it would relabel the new
-value. A per-axis unit the edit didn't touch rides along to the sync, so the store keeps it too.
+value.
+
+The sync input is built from the MERGED `meta`, never the partial edit: `sync_zarr_calibration!` labels
+every axis it gets a unit for, and an axis missing from the edit would fall back to the edit's shared
+unit (a store z of 2000 nm relabelled 2000 µm by an X-only edit). An axis is synced when the edit
+touches it — its number, its own unit, or the shared unit it inherits — and then always as its merged
+number AND its resolved unit, so the store reads it as ccid does. An axis with no unit anywhere is µm to
+ccid (`length_unit_um(nothing)`), so the store is told µm. An untouched axis is left out, so the store
+keeps what it holds (a Δt edit writes no spatial axis).
 """
 function apply_calibration_edit!(meta::AbstractDict, fields::AbstractDict)::Dict{String,Any}
     # a person entered the XY scale: it is no longer the unit-less one the import marked
     any(k -> haskey(fields, k), ("PhysicalSizeX", "PhysicalSizeY", "PhysicalSizeUnit")) &&
         delete!(meta, PIXEL_UNIT_ASSUMED_KEY)
+    # a person entered the frame interval: it is no longer declared, nominal or read off an irregular
+    # series, so those markers go (unless the edit sets them itself)
+    haskey(fields, "TimeIncrement") &&
+        foreach(k -> haskey(fields, k) || delete!(meta, k),
+                filter(∉(("TimeIncrement", "TimeIncrementUnit")), TIME_META_KEYS))
     for A in ("X", "Y", "Z")
         haskey(fields, "PhysicalSize$A") && !haskey(fields, "PhysicalSize$(A)Unit") &&
             delete!(meta, "PhysicalSize$(A)Unit")
@@ -49,9 +62,21 @@ function apply_calibration_edit!(meta::AbstractDict, fields::AbstractDict)::Dict
     for (k, v) in fields
         isnothing(v) ? delete!(meta, k) : (meta[k] = v)
     end
-    sync_fields = Dict{String,Any}(fields)
-    for k in AXIS_UNIT_META_KEYS
-        !haskey(sync_fields, k) && haskey(meta, k) && (sync_fields[k] = meta[k])
+    sync_fields = Dict{String,Any}()
+    shared_edited = haskey(fields, "PhysicalSizeUnit")
+    for A in ("X", "Y", "Z")
+        nk, uk = "PhysicalSize$A", "PhysicalSize$(A)Unit"
+        (haskey(fields, nk) || haskey(fields, uk) || (shared_edited && !haskey(meta, uk))) || continue
+        v = meta_float(meta, nk)            # a number stored as text (older ccid) is still the value
+        isnothing(v) && continue
+        sync_fields[nk] = v
+        sync_fields[uk] = something(_meta_axis_length_unit(meta, A), "micrometer")
+    end
+    # no shared `PhysicalSizeUnit`: the sync would fall back to it for every axis left out above
+    if haskey(fields, "TimeIncrement") || haskey(fields, "TimeIncrementUnit")
+        t = meta_float(meta, "TimeIncrement")
+        isnothing(t) || (sync_fields["TimeIncrement"] = t)
+        haskey(meta, "TimeIncrementUnit") && (sync_fields["TimeIncrementUnit"] = meta["TimeIncrementUnit"])
     end
     sync_fields
 end

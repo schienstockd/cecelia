@@ -145,7 +145,7 @@ describe('buildPointBuffer', () => {
   })
 })
 
-describe('Tracked only — dim untracked dots', () => {
+describe('Untracked dots — dim / hide', () => {
   // cell 12 (pop B, green, t=0) has no track (-1); every other cell has one
   const green = (buf: { data: Float32Array }) =>
     Array.from({ length: buf.data.length / POINT_STRIDE }, (_, i) => at(buf, i))
@@ -162,6 +162,16 @@ describe('Tracked only — dim untracked dots', () => {
     expect(green(buildPointBufferLayers([{ payload: payload() }], meta()))).toEqual([[0, 1, 0]])
     const untrackedSeg = payload({ cells: { ...payload().cells, track: [] } })
     expect(green(buildPointBufferLayers([{ payload: untrackedSeg, dimUntracked: true }], meta()))).toEqual([[0, 1, 0]])
+  })
+  it('hide drops the untracked dots and keeps the tracked ones at full colour', () => {
+    const buf = buildPointBufferLayers([{ payload: payload(), dimUntracked: true, hideUntracked: true }], meta())
+    expect(buf.count).toBe(3)
+    expect(green(buf)).toEqual([])
+    expect(at(buf, 0).slice(3, 6)).toEqual([1, 0, 0])
+  })
+  it('hide on a segmentation with no tracks drops nothing', () => {
+    const untrackedSeg = payload({ cells: { ...payload().cells, track: [] } })
+    expect(buildPointBufferLayers([{ payload: untrackedSeg, hideUntracked: true }], meta()).count).toBe(4)
   })
 })
 
@@ -516,6 +526,18 @@ describe('colourByValue', () => {
     expect(colourByValue(num({ colourBy: null }))).toBeNull()
   })
 
+  it('a cluster column with cluster populations: each id in its population colour, an id in none no value', () => {
+    // long migrating = ids 0, 1; slow = 2 — id 3 is in no population
+    const f = colourByValue(num({ colourBy: 'clusters.movement', valueKind: 'categorical', valueRange: null,
+                                  valueLevels: [0, 1, 2, 3], values: [0, 1, 2, 3, null],
+                                  valueColours: { '0': '#ff0000', '1': '#ff0000', '2': '#00ff00' } }), palettesJson.palettes.population)!
+    expect(f(0)).toEqual([1, 0, 0])
+    expect(f(1)).toEqual([1, 0, 0])
+    expect(f(2)).toEqual([0, 1, 0])
+    expect(f(3)).toEqual(NO_VALUE_RGB)
+    expect(f(4)).toEqual(NO_VALUE_RGB)
+  })
+
   it('spreads a numeric column across the ramp', () => {
     const f = colourByValue(num())!
     const lo = f(0), mid = f(1), hi = f(2)
@@ -707,7 +729,10 @@ describe('seedRendererOverlays', () => {
 
   const viewerSrc = (import.meta.glob('/src/modules/ViewerWindow.vue', { query: '?raw', import: 'default', eager: true }) as
     Record<string, string>)['/src/modules/ViewerWindow.vue']
-  const fnBody = (start: string, end: string) => viewerSrc.slice(viewerSrc.indexOf(start), viewerSrc.indexOf(end))
+  const fnBody = (start: string, end: string) => {
+    const at = viewerSrc.indexOf(start)
+    return viewerSrc.slice(at, viewerSrc.indexOf(end, at))
+  }
 
   it('ViewerWindow seeds every freshly constructed renderer — volume and tile', () => {
     const body = fnBody('async function ensureRenderer()', 'async function reallocate(')
@@ -723,6 +748,20 @@ describe('seedRendererOverlays', () => {
     const body = fnBody('function rebuildOverlays()', 'async function loadOverlays(')
     expect(body).toContain('seedRendererOverlays(renderer.value, points, segments)')
     expect(body).toContain('seedRendererOverlays(tileRenderer.value, points, segments)')
+  })
+
+  // A per-segmentation overlay fetch that fails (the overlays route's row cap, a 404, a 500) leaves
+  // that layer empty: each loader must put the reason in the panel, never swallow it in a bare catch.
+  it.each([
+    ['async function loadSkeletons(', 'watch(() => skeletonVns', '`Skeleton ${vn}: ${errorMessage(e)}`'],
+    ['async function loadGraphs(', 'watch(() => graphSuffixes', '`Graph ${sfx}: ${errorMessage(e)}`'],
+    ['async function loadEdges(', 'watch(() => edgeNames', '`Region edge ${n}: ${errorMessage(e)}`'],
+    ['async function loadTracks(', 'const trackclustOn =', '`Tracks ${vn}: ${errorMessage(e)}`'],
+  ])('%s reports a failed fetch in the panel', (start, end, msg) => {
+    const body = fnBody(start, end)
+    expect(body.length).toBeGreaterThan(0)
+    expect(body).not.toMatch(/catch\s*\{/)
+    expect(body).toContain(`overlaysErr.value = ${msg}`)
   })
 })
 

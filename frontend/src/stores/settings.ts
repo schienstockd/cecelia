@@ -26,17 +26,17 @@ import { applyColourScheme, parseColourScheme, COLOUR_SCHEME_KEY, type ColourSch
 // Source of truth for the classification: `docs/audit/user-profile-field-audit.md`.
 const PROFILE_KEYS = [
   // Working preferences
-  'taskListAutoFollow', 'tasksThisProjectOnly', 'tasksShowHistory',
+  'taskListAutoFollow', 'tasksThisProjectOnly', 'tasksShowHistory', 'recordHandChecks',
   'vaultOtherUsers', 'vaultOtherProjects',
   'autoRefreshOnTask', 'viewerAutoUpdate', 'preferDevChannel', 'csvIncludeAttrs',
   'importPyramidAdvisor', 'animationSyncViewer', 'viewerAutoSaveLayerProps', 'plotPickerPreviews',
-  'gestureLines',
+  'gestureLines', 'bulkToggleClearsFirst',
   // Overlay preferences
   'viewerScaleBar', 'viewerTimestamp', 'viewerGrid', 'viewerGridDensity', 'viewerCursorReadout',
   'viewerLandscape', 'viewerLandscapeLabels',
   'viewerScaleBarPx', 'viewerTimestampPx',
   'viewerPointSize', 'viewerPointBorder', 'viewerTailLength', 'viewerTailWidth',
-  'viewerLabelOpacity', 'viewerLabelContour', 'viewerMaskColour', 'viewerPointZTol', 'viewerTrackZTol',
+  'viewerLabelOpacity', 'viewerLabelContour', 'viewerMaskColour', 'viewerDistinctColours', 'viewerPointZTol', 'viewerTrackZTol',
   'viewerGraphColour', 'viewerGraphWidth', 'viewerEdgeColour', 'viewerEdgeWidth',
   // Movies + animation
   'moviesPlaybackRate', 'moviesZoom', 'moviesAutoplay', 'moviesEndMode',
@@ -97,6 +97,10 @@ export const useSettingsStore = defineStore('settings', () => {
   // list looks empty for a reason it shouldn't: a window opened after the work finished (a reload, or
   // the pop-out task window) has no session to show for a project with hundreds of runs in it.
   const tasksShowHistory = ref(_storedBool('cc.tasksShowHistory', TASK_VIEW_DEFAULTS.tasksShowHistory))
+  // The "Looks right" on a module page's result line, which records a hand check of the run
+  // (`set_hand_check!`) — evidence for a feature's maturity tier (docs/todo/FEATURE_MATURITY_PLAN.md →
+  // *Hand checks*). For whoever promotes features; off for everyone else, who never see the button.
+  const recordHandChecks = ref(_storedBool('cc.recordHandChecks', false))
 
   // Model vault: also list other users' / other projects' models (see VAULT_VIEW_DEFAULTS).
   const vaultOtherUsers    = ref(_storedBool('cc.vaultOtherUsers',    VAULT_VIEW_DEFAULTS.vaultOtherUsers))
@@ -118,6 +122,9 @@ export const useSettingsStore = defineStore('settings', () => {
   // a plot's "drag lassoes") show. On by default; a user who knows the gestures turns them off. Off
   // puts `cc-hide-gestures` on <html>, which style.css reads — no per-component wiring.
   const gestureLines = ref(_storedBool('cc.gestureLines', true))
+  // Which way an "all" toggle goes from a partial state (`bulkTurnsOn`, utils/tableSelection):
+  // true = everything off first (the default), false = everything on first.
+  const bulkToggleClearsFirst = ref(_storedBool('cc.bulkToggleClearsFirst', true))
 
   // Auto-refresh plots + pop lists when a task finishes successfully (the per-image task-refresh; see
   // composables/useDataRefresh). On by default; users who find plots refetching under them distracting
@@ -203,6 +210,10 @@ export const useSettingsStore = defineStore('settings', () => {
   // preference: this window's copy, saved with the image's view (`viewerProps.ts` → `lens`) — a lens
   // switched on in one image must not follow the pointer, at its radius, into the next.
   const viewerLens = ref(false)
+  // Viewer "Distinct colours" — a separate golden-angle hue per channel (ViewerWindow.vue). Default ON
+  // (2026-12-07): an image opens with every channel told apart rather than on the server's per-channel
+  // defaults. A preference, not image state: the toggle sets it for the next image too.
+  const viewerDistinctColours = ref(localStorage.getItem('cc.viewerDistinctColours') !== 'false')  // default true
   // The lens radius on the tissue, µm — 0 = unset, the image's own default (`lensRadiusRangeUm`).
   const viewerLensRadiusUm = ref(0)
   // Set-of-Mark grid overlay (`components/GridOverlay.vue`, `utils/gridOverlay.ts`). Default OFF —
@@ -682,10 +693,12 @@ export const useSettingsStore = defineStore('settings', () => {
   // it holds as you click through the set's images. Per-image state (which segmentations/tracks are
   // shown — the per-segmentation rows) stays keyed by image uid above.
   interface ViewerSetPrefs {
-    colourBy?: string                       // obs column to colour labels/tracks by ('' = default)
+    colourBy?: string                       // the viewer's one *Colour* pick: a column for points, mask, ribbons ('' = populations)
+    colourByTrack?: boolean                 // that column is a track clustering (`ColourByColumns.trackClusters`) — the mask keeps its cluster eyes
     show3D?: boolean                        // open images volumetric (only applied where a z-axis exists)
     showGatedTracks?: boolean               // master for cell-track ribbons (label: "Show cell-track ribbons"); key kept for continuity
     dimUntracked?: boolean                  // "Tracked only": dim untracked cells' dots while their segmentation's tracks are drawn
+    hideUntracked?: boolean                 // with "Tracked only" on, drop those dots instead of dimming them
     pointSize?: number                      // population centroid point size in the viewer
     pointBorder?: number                    // black outline width (screen px) around every point, 0 = none
     popVis?: Record<string, boolean>        // per-popType point-overlay visibility (flow/clust/track/trackclust)
@@ -756,7 +769,10 @@ export const useSettingsStore = defineStore('settings', () => {
     localStorage.setItem('cc.viewerSetPrefs', JSON.stringify(_setPrefs.value))
   }
   const getColourBy = (setUid: string): string => _setPrefs.value[setUid]?.colourBy ?? ''
-  const setColourBy = (setUid: string, column: string) => _patchSet(setUid, { colourBy: column })
+  const getColourByTrack = (setUid: string): boolean => _setPrefs.value[setUid]?.colourByTrack ?? false
+  /** `track`: the column is a track clustering — always written with the column, so it never goes stale */
+  const setColourBy = (setUid: string, column: string, track = false) =>
+    _patchSet(setUid, { colourBy: column, colourByTrack: !!column && track })
   const getShow3D = (setUid: string): boolean => _setPrefs.value[setUid]?.show3D ?? false
   const setShow3D = (setUid: string, v: boolean) => _patchSet(setUid, { show3D: v })
   const getShowGatedTracks = (setUid: string): boolean => _setPrefs.value[setUid]?.showGatedTracks ?? false
@@ -764,12 +780,19 @@ export const useSettingsStore = defineStore('settings', () => {
   // on by default: with tracks drawn, a gated cell the tracker never followed is dimmed, not hidden
   const getDimUntracked = (setUid: string): boolean => _setPrefs.value[setUid]?.dimUntracked ?? true
   const setDimUntracked = (setUid: string, v: boolean) => _patchSet(setUid, { dimUntracked: v })
+  // off by default: hiding drops the gated cells the tracker missed, so it is the user's ask
+  const getHideUntracked = (setUid: string): boolean => _setPrefs.value[setUid]?.hideUntracked ?? false
+  const setHideUntracked = (setUid: string, v: boolean) => _patchSet(setUid, { hideUntracked: v })
   const getPointSize = (setUid: string): number => _setPrefs.value[setUid]?.pointSize ?? 6   // old GUI default 6
   const setPointSize = (setUid: string, v: number) => _patchSet(setUid, { pointSize: v })
   const getPointBorder = (setUid: string): number => _setPrefs.value[setUid]?.pointBorder ?? 3   // 3 px reads best on a busy MIP; 0 disables the outline
   const setPointBorder = (setUid: string, v: number) => _patchSet(setUid, { pointBorder: v })
-  const getTrackColorMode = (setUid: string): TrackColorMode =>
-    _setPrefs.value[setUid]?.trackColorMode ?? 'track'                                        // default: cycle palette by track id
+  // default: cycle palette by track id. A stored 'subpop' reads as 'cell' (*as cells*), which draws it
+  // whenever no column is picked (`ribbonColourMode`)
+  const getTrackColorMode = (setUid: string): TrackColorMode => {
+    const m = _setPrefs.value[setUid]?.trackColorMode ?? 'track'
+    return m === 'subpop' ? 'cell' : m
+  }
   const setTrackColorMode = (setUid: string, mode: TrackColorMode) =>
     _patchSet(setUid, { trackColorMode: mode })
   const getTrackSourceColours = (setUid: string): Record<string, string> =>
@@ -914,6 +937,7 @@ export const useSettingsStore = defineStore('settings', () => {
   watch(taskListAutoFollow,       v => persistPref('taskListAutoFollow',       String(v)))
   watch(tasksThisProjectOnly,     v => persistPref('tasksThisProjectOnly',     String(v)))
   watch(tasksShowHistory,         v => persistPref('tasksShowHistory',         String(v)))
+  watch(recordHandChecks,         v => persistPref('recordHandChecks',         String(v)))
   watch(vaultOtherUsers,          v => persistPref('vaultOtherUsers',          String(v)))
   watch(vaultOtherProjects,       v => persistPref('vaultOtherProjects',       String(v)))
   watch(csvIncludeAttrs,          v => persistPref('csvIncludeAttrs',          String(v)))
@@ -960,6 +984,7 @@ export const useSettingsStore = defineStore('settings', () => {
   watch(viewerEdgeColour,         v => persistPref('viewerEdgeColour',         v))
   watch(viewerEdgeWidth,          v => persistPref('viewerEdgeWidth',          String(v)))
   watch(viewerMaskColour,         v => persistPref('viewerMaskColour',         v))
+  watch(viewerDistinctColours,    v => persistPref('viewerDistinctColours',    String(v)))
   watch(viewerPointZTol,          v => persistPref('viewerPointZTol',          String(v)))
   watch(viewerTrackZTol,          v => persistPref('viewerTrackZTol',          String(v)))
   watch(viewerScaleBarPx,         v => persistPref('viewerScaleBarPx',         String(v)))
@@ -999,6 +1024,7 @@ export const useSettingsStore = defineStore('settings', () => {
   })
   watch(tipsOnLaunch,             v => persistPref('tipsOnLaunch',             String(v)))
   watch(gestureLines,             v => persistPref('gestureLines',             String(v)))
+  watch(bulkToggleClearsFirst,    v => persistPref('bulkToggleClearsFirst',    String(v)))
   watch(gestureLines, v => {   // immediate: the class is on before first paint; Node tests have no DOM
     if (typeof document !== 'undefined') document.documentElement.classList.toggle('cc-hide-gestures', !v)
   }, { immediate: true })
@@ -1063,15 +1089,15 @@ export const useSettingsStore = defineStore('settings', () => {
   const profileHydrated = ref(false)
 
   const _profileRefs: Record<ProfileKey, Ref<ProfileSettingsValue>> = {
-    taskListAutoFollow, tasksThisProjectOnly, tasksShowHistory,
+    taskListAutoFollow, tasksThisProjectOnly, tasksShowHistory, recordHandChecks,
     vaultOtherUsers, vaultOtherProjects,
     autoRefreshOnTask, viewerAutoUpdate, preferDevChannel, csvIncludeAttrs,
-    importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, plotPickerPreviews, gestureLines,
+    importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, plotPickerPreviews, gestureLines, bulkToggleClearsFirst,
     viewerScaleBar, viewerTimestamp, viewerGrid, viewerGridDensity, viewerCursorReadout,
     viewerLandscape, viewerLandscapeLabels,
     viewerScaleBarPx, viewerTimestampPx,
     viewerPointSize, viewerPointBorder, viewerTailLength, viewerTailWidth,
-    viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth,
+    viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerDistinctColours, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth,
     viewerEdgeColour, viewerEdgeWidth,
     moviesPlaybackRate, moviesZoom, moviesAutoplay, moviesEndMode,
     moviesShowDetails, moviesChannelMode,
@@ -1100,7 +1126,7 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     _dirtyKeys.clear()
     await patchProfileSettings(snapshot)
-  }, { wait: _PROFILE_PATCH_WAIT_MS })
+  }, { wait: _PROFILE_PATCH_WAIT_MS, onCancel: () => _dirtyKeys.clear() })
 
   for (const key of PROFILE_KEYS) {
     const refX = _profileRefs[key]
@@ -1184,7 +1210,7 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  return { viewProfile, colourScheme, taskListAutoFollow, tasksThisProjectOnly, tasksShowHistory, vaultOtherUsers, vaultOtherProjects, csvIncludeAttrs, plotPickerPreviews, gestureLines, autoRefreshOnTask, pickZMode, pickZWindow, viewerAutoUpdate, preferDevChannel, importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, viewerSteps, viewerCompress, viewerFps, viewerLoop, viewerCacheFrames, viewerVolumeLevel, viewerVolumeProjection, viewerAutoContrastPercent, viewerPlaneLevel, viewerBricksMode, viewerBrickTier, viewerCacheMB, viewerScaleBar, viewerTimestamp, viewerGrid, viewerGridDensity, viewerCursorReadout, viewerLens, viewerLensRadiusUm, viewerLandscape, viewerLandscapeLabels, viewerScaleBarPx, viewerTimestampPx, viewerPointSize, viewerPointBorder, viewerTailLength, viewerTailWidth, viewerRoiSuffix, viewerRoiStatus, viewerRoiSpotlight, viewerRoiAutoNext, getRoiChecked, setRoiChecked, viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth, viewerEdgeColour, viewerEdgeWidth, moviesPlaybackRate, moviesZoom, moviesAutoplay, moviesEndMode, moviesShowDetails, moviesChannelMode, sidebarCollapsed, rightPanelCollapsed, viewerWindowSideCollapsed, chainPaletteCollapsed, plotsMaximised, viewerSelectMode, labLogPanelOpen, correctionCockpitOpen, correctionCockpitMode, correctionCockpitValueName, kiwiOpen, kiwiReasoning, kiwiModel, purgeClaudeConversations, captureAttachToKiwi, captureSendToPaired, hiddenMcpAccounts, labLogAutoContext, labLogShowNames, showImageNames, guidesShowClaude, kiwiHidden, labLogUnseen, labLogUnseenKind, labLogUnseenLevel, tipsOnLaunch, tipsLastShown, tipsEverShown, profileHydrated, hydrateFromProfile, flushProfileSettings, getLabelVisibility, setLabelVisibility, getLabelFilesHidden, setLabelFilesHidden, getTrackVisibility, setTrackVisibility, getTrackPopHidden, setTrackPopHidden, getRunEyesOff, setRunEyesOff, getPopEyes, getImagePopEyes, setPopEyes, getBranchVisibility, setBranchVisibility, getGraphVisibility, setGraphVisibility, getGraphPopsOnly, setGraphPopsOnly, getEdgeVisibility, setEdgeVisibility, getImageVersion, setImageVersion, getColourBy, setColourBy, getShow3D, setShow3D, getShowGatedTracks, setShowGatedTracks, getDimUntracked, setDimUntracked, getPointSize, setPointSize, getPointBorder, setPointBorder, getPopVisible, setPopVisible, getTrackColorMode, setTrackColorMode, getTrackSourceColours, setTrackSourceColour, getColourOverrides, setColourOverride, clearColourOverrides, getMovieConfig, setMovieConfig, getCropZ, setCropZ, getCropT, setCropT, getBatchMovieConfig, setBatchMovieConfig, replaceBatchMovieConfig }
+  return { viewProfile, colourScheme, taskListAutoFollow, tasksThisProjectOnly, tasksShowHistory, recordHandChecks, vaultOtherUsers, vaultOtherProjects, csvIncludeAttrs, plotPickerPreviews, gestureLines, bulkToggleClearsFirst, autoRefreshOnTask, pickZMode, pickZWindow, viewerAutoUpdate, preferDevChannel, importPyramidAdvisor, animationSyncViewer, viewerAutoSaveLayerProps, viewerSteps, viewerCompress, viewerFps, viewerLoop, viewerCacheFrames, viewerVolumeLevel, viewerVolumeProjection, viewerAutoContrastPercent, viewerPlaneLevel, viewerBricksMode, viewerBrickTier, viewerCacheMB, viewerScaleBar, viewerTimestamp, viewerGrid, viewerGridDensity, viewerCursorReadout, viewerLens, viewerLensRadiusUm, viewerLandscape, viewerLandscapeLabels, viewerScaleBarPx, viewerTimestampPx, viewerPointSize, viewerPointBorder, viewerTailLength, viewerTailWidth, viewerRoiSuffix, viewerRoiStatus, viewerRoiSpotlight, viewerRoiAutoNext, getRoiChecked, setRoiChecked, viewerLabelOpacity, viewerLabelContour, viewerMaskColour, viewerDistinctColours, viewerPointZTol, viewerTrackZTol, viewerGraphColour, viewerGraphWidth, viewerEdgeColour, viewerEdgeWidth, moviesPlaybackRate, moviesZoom, moviesAutoplay, moviesEndMode, moviesShowDetails, moviesChannelMode, sidebarCollapsed, rightPanelCollapsed, viewerWindowSideCollapsed, chainPaletteCollapsed, plotsMaximised, viewerSelectMode, labLogPanelOpen, correctionCockpitOpen, correctionCockpitMode, correctionCockpitValueName, kiwiOpen, kiwiReasoning, kiwiModel, purgeClaudeConversations, captureAttachToKiwi, captureSendToPaired, hiddenMcpAccounts, labLogAutoContext, labLogShowNames, showImageNames, guidesShowClaude, kiwiHidden, labLogUnseen, labLogUnseenKind, labLogUnseenLevel, tipsOnLaunch, tipsLastShown, tipsEverShown, profileHydrated, hydrateFromProfile, flushProfileSettings, getLabelVisibility, setLabelVisibility, getLabelFilesHidden, setLabelFilesHidden, getTrackVisibility, setTrackVisibility, getTrackPopHidden, setTrackPopHidden, getRunEyesOff, setRunEyesOff, getPopEyes, getImagePopEyes, setPopEyes, getBranchVisibility, setBranchVisibility, getGraphVisibility, setGraphVisibility, getGraphPopsOnly, setGraphPopsOnly, getEdgeVisibility, setEdgeVisibility, getImageVersion, setImageVersion, getColourBy, getColourByTrack, setColourBy, getShow3D, setShow3D, getShowGatedTracks, setShowGatedTracks, getDimUntracked, setDimUntracked, getHideUntracked, setHideUntracked, getPointSize, setPointSize, getPointBorder, setPointBorder, getPopVisible, setPopVisible, getTrackColorMode, setTrackColorMode, getTrackSourceColours, setTrackSourceColour, getColourOverrides, setColourOverride, clearColourOverrides, getMovieConfig, setMovieConfig, getCropZ, setCropZ, getCropT, setCropT, getBatchMovieConfig, setBatchMovieConfig, replaceBatchMovieConfig }
 })
 
 // Replace the live instance on hot-reload — see the note in `stores/customModules.ts`.

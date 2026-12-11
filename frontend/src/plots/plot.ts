@@ -16,8 +16,9 @@
 // buildPlotOptions takes the Plot module as a parameter so this module carries no eager dependency
 // on @observablehq/plot (PlotChart.vue lazy-imports it and passes it in).
 import { replicateOf, superplotCellTop, superplotColours, superplotOn } from './superplot'
+import { pairedLinkRows, pairedLinksOn } from './pairedLinks'
 import { pointOffsets, sinaOffsets, type PointLayout } from './pointLayout'
-import type { PlotDataResponse, PlotSeries, ChartType, MatrixCell, ComparisonsResult, StatsComparisonPair } from './types'
+import type { PlotDataResponse, PlotSeries, ChartType, MatrixCell, ComparisonsResult, StatsComparisonPair, RawRow } from './types'
 import { isRunMatrixMode } from './types'
 import { rescaleRows01 } from '../utils/heatmapScale'
 import { elbowRows, ELBOW_METRIC_LABEL, type ElbowMetric } from '../utils/hmmElbow'
@@ -191,6 +192,7 @@ export interface VisProps {
   statsShowNs?: boolean                      // default false — non-significant brackets are noise; opt in to show them
   statsUseStars?: boolean                    // default false — swap `p = 0.003` for the star ladder when true
   statsUseLetters?: boolean                  // default false — render Compact Letter Display (one letter per group) INSTEAD of pairwise brackets
+  statsPaired?: boolean                      // default false — test within each image/replicate and link its dots (plots/pairedLinks.ts)
 }
 // Colour range for a categorical axis of `n` levels from the chosen palette (R adjustColors). Returns
 // an explicit colour list, or `null` for 'standard' — meaning "no palette override, use your default
@@ -335,6 +337,7 @@ export const defaultVis = (): VisProps => ({
   yMin: '', yMax: '', palette: 'standard', userColors: '', title: '', labX: '', labY: '', fontSize: 11,
   heatmapScale: 'minmax', heatmapValues: false,
   statsEnabled: false, statsTest: 'auto', statsShowNs: false, statsUseStars: false, statsUseLetters: false,
+  statsPaired: false,
 })
 
 /**
@@ -461,6 +464,9 @@ export function fitFacetHeaders(opts: Record<string, unknown>, labels: readonly 
                                 o: Pick<BuildOpts, 'plotWidth' | 'fontSize'>) {
   if (!opts.fx || !labels.length) return
   const fs = o.fontSize || 11
+  // The headers are an axis IN the top margin, but the margin was sized for the legend/title overlay
+  // only (12 px with neither) — so the header text was cut off at the top. Give it its own row below.
+  opts.marginTop = Number(opts.marginTop ?? THEME.marginTop) + yTitleRoomPx(fs)   // one line + its gap
   const inner = (o.plotWidth ?? 0) - Number(opts.marginLeft ?? THEME.marginLeft)
                                    - Number(opts.marginRight ?? THEME.marginRight)
   fitAxisLabels(opts, 'fx', labels, facetHeaderMaxPx(inner, labels.length, fs), fs)
@@ -608,7 +614,7 @@ export function buildPlotOptions(Plot: PlotModule, r: PlotDataResponse, o: Build
   // the proximity profile as lines along the distance axis — reads the proximity matrix response
   if (o.chartType === 'wave') return fitAxisTitles(buildProximityWave(Plot, r, o), o)
   // a measure along the signed distance to a region edge: bands, not series positions
-  if (o.chartType === 'edge') return fitAxisTitles(buildEdgeProfile(Plot, r, o), o)
+  if (o.chartType === 'edge') return buildEdgeProfile(Plot, r, o)   // fits its own titles + headers
   // time series (measure/count over an ordered column, e.g. t) → a geom_smooth line, not thousands
   // of bars/boxes.
   if (o.trend && r.groupBy) return fitAxisTitles(buildTrendLine(Plot, r, o), o)
@@ -1201,7 +1207,7 @@ function buildEdgeProfile(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): 
   }
   marks.push(Plot.ruleX([0], { stroke: 'currentColor', strokeWidth: 1.5 }),
              Plot.frame({ anchor: 'bottom', stroke: 'currentColor', strokeWidth: 1 }))
-  return {
+  const opts: Record<string, unknown> = {
     ...THEME, color, marginTop: legendTopPad(legend.domain.length, o), ...userRangeClip(o),
     style: { background: bg, color: fg, fontFamily: FONT, fontSize: `${o.fontSize || 11}px` },
     x: { label: o.labX || 'Distance to edge (µm) · inside < 0', grid: o.grid, domain: ext },
@@ -1209,6 +1215,10 @@ function buildEdgeProfile(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts): 
     ...(panels ? { fx: { label: null } } : {}),
     marks, _legend: legend,
   }
+  // the y title's room first: the headers' band width reads the final left margin
+  fitAxisTitles(opts, o)
+  fitFacetHeaders(opts, panels ? [...new Set(r.series.map(keyOf))] : [], o)
+  return opts
 }
 
 // ── HMM state-count elbow (docs/todo/HMM_FIT_QUALITY_PLAN.md, P3) ───────────────
@@ -1325,8 +1335,12 @@ const STATS_TOP_PX    = STATS_TEXT_SIZE + STATS_TEXT_PAD + 3   // above the last
  * Joins only the dims that vary (uid / seg / path / grp) with " · ", matching frontend keyFor.
  * Must be computed over the whole series set (not per-series in isolation) because "which dims
  * vary" is a set-level property.
+ *
+ * `label` is a series' display path: raw `pathOf` for the stats brackets (they match the server's
+ * `cmp.groups`, which keep the `_tracked` leaf); `emptySeriesLabels` passes the legend's track fold.
  */
-function serverStatsLabels(series: PlotSeries[]): Map<PlotSeries, string> {
+function serverStatsLabels(series: PlotSeries[],
+                           label: (s: PlotSeries) => string = pathOf): Map<PlotSeries, string> {
   const out = new Map<PlotSeries, string>()
   if (series.length === 0) return out
   const uids  = new Set(series.map(s => String(s.uID ?? '')))
@@ -1341,7 +1355,7 @@ function serverStatsLabels(series: PlotSeries[]): Map<PlotSeries, string> {
     const parts: string[] = []
     if (dUid)  parts.push(String(s.uID ?? ''))
     if (dSeg)  parts.push(String(s.value_name ?? ''))
-    if (dPath) parts.push(pathOf(s))
+    if (dPath) parts.push(label(s))
     if (dGrp)  parts.push(String(s.group ?? ''))
     if (parts.length > 0) { out.set(s, parts.join(' · ')); continue }
     // No dims varied: fall back to server's sid convention (`vn * pop` when pop starts with '/').
@@ -1419,10 +1433,12 @@ export function reserveStatsBand(domain: number[], dataMax: number, band: number
  * difference between a bug report and an explanation.
  *
  * Reuses `serverStatsLabels` so the note names a series exactly the way the chart and the stats
- * brackets do — one label derivation, not a third.
+ * brackets do — one label derivation, not a third. `tracks` is the legend's track fold (a track
+ * family's pops; a track-grained response folds anyway, as `dimsOf` does): a `_tracked` series is
+ * then named "qc/OTI", as in the legend.
  */
-export function emptySeriesLabels(r: Pick<PlotDataResponse, 'series'>): string[] {
-  const labels = serverStatsLabels(r.series)
+export function emptySeriesLabels(r: Pick<PlotDataResponse, 'series'> & { granularity?: string }, tracks = false): string[] {
+  const labels = serverStatsLabels(r.series, dimsOf(r.series, false, r.granularity === 'track' || tracks).label)
   const out: string[] = []
   for (const s of r.series) {
     const hasArray = (s.counts?.length ?? 0) > 0 || (s.values?.length ?? 0) > 0 || (s.points?.length ?? 0) > 0
@@ -1586,6 +1602,16 @@ function superplotCellRows(series: readonly PlotSeries[], keyOf: (s: PlotSeries)
 function superplotCellMarks(Plot: PlotModule, cells: SpCellRow[], o: BuildOpts, a: ReturnType<typeof axM>, f: object) {
   return cells.length ? [Plot.dot(cells, { [a.pos]: 'xj', [a.meas]: 'value', r: Math.max(0.8, o.pointSize * 0.5),
                                            fill: 'fill', fillOpacity: Math.min(0.3, o.pointOpacity), clip: true, ...f })] : []
+}
+
+// Paired stats: a line through each unit's dots across the series (plots/pairedLinks.ts), under the dots,
+// in the unit's SuperPlot colour when the cells are drawn
+type LinkRow = { unit: string; xi: number; xj: number; value: number; unitFill?: string }
+function pairedLinkMarks(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts, dots: LinkRow[], a: ReturnType<typeof axM>) {
+  const links = pairedLinksOn(r, o) ? pairedLinkRows(dots) : []
+  return links.length ? [Plot.line(links, { [a.pos]: 'xj', [a.meas]: 'value', z: 'unit',
+                                            stroke: (d: LinkRow) => d.unitFill ?? 'currentColor',
+                                            strokeOpacity: 0.5, strokeWidth: 1 })] : []
 }
 
 // coord_flip (R): when rotated, the series (position) axis is Y and the MEASURE axis is X; otherwise
@@ -1756,7 +1782,7 @@ function boxplot(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
   })
   // raw points overlaid around the series index (sit ON the box, not beside it) — plots/pointLayout.ts
   const activeIds = o.brushActiveIds ?? null
-  const pts: Array<{ series: string; fkey: string; xj: number; value: number; unitFill?: string;
+  const pts: Array<{ series: string; fkey: string; xi: number; xj: number; value: number; unit: string; unitFill?: string;
                      pointId: number | null; pointUid: string; pointVn: string; pointPop: string }> = []
   // SuperPlot: the dots are replicate means, coloured by replicate, with their cells underneath
   const sp = superplotOn(r.series, o.superplot) ? superplotColours(r.series, POPULATION_PALETTE) : null
@@ -1769,7 +1795,7 @@ function boxplot(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
     const units = (s.pointUnits ?? []) as string[]
     const off = pointOffsets(o.jitter, vals, 0.26)                     // ≈ box half-width, points sit over the box
     vals.forEach((v, k) => pts.push({
-      series: keyOf(s), fkey: facetKeyOf(o, s, keyOf(s)), xj: i + off[k], value: v,
+      series: keyOf(s), fkey: facetKeyOf(o, s, keyOf(s)), xi: i, xj: i + off[k], value: v, unit: units[k] ?? '',
       unitFill: sp ? sp.get(replicateOf(units[k] ?? '')) : undefined,
       // pointId + uID ride along in the SOURCE row so the render hook can stamp them onto each
       // <circle> as data-* attrs (see `stampBrushIds` below). Observable Plot binds ROW INDEX
@@ -1815,6 +1841,7 @@ function boxplot(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
                         fillOpacity: 0.55, stroke: 'currentColor', strokeWidth: 0.8, title: 'tip', tip: true, ...f }), // box
       RulePos(stat, { [a.posLo]: 'xlo', [a.posHi]: 'xhi', [a.meas]: 'median', stroke: 'currentColor', strokeWidth: 1.6, ...f }), // median
       ...superplotCellMarks(Plot, cells, o, a, f),
+      ...pairedLinkMarks(Plot, r, o, pts, a),
       ...(pts.length ? [Plot.dot(pts, { [a.pos]: 'xj', [a.meas]: 'value', r: sp ? o.pointSize * SP_MEAN_SCALE : o.pointSize, fill: ptFill,
                                         // themed outline so a whitish series colour still reads on the
                                         // white PDF / light ground (currentColor = dark there). Stroke
@@ -1933,7 +1960,7 @@ function strip(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
                keyOf: (s: PlotSeries) => string, color: object, logY: object) {
   const { labels, idx } = seriesIndex(r, keyOf, facetSingle(o))
   const activeIds = o.brushActiveIds ?? null
-  type PtRow = { series: string; fkey: string; xj: number; value: number; unitFill?: string;
+  type PtRow = { series: string; fkey: string; xi: number; xj: number; value: number; unit: string; unitFill?: string;
                  pointId: number | null; pointUid: string; pointVn: string; pointPop: string }
   const rows: PtRow[] = []
   const sp = superplotOn(r.series, o.superplot) ? superplotColours(r.series, POPULATION_PALETTE) : null  // SuperPlot: means over their cells
@@ -1946,7 +1973,7 @@ function strip(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
     const units = (s.pointUnits ?? []) as string[]
     const off = pointOffsets(o.jitter, vals, 0.42)            // wider cloud (no box to overlay)
     vals.forEach((v, k) => rows.push({
-      series: keyOf(s), fkey: facetKeyOf(o, s, keyOf(s)), xj: i + off[k], value: v,
+      series: keyOf(s), fkey: facetKeyOf(o, s, keyOf(s)), xi: i, xj: i + off[k], value: v, unit: units[k] ?? '',
       unitFill: sp ? sp.get(replicateOf(units[k] ?? '')) : undefined,
       pointId: pids[k] ?? null,
       pointUid: puids[k] ?? (s.uID || o.defaultImageUid || ''),
@@ -1966,6 +1993,7 @@ function strip(Plot: PlotModule, r: PlotDataResponse, o: BuildOpts,
     [a.meas]: { label: r.measure, grid: false, ...logY },
     marks: [
       ...superplotCellMarks(Plot, cells, o, a, fxCh(o)),
+      ...pairedLinkMarks(Plot, r, o, rows, a),
       Plot.dot(rows, { [a.pos]: 'xj', [a.meas]: 'value', r: sp ? o.pointSize * SP_MEAN_SCALE : o.pointSize, fill: ptFill,
                        // themed outline so whitish series colours read on the white PDF / light ground
                        stroke: 'currentColor',
@@ -1987,21 +2015,27 @@ export type CsvImageMeta = {
   defaultUid?: string | null
 }
 
-// The `image` + one-column-per-attribute block for the given uIDs: the attribute keys across the
+// The `image` + one-column-per-attribute block for each row's images: the attribute keys across the
 // resolved images (`attrKeysOf` — the attribute filter's sorted union), headed by `attrCsvHeaders` —
 // the rule every CSV export shares (bare name, `attr_` on a case-insensitive clash). Empty when no uID resolves to a known image (dead columns).
-function csvImageCols(uids: string[], meta: CsvImageMeta | undefined, taken: string[]):
-    { header: string[]; cells: (uid: string) => unknown[] } {
+// A row normally has one image (`[uid]`); a replicate row pools several — its names and each attribute's
+// distinct values are joined with "; ", so an attribute the replicate's images share reads as one value.
+function csvImageCols(rowUids: string[][], meta: CsvImageMeta | undefined, taken: string[]):
+    { header: string[]; cells: (uids: string[]) => unknown[] } {
   const none = { header: [], cells: () => [] }
   if (!meta) return none
   const resolve = (uid: string) => meta.lookup(uid || meta.defaultUid || '') ?? null
-  const found = [...new Set(uids)].map(resolve).filter(im => im != null)
+  const found = [...new Set(rowUids.flat())].map(resolve).filter(im => im != null)
   if (!found.length) return none
   const attrs = attrKeysOf(found)
   const header = ['image', ...attrCsvHeaders(attrs, [...taken, 'image'])]
+  const joined = (vals: (string | undefined)[]) => [...new Set(vals.map(v => v ?? ''))].join('; ')
   return {
     header,
-    cells: uid => { const im = resolve(uid); return [im?.name ?? '', ...attrs.map(k => im?.attr?.[k] ?? '')] },
+    cells: uids => {
+      const ims = uids.map(resolve)
+      return [joined(ims.map(im => im?.name)), ...attrs.map(k => joined(ims.map(im => im?.attr?.[k])))]
+    },
   }
 }
 
@@ -2026,8 +2060,8 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
   // set for attribute headers, so an attribute named `count` / `mean` / `value` can't duplicate one.
   const tail = CSV_VALUE_COLUMNS[r.chartType] ?? []
   // `?? []`: a raw export response (`raw: true`) from a backend predating its empty `series` has none
-  const img = csvImageCols((r.series ?? []).map(s => s.uID ?? ''), meta, ['uID', 'value_name', 'pop', ...tail])
-  const id = (s: PlotSeries): unknown[] => [s.uID ?? '', ...img.cells(s.uID ?? ''), s.value_name, s.pop]
+  const img = csvImageCols((r.series ?? []).map(s => [s.uID ?? '']), meta, ['uID', 'value_name', 'pop', ...tail])
+  const id = (s: PlotSeries): unknown[] => [s.uID ?? '', ...img.cells([s.uID ?? '']), s.value_name, s.pop]
   const idH = ['uID', ...img.header, 'value_name', 'pop', ...tail]
   switch (r.chartType) {
     case 'edge': {
@@ -2095,21 +2129,27 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
       // dead columns. The value column (always kept) is named after the measure (or count/proportion).
       const rows = r.rows ?? []
       const gb = r.groupBy || ''
-      const candidates: { key: 'uID' | 'label' | 'track_id' | 'value_name' | 'pop' | 'slice' | 'group'; header: string }[] = [
-        { key: 'uID', header: 'uID' }, { key: 'label', header: 'label' }, { key: 'track_id', header: 'track_id' },
+      // a replicate row (statUnit "replicate") has no uID: it names its replicate and the images it pools
+      const candidates: { key: 'uID' | 'replicate' | 'n_images' | 'label' | 'track_id' | 'value_name' | 'pop' | 'slice' | 'group'; header: string }[] = [
+        { key: 'uID', header: 'uID' }, { key: 'replicate', header: 'replicate' }, { key: 'n_images', header: 'n_images' },
+        { key: 'label', header: 'label' }, { key: 'track_id', header: 'track_id' },
         { key: 'value_name', header: 'value_name' }, { key: 'pop', header: 'pop' },
         // a per-image metric's second dimension — today only a proximity run's band
         { key: 'slice', header: 'band' },
       ]
       if (gb) candidates.push({ key: 'group', header: gb })
       const idCols = candidates.filter(c => rows.some(x => { const v = x[c.key]; return v != null && v !== '' }))
-      const rawImg = csvImageCols(rows.map(x => x.uID ?? ''), meta,
+      const imagesOf = (x: RawRow) => x.imageUids?.length ? x.imageUids : [x.uID ?? '']
+      const rawImg = csvImageCols(rows.map(imagesOf), meta,
                                   [...candidates.map(c => c.header), r.measure || 'value'])
-      // the image block sits right after uID (or first, when a single-image plot dropped uID)
-      const at = idCols[0]?.key === 'uID' ? 1 : 0
+      // the image block sits right after the unit's identity — uID / replicate / n_images (or first,
+      // when a single-image plot dropped uID)
+      const lead = new Set(['uID', 'replicate', 'n_images'])
+      let at = 0
+      while (at < idCols.length && lead.has(idCols[at].key)) at++
       const header = [...idCols.slice(0, at).map(c => c.header), ...rawImg.header,
                       ...idCols.slice(at).map(c => c.header), r.measure || 'value']
-      return tbl(header, rows.map(x => [...idCols.slice(0, at).map(c => x[c.key] ?? ''), ...rawImg.cells(x.uID ?? ''),
+      return tbl(header, rows.map(x => [...idCols.slice(0, at).map(c => x[c.key] ?? ''), ...rawImg.cells(imagesOf(x)),
                                         ...idCols.slice(at).map(c => x[c.key] ?? ''), x.value]))
     }
     default: return ''

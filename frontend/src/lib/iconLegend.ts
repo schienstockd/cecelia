@@ -16,6 +16,8 @@
 //     "edit" was split between a pencil and a file-pencil.
 //   * `pi-spin` is a MODIFIER, not a glyph: `pi-spin pi-spinner` is the one busy state.
 
+import { matchesQuery } from '../utils/textQuery'
+
 export interface IconEntry {
   /** The class an author writes, without the `pi ` prefix (the names are PrimeIcons' — kept so no
    *  call site changed when the set moved to Lucide). */
@@ -151,6 +153,8 @@ export const ICON_LEGEND: IconFamily[] = [
       { icon: 'pi-tiles', lucide: 'grid-2x2', means: 'Tile cache map' },
       { icon: 'pi-bricks', lucide: 'boxes', means: 'Brick cache map' },
       { icon: 'pi-reset-view', lucide: 'scan', means: 'Reset the view — fit and face square' },
+      { icon: 'pi-rotate-view-ccw', lucide: 'rotate-ccw-square', means: 'Turn the picture 90° anticlockwise' },
+      { icon: 'pi-rotate-view-cw', lucide: 'rotate-cw-square', means: 'Turn the picture 90° clockwise' },
       { icon: 'pi-hand', lucide: 'hand', means: 'View mode — a drag moves the view, a click picks nothing' },
       { icon: 'pi-mouse-pointer', lucide: 'mouse-pointer-2', means: 'Select mode — a click picks a cell' },
       { icon: 'pi-measure', lucide: 'pencil-ruler', means: 'Measure mode — drag a line to read its length' },
@@ -161,6 +165,7 @@ export const ICON_LEGEND: IconFamily[] = [
       { icon: 'pi-key', lucide: 'key-round', means: 'This glossary' },
       { icon: 'pi-compass', lucide: 'compass', means: 'Guides — walk through the basics' },
       { icon: 'pi-cog', lucide: 'settings', means: 'Settings and options' },
+      { icon: 'pi-workflow', lucide: 'workflow', means: 'Chains — tasks wired to run in order over a set' },
       { icon: 'pi-sliders-h', lucide: 'sliders-horizontal', means: 'Viewer controls, or how a canvas is laid out' },
       { icon: 'pi-thumbtack', lucide: 'pin', means: 'Keep these controls visible' },
       { icon: 'pi-bookmark', lucide: 'bookmark', means: 'Saved for later — a folder, or the viewer look' },
@@ -187,7 +192,7 @@ export const ICON_LEGEND: IconFamily[] = [
       { icon: 'pi-arrow-up', lucide: 'arrow-up', means: 'The folder above' },
       { icon: 'pi-arrow-left', lucide: 'arrow-left', means: 'Back' },
       { icon: 'pi-arrow-down', lucide: 'arrow-down', means: 'Lay the pipeline out top to bottom' },
-      { icon: 'pi-arrow-right', lucide: 'arrow-right', means: 'Lay the pipeline out left to right' },
+      { icon: 'pi-arrow-right', lucide: 'arrow-right', means: 'Next step; in a chain, lay out left to right' },
       { icon: 'pi-arrow-down-left', lucide: 'arrow-down-left', means: 'Zoom to fit the selected population' },
       { icon: 'pi-arrow-circle-up', lucide: 'circle-arrow-up', means: 'An update is available' },
       { icon: 'pi-bars', lucide: 'menu', means: 'Show or hide the menu' },
@@ -223,7 +228,8 @@ export const ICON_LEGEND: IconFamily[] = [
       { icon: 'pi-desktop', lucide: 'square-terminal', means: 'The console' },
       { icon: 'pi-database', lucide: 'database', means: 'The model vault — a trained denoise or flow model' },
       { icon: 'pi-wrench', lucide: 'wrench', means: 'A tool you reach for — the correction cockpit, or a module you dropped in' },
-      { icon: 'pi-book', lucide: 'book-open', means: 'The lab log and notebooks' },
+      { icon: 'pi-book', lucide: 'book-open', means: 'The lab log, and knowledge kept on the blackboard' },
+      { icon: 'pi-file-code', lucide: 'file-code', means: 'Notebooks — code and its output, in Pluto' },
       { icon: 'pi-align-left', lucide: 'text-align-start', means: 'The blackboard — shared Markdown notes for an analysis' },
       { icon: 'pi-paperclip', lucide: 'paperclip', means: 'An attachment — a capture stapled to a blackboard entry' },
       { icon: 'pi-verified', lucide: 'badge-check', means: 'A claim stated from a plot, checked against the record' },
@@ -239,6 +245,7 @@ export const ICON_LEGEND: IconFamily[] = [
     icons: [
       { icon: 'pi-brush-cleaning', lucide: 'brush-cleaning', means: 'Cleanup — correct and denoise images' },
       { icon: 'pi-th-large', lucide: 'layout-grid', means: 'Segmentation — masks and label sets' },
+      { icon: 'pi-layout-dashboard', lucide: 'layout-dashboard', means: 'The Workbench — one set on one canvas, with Claude' },
       { icon: 'pi-chart-scatter', lucide: 'chart-scatter', means: 'Gating' },
       { icon: 'pi-sitemap', lucide: 'network', means: 'Track clusters' },
       { icon: 'pi-objects-column', lucide: 'land-plot', means: 'Spatial regions' },
@@ -259,6 +266,16 @@ export const ICON_LEGEND: IconFamily[] = [
 //
 // Modifiers, NOT glyphs — never document these as icons:
 //   pi-spin (spin animation) — always paired with a glyph, e.g. `pi pi-spin pi-spinner`.
+
+/** The families the glossary dialog shows for `query`: an entry stays when every word of the query is
+ *  in its glyph name or its meaning (`textQuery.matchesQuery`, the one list-search rule); a family with
+ *  no entry left is dropped. A blank query returns the whole legend. */
+export function filterIconLegend(query: string): IconFamily[] {
+  if (!query.trim()) return ICON_LEGEND
+  return ICON_LEGEND
+    .map(f => ({ ...f, icons: f.icons.filter(i => matchesQuery([i.icon, i.means], query)) }))
+    .filter(f => f.icons.length)
+}
 
 /** Every glyph the legend explains. */
 export function legendGlyphs(): Set<string> {

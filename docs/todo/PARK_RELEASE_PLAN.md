@@ -1,6 +1,6 @@
 # Park and release — hold a cleared session until evening, release them all with one command
 
-**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy; not yet run on a real evening. P2 waits for data, P3 for P1's numbers. **Brief:**
+**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); the first release ran 2026-12-06 and hit the usage limit. P2 (limit resume) built 2026-12-07; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
 [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md) (banner
 point 4). **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md) records what was asked; this
 plan changes how the asks are run. **Schematic:** `~/Downloads/TMP/park_release_workflow_mock.png`.
@@ -55,11 +55,16 @@ The test used a throwaway session (Haiku, two one-word turns).
    - Parking a session again updates those fields and keeps its `releases` list (decision 6).
    - Then it says "parked — close this window".
    - It uses no tokens and needs no hook.
-2. **Default message (decided 2026-12-03):** "go ahead: commit, open the PR, merge it when green with
-   `gh pr merge --auto`. fix CI failures and conflicts. stop when merged or when you need me."
+2. **Default message (decided 2026-12-03, autonomy added 2026-12-04):** "go ahead and work through
+   the whole arc autonomously, I'm away: commit, open the PR, merge it when green with
+   `gh pr merge --auto`, fix CI failures and conflicts. no check-ins; stop when merged or when you
+   need me."
    - It replaces his long line. The session already knows the recital and PR steps from `CLAUDE.md`.
-     What it needs from the message is the three permissions `CLAUDE.md` withholds (commit, PR,
-     merge), and the instruction to stop instead of polling CI.
+     What it needs from the message is leave to run the whole arc alone (nobody answers a check-in
+     at night), the three permissions `CLAUDE.md` withholds (commit, PR, merge), and the instruction
+     to stop instead of polling CI. "Need me" is a design choice only he can make or a failing
+     check the session can't fix; "no check-ins" rules out asking leave for steps the line already
+     grants.
    - `! pixi run park "<message>"` overrides it for one session.
 3. **Release resumes, it does not re-prompt.** `pixi run release` checks every parked record:
    - window still open (`claude agents --json` lists it, not as background): skipped and listed, never copied;
@@ -68,8 +73,8 @@ The test used a throwaway session (Haiku, two one-word turns).
    - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd.
    Release then appends `{message, time, short id}` to the record's `releases` list, and prints one line per session.
 4. **When release runs (decided 2026-12-03): 20:00 by timer.**
-   - It is a systemd user timer in `scripts/judge/systemd/` beside `weekly-judge.timer`, installed by the
-     same `cp` step its README documents.
+   - It is a systemd user timer in `scripts/judge/systemd/` beside `weekly-judge.timer`, installed with
+     the others by `pixi run install-timers` (links into the judge worktree; a `cp` step until 2026-12-07).
    - The service is `Type=oneshot`, so it sets `KillMode=process`. Otherwise systemd kills what is left
      in its cgroup when `ExecStart` returns, and that could include the background sessions it just
      started.
@@ -110,27 +115,49 @@ The test used a throwaway session (Haiku, two one-word turns).
   - Tests: `test_park.py` (the fakes copy 2.1.335's real `claude agents --json` and `--bg` output),
     `test_judge_cron_pass.py` (tidy order, never fails the run), `test_request_block.py` (a released
     prompt is neither ask nor approval), `test_agents_pane.py`. No test reaches the real `claude` or `gh`.
-  - Not yet checked on a real evening: that sessions survive a timer run (`KillMode=process`), and that
-    the login shell gives them a terminal's PATH. To check: install the timer, park two sessions, and read
+  - Not yet checked on a real evening: that sessions survive a timer run (`KillMode=process`). The first
+    two evenings failed before releasing anything (`pixi: command not found`: the login shell never
+    reached the PATH line of `~/.bashrc`), so the unit now sets `PATH` itself, fnm's default Node included. To check: install the timer, park two sessions, and read
     `journalctl --user -u park-release.service` and `pixi run agents` at 20:05.
   - Done when: one evening release goes through with ≥5 parked sessions.
-- **P2: usage limits. Not built: waits for data.** How often a released session stops on the limit has not been
-  measured. Build it if the first two weeks'
-  morning rows show sessions stopped on the limit.
-  - A session stopped by the usage limit is resumed after the reset with "continue", once a night.
-    - Its background process is still alive, so a plain `--bg --resume` would copy it.
-      `claude stop <id>` first (the conversation is kept), then resume.
-    - The limit message is read from the transcript's tail. `claude_cli.reset_at` gives the reset
-      time.
-    - The deadline passed to `auto_fix.wait_for_reset` is 04:45, the end of the fixer window
-      (`cron_pass.sh` `FIX_UNTIL_SEC`). The window opened by the 20:00 release resets around 01:00.
-      An earlier deadline would skip that reset, and that is the common case. Released sessions and
-      the fixer then share the night's limit. Whether the fixer is starved is read from its run log in
-      the first weeks. `wait_for_reset` lives in `scripts/judge/`, so it moves into the package or is
-      called from a script.
+- **P2: usage limits. Built 2026-12-07.** The data: the first release (2026-12-06) sent 13 sessions at
+  20:00 onto a spent five-hour window; all 13 got the CLI's limit refusal (reset 20:50) as their only
+  turn and stopped, and as released records nothing sent them again. Re-armed by hand the next morning.
+  - `pixi run park-resume` (`resume_limited`), on `park-resume.timer` every 15 min all day, at :05/:20/:35/:50 (not 20:00, so the release isn't
+    held behind a resume pass: `release` and `finish` wait for the lock, a resume gives way): a
+    released, unfinished record whose session's last turn is the CLI's `<synthetic>` limit refusal
+    (`limit_stop` reads the transcript tail; `claude_cli.synthetic_limit`) is resumed with
+    `CONTINUE_MESSAGE` once the limit has lifted (+2 min). The lift is the row's `quotaLimits.resetsAt`,
+    else the message's clock time read as of when it was written (`parse_reset`).
+  - Its background process is still alive, so a plain `--bg --resume` would copy it: `claude stop <id>`
+    first (the conversation is kept), then resume. Busy or open-window sessions are skipped.
+  - At most `MAX_LIMIT_RESUMES` (3) resumes per record in 24 h. A weekly limit waits for its own
+    reset (its `resetsAt`, or its dated text); one whose reset can't be read is taken as an hour away
+    (`RESET_FALLBACK`) and would otherwise be resumed every hour. Past that it prints `hold` and waits for him.
+  - A timer, not one process waiting for the reset (the earlier design, `auto_fix.wait_for_reset`):
+    it also catches a session the limit cuts off mid-night, needs no deadline, and keeps no process
+    alive between passes. It ran 20:15–06:45 at first, so no resume started in his day. Dropped
+    2026-12-07: three sessions re-armed by hand at 09:05 hit the five-hour limit at 10:00–10:44, it reset
+    at 14:00, and nothing would have looked before 20:15 while their PRs went into conflict with main.
+    A limit lifts at any hour once sessions run by day, and an open window is still never touched.
+    The cost: a released session the limit stops near dawn is now resumed in the morning (≤ 3 times),
+    on the same five-hour window his own windows use, which the evening release was meant to avoid.
+    Read from `journalctl --user -u park-resume.service` in the first weeks: a morning `went` line
+    on a day he hit the limit himself is the signal to bring a daytime gap back.
+  - The units are installed as links into the judge worktree (`pixi run install-timers`), so a merged
+    schedule change goes live at the next reset to main (`cron_pass.sh` reloads systemd after it)
+    instead of waiting for a hand copy. That holds for units already linked: a unit added on main needs
+    `install-timers` run again, and one removed leaves a dangling link and its timer enabled until
+    disabled by hand.
+  - Released sessions and the nightly fixer share the night's limit, and every limited record is
+    resumed in the same pass a few minutes after the reset (the ~01:50 one falls in the fixer window).
+    Whether the fixer is starved is read from its run log in the first weeks.
+  - Each resume is a `releases` entry (`resume: true`): `waiting()` stays false (the 20:00 run never
+    resends it) and the ledger drops the text like any release.
 - **P3: park a new ask without opening a window.** `pixi run park-new "<ask>"` creates the worktree with
   `bootstrap-worktree` and parks a fresh session to start at release. Build only if P1's numbers show
-  fire-and-forget asks still open windows.
+  fire-and-forget asks still open windows. Gate lifted by the maintainer (2026-12-04): designed in
+  [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) as `pixi run ask`.
 
 ## How we know it works
 
@@ -158,4 +185,8 @@ These are the brief's dispatcher, question funnel and trust tiers. Decide after 
 
 None. Both were answered on 2026-12-03: the timer is 20:00 (decision 4), and the line is shortened
 (decision 2). Whether the short line is enough gets checked in P1: count how many released sessions
-stop to ask for permission to commit or merge.
+stop to ask for permission to commit or merge. Since 2026-12-04 the line says "no check-ins", which
+suppresses exactly those stops, and a session told so tends to stop on a statement rather than a
+question (`asks` in decision 5 only sees a trailing `?`). So count every morning row still unmerged,
+whatever its last reply, split into `asks` / CI fail / conflict / other; the *Later* fork reads the
+`asks` + other buckets, not the stop count.

@@ -57,6 +57,8 @@ const rows = computed(() => {
 })
 const uncalibrated = computed(() => !!extent.value && extent.value.um.x == null)
 
+// the metadata dialog copies these as text (its Dimensions section copy button)
+defineExpose({ rows })
 const open = ref(false)
 const anchor = ref<HTMLElement | null>(null)
 </script>

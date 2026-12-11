@@ -10,7 +10,7 @@
 // Seeded from docs/todo/FEATURE_MATURITY_TIERS.md; rows proposed there for Tested are Beta + REVIEW.
 
 import type { Maturity } from './types'
-import { EXEMPT, IV2P, REVIEW, done, todo } from './maturityRecords'
+import { EXEMPT, IV2P, REVIEW, byTest, done, todo } from './maturityRecords'
 
 export interface UnguidedFeature {
   id: string
@@ -212,14 +212,6 @@ export const UNGUIDED: UnguidedFeature[] = [
   } },
 
   // ── Explore ──
-  { id: 'phenotype', title: 'Phenotype page', group: 'Explore', maturity: covering(['/phenotype'], {
-    tier: 'experimental', testedOn: 'A real measured fixture; synthetic',
-    evidence: [
-      { path: 'app/test/suite/plots.jl', test: 'plot count (raw + proportion normalize) — population summary',
-        failsIf: 'a population count or proportion is wrong' },
-    ],
-    next: [todo('Record a hand-check: counts against a manual tally on one image')],
-  }) },
   { id: 'cell-contacts', title: 'Cell contacts', group: 'Explore', maturity: covering(
     ['spatialAnalysis.cellContacts', 'spatialAnalysis.contactsMeshes'], {
       tier: 'beta', testedOn: 'A real measured fixture; a real movie',
@@ -295,19 +287,26 @@ export const UNGUIDED: UnguidedFeature[] = [
   { id: 'motif-discovery', title: 'Motif discovery', group: 'Explore', maturity: covering(['behaviour.motif_discovery'], {
     tier: 'experimental', testedOn: 'A real measured + tracked fixture',
     next: [
-      todo('A regression test that motif labels don’t land on unrelated tracks'),
-      todo('A run-time refusal test for several segmentations'),
+      byTest('A regression test that motif labels don’t land on unrelated tracks',
+        'python/cecelia/tests/test_motif_discovery_runner.py', 'test_instances_land_on_their_own_track_only', true),
+      byTest('A run-time refusal test for several segmentations', 'app/test/suite/tracking_hmm.jl',
+        'motif discovery refuses populations from two segmentations, writes nothing (KDIeEm)', true),
     ],
     needs: 'Tracks with known behaviour switches',
     datasetAsk: 'behaviour-switch-tracks',
   }) },
   { id: 'behaviour-cards', title: 'Behaviour and cell cards', group: 'Explore', maturity: {
     tier: 'experimental', testedOn: 'A real measured + tracked fixture',
-    next: [todo('Footer stats on two different segmentations')],
+    next: [byTest('Footer stats on two different segmentations', 'app/test/suite/segmentation_selection.jl',
+      'cell-card stats footer reads only the medoid\'s segmentation (distinct B/T)', true)],
   } },
 
   // ── Analysis ──
   { id: 'movies-page', title: 'Movies and figures page', group: 'Analysis', maturity: covering(['/movies'], EXEMPT) },
+  { id: 'workbench', title: 'Workbench', group: 'Analysis', maturity: covering(['/workbench'], {
+    tier: 'experimental', testedOn: '—',
+    next: [todo('The agent’s rendered still, Populations and Kept analysis units (docs/todo/WORKBENCH_PLAN.md P2)')],
+  }) },
   { id: 'still-figures', title: 'Still figures', group: 'Analysis', maturity: {
     tier: 'experimental', testedOn: '—',
     evidence: [

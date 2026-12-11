@@ -2,6 +2,7 @@
   "task": "importLabels",
   "fun_name": "segment.importLabels",
   "label": "Import labels",
+  "citations": [],
   "purpose": "Bring in a label image segmented outside Cecelia",
   "useWhen": [
     "Labels made in another tool (OME-Zarr or TIFF) for this image",

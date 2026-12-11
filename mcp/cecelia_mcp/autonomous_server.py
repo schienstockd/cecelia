@@ -14,13 +14,15 @@ import functools
 from mcp.server.mcpserver.exceptions import ToolError
 
 from cecelia_mcp.autonomous import (AutonomousClient, LockViolation, allowed_projects, locked_project,
-                                    required_prefix)
+                                    required_prefix, scratch_enabled)
 from cecelia_mcp.caller import CallerMCPServer
 from cecelia_mcp.issue_report import failure_text, note_failed_runs
 from cecelia_mcp.gating_views import register_gating_tools
 from cecelia_mcp.figure_tools import register_figure_tools
 from cecelia_mcp.gui_mode import gui_mode_enabled
 from cecelia_mcp.no_gui import no_gui_enabled
+from cecelia_mcp.promote import PromoteError, promote_analysis
+from cecelia_mcp.scratch import ScratchError, ScratchSupervisor
 from cecelia_mcp.tool_kinds import annotations_for
 
 INSTRUCTIONS = (
@@ -53,10 +55,19 @@ GUI_INSTRUCTIONS = (
     "register) and a new cluster, region or HMM name run. Before a long or GPU run, say what it is and roughly how "
     "long it takes."
 )
+# Both of those modes (scratch_enabled) also get run_scratch and promote_scratch.
+SCRATCH_INSTRUCTIONS = (
+    " run_scratch runs Python against the project's data with the readers preset, and keeps its state "
+    "between calls: use it to explore, not to report — before you answer, promote_scratch the code behind "
+    "each number you report. promote_scratch keeps a scratch analysis as a module and reruns it "
+    "clean, so its tables live in the project."
+)
 if no_gui_enabled():
     INSTRUCTIONS += NO_GUI_INSTRUCTIONS
 if gui_mode_enabled():
     INSTRUCTIONS = GUI_INSTRUCTIONS
+if scratch_enabled():
+    INSTRUCTIONS += SCRATCH_INSTRUCTIONS
 
 _client = AutonomousClient()   # this user's backend: loopback.default_base_url()
 mcp = CallerMCPServer("cecelia-autonomous", instructions=INSTRUCTIONS)
@@ -69,7 +80,7 @@ def _tool(fn):
             return fn(*args, **kwargs)
         except ToolError:
             raise
-        except LockViolation as e:
+        except (LockViolation, ScratchError, PromoteError) as e:
             raise ToolError(str(e)) from e
         except Exception as e:   # a server error or crash also points at report_issue
             raise ToolError(failure_text(e)) from e
@@ -168,6 +179,77 @@ def wait_for_chain(project_uid: str, run_id: str, timeout_s: int = 1800) -> dict
     out = _client.wait_chain(project_uid, run_id, min(max(timeout_s, 10), 3600))
     return note_failed_runs(out, any(s == "failed" for nodes in (out.get("imageStates") or {}).values()
                                      for s in (nodes or {}).values()))
+
+
+def _scratch_tool(fn):
+    """A tool that exists only where a user approves each call (GUI mode, no-GUI chat) — never in the eval
+    runner, which has no unapproved code path (`scratch_enabled`)."""
+    return _tool(fn) if scratch_enabled() else fn
+
+
+# This session's scratch kernel: one per MCP server process, i.e. per Claude session (scratch.py).
+_scratch = ScratchSupervisor(_client.project_dir)
+
+
+@_scratch_tool
+def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
+    """Run Python against this session's Cecelia project and see the result — for EXPLORING: finding a
+    number, checking a hunch, prototyping a step. A kernel: names you define stay for the next call
+    (`reset=true` starts a clean namespace). The project is the one open in Cecelia (no GUI: this
+    session's project). The first call starts the kernel (a few seconds).
+
+    Preset: `cc` the project — `cc.sets` {set uid: {name, images: [uids]}}, `cc.images` {uid: image},
+    `cc.image(uid_or_name)`, `cc.set_images(set_uid_or_name)`; per image `.name`, `.set_name`, `.attr`,
+    `.task_dir`, `.channel_names`, `.label_props(value_name)` (its cell table: `.view_cols([...])`,
+    `.view_centroid_cols()`, `.filter_by_label(ids)`, `.as_df()`; intensity columns by channel name),
+    `.pop_df(pops, cols, value_name, pop_type)` (a flow / clust / region population's cells on one
+    existing segmentation, membership from Cecelia's gates), `.client`.
+    `SCRATCH` (a Path): this session's folder in the project — save tables and figures there (matplotlib
+    is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools). It is a working
+    folder: an export drops it, and it is deleted 30 days after its last write (`scratch_kept_until` in
+    the reply). Also `pd`, `np`,
+    `LabelPropsView`, `PopUtils`. Read cell tables and images through these readers, never a raw .h5ad.
+
+    The reply: `output` (stdout + stderr), `value` (the last line's value, if it is an expression; a
+    DataFrame as shape + head), `error` (the traceback), the files the call made or changed in SCRATCH,
+    `kept` (what it returned or saved is not kept), `wrote_outside_scratch` (your code's own writes elsewhere —
+    scratch never writes into the project)
+    and `changed_during_this_call_by_anyone` (a walk of the project; it does not see writes inside a
+    .zarr store). Output over ~20k characters is cut: write big things to a
+    file. One call at a time; past `timeout_s` the call is stopped and the namespace may be partial.
+
+    Scratch is for finding a number, never for reporting one: before you answer, promote_scratch the
+    code behind each number you report, so it reruns clean and its table lands in the project's
+    analyses/ (or report it from a registered step, a tool or a notebook). Calling it indicative does
+    not keep it."""
+    project_uid = _client.scratch_project()
+    return _scratch.run(project_uid, code, reset=reset, timeout_s=timeout_s)
+
+
+@_scratch_tool
+def promote_scratch(name: str, code: str, image_set: str, run: str = "run1", label: str = "",
+                    timeout_s: int = 1800) -> dict:
+    """Keep an analysis you found in scratch, and prove it by a clean rerun: `code` becomes a kept
+    analysis — a set-scope module `analysis.<name>` in the user's modules folder — and runs ONCE on the
+    set `image_set` (uid or name) through run_task, with run_task's rules, then waits for it.
+
+    `code` is self-contained Python, not the kernel's history: a fresh process runs it with the names
+    run_scratch presets (`cc`, `pd`, `np`, the readers), `SCRATCH` pointing at the run's own folder
+    `<project>/analyses/<name>/<run>/`, plus `IMAGE_UIDS` (the set's included images), `PARAMS` and
+    `RUN`. There `cc` sees only those images (`cc.images`, `cc.sets`, `cc.set_images`), so the run, its
+    record and a rerun on another set cover the same images; a set named in the code that the run is not
+    on is an error. Save every table and figure to SCRATCH. Seed anything random (`random_state=`,
+    `np.random.default_rng(0)`): a rerun must give the same numbers. That folder goes with an export; scratch/ does not.
+    `name` is camelCase (`afVsOldPops`). Calling again under the same name rewrites the code; give a new
+    `run` — an existing run is never replaced (the refusal names a free run name). The modules folder is
+    the machine's: a name another project's kept analysis holds is refused.
+
+    Returns run_task's tasks, wait_for_tasks' `states`, `outDir` and the `files` the run wrote. Check those
+    files against what you found in scratch before you report: a number you report from them names the
+    file and `analysis.<name>` run `<run>`. A failed run's error is in the observer's get_task_log."""
+    project_uid = _client.scratch_project()
+    return promote_analysis(_client, project_uid, name, code, image_set, run, label,
+                            min(max(timeout_s, 10), 1800))
 
 
 # The gating toolset — the observer's, defined ONCE in gating_views.py. This server's client adds the

@@ -2,6 +2,7 @@
   "task": "measureSignal",
   "fun_name": "importImages.measureSignal",
   "label": "Measure signal",
+  "citations": [],
   "category": "Manage images",
   "group": "Manage",
   "env": ["local"],

@@ -161,6 +161,9 @@ export interface PlotSeries {
   pointUnits?: string[]
   cellPoints?: number[]
   cellUnits?: string[]
+  // When each point is an image, a design unit or a replicate (plot_data.jl `_unit_keys!`): the keys of
+  // the units behind the series, sorted — NOT parallel to `points`. Read to count their replicates.
+  unitKeys?: string[]
   // chartType 'edge': the series' distance bands (app/src/plotting/edge_profile.jl)
   edgeBands?: EdgeBand[]
 }
@@ -212,6 +215,8 @@ export interface RawRow {
   uID: string; value_name: string; pop: string
   label?: string; track_id?: string; group?: string   // only present where meaningful (label = cell id)
   slice?: string   // a per-image metric's second dimension: a proximity run's band
+  // a replicate row (statUnit "replicate"): uID is empty, the row is one replicate's mean over these images
+  replicate?: string; imageUids?: string[]; n_images?: number
   value: number | string
 }
 
@@ -225,7 +230,7 @@ export interface StatsComparisonPair {
   significance: string   // 'ns' | '*' | '**' | '***' | '****'
 }
 export interface ComparisonsResult {
-  test: string           // 'ttest' | 'mannwhitney' | 'anova' | 'kruskal'
+  test: string           // 'ttest' | 'mannwhitney' | 'anova' | 'kruskal'; paired: 'signedrank' | 'pairedttest' | 'friedman' | 'rmanova'
   groups: string[]       // server labels — match the `grp || sid || uid` derivation of each series
   n: number[]
   means: number[]
@@ -246,6 +251,10 @@ export interface ComparisonsResult {
   // QC on the comparison itself (stats.jl `stats_qc_findings`): cells counted as replicates, too few
   // images for any test to reach p < 0.05. Catalog text, same shape as a per-image QC finding.
   findings?: QcFinding[]
+  // How the dots' units (images / replicates) sit across the compared series (`replicate_pairing`):
+  // the panel offers "Paired" only for 'paired' / 'partial'. `paired` = the test ran within units.
+  pairing?: 'paired' | 'partial' | 'unpaired' | 'none'
+  paired?: boolean
 }
 
 export interface PlotDataResponse {
@@ -280,6 +289,7 @@ export interface PlotDataResponse {
   category?: string        // the categorical column the matrix was built from
   curves?: HmmFitCurve[]   // chartType "elbow": one curve per family of HMM runs differing only in K
   fit?: HmmFitSummary      // profile over an HMM state column: the run's fit record (rows = its modelled measures first)
+  fitMixed?: boolean       // ...whose plotted images hold different runs: no `fit`, rows as requested
   comparisons?: ComparisonsResult   // between-group stats, present only when requested + applicable
   // per-image metric (imageMetric): the run plotted, every run on the images, and the run's populations
   suffix?: string

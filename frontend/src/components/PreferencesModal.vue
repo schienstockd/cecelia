@@ -332,6 +332,9 @@ const copyObserverFallback = () => copyCmdFlash(observerFallbackCommand.value)
       <CcToggle v-model="settings.gestureLines"
                 label="Show gesture hints"
                 v-tooltip.bottom="'The Ctrl-click / Shift-drag lines under tables and plots'" />
+      <CcToggle v-model="settings.bulkToggleClearsFirst"
+                label="'All' toggles clear first"
+                v-tooltip.bottom="'From a partial selection, select-all / show-all turns everything off'" />
 
       <div class="pref-group cc-eyebrow cc-fs-2xs" style="margin-top:0.8rem">Task Manager</div>
       <CcToggle v-model="settings.taskListAutoFollow"
@@ -356,6 +359,9 @@ const copyObserverFallback = () => copyCmdFlash(observerFallbackCommand.value)
       <CcToggle v-model="settings.viewerAutoUpdate"
                 label="Refresh the viewer"
                 v-tooltip.bottom="'Heavy on large images — default off'" />
+      <CcToggle v-model="settings.recordHandChecks"
+                label="Record hand checks"
+                v-tooltip.bottom="'A Looks right on each page’s last run — for promoting features'" />
 
       <div class="pref-group cc-eyebrow cc-fs-2xs" style="margin-top:0.8rem">Import</div>
       <CcToggle v-model="settings.importPyramidAdvisor"
@@ -428,10 +434,10 @@ const copyObserverFallback = () => copyCmdFlash(observerFallbackCommand.value)
       <div class="pref-group cc-eyebrow cc-fs-2xs">Playback</div>
       <label class="pref-num">Playback rate
         <input type="number" min="0.1" max="8" step="0.1" v-model.number="settings.moviesPlaybackRate"
-               v-tooltip.bottom="'Movies page playback speed multiplier'" /></label>
+               v-tooltip.bottom="'Movies & figures playback speed multiplier'" /></label>
       <label class="pref-num">Zoom
         <input type="number" min="0.1" max="8" step="0.1" v-model.number="settings.moviesZoom"
-               v-tooltip.bottom="'Movies page zoom multiplier'" /></label>
+               v-tooltip.bottom="'Movies & figures zoom multiplier'" /></label>
       <CcToggle v-model="settings.moviesAutoplay" label="Autoplay on select"
                 v-tooltip.bottom="'Start playback as soon as a movie is opened'" />
 

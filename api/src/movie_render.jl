@@ -190,7 +190,7 @@ function record_view_movie(zarr_path::AbstractString, out_path::AbstractString;
                            fps::Real = 15,
                            z = nothing, channels = nothing, specs = nothing,
                            crop = nothing, max_px::Int = 0, min_px::Int = 0,
-                           title_card = nothing, lens = nothing,
+                           title_card = nothing, lens = nothing, quarters::Int = 0,
                            overlays3d_for = nothing, mask = nothing,
                            style = movie_overlay_style(),
                            show_timestamp::FrameTextShow = false, show_scale_bar::FrameTextShow = false,
@@ -203,7 +203,7 @@ function record_view_movie(zarr_path::AbstractString, out_path::AbstractString;
                            cancelled::Function = () -> false)
     v = _view_render_params(zarr_path, ts; z, channels, specs, crop, max_px, min_px, overlays3d_for, mask,
                             style, show_timestamp, show_scale_bar, pixel_size_um, time_step_min, lens,
-                            caller = "record_view_movie")
+                            quarters, caller = "record_view_movie")
     cancelled() && return (; path = out_path, frames = 0, width = v.width, height = v.height, cancelled = true)
     params = v.params
     params["outPath"] = String(out_path)
@@ -234,6 +234,7 @@ function render_view_stills(zarr_path::AbstractString, out_paths::AbstractVector
                             ts::AbstractVector{<:Integer};
                             z = nothing, channels = nothing, specs = nothing,
                             crop = nothing, max_px::Int = 0, min_px::Int = 0, lens = nothing,
+                            quarters::Int = 0,
                             overlays3d_for = nothing, mask = nothing,
                             style = movie_overlay_style(),
                             show_timestamp::FrameTextShow = false, show_scale_bar::FrameTextShow = false,
@@ -246,7 +247,7 @@ function render_view_stills(zarr_path::AbstractString, out_paths::AbstractVector
         throw(ArgumentError("render_view_stills: $(length(out_paths)) paths for $(length(ts)) timepoints"))
     v = _view_render_params(zarr_path, ts; z, channels, specs, crop, max_px, min_px, overlays3d_for, mask,
                             style, show_timestamp, show_scale_bar, pixel_size_um, time_step_min, lens,
-                            caller = "render_view_stills", keep_all = true)
+                            quarters, caller = "render_view_stills", keep_all = true)
     v.params["outPaths"] = String[String(p) for p in out_paths]
     mkpath(task_dir)
     via(v.params, task_dir; on_log = on_log)
@@ -310,7 +311,7 @@ _enlarge_factor(cH::Integer, cW::Integer, stride::Integer, min_px::Integer)::Int
 function _view_render_params(zarr_path::AbstractString, ts; z, channels, specs, crop, max_px,
                              min_px::Int = 0, overlays3d_for, mask, style, show_timestamp, show_scale_bar,
                              pixel_size_um, time_step_min, caller::AbstractString,
-                             keep_all::Bool = false, lens = nothing)
+                             keep_all::Bool = false, lens = nothing, quarters::Int = 0)
     arr, caxes = open_level0(zarr_path)
     dims  = axis_dims(caxes, ndims(arr))
     nT    = haskey(dims, "t") ? size(arr, dims["t"]) : 1
@@ -338,9 +339,13 @@ function _view_render_params(zarr_path::AbstractString, ts; z, channels, specs, 
     (H > 0 && W > 0) || throw(ArgumentError("$caller: the frame is empty ($(tf.cH) × $(tf.cW), step $step)"))
 
     z_range, plane_filter = _plane_window(z, nZ, style)
-    camera = Dict{String,Any}("zoom" => 1.0 / step, "angles" => [0.0, 0.0, 0.0],
+    # The viewer's turn (`view_quarters`): the camera carries it and the renderer turns the picture;
+    # on its side the output frame is the crop with its sides swapped.
+    q = mod(quarters, 4)
+    camera = Dict{String,Any}("zoom" => 1.0 / step, "angles" => [0.0, 0.0, 90.0 * q],
                               "center" => Float64[z_range[1], tf.y_lo + H * step / 2,
                                                   tf.x_lo + W * step / 2])
+    isodd(q) && ((H, W) = (W, H))
     chans = channels === nothing ? (0:(nC - 1)) : channels
     sp = specs === nothing ? [(0.0, 1.0, DEFAULT_CMAPS[mod1(k, 4)], true) for k in 1:nC] :
          [k <= length(chans) ? specs[k] : (0.0, 1.0, "gray", false) for k in 1:nC]
@@ -567,6 +572,7 @@ function viewstate_to_render_args(vs::AbstractDict, channel_names::AbstractVecto
             cy = center3d[2]; cx = center3d[3]
             half_h = eff_ch / (2.0 * zoom_val)
             half_w = eff_cw / (2.0 * zoom_val)
+            view_sideways(camera) && ((half_h, half_w) = (half_w, half_h))
             y1 = max(0, floor(Int, cy - half_h))
             y2 = min(native_h - 1, ceil(Int, cy + half_h))
             x1 = max(0, floor(Int, cx - half_w))
@@ -580,6 +586,20 @@ function viewstate_to_render_args(vs::AbstractDict, channel_names::AbstractVecto
     lens = ndisplay == 2 ? lens_state(get(vs, "lens", nothing), channel_names) : nothing
     (; t, z, zrange, specs, crop, ndisplay, angles, center3d, zoom = zoom_val, lens)
 end
+
+# The view state's screen roll in clockwise quarter turns, 0…3: `camera.angles[3]` in degrees
+# (`rotateQuarter`, utils/volumeViewer.ts). On its side (odd) the canvas height runs along the
+# image's x, so a crop's two halves swap.
+function view_quarters(vs_or_camera)
+    vs_or_camera isa AbstractDict || return 0
+    cam = get(vs_or_camera, "camera", vs_or_camera)
+    cam isa AbstractDict || return 0
+    a = get(cam, "angles", nothing)
+    (a isa AbstractVector && length(a) >= 3 && a[3] isa Real) || return 0
+    return view_quarters(a[3])
+end
+view_quarters(roll_deg::Real) = mod(round(Int, Float64(roll_deg) / 90), 4)
+view_sideways(camera) = isodd(view_quarters(camera))
 
 # The crop half of `viewstate_to_render_args`, in isolation. The one-shot record (which uses fixed
 # specs across the T sweep and doesn't need per-frame arg resolution) still needs the viewer's
@@ -606,6 +626,7 @@ function crop_from_view_state(vs::Union{Nothing,AbstractDict}, native_h::Int, na
     (ch isa Real && cw isa Real && ch > 0 && cw > 0) || return nothing
     half_h = Float64(ch) / (2.0 * zoom_val)
     half_w = Float64(cw) / (2.0 * zoom_val)
+    view_sideways(camera) && ((half_h, half_w) = (half_w, half_h))
     y1 = max(0, floor(Int, cy - half_h))
     y2 = min(native_h - 1, ceil(Int, cy + half_h))
     x1 = max(0, floor(Int, cx - half_w))
@@ -949,8 +970,11 @@ function _view_state_render_params(zarr_path::AbstractString, states::AbstractVe
         pxsz = img === nothing ? Float64[] : first(img_physical_sizes(img))
         um_x = length(pxsz) >= 3 && pxsz[3] > 0 ? Float64(pxsz[3]) : 1.0
         um_y = length(pxsz) >= 2 && pxsz[2] > 0 ? Float64(pxsz[2]) : um_x
+        # A turned view on its side shows the image's x down the canvas (`fitCamera`'s swap).
+        fit_extents(a) = (ex = native_w * um_x; ey = native_h * um_y;
+                          view_sideways(a.angles[3]) ? (ey, ex) : (ex, ey))
         args_per_frame = [a.ndisplay == 3 && a.zoom === nothing ?
-            merge(a, (; zoom = _fit_zoom_3d(native_w * um_x, native_h * um_y, um_y, canvas3_w, canvas3_h,
+            merge(a, (; zoom = _fit_zoom_3d(fit_extents(a)..., um_y, canvas3_w, canvas3_h,
                                             something(_snapshot_canvas_h(states[i]), Float64(canvas3_h))))) : a
             for (i, a) in enumerate(args_per_frame)]
     end

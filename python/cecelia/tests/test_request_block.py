@@ -246,6 +246,18 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(rb.prompt_text("work the new file in user-reports/ about the crash"), "[worked a user report]")
         self.assertEqual(rb.prompt_text("there is a fresh User Report, triage it"), "[worked a user report]")
 
+    def test_a_brief_code_wrote_or_a_shell_command_is_not_a_prompt(self):
+        for text in ("Work bug B60 (`result-7a153c3d`) from the weekly judge record of 2026-12-01 (`/x.json`).\n\nWhere: y",
+                     "Work these 8 bugs from the weekly judge record of 2026-12-01 (`/x.json`) in one session.",
+                     "Work rule proposal P1 from the weekly judge record of 2026-12-01 (`/x.json`).",
+                     "<bash-input>pixi run park</bash-input>", "<bash-stdout>parked</bash-stdout><bash-stderr></bash-stderr>",
+                     "/compact", " /compact\n"):
+            self.assertEqual(rb.split_prompt(text), ("", ""), text)
+        # a typed ask that mentions the judge record, or starts with a path, is still an ask
+        self.assertEqual(rb.prompt_text("/home is full, why"), "/home is full, why")
+        self.assertEqual(rb.prompt_text("why did B49 from the weekly judge record of 2026-12-01 not merge"),
+                         "why did B49 from the weekly judge record of 2026-12-01 not merge")
+
     def test_system_reminders_are_stripped(self):
         self.assertEqual(rb.prompt_text("shorten it<system-reminder>injected</system-reminder>"), "shorten it")
 
@@ -262,16 +274,36 @@ class ScrubTest(unittest.TestCase):
         self.assertEqual(texts(rb.block(p, pr_max=3000)),
                          ["check session <session>. the files are in <path>. <pr> ci is red and <pr> has merge conflicts"])
 
+    def test_a_pr_number_ending_a_sentence_is_rewritten(self):
+        for text, want in (("did pr 2159. it has merge conflicts", "did pr <pr>. it has merge conflicts"),
+                           ("2159.json merged", "2159.json merged"), ("pr 21.5 merged", "pr 21.5 merged")):
+            self.assertEqual(texts(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", text)], pr_max=3000)), [want])
+
+    def test_absolute_paths_outside_home_become_placeholders(self):
+        for text, want in (("check /mnt/staging/Lab/someone/run1.lif please", "check <path> please"),
+                           ("the data is in /media/user/Drive/projects/.", "the data is in <path>."),
+                           ("see https://example.org/a/b?x=1. and docs/todo/REQUEST_LEDGER_PLAN.md", "see <link>. and docs/todo/REQUEST_LEDGER_PLAN.md"),
+                           ("audit www.example.org/page, then smb://share/lab", "audit <link>, then <link>"),
+                           ("check cecelia.readthedocs.io/en/latest/x.html now", "check <link> now"),
+                           ("HTTPS://Example.org/a and https://github.com/foo/bar#12 and https://x.org/@someone/p",
+                            "<link> and <link> and <link>"),
+                           ("see example.org.", "see <link>."),
+                           ("edit request_block.py and README.md", "edit request_block.py and README.md"),
+                           ("run /compact then", "run /compact then"),
+                           ("open '/mnt/staging/Some Lab/cell types' now", "open '<path>' now"),
+                           ('see "~/Downloads/TMP/new mock.pdf"', 'see "<path>"')):
+            self.assertEqual(texts(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", text)])), [want], text)
+
     def test_ordinary_numbers_are_kept(self):
         for text in ("make the tiles 512 px", "we have 3 images from 2025", "the 1024 cells merged into one",
                      "pr 4000 is past the newest one"):
             p = [rb.Prompt("2026-11-20T01:00:00.000Z", text)]
             self.assertEqual(texts(rb.block(p, pr_max=3000)), [text])
 
-    def test_a_uid_no_projects_dir_knows_withholds_the_block(self):
-        for text in ("the data is in Zq4Rt8 on the other box", "compare with xKqWeR"):
-            self.assertEqual(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", text)]),
-                             f"{rb.HEADING}\n\n{rb.WITHHELD}\n", text)
+    def test_a_uid_no_projects_dir_knows_becomes_a_placeholder(self):
+        for text, want in (("the data is in Zq4Rt8 on the other box", "the data is in <uid> on the other box"),
+                           ("compare with xKqWeR and 9kUlhM", "compare with <uid> and <uid>")):
+            self.assertEqual(texts(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", text)])), [want], text)
         # a CamelCase word is not a uid
         self.assertEqual(texts(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", "open it on GitHub")])),
                          ["open it on GitHub"])
@@ -391,6 +423,19 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.attr.create_head("gh pr create -H feat/x --title t"), "feat/x")
         self.assertIsNone(self.attr.create_head(CREATE))
 
+    def test_a_separator_inside_the_title_keeps_the_create(self):
+        # #2802, #2818: `[^;&|]` cut the segment at the title's `;`, its quote never closed, and the
+        # create went unrecorded
+        cmd = "gh pr create --head feat/sweep --title \"Sweep scratch; narrow a reply\" --body-file b.md 2>&1 | tail -1"
+        [seg] = [m.group(0) for m in self.attr.GH_PR_SEGMENT.finditer(cmd)]
+        self.assertTrue(seg.endswith("--body-file b.md 2>"), seg)
+        self.attr.record_request(seg, str(self.repo), {"session_id": SID, "transcript_path": str(self.transcript)})
+        self.assertEqual([r["branch"] for r in rb.records(self.store)], ["feat/sweep"])
+
+    def test_the_head_flag_stops_at_a_shell_separator(self):
+        for cmd in ("gh pr create --head fix/csv; echo done", "gh pr create -H fix/csv&& echo", "(gh pr create --head fix/csv)"):
+            self.assertEqual(rb._HEAD_FLAG.search(cmd)[1], "fix/csv", cmd)
+
     def test_only_on_create(self):
         event = {"session_id": SID, "transcript_path": str(self.transcript)}
         self.attr.record_request("gh pr edit 41 --body x", str(self.repo), event)
@@ -433,6 +478,24 @@ class ReleasedPromptTest(unittest.TestCase):
             prompts = rb.scan(path)[0]
         self.assertEqual([(p.text, p.approval) for p in prompts],
                          [("fix the gate colours", ""), ("", "ok. go ahead")])
+
+    def test_an_asks_first_prompt_is_the_ask_without_its_appended_release_text(self):
+        """`pixi run ask` starts the session with the ask, its screenshots by path, then the release
+        text; an answer sent with `ask --answer` is his, so it stays."""
+        from cecelia.effectiveness import park
+        appended = f"Work in /home/me/ws/cecelia-ask-1a2b3c on branch `ask-1a2b3c`; don't create another branch. {park.DEFAULT_MESSAGE}"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write(pathlib.Path(tmp) / f"{SID}.jsonl", [
+                human("2026-12-04T10:00:00.000Z", "the legend overlaps the plot.\n"
+                      "[Image: /home/me/.cecelia-effectiveness/asks/1a2b3c/clip.png]\n\n" + appended),
+                human("2026-12-04T11:00:00.000Z", "use the default colours")])
+            park.save({"ask": "1a2b3c", "session": SID, "parked_at": "2026-12-04T21:00:00+11:00", "releases": [
+                {"message": appended, "at": "2026-12-04T21:00:00+11:00", "id": "be343c05"},
+                {"message": "use the default colours", "at": "2026-12-04T22:00:00+11:00", "id": "be343c05", "answer": True}]})
+            self.addCleanup((park.parked_dir() / "1a2b3c.json").unlink, missing_ok=True)
+            prompts = rb.scan(path)[0]
+        self.assertEqual([(p.text, p.approval) for p in prompts],
+                         [("the legend overlaps the plot. [screenshot]", ""), ("use the default colours", "")])
 
 
 if __name__ == "__main__":

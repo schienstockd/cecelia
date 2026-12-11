@@ -1,5 +1,6 @@
 import { downloadBlob } from './export'
 import { applyPdfProvenance, type ProvenanceRecord } from '../utils/boardProvenance'
+import { safeNamePart as safe } from '../utils/batchMovie'
 
 // pdf-lib is large and only needed when the user actually exports — dynamic-import it inside
 // exportTabsToPdf so it lands in its own chunk fetched on export, not the initial bundle.
@@ -12,8 +13,10 @@ import { applyPdfProvenance, type ProvenanceRecord } from '../utils/boardProvena
 // Each slot carries a NORMALISED rect (0..1) measured from the on-screen board, so the PDF reproduces
 // the real layout (spans, plates, row height, gaps) rather than a re-derived uniform grid. `svg` is the
 // slot's VECTOR export (board→SVG path, plots/boardSvg.ts); `png` is the raster fallback / PDF image.
-export interface PdfSlot { rect: { x: number; y: number; w: number; h: number }; png: string | null; svg?: string | null; csv?: string | null; name?: string; title?: string }
-export interface PdfPage { title: string; aspect: number; slots: PdfSlot[] }
+export interface PdfSlot { rect: { x: number; y: number; w: number; h: number }; png: string | null; svg?: string | null; csv?: string | null; name?: string; title?: string; letter?: string }
+// `orientation` pins the sheet; omitted, it follows `aspect` (wide → landscape). A split canvas pins
+// it so every page of one export is the same way up (a short last strip must not flip to landscape).
+export interface PdfPage { title: string; aspect: number; slots: PdfSlot[]; orientation?: 'portrait' | 'landscape' }
 
 // A4 in points (1pt = 1/72"): 210×297mm → 595.28 × 841.89. Each page picks the ORIENTATION that best
 // fits its board (wide board → landscape, tall board → portrait) so the sheet stays true A4 either way.
@@ -33,7 +36,7 @@ export interface LaidSlot {
 export interface LaidPage { title: string; pageW: number; pageH: number; titleSize: number; slots: LaidSlot[] }
 export function layoutPages(pages: PdfPage[]): LaidPage[] {
   return pages.map(page => {
-    const landscape = (page.aspect || 1) >= 1
+    const landscape = page.orientation ? page.orientation === 'landscape' : (page.aspect || 1) >= 1
     const pageW = landscape ? A4_LONG : A4_SHORT
     const pageH = landscape ? A4_SHORT : A4_LONG
     const availW = pageW - 2 * MARGIN
@@ -55,6 +58,57 @@ export function layoutPages(pages: PdfPage[]): LaidPage[] {
   })
 }
 
+// The panel letter (A, B, C…): bold, top-left of the slot, on a paper-coloured box so it reads over a dark
+// image tile. One box for both backends; the width is estimated (not measured) so PDF and SVG agree.
+export const LETTER_SIZE = 12
+export function letterBox(ls: LaidSlot, letter: string) {
+  const h = LETTER_SIZE + 3, w = letter.length * LETTER_SIZE * 0.72 + 5
+  return { x: ls.x, yTop: ls.yTop, w, h, tx: ls.x + 2.5, ty: ls.yTop + LETTER_SIZE }
+}
+
+// ── free-floating plot canvas → pages ──────────────────────────────────────────────────────────────
+// A plot canvas (SummaryCanvas / ClusterPlots / GatingPlots) has no grid and no fixed size: plots sit
+// wherever the user dragged or tiled them. Same page geometry as the board (layoutPages), but a tall
+// canvas is SPLIT rather than shrunk until it fits one sheet: scale the canvas to the page WIDTH, then
+// cut it into page-high strips, cutting only where no plot spans the line, so a plot is never sliced.
+// A plot taller than a whole page gets a strip (page) of its own and shrinks to fit it.
+// Orientation is the board's rule applied to the whole canvas (wide → landscape), pinned on every page.
+// `geom` is the panel's workspace rect in CSS px (canvasPanels store). Pure.
+export interface CanvasPanelOut { geom: { x: number; y: number; w: number; h: number }; slot: Omit<PdfSlot, 'rect'> }
+export function paginateCanvas(panels: CanvasPanelOut[], title: string): PdfPage[] {
+  const ps = panels.filter(p => p.geom.w > 0 && p.geom.h > 0)
+  if (!ps.length) return []
+  const x0 = Math.min(...ps.map(p => p.geom.x)), y0 = Math.min(...ps.map(p => p.geom.y))
+  const W = Math.max(...ps.map(p => p.geom.x + p.geom.w)) - x0
+  const H = Math.max(...ps.map(p => p.geom.y + p.geom.h)) - y0
+  const orientation = W / H >= 1 ? 'landscape' : 'portrait'
+  const pageW = orientation === 'landscape' ? A4_LONG : A4_SHORT
+  const pageH = orientation === 'landscape' ? A4_SHORT : A4_LONG
+  const availW = pageW - 2 * MARGIN, availH = pageH - 2 * MARGIN - TITLE_H
+  const capPx = availH * W / availW            // canvas px that fit one page height at width-fit scale
+  const top = (p: CanvasPanelOut) => p.geom.y - y0
+  const bottom = (p: CanvasPanelOut) => p.geom.y + p.geom.h - y0
+  // a line is a legal cut when no plot straddles it; plot bottoms are the only candidates worth trying
+  const cuts = [...new Set(ps.map(bottom))].sort((a, b) => a - b)
+    .filter(c => !ps.some(p => top(p) < c && c < bottom(p)))
+  const bands: [number, number][] = []
+  let start = 0
+  while (start < H) {
+    const fit = cuts.filter(c => c > start && c <= start + capPx)
+    const end = fit.length ? fit[fit.length - 1] : cuts.find(c => c > start)!   // oversized plot → own page
+    bands.push([start, end])
+    // the next page starts at its first plot, not in the gap below the cut
+    const next = ps.map(top).filter(t => t >= end)
+    start = next.length ? Math.min(...next) : H
+  }
+  return bands.map(([a, b], i) => {
+    const bandH = Math.max(capPx, b - a)       // full page height → one scale on every page, top-aligned
+    const slots = ps.filter(p => top(p) >= a && bottom(p) <= b).map(p => ({ ...p.slot,
+      rect: { x: (p.geom.x - x0) / W, y: (top(p) - a) / bandH, w: p.geom.w / W, h: p.geom.h / bandH } }))
+    return { title: bands.length > 1 ? `${title} (${i + 1}/${bands.length})` : title, aspect: W / bandH, orientation, slots }
+  })
+}
+
 function dataUrlToBytes(dataUrl: string): Uint8Array {
   const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
   const bin = atob(b64)
@@ -63,15 +117,15 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
   return out
 }
 
-const safe = (s: string) => s.replace(/[^\w.-]+/g, '_')
 
 // `provenance` (optional) goes into the document info (`applyPdfProvenance` — the board export's record).
 export async function exportTabsToPdf(pages: PdfPage[], filename = 'analysis.pdf', provenance?: ProvenanceRecord | null) {
   const lib = await import('pdf-lib')
-  const { PDFDocument, StandardFonts } = lib
+  const { PDFDocument, StandardFonts, rgb } = lib
   const doc = await PDFDocument.create()
   if (provenance) applyPdfProvenance(doc, lib, provenance)
   const font = await doc.embedFont(StandardFonts.Helvetica)   // for centring slot titles (needs width metrics)
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold)   // panel letters
   for (const lp of layoutPages(pages)) {   // shared layout (identical to the board SVG)
     const p = doc.addPage([lp.pageW, lp.pageH])
     p.drawText(lp.title, { x: MARGIN, y: lp.pageH - MARGIN - 2, size: lp.titleSize })
@@ -94,6 +148,12 @@ export async function exportTabsToPdf(pages: PdfPage[], filename = 'analysis.pdf
           const y = lp.pageH - (ls.imgTop + (ls.imgH - ih) / 2) - ih
           p.drawImage(img, { x, y, width: iw, height: ih })
         } catch { /* skip an unembeddable image */ }
+      }
+      // panel letter last, so it sits over the plot (top-origin → PDF bottom-left origin)
+      if (slot.letter) {
+        const b = letterBox(ls, slot.letter)
+        p.drawRectangle({ x: b.x, y: lp.pageH - b.yTop - b.h, width: b.w, height: b.h, color: rgb(1, 1, 1) })
+        p.drawText(slot.letter, { x: b.tx, y: lp.pageH - b.ty, size: LETTER_SIZE, font: bold })
       }
       if (slot.csv) {
         try {

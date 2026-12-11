@@ -181,10 +181,14 @@ npm install
 
 ## First launch — projects directory
 
-You do **not** hand-edit `custom.toml`. On first launch, if no config exists, Cecelia opens a
+You don't need to hand-edit `custom.toml`. On first launch, if no config exists, Cecelia opens a
 one-screen setup wizard in the browser that asks where to store your projects and writes it for you.
-Config is per-user at `~/.cecelia/custom.toml` (`%USERPROFILE%\.cecelia\custom.toml` on Windows). In a
-dev checkout, `cecelia-feijoa/.env` (`CECELIA_DEV_DIR`) overrides that to your dev dir. The *why*
+Config is per-user at `~/.cecelia/custom.toml` (`%USERPROFILE%\.cecelia\custom.toml` on Windows). To
+move the projects folder later, edit that file or delete it and relaunch (the wizard runs again). To
+use your own `bioformats2raw` instead of the bundled one, add
+`bioformats2raw = "/path/to/bioformats2raw"` under `[dirs]` there; every setting is listed in the
+bundled `app/config.toml`. In a dev checkout, `cecelia-feijoa/.env` (`CECELIA_DEV_DIR`) overrides
+the config location to your dev dir. The *why*
 and the config-resolution rules live in `docs/SHIPPING.md` and `docs/todo/ONBOARDING_PLAN.md`.
 
 ## Without the GUI — Claude in the terminal
@@ -249,6 +253,19 @@ accounts couldn't reach it there. On Windows, run an elevated PowerShell. The in
 the Administrators group, the Windows convention for Program Files: every account can run it, and
 an administrator updates it by re-running the installer elevated. See `docs/SHIPPING.md` →
 *Install scope* for the full model and its verification status.
+
+## Checking a release download
+
+Every release file (`cecelia.tar.gz` and the install/uninstall scripts) carries a build-provenance
+attestation: proof that exactly this file was built by this repository's release workflow from the
+tagged commit. With the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify cecelia.tar.gz -R schienstockd/cecelia
+```
+
+`cecelia.tar.gz.sha256` beside it only proves the download is intact; the installers and the in-app
+updater check that one themselves.
 
 ## Uninstall
 

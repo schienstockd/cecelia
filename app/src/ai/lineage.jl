@@ -45,19 +45,26 @@ _run_log_steps(img::CciaImage) =
         (haskey(e, "source") ? (; code = e["source"]) : (;))...)
      for e in read_run_log(img) if run_entry_ran(e)]
 
-# Clustering runs banked on an image → suffix ⇒ the value_names (label sets) it clustered, read from
-# the per-cell and per-track `.clustfeatures.json` sidecars (the same source the cluster pages use).
+# Clustering runs banked on an image → per run, its suffix, granularity (cell | track) and the value_names
+# (label sets) it clustered together, read from the per-cell and per-track `.clustfeatures.json` sidecars
+# (the same source the cluster pages use). A suffix is not a run: a cell and a track run share the
+# default name, and segmentations clustered SEPARATELY under one suffix are a run each
+# (`cluster_run_tables`), so a suffix appears once per run.
 function _image_cluster_runs(img::CciaImage, segs::AbstractVector)
-    acc = Dict{String,Set{String}}()
-    for v in segs, p in (img_label_props_path(img, v), img_track_props_path(img, v))
+    acc = Dict{Tuple{String,Symbol},Vector{Set{String}}}()
+    for v in segs, (gran, p) in ((:cell, img_label_props_path(img, v)), (:track, img_track_props_path(img, v)))
         isfile(p) || continue
         # `clusters` family only — region-clustering runs are reported by the spatial summary
         # (`ai/spatial.jl` regionRuns), so they must not double-report here as cluster runs.
         for suf in _clustfeatures_suffixes(p; family="clusters")
-            push!(get!(acc, suf, Set{String}()), v)
+            runs = get!(acc, (suf, gran), Set{String}[])
+            any(r -> v in r, runs) && continue
+            mates = (w for (_, w) in cluster_run_tables([img], suf, img, v; granularity = gran) if w in segs)
+            push!(runs, Set{String}(mates) ∪ Set([v]))
         end
     end
-    [(; suffix = s, valueNames = sort(collect(vs))) for (s, vs) in sort(collect(acc); by = first)]
+    [(; suffix = k[1], granularity = string(k[2]), valueNames = sort(collect(vs)))
+     for (k, rs) in sort(collect(acc); by = first) for vs in sort(rs; by = r -> minimum(r))]
 end
 
 # Gate-defined populations per segmentation (the "gated into CD3/CD8" story). Names + counts only —
@@ -155,7 +162,8 @@ function _board_slot(i::Int, c)
     # persists the resolved pair and clears it when the level is not settable
     # (frontend/src/utils/statUnitState.ts), which makes presence here meaningful on its own.
     for (key, field) in ("measure" => :measure, "chart" => :chartType, "popType" => :popType,
-                         "groupBy" => :groupBy, "statUnit" => :statUnit, "imageAgg" => :imageAgg)
+                         "groupBy" => :groupBy, "statUnit" => :statUnit, "imageAgg" => :imageAgg,
+                         "perPop" => :perPop)
         v = get(st, field, nothing)
         _nonempty(v) && (out[key] = string(v))
     end
@@ -193,11 +201,11 @@ end
     board_summaries(proj) -> Vector
 
 Every Analysis board in the project and what it shows: `[{name, cols, rows, plots: [{slot, kind, ref,
-measure?, chart?, popType?, groupBy?, statUnit?, imageAgg?, pops?, highlight?, features?, title?}]}]`.
+measure?, chart?, popType?, groupBy?, statUnit?, imageAgg?, perPop?, pops?, highlight?, features?, title?}]}]`.
 Empty slots are omitted. Read-only, summary-level — never the stored layout geometry. Returns `[]`
 when the project has no boards.
 
-`statUnit` ("individual" | "image" | "replicate" — the set's experiment design names the replicate) is the summary level and is load-bearing: two boards can share
+`statUnit` ("individual" | "image" | "replicate" | "unit" — the set's experiment design names the last two) is the summary level and is load-bearing: two boards can share
 every other field and still be different figures. The panel persists it explicitly and removes it when
 the plot has no summary level, so presence is meaningful on its own and nothing is resolved here — a
 slot with no `statUnit` has no summary level (or predates the field). See `_board_slot`.

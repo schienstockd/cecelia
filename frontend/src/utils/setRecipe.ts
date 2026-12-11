@@ -1,14 +1,17 @@
 // Which recipe a set follows, and what a page's next step is under it (docs/todo/GUI_CLARITY_PLAN.md,
-// Decisions 13 and 16). Pure, so `NextStep.vue` and `SetRecipePicker.vue` only render it.
+// Decisions 13 and 16). Pure, so the sidebar's flow and `SetRecipePicker.vue` only render it.
 //
 // The recipe is stored per set (`set.recipe`, written by `POST /api/sets/recipe`). Without one, the
 // set's axes SUGGEST a recipe, shown as a suggestion the user confirms, never applied silently. A
 // recipe lights pages and names the next one; it never hides a page and never runs anything.
 import { RECIPES, isWanted, recipeById, type WrittenRecipe, type RecipeStep } from '../lib/guides/recipes'
 import { NAV_GROUPS, navLabelFor } from '../lib/navGroups'
-import { stepRoute, recipeRoutes } from './guideMap'
-import { taskLanding } from './kiwiTurn'
-import { funsRun, type RunLogEntry } from './runLog'
+import { stepRoute } from './guideMap'
+import { taskLanding, TASK_PAGES } from './kiwiTurn'
+import { isSegmented, hasMeasuredTracks, hasNeighbourGraph } from './imageState'
+import { isImported } from './inclusion'
+import type { CciaImage } from '../stores/project'
+import { funsRun } from './runLog'
 
 /** The shape of a set this needs — a structural subset of `CciaSet`, so tests need no store. */
 export interface RecipeSetLike {
@@ -73,52 +76,57 @@ export interface NextStep {
   why: string         // the recipe's one-line reason for that step
 }
 
-/** The step after the current page in the recipe, skipping optional steps and steps on the same
- *  page. Null when the page isn't on the recipe or is its last page. */
-export function nextStepFor(recipe: WrittenRecipe, currentRoute: string): NextStep | null {
-  const steps = recipe.steps.map(s => ({ s, route: stepRoute(s) }))
-  const here = steps.findIndex(x => x.route === currentRoute)
-  if (here < 0) return null
-  const next = steps.slice(here + 1).find(x => x.route && x.route !== currentRoute && !x.s.optional)
-  if (!next?.route) return null
-  return { route: next.route, label: navLabelFor(NAV_GROUPS, next.route), why: next.s.why }
+/** What one image needs for "which recipe pages are done on it": its state and its run log. */
+export type ProgressImage = Partial<Pick<CciaImage,
+  'runLog' | 'filepaths' | 'labels' | 'trackValueNames' | 'spatialGraphs' | 'regionSuffixes' | 'gatedValueNames'>>
+
+// Pages whose "done" is read from what the image HAS (utils/imageState.ts), not from its run log: a
+// migrated project carries segmentations and tracks with no run-log entry (stores/project.ts,
+// `trackValueNames`). Every other page falls back to the run log. Metadata, the board and Chains have
+// neither, so they never count as done: a pixel size is no sign Metadata was checked (import writes
+// 1 µm/px when the file has none, and the guide names that default as the usual suspect).
+const STATE_DONE: Record<string, (i: ProgressImage) => boolean> = {
+  '/manage-images': i => isImported(i),
+  '/segment': i => isSegmented(i),
+  '/gate': i => (i.gatedValueNames ?? []).length > 0,
+  '/track': i => hasMeasuredTracks(i),
+  '/spatial': i => hasNeighbourGraph(i),
+  '/regions': i => (i.regionSuffixes ?? []).length > 0,
 }
 
-/** The one line under "Next" saying where the step comes from. */
-export function nextSourceLine(r: SetRecipe): string {
-  return r.source === 'set'
-    ? `From recipe · ${r.recipe.title}`
-    : `Suggested · ${r.recipe.title}${r.reason ? ` (${r.reason})` : ''}`
-}
-
-/** The pages the set's CONFIRMED recipe walks through — the sidebar keeps them bright and dims the
- *  rest (still clickable; Decision 16). Null when the set has no recipe of its own: a suggestion
- *  does not restyle the sidebar until the user picks it. */
-export function litRoutes(set: RecipeSetLike | null | undefined): Set<string> | null {
-  const r = writtenRecipe(set?.recipe)
-  return r ? new Set(recipeRoutes(r)) : null
-}
-
-/** The pages one image has had a successful run on (`taskLanding`, the one fun → page rule). */
-function pagesRunOn(runLog: RunLogEntry[] | null | undefined): Set<string> {
+/** The recipe pages done on one image: its state where the page has one, plus every page a
+ *  successful run landed on (`taskLanding`, the one fun → page rule). */
+function pagesDoneOn(image: ProgressImage): Set<string> {
   const out = new Set<string>()
-  for (const fun of funsRun(runLog)) {
+  for (const [page, done] of Object.entries(STATE_DONE)) if (done(image)) out.add(page)
+  for (const fun of funsRun(image.runLog)) {
     const p = taskLanding(fun)?.path
     if (p) out.add(p)
   }
   return out
 }
 
-/** The pages a set's images have had a successful run on — on any one of them. */
-export function ranPagesOf(images: readonly { runLog?: RunLogEntry[] | null }[]): Set<string> {
-  return new Set(images.flatMap(i => [...pagesRunOn(i.runLog)]))
+/** How many of a set's images each page is done on (`pagesDoneOn`); a page done on none is absent. */
+export function pageCoverage(images: readonly ProgressImage[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const i of images) for (const p of pagesDoneOn(i)) counts.set(p, (counts.get(p) ?? 0) + 1)
+  return counts
 }
 
-/** The pages that have run on SOME of a set's images but not all: the phase still in progress. */
-export function partialPagesOf(images: readonly { runLog?: RunLogEntry[] | null }[]): Set<string> {
-  const counts = new Map<string, number>()
-  for (const i of images) for (const p of pagesRunOn(i.runLog)) counts.set(p, (counts.get(p) ?? 0) + 1)
-  return new Set([...counts].filter(([, n]) => n < images.length).map(([p]) => p))
+/** Whether a page can tell it is done at all: from image state or a task run. Metadata, the board and
+ *  Chains can't, so the rail shows them without a count rather than as "0 of N". */
+export function pageHasCoverage(route: string): boolean {
+  return route in STATE_DONE || Object.values(TASK_PAGES).some(p => p.path === route)
+}
+
+/** The pages done on any one of a set's images. */
+export function ranPagesOf(images: readonly ProgressImage[]): Set<string> {
+  return new Set(pageCoverage(images).keys())
+}
+
+/** The pages done on SOME of a set's images but not all: the phase still in progress. */
+export function partialPagesOf(images: readonly ProgressImage[]): Set<string> {
+  return new Set([...pageCoverage(images)].filter(([, n]) => n < images.length).map(([p]) => p))
 }
 
 /** One recipe step against a set: has its page run, and its place among the required steps. */
@@ -142,7 +150,7 @@ export interface RecipeProgress {
  *  the way through must not send the other fifteen to the end of the recipe; the set is still in that
  *  phase. With no step part-done, the required step after the FURTHEST one whose page has run, so a set
  *  whose images are imported starts past Import. Furthest, not first-unrun: only task pages log a run
- *  (`taskLanding`), so steps on /metadata, /gate, /analysis or /chain never tick, and "first unrun"
+ *  (`taskLanding`) or have state (`STATE_DONE`), so steps on /metadata, /analysis or /chain never tick, and "first unrun"
  *  would send a set that has been segmented and tracked back to Fix metadata forever. When the last
  *  step has run, the last one (where the work was); with nothing run, the first. Optional steps are
  *  never next — their why-line is a condition only the user can judge. */

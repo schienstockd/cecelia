@@ -37,15 +37,46 @@ The first value of a `"<key>": "…"` pair anywhere in a JSON text (any depth) t
 or `nothing`. A scan, not a parse, so the server can check every request body and WebSocket message
 at the door without parsing a multi-MB body twice. A value with a backslash escape never passes —
 no valid uid contains a backslash. Security audit F7: the handlers join these onto `projects_dir()`.
+
+The scan matches a key by its literal text, but a JSON parser decodes an escaped KEY too
+(`"\\u0070rojectUid"` reads as `projectUid`) — and a letter can only be escaped as `\\uXXXX`. So a text
+containing `\\u` is also parsed and walked (`_bad_uid_in_parsed`); text without one costs no parse.
 """
 function bad_uid_in_json(text::AbstractString; keys = ("projectUid",))::Union{String,Nothing}
     isvalid(text) || return nothing          # a binary upload, not JSON — PCRE refuses invalid UTF-8
+    if occursin("\\u", text)
+        parsed = try JSON3.read(text) catch; nothing end   # unparseable → the handler's parse rejects it
+        if parsed !== nothing
+            bad = _bad_uid_in_parsed(parsed, Tuple(Symbol.(keys)))
+            bad === nothing || return bad
+        end
+    end
     for k in keys
         occursin(k, text) || continue
         re = Regex("\"" * k * "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
         for m in eachmatch(re, text)
             v = m.captures[1]
             isempty(v) || valid_uid(v) || return String(v)
+        end
+    end
+    nothing
+end
+
+# The walk behind `bad_uid_in_json` for text whose keys may be escaped: every string value under one of
+# `keys`, at any depth, as the handler will see it after decoding.
+function _bad_uid_in_parsed(x, keys::Tuple)::Union{String,Nothing}
+    if x isa AbstractDict
+        for (k, v) in pairs(x)
+            if Symbol(k) in keys && v isa AbstractString
+                isempty(v) || valid_uid(v) || return String(v)
+            end
+            bad = _bad_uid_in_parsed(v, keys)
+            bad === nothing || return bad
+        end
+    elseif x isa AbstractVector
+        for v in x
+            bad = _bad_uid_in_parsed(v, keys)
+            bad === nothing || return bad
         end
     end
     nothing
@@ -704,3 +735,13 @@ to call on already-native input.
 json_native(x) = x
 json_native(x::JSON3.Object) = Dict{String,Any}(String(k) => json_native(v) for (k, v) in x)
 json_native(x::JSON3.Array)  = Any[json_native(v) for v in x]
+
+# ── Typed whole columns — the function barrier for per-cell loops ──────────────────────────────
+# A cell-table loop reads typed vectors made ONCE per column, never `df[i, name]` per cell (a by-name
+# lookup returning an untyped value on every call — over a whole cell table it dominates the loop).
+# Shared by the API's overlay/mask authors (`api/src/overlay_author.jl`) and the pop resolvers here.
+# Whole column, a non-number (missing/nothing/string) replaced by `d` — NaN where the caller then
+# tests `isfinite`, 0.0 where a missing value has a meaning (a missing z draws on the flat plane).
+_col_or(v::AbstractVector, d::Float64) = Float64[x isa Real ? Float64(x) : d for x in v]
+# Whole column as text, a non-string (missing/nothing) as "".
+_col_str(v::AbstractVector) = String[x isa AbstractString ? String(x) : "" for x in v]

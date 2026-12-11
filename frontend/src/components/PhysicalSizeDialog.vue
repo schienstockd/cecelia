@@ -129,11 +129,15 @@ watch(targetUids, reseed, { immediate: true })
 
 // A PhysicalSizeZ / TimeIncrement written here is either a human confirming/entering it, or copied
 // from a trusted reference — either way it's no longer "auto-corrected" / "read from an irregular
-// series", so clear that stale marker (api_images_meta_set treats a null value as "delete this key").
+// series" / nominal / declared, so clear that stale marker (api_images_meta_set treats a null value as "delete this key").
 function withAutoFlagsCleared(fields: Record<string, unknown>): Record<string, unknown> {
   const out = { ...fields }
   if ('PhysicalSizeZ' in fields) out.PhysicalSizeZ_raw = null
-  if ('TimeIncrement' in fields) out.TimeIncrementIrregular = null
+  if ('TimeIncrement' in fields) {
+    out.TimeIncrementIrregular = null
+    out.TimeIncrementNominal = null
+    out.TimeIncrementDeclared = null
+  }
   return out
 }
 function zFlagPatch(fields: Record<string, unknown>): Record<string, unknown> {

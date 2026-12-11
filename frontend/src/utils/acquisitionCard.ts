@@ -16,6 +16,7 @@ import { fmtNum } from './physicalSize'
 import { lightPathStages, acquisitionTechnology, autoHVItem, type LightPathImage, type LightPathItem, type LightPathSource, type Technology } from './acquisitionLightPath'
 import { microscopeLine, pinholeText, type AcquisitionChannel } from './acquisitionSettings'
 import { bandEnds, exposureOffPlan } from './acquisitionChannelTable'
+import { cameraChannel } from './acquisitionDataPath'
 
 export interface CardRow { n: number | null; label: string; items: LightPathItem[] }
 export interface CardCell { text: string; source: LightPathSource; unverified?: true }
@@ -263,9 +264,12 @@ export function acquisitionCard(img: CardImage, ctx: { projectUid: string; print
   }))].filter(r => r.items.length > 0)
 
   const facts = img.cleanupFacts?.channels ?? []
+  // Camera per channel, as the data-path panel and the import probe decide it (a `.czi` can mix camera
+  // and scanning tracks); the image's technology only when the settings record no camera.
+  const cameraAt = (i: number) => (acq.camera != null ? cameraChannel(acq, i) : widefield)
   const targets: CardTarget[] = facts.map(f => {
     const c = chans[f.index]
-    const kind = !widefield && f.floor?.kind ? ZERO_KIND[f.floor.kind] : null
+    const kind = !cameraAt(f.index) && f.floor?.kind ? ZERO_KIND[f.floor.kind] : null
     return {
       channel: cyclic && c?.cycle != null ? `${f.name} · c${c.cycle}` : f.name,
       clipped: f.clippedPct == null ? NOT_MEASURED : { text: `${n(f.clippedPct)} %`, source: 'measured' },

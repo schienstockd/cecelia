@@ -90,6 +90,19 @@ describe('evidence is real', () => {
     }
     expect(bad).toEqual([])
   })
+  // A checklist item that names its test is ticked by that test landing, in the same PR, and unticked
+  // when it is deleted or skipped — so "ready to promote" can be read off the records.
+  it('every checklist item that names a test is done exactly when the test exists', () => {
+    const bad: string[] = []
+    for (const o of all) for (const n of o.maturity.next ?? []) {
+      if (!n.test) continue
+      const src = SOURCES.get(n.test.path)
+      const t = src === undefined ? { found: false, skipped: null } : findTest(n.test.path, src, n.test.test)
+      const met = t.found && !t.skipped
+      if (met !== n.done) bad.push(`${o.id}: "${n.text}" — ${n.test.test} ${met ? 'exists: tick it' : 'is missing or skipped: untick it'}`)
+    }
+    expect(bad).toEqual([])
+  })
   // Deleting or disabling the evidence fails CI until the tier drops or the evidence is fixed.
   it('every Tested record has evidence, none of it skipped or broken', () => {
     const bad: string[] = []
@@ -145,6 +158,9 @@ describe('findTest', () => {
     expect(findTest('a.jl', JL, 'Missing').found).toBe(false)
     const nested = '@testset "Outer" begin\n    @testset "Inner" begin\n        @test_skip 1 == 2\n    end\nend\n'
     expect(findTest('a.jl', nested, 'Inner').skipped).toBe('@test_skip')
+    // a skip under `if` runs only when a fixture is missing — conditional, like Python's skipif
+    const guarded = '@testset "Fx" begin\n    if !have_fixture(p)\n        @test_skip "missing"\n    else\n        @test 1 == 1\n    end\nend\n'
+    expect(findTest('a.jl', guarded, 'Fx')).toEqual({ found: true, skipped: null })
   })
   it('reads a Python skip or xfail on the test or its class, but not a conditional skipif', () => {
     const py = (deco: string, cls = '') =>
@@ -178,7 +194,7 @@ describe('the Feature maturity dialog’s rows', () => {
       const firstUnguided = g.rows.findIndex(r => !r.guided)
       if (firstUnguided >= 0) expect(g.rows.slice(firstUnguided).every(r => !r.guided), g.heading).toBe(true)
     }
-    expect(rows.find(r => r.id === 'unguided:phenotype')?.guided).toBe(false)
+    expect(rows.find(r => r.id === 'unguided:workbench')?.guided).toBe(false)
   })
   it('derives Coming soon from the task flag, with its note', () => {
     const soon = maturityGroups(WITH_SOON).find(g => g.heading === 'Coming soon')!
@@ -195,7 +211,8 @@ describe('the Feature maturity dialog’s rows', () => {
 describe('badges on the pages and in the task picker (P2)', () => {
   const rowIds = new Set(maturityGroups(TASKS).flatMap(g => g.rows.map(r => r.id)))
   it('gives a page its tier and the map row its link opens', () => {
-    expect(pageMaturity('/phenotype')).toMatchObject({ tier: 'experimental', rowId: 'unguided:phenotype' })
+    expect(pageMaturity('/workbench')).toMatchObject({ tier: 'experimental', rowId: 'unguided:workbench' })
+    expect(pageMaturity('/phenotype')).toMatchObject({ tier: 'experimental', rowId: 'guide:check-populations' })
     expect(pageMaturity('/gate')?.tier).toBe('beta')
     expect(pageMaturity('/tasks')).toBeNull()        // exempt: no row, no link
     expect(pageMaturity('/settings')).toBeNull()     // not a sidebar page

@@ -93,6 +93,11 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "import.channel_saturated" => (
         short = "Channel {channel} clipped at the detector",
         long  = "Lower the gain or exposure when acquiring — clipped values cannot be recovered."),
+    # the same code at `info` (below `_SATURATION_WARN_SIGNAL_FRAC` of signal): a trace pile-up that
+    # is usually harmless, so it reads as an observation with a check, not an acquisition instruction
+    "import.channel_saturated_trace" => (
+        short = "Channel {channel}: a few voxels clipped at the detector",
+        long  = "Usually harmless at this level — check the clipped voxels only if they sit on the cells you measure."),
     # the same pile-up at an 8-bit file's own ceiling (255) with no record of an 8-bit detector: an
     # export rescaled to 8 bits clips there whatever the detector did (emitted under the same code)
     "import.channel_saturated_export" => (
@@ -508,6 +513,12 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "stats.cells_as_replicates" => (
         short = "Test counts each cell or track as a replicate",
         long  = "Set Datapoint to image — cells from one image aren't independent samples."),
+    "stats.not_paired" => (
+        short = "Unpaired — the dots don't pair",
+        long  = "Paired needs one dot per image in each group: set Datapoint to image."),
+    "stats.partly_paired" => (
+        short = "Paired on {n} of {total} units",
+        long  = "Images or replicates missing a compared group are left out of the paired test."),
     "stats.few_replicates" => (
         short = "n = {n} — a rank test can't go below p = {p}",
         long  = "Add images, or report the comparison as descriptive."),
@@ -654,7 +665,7 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         long  = "Lower the detector gain and collect more light — power, dwell or averaging."),
     "acq.gain_high.data" => (
         short = "Bright cells may be clipped",
-        long  = "Denoise before segmenting, and don't compare intensities of clipped cells."),
+        long  = "Check bright cells for clipping, and don't compare intensities of clipped cells."),
     "acq.few_photons" => (
         short = "{what} carries ~{value} photons per voxel (SNR {snr})",
         long  = "Collect more light: laser power, dwell or line averaging."),
@@ -732,6 +743,33 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
     "acq.dim_movie@widefield" => (
         short = "{what} dimmer than in the set's other {items} (~{value} vs ~{typical} photons)",
         long  = "Check focus, exposure and lamp intensity on this {item}."),
+    # the acquisition check's verdict (`acq_verdict`): one step per warning code, `acq.step.<code>` at a test
+    # acquisition and its `.data` entry on final data (none = no step at that stage). `short` is the step as
+    # a clause the verdict joins with others ("denoise OT-I; check …"), `long` the same step alone. `{whats}`
+    # lists every finding's `what` ("OT-I, P14 and gBT"). `acq.step.none` is the verdict with no step.
+    "acq.step.none" => (short = "ready to acquire as planned", long = "Ready to acquire as planned."),
+    "acq.step.none.data" => (short = "analyse as planned", long = "Analyse as planned."),
+    "acq.step.not_measured" => (short = "measure the remaining {items}", long = "Measure the remaining {items}."),
+    "acq.step.not_measured.data" => (short = "measure the remaining {items}", long = "Measure the remaining {items}."),
+    "acq.step.channels_unnamed" => (short = "name the channels", long = "Name the channels."),
+    "acq.step.channels_unnamed.data" => (short = "name the channels", long = "Name the channels."),
+    "acq.step.few_photons" => (short = "collect more light for {whats}", long = "Collect more light for {whats}."),
+    "acq.step.few_photons.data" => (short = "denoise {whats}", long = "Denoise {whats}."),
+    "acq.step.gain_high" => (short = "lower the detector gain", long = "Lower the detector gain."),
+    "acq.step.gain_high.data" => (short = "check bright cells for clipping", long = "Check bright cells for clipping."),
+    "acq.step.shares_object" => (short = "separate the {whats} channels", long = "Separate the {whats} channels."),
+    "acq.step.shares_object.data" => (short = "correct bleed-through between {whats}", long = "Correct bleed-through between {whats}."),
+    "acq.step.balance" => (short = "brighten {whats}", long = "Brighten {whats}."),
+    "acq.step.balance.data" => (short = "check detection per object", long = "Check detection per object."),
+    "acq.step.settings_within_design" => (short = "use one {variable} per design", long = "Use one {variable} per design."),
+    "acq.step.settings_differ" => (short = "use one {variable} for every compared {item}", long = "Use one {variable} for every compared {item}."),
+    "acq.step.settings_by_design_cross" => (short = "put every compared object in each design", long = "Put every compared object in each design."),
+    "acq.step.settings_by_design_cross.data" => (short = "compare within each design", long = "Compare within each design."),
+    "acq.step.brightz_ramp_unused" => (short = "turn Bright Z on", long = "Turn Bright Z on."),
+    "acq.step.brightz_ramp_unused.data" => (short = "check whether cells dim with depth", long = "Check whether cells dim with depth."),
+    "acq.step.gain_high@widefield" => (short = "shorten the exposure or lower the camera gain", long = "Shorten the exposure or lower the camera gain."),
+    "acq.step.few_photons@widefield" => (short = "collect more light for {whats}: longer exposure, a brighter lamp step, or binning",
+                                         long = "Collect more light for {whats}: longer exposure, a brighter lamp step, or binning."),
     # what the acquisition check's findings (and its model review) are about: `short` the heading
     "acq.cat.movies" => (short = "Images and channels", long = "Which images the check could read, and which channel holds each object."),
     "acq.cat.settings" => (short = "Settings", long = "Whether images compared with each other were acquired the same way."),

@@ -43,6 +43,8 @@ export interface ViewerLookInput {
   showGatedTracks: boolean
   /** the segmentations whose untracked cells' dots are dimmed ("Tracked only", `UNTRACKED_DIM`) */
   dimUntracked: string[]
+  /** of those, the segmentations whose untracked dots are not drawn at all (Untracked: hide) */
+  hideUntracked: string[]
   /** per segmentation, the pops whose ribbon eye is off (`settings.getTrackPopHidden`) */
   hiddenTrackPops: Record<string, string[]>
   /** per segmentation, the viewer's point / ribbon eyes `{ "<popType>::<path>": on }`
@@ -143,6 +145,7 @@ export function viewerLook(i: ViewerLookInput): BatchMovieCfg {
     ...(Object.keys(ribbonEyes).length ? { ribbonEyes } : {}),
     showGatedTracks: i.showGatedTracks,
     ...(i.dimUntracked.length ? { dimUntracked: [...i.dimUntracked] } : {}),
+    ...(i.hideUntracked.length ? { hideUntracked: [...i.hideUntracked] } : {}),
     ...(Object.keys(hidden).length ? { hiddenTrackPops: hidden } : {}),
     // every segmentation's track clusters — not tied to the pops' segmentation (ViewerWindow
     // `loadTracks` fetches them for every trackable one)
@@ -249,8 +252,9 @@ export function hexViewState<T extends { layers?: Record<string, { colormap?: un
 export function volumeViewState(vs: ViewerViewState | null, perspective = false): ViewerViewState {
   if (vs?.dims?.ndisplay === 3) return vs
   const t = vs?.dims?.current_step?.[0] ?? 0
+  const roll = Number(vs?.camera?.angles?.[2] ?? 0)   // the picture's turn carries; straight on otherwise
   return {
-    camera: { angles: [0, 0, 0], perspective: perspective ? 1 : 0 } as unknown as ViewerViewState['camera'],
+    camera: { angles: [0, 0, roll], perspective: perspective ? 1 : 0 } as unknown as ViewerViewState['camera'],
     dims: { ndisplay: 3, current_step: [t, 0], point: [t, 0] },
     layers: vs?.layers ?? {},
     canvas: vs?.canvas ?? { width: 0, height: 0 },

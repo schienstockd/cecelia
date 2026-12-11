@@ -383,6 +383,13 @@ end
     let p = Cecelia.parse_cellpose_segment_params(Dict{String,Any}("haloSize" => 2, "haloWholeCell" => true))
         @test p.haloSize === 2.0 && p.haloWholeCell === true
     end
+    # Ridges offers the same halo — off by default, a saved int still parses
+    let p = Cecelia.parse_ridges_params(Dict{String,Any}())
+        @test p.haloSize === 0.0 && p.haloWholeCell === false
+    end
+    let p = Cecelia.parse_ridges_params(Dict{String,Any}("haloSize" => 2, "haloWholeCell" => true))
+        @test p.haloSize === 2.0 && p.haloWholeCell === true
+    end
     # Tile size / overlap: a pixel count or "auto", from either the select (string) or a saved int.
     @test Cecelia.tiling_param("auto") == "auto"
     @test Cecelia.tiling_param(" Auto ") == "auto"

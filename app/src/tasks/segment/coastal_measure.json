@@ -2,6 +2,7 @@
   "task": "coastalMeasure",
   "fun_name": "segment.coastalMeasure",
   "label": "Optical flow segment + measure",
+  "citations": [],
   "purpose": "Run Optical flow segmentation, then Measure labels",
   "useWhen": ["The usual choice when segmenting by motion: labels alone have no measures"],
   "notWhen": ["No trained flow model yet: run Train flow model first"],

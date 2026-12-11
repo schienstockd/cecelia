@@ -1052,6 +1052,7 @@ export async function createVolumeRenderer(
       // The pan rides the camera rather than being a separate setter: it IS camera state, and a second
       // entry point is a second thing to forget on the frame path.
       u[U.pan.x] = cam.panX || 0; u[U.pan.y] = cam.panY || 0
+      u[U.zwin.roll] = cam.roll || 0
     },
 
     setChannels,

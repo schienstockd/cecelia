@@ -188,6 +188,7 @@ function api_notebooks_launch(body_bytes::Vector{UInt8})
     body isa Tuple && return body
     uid  = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error = "projectUid required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
 
     _notebook_server_probe() === NB_FOREIGN &&
@@ -458,12 +459,14 @@ end
 # Next snapshot number = one past the highest on disk (robust to manual snapshot edits).
 _next_snapshot_version(uid, file) = (vs = _snapshot_versions(uid, file); isempty(vs) ? 1 : maximum(vs) + 1)
 
-# GET /api/notebooks?projectUid=…  → { notebooks: [{ name, file, scope, description, version }] }
+# GET /api/notebooks?projectUid=…  → { notebooks: [{ name, file, scope, description, version }],
+#   keptAnalyses: [{ name, run, outDir, finished, images?, files?, at?, sha256? }] }
 # scope: "project" (this project's notebooks/, registry-tracked) or "example" (shipped, read-only).
 function api_notebooks_list(req::HTTP.Request)
     query = HTTP.queryparams(HTTP.URI(req.target))
     uid   = get(query, "projectUid", "")
     isempty(uid) && return 400, JSON3.write((; error = "projectUid required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
 
     reg = _read_registry(uid)
@@ -479,7 +482,10 @@ function api_notebooks_list(req::HTTP.Request)
     examples = [(; name = splitext(f)[1], file = f, scope = "example", path = joinpath(edir, f),
                  description = "", version = 0, createdBy = nothing, updatedBy = nothing)
                 for f in _files(edir)]
-    200, JSON3.write((; notebooks = vcat(proj, examples)))
+    # promote_scratch's kept analyses: set-scope modules whose runs live in <project>/analyses/
+    # (docs/CUSTOM_MODULES.md → *Kept analyses*), listed here so a later session finds them
+    200, JSON3.write((; notebooks = vcat(proj, examples),
+                      keptAnalyses = Cecelia.kept_analysis_runs(joinpath(projects_dir(), uid))))
 end
 
 # GET /api/notebooks/content?projectUid=&file=  → { file, scope, content }
@@ -492,6 +498,7 @@ function api_notebooks_content(req::HTTP.Request)
     uid   = get(query, "projectUid", "")
     file  = _safe_nb_file(get(query, "file", ""))
     (isempty(uid) || file === nothing) && return 400, JSON3.write((; error = "projectUid + file required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
 
     ppath = joinpath(_project_notebooks_dir(uid), file)
@@ -512,6 +519,7 @@ function api_notebooks_create(body_bytes::Vector{UInt8})
     body isa Tuple && return body
     uid  = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error = "projectUid required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
     file = _safe_nb_file(get(body, :name, ""))
     file === nothing && return 400, JSON3.write((; error = "Invalid notebook name"))
@@ -669,6 +677,7 @@ function api_notebooks_write(body_bytes::Vector{UInt8})
     body isa Tuple && return body
     uid  = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error = "projectUid required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
     file = _safe_nb_file(get(body, :name, ""))
     file === nothing && return 400, JSON3.write((; error = "Invalid notebook name"))
@@ -699,6 +708,7 @@ function api_notebooks_describe(body_bytes::Vector{UInt8})
     uid  = _wstr(body, :projectUid)
     file = _safe_nb_file(get(body, :file, ""))
     (isempty(uid) || file === nothing) && return 400, JSON3.write((; error = "projectUid + file required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isfile(joinpath(_project_notebooks_dir(uid), file)) || return 404, JSON3.write((; error = "Notebook not found"))
 
     reg = _read_registry(uid)
@@ -721,6 +731,7 @@ function api_notebooks_revise(body_bytes::Vector{UInt8})
     body isa Tuple && return body
     uid  = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error = "projectUid required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
     file = _safe_nb_file(get(body, :file, ""))
     file === nothing && return 400, JSON3.write((; error = "Invalid notebook name"))
@@ -757,6 +768,7 @@ function api_notebooks_delete(body_bytes::Vector{UInt8})
     uid  = _wstr(body, :projectUid)
     file = _safe_nb_file(get(body, :file, ""))
     (isempty(uid) || file === nothing) && return 400, JSON3.write((; error = "projectUid + file required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     # Guard: Pluto owns an open notebook's file and can re-create it after deletion. If the server is
     # up, require an explicit `force` (the UI's confirm supplies it) and tell the user to close it.
     # ANY Pluto, not just ours (`_notebook_server_up`).
@@ -791,6 +803,7 @@ function api_notebooks_duplicate(body_bytes::Vector{UInt8})
     file  = _safe_nb_file(get(body, :file, ""))
     scope = _wstr(body, :scope, "project")
     (isempty(uid) || file === nothing) && return 400, JSON3.write((; error = "projectUid + file required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
 
     src = scope == "example" ? joinpath(_repo_notebooks_dir(), file) : joinpath(_project_notebooks_dir(uid), file)
@@ -823,6 +836,7 @@ function api_notebooks_snapshot(body_bytes::Vector{UInt8}; stamp::Bool = true)
     uid  = _wstr(body, :projectUid)
     file = _safe_nb_file(get(body, :file, ""))
     (isempty(uid) || file === nothing) && return 400, JSON3.write((; error = "projectUid + file required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     dir  = _project_notebooks_dir(uid)
     src  = joinpath(dir, file)
     isfile(src) || return 404, JSON3.write((; error = "Notebook not found"))
@@ -848,6 +862,7 @@ function api_notebooks_snapshots(req::HTTP.Request)
     uid   = get(query, "projectUid", "")
     file  = _safe_nb_file(get(query, "file", ""))
     (isempty(uid) || file === nothing) && return 400, JSON3.write((; error = "projectUid + file required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
 
     stem  = splitext(file)[1]
     snaps = sort(_snapshot_versions(uid, file); rev = true)
@@ -867,6 +882,7 @@ function api_notebooks_restore(body_bytes::Vector{UInt8})
     version = get(body, :version, nothing)
     (isempty(uid) || file === nothing || version === nothing) &&
         return 400, JSON3.write((; error = "projectUid + file + version required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     ver = version isa Integer ? Int(version) : tryparse(Int, string(version))
     ver === nothing && return 400, JSON3.write((; error = "version must be an integer"))
 
@@ -905,6 +921,7 @@ function api_notebooks_prune(body_bytes::Vector{UInt8})
     uid  = _wstr(body, :projectUid)
     file = _safe_nb_file(get(body, :file, ""))
     (isempty(uid) || file === nothing) && return 400, JSON3.write((; error = "projectUid + file required"))
+    Cecelia.valid_uid(uid) || return _bad_uid_response(uid)
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
 
     reg = _read_registry(uid)

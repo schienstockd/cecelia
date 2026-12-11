@@ -2,6 +2,7 @@
   "task": "immunemap",
   "fun_name": "importImages.immunemap",
   "label": "Import from Immunemap",
+  "citations": ["10.1038/s44318-025-00629-4"],
   "purpose": "Download Immunemap videos registered in this set and convert them",
   "useWhen": ["Videos added with Import from Immunemap: this downloads and converts them"],
   "notWhen": ["Images added from disk: use Convert to OME-ZARR"],

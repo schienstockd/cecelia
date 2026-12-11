@@ -2,6 +2,7 @@
   "task": "bin",
   "fun_name": "editImages.bin",
   "label": "Bin (XY downsample)",
+  "citations": [],
   "purpose": "Make a smaller image by merging blocks of neighbouring XY pixels",
   "useWhen": ["Fewer, larger XY pixels; Z, time and channels stay as they are"],
   "notWhen": [

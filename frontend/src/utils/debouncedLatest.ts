@@ -25,6 +25,14 @@
 //     jumping to a timepoint waited for every frame before it and playback stopped outright (each tick
 //     queued a request that could not start). Every other consumer had the same hole and it merely
 //     looked like a stale paint.
+//     **Rule 2's exception: a run that can be cancelled IS.** `work` also receives an `AbortSignal`,
+//     aborted the moment its result can no longer be wanted: when a newer request is due to start
+//     (its debounce elapsed, so it is waiting on this run) or on `cancel()`. A plain fetch passes it
+//     to `apiFetch`, so a superseded plot request stops holding the queue: filtering the image list
+//     twice used to wait for the first, already-discarded reply — seconds on a big set — before the
+//     second could even be sent. A request that is merely QUEUED during its debounce does not abort
+//     (`dropPending()` may still restore the run), and work that ignores the signal keeps rule 2's
+//     run-to-completion. An abort is not an error: it never reaches `onError`.
 //  3. State is observable (`idle` | `pending` | `running`), because fire-and-forget reads as broken:
 //     the user needs to see that a preview is coming.
 //
@@ -87,9 +95,11 @@ export interface DebouncedLatest<A> {
  * `work` receives the argument and an `isCurrent()` predicate — check it before applying a result, and
  * after every await inside long work. It goes false as soon as a newer request EXISTS, whether or not
  * that request has been able to start (see rule 2), so long work stops at its next checkpoint.
+ * The `signal` aborts once the run is superseded by a request ready to start, or cancelled — hand it
+ * to `apiFetch` so the request itself stops (rule 2's exception).
  */
 export function debouncedLatest<A>(
-  work: (arg: A, isCurrent: () => boolean) => Promise<void>,
+  work: (arg: A, isCurrent: () => boolean, signal: AbortSignal) => Promise<void>,
   { wait, maxWait, onState, onError }: DebouncedLatestOptions,
 ): DebouncedLatest<A> {
   // `timer` is the trailing debounce — reset per `schedule`, fires when the burst pauses for `wait`.
@@ -100,6 +110,7 @@ export function debouncedLatest<A>(
   let maxTimer: ReturnType<typeof setTimeout> | null = null
   let pending: { arg: A } | null = null
   let running = false
+  let inflight: AbortController | null = null   // the running call's signal; null while idle
   let token = 0
   let state: RunState = 'idle'
 
@@ -121,22 +132,28 @@ export function debouncedLatest<A>(
     clearAll()   // whichever timer called us, ensure the OTHER cannot fire during work
     // A run is already going: leave `pending` alone — the running call's `finally` picks it up. Without
     // this the queued request would be lost and the view would keep a mask for a region left behind.
-    if (running) return
+    // The newer request is now due, so the running one's reply is dead: abort it, so the `finally`
+    // comes as soon as the work honours the signal instead of after a reply nobody will apply.
+    if (running) { if (pending !== null) inflight?.abort(); return }
     const next = pending
     if (next === null) { setState('idle'); return }
     pending = null
     const mine = ++token
     running = true
+    const ctl = new AbortController()
+    inflight = ctl
     setState('running')
     try {
       // `pending === null` is the "nothing newer is waiting" half. Read at CALL time, not captured:
       // the whole point is that the answer changes under a run in flight.
-      await work(next.arg, () => mine === token && pending === null)
+      await work(next.arg, () => mine === token && pending === null, ctl.signal)
     } catch (e) {
-      // never rethrow: `fire` is invoked from a timer, so a rejection here would be unhandled
-      onError?.(e)
+      // never rethrow: `fire` is invoked from a timer, so a rejection here would be unhandled. A
+      // rejection caused by OUR abort is the supersede working, not a failure — the caller never sees it.
+      if (!ctl.signal.aborted) onError?.(e)
     } finally {
       running = false
+      inflight = null
       if (pending !== null) {
         setState('pending')
         // Restart both timers for the NEXT burst — `maxTimer` starts fresh here rather than
@@ -174,6 +191,7 @@ export function debouncedLatest<A>(
       clearAll()
       pending = null
       token++                      // any in-flight run is now superseded
+      inflight?.abort()            // … and its request, if it passed the signal on, stops
       if (!running) setState('idle')
     },
     dropPending() {
@@ -182,5 +200,43 @@ export function debouncedLatest<A>(
       if (!running) setState('idle')
     },
     state: () => state,
+  }
+}
+
+export interface LatestRun<A> {
+  /** Start `work(arg)`, superseding any earlier call. Resolves once the scheduler is idle — i.e. the
+   *  LATEST call has applied (or dropped) its result — so an `await run(q)` reads the current state. */
+  run(arg: A): Promise<void>
+  /** Supersede everything: a reply in flight can no longer land. Pending `run` promises resolve. */
+  cancel(): void
+}
+
+/**
+ * Latest-wins for a plain list read that a watcher fires on every image / set / family switch — the
+ * same scheduler with no debounce (`wait: 0`), plus a promise for the caller that needs the answer.
+ *
+ * The failure it exists for is the A→B switch whose A reply arrives last: assigned unguarded, it puts
+ * A's list in a picker labelled B until the next reload. `work` must check `isCurrent()` after its
+ * await and before it assigns anything.
+ */
+export function latestRun<A>(
+  work: (arg: A, isCurrent: () => boolean, signal: AbortSignal) => Promise<void>,
+  onError?: (error: unknown) => void,
+): LatestRun<A> {
+  let waiters: (() => void)[] = []
+  const sched = debouncedLatest<A>(work, {
+    wait: 0,
+    onError,
+    onState: s => {
+      if (s !== 'idle') return
+      const w = waiters; waiters = []
+      for (const f of w) f()
+    },
+  })
+  return {
+    run(arg: A) {
+      return new Promise<void>(resolve => { waiters.push(resolve); sched.schedule(arg) })
+    },
+    cancel() { sched.cancel() },
   }
 }

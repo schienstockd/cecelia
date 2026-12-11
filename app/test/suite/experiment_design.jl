@@ -160,6 +160,32 @@ end
                               normalize = :none, by_image = true, attr_map = attr_map, stats_enabled = true)
     @test "stats.cells_as_replicates" in [f["code"] for f in r0["comparisons"]["findings"]]
 
+    # a plot with NO measure (the population summary: each image's share of its cells): the replicate
+    # is the point too. Shares by definition: u1 /a = 1 of 4 = 0.25, u2 /a = 1 of 2 = 0.5 (both M1),
+    # u3 /a = 2 of 4 = 0.5 (M2). M1 = mean(0.25, 0.5) = 0.375 (pooling M1's cells would give 2/6), M2 = 0.5.
+    pdf = DataFrame("value_name" => fill("A", 10),
+                    "pop" => ["/a", "/b", "/b", "/b", "/a", "/b", "/a", "/a", "/b", "/b"],
+                    "uID" => ["u1", "u1", "u1", "u1", "u2", "u2", "u3", "u3", "u3", "u3"])
+    pmap = Dict("u1" => "D1 × M1", "u2" => "D1 × M1", "u3" => "D1 × M2")
+    pattr = Dict("u1" => "A", "u2" => "A", "u3" => "A")
+    rpop = Cecelia._summary_agg(pdf, "boxplot"; measure = nothing, granularity = :cell, nbins = 10,
+                                normalize = :fraction, by_image = true, stat_unit = :image,
+                                unit_map = pmap, attr_map = pattr, raw_points = true)
+    sa = only(s for s in rpop["series"] if s["pop"] == "A/a")
+    @test sa["n"] == 2                                                  # mice, not the 3 images
+    @test sort(sa["points"]) == [0.375, 0.5]
+    # a count may be a mouse's total (u1 + u2 = 1 + 1 for M1); a share asked to sum takes the mean instead
+    psum(norm) = only(s for s in Cecelia._summary_agg(pdf, "boxplot"; measure = nothing, granularity = :cell, nbins = 10,
+                         normalize = norm, by_image = true, stat_unit = :image, unit_map = pmap, attr_map = pattr,
+                         image_agg = :sum, raw_points = true)["series"] if s["pop"] == "A/a")["points"]
+    @test sort(psum(:none)) == [2.0, 2.0]
+    @test sort(psum(:fraction)) == [0.375, 0.5]
+    # without a replicate map the images stay the points
+    rimg = Cecelia._summary_agg(pdf, "boxplot"; measure = nothing, granularity = :cell, nbins = 10,
+                                normalize = :fraction, by_image = true, stat_unit = :image, attr_map = pattr,
+                                raw_points = true)
+    @test only(s for s in rimg["series"] if s["pop"] == "A/a")["n"] == 3
+
     # the SuperPlot layer: each replicate mean with its unit, and the cells under it with theirs, so
     # the renderer can colour a cell by the mean it went into (Lord et al. 2020)
     for chart in ("boxplot", "points")
@@ -174,10 +200,41 @@ end
         b = only(s for s in rp["series"] if s["uID"] == "B")
         @test Set(b["cellUnits"]) == Set(b["pointUnits"])               # every cell's replicate is a dot
     end
+    # the raw export: one row per replicate, written as the replicate and the images it pools — the
+    # "D1 × M1 | A" key is no image's uID, so it never lands in the uID column; u5 (no replicate) keeps its own
+    rr = Cecelia._summary_agg(df, "boxplot"; measure = "m", granularity = :cell, nbins = 10, normalize = :none,
+                              by_image = true, stat_unit = :image, unit_map = unit_map, attr_map = attr_map, raw = true)
+    rows = Dict((rw["uID"], get(rw, "replicate", ""), get(rw, "imageUids", String[])) => rw for rw in rr["rows"])
+    @test Set(keys(rows)) == Set([("", "D1 × M1", ["u1", "u2"]), ("", "D1 × M2", ["u3"]), ("", "D1 × M1", ["u4"]),
+                                  ("u5", "", String[])])
+    @test rows[("", "D1 × M1", ["u1", "u2"])]["value"] == 3.0 && rows[("", "D1 × M1", ["u1", "u2"])]["n_images"] == 2
+    @test rows[("", "D1 × M1", ["u4"])]["value"] == 3.0 && rows[("u5", "", String[])]["value"] == 8.0
+    @test !any(rw -> occursin(" | ", rw["uID"]), rr["rows"])
     # cells as the unit, or images as the unit: no layer
     r1 = Cecelia._summary_agg(df, "boxplot"; measure = "m", granularity = :cell, nbins = 10, normalize = :none,
                               by_image = true, stat_unit = :image, attr_map = attr_map, raw_points = true)
     @test !any(s -> haskey(s, "cellPoints"), r1["series"])
+
+    # every point names its unit (`unitKeys`), so the panel can count the replicates behind it: each
+    # image (its uid), or each design unit — the parents' values, then the unit's (Location), keyed as
+    # a replicate is. u1 + u2 are one location of M1, so they pool; u5 has no location and stays itself.
+    ri = Cecelia._summary_agg(df, "boxplot"; measure = "m", granularity = :cell, nbins = 10, normalize = :none,
+                              by_image = true, stat_unit = :image, attr_map = attr_map, raw_points = true)
+    @test Dict(s["uID"] => s["unitKeys"] for s in ri["series"]) == Dict("A" => ["u1", "u2", "u3"], "B" => ["u4", "u5"])
+    limgs = [mk("Date" => "D1", "Mouse" => "M1", "Location" => "L1"), mk("Date" => "D1", "Mouse" => "M1", "Location" => "L1"),
+             mk("Date" => "D1", "Mouse" => "M2", "Location" => "L1"), mk("Date" => "D1", "Mouse" => "M1", "Location" => "L2"),
+             mk("Date" => "D1", "Mouse" => "M1")]
+    loc_map = design_replicates(limgs, ["u1", "u2", "u3", "u4", "u5"], ["Date", "Mouse", "Location"])
+    @test loc_map == Dict("u1" => "D1 × M1 × L1", "u2" => "D1 × M1 × L1", "u3" => "D1 × M2 × L1", "u4" => "D1 × M1 × L2")
+    for chart in ("boxplot", "points", "bar")
+        ru = Cecelia._summary_agg(df, chart; measure = "m", granularity = :cell, nbins = 10, normalize = :none,
+                                  by_image = true, stat_unit = :image, unit_map = loc_map, attr_map = attr_map,
+                                  raw_points = true)
+        @test Dict(s["uID"] => s["unitKeys"] for s in ru["series"]) ==
+              Dict("A" => ["D1 × M1 × L1 | A", "D1 × M2 × L1 | A"], "B" => ["D1 × M1 × L2 | B", "u5"])
+    end
+    # cells as the unit: no keys (nothing to count against the replicate)
+    @test !any(s -> haskey(s, "unitKeys"), r0["series"])
 end
 
 @testset "Experiment design — what an exported figure records" begin

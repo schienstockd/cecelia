@@ -57,17 +57,20 @@ function spatial_graph_segments(img::CciaImage, suffix::AbstractString)
         view_centroid_cols(lp; order = [:x, :y, :z])
         filter_rows(lp, g.label[rows])
         df = as_df(lp; include_x = false, include_obs = false)
-        has(c) = c in names(df)
         at = Dict{Int,Int}(Int(l) => k for (k, l) in enumerate(df[!, "label"]))
+        # typed columns once (`_col_or`: missing → NaN), never `df[k, name]` per node — a time-lapse
+        # graph names millions of nodes
+        col(c) = c in names(df) ? _col_or(df[!, c], NaN) : nothing
+        cx = col("centroid_x")::Vector{Float64}; cy = col("centroid_y")::Vector{Float64}
+        cz = col("centroid_z"); ct = g.t === nothing ? col("centroid_t") : nothing
         for r in rows
             k = get(at, g.label[r], nothing)
             k === nothing && continue
-            f(c) = (v = df[k, c]; ismissing(v) ? NaN32 : Float32(v))
-            x[r] = f("centroid_x"); y[r] = f("centroid_y")
-            has("centroid_z") && (z[r] = f("centroid_z"))
-            if g.t === nothing && has("centroid_t")
-                v = df[k, "centroid_t"]
-                tt[r] = ismissing(v) || !isfinite(v) ? -1 : round(Int, v)
+            x[r] = Float32(cx[k]); y[r] = Float32(cy[k])
+            cz === nothing || (z[r] = Float32(cz[k]))
+            if ct !== nothing
+                v = ct[k]
+                tt[r] = !isfinite(v) ? -1 : round(Int, v)
             end
         end
     end
@@ -117,17 +120,24 @@ _graph_frames_nbytes(f::SpatialGraphFrames) = 80 * length(f.g)
 
 const _SPATIAL_GRAPH_CACHE = BoundedCache(4; max_bytes = 2 << 30, nbytes = _graph_frames_nbytes)
 
+# The held graph's stamp: the graph file, and the calibration + stack flag a fixed-window grid's tile
+# borders are placed with (`window_grid_segments`) — a recalibration writes neither the graph file nor a
+# cell table, so without these the held borders (viewer route and movies alike) keep the old µm.
+_spatial_graph_stamp(img::CciaImage, path::AbstractString)::String =
+    string(file_stamp(path), "|", first(img_physical_sizes(img)), "|", :Z in img_axes(img))
+
 """
     spatial_graph_frames(img, suffix) -> SpatialGraphFrames | nothing
 
-`spatial_graph_segments`, held across requests (`BoundedCache`): stamped by the graph file, and a hit
+`spatial_graph_segments`, held across requests (`BoundedCache`): stamped by the graph file and the
+image's calibration (`_spatial_graph_stamp`), and a hit
 re-checks the cell tables and masks its edges were placed from — a re-segmentation, or a column written
 back into a table, places them again. `nothing` when the graph file is absent.
 """
 function spatial_graph_frames(img::CciaImage, suffix::AbstractString)
     path = img_spatial_graph_path(img, suffix)
     isfile(path) || return nothing
-    key = String(path); stamp = file_stamp(path)
+    key = String(path); stamp = _spatial_graph_stamp(img, path)
     hit = cache_get(_SPATIAL_GRAPH_CACHE, key, stamp)
     if hit !== nothing
         f = something(hit)::SpatialGraphFrames

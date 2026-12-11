@@ -2,6 +2,7 @@
   "task": "detectAggregates",
   "fun_name": "spatialAnalysis.detectAggregates",
   "label": "Detect aggregates",
+  "citations": [],
   "purpose": "Find groups of a population's cells packed close together, or cells alone",
   "useWhen": [
     "Aggregates by centre-to-centre distance, per timepoint for movies",

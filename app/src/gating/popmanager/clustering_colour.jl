@@ -172,12 +172,19 @@ picked them on. The task took the first segment of its pooled cells — the firs
 cells in the clustered populations, under ITS segmentation — not `partOf[1]` (the set's first image,
 which may have had none). That segment is the first `(uid in partOf, value_name)` whose own sidecar of
 the same kind as `props_path` (cell or `__tracks` table) records this run — same `partOf`, same features
-and, when stamped, the same `at`. Two unstamped runs with identical features stay indistinguishable. The
-sidecar does not record the task's pooled segment order, so these cases stay undecidable: a reference
-whose entry was pruned since (`prune_stale_clustfeatures!`), overwritten by a later run under the same
-suffix, or whose image is gone (the next match is used, often the reader itself), and a reference image
-that took part with two segmentations (`versioned_keys` order). Falls
-back to `partOf[1]` under `r.value_name` when no image of the run can be read.
+and, when stamped, the same `at`. Two unstamped runs with identical features stay indistinguishable.
+
+The sidecar does not record the task's pooled segment order, so the first match is not provably the
+reference: an EARLIER `partOf` image without a matching entry may have been it (an entry pruned since by
+`prune_stale_clustfeatures!`, overwritten by a later run under the same suffix, or never written because
+a legacy clustTracks dropped all its tracks under `minTracklength`) — or it had no cells, which the
+sidecar can't tell apart. Likewise a matching image with several matching segmentations (`versioned_keys`
+is Dict order), or another segmentation of that image whose own entry no longer matches. So the names of
+every such candidate segment — each segmentation of each earlier image and of the first matching image
+— must agree; when they don't, `nothing` (the features
+stay raw, `mean_intensity_N`) with a warning, rather than naming them after a guessed marker. An image
+that can't be read has no names to disagree with. Falls back to `partOf[1]` under `r.value_name` when no
+image of the run matches.
 """
 function run_reference_names(r::RunChannelNames, part::AbstractVector, props_path::AbstractString,
                              suffix::AbstractString; family::AbstractString = "clusters")
@@ -193,15 +200,25 @@ function run_reference_names(r::RunChannelNames, part::AbstractVector, props_pat
             _clustfeatures_features(p, suffix; family = family) == own_feats &&
             (own_at === nothing || cluster_run_at(p, suffix; family = family) == own_at)
     end
+    names_of(im, v) = _nonempty_names(channel_names(im; value_name = v))
+    earlier = Any[]                         # names of the segments of earlier, unmatched partOf images
     for uid in part
         im = _run_image(r, uid)
         im === nothing && continue
-        for vn in versioned_keys(im.label_props)
-            v = String(vn)
-            p = track ? img_track_props_path(im, v) : img_label_props_path(im, v)
-            same_run(p) || continue
-            return _nonempty_names(channel_names(im; value_name = v))
+        vns = String.(collect(versioned_keys(im.label_props)))
+        hits = filter(v -> same_run(track ? img_track_props_path(im, v) : img_label_props_path(im, v)), vns)
+        if isempty(hits)
+            append!(earlier, (names_of(im, v) for v in vns))
+            continue
         end
+        ref = names_of(im, first(hits))
+        ref === nothing && return nothing
+        # every segmentation of this image too: one whose entry no longer matches may have been it
+        cands = filter(!isnothing, vcat(Any[names_of(im, v) for v in vns], earlier))
+        all(==(ref), cands) && return ref
+        @warn "Cluster run '$(suffix)' ($(basename(props_path))): the segments it may have picked its " *
+              "features on order their channels differently — showing the features as raw columns"
+        return nothing
     end
     r(first(part))
 end
@@ -290,6 +307,72 @@ function co_clustered_value_names(img::CciaImage, suffix::AbstractString;
     isempty(out) ? String[resolve_value_name(img)] : out
 end
 
+"""
+    cluster_run_anchor(img, suffix; granularity=:cell, family="clusters") -> String
+
+The segmentation that stands for run `suffix` on `img` when the caller names none: the active one
+if it carries the suffix, else the first that does — the pick the cluster page's rail makes
+(`/api/gating/channels`), so the pops it lists and the plots and cards beside them read one run. Two
+segmentations clustered SEPARATELY under one suffix are two runs, so a caller with no segmentation
+must pick one before `cluster_run_tables` narrows to it; `co_clustered_value_names` alone would
+pool both. Falls back like `co_clustered_value_names` when nothing is recorded.
+"""
+function cluster_run_anchor(img::CciaImage, suffix::AbstractString; granularity::Symbol=:cell,
+                            family::AbstractString="clusters")::String
+    vns = co_clustered_value_names(img, suffix; granularity=granularity, family=family)
+    active = resolve_value_name(img)
+    active in vns ? active : first(vns)
+end
+
+"""
+    cluster_run_vns(img, suffix, value_name=nothing; granularity=:cell, family="clusters",
+                    anchor_img=img) -> Vector{String}
+
+The segmentations on `img` that belong to ONE run `suffix`: the run of `value_name` when it carries
+the suffix on `anchor_img`, else of `cluster_run_anchor(anchor_img, …)`. What a single-image caller
+with no segmentation pools. A caller that reads a SET one image at a time passes the set's first image
+as `anchor_img` — the image the heatmap anchors on (`_cluster_pool_tables`) — so every image reads that
+one run, not the run of its own active segmentation.
+"""
+function cluster_run_vns(img::CciaImage, suffix::AbstractString, value_name=nothing;
+                         granularity::Symbol=:cell, family::AbstractString="clusters",
+                         anchor_img::CciaImage=img)::Vector{String}
+    vns = co_clustered_value_names(anchor_img, suffix; granularity=granularity, family=family)
+    anchor = (value_name !== nothing && String(value_name) in vns) ? String(value_name) :
+             cluster_run_anchor(anchor_img, suffix; granularity=granularity, family=family)
+    String[v for (_, v) in cluster_run_tables([img], suffix, anchor_img, anchor; granularity=granularity, family=family)]
+end
+
+"""
+    cluster_run_tables(imgs, suffix, anchor_img, anchor_vn; granularity=:cell, family="clusters")
+        -> Vector{Tuple{Int,String}}
+
+The tables (index into `imgs`, segmentation) that carry the SAME run `suffix` as the anchor's table —
+not just one of that name: on another image `same_cluster_run`; on the anchor's own image (where
+`partOf` has no say) the same `at` when both are stamped. A run is the set of tables it wrote: two
+segmentations clustered SEPARATELY under one suffix, or a member image re-clustered alone since, carry
+the suffix but other cluster ids. An anchor whose table records no run (pre-sidecar) gets its
+segmentation on every image.
+"""
+function cluster_run_tables(imgs::AbstractVector, suffix::AbstractString, anchor_img::CciaImage,
+                            anchor_vn::AbstractString; granularity::Symbol=:cell,
+                            family::AbstractString="clusters")::Vector{Tuple{Int,String}}
+    path(im, v) = granularity === :track ? img_track_props_path(im, v) : img_label_props_path(im, v)
+    ap = path(anchor_img, String(anchor_vn))
+    # a pre-sidecar run records nothing to tell runs apart: its segmentation on every image, as before
+    String(suffix) in _clustfeatures_suffixes(ap; family=family) ||
+        return [(i, String(anchor_vn)) for i in eachindex(imgs)]
+    at = cluster_run_at(ap, suffix; family=family)
+    function same(im, p)
+        im.uid == anchor_img.uid || return same_cluster_run(ap, anchor_img.uid, p, im.uid, suffix; family=family)
+        String(suffix) in _clustfeatures_suffixes(p; family=family) || return false
+        b = cluster_run_at(p, suffix; family=family)
+        at === nothing || b === nothing || at == b
+    end
+    [(i, String(v)) for (i, im) in enumerate(imgs) for v in versioned_keys(im.label_props)
+     if same(im, path(im, String(v)))]
+end
+
 # The cluster-style pop types: each is a filter on a per-run `{prefix}{suffix}` obs column written by a
 # clustering-family task, with the whole co-clustered-sibling auto-share machinery below applying
 # uniformly. `clust`/`trackclust` filter `clusters.{suffix}` (clustPops/clustTracks); `region` filters
@@ -314,6 +397,16 @@ function cluster_pop_suffix(p::Population)::Union{String,Nothing}
     prefix, fm = _cluster_measure_prefix(p.pop_type), p.filter_measure
     (fm === nothing || !startswith(String(fm), prefix)) && return nothing
     String(fm)[ncodeunits(prefix)+1:end]
+end
+
+# EVERY run a population's membership reads — the suffix of each `{prefix}{suffix}` column among all its
+# filter conditions (`_pop_columns`), not just the first. Unlike `cluster_pop_suffix` (whose run's ids the
+# pop claims through `filter_values`, which mirror only condition 1), this is "which runs does it
+# depend on": the borrow guard, the bare-pop expansion and the board's history scope ask that.
+function cluster_pop_suffixes(p::Population)::Vector{String}
+    _is_cluster_pop_type(p.pop_type) || return String[]
+    prefix = _cluster_measure_prefix(p.pop_type)
+    unique!(String[String(c)[ncodeunits(prefix)+1:end] for c in _pop_columns(p) if startswith(String(c), prefix)])
 end
 
 # The table a cluster pop type's runs are recorded on: the per-track table for track-grained types
@@ -423,13 +516,11 @@ as_cluster_id(v::Real) = (isfinite(v) && isinteger(v)) ? Int(v) : nothing
 as_cluster_id(v::AbstractString) = (x = tryparse(Float64, strip(v)); x === nothing ? nothing : as_cluster_id(x))
 as_cluster_id(::Any) = nothing
 
-# Suffixes a cluster pop tree's filters reference (each pop's `filter_measure` = "{prefix}{suffix}").
+# Suffixes a cluster pop tree's filters reference — every condition of every pop (`cluster_pop_suffixes`).
 function _referenced_cluster_suffixes(m::PopulationTree)::Set{String}
     out = Set{String}()
     for p in values(m.pops)
-        sfx = cluster_pop_suffix(p)
-        sfx === nothing && continue
-        push!(out, sfx)
+        union!(out, cluster_pop_suffixes(p))
     end
     out
 end
@@ -437,26 +528,56 @@ end
 # AUTO-SHARE: a segmentation that took part in a joint clustering but has no OWN named cluster-pop
 # sidecar (the names were authored under a sibling value_name — e.g. under B while T got only the
 # shared `clusters.{suffix}` column) borrows the sibling's map, RELABELED to itself so membership
-# resolves over ITS own table. Guarded: only borrow when this vn shares the sibling map's referenced
-# `clusters.{suffix}` (so we never fabricate cluster pops for a segmentation not in the run). Returns
-# nothing when there's nothing to borrow. Read-side only — the SAVE path stays per-vn (editing under a
-# borrowing vn materialises its own real sidecar: plain copy semantics).
+# resolves over ITS own table. Guarded per population: a pop is lent only when every run its filter
+# conditions read (`cluster_pop_suffixes`) is a run this vn was IN — the same run, not just one of that
+# name (`cluster_run_tables`: one clustered separately under the suffix has other ids). Any other pop is
+# left out with whatever depends on it (`pops_depending_on`: its subtree, a boolean combining it), so we
+# never fabricate cluster pops for a segmentation not in the run while its shared pops still borrow. A
+# sibling whose whole map is lendable wins over a pruned one. Returns nothing when no lent pop reads a
+# shared run. Read-side only — the SAVE path stays per-vn (editing under a borrowing vn materialises its
+# own real sidecar: plain copy semantics); `backfill_save = false` keeps the sibling's sidecar untouched.
 function _borrow_cluster_pop_tree(img::CciaImage, value_name::AbstractString,
-                                 pop_type::PopTypeArg)::Union{PopulationTree,Nothing}
-    p = cluster_props_path(img, value_name, pop_type)
-    my_suffixes = _clustfeatures_suffixes(p; family=_cluster_measure_family(pop_type))
+                                 pop_type::PopTypeArg; backfill_save::Bool)::Union{PopulationTree,Nothing}
+    fam = _cluster_measure_family(pop_type)
+    gran = is_track_grained(pop_type) ? :track : :cell
+    my_suffixes = _clustfeatures_suffixes(cluster_props_path(img, value_name, pop_type); family=fam)
     isempty(my_suffixes) && return nothing              # this vn wasn't clustered → nothing to share
+    partial = nothing
     for vn in versioned_keys(img.label_props)
         v = String(vn); v == value_name && continue
-        sib = load_pop_tree(img._dir, v; pop_type=pop_type)
+        sib = load_pop_tree(img._dir, v; pop_type=pop_type, backfill_save=backfill_save)
         isempty(sib.pops) && continue
-        ref = _referenced_cluster_suffixes(sib)
-        (isempty(ref) || !(ref ⊆ my_suffixes)) && continue
-        sib.value_name = value_name
-        for pop in values(sib.pops); pop.value_name = value_name; end
-        return sib
+        sib_suffixes = _clustfeatures_suffixes(cluster_props_path(img, v, pop_type); family=fam)
+        # a run the sibling's table records: shared when this vn's table is one of that run's; one it
+        # doesn't record (pre-sidecar): by name, as before
+        in_run(s) = s in sib_suffixes ?
+            any(t -> t[2] == value_name, cluster_run_tables([img], s, img, v; granularity=gran, family=fam)) :
+            s in my_suffixes
+        shared = Set{String}(s for s in _referenced_cluster_suffixes(sib) if in_run(s))
+        n = length(sib.pops)
+        _prune_foreign_runs!(sib, shared)
+        isempty(_referenced_cluster_suffixes(sib)) && continue
+        length(sib.pops) == n && return _relabel_borrowed!(sib, value_name)
+        partial === nothing && (partial = sib)
     end
-    nothing
+    partial === nothing ? nothing : _relabel_borrowed!(partial, value_name)
+end
+
+function _relabel_borrowed!(m::PopulationTree, value_name::AbstractString)
+    m.value_name = value_name
+    for pop in values(m.pops); pop.value_name = value_name; end
+    m
+end
+
+# Drop from `m` every pop that reads a cluster run outside `runs`, plus every pop whose membership
+# depends on it (`pops_depending_on`: its subtree and any boolean combining it, transitively).
+function _prune_foreign_runs!(m::PopulationTree, runs)
+    seeds = [p for p in m.order if !(cluster_pop_suffixes(m.pops[p]) ⊆ runs)]
+    isempty(seeds) && return m
+    drop = Set{String}(seeds)
+    for s in seeds; union!(drop, pops_depending_on(m, s)); end
+    _del_paths!(m, drop)
+    m
 end
 
 # ── Categorical colour-by palette (the ONE colour-choice rule) ─────────────────────
@@ -502,6 +623,23 @@ function pop_label_overrides(m::PopulationTree, column::AbstractString)::Dict{St
             k = _val_key(fv)
             haskey(out, k) || (out[k] = p.name)
         end
+    end
+    out
+end
+
+"""
+    pop_name_colours(m, column) -> Dict{String,String}
+
+`{population name => colour}` for the populations of `m` that claim values of `column` (the same
+claim rule as `pop_label_overrides`). With the run's names (`cluster_run_names`) it gives each
+cluster id its population's colour (`cluster_run_colours`).
+"""
+function pop_name_colours(m::PopulationTree, column::AbstractString)::Dict{String,String}
+    col = String(column); out = Dict{String,String}()
+    for path in m.order
+        p = m.pops[path]
+        (p.filter_measure === nothing || String(p.filter_measure) != col || !_claims_values(p)) && continue
+        get!(out, p.name, p.colour)
     end
     out
 end
@@ -554,7 +692,7 @@ function load_pop_tree(img::CciaImage; value_name::AbstractString="default", pop
     (img_is_calibrated(img) && !has_spatial_gate(m)) && (m.spatial_unit = SPATIAL_UNIT_UM)
     # cluster pop_types with no own sidecar → try to borrow from a co-clustered sibling (auto-share)
     (_is_cluster_pop_type(pop_type) && isempty(m.pops)) || return m
-    borrowed = _borrow_cluster_pop_tree(img, String(value_name), string(pop_type))
+    borrowed = _borrow_cluster_pop_tree(img, String(value_name), string(pop_type); backfill_save=backfill_save)
     borrowed === nothing && return m
     # a borrowed map came from a sibling segmentation of the SAME image → same pixel sizes
     borrowed.physical_sizes = m.physical_sizes
@@ -569,12 +707,14 @@ gate-drawn map (flow/track/region…) is per segmentation, so no sidecar file me
 `isfile` skip. A CLUSTER pop_type often has no sidecar of its own: cluster pops are global to a run and
 `load_pop_tree` lends them to every co-clustered sibling (`_borrow_cluster_pop_tree`), so it is always
 loaded — skipping on the file hid exactly those borrowers. The one walk every "which pops does this
-image have" reader shares (`has_stored_pops`, the observer's population enumerator).
+image have" reader shares (`has_stored_pops`, the observer's population enumerator, the board's
+history scope). `backfill_save = false` keeps the load read-only (see `load_pop_tree`).
 """
-function stored_pop_tree(img::CciaImage, value_name::AbstractString, pop_type::AbstractString)
+function stored_pop_tree(img::CciaImage, value_name::AbstractString, pop_type::AbstractString;
+                         backfill_save::Bool = true)
     (_is_cluster_pop_type(pop_type) || isfile(gating_path(img._dir, value_name; pop_type = pop_type))) ||
         return nothing
-    load_pop_tree(img; value_name = value_name, pop_type = pop_type)
+    load_pop_tree(img; value_name = value_name, pop_type = pop_type, backfill_save = backfill_save)
 end
 
 """True when `value_name` has at least one stored (non-transient) `pop_type` population. Membership is
@@ -584,6 +724,24 @@ function has_stored_pops(img::CciaImage, value_name::AbstractString, pop_type::A
     m !== nothing && any(path -> !pop_at(m, path).transient, pop_paths(m))
 end
 
+"""The value_names whose cell gates (`flow`) hold at least one population the user made below the root:
+what "this image is gated" means to the sidebar's flow rail (`docs/todo/FLOW_RAIL_PLAN.md`, decision G).
+A task's reserved `_`-prefixed pops (`_aggregated…`, `_isolated…`, `ensure_filter_pop!`) don't count:
+an aggregate run on the all-cells root writes them into `gating/{vn}.json` with no gate drawn.
+Read-only (no uid backfill write — it runs inside every image listing); the maps are found by
+`gating_value_names` (qc_gating.jl), one small JSON read each. A corrupt map reads as not gated."""
+function img_gated_value_names(img::CciaImage)::Vector{String}
+    user_made(m, p) = !is_root(p) && !is_reserved_pop_name(pop_name(p)) && !pop_at(m, p).transient
+    filter(gating_value_names(img, "flow")) do vn
+        m = try
+            stored_pop_tree(img, vn, "flow"; backfill_save = false)
+        catch
+            nothing
+        end
+        m !== nothing && any(p -> user_made(m, p), pop_paths(m))
+    end
+end
+
 # Old-R `popDT(popType="clust", pops=c("A","B","C"))` returned those cluster pops across ALL
 # segmentations used in the clustering run — pooled, tagged by value_name. Cluster pops are GLOBAL to a
 # run (one shared `clusters.{suffix}` column across its segments), NOT per-segmentation like gates. So a
@@ -591,7 +749,7 @@ end
 # value_name; membership is then evaluated against each segment's own table (own or auto-shared def) and
 # the rows pooled + value_name-tagged by the normal pop_df machinery. A value_name-prefixed ref
 # ("T/A") is explicit and passes through unchanged (so a single-segmentation request still works). The
-# run is identified from the pop's own definition (`filter_measure = clusters.{suffix}`).
+# runs are identified from the pop's own definition (every `clusters.{suffix}` its filter conditions read).
 function _expand_cluster_pops(img::CciaImage, pops, pop_type::PopTypeArg, default_vn::AbstractString)
     _is_cluster_pop_type(pop_type) || return pops
     granularity = string(pop_type) == "trackclust" ? :track : :cell
@@ -602,18 +760,23 @@ function _expand_cluster_pops(img::CciaImage, pops, pop_type::PopTypeArg, defaul
         if !(startswith(p, "/") || is_root(p)); push!(out, p); continue; end   # explicit "vn/path" → keep
         is_root(p) && (push!(out, p); continue)                                # root has no cluster expansion
         # find the run this pop belongs to: a value_name whose OWN sidecar defines it as a cluster filter
-        prefix = _cluster_measure_prefix(pop_type)
-        suffix = nothing
+        suffixes = String[]; home = ""
         for vn in vns
             m = load_pop_tree(img._dir, String(vn); pop_type=pop_type)
             has_pop(m, p) || continue
-            fm = m.pops[p].filter_measure
-            (fm !== nothing && startswith(String(fm), prefix)) || continue
-            suffix = String(fm)[ncodeunits(prefix)+1:end]; break
+            suffixes = cluster_pop_suffixes(m.pops[p])                         # every condition's run
+            isempty(suffixes) || (home = String(vn); break)
         end
-        suffix === nothing && (push!(out, p); continue)                        # unknown → leave to default_vn
-        for vn in co_clustered_value_names(img, suffix; granularity=granularity,
-                                           family=_cluster_measure_family(pop_type))
+        isempty(suffixes) && (push!(out, p); continue)                         # unknown → leave to default_vn
+        # the segmentations of the defining one's RUN — one clustered separately under the same suffix
+        # has its own cluster ids, so its `/A` is another cluster (`cluster_run_tables`); a pop on
+        # several runs (a compound filter) lives on the segmentations in ALL of them
+        fam = _cluster_measure_family(pop_type)
+        in_all = reduce(intersect, ([v for (_, v) in cluster_run_tables([img], sfx, img, home;
+                                                                        granularity=granularity, family=fam)]
+                                    for sfx in suffixes))
+        isempty(in_all) && (push!(out, p); continue)
+        for vn in in_all
             push!(out, "$(vn)$(p)")                                            # "/A" → "B/A", "T/A", …
         end
     end

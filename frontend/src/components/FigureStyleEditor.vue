@@ -74,7 +74,8 @@ const BAR_OPTS = [{ value: 'first', label: 'first' }, { value: 'last', label: 'l
 const TIME_OPTS = [{ value: 'clock', label: '0:12:30' }, { value: 'min', label: '12.5 min' }]
 const FRAME_OPTS = [{ value: '1', label: 'still' }, { value: '3', label: '3' }, { value: '9', label: '9' }]
 
-const layout = computed(() => figureLayout(draft.value, Number(frames.value), 1))
+// the 'still' chip is a one-timepoint image: the renderer draws it without a title row
+const layout = computed(() => figureLayout(draft.value, Number(frames.value), 1, frames.value === '1'))
 // what was last loaded or saved — Save is live only once something changed
 const saved = ref<string>(JSON.stringify(HOUSE_STYLE))
 const dirty = computed(() => JSON.stringify(draft.value) !== saved.value)

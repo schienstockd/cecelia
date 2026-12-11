@@ -24,6 +24,7 @@
 //     `lib/severity.ts`.
 
 import palettesJson from '../plots/palettes.json'
+import { matchesQuery } from '../utils/textQuery'
 
 export type ColorSwatch =
   | { kind: 'var';      cssVar: string }              // `var(--cc-...)`, resolved by the browser at render
@@ -272,15 +273,25 @@ export const COLOR_LEGEND: ColorFamily[] = [
         swatch: noSwatch },
       { token: 'track-mode:pop', means: "The parent gated population's own colour — ribbons match its swatch",
         swatch: noSwatch },
-      { token: 'track-mode:cell', means: "Each step in its cell's Colour by colour — HMM states along a track",
+      { token: 'track-mode:cell', means: "As cells, with a Colour column: each step in its cell's colour, like HMM states",
         swatch: noSwatch },
-      { token: 'track-mode:subpop', means: "Each step in its cell's sub-population colour — grey in none",
+      { token: 'track-mode:subpop', means: "As cells, no column picked: each step in its cell's sub-population — grey in none",
         swatch: noSwatch },
       { token: 'track-mode:class', means: 'Each track in the sub-population most of its cells are in — grey when mixed',
         swatch: noSwatch },
     ],
   },
 ]
+
+/** The families the glossary dialog shows for `query`: an entry stays when every word of the query is
+ *  in its token or its meaning (`textQuery.matchesQuery`, the one list-search rule); a family with no
+ *  entry left is dropped. A blank query returns the whole legend. */
+export function filterColorLegend(query: string): ColorFamily[] {
+  if (!query.trim()) return COLOR_LEGEND
+  return COLOR_LEGEND
+    .map(f => ({ ...f, entries: f.entries.filter(e => matchesQuery([e.token, e.means], query)) }))
+    .filter(f => f.entries.length)
+}
 
 /** Every token this glossary explains. */
 export function legendTokens(): Set<string> {

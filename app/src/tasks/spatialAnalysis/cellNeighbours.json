@@ -2,6 +2,7 @@
   "task": "cellNeighbours",
   "fun_name": "spatialAnalysis.cellNeighbours",
   "label": "Neighbour graph",
+  "citations": [{ "doi": "10.1038/s41592-021-01358-2", "showIf": {"neighbourMethod": ["delaunay", "radius", "knn"]} }, { "doi": "10.1016/j.celrep.2020.107523", "showIf": {"neighbourMethod": "windows"} }],
   "methodsText": ["A neighbour graph of {pops} cells was built", {"showIf": {"neighbourMethod": "delaunay"}, "text": " by Delaunay triangulation, with edges longer than {neighbourRadius} removed"}, {"showIf": {"neighbourMethod": "radius"}, "text": " from cells within {neighbourRadius}"}, {"showIf": {"neighbourMethod": "knn"}, "text": " from each cell's {nNeighbours} nearest neighbours"}, {"showIf": {"neighbourMethod": "windows"}, "text": " in {windowSize} windows"}, "."],
   "purpose": "Build the neighbour graph that interaction and region steps read",
   "useWhen": [

@@ -2,6 +2,7 @@
   "task": "branching",
   "fun_name": "segment.branching",
   "label": "Branching (skeleton) analysis",
+  "citations": ["10.7717/peerj.4312"],
   "purpose": "Skeletonise a segmentation into a branch network with lengths and types",
   "useWhen": [
     "Fibrous or reticular structure: collagen, stromal networks, nerves",

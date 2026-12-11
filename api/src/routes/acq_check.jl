@@ -31,13 +31,16 @@ _acq_finding_key(f) = string(f["code"], "|", f["scope"], "|", get(get(f, "subs",
 
 # The entry's text for a plan and its check: the plan, then the findings as plain lines — across the
 # set, then per image (the check's noun: "movie" only when every one is a time-lapse). No timestamp,
-# so a re-check that finds the same leaves the text unchanged.
-function _acq_entry_md(set_name, a::AbstractDict, result::AbstractDict)::String
+# so a re-check that finds the same leaves the text unchanged. The plan sentence is rebuilt with the
+# set's experiment design as it is now (`acq_plan_sentence`), so an edited expectation reaches the entry.
+function _acq_entry_md(set, a::AbstractDict, result::AbstractDict)::String
     io = IOBuffer()
-    println(io, "# Acquisition check · ", set_name, "\n")
+    println(io, "# Acquisition check · ", set.name, "\n")
     p = a["plan"]
     objs = join([string(get(o, "name", ""), get(o, "kind", "cells") == "points" ? " (points)" : "") for o in get(p, "objects", Any[])], ", ")
-    println(io, "Plan: ", isempty(strip(string(get(p, "text", "")))) ? "compare $(objs)" : p["text"],
+    sentence = Cecelia.acq_plan_sentence(p, Cecelia.experiment_design(set))
+    isempty(sentence) && (sentence = strip(string(get(p, "text", ""))))
+    println(io, "Plan: ", isempty(sentence) ? "compare $(objs)" : sentence,
             Cecelia.acq_stage(p) == "final" ? " · final data" : "",
             Int(get(a, "round", 1)) > 1 ? " · round $(a["round"])" : "", "\n")
     mark = Dict("warn" => "⚠", "info" => "–", "ok" => "✓")
@@ -156,7 +159,7 @@ function api_acqcheck_plan(body_bytes::Vector{UInt8})
         a = Dict{String,Any}("setUid" => set_uid, "plan" => plan, "round" => 1,
                              "rounds" => Any[Dict{String,Any}("round" => 1, "at" => at, "by" => by, "plan" => plan)])
         st, rb = api_blackboard_create(Vector{UInt8}(JSON3.write(Dict(
-            "projectUid" => uid, "title" => "Acquisition check · " * set.name, "content" => _acq_entry_md(set.name, a, result)))))
+            "projectUid" => uid, "title" => "Acquisition check · " * set.name, "content" => _acq_entry_md(set, a, result)))))
         st == 200 || return st, rb
         id = String(JSON3.read(rb).entryId)
     else
@@ -169,16 +172,16 @@ function api_acqcheck_plan(body_bytes::Vector{UInt8})
             delete!(a, "review")   # it answered the earlier plan
         end
     end
-    st, rb = _acq_write!(uid, id, set.name, a, result)   # a no-op revise right after a create
+    st, rb = _acq_write!(uid, id, set, a, result)   # a no-op revise right after a create
     st == 200 || return st, rb
     200, _acq_reply(uid, set, id)
 end
 
 # Rewrite the entry text for `a` and its check (a no-op revise when nothing changed), record the check,
 # and carry the review's refs as the entry's `kiwiRefs`.
-function _acq_write!(uid::AbstractString, id::AbstractString, set_name, a::AbstractDict, result::AbstractDict)
+function _acq_write!(uid::AbstractString, id::AbstractString, set, a::AbstractDict, result::AbstractDict)
     st, rb = api_blackboard_revise(Vector{UInt8}(JSON3.write(Dict(
-        "projectUid" => uid, "entryId" => id, "content" => _acq_entry_md(set_name, a, result)))))
+        "projectUid" => uid, "entryId" => id, "content" => _acq_entry_md(set, a, result)))))
     st == 200 || return st, rb
     a["lastCheck"] = Dict{String,Any}("at" => string(Dates.now()),
                                       "open" => sort!([_acq_finding_key(f) for f in Cecelia.acq_open(result)]))

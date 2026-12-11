@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { viewerWindowQuery } from './viewerWindow'
+import viewerWindowSrc from '../modules/ViewerWindow.vue?raw'
 
 describe('viewerWindowQuery', () => {
   it('carries only identity — project, image, optional version', () => {
@@ -16,5 +17,16 @@ describe('viewerWindowQuery', () => {
     expect(viewerWindowQuery({ projectUid: 'p', imageUid: 'i' })).toBe('project=p&image=i')
     expect(viewerWindowQuery({ projectUid: 'p', imageUid: 'i', valueName: '' }))
       .toBe('project=p&image=i')
+  })
+})
+
+// The viewer window is being split into `useVw*` composables (docs/todo/VIEWER_SPLIT_PLAN.md). This
+// ceiling keeps the split from being eaten by growth: each slice lowers it. Over the ceiling? Put the
+// new code in the composable that owns its concern, not here — don't raise the number.
+const VIEWER_WINDOW_MAX_LINES = 5650
+
+describe('ViewerWindow.vue size', () => {
+  it(`stays under ${VIEWER_WINDOW_MAX_LINES} lines`, () => {
+    expect(viewerWindowSrc.split('\n').length).toBeLessThanOrEqual(VIEWER_WINDOW_MAX_LINES)
   })
 })

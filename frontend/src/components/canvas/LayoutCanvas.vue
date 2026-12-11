@@ -57,6 +57,7 @@ import TeleportPopover from '../TeleportPopover.vue'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import { CLUSTER_PANELS, isClusterPanel, clusterPanelRail, registeredControls } from '../../modules/cluster/clusterPanels'
 import CcToggle from '../CcToggle.vue'
+import DotsSelect from './DotsSelect.vue'
 import CanvasSelectionOverlay from './CanvasSelectionOverlay.vue'
 import FrameAnnotator from '../FrameAnnotator.vue'
 import CaptureViewSurface from '../CaptureViewSurface.vue'
@@ -66,9 +67,9 @@ import type { CaptureEnvelope } from '../../utils/kiwiCaptures'
 import type { PanelHit } from '../../utils/panelSelectionHit'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 import { PAPER } from '../../plots/fixedColours'
-import { columnLetters } from '../../utils/gridOverlay'
+import type { PdfSlot } from '../../plots/pdf'
 import { useToast } from '../../composables/useToast'
-import { summaryLegend, viewLegend, type SummaryLegendFacts } from '../../utils/panelLegend'
+import { summaryLegend, viewLegend, panelLetters, type SummaryLegendFacts } from '../../utils/panelLegend'
 
 const props = defineProps<{ imageUids: string[]; module?: string | null; canvasKey: string }>()
 
@@ -176,7 +177,7 @@ const {
   specs, specById, segPops, popType: listedPopType, seriesColor, reloadToken, panelReloadToken, anyPopChange, localSelRemap, reload,
   compareMode, compareAttr, compareAttr2, scope, gSel, gVis, poolGroups,
   manualApply, stagedSel, hasStaged, stagedChangeCount, applyStaged, discardStaged,
-  canCompare, panelSetUid, panelImageUids, panelScope, panelGroupAttr, attrOptions2, setAttrs, designReplicate, designMarkState, useDesignCompare,
+  canCompare, panelSetUid, panelImageUids, panelScope, panelGroupAttr, attrOptions2, setAttrs, designReplicate, designMarkState, useDesignCompare, designUnit, designUidReplicate, dotsLevels, canvasDots,
   attrGroups, setAttrOrder,
 } = useSummaryData({
   projectUid, imageUids: computed(() => props.imageUids), setUid, module: props.module,
@@ -282,6 +283,10 @@ function addPlot(i: number, val: string) {
 }
 function clearSlot(i: number) { layout.setContent(props.canvasKey, i, null) }
 
+// Panel letters: A, B, C… on each filled slot — the same letters the Legends and the export use
+// (`panelLetters`). Undefined (older boards) reads as on.
+const letters = computed(() => panelLetters(entry.value.contents))
+const showLetters = computed<boolean>({ get: () => entry.value.panelLetters ?? true, set: v => (entry.value.panelLetters = v) })
 // per-slot title (figure caption) — persisted in the slot's own state bag (survives navigation with the
 // rest of the layout). Empty by default; drawn above the plot in the PDF export.
 const slotTitle = (i: number): string => (entry.value.contents[i]?.state.title as string) ?? ''
@@ -528,7 +533,7 @@ const interactiveRefs = new Map<number, ExportRef>()
 function setSummaryRef(i: number, el: unknown) { if (el) summaryRefs.set(i, el as SummaryRef); else summaryRefs.delete(i) }
 function setInteractiveRef(i: number, el: unknown) { if (el) interactiveRefs.set(i, el as ExportRef); else interactiveRefs.delete(i) }
 
-type PdfSlotOut = { rect: { x: number; y: number; w: number; h: number }; png: string | null; svg?: string | null; name: string; title?: string; csv?: string | null }
+type PdfSlotOut = PdfSlot & { name: string }   // the export's slot (plots/pdf.ts), always named
 // `vector` (board→SVG export): additionally capture each slot's true-vector SVG where the panel offers
 // one (summary/heatmap/UMAP/gating); slots without `exportSvg` (image/filmstrip, HMM) leave `svg` null
 // and the board embeds their PNG as raster (docs/ANALYSIS.md). PNG is always captured as the fallback.
@@ -567,7 +572,8 @@ async function capturePage(vector = false) {
       const sr = el.getBoundingClientRect()
       const rect = { x: (sr.left - gr.left) / gr.width, y: (sr.top - gr.top) / gr.height,
                      w: sr.width / gr.width, h: sr.height / gr.height }
-      slots.push({ rect, png, svg, name: labelFor(c), title: (c.state.title as string) || undefined, csv })
+      slots.push({ rect, png, svg, name: labelFor(c), title: (c.state.title as string) || undefined, csv,
+                   letter: showLetters.value ? letters.value[i] ?? undefined : undefined })
     }
   } finally { capturing.value = false }
   return { aspect: gr.width / Math.max(1, gr.height), slots }
@@ -598,7 +604,7 @@ function collectLegends(): string[] {
   const out: string[] = []
   entry.value.contents.forEach((c, i) => {
     if (!c) return
-    const letter = columnLetters(out.length)
+    const letter = letters.value[i] ?? ''
     const title = typeof st(c).vis === 'object' ? ((st(c).vis as { title?: string }).title || undefined) : undefined
     const facts = c.kind === 'summary' ? summaryRefs.get(i)?.legendFacts?.() : null
     const valueName = typeof st(c).valueName === 'string' ? st(c).valueName as string : undefined
@@ -777,6 +783,10 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
           <ChipSelect variant="segmented" :options="SHEET_OPTIONS" :model-value="sheet" aria-label="Sheet size"
                       v-tooltip.bottom="'A4 locks the board to page proportions; Free fills the width'"
                       @update:model-value="v => sheet = v as 'free' | 'a4-portrait' | 'a4-landscape'" />
+          <button class="lc-letters cc-btn cc-btn-ghost cc-btn-dense" type="button" :class="{ 'cc-btn-on': showLetters }"
+                  :aria-pressed="showLetters" aria-label="Panel letters" data-guide="board.letters"
+                  v-tooltip.bottom="showLetters ? 'Panel letters on — on the board and in the export' : 'Show panel letters A, B, C…'"
+                  @click="showLetters = !showLetters">A B C</button>
           <!-- fit-to-view zoom (visual only; the exported page is unchanged) -->
           <CanvasZoomControl v-if="sheet !== 'free'" :zoom="zoom"
                              @update:zoom="setZoom" @fit-width="fitWidth" @fit-height="fitHeight" @reset="resetZoom" />
@@ -818,6 +828,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
  v-tooltip.bottom="designMarkState.tip" @click="useDesignCompare">
                 <i class="pi pi-bullseye" />
               </button>
+              <DotsSelect v-model="canvasDots" label-class="cc-eyebrow" :levels="dotsLevels" :design-n="dotsLevels.find(l => l.value === 'replicate')?.label" />
             </div>
             <CcToggle class="lc-pool" v-model="poolGroups" label="pool to groups"
               v-tooltip.bottom="'Pool across populations and images so each plot shows one series per Split-by group only'" />
@@ -861,6 +872,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                @mousedown="layout.setActive(canvasKey, i)">
             <!-- per-slot title (figure caption) — persisted in the slot's state, drawn above the plot
                  in the PDF export (pdf.ts). Only for filled slots. -->
+            <span v-if="showLetters && letters[i]" class="lc-slot-letter">{{ letters[i] }}</span>
             <input v-if="entry.contents[i]" class="lc-slot-cap" :value="slotTitle(i)" v-tooltip.top="'Caption drawn above this plot on export'"
                    @input="setSlotTitle(i, ($event.target as HTMLInputElement).value)"
                    @mousedown.stop placeholder="Add a title…" />
@@ -872,7 +884,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                           :spec="specById[entry.contents[i]!.ref]"
                           :project-uid="projectUid" :image-uid="imageUid"
                           :set-uid="panelSetUid" :image-uids="panelImageUids" :scope="panelScope"
-                          :group-attr="panelGroupAttr" :group-order="attrGroups" :replicate-attrs="designReplicate" :series="panelSeries(i, entry.contents[i]!)" :series-color="seriesColor"
+                          :group-attr="panelGroupAttr" :group-order="attrGroups" :replicate-attrs="designReplicate" :unit-attrs="designUnit" :canvas-stat-unit="canvasDots" :uid-replicate="designUidReplicate" :series="panelSeries(i, entry.contents[i]!)" :series-color="seriesColor"
                           :vis="panelVis(entry.contents[i]!)" :ui="entry.contents[i]!.state" :collapse-series="poolGroups"
                           :reload-token="panelReloadToken(panelSeries(i, entry.contents[i]!))" :persist-key="`${canvasKey}:slot:${i}`" :any-pop-change="anyPopChange"
                           @activate="layout.setActive(canvasKey, i)" @remove="clearSlot(i)" @duplicate="duplicateSlot(i)"
@@ -1017,6 +1029,12 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
 /* per-slot title (figure caption): a plain-looking, centred, editable line above the plot */
 .lc-slot-cap { flex: 0 0 auto; width: 100%; box-sizing: border-box; border: none; background: transparent; font-weight: 600; text-align: center; padding: 3px 6px 1px; }
 .lc-slot-cap::placeholder { color: var(--cc-text-dim); font-weight: 400; opacity: 0.55; }
+/* panel letter (A, B, C…): top-left in the caption row, above the plot. Hidden while capturing — the
+   export draws its own (pdf.ts letterBox), so a DOM-snapshot fallback must not bake in a second one. */
+.lc-slot-letter { position: absolute; top: 1px; left: 5px; z-index: 2; pointer-events: none;
+  font-weight: 700; font-size: var(--cc-fs-lg); line-height: 20px; color: var(--cc-text); }
+.lc-grid.capturing .lc-slot-letter { display: none; }
+.lc-letters { font-weight: 700; letter-spacing: 0.05em; }
 /* the plot area fills the rest of the slot (was the slot itself before the caption was added) */
 .lc-slot-plot { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
 .lc-slot.filled { border-style: solid; }

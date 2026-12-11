@@ -1,0 +1,157 @@
+# External tools — how we audit them, and what we decided
+
+Image-analysis tools now appear faster than anyone can read them, and AI-built ones all *look*
+complete. This doc is the fixed procedure for looking at one, plus the record of every one we
+looked at, so nothing is audited twice and every verdict says why.
+
+**Start an audit:** `Audit <url> per docs/ai-assist/EXTERNAL_AUDITS.md` — in a window, or as an ask
+brief once the ask queue lands (`pixi run ask --brief`; an audit brief stops after its report).
+The session adds the tool's row to the [registry](#registry) in the same change as the report.
+
+## The procedure
+
+### 0. Which kind of audit is this?
+
+| Mode | Starts from | Question | What it usually yields |
+|---|---|---|---|
+| **Pull** | A gap we already have (an open plan, bug or need) | Should we adopt this for that gap? | Every *adopt* in the registry so far |
+| **Probe** | A link that arrived with no gap attached | Where do we disagree on our data? | Bugs in Cecelia: TACIT → per-cell AF correction, CoReg → drift fix, FastTIFF → OIR timepoint |
+
+A probe goes on only if **we can run it head-to-head on our data**, or **it makes the opposite
+assumption from ours on something we care about** (units, anisotropic z, the statistical unit, AF).
+Neither → one-line registry row and stop. "Can we learn anything?" is not a question for either mode.
+Say the mode in the row's *Question*.
+
+**How a Probe is run.** One symmetric peer comparison per narrow mechanism (e.g. "per-cell
+measurements → an experiment-level conclusion"); a Pull skips it. The other steps ask what Cecelia
+can take, so they can never answer "they framed it better":
+
+```bash
+pixi run peer-audit --ext-path <clone> --ext-desc "<name, one line, url>" --mechanism "<question>"
+```
+
+One sandboxed `claude -p` on a `git archive` of `origin/main` with `CLAUDE.md` and `.claude/`
+removed, so Cecelia's conventions don't grade the other tool (about $0.70). The brief
+([`scripts/peer_audit/brief.md`](../../scripts/peer_audit/brief.md)): read their tool first and
+write down its framing before opening Cecelia; judge the idea, not docs or maturity; every claim
+about either tool cites code or a test, never a doc. Seven sections back: their framing, an
+assumption each side refuses and what it costs, a case where theirs wins, **a question for their
+author**, one for us, and a synthetic dataset with a known answer that would settle it (the
+step-2 run). The deliverable is section 5: a ready-to-post question a human checks and sends, not
+a backlog item. Check every Cecelia claim in the answer against the code first; one trial run cited
+only our design docs.
+
+### 1. Triage — about 10 minutes, answers four questions
+
+| | Question | Stop here when |
+|---|---|---|
+| **Fit** | Does it handle our data: 3D, time-lapse, many channels, physical units (µm, anisotropic z)? | It is 2D-only, or screening-plate–shaped, and we'd learn nothing about our data. For a Probe, Fit picks what to run it on, not whether (Fiberpose, 2D-only: our SHG planes) |
+| **Licence** | Can we use it as a dependency (GPL-3+ compatible), or only take ideas (NC, source-available)? | — (decides what step 3 may conclude) |
+| **Maturity** | Authors, users, review on its changes, tests that compare with a reference | — (a single-author AI-built repo is read for ideas, not trusted for numbers) |
+| **Overlap** | What does it do that Cecelia already does? Grep `origin/main` (`docs/inventory/*.md`, then the code, with synonyms) before saying Cecelia lacks something | Everything it does, Cecelia does |
+
+Most tools stop here with a one-line registry entry. That is the point of the triage.
+
+### 2. Is theirs the better approach? Measure, don't read
+
+"Better" means: **on the same data, a better result, or the same result faster or simpler to run.**
+A tool's own claims (speed, "matches ImageJ", coverage badges) are hypotheses until checked:
+
+- Name the one task both tools do. Run it on one of our fixtures (`fixture_for`) or a project image,
+  same input, and compare the outputs and the wall time. Ask before a costly run.
+- Language is not evidence: our heavy steps already run compiled code (cellpose on the GPU, numpy,
+  Julia). A Rust or C++ tool is faster only where a timing says so.
+- Without the run, the verdict is at most **ideas**.
+- **Run it even when the verdict will be reject.** Where outputs disagree, find out which tool is
+  wrong before writing the verdict: a disagreement that is our bug gets fixed or handed off, and
+  the row names the PR. Most of what audits have shipped came this way.
+- A disagreement that is their bug may go to their tracker as a short note, once we have reproduced
+  it and with his go-ahead. Mark it as written by Claude.
+
+### 3. Verdict — one of four
+
+| Verdict | Means |
+|---|---|
+| **adopt** | Use it as a dependency or replace ours with it. Needs a compatible licence and a step-2 run where it won |
+| **ideas** | Ranked list of ideas, each with its cost (touchpoints) and the Cecelia file it would change; the user picks |
+| **reject** | Nothing to take; one line why |
+| **parked** | Worth taking, blocked on something named |
+
+### 4. Report and record
+
+- The report to the user: verdict first, then the ranked ideas, then what Cecelia does better,
+  then where theirs does better, if a run showed it. Every "Cecelia lacks X" names the grep that
+  showed it.
+- Add a [registry](#registry) row in the same change. A long write-up goes in `docs/archive/`
+  (frozen) and the row links it. Ideas that get built cite the row in their PR.
+
+## Registry
+
+One row per tool, newest first. *Verdict* uses the four words above; *Outcome* says what shipped or
+why not. A reject or ideas row ends with **Better when:** and the case where a run showed theirs
+doing better, so the row says when to look again. Leave it out when there is none; an unchecked
+claim is not one.
+
+| Tool | Looked at | Licence | Question | Verdict | Outcome |
+|---|---|---|---|---|---|
+| Peer comparison trial: [EVAnalyzer](https://github.com/evanalyzer/evanalyzer), [Tribus](https://github.com/farkkilab/tribus) again | 2026-12-11 | as below | Probe: does a symmetric brief find what the take-ideas audits missed? | — | Became "How a Probe is run". The brief did most of the work, with or without CLAUDE.md; removing CLAUDE.md won on EVAnalyzer, mixed on Tribus. Raised, not yet checked: Summary plots default `statUnit` to `individual` despite our own pseudoreplication checks; unimodal markers (CD11c, IBA1) may get no valley cut; Tribus-style declared marker rules |
+| [biopb agent-napari](https://github.com/biopb/biopb) ([image.sc post](https://forum.image.sc/t/announcing-biopb-agent-napari/121352)) | 2026-12-06 | MIT | Check the agent scratch plan against theirs | ideas | Design matched; four gaps folded into [`AGENT_SCRATCH_PLAN.md`](../todo/AGENT_SCRATCH_PLAN.md) #2783: one worker per session, shared `scratch_env()` (from their `workflow_env()`), one call at a time per worker, audit hook as the write guard |
+| [Fiberpose](https://github.com/vikba/Fiberpose) | 2026-12-05 | GPL-3.0-only | Adopt, or build our own, for SHG fibres? | reject | Trained on 2D electron-microscope nanofibre mats; on our SHG it found noise, not fibres. Run beside `segment.ridges` on 3 planes; a size cutoff for the remaining speckle was dropped, and no softer option cleared it |
+| [Fig_Space](https://sites.imagej.net/Fig-Space/) (FigureJ successor, Fiji) | 2026-12-05 | none stated (source ships in the jar) | Figure-assembly ideas for the analysis board | ideas | 2D millimetre layout tool, nothing to measure. Taken: panel letters on the board and its export, matching the Legends. Not taken: free mm layout, multi-page, FigScript macros; Markdown text slot, linked image panels and a notebook slot only if asked |
+| [Mycolab](https://mycolab.hypha.run) | 2026-12-05 | MIT app; hosted coordinator | Run and coordinate parked agents from a browser? | reject | Not image analysis: an agent workspace. Done-by-command already = merge on green CI. Measured 9 Nov–3 Dec: 84 conflicts agents fixed alone, 4 needed him, 9 relays; same-batch overlapping PRs built on each other (5 same-topic pairs read), so no area guard or agent messaging |
+| [EVAnalyzer](https://github.com/evanalyzer/evanalyzer) | 2026-12-04 | PolyForm NC | Competitor? Rust desktop app, "complete" | ideas | 2D-only plate/slide tool, no speed comparison exists. Taken: a citation on every task, release provenance, this procedure |
+| Published bio-agent systems | 2026-12-02 | mixed | How others set up their agents | — | No verdict recorded; only the brief: [`AGENT_APPROACHES_AUDIT_PROMPT.md`](../archive/AGENT_APPROACHES_AUDIT_PROMPT.md) |
+| [BIABench](https://github.com/BIABench/BIABench) | 2026-12-01 | BSD-3 | Do agents score higher with Cecelia? | ideas | Too noisy for a leaderboard; used as known-result data: [`QC_CORRECTNESS_PLAN.md`](../todo/QC_CORRECTNESS_PLAN.md), #2649 #2658 #2663 #2667 |
+| [superpowers](https://github.com/obra/superpowers) | 2026-11-25 | MIT | Agent-process lessons | reject | Already covered by the recital and skills |
+| [Tribus](https://github.com/farkkilab/tribus) + SPACEMAP | 2026-11-24 | MIT / academic | Phenotyping from a marker table | reject | Relative scoring calls too many cells positive; SPACEMAP's RESOLVE parked |
+| TACIT | 2026-11-24 | CC BY-NC | Automatic cell typing (PhenoCycler) | reject | Thresholds too permissive. Side finding shipped: per-cell AF correction #2485 #2539 |
+| Harmony (harmonypy) | 2026-11-23 | MIT | Batch correction | adopt | Optional batch key in clustering; advised against for the PhenoCycler image split |
+| openCyto + FlowJo gate types | 2026-11-23 | AGPL-3 | Gating ideas | ideas | Reimplemented from the paper: rule-storing 1D gate, slice and quadrant gates |
+| [Galaxy](https://github.com/galaxyproject/galaxy) | 2026-11-21 | MIT | Platform lessons | ideas | [`GALAXY_LESSONS_PLAN.md`](../todo/GALAXY_LESSONS_PLAN.md), #2436–#2445; multi-user roles and containers rejected |
+| SuperPlots (Lord 2020) | 2026-11-21 | paper | Experiment design | ideas | [`EXPERIMENT_DESIGN_PLAN.md`](../todo/EXPERIMENT_DESIGN_PLAN.md), #2414 |
+| [μSAM](https://github.com/computational-cell-analytics/micro-sam) (SAM2, 3D) | 2026-11-20 | MIT | True-3D segmentation of 2P T cells | reject | Found 83% of the cells Cellpose-SAM found, junk in padding |
+| CytoMAP raster windows | 2026-11-19 | MIT | Region windows | ideas | Parity mode in [`REGION_WINDOWS_PLAN.md`](../todo/REGION_WINDOWS_PLAN.md) |
+| napari-zenapi-streaming, smartmicroscopy | 2026-11-19 | BSD-3 / MIT | Advisor at the microscope | reject | ZEN API dropped; settings checked on imported files instead (#2372) |
+| [Scope2Screen](https://github.com/labsyspharm/scope2screen) | 2026-11-18 | MIT | Presenting 60-plex images | ideas | Channel lens #2369, lens query #2392 #2394 |
+| SPACEc | 2026-11-17 | Stanford NC | Spatial analysis for multiplex | ideas | Patch proximity #2318; spillover compensation tested, no gain; interaction stats rejected (pseudoreplication) |
+| CopilotJ | 2026-11-17 | Apache-2.0 | Lessons from a Fiji multi-agent system | ideas | Thumbnail montage #2312 #2352; VLM verdict dropped |
+| OpenReadout | 2026-11-17 | Apache-2.0 | Replace the Bio-Formats import? | reject | Credits gap fixed #2309 |
+| radiatR | 2026-11-17 | GPL-3 | Circular heading statistics | ideas | Heading mode #2316 (port), celltrackR DOI fixed |
+| wiv | 2026-11-17 | custom | Viewer and plot ideas | ideas | Cursor readout and ruler #2311 |
+| CoReg | 2026-11-17 | NC (vendored CoTracker) | Motion correction | reject | 2D-only, NC; own drift fix instead #2303; non-rigid warp deferred. **Better when:** drift is non-rigid; its TPS warp beat rigid by 0.5–1.5 px on 5 images |
+| VISTA-Z | 2026-11-11 | MIT | Ridge segmentation | reject | Backs `segment.ridges` as it is |
+| ADeS | 2026-11-08 | none | Detecting dying / fragmenting cells | reject | In-vitro model, no licence |
+| Immunemap | 2026-11-08 | open data | Public intravital demo data | adopt | Import task (`importImages.immunemap`) |
+| Nature Protocols paper (validation) | 2026-11-06 | paper | Template for a protocols paper | — | No verdict recorded |
+| CONFIRM + multiverse literature | 2026-11-06 | Apache-2.0 | Prior art for the claim recital | ideas | [`RECITAL_PRIOR_ART.md`](../todo/RECITAL_PRIOR_ART.md) |
+| Acquisition-QC prior art (MetroloJ_QC, AutoMicTools, MyPiC) | 2026-11-04 | mixed | What exists for acquisition QC | ideas | [`ACQUISITION_ADVISOR_PRIOR_ART.md`](../todo/ACQUISITION_ADVISOR_PRIOR_ART.md) |
+| FastTIFF | 2026-11-04 | GPL-3 | Does it expose import weaknesses? | ideas | Partial last OIR timepoint #1948, OME-XML calibration #1952 |
+| BEHAV3D-Explorer | 2026-10-31 | Apache-2.0 | Closest intravital tool | ideas | #1858 #1861; behaviour bouts → motility plan |
+| [patchworks](https://github.com/imcf/patchworks) | 2026-10-29 | GPL-3 | Tiled segmentation | ideas | Clean-room: [`PATCHWORKS_IDEAS_PLAN.md`](../todo/PATCHWORKS_IDEAS_PLAN.md), #1825 #1831; their seam rule no better |
+| Diffusion map vs Leiden | 2026-10-28 | method | Layout for track clusters | adopt | [`DIFFMAP_TRACK_COMPARISON_RESULTS.md`](../archive/DIFFMAP_TRACK_COMPARISON_RESULTS.md) |
+| [MicroClaw](https://github.com/Micro-Claw/microclaw) | 2026-10-19 | BSD-3 | Lessons for the Claude integration | ideas | [`MICROCLAW_LESSONS_PLAN.md`](../todo/MICROCLAW_LESSONS_PLAN.md) |
+| cltop | 2026-10-10 | MIT | Use for the Claude console? | — | No verdict recorded: [`CLAUDE_CONSOLE_AUDIT_PROMPT.md`](../archive/CLAUDE_CONSOLE_AUDIT_PROMPT.md) |
+| drift-analyzer, AgentSync, Revieko, Conclave | 2026-09-26 | MIT / mixed | Prior art for the reviewers | reject | [`DRIFT_DETECTION_PRIOR_ART.md`](DRIFT_DETECTION_PRIOR_ART.md) |
+| spaCR | 2026-09-24 | BSD-3 + NC terms | Design patterns | ideas | `pixi run doctor`: [`SPACR_INSPIRED_PLAN.md`](../todo/SPACR_INSPIRED_PLAN.md) |
+| Claim checkers (FActScore, SAFE, MiniCheck) | 2026-09-23 | papers | Verifying Kiwi's claims | ideas | One fact per claim, references checked in code; no checker model |
+| Set-of-Mark, SCAFFOLD | 2026-09-18 | MIT | Anchoring Claude to image regions | ideas | [`landscape-anchor-prior-art-audit.md`](../archive/landscape-anchor-prior-art-audit.md) |
+| STUMPY + dtaidistance (vs BCPA, EMbC) | 2026-09-18 | BSD-3 / Apache-2.0 | Sub-track motif discovery | adopt | [`MOTIF_DISCOVERY_PLAN.md`](../todo/MOTIF_DISCOVERY_PLAN.md), #1019 |
+| napari-vizsla | 2026-09-10 | MIT | Track and label correction UX | ideas | [`TRACK_SCHEME_PLAN.md`](../todo/TRACK_SCHEME_PLAN.md), keys #830 |
+| PatchWarp, elastix, RAFT | 2026-09-08 | GPL-2 / Apache-2.0 / BSD-3 | Non-rigid registration | reject | Farnebäck won every frame; elastix parked unprototyped: [`FLOW_REGISTER_ROBUSTNESS_PLAN.md`](../todo/FLOW_REGISTER_ROBUSTNESS_PLAN.md) |
+| Galene / frame-aligner (Warren 2018) | 2026-09-07 | GPL-2 / none | Robust flow registration | ideas | Frame-correlation metric #848; rest parked (same plan) |
+| SUPPORT vs DeepCAD-RT | 2026-09-05 | GPL-3 | Self-supervised denoising | adopt | SUPPORT for photon-limited channels only (`cleanupImages.denoise`) |
+| SimpleITK | 2026-09-04 | Apache-2.0 | What else it could do for us | ideas | `sitkRigid` drift estimator; N4 not built: [`simpleitk-opportunities.md`](../audit/simpleitk-opportunities.md) |
+| Octree rendering | 2026-08-31 | method | Beat the brick scheduler? | reject | [`octree-rendering-audit.md`](../archive/octree-rendering-audit.md) |
+| Kiln | 2026-08-28 | Apache-2.0 | Level of detail in the 3D viewer | ideas | Brick atlas, LOD hysteresis #691–#704 |
+| napari vs own WebGPU renderer | 2026-08-24 | BSD-3 | Keep napari? | reject | 3D rendering 6.2× faster in our own viewer; napari bridge dropped #771: [`napari-webgpu-audit.md`](../archive/napari-webgpu-audit.md) |
+| LUMoS, NNLS unmixing | 2026-08-06 | paper | Better AF correction | reject | Can't help structurally: [`AF_CORRECTION_AUDIT.md`](../todo/AF_CORRECTION_AUDIT.md) |
+| Leiden.jl and other Julia ports | 2026-07-28 | — | Replace scanpy in Julia? | reject | No mature port; Python + h5ad stay: [`python-audit-report.md`](../archive/python-audit-report.md) |
+| Cellpose 4 (Cellpose-SAM) vs 3 | 2026-07-25 | BSD-3 | Migrate? | adopt | Lost the first intravital benchmark, adopted on the maintainer's call #610; v3 kept as a macOS option: [`CELLPOSE_V4_PLAN.md`](../todo/CELLPOSE_V4_PLAN.md) |
+| Tauri / Electron | ≤ 2026-07 | — | How to ship the app | reject | pixi + juliaup + the browser: [`SHIPPING.md`](../SHIPPING.md) |
+| Plotly, Vega-Lite, Observable Plot, regl-scatterplot | 2026-06 | ISC / MIT | Charting library | adopt | Plot for summaries, regl-scatterplot for large scatters: [`PLOTS.md`](../PLOTS.md) |
+
+*—* = looked at, no verdict recorded. Rows before 2026-11 were rebuilt from plans, archived briefs and
+notes, since the session logs before then are gone: an audit that left none of those is missing.
+Licences are as GitHub or the plan reported them at the time; check again before lifting any code.
+Never formally compared, only mentioned: StarDist, QuPath, CellProfiler, ilastik, Imaris,
+CellTracksColab, Trackastra, Ultrack.

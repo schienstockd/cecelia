@@ -320,14 +320,15 @@ class ResultReviewRowsTest(unittest.TestCase):
         self.assertIn("1m", format_event(self._run(), use_colour=False))
 
     def test_the_reviewers_list_first_then_the_mechanical_checks(self):
-        labels = ["mlnt", "rslt", "invt", "conv", "fnut", "zzzz"]
-        self.assertEqual(sorted(labels, key=console._mech_rank), ["fnut", "conv", "rslt", "invt", "mlnt", "zzzz"])
+        labels = ["mlnt", "test", "rslt", "invt", "conv", "fnut", "zzzz", "plnr"]
+        self.assertEqual(sorted(labels, key=console._mech_rank),
+                         ["fnut", "conv", "rslt", "plnr", "test", "invt", "mlnt", "zzzz"])
 
     def test_skips_count_apart_from_runs(self):
         tally = console._Tally()
         for valve in (None, "no_result_paths", "no_result_paths"):
             tally.add(self._run(valve))
-        row = console._tally_row(tally, "rslt", use_colour=False)
+        row = console._tally_lines(tally, "rslt", 10_000, use_colour=False)[0]
         self.assertIn("1 run", row)
         self.assertIn("2 skipped", row)
 
@@ -350,7 +351,87 @@ class ChangelogCheckRowsTest(unittest.TestCase):
     def test_it_counts_in_the_tally(self):
         tally = console._Tally()
         tally.add(self._run(0, 0))
-        self.assertIn("1 run", console._tally_row(tally, "chlg", use_colour=False))
+        self.assertIn("1 run", console._tally_lines(tally, "chlg", 10_000, use_colour=False)[0])
+
+    def test_quiet_mechanisms_share_one_row_and_a_flagged_one_keeps_its_own(self):
+        # Three checks that only ran → one `by mechanism` row; one with a finding → its own row.
+        state = console.DashboardState()
+        for name in ("inventory_coverage_run", "maintainability_lint_run", "changelog_check_run"):
+            state.tally.add({"event": name, "payload": {}})
+        state.tally.add({"event": "fanout_audit_run", "payload": {}})
+        state.tally.add({"event": "fanout_audit_finding", "payload": {"marker": "confirmed"}})
+        out = console.render_dashboard(state, pathlib.Path("x"), width=200, height=60, use_colour=False)
+        block = out.split("by mechanism", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
+        self.assertEqual(len(block), 2, block)
+        self.assertIn("fnut", block[0])
+        self.assertIn("1 confirmed", block[0])
+        self.assertEqual(block[1], "  invt · mlnt · chlg · 1 run, nothing flagged")
+
+    def test_a_wrapped_row_keeps_a_findings_group_together_and_breaks_one_too_wide_at_comma_or_arrow(self):
+        tally = console._Tally()
+        tally.add({"event": "convention_check_run", "payload": {}})
+        for marker in ("should reuse", "should reuse", "wrong home"):
+            tally.add({"event": "convention_check_finding", "payload": {"marker": marker}})
+        tally.add({"event": "convention_check_finding_resolved", "payload": {"outcome": "fixed_pre_commit"}})
+        # `2 should reuse, 1 wrong home → 1 fixed` is 38 wide: under the 8-column indent it fits 46 whole …
+        self.assertEqual(console._tally_lines(tally, "conv", 46, use_colour=False),
+                         ["  conv  1 run", "        2 should reuse, 1 wrong home → 1 fixed"])
+        # … and on a 30-column one it breaks after the comma, then before the arrow.
+        self.assertEqual(console._tally_lines(tally, "conv", 30, use_colour=False),
+                         ["  conv  1 run", "        2 should reuse,", "        1 wrong home → 1 fixed"])
+        self.assertEqual(console._tally_lines(tally, "conv", 24, use_colour=False),
+                         ["  conv  1 run", "        2 should reuse,", "        1 wrong home",
+                          "        → 1 fixed"])
+
+    def test_the_frame_is_never_wider_than_a_narrow_terminal(self):
+        # Drawn wider than the pane, every long row wraps back to column 0.
+        with mock.patch.object(console.shutil, "get_terminal_size",
+                               return_value=os.terminal_size((45, 30))):
+            self.assertEqual(console._terminal_size()[0], 45)
+
+    def test_quiet_row_counts_per_label_when_they_differ(self):
+        tally = console._Tally()
+        for name in ("inventory_coverage_run", "inventory_coverage_run", "licence_check_run"):
+            tally.add({"event": name, "payload": {}})
+        self.assertEqual(console._quiet_lines(tally, ["invt", "licn"], 200, use_colour=False),
+                         ["  invt 2 · licn 1 · runs, nothing flagged"])
+
+    def test_a_row_wider_than_the_terminal_wraps_under_its_counts_instead_of_losing_its_tail(self):
+        tally = console._Tally()
+        tally.add({"event": "fanout_audit_run", "payload": {}})
+        tally.add({"event": "fanout_audit_finding", "payload": {"marker": "confirmed"}})
+        tally.add({"event": "fanout_audit_advisory", "payload": {"marker": "plausible"}})
+        tally.add({"event": "fanout_audit_run", "payload": {"escape_valve": "x"}})
+        # `  fnut  1 run · 1 skipped · 1 confirmed · 1 plausible` is 51 columns wide.
+        lines = console._tally_lines(tally, "fnut", 30, use_colour=False)
+        self.assertEqual(lines, ["  fnut  1 run · 1 skipped", "        1 confirmed",
+                                 "        1 plausible"])
+        self.assertTrue(all(len(line) <= 30 for line in lines))
+
+
+class TestValueRowsTest(unittest.TestCase):
+    """The test-value check's rows: `test`, quiet when it found nothing, its count when it did."""
+
+    @staticmethod
+    def _run(findings):
+        # Payload shape copied from a real `test_value_run` row in the effectiveness log.
+        return {"event": "test_value_run", "ts": "2026-12-05T03:49:11Z", "pr": None, "branch": "b", "commit": None,
+                "payload": {"duration_s": 1.21, "findings": findings, "on_base": {"fe": True}}}
+
+    def test_a_run_with_no_findings_is_quiet_and_a_count_shows(self):
+        self.assertIsNone(format_event(self._run(0), use_colour=False))
+        line = format_event(self._run(2), use_colour=False)
+        self.assertIn("test", line)
+        self.assertIn("2 finding(s)", line)
+
+    def test_a_broken_run_still_shows_as_err(self):
+        # Field shapes from test_value.py: a sub-check that raised, and a mutation run killed at its cap.
+        for extra in ({"errors": ["mutation: RuntimeError: boom"]}, {"mutation_timeout": 600.0}):
+            run = self._run(0)
+            run["payload"].update(extra)
+            line = format_event(run, use_colour=False)
+            self.assertIsNotNone(line, extra)
+            self.assertIn("ERR", line)
 
 
 class ParseSinceTest(unittest.TestCase):
@@ -568,6 +649,39 @@ class MainTest(unittest.TestCase):
         self.assertIn("1 run", out)
         self.assertNotIn("resolved", out)
         self.assertNotIn("1 fixed", out)
+
+    def test_a_followed_stream_reports_a_judge_state_change(self):
+        # A followed stream runs for days: a judge failure that lands after startup must be
+        # appended, and a later good pass must say the warning cleared — once each, not per event.
+        store = self.log_path.parent / "judge-runs"
+        store.mkdir()
+        today = _dt.datetime.now(_dt.timezone.utc).date()
+
+        def record(kind, days_ago):   # each pass writes its own dated record, as the judge does
+            day = today - _dt.timedelta(days=days_ago)
+            (store / f"{day}.json").write_text(json.dumps({"kind": kind}), encoding="utf-8")
+
+        record("pass", 2)
+        events = [{"event": "fanout_audit_run", "ts": "2026-09-27T10:00:00Z", "payload": {}}]
+
+        def fake_follow(*_a, **_kw):
+            yield events[0]
+            record("failure", 1)
+            yield events[0]
+            yield events[0]
+            record("pass", 0)
+            yield events[0]
+
+        buf = io.StringIO()
+        with mock.patch.object(console, "follow_events", fake_follow), \
+                mock.patch.object(console, "auto_run_line", return_value=None):
+            console._run_stream_mode([], self.log_path, out=buf, use_colour=False,
+                                     follow=True, width=120)
+        lines = buf.getvalue().splitlines()
+        self.assertEqual(sum("pass failed" in ln for ln in lines), 1)
+        self.assertEqual(lines.count(console.JUDGE_CLEARED_LINE), 1)
+        self.assertLess(next(i for i, ln in enumerate(lines) if "pass failed" in ln),
+                        lines.index(console.JUDGE_CLEARED_LINE))
 
 
 class DashboardTest(unittest.TestCase):
@@ -981,10 +1095,6 @@ class MechanicalRunVisibilityTest(unittest.TestCase):
                                                   "warnings_emitted": 0}), use_colour=False))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ScrollTest(unittest.TestCase):
     """The scroll window + key decoding both full-screen consoles share."""
 
@@ -1018,3 +1128,7 @@ class ScrollTest(unittest.TestCase):
         self.assertEqual(console.decode_key("\x1b[C"), console.RIGHT)
         self.assertEqual(console.decode_key("\x1bOD"), console.LEFT)
         self.assertEqual(console.decode_key("q"), "q")
+
+
+if __name__ == "__main__":
+    unittest.main()

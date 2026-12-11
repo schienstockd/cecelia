@@ -1192,17 +1192,13 @@ class DiscoveryToggleQcTest(unittest.TestCase):
             self.assertIn("seg.fragmented", log)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NoGuiSurfaceTest(unittest.TestCase):
     """No-GUI mode (CECELIA_MCP_NO_GUI=1, HEADLESS_MODE_PLAN P2): the tools that read or drive the GUI
     are not registered, and the briefing says what replaces the GUI's half of the rules."""
 
     GUI_ONLY = {"mark_tracks", "mark_cells", "select_on_plot", "point_at_ui", "mark_freeform", "list_open_plots",
                 "mark_plot", "open_analysis_board_plot", "seek_viewer", "mark_tile", "get_landscape",
-                "get_viewer_screenshot", "set_viewer_view", "get_plot_image", "set_plot_view",
+                "get_viewer_screenshot", "set_viewer_view", "get_plot_image", "set_plot_view", "arrange_plots",
                 "get_recent_captures", "get_capture", "get_capture_landscape_tiles", "register_push_target",
                 "poll_observations", "set_observer_active", "get_observer_stats"}
 
@@ -1229,3 +1225,153 @@ class NoGuiSurfaceTest(unittest.TestCase):
             self.assertIn(phrase, briefing)
         self.assertIn("no GUI", instructions)
         self.assertLess(len(instructions.split()), 300)
+
+
+class PopulationsNarrowTest(unittest.TestCase):
+    """`get_populations(value_names=, pop_type=, fields=)` cuts a whole-set reply that overflows one tool
+    result. The per-pop keys are `_pop_summary`'s and the image header `_observer_image_header`'s
+    (app/src/ai/populations.jl, observer_summary.jl)."""
+
+    @staticmethod
+    def _pop(path, vn, pt, **kw):
+        return {"path": path, "name": path.rsplit("/", 1)[-1], "parent": path.rsplit("/", 1)[0] or "/",
+                "popType": pt, "valueName": vn, "colour": "#fff", "isTrack": False,
+                "gate": {"kind": "polygon", "vertices": [[0, 0], [1, 0], [1, 1]]} if pt == "flow" else None,
+                "filter": {"measure": "clusters.t", "fun": "in", "values": [3]} if pt == "clust" else None,
+                "boolean": None, "trackClassOf": None, "stale": None, **kw}
+
+    def setUp(self):
+        self.REPLY = {"projectUid": "p", "images": [
+            {"uid": "i1", "name": "a", "included": True, "truncated": False, "populations": [
+                self._pop("/qc", "tissues", "flow"), self._pop("/c1", "tissues", "clust"),
+                self._pop("/T", "cells", "flow")]},
+            {"uid": "i2", "name": "b", "included": True, "truncated": False, "populations": [
+                self._pop("/c1", "tissues", "clust", stale="re-run")]}]}
+
+    def _pops(self, **kw):
+        with unittest.mock.patch.object(server._client, "get_populations", lambda *a: self.REPLY):
+            return server.get_populations("p", set_uid="s", **kw)
+
+    def test_default_is_unchanged(self):
+        self.assertEqual(self._pops(), self.REPLY)
+
+    def test_value_name_and_type_cut_per_image(self):
+        out = self._pops(value_names=["tissues"], pop_type="clust")
+        self.assertEqual([[p["path"] for p in im["populations"]] for im in out["images"]], [["/c1"], ["/c1"]])
+        self.assertEqual(out["images"][1]["populations"][0]["stale"], "re-run")
+        self.assertEqual(len(self.REPLY["images"][0]["populations"]), 3)     # source not mutated
+
+    def test_fields_keep_path_and_drop_the_geometry(self):
+        out = self._pops(value_names=["cells"], fields=["popType"])
+        self.assertEqual(out["images"][0]["populations"], [{"path": "/T", "popType": "flow"}])
+        self.assertEqual(out["images"][1]["populations"], [])
+        self.assertEqual({k for k in out["images"][0] if k != "populations"},
+                         {"uid", "name", "included", "truncated"})
+
+    def test_an_identical_list_points_at_the_first_image(self):
+        same = [self._pop("/qc", "cells", "flow"), self._pop("/qc/T", "cells", "flow")]
+        self.REPLY = {"projectUid": "p", "images": [
+            {"uid": "i1", "name": "a", "included": True, "populations": same},
+            {"uid": "i2", "name": "b", "included": False, "populations": [dict(p) for p in same]},
+            {"uid": "i3", "name": "c", "included": True, "populations": same[:1]}]}
+        out = self._pops()
+        self.assertEqual(out["images"][0]["populations"], same)
+        self.assertEqual(out["images"][1], {"uid": "i2", "name": "b", "included": False, "populationsSameAs": "i1"})
+        self.assertEqual(out["images"][2]["populations"], same[:1])          # differs → kept whole
+        # after narrowing, lists that only differed in a dropped field become one
+        out = self._pops(fields=["popType"])
+        self.assertEqual(out["images"][1]["populationsSameAs"], "i1")
+
+    def test_unknown_names_list_the_valid_ones(self):
+        for kw, bad, valid in ((dict(value_names=["tisues"]), "tisues", "cells, tissues"),
+                               (dict(pop_type="gate"), "gate", "clust, flow"),
+                               (dict(fields=["geometry"]), "geometry", "boolean")):
+            with self.assertRaises(server.ToolError) as cm:
+                self._pops(**kw)
+            self.assertIn(repr(bad), str(cm.exception))
+            self.assertIn(valid, str(cm.exception))
+
+
+class ReadOutputFiltersTest(unittest.TestCase):
+    """`get_image_info(fields=…)` and `get_cluster_summary(run=…)` cut an output too big for one tool
+    result down to what was asked; the default is unchanged, and an unknown name is an error naming the
+    valid ones, never an empty result."""
+
+    META = {"image": {"uid": "i1", "name": "a", "note": "n", "channels": ["GFP"],
+                      "acquisition": {"lasers": [1, 2]}, "runLog": ["x"] * 3}}
+
+    CLUSTERS = {
+        "projectUid": "p",
+        "images": [
+            {"uid": "i1", "clusters": [
+                {"valueName": "base", "suffix": "solo", "granularity": "cell", "nClusters": 2},
+                {"valueName": "base", "suffix": "mv", "granularity": "cell", "nClusters": 3,
+                 "run": "mv@cell:base@i1"},
+                {"valueName": "base", "suffix": "mv", "granularity": "track", "nClusters": 4,
+                 "run": "mv@track:base@i1"}]},
+            {"uid": "i2", "clusters": [
+                {"valueName": "base", "suffix": "mv", "granularity": "track", "nClusters": 5,
+                 "run": "mv@track:base@i1"}]},
+            {"uid": "i3", "clusters": []},
+        ],
+        "featuresByRun": {"solo": ["a"], "mv@cell:base@i1": ["b"], "mv@track:base@i1": ["c"]},
+        "profiles": [{"run": "solo", "clusters": ["0"]}, {"run": "mv@cell:base@i1", "clusters": ["0"]},
+                     {"run": "mv@track:base@i1", "clusters": ["0"]}],
+        "runs": {"solo": {"params": {}}, "mv@cell:base@i1": {"params": {"resolution": 1.0}}},
+    }
+
+    def _info(self, **kw):
+        with unittest.mock.patch.object(server._client, "get_image_meta", lambda *a: self.META):
+            return server.get_image_info("p", "i1", **kw)
+
+    def _clusters(self, **kw):
+        with unittest.mock.patch.object(server._client, "get_cluster_summary", lambda *a: self.CLUSTERS):
+            return server.get_cluster_summary("p", **kw)
+
+    def test_image_info_default_is_every_field_but_the_note(self):
+        self.assertEqual(set(self._info()), {"uid", "name", "channels", "acquisition", "runLog"})
+
+    def test_image_info_fields_returns_only_those_keys(self):
+        self.assertEqual(self._info(fields=["channels", "name"]), {"channels": ["GFP"], "name": "a"})
+
+    def test_image_info_unknown_field_names_the_valid_ones(self):
+        for bad in ("chanels", "note"):                    # the note stays get_image_notes'
+            with self.assertRaises(server.ToolError) as cm:
+                self._info(fields=["channels", bad])
+            msg = str(cm.exception)
+            self.assertIn(repr(bad), msg)
+            for k in ("acquisition", "channels", "runLog", "uid"):
+                self.assertIn(k, msg)
+
+    def test_cluster_summary_default_is_unchanged(self):
+        self.assertEqual(self._clusters(), self.CLUSTERS)
+
+    def test_cluster_summary_run_by_bare_suffix(self):
+        out = self._clusters(run="solo")
+        self.assertEqual([im["uid"] for im in out["images"]], ["i1"])     # images without it dropped
+        self.assertEqual([e["suffix"] for e in out["images"][0]["clusters"]], ["solo"])
+        self.assertEqual(out["featuresByRun"], {"solo": ["a"]})
+        self.assertEqual([p["run"] for p in out["profiles"]], ["solo"])
+        self.assertEqual(out["runs"], {"solo": {"params": {}}})
+        self.assertEqual(out["projectUid"], "p")
+        self.assertEqual(len(self.CLUSTERS["images"]), 3)                # source not mutated
+
+    def test_cluster_summary_run_by_qualified_key(self):
+        out = self._clusters(run="mv@track:base@i1")
+        self.assertEqual([im["uid"] for im in out["images"]], ["i1", "i2"])
+        self.assertEqual([e["nClusters"] for im in out["images"] for e in im["clusters"]], [4, 5])
+        self.assertEqual(out["featuresByRun"], {"mv@track:base@i1": ["c"]})
+        self.assertEqual(out["runs"], {})                                  # track runs have no lineage
+
+    def test_cluster_summary_unknown_run_names_the_valid_ones(self):
+        for bad in ("nope", "mv"):                     # a shared suffix is not a run: its keys are
+            with self.assertRaises(server.ToolError) as cm:
+                self._clusters(run=bad)
+            msg = str(cm.exception)
+            self.assertIn(repr(bad), msg)
+            for k in ("solo", "mv@cell:base@i1", "mv@track:base@i1"):
+                self.assertIn(k, msg)
+
+
+if __name__ == "__main__":
+    unittest.main()

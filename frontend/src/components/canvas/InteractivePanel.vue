@@ -10,6 +10,8 @@
 import { computed, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
 import CanvasPanel from './CanvasPanel.vue'
+import { claudeProposal } from '../../utils/authorStamp'
+import { panelHeading } from '../../utils/workbenchUnits'
 import type { ArrangeCmd } from '../../composables/useFloatingPanel'
 import { INTERACTIVE_VIEWS } from './interactiveViews'
 import { useVisualPanel } from '../../composables/useVisualPanel'
@@ -22,9 +24,10 @@ const props = defineProps<{
   context: Record<string, unknown>
   state: Record<string, unknown>
   duplicable?: boolean            // show a footer Duplicate button (host wires @duplicate)
+  sendable?: boolean              // show a footer Send to Workbench button (host wires @to-workbench)
   docked?: boolean                // fill a grid slot (Analysis board) instead of free-floating
 }>()
-const emit = defineEmits<{ activate: [number]; remove: []; duplicate: [] }>()
+const emit = defineEmits<{ activate: [number]; remove: []; duplicate: []; 'to-workbench': [] }>()
 const entry = computed(() => INTERACTIVE_VIEWS[props.view])
 
 // a view MAY expose `exportFormats: string[]` + `exportAs(kind)` (defineExpose) — if so, the footer
@@ -47,23 +50,25 @@ defineExpose({ exportImage, exportSvg })
 // "the UMAP" resolves the same panel the user names. The exporter (canvas Share + MCP
 // `get_plot_image`) is the board export's: the view's `exportImage`, else a snapshot of the view —
 // the same fallback `LayoutCanvas.capturePage` uses.
+/** The header (and the export's name): the heading a Workbench unit carries, else the view's label. */
+const panelTitle = computed(() => panelHeading(props.state, entry.value?.label ?? props.view))
 const _route = useRoute()
 useVisualPanel(
   () => props.persistKey ?? '',
   () => ({
     family: props.view,
-    title: entry.value?.label ?? props.view,
+    title: panelTitle.value,
     route: _route.path,
   }),
   async () => (await exportImage()) ?? plotHostToImageURL(viewRef.value?.$el ?? null, PAPER),
   // the settings MCP set_plot_view may change — declared by the view (`plotSettings`), none if it has none
-  { settings: () => viewRef.value?.plotSettings },
+  { settings: () => viewRef.value?.plotSettings, svg: exportSvg, name: () => panelTitle.value },
 )
 </script>
 
 <template>
   <CanvasPanel :index="index" :active="active" :arrange="arrange" :persist-key="persistKey" :docked="docked"
-               :title="entry?.label ?? view" :square="entry?.square ?? false"
+               :title="panelTitle" :square="entry?.square ?? false" :claude="claudeProposal(state?.createdBy)"
                @activate="emit('activate', $event)" @remove="emit('remove')">
     <!-- `plot-id` forwards the panel's persistKey to the interactive view so the view can filter
          Claude's point-out marks (`stores/viewer.ts::plotMarks`) by (family, plotId). Views that
@@ -71,9 +76,11 @@ useVisualPanel(
     <component v-if="entry" :is="entry.component" ref="viewRef" v-bind="context" :state="state"
                :plot-id="persistKey" />
     <div v-else class="ip-missing cc-muted cc-fs-md">Unknown interactive plot “{{ view }}”.</div>
-    <template v-if="duplicable || exportFormats.length" #footer>
+    <template v-if="duplicable || sendable || exportFormats.length" #footer>
       <button v-if="duplicable" class="ip-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
               v-tooltip.top="'Duplicate this plot (same settings) to tweak one thing'"><i class="pi pi-copy" /></button>
+      <button v-if="sendable" class="ip-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('to-workbench')"
+              v-tooltip.top="'Send to the Workbench'"><i class="pi pi-send" /></button>
       <select v-if="exportFormats.length && !docked" class="ip-export" v-tooltip.top="'Export the shown plot'"
               @change="onExport(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
         <option value="">⤓ Export</option>

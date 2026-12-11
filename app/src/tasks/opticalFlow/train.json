@@ -2,6 +2,7 @@
   "task": "trainFlowModel",
   "fun_name": "opticalFlow.train",
   "label": "Train flow model",
+  "citations": ["10.1007/3-540-45103-X_50"],
   "purpose": "Train a motion-based segmentation model on a set's movies",
   "useWhen": [
     "Before Optical flow segmentation, which needs a trained model",

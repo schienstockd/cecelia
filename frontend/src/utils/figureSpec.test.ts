@@ -117,10 +117,10 @@ describe('figureName / figureTipText', () => {
     expect(figureName('img', [64], '')).toBe('img_t64')
   })
   it('says which frames the button will take, auto included', () => {
-    expect(figureTipText(figureFrames(50, 110, 10))).toBe('Save t50–110, every 10: 7 frames → Movies')
-    expect(figureTipText(figureFrames(0, 180, null))).toBe('Save t0–161, every 23 (auto): 8 frames → Movies')
-    expect(figureTipText(figureFrames(64, 64, null))).toBe('Save this view as a figure (t64) → Movies')
-    expect(figureTipText(null)).toBe('Save this view as a figure → Movies')
+    expect(figureTipText(figureFrames(50, 110, 10))).toBe('Save t50–110, every 10: 7 frames → Movies & figures')
+    expect(figureTipText(figureFrames(0, 180, null))).toBe('Save t0–161, every 23 (auto): 8 frames → Movies & figures')
+    expect(figureTipText(figureFrames(64, 64, null))).toBe('Save this view as a figure (t64) → Movies & figures')
+    expect(figureTipText(null)).toBe('Save this view as a figure → Movies & figures')
   })
 })
 
@@ -148,6 +148,10 @@ describe('figureViewState', () => {
     expect(r.dims.zRange).toEqual([8, 10])
     expect(r.layers['mem-TOM']).toEqual({ visible: true, colormap: '#ff00ff', contrast_limits: [0, 68] })
     expect(figureViewState({ rows: [] })).toBeNull()
+  })
+  it("leaves the viewer's contrast on a channel the spec has no range for", () => {
+    const r = figureViewState({ center: [5, 5], sizePx: 10, rows: [{ channels: [{ c: 'a' }] }] })!
+    expect(r.layers.a.contrast_limits).toBeUndefined()
   })
 })
 

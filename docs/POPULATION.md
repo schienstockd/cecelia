@@ -46,7 +46,13 @@ cluster 10 after 9). **A population never repaints a value** — a cluster keeps
 even when a population is defined on it, so a population's colour and a cluster's colour are never
 mistaken for one another, and turning a pop on or off never repaints a cluster (maintainer decision
 2026-11-15, reverting #2196's "a claimed cluster takes its population's colour"). A population
-contributes only its **name** to a colour-by legend (`pop_label_overrides`). Clusters, HMM states,
+contributes only its **name** to a colour-by legend (`pop_label_overrides`). **One exception — the
+viewer's *Colour* pick (and the movie / its legend):** a cluster column (`clusters.*`) with cluster
+populations draws those populations' colours, an id in none as "no value" — the run's colours by
+name, as its names are, and only the populations of the column's own grain and segmentation
+(`cluster_run_colours` → `cluster_pop_colours`, the payload's `valueColours`), so the dots and ribbons match the track-cluster
+ribbons and the population-coloured mask (maintainer, 2026-12-10). The UMAP, plots and cards keep the
+slot rule. Clusters, HMM states,
 regions and any categorical measure resolve identically. The frontend twin is
 `plots/categoryColours.ts` (`categoryColours`) — the viewer's colour-by and the UMAP use it; both
 sides are checked against `share/category_colour_cases.json`. `POPULATION_PALETTE` equals
@@ -181,7 +187,8 @@ combination, `add_filter_pop` → `POST /api/gating/pop/add-filter` for a filter
 routes change only what it drew: `set-own-gate` / `delete-own` refuse (403 `not_claude_made`) unless the
 population AND everything under it carries a Claude stamp — once the user gates under a proposal, that
 subtree is theirs. `set-own-gate` also checks every combination built on the gate (wherever it sits) and
-what is under it, for both the stamp and `used_by_runs`, since moving the gate moves their cells;
+what is under it, for both the stamp and `used_by_runs`, since moving the gate moves their cells (a rename
+likewise, since it rewrites the paths they go by; a colour-only change needs just the subtree's stamp);
 `delete-own` refuses outright (409) while anything combines what it would remove. Editing a proposal (its gate, filter, colour, name or parent — not show/hide), or copying it to
 other images, records `updatedBy` = that request's `author_stamp()` (`stamp_edit!`; only on stamped
 populations, so a GUI gate keeps its shape). A person's edit makes it theirs: `createdBy` stays,
@@ -268,12 +275,15 @@ are authored under one value_name (whichever was active). Two mechanisms make th
 clustered segmentation):
 - **Auto-share** — `load_pop_tree(img; pop_type=clust|trackclust)` for a value_name with no OWN sidecar
   BORROWS a co-clustered sibling's named pops, relabeled to itself, so the picker and membership both
-  surface them. Read-side only (save still writes a per-vn sidecar). Guarded by the clustfeatures
-  suffix so a segmentation not in the run never gets fabricated pops.
+  surface them. Read-side only (save still writes a per-vn sidecar). Guarded per population: a pop is
+  lent only when every run its filter conditions read (`cluster_pop_suffixes`) is a run this
+  segmentation was in — the same run (`cluster_run_tables`), not just one of that name — so a
+  segmentation never gets fabricated pops; any other pop is left out with its subtree and any boolean
+  combining it, while the rest of the map still borrows.
 - **Bare-pop pooling** — `pop_df(popType=clust|trackclust, pops=["/A", …])` expands a bare (root-
   relative) cluster-pop ref to EVERY co-clustered value_name, pooled and value_name-tagged; a
   value_name-prefixed ref (`"T/A"`) stays scoped to that one segmentation. `co_clustered_value_names`
-  is the source of truth (the value_names whose clustfeatures sidecar carries the run's suffix).
+  is the source of truth (the value_names whose clustfeatures sidecar carries the run's suffix; a pop whose filter conditions read several runs expands to the value_names in all of them).
 
 **Per-RUN scoping (one sidecar, many runs).** A segmentation's `{vn}__{clust|trackclust}.json` holds
 the pops for *every* clustering run on it — each pop is tagged by its run via
@@ -343,8 +353,11 @@ populations read empty — their parent filters a column that is gone — until 
 
 **Cluster plots resolve value_name from the RUN, not the active segmentation.** The UMAP endpoint
 (`api_plots_cluster_map`) and the per-population cluster heatmap (`/api/plot_data`) both take a `suffix` and
-resolve their value_name via `co_clustered_value_names(img, suffix)` — a segmentation that actually
-took part in the run — instead of the drifting *active* value_name. This is load-bearing: evaluating a
+resolve their value_name via `cluster_run_anchor(img, suffix)` — a segmentation that actually
+took part in the run (the active one if it did, else the first — the rail's pick) — instead of the drifting
+*active* value_name. Two segmentations clustered separately under one suffix are two runs: with no
+`valueName` the plots (and the cell cards) show the anchor's run only (`cluster_run_vns`), and a
+`valueName` picks the other. This is load-bearing: evaluating a
 cluster pop against a segmentation not in its run means the `clusters.{suffix}` column is absent, which
 otherwise 500'd the plot (`_cluster_pop_vn` in `plot_data.jl` does the resolution; the frontend always
 sends `suffix`). As a backstop, `recompute!` treats a gate/filter column missing from the fetched frame
@@ -905,6 +918,15 @@ after fixing a gate. The GET cohort route computes the same answer without writi
   re-appended after its new parent). Exposed as `POST /api/gating/pop/move` and the population
   manager's ⋯ → *Move under…*; before it existed the only way to change a pop's parent was to delete
   the branch and redraw every gate in it.
+- **Runs follow a renamed or moved population.** A run names a population by path (`B/qc/cd4`, or
+  `/qc/cd4` on its own label set), so every route that changes a path — `pop/rename`, `pop/move`,
+  set-own-gate and set-cluster-pops renames, and undo/redo of any of them — diffs the tree's
+  uid → path index before and after (`_follow_pop_paths!`, `api/src/gating_api.jl`) and calls
+  `rename_pop_refs!` (`app/src/rename_value_name.jl`): the run log's params and `gates` stamps
+  (archive included) and the saved form params (`funParams`, `funParamsByName`) are rewritten, the
+  same way a label-set rename rewrites them. Without it the task-history dialog and
+  chain-from-history point at a path that no longer exists, and `run_pop_reads` (the `used_by_runs`
+  guard) stops covering the population.
 - **A selection moves or deletes in one mutation** — `move_pops!(m, paths, newparent)` and
   `del_pops!(m, paths)` (the manager's multi-selection, `pop/move` / `pop/delete` with `paths`): one
   save, one broadcast, one undo step, not N requests each rewriting the sidecar. `selection_roots`
@@ -1014,7 +1036,8 @@ window edge, a cut at its valley, or "no valley in window" when the stored posit
 A Claude-moved split region (MCP set-own-gate on one half / sector) keeps its region and group
 (`with_divider`), so its siblings follow. A divider re-sent the other way round (reversed slice vertices,
 quadrant arms from another start) is turned back so each name keeps its cells; another kind or swapped
-axes is refused (`_keep_split_region`).
+axes is refused (`_keep_split_region`). Renamed or recoloured (set-own-gate `name` / `colour`), a region
+changes alone: its siblings keep their names and colours, and the group still moves together.
 
 ### Rule gates in 2D — a rectangle or polygon that follows its cloud
 
@@ -1373,8 +1396,8 @@ WebGL/regl layer these notes originally described was removed; see `docs/PLOTS.m
   orientation, or **transposed** (swap x/y coords + channels + transforms) when the axes are
   flipped, so changing X/Y to a combo that has a gate reveals it (reactively, via `currentGates`).
 - **Gate display options** live in `GatingPlots` (apply to all plots) and are edited in the
-  manager's collapsible **Options** box (the population list above it folds the same way — a
-  **Populations** bar, open by default, remembered per profile; grouped into `plot` / `viewer` sub-headings): a **gate-labels** toggle (subtle
+  manager's collapsible **Options** box (the panel header's chevron folds the population list
+  away and keeps Options and the footer — every canvas side panel does this, open by default, remembered per profile; grouped into `plot` / `viewer` sub-headings): a **gate-labels** toggle (subtle
   population name centred above each gate — bold with a dark halo for legibility, drawn on
   `GateOverlay`; **on by default**), a **line-width** slider (gate stroke thickness) and a **dot-size**
   slider — the PLOT twin of the manager's "Viewer dots", scaling every dot on the scatter (base speckle,

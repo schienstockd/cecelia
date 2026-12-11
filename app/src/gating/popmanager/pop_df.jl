@@ -54,11 +54,18 @@ function _drop_na_rows(df::DataFrame, pop_cols)::DataFrame
     cols = intersect(String.(pop_cols), names(df))
     isempty(cols) && return df
     keep = trues(nrow(df))
-    for c in cols, i in 1:nrow(df)
-        v = df[i, c]
-        (ismissing(v) || (v isa AbstractFloat && isnan(v))) && (keep[i] = false)
+    for c in cols
+        _keep_present!(keep, df[!, c])       # the column once, never `df[i, c]` per cell
     end
     df[keep, :]
+end
+# A function barrier: one concrete column, so the per-cell test is type-stable.
+function _keep_present!(keep::BitVector, col::AbstractVector)
+    @inbounds for i in eachindex(col)
+        v = col[i]
+        (ismissing(v) || (v isa AbstractFloat && isnan(v))) && (keep[i] = false)
+    end
+    keep
 end
 
 # core pop_df over injectable providers (testable headless):
@@ -137,8 +144,9 @@ function _pop_df_tracks(img::CciaImage, load_map::Function, pops, default_vn::Ab
         # gate. This is why clustTracks works off `_tracked` pops. Empty → untracked seg, skip.
         # The aggregates are the caller's `cell_measures` PLUS whatever the requested columns name
         # (`_track_read_measures`) — a plot asking for `live.cell.hmm.state.movement.1` gets it.
-        ttab = track_props(img; value_name=vn, categorical=categorical,
-                           cell_measures=_track_read_measures(img, vn, cell_measures, pop_cols))
+        cm = _track_read_measures(img, vn, cell_measures, pop_cols)
+        ttab = track_props(img; value_name=vn, categorical=categorical, cell_measures=cm,
+                           numeric=track_numeric_bases(pop_cols, cm))
         nrow(ttab) == 0 && begin
             @warn "pop_df(:track): no tracks for value_name=$vn — run tracking.track_measures first" vn
             continue
@@ -157,9 +165,11 @@ function _pop_df_tracks(img::CciaImage, load_map::Function, pops, default_vn::Ab
         cellobs = label_props(img; value_name=vn, version=labels_version) |>
                   lp -> select_cols(lp, ["track_id"]) |> as_df
         cell_tid = Dict{Int,Int}()
-        for r in eachrow(cellobs)
-            (r.track_id isa Number && !isnan(r.track_id)) || continue
-            cell_tid[Int(r.label)] = Int(r.track_id)
+        cl = cellobs[!, "label"]; ct = cellobs[!, "track_id"]   # the columns once, not a row lookup per cell
+        for i in eachindex(cl, ct)
+            t = ct[i]
+            (t isa Number && !isnan(t)) || continue
+            cell_tid[Int(cl[i])] = Int(t)
         end
 
         trow = Dict(Int(t) => i for (i, t) in enumerate(ttab.label))
@@ -265,7 +275,8 @@ function _pop_df_track_gating(img::CciaImage, pops, default_vn::AbstractString;
     cm_cache = Dict{String,Vector{String}}()
     cm_for(vn) = get!(() -> _track_read_measures(img, vn, cell_measures, pop_cols), cm_cache, vn)
     get_tp(vn) = get!(tp_cache, vn) do
-        track_props(img; value_name=vn, cell_measures=cm_for(vn), categorical=categorical)
+        track_props(img; value_name=vn, cell_measures=cm_for(vn), categorical=categorical,
+                    numeric=track_numeric_bases(pop_cols, cm_for(vn)))
     end
     load_map = vn -> _hooked(load_pop_tree(img; value_name=vn, pop_type=pop_type), map_hook)
     fetch = function (vn, cols)
@@ -280,9 +291,12 @@ function _pop_df_track_gating(img::CciaImage, pops, default_vn::AbstractString;
     # Gate evaluation needs the aggregates the GATES name, which need not be among the caller's
     # output columns (a gate on `area.mean` while plotting motility). Reuse the output table when it
     # already carries them; otherwise read through the shared source, which aggregates what is asked.
+    # "Carries" is by COLUMN, not base: the output table forces a base numeric for `x.mean`, so a gate on
+    # the share `x.1` would find no column there and the population would come back empty.
     membership_fetch = function (vn, cols)
         extra = setdiff(track_aggregate_measures(img, vn, cols), cm_for(vn))
-        isempty(extra) ? fetch(vn, cols) :
+        absent = setdiff(String.(collect(cols)), names(get_tp(vn)))
+        (isempty(extra) && isempty(track_aggregate_measures(img, vn, absent))) ? fetch(vn, cols) :
             pop_membership_fetch(img, vn, pop_type; cell_measures=cm_for(vn), categorical=categorical)(cols)
     end
 
@@ -362,8 +376,9 @@ function pop_membership_fetch(img::CciaImage, value_name::AbstractString, pop_ty
     vn = String(value_name)
     kind = _membership_table(pop_type)
     if kind == MEMBERSHIP_TRACK
-        return cols -> track_props(img; value_name=vn, categorical=categorical,
-            cell_measures=_track_read_measures(img, vn, cell_measures, cols))
+        return cols -> (cm = _track_read_measures(img, vn, cell_measures, cols);
+                        track_props(img; value_name=vn, categorical=categorical, cell_measures=cm,
+                                    numeric=track_numeric_bases(cols, cm)))
     end
     kind == MEMBERSHIP_BRANCH &&
         return cols -> (label_props(img_branch_props_path(img, vn); value_name=vn) |>
@@ -638,17 +653,24 @@ function tracked_pop_parents(img::CciaImage; value_name::Union{AbstractString,No
     end::Set{String}
 end
 
+# Each tracked cell's label → its track_id. Whole columns in (a function barrier), never `cell[i, name]`
+# per cell — this walks the whole cell table.
+function _tracked_label_ids(labs::AbstractVector, tids::AbstractVector)::Dict{Int,Int}
+    out = Dict{Int,Int}()
+    @inbounds for i in eachindex(labs, tids)
+        t = tids[i]
+        (t isa Real && isfinite(t) && t > 0) && (out[Int(labs[i])] = Int(t))
+    end
+    out
+end
+
 function _tracked_pop_parents(img::CciaImage, vn::AbstractString,
                               pop_type::PopTypeArg)::Set{String}
     out = Set{String}()
     is_tracked(img; value_name=vn) || return out
     cell = label_props(img; value_name=vn) |> lp -> select_cols(lp, ["track_id"]) |> as_df
     "track_id" in names(cell) || return out
-    tid = Dict{Int,Int}()                              # cell label → track_id, tracked cells only
-    for i in eachindex(cell[!, "label"])
-        t = cell[i, "track_id"]
-        (t isa Real && isfinite(t) && t > 0) && (tid[Int(cell[i, "label"])] = Int(t))
-    end
+    tid = _tracked_label_ids(cell[!, "label"], cell[!, "track_id"])   # cell label → track_id, tracked only
     isempty(tid) && return out
     # No stored gates (or an unreadable map) → the root is the only population there is.
     m = try; load_pop_tree(img; value_name=vn, pop_type=pop_type); catch; nothing; end

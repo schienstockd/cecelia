@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { summaryLegend, viewLegend, measureWords, boardLegendsMarkdown, type SummaryLegendFacts } from './panelLegend'
+import { summaryLegend, viewLegend, measureWords, boardLegendsMarkdown, panelLetters, type SummaryLegendFacts } from './panelLegend'
 
 // Board 1 of a real project: straightness of three track-cluster populations, a boxplot per track, no test
 const facts = (o: Partial<SummaryLegendFacts> = {}): SummaryLegendFacts => ({
@@ -28,6 +28,10 @@ describe('summaryLegend', () => {
     const l = summaryLegend('A', facts({ statUnit: 'image', series: [{ pop: 'Tcells/slow', n: 16 }] }))
     expect(l).toContain('Each point is the mean of an image (n = slow 16 images).')
   })
+  it('an image total is named a total', () => {
+    const l = summaryLegend('A', facts({ statUnit: 'image', imageAgg: 'sum', series: [{ pop: 'Tcells/slow', n: 16 }] }))
+    expect(l).toContain('Each point is the total of an image (n = slow 16 images).')
+  })
 })
 
 describe('viewLegend', () => {
@@ -55,5 +59,20 @@ describe('helpers', () => {
   })
   it('puts the legends under one heading', () => {
     expect(boardLegendsMarkdown('Board 1', ['x', 'y'])).toBe('## Board 1 — legends\n\nx\n\ny\n')
+  })
+})
+
+// The letter drawn on a panel and the one its legend starts with are the same numbering: A, B, C… over the
+// FILLED slots in slot order, so an empty slot between two plots does not leave a gap in the letters.
+describe('panelLetters', () => {
+  it('letters filled slots in order and skips empty ones', () => {
+    expect(panelLetters([{}, null, {}, {}, null])).toEqual(['A', null, 'B', 'C', null])
+  })
+  it('runs past Z the way spreadsheet columns do', () => {
+    const l = panelLetters(Array.from({ length: 28 }, () => ({})))
+    expect([l[25], l[26], l[27]]).toEqual(['Z', 'AA', 'AB'])
+  })
+  it('is empty for an empty board', () => {
+    expect(panelLetters([null, null])).toEqual([null, null])
   })
 })

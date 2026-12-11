@@ -309,6 +309,7 @@ end
         "/api/plots/cluster-map", "/api/plots/pop-positions", "/api/pools", "/api/tasks/threads", "/api/runner/status",
         "/api/preview/status", "/api/projects",
         "/api/projects/boards",   # GET; the POST at the same path is the autosave, listed below
+        "/api/workbench/units",   # the agent's units on one set's Workbench (WORKBENCH_PLAN P2)
         "/api/projects/bundle-info", "/api/projects/bundles",
         "/api/qc/cohort", "/api/qc/cohort/runs", "/api/qc/cohort/state", "/api/claim/checks", "/api/claim/open", "/api/acqcheck", "/api/sets/experiment-design", "/api/data-source",
         "/api/repl/api", "/api/setup/defaults",
@@ -346,6 +347,7 @@ end
         "/api/app/switch-worktree", "/api/board-assets/copy",
         "/api/board-assets/delete", "/api/board-assets/save",
         "/api/boards/add",   # create-only board authoring (MCP write 6/6); NOT /api/projects/boards
+        "/api/workbench/add",   # create-only: the agent adds plots to one set's Workbench
         "/api/cell_cards",   # docs/todo/CELL_CARDS_PLAN.md — snapshot cards on the offline renderer
         "/api/motif_cards",  # docs/todo/BEHAVIOUR_CARDS_PLAN.md Phase 2 — motif-class snapshot cards
         "/api/hmm_state_cards",  # docs/todo/BEHAVIOUR_CARDS_PLAN.md Phase 3 — HMM-state snapshot cards
@@ -362,7 +364,7 @@ end
         "/api/images/analysis/reset", "/api/images/analysis/runs", "/api/images/analysis/runs/delete", "/api/images/attr/set", "/api/images/attr/rename",
         "/api/images/channelnames",
         "/api/images/delete", "/api/images/inclusion/set",
-        "/api/images/labels/delete", "/api/images/labels/rename",
+        "/api/images/labels/delete", "/api/images/labels/rename", "/api/images/labels/active", "/api/images/handcheck",
         "/api/images/meta/resync",
         "/api/images/meta/set", "/api/images/move",
         "/api/images/register", "/api/images/value-name-check",
@@ -425,6 +427,7 @@ end
         "/api/viewer/landscape/compute",   # bidir landscape complementary compute — per-channel per-tile stats
         "/api/viewer/landscape/request",   # MCP get_landscape — ask the open viewer for one now
         "/api/viewer/screenshot", "/api/viewer/view",   # MCP — ask the open viewer for its picture / to change its view
+        "/api/viewer/plots/arrange",   # MCP arrange_plots — rows of one canvas's plots
         "/api/viewer/plots/image", "/api/viewer/plots/view",   # MCP — ask a plot panel for its picture / to change its settings
         "/api/viewer/reply",         # the viewer's answer to either (browser only)
         "/api/viewer/gpu-lend/ack",  # a viewer gave up the GPU for a movie render (browser only)
@@ -444,7 +447,7 @@ end
         "/api/projects/load", "/api/projects/rename",
         "/api/qc/cohort/check", "/api/claim/state", "/api/claim/check", "/api/claim/review", "/api/acqcheck/plan", "/api/acqcheck/review", "/api/repl",
         "/api/repl/config", "/api/sets/create",
-        "/api/sets/rename", "/api/sets/recipe", "/api/sets/experiment-design", "/api/sets/experiment-design/preview", "/api/data-source", "/api/sets/delete", "/api/setup/init",
+        "/api/sets/rename", "/api/sets/recipe", "/api/sets/attr-rules", "/api/sets/experiment-design", "/api/sets/experiment-design/preview", "/api/data-source", "/api/sets/delete", "/api/setup/init",
         "/api/config/tls/set", "/api/config/threads/set",
         "/api/storage/compressor/set", "/api/storage/layout/set",
         "/api/storage/keep-previous-version/set", "/api/storage/reclaim", "/api/viewer/chunk-cache/set",
@@ -489,7 +492,7 @@ end
     # counts pinned below: 67 GET, 92 POST, 18 not live-called
 
     # Served in handle_stream BEFORE handle_http (binary/Range responses), not part of the tables.
-    STREAM_ROUTES = ["/api/board-assets", "/api/movies/file", "/api/viewer/slab", "/api/auth"]
+    STREAM_ROUTES = ["/api/board-assets", "/api/analyses/file", "/api/movies/file", "/api/viewer/slab", "/api/auth"]
 
     # Would genuinely restart/shut down/spawn a worker if called with an empty body. Their PRESENCE is
     # still pinned by the inventory half; only the live call is skipped.
@@ -515,7 +518,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 137 && length(POST_ROUTES) == 209
+    @test length(GET_ROUTES) == 138 && length(POST_ROUTES) == 214
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")

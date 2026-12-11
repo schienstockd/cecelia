@@ -37,6 +37,9 @@ export interface PlotOption {
   value: string
   label: string
   answers?: string        // the question it answers — the card's subtitle and what search matches
+  // words a user asks for it by that its label and question don't carry — search matches them too, and
+  // the MCP which-plot guide prints them beside the question (lib/guides/plotCatalogue.ts)
+  keywords?: readonly string[]
   category: PlotCategory
   sketch: PlotSketchKind
 }
@@ -68,37 +71,33 @@ const SYNONYMS: Record<string, string[]> = {
   embedding: ['cluster map'],
   contact: ['interaction', 'touch'],
   distance: ['spatial'],
-  // words the question lines used to carry before they were cut to fit a card — still searchable
-  fraction: ['split', 'share'],
-  displacement: ['track speed'],
-  duration: ['track speed'],
-  marker: ['cell measure'],
-  shape: ['cell measure', 'shapes'],
-  turning: ['cell measure'],
-  angle: ['cell measure'],
-  neighbourhood: ['contact'],
-  screenshot: ['still'],
-  behaviour: ['umap', 'tracks split'],
+  fraction: ['split', 'share'],   // every "how do … split across …" plot
+  neighbourhood: ['contact'],     // every contact plot
 }
+// A word ONE plot is asked for by (a word its question line was cut down from: "displacement" for Track
+// measures) is not a synonym — it is that plot's `keywords`, on its spec / view / panel, so the
+// picker search and the which-plot guide read the same list.
 
 /**
  * Does `o` match the search `query`? The house per-word rule (`utils/textQuery.ts` → `matchesWords`)
- * over label + question: a word can also be met by one of its synonyms, and filler words ("mean",
+ * over label + question + `keywords`: a word can also be met by one of its synonyms, and filler words ("mean",
  * "between") never hide a match — "mean velocity between treatments" finds Track measures.
  */
 export function matchesPlotQuery(o: PlotOption, query: string): boolean {
-  return matchesWords([o.label, o.answers], query, { stop: STOP_WORDS, synonyms: SYNONYMS, onlyFiller: 'all' })
+  return matchesWords([o.label, o.answers, ...(o.keywords ?? [])], query, { stop: STOP_WORDS, synonyms: SYNONYMS, onlyFiller: 'all' })
 }
 const STOP_WORDS = new Set(['mean', 'median', 'average', 'plot', 'graph', 'chart', 'between', 'the', 'of',
   'per', 'by', 'and', 'a', 'in', 'vs', 'compare', 'comparison', 'treatments', 'treatment', 'groups'])
 
 /** A summary spec as a picker row; `value` is what the host's add handler receives. */
 export function specOption(
-  s: { id: string; label: string; answers?: string; category?: string; sketch?: string },
+  s: { id: string; label: string; answers?: string; keywords?: readonly string[]; category?: string; sketch?: string },
   value: string = s.id,
 ): PlotOption {
   return {
     value, label: s.label, answers: s.answers,
+    // plugin JSON is unvalidated: only a list of strings counts
+    keywords: Array.isArray(s.keywords) ? s.keywords.filter(t => typeof t === 'string') : undefined,
     category: isPlotCategory(s.category) ? s.category : 'other',
     // plugin JSON is unvalidated: no sketch, or one this build doesn't know, draws the plain one
     sketch: isPlotSketchKind(s.sketch) ? s.sketch : 'generic',

@@ -343,10 +343,13 @@ order, NaN as null. `nothing` without share features. Read back by `run_pop_frac
 """
 function pop_fraction_record(df, uid::AbstractString, vn::AbstractString, tokens)
     isempty(tokens) && return nothing
-    rows = [i for i in 1:nrow(df) if string(df.uID[i]) == uid && string(df.value_name[i]) == vn]
+    # each column once, never `df[i, name]` per row
+    cu = df.uID; cv = df.value_name; cl = df.label
+    rows = [i for i in eachindex(cu) if string(cu[i]) == uid && string(cv[i]) == vn]
     share(v) = (v isa Real && isfinite(v)) ? Float64(v) : nothing
-    Dict{String,Any}("trackIds" => Int[Int(df.label[i]) for i in rows],
-                     "shares" => Dict{String,Any}(String(t) => Any[share(df[i, t]) for i in rows] for t in tokens))
+    Dict{String,Any}("trackIds" => Int[Int(cl[i]) for i in rows],
+                     "shares" => Dict{String,Any}(String(t) => (c = df[!, t]; Any[share(c[i]) for i in rows])
+                                                  for t in tokens))
 end
 
 """

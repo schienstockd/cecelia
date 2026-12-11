@@ -116,7 +116,8 @@ drops the state columns, so each one prunes every key whose state column the tab
 carries (`prune_stale_hmmfit!`). A record never outlives its column. A re-measure prunes even inside
 `segment.correct_measures`: that composite's snapshot phase keeps a copy of the `hmmfit` and
 `clustfeatures` sidecars, and its restore puts back the records whose columns it brought back
-(`app/src/tasks/segment/carry_over_sidecars.jl`). Why and how it's used:
+(`app/src/tasks/segment/carry_over_sidecars.jl`) — only within the same composite run: the copies are
+stamped with its run id, so an aborted run's leftovers are never restored. Why and how it's used:
 `docs/todo/HMM_FIT_QUALITY_PLAN.md`.
 
 All three per-run manifests — `clustfeatures`, `motiffeatures`, `hmmfit` — go through
@@ -178,34 +179,37 @@ the `LabelProps` writer, on the SAME segmentation the pops came from. Column nam
 
 **Morphology (3D basic)**
 
+Counts and positions are in voxels; axis lengths are in µm (`uns["shape_units"] = "um"`). An image
+missing the pixel size on any axis is measured on the voxel grid instead (`"px"`, with a log
+warning). A table without the key predates the µm fix: its 3D axis, ellipticity and mesh values were measured on the
+voxel grid and are distorted whenever Z is sampled coarser than XY — re-measure.
+
 | Column | Meaning |
 |---|---|
-| `area` | Voxel count (= volume in voxels) |
-| `extent` | area / bbox volume |
-| `solidity` | area / convex hull volume |
-| `equivalent_diameter_area` | Diameter of sphere with same volume |
+| `area` | Voxel count (× voxel volume = µm³) |
+| `extent` | area / bbox volume (unitless) |
+| `equivalent_diameter_area` | Diameter of the sphere with the same voxel count (voxels) |
 | `euler_number` | Topological Euler number |
-| `feret_diameter_max` | Maximum Feret diameter |
-| `major_axis_length`, `interm_axis_length`, `minor_axis_length` | Derived from inertia tensor eigenvalues |
-| `centroid_z`, `centroid_y`, `centroid_x` | Z, Y, X centroids (lifted to `obsm["spatial"]`, not in `X`) |
-| `bbox-0` … `bbox-5` | Bounding box |
+| `major_axis_length`, `interm_axis_length`, `minor_axis_length` | Full ellipsoid axes from the second moments, µm (`2·√(5λ)` of the µm covariance) |
+| `ellipticity_oblate`, `ellipticity_prolate` | minor/major, major/minor |
+| `ellipticity_interm_oblate`, `ellipticity_interm_prolate` | minor/interm, interm/minor — leave the major (often PSF-stretched Z) axis out |
+| `centroid_z`, `centroid_y`, `centroid_x` | Z, Y, X centroids in voxels (lifted to `obsm["spatial"]`, not in `X`) |
 
 **Morphology (3D extended, `extendedMeasures=true`)**
 
-Additional columns (trimesh-based):
+Additional columns from a trimesh mesh built in µm (marching cubes at the image's voxel spacing). The
+axis lengths and ellipticity are the SAME moments-based values as the basic path.
 
 | Column | Meaning |
 |---|---|
-| `surface_area` | Mesh surface area (marching cubes) |
-| `volume_mesh` | Mesh volume |
-| `convex_hull_area`, `convex_hull_volume` | Convex hull metrics |
+| `surface_area` | Mesh surface area, µm² |
+| `volume_mesh` | Mesh volume, µm³ |
+| `convex_hull_area`, `convex_hull_volume` | Convex hull, µm² / µm³ |
 | `euler_number_mesh` | Mesh Euler number |
-| `solidity_mesh` | `volume_mesh / convex_hull_volume` |
-| `surface_to_volume` | `surface_area / volume_mesh` |
+| `solidity` | `volume_mesh / convex_hull_volume` |
+| `surface_to_volume` | `surface_area / volume_mesh`, µm⁻¹ |
 | `sphericity` | Sphere area (same volume) / actual surface area |
-| `compactness` | (36π·V²)^(1/3) / surface_area |
-| `ellipticity_oblate`, `ellipticity_prolate` | Axis ratios from convex hull PCA |
-| `major_axis_length`, `interm_axis_length`, `minor_axis_length` | Ellipsoid fit (overrides basic values) |
+| `feret_diameter_max_mesh` | Longest side of the mesh's axis-aligned bounding box, µm |
 
 **Intensity**
 

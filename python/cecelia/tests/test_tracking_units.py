@@ -487,9 +487,55 @@ class DeleteTrackSourceTest(unittest.TestCase):
         self._delete("")
         self.assertTrue(_obs(self.path)["track_id"].isna().all())
 
+    def test_integer_stored_legacy_lineage_is_read_as_float(self):
+        """A legacy table where every cell was tracked can hold `track_id` as INTEGERS (no NaN forced
+        a float column). Deleting writes NaN into the lineage arrays, so they must be read as float."""
+        LabelPropsView(self.path).add_obs({"track_id": np.array([1, 1, 2, 2, 3, 3, 4, 4, 5, 5]),
+                                           "cell_id": np.array([1, 2] * 5)}).save()
+        self._delete("")
+        obs = _obs(self.path)
+        self.assertTrue(obs["track_id"].isna().all())
+        self.assertTrue(obs["cell_id"].isna().all())
 
-if __name__ == '__main__':
-    unittest.main()
+
+class MergeKeepsEarlierLineageTest(unittest.TestCase):
+    """A second population's merge must carry the first population's whole lineage over, not only
+    its `track_id`. Hand-worked case: A tracks labels 1..5 as track 10 (labels 1,2,3, a root at
+    generation 0) dividing into track 11 (labels 4,5, generation 1, parent/root 10). `cell_id` is
+    1-based within each track by definition, so A's labels read 1,2,3 then 1,2. B then tracks
+    labels 6..10 (disjoint). After B, A's rows keep state, generation and cell_id as written, and the
+    track ids are compacted to 1..N with A's surviving tracks first: 10→1, 11→2, then B's →3,4."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.path = os.path.join(self.tmp, "cells.h5ad")
+        _make_labelprops_h5ad(self.path, list(range(1, 11)))
+
+    @staticmethod
+    def _df(rows):
+        return pd.DataFrame(rows, columns=["label_id", "track_id", "parent", "root", "state",
+                                           "generation", "cell_id", "t"])
+
+    def test_second_population_keeps_first_populations_state_generation_and_cell_id(self):
+        a = self._df([(1, 10, 10, 10, 0.0, 0.0, 1, 0.0), (2, 10, 10, 10, 0.0, 0.0, 2, 1.0),
+                      (3, 10, 10, 10, 2.0, 0.0, 3, 2.0), (4, 11, 10, 10, 0.0, 1.0, 1, 3.0),
+                      (5, 11, 10, 10, 1.0, 1.0, 2, 4.0)])
+        b = self._df([(6, 7, 7, 7, 5.0, 0.0, 1, 0.0), (7, 7, 7, 7, 5.0, 0.0, 2, 1.0),
+                      (8, 7, 7, 7, 5.0, 0.0, 3, 2.0), (9, 8, 8, 8, 5.0, 0.0, 1, 0.0),
+                      (10, 8, 8, 8, 5.0, 0.0, 2, 1.0)])
+        merge_track_lineage(self.path, a, "A", live_track_sources=["A"], log=_Log())
+        merge_track_lineage(self.path, b, "B", live_track_sources=["A", "B"], log=_Log())
+        obs = _obs(self.path)
+        col = lambda c: [float(obs.loc[str(l), c]) for l in range(1, 11)]
+        self.assertEqual(col("track_generation")[:5], [0.0, 0.0, 0.0, 1.0, 1.0])
+        self.assertEqual(col("cell_id")[:5], [1.0, 2.0, 3.0, 1.0, 2.0])
+        self.assertEqual(col("cell_id")[5:], [1.0, 2.0, 3.0, 1.0, 2.0])
+        self.assertEqual(col("track_state")[:5], [0.0, 0.0, 2.0, 0.0, 1.0])
+        self.assertEqual(col("track_id"), [1.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 3.0, 4.0, 4.0])
+        self.assertEqual(col("track_parent")[:5], [1.0] * 5)
+        self.assertEqual(col("track_root")[:5], [1.0] * 5)
+        self.assertEqual([obs.loc[str(l), "track_source"] for l in range(1, 11)],
+                         ["A"] * 5 + ["B"] * 5)
 
 
 class StaleTrackMeasureTest(unittest.TestCase):
@@ -499,3 +545,7 @@ class StaleTrackMeasureTest(unittest.TestCase):
         self.assertTrue(is_stale_track_measure("flow.cell.approach#flow.T"))
         self.assertFalse(is_stale_track_measure("flow.cell.min_distance#flow.T"))
         self.assertFalse(is_stale_track_measure("track_id"))
+
+
+if __name__ == '__main__':
+    unittest.main()

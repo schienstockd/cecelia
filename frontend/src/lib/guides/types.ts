@@ -100,6 +100,14 @@ export interface GuideStep {
 export const guideStepsFor = (steps: GuideStep[], c: GuideCtx): GuideStep[] =>
   steps.filter(s => !s.onlyIf || s.onlyIf(c))
 
+/** One step, two wordings: `on` names Kiwi or Claude and shows while AI is on; with AI off the same
+ *  step shows with `off`'s fields over it. For a step that teaches something else (profiles, the
+ *  blackboard) and only mentions AI in passing — gating the whole step would drop the lesson. */
+export const aiVariants = (on: GuideStep, off: Partial<GuideStep>): GuideStep[] => [
+  { ...on, onlyIf: c => c.aiEnabled && (!on.onlyIf || on.onlyIf(c)) },
+  { ...on, ...off, onlyIf: c => !c.aiEnabled && (!on.onlyIf || on.onlyIf(c)) },
+]
+
 export interface Prereq {
   id: string
   label: string               // short, human: "an image that finished importing"
@@ -136,7 +144,13 @@ export interface CheckedBy {
   data: string                // which images or dataset
 }
 
-export interface NextItem { text: string; done: boolean }
+/** A test a checklist item names — the file and the test/testset name, as `Evidence` names them. */
+export interface TestRef { path: string; test: string }
+
+/** One graduation step. With `test`, the item is the test: `utils/maturity.test.ts` fails while `done`
+ *  disagrees with whether that test exists (and is not skipped), so landing the test ticks the item in
+ *  the same PR and the checklist cannot go stale. Name the test up front when you write the item. */
+export interface NextItem { text: string; done: boolean; test?: TestRef }
 
 export interface Maturity {
   tier: Exclude<Tier, 'comingSoon'>
@@ -154,6 +168,11 @@ export interface Maturity {
   covers?: string[]
 }
 
+/** The one function a guide teaches running: what the task rail reports (`funName`), what
+ *  TaskRunner's dropdown holds (`taskKey`, the spec's `task`) and the dropdown's own wording. Set by
+ *  `moduleTaskGuide` / `guideTask`, never written by hand, so the Julia ratchet still sees each pair once. */
+export interface GuideTask { funName: string; taskKey: string; label: string }
+
 export interface GuideDef {
   id: string
   title: string
@@ -168,4 +187,7 @@ export interface GuideDef {
   prereqs: Prereq[]
   steps: GuideStep[]
   maturity: Maturity          // the taught feature's tier — required, no silent default (Decision 5)
+  // The function the guide runs, for a link that opens its page with it picked (`utils/guideMap.ts`
+  // → `stepFunction`). Absent for a guide about a page with no function list (gate, metadata, …).
+  task?: GuideTask
 }

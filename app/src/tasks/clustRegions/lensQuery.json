@@ -2,6 +2,7 @@
   "task": "lensQuery",
   "fun_name": "clustRegions.lensQuery",
   "label": "Find regions like the lens",
+  "citations": [],
   "purpose": "Score every cell by how much its neighbourhood mix is like a pinned lens's",
   "useWhen": [
     "Finding more places like one you pinned the channel lens on"

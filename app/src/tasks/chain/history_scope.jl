@@ -18,8 +18,8 @@ const _HP_RUN_NS = ("clusters", "regions", "rois", "labels", "models", "spatialG
 
 """
 Cluster runs `(namespace, name, task prefix)` the board draws: each cluster population's own and its
-parents' `filter_measure` (`clusters.movement` — a cluster pop is a filter on a run's column, read from
-the image's gating sidecar), plus the board's explicit `"popType:suffix"` runs.
+parents' `clusters.*` filter columns (`clusters.movement` — a cluster pop is a filter on a run's column,
+read from the image's gating sidecar), plus the board's explicit `"popType:suffix"` runs.
 """
 function _hp_cluster_runs(proj::CciaProject, image_uids, tkeys, explicit::Vector{String})
     out = Set{Tuple{String,String,String}}()
@@ -29,18 +29,26 @@ function _hp_cluster_runs(proj::CciaProject, image_uids, tkeys, explicit::Vector
         (_is_cluster_pop_type(pt) && !isempty(suffix)) || continue
         push!(out, (_cluster_measure_family(pt), suffix, _HP_CLUSTER_TASK[pt]))
     end
-    imgs = [im for im in (init_object(proj.uid, u) for u in image_uids) if im isa CciaImage]
-    for t in tkeys, img in imgs
+    for img in (init_object(proj.uid, u) for u in image_uids)
+        img isa CciaImage && _hp_pop_cluster_runs!(out, img, tkeys)
+    end
+    out
+end
+
+# The cluster runs `img`'s shown cluster populations (and their parents) filter on. Loaded through
+# `stored_pop_tree`, so a segmentation that BORROWS a co-clustered sibling's map (no sidecar of its
+# own) still names its run; every filter condition counts, not just the first (`cluster_pop_suffixes`).
+function _hp_pop_cluster_runs!(out, img::CciaImage, tkeys)
+    for t in tkeys
         (isempty(t.pop) || isempty(t.valueName) || !_is_cluster_pop_type(t.popType)) && continue
         pt = t.popType
-        prefix = _cluster_measure_prefix(pt)
-        isfile(gating_path(img._dir, t.valueName; pop_type = pt)) || continue
-        m = try load_pop_tree(img._dir, t.valueName; pop_type = pt, backfill_save = false) catch; continue end
+        m = try stored_pop_tree(img, t.valueName, pt; backfill_save = false) catch; nothing end
+        m === nothing && continue
         p = t.pop
         while (pop = get(m.pops, p, nothing)) !== nothing
-            fm = something(pop.filter_measure, "")
-            startswith(fm, prefix) && push!(out, (_cluster_measure_family(pt), fm[ncodeunits(prefix)+1:end],
-                                                  _HP_CLUSTER_TASK[pt]))
+            for sfx in cluster_pop_suffixes(pop)
+                push!(out, (_cluster_measure_family(pt), sfx, _HP_CLUSTER_TASK[pt]))
+            end
             p = pop.parent
         end
     end

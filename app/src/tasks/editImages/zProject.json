@@ -2,6 +2,7 @@
   "task": "zProject",
   "fun_name": "editImages.zProject",
   "label": "Z-projection",
+  "citations": [],
   "purpose": "Collapse Z into one plane with a per-pixel statistic",
   "useWhen": [{ "text": "One 2D plane summarising a Z stack", "check": "zStack" }, "A map of where signal varies through Z"],
   "notWhen": [

@@ -74,6 +74,24 @@ class TissueMask(unittest.TestCase):
         mask = tissue_utils.tissue_mask(plane)
         self.assertGreater((mask & tissue).sum() / tissue.sum(), 0.9)
 
+    def test_section_running_off_the_edge_keeps_its_edge(self):
+        # past the plane's border is unknown, not glass: a section filling the left 80 columns, top
+        # to bottom, is tissue up to the border — the closing must not shave a strip off it
+        rng = np.random.default_rng(0)
+        plane = np.full((200, 200), 60.0) + rng.normal(0, 4, (200, 200))
+        plane[:, :80] += 400
+        mask = tissue_utils.tissue_mask(plane.astype(np.uint16))
+        self.assertTrue(mask[:, :78].all())
+        self.assertFalse(mask[:, 84:].any())
+
+    def test_closing_is_a_5_px_square(self):
+        # reference: skimage's closing by a 5 × 5 square (3 × 3, twice). Away from the border (≥ 4 px,
+        # where the padding cannot reach) the two agree on any mask
+        from skimage.morphology import closing
+        mask = np.random.default_rng(0).random((60, 60)) < 0.3
+        ref = closing(mask, np.ones((5, 5), bool))
+        np.testing.assert_array_equal(tissue_utils._close_mask(mask)[4:-4, 4:-4], ref[4:-4, 4:-4])
+
     def test_empty_plane(self):
         self.assertFalse(tissue_utils.tissue_mask(np.zeros((50, 50), np.uint16)).any())
 

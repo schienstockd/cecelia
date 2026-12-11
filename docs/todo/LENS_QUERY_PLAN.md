@@ -61,7 +61,7 @@ lenses until 2026-11-20 — see *Scoring*). The viewer's colour-by shows
 it (the score map); an existing filter population on it saves "places like this"; plots and MCP read
 it like any cell column. A pop type was rejected (a score is not a membership; ~10 touchpoints for
 less), and so were regions (a lens query does not recluster; it would muddle the region heatmap).
-New names are `lens1`, `lens2`, … — a query never overwrites another.
+New names are `lens1`, `lens2`, … — a query never overwrites another: the name is free on every image of the region run (the query writes on each), not only the one the lens is on.
 
 ### Decision 5 — UX lives on the lens chip
 

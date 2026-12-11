@@ -363,8 +363,12 @@ end
         @test refuse(Dict("parent" => "/qc", "name" => "a/b", "not" => ["/qc/OTI"]))[1] == 422
         @test refuse(Dict("parent" => "/qc", "name" => "_x", "not" => ["/qc/OTI"]))[1] == 422
         @test refuse(Dict("parent" => "root", "name" => "loop", "pops" => ["/loop"]))[1] == 422   # itself
-        # not a gate: set-own-gate refuses it (delete and add again instead)
+        # not a gate: set-own-gate refuses a gate for it (delete and add again instead), but renames and recolours it
         @test call("/api/gating/pop/set-own-gate", Dict("path" => "/qc/non-OTI", "gate" => rect(0.0, 1.0)))[1] == 422
+        st, r = call("/api/gating/pop/set-own-gate", Dict("path" => "/qc/non-OTI", "name" => "notOTI",
+                                                          "colour" => "#547606", "dryRun" => true))
+        @test st == 200 && r.path == "/qc/notOTI" && r.colour == "#547606" && r.boolean !== nothing
+        @test sidecar() == snap
         # delete-own: refused while `either` combines it, then — `either` gone — the subtree goes whole
         st, e = call("/api/gating/pop/delete-own", Dict("path" => "/qc/non-OTI"))
         @test st == 409 && e.code == "boolean_dependents" && occursin("/either", String(e.error))
@@ -589,6 +593,29 @@ end
         # swapped axes would mirror the regions: refused
         sw = Dict{String,Any}("kind" => "slice", "x_channel" => yc, "y_channel" => xc, "vertices" => [[0.0, q1], [1.0, q1]])
         @test call("/api/gating/pop/set-own-gate", Dict("path" => "/os+", "gate" => sw))[1] == 422
+        # renaming / recolouring one part of Claude's split: the part keeps its cells and its group, its
+        # sibling keeps its own name and colour, and a later move still carries both
+        n_own = count("/own+")
+        st, r = call("/api/gating/pop/set-own-gate", Dict("path" => "/own+", "name" => "ownKat+", "colour" => "#F36E9F"))
+        @test st == 200 && r.path == "/ownKat+" && r.colour == "#F36E9F" && r.count == n_own
+        m = Cecelia.load_pop_tree(Cecelia.init_object(pid, iid); value_name = vn, pop_type = "flow")
+        @test !haskey(m.pops, "/own+") && m.pops["/own-"].colour != "#F36E9F"
+        @test Cecelia.gate_group(m.pops["/ownKat+"].gate) == Cecelia.gate_group(m.pops["/own-"].gate)
+        st, r = call("/api/gating/pop/set-own-gate", Dict("path" => "/own-", "colour" => "#547606"))
+        @test st == 200 && r.path == "/own-" && r.colour == "#547606"
+        @test call("/api/gating/pop/set-own-gate", Dict("path" => "/own-", "gate" => one("bisector"; cut = mid)))[1] == 200
+        @test count("/ownKat+") + count("/own-") == root && count("/ownKat+") != n_own
+        # refused before anything changes: nothing to change, a bad name or colour, a taken name, the user's gate
+        snap = Cecelia.load_pop_tree(Cecelia.init_object(pid, iid); value_name = vn, pop_type = "flow")
+        own_set(obj) = call("/api/gating/pop/set-own-gate", merge(Dict{String,Any}("path" => "/own-"), obj))[1]
+        @test own_set(Dict()) == 422
+        @test own_set(Dict("name" => "a/b")) == 422
+        @test own_set(Dict("colour" => "red")) == 422
+        @test own_set(Dict("name" => "ownKat+")) == 409
+        @test own_set(Dict("name" => "rng")) == 409
+        @test call("/api/gating/pop/set-own-gate", Dict("path" => "/cut+", "name" => "mine"))[1] == 403
+        m = Cecelia.load_pop_tree(Cecelia.init_object(pid, iid); value_name = vn, pop_type = "flow")
+        @test sort(collect(keys(m.pops))) == sort(collect(keys(snap.pops))) && m.pops["/own-"].colour == "#547606"
         # one taken region name refuses the whole split; a bad rule window is a 422
         img = Cecelia.init_object(pid, iid)
         n0 = length(pop_paths(load_pop_tree(img; value_name = vn, pop_type = "flow")))

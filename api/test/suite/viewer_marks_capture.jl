@@ -438,6 +438,15 @@ end
         st_c2, r_c2 = api_viewer_captures_clear(Vector{UInt8}(JSON3.write(Dict("projectUid"=>uid))))
         @test st_c2 == 200
         @test JSON3.read(r_c2, Dict{String,Any})["cleared"] == 0
+        # a projectUid naming a directory outside projects_dir() is refused by the handlers themselves
+        outside = mktempdir(); mkpath(joinpath(outside, "captures", "keep"))
+        ob(d) = Vector{UInt8}(JSON3.write(d))
+        @test api_viewer_captures_clear(ob(Dict("projectUid"=>outside)))[1] == 400
+        @test api_viewer_capture_delete(ob(Dict("projectUid"=>outside, "captureId"=>"keep")))[1] == 400
+        @test api_viewer_capture(ob(Dict("projectUid"=>outside, "surface"=>"viewer_frame", "address"=>addr2,
+                                          "frames"=>[Dict("png"=>frame_data_url)])))[1] == 400
+        @test readdir(joinpath(outside, "captures")) == ["keep"] && isdir(joinpath(outside, "captures", "keep"))
+        rm(outside; recursive = true, force = true)
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         rm(tmp; recursive = true, force = true)

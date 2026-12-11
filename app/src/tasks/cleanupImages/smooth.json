@@ -2,6 +2,7 @@
   "task": "smooth",
   "fun_name": "cleanupImages.smooth",
   "label": "Smoothing",
+  "citations": [{ "doi": "10.1109/ICCV.1998.710815", "showIf": {"spatialMethod": "bilateral_vst"} }, { "doi": "10.1007/3-540-45103-X_50", "showIf": {"temporalStat": "farneback"} }],
   "purpose": "Average neighbouring pixels in space and time, with no trained model",
   "useWhen": [
     "Photon-limited channels, where single pixels are mostly noise",

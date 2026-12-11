@@ -277,13 +277,8 @@ function _resolve_track_family_pops(img::CciaImage, pt::AbstractString,
         return NamedTuple[]
     end
     (size(df, 1) > 0 && "label" in names(df) && "pop" in names(df)) || return NamedTuple[]
-    labels_per_pop = Dict{String,Vector{Int}}()
-    @inbounds for i in 1:size(df, 1)
-        lab = df[i, :label]
-        (lab isa Real && isfinite(Float64(lab))) || continue
-        popname = String(df[i, :pop])
-        push!(get!(labels_per_pop, popname, Int[]), Int(round(Float64(lab))))
-    end
+    # typed columns once (`_col_or`, `_col_str`), never `df[i, name]` per cell
+    labels_per_pop = _labels_per_pop(_col_or(df.label, NaN), _col_str(df.pop))
     out = NamedTuple[]
     for path in paths
         m_ = meta[path]
@@ -300,6 +295,17 @@ function _resolve_track_family_pops(img::CciaImage, pt::AbstractString,
     out
 end
 
+
+# Each finite label under the pop path its row names. Typed vectors in: the per-cell loop is type-stable.
+function _labels_per_pop(labs::Vector{Float64}, pops::Vector{String})::Dict{String,Vector{Int}}
+    out = Dict{String,Vector{Int}}()
+    @inbounds for i in eachindex(labs, pops)
+        lab = labs[i]
+        isfinite(lab) || continue
+        push!(get!(out, pops[i], Int[]), Int(round(lab)))
+    end
+    out
+end
 
 """
     label_track_sources(img, value_name) -> Dict{Int,Union{String,Nothing}}
@@ -319,20 +325,21 @@ function label_track_sources(img::CciaImage, value_name::AbstractString)::Dict{I
     cols = "track_source" in obs_cols ? ["track_id", "track_source"] : ["track_id"]
     select_cols(lp, cols)
     tdf = as_df(lp)
-    has_src = "track_source" in names(tdf)
-    @inbounds for i in 1:size(tdf, 1)
-        tid = tdf[i, :track_id]
-        (tid isa Real && isfinite(Float64(tid)) && Float64(tid) > 0) || continue
-        src::Union{String,Nothing} = nothing
-        if has_src
-            s = tdf[i, :track_source]
-            # `s` may be missing (unmarked row, legacy), a string (categorical / object), or an
-            # empty string. Everything except a non-empty string is "unmarked" → legacy branch.
-            (s isa AbstractString && !isempty(s)) && (src = String(s))
-        end
-        label_to_source[Int(tdf[i, :label])] = src
+    # typed columns once, never `tdf[i, name]` per cell. A missing/empty `track_source` (unmarked
+    # row, legacy) reads "" and maps to `nothing` — the legacy branch; no column, every row is legacy.
+    srcs = "track_source" in names(tdf) ? _col_str(tdf.track_source) : nothing
+    _fill_track_sources!(label_to_source, _col_or(tdf.label, NaN), _col_or(tdf.track_id, NaN), srcs)
+end
+
+function _fill_track_sources!(out::Dict{Int,Union{String,Nothing}}, labs::Vector{Float64},
+                              tids::Vector{Float64}, srcs::Union{Nothing,Vector{String}})
+    @inbounds for i in eachindex(labs, tids)
+        tid = tids[i]
+        (isfinite(tid) && tid > 0) || continue
+        s = srcs === nothing ? "" : srcs[i]
+        out[Int(labs[i])] = isempty(s) ? nothing : s
     end
-    label_to_source
+    out
 end
 
 """
@@ -861,6 +868,7 @@ function pop_df(imgs::AbstractVector{<:CciaImage}, uids::AbstractVector, pop_typ
         error("pop_df: imgs and uids must be parallel (got $(length(imgs)) vs $(length(uids)))")
     frames = DataFrame[]
     for (img, uid) in zip(imgs, uids)
+        check_request_cancelled()   # a replaced plot request stops here, not after every image
         d = pop_df(img, pop_type, pops; kwargs...)
         nrow(d) == 0 && continue
         d[!, :uID] = fill(String(uid), nrow(d))

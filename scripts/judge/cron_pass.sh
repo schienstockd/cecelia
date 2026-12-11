@@ -13,7 +13,7 @@
 # the same commit: `--ref HEAD` is this checkout, and a pass that stops on the limit never commits.
 #
 # `--sync` resets this checkout to origin/main (the judge unit's ExecStartPre); `--chart` does that
-# and redraws the README's chart (systemd/weekly-chart.service). Both under the same lock, so neither
+# and redraws the public charts (systemd/weekly-chart.service). Both under the same lock, so neither
 # resets the worktree under a running pass.
 #
 # (e) Then the fixes. A pass that succeeds runs `judge-review --auto` on the record it just wrote: every
@@ -67,6 +67,7 @@ MAX_ATTEMPTS=3
 EX_TEMPFAIL=75
 AFTER_RESET_SEC=300
 SLEEP="${CECELIA_JUDGE_SLEEP:-sleep}"   # tests stand `true` in
+SYSTEMCTL="${CECELIA_JUDGE_SYSTEMCTL:-systemctl}"   # tests stand a recorder in
 mkdir -p "$LOG_DIR"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 case "$MODE" in chart|fix) LOG_FILE="$LOG_DIR/$MODE-$TS.log" ;; *) LOG_FILE="$LOG_DIR/judge-$TS.log" ;; esac
@@ -142,6 +143,11 @@ sync_worktree() {   # this checkout to origin/main; the fetch retries because th
     done
     git -C "$REPO_ROOT" checkout --quiet --detach
     git -C "$REPO_ROOT" reset --quiet --hard origin/main
+    # The units are links into this checkout (`pixi run install-timers`), so the reset may just have
+    # changed one: systemd reads them again. Never fails the run (no systemd, no user manager).
+    if command -v "$SYSTEMCTL" >/dev/null 2>&1; then
+        "$SYSTEMCTL" --user daemon-reload >/dev/null 2>&1 || log "systemctl --user daemon-reload failed"
+    fi
 }
 
 main() {

@@ -233,10 +233,6 @@ class ImageJMetadataTest(unittest.TestCase):
             ox.read_imagej_metadata(os.path.join(self.d, "nope.tif"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OmeXmlStagedWriteTest(unittest.TestCase):
     """OME-XML must survive being written into a STAGED store.
 
@@ -340,3 +336,7 @@ class TiffXyUnitlessTest(unittest.TestCase):
         p = self._p("x.ome.tif")
         tifffile.imwrite(p, np.zeros((8, 8), np.uint16), metadata={"PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
         self.assertFalse(ox.tiff_xy_unitless(p))
+
+
+if __name__ == "__main__":
+    unittest.main()

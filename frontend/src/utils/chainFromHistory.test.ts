@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { suggestUrl, conflictOptions, applyChoices, groupSteps, defaultKeep, groupLeftOut, uniqueChainName, chainNameTaken,
+import { suggestUrl, conflictOptions, applyChoices, groupSteps, defaultKeep, groupLeftOut, uniqueChainName, chainNameTaken, repairChainName,
          historyParamsCsv, historyParamsUrl, boardParamsScope,
          type HistoryConflict, type HistoryFinal } from './chainFromHistory'
 import type { ChainTemplate } from '../tasks/types'
@@ -38,6 +38,13 @@ describe('applyChoices', () => {
     const out = applyChoices(tpl, { trk: { missRate: key } })
     expect(out.nodes[0].params).toEqual({ missRate: 0.1, other: 1 })
     expect(out.nodes[1]).toBe(tpl.nodes[1])
+    expect(tpl.nodes[0].params).toEqual({ missRate: 0.2, other: 1 })   // input untouched
+  })
+  it('leaves a param out when the picked run left it out (null), so the server fills it per image', () => {
+    const c: HistoryConflict = { nodeId: 'trk', param: 'missRate', values: { a: null, b: 0.2 } }
+    const key = conflictOptions(c).find(o => o.value === null)!.key
+    const out = applyChoices(tpl, { trk: { missRate: key } })
+    expect(out.nodes[0].params).toEqual({ other: 1 })
     expect(tpl.nodes[0].params).toEqual({ missRate: 0.2, other: 1 })   // input untouched
   })
 })
@@ -157,5 +164,24 @@ describe('chainNameTaken', () => {
   it('a rename keeping its own name is no clash; onto another chain is', () => {
     expect(chainNameTaken('tracking', names, 'tracking')).toBe(false)
     expect(chainNameTaken('seg cells', names, 'tracking')).toBe(true)
+  })
+  it('compares the name the server stores: "seg + cells" is stored as "seg cells"', () => {
+    expect(chainNameTaken('seg + cells', names)).toBe(true)
+    expect(chainNameTaken('(seg) cells', names)).toBe(true)
+    expect(chainNameTaken('seg/cells', names)).toBe(true)
+    expect(chainNameTaken('seg + cells', names, 'seg cells')).toBe(false)   // a rename onto itself
+    expect(chainNameTaken('+++', names)).toBe(false)                        // nothing left: a 400, not a clash
+  })
+})
+
+describe('repairChainName', () => {
+  // expected values from the server rule (_chain_name_suggestion, api/src/routes.jl) and its comments
+  it('keeps a valid name, turns refused characters into spaces', () => {
+    expect(repairChainName('tracking 2')).toBe('tracking 2')
+    expect(repairChainName('Drift + segment')).toBe('Drift segment')
+    expect(repairChainName('a (b) / c')).toBe('a b c')
+    expect(repairChainName('-a..b-')).toBe('a.b')
+    expect(repairChainName('+++')).toBe('')
+    expect(repairChainName('x'.repeat(70) + '+')).toBe('x'.repeat(64))
   })
 })

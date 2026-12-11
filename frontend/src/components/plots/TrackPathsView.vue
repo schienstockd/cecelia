@@ -46,7 +46,7 @@ import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import PlotSpinner from './PlotSpinner.vue'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf, figureToSvg } from '../../plots/export'
 import { useDataRefresh } from '../../composables/useDataRefresh'
-import { debouncedLatest } from '../../utils/debouncedLatest'
+import { debouncedLatest, latestRun } from '../../utils/debouncedLatest'
 import { followSelection, selectionMissed, EMPTY_TRACK_SELECTION,
          type CanvasTrackSelection } from '../../lib/trackSelection'
 import { usePlotResize } from '../../composables/usePlotResize'
@@ -161,13 +161,13 @@ const follow = computed(() =>
 const pinned = computed(() => follow.value?.ids ?? [])
 const effectiveValueName = computed(() => follow.value?.valueName || valueName.value)
 
-async function loadColumns() {
-  if (!props.projectUid || !imageUid.value) { valueNames.value = []; colorOptions.value = []; return }
+// latest-wins: an image switch whose earlier reply lands last must not offer that image's columns (and
+// clear a colour-by the current image does have)
+const columnsLoader = latestRun<string>(async (q, isCurrent) => {
   try {
-    const q = `projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
-              (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : '')
     const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]
                               valueName?: string; columns?: string[] }>(`/api/gating/channels?${q}`)
+    if (!isCurrent()) return
     valueNames.value = d.valueNames ?? []
     trackedNames.value = d.trackedValueNames ?? []
     activeName.value = d.valueName ?? ''
@@ -177,8 +177,13 @@ async function loadColumns() {
     colorOptions.value = d.columns ?? []
     if (colorBy.value && !colorOptions.value.includes(colorBy.value)) colorBy.value = ''
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    if (isCurrent()) error.value = e instanceof Error ? e.message : String(e)
   }
+})
+function loadColumns(): Promise<void> {
+  if (!props.projectUid || !imageUid.value) { columnsLoader.cancel(); valueNames.value = []; colorOptions.value = []; return Promise.resolve() }
+  return columnsLoader.run(`projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
+    (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : ''))
 }
 
 /** The cohort query: the board's compare/population context, translated once (plots/trackGroups.ts). */
@@ -406,9 +411,12 @@ async function render() {
 }
 
 // the observer's callback appends into the element it observes — see usePlotResize for why
-// that loops, and what stops it
-const plotBox = usePlotResize(host, render)
-onBeforeUnmount(() => { node?.remove(); node = null })
+// that loops, and what stops it. `slowPaint`: 2000 tracks a group, split, with ends, is many thousands
+// of SVG elements built in one synchronous draw — a mode / split / ends / theme / resize redraw with no
+// request behind it, so without the wheel the control looks like it did nothing.
+const plotBox = usePlotResize(host, render, { slowPaint: true })
+const redrawing = plotBox.redrawing
+onBeforeUnmount(() => { node?.remove(); node = null; columnsLoader.cancel() })
 // `showEnds` is a REDRAW, not a refetch — the endpoints are derived from points the panel already
 // holds, so the toggle must be in this list and not in the load watchers above.
 watch([mode, rows, split, showEnds, claudeTrackIds], () => nextTick(() => plotBox.redraw()))
@@ -468,7 +476,7 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, getCsv: csv })
                 :class="{ 'cc-btn-on': showEnds }"
                 v-tooltip.top="'Mark where each track starts (circle) and ends (×)'"
                 @click="showEnds = !showEnds">ends</button>
-        <select v-model="colorBy" v-tooltip.top="'Colour each track by one of its properties'"
+        <select v-model="colorBy" v-tooltip.top="'Colour each track by a whole-track property, all its cells'"
                 aria-label="Colour by">
           <option value="">colour: track</option>
           <option v-for="c in colorOptions" :key="c" :value="c">{{ c }}</option>
@@ -484,8 +492,9 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, getCsv: csv })
     <p v-else-if="data && !data.tracked" class="cc-muted">Not tracked — run Track cells first.</p>
     <p v-else-if="data && data.total === 0" class="cc-muted">No tracks.</p>
 
-    <div ref="host" class="tpv-host" />
+    <div ref="host" class="tpv-host" :class="{ 'tpv-host--stale': redrawing }" />
     <PlotSpinner v-if="loading" label="Reading tracks" />
+    <PlotSpinner v-else-if="redrawing" label="Redrawing…" />
     <span v-if="note" class="tpv-note cc-muted cc-fs-2xs">
       {{ note }}
       <!-- the way BACK from a selection. Without it a canvas-wide pick can only be undone in whichever
@@ -507,5 +516,7 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg, getCsv: csv })
 /* overflow:hidden so a plot sized to its own floor cannot GROW this box and
    re-trigger the resize observer — see usePlotResize */
 .tpv-host { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+/* the chart on screen is about to be replaced — say so (docs/UI.md → *Plot loading state*) */
+.tpv-host--stale > :deep(*) { opacity: 0.45; }
 .tpv-note { position: absolute; right: 6px; bottom: 4px; }
 </style>

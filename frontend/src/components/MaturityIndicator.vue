@@ -8,7 +8,10 @@
     beside it                    "Something wrong?" (`ReportProblemButton`)
     `maturity` null              nothing — exempt (no scientific result), no row to open
 
-  Hosts: the open page's sidebar row (`AppSidebar`, the route's `pageMaturity`), TaskRunner's Function heading (`taskMaturity`).
+  Hosts: TaskRunner's Function heading (`taskMaturity`), with the report; the open page's row in the
+  sidebar's page list (`AppSidebar`, `pageMaturity`), dot only (`noReport`: the row is too narrow, and
+  the maturity dialog the dot opens has "Something wrong?" per row). Flow rail rows carry none: their
+  dot is progress, and two dots on one row read as one.
   Which tier and which row: `utils/maturity.ts` (tested).
 
     <MaturityIndicator :maturity="pageMaturity(route.path)" :page="route.path" />
@@ -21,7 +24,8 @@ import { tierTip } from '../lib/guides/tiers'
 import { openMaturityRow } from '../lib/maturityOpen'
 
 // `micro`: sized to sit inside a text row without making it taller (the sidebar's open-page row)
-defineProps<{ maturity: MaturityRef | null; page: string; micro?: boolean }>()
+// `noReport`: the dot only (the sidebar) — the dialog it opens carries the report
+defineProps<{ maturity: MaturityRef | null; page: string; micro?: boolean; noReport?: boolean }>()
 </script>
 
 <template>
@@ -30,7 +34,7 @@ defineProps<{ maturity: MaturityRef | null; page: string; micro?: boolean }>()
             v-tooltip.bottom="`${tierTip(maturity.tier)} — show why`">
       <ComingSoonBadge :tier="maturity.tier" dot />
     </button>
-    <ReportProblemButton :feature="maturity.title" :tier="maturity.tier" :page="page" :micro="micro" />
+    <ReportProblemButton v-if="!noReport" :feature="maturity.title" :tier="maturity.tier" :page="page" :micro="micro" />
   </span>
 </template>
 

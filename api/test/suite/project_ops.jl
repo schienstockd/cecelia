@@ -389,6 +389,16 @@ end
 
         @test _post(api_projects_delete, Dict())[1] == 400                    # uid missing
         @test _post(api_projects_delete, Dict("uid"=>"nope"))[1] == 404       # not found
+        # a uid that escapes projects_dir() is refused by the handler itself, not only at the door
+        outside = mktempdir()
+        @test _post(api_projects_delete, Dict("uid"=>outside))[1] == 400
+        @test _post(api_projects_delete, Dict("uid"=>joinpath("..", basename(outside))))[1] == 400
+        @test isdir(outside)
+        # ...and at the door, even with the key escaped (JSON3 decodes it; a literal-text scan did not)
+        st_door, _ = handle_http(HTTP.Request("POST", "/api/projects/delete"),
+                                 Vector{UInt8}("{\"\\u0075id\":" * JSON3.write(outside) * "}"))
+        @test st_door == 400 && isdir(outside)
+        rm(outside; recursive = true, force = true)
         st, body = _post(api_projects_delete, Dict("uid"=>uid))
         @test st == 200 && JSON3.read(body).ok == true
         @test !isdir(proj.root)                                               # gone at its path at once

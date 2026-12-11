@@ -22,6 +22,12 @@ def state_dir() -> pathlib.Path:
     return default_log_path().parent
 
 
+def judge_worktree() -> pathlib.Path:
+    """The judge's own worktree: the weekly pass pins it, `cron_pass.sh` resets it to main, and the
+    systemd units run from it (`pixi run install-timers` links them into it)."""
+    return state_dir() / "judge-worktree"
+
+
 def try_lock(path: pathlib.Path, *, wait: bool = False) -> _t.TextIO | None:
     """The lock on `path` as an open file, or None when another process holds it (never with
     `wait`: it waits until the holder lets go)."""

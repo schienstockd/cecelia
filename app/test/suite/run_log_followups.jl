@@ -127,6 +127,77 @@
         fix = run!("segment.correct_measures", cp)
         s = only(filter(d -> d["run"]["taskId"] == trk, stale_outputs_for(img).stale))
         @test only(s["because"])["replacedBy"]["taskId"] == fix
+
+        # A write-into is not the MAKER of what a later whole-segmentation track run read, even one that
+        # rebuilt the table. A re-measure stale on its own intensity image stays flagged, but tracks
+        # made after it read clean — they link on label-geometry centroids, not intensities.
+        add_br!(img) = commit_state!(img) do raw
+            l = Dict{String,Any}(String(k) => v for (k, v) in raw["labels"])
+            l["br"] = ["br.zarr"]; raw["labels"] = l
+        end
+        Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
+        img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        add_br!(img); img = init_object("testpr", "KDIeEm")
+        run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
+        rm = run!("segment.measureLabels", Dict{String,Any}("outputValueName" => "B", "intensityValueName" => "smoothed"))
+        trk = run!("tracking.bayesian_tracking", tp)
+        # a plain reader of B after the track run reads the re-measure's columns too
+        br = run!("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "br"))
+        @test isempty(stale_outputs_for(img).stale)
+        sm = run!("cleanupImages.smooth", Dict{String,Any}("valueName" => "default"))      # replaces `smoothed`
+        st = stale_outputs_for(img)
+        s = only(filter(d -> d["run"]["taskId"] == rm, st.stale))
+        @test only(s["because"])["replacedBy"]["taskId"] == sm
+        @test !any(d -> d["run"]["taskId"] == trk, st.stale)
+        @test !any(d -> d["run"]["taskId"] == trk, st.unknown)
+        s = only(filter(d -> d["name"] == "br", st.stale))
+        @test s["run"]["taskId"] == br && first(s["because"])["madeBy"]["taskId"] == rm
+        @test last(s["because"])["replacedBy"]["taskId"] == sm
+        # tracking limited to a population gated on B reads B's table: its cells were picked by gates on
+        # the intensities the re-measure took from the replaced `smoothed`
+        gtrk = run!("tracking.bayesian_tracking", Dict{String,Any}("valueName" => "B", "popsToTrack" => ["/qc"]))
+        s = only(filter(d -> d["run"]["taskId"] == gtrk, stale_outputs_for(img).stale))
+        @test first(s["because"])["madeBy"]["taskId"] == rm
+        @test last(s["because"])["replacedBy"]["taskId"] == sm
+        # a re-measure after the tracks rebuilt the table: the plain reader's maker stops there
+        Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
+        img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        add_br!(img); img = init_object("testpr", "KDIeEm")
+        run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
+        run!("segment.measureLabels", Dict{String,Any}("outputValueName" => "B", "intensityValueName" => "smoothed"))
+        run!("tracking.bayesian_tracking", tp)
+        run!("segment.measureLabels", mp)
+        run!("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "br"))
+        run!("cleanupImages.smooth", Dict{String,Any}("valueName" => "default"))
+        @test !any(d -> d["name"] == "br", stale_outputs_for(img).stale)
+
+        # A bare label correction (no measures) rewrites B's pixels in place: it records a `replaces` of
+        # B, so a reader of the pixels (branching) is flagged — but no track run is: the h5ad and the
+        # centroids the tracks linked on are unchanged, and the next re-measure stales the tracks.
+        Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
+        img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        add_br!(img); img = init_object("testpr", "KDIeEm")
+        seg = run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
+        trk = run!("tracking.bayesian_tracking", tp)
+        br = run!("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "br"))
+        r = run_replaces("segment.correct", img, Dict{String,Any}("valueName" => "B"))
+        @test r !== nothing && r["name"] == "B" && r["ns"] == "labels" && r["taskId"] == seg
+        cor = run!("segment.correct", Dict{String,Any}("valueName" => "B"))
+        st = stale_outputs_for(img)
+        s = only(st.stale)
+        @test s["name"] == "br" && s["run"]["taskId"] == br && only(s["because"])["replacedBy"]["taskId"] == cor
+        @test !any(d -> d["run"]["taskId"] == trk, st.unknown)
+        # a branching run after the correction read the corrected pixels
+        run!("segment.branching", Dict{String,Any}("valueName" => "B", "outputValueName" => "br"))
+        @test isempty(stale_outputs_for(img).stale)
+        rm = run!("segment.measureLabels", mp)
+        s = only(filter(d -> d["run"]["taskId"] == trk, stale_outputs_for(img).stale))
+        @test only(s["because"])["replacedBy"]["taskId"] == rm
+        # a correction that rewrote no pixel is logged `unchanged`, which drops its `replaces`
+        Cecelia.open_run_log!(img, "segment.correct", "B", Dict{String,Any}("valueName" => "B");
+                              task_id = "noop2", replaces = r)
+        close_run_log!(img, "noop2", "done"; unchanged = true)
+        @test !haskey(_rl_find(img, "noop2"), "replaces")
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
         had_kpv ? (zarr["keepPreviousVersion"] = old_kpv) : delete!(zarr, "keepPreviousVersion")
@@ -147,6 +218,45 @@ end
     @test all(e -> run_entry_format(e) == Cecelia.RUN_LOG_FORMAT, es)
     @test run_entry_format(Dict{String,Any}("fun" => "x", "status" => "done")) == 0   # legacy
     @test run_entry_format(JSON3.read("""{"format": 1}""")) == 1                   # JSON3 Symbol keys
+end
+
+@testset "A hand check stamps the newest done run of a function, and comes off again" begin
+    proj = create_project!(name = "runlog-check-$(rand(1000:9999))")
+    img  = add_image!(add_set!(proj; name = "s"); name = "img")
+    @test !set_hand_check!(img, "tracking.bayesian_tracking"; by = "P")           # nothing ran yet
+    for (tid, st) in (("h1", "done"), ("h2", "done"), ("h3", "failed"))
+        Cecelia.open_run_log!(img, "tracking.bayesian_tracking", "B", Dict{String,Any}(); task_id = tid)
+        close_run_log!(img, tid, st)
+    end
+    Cecelia.open_run_log!(img, "segment.cellpose", "B", Dict{String,Any}(); task_id = "h4")
+    close_run_log!(img, "h4", "done")
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", at = "2026-12-04T11:05:00")
+    es = Dict(e["taskId"] => e for e in read_run_log(img))
+    @test es["h2"]["handChecked"]["by"] == "P" && es["h2"]["handChecked"]["at"] == "2026-12-04T11:05:00"
+    @test !haskey(es["h1"], "handChecked") && !haskey(es["h3"], "handChecked")   # older done; failed is no result
+    @test !haskey(es["h4"], "handChecked")                                        # another function
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", checked = false)
+    @test !any(e -> haskey(e, "handChecked"), read_run_log(img))
+    # a picked run: the older output, not the newest
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", task_id = "h1")
+    es = Dict(e["taskId"] => e for e in read_run_log(img))
+    @test haskey(es["h1"], "handChecked") && !haskey(es["h2"], "handChecked")
+    @test !set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", task_id = "h3")   # failed: no result
+    @test !set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", task_id = "h4")   # another function's run
+    # an entry logged before runs carried a taskId is picked by its start; one that has a taskId never is
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", checked = false, task_id = "h1")
+    Cecelia._update_run_log!(img) do entries
+        map(entries) do e
+            d = Dict{String,Any}(String(k) => v for (k, v) in pairs(e))
+            tid = get(d, "taskId", "")
+            tid == "h1" && (delete!(d, "taskId"); d["at"] = "2026-01-01T00:00:00")
+            tid == "h2" && (d["at"] = "2026-01-01T00:00:00")
+            d
+        end
+    end
+    @test set_hand_check!(img, "tracking.bayesian_tracking"; by = "P", run_at = "2026-01-01T00:00:00")
+    stamped = filter(e -> haskey(e, "handChecked"), read_run_log(img))
+    @test length(stamped) == 1 && !haskey(only(stamped), "taskId")                # the legacy one, not h2
 end
 
 @testset "Custom segmentation weights are fingerprinted into the run env; built-ins are not" begin

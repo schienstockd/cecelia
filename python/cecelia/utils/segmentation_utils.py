@@ -24,6 +24,30 @@ from skimage import morphology, segmentation
 from scipy import ndimage
 
 
+def px_radius(um, phys_size_um):
+    """Microns → a whole-pixel morphological radius on an axis of ``phys_size_um`` µm/px. 0 stays off,
+    and a value the user SET is at least 1 px — rounding it to "off" reads as the control being broken."""
+    um = float(um)
+    if um <= 0:
+        return 0
+    return max(1, int(round(um / max(float(phys_size_um), 1e-6))))
+
+
+def halo_labels(labels, radius_px, whole_cell=False):
+    """The halo store for ``labels``: each object grown by ``radius_px``, keeping its id, so Measure
+    pairs it with its object (``halo_{measure}_intensity_N``).
+
+    A RING by default (the grown object minus the object itself), so a marker is read around the
+    object rather than diluted by its inside; ``whole_cell`` keeps the whole grown object. Growth stops
+    where two objects meet (``expand_labels``), so rings never overlap. Shared by every segmenter that
+    offers ``haloSize`` — SegmentationUtils' subclasses and ``segment.ridges``.
+    """
+    grown = segmentation.expand_labels(labels, radius_px)
+    if not whole_cell:
+        grown[labels > 0] = 0
+    return grown.astype(labels.dtype, copy=False)
+
+
 def count_labels(arr):
     """Number of distinct non-zero label IDs in a label array — the objective cell count for QC.
     Label IDs are assigned globally-incrementing across tiles AND timepoints, so this is the total
@@ -43,7 +67,11 @@ def object_stats(frame_sizes, voxel_size_um, is_3d):
     """Summary of a run's objects for the segmentation QC (`seg.*` findings, `segmentation.jl`).
 
     `frame_sizes` is one array of per-object voxel counts per timepoint (`label_sizes`, in frame
-    order); `voxel_size_um` is `(x, y, z)` in microns. Returns the raw numbers ONLY — every threshold
+    order); `voxel_size_um` is `(x, y, z)` in microns, None for an axis the image has no size for.
+    A diameter needs every axis it spans: one missing axis read as 1 µm beside a real 0.5 µm one gives a
+    number in no unit, which the QC would judge against `cellDiameter` — so on a PARTIAL calibration
+    `eqDiameterUm` is left out and the size findings skip, as for an empty run. With no calibration at
+    all every axis is 1 (voxels), matching how the runner reads `cellDiameter` on such an image. Returns the raw numbers ONLY — every threshold
     lives in Julia (`seg_object_qc_findings`), so a band can move without touching the runner:
 
       frameCounts    - objects per timepoint
@@ -56,13 +84,17 @@ def object_stats(frame_sizes, voxel_size_um, is_3d):
     frame_counts = [int(np.asarray(s).size) for s in frame_sizes]
     sizes = (np.concatenate([np.asarray(s, dtype=np.float64) for s in frame_sizes])
              if frame_sizes else np.zeros(0))
-    px, py, pz = (float(v) for v in voxel_size_um)
-    if is_3d:
-        eq = np.cbrt(6.0 * sizes * px * py * pz / np.pi)
-    else:
-        eq = 2.0 * np.sqrt(sizes * px * py / np.pi)
+    spanned = list(voxel_size_um[:3] if is_3d else voxel_size_um[:2])
+    if all(v is None for v in spanned):
+        spanned = [1.0] * len(spanned)     # uncalibrated: voxels, as `cellDiameter` is read then too
+    calibrated = all(v is not None for v in spanned)
+    px, py, pz = (spanned + [1.0])[:3]
     out = {'frameCounts': frame_counts, 'nObjects': int(sizes.size), 'is3D': bool(is_3d)}
-    if sizes.size:
+    if sizes.size and calibrated:
+        if is_3d:
+            eq = np.cbrt(6.0 * sizes * float(px) * float(py) * float(pz) / np.pi)
+        else:
+            eq = 2.0 * np.sqrt(sizes * float(px) * float(py) / np.pi)
         out['eqDiameterUm'] = [float(v) for v in np.percentile(eq, np.arange(101))]
     return out
 
@@ -308,9 +340,8 @@ class SegmentationUtils:
         return 0.0 if um <= 0 else um / max(self.phys_size_x, 1e-6)
 
     def _px_radius(self, um):
-        """Microns → a whole-pixel morphological radius. 0 stays off; anything set is at least 1 px."""
-        px = self.px_from_um(um)
-        return 0 if px <= 0 else max(1, int(round(px)))
+        """Microns → a whole-pixel morphological radius — see the module ``px_radius``."""
+        return px_radius(um, self.phys_size_x)
 
     def px_area_from_um2(self, um2):
         """Square microns → pixel COUNT. Uses both axes: assuming square pixels is fine on this
@@ -929,8 +960,8 @@ class SegmentationUtils:
         # beside `labelCounts`.
         self.object_stats = object_stats(
             frame_sizes,
-            (self.phys_size_x, self.phys_size_y,
-             dim_utils.im_physical_size_um('z', default=1.0) if dim_utils else 1.0),
+            tuple(dim_utils.im_physical_size_um(ax, default=None) for ax in 'xyz')
+            if dim_utils else (1.0, 1.0, 1.0),
             is_3d)
         if seam_totals:
             self.object_stats['seam'] = seam_totals
@@ -1368,16 +1399,8 @@ class SegmentationUtils:
         return arr
 
     def halo_labels(self, labels):
-        """The halo store for ``labels``: each object grown by ``halo_size`` px, keeping its id.
-
-        A RING by default (the grown object minus the object itself), so a membrane marker is read
-        around the nucleus rather than diluted by its inside; ``halo_whole_cell`` keeps the whole grown
-        object. Growth stops where two objects meet (``expand_labels``), so rings never overlap.
-        """
-        grown = segmentation.expand_labels(labels, self.halo_size)
-        if not self.halo_whole_cell:
-            grown[labels > 0] = 0
-        return grown.astype(labels.dtype, copy=False)
+        """The halo store for ``labels`` at this run's ``halo_size`` — see the module ``halo_labels``."""
+        return halo_labels(labels, self.halo_size, self.halo_whole_cell)
 
     # The two Y/X faces of each axis, as an index into the LAST two axes of `vol` — so one table
     # serves a 2D [Y,X] mask and a 3D [Z,Y,X] volume (`Ellipsis` absorbs the leading axes).

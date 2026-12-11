@@ -16,7 +16,8 @@
 <script setup lang="ts">
 import { colourByGroups, fetchColourByColumns, NO_COLOUR_BY, type ColourByColumns } from '../../utils/viewer/colourByColumns'
 import SearchSelect from '../../components/SearchSelect.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { latestRun } from '../../utils/debouncedLatest'
 import { useProjectStore } from '../../stores/project'
 import { useProjectMetaStore } from '../../stores/projectMeta'
 import { useSettingsStore } from '../../stores/settings'
@@ -33,7 +34,7 @@ import { versionsFromConfig, compareSuffix, compareActionTip,
          type CompareLayout, type CompareContrast } from '../../utils/movieCompare'
 import SwatchSelect, { type SwatchOption } from '../../components/SwatchSelect.vue'
 import ChipSelect, { type ChipOption } from '../../components/ChipSelect.vue'
-import { maskColourOptions, type MaskColour } from '../../utils/maskPopTable'
+import { maskColourFor } from '../../utils/maskPopTable'
 import { makePopPathRemap, remapPopKeys, type PopIdent } from '../../utils/popRenameRemap'
 import SceneAid from '../../components/SceneAid.vue'
 import { buildOverlayScene, drawsTails, renderOverlayPreview } from './overlayPreview'
@@ -168,15 +169,16 @@ const compareShapeNow = computed(() =>
   compareShape(compareVersions.value, compareSegmentations.value, compareLayout.value))
 const compareContrast = computed<CompareContrast>({
   get: () => cfg.value.compareContrast ?? COMPARE_CONTRAST_DEFAULT, set: v => patch({ compareContrast: v }) })
-const colourBy     = computed<string>({ get: () => cfg.value.colourBy ?? '',         set: v => patch({ colourBy: v }) })
+const colourBy     = computed<string>({ get: () => cfg.value.colourBy ?? '',         set: v => patch({ colourBy: v, ...maskFor(cellIds.value, v) }) })
 const showTracks   = computed<boolean>({ get: () => !!cfg.value.showTracks,          set: v => patch({ showTracks: v }) })
 const showTrackclust = computed<boolean>({ get: () => !!cfg.value.showTrackclust,    set: v => patch({ showTrackclust: v }) })
 const showGated    = computed<boolean>({ get: () => !!cfg.value.showGatedTracks,     set: v => patch({ showGatedTracks: v }) })
 const showPops     = computed<boolean>({ get: () => !!cfg.value.showPopulations,     set: v => patch({ showPopulations: v }) })
-// The mask's *Colour*, as the viewer's (`maskColourOptions`) — a config saved before it reads as what it
-// drew (`batchMaskColour`). Track clusters on offer whenever a selected image is a timecourse.
-const maskColour   = computed<MaskColour>({ get: () => batchMaskColour(cfg.value), set: v => patch({ maskColour: v }) })
-const maskColourOpts = computed(() => maskColourOptions(tFrames.value > 1, maskColour.value))
+// The mask, as the viewer's: *cell ids*, else as the points by the one *Colour* pick (`maskColourFor`),
+// written on each edit of either (and on the changes below, `settleMask`).
+const maskFor = (ids: boolean, cb: string) => ({ maskColour: maskColourFor(ids ? 'id' : 'pops', {
+  colourBy: cb, track: obsCols.value.trackClusters.includes(cb), popsOn: showPops.value, timecourse: tFrames.value > 1 }) })
+const cellIds      = computed<boolean>({ get: () => batchMaskColour(cfg.value) === 'id', set: v => patch(maskFor(v, colourBy.value)) })
 // A viewer look's pops (every segmentation's, its eyes) until a pop pick here (`BATCH_POP_EDIT`).
 const popsFromView = computed(() => !!cfg.value.popAllSegmentations)
 const popType      = computed<string>({ get: () => cfg.value.popType ?? 'flow',      set: v => patch({ popType: v, ...BATCH_POP_EDIT }) })
@@ -234,8 +236,8 @@ const attrOptions = computed<ChipOption[]>(() => {
 // Channels actually shown in the movie (have a colormap), in channel order — what the token expands to.
 const shownChannels = computed(() => channelList.value.filter(c => channels.value[c]))
 
-// Overlay toggles — four independent feature flags surfaced as one multi-select chip row. (The mask's
-// colour is its own pick, `maskColour`, beside the mask.)
+// Overlay toggles — four independent feature flags surfaced as one multi-select chip row. (The mask is
+// coloured as the points unless *Cell ids*, beside the mask — `maskFor`.)
 const OVERLAY_OPTIONS: ChipOption[] = [
   { value: 'tracks',     label: '', icon: 'pi pi-directions',     tip: 'Tracks — all tracked segmentations' },
   { value: 'trackclust', label: '', icon: 'pi pi-sitemap',        tip: 'Track-cluster populations' },
@@ -252,14 +254,35 @@ const overlaysModel = computed<string[]>({
 // ── colour-by options (obs columns of a representative segmentation) ───────────
 const obsCols = ref<ColourByColumns>(NO_COLOUR_BY)
 // cell columns and markers, searchable — a 60-marker panel is past a native select
-const colourGroups = computed(() => colourByGroups(obsCols.value, {}, '— none (population / default colour) —'))
-async function loadObs() {
+const colourGroups = computed(() => colourByGroups(obsCols.value))
+// latest-wins: an image or segmentation switch whose earlier reply lands last must not offer its columns
+const obsLoader = latestRun<{ projectUid: string; uid: string; seg: string }>(async (a, isCurrent) => {
+  const cols = await fetchColourByColumns(a.projectUid, a.uid, a.seg)
+  if (isCurrent()) obsCols.value = cols
+})
+function loadObs() {
   const uid = props.selectedUids[0]
   const projectUid = projectMeta.current?.uid
   const seg = segNames.value[0]
-  obsCols.value = uid && projectUid && seg ? await fetchColourByColumns(projectUid, uid, seg) : NO_COLOUR_BY
+  if (!uid || !projectUid || !seg) { obsLoader.cancel(); obsCols.value = NO_COLOUR_BY; return }
+  void obsLoader.run({ projectUid, uid, seg })
 }
 watch(() => [props.selectedUids[0], segNames.value[0]] as const, loadObs, { immediate: true })
+// The mask (`maskFor`) is worked out again when what it reads changes: Populations toggled here (pops
+// on → only the shown pops are shaded) and, for a mask set here, the selection's frames (track
+// clusters colour a timecourse's mask) or its columns arriving (whether the pick is a track clustering
+// is theirs to say) — the last settles it whatever order they land in. A look's mask (`fillFromView`
+// clears `maskColour`, `batchMaskColour` reads the look's keys) stays as the viewer drew it — unless
+// it is a track-cluster mask and the selection holds no timecourse, which the viewer never draws.
+const settleMask = (edit = false) => {
+  if (!edit && !imgs.value.length) return            // nothing selected (or not loaded) is not stills
+  const lookTrackOnStills = batchMaskColour(cfg.value) === 'trackclust' && tFrames.value <= 1
+  if (!edit && cfg.value.maskColour === undefined && !lookTrackOnStills) return
+  const m = maskFor(cellIds.value, colourBy.value)
+  if (cfg.value.maskColour !== m.maskColour) patch(m)
+}
+watch(showPops, () => settleMask(true))
+watch([tFrames, obsCols], () => settleMask())
 
 // ── populations to draw (paths from the representative image's pop tree) ─────────
 // The batch shares ONE config across the selection, but pop paths live per-image. Fetching the
@@ -272,15 +295,23 @@ watch(() => [props.selectedUids[0], segNames.value[0]] as const, loadObs, { imme
 interface PopNode { name: string; uid?: string; children?: PopNode[]; transient?: boolean }
 interface PopTree { populations?: PopNode[] }
 const popPaths = ref<{ path: string; label: string; uid: string }[]>([])
-async function loadPopPaths() {
+// latest-wins: a stale tree landing after a switch would also prune the saved popsFilter (watch below)
+type PopTreeQuery = { projectUid: string; uid: string; seg: string; pt: string }
+const popPathsLoader = latestRun<PopTreeQuery>((q, isCurrent) => readPopPaths(q, isCurrent))
+onBeforeUnmount(() => { popPathsLoader.cancel(); obsLoader.cancel() })
+function loadPopPaths() {
   const uid = props.selectedUids[0]
   const projectUid = projectMeta.current?.uid
   const seg = popValueName.value
   const pt = popType.value
-  if (!uid || !projectUid || !seg || !pt) { popPaths.value = []; return }
+  if (!uid || !projectUid || !seg || !pt) { popPathsLoader.cancel(); popPaths.value = []; return }
+  void popPathsLoader.run({ projectUid, uid, seg, pt })
+}
+async function readPopPaths({ projectUid, uid, seg, pt }: PopTreeQuery, isCurrent: () => boolean) {
   try {
     const res = await tryApi(getJson<{ tree?: PopTree }>('/api/gating/pop-tree',
       { query: { projectUid, imageUid: uid, valueName: seg, popType: pt } }))
+    if (!isCurrent()) return
     if (!res.ok) { popPaths.value = []; return }
     const j = res.data ?? {}
     const out: { path: string; label: string; uid: string }[] = []
@@ -294,7 +325,7 @@ async function loadPopPaths() {
     }
     walk(j.tree?.populations, 'root', 0)
     popPaths.value = out
-  } catch { popPaths.value = [] }
+  } catch { if (isCurrent()) popPaths.value = [] }
 }
 watch(() => [props.selectedUids[0], popValueName.value, popType.value] as const, loadPopPaths, { immediate: true })
 // Selected pop paths — persist under `popsFilter`. Empty = draw ALL pops (backend rule).
@@ -667,11 +698,11 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
         </template>
       </section>
 
-      <!-- Colour by -->
+      <!-- Colour — the viewer's one pick: points, mask and ribbons -->
       <section class="bm-sec cc-panel-section">
-        <h3 class="cc-panel-heading cc-eyebrow cc-fs-2xs" v-tooltip.left="'Measure used to colour tracks / labels'">Colour by</h3>
-        <SearchSelect v-model="colourBy" :groups="colourGroups" aria-label="Colour by"
-                      v-tooltip.bottom="'Cell measure mapped to track and label colour'" />
+        <h3 class="cc-panel-heading cc-eyebrow cc-fs-2xs" v-tooltip.left="'Colours points, masks and ribbons'">Colour</h3>
+        <SearchSelect v-model="colourBy" :groups="colourGroups" aria-label="Colour"
+                      v-tooltip.bottom="'Populations, track clusters or a measure'" />
       </section>
 
       <!-- Versions and masks — one chip = that version / mask, two or more = a side-by-side comparison.
@@ -686,10 +717,8 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
                               v-model:layout="compareLayout"
                               v-model:contrast="compareContrast" />
         <div v-if="compareSegmentations.length" class="bm-inset">
-          <span class="bm-lbl cc-muted">mask colour</span>
-          <select v-model="maskColour" class="bm-mini" aria-label="Colour mask by" v-tooltip.bottom="'What colours the mask'">
-            <option v-for="o in maskColourOpts" :key="o.value" :value="o.value" :title="o.tip">{{ o.label }}</option>
-          </select>
+          <CcToggle v-model="cellIds" class="cc-fs-2xs" label="Cell ids" aria-label="Colour the mask by cell id"
+                    v-tooltip.bottom="'A colour per cell — off: coloured as the points'" />
         </div>
       </section>
 

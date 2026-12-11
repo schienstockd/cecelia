@@ -114,7 +114,8 @@ function _mr_missing_pops(fn::AbstractString, entries, defined::Set{String})::Ve
     # every done run, every group entry: one image clustered on a removed pop is enough to check
     for e in entries
         run_entry_status(e) == "done" || continue
-        flat = _hp_flat(run_log_row(e).params, _history_param_defaults(String(fn)), _history_leaves(String(fn)))
+        row = run_log_row(e)
+        flat = _hp_flat(row.params, _history_param_defaults(String(fn)), _history_leaves(String(fn)); row.group_keys)
         vals = merge(defaults, Dict{String,Any}(k => v[1] for (k, v) in flat))
         vn = [v[1] for (k, v) in flat if (s = _mr_slot(k); s[1] == "valueName" && isempty(s[2]))]
         own = string(something(isempty(vn) ? nothing : first(vn), VERSIONED_DEFAULT_VAL))
@@ -401,15 +402,22 @@ end
 
 # A node's params as the run recorded them (`node_params`, before the per-image steps), only what
 # differs from the spec default — the same comparison as the parameter table's `changedFromDefault`.
-function _mr_node_params(run, n)::String
+# `um_scales`: the µm factors (`um_auto_scale`) of the images the node ran on. `node_params` is recorded
+# with `um_scale = nothing`, so a µm key in it was pinned by the node; each image ran it against its own
+# scaled default, so a value is changed when it differs from the default at ANY of those scales.
+function _mr_node_params(run, n; um_scales = (1.0,))::String
     np = run.node_params === nothing ? nothing : get(run.node_params, n.id, nothing)
     np isa AbstractDict || return "not recorded"
-    flat = _hp_flat(Dict{String,Any}(string(k) => v for (k, v) in np), _history_param_defaults(n.fn), _history_leaves(n.fn))
+    params = Dict{String,Any}(string(k) => v for (k, v) in np)
+    leaves = _history_leaves(n.fn)
+    flats = [_hp_flat(params, _history_param_defaults(n.fn; um_scale = s), leaves)
+             for s in unique(isempty(um_scales) ? [1.0] : collect(um_scales))]
     changed = String[]
-    for k in sort!(collect(keys(flat)))
+    for k in sort!(collect(keys(first(flats))))
         (startswith(k, "_") || is_bookkeeping_param(k)) && continue
-        v, d = flat[k]
-        (d === missing ? _hp_empty(v) : _hp_key(v) == _hp_key(d)) || push!(changed, "$k=$(_hp_show(v))")
+        v = first(flats)[k][1]
+        same = all(f -> (d = f[k][2]; d === missing ? _hp_empty(v) : _hp_key(v) == _hp_key(d)), flats)
+        same || push!(changed, "$k=$(_hp_show(v))")
     end
     isempty(changed) ? "defaults" : join(changed, "; ")
 end
@@ -443,11 +451,14 @@ function _mr_chain(proj::CciaProject, run, ents, names, ai_lines)::Vector{String
     label_of(fn) = (spec = try _task_spec(_task_from_fun_name(fn)) catch; nothing end;
                     spec isa AbstractDict ? string(get(spec, "label", fn)) : fn)
     dup = Set(l for l in (label_of(n.fn) for n in nodes) if count(==(l), label_of.(getfield.(nodes, :fn))) > 1)
+    scale_cache = Dict{String,Float64}()
+    um_scales = unique(_history_um_scale(proj, u, scale_cache) for u in run.image_uids)
     for (i, n) in enumerate(nodes)
         counts = Dict{String,Int}(); reasons = Set{String}(); ids = Set{String}()
         for uid in run.image_uids
             st = get(get(run.image_states, uid, Dict{String,Any}()), n.id, nothing)
-            s = st === nothing ? "not reached" : string(st.status)
+            # a reused node is `done` but ran nothing in this run (tasks/chain/reuse.jl): say so, never "done"
+            s = st === nothing ? "not reached" : st.reused !== nothing ? "reused" : string(st.status)
             counts[s] = get(counts, s, 0) + 1
             st !== nothing && st.reason !== nothing && push!(reasons, st.reason)
             st !== nothing && st.task_id !== nothing && push!(ids, st.task_id)
@@ -460,10 +471,11 @@ function _mr_chain(proj::CciaProject, run, ents, names, ai_lines)::Vector{String
         a = isempty(ats) ? nothing : minimum(ats); b = isempty(fins) ? nothing : maximum(fins)
         label = label_of(n.fn)
         label in dup && (label *= " (node $(n.id))")
-        push!(md, "| $i | $(_mr_md(label)) | `$(n.fn)` | $(string(n.scope)) | $(_mr_md(_mr_node_params(run, n))) | $(_mr_md(status)) | " *
+        push!(md, "| $i | $(_mr_md(label)) | `$(n.fn)` | $(string(n.scope)) | $(_mr_md(_mr_node_params(run, n; um_scales))) | $(_mr_md(status)) | " *
                   "$(_mr_fmt(a)) | $(_mr_fmt(b)) | $(_mr_took(a, b)) |")
     end
-    push!(md, "", "Times are the run log's local wall-clock times; a blank time was not recorded.", "")
+    push!(md, "", "Times are the run log's local wall-clock times; a blank time was not recorded " *
+              "(a `reused` step ran nothing in this run: it kept an earlier run's output).", "")
 
     push!(md, "### Cohort QC", "")
     # the set's stored cohort sidecars for the run's steps. A check is per set and the record keeps no

@@ -176,18 +176,23 @@ outlives worktrees). Nothing there is public. Before each weekly judge pass, `pi
 the asks whose PRs have merged into one `requests/<date>` PR to `docs/requests/`: read it, cut or
 rewrite what shouldn't be public, and merge. `pixi run requests -- --dry-run` prints what it would
 offer and writes nothing; `JUDGE_REQUESTS=0` in the judge unit skips a week (nothing is lost: the
-records wait). Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
+records wait). Each run also replays the last 14 days of transcripts and adds a `recovered` record
+for a merged PR whose create the guard missed (a `cd $W && gh pr create`, say); the log names them.
+Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 
 ### Park a session for the evening
 
 When a session is cleared to finish on its own, type `! pixi run park` in its window (no model turn),
 then close the window. At 20:00 a timer (`scripts/judge/systemd/park-release.timer`) resumes every parked
-session in the background with `claude --bg --resume`, telling it: commit, open the PR, merge when green
-with `gh pr merge --auto`, fix CI and conflicts, stop when merged or when it needs you.
+session in the background with `claude --bg --resume`, telling it to work through the whole arc on its
+own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto`, fix CI and
+conflicts, stop when merged or when it needs you.
 `! pixi run park "<message>"` tells one session something else; `pixi run release` releases now;
 `pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out.
 
 - **Skipped:** a session whose window is still open (a resume would start a copy).
+- **Usage limit:** a released session the limit stops (at release, or any time after) is resumed
+  with "continue" within 15 min of the reset (`park-resume.timer`, every 15 min all day; at most 3 times a day).
 - **Morning:** released sessions are background rows in `pixi run agents`, with their PR and CI;
   `claude attach <id>` opens one that asks something, and `! pixi run park` parks it again.
 - **Tidy:** the nightly fix run ends with `pixi run park-finish` (stops the released sessions whose PR
@@ -195,6 +200,22 @@ with `gh pr merge --auto`, fix CI and conflicts, stop when merged or when it nee
 - **Ledger:** what release sends is not recorded as your ask or approval.
 
 Design: [`todo/PARK_RELEASE_PLAN.md`](todo/PARK_RELEASE_PLAN.md).
+
+### Hand off a bug without opening a window
+
+`pixi run ask "<what is wrong>"` makes a worktree (`cecelia-ask-<id>`, branch `ask-<id>`; the bootstrap
+takes a few minutes) and starts a background session there with the same release line as a parked
+session: whole arc, merge when green, no check-ins. `--clip` adds the screenshot on the clipboard,
+`--image <file>…` others; `--park` waits for the 20:00 release instead of starting now.
+
+- **Watch:** it is a row named `ask-<id>` in `pixi run agents` and `pixi run recital-console`,
+  flagged `asks` when it stops on a question.
+- **Answer:** `pixi run ask --answer <id> "<text>"` (or `--file <answers.md>`) sends it now; a busy
+  session gets it at 20:00. `claude attach <id>` to talk it through instead.
+- **Tidy and ledger:** as for parked sessions. The ledger keeps your ask and your answers, not the
+  appended release line.
+
+Design: [`todo/ASK_QUEUE_PLAN.md`](todo/ASK_QUEUE_PLAN.md).
 
 ## What to press after you change something
 
@@ -754,7 +775,7 @@ tested on that movie) and in the viewer overlay test (`if sizes[3] != 1.0` — n
   let the test skip with its warning. If a synthesised fixture with a known answer would do
   (`synthetic = true` — distances, band edges, a unit conversion), build it yourself like `CONTMESH`;
   only real-data behaviour waits for the maintainer — the weekly judge matches the request against
-  their projects and stages a cut under the cap outside the repo (`pixi run judge-fixtures` shows it),
+  their projects and stages a cut under the cap outside the repo (`pixi run judge-review` asks about it),
   and `pixi run fixture-accept -- <id>` takes it into `test-data/projects/FX<uid>` once they have looked
   at it. A PR reservation that says "not run on <X> data"
   names the request id. The registry testset fails once a registered fixture meets an open request, so

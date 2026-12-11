@@ -2,6 +2,7 @@
   "task": "ridges",
   "fun_name": "segment.ridges",
   "label": "Ridge segmentation",
+  "citations": ["10.7717/peerj.453", { "doi": "10.1002/cyto.a.20022", "showIf": {"filter": "meijering"} }, { "doi": "10.1016/S1361-8415(98)80009-1", "showIf": {"filter": "sato"} }, { "doi": "10.1007/BFb0056195", "showIf": {"filter": "frangi"} }],
   "purpose": "Segment fibres and other ridge-like structure in one channel",
   "useWhen": [
     "Collagen (SHG) or other label-free structure (THG)",
@@ -117,6 +118,24 @@
           "step": 1,
           "default": 5,
           "tip": "Drop connected components smaller than this in pixels; 0 keeps everything"
+        },
+        {
+          "key": "haloSize",
+          "label": "Halo (µm)",
+          "unit": "um",
+          "type": "float",
+          "min": 0.0,
+          "max": 10.0,
+          "step": 0.25,
+          "default": 0.0,
+          "tip": "Also save a ring around each fibre, to measure markers next to it (0 = off)"
+        },
+        {
+          "key": "haloWholeCell",
+          "label": "Halo includes fibre",
+          "type": "bool",
+          "default": false,
+          "tip": "Save the grown fibre instead of only the ring"
         }
       ]
     }
