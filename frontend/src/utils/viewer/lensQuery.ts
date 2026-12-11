@@ -58,6 +58,9 @@ export interface FigureLens {
   images?: string[]
   /** what was on screen at Find similar — reopening restores it */
   look?: LensLook
+  /** why its scores no longer match the region run they read (that run was re-run or deleted since —
+   *  `lens_score_stale`, set by the listing); '' or absent = current */
+  stale?: string
 }
 
 /** What was toggled on screen when Find similar ran — the view (channels, camera, frame) and the

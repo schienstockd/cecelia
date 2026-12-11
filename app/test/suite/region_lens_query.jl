@@ -92,3 +92,61 @@ end
     @test Cecelia.fixed_colour_range("spatial.comp.cells_B.default") === nothing
     @test Cecelia.fixed_colour_range("regions.default") === nothing
 end
+
+@testset "lens scores go stale when their region run is re-run" begin
+    mktempdir() do d
+        props = joinpath(d, "default.h5ad")      # the sidecars sit beside it; the table itself is not read
+        comp(b) = ["spatial.comp.$b.default" for b in b]
+        run!(feats, at) = Cecelia._write_clust_features!(props, "default", feats, ["img1"]; family = "regions", at = at)
+        run!(comp(["B", "T"]), "2026-12-01T10:00:00")
+        @test Cecelia.lens_score_stale(props, "lens1") === nothing          # no record: nothing to compare
+        Cecelia.write_lens_record!(props, "lens1", "default")
+        @test Cecelia.lens_score_stale(props, "lens1") === nothing          # built on the run as it stands
+        # re-run on another basis: the composition the scores read is gone
+        run!(comp(["B", "DC"]), "2026-12-02T10:00:00")
+        @test occursin("another basis", Cecelia.lens_score_stale(props, "lens1"))
+        # re-run on the same basis: the composition was recomputed
+        run!(comp(["B", "T"]), "2026-12-03T10:00:00")
+        @test occursin("re-run since", Cecelia.lens_score_stale(props, "lens1"))
+        # a fresh query on the current run is current again; another lens keeps its own record
+        Cecelia.write_lens_record!(props, "lens2", "default")
+        @test Cecelia.lens_score_stale(props, "lens2") === nothing
+        @test Cecelia.lens_score_stale(props, "lens1") !== nothing
+        # the run deleted
+        rm(Cecelia._clustfeatures_path(props))
+        @test occursin("is gone", Cecelia.lens_score_stale(props, "lens2"))
+        # deleting the scores drops their record; the file goes with the last one
+        Cecelia.drop_lens_record!(props, "lens1"); Cecelia.drop_lens_record!(props, "lens2")
+        @test !isfile(Cecelia.lens_record_path(props))
+        # a query on a run with no record writes none
+        Cecelia.write_lens_record!(props, "lens3", "default")
+        @test !isfile(Cecelia.lens_record_path(props))
+    end
+end
+
+@testset "the Runs tab lists a lens on a re-run region run as stale" begin
+    fx = fixture_for(:cells, :real)                    # any real cell table: the lens column is made up
+    if fx === nothing
+        @test_skip "no real cells fixture"
+    else
+        h5 = fixture_table(fx)
+        proj = create_project!(name = "lens-runs-$(rand(1000:9999))")
+        img  = add_image!(add_set!(proj; name = "s"); name = "a")
+        img.label_props = Dict("B" => "B.h5ad"); save!(img)
+        props = Cecelia.img_label_props_path(img, "B")
+        mkpath(dirname(props)); cp(h5, props)
+        labs = (label_props(props) |> select_cols(["label"]) |> as_df).label
+        label_props(props) |> add_obs(DataFrame("label" => labs, "spatial.lens.lens1" => zeros(length(labs)))) |> save!
+        run!(at) = Cecelia._write_clust_features!(props, "alpha", ["spatial.comp.x.alpha", "spatial.comp.y.alpha"],
+                                                  [img.uid]; family = "regions", at = at)
+        run!("2026-12-01T10:00:00")
+        Cecelia.write_lens_record!(props, "lens1", "alpha")
+        lens(img) = only(filter(r -> r.kind == "lensScores", list_analysis_runs(init_object(proj.uid, img.uid))))
+        @test lens(img).label == "lens1"
+        run!("2026-12-02T10:00:00")                      # Cluster regions re-run under the same suffix
+        @test lens(img).label == "lens1 (stale — re-run Find similar)"
+        @test lens(img).key == "lens1"                   # identity unchanged: the delete still finds it
+        @test delete_analysis_run!(init_object(proj.uid, img.uid), "lensScores", "lens1")
+        @test !isfile(Cecelia.lens_record_path(props))   # the record goes with its scores
+    end
+end
