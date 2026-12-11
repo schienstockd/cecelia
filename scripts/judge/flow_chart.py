@@ -1,4 +1,4 @@
-"""Findings flow — the public picture (`docs/ai-assist/AGENT_RECORD.md`) of where every reviewer finding went, start to finish.
+"""Findings flow — the README's picture of where every reviewer finding went, start to finish.
 
 Four columns, each a stacked bar to its own scale (the last is a few dozen against the first's
 hundreds), joined by a band from the part that flows on:

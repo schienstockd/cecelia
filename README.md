@@ -134,8 +134,6 @@ Running from source with hot-reload (`pixi run dev`) is covered in [`docs/DEV.md
 
 ## How this software was built
 
-<p align="center"><img src="frontend/public/readme-workflow.svg" alt="Ask (docs/archive/, docs/requests/) → Design (docs/todo/*_PLAN.md, reviewed by the plan review before it is shown) → Ship (PRs · CI · convention tests) → Land (docs/<AREA>.md · MILESTONES.md); worked example on the chain scheduler" width="100%"></p>
-
 This software was developed almost entirely with [Claude Code](https://claude.com/claude-code)
 (Anthropic), using the Claude Opus and Claude Sonnet models, under the Garvan Institute of Medical
 Research enterprise license. The field hasn't settled on how to develop, disclose, credit or
@@ -162,10 +160,16 @@ judge pass:
 read the diff. They look for a fix that missed sibling call sites, code that duplicates a helper or
 breaks a convention, a change that makes a result silently wrong, and a design plan whose claims
 don't hold. A git hook blocks the commit until every required finding is resolved, and each outcome is
-logged. Once a week an unattended judge re-checks what wasn't fixed and files the real bugs. Where
-the findings went, with charts redrawn each week:
-[`docs/ai-assist/AGENT_RECORD.md`](docs/ai-assist/AGENT_RECORD.md). The setup is recent and is
-still being measured ([`docs/ai-assist/`](docs/ai-assist/GOVERNANCE_INDEX.md)).
+logged. Once a week an unattended judge re-checks what wasn't fixed and files the real bugs. The
+setup is recent and is still being measured ([`docs/ai-assist/`](docs/ai-assist/GOVERNANCE_INDEX.md)).
+Where the findings went, and how the reviews go week by week, both redrawn by the judge:
+
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/findings-flow.svg" alt="Where the reviewers' findings went since logging began, redrawn by the weekly judge, each column to its own scale. Recital: findings fixed in the commit, not fixed, and untagged plausible or inferred notes. Below it, the steps from the unfixed notes to the bug check's bugs: wrong-home notes feed only the rule count; notes already gone when the judge first read them aren't listed; notes logged since the last pass wait for the next; notes on one function merge into one bug; errors from unattended agent runs are added. Bug check: bugs already gone or not a bug, waiting, or sent to a verify agent. Verify agent: not a bug, parked as not live yet, not checked yet, or real. Real bugs: fixed, open with a GitHub issue, open and not filed yet, or won't fix. Plan-review findings aren't in it: they never reach the bug check. The counts are in effectiveness.json on the judge-assets branch." width="100%"></p>
+
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/effectiveness.svg" alt="Chart of the agents' pre-commit reviews since the week of 28 September 2026, six panels: changes reviewed and PRs merged per week; the share of findings fixed before commit per week, for each reviewer (fan-out audit, convention check, result review and plan review); at each weekly judge pass, the real bugs still open stacked by how long since they were flagged (under 1 week, 1 to 2 weeks, over 2 weeks), with how many that pass found fixed; the judge's tokens per pass by stage (verify, sweep, rules); the median wait for each reviewer per week; and the reviewers' own tokens per week once a whole week is logged. The week still running isn't drawn; a hollow point with an asterisk is a week only partly logged or under 10 sessions. Early data: no trend fitted; the numbers are in the image description and in effectiveness.json on the judge-assets branch." width="100%"></p>
+
+What the charts count, what they can't tell you, and how a finding is routed:
+[`docs/ai-assist/AGENT_RECORD.md`](docs/ai-assist/AGENT_RECORD.md).
 
 **The architecture is checked, not just drawn.** [`docs/architecture/`](docs/architecture/README.md)
 maps processes, cross-language boundaries and key flows, mostly generated from the code. Three

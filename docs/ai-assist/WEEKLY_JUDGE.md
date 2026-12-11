@@ -565,8 +565,8 @@ included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/ti
 
 ## The chart
 
-The README embeds `week-by-area.svg` from the orphan `judge-assets` branch, and
-[`AGENT_RECORD.md`](AGENT_RECORD.md) the other two. `week-by-area.svg`
+The README embeds three SVGs from the orphan `judge-assets` branch, and
+[`AGENT_RECORD.md`](AGENT_RECORD.md) repeats the two review charts. `week-by-area.svg`
 (`week_chart.py`): the seven days up to the newest pass, each merged PR in one area by the files it
 changed (weighted by lines, its title one more vote; on the hand-labelled week of 5 Dec the rule agreed
 on 80 of 96 PRs), split by who started it (a typed ask in the request store; a judge-review brief: a `fix-…` branch
