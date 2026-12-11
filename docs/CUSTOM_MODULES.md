@@ -182,11 +182,12 @@ Follow the same invariants as built-in tasks (see [`docs/MODULES.md`](MODULES.md
   written against the old behaviour, which created a fixed set of directories at import, has to add
   the `mkpath` it was relying on. `Cecelia.task_run_dir` makes its own, so `run_py` needs nothing.
 
-Two runnable examples ship in [`docs/examples/custom-modules/`](examples/custom-modules/) — copy the
+Three runnable examples ship in [`docs/examples/custom-modules/`](examples/custom-modules/) — copy the
 category folders into `<config_dir>/modules/`:
 - `behaviour.exampleNormalise` — minimal, Julia-only, in an existing category.
 - `customExamples.trackContext` — Julia **and** Python, nested params, in a **new** category (so it
   also demonstrates the generic `/custom/:category` page).
+- `customExamples.trackContextNorm` — a composite of the two (*A composite*, below).
 
 ### 3. `<category>/<name>_run.py` — optional compute
 
@@ -207,6 +208,29 @@ clean exit. (Your runner's own category folder is also on `sys.path[0]` since it
 absolute path, so a co-located sibling `.py` imports directly.) Your `_run.py` reads params via
 `cecelia.utils.script_utils.script_params()` — see the built-in runners under `app/src/tasks/` for
 the pattern. **No `sys.path` bootstrapping.**
+
+## A composite — run existing tasks in sequence
+
+To offer two or more registered tasks (built-in or custom) as one Run, write a JSON that lists their
+`fun_name`s under `composite`, and a `.jl` that registers it as a `CompositeTask` — no struct, no
+`_run_task`:
+
+```json
+{ "fun_name": "customExamples.trackContextNorm", "label": "Track context, then normalise",
+  "category": "customExamples", "env": ["local"], "resource_pool": "default", "scope": "image",
+  "composite": ["customExamples.trackContext", "behaviour.exampleNormalise"] }
+```
+
+```julia
+Cecelia.register_task!("customExamples.trackContextNorm",
+                       Cecelia.CompositeTask("customExamples.trackContextNorm");
+                       spec = joinpath(@__DIR__, "trackContextNorm.json"))
+```
+
+The form is the steps' params merged (no `params` of your own), each step's output `valueName` is
+handed to the next, and a failing step stops the run. The rules — `hideInComposite`,
+`outputValueName`, intermediate clean-up — are the built-in ones: [`docs/MODULES.md`](MODULES.md) →
+*Composite tasks*. Runnable copy: `docs/examples/custom-modules/customExamples/trackContextNorm.*`.
 
 ## QC (recommended)
 

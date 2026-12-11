@@ -1,6 +1,6 @@
 # Example custom modules
 
-Two complete, runnable **user drop-in tasks**. The layout is **co-located** — all of a task's files
+Three complete, runnable **user drop-in tasks**. The layout is **co-located** — all of a task's files
 (`.jl` + `.json` + optional `_run.py`) in one `<category>/` folder, identical to a built-in task
 under `app/src/tasks/`. Copy the category folders into your config dir's `modules/` (see
 [`../../CUSTOM_MODULES.md`](../../CUSTOM_MODULES.md) for where that is), e.g. for an installed app:
@@ -35,6 +35,11 @@ The fuller pattern:
 Category `customExamples` has **no built-in page**, so this also shows the generic
 `/custom/:category` page: a **Custom** group appears in the sidebar with a *Track context* entry.
 Both computed columns land in the `.h5ad` and can then be plotted / gated / clustered like any measure.
+
+## 3. `customExamples.trackContextNorm` — a composite
+
+Runs 1 and 2 as one task: a JSON whose `composite` lists their `fun_name`s, and a one-line `.jl` that
+registers it as a `Cecelia.CompositeTask`. No `_run_task`, no `params` — the form merges the steps'.
 
 ## What they demonstrate
 

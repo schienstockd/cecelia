@@ -379,16 +379,24 @@ end
     # …and they actually LOAD. This `include`s the real Julia a reader is being told to copy.
     res = load_custom_modules!(; dev_dir = cfg)
     @test isempty(res.failed)
-    @test length(res.loaded) == 2
+    @test length(res.loaded) == 3
     try
         @test _task_from_fun_name("behaviour.exampleNormalise") !== nothing
         @test _task_from_fun_name("customExamples.trackContext") !== nothing
+        # The composite recipe CUSTOM_MODULES.md shows: registered under its own name, its steps read
+        # back off its own spec — what the form merges and the executor runs.
+        comp = _task_from_fun_name("customExamples.trackContextNorm")
+        @test comp == CompositeTask("customExamples.trackContextNorm")
+        @test Cecelia._spec_path(comp) == joinpath(dst, "customExamples", "trackContextNorm.json")
+        @test Cecelia._composite_step_names(comp) == ["customExamples.trackContext", "behaviour.exampleNormalise"]
+        @test length(Cecelia._composite_steps(comp)) == 2                 # both steps resolve
         # The Python half is co-located and launched by absolute path, which is the layout rule the
         # guide states; a missing sibling would make the example unrunnable for whoever copied it.
         @test isfile(joinpath(dst, "customExamples", "trackContext_run.py"))
     finally
         Cecelia._unregister_task!("behaviour.exampleNormalise")
         Cecelia._unregister_task!("customExamples.trackContext")
+        Cecelia._unregister_task!("customExamples.trackContextNorm")
     end
 end
 
