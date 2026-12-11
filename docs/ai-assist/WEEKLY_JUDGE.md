@@ -346,7 +346,7 @@ test whether an agent can actually use the framework.
    mirrored: `--date` older than a stored record writes it but leaves the issues alone, as
    `judge-issues --apply` does, and closes no open `judge-run/*` PR (the newest record's stays open).
    Design: [`docs/todo/JUDGE_WORKFLOW_PLAN.md`](../todo/JUDGE_WORKFLOW_PLAN.md) D7–D11, D14.
-9. **Chart** (`chart.py`, best-effort, last). The README's chart is rendered from the log and the
+9. **Chart** (`chart.py`, best-effort, last). The public charts are rendered from the log and the
    store and pushed to the `judge-assets` branch; *The chart* below. Its own timer
    (`weekly-chart.timer`, Monday 00:30) draws it too, the night a week completes. With `--no-pr` it is rendered
    but not pushed. Whatever happens is kept on `run.chart` (`pushed`, `skipped`, or `error`) and
@@ -565,7 +565,8 @@ included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/ti
 
 ## The chart
 
-The README embeds three SVGs from the orphan `judge-assets` branch. `week-by-area.svg`
+[`AGENT_RECORD.md`](AGENT_RECORD.md) embeds three SVGs from the orphan `judge-assets` branch (the
+README links there). `week-by-area.svg`
 (`week_chart.py`): the seven days up to the newest pass, each merged PR in one area by the files it
 changed (weighted by lines, its title one more vote; on the hand-labelled week of 5 Dec the rule agreed
 on 80 of 96 PRs), split by who started it (a typed ask in the request store; a judge-review brief: a `fix-…` branch
@@ -596,7 +597,7 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   low-session weeks are hollow points on dashed segments with a `*` (leading low-session ones aren't
   drawn); a pass with no token data gets a `*` at d's baseline. c's ages are an ordinal orange ramp
   (`chart.AGES`), the rest Okabe-Ito swatches from
-  `share/console_palette.json` on the README figures' shared light surface and dark ink
+  `share/console_palette.json` on the public figures' shared light surface and dark ink
   (`figure_style.py`), so it reads the same on GitHub's light and dark themes; the numbers are in its
   `<desc>` too. The flow chart is drawn the same way, its counts under `flow` in `effectiveness.json`. Every label is fixed text or a
   number, XML-escaped anyway; an outcome the code doesn't know is drawn as *no outcome logged*.
@@ -609,7 +610,7 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   push writes nothing, so the next pass tries again.
 
 `raw.githubusercontent.com` serves the SVG as `image/svg+xml` with a 5-minute cache, so a push
-shows in the README within minutes. If the branch is deleted, the README image breaks until the
+shows in `AGENT_RECORD.md` within minutes. If the branch is deleted, the images break until the
 next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
 
 ## Commands
@@ -627,7 +628,7 @@ next pass (or `pixi run effectiveness-chart -- --push`) recreates it.
 | `pixi run judge-deps` | Work the red Dependabot / `update-deps` PRs unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-gaps` | Close the easiest few coherence gaps from `docs/architecture/gaps.md` unattended, one PR each (`--limit N`, `--dry-run`) |
 | `pixi run judge-record D --mirror` | Re-render a stored record |
-| `pixi run effectiveness-chart` | Render the README chart to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
+| `pixi run effectiveness-chart` | Render the public charts to `~/.cecelia-effectiveness/chart/`; `-- --dry-run` prints the push, `-- --push` publishes to `judge-assets` |
 | `pixi run judge-issues` | What the issue mirror would do for the newest record, every body printed; reads only. `-- --apply` does it, for the newest record only |
 
 On the usage limit, `judge-bugs` / `judge-verify` / `judge-rules` print one line with when it lifts

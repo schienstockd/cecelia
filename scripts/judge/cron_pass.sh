@@ -13,7 +13,7 @@
 # the same commit: `--ref HEAD` is this checkout, and a pass that stops on the limit never commits.
 #
 # `--sync` resets this checkout to origin/main (the judge unit's ExecStartPre); `--chart` does that
-# and redraws the README's chart (systemd/weekly-chart.service). Both under the same lock, so neither
+# and redraws the public charts (systemd/weekly-chart.service). Both under the same lock, so neither
 # resets the worktree under a running pass.
 #
 # (e) Then the fixes. A pass that succeeds runs `judge-review --auto` on the record it just wrote: every
