@@ -48,7 +48,14 @@ function _resync_derived_acquisition!(zarr_meta::Dict{String,Any}, img)::Bool
     counts = read_ome_metadata(src_store)
     # This image's planes against the source's settings: both images record their order against the
     # file (`ORI_Z_REVERSED_KEY`), which stays true however the source version is re-made since.
-    z_flipped = _ori_z_reversed(img) ⊻ _ori_z_reversed(src)
+    z_flipped = z_order_xor(_ori_z_reversed(img), _ori_z_reversed(src))
+    # ...except an image with no flag made from a store whose order is not recorded (a flip's store with
+    # no record, or one made from it): its flag says nothing, so the store's order is asked instead.
+    src_rel = relpath(src_store, img_zero_dir(src))
+    if !haskey(img.meta, ORI_Z_REVERSED_KEY) && !store_z_flipped(src.meta, src_rel) &&
+       (is_flip_store(src_rel) || store_z_unknown(src.meta, src_rel))
+        z_flipped = store_z_reversed(src._dir, src.meta, src_rel, something(ds.value_name, VERSIONED_DEFAULT_VAL))
+    end
     inherited = isnothing(ds.box) ? inherited_acquisition(src.meta, counts; z_flipped) :
                                     crop_acquisition(src.meta, ds.box, counts; z_flipped)
     isempty(inherited) && return false
@@ -74,9 +81,8 @@ listed from the new first plane. `false` when there is a ramp but no plane count
 against. Nothing else in the settings is depth-ordered.
 """
 function _mirror_acquisition_z!(settings::AbstractDict)::Bool
-    bz = get(settings, "brightZ", nothing)
-    pts = bz isa AbstractDict ? get(bz, "points", nothing) : nothing
-    (pts isa AbstractVector && !isempty(pts)) || return true
+    _has_z_ramp(settings) || return true
+    pts = settings["brightZ"]["points"]
     zs = get(settings, "zStack", nothing)
     n = zs isa AbstractDict ? get(zs, "count", nothing) : nothing
     step = zs isa AbstractDict ? get(zs, "stepUm", nothing) : nothing
@@ -90,6 +96,24 @@ function _mirror_acquisition_z!(settings::AbstractDict)::Bool
     true
 end
 
+"""Whether `settings` hold a Bright Z ramp — the one depth-ordered part of them (`_mirror_acquisition_z!`)."""
+function _has_z_ramp(settings::AbstractDict)::Bool
+    bz = get(settings, "brightZ", nothing)
+    pts = bz isa AbstractDict ? get(bz, "points", nothing) : nothing
+    pts isa AbstractVector && !isempty(pts)
+end
+
+"""
+    _orient_acquisition_z!(settings, z_reversed) -> Bool
+
+Put `settings` in the order of a stack whose planes run reversed (`true`: mirrored,
+`_mirror_acquisition_z!`), as acquired (`false`: as they are) or in an unknown order (`nothing`: fine
+only with no ramp to get the wrong way round). `false` when they can't describe the stack.
+"""
+_orient_acquisition_z!(settings::AbstractDict, z_reversed::Union{Bool,Nothing})::Bool =
+    z_reversed === false ? true :
+    z_reversed === true  ? _mirror_acquisition_z!(settings) : !_has_z_ramp(settings)
+
 """
     inherited_acquisition(src_meta, store_counts; z_flipped = false) -> Dict
 
@@ -100,17 +124,18 @@ source's `acquisitionMissing` reason when it has no settings; nothing when it ha
 The check matters because a drift-corrected version is padded in Z: the source's plane count and depth
 ramp would be shown as the padded stack's own. A Z-flipped version (`z_flipped`, `store_z_flipped`)
 has the same counts with its planes reversed, so the settings are mirrored (`_mirror_acquisition_z!`),
-or `other-stack` when they can't be.
+or `other-stack` when they can't be; so is a ramp on a version whose order is unknown (`z_flipped =
+nothing`, `store_z_reversed`).
 """
 function inherited_acquisition(src_meta::AbstractDict, store_counts::AbstractDict;
-                               z_flipped::Bool = false)::Dict{String,Any}
+                               z_flipped::Union{Bool,Nothing} = false)::Dict{String,Any}
     acq = get(src_meta, "acquisition", nothing)
     if !(acq isa AbstractDict)
         miss = get(src_meta, "acquisitionMissing", nothing)
         return miss isa AbstractDict ? Dict{String,Any}("acquisitionMissing" => _plain_copy(miss)) : Dict{String,Any}()
     end
     settings = _plain_copy(acq)
-    (_acquisition_describes_store(settings, store_counts) && (!z_flipped || _mirror_acquisition_z!(settings))) ||
+    (_acquisition_describes_store(settings, store_counts) && _orient_acquisition_z!(settings, z_flipped)) ||
         return Dict{String,Any}("acquisitionMissing" =>
             _acquisition_missing("other-stack", string(get(src_meta, "ori_path", ""))))
     Dict{String,Any}("acquisition" => settings)

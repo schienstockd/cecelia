@@ -128,7 +128,7 @@ function _run_task(task::CopyImage, img::CciaImage, params::Dict{String,Any};
     # "—"); same source→new pattern as cropImage, minus the extent change.
     src_meta  = Dict{String,Any}(String(k) => v for (k, v) in get(raw, "meta", Dict{String,Any}()))
     copy_meta = _copied_meta(src_meta, img.uid, p.valueName)
-    z_flipped = store_z_flipped(src_meta, string(filename))   # made from a Z-flipped version
+    z_flipped = store_z_reversed(img._dir, src_meta, string(filename), p.valueName; on_log)   # made from a Z-flipped version
     copy_source_meta!(copy_meta, src_meta; z_flipped)
     inherit_data_source!(copy_meta, proj, img, dest)
     # the source's microscope settings, when they describe the copied version (a copy of a crop can't

@@ -418,6 +418,8 @@ include(joinpath(@__DIR__, "suite", "ome_xml_units_legacy.jl"))   # per-axis spa
 include(joinpath(@__DIR__, "suite", "import_bf2raw_run.jl"))
 include(joinpath(@__DIR__, "suite", "drift_partial_timepoint.jl"))
 include(joinpath(@__DIR__, "suite", "acquisition_settings.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_z_order_overwritten_source.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_z_order_flip_cycle.jl"))
 # the import probe's signal pass (photons, shared structure, drift) — ome_qc.jl is review-guarded
 include(joinpath(@__DIR__, "suite", "acq_signal.jl"))
 include(joinpath(@__DIR__, "suite", "acq_camera_unlisted.jl"))   # RESULT-REVIEW repro: a camera's unlisted channels
