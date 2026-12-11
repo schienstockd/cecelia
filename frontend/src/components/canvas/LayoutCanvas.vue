@@ -970,7 +970,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                              :selected="''" :highlighted="activeClustHl" :scope="scope"
                              :line-width="1" :gate-labels="false" :axis-from-zero="false"
                              :pop-type="clustPopType" :cluster-ids="clustClusterIds[clustSuffix] ?? []"
-                             :suffix="clustSuffix" :run-at="clustRunAt[clustSuffix]" :vis="activeVis" :readout="activeReadout" :reloadable="true"
+                             :suffix="clustSuffix" :run-at="clustRunAt[clustSuffix]" :runs-at="clustRunAt" :vis="activeVis" :readout="activeReadout" :reloadable="true"
                              @update:scope="setScope" @update:vis="setVis"
                              @toggle-highlight="toggleClustHl" @reload="reload" />
           <SeriesPicker v-else :tracks="isTrackFamily(listedPopType)" :groups="segPops" :selected="pickerSel" :scope="scope" :vis="activeVis" :docked="true"

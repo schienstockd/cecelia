@@ -20,6 +20,7 @@ function add_pop!(m::PopulationTree, name::AbstractString;
                   created_by::Union{AbstractDict,Nothing}=nothing,
                   updated_by::Union{AbstractDict,Nothing}=nothing,
                   run_at::Union{AbstractString,Nothing}=nothing,   # see `Population.run_at`
+                  run_ats::Union{AbstractDict,Nothing}=nothing,    # see `Population.run_ats`
                   track_class::Union{AbstractDict,Nothing}=nothing, # see `Population.track_class`
                   track_class_of::Union{AbstractString,Nothing}=nothing, # see `Population.track_class_of`
                   reserved_ok::Bool=false, validate_refs::Bool=true)::String
@@ -57,7 +58,10 @@ function add_pop!(m::PopulationTree, name::AbstractString;
                               filter_values, filter_default_all, conds, is_track, bop, bpops, bnot,
                               explicit_labels === nothing ? nothing : Int[Int(l) for l in explicit_labels], transient,
                               _stamp_dict(created_by), _stamp_dict(updated_by),
-                              run_at === nothing ? nothing : String(run_at), _stamp_dict(track_class),
+                              run_at === nothing ? nothing : String(run_at),
+                              run_ats === nothing ? nothing :
+                                  Dict{String,String}(String(k) => String(v) for (k, v) in run_ats if v isa AbstractString),
+                              _stamp_dict(track_class),
                               track_class_of === nothing ? nothing : String(track_class_of))
     m.uid_index[resolved_uid] = path
     push!(m.order, path)

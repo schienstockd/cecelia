@@ -61,7 +61,8 @@ function _cell_cards_stamp(pu::String, img::CciaImage, pool_uids::Vector{String}
         cluster_mt["$(u)/$(value_name)"] = _cluster_mtime(pm_img, value_name)
         specs_mt[u] = cards_specs_mtime(pm_img)
     end
-    m = load_pop_tree(img._dir, value_name; pop_type="trackclust")
+    # the image form, as the renderer reads it — a borrowing segmentation sees the lender's names + colours
+    m = load_pop_tree(img; value_name=value_name, pop_type="trackclust", backfill_save=false)
     # Order-insensitive: sorted by path, ids sorted.
     pop_rows = sort([Any[p.path, sort(p.cluster_ids), p.seed,
                          haskey(m.pops, p.path) ? m.pops[p.path].name : nothing,

@@ -304,7 +304,16 @@ then onto the new population, and passes.
 cluster population records the run it was picked on (`runAt` on its node, `Population.run_at`), stamped
 by `stamp_cluster_run!` when it is made (`pop/add`, Claude's `add-cluster-pops`). Re-running clustering
 under the same suffix renumbers the clusters; the run's `at` moves on (`clusterRunAt` on
-`/api/gating/channels`), so the manager marks the population with a warning (`clusterPopStale`). A tick
+`/api/gating/channels`), so the manager marks the population with a warning (`clusterPopStale`). A
+compound population reads every run its filter conditions name (`cluster_pop_suffixes`), so it also
+stamps each of them (`runAts` `{suffix: at}`, `Population.run_ats`) and a re-run of ANY of them — not
+only condition 1's — makes it stale (`cluster_pop_stale` / `clusterPopRunsMoved`). A one-run pop writes
+no `runAts`; a compound pop stamped before the field is checked on condition 1 alone (its one stamp
+can't say which run it was). An edit stamps only the runs whose ids it re-picks: a condition added or
+condition 1 moved to a new run (`pop/update`) stamps that run, Claude's regroup (`set-cluster-pops`) its own
+run; every other run keeps its stamp (`stamp_cluster_run!(…; keep = cluster_pop_run_stamps(p))`, taken
+before the edit), so a reorder or a regroup never clears a standing warning. The run a pop is LISTED under in the pickers stays condition 1's, with that
+run's own time (`cluster_pop_run_at`). A tick
 does NOT clear it — the population's other ids are still the old run's numbers — only clicking the
 warning once its clusters are checked does (`pop/update` `runChecked: true`, a user edit). A population
 with no stamp yet is stamped on its first edit; a population or run from before the stamp is never
