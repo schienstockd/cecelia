@@ -156,7 +156,7 @@ function _run_task(task::Branching, img::CciaImage, params::Dict{String,Any};
     # by position (docs/todo/CENTROID_AXES_PLAN.md). Absent calibration returns 1.0, i.e. the µm
     # numbers land as pixels — silently, which is why it is a QC finding rather than a log line.
     um_per_px = physical_size_for_axis(img, :x)
-    uncalibrated = !(um_per_px > 0) || um_per_px == 1.0
+    uncalibrated = !img_is_calibrated(img) || !(um_per_px > 0) || um_per_px == 1.0   # incl. an assumed unit
     um_per_px = um_per_px > 0 ? um_per_px : 1.0
     sigma_um = p.structureTensorSigmaUm
     box_um   = p.anisotropyBoxUm

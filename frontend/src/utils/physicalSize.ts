@@ -70,13 +70,22 @@ export function pixelSizeUm(n: number | null | undefined, unit: string | null | 
   return n * (unit ? (UM_PER[unit.trim().toLowerCase()] ?? 1) : 1)
 }
 
-/** Each image's calibrated XY pixel size in µm, skipping images with none (or a non-positive one) —
- *  the one reader of "the selected images' pixel sizes" (task form: µm slider factor, group strip). */
+/** Whether the import only ASSUMED the pixel size's unit (`PhysicalSizeUnitAssumed`: a TIFF with no
+ *  resolution unit, its number labelled µm) — mirrors the Julia `PIXEL_UNIT_ASSUMED_KEY`; such an
+ *  image counts as uncalibrated (`img_is_calibrated`) until a calibration edit clears the mark. */
+export function pixelUnitAssumed(img: { extraMeta?: Record<string, unknown> | null }): boolean {
+  return img.extraMeta?.PhysicalSizeUnitAssumed === true
+}
+
+/** Each image's calibrated XY pixel size in µm, skipping images with none (a non-positive one, or one
+ *  whose unit was only assumed) — the one reader of "the selected images' pixel sizes" (task form: µm
+ *  slider factor, group strip). Mirrors the Julia `um_scale`'s `img_is_calibrated`. */
 export function calibratedPixelSizesUm(
   images: { physicalSizeX?: number | null; physicalSizeUnit?: string | null
              extraMeta?: Record<string, unknown> | null }[] | undefined,
 ): number[] {
   return (images ?? [])
+    .filter(i => !pixelUnitAssumed(i))
     .map(i => pixelSizeUm(i.physicalSizeX, axisUnit(i, 'X')))   // X may keep its own unit
     .filter((v): v is number => typeof v === 'number' && v > 0)
 }
@@ -138,6 +147,9 @@ export function extraMetaAfterCalibrationEdit(
   fields: Record<string, unknown>,
 ): Record<string, string | number | boolean> {
   const out = { ...(extraMeta ?? {}) }
+  // an XY scale entered by a person is no longer the import's assumed one (`apply_calibration_edit!`);
+  // the unit alone does not count — a Z-only edit sends it too
+  if ('PhysicalSizeX' in fields || 'PhysicalSizeY' in fields) delete out.PhysicalSizeUnitAssumed
   for (const A of ['X', 'Y', 'Z'] as const) {
     const key = `PhysicalSize${A}Unit`
     if (typeof fields[key] === 'string') out[key] = fields[key] as string

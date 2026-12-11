@@ -19,6 +19,7 @@ These change results when old work is re-run:
 
 - **Immunemap Zeiss/Olympus `.ims` with no file timestamps** take Immunemap's measured interval, not the requested one. Re-import, then re-run tracking measures.
 - **Population summary plots** draw one point per mouse, not per image, when the set's design names replicates. Re-open the plot (#2854).
+- **TIFFs whose pixel size has no unit** no longer pass as µm: µm tasks wait until the pixel size is set in the metadata editor.
 - **3D shape measures** (axes, `ellipticity_*`, mesh surface/sphericity/feret) are in µm again; the PSF-stretched Z axis read as minor. Re-measure 3D labels; gates shift (#2812).
 
 ### Fixed

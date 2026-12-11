@@ -670,7 +670,11 @@ function load_pop_tree(img::CciaImage; value_name::AbstractString="default", pop
     # unit. Per image on purpose: the same µm gate copied to another image must be evaluated with that
     # image's own scale (SPATIAL_GATE_UNITS_PLAN.md decision 2). Only for a calibrated image — an
     # uncalibrated one has no µm, and `img_physical_sizes`' 1.0 default would masquerade as one.
-    img_is_calibrated(img) && (m.physical_sizes = first(img_physical_sizes(img)))
+    # A map ALREADY in µm keeps the scale its gates were drawn with, even once the unit is known to be
+    # only assumed (`PIXEL_UNIT_ASSUMED_KEY`): dropping it would compare those µm gates to raw pixels and
+    # silently move every position gate. A new map on such an image stays px (below).
+    (img_is_calibrated(img) || (m.spatial_unit == SPATIAL_UNIT_UM && img_xy_size_recorded(img))) &&
+        (m.physical_sizes = first(img_physical_sizes(img)))
     # ── adopt µm whenever there is nothing to reinterpret ──
     # The unit stamp only constrains a file that ALREADY holds position coordinates: with no spatial
     # gate in it there are no numbers whose meaning could change, so a calibrated image upgrades the map

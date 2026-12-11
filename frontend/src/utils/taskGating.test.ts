@@ -51,6 +51,13 @@ describe('scale gating', () => {
     expect([...imageScales(IMG({ timeIncrement: 30 }))]).toEqual(['T'])
   })
 
+  it('an assumed pixel unit records no XY scale (fanout-f3b76c80)', () => {
+    // a unit-less TIFF: the number came in labelled µm, the import marked it assumed
+    const assumed = IMG({ ...CAL, extraMeta: { PhysicalSizeUnitAssumed: true } })
+    expect([...imageScales(assumed)]).toEqual([])
+    expect(taskApplies(DEF(['xy']), assumed)).toBe(false)
+  })
+
   it('a task with no scale requirement applies to anything', () => {
     expect(taskApplies(DEF(), IMG())).toBe(true)
   })
