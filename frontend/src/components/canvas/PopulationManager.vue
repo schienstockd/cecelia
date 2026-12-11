@@ -45,7 +45,7 @@ import { type VisProps, POPULATION_PALETTE } from '../../plots/plot'
 import { emptyReadout, type PlotReadout } from '../../plots/plotReadout'
 import { DOT_R } from '../../plots/density'
 import { assignHistoryFor, recordStep, takeStep, toggleStep, writePlan, type Assign } from '../../utils/clusterAssignHistory'
-import { clusterMeasure, clusterRunOf, isClusterPopType, isGatingPopType, clusterPopStale, claimsClusterIds, clusterPopIds } from '../../utils/clusterMeasure'
+import { clusterMeasure, clusterRunOf, isClusterPopType, isGatingPopType, clusterPopStale, clusterPopRunsMoved, claimsClusterIds, clusterPopIds } from '../../utils/clusterMeasure'
 import { eyeKey, offPaths, popEyeOn, popTypeSwitch } from '../../utils/viewer/popEyes'
 import { isTypingTarget } from '../../utils/typingTarget'
 import { missingColumnsReason } from '../../utils/gatingCopyWarnings'
@@ -76,6 +76,7 @@ const props = withDefaults(defineProps<{
   clusterIds?: number[]            // cluster mode: the tickable cluster IDs for the active suffix
   suffix?: string                  // cluster mode: which clusters.{suffix} new pops filter on
   runAt?: string                   // cluster mode: when that run ran — a pop picked on an older one is stale
+  runsAt?: Record<string, string>  // cluster mode: when EVERY run ran — a compound pop reads more than one
   runs?: Record<string, ClusterRun> // cluster mode: every run's params + refine lineage (CLUSTER_REFINE_PLAN)
   // OPTIONAL plot-styling block: when a host canvas passes `vis`, the shared PlotOptions styling
   // controls render below the gate options (same knobs as the summary SeriesPicker). Omit → no block.
@@ -147,7 +148,9 @@ const isLit = (p: FlatPop) => props.highlighted.includes(p.path)
 const fmtPct = (v?: number) => v == null ? '' : `${v.toFixed(1)}%`
 const missingReason = (path: string) => missingColumnsReason(g.missingColumns[path], g.colLabel)
 // a cluster pop picked on an earlier run under this name — the ids may now be other groups
-const runStale = (p: FlatPop) => clusterMode.value && clusterPopStale(p.runAt, props.runAt)
+// …or any other run a compound pop reads (`runAts`): its second run, re-run, regroups its ids too
+const runStale = (p: FlatPop) => clusterMode.value &&
+  (clusterPopStale(p.runAt, props.runAt) || clusterPopRunsMoved(p.runAts, props.runsAt).length > 0)
 const RUN_STALE_TIP = 'Clustering re-run since — check its clusters, then click'
 
 // Per-pop visibility. The viewer draws by its own per-pop eyes (`utils/viewer/popEyes.ts`) — `show`

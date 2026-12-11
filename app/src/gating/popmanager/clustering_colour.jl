@@ -414,29 +414,68 @@ end
 cluster_props_path(img::CciaImage, value_name::AbstractString, pop_type) =
     is_track_grained(pop_type) ? img_track_props_path(img, value_name) : img_label_props_path(img, value_name)
 
+# The `at` of every run cluster population `p` reads (`cluster_pop_suffixes`, not just condition 1) on
+# `img`'s `value_name`, as `suffix => at`; a run written before the stamp existed is left out.
+function _cluster_pop_run_ats(p::Population, img::CciaImage, value_name::AbstractString)::Dict{String,String}
+    out = Dict{String,String}()
+    path, fam = cluster_props_path(img, value_name, p.pop_type), _cluster_measure_family(p.pop_type)
+    for s in cluster_pop_suffixes(p)
+        at = cluster_run_at(path, s; family = fam)
+        at === nothing || (out[s] = at)
+    end
+    out
+end
+
+"""
+    cluster_pop_run_stamps(p) -> Dict{String,String}
+
+The run stamps cluster population `p` holds now, `suffix => at`: every entry of `run_ats`, and condition
+1's run (`cluster_pop_suffix`) at `run_at`. Taken before an edit and handed to `stamp_cluster_run!`'s
+`keep`, so the runs whose ids the edit did not re-pick keep their stamps.
+"""
+function cluster_pop_run_stamps(p::Population)::Dict{String,String}
+    out = p.run_ats === nothing ? Dict{String,String}() : copy(p.run_ats)
+    sfx = cluster_pop_suffix(p)
+    (sfx !== nothing && p.run_at !== nothing) && (out[sfx] = p.run_at)
+    out
+end
+
 """
     stamp_cluster_run!(p, img, value_name) -> Bool
 
-Record on cluster population `p` the `at` of the run its cluster ids are picked against (`cluster_run_at`),
-on `img`'s `value_name`. Called wherever the ids are chosen — a new cluster pop, a tick in the manager, a
-Claude proposal — so a later re-run under the same name shows the population as stale. `false` (and
-nothing changed) when `p` is not a cluster population.
+Record on cluster population `p` the `at` of the run its cluster ids are picked against (`cluster_run_at`
+of `cluster_pop_suffix`, condition 1 → `run_at`) and, when its conditions read any other run, the `at`
+of every run it reads (`run_ats`), on `img`'s `value_name`. Called wherever the ids are chosen — a new
+cluster pop, a tick in the manager, a Claude proposal — so a later re-run of any of those runs shows the
+population as stale (`cluster_pop_stale`). `false` (and nothing changed) when `p` reads no cluster run.
+
+`keep` (`suffix => at`, from `cluster_pop_run_stamps` taken BEFORE the edit) leaves those runs at the
+stamp they had and stamps only the others: an edit that re-picks one run's ids — or adds a condition —
+never clears a stale warning on a run whose ids it did not re-pick.
 """
-function stamp_cluster_run!(p::Population, img::CciaImage, value_name::AbstractString)::Bool
+function stamp_cluster_run!(p::Population, img::CciaImage, value_name::AbstractString;
+                            keep::AbstractDict = Dict{String,String}())::Bool
+    sfxs = cluster_pop_suffixes(p)
+    isempty(sfxs) && return false
     sfx = cluster_pop_suffix(p)
-    sfx === nothing && return false
-    p.run_at = cluster_run_at(cluster_props_path(img, value_name, p.pop_type), sfx;
-                              family = _cluster_measure_family(p.pop_type))
+    ats = _cluster_pop_run_ats(p, img, value_name)
+    for (s, a) in keep
+        String(s) in sfxs && (ats[String(s)] = String(a))
+    end
+    p.run_at = sfx === nothing ? nothing : get(ats, sfx, nothing)
+    p.run_ats = sfxs == [something(sfx, "")] ? nothing : ats
     true
 end
 
 """
     cluster_pop_run_at(p, img, value_name) -> String
 
-When the run cluster population `p` picks from last ran on `img`'s `value_name` — the run's own `at`
-(`cluster_run_at`), so a re-run counts as new even before its populations are re-picked; the pop's own
-stamp (`p.run_at`) when the run has none; `""` for a pop that is no cluster pop or has neither. The
-viewer and the canvas picker show the newest run by default (frontend/src/utils/popRuns.ts).
+When the run cluster population `p` picks from (`cluster_pop_suffix`, condition 1) last ran on `img`'s
+`value_name` — the run's own `at` (`cluster_run_at`), so a re-run counts as new even before its
+populations are re-picked; the pop's own stamp (`p.run_at`) when the run has none; `""` for a pop that
+is no cluster pop or has neither. It is paired with that run's name (`pop_run`), and the viewer and the
+canvas picker show the newest run by default (frontend/src/utils/popRuns.ts) — so it is THAT run's
+time, never a later run of a compound pop's other conditions (staleness reads those: `cluster_pop_stale`).
 """
 function cluster_pop_run_at(p::Population, img::CciaImage, value_name::AbstractString)::String
     sfx = cluster_pop_suffix(p)
@@ -449,19 +488,29 @@ end
 """
     cluster_pop_stale(p, img) -> String | nothing
 
-Why cluster population `p` on `img` no longer matches its run: its stamp (`runAt`) differs from the
-run's own `at`, so the cluster ids it holds may now be other groups. `nothing` when it matches, when `p`
-is not a cluster population, or when either stamp is missing (no evidence it moved). The manager's
-warning applies the same rule in the browser (`clusterPopStale`, frontend/src/utils/clusterMeasure.ts);
-this is the server's copy, for readers that never see the manager (the MCP's populations and stats).
+Why cluster population `p` on `img` no longer matches its runs: a run it reads now has another `at` than
+the one stamped when its ids were picked — condition 1's against `runAt`, any other run against its entry
+in `runAts` (`stamp_cluster_run!`) — so the cluster ids it holds may now be other groups. `nothing` when
+they match, when `p` is not a cluster population, or when a stamp is missing (no evidence it moved: a
+sidecar from before `runAts` is checked on condition 1 alone). The manager's warning applies the same rule
+in the browser (`clusterPopStale` / `clusterPopRunsMoved`, frontend/src/utils/clusterMeasure.ts); this is
+the server's copy, for readers that never see the manager (the MCP's populations and stats).
 """
 function cluster_pop_stale(p::Population, img::CciaImage)::Union{String,Nothing}
+    (p.run_at === nothing && p.run_ats === nothing) && return nothing
+    ats = _cluster_pop_run_ats(p, img, p.value_name)
     sfx = cluster_pop_suffix(p)
-    (sfx === nothing || p.run_at === nothing) && return nothing
-    at = cluster_run_at(cluster_props_path(img, p.value_name, p.pop_type), sfx;
-                        family = _cluster_measure_family(p.pop_type))
-    (at === nothing || at == p.run_at) && return nothing
-    "clustering run $sfx was re-run after this population picked its clusters; the ids may now be other groups"
+    moved = String[]
+    (sfx !== nothing && p.run_at !== nothing && haskey(ats, sfx) && ats[sfx] != p.run_at) && push!(moved, sfx)
+    if p.run_ats !== nothing
+        for (s, a) in ats
+            (haskey(p.run_ats, s) && p.run_ats[s] != a && !(s in moved)) && push!(moved, s)
+        end
+    end
+    isempty(moved) && return nothing
+    sort!(moved)
+    runs = length(moved) == 1 ? "clustering run $(only(moved)) was" : "clustering runs $(join(moved, ", ")) were"
+    "$runs re-run after this population picked its clusters; the ids may now be other groups"
 end
 
 """
@@ -536,13 +585,18 @@ end
 # sibling whose whole map is lendable wins over a pruned one. Returns nothing when no lent pop reads a
 # shared run. Read-side only — the SAVE path stays per-vn (editing under a borrowing vn materialises its
 # own real sidecar: plain copy semantics); `backfill_save = false` keeps the sibling's sidecar untouched.
-function _borrow_cluster_pop_tree(img::CciaImage, value_name::AbstractString,
-                                 pop_type::PopTypeArg; backfill_save::Bool)::Union{PopulationTree,Nothing}
+# `_borrow_cluster_pop_source` also returns the lender's value_name — whose sidecar defines the map.
+_borrow_cluster_pop_tree(img::CciaImage, value_name::AbstractString, pop_type::PopTypeArg; backfill_save::Bool) =
+    (b = _borrow_cluster_pop_source(img, value_name, pop_type; backfill_save = backfill_save);
+     b === nothing ? nothing : b.tree)
+
+function _borrow_cluster_pop_source(img::CciaImage, value_name::AbstractString, pop_type::PopTypeArg;
+                                    backfill_save::Bool)::Union{@NamedTuple{tree::PopulationTree,lender::String},Nothing}
     fam = _cluster_measure_family(pop_type)
     gran = is_track_grained(pop_type) ? :track : :cell
     my_suffixes = _clustfeatures_suffixes(cluster_props_path(img, value_name, pop_type); family=fam)
     isempty(my_suffixes) && return nothing              # this vn wasn't clustered → nothing to share
-    partial = nothing
+    partial = nothing; partial_vn = ""
     for vn in versioned_keys(img.label_props)
         v = String(vn); v == value_name && continue
         sib = load_pop_tree(img._dir, v; pop_type=pop_type, backfill_save=backfill_save)
@@ -557,10 +611,10 @@ function _borrow_cluster_pop_tree(img::CciaImage, value_name::AbstractString,
         n = length(sib.pops)
         _prune_foreign_runs!(sib, shared)
         isempty(_referenced_cluster_suffixes(sib)) && continue
-        length(sib.pops) == n && return _relabel_borrowed!(sib, value_name)
-        partial === nothing && (partial = sib)
+        length(sib.pops) == n && return (tree = _relabel_borrowed!(sib, value_name), lender = v)
+        partial === nothing && (partial = sib; partial_vn = v)
     end
-    partial === nothing ? nothing : _relabel_borrowed!(partial, value_name)
+    partial === nothing ? nothing : (tree = _relabel_borrowed!(partial, value_name), lender = partial_vn)
 end
 
 function _relabel_borrowed!(m::PopulationTree, value_name::AbstractString)
@@ -697,6 +751,26 @@ function load_pop_tree(img::CciaImage; value_name::AbstractString="default", pop
     # a borrowed map came from a sibling segmentation of the SAME image → same pixel sizes
     borrowed.physical_sizes = m.physical_sizes
     borrowed
+end
+
+"""
+    pop_tree_sidecar(img, value_name; pop_type="flow") -> String | nothing
+
+The gating sidecar that defines `value_name`'s `pop_type` map as `load_pop_tree(img; …)` reads it: its
+own `gating_path` when that holds the map, the LENDER's when a cluster map is borrowed from a
+co-clustered sibling (`_borrow_cluster_pop_source`), `nothing` when there is none. For readers that
+fingerprint or cite the map by its file (share envelopes, figure staleness, export provenance) — an
+`isfile` on the own path alone never sees a borrower's map move. Read-only.
+"""
+function pop_tree_sidecar(img::CciaImage, value_name::AbstractString;
+                          pop_type::AbstractString = "flow")::Union{String,Nothing}
+    own = gating_path(img._dir, String(value_name); pop_type = String(pop_type))
+    _is_cluster_pop_type(pop_type) || return isfile(own) ? own : nothing
+    # the same rule as `load_pop_tree(img)`: only a map with no pops of its own borrows
+    isfile(own) && !isempty(load_pop_tree(img._dir, String(value_name); pop_type = pop_type,
+                                          backfill_save = false).pops) && return own
+    b = _borrow_cluster_pop_source(img, String(value_name), String(pop_type); backfill_save = false)
+    b === nothing ? (isfile(own) ? own : nothing) : gating_path(img._dir, b.lender; pop_type = String(pop_type))
 end
 
 """

@@ -80,10 +80,20 @@ export function clusterPopIds(filter: { fun?: string | null; values?: unknown } 
   return universe.filter(id => cmp(id, v))
 }
 
+/** The runs of a compound cluster population re-run since its ids were picked: each run in its per-run
+ *  stamp (`runAts`, Julia `Population.run_ats`) whose own stamp now (`clusterRunAt` from
+ *  /api/gating/channels) differs. The browser copy of the `run_ats` half of Julia `cluster_pop_stale`
+ *  (condition 1's `runAt` is `clusterPopStale`). A run missing either stamp is never moved. */
+export function clusterPopRunsMoved(popRunAts: Readonly<Record<string, string>> | null | undefined,
+                                    runAtBySuffix: Readonly<Record<string, string>> | null | undefined): string[] {
+  if (!popRunAts || !runAtBySuffix) return []
+  return Object.keys(popRunAts).filter(s => clusterPopStale(popRunAts[s], runAtBySuffix[s])).sort()
+}
+
 // A cluster population picked on an EARLIER run under the same name: its `runAt` (the run it was picked
 // on, Julia `Population.run_at`) differs from the run's own stamp (`clusterRunAt` from /api/gating/channels).
-// A re-run renumbers the clusters, so the ids it holds may now be other groups. Either stamp missing — a
-// population or run from before stamps — is never stale: no evidence it moved.
+// A re-run renumbers the clusters, so the ids it holds may now be other groups.
+// Either stamp missing — a population or run from before stamps — is never stale: no evidence it moved.
 export function clusterPopStale(popRunAt: string | null | undefined, runAt: string | null | undefined): boolean {
   return !!popRunAt && !!runAt && popRunAt !== runAt
 }

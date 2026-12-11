@@ -2078,9 +2078,10 @@ function api_gating_pop_set_cluster_pops(body_bytes::Vector{UInt8})
             for e in edits
                 p = m.pops[e.path]
                 if e.clusters !== nothing
+                    kept = delete!(cluster_pop_run_stamps(p), run)   # a compound pop's other runs: not re-picked
                     p.filter_values = e.clusters
                     _ids_claimed_as_in!(p)
-                    stamp_cluster_run!(p, ti, vn)        # the whole list re-picked on the run as it is now
+                    stamp_cluster_run!(p, ti, vn; keep = kept)   # this run's whole list re-picked as it is now
                 end
                 e.colour === nothing || (p.colour = e.colour)
                 stamp_edit!(m, e.path)
@@ -2787,7 +2788,7 @@ function api_gating_pop_update(body_bytes::Vector{UInt8})
         # keys present in the `filter` dict, so a `{values:[…]}` tick leaves measure/fun untouched.
         flt = get(body, "filter", nothing)
         if flt !== nothing
-            old_values, old_measure = p.filter_values, p.filter_measure
+            old_values, old_stamps = p.filter_values, cluster_pop_run_stamps(p)   # before the edit
             haskey(flt, "measure")     && (p.filter_measure = get(flt, "measure", nothing))
             haskey(flt, "fun")         && (fv = get(flt, "fun", nothing);
                                            p.filter_fun = fv === nothing ? nothing : Cecelia.parse_filter_fun(String(fv)))
@@ -2810,10 +2811,15 @@ function api_gating_pop_update(body_bytes::Vector{UInt8})
         end
         # The run stamp moves only when the user says the clusters are checked against the run as it is now
         # (`runChecked`, the stale icon's click) — a tick on a stale population leaves its other, old-numbered
-        # ids as they were, so it must not clear the warning. A population with no stamp yet, or moved to
-        # another run, is stamped: there is no earlier run for it to be stale against.
-        moved = flt !== nothing && p.filter_measure != old_measure     # the form re-sends an unchanged one
-        (_wbool(body, "runChecked", false) || p.run_at === nothing || moved) && stamp_cluster_run!(p, img, vn)
+        # ids as they were, so it must not clear the warning. A population with no stamp yet is stamped:
+        # there is no earlier run for it to be stale against. Any other filter edit stamps only a run the pop
+        # did not read before (a condition added, condition 1 moved to another run); every run it already
+        # read keeps its stamp (`keep`), so a reorder or a move never clears a real stale warning.
+        if _wbool(body, "runChecked", false) || (p.run_at === nothing && p.run_ats === nothing)
+            stamp_cluster_run!(p, img, vn)
+        elseif flt !== nothing
+            stamp_cluster_run!(p, img, vn; keep = old_stamps)
+        end
         # boolean update (Decision 16): the whole definition is replaced, not patched key-by-key — a
         # boolean pop IS its term list, and a partial patch has no meaning ("keep the old excludes but
         # take the new includes" is not something the form can express). `boolean: null` clears it.

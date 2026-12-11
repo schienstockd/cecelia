@@ -76,6 +76,7 @@ export interface PopNode {
   updatedBy?: unknown              // who last edited a proposal — a person's edit makes it theirs
   trackClassOf?: string            // "mostly <child>": the parent's cells whose track is classed as this child
   runAt?: string                   // cluster pops: the run its clusters were picked on (`clusterPopStale`)
+  runAts?: Record<string, string>  // compound cluster pops: every run it reads (`clusterPopRunsMoved`)
   children: PopNode[]
 }
 export interface PopTree { value_name: string; pop_type: string; populations: PopNode[] }
@@ -90,6 +91,7 @@ export interface FlatPop {
   createdBy?: unknown    // who drew it, when Claude did (`claudeProposal`)
   updatedBy?: unknown    // who last edited it, on a proposal
   runAt?: string         // cluster pops: the run its clusters were picked on
+  runAts?: Record<string, string>  // compound cluster pops: every run it reads
   trackClassOf?: string  // "mostly <child>": that child's path (utils/trackedChild.ts)
 }
 
@@ -100,7 +102,7 @@ function flatten(tree: PopTree): FlatPop[] {
       const path = popPath(parent, n.name)
       out.push({ path, name: n.name, uid: n.uid ?? '', parent, colour: n.colour, show: n.show,
                  depth, gate: n.gate, transient: n.transient, filter: n.filter, boolean: n.boolean,
-                 createdBy: n.createdBy, updatedBy: n.updatedBy, runAt: n.runAt, trackClassOf: n.trackClassOf })
+                 createdBy: n.createdBy, updatedBy: n.updatedBy, runAt: n.runAt, runAts: n.runAts, trackClassOf: n.trackClassOf })
       walk(n.children ?? [], path, depth + 1)
     }
   }

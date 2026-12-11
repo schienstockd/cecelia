@@ -14,7 +14,8 @@
 
 What one board shows, for an exported figure: `ceceliaVersion`, `ceceliaCommit` (`""` for a release), `project` `{uid, name}`, `images`
 `[{uid, name}]`, `populations` `[{key, popType, valueName, pop, gateFiles}]` (`gateFiles` = the
-project-relative gating sidecars that define the population, one per image that has one; empty for a
+project-relative gating sidecars that define the population, one per image that has one — a co-clustered
+sibling's when the segmentation borrows its cluster map (`pop_tree_sidecar`); empty for a
 `labels` key, which draws the objects themselves) and `runs` — the board-scoped parameter-table rows
 as they are (`history_params_table`: step, task, output, relation, images, lastRun, taskIds,
 changedFromDefault, conflicts, note), so the client can compare them with the board's frozen snapshot.
@@ -35,8 +36,8 @@ function board_export_provenance(proj::CciaProject, image_uids::Vector{String};
         files = String[]
         if t.popType != "labels" && !isempty(t.valueName)
             for img in imgs
-                p = gating_path(img._dir, t.valueName; pop_type = t.popType)
-                isfile(p) && push!(files, replace(relpath(p, proj.root), '\\' => '/'))
+                p = pop_tree_sidecar(img, t.valueName; pop_type = t.popType)
+                p === nothing || push!(files, replace(relpath(p, proj.root), '\\' => '/'))
             end
         end
         push!(populations, Dict{String,Any}("key" => k, "popType" => t.popType, "valueName" => t.valueName,

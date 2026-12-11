@@ -268,6 +268,29 @@ end
     end
 end
 
+# A segmentation that borrows its trackclust map from a co-clustered sibling (T, no sidecar, clustered
+# with B) is stamped with the LENDER's names + colours, as the renderer draws them — a rename on B makes
+# T's cached cards stale.
+@testset "API: _cell_cards_stamp — a borrowing segmentation stamps the lender's names and colours" begin
+    td = mktempdir(); lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+    for vn in ("B", "T")
+        Cecelia._write_clust_features!(joinpath(lpdir, "$(vn)__tracks.h5ad"), "movement", ["live.track.speed"], ["u1"];
+                                       at = "2026-11-16T10:00:00.000")   # ONE run: the same `at` on both tables
+    end
+    img = Cecelia.CciaImage(; uid = "u1", dir = td)
+    img.label_props = Dict{String,Any}("B" => "B.h5ad", "T" => "T.h5ad", "_active" => "B")
+    bm = Cecelia.PopulationTree(pop_type = "trackclust", value_name = "B")
+    add_pop!(bm, "Directed"; filter_measure = "clusters.movement", filter_fun = "in", filter_values = [3])
+    bm.pops["/Directed"].colour = "#123456"
+    save_pop_tree!(bm, td)
+    pops = [(path = "/Directed", cluster_ids = [3], seed = 0)]
+    row() = only(_cell_cards_stamp("p", img, ["u1"], "T", pops, 320, 8)["pops"])
+    @test row()[4] == "Directed" && row()[5] == "#123456"
+    bm.pops["/Directed"].colour = "#abcdef"; save_pop_tree!(bm, td)            # recoloured on the lender
+    @test row()[5] == "#abcdef"
+    rm(td; recursive = true)
+end
+
 # ── Behaviour cards: "show another example" ranking (all three families) ──────────────────────
 # No committed fixture carries motif.class / live.cell.hmm.state.*, so the motif + HMM handlers are
 # pinned at their pure ranking pieces; the cell-cards testset above covers the handler round-trip.

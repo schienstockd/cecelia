@@ -583,6 +583,26 @@ end
     rm(proj.root; recursive = true)
 end
 
+# A cluster population on a segmentation that borrows its map (T, no sidecar of its own, co-clustered
+# with B) is defined by B's sidecar — the export names that file (`pop_tree_sidecar`), never nothing.
+@testset "Board export provenance — a borrowing segmentation's population names the lender's gate file" begin
+    proj, uids = _history_project("u" => "zolIMa_UMq4v3")
+    img = init_object(proj.uid, uids["u"])
+    img.label_props = Dict{String,Any}("B" => "B.h5ad", "T" => "T.h5ad", "_active" => "B"); save!(img)
+    for vn in ("B", "T")
+        tp = Cecelia.img_track_props_path(img, vn); mkpath(dirname(tp))
+        Cecelia._write_clust_features!(tp, "movement", ["live.track.speed"], [img.uid];
+                                       at = "2026-11-16T10:00:00.000")   # ONE run: the same `at` on both tables
+    end
+    bm = PopulationTree(pop_type = "trackclust", value_name = "B")
+    add_pop!(bm, "Directed"; filter_measure = "clusters.movement", filter_fun = "in", filter_values = [3])
+    save_pop_tree!(bm, img._dir)
+    files(k) = only(board_export_provenance(proj, [uids["u"]]; pops = [k])["populations"])["gateFiles"]
+    @test only(files("trackclust::B/Directed")) == only(files("trackclust::T/Directed"))
+    @test endswith(only(files("trackclust::T/Directed")), "gating/B__trackclust.json")
+    rm(proj.root; recursive = true)
+end
+
 # HMM movement_5 ran on both images: on the three tracked T cell pops the clustering's movement_3 also
 # read, and then, last, on one image's OTI alone. The older image's run makes it a sweep version moved past
 function _hmm_m5_on_oti!(proj, uid)

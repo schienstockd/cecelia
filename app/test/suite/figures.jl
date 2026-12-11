@@ -92,6 +92,35 @@ end
     @test figure_stale_reason(img, src) == "segmentation cells is gone"
 end
 
+# A segmentation with no cluster map of its own borrows a co-clustered sibling's (`load_pop_tree(img)`):
+# the overlays a figure drew from its cluster pops are defined by the lender's sidecar, so an edit there
+# makes the figure stale too (`pop_tree_sidecar`).
+@testset "figure_source: a borrowing segmentation's figure goes stale when the lender's map changes" begin
+    td = mktempdir()
+    img = CciaImage(uid = "FIG4", name = "fig", dir = joinpath(td, "1", "FIG4"))
+    mkpath(img._dir)
+    img.filepath = Dict{String,Any}("default" => "a.zarr", "_active" => "default")
+    mkpath(joinpath(img_zero_dir(img), "a.zarr"))
+    img.labels = Dict{String,Any}("B" => ["B.zarr"], "T" => ["T.zarr"])
+    img.label_props = Dict{String,Any}("B" => "B.h5ad", "T" => "T.h5ad", "_active" => "B")
+    for vn in ("B", "T")
+        mkpath(img_labels_path(img, vn)); mkpath(dirname(img_label_props_path(img, vn)))
+        write(img_label_props_path(img, vn), "x")
+        Cecelia._write_clust_features!(img_label_props_path(img, vn), "immune", ["mean_intensity_0"], ["FIG4"];
+                                       at = "2026-11-16T10:00:00.000")   # ONE run: the same `at` on both tables
+    end
+    bm = Cecelia.PopulationTree(pop_type = "clust", value_name = "B")
+    add_pop!(bm, "T cells"; filter_measure = "clusters.immune", filter_fun = "in", filter_values = [1])
+    save_pop_tree!(bm, img._dir)
+    src = figure_source(img; segmentations = ["T"])
+    @test src["segmentations"]["T"]["popsMtime"] isa Real                   # T's pops are B's
+    @test figure_stale_reason(img, src) === nothing
+    was = merge(src, Dict("segmentations" => Dict("T" => merge(src["segmentations"]["T"],
+                                                                 Dict("popsMtime" => src["segmentations"]["T"]["popsMtime"] - 10)))))
+    @test figure_stale_reason(img, was) == "the populations on T changed since"
+    rm(td; recursive = true)
+end
+
 @testset "project figure style: validated, merged under the spec, and a change marks figures stale" begin
     schema = figure_style_schema()
     @test schema[:defaults][:fontPt] == 7 && schema[:defaults][:timeFormat] == "clock"   # the viewer's

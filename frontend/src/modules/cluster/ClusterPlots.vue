@@ -460,7 +460,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
           <PopulationManager v-if="showManager && validUids.length" :selected="selectedPop" :highlighted="activeHL" :scope="scope"
                              :line-width="1" :gate-labels="false" :axis-from-zero="false"
                              :pop-type="popType" :cluster-ids="clusterIds[suffix] ?? []" :suffix="suffix"
-                             :run-at="clusterRunAt[suffix]" :runs="clusterRuns"
+                             :run-at="clusterRunAt[suffix]" :runs-at="clusterRunAt" :runs="clusterRuns"
                              :vis="activeVis" :readout="activeReadout"
                              :manual-apply="manualApply" :has-staged="hasStaged"
                              :staged-change-count="stagedChangeCount" :reloadable="true"
