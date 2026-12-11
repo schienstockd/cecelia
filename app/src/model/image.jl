@@ -223,7 +223,7 @@ function img_label_files(img::CciaImage, value_name::AbstractString)::Vector{Pai
     out = Pair{String,String}[]
     for f in filenames[2:end]
         s = stem(f)
-        suffix = startswith(s, base) && length(s) > length(base) ? s[length(base)+1:end] : s
+        suffix = startswith(s, base) && ncodeunits(s) > ncodeunits(base) ? String(chopprefix(s, base)) : s
         path = joinpath(img_labels_dir(img), String(f))
         isdir(path) && push!(out, suffix => path)
     end
@@ -467,7 +467,7 @@ function img_track_value_names(img::CciaImage)::Vector{String}
     dir = img_label_props_dir(img)
     isdir(dir) || return String[]
     suffix = TRACK_PROPS_SUFFIX * ".h5ad"
-    sort!(String[f[1:end-length(suffix)] for f in readdir(dir) if endswith(f, suffix)])
+    sort!(String[String(chopsuffix(f, suffix)) for f in readdir(dir) if endswith(f, suffix)])
 end
 
 # Per-branch (skeleton) table suffix. A skeletonised segmentation gets a companion `.h5ad` holding
@@ -507,7 +507,7 @@ function img_branch_value_names(img::CciaImage)::Vector{String}
     dir = img_label_props_dir(img)
     isdir(dir) || return String[]
     suffix = BRANCH_PROPS_SUFFIX * ".h5ad"
-    sort!(String[f[1:end-length(suffix)] for f in readdir(dir) if endswith(f, suffix)])
+    sort!(String[String(chopsuffix(f, suffix)) for f in readdir(dir) if endswith(f, suffix)])
 end
 
 """The image's branch-labels directory — `{proj}/1/{uid}/branchLabels`. Skeleton label zarrs live

@@ -14,7 +14,7 @@ function _chain_templates(proj::CciaProject)
     out = Any[]
     for f in sort(readdir(dir))
         endswith(f, ".json") || continue
-        t = try load_chain_template(proj, f[1:end-5]) catch; continue end
+        t = try load_chain_template(proj, String(chopsuffix(f, ".json"))) catch; continue end
         push!(out, (; name = t.name,
                      nodes = [(; id = n.id, fun = n.fn, scope = string(n.scope)) for n in t.nodes],
                      edges = [(; from = e.from, to = e.to) for e in t.edges],

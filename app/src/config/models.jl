@@ -162,7 +162,7 @@ end
 # Julia module's namespace, so a two-line duplicate on the app side is cheaper than a cross-module
 # dep just for a stem strip. Same rule in both; do NOT diverge them.
 vault_model_stem(name::AbstractString) =
-    endswith(String(name), ".pt") ? String(name)[1:end-3] : String(name)
+    String(chopsuffix(String(name), ".pt"))
 
 function vault_model_path(dir::AbstractString, name::AbstractString)::Union{String,Nothing}
     s = strip(String(name))
