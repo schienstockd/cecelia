@@ -125,6 +125,62 @@ The widened prompt, run through recital's own `claude -p` path against real diff
   actually enforced. Update `GOVERNANCE_INDEX.md` and `CONVENTION_CHECK_PLAN.md` in the same PR,
   plus an outcome note on the archived brief.
 
+## Reuse rules (2026-12-11)
+
+`REUSE_RULES` in `maintainability_lint.py`: the `should reuse` shapes a regex can see, picked from the
+`convention_check_finding` rows in the effectiveness log (2026-09-27 → 2026-12-10: 713 findings,
+clustered by the shape each one quotes; 107 quote one of these shapes). One registry, two readers:
+recital's lint (advisory) and the PreToolUse Edit/MultiEdit/Write hook
+`.claude/hooks/check_reuse_on_write.py`, which blocks (exit 2) on the lines an edit adds, so the agent
+fixes it while writing instead of rounds later in recital. ~45 ms per edit. Opt-out: `MAINT-EXEMPT:`.
+
+**Why a write-time gate after all.** `DRIFT_PREVENTION_ASSESSMENT.md` → *What NOT to bring back*
+declines a *general-purpose* PreToolUse regex gate (narrow coverage, false positives get trained
+around), and `FANOUT_AUDIT_PLAN.md` decision 8 keeps fanout's out. The assessment's own reopen
+trigger is a repeated drift pattern a scoped regex catches cleanly; these are 10 such patterns, each
+re-found by the reviewer 4–16 times, each with a named helper. The gate is scoped to them, not general.
+
+**Its record and kill criterion.** Every match the hook sees is a `ratchet_hit` row (`ratchet_id`
+`reuse:<rule>`): a block (no `outcome`), or a line written past it with `MAINT-EXEMPT`
+(`outcome: shipped_with_finding`). Count the two from the rows — the rollup's *Ratchet hits* table
+shows neither column yet. A rule with ≥ 10 block rows whose exempt rows reach half of them is fixing
+nothing the agent agrees with: narrow it or cut it.
+Scope: every non-test source file outside `docs/` — `scripts/` included, unlike the `python/`-scoped
+convention tests.
+
+Hits if every line on main were added (non-test, outside `docs/`; existing lines never fire):
+
+Labelled by reading every hit line: *real* = the named helper does the job as written.
+
+| Rule | Lines / files on main | Real |
+|---|---|---|
+| `atomic_write` — `.write_text(` | 26 / 14 | most are `scripts/` output files a crash would only leave half-written; kept because 8 of the reviewer's 11 quoted write findings were exactly these — watch the exempt rate |
+| `git_subprocess` — `subprocess.*(["git"` | 6 / 5 | 6 |
+| `versioned_unwrap` — `["_latest"]`, `versioned_keys(…is_reserved_value_name` | 1 / 1 | 1 |
+| `hand_built_path` — `joinpath(x._dir, "<dir with an img_* accessor>")`, `Path.home() / ".cecelia-effectiveness"`, `* ".partial"` | 3 / 3 | 3 |
+| `outcome_vocab_literal` — two outcome/marker words in one literal list | 1 / 1 | 1 |
+| `cluster_prefix_literal` — `"clusters."` / `"regions."` | 16 / 10 | 16 |
+| `ui_table` — `<table` in a `.vue` | 13 / 8 | 13 (`PRIMITIVES.md`: *any* table → `SelectionTable`) |
+| `subtree_prefix` — `startsWith(x + '/')` | 3 / 3 | 2 (1 a prefix strip) |
+| `image_lookup` — `sets.flatMap(…images).find(`, `sets.find(…activeSetUid` | 10 / 6 | 10 |
+| `sym_or_string_get` — `something(get(d, k, nothing), get(d, <k as the other key type>`, `api/` only (its helpers can't be called from `app/`) | 8 / 4 | 8 |
+
+Cut or narrowed on that measurement, because most hits were correct code:
+
+- `open(…, "w")` (Py) — 24 more hits: streamed logs, and the temp file of a write-then-rename.
+- `write(x, JSON3.write(…))` (Jl) — `x` is as often an HTTP stream as a path; no way to tell by regex.
+- `.startswith("_")` — 3 hits, all private-name or markdown-italics tests, none a versioned field.
+- `joinpath(img._dir, "…")` for any dir — 17 of 20 hits were `data/` / `logs/`, which have no accessor;
+  kept only for the dirs that do.
+- A single outcome word (`== "false_positive"`, a dict key) — 27 of 28 hits were legitimate uses;
+  kept only a hand-written list of two or more.
+- Inline task-status sets (`status === 'running' ||`, `['queued', 'running'`) — 14 hits, nearly all
+  running‖queued or done‖failed: narrower than `isLiveStatus` (adds `waiting`) or `isTerminalStatus`
+  (adds `cancelled`), so steering a block to either helper would change the set.
+- `something(get(d, …), get(d, …))` with two *different* keys — a fallback, not a Symbol-or-String
+  lookup; the rule needs the same key twice.
+- Not attempted: out-of-repo code citations and `#NNNN` refs in comments (too noisy for a regex).
+
 ## Deferred
 
 - **Docstring shape (2–4 lines):** too soft to grade. Revisit after a few weeks of P2 outcomes.

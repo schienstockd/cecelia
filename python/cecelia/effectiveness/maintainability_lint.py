@@ -12,6 +12,8 @@ looks at what the diff DOES, never at what a touched file already is, so old deb
   assertions need with `fixture_for(...)`: a path says nothing about what the data can prove.
   Data-agnostic plumbing marks the line `MAINT-EXEMPT: <reason>` (`docs/DEV.md` → *Ask for
   properties, not a path*).
+- **Reuse** — an added source line hand-rolling a shape that has a canonical helper (`REUSE_RULES`:
+  a non-atomic write, an own `git` subprocess, a hand-built image path, a hand-rolled `<table>`, …). The same rules run when the file is written (`.claude/hooks/check_reuse_on_write.py`).
 - **Repro marker** — an added `RESULT-REVIEW:` line in any code file, tests included, that is not
   in the file's header (first `MARKER_HEADER_LINES` lines) or whose slug the commit hook can't parse.
   The hook guards a whole file by its marker, so a marker inside a shared suite blocks every later
@@ -195,6 +197,145 @@ def fixture_path_findings(fd: FileDiff) -> list[Finding]:
     return out
 
 
+@dataclass(frozen=True)
+class ReuseRule:
+    """One hand-rolled shape that has a canonical helper. `files` picks the files the rule reads
+    (repo-relative path); `home` are the canonical implementations, where the shape is the point."""
+    name: str
+    files: re.Pattern[str]
+    pattern: re.Pattern[str]
+    fix: str
+    home: tuple[str, ...] = ()
+
+
+#: Spikes and figure scripts under `docs/` are throwaway code, not held to the helpers.
+_PY = re.compile(r"^(?!docs/).*\.py$")
+_PY_JL = re.compile(r"^(?!docs/).*\.(?:py|jl)$")
+#: Outcome / marker words; two in one literal list is a hand copy of the vocabulary.
+_VOCAB = r"(?:shipped_with_finding|false_positive|dropped_no_action|fixed_pre_commit|should reuse|wrong home)"
+_FRONT = re.compile(r"^frontend/src/.*\.(?:ts|vue)$")
+
+#: The should-reuse shapes a regex can see. Read by recital (`lint_diff`) and, on every Edit / Write,
+#: by the PreToolUse hook `.claude/hooks/check_reuse_on_write.py` — added lines only, so code already
+#: in a file never fires. Candidates that fired too often on correct code are in
+#: `docs/todo/MAINTAINABILITY_ENFORCEMENT_PLAN.md` → *Reuse rules*.
+REUSE_RULES: tuple[ReuseRule, ...] = (
+    ReuseRule(
+        "atomic_write", _PY,
+        re.compile(r"\.write_text\("),
+        "non-atomic file write: `write_atomic` / `write_json_atomic` (`python/cecelia/utils/atomic_io.py`).",
+        home=("python/cecelia/utils/atomic_io.py",),
+    ),
+    ReuseRule(
+        "git_subprocess", _PY,
+        re.compile(r"subprocess\.\w+\(\s*\[\s*['\"]git['\"]"),
+        "own `git` subprocess: use `git_context.git_output` / `parse_diff` / `repo_root` "
+        "(`python/cecelia/effectiveness/git_context.py`); worktrees via `agent_sandbox`.",
+        home=("python/cecelia/effectiveness/git_context.py", "python/cecelia/effectiveness/agent_sandbox.py"),
+    ),
+    ReuseRule(
+        "versioned_unwrap", _PY_JL,
+        re.compile(r"\[\s*['\"]_latest['\"]\s*\]|versioned_keys\(.*is_reserved_value_name"),
+        "versioned field unwrapped by hand: Py `vn_versioning.versioned_keys` / `versioned_get_field`; "
+        "Jl `img_value_names(img)`.",
+        home=("python/cecelia/utils/vn_versioning.py",),
+    ),
+    ReuseRule(
+        "hand_built_path", _PY_JL,
+        re.compile(r"joinpath\(\s*\w+\._dir\s*,\s*\"(?:labels|labelProps|spatialGraph|spatialStats|spatialPattern"
+                   r"|proximity|regionEdges|rois|branchLabels|gating)\"|Path\.home\(\)\s*/\s*['\"]\.(?:cecelia-effectiveness|claude)['\"]"
+                   r"|\*\s*\"\.partial\""),
+        "path built by hand: `img_*_dir(img)` / `gating_path` (Jl), `state_dir()` / `claude_home()` (Py), "
+        "`staging_store_path()` for a `.partial` store.",
+        home=("app/src/model/", "python/cecelia/effectiveness/state.py",
+              "python/cecelia/effectiveness/claude_sessions.py"),
+    ),
+    ReuseRule(
+        "outcome_vocab_literal", _PY,
+        re.compile(rf"['\"]{_VOCAB}['\"]\s*,\s*['\"]{_VOCAB}['\"]"),
+        "outcome / marker list typed out: import `OUTCOME_VOCABULARY` / `OUTCOME_DISPLAY_ORDER` "
+        "(`effectiveness/log.py`) or `MARKERS` (`effectiveness/recital.py`).",
+        home=("python/cecelia/effectiveness/log.py", "python/cecelia/effectiveness/recital.py",
+              "python/cecelia/effectiveness/rollup.py", ".claude/hooks/check_commit_recital.py"),
+    ),
+    ReuseRule(
+        "cluster_prefix_literal", re.compile(r"^(?!docs/).*\.jl$|^frontend/src/.*\.(?:ts|vue)$"),
+        re.compile(r"[\"'`](?:clusters|regions)\.(?:[\"'`]|\$)"),
+        "cluster-measure prefix typed out: `_cluster_measure_prefix` / `cluster_pop_suffix` (Jl), "
+        "`clusterMeasure` / `clusterMeasurePrefix` / `clusterRunOf` (TS, `utils/clusterMeasure.ts`).",
+        home=("app/src/gating/popmanager/clustering_colour.jl", "app/src/gating/popmanager/registry.jl",
+              "frontend/src/utils/clusterMeasure.ts"),
+    ),
+    ReuseRule(
+        "ui_table", re.compile(r"^frontend/src/.*\.vue$"),
+        re.compile(r"<table\b"),
+        "hand-rolled `<table>`: use `SelectionTable` with `selectionMode=\"none\"` + `#cell-<key>` slots "
+        "(`docs/ui/PRIMITIVES.md`).",
+        home=("frontend/src/components/SelectionTable.vue",),
+    ),
+    ReuseRule(
+        "subtree_prefix", _FRONT,
+        re.compile(r"startsWith\([^)]*\+\s*['\"]/['\"]\s*\)"),
+        "subtree test by hand: `isInSubtree(path, sub)` (`utils/popName.ts`).",
+        home=("frontend/src/utils/popName.ts",),
+    ),
+    ReuseRule(
+        "image_lookup", _FRONT,
+        re.compile(r"sets\.flatMap\(\s*\(?\w+\)?\s*=>\s*\w+\.images\s*\)\.find\(|sets\.(?:value\.)?find\(.*activeSetUid"),
+        "image / set looked up by walking `sets`: `project.imageByUid(uid)` / `project.activeSet()` (`stores/project.ts`).",
+        home=("frontend/src/stores/project.ts",),
+    ),
+    ReuseRule(
+        "sym_or_string_get", re.compile(r"^api/.*\.jl$"),   # the helpers live in `api/`; `app/` can't call them
+        # the SAME key twice, once as Symbol and once as String — two different keys is a fallback
+        re.compile(r"something\(\s*get\(\s*(\w+)\s*,\s*:(\w+)\s*,\s*nothing\)\s*,\s*get\(\s*\1\s*,\s*\"\2\""
+                   r"|something\(\s*get\(\s*(\w+)\s*,\s*\"(\w+)\"\s*,\s*nothing\)\s*,\s*get\(\s*\3\s*,\s*:\4\b"
+                   r"|something\(\s*get\(\s*(\w+)\s*,\s*(\w+)\s*,\s*nothing\)\s*,\s*get\(\s*\5\s*,\s*Symbol\(\6\)"),
+        "Symbol-or-String key lookup by hand: `_wstr_any` / `_wbool` (`api/src/sockets.jl`), "
+        "`_cfg_maybe(d, k)` (`api/src/movie_rail.jl`).",
+    ),
+)
+_RULE_BY_NAME = {r.name: r for r in REUSE_RULES}
+
+
+def _code_part(path: str, line: str) -> str:
+    """The line without its comment: "" for a full-line comment, else the code before a trailing one."""
+    s = line.lstrip()
+    if s.startswith("#") if path.endswith(_HASH_COMMENT_EXT) else s.startswith(("//", "*", "/*", "<!--")):
+        return ""
+    if (c := comment_text(path, line)) is not None:
+        return line[: line.rindex(c)]
+    return line
+
+
+def reuse_findings(fd: FileDiff, exempted: list[Finding] | None = None) -> list[Finding]:
+    """Added non-test source lines that hand-roll a shape `REUSE_RULES` has a helper for. Matches
+    on a `MAINT-EXEMPT` line are left out, and appended to `exempted` when given."""
+    rules = [r for r in REUSE_RULES
+             if r.files.search(fd.path) and not fd.path.startswith(r.home)]
+    if not rules or not _is_source(fd.path):
+        return []
+    out: list[Finding] = []
+    for hunk in fd.hunks:
+        for i, ln in enumerate(hunk):
+            if ln.kind != "+" or not (code := _code_part(fd.path, ln.text)).strip():
+                continue
+            for r in rules:
+                if m := r.pattern.search(code):
+                    f = Finding(f"reuse:{r.name}", fd.path, ln.lineno, m.group(0))
+                    if not _exempt(hunk, i):
+                        out.append(f)
+                    elif exempted is not None:
+                        exempted.append(f)
+    return out
+
+
+def reuse_fix(f: Finding) -> str:
+    """What matched, the helper to use, the opt-out."""
+    rule = _RULE_BY_NAME[f.check.split(":", 1)[1]]
+    return f"`{f.detail}` — {rule.fix} Deliberate? mark the line `MAINT-EXEMPT: <reason>`."
+
+
 def is_task_file(path: str) -> bool:
     """A file under a task category dir (`app/src/tasks/<category>/…`); top-level framework files
     (`task.jl`, `chain.jl`, …) and the framework dirs don't count."""
@@ -226,6 +367,7 @@ def lint_diff(diff: str, *, after_lines: _t.Callable[[str], int | None]) -> list
         out += incident_findings(fd)
         out += marker_findings(fd)
         out += fixture_path_findings(fd)
+        out += reuse_findings(fd)
         # Only a task file has a size rule, and counting reads the staged copy as text: a binary
         # fixture in the diff would not decode.
         if is_task_file(fd.path) and (n := after_lines(fd.path)) is not None and (f := size_finding(fd, n)):
@@ -266,6 +408,8 @@ def format_section(findings: _t.Sequence[Finding], *, files_checked: int) -> str
                 f"no data property can break: `MAINT-EXEMPT: <reason>` (`docs/DEV.md` → *Ask for properties, "
                 f"not a path*)."
             )
+        elif f.check.startswith("reuse:"):
+            lines.append(f"- `{f.path}:{f.line}` — {reuse_fix(f)}")
         elif f.check == "size":
             lines.append(
                 f"- `{f.path}` — {f.detail}. Split it along its responsibilities "

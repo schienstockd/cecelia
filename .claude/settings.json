@@ -10,6 +10,15 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/check_commit_recital.py\""
           }
         ]
+      },
+      {
+        "matcher": "Edit|MultiEdit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/check_reuse_on_write.py\""
+          }
+        ]
       }
     ]
   }
