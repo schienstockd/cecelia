@@ -76,11 +76,13 @@ def _load_review():
 
 
 _rv = _load_review()
+_issues = _rv._load_sibling("issues")
 
 #: What the agent reports per bug: `fixed` (in its diff), `not_real` (nothing to fix) or `left`.
 OUTCOMES = ("fixed", "not_real", "left")
-#: How far a stopped session's work got (`pr`: its PR is open): what `[f]` finds (`review._STAGED`).
-STAGES = ("staged", "committed", "pushed", "pr")
+#: How far a stopped session's work got (`pr`: its PR is open; `ci-infra`: open, and CI couldn't run, so
+#: the next run looks again, `recheck_infra`): what `[f]` finds (`review._STAGED`).
+STAGES = ("staged", "committed", "pushed", "pr", "ci-infra")
 FIX_SCHEMA = {
     "type": "object",
     "properties": {
@@ -110,6 +112,13 @@ CI_ROUNDS = 2
 CI_TIMEOUT, CI_POLL = 75 * 60, 60
 #: How long a PR may show no checks before it counts as having none.
 CI_APPEAR = 5 * 60
+#: A failed job whose log is GitHub's `BlobNotFound` storage error never ran its tests:
+#: GitHub's storage failed, not the change. Seen on the macOS runners (2026-12-08..10, 5 of 9 PRs).
+INFRA_RE = re.compile(r"BlobNotFound|The specified blob does not exist")
+#: Re-runs of such jobs while the session waits on its PR; after them the PR is left open (`ci-infra`)
+#: and each later run re-checks it, re-running the jobs up to `INFRA_RECHECKS` more times.
+INFRA_RERUNS = 2
+INFRA_RECHECKS = 3
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 SESSION_USD = 10.0   # each phase's budget
 #: Recital rounds before a diff that keeps changing goes back to the owner. Interactive sessions
@@ -700,7 +709,7 @@ def guard(tree: pathlib.Path, before: dict[str, str], hooks: pathlib.Path,
 
 def pr_state(pr: str, cwd: pathlib.Path, sh: _t.Callable) -> dict | None:
     """The PR's checks and mergeability as `gh pr view` has them; None when it couldn't say."""
-    done = sh(["gh", "pr", "view", pr, "--json", "headRefOid,statusCheckRollup,mergeable"], cwd)
+    done = sh(["gh", "pr", "view", pr, "--json", "headRefOid,statusCheckRollup,mergeable,state"], cwd)
     try:
         return json.loads(done.stdout) if done.returncode == 0 else None
     except ValueError:
@@ -767,16 +776,57 @@ def log_excerpt(log: str, lines: int = 120) -> str:
     return "\n".join(rows[max(0, err - lines):err + 3] if err is not None else rows[-lines:])
 
 
-def failed_logs(failed: _t.Sequence[dict], cwd: pathlib.Path, sh: _t.Callable) -> str:
-    """Each failed Actions job's `log_excerpt` (three at most). Through the API: `gh run view
+def job_log(check: dict, cwd: pathlib.Path, sh: _t.Callable) -> str | None:
+    """A failed check's Actions job log, with what `gh` said when it couldn't fetch it (GitHub's storage
+    error comes back there); None when the check isn't an Actions job. Through the API: `gh run view
     --log-failed` prints nothing on older `gh` (2.45)."""
+    m = _job(check)
+    if not m:
+        return None
+    done = sh(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/jobs/{m[2]}/logs"], cwd)
+    return (done.stdout or "") + ("" if done.returncode == 0 else "\n" + (done.stderr or ""))
+
+
+def failed_logs(failed: _t.Sequence[dict], cwd: pathlib.Path, sh: _t.Callable) -> str:
+    """Each failed Actions job's `log_excerpt` (three at most)."""
     parts = []
     for c in failed[:3]:
         name = c.get("name") or c.get("context") or "?"
-        m = _job(c)
-        log = sh(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/jobs/{m[2]}/logs"], cwd).stdout if m else ""
-        parts.append(f"### {name}\n" + (log_excerpt(log) or "(no log)"))
+        parts.append(f"### {name}\n" + (log_excerpt(job_log(c, cwd, sh) or "") or "(no log)"))
     return "\n\n".join(parts)
+
+
+def infra_failure(failed: _t.Sequence[dict], cwd: pathlib.Path, sh: _t.Callable) -> bool:
+    """Every failed check is an Actions job that never ran its tests: its log is GitHub's storage error
+    (`INFRA_RE`). Nothing for an agent to read or fix; its jobs are re-run instead. An empty log isn't
+    taken for one: nothing says why it failed."""
+    return bool(failed) and all(INFRA_RE.search(job_log(c, cwd, sh) or "") for c in failed)
+
+
+def rerun_failed(failed: _t.Sequence[dict], cwd: pathlib.Path, sh: _t.Callable) -> None:
+    for run_id in {m[1] for m in map(_job, failed) if m}:
+        sh(["gh", "run", "rerun", run_id, "--failed"], cwd)
+
+
+def open_pr(branch: str, title: str, body: str, tree: pathlib.Path, sh: _t.Callable) -> subprocess.CompletedProcess:
+    """`gh pr create` for `branch`, tried again after a transient GitHub failure (`issues.transient`). Not
+    repeatable as is (a 502 can come back after GitHub opened it), so before each retry `branch`'s PR is
+    looked up, and its URL taken if it's there, as `weekly._create_pr` does."""
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False) as fh:
+        fh.write(body)
+    try:
+        for attempt in range(_issues.RETRIES + 1):
+            opened = sh(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", title,
+                         "--body-file", fh.name], tree)
+            if opened.returncode == 0 or not (_issues.transient(_tail(opened)) and attempt < _issues.RETRIES):
+                return opened
+            _sleep(_issues.RETRY_GAP_S)
+            made = sh(["gh", "pr", "view", branch, "--json", "url,state", "--jq", 'select(.state == "OPEN") | .url'], tree)
+            if made.returncode == 0 and (made.stdout or "").strip():
+                return made
+    finally:
+        os.unlink(fh.name)
+    raise AssertionError("unreachable")
 
 
 def followup_message(subject: str, summary: str, pr: str, tags: _t.Sequence[str], recital: str,
@@ -861,7 +911,9 @@ class Job(_t.NamedTuple):
     (`bug_job`) and a red dependency PR (`deps_fix.py`). The pipeline (fence, recital rounds, commit,
     PR, CI rounds) is the same for both. `log(answer, pr, stopped=, tree=, stage=)` records the outcome
     (`stopped`: why it stopped short of a green PR); `handback(trusted)` is the line that says where
-    the work went back to; `tool` is the command a follow-up commit names."""
+    the work went back to; `tool` is the command a follow-up commit names. `rechecks`: a PR whose CI
+    GitHub couldn't run is left open for a later run's `recheck_infra` (stage `ci-infra`); without it,
+    an ordinary `pr` stop, back to the owner."""
     brief: str
     log: _t.Callable[..., None]
     log_failed: _t.Callable[[str], None]
@@ -871,6 +923,7 @@ class Job(_t.NamedTuple):
     on_green: _t.Callable[[dict, str], None] = lambda answer, pr: None
     tool: str = "judge-review --auto"
     normalise: _t.Callable[[dict], dict] = lambda answer: answer   # the fix answer, as the rest reads it
+    rechecks: bool = False
 
 
 def sayer(out: _t.TextIO) -> _t.Callable[..., None]:
@@ -902,7 +955,7 @@ def bug_job(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: s
                log_failed=lambda why: _log_failed(record, bugs, why, auto_log, mark),
                commit_message=lambda answer, tags, recital, stamp: commit_message(record, bugs, answer, tags, recital, stamp),
                pr_body=lambda answer, stamp: pr_body(record, bugs, answer, stamp),
-               handback=handback, on_green=on_green, normalise=lambda answer: _keyed(answer, bugs))
+               handback=handback, on_green=on_green, normalise=lambda answer: _keyed(answer, bugs), rechecks=True)
 
 
 def worktree_name(bugs: _t.Sequence[dict]) -> str:
@@ -1103,7 +1156,7 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
         work got (`STAGES`), for the `[f]` brief."""
         # once its PR is open, a stop is at the PR, whatever step it came from
         job.log(answer, opened_pr or "", stopped=why, tree=tree if trusted else None,
-                stage="pr" if opened_pr else stage)
+                stage="pr" if opened_pr and stage != "ci-infra" else stage)
         say(why, bad=True)
         say(job.handback(trusted))
         return spent
@@ -1197,13 +1250,7 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
     stopped = ship(lambda tags, recital: job.commit_message(answer, tags, recital, stamp))
     if stopped is not None:
         return stopped
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".md", delete=False) as fh:
-        fh.write(job.pr_body(answer, stamp))
-    try:
-        opened = sh(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", answer["title"].strip(),
-                     "--body-file", fh.name], tree)
-    finally:
-        os.unlink(fh.name)
+    opened = open_pr(branch, answer["title"].strip(), job.pr_body(answer, stamp), tree, sh)
     if opened.returncode != 0:
         return stop(f"gh pr create failed: {_tail(opened)}; branch {branch} is pushed", stage="pushed")
     pr = opened_pr = (opened.stdout or "").strip().splitlines()[-1]
@@ -1212,14 +1259,28 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
                  use_colour=out.isatty()), file=out, flush=True)
 
     # Done only once the PR is green and mergeable: red CI or a conflict goes back to the agent.
-    rerun = False
-    for r in range(1, CI_ROUNDS + 2):
+    rerun, infra, r = False, 0, 0
+    while True:
+        r += 1
         head = (sh(git(hooks, "rev-parse", "HEAD"), tree).stdout or "").strip() or None
         verdict, red = watch(pr, tree, sh, out=out, head=head)
         if verdict == "pass":
             break
         if verdict == "timeout":
             return stop(f"CI didn't finish within {CI_TIMEOUT // 60} min on {pr}", stage="pr")
+        if verdict == "fail" and infra_failure(red, tree, sh):   # not a round: nothing of the change's ran
+            r -= 1
+            names = ", ".join(c.get("name") or c.get("context") or "?" for c in red)
+            if infra >= INFRA_RERUNS:
+                return stop(f"CI couldn't run on {pr} after {infra} re-run(s): GitHub couldn't serve the "
+                            f"logs of {names} (no test ran)"
+                            + ("; the next run checks the PR again" if job.rechecks else ""),
+                            stage="ci-infra" if job.rechecks else "pr")
+            infra += 1
+            say(f"GitHub's storage failed on {names} (no test ran): re-running them, no agent")
+            rerun_failed(red, tree, sh)
+            _sleep(CI_POLL)   # same head: until the re-run starts, its checks still read failed
+            continue
         if r > CI_ROUNDS:
             return stop(f"{'CI still fails' if verdict == 'fail' else 'it still conflicts with main'} after "
                         f"{CI_ROUNDS} rounds of fixes: {pr}", stage="pr")
@@ -1277,8 +1338,7 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
                                 f"{reply['summary'][:160]}", stage="pr")
                 rerun = True
                 say(f"unrelated to the change, re-running the failed jobs: {reply['summary'][:160]}")
-                for run_id in {m[1] for m in map(_job, red) if m}:
-                    sh(["gh", "run", "rerun", run_id, "--failed"], tree)
+                rerun_failed(red, tree, sh)
                 _sleep(CI_POLL)   # same head: until the re-run starts, its checks still read failed
                 continue
             if not (sh(git(hooks, "status", "--porcelain"), tree).stdout or "").strip():
@@ -1386,6 +1446,55 @@ def expire_stranded(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = def
     return gone
 
 
+def recheck_infra(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_sh,
+                  auto_log: pathlib.Path | None = None, path: pathlib.Path | None = None) -> dict[str, str]:
+    """Look again at the PRs a session left open because CI couldn't run (stage `ci-infra`). Green and
+    mergeable: its bugs are `fixed`, with the `fix_session` a green PR gets. Still GitHub's storage error:
+    its failed jobs are re-run, up to `INFRA_RECHECKS` runs, then it is an ordinary `pr` stop, back on the
+    owner's queue. Red for a real reason, conflicting or closed: a `pr` stop now. Still running: next run.
+    A merged one is left to the landed check. Returns PR → what happened."""
+    log = auto_log or _rv.auto_path()
+    by_pr: dict[str, list[dict]] = {}
+    for row in _rv.read_auto(log).values():
+        if row.get("outcome") == "left" and row.get("stage") == "ci-infra" and row.get("pr_url"):
+            by_pr.setdefault(row["pr_url"], []).append(row)
+    said, colour = {}, out.isatty()
+
+    def mark(rows: list[dict], what: str, **row) -> None:
+        said[rows[0]["pr_url"]] = what
+        for r in rows:
+            merged = {**{k: v for k, v in r.items() if k != "ts"}, **row}
+            _rv.append_auto({k: v for k, v in merged.items() if v is not None}, log)   # None: the field goes
+        print(f"  {_col(GREY, 'ci re-check', use_colour=colour)}  {rows[0]['pr_url']} · {what}", file=out, flush=True)
+
+    for pr, rows in sorted(by_pr.items()):
+        state = pr_state(pr, main, sh)
+        if not state or state.get("state") == "MERGED":
+            continue
+        checks = state.get("statusCheckRollup") or []
+        verdict = ci_state(checks)
+        if state.get("state") == "CLOSED":
+            mark(rows, "closed", stage="pr", reason=f"Its PR {pr} was closed while CI waited on a re-run.")
+        elif state.get("mergeable") == "CONFLICTING":
+            mark(rows, "conflicts with main", stage="pr", reason=f"Its PR {pr} conflicts with main now.")
+        elif verdict == "pass" and state.get("mergeable") == "MERGEABLE":
+            for r in rows:
+                _rv.append_review("bug_work", r["record"], r["ref"], "fix_session", note=f"auto PR {pr}", path=path)
+            mark(rows, "green: fixed", outcome="fixed", stage=None, tree=None,
+                 reason=f"CI passed on a later re-run of {pr}. " + rows[0].get("reason", ""))
+        elif verdict == "fail":
+            red = [c for c in checks if ci_state([c]) == "fail"]
+            done = max(r.get("rechecks", 0) for r in rows)
+            if infra_failure(red, main, sh) and done < INFRA_RECHECKS:
+                rerun_failed(red, main, sh)
+                mark(rows, f"GitHub storage error again: re-run {done + 1}/{INFRA_RECHECKS}", rechecks=done + 1)
+            else:
+                why = ("GitHub's storage kept failing" if done >= INFRA_RECHECKS else "CI fails for a reason of its own")
+                mark(rows, why, stage="pr", reason=f"Stopped at its PR {pr}: {why} after {done} re-check(s). "
+                                                   + rows[0].get("reason", ""))
+    return said
+
+
 def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _t.TextIO = sys.stdout,
         path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None, older: _t.Sequence[dict] = (),
         main: pathlib.Path | None = None, until: float | None = None, clock: _t.Callable[[], float] = time.time,
@@ -1400,6 +1509,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
     main = main or _rv.main_checkout()
     if not dry_run:   # first: an expired bug is back in the queue this run
         expire_stranded(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log)
+        recheck_infra(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log, path=path)
     reviews = _rv.read_reviews(path)
     record = _rv.apply_reviews(record, reviews, older)   # the briefs carry the owner's answers since the pass
     items = _rv.auto_items(record, reviews, older, _rv.read_auto(auto_log))

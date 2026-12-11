@@ -380,6 +380,19 @@ def settle(record: dict, items: _t.Sequence[dict], tried: _t.Mapping[str, dict],
     return out, gone
 
 
+def queued_for_auto(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] = (),
+                    tried: _t.Mapping[str, dict] = {}) -> set[str]:
+    """Bug ids `--auto` still has in hand, so a card would only ask the owner to start what the nightly
+    window starts anyway: every bug `auto_items` takes, and every bug whose PR waits on a CI re-check
+    (`auto_fix.recheck_infra`, stage `ci-infra`). One `--auto` gave up on (`left`, `not_real`, out of
+    attempts) or never may take (unverified, digest-only) isn't here: that is the owner's card."""
+    reviews = list(reviews)
+    queued = {r for it in auto_items(record, reviews, older, tried) for r in it.get("refs") or [it["ref"]]}
+    waiting = {b["id"] for b in record.get("bugs", [])
+               if (row := tried.get(b["key"]) or {}).get("outcome") == "left" and row.get("stage") == "ci-infra"}
+    return queued | waiting
+
+
 def landed_since_pass(record: dict, keys: _t.Collection[str],
                       main: pathlib.Path | None = None) -> dict[str, list[dict]]:
     """Keys a commit on origin/main names since the record's pass, with those commits: fixed by hand
@@ -463,7 +476,9 @@ _STAGED = {"staged": "was stopped before its commit; its changes are staged ther
            "committed": "committed its work there but the push failed (`git log origin/main..HEAD`)",
            "pushed": "committed and pushed its branch, but opening the PR failed: the PR is all that is missing",
            "pr": "opened its PR, but was stopped there: CI still red, main still conflicting, or a step of a "
-                 "follow-up fix failed"}
+                 "follow-up fix failed",
+           "ci-infra": "opened its PR, whose CI couldn't run (GitHub's storage failed, no test ran); the next "
+                       "`--auto` run re-checks it"}
 
 
 def _staged_line(tree: pathlib.Path, bugs: _t.Sequence[dict]) -> str:
@@ -856,7 +871,8 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
               cwd: pathlib.Path | None = None, older: _t.Sequence[dict] = (),
               newest: str | None = None, test_data: pathlib.Path | None = None,
               cuts: pathlib.Path | None = None,
-              landed: _t.Callable[[dict, _t.Collection[str]], _t.Collection[str]] = landed_since_pass) -> int:
+              landed: _t.Callable[[dict, _t.Collection[str]], _t.Collection[str]] = landed_since_pass,
+              show_all: bool = False) -> int:
     """Walk the queue; returns how many answers were recorded this session (net of undos). `older`:
     the records before this one, whose late answers count as answers here (`apply_reviews`).
     `newest`: the newest pass record's date when it isn't this one; every screen then says this record
@@ -874,7 +890,8 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     The staged fixture cuts (`cut_items`, read from `cuts`, accepted into `test_data`) come first: each
     is a quick look, and it unblocks the tests waiting on it.
     Work that needs no session (`settle`) isn't offered: a bug a commit on main names (`landed` looks
-    once, at the start), and the `--auto` `not_real` ones come as one `agreed` card.
+    once, at the start), and the `--auto` `not_real` ones come as one `agreed` card. Nor is work `--auto`
+    still has in hand (`queued_for_auto`), unless `show_all`: the title counts it.
     """
     press = press or read
     fixed_width = width
@@ -891,12 +908,17 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
         rec = apply_reviews(base, read_reviews(path), older)
         left = [it for it in pending(rec, read_reviews(path), older) if (it["kind"], it["ref"]) not in skipped]
         left, gone[:] = settle(rec, left, tried, on_main, apart)
+        if not show_all:
+            held = queued_for_auto(base, read_reviews(path), older, tried)
+            queued[:] = [it["ref"] for it in left if it["kind"] == "work" and it["ref"] in held]
+            left = [it for it in left if not (it["kind"] == "work" and it["ref"] in held)]
         staged = [it for it in cut_items(test_data, cuts) if ("cut", it["ref"]) not in skipped]
         return rec, staged + bundles(rec, left, apart), len(items_of(rec))
 
     skipped: set[tuple[str, str]] = set()
     apart: set[str] = set()   # bundled or agreed bugs the owner asked to see one by one
     gone: list[str] = []   # pending work a commit on main names: not offered (`settle`)
+    queued: list[str] = []   # pending work `--auto` still has in hand: not offered (`queued_for_auto`)
     rec, items, total = state()
     counts = {k: sum(it["kind"] == k for it in items) for k in ANSWERS}
     work = counts["work"] + sum(len(it["refs"]) for it in items if it["kind"] in ("bundle", "agreed"))
@@ -908,6 +930,9 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
     if gone:
         title += "\n" + _col(_DIM, f"  {len(gone)} not shown: a commit on main names them ({', '.join(gone)}); "
                                    "the next pass re-checks them", use_colour=use_colour)
+    if queued:
+        title += "\n" + _col(_DIM, f"  {len(queued)} not shown: queued for the nightly --auto fix, or its PR waits on "
+                                   "a CI re-check (`--all` shows them)", use_colour=use_colour)
     if newest and newest != record["date"]:
         title += "\n" + _col(YELLOW, f"  superseded by {newest}: answers given there don't show here",
                              use_colour=use_colour)
@@ -1066,6 +1091,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--detach", action="store_true",
                     help="--auto: run in the background, free of this terminal; log in the cron folder, "
                          "progress on `pixi run recital-console`")
+    ap.add_argument("--all", action="store_true",
+                    help="also show the work `--auto` still has in hand (queued for the nightly window, or a PR "
+                         "waiting on a CI re-check)")
     ap.add_argument("--resume-stopped", action="store_true",
                     help="--auto: take up the worktrees an earlier run fixed but stopped before recital "
                          "(no new fix sessions)")
@@ -1130,7 +1158,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     tty = sys.stdout.isatty()
     run_queue(record, press=read_key if tty and sys.stdin.isatty() else None, use_colour=tty, fullscreen=tty,
-              older=older, newest=newest)
+              older=older, newest=newest, show_all=args.all)
     return 0
 
 
