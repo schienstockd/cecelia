@@ -1,5 +1,5 @@
 [Unit]
-Description=Weekly effectiveness chart — the README's chart, the Monday a week completes
+Description=Weekly effectiveness chart — the public charts, the Monday a week completes
 Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/ai-assist/WEEKLY_JUDGE.md
 
 [Service]

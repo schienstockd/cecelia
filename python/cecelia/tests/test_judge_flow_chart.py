@@ -184,7 +184,7 @@ class FlowTest(unittest.TestCase):
 
 
 class FigureStyleTest(unittest.TestCase):
-    """Every README figure, hand-drawn or generated, sits on the one shared surface."""
+    """Every public figure, hand-drawn or generated, sits on the one shared surface."""
 
     def test_readme_figures_and_both_charts_use_the_shared_surface(self):
         style = _load("figure_style")
