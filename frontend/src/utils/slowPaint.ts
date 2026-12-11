@@ -19,6 +19,8 @@
 // Framework-agnostic like `rafCoalesce`: `requestAnimationFrame` and `performance.now` are looked up
 // at call time so a test can stub them.
 
+import { nextFrame } from './yieldToPage'
+
 export const SLOW_PAINT_MS = 200
 
 export interface SlowPaint {
@@ -28,7 +30,6 @@ export interface SlowPaint {
   lastMs(): number
 }
 
-const nextFrame = () => new Promise<void>(r => globalThis.requestAnimationFrame(() => r()))
 
 export function slowPaint(
   draw: () => void | Promise<void>,

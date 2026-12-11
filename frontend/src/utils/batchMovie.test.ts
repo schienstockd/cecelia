@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { clampContour, LABEL_CONTOUR_MAX, buildBatchMovieConfig, resolveTrackSources, defaultTrackSourceColour, movieFilename, seedConfigFromViewState, defaultChannelSeed, MOVIE_CHANNELS_TOKEN, safeNamePart, resolveFrameRange, storeFrameEnd, withCustomColours } from './batchMovie'
+import { clampContour, LABEL_CONTOUR_MAX, buildBatchMovieConfig, resolveTrackSources, defaultTrackSourceColour, movieFilename, seedConfigFromViewState, defaultChannelSeed, MOVIE_CHANNELS_TOKEN, resolveFrameRange, storeFrameEnd, withCustomColours } from './batchMovie'
+import { safeNamePart } from './safeName'
 import { OVERLAY_Z_TOL } from './viewerLabels'
 
 describe('buildBatchMovieConfig', () => {

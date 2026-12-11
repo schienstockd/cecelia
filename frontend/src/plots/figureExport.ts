@@ -8,7 +8,7 @@ import { buildBoardSvgs } from './boardSvg'
 import { downloadBlob, downloadText, svgSizeWarning } from './export'
 import { zipTextFiles } from '../utils/zip'
 import type { ProvenanceRecord } from '../utils/boardProvenance'
-import { safeNamePart as safe } from '../utils/batchMovie'
+import { safeNamePart as safe } from '../utils/safeName'
 
 export interface WriteFigureOpts {
   /** the PDF's document-info record (board export) */

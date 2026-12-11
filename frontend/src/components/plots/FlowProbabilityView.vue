@@ -173,9 +173,9 @@ const tiles = () => planes.value.map(p => ({ name: p.name, dataUrl: `data:image/
 function exportAs(kind: string) {
   const cols = gridColumns(gridRef.value)
   if (kind === 'png')
-    imageGridPng(tiles(), cols).then(url => url && downloadDataUrl(`${stem.value}.png`, url))
+    return imageGridPng(tiles(), cols).then(url => url && downloadDataUrl(`${stem.value}.png`, url))
   else if (kind === 'svg')
-    imageGridSvgFrom(tiles(), cols).then(svg => svg && downloadText(`${stem.value}.svg`, svg, 'image/svg+xml'))
+    return imageGridSvgFrom(tiles(), cols).then(svg => svg && downloadText(`${stem.value}.svg`, svg, 'image/svg+xml'))
 }
 const exportImage = () => imageGridPng(tiles(), gridColumns(gridRef.value))
 const exportSvg = () => imageGridSvgFrom(tiles(), gridColumns(gridRef.value))

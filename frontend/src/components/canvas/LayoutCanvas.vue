@@ -70,6 +70,7 @@ import { PAPER } from '../../plots/fixedColours'
 import type { PdfSlot } from '../../plots/pdf'
 import { useToast } from '../../composables/useToast'
 import { summaryLegend, viewLegend, panelLetters, type SummaryLegendFacts } from '../../utils/panelLegend'
+import { yieldToPage } from '../../utils/yieldToPage'
 
 const props = defineProps<{ imageUids: string[]; module?: string | null; canvasKey: string }>()
 
@@ -557,6 +558,7 @@ async function capturePage(vector = false) {
       const c = entry.value.contents[i]
       const el = slotEls[i]
       if (!c || !el) continue
+      await yieldToPage()   // between slots: each capture is synchronous work, keep the page live
       // prefer the panel's plot-only light-theme export; fall back to a white-ground DOM snapshot
       // (e.g. filmstrip/image slots, which are already screenshots) with the chrome hidden.
       // summary + cluster-heatmap panels expose exportImage()/getCsv() (summaryRefs); other interactive

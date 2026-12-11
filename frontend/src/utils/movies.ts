@@ -4,7 +4,7 @@
 
 // The ONE filename-sanitiser, shared with the recorder's own filename preview — a movie name has to be
 // taken apart here exactly the way it was put together there (see resolveMovieImageUid).
-import { safeNamePart } from './batchMovie'
+import { safeNamePart } from './safeName'
 import type { FigureLens } from './viewer/lensQuery'
 
 export interface MovieEntry {

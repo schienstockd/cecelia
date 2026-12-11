@@ -32,6 +32,8 @@ import { useVisualPanel } from '../../composables/useVisualPanel'
 import { useRoute } from 'vue-router'
 import { UNASSIGNED_POP, PAPER } from '../../plots/fixedColours'
 import { fmtCompact } from '../../utils/compactNumber'
+import ExportMenu from '../../components/ExportMenu.vue'
+import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
 
 type Kind = 'linear' | 'log' | 'asinh' | 'logicle'
 const TRANSFORMS: Kind[] = ['linear', 'log', 'asinh', 'logicle']
@@ -153,9 +155,9 @@ const montageRef = useTemplateRef<{
   exportSvg(bg?: string, light?: boolean): string
   exportCsv(): string
 }>('montageRef')
-function exportAs(kind: string) {
+async function exportAs(kind: string) {
   const stem = (`pairs_${channels.value.map(c => g.colLabel(c)).join('_')}`.replace(/[^\w.-]+/g, '_').slice(0, 80)) || 'pairs'
-  if (kind === 'png') montageRef.value?.exportImage(PAPER, true).then(url => url && downloadDataUrl(`${stem}.png`, url))
+  if (kind === 'png') { const url = await montageRef.value?.exportImage(PAPER, true); if (url) downloadDataUrl(`${stem}.png`, url) }
   else if (kind === 'svg') { const svg = montageRef.value?.exportSvg(PAPER, true); if (svg) downloadText(`${stem}.svg`, svg, 'image/svg+xml') }
   else if (kind === 'csv') { const csv = montageRef.value?.exportCsv(); if (csv) downloadText(`${stem}.csv`, csv, 'text/csv') }
 }
@@ -251,13 +253,7 @@ useVisualPanel(
       </div>
     </template>
     <template #footer>
-      <select class="gp-export" v-tooltip.top="'Export the matrix'" :disabled="!channels.length"
-              @change="exportAs(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
-        <option value="">⤓ Export</option>
-        <option value="csv">Data (CSV)</option>
-        <option value="png">Image (PNG)</option>
-        <option value="svg">Image (SVG)</option>
-      </select>
+      <ExportMenu :options="PLOT_EXPORT_OPTIONS" :run="exportAs" :disabled="!channels.length" tooltip="Export the matrix" />
     </template>
 
     <PlotNotice v-if="heavy" variant="banner" text="Large matrix — may be slow to load" :tip="heavyTip" />
@@ -309,5 +305,4 @@ useVisualPanel(
 .chan-item:hover { background: var(--cc-surface-2); }
 .chan-item.disabled { color: var(--cc-text-dim); cursor: default; }
 .chan-cap { padding: 5px 4px 2px; font-size: var(--cc-fs-2xs); color: var(--cc-text-dim); border-top: 1px solid var(--cc-border); }
-.gp-export { max-width: 7rem; }
 </style>
