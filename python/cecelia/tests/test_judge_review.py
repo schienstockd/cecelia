@@ -684,9 +684,6 @@ class ReadKeyTest(unittest.TestCase):
             self.press(b"\x04")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class AutoHeldTest(_ReviewFixture):
     """Work `--auto` still has in hand isn't a card: the owner would only start what the nightly window
@@ -722,3 +719,7 @@ class AutoHeldTest(_ReviewFixture):
         self.assertNotIn("not shown: queued", out)
         self.assertIn("B1 · work", out)
         self.assertIn("B5 · work", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
