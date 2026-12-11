@@ -17,7 +17,7 @@ import time
 import unittest
 from unittest import mock
 
-from cecelia.effectiveness import console
+from cecelia.effectiveness import console, request_block
 from cecelia.tests.test_judge_record import _bug, _Fixture
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
@@ -249,6 +249,7 @@ class WorkTest(_ReviewFixture):
         self.assertIn("✓ B1 → fix session ended", out)
         brief = self.launched[0]
         self.assertIn("Work bug B1 (`fanout-b1`)", brief)
+        self.assertTrue(request_block.is_generated(brief))   # never quoted in the request ledger as typed
         self.assertIn(str(self.tmp / "judge-runs" / "2026-10-05.json"), brief)
         self.assertIn("Verified (fix): drops the tail", brief)
         self.assertIn("name `fanout-b1` in the commit message", brief)
@@ -312,6 +313,7 @@ class RuleTest(_ReviewFixture):
         self.assertIn("✓ P1 → rule session ended", out)
         brief = self.launched[0]
         self.assertIn("Rule: `CLAUDE.md` → section *Testing*. Proposal (tighten)", brief)
+        self.assertTrue(request_block.is_generated(brief))
         self.assertIn("- `fanout-x` a.py: no test", brief)
         self.assertIn("- `fanout-gone` (not in the log any more)", brief)
         self.assertIn("pixi run bootstrap-worktree rule-p1-2026-10-05", brief)
@@ -482,6 +484,7 @@ class BundleTest(_ReviewFixture):
         self.assertEqual(len(self.launched), 1)
         brief = self.launched[0]
         self.assertIn("Work these 2 bugs", brief)
+        self.assertTrue(request_block.is_generated(brief))
         self.assertIn("## B1 (`fanout-b1`)", brief)
         self.assertIn("## B2 (`fanout-b2`)", brief)
         self.assertIn("Evidence: b.py:9", brief)
