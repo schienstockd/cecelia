@@ -16,17 +16,15 @@
 //     (`resolveParamsExport`), instead of silently exporting the rebuild. A board from before the
 //     snapshot existed has none and exports the rebuild, marked as such.
 
+import { PROVENANCE_SCHEMA, PDF_PROVENANCE_KEY, applyPdfProvenance } from './pdfProvenance'
 import { designRoles, type DesignMode, type DesignStatus } from './experimentDesign'
 import { boardScopeQuery, type BoardParamsScope, type HistoryParamsRow } from './chainFromHistory'
 import { rowsToCsv } from '../plots/export'
 import type { ImageSource } from './dataSource'
 import { paramTree, paramLeaves, splitParams, insertParam, type ParamNode } from './paramTree'
 
-export const PROVENANCE_SCHEMA = 'cecelia.board-provenance/1'
 /** An image a figure shows; `dataSource` = where its data came from, when recorded (the image's own, else its set's). */
 export interface ProvenanceImage { uid: string; name: string; dataSource?: ImageSource & { from: 'image' | 'set' } }
-/** The PDF document-info key the record is stored under (a custom Info entry, JSON text). */
-export const PDF_PROVENANCE_KEY = 'CeceliaProvenance'
 
 // ── the frozen Parameters snapshot ───────────────────────────────────────────────────────────────
 
@@ -235,33 +233,8 @@ export function recordForBoard(rec: ProvenanceRecord, i: number): ProvenanceReco
   return { ...rec, boards: rec.boards.slice(i, i + 1) }
 }
 
-// minimal structural view of the pdf-lib pieces used, so this stays importable without pdf-lib
-interface PdfLibLike {
-  PDFName: { of(name: string): unknown }
-  PDFHexString: { fromText(text: string): unknown }
-  PDFDict: unknown
-}
-interface PdfDocLike {
-  setCreator(s: string): void
-  setSubject(s: string): void
-  setKeywords(k: string[]): void
-  setAuthor(s: string): void
-  context: { trailerInfo: { Info?: unknown }; lookup(ref: unknown, type?: unknown): unknown }
-}
-
-/**
- * Put the record into a pdf-lib document's info dictionary: the JSON under `CeceliaProvenance` (a
- * custom Info key — readable with any PDF library, e.g. pypdf `reader.metadata["/CeceliaProvenance"]`),
- * plus Creator = Cecelia + version, Author = the exporting profile, and a one-line Subject.
- */
-export function applyPdfProvenance(doc: PdfDocLike, lib: PdfLibLike, rec: ProvenanceRecord): void {
-  doc.setCreator(`Cecelia ${rec.ceceliaVersion}`.trim())
-  if (rec.author.profile) doc.setAuthor(rec.author.profile)
-  doc.setSubject(`Cecelia analysis boards — ${rec.project.name}, ${rec.images.length} image${rec.images.length === 1 ? '' : 's'}`)
-  doc.setKeywords(['cecelia', PROVENANCE_SCHEMA])
-  const info = doc.context.lookup(doc.context.trailerInfo.Info, lib.PDFDict) as { set(k: unknown, v: unknown): void }
-  info.set(lib.PDFName.of(PDF_PROVENANCE_KEY), lib.PDFHexString.fromText(JSON.stringify(rec)))
-}
+// the schema, Info key and PDF writer live in ./pdfProvenance (worker-safe); re-exported here
+export { PROVENANCE_SCHEMA, PDF_PROVENANCE_KEY, applyPdfProvenance }
 
 // ── reading a record back (the board record view, `BoardRecordModal`) ───────────────────────────────
 
