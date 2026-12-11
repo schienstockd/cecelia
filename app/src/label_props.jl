@@ -282,7 +282,7 @@ function match_channel_columns(cols, ref_names::Union{Nothing,AbstractVector},
     # the target's columns for the measures `cols` use (`mean_intensity_`, `nuc_mean_intensity_`, …)
     heads = unique(sp.head for sp in (_split_channel_column(c) for c in out) if sp !== nothing)
     r = resolve_channel_columns(named, ["$h$i" for h in heads for i in 0:length(names)-1], names)
-    amb = Set(p.column for p in r.problems)
+    amb = Set(p.column for p in r.problems if p.why == :ambiguous)   # `:absent` ones fall through below
     for (k, c) in enumerate(out)
         sp = _split_channel_column(c)
         (sp === nothing || sp.idx + 1 > length(refs)) && continue
@@ -386,6 +386,23 @@ end
 # alias, and canonicalising never produces a name a real column shadows; anything that is not a channel
 # column passes through untouched.
 
+# A pick saved as the old reader's 0-based placeholder (`Ch1` = channel 1, optionally `nuc_`-prefixed)
+# that matches a channel only in another case (`CH1`, channel 0 — how those images' names now read, and
+# bioformats2raw's label) is the same spelling for a different channel: report it, never resolve it.
+# An exact-case `Ch1` (ZEN's own channel 0) still resolves — the string alone can't say which it meant.
+_legacy_placeholder_shift(want::AbstractString, have::AbstractString) =
+    want != have && occursin(r"(?:^|_)Ch\d+$", want)
+
+# The raw columns channel name `c` sits on (`_channel_label_index` `ix`, names `chans`), or `nothing` —
+# the ONE name lookup behind `resolve_channel_columns`, `as_df` and `selectable_cols`.
+function _channel_hits(ix, c::AbstractString, chans)
+    hit = get(ix, lowercase(c), nothing)
+    hit === nothing && return nothing
+    length(hit) == 1 && _legacy_placeholder_shift(c, _channel_label(only(hit), String.(collect(chans)))) &&
+        return nothing
+    hit
+end
+
 # lowercase channel label → the raw var columns carrying it (more than one = ambiguous on this image)
 function _channel_label_index(var_names, chans)::Dict{String,Vector{String}}
     ix = Dict{String,Vector{String}}()
@@ -456,9 +473,11 @@ Each of `cols` as THIS image's column (`var_names`, channel names `chans`): a co
 kept (a raw name, `area`, …); a channel name — any case, optionally prefixed (`nuc_CD4`) or with a
 per-track aggregate suffix (`CD4.mean`, one of `_TRACK_NUM_AGG_SUFFIXES`) — becomes the raw column it sits on here; anything else passes through
 (an obs column, a track-table column; the read decides whether it exists). `problems` holds
-`(column, channel, why)` with `why = :ambiguous` when the name sits on more than one channel here.
-A name on NO channel here is not a problem at this level — it may be an obs column; callers that know
-it is a channel check with `selectable_cols` (`missing_columns`).
+`(column, channel, why)` with `why = :ambiguous` when the name sits on more than one channel here, and
+`:absent` for an old 0-based `Ch<n>` pick that matches a channel only in another case (`CH<n>` is a
+different channel — `_legacy_placeholder_shift`). Any other name on NO channel here is not a problem at
+this level — it may be an obs column; callers that know it is a channel check with `selectable_cols`
+(`missing_columns`).
 """
 function resolve_channel_columns(cols, var_names, chans)
     vset = Set(String.(collect(var_names)))
@@ -476,6 +495,8 @@ function resolve_channel_columns(cols, var_names, chans)
         end
         if length(hit) > 1
             push!(problems, (column = c, channel = c, why = :ambiguous))
+        elseif _channel_hits(ix, c[1:end-ncodeunits(tail)], chans) === nothing   # an old 0-based `Ch<n>` pick
+            push!(problems, (column = c, channel = c, why = :absent))
         else
             out[k] = only(hit) * tail
         end
@@ -762,12 +783,13 @@ function _col_index(fid, lp::LabelProps)
                _as_strings(HDF5.read_attribute(fid["obs"], "column-order")) : String[]
     (; var_names, var_idx,
        chan_ix = _channel_label_index(var_names, lp.channel_names),
+       chans = something(lp.channel_names, String[]),
        cent_map, all_centroid_cols = vcat(raw_spatial, raw_temporal), obs_cols)
 end
 
 # would `as_df` return column `c` if selected? (raw var name, channel display name, centroid, obs, label)
 _selectable(ix, c::AbstractString) = c == "label" || haskey(ix.var_idx, c) ||
-                                     length(get(ix.chan_ix, lowercase(c), ())) == 1 ||
+                                     length(something(_channel_hits(ix.chan_ix, c, ix.chans), ())) == 1 ||
                                      haskey(ix.cent_map, c) || c in ix.obs_cols
 
 """
@@ -819,8 +841,7 @@ function as_df(lp::LabelProps; include_x::Bool=lp.include_x, include_obs::Bool=l
             for c in sel
                 if haskey(var_idx, c)                                   # raw name → existing behaviour
                     push!(var_reads, (c, lp.rename_channels ? _channel_label(c, chans) : c))
-                elseif haskey(chan_ix, lowercase(c))                     # channel name → raw, keep the name
-                    hit = chan_ix[lowercase(c)]
+                elseif (hit = _channel_hits(chan_ix, c, chans)) !== nothing   # channel name → raw, keep the name
                     length(hit) == 1 || throw(ArgumentError(
                         "channel name \"$c\" is on more than one channel of $(basename(lp.path)) " *
                         "($(join(hit, ", "))) — rename one of them"))

@@ -132,6 +132,13 @@ def _channel_name_to_raw(var_names, chans):
     return out
 
 
+def _legacy_placeholder_shift(want: str, have: str) -> bool:
+    """A pick in the old reader's 0-based placeholder spelling (`Ch1` = channel 1) that matches a channel
+    only in another case (`CH1`, channel 0) names a different channel: never resolve it. Mirror of the
+    Julia `_legacy_placeholder_shift` (`label_props.jl`)."""
+    return want != have and re.search(r"(?:^|_)Ch\d+$", want) is not None
+
+
 class LabelPropsView:
     """A chainable, read-only view over one label-props H5AD. Methods return ``self`` so
     calls compose: ``view.view_centroid_cols().filter_by_label(ids).as_df()``."""
@@ -265,6 +272,8 @@ class LabelPropsView:
                     if len(hit) > 1:
                         raise ValueError(f"channel name {c!r} is on more than one channel ({', '.join(hit)})"
                                          " — rename one of them")
+                    if _legacy_placeholder_shift(str(c), _channel_label(hit[0], chans)):
+                        continue                                   # an old 0-based `Ch<n>` pick: not this channel
                     data[c] = X[:, var_names.index(hit[0])]
             # obs columns (e.g. track_id for live pops) — include those present/requested
             for c in a.obs.columns:
