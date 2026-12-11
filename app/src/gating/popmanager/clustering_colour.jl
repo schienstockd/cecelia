@@ -325,17 +325,22 @@ function cluster_run_anchor(img::CciaImage, suffix::AbstractString; granularity:
 end
 
 """
-    cluster_run_vns(img, suffix, value_name=nothing; granularity=:cell, family="clusters") -> Vector{String}
+    cluster_run_vns(img, suffix, value_name=nothing; granularity=:cell, family="clusters",
+                    anchor_img=img) -> Vector{String}
 
 The segmentations on `img` that belong to ONE run `suffix`: the run of `value_name` when it carries
-the suffix, else of `cluster_run_anchor`. What a single-image caller with no segmentation pools.
+the suffix on `anchor_img`, else of `cluster_run_anchor(anchor_img, …)`. What a single-image caller
+with no segmentation pools. A caller that reads a SET one image at a time passes the set's first image
+as `anchor_img` — the image the heatmap anchors on (`_cluster_pool_tables`) — so every image reads that
+one run, not the run of its own active segmentation.
 """
 function cluster_run_vns(img::CciaImage, suffix::AbstractString, value_name=nothing;
-                         granularity::Symbol=:cell, family::AbstractString="clusters")::Vector{String}
-    vns = co_clustered_value_names(img, suffix; granularity=granularity, family=family)
+                         granularity::Symbol=:cell, family::AbstractString="clusters",
+                         anchor_img::CciaImage=img)::Vector{String}
+    vns = co_clustered_value_names(anchor_img, suffix; granularity=granularity, family=family)
     anchor = (value_name !== nothing && String(value_name) in vns) ? String(value_name) :
-             cluster_run_anchor(img, suffix; granularity=granularity, family=family)
-    String[v for (_, v) in cluster_run_tables([img], suffix, img, anchor; granularity=granularity, family=family)]
+             cluster_run_anchor(anchor_img, suffix; granularity=granularity, family=family)
+    String[v for (_, v) in cluster_run_tables([img], suffix, anchor_img, anchor; granularity=granularity, family=family)]
 end
 
 """

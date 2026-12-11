@@ -369,6 +369,34 @@ end
     @test Cecelia._cluster_matrix_suffix("boxplot", "clusters.movement") === nothing
 end
 
+# A set view (the UMAP's per-image cluster-map fetch) must read the run the heatmap pools — the one
+# anchored on the FIRST image — on every image, not each image's own active segmentation's run.
+@testset "cluster_run_vns anchored on another image (set UMAP = heatmap run)" begin
+    imgs = map(("u1", "u2")) do uid
+        td = mktempdir(); lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+        # B clustered jointly over u1+u2 (run 1), then T clustered jointly over u1+u2 (run 2), same suffix
+        for (vn, at) in (("B", "2026-01-01T00:00:00"), ("T", "2026-02-01T00:00:00"))
+            open(joinpath(lpdir, "$(vn).clustfeatures.json"), "w") do f
+                JSON3.write(f, Dict("s" => Dict("features" => ["x"], "partOf" => ["u1", "u2"], "at" => at)))
+            end
+        end
+        im = CciaImage(; uid=uid, dir=td)
+        im.label_props = Dict("B" => "B.h5ad", "T" => "T.h5ad", "_active" => uid == "u1" ? "B" : "T")
+        im
+    end
+    u1, u2 = imgs
+    # the heatmap anchors on first(imgs) = u1 → B → run 1 on both images
+    @test Cecelia._cluster_pool_tables(collect(imgs), ["u1", "u2"], "s", :cell, "clusters", nothing) ==
+          [("B", [u1, u2], ["u1", "u2"])]
+    # each image anchored on itself diverges: u2's own active T is run 2
+    @test Cecelia.cluster_run_vns(u2, "s") == ["T"]
+    # anchored on the set's first image, u2 reads run 1 — the heatmap's run
+    @test Cecelia.cluster_run_vns(u2, "s"; anchor_img=u1) == ["B"]
+    @test Cecelia.cluster_run_vns(u1, "s"; anchor_img=u1) == ["B"]
+    # an explicit segmentation still picks its run, resolved on the anchor image
+    @test Cecelia.cluster_run_vns(u2, "s", "T"; anchor_img=u1) == ["T"]
+end
+
 # A compound filter (Population Manager's filter form, AND-ed conditions) can sit on a cluster map with
 # its `clusters.*` condition after the first: the runs it depends on are every condition's.
 @testset "cluster pop runs read every filter condition (borrow guard, expansion)" begin
