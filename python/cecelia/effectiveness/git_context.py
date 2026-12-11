@@ -159,9 +159,11 @@ def main_checkout(cwd: str | None = None) -> Path | None:
     return Path(common).parent if common else None
 
 
-def merged_prs_since(since: str, cwd: str | None = None) -> list[dict] | None:
+def merged_prs_since(since: str, cwd: str | None = None, *,
+                     fields: str = "number,headRefName,headRefOid,mergeCommit", limit: int = 200) -> list[dict] | None:
     """PRs merged on or after `since` (a date) via `gh pr list --search merged:>=…`, each with
-    `number`, `headRefName`, `headRefOid` (the head it merged at) and `mergeCommit`.
+    `fields`: by default `number`, `headRefName`, `headRefOid` (the head it merged at) and
+    `mergeCommit`; the weekly chart also asks for `title`, `mergedAt` and `files`.
 
     None on any failure (no `gh`, offline, not authenticated, timeout), so a caller can tell "no
     PRs" from "couldn't ask". Same ladder as `pr_for_branch`, with a longer timeout for the list.
@@ -172,7 +174,7 @@ def merged_prs_since(since: str, cwd: str | None = None) -> list[dict] | None:
     try:
         result = subprocess.run(
             [gh, "pr", "list", "--state", "merged", "--search", f"merged:>={since}",
-             "--json", "number,headRefName,headRefOid,mergeCommit", "--limit", "200"],
+             "--json", fields, "--limit", str(limit)],
             capture_output=True, text=True, timeout=60.0, check=False, encoding="utf-8", cwd=cwd,
         )
     except (subprocess.TimeoutExpired, OSError):

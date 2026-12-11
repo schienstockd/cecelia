@@ -565,7 +565,14 @@ included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/ti
 
 ## The chart
 
-The README embeds two SVGs from the orphan `judge-assets` branch: `effectiveness.svg`, the weekly
+The README embeds three SVGs from the orphan `judge-assets` branch. `week-by-area.svg`
+(`week_chart.py`): the seven days up to the newest pass, each merged PR in one area by the files it
+changed (weighted by lines, its title one more vote; on the hand-labelled week of 5 Dec the rule agreed
+on 80 of 96 PRs), split by who started it (a typed ask in the request store; a judge-review brief: a `fix-…` branch
+with a session record or a brief among its prompts; the judge's auto-fix: a `fix-…` branch with no
+record, its sessions run headless; else no recorded ask; blues for the maintainer, the findings
+flow's purple for the judge, grey for nothing logged), with the
+prompts behind each area and the real bugs that pass found on those branches. `effectiveness.svg`, the weekly
 chart, and `findings-flow.svg`, where every finding went (`flow_chart.py`: recital → bug check →
 verify agent → real bugs, cumulative since logging began up to the weekly chart's *Data through* day, so both end together, each column to its own scale; under it, the
 lines from recital's unfixed notes to the bug check's total, which add up: wrong home, gone before the

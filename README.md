@@ -256,6 +256,9 @@ The final choice was made on the images, not on the number. Per-subsystem valida
 [`docs/PROVENANCE.md`](docs/PROVENANCE.md).
 Each merged PR, with what the maintainer asked for it in their own words, is kept week by week in
 [`docs/requests/`](docs/requests/README.md), cut only for names and unpublished experiment details.
+The week up to the last judge pass, redrawn each week:
+
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/week-by-area.svg" alt="The week up to the last weekly judge pass, by area of the code (dev process, populations and clusters, images and import, agents and AI, tasks and app shell, segmentation and tracking, plots and board, viewer, release and install): for each area, the prompts typed in the sessions behind its PRs; the PRs merged, split by who started them (the maintainer's ask, a judge brief the maintainer launched, the judge's unattended auto-fix, or no recorded ask); and the real bugs the judge found in those PRs, split the same way. An area comes from the files each PR changed and its title. The counts are in effectiveness.json on the judge-assets branch." width="100%"></p>
 
 **Claude checks its own drift.** The maintainer can't review every change, so the setup lets Claude catch
 its own mistakes. Before each commit, `pixi run recital` has fresh reviewer agents read the
