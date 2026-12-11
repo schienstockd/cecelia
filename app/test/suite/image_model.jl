@@ -1419,3 +1419,74 @@ end
     rm(proj.root; recursive=true)
 end
 
+# A run's `gates` stamp names the uid it read at each path. Given the moved uids (`follow_pop_paths!`
+# passes them), the rewrite follows the POPULATION: a run that read a different population at the old
+# path — rename `/qc` → `/live`, add a new `/qc`, run on it, undo twice, redo the rename — stays put.
+@testset "rename_pop_refs! with uids moves only the runs that read the moved population" begin
+    proj = create_project!(name="poprnu-$(rand(1000:9999))")
+    s    = add_set!(proj; name="s")
+    img  = add_image!(s; name="a")
+    fun  = "spatialAnalysis.cellContacts"
+    pars = Dict{String,Any}("popsA" => ["B/qc"], "popsB" => ["/qc/_tracked", "/qc/cd4"])
+    stamp(u) = Any[Dict{String,Any}("valueName" => "B", "path" => "/qc", "hash" => "h", "uid" => u)]
+    for (i, gates) in enumerate([stamp("u2"), stamp("u1"), nothing,
+                                 Any[Dict{String,Any}("valueName" => "B", "path" => "/qc", "hash" => "h")]])
+        append_run_log!(img, fun, "B", "done", pars)
+        Cecelia._update_run_log!(img) do es
+            es[end]["taskId"] = "r$i"
+            gates === nothing || (es[end]["gates"] = gates)
+            es
+        end
+    end
+    rename_pop_refs!(img, "B", ["/qc" => "/live", "/qc/cd4" => "/live/cd4"];
+                     uids = Dict("/qc" => "u1", "/qc/cd4" => "c1"))
+    row(t) = only(filter(e -> e["taskId"] == t, read_run_log(img)))
+    # r1 read u2 — another population at `/qc`: nothing of it moves, its stamp included
+    @test Cecelia.run_log_row(row("r1")).params == merge(pars, Dict("valueName" => "B"))
+    @test row("r1")["gates"][1]["path"] == "/qc" && row("r1")["gates"][1]["uid"] == "u2"
+    # r2 read u1 itself: it follows, its system segment and its unstamped child too
+    @test Cecelia.run_log_row(row("r2")).params["popsA"] == ["B/live"]
+    @test Cecelia.run_log_row(row("r2")).params["popsB"] == ["/live/_tracked", "/live/cd4"]
+    @test row("r2")["gates"][1]["path"] == "/live"
+    # no stamp, or one from before uids were stamped: by path, as before
+    for t in ("r3", "r4")
+        @test Cecelia.run_log_row(row(t)).params["popsA"] == ["B/live"]
+    end
+    @test row("r4")["gates"][1]["path"] == "/live"
+    reads = run_pop_reads(img)
+    @test haskey(reads, ("B", "/qc")) && haskey(reads, ("B", "/live"))   # r1 still guards the new `/qc`
+
+    # `follow_pop_paths!` builds those uids from the tree's uid → path diff
+    m = PopulationTree(pop_type = "flow", value_name = "B")
+    add_pop!(m, "qc"; parent = ROOT, filter_measure = "track_id", filter_fun = "gt", filter_values = 0)
+    before = copy(m.uid_index)
+    rename_pop!(m, "/qc", "gone")
+    Cecelia._update_run_log!(img) do es
+        es[findfirst(e -> e["taskId"] == "r1", es)]["gates"][1]["uid"] = pop_uid(m, "/gone"); es
+    end
+    follow_pop_paths!(img, "B", before, m)
+    @test Cecelia.run_log_row(row("r1")).params["popsA"] == ["B/gone"]
+    @test Cecelia.run_log_row(row("r2")).params["popsA"] == ["B/live"]   # stamped another uid
+
+    # the nearest ancestor wins, whatever order the renames come in: `/qc/cd4` moved out to `/cd4`
+    # while `/qc` became `/live` lands at `/cd4`, never at `/live/cd4`
+    rn = Cecelia._prefix_renamer(["/qc" => "/live", "/qc/cd4" => "/cd4"])
+    @test rn("/qc/cd4/_tracked") == "/cd4/_tracked" && rn("/qc/x") == "/live/x"
+    @test Cecelia._prefix_renamer(["/qc/cd4" => "/cd4", "/qc" => "/live"])("/qc/cd4") == "/cd4"
+
+    # a track stamp at the same path as the moved FLOW pop is not the flow pop: neither compared nor moved
+    append_run_log!(img, "clustTracks.cluster", "B", "done", Dict{String,Any}("popsToCluster" => ["B/fast"]))
+    Cecelia._update_run_log!(img) do es
+        es[end]["taskId"] = "r5"
+        es[end]["gates"] = Any[Dict{String,Any}("valueName" => "B", "path" => "/fast", "hash" => "h", "uid" => "f1"),
+                               Dict{String,Any}("valueName" => "B", "path" => "/fast", "hash" => "h",
+                                                "uid" => "t1", "popType" => "track")]
+        es
+    end
+    rename_pop_refs!(img, "B", ["/fast" => "/fast2"]; uids = Dict("/fast" => "f1"), pop_type = "flow")
+    @test Cecelia.run_log_row(row("r5")).params["popsToCluster"] == ["B/fast2"]
+    @test [String(g["path"]) for g in row("r5")["gates"]] == ["/fast2", "/fast"]
+
+    rm(proj.root; recursive=true)
+end
+

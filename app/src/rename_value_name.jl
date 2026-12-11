@@ -259,30 +259,66 @@ end
 # task-history dialog and chain-from-history point at a path that no longer exists, and the own-gate
 # routes' `used_by_runs` guard (`run_pop_reads`) stops covering the population.
 
-# A population picker's value with each `from => to` path (and everything under it) of label set `vn`
-# rewritten; `own` is the run's own label set, which a bare `/path` is on (`_split_pop_ref` grammar).
-# The value keeps its form: a `B/…` prefix (or `B/root/…`) stays, a bare path stays bare.
-function _rename_pop_ref(str::String, own::String, vn::String, renames)::String
+# A population picker's value with its path on label set `vn` rewritten by `newpath` (path → path);
+# `own` is the run's own label set, which a bare `/path` is on (`_split_pop_ref` grammar). The value
+# keeps its form: a `B/…` prefix (or `B/root/…`) stays, a bare path stays bare.
+function _rename_pop_ref(str::String, own::String, vn::String, newpath::Function)::String
     _whole_pop(str) && return str
     ls, path = _split_pop_ref(str, own)
     ls == vn || return str
-    for (from, to) in renames
-        newpath = _replace_prefix(path, from, to)
-        newpath == path && continue
-        endswith(str, path) || return newpath        # a bare name (`qc`): its path form is on `own`
-        return str[1:(ncodeunits(str) - ncodeunits(path))] * newpath
+    np = newpath(path)
+    np == path && return str
+    endswith(str, path) || return np                 # a bare name (`qc`): its path form is on `own`
+    str[1:(ncodeunits(str) - ncodeunits(path))] * np
+end
+_rename_pop_ref(str::String, own::String, vn::String, renames::AbstractVector) =
+    _rename_pop_ref(str, own, vn, _prefix_renamer(renames))
+
+# path → path: the `from => to` whose `from` is the path or its NEAREST ancestor (subtrees follow). The
+# longest `from` wins, so a child moved out of a renamed parent (`/qc/cd4 → /cd4` beside `/qc → /live`)
+# lands at its own new path whatever order the renames come in (a uid diff's is a Dict's).
+function _prefix_renamer(renames)
+    rs = sort!(collect(renames); by = r -> ncodeunits(first(r)), rev = true)
+    path -> begin
+        for (f, t) in rs
+            q = _replace_prefix(path, f, t); q == path || return q
+        end
+        path
     end
-    str
+end
+
+# path → path for ONE run-log entry, when the renames name the uid each moved population has
+# (`uids`: from path → uid). A path the entry's `gates` stamps say it read population `s` at (the
+# stamp at that path, or at its nearest stamped ancestor — `/qc` for `/qc/_tracked`) follows only the
+# rename of `s` itself: a different population that once sat at the same path (a rename, then a new
+# pop added at the old name and run on, then undo/redo) is not the one this run read. A path with no
+# uid'd stamp (an entry from before uids were stamped, a saved form) keeps the by-path rule.
+function _entry_pop_renamer(stamps::Dict{String,String}, renames, uids::AbstractDict)
+    byprefix = _prefix_renamer(renames)
+    exact = Dict{String,String}(f => t for (f, t) in renames)
+    path -> begin
+        anc = ""
+        for sp in keys(stamps)
+            (sp == path || startswith(path, sp * "/")) && ncodeunits(sp) > ncodeunits(anc) && (anc = sp)
+        end
+        isempty(anc) && return byprefix(path)
+        # an unstamped path under a stamped pop that did not move itself: nothing says who it read
+        (anc != path && !haskey(exact, anc)) && return byprefix(path)
+        (haskey(exact, anc) && get(uids, anc, nothing) == stamps[anc]) || return path
+        _replace_prefix(path, anc, exact[anc])
+    end
 end
 
 """
     rename_pop_in_params(params, leaves, own, vn, renames) -> params
 
 A run's (or a saved form's) params with every population picker naming a population of label set `vn`
-renamed per `renames` (`[from_path => to_path, …]`, subtrees included). Walks keys as
-`rename_label_set_in_params` does; a key the task's spec doesn't declare a `popSelection` is left alone.
+renamed per `renames` (`[from_path => to_path, …]`, subtrees included — or a `path -> new_path`
+function). Walks keys as `rename_label_set_in_params` does; a key the task's spec doesn't declare a
+`popSelection` is left alone.
 """
 function rename_pop_in_params(v, lv, own::String, vn::String, renames, key::String = "")
+    renames isa Function || (renames = _prefix_renamer(renames))
     if v isa AbstractString
         l = get(lv, key, nothing)
         (l !== nothing && l.type == "popSelection") || return v
@@ -296,35 +332,55 @@ function rename_pop_in_params(v, lv, own::String, vn::String, renames, key::Stri
 end
 
 """
-    rename_pop_refs!(img, vn, renames) -> nothing
+    rename_pop_refs!(img, vn, renames; uids = nothing) -> nothing
 
 After populations of label set `vn` were renamed or moved (`renames = [old_path => new_path, …]`, each
 path's subtree following it), rewrite what names them by path: every run-log entry's params and its
 `gates` stamps (archive included, `_rewrite_run_log!`), and the saved form params in ccid.json
 (`funParams`, `funParamsByName`) — so history, chain-from-history and `run_pop_reads` keep following
 the population. Call it once the pop tree with the new paths is saved.
+
+`uids` (old path → the uid of the population that moved from it, as `follow_pop_paths!` passes) makes
+the run-log rewrite follow the POPULATION, not the path: a run whose `gates` stamp says it read another
+uid at that path is left alone (`_entry_pop_renamer`). Without it, or for a run stamped with no uid,
+every reference at the old path moves. `pop_type` (the moved tree's, `"flow"` / `"track"`) keeps a
+stamp of the OTHER gating type at the same path out of it: neither is it compared nor is its path moved.
 """
-function rename_pop_refs!(img::CciaImage, vn::AbstractString, renames::AbstractVector)
+function rename_pop_refs!(img::CciaImage, vn::AbstractString, renames::AbstractVector; uids = nothing,
+                          pop_type = nothing)
     vn = String(vn)
     renames = [String(f) => String(t) for (f, t) in renames if String(f) != String(t)]
     isempty(renames) && return nothing
     leaves = Dict{String,Any}()
     lv_of(fn) = get!(() -> _history_leaves(fn), leaves, fn)
-    in_params(fn, p, own) = (lv = lv_of(fn);
-        (lv === nothing || !(p isa AbstractDict)) ? p : rename_pop_in_params(p, lv, own, vn, renames))
-    newpath(path) = (for (f, t) in renames
-                         q = _replace_prefix(path, f, t); q == path || return q
-                     end; path)
+    in_params(fn, p, own, np) = (lv = lv_of(fn);
+        (lv === nothing || !(p isa AbstractDict)) ? p : rename_pop_in_params(p, lv, own, vn, np))
+    byprefix = _prefix_renamer(renames)
+    # a stamp on `vn` of the moved tree's gating type (no `popType` = flow, as `run_gates` writes it)
+    ours(g) = g isa AbstractDict && _rl_str(g, "valueName") == vn &&
+        (pop_type === nothing || (p = _rl_str(g, "popType"); isempty(p) ? "flow" : p) == string(pop_type))
+    # the uid each of this entry's stamps says the run read, by path
+    function stamps_of(gs)
+        st = Dict{String,String}()
+        gs isa AbstractVector || return st
+        for g in gs
+            ours(g) || continue
+            u = _rl_str(g, "uid"); isempty(u) || (st[_rl_str(g, "path")] = u)
+        end
+        st
+    end
     function ren(e)
         e isa AbstractDict || return e
         d = Dict{String,Any}(String(k) => v for (k, v) in pairs(e))
         own = _rl_str(e, "valueName"); isempty(own) && (own = VERSIONED_DEFAULT_VAL)   # as `gated_pop_refs`
-        haskey(d, "params") && (d["params"] = in_params(_rl_str(e, "fun"), d["params"], own))
         gs = get(d, "gates", nothing)
+        st = uids === nothing ? Dict{String,String}() : stamps_of(gs)
+        np = isempty(st) ? byprefix : _entry_pop_renamer(st, renames, uids)
+        haskey(d, "params") && (d["params"] = in_params(_rl_str(e, "fun"), d["params"], own, np))
         gs isa AbstractVector && (d["gates"] = Any[
-            g isa AbstractDict && _rl_str(g, "valueName") == vn ?
+            ours(g) ?
                 merge(Dict{String,Any}(String(k) => v for (k, v) in pairs(g)),
-                      Dict{String,Any}("path" => newpath(_rl_str(g, "path")))) : g
+                      Dict{String,Any}("path" => np(_rl_str(g, "path")))) : g
             for g in gs])
         d
     end
@@ -338,14 +394,37 @@ function rename_pop_refs!(img::CciaImage, vn::AbstractString, renames::AbstractV
         fpbn = get(mmeta, FUN_PARAMS_BY_NAME_META_KEY, nothing)
         fpbn isa AbstractDict && (mmeta[FUN_PARAMS_BY_NAME_META_KEY] = Dict{String,Any}(
             String(f) => (per isa AbstractDict ?
-                Dict{String,Any}(String(n) => in_params(String(f), p, own_of(p)) for (n, p) in per) : per)
+                Dict{String,Any}(String(n) => in_params(String(f), p, own_of(p), byprefix) for (n, p) in per) : per)
             for (f, per) in fpbn))
         fp = get(mmeta, FUN_PARAMS_META_KEY, nothing)
         fp isa AbstractDict && (mmeta[FUN_PARAMS_META_KEY] = Dict{String,Any}(
-            String(f) => in_params(String(f), p, own_of(p)) for (f, p) in fp))
+            String(f) => in_params(String(f), p, own_of(p), byprefix) for (f, p) in fp))
         raw["meta"] = mmeta
         nothing
     end
+    nothing
+end
+
+"""
+    follow_pop_paths!(img, vn, before, m; by_uid = true) -> nothing
+
+A population renamed or moved keeps its uid but changes its path, and runs name it by path: once the
+tree `m` with the new paths is saved, rewrite the run log's and the saved forms' references
+(`rename_pop_refs!`, with each moved population's uid) for every population whose path changed between
+`before` (`m.uid_index` — uid → path — copied before the edit) and `m`. A diff, not the edit's own
+arguments, so a subtree, a multi-move, an undo/redo and a re-copied gating strategy (`POST
+/api/gating/copy`: `copy_gating!` writes the source's uids over the target's) all take the one call.
+`by_uid = false` moves every reference at a moved path: the copy passes it, because it replaces the
+target's whole tree and a target run stamped with the target's own uid read what now sits there.
+"""
+function follow_pop_paths!(img::CciaImage, vn::AbstractString, before::AbstractDict, m::PopulationTree;
+                           by_uid::Bool = true)
+    moved = [(String(u), String(before[u]), String(p)) for (u, p) in m.uid_index
+             if haskey(before, u) && before[u] != p]
+    isempty(moved) && return nothing
+    rename_pop_refs!(img, String(vn), [f => t for (_, f, t) in moved];
+                     uids = by_uid ? Dict{String,String}(f => u for (u, f, _) in moved) : nothing,
+                     pop_type = string(m.pop_type))
     nothing
 end
 

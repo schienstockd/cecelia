@@ -434,17 +434,6 @@ function _anchor_follow_rules!(m::PopulationTree, img, vn, pop_type)
     recompute!(m, pop_membership_fetch(img, vn, pop_type); anchor = true)
 end
 
-# A population renamed or moved keeps its uid but changes its path, and runs name it by path: once the
-# tree with the new paths is saved, rewrite the run log's and the saved forms' references to it
-# (`rename_pop_refs!`) for every population whose path changed between `before` (`m.uid_index` copied
-# before the edit) and `m`. A diff, not the edit's own arguments, so a subtree, a multi-move and an
-# undo/redo of either all take the one call.
-function _follow_pop_paths!(img::CciaImage, vn, before::AbstractDict, m::PopulationTree)
-    moved = [String(before[u]) => String(p) for (u, p) in m.uid_index if haskey(before, u) && before[u] != p]
-    isempty(moved) || rename_pop_refs!(img, String(vn), moved)
-    nothing
-end
-
 # POST /api/gating/undo · /api/gating/redo — pop one snapshot off the stack, put the CURRENT state
 # on the other one, write it back through the same save+broadcast path a normal edit uses (so every
 # open client converges the same way). Deliberately does NOT go through `_persist_and_broadcast!`:
@@ -469,7 +458,7 @@ function _history_step(body_bytes::Vector{UInt8}, dir::Symbol)
             before = copy(load_pop_tree(timg; value_name = vn, pop_type = pt).uid_index)
             save_pop_tree!(from_tree(tree), timg)
             m = load_pop_tree(timg; value_name = vn, pop_type = pt)
-            _follow_pop_paths!(timg, vn, before, m)          # undoing a rename/move: its runs follow it back
+            follow_pop_paths!(timg, vn, before, m)          # undoing a rename/move: its runs follow it back
             _inject_pick_pop!(m, timg)
             _broadcast_pop_tree(proj, uid, vn, pt, m, timg)
         end
@@ -2090,7 +2079,7 @@ function api_gating_pop_set_cluster_pops(body_bytes::Vector{UInt8})
         end
         saved = _save_cluster_maps!(maps, body, vn, pt); saved === nothing || return saved
         _wbool(body, "dryRun", false) ||
-            foreach(((_, ti, m), before) -> _follow_pop_paths!(ti, vn, before, m), maps, befores)
+            foreach(((_, ti, m), before) -> follow_pop_paths!(ti, vn, before, m), maps, befores)
         counts, total = _cluster_pop_counts!(maps, paths, vn, pt, measure, universe)
         m1 = maps[1][3]
         pops = [m1.pops[q] for q in paths]
@@ -2441,7 +2430,7 @@ function api_gating_pop_set_own_gate(body_bytes::Vector{UInt8})
         before = copy(m.uid_index)
         newpath == path || rename_pop!(m, path, name)
         reply = _claude_gate_reply(m, img, body, vn, newpath)
-        (first(reply) == 200 && !_wbool(body, "dryRun", false)) && _follow_pop_paths!(img, vn, before, m)
+        (first(reply) == 200 && !_wbool(body, "dryRun", false)) && follow_pop_paths!(img, vn, before, m)
         reply
     end
 end
@@ -2869,7 +2858,7 @@ function api_gating_pop_rename(body_bytes::Vector{UInt8})
         end
         r = _persist_and_broadcast!(m, img, body, vn, pt)
         r isa Tuple && return r
-        _follow_pop_paths!(img, vn, before, m)
+        follow_pop_paths!(img, vn, before, m)
         200, JSON3.write((; r..., path = newpath))
     end
 end
@@ -2909,8 +2898,20 @@ function api_gating_pop_move(body_bytes::Vector{UInt8})
         end
         r = _persist_and_broadcast!(m, img, body, vn, pt)
         r isa Tuple && return r
-        _follow_pop_paths!(img, vn, before, m)
+        follow_pop_paths!(img, vn, before, m)
         200, JSON3.write((; r..., path = first(newpaths), paths = newpaths))
+    end
+end
+
+# A target's uid → path index before a copy overwrites it — empty when it has no gating yet, or a
+# sidecar that will not load (the copy replaces it all the same; nothing in it can be followed).
+function _gating_uid_index(timg::CciaImage, vn::AbstractString, pt::AbstractString)::Dict{String,String}
+    try
+        m = stored_pop_tree(timg, vn, pt; backfill_save = false)
+        m === nothing ? Dict{String,String}() : copy(m.uid_index)
+    catch e
+        @warn "gating copy: could not read $(timg.uid)'s gating before replacing it" exception = e
+        Dict{String,String}()
     end
 end
 
@@ -2936,9 +2937,21 @@ function api_gating_copy(body_bytes::Vector{UInt8})
         timg, _ = _gating_image(proj, tuid)
         timg === nothing ? (absent[tuid] = "not found") : push!(targets, timg)
     end
+    # The copy writes the SOURCE's uids, so a target copied before holds the same populations: one the
+    # source renamed or moved since changes path on the target, and the target's runs follow it
+    # (`follow_pop_paths!`, as a rename on the target would). Snapshot each target's uid → path index
+    # under the same lock the copy takes, so nothing edits a target between the snapshot and the write.
+    # By PATH (`by_uid = false`): the copy replaces the target's whole tree, so a target run stamped
+    # with the target's own uid at a path read what the copy now puts there, and follows it.
     r = try
-        copy_gating!(img, targets; value_name = vn, pop_type = pt,
-                     on_copied = (timg, m) -> _broadcast_pop_tree(proj, timg.uid, vn, pt, m, timg))
+        _with_pop_tree_lock() do
+            befores = Dict(t.uid => _gating_uid_index(t, vn, pt) for t in targets)
+            copy_gating!(img, targets; value_name = vn, pop_type = pt,
+                         on_copied = (timg, m) -> begin
+                             follow_pop_paths!(timg, vn, befores[timg.uid], m; by_uid = false)
+                             _broadcast_pop_tree(proj, timg.uid, vn, pt, m, timg)
+                         end)
+        end
     catch e
         e isa ArgumentError || rethrow()
         return _gerr(400, "Source image has no $pt gating to copy")
