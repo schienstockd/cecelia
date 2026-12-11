@@ -282,7 +282,7 @@ class ScrubTest(unittest.TestCase):
     def test_absolute_paths_outside_home_become_placeholders(self):
         for text, want in (("check /mnt/staging/Lab/someone/run1.lif please", "check <path> please"),
                            ("the data is in /media/user/Drive/projects/.", "the data is in <path>."),
-                           ("see https://example.org/a/b?x=1. and docs/todo/X.md", "see <link>. and docs/todo/X.md"),
+                           ("see https://example.org/a/b?x=1. and docs/todo/REQUEST_LEDGER_PLAN.md", "see <link>. and docs/todo/REQUEST_LEDGER_PLAN.md"),
                            ("audit www.example.org/page, then smb://share/lab", "audit <link>, then <link>"),
                            ("check cecelia.readthedocs.io/en/latest/x.html now", "check <link> now"),
                            ("HTTPS://Example.org/a and https://github.com/foo/bar#12 and https://x.org/@someone/p",
