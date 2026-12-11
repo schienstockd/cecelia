@@ -481,10 +481,14 @@ methods report names the file and its hash.
   (`ProjectView.keep_only`), so a run covers the set it was started on and nothing else.
 - **A name belongs to one project.** The modules folder is the machine's, so `_run.py`'s header names the
   project it was promoted from, and promoting the same name from another project is refused: rewriting
-  the code would change what the first project's next run does.
+  the code would change what the first project's next run does. Running it is refused too:
+  `run_kept_analysis` refuses a run in any project other than the header's (`kept_analysis_owner`), since
+  the code may name that project's sets. A `_run.py` with no header runs anywhere. A project imported as
+  a *copy* gets a new uid, so promote the code again from there.
 - **A run never writes over another.** The output param `run` is in namespace `analysis`, so the GUI-mode
-  write check (`run_write_check`) sees an existing run folder and refuses it with a free name. The run
-  itself refuses an existing folder too. A failed run's folder is removed, so the name stays free.
+  write check (`run_write_check`) sees an existing run folder and refuses it with a free name. Its
+  `finished` flag (is there a `_run.json`) lets the refusal say when that folder holds partial tables. The
+  run itself refuses an existing folder too. A failed run's folder is removed, so the name stays free.
 - **A finished run writes `_run.json` last** (its images, its files, when). A folder without one never
   finished, because the backend stopped mid-run, so treat its tables as partial.
 - **Rerun it by hand** on the generic `/custom/analysis` page (sidebar → Custom), with a new run name.

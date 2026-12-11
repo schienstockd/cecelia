@@ -15,13 +15,34 @@
 """The file a kept run writes last, when its code exited cleanly: `{run, images, files, at}`."""
 const KEPT_RUN_RECORD = "_run.json"
 
+"""The `_run.py` header line naming the project a kept analysis was promoted from (`_OWNER`, promote.py)."""
+const KEPT_OWNER_PREFIX = "# project: "
+
+"""
+    kept_analysis_owner(script) -> String
+
+The project uid a kept analysis's `_run.py` names in its header (`# project: <uid>`, written by
+promote_scratch; `module_owner` in promote.py reads the same line), "" when it names none (written by
+hand, or before the header): then any project may run it.
+"""
+function kept_analysis_owner(script::AbstractString)::String
+    isfile(script) || return ""
+    for (i, line) in enumerate(eachline(script))
+        i > 8 && break
+        startswith(line, KEPT_OWNER_PREFIX) && return String(strip(line[length(KEPT_OWNER_PREFIX)+1:end]))
+    end
+    ""
+end
+
 """
     run_kept_analysis(name, script, imgs, params; on_log, on_progress, on_process) -> Dict | nothing
 
 Run a kept analysis's `_run.py` (`script`, absolute) once over `imgs` with its output folder
 `kept_analysis_dir(<project>, "analysis.<name>", params["run"])`. The Python side gets `projectUid`,
 `imageUids`, `outDir` (the run's folder) and `params` (`cecelia.scratch.kept.kept_env`). Refuses a
-run name whose folder exists: a kept run is never written over. `nothing` = failed (logged).
+run name whose folder exists: a kept run is never written over. Refuses a run in a project other than the
+one `script`'s header names (`kept_analysis_owner`): a name belongs to one project, and its code may name
+that project's sets or apply its logic. `nothing` = failed (logged).
 """
 function run_kept_analysis(name::AbstractString, script::AbstractString, imgs::Vector{CciaImage},
                            params::Dict{String,Any};
@@ -33,6 +54,12 @@ function run_kept_analysis(name::AbstractString, script::AbstractString, imgs::V
     valid_uid(run) || (on_log("[ERROR] run name $(repr(run)) is not a plain name (letters, digits, - and _)");
                        return nothing)
     proj_dir = img_project_dir(first(imgs))
+    owner = kept_analysis_owner(script)
+    if !isempty(owner) && owner != basename(proj_dir)
+        on_log("[ERROR] $(KEPT_ANALYSIS_NS).$(name) is project $(owner)'s kept analysis, so it does not run on " *
+               "project $(basename(proj_dir)): promote the code from this project (promote_scratch) under a new name")
+        return nothing
+    end
     out = kept_analysis_dir(proj_dir, "$(KEPT_ANALYSIS_NS).$(name)", run)
     if ispath(out)
         done = isfile(joinpath(out, KEPT_RUN_RECORD))
