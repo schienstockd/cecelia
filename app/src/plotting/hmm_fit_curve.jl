@@ -24,14 +24,17 @@ _hmm_family_label(e::AbstractDict) =
 """
     hmm_fit_runs(imgs) -> Vector{Dict{String,Any}}
 
-Every HMM fit record on `imgs` (all segmentations), one per run name — a set-scope run writes the same
-record into every image it decoded, so a run seen on several images is one run; on a name clash the
-most recent (`at`) wins. Each carries its `run` (colName). A record whose state column is no longer on
-its table is skipped: rebuilding the table (re-measure, re-track) drops the column but leaves the
-sidecar, and that run's states no longer exist anywhere.
+Every HMM fit record on `imgs` (all segmentations), one per distinct fit under a run name — a set-scope
+run writes the same record into every image it decoded, so a run seen on several images is one point.
+Records under one name that are NOT the same fit (`_hmm_same_fit` — a column re-run on a subset of the
+images, or two segmentations' own runs sharing a colName) are each kept as a point, all marked
+`mixed = true`: the name holds more than one fit, as the profile heatmap's `fitMixed` says. Each carries
+its `run` (colName). A record whose state column is no longer on its table is skipped: rebuilding the
+table (re-measure, re-track) drops the column but leaves the sidecar, and that run's states no longer
+exist anywhere.
 """
 function hmm_fit_runs(imgs::AbstractVector{<:CciaImage})
-    byrun = Dict{String,Dict{String,Any}}()
+    recs_all = Pair{String,Dict{String,Any}}[]
     for img in imgs, vn in img_value_names(img)
         props = img_label_props_path(img, vn)
         recs = read_props_sidecar(hmm_fit_path(props))
@@ -39,21 +42,45 @@ function hmm_fit_runs(imgs::AbstractVector{<:CciaImage})
         cols = isfile(props) ? Set(col_names(label_props(props); data_type = :obs)) : Set{String}()
         for (run, e) in recs
             (e isa AbstractDict && (_HMM_STATE_PREFIX * run) in cols) || continue
-            d = Dict{String,Any}(String(k) => v for (k, v) in e); d["run"] = run
-            old = get(byrun, run, nothing)
-            (old === nothing || string(get(d, "at", "")) > string(get(old, "at", ""))) && (byrun[run] = d)
+            push!(recs_all, String(run) => Dict{String,Any}(String(k) => v for (k, v) in e))
         end
     end
-    sort!(collect(values(byrun)); by = d -> d["run"])
+    _hmm_merge_runs(recs_all)
+end
+
+# One record per distinct fit under a run name (PURE → unit-tested): copies of the same fit
+# (`_hmm_same_fit`, plotting/plot_data.jl) collapse to the newest `at`; a name with more than one fit
+# keeps each, marked `mixed`.
+function _hmm_merge_runs(recs)
+    byrun = Dict{String,Vector{Dict{String,Any}}}()
+    for (run, e) in recs
+        d = copy(e); d["run"] = run
+        fits = get!(byrun, run, Dict{String,Any}[])
+        i = findfirst(f -> _hmm_same_fit(delete!(copy(f), "run"), e), fits)
+        if i === nothing
+            push!(fits, d)
+        elseif string(get(d, "at", "")) > string(get(fits[i], "at", ""))
+            fits[i] = d
+        end
+    end
+    out = Dict{String,Any}[]
+    for (run, fits) in byrun
+        length(fits) > 1 && foreach(f -> f["mixed"] = true, fits)
+        append!(out, fits)
+    end
+    sort!(out; by = d -> (d["run"], string(get(d, "at", ""))))
 end
 
 """
     hmm_fit_curves(runs) -> Vector{Dict{String,Any}}
 
 Group fit records into families (`_hmm_family_key`) and order each by numStates (PURE → unit-tested).
-Per point: `k, run, logLik, aic, bic, converged, nObs`, and `gain` = the log-likelihood gained over the
+Per point: `k, run, logLik, aic, bic, converged, nObs, mixed` (another fit shares this run
+name — `hmm_fit_runs`), and `gain` = the log-likelihood gained over the
 family's previous state count (`nothing` for the first). When one family has two runs at the same K
-both are kept as points; the gain is measured from the better of the previous K's.
+both are kept as points; the gain is measured from the better of the previous K's. A `mixed` fit has
+no gain and is no baseline for one: its run name holds fits of different observations (a subset
+re-run), so their log-likelihoods don't compare.
 """
 function hmm_fit_curves(runs::AbstractVector)
     fams = Dict{String,Vector{Dict{String,Any}}}(); order = String[]
@@ -66,17 +93,22 @@ function hmm_fit_curves(runs::AbstractVector)
     curves = Dict{String,Any}[]
     for key in order
         es = sort(fams[key]; by = e -> (Int(e["numStates"]), string(e["run"])))
+        ismixed(e) = get(e, "mixed", false) === true
         best = Dict{Int,Float64}()
         for e in es
+            ismixed(e) && continue
             k = Int(e["numStates"]); best[k] = max(get(best, k, -Inf), Float64(e["logLik"]))
         end
-        ks = sort!(collect(keys(best)))
-        prev = Dict(ks[i] => ks[i-1] for i in 2:length(ks))
+        # the previous K over EVERY point: a K holding only mixed fits leaves the next K without a
+        # gain, never one measured across it from the K before
+        ks = sort!(unique(Int(e["numStates"]) for e in es))
+        prev = Dict(ks[i] => ks[i-1] for i in 2:length(ks) if haskey(best, ks[i-1]))
         pts = [Dict{String,Any}(
                    "k" => Int(e["numStates"]), "run" => e["run"], "logLik" => Float64(e["logLik"]),
                    "aic" => get(e, "aic", nothing), "bic" => get(e, "bic", nothing),
                    "converged" => get(e, "converged", nothing), "nObs" => get(e, "nObs", nothing),
-                   "gain" => haskey(prev, Int(e["numStates"])) ?
+                   "mixed" => ismixed(e),
+                   "gain" => !ismixed(e) && haskey(prev, Int(e["numStates"])) ?
                        Float64(e["logLik"]) - best[prev[Int(e["numStates"])]] : nothing)
                for e in es]
         push!(curves, Dict{String,Any}("key" => key, "label" => _hmm_family_label(first(es)),

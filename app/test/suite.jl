@@ -395,6 +395,7 @@ include(joinpath(@__DIR__, "suite", "spatial_graph_knn.jl"))   # RESULT-REVIEW r
 # testset scope, so any helpers defined earlier in suite.jl are still in scope for the
 # extracted fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "plots.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hmm_gain_skip.jl"))
 include(joinpath(@__DIR__, "suite", "plot_per_population.jl"))   # image totals + a value per another population
 include(joinpath(@__DIR__, "suite", "run_qualified_labels.jl"))   # two runs never share a run label
 include(joinpath(@__DIR__, "suite", "region_area.jl"))   # region composition per mm² of region
