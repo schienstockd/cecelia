@@ -22,11 +22,30 @@ assumption from ours on something we care about** (units, anisotropic z, the sta
 Neither → one-line registry row and stop. "Can we learn anything?" is not a question for either mode.
 Say the mode in the row's *Question*.
 
+**How a Probe is run.** One symmetric peer comparison per narrow mechanism (e.g. "per-cell
+measurements → an experiment-level conclusion"); a Pull skips it. The other steps ask what Cecelia
+can take, so they can never answer "they framed it better":
+
+```bash
+pixi run peer-audit --ext-path <clone> --ext-desc "<name, one line, url>" --mechanism "<question>"
+```
+
+One sandboxed `claude -p` on a `git archive` of `origin/main` with `CLAUDE.md` and `.claude/`
+removed, so Cecelia's conventions don't grade the other tool (about $0.70). The brief
+([`scripts/peer_audit/brief.md`](../../scripts/peer_audit/brief.md)): read their tool first and
+write down its framing before opening Cecelia; judge the idea, not docs or maturity; every claim
+about either tool cites code or a test, never a doc. Seven sections back: their framing, an
+assumption each side refuses and what it costs, a case where theirs wins, **a question for their
+author**, one for us, and a synthetic dataset with a known answer that would settle it (the
+step-2 run). The deliverable is section 5: a ready-to-post question a human checks and sends, not
+a backlog item. Check every Cecelia claim in the answer against the code first; one trial run cited
+only our design docs.
+
 ### 1. Triage — about 10 minutes, answers four questions
 
 | | Question | Stop here when |
 |---|---|---|
-| **Fit** | Does it handle our data: 3D, time-lapse, many channels, physical units (µm, anisotropic z)? | It is 2D-only, or screening-plate–shaped, and we'd learn nothing about our data |
+| **Fit** | Does it handle our data: 3D, time-lapse, many channels, physical units (µm, anisotropic z)? | It is 2D-only, or screening-plate–shaped, and we'd learn nothing about our data. For a Probe, Fit picks what to run it on, not whether (Fiberpose, 2D-only: our SHG planes) |
 | **Licence** | Can we use it as a dependency (GPL-3+ compatible), or only take ideas (NC, source-available)? | — (decides what step 3 may conclude) |
 | **Maturity** | Authors, users, review on its changes, tests that compare with a reference | — (a single-author AI-built repo is read for ideas, not trusted for numbers) |
 | **Overlap** | What does it do that Cecelia already does? Grep `origin/main` (`docs/inventory/*.md`, then the code, with synonyms) before saying Cecelia lacks something | Everything it does, Cecelia does |
@@ -75,6 +94,7 @@ claim is not one.
 
 | Tool | Looked at | Licence | Question | Verdict | Outcome |
 |---|---|---|---|---|---|
+| Peer comparison trial: [EVAnalyzer](https://github.com/evanalyzer/evanalyzer), [Tribus](https://github.com/farkkilab/tribus) again | 2026-12-11 | as below | Probe: does a symmetric brief find what the take-ideas audits missed? | — | Became "How a Probe is run". The brief did most of the work, with or without CLAUDE.md; removing CLAUDE.md won on EVAnalyzer, mixed on Tribus. Raised, not yet checked: Summary plots default `statUnit` to `individual` despite our own pseudoreplication checks; unimodal markers (CD11c, IBA1) may get no valley cut; Tribus-style declared marker rules |
 | [biopb agent-napari](https://github.com/biopb/biopb) ([image.sc post](https://forum.image.sc/t/announcing-biopb-agent-napari/121352)) | 2026-12-06 | MIT | Check the agent scratch plan against theirs | ideas | Design matched; four gaps folded into [`AGENT_SCRATCH_PLAN.md`](../todo/AGENT_SCRATCH_PLAN.md) #2783: one worker per session, shared `scratch_env()` (from their `workflow_env()`), one call at a time per worker, audit hook as the write guard |
 | [Fiberpose](https://github.com/vikba/Fiberpose) | 2026-12-05 | GPL-3.0-only | Adopt, or build our own, for SHG fibres? | reject | Trained on 2D electron-microscope nanofibre mats; on our SHG it found noise, not fibres. Run beside `segment.ridges` on 3 planes; a size cutoff for the remaining speckle was dropped, and no softer option cleared it |
 | [Fig_Space](https://sites.imagej.net/Fig-Space/) (FigureJ successor, Fiji) | 2026-12-05 | none stated (source ships in the jar) | Figure-assembly ideas for the analysis board | ideas | 2D millimetre layout tool, nothing to measure. Taken: panel letters on the board and its export, matching the Legends. Not taken: free mm layout, multi-page, FigScript macros; Markdown text slot, linked image panels and a notebook slot only if asked |
