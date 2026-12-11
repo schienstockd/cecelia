@@ -25,7 +25,7 @@
 const GATING_HISTORY_SUFFIX = ".history.jsonl"
 
 """The gate history file beside a gating sidecar path (`…/gating/B.json` → `…/gating/B.history.jsonl`)."""
-gating_history_file(sidecar::AbstractString) = sidecar[1:end-length(".json")] * GATING_HISTORY_SUFFIX
+gating_history_file(sidecar::AbstractString) = String(chopsuffix(sidecar, ".json")) * GATING_HISTORY_SUFFIX   # bytes: a value name may end in `ü`
 
 """`gating/{value_name}[__type].history.jsonl` — the gate history beside the sidecar `gating_path` names."""
 gating_history_path(task_dir::AbstractString, value_name::AbstractString; pop_type::PopTypeArg="flow") =

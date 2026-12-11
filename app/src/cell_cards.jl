@@ -85,7 +85,8 @@ function clustering_features_pooled(img::CciaImage, value_name::AbstractString,
             # each image resolving channel names to its own columns
             bases = track_aggregate_measures(sib_img, vn, feats)
             frame = track_props(sib_img; value_name = vn, cell_measures = bases,
-                                numeric = track_numeric_bases(feats, bases))
+                                numeric = track_numeric_bases(feats, bases),
+                                both = track_both_bases(feats, bases))   # `x.mean` and `x.1` both clustered
             "track_id" in names(frame) ||
                 error("clustering_features_pooled: no tracks for $(uid)/$(vn)")
             add_pop_fraction_cols!(frame, sib_img, vn, feats; key = :track_id)   # shares: not in track_props

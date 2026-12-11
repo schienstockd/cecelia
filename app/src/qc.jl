@@ -183,7 +183,7 @@ function read_all_qc(img::CciaImage)
         fdir = joinpath(root, fun); isdir(fdir) || continue
         for f in readdir(fdir)
             endswith(f, ".json") || continue
-            out[string(fun, "/", f[1:end-5])] = _read_qc_file(joinpath(fdir, f))
+            out[string(fun, "/", chopsuffix(f, ".json"))] = _read_qc_file(joinpath(fdir, f))   # bytes: a value name may end in `ü`
         end
     end
     out
@@ -826,7 +826,7 @@ function img_cleanup_facts(img::CciaImage)::Dict{String,Any}
         px = m isa AbstractDict ? _cal_num(get(m, :maxDriftPx, nothing)) : nothing
         isnothing(px) && continue
         push!(drift, Dict{String,Any}(
-            "valueName"  => String(get(doc, :valueName, f[1:end-5])),
+            "valueName"  => String(get(doc, :valueName, chopsuffix(f, ".json"))),
             "maxDriftPx" => px,
             "maxDriftUm" => isnothing(um_per_px) ? nothing : round(px * um_per_px, digits = 1)))
     end

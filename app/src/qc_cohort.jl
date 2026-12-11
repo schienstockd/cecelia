@@ -539,7 +539,7 @@ function cohort_value_names(set::CciaSet, fun_name::AbstractString)::Vector{Stri
         fdir = qc_fun_dir(img, fun_name)
         isdir(fdir) || continue
         for f in readdir(fdir)
-            endswith(f, ".json") && push!(vns, f[1:end-5])
+            endswith(f, ".json") && push!(vns, String(chopsuffix(f, ".json")))   # bytes: a value name may end in `ü`
         end
     end
     sort(collect(vns))
@@ -573,7 +573,7 @@ function cohort_runs(set::CciaSet, fun_name::AbstractString)
         fdir = qc_fun_dir(img, fun_name); isdir(fdir) || continue
         for f in readdir(fdir)
             endswith(f, ".json") || continue
-            vn = f[1:end-5]
+            vn = String(chopsuffix(f, ".json"))
             doc = read_qc(img, fun_name, vn); doc === nothing && continue
             run = string(get(doc, :runSuffix, "")); isempty(run) && continue
             t = mtime(joinpath(fdir, f))
@@ -788,7 +788,7 @@ function read_all_cohort_qc(set::CciaSet)
         fdir = joinpath(root, fun); isdir(fdir) || continue
         for f in readdir(fdir)
             endswith(f, ".json") || continue
-            out[string(fun, "/", f[1:end-5])] = JSON3.read(read(joinpath(fdir, f), String))
+            out[string(fun, "/", chopsuffix(f, ".json"))] = JSON3.read(read(joinpath(fdir, f), String))
         end
     end
     out

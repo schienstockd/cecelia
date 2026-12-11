@@ -108,7 +108,8 @@ export read_dismissed, set_dismissed!
 export la_doc_path, read_la_doc, write_la_doc!, la_gaps, la_briefing, LA_DOC_FILE
 export attr_value_counts, image_attr_groups
 export capture_context!, record_stats_event!, CONTEXT_AUTHOR
-export set_channel_names!, channel_names, unique_channel_names, acquisition_channel_names
+export set_channel_names!, channel_names, unique_channel_names, acquisition_channel_names,
+       drop_legacy_channel_placeholders
 export channel_index, channel_indices, ccid_channel_names, inherited_channel_names
 
 # ── Lockfile / transaction ────────────────────────────────────────────────────
@@ -200,7 +201,7 @@ export window_measures, track_window_measures, window_span, WINDOW_CELL_COLS, WI
 export approach_columns, step_approach, approach_index, approach_measures,
        contact_col_regex, approach_cell_col, approach_track_col, is_stale_track_measure,
        drop_stale_approach!
-export TrackPlotGroup, TrackPlotSource, track_plot_groups, track_group_paths, track_group_diagnostics,
+export TrackPlotGroup, TrackPlotSource, track_plot_groups, track_group_paths, track_groups_paths, track_group_diagnostics,
        track_group_headings
 export track_group_frame
 export track_group_images, track_group_value_name, track_group_pop

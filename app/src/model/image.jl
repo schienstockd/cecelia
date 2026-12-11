@@ -223,7 +223,8 @@ function img_label_files(img::CciaImage, value_name::AbstractString)::Vector{Pai
     out = Pair{String,String}[]
     for f in filenames[2:end]
         s = stem(f)
-        suffix = startswith(s, base) && length(s) > length(base) ? s[length(base)+1:end] : s
+        # chopprefix, not `s[length(base)+1:end]`: `length` counts characters, the index is bytes (a `µ` stem)
+        suffix = startswith(s, base) && ncodeunits(s) > ncodeunits(base) ? String(chopprefix(s, base)) : s
         path = joinpath(img_labels_dir(img), String(f))
         isdir(path) && push!(out, suffix => path)
     end
@@ -467,7 +468,8 @@ function img_track_value_names(img::CciaImage)::Vector{String}
     dir = img_label_props_dir(img)
     isdir(dir) || return String[]
     suffix = TRACK_PROPS_SUFFIX * ".h5ad"
-    sort!(String[f[1:end-length(suffix)] for f in readdir(dir) if endswith(f, suffix)])
+    # chopsuffix, not `f[1:end-length(suffix)]`: an index from the end lands inside a trailing `ü`
+    sort!(String[String(chopsuffix(f, suffix)) for f in readdir(dir) if endswith(f, suffix)])
 end
 
 # Per-branch (skeleton) table suffix. A skeletonised segmentation gets a companion `.h5ad` holding
@@ -507,7 +509,7 @@ function img_branch_value_names(img::CciaImage)::Vector{String}
     dir = img_label_props_dir(img)
     isdir(dir) || return String[]
     suffix = BRANCH_PROPS_SUFFIX * ".h5ad"
-    sort!(String[f[1:end-length(suffix)] for f in readdir(dir) if endswith(f, suffix)])
+    sort!(String[String(chopsuffix(f, suffix)) for f in readdir(dir) if endswith(f, suffix)])   # bytes, as above
 end
 
 """The image's branch-labels directory — `{proj}/1/{uid}/branchLabels`. Skeleton label zarrs live
@@ -637,7 +639,52 @@ end
 function _versioned_channel_names(d::AbstractDict, value_name; meta = nothing)::Union{Vector{String},Nothing}
     v = versioned_get(d, value_name)
     isnothing(v) && !isnothing(value_name) && (v = versioned_get(d, nothing))
-    v isa AbstractVector ? unique_channel_names(v; fallback = acquisition_channel_names(meta)) : nothing
+    v isa AbstractVector ? _read_channel_names(v, meta) : nothing
+end
+
+# Stored names as every reader sees them: legacy placeholders dropped, then blanks/repeats repaired.
+function _read_channel_names(v::AbstractVector, meta)::Vector{String}
+    acq = acquisition_channel_names(meta)
+    kept = drop_legacy_channel_placeholders(v; acquisition = acq)
+    # a dropped placeholder's spelling still sits in picks saved on this image (`Ch1` = channel 1), so no
+    # channel may take it back from the acquisition settings exactly (ZEN names channel 0 `Ch1`): that
+    # channel gets `CH<i>`, which the resolver refuses for a saved `Ch1` (`_legacy_placeholder_shift`)
+    dropped = Set(String(v[i]) for i in eachindex(v) if kept[i] == "" && v[i] isa AbstractString && !isempty(v[i]))
+    fb = [n in dropped ? "" : n for n in acq]
+    unique_channel_names(kept; fallback = fb)
+end
+
+"""
+    drop_legacy_channel_placeholders(names; acquisition = String[]) -> Vector
+
+`names` with the omezarr reader's OLD default for an unlabelled channel blanked: the name at 1-based
+position `i` that is exactly `"Ch\$(i-1)"` (0-based). The read then names that channel as an import
+today would (`unique_channel_names`: the acquisition name, else `CH<i>`).
+
+Identified by provenance — the old default's exact spelling AT its 0-based position — not by spelling
+alone: Zeiss ZEN names channel 0 `Ch1`, bioformats2raw `CH1`, and the resolver compares names
+case-insensitively, so a kept legacy `Ch1` (channel 1) would silently resolve to another image's
+channel 0. A name the acquisition settings give that same channel is real (a ZEN `ChS1, Ch1`
+pair keeps its `Ch1`), and so is any name not at its legacy position (`["Ch1", "Ch2"]` from ZEN). A
+list holding another ZEN detector name (`ChS1`, `ChA`, a `Ch<n>` off its legacy position) is ZEN's
+own naming throughout, so its `Ch1, Ch2` stay real even with no acquisition settings to say so — the old
+reader never wrote a `Ch…` name other than its placeholders.
+"""
+function drop_legacy_channel_placeholders(names::AbstractVector;
+                                          acquisition::AbstractVector = String[])
+    out = collect(Any, names)
+    zen = any(enumerate(out)) do (i, n)
+        # a detector name — `ChS1`, `ChA`, `Ch3` — not any word that starts so (`Cherry`, `ChR2`)
+        n isa AbstractString && occursin(r"^Ch(?:S\d+|[A-Z]|\d+)$", n) && String(n) != "Ch$(i - 1)"
+    end
+    zen && return out
+    for (i, n) in enumerate(out)
+        n isa AbstractString || continue
+        String(n) == "Ch$(i - 1)" || continue
+        i <= length(acquisition) && String(acquisition[i]) == String(n) && continue
+        out[i] = ""
+    end
+    out
 end
 
 # ── Channel name → 0-based index ──────────────────────────────────────────────
@@ -722,8 +769,7 @@ function ccid_channel_names(raw::AbstractDict,
                             value_name = VERSIONED_DEFAULT_VAL)::Vector{String}
     d = get(raw, "imChannelNames", get(raw, :imChannelNames, nothing))   # JSON3 may give Symbol keys
     meta = get(raw, "meta", get(raw, :meta, nothing))
-    d isa AbstractVector &&                                               # legacy: unversioned list
-        return unique_channel_names(d; fallback = acquisition_channel_names(meta))
+    d isa AbstractVector && return _read_channel_names(d, meta)          # legacy: unversioned list
     d isa AbstractDict || return String[]
     something(_versioned_channel_names(d, value_name; meta = meta), String[])
 end

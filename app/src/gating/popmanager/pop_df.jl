@@ -146,7 +146,7 @@ function _pop_df_tracks(img::CciaImage, load_map::Function, pops, default_vn::Ab
         # (`_track_read_measures`) — a plot asking for `live.cell.hmm.state.movement.1` gets it.
         cm = _track_read_measures(img, vn, cell_measures, pop_cols)
         ttab = track_props(img; value_name=vn, categorical=categorical, cell_measures=cm,
-                           numeric=track_numeric_bases(pop_cols, cm))
+                           numeric=track_numeric_bases(pop_cols, cm), both=track_both_bases(pop_cols, cm))
         nrow(ttab) == 0 && begin
             @warn "pop_df(:track): no tracks for value_name=$vn — run tracking.track_measures first" vn
             continue
@@ -276,7 +276,8 @@ function _pop_df_track_gating(img::CciaImage, pops, default_vn::AbstractString;
     cm_for(vn) = get!(() -> _track_read_measures(img, vn, cell_measures, pop_cols), cm_cache, vn)
     get_tp(vn) = get!(tp_cache, vn) do
         track_props(img; value_name=vn, cell_measures=cm_for(vn), categorical=categorical,
-                    numeric=track_numeric_bases(pop_cols, cm_for(vn)))
+                    numeric=track_numeric_bases(pop_cols, cm_for(vn)),
+                    both=track_both_bases(pop_cols, cm_for(vn)))
     end
     load_map = vn -> _hooked(load_pop_tree(img; value_name=vn, pop_type=pop_type), map_hook)
     fetch = function (vn, cols)
@@ -378,7 +379,7 @@ function pop_membership_fetch(img::CciaImage, value_name::AbstractString, pop_ty
     if kind == MEMBERSHIP_TRACK
         return cols -> (cm = _track_read_measures(img, vn, cell_measures, cols);
                         track_props(img; value_name=vn, categorical=categorical, cell_measures=cm,
-                                    numeric=track_numeric_bases(cols, cm)))
+                                    numeric=track_numeric_bases(cols, cm), both=track_both_bases(cols, cm)))
     end
     kind == MEMBERSHIP_BRANCH &&
         return cols -> (label_props(img_branch_props_path(img, vn); value_name=vn) |>

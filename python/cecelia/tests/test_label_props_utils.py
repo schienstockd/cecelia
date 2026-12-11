@@ -94,6 +94,18 @@ class ChannelNameSelectionTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "more than one channel"):
             LabelPropsView(self.path, channel_names=["CD4", "cd4", "B220"]).view_cols(["CD4"]).as_df()
 
+    def test_legacy_placeholder_pick_not_shifted(self):
+        # an old 0-based `Ch1` (channel 1) on names that now read `CH1, CH2, CH3`: `CH1` is channel 0,
+        # so the pick is not read at all rather than read from the neighbouring channel
+        chans = ["CH1", "CH2", "CH3"]
+        df = LabelPropsView(self.path, channel_names=chans).view_cols(["Ch1"]).as_df()
+        self.assertNotIn("Ch1", df.columns)
+        df = LabelPropsView(self.path, channel_names=chans).view_cols(["ch1", "CH2"]).as_df()
+        np.testing.assert_array_equal(df["ch1"].to_numpy(), [1., 4.])   # other spellings: case-insensitive
+        np.testing.assert_array_equal(df["CH2"].to_numpy(), [2., 5.])
+        df = LabelPropsView(self.path, channel_names=["Ch1", "Ch2", "Ch3"]).view_cols(["Ch1"]).as_df()
+        np.testing.assert_array_equal(df["Ch1"].to_numpy(), [1., 4.])   # ZEN's exact `Ch1` still resolves
+
     def test_raw_names_still_work(self):                          # gates/clustering pass raw — unchanged
         df = LabelPropsView(self.path).view_cols(["mean_intensity_2"]).as_df()
         self.assertIn("mean_intensity_2", df.columns)

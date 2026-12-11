@@ -20,6 +20,7 @@ These change results when old work is re-run:
 - **Immunemap Zeiss/Olympus `.ims` with no file timestamps** take Immunemap's measured interval, not the requested one. Re-import, then re-run tracking measures.
 - **Population summary plots** draw one point per mouse, not per image, when the set's design names replicates. Re-open the plot (#2854).
 - **3D shape measures** (axes, `ellipticity_*`, mesh surface/sphericity/feret) are in µm again; the PSF-stretched Z axis read as minor. Re-measure 3D labels; gates shift (#2812).
+- **Old placeholder channel names** (`Ch0, Ch1, …`, from images imported before 0-based names were dropped) now read as `CH1, CH2, …` (or the file's own names), so a pooled run no longer matches a legacy `Ch1` to a bioformats2raw `CH1` (channel 0). A param, feature list or heatmap row saved naming `Ch<n>` is reported as not on an image whose channel is `CH<n>`: re-pick it. A legacy `Ch1` read on a Zeiss ZEN image, whose own channel 0 is `Ch1`, still matches it.
 
 ### Fixed
 
