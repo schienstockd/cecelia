@@ -2,8 +2,13 @@
 
 Status: **built** (P1a #2715, P1b #2716; recovery of missed creates and P2 links 2026-12-10). The
 guard captures to the local store, and `pixi run requests` publishes it through a weekly ledger PR the
-maintainer reads (before the judge pass, `cron_pass.sh`); the first one was #2826. The backfill is
-still the maintainer's call. Revised after the maintainer read the P1a sample: capture stays
+maintainer reads (before the judge pass, `cron_pass.sh`); the first one was #2826, closed unmerged
+after the maintainer's read: judge-review's briefs read as typed asks, and entries headed by the
+ask's time read as random prompts on a random day. Entries are now headed by their PR and ordered by
+merge date, and code-written briefs are dropped (decisions 6, 7). The backfill ran on 2026-12-11
+(547 records, 374 asks); its oldest ask is from 2026-11-09, so 2026-11-03 to 11-08 is lost. The
+first 60 entries ride in #2891 itself, offered under its `fix/` branch; `generate` waits while any
+offered branch is open or unsettled, so the weekly run can't offer them a second time. Revised after the maintainer read the P1a sample: capture stays
 local, and a weekly ledger PR the maintainer reads is the only place an ask is published. A side
 outcome of [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md):
 its banner holds the session-pattern numbers this plan starts from. The brief's own asks (window
@@ -69,8 +74,8 @@ publish gate.
      subagent runs the create. A subagent's own transcript has no human prompts. The PR URL,
      though, is only in the subagent's transcript, so success is read from both.
    - Prompts are filtered with `claude_sessions.typed_by_a_person`, plus the builder's own checks
-     for what that function lets through: headless (`sdk-cli`) prompts and `/compact`-style
-     commands.
+     for what that function lets through: headless (`sdk-cli`) prompts, `/compact`-style and `!`
+     shell commands, and briefs code wrote (`request_block.is_generated`, decision 6).
    - The paste placeholder (`_PASTE_RE` → `[pasted]`) moves from `scripts/agent_eval/codrive_record.py`
      into `public_text`, and `codrive_record` imports it, as it already imports `claude_sessions`.
 3. **Which prompts.** This session's human-typed prompts since its last successful `gh pr create`,
@@ -82,16 +87,18 @@ publish gate.
    its date and time.
 4. **Scrubbed, then checked.**
    - Images become `[screenshot]` and `<pasted_content>` becomes `[pasted]`.
-   - Home and `~/` paths, project/set/image uids, session ids, `@name`, `#N` and bare PR numbers
-     ("2625 ci is red") go through `defuse`. IP addresses become `<host>`.
+   - Home, `~/` and absolute paths (`/mnt/…`, `/media/…`; a quoted one whole, spaces and all),
+     links (`<link>`), project/set/image uids, session ids, `@name`, `#N` and bare PR numbers ("2625 ci is red") go
+     through `defuse`. IP addresses become `<host>`.
    - `defuse`, `leaks` and `known_uids` live in `cecelia.effectiveness.public_text`, which
      `scripts/judge/issues.py` now imports. The guard checks uids against `local_uids`, the union of
      `known_uids` over the dev projects dir and the agent-app dir. The judge's issue mirror still
      checks the agent-app dir only. The dev dir is read by `configured_projects()`, which moves out of
      `scripts/judge/fixture_requests.py` into the package with it, rather than a second reader of
      `custom.toml` `[dirs] projects`. Uids of data only on the lab box are not in
-     either and are caught only by pattern, or by the maintainer's read.
-   - `leaks` learns IPs and email addresses. A block it still flags is stored as
+     either and are caught only by pattern (strict `defuse` rewrites a uid-shaped token to `<uid>`),
+     or by the maintainer's read.
+   - `leaks` learns IPs, email addresses, absolute paths and links. A block it still flags is stored as
      `Request withheld: scrubber`.
    - The guard fails open, as the hook's own rule says, so an unattended session is never stuck.
 5. **User reports stay private, as far as code can tell.** A prompt that mentions `user-reports/`
@@ -107,12 +114,17 @@ publish gate.
    review rounds for rows nobody needs to read. A later version can add them from those logs.
    The judge's scripts open their PRs from code, so the guard writes no record for them. A
    headless session's create does write one, with no ask and the `No human request` block, and the generator
-   skips every record with no ask. So does a session whose typed prompts are all
-   approvals: there is no ask to show, only the `approvals` it keeps.
+   skips every record with no ask. So does a session whose typed prompts are all approvals: there
+   is no ask to show, only the `approvals` it keeps. A brief code wrote and opened an interactive session on
+   (`claude "<brief>"`: judge-review's bug, bundle and rule briefs) reads as typed in the transcript;
+   `request_block.is_generated` drops it, with `!` shell commands and bare slash commands, at
+   capture and again at generation (every rebuilt block), so a fix session's entry is
+   only what the maintainer typed in it, or nothing.
 7. **Published through a weekly ledger PR the maintainer reads.** `pixi run requests` takes every
    `pending` record whose branch has a merged PR, groups them by ask (1), and appends the entries to
-   `docs/requests/YYYY-MM.md`. Each entry is the ask's time, its scrubbed `block`, and its PRs (number,
-   title, merge date). The status, not a date window, decides what is picked, so nothing falls
+   `docs/requests/YYYY-MM.md`. Each entry is headed by the ask's first merged PR (number, title,
+   merge date), lists its other PRs, then its prompts, scrubbed and checked at generation; entries go by merge date, into the
+   month the first PR merged in. The ledger reads as what was built, each with what was asked for it. The status, not a date window, decides what is picked, so nothing falls
    between two runs.
    - **The ledger PR's branch is `requests/<date>`,** from one builder and a `REQUESTS_PREFIX`
      constant in the generator. The "is one still open" check is one `gh pr list --state open
@@ -133,8 +145,10 @@ publish gate.
      file and `withheld` if the maintainer deleted the entry. It warns, rather than guessing, when
      the merged file has an entry with no key or a key it doesn't know (a comment edited away). A cut entry never comes back. A week left unread loses
      nothing: its records stay `pending`.
-   - **At most ~60 entries per PR**, oldest first, so the backfill arrives as a few weekly-sized PRs
-     rather than one big one.
+   - **At most ~60 entries per PR**, oldest merge first. With ~40 new asks a week the backlog
+     (425 waiting asks on 2026-12-11) drains at ~20 a week: about 18 weekly PRs, each new ask waiting
+     behind it. Open: a higher cap while it drains, or backfill and new asks in separate PRs (the
+     maintainer's call).
 
    Only the generator writes the file, so parallel PRs never conflict on it. That conflict is why
    `docs/TODO.md` dropped its hand-kept "Fixed" log.
@@ -156,12 +170,17 @@ publish gate.
   - `pixi run request-block --session <id>` to preview a session.
 
   The guard writes one record per create to the local store (2), grouped by ask (1), with the
-  approval tail cut (3). The strict scrubber replaces session ids, `~/` paths, IPs and PR numbers
-  in PR context ("2625 ci is red"), and withholds a block with an email or an unknown uid-shaped
-  token (4). Tests are transcript excerpts in the real line structure with made-up text. The
+  approval tail cut (3). The strict scrubber replaces session ids, `~/` and absolute paths, links, IPs, PR numbers
+  in PR context ("2625 ci is red", "pr 2159. it has") and uid-shaped tokens no projects dir knows (a lab-box or deleted
+  project's, `<uid>`; until 2026-12-11 these withheld the block, 7 of the first 60 entries), and
+  withholds a block with an email (4). Tests are transcript excerpts in the real line structure with made-up text. The
   re-run sample (11 sessions) gives 32 asks over 99 PRs, none empty and none withheld.
-  Known gaps: a PR number with no PR word next to it ("add it to 1901") passes, and so does a
-  lab-box uid with a single case change and no digit. Both are left to the maintainer's read.
+  Absolute paths outside home (`/mnt/staging/<lab>/…`, `/media/<user>/…`) passed until 2026-12-11;
+  they are `<path>` now. Known gaps: a PR number with no PR word next to it ("add it to 1901")
+  passes, so does a lab-box uid with a single case change and no digit, and so does an unquoted
+  path with a space in it (the words after the space) a Windows drive path outside `X:\Users\`, or a
+  link with no scheme on a TLD outside `public_text._TLD` (`mylab.science/protocols`).
+  All are left to the maintainer's read.
 - **P1b, the ledger PR (built).** `pixi run requests` (`cecelia.effectiveness.request_ledger`) and its
   `cron_pass.sh` step (7, 8); `--dry-run` prints the entries and writes nothing. The ledger PR's
   commit sets the hook's documented `CECELIA_SKIP_RECITAL_CHECK=1` (no recital: plain generated
@@ -169,8 +188,9 @@ publish gate.
   `requests-offered.json` beside the store. The backfill (`--backfill`) takes the branch from the
   create's `--head`; most past creates have none and their transcript's `gitBranch` is `HEAD` (the
   sessions start outside a checkout), so those records carry the PR number from the create's result
-  instead, and the generator looks that PR up by number. The backfill is a
-  one-off import into the store: the same builder over transcripts since 2026-11-03, one `pending`
+  instead, and the generator looks that PR up by number. The backfill was a
+  one-off import into the store (run 2026-12-11; the transcripts left reached back to 2026-11-09):
+  the same builder over transcripts since 2026-11-03, one `pending`
   record per successful create, deduplicated on session, ask and branch (or PR number when the
   create had no `--head`). The weekly runs then publish it ~60 entries at a time (7). Merged PR
   bodies are never edited. PRs older than the transcripts get no entry.
@@ -180,12 +200,13 @@ publish gate.
   create`), which no text read can resolve. So each weekly run also replays the last 14 days of
   transcripts through the backfill builder and adds a `recovered` record for every merged PR that
   no record of that window resolves to. It never reaches back before the guard's first record
-  (that past stays `--backfill`'s, the maintainer's call) and never re-adds a published or cut ask.
+  (that past is `--backfill`'s) and never re-adds a published or cut ask.
   Accepted gap: a missed later PR of an ask already published is not added either (the ask's entry
   is on main and is never rebuilt).
-  The generator publishes a record's `block` (scrubbed), never its `prompts` (kept unscrubbed
-  for re-scrubbing when the scrubber learns more). Records of one ask can differ in their block,
-  since each capture scrubs with the uids and PR numbers known then, so it takes the newest.
+  The generator never publishes raw `prompts` (kept unscrubbed for re-scrubbing): since
+  2026-12-11 it rebuilds each entry's block from the newest record's prompts with today's
+  scrubber and check (`request_ledger.typed_block`), so what the scrubber learns reaches every
+  waiting record. The stored `block` is used only for a record with no prompts.
 - **P2, links (built 2026-12-10).** PROVENANCE.md, the README's *How this software was built* and its
   workflow figure's *Ask* box. (`docs/DEV.md` → *The request ledger*, with the
   store, `--dry-run` and `JUDGE_REQUESTS=0`, shipped with P1b.)
@@ -193,8 +214,8 @@ publish gate.
 ## Kill criterion
 
 Stop and fall back to the agent's one-line summary of each ask, marked as a summary, if any of
-these holds over the first four weekly ledger PRs (from #2826; backfill PRs, if the maintainer runs
-the backfill, don't count):
+these holds over the first four ledger PRs, from #2891 (#2826 closed unmerged and settles nothing).
+Backfilled entries count: the generator mixes them with new ones by merge date:
 - reading takes more than ~15 s an entry;
 - more than 1 in 5 entries is cut or rewritten;
 - something that shouldn't be public is found in a merged ledger after the read.

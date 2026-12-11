@@ -246,6 +246,18 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(rb.prompt_text("work the new file in user-reports/ about the crash"), "[worked a user report]")
         self.assertEqual(rb.prompt_text("there is a fresh User Report, triage it"), "[worked a user report]")
 
+    def test_a_brief_code_wrote_or_a_shell_command_is_not_a_prompt(self):
+        for text in ("Work bug B60 (`result-7a153c3d`) from the weekly judge record of 2026-12-01 (`/x.json`).\n\nWhere: y",
+                     "Work these 8 bugs from the weekly judge record of 2026-12-01 (`/x.json`) in one session.",
+                     "Work rule proposal P1 from the weekly judge record of 2026-12-01 (`/x.json`).",
+                     "<bash-input>pixi run park</bash-input>", "<bash-stdout>parked</bash-stdout><bash-stderr></bash-stderr>",
+                     "/compact", " /compact\n"):
+            self.assertEqual(rb.split_prompt(text), ("", ""), text)
+        # a typed ask that mentions the judge record, or starts with a path, is still an ask
+        self.assertEqual(rb.prompt_text("/home is full, why"), "/home is full, why")
+        self.assertEqual(rb.prompt_text("why did B49 from the weekly judge record of 2026-12-01 not merge"),
+                         "why did B49 from the weekly judge record of 2026-12-01 not merge")
+
     def test_system_reminders_are_stripped(self):
         self.assertEqual(rb.prompt_text("shorten it<system-reminder>injected</system-reminder>"), "shorten it")
 
@@ -262,16 +274,36 @@ class ScrubTest(unittest.TestCase):
         self.assertEqual(texts(rb.block(p, pr_max=3000)),
                          ["check session <session>. the files are in <path>. <pr> ci is red and <pr> has merge conflicts"])
 
+    def test_a_pr_number_ending_a_sentence_is_rewritten(self):
+        for text, want in (("did pr 2159. it has merge conflicts", "did pr <pr>. it has merge conflicts"),
+                           ("2159.json merged", "2159.json merged"), ("pr 21.5 merged", "pr 21.5 merged")):
+            self.assertEqual(texts(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", text)], pr_max=3000)), [want])
+
+    def test_absolute_paths_outside_home_become_placeholders(self):
+        for text, want in (("check /mnt/staging/Lab/someone/run1.lif please", "check <path> please"),
+                           ("the data is in /media/user/Drive/projects/.", "the data is in <path>."),
+                           ("see https://example.org/a/b?x=1. and docs/todo/X.md", "see <link>. and docs/todo/X.md"),
+                           ("audit www.example.org/page, then smb://share/lab", "audit <link>, then <link>"),
+                           ("check cecelia.readthedocs.io/en/latest/x.html now", "check <link> now"),
+                           ("HTTPS://Example.org/a and https://github.com/foo/bar#12 and https://x.org/@someone/p",
+                            "<link> and <link> and <link>"),
+                           ("see example.org.", "see <link>."),
+                           ("edit request_block.py and README.md", "edit request_block.py and README.md"),
+                           ("run /compact then", "run /compact then"),
+                           ("open '/mnt/staging/Some Lab/cell types' now", "open '<path>' now"),
+                           ('see "~/Downloads/TMP/new mock.pdf"', 'see "<path>"')):
+            self.assertEqual(texts(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", text)])), [want], text)
+
     def test_ordinary_numbers_are_kept(self):
         for text in ("make the tiles 512 px", "we have 3 images from 2025", "the 1024 cells merged into one",
                      "pr 4000 is past the newest one"):
             p = [rb.Prompt("2026-11-20T01:00:00.000Z", text)]
             self.assertEqual(texts(rb.block(p, pr_max=3000)), [text])
 
-    def test_a_uid_no_projects_dir_knows_withholds_the_block(self):
-        for text in ("the data is in Zq4Rt8 on the other box", "compare with xKqWeR"):
-            self.assertEqual(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", text)]),
-                             f"{rb.HEADING}\n\n{rb.WITHHELD}\n", text)
+    def test_a_uid_no_projects_dir_knows_becomes_a_placeholder(self):
+        for text, want in (("the data is in Zq4Rt8 on the other box", "the data is in <uid> on the other box"),
+                           ("compare with xKqWeR and 9kUlhM", "compare with <uid> and <uid>")):
+            self.assertEqual(texts(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", text)])), [want], text)
         # a CamelCase word is not a uid
         self.assertEqual(texts(rb.block([rb.Prompt("2026-11-20T01:00:00.000Z", "open it on GitHub")])),
                          ["open it on GitHub"])

@@ -18,8 +18,10 @@ Each run:
 4. **Entries.** Every `pending` record of this repo with an ask is matched to its merged PR (by its
    branch: the first merged PR created after the record; a backfilled record with no branch carries
    the PR number). Records are grouped by ask (session + the ask's first prompt time); an entry is
-   the newest record's scrubbed `block` (never `prompts` or `approvals`) and every PR of the ask.
-   At most `MAX_ENTRIES`, oldest first; the rest wait for the next run.
+   headed by the ask's first merged PR, lists its other PRs, then the newest record's prompts,
+   scrubbed and checked again today (never raw `prompts`, never `approvals`). A prompt code wrote (a judge brief, a `!` command:
+   `request_block.is_generated`) is dropped and the block rebuilt from the rest; an ask with no
+   prompt left has no entry. At most `MAX_ENTRIES`, by merge date; the rest wait for the next run.
 5. **The PR.** A detached worktree off origin/main (never the checkout `cron_pass.sh` resets), the
    entries appended to their month's file, one commit, a push to `requests/<date>`, `gh pr create`.
 
@@ -116,15 +118,23 @@ class Entry:
     records: list[str]
 
     @property
+    def merged(self) -> _dt.datetime:
+        """When the ask's first PR merged: the entry's place in the ledger."""
+        return _when(self.prs[0].get("mergedAt", ""))
+
+    @property
     def month(self) -> str:
-        return _when(self.ask).astimezone().strftime("%Y-%m")
+        return self.merged.astimezone().strftime("%Y-%m")
 
     def text(self) -> str:
+        """Headed by the PR, not the ask's time: the ledger reads as what was built, each with what
+        was asked for it."""
         body = self.block.split("\n", 1)[1].strip() if self.block.startswith(rb.HEADING) else self.block.strip()
-        lines = [f"- #{p['number']} {p.get('title', '').strip()} (merged {_day(p.get('mergedAt', ''))})"
-                 for p in self.prs]
-        return (f"{ENTRY_HEADING}{rb._local(self.ask)}\n\n{body}\n\n" + "\n".join(lines)
-                + f"\n\n<!-- request: {self.key} -->\n")
+        lead, *more = [f"#{p['number']} {p.get('title', '').strip()} (merged {_day(p.get('mergedAt', ''))})"
+                       for p in self.prs]
+        also = "".join(f"- also {line}\n" for line in more)
+        return (f"{ENTRY_HEADING}{lead}\n\n" + (f"{also}\n" if also else "") + f"{body}\n"
+                + f"\n<!-- request: {self.key} -->\n")
 
 
 def _day(ts: str) -> str:
@@ -166,10 +176,28 @@ class PrFinder:
         return self._by_number[n]
 
 
+def typed_block(record: dict, pr_max: int | None, uids: _t.Callable[[], _t.Collection[str]]) -> str:
+    """The block, scrubbed and checked today: rebuilt from the record's raw prompts (less those code
+    wrote, `rb.is_generated`), so what the scrubber learns since capture reaches every waiting record.
+    The stored `block` only for a record with no prompts; "" when no typed prompt is left."""
+    prompts = [rb.Prompt(p.get("ts", ""), p.get("text", "")) for p in record.get("prompts") or []]
+    if not prompts:
+        return record.get("block", "")
+    typed = [p for p in prompts if not rb.is_generated(p.text)]
+    return rb.block(typed, uids(), pr_max) if typed else ""
+
+
 def entries(records: list[dict], find: _t.Callable[[dict], dict | None], repo: str,
-            limit: int = MAX_ENTRIES) -> tuple[list[Entry], int]:
-    """(the entries to offer, oldest ask first, at most `limit`; how many more wait). Only `pending`
-    records of `repo` with an ask whose PR has merged; one entry per ask."""
+            limit: int = MAX_ENTRIES, uids: _t.Collection[str] | None = None) -> tuple[list[Entry], int]:
+    """(the entries to offer, by their first PR's merge, at most `limit`; how many more wait). Only
+    `pending` records of `repo` with a typed ask whose PR has merged; one entry per ask."""
+    loaded: list[_t.Collection[str]] = [] if uids is None else [uids]
+
+    def local_uids() -> _t.Collection[str]:
+        if not loaded:
+            loaded.append(public_text.local_uids())
+        return loaded[0]
+
     asks: dict[str, list[tuple[dict, dict]]] = {}
     for r in records:
         if r.get("status") != rb.PENDING or r.get("repo") != repo or not r.get("ask"):
@@ -180,17 +208,20 @@ def entries(records: list[dict], find: _t.Callable[[dict], dict | None], repo: s
     out = []
     for k, matched in asks.items():
         newest = max((r for r, _ in matched), key=lambda r: _when(r.get("captured", "")))
-        prs = sorted({p["number"]: p for _, p in matched}.values(), key=lambda p: p["number"])
-        out.append(Entry(k, newest["ask"], newest.get("block", ""), prs, [r["_path"] for r, _ in matched]))
-    out.sort(key=lambda e: _when(e.ask))
+        prs = sorted({p["number"]: p for _, p in matched}.values(),
+                     key=lambda p: (_when(p.get("mergedAt", "")), p["number"]))
+        text = typed_block(newest, max(p["number"] for p in prs) + 200, local_uids)
+        if text:
+            out.append(Entry(k, newest["ask"], text, prs, [r["_path"] for r, _ in matched]))
+    out.sort(key=lambda e: (e.merged, _when(e.ask)))
     return out[:limit], max(0, len(out) - limit)
 
 
 def month_header(month: str) -> str:
     when = _dt.datetime.strptime(month, "%Y-%m")
     return (f"# Requests, {when:%B %Y}\n\n"
-            "What the maintainer asked for, quoted from the sessions that built each change, with the PRs "
-            "that came of it. Generated by `pixi run requests` from a local store; the maintainer reads every "
+            "Each merged PR, with what the maintainer asked for in the session that built it, quoted. "
+            "Generated by `pixi run requests` from a local store; the maintainer reads every "
             "entry before its ledger PR merges and cuts what shouldn't be public. See [README.md](README.md).\n")
 
 
@@ -340,6 +371,9 @@ def generate(*, dry_run: bool = False, store: pathlib.Path | None = None, repo_d
             if still != offered:
                 write_json_atomic(offered_file, still)
             offered = still
+        if offered:   # an offer still open, whatever its branch: a second PR would offer its asks again
+            log(f"{', '.join(sorted(offered))} is still open (or not settled); new entries wait for it")
+            return 0
         open_prs = open_ledger_prs(heads, repo_dir)
         if open_prs is None:
             log("couldn't list open ledger PRs (gh); nothing done")

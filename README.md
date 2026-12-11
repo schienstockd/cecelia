@@ -254,9 +254,8 @@ proposed dropping it. On real intravital output, temporal smoothing was in fact 
 cells being analysed — the metric had been optimising something other than the biological signal.
 The final choice was made on the images, not on the number. Per-subsystem validation record:
 [`docs/PROVENANCE.md`](docs/PROVENANCE.md).
-What the maintainer asked for, in their own words and next to the PRs that came of it, is kept
-week by week in [`docs/requests/`](docs/requests/README.md), cut only for names and unpublished
-experiment details.
+Each merged PR, with what the maintainer asked for it in their own words, is kept week by week in
+[`docs/requests/`](docs/requests/README.md), cut only for names and unpublished experiment details.
 
 **Claude checks its own drift.** The maintainer can't review every change, so the setup lets Claude catch
 its own mistakes. Before each commit, `pixi run recital` has fresh reviewer agents read the
