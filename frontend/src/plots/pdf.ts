@@ -118,8 +118,17 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
 }
 
 
+// A plot's data rides along only while it is summary-sized. A gate scatter's CSV is one row per cell —
+// four of them made a 28 MB PDF of which the four pictures were 2.4 MB. That data is the separate
+// CSV export's job (PDF + CSV zips it beside the figure); the PDF keeps the picture unchanged.
+export const PDF_ATTACH_MAX_BYTES = 1024 * 1024
+/** Does this CSV still ride along inside the PDF? (UTF-8 bytes, not string length) */
+export const csvFitsPdf = (csv: string) => csv.length <= PDF_ATTACH_MAX_BYTES && new TextEncoder().encode(csv).length <= PDF_ATTACH_MAX_BYTES
+
 // `provenance` (optional) goes into the document info (`applyPdfProvenance` — the board export's record).
-export async function exportTabsToPdf(pages: PdfPage[], filename = 'analysis.pdf', provenance?: ProvenanceRecord | null) {
+// Returns the names of plots whose data was too large to embed.
+export async function exportTabsToPdf(pages: PdfPage[], filename = 'analysis.pdf', provenance?: ProvenanceRecord | null): Promise<string[]> {
+  const notEmbedded: string[] = []
   const lib = await import('pdf-lib')
   const { PDFDocument, StandardFonts, rgb } = lib
   const doc = await PDFDocument.create()
@@ -155,7 +164,8 @@ export async function exportTabsToPdf(pages: PdfPage[], filename = 'analysis.pdf
         p.drawRectangle({ x: b.x, y: lp.pageH - b.yTop - b.h, width: b.w, height: b.h, color: rgb(1, 1, 1) })
         p.drawText(slot.letter, { x: b.tx, y: lp.pageH - b.ty, size: LETTER_SIZE, font: bold })
       }
-      if (slot.csv) {
+      if (slot.csv && !csvFitsPdf(slot.csv)) notEmbedded.push(slot.name ?? 'plot')
+      else if (slot.csv) {
         try {
           await doc.attach(new TextEncoder().encode(slot.csv), safe(`${lp.title}_${slot.name ?? 'plot'}.csv`),
             { mimeType: 'text/csv', description: `Data — ${slot.name ?? 'plot'} (${lp.title})` })
@@ -165,4 +175,5 @@ export async function exportTabsToPdf(pages: PdfPage[], filename = 'analysis.pdf
   }
   const bytes = await doc.save()
   downloadBlob(filename, new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }))
+  return notEmbedded
 }
