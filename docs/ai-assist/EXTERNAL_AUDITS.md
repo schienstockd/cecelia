@@ -60,15 +60,18 @@ A tool's own claims (speed, "matches ImageJ", coverage badges) are hypotheses un
 
 ### 4. Report and record
 
-- The report to the user: verdict first, then the ranked ideas, then what Cecelia does better.
-  Every "Cecelia lacks X" names the grep that showed it.
+- The report to the user: verdict first, then the ranked ideas, then what Cecelia does better,
+  then where theirs does better, if a run showed it. Every "Cecelia lacks X" names the grep that
+  showed it.
 - Add a [registry](#registry) row in the same change. A long write-up goes in `docs/archive/`
   (frozen) and the row links it. Ideas that get built cite the row in their PR.
 
 ## Registry
 
 One row per tool, newest first. *Verdict* uses the four words above; *Outcome* says what shipped or
-why not.
+why not. A reject or ideas row ends with **Better when:** and the case where a run showed theirs
+doing better, so the row says when to look again. Leave it out when there is none; an unchecked
+claim is not one.
 
 | Tool | Looked at | Licence | Question | Verdict | Outcome |
 |---|---|---|---|---|---|
@@ -95,7 +98,7 @@ why not.
 | OpenReadout | 2026-11-17 | Apache-2.0 | Replace the Bio-Formats import? | reject | Credits gap fixed #2309 |
 | radiatR | 2026-11-17 | GPL-3 | Circular heading statistics | ideas | Heading mode #2316 (port), celltrackR DOI fixed |
 | wiv | 2026-11-17 | custom | Viewer and plot ideas | ideas | Cursor readout and ruler #2311 |
-| CoReg | 2026-11-17 | NC (vendored CoTracker) | Motion correction | reject | 2D-only, NC; own drift fix instead #2303; non-rigid warp deferred |
+| CoReg | 2026-11-17 | NC (vendored CoTracker) | Motion correction | reject | 2D-only, NC; own drift fix instead #2303; non-rigid warp deferred. **Better when:** drift is non-rigid; its TPS warp beat rigid by 0.5–1.5 px on 5 images |
 | VISTA-Z | 2026-11-11 | MIT | Ridge segmentation | reject | Backs `segment.ridges` as it is |
 | ADeS | 2026-11-08 | none | Detecting dying / fragmenting cells | reject | In-vitro model, no licence |
 | Immunemap | 2026-11-08 | open data | Public intravital demo data | adopt | Import task (`importImages.immunemap`) |
