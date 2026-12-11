@@ -1189,22 +1189,37 @@ end
 
 """The `meta` flag saying an image's planes run the REVERSE of its `ori_path` file's: it was derived from
 a Z-flipped version (`store_z_flipped`). A settings re-read from that file is mirrored in Z for it
-(`_recover_acquisition_settings!`). Set by `copy_source_meta!`."""
+(`_recover_acquisition_settings!`). `true`, or `ORI_Z_UNKNOWN` when derived from a version whose order
+is not known (`store_z_reversed`); absent = the file's order. Set by `copy_source_meta!`."""
 const ORI_Z_REVERSED_KEY = "oriZReversed"
+"""`ORI_Z_REVERSED_KEY`'s value when the image's Z order against its file is not known."""
+const ORI_Z_UNKNOWN = "unknown"
+
+"""Read `ORI_Z_REVERSED_KEY` from an image's `meta`: `true`, `false` (absent), or `nothing` (`ORI_Z_UNKNOWN`)."""
+function ori_z_reversed(meta::AbstractDict)::Union{Bool,Nothing}
+    v = get(meta, ORI_Z_REVERSED_KEY, get(meta, Symbol(ORI_Z_REVERSED_KEY), false))
+    v === true ? true : v == ORI_Z_UNKNOWN ? nothing : false
+end
+
+"""`a ⊻ b` for Z orders that may be unknown (`nothing`): unknown if either is."""
+z_order_xor(a::Union{Bool,Nothing}, b::Union{Bool,Nothing})::Union{Bool,Nothing} =
+    (isnothing(a) || isnothing(b)) ? nothing : a ⊻ b
 
 """
     copy_source_meta!(dst, src; z_flipped = false) -> dst
 
 Carry `SOURCE_META_KEYS` from a source image's `meta` to a new image derived from it, and whether the
 new image runs Z-reversed against that file (`ORI_Z_REVERSED_KEY`): the source's own flag, turned
-again when the version it was made from is Z-flipped (`z_flipped`, `store_z_flipped`).
+again when the version it was made from is Z-flipped (`z_flipped`, `store_z_reversed`), and
+`ORI_Z_UNKNOWN` when either is unknown.
 """
-function copy_source_meta!(dst::AbstractDict, src::AbstractDict; z_flipped::Bool = false)
+function copy_source_meta!(dst::AbstractDict, src::AbstractDict; z_flipped::Union{Bool,Nothing} = false)
     for k in SOURCE_META_KEYS
         haskey(src, k) && (dst[k] = src[k])
     end
-    (get(src, ORI_Z_REVERSED_KEY, false) === true) ⊻ z_flipped ? (dst[ORI_Z_REVERSED_KEY] = true) :
-                                                                  delete!(dst, ORI_Z_REVERSED_KEY)
+    rev = z_order_xor(ori_z_reversed(src), z_flipped)
+    rev === false ? delete!(dst, ORI_Z_REVERSED_KEY) :
+                    (dst[ORI_Z_REVERSED_KEY] = something(rev, ORI_Z_UNKNOWN))
     dst
 end
 
