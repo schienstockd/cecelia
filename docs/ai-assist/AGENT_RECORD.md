@@ -1,9 +1,17 @@
 # How the agents are doing — the charts, and what they can't tell you
 
-The README's *How this software was built* section links here. This page shows where the agents'
-pre-commit review findings go and how those reviews go week by week, then says what the charts
+The README's *How this software was built* section links here. This page shows what the
+agents did in the last week, where their pre-commit review findings go, and how those reviews go
+week by week, then says what the charts
 measure, where the numbers come from, and what they don't show. It is written by hand; the charts
 are generated. Nothing rewrites this page.
+
+## The last week
+
+The week up to the last judge pass: for each area of the code, the prompts typed in the sessions
+behind its PRs, the PRs merged (by who started them) and the real bugs the judge found in them.
+
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/week-by-area.svg" alt="The week up to the last weekly judge pass, by area of the code (dev process, populations and clusters, images and import, agents and AI, tasks and app shell, segmentation and tracking, plots and board, viewer, release and install): for each area, the prompts typed in the sessions behind its PRs; the PRs merged, split by who started them (the maintainer's ask, a judge brief the maintainer launched, the judge's unattended auto-fix, or no recorded ask); and the real bugs the judge found in those PRs, split the same way. An area comes from the files each PR changed and its title. The counts are in effectiveness.json on the judge-assets branch." width="100%"></p>
 
 ## Where the findings go
 
@@ -112,6 +120,6 @@ branch, session id or uid leaves the machine. Every label in the image is fixed 
 `scripts/judge/week_chart.py`) and the numbers behind them (`effectiveness.json`)
 from the local log and the judge's records. The weekly judge runs it after
 each pass and force-pushes them, as the only commit, to the orphan
-[`judge-assets`](https://github.com/schienstockd/cecelia/tree/judge-assets) branch. This page and
-the README embed the SVGs from there, so `main` gets no weekly commits. Operator notes:
+[`judge-assets`](https://github.com/schienstockd/cecelia/tree/judge-assets) branch. This page
+embeds the SVGs from there, so `main` gets no weekly commits. Operator notes:
 [`WEEKLY_JUDGE.md`](WEEKLY_JUDGE.md) → *The chart*.

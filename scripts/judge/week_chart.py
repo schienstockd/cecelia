@@ -1,5 +1,5 @@
-"""Week by area — the README's picture of one week: the PRs merged in each area of the code, who
-started each one, and the real bugs the judge found in them.
+"""Week by area — the public picture (`docs/ai-assist/AGENT_RECORD.md`) of one week: the PRs
+merged in each area of the code, who started each one, and the real bugs the judge found in them.
 
 - **Week**: the seven days up to a judge pass (`run.ts` of its record), so the bugs it counts are the
   ones that pass found and verified on those PRs' branches.
