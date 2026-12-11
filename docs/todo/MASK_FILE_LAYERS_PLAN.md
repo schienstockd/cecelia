@@ -11,7 +11,7 @@ as its own layer (`inst/py/napari_utils.py`, halo/nuc at full opacity).
 
 **D1 — Derived files ride the base mask's slot, as flag bits.** A segmentation's other files carry
 the SAME cell ids as its base (`_halo`: grown from the base, `docs/SEGMENTATION.md` → *Halo*; `_nuc` /
-any `matchAs` type: re-mapped to base ids by IoU). So one u32 per voxel can say both "which cell" and
+any `matchAs` type: re-mapped to base ids by the nucleus's coverage in its home cell, `match_nuclei_to_cells`, when segmented or imported with `matchIds`; an import without it is assumed to share base ids). So one u32 per voxel can say both "which cell" and
 "which file region": no second texture, no budget change, no renderer change. Packing *different
 segmentations* this way was rejected in PX (it loses ids); same-id files lose nothing.
 
@@ -75,6 +75,9 @@ the viewer's default.
 ## Not covered
 
 - Pick routes read the base store — a click on a halo ring outside the cell picks nothing.
-- Label correction rewrites the base only, so after one the siblings are stale — `docs/TODO.md` →
-  *Label correction leaves a segmentation's halo / nuc stores on the old ids*.
+- Label correction now rewrites the halo and every matched store with the base (`docs/SEGMENTATION.md` →
+  *Halo*). Differences from re-segmenting include: a removed cell's neighbours keep their rings as
+  grown, not re-grown into its space; a merged cell keeps both nuclei under its id (nuc measures pool
+  them); a split's nucleus goes whole to its majority part with no `matchThreshold` gate, and a part
+  left without one stays (no `removeUnmatched`).
 - Visual check is his: ylwqS4 in 2D (flat + tiles) and a 3D image with a halo.

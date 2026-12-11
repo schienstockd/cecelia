@@ -53,6 +53,8 @@ import { splitXYL, splitXYZL } from '../../plots/valueColour'
 import { UNASSIGNED_POP, PAPER } from '../../plots/fixedColours'
 import SearchSelect from '../../components/SearchSelect.vue'
 import { measurePickGroups } from '../../utils/searchSelect'
+import ExportMenu from '../../components/ExportMenu.vue'
+import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
 
 const props = defineProps<{
   index: number; active: boolean; parent: string; highlight: string[]
@@ -478,9 +480,9 @@ const cell = useTemplateRef<{
   exportImage(bg?: string, light?: boolean): Promise<string | null>
   exportSvg(bg?: string, light?: boolean): string
 }>('cell')
-function exportAs(kind: string) {
+async function exportAs(kind: string) {
   const stem = exportStem().replace(/[^\w.-]+/g, '_')
-  if (kind === 'png') cell.value?.exportImage(PAPER, true).then(url => url && downloadDataUrl(`${stem}.png`, url))
+  if (kind === 'png') { const url = await cell.value?.exportImage(PAPER, true); if (url) downloadDataUrl(`${stem}.png`, url) }
   else if (kind === 'svg') {
     const svg = cell.value?.exportSvg(PAPER, true)
     if (svg) { const w = svgSizeWarning(svg, 'This gating plot'); if (w) log.warn(w, { source: 'gating' }); downloadText(`${stem}.svg`, svg, 'image/svg+xml') }
@@ -678,13 +680,7 @@ watch(() => props.reloadToken, fetchPlot)
     </template>
     <!-- utility actions (export) in the footer, like the summary / cluster panels -->
     <template #footer>
-      <select class="gp-export" v-tooltip.top="'Export the shown plot'" :disabled="!points"
-              @change="exportAs(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
-        <option value="">⤓ Export</option>
-        <option value="csv">Data (CSV)</option>
-        <option value="png">Image (PNG)</option>
-        <option value="svg">Image (SVG)</option>
-      </select>
+      <ExportMenu :options="PLOT_EXPORT_OPTIONS" :run="exportAs" :disabled="!points" tooltip="Export the shown plot" />
     </template>
     <GateScatterCell ref="cell" :points="points" :labels="pointLabels"
                      :image-uid="g.imageUid ?? ''" :value-name="g.valueName ?? ''" :pop-type="g.popType ?? ''"
@@ -751,7 +747,6 @@ watch(() => props.reloadToken, fetchPlot)
 /* the amber marker for an auto-overridden control is the shared .cc-auto-override utility (style.css) */
 .ax-warn { color: var(--cc-sev-warn); font-size: var(--cc-fs-xs); flex-shrink: 0; cursor: help; }
 .panel-ctrl select:focus { border-color: var(--cc-accent); }
-.gp-export { max-width: 7rem; }
 /* the plot body (scatter/layers/gate + ticks/axes + PNG export) lives in GateScatterCell now. */
 /* subtle draw-mode affordance (top-right of the plot); mirrors the naming bar (GateNameBar) but muted and non-interactive */
 /* inline affordance beside the pop selector (was overlaid on the plot, which obscured gating) */

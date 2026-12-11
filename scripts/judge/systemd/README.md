@@ -47,7 +47,7 @@ journalctl --user -u weekly-judge.service -f
 Won't fire on battery (`ConditionACPower=true`), and won't fire on boot for a missed Tuesday
 (`Persistent=` omitted): the next pass sweeps from the last record, so nothing is lost.
 
-`weekly-chart.timer` redraws the README's chart Monday at 00:30, the night a week completes, so the
+`weekly-chart.timer` redraws the public charts Monday at 00:30, the night a week completes, so the
 chart isn't a week behind waiting for Tuesday's pass. It costs nothing, so it does fire on boot for a
 missed Monday (`Persistent=true`), and it skips while a judge pass holds the cron lock.
 

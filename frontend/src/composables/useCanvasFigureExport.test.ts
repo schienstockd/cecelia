@@ -4,7 +4,7 @@ import { setActivePinia, createPinia } from 'pinia'
 const pdfCalls: { pages: { title: string; slots: { name?: string; csv?: string | null }[] }[]; filename: string }[] = []
 vi.mock('../plots/pdf', async (orig) => ({
   ...(await orig<typeof import('../plots/pdf')>()),
-  exportTabsToPdf: vi.fn(async (pages, filename) => { pdfCalls.push({ pages, filename }) }),
+  exportTabsToPdf: vi.fn(async (pages, filename) => { pdfCalls.push({ pages, filename }); return [] }),
 }))
 const blobs: string[] = []
 vi.mock('../plots/export', async (orig) => ({

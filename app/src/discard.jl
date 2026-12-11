@@ -78,6 +78,32 @@ function discard!(path::AbstractString)
     nothing
 end
 
+"""
+    with_prior_aside(f, path) -> f()'s result
+
+Rewrite the tree at `path` with `f()` while the one already there waits in `.deleting/`. `f`
+succeeded (returned neither `nothing` nor `false`, and did not throw) → the old tree is deleted in
+the background. Otherwise what `f` left at `path` is discarded and the old tree moved back, so a
+failed or cancelled rewrite leaves the previous store, not none. A missing `path` just runs `f`.
+"""
+function with_prior_aside(f, path::AbstractString)
+    old = ispath(path) ? move_aside(path) : nothing
+    old === nothing && discard!(path)          # aside failed (Windows open handle) → in place; no-op if missing
+    ok = false
+    try
+        r = f()
+        ok = r !== nothing && r !== false
+        return r
+    finally
+        if ok
+            old === nothing || discard_later(old)
+        else
+            discard!(path)
+            old === nothing || mv(old, path)
+        end
+    end
+end
+
 # `discard!` a path that may not exist, logging it; `true` when something was removed. The run deletes
 # (analysis_runs.jl) and the re-track cleanup use it.
 _rm_if(path::AbstractString; on_log = _ -> nothing) =

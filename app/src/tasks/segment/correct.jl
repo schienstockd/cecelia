@@ -125,12 +125,12 @@ function _run_task(task::SegmentCorrect, img::CciaImage, params::Dict{String,Any
     on_log("[INFO] $(length(ops)) label correction op(s) on $(p.valueName)")
     on_progress(1, 5)
 
-    # Resolve the labels zarr — same lookup measure_labels uses. Only the PRIMARY `<vn>.zarr` gets
-    # rewritten; sibling stores (`<vn>_nuc.zarr`, `<vn>_cyto.zarr` from `matchAs` segmentations) are
-    # left alone. That's deliberate: an op that says "merge id 3 into id 2" identifies cells by the
-    # primary labels — a matched-secondary carries the SAME id space by construction, so the runner
-    # can propagate the rewrite to siblings uniformly if needed. Not built here; when the first
-    # matched-store use case appears we add a `matchStores` param, not a second engine.
+    # Resolve the labels zarr — same lookup measure_labels uses. Ops name cells by the PRIMARY
+    # `<vn>.zarr`; the segmentation's other stores (`<vn>_nuc.zarr`, `<vn>_halo.zarr`) carry the same
+    # ids, so the runner rewrites them onto the corrected ids in the same pass — else the viewer draws a
+    # deleted cell's halo ring and Measure reads halo / nuc values under ids that are gone. A halo is
+    # DERIVED from the base (each pixel follows its nearest base pixel), a nucleus MATCHED to it (goes
+    # whole to the part holding most of it): `label_sibling_utils.carry_label_rewrite`.
     labels_dict_raw = get(raw, "labels", Dict{String,Any}())
     label_entry = get(labels_dict_raw, p.valueName,
                       get(labels_dict_raw, Symbol(p.valueName), nothing))
@@ -179,12 +179,16 @@ function _run_task(task::SegmentCorrect, img::CciaImage, params::Dict{String,Any
     result_file = joinpath(task_run_dir(task_dir), "labels_correction_result.json")
     isfile(result_file) && rm(result_file; force = true)
 
+    siblings = correction_sibling_stores(img, p.valueName)
+    isempty(siblings) || on_log("[INFO] Also rewriting: $(join([basename(s.path) for s in siblings], ", "))")
+
     ok = run_py("tasks/segment/correct_run.py",
         (; taskDir     = task_dir,
            imPath      = im_path,
            labelsPath  = labels_path,
            valueName   = p.valueName,
            ops         = ops,
+           siblings    = siblings,
            resultFile  = result_file),
         task_run_dir(task_dir);
         on_log = on_log, on_progress = on_progress, on_process = on_process)

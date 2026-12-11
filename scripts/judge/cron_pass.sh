@@ -13,7 +13,7 @@
 # the same commit: `--ref HEAD` is this checkout, and a pass that stops on the limit never commits.
 #
 # `--sync` resets this checkout to origin/main (the judge unit's ExecStartPre); `--chart` does that
-# and redraws the README's chart (systemd/weekly-chart.service). Both under the same lock, so neither
+# and redraws the public charts (systemd/weekly-chart.service). Both under the same lock, so neither
 # resets the worktree under a running pass.
 #
 # (e) Then the fixes. A pass that succeeds runs `judge-review --auto` on the record it just wrote: every
@@ -37,7 +37,9 @@
 # clean and no longer in use, theirs and the fix agent's. Plain code, its own log (`tidy-*.log`), never
 # fails the run. `JUDGE_TIDY=0` skips it.
 #
-# `--fix` is the nightly fix window (systemd/nightly-fix.timer): sync, then only `judge-review --auto` on
+# `--fix` is the nightly fix window (systemd/nightly-fix.timer): sync, verify the bugs the pass's verify cap
+# left waiting on the newest record (`judge-verify --write`, `verify-*.log`; unverified, `--auto` can't take
+# them and they reach the owner as cards; `JUDGE_VERIFY_TOPUP=0` skips it), then only `judge-review --auto` on
 # the newest record, starting no session FIX_UNTIL_SEC in, so the last one ends before the morning and the
 # usage window it opened has reset by then (a limit wait never runs past the deadline: `auto_fix.py`).
 # Same lock, so it skips a night a judge pass (or anything else here) is running; `--auto` itself
@@ -74,6 +76,7 @@ case "$MODE" in chart|fix) LOG_FILE="$LOG_DIR/$MODE-$TS.log" ;; *) LOG_FILE="$LO
 AUTO_LOG_FILE="$LOG_DIR/auto-$TS.log"
 DEPS_LOG_FILE="$LOG_DIR/deps-$TS.log"
 GAPS_LOG_FILE="$LOG_DIR/gaps-$TS.log"
+VERIFY_LOG_FILE="$LOG_DIR/verify-$TS.log"
 REQUESTS_LOG_FILE="$LOG_DIR/requests-$TS.log"
 TIDY_LOG_FILE="$LOG_DIR/tidy-$TS.log"
 STARTED_S=$(date +%s)
@@ -161,6 +164,7 @@ main() {
         fix)
             sync_worktree
             log "nightly fix window: no new session after $(date -Is -d "@$((STARTED_S + AUTO_UNTIL_SEC))")"
+            run_unattended JUDGE_VERIFY_TOPUP "$VERIFY_LOG_FILE" judge-verify --write
             CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
             tidy
             return 0 ;;

@@ -22,6 +22,18 @@ const HALO_LABEL_SUFFIX = "halo"
 is_halo_file(suffix::AbstractString) = suffix == HALO_LABEL_SUFFIX
 
 """
+    correction_sibling_stores(img, value_name) -> Vector{@NamedTuple{path::String, derived::Bool}}
+
+The stores a label correction rewrites beside the base: every derived label file of the segmentation
+(`img_label_files`) as `(; path, derived)`, `derived` for a halo (grown from the base, so each pixel
+follows its nearest base pixel) and not for a matched store (a nucleus, which goes whole to one cell).
+The correction runner's `siblings` param (`correct_run.py` → `label_sibling_utils`).
+"""
+correction_sibling_stores(img::CciaImage, value_name::AbstractString) =
+    @NamedTuple{path::String, derived::Bool}[(; path, derived = is_halo_file(suffix))
+                                             for (suffix, path) in img_label_files(img, value_name)]
+
+"""
     segment_label_files(out_value_name, models; halo = false) -> Vector{String}
 
 The label zarr filenames a segmentation run writes for `out_value_name`: the primary `base` type

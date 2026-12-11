@@ -32,6 +32,8 @@ import { useVisualPanel } from '../../composables/useVisualPanel'
 import { useRoute } from 'vue-router'
 import { fetchHmmFrequency } from '../../utils/hmmFrequency'
 import { debouncedLatest } from '../../utils/debouncedLatest'
+import ExportMenu from '../../components/ExportMenu.vue'
+import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
 
 const props = defineProps<{
   index: number; active: boolean; arrange?: ArrangeCmd | null; persistKey?: string
@@ -147,10 +149,10 @@ async function render() {
 }
 
 // export the shown chart (PNG/SVG) or its data (CSV) — shared helpers, like SummaryPanel
-function exportAs(kind: string) {
+async function exportAs(kind: string) {
   const stem = `hmm_states_${measure.value}`.replace(/[^\w.-]+/g, '_')
   if (kind === 'csv') { if (rows.value.length) downloadBlob(`${stem}.csv`, new Blob([rowsToCsv(rows.value)], { type: 'text/csv' })) }
-  else if (kind === 'png' || kind === 'svg') lightImage(kind).then(url => url && downloadDataUrl(`${stem}.${kind}`, url))
+  else if (kind === 'png' || kind === 'svg') { const url = await lightImage(kind); if (url) downloadDataUrl(`${stem}.${kind}`, url) }
 }
 
 watch([() => props.projectUid, () => props.imageUids.join(','), () => props.setUid, () => props.suffix,
@@ -243,13 +245,7 @@ function markStyle(m: { u: number; v: number }): Record<string, string> | null {
     <template #footer>
       <button class="hmm-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
               v-tooltip.top="'Duplicate this plot (same settings) to tweak one thing'"><i class="pi pi-copy" /></button>
-      <select v-if="!docked" class="hmm-export" v-tooltip.top="'Export the shown plot'" :disabled="!rows.length"
-              @change="exportAs(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
-        <option value="">⤓ Export</option>
-        <option value="csv">Data (CSV)</option>
-        <option value="png">Image (PNG)</option>
-        <option value="svg">Image (SVG)</option>
-      </select>
+      <ExportMenu v-if="!docked" :options="PLOT_EXPORT_OPTIONS" :run="exportAs" :disabled="!rows.length" tooltip="Export the shown plot" />
     </template>
     <div ref="bodyEl" class="hmm-body">
       <div v-show="rows.length" ref="host" class="hmm-host" :style="{ background: hostBg }" />
@@ -273,7 +269,6 @@ function markStyle(m: { u: number; v: number }): Record<string, string> | null {
 .cc-sel { font-size: var(--cc-fs-sm); }
 /* .hmm-iconbtn → cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense */
 .hmm-iconbtn:hover { color: var(--cc-text); border-color: var(--cc-border-hover); }
-.hmm-export { max-width: 7rem; }
 /* + .cc-empty .cc-empty-overlay (was a byte-identical copy of the same overlay empty in ClusterMapView + ClusterHeatmapPanel) */
 .hmm-empty { padding: 1rem; }
 .hmm-empty .pi { font-size: 1.4rem; opacity: 0.6; }

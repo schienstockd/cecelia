@@ -400,7 +400,7 @@ function exportAs(kind: string) {
     const text = csv()
     if (text) downloadBlob(`${stem.value}.csv`, new Blob([text], { type: 'text/csv' }))
   } else if (kind === 'png' || kind === 'svg') {
-    lightImage(kind).then(url => url && downloadDataUrl(`${stem.value}.${kind}`, url))
+    return lightImage(kind).then(url => url && downloadDataUrl(`${stem.value}.${kind}`, url))
   }
 }
 // board PDF/CSV/SVG: a plot-only LIGHT re-render, per the contract in docs/UI.md

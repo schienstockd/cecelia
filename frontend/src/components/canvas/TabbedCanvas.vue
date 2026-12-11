@@ -14,7 +14,7 @@ import { useProjectMetaStore } from '../../stores/projectMeta'
 import { useAnalysisTabsStore } from '../../stores/analysisTabs'
 import { useAnalysisLayoutStore } from '../../stores/analysisLayout'
 import { writeFigure } from '../../plots/figureExport'
-import { safeNamePart as safe } from '../../utils/batchMovie'
+import { safeNamePart as safe } from '../../utils/safeName'
 import { downloadBlob, downloadText } from '../../plots/export'
 import { zipTextFiles } from '../../utils/zip'
 import { historyParamsUrl, historyParamsCsv, type HistoryParamsRow, type BoardParamsScope } from '../../utils/chainFromHistory'
@@ -33,6 +33,8 @@ import { boardLegendsMarkdown } from '../../utils/panelLegend'
 import type { MethodsScope } from '../../utils/methodsReport'
 import ConfirmButton from '../ConfirmButton.vue'
 import CcToggle from '../CcToggle.vue'
+import ExportMenu from '../ExportMenu.vue'
+import { BOARD_EXPORT_OPTIONS } from '../../utils/exportOptions'
 
 const props = defineProps<{ imageUids: string[]; module?: string | null }>()
 
@@ -208,7 +210,7 @@ function exportBoard(kind: string) {
   if (kind === 'methods') return openMethods()
   if (kind === 'legends') return openLegends()
   const sel = map[kind]
-  if (sel) runExport(sel[0], sel[1])
+  if (sel) return runExport(sel[0], sel[1])
 }
 
 // The active board's figure legends, one per filled panel, from what each panel draws now.
@@ -299,18 +301,8 @@ async function exportParams() {
                 v-tooltip.bottom="'Add image name + attributes to plot CSVs'" />
       <button class="tab-record cc-btn cc-btn-bare cc-btn-icon cc-btn-dense" type="button" v-tooltip.bottom="'What made this board'"
               aria-label="What made this board" @click="recordOpen = true"><i class="pi pi-history" /></button>
-      <select class="tab-pdf" data-guide="board.export" :disabled="exporting" v-tooltip.bottom="'Export each board — figure, data, or both'"
-              @change="exportBoard(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
-        <option value="">{{ exporting ? '⋯ exporting…' : '⤓ Export' }}</option>
-        <option value="pdf">PDF (raster)</option>
-        <option value="svg">SVG (vector)</option>
-        <option value="pdf+csv">PDF + CSV</option>
-        <option value="svg+csv">SVG + CSV</option>
-        <option value="csv">CSV only</option>
-        <option value="params">Parameters (CSV)</option>
-        <option value="legends">Legends</option>
-        <option value="methods">Methods (draft)</option>
-      </select>
+      <ExportMenu class="tab-export" data-guide="board.export" :options="BOARD_EXPORT_OPTIONS" :run="exportBoard"
+                  :busy="exporting" tooltip="Export each board — figure, data, or both" tooltip-placement="bottom" />
       <!-- opens LEFT (into the page): this is the rightmost control, a bottom tooltip would clip the edge -->
       <i class="tab-info pi pi-info-circle" v-tooltip.left="'Figures, data, legends, or how the data were made'" />
     </div>
@@ -354,11 +346,7 @@ async function exportParams() {
 .tab-add:hover { color: var(--cc-text); }
 /* CSV attribute toggle: pushed right with the export control it modifies */
 .tab-attrs { margin-left: auto; margin-bottom: 2px; margin-right: 8px; color: var(--cc-text-dim); }
-.tab-pdf { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 2px;
-  padding: 3px 10px; font-size: var(--cc-fs-xs); border-radius: var(--cc-radius-sm);
-  background: var(--cc-surface-1); color: var(--cc-text-dim); cursor: pointer; }
-.tab-pdf:hover:not(:disabled) { border-color: var(--cc-accent-strong); }
-.tab-pdf:disabled { opacity: 0.5; cursor: default; }
+.tab-export { margin-bottom: 2px; }
 /* info hint for the figure-export format choice */
 .tab-info { align-self: center; margin-left: 4px; margin-bottom: 2px; font-size: var(--cc-fs-sm); color: var(--cc-text-dim); cursor: help; }
 .tab-info:hover { color: var(--cc-text); }

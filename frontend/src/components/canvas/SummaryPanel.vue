@@ -73,6 +73,8 @@ import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../.
 import { atTooltip, compareOptions, imageMetricLayout, metricAt, metricSelectionBody,
          type MetricCompare } from '../../utils/imageMetricView'
 import { edgeRequestFields, edgeUnitNote, type EdgeWeight } from '../../utils/edgeProfile'
+import ExportMenu from '../ExportMenu.vue'
+import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
 
 const props = defineProps<{
   index: number; active: boolean; arrange?: ArrangeCmd | null
@@ -1025,12 +1027,12 @@ function downloadBlob(name: string, blob: Blob) {
 // true while an export (raw-CSV fetch or image render) is in flight — drives the export control's
 // busy state so a slower raw-datapoint pull gives the user feedback instead of a dead-looking menu.
 const exporting = ref(false)
-function exportAs(kind: string) {
+function exportAs(kind: string): Promise<unknown> | undefined {
   // the board's axis descriptor (`csvName`: measure, sub-axis, held band), so both downloads name alike
   const stem = `${props.spec.id}_${csvName() || measure.value}`.replace(/[^\w.-]+/g, '_')
   if (kind === 'csv') {
     exporting.value = true
-    fetchRawCsv().then(csv => {
+    return fetchRawCsv().then(csv => {
       // When stats are also computed for this plot, deliver BOTH files as one `{stem}.zip`
       // (raw + `.stats.csv` sibling) — a single download, cleanly named. When there's no
       // stats sidecar, deliver a plain `.csv`. See STATS_ANNOTATIONS_PLAN.md → D7.
@@ -1048,7 +1050,7 @@ function exportAs(kind: string) {
     }).finally(() => { exporting.value = false })
   } else if (kind === 'png' || kind === 'svg') {
     exporting.value = true
-    plotRef.value?.toImageURL(kind, exportCaption.value).then(url => {
+    return plotRef.value?.toImageURL(kind, exportCaption.value).then(url => {
       if (!url) return
       const a = document.createElement('a'); a.href = url; a.download = `${stem}.${kind}`; a.click()
     }).finally(() => { exporting.value = false })
@@ -1788,13 +1790,8 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
       <!-- per-plot export is dropped in a slot (the whole page exports to PDF); keep it when floating -->
       <CcToggle v-if="!docked" v-model="settings.csvIncludeAttrs" label="Attributes" class="sp-attrs cc-fs-xs"
                 v-tooltip.top="'Add image name + attributes to the CSV'" />
-      <select v-if="!docked" class="sp-export" v-tooltip.top="'Export the shown plot'" :disabled="!result || exporting"
-              @change="exportAs(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
-        <option value="">{{ exporting ? '⋯ exporting…' : '⤓ Export' }}</option>
-        <option value="csv">Data (CSV)</option>
-        <option value="png">Image (PNG)</option>
-        <option value="svg">Image (SVG)</option>
-      </select>
+      <ExportMenu v-if="!docked" :options="PLOT_EXPORT_OPTIONS" :run="exportAs" :busy="exporting" :disabled="!result"
+                  tooltip="Export the shown plot" />
     </template>
 
     <div ref="summaryBodyEl" class="sp-body">
@@ -1839,7 +1836,6 @@ function onPlotPointBrush(p: { kind: 'track' | 'cell'; sources: Array<{ imageUid
 .sp-poptype { max-width: 9rem; }   /* font-size comes from the global input base — don't re-state it */
 .sp-measure { max-width: 12rem; }
 .sp-chart { font-size: var(--cc-fs-sm); max-width: 8rem; }
-.sp-export { max-width: 7rem; }
 .sp-attrs { color: var(--cc-text-dim); }
 .sp-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }   /* the full line is its tooltip */
 /* footer notices sit in the panel CHROME, never in `.sp-body`: the chart is height:100% there and the

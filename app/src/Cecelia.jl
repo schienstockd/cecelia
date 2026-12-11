@@ -71,7 +71,7 @@ export delete_image!, delete_set!, rename_set!, set_recipe!, set_attr_rules!, at
        set_experiment_design!, rename_design_attr,
        DataSource, DataSourceBy, SOURCE_BY_IMPORT, SOURCE_BY_USER, data_source, data_source_from, data_source_dict,
        data_source_reply, set_data_source!, set_image_data_source!, image_set, image_set_index, inherit_data_source!, suggest_data_source, immunemap_data_source, experiment_design_history, experiment_design_version, experiment_design_grid, replicate_pairing, design_replicates, design_expect_phrase, set_name_taken, move_image!
-export discard!, move_aside, discard_later, sweep_discarded!
+export discard!, move_aside, discard_later, with_prior_aside, sweep_discarded!
 export img_filepath, img_zero_dir, img_project_dir, img_project_uid, img_physical_sizes, physical_size_for_axis, img_is_calibrated, img_scale_axes, img_defaulted_scale, run_scale_defaults, run_scale_used,
        image_included, IMAGE_EXCLUDED_REASON, ImageRating, RATING_NONE, RATING_GOOD, RATING_CAUTION,
        parse_image_rating
@@ -108,7 +108,8 @@ export read_dismissed, set_dismissed!
 export la_doc_path, read_la_doc, write_la_doc!, la_gaps, la_briefing, LA_DOC_FILE
 export attr_value_counts, image_attr_groups
 export capture_context!, record_stats_event!, CONTEXT_AUTHOR
-export set_channel_names!, channel_names, unique_channel_names, acquisition_channel_names
+export set_channel_names!, channel_names, unique_channel_names, acquisition_channel_names,
+       drop_legacy_channel_placeholders
 export channel_index, channel_indices, ccid_channel_names, inherited_channel_names
 
 # ── Lockfile / transaction ────────────────────────────────────────────────────

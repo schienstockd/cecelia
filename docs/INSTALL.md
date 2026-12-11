@@ -181,10 +181,14 @@ npm install
 
 ## First launch — projects directory
 
-You do **not** hand-edit `custom.toml`. On first launch, if no config exists, Cecelia opens a
+You don't need to hand-edit `custom.toml`. On first launch, if no config exists, Cecelia opens a
 one-screen setup wizard in the browser that asks where to store your projects and writes it for you.
-Config is per-user at `~/.cecelia/custom.toml` (`%USERPROFILE%\.cecelia\custom.toml` on Windows). In a
-dev checkout, `cecelia-feijoa/.env` (`CECELIA_DEV_DIR`) overrides that to your dev dir. The *why*
+Config is per-user at `~/.cecelia/custom.toml` (`%USERPROFILE%\.cecelia\custom.toml` on Windows). To
+move the projects folder later, edit that file or delete it and relaunch (the wizard runs again). To
+use your own `bioformats2raw` instead of the bundled one, add
+`bioformats2raw = "/path/to/bioformats2raw"` under `[dirs]` there; every setting is listed in the
+bundled `app/config.toml`. In a dev checkout, `cecelia-feijoa/.env` (`CECELIA_DEV_DIR`) overrides
+the config location to your dev dir. The *why*
 and the config-resolution rules live in `docs/SHIPPING.md` and `docs/todo/ONBOARDING_PLAN.md`.
 
 ## Without the GUI — Claude in the terminal

@@ -62,6 +62,11 @@ exactly the surviving ids. Measure reads it like any secondary store and writes
 - `haloWholeCell=true`: the whole grown object.
 - Growth is `skimage.segmentation.expand_labels`, so neighbours never overlap — they split the gap.
   XY-isotropic in pixels, the same as `labelExpansion`.
+- A label correction (`segment.correct`) rewrites the halo and nuc stores with the base, in the same
+  staged pass (`label_sibling_utils.carry_label_rewrite`). A halo pixel takes the corrected id of its
+  nearest pixel of the old cell — what re-growing it gives after a merge or split, with no halo size
+  needed; a removed cell's ring is dropped, its neighbours' rings are not re-grown into its space. A
+  nucleus goes whole to the split part holding most of it; a merge's nuclei both take the merged id.
 
 The use case is a nuclear-stain-only segmentation: gate on the nucleus (DAPI, shape) and on
 `halo_<marker>` for membrane markers. With a real membrane channel, segment it as `base` + `nuc`

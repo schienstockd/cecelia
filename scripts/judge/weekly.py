@@ -526,7 +526,7 @@ def post_status(record: dict, report: dict | None, *, pr: str | None = None,
 
 
 def chart_step(record: dict, *, push: bool, repo: pathlib.Path) -> str:
-    """The README chart (`chart.py`), best-effort: rendered from the store and, unless `--no-pr`,
+    """The public charts (`chart.py`), best-effort: rendered from the store and, unless `--no-pr`,
     pushed to the `judge-assets` branch. What happened is kept on `run.chart`; nothing here fails the
     pass."""
     result = _chart.update(push=push, repo=repo)

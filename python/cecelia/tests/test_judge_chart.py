@@ -465,16 +465,20 @@ class PublishTest(_Fixture):
         self.assertEqual([line.split("\t")[1] for line in tree.splitlines()[1:]],
                          ["README.md", "effectiveness.json", "effectiveness.svg"])
 
-    def test_the_flow_chart_is_published_beside_the_weekly_one_and_a_flow_change_pushes(self):
+    def test_the_flow_and_week_charts_are_published_beside_the_weekly_one_and_a_change_pushes(self):
         flow = self.c._flow.render_svg(self.c._flow.aggregate([], []))
-        result = self.c.publish(self.svg, self.data, git=self.git(), state_path=self.state, flow_svg=flow)
+        week = self.c._week.render_svg(self.c._week.aggregate([], [], [], end="2026-12-08T13:00:00Z"))
+        others = {"findings-flow.svg": flow, "week-by-area.svg": week}
+        result = self.c.publish(self.svg, self.data, git=self.git(), state_path=self.state, others=others)
         [commit] = [c for c in self.remote.calls if c[0] == "commit-tree"]
         tree = self.remote.objects[commit[1]]
-        self.assertIn("findings-flow.svg", [line.split("\t")[1] for line in tree.splitlines()[1:]])
+        names = [line.split("\t")[1] for line in tree.splitlines()[1:]]
+        self.assertIn("findings-flow.svg", names)
+        self.assertIn("week-by-area.svg", names)
         self.assertIn("pushed", result)
-        changed = flow.replace("Recital", "Recital ")
+        changed = {**others, "week-by-area.svg": week.replace("Week to", "Week to ")}
         self.assertIn("pushed", self.c.publish(self.svg, self.data, git=self.git(), state_path=self.state,
-                                               flow_svg=changed))
+                                               others=changed))
 
     def test_an_empty_history_is_published_too(self):
         empty = self.c.aggregate([], [])

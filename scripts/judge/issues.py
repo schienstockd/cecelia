@@ -84,9 +84,10 @@ class GhRefused(RuntimeError):
 
 
 def transient(message: str) -> bool:
-    """GitHub's side failed (`HTTP 502`, `503`, …): the same call can work a moment later. Also what
-    `weekly.publish` retries its own `gh pr` calls on."""
-    return bool(re.search(r"HTTP 5\d\d", message))
+    """GitHub's side failed (`HTTP 502`, `503`, …, or GraphQL's `Something went wrong while executing
+    your query`, its 5xx in words): the same call can work a moment later. Also what `weekly.publish`
+    and `auto_fix` retry their own `gh pr` calls on."""
+    return bool(re.search(r"HTTP 5\d\d|Something went wrong while executing your query", message))
 
 
 class GhError(RuntimeError):

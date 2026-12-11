@@ -1484,14 +1484,22 @@ function statsBracketMarks(
   const labelBySeries = serverStatsLabels(r.series)
   const posByLabel = new Map<string, number>()
   const keyByLabel = new Map<string, string>()
+  // Faceted, each group sits at its position INSIDE its own panel: a mark with no facet channel is
+  // drawn in every panel, so two panels' letters at the same position landed on top of each other
+  // (MERTK "a" over WT "b"). Every stats mark carries its group's panel key.
+  const facetByLabel = new Map<string, string>()
   for (const label of cmp.groups) {
     const s = r.series.find(ss => labelBySeries.get(ss) === label)
     if (!s) continue
     keyByLabel.set(label, keyOf(s))
+    facetByLabel.set(label, facetKeyOf(o, s, keyOf(s)))
     const p = idx.get(keyOf(s))
     if (p !== undefined) posByLabel.set(label, p)
   }
   const { ink } = plotTheme(!!o.darkTheme)
+  const isFaceted = faceted(o)
+  const fxOf = (label: string) => isFaceted ? { fx: facetByLabel.get(label) } : {}
+  const fxOpt = isFaceted ? { fx: 'fx' } : {}
 
   // ── Compact Letter Display branch ───────────────────────────────────────────
   // One letter (or letter cluster) per group at the measure-axis edge. Group N's letters come from
@@ -1513,13 +1521,13 @@ function statsBracketMarks(
       if (pos === undefined || letter === '') return
       const fill = cmp.lettersScope === 'population' ? colourOf(label) : ink
       if (o.rotate) {
-        marks.push(Plot.text([{ x: m, y: pos, label: letter }],
+        marks.push(Plot.text([{ x: m, y: pos, label: letter, ...fxOf(label) }],
                              { x: 'x', y: 'y', text: 'label', textAnchor: 'start', dx: STATS_GAP_PX,
-                               fontSize: STATS_TEXT_SIZE, fontWeight: 700, fill }))
+                               fontSize: STATS_TEXT_SIZE, fontWeight: 700, fill, ...fxOpt }))
       } else {
-        marks.push(Plot.text([{ x: pos, y: m, label: letter }],
+        marks.push(Plot.text([{ x: pos, y: m, label: letter, ...fxOf(label) }],
                              { x: 'x', y: 'y', text: 'label', textAnchor: 'middle', lineAnchor: 'bottom',
-                               dy: -STATS_GAP_PX, fontSize: STATS_TEXT_SIZE, fontWeight: 700, fill }))
+                               dy: -STATS_GAP_PX, fontSize: STATS_TEXT_SIZE, fontWeight: 700, fill, ...fxOpt }))
       }
     })
     return marks
@@ -1528,6 +1536,9 @@ function statsBracketMarks(
   const shown = pairsFor(cmp)
     .filter(p => posByLabel.has(p.a) && posByLabel.has(p.b))
     .filter(p => opts.showNs || p.significance !== 'ns')
+    // a bracket joins two boxes in ONE panel; a pair split across panels has no line to draw (its
+    // answer still shows in the letters view)
+    .filter(p => !isFaceted || facetByLabel.get(p.a) === facetByLabel.get(p.b))
     // closest pairs at the bottom of the stack; wider spans stack above
     .sort((a, b) =>
       Math.abs(posByLabel.get(a.a)! - posByLabel.get(a.b)!) -
@@ -1537,7 +1548,13 @@ function statsBracketMarks(
   // every row is anchored at the data maximum and pushed out by a PIXEL offset (see STATS_ROW_PX)
   const m = extent.max
   const marks: unknown[] = []
-  shown.forEach((p, i) => {
+  // rows stack per panel: each panel's closest pair sits on its own data maximum
+  const rowInPanel = new Map<string, number>()
+  shown.forEach(p => {
+    const panel = isFaceted ? facetByLabel.get(p.a) ?? '' : ''
+    const i = rowInPanel.get(panel) ?? 0
+    rowInPanel.set(panel, i + 1)
+    const fx = fxOf(p.a)
     const [lo, hi] = [posByLabel.get(p.a)!, posByLabel.get(p.b)!]
     const [p1, p2] = lo < hi ? [lo, hi] : [hi, lo]
     const off = STATS_GAP_PX + i * STATS_ROW_PX   // this row's line, in px beyond the data maximum
@@ -1545,17 +1562,17 @@ function statsBracketMarks(
     if (o.rotate) {
       // rotated (horizontal chart): pos=Y, meas=X → bracket is a VERTICAL rule spanning y=[p1,p2]. A
       // -90° label's glyph tops face -x, so a TOP line-anchor puts it just beyond (right of) its line.
-      marks.push(Plot.ruleX([m], { y1: p1, y2: p2, dx: off, stroke: ink, strokeWidth: 1 }))
-      marks.push(Plot.text([{ x: m, y: (p1 + p2) / 2, label }],
+      marks.push(Plot.ruleX([{ x: m, ...fx }], { x: 'x', y1: p1, y2: p2, dx: off, stroke: ink, strokeWidth: 1, ...fxOpt }))
+      marks.push(Plot.text([{ x: m, y: (p1 + p2) / 2, label, ...fx }],
                            { x: 'x', y: 'y', text: 'label',
                              textAnchor: 'middle', lineAnchor: 'top', dx: off + STATS_TEXT_PAD,
-                             fontSize: STATS_TEXT_SIZE, fontWeight: 700, fill: ink, rotate: -90 }))
+                             fontSize: STATS_TEXT_SIZE, fontWeight: 700, fill: ink, rotate: -90, ...fxOpt }))
     } else {
-      marks.push(Plot.ruleY([m], { x1: p1, x2: p2, dy: -off, stroke: ink, strokeWidth: 1 }))
-      marks.push(Plot.text([{ x: (p1 + p2) / 2, y: m, label }],
+      marks.push(Plot.ruleY([{ y: m, ...fx }], { y: 'y', x1: p1, x2: p2, dy: -off, stroke: ink, strokeWidth: 1, ...fxOpt }))
+      marks.push(Plot.text([{ x: (p1 + p2) / 2, y: m, label, ...fx }],
                            { x: 'x', y: 'y', text: 'label',
                              textAnchor: 'middle', lineAnchor: 'bottom', dy: -(off + STATS_TEXT_PAD),
-                             fontSize: STATS_TEXT_SIZE, fontWeight: 700, fill: ink }))
+                             fontSize: STATS_TEXT_SIZE, fontWeight: 700, fill: ink, ...fxOpt }))
     }
   })
   return marks

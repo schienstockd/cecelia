@@ -6,7 +6,7 @@
 // Shared by the image table's "Tissue" column (short cell + popover) and the metadata modal, both
 // through `TissueExtent.vue`, so the two read the same numbers.
 
-import { axisOwnUnit, lengthUnitUm } from './physicalSize'
+import { axisOwnUnit, lengthUnitUm, pixelUnitAssumed } from './physicalSize'
 
 export interface ExtentImage {
   sizeZ?: number | null
@@ -35,6 +35,7 @@ const pos = (n: number | null | undefined): n is number => typeof n === 'number'
  *  read as µm would print a length off by orders of magnitude, so it counts as uncalibrated. */
 function axisUm(img: ExtentImage, axis: 'X' | 'Y' | 'Z', n: number | null | undefined): number | null {
   if (!pos(n)) return null
+  if (axis !== 'Z' && pixelUnitAssumed(img)) return null    // XY unit only assumed: no µm (img_is_calibrated)
   const f = lengthUnitUm(axisOwnUnit(img, axis) ?? img.physicalSizeUnit)
   return f == null ? null : n * f
 }

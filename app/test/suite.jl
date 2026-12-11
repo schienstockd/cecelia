@@ -422,6 +422,10 @@ include(joinpath(@__DIR__, "suite", "result_review_z_order_overwritten_source.jl
 include(joinpath(@__DIR__, "suite", "result_review_z_order_flip_cycle.jl"))
 # the import probe's signal pass (photons, shared structure, drift) — ome_qc.jl is review-guarded
 include(joinpath(@__DIR__, "suite", "acq_signal.jl"))
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick.jl"))   # RESULT-REVIEW repro: legacy Ch<n> picks
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_czi.jl"))   # RESULT-REVIEW repro: … on a legacy CZI
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_czi_renamed.jl"))   # RESULT-REVIEW repro: … renamed channel
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick_read.jl"))   # RESULT-REVIEW repro: … on the as_df read
 include(joinpath(@__DIR__, "suite", "acq_camera_unlisted.jl"))   # RESULT-REVIEW repro: a camera's unlisted channels
 # test-acquisition check over a set (acq_check.jl): seeded facts, each rule firing and not
 include(joinpath(@__DIR__, "suite", "acq_check.jl"))
@@ -620,6 +624,7 @@ include(joinpath(@__DIR__, "suite", "runner_http.jl"))
 # scope, so any helpers defined earlier in suite.jl are still in scope for the correction
 # fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "correction.jl"))
+include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
 
 # ── Which segmentation / version a result came from ───────────────────────
 # Guards for the wrong-segmentation / wrong-version class on inputs that DIFFER (a distinct second

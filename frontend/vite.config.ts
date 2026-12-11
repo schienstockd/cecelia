@@ -56,6 +56,8 @@ export default defineConfig({
   // utils/cssTokens.test.ts read an empty style.css and pass vacuously. No Node test mounts components,
   // so processing CSS costs nothing else. `*.browser.test.ts` mount in a real Chromium and run from
   // their own config (`vitest.browser.config.ts`, `npm run test:browser`), never in this Node run.
+  // the PDF worker (plots/pdf.worker.ts) lazy-loads pdf-lib — a code-split worker needs ES output
+  worker: { format: 'es' },
   test: { css: true, exclude: [...configDefaults.exclude, 'src/**/*.browser.test.ts'] },
   server: {
     host: '127.0.0.1',
