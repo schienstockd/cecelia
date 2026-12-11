@@ -1,4 +1,4 @@
-"""Findings flow — the README's picture of where every reviewer finding went, start to finish.
+"""Findings flow — the public picture (`docs/ai-assist/AGENT_RECORD.md`) of where every reviewer finding went, start to finish.
 
 Four columns, each a stacked bar to its own scale (the last is a few dozen against the first's
 hundreds), joined by a band from the part that flows on:
@@ -81,7 +81,7 @@ def _real_class(b: dict) -> str:
 
 def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *, through: str | None = None) -> dict:
     """The counts behind the picture. `records`: the judge's pass records, oldest first. `through`:
-    the last day (ISO) to count, the weekly chart's *Data through*, so the two README figures end on
+    the last day (ISO) to count, the weekly chart's *Data through*, so the two figures end on
     the same day; rows logged after it are left out. It is never before the newest pass, so the
     ledger still adds up."""
     events = [e for e in events if not through or (e.get("ts") or "")[:10] <= through]

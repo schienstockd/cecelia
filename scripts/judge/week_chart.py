@@ -5,7 +5,7 @@ started each one, and the real bugs the judge found in them.
   ones that pass found and verified on those PRs' branches.
 - **Area**: from the files a PR touched, weighted by changed lines, with its title as one more vote
   (`area_of`). Rules, not a label someone picks: a PR that spans two areas lands in the heavier one.
-- **Who started it** (`origin_of`): *your ask* when the session behind the PR has a typed prompt
+- **Who started it** (`origin_of`): *maintainer's ask* when the session behind the PR has a typed prompt
   in the request store; *judge brief* when that session worked a judge-review brief (a `fix-…`
   branch, or a brief among its prompts); *judge auto-fix* for a `fix-…` branch with no session
   record (the judge's unattended fixes run headless); *no recorded ask* otherwise. Colours by who
@@ -71,8 +71,8 @@ _SKIP = re.compile(r"^changelog\.md$|^docs/inventory/|^docs/todo\.md$|^docs/todo
 _FALLBACK = "Tasks & app shell"
 
 ORIGINS = ("you", "brief", "auto", "none")
-_ORIGIN_LABEL = {"you": "your ask", "brief": "judge brief you launched", "auto": "judge auto-fix",
-                 "none": "no recorded ask"}
+_ORIGIN_LABEL = {"you": "maintainer's ask", "brief": "judge brief the maintainer launched",
+                 "auto": "judge auto-fix", "none": "no recorded ask"}
 #: Palette swatch per origin (`palette.load_hex` names).
 _ORIGIN_SWATCH = {"you": "blue", "brief": "sky_blue", "auto": "reddish_purple", "none": "grey"}
 #: The branch names judge-review's briefs and the judge's auto-fix give their worktrees.
