@@ -85,17 +85,11 @@ function _run_task(task::ImportOmezarr, img::CciaImage, params::Dict{String,Any}
         return nothing
     end
 
-    # clean any previous outputs (the final store, a leftover stage dir).
-    # Versioned target: `zarr_out` is a fresh vN subdir; anything there is crashed-run debris, safe to
-    # clean. Also ensure the parent dir exists — bioformats2raw creates its own leaf, not the
-    # `default/vN/` intermediate.
+    # A leftover stage dir is crashed-run debris. The previous store is NOT removed here: with
+    # versioning off `zarr_out` is the image's current store, set aside only for the conversion below
+    # (`with_prior_aside`). bioformats2raw creates its own leaf, not the `default/vN/` parent.
     stage_dir = joinpath(img_zero_dir(img), "_stage_src")
-    for d in unique([zarr_out, stage_dir])
-        if isdir(d)
-            on_log("[INFO] Removing previous output: $d")
-            rm(d; recursive = true)
-        end
-    end
+    discard!(stage_dir)
     as_new_version && mkpath(dirname(zarr_out))
 
     # Stage the source locally first when reading from a slow/network location (SMB): copies the whole
@@ -108,7 +102,7 @@ function _run_task(task::ImportOmezarr, img::CciaImage, params::Dict{String,Any}
             eff_src = _stage_source!(src_path, stage_dir; on_log = on_log, on_progress = on_progress)
         catch e
             on_log("[ERROR] Failed to stage source locally: $e")
-            rm(stage_dir; recursive = true, force = true)
+            discard!(stage_dir)
             return nothing
         end
     end
@@ -167,24 +161,28 @@ function _run_task(task::ImportOmezarr, img::CciaImage, params::Dict{String,Any}
     # progress denominator: the full staged set when staged (the OIR main file alone understates the
     # data held in its `_000nn` companions), else the source file size
     src_size = stage_local ? _dir_bytes(stage_dir) : filesize(src_path)
-    ok, out_lines = _run_bf2raw(bf2raw_cmd(eff_src), zarr_out, src_size;
-                                on_log = on_log, on_progress = on_progress, on_process = on_process)
-
-    # An Imaris file whose attribute heap netcdf-java cannot walk: rebuild it in a local working copy
-    # and convert once more (`bf2raw_run.jl`). The user's source is never written.
-    if !ok && _ims_heap_failure(src_path, out_lines)
-        work = _ims_heap_workcopy(src_path, stage_local ? eff_src : nothing, stage_dir, task_run_dir(img._dir);
-                                  on_log = on_log, on_progress = on_progress, on_process = on_process)
-        stage_local = stage_local || isdir(stage_dir)   # the working copy is staging debris too
-        if !isnothing(work)
-            rm(zarr_out; recursive = true, force = true)   # bioformats2raw refuses an existing output
-            ok, _ = _run_bf2raw(bf2raw_cmd(work), zarr_out, filesize(work);
-                                on_log = on_log, on_progress = on_progress, on_process = on_process)
+    # The previous store waits in `.deleting/` while bioformats2raw writes the new one: a failed or
+    # cancelled conversion puts it back, a good one deletes it in the background (not on this pool slot).
+    ok = with_prior_aside(zarr_out) do
+        good, out_lines = _run_bf2raw(bf2raw_cmd(eff_src), zarr_out, src_size;
+                                    on_log = on_log, on_progress = on_progress, on_process = on_process)
+        # An Imaris file whose attribute heap netcdf-java cannot walk: rebuild it in a local working
+        # copy and convert once more (`bf2raw_run.jl`). The user's source is never written.
+        if !good && _ims_heap_failure(src_path, out_lines)
+            work = _ims_heap_workcopy(src_path, stage_local ? eff_src : nothing, stage_dir, task_run_dir(img._dir);
+                                      on_log = on_log, on_progress = on_progress, on_process = on_process)
+            stage_local = stage_local || isdir(stage_dir)   # the working copy is staging debris too
+            if !isnothing(work)
+                discard!(zarr_out)   # the failed attempt's partial output; bioformats2raw refuses an existing one
+                good, _ = _run_bf2raw(bf2raw_cmd(work), zarr_out, filesize(work);
+                                    on_log = on_log, on_progress = on_progress, on_process = on_process)
+            end
         end
+        good
     end
 
     # bioformats2raw is done reading the source — drop the local stage copy now (on success OR failure)
-    stage_local && rm(stage_dir; recursive = true, force = true)
+    stage_local && discard!(stage_dir)
     ok || return nothing
 
     on_log("[INFO] Conversion complete.")

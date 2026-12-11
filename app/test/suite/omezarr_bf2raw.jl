@@ -519,3 +519,36 @@ end
     @test safe_name_part("  ") == ""
     @test safe_name_part(nothing) == ""
 end
+
+@testset "A failed re-import keeps the image's previous store" begin
+    # Versioning off: `zarr_out` IS the image's current store. It waits in `.deleting/` while
+    # bioformats2raw runs and comes back when the conversion fails — it used to be rm'd in place first,
+    # on the import's pool slot, leaving the image with no store at all.
+    Sys.iswindows() && return @test_skip "the stand-in bioformats2raw is a POSIX shell script"
+    dirs = Cecelia.cecelia_conf()["dirs"]
+    zarr = get!(Cecelia.cecelia_conf(), "zarr", Dict{String,Any}())
+    had_bf = haskey(dirs, "bioformats2raw"); old_bf = get(dirs, "bioformats2raw", nothing)
+    had_kpv = haskey(zarr, "keepPreviousVersion"); old_kpv = get(zarr, "keepPreviousVersion", nothing)
+    bf = mktempdir(); mkpath(joinpath(bf, "bin"))
+    exe = joinpath(bf, "bin", "bioformats2raw")
+    write(exe, "#!/bin/sh\necho 'conversion failed' >&2\nexit 1\n"); chmod(exe, 0o755)
+    proj = create_project!(name = "reimport-$(rand(1000:9999))")
+    try
+        dirs["bioformats2raw"]    = bf      # in memory only
+        zarr["keepPreviousVersion"] = false # in memory only — never set_keep_previous_version!
+        img = add_image!(add_set!(proj; name = "s"); name = "i")
+        img.filepath["default"] = "ccidImage.ome.zarr"; img.filepath["_active"] = "default"
+        store = joinpath(Cecelia.img_zero_dir(img), "ccidImage.ome.zarr")
+        mkpath(joinpath(store, "0")); write(joinpath(store, "0", "c"), "previous")
+        src = joinpath(mktempdir(), "src.tif"); write(src, "not an image")
+        log = String[]
+        r = Cecelia._run_task(ImportOmezarr(), img, Dict{String,Any}("src_path" => src); on_log = l -> push!(log, l))
+        @test r === nothing
+        @test any(l -> occursin("conversion failed", l), log)            # the stand-in really ran
+        @test read(joinpath(store, "0", "c"), String) == "previous"     # …and the old store survived it
+    finally
+        had_bf ? (dirs["bioformats2raw"] = old_bf) : delete!(dirs, "bioformats2raw")
+        had_kpv ? (zarr["keepPreviousVersion"] = old_kpv) : delete!(zarr, "keepPreviousVersion")
+        rm(proj.root; recursive = true, force = true)
+    end
+end
