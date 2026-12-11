@@ -218,6 +218,13 @@ export function positionHidden(win: Pick<Window, 'screenX' | 'screenY'>): boolea
   return win.screenX === 0 && win.screenY === 0
 }
 
+/** As far as the page can tell, `win` is on `to`: by position and size, or by size alone when the
+ *  position is hidden (native Wayland). One check for "is side by side" and "did the placement land",
+ *  so the settle pass does not resize a Wayland window a second time. */
+function landedOn(win: PlaceableWindow, to: WinRect): boolean {
+  return positionHidden(win) ? hasSize(win, to) : isAtPlacement(win, to)
+}
+
 /** Side by side right now: a way back is saved AND the window is still on the right half. Moved or
  *  resized by hand since, it is not — the next click places it again. */
 export function isSideBySide(
@@ -225,7 +232,7 @@ export function isSideBySide(
   store: KeyStore | null = safeStore(),
 ): boolean {
   const half = rightHalf(area)
-  return savedPlacement(store) !== null && (positionHidden(win) ? hasSize(win, half) : isAtPlacement(win, half))
+  return savedPlacement(store) !== null && landedOn(win, half)
 }
 
 /** How a placement ended: on the target; the right size but not moved there (native Wayland — the page
@@ -246,7 +253,7 @@ function place(win: PlaceableWindow, to: WinRect): void {
     setTimeout(() => win.moveTo(to.x, to.y), PLACE_MOVE_DELAY_MS)
   }
   go()
-  setTimeout(() => { if (!isAtPlacement(win, to)) go() }, PLACE_SETTLE_MS)
+  setTimeout(() => { if (!landedOn(win, to)) go() }, PLACE_SETTLE_MS)
 }
 
 /** Put the window on the right half, or back where it was. Returns the new state (true = side by
