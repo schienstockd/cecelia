@@ -174,6 +174,12 @@ describe('side by side', () => {
     expect(got).toEqual(['sized'])
   })
 
+  it('Wayland: a window that took the size is not resized again by the settle pass', () => {
+    const { calls, win } = waylandWin(); const store = memStore()
+    toggleSideBySide(win, area, store); settle()
+    expect(calls).toEqual(['resize 941x1048', 'move 979,32 (no-op)'])
+  })
+
   it('Wayland: side by side is read from the size, so the second click goes BACK', () => {
     const { win } = waylandWin(); const store = memStore()
     toggleSideBySide(win, area, store); settle()
