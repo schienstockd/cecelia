@@ -42,7 +42,7 @@ import { useWindowListener } from '../../composables/useKeepAlive'
 import { dataToPx as mapDataToPx, pxToData as mapPxToData, type PxBox } from '../../plots/axisMap'
 import type { GateSpec } from '../../stores/gating'
 import { gateEditGestures } from '../../utils/gateGestures'
-import { svgPolygon, svgEsc, svgClip, svgLine } from '../../plots/export'
+import { svgPolygon, svgEsc, svgClip, svgLine, GATE_MISS_DASH } from '../../plots/export'
 import { gateLabelPos, GATE_LABEL_H, type GateLabelPos } from '../../utils/gateLabel'
 import { placeChips, type Chip } from '../../plots/chipPlacement'
 import { isClickNotDrag, isDegeneratePolygon, clampToBox, withinReach, hitGateShape, gateAt } from '../../plots/gateGeometry'
@@ -120,11 +120,6 @@ function rectCorners(g: GateSpec): [number, number][] {
 function rangeCorners(g: GateSpec): [number, number][] {
   const v = viewBox()
   return [[g.lo!, v.yMin], [g.hi!, v.yMin], [g.hi!, v.yMax], [g.lo!, v.yMax]]
-}
-// a 1D gate's vertical lines (the ends / the cut), top to bottom of the plot, in px
-function histLinesPx(g: GateSpec): [[number, number], [number, number]][] {
-  const { h } = size()
-  return histLines(g).map(l => { const px = dataToPx(l.x, 0)[0]; return [[px, 0], [px, h]] })
 }
 // the live view as a data box — a split gate's divider runs out to its border
 const viewBox = (): Box => ({ xMin: Math.min(props.extents.xMin, props.extents.xMax), xMax: Math.max(props.extents.xMin, props.extents.xMax),
@@ -284,7 +279,7 @@ function strokeShape(g: GateSpec, colour: string, lw = props.lineWidth) {
   if (isHistGate(g)) return strokeHist(g, colour, lw)
   // a shape following its cloud that found none here stands where it was drawn: dashed, like a 1D miss
   const missed = follows(g) && g.rule_ok === false
-  if (missed) { c.save(); c.setLineDash([5, 4]) }
+  if (missed) { c.save(); c.setLineDash(GATE_MISS_DASH) }
   c.beginPath()
   if (isSplitGate(g)) {
     for (const [a, b] of segsPx(g)) { c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]) }
@@ -311,7 +306,7 @@ function strokeHist(g: GateSpec, colour: string, lw: number) {
   for (const l of histLines(g)) {
     const x = dataToPx(l.x, 0)[0]
     c.save(); c.strokeStyle = colour; c.lineWidth = lw
-    if (l.ruled && !l.ok) c.setLineDash([5, 4])
+    if (l.ruled && !l.ok) c.setLineDash(GATE_MISS_DASH)
     c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); c.restore()
   }
 }
@@ -477,18 +472,22 @@ function exportSvgContent(): string {
   let outlines = ''
   const drawn = new Set<string>()
   for (const g of props.gates ?? []) {
+    // dashed where the canvas dashes it (strokeShape / strokeHist): a rule that missed on this parent
+    const missed = follows(g.gate) && g.gate.rule_ok === false
     if (isHistGate(g.gate)) {           // 1D: its lines (a bisector's once per pair, in ink)
       const shared = g.gate.kind === 'bisector'
       if (!shared || !g.gate.group || !drawn.has(g.gate.group)) {
-        for (const [a, b] of histLinesPx(g.gate))
-          outlines += svgLine(a[0], a[1], b[0], b[1], { stroke: shared ? ink() : gateColour(g.colour), width: props.lineWidth })
+        for (const l of histLines(g.gate)) {
+          const x = dataToPx(l.x, 0)[0]
+          outlines += svgLine(x, 0, x, h, { stroke: shared ? ink() : gateColour(g.colour), width: props.lineWidth, dash: l.ruled && !l.ok })
+        }
         if (shared && g.gate.group) drawn.add(g.gate.group)
       }
       continue
     }
     if (isSplitGate(g.gate)) {          // the divider once per split, as lines; each region's name
       if (!g.gate.group || !drawn.has(g.gate.group)) {
-        for (const [a, b] of segsPx(g.gate)) outlines += svgLine(a[0], a[1], b[0], b[1], { stroke: ink(), width: props.lineWidth })
+        for (const [a, b] of segsPx(g.gate)) outlines += svgLine(a[0], a[1], b[0], b[1], { stroke: ink(), width: props.lineWidth, dash: missed })
         if (g.gate.group) drawn.add(g.gate.group)
       }
       continue
@@ -496,7 +495,7 @@ function exportSvgContent(): string {
     const pts = (g.gate.kind === 'rectangle' ? rectCorners(g.gate) : (g.gate.vertices ?? []))
       .map(p => dataToPx(p[0], p[1])) as [number, number][]
     if (pts.length < 2) continue
-    outlines += svgPolygon(pts, { stroke: gateColour(g.colour), width: props.lineWidth })
+    outlines += svgPolygon(pts, { stroke: gateColour(g.colour), width: props.lineWidth, dash: missed })
   }
   return svgClip({ w, h }, outlines) + placedLabels(g => g.gate).map(gateLabelSvg).join('')
 }
