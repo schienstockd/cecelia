@@ -71,6 +71,7 @@
       "label": "Cell region",
       "type": "select",
       "default": "blended",
+      "absentDefault": "nearest",
       "options": [
         { "value": "blended", "label": "Blended" },
         { "value": "nearest", "label": "Nearest window" }
