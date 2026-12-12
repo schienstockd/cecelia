@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """`judge-review --auto` — work the bugs verify called `fix` without the owner, one PR per session.
 
-One bundle (`review.bundles`) per session, sessions one after another. The agent never holds a
+One bundle (`review.bundles`) per session, one working at a time; off a terminal the next starts while
+one waits on its PR's CI (`CI_OVERLAP`, `_Slot`). The agent never holds a
 credential: this script does what touches the outside world, the agent only edits.
 
 1. `pixi run bootstrap-worktree fix-<key>` off a fresh origin/main (pixi and npm need the network).
@@ -36,6 +37,8 @@ diff kept as a patch (`expire_stranded`), and its bugs taken afresh.
 """
 from __future__ import annotations
 
+import concurrent.futures as _futures
+import contextlib
 import copy
 import datetime as _dt
 import hashlib
@@ -133,6 +136,10 @@ BUNDLE_USD = 10.0
 #: `--auto` queue, unless its fix touched `PROTECTED` (it would stop there again: it stays the owner's).
 STRANDED_DAYS = 14
 TIMEOUT_SEC = 3 * 3600
+#: Bundles an unattended run has in hand at once. Only one holds `_SLOT` (its agent, its recital, its
+#: git): a bundle waiting on its PR's CI lends the slot to the next, so the agent sessions never
+#: overlap and the usage window burns no faster, but the ~20 min a session sat on CI is worked.
+CI_OVERLAP = 2
 #: Seconds a timed-out session's process tree gets after SIGTERM before SIGKILL (`proc_tree.kill_tree`).
 KILL_GRACE_S = 5.0
 #: A credential in the staged diff: the agent's sandbox can't reach the network, but what it writes
@@ -1283,7 +1290,8 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
     while True:
         r += 1
         head = (sh(git(hooks, "rev-parse", "HEAD"), tree).stdout or "").strip() or None
-        verdict, red = watch(pr, tree, sh, out=out, head=head)
+        with _SLOT.lent():   # the next bundle works while this one's CI runs
+            verdict, red = watch(pr, tree, sh, out=out, head=head)
         if verdict == "pass":
             break
         if verdict == "timeout":
@@ -1299,7 +1307,8 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
             infra += 1
             say(f"GitHub's storage failed on {names} (no test ran): re-running them, no agent")
             rerun_failed(red, tree, sh)
-            _sleep(CI_POLL)   # same head: until the re-run starts, its checks still read failed
+            with _SLOT.lent():   # same head: until the re-run starts, its checks still read failed
+                _sleep(CI_POLL)
             continue
         if r > CI_ROUNDS:
             return stop(f"{'CI still fails' if verdict == 'fail' else 'it still conflicts with main'} after "
@@ -1359,7 +1368,8 @@ def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str |
                 rerun = True
                 say(f"unrelated to the change, re-running the failed jobs: {reply['summary'][:160]}")
                 rerun_failed(red, tree, sh)
-                _sleep(CI_POLL)   # same head: until the re-run starts, its checks still read failed
+                with _SLOT.lent():   # same head: until the re-run starts, its checks still read failed
+                    _sleep(CI_POLL)
                 continue
             if not (sh(git(hooks, "status", "--porcelain"), tree).stdout or "").strip():
                 say(f"the agent changed nothing: {reply['summary'][:160]}")   # it found it fixed already
@@ -1515,13 +1525,61 @@ def recheck_infra(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = defau
     return said
 
 
+class _Slot:
+    """The one bundle working at a time (`CI_OVERLAP`). `lent()` gives it up for a wait that needs no
+    agent and no local git (a PR's CI), and takes it back after; outside the slot it does nothing."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._mine = threading.local()
+
+    def __enter__(self) -> "_Slot":
+        self._lock.acquire()
+        self._mine.held = True
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._mine.held = False
+        self._lock.release()
+
+    @contextlib.contextmanager
+    def lent(self) -> _t.Iterator[None]:
+        if not getattr(self._mine, "held", False):
+            yield
+            return
+        self.__exit__()
+        try:
+            yield
+        finally:
+            self.__enter__()
+
+
+_SLOT = _Slot()
+
+
+class _Inline(contextlib.AbstractContextManager):
+    """`run`'s pool when it works one bundle at a time: each in the calling thread, done on `submit`."""
+
+    def submit(self, fn: _t.Callable, *args) -> _futures.Future:
+        f: _futures.Future = _futures.Future()
+        try:
+            f.set_result(fn(*args))
+        except Exception as e:   # as a pool's future holds it; Ctrl-C goes up as it is
+            f.set_exception(e)
+        return f
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+
 def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _t.TextIO = sys.stdout,
         path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None, older: _t.Sequence[dict] = (),
         main: pathlib.Path | None = None, until: float | None = None, clock: _t.Callable[[], float] = time.time,
         tracker: "auto_run.Tracker | None" = None, **kw) -> int:
-    """Every bundle from `review.auto_items` (up to `limit` sessions), one after another. Returns the
-    sessions run. Past `until` (epoch seconds) it starts no new session; the one running finishes, so a
-    caller with a hard stop (the weekly unit's timeout) passes one that leaves a session's length.
+    """Every bundle from `review.auto_items` (up to `limit` sessions). Returns the sessions run. One works
+    at a time; off a terminal, `CI_OVERLAP` are in hand, the next working while one waits on CI (`_Slot`).
+    Past `until` (epoch seconds) it starts no new session; the ones in hand finish, so a caller with a
+    hard stop (the weekly unit's timeout) passes one that leaves a session's length and a CI round.
     `tracker` (not on a dry run) gets the run's progress for the consoles (`auto_run`); this writes its
     start and its normal ends, the caller the ones that raise."""
     global _deadline
@@ -1566,39 +1624,81 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
                       log=os.environ.get(auto_run.LOG_ENV))
     spent, ran, handed = 0.0, 0, 0
     late, end = False, "done"
-    for item in items:
-        if ran >= limit or dry_run and items.index(item) >= limit:
-            break
-        if until is not None and not dry_run and clock() >= until:
-            late = True
-            break
-        bugs = [by_id[r] for r in item.get("refs") or [item["ref"]]]
-        label = (f"{bugs[0]['id']} {bugs[0]['key']}" if len(bugs) == 1
-                 else " + ".join(b["id"] for b in bugs) + f" · {len(bugs)} bugs, one session")
-        print("\n" + _hr(label, width, use_colour=colour), file=out, flush=True)
-        # the bugs as the `[f]` queue shows them; the brief carries the evidence
-        print("\n".join(_rv.describe(record, item, width=width, use_colour=colour, evidence=False)) + "\n",
-              file=out, flush=True)
-        if dry_run:
-            name = worktree_name(bugs)
-            print(fix_brief(record, bugs, main.parent / f"cecelia-{name}", name), file=out)
-            continue
-        if tracker:
-            tracker.update(current=" + ".join(b["id"] for b in bugs))
-        try:
-            cost = work_one(record, bugs, main=main, out=out, path=path, auto_log=auto_log, **kw)
-        except SetupFailed:
-            print(_col(_DIM, "  stopping: worktree setup fails the same way for every session", use_colour=colour),
-                  file=out)
-            end = "worktree setup failed"
-            break
-        if cost is not None:   # an earlier run's worktree handed back instead: not a session, take the next
-            spent += cost
-            ran += 1
-        else:
-            handed += 1
-        if tracker:
-            tracker.update(done=ran + handed, spent=round(spent, 2))
+    working: list[str] = []
+    halt = threading.Event()   # set by a bundle that stops the run: one queued behind it doesn't start
+
+    def one(item: dict, queued: bool) -> str | None:
+        """`item` once it holds the slot, counted before the slot goes to the next; "late" when it `queued`
+        behind another bundle (lent the slot by its CI wait) and got it past `until`."""
+        nonlocal spent, ran, handed
+        with _SLOT:
+            if halt.is_set():
+                return "halted"
+            if queued and until is not None and not dry_run and clock() >= until:
+                return "late"
+            bugs = [by_id[r] for r in item.get("refs") or [item["ref"]]]
+            label = (f"{bugs[0]['id']} {bugs[0]['key']}" if len(bugs) == 1
+                     else " + ".join(b["id"] for b in bugs) + f" · {len(bugs)} bugs, one session")
+            print("\n" + _hr(label, width, use_colour=colour), file=out, flush=True)
+            # the bugs as the `[f]` queue shows them; the brief carries the evidence
+            print("\n".join(_rv.describe(record, item, width=width, use_colour=colour, evidence=False)) + "\n",
+                  file=out, flush=True)
+            if dry_run:
+                name = worktree_name(bugs)
+                print(fix_brief(record, bugs, main.parent / f"cecelia-{name}", name), file=out)
+                return None
+            ids = " + ".join(b["id"] for b in bugs)
+            working.append(ids)
+            if tracker:
+                tracker.update(current=" · ".join(working))
+            try:
+                cost = work_one(record, bugs, main=main, out=out, path=path, auto_log=auto_log, **kw)
+            except BaseException:   # setup that fails for every bundle, a usage limit
+                halt.set()
+                raise
+            finally:
+                working.remove(ids)
+            if cost is not None:
+                spent += cost
+                ran += 1
+            else:   # an earlier run's worktree handed back instead: not a session
+                handed += 1
+            if tracker:
+                tracker.update(done=ran + handed, spent=round(spent, 2))
+            return None
+
+    # dry runs and terminal runs one at a time: two bundles' lines would interleave on a screen
+    width_ = 1 if dry_run or out.isatty() else CI_OVERLAP
+    queue, started, raised = list(items), 0, None
+    with (_futures.ThreadPoolExecutor(max_workers=width_) if width_ > 1 else _Inline()) as pool:
+        going: set[_futures.Future] = set()
+        while True:
+            while (queue and len(going) < width_ and not late and raised is None and end == "done"
+                   and started - handed < limit):   # a handed-back worktree is no session
+                if until is not None and not dry_run and clock() >= until:
+                    late = True
+                    break
+                going.add(pool.submit(one, queue.pop(0), bool(going)))
+                started += 1
+            if not going:
+                break
+            done_now, going = _futures.wait(going, return_when=_futures.FIRST_COMPLETED)
+            for f in done_now:
+                try:
+                    ended = f.result()
+                except SetupFailed:
+                    print(_col(_DIM, "  stopping: worktree setup fails the same way for every session",
+                               use_colour=colour), file=out)
+                    end = "worktree setup failed"
+                    continue
+                except BaseException as e:   # a usage limit: the other bundle finishes, then it goes up
+                    raised = raised or e
+                    continue
+                if ended in ("late", "halted"):
+                    late = late or ended == "late"
+                    started -= 1
+    if raised is not None:
+        raise raised
     if not dry_run:
         left = len(items) - ran - handed
         print("\n" + _hr(f"{ran} session(s) · ${spent:.2f}" + (f" · {handed} handed back" if handed else "")

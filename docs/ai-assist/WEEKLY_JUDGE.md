@@ -461,7 +461,7 @@ night the judge pass (or a hand-started `--auto`) is running. Costs are each cal
 **Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every `fix` bug whose
 impact is `result`, `user` or `convention` (worst first) and every `decide` bug you answered `open`
 (briefed on your answer, else the recommendation), or the first N sessions, without you; `parked` bugs
-and the *Digest* are left to you, one session per bundle, one after another (`--dry-run` prints the briefs), with a live line
+and the *Digest* are left to you, one session per bundle, one working at a time; unattended (the nightly window, `--detach`) the next starts while one waits on its PR's CI, so the agents never overlap but the ~20 min CI wait is worked (`CI_OVERLAP` = 2); `--dry-run` prints the briefs, with a live line
 per step: spinner, elapsed time, the agent's tool calls and its latest; `pixi run agents` lists
 the agent as `auto-fix^`. On the usage limit it waits for the reset and resumes the same
 session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A bug with a landed fix

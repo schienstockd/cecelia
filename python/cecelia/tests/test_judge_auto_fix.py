@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -297,6 +298,87 @@ class LandedTest(_AutoFixture):
         items = [{"kind": "bundle", "ref": "B1", "refs": ["B1", "B2"]}, {"kind": "work", "ref": "B3"}]
         self.assertEqual(self.af._without(items, by_id, {"a"}), [{"kind": "work", "ref": "B2"}, items[1]])
         self.assertEqual(self.af._without(items, by_id, {"c"}), [items[0]])
+
+
+class OverlapTest(_AutoFixture):
+    """`CI_OVERLAP`: the next bundle works while one waits on its PR's CI; agents never run two at once."""
+
+    def setUp(self):
+        super().setUp()
+        self.record = self.build(bugs=[_bug("B4", verify=FIX, file="c.py", branch="feat/y"),
+                                       _bug("B5", verify=FIX, file="d.py", branch="feat/z"),
+                                       _bug("B6", verify=FIX, file="e.py", branch="feat/w")])
+        self.events: list[str] = []
+        self.busy, self.most = 0, 0
+        self.b5_started = threading.Event()
+
+    def fake_work(self, wait_s=2.0, raise_on=None):
+        """`work_one` with a fix, then a CI wait that lends the slot, as `_work` does."""
+        def work_one(record, bugs, **kw):
+            key = bugs[0]["id"]
+            self.busy += 1
+            self.most = max(self.most, self.busy)
+            self.events.append(f"{key} fix")
+            if key == "B5":
+                self.b5_started.set()
+            if key == raise_on:
+                self.busy -= 1
+                raise self.af.RateLimited("You've hit your limit")
+            self.busy -= 1
+            with self.af._SLOT.lent():
+                if key == "B4":
+                    self.events.append("B4 ci: " + ("B5 worked" if self.b5_started.wait(wait_s) else "nothing else"))
+            self.events.append(f"{key} done")
+            return 1.0
+        return work_one
+
+    def go(self, out=None, **kw):
+        out = out or io.StringIO()
+        with mock.patch.object(self.af, "landed", return_value={}), \
+                mock.patch.object(self.af, "work_one", self.fake_work(**{k: kw.pop(k) for k in ("wait_s", "raise_on") if k in kw})):
+            ran = self.af.run(self.record, out=out, path=self.log, auto_log=self.auto, main=self.main,
+                              sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""), **kw)
+        return ran, out.getvalue()
+
+    def test_the_next_bundle_works_while_one_waits_on_ci_and_no_two_agents_overlap(self):
+        ran, text = self.go()
+        self.assertEqual(ran, 3)
+        self.assertIn("B4 ci: B5 worked", self.events)
+        self.assertEqual(self.most, 1)   # the fixes (agent, recital, git) never ran side by side
+        self.assertIn("── 3 session(s) · $3.00 ─", text)
+
+    def test_a_run_on_a_terminal_works_one_at_a_time(self):
+        out = io.StringIO()
+        out.isatty = lambda: True
+        self.go(out=out, wait_s=0.3)
+        self.assertIn("B4 ci: nothing else", self.events)
+
+    def test_a_usage_limit_starts_no_queued_bundle_and_goes_up(self):
+        with self.assertRaises(self.af.RateLimited):
+            self.go(raise_on="B5")
+        self.assertNotIn("B6 fix", self.events)   # queued behind it: not started
+        self.assertIn("B4 done", self.events)     # in hand: finished
+
+    def test_a_bundle_queued_behind_a_ci_wait_starts_not_past_the_deadline(self):
+        ticks = iter([100.0, 100.0, 200.0, 200.0, 200.0])   # B4 and B5 submitted; B5 gets the slot late
+        ran, text = self.go(until=150.0, clock=lambda: next(ticks), wait_s=0.3)
+        self.assertEqual(ran, 1)
+        self.assertNotIn("B5 fix", self.events)
+        self.assertIn("past the deadline, next pass", text)
+
+    def test_a_session_waiting_on_ci_holds_no_slot(self):
+        held = []
+        real = self.af.watch
+
+        def watch(*a, **k):
+            held.append(self.af._SLOT._lock.locked())
+            return real(*a, **k)
+        with mock.patch.object(self.af, "watch", watch), self.af._SLOT:
+            _, out = WorkTest.work(self, _answer(), {"tags": []})
+            after = self.af._SLOT._lock.locked()
+        self.assertIn("green and mergeable", out)
+        self.assertEqual(held, [False])
+        self.assertTrue(after)   # taken back after the wait
 
 
 class OnlyNewestTest(_AutoFixture):
