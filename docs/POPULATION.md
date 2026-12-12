@@ -929,13 +929,19 @@ after fixing a gate. The GET cohort route computes the same answer without writi
   the branch and redraw every gate in it.
 - **Runs follow a renamed or moved population.** A run names a population by path (`B/qc/cd4`, or
   `/qc/cd4` on its own label set), so every route that changes a path — `pop/rename`, `pop/move`,
-  set-own-gate and set-cluster-pops renames, and undo/redo of any of them — diffs the tree's
-  uid → path index before and after (`_follow_pop_paths!`, `api/src/gating_api.jl`) and calls
-  `rename_pop_refs!` (`app/src/rename_value_name.jl`): the run log's params and `gates` stamps
+  set-own-gate and set-cluster-pops renames, undo/redo of any of them, and a gating copy onto a
+  target that already holds the source's uids (`POST /api/gating/copy`; `copy_gating!` keeps uids) — diffs the tree's uid → path index
+  before and after (`follow_pop_paths!`, `app/src/rename_value_name.jl`) and calls
+  `rename_pop_refs!` with each moved population's uid: the run log's params and `gates` stamps
   (archive included) and the saved form params (`funParams`, `funParamsByName`) are rewritten, the
   same way a label-set rename rewrites them. Without it the task-history dialog and
   chain-from-history point at a path that no longer exists, and `run_pop_reads` (the `used_by_runs`
-  guard) stops covering the population.
+  guard) stops covering the population. **The run follows the population, not the path:** each
+  `gates` stamp carries the `uid` the run read (`run_gates`), and a run stamped with a different uid
+  at the old path stays put — rename `/qc` → `/live`, add a new `/qc`, run on it, undo twice and redo
+  the rename, and that run still names the new `/qc`. A run stamped before uids were recorded, and
+  the saved forms, follow by path. So does every run on a gating-copy target (`by_uid = false`): the
+  copy replaces the target's whole tree, so what a target run read at a path is what now sits there.
 - **A selection moves or deletes in one mutation** — `move_pops!(m, paths, newparent)` and
   `del_pops!(m, paths)` (the manager's multi-selection, `pop/move` / `pop/delete` with `paths`): one
   save, one broadcast, one undo step, not N requests each rewriting the sidecar. `selection_roots`

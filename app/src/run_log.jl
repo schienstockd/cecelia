@@ -22,11 +22,13 @@
 #              versions instead, and then nothing is replaced). {name, ns?, version?} plus the
 #              {taskId, at, fun} of the newest `done` run that made it, when the log (or its archive)
 #              has one; without them the output predates the log or came from outside it.
-#   gates    — one {valueName, path, hash} per gated population the run READ (`run_pop_reads`' refs,
+#   gates    — one {valueName, path, hash, uid} per gated population the run READ (`run_pop_reads`' refs,
 #              `gated_pop_refs`): the content hash of that population's gate as it was when the run
 #              started (`pop_gate_hashes`, gating/popmanager/history.jl — it covers the whole parent
 #              chain). Gates are edited in place; `gate_state_for_hash` finds the gate a hash names in
-#              the sidecar or its history (`gating/{vn}.history.jsonl`).
+#              the sidecar or its history (`gating/{vn}.history.jsonl`). `uid` is the population's
+#              stable uid, so a rename/move of a DIFFERENT population that once sat at the same path
+#              leaves the run alone (`rename_pop_refs!`); absent on entries stamped before it was.
 # All three are ABSENT on entries written before they were recorded, and on runs that read/replace nothing.
 #   unchanged — `true` on a `done` run that wrote nothing (`run_unchanged`: its result says `"unchanged"`,
 #              e.g. a label correction whose every op was a no-op). Stamped at close, which also DROPS the
