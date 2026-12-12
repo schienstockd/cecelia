@@ -11,11 +11,11 @@
 # set, same segmentation; `cluster_run_members`). Two DIFFERENT runs never share: one run's
 # "ID 3 = Directed" says nothing about another run's ID 3.
 #
-# An image's own name is never widened against its will, but a stale copy is extended: a run name for
-# ID `k` is taken unless this image names the same population with IDs the run's copy does NOT
-# (`mine ⊆ donor` — the image's "Directed = 3" is an older copy of the run's "Directed = 3, 4", so its
-# ID 4 is Directed too; its "Directed = 1" against the run's "3, 4" is a redefinition, so 3 and 4 stay
-# numbers). Copies of one run that disagree are logged — the user mirrored one image and not another.
+# An image's own name never gains IDs it does not hold: a run name for ID `k` is taken only when this
+# image does not use that name at all. Its "Directed = 3" against the run's "Directed = 3, 4" may be a
+# deliberate narrowing (not mirrored) as easily as a stale copy, and the image's own Directed
+# population holds ID 3 only — so ID 4 stays a number there, as does "Directed = 1" against "3, 4".
+# Copies of one run that disagree are logged — the user mirrored one image and not another.
 
 """
     ClusterNames(imgs = CciaImage[])
@@ -121,7 +121,7 @@ function cluster_run_names(c::ClusterNames, img::CciaImage, vn::AbstractString, 
     for d in named, (k, nm) in d
         k in decided && continue
         push!(decided, k)                                 # the first member naming an ID speaks for the run
-        _ids_named(mine, nm) ⊆ _ids_named(d, nm) && (out[k] = nm)
+        nm in values(mine) || (out[k] = nm)               # never widen a name this image uses itself
     end
     out
 end

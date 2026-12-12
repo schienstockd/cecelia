@@ -1530,7 +1530,7 @@ end
 # PER RUN, never across runs, and the SAME names the viewer colour-by legend reads: each (image,
 # segmentation) resolves through `cluster_run_names` (gating/popmanager/cluster_names.jl) — its own
 # cluster populations, then, per ID, the names another image of the same clustering run gave. That file
-# holds the rule (a stale copy is extended, a redefinition is not; copies that disagree are logged).
+# holds the rule (an image's own name never gains IDs it does not hold; copies that disagree are logged).
 # `keys` parallels `imgs` — the `uID` a multi-image frame carries, or "" for a single-image frame.
 #
 # `nothing` when `measure` is not a cluster column; else `(names, run_of)`: `names[(key, vn)]` is
