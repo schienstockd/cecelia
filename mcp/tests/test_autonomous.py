@@ -394,6 +394,45 @@ class RunChainStoredName(unittest.TestCase):
         self.assertEqual((out["chain"], out["runId"]), ("Drift segment", "r1"))
 
 
+# Shape copied from a stored chain file (settings/chains/*.json, served raw by /api/chains/get):
+# node ids are `<fn>.<ms>`, edges `{from, to}`, the start dot is `startTargets`.
+DRIFT, DENOISE, SEG = ("cleanupImages.driftCorrect.1", "cleanupImages.denoise.2",
+                       "segment.coastalMeasure.3")
+STARTED_AT_SEG = {"name": "Segment", "nodes": [
+    {"id": DRIFT, "fn": "cleanupImages.driftCorrect", "params": {}},
+    {"id": DENOISE, "fn": "cleanupImages.denoise", "params": {}},
+    {"id": SEG, "fn": "segment.coastalMeasure", "params": {}}],
+    "edges": [{"from": DRIFT, "to": DENOISE}, {"from": DENOISE, "to": SEG}],
+    "startTargets": [SEG]}
+
+
+class RunChainChecksOnlyWhatRuns(unittest.TestCase):
+    def test_steps_before_the_start_dot_are_not_run(self):
+        self.assertEqual([n["id"] for n in au.nodes_that_run(STARTED_AT_SEG)], [SEG])
+
+    def test_a_start_mid_chain_keeps_everything_downstream(self):
+        self.assertEqual([n["id"] for n in au.nodes_that_run({**STARTED_AT_SEG, "startTargets": [DENOISE]})],
+                         [DENOISE, SEG])
+
+    def test_no_start_or_a_stale_one_runs_the_whole_chain(self):
+        # the executor falls back to the whole chain, so the guard must check every step
+        for targets in ([], ["gone.1"]):
+            self.assertEqual(len(au.nodes_that_run({**STARTED_AT_SEG, "startTargets": targets})), 3)
+
+    def test_run_chain_does_not_refuse_a_step_that_will_not_run(self):
+        c = au.AutonomousClient("http://x")
+        replies = {"/api/chains/get": STARTED_AT_SEG, "/api/chains/runs": {"runs": []}}
+        checked = []
+        with mock.patch.dict(os.environ, {au.PROJECT_ENV: "copy01"}), \
+                mock.patch.object(c, "_request", side_effect=lambda m, r, *a, **k: replies[r]), \
+                mock.patch.object(c, "check_task", side_effect=lambda fn, p: checked.append(fn)), \
+                mock.patch.object(c, "check_writes"), \
+                mock.patch.object(au.time, "sleep"), \
+                mock.patch.object(c, "_ws_send", return_value=[{"type": "chain:run:started"}]):
+            c.run_chain("copy01", "Segment", ["img1"])
+        self.assertEqual(checked, ["segment.coastalMeasure"])
+
+
 class WaitChainManualStep(unittest.TestCase):
     def test_a_run_parked_for_a_person_is_settled_not_finished(self):
         # nothing queued or running, but a manual step waits: wait_chain must stop (no point polling)

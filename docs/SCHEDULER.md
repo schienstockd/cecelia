@@ -989,6 +989,9 @@ resume, the frozen `template_snapshot`) sees one clean effective template — no
 pruned. Distinct from `start_node` above: `start_targets` is a persisted *authoring* choice for fresh
 runs; `start_node` is a transient *resume* choice made on the Live tab.
 
+The autonomous MCP's `run_chain` checks the same subgraph: `nodes_that_run` (`mcp/cecelia_mcp/autonomous.py`)
+mirrors `_prune_to_start`, so a draft step before the dot is never refused for writes it won't make.
+
 ### In-place restart (no new task record)
 
 Resume re-uses the existing `run.id`. There is no "new task created" on resume — the run record
