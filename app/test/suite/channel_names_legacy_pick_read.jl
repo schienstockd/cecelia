@@ -4,10 +4,11 @@
 # names that now read `CH1, CH2, …` is not on this image — never read from `CH1` (channel 0).
 
 @testset "a legacy Ch<n> pick is not read from the neighbouring channel by as_df / selectable_cols" begin
-    h5 = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B.h5ad")   # MAINT-EXEMPT: any cell table with 4 intensity channels; the channel names are set here
-    if !have_fixture(h5)
-        @test_skip "testpr fixture missing"
+    fx = fixture_for(:cells, :real, :tracked)          # any real table with ≥ 2 intensity channels
+    if fx === nothing
+        @test_skip "no real cells fixture"
     else
+        h5 = fixture_table(fx)
         chans = ["CH1", "CH2", "CH3", "CH4"]
         d = label_props(h5; channel_names = chans) |> select_cols(["Ch1", "nuc_Ch1"]) |> as_df
         @test !("Ch1" in names(d)) && !("nuc_Ch1" in names(d))

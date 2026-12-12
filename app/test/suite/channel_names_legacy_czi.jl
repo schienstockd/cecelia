@@ -15,5 +15,5 @@
     @test r.cols == ["mean_intensity_1"] || [p.why for p in r.problems] == [:absent]
     # a saved `channelSelection` param `Ch1` errors rather than running on channel 0
     @test (try channel_index("Ch1", chans) != 0 catch; true end)
-    @test chans == ["CH1", "Ch2"]
+    @test chans == ["CH1", "CH2"]                                # no dropped channel takes ZEN's `Ch<n>`
 end

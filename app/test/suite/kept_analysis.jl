@@ -30,6 +30,11 @@ struct _TestKeptAnalysis <: CciaTask end
         chk = run_write_check(fn, [img], run1)
         @test chk["output"] == Dict{String,Any}("name" => "run1", "ns" => "analysis", "into" => false, "key" => "run")
         @test haskey(chk["replaces"], img.uid) && chk["free"] == "run1_2"
+        # run1's folder has no record: the check says so, so a refusal can call its tables partial
+        @test chk["finished"] == false
+        write(joinpath(Cecelia.kept_analysis_dir(proj, fn, "run1"), "_run.json"), "{}")
+        @test run_write_check(fn, [img], run1)["finished"] == true
+        rm(joinpath(Cecelia.kept_analysis_dir(proj, fn, "run1"), "_run.json"))
 
         # the run: the code writes into the run's own folder, and its files are listed
         script = joinpath(spec_dir, "k_run.py")
@@ -111,6 +116,23 @@ struct _TestKeptAnalysis <: CciaTask end
                        (name, joinpath("r2", ".")))   # resolves to r2's own folder: refused by the segment rule alone
             @test Cecelia.kept_analysis_file(proj, n, r, "out.json") === nothing
         end
+        # a name belongs to one project: code promoted from another project does not run here
+        other = joinpath(spec_dir, "other_run.py")
+        write(other, "# Kept analysis\n# project: someOtherProject\n" * read(script, String))
+        empty!(logs)
+        @test Cecelia.run_kept_analysis(name, other, [img], Dict{String,Any}("run" => "r7"); on_log = l -> push!(logs, l)) === nothing
+        @test any(occursin("project someOtherProject's kept analysis", l) for l in logs)
+        @test !ispath(Cecelia.kept_analysis_dir(proj, fn, "r7"))
+        # its own project's header runs (as does a script with no header, above)
+        mine = joinpath(spec_dir, "mine_run.py")
+        write(mine, "# project: $(basename(proj))\n" * read(script, String))
+        @test Cecelia.run_kept_analysis(name, mine, [img], Dict{String,Any}("run" => "r8"); on_log = _ -> nothing) isa Dict
+        @test Cecelia.kept_analysis_owner(mine) == basename(proj) && Cecelia.kept_analysis_owner(script) == ""
+        # the header window is promote.py's `module_owner`: the first 8 lines (`splitlines()[:8]`), so the
+        # two sides agree on who owns a script — line 8 counts, line 9 does not
+        hdr(n) = (f = joinpath(spec_dir, "hdr$(n).py"); write(f, "#\n"^(n - 1) * "# project: pA\n"); f)
+        @test Cecelia.kept_analysis_owner(hdr(8)) == "pA"
+        @test Cecelia.kept_analysis_owner(hdr(9)) == ""
         # a run name that is not a plain name never reaches the disk
         @test Cecelia.run_kept_analysis(name, script, [img], Dict{String,Any}("run" => "../x"); on_log = _ -> nothing) === nothing
     finally

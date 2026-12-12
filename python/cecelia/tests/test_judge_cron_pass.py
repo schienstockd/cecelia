@@ -63,6 +63,7 @@ class CronPassTest(unittest.TestCase):
                "CECELIA_EVAL_CRON_LOG_DIR": str(self.tmp / "cron"), "CECELIA_JUDGE_SLEEP": "fake-sleep",
                "CECELIA_JUDGE_SYSTEMCTL": "fake-systemctl",
                "JUDGE_DEPS_FIX": "0", "JUDGE_GAPS_FIX": "0", "JUDGE_REQUESTS": "0", "JUDGE_TIDY": "0",
+               "JUDGE_VERIFY_TOPUP": "0",
                **env_extra}   # their own tests switch them on
         return subprocess.run(["bash", str(_SCRIPT), mode], env=env, capture_output=True, text=True,
                               encoding="utf-8", timeout=60, check=False)
@@ -236,6 +237,22 @@ class CronPassTest(unittest.TestCase):
         self.assertIn("reset --quiet --hard origin/main", self.lines("git"))
         self.assertTrue(list((self.tmp / "cron").glob("auto-*.log")))
         self.assertTrue(list((self.tmp / "cron").glob("fix-*.log")))
+
+    def test_the_nightly_fix_verifies_what_waits_before_the_fix_bugs_with_the_same_deadline(self):
+        proc = self.run_wrapper("0,0", "--fix", JUDGE_VERIFY_TOPUP="1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        calls = self.lines("calls")
+        self.assertTrue(calls[0].startswith(" run judge-verify --write --until "), calls)
+        self.assertTrue(calls[1].startswith(" run judge-review --auto --until "), calls)
+        self.assertEqual(calls[0].split()[-1], calls[1].split()[-1])
+        self.assertTrue(list((self.tmp / "cron").glob("verify-*.log")))
+
+    def test_a_limited_or_failed_verify_topup_still_works_the_fix_bugs(self):
+        for plan in ("75,0", "1,0"):
+            with self.subTest(plan=plan):
+                (self.tmp / "calls").unlink(missing_ok=True)
+                self.assertEqual(self.run_wrapper(plan, "--fix", JUDGE_VERIFY_TOPUP="1").returncode, 0, plan)
+                self.assertTrue(self.lines("calls")[1].startswith(" run judge-review --auto"), self.lines("calls"))
 
     def test_a_limited_or_failed_nightly_fix_still_exits_clean(self):
         for plan in ("75", "1"):

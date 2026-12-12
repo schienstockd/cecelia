@@ -149,6 +149,9 @@ function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params:
     end
     isempty(reps) && return out
     out["replaces"] = reps
+    # a kept run's folder without its record never finished: its tables are partial (tasks/kept_analysis.jl)
+    ns == KEPT_ANALYSIS_NS && !isempty(imgs) && (out["finished"] =
+        isfile(joinpath(kept_analysis_dir(img_project_dir(first(imgs)), fn, name), KEPT_RUN_RECORD)))
     (into || isempty(key)) && return out
     for i in 2:99
         q = merge(p, Dict{String,Any}(key => "$(name)_$(i)"))

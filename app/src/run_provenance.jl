@@ -201,8 +201,9 @@ end
 """
     run_gates(fun_name, img, params) -> Vector{Dict}
 
-The gated populations a run of `fun_name` with `params` reads on `img`, each `{valueName, path, hash}`
-(+ `popType: "track"` for a track gate) with the content hash of its gate now (`pop_gate_hashes`). Every
+The gated populations a run of `fun_name` with `params` reads on `img`, each `{valueName, path, hash, uid}`
+(+ `popType: "track"` for a track gate) with the content hash of its gate now (`pop_gate_hashes`) and
+the population's stable uid (which population sat at that path when the run read it). Every
 population picker counts, track pickers too: `B/qc/_tracked` is read through the cell gate `/qc`. A path
 is looked up in the sidecar `resolve_pop_type` finds it in; cluster/region pops are not gates and a
 population in no sidecar is left out.
@@ -211,16 +212,21 @@ function run_gates(fun_name::AbstractString, img::CciaImage, params::AbstractDic
     leaves = _history_leaves(String(fun_name))
     leaves === nothing && return Any[]
     p = Dict{String,Any}(String(k) => v for (k, v) in params)
-    hashes = Dict{Tuple{String,String},Dict{String,String}}()
+    trees = Dict{Tuple{String,String},Tuple{PopulationTree,Dict{String,String}}}()
     out = Any[]
     for (vn, path) in gated_pop_refs(p, leaves; all_pickers = true)
         pt = resolve_pop_type(img, vn, path)
         is_gating_pop_type(pt) || continue
-        hs = get!(() -> pop_gate_hashes(load_pop_tree(img._dir, vn; pop_type = pt, backfill_save = false)),
-                  hashes, (vn, pt))
+        m, hs = get!(trees, (vn, pt)) do
+            t = load_pop_tree(img._dir, vn; pop_type = pt, backfill_save = false)
+            (t, pop_gate_hashes(t))
+        end
         h = get(hs, path, nothing)
         h === nothing && continue
-        d = Dict{String,Any}("valueName" => vn, "path" => path, "hash" => h)
+        # `uid`: WHICH population the run read at this path — a later rename/move/undo of a different
+        # population that once sat at the same path must not carry this run along (`rename_pop_refs!`).
+        # Saved uids: `resolve_pop_type` above loaded this sidecar with the backfill save on.
+        d = Dict{String,Any}("valueName" => vn, "path" => path, "hash" => h, "uid" => pop_uid(m, path))
         pt == "flow" || (d["popType"] = pt)
         push!(out, d)
     end

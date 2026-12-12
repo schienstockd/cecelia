@@ -22,6 +22,7 @@ function _node_dict(m::PopulationTree, path::AbstractString; include_transient::
     p.created_by === nothing || (d["createdBy"] = p.created_by)
     p.updated_by === nothing || (d["updatedBy"] = p.updated_by)
     p.run_at === nothing || (d["runAt"] = p.run_at)      # cluster pops: the run its ids were picked on
+    p.run_ats === nothing || (d["runAts"] = p.run_ats)   # …and every run a compound one reads
     p.track_class === nothing || (d["trackClass"] = p.track_class)
     p.track_class_of === nothing || (d["trackClassOf"] = p.track_class_of)
     # explicit-label pops (the napari selection) have no gate/filter, so the client can't tell
@@ -82,6 +83,7 @@ function _add_node!(m::PopulationTree, node::AbstractDict, parent::AbstractStrin
                     created_by = let c = g("createdBy"); c isa AbstractDict ? c : nothing end,
                     updated_by = let c = g("updatedBy"); c isa AbstractDict ? c : nothing end,
                     run_at = let r = g("runAt"); r isa AbstractString ? r : nothing end,
+                    run_ats = let r = g("runAts"); r isa AbstractDict ? r : nothing end,
                     track_class = let c = g("trackClass"); c isa AbstractDict ? c : nothing end,
                     track_class_of = let c = g("trackClassOf"); c isa AbstractString ? c : nothing end,
                     boolean_op   = bl === nothing ? nothing : get(bl, "op", get(bl, :op, nothing)),

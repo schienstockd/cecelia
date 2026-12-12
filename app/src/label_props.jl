@@ -282,7 +282,7 @@ function match_channel_columns(cols, ref_names::Union{Nothing,AbstractVector},
     # the target's columns for the measures `cols` use (`mean_intensity_`, `nuc_mean_intensity_`, …)
     heads = unique(sp.head for sp in (_split_channel_column(c) for c in out) if sp !== nothing)
     r = resolve_channel_columns(named, ["$h$i" for h in heads for i in 0:length(names)-1], names)
-    amb = Set(p.column for p in r.problems)
+    amb = Set(p.column for p in r.problems if p.why == :ambiguous)   # `:absent` ones fall through below
     for (k, c) in enumerate(out)
         sp = _split_channel_column(c)
         (sp === nothing || sp.idx + 1 > length(refs)) && continue
@@ -473,9 +473,11 @@ Each of `cols` as THIS image's column (`var_names`, channel names `chans`): a co
 kept (a raw name, `area`, …); a channel name — any case, optionally prefixed (`nuc_CD4`) or with a
 per-track aggregate suffix (`CD4.mean`, one of `_TRACK_NUM_AGG_SUFFIXES`) — becomes the raw column it sits on here; anything else passes through
 (an obs column, a track-table column; the read decides whether it exists). `problems` holds
-`(column, channel, why)` with `why = :ambiguous` when the name sits on more than one channel here.
-A name on NO channel here is not a problem at this level — it may be an obs column; callers that know
-it is a channel check with `selectable_cols` (`missing_columns`).
+`(column, channel, why)` with `why = :ambiguous` when the name sits on more than one channel here, and
+`:absent` for an old 0-based `Ch<n>` pick that matches a channel only in another case (`CH<n>` is a
+different channel — `_legacy_placeholder_shift`). Any other name on NO channel here is not a problem at
+this level — it may be an obs column; callers that know it is a channel check with `selectable_cols`
+(`missing_columns`).
 """
 function resolve_channel_columns(cols, var_names, chans)
     vset = Set(String.(collect(var_names)))

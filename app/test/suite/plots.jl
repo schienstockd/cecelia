@@ -878,18 +878,21 @@ end
         m4 = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "frequency";
                                scope=:per_image, granularity=:track, measure="clusters.movement")
         @test m4["categoryMembers"]["KDIeE2|B"] == Dict("Directed" => ["1"])
-        # …but a STALE copy is extended, not read as a redefinition: image 2 still holds "Directed = 0"
-        # from before ID 2 joined it on image 1, so its ID 2 is Directed too — and the drift is logged
+        # …nor when it is a SUBSET of the run's: image 2's "Directed = 0" against image 1's "0, 2" may
+        # be a deliberate narrowing, and image 2's own population excludes ID 2 — so its ID 2 stays a
+        # number, matching what image 2's Directed population holds. The drift is logged.
         t4 = PopulationTree(pop_type="trackclust", value_name="B")
         add_pop!(t4, "Directed"; filter_measure="clusters.movement", filter_fun="in", filter_values=[0], colour="#333333")
         save_pop_tree!(t4, img2)
         m5 = @test_logs (:warn, r"name clusters.movement differently") match_mode=:any plot_summary_data(
             [img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "frequency";
             scope=:per_image, granularity=:track, measure="clusters.movement")
-        @test m5["categoryMembers"]["KDIeE2|B"] == Dict("Directed" => ["0", "2"])
+        @test m5["categoryMembers"]["KDIeE2|B"] == Dict("Directed" => ["0"])
         s5 = only(s for s in m5["series"] if s["uID"] == "KDIeE2")
-        @test s5["counts"][findfirst(==("Directed"), m5["categories"])] == n(0) + n(2)
-        @test !("2" in m5["categories"])
+        @test s5["counts"][findfirst(==("Directed"), m5["categories"])] == n(0)
+        @test s5["counts"][findfirst(==("2"), m5["categories"])] == n(2)
+        # image 1 keeps its own wider "Directed = 0, 2"
+        @test m5["categoryMembers"]["KDIeEm|B"]["Directed"] == ["0", "2"]
     end
 end
 
@@ -1017,6 +1020,27 @@ end
     @test mv["label"] == "speed, angle · T/_tracked"
     @test Cecelia._hmm_family_key(fam("a", 2, 0.0; pops = ["B", "A"])) ==
           Cecelia._hmm_family_key(fam("b", 5, 1.0; pops = ["A", "B"]))       # pop order is not a difference
+
+    # one run name across images: the same fit (only `at` differs) is one point; a subset re-run (or
+    # another segmentation's run) under the name is a different fit — each is kept, flagged as mixed
+    rec(k, ll, at; kw...) = (e = fam("k", k, ll; at = at, kw...); delete!(e, "run"); e)
+    same = Cecelia._hmm_merge_runs(["k" => rec(3, -900.0, "2026-11-02T10:00:00"),
+                                    "k" => rec(3, -900.0, "2026-11-02T10:00:05")])
+    @test !haskey(only(same), "mixed")
+    ms = Cecelia._hmm_merge_runs(["k" => rec(3, -900.0, "2026-11-02T10:00:00"),
+                                  "k" => rec(4, -700.0, "2026-11-03T10:00:00"),
+                                  "k" => rec(3, -900.0, "2026-11-02T10:00:09")])
+    @test [m["numStates"] for m in ms] == [3, 4] && all(m -> m["mixed"] === true, ms)
+    @test all(p -> p["mixed"] === true, only(Cecelia.hmm_fit_curves(ms))["points"])
+    # …and their log-likelihoods are of different observations: no gain between them, nor from one
+    @test all(p -> p["gain"] === nothing, only(Cecelia.hmm_fit_curves(ms))["points"])
+    k5 = fam("k5", 5, -650.0)
+    @test only(p for p in only(Cecelia.hmm_fit_curves(vcat(ms, [k5])))["points"] if p["k"] == 5)["gain"] === nothing
+    # two segmentations' own runs under one colName: two families, neither dropped
+    seg = Cecelia._hmm_merge_runs(["k" => rec(3, -900.0, "2026-11-02T10:00:00"),
+                                   "k" => rec(3, -50.0, "2026-11-04T10:00:00"; pops = ["B/_tracked"])])
+    @test length(Cecelia.hmm_fit_curves(seg)) == 2
+    @test all(p -> p["mixed"] === false, mv["points"])
 
     # read through the records on disk, deduplicated by run, via the plot route's entry point
     h5 = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B.h5ad")

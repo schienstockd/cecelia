@@ -24,4 +24,7 @@
     @test Cecelia.resolve_channel_columns(["ch1"], vars, chans).cols == ["mean_intensity_0"]
     # ZEN's own exact-case `Ch1` (its channel 0) still resolves on a ZEN image
     @test Cecelia.resolve_channel_columns(["Ch1"], vars, ["Ch1", "Ch2", "Ch3"]).cols == ["mean_intensity_0"]
+    # a gate copied from a ZEN image onto `CH<n>` names: reported as not on that image, not as ambiguous
+    m = Cecelia.match_channel_columns(["mean_intensity_0"], ["Ch1", "Ch2"], ["CH1", "CH2"])
+    @test [p.why for p in m.problems] == [:absent] && m.cols == ["mean_intensity_0"]
 end

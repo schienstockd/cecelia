@@ -53,7 +53,7 @@ function _run_task(task::Flip, img::CciaImage, params::Dict{String,Any};
     end
 
     out_value_name = _spec_output_value_name(task, "flipped")
-    out_filename   = "ccidFlipped.ome.zarr"
+    out_filename   = FLIP_STORE_FILENAME
     # Shared writer planner — flat overwrite when the toggle is off, next `vN` subdir sibling when
     # it's on. `store_rel` records ccid.json's path.
     im_out_path, store_rel, as_new_version =
@@ -76,4 +76,45 @@ function _run_task(task::Flip, img::CciaImage, params::Dict{String,Any};
 
     on_log("[INFO] Flip complete → version '$out_value_name'")
     Dict{String,Any}("valueName" => out_value_name, "filename" => store_rel)
+end
+
+"""
+    store_z_reversed(img_dir, meta, rel_path, value_name; on_log) -> Union{Bool,Nothing}
+
+Whether store `rel_path` — version `value_name` of the image in `img_dir`, whose `meta` this is — runs
+Z-reversed against the image's settings; `nothing` when that can't be known, and `on_log` says so. A
+store with the record (`store_z_flipped`) is reversed. A flip's store without one (`is_flip_store`) is
+an X/Y flip or a Z flip made before the record existed, told apart by the image's logged flips
+(`flip_runs`; every flip writes the one output name): all Z, none of them a flip of a flip's output →
+reversed; none Z → not; anything else → `nothing` (a Z flip of a flipped version undoes one). A store
+made from an unrecorded one (`store_z_unknown`) is not reversed only when the image had no Z flip at
+all. Any other store is not reversed. What a crop, copy, bin, split or projection asks before it
+inherits the source's depth-ordered settings (`inherited_acquisition(…; z_flipped)`).
+"""
+function store_z_reversed(img_dir::AbstractString, meta, rel_path, value_name::AbstractString;
+                          on_log::Function = _ -> nothing)::Union{Bool,Nothing}
+    store_z_flipped(meta, rel_path) && return true
+    unknown = store_z_unknown(meta, rel_path)
+    (unknown || is_flip_store(rel_path)) || return false
+    runs = flip_runs(img_dir)
+    z = filter(r -> r.axis == "Z", runs)
+    !isempty(runs) && isempty(z) && return false
+    out = _spec_output_value_name(Flip(), "flipped")
+    !unknown && !isempty(z) && length(z) == length(runs) && !any(r -> r.input == out, z) && return true
+    on_log("[WARN] Version '$value_name' comes from a flip with no record of its axis: its planes may " *
+           "run reversed, so depth-ordered settings (Bright Z) are not inherited")
+    nothing
+end
+
+"""`(; axis, input)` of every flip that finished on the image in `img_dir` (`parse_flip_params`), from its
+run log, archive included: the axis it reversed and the version it read."""
+function flip_runs(img_dir::AbstractString)
+    runs = NamedTuple{(:axis, :input),Tuple{String,String}}[]
+    for e in read_run_log_history(img_dir)
+        (_rl_str(e, "fun") == "editImages.flip" && run_entry_status(e) == "done" && !run_entry_unchanged(e)) || continue
+        p = _rl_get(e, "params", Dict())
+        params = Dict{String,Any}(String(k) => v for (k, v) in (p isa AbstractDict ? p : Dict()))
+        push!(runs, (; axis = parse_flip_params(params).axis, input = _rl_str(e, "valueName")))
+    end
+    runs
 end

@@ -183,7 +183,7 @@ function read_all_qc(img::CciaImage)
         fdir = joinpath(root, fun); isdir(fdir) || continue
         for f in readdir(fdir)
             endswith(f, ".json") || continue
-            out[string(fun, "/", chopsuffix(f, ".json"))] = _read_qc_file(joinpath(fdir, f))   # bytes: a value name may end in `ü`
+            out[string(fun, "/", chopsuffix(f, ".json"))] = _read_qc_file(joinpath(fdir, f))
         end
     end
     out

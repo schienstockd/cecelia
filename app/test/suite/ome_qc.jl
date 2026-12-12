@@ -1760,6 +1760,9 @@ end
         m = merge(um, Dict{String,Any}(Cecelia.PIXEL_UNIT_ASSUMED_KEY => true))
         Cecelia.apply_calibration_edit!(m, Dict{String,Any}("TimeIncrement" => 5.0))
         @test haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
+        # result-6e4b713c: a Z-only edit carries the shared unit but enters no XY — still assumed
+        Cecelia.apply_calibration_edit!(m, Dict{String,Any}("PhysicalSizeZ" => 2.0, "PhysicalSizeUnit" => "micrometer"))
+        @test haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
         Cecelia.apply_calibration_edit!(m, Dict{String,Any}("PhysicalSizeX" => 0.645, "PhysicalSizeY" => 0.645))
         @test !haskey(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY)
         # a person entering the frame interval drops its provenance markers (any caller, not only the dialog)

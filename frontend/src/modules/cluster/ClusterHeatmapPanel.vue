@@ -35,6 +35,8 @@ import { useRoute } from 'vue-router'
 import { NEUTRAL } from '../../plots/fixedColours'
 import { popRowLabels } from '../../utils/popName'
 import { postJson, tryApi } from '../../utils/api'
+import ExportMenu from '../../components/ExportMenu.vue'
+import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
 
 const props = defineProps<{
   index: number; active: boolean; arrange?: ArrangeCmd | null; persistKey?: string
@@ -59,10 +61,10 @@ const plotRef = useTemplateRef<{
 }>('plotRef')
 
 // export the shown heatmap: CSV (the aggregated cells) or PNG/SVG (the rendered chart) — like SummaryPanel
-function exportAs(kind: string) {
+async function exportAs(kind: string) {
   const stem = `cluster_heatmap_${props.suffix}`.replace(/[^\w.-]+/g, '_')
   if (kind === 'csv') { if (heatmap.value) downloadBlob(`${stem}.csv`, new Blob([plotDataToCsv(heatmap.value)], { type: 'text/csv' })) }
-  else if (kind === 'png' || kind === 'svg') plotRef.value?.toImageURL(kind).then(url => url && downloadDataUrl(`${stem}.${kind}`, url))
+  else if (kind === 'png' || kind === 'svg') { const url = await plotRef.value?.toImageURL(kind); if (url) downloadDataUrl(`${stem}.${kind}`, url) }
 }
 
 const granularity = computed(() => (isTrackPopType(props.popType) ? 'track' : 'cell'))
@@ -261,13 +263,7 @@ function markStyle(m: { u: number; v: number }): Record<string, string> | null {
       <button class="hm-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
               v-tooltip.top="'Duplicate this plot (same features) to tweak one thing'"><i class="pi pi-copy" /></button>
       <!-- per-plot export dropped in a docked slot (the board exports to PDF); kept when floating -->
-      <select v-if="!docked" class="hm-export" v-tooltip.top="'Export the shown plot'" :disabled="!heatmap"
-              @change="exportAs(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
-        <option value="">⤓ Export</option>
-        <option value="csv">Data (CSV)</option>
-        <option value="png">Image (PNG)</option>
-        <option value="svg">Image (SVG)</option>
-      </select>
+      <ExportMenu v-if="!docked" :options="PLOT_EXPORT_OPTIONS" :run="exportAs" :disabled="!heatmap" tooltip="Export the shown plot" />
     </template>
     <div ref="bodyEl" class="hm-body">
       <PlotChart v-if="heatmap" ref="plotRef" :data="heatmap" :opts="opts" :host-busy="showSpinner" />
@@ -295,7 +291,6 @@ function markStyle(m: { u: number; v: number }): Record<string, string> | null {
 .hm-chk { display: inline-flex; align-items: center; gap: 3px; font-size: var(--cc-fs-sm); color: var(--cc-text-dim); margin-left: 6px; cursor: pointer; }
 /* .hm-iconbtn → cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense */
 .hm-iconbtn:hover { color: var(--cc-text); border-color: var(--cc-border-hover); }
-.hm-export { max-width: 7rem; }
 .hm-body { position: relative; display: flex; flex: 1; min-height: 0; padding: 6px; }
 /* + .cc-empty .cc-empty-overlay (was a byte-identical copy of the same overlay empty in ClusterMapView + the two HMM panels) */
 .hm-empty { padding: 1rem; }

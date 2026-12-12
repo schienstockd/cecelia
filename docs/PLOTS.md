@@ -964,9 +964,9 @@ docs/TODO.md.)
   lends its name, never its colour. Only an `in`/`eq` cluster population claims its values (a `neq 3`
   pop holds everything but 3). Each row is named by its own image's and segmentation's populations,
   falling back per ID to its clustering run's (`partOf`, the other members loaded from the project) —
-  two runs' ID 3 are not the same cluster. An image's own copy that is a SUBSET of the run's (an older
-  mirror: Directed = 3 where the run has 3, 4) is extended; one naming the population with IDs the run's
-  copy doesn't (Directed = 1) is a redefinition and is not; copies that disagree are logged.
+  two runs' ID 3 are not the same cluster. A run name is taken only for a name the image does not use
+  itself: an image's own name never gains IDs its population does not hold (its Directed = 3 where the
+  run has 3, 4 may be a deliberate narrowing, so its ID 4 stays a number); copies that disagree are logged.
   `_named_cluster_frame` in `plot_data.jl` rewrites the frame before aggregation. The names come from
   `cluster_run_names` (`gating/popmanager/cluster_names.jl`) — the SAME resolver the viewer colour-by
   legend and the movie title card read (`_pop_labels_for`), so the two surfaces can't disagree.
@@ -1174,7 +1174,10 @@ differ only in `numStates` (same pops, modelled measures and preprocessing — a
 different curve, since log-likelihood is of the preprocessed data); one line per family over K, y =
 log-likelihood (the elbow) or BIC (panel option). Values are drawn as recorded — no smoothing, unlike
 the trend line, because with 3–5 points a fitted curve would invent the elbow. A run that did not
-converge is a hollow dot; the tooltip carries the run name and the gain over the previous K. Spec
+converge is a hollow dot; the tooltip carries the run name and the gain over the previous K. A run
+name holding more than one fit (a subset re-run, or two segmentations' runs) plots each fit as its own
+point, and their tooltips say another fit shares the name (`mixed`, as the profile heatmap's `fitMixed`); a mixed fit carries no gain
+and is no baseline for one, since its log-likelihood is of different observations. Spec
 `dataSource.precomputed: "hmmFit"` → `isPrecomputedSpec` (no population selection, same as the
 interaction matrix); `plot_summary_data` intercepts `chartType == "elbow"` before any `pop_df` read
 (`app/src/plotting/hmm_fit_curve.jl`); rows built by `utils/hmmElbow.ts`, marks by `buildHmmElbow`.

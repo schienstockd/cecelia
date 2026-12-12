@@ -47,8 +47,9 @@ ccid (`length_unit_um(nothing)`), so the store is told µm. An untouched axis is
 keeps what it holds (a Δt edit writes no spatial axis).
 """
 function apply_calibration_edit!(meta::AbstractDict, fields::AbstractDict)::Dict{String,Any}
-    # a person entered the XY scale: it is no longer the unit-less one the import marked
-    any(k -> haskey(fields, k), ("PhysicalSizeX", "PhysicalSizeY", "PhysicalSizeUnit")) &&
+    # a person entered the XY scale: it is no longer the unit-less one the import marked. The unit
+    # alone does not count — the dialog sends it with a Z-only edit, which leaves XY as assumed.
+    any(k -> haskey(fields, k), ("PhysicalSizeX", "PhysicalSizeY")) &&
         delete!(meta, PIXEL_UNIT_ASSUMED_KEY)
     # a person entered the frame interval: it is no longer declared, nominal or read off an irregular
     # series, so those markers go (unless the edit sets them itself)

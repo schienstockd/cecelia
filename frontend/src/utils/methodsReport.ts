@@ -3,7 +3,7 @@
 // and this builds the query for each. The text is the server's; nothing here rewrites it.
 // docs/ANALYSIS.md → *Methods report*.
 import type { HistoryParamsRow } from './chainFromHistory'
-import { safeNamePart } from './batchMovie'
+import { safeNamePart } from './safeName'
 import { downloadBlob } from '../plots/export'
 import { useToast } from '../composables/useToast'
 import type { Ref } from 'vue'

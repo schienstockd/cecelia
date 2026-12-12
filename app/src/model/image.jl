@@ -223,7 +223,6 @@ function img_label_files(img::CciaImage, value_name::AbstractString)::Vector{Pai
     out = Pair{String,String}[]
     for f in filenames[2:end]
         s = stem(f)
-        # chopprefix, not `s[length(base)+1:end]`: `length` counts characters, the index is bytes (a `µ` stem)
         suffix = startswith(s, base) && ncodeunits(s) > ncodeunits(base) ? String(chopprefix(s, base)) : s
         path = joinpath(img_labels_dir(img), String(f))
         isdir(path) && push!(out, suffix => path)
@@ -468,7 +467,6 @@ function img_track_value_names(img::CciaImage)::Vector{String}
     dir = img_label_props_dir(img)
     isdir(dir) || return String[]
     suffix = TRACK_PROPS_SUFFIX * ".h5ad"
-    # chopsuffix, not `f[1:end-length(suffix)]`: an index from the end lands inside a trailing `ü`
     sort!(String[String(chopsuffix(f, suffix)) for f in readdir(dir) if endswith(f, suffix)])
 end
 
@@ -509,7 +507,7 @@ function img_branch_value_names(img::CciaImage)::Vector{String}
     dir = img_label_props_dir(img)
     isdir(dir) || return String[]
     suffix = BRANCH_PROPS_SUFFIX * ".h5ad"
-    sort!(String[String(chopsuffix(f, suffix)) for f in readdir(dir) if endswith(f, suffix)])   # bytes, as above
+    sort!(String[String(chopsuffix(f, suffix)) for f in readdir(dir) if endswith(f, suffix)])
 end
 
 """The image's branch-labels directory — `{proj}/1/{uid}/branchLabels`. Skeleton label zarrs live
@@ -646,11 +644,14 @@ end
 function _read_channel_names(v::AbstractVector, meta)::Vector{String}
     acq = acquisition_channel_names(meta)
     kept = drop_legacy_channel_placeholders(v; acquisition = acq)
-    # a dropped placeholder's spelling still sits in picks saved on this image (`Ch1` = channel 1), so no
-    # channel may take it back from the acquisition settings exactly (ZEN names channel 0 `Ch1`): that
-    # channel gets `CH<i>`, which the resolver refuses for a saved `Ch1` (`_legacy_placeholder_shift`)
-    dropped = Set(String(v[i]) for i in eachindex(v) if kept[i] == "" && v[i] isa AbstractString && !isempty(v[i]))
-    fb = [n in dropped ? "" : n for n in acq]
+    # a dropped placeholder's spelling still sits in picks saved on this image or its legacy siblings
+    # (`Ch1` = channel 1), so no channel may take a `Ch<n>` back from the acquisition settings exactly
+    # (ZEN names channel 0 `Ch1`): a dropped channel never does, nor any channel a dropped spelling's.
+    # It gets `CH<i>`, which the resolver refuses for a saved `Ch1` (`_legacy_placeholder_shift`)
+    was_dropped(i) = kept[i] == "" && v[i] isa AbstractString && !isempty(v[i])
+    dropped = Set(String(v[i]) for i in eachindex(v) if was_dropped(i))
+    fb = [n in dropped || (i <= length(v) && was_dropped(i) && occursin(r"^Ch\d+$", n)) ? "" : n
+          for (i, n) in enumerate(acq)]
     unique_channel_names(kept; fallback = fb)
 end
 
@@ -728,9 +729,23 @@ function channel_index(ch, ch_names::AbstractVector{<:AbstractString};
         # is a hint, not a silent coercion. Guessing which channel was meant is what this resolver exists
         # to stop doing.
         near = findfirst(n -> lowercase(n) == lowercase(name), ch_names)
+        # …except `Ch<n>`: the old reader's 0-based placeholder (`Ch1` = channel 1, now `CH2` —
+        # `drop_legacy_channel_placeholders`) or ZEN's 1-based name (`Ch1` = channel 0). The string can't
+        # say which, so name both rather than steer to the case twin, which is only right for ZEN
+        old = match(r"^Ch(\d+)$", name)
+        n = isnothing(old) ? 0 : parse(Int, old[1])
+        hint = if n >= 1 && n + 1 <= length(ch_names)
+            ". '$name' is either an old 0-based name for channel $n (now '$(ch_names[n + 1])') or " *
+            "Zeiss's name for channel $(n - 1) (now '$(ch_names[n])') — pick the one it meant"
+        elseif name == "Ch0" && !isempty(ch_names)
+            ". 'Ch0' is an old 0-based name for channel 0, now '$(ch_names[1])'"
+        elseif !isnothing(near)
+            ". Did you mean '$(ch_names[near])'? (differs only in case)"
+        else
+            ""
+        end
         error("$what: no channel named '$name' in this image. Available: " *
-              (isempty(ch_names) ? "(none registered)" : join(ch_names, ", ")) *
-              (isnothing(near) ? "" : ". Did you mean '$(ch_names[near])'? (differs only in case)") *
+              (isempty(ch_names) ? "(none registered)" : join(ch_names, ", ")) * hint *
               ". Channel names are per image version — a saved chain may name a channel this version " *
               "does not have.")
     end
@@ -1013,7 +1028,10 @@ end
     img_is_calibrated(img) -> Bool
 
 Whether the image carries a real physical pixel size (`PhysicalSizeX` **and** `PhysicalSizeY` present
-and > 0). `PhysicalSizeZ` is not required — a 2D image legitimately has none.
+and > 0, with a unit the source really recorded). `PhysicalSizeZ` is not required — a 2D image
+legitimately has none. A size whose unit the import only assumed (`PIXEL_UNIT_ASSUMED_KEY`: a TIFF
+with ResolutionUnit NONE, its number labelled µm by Bio-Formats) is not calibrated — that number is
+pixels per pixel, the case this gate exists to stop; a calibration edit clears the mark.
 
 The companion to `img_physical_sizes`, which defaults a missing axis to `1.0` so that measures stay
 correct in pixel units. That default is deliberately indistinguishable from a genuine 1 µm/px, so any
@@ -1022,6 +1040,12 @@ consumer that *reports* µm (rather than just computing) needs this to tell "unc
 as microns. (`api_images_meta_get` keeps the same distinction for the UI by reading `meta` raw.)
 """
 img_is_calibrated(img::CciaImage)::Bool =
+    img_xy_size_recorded(img) && get(img.meta, PIXEL_UNIT_ASSUMED_KEY, false) !== true
+
+"""`PhysicalSizeX` and `PhysicalSizeY` present and > 0, whatever their unit — `img_is_calibrated` minus the
+assumed-unit rule. For a reader that must keep using an assumed scale something was already built on
+(a gating map drawn in µm), never to decide whether µm may be used."""
+img_xy_size_recorded(img::CciaImage)::Bool =
     _meta_positive(img, "PhysicalSizeX") && _meta_positive(img, "PhysicalSizeY")
 
 """One `meta` key, present and parseable and > 0. The definition of "recorded" for a scale — a
@@ -1080,7 +1104,9 @@ function img_defaulted_scale(img::CciaImage, need::Set{Symbol})::Dict{String,Str
     isempty(need) && return out
     m, axes, have = img.meta, img_axes(img), img_scale_axes(img)
     absent(keys...) = any(k -> (v = get(m, k, nothing); isnothing(v) || v == ""), keys)
-    bad(keys...) = absent(keys...) ? "missing" : "invalid"
+    # recorded and positive yet not `have`: only an assumed unit (`img_is_calibrated`) — used as µm
+    bad(keys...) = absent(keys...) ? "missing" :
+                   all(k -> _meta_positive(img, k), keys) ? "unknownUnit" : "invalid"
     if :XY ∈ need || :Z ∈ need
         if :XY ∉ have
             out["xy"] = bad("PhysicalSizeX", "PhysicalSizeY")
@@ -1171,22 +1197,37 @@ end
 
 """The `meta` flag saying an image's planes run the REVERSE of its `ori_path` file's: it was derived from
 a Z-flipped version (`store_z_flipped`). A settings re-read from that file is mirrored in Z for it
-(`_recover_acquisition_settings!`). Set by `copy_source_meta!`."""
+(`_recover_acquisition_settings!`). `true`, or `ORI_Z_UNKNOWN` when derived from a version whose order
+is not known (`store_z_reversed`); absent = the file's order. Set by `copy_source_meta!`."""
 const ORI_Z_REVERSED_KEY = "oriZReversed"
+"""`ORI_Z_REVERSED_KEY`'s value when the image's Z order against its file is not known."""
+const ORI_Z_UNKNOWN = "unknown"
+
+"""Read `ORI_Z_REVERSED_KEY` from an image's `meta`: `true`, `false` (absent), or `nothing` (`ORI_Z_UNKNOWN`)."""
+function ori_z_reversed(meta::AbstractDict)::Union{Bool,Nothing}
+    v = get(meta, ORI_Z_REVERSED_KEY, get(meta, Symbol(ORI_Z_REVERSED_KEY), false))
+    v === true ? true : v == ORI_Z_UNKNOWN ? nothing : false
+end
+
+"""`a ⊻ b` for Z orders that may be unknown (`nothing`): unknown if either is."""
+z_order_xor(a::Union{Bool,Nothing}, b::Union{Bool,Nothing})::Union{Bool,Nothing} =
+    (isnothing(a) || isnothing(b)) ? nothing : a ⊻ b
 
 """
     copy_source_meta!(dst, src; z_flipped = false) -> dst
 
 Carry `SOURCE_META_KEYS` from a source image's `meta` to a new image derived from it, and whether the
 new image runs Z-reversed against that file (`ORI_Z_REVERSED_KEY`): the source's own flag, turned
-again when the version it was made from is Z-flipped (`z_flipped`, `store_z_flipped`).
+again when the version it was made from is Z-flipped (`z_flipped`, `store_z_reversed`), and
+`ORI_Z_UNKNOWN` when either is unknown.
 """
-function copy_source_meta!(dst::AbstractDict, src::AbstractDict; z_flipped::Bool = false)
+function copy_source_meta!(dst::AbstractDict, src::AbstractDict; z_flipped::Union{Bool,Nothing} = false)
     for k in SOURCE_META_KEYS
         haskey(src, k) && (dst[k] = src[k])
     end
-    (get(src, ORI_Z_REVERSED_KEY, false) === true) ⊻ z_flipped ? (dst[ORI_Z_REVERSED_KEY] = true) :
-                                                                  delete!(dst, ORI_Z_REVERSED_KEY)
+    rev = z_order_xor(ori_z_reversed(src), z_flipped)
+    rev === false ? delete!(dst, ORI_Z_REVERSED_KEY) :
+                    (dst[ORI_Z_REVERSED_KEY] = something(rev, ORI_Z_UNKNOWN))
     dst
 end
 

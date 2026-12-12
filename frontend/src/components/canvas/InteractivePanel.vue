@@ -17,6 +17,8 @@ import { INTERACTIVE_VIEWS } from './interactiveViews'
 import { useVisualPanel } from '../../composables/useVisualPanel'
 import { plotHostToImageURL } from '../../plots/export'
 import { PAPER } from '../../plots/fixedColours'
+import ExportMenu from '../ExportMenu.vue'
+import { plotExportOptions } from '../../utils/exportOptions'
 
 const props = defineProps<{
   index: number; active: boolean; arrange?: ArrangeCmd | null; persistKey?: string
@@ -35,8 +37,7 @@ const entry = computed(() => INTERACTIVE_VIEWS[props.view])
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const viewRef = useTemplateRef<any>('viewRef')
 const exportFormats = computed<string[]>(() => viewRef.value?.exportFormats ?? [])
-const FMT_LABEL: Record<string, string> = { png: 'Image (PNG)', svg: 'Image (SVG)', csv: 'Data (CSV)' }
-function onExport(kind: string) { if (kind) viewRef.value?.exportAs?.(kind) }
+const onExport = (kind: string) => viewRef.value?.exportAs?.(kind)
 // plot-only, light-theme PNG for the PDF export — delegated to the view if it implements exportImage
 async function exportImage(): Promise<string | null> { return (await viewRef.value?.exportImage?.()) ?? null }
 // full vector <svg> for the board→SVG export — forwarded to the view (UMAP/gating strategy). Views
@@ -81,11 +82,8 @@ useVisualPanel(
               v-tooltip.top="'Duplicate this plot (same settings) to tweak one thing'"><i class="pi pi-copy" /></button>
       <button v-if="sendable" class="ip-iconbtn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('to-workbench')"
               v-tooltip.top="'Send to the Workbench'"><i class="pi pi-send" /></button>
-      <select v-if="exportFormats.length && !docked" class="ip-export" v-tooltip.top="'Export the shown plot'"
-              @change="onExport(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
-        <option value="">⤓ Export</option>
-        <option v-for="f in exportFormats" :key="f" :value="f">{{ FMT_LABEL[f] ?? f }}</option>
-      </select>
+      <ExportMenu v-if="exportFormats.length && !docked" :options="plotExportOptions(exportFormats)" :run="onExport"
+                  tooltip="Export the shown plot" />
     </template>
   </CanvasPanel>
 </template>
@@ -94,5 +92,4 @@ useVisualPanel(
 .ip-missing { padding: 1rem; }
 /* .ip-iconbtn → cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense */
 .ip-iconbtn:hover { color: var(--cc-text); border-color: var(--cc-border-hover); }
-.ip-export { max-width: 7rem; }
 </style>

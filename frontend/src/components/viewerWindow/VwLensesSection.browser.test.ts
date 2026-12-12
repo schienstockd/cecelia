@@ -20,4 +20,14 @@ describe('VwLensesSection', () => {
     expect(host.querySelector('[aria-label="Go to other"]')).toBeNull()
     expect(host.querySelector('[aria-label="Show scores of other"]')).not.toBeNull()
   })
+
+  it('marks a lens whose region run was re-run since as stale', () => {
+    const stale = row('old', 'HERE')
+    stale.lens.stale = 'region run "default" was re-run since — re-run Find similar'
+    const host = mountInto({
+      render: () => h(VwLensesSection, { lenses: [stale, row('fresh', 'HERE')], shownColumn: '', imageUid: 'HERE' }),
+    })
+    expect(host.querySelector('[aria-label="old is stale"]')?.textContent).toBe('stale')
+    expect(host.querySelector('[aria-label="fresh is stale"]')).toBeNull()
+  })
 })

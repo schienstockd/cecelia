@@ -86,7 +86,7 @@ function _run_task(task::CropImage, img::CciaImage, params::Dict{String,Any};
     # timestamp had no Δt to draw. (`read_ome_metadata` does now read the crop's flat layout too —
     # see the OME-ZARR dual-format section in CLAUDE.md — but ccid stays the authoritative source.)
     src_meta  = Dict{String,Any}(String(k) => v for (k, v) in get(raw, "meta", Dict{String,Any}()))
-    z_flipped = store_z_flipped(src_meta, string(filename))   # made from a Z-flipped version
+    z_flipped = store_z_reversed(img._dir, src_meta, string(filename), p.valueName; on_log)   # made from a Z-flipped version
     crop_meta = Dict{String,Any}(
         "crop_source_uid"        => img.uid,
         "crop_source_value_name" => p.valueName,

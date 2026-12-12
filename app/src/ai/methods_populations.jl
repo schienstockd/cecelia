@@ -26,7 +26,7 @@ end
 _mr_axis(c, chans) = (n = only(canonical_channel_columns([string(c)], chans));
                       n == string(c) ? methods_measure_phrase(n) : "$n intensity")
 # "A intensity vs B intensity" → "A vs B intensity"
-_mr_axes(x, y) = endswith(x, " intensity") && endswith(y, " intensity") ? "$(x[1:end-10]) vs $y" : "$x vs $y"
+_mr_axes(x, y) = endswith(x, " intensity") && endswith(y, " intensity") ? "$(chopsuffix(x, " intensity")) vs $y" : "$x vs $y"
 
 # `names`: path → the name a reader tells apart from the set's other populations (`_mr_pop_names`)
 function _mr_pop_detail(p, chans, names::Dict{String,String})::Tuple{Symbol,String}

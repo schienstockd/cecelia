@@ -9,7 +9,8 @@
 #
 # Set-scope; the viewer sends the image the lens is on. The run's other images come from its
 # clustfeatures entry (`_clustfeatures_part_of`) — the composition basis is shared across them, so the
-# signature carries; pixel geometry never does.
+# signature carries; pixel geometry never does. Each scored table records the region run it read
+# (`write_lens_record!`), so a re-run of that run marks the scores stale instead of leaving them current.
 
 struct LensQuery <: CciaTask end
 register_builtin_task!("clustRegions.lensQuery", LensQuery(); spec = joinpath(@__DIR__, "lensQuery.json"))
@@ -105,6 +106,8 @@ function _run_task(::LensQuery, imgs::Vector{CciaImage}, params::Dict{String,Any
         z = lens_similarity_scores(tb.X, tb.ok, sig, mu)
         props = img_label_props_path(m, p.valueName)
         label_props(props) |> add_obs(DataFrame("label" => tb.labels, col => z)) |> save!
+        # the region run these scores read — a later Cluster regions re-run flags them (`lens_score_stale`)
+        write_lens_record!(props, col[ncodeunits(LENS_SCORE_PREFIX)+1:end], p.regionSuffix)
         write_qc(m, "clustRegions.lensQuery", p.valueName, findings; output = col,
                  metrics = Dict{String,Any}("nScored" => count(tb.ok), "nInside" => m.uid == src.uid ? n_in : 0,
                                             "maxLift" => round(max_lift; digits = 3),

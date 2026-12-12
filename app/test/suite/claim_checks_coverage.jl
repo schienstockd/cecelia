@@ -170,3 +170,30 @@ end
     @test length(f) == 1 && f[1]["detail"]["evidence"]["images"] == ["c"]
     @test occursin("Z step unit", f[1]["short"])
 end
+
+# The import keeps the source's own unit, so one set can hold a pixel size of 40 nm and 0.04 µm, or a
+# frame interval of 30 s and 30000 ms — the same calibration. S1 compares them in µm / s: no
+# difference, and no unit difference either. Twin: a real 1000× difference still warns.
+@testset "claim checks: pixel size and interval compared in µm / s, not the recorded unit" begin
+    imgs = _cc_clean()
+    for img in imgs; img.meta["PhysicalSizeX"] = 0.04; end
+    imgs[3].meta["PhysicalSizeX"] = 40; imgs[3].meta["PhysicalSizeY"] = 596.0
+    imgs[3].meta["PhysicalSizeUnit"] = "nm"
+    imgs[4].meta["TimeIncrement"] = 30000; imgs[4].meta["TimeIncrementUnit"] = "ms"
+    imgs[5].meta["PhysicalSizeUnit"] = "micrometer"
+    rows = claim_record_table(ClaimScope(_cc_set(imgs), ["B/qc"], "live.track.speed"))
+    @test all(r -> r["vars"]["meta.PhysicalSizeX"] ≈ 0.04 && r["vars"]["meta.TimeIncrement"] ≈ 30.0, rows)
+    @test all(r -> r["vars"]["meta.PhysicalSizeUnit"] == "µm" && r["vars"]["meta.TimeIncrementUnit"] == "s", rows)
+    r = _cc_run(imgs)
+    @test isempty(_cc_codes(r))
+    @test isempty(_cc_find(r, "claim.within_tolerance"))
+    # a unit with no known factor keeps its value and its name: S1 names the unit
+    imgs[3].meta["PhysicalSizeUnit"] = "furlong"
+    vars3 = only(r["vars"] for r in claim_record_table(ClaimScope(_cc_set(imgs), ["B/qc"], "live.track.speed"))
+                 if r["image"] == "c")
+    @test vars3["meta.PhysicalSizeX"] == 40.0 && vars3["meta.PhysicalSizeUnit"] == "furlong"
+    # the clean twin's opposite: 40 µm beside 0.04 µm is a real difference
+    imgs = _cc_clean(); imgs[3].meta["PhysicalSizeX"] = 596.0
+    @test any(f -> f["detail"]["evidence"]["variable"] == "meta.PhysicalSizeX",
+              _cc_find(_cc_run(imgs), "claim.differs_across_images"))
+end

@@ -112,7 +112,8 @@ for (const [w, h] of [[260, 180], [540, 420]]) {
       const y = typeof d === 'number' ? d : d.y!
       return (y - lo) / (hi - lo) * axisPx - (m.opts.dy ?? 0)
     }
-    const rules = b.marks.filter((m: { mark: string, data: unknown[] }) => m.mark === 'ruleY' && typeof m.data[0] === 'number').map(up)
+    // a bracket line spans two fixed positions (x1/x2 numbers); the box's own rules read row fields
+    const rules = b.marks.filter((m: { mark: string, opts: { x1?: unknown } }) => m.mark === 'ruleY' && typeof m.opts.x1 === 'number').map(up)
     const texts = b.marks.filter((m: { mark: string, data: Array<{ label?: string }> }) =>
       m.mark === 'text' && m.data[0]?.label?.startsWith('p ')).map(up)
 
@@ -165,5 +166,44 @@ describe('compact letters within each population', () => {
     const fills = new Set(letterFills(resp()).map(([, f]: [string, string]) => f))
     expect(fills.size).toBe(1)
     expect(fills.has('#d00') || fills.has('#00d')).toBe(false)
+  })
+})
+
+// ── the reported chart (fragment counts, lab box): populations on x, one panel per genotype ──
+// Within each population MERTK is compared with WT, so the letters for one x position come from two
+// panels. With no facet channel every panel drew both panels' letters at that position: "a" over "b".
+describe('compact letters in a faceted chart', () => {
+  const panels = ['MERTK', 'WT']
+  const pops = ['P1', 'P2', 'P3']
+  const series = panels.flatMap(g => pops.map(p => ({ pop: p, value_name: 'T', uID: g, q1: 5, median: 10, q3: 20,
+                                                      lower: 0, upper: 60, mean: 12, n: 8, points: [0, 60] })))
+  const groups = series.map(s => `${s.uID} · ${s.pop}`)
+  const letters = ['a', 'a', 'a', 'a', 'b', 'a']          // P2 differs between the genotypes
+  const pairs = pops.map(p => ({ a: `MERTK · ${p}`, b: `WT · ${p}`, pAdj: p === 'P2' ? 0.01 : 0.5,
+                                 significance: p === 'P2' ? '*' : 'ns' }))
+  const r = { chartType: 'boxplot', measure: 'count', granularity: 'cell', series,
+              comparisons: { groups, letters, lettersScope: 'population', comparisonPairs: pairs } } as never
+  const build = (useLetters: boolean) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const b: any = buildPlotOptions(PlotStub, r, {
+      chartType: 'boxplot', legend: true, byImage: true, facetBy: 'image', palette: 'standard', userColors: '', fontSize: 11,
+      jitter: 'sina', pointSize: 2, pointOpacity: 1, colorData: true, logScale: false, grid: false,
+      rotateXLabel: false, rotate: false, yMin: '', yMax: '', nonNegative: true,
+      statsEnabled: true, statsShowNs: true, statsUseLetters: useLetters, statsUseStars: false,
+      colorOf: () => '#888', plotWidth: 500, plotHeight: 300,
+    } as never)
+    return b.marks as Array<{ mark: string, data: Array<{ x: number, label: string, fx?: string }>, opts: { fx?: string, x1?: unknown } }>
+  }
+  it('draws each letter in its own panel only', () => {
+    const drawn = build(true).filter(m => m.mark === 'text' && /^[a-z]+$/.test(m.data[0]?.label ?? ''))
+    expect(drawn.every(m => m.opts.fx === 'fx')).toBe(true)
+    const at = (panel: string, x: number) => drawn.filter(m => m.data[0].fx === panel && m.data[0].x === x).map(m => m.data[0].label)
+    expect(at('MERTK', 1)).toEqual(['a'])
+    expect(at('WT', 1)).toEqual(['b'])
+    for (const p of panels) for (const x of [0, 2]) expect(at(p, x)).toEqual(['a'])
+  })
+  it('draws no bracket between two panels', () => {
+    // every pair here joins MERTK to WT — there is no line inside one panel that could show it
+    expect(build(false).filter(m => m.mark === 'ruleY' && typeof m.opts.x1 === 'number')).toHaveLength(0)
   })
 })

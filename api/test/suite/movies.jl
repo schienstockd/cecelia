@@ -74,7 +74,7 @@ end
 
 # ONE sanitiser behind the image name, the user's suffix and the attr-composed basename — they used to
 # be three near-copies and only one of them stripped edge separators. Mirrored in the frontend by
-# `safeNamePart` (frontend/src/utils/batchMovie.ts), whose testset asserts the same cases.
+# `safeNamePart` (frontend/src/utils/safeName.ts), whose testset asserts the same cases.
 # A 3D movie renders through the keyframe renderer; its one quality knob is `render_quality`, and a
 # batch renders every image from the authored camera as a one-view timelapse.
 @testset "API: 3D render quality + batch 3D keyframes" begin

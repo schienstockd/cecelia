@@ -727,7 +727,7 @@ function exportAs(kind: string) {
   const stem = `${basis.value}_${props.suffix}`.replace(/[^\w.-]+/g, '_')
   if (kind === 'png') {   // light like every export: flip the overlays, then rasterise over the white ground
     forceLight.value = true
-    nextTick().then(() => plotHostToImageURL(plotEl.value, ground.value, { hiRes }))
+    return nextTick().then(() => plotHostToImageURL(plotEl.value, ground.value, { hiRes }))
       .then(url => url && downloadDataUrl(`${stem}.png`, url)).finally(() => { forceLight.value = false })
   }
   else if (kind === 'svg') {

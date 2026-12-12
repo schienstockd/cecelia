@@ -112,12 +112,13 @@ end
 # cell table, populations). Recorded at render time; compared when the figure is listed.
 
 # A segmentation as a figure's overlays read it: its labels version and store, its cell table and its
-# population trees (`gating/{vn}[__type].json`) — `nothing` when the image has no such segmentation.
+# population trees (`gating/{vn}[__type].json`, or a co-clustered sibling's when a cluster map is
+# borrowed — `pop_tree_sidecar`) — `nothing` when the image has no such segmentation.
 function _segmentation_stamp(img::CciaImage, vn::AbstractString)
     haskey(img.labels, String(vn)) || return nothing
     mt(p) = ispath(p) ? mtime(p) : nothing
-    trees = filter(isfile, unique([gating_path(img._dir, String(vn); pop_type = t)
-                                   for t in union(["flow"], keys(POP_TREE_SUFFIX))]))
+    trees = unique(filter(!isnothing, [pop_tree_sidecar(img, String(vn); pop_type = t)
+                                       for t in union(["flow"], keys(POP_TREE_SUFFIX))]))
     Dict{String,Any}("version" => resolve_version(img, :labels, String(vn)),
                      "labelsMtime" => mt(img_labels_path(img, String(vn))),
                      "propsMtime" => mt(img_label_props_path(img, String(vn))),

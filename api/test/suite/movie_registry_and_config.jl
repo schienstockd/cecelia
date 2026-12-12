@@ -519,6 +519,29 @@ end
             row(n) = only(filter(m -> m.name == n, movies_with_meta(uid)))
             @test row("lens1.png").lens["column"] == "spatial.lens.lens1" && "lens" in row("lens1.png").tags
             @test row("plain.png").lens === nothing
+            # the listing says when the region run the scores read was re-run since (`lens_score_stale`)
+            @test row("lens1.png").lens["stale"] == ""                  # no record yet: nothing to compare
+            run!(at) = Cecelia._write_clust_features!(props, "default", ["spatial.comp.x.default", "spatial.comp.y.default"],
+                                                      [img.uid]; family = "regions", at = at)
+            run!("2026-12-01T10:00:00"); Cecelia.write_lens_record!(props, "lens1", "default")
+            @test row("lens1.png").lens["stale"] == ""
+            run!("2026-12-02T10:00:00")
+            @test occursin("re-run Find similar", row("lens1.png").lens["stale"])
+            # a lens scored on two images: a re-run on the OTHER image alone makes it stale too
+            img2 = add_image!(s; name = "b"); img2.label_props = Dict("B" => "B.h5ad"); save!(img2)
+            props2 = Cecelia.img_label_props_path(img2, "B"); mkpath(dirname(props2)); cp(h5, props2)
+            feats2 = ["spatial.comp.x.default", "spatial.comp.y.default"]
+            for p in (props, props2)
+                Cecelia._write_clust_features!(p, "default", feats2, [img.uid, img2.uid]; family = "regions",
+                                               at = "2026-12-03T10:00:00")
+                Cecelia.write_lens_record!(p, "two", "default")
+            end
+            write(joinpath(fdir, "two.png"), "x")
+            register_movie!(uid, "two.png"; produced_by = "figure", image_uid = img.uid, auto_tags = ["lens"],
+                            lens = _clean_lens(merge(good, Dict("column" => "spatial.lens.two", "images" => [img2.uid])), img.uid))
+            @test row("two.png").lens["stale"] == ""
+            Cecelia._write_clust_features!(props2, "default", feats2, [img2.uid]; family = "regions", at = "2026-12-04T10:00:00")
+            @test startswith(row("two.png").lens["stale"], "on another image")
 
             obs() = col_names(label_props(props); data_type = :obs)
             @test _post(api_movies_delete, Dict("projectUid" => uid, "name" => "plain.png"))[1] == 200

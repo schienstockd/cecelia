@@ -61,8 +61,8 @@ function _read_acquisition_settings(src_path::AbstractString, run_dir::AbstractS
     end
 end
 
-"""Whether `img`'s planes run the reverse of its `ori_path` file's (`ORI_Z_REVERSED_KEY`)."""
-_ori_z_reversed(img)::Bool = get(img.meta, ORI_Z_REVERSED_KEY, false) === true
+"""Whether `img`'s planes run the reverse of its `ori_path` file's (`ORI_Z_REVERSED_KEY`); `nothing` when unknown."""
+_ori_z_reversed(img)::Union{Bool,Nothing} = ori_z_reversed(img.meta)
 
 """Which image of its source file `img` is (`meta.ori_series`, the series picker's index), 0 when unrecorded."""
 _source_series(img)::Int = (s = get(img.meta, "ori_series", nothing); s isa Real ? Int(s) : 0)
@@ -113,12 +113,13 @@ Put the source's acquisition settings into `zarr_meta["acquisition"]` when they 
 the source planned; otherwise record why not in `zarr_meta["acquisitionMissing"]`
 (`ACQUISITION_MISSING`). `z_reversed`: this store's planes run the reverse of the file's (it was made
 from a Z-flipped version, `ORI_Z_REVERSED_KEY`), so the settings are mirrored (`_mirror_acquisition_z!`)
-— the count check can't see a reversed axis. Only ADDS: a value already there is kept. Returns whether
+— the count check can't see a reversed axis; `nothing` (order unknown) refuses a Bright Z ramp
+(`_orient_acquisition_z!`). Only ADDS: a value already there is kept. Returns whether
 it filled settings.
 """
 function _recover_acquisition_settings!(zarr_meta::Dict{String,Any}, src_path::AbstractString,
                                         run_dir::AbstractString; series::Integer = 0,
-                                        z_reversed::Bool = false,
+                                        z_reversed::Union{Bool,Nothing} = false,
                                         on_log::Function = _ -> nothing)::Bool
     haskey(zarr_meta, "acquisition") && return false
     settings, reason = _read_acquisition_settings(src_path, run_dir; series = series, on_log = on_log)
@@ -126,7 +127,7 @@ function _recover_acquisition_settings!(zarr_meta::Dict{String,Any}, src_path::A
         zarr_meta["acquisitionMissing"] = _acquisition_missing(reason, src_path)
         return false
     end
-    if !_acquisition_describes_store(settings, zarr_meta) || (z_reversed && !_mirror_acquisition_z!(settings))
+    if !_acquisition_describes_store(settings, zarr_meta) || !_orient_acquisition_z!(settings, z_reversed)
         on_log("[INFO] Source acquisition settings not attached: the source's channels or z-planes " *
                "differ from this image's")
         zarr_meta["acquisitionMissing"] = _acquisition_missing("other-stack", src_path)

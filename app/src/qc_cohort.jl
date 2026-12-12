@@ -539,7 +539,7 @@ function cohort_value_names(set::CciaSet, fun_name::AbstractString)::Vector{Stri
         fdir = qc_fun_dir(img, fun_name)
         isdir(fdir) || continue
         for f in readdir(fdir)
-            endswith(f, ".json") && push!(vns, String(chopsuffix(f, ".json")))   # bytes: a value name may end in `ü`
+            endswith(f, ".json") && push!(vns, String(chopsuffix(f, ".json")))
         end
     end
     sort(collect(vns))

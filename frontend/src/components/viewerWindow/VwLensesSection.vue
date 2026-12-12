@@ -2,7 +2,8 @@
   The viewer window's Lenses section: the lens figures whose scores are on this image (Find similar saves
   one per run to Movies & figures — `composables/useVwLensQuery.ts`), newest first. Per lens: Show scores
   (colour the cells by its column), Go to (pin it again with the look it was found in — only on the image
-  the lens was drawn on; elsewhere the row is its scores here, there is no lens to go to), delete (the figure and its score column). Rename and tags are on Movies & figures. Hidden when the
+  the lens was drawn on; elsewhere the row is its scores here, there is no lens to go to), delete (the figure and its score column). A lens whose region run was re-run since says "stale"
+  (the listing's `lens.stale`): its scores stay, and Find similar again refreshes them. Rename and tags are on Movies & figures. Hidden when the
   image has none (docs/todo/LENS_QUERY_PLAN.md → P2).
 -->
 <script setup lang="ts">
@@ -29,6 +30,8 @@ const save = (l: LensFigureRow) => commit(l.name, l.displayName, v => emit('rena
              @keyup.enter="save(l)" @keyup.esc="cancel" @blur="save(l)" />
       <span v-else class="vw-lens-name cc-fs-2xs vw-grow" v-tooltip.bottom="'Click to rename'"
             @click="start(l.name, l.displayName || l.label)">{{ l.label }}</span>
+      <span v-if="l.lens.stale" class="cc-muted-warn cc-fs-2xs" v-tooltip.bottom="l.lens.stale"
+            :aria-label="`${l.label} is stale`">stale</span>
       <CcToggle :model-value="props.shownColumn === l.lens.column" :aria-label="`Show scores of ${l.label}`"
                 v-tooltip.bottom="'Show scores — colour the cells by how like this lens they are'"
                 @update:model-value="(on: boolean) => emit('showScores', l, on)" />
