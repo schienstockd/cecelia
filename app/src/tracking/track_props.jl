@@ -83,24 +83,27 @@ Per-track property table keyed by `track_id` (one row per track; `track_id > 0` 
 aggregates of each requested **cell** column joined by `track_id`:
 - numeric → `{m}.mean / .median / .sum / .qUp / .qLow / .sd`
 - categorical (e.g. `live.cell.hmm.state.*`) → per-category within-track frequency `{m}.{cat}`
+- a base in `both` → the numeric aggregates, plus the frequencies when the detector reads it categorical
 
 The numeric/categorical split is detected **automatically** from each column's decoded type +
 values (see `_is_categorical_col`): strings (e.g. `hmm.transitions = "1.3"`) and integer code sets
 (e.g. `hmm.state ∈ {1,2,3}`) → categorical; continuous floats (e.g. `speed = 10.12`) → numeric. A
 `var` column (morphology / intensity) is always numeric, whatever its values. No
 config map (replaces the old R `config.yml` `parameters.labelStats`). `categorical`/`numeric` are
-escape-hatch overrides that force a column's classification when the heuristic misreads it.
+escape-hatch overrides that force a column's classification when the heuristic misreads it; `both`
+(`track_both_bases`) is for a base the caller names both ways (`x.mean` and `x.1`, two gates of one tree).
 
 Compute-on-read; nothing persisted. Ports R `tracksInfo`.
 """
 function track_props(img::CciaImage; value_name::Union{AbstractString,Nothing}=nothing,
-                     cell_measures=String[], categorical=String[], numeric=String[],
+                     cell_measures=String[], categorical=String[], numeric=String[], both=String[],
                      include_motility::Bool=true,
                      quantiles::Tuple{Float64,Float64}=(0.95, 0.05))::DataFrame
     vn = resolve_value_name(img, value_name)
     cell_measures = String.(collect(cell_measures))
     categorical   = String.(collect(categorical))
     numeric       = String.(collect(numeric))
+    both          = String.(collect(both))
 
     # segmentation isn't tracked (no track_id column) → no tracks. Return an empty, well-formed table
     # rather than indexing a missing column (was an unhandled 500 on a track-grained gating plot).
@@ -136,12 +139,19 @@ function track_props(img::CciaImage; value_name::Union{AbstractString,Nothing}=n
         m in names(cell) || continue
         g = groupby(cell, :track_id)
         # auto-detect type from the decoded column; `categorical`/`numeric` kwargs force the call
+        is_var = _is_var_measure(var_cols, m)
         is_cat = m in categorical ? true :
-                 (m in numeric || _is_var_measure(var_cols, m)) ? false :
+                 (m in numeric || m in both || is_var) ? false :
                  _is_categorical_col(cell[!, m], m)
-        if is_cat
+        # `both`: a base the caller names as `{m}.mean` AND as `{m}.{level}` (two gates of one tree) gets
+        # the aggregates and the shares the detector would give it, so each gate reads the column it reads
+        # alone — forcing it numeric took the share gate's column away, and the reverse the `.mean` one
+        shares = is_cat || (m in both && !is_var && _is_categorical_col(cell[!, m], m))
+        if shares
             cats = sort(unique(_catkey(v) for v in cell[!, m]
                                if !(v isa Missing) && !(v isa Real && !isfinite(v))))
+            # beside the aggregates, a level spelled like one (a string code "mean") would collide
+            is_cat || filter!(c -> !("." * c in _TRACK_NUM_AGG_SUFFIXES), cats)
             freq = combine(g) do d
                 n = nrow(d); vals = d[!, m]
                 DataFrame(Dict(Symbol("$m.$c") =>
@@ -149,7 +159,8 @@ function track_props(img::CciaImage; value_name::Union{AbstractString,Nothing}=n
                     for c in cats))
             end
             out = leftjoin(out, freq, on=:track_id)
-        else
+        end
+        if !is_cat
             agg = combine(g,
                 m => (x -> _f_mean(x))            => Symbol("$m.mean"),
                 m => (x -> _f_median(x))          => Symbol("$m.median"),
@@ -306,8 +317,8 @@ The `bases` that `cols` names ONLY through a numeric aggregate (`area.mean`, `li
 the `numeric` override to hand `track_props` beside `cell_measures = bases`. Asking for `{base}.mean`
 already says the base is a quantity; left to `_is_categorical_col`, a small-integer obs base reads as a
 code set on some images, `track_props` emits `{base}.{level}` there, and the requested column is simply
-absent on those images. A base also named by a category frequency (`{base}.{level}`) is left to the
-detector. `nothing` / empty `cols` → none.
+absent on those images. A base also named by a category frequency (`{base}.{level}`) is
+`track_both_bases`'. `nothing` / empty `cols` → none.
 """
 function track_numeric_bases(cols, bases)::Vector{String}
     (cols === nothing || isempty(cols)) && return String[]
@@ -316,10 +327,32 @@ function track_numeric_bases(cols, bases)::Vector{String}
     for b in String.(collect(bases))
         named = filter(c -> startswith(c, b * "."), want)
         isempty(named) && continue
-        all(c -> any(suf -> c == b * suf, _TRACK_NUM_AGG_SUFFIXES), named) && push!(out, b)
+        all(c -> _is_num_agg_of(c, b), named) && push!(out, b)
     end
     unique(out)
 end
+
+"""
+    track_both_bases(cols, bases) -> Vector{String}
+
+The `bases` that `cols` names through a numeric aggregate (`x.mean`) AND through anything else — a
+category share (`x.1`). The `both` override to hand `track_props` beside `track_numeric_bases`: a gating
+tree's columns are fetched in one call, so a gate on `x.mean` beside a gate on `x.1` asks for both, and
+either override alone leaves one gate's column absent (an empty population, no error). `nothing` / empty
+`cols` → none.
+"""
+function track_both_bases(cols, bases)::Vector{String}
+    (cols === nothing || isempty(cols)) && return String[]
+    want = String.(collect(cols))
+    out = String[]
+    for b in String.(collect(bases))
+        named = filter(c -> startswith(c, b * "."), want)
+        any(c -> _is_num_agg_of(c, b), named) && !all(c -> _is_num_agg_of(c, b), named) && push!(out, b)
+    end
+    unique(out)
+end
+
+_is_num_agg_of(c, b) = any(suf -> c == b * suf, _TRACK_NUM_AGG_SUFFIXES)
 
 """
     track_name_sets(img, value_name) -> (; direct, cell) | nothing

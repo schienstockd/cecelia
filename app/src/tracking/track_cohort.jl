@@ -293,6 +293,34 @@ simply a lie, since "pick track 2001" has no answer if 2001 was never sent.
 """
 function track_group_paths(g::TrackPlotGroup; limit::Int = 500, ids = String[],
                            color_by::AbstractString = "", occupancy::Bool = false)
+    only(track_groups_paths([g]; limit = limit, ids = ids, color_by = color_by, occupancy = occupancy))
+end
+
+"""
+    track_groups_paths(groups; limit, ids, color_by, occupancy) -> Vector{NamedTuple}
+
+[`track_group_paths`] for every group of one plot, with ONE colour kind across them. The plot draws
+every facet on one colour scale, so a kind settled per group (one condition's images reading `color_by`
+as a code set, another's as a quantity) put one group's values on the wrong scale — numbers drawn as
+categories, or string codes on the numeric ramp. The rule is the per-group one, over every group's
+sources (`_track_colour_kind`).
+"""
+function track_groups_paths(groups; limit::Int = 500, ids = String[],
+                            color_by::AbstractString = "", occupancy::Bool = false)
+    geo = [_track_group_geometry(g; limit = limit, ids = ids, occupancy = occupancy) for g in groups]
+    reads = [isempty(color_by) ? [] : _track_colour_reads(g, x.shown_keys, x.owner, color_by)
+             for (g, x) in zip(groups, geo)]
+    cat = _track_colour_kind(reduce(vcat, reads; init = []))
+    map(zip(groups, geo, reads)) do (g, x, rs)
+        kind = isempty(rs) ? "none" : cat ? "categorical" : "numeric"
+        (; paths = x.paths, values = _track_colour_values(rs, x.owner, cat),
+           color_by = (kind == "none" ? "" : String(color_by)),
+           color_kind = kind, total = length(x.order), shown = length(x.shown_keys),
+           step_scale = track_step_scale(pooled_track_frame([s.df for s in g.sources]), g.spatial))
+    end
+end
+
+function _track_group_geometry(g::TrackPlotGroup; limit::Int, ids, occupancy::Bool)
     labels = _track_source_labels(g)
     want_ids = Set{String}(String.(ids))
     all_paths = Dict{String,Any}()
@@ -322,12 +350,7 @@ function track_group_paths(g::TrackPlotGroup; limit::Int = 500, ids = String[],
     shown_keys = isempty(want_ids) ? first(order, max(limit, 0)) :
                  String[k for k in order if owner[k][2] in want_ids]
     paths = Dict{String,Any}(k => all_paths[k] for k in shown_keys)
-
-    values, kind = isempty(color_by) ? (Dict{String,Any}(), "none") :
-                   _track_group_values(g, shown_keys, owner, color_by)
-    (; paths = paths, values = values, color_by = (kind == "none" ? "" : String(color_by)),
-       color_kind = kind, total = length(order), shown = length(shown_keys),
-       step_scale = track_step_scale(pooled_track_frame([s.df for s in g.sources]), g.spatial))
+    (; paths, order, shown_keys, owner)
 end
 
 # The per-track colour values for the shown tracks, read from each source's own per-track table.
@@ -343,15 +366,13 @@ end
 # member cells, but its colour is `track_props` over every cell of the track — the motility columns can
 # only be whole-track (`{vn}__tracks.h5ad`), so the aggregates match them. The picker's tooltip says so.
 #
-# ONE kind for the group. A column `track_props` builds is a quantity BY CONSTRUCTION, so it is never
-# sniffed: a named numeric aggregate (`{base}.sum`, its base forced numeric by `track_numeric_bases` so
-# every source emits it — a small-count base read as a code set emitted `{base}.{level}` instead) and a
-# category share (`clusters.leiden.3`, a 0–1 fraction the code-set name rule would call a category). A
-# `.sum` of 0/1 flags has few integer levels and would read as categorical. Any other column is sniffed
-# per source, and the group is categorical when EVERY source reads it so — or when any source holds it as
-# strings, which have no place on a numeric scale.
-function _track_group_values(g::TrackPlotGroup, shown_keys, owner, color_by::AbstractString)
-    values = Dict{String,Any}()
+# ONE kind for the plot (`_track_colour_kind`). A column `track_props` builds is a quantity BY
+# CONSTRUCTION, so it is never sniffed: a named numeric aggregate (`{base}.sum`, its base forced numeric
+# by `track_numeric_bases` so every source emits it — a small-count base read as a code set emitted
+# `{base}.{level}` instead) and a category share (`clusters.leiden.3`, a 0–1 fraction the code-set name
+# rule would call a category). A `.sum` of 0/1 flags has few integer levels and would read as
+# categorical. Any other column is sniffed per source.
+function _track_colour_reads(g::TrackPlotGroup, shown_keys, owner, color_by::AbstractString)
     by_src = Dict{Int,Vector{String}}()
     for k in shown_keys; push!(get!(by_src, owner[k][1], String[]), k); end
     reads = []
@@ -370,8 +391,16 @@ function _track_group_values(g::TrackPlotGroup, shown_keys, owner, color_by::Abs
               _is_categorical_col(col, color_by)
         push!(reads, (; ks, tids = tp[!, :track_id], col, cat))
     end
-    isempty(reads) && return (values, "none")
-    cat = all(r -> r.cat, reads) || any(r -> !(nonmissingtype(eltype(r.col)) <: Real), reads)
+    reads
+end
+
+# Categorical when EVERY source (of every group) reads the column so — or when any source holds it as
+# strings, which have no place on a numeric scale. Not whichever source or group came first.
+_track_colour_kind(reads)::Bool =
+    !isempty(reads) && (all(r -> r.cat, reads) || any(r -> !(nonmissingtype(eltype(r.col)) <: Real), reads))
+
+function _track_colour_values(reads, owner, cat::Bool)
+    values = Dict{String,Any}()
     for r in reads
         want = Dict{String,String}(owner[k][2] => k for k in r.ks)
         for (j, tid) in enumerate(r.tids)
@@ -381,7 +410,7 @@ function _track_group_values(g::TrackPlotGroup, shown_keys, owner, color_by::Abs
             values[key] = cat ? string(v) : (v isa Real && !isnan(Float64(v)) ? Float64(v) : nothing)
         end
     end
-    (values, cat ? "categorical" : "numeric")
+    values
 end
 
 """

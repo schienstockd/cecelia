@@ -201,7 +201,7 @@ export window_measures, track_window_measures, window_span, WINDOW_CELL_COLS, WI
 export approach_columns, step_approach, approach_index, approach_measures,
        contact_col_regex, approach_cell_col, approach_track_col, is_stale_track_measure,
        drop_stale_approach!
-export TrackPlotGroup, TrackPlotSource, track_plot_groups, track_group_paths, track_group_diagnostics,
+export TrackPlotGroup, TrackPlotSource, track_plot_groups, track_group_paths, track_groups_paths, track_group_diagnostics,
        track_group_headings
 export track_group_frame
 export track_group_images, track_group_value_name, track_group_pop

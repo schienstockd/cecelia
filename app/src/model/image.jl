@@ -666,11 +666,19 @@ Identified by provenance — the old default's exact spelling AT its 0-based pos
 alone: Zeiss ZEN names channel 0 `Ch1`, bioformats2raw `CH1`, and the resolver compares names
 case-insensitively, so a kept legacy `Ch1` (channel 1) would silently resolve to another image's
 channel 0. A name the acquisition settings give that same channel is real (a ZEN `ChS1, Ch1`
-pair keeps its `Ch1`), and so is any name not at its legacy position (`["Ch1", "Ch2"]` from ZEN).
+pair keeps its `Ch1`), and so is any name not at its legacy position (`["Ch1", "Ch2"]` from ZEN). A
+list holding another ZEN detector name (`ChS1`, `ChA`, a `Ch<n>` off its legacy position) is ZEN's
+own naming throughout, so its `Ch1, Ch2` stay real even with no acquisition settings to say so — the old
+reader never wrote a `Ch…` name other than its placeholders.
 """
 function drop_legacy_channel_placeholders(names::AbstractVector;
                                           acquisition::AbstractVector = String[])
     out = collect(Any, names)
+    zen = any(enumerate(out)) do (i, n)
+        # a detector name — `ChS1`, `ChA`, `Ch3` — not any word that starts so (`Cherry`, `ChR2`)
+        n isa AbstractString && occursin(r"^Ch(?:S\d+|[A-Z]|\d+)$", n) && String(n) != "Ch$(i - 1)"
+    end
+    zen && return out
     for (i, n) in enumerate(out)
         n isa AbstractString || continue
         String(n) == "Ch$(i - 1)" || continue

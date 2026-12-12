@@ -232,9 +232,9 @@ function api_track_paths(req::HTTP.Request)
     try
         out = Any[]
         eff_color, eff_kind = "", "none"
-        for g in groups
-            p = track_group_paths(g; limit = limit, ids = ids, color_by = color_by,
-                                  occupancy = occupancy)
+        # ONE colour kind across the groups: every facet is drawn on one scale (`track_groups_paths`)
+        for (g, p) in zip(groups, track_groups_paths(groups; limit = limit, ids = ids, color_by = color_by,
+                                                     occupancy = occupancy))
             # a column this image lacks falls back to uncoloured for THAT group; the top-level answer is
             # what the picker should show, so it reports the colour any group actually resolved
             if p.color_kind != "none" && eff_kind == "none"

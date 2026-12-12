@@ -439,13 +439,15 @@ Per-track property table keyed by `track_id` (one row per track; `track_id > 0` 
 aggregates of each requested **cell** column joined by `track_id`:
 - numeric → `{m}.mean / .median / .sum / .qUp / .qLow / .sd`
 - categorical (e.g. `live.cell.hmm.state.*`) → per-category within-track frequency `{m}.{cat}`
+- a base in `both` → the numeric aggregates, plus the frequencies when the detector reads it categorical
 
 The numeric/categorical split is detected **automatically** from each column's decoded type +
 values (see `_is_categorical_col`): strings (e.g. `hmm.transitions = "1.3"`) and integer code sets
 (e.g. `hmm.state ∈ {1,2,3}`) → categorical; continuous floats (e.g. `speed = 10.12`) → numeric. A
 `var` column (morphology / intensity) is always numeric, whatever its values. No
 config map (replaces the old R `config.yml` `parameters.labelStats`). `categorical`/`numeric` are
-escape-hatch overrides that force a column's classification when the heuristic misreads it.
+escape-hatch overrides that force a column's classification when the heuristic misreads it; `both`
+(`track_both_bases`) is for a base the caller names both ways (`x.mean` and `x.1`, two gates of one tree).
 
 Compute-on-read; nothing persisted. Ports R `tracksInfo`.
 

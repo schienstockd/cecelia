@@ -1099,6 +1099,18 @@ end
         @test tc.color_kind == "numeric"
         @test Set(keys(tc.values)) == Set(keys(tc.paths))
         @test all(v -> v isa Float64, values(tc.values))
+        # (d) the same disagreement ACROSS groups (one per image): every facet is drawn on one scale, so
+        # the plot settles ONE kind — not each group its own, with the first one reported on top
+        split = track_groups_paths(gs2; limit = 40, color_by = "track.code")
+        @test [x.color_kind for x in split] == ["numeric", "numeric"]
+        @test all(x -> all(v -> v isa Float64, values(x.values)), split)
+        @test track_group_paths(gs2[1]; limit = 40, color_by = "track.code").color_kind == "categorical"
+        # …and when every group reads it as a code set, every group is categorical
+        tl2 = Int.((label_props(img_track_props_path(i2, "B")) |> as_df).label)
+        put_obs!(img_track_props_path(i2, "B"), DataFrame("label" => tl2, "track.code" => Float64.(tl2 .% 3)))
+        both = track_groups_paths(gs2; limit = 40, color_by = "track.code")
+        @test [x.color_kind for x in both] == ["categorical", "categorical"]
+        @test all(x -> all(v -> v isa String, values(x.values)), both)
 
         # the diagnostics battery over a group, pooled through pooled_track_frame
         d = track_group_diagnostics(gs4[1]; max_lag = 4)

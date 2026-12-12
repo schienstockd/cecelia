@@ -736,6 +736,9 @@ end
     @test legacy(["Ch1", "Ch2", "Ch3"]) == ["Ch1", "Ch2", "Ch3"]             # ZEN's 1-based names are real
     @test legacy(["ChS1", "Ch1"]; m = zen("ChS1", "Ch1")) == ["ChS1", "Ch1"] # the acquisition gives it: real
     @test legacy(["Ch1", "Ch0"]) == ["Ch1", "Ch0"]                           # not at its legacy position
+    @test legacy(["ChS1", "Ch1", "Ch2"]) == ["ChS1", "Ch1", "Ch2"]           # ZEN's own naming, no acquisition
+    @test legacy(["DAPI", "Ch1", "Cherry"]) == ["DAPI", "CH2", "Cherry"]     # a stain named Ch… is no detector
+    @test legacy(["ChR2", "Ch1"]) == ["ChR2", "CH2"]
     # the helper itself: a name the acquisition gives that channel is real, up to its last channel
     @test drop_legacy_channel_placeholders(["ChS1", "Ch1"]; acquisition = ["ChS1", "Ch1"]) == ["ChS1", "Ch1"]
     @test drop_legacy_channel_placeholders(["Ch0", "Ch1"]; acquisition = ["Ch1"]) == ["", ""]

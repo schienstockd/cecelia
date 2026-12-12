@@ -977,7 +977,8 @@ docs/TODO.md.)
   an image with none of a category is a 0, not a missing point — within its clustering RUN for a cluster
   column: images of different runs don't share a category set, so an image whose run has no "Directed"
   gives no Directed point (not a false 0), and an unnamed ID there is qualified by its run
-  (`1 (run KDIeEm)`) rather than pooled with another run's ID 1. Compare-by-attribute and the group tests
+  (`1 (run KDIeEm)`; `1 (unrecorded run)` for a legacy entry beside a recorded run) rather than pooled
+  with another run's ID 1 — as on the frequency chart and the composition heatmap. Compare-by-attribute and the group tests
   apply as for any distribution chart; the Split-by and summary-level controls are hidden (the category
   IS the split, the image IS the unit). Boxes split by a category keep one colour per level across
   populations (its palette slot), not a hue per box.
@@ -1163,7 +1164,9 @@ spec's speed/angle rows, and a plotted correlate read like a modelled measure. R
 `_hmm_profile_fit` before the frame is read, in all four `plot_summary_data` methods. Across images the
 records must agree (all fields but the per-image `at`): a column re-run on a subset leaves the others
 holding the earlier run's record, so the response then carries `fitMixed: true` instead of `fit`, the
-rows are the requested ones, and the footer warns "Mixed HMM runs".
+rows are the requested ones, and the footer warns "Mixed HMM runs". So does an image whose column holds
+decoded states but no record (fitted before records existed) beside one with a record; an all-NaN
+column (a re-run that decoded nothing) plots no state and is skipped.
 
 **HMM state count (`elbow` chart, `hmm_state_count.json`) — a second precomputed readout.** Every
 HMM run recorded on the selected images (`{props}.hmmfit.json`), grouped into FAMILIES of runs that
