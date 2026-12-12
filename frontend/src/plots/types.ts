@@ -299,8 +299,9 @@ export interface PlotDataResponse {
   compare?: 'pops' | 'slices'
   atOptions?: string[]
   at?: string
-  // images whose same-named run measured something else (another structure / populations / bands) and
-  // were left out — proximity plots only (`matching_run_images`, image_metrics.jl)
+  // images left out of the plot: their same-named run measured something else (structure, populations,
+  // bands or null) — every per-image metric source and the proximity matrix (`matching_run_images`,
+  // image_metrics.jl, plot_data.jl) — or they lack the run (edge profile, edge_profile.jl)
   nSkipped?: number
   popFractionsChanged?: boolean   // a track run's share rows: today's gates give other shares than it clustered on
   // proximity from a region edge: the axis is signed (negative inside, 0 = the edge), per-column band
