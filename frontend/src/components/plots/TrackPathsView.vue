@@ -41,12 +41,13 @@
 -->
 <script setup lang="ts">
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef } from 'vue'
+import { ref, computed, toRef, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef } from 'vue'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import PlotSpinner from './PlotSpinner.vue'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf, figureToSvg } from '../../plots/export'
 import { useDataRefresh } from '../../composables/useDataRefresh'
-import { debouncedLatest, latestRun } from '../../utils/debouncedLatest'
+import { useTrackValueNames } from '../../composables/useTrackValueNames'
+import { debouncedLatest } from '../../utils/debouncedLatest'
 import { followSelection, selectionMissed, EMPTY_TRACK_SELECTION,
          type CanvasTrackSelection } from '../../lib/trackSelection'
 import { usePlotResize } from '../../composables/usePlotResize'
@@ -98,9 +99,12 @@ const props = defineProps<{
 // the FIRST selected image answers "which segmentations / which columns" — the pickers are about the
 // vocabulary, and asking every image for it would offer columns half the cohort lacks
 const imageUid = computed(() => props.imageUids[0] ?? '')
-// a TRACKED segmentation, never 'default' or the active one — see resolveTrackValueName
-const trackedNames = ref<string[]>([])
-const activeName = ref('')            // the segmentation the rest of the app is pointed at
+// a TRACKED segmentation, never 'default' or the active one — see resolveTrackValueName.
+// The track vocabulary — value names, the per-track `columns` this plot colours by, and `activeName`
+// (the segmentation the rest of the app is pointed at) — through the shared loader (latest-wins on an
+// image switch). This view awaits `reloadVocab()` before its own load, so the composable's watch is off.
+const { valueNames, trackedNames, activeName, columns: colorOptions, answered, reload: reloadVocab } =
+  useTrackValueNames(toRef(props, 'projectUid'), imageUid, computed(() => valueName.value), { auto: false })
 const valueName = computed({
   get: () => resolveTrackValueName(props.state.valueName, trackedNames.value, valueNames.value,
                                    activeName.value),
@@ -137,8 +141,6 @@ interface PathsResponse {
 }
 
 const data = ref<PathsResponse | null>(null)
-const valueNames = ref<string[]>([])
-const colorOptions = ref<string[]>([])
 const loading = ref(false)
 // board idle (utils/plotReady): a board export / headless render waits on this load, not a guess
 useDelayedLoading(loading)
@@ -161,29 +163,11 @@ const follow = computed(() =>
 const pinned = computed(() => follow.value?.ids ?? [])
 const effectiveValueName = computed(() => follow.value?.valueName || valueName.value)
 
-// latest-wins: an image switch whose earlier reply lands last must not offer that image's columns (and
-// clear a colour-by the current image does have)
-const columnsLoader = latestRun<string>(async (q, isCurrent) => {
-  try {
-    const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]
-                              valueName?: string; columns?: string[] }>(`/api/gating/channels?${q}`)
-    if (!isCurrent()) return
-    valueNames.value = d.valueNames ?? []
-    trackedNames.value = d.trackedValueNames ?? []
-    activeName.value = d.valueName ?? ''
-    // `columns` for popType=track IS the motility set (speed, displacement, straightness, …) — one
-    // value per track already. NOT `trackAggregates`, which is the list of aggregate SUFFIXES
-    // ("mean", "median", …); offering those as columns would have put "mean" in this picker.
-    colorOptions.value = d.columns ?? []
-    if (colorBy.value && !colorOptions.value.includes(colorBy.value)) colorBy.value = ''
-  } catch (e) {
-    if (isCurrent()) error.value = e instanceof Error ? e.message : String(e)
-  }
-})
-function loadColumns(): Promise<void> {
-  if (!props.projectUid || !imageUid.value) { columnsLoader.cancel(); valueNames.value = []; colorOptions.value = []; return Promise.resolve() }
-  return columnsLoader.run(`projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
-    (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : ''))
+// a colour-by the current image does not have is cleared once ITS list lands — not with no image
+// chosen, nor after a failed load: an empty or previous image's list says nothing about the saved pick
+async function loadColumns(): Promise<void> {
+  await reloadVocab()
+  if (answered.value && colorBy.value && !colorOptions.value.includes(colorBy.value)) colorBy.value = ''
 }
 
 /** The cohort query: the board's compare/population context, translated once (plots/trackGroups.ts). */
@@ -235,7 +219,7 @@ function load() { runLoad.schedule() }
 onMounted(async () => { await loadColumns(); await load() })
 // a tracking or correction run rewrites exactly what this draws — the ONE refresh chokepoint, so the
 // global autoRefreshOnTask setting governs it like every other plot
-useDataRefresh(() => props.imageUids, () => { loadColumns(); load() })
+useDataRefresh(() => props.imageUids, () => { void loadColumns(); load() })
 watch([() => props.projectUid, imageUid], async () => { await loadColumns(); await load() })
 // one watcher over the whole cohort query, so a compare-mode / population / family change refetches
 // without a per-prop list that can fall behind the params it builds
@@ -416,7 +400,7 @@ async function render() {
 // request behind it, so without the wheel the control looks like it did nothing.
 const plotBox = usePlotResize(host, render, { slowPaint: true })
 const redrawing = plotBox.redrawing
-onBeforeUnmount(() => { node?.remove(); node = null; columnsLoader.cancel() })
+onBeforeUnmount(() => { node?.remove(); node = null })
 // `showEnds` is a REDRAW, not a refetch — the endpoints are derived from points the panel already
 // holds, so the toggle must be in this list and not in the load watchers above.
 watch([mode, rows, split, showEnds, claudeTrackIds], () => nextTick(() => plotBox.redraw()))

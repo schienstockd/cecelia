@@ -31,7 +31,7 @@
   that hit-testing would have to agree with. SVG also gives the board's vector export for free.
 -->
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef } from 'vue'
+import { ref, computed, toRef, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef } from 'vue'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import CollapsibleSection from '../CollapsibleSection.vue'
 import PlotSpinner from './PlotSpinner.vue'
@@ -39,7 +39,7 @@ import { useDataRefresh } from '../../composables/useDataRefresh'
 import { useFieldDraft } from '../../composables/useFieldDraft'
 import { useViewerStore } from '../../stores/viewer'
 import { getJson } from '../../utils/api'
-import { latestRun } from '../../utils/debouncedLatest'
+import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { usePlotResize } from '../../composables/usePlotResize'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf, svgDoc, svgEsc }
   from '../../plots/export'
@@ -121,9 +121,12 @@ const imageUid = computed(() => (props.state.imageUid && props.imageUids.include
 // a TRACKED segmentation, never 'default' or merely the active one. The worklist shipped with
 // `valueName ?? 'default'` hardcoded and reported "nothing to review" on an image with 31 candidates,
 // because `default` was untracked and the tracks lived under `memTom` — see resolveTrackValueName.
-const trackedNames = ref<string[]>([])
-const activeName = ref('')
-const valueNames = ref<string[]>([])
+// Which segmentations this image has — the shared loader (latest-wins on an image switch); this view
+// awaits `reloadValueNames()` before its own load, so the composable's own watch is off.
+const { valueNames, trackedNames, activeName, reload: reloadValueNames } = useTrackValueNames(
+  toRef(props, 'projectUid'), imageUid, computed(() => valueName.value), { auto: false })
+// `wanted` is the RESOLVED name (empty until the lists load): a saved name the image has untracked
+// would make the server echo it instead of naming the image's active tracked segmentation
 const valueName = computed({
   get: () => resolveTrackValueName(props.state.valueName, trackedNames.value, valueNames.value,
                                    activeName.value),
@@ -264,22 +267,6 @@ const summary = computed(() => {
 })
 
 // ── data ──────────────────────────────────────────────────────────────────────
-// latest-wins: an image switch whose earlier reply lands last must not offer that image's segmentations
-const valueNamesLoader = latestRun<string>(async (q, isCurrent) => {
-  try {
-    const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]; valueName?: string }>(`/api/gating/channels?${q}`)
-    if (!isCurrent()) return
-    valueNames.value = d.valueNames ?? []
-    trackedNames.value = d.trackedValueNames ?? []
-    activeName.value = d.valueName ?? ''
-  } catch { /* the paths request reports its own failure */ }
-})
-function loadValueNames(): Promise<void> {
-  if (!props.projectUid || !imageUid.value) { valueNamesLoader.cancel(); valueNames.value = []; return Promise.resolve() }
-  return valueNamesLoader.run(`projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
-    (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : ''))
-}
-
 /**
  * Occupancy and candidates, in parallel.
  *
@@ -358,10 +345,10 @@ async function load() {
   await nextTick(); plotBox.redraw()
 }
 
-onMounted(async () => { await loadValueNames(); await load() })
+onMounted(async () => { await reloadValueNames(); await load() })
 // tracking, correction and re-measuring all change what this draws — the ONE refresh chokepoint
-useDataRefresh(() => (imageUid.value ? [imageUid.value] : []), () => { loadValueNames(); load() })
-watch([() => props.projectUid, imageUid], async () => { await loadValueNames(); await load() })
+useDataRefresh(() => (imageUid.value ? [imageUid.value] : []), () => { void reloadValueNames(); load() })
+watch([() => props.projectUid, imageUid], async () => { await reloadValueNames(); await load() })
 watch(valueName, load)
 // the canvas's population manager IS the picker for this panel — a change there is a different
 // request, not just a redraw
@@ -844,7 +831,7 @@ const esc = svgEsc
 // the observer's callback writes into the element it observes — see usePlotResize for why that
 // loops and what stops it
 const plotBox = usePlotResize(host, render)
-onBeforeUnmount(() => { if (host.value) host.value.innerHTML = ''; valueNamesLoader.cancel() })
+onBeforeUnmount(() => { if (host.value) host.value.innerHTML = '' })
 watch([win, markers, links, overlaps, selected, splitAt, pendingTracks, detLane, untrackedVisible, detSel,
        claudeHighlightTracks],
       () => nextTick(() => plotBox.redraw()))

@@ -45,14 +45,14 @@
 -->
 <script setup lang="ts">
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef } from 'vue'
+import { ref, computed, toRef, watch, onMounted, onBeforeUnmount, nextTick, useTemplateRef } from 'vue'
 import ChipSelect, { type ChipOption } from '../ChipSelect.vue'
 import PlotSpinner from './PlotSpinner.vue'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { usePlotResize } from '../../composables/usePlotResize'
 import { useViewerStore } from '../../stores/viewer'
 import { getJson } from '../../utils/api'
-import { latestRun } from '../../utils/debouncedLatest'
+import { useTrackValueNames } from '../../composables/useTrackValueNames'
 import { rowsToCsv, downloadBlob, downloadDataUrl, elementToImageURL, svgOf } from '../../plots/export'
 import { fitCellTitles } from '../../plots/plot'
 import type { PopTypeOption } from '../../plots/popTypes'
@@ -90,8 +90,13 @@ const props = defineProps<{
 // the FIRST selected image answers "which segmentations" — the picker is about the vocabulary
 const imageUid = computed(() => props.imageUids[0] ?? '')
 // a TRACKED segmentation, never 'default' or the active one — see resolveTrackValueName
-const trackedNames = ref<string[]>([])
-const activeName = ref('')            // the segmentation the rest of the app is pointed at
+// Which segmentations this image has — the same list the track-gating axes read, through the shared
+// loader (latest-wins on an image switch). `activeName` is the segmentation the rest of the app is
+// pointed at. This view awaits `reloadValueNames()` before its own load, so the composable's watch is off.
+const { valueNames, trackedNames, activeName, reload: reloadValueNames } = useTrackValueNames(
+  toRef(props, 'projectUid'), imageUid, computed(() => valueName.value), { auto: false })
+// `wanted` is the RESOLVED name (empty until the lists load): a saved name the image has untracked
+// would make the server echo it instead of naming the image's active tracked segmentation
 const valueName = computed({
   get: () => resolveTrackValueName(props.state.valueName, trackedNames.value, valueNames.value,
                                    activeName.value),
@@ -102,7 +107,6 @@ const { options: familyOptions, popType } =
   usePopFamily(() => props.popTypes, () => props.state.popType, v => (props.state.popType = v))
 
 const data = ref<DiagnosticsResponse | null>(null)
-const valueNames = ref<string[]>([])
 const loading = ref(false)
 // board idle (utils/plotReady): a board export / headless render waits on this load, not a guess
 useDelayedLoading(loading)
@@ -116,24 +120,6 @@ const capNote = computed(() => (mode.value === 'pairs' ? pairCapNote(data.value)
 const findings = computed(() => cohortFindings(data.value))
 const groups = computed(() => diagGroups(data.value))
 const dropped = computed(() => data.value?.dropped ?? 0)
-
-/** Which segmentations this image has — the same list the track-gating axes read. */
-// latest-wins: an image switch whose earlier reply lands last must not offer that image's segmentations
-const valueNamesLoader = latestRun<string>(async (q, isCurrent) => {
-  try {
-    const d = await getJson<{ valueNames?: string[]; trackedValueNames?: string[]
-                              valueName?: string }>(`/api/gating/channels?${q}`)
-    if (!isCurrent()) return
-    valueNames.value = d.valueNames ?? []
-    trackedNames.value = d.trackedValueNames ?? []
-    activeName.value = d.valueName ?? ''
-  } catch { /* the diagnostics request reports its own failure */ }
-})
-function loadValueNames(): Promise<void> {
-  if (!props.projectUid || !imageUid.value) { valueNamesLoader.cancel(); valueNames.value = []; return Promise.resolve() }
-  return valueNamesLoader.run(`projectUid=${props.projectUid}&imageUid=${imageUid.value}&popType=track` +
-    (valueName.value ? `&valueName=${encodeURIComponent(valueName.value)}` : ''))
-}
 
 /** The cohort query: the board's compare/population context, translated once (plots/trackGroups.ts). */
 const cohort = computed(() => ({
@@ -158,10 +144,10 @@ async function load() {
   }
 }
 
-onMounted(async () => { await loadValueNames(); await load() })
+onMounted(async () => { await reloadValueNames(); await load() })
 // tracking, correction and re-measuring all change what this judges — the ONE refresh chokepoint
-useDataRefresh(() => props.imageUids, () => { loadValueNames(); load() })
-watch([() => props.projectUid, imageUid], async () => { await loadValueNames(); await load() })
+useDataRefresh(() => props.imageUids, () => { void reloadValueNames(); load() })
+watch([() => props.projectUid, imageUid], async () => { await reloadValueNames(); await load() })
 // one watcher over the whole cohort query — see TrackPathsView for why it is the params and not a
 // per-prop list
 watch([() => cohortKey(cohort.value), valueName], load)
@@ -372,7 +358,7 @@ function renderHeading(d: DiagnosticsResponse) {
 // split / theme / resize redraw with no request behind it, so without the wheel it reads as nothing.
 const plotBox = usePlotResize(host, render, { slowPaint: true })
 const redrawing = plotBox.redrawing
-onBeforeUnmount(() => { node?.remove(); node = null; valueNamesLoader.cancel() })
+onBeforeUnmount(() => { node?.remove(); node = null })
 watch([mode, data, split], () => nextTick(() => plotBox.redraw()))
 
 // ── export (the generic panel contract — plots/export.ts) ──
