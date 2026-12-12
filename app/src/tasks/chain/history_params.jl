@@ -36,13 +36,19 @@ function _history_param_defaults(fn::String; um_scale::Real = 1.0)::Dict{String,
     task === nothing && return out
     specs = task isa CompositeTask ? Any[_task_spec(s) for s in _composite_steps(task)] : Any[]
     push!(specs, _task_spec(task))
-    for sp in specs
+    # a composite's steps: the first step's default wins a shared key, and a later step's default for a
+    # key an earlier step sets (`_step_default_counts`) never counts — as the run log is stamped
+    # (`with_step_defaults`), so a name left at its default never reads as changed
+    for (i, sp) in enumerate(specs)
         sp === nothing && continue
         if um_scale != 1
             sp = deepcopy(sp)   # never the registry's own spec
             scale_spec_defaults!(sp, um_scale)
         end
-        _hp_defaults!(out, get(sp, "params", []))
+        d = _hp_defaults!(Dict{String,Any}(), get(sp, "params", []))
+        for (k, v) in d
+            (_step_default_counts(i, k) && !haskey(out, k)) && (out[k] = v)
+        end
     end
     out
 end

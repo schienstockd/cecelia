@@ -183,6 +183,17 @@ end
     q = Cecelia.with_step_defaults(Cecelia._task_from_fun_name("segment.cellposeMeasure"),
                                    Dict{String,Any}("valueName" => "default"))
     @test q["outputValueName"] == "default"
+    # `behaviour.hmm`: transitions reads the column the states step produced (threaded as `hmmStates`),
+    # so the record never claims its spec default (`[]`)
+    h = Cecelia.with_step_defaults(Cecelia._task_from_fun_name("behaviour.hmm"), Dict{String,Any}())
+    @test !haskey(h, "hmmStates")
+    # the history defaults table (Methods, chain-from-history) takes the same step's default as the
+    # stamp: `segment.ridgesMeasure` declares `outputValueName` `ridges` on its first step and `default`
+    # on `measureLabels` — a run that left it out records `ridges`, which must read as the default
+    rp = Cecelia.with_step_defaults(Cecelia._task_from_fun_name("segment.ridgesMeasure"), Dict{String,Any}())
+    @test rp["outputValueName"] == "ridges"
+    @test Cecelia._history_param_defaults("segment.ridgesMeasure")["outputValueName"] == rp["outputValueName"]
+    @test !haskey(Cecelia._history_param_defaults("behaviour.hmm"), "hmmStates")
 end
 
 # docs/todo/AGENT_GUI_RUNS_PLAN.md D3: Claude, starting work in a GUI user's project, asks first what the

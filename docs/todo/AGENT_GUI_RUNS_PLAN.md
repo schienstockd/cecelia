@@ -200,7 +200,13 @@ with its name left out records the `replaces` pre-flight warned about, and its e
 later `run_replaces` matches. Chain reuse keys on the same params (`_will_run_params` in `chain/reuse.jl`);
 accepted cost: a composite run logged before this change whose params left a step default out was
 stamped without it, so its key no longer matches and it re-runs once (one that set every step key
-still matches). Only the FIRST step's `valueName` / `outputValueName` default
-fills — a later step's comes from the step before it (`segment.correct` → `measureLabels`). The
-scheduler's duplicate-run guard needs no fill: `task_params_name` already falls back to the spec default
-(`_saved_value_for`), so a name left out and the same name spelled out register as one output.
+still matches). A later step's default never fills a key an earlier step sets for it
+(`_step_default_counts`: `valueName` / `outputValueName`, forwarded — `segment.correct` → `measureLabels`
+— and `hmmStates`, threaded from the HMM states step); the history defaults table (`_history_param_defaults`:
+Methods, chain-from-history) applies the same rule, so `segment.ridgesMeasure`'s stamped `ridges` reads as
+its default. Known gap, not changed: a composite whose first naming step declares no output of its own —
+`segment.correct_measures`, where `segment.correct` rewrites `valueName` in place but declares neither a
+`namespace` nor `writesInto` — folds to `measureLabels`' spec default, so the scheduler's duplicate-run guard
+(`task_params_name`) and `_run_output_identity` name its output `default` whichever label set it corrected.
+Fixing that changes the identity the correction-staleness rules (`correction_staleness.jl`) key on, so it is
+its own change.

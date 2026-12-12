@@ -76,7 +76,8 @@ end
 `params` (already `resolve_run_params`-resolved) as a run of `task` will actually execute them: for a
 composite, whose own spec declares no params, each step's spec defaults added where `params` leaves a key
 out (first step wins a shared key) — a name left out falls back to the step handler's own default, which
-is the step spec's default; this names it before the run does. Its steps' µm params are already in
+is the step spec's default; this names it before the run does — except a key an earlier step sets for it
+(`_step_default_counts`). Its steps' µm params are already in
 `params`, at the image's scale (`_apply_spec_defaults` on a composite). Any other task: `params` itself.
 Never mutates `params`. Used for what a run is RECORDED and CHECKED with — the run log's stamp at open
 (scheduler/jobs.jl), the chain pre-flight and write-check (`_will_run_params`), chain reuse — never for
@@ -86,18 +87,27 @@ with_step_defaults(task::CciaTask, params::Dict{String,Any})::Dict{String,Any} =
 function with_step_defaults(task::CompositeTask, params::Dict{String,Any})::Dict{String,Any}
     p = copy(params)
     for (i, sub) in enumerate(_composite_steps(task)), (k, v) in resolve_params_unscoped(sub, params)
-        # a later step's `valueName` / `outputValueName` is what the step before it RETURNED (the
-        # composite executor forwards both — `_run_task` below), never its own spec default:
-        # `segment.correct` hands `measureLabels` the label set it corrected, not `default`
-        (i > 1 && k in COMPOSITE_FORWARDED_KEYS) && continue
+        _step_default_counts(i, k) || continue
         haskey(p, k) || (p[k] = v)
     end
     p
 end
 
 # The keys the composite executor forwards from one step's result to the next step's params
-# (`_forward_step_names`) — and so the keys a later step never takes from its own spec default.
+# (`_forward_step_names`).
 const COMPOSITE_FORWARDED_KEYS = ("valueName", "outputValueName")
+
+# The keys a step BEFORE sets for a later step — the forwarded names, plus the HMM states step's produced
+# column, threaded into transitions as `hmmStates` (the set executor below) — so a later step's own spec
+# default for one never describes the run: `segment.correct` hands `measureLabels` the label set it
+# corrected, not `default`.
+const COMPOSITE_STEP_SET_KEYS = (COMPOSITE_FORWARDED_KEYS..., "hmmStates")
+
+# Whether step `i`'s spec default for `k` is one a composite run takes, absent from its params: the
+# first step's always, a later step's unless an earlier step sets it. THE rule for which step's default
+# counts — `with_step_defaults` (the run-log stamp, pre-flight, reuse) and the history defaults table
+# (`_history_param_defaults`: Methods, chain-from-history) both apply it, so the two never disagree.
+_step_default_counts(i::Integer, k::AbstractString)::Bool = i == 1 || !(k in COMPOSITE_STEP_SET_KEYS)
 
 # `params` with each `COMPOSITE_FORWARDED_KEYS` name a step returned in `result` set for the next step.
 function _forward_step_names(params::Dict{String,Any}, result::AbstractDict)::Dict{String,Any}
