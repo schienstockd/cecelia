@@ -36,6 +36,14 @@ def _check(name, conclusion="SUCCESS", status="COMPLETED", job=None):
 
 
 GREEN = {"statusCheckRollup": [_check("py"), _check("julia")], "mergeable": "MERGEABLE"}
+#: What `gh api …/actions/jobs/<id>/logs` gave for a macOS job GitHub's storage lost (job 149402041406,
+#: 2026-12-11): the blob store's XML on stdout, `gh: HTTP 404` on stderr, exit 1.
+BLOB_NOT_FOUND = ("\ufeff<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>BlobNotFound</Code><Message>The "
+                  "specified blob does not exist.\nRequestId:8a3fc735-f01e-00e4-7214-891895000000\n"
+                  "Time:2026-12-11T02:07:14.5369334Z</Message></Error>")
+#: What `gh pr create` printed when GitHub's GraphQL failed (auto-20261210T134520Z.log).
+GRAPHQL_DOWN = ("pull request create failed: GraphQL: Something went wrong while executing your query on "
+                "2026-12-10T17:04:50Z. Please include `F311:17E16C:3D0738:5FBC93:6B1ADBAE` when reporting this issue.")
 RECITAL = "_Fanout audit: run_\n[fanout-x1] **confirmed** …\n\n_Recital stamp: fix-fanout-b1@aaaaaaaaaaaa_\n"
 
 
@@ -54,6 +62,7 @@ class _AutoFixture(_Fixture):
         self.views, self.conflicted, self.unstaged, self.changed = [GREEN], "", "", ""
         self.porcelain, self.head = " M a.py\n", "b" * 40
         self.branches, self.ahead = "", "0\n"   # `git branch --list` (none left over) · its commits
+        self.blob, self.create_down, self.made = False, 0, ""   # job logs lost · `gh pr create` 5xx count · its PR
         slept = mock.patch.object(self.af, "_sleep", lambda s: None)
         slept.start()
         self.addCleanup(slept.stop)
@@ -93,6 +102,13 @@ class _AutoFixture(_Fixture):
                 return subprocess.CompletedProcess(argv, 0, self.ahead, "")
             if argv == ["git", "rev-parse", "HEAD"]:
                 return subprocess.CompletedProcess(argv, 0, self.head + "\n", "")
+            if argv[:2] == ["gh", "api"] and self.blob:
+                return subprocess.CompletedProcess(argv, 1, BLOB_NOT_FOUND, "gh: HTTP 404\n")
+            if argv[:3] == ["gh", "pr", "create"] and self.create_down:
+                self.create_down -= 1
+                return subprocess.CompletedProcess(argv, 1, "", GRAPHQL_DOWN + "\n")
+            if argv[:3] == ["gh", "pr", "view"] and "--jq" in argv:   # `open_pr` looking for the branch's PR
+                return subprocess.CompletedProcess(argv, 0, self.made, "")
             if argv[:3] == ["gh", "pr", "view"]:   # `self.views`: the PR's states in turn, the last one from then on
                 view = self.views[0] if len(self.views) == 1 else self.views.pop(0)
                 return subprocess.CompletedProcess(argv, 0, json.dumps(view), "")
@@ -884,6 +900,56 @@ class WorkTest(_AutoFixture):
         self.assertIn("the agent changed nothing: Already fixed.", out)
         self.assertIn("green and mergeable", out)
 
+    def test_a_job_github_lost_is_re_run_without_an_agent(self):
+        self.views, self.blob = [self.RED, GREEN], True
+        _, out = self.work(_answer(), {"tags": []})
+        self.assertEqual(len(self.prompts), 2)   # the fix and its tags: no CI session
+        self.assertIn(["gh", "run", "rerun", "5", "--failed"], self.calls)
+        self.assertIn("GitHub's storage failed on py (no test ran): re-running them, no agent", out)
+        self.assertIn("green and mergeable", out)
+        self.assertEqual([r["value"] for r in self.rv.read_reviews(self.log)], ["fix_session"])
+
+    def test_a_job_github_keeps_losing_leaves_the_pr_for_a_later_re_check_not_the_owner(self):
+        self.views, self.blob = [self.RED], True
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        _, out = self.work(_answer(), {"tags": []}, touch="a.py")
+        self.assertEqual(len(self.prompts), 2)
+        self.assertEqual(sum(c[:3] == ["gh", "run", "rerun"] for c in self.calls), self.af.INFRA_RERUNS)
+        self.assertIn(f"CI couldn't run on https://github.com/o/r/pull/9 after {self.af.INFRA_RERUNS} re-run(s)", out)
+        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        self.assertEqual((row["outcome"], row["stage"], row["pr_url"]), ("left", "ci-infra", "https://github.com/o/r/pull/9"))
+        shutil.rmtree(tree)
+
+    def test_a_job_nothing_re_checks_goes_back_as_an_ordinary_pr_stop(self):
+        # judge-deps and judge-gaps share the CI loop, but no later run looks at their PRs again
+        self.views, self.blob = [self.RED], True
+        real = self.af.bug_job
+        with mock.patch.object(self.af, "bug_job", lambda *a, **kw: real(*a, **kw)._replace(rechecks=False)):
+            _, out = self.work(_answer(), {"tags": []}, touch="a.py")
+        self.assertNotIn("the next run checks the PR again", out)
+        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["stage"], "pr")
+        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1")
+
+    def test_a_real_failure_beside_a_lost_job_still_goes_to_the_agent(self):
+        self.views = [{"statusCheckRollup": [_check("py", "FAILURE", job=7), _check("mac", "FAILURE")],
+                       "mergeable": "MERGEABLE"}, GREEN]
+        self.blob = True   # py's log is lost, but `mac` is no Actions job: nothing says it never ran
+        _, out = self.work(_answer(), {"tags": []}, {"outcome": "unrelated", "title": "", "summary": "Flaky."})
+        self.assertEqual(len(self.prompts), 3)
+        self.assertIn("green and mergeable", out)
+
+    def test_a_pr_create_github_fails_is_tried_again(self):
+        self.create_down = 1
+        _, out = self.work(_answer(), {"tags": []})
+        self.assertEqual(sum(c[:3] == ["gh", "pr", "create"] for c in self.calls), 2)
+        self.assertIn("green and mergeable: https://github.com/o/r/pull/9", out)
+
+    def test_a_pr_github_opened_despite_the_error_is_taken_not_opened_twice(self):
+        self.create_down, self.made = 1, "https://github.com/o/r/pull/12\n"
+        _, out = self.work(_answer(), {"tags": []})
+        self.assertEqual(sum(c[:3] == ["gh", "pr", "create"] for c in self.calls), 1)
+        self.assertIn("green and mergeable: https://github.com/o/r/pull/12", out)
+
     def test_an_unrelated_failure_is_re_run_once_not_changed(self):
         self.views = [self.RED, GREEN]
         _, out = self.work(_answer(), {"tags": []}, {"outcome": "unrelated", "title": "", "summary": "A runner timeout."})
@@ -1191,6 +1257,56 @@ class ResumeTest(_AutoFixture):
         self.work({**_answer(), "bugs": [{"key": "B1", "outcome": "fixed", "reason": "because"}]},
                   {"tags": []})
         self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "fixed")
+
+
+class RecheckInfraTest(_AutoFixture):
+    PR = "https://github.com/o/r/pull/9"
+
+    def setUp(self):
+        super().setUp()
+        self.rv.append_auto({"record": self.record["date"], "ref": "B1", "key": "fanout-b1", "outcome": "left",
+                             "reason": "Stopped at its PR: CI couldn't run. The agent had fixed it: because",
+                             "pr_url": self.PR, "tree": "/x/cecelia-fix-fanout-b1", "stage": "ci-infra"}, self.auto)
+
+    def recheck(self, *views, blob=False):
+        self.views, self.blob, out = list(views), blob, io.StringIO()
+        said = self.af.recheck_infra(self.main, out=out, sh=self.sh(), auto_log=self.auto, path=self.log)
+        return said, self.rv.read_auto(self.auto)["fanout-b1"]
+
+    def test_green_on_a_later_run_is_fixed_with_its_fix_session(self):
+        said, row = self.recheck({**GREEN, "state": "OPEN"})
+        self.assertEqual(said, {self.PR: "green: fixed"})
+        self.assertEqual(row["outcome"], "fixed")
+        self.assertNotIn("stage", row)
+        self.assertNotIn("tree", row)
+        self.assertEqual([(r["ref"], r["value"]) for r in self.rv.read_reviews(self.log)], [("B1", "fix_session")])
+        reviews = self.rv.read_reviews(self.log)   # the fix session answers it: --auto holds it no longer
+        self.assertEqual(self.rv.queued_for_auto(self.record, reviews, tried=self.rv.read_auto(self.auto)), set())
+
+    def test_still_lost_is_re_run_until_its_rechecks_run_out_then_the_owners(self):
+        red = {**WorkTest.RED, "state": "OPEN"}
+        for n in range(1, self.af.INFRA_RECHECKS + 1):
+            said, row = self.recheck(red, blob=True)
+            self.assertEqual((row["stage"], row["rechecks"]), ("ci-infra", n))
+            self.assertIn("B1", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto(self.auto)))
+        self.assertEqual(sum(c[:3] == ["gh", "run", "rerun"] for c in self.calls), self.af.INFRA_RECHECKS)
+        said, row = self.recheck(red, blob=True)
+        self.assertEqual((row["outcome"], row["stage"]), ("left", "pr"))
+        self.assertIn("GitHub's storage kept failing", row["reason"])
+        self.assertNotIn("B1", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto(self.auto)))
+
+    def test_a_real_failure_conflict_or_close_is_the_owners_and_a_run_still_going_waits(self):
+        for view, what in (({**WorkTest.RED, "state": "OPEN"}, "CI fails for a reason of its own"),
+                           ({"statusCheckRollup": [], "mergeable": "CONFLICTING", "state": "OPEN"}, "conflicts with main"),
+                           ({**GREEN, "state": "CLOSED"}, "closed")):
+            with self.subTest(what=what):
+                self.setUp()
+                said, row = self.recheck(view)
+                self.assertEqual((said, row["stage"]), ({self.PR: what}, "pr"))
+        self.setUp()
+        running = {"statusCheckRollup": [_check("py", None, "IN_PROGRESS")], "mergeable": "MERGEABLE", "state": "OPEN"}
+        said, row = self.recheck(running)
+        self.assertEqual((said, row["stage"]), ({}, "ci-infra"))
 
 
 class ExpireTest(_AutoFixture):

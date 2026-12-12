@@ -434,3 +434,28 @@ end
           [("OTI", "flow")]
     @test isempty(_landscape_pop_layers(b("""{"popValueName": "OTI"}""")))
 end
+
+# A segmentation that borrows its cluster map from a co-clustered sibling (T, no sidecar, clustered with
+# B) is fingerprinted by the LENDER's sidecar: an edit to B's map moves T's `gatingMtime` too, never a
+# fixed "∅" a reader would read as "the map didn't move".
+@testset "API: landscape sourceRun.pops — a borrowing segmentation fingerprints the lender's map" begin
+    td = mktempdir(); lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+    for vn in ("B", "T")
+        Cecelia._write_clust_features!(joinpath(lpdir, "$(vn)__tracks.h5ad"), "movement", ["live.track.speed"], ["u1"];
+                                       at = "2026-11-16T10:00:00.000")   # ONE run: the same `at` on both tables
+    end
+    img = Cecelia.CciaImage(; uid = "u1", dir = td)
+    img.label_props = Dict{String,Any}("B" => "B.h5ad", "T" => "T.h5ad", "_active" => "B")
+    bm = Cecelia.PopulationTree(pop_type = "trackclust", value_name = "B")
+    add_pop!(bm, "Directed"; filter_measure = "clusters.movement", filter_fun = "in", filter_values = [3])
+    save_pop_tree!(bm, td)
+    lender = gating_path(td, "B"; pop_type = "trackclust")
+    t1 = _source_run_for_pops(img, "T", "trackclust")["gatingMtime"]
+    @test t1 == string(mtime(lender)) == _source_run_for_pops(img, "B", "trackclust")["gatingMtime"]
+    sleep(1.1)                                                                    # past coarse mtime resolution
+    add_pop!(bm, "Meandering"; filter_measure = "clusters.movement", filter_fun = "in", filter_values = [4])
+    save_pop_tree!(bm, td)                                                        # the lender's map is edited
+    @test _source_run_for_pops(img, "T", "trackclust")["gatingMtime"] != t1      # the lender moved
+    @test _source_run_for_pops(img, "C", "trackclust")["gatingMtime"] == "∅"     # no such map
+    rm(td; recursive = true)
+end

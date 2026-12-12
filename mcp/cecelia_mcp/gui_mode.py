@@ -78,8 +78,12 @@ def write_refusals(fun_name: str, check: dict) -> list[str]:
         free, key = check.get("free"), out.get("key")
         hint = f"; use {key}={free!r} instead" if free and key else ""
         if ns == "analysis":   # a kept analysis's run is one project folder, not a per-image output
+            # `finished` false = the folder has no `_run.json`: the backend stopped mid-run
+            # (app/src/tasks/kept_analysis.jl), the same wording as promote.py and run_kept_analysis
+            partial = "" if check.get("finished", True) else \
+                ", which never finished (no _run.json): its tables are partial"
             bad.append(f"{fun_name} would replace its kept run analyses/{fun_name.split('.', 1)[-1]}/{name}"
-                       f"{hint}")
+                       f"{partial}{hint}")
         else:
             bad.append(f"{fun_name} would replace the existing {name!r} on {len(reps)} image(s) "
                        f"({', '.join(sorted(reps))}){hint}")

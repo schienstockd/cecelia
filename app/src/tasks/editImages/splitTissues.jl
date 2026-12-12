@@ -106,7 +106,7 @@ function _run_task(task::SplitTissues, img::CciaImage, params::Dict{String,Any};
 
     # 2. one new image per tissue, then write them all in one pass over the source
     src_meta = Dict{String,Any}(String(k) => v for (k, v) in get(raw, "meta", Dict{String,Any}()))
-    z_flipped = store_z_flipped(src_meta, string(filename))   # made from a Z-flipped version
+    z_flipped = store_z_reversed(img._dir, src_meta, string(filename), p.valueName; on_log)   # made from a Z-flipped version
     src_counts = read_ome_metadata(String(im_path))
     new_imgs, outputs = CciaImage[], Dict{String,Any}[]
     for (i, t) in enumerate(tissues)

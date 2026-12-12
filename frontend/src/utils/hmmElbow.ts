@@ -12,6 +12,7 @@ export interface HmmFitPoint {
   converged?: boolean | null
   nObs?: number | null
   gain?: number | null      // log-likelihood gained over the family's previous state count
+  mixed?: boolean           // another fit shares this run name (a subset re-run, another segmentation)
 }
 
 export interface HmmFitCurve {
@@ -50,8 +51,9 @@ export function elbowRows(curves: HmmFitCurve[] | undefined, metric: ElbowMetric
       if (typeof y !== 'number' || !Number.isFinite(y)) continue
       const gain = typeof p.gain === 'number' && Number.isFinite(p.gain) ? `, ${signed(p.gain)} vs K−1` : ''
       const conv = p.converged === false ? ' · not converged' : ''
+      const mixed = p.mixed ? ' · another fit shares this run name' : ''
       rows.push({ curve: c.label, k: p.k, y, run: p.run, converged: p.converged !== false,
-                  tip: `${p.run}: K=${p.k} · ${ELBOW_METRIC_LABEL[metric]} ${n0(y)}${metric === 'logLik' ? gain : ''}${conv}` })
+                  tip: `${p.run}: K=${p.k} · ${ELBOW_METRIC_LABEL[metric]} ${n0(y)}${metric === 'logLik' ? gain : ''}${conv}${mixed}` })
     }
   }
   return rows

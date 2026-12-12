@@ -349,6 +349,16 @@ class GuiWriteRefusals(unittest.TestCase):
         self.assertIn("analyses/afVsOld/run1", bad[0])
         self.assertIn("run='run1_2'", bad[0])
         self.assertNotIn("image(s)", bad[0])   # one project folder, not a per-image output
+        self.assertNotIn("partial", bad[0])     # no `finished` field: nothing claimed about the folder
+
+    def test_a_kept_analysis_replace_says_an_unfinished_run_is_partial(self):
+        from cecelia_mcp.gui_mode import write_refusals
+        check = {"output": {"name": "run1", "ns": "analysis", "key": "run"},
+                 "replaces": {"i1": {}}, "free": "run1_2"}
+        bad = write_refusals("analysis.afVsOld", {**check, "finished": False})
+        self.assertIn("never finished (no _run.json): its tables are partial", bad[0])
+        self.assertIn("run='run1_2'", bad[0])
+        self.assertNotIn("partial", write_refusals("analysis.afVsOld", {**check, "finished": True})[0])
 
 
 class GuiTools(unittest.TestCase):

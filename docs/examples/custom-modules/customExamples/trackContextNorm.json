@@ -1,0 +1,10 @@
+{
+  "task": "trackContextNorm",
+  "fun_name": "customExamples.trackContextNorm",
+  "label": "Track context, then normalise (composite)",
+  "category": "customExamples",
+  "env": ["local"],
+  "resource_pool": "default",
+  "scope": "image",
+  "composite": ["customExamples.trackContext", "behaviour.exampleNormalise"]
+}

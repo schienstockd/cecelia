@@ -384,7 +384,7 @@ function exportAs(kind: string) {
     const rows = diagnosticsCsvRows(mode.value ?? 'msd', data.value)
     if (rows.length) downloadBlob(`${stem.value}.csv`, new Blob([rowsToCsv(rows)], { type: 'text/csv' }))
   } else if (kind === 'png' || kind === 'svg') {
-    lightImage(kind).then(url => url && downloadDataUrl(`${stem.value}.${kind}`, url))
+    return lightImage(kind).then(url => url && downloadDataUrl(`${stem.value}.${kind}`, url))
   }
 }
 // every export is light (a figure goes on paper); the on-screen plot follows the app scheme

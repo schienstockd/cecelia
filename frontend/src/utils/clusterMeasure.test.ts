@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { clusterMeasurePrefix, clusterMeasure, isClusterPopType, isGatingPopType, clusterPopStale,
+import { clusterMeasurePrefix, clusterMeasure, isClusterPopType, isGatingPopType, clusterPopStale, clusterPopRunsMoved,
   claimsClusterIds, clusterPopIds, clusterRunOf } from './clusterMeasure'
 
 describe('clusterMeasure', () => {
@@ -44,6 +44,18 @@ describe('isGatingPopType', () => {
     expect(clusterPopStale(undefined, '2026-11-17T09:30:00')).toBe(false)              // picked before stamps
     expect(clusterPopStale('2026-11-16T10:00:00', undefined)).toBe(false)              // a run before stamps
     expect(clusterPopStale(null, null)).toBe(false)
+  })
+
+  // Julia `cluster_pop_stale`'s `run_ats` half: a compound pop stamps every run it reads, so a re-run of
+  // its SECOND run moves it — condition 1's `runAt` alone would never show it stale.
+  it('names each run a compound pop reads that was re-run since it was picked', () => {
+    const picked = { a: '2026-11-16T10:00:00', b: '2026-11-17T09:30:00' }
+    expect(clusterPopRunsMoved(picked, { ...picked, other: '2026-12-01T00:00:00' })).toEqual([])
+    expect(clusterPopRunsMoved(picked, { ...picked, b: '2026-11-18T08:00:00' })).toEqual(['b'])
+    expect(clusterPopRunsMoved(picked, { a: '2026-11-19T00:00:00', b: '2026-11-18T08:00:00' })).toEqual(['a', 'b'])
+    expect(clusterPopRunsMoved(picked, { a: picked.a })).toEqual([])          // b's stamp unknown: no evidence
+    expect(clusterPopRunsMoved(undefined, picked)).toEqual([])                // a one-run / legacy pop
+    expect(clusterPopRunsMoved(picked, undefined)).toEqual([])
   })
 })
 

@@ -722,6 +722,40 @@ end
     # without the source's acquisition settings
     @test inherited_channel_names(raw) == ["Blue", "CH2", "Red"]
     @test inherited_channel_names(Dict{String,Any}()) === nothing
+
+    # The omezarr reader's OLD default for an unlabelled channel was 0-based `Ch$(i-1)`; Zeiss ZEN names
+    # channel 0 `Ch1` and bioformats2raw `CH1`, and the resolver ignores case — so a kept legacy `Ch1`
+    # (channel 1) silently read another image's channel 0. Read as an import today would name it.
+    legacy(names; m = nothing) = ccid_channel_names(Dict{String,Any}(
+        "imChannelNames" => Dict{String,Any}("default" => names, "_active" => "default"), "meta" => m))
+    zen(names...) = Dict{String,Any}("acquisition" => Dict{String,Any}("channels" =>
+        [Dict{String,Any}("name" => n, "order" => i) for (i, n) in enumerate(names)]))
+    @test legacy(["Ch0", "Ch1", "Ch2"]) == ["CH1", "CH2", "CH3"]
+    @test legacy(["DAPI", "Ch1", "CD4"]) == ["DAPI", "CH2", "CD4"]            # one unlabelled channel
+    @test legacy(["Ch0", "Ch1"]; m = zen("Ch1", "Ch2")) == ["CH1", "CH2"]    # a CZI: never ZEN's `Ch<n>` for a dropped one
+    @test legacy(["Ch1", "Ch2", "Ch3"]) == ["Ch1", "Ch2", "Ch3"]             # ZEN's 1-based names are real
+    @test legacy(["ChS1", "Ch1"]; m = zen("ChS1", "Ch1")) == ["ChS1", "Ch1"] # the acquisition gives it: real
+    @test legacy(["Ch1", "Ch0"]) == ["Ch1", "Ch0"]                           # not at its legacy position
+    @test legacy(["ChS1", "Ch1", "Ch2"]) == ["ChS1", "Ch1", "Ch2"]           # ZEN's own naming, no acquisition
+    @test legacy(["DAPI", "Ch1", "Cherry"]) == ["DAPI", "CH2", "Cherry"]     # a stain named Ch… is no detector
+    @test legacy(["ChR2", "Ch1"]) == ["ChR2", "CH2"]
+    # the helper itself: a name the acquisition gives that channel is real, up to its last channel
+    @test drop_legacy_channel_placeholders(["ChS1", "Ch1"]; acquisition = ["ChS1", "Ch1"]) == ["ChS1", "Ch1"]
+    @test drop_legacy_channel_placeholders(["Ch0", "Ch1"]; acquisition = ["Ch1"]) == ["", ""]
+    @test legacy(["Ch0", "Ch1"]) == ["CH1", "CH2"]                           # legacy list (unversioned) too
+    @test ccid_channel_names(Dict{String,Any}("imChannelNames" => ["Ch0", "Ch1"])) == ["CH1", "CH2"]
+    # a saved `channelSelection` `Ch1` on those names errors, and the hint never steers to `CH1` alone
+    # (channel 0 — right only for a ZEN pick): it names channel 1's `CH2` too
+    msg(ch) = try channel_index(ch, ["CH1", "CH2", "CH3"]); "" catch e; sprint(showerror, e) end
+    @test occursin("channel 1 (now 'CH2')", msg("Ch1")) && !occursin("Did you mean 'CH1'", msg("Ch1"))
+    @test occursin("channel 0, now 'CH1'", msg("Ch0"))
+    @test occursin("Did you mean 'CD4'", (try channel_index("cd4", ["CD4"]) catch e; sprint(showerror, e) end))
+    # a column picked on the legacy image's channel 1 resolves to channel 1 on a CZI image, not channel 0
+    old_chans = legacy(["Ch0", "Ch1", "Ch2"])
+    picked = Cecelia.canonical_channel_columns(["mean_intensity_1"], old_chans)
+    czi_vars = ["mean_intensity_0", "mean_intensity_1", "mean_intensity_2"]
+    @test Cecelia.resolve_channel_columns(picked, czi_vars, ["Ch1", "Ch2", "Ch3"]).cols == ["mean_intensity_1"]
+    @test Cecelia.resolve_channel_columns(picked, czi_vars, ["CH1", "CH2", "CH3"]).cols == ["mean_intensity_1"]
     img.meta = merge(img.meta, meta)
     versioned_set!(img.im_channel_names, ["", "", ""], "default")   # as stored on disk, bypassing the setter
     @test channel_names(img) == ["Blue", "CH2", "Red"]
@@ -933,6 +967,31 @@ end
     stale = joinpath(root, "left-over"); mkpath(joinpath(stale, "x"))
     sweep_discarded!()
     @test !ispath(stale)
+end
+
+# with_prior_aside: a rewrite keeps the old tree until it has succeeded, and never deletes it in place.
+@testset "with_prior_aside — old tree back on failure, discarded on success" begin
+    root = Cecelia.discard_root()
+    _drained() = !isdir(root) || isempty(readdir(root))
+    @test timedwait(_drained, 30.0) === :ok
+    base = mktempdir(Cecelia.projects_dir())
+    p = joinpath(base, "store.zarr")
+    _fill(tag) = (mkpath(joinpath(p, "0")); write(joinpath(p, "0", "c"), tag))
+    _tag() = read(joinpath(p, "0", "c"), String)
+
+    _fill("old")
+    @test with_prior_aside(() -> (@test !ispath(p); _fill("half"); nothing), p) === nothing
+    @test _tag() == "old"                                         # failed → the old one is back
+    @test with_prior_aside(() -> (_fill("half"); false), p) === false
+    @test _tag() == "old"
+    @test_throws ErrorException with_prior_aside(() -> (_fill("half"); error("boom")), p)
+    @test _tag() == "old"                                         # a throw restores too
+    @test with_prior_aside(() -> (_fill("new"); true), p) === true
+    @test _tag() == "new"                                         # succeeded → the new one stays…
+    @test timedwait(_drained, 30.0) === :ok                       # …and the old one is gone from disk
+    rm(p; recursive = true)
+    @test with_prior_aside(() -> (_fill("first"); true), p) && _tag() == "first"   # nothing to set aside
+    rm(base; recursive = true)
 end
 
 # ── Boundary contract: run a REAL module function end-to-end, no api/ ───────
@@ -1415,6 +1474,77 @@ end
     # a move back (`/live/QC/cd4` → `/cd4`) and a no-op rename leave the rest alone
     rename_pop_refs!(img, "B", ["/live/QC/cd4" => "/cd4", "/x" => "/x"])
     @test Cecelia.run_log_row(only(read_run_log(img))).params["popsA"] == ["B/cd4", "B/root/live/QC", "T/qc"]
+
+    rm(proj.root; recursive=true)
+end
+
+# A run's `gates` stamp names the uid it read at each path. Given the moved uids (`follow_pop_paths!`
+# passes them), the rewrite follows the POPULATION: a run that read a different population at the old
+# path — rename `/qc` → `/live`, add a new `/qc`, run on it, undo twice, redo the rename — stays put.
+@testset "rename_pop_refs! with uids moves only the runs that read the moved population" begin
+    proj = create_project!(name="poprnu-$(rand(1000:9999))")
+    s    = add_set!(proj; name="s")
+    img  = add_image!(s; name="a")
+    fun  = "spatialAnalysis.cellContacts"
+    pars = Dict{String,Any}("popsA" => ["B/qc"], "popsB" => ["/qc/_tracked", "/qc/cd4"])
+    stamp(u) = Any[Dict{String,Any}("valueName" => "B", "path" => "/qc", "hash" => "h", "uid" => u)]
+    for (i, gates) in enumerate([stamp("u2"), stamp("u1"), nothing,
+                                 Any[Dict{String,Any}("valueName" => "B", "path" => "/qc", "hash" => "h")]])
+        append_run_log!(img, fun, "B", "done", pars)
+        Cecelia._update_run_log!(img) do es
+            es[end]["taskId"] = "r$i"
+            gates === nothing || (es[end]["gates"] = gates)
+            es
+        end
+    end
+    rename_pop_refs!(img, "B", ["/qc" => "/live", "/qc/cd4" => "/live/cd4"];
+                     uids = Dict("/qc" => "u1", "/qc/cd4" => "c1"))
+    row(t) = only(filter(e -> e["taskId"] == t, read_run_log(img)))
+    # r1 read u2 — another population at `/qc`: nothing of it moves, its stamp included
+    @test Cecelia.run_log_row(row("r1")).params == merge(pars, Dict("valueName" => "B"))
+    @test row("r1")["gates"][1]["path"] == "/qc" && row("r1")["gates"][1]["uid"] == "u2"
+    # r2 read u1 itself: it follows, its system segment and its unstamped child too
+    @test Cecelia.run_log_row(row("r2")).params["popsA"] == ["B/live"]
+    @test Cecelia.run_log_row(row("r2")).params["popsB"] == ["/live/_tracked", "/live/cd4"]
+    @test row("r2")["gates"][1]["path"] == "/live"
+    # no stamp, or one from before uids were stamped: by path, as before
+    for t in ("r3", "r4")
+        @test Cecelia.run_log_row(row(t)).params["popsA"] == ["B/live"]
+    end
+    @test row("r4")["gates"][1]["path"] == "/live"
+    reads = run_pop_reads(img)
+    @test haskey(reads, ("B", "/qc")) && haskey(reads, ("B", "/live"))   # r1 still guards the new `/qc`
+
+    # `follow_pop_paths!` builds those uids from the tree's uid → path diff
+    m = PopulationTree(pop_type = "flow", value_name = "B")
+    add_pop!(m, "qc"; parent = ROOT, filter_measure = "track_id", filter_fun = "gt", filter_values = 0)
+    before = copy(m.uid_index)
+    rename_pop!(m, "/qc", "gone")
+    Cecelia._update_run_log!(img) do es
+        es[findfirst(e -> e["taskId"] == "r1", es)]["gates"][1]["uid"] = pop_uid(m, "/gone"); es
+    end
+    follow_pop_paths!(img, "B", before, m)
+    @test Cecelia.run_log_row(row("r1")).params["popsA"] == ["B/gone"]
+    @test Cecelia.run_log_row(row("r2")).params["popsA"] == ["B/live"]   # stamped another uid
+
+    # the nearest ancestor wins, whatever order the renames come in: `/qc/cd4` moved out to `/cd4`
+    # while `/qc` became `/live` lands at `/cd4`, never at `/live/cd4`
+    rn = Cecelia._prefix_renamer(["/qc" => "/live", "/qc/cd4" => "/cd4"])
+    @test rn("/qc/cd4/_tracked") == "/cd4/_tracked" && rn("/qc/x") == "/live/x"
+    @test Cecelia._prefix_renamer(["/qc/cd4" => "/cd4", "/qc" => "/live"])("/qc/cd4") == "/cd4"
+
+    # a track stamp at the same path as the moved FLOW pop is not the flow pop: neither compared nor moved
+    append_run_log!(img, "clustTracks.cluster", "B", "done", Dict{String,Any}("popsToCluster" => ["B/fast"]))
+    Cecelia._update_run_log!(img) do es
+        es[end]["taskId"] = "r5"
+        es[end]["gates"] = Any[Dict{String,Any}("valueName" => "B", "path" => "/fast", "hash" => "h", "uid" => "f1"),
+                               Dict{String,Any}("valueName" => "B", "path" => "/fast", "hash" => "h",
+                                                "uid" => "t1", "popType" => "track")]
+        es
+    end
+    rename_pop_refs!(img, "B", ["/fast" => "/fast2"]; uids = Dict("/fast" => "f1"), pop_type = "flow")
+    @test Cecelia.run_log_row(row("r5")).params["popsToCluster"] == ["B/fast2"]
+    @test [String(g["path"]) for g in row("r5")["gates"]] == ["/fast2", "/fast"]
 
     rm(proj.root; recursive=true)
 end

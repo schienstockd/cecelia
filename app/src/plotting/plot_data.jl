@@ -211,7 +211,7 @@ end
 # position (was the population-summary "stats does nothing" bug).
 function _path_from_sid(vn::AbstractString, sid::AbstractString)::String
     if !isempty(vn) && startswith(sid, vn * "/")
-        return String(sid[length(vn)+2:end])
+        return String(chopprefix(sid, vn * "/"))   # bytes, not chars: vn may be non-ASCII
     end
     return String(sid)
 end
@@ -482,6 +482,31 @@ end
 
 # `_var_measure_set` — which plotted measures are `var` columns (always numeric) — lives in
 # label_props.jl, beside the channel-name rule it uses; tracking reads it too.
+
+# The columns `_summary_agg` must never sniff as categorical: the `var` columns, and — on a track-grained
+# plot — a measure `track_props` BUILDS (a named aggregate `{base}.sum`, a category share
+# `clusters.x.1`). Those are quantities by construction, while `_is_categorical_col` calls a share a code
+# set by its `clusters.` name and a short-track `.sum` of a 0/1 flag one by its few integer levels — the
+# panel then narrowed the chart list or switched to composition. The same `built` rule as the track
+# colour (`_track_colour_reads`).
+function _plot_quantity_set(imgs::AbstractVector{<:CciaImage}, value_name, measure,
+                            granularity::Symbol)::Set{String}
+    s = _var_measure_set(imgs, value_name)
+    (granularity == :track && measure !== nothing && !isempty(imgs)) || return s
+    # ANY image that builds it: the column is a quantity wherever it exists, and the first image may lack
+    # the base (a run whose `partOf` covered only some of the plotted images)
+    built = any(imgs) do img
+        try
+            !isempty(track_aggregate_measures(img, resolve_value_name(img, value_name), [String(measure)]))
+        catch
+            false
+        end
+    end
+    built && push!(s, String(measure))
+    s
+end
+_plot_quantity_set(img::CciaImage, value_name, measure, granularity::Symbol) =
+    _plot_quantity_set([img], value_name, measure, granularity)
 
 # The plotted measure with an intensity column as its channel NAME — what `pop_df` hands back (it renames
 # intensity columns), so a raw request (`mean_intensity_3`: a notebook, a saved panel) finds its column, and
@@ -852,20 +877,27 @@ end
 # decoded, so one record speaks for all — but only while they ARE the same run: a column re-run on a
 # subset of the images leaves the others holding the earlier run's record, and their states are pooled
 # into the same rows. Records that disagree (`_hmm_same_fit`) → `:mixed`: no caption, no modelled-rows
-# order, and the response says the column mixes runs. `nothing` = not an HMM profile, or no record.
+# order, and the response says the column mixes runs. So does an image whose column holds decoded states
+# with NO record beside an image with one (the column predates records): no record speaks for its states.
+# An all-NaN column plots nothing and is skipped. `nothing` = not an HMM profile, or no record.
 function _hmm_profile_fit(imgs::AbstractVector{<:CciaImage}, vns, chart_type::AbstractString,
                           matrix_mode, category)
     (chart_type == "matrix" && matrix_mode !== nothing && String(matrix_mode) == "profile" &&
      category !== nothing && startswith(String(category), _HMM_STATE_PREFIX)) || return nothing
     run = String(category)[ncodeunits(_HMM_STATE_PREFIX)+1:end]
     found = nothing
+    unrecorded = false   # a plotted image holds decoded states under the column but no record of their run
     for img in imgs, vn in vns
-        e = try
-            hmm_fit_entry(img_label_props_path(img, resolve_value_name(img, vn)), run)
-        catch
-            nothing
+        props = try img_label_props_path(img, resolve_value_name(img, vn)) catch; nothing end
+        props === nothing && continue
+        e = try hmm_fit_entry(props, run) catch; nothing end
+        if e === nothing
+            # no record: an all-NaN column (a re-run that decoded nothing drops its record) plots no state,
+            # so it is skipped; DECODED states with no record (a column fitted before records existed)
+            # are some run no record describes, pooled into the same rows
+            unrecorded = unrecorded || _hmm_has_states(props, String(category))
+            continue
         end
-        e === nothing && continue
         if found === nothing
             found = e
         elseif !_hmm_same_fit(found, e)
@@ -873,7 +905,21 @@ function _hmm_profile_fit(imgs::AbstractVector{<:CciaImage}, vns, chart_type::Ab
             return :mixed
         end
     end
+    if found !== nothing && unrecorded
+        @warn "HMM state column $(category) holds states with no fit record beside recorded ones — no fit caption"
+        return :mixed
+    end
     found
+end
+
+# Whether the column holds any decoded (finite) state in this props table.
+function _hmm_has_states(props::AbstractString, col::AbstractString)::Bool
+    try
+        col in col_names(label_props(props); data_type = :obs) || return false
+        any(v -> v isa Real && isfinite(v), (label_props(props) |> select_cols([col]) |> as_df)[!, col])
+    catch
+        false
+    end
 end
 
 # Two fit records describe the same run: every field but the write time (`at`, stamped per image).
@@ -1530,7 +1576,7 @@ end
 # PER RUN, never across runs, and the SAME names the viewer colour-by legend reads: each (image,
 # segmentation) resolves through `cluster_run_names` (gating/popmanager/cluster_names.jl) — its own
 # cluster populations, then, per ID, the names another image of the same clustering run gave. That file
-# holds the rule (a stale copy is extended, a redefinition is not; copies that disagree are logged).
+# holds the rule (an image's own name never gains IDs it does not hold; copies that disagree are logged).
 # `keys` parallels `imgs` — the `uID` a multi-image frame carries, or "" for a single-image frame.
 #
 # `nothing` when `measure` is not a cluster column; else `(names, run_of)`: `names[(key, vn)]` is
@@ -1559,12 +1605,27 @@ function _row_cluster_name(named, key, vn, k)
     d === nothing ? nothing : get(d, k, nothing)
 end
 
-# A composition over images of more than one clustering run of a segmentation: an UNNAMED ID is that
+# A chart over images of more than one clustering run of a segmentation: an UNNAMED ID is that
 # run's cluster, not the other run's ID of the same number, so it is qualified by the run's members —
 # "1 (run a, b)". Every member, not just the first: a run re-run on a subset of its images shares its
 # first image with the earlier run. Names are the user's and stay shared.
 _run_qualified(k::AbstractString, rid::AbstractString) =
     string(k, " (run ", join(split(last(split(rid, "@"; limit = 2)), ","), ", "), ")")
+# a legacy entry recorded no members: its run is unknown, and the segmentation name is not one
+_run_qualified(k::AbstractString, ::Nothing) = string(k, " (unrecorded run)")
+
+# The segmentations whose plotted (key, vn) pairs span more than one clustering run. A pair with no
+# recorded run (`run_of` has no entry — a legacy clustfeatures entry) counts as one more run beside the
+# recorded ones: a recorded run names its members, so it is not the legacy image's run, and pooling
+# their bare IDs would merge two runs' unrelated cluster 1s. Legacy pairs together are one run — they
+# cannot be told apart.
+function _multi_run_segmentations(pairs, run_of)::Set{String}
+    runs = Dict{String,Set{Union{Nothing,String}}}()
+    for (key, vn) in pairs
+        push!(get!(runs, vn, Set{Union{Nothing,String}}()), get(run_of, (key, vn), nothing))
+    end
+    Set{String}(vn for (vn, r) in runs if length(r) > 1)
+end
 
 # The charts that read a categorical measure's levels: the frequency family, and the per-image
 # composition (`_composition_frame`) behind box/violin/strip/bar.
@@ -1577,7 +1638,8 @@ const _CATEGORY_LEVEL_CHARTS = ("frequency", _COMPOSITION_CHARTS...)
 Rewrite a cluster column to the names the user gave its IDs (see `_cluster_category_names`), each row
 by its own run's names, so every chart that reads the levels — frequency and the per-image composition —
 pools the IDs that share a name (Directed = 3 + 4); an unnamed ID keeps its number — qualified by its run
-on a composition over more than one run of a segmentation (`_run_qualified`). Returns a COPY (a `pop_df`
+when the plotted images span more than one run of a segmentation (`_run_qualified`), on a frequency, a
+composition heatmap or a per-image composition. Returns a COPY (a `pop_df`
 frame may be cached) and `(members, run_of)`: `members` — per `"{key}|{vn}"`, category → the ID keys
 pooled under it there — so a linked-brush chip resolves against the TARGET image's own names, and
 `run_of` — each (key, vn)'s run, the composition's category scope. The frame comes back untouched when
@@ -1587,7 +1649,8 @@ function _named_cluster_frame(df::DataFrame, imgs, keys, value_names, measure, g
                               chart_type::AbstractString; matrix_mode=nothing, category=nothing,
                               composition::Bool=false)
     # a composition heatmap's columns ARE the category's levels — named regions read as their names
-    if chart_type == "matrix" && matrix_mode !== nothing && String(matrix_mode) == "composition"
+    matrix_comp = chart_type == "matrix" && matrix_mode !== nothing && String(matrix_mode) == "composition"
+    if matrix_comp
         measure = category
     else
         chart_type in _CATEGORY_LEVEL_CHARTS || return (df, nothing)
@@ -1597,15 +1660,26 @@ function _named_cluster_frame(df::DataFrame, imgs, keys, value_names, measure, g
     named = _cluster_category_names(imgs, keys, value_names, m, granularity)
     named === nothing && return (df, nothing)
     members = Dict{String,Dict{String,Set{String}}}()
-    # the segmentations whose plotted images span more than one run (`_run_qualified`)
-    runs_per_vn = Dict{String,Set{String}}()
-    for ((_, vn), rid) in named.run_of; push!(get!(runs_per_vn, vn, Set{String}()), rid); end
-    multi = composition && chart_type in _COMPOSITION_CHARTS ?
-            Set(vn for (vn, r) in runs_per_vn if length(r) > 1) : Set{String}()
-    claims = (members = members, run_of = named.run_of)
-    isempty(named.names) && isempty(multi) && return (df, claims)
     has_uid = :uID in propertynames(df); has_vn = :value_name in propertynames(df)
     fallback_vn = resolve_value_name(first(imgs), isempty(value_names) ? nothing : first(value_names))
+    # the segmentations whose plotted images span more than one run (`_run_qualified`), a legacy
+    # (unrecorded) image counting as a run of its own — on every chart whose categories ARE the levels:
+    # a frequency, a composition heatmap, a per-image composition. (A box over the column NOT composed
+    # plots the IDs as numbers: nothing to qualify.)
+    multi = if matrix_comp || chart_type == "frequency" || (composition && chart_type in _COMPOSITION_CHARTS)
+        pairs = Set{Tuple{String,String}}()
+        # only rows that carry a cluster ID: an image never clustered for this column plots no ID, so
+        # it is no run (else one recorded run's IDs were qualified for nothing)
+        for (i, v) in enumerate(df[!, m])
+            (ismissing(v) || (v isa Real && !isfinite(v))) && continue
+            push!(pairs, (has_uid ? String(df.uID[i]) : "", has_vn ? String(df.value_name[i]) : fallback_vn))
+        end
+        _multi_run_segmentations(pairs, named.run_of)
+    else
+        Set{String}()
+    end
+    claims = (members = members, run_of = named.run_of)
+    isempty(named.names) && isempty(multi) && return (df, claims)
     col = Vector{Union{Missing,String}}(undef, nrow(df))
     for (i, v) in enumerate(df[!, m])
         (ismissing(v) || (v isa Real && !isfinite(v))) && (col[i] = missing; continue)
@@ -1613,7 +1687,7 @@ function _named_cluster_frame(df::DataFrame, imgs, keys, value_names, measure, g
         key = has_uid ? String(df.uID[i]) : ""; vn = has_vn ? String(df.value_name[i]) : fallback_vn
         nm = _row_cluster_name(named, key, vn, k)
         if nm === nothing && vn in multi
-            col[i] = _run_qualified(_catkey(v), get(named.run_of, (key, vn), vn))
+            col[i] = _run_qualified(_catkey(v), get(named.run_of, (key, vn), nothing))
             push!(get!(get!(members, "$key|$vn", Dict{String,Set{String}}()), col[i], Set{String}()), k)
         elseif nm === nothing
             col[i] = _catkey(v)
@@ -1785,7 +1859,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg, pops, chart_typ
     df, named = _named_cluster_frame(df, [img], [""], [eff_vn], measure, granularity, chart_type; matrix_mode=matrix_mode, category=category)
     _attach_shares_changed!(_attach_hmm_fit!(_summary_agg(df, chart_type; measure=measure, granularity=granularity,
                  nbins=nbins, normalize=normalize, by_image=false, group_by=group_by,
-                 var_cols=_var_measure_set(img, eff_vn), pop_order=pops,
+                 var_cols=_plot_quantity_set(img, eff_vn, measure, granularity), pop_order=pops,
                  collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts([img], [""], pop_type, per),
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
@@ -1876,7 +1950,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
                                      composition=composition)
     result = _summary_agg(df, chart_type; measure=measure, granularity=granularity,
                           nbins=nbins, normalize=normalize, by_image=(scope == :per_image),
-                          group_by=group_by, var_cols=_var_measure_set(imgs, eff_vn), pop_order=pops,
+                          group_by=group_by, var_cols=_plot_quantity_set(imgs, eff_vn, measure, granularity), pop_order=pops,
                           collapse_series=collapse_series,
                           raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map,
                           matrix_mode=matrix_mode, measures=measures, category=category,
@@ -2074,7 +2148,7 @@ function plot_summary_data(img::CciaImage, pop_type::PopTypeArg,
     df, named = _named_cluster_frame(df, [img], [""], first.(targets), measure, granularity, chart_type; matrix_mode=matrix_mode, category=category)
     _attach_shares_changed!(_attach_hmm_fit!(_summary_agg(df, chart_type; measure=measure, granularity=granularity,
                  nbins=nbins, normalize=normalize, by_image=false, group_by=group_by,
-                 var_cols=_var_measure_set(img, isempty(targets) ? nothing : first(targets)[1]),
+                 var_cols=_plot_quantity_set(img, isempty(targets) ? nothing : first(targets)[1], measure, granularity),
                  pop_order=targets, collapse_series=collapse_series, raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts([img], [""], pop_type, per),
                  matrix_mode=matrix_mode, measures=measures, category=category,
                  separator=separator, zscore=zscore, matrix_normalize=matrix_normalize,
@@ -2135,7 +2209,7 @@ function plot_summary_data(imgs::AbstractVector{<:CciaImage}, uids::AbstractVect
     result = _summary_agg(df, chart_type; measure=measure, granularity=granularity,
                           nbins=nbins, normalize=normalize, by_image=(scope == :per_image),
                           group_by=group_by,
-                          var_cols=_var_measure_set(imgs, isempty(targets) ? nothing : first(targets)[1]),
+                          var_cols=_plot_quantity_set(imgs, isempty(targets) ? nothing : first(targets)[1], measure, granularity),
                           pop_order=targets, collapse_series=collapse_series,
                           raw_points=raw_points, max_points=max_points, raw=raw, stat_unit=stat_unit, image_agg=image_agg, composition=composition, per_counts=_per_counts(imgs, uids, pop_type, per), unit_map=unit_map,
                           matrix_mode=matrix_mode, measures=measures, category=category,

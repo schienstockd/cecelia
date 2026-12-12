@@ -128,7 +128,7 @@ migrated to sidecars on load. See `docs/todo/ANIMATION_PLAN.md`.
 Each tab renders through `components/canvas/LayoutCanvas.vue`: a **comic-plate** grid (templates in
 `plots/layoutTemplates.ts` — header banners, splits, hero+N) whose slots each hold one plot. A slot's
 content is `{ kind, ref, state }`; the `⚙` popover tunes cols/rows/row-height. `TabbedCanvas.vue` wraps
-it with the tab bar + the single `⤓ Export` dropdown. Each tab has a **duplicate** action (`pi-copy`):
+it with the tab bar + the single Export menu (download icon). Each tab has a **duplicate** action (`pi-copy`):
 `analysisTabs.addTab('… copy')` + `analysisLayout.duplicateEntry` deep-clones the source board's whole
 layout (plots + their state + shared view-state); sidecar assets (filmstrip/image PNGs) are re-copied
 to fresh ids via `/api/board-assets/copy` so the two boards are independent (deleting a frame in one
@@ -375,7 +375,14 @@ title strip) — **one geometry, two backends**: the PDF builder (`exportTabsToP
 board SVG builder (`plots/boardSvg.ts` `buildBoardSvgs`) both consume it, so the two exports land
 identically.
 
-**One `⤓ Export` dropdown — figure, data, or both in a single pass.** The board's single export control
+**One Export menu — figure, data, or both in a single pass.** Every export in the app — the board, a
+plot canvas, a single floating plot — is the same control, `components/ExportMenu.vue`: a download icon
+that lists the formats (`utils/exportOptions.ts`) and turns into a spinning wheel, disabled, while the
+export runs. The PDF itself is built in a Web Worker (`plots/pdf.worker.ts` → `pdfBuild.ts`
+`buildPdfBytes`): pdf-lib embeds the PNGs and deflates each CSV attachment synchronously (~0.1 s per MB
+of CSV), which froze the whole GUI for up to a minute on a canvas with lots of data when it ran on the
+page. The plots' captures (PNG, CSV) still happen on the page, one plot at a time with a yield between.
+The board's single export control
 offers: **PDF (raster)**, **SVG (vector)**, **PDF + CSV**, **SVG + CSV**, **CSV only**, **Parameters
 (CSV)**. Figure and CSV
 share the exact same visit-each-tab-and-capture walk, so the combined items do BOTH in **one pass** —
@@ -396,7 +403,7 @@ two exports can't interleave over the shared active-tab slot (only the active bo
   every summary-plot CSV (the zip, the PDF attachment, a floating plot's Export). The per-view CSVs
   (gating, UMAP, track plots, HMM panels) carry no image uID and are unaffected.
 - **Plot canvases (no board)** — the module pages' floating canvases (`SummaryCanvas`, `ClusterPlots`,
-  `GatingPlots`) carry the same `⤓ Export` (PDF / SVG / CSV / both) via `CanvasExportMenu` →
+  `GatingPlots`) carry the same Export menu (PDF / SVG / CSV / both) via `CanvasExportMenu` →
   `composables/useCanvasFigureExport.ts`. No grid to measure: each plot's workspace rect comes from the
   `canvasPanels` store and its PNG / SVG / CSV from `canvasPanelExports` (what Share already reads), fed
   to the same page writers. A canvas taller than a sheet is **split between rows**, never through a plot
@@ -460,7 +467,7 @@ no silent surprise.
 The vector contract each panel exposes: `exportSvg(): string | Promise<string>` (a full light-theme
 `<svg>`), collected by `capturePage(true)` (falls back to the panel's `exportImage()` PNG when absent).
 
-> **Per-plot export (floating, not docked) also offers SVG.** The `⤓ Export` dropdown on a
+> **Per-plot export (floating, not docked) also offers SVG.** The Export menu on a
 > *floating* plot (`InteractivePanel`/`SummaryPanel`/gating panels — hidden when docked) offers
 > CSV / PNG / **SVG**; the dot-plot SVG is true vector. That's the path for a single editable figure;
 > the board SVG is the path for the whole assembled page.
@@ -562,7 +569,7 @@ compare against, so nothing is flagged.
 
 ## Methods report — a draft Methods section
 
-`⤓ Export` → **Methods (draft)** opens `MethodsReportModal` on the Methods for the board's images — the
+Export → **Methods (draft)** opens `MethodsReportModal` on the Methods for the board's images — the
 dataset's, which the server names as their set when they are exactly one set's. Not cut to the board's
 panels: a Methods section is per dataset, and a panel's own description (what it plots, n, the test)
 belongs in its legend. The modal renders the text (`renderMarkdown`, sanitised: population and image
@@ -628,7 +635,7 @@ frontend's `historyParamsCsv`, which the history dialog and the board export sti
 
 ### Board legends — one per panel
 
-`⤓ Export` → **Legends** opens `BoardLegendsModal` on the active board's figure legends, one paragraph per
+Export → **Legends** opens `BoardLegendsModal` on the active board's figure legends, one paragraph per
 filled panel, lettered in slot order (A, B, …), with **Copy** (Markdown) and a `.md` download. A legend
 says what its panel shows now; how the data were made is the Methods report's. Built in the browser
 from each panel's own state (`utils/panelLegend.ts`, collected by `LayoutCanvas.collectLegends`):

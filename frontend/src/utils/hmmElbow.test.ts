@@ -24,6 +24,10 @@ describe('elbowRows', () => {
     expect(r.map(x => x.k)).toEqual([2, 3])
     expect(r[1].tip).toBe('k3: K=3 · BIC 48,377')
   })
+  it('says when another fit shares the run name', () => {
+    const c: HmmFitCurve = { key: 'b', label: 'x', points: [{ k: 2, run: 'k2', logLik: -10, mixed: true }] }
+    expect(elbowRows([c], 'logLik')[0].tip).toBe('k2: K=2 · Log-likelihood −10 · another fit shares this run name')
+  })
   it('is empty without curves', () => {
     expect(elbowRows(undefined, 'logLik')).toEqual([])
   })

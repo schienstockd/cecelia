@@ -138,6 +138,61 @@ end
   end
 end
 
+# ── undo/redo: a run follows the POPULATION it read, not the path ───────────────────────────────
+# Rename `/bq` (u1) to `/bl`, add a new `/bq` (u2) and run on it, undo twice (the add goes, u1 comes
+# back to `/bq`), redo twice. The redo of the rename moves u1 to `/bl` again — the run read u2, so it
+# must still name `/bq`, or chain-from-history replays it on u1 and `used_by_runs` stops guarding u2.
+@testset "API: undo/redo of a rename leaves a run on a different population at the old path" begin
+  fx = fixture_for(:cells)
+  if fx === nothing
+    @test_skip "cell-table fixture missing"
+  else
+    dir = mktempdir()
+    cp(fx.project, joinpath(dir, basename(fx.project)))
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    empty!(_GATING_HISTORY)
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+        puid, uid, vn = basename(fx.project), fx.uid, fx.value_name
+        base = Dict{String,Any}("projectUid" => puid, "imageUid" => uid,
+                                "valueName" => vn, "popType" => "flow")
+        post(h, extra) = h(Vector{UInt8}(JSON3.write(merge(base, extra))))
+        gate() = Dict{String,Any}("kind" => "rectangle", "x_channel" => "c1", "y_channel" => "c2",
+                                  "x_min" => 0.0, "x_max" => 1.0, "y_min" => 0.0, "y_max" => 1.0)
+        img() = _gating_image(puid, uid)[1]
+        tree() = load_pop_tree(img(); value_name = vn, pop_type = "flow")
+        fun = "spatialAnalysis.cellContacts"
+
+        @test post(api_gating_pop_add, Dict{String,Any}("name" => "bq", "parent" => "root", "gate" => gate()))[1] == 200
+        u1 = pop_uid(tree(), "/bq")
+        @test post(api_gating_pop_rename, Dict{String,Any}("path" => "/bq", "newName" => "bl"))[1] == 200
+        @test post(api_gating_pop_add, Dict{String,Any}("name" => "bq", "parent" => "root", "gate" => gate()))[1] == 200
+        u2 = pop_uid(tree(), "/bq")
+        @test u1 != u2
+        # the run on the new `/bq`, stamped as the scheduler stamps it (`run_provenance`)
+        params = Dict{String,Any}("valueName" => vn, "popsA" => ["$vn/bq"], "popsB" => ["/bq"])
+        gates = Cecelia.run_provenance(fun, img(), params).gates
+        @test only(gates)["uid"] == u2
+        Cecelia.open_run_log!(img(), fun, vn, params; task_id = "R", gates)
+        close_run_log!(img(), "R", "done")
+        run() = only(filter(e -> String(get(e, "taskId", "")) == "R", read_run_log(img())))
+
+        for step in (api_gating_undo, api_gating_undo, api_gating_redo, api_gating_redo)
+            @test post(step, Dict{String,Any}())[1] == 200
+        end
+        @test pop_uid(tree(), "/bq") == u2 && pop_uid(tree(), "/bl") == u1
+        p = Cecelia.run_log_row(run()).params
+        @test p["popsA"] == ["$vn/bq"] && p["popsB"] == ["/bq"]
+        @test only(run()["gates"])["path"] == "/bq" && only(run()["gates"])["uid"] == u2
+        @test fun in get(run_pop_reads(img()), (vn, "/bq"), String[])
+        @test !haskey(run_pop_reads(img()), (vn, "/bl"))
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+        empty!(_GATING_HISTORY)
+    end
+  end
+end
+
 # ── pop/move + pop/delete on a multi-selection (`paths`) ─────────────────────────────────────────
 # The population manager's multi-select: ONE request per action, so one save, one broadcast and one
 # undo step for the whole selection — not N requests each rewriting the document. Refusals (a cycle,
@@ -536,6 +591,29 @@ end
         @test collect(String, w[1].pops) == ["/tracked/immune", "/tracked/immune/T"]
         @test Set(pop_paths(load_pop_tree(tgt, "B"; pop_type = "flow"))) ==
               Set(["/tracked", "/tracked/immune", "/tracked/immune/T"])
+
+        # The copy keeps the source's uids. Copied again after the source renamed one, the target's pop
+        # changes path — and the target's runs on it follow, as a rename on the target itself would.
+        timg() = _gating_image("testpr", "TgtImg")[1]   # MAINT-EXEMPT: the project uid of this testset's own temp copy, not a fixture lookup
+        append_run_log!(timg(), "spatialAnalysis.cellContacts", "B", "done",
+                        Dict{String,Any}("popsA" => ["B/tracked/immune"], "popsB" => ["/tracked"]))
+        # stamped with the target's OWN earlier uid at `/tracked` (gating it had before any copy): the
+        # copy replaced that population, so the run still follows what sits at its path
+        Cecelia._update_run_log!(timg()) do es
+            es[end]["gates"] = Any[Dict{String,Any}("valueName" => "B", "path" => "/tracked",
+                                                    "hash" => "h", "uid" => "tgtOwn")]
+            es
+        end
+        @test post(api_gating_pop_rename, Dict{String,Any}("path" => "/tracked", "newName" => "trk"))[1] == 200
+        st, _ = post(api_gating_copy, Dict{String,Any}("toImageUids" => ["TgtImg"]))
+        @test st == 200
+        @test Set(pop_paths(load_pop_tree(tgt, "B"; pop_type = "flow"))) ==
+              Set(["/trk", "/trk/immune", "/trk/immune/T"])
+        p = Cecelia.run_log_row(last(read_run_log(timg()))).params
+        @test p["popsA"] == ["B/trk/immune"] && p["popsB"] == ["/trk"]
+        @test only(last(read_run_log(timg()))["gates"])["path"] == "/trk"
+        reads = run_pop_reads(timg())
+        @test haskey(reads, ("B", "/trk")) && !haskey(reads, ("B", "/tracked"))
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
         empty!(_GATING_HISTORY)

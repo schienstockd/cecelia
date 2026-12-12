@@ -106,3 +106,70 @@
     end
   end
 end
+
+# The manager builds a compound cluster population in two steps: `pop/add` with condition 1, then
+# `pop/update` adding a second `clusters.*` condition. That edit stamps the run it newly reads, so a
+# re-run of the SECOND run shows the population stale — and adding it never clears a warning that
+# already stands on condition 1's run.
+@testset "API: pop/update — a cluster condition added later is stamped, its re-run shows stale" begin
+  fx = fixture_for(:cells)
+  if fx === nothing
+    @test_skip "cell-table fixture missing"
+  else
+    dir = mktempdir()
+    cp(fx.project, joinpath(dir, basename(fx.project)))
+    puid, uid, vn = basename(fx.project), fx.uid, fx.value_name
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    empty!(_GATING_HISTORY)
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+        a = Cecelia.init_object(puid, uid)
+        p = img_label_props_path(a, vn)
+        labs = (label_props(p) |> select_cols(["label"]) |> as_df)[!, "label"]
+        label_props(p) |> add_obs(Cecelia.DataFrames.DataFrame("label" => labs,
+            "clusters.ra" => Float64[mod(l, 5) for l in labs], "clusters.rb" => Float64[mod(l, 3) for l in labs])) |> save!
+        run!(s, at) = Cecelia._write_clust_features!(p, s, String["mean_intensity_0"], [uid]; at = at)
+        run!("ra", "2026-11-24T10:00:00.000"); run!("rb", "2026-11-24T11:00:00.000")
+        base = Dict{String,Any}("projectUid" => puid, "imageUid" => uid, "valueName" => vn, "popType" => "clust")
+        gui(f, obj) = _post(f, merge(base, obj))
+        stale() = cluster_pop_stale_in(load_pop_tree(a; value_name = vn, pop_type = "clust"), "/AB", a)
+        cond(s, v) = Dict("measure" => "clusters.$s", "fun" => "in", "values" => [v])
+
+        @test gui(api_gating_pop_add, Dict("name" => "AB", "filter" => cond("ra", 1)))[1] == 200
+        @test gui(api_gating_pop_update, Dict("path" => "/AB",
+                  "filter" => Dict("conditions" => [cond("ra", 1), cond("rb", 2)])))[1] == 200
+        @test stale() === nothing
+        run!("rb", "2026-11-25T09:00:00.000")                        # the second condition's run re-runs
+        @test occursin("clustering run rb was re-run", something(stale(), ""))
+        @test gui(api_gating_pop_update, Dict("path" => "/AB", "runChecked" => true))[1] == 200
+        @test stale() === nothing
+        # condition 1's run re-runs; a later edit of condition 2 keeps that warning
+        run!("ra", "2026-11-26T09:00:00.000")
+        @test gui(api_gating_pop_update, Dict("path" => "/AB",
+                  "filter" => Dict("conditions" => [cond("ra", 1), cond("rb", 1)])))[1] == 200
+        @test occursin("clustering run ra was re-run", something(stale(), ""))
+        # a reorder makes run rb condition 1 — no run's ids re-picked, so run ra's warning still stands
+        @test gui(api_gating_pop_update, Dict("path" => "/AB",
+                  "filter" => Dict("conditions" => [cond("rb", 1), cond("ra", 1)])))[1] == 200
+        @test occursin("clustering run ra was re-run", something(stale(), ""))
+
+        # Claude's regroup (`set-cluster-pops`) re-picks ONE run's ids: a compound pop's other run keeps its
+        # stamp, so a warning standing on it is not cleared by the regroup
+        claude(route, obj) = handle_http(HTTP.Request("POST", "/api/gating/pop/$route", ["X-Cecelia-Client" => "claude"]),
+                                         Vector{UInt8}(JSON3.write(merge(base, obj))))
+        @test claude("add-cluster-pops", Dict("run" => "ra", "groups" => [Dict("name" => "CD", "clusters" => [3])]))[1] == 200
+        @test claude("update", Dict("path" => "/CD",
+                     "filter" => Dict("conditions" => [cond("ra", 3), cond("rb", 2)])))[1] == 200
+        staleCD() = cluster_pop_stale_in(load_pop_tree(a; value_name = vn, pop_type = "clust"), "/CD", a)
+        @test staleCD() === nothing
+        run!("rb", "2026-11-27T09:00:00.000")
+        @test occursin("clustering run rb was re-run", something(staleCD(), ""))
+        st, b = claude("set-cluster-pops", Dict("run" => "ra", "groups" => [Dict("path" => "/CD", "clusters" => [3, 4])]))
+        @test st == 200
+        @test occursin("clustering run rb was re-run", something(staleCD(), ""))
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+        empty!(_GATING_HISTORY)
+    end
+  end
+end

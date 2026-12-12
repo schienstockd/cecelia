@@ -279,15 +279,7 @@ function claim_record_table(scope::ClaimScope)::Vector{Dict{String,Any}}
     for img in images(scope.set), pop in scope.populations
         vn = _claim_pop_value_name(pop)
         table = _claim_reads_tracks(scope.measure) ? img_track_props_path(img, vn) : img_label_props_path(img, vn)
-        vars = Dict{String,Any}()
-        for k in _CLAIM_META_NUMERIC
-            v = get(img.meta, k, nothing)
-            v isa Real && (vars["meta." * k] = Float64(v))
-        end
-        for k in _CLAIM_META_UNITS
-            v = get(img.meta, k, nothing)
-            isnothing(v) || (vars["meta." * k] = string(v))
-        end
+        vars = _claim_meta_vars(img.meta)
         sources = Dict{String,Any}()
         addparams!(fun, p) = for (k, v) in _claim_flatten!(Dict{String,Any}(), "params." * fun, p)
             (occursin(_CLAIM_NAME_KEY, k) || is_bookkeeping_param(k)) || (vars[k] = v)
@@ -346,6 +338,27 @@ function claim_record_table(scope::ClaimScope)::Vector{Dict{String,Any}}
             "paramsSource" => sources, "preprocessingUnrecorded" => sort!(unique!(unrecorded)), "vars" => vars))
     end
     _claim_fill_axis_units!(rows)
+end
+
+# Calibration as S1 compares it: lengths in µm, the frame interval in s. The import keeps the source's
+# own unit (reader.jl), so one set can hold 40 nm and 0.04 µm — the same pixel size. A unit with no
+# known factor keeps its raw value and its own name, so S1 names the unit difference instead.
+function _claim_meta_vars(meta)::Dict{String,Any}
+    vars = Dict{String,Any}()
+    factor(k) = k == "TimeIncrement" ? time_unit_seconds(get(meta, "TimeIncrementUnit", nothing)) :
+                startswith(k, "PhysicalSize") ? length_unit_um(_meta_axis_length_unit(meta, k[end:end])) : 1.0
+    for k in _CLAIM_META_NUMERIC
+        v = get(meta, k, nothing)
+        v isa Real && (vars["meta." * k] = Float64(v) * something(factor(k), 1.0))
+    end
+    for k in _CLAIM_META_UNITS
+        v = get(meta, k, nothing)
+        isnothing(v) && continue
+        known = !isnothing(_unit_key(v)) &&
+                !isnothing(k == "TimeIncrementUnit" ? time_unit_seconds(v) : length_unit_um(v))
+        vars["meta." * k] = known ? (k == "TimeIncrementUnit" ? "s" : "µm") : string(v)
+    end
+    vars
 end
 
 # An axis the import couldn't convert keeps its own unit (`AXIS_UNIT_META_KEYS`); every other image's

@@ -40,7 +40,7 @@ export function imageSortValue(img: CciaImage, key: ImageSortKey): string | numb
   // Blocked FIRST, then by pixel size. Sorting this column is how you find the images that need the
   // metadata editor, so the ones with nothing recorded have to lead rather than fall to the end with
   // the other blanks — hence a real value (-1) rather than `null`.
-  if (key === 'scale') return isBlocked(img) ? -1 : (pixelSizeUm(img.physicalSizeX, axisUnit(img, 'X')) ?? 0)
+  if (key === 'scale') return isBlocked(img) ? -1 : (pixelSizeUm(img.physicalSizeX, axisUnit(img, 'X')) ?? 0)   // X may keep its own unit
   if (key.startsWith('attr:')) return img.attr?.[key.slice(5)] ?? null
   return null
 }

@@ -17,13 +17,10 @@ import { downloadBlob } from '../plots/export'
 import { zipTextFiles } from '../utils/zip'
 import { waitForPlotsIdle, FIGURE_EXPORT_TIMEOUT_MS } from '../utils/plotReady'
 import { useLogStore } from '../stores/log'
-import { safeNamePart as safe } from '../utils/batchMovie'
+import { yieldToPage } from '../utils/yieldToPage'
+import { safeNamePart as safe } from '../utils/safeName'
 
 export type CanvasExportKind = 'pdf' | 'svg' | 'pdf+csv' | 'svg+csv' | 'csv'
-export const CANVAS_EXPORT_KINDS: { value: CanvasExportKind; label: string }[] = [
-  { value: 'pdf', label: 'PDF (raster)' }, { value: 'svg', label: 'SVG (vector)' },
-  { value: 'pdf+csv', label: 'PDF + CSV' }, { value: 'svg+csv', label: 'SVG + CSV' }, { value: 'csv', label: 'CSV only' },
-]
 
 export interface UseCanvasFigureExportOpts {
   canvasKey: () => string
@@ -53,6 +50,7 @@ export function useCanvasFigureExport(opts: UseCanvasFigureExportOpts) {
       const key = opts.canvasKey()
       const out: CanvasPanelOut[] = []
       for (const p of opts.panels()) {
+        await yieldToPage()   // between plots: each capture is synchronous work, let the page breathe
         const k = `${key}:${p.id}`
         const geom = geomStore.getGeom(k)
         const exporter = exportStore.get(k)

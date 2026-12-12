@@ -9,7 +9,7 @@ import BaseModal from '../BaseModal.vue'
 import { useCopyFlash } from '../../composables/useCopyFlash'
 import { downloadText } from '../../plots/export'
 import { renderMarkdown } from '../../utils/sanitizeHtml'
-import { safeNamePart } from '../../utils/batchMovie'
+import { safeNamePart } from '../../utils/safeName'
 
 const props = defineProps<{ markdown: string; name: string }>()
 const emit = defineEmits<{ (e: 'close'): void }>()

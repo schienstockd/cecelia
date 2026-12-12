@@ -55,7 +55,7 @@ export plan_versioned_target, versioned_filepath_write!
 export LATEST_ACTIVE_KEY, LATEST_DEFAULT_VAL
 export json_native
 export project_storage_summary, reclaim_inactive!, remove_image_version!, reclaimable_versions, image_storage
-export rename_value_name!, rename_pop_refs!
+export rename_value_name!, rename_pop_refs!, follow_pop_paths!
 export inner_versions_of, prune_inner_versions!
 export reset_image_analysis!, analysis_bytes_of, ANALYSIS_KEEP
 
@@ -71,7 +71,7 @@ export delete_image!, delete_set!, rename_set!, set_recipe!, set_attr_rules!, at
        set_experiment_design!, rename_design_attr,
        DataSource, DataSourceBy, SOURCE_BY_IMPORT, SOURCE_BY_USER, data_source, data_source_from, data_source_dict,
        data_source_reply, set_data_source!, set_image_data_source!, image_set, image_set_index, inherit_data_source!, suggest_data_source, immunemap_data_source, experiment_design_history, experiment_design_version, experiment_design_grid, replicate_pairing, design_replicates, design_expect_phrase, set_name_taken, move_image!
-export discard!, move_aside, discard_later, sweep_discarded!
+export discard!, move_aside, discard_later, with_prior_aside, sweep_discarded!
 export img_filepath, img_zero_dir, img_project_dir, img_project_uid, img_physical_sizes, physical_size_for_axis, img_is_calibrated, img_scale_axes, img_defaulted_scale, run_scale_defaults, run_scale_used,
        image_included, IMAGE_EXCLUDED_REASON, ImageRating, RATING_NONE, RATING_GOOD, RATING_CAUTION,
        parse_image_rating
@@ -108,7 +108,8 @@ export read_dismissed, set_dismissed!
 export la_doc_path, read_la_doc, write_la_doc!, la_gaps, la_briefing, LA_DOC_FILE
 export attr_value_counts, image_attr_groups
 export capture_context!, record_stats_event!, CONTEXT_AUTHOR
-export set_channel_names!, channel_names, unique_channel_names, acquisition_channel_names
+export set_channel_names!, channel_names, unique_channel_names, acquisition_channel_names,
+       drop_legacy_channel_placeholders
 export channel_index, channel_indices, ccid_channel_names, inherited_channel_names
 
 # ── Lockfile / transaction ────────────────────────────────────────────────────
@@ -152,10 +153,10 @@ export is_track_pop, pop_category, population_scope_groups, population_accept_gr
 export AGGREGATED_POP_NAME, ensure_filter_pop!
 export pop_at, has_pop, pop_paths, direct_children, descendants, topo_order
 export pop_uid, pop_path_by_uid, pop_by_uid
-export to_tree, from_tree, save_pop_tree!, load_pop_tree, gating_dir, gating_path, stored_pop_tree, has_stored_pops, img_gated_value_names
+export to_tree, from_tree, save_pop_tree!, load_pop_tree, gating_dir, gating_path, stored_pop_tree, pop_tree_sidecar, has_stored_pops, img_gated_value_names
 export pop_gate_hashes, gating_history_path, read_gating_history, gate_state_for_hash
 export copy_gating!, plan_gating_copy, has_gating, with_pop_tree_lock
-export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_run_at, cluster_pop_run_at, cluster_pop_stale, cluster_pop_stale_in, refine_source, refine_source_pop, cluster_refine_stale, cluster_run_info, cluster_pop_suffix, cluster_pop_suffixes, cluster_props_path, stamp_cluster_run!,
+export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_run_at, cluster_pop_run_at, cluster_pop_stale, cluster_pop_stale_in, refine_source, refine_source_pop, cluster_refine_stale, cluster_run_info, cluster_pop_suffix, cluster_pop_suffixes, cluster_props_path, stamp_cluster_run!, cluster_pop_run_stamps,
        cluster_id_owners, as_cluster_id
 export clustering_features_pooled, medoid_track, pick_card_example, track_bbox, card_stats, cell_cards_metadata, CELL_CARD_STATS_MEASURES
 export category_colours, category_sort_key, pop_label_overrides, pop_name_colours, POPULATION_PALETTE
@@ -200,7 +201,7 @@ export window_measures, track_window_measures, window_span, WINDOW_CELL_COLS, WI
 export approach_columns, step_approach, approach_index, approach_measures,
        contact_col_regex, approach_cell_col, approach_track_col, is_stale_track_measure,
        drop_stale_approach!
-export TrackPlotGroup, TrackPlotSource, track_plot_groups, track_group_paths, track_group_diagnostics,
+export TrackPlotGroup, TrackPlotSource, track_plot_groups, track_group_paths, track_groups_paths, track_group_diagnostics,
        track_group_headings
 export track_group_frame
 export track_group_images, track_group_value_name, track_group_pop

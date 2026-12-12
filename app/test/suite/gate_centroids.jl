@@ -179,6 +179,24 @@ end
             @test mu.spatial_unit == SPATIAL_UNIT_PX
             @test mu.physical_sizes === nothing
         end
+
+        # result-8d5958d7 — an ASSUMED unit (a unit-less TIFF): a map already drawn in µm keeps the
+        # sizes its gates were drawn with, else they would be compared to raw pixels; a new map stays px
+        a = CciaImage(uid="ASSUMED", dir=mktempdir())
+        a.meta = Dict{String,Any}("PhysicalSizeX" => "0.5", "PhysicalSizeY" => "0.5",
+                                  Cecelia.PIXEL_UNIT_ASSUMED_KEY => true)
+        a.label_props["B"] = "B.h5ad"; a.label_props["_active"] = "B"
+        let mn = load_pop_tree(a; value_name="B", pop_type="flow")
+            @test mn.spatial_unit == SPATIAL_UNIT_PX
+            @test mn.physical_sizes === nothing
+        end
+        mum = PopulationTree(; pop_type="flow", value_name="B", spatial_unit=SPATIAL_UNIT_UM)
+        add_pop!(mum, "pos"; gate=RectangleGate("centroid_x", "centroid_y", 0., 100., 0., 100.))
+        save_pop_tree!(mum, a._dir)
+        let ml = load_pop_tree(a; value_name="B", pop_type="flow")
+            @test ml.spatial_unit == SPATIAL_UNIT_UM
+            @test ml.physical_sizes == [1.0, 0.5, 0.5]
+        end
     end
 
     # ── is_spatial_axis: centroid_t is NOT spatial (a frame index carries no pixel size) ──

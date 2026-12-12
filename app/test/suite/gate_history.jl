@@ -103,20 +103,23 @@ end
         add_pop!(m, "qc"; parent = ROOT, gate = _gh_rect(0.0, 10.0))
         save_pop_tree!(m, img._dir)
         hq = pop_gate_hashes(load_pop_tree(img._dir, "B"))["/qc"]
+        uq = pop_uid(m, "/qc")                 # the stamp names WHICH population the run read
 
         cp_params = Dict{String,Any}("valueName" => "B", "popsA" => ["B/qc/_tracked"], "popsB" => ["B/"])
         p = run_provenance("spatialAnalysis.cellContacts", img, cp_params)
-        @test p.gates == Any[Dict{String,Any}("valueName" => "B", "path" => "/qc", "hash" => hq)]
+        @test p.gates == Any[Dict{String,Any}("valueName" => "B", "path" => "/qc", "hash" => hq, "uid" => uq)]
         # a TRACK analysis on `B/qc/_tracked` reads the cell gate `/qc` too; a track gate is found in
         # the track sidecar; a cluster pop (trackclust) is not a gate
         tm = PopulationTree(pop_type = "track", value_name = "B")
         add_pop!(tm, "fast"; parent = ROOT, gate = RectangleGate("speed", "y", 1.0, 9.0, 0.0, 10.0))
         save_pop_tree!(tm, img._dir)
         hf = pop_gate_hashes(load_pop_tree(img._dir, "B"; pop_type = "track"))["/fast"]
+        uf = pop_uid(tm, "/fast")
         g = run_gates("clustTracks.cluster", img,
                       Dict{String,Any}("valueName" => "B", "popsToCluster" => ["B/qc/_tracked", "B/fast", "B/Scanning"]))
-        @test g == Any[Dict{String,Any}("valueName" => "B", "path" => "/qc", "hash" => hq),
-                       Dict{String,Any}("valueName" => "B", "path" => "/fast", "hash" => hf, "popType" => "track")]
+        @test g == Any[Dict{String,Any}("valueName" => "B", "path" => "/qc", "hash" => hq, "uid" => uq),
+                       Dict{String,Any}("valueName" => "B", "path" => "/fast", "hash" => hf, "uid" => uf,
+                                        "popType" => "track")]
         @test gate_state_for_hash(img._dir, "B", hf; pop_type = "track").path == "/fast"
         # …and the edit guard counts that track run as a reader of `/qc`, as the record does
         tt = "ght-$(rand(1000:9999))"
@@ -124,6 +127,17 @@ end
                               Dict{String,Any}("valueName" => "B", "popsToCluster" => ["B/qc/_tracked"]); task_id = tt)
         close_run_log!(img, tt, "done")
         @test "clustTracks.cluster" in get(run_pop_reads(img), ("B", "/qc"), String[])
+        # a pre-uid sidecar: `resolve_pop_type` saves the backfilled uids before `run_gates` reads them,
+        # so the stamp names a uid the sidecar keeps
+        gp = gating_path(img._dir, "B"; pop_type = "flow")
+        keep = read(gp, String)
+        strip_uids(x::AbstractDict) = Dict{String,Any}(String(k) => strip_uids(v) for (k, v) in x if String(k) != "uid")
+        strip_uids(x::AbstractVector) = Any[strip_uids(v) for v in x]
+        strip_uids(x) = x
+        write(gp, JSON3.write(strip_uids(JSON3.read(keep, Dict{String,Any}))))
+        su = only(run_gates("spatialAnalysis.cellContacts", img, cp_params))["uid"]
+        @test pop_uid(load_pop_tree(img._dir, "B"; backfill_save = false), "/qc") == su
+        write(gp, keep)
         # a task that reads no population gets none
         @test run_provenance("cleanupImages.smooth", img, Dict{String,Any}("valueName" => "default")).gates == Any[]
         # a population that is not in the sidecar is left out rather than guessed
@@ -171,6 +185,7 @@ end
         add_pop!(m, "qc"; parent = ROOT, gate = _gh_rect(0.0, 10.0))
         save_pop_tree!(m, img._dir)
         hq = pop_gate_hashes(load_pop_tree(img._dir, "B"))["/qc"]
+        uq = pop_uid(m, "/qc")                 # the stamp names WHICH population the run read
         # a real task through `run_task`; whatever its outcome, the entry was opened (and stamped) first
         tid = "ghs-$(rand(1000:9999))"
         task = Cecelia._task_from_fun_name("spatialAnalysis.cellContacts")

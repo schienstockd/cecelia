@@ -84,6 +84,50 @@ end
     miss = Dict{String,Any}("acquisitionMissing" => Dict{String,Any}("reason" => "format", "ext" => ".lif"))
     @test Cecelia.crop_acquisition(miss, box(), store)["acquisitionMissing"]["reason"] == "format"
     @test isempty(Cecelia.inherited_acquisition(Dict{String,Any}("SizeC" => 2), store))
+
+    # Z edge cases, from the box's definition: planes [z0, z1), half-open, -1 = that end not cropped
+    # (`CropBox`). A crop from plane 0 keeps z1 planes and starts where the source starts, so the ramp
+    # is left exactly as it is (an off-grid point too: nothing re-rounds it).
+    offgrid = Cecelia.JSON3.read(Cecelia.JSON3.write(Dict("ori_path" => "/data/raw.oir",
+        "acquisition" => Dict("zStack" => Dict("stepUm" => 2.0, "count" => 31),
+            "channels" => [Dict("detector" => "D1"), Dict("detector" => "D2")],
+            "brightZ" => Dict("enabled" => true, "points" => [
+                Dict("zFromStartUm" => 12.34567, "transmissionPct" => Dict("MaiTai" => 10.0))])))))
+    a = Cecelia.crop_acquisition(offgrid, box(z0 = 0, z1 = 10), store)["acquisition"]
+    @test a["zStack"]["count"] == 10
+    @test [p["zFromStartUm"] for p in a["brightZ"]["points"]] == [12.34567]
+    # from plane 1: the crop's first plane is one 2 µm step below the source's
+    a = Cecelia.crop_acquisition(src, box(z0 = 1, z1 = 11), store)["acquisition"]
+    @test [p["zFromStartUm"] for p in a["brightZ"]["points"]] == [-2.0, 58.0]
+    # T, same box convention: frames [0,30) are 30 of the 181 planned; all 181 kept is the whole
+    # time-lapse (nothing to mark); one end unset is no T-crop
+    @test Cecelia.crop_acquisition(src, box(t0 = 0, t1 = 30), store)["acquisition"]["timelapse"]["acquired"] == 30
+    for b in (box(t0 = 0, t1 = 181), box(t0 = 5), box(t1 = 30))
+        @test !haskey(Cecelia.crop_acquisition(src, b, store)["acquisition"]["timelapse"], "acquired")
+    end
+    # one end of Z unset: Z is not cropped, the source's plane count and ramp stand
+    for b in (box(z0 = 5), box(z1 = 10))
+        a = Cecelia.crop_acquisition(src, b, store)["acquisition"]
+        @test a["zStack"]["count"] == 31
+        @test [p["zFromStartUm"] for p in a["brightZ"]["points"]] == [0.0, 60.0]
+    end
+    # a ramp with no z step can't be re-measured from the crop's first plane: left as is, no error
+    nostep = Cecelia.JSON3.read(Cecelia.JSON3.write(Dict("ori_path" => "/data/raw.oir",
+        "acquisition" => Dict("zStack" => Dict("count" => 31),
+            "channels" => [Dict("detector" => "D1"), Dict("detector" => "D2")],
+            "brightZ" => Dict("enabled" => true, "points" => [
+                Dict("zFromStartUm" => 0.0, "transmissionPct" => Dict("MaiTai" => 10.0)),
+                Dict("zFromStartUm" => 60.0, "transmissionPct" => Dict("MaiTai" => 30.0))])))))
+    a = Cecelia.crop_acquisition(nostep, box(z0 = 5, z1 = 15), store)["acquisition"]
+    @test a["zStack"]["count"] == 10
+    @test [p["zFromStartUm"] for p in a["brightZ"]["points"]] == [0.0, 60.0]
+    # no zStack at all: nothing to count, the ramp is left as is
+    nozs = Cecelia.JSON3.read(Cecelia.JSON3.write(Dict("ori_path" => "/data/raw.oir",
+        "acquisition" => Dict("channels" => [Dict("detector" => "D1"), Dict("detector" => "D2")],
+            "brightZ" => Dict("enabled" => true, "points" => [
+                Dict("zFromStartUm" => 60.0, "transmissionPct" => Dict("MaiTai" => 30.0))])))))
+    a = Cecelia.crop_acquisition(nozs, box(z0 = 5, z1 = 15), store)["acquisition"]
+    @test !haskey(a, "zStack") && [p["zFromStartUm"] for p in a["brightZ"]["points"]] == [60.0]
 end
 
 @testset "Bin keeps the source's acquisition settings" begin
@@ -308,6 +352,24 @@ end
         @test (what, get(m, Cecelia.PIXEL_UNIT_ASSUMED_KEY, nothing)) == (what, true)
         @test (what, "metadata.pixel_size_no_unit" in [f["code"] for f in Cecelia.metadata_qc_findings(m)]) == (what, true)
     end
+end
+
+# fanout-f3b76c80 — an assumed unit is not a calibration: the µm gate (`requires.scale`, `um_scale`)
+# blocks the image until a calibration edit clears the mark, as QC's `pixel_size_no_unit` says.
+@testset "An assumed pixel unit does not pass the µm calibration gate" begin
+    img = CciaImage(; uid = "i1", dir = mktempdir())
+    img.meta = Dict{String,Any}("PhysicalSizeX" => 1.0, "PhysicalSizeY" => 1.0, "PhysicalSizeZ" => 2.0,
+                                "PhysicalSizeUnit" => "micrometer", "SizeZ" => 5,
+                                Cecelia.PIXEL_UNIT_ASSUMED_KEY => true)
+    @test !img_is_calibrated(img)
+    @test :XY ∉ img_scale_axes(img)
+    @test img_defaulted_scale(img, Set([:Z]))["xy"] == "unknownUnit"   # the number is used as µm
+    img.meta["PhysicalSizeX"] = 0.0                                     # a zero is still invalid
+    @test img_defaulted_scale(img, Set([:Z]))["xy"] == "invalid"
+    img.meta["PhysicalSizeX"] = 1.0
+    delete!(img.meta, Cecelia.PIXEL_UNIT_ASSUMED_KEY)                   # what a calibration edit does
+    @test img_is_calibrated(img)
+    @test :XY ∈ img_scale_axes(img)
 end
 
 @testset "Register: channel plan, names, acquisition and per-cycle QC (pure helpers)" begin

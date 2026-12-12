@@ -395,8 +395,11 @@ include(joinpath(@__DIR__, "suite", "spatial_graph_knn.jl"))   # RESULT-REVIEW r
 # testset scope, so any helpers defined earlier in suite.jl are still in scope for the
 # extracted fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "plots.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_hmm_gain_skip.jl"))
 include(joinpath(@__DIR__, "suite", "plot_per_population.jl"))   # image totals + a value per another population
 include(joinpath(@__DIR__, "suite", "run_qualified_labels.jl"))   # two runs never share a run label
+include(joinpath(@__DIR__, "suite", "run_qualified_legacy.jl"))   # a legacy image beside a recorded run is two runs
+include(joinpath(@__DIR__, "suite", "non_ascii_value_name.jl"))   # value-name prefixes strip by bytes
 include(joinpath(@__DIR__, "suite", "region_area.jl"))   # region composition per mm² of region
 include(joinpath(@__DIR__, "suite", "summary_channel_measure.jl"))   # a marker per population, by name
 include(joinpath(@__DIR__, "suite", "pop_positions.jl"))   # the population positions plot read
@@ -418,8 +421,15 @@ include(joinpath(@__DIR__, "suite", "ome_xml_units_legacy.jl"))   # per-axis spa
 include(joinpath(@__DIR__, "suite", "import_bf2raw_run.jl"))
 include(joinpath(@__DIR__, "suite", "drift_partial_timepoint.jl"))
 include(joinpath(@__DIR__, "suite", "acquisition_settings.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_z_order_overwritten_source.jl"))
+include(joinpath(@__DIR__, "suite", "result_review_z_order_flip_cycle.jl"))
 # the import probe's signal pass (photons, shared structure, drift) — ome_qc.jl is review-guarded
 include(joinpath(@__DIR__, "suite", "acq_signal.jl"))
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick.jl"))   # RESULT-REVIEW repro: legacy Ch<n> picks
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_czi.jl"))   # RESULT-REVIEW repro: … on a legacy CZI
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_czi_renamed.jl"))   # RESULT-REVIEW repro: … renamed channel
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick_read.jl"))   # RESULT-REVIEW repro: … on the as_df read
+include(joinpath(@__DIR__, "suite", "channel_names_zen_ch_style.jl"))   # RESULT-REVIEW repro: ZEN names kept without acquisition settings
 include(joinpath(@__DIR__, "suite", "acq_camera_unlisted.jl"))   # RESULT-REVIEW repro: a camera's unlisted channels
 # test-acquisition check over a set (acq_check.jl): seeded facts, each rule firing and not
 include(joinpath(@__DIR__, "suite", "acq_check.jl"))
@@ -618,6 +628,7 @@ include(joinpath(@__DIR__, "suite", "runner_http.jl"))
 # scope, so any helpers defined earlier in suite.jl are still in scope for the correction
 # fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "correction.jl"))
+include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names strip by bytes
 
 # ── Which segmentation / version a result came from ───────────────────────
 # Guards for the wrong-segmentation / wrong-version class on inputs that DIFFER (a distinct second
@@ -635,6 +646,7 @@ include(joinpath(@__DIR__, "suite", "segmentation_selection.jl"))
 # are still in scope for the tracking fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "tracking.jl"))
 include(joinpath(@__DIR__, "suite", "track_colour_built_cols.jl"))
+include(joinpath(@__DIR__, "suite", "track_built_cols_both_ways.jl"))   # built track columns on a plot; x.mean + x.1 gates
 include(joinpath(@__DIR__, "suite", "result_review_heading_rayleigh_p.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_heading_small_n.jl"))
 include(joinpath(@__DIR__, "suite", "tracking_provenance.jl"))

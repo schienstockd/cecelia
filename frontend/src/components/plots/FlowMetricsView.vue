@@ -183,9 +183,9 @@ const tiles = () => shown.value.map(p => ({ name: p.name, dataUrl: `data:image/p
 function exportAs(kind: string) {
   const cols = gridColumns(gridRef.value)
   if (kind === 'png')
-    imageGridPng(tiles(), cols).then(url => url && downloadDataUrl(`${stem.value}.png`, url))
+    return imageGridPng(tiles(), cols).then(url => url && downloadDataUrl(`${stem.value}.png`, url))
   else if (kind === 'svg')
-    imageGridSvgFrom(tiles(), cols).then(svg => svg && downloadText(`${stem.value}.svg`, svg, 'image/svg+xml'))
+    return imageGridSvgFrom(tiles(), cols).then(svg => svg && downloadText(`${stem.value}.svg`, svg, 'image/svg+xml'))
 }
 // board PDF / board SVG — same sheet, same helper, so the two paths cannot drift
 const exportImage = () => imageGridPng(tiles(), gridColumns(gridRef.value))

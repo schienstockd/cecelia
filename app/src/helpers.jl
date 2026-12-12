@@ -392,24 +392,47 @@ const Z_FLIPPED_STORES_KEY = "zFlippedStores"
 _meta_entry(meta, k::String) = meta isa AbstractDict ? get(meta, k, get(meta, Symbol(k), nothing)) : nothing
 
 """Whether `rel_path` (a store of the image whose `meta` this is) runs Z-reversed (`Z_FLIPPED_STORES_KEY`)."""
-function store_z_flipped(meta, rel_path)::Bool
+store_z_flipped(meta, rel_path)::Bool = _store_listed(meta, Z_FLIPPED_STORES_KEY, rel_path)
+
+# Whether `rel_path` is in the store list under `key` (paths compared normalised).
+function _store_listed(meta, key::String, rel_path)::Bool
     rel_path isa AbstractString || return false
-    stores = _meta_entry(meta, Z_FLIPPED_STORES_KEY)
+    stores = _meta_entry(meta, key)
     stores isa AbstractVector || return false
     any(s -> s isa AbstractString && normpath(String(s)) == normpath(String(rel_path)), stores)
 end
 
-# Record whether `rel_path` runs Z-reversed; leaves `meta` alone when there is nothing to record or drop.
-function _set_store_z_flipped!(raw::Dict{String,Any}, rel_path::AbstractString, flipped::Bool)
-    flipped == store_z_flipped(get(raw, "meta", nothing), rel_path) && return
-    m = get(raw, "meta", nothing)
-    m = m isa Dict{String,Any} ? m : m isa AbstractDict ? json_native(m) : Dict{String,Any}()
-    stores = String[String(s) for s in something(_meta_entry(m, Z_FLIPPED_STORES_KEY), String[])
+"""The store a flip (`editImages.flip`) writes; `plan_versioned_target` nests it under `{value_name}/vN/`
+for a kept version."""
+const FLIP_STORE_FILENAME = "ccidFlipped.ome.zarr"
+
+"""Whether `rel_path` is a flip's store (`FLIP_STORE_FILENAME`): with no `store_z_flipped` record it is an
+X/Y flip or a Z flip made before the record existed, so its Z order is not known from the store alone."""
+is_flip_store(rel_path) =
+    rel_path isa AbstractString && basename(normpath(String(rel_path))) == FLIP_STORE_FILENAME
+
+"""The `meta` key listing stores made from one whose Z order is not recorded (`is_flip_store` with no
+`store_z_flipped` record, or another store in this list): their order is unknown from the stores alone,
+and `store_z_reversed` answers for them only when the image never had a Z flip. A list, not a pointer to
+the store each was made from: that store can be overwritten later. Written only by
+`versioned_filepath_write!`."""
+const Z_ORDER_UNKNOWN_KEY = "zOrderUnknownStores"
+
+"""Whether `rel_path` is in `Z_ORDER_UNKNOWN_KEY`: made from a store whose Z order is not recorded."""
+store_z_unknown(meta, rel_path)::Bool = _store_listed(meta, Z_ORDER_UNKNOWN_KEY, rel_path)
+
+_meta_dict!(raw::Dict{String,Any}) = (m = get(raw, "meta", nothing);
+    raw["meta"] = m isa Dict{String,Any} ? m : m isa AbstractDict ? json_native(m) : Dict{String,Any}())
+
+# Add `rel_path` to (`on`) or drop it from the store list under `key`; leaves `meta` alone when unchanged.
+function _set_store_listed!(raw::Dict{String,Any}, key::String, rel_path::AbstractString, on::Bool)
+    on == _store_listed(get(raw, "meta", nothing), key, rel_path) && return
+    m = _meta_dict!(raw)
+    stores = String[String(s) for s in something(_meta_entry(m, key), String[])
                     if s isa AbstractString && normpath(String(s)) != normpath(String(rel_path))]
-    flipped && push!(stores, String(rel_path))
-    delete!(m, Z_FLIPPED_STORES_KEY)
-    isempty(stores) || (m[Z_FLIPPED_STORES_KEY] = stores)
-    raw["meta"] = m
+    on && push!(stores, String(rel_path))
+    delete!(m, key)
+    isempty(stores) || (m[key] = stores)
 end
 
 """
@@ -421,7 +444,9 @@ Inside `commit_state!`, record `filepath[value_name] = rel_path` — either over
 
 `from` is the store the new one was made from (its `filepath` value) and `z_flip` whether the task
 reversed Z: the new store runs Z-reversed (`store_z_flipped`) when exactly one of them says so. A
-writer that passes neither (an import) records a store in the source's own order.
+writer that passes neither (an import) records a store in the source's own order. When `from`'s order
+is not recorded (a flip's store with no record, or a store made from one), neither is the new store's:
+it is listed under `Z_ORDER_UNKNOWN_KEY` instead, even when it overwrites `from` in place.
 
 `as_new_version=true` requires a prior entry at `filepath[value_name]` — `plan_versioned_target`
 guarantees this by only returning `true` when there's a prior. If misused (no prior), errors; the
@@ -431,7 +456,10 @@ outer `commit_state!` typically swallows the error and logs it, so callers that 
 function versioned_filepath_write!(raw::Dict{String,Any}, value_name::AbstractString,
                                     rel_path::AbstractString; as_new_version::Bool,
                                     from::Union{AbstractString,Nothing} = nothing, z_flip::Bool = false)
-    flipped = store_z_flipped(get(raw, "meta", nothing), from) ⊻ z_flip   # before the input is overwritten
+    meta0 = get(raw, "meta", nothing)                                      # before the input is overwritten
+    flipped = store_z_flipped(meta0, from) ⊻ z_flip
+    unknown = !isnothing(from) && !store_z_flipped(meta0, from) &&
+              (is_flip_store(from) || store_z_unknown(meta0, from))
     if as_new_version
         existing = get(raw, "filepath", nothing)
         (existing isa AbstractDict && (haskey(existing, value_name) ||
@@ -449,7 +477,8 @@ function versioned_filepath_write!(raw::Dict{String,Any}, value_name::AbstractSt
     else
         versioned_set_field!(raw, "filepath", String(rel_path), String(value_name))
     end
-    _set_store_z_flipped!(raw, rel_path, flipped)
+    _set_store_listed!(raw, Z_FLIPPED_STORES_KEY, rel_path, flipped && !unknown)
+    _set_store_listed!(raw, Z_ORDER_UNKNOWN_KEY, rel_path, unknown)
 end
 
 # Read a ccid.json / project.json into a String-keyed Dict{String,Any} ready for the versioned_*

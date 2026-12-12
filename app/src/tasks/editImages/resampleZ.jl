@@ -76,7 +76,7 @@ function _run_task(task::ResampleZ, img::CciaImage, params::Dict{String,Any};
     end
 
     src_meta = Dict{String,Any}(String(k) => v for (k, v) in get(raw, "meta", Dict{String,Any}()))
-    z_flipped = store_z_flipped(src_meta, string(filename))   # made from a Z-flipped version
+    z_flipped = store_z_reversed(img._dir, src_meta, string(filename), p.valueName; on_log)   # made from a Z-flipped version
     px_x = Float64(get(src_meta, "PhysicalSizeX", 0.0))
     px_z = Float64(get(src_meta, "PhysicalSizeZ", 0.0))
     if px_x <= 0 || px_z <= 0

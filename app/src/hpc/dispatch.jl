@@ -339,7 +339,7 @@ function _hpc_pull_writes!(d::HpcDispatch, writes::AbstractVector{<:AbstractStri
             continue
         end
         incoming = dest * ".hpc-incoming"
-        rm(incoming; recursive = true, force = true)
+        discard!(incoming)   # a crashed download's leftover
         mkpath(dirname(dest))
         if k == 'd'
             args = isdir(dest) ? ["-r", "--link-dest=" * abspath(dest)] : ["-r"]
@@ -348,11 +348,9 @@ function _hpc_pull_writes!(d::HpcDispatch, writes::AbstractVector{<:AbstractStri
             st = hpc_rsync(d.conn, m * "/" * r, incoming; up = false, what = "Download")
         end
         got += st.bytes_sent
-        old = dest * ".hpc-old"
-        rm(old; recursive = true, force = true)
-        ispath(dest) && mv(dest, old)
-        mv(incoming, dest)
-        rm(old; recursive = true, force = true)
+        # The previous output (an OME-ZARR store, often) is deleted in the background, not on this
+        # task's pool slot; a failed swap puts it back.
+        with_prior_aside(() -> (mv(incoming, dest); true), dest)
     end
     on_log("[HPC] Outputs copied back: $(_hpc_human_bytes(got))")
     got

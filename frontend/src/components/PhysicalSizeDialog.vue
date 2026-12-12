@@ -13,7 +13,7 @@ import { useProjectStore, type CciaImage } from '../stores/project'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
 import { postJson } from '../utils/api'
-import { axisEditFields, axisInSharedUnit, extraMetaAfterCalibrationEdit, type LengthAxis } from '../utils/physicalSize'
+import { axisEditFields, axisInSharedUnit, calibrationMixed, extraMetaAfterCalibrationEdit, type CalibField, type LengthAxis } from '../utils/physicalSize'
 import { metadataWarning, flaggedFields, downstreamArtifactsNote, type PhysField as WarnField } from '../lib/imageMetadataWarnings'
 import ChipSelect, { type ChipOption } from './ChipSelect.vue'
 
@@ -58,23 +58,11 @@ const targetFlags = computed<Set<WarnField>>(() => {
   return flags
 })
 
-type PhysField = 'physicalSizeX' | 'physicalSizeY' | 'physicalSizeZ' | 'timeIncrement'
-function fieldValues(field: PhysField): (number | null | undefined)[] {
-  return targetUids.value.map(uid => setImages.value.find(i => i.uid === uid)?.[field])
-}
-// Real files from "the same acquisition settings" still differ by tiny rounding amounts (e.g.
-// 0.5964274525755702 vs 0.5960001239680258, ~0.07% apart — independent per-file resolution-tag
-// rounding), so exact equality flagged every real dataset as "mixed". A relative tolerance treats
-// that noise as equal while still catching genuinely different values (e.g. Z = 3.0 vs 0.6).
-function valuesEqual(a: number | null, b: number | null): boolean {
-  if (a === null || b === null) return a === b
-  if (a === b) return true
-  return Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b), 1e-12) < 1e-3
-}
+type PhysField = CalibField
+// "Mixed": the target images disagree on a field, compared in µm / s with a rounding tolerance
+// (`calibrationMixed`) — 40 nm beside 0.04 µm is the same pixel size.
 function isMixed(field: PhysField): boolean {
-  const vals = fieldValues(field)
-  const first = vals[0] ?? null
-  return !vals.every(v => valuesEqual(v ?? null, first))
+  return calibrationMixed(targetUids.value.map(uid => setImages.value.find(i => i.uid === uid)), field)
 }
 
 const physX     = ref<number | null>(null)

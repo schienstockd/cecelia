@@ -350,6 +350,136 @@ end
     @test occursin("re-run", cluster_pop_stale(m.pops["/B"], img))     # every pop of the run, not just one
 end
 
+# A compound cluster pop reads every run its conditions name (`cluster_pop_suffixes`), not only condition
+# 1's: a re-run of its SECOND run regroups those ids too, so the pop is stale until it is re-picked. It
+# stamps each run it reads (`runAts`); a one-run pop keeps the exact rule above, and so does a compound
+# pop stamped before `runAts` existed (its one stamp is condition 1's — never read as another run's).
+@testset "cluster_pop_stale — a compound pop is stale when any run it reads is re-run" begin
+    td = mktempdir(); lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+    props = joinpath(lpdir, "B.h5ad")
+    Cecelia._write_clust_features!(props, "a", ["mean_intensity_0"], ["u1"]; at = "2026-11-16T10:00:00.000")
+    Cecelia._write_clust_features!(props, "b", ["mean_intensity_1"], ["u1"]; at = "2026-11-16T11:00:00.000")
+    img = CciaImage(; dir = td); img.label_props = Dict("B" => "B.h5ad", "_active" => "B")
+    m = Cecelia.PopulationTree(; pop_type = "clust", value_name = "B")
+    add_pop!(m, "AB"; filter_conditions = [Dict("measure" => "clusters.a", "fun" => "in", "values" => [1]),
+                                           Dict("measure" => "clusters.b", "fun" => "in", "values" => [2])])
+    p = m.pops["/AB"]
+    @test stamp_cluster_run!(p, img, "B")
+    @test p.run_at == "2026-11-16T10:00:00.000"                      # condition 1's run, as before
+    @test p.run_ats == Dict("a" => "2026-11-16T10:00:00.000", "b" => "2026-11-16T11:00:00.000")
+    # the per-run stamps survive a save + load
+    save_pop_tree!(m, td)
+    @test load_pop_tree(td, "B"; pop_type = "clust").pops["/AB"].run_ats == p.run_ats
+    @test cluster_pop_stale(p, img) === nothing
+    # …but the run it is LISTED under (condition 1's, `pop_run`) keeps that run's own time, so the
+    # picker's newest-run default is never moved by a compound pop's other run
+    @test cluster_pop_run_at(p, img, "B") == "2026-11-16T10:00:00.000"
+    # run b — the SECOND condition's — is re-run: the pop's ids there may be other groups now
+    Cecelia._write_clust_features!(props, "b", ["mean_intensity_1"], ["u1"]; at = "2026-11-17T09:00:00.000")
+    why = cluster_pop_stale(p, img)
+    @test why !== nothing && occursin("clustering run b was re-run", why)
+    @test cluster_pop_run_at(p, img, "B") == "2026-11-16T10:00:00.000"
+    @test startswith(cluster_pop_stale_in(m, "/AB", img), "/AB: ")
+    stamp_cluster_run!(p, img, "B")                                    # re-picked on the new run
+    @test cluster_pop_stale(p, img) === nothing
+    # …and a re-run of the first condition's run is caught as before
+    Cecelia._write_clust_features!(props, "a", ["mean_intensity_0"], ["u1"]; at = "2026-11-18T09:00:00.000")
+    @test occursin("clustering run a was re-run", cluster_pop_stale(p, img))
+    # a compound pop from a sidecar written before `runAts`: its stamp is condition 1's run, and run b
+    # having run later is no evidence it moved — not stale; a re-run of run a still is
+    Cecelia._write_clust_features!(props, "b", ["mean_intensity_1"], ["u1"]; at = "2026-11-19T09:00:00.000")
+    p.run_at, p.run_ats = "2026-11-18T09:00:00.000", nothing
+    @test cluster_pop_stale(p, img) === nothing
+    Cecelia._write_clust_features!(props, "a", ["mean_intensity_0"], ["u1"]; at = "2026-11-20T09:00:00.000")
+    @test occursin("clustering run a was re-run", cluster_pop_stale(p, img))
+    # a one-run pop writes no `runAts` — its sidecar keeps the shape it always had
+    add_pop!(m, "A"; filter_measure = "clusters.a", filter_fun = "in", filter_values = [3])
+    stamp_cluster_run!(m.pops["/A"], img, "B")
+    @test m.pops["/A"].run_ats === nothing && !haskey(Cecelia.to_tree(m)["populations"][end], "runAts")
+    # a pop that reads no cluster run is not stamped: `false`, nothing changed (the docstring's contract)
+    add_pop!(m, "Fast"; filter_measure = "live.track.speed", filter_fun = "gt", filter_values = 2)
+    @test stamp_cluster_run!(m.pops["/Fast"], img, "B") === false
+    @test m.pops["/Fast"].run_at === nothing && m.pops["/Fast"].run_ats === nothing
+    rm(td; recursive = true)
+end
+
+# The manager builds a compound pop in two steps: condition 1 on `pop/add` (one stamp, `runAt`), a second
+# `clusters.*` condition on a later `pop/update`. That edit stamps the run newly read (`keep` = the stamps taken before it) and
+# leaves condition 1's stamp alone — so a re-run of EITHER run afterwards shows the pop stale, and a
+# warning already standing on condition 1's run is not cleared by adding the condition.
+@testset "stamp_cluster_run!(keep) — a condition added later gets its run stamped, the others keep theirs" begin
+    td = mktempdir(); lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+    props = joinpath(lpdir, "B.h5ad")
+    Cecelia._write_clust_features!(props, "a", ["mean_intensity_0"], ["u1"]; at = "2026-11-16T10:00:00.000")
+    Cecelia._write_clust_features!(props, "b", ["mean_intensity_1"], ["u1"]; at = "2026-11-16T11:00:00.000")
+    img = CciaImage(; dir = td); img.label_props = Dict("B" => "B.h5ad", "_active" => "B")
+    m = Cecelia.PopulationTree(; pop_type = "clust", value_name = "B")
+    add_pop!(m, "AB"; filter_measure = "clusters.a", filter_fun = "in", filter_values = [1])
+    p = m.pops["/AB"]
+    stamp_cluster_run!(p, img, "B")
+    @test p.run_at == "2026-11-16T10:00:00.000" && p.run_ats === nothing
+    @test cluster_pop_run_stamps(p) == Dict("a" => "2026-11-16T10:00:00.000")
+    # run a is re-run, THEN the user adds condition 2 on run b
+    Cecelia._write_clust_features!(props, "a", ["mean_intensity_0"], ["u1"]; at = "2026-11-17T10:00:00.000")
+    before = cluster_pop_run_stamps(p)
+    p.filter_conditions = Cecelia._normalise_conditions([
+        Dict("measure" => "clusters.a", "fun" => "in", "values" => [1]),
+        Dict("measure" => "clusters.b", "fun" => "in", "values" => [2])])
+    @test stamp_cluster_run!(p, img, "B"; keep = before)
+    @test p.run_at == "2026-11-16T10:00:00.000"                        # condition 1's stamp kept…
+    @test p.run_ats == Dict("a" => "2026-11-16T10:00:00.000", "b" => "2026-11-16T11:00:00.000")
+    @test occursin("clustering run a was re-run", cluster_pop_stale(p, img))   # …so its warning stands
+    stamp_cluster_run!(p, img, "B")                                    # re-picked on both runs as they are
+    @test cluster_pop_stale(p, img) === nothing
+    # the second condition's run is re-run: stale
+    Cecelia._write_clust_features!(props, "b", ["mean_intensity_1"], ["u1"]; at = "2026-11-18T10:00:00.000")
+    @test occursin("clustering run b was re-run", cluster_pop_stale(p, img))
+    # the conditions are reordered ([b, a]): condition 1 is now run b, but no run's ids were re-picked —
+    # both keep their stamps, so run b's warning stands
+    before = cluster_pop_run_stamps(p)
+    @test before == Dict("a" => "2026-11-17T10:00:00.000", "b" => "2026-11-16T11:00:00.000")
+    p.filter_conditions = reverse(p.filter_conditions)
+    p.filter_measure = p.filter_conditions[1].measure
+    p.filter_fun = p.filter_conditions[1].fun; p.filter_values = p.filter_conditions[1].values
+    stamp_cluster_run!(p, img, "B"; keep = before)
+    @test cluster_pop_suffix(p) == "b" && p.run_at == "2026-11-16T11:00:00.000"
+    @test occursin("clustering run b was re-run", cluster_pop_stale(p, img))
+    # run b's ids re-picked (keep all but b): the warning clears, run a keeps its stamp
+    stamp_cluster_run!(p, img, "B"; keep = delete!(cluster_pop_run_stamps(p), "b"))
+    @test cluster_pop_stale(p, img) === nothing && p.run_ats["a"] == "2026-11-17T10:00:00.000"
+    # `cluster_pop_run_stamps` is `run_ats` plus condition 1's `run_at` — a pop with no `run_at` (stamped
+    # before its condition-1 run existed) holds only its `run_ats`, never an empty stamp for that run
+    q = deepcopy(p); q.run_at = nothing
+    @test cluster_pop_run_stamps(q) == q.run_ats
+    rm(td; recursive = true)
+end
+
+# `pop_tree_sidecar` names the file that DEFINES a map as `load_pop_tree(img)` reads it: the own sidecar,
+# or the co-clustered sibling's for a borrower — the file readers fingerprint or cite (share envelopes,
+# figure staleness, export provenance). An `isfile` on the own path never sees a borrower's map.
+@testset "pop_tree_sidecar — a borrowing segmentation's map is defined by the lender's sidecar" begin
+    td = mktempdir(); lpdir = joinpath(td, "labelProps"); mkpath(lpdir)
+    for vn in ("B", "T")
+        open(joinpath(lpdir, "$(vn)__tracks.clustfeatures.json"), "w") do f
+            JSON3.write(f, Dict("movement" => Dict("features" => ["live.track.speed"], "partOf" => ["u1"])))
+        end
+    end
+    img = CciaImage(; dir = td)
+    img.label_props = Dict("B" => "B.h5ad", "T" => "T.h5ad", "C" => "C.h5ad", "_active" => "B")
+    bm = PopulationTree(pop_type = "trackclust", value_name = "B")
+    add_pop!(bm, "Directed"; filter_measure = "clusters.movement", filter_fun = "in", filter_values = [3])
+    save_pop_tree!(bm, td)
+    own = gating_path(td, "B"; pop_type = "trackclust")
+    @test pop_tree_sidecar(img, "B"; pop_type = "trackclust") == own
+    @test pop_tree_sidecar(img, "T"; pop_type = "trackclust") == own         # T borrows B's map
+    @test pop_tree_sidecar(img, "C"; pop_type = "trackclust") === nothing    # C was not in the run
+    @test pop_tree_sidecar(img, "B"; pop_type = "flow") === nothing          # a gate map is per segmentation
+    write(gating_path(td, "B"), "{}")
+    @test pop_tree_sidecar(img, "B"; pop_type = "flow") == gating_path(td, "B")
+    @test pop_tree_sidecar(img, "T"; pop_type = "flow") === nothing          # …and never borrowed
+    rm(td; recursive = true)
+end
+
 # The MCP's region composition (`get_spatial_patterns`) counts each cluster population per region; a
 # population picked before a re-run counts another cell set, so each row carries its stale reason, as
 # the population and measure summaries do — a reader that never sees the manager gets the warning too.

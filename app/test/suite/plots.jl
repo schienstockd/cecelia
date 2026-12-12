@@ -804,6 +804,23 @@ end
                                scope=:per_image, granularity=:track, measure="clusters.movement",
                                raw_points=true, composition=true)
         @test Set(s["group"] for s in cl["series"]) == Set(["0", "1", "2", "Directed"])
+        # a legacy image beside an image whose entry RECORDS its own run: that run names its members and
+        # image 1 is not one, so the two images' unnamed IDs are two runs' clusters, not one box
+        write(joinpath(td2, "labelProps", "B__tracks.clustfeatures.json"),
+              JSON3.write(Dict("clusters.movement" => Dict("features" => String[], "partOf" => ["KDIeE2"]))))
+        lr = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "boxplot";   # MAINT-EXEMPT: uid strings of the images above, no fixture read
+                               scope=:per_image, granularity=:track, measure="clusters.movement",
+                               raw_points=true, composition=true)
+        @test Set(s["group"] for s in lr["series"]) ==
+              Set(["Directed", "1 (unrecorded run)", "0 (run KDIeE2)", "1 (run KDIeE2)", "2 (run KDIeE2)"])
+        @test all(s -> s["n"] == 1, lr["series"])
+        # …but an image that plots NO cluster ID (never clustered for the column: its rows are missing) is
+        # no run at all — the one recorded run keeps its plain IDs
+        nc = DataFrame(uID = ["KDIeE2", "KDIeE2", "KDIeEm"], value_name = ["B", "B", "B"],   # MAINT-EXEMPT: uid strings of the images above, no fixture read
+                       var"clusters.movement" = Union{Missing,Float64}[0.0, 1.0, missing])
+        out, _ = Cecelia._named_cluster_frame(nc, [img, img2], ["KDIeEm", "KDIeE2"], ["B"], "clusters.movement",   # MAINT-EXEMPT: uid strings, no fixture read
+                                              :track, "boxplot"; composition = true)
+        @test isequal(out[!, "clusters.movement"], Union{Missing,String}["0", "1", missing])
         # two RECORDED runs, one per image
         for (d, u) in ((td, "KDIeEm"), (td2, "KDIeE2"))
             write(joinpath(d, "labelProps", "B__tracks.clustfeatures.json"),
@@ -821,6 +838,19 @@ end
         @test grp("Directed")["n"] == 1 && grp("Directed")["median"] ≈ (n(0) + n(2)) / (n(0) + n(1) + n(2))
         @test all(s -> s["n"] == 1, cb["series"])
         @test cb["categoryMembers"]["KDIeE2|B"]["0 (run KDIeE2)"] == ["0"]   # a brush chip still finds ID 0
+        # the FREQUENCY chart reads the same levels: run 1's ID 1 and run 2's ID 1 are two categories
+        fr = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "frequency";   # MAINT-EXEMPT: uid strings of the images above, no fixture read
+                               scope=:per_image, granularity=:track, measure="clusters.movement")
+        @test Set(fr["categories"]) == Set(["Directed", "1 (run KDIeEm)", "0 (run KDIeE2)", "1 (run KDIeE2)", "2 (run KDIeE2)"])
+        f2 = only(s for s in fr["series"] if s["uID"] == "KDIeE2")
+        @test f2["counts"][findfirst(==("1 (run KDIeEm)"), fr["categories"])] == 0
+        @test f2["counts"][findfirst(==("1 (run KDIeE2)"), fr["categories"])] == n(1)
+        # …and so does the composition HEATMAP, whose columns are the category's levels
+        hm = DataFrame(uID = ["KDIeEm", "KDIeE2"], value_name = ["B", "B"],   # MAINT-EXEMPT: uid strings, no fixture read
+                       var"clusters.movement" = [1.0, 1.0])
+        ho, _ = Cecelia._named_cluster_frame(hm, [img, img2], ["KDIeEm", "KDIeE2"], ["B"], nothing,   # MAINT-EXEMPT: uid strings, no fixture read
+                                             :track, "matrix"; matrix_mode = "composition", category = "clusters.movement")
+        @test ho[!, "clusters.movement"] == ["1 (run KDIeEm)", "1 (run KDIeE2)"]
 
         # …but an image of the SAME run (clustfeatures `partOf`) without its own copy of the names
         # reads the run's — else its Directed tracks would count as a false 0
@@ -848,18 +878,21 @@ end
         m4 = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "frequency";
                                scope=:per_image, granularity=:track, measure="clusters.movement")
         @test m4["categoryMembers"]["KDIeE2|B"] == Dict("Directed" => ["1"])
-        # …but a STALE copy is extended, not read as a redefinition: image 2 still holds "Directed = 0"
-        # from before ID 2 joined it on image 1, so its ID 2 is Directed too — and the drift is logged
+        # …nor when it is a SUBSET of the run's: image 2's "Directed = 0" against image 1's "0, 2" may
+        # be a deliberate narrowing, and image 2's own population excludes ID 2 — so its ID 2 stays a
+        # number, matching what image 2's Directed population holds. The drift is logged.
         t4 = PopulationTree(pop_type="trackclust", value_name="B")
         add_pop!(t4, "Directed"; filter_measure="clusters.movement", filter_fun="in", filter_values=[0], colour="#333333")
         save_pop_tree!(t4, img2)
         m5 = @test_logs (:warn, r"name clusters.movement differently") match_mode=:any plot_summary_data(
             [img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "frequency";
             scope=:per_image, granularity=:track, measure="clusters.movement")
-        @test m5["categoryMembers"]["KDIeE2|B"] == Dict("Directed" => ["0", "2"])
+        @test m5["categoryMembers"]["KDIeE2|B"] == Dict("Directed" => ["0"])
         s5 = only(s for s in m5["series"] if s["uID"] == "KDIeE2")
-        @test s5["counts"][findfirst(==("Directed"), m5["categories"])] == n(0) + n(2)
-        @test !("2" in m5["categories"])
+        @test s5["counts"][findfirst(==("Directed"), m5["categories"])] == n(0)
+        @test s5["counts"][findfirst(==("2"), m5["categories"])] == n(2)
+        # image 1 keeps its own wider "Directed = 0, 2"
+        @test m5["categoryMembers"]["KDIeEm|B"]["Directed"] == ["0", "2"]
     end
 end
 
@@ -944,6 +977,19 @@ end
         Cecelia.put_props_sidecar_entry!(Cecelia.hmm_fit_path(props2), "mv", rec(-12.5; at = "2026-11-01T10:00:09"))
         rs2 = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "matrix"; req..., measures=extra)
         @test rs2["fit"]["logLik"] == -12.5 && !haskey(rs2, "fitMixed")
+        # an image holding DECODED states with no record (the column predates records) beside a recorded
+        # one: no record describes its states, so the recorded run must not caption the pooled rows
+        Cecelia.drop_props_sidecar_keys!(Cecelia.hmm_fit_path(props2),
+            Cecelia.read_props_sidecar(Cecelia.hmm_fit_path(props2)), ["mv"])
+        ru = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "matrix"; req..., measures=extra)   # MAINT-EXEMPT: uid strings of the images above, no fixture read
+        @test !haskey(ru, "fit") && ru["fitMixed"] == true && ru["yLabels"] == extra
+        # …but a re-run that decoded NOTHING there (all-NaN column, record dropped) plots no state from it:
+        # the recorded run is the only one drawn, and keeps its caption
+        cells2 = label_props(props2) |> select_cols(["label"]) |> as_df
+        label_props(props2) |> add_obs(DataFrame("label" => cells2.label,
+            "live.cell.hmm.state.mv" => fill(NaN, nrow(cells2)))) |> save!
+        rn = plot_summary_data([img, img2], ["KDIeEm", "KDIeE2"], "live", ["B/_tracked"], "matrix"; req..., measures=extra)   # MAINT-EXEMPT: uid strings of the images above, no fixture read
+        @test rn["fit"]["logLik"] == -12.5 && !haskey(rn, "fitMixed")
         # not an HMM column → untouched
         rc = plot_summary_data(img, "live", ["B/_tracked"], "matrix"; granularity=:cell,
                                matrix_mode="crosstab", category="live.cell.hmm.state.mv")
@@ -974,6 +1020,27 @@ end
     @test mv["label"] == "speed, angle · T/_tracked"
     @test Cecelia._hmm_family_key(fam("a", 2, 0.0; pops = ["B", "A"])) ==
           Cecelia._hmm_family_key(fam("b", 5, 1.0; pops = ["A", "B"]))       # pop order is not a difference
+
+    # one run name across images: the same fit (only `at` differs) is one point; a subset re-run (or
+    # another segmentation's run) under the name is a different fit — each is kept, flagged as mixed
+    rec(k, ll, at; kw...) = (e = fam("k", k, ll; at = at, kw...); delete!(e, "run"); e)
+    same = Cecelia._hmm_merge_runs(["k" => rec(3, -900.0, "2026-11-02T10:00:00"),
+                                    "k" => rec(3, -900.0, "2026-11-02T10:00:05")])
+    @test !haskey(only(same), "mixed")
+    ms = Cecelia._hmm_merge_runs(["k" => rec(3, -900.0, "2026-11-02T10:00:00"),
+                                  "k" => rec(4, -700.0, "2026-11-03T10:00:00"),
+                                  "k" => rec(3, -900.0, "2026-11-02T10:00:09")])
+    @test [m["numStates"] for m in ms] == [3, 4] && all(m -> m["mixed"] === true, ms)
+    @test all(p -> p["mixed"] === true, only(Cecelia.hmm_fit_curves(ms))["points"])
+    # …and their log-likelihoods are of different observations: no gain between them, nor from one
+    @test all(p -> p["gain"] === nothing, only(Cecelia.hmm_fit_curves(ms))["points"])
+    k5 = fam("k5", 5, -650.0)
+    @test only(p for p in only(Cecelia.hmm_fit_curves(vcat(ms, [k5])))["points"] if p["k"] == 5)["gain"] === nothing
+    # two segmentations' own runs under one colName: two families, neither dropped
+    seg = Cecelia._hmm_merge_runs(["k" => rec(3, -900.0, "2026-11-02T10:00:00"),
+                                   "k" => rec(3, -50.0, "2026-11-04T10:00:00"; pops = ["B/_tracked"])])
+    @test length(Cecelia.hmm_fit_curves(seg)) == 2
+    @test all(p -> p["mixed"] === false, mv["points"])
 
     # read through the records on disk, deduplicated by run, via the plot route's entry point
     h5 = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B.h5ad")

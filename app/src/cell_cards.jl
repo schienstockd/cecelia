@@ -85,7 +85,8 @@ function clustering_features_pooled(img::CciaImage, value_name::AbstractString,
             # each image resolving channel names to its own columns
             bases = track_aggregate_measures(sib_img, vn, feats)
             frame = track_props(sib_img; value_name = vn, cell_measures = bases,
-                                numeric = track_numeric_bases(feats, bases))
+                                numeric = track_numeric_bases(feats, bases),
+                                both = track_both_bases(feats, bases))   # `x.mean` and `x.1` both clustered
             "track_id" in names(frame) ||
                 error("clustering_features_pooled: no tracks for $(uid)/$(vn)")
             add_pop_fraction_cols!(frame, sib_img, vn, feats; key = :track_id)   # shares: not in track_props
@@ -255,7 +256,8 @@ function cell_cards_metadata(img::CciaImage, value_name::AbstractString,
     cluster_col = "$(family).$(suffix)"
 
     # Resolve the pop tree ONCE — we need each pop's colour + name + count.
-    m = load_pop_tree(img._dir, String(value_name); pop_type="trackclust")
+    # The image form: a segmentation with no sidecar of its own borrows a co-clustered sibling's map.
+    m = load_pop_tree(img; value_name=String(value_name), pop_type="trackclust", backfill_save=false)
 
     cards = @NamedTuple{path::String, name::String, colour::String, n::Int,
                         medoid::@NamedTuple{uid::String, value_name::String, track_id::Int},

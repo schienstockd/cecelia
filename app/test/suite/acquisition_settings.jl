@@ -158,6 +158,30 @@ let oir_doc = normpath(joinpath(test_projects_dir(), "..", "acquisition",
             @test resync_ome_meta!(init_object(proj.uid, fc.uid))
             @test ramp(init_object(proj.uid, fc.uid).meta) == mirrored
 
+            # A Z flip made before flips were recorded: its store has no record, and a crop of it made
+            # then has no flag. The run log says the flips under `flipped` were all Z, so Refresh mirrors.
+            store!(init_object(proj.uid, img.uid), [181, 4, 31, 8, 8]; rel = "ccidFlipped.ome.zarr", vn = "flipped")
+            @test !Cecelia.store_z_flipped(init_object(proj.uid, img.uid).meta, "ccidFlipped.ome.zarr")
+            Cecelia.append_run_log!(init_object(proj.uid, img.uid), "editImages.flip", "default", "done",
+                                    Dict{String,Any}("valueName" => "default", "axis" => "Z"))
+            legacy = add_image!(s; name = "legacycrop", meta = Dict{String,Any}("ori_path" => src,
+                "crop_source_uid" => img.uid, "crop_source_value_name" => "flipped",
+                "crop_box" => Dict{String,Any}("x0" => 0, "x1" => 4, "y0" => 0, "y1" => 4,
+                                               "z0" => -1, "z1" => -1, "t0" => -1, "t1" => -1)))
+            store!(legacy, [181, 4, 31, 4, 4])
+            @test resync_ome_meta!(init_object(proj.uid, legacy.uid))
+            @test ramp(init_object(proj.uid, legacy.uid).meta) == mirrored
+            # an X flip logged under the name as well: the record-less store could be either, so the
+            # ramp is not attached at all (`other-stack`), rather than in a guessed order
+            Cecelia.append_run_log!(init_object(proj.uid, img.uid), "editImages.flip", "default", "done",
+                                    Dict{String,Any}("valueName" => "default", "axis" => "X"))
+            Cecelia.commit_state!(init_object(proj.uid, legacy.uid)) do raw
+                raw["meta"] = Dict{String,Any}(String(k) => v for (k, v) in raw["meta"] if String(k) != "acquisition")
+            end
+            resync_ome_meta!(init_object(proj.uid, legacy.uid))
+            lm = init_object(proj.uid, legacy.uid).meta
+            @test !haskey(lm, "acquisition") && lm["acquisitionMissing"]["reason"] == "other-stack"
+
             # An image made from a Z-flipped version whose source can't serve it re-reads its file:
             # `oriZReversed` mirrors that read too.
             orphan = add_image!(s; name = "orphan", meta = Dict{String,Any}("ori_path" => src,
@@ -218,9 +242,66 @@ end
     # a ramp with no plane count to mirror it against is not attached the wrong way round
     nocount = deepcopy(src); delete!(nocount["acquisition"], "zStack")
     @test Cecelia.inherited_acquisition(nocount, counts; z_flipped = true)["acquisitionMissing"]["reason"] == "other-stack"
+    # a version whose Z order is unknown (`store_z_reversed` → nothing): a ramp can't be placed either
+    # way round; settings with no ramp still describe it. The new image's order is unknown too.
+    @test Cecelia.inherited_acquisition(src, counts; z_flipped = nothing)["acquisitionMissing"]["reason"] == "other-stack"
+    @test Cecelia.crop_acquisition(src, box, counts; z_flipped = nothing)["acquisitionMissing"]["reason"] == "other-stack"
+    noramp = deepcopy(src); delete!(noramp["acquisition"], "brightZ")
+    @test Cecelia.inherited_acquisition(noramp, counts; z_flipped = nothing)["acquisition"]["zStack"]["count"] == 31
+    unk = Cecelia.copy_source_meta!(Dict{String,Any}(), Dict{String,Any}(); z_flipped = nothing)
+    @test unk[Cecelia.ORI_Z_REVERSED_KEY] == Cecelia.ORI_Z_UNKNOWN && Cecelia.ori_z_reversed(unk) === nothing
+    @test Cecelia.ori_z_reversed(Cecelia.copy_source_meta!(Dict{String,Any}(), unk; z_flipped = true)) === nothing
     # flipping back: a Z-flipped version of an image that is already reversed against its file
     @test !haskey(Cecelia.copy_source_meta!(Dict{String,Any}(),
                   Dict{String,Any}(Cecelia.ORI_Z_REVERSED_KEY => true); z_flipped = true), Cecelia.ORI_Z_REVERSED_KEY)
+end
+
+# ── A flip's store with no record: Z order from the run log (`store_z_reversed`) ──
+# Flips made before the record existed, and X/Y flips (never recorded), both leave a
+# `ccidFlipped.ome.zarr` with no `zFlippedStores` entry. Expected values from the flip's definition:
+# only an axis-Z flip reverses the planes; a store the log can't attribute to one axis is unknown.
+@testset "store_z_reversed: a flip's store with no record is ordered by the flips the log names" begin
+    mktempdir() do dir
+        flip(axis, input = "default") = Dict{String,Any}("fun" => "editImages.flip", "valueName" => input,
+            "status" => "done", "params" => Dict{String,Any}("axis" => axis), "at" => "2026-10-01T00:00:00")
+        log!(axes...) = write(joinpath(dir, "runlog.json"),
+                              Cecelia.JSON3.write([a isa Tuple ? flip(a...) : flip(a) for a in axes]))
+        rev(meta, rel) = Cecelia.store_z_reversed(dir, meta, rel, "flipped")
+        none = Dict{String,Any}()
+        @test rev(none, "ccidFlipped.ome.zarr") === nothing                 # no run logged
+        @test rev(none, "img.ome.zarr") === false                           # not a flip's store
+        log!("Z"); @test rev(none, "ccidFlipped.ome.zarr") === true
+        @test rev(none, "flipped/v2/ccidFlipped.ome.zarr") === true          # a kept version
+        log!("X", "Y"); @test rev(none, "ccidFlipped.ome.zarr") === false
+        log!("Z", "X")
+        warned = String[]
+        @test Cecelia.store_z_reversed(dir, none, "ccidFlipped.ome.zarr", "flipped"; on_log = l -> push!(warned, l)) === nothing
+        @test length(warned) == 1 && startswith(only(warned), "[WARN]")
+        # a Z flip of the flipped version undoes one: which store went through how many is unknown
+        log!("Z", ("Z", "flipped")); @test rev(none, "ccidFlipped.ome.zarr") === nothing
+        # the record answers first, whatever the log says
+        rec = Dict{String,Any}(Cecelia.Z_FLIPPED_STORES_KEY => ["ccidFlipped.ome.zarr"])
+        @test rev(rec, "ccidFlipped.ome.zarr") === true
+
+        # A version made from an unrecorded flip's store is not recorded either (`Z_ORDER_UNKNOWN_KEY`):
+        # its order is known only when the image never had a Z flip.
+        raw = Dict{String,Any}("meta" => Dict{String,Any}())
+        versioned_filepath_write!(raw, "flipped", "ccidFlipped.ome.zarr"; as_new_version = false)   # legacy: no record
+        versioned_filepath_write!(raw, "denoised", "den.ome.zarr"; as_new_version = false, from = "ccidFlipped.ome.zarr")
+        versioned_filepath_write!(raw, "smooth", "sm.ome.zarr"; as_new_version = false, from = "den.ome.zarr")
+        m = raw["meta"]
+        @test Cecelia.store_z_unknown(m, "den.ome.zarr") && Cecelia.store_z_unknown(m, "sm.ome.zarr")
+        log!("X"); @test rev(m, "den.ome.zarr") === false && rev(m, "sm.ome.zarr") === false
+        log!("Z"); @test rev(m, "den.ome.zarr") === nothing && rev(m, "sm.ome.zarr") === nothing
+        # a Z flip of the legacy flip, written over it in place: not recorded as reversed blind
+        versioned_filepath_write!(raw, "flipped", "ccidFlipped.ome.zarr"; as_new_version = false,
+                                  from = "ccidFlipped.ome.zarr", z_flip = true)
+        @test !Cecelia.store_z_flipped(raw["meta"], "ccidFlipped.ome.zarr")
+        log!("Z", ("Z", "flipped")); @test rev(raw["meta"], "ccidFlipped.ome.zarr") === nothing
+        # re-made from a store of known order: the mark goes with the old pixels
+        versioned_filepath_write!(raw, "denoised", "den.ome.zarr"; as_new_version = false, from = "img.ome.zarr")
+        @test !Cecelia.store_z_unknown(raw["meta"], "den.ome.zarr") && rev(raw["meta"], "den.ome.zarr") === false
+    end
 end
 
 # ── A multi-image `.lif`: the reader registry routes it, and `series` picks the image ──

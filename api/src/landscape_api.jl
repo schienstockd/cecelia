@@ -1051,12 +1051,14 @@ end
 function _source_run_for_pops(img::CciaImage, vn::AbstractString,
                               pop_type::AbstractString)::Dict{String,Any}
     # Fingerprint the gating map by its on-disk mtime — a reader comparing two envelopes'
-    # `sourceRun.pops.gatingMtime` knows whether the underlying map moved between shares.
+    # `sourceRun.pops.gatingMtime` knows whether the underlying map moved between shares. The file is
+    # the one that DEFINES the map (`pop_tree_sidecar`): a cluster map borrowed from a co-clustered
+    # sibling is the lender's sidecar, so its edits move the fingerprint too.
     # String, not Float — JSON round-trips exact seconds with no precision loss, and matches
     # "∅" when absent.
     mtime_s = try
-        path = gating_path(img._dir, String(vn); pop_type = String(pop_type))
-        isfile(path) ? string(mtime(path)) : "∅"
+        path = pop_tree_sidecar(img, String(vn); pop_type = String(pop_type))
+        path === nothing ? "∅" : string(mtime(path))
     catch
         "∅"
     end
