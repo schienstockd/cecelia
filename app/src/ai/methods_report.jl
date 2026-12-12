@@ -324,7 +324,9 @@ function methods_report(proj::CciaProject; image_uids::AbstractVector = String[]
     n = length(uids)
     pops = _mr_population_index(proj, uids)
     task_ids = run === nothing ? nothing :
-        sort!(unique(String[st.task_id for m in values(run.image_states) for st in values(m) if st.task_id !== nothing]))
+        # a reused node ran nothing here: the entry that made the output it kept is its row (tasks/chain/reuse.jl)
+        sort!(unique(String[something(st.task_id, st.reused) for m in values(run.image_states) for st in values(m)
+                            if st.task_id !== nothing || st.reused !== nothing]))
     table = run !== nothing ? history_params_table(proj, uids; task_ids) :
             history_params_table(proj, uids; usage_runs = _mr_pop_runs(proj, uids, pops))
     ents = _mr_entries(proj, uids)
@@ -462,6 +464,8 @@ function _mr_chain(proj::CciaProject, run, ents, names, ai_lines)::Vector{String
             counts[s] = get(counts, s, 0) + 1
             st !== nothing && st.reason !== nothing && push!(reasons, st.reason)
             st !== nothing && st.task_id !== nothing && push!(ids, st.task_id)
+            # name the earlier task a reused node kept (its times stay blank: they are not this run's)
+            st !== nothing && st.reused !== nothing && push!(reasons, "kept task $(st.reused)")
         end
         status = join(("$s $c/$N" for (s, c) in sort!(collect(counts); by = first)), ", ")
         isempty(reasons) || (status *= " ($(join(sort!(collect(reasons)), "; ")))")

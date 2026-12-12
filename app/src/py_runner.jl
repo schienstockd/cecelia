@@ -70,12 +70,7 @@ end
 function _custom_modules_pydirs()::Vector{String}
     root = joinpath(config_dir(), "modules")
     isdir(root) || return String[]
-    dirs = [root]
-    for p in plugin_roots()
-        d = joinpath(p, "python")
-        isdir(d) && push!(dirs, d)
-    end
-    dirs
+    vcat([root], plugin_python_dirs())
 end
 
 # ── The BLAS thread budget every Python task inherits ─────────────────────────────────────────────

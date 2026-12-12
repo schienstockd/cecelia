@@ -40,8 +40,9 @@
 # entries written before they were recorded, and absent whenever the value is not known — never a guess:
 #   ceceliaVersion — `cecelia_version()` of the process that RAN it (the detached runner can lag the
 #                    backend by a version), stamped at open.
-#   ceceliaCommit  — `cecelia_commit()`: the git commit of a checkout or dev install; absent for a release,
-#                    whose version already names the code. Stamped at open.
+#   ceceliaCommit  — `cecelia_commit(; fresh = true)`: the git commit of a checkout or dev install; absent for
+#                    a release, whose version already names the code. Stamped at open, read fresh (not the
+#                    TTL cache), so a Revise run opened just after a pull names the code it runs.
 #   source         — where a NON-built-in task came from (`task_source_stamp`): `{tier: "plugin", plugin,
 #                    version, ref?, sha256?}` or `{tier: "hand-dropped", file, sha256, files, changedSinceLoad?,
 #                    snapshot?}` — a hand-dropped module has no version, so its code is hashed and a copy
@@ -362,7 +363,8 @@ function _run_log_stamp!(e::Dict{String,Any}, by::AbstractString, author::Abstra
     isempty(a) || (e["author"] = a)
     v = try cecelia_version() catch; "" end
     isempty(v) || (e["ceceliaVersion"] = v)
-    c = try cecelia_commit() catch; "" end
+    # fresh: under Revise a pull reloads the code at once, and chain reuse later compares this stamp
+    c = try cecelia_commit(; fresh = true) catch; "" end
     isempty(c) || (e["ceceliaCommit"] = c)
     source === nothing || (e["source"] = source)
     e
