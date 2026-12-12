@@ -606,6 +606,12 @@ end
     # (its Tracks-legend colour is the "solid" one)
     @test _track_source_items(Dict{Symbol,Any}(:showTracks => true, :trackColourMode => "pop",
                                                :trackSources => srcs))[2]["colour"] == rgb_to_hex(CECELIA_TRACK_PALETTE[2])
+    # "subpop" / "class": a segmentation's tracks have no sub-populations, so draw their "pop" colour
+    for m in ("subpop", "class")
+        @test [r["colour"] for r in _track_source_items(Dict{Symbol,Any}(:showTracks => true, :trackColourMode => m,
+                  :trackSources => srcs))] == rgb_to_hex.(CECELIA_TRACK_PALETTE[1:2])
+        @test only(_track_source_items(Dict{Symbol,Any}(:showTracks => true, :trackColourMode => m)))["colour"] == OVERLAY_GREY
+    end
     # "solid" with no colour picked: the palette by position, else the Tracks-legend colour
     nocol = [Dict("valueName" => "flowTom"), Dict("valueName" => "cpSAM")]
     @test [r["colour"] for r in _track_source_items(Dict{Symbol,Any}(:showTracks => true, :trackColourMode => "solid",
