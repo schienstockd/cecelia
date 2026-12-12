@@ -298,3 +298,34 @@ describe('gate labels', () => {
     }
   })
 })
+
+// ── a missed rule in the SVG figure export ──────────────────────────────────────────────────────────
+// A gate whose rule found no cloud / valley on this parent is dashed on the canvas and in the PNG (the
+// stored position stands in); the vector export must say the same. docs/POPULATION.md → follow rule.
+describe('SVG export of a missed rule', () => {
+  function svgOf(gates: Entry[]) {
+    const ov = ref<{ exportSvgContent(): string } | null>(null)
+    mountInto({ setup: () => () => h('div', { style: `position:relative;width:${SIZE}px;height:${SIZE}px` }, [
+      h(GateOverlay, { ref: ov, mode: 'off', gates, extents: { xMin: 0, xMax: 100, yMin: 0, yMax: 100 } })]) })
+    return () => new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${ov.value!.exportSvgContent()}</svg>`, 'image/svg+xml')
+  }
+  const dashed = (el: Element) => el.getAttribute('stroke-dasharray') === '5 4'
+
+  it('a following shape that missed is dashed; one that found its cloud is solid', async () => {
+    const rect = (path: string, ok: boolean): Entry => ({ path, colour: '#f00', gate: { ...base, kind: 'rectangle',
+      x_min: 20, x_max: 60, y_min: 20, y_max: 60, rule: { kind: 'follow' }, rule_ok: ok } })
+    const doc = svgOf([rect('/miss', false), rect('/hit', true)]); await frames()
+    expect([...doc().querySelectorAll('polygon')].map(dashed)).toEqual([true, false])
+  })
+
+  it("a 1D gate dashes only the line whose rule missed", async () => {
+    const r: Entry = { path: '/r', colour: '#f00', gate: { ...base, kind: 'range', lo: 20, hi: 80,
+      hi_rule: { kind: 'valley', lo: 70, hi: 90 }, hi_rule_ok: false } }
+    const b: Entry = { path: '/b', colour: '#00f', gate: { ...base, kind: 'bisector', cut: 50, side: 1,
+      rule: { kind: 'valley', lo: 40, hi: 60 }, rule_ok: false } }
+    const doc = svgOf([r, b]); await frames()
+    const lines = [...doc().querySelectorAll('line')]
+    expect(lines.map(l => [Math.round(+l.getAttribute('x1')! / SIZE * 100), dashed(l)]))
+      .toEqual([[20, false], [80, true], [50, true]])
+  })
+})
