@@ -102,7 +102,7 @@ image, each population's log2 enrichment in distance bands around a structure (`
 interaction matrix it is the MEAN over the selected images whose run MATCHES — the most common structure,
 counted and reference populations and bands (`matching_run_images`, `image_metrics.jl`); a same-named run
 built differently is left out and counted in `nSkipped`, which the panel shows as a footer notice. Each
-cell reports `nImages`. The per-image plot (`spatial_proximity_summary`) applies the same rule. The frontend treats both modes alike through
+cell reports `nImages`. Every per-image metric plot applies the same rule (below). The frontend treats both modes alike through
 `isRunMatrixMode` (`plots/types.ts`): diverging colours pivoted at 0, a run picker, no population picker.
 Spec: `spatial_proximity.json`.
 
@@ -126,8 +126,9 @@ it is "does it differ between groups of images?". The spec declares
 run, `pop` for one of the run's populations or pairs) to the same `/api/plot_data`. The backend turns
 the run into a `pop_df`-shaped frame — one row per (image, population) — and runs the ordinary
 `_summary_agg`, so attribute grouping, box/strip/bar, the group tests and CSV export are the existing
-ones with the image as the unit. The response reports `suffixes` (the run picker) and `pops` (every
-population the run holds). Two kinds:
+ones with the image as the unit. The response reports `suffixes` (the run picker), `pops` (every
+population the run holds) and `nSkipped`: an image whose same-named run was set up differently (the
+source's `signature`, compared by `matching_run_images`) is left out, whatever the source. Two kinds:
 - **Keyed by picker populations** (`imageMetric.pickPops: true` — spatial pattern, whose run scores
   `<value_name><path>` targets): the population picker selects which to plot (`pops: [...]`, in pick
   order) and greys out the ones the run has no result for (`PlotReadout.available`). All six pop
@@ -164,7 +165,8 @@ counts and was consequently pinned in a fixed box below the image table. See `do
 by signed distance to a `spatialAnalysis.regionEdge` run (`signed_edge_distance`: negative inside). Bands run
 symmetrically from the edge (band k holds |d| ∈ [k·w, (k+1)·w) on either side), so 0 is always a band
 boundary. Numeric → mean per band, the spread a ribbon; categorical → shares per band, stacked, a panel per
-series. The run is picked like any run-backed plot (`suffix`, options from the response's `suffixes`); band
+series. The run is picked like any run-backed plot (`suffix`, options from the response's `suffixes`); an
+image without that run is left out and counted in `nSkipped`; band
 width, max distance per side and the unit sit in the panel's options. **Unit: track by default** — on a movie
 each row is a cell-FRAME, so a cell-frame mean lets a cell dwelling 100 frames in a band count 100 times; track
 weighting averages each track's own value within the band first (n = tracks, spread between tracks). An

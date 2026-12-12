@@ -203,3 +203,23 @@ end
         foreach(d -> rm(d; recursive = true, force = true), tds)
     end
 end
+
+@testset "nSkipped's response comment names every plot that sets it" begin
+    # Every plotting file that writes `nSkipped` is named in the field's comment on the plot response
+    # (frontend/src/plots/types.ts), so a new source that sets it updates the description with it.
+    root  = dirname(dirname(dirname(pathof(Cecelia))))
+    ts    = read(joinpath(root, "frontend", "src", "plots", "types.ts"), String)
+    lines = split(ts, '\n')
+    at    = findfirst(l -> occursin(r"^\s*nSkipped\?:", l), lines)
+    @test at !== nothing
+    first_c = at
+    while first_c > 1 && startswith(lstrip(lines[first_c - 1]), "//"); first_c -= 1; end
+    comment = join(lines[first_c:at-1], "\n")
+    plotting = joinpath(root, "app", "src", "plotting")
+    setters = sort([f for f in readdir(plotting) if endswith(f, ".jl") &&
+                    occursin("\"nSkipped\"", read(joinpath(plotting, f), String))])
+    @test !isempty(setters)
+    unnamed = filter(f -> !occursin(f, comment), setters)
+    @test isempty(unnamed) || (@info "nSkipped set in files its types.ts comment does not name" unnamed; false)
+    @test !occursin("only", comment)
+end

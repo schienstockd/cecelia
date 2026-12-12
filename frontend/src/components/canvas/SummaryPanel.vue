@@ -947,7 +947,8 @@ const sharesNote = computed(() => (result.value?.popFractionsChanged
 const tissueEdgeOptions = computed(() => [...new Set([tissueEdge.value, ...(result.value?.tissueEdges ?? [])])])
 const densityNote = computed(() => regionDensityNote(result.value?.densityProblems))
 
-// a run of this name that measured something else on some images (proximity plots): they are left out
+// images left out: their run of this name measured something else (any per-image metric, the proximity
+// matrix), or they have no run of it (edge profile)
 const skippedNote = computed(() => {
   const n = result.value?.nSkipped ?? 0
   return n > 0 ? { text: `${n} image${n === 1 ? '' : 's'} left out`,
