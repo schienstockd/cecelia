@@ -6,12 +6,14 @@ week by week, then says what the charts
 measure, where the numbers come from, and what they don't show. It is written by hand; the charts
 are generated. Nothing rewrites this page.
 
-## The last week
+## Week by week, by area
 
-The week up to the last judge pass: for each area of the code, the prompts typed in the sessions
-behind its PRs, the PRs merged (by who started them) and the real bugs the judge found in them.
+Every week, for each area of the code: its share of the prompts typed in the sessions behind its PRs
+and of the PRs from the maintainer's asks, the PRs merged (by who started them) and the real bugs the
+judge found in them. Before 9 November 2026 who started a PR and the prompts weren't recorded; bugs
+are counted from when the pre-commit reviews began.
 
-<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/week-by-area.svg" alt="The week up to the last weekly judge pass, by area of the code (dev process, populations and clusters, images and import, agents and AI, tasks and app shell, segmentation and tracking, plots and board, viewer, release and install): for each area, the prompts typed in the sessions behind its PRs; the PRs merged, split by who started them (the maintainer's ask, a judge brief the maintainer launched, the judge's unattended auto-fix, or no recorded ask); and the real bugs the judge found in those PRs, split the same way. An area comes from the files each PR changed and its title. The counts are in effectiveness.json on the judge-assets branch." width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/week-by-area.svg" alt="Where the maintainer's prompts went, one row per area of the code, sorted by share of prompts: the area's share of each recorded week's prompts as a shaded table of the last eight weeks (faint where under five prompts), its share over the last four whole weeks (dev process against the maintainer's ceiling where set, marked when over), the PRs merged each of the last 26 weeks stacked by who started them (the maintainer's ask, a judge brief the maintainer launched, the judge's unattended auto-fix, no recorded ask, or before the request store began), and real bugs per 10 reviewed PRs in the weeks the judge has settled. The counts are in effort-by-week-area.csv and effectiveness.json on the judge-assets branch." width="100%"></p>
 
 ## Where the findings go
 
@@ -116,7 +118,7 @@ branch, session id or uid leaves the machine. Every label in the image is fixed 
 ## Where it lives
 
 `pixi run effectiveness-chart` (`scripts/judge/chart.py`) renders the weekly SVG, the findings flow
-(`findings-flow.svg`, `scripts/judge/flow_chart.py`), the week by area (`week-by-area.svg`,
+(`findings-flow.svg`, `scripts/judge/flow_chart.py`), the effort timeline by area (`week-by-area.svg`,
 `scripts/judge/week_chart.py`) and the numbers behind them (`effectiveness.json`)
 from the local log and the judge's records. The weekly judge runs it after
 each pass and force-pushes them, as the only commit, to the orphan

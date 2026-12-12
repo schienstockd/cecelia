@@ -580,13 +580,17 @@ included. Plain code, never fails the run; `JUDGE_TIDY=0` skips it; log `cron/ti
 
 [`AGENT_RECORD.md`](AGENT_RECORD.md) embeds three SVGs from the orphan `judge-assets` branch (the
 README links there). `week-by-area.svg`
-(`week_chart.py`): the seven days up to the newest pass, each merged PR in one area by the files it
-changed (weighted by lines, its title one more vote; on the hand-labelled week of 5 Dec the rule agreed
-on 80 of 96 PRs), split by who started it (a typed ask in the request store; a judge-review brief: a `fix-…` branch
-with a session record or a brief among its prompts; the judge's auto-fix: a `fix-…` branch with no
-record, its sessions run headless; else no recorded ask; blues for the maintainer, the findings
-flow's purple for the judge, grey for nothing logged), with the
-prompts behind each area and the real bugs that pass found on those branches. `effectiveness.svg`, the weekly
+(`week_chart.py`): one row per area, sorted by its share of prompts. Each merged PR lands in one area by the files it
+changed (weighted by lines, its title one more vote; hub files such as `Cecelia.jl` and the test suites don't vote).
+Per row: the area's share of each recorded week's prompts (a heatmap of the last 8 weeks, faint under 5
+prompts), its share over the last 4 whole weeks (the Dev process row against the maintainer's ceiling in
+`effort-ceiling.toml`, marked ▲ when over; it ships unset), the PRs
+merged each of the last 26 weeks stacked by who started them (a typed ask in the request store; a
+judge-review brief: a `fix-…` branch with a session record or a brief among its prompts; the judge's
+auto-fix: a `fix-…` branch with no record, its sessions run headless; else no recorded ask; light grey
+before the store began), and real bugs per 10 reviewed PRs over the weeks the judge has had 14 days on.
+The counts go to `effort-by-week-area.csv` beside the SVG, one row per week and area, unknowns blank; a rerun replaces
+rows by week and area, and an area-rules change (the `rules` column) recomputes them all. `effectiveness.svg`, the weekly
 chart, and `findings-flow.svg`, where every finding went (`flow_chart.py`: recital → bug check →
 verify agent → real bugs, cumulative since logging began up to the weekly chart's *Data through* day, so both end together, each column to its own scale; under it, the
 lines from recital's unfixed notes to the bug check's total, which add up: wrong home, gone before the
