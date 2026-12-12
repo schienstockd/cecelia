@@ -55,7 +55,7 @@ AUTONOMOUS_ROUTES = frozenset({
     ("GET", "/api/tasks/history"),      # the on-disk run log (fallback once `recent` has rolled)
     ("GET", "/api/tasks/definitions"),  # task specs — the guard reads output-name declarations here
     ("GET", "/api/images"),             # the project's images + sets (to resolve a set uid)
-    ("GET", "/api/chains/get"),         # a chain template (the guard checks every node's params)
+    ("GET", "/api/chains/get"),         # a chain template (the guard checks every node the start dot runs)
     ("GET", "/api/chains/runs"),        # chain runs, newest first
     ("GET", "/api/chains/run"),         # one run's per-image node status
     ("GET", "/api/gating/channels"),    # gateable columns of a segmentation (`_gating_guard`)
@@ -212,6 +212,27 @@ def overwrite_violations(spec: dict, params: dict, prefix: str) -> list[str]:
                 bad.append(f"overwrite=true on {p['key']}={value!r} is refused: only outputs starting "
                            f"with {prefix!r} are this session's — {fix}")
     return bad
+
+
+def nodes_that_run(template: dict) -> list[dict]:
+    """The chain's nodes a run will execute: the start dot's targets and everything downstream of them.
+    Mirrors `_prune_to_start` (app/src/tasks/chain/execute.jl) so the guard checks exactly what the
+    executor runs — a step drawn before the start dot writes nothing. No targets, or only stale ones,
+    run the whole chain there, so every node is checked here too."""
+    nodes = template.get("nodes", []) or []
+    ids = {n.get("id") for n in nodes}
+    succ: dict = {}
+    for e in template.get("edges", []) or []:
+        succ.setdefault(e.get("from"), []).append(e.get("to"))
+    targets = template.get("startTargets", template.get("start_targets")) or []
+    stack = [t for t in targets if t in ids]
+    run = set()
+    while stack:
+        nid = stack.pop()
+        if nid not in run:
+            run.add(nid)
+            stack.extend(succ.get(nid, []))
+    return [n for n in nodes if n.get("id") in run] if run else nodes
 
 
 def output_name_violations(spec: dict, params: dict, prefix: str) -> list[str]:
@@ -438,7 +459,7 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
         # resolves the sent name the same way — run under the STORED name so chain:run finds it too.
         chain_name = str(template.get("name") or chain_name)
         problems = []
-        for node in template.get("nodes", []) or []:
+        for node in nodes_that_run(template):
             fn = node.get("fn") or node.get("fun") or ""
             try:
                 self.check_task(fn, node.get("params") or {})
