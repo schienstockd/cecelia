@@ -18,9 +18,10 @@
 #                 both the code's sha256 — `task_source_stamp`; a `.jl` edited since load never matches)
 #   scale       — the same `env.scale` the run computed with (`run_scale_used`; an entry without one
 #                 never matches), so a calibration corrected from one recorded value to another re-runs
-#   params      — the sanitised params + `valueName` as `run_task` would log them (`resolve_run_params`,
-#                 `_run_log_params`), compared as canonical JSON (`_gate_canon`: keys sorted at every
-#                 level, since a stored entry comes back in file order)
+#   params      — the sanitised params + `valueName` as `run_task` would log them (`_will_run_params`:
+#                 `resolve_run_params` + a composite's step defaults; `_run_log_params`), compared as
+#                 canonical JSON (`_gate_canon`: keys sorted at every level, since a stored entry comes
+#                 back in file order)
 #   inputs      — every name it reads at the same name + vN (`run_inputs`)
 #   gates       — every gate it reads at the same content hash (`run_gates`)
 # and "unchanged since": the output still exists on the image, no later `done` run made it (that run
@@ -84,7 +85,7 @@ function _reusable_run(img::CciaImage, task, fn::String, run_params::Dict{String
     leaves === nothing && return nothing
     any(l -> l.ns == "models", values(leaves)) && return nothing
     fresh = try _load_image(img._dir) catch; img end     # an earlier step may have written since
-    p = resolve_run_params(task, run_params, fresh)      # what `run_task` would run, and log, with
+    p = _will_run_params(task, run_params, fresh)       # what `run_task` would run, and log, with
     vn = string(get(p, "valueName", ""))
     name, ns, into = _run_output_identity(fn, Dict{String,Any}(p), leaves)
     isempty(name) && return nothing                      # writes no named output: nothing to find

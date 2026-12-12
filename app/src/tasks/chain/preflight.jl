@@ -15,18 +15,10 @@
 # the run log's provenance reads it too.
 
 # The params a run of `task` will execute with: `resolve_run_params`, as `run_task` prepares every run,
-# plus — for a composite, whose own spec declares no params — each step's spec defaults (first step wins
-# a shared key). Its steps' µm params are already in `p`, at the image's scale (`_apply_spec_defaults`
-# on a composite); any other name left out falls back to the step handler's own default, which is the
-# step spec's default — this names it before the run does.
-function _will_run_params(task::CciaTask, params::AbstractDict, scope)::Dict{String,Any}
-    p = resolve_run_params(task, params, scope)
-    task isa CompositeTask || return p
-    for sub in _composite_steps(task), (k, v) in resolve_params_unscoped(sub, p)
-        haskey(p, k) || (p[k] = v)
-    end
-    p
-end
+# plus a composite's step defaults (`with_step_defaults`, tasks/task/composite.jl) — the same params the
+# scheduler stamps the run log with at open, so a warning here and the record of the run agree.
+_will_run_params(task::CciaTask, params::AbstractDict, scope)::Dict{String,Any} =
+    with_step_defaults(task, resolve_run_params(task, params, scope))
 
 # Names a node's ancestors produce in this chain — an input that will exist by the time the node runs.
 function _preflight_produced(t::ChainTemplate, node_id::String)::Set{String}

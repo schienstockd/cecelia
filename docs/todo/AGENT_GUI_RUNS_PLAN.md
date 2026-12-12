@@ -193,6 +193,20 @@ table-only set (no row to star), and image versions — the rollback half of tha
 
 The chain pre-flight's own replace warning now calls `run_replaces` too, on each node's resolved params
 (follow-up PR), so the user's chain runs see a taken regions / clusters / HMM name as well, spelled out
-or left at its default. Known gap, not changed: the run log's own stamp at open (`run_provenance` from
-`scheduler/jobs.jl`) resolves a composite without its step defaults, so a composite run with its name
-left out records no `replaces` and its entry names no output for a later `run_replaces` to match.
+or left at its default. The run log's own stamp at open (`run_provenance` + `open_run_log!` from
+`scheduler/jobs.jl`, and `run_task_logged!`) records the same params — `with_step_defaults`
+(`tasks/task/composite.jl`), the composite step-default fill `_will_run_params` uses — so a composite run
+with its name left out records the `replaces` pre-flight warned about, and its entry names the output a
+later `run_replaces` matches. Chain reuse keys on the same params (`_will_run_params` in `chain/reuse.jl`);
+accepted cost: a composite run logged before this change whose params left a step default out was
+stamped without it, so its key no longer matches and it re-runs once (one that set every step key
+still matches). A later step's default never fills a key an earlier step sets for it
+(`_step_default_counts`: `valueName` / `outputValueName`, forwarded — `segment.correct` → `measureLabels`
+— and `hmmStates`, threaded from the HMM states step); the history defaults table (`_history_param_defaults`:
+Methods, chain-from-history) applies the same rule, so `segment.ridgesMeasure`'s stamped `ridges` reads as
+its default. Known gap, not changed: a composite whose first naming step declares no output of its own —
+`segment.correct_measures`, where `segment.correct` rewrites `valueName` in place but declares neither a
+`namespace` nor `writesInto` — folds to `measureLabels`' spec default, so the scheduler's duplicate-run guard
+(`task_params_name`) and `_run_output_identity` name its output `default` whichever label set it corrected.
+Fixing that changes the identity the correction-staleness rules (`correction_staleness.jl`) key on, so it is
+its own change.

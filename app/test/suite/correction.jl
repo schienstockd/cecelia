@@ -348,6 +348,9 @@ end
         r = Cecelia._run_task(Cecelia.SegmentCorrect(), img,
                               Dict{String,Any}("valueName" => "B", "labelOps" => "[]"); on_log = _ -> nothing)
         @test r["nOps"] == 0 && Cecelia.run_unchanged(r)
+        # …and in `segment.correct_measures` the steps after it do not run: with no forwarded
+        # `outputValueName`, `measureLabels` re-measured the label set called `default`, not `B`
+        @test r["skipDownstream"] === true && r["outputValueName"] == "B"
     end
     # a no-op only when the runner's pixel counts were read: unread counts mean "maybe changed", so the
     # composite still re-measures and the run keeps its `replaces`
