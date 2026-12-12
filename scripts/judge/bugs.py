@@ -101,6 +101,7 @@ from cecelia.effectiveness.log import branch_resolutions as _branch_resolutions 
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads, merged_prs_since, parse_diff  # noqa: E402
 from cecelia.effectiveness.recital import _slug  # noqa: E402
 from cecelia.effectiveness import test_value as _tv  # noqa: E402
+from cecelia.effectiveness.judge_staleness import WAIT_RERUN, WAIT_SWEEP  # noqa: E402
 
 
 def _load_sibling(name: str):
@@ -156,8 +157,11 @@ _CONVENTION_EVENT = "convention_check_finding"
 #: Recital's *Test value* findings: only `untested` is swept (`passes on base` has no base after merge).
 _TEST_VALUE_EVENT, UNTESTED_MARKER = "test_value_finding", "untested"
 #: Seconds of mutation a pass may start reruns in (`rerun`, ~20 s – 6 min each). Only new bugs and
-#: carried ones whose code or tests changed take any, oldest first, so what waits drains.
-RERUN_BUDGET_S = 3600
+#: carried ones whose code or tests changed take any, oldest first, so what waits drains. Was 1 h:
+#: the 2026-12-08 pass fit 18 reruns (~3.3 min each) while 104 waited and 35–60 arrive a week, which
+#: needs ~2.5 h a week to keep up. 3 h drains the queue in about two passes; it is a ceiling, so a
+#: week with few new findings ends early. The time comes out of the pass's own `--auto` window.
+RERUN_BUDGET_S = 3 * 3600
 _clock = time.monotonic
 #: The function an untested finding names: its desc opens "`fn`: …" (`test_value.mutation_bullets`).
 _UNTESTED_FN = re.compile(r"`([^`]+)`:")
@@ -891,7 +895,7 @@ def sweep(events: _t.Sequence[dict], *, date: str, sha: str, previous: dict | No
                 if not span or rerun is None or over and (b["file"], span) not in mutated:
                     why = ("no function to mutate again" if not span else
                            "not mutated again (no checkout at the pinned SHA)" if rerun is None else
-                           f"waiting for a mutation rerun (the {RERUN_BUDGET_S // 60} min a pass are spent)")
+                           f"{WAIT_RERUN} (the {RERUN_BUDGET_S // 60} min a pass are spent)")
                     bugs.append(_not_judged(b, date, why))
                     continue
                 if (b["file"], span) not in mutated:
@@ -947,7 +951,7 @@ def sweep(events: _t.Sequence[dict], *, date: str, sha: str, previous: dict | No
             why = ("not judged (--no-judge)" if no_judge else
                    "not judged (the judge returned no verdict)" if b["key"] in asked else
                    "not judged (the judge failed)" if broke else
-                   f"waiting for the judge (over the ${SWEEP_USD:g} sweep budget)")
+                   f"{WAIT_SWEEP} (over the ${SWEEP_USD:g} sweep budget)")
             bugs.append(_not_judged(b, date, why))
         elif v["verdict"] == "not_a_bug" and (_verified_live(b) or _record.shipped_reproduced(b)):
             # the excerpt judge has no tools; verify's agent traced the code: it checks again, this pass

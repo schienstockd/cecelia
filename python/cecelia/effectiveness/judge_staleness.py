@@ -3,7 +3,8 @@
 The weekly pass writes one run record per pass to `judge-runs/` beside the effectiveness log
 (`scripts/judge/record.py`). A stopped timer or a pass that keeps failing is otherwise silent, so
 the console says so; so is a pass whose issue mirror or status comment failed on `gh`, and a backlog
-the sweep budget no longer covers: candidates waiting for the judge that grew two passes in a row.
+that grew two passes in a row: candidates waiting for the judge, with the limit that held most of them
+(the sweep's dollar budget or the mutation reruns' time budget).
 It warns, never blocks. Design: docs/ai-assist/WEEKLY_JUDGE.md.
 """
 from __future__ import annotations
@@ -19,6 +20,12 @@ CADENCE_DAYS = 7
 SLACK_DAYS = 2
 #: Passes in a row the backlog must grow before the console says so: one can be a busy week.
 BACKLOG_GROWTH_PASSES = 2
+#: How an `unjudged` bug's `why` opens when a budget held it (`scripts/judge/bugs.py` writes them), and
+#: the knob that budget is. Both open with these words, so the warning can name the one that binds,
+#: not one fixed knob that may have had money left over.
+WAIT_SWEEP = "waiting for the judge"
+WAIT_RERUN = "waiting for a mutation rerun"
+_KNOBS = ((WAIT_RERUN, "a mutation rerun", "RERUN_BUDGET_S"), (WAIT_SWEEP, "the sweep budget", "SWEEP_USD"))
 
 
 def judge_store(log_path: pathlib.Path | None = None) -> pathlib.Path:
@@ -89,29 +96,53 @@ class JudgeWarning:
 
 
 def backlog(bugs: list[dict]) -> int:
-    """A pass's backlog: candidates waiting for the judge (`unjudged`), what the sweep budget didn't
-    reach. The one definition; `scripts/judge/record.py` reports it."""
+    """A pass's backlog: candidates waiting for the judge (`unjudged`), what the sweep budget or the
+    mutation reruns' time budget didn't reach (`held_by` says which). The one definition;
+    `scripts/judge/record.py` reports it."""
     return sum(b.get("status") == "unjudged" for b in bugs)
 
 
-def _backlog(path: pathlib.Path) -> int | None:
-    """A pass record's backlog; None for a failure record or an unreadable file."""
+def _pass_bugs(path: pathlib.Path) -> list[dict] | None:
+    """A pass record's bugs; None for a failure record or an unreadable file."""
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if record.get("kind") != "pass":
         return None
-    return backlog(record.get("bugs") or [])
+    return record.get("bugs") or []
+
+
+def _backlog(path: pathlib.Path) -> int | None:
+    """A pass record's backlog; None for a failure record or an unreadable file."""
+    bugs = _pass_bugs(path)
+    return None if bugs is None else backlog(bugs)
+
+
+def held_by(bugs: list[dict]) -> str:
+    """What held a pass's backlog, the biggest first: `104 wait for a mutation rerun (raise
+    RERUN_BUDGET_S …)`. Bugs no budget held (a failed judge, no verdict, nothing to mutate) are named
+    as such: raising a budget won't move them."""
+    whys = [str(b.get("why") or "") for b in bugs if b.get("status") == "unjudged"]
+    parts = []
+    for prefix, what, knob in _KNOBS:
+        n = sum(w.startswith(prefix) for w in whys)
+        if n:
+            parts.append((n, f"{n} wait for {what} (raise {knob} in scripts/judge/bugs.py)"))
+    other = len(whys) - sum(n for n, _ in parts)
+    if other:
+        parts.append((other, f"{other} no budget holds (judge failed, no verdict or nothing to mutate: see the record)"))
+    return "; ".join(text for _, text in sorted(parts, key=lambda p: -p[0]))
 
 
 def backlog_warning(paths: list[pathlib.Path], *, passes: int = BACKLOG_GROWTH_PASSES) -> str | None:
     """One line when the backlog grew in each of the last `passes` pass records (oldest first), else
-    None: the sweep budget (`scripts/judge/bugs.py` `SWEEP_USD`) no longer covers the inflow, and
-    a person should decide whether to raise it."""
+    None: a budget no longer covers the inflow, and a person should decide whether to raise it. The
+    line names the budget that held the newest pass's backlog (`held_by`), not a fixed one."""
     recent = paths[-4 * (passes + 1):]   # a failure record in between is skipped, not a reset
-    counts = [n for n in map(_backlog, recent) if n is not None][-(passes + 1):]
+    records = [b for b in map(_pass_bugs, recent) if b is not None][-(passes + 1):]
+    counts = [backlog(b) for b in records]
     if len(counts) <= passes or any(b <= a for a, b in zip(counts, counts[1:])):
         return None
     return (f"Weekly judge: the backlog grew {passes} passes in a row ({' → '.join(map(str, counts))} waiting "
-            "for the judge); the sweep budget no longer covers the inflow: raise SWEEP_USD in scripts/judge/bugs.py")
+            f"for the judge): {held_by(records[-1])}")

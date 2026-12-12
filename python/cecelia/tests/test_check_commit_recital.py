@@ -801,7 +801,8 @@ class CommitMsgHookTest(unittest.TestCase):
 
     def test_an_edit_that_keeps_every_assertion_needs_no_tag(self):
         # A repro whose fake backend had to change shape (a real `Response` instead of `{ok, json}`)
-        # still expects the same thing; changing, adding or dropping an assertion is still an edit.
+        # still expects the same thing, and so does one with a new test added beside it; changing or
+        # dropping an assertion is still an edit.
         path = "frontend/src/stores/raceRepro.test.ts"
         head = ("// RESULT-" "REVIEW: result-0000cccc\n"
                 "const reply = () => ({ ok: true, json: async () => ({ count: 1 }) })\n"
@@ -820,9 +821,26 @@ class CommitMsgHookTest(unittest.TestCase):
         self.assertEqual(run(stub_only), 0)
         self.assertEqual(run(stub_only.replace("{ count: 100 }", "{ count: 1 }")), 1)
         self.assertEqual(run(stub_only.replace("    .toBe(false)", "    .toBe(true)")), 1)
-        self.assertEqual(run(stub_only + "  expect(other).toBe(1)\n"), 1)
+        self.assertEqual(run(stub_only + "  expect(other).toBe(1)\n"), 0)   # added beside it
+        self.assertEqual(run(stub_only.replace("  expect(stale)\n", "") + "  expect(stale)\n"), 0)   # moved
+        self.assertEqual(run(stub_only.replace("  expect(stale)\n", "")), 1)   # one dropped
         self.assertEqual(run(stub_only.replace("RESULT-" "REVIEW: result-0000cccc", "")), 1)
         self.assertEqual(run(""), 1)   # deleted
+
+    def test_a_new_testset_in_a_shared_suite_file_needs_no_tag(self):
+        # 2026-12-11, B86: an unattended fix added a testset to app/test/suite/chain.jl, which also holds
+        # four repros lower down, and the gate stopped its commit though no repro line changed
+        path = "app/test/suite/chain.jl"
+        head = ("@testset \"chain\" begin\n  @test a == 1\n"
+                "  # RESULT-" "REVIEW: result-84fa9e9d\n  @test run_chain(c) == 2\nend\n")
+        added = head + "@testset \"same name replaces\" begin\n  @test length(nodes) == 2\nend\n"
+        with mock.patch.object(self.hook, "_staged_changed_files", return_value=[path]), \
+                mock.patch.object(self.hook, "_head_text", return_value=head):
+            with mock.patch.object(self.hook, "_staged_text", return_value=added):
+                self.assertEqual(self.hook.main(["--commit-msg", self._msg_file("fix: b\n")]), 0)
+            with mock.patch.object(self.hook, "_staged_text",
+                                   return_value=added.replace("run_chain(c) == 2", "run_chain(c) == 3")):
+                self.assertEqual(self.hook.main(["--commit-msg", self._msg_file("fix: b\n")]), 1)
 
     def test_a_file_without_the_marker_is_not_held(self):
         with mock.patch.object(self.hook, "_staged_changed_files", return_value=["a.py"]), \
