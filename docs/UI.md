@@ -2979,6 +2979,12 @@ doi:10.1109/TVCG.2021.3114786); no code is taken from it.
   the look and re-pins the lens (`lensOpenPending` → `pendingViewState.lens` → `applyLensLook`); it never
   turns scores on. **Delete** removes the figure and its score column on every image it scored
   (`_drop_lens_scores!`, the `lensScores` run kind).
+- **Stale lenses**: each scored table records the region run its scores read (`{vn}.lensscores.json`,
+  `write_lens_record!`: the run's `at` stamp + features). When Cluster regions is re-run under that suffix,
+  on another basis or the same one, or deleted, the lens keeps its column (a filter population on it keeps
+  working). The Lenses section then says **stale** (tooltip: why; the listing's `lens.stale`), and so does the
+  Runs tab label (`lens_score_stale`). Find similar again refreshes it. A lens scored before records existed
+  shows nothing: there is nothing to compare.
 - **Lenses** section (panel, `VwLensesSection.vue`, shown once a lens figure has scores on this image —
   `lensFiguresFor`): per lens its name (the figure's display name, else `lensN` — click to rename, the same
   display name Movies & figures sets), **Show scores** (colour by its column; off = no colour-by), Go to

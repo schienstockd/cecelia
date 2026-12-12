@@ -147,6 +147,33 @@ const LENS_LOOK_MAX_BYTES = 256_000
 # The lens on a registry entry, as listed — `nothing` for every other movie / figure.
 _entry_lens(e::AbstractDict) = (l = get(e, "lens", nothing); l isa AbstractDict ? _clean_lens(l, string(get(l, "sourceUid", ""))) : nothing)
 
+"""
+    _listed_lens(project_uid, entry, images) -> Union{Nothing,Dict{String,Any}}
+
+The lens as a listing shows it: `_entry_lens` plus `stale`, why its scores no longer match the region
+run they read (`Cecelia.lens_score_stale`), "" when they do or there is no record to compare. Checked on
+EVERY image the lens scored, not just the one it was drawn on: one score map comes from one signature and
+one average cell over all of them, so a re-run on any of those images makes the whole lens out of date.
+`images` caches each image's load across one listing (`_figure_stale`).
+"""
+function _listed_lens(project_uid::AbstractString, e::AbstractDict, images::AbstractDict)
+    l = _entry_lens(e)
+    l === nothing && return nothing
+    vn = string(get(l, "valueName", ""))
+    key = l["column"][ncodeunits(Cecelia.LENS_SCORE_PREFIX)+1:end]
+    l["stale"] = ""
+    isempty(vn) && return l
+    for iu in l["images"]
+        img = get!(images, iu) do
+            isfile(state_file(joinpath(projects_dir(), project_uid), iu)) ? init_object(project_uid, iu) : nothing
+        end
+        img isa CciaImage || continue
+        why = Cecelia.lens_score_stale(img_label_props_path(img, vn), key)
+        why === nothing || (l["stale"] = iu == l["sourceUid"] ? why : "on another image: $why"; break)
+    end
+    l
+end
+
 # Deleting a lens figure deletes what it found: its score column on every image it scored, in the
 # segmentation its query ran on (`drop_lens_scores!` — another segmentation's lens of the same name keeps
 # its scores; a lens without one falls back to the Runs tab's delete). One image failing never keeps the figure.
@@ -328,7 +355,7 @@ function movies_with_meta(project_uid::AbstractString)
                           # a figure whose image version changed since — it no longer shows the data
                           figureStale = stale !== nothing, staleReason = something(stale, ""),
                           # a lens figure (Find similar): where its lens was and the scores it wrote
-                          lens        = _entry_lens(e)))
+                          lens        = _listed_lens(project_uid, e, images)))
         end
     end
     sort!(out; by = m -> m.mtime, rev = true)

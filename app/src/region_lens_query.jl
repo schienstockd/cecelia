@@ -232,3 +232,58 @@ function lens_run_images(img::CciaImage, value_name::AbstractString, suffix::Abs
     entry = (p === nothing || !isfile(p)) ? nothing : _clustfeatures_entry(p, suffix; family = "regions")
     _clustfeatures_part_of(entry, img.uid)
 end
+
+# ── Which region run a saved score map was built on (`{props}.lensscores.json`) ─────────────────────
+# A score is only as current as the composition it was read from. Cluster regions re-run under the same
+# suffix rewrites (or, on another basis, drops) the `spatial.comp.*` columns a lens read, yet the lens's
+# column keeps its name. So the query records, per lens and per segmentation, the region run it read —
+# the run's `at` stamp and composition features from its clustfeatures entry — and every list that shows
+# a lens (the Lenses section via the figure listing, the Runs tab) compares it with the run as it is now
+# (`lens_score_stale`). The scores stay: a filter population built on them keeps working, flagged.
+
+"`{dir}/{vn}.h5ad` → `{dir}/{vn}.lensscores.json`, keyed by lens name (the part after `LENS_SCORE_PREFIX`)."
+lens_record_path(props_path::AbstractString) = props_sidecar_path(props_path, "lensscores")
+
+"""
+    lens_region_stamp(props_path, suffix) -> Dict | nothing
+
+What identifies region run `suffix` as it stands on this table: its clustfeatures `at` stamp and its
+features. `nothing` when the table has no record of the run.
+"""
+function lens_region_stamp(props_path::AbstractString, suffix::AbstractString)
+    _clustfeatures_entry(props_path, suffix; family = "regions") === nothing && return nothing
+    Dict{String,Any}("regionSuffix" => String(suffix),
+                     "regionAt" => something(cluster_run_at(props_path, suffix; family = "regions"), ""),
+                     "features" => _clustfeatures_features(props_path, suffix; family = "regions"))
+end
+
+"Record that lens `key`'s scores on this table were built on region run `suffix` as it stands now."
+function write_lens_record!(props_path::AbstractString, key::AbstractString, suffix::AbstractString)
+    stamp = lens_region_stamp(props_path, suffix)
+    stamp === nothing || put_props_sidecar_entry!(lens_record_path(props_path), key, stamp)
+    nothing
+end
+
+"Forget lens `key`'s record on this table (its scores were deleted)."
+drop_lens_record!(props_path::AbstractString, key::AbstractString) =
+    drop_props_sidecar_keys!(lens_record_path(props_path), read_props_sidecar(lens_record_path(props_path)), [String(key)])
+
+"""
+    lens_score_stale(props_path, key) -> Union{Nothing,String}
+
+Why lens `key`'s scores on this table no longer match the region run they were built on, or `nothing`:
+the run is gone, was re-run on another basis, or re-run since. A lens with no record (scored before
+records were written) is `nothing` — there is nothing to compare.
+"""
+function lens_score_stale(props_path::AbstractString, key::AbstractString)::Union{Nothing,String}
+    rec = get(read_props_sidecar(lens_record_path(props_path)), String(key), nothing)
+    rec isa AbstractDict || return nothing
+    s = string(get(rec, "regionSuffix", ""))
+    now = lens_region_stamp(props_path, s)
+    now === nothing && return "region run \"$s\" is gone — re-run Find similar"
+    String[string(c) for c in get(rec, "features", String[])] == now["features"] ||
+        return "region run \"$s\" was re-run on another basis — re-run Find similar"
+    string(get(rec, "regionAt", "")) == now["regionAt"] ||
+        return "region run \"$s\" was re-run since — re-run Find similar"
+    nothing
+end

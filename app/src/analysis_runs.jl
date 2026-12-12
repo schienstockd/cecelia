@@ -392,13 +392,18 @@ end
 # Lens score columns — one run per name (`clustRegions.lensQuery` → `spatial.lens.<name>`, `lens_score_col`),
 # joint across the segmentations that carry it. A filter population on the column stays (gating is never
 # deleted; it applies again on a re-run under the same name).
-_lens_scores_list(img) = _cross_seg_runs("lensScores",
-    [(vn, n) for vn in _run_segs(img) for n in _obs_suffixes(_run_obs_cols(img_label_props_path(img, vn)), LENS_SCORE_PREFIX)])
+# A lens whose region run was re-run since (`lens_score_stale`) lists as stale — its scores stay.
+function _lens_scores_list(img)
+    hits = [(vn, n) for vn in _run_segs(img) for n in _obs_suffixes(_run_obs_cols(img_label_props_path(img, vn)), LENS_SCORE_PREFIX)]
+    stale = Set(n for (vn, n) in hits if lens_score_stale(img_label_props_path(img, vn), n) !== nothing)
+    _cross_seg_runs("lensScores", hits; label = k -> k in stale ? "$k (stale — re-run Find similar)" : k)
+end
 
 function _lens_scores_delete!(img, run; on_log = _ -> nothing)
     col = LENS_SCORE_PREFIX * run.key
     for vn in run.value_names
         p = img_label_props_path(img, vn)
+        drop_lens_record!(p, run.key)
         col in _run_obs_cols(p) || continue
         label_props(p) |> drop_obs([col]) |> save!
         on_log("[INFO] lens score $(run.key): dropped $col from $(basename(p))")
