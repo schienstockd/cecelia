@@ -1,3 +1,4 @@
+import { toSeconds } from './timeAxis'   // ONE time-unit conversion, shared with the time axis
 // Pixel-size / calibration + timing formatting — the same short readout used by ImageTable's
 // calibration cell and by the metadata modal's Dimensions section. Extracted here so both surfaces
 // render the same "0.346 µm" instead of one carrying `0.3459441507762987 micrometer`, and "30.26 s"
@@ -170,4 +171,46 @@ export function axisEditFields(img: AxisUnitImage, axis: LengthAxis,
   if (own != null && typeof stored === 'number' && formValue === axisInSharedUnit(img, axis).value)
     return { [`PhysicalSize${axis}`]: stored, [`PhysicalSize${axis}Unit`]: own }
   return { [`PhysicalSize${axis}`]: formValue }
+}
+
+// ── Comparing calibration across images ─────────────────────────────────────────────────────────
+// The import keeps each source's own unit, so 40 nm beside 0.04 µm (or 30000 ms beside 30 s) is ONE
+// pixel size — and 0.6 nm beside 0.6 µm is two. Compare in µm / s; a unit with no known factor keeps
+// its raw value and is compared by name, so it differs from every other unit.
+
+export type CalibField = 'physicalSizeX' | 'physicalSizeY' | 'physicalSizeZ' | 'timeIncrement'
+
+interface CalibImage extends AxisUnitImage {
+  timeIncrement?: number | null
+  timeIncrementUnit?: string | null
+}
+
+/** A calibration field as compared across images: in µm / s (`unit` '' ), or raw with its own `unit`. */
+export function comparableCalibration(img: CalibImage, field: CalibField): { value: number | null; unit: string } {
+  const v = img[field]
+  if (typeof v !== 'number' || !Number.isFinite(v)) return { value: null, unit: '' }
+  if (field === 'timeIncrement') {
+    const u = img.timeIncrementUnit
+    if (!u || !u.trim()) return { value: v, unit: '' }      // no unit reads as seconds (backend: 1.0)
+    const s = toSeconds(v, u)
+    return s == null ? { value: v, unit: u.trim().toLowerCase() } : { value: s, unit: '' }
+  }
+  const u = axisUnit(img, field.slice(-1) as LengthAxis)
+  const f = lengthUnitUm(u)
+  return f == null ? { value: v, unit: (u ?? '').trim().toLowerCase() } : { value: v * f, unit: '' }
+}
+
+// Files from one acquisition differ by resolution-tag rounding (0.59643 vs 0.59600, ~0.07%): a
+// relative tolerance reads that as equal while still catching Z = 3.0 vs 0.6.
+function calibEqual(a: { value: number | null; unit: string }, b: { value: number | null; unit: string }): boolean {
+  if (a.unit !== b.unit) return false
+  if (a.value === null || b.value === null) return a.value === b.value
+  if (a.value === b.value) return true
+  return Math.abs(a.value - b.value) / Math.max(Math.abs(a.value), Math.abs(b.value), 1e-12) < 1e-3
+}
+
+/** Whether the images disagree on `field`, compared in µm / s (missing images are skipped). */
+export function calibrationMixed(images: (CalibImage | undefined)[], field: CalibField): boolean {
+  const vals = images.map(i => (i ? comparableCalibration(i, field) : { value: null, unit: '' }))
+  return !vals.every(v => calibEqual(v, vals[0]))
 }
