@@ -1389,7 +1389,18 @@ class ExpireTest(_AutoFixture):
         self.assertNotIn("last round", self.af.tags_brief("body", self.af.RECITAL_ROUNDS - 1))
         last = self.af.tags_brief("body", self.af.RECITAL_ROUNDS)
         self.assertIn("This is the last round", last)
-        self.assertIn("shipped_with_finding", last)
+        self.assertIn(self.af.NARROW_BRIEF, last)
+
+    def test_round_one_takes_in_the_advisories_and_later_rounds_narrow(self):
+        # 2026-12-08: 101 of the 128 findings from fix branches were untagged advisories, swept as new
+        # bugs; and sessions that chased new same-shape sites every round never settled
+        first = self.af.tags_brief("body", 1)
+        self.assertIn("**plausible**", first)
+        self.assertNotIn(self.af.NARROW_BRIEF, first)
+        for n in range(2, self.af.RECITAL_ROUNDS + 1):
+            later = self.af.tags_brief("body", n)
+            self.assertIn(self.af.NARROW_BRIEF, later)
+            self.assertNotIn("**plausible**", later)
 
 
 if __name__ == "__main__":

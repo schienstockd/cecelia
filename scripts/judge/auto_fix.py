@@ -212,7 +212,9 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
               "env and frontend deps. Work only there. There is no network, and you can't commit: git writes "
               "and the PR are done for you once you finish.",
               "", "Confirm each bug here first. One that isn't real: change nothing for it and report it "
-              "`not_real` with why. Fix the real ones, including every sibling call site with the same shape; "
+              "`not_real` with why. Fix the real ones, including every sibling call site with the same shape "
+              "(search the codebase for the shape before you fix: the review after you looks for the sites "
+              "you missed); "
               "add a test per fix that fails without it (for a duplicate, make sure the helper's tests cover "
               "what the copy did; for a test gap, the test is the fix: see its bug), and run the matching tests. One you can't finish (it needs a decision this "
               "brief doesn't settle, or a fix you can't test): undo your changes for it and report it `left` "
@@ -230,17 +232,35 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
     return "\n".join(lines)
 
 
+#: Round 1: the advisory notes are part of the fix. An untagged `plausible` fanout note or `inferred`
+#: result note on a fix branch is swept as a new bug: on the 2026-12-08 pass, 128 of 167 new findings
+#: came from the judge's own fix branches (~3 per branch), 101 of them untagged advisories. The
+#: session that just fixed the shape has the context to settle them for far less than a new one.
+ADVISORIES_BRIEF = (
+    "\n\nThis branch fixes judge bugs, so a same-shape site the review names is part of this fix, not a "
+    "follow-up. Treat every `**plausible**` fanout note and `**inferred**` result note like a required "
+    "finding (their tag is optional elsewhere, not here): check it in the code; real, fix it here with a "
+    "test and tag `fixed_pre_commit`; not real, `false_positive: <why>`; needing a decision this brief "
+    "doesn't settle, `shipped_with_finding: <why>`. An untagged one comes back next week as a new bug.")
+#: Round 2 on: the review now reads your round-1 changes and finds new same-shape sites of those, and
+#: chasing them never settles (16 of 78 `left` since 2026-12-01 stopped after `RECITAL_ROUNDS`).
+NARROW_BRIEF = (
+    "Change the diff only for a finding that is a bug in the lines you changed. Tag every other finding "
+    "(a same-shape site elsewhere, a follow-up, a nit) `shipped_with_finding: <why>`: the weekly judge picks "
+    "those up from the record.")
+
+
 def tags_brief(recital: str, n: int = 1) -> str:
-    """Phase 2: the recital of the staged diff; act on it and tag each finding. Round `n` > 1 reviewed
-    the diff as the last round left it. On the last round (`RECITAL_ROUNDS`) any change sends the fix
-    back unshipped, so the brief narrows what may still change it: a fanout reviewer finds a new
-    same-shape site each round, and chasing them never settles."""
+    """Phase 2: the recital of the staged diff; act on it and tag each finding. Round 1 takes in the
+    advisory same-shape notes too (`ADVISORIES_BRIEF`). Round `n` > 1 reviewed the diff as the last round
+    left it, and may change it only for a bug in its own lines (`NARROW_BRIEF`): a fanout reviewer finds a
+    new same-shape site each round, and chasing them never settles. On the last round (`RECITAL_ROUNDS`)
+    any change sends the fix back unshipped."""
     again = "" if n == 1 else f" again (round {n}, after your changes for the last one)"
-    last = ("" if n < RECITAL_ROUNDS else
+    last = (ADVISORIES_BRIEF if n == 1 else
+            "\n\n" + NARROW_BRIEF if n < RECITAL_ROUNDS else
             "\n\nThis is the last round: if you change the diff now, the fix goes back to the owner unshipped. "
-            "Change it only for a finding that is a bug in the lines you changed. Tag every other finding "
-            "(a same-shape site elsewhere, a follow-up, a nit) `shipped_with_finding: <why>`: the weekly "
-            "judge picks those up from the record.")
+            + NARROW_BRIEF)
     return (f"Your changes are staged and `pixi run recital` reviewed them{again}. Its body:\n\n" + recital + "\n\n"
             "Act on the findings as CLAUDE.md → *Git & commits* says: fix what should be fixed (in the same "
             "worktree, then re-run the matching tests). Then return one `[<slug>: <outcome>]` tag per "
