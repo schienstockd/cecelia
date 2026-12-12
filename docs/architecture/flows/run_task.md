@@ -108,7 +108,7 @@ HPC (`target = hpc`), `run_py` hands off to `_run_py_remote` (the `PyDispatch` h
 | 5 | `app/src/tasks/segment/cellpose.json` | `"resource_pool": "gpu"` |
 | 6 | `app/src/tasks/scheduler/pools.jl` | `_acquire_slot!(pool)` |
 | 6 | `app/src/tasks/scheduler/jobs.jl` | `function _execute_job!(job::TaskJob)` |
-| 6 | `app/src/tasks/scheduler/jobs.jl` | `open_run_log!(tgt, fun_name, value_name, job.params;` |
+| 6 | `app/src/tasks/scheduler/jobs.jl` | `open_run_log!(tgt, fun_name, value_name, log_params;` |
 | 7 | `api/src/sockets.jl` | `_broadcast_task((; type="task:status"` |
 | 7 | `api/src/server.jl` | `function broadcast_ws(msg::Dict)` |
 | 7 | `frontend/src/stores/ws.ts` | `if (type === 'task:status') {` |
