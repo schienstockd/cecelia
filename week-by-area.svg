@@ -1,0 +1,1003 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 520" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#2a2a2a">
+<title id="t">Where the prompts went, by area</title>
+<desc id="d">Weeks of 29 Jun 2026 to 7 Dec 2026, by area. Release &amp; install: 67 PRs in all, 10 prompts and 4 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Dev process: 262 PRs in all, 171 prompts and 51 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Notebooks &amp; HPC: 58 PRs in all, 4 prompts and 4 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Agents &amp; AI: 291 PRs in all, 86 prompts and 27 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Record &amp; checks: 131 PRs in all, 96 prompts and 27 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Populations &amp; clusters: 373 PRs in all, 281 prompts and 111 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Viewer: 390 PRs in all, 218 prompts and 64 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Plots &amp; board: 172 PRs in all, 123 prompts and 54 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Segmentation &amp; tracking: 162 PRs in all, 44 prompts and 22 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Images &amp; import: 307 PRs in all, 183 prompts and 70 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks; Tasks &amp; app shell: 463 PRs in all, 91 prompts and 71 PRs from the maintainer&#x27;s asks in the last 4 recorded weeks.</desc>
+<rect width="1000" height="520" fill="#fafaf7"/>
+<text x="20" y="30" font-size="18" font-weight="700">Where the prompts went, by area</text>
+<rect x="20" y="44" width="12" height="12" rx="2" fill="#0072B2"/>
+<text x="37" y="54" font-size="12" fill="#6b6b66">maintainer&#x27;s ask</text>
+<rect x="156" y="44" width="12" height="12" rx="2" fill="#56B4E9"/>
+<text x="173" y="54" font-size="12" fill="#6b6b66">judge brief the maintainer launched</text>
+<rect x="411" y="44" width="12" height="12" rx="2" fill="#CC79A7"/>
+<text x="428" y="54" font-size="12" fill="#6b6b66">judge auto-fix</text>
+<rect x="534" y="44" width="12" height="12" rx="2" fill="#8C8C8C"/>
+<text x="552" y="54" font-size="12" fill="#6b6b66">no recorded ask</text>
+<rect x="664" y="44" width="12" height="12" rx="2" fill="#dedbd2"/>
+<text x="681" y="54" font-size="12" fill="#6b6b66">before the request store</text>
+<text x="180" y="88" font-size="13" font-weight="600">Share of the week's prompts</text>
+<text x="434" y="88" font-size="13" font-weight="600" text-anchor="middle">Last 4 weeks</text>
+<text x="502" y="88" font-size="13" font-weight="600">PRs merged per week</text>
+<text x="980" y="88" font-size="13" font-weight="600" text-anchor="end">Bugs per 10 PRs</text>
+<text x="200" y="110" font-size="10" fill="#6b6b66" text-anchor="middle">9 Nov</text>
+<text x="240" y="110" font-size="10" fill="#6b6b66" text-anchor="middle">16 Nov</text>
+<text x="280" y="110" font-size="10" fill="#6b6b66" text-anchor="middle">23 Nov</text>
+<text x="320" y="110" font-size="10" fill="#6b6b66" text-anchor="middle">30 Nov</text>
+<text x="360" y="110" font-size="10" fill="#6b6b66" text-anchor="middle">7 Dec*</text>
+<text x="517.0" y="110" font-size="10" fill="#6b6b66">Jul</text>
+<text x="577.0" y="110" font-size="10" fill="#6b6b66">Aug</text>
+<text x="652.0" y="110" font-size="10" fill="#6b6b66">Sep</text>
+<text x="712.0" y="110" font-size="10" fill="#6b6b66">Oct</text>
+<text x="772.0" y="110" font-size="10" fill="#6b6b66">Nov</text>
+<text x="847.0" y="110" font-size="10" fill="#6b6b66">Dec</text>
+<text x="20" y="137" font-size="13">Populations &amp; clusters</text>
+<rect x="181" y="120" width="38" height="26" rx="2" fill="#a6cce0"><title>9% of 38 prompts</title></rect>
+<text x="200" y="137" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">9</text>
+<rect x="221" y="120" width="38" height="26" rx="2" fill="#3a91c2"><title>28% of 115 prompts</title></rect>
+<text x="240" y="137" font-size="11" fill="#ffffff" font-weight="600" text-anchor="middle">28</text>
+<rect x="261" y="120" width="38" height="26" rx="2" fill="#0374b3"><title>37% of 97 prompts</title></rect>
+<text x="280" y="137" font-size="11" fill="#ffffff" font-weight="600" text-anchor="middle">37</text>
+<rect x="301" y="120" width="38" height="26" rx="2" fill="#89bcd8"><title>14% of 31 prompts</title></rect>
+<text x="320" y="137" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">14</text>
+<rect x="341" y="120" width="38" height="26" rx="2" fill="#add0e2" fill-opacity="0.55"><title>8% of 19 prompts</title></rect>
+<text x="360" y="137" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">8</text>
+<text x="434" y="137" font-size="12" text-anchor="middle">21%</text>
+<g><title>week of 29 Jun 2026: 14 PRs</title>
+<rect x="502.5" y="140.2" width="13.5" height="4.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 32 PRs</title>
+<rect x="517.5" y="134.0" width="13.5" height="10.4" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 13 PRs</title>
+<rect x="532.5" y="140.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 11 PRs</title>
+<rect x="547.5" y="141.2" width="13.5" height="3.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 1 PRs</title>
+<rect x="562.5" y="144.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 10 Aug 2026: 6 PRs</title>
+<rect x="592.5" y="142.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 17 Aug 2026: 6 PRs</title>
+<rect x="607.5" y="142.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 7 PRs</title>
+<rect x="622.5" y="142.6" width="13.5" height="1.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 31 Aug 2026: 22 PRs</title>
+<rect x="637.5" y="137.5" width="13.5" height="6.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 7 Sep 2026: 7 PRs</title>
+<rect x="652.5" y="142.6" width="13.5" height="1.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 14 Sep 2026: 21 PRs</title>
+<rect x="667.5" y="137.8" width="13.5" height="6.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 13 PRs</title>
+<rect x="682.5" y="140.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 15 PRs</title>
+<rect x="697.5" y="139.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 12 PRs</title>
+<rect x="712.5" y="140.9" width="13.5" height="3.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 4 PRs</title>
+<rect x="727.5" y="143.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 10 PRs</title>
+<rect x="742.5" y="141.6" width="13.5" height="2.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 26 Oct 2026: 16 PRs</title>
+<rect x="757.5" y="139.5" width="13.5" height="4.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 15 PRs</title>
+<rect x="772.5" y="139.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 17 PRs</title>
+<rect x="787.5" y="140.5" width="13.5" height="3.9" fill="#0072B2"/>
+<rect x="787.5" y="140.2" width="13.5" height="0.6" fill="#CC79A7"/>
+<rect x="787.5" y="139.2" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 16 Nov 2026: 34 PRs</title>
+<rect x="802.5" y="135.1" width="13.5" height="9.3" fill="#0072B2"/>
+<rect x="802.5" y="133.3" width="13.5" height="1.1" fill="#CC79A7"/>
+</g>
+<g><title>week of 23 Nov 2026: 51 PRs</title>
+<rect x="817.5" y="127.5" width="13.5" height="16.9" fill="#0072B2"/>
+</g>
+<g><title>week of 30 Nov 2026: 30 PRs</title>
+<rect x="832.5" y="138.8" width="13.5" height="5.6" fill="#0072B2"/>
+<rect x="832.5" y="138.1" width="13.5" height="0.6" fill="#56B4E9"/>
+<rect x="832.5" y="134.7" width="13.5" height="2.8" fill="#CC79A7"/>
+</g>
+<g><title>week of 7 Dec 2026: 16 PRs</title>
+<rect x="847.5" y="142.6" width="13.5" height="1.8" fill="#0072B2" fill-opacity="0.5"/>
+<rect x="847.5" y="141.2" width="13.5" height="0.8" fill="#56B4E9" fill-opacity="0.5"/>
+<rect x="847.5" y="139.9" width="13.5" height="0.8" fill="#CC79A7" fill-opacity="0.5"/>
+<rect x="847.5" y="139.5" width="13.5" height="0.6" fill="#8C8C8C" fill-opacity="0.5"/>
+</g>
+<text x="980" y="137" font-size="12" text-anchor="end">5.1<tspan fill="#6b6b66" font-size="10" dx="4">(63 of 123)</tspan></text>
+<path d="M20,148 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="167" font-size="13">Viewer</text>
+<rect x="181" y="150" width="38" height="26" rx="2" fill="#2c8abe"><title>30% of 124 prompts</title></rect>
+<text x="200" y="167" font-size="11" fill="#ffffff" font-weight="600" text-anchor="middle">30</text>
+<rect x="221" y="150" width="38" height="26" rx="2" fill="#82b8d6"><title>15% of 64 prompts</title></rect>
+<text x="240" y="167" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">15</text>
+<rect x="261" y="150" width="38" height="26" rx="2" fill="#b8d6e5"><title>6% of 16 prompts</title></rect>
+<text x="280" y="167" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">6</text>
+<rect x="301" y="150" width="38" height="26" rx="2" fill="#b6d5e4"><title>6% of 14 prompts</title></rect>
+<text x="320" y="167" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">6</text>
+<rect x="341" y="150" width="38" height="26" rx="2" fill="#bad7e5" fill-opacity="0.55"><title>6% of 14 prompts</title></rect>
+<text x="360" y="167" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">6</text>
+<text x="434" y="167" font-size="12" text-anchor="middle">17%</text>
+<g><title>week of 29 Jun 2026: 1 PRs</title>
+<rect x="502.5" y="174.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 5 PRs</title>
+<rect x="517.5" y="173.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 15 PRs</title>
+<rect x="532.5" y="169.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 17 PRs</title>
+<rect x="547.5" y="169.2" width="13.5" height="5.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 3 PRs</title>
+<rect x="562.5" y="174.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 10 PRs</title>
+<rect x="577.5" y="171.6" width="13.5" height="2.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 10 Aug 2026: 6 PRs</title>
+<rect x="592.5" y="172.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 17 Aug 2026: 6 PRs</title>
+<rect x="607.5" y="172.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 42 PRs</title>
+<rect x="622.5" y="160.6" width="13.5" height="13.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 31 Aug 2026: 39 PRs</title>
+<rect x="637.5" y="161.6" width="13.5" height="12.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 7 Sep 2026: 17 PRs</title>
+<rect x="652.5" y="169.2" width="13.5" height="5.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 14 Sep 2026: 51 PRs</title>
+<rect x="667.5" y="157.5" width="13.5" height="16.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 10 PRs</title>
+<rect x="682.5" y="171.6" width="13.5" height="2.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 19 PRs</title>
+<rect x="697.5" y="168.5" width="13.5" height="5.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 31 PRs</title>
+<rect x="712.5" y="164.4" width="13.5" height="10.0" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 11 PRs</title>
+<rect x="727.5" y="171.2" width="13.5" height="3.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 1 PRs</title>
+<rect x="742.5" y="174.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 26 Oct 2026: 8 PRs</title>
+<rect x="757.5" y="172.3" width="13.5" height="2.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 10 PRs</title>
+<rect x="772.5" y="171.6" width="13.5" height="2.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 38 PRs</title>
+<rect x="787.5" y="163.7" width="13.5" height="10.7" fill="#0072B2"/>
+<rect x="787.5" y="162.7" width="13.5" height="0.6" fill="#CC79A7"/>
+<rect x="787.5" y="162.0" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 16 Nov 2026: 19 PRs</title>
+<rect x="802.5" y="169.9" width="13.5" height="4.5" fill="#0072B2"/>
+<rect x="802.5" y="168.8" width="13.5" height="0.6" fill="#CC79A7"/>
+<rect x="802.5" y="168.5" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 23 Nov 2026: 12 PRs</title>
+<rect x="817.5" y="170.9" width="13.5" height="3.5" fill="#0072B2"/>
+</g>
+<g><title>week of 30 Nov 2026: 6 PRs</title>
+<rect x="832.5" y="173.6" width="13.5" height="0.8" fill="#0072B2"/>
+<rect x="832.5" y="172.9" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 7 Dec 2026: 13 PRs</title>
+<rect x="847.5" y="171.2" width="13.5" height="3.2" fill="#0072B2" fill-opacity="0.5"/>
+<rect x="847.5" y="170.5" width="13.5" height="0.6" fill="#56B4E9" fill-opacity="0.5"/>
+</g>
+<text x="980" y="167" font-size="12" text-anchor="end">2.4<tspan fill="#6b6b66" font-size="10" dx="4">(32 of 135)</tspan></text>
+<path d="M20,178 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="197" font-size="13">Images &amp; import</text>
+<rect x="181" y="180" width="38" height="26" rx="2" fill="#4e9dc8"><title>24% of 100 prompts</title></rect>
+<text x="200" y="197" font-size="11" fill="#ffffff" font-weight="600" text-anchor="middle">24</text>
+<rect x="221" y="180" width="38" height="26" rx="2" fill="#94c2db"><title>12% of 51 prompts</title></rect>
+<text x="240" y="197" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">12</text>
+<rect x="261" y="180" width="38" height="26" rx="2" fill="#afd1e2"><title>8% of 20 prompts</title></rect>
+<text x="280" y="197" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">8</text>
+<rect x="301" y="180" width="38" height="26" rx="2" fill="#bcd8e6"><title>6% of 12 prompts</title></rect>
+<text x="320" y="197" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">6</text>
+<rect x="341" y="180" width="38" height="26" rx="2" fill="#cbe0ea" fill-opacity="0.55"><title>3% of 7 prompts</title></rect>
+<text x="360" y="197" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">3</text>
+<text x="434" y="197" font-size="12" text-anchor="middle">14%</text>
+<g><title>week of 29 Jun 2026: 4 PRs</title>
+<rect x="502.5" y="203.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 5 PRs</title>
+<rect x="517.5" y="203.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 8 PRs</title>
+<rect x="532.5" y="202.3" width="13.5" height="2.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 23 PRs</title>
+<rect x="547.5" y="197.1" width="13.5" height="7.3" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 10 PRs</title>
+<rect x="562.5" y="201.6" width="13.5" height="2.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 22 PRs</title>
+<rect x="577.5" y="197.5" width="13.5" height="6.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 10 Aug 2026: 14 PRs</title>
+<rect x="592.5" y="200.2" width="13.5" height="4.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 17 Aug 2026: 2 PRs</title>
+<rect x="607.5" y="204.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 6 PRs</title>
+<rect x="622.5" y="202.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 31 Aug 2026: 14 PRs</title>
+<rect x="637.5" y="200.2" width="13.5" height="4.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 7 Sep 2026: 5 PRs</title>
+<rect x="652.5" y="203.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 14 Sep 2026: 35 PRs</title>
+<rect x="667.5" y="193.0" width="13.5" height="11.4" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 6 PRs</title>
+<rect x="682.5" y="202.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 4 PRs</title>
+<rect x="697.5" y="203.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 9 PRs</title>
+<rect x="712.5" y="201.9" width="13.5" height="2.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 2 PRs</title>
+<rect x="727.5" y="204.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 0 PRs</title>
+</g>
+<g><title>week of 26 Oct 2026: 2 PRs</title>
+<rect x="757.5" y="204.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 31 PRs</title>
+<rect x="772.5" y="194.4" width="13.5" height="10.0" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 39 PRs</title>
+<rect x="787.5" y="195.1" width="13.5" height="9.3" fill="#0072B2"/>
+<rect x="787.5" y="194.0" width="13.5" height="0.6" fill="#CC79A7"/>
+<rect x="787.5" y="191.6" width="13.5" height="1.8" fill="#8C8C8C"/>
+</g>
+<g><title>week of 16 Nov 2026: 18 PRs</title>
+<rect x="802.5" y="200.2" width="13.5" height="4.2" fill="#0072B2"/>
+<rect x="802.5" y="199.2" width="13.5" height="0.6" fill="#CC79A7"/>
+<rect x="802.5" y="198.8" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 23 Nov 2026: 21 PRs</title>
+<rect x="817.5" y="199.2" width="13.5" height="5.2" fill="#0072B2"/>
+<rect x="817.5" y="198.8" width="13.5" height="0.6" fill="#56B4E9"/>
+<rect x="817.5" y="197.8" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 30 Nov 2026: 21 PRs</title>
+<rect x="832.5" y="201.6" width="13.5" height="2.8" fill="#0072B2"/>
+<rect x="832.5" y="197.8" width="13.5" height="3.2" fill="#CC79A7"/>
+</g>
+<g><title>week of 7 Dec 2026: 6 PRs</title>
+<rect x="847.5" y="204.3" width="13.5" height="0.6" fill="#0072B2" fill-opacity="0.5"/>
+<rect x="847.5" y="203.6" width="13.5" height="0.6" fill="#56B4E9" fill-opacity="0.5"/>
+<rect x="847.5" y="202.9" width="13.5" height="0.6" fill="#CC79A7" fill-opacity="0.5"/>
+</g>
+<text x="980" y="197" font-size="12" text-anchor="end">4.7<tspan fill="#6b6b66" font-size="10" dx="4">(49 of 105)</tspan></text>
+<path d="M20,208 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="227" font-size="13">Dev process</text>
+<rect x="181" y="210" width="38" height="26" rx="2" fill="#9fc9de"><title>10% of 43 prompts</title></rect>
+<text x="200" y="227" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">10</text>
+<rect x="221" y="210" width="38" height="26" rx="2" fill="#cce1ea"><title>3% of 11 prompts</title></rect>
+<text x="240" y="227" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">3</text>
+<rect x="261" y="210" width="38" height="26" rx="2" fill="#8ebfd9"><title>13% of 35 prompts</title></rect>
+<text x="280" y="227" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">13</text>
+<rect x="301" y="210" width="38" height="26" rx="2" fill="#0072b2"><title>38% of 82 prompts</title></rect>
+<text x="320" y="227" font-size="11" fill="#ffffff" font-weight="600" text-anchor="middle">38</text>
+<rect x="341" y="210" width="38" height="26" rx="2" fill="#7fb7d5" fill-opacity="0.55"><title>16% of 38 prompts</title></rect>
+<text x="360" y="227" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">16</text>
+<text x="434" y="222" font-size="12" font-weight="600" fill="#2a2a2a" text-anchor="middle">13%</text>
+<text x="434" y="234" font-size="9" fill="#6b6b66" text-anchor="middle">no ceiling set</text>
+<g><title>week of 29 Jun 2026: 2 PRs</title>
+<rect x="502.5" y="234.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 3 PRs</title>
+<rect x="517.5" y="234.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 2 PRs</title>
+<rect x="532.5" y="234.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 0 PRs</title>
+</g>
+<g><title>week of 27 Jul 2026: 6 PRs</title>
+<rect x="562.5" y="232.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 2 PRs</title>
+<rect x="577.5" y="234.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 10 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 17 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 24 Aug 2026: 1 PRs</title>
+<rect x="622.5" y="234.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 31 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 7 Sep 2026: 0 PRs</title>
+</g>
+<g><title>week of 14 Sep 2026: 0 PRs</title>
+</g>
+<g><title>week of 21 Sep 2026: 15 PRs</title>
+<rect x="682.5" y="229.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 38 PRs</title>
+<rect x="697.5" y="222.0" width="13.5" height="12.4" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 33 PRs</title>
+<rect x="712.5" y="223.7" width="13.5" height="10.7" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 20 PRs</title>
+<rect x="727.5" y="228.1" width="13.5" height="6.3" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 6 PRs</title>
+<rect x="742.5" y="232.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 26 Oct 2026: 13 PRs</title>
+<rect x="757.5" y="230.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 40 PRs</title>
+<rect x="772.5" y="221.3" width="13.5" height="13.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 15 PRs</title>
+<rect x="787.5" y="231.2" width="13.5" height="3.2" fill="#0072B2"/>
+<rect x="787.5" y="230.2" width="13.5" height="0.6" fill="#CC79A7"/>
+<rect x="787.5" y="229.9" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 16 Nov 2026: 11 PRs</title>
+<rect x="802.5" y="232.9" width="13.5" height="1.5" fill="#0072B2"/>
+<rect x="802.5" y="231.9" width="13.5" height="0.6" fill="#CC79A7"/>
+<rect x="802.5" y="231.2" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 23 Nov 2026: 10 PRs</title>
+<rect x="817.5" y="231.6" width="13.5" height="2.8" fill="#0072B2"/>
+</g>
+<g><title>week of 30 Nov 2026: 29 PRs</title>
+<rect x="832.5" y="226.8" width="13.5" height="7.6" fill="#0072B2"/>
+<rect x="832.5" y="225.4" width="13.5" height="0.8" fill="#CC79A7"/>
+<rect x="832.5" y="225.1" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 7 Dec 2026: 16 PRs</title>
+<rect x="847.5" y="231.2" width="13.5" height="3.2" fill="#0072B2" fill-opacity="0.5"/>
+<rect x="847.5" y="230.9" width="13.5" height="0.6" fill="#56B4E9" fill-opacity="0.5"/>
+<rect x="847.5" y="230.5" width="13.5" height="0.6" fill="#CC79A7" fill-opacity="0.5"/>
+<rect x="847.5" y="229.5" width="13.5" height="0.6" fill="#8C8C8C" fill-opacity="0.5"/>
+</g>
+<text x="980" y="227" font-size="12" text-anchor="end">2.7<tspan fill="#6b6b66" font-size="10" dx="4">(47 of 172)</tspan></text>
+<path d="M20,238 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="257" font-size="13">Plots &amp; board</text>
+<rect x="181" y="240" width="38" height="26" rx="2" fill="#c7dee9"><title>4% of 15 prompts</title></rect>
+<text x="200" y="257" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">4</text>
+<rect x="221" y="240" width="38" height="26" rx="2" fill="#87bcd7"><title>14% of 60 prompts</title></rect>
+<text x="240" y="257" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">14</text>
+<rect x="261" y="240" width="38" height="26" rx="2" fill="#afd1e2"><title>8% of 20 prompts</title></rect>
+<text x="280" y="257" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">8</text>
+<rect x="301" y="240" width="38" height="26" rx="2" fill="#91c1da"><title>13% of 28 prompts</title></rect>
+<text x="320" y="257" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">13</text>
+<rect x="341" y="240" width="38" height="26" rx="2" fill="#84bad6" fill-opacity="0.55"><title>15% of 36 prompts</title></rect>
+<text x="360" y="257" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">15</text>
+<text x="434" y="257" font-size="12" text-anchor="middle">9%</text>
+<g><title>week of 29 Jun 2026: 3 PRs</title>
+<rect x="502.5" y="264.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 8 PRs</title>
+<rect x="517.5" y="262.3" width="13.5" height="2.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 6 PRs</title>
+<rect x="532.5" y="262.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 3 PRs</title>
+<rect x="547.5" y="264.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 4 PRs</title>
+<rect x="562.5" y="263.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 5 PRs</title>
+<rect x="577.5" y="263.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 10 Aug 2026: 6 PRs</title>
+<rect x="592.5" y="262.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 17 Aug 2026: 5 PRs</title>
+<rect x="607.5" y="263.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 31 Aug 2026: 3 PRs</title>
+<rect x="637.5" y="264.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 7 Sep 2026: 5 PRs</title>
+<rect x="652.5" y="263.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 14 Sep 2026: 13 PRs</title>
+<rect x="667.5" y="260.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 13 PRs</title>
+<rect x="682.5" y="260.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 5 PRs</title>
+<rect x="697.5" y="263.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 3 PRs</title>
+<rect x="712.5" y="264.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 2 PRs</title>
+<rect x="727.5" y="264.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 3 PRs</title>
+<rect x="742.5" y="264.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 26 Oct 2026: 8 PRs</title>
+<rect x="757.5" y="262.3" width="13.5" height="2.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 5 PRs</title>
+<rect x="772.5" y="263.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 12 PRs</title>
+<rect x="787.5" y="261.6" width="13.5" height="2.8" fill="#0072B2"/>
+<rect x="787.5" y="261.2" width="13.5" height="0.6" fill="#CC79A7"/>
+<rect x="787.5" y="260.9" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 16 Nov 2026: 20 PRs</title>
+<rect x="802.5" y="258.1" width="13.5" height="6.3" fill="#0072B2"/>
+</g>
+<g><title>week of 23 Nov 2026: 18 PRs</title>
+<rect x="817.5" y="258.8" width="13.5" height="5.6" fill="#0072B2"/>
+</g>
+<g><title>week of 30 Nov 2026: 10 PRs</title>
+<rect x="832.5" y="262.9" width="13.5" height="1.5" fill="#0072B2"/>
+<rect x="832.5" y="261.6" width="13.5" height="0.8" fill="#CC79A7"/>
+</g>
+<g><title>week of 7 Dec 2026: 12 PRs</title>
+<rect x="847.5" y="261.6" width="13.5" height="2.8" fill="#0072B2" fill-opacity="0.5"/>
+<rect x="847.5" y="261.2" width="13.5" height="0.6" fill="#CC79A7" fill-opacity="0.5"/>
+<rect x="847.5" y="260.9" width="13.5" height="0.6" fill="#8C8C8C" fill-opacity="0.5"/>
+</g>
+<text x="980" y="257" font-size="12" text-anchor="end">1.6<tspan fill="#6b6b66" font-size="10" dx="4">(9 of 58)</tspan></text>
+<path d="M20,268 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="287" font-size="13">Record &amp; checks</text>
+<rect x="181" y="270" width="38" height="26" rx="2" fill="#bdd9e6"><title>5% of 22 prompts</title></rect>
+<text x="200" y="287" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">5</text>
+<rect x="221" y="270" width="38" height="26" rx="2" fill="#abcfe1"><title>8% of 35 prompts</title></rect>
+<text x="240" y="287" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">8</text>
+<rect x="261" y="270" width="38" height="26" rx="2" fill="#8ebfd9"><title>13% of 35 prompts</title></rect>
+<text x="280" y="287" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">13</text>
+<text x="320" y="287" font-size="11" fill="#6b6b66" text-anchor="middle">2</text>
+<rect x="341" y="270" width="38" height="26" rx="2" fill="#9cc7dd" fill-opacity="0.55"><title>11% of 26 prompts</title></rect>
+<text x="360" y="287" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">11</text>
+<text x="434" y="287" font-size="12" text-anchor="middle">7%</text>
+<g><title>week of 29 Jun 2026: 1 PRs</title>
+<rect x="502.5" y="294.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 3 PRs</title>
+<rect x="517.5" y="294.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 13 PRs</title>
+<rect x="532.5" y="290.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 7 PRs</title>
+<rect x="547.5" y="292.6" width="13.5" height="1.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 3 PRs</title>
+<rect x="562.5" y="294.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 1 PRs</title>
+<rect x="577.5" y="294.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 10 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 17 Aug 2026: 3 PRs</title>
+<rect x="607.5" y="294.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 31 Aug 2026: 15 PRs</title>
+<rect x="637.5" y="289.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 7 Sep 2026: 5 PRs</title>
+<rect x="652.5" y="293.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 14 Sep 2026: 5 PRs</title>
+<rect x="667.5" y="293.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 1 PRs</title>
+<rect x="682.5" y="294.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 4 PRs</title>
+<rect x="697.5" y="293.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 4 PRs</title>
+<rect x="712.5" y="293.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 0 PRs</title>
+</g>
+<g><title>week of 19 Oct 2026: 0 PRs</title>
+</g>
+<g><title>week of 26 Oct 2026: 3 PRs</title>
+<rect x="757.5" y="294.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 13 PRs</title>
+<rect x="772.5" y="290.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 11 PRs</title>
+<rect x="787.5" y="291.9" width="13.5" height="2.5" fill="#0072B2"/>
+<rect x="787.5" y="291.2" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 16 Nov 2026: 12 PRs</title>
+<rect x="802.5" y="291.9" width="13.5" height="2.5" fill="#0072B2"/>
+<rect x="802.5" y="290.9" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 23 Nov 2026: 9 PRs</title>
+<rect x="817.5" y="292.6" width="13.5" height="1.8" fill="#0072B2"/>
+<rect x="817.5" y="291.9" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 30 Nov 2026: 8 PRs</title>
+<rect x="832.5" y="294.3" width="13.5" height="0.6" fill="#0072B2"/>
+<rect x="832.5" y="292.3" width="13.5" height="1.5" fill="#CC79A7"/>
+</g>
+<g><title>week of 7 Dec 2026: 10 PRs</title>
+<rect x="847.5" y="294.0" width="13.5" height="0.6" fill="#0072B2" fill-opacity="0.5"/>
+<rect x="847.5" y="293.3" width="13.5" height="0.6" fill="#56B4E9" fill-opacity="0.5"/>
+<rect x="847.5" y="291.6" width="13.5" height="1.1" fill="#CC79A7" fill-opacity="0.5"/>
+</g>
+<text x="980" y="287" font-size="12" text-anchor="end">3.6<tspan fill="#6b6b66" font-size="10" dx="4">(17 of 47)</tspan></text>
+<path d="M20,298 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="317" font-size="13">Tasks &amp; app shell</text>
+<rect x="181" y="300" width="38" height="26" rx="2" fill="#a3cbdf"><title>10% of 40 prompts</title></rect>
+<text x="200" y="317" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">10</text>
+<rect x="221" y="300" width="38" height="26" rx="2" fill="#c0dae7"><title>5% of 20 prompts</title></rect>
+<text x="240" y="317" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">5</text>
+<rect x="261" y="300" width="38" height="26" rx="2" fill="#b4d4e4"><title>7% of 18 prompts</title></rect>
+<text x="280" y="317" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">7</text>
+<rect x="301" y="300" width="38" height="26" rx="2" fill="#b9d7e5"><title>6% of 13 prompts</title></rect>
+<text x="320" y="317" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">6</text>
+<rect x="341" y="300" width="38" height="26" rx="2" fill="#b0d2e3" fill-opacity="0.55"><title>8% of 18 prompts</title></rect>
+<text x="360" y="317" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">8</text>
+<text x="434" y="317" font-size="12" text-anchor="middle">7%</text>
+<g><title>week of 29 Jun 2026: 7 PRs</title>
+<rect x="502.5" y="322.6" width="13.5" height="1.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 16 PRs</title>
+<rect x="517.5" y="319.5" width="13.5" height="4.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 15 PRs</title>
+<rect x="532.5" y="319.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 31 PRs</title>
+<rect x="547.5" y="314.4" width="13.5" height="10.0" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 23 PRs</title>
+<rect x="562.5" y="317.1" width="13.5" height="7.3" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 8 PRs</title>
+<rect x="577.5" y="322.3" width="13.5" height="2.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 10 Aug 2026: 21 PRs</title>
+<rect x="592.5" y="317.8" width="13.5" height="6.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 17 Aug 2026: 21 PRs</title>
+<rect x="607.5" y="317.8" width="13.5" height="6.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 5 PRs</title>
+<rect x="622.5" y="323.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 31 Aug 2026: 18 PRs</title>
+<rect x="637.5" y="318.8" width="13.5" height="5.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 7 Sep 2026: 9 PRs</title>
+<rect x="652.5" y="321.9" width="13.5" height="2.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 14 Sep 2026: 70 PRs</title>
+<rect x="667.5" y="301.0" width="13.5" height="23.4" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 24 PRs</title>
+<rect x="682.5" y="316.8" width="13.5" height="7.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 20 PRs</title>
+<rect x="697.5" y="318.1" width="13.5" height="6.3" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 27 PRs</title>
+<rect x="712.5" y="315.7" width="13.5" height="8.7" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 15 PRs</title>
+<rect x="727.5" y="319.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 1 PRs</title>
+<rect x="742.5" y="324.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 26 Oct 2026: 15 PRs</title>
+<rect x="757.5" y="319.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 21 PRs</title>
+<rect x="772.5" y="317.8" width="13.5" height="6.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 35 PRs</title>
+<rect x="787.5" y="316.1" width="13.5" height="8.3" fill="#0072B2"/>
+<rect x="787.5" y="315.1" width="13.5" height="0.6" fill="#CC79A7"/>
+<rect x="787.5" y="313.0" width="13.5" height="1.5" fill="#8C8C8C"/>
+</g>
+<g><title>week of 16 Nov 2026: 15 PRs</title>
+<rect x="802.5" y="320.5" width="13.5" height="3.9" fill="#0072B2"/>
+<rect x="802.5" y="319.9" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 23 Nov 2026: 23 PRs</title>
+<rect x="817.5" y="317.8" width="13.5" height="6.6" fill="#0072B2"/>
+<rect x="817.5" y="317.1" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 30 Nov 2026: 16 PRs</title>
+<rect x="832.5" y="321.2" width="13.5" height="3.2" fill="#0072B2"/>
+<rect x="832.5" y="319.9" width="13.5" height="0.8" fill="#CC79A7"/>
+<rect x="832.5" y="319.5" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 7 Dec 2026: 7 PRs</title>
+<rect x="847.5" y="323.6" width="13.5" height="0.8" fill="#0072B2" fill-opacity="0.5"/>
+<rect x="847.5" y="322.9" width="13.5" height="0.6" fill="#CC79A7" fill-opacity="0.5"/>
+<rect x="847.5" y="322.6" width="13.5" height="0.6" fill="#8C8C8C" fill-opacity="0.5"/>
+</g>
+<text x="980" y="317" font-size="12" text-anchor="end">2.6<tspan fill="#6b6b66" font-size="10" dx="4">(36 of 136)</tspan></text>
+<path d="M20,328 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="347" font-size="13">Agents &amp; AI</text>
+<rect x="181" y="330" width="38" height="26" rx="2" fill="#d4e5ec"><title>1% of 6 prompts</title></rect>
+<text x="200" y="347" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">1</text>
+<rect x="221" y="330" width="38" height="26" rx="2" fill="#9ec8de"><title>11% of 44 prompts</title></rect>
+<text x="240" y="347" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">11</text>
+<rect x="261" y="330" width="38" height="26" rx="2" fill="#cfe2eb"><title>2% of 6 prompts</title></rect>
+<text x="280" y="347" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">2</text>
+<rect x="301" y="330" width="38" height="26" rx="2" fill="#8cbed9"><title>14% of 30 prompts</title></rect>
+<text x="320" y="347" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">14</text>
+<rect x="341" y="330" width="38" height="26" rx="2" fill="#2b89be" fill-opacity="0.55"><title>30% of 72 prompts</title></rect>
+<text x="360" y="347" font-size="11" fill="#ffffff" font-weight="600" text-anchor="middle">30</text>
+<text x="434" y="347" font-size="12" text-anchor="middle">7%</text>
+<g><title>week of 29 Jun 2026: 2 PRs</title>
+<rect x="502.5" y="354.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 3 PRs</title>
+<rect x="517.5" y="354.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 46 PRs</title>
+<rect x="532.5" y="339.2" width="13.5" height="15.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 12 PRs</title>
+<rect x="547.5" y="350.9" width="13.5" height="3.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 6 PRs</title>
+<rect x="562.5" y="352.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 4 PRs</title>
+<rect x="577.5" y="353.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 10 Aug 2026: 7 PRs</title>
+<rect x="592.5" y="352.6" width="13.5" height="1.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 17 Aug 2026: 2 PRs</title>
+<rect x="607.5" y="354.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 1 PRs</title>
+<rect x="622.5" y="354.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 31 Aug 2026: 1 PRs</title>
+<rect x="637.5" y="354.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 7 Sep 2026: 0 PRs</title>
+</g>
+<g><title>week of 14 Sep 2026: 20 PRs</title>
+<rect x="667.5" y="348.1" width="13.5" height="6.3" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 38 PRs</title>
+<rect x="682.5" y="342.0" width="13.5" height="12.4" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 34 PRs</title>
+<rect x="697.5" y="343.3" width="13.5" height="11.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 17 PRs</title>
+<rect x="712.5" y="349.2" width="13.5" height="5.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 7 PRs</title>
+<rect x="727.5" y="352.6" width="13.5" height="1.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 3 PRs</title>
+<rect x="742.5" y="354.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 26 Oct 2026: 24 PRs</title>
+<rect x="757.5" y="346.8" width="13.5" height="7.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 11 PRs</title>
+<rect x="772.5" y="351.2" width="13.5" height="3.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 7 PRs</title>
+<rect x="787.5" y="352.9" width="13.5" height="1.5" fill="#0072B2"/>
+<rect x="787.5" y="352.6" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 16 Nov 2026: 14 PRs</title>
+<rect x="802.5" y="350.9" width="13.5" height="3.5" fill="#0072B2"/>
+<rect x="802.5" y="350.2" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 23 Nov 2026: 2 PRs</title>
+<rect x="817.5" y="354.3" width="13.5" height="0.6" fill="#0072B2"/>
+</g>
+<g><title>week of 30 Nov 2026: 10 PRs</title>
+<rect x="832.5" y="352.6" width="13.5" height="1.8" fill="#0072B2"/>
+<rect x="832.5" y="351.6" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 7 Dec 2026: 20 PRs</title>
+<rect x="847.5" y="348.5" width="13.5" height="5.9" fill="#0072B2" fill-opacity="0.5"/>
+<rect x="847.5" y="348.1" width="13.5" height="0.6" fill="#8C8C8C" fill-opacity="0.5"/>
+</g>
+<text x="980" y="347" font-size="12" text-anchor="end">1.4<tspan fill="#6b6b66" font-size="10" dx="4">(16 of 116)</tspan></text>
+<path d="M20,358 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="377" font-size="13">Segmentation &amp; tracking</text>
+<rect x="181" y="360" width="38" height="26" rx="2" fill="#bdd9e6"><title>5% of 22 prompts</title></rect>
+<text x="200" y="377" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">5</text>
+<rect x="221" y="360" width="38" height="26" rx="2" fill="#d1e4ec"><title>2% of 8 prompts</title></rect>
+<text x="240" y="377" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">2</text>
+<rect x="261" y="360" width="38" height="26" rx="2" fill="#bdd9e6"><title>5% of 14 prompts</title></rect>
+<text x="280" y="377" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">5</text>
+<text x="320" y="377" font-size="11" fill="#6b6b66" text-anchor="middle">0</text>
+<rect x="341" y="360" width="38" height="26" rx="2" fill="#cde2eb" fill-opacity="0.55"><title>3% of 6 prompts</title></rect>
+<text x="360" y="377" font-size="11" fill="#2a2a2a" font-weight="600" text-anchor="middle">3</text>
+<text x="434" y="377" font-size="12" text-anchor="middle">3%</text>
+<g><title>week of 29 Jun 2026: 2 PRs</title>
+<rect x="502.5" y="384.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 4 PRs</title>
+<rect x="517.5" y="383.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 3 PRs</title>
+<rect x="532.5" y="384.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 10 PRs</title>
+<rect x="547.5" y="381.6" width="13.5" height="2.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 5 PRs</title>
+<rect x="562.5" y="383.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 4 PRs</title>
+<rect x="577.5" y="383.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 10 Aug 2026: 8 PRs</title>
+<rect x="592.5" y="382.3" width="13.5" height="2.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 17 Aug 2026: 13 PRs</title>
+<rect x="607.5" y="380.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 31 Aug 2026: 13 PRs</title>
+<rect x="637.5" y="380.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 7 Sep 2026: 9 PRs</title>
+<rect x="652.5" y="381.9" width="13.5" height="2.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 14 Sep 2026: 14 PRs</title>
+<rect x="667.5" y="380.2" width="13.5" height="4.2" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 1 PRs</title>
+<rect x="682.5" y="384.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 5 PRs</title>
+<rect x="697.5" y="383.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 9 PRs</title>
+<rect x="712.5" y="381.9" width="13.5" height="2.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 3 PRs</title>
+<rect x="727.5" y="384.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 1 PRs</title>
+<rect x="742.5" y="384.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 26 Oct 2026: 15 PRs</title>
+<rect x="757.5" y="379.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 10 PRs</title>
+<rect x="772.5" y="381.6" width="13.5" height="2.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 9 PRs</title>
+<rect x="787.5" y="382.6" width="13.5" height="1.8" fill="#0072B2"/>
+<rect x="787.5" y="381.9" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 16 Nov 2026: 4 PRs</title>
+<rect x="802.5" y="384.0" width="13.5" height="0.6" fill="#0072B2"/>
+<rect x="802.5" y="383.6" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 23 Nov 2026: 8 PRs</title>
+<rect x="817.5" y="382.6" width="13.5" height="1.8" fill="#0072B2"/>
+<rect x="817.5" y="382.3" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 30 Nov 2026: 8 PRs</title>
+<rect x="832.5" y="383.3" width="13.5" height="1.1" fill="#0072B2"/>
+<rect x="832.5" y="382.3" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 7 Dec 2026: 4 PRs</title>
+<rect x="847.5" y="384.3" width="13.5" height="0.6" fill="#0072B2" fill-opacity="0.5"/>
+<rect x="847.5" y="383.6" width="13.5" height="0.6" fill="#56B4E9" fill-opacity="0.5"/>
+</g>
+<text x="980" y="377" font-size="12" text-anchor="end">3.2<tspan fill="#6b6b66" font-size="10" dx="4">(18 of 56)</tspan></text>
+<path d="M20,388 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="407" font-size="13">Release &amp; install</text>
+<text x="200" y="407" font-size="11" fill="#6b6b66" text-anchor="middle">1</text>
+<text x="240" y="407" font-size="11" fill="#6b6b66" text-anchor="middle">1</text>
+<text x="280" y="407" font-size="11" fill="#6b6b66" text-anchor="middle">0</text>
+<text x="320" y="407" font-size="11" fill="#6b6b66" text-anchor="middle">2</text>
+<text x="360" y="407" font-size="11" fill="#6b6b66" text-anchor="middle">1</text>
+<text x="434" y="407" font-size="12" text-anchor="middle">1%</text>
+<g><title>week of 29 Jun 2026: 3 PRs</title>
+<rect x="502.5" y="414.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 6 Jul 2026: 4 PRs</title>
+<rect x="517.5" y="413.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 1 PRs</title>
+<rect x="532.5" y="414.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 20 Jul 2026: 2 PRs</title>
+<rect x="547.5" y="414.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 5 PRs</title>
+<rect x="562.5" y="413.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 3 PRs</title>
+<rect x="577.5" y="414.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 10 Aug 2026: 6 PRs</title>
+<rect x="592.5" y="412.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 17 Aug 2026: 1 PRs</title>
+<rect x="607.5" y="414.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 1 PRs</title>
+<rect x="622.5" y="414.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 31 Aug 2026: 3 PRs</title>
+<rect x="637.5" y="414.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 7 Sep 2026: 3 PRs</title>
+<rect x="652.5" y="414.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 14 Sep 2026: 6 PRs</title>
+<rect x="667.5" y="412.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 2 PRs</title>
+<rect x="682.5" y="414.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 28 Sep 2026: 6 PRs</title>
+<rect x="697.5" y="412.9" width="13.5" height="1.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 8 PRs</title>
+<rect x="712.5" y="412.3" width="13.5" height="2.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 12 Oct 2026: 1 PRs</title>
+<rect x="727.5" y="414.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 0 PRs</title>
+</g>
+<g><title>week of 26 Oct 2026: 1 PRs</title>
+<rect x="757.5" y="414.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 4 PRs</title>
+<rect x="772.5" y="413.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 1 PRs</title>
+<rect x="787.5" y="414.7" width="13.5" height="0.6" fill="#0072B2"/>
+</g>
+<g><title>week of 16 Nov 2026: 2 PRs</title>
+<rect x="802.5" y="414.3" width="13.5" height="0.6" fill="#0072B2"/>
+</g>
+<g><title>week of 23 Nov 2026: 0 PRs</title>
+</g>
+<g><title>week of 30 Nov 2026: 2 PRs</title>
+<rect x="832.5" y="414.7" width="13.5" height="0.6" fill="#0072B2"/>
+<rect x="832.5" y="414.3" width="13.5" height="0.6" fill="#8C8C8C"/>
+</g>
+<g><title>week of 7 Dec 2026: 2 PRs</title>
+<rect x="847.5" y="414.3" width="13.5" height="0.6" fill="#0072B2" fill-opacity="0.5"/>
+</g>
+<text x="980" y="407" font-size="12" text-anchor="end">3.2<tspan fill="#6b6b66" font-size="10" dx="4">(7 of 22)</tspan></text>
+<path d="M20,418 H980" stroke="#e6e4de" stroke-width="1"/>
+<text x="20" y="437" font-size="13">Notebooks &amp; HPC</text>
+<text x="200" y="437" font-size="11" fill="#6b6b66" text-anchor="middle">0</text>
+<text x="240" y="437" font-size="11" fill="#6b6b66" text-anchor="middle">1</text>
+<text x="280" y="437" font-size="11" fill="#6b6b66" text-anchor="middle">0</text>
+<text x="320" y="437" font-size="11" fill="#6b6b66" text-anchor="middle">0</text>
+<text x="360" y="437" font-size="11" fill="#6b6b66" text-anchor="middle">0</text>
+<text x="434" y="437" font-size="12" text-anchor="middle">0%</text>
+<g><title>week of 29 Jun 2026: 0 PRs</title>
+</g>
+<g><title>week of 6 Jul 2026: 4 PRs</title>
+<rect x="517.5" y="443.6" width="13.5" height="0.8" fill="#dedbd2"/>
+</g>
+<g><title>week of 13 Jul 2026: 0 PRs</title>
+</g>
+<g><title>week of 20 Jul 2026: 13 PRs</title>
+<rect x="547.5" y="440.5" width="13.5" height="3.9" fill="#dedbd2"/>
+</g>
+<g><title>week of 27 Jul 2026: 3 PRs</title>
+<rect x="562.5" y="444.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 3 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 10 Aug 2026: 2 PRs</title>
+<rect x="592.5" y="444.3" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 17 Aug 2026: 1 PRs</title>
+<rect x="607.5" y="444.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 24 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 31 Aug 2026: 0 PRs</title>
+</g>
+<g><title>week of 7 Sep 2026: 0 PRs</title>
+</g>
+<g><title>week of 14 Sep 2026: 5 PRs</title>
+<rect x="667.5" y="443.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 21 Sep 2026: 0 PRs</title>
+</g>
+<g><title>week of 28 Sep 2026: 1 PRs</title>
+<rect x="697.5" y="444.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 5 Oct 2026: 0 PRs</title>
+</g>
+<g><title>week of 12 Oct 2026: 15 PRs</title>
+<rect x="727.5" y="439.9" width="13.5" height="4.5" fill="#dedbd2"/>
+</g>
+<g><title>week of 19 Oct 2026: 5 PRs</title>
+<rect x="742.5" y="443.3" width="13.5" height="1.1" fill="#dedbd2"/>
+</g>
+<g><title>week of 26 Oct 2026: 3 PRs</title>
+<rect x="757.5" y="444.0" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 2 Nov 2026: 1 PRs</title>
+<rect x="772.5" y="444.7" width="13.5" height="0.6" fill="#dedbd2"/>
+</g>
+<g><title>week of 9 Nov 2026: 1 PRs</title>
+<rect x="787.5" y="444.7" width="13.5" height="0.6" fill="#0072B2"/>
+</g>
+<g><title>week of 16 Nov 2026: 2 PRs</title>
+<rect x="802.5" y="444.3" width="13.5" height="0.6" fill="#0072B2"/>
+</g>
+<g><title>week of 23 Nov 2026: 1 PRs</title>
+<rect x="817.5" y="444.7" width="13.5" height="0.6" fill="#0072B2"/>
+</g>
+<g><title>week of 30 Nov 2026: 1 PRs</title>
+<rect x="832.5" y="444.7" width="13.5" height="0.6" fill="#CC79A7"/>
+</g>
+<g><title>week of 7 Dec 2026: 0 PRs</title>
+</g>
+<text x="980" y="437" font-size="12" text-anchor="end">2.1<tspan fill="#6b6b66" font-size="10" dx="4">(6 of 28)</tspan></text>
+<text x="20" y="476" font-size="11" fill="#6b6b66">Prompts: messages typed in the sessions behind an area's PRs, approvals included, recorded since the request store began. Faint number: under 5 prompts. * week still running.</text>
+<text x="20" y="491" font-size="11" fill="#6b6b66">PRs: one scale for every row, the last 26 weeks. Bugs: real bugs per 10 reviewed PRs, in the weeks the judge has settled (28 Sep 2026 to 16 Nov 2026).</text>
+<text x="20" y="506" font-size="11" fill="#6b6b66">Last 4 weeks: whole weeks only; ▲ over the ceiling. Area: the files each PR changed, weighted by lines, and its title.</text>
+</svg>
