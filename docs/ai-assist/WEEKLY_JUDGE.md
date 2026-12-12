@@ -608,18 +608,22 @@ and what they can't is in [`AGENT_RECORD.md`](AGENT_RECORD.md). `chart.py` build
   (merge and `(#n)` squash subjects on the pinned SHA's first-parent line), findings by
   their latest outcome (the `_finding` / `_finding_resolved` rows, joined on slug the way the rollup
   does), and how many first-parent commits on the pinned SHA touched the reviewer prompts or
-  `CLAUDE.md`. Per pass record (`judge_passes`): the real bugs still open by age since first
-  flagged, the real bugs found gone for the first time, and the tokens per stage. Numbers only.
+  `CLAUDE.md`, the fix sessions' outcomes (`auto_fix.jsonl`) and the judge's tokens. Per pass record
+  (`judge_passes`): the real bugs still open by age since first flagged, the real bugs found gone for
+  the first time, the tokens per stage, and the work list (every `open` and `unjudged` bug by
+  verdict, how many are old, how many of the last pass's list it found gone). Numbers only.
 - **Render.** A hand-written SVG, deterministic: same numbers, same bytes. Six slots, 2 × 3, drawn
   like a paper figure (lettered, y axes with round ticks): a changes reviewed and PRs merged; b share
-  fixed before commit, one line per reviewer; c real bugs open at each pass, stacked by age, with *N
-  fixed* over each bar; d judge tokens per pass, stacked by stage; e median review wait, per
-  reviewer; f the reviewers' tokens per week once a whole week is logged, until then a note. What
-  each counts: [`AGENT_RECORD.md`](AGENT_RECORD.md). The week still running isn't drawn (c and d
+  fixed before commit, one line per reviewer; c the work list at each pass from `WORK_LIST_FROM`,
+  stacked by verdict, with *N old* and *N fixed* over each bar; d fix sessions per week by outcome;
+  e median review wait, per reviewer; f tokens per week, the reviewers' and the judge's, once a whole
+  week is logged, until then a note. Numbered dotted rules on the week panels mark `EVENTS`. What
+  each counts: [`AGENT_RECORD.md`](AGENT_RECORD.md). The week still running isn't drawn (c
   can't show a pass not yet run either; it's in the JSON). Partial and
   low-session weeks are hollow points on dashed segments with a `*` (leading low-session ones aren't
-  drawn); a pass with no token data gets a `*` at d's baseline. c's ages are an ordinal orange ramp
-  (`chart.AGES`), the rest Okabe-Ito swatches from
+  drawn); a week with no token data gets a `*` at f's baseline. Fixed is sky blue and what waits on
+  the maintainer vermillion (as `fixed_pre_commit` and `dropped` are), waiting bugs the figure
+  neutrals (`chart.WORK_LIST`, `FIX_OUTCOMES`), the reviewers Okabe-Ito swatches from
   `share/console_palette.json` on the public figures' shared light surface and dark ink
   (`figure_style.py`), so it reads the same on GitHub's light and dark themes; the numbers are in its
   `<desc>` too. The flow chart is drawn the same way, its counts under `flow` in `effectiveness.json`. Every label is fixed text or a

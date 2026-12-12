@@ -37,7 +37,7 @@ or not judged yet. Where the findings went so far:
 
 <p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/findings-flow.svg" alt="Where the reviewers' findings went since logging began, redrawn by the weekly judge, each column to its own scale. Recital: findings fixed in the commit, not fixed, and untagged plausible or inferred notes. Below it, the steps from the unfixed notes to the bug check's bugs: wrong-home notes feed only the rule count; notes already gone when the judge first read them aren't listed; notes logged since the last pass wait for the next; notes on one function merge into one bug; errors from unattended agent runs are added. Bug check: bugs already gone or not a bug, waiting, or sent to a verify agent. Verify agent: not a bug, parked as not live yet, not checked yet, or real. Real bugs: fixed, open with a GitHub issue, open and not filed yet, or won't fix. Plan-review findings aren't in it: they never reach the bug check. The counts are in effectiveness.json on the judge-assets branch." width="100%"></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/effectiveness.svg" alt="Chart of the agents' pre-commit reviews since the week of 28 September 2026, six panels: changes reviewed and PRs merged per week; the share of findings fixed before commit per week, for each reviewer (fan-out audit, convention check, result review and plan review); at each weekly judge pass, the real bugs still open stacked by how long since they were flagged (under 1 week, 1 to 2 weeks, over 2 weeks), with how many that pass found fixed; the judge's tokens per pass by stage (verify, sweep, rules); the median wait for each reviewer per week; and the reviewers' own tokens per week once a whole week is logged. The week still running isn't drawn; a hollow point with an asterisk is a week only partly logged or under 10 sessions. Early data: no trend fitted; the numbers are in the image description and in effectiveness.json on the judge-assets branch." width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/schienstockd/cecelia/judge-assets/effectiveness.svg" alt="Chart of the agents' pre-commit reviews since the week of 28 September 2026, six panels: changes reviewed and PRs merged per week; the share of findings fixed before commit per week, for each reviewer (fan-out audit, convention check, result review and plan review); at each weekly judge pass from 10 November, every bug on the work list stacked by where it stands (verified to fix, waiting on the maintainer's decision, not verified, not judged yet), with how many were logged over two weeks before and how many that pass found fixed; the bugs fix sessions took per week, by outcome (fixed, handed back, not real or expired), with the share fixed; the median wait for each reviewer per week; and the tokens per week, each reviewer's and the weekly judge's, once a whole week is logged. Dotted rules mark three changes to the process, named in the footer. The week still running isn't drawn; a hollow point with an asterisk is a week only partly logged or under 10 sessions. Early data: no trend fitted; the numbers are in the image description and in effectiveness.json on the judge-assets branch." width="100%"></p>
 
 Both charts are redrawn by the weekly judge; what they count and what they can't tell you follows.
 
@@ -53,9 +53,10 @@ when the change adds to a parked plan, one for a plan whose claims or design don
 commit message, and a git hook blocks the commit until it is. All of it is logged to the
 effectiveness log ([`EFFECTIVENESS_METHODOLOGY.md`](EFFECTIVENESS_METHODOLOGY.md)).
 
-The weekly chart (`effectiveness.svg`) has six slots in two rows. Panels a, b, e (and f) have one point or bar per ISO week (Monday–Sunday,
-UTC); c and d have one bar per weekly judge pass ([`WEEKLY_JUDGE.md`](WEEKLY_JUDGE.md)), its date on
-the x axis:
+The weekly chart (`effectiveness.svg`) has six slots in two rows. Panels a, b, d, e and f have one point or bar per ISO week (Monday–Sunday,
+UTC); c has one bar per weekly judge pass ([`WEEKLY_JUDGE.md`](WEEKLY_JUDGE.md)), its date on
+the x axis. Numbered dotted rules on the week panels mark changes to the process (`chart.EVENTS`, a
+closed list), the footer saying what each was:
 
 - **a. Changes reviewed and PRs merged.** A change reviewed is one branch + parent commit a recital
   reviewed. Running recital again on the same change counts once; a reviewer that errored counts
@@ -67,24 +68,26 @@ the x axis:
   counts once, in the week it was first raised. The rest were shipped knowingly, called a false
   positive, dropped, or have no outcome logged (mostly from before the hook required one); that
   split is in `effectiveness.json` and the image's description, not drawn.
-- **c. Real bugs still open at each judge pass, by age.** A *real bug* is one a verify agent called
-  `fix` (live) or `decide` (the owner's call), or found already fixed (`record.verify_verdict`'s
-  `fixed`, which also reads an older record's dismiss of a landed fix), or a `stranded` bug (commits
-  pushed to a PR's branch after it merged). It is *flagged* at the first pass where that was true. Each
-  bar stacks the real bugs whose status is `open` in that pass by how long since they were flagged:
-  under 1 week, 1–2 weeks, over 2 weeks (14 days or more). Parked, won't-fix and unverified bugs
-  aren't in it. Above the bar, *N fixed*: real bugs that pass found gone (or dismissed with their fix
-  landed) for the first time.
-- **d. Judge tokens per pass**, stacked by stage (verify, sweep, rules, from `run.spend.tokens`),
-  cache reads included, the total in millions over the bar. A pass from before token counting gets a
-  `*` at the baseline.
+- **c. The work list at each judge pass.** Every bug the pass holds as `open` or `unjudged`, stacked
+  by where it stands: `fix` (verify called it live, or a stranded commit), `decide` (the maintainer's
+  call), `unverified` (open, no verdict yet: verify's budget ran out first) and `unjudged` (not judged
+  yet). Parked guards, won't-fix and unmerged-branch bugs aren't on it. Above the bar, *N old*: those
+  logged over two weeks before the pass; *N fixed*: bugs on the previous pass's list that this pass
+  found gone (or dismissed with their fix landed). It starts at the pass of 10 November
+  (`chart.WORK_LIST_FROM`): before it, verify didn't run across the open list and `open` meant
+  something else, so earlier passes aren't comparable; they're in `effectiveness.json`, with each
+  pass's real bugs by age as before.
+- **d. Fix sessions**: the bugs `judge-review --auto` sessions took per week (`auto_fix.jsonl`), by
+  outcome: fixed (a green PR, or the fix already on main), handed back to the maintainer (`left`), not
+  real or expired. A failed session is tried again, so it isn't counted. Above the bar, the share fixed.
 - **e. Pre-commit review wait**: per reviewer, the median `duration_s` of the week's clean runs (an
   errored run, mostly a timeout, isn't a wait anyone sat through to a result).
-- **f. Reviewer tokens.** The reviewers log their tokens on every `_run` row from #1807 on. Until a
-  whole week of those rows exists this slot says when logging began; then it plots the reviewers'
-  tokens per week as stacked bars, cache reads included (errored runs count: they spent the tokens),
-  with a `*` at the baseline for weeks before logging and the week it began drawn as outlines.
-- **The week still running isn't drawn**, as c and d have no pass that hasn't run: a week
+- **f. Tokens per week**: each reviewer's, from the `_run` rows (#1807 on; errored runs count: they
+  spent the tokens), and the weekly judge's, its passes' stages summed into the week they ran,
+  cache reads included. Until a whole week of reviewer rows exists this slot says when logging
+  began; weeks before it get a `*`, the week it began is drawn as outlines. Fix sessions don't log
+  their tokens yet, so they aren't in it.
+- **The week still running isn't drawn**, as c has no pass that hasn't run: a week
   appears once it ends on Sunday (the Monday timer redraws it then). It's in `effectiveness.json`.
   The header's *Since*, the footer's *Data through* and its session count cover the same drawn span.
 - **Hollow points, dashed lines and a `*`** mark a week that is partial (logging began inside it)
