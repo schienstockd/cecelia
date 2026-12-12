@@ -97,6 +97,7 @@ class _Fixture(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.c = _load_chart()
+        self.c.WORK_LIST_FROM = "2000-01-01"   # the fixtures' passes are in October; one test checks the cutoff
         self.remote = FakeRemote()
         # never the real git: a test that forgot its fake would push to the real repo
         guard = mock.patch.object(self.c.Git, "_default_run",
@@ -312,44 +313,86 @@ class JudgePassTest(_Fixture):
         ])
         self.assertEqual([p["fixed"] for p in passes], [0, 2, 1])
 
-    def test_a_pass_with_no_tokens_gets_a_star_at_the_baseline(self):
+    def test_a_pass_s_tokens_join_its_week_in_panel_f(self):
         tok = {"input": 0, "cache_write": 500_000, "cache_read": 1_000_000, "output": 0}
+        rtok = {"input": 0, "cache_write": 0, "cache_read": 2_000_000, "output": 0}
         records = [self._pass("2026-10-02"),
-                   self._pass("2026-10-04", tokens={"verify": tok, "sweep": tok, "rules": {}, "total": {}}),
-                   self._pass("2026-10-05", tokens={"sweep": {}, "verify": {}, "rules": {}, "total": {"input": 0}})]
-        data = self.c.aggregate(_week(day="2026-09-28") + _week(day="2026-10-06"), records, as_of=dt.date(2026, 10, 20))
+                   self._pass("2026-10-07", tokens={"verify": tok, "sweep": tok, "rules": {}, "total": {}}),
+                   self._pass("2026-10-08", tokens={"sweep": {}, "verify": {}, "rules": {}, "total": {"input": 0}})]
+        reviews = [_ev("fanout_audit_run", "2026-09-28T00:00:00Z", {"duration_s": 5, "tokens": rtok})]
+        data = self.c.aggregate(reviews + _week(day="2026-09-28") + _week(day="2026-10-06"), records,
+                                as_of=dt.date(2026, 10, 20))
         self.assertEqual([p["tokens"] for p in data["passes"]],
                          [None, {"verify": 1_500_000, "sweep": 1_500_000, "rules": 0}, None])
+        self.assertEqual([w["judge_tokens"] for w in data["weeks"]], [None, 3_000_000])
         svg = self.c.render_svg(data)
+        neutral = self.c._style.NEUTRAL
+        judge = re.findall(rf'<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="([\d.]+)" fill="{neutral}"/>', svg)
+        self.assertEqual(len([h for h in judge if h != "10"]), 1)   # Oct 5's week; the legend swatch is 10 high
         self.assertIn(">3.0M</text>", svg)
-        stars = re.findall(r'<text x="[\d.]+" y="([\d.]+)" font-size="15" font-weight="700" fill="#6b6b66">\*</text>', svg)
-        self.assertEqual(len(stars), 2)
-        self.assertEqual(len(set(stars)), 1)   # both on panel d's baseline
-        self.assertIn("Judge pass of Oct 2: 0 real bugs open", svg)
-        self.assertIn("no token data.", svg)
+        self.assertIn("Judge: 3.0M tokens.", svg)
 
-    def test_open_bars_stack_young_to_old_with_a_gap_and_fixed_on_top(self):
-        fix = {"verdict": "fix"}
-        records = [self._pass("2026-10-01", {"key": "k1", "status": "open", "verify": fix},
-                              {"key": "k2", "status": "open", "verify": fix}),
-                   self._pass("2026-10-16", {"key": "k1", "status": "open", "verify": fix},
+    def test_the_work_list_stacks_each_bug_by_where_it_stands(self):
+        fix, decide = {"verdict": "fix"}, {"verdict": "decide"}
+        records = [self._pass("2026-10-01", {"key": "k1", "status": "open", "verify": fix, "logged": "2026-09-01"},
+                              {"key": "k2", "status": "open", "verify": fix, "logged": "2026-09-28"},
+                              {"key": "k3", "status": "unjudged"},
+                              {"key": "k9", "status": "parked", "verify": {"verdict": "guard"}}),   # off the list
+                   self._pass("2026-10-08", {"key": "k1", "status": "open", "verify": decide, "logged": "2026-09-01"},
                               {"key": "k2", "status": "gone", "verify": fix},
-                              {"key": "k3", "status": "open", "verify": fix})]
+                              {"key": "k3", "status": "open"},
+                              {"key": "s", "kind": "stranded", "status": "open"},             # counts as fix
+                              {"key": "k4", "status": "gone", "verify": fix})]                # never on the list
+        passes = self.c.judge_passes(records)
+        self.assertEqual([p["list"] for p in passes], [
+            {"fix": 2, "decide": 0, "unverified": 0, "unjudged": 1},
+            {"fix": 1, "decide": 1, "unverified": 1, "unjudged": 0}])
+        self.assertEqual([p["old"] for p in passes], [1, 1])       # k1, logged a month before
+        self.assertEqual([p["cleared"] for p in passes], [0, 1])   # k2; k4 was never listed
         data = self.c.aggregate(_week(day="2026-09-28") + _week(day="2026-10-06"), records, as_of=dt.date(2026, 10, 20))
         svg = self.c.render_svg(data)
-        fills = {fill: name for _, name, _, fill in self.c.AGES}
-        bars = [(float(y), float(h), fills[f]) for y, h, f in
+        fills = {self.c.load_hex().get(f, f): name for _, name, f in self.c.WORK_LIST}
+        bars = [fills[f] for _, h, f in
                 re.findall(r'<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)" fill="(#\w+)"/>', svg)
                 if f in fills and h != "10"]
-        # Oct 1: two under a week; Oct 16: k3 under a week, k1 over two weeks on top of it
-        self.assertEqual([b[2] for b in bars], ["under 1 week", "under 1 week", "over 2 weeks"])
-        (y0, _, _), (y1, h1, _) = bars[1], bars[2]
-        self.assertAlmostEqual(y1 + h1 + self.c._GAP, y0, delta=0.15)
-        self.assertIn(">open for</text>", svg)
-        legend = re.findall(r'font-size="11">(over 2 weeks|1–2 weeks|under 1 week)</text>', svg)
-        self.assertEqual(legend, ["over 2 weeks", "1–2 weeks", "under 1 week"])   # the stack, top to bottom
+        self.assertEqual(bars, ["fix", "unjudged", "fix", "decide", "unverified"])   # bottom-up, pass by pass
         blue = self.c.load_hex()["blue"]   # the darker blue: sky blue text is too faint on the light surface
         self.assertRegex(svg, rf'fill="{blue}">1 fixed</text>|fill="{blue}">1</text>')
+        self.assertIn("3 bugs on the work list (1 fix, 1 decide, 1 unverified, 0 unjudged)", svg)
+
+    def test_passes_before_the_work_list_cutoff_are_in_the_json_not_the_picture(self):
+        records = [self._pass("2026-10-01", {"key": "k1", "status": "open", "verify": {"verdict": "fix"}}),
+                   self._pass("2026-10-08", {"key": "k1", "status": "open", "verify": {"verdict": "fix"}})]
+        self.c.WORK_LIST_FROM = "2026-10-05"
+        data = self.c.aggregate(_week(day="2026-09-28") + _week(day="2026-10-06"), records, as_of=dt.date(2026, 10, 20))
+        self.assertEqual(len(data["passes"]), 2)
+        svg = self.c.render_svg(data)
+        self.assertNotIn("Judge pass of Oct 1", svg)
+        self.assertIn("Judge pass of Oct 8", svg)
+
+    def test_fix_sessions_count_by_outcome_in_the_week_they_were_logged(self):
+        rows = [{"ts": "2026-09-29T01:00:00Z", "outcome": o} for o in ("fixed", "landed", "left", "not_real")] \
+            + [{"ts": "2026-10-07T01:00:00Z", "outcome": o} for o in ("expired", "failed", "left")]
+        data = self.c.aggregate(_week(day="2026-09-28") + _week(day="2026-10-06"), [], as_of=dt.date(2026, 10, 20),
+                                fix_rows=rows)
+        self.assertEqual([w["fix_sessions"] for w in data["weeks"]], [
+            {"fixed": 2, "left": 1, "not_real": 1},
+            {"fixed": 0, "left": 1, "not_real": 1}])   # a failed session is tried again: not an outcome
+        svg = self.c.render_svg(data)
+        self.assertIn(">50%</text>", svg)
+        self.assertIn(">0%</text>", svg)
+        self.assertIn("Fix sessions: 2 fixed, 1 handed back, 1 not real / expired.", svg)
+        self.assertIn("No fix session in these weeks.", self.c.render_svg(
+            self.c.aggregate(_week(day="2026-09-28"), [], as_of=dt.date(2026, 10, 20))))
+
+    def test_events_are_dotted_rules_in_the_week_they_fall_in(self):
+        self.c.EVENTS = ((dt.date(2026, 10, 8), "something changed"), (dt.date(2027, 1, 1), "not drawn yet"))
+        svg = self.c.render_svg(self.c.aggregate(_week(day="2026-09-28") + _week(day="2026-10-06"), [],
+                                                 as_of=dt.date(2026, 10, 20)))
+        rules = re.findall(r'<line x1="([\d.]+)" x2="\1" y1="[\d.]+" y2="[\d.]+" stroke="#\w+" '
+                           r'stroke-dasharray="1.5 2.5"/>', svg)
+        self.assertEqual(len(rules), 3)   # a, b and e: d and f are notes here
+        self.assertIn("Dotted rules: 1 Oct 8 something changed · 2 Jan 1 not drawn yet", svg)
 
 
 class RenderTest(_Fixture):
@@ -375,7 +418,7 @@ class RenderTest(_Fixture):
         self.assertIn("Data through Oct 11 · 12 sessions", svg)   # _week reuses session ids week to week
         late = self.c.render_svg(self.c.aggregate(rows, [{"kind": "pass", "date": "2026-10-13", "bugs": []}],
                                                   as_of=dt.date(2026, 10, 14)))
-        self.assertIn("Data through Oct 13 ·", late)   # a pass after the last whole week: c and d reach it
+        self.assertIn("Data through Oct 13 ·", late)   # a pass after the last whole week: c reaches it
 
     def test_only_a_running_week_says_so(self):
         data = self.c.aggregate(_week(day="2026-10-06"), [], as_of=dt.date(2026, 10, 7))
@@ -388,11 +431,11 @@ class RenderTest(_Fixture):
         base = _week(day="2026-09-28") + _week(day="2026-10-06")
         ongoing = self.c.render_svg(self.c.aggregate(base + logged, [], as_of=dt.date(2026, 10, 14)))
         self.assertIn("Reviewer tokens: logged since Oct 13 (#1807)", ongoing)
-        self.assertNotIn("Reviewer tokens per week", ongoing)
+        self.assertNotIn("Tokens per week", ongoing)
         self.assertIn("Reviewer tokens: not logged yet", self.c.render_svg(self.c.aggregate(base, [])))
         whole = self.c.render_svg(self.c.aggregate(base + logged + _week(day="2026-10-20"), [],
                                                    as_of=dt.date(2026, 10, 27)))
-        self.assertIn("Reviewer tokens per week", whole)
+        self.assertIn("Tokens per week", whole)
         self.assertIn(">0.3M</text>", whole)
 
     def test_every_legend_and_label_ends_inside_the_picture(self):
@@ -401,7 +444,7 @@ class RenderTest(_Fixture):
         logged = [_ev("fanout_audit_run", "2026-10-13T00:00:00Z", {"duration_s": 5, "tokens": tok})]
         svg = self.c.render_svg(self.c.aggregate(_week(day="2026-09-28") + _week(day="2026-10-06") + logged
                                                  + _week(day="2026-10-20"), [], as_of=dt.date(2026, 10, 27)))
-        self.assertIn("Reviewer tokens per week", svg)
+        self.assertIn("Tokens per week", svg)
         width = float(re.search(r'viewBox="0 0 ([\d.]+) ', svg).group(1))
         for x, size, text in re.findall(r'<text x="([\d.]+)" y="[\d.]+" font-size="(9|10|11)">([^<]+)</text>', svg):
             end = float(x) + self.c._CHAR_W[int(size)] * len(text)

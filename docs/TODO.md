@@ -43,6 +43,15 @@ domain-specific expected value, or a decision an agent shouldn't make alone. Gre
 
 ## Next up
 
+### Fix sessions log their tokens, for the effectiveness chart's panel f
+
+Panel f of `effectiveness.svg` stacks the reviewers' and the judge's tokens per week; the
+`judge-review --auto` fix sessions log only dollars (the cron log's `── N session(s) · $X`), so they
+aren't in it. A session's tokens come from its `claude -p` result (`claude_cli.tokens`), but one
+session spans several calls (fix, recap, CI rounds, resumes) and works a bundle of bugs, so the count
+needs logging once per session, not per `auto_fix.jsonl` bug row, or the sum double-counts. Then
+`chart.aggregate` adds them as a third source in f. `docs/ai-assist/AGENT_RECORD.md` → *f. Tokens per week*.
+
 ### Training run-sheet: a processed-set fixture, and the channel names
 
 `user-docs/shots/training.ts` captures from one segmented image (FtGoJO), so the run-sheet can't show

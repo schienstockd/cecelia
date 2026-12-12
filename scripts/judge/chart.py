@@ -68,6 +68,7 @@ _bugs = _load_sibling("bugs")
 _style = _load_sibling("figure_style")
 _flow = _load_sibling("flow_chart")
 _week = _load_sibling("week_chart")
+_review = _load_sibling("review")
 
 BRANCH = "judge-assets"
 REF = f"refs/heads/{BRANCH}"
@@ -114,14 +115,35 @@ PR_SWATCH = "reddish_purple"
 _SHORT = {"fanout": "Fan-out", "convention": "Convention", "result": "Result", "plan": "Plan"}
 _REVIEWER_OF = {"fanout_audit_finding": "fanout", "convention_check_finding": "convention",
                 "result_review_finding": "result", "plan_review_finding": "plan"}
-#: A pass's spend stages, stacked bottom-up in panel d: key, swatch.
-STAGES = (("verify", "blue"), ("sweep", "orange"), ("rules", "reddish_purple"))
-#: Age since a real bug was first flagged, in panel c: key, legend name, upper bound in days
-#: (exclusive; None = no bound), fill. Bottom-up in the stack. Ordinal fills, light to dark, checked
-#: against the figure surface.
-AGES = (("under_1w", "under 1 week", 7, "#ee9563"),
-        ("1_2w", "1–2 weeks", 14, "#cf5420"),
-        ("over_2w", "over 2 weeks", None, "#7f2a0c"))
+#: A pass's spend stages: its tokens in the JSON, summed into the judge's share of panel f.
+STAGES = ("verify", "sweep", "rules")
+#: Age since a real bug was first flagged: key, upper bound in days (exclusive; None = no bound).
+#: In the JSON (`passes[].open`); the picture gives only the oldest bucket, as `N old` in panel c.
+AGES = (("under_1w", 7), ("1_2w", 14), ("over_2w", None))
+#: Panel c, the work list at a pass: every bug `open` or `unjudged`, by where it stands; key, legend
+#: name, fill, bottom-up in the stack. Fixed is sky blue, as `fixed_pre_commit` is (`_OUTCOME_LOOK`),
+#: so the light sky of `fix` reads as fixed-to-be; what waits on the maintainer is vermillion; the
+#: figure_style neutrals are waiting. The light sky is checked against the figure surface.
+WORK_LIST = (("fix", "fix", "#b8def4"), ("decide", "decide", "vermillion"),
+             ("unverified", "unverified", _style.NEUTRAL), ("unjudged", "unjudged", _style.NEUTRAL_LIGHT))
+assert set(_flow._issues.FILED_VERDICTS) <= {k for k, _, _ in WORK_LIST}, "a filed verdict needs a WORK_LIST class"
+#: The first pass panel c draws: before it, verify didn't run across the open list, and what a pass
+#: called `open` or `unmerged` meant something else, so earlier passes aren't comparable (they stay
+#: in the JSON).
+WORK_LIST_FROM = "2026-11-10"
+#: A bug on the list this many days after its finding was logged is *old*.
+OLD_DAYS = 14
+#: Panel d, fix sessions (`auto_fix.jsonl`) per week: key, legend name, swatch, and the logged
+#: outcomes it counts. `landed` (a fix already on main when the session came for it) counts as
+#: fixed; a `failed` session is tried again, so it isn't an outcome.
+FIX_OUTCOMES = (("fixed", "fixed", "sky_blue", ("fixed", "landed")),
+                ("left", "handed back", "vermillion", ("left",)),
+                ("not_real", "not real / expired", _style.NEUTRAL, ("not_real", "expired")))
+#: Events the week panels mark with a numbered dotted rule, the footer saying what each was: a
+#: closed list, like the reviewers. (day, what changed)
+EVENTS = ((_dt.date(2026, 11, 4), "fix sessions run unattended"),
+          (_dt.date(2026, 11, 23), "plan review starts"),
+          (_dt.date(2026, 12, 2), "impact gate + nightly fix window"))
 
 
 # ── 1. aggregate ───────────────────────────────────────────────────────────────────────────────
@@ -171,7 +193,8 @@ def _token_sum(counts: _t.Any) -> int:
 
 def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
               prompt_edits: _t.Sequence[_dt.date] = (), rule_edits: _t.Sequence[_dt.date] = (),
-              prs: _t.Sequence[_dt.date] = (), as_of: _dt.date | None = None) -> dict:
+              prs: _t.Sequence[_dt.date] = (), as_of: _dt.date | None = None,
+              fix_rows: _t.Iterable[dict] = ()) -> dict:
     """Per-week and per-pass numbers for the chart; JSON-ready and free of any text from the log.
 
     A *change reviewed* is one branch + parent commit a recital reviewed (reruns on the same change
@@ -180,7 +203,9 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
     (`log.per_branch_resolutions_by_slug`: one branch's fix can't hide a copy another shipped). A week's *wait*
     is each reviewer's median `duration_s` over its clean runs; its *reviewer tokens*, the sum over
     the runs that logged them (None before any did). A week is *partial* if logging began inside
-    it, or it hasn't ended by `as_of` (default: the last logged day). `passes`: `judge_passes`."""
+    it, or it hasn't ended by `as_of` (default: the last logged day). `passes`: `judge_passes`.
+    A week's *fix sessions*: the `auto_fix.jsonl` rows (`fix_rows`) logged in it, by `FIX_OUTCOMES`;
+    its *judge tokens*: the tokens of the passes dated in it (None when none logged any)."""
     events = list(events)
     changes: dict[_dt.date, set] = collections.defaultdict(set)
     sessions: dict[_dt.date, set] = collections.defaultdict(set)
@@ -221,6 +246,16 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
         found[week_of(_day(e["ts"])), _REVIEWER_OF[e["event"]]][outcome if outcome in _OUTCOME_KEYS else "none"] += 1
 
     passes = judge_passes(records)
+    fixes: dict[_dt.date, collections.Counter] = collections.defaultdict(collections.Counter)
+    bucket = {o: k for k, _, _, outcomes in FIX_OUTCOMES for o in outcomes}
+    for row in fix_rows:
+        day = _day(row.get("ts"))
+        if day and row.get("outcome") in bucket:
+            fixes[week_of(day)][bucket[row["outcome"]]] += 1
+    judge_tok: dict[_dt.date, int] = collections.defaultdict(int)
+    for p in passes:
+        if p["tokens"]:
+            judge_tok[week_of(_dt.date.fromisoformat(p["date"]))] += sum(p["tokens"].values())
     if not days:
         return {"weeks": [], "first_day": None, "last_day": None, "sessions": 0, "tokens_from": None,
                 "passes": passes}
@@ -244,6 +279,8 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
             "wait_s": {r: round(statistics.median(waits[monday, r]), 1) if waits[monday, r] else None
                        for r, _, _ in REVIEWERS},
             "reviewer_tokens": {r: tokens[monday, r] for r, _, _ in REVIEWERS} if logged else None,
+            "judge_tokens": judge_tok.get(monday),
+            "fix_sessions": {k: fixes[monday][k] for k, _, _, _ in FIX_OUTCOMES},
             "prompt_edits": sum(max(monday, first_day) <= d <= sunday for d in prompt_edits),
             "rule_edits": sum(max(monday, first_day) <= d <= sunday for d in rule_edits),
         })
@@ -272,28 +309,51 @@ def _gone(b: dict) -> bool:
 
 
 def _age_bucket(days: int) -> str:
-    return next(k for k, _, upper, _ in AGES if upper is None or days < upper)
+    return next(k for k, upper in AGES if upper is None or days < upper)
+
+
+def _work_list_class(b: dict) -> str | None:
+    """Where a bug stands on a pass's work list (`WORK_LIST`), or None when it isn't on it: `open`
+    by its verify verdict (a stranded commit counts as `fix`, as everywhere), or `unjudged`."""
+    if b.get("status") == "unjudged":
+        return "unjudged"
+    if b.get("status") != "open":
+        return None
+    verdict = _flow._issues._verdict(b)
+    return verdict if verdict in _flow._issues.FILED_VERDICTS else "unverified"
 
 
 def judge_passes(records: _t.Sequence[dict]) -> list[dict]:
     """One entry per pass record, oldest first: its real bugs still `open`, by age since flagged
-    (`AGES`); how many real bugs it found gone for the first time (`fixed`); and its tokens per
-    stage (`STAGES`, cache reads included), None when it logged none.
+    (`AGES`); how many real bugs it found gone for the first time (`fixed`); its tokens per stage
+    (`STAGES`, cache reads included), None when it logged none. And its work list: every bug on it
+    by `WORK_LIST` class (`list`), how many of those were logged over `OLD_DAYS` days before the
+    pass (`old`), and how many bugs on the previous pass's list it found gone (`cleared`).
 
     A bug is *flagged* at the first pass where it was real (`real_bug`): a pass record carries every
     bug forward with its latest verify verdict, so earlier records are what date it."""
     flagged: dict[str, _dt.date] = {}
     fixed_once: set[str] = set()
+    listed: set[str] = set()
     out = []
     for r in sorted((r for r in records if r.get("kind") == "pass" and _day(r.get("date"))),
                     key=lambda r: r["date"]):
         day = _day(r["date"])
         ages = collections.Counter()
         fixed = 0
+        work, old, cleared, now = collections.Counter(), 0, 0, set()
         for b in r.get("bugs") or []:
             key = b.get("key")
             if not key:
                 continue
+            cls = _work_list_class(b)
+            if cls:
+                now.add(key)
+                work[cls] += 1
+                logged = _day(b.get("logged")) or _day(b.get("first_seen"))
+                old += bool(logged and (day - logged).days > OLD_DAYS)
+            elif key in listed and _gone(b):
+                cleared += 1
             if key not in flagged and real_bug(b):
                 flagged[key] = day
             if key not in flagged:
@@ -303,10 +363,12 @@ def judge_passes(records: _t.Sequence[dict]) -> list[dict]:
             elif _gone(b) and key not in fixed_once:
                 fixed_once.add(key)
                 fixed += 1
+        listed = now
         spent = ((r.get("run") or {}).get("spend") or {}).get("tokens") or {}
-        stages = {k: _token_sum(spent.get(k)) for k, _ in STAGES}
-        out.append({"date": r["date"], "open": {k: ages[k] for k, _, _, _ in AGES}, "fixed": fixed,
-                    "tokens": stages if sum(stages.values()) else None})
+        stages = {k: _token_sum(spent.get(k)) for k in STAGES}
+        out.append({"date": r["date"], "open": {k: ages[k] for k, _ in AGES}, "fixed": fixed,
+                    "tokens": stages if sum(stages.values()) else None,
+                    "list": {k: work[k] for k, _, _ in WORK_LIST}, "old": old, "cleared": cleared})
     return out
 
 
@@ -345,19 +407,22 @@ def describe(data: dict) -> str:
                           + (f", median wait {w['wait_s'][r]:g} s" if w["wait_s"][r] is not None else "")
                           + (f", {_mtok(w['reviewer_tokens'][r])} tokens" if w["reviewer_tokens"] else "")
                           for r, name, _ in REVIEWERS)
+        fx = w.get("fix_sessions") or {}
+        fixing = (" Fix sessions: " + ", ".join(f"{fx[k]} {name}" for k, name, _, _ in FIX_OUTCOMES) + "."
+                  if sum(fx.values()) else "")
+        judging = f" Judge: {_mtok(w['judge_tokens'])} tokens." if w.get("judge_tokens") else ""
         thin_why = " (partial)" if w["partial"] else \
             f" (under {LOW_SESSIONS} sessions)" if w["sessions"] < LOW_SESSIONS else ""
         parts.append(f"Week of {_week_label(w['week'])}{thin_why}: "
                      f"{w['changes']} changes reviewed across {w['sessions']} sessions, {w['prs']} PRs merged; "
                      f"{sum(f.values())} findings, "
-                     + ", ".join(f"{f[k]} {label}" for k, label, _ in OUTCOMES) + f" ({split}).")
-    for p in (data.get("passes") or [])[-MAX_PASSES:]:   # what c and d draw, like drawn_weeks for the rest
-        tok = p["tokens"]
-        parts.append(f"Judge pass of {_fmt_day(p['date'])}: {sum(p['open'].values())} real bugs open ("
-                     + ", ".join(f"{p['open'][k]} {name}" for k, name, _, _ in AGES)
-                     + f"), {p['fixed']} fixed; "
-                     + (f"{_mtok(sum(tok.values()))} tokens (" + ", ".join(f"{k} {_mtok(tok[k])}" for k, _ in STAGES)
-                        + ")." if tok else "no token data."))
+                     + ", ".join(f"{f[k]} {label}" for k, label, _ in OUTCOMES) + f" ({split})."
+                     + fixing + judging)
+    for p in drawn_passes(data):   # what c draws, like drawn_weeks for the rest
+        parts.append(f"Judge pass of {_fmt_day(p['date'])}: {sum(p['list'].values())} bugs on the work list ("
+                     + ", ".join(f"{p['list'][k]} {name}" for k, name, _ in WORK_LIST)
+                     + f"), {p['old']} logged over {OLD_DAYS // 7} weeks before it; {p['cleared']} fixed since the "
+                     "last pass.")
     return " ".join(parts)
 
 
@@ -380,6 +445,11 @@ def drawn_weeks(data: dict) -> list[dict]:
     return weeks[-MAX_WEEKS:]
 
 
+def drawn_passes(data: dict) -> list[dict]:
+    """The passes panel c draws: from `WORK_LIST_FROM`, the last `MAX_PASSES`."""
+    return [p for p in data.get("passes") or [] if p["date"] >= WORK_LIST_FROM and "list" in p][-MAX_PASSES:]
+
+
 def _window(weeks: list[dict], passes: list[dict]) -> tuple[_dt.date, _dt.date] | None:
     """The days the panels cover: the first drawn week's Monday (or an earlier pass) to the last
     drawn week's Sunday (or a later pass). The header and footer say this span, nothing wider."""
@@ -392,7 +462,7 @@ def _window(weeks: list[dict], passes: list[dict]) -> tuple[_dt.date, _dt.date] 
 
 def drawn_span(data: dict) -> tuple[_dt.date, _dt.date] | None:
     """`_window` of what `render_svg` draws: the dates the header, footer and push message give."""
-    return _window(drawn_weeks(data), (data.get("passes") or [])[-MAX_PASSES:])
+    return _window(drawn_weeks(data), drawn_passes(data))
 
 
 def thin(w: dict) -> bool:
@@ -405,8 +475,10 @@ _ticks = _style.ticks
 
 #: Rough text widths at the chart's sizes, to keep labels apart: px per character.
 _CHAR_W = {9: 5.0, 10: 5.6, 11: 5.9}
-#: Panel geometry, from the panel's title baseline: plot top and bottom. The gap between stacked segments.
-_TOP, _BOT = 40, 186
+#: Panel geometry, from the panel's title baseline: plot top and bottom (room for two legend rows).
+#: The gap between stacked segments. A legend row's height.
+_TOP, _BOT = 48, 186
+_LEGEND_ROW = 15
 _GAP = 1.5
 
 
@@ -426,15 +498,19 @@ class _Axes:
         if legend_title:
             add(f'<text x="{lx:.1f}" y="{y + 23:.1f}" font-size="11" fill="{_style.DIM}">{esc(legend_title)}</text>')
             lx += _CHAR_W[11] * len(legend_title) + 8
+        ly = y
         for kind, name, colour in legend:
+            item = 19 + _CHAR_W[11] * len(name)
+            if lx + item > x + w and lx > x + 18:   # past the panel's edge: a second row
+                lx, ly = x + 18, ly + _LEGEND_ROW
             if kind == "box":
-                add(f'<rect x="{lx + 3:.1f}" y="{y + 14:.1f}" width="10" height="10" fill="{colour}"/>')
+                add(f'<rect x="{lx + 3:.1f}" y="{ly + 14:.1f}" width="10" height="10" fill="{colour}"/>')
             else:
-                add(f'<line x1="{lx:.1f}" x2="{lx + 16:.1f}" y1="{y + 19:.1f}" y2="{y + 19:.1f}" stroke="{colour}" '
+                add(f'<line x1="{lx:.1f}" x2="{lx + 16:.1f}" y1="{ly + 19:.1f}" y2="{ly + 19:.1f}" stroke="{colour}" '
                     f'stroke-width="2"/>')
-                add(f'<circle cx="{lx + 8:.1f}" cy="{y + 19:.1f}" r="3" fill="{colour}"/>')
-            add(f'<text x="{lx + 19:.1f}" y="{y + 23:.1f}" font-size="11">{esc(name)}</text>')
-            lx += 19 + _CHAR_W[11] * len(name) + 12
+                add(f'<circle cx="{lx + 8:.1f}" cy="{ly + 19:.1f}" r="3" fill="{colour}"/>')
+            add(f'<text x="{lx + 19:.1f}" y="{ly + 23:.1f}" font-size="11">{esc(name)}</text>')
+            lx += item + 12
         ticks = _ticks(peak, percent=percent)
         self.peak = ticks[-1]
         add(f'<path d="M{self.ax:.1f},{self.top:.1f} V{self.bot:.1f} H{x1:.1f}" fill="none" '
@@ -465,6 +541,19 @@ class _Axes:
 
     def y(self, v: float) -> float:
         return self.bot - (self.bot - self.top) * v / self.peak
+
+    def events(self, weeks: list[dict]) -> None:
+        """`EVENTS` as dotted rules, numbered at the top, where each day falls in its week's slot."""
+        mondays = [_dt.date.fromisoformat(w["week"]) for w in weeks]
+        for k, (day, _) in enumerate(EVENTS, 1):
+            i = next((i for i, m in enumerate(mondays) if m <= day < m + _dt.timedelta(days=7)), None)
+            if i is None:
+                continue
+            ex = self.px(i) - self.slot / 2 + self.slot * (day.weekday() + 0.5) / 7
+            self.add(f'<line x1="{ex:.1f}" x2="{ex:.1f}" y1="{self.top:.1f}" y2="{self.bot:.1f}" '
+                     f'stroke="{_style.NEUTRAL}" stroke-dasharray="1.5 2.5"/>')
+            self.add(f'<text x="{ex:.1f}" y="{self.top - 3:.1f}" font-size="9" text-anchor="middle" '
+                     f'fill="{_style.DIM}">{k}</text>')
 
     def star(self, px: float, py: float, colour: str) -> None:
         """The `*` beside a point or above a baseline: thin data, or none logged."""
@@ -499,10 +588,10 @@ def _lines(axes: _Axes, series: list[tuple[str, list, list]]) -> None:
 
 
 def _bars(axes: _Axes, stacks: list[list[tuple[float, str]] | None], *, hollow: list[bool] | None = None,
-          above: list[tuple[str, str] | None] | None = None) -> None:
+          above: list[tuple[tuple[str, ...], str | tuple[str, ...]] | None] | None = None) -> None:
     """Stacked bars: per slot, (value, fill) bottom-up, or None for no data (a `*` at the baseline).
     Segments are split by a 1.5 px gap of surface. A hollow slot's segments are outlines with a `*`.
-    `above`: lines of text, in a colour, printed over a slot's stack."""
+    `above`: lines of text, in a colour (or one per line), printed over a slot's stack."""
     add = axes.add
     bw = min(30.0, axes.slot * 0.62)
     for i, stack in enumerate(stacks):
@@ -523,17 +612,19 @@ def _bars(axes: _Axes, stacks: list[list[tuple[float, str]] | None], *, hollow: 
             axes.star(px + bw / 2 + 1, top + 10, _style.DIM)
         if above and above[i]:
             lines, colour = above[i]
-            for k, text in enumerate(lines):
+            colours = colour if isinstance(colour, tuple) else (colour,) * len(lines)
+            for k, (text, c) in enumerate(zip(lines, colours)):
                 add(f'<text x="{px:.1f}" y="{top - 4 - 11 * (len(lines) - 1 - k):.1f}" font-size="10" '
-                    f'font-weight="700" text-anchor="middle" fill="{colour}">{esc(text)}</text>')
+                    f'font-weight="700" text-anchor="middle" fill="{c}">{esc(text)}</text>')
 
 
-def _fixed_labels(passes: list[dict], slot: float) -> list[tuple[str, ...] | None]:
-    """`N fixed` over each pass that fixed any: one line while the widest fits its slot, else the
-    number over the word."""
-    texts = [f"{p['fixed']} fixed" if p["fixed"] else None for p in passes]
-    fits = max((len(t) for t in texts if t), default=0) * _CHAR_W[10] <= slot - 2
-    return [t and ((t,) if fits else tuple(t.split())) for t in texts]
+def _pass_labels(p: dict, slot: float, pal: dict[str, str]) -> tuple[tuple[str, ...], str] | None:
+    """`N old` (dim) over `N fixed` (the darker blue: sky blue text is too faint on the light surface)
+    above a pass's bar: how many on its list were logged over `OLD_DAYS` days before it, and how many
+    on the last pass's list it found gone. Just the numbers when the words don't fit the slot."""
+    lines = (f"{p['old']} old", f"{p['cleared']} fixed")
+    fits = max(len(t) for t in lines) * _CHAR_W[10] <= slot - 2
+    return (lines if fits else (f"{p['old']}", f"{p['cleared']}")), (_style.DIM, pal["blue"])
 
 
 def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
@@ -546,7 +637,6 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
     # weeks before logging got going stay out too: they'd only stretch the axis. A thin week after
     # that is drawn, hollow, with a `*`.
     weeks = drawn_weeks(data)
-    passes = (data.get("passes") or [])[-MAX_PASSES:]
     out: list[str] = []
     add = out.append
     title = "Agent pre-commit reviews"
@@ -584,59 +674,73 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
 
     # a: counts
     counts = [(INK, [w["changes"] for w in weeks], hollow), (pal[PR_SWATCH], [w["prs"] for w in weeks], hollow)]
-    _lines(_Axes(add, x=xs[0], y=row[0], w=col, letter="a", title="Changes reviewed and PRs merged, per week",
-                 ylabel="Count per week", labels=days, peak=peak(counts),
-                 legend=[("line", "changes reviewed", INK), ("line", "PRs merged", pal[PR_SWATCH])]), counts)
+    a = _Axes(add, x=xs[0], y=row[0], w=col, letter="a", title="Changes reviewed and PRs merged, per week",
+              ylabel="Count per week", labels=days, peak=peak(counts),
+              legend=[("line", "changes reviewed", INK), ("line", "PRs merged", pal[PR_SWATCH])])
+    a.events(weeks)
+    _lines(a, counts)
     # b: fixed before commit
-    _lines(_Axes(add, x=xs[1], y=row[0], w=col, letter="b", title="Fixed before commit, per week",
-                 ylabel="Fixed before commit (%)", labels=days, peak=100, percent=True, legend=reviewer_legend),
-           by_reviewer(_fixed))
-    # c: real bugs open at each pass, by age
-    pass_days = [_fmt_day(p["date"]) for p in passes]
+    b = _Axes(add, x=xs[1], y=row[0], w=col, letter="b", title="Fixed before commit, per week",
+              ylabel="Fixed before commit (%)", labels=days, peak=100, percent=True, legend=reviewer_legend)
+    b.events(weeks)
+    _lines(b, by_reviewer(_fixed))
+    # c: the work list at each pass, by where each bug stands
+    passes = drawn_passes(data)
     if passes:
-        tops = [sum(p["open"].values()) for p in passes]
-        c = _Axes(add, x=xs[2], y=row[0], w=col, letter="c", title="Real bugs still open at each judge pass, by age",
-                  ylabel="Open real bugs", labels=pass_days, peak=max(tops) * 1.12 or 1, xlabel="Judge pass",
-                  legend=[("box", name, fill) for _, name, _, fill in reversed(AGES)], legend_title="open for")
-        labels = _fixed_labels(passes, c.slot)
-        _bars(c, [[(p["open"][k], fill) for k, _, _, fill in AGES] for p in passes],
-              above=[(t, pal["blue"]) if t else None for t in labels])
+        fill = {k: pal.get(f, f) for k, _, f in WORK_LIST}
+        tops = [sum(p["list"].values()) for p in passes]
+        c = _Axes(add, x=xs[2], y=row[0], w=col, letter="c", title="Work list at each judge pass",
+                  ylabel="Bugs", labels=[_fmt_day(p["date"]) for p in passes], peak=max(tops) * 1.2 or 1,
+                  xlabel="Judge pass", legend=[("box", name, fill[k]) for k, name, _ in WORK_LIST])
+        _bars(c, [[(p["list"][k], fill[k]) for k, _, _ in WORK_LIST] for p in passes],
+              above=[_pass_labels(p, c.slot, pal) for p in passes])
     else:
-        _note(add, xs[2], row[0], "c", "Real bugs still open at each judge pass", "No judge pass yet.")
-    # d: judge tokens per pass, by stage
-    if passes:
-        totals = [sum(p["tokens"].values()) if p["tokens"] else 0 for p in passes]
-        d = _Axes(add, x=xs[0], y=row[1], w=col, letter="d", title="Judge tokens per pass, by stage",
-                  ylabel="Million tokens", labels=pass_days, peak=max(totals) / 1e6 * 1.12 or 1, xlabel="Judge pass",
-                  legend=[("box", k, pal[swatch]) for k, swatch in STAGES])
-        _bars(d, [[(p["tokens"][k] / 1e6, pal[swatch]) for k, swatch in STAGES] if p["tokens"] else None
-                  for p in passes],
-              above=[((_mtok(t),), _style.DIM) if t else None for t in totals])
+        _note(add, xs[2], row[0], "c", "Work list at each judge pass", "No judge pass yet.")
+    # d: fix sessions per week
+    fx = [w.get("fix_sessions") or {} for w in weeks]
+    if any(sum(f.values()) for f in fx):
+        totals = [sum(f.values()) for f in fx]
+        d = _Axes(add, x=xs[0], y=row[1], w=col, letter="d", title="Fix sessions: bugs taken, per week",
+                  ylabel="Bugs (label: share fixed)", labels=days, peak=max(totals) * 1.12 or 1,
+                  xlabel="Week starting",
+                  legend=[("box", name, pal.get(sw, sw)) for _, name, sw, _ in FIX_OUTCOMES])
+        d.events(weeks)
+        _bars(d, [[(f.get(k, 0), pal.get(sw, sw)) for k, _, sw, _ in FIX_OUTCOMES] for f in fx],
+              above=[((f"{round(100 * f.get('fixed', 0) / t)}%",), _style.DIM) if t else None
+                     for f, t in zip(fx, totals)])
     else:
-        _note(add, xs[0], row[1], "d", "Judge tokens per pass, by stage", "No judge pass yet.")
+        _note(add, xs[0], row[1], "d", "Fix sessions: bugs taken, per week", "No fix session in these weeks.")
     # e: review wait
     wait = by_reviewer(lambda w, r: w["wait_s"][r])
-    _lines(_Axes(add, x=xs[1], y=row[1], w=col, letter="e", title="Pre-commit review wait, per week",
-                 ylabel="Median wait (s)", labels=days, peak=peak(wait), xlabel="Week starting",
-                 legend=reviewer_legend), wait)
-    # f: reviewer tokens, once a whole week of them is logged; until then, when logging began
+    e = _Axes(add, x=xs[1], y=row[1], w=col, letter="e", title="Pre-commit review wait, per week",
+              ylabel="Median wait (s)", labels=days, peak=peak(wait), xlabel="Week starting",
+              legend=reviewer_legend)
+    e.events(weeks)
+    _lines(e, wait)
+    # f: tokens per week, the reviewers' and the judge's, once a whole week of the reviewers' is logged
     if any(w["reviewer_tokens"] for w in weeks):
-        rt = [sum(w["reviewer_tokens"].values()) if w["reviewer_tokens"] else 0 for w in weeks]
+        def stack(w):
+            parts = [(w["reviewer_tokens"][r] / 1e6, pal[swatch]) for r, _, swatch in REVIEWERS] \
+                if w["reviewer_tokens"] else []
+            return parts + [((w.get("judge_tokens") or 0) / 1e6, _style.NEUTRAL)] if parts or w.get("judge_tokens") \
+                else None
+        tt = [sum(v for v, _ in stack(w) or []) for w in weeks]
         began = week_of(_dt.date.fromisoformat(data["tokens_from"])).isoformat()
-        f = _Axes(add, x=xs[2], y=row[1], w=col, letter="f", title="Reviewer tokens per week",
-                  ylabel="Million tokens", labels=days, peak=max(rt) / 1e6 * 1.12 or 1, xlabel="Week starting",
-                  legend=[("box", _SHORT[r], pal[swatch]) for r, _, swatch in REVIEWERS])
-        _bars(f, [[(w["reviewer_tokens"][r] / 1e6, pal[swatch]) for r, _, swatch in REVIEWERS]
-                  if w["reviewer_tokens"] else None for w in weeks],
+        f = _Axes(add, x=xs[2], y=row[1], w=col, letter="f", title="Tokens per week",
+                  ylabel="Million tokens", labels=days, peak=max(tt) * 1.12 or 1, xlabel="Week starting",
+                  legend=[("box", _SHORT[r], pal[swatch]) for r, _, swatch in REVIEWERS]
+                  + [("box", "judge", _style.NEUTRAL)])
+        f.events(weeks)
+        _bars(f, [stack(w) for w in weeks],
               hollow=[h or w["week"] == began for h, w in zip(hollow, weeks)],
-              above=[((_mtok(t),), _style.DIM) if t else None for t in rt])
+              above=[((f"{t:.0f}M" if t >= 10 else _mtok(t * 1e6),), _style.DIM) if t else None for t in tt])
     else:
         since = (f"logged since {_fmt_day(data['tokens_from'])} (#1807)" if data.get("tokens_from")
                  else "not logged yet (#1807)")
         _note(add, xs[2], row[1], "f", f"Reviewer tokens: {since}",
               "Each review now logs its tokens and cost. Once a whole",
               "week is logged, this panel plots the reviewers'",
-              "tokens per week, next to the judge's in d.")
+              "and the judge's tokens per week.")
     add(_footer(span, weeks[0].get("sessions_since", 0), left, H))
     add("</svg>")
     return "\n".join(out) + "\n"
@@ -659,9 +763,10 @@ def _footer(span: tuple[_dt.date, _dt.date] | None, sessions: int, x: int, H: in
         "sit in the wrong place",
         "Result review: does a change make a result wrong · Plan review: does a parked plan hold up against the code",
         f"* beside a hollow point or bar: a week only partly logged, or under {LOW_SESSIONS} sessions · * on its own: "
-        "no tokens logged · tokens include cache reads",
-        "c: a real bug is one the verify agent called fix or decide (or found already fixed), or a stranded commit · "
-        "fixed = gone at that pass, the first time since it was flagged",
+        "no tokens logged · tokens include cache reads; fix sessions don't log theirs yet",
+        "c: every bug open or not yet judged, by verify's verdict · above each bar: old = logged over "
+        f"{OLD_DAYS // 7} weeks before, fixed = on the last pass's list and gone now",
+        "Dotted rules: " + " · ".join(f"{k} {_fmt_day(day.isoformat())} {what}" for k, (day, what) in enumerate(EVENTS, 1)),
         f"{through} · how it is counted: docs/ai-assist/AGENT_RECORD.md",
     )
     return "\n".join(f'<text x="{x}" y="{H - 12 - 16 * (len(lines) - 1 - k)}" font-size="11">{esc(t)}</text>'
@@ -848,7 +953,8 @@ def update(*, push: bool, repo: pathlib.Path = _REPO, git: Git | None = None, dr
         events, records = list(read_events()), _record.pass_records()
         data = aggregate(events, records,
                          prompt_edits=doc_edits(PROMPT_DOCS, repo=repo), rule_edits=doc_edits(RULE_DOCS, repo=repo),
-                         prs=pr_merges(repo=repo), as_of=_dt.date.today())
+                         prs=pr_merges(repo=repo), as_of=_dt.date.today(),
+                         fix_rows=read_events(_review.auto_path()))
         svg = render_svg(data)
         span = drawn_span(data)   # the flow figure ends where this one does
         data["flow"] = _flow.aggregate(events, records, through=span and span[1].isoformat())
