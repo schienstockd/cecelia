@@ -583,7 +583,8 @@ README links there). `week-by-area.svg`
 (`week_chart.py`): one row per area, sorted by its share of prompts. Each merged PR lands in one area by the files it
 changed (weighted by lines, its title one more vote; hub files such as `Cecelia.jl` and the test suites don't vote).
 Per row: the area's share of each recorded week's prompts (a heatmap of the last 8 weeks, faint under 5
-prompts), the intended share from `intended-shares.toml` (the maintainer's file; it ships empty), the PRs
+prompts), its share over the last 4 whole weeks (the Dev process row against the maintainer's ceiling in
+`effort-ceiling.toml`, marked ▲ when over; it ships unset), the PRs
 merged each of the last 26 weeks stacked by who started them (a typed ask in the request store; a
 judge-review brief: a `fix-…` branch with a session record or a brief among its prompts; the judge's
 auto-fix: a `fix-…` branch with no record, its sessions run headless; else no recorded ask; light grey

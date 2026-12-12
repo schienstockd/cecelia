@@ -5,7 +5,9 @@
 > [`docs/requests/`](../requests/README.md).
 >
 > **Outcome:** run 2026-12-12 on `origin/main` 1fdde092c. `week-by-area.svg` is now the timeline
-> (same path), with `effort-by-week-area.csv` beside it and an empty `docs/ai-assist/intended-shares.toml`.
+> (same path), with `effort-by-week-area.csv` beside it. Intended shares per area were replaced by one
+> ceiling on Dev process's share (`docs/ai-assist/effort-ceiling.toml`, shipped unset): eleven self-set
+> quotas test only whether a week matched the plan, and solo work comes in bursts.
 > Two areas were added before backfilling (*Record & checks*, *Notebooks & HPC*). The ask tags stay local
 > (`~/.cecelia-effectiveness/ask-tags.jsonl`), not in the repo. Read against main:
 >

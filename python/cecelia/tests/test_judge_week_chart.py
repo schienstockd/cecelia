@@ -45,9 +45,9 @@ def _row(data, area, week="2026-11-30"):
 
 
 def _hist(prs, recs=(), bugs=(), reviewed=(), *, as_of=dt.date(2026, 12, 9), recital_from="2026-09-01T00:00:00Z",
-          last_pass="2026-12-31T00:00:00Z", intended=None):
+          last_pass="2026-12-31T00:00:00Z", ceiling=None):
     return wk.history(prs, list(recs), list(bugs), reviewed, as_of=as_of, recital_from=recital_from,
-                      last_pass=last_pass, intended=intended)
+                      last_pass=last_pass, ceiling=ceiling)
 
 
 GATE = ("app/src/gating/x.jl", 10)
@@ -189,20 +189,20 @@ class CsvTest(unittest.TestCase):
         self.assertNotIn("2026-11-02", wk.merge_csv(stale, new))
 
 
-class IntendedTest(unittest.TestCase):
-    def test_an_empty_or_missing_file_draws_no_line_and_a_filled_one_is_read(self):
+class CeilingTest(unittest.TestCase):
+    def test_a_missing_or_unset_file_has_no_ceiling_and_a_set_one_is_read(self):
         with tempfile.TemporaryDirectory() as d:
-            path = pathlib.Path(d) / wk.INTENDED_NAME
-            self.assertEqual(wk.load_intended(path), {})
-            path.write_text("[shares]\n", encoding="utf-8")
-            self.assertEqual(wk.load_intended(path), {})
-            path.write_text('[shares]\n"Viewer" = 15\n"Nowhere" = 5\n', encoding="utf-8")
-            self.assertEqual(wk.load_intended(path), {"Viewer": 15.0, "Nowhere": 5.0})
-        data = _hist([_pr(1, "a", "2026-12-01T00:00:00Z", GATE)], intended={"Viewer": 15.0, "Nowhere": 5.0})
-        self.assertEqual(data["intended"], {"Viewer": 15.0})   # an unknown area is dropped
+            path = pathlib.Path(d) / wk.CEILING_NAME
+            self.assertIsNone(wk.load_ceiling(path))
+            path.write_text("# nothing set\n", encoding="utf-8")
+            self.assertIsNone(wk.load_ceiling(path))
+            path.write_text('dev_process_ceiling = "a lot"\n', encoding="utf-8")
+            self.assertIsNone(wk.load_ceiling(path))
+            path.write_text("dev_process_ceiling = 30\n", encoding="utf-8")
+            self.assertEqual(wk.load_ceiling(path), 30.0)
 
     def test_the_shipped_file_parses(self):
-        wk.load_intended(_REPO / "docs" / "ai-assist" / wk.INTENDED_NAME)
+        wk.load_ceiling(_REPO / "docs" / "ai-assist" / wk.CEILING_NAME)
 
 
 class RenderTest(unittest.TestCase):
@@ -225,10 +225,17 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(svg.count('fill="#000003"'), 2)
         self.assertGreaterEqual(svg.count(f'fill="{wk._style.NEUTRAL_LIGHT}"'), 2)
 
-    def test_an_intended_share_is_shown_only_where_set(self):
-        prs = [_pr(1, "a", "2026-12-01T00:00:00Z", GATE)]
-        self.assertNotIn(">15</text>", wk.render_svg(_hist(prs)))
-        self.assertEqual(wk.render_svg(_hist(prs, intended={"Viewer": 15.0})).count(">15</text>"), 1)
+    def test_the_dev_process_row_is_marked_only_when_its_recent_share_is_over_the_ceiling(self):
+        dev = ("scripts/judge/x.py", 10)
+        prs = [_pr(1, "feat/d", "2026-12-01T00:00:00Z", dev), _pr(2, "feat/g", "2026-12-01T00:00:00Z", GATE)]
+        recs = [_rec("s1", STORE, "feat/d", "a", "b", "c"), _rec("s2", "2026-11-30T01:00:00.000Z", "feat/g", "d")]
+        data = _hist(prs, recs, as_of=dt.date(2026, 12, 9))
+        [row] = [r for r in wk.summary(data) if r["area"] == "Dev process"]
+        self.assertEqual(row["recent"], 75.0)   # whole weeks only: the week of 30 Nov
+        self.assertIn("no ceiling set", wk.render_svg(data))
+        self.assertNotIn("▲ 75%", wk.render_svg(data))
+        self.assertIn("▲ 75%", wk.render_svg(_hist(prs, recs, as_of=dt.date(2026, 12, 9), ceiling=50)))
+        self.assertNotIn("▲ 75%", wk.render_svg(_hist(prs, recs, as_of=dt.date(2026, 12, 9), ceiling=80)))
 
     def test_weeks_before_the_store_get_no_share_column_and_a_small_sample_no_fill(self):
         prs = [_pr(1, "feat/old", "2026-11-24T00:00:00Z", GATE), _pr(2, "feat/a", "2026-12-01T00:00:00Z", GATE)]
@@ -279,7 +286,7 @@ class HistoryDataTest(unittest.TestCase):
                              {"key": "k2", "branch": "feat/gate", "verify": {"verdict": "dismiss"}, "status": "open"}]}]
         data = self.c.history_data(events, records, prs=prs, files=lambda: {"abc": [{"path": GATE[0],
                                    "additions": 10, "deletions": 0}]}, requests=list, as_of=dt.date(2026, 12, 2),
-                                   intended_path=pathlib.Path("/nonexistent"))
+                                   ceiling_path=pathlib.Path("/nonexistent"))
         self.assertIsNone(asked["since"])
         self.assertNotIn("files", asked["fields"])
         row = _row(data, "Populations & clusters")

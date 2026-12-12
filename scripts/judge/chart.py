@@ -785,8 +785,8 @@ def publish(svg: str, data: dict, *, git: Git, state_path: pathlib.Path,
 _HISTORY_FIELDS, _HISTORY_LIMIT = "number,title,headRefName,mergedAt,mergeCommit", 20000
 #: The history beside the SVG, one row per week and area (`week_chart.CSV_FIELDS`).
 HISTORY_CSV = "effort-by-week-area.csv"
-#: The maintainer's intended shares, drawn as flat lines; the file ships empty.
-INTENDED_PATH = _REPO / "docs" / "ai-assist" / _week.INTENDED_NAME
+#: The maintainer's ceiling on Dev process's share of prompts; the file ships unset.
+CEILING_PATH = _REPO / "docs" / "ai-assist" / _week.CEILING_NAME
 
 
 def pr_files(*, repo: pathlib.Path = _REPO, ref: str = "HEAD") -> dict[str, list[dict]]:
@@ -821,7 +821,7 @@ def history_data(events: _t.Sequence[dict], records: _t.Sequence[dict], *,
                  prs: _t.Callable[..., list[dict] | None] = merged_prs_since,
                  files: _t.Callable[[], dict[str, list[dict]]] | None = None,
                  requests: _t.Callable[[], list[dict]] | None = None, repo: pathlib.Path = _REPO,
-                 as_of: _dt.date | None = None, intended_path: pathlib.Path = INTENDED_PATH) -> dict | None:
+                 as_of: _dt.date | None = None, ceiling_path: pathlib.Path = CEILING_PATH) -> dict | None:
     """`week_chart.history` from every merged PR, its files from `git log`, the request store, the
     recital's runs and every pass's real bugs. None when `gh` can't list the PRs."""
     merged = prs(None, cwd=str(repo), fields=_HISTORY_FIELDS, limit=_HISTORY_LIMIT)
@@ -837,7 +837,7 @@ def history_data(events: _t.Sequence[dict], records: _t.Sequence[dict], *,
     last = (records[-1].get("run") or {}).get("ts") if records else None
     return _week.history(rows, (requests or _request_records)(), real_bugs(records), {e["branch"] for e in runs},
                          as_of=as_of or _dt.date.today(), recital_from=min((e["ts"] for e in runs), default=None),
-                         last_pass=last, intended=_week.load_intended(intended_path))
+                         last_pass=last, ceiling=_week.load_ceiling(ceiling_path))
 
 
 def update(*, push: bool, repo: pathlib.Path = _REPO, git: Git | None = None, dry: bool = False,

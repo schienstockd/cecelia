@@ -1,9 +1,0 @@
-# The maintainer's intended share of prompts per area, in percent of the week's prompts.
-# The weekly chart (`week-by-area.svg`, scripts/judge/week_chart.py) shows each in the
-# Intended column of that area's row; an area left out shows "–". Area names are
-# week_chart.AREAS, spelled exactly. Only the maintainer fills this in; tools and agents never
-# write or suggest values.
-#
-# Format:   "<area name>" = <percent>
-
-[shares]
