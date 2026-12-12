@@ -21,7 +21,7 @@ import { readGatingCurrent as readGatingCurrentFor } from '../utils/viewer/viewe
 import { drawSpecOf, type DrawSpecSource, type ViewerDrawSpec } from '../utils/viewer/drawSpec'
 import { type ViewerMeta } from '../utils/volumeViewer'
 import {
-  overlaysUrl, popTypesUrl, type PresentPopTypes, pooledColourScale, overlayLayersSummary, trackedLabelCount, type OverlayPayload, type OverlayPop, type MultiTrackResult,
+  overlaysUrl, popTypesUrl, type PresentPopTypes, drawnColourScale, overlayLayersSummary, trackedLabelCount, type OverlayPayload, type OverlayPop, type MultiTrackResult,
 } from '../utils/viewerOverlays'
 import { patchPopsLook, type PopLook } from '../utils/viewer/overlayTick'
 import {
@@ -564,9 +564,9 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
   })
   const popLayerSegs = computed(() => new Set(listedPopLayers.value.map(l => l.vn)).size)
   const popLayerTypes = computed(() => new Set(listedPopLayers.value.map(l => l.popType)).size)
-  /** The colour-by legend: the one scale every layer's points are shaded with (`pooledColourScale`,
-   *  as `buildPointBufferLayers`) — levels and range over every segmentation drawn. */
-  const colourLegend = computed(() => pooledColourScale(popLayers.value.map(l => l.payload)))
+  /** The colour-by legend: the one scale every layer's points are shaded with (`drawnColourScale`,
+   *  as `buildPointBufferLayers`) — levels and range over the layers with a pop drawn. */
+  const colourLegend = computed(() => drawnColourScale(popLayers.value.map(l => ({ payload: l.payload, hidden: layerHidden(l) }))))
   /** The ramp as a CSS gradient, from the same 256-entry lookup the points are shaded with — a legend
    *  built from a different set of stops would be a second answer about the same scale. */
   const rampStyle = computed(() => {

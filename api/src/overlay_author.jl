@@ -1131,8 +1131,8 @@ function viewer_overlay_closure(img; value_name::AbstractString, pop_type::PopTy
             [(lvn, lpt, nothing) for lvn in _overlay_segmentations(img)
                                  for lpt in (isempty(plan.pop_types) ? [String(pop_type)] : plan.pop_types)] :
             (isempty(vn) ? Tuple{String,String,Any}[] : [(vn, String(pop_type), pops_filter)])
-    # one colour-by scale over every segmentation's dots (the viewer's `pooledColourScale`)
-    cb_scale = _cb_scale(img, dot_segmentations(img, plan, vn, show_pops), colour_by)
+    # one colour-by scale over every segmentation's dots (the viewer's `drawnColourScale`)
+    cb_scale = _cb_scale(img, dot_segmentations(img, plan, vn, show_pops; pop_type = String(pop_type)), colour_by)
     for (lvn, lpt, lf) in layers
         ribbons = plan.gated && !(lvn in tc_vns)
         # a pop's points by its point eye, its ribbon by its ribbon eye (a look's; else `show`)
@@ -1498,15 +1498,40 @@ end
 """
     dot_segmentations(img, plan, vn, show_pops) -> Vector{String}
 
-The segmentations whose pops' dots a movie draws: every overlay segmentation when the plan shows pops on
-all of them, else `vn`; none without pops. The dots' colour-by scale pools over these, and so does the
-mask's (`mask_id_colours`'s `scale_vns`), so a value is one colour on dot and mask, as in the viewer.
+The segmentations whose pops' dots a movie draws: every overlay segmentation with a pop drawn (its
+point eye, else `show` — `_seg_draws_pops`) when the plan shows pops on all of them, else `vn`; none
+without pops. The dots' colour-by scale pools over these, and so does the mask's (`mask_id_colours`'s
+`scale_vns`), so a value is one colour on dot and mask — and the same set as the viewer's
+`drawnColourScale`: a segmentation whose pops are all hidden draws no dot and adds no level.
 """
-dot_segmentations(img, plan, vn::AbstractString, show_pops::Bool) =
-    dot_segmentations(img, Bool(plan.pop_all_segs), vn, show_pops)
-dot_segmentations(img, pop_all_segs::Bool, vn::AbstractString, show_pops::Bool) =
-    !show_pops ? String[] : pop_all_segs ? String.(collect(_overlay_segmentations(img))) :
-    (isempty(vn) ? String[] : [String(vn)])
+dot_segmentations(img, plan, vn::AbstractString, show_pops::Bool; pop_type::AbstractString = "flow") =
+    dot_segmentations(img, Bool(plan.pop_all_segs), vn, show_pops;
+                      pop_types = get(plan, :pop_types, String[]), pop_eyes = get(plan, :pop_eyes, nothing),
+                      pop_type)
+function dot_segmentations(img, pop_all_segs::Bool, vn::AbstractString, show_pops::Bool;
+                           pop_types = String[], pop_eyes = nothing, pop_type::AbstractString = "flow")
+    show_pops || return String[]
+    pop_all_segs || return isempty(vn) ? String[] : [String(vn)]
+    pts = isempty(pop_types) ? [String(pop_type)] : String.(pop_types)
+    String[String(s) for s in _overlay_segmentations(img) if _seg_draws_pops(img, String(s), pts, pop_eyes)]
+end
+
+# Whether segmentation `vn` draws a point of any of `pop_types` — a pop whose eye (`look_eye_on`, else
+# the manager's `show`) is on: the viewer's `layerDrawsAny`. A track pop type, or pops that fail to
+# resolve, count as drawing — a level kept is the old behaviour, a level dropped would be a guess.
+function _seg_draws_pops(img, vn::String, pop_types, pop_eyes)::Bool
+    eyes = pop_eyes === nothing ? Dict{String,Dict{String,Bool}}() : pop_eyes
+    for pt in pop_types
+        is_track_grained(pt) && return true
+        pops = try
+            resolve_pops(img, pt; value_name = vn)
+        catch
+            return true
+        end
+        any(p -> look_eye_on(eyes, vn, pt, String(p.path), Bool(get(p, :show, true))), pops) && return true
+    end
+    false
+end
 
 # The segmentations a colour-by scale pools over for a population drawn from `vn`: the dots'
 # (`dot_segmentations`) plus `vn`'s own — shared by the mask (`mask_id_colours`) and the movie legend.

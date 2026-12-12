@@ -29,7 +29,7 @@
 //    `mask_id_colours`' gated). So the mask and the dots of a population are one colour.
 
 import SHADER_CONSTANTS from '../lib/webgpu/shaders/constants.json'
-import { OVERLAY_GREY, NO_VALUE_HEX, colourByValue, type ColourScale, type OverlayPayload } from './viewerOverlays'
+import { OVERLAY_GREY, NO_VALUE_HEX, colourByValue, layerDrawsAny, type ColourScale, type OverlayPayload } from './viewerOverlays'
 import { mix, parseHex, toHex } from './colour'
 import { isInSubtree } from './popName'
 import { WHITE } from '../plots/fixedColours'
@@ -131,7 +131,7 @@ shade: readonly string[] | null = null): MaskPopLayer {
  *  viewer's eyes). `shade` (the colour-by palette): a payload carrying a colour-by column shades the
  *  shown pops' cells by it (`shadeByValue`) — the points' rule, so a pop's mask and dots match; `null`
  *  or no column = the pop colours (deepest wins, parents pale). `scale`: the dots' scale, pooled over
- *  every shown segmentation (`pooledColourScale`) — without it a level another segmentation adds would
+ *  every drawn segmentation (`drawnColourScale`) — without it a level another segmentation adds would
  *  shift this mask's colours off its own dots. */
 export function popsMaskLayer(payload: MaskPopLayer['payload'] | OverlayPayload, hidden?: ReadonlySet<string>,
                               shade: readonly string[] | null = null, scale: ColourScale | null = null): MaskPopLayer {
@@ -178,7 +178,7 @@ export function colourByMaskLayer(payload: OverlayPayload, palette: readonly str
 /** Whether a layer draws any pop of its own — one not in `hidden` (the viewer's *No track clusters on
  *  this mask* note reads the layer it draws, not `show`). */
 export function maskLayerShowsAny(layer: MaskPopLayer): boolean {
-  return layer.payload.pops.some(p => !layer.hidden?.has(p.path))
+  return layerDrawsAny(layer)
 }
 
 const depthOf = (path: string) => path.split('/').filter(Boolean).length

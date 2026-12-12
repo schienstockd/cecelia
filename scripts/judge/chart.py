@@ -737,8 +737,8 @@ history is not kept here. Do not edit; do not merge into `main`.
 
 - `effectiveness.svg` — the weekly chart: per week, and per judge pass.
 - `findings-flow.svg` — where every finding went, start to finish (`flow_chart.py`).
-- `week-by-area.svg` — the week up to the last pass: PRs merged per area, who started them, the real
-  bugs found in them (`week_chart.py`).
+- `week-by-area.svg` — every week by area: its share of prompts and of the maintainer's asks, PRs
+  merged by who started them, the real bugs found in them (`week_chart.py`).
 - `effectiveness.json` — the numbers behind them (aggregates only; the flow's under `flow`, the week's
   under `week`).
 
@@ -781,26 +781,63 @@ def publish(svg: str, data: dict, *, git: Git, state_path: pathlib.Path,
     return {"pushed": commit}
 
 
-#: The week chart's PR fields, and room for a busy week.
-_WEEK_FIELDS, _WEEK_LIMIT = "number,title,headRefName,mergedAt,files", 500
+#: The timeline's PR fields (files come from `git log`, which has every PR), and room for all of them.
+_HISTORY_FIELDS, _HISTORY_LIMIT = "number,title,headRefName,mergedAt,mergeCommit", 20000
+#: The history beside the SVG, one row per week and area (`week_chart.CSV_FIELDS`).
+HISTORY_CSV = "effort-by-week-area.csv"
+#: The maintainer's ceiling on Dev process's share of prompts; the file ships unset.
+CEILING_PATH = _REPO / "docs" / "ai-assist" / _week.CEILING_NAME
 
 
-def week_data(records: _t.Sequence[dict], *, prs: _t.Callable[..., list[dict] | None] = merged_prs_since,
-              requests: _t.Callable[[], list[dict]] | None = None, repo: pathlib.Path = _REPO) -> dict | None:
-    """`week_chart.aggregate` for the week up to the newest pass: its real bugs, the PRs merged in the
-    seven days before it, the request store. None with no pass yet, or when `gh` can't list the PRs."""
-    if not records:
-        return None
-    last = records[-1]
-    end = (last.get("run") or {}).get("ts")
-    if not end:
-        return None
-    since = (_dt.datetime.fromisoformat(end.replace("Z", "+00:00")) - _dt.timedelta(days=8)).date().isoformat()
-    merged = prs(since, cwd=str(repo), fields=_WEEK_FIELDS, limit=_WEEK_LIMIT)
+def pr_files(*, repo: pathlib.Path = _REPO, ref: str = "HEAD") -> dict[str, list[dict]]:
+    """Each first-parent commit's changed files with their line counts, by commit sha."""
+    log = git_output("log", ref, "--first-parent", "--numstat", "--format=@@%H", cwd=str(repo)) or ""
+    out: dict[str, list[dict]] = {}
+    cur: list[dict] | None = None
+    for line in log.splitlines():
+        if line.startswith("@@"):
+            cur = out.setdefault(line[2:], [])
+        elif line.strip() and cur is not None:
+            parts = line.split("\t", 2)
+            if len(parts) != 3:
+                continue
+            path = re.sub(r"\{[^{}]*=> ([^{}]*)\}", r"\1", parts[2]).replace("//", "/").split(" => ")[-1]
+            cur.append({"path": path, "additions": 0 if parts[0] == "-" else int(parts[0]),
+                        "deletions": 0 if parts[1] == "-" else int(parts[1])})
+    return out
+
+
+def real_bugs(records: _t.Sequence[dict]) -> list[dict]:
+    """Every bug any pass holds, at its newest record, that is real: its branch and when it was logged."""
+    newest: dict[str, dict] = {}
+    for r in records:
+        for b in r.get("bugs") or []:
+            if b.get("key"):
+                newest[b["key"]] = b
+    return [{"branch": b.get("branch"), "logged": b.get("logged")} for b in newest.values() if real_bug(b)]
+
+
+def history_data(events: _t.Sequence[dict], records: _t.Sequence[dict], *,
+                 prs: _t.Callable[..., list[dict] | None] = merged_prs_since,
+                 files: _t.Callable[[], dict[str, list[dict]]] | None = None,
+                 requests: _t.Callable[[], list[dict]] | None = None, repo: pathlib.Path = _REPO,
+                 as_of: _dt.date | None = None, ceiling_path: pathlib.Path = CEILING_PATH) -> dict | None:
+    """`week_chart.history` from every merged PR, its files from `git log`, the request store, the
+    recital's runs and every pass's real bugs. None when `gh` can't list the PRs."""
+    merged = prs(None, cwd=str(repo), fields=_HISTORY_FIELDS, limit=_HISTORY_LIMIT)
     if merged is None:
         return None
-    store = (requests or _request_records)()
-    return _week.aggregate(merged, store, [b.get("branch") for b in last.get("bugs") or [] if real_bug(b)], end=end)
+    by_sha = (files or (lambda: pr_files(repo=repo)))()
+    rows = []
+    for p in merged:
+        sha = (p.get("mergeCommit") or {}).get("oid")
+        if sha in by_sha:
+            rows.append({**p, "files": by_sha[sha]})
+    runs = [e for e in events if str(e.get("event", "")).endswith("_run") and e.get("branch")]
+    last = (records[-1].get("run") or {}).get("ts") if records else None
+    return _week.history(rows, (requests or _request_records)(), real_bugs(records), {e["branch"] for e in runs},
+                         as_of=as_of or _dt.date.today(), recital_from=min((e["ts"] for e in runs), default=None),
+                         last_pass=last, ceiling=_week.load_ceiling(ceiling_path))
 
 
 def update(*, push: bool, repo: pathlib.Path = _REPO, git: Git | None = None, dry: bool = False,
@@ -816,12 +853,16 @@ def update(*, push: bool, repo: pathlib.Path = _REPO, git: Git | None = None, dr
         span = drawn_span(data)   # the flow figure ends where this one does
         data["flow"] = _flow.aggregate(events, records, through=span and span[1].isoformat())
         others = {_flow.FLOW_NAME: _flow.render_svg(data["flow"])}
-        week = week_data(records)
+        week = history_data(events, records, repo=repo)
+        out_dir = out_dir or chart_dir()
+        out_dir.mkdir(parents=True, exist_ok=True)
         if week is not None:
             data["week"] = week
             others[_week.WEEK_NAME] = _week.render_svg(week)
-        out_dir = out_dir or chart_dir()
-        out_dir.mkdir(parents=True, exist_ok=True)
+            csv_path = out_dir / HISTORY_CSV
+            old = csv_path.read_text(encoding="utf-8") if csv_path.exists() else ""
+            with write_atomic(csv_path) as f:
+                f.write(_week.merge_csv(old, week))
         for name, text in ((SVG_NAME, svg), *others.items()):
             with write_atomic(out_dir / name) as f:
                 f.write(text)

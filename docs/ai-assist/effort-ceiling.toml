@@ -1,0 +1,7 @@
+# The maintainer's ceiling on Dev process's share of prompts (the judge, recital, hooks and other
+# tooling that builds Cecelia rather than Cecelia itself), in percent, over the last 4 whole recorded
+# weeks. The weekly chart (`week-by-area.svg`, scripts/judge/week_chart.py) shows it in the Dev
+# process row and marks the row when its share is over it. Unset: no ceiling shown. Only the
+# maintainer sets this; tools and agents never write or suggest a value.
+#
+# Format:   dev_process_ceiling = <percent>

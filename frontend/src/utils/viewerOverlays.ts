@@ -384,8 +384,8 @@ export function buildPointBufferLayers(
 ): PointBuffer {
   if (!meta || !layers.length) return EMPTY
   const vz = meta.voxelUm[2] || 1
-  // one colour-by scale over every layer — the same value is the same colour on every segmentation
-  const scale = pooledColourScale(layers.map(l => l.payload))
+  // one colour-by scale over every layer that draws — the same value is the same colour on every segmentation
+  const scale = drawnColourScale(layers)
 
   // Emit (layer, row, colour) triples first, into typed arrays sized for every shown member, so the
   // sort has something small to work on.
@@ -1288,6 +1288,24 @@ export function pooledColourScale(payloads: readonly (OverlayPayload | null | un
   }
   const rs = same.map(p => p.valueRange).filter((r): r is [number, number] => !!r)
   return { kind, levels: [], range: rs.length ? [Math.min(...rs.map(r => r[0])), Math.max(...rs.map(r => r[1]))] : null }
+}
+
+/**
+ * `pooledColourScale` over the layers that draw at least one pop — a layer whose pops are all hidden
+ * draws no point, so its levels must not shift the others' colours. This is the set a capture records
+ * (`captureOverlayLayers` names only drawn pops) and the strip legend pools over
+ * (`legend_drawn_segmentations`), so the legend's swatch is the colour the image drew. The ONE scale
+ * the points, the mask and the viewer's legend share.
+ */
+export function drawnColourScale(
+  layers: readonly { payload: OverlayPayload; hidden?: ReadonlySet<string> }[],
+): ColourScale | null {
+  return pooledColourScale(layers.filter(layerDrawsAny).map(l => l.payload))
+}
+
+/** Whether a layer draws any pop of its own — one not in `hidden` (the viewer's eyes, not `show`). */
+export function layerDrawsAny(layer: { payload: { pops: readonly { path: string }[] }; hidden?: ReadonlySet<string> }): boolean {
+  return layer.payload.pops.some(p => !layer.hidden?.has(p.path))
 }
 
 /** The house ramp at `t` in 0..1, as three floats — the GPU wants 0..1, `heatCss` returns a CSS string

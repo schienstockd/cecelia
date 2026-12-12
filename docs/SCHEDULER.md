@@ -1446,7 +1446,9 @@ Wire fields, consumers and the fallback rule: `docs/API.md` → *Elapsed time is
 using Cecelia
 init_cecelia!()
 
-# Build a chain with the thin helpers (auto-generates node IDs)
+# Build a chain with the thin helpers (auto-generates node IDs). Both REPL doors OVERWRITE a saved
+# chain of the same name — re-running the script rebuilds it — unlike the whiteboard's create route,
+# which refuses a taken name (409). Past runs keep their own content-hashed template copy.
 make_chain(proj, "my-pipeline", [
     chain_node("importImages.omezarr"),
     chain_node("segment.cellpose"; resource_pool="gpu",

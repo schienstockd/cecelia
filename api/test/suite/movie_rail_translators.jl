@@ -473,6 +473,10 @@ end
     #  A big frame rolls up to mm.
     @test _scale_bar_label(1000.0) == "1 mm"
     @test _scale_bar_label(2000.0) == "2 mm"
+    #  A unit with no known factor (`viewer_space_unit`) keeps its name and never rolls to mm.
+    @test _scale_bar_label(2000.0, "pixel") == "2000 pixel"
+    @test _scale_bar_label(50.0, "furlong") == "50 furlong"
+    @test _build_timelapse_overlays([0], 0.5, 600, nothing; space_unit = "pixel")[1]["scaleBar"]["label"] == "50 pixel"
     #  A tiny frame (too small for the smallest step) returns nothing.
     @test _pick_scale_bar(0.001, 10) === nothing
 end
@@ -602,6 +606,12 @@ end
     # (its Tracks-legend colour is the "solid" one)
     @test _track_source_items(Dict{Symbol,Any}(:showTracks => true, :trackColourMode => "pop",
                                                :trackSources => srcs))[2]["colour"] == rgb_to_hex(CECELIA_TRACK_PALETTE[2])
+    # "subpop" / "class": a segmentation's tracks have no sub-populations, so draw their "pop" colour
+    for m in ("subpop", "class")
+        @test [r["colour"] for r in _track_source_items(Dict{Symbol,Any}(:showTracks => true, :trackColourMode => m,
+                  :trackSources => srcs))] == rgb_to_hex.(CECELIA_TRACK_PALETTE[1:2])
+        @test only(_track_source_items(Dict{Symbol,Any}(:showTracks => true, :trackColourMode => m)))["colour"] == OVERLAY_GREY
+    end
     # "solid" with no colour picked: the palette by position, else the Tracks-legend colour
     nocol = [Dict("valueName" => "flowTom"), Dict("valueName" => "cpSAM")]
     @test [r["colour"] for r in _track_source_items(Dict{Symbol,Any}(:showTracks => true, :trackColourMode => "solid",

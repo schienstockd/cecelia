@@ -4,7 +4,7 @@ import {
   appendSkeletonLines, skeletonLineRanges, SEG_STRIDE as SEG_W, type SkeletonPayload, type SpatialGraphPayload, graphEdgesBetween, graphCoversFrame, spatialGraphsUrl,
   SKELETON_BY_TYPE, BRANCH_TYPE_COLOURS, BRANCH_TYPE_NAMES,
   overlaysUrl, buildPointBuffer, buildPointBufferLayers, overlayLayersSummary, timepointRange, hexToUnit, overlaySummary,
-  buildTrackBuffer, buildMultiTrackBuffer, tailRange, tailHead, colourByValue, pooledColourScale, heatUnit, NO_VALUE_RGB,
+  buildTrackBuffer, buildMultiTrackBuffer, tailRange, tailHead, colourByValue, pooledColourScale, drawnColourScale, heatUnit, NO_VALUE_RGB,
   filterPayloadByLabels, filterPayloadByTracks, filterPayloadByTrackSource,
   WHOLE_SEG_TRACK_SOURCE, seedRendererOverlays, setOverlayWindow, overlayPlaneWindow,
   isTrackDrawable, zPlaneOf, timeOrder, labelRows, trackedLabelCount, UNTRACKED_DIM, PICK_DIM,
@@ -643,6 +643,23 @@ describe('pooledColourScale — one colour-by scale over every segmentation', ()
     expect(pooledColourScale([payload(), null])).toBeNull()
     expect(pooledColourScale([cat(['b', 'a'], ['a'])])!.levels).toEqual(['a', 'b'])
     expect(pooledColourScale([cat([10, 2, 9], [2])])!.levels).toEqual([2, 9, 10])
+  })
+
+  it('pools only the layers that draw a pop, as the capture and its legend do', () => {
+    // C's pop layer is on but every pop's eye is off: it draws nothing, so its level -1 must not take
+    // a slot — the strip legend pools over the drawn segmentations only (`legend_drawn_segmentations`)
+    const a = cat([1, 2], [1, 1, 2, 2]), c = cat([-1, 1], [-1, -1, 1, 1])
+    const allHidden = new Set(['/A', '/B'])
+    expect(drawnColourScale([{ payload: a }, { payload: c, hidden: allHidden }])!.levels).toEqual([1, 2])
+    expect(drawnColourScale([{ payload: a }, { payload: c, hidden: new Set(['/A']) }])!.levels).toEqual([-1, 1, 2])
+    expect(drawnColourScale([{ payload: c, hidden: allHidden }])).toBeNull()
+    // and the points: A's value-1 cells draw in slot 0 (the legend's), not slot 1
+    const pal = ['#ff0000', '#00ff00', '#0000ff']
+    const buf = buildPointBufferLayers([{ payload: a }, { payload: c, hidden: allHidden }], meta(), pal)
+    const rgbs = Array.from({ length: buf.count }, (_, i) =>
+      Array.from(buf.data.slice(i * POINT_STRIDE + 3, i * POINT_STRIDE + 6)).join())
+    expect(buf.count).toBe(4)
+    expect(rgbs.filter(c => c === '1,0,0').length).toBe(2)
   })
 
   it('colours every level by its slot', () => {

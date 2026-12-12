@@ -467,7 +467,8 @@ class PublishTest(_Fixture):
 
     def test_the_flow_and_week_charts_are_published_beside_the_weekly_one_and_a_change_pushes(self):
         flow = self.c._flow.render_svg(self.c._flow.aggregate([], []))
-        week = self.c._week.render_svg(self.c._week.aggregate([], [], [], end="2026-12-08T13:00:00Z"))
+        week = self.c._week.render_svg(self.c._week.history([], [], [], set(), as_of=dt.date(2026, 12, 8),
+                                                            recital_from=None, last_pass=None))
         others = {"findings-flow.svg": flow, "week-by-area.svg": week}
         result = self.c.publish(self.svg, self.data, git=self.git(), state_path=self.state, others=others)
         [commit] = [c for c in self.remote.calls if c[0] == "commit-tree"]
@@ -476,7 +477,7 @@ class PublishTest(_Fixture):
         self.assertIn("findings-flow.svg", names)
         self.assertIn("week-by-area.svg", names)
         self.assertIn("pushed", result)
-        changed = {**others, "week-by-area.svg": week.replace("Week to", "Week to ")}
+        changed = {**others, "week-by-area.svg": week.replace("prompts went", "prompts  went")}
         self.assertIn("pushed", self.c.publish(self.svg, self.data, git=self.git(), state_path=self.state,
                                                others=changed))
 

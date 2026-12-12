@@ -35,11 +35,15 @@ function _pick_scale_bar(um_per_px::Real, frame_w::Int)
 end
 
 # Roll µm → mm at ≥ 1000, same as `niceScaleBar`'s label — a 1000 µm bar reads "1 mm" and a movie
-# doesn't say "1000 µm" while the viewer says "1 mm".
-function _scale_bar_label(um::Real)
-    um >= 1000.0 && return string(Int(round(um / 1000.0)), " mm")
-    um >= 1.0    && return string(Int(round(um)), " µm")
-    string(um, " µm")
+# doesn't say "1000 µm" while the viewer says "1 mm". `unit` is the viewer's own (`viewer_space_unit`):
+# µm, or an XY unit with no known factor whose number `img_physical_sizes` left as stored — that one
+# keeps its name and never rolls to mm.
+function _scale_bar_label(v::Real, unit::AbstractString = "µm")
+    if unit == "µm"
+        v >= 1000.0 && return string(Int(round(v / 1000.0)), " mm")
+    end
+    v >= 1.0 && return string(Int(round(v)), " ", unit)
+    string(v, " ", unit)
 end
 
 # Format a t-in-frames + minutes-per-frame → "H:MM:SS", zero-padded — the SAME clock the browser
@@ -57,10 +61,11 @@ end
 
 function _build_timelapse_overlays(ts::AbstractVector{<:Integer}, um_per_px::Real, frame_w::Int,
                                      time_step_min::Union{Nothing,Real};
-                                     show_timestamp::FrameTextShow = true, show_scale_bar::FrameTextShow = true)
+                                     show_timestamp::FrameTextShow = true, show_scale_bar::FrameTextShow = true,
+                                     space_unit::AbstractString = "µm")
     sb = _text_on(show_scale_bar) ? _pick_scale_bar(um_per_px, frame_w) : nothing
     sb_dict = sb === nothing ? nothing :
-              Dict{String,Any}("lengthPx" => sb[2], "label" => _scale_bar_label(sb[1]))
+              Dict{String,Any}("lengthPx" => sb[2], "label" => _scale_bar_label(sb[1], space_unit))
     sb_dict === nothing || _text_size!(sb_dict, show_scale_bar, "fontPx", "fontFrac")
     ts_ok = _text_on(show_timestamp) && time_step_min !== nothing
     return [begin
@@ -196,13 +201,14 @@ function record_view_movie(zarr_path::AbstractString, out_path::AbstractString;
                            show_timestamp::FrameTextShow = false, show_scale_bar::FrameTextShow = false,
                            pixel_size_um::Union{Nothing,Real} = nothing,
                            time_step_min::Union{Nothing,Real} = nothing,
+                           space_unit::AbstractString = "µm",
                            task_dir::AbstractString = mktempdir(),
                            on_log::Function = println,
                            on_progress::Function = (n, t) -> nothing,
                            on_process::Function = _ -> nothing,
                            cancelled::Function = () -> false)
     v = _view_render_params(zarr_path, ts; z, channels, specs, crop, max_px, min_px, overlays3d_for, mask,
-                            style, show_timestamp, show_scale_bar, pixel_size_um, time_step_min, lens,
+                            style, show_timestamp, show_scale_bar, pixel_size_um, time_step_min, space_unit, lens,
                             quarters, caller = "record_view_movie")
     cancelled() && return (; path = out_path, frames = 0, width = v.width, height = v.height, cancelled = true)
     params = v.params
@@ -240,13 +246,14 @@ function render_view_stills(zarr_path::AbstractString, out_paths::AbstractVector
                             show_timestamp::FrameTextShow = false, show_scale_bar::FrameTextShow = false,
                             pixel_size_um::Union{Nothing,Real} = nothing,
                             time_step_min::Union{Nothing,Real} = nothing,
+                            space_unit::AbstractString = "µm",
                             task_dir::AbstractString = mktempdir(),
                             on_log::Function = println,
                             via::Function = STILLS_VIA[])
     length(out_paths) == length(ts) ||
         throw(ArgumentError("render_view_stills: $(length(out_paths)) paths for $(length(ts)) timepoints"))
     v = _view_render_params(zarr_path, ts; z, channels, specs, crop, max_px, min_px, overlays3d_for, mask,
-                            style, show_timestamp, show_scale_bar, pixel_size_um, time_step_min, lens,
+                            style, show_timestamp, show_scale_bar, pixel_size_um, time_step_min, space_unit, lens,
                             quarters, caller = "render_view_stills", keep_all = true)
     v.params["outPaths"] = String[String(p) for p in out_paths]
     mkpath(task_dir)
@@ -310,7 +317,8 @@ _enlarge_factor(cH::Integer, cW::Integer, stride::Integer, min_px::Integer)::Int
 
 function _view_render_params(zarr_path::AbstractString, ts; z, channels, specs, crop, max_px,
                              min_px::Int = 0, overlays3d_for, mask, style, show_timestamp, show_scale_bar,
-                             pixel_size_um, time_step_min, caller::AbstractString,
+                             pixel_size_um, time_step_min, space_unit::AbstractString = "µm",
+                             caller::AbstractString,
                              keep_all::Bool = false, lens = nothing, quarters::Int = 0)
     arr, caxes = open_level0(zarr_path)
     dims  = axis_dims(caxes, ndims(arr))
@@ -374,7 +382,8 @@ function _view_render_params(zarr_path::AbstractString, ts; z, channels, specs, 
         native_um = pixel_size_um === nothing ? 1.0 : Float64(pixel_size_um)
         params["overlays"] = _build_timelapse_overlays(frames, native_um * step, W, time_step_min;
                                                         show_timestamp = show_timestamp,
-                                                        show_scale_bar = show_scale_bar)
+                                                        show_scale_bar = show_scale_bar,
+                                                        space_unit = space_unit)
     end
     (; params, frames, width = W, height = H, step)
 end
@@ -673,7 +682,7 @@ end
 #   - `pointSizePx`   : dot radius — in the DRAWN frame, or in image px when `overlaySizeUnit` = "image"
 #   - `segmentWidthPx`: ribbon width (same unit)
 #   - `popPaths`      : Vector{String} of pop paths to keep (nothing = all visible)
-#   - `trackColorMode`: "track" | "speed" | "solid" | "pop" | "cell" (`palettes.json`)
+#   - `trackColorMode`: "track" | "speed" | "solid" | "pop" | "cell" | "subpop" | "class" (`palettes.json`)
 # The same keys and the same gate as the 2D rail's `_resolve_movie_overlays_mask`. Older animation
 # configs said `showTracks` / `showGatedTracks` / `popsFilter`; those still read as before.
 _ov_str(cfg, k, dflt) = begin
@@ -763,7 +772,7 @@ function _resolve_keyframe_overlay_builders(img, overlays_config; frame = nothin
                    # the per-id palette, as the viewer's mask
                    colour_by = _ov_bool(overlays_config, "maskColourBy", true) ? colour_by : nothing,
                    colour_overrides = colour_overrides,
-                   scale_vns = dot_segmentations(img, plan, vn, show_pops),
+                   scale_vns = dot_segmentations(img, plan, vn, show_pops; pop_type = pt),
                    files_hidden = get(mask_files_hidden(get(overlays_config, "maskFilesHidden", nothing)),
                                       mask_vn, String[]))
     (per_t3d, mask)
@@ -891,6 +900,7 @@ function record_keyframes_view_movie(zarr_path::AbstractString, out_path::Abstra
                                      show_timestamp::FrameTextShow = false, show_scale_bar::FrameTextShow = false,
                                      pixel_size_um::Union{Nothing,Real} = nothing,
                                      time_step_min::Union{Nothing,Real} = nothing,
+                                     space_unit::AbstractString = "µm",
                                      title_card = nothing,
                                      # ─ Overlay context ─────────────────────────────────────────
                                      # `img` + `overlays_config` opt-in: absent → same channels-only
@@ -912,7 +922,7 @@ function record_keyframes_view_movie(zarr_path::AbstractString, out_path::Abstra
     isempty(states) && throw(ArgumentError("record_keyframes_view_movie: no frames after interpolation"))
     v = _view_state_render_params(zarr_path, states, channel_names; default_specs, canvas_h, canvas_w,
                                   z_aniso, render_quality, show_timestamp, show_scale_bar,
-                                  pixel_size_um, time_step_min, img, overlays_config, on_log,
+                                  pixel_size_um, time_step_min, space_unit, img, overlays_config, on_log,
                                   caller = "record_keyframes_view_movie")
     cancelled() && return (; path = out_path, frames = 0, width = v.width, height = v.height,
                              cancelled = true)
@@ -938,6 +948,7 @@ function _view_state_render_params(zarr_path::AbstractString, states::AbstractVe
                                    channel_names::AbstractVector{<:AbstractString};
                                    default_specs, canvas_h, canvas_w, z_aniso, render_quality,
                                    show_timestamp, show_scale_bar, pixel_size_um, time_step_min,
+                                   space_unit::AbstractString = "µm",
                                    img, overlays_config, on_log, caller::AbstractString)
     arr, caxes = open_level0(zarr_path)
     nd    = ndims(arr)
@@ -1037,7 +1048,8 @@ function _view_state_render_params(zarr_path::AbstractString, states::AbstractVe
         params["overlays"] = _build_timelapse_overlays(per_frame_ts, eff_um, canvas3_w,
                                                         time_step_min;
                                                         show_timestamp = show_timestamp,
-                                                        show_scale_bar = show_scale_bar)
+                                                        show_scale_bar = show_scale_bar,
+                                                        space_unit = space_unit)
     end
     (; params, width = canvas3_w, height = canvas3_h)
 end

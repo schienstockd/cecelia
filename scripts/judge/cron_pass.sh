@@ -83,7 +83,8 @@ STARTED_S=$(date +%s)
 # The unit's TimeoutStartSec is 12h: 4h left for the last session (the longest seen so far took ~2.5h,
 # most of it waiting on its PR's CI).
 AUTO_UNTIL_SEC=$((8 * 3600))
-# The nightly window (00:45 start): no session starts after 04:45, so the last ends about 05:30.
+# The nightly window (00:45 start): no session starts after 04:45, so the last ends about 05:30, or
+# later when a bundle waiting on CI (`CI_OVERLAP`) still has a CI round to go: the unit's 8h covers it.
 FIX_UNTIL_SEC=$((4 * 3600))
 [ "$MODE" = fix ] && AUTO_UNTIL_SEC=$FIX_UNTIL_SEC
 

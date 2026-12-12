@@ -172,7 +172,7 @@ function run_roi_offline(task_id::String, project_uid::String, image_uid::String
                                   specs = specs, crop = w.crop, min_px = min_px,
                                   overlays3d_for = ov.overlays3d_for, mask = ov.mask, style = ov.style,
                                   show_timestamp = show_timestamp, show_scale_bar = show_scale_bar,
-                                  pixel_size_um, time_step_min,
+                                  pixel_size_um, time_step_min, space_unit = viewer_space_unit(img.meta; axes = ("X",)),
                                   on_log = line -> ws_log(nothing, task_id, line),
                                   on_process = p -> track_job!(task_id, p),
                                   cancelled = () -> job_cancelled(task_id))

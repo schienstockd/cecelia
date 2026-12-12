@@ -350,7 +350,14 @@ end
                 lc(cfg) = _legend_colour_segmentations(img, cfg)
                 every = Dict{Symbol,Any}(:popAllSegmentations => true, :popValueName => "B")
                 @test Set(_overlay_segmentations(img)) == Set(["B", "T"])
-                @test Set(lc(merge(every, Dict{Symbol,Any}(:showPopulations => true)))) == Set(["B", "T"])
+                # `T` has no pop tree of its own (only its cell table is copied), so it draws no dot and
+                # adds no level — the viewer's `drawnColourScale`; it is pooled only as the pops' own
+                @test Set(lc(merge(every, Dict{Symbol,Any}(:showPopulations => true)))) == Set(["B"])
+                on_t = Dict{Symbol,Any}(:popAllSegmentations => true, :popValueName => "T", :showPopulations => true)
+                @test Set(lc(on_t)) == Set(["B", "T"])
+                # the look's eyes: every one of B's pops off → B draws no dot and leaves the pool
+                b_off = Dict("B" => Dict("flow::$(p.path)" => false for p in resolve_pops(img, "flow"; value_name = "B")))
+                @test lc(merge(on_t, Dict{Symbol,Any}(:popEyes => b_off))) == ["T"]
                 @test lc(merge(every, Dict{Symbol,Any}(:showPopulations => false))) == ["B"]
                 @test lc(Dict{Symbol,Any}(:showPopulations => true, :popValueName => "B")) == ["B"]
             finally
@@ -358,6 +365,14 @@ end
             end
             c[:trackColourMode] = "pop"
             @test card(c)[2:end] == [("Scanning", "#4c78a8"), ("Directed", "#f58518"), ("Meandering", "#54a24b")]
+            # "subpop" / "class": a ribbon with no per-step colours (a flow pop with no sub-populations, a
+            # track-cluster pop) is drawn in its pop colour — so the card shows that swatch
+            for m in ("subpop", "class")
+                @test seg_colours(kf(merge(look, Dict{String,Any}("trackColourMode" => m)))) == Set([green])
+                @test seg_colours(kf(merge(with_tc, Dict{String,Any}("trackColourMode" => m)))) == clusters
+                @test card(merge(c, Dict{Symbol,Any}(:trackColourMode => m))) ==
+                      [("all", "#00ff00"), ("Scanning", "#4c78a8"), ("Directed", "#f58518"), ("Meandering", "#54a24b")]
+            end
             # no pops → the track clusters still draw (not tied to the pops), and are named
             @test card(merge(c, Dict{Symbol,Any}(:showPopulations => false))) ==
                   [("Scanning", "#4c78a8"), ("Directed", "#f58518"), ("Meandering", "#54a24b")]
