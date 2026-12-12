@@ -1,7 +1,8 @@
 import { ref, computed, watch, reactive, provide, inject, onActivated, onScopeDispose,
          type InjectionKey, type Reactive } from 'vue'
 import { useLogStore } from './log'
-import { errorMessage, getJson, postJson } from '../utils/api'
+import { errorMessage, getJson, isAbort, postJson } from '../utils/api'
+import { latestRun } from '../utils/debouncedLatest'
 import { useWsStore } from './ws'
 import { useProjectMetaStore } from './projectMeta'
 import { useProjectStore } from './project'
@@ -262,13 +263,18 @@ export function createGatingStore(initialPopType: string) {
     // tree when the reply lands: the server broadcasts before it answers, so by then `applyBroadcast`
     // has usually set the new tree already and a diff against it finds nothing.
     const before = tree.value.populations ?? []
+    // the document this write is for: the mirrors replay it there, and a reply that lands after a
+    // switch to another document (selectImage) is not applied to it — that document's tree came from
+    // its own fetch. The viewer is still told: it redraws only on the localStorage tick, so a viewer
+    // window still on the edited image would otherwise keep its old membership.
+    const doc = _params()
+    const proj = projectUid(), uid = imageUid.value, vn = valueName.value, pt = popType.value, mirrors = [...mirrorUids.value]
     try {
       // quiet: every failure here is logged below under `gating`, with the server's text
       const data = (await postJson<{ tree?: PopTree; missingColumns?: Record<string, string[]>
           canUndo?: boolean; canRedo?: boolean } | null>(path,
         // `labelsVersion`: the reply's `missingColumns` answers in this session's pinned frame
-        { projectUid: projectUid(), imageUid: imageUid.value,
-          valueName: valueName.value, popType: popType.value,
+        { projectUid: proj, imageUid: uid, valueName: vn, popType: pt,
           ...(labelsVersionPin.value ? { labelsVersion: labelsVersionPin.value } : {}),
           ...body }, { quiet: true })) ?? {}
       // set-wide: replay the SAME mutation to the other clustered images (cluster pops only). The
@@ -277,12 +283,20 @@ export function createGatingStore(initialPopType: string) {
       // sees every image's write already persisted, not a half-written set.
       // A refusal there (e.g. 409 `cluster_taken` on an image whose populations differ) is reported, not
       // swallowed: the run's images would otherwise disagree without a word.
-      if (mirrorUids.value.length) await Promise.all(mirrorUids.value.map(uid =>
-        postJson(path, { projectUid: projectUid(), imageUid: uid,
-                         valueName: valueName.value, popType: popType.value, ...body }, { quiet: true })
+      if (mirrors.length) await Promise.all(mirrors.map(mirror =>
+        postJson(path, { projectUid: proj, imageUid: mirror,
+                         valueName: vn, popType: pt, ...body }, { quiet: true })
           .then(() => undefined, e => {
-            log.error(`Gating (image ${uid}): ${errorMessage(e)}`, { source: 'gating' })
+            log.error(`Gating (image ${mirror}): ${errorMessage(e)}`, { source: 'gating' })
           })))
+      if (_params() !== doc) {
+        // same image, another segmentation / pin: an unscoped ping for the document shown now; another
+        // image: an unscoped tick naming the edited one (as a held ping is sent on the way out)
+        if (uid === imageUid.value) _pingViewerAfterApply('all')
+        else if (typeof localStorage !== 'undefined' && uid)
+          localStorage.setItem(OVERLAY_TICK_KEY, encodeOverlayTick({ imageUid: uid, scope: 'all' }))
+        return true
+      }
       if (data.tree) setTree(data.tree, data.missingColumns)
       const pops = data.tree?.populations ?? []
       const changed = data.tree
@@ -311,17 +325,24 @@ export function createGatingStore(initialPopType: string) {
     // own authored vN and may have no drift).
     labelsVersionPin.value = null
     await fetchChannels()
+    // superseded: a newer selectImage moved to another document (compared on what this call asked
+    // for — fetchChannels may adopt the server's valueName, so not the full params)
+    if (imageUid.value !== uid || (pt && popType.value !== pt)) return
     await fetchPopTree()
   }
 
-  async function fetchChannels() {
-    if (!imageUid.value) return
+  // Latest-wins: selectImage is called again before an earlier call's replies land (a quick image
+  // switch — GatingPlots, useClusterContext), and the reconnect / pin paths refetch too. A reply for a
+  // superseded request must not land: image A's channels or tree arriving after B's would show A's
+  // columns / hierarchy on B (and could reset valueName to one of A's segmentations).
+  const channelsLoader = latestRun<string>(async (q, isCurrent, signal) => {
     try {
       // quiet: the failure is logged below under `gating`
       const d = await getJson<{ columns: string[]; channels?: string[]; channelNames?: string[]
         valueNames: string[]; valueName?: string; cellMeasures?: string[]; trackAggregates?: string[]
         obsColumns?: string[]; spatialColumns?: string[]; temporalColumns?: string[] }>(
-        `/api/gating/channels?${_params()}`, { quiet: true })
+        `/api/gating/channels?${q}`, { quiet: true, signal })
+      if (!isCurrent()) return
       columns.value = d.columns ?? []
       obsColumns.value = d.obsColumns ?? []
       spatialColumns.value = d.spatialColumns ?? []
@@ -341,19 +362,24 @@ export function createGatingStore(initialPopType: string) {
       else if (valueNames.value.length && !valueNames.value.includes(valueName.value))
         valueName.value = valueNames.value[0]
     } catch (e) {
-      log.error(`Gating channels: ${errorMessage(e)}`, { source: 'gating' })
+      if (!isAbort(e)) log.error(`Gating channels: ${errorMessage(e)}`, { source: 'gating' })
     }
+  })
+  function fetchChannels(): Promise<void> {
+    return imageUid.value ? channelsLoader.run(_params()) : Promise.resolve()
   }
 
-  async function fetchPopTree() {
-    if (!imageUid.value) return
+  const popTreeLoader = latestRun<string>(async (q, isCurrent, signal) => {
     try {
       // quiet: the failure is logged below under `gating`
       const d = await getJson<{ tree: PopTree; canUndo?: boolean; canRedo?: boolean;
         missingColumns?: Record<string, string[]>
         authoredLabelsVersion?: string | null; currentLatestLabelsVersion?: string | null
         trackSources?: string[] }>(
-        `/api/gating/pop-tree?${_params()}`, { quiet: true })
+        `/api/gating/pop-tree?${q}`, { quiet: true, signal })
+      // also stale once the document moved on: selectImage asks for channels FIRST, so in that window
+      // no newer tree request is queued yet and `isCurrent()` alone would let A's tree land on B
+      if (!isCurrent() || q !== _params()) return
       setTree(d.tree, d.missingColumns, true)
       _setHistory(d)
       // P3b: capture the breadcrumb pair. `undefined` (a pre-P3b backend) reads the same as `null`
@@ -362,9 +388,13 @@ export function createGatingStore(initialPopType: string) {
       currentLatestLabelsVersion.value = d.currentLatestLabelsVersion ?? null
       trackSources.value = d.trackSources ?? []
     } catch (e) {
-      log.error(`Gating population tree: ${errorMessage(e)}`, { source: 'gating' })
+      if (!isAbort(e)) log.error(`Gating population tree: ${errorMessage(e)}`, { source: 'gating' })
     }
+  })
+  function fetchPopTree(): Promise<void> {
+    return imageUid.value ? popTreeLoader.run(_params()) : Promise.resolve()
   }
+  onScopeDispose(() => { channelsLoader.cancel(); popTreeLoader.cancel() })
 
   // P3b banner actions. `pinToAuthored` sets the session pin to the authored vN so every subsequent
   // gating request reads at that vN — membership + plot dots + density all shift onto the labels
@@ -385,6 +415,7 @@ export function createGatingStore(initialPopType: string) {
    *  The replies merge into the counts as they are when they land, not into a copy taken now: a second
    *  edit's refresh in flight must not put back a count the first one has since replaced. */
   async function fetchStats(only?: ReadonlySet<string>) {
+    const doc = _params()
     const paths = flat.value.map(p => p.path)
     const { fetch: want } = statsToFetch(paths, stats.value, only)
     const got: Record<string, { count: number; pctParent: number }> = {}
@@ -396,6 +427,10 @@ export function createGatingStore(initialPopType: string) {
         got[path] = { count: s.count, pctParent: s.pctParent }
       } catch { /* ignore individual failures */ }
     }))
+    // answered for a document no longer shown (a quick image switch): another image's counts must not
+    // land on this one's pops — even where the two share a path. Not latest-wins: two edits' partial
+    // refreshes on the SAME document must both land.
+    if (_params() !== doc) return
     // the pops that exist NOW keep their latest count (a full refresh drops the ones it did not get)
     const live = new Set(flat.value.map(p => p.path))
     const next: Record<string, { count: number; pctParent: number }> = {}

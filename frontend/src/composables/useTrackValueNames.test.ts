@@ -35,3 +35,48 @@ describe('useTrackValueNames, quick image switch', () => {
     scope.stop()
   })
 })
+
+// The track views (TrackSchemeView, TrackDiagnosticsView, TrackPathsView — which colours by `columns`) drive the load themselves — `auto: false`,
+// then `await reload()` before their own request — so they read the list that answers THIS image.
+describe('useTrackValueNames, caller-driven (auto: false)', () => {
+  it('asks nothing on its own; an awaited reload ends on the latest image and forwards the wanted name', async () => {
+    let releaseA: () => void = () => {}
+    const asked: Record<string, string>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { signal?: AbortSignal }) => {
+      const q = Object.fromEntries(new URL(url, 'http://x').searchParams)
+      asked.push(q)
+      if (q.imageUid === 'A') {
+        // held until released — and, like a real fetch, rejected once its signal aborts
+        await new Promise<void>((r, rej) => {
+          releaseA = r
+          init?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))
+        })
+      }
+      const img = q.imageUid
+      return new Response(JSON.stringify({ valueNames: [`seg${img}`, 'other'], trackedValueNames: [`seg${img}`],
+                                           valueName: q.valueName ?? `seg${img}`, columns: [`speed${img}`] }),
+        { headers: { 'Content-Type': 'application/json' } })
+    }))
+    const scope = effectScope()
+    const imageUid = ref('A')
+    const t = scope.run(() => useTrackValueNames(ref('P'), imageUid, ref('other'), { auto: false }))!
+    await tick(20)
+    expect(asked).toEqual([])                    // no watch of its own
+    const a = t.reload()
+    await vi.waitFor(() => expect(asked.length).toBe(1))
+    imageUid.value = 'B'
+    await tick(20)
+    expect(asked.length).toBe(1)                 // still no watch of its own
+    const b = t.reload()
+    releaseA()
+    await Promise.all([a, b])
+    expect({ asked: asked.map(q => [q.imageUid, q.popType, q.valueName]), all: t.valueNames.value,
+             tracked: t.trackedNames.value, active: t.activeName.value, columns: t.columns.value })
+      .toEqual({ asked: [['A', 'track', 'other'], ['B', 'track', 'other']], all: ['segB', 'other'],
+                 tracked: ['segB'], active: 'other', columns: ['speedB'] })
+    imageUid.value = ''
+    await t.reload()                             // no image: the list empties
+    expect([t.valueNames.value, t.trackedNames.value, t.activeName.value, t.columns.value]).toEqual([[], [], '', []])
+    scope.stop()
+  })
+})
