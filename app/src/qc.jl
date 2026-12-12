@@ -273,6 +273,21 @@ and QC finding (`metadata.frame_interval_irregular`).
 """
 _frame_ranges_text(ranges) = join(("$(r[1])–$(r[2])" for r in ranges), ", ")
 
+# A time-lapse z-stack imported before per-axis units: the import synced its ccid meta into the store,
+# writing the shared unit onto z, so a z read in nm (2000) is now 2000 µm in both ccid and the store
+# and `_repair_unconverted_axes!` can no longer tell. The factor (1000 or 1/1000, a nm/mm Z beside µm
+# XY) whose removal turns an out-of-band Z/X ratio into an ordinary voxel shape (`_Z_RATIO_TYPICAL`,
+# narrower than the sanity band: the band is 2500× wide, so it alone would blame a unit for almost any
+# odd ratio); `nothing` when no such factor, or Z carries its own unit (a per-axis reader wrote it).
+const _Z_RATIO_TYPICAL = (0.2, 20.0)
+function _legacy_unconverted_z_factor(meta, size_z, size_t, ratio)
+    (size_t > 1 && size_z > 1 && !haskey(meta, "PhysicalSizeZUnit")) || return nothing
+    for f in (1e3, 1e-3)
+        _Z_RATIO_TYPICAL[1] <= ratio / f <= _Z_RATIO_TYPICAL[2] && return f
+    end
+    nothing
+end
+
 """
     metadata_qc_findings(meta) -> Vector
 
@@ -280,8 +295,9 @@ Advisory calibration findings for one image, from its `meta` dict (String keys: 
 `PhysicalSizeX/Y/Z`, `PhysicalSizeUnit`, `PhysicalSizeZ_raw` presence = auto-corrected,
 `TimeIncrement`/`TimeIncrementUnit`, `TimeIncrementIrregular` presence = read from an irregular
 series' steady part). PURE → unit-tested. Faithful port of the old frontend `fieldIssues`: missing Z
-spacing / auto-corrected Z / unusual Z ratio / missing frame interval / unit-less interval / irregular
-interval / unit-less pixel size. All `warn`; each carries `detail.field`.
+spacing / auto-corrected Z / unusual Z ratio (`metadata.z_spacing_maybe_unconverted` when it is a
+legacy time-lapse import's unconverted nm/mm Z, `_legacy_unconverted_z_factor`) / missing frame
+interval / unit-less interval / irregular interval / unit-less pixel size. All `warn`; each carries `detail.field`.
 """
 function metadata_qc_findings(meta::AbstractDict)
     size_z    = _cal_int(get(meta, "SizeZ", nothing), 1)
@@ -321,7 +337,13 @@ function metadata_qc_findings(meta::AbstractDict)
         if _axes_um_comparable(meta, "X", "Z")
             um(ax) = something(length_unit_um(_meta_axis_length_unit(meta, ax)), 1.0)
             ratio = (phys_z * um("Z")) / (phys_x * um("X"))
-            (ratio < _Z_RATIO_MIN || ratio > _Z_RATIO_MAX) && mf("metadata.z_spacing_unusual", "z")
+            if ratio < _Z_RATIO_MIN || ratio > _Z_RATIO_MAX
+                f = _legacy_unconverted_z_factor(meta, size_z, size_t, ratio)
+                isnothing(f) ? mf("metadata.z_spacing_unusual", "z") :
+                    push!(fs, qc_finding("warn", "metadata.z_spacing_maybe_unconverted";
+                                         detail = Dict{String,Any}("field" => "z", "factor" => f,
+                                                                   "suggested" => phys_z / f)))
+            end
         end
     end
 
