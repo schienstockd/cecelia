@@ -45,8 +45,17 @@ describe('niceScaleBar', () => {
     // extent 8000 µm, 30% = 2400 → 2000 µm → "2 mm"
     expect(niceScaleBar(8000)).toEqual({ um: 2000, label: '2 mm' })
   })
-  it('keeps a non-micron unit as given', () => {
-    expect(niceScaleBar(500, 'nm')).toEqual({ um: 100, label: '100 nm' })
+  it('keeps a unit with no known factor as given, and never rolls it to mm', () => {
+    expect(niceScaleBar(500, 'pixel')).toEqual({ um: 100, label: '100 pixel' })
+    expect(niceScaleBar(8000, 'furlong')).toEqual({ um: 2000, label: '2000 furlong' })
+  })
+  it('reads a convertible stored unit as µm: the extent holds µm (an old nm-image capture)', () => {
+    // A capture saved when the extent carried the stored unit's name keeps `unit: "nanometer"` beside
+    // µm values; the bar is 100 µm long, so its label is µm, not "100 nanometer".
+    for (const u of ['nanometer', 'nm', 'millimeter', 'mm']) {
+      expect(niceScaleBar(500, u)).toEqual({ um: 100, label: '100 µm' })
+      expect(niceScaleBar(8000, u)).toEqual({ um: 2000, label: '2 mm' })
+    }
   })
 
   it("reads OME's own spelling of microns, which is the word 'micrometer'", () => {

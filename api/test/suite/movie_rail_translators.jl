@@ -473,6 +473,10 @@ end
     #  A big frame rolls up to mm.
     @test _scale_bar_label(1000.0) == "1 mm"
     @test _scale_bar_label(2000.0) == "2 mm"
+    #  A unit with no known factor (`viewer_space_unit`) keeps its name and never rolls to mm.
+    @test _scale_bar_label(2000.0, "pixel") == "2000 pixel"
+    @test _scale_bar_label(50.0, "furlong") == "50 furlong"
+    @test _build_timelapse_overlays([0], 0.5, 600, nothing; space_unit = "pixel")[1]["scaleBar"]["label"] == "50 pixel"
     #  A tiny frame (too small for the smallest step) returns nothing.
     @test _pick_scale_bar(0.001, 10) === nothing
 end

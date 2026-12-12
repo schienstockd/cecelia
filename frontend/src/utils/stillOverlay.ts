@@ -1,5 +1,6 @@
 // Pure helpers for still overlays: the elapsed-time timestamp and the vector scale bar drawn
 // on a clean-captured strip frame. Kept out of the SFC so they're unit-testable.
+import { lengthUnitUm } from './physicalSize'
 
 /**
  * Elapsed time for timepoint index `t`. `inc` = the frame interval, `unit` its unit
@@ -46,12 +47,11 @@ export function niceScaleBar(
   for (const n of NICE_STEPS) if (n <= maxUm) pick = n
   if (!pick) return null
   const u = unit || 'µm'
-  // roll µm up to mm for tidy labels (a 1000 µm bar reads "1 mm")
-  //
-  // The pattern has to cover what OME actually writes. `PhysicalSizeUnit` is the literal string
-  // **"micrometer"**, which `micron` does not match — so the bar read "100 micrometer" and never rolled
-  // up to mm. `micro` covers micron / micrometer / micrometre alike.
-  const isMicron = /^(µm|um|micro)/i.test(u)
+  // The extent is always µm unless its unit is one with no known factor (`viewer_space_unit`: the
+  // stored number, left as is, keeps its own name). Any unit we CAN convert — nm, mm, OME's
+  // "micrometer" — means µm: a capture saved when the extent took the stored unit's name still holds
+  // µm values, and labelling a 100 µm bar "100 nanometer" is 1000× off. Roll µm up to mm at ≥ 1000.
+  const isMicron = lengthUnitUm(u) != null
   const label = isMicron && pick >= 1000 ? `${pick / 1000} mm` : `${pick} ${isMicron ? 'µm' : u}`
   return { um: pick, label }
 }
