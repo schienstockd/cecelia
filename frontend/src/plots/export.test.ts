@@ -73,6 +73,12 @@ describe('vector primitives', () => {
     expect(svgPolygon([[0, 0]], { stroke: '#000' })).toBe('')   // <2 points → nothing
   })
 
+  it('dash → the canvas dash pattern on a line and a polygon outline', () => {
+    expect(svgLine(0, 0, 5, 5, { stroke: '#000', dash: true })).toContain('stroke-dasharray="5 4"')
+    expect(svgPolygon([[0, 0], [10, 0], [10, 10]], { stroke: '#000', dash: true })).toContain('stroke-dasharray="5 4"')
+    expect(svgPolygon([[0, 0], [10, 0], [10, 10]], { stroke: '#000' })).not.toContain('dasharray')
+  })
+
   it('svgPath / svgRect / svgLine / svgText / svgImage emit their elements', () => {
     expect(svgPath('M0 0L1 1Z', { stroke: '#333' })).toContain('<path d="M0 0L1 1Z"')
     expect(svgRect(1, 2, 3, 4, { fill: '#fff', stroke: '#000', rx: 2 })).toContain('<rect x="1" y="2" width="3" height="4"')

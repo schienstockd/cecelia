@@ -353,6 +353,11 @@ end
 Build and save a linear chain from a name and an ordered vector of ChainNodes.
 Edges are added left-to-right between consecutive nodes.
 
+**Overwrites on purpose.** A saved chain called `name` is replaced without asking: re-running a REPL
+script to rebuild its chain is the normal workflow. This is unlike the whiteboard's create route
+(`POST …/chains`, `api/src/routes/chain.jl`), which never overwrites and answers 409 on a name clash.
+Past runs are unaffected — each run keeps its own content-hashed copy of the template it ran.
+
     t = make_chain(proj, "my-pipeline", [
         chain_node("importImages.omezarr"),
         chain_node("cleanupImages.cellpose"; resource_pool="gpu"),

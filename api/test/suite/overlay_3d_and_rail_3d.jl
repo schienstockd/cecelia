@@ -365,6 +365,14 @@ end
             end
             c[:trackColourMode] = "pop"
             @test card(c)[2:end] == [("Scanning", "#4c78a8"), ("Directed", "#f58518"), ("Meandering", "#54a24b")]
+            # "subpop" / "class": a ribbon with no per-step colours (a flow pop with no sub-populations, a
+            # track-cluster pop) is drawn in its pop colour — so the card shows that swatch
+            for m in ("subpop", "class")
+                @test seg_colours(kf(merge(look, Dict{String,Any}("trackColourMode" => m)))) == Set([green])
+                @test seg_colours(kf(merge(with_tc, Dict{String,Any}("trackColourMode" => m)))) == clusters
+                @test card(merge(c, Dict{Symbol,Any}(:trackColourMode => m))) ==
+                      [("all", "#00ff00"), ("Scanning", "#4c78a8"), ("Directed", "#f58518"), ("Meandering", "#54a24b")]
+            end
             # no pops → the track clusters still draw (not tied to the pops), and are named
             @test card(merge(c, Dict{Symbol,Any}(:showPopulations => false))) ==
                   [("Scanning", "#4c78a8"), ("Directed", "#f58518"), ("Meandering", "#54a24b")]

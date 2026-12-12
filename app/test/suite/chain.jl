@@ -67,6 +67,21 @@ end
     rm(proj.root; recursive=true)
 end
 
+# make_chain is the REPL's rebuild door: re-running a script with the same name REPLACES the saved
+# chain (its docstring says so). The whiteboard's create route is the opposite — 409, never overwrite.
+@testset "make_chain overwrites a same-named chain (REPL rebuild)" begin
+    proj = create_project!(name="chain-remake-$(rand(1000:9999))")
+    make_chain(proj, "remake", [chain_node("importImages.remove"; id="a")])
+    t2 = make_chain(proj, "remake", [chain_node("importImages.remove"; id="b"),
+                                     chain_node("importImages.remove"; id="c")])
+    loaded = load_chain_template(proj, "remake")
+    @test [n.id for n in loaded.nodes] == ["b", "c"]
+    @test [n.id for n in t2.nodes]     == ["b", "c"]
+    @test length(loaded.edges) == 1
+    @test loaded.start_targets == ["b"]
+    rm(proj.root; recursive=true)
+end
+
 # ── Template validation (author-time, for every author that isn't the whiteboard) ──
 # The whiteboard can't produce an invalid template; the REPL, a hand-edited file and Claude (via the
 # MCP `create_chain`) can. Before this, a typo'd fn or a dangling edge surfaced only when the USER

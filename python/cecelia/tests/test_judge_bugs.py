@@ -272,7 +272,7 @@ class UntestedTest(_Repo):
             bugs, _ = self.sweep(events, previous=_SWEPT_TV, rerun=self.rerun(survivors=[("x", "y")]))
         self.assertEqual(len(self.reruns), 1)
         self.assertEqual({b["key"]: b["status"] for b in bugs}, {"tv-00000001": "open", "tv-00000002": "unjudged"})
-        self.assertEqual(bugs[1]["why"], "waiting for a mutation rerun (the 60 min a pass are spent)")
+        self.assertEqual(bugs[1]["why"], "waiting for a mutation rerun (the 180 min a pass are spent)")
 
     def test_a_carried_bug_takes_no_rerun_until_its_code_or_tests_change(self):
         # the queue drains: a test gap nobody fixed keeps its survivors for free, so new ones get the time

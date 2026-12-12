@@ -120,8 +120,8 @@ test whether an agent can actually use the framework.
    **Test gaps** (`kind: "untested"`, key `tv-…`): recital's *Test value* findings marked `untested`
    (mutants of a changed result function survived its tests), whatever their tag: a `fixed_pre_commit`
    is checked as hard as a `false_positive`. Before the judge, the pass mutates the function again in
-   its worktree at the pinned SHA (`mutate_changed.py --at`, started within `RERUN_BUDGET_S` = 60 min a
-   pass). A carried one is mutated again only when its file or a test file its last rerun ran changed
+   its worktree at the pinned SHA (`mutate_changed.py --at`, started within `RERUN_BUDGET_S` = 3 h a
+   pass; 1 h fit 18 reruns on 2026-12-08 while 104 waited). A carried one is mutated again only when its file or a test file its last rerun ran changed
    since (`rerun.watch`); otherwise its survivors stand, free. So a test gap nobody fixes costs nothing
    each week and the time goes to new ones: the queue drains. Every mutant killed: `gone`, no call. Survivors: the judge sees them beside
    the code and says `live_bug` when one changes a value a caller would see, `not_a_bug` when all
@@ -206,8 +206,9 @@ test whether an agent can actually use the framework.
 
    The `unjudged` count is the **backlog**. The record's *Backlog* row and the PR say it against the
    last pass (`N waiting for the judge (last pass M)`), and the recital console warns when it grew
-   two passes in a row: the budget no longer covers the inflow, and you decide whether to raise
-   `SWEEP_USD`. Nothing ages out.
+   two passes in a row: a budget no longer covers the inflow, and you decide whether to raise it.
+   The warning names the one that held the newest pass's backlog, from each bug's `why`:
+   `SWEEP_USD` (the sweep's dollars) or `RERUN_BUDGET_S` (the mutation reruns' time). Nothing ages out.
 4. **Verify** (`verify.py`). Each open bug that no agent has checked yet, or checked before its fix
    landed (`reverify`, step 3), goes to a read-only
    `claude -p` agent in a sandboxed checkout at the SHA (`agent_sandbox.py`: no network, `~` is
@@ -460,7 +461,7 @@ night the judge pass (or a hand-started `--auto`) is running. Costs are each cal
 **Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every `fix` bug whose
 impact is `result`, `user` or `convention` (worst first) and every `decide` bug you answered `open`
 (briefed on your answer, else the recommendation), or the first N sessions, without you; `parked` bugs
-and the *Digest* are left to you, one session per bundle, one after another (`--dry-run` prints the briefs), with a live line
+and the *Digest* are left to you, one session per bundle, one working at a time; unattended (the nightly window, `--detach`) the next starts while one waits on its PR's CI, so the agents never overlap but the ~20 min CI wait is worked (`CI_OVERLAP` = 2); `--dry-run` prints the briefs, with a live line
 per step: spinner, elapsed time, the agent's tool calls and its latest; `pixi run agents` lists
 the agent as `auto-fix^`. On the usage limit it waits for the reset and resumes the same
 session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A bug with a landed fix
@@ -468,7 +469,12 @@ session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or
 holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<key>` /
 `fix-bundle-<key>`), runs it under the verify sandbox (no network, no `~/.config/gh`) with
 `acceptEdits` keeping edits in the worktree, then stages the diff, runs recital, resumes the agent
-to act on the findings and tag them, and runs recital again while that changed the diff (up to
+to act on the findings and tag them, and runs recital again while that changed the diff. The first
+round's brief makes the advisory same-shape notes (`**plausible**` fanout, `**inferred**` result) part
+of the fix, to fix here or tag, since an untagged one comes back as a new bug (`ADVISORIES_BRIEF`: on
+2026-12-08, 128 of 167 new findings came from fix branches); from round 2 the agent may change the diff
+only for a bug in its own lines, and tags new same-shape sites `shipped_with_finding` (`NARROW_BRIEF`),
+so the rounds settle. Up to
 `RECITAL_ROUNDS`, or once the session's agent has spent `BUNDLE_USD`, then it goes back to you; an agent that reverts its whole fix on a finding leaves
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same

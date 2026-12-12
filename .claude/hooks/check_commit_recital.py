@@ -78,6 +78,7 @@ For real emergencies only.
 """
 from __future__ import annotations
 
+import collections as _collections
 import json
 import os
 import pathlib
@@ -518,10 +519,15 @@ def _assertion_lines(text: str) -> list[str]:
 
 def _assertions_kept(path: str) -> bool:
     """The commit edits this held file but keeps every line that states what it expects — a fake
-    backend's reply reshaped, an import moved. Not what the gate guards: the repro still expects the
-    same thing. A deleted or renamed file (nothing staged at the old path) is never kept."""
+    backend's reply reshaped, an import moved, a new test added beside the repro. Not what the gate
+    guards: the repro still expects the same thing. A line it changed or dropped is an edit; one it
+    only adds is not. A deleted or renamed file (nothing staged at the old path) is never kept."""
     staged = _staged_text(path)
-    return bool(staged) and _assertion_lines(staged) == _assertion_lines(_head_text(path))
+    if not staged:
+        return False
+    left = _collections.Counter(_assertion_lines(staged))
+    left.subtract(_assertion_lines(_head_text(path)))
+    return all(n >= 0 for n in left.values())
 
 
 def reviewer_test_gate(message: str) -> str | None:
@@ -529,7 +535,7 @@ def reviewer_test_gate(message: str) -> str | None:
     renames or deletes a file carrying `RESULT-REVIEW: <slug>` needs `[<slug>: false_positive:
     <reason>]` in its message, which sends the finding to the owner (`record.shipped_reproduced`) —
     unless the commit moves the repro into a file of its own (`_relocated_slugs`), or leaves every
-    assertion line as it was (`_assertions_kept`)."""
+    assertion line it had in place, adding only new ones (`_assertions_kept`)."""
     pairs = {(s, o) for s, o, _ in _parse_pairs(message)}
     changed = _staged_changed_files()
     relocated = _relocated_slugs(changed)

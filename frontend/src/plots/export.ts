@@ -280,14 +280,18 @@ export function svgCircles(pts: ArrayLike<[number, number]> | [number, number][]
 }
 
 // small vector primitives (axes, gates, contours, labels)
-export function svgLine(x1: number, y1: number, x2: number, y2: number, o: { stroke: string; width?: number }): string {
-  return `<line x1="${r1(x1)}" y1="${r1(y1)}" x2="${r1(x2)}" y2="${r1(y2)}" stroke="${o.stroke}" stroke-width="${r1(o.width ?? 1)}"/>`
+// a gate whose rule missed on this parent: the canvas's setLineDash(GATE_MISS_DASH), an SVG `dash`
+export const GATE_MISS_DASH = [5, 4]
+const DASH = ` stroke-dasharray="${GATE_MISS_DASH.join(' ')}"`
+export function svgLine(x1: number, y1: number, x2: number, y2: number, o: { stroke: string; width?: number; dash?: boolean }): string {
+  return `<line x1="${r1(x1)}" y1="${r1(y1)}" x2="${r1(x2)}" y2="${r1(y2)}" stroke="${o.stroke}" stroke-width="${r1(o.width ?? 1)}"${o.dash ? DASH : ''}/>`
 }
-export function svgPolygon(pts: [number, number][], o: { stroke?: string; fill?: string; width?: number; opacity?: number }): string {
+export function svgPolygon(pts: [number, number][], o: { stroke?: string; fill?: string; width?: number; opacity?: number; dash?: boolean }): string {
   if (pts.length < 2) return ''
   const p = pts.map(q => `${r1(q[0])},${r1(q[1])}`).join(' ')
   const attrs = [`fill="${o.fill ?? 'none'}"`, o.stroke ? `stroke="${o.stroke}"` : '',
-    o.stroke ? `stroke-width="${r1(o.width ?? 1)}"` : '', o.opacity != null && o.opacity < 1 ? `stroke-opacity="${r1(o.opacity)}"` : '']
+    o.stroke ? `stroke-width="${r1(o.width ?? 1)}"` : '', o.opacity != null && o.opacity < 1 ? `stroke-opacity="${r1(o.opacity)}"` : '',
+    o.stroke && o.dash ? DASH.trim() : '']
   return `<polygon points="${p}" ${attrs.filter(Boolean).join(' ')}/>`
 }
 // `inner` clipped to the rect [x, y, w, h] — for marks that may run past a plot area (an open-ended
