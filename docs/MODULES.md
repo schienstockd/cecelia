@@ -1056,6 +1056,23 @@ the new one is absent: the form (`savedValueFor` in `paramValues.ts`) and every 
 { "key": "createUmap", "formerKeys": ["mergeUmap"], "label": "Calculate UMAP", "type": "bool", "default": true }
 ```
 
+**`absentDefault` — what a run logged before the param existed ran with.** When a new param's
+`default` changes behaviour (the old behaviour is now one option, not the default), a past run's
+logged params lack the key, and reading them against the spec default misdescribes it: the Methods
+text, the parameter table and chain-from-history would all say it ran the new behaviour. Set
+`absentDefault` to the option that matches the old behaviour; `run_params_as_ran(fn, params)`
+(`tasks/task/spec_leaves.jl`) fills it for a logged run without the key — the Methods text, a chain
+run's node table and RO-Crate (`node_params`), `_history_rows` (parameter table, chain-from-history) and
+`run_log_params_for_output` (the form's restore by output name, for a name with no banked
+`funParamsByName` blob) read through it. A run logged with no params stays unknown; a chain template's
+node params, a "Queue after" node and a banked funParams form blob (none stamped with defaults) are
+never filled, so a name banked before the param restores today's default.
+Top-level params only.
+
+```json
+{ "key": "cellRegion", "type": "select", "default": "blended", "absentDefault": "nearest", … }
+```
+
 **`labelUnit` — relabel a chipSelect's options with a physical quantity read off the SELECTED
 IMAGES.** Frontend-only, and it changes the label while leaving the `value` untouched, so the
 submitted params and `validate_params`' option check are unaffected.

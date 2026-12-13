@@ -176,6 +176,45 @@ end
     rm(proj.root; recursive = true)
 end
 
+@testset "Methods report — a run logged before a param existed reads its absentDefault, not the default" begin
+    # `cellRegion` (Cluster regions) came later, defaulting to "blended"; a window-graph run logged
+    # before it ran the per-tile assignment, which is the "nearest" option (cluster.json absentDefault)
+    run(params) = Dict{String,Any}("taskId" => "x", "fun" => "clustRegions.cluster", "status" => "done",
+                                   "at" => "2026-11-19T12:00:00", "params" => params)
+    base = Dict{String,Any}("basisPops" => ["Tcells/slow", "Tcells/fast"], "pooling" => "frame")
+    old = run(base)
+    @test Cecelia.run_params_as_ran("clustRegions.cluster", base)["cellRegion"] == "nearest"
+    txt = Cecelia._mr_methods_text("clustRegions.cluster", Any[old])
+    @test occursin("each cell took the region of its nearest window", txt)
+    @test !occursin("interpolated", txt)
+    # a run that logged the key keeps what it logged
+    newp = merge(base, Dict{String,Any}("cellRegion" => "blended"))
+    @test Cecelia.run_params_as_ran("clustRegions.cluster", newp)["cellRegion"] == "blended"
+    @test occursin("its region voted from its 15 nearest windows", Cecelia._mr_methods_text("clustRegions.cluster", Any[run(newp)]))
+    # a run logged with no params at all stays unknown: nothing is filled
+    @test isempty(Cecelia.run_params_as_ran("clustRegions.cluster", Dict{String,Any}()))
+    @test Cecelia._absent_param_defaults("clustRegions.cluster") == Dict{String,Any}("cellRegion" => "nearest")
+    # the parameter table (and chain-from-history, the same rows) reads the old run as Nearest window:
+    # changed from today's default
+    proj = create_project!(name = "methods-$(rand(1000:9999))")
+    img = add_image!(add_set!(proj; name = "s"); name = "img1")
+    write(Cecelia.run_log_path(img._dir), JSON3.write([old]))
+    rows = [r for r in history_params_table(proj, [img.uid]) if r["task"] == "clustRegions.cluster"]
+    @test occursin("cellRegion=nearest", only(rows)["changedFromDefault"])
+    # the form's restore by output name ("pick a name, get its settings back") restores Nearest window,
+    # so a re-run reproduces the old output (valueNameSuffix default → regions.default)
+    @test run_log_params_for_output(img._dir, "clustRegions.cluster", "default")["cellRegion"] == "nearest"
+    rm(proj.root; recursive = true)
+    # a chain run's `node_params` recorded before the param: the node table (and RO-Crate, which reads it)
+    np(p) = Cecelia._mr_node_params((; node_params = Dict("n" => p)), (; id = "n", fn = "clustRegions.cluster"))
+    @test occursin("cellRegion=nearest", np(base))
+    @test !occursin("cellRegion", np(merge(base, Dict{String,Any}("cellRegion" => "blended"))))
+    # a "Queue after" node recorded its unstamped template params: nothing is filled
+    wait = Cecelia._mr_node_params((; node_params = Dict("w" => Dict{String,Any}("waitFor" => "x"))),
+                                   (; id = "w", fn = "clustRegions.cluster", after_live = true))
+    @test !occursin("cellRegion", wait)
+end
+
 @testset "Methods report — a combination of two same-named pops names them apart" begin
     pop(path) = (; value_name = "Tcells", path)
     names = Cecelia._mr_pop_names([(nothing, Any[pop("/qc"), pop("/qc/OTI"), pop("/other"), pop("/other/OTI")])])
