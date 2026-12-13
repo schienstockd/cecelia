@@ -231,6 +231,7 @@ function _tracks_delete!(img, run; on_log = _ -> nothing)
                 (; propsPath = props, trackSource = run.key), task_run_dir(img._dir); on_log = on_log)
     ok || error("deleting track set '$(run.label)' failed — see the log")
     prune_stale_hmmfit!(props; on_log)   # the HMM state columns went with the track-derived `live.*`
+    prune_stale_hmm_qc!(img, vn; on_log) # … and so did those runs: their QC goes too
     _tracks_qc_after_delete!(img, vn, props, run.key; on_log)
     if isempty(label_track_sources(img, vn))
         _rm_if(img_track_props_path(img, vn); on_log)
@@ -301,17 +302,13 @@ function _hmm_delete!(img, run; on_log = _ -> nothing)
     end
     # per-run QC (`{vn}.{colName}`, hmm_states.jl / hmm_transitions.jl) — checked separately: the
     # table can be gone
-    for vn in run.value_names, fun in ("behaviour.hmm_states", "behaviour.hmm_transitions")
+    for vn in run.value_names, fun in _HMM_QC_FUNS
         _rm_if(qc_path(img, fun, "$vn.$(run.key)"); on_log)
     end
     # QC banked before it was keyed per run sits under the bare `vn`, written by whichever HMM run
     # finished last. It may describe a surviving run, so it goes only with the last HMM run on `vn`.
     for vn in run.value_names
-        cols = _run_obs_cols(img_label_props_path(img, vn))
-        any(c -> startswith(c, _HMM_STATE_PREFIX) || startswith(c, _HMM_TRANS_PREFIX), cols) && continue
-        for fun in ("behaviour.hmm_states", "behaviour.hmm_transitions")
-            _rm_if(qc_path(img, fun, vn); on_log)
-        end
+        prune_stale_hmm_qc!(img, vn; on_log)
     end
 end
 
@@ -408,6 +405,12 @@ function _lens_scores_delete!(img, run; on_log = _ -> nothing)
         label_props(p) |> drop_obs([col]) |> save!
         on_log("[INFO] lens score $(run.key): dropped $col from $(basename(p))")
     end
+    # lensQuery banks its QC under the bare `vn`, written by whichever lens finished last — so it may
+    # describe a surviving lens, and goes only with the last lens score column on `vn`
+    for vn in run.value_names
+        any(c -> startswith(c, LENS_SCORE_PREFIX), _run_obs_cols(img_label_props_path(img, vn))) && continue
+        _rm_if(qc_path(img, "clustRegions.lensQuery", vn); on_log)
+    end
 end
 
 """
@@ -424,6 +427,7 @@ drop_lens_scores!(img, key::AbstractString, value_name::AbstractString; on_log::
 # the unnamed run. Its auto-created filter pops stay (gating is never deleted — they apply again on a
 # re-run under the same name). Both aggregate routes write the same family, so one kind covers both.
 const _AGGREGATE_RE = r"^([^.]+)\.cell\.is\.aggregate(?:#(.+))?$"
+const _AGGREGATE_QC_FUNS = ("spatialAnalysis.detectAggregates", "spatialAnalysis.aggregatesMeshes")
 
 function _aggregates_list(img)
     out = AnalysisRun[]
@@ -439,10 +443,16 @@ end
 
 function _aggregates_delete!(img, run; on_log = _ -> nothing)
     pt, name = occursin("#", run.key) ? split(run.key, "#"; limit = 2) : (run.key, "")
-    label_props(img_label_props_path(img, run.value_name)) |> drop_obs(aggregate_run_cols(pt, name)) |> save!
-    isempty(name) && return
-    for fun in ("spatialAnalysis.detectAggregates", "spatialAnalysis.aggregatesMeshes")
-        _rm_if(qc_path(img, fun, aggregate_qc_key(run.value_name, name)); on_log)
+    p = img_label_props_path(img, run.value_name)
+    label_props(p) |> drop_obs(aggregate_run_cols(pt, name)) |> save!
+    for fun in _AGGREGATE_QC_FUNS
+        isempty(name) || _rm_if(qc_path(img, fun, aggregate_qc_key(run.value_name, name)); on_log)
+    end
+    # QC banked before runs had names sits under the bare `vn`, written by whichever unnamed run (one
+    # per pt) finished last — so it goes with the last unnamed run on `vn`. Named runs never wrote it.
+    any(c -> (m = match(_AGGREGATE_RE, c); m !== nothing && m.captures[2] === nothing), _run_obs_cols(p)) && return
+    for fun in _AGGREGATE_QC_FUNS
+        _rm_if(qc_path(img, fun, run.value_name); on_log)
     end
 end
 

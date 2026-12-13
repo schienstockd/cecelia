@@ -138,11 +138,17 @@ end
         @test !any(c -> occursin("#flow.T", c), obs())
         @test !("flow.track.approachIndex#flow.T" in col_names(label_props(tprops); data_type = :obs))
         aqc = Cecelia.qc_path(img, "spatialAnalysis.detectAggregates", "B.single"); mkpath(dirname(aqc)); write(aqc, "{}")
+        cqc = Cecelia.qc_path(img, "spatialAnalysis.detectAggregates", "B.clumps"); write(cqc, "{}")
+        # aggregate QC banked before runs had names: under the bare value name, the unnamed run's
+        laqc = Cecelia.qc_path(img, "spatialAnalysis.detectAggregates", "B"); write(laqc, "{}")
+        lmqc = Cecelia.qc_path(img, "spatialAnalysis.aggregatesMeshes", "B"); mkpath(dirname(lmqc)); write(lmqc, "{}")
         @test delete_analysis_run!(img, "aggregates", "flow#single", "B")
         @test !any(c -> endswith(c, "#single"), obs()) && !isfile(aqc)
         @test "flow.cell.is.aggregate#clumps" in obs() && "flow.cell.is.aggregate" in obs()
         @test delete_analysis_run!(img, "aggregates", "flow", "B")
         @test !("flow.cell.is.aggregate" in obs()) && "flow.cell.is.aggregate#clumps" in obs()
+        @test !isfile(laqc) && !isfile(lmqc)                # the last unnamed run takes the bare-vn QC
+        @test isfile(cqc)                                   # a named run's QC stays with its run
         @test delete_analysis_run!(img, "aggregates", "flow#clumps", "B")
         @test !any(c -> occursin("aggregate", c), obs())
         @test delete_analysis_run!(img, "graphs", "g1") && !isfile(Cecelia.img_spatial_graph_path(img, "g1"))
@@ -154,6 +160,49 @@ end
         @test !delete_analysis_run!(img, "hmm", "movement")
         @test_throws ArgumentError delete_analysis_run!(img, "nope", "x")
 
+        rm(proj.root; recursive = true)
+    end
+end
+
+# Every path that drops HMM columns for good (track-set delete, re-track write-back, track correction,
+# HMM run delete) takes those runs' QC with them: each per-run `{vn}.{colName}` record whose columns are
+# gone, and the legacy bare-`vn` record once no HMM column is left.
+@testset "HMM QC goes with the HMM columns a re-track drops" begin
+    fx = fixture_for(:cells, :real)                    # any real cell table: the HMM columns are made up
+    if fx === nothing
+        @test_skip "HMM QC prune (no real cells fixture)"
+    else
+        h5 = fixture_table(fx)
+        proj = create_project!(name = "hmmqc-test-$(rand(1000:9999))")
+        img  = add_image!(add_set!(proj; name = "s"); name = "a")
+        img.label_props = Dict("B" => "B.h5ad", "B.x" => "B.x.h5ad"); save!(img)
+        props = Cecelia.img_label_props_path(img, "B")
+        mkpath(dirname(props)); cp(h5, props)
+        labs = (label_props(props) |> select_cols(["label"]) |> as_df).label
+        label_props(props) |> add_obs(DataFrame("label" => labs, "live.cell.hmm.state.keep" => ones(length(labs)),
+                                                "live.cell.speed" => ones(length(labs)))) |> save!
+        q(fun, k) = (f = Cecelia.qc_path(img, fun, k); mkpath(dirname(f)); write(f, "{}"); f)
+        keep  = q("behaviour.hmm_states", "B.keep")          # its column is still there
+        gone  = q("behaviour.hmm_states", "B.gone")          # its columns went with the old tracks
+        goneT = q("behaviour.hmm_transitions", "B.gone")
+        bare  = q("behaviour.hmm_states", "B")               # legacy, may describe `keep`
+        other = q("behaviour.hmm_states", "B.x")             # another segmentation's legacy record
+        xrun  = q("behaviour.hmm_states", "B.x.r1")          # B.x's live run — not a run `x.r1` of B
+        img = init_object(proj.uid, img.uid)
+        Cecelia._after_write_back!(img, "B", props)
+        @test isfile(keep) && isfile(bare) && isfile(other)
+        @test !isfile(gone) && !isfile(goneT)
+        # the write-back drops every live.cell.* — the last HMM run goes, and with it the legacy record
+        label_props(props) |> drop_obs(["live.cell.hmm.state.keep", "live.cell.speed"]) |> save!
+        Cecelia._after_write_back!(img, "B", props)
+        @test !isfile(keep) && !isfile(bare)
+        @test isfile(other) && isfile(xrun)                  # B.x's own, not runs of B
+        # the other way round: B's live runs `x` / `x.r1` file as `B.x.json` / `B.x.r1.json` — pruning
+        # B.x (no HMM columns, no table) must not take them for B.x's legacy record or its run `r1`
+        label_props(props) |> add_obs(DataFrame("label" => labs, "live.cell.hmm.state.x" => ones(length(labs)),
+                                                "live.cell.hmm.state.x.r1" => ones(length(labs)))) |> save!
+        Cecelia.prune_stale_hmm_qc!(img, "B.x")
+        @test isfile(other) && isfile(xrun)
         rm(proj.root; recursive = true)
     end
 end
