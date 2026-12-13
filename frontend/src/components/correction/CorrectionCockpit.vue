@@ -57,7 +57,7 @@ import { KEY_HINT, type TrackSchemeAction } from '../../utils/trackSchemeKeymap'
 import { buildFocusViewState } from '../../utils/viewer/focusOnCell'
 import { fetchPickLabels } from '../../utils/viewer/pickSelection'
 import { overlaysUrl, type OverlayPayload } from '../../utils/viewerOverlays'
-import { getJson, postJson } from '../../utils/api'
+import { getJson, postJson, tryApi } from '../../utils/api'
 import {
   sortLabels, nextIndex, prevIndex, clampIndex, pageSummary,
   type ReviewLabel, type ReviewSort,
@@ -189,20 +189,24 @@ const labelActionsAtT = computed<LabelAction[]>(() =>
 const reviewSort = ref<ReviewSort>('id-asc')
 const reviewIndex = ref<number>(0)
 const overlays = ref<OverlayPayload | null>(null)
+/** Why the centroids didn't load (the overlays route's row cap, a 404, a 500) — '' when they did.
+ *  Without it the pager lists the labels but Prev/Next can't fly to any, with no word why. */
+const overlaysErr = ref('')
 let overlayReq = 0
 
 async function reloadOverlays(): Promise<void> {
   if (!projectUid.value || !imageUid.value || !valueName.value) {
     overlays.value = null
+    overlaysErr.value = ''
     return
   }
   const seq = ++overlayReq
-  try {
-    const url = overlaysUrl({ projectUid: projectUid.value, imageUid: imageUid.value,
-                              valueName: valueName.value })
-    const j = await getJson<OverlayPayload>(url)
-    if (seq === overlayReq) overlays.value = j
-  } catch { if (seq === overlayReq) overlays.value = null }
+  const url = overlaysUrl({ projectUid: projectUid.value, imageUid: imageUid.value,
+                            valueName: valueName.value })
+  const r = await tryApi(getJson<OverlayPayload>(url))
+  if (seq !== overlayReq) return
+  overlays.value = r.ok ? r.data : null
+  overlaysErr.value = r.ok ? '' : r.error
 }
 // Fetch once when Review mode is opened (or the labels change). Cheap enough to not need a cache
 // across mode switches — a stale overlay after a correction Apply would show old coords, which is
@@ -644,6 +648,9 @@ const currentKey = computed(() => isLabelMode.value ? labelKey.value : trackKey.
         </template>
 
         <template v-else>
+          <div v-if="currentKey && overlaysErr" class="cockpit-placeholder cc-muted-error cc-fs-sm">
+            No centroids: {{ overlaysErr }}
+          </div>
           <div v-if="!currentKey" class="cockpit-placeholder cc-fs-sm cc-muted">
             Pick a labels set to enable Review.
           </div>

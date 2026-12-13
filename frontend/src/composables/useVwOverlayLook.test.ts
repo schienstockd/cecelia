@@ -4,8 +4,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { computed, ref } from 'vue'
+const getJsonMock = vi.hoisted(() => vi.fn())
+vi.mock('../utils/api', async orig => ({ ...(await orig<typeof import('../utils/api')>()), getJson: getJsonMock }))
 import { useVwOverlayLook } from './useVwOverlayLook'
 import { useSettingsStore } from '../stores/settings'
+import { useViewerStore } from '../stores/viewer'
 import { eyeKey, popEyeOn } from '../utils/viewer/popEyes'
 import type { OverlayPayload } from '../utils/viewerOverlays'
 import type { ViewerMeta } from '../utils/volumeViewer'
@@ -52,5 +55,51 @@ describe('useVwOverlayLook — track-cluster eyes across a refetch', () => {
     // /tc/a deleted and recreated: same path, new uid
     look.reconcileTrackclustEyesFor(VN, payload([{ path: '/tc/a', uid: 'new' }]))
     expect(popEyeOn(look.ribbonEyes.value, VN, 'trackclust', '/tc/a', true)).toBe(true)
+  })
+})
+
+// The mask's own overlays fetches (coloured by a column, or by track clusters). The shown segmentation
+// has a cell table, so a failure is the row cap or a server error: the mask keeps the per-id palette
+// AND the panel says why — never a palette passing for the column's colours with no word.
+describe('useVwOverlayLook — a failed mask-colour fetch is reported', () => {
+  const SET = 'S'
+  function maskSetup(maskColour: 'colourBy' | 'trackclust') {
+    const m = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, String(v)) },
+                                    removeItem: (k: string) => { m.delete(k) }, key: () => null, length: 0 })
+    vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {} })
+    setActivePinia(createPinia())
+    const settings = useSettingsStore()
+    settings.viewerMaskColour = maskColour
+    settings.setColourBy(SET, 'area', maskColour === 'trackclust')
+    useViewerStore().setPreviewLabels({ valueName: VN, imageUid: IMG, projectUid: 'p' })
+    return useVwOverlayLook({
+      projectUid: 'p', imageUid: IMG, meta: ref<ViewerMeta | null>(null), valueName: ref(''), setUid: computed(() => SET),
+      redraw: () => {}, rebuildOverlays: () => {}, loadOverlays: async () => {}, loadTracks: async () => {},
+      applyPopEyes: () => {}, trackclustPayloadsCb: () => '',
+    })
+  }
+
+  it('colour by a column: a capped fetch keeps the palette and says why', async () => {
+    getJsonMock.mockRejectedValue(new Error('too many rows'))
+    const look = maskSetup('colourBy')
+    expect(look.spec.maskColour).toBe('colourBy')
+    await look.loadMaskColourBy()
+    expect(look.overlaysErr.value).toBe(`Mask colour ${VN}: too many rows`)
+  })
+
+  it('colour by track clusters: a failed fetch keeps the palette and says why', async () => {
+    getJsonMock.mockRejectedValue(new Error('HTTP 500'))
+    const look = maskSetup('trackclust')
+    expect(look.spec.maskColour).toBe('trackclust')
+    await look.loadMaskTrackclust()
+    expect(look.maskTrackclust.value).toBeNull()
+    expect(look.overlaysErr.value).toBe(`Mask track clusters ${VN}: HTTP 500`)
+  })
+
+  it('fetchTrackclustPayload hands a failure to its caller, not a silent null', async () => {
+    getJsonMock.mockRejectedValue(new Error('HTTP 404'))
+    const look = maskSetup('trackclust')
+    await expect(look.fetchTrackclustPayload(VN, '')).rejects.toThrow('HTTP 404')
   })
 })

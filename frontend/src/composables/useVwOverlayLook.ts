@@ -34,7 +34,7 @@ import {
 } from '../utils/maskPopTable'
 import { toHex as rgbHex } from '../utils/colour'
 import { POPULATION_PALETTE } from '../plots/plot'
-import { getJson, postJson, tryApi } from '../utils/api'
+import { errorMessage, getJson, postJson, tryApi } from '../utils/api'
 import type { Ref, ComputedRef } from 'vue'
 import type { VwPopLayer } from '../components/viewerWindow/VwPopulationsSection.vue'
 
@@ -422,26 +422,32 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
   const maskTable = computed(() => maskPopLayers.value.length ? maskPopTable(maskPopLayers.value) : null)
   watch(maskTable, () => d.redraw())
   /** One segmentation's track-cluster pops (`popType=trackclust`) — the ribbons' and the mask's one
-   *  fetch. `null` when it failed (no cell table); a segmentation without track clusters has `pops: []`.
+   *  fetch. Only segmentations with a cell table are asked for, so a failed fetch (the row cap, a 404,
+   *  a 500) THROWS: each caller puts the reason in the panel (`overlaysErr`) rather than drawing
+   *  nothing with no word why. A segmentation without track clusters has `pops: []`.
    *  Carries the colour-by column's values, so the ribbons ('colour by' mode) and the mask shade by it as
    *  the dots do; `trackclustPayloadsCb` is the column the cached ribbons' payloads were fetched with. */
   async function fetchTrackclustPayload(vn: string, cb: string): Promise<OverlayPayload | null> {
     if (!projectUid || !imageUid) return null
-    try {
-      return await getJson<OverlayPayload>(overlaysUrl({ projectUid, imageUid, valueName: vn, popType: 'trackclust',
-                                                         colourBy: cb || undefined }), { cache: 'no-store' })
-    } catch { return null }
+    return await getJson<OverlayPayload>(overlaysUrl({ projectUid, imageUid, valueName: vn, popType: 'trackclust',
+                                                       colourBy: cb || undefined }), { cache: 'no-store' })
   }
   async function loadMaskTrackclust() {
     const vn = spec.maskColour === 'trackclust' ? maskName.value : ''
     const cb = colourBy.value
     if (!vn || !projectUid || !imageUid) { maskTrackclust.value = null; return }
-    // null = no cell table: the palette, as for pops. The ribbons' payload only when fetched with this column.
+    // The ribbons' payload only when fetched with this column.
     const cached = d.trackclustPayloadsCb() === cb ? trackclustPayloads.value.get(vn) : undefined
-    const payload = cached ?? await fetchTrackclustPayload(vn, cb)
+    let payload: OverlayPayload | null = cached ?? null
+    let err = ''
+    if (!cached) {
+      try { payload = await fetchTrackclustPayload(vn, cb) } catch (e) { err = errorMessage(e) }
+    }
     if (payload && !cached) reconcileTrackclustEyesFor(vn, payload)
     // a later mask / mode / column change has overtaken this fetch
     if (spec.maskColour !== 'trackclust' || maskName.value !== vn || colourBy.value !== cb) return
+    // a failure falls back to the per-id palette, as for pops — and says why
+    if (err) overlaysErr.value = `Mask track clusters ${vn}: ${err}`
     maskTrackclust.value = payload ? { vn, payload } : null
   }
   watch([() => spec.maskColour, maskName, colourBy], () => { void loadMaskTrackclust() })
@@ -455,14 +461,18 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
     if (!vn || !cb || !projectUid || !imageUid) { maskColourBy.value = null; return }
     const have = popLayers.value.find(l => l.vn === vn && l.payload.colourBy === cb)?.payload
     let payload: OverlayPayload | null = have ?? null
+    let err = ''
     if (!payload) {
       try {
         payload = await getJson<OverlayPayload>(overlaysUrl({ projectUid, imageUid, valueName: vn, popType: 'flow', colourBy: cb }),
                                                 { cache: 'no-store' })
-      } catch { payload = null }
+      } catch (e) { err = errorMessage(e) }
     }
     // a later mask / mode / column change has overtaken this fetch
     if (spec.maskColour !== 'colourBy' || maskName.value !== vn || colourBy.value !== cb) return
+    // the shown segmentation has a cell table, so a failure is the row cap or a server error: the
+    // per-id palette, with the reason in the panel — never a palette passing for this column's colours
+    if (err) overlaysErr.value = `Mask colour ${vn}: ${err}`
     maskColourBy.value = payload ? { vn, colourBy: cb, payload } : null
   }
   watch([() => spec.maskColour, maskName, colourBy], () => { void loadMaskColourBy() })
