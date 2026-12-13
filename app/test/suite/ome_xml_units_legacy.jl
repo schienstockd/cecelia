@@ -304,6 +304,41 @@
         end
     end
 
+    # A time-lapse z-stack imported before per-axis units: the import synced its meta into the store,
+    # writing the shared µm onto z, so the store now reads z = 2000 micrometer and the repair above has
+    # nothing to go on. Resync leaves Z at 2000, so QC must say the unit may be unconverted.
+    @testset "legacy time-lapse whose store z was relabelled: QC names the unit" begin
+        proj = create_project!(name = "legacy-tl-$(rand(1000:9999))")
+        s = add_set!(proj; name = "set")
+        img = add_image!(s; name = "legacy-tl", meta = Dict{String,Any}(
+            "SizeZ" => 10, "SizeT" => 5, "PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5,
+            "PhysicalSizeZ" => 2000.0, "PhysicalSizeUnit" => "micrometer",
+            "TimeIncrement" => 30.0, "TimeIncrementUnit" => "second"))
+        root = joinpath(img_zero_dir(img), "img.ome.zarr")
+        series_store(root; axes = ["t", "z", "y", "x"], scale = [30.0, 2000.0, 0.5, 0.5],
+                     units = Dict("t" => "second", "x" => "micrometer", "y" => "micrometer", "z" => "micrometer"))
+        mkpath(joinpath(root, "0", "0"))
+        write(joinpath(root, "0", "0", ".zarray"), JSON3.write(Dict("shape" => [5, 10, 8, 8])))
+        img.filepath["default"] = "img.ome.zarr"
+        img.filepath[VERSIONED_ACTIVE_KEY] = "default"
+        save!(img)
+        @test resync_ome_meta!(init_object(proj.uid, img.uid))
+        m = init_object(proj.uid, img.uid).meta
+        @test m["PhysicalSizeZ"] == 2000.0                # nothing left to repair it from
+        f = Cecelia.metadata_qc_findings(m)
+        @test [x["code"] for x in f] == ["metadata.z_spacing_maybe_unconverted"]
+        @test f[1]["detail"]["field"] == "z" && f[1]["detail"]["suggested"] ≈ 2.0   # 2000 nm = 2 µm
+        # the other way (a mm-scale Z: 0.002 beside 0.5 µm) is a factor of 1/1000
+        @test [x["code"] for x in Cecelia.metadata_qc_findings(merge(m, Dict{String,Any}("PhysicalSizeZ" => 0.002)))] ==
+              ["metadata.z_spacing_maybe_unconverted"]
+        # not a time-lapse (resync repairs those), a ratio (60) that /1000 is no ordinary voxel either, or Z carries
+        # its own unit (only a per-axis reader writes one) → the generic unusual-ratio finding
+        for extra in (Dict{String,Any}("SizeT" => 1), Dict{String,Any}("PhysicalSizeZ" => 30.0),
+                      Dict{String,Any}("PhysicalSizeZUnit" => "micrometer"))
+            @test [x["code"] for x in Cecelia.metadata_qc_findings(merge(m, extra))] == ["metadata.z_spacing_unusual"]
+        end
+    end
+
     # An axis left in its own unit because it has no known factor: its unit is flagged like the shared
     # one, and the Z ratio isn't computed as if it were µm.
     @testset "QC flags an unconvertible per-axis unit" begin

@@ -222,6 +222,13 @@ describe('searchRefs', () => {
     expect(searchRefs('bayes', src)[0].ref).toEqual({ kind: 'task', funName: 'tracking.bayesian_tracking' })
   })
   it('caps the list', () => expect(searchRefs('e', src, 1)).toHaveLength(1))
+  it('matches every word anywhere, in any order, like every other list search', () => {
+    const s = { sets: [{ uid: 'aaaaaa', name: 'cohort', images: [{ uid: 'bbbbbb', name: 'day3_spleen' }] }], tasks: [] }
+    expect(searchRefs('spleen day3', s).map(c => c.label)).toEqual(['day3_spleen'])
+    expect(searchRefs('spleen day4', s)).toEqual([])
+    // a word may be met by the uid
+    expect(searchRefs('spleen bbbb', s).map(c => c.label)).toEqual(['day3_spleen'])
+  })
 })
 
 describe('viewerRefFor', () => {

@@ -146,7 +146,14 @@ end
         run!("2026-12-02T10:00:00")                      # Cluster regions re-run under the same suffix
         @test lens(img).label == "lens1 (stale — re-run Find similar)"
         @test lens(img).key == "lens1"                   # identity unchanged: the delete still finds it
+        # lensQuery banks its QC under the bare value name, by whichever lens finished last
+        write_qc(img, "clustRegions.lensQuery", "B", Any[]; metrics = Dict{String,Any}("nScored" => 1))
+        lqc = Cecelia.qc_path(img, "clustRegions.lensQuery", "B")
+        label_props(props) |> add_obs(DataFrame("label" => labs, "spatial.lens.lens2" => zeros(length(labs)))) |> save!
         @test delete_analysis_run!(init_object(proj.uid, img.uid), "lensScores", "lens1")
         @test !isfile(Cecelia.lens_record_path(props))   # the record goes with its scores
+        @test isfile(lqc)                                # may describe lens2, which survives
+        Cecelia.drop_lens_scores!(init_object(proj.uid, img.uid), "lens2", "B")
+        @test !isfile(lqc)                               # the last lens on B takes it
     end
 end

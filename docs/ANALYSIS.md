@@ -682,7 +682,10 @@ RO-Crate 1.1; 0.6 also resolves but moves to RO-Crate 1.3, which consumers have 
 - one `CreateAction` per node × image run-log entry, with the task as a `SoftwareApplication`
   `instrument`, its inputs (the run log's `inputs`) and output by path, `startTime` / `endTime`, and
   `actionStatus` (done → Completed; failed, cancelled, interrupted → Failed with `error`; still running →
-  Active). A node that never ran on an image has no action; the methods report says why;
+  Active). A node that never ran on an image has no action; the methods report says why. A node chain
+  reuse kept (`reused`, docs/SCHEDULER.md → *Reuse unchanged steps*) gets an action named "… (reused)"
+  that points at the earlier task it kept, with that output as its `result` but no times or agent — and
+  the run's own action does not claim that output as a result (a step that reads it names it as an input);
 - Cecelia as a `SoftwareApplication` per recorded `ceceliaVersion`, identified by its release tag or by
   `ceceliaCommit` when the entries carry one, citing the Cecelia paper;
 - each task's `cite` DOIs, when the parameter table carries them, as `ScholarlyArticle`s with

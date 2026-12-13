@@ -282,7 +282,7 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
         for e in (archive ? read_run_log_history(img) : read_run_log(img))
             r = run_log_row(e)
             r.status == "done" || continue
-            push!(rows, (; r.fn, r.params, r.at, uid, r.legacy, r.taskId, r.group_keys))
+            push!(rows, (; r.fn, params = run_params_as_ran(r.fn, r.params), r.at, uid, r.legacy, r.taskId, r.group_keys))
         end
     end
     rows

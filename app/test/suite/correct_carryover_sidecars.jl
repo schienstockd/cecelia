@@ -93,11 +93,15 @@ end
                                 on_log = _ -> nothing) !== nothing
         Cecelia.put_props_sidecar_entry!(Cecelia._carryover_sidecar_path(img._dir, "hmmfit"), "gone",
                                          Dict("numStates" => 3))
+        # …and so does that run's QC, once the restore settles which columns are back
+        hq(k) = (f = Cecelia.qc_path(img, "behaviour.hmm_states", k); mkpath(dirname(f)); write(f, "{}"); f)
+        gone_qc, tc_qc = hq("imp.gone"), hq("imp.tc")
         @test Cecelia._run_task(Cecelia.MeasureLabels(), img, measure; on_log = _ -> nothing) !== nothing
         @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverRestore(), img, cparams;
                                 on_log = _ -> nothing) !== nothing
         @test Cecelia.hmm_fit_entry(props, "gone") === nothing
         @test Cecelia.hmm_fit_entry(props, "tc") !== nothing
+        @test !isfile(gone_qc) && isfile(tc_qc)
 
         # (4) the real composite hands its steps one run id, so its own restore is accepted
         _seed_runs!(props)
@@ -116,6 +120,7 @@ end
         @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverSnapshot(), img, cparams;
                                 on_log = _ -> nothing) !== nothing
         @test Cecelia._run_task(Cecelia.MeasureLabels(), img, measure; on_log = _ -> nothing) !== nothing
+        stale_qc = hq("imp.tc")                                 # its run's columns won't come back
         for other in (Dict{String,Any}("valueName" => "imp"),
                       Dict{String,Any}("valueName" => "imp", Cecelia.COMPOSITE_RUN_ID_KEY => "run-b"))
             @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverRestore(), img, other;
@@ -124,6 +129,7 @@ end
             @test !("live.cell.hmm.state.tc" in col_names(label_props(props); data_type = :obs))
             @test Cecelia.hmm_fit_entry(props, "tc") === nothing
             @test Cecelia._clustfeatures_entry(props, "k1") === nothing
+            @test !isfile(stale_qc)                             # …nor its HMM QC stay behind
         end
     end
 end

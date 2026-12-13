@@ -5,7 +5,7 @@ min_component_size 20 suppresses speckle. Both of those also delete apoptotic bo
 legitimately small. So the two passes want OPPOSITE settings, which is what the two-pass class is
 for -- now with per-pass seed_blur_sigma and its own size floor.
 
-  pass 1 (cells)   seed_blur 8, seed_size 34, min_component_size 60
+  pass 1 (cells)   seed_blur 5, seed_size 14, min_component_size 60
   pass 2 (bodies)  seed_blur 0, seed_size 7,  min_component_size_small 6
 
 Pass 2 only ever runs on what pass 1 left behind (`mask_remaining`), so it cannot re-cut cells.

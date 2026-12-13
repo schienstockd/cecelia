@@ -65,6 +65,55 @@ function _history_leaves(fn::String)::Union{Dict{String,_HistoryLeaf},Nothing}
     _spec_leaf_params!(out, _task_spec(task))
 end
 
+# Top-level params of task `fn` (a composite's steps too, by `_step_default_counts`, as
+# `_history_param_defaults` reads `default`) that declare
+# `absentDefault`, by key: what a run logged WITHOUT that key ran with — the behaviour before the param
+# existed, which its `default` (what a new run gets) may not be. A repeatable group's entries are not
+# filled. docs/MODULES.md → *Fields any param may carry*.
+function _absent_param_defaults(fn::AbstractString)::Dict{String,Any}
+    task = try _task_from_fun_name(String(fn)) catch; nothing end
+    out = Dict{String,Any}()
+    task === nothing && return out
+    specs = task isa CompositeTask ? Any[_task_spec(s) for s in _composite_steps(task)] : Any[]
+    push!(specs, _task_spec(task))
+    walk!(d, ps) = for p in something(ps, Any[])
+        p isa AbstractDict || continue
+        t = string(get(p, "type", ""))
+        t == "group" && get(p, "repeatable", false) == true && continue
+        t in ("section", "group") && (walk!(d, get(p, "params", nothing)); continue)
+        k = string(get(p, "key", ""))
+        isempty(k) || !haskey(p, "absentDefault") || haskey(d, k) || (d[k] = p["absentDefault"])
+    end
+    for (i, sp) in enumerate(specs)
+        sp isa AbstractDict || continue
+        d = Dict{String,Any}(); walk!(d, get(sp, "params", nothing))
+        for (k, v) in d
+            (_step_default_counts(i, k) && !haskey(out, k)) && (out[k] = v)
+        end
+    end
+    out
+end
+
+"""
+    run_params_as_ran(fn, params) -> Dict
+
+A run-log entry's params (`run_log_row(e).params`) with each `absentDefault` the run did not log
+filled in — what the run ran with, as opposed to what a new run would get. Run-log params are
+stamped with every spec default at run time, so a key missing from them means the run predates the
+param. Params that are empty (a run logged before params were recorded) are returned as they are:
+unknown. For any record stamped with spec defaults: run-log params and a chain run's `node_params`
+(`_record_node_params`). Not for a chain template's own node params or a funParams form blob, which
+omit defaults.
+"""
+function run_params_as_ran(fn::AbstractString, params::AbstractDict)::Dict{String,Any}
+    out = Dict{String,Any}(string(k) => v for (k, v) in params)
+    isempty(out) && return out
+    for (k, v) in _absent_param_defaults(fn)
+        haskey(out, k) || (out[k] = deepcopy(v))
+    end
+    out
+end
+
 # A population picker value that means the whole segmentation, not a gated population.
 _whole_pop(v::AbstractString) = is_root(v) || v == "NONE"
 

@@ -1441,7 +1441,8 @@ breakdown live (`pass 1: 36, pass 2: 4`) and warns when a pass contributed nothi
 
 That warning is the common failure, and it is a config error rather than a bug: **the two passes
 have to want opposite settings.** Coastal's own tuned pair (`two_pass_movie.py`, in pixels) against
-the form, which is in µm — at 0.33 µm/px on `zolIMa/fXgbTl`:
+the form, which is in µm — at 0.33 µm/px on `zolIMa/fXgbTl`. The pixel values are the script's;
+`python/cecelia/tests/test_segmentation_two_pass_table.py` fails when the two drift:
 
 | form control | pass 1 (cells) | pass 2 (fragments) |
 |---|---|---|
@@ -1449,8 +1450,8 @@ the form, which is in µm — at 0.33 µm/px on `zolIMa/fXgbTl`:
 | Seed blur | 1.75 µm (5 px) | **0** |
 | Foreground threshold | 0.3 | 0.3 |
 | Growing threshold | 0.3 | 0.4 |
-| Embedding blur | 0.5 µm (1.5 px) | 0.25 µm (0.75 px) |
-| Min fragment | 6.5 µm² (59 px) | 0.5 µm² (4.5 px) |
+| Embedding blur | 0.5 µm (1.5 px) | 0.33 µm (1 px) |
+| Min fragment | 6.5 µm² (60 px) | 0.65 µm² (6 px) |
 | Merge threshold | 0.65 | 0.60 |
 
 The two bolded-by-absence rows carry the whole idea. **Seed blur** must be heavy on pass 1 (so one

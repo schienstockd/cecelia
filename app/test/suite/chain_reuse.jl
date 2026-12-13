@@ -90,6 +90,28 @@ _reused(run, uid, nid) = run.image_states[uid][nid].reused
     end
 end
 
+@testset "Reuse: a run's RO-Crate names each reused step and the earlier task it kept" begin
+    _with_reuse_project() do proj, uid, img, _
+        first = _reuse_run(proj, uid; reuse = true)
+        tr, ts = first.image_states[uid]["r"].task_id, first.image_states[uid]["s"].task_id
+        second = _reuse_run(proj, uid; reuse = true)
+        f = Dict(Cecelia.chain_run_ro_crate_files(proj, second.id))
+        graph = Dict(String(e[Symbol("@id")]) => e for e in JSON3.read(f["ro-crate-metadata.json"])[Symbol("@graph")])
+        for (nid, tid) in (("r", tr), ("s", ts))
+            aid = Cecelia._roc_local("run/$(second.id)/$nid/$uid")
+            a = get(graph, aid, nothing)
+            @test a !== nothing                          # an action for the step, not silence
+            a === nothing && continue
+            @test endswith(String(a[:name]), "(reused)")
+            @test occursin("reused", String(a[:description])) && occursin(tid, String(a[:description]))
+            @test !haskey(a, :startTime) && !haskey(a, :agent)   # the earlier run's, not this one's
+            @test aid in [String(x[Symbol("@id")]) for x in graph["./"][:mentions]]
+        end
+        # the run made nothing: a reused output is not credited to it as a result
+        @test !haskey(graph[Cecelia._roc_local("run/$(second.id)")], :result)
+    end
+end
+
 @testset "Reuse: a changed param re-runs that node and what follows it" begin
     _with_reuse_project() do proj, uid, img, _
         _reuse_run(proj, uid; reuse = true)
@@ -292,5 +314,12 @@ end
         rows(id) = [l for l in split(methods_report(proj; run_id = id)["markdown"], '\n') if occursin("| `reuseTest.", l)]
         @test length(rows(second.id)) == 2 && all(l -> occursin("reused 1/1", l) && !occursin("done", l), rows(second.id))
         @test all(l -> occursin("done 1/1", l), rows(first_id))
+        # …and names the earlier task each reused node kept, and the run's parameter table has the rows
+        # of the entries that made those outputs (the run reused them: they are its methods)
+        first = load_chain_run(proj, first_id)
+        tr, ts = first.image_states[uid]["r"].task_id, first.image_states[uid]["s"].task_id
+        @test any(l -> occursin("kept task $tr", l), rows(second.id)) && any(l -> occursin("kept task $ts", l), rows(second.id))
+        tasks(id) = sort!(unique(string(get(r, "task", "")) for r in methods_report(proj; run_id = id)["table"]))
+        @test tasks(second.id) == tasks(first_id) == ["reuseTest.relabel", "reuseTest.summarise"]
     end
 end

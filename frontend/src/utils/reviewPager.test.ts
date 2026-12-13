@@ -65,3 +65,19 @@ describe('pageSummary', () => {
     expect(pageSummary(-1, 27)).toBe('— of 27')
   })
 })
+
+// Review's centroids come from one overlays fetch. A failure (the route's row cap, a 404, a 500)
+// leaves the pager listing labels it cannot fly to: the cockpit must say why, not swallow it.
+describe('CorrectionCockpit Review — a failed centroid fetch is reported', () => {
+  const src = (import.meta.glob('/src/components/correction/CorrectionCockpit.vue', { query: '?raw', import: 'default', eager: true }) as
+    Record<string, string>)['/src/components/correction/CorrectionCockpit.vue']
+
+  it('reloadOverlays keeps the reason, and the Review template shows it', () => {
+    const at = src.indexOf('async function reloadOverlays(')
+    expect(at).toBeGreaterThan(0)
+    const body = src.slice(at, src.indexOf('\n}\n', at))
+    expect(body).not.toMatch(/catch\s*\{/)
+    expect(body).toContain("overlaysErr.value = r.ok ? '' : r.error")
+    expect(src).toMatch(/v-if="currentKey && overlaysErr"[^>]*>\s*No centroids: \{\{ overlaysErr \}\}/)
+  })
+})

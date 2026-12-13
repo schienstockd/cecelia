@@ -774,6 +774,8 @@ describe('seedRendererOverlays', () => {
     ['async function loadGraphs(', 'watch(() => graphSuffixes', '`Graph ${sfx}: ${errorMessage(e)}`'],
     ['async function loadEdges(', 'watch(() => edgeNames', '`Region edge ${n}: ${errorMessage(e)}`'],
     ['async function loadTracks(', 'const trackclustOn =', '`Tracks ${vn}: ${errorMessage(e)}`'],
+    // the track-cluster ribbons' second fetch, per segmentation (`fetchTrackclustPayload` throws)
+    ['const tcVns = names', 'void loadMaskTrackclust()', '`Track clusters ${vn}: ${errorMessage(e)}`'],
   ])('%s reports a failed fetch in the panel', (start, end, msg) => {
     const body = fnBody(start, end)
     expect(body.length).toBeGreaterThan(0)

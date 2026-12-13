@@ -113,6 +113,9 @@ end
     s = [(1e4, 1e4), (1e4 + 1, 1e4 + 1), (1e4 + 2, 1e4 + 2 + 1e-9), (1e4 + 9, 1e4 + 9)]
     @test Cecelia.template_centre(PolygonGate("x", "y", s)) == (sum(first, s) / 4, sum(last, s) / 4)
     @test Cecelia.template_size(PolygonGate("x", "y", L)) == (2.0, 3.0)
+    # a rectangle's centre is its midpoint: x (1+3)/2, y (2+6)/2 — asymmetric, no zero coordinate, so
+    # a sign slip on either axis gives a different point
+    @test Cecelia.template_centre(RectangleGate("x", "y", 1.0, 3.0, 2.0, 6.0)) == (2.0, 4.0)
 
     # the grid: each axis from its 0.1 % quantile − 3 bandwidths to its 99.9 % quantile + 3 bandwidths, and
     # the density at every point the Gaussian product-kernel sum over the cells (binning error ≲ 1 %)
@@ -133,4 +136,38 @@ end
     m = follow_mode(x, y, (-100.0, 2.0))
     @test m !== nothing && all(abs.(m .- (1.0, 2.0)) .< 0.3)
     @test follow_mode(x, y, (-100.0, -100.0)) === nothing
+end
+
+@testset "follow rule: the climb starts at the grid point nearest the start, and none from zero density" begin
+    # two clouds, one the exact mirror of the other through the midpoint 2: by that symmetry the density
+    # is symmetric about 2, so 2 is the saddle between them along the axis that joins them. A start a
+    # little over one grid step past it, on one side, climbs to that side's cloud — not across the saddle.
+    rng = MersenneTwister(5)
+    a = 0.5 .* randn(rng, 1000); b = 0.5 .* randn(rng, 1000)
+    u = [a; 4.0 .- a]; v = [b; b]                      # clouds at 0 and 4 along u
+    for (xs, ys, axis) in ((u, v, 1), (v, u, 2))       # the clouds side by side in x, then in y
+        _, (_, dx), (_, dy) = Cecelia._follow_density(xs, ys, 1.0)
+        step = axis == 1 ? dx : dy
+        near(o) = axis == 1 ? (2.0 + o, 0.0) : (0.0, 2.0 + o)
+        hi = follow_mode(xs, ys, near(1.2step))       # past the saddle, toward the cloud at 4
+        lo = follow_mode(xs, ys, near(-1.2step))      # the mirror start, toward the cloud at 0
+        @test hi !== nothing && abs(hi[axis] - 4.0) < 0.3 && abs(hi[3-axis]) < 0.3
+        @test lo !== nothing && abs(lo[axis]) < 0.3 && abs(lo[3-axis]) < 0.3
+    end
+
+    # a start where the density is exactly zero — beyond the kernel's reach of every cell — returns
+    # nothing (the docstring), even right next to a grid point inside that reach. A big cloud at 0 and a
+    # small one far off at 20 leave a zero gap between them.
+    rng = MersenneTwister(9)
+    x = [0.3 .* randn(rng, 1900); 20.0 .+ 0.3 .* randn(rng, 100)]
+    y = 0.3 .* randn(rng, 2000)
+    dens, (ax, dx), (ay, dy) = Cecelia._follow_density(x, y, 1.0)
+    j = round(Int, -ay / dy) + 1                       # the grid row through y = 0
+    i = round(Int, -ax / dx) + 1                       # from the big cloud's centre, step right …
+    while dens[i, j] > 0; i += 1; end                  # … to the first grid point out of reach
+    @test dens[i-1, j] > 0 && dens[i, j] == 0 && 1.0 < ax + (i - 1) * dx < 19.0   # in the gap
+    @test follow_mode(x, y, (ax + (i - 1) * dx, ay + (j - 1) * dy)) === nothing
+    # one step back, inside the reach, it climbs to the big cloud
+    m = follow_mode(x, y, (ax + (i - 2) * dx, ay + (j - 1) * dy))
+    @test m !== nothing && all(abs.(m) .< 0.3)
 end

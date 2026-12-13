@@ -1634,8 +1634,13 @@ async function loadTracks() {
     const tcNext = new Map<string, OverlayPayload>()
     const cb = colourBy.value
     await Promise.all(tcVns.map(async vn => {
-      // one vn's failure must not take the others down (`null`)
-      const payload = await fetchTrackclustPayload(vn, cb)
+      // one vn's failure must not take the others down — and says why (the row cap, a 404)
+      let payload: OverlayPayload | null = null
+      try {
+        payload = await fetchTrackclustPayload(vn, cb)
+      } catch (e) {
+        overlaysErr.value = `Track clusters ${vn}: ${errorMessage(e)}`
+      }
       // an empty one too: its pops were all deleted, and their eyes go with them
       if (payload) reconcileTrackclustEyesFor(vn, payload)
       // Skip vns with no trackclust pops — an empty entry adds nothing in `rebuildOverlays`

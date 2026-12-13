@@ -115,7 +115,8 @@ function _mr_missing_pops(fn::AbstractString, entries, defined::Set{String})::Ve
     for e in entries
         run_entry_status(e) == "done" || continue
         row = run_log_row(e)
-        flat = _hp_flat(row.params, _history_param_defaults(String(fn)), _history_leaves(String(fn)); row.group_keys)
+        flat = _hp_flat(run_params_as_ran(fn, row.params), _history_param_defaults(String(fn)), _history_leaves(String(fn));
+                        row.group_keys)
         vals = merge(defaults, Dict{String,Any}(k => v[1] for (k, v) in flat))
         vn = [v[1] for (k, v) in flat if (s = _mr_slot(k); s[1] == "valueName" && isempty(s[2]))]
         own = string(something(isempty(vn) ? nothing : first(vn), VERSIONED_DEFAULT_VAL))
@@ -324,7 +325,9 @@ function methods_report(proj::CciaProject; image_uids::AbstractVector = String[]
     n = length(uids)
     pops = _mr_population_index(proj, uids)
     task_ids = run === nothing ? nothing :
-        sort!(unique(String[st.task_id for m in values(run.image_states) for st in values(m) if st.task_id !== nothing]))
+        # a reused node ran nothing here: the entry that made the output it kept is its row (tasks/chain/reuse.jl)
+        sort!(unique(String[something(st.task_id, st.reused) for m in values(run.image_states) for st in values(m)
+                            if st.task_id !== nothing || st.reused !== nothing]))
     table = run !== nothing ? history_params_table(proj, uids; task_ids) :
             history_params_table(proj, uids; usage_runs = _mr_pop_runs(proj, uids, pops))
     ents = _mr_entries(proj, uids)
@@ -408,7 +411,11 @@ end
 function _mr_node_params(run, n; um_scales = (1.0,))::String
     np = run.node_params === nothing ? nothing : get(run.node_params, n.id, nothing)
     np isa AbstractDict || return "not recorded"
+    # `node_params` is stamped with spec defaults (`_record_node_params`), so a key it lacks is a param
+    # added since: read it as what the run ran (`absentDefault`), not today's default. A "Queue after"
+    # node records its template params unstamped (it ran nothing), so it is read as stored.
     params = Dict{String,Any}(string(k) => v for (k, v) in np)
+    (hasproperty(n, :after_live) && n.after_live) || (params = run_params_as_ran(n.fn, params))
     leaves = _history_leaves(n.fn)
     flats = [_hp_flat(params, _history_param_defaults(n.fn; um_scale = s), leaves)
              for s in unique(isempty(um_scales) ? [1.0] : collect(um_scales))]
@@ -462,6 +469,8 @@ function _mr_chain(proj::CciaProject, run, ents, names, ai_lines)::Vector{String
             counts[s] = get(counts, s, 0) + 1
             st !== nothing && st.reason !== nothing && push!(reasons, st.reason)
             st !== nothing && st.task_id !== nothing && push!(ids, st.task_id)
+            # name the earlier task a reused node kept (its times stay blank: they are not this run's)
+            st !== nothing && st.reused !== nothing && push!(reasons, "kept task $(st.reused)")
         end
         status = join(("$s $c/$N" for (s, c) in sort!(collect(counts); by = first)), ", ")
         isempty(reasons) || (status *= " ($(join(sort!(collect(reasons)), "; ")))")

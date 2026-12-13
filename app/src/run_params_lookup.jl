@@ -128,7 +128,10 @@ function _params_for_output_in(entries, task, fun::AbstractString, value_name::A
         vn = _rl_str(e, "valueName")
         isempty(vn) || (params["valueName"] = vn)
         task_params_name(task, params) == String(value_name) || continue
-        return params
+        # what the run ran with: a param added since (`absentDefault`) restores as the old behaviour,
+        # never as today's default. Only this run-log half: a banked funParamsByName blob is a form
+        # default, not stamped, and is returned as stored (read_module_fun_params_by_name)
+        return run_params_as_ran(fun, params)
     end
     nothing
 end
