@@ -418,7 +418,7 @@ function saturation_qc_findings(meta::AbstractDict)
         # SIGNAL voxels, not all voxels.
         frac = _cal_num(get(ch, "clippedSignalFrac", nothing))
         isnothing(frac) && continue
-        level = frac < _SATURATION_WARN_SIGNAL_FRAC ? "info" : "warn"
+        level = channel_clipped_heavily(ch) ? "warn" : "info"
         i = _cal_int(get(ch, "index", nothing), 0)
         export_ceiling = _clipped_at_export_ceiling(meta, ch, i)
         push!(fs, qc_finding(level, "import.channel_saturated"; channel = i,
@@ -684,19 +684,53 @@ function channel_photon_limited(ch::AbstractDict)::Union{Bool,Nothing}
 end
 
 """
+    channel_clipped_heavily(ch) -> Bool
+
+Whether one entry of [`_saturation_channels`](@ref) is clipped at the level `saturation_qc_findings`
+raises as `warn`: flagged `saturated` with at least `_SATURATION_WARN_SIGNAL_FRAC` of its signal voxels
+at the ceiling. A trace pile-up below that level is `info` at import ("usually harmless"), so a task
+downstream must not refuse or drop the channel for it. `saturation_qc_findings` takes its level from
+here. One case differs on purpose: a flagged channel with no `clippedSignalFrac` (a probe from before
+the field) gets no import finding, since there is no number to show, but counts as heavy here. There
+is no number to call it a trace either, so a gate keeps refusing it as it did before the split.
+`ensure_saturation_meta!` re-probes such an image before the denoise gate reads it.
+"""
+function channel_clipped_heavily(ch::AbstractDict)::Bool
+    get(ch, "saturated", false) === true || return false
+    frac = _cal_num(get(ch, "clippedSignalFrac", nothing))
+    isnothing(frac) || frac >= _SATURATION_WARN_SIGNAL_FRAC
+end
+
+"""
+    saturation_log_line(meta) -> Union{String,Nothing}
+
+The import run-log line for clipped channels, at the level `saturation_qc_findings` gives them:
+`[WARN]` when any channel is clipped heavily ([`channel_clipped_heavily`](@ref)), `[INFO]` when the
+only clipping is trace pile-ups, `nothing` when no channel is flagged. Pure.
+"""
+function saturation_log_line(meta::AbstractDict)::Union{String,Nothing}
+    chans = [ch for ch in _saturation_channels(meta) if get(ch, "saturated", false) === true]
+    isempty(chans) && return nothing
+    heavy = count(channel_clipped_heavily, chans)
+    heavy > 0 && return "[WARN] $heavy channel(s) clipped at acquisition — see QC"
+    "[INFO] $(length(chans)) channel(s) with a few clipped voxels (usually harmless) — see QC"
+end
+
+"""
     channel_signal_flags(meta, wanted) -> NamedTuple
 
 The two import facts a cleanup task's channel pick depends on, for the `wanted` 0-based channel
-indices: `saturated` (the flag the denoise gate refuses), `photonLimited` and `notPhotonLimited`
-(the `import.photon_limited` rule). A channel the probe has no number for is in neither photon list.
-Each list is sorted. Pure.
+indices: `saturated` (the channels the denoise gate refuses — clipped at `warn` level,
+[`channel_clipped_heavily`](@ref); a trace pile-up is not in it), `photonLimited` and
+`notPhotonLimited` (the `import.photon_limited` rule). A channel the probe has no number for is in
+neither photon list. Each list is sorted. Pure.
 """
 function channel_signal_flags(meta::AbstractDict, wanted::AbstractVector{<:Integer})
     sat, pl, npl = Int[], Int[], Int[]
     for ch in _saturation_channels(meta)
         idx = get(ch, "index", nothing)
         idx isa Integer && Int(idx) in wanted || continue
-        get(ch, "saturated", false) === true && push!(sat, Int(idx))
+        channel_clipped_heavily(ch) && push!(sat, Int(idx))
         p = channel_photon_limited(ch)
         p === true  && push!(pl, Int(idx))
         p === false && push!(npl, Int(idx))
