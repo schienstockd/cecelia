@@ -113,7 +113,11 @@ when pops, measures and preprocessing match. Read it with `hmm_fit_entry(props, 
 before the record existed have none. Deleting the run drops its key; so does a re-run under the
 same `colName` that fits nothing. A re-measure, re-track, track correction or track-set delete
 drops the state columns, so each one prunes every key whose state column the table no longer
-carries (`prune_stale_hmmfit!`). A record never outlives its column. A re-measure prunes even inside
+carries (`prune_stale_hmmfit!`). A record never outlives its column. The HMM run delete, track-set delete, re-track and track correction also drop the gone runs' QC
+(`prune_stale_hmm_qc!`: each `{vn}.{colName}` record whose columns are gone, and the legacy bare-`vn`
+record with the last HMM column). So does the correction composite's restore, once it knows which columns
+came back; a standalone re-measure doesn't — it can't tell it isn't inside that composite, and QC has no
+snapshot to restore from — so its stale HMM QC goes at the next of those paths. A re-measure prunes even inside
 `segment.correct_measures`: that composite's snapshot phase keeps a copy of the `hmmfit` and
 `clustfeatures` sidecars, and its restore puts back the records whose columns it brought back
 (`app/src/tasks/segment/carry_over_sidecars.jl`) — only within the same composite run: the copies are
