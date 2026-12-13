@@ -21,8 +21,11 @@ const WORKBENCH_SET_VIEWS = ("runs",)
 # Views the Workbench no longer has, with why: an add naming one is refused with that reason.
 const WORKBENCH_RETIRED_VIEWS = Dict("images" => "the Workbench page lists the set's images in its own image table, where the user selects them")
 # The Workbench's own views that take a field or two (`_workbench_own_unit`): one image's population tree
-# (`image`, `popType`), and one kept analysis run's tables and figures (`name`, `run`).
-const WORKBENCH_OWN_VIEWS = ("populations", "analysis")
+# (`image`, `popType`), one kept analysis run's tables and figures (`name`, `run`), and one figure or
+# table from the agent's scratch, shown as not kept (`file`, `title`; docs/todo/SCRATCH_VIEWS_PLAN.md S1).
+const WORKBENCH_OWN_VIEWS = ("populations", "analysis", "scratch")
+const _WORKBENCH_OWN_FIELDS = Dict("populations" => ("image", "popType"), "analysis" => ("name", "run"),
+                                   "scratch" => ("file", "title"))
 
 const _WORKBENCH_UNITS_FILE = "workbenchUnits.json"
 const _WORKBENCH_UNITS_LOCK = ReentrantLock()   # one read-append-write at a time, across sets
@@ -102,11 +105,11 @@ function expand_workbench_units(proj::CciaProject, plots; pops = nothing, figure
     Any[u for u in units]
 end
 
-# A `populations` or `analysis` unit: its fields checked against the project, as panel state.
+# A `populations`, `analysis` or `scratch` unit: its fields checked against the project, as panel state.
 function _workbench_own_unit(proj::CciaProject, key::AbstractString, p::AbstractDict, i::Integer;
                              image_uids = nothing, kept = nothing)
     field(k) = get(p, Symbol(k), get(p, k, nothing))
-    allowed = key == "populations" ? ("image", "popType") : ("name", "run")
+    allowed = _WORKBENCH_OWN_FIELDS[key]
     extra = setdiff(string.(keys(p)), ("plot", "specId", allowed...))
     isempty(extra) || throw(BoardSpecError(
         "plots[$i]: \"$key\" takes $(join(allowed, " and ")) (got $(join(sort(extra), ", ")))"))
@@ -125,6 +128,18 @@ function _workbench_own_unit(proj::CciaProject, key::AbstractString, p::Abstract
                 "plots[$i]: popType \"$pt\" — the Populations unit shows $(join(GATING_POP_TYPES, " or "))"))
             state["popType"] = String(pt)
         end
+    elseif key == "scratch"
+        file, title = field("file"), field("title")
+        file isa AbstractString || throw(BoardSpecError(
+            "plots[$i]: \"scratch\" needs `file`, a figure or table run_scratch wrote (its scratch_files_created)"))
+        rel = scratch_relpath(proj.root, file)
+        rel === nothing && throw(BoardSpecError(
+            "plots[$i]: \"$file\" is not a figure or table in this project's scratch/ " *
+            "($(join(SCRATCH_SHOWN_EXT, ", ")); it must exist, and a link out of scratch/ is refused)"))
+        state["file"] = rel
+        state["sha256"] = _file_sha256(joinpath(proj.root, SCRATCH_DIR, rel))   # this version only
+        title === nothing || (title isa AbstractString ? (state["title"] = String(title)) :
+                              throw(BoardSpecError("plots[$i]: `title` must be text")))
     else
         name, run = field("name"), field("run")
         (name isa AbstractString && run isa AbstractString) ||

@@ -111,6 +111,16 @@ struct _TestKeptAnalysis <: CciaTask end
         @test isfile(normpath(joinpath(r6, "..", "r2", "out.json")))
         @test Cecelia.kept_analysis_file(proj, name, "r6", joinpath("..", "r2", "out.json")) === nothing
         @test Cecelia.kept_analysis_file(proj, name, "r6", "missing.csv") === nothing
+        # a link the run's code made to a file outside its folder: listed (walkdir lists links), not served
+        rl = Cecelia.kept_analysis_dir(proj, fn, "rlink"); mkpath(rl)
+        outside = joinpath(proj, "outside.csv"); write(outside, "x")
+        try symlink(outside, joinpath(rl, "leak.csv")) catch; end
+        if islink(joinpath(rl, "leak.csv"))
+            write(joinpath(rl, "_run.json"), JSON3.write(Dict("run" => "rlink", "images" => [img.uid], "files" => ["leak.csv"])))
+            @test Cecelia.kept_analysis_file(proj, name, "rlink", "leak.csv") === nothing
+        else
+            @test_skip "symlinks need privileges on this OS"
+        end
         # each of name and run must be one plain path segment
         for (n, r) in (("", "r2"), (name, ""), (".", "r2"), (name, "."), (joinpath(name, "r2"), "r2"), (name, joinpath("r2", "sub")),
                        (name, joinpath("r2", ".")))   # resolves to r2's own folder: refused by the segment rule alone
@@ -139,4 +149,43 @@ struct _TestKeptAnalysis <: CciaTask end
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
         Cecelia._unregister_task!(fn)
     end
+end
+
+@testset "Scratch files a canvas may show: inside scratch/ once links are resolved, figures and tables only" begin
+    # MAINT-EXEMPT: path fencing on a temp folder; no image data is read
+    proj = mktempdir()
+    s1 = joinpath(proj, "scratch", "20261214-1200-ab12"); mkpath(s1)
+    s2 = joinpath(proj, "scratch", "20261213-0900-cd34"); mkpath(s2)
+    write(joinpath(s1, "hist.png"), "png"); write(joinpath(s2, "counts.csv"), "a,b\n1,2\n")
+    write(joinpath(s1, "notes.json"), "{}")
+    secret = joinpath(proj, "ccid.csv"); write(secret, "x")   # a project file outside scratch/
+
+    @test Cecelia.scratch_file(proj, "20261214-1200-ab12/hist.png") == realpath(joinpath(s1, "hist.png"))
+    @test Cecelia.scratch_file(proj, joinpath(s1, "hist.png")) == realpath(joinpath(s1, "hist.png"))  # as run_scratch replies
+    @test Cecelia.scratch_relpath(proj, joinpath(s2, "counts.csv")) == "20261213-0900-cd34/counts.csv"  # another session's
+    @test Cecelia.scratch_file(proj, "20261214-1200-ab12/missing.png") === nothing
+    @test Cecelia.scratch_file(proj, "20261214-1200-ab12/notes.json") === nothing   # not a figure or table
+    @test Cecelia.scratch_file(proj, "../ccid.csv") === nothing
+    @test Cecelia.scratch_file(proj, secret) === nothing
+    @test Cecelia.scratch_file(proj, "") === nothing
+    @test Cecelia.scratch_file(mktempdir(), "x.png") === nothing                  # no scratch/ at all
+    # pinned to its content: that version only, so a figure redrawn under its name is refused, however
+    # soon after (no mtime clock to outrun)
+    h = joinpath(s1, "hist.png"); w = Cecelia._file_sha256(h)
+    @test Cecelia.scratch_file(proj, "20261214-1200-ab12/hist.png"; sha256 = w) == realpath(h)
+    write(h, "png2")                                                   # redrawn
+    @test Cecelia.scratch_file(proj, "20261214-1200-ab12/hist.png"; sha256 = w) === nothing
+    @test Cecelia.scratch_file(proj, "20261214-1200-ab12/hist.png") == realpath(h)
+    # a link the agent's code made, pointing out of scratch/: refused, though it sits inside lexically
+    link = joinpath(s1, "out.csv")
+    try symlink(secret, link) catch; end
+    if islink(link)
+        @test Cecelia.path_inside(joinpath(proj, "scratch"), link)                  # lexical: inside
+        @test !Cecelia.path_inside(joinpath(proj, "scratch"), link; resolve = true)
+        @test Cecelia.scratch_file(proj, "20261214-1200-ab12/out.csv") === nothing
+    else
+        @test_skip "symlinks need privileges on this OS"
+    end
+    # resolve leaves a path that does not exist yet lexical, as before
+    @test Cecelia.path_inside(proj, joinpath(proj, "not", "yet"); resolve = true)
 end

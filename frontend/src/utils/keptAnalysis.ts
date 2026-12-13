@@ -44,3 +44,9 @@ export function previewTable(text: string, sep: ',' | '\t' = ',', maxRows = 50):
   if (!t) return { header: [], rows: [], more: 0 }
   return { header: t.header, rows: t.rows.slice(0, maxRows), more: Math.max(0, t.rows.length - maxRows) }
 }
+
+/** The URL a file in the agent's scratch is served at; `file` is relative to `<project>/scratch/`
+ *  (`GET /api/scratch/file`, the Workbench's Scratch unit — docs/todo/SCRATCH_VIEWS_PLAN.md → S1).
+ *  With `sha256` (the unit's), only that version is served: a file rewritten since is a 404. */
+export const scratchFileUrl = (projectUid: string, file: string, sha256?: string): string =>
+  `/api/scratch/file?${new URLSearchParams({ projectUid, file, ...(sha256 ? { sha256 } : {}) })}`

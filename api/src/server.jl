@@ -776,7 +776,37 @@ function try_serve_kept_analysis_file(stream::HTTP.Stream, target::AbstractStrin
     f === nothing && return false
     data = read(f)
     HTTP.setstatus(stream, 200)
+    _set_agent_file_headers!(stream, f)
+    HTTP.startwrite(stream)
+    write_http_body!(stream, data)
+    true
+end
+
+# A file the agent's code wrote (a kept run's output, a scratch figure): its type, and sandboxed, so an
+# SVG opened on its own runs no script in this origin (an <img> never runs one).
+function _set_agent_file_headers!(stream::HTTP.Stream, f::AbstractString)
     HTTP.setheader(stream, "Content-Type" => _static_content_type(f))
+    HTTP.setheader(stream, "Content-Security-Policy" => "sandbox")
+    HTTP.setheader(stream, "X-Content-Type-Options" => "nosniff")
+end
+
+# Serve one figure or table from the agent's scratch for the Workbench's Scratch unit (shown, not kept).
+# GET /api/scratch/file?projectUid=…&file=<session>/<name>[&sha256=…] — `Cecelia.scratch_file`
+# refuses anything outside `<project>/scratch/` once symlinks are resolved and, with the unit's
+# `sha256`, a file rewritten since the unit was added.
+function try_serve_scratch_file(stream::HTTP.Stream, target::AbstractString)::Bool
+    q = HTTP.queryparams(HTTP.URI(target))
+    uid = String(get(q, "projectUid", ""))
+    _valid_asset_id(uid) || return false
+    file = String(get(q, "file", ""))
+    isabspath(file) && return false          # the unit stores it relative to scratch/
+    h = String(get(q, "sha256", ""))
+    f = Cecelia.scratch_file(joinpath(projects_dir(), uid), file; sha256 = isempty(h) ? nothing : h)
+    f === nothing && return false
+    data = read(f)
+    HTTP.setstatus(stream, 200)
+    _set_agent_file_headers!(stream, f)
+    HTTP.setheader(stream, "Cache-Control" => "no-store")
     HTTP.startwrite(stream)
     write_http_body!(stream, data)
     true
@@ -1021,7 +1051,7 @@ function handle_stream(stream::HTTP.Stream)
     if req.method == "GET"
         spath = split(HTTP.URI(req.target).path, '?')[1]
         # the binary routes below skip `handle_http`, so its uid check runs here for them
-        if spath in ("/api/board-assets", "/api/analyses/file", "/api/movies/file", "/api/viewer/slab")
+        if spath in ("/api/board-assets", "/api/analyses/file", "/api/scratch/file", "/api/movies/file", "/api/viewer/slab")
             bad = _bad_request_uid(req, spath)
             if bad !== nothing
                 read(stream)
@@ -1031,7 +1061,7 @@ function handle_stream(stream::HTTP.Stream)
         end
         if spath == "/api/viewer/slab"
             try_serve_slab(stream, req.target) && return          # raw voxels + Content-Encoding (hops itself)
-        elseif spath in ("/api/board-assets", "/api/analyses/file", "/api/movies/file") || (!startswith(spath, "/api/") && spath != "/ws")
+        elseif spath in ("/api/board-assets", "/api/analyses/file", "/api/scratch/file", "/api/movies/file") || (!startswith(spath, "/api/") && spath != "/ws")
             # Written from the thread POOL, like the router's responses below and the slab's: this task
             # is on HTTP.jl's single `:interactive` thread, and a movie body is up to MOVIE_RANGE_MAX per
             # 206 or the whole file chunked for a 200 — streamed here, every other response on that
@@ -1043,6 +1073,7 @@ function handle_stream(stream::HTTP.Stream)
             served = _fetch_unwrapped(Threads.@spawn begin
                 spath == "/api/board-assets" ? try_serve_board_asset(stream, req.target) :
                 spath == "/api/analyses/file" ? try_serve_kept_analysis_file(stream, req.target) :
+                spath == "/api/scratch/file"  ? try_serve_scratch_file(stream, req.target) :
                 spath == "/api/movies/file"  ? try_serve_movie(stream, req.target) :   # range-served mp4
                                                try_serve_static(stream, spath)
             end)

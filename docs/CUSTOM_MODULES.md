@@ -506,6 +506,9 @@ methods report names the file and its hash.
   **+ Plot… → Kept analysis**): its figures and tables (`GET /api/analyses/file`, only the files its
   `_run.json` lists), when it ran, the first 8 characters of its code's `sha256`, Methods for its images,
   and rerun, which opens the module's page and is off while the module is not installed here.
+- **Before it is kept.** A figure or table still in scratch can be shown too (`add_to_workbench`
+  `scratch` with `file`): a **Scratch** unit, not kept, never sent to a board, gone when scratch is
+  swept (`GET /api/scratch/file`, `Cecelia.scratch_file`; `docs/todo/SCRATCH_VIEWS_PLAN.md` → S1).
 
 ## Limits / not-goals
 

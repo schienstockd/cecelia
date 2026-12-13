@@ -42,6 +42,11 @@ _MTIME_SLACK = 0.05          # s: file timestamps run on a coarser clock than ti
 KEEP_DAYS = 30               # a session folder untouched this long is swept
 SWEPT_LOG = "_swept.jsonl"   # in <project>/scratch/: one line per swept session folder
 #: On every reply that returned something or wrote a file: a scratch number is not a result until kept.
+# What a Workbench Scratch unit can show (`Cecelia.SCRATCH_SHOWN_EXT`, app/src/tasks/kept_analysis.jl).
+SHOWABLE_EXT = (".png", ".svg", ".jpg", ".jpeg", ".csv", ".tsv")
+SHOW_HINT = ('to show the user a figure or table, add_to_workbench with {"plot": "scratch", "file": <path>}: '
+             "it appears on their Workbench as Scratch, not kept")
+
 NOT_KEPT = (f"no: an export drops scratch and it is deleted after {KEEP_DAYS} days; before you report a number "
             "from this call, promote_scratch the code that made it")
 
@@ -253,6 +258,8 @@ class ScratchSupervisor:
                                          "its last write")
         if changed:
             out["scratch_files_modified"] = changed
+        if any(p.lower().endswith(SHOWABLE_EXT) for p in made + changed):
+            out["show_it"] = SHOW_HINT
         if r.get("outside_writes"):
             out["wrote_outside_scratch"] = r["outside_writes"]
         if r.get("changed_in_project"):

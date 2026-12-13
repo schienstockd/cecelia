@@ -102,7 +102,46 @@ function kept_analysis_file(proj_dir::AbstractString, name::AbstractString, run:
     files = get(rec, "files", nothing)
     (files isa AbstractVector && any(f -> f isa AbstractString && f == file, files)) || return nothing
     f = normpath(joinpath(dir, file))
-    (path_inside(dir, f) && isfile(f)) ? f : nothing
+    # resolved: the run's own code wrote the folder, and `walkdir` lists a link it made to a file elsewhere
+    (isfile(f) && path_inside(dir, f; resolve = true)) ? f : nothing
+end
+
+# The agent's scratch (`<project>/scratch/<session>/`, mcp/cecelia_mcp/scratch.py): files it may show on a
+# canvas, marked "scratch, not kept" (docs/todo/SCRATCH_VIEWS_PLAN.md → S1). Shown, never a result.
+const SCRATCH_DIR = "scratch"
+const SCRATCH_SHOWN_EXT = (".png", ".svg", ".jpg", ".jpeg", ".csv", ".tsv")
+
+"""
+    scratch_file(proj_dir, file; sha256 = nothing) -> Union{String,Nothing}
+
+The real path of one figure or table in the project's scratch, or `nothing`. `file` is relative to
+`<proj_dir>/scratch/` (`<session>/<name>.png`) or absolute, as `run_scratch` replies list them. Any
+session's file is allowed. Refused: a missing file, an extension not in `SCRATCH_SHOWN_EXT`, and
+anything outside `scratch/` once symlinks are resolved, so a link the agent's code made cannot serve
+a file elsewhere on disk. With `sha256` (a unit's, the file's content when it was added), also a file
+rewritten since: the agent redraws under one name, and a unit must not show a figure it was not added
+for. Content, not mtime: a drive that stores whole seconds would miss a redraw within one.
+"""
+function scratch_file(proj_dir::AbstractString, file::AbstractString;
+                      sha256::Union{AbstractString,Nothing} = nothing)::Union{String,Nothing}
+    isempty(file) && return nothing
+    root = joinpath(proj_dir, SCRATCH_DIR)
+    isdir(root) || return nothing
+    f = normpath(isabspath(file) ? file : joinpath(root, file))
+    lowercase(splitext(f)[2]) in SCRATCH_SHOWN_EXT || return nothing
+    (isfile(f) && path_inside(root, f; resolve = true)) || return nothing
+    (sha256 === nothing || _file_sha256(f) == sha256) ? realpath(f) : nothing
+end
+
+"""
+    scratch_relpath(proj_dir, file) -> Union{String,Nothing}
+
+`scratch_file`'s answer relative to the project's scratch folder (`<session>/<name>.png`, `/`
+separated), the form a Workbench unit stores so it survives the project moving.
+"""
+function scratch_relpath(proj_dir::AbstractString, file::AbstractString)::Union{String,Nothing}
+    f = scratch_file(proj_dir, file)
+    f === nothing ? nothing : replace(relpath(f, realpath(joinpath(proj_dir, SCRATCH_DIR))), '\\' => '/')
 end
 
 """

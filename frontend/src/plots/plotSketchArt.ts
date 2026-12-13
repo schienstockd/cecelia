@@ -27,7 +27,7 @@ export const PLOT_SKETCH_KINDS = [
   'gate', 'image', 'tracksStar', 'trackLanes', 'trackCard', 'motifCard', 'statesCard', 'masks',
   'stateCount', 'trackCheck', 'planes', 'probability', 'curve', 'regions', 'popPositions',
   'proximityBands', 'proximityWaves', 'proximityOrder', 'proximityImages', 'edgeProfile', 'generic',
-  'filmstrip', 'figure', 'clusterStates', 'clusterTransitions', 'popTree', 'resultFiles',
+  'filmstrip', 'figure', 'clusterStates', 'clusterTransitions', 'popTree', 'resultFiles', 'scratch',
 ] as const
 export type PlotSketchKind = typeof PLOT_SKETCH_KINDS[number]
 export const isPlotSketchKind = (v: unknown): v is PlotSketchKind =>
@@ -277,6 +277,9 @@ const ART: Record<PlotSketchKind, () => SketchShape[]> = {
   resultFiles: () => [frame(4, 6, 42, 48), path('ink', 'M10 44 C18 30 26 38 32 22 C36 14 40 16 42 12'),
     frame(52, 6, 40, 48), path('dim', 'M52 16 L92 16 M52 26 L92 26 M52 36 L92 36 M52 46 L92 46 M66 6 L66 54'),
     ...[[58, 21], [58, 31], [58, 41]].map(([x, y]) => dot(x!, y!, 1.6, 'acc fill'))],
+  // the agent's draft: one plot in a dashed (not kept) frame
+  scratch: () => [{ el: 'rect', x: 8, y: 6, w: 80, h: 48, cls: 'dim dash' }, path('dim', 'M16 46 L80 46'),
+    path('ink', 'M18 42 C30 20 42 36 54 22 C62 14 70 18 78 12'), ...dots([[30, 30], [54, 22], [70, 17]], 2.2, 'acc fill')],
   // a plugin plot that names no sketch: deliberately plain, not a blank card
   generic: () => [path('dim', 'M6 6 L6 54 L90 54'), path('dim dash', 'M10 46 L86 14'),
     ...dots([[20, 40], [34, 34], [48, 30], [62, 24], [76, 20]], 2.6, 'acc fill')],

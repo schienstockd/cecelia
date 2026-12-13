@@ -1,6 +1,6 @@
 # Scratch views: the agent's own plots and layers, shown in the GUI
 
-**Status:** planning (2026-12-14), code read on `origin/main` 68bd407f8, nothing built or run.
+**Status:** building (2026-12-14). S1 is built (below, *Built (S1)*); S2 to S5 are not. Code read on `origin/main` 68bd407f8.
 Brief: `docs/archive/AGENT_SANDBOX_AUDIT_PROMPT.md` (on branch `docs/agent-sandbox-audit-archive`, not yet on main).
 Named "scratch views", not "agent sandbox": that name is the eval sandbox
 (`docs/audit/agent-sandbox-value-name.md`, `AGENT_OVERNIGHT_PLAN.md`).
@@ -101,7 +101,7 @@ so no process boundary stops intent.
 - **It does not protect:** files (the tripwire reports writes outside `scratch/`, it does not refuse),
   the network, reading anything the user can read, GPU memory.
 - **New with this plan, the display side is a fence:** the server serves only files under
-  `<project>/scratch/<session>/` (real path checked, symlinks resolved, extension whitelist), and the
+  `<project>/scratch/` (any session's, open decision 2; real path checked, symlinks resolved, extension whitelist), and the
   browser never runs agent content: PNG/SVG go in `<img>` (an SVG there runs no script), a Plot spec is
   data interpreted by a whitelist (no `eval`, no function strings), and no agent HTML is rendered.
 - **Not proposed:** containers, seccomp, a WASM Python. They cost the pixi env and GPU access and still
@@ -110,8 +110,12 @@ so no process boundary stops intent.
 ### 5. Where drafts live, versions, cleanup
 
 - `<project>/scratch/<session>/` as now; plots anywhere in it, layers under `layers/`.
-- Showing again under the same name replaces the file (the unit or layer refetches by mtime /
-  `updateId`). No version history: the kernel's `_calls.jsonl` already records each call and its code.
+- A plot unit is pinned to the file's content when it was added (`sha256`; not mtime, which a drive
+  storing whole seconds would miss). A redraw under the
+  same name is shown by adding it again, and the earlier unit says it was redrawn, so no unit shows a
+  figure it was not added for. A layer is replaced in place (it refetches by `updateId`): the viewer has
+  one scratch slot per image and kind, and nothing else points at it. No version history: the kernel's
+  `_calls.jsonl` already records each call and its code.
 - The existing sweep (30 days unwritten, `KEEP_DAYS`) deletes them. An export skips `scratch/`. A unit
   whose file is gone says so (Workbench Decision 9). A layer whose store is gone drops out of the viewer.
 - Draft layers are not persisted beyond the viewer's localStorage bag, like previews.
@@ -163,7 +167,8 @@ piece with direct user value is S5 (sliders on a draft function), if built: the 
    `cells` segmentation. Stores are keyed by image and kind (`layers/<imageUid>/<kind>/<name>`), and so is the viewer's
    bag, so the same name on two images is two layers. A scratch image layer swaps one channel with a ✦ badge, like the AF preview.
 6. **The server fences what it serves** (Finding 4); the kernel keeps the tripwire.
-7. **Create-only, as every agent add:** the agent shows and replaces its own; only the user closes.
+7. **Create-only, as every agent add:** the agent shows its own, and replaces only its layers (a plot
+   redraw is a new unit, Finding 5); only the user closes.
 
 ### Existing decisions this revises
 
@@ -216,6 +221,30 @@ Plots first: they need no viewer change and reuse a built view.
 - **Done when** an agent's matplotlib PNG and a CSV from `run_scratch` appear on set B's Workbench live,
   marked ✦ and "not kept"; Send to board leaves them off and the toast says so; a path outside `scratch/`
   or through a symlink is refused; after the sweep deletes the file the unit says it is gone.
+  Built since: an earlier unit of a file redrawn under its name fails to load (a 404), and says
+  "Redrawn or removed since it was added", for a figure and a table alike. Any other failed load shows
+  the same line.
+
+**Built (S1), and where it differs from the above:**
+
+- Open decision 2 taken as the looser answer: a unit may show any session's scratch in the project.
+  The fence is unchanged.
+- The view is `workbench: true` plus a new `agentOnly` flag (`interactiveViews.ts`). That flag keeps it
+  out of every + Plot picker, because the user has no file to pick. The plot guide still files it under
+  the Workbench.
+- The view's figure and table body is `ResultFileBody.vue`, shared with `KeptAnalysisView`. It was
+  extracted from that view rather than copied.
+- `GET /api/scratch/file` is sent with `Content-Security-Policy: sandbox`, `nosniff` and `no-store`.
+  The agent's code wrote the file, and an SVG opened on its own must not run script in the app's origin.
+- A unit is pinned to the file's content (`sha256`), and `GET /api/scratch/file` serves only that
+  version. After a redraw the agent adds the file again, and the earlier unit says it was redrawn or
+  removed.
+- The hint is in the `run_scratch` reply (`show_it`, when the call wrote a figure or table), not only
+  in its docstring.
+- The kept-analysis route got the same fixes: the symlink fence (`kept_analysis_file`) and the sandbox
+  headers.
+- About 20 files, not 9: the shared body, the fence in `utils.jl`, a sketch, the plot guide and its
+  snapshot, two inventories and the route list. Read the S2 and S3 counts with that in mind.
 
 ### S2. A Plot spec
 
@@ -313,6 +342,7 @@ and napari-mcp, in a separate kernel in ours; a snippet becomes a plugin by a ma
    per-request timeout or a child process per request), or stop at S4, where the agent re-runs on your ask?
 2. **Which session's scratch a unit may show.** Only the session that adds it, or any session's scratch in
    the project (a later session can show an earlier one's figure)? The fence is the same either way.
+   *Taken for S1: any session, the looser answer. Revisit if a unit should show only its own session's files.*
 3. **Layer size cap.** Refuse a scratch layer block over a size (a proposed 1 GiB, not measured), or
    no cap and rely on the kernel being separate?
 4. **Workbench Decision 4.** Keep layers in the pop-out viewer (this plan), or do you want a viewer docked
@@ -323,6 +353,13 @@ and napari-mcp, in a separate kernel in ours; a snippet becomes a plugin by a ma
    `promote_scratch(to = "module")`, so it is built after S3?
 7. **Kept analyses on boards.** Flag the `analysis` view `analysisBoard` so a promoted plot can go to a
    board (the board then needs to render it), or keep boards to registered plots?
+8. **The agent replacing its own unit.** As built, a redraw is a new unit and the earlier one says it
+   was redrawn, so an agent that redraws five times leaves four stale units for you to close. Let
+   `add_to_workbench` take `replaces: <unit id>` for a unit the agent added, with the browser swapping
+   that panel's state in place if it is still open (the server cannot see the layout, so "still open"
+   is the browser's check), as an exception to Workbench create-only? Or keep create-only? Building
+   it needs each placed panel to carry its unit id: today `unitPanelState` drops it and the placed ids
+   are a flat list (`PLACED_KEY`), with no link to a panel.
 
 ## Not verified
 

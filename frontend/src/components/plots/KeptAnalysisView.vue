@@ -7,14 +7,14 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { getJson, getText, tryApi } from '../../utils/api'
+import { getJson, tryApi } from '../../utils/api'
 import { useTaskDefsStore } from '../../stores/taskDefs'
 import { taskHome } from '../../utils/kiwiTurn'
 import { rememberTaskFn } from '../../utils/taskModule'
 import { formatWhen } from '../../utils/formatWhen'
-import { keptFileKind, keptFileUrl, keptShownFiles, previewTable, type KeptRun } from '../../utils/keptAnalysis'
+import { keptFileKind, keptFileUrl, keptShownFiles, type KeptRun } from '../../utils/keptAnalysis'
 import MethodsReportModal from '../MethodsReportModal.vue'
-import SelectionTable, { type SelectionColumn } from '../SelectionTable.vue'
+import ResultFileBody from './ResultFileBody.vue'
 
 const props = defineProps<{ projectUid: string; state: { name?: string; run?: string; file?: string } }>()
 
@@ -45,22 +45,7 @@ function pickRun(key: string) {
 
 const files = computed(() => keptShownFiles(current.value?.files ?? []).filter(f => keptFileKind(f) !== 'other'))
 const file = computed(() => files.value.includes(props.state.file ?? '') ? props.state.file! : files.value[0] ?? '')
-const kind = computed(() => file.value ? keptFileKind(file.value) : null)
 const src = computed(() => current.value && file.value ? keptFileUrl(props.projectUid, current.value, file.value) : '')
-
-const table = ref<ReturnType<typeof previewTable> | null>(null)
-watch(src, async url => {
-  table.value = null
-  if (!url || kind.value !== 'table') return
-  const r = await tryApi(getText(url))
-  if (r.ok && url === src.value) table.value = previewTable(r.data, file.value.toLowerCase().endsWith('.tsv') ? '\t' : ',')
-}, { immediate: true })
-
-// the preview as table rows: one column per header, keyed by position (headers may repeat or be empty)
-const tableColumns = computed<SelectionColumn[]>(() => (table.value?.header ?? []).map((h, i) =>
-  ({ key: `c${i}`, label: h || `(${i + 1})`, sortable: true, ellipsis: true })))
-const tableRows = computed(() => (table.value?.rows ?? []).map((r, ri) =>
-  Object.fromEntries([['_id', String(ri)], ...r.map((c, i) => [`c${i}`, c])])))
 
 // rerun: the analysis's module page, only while its module is installed here
 const taskDefs = useTaskDefsStore()
@@ -96,12 +81,8 @@ const methodsOpen = ref(false)
       <button v-if="current" class="cc-btn cc-btn-bare cc-btn-icon cc-btn-micro" :disabled="!installed"
               v-tooltip.top="installed ? 'Rerun from its page' : 'Its module is not installed'" @click="rerun"><i class="pi pi-replay" /></button>
     </div>
-    <img v-if="kind === 'figure'" class="kav-img" :src="src" :alt="file" />
-    <div v-else-if="kind === 'table' && table" class="kav-table">
-      <SelectionTable selection-mode="none" density="compact" :columns="tableColumns" :rows="tableRows" id-key="_id" />
-      <div v-if="table.more" class="cc-muted cc-fs-2xs kav-more">{{ table.more }} more rows</div>
-    </div>
-    <div v-else-if="loaded && !kind" class="kav-empty cc-muted cc-fs-sm">
+    <ResultFileBody v-if="src" :src="src" :file="file" />
+    <div v-else-if="loaded" class="kav-empty cc-muted cc-fs-sm">
       {{ failed ? 'Could not list kept analyses' : current ? 'No tables or figures in this run'
         : state.name ? `${state.name}/${state.run} is gone` : !runs.length ? 'No kept analyses yet' : 'Pick a run' }}
     </div>
@@ -115,8 +96,5 @@ const methodsOpen = ref(false)
 .kav { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--cc-paper); }
 .kav-ctrl { padding: 4px 6px; }
 .kav-when { margin-left: auto; }
-.kav-img { flex: 1; min-height: 0; object-fit: contain; max-width: 100%; }
-.kav-table { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 6px; }
-.kav-more { padding-top: 4px; }
 .kav-empty { padding: 1rem; text-align: center; }
 </style>
