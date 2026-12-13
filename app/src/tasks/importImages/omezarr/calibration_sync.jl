@@ -36,7 +36,8 @@ end
 Merge a metadata edit (`fields`, a JSON `null` deletes) into `meta`, and return what to hand
 `sync_zarr_calibration!`. An edited `PhysicalSize{X,Y,Z}` with no unit of its own is in the shared
 `PhysicalSizeUnit`, so that axis's per-axis unit is dropped — left in place it would relabel the new
-value.
+value. An edit that changes the shared unit pins each axis it doesn't send to its old unit
+(`_pin_untouched_axis_units!`), so that axis's number isn't relabelled.
 
 The sync input is built from the MERGED `meta`, never the partial edit: `sync_zarr_calibration!` labels
 every axis it gets a unit for, and an axis missing from the edit would fall back to the edit's shared
@@ -60,6 +61,7 @@ function apply_calibration_edit!(meta::AbstractDict, fields::AbstractDict)::Dict
         haskey(fields, "PhysicalSize$A") && !haskey(fields, "PhysicalSize$(A)Unit") &&
             delete!(meta, "PhysicalSize$(A)Unit")
     end
+    _pin_untouched_axis_units!(meta, fields)
     for (k, v) in fields
         isnothing(v) ? delete!(meta, k) : (meta[k] = v)
     end
@@ -80,6 +82,22 @@ function apply_calibration_edit!(meta::AbstractDict, fields::AbstractDict)::Dict
         haskey(meta, "TimeIncrementUnit") && (sync_fields["TimeIncrementUnit"] = meta["TimeIncrementUnit"])
     end
     sync_fields
+end
+
+# An edit that changes the shared `PhysicalSizeUnit` relabels every axis with no unit of its own: an axis
+# it doesn't send (a Z-only copy from an nm reference onto µm targets) keeps its number, so it gets its old
+# resolved unit as its own `PhysicalSize{A}Unit` — else it reads off by the unit factor. None reads as µm.
+function _pin_untouched_axis_units!(meta::AbstractDict, fields::AbstractDict)
+    haskey(fields, "PhysicalSizeUnit") || return meta
+    old_unit = get(meta, "PhysicalSizeUnit", nothing)
+    _same_length_unit(old_unit, fields["PhysicalSizeUnit"]) && return meta
+    for A in ("X", "Y", "Z")
+        nk, uk = "PhysicalSize$A", "PhysicalSize$(A)Unit"
+        (haskey(fields, nk) || haskey(fields, uk) || haskey(meta, uk)) && continue
+        isnothing(meta_float(meta, nk)) && continue
+        meta[uk] = isnothing(_unit_key(old_unit)) ? "micrometer" : old_unit
+    end
+    meta
 end
 
 """Whether `meta` carries any calibration value worth syncing into the zarr (a `nothing` — a JSON
