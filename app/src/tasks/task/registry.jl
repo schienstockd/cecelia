@@ -198,8 +198,11 @@ function task_source_stamp(fun_name::AbstractString; bank_in::Union{AbstractStri
     src.tier == TIER_PLUGIN && src.plugin !== nothing ||
         return _hand_dropped_stamp(String(fun_name), src.path, src.tier; bank_in)
     d = Dict{String,Any}("tier" => tier_name(src.tier), "plugin" => String(src.plugin))
-    _stamp_code_hash!(d, String(fun_name), src.path)   # a reinstall can change the code under the same version
     dir = _plugin_dir_of(src.path, String(src.plugin))
+    # a reinstall can change the code under the same version — the step's own files or a shared
+    # `python/` package its runner imports: every plugin's is on its PYTHONPATH (`plugins_python_files`)
+    _stamp_code_hash!(d, String(fun_name), src.path;
+                      extra = dir === nothing ? Pair{String,String}[] : plugins_python_files(dirname(dir)))
     dir === nothing && return d
     m = read_plugin_manifest(dir)
     isempty(m.version) || (d["version"] = m.version)
@@ -216,8 +219,10 @@ end
 # half that RAN may differ from the hashed one; the spec and `_run.py` are read fresh on every run.
 # `sha256` (+ `changedSinceLoad`) over a module's code files — a plugin's step too: its `version` is a
 # label a reinstall or a branch update keeps, so chain reuse (`_reuse_source_same`) compares the hash.
-function _stamp_code_hash!(d::Dict{String,Any}, fn::String, path::String)
-    files = module_code_files(fn, path)
+# `extra` = further files the step runs (a plugin's shared package), hashed after its own.
+function _stamp_code_hash!(d::Dict{String,Any}, fn::String, path::String;
+                           extra::AbstractVector{<:Pair} = Pair{String,String}[])
+    files = vcat(module_code_files(fn, path), extra)
     isempty(files) && return files
     d["sha256"] = module_code_hash(files)
     loaded = get(_CUSTOM_MODULES_MTIME, path, nothing)
@@ -248,8 +253,9 @@ The files that make a hand-dropped step, as `name => path` sorted by name — a 
 registered, and every `.py` in the `.jl`'s folder and below it — its `<stem>_run.py` and the helpers
 and packages it can import, since the runner's folder is on its `sys.path` (docs/CUSTOM_MODULES.md →
 *The three files*) — except other modules' code: a `<other>_run.py` beside an `<other>.jl` in the same
-folder, and any subfolder that holds a `.jl` of its own (another module) or is `plugins/`. Python
-imported from anywhere else is not followed.
+folder or any folder below it (a subfolder holding another module's `.jl` is still walked, since this
+step's runner can import its other `.py` files), and `plugins/`. Python imported from anywhere else is
+not followed — but a plugin step's stamp adds every plugin's shared `python/` (`plugins_python_files`).
 """
 function module_code_files(fun_name::AbstractString, path::AbstractString)::Vector{Pair{String,String}}
     task = lock(_CUSTOM_TASK_LOCK) do
@@ -259,16 +265,40 @@ function module_code_files(fun_name::AbstractString, path::AbstractString)::Vect
     dir  = dirname(path)
     pys  = String[]
     if isdir(dir)
-        others = Set(joinpath(dir, string(splitext(f)[1], "_run.py")) for f in readdir(dir)
-                     if endswith(f, ".jl") && joinpath(dir, f) != path)
-        own_module(s) = basename(s) == PLUGINS_SUBDIR || any(endswith(".jl"), readdir(s))
         for (d, subs, fs) in walkdir(dir)
-            filter!(s -> s != "__pycache__" && !own_module(joinpath(d, s)), subs)
-            append!(pys, (joinpath(d, f) for f in fs if endswith(f, ".py") && !(joinpath(d, f) in others)))
+            filter!(s -> s != "__pycache__" && s != PLUGINS_SUBDIR, subs)
+            # another module's runner, beside its `.jl` — at the top or in a subfolder
+            others = Set(string(splitext(f)[1], "_run.py") for f in fs
+                         if endswith(f, ".jl") && joinpath(d, f) != path)
+            append!(pys, (joinpath(d, f) for f in fs if endswith(f, ".py") && !(f in others)))
         end
     end
     files = unique(String[f for f in vcat([path, spec], pys) if f !== nothing && isfile(f)])
     sort!([_module_code_name(f, dir) => f for f in files]; by = first)
+end
+
+"""
+    plugins_python_files(plugins_root) -> Vector{Pair{String,String}}
+
+The `.py` files of every plugin's shared package under `plugins_root` (`plugin_python_dirs`, the
+folders `run_py` puts on `PYTHONPATH`), as `"@plugins/<plugin>/python/<rel>" => path` sorted by name —
+the prefix keeps them apart from a step folder's own names. All plugins', not only the step's own: a
+top-level package name two plugins share resolves to whichever comes first on the path, and a step may
+import another plugin's package by name. Hashing more only costs a re-run. Empty when there are none.
+"""
+function plugins_python_files(plugins_root::AbstractString)::Vector{Pair{String,String}}
+    out = Pair{String,String}[]
+    for root in plugin_python_dirs(_plugin_roots_at(plugins_root))
+        for (d, subs, fs) in walkdir(root)
+            filter!(!=("__pycache__"), subs)
+            for f in fs
+                endswith(f, ".py") || continue
+                p = joinpath(d, f)
+                push!(out, "@plugins/" * replace(relpath(p, plugins_root), '\\' => '/') => p)
+            end
+        end
+    end
+    sort!(out; by = first)
 end
 
 function _module_code_name(f::AbstractString, dir::AbstractString)::String
@@ -313,14 +343,20 @@ function bank_module_code!(project_dir::AbstractString, sha::AbstractString, fil
     rel
 end
 
-# The plugin directory holding `path`: the nearest ancestor named `plugin`. Walks the path instead of
-# re-deriving `plugins_dir`, which depends on the dev dir the modules were loaded with.
+# The plugin directory holding `path`: the ancestor named `plugin` that sits in a `plugins/` folder,
+# else the nearest ancestor named `plugin` — so a category folder that shares the plugin's name
+# (`plugins/seg/seg/step.jl`) is not taken for the plugin. Walks the path instead of re-deriving
+# `plugins_dir`, which depends on the dev dir the modules were loaded with.
 function _plugin_dir_of(path::AbstractString, plugin::AbstractString)::Union{String,Nothing}
+    nearest = nothing
     cur = dirname(abspath(String(path)))
     while true
-        basename(cur) == plugin && return cur
         parent = dirname(cur)
-        parent == cur && return nothing
+        if basename(cur) == plugin
+            basename(parent) == PLUGINS_SUBDIR && return cur
+            nearest === nothing && (nearest = cur)
+        end
+        parent == cur && return nearest
         cur = parent
     end
 end

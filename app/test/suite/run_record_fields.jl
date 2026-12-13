@@ -68,13 +68,24 @@ end
     ps2 = Cecelia.task_source_stamp(pfn)
     @test ps2["version"] == ps["version"] && ps2["sha256"] != ps["sha256"]
     @test !Cecelia._reuse_source_same(ps, ps2) && Cecelia._reuse_source_same(ps2, Cecelia.task_source_stamp(pfn))
+    # …and so does one that changes only the plugin's shared `python/` package, which the runner imports
+    mkpath(joinpath(pdir, "python", "helpers", "__pycache__"))
+    write(joinpath(pdir, "python", "helpers", "__pycache__", "core.cpython-311.py"), "")   # not code anyone wrote
+    write(joinpath(pdir, "python", "helpers", "core.py"), "K = 1\n")
+    ps3 = Cecelia.task_source_stamp(pfn)
+    @test Cecelia.plugins_python_files(dirname(pdir)) == ["@plugins/p-cite/python/helpers/core.py" => joinpath(pdir, "python", "helpers", "core.py")]
+    write(joinpath(pdir, "python", "helpers", "core.py"), "K = 2\n")
+    ps4 = Cecelia.task_source_stamp(pfn)
+    @test ps4["version"] == ps3["version"] && ps4["ref"] == ps3["ref"] && ps4["sha256"] != ps3["sha256"]
+    @test !Cecelia._reuse_source_same(ps3, ps4)
+    @test Cecelia.plugins_python_files(mktempdir()) == Pair{String,String}[]
     us = Cecelia.task_source_stamp(ufn)
     @test us["tier"] == "hand-dropped" && us["file"] == "mine.jl"   # its code: module_code_record.jl
     @test Cecelia.task_source_stamp("importImages.remove") === nothing    # a built-in: version + commit name it
 
     dir = _rl_prov_fixture()
     old = Cecelia.cecelia_conf()["dirs"]["projects"]
-    old_commit = Cecelia._CECELIA_COMMIT[]
+    old_commit = Cecelia._CECELIA_COMMIT[]; old_follows = Cecelia._COMMIT_FOLLOWS_HEAD[]
     sha = "0123456789abcdef0123456789abcdef01234567"
     try
         Cecelia.cecelia_conf()["dirs"]["projects"] = dir   # in memory only — never set_projects_dir
@@ -92,7 +103,18 @@ end
         Cecelia._CECELIA_COMMIT[] = ""; Cecelia._CECELIA_COMMIT_AT[] = time()   # a release: no commit field, not an empty one
         Cecelia.open_run_log!(img, "importImages.remove", "", Dict{String,Any}(); task_id = "cite-r")
         @test !haskey(_rl_find(img, "cite-r"), "ceceliaCommit")
+        # under Revise a run opened seconds after a pull runs the pulled code: the stamp (which chain reuse
+        # later compares) and an export's provenance name HEAD now, not a commit cached before the pull
+        head = Cecelia._read_commit(dirname(pkgdir(Cecelia)))
+        Cecelia._COMMIT_FOLLOWS_HEAD[] = true
+        Cecelia._CECELIA_COMMIT[] = sha; Cecelia._CECELIA_COMMIT_AT[] = time()
+        Cecelia.open_run_log!(img, "importImages.remove", "", Dict{String,Any}(); task_id = "cite-pull")
+        @test _rl_find(img, "cite-pull")["ceceliaCommit"] == head != sha
+        Cecelia._CECELIA_COMMIT[] = sha; Cecelia._CECELIA_COMMIT_AT[] = time()
+        proj = Cecelia.load_project("testpr")   # MAINT-EXEMPT: commit plumbing; no data property changes the stamp
+        @test board_export_provenance(proj, [img.uid])["ceceliaCommit"] == head
     finally
+        Cecelia._COMMIT_FOLLOWS_HEAD[] = old_follows
         Cecelia._CECELIA_COMMIT[] = old_commit
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
         Cecelia._unregister_task!(pfn); Cecelia._unregister_task!(ufn)

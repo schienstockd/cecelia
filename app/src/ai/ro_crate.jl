@@ -130,8 +130,10 @@ function _roc_data!(g::_RocGraph, img::CciaImage, root::AbstractString, name::Ab
 end
 
 # One CreateAction for one run-log entry of a chain node on one image; `nothing` when it was no execution
+# `reused` = the node kept an earlier run's output (`e` is that run's entry): the action says so and
+# carries the output, but no times or agent — those belong to the earlier run, not this one.
 function _roc_node_action!(g::_RocGraph, run, n, img::CciaImage, root, e, label::AbstractString,
-                           task_app::AbstractString)
+                           task_app::AbstractString; reused::Bool = false)
     st = _roc_status(run_entry_status(e))
     st === nothing && return nothing
     row = run_log_row(e)
@@ -147,10 +149,20 @@ function _roc_node_action!(g::_RocGraph, run, n, img::CciaImage, root, e, label:
         isempty(name) || append!(res, _roc_data!(g, img, root, name, ns, ""))
     end
     a = Dict{String,Any}("@id" => _roc_local("run/$(run.id)/$(n.id)/$(img.uid)"), "@type" => "CreateAction",
-                         "name" => "$label on $(img.name)", "instrument" => _roc_ref(task_app),
-                         "actionStatus" => st)
+                         "name" => "$label on $(img.name)" * (reused ? " (reused)" : ""),
+                         "instrument" => _roc_ref(task_app), "actionStatus" => st)
     changed = _mr_node_params(run, n; um_scales = (um_auto_scale(img),))   # against THIS image's µm defaults
-    a["description"] = "Chain node $(n.id) (`$(n.fn)`), task $(_rl_str(e, "taskId")); parameters changed from default: $changed"
+    a["description"] = reused ?
+        "Chain node $(n.id) (`$(n.fn)`), reused: this run ran nothing for it and kept the output of the earlier " *
+        "task $(_rl_str(e, "taskId"))" * (isempty(_rl_str(e, "finishedAt")) ? "" : " (finished $(_rl_str(e, "finishedAt")))") *
+        ", whose code and inputs were unchanged; parameters changed from default: $changed" :
+        "Chain node $(n.id) (`$(n.fn)`), task $(_rl_str(e, "taskId")); parameters changed from default: $changed"
+    if reused
+        isempty(obj) || (a["object"] = _roc_refs(unique(obj)))
+        isempty(res) || (a["result"] = _roc_refs(unique(res)))
+        _roc_add!(g, a)
+        return (a, obj, res)
+    end
     t0 = _roc_time(_rl_str(e, "at")); t1 = _roc_time(_rl_str(e, "finishedAt"))
     isempty(t0) || (a["startTime"] = t0)
     isempty(t1) || (a["endTime"] = t1)
@@ -225,8 +237,12 @@ function chain_run_ro_crate_files(proj::CciaProject, run_id::AbstractString;
     nodes = _topo_sort(run.template_snapshot)
     for n in nodes, uid in sort(run.image_uids)
         st = get(get(run.image_states, uid, Dict{String,Any}()), n.id, nothing)
-        (st === nothing || st.task_id === nothing || !haskey(imgs, uid)) && continue
-        e = get(entries, (uid, st.task_id), nothing)
+        (st === nothing || !haskey(imgs, uid)) && continue
+        # a reused node ran nothing in this run (tasks/chain/reuse.jl): it has no task id of its own, only
+        # the earlier run's it kept the output of — its action points at that entry, marked reused
+        tid_of = st.task_id !== nothing ? st.task_id : st.reused
+        tid_of === nothing && continue
+        e = get(entries, (uid, tid_of), nothing)
         e === nothing && continue
         tid = _roc_local("software/task/" * n.fn)
         app = get!(g.ents, tid) do
@@ -244,10 +260,14 @@ function chain_run_ro_crate_files(proj::CciaProject, run_id::AbstractString;
         req in app["softwareRequirements"] || push!(app["softwareRequirements"], req)
         v = _rl_str(e, "ceceliaVersion")
         isempty(v) || push!(get!(Vector{String}, task_versions, tid), v)
-        r = _roc_node_action!(g, run, n, imgs[uid], root, e, label_of(n.fn), tid)
+        reused = st.task_id === nothing
+        r = _roc_node_action!(g, run, n, imgs[uid], root, e, label_of(n.fn), tid; reused)
         r === nothing && continue
         a, obj, res = r
-        push!(node_actions, a["@id"]); append!(all_obj, obj); append!(all_res, res)
+        push!(node_actions, a["@id"])
+        # a reused output predates the run: not the run's result — a step that reads it names it an input
+        reused && continue
+        append!(all_obj, obj); append!(all_res, res)
         haskey(a, "endTime") && push!(ends, a["endTime"])
     end
     for app in values(g.ents)

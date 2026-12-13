@@ -146,8 +146,9 @@ the code). A release tag in `VERSION` means a release. Otherwise a dev-channel i
 It names the code this process RUNS. Without Revise (`pixi run prod`, the detached runner) that is the
 code it loaded, so the commit is read once and kept — a `git pull` under it changes nothing it runs.
 With Revise (`pixi run dev`), a pull or checkout reloads the code, so the commit follows HEAD: cached
-for `_CECELIA_COMMIT_TTL` seconds (no `git` spawn per run record), and `fresh = true` re-reads now
-(chain reuse, which compares code identity). A dev
+for `_CECELIA_COMMIT_TTL` seconds, and `fresh = true` re-reads now — every caller that records or
+compares code identity passes it (the run-log stamp, board export provenance, chain reuse), so the TTL
+only spares a `git` spawn for a display. A dev
 checkout with uncommitted edits still reports its HEAD; the commit names the base, not the working tree.
 Stamped as `ceceliaCommit` beside `ceceliaVersion` (run log, board export provenance). See
 `docs/todo/GALAXY_LESSONS_PLAN.md` (L0).
@@ -262,10 +263,27 @@ filesystem order — which differs between machines. Without the sort, which plu
 clash would depend on the disk.
 """
 function plugin_roots(; dev_dir::Union{String,Nothing} = nothing)::Vector{String}
-    root = plugins_dir(dev_dir)
-    isdir(root) || return String[]
-    sort!(String[e for e in readdir(root; join = true) if isdir(e)])
+    _plugin_roots_at(plugins_dir(dev_dir))
 end
+
+_plugin_roots_at(root::AbstractString)::Vector{String} =
+    isdir(root) ? sort!(String[e for e in readdir(root; join = true) if isdir(e)]) : String[]
+
+# A plugin's OPTIONAL shared Python package folder (docs/CUSTOM_MODULES.md → plugin layout).
+const PLUGIN_PYTHON_SUBDIR = "python"
+
+"""
+    plugin_python_dirs(roots = plugin_roots()) -> Vector{String}
+
+Each plugin root's shared `python/` folder that exists, in `roots`' order — the ONE list both
+`run_py`'s `PYTHONPATH` (`_custom_modules_pydirs`) and a plugin step's code hash
+(`plugins_python_files`) are built from, so every plugin package a PLUGIN step's runner can import is
+in its hash. Not hashed: these packages in a hand-dropped step's stamp, and the `<config_dir>/modules`
+root ahead of them on `PYTHONPATH`, for either tier — Python imported from there is not followed
+(`module_code_files`).
+"""
+plugin_python_dirs(roots::AbstractVector{<:AbstractString} = plugin_roots())::Vector{String} =
+    String[d for d in (joinpath(p, PLUGIN_PYTHON_SUBDIR) for p in roots) if isdir(d)]
 
 # ── The active user profile ──
 const _DEFAULT_PROFILE = "default"

@@ -33,6 +33,7 @@ end
     write(joinpath(cat, "other.jl"), "# other\n"); other_py = joinpath(cat, "other_run.py"); write(other_py, "O = 1\n")
     nested = joinpath(cat, "sub"); mkpath(nested)                          # a module nested below this one
     write(joinpath(nested, "deep.jl"), "# deep\n"); write(joinpath(nested, "deep_run.py"), "D = 1\n")
+    common = joinpath(nested, "common.py"); write(common, "C = 1\n")    # …but this step can import `sub.common`
     mkpath(joinpath(cat, "plugins", "p")); write(joinpath(cat, "plugins", "p", "x_run.py"), "P = 1\n")
     write(spec, JSON3.write(Dict("fun_name" => "x", "label" => "x", "resource_pool" => "cpu",
                                  "scope" => "image", "params" => [])))
@@ -42,7 +43,8 @@ end
     Cecelia._CUSTOM_MODULES_MTIME[jl] = mtime(jl)
     proj = mktempdir()
     try
-        named = ["helpers.py" => helper, "mypkg/x.py" => pkgf, "step.jl" => jl, "step.json" => spec, "step_run.py" => py]
+        named = ["helpers.py" => helper, "mypkg/x.py" => pkgf, "step.jl" => jl, "step.json" => spec, "step_run.py" => py,
+                 "sub/common.py" => common]
         @test Cecelia.module_code_files(fn, jl) == named
         s = Cecelia.task_source_stamp(fn; bank_in = proj)
         @test s["tier"] == "hand-dropped" && s["file"] == "step.jl"
@@ -54,9 +56,14 @@ end
         @test read(joinpath(proj, s["snapshot"], "step_run.py"), String) == "print('v1')\n"
         @test read(joinpath(proj, s["snapshot"], "step.jl"), String) == "# handler v1\n"
         @test read(joinpath(proj, s["snapshot"], "mypkg", "x.py"), String) == "Y = 1\n"
-        # the other module's runner changing is not this step's code changing
-        write(other_py, "O = 2\n")
+        # the other module's runner changing is not this step's code changing — nor the nested one's
+        write(other_py, "O = 2\n"); write(joinpath(nested, "deep_run.py"), "D = 2\n")
         @test Cecelia.task_source_stamp(fn)["sha256"] == s["sha256"]
+        @test read(joinpath(proj, s["snapshot"], "sub", "common.py"), String) == "C = 1\n"
+        # …but an importable helper in that nested module's folder is this step's code
+        write(common, "C = 2\n")
+        @test Cecelia.task_source_stamp(fn)["sha256"] != s["sha256"]
+        write(common, "C = 1\n")
         # no project named → recorded, nothing banked
         @test !haskey(Cecelia.task_source_stamp(fn), "snapshot")
 

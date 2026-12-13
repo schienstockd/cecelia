@@ -253,6 +253,8 @@ include(joinpath(@__DIR__, "suite", "run_log_followups.jl"))
 include(joinpath(@__DIR__, "suite", "run_record_fields.jl"))
 include(joinpath(@__DIR__, "suite", "kept_analysis.jl"))
 include(joinpath(@__DIR__, "suite", "module_code_record.jl"))
+# A plugin step hashes every plugin's shared python/ (all on PYTHONPATH).
+include(joinpath(@__DIR__, "suite", "plugin_shared_python_hash.jl"))
 include(joinpath(@__DIR__, "suite", "gate_history.jl"))
 # Reuse unchanged steps: a chain node marked reused instead of dispatched (tasks/chain/reuse.jl).
 include(joinpath(@__DIR__, "suite", "chain_reuse.jl"))

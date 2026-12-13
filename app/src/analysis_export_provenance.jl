@@ -46,7 +46,7 @@ function board_export_provenance(proj::CciaProject, image_uids::Vector{String};
     runs = history_params_table(proj, image_uids; pops = String.(pops), cluster_runs = String.(cluster_runs))
     Dict{String,Any}(
         "ceceliaVersion" => (try cecelia_version() catch; "" end),
-        "ceceliaCommit" => (try cecelia_commit() catch; "" end),
+        "ceceliaCommit" => (try cecelia_commit(; fresh = true) catch; "" end),   # the code that drew it, not one cached before a pull
         "project" => Dict{String,Any}("uid" => proj.uid, "name" => proj.name),
         "images" => Any[_provenance_image(proj, img) for img in imgs],
         "populations" => populations,
