@@ -17,6 +17,7 @@ import { svcPost } from './serviceApi'
 import { ApiError, getJson } from './api'
 import { formatTaskDuration } from './taskElapsed'
 import { fmtCompact } from './compactNumber'
+import { matchesQuery } from './textQuery'
 import { NAV_GROUPS, navItemFor, prettifyCategory } from '../lib/navGroups'
 import type { MentionTarget } from './taskDiscovery'
 
@@ -435,8 +436,9 @@ export async function fetchKiwiTurns(projectUid: string): Promise<{ turns: KiwiT
 
 export interface RefCandidate { ref: KiwiRef; label: string; hint: string }
 
-/** Rank this project's sets, images and task functions against `query` (case-insensitive substring
- *  of the name or uid; name-prefix matches first). Empty query → nothing. At most `limit`. */
+/** Rank this project's sets, images and task functions against `query`: kept when every word is in
+ *  the name or uid (`matchesQuery`, the one list-search rule), with name-prefix / exact-uid matches
+ *  first. Empty query → nothing. At most `limit`. */
 export function searchRefs(query: string,
                            src: { sets: { uid: string; name: string; images: { uid: string; name: string }[] }[];
                                   tasks: { fun_name: string; label: string }[] },
@@ -447,7 +449,7 @@ export function searchRefs(query: string,
   const score = (name: string, id: string): number => {
     const n = name.toLowerCase(), i = id.toLowerCase()
     if (n.startsWith(q) || i === q) return 0
-    if (n.includes(q) || i.includes(q)) return 1
+    if (matchesQuery([name, id], q)) return 1
     return -1
   }
   for (const s of src.sets) {
