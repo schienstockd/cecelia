@@ -42,3 +42,18 @@ function ngff_spatial_scales(zarr_path::AbstractString)
     end
     out
 end
+
+"""
+    repair_axes_before_unit_edit!(meta, zarr_path, fields) -> Vector{String}
+
+Before a calibration edit that sends `PhysicalSizeUnit`, convert an axis an older reader stored
+unconverted (`_repair_unconverted_axes!`, against the store at `zarr_path`). The edit pins each axis it
+doesn't send to its old unit (`_pin_untouched_axis_units!`), and a per-axis unit then shields the axis
+from resync's repair, so the raw number has to be converted first. Returns the repaired axes.
+"""
+function repair_axes_before_unit_edit!(meta::AbstractDict, zarr_path, fields::AbstractDict)
+    haskey(fields, "PhysicalSizeUnit") || return String[]
+    (zarr_path isa AbstractString && isdir(zarr_path)) || return String[]
+    zarr_meta = read_ome_metadata(zarr_path)
+    isempty(zarr_meta) ? String[] : _repair_unconverted_axes!(meta, zarr_meta, ngff_spatial_scales(zarr_path))
+end

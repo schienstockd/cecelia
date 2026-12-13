@@ -67,6 +67,13 @@ export function thumbCacheKey(projectUid: string, imageUid: string, version: str
   return `${projectUid}|${imageUid}|${version ?? ''}|${rev}|${size}`
 }
 
+/** The image table's own key for a row's thumbnail / hover preview: the version file, the data `rev`
+ *  and the project store's `dataEpoch` — a reopen resets `rev` to 0, so without the epoch a row that
+ *  stays mounted would keep the URL of the store before an in-place re-run. */
+export function rowThumbKey(imageUid: string, filepath: string | null | undefined, rev: number, epoch: number): string {
+  return `${imageUid}|${filepath ?? ''}|${rev}|${epoch}`
+}
+
 const _cache = new Map<string, Promise<string | null>>()
 
 /** The thumbnail as a data URL, or null when the image has none to show (not imported, unreadable).
@@ -112,6 +119,10 @@ export function previewHtml(url: string, name: string, caption: string): string 
   return `<img class="thumb-tip-img" src="${escapeHtml(url)}" alt="">`
        + `<div class="thumb-tip-name">${escapeHtml(name)}</div>${cap}`
 }
+
+/** Drop every cached thumbnail — the project store calls it when it resets `dataVersion` (a project
+ *  load), since a `rev` counted from 0 again would otherwise hit a thumbnail of the store's old pixels. */
+export function clearThumbCache(): void { _cache.clear() }
 
 /** How many thumbnails the session holds — for tests. */
 export const thumbCacheSize = () => _cache.size

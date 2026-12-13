@@ -191,6 +191,47 @@
         @test Cecelia.apply_calibration_edit!(meta, Dict{String,Any}("PhysicalSizeUnit" => "micrometer"))["PhysicalSizeY"] == 0.5
     end
 
+    # A Z-only copy from an nm reference onto µm targets sends `PhysicalSizeUnit = nm` and no X/Y: the
+    # targets' X/Y numbers stay µm (pinned with their own unit), in ccid and in what the store is told.
+    @testset "a shared-unit change pins the axes the edit doesn't send" begin
+        meta = Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5, "PhysicalSizeZ" => 3.0,
+                                "PhysicalSizeUnit" => "micrometer")
+        sync = Cecelia.apply_calibration_edit!(meta, Dict{String,Any}(
+            "PhysicalSizeZ" => 2000.0, "PhysicalSizeUnit" => "nm"))
+        @test meta["PhysicalSizeUnit"] == "nm" && meta["PhysicalSizeX"] == 0.5
+        @test meta["PhysicalSizeXUnit"] == "micrometer" && meta["PhysicalSizeYUnit"] == "micrometer"
+        @test !haskey(meta, "PhysicalSizeZUnit")
+        @test Cecelia.length_unit_um(Cecelia._meta_axis_length_unit(meta, "X")) * meta["PhysicalSizeX"] == 0.5
+        @test Cecelia.length_unit_um(Cecelia._meta_axis_length_unit(meta, "Z")) * meta["PhysicalSizeZ"] ≈ 2.0
+        @test !haskey(sync, "PhysicalSizeX") && sync["PhysicalSizeZUnit"] == "nm"   # X/Y: store untouched
+        # no shared unit before: the bare X was µm, so it is pinned µm
+        meta = Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeZ" => 3.0)
+        Cecelia.apply_calibration_edit!(meta, Dict{String,Any}("PhysicalSizeZ" => 2000.0, "PhysicalSizeUnit" => "nanometer"))
+        @test meta["PhysicalSizeXUnit"] == "micrometer"
+        # the same unit under another name relabels nothing, so nothing is pinned
+        meta = Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeUnit" => "µm")
+        Cecelia.apply_calibration_edit!(meta, Dict{String,Any}("PhysicalSizeZ" => 2.0, "PhysicalSizeUnit" => "micrometer"))
+        @test !haskey(meta, "PhysicalSizeXUnit")
+        # an axis that already has its own unit keeps it
+        meta = Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeXUnit" => "mm", "PhysicalSizeUnit" => "micrometer")
+        Cecelia.apply_calibration_edit!(meta, Dict{String,Any}("PhysicalSizeZ" => 2.0, "PhysicalSizeUnit" => "nm"))
+        @test meta["PhysicalSizeXUnit"] == "mm"
+        # a legacy unconverted Z (ccid 2000 under µm, store 2000 nm) is converted before the pin, so an
+        # X/Y edit from an nm reference leaves Z at 2 µm — not pinned at 2000 µm, out of the repair's reach
+        mktempdir() do d
+            series_store(d; axes = ["z", "y", "x"], scale = [2000.0, 0.5, 0.5],
+                         units = Dict("z" => "nanometer", "y" => "micrometer", "x" => "micrometer"))
+            meta = Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5, "PhysicalSizeZ" => 2000.0,
+                                    "PhysicalSizeUnit" => "micrometer")
+            fields = Dict{String,Any}("PhysicalSizeX" => 500.0, "PhysicalSizeY" => 500.0, "PhysicalSizeUnit" => "nm")
+            @test Cecelia.repair_axes_before_unit_edit!(meta, joinpath(d, "0"), fields) == ["Z"]
+            Cecelia.apply_calibration_edit!(meta, fields)
+            @test Cecelia.length_unit_um(Cecelia._meta_axis_length_unit(meta, "Z")) * meta["PhysicalSizeZ"] ≈ 2.0
+            # no shared-unit change: nothing is pinned, so the edit leaves the repair to resync
+            @test isempty(Cecelia.repair_axes_before_unit_edit!(meta, joinpath(d, "0"), Dict{String,Any}("PhysicalSizeX" => 1.0)))
+        end
+    end
+
     # The legacy root-level `METADATA.ome.xml` (no `OME/` dir): the same four candidates as Python's
     # `ome_xml_utils.load_ome_xml`, at the path and at its parent; `OME/` wins when both exist.
     @testset "_ome_xml_file finds the legacy root-level sidecar" begin
