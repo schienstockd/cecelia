@@ -1537,7 +1537,9 @@ values (strings, numbers, a sibling's value): the watch compares them as one JSO
   `advisoryReloadOn`, and the form re-asks when that sibling changes (Cluster regions' pooling).
   The **channel-pick advisory** is the main user: picked channels saturated or not photon-limited,
   from the import's per-channel facts (`channel_signal_flags`, which the denoise gate and
-  `import.photon_limited` also read); a cleanup task opts in with one row in the table at the end of
+  `import.photon_limited` also read). "Saturated" there means clipped at the level import calls
+  `warn` (`channel_clipped_heavily`); a trace pile-up, `info` at import, is neither dropped nor
+  warned about. A cleanup task opts in with one row in the table at the end of
   `app/src/tasks/channel_advisory.jl`. Denoising's `model` has one too: no model in the vault, or a
   temporal window longer than the movies, refused at Run by the same `denoise_short_movie`.
 
