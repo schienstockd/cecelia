@@ -2381,6 +2381,16 @@ end
         @test_throws BoardSpecError bad(Dict("plot" => "populations", "pops" => ["T/qc/OTI"]))
         @test_throws BoardSpecError bad(Dict("plot" => "analysis", "name" => "speeds"))
         @test_throws BoardSpecError bad(Dict("plot" => "analysis", "name" => "speeds", "run" => "r2"))
+        # a scratch unit: a figure or table in the project's scratch/, stored relative to it
+        sd = joinpath(proj.root, "scratch", "20261214-1200-ab12"); mkpath(sd); write(joinpath(sd, "h.png"), "png")
+        sc = expand_workbench_units(proj, [Dict("plot" => "scratch", "file" => joinpath(sd, "h.png"), "title" => "Speeds")]; pops = pops)
+        @test sc[1] == Dict("kind" => "interactive", "ref" => "scratch",
+                            "state" => Dict{String,Any}("file" => "20261214-1200-ab12/h.png", "title" => "Speeds",
+                                                        "sha256" => bytes2hex(Cecelia.SHA.sha256("png"))))
+        @test_throws BoardSpecError bad(Dict("plot" => "scratch"))
+        @test_throws BoardSpecError bad(Dict("plot" => "scratch", "file" => "20261214-1200-ab12/gone.png"))
+        @test_throws BoardSpecError bad(Dict("plot" => "scratch", "file" => "../ccid.json"))
+        @test_throws BoardSpecError bad(Dict("plot" => "scratch", "file" => "20261214-1200-ab12/h.png", "pops" => ["T/qc/OTI"]))
 
         # append-only, stamped, ids unique; an earlier unit is never rewritten
         set = CciaSet(; uid = "wbset", dir = mktempdir())

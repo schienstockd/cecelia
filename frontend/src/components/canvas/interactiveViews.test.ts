@@ -63,6 +63,14 @@ describe('interactive view surface flags', () => {
       expect(anywhere.has(key)).toBe(!!(v.analysisBoard || v.clusterPage || v.opticalFlowPage))
   })
 
+  it('an agent-only view is in no picker, whatever its page flags', () => {
+    const agentOnly = Object.entries(INTERACTIVE_VIEWS).filter(([, v]) => v.agentOnly).map(([k]) => k)
+    expect(agentOnly).toContain('scratch')                     // anti-vacuity
+    const pickers = [boardViews(), pageViews('workbench'), pageViews('clusterPage'), pageViews('trackPage'),
+                     pageViews('opticalFlowPage')].flat().map(v => v.key)
+    for (const k of agentOnly) expect(pickers, k).not.toContain(k)
+  })
+
   it('a picker row carries the question the view answers', () => {
     const row = boardViews().find(v => v.key === 'clusterMap')!
     expect(row.answers).toBe(INTERACTIVE_VIEWS.clusterMap!.answers)
@@ -165,6 +173,10 @@ describe('interactive view surface flags', () => {
     expect(flagged).not.toContain('filmstrip')                 // its frames would live only in the panel
     expect(flagged).toEqual(expect.arrayContaining(['figure', 'runs']))
     expect(flagged).not.toContain('images')                    // the page's own image table lists the set
+    // the agent's scratch: on the Workbench only as its unit (no file to pick), never on a board (not kept)
+    expect(INTERACTIVE_VIEWS.scratch?.workbench).toBe(true)
+    expect(flagged).not.toContain('scratch')
+    expect(INTERACTIVE_VIEWS.scratch?.analysisBoard).toBeFalsy()
   })
 
   // The recurrence guard. `flowMetrics` shipped with `analysisBoard: true` and never showed up, because

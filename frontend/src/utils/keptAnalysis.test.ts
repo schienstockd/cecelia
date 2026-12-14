@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { keptFileKind, keptShownFiles, keptFileUrl, previewTable } from './keptAnalysis'
+import { keptFileKind, keptShownFiles, keptFileUrl, scratchFileUrl, previewTable } from './keptAnalysis'
 
 describe('kept analysis files', () => {
   it('sorts figures, then tables, then the rest', () => {
@@ -11,6 +11,12 @@ describe('kept analysis files', () => {
   it('names the run and file in the URL, encoded', () => {
     expect(keptFileUrl('P1', { name: 'speeds', run: 'r 1' }, 'sub/a&b.csv'))
       .toBe('/api/analyses/file?projectUid=P1&name=speeds&run=r+1&file=sub%2Fa%26b.csv')
+  })
+  it('names a scratch file by its path under scratch/, encoded', () => {
+    expect(scratchFileUrl('P1', '20261214-1200-ab12/a b.png'))
+      .toBe('/api/scratch/file?projectUid=P1&file=20261214-1200-ab12%2Fa+b.png')
+    expect(scratchFileUrl('P1', 's/a.png', 'ab12'))
+      .toBe('/api/scratch/file?projectUid=P1&file=s%2Fa.png&sha256=ab12')
   })
 })
 

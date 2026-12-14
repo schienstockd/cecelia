@@ -77,7 +77,7 @@ export interface BoardFromCanvas {
   cols: number; rows: number; slotAreas: string[]
   contents: SlotContent[]
   shared: Record<string, unknown>
-  /** Views the board does not offer (the Workbench's own: runs, populations, kept analyses): left on the Workbench. */
+  /** Views the board does not offer (the Workbench's own: runs, populations, kept analyses, scratch): left on the Workbench. */
   skipped: string[]
 }
 
