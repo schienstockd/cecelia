@@ -77,9 +77,11 @@ read/write state and machine-readable physical limits. Agents reach it through M
 It is a research preview by application and not open source yet. **No ZEISS/ZEN driver and no
 frame streaming are described.**
 
-The arXiv paper 2608.05266 (ZEISS authors, Versa X-ray microscopes, NavX API) found that agents should act
-only through curated deterministic tools ("it cannot bypass the instrument interface"), that a
-safe-motion check outranks a plausible answer, and that benchmarks don't generalise to unseen tasks.
+The arXiv paper 2608.05266 (ZEISS authors, Versa X-ray microscopes, NavX API) has its agent act only
+through curated MCP tools ("it cannot bypass the instrument interface"), with limits and safety
+checks enforced outside the LLM. Its least reliable step was analysis code the agent wrote mid-run;
+fixed, calibrated tools were reproducible. Its benchmark did not predict performance on unseen tasks.
+The agent itself stays in their loop, choosing tools and order on the hardware.
 
 ## Decisions (2026-12-10)
 
@@ -123,7 +125,9 @@ safe-motion check outranks a plausible answer, and that benchmarks don't general
    (denoise 407 s, segment+measure 244 s on 256²×41 t) says the default stream chain is likely
    measure + a light frame-wise segmentation, not denoise + coastal. P3 measures this before choosing.
 8. **No model in the real-time loop.** Rules are chain nodes with fixed parameters. Claude helps
-   design the chain beforehand and reviews results afterwards (arXiv 2608.05266).
+   design the chain beforehand and reviews results afterwards. Our decision: arXiv 2608.05266 backs
+   the fixed-parameter nodes (agent-written analysis was its least reliable step), not keeping the
+   model out; their agent drives the scope.
 9. **The bridge is started by the user (a CLI), not by Cecelia, through P5.** If Cecelia ever starts
    it, that goes through `jobs.jl` / `run_py`, never a hand spawn.
 10. **Build against replay first.** Every phase up to P4 runs on an existing movie streamed at its
