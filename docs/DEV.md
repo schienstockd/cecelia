@@ -544,6 +544,12 @@ deleted by `--remove`, and only if nobody pushed to it since the survey. **STRAY
 weeks, or commits pushed after its PR — is printed with its `git push origin --delete` for a person.
 Open PRs, `main` and `judge-assets` never show.
 
+`--remove` then fast-forwards the main checkout's `main` to `origin/main` (`--keep-main` skips it), so
+the nightly tidy keeps it current. Only a plain fast-forward, and only when it is on `main` with no
+tracked change, no stash on `main`, no commit of its own and no Claude Code session working in it;
+otherwise it prints why it was kept. A process running from it doesn't stop it — it keeps the code it
+loaded until it restarts. The report without `--remove` says how far behind it is.
+
 The `pre-push` hook (`.githooks/pre-push`, on with `pixi run install-git-hooks`) refuses a push to a
 branch whose PR already merged or closed: that push re-creates the branch on GitHub with commits no
 PR shows. Branch fresh off `origin/main` and open a new PR instead.
