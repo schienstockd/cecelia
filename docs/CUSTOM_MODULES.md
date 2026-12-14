@@ -290,7 +290,9 @@ Custom modules are loaded once on server start. To pick up **newly dropped** fil
 use **Settings → Custom modules**: it shows the modules directory, lists every module with its
 loaded/error status, and has a **Reload** button. (Under the hood: `GET /api/tasks/custom-modules`
 for status — `{ dir, modules: [{path,plugin,status,error}], plugins: [...], clashes: [...],
-categories: [...] }` — and `POST /api/tasks/custom-modules/reload` to rescan.)
+categories: [...] }` — and `POST /api/tasks/custom-modules/reload` to rescan.) With the detached
+task runner on (`docs/RUNNER.md`), the reload reaches it too: tasks run there, and it otherwise loads
+the folder only when it starts.
 
 Newly dropped `.jl` files are `include`d on reload; **edits to an already-loaded `.jl` need a full
 server restart** (re-`include`ing a Julia `struct` isn't allowed — the same rule as any `app/` struct

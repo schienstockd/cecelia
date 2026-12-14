@@ -280,7 +280,7 @@ export subscribe_chain_frames!, chain_event_task_id
 export RUNNER_PROTOCOL, runner_serve, runner_identity, runner_emit
 export RunnerHandle, runner_launch!, runner_stop!, runner_ping, runner_alive, runner_subscribe!
 export runner_submit, runner_cancel, runner_tasks, runner_recent, runner_logs, runner_pools, runner_set_pool_limit
-export runner_set_task_workers
+export runner_set_task_workers, runner_reload_modules
 export runner_submit_chain, runner_cancel_chain, runner_continue_chain, runner_chain_runs
 
 # ── Chain event bus ───────────────────────────────────────────────────────────
