@@ -9,6 +9,8 @@ What it adds to `run_app.py`:
 - the guide's test project, from `guide_projects.json` (source project, set, images), and the brief
   "Use the <guide> guide to process the images in this project.";
 - a refusal when the app is not running. It never starts or stops the app;
+- the run's record on the source project's Blackboard, posted by `run_record.py` once the run is
+  done (`run_app.py` posts nothing itself);
 - each run's directory under `~/.cecelia-effectiveness/app-runs/<stamp>/`;
 - one lock, so runs never overlap: `--runs N` runs them in turn, and stops at the first that fails;
 - one line per run in `~/.cecelia-effectiveness/guide-runs.jsonl` (stamp, guide, commit, knowledge,
@@ -96,7 +98,7 @@ def brief_for(title: str) -> str:
 
 
 def run_app_argv(guide: str, entry: dict, *, root: pathlib.Path, projects_dir: str, api_url: str,
-                 budget_usd: float, knowledge: bool, timeout_s: int, ask_why: bool,
+                 budget_usd: float, knowledge: bool, timeout_s: int,
                  discovery: str = "on") -> list[str]:
     """`run_app.py`'s arguments for one run of `guide` on its test project."""
     argv = ["--projects-dir", projects_dir, "--source-project", entry["sourceProject"],
@@ -108,7 +110,21 @@ def run_app_argv(guide: str, entry: dict, *, root: pathlib.Path, projects_dir: s
     argv += ["--guide", guide, "--brief", brief_for(entry["title"]), "--root", str(root),
              "--budget-usd", str(budget_usd), "--timeout-s", str(timeout_s), "--api-url", api_url,
              "--discovery", discovery]
-    return argv + (["--knowledge"] if knowledge else []) + (["--ask-why"] if ask_why else [])
+    return argv + (["--knowledge"] if knowledge else [])
+
+
+def post_argv(root: pathlib.Path, projects_dir: str, a) -> list[str]:
+    """`run_record.py`'s arguments: post the finished run's record, with the why turn when asked."""
+    return [str(root), "--projects-dir", projects_dir, "--api-url", a.api_url] + \
+        (["--ask-why"] if a.ask_why else [])
+
+
+def post_record(root: pathlib.Path, projects_dir: str, a) -> None:
+    """Post the run's record (`run_record.py` writes the entry id back into record.json, where
+    `run_outcome` reads it). A failed post leaves the run as it is: re-run `run_record.py <root>`."""
+    if (root / "record.json").exists():
+        subprocess.run([sys.executable, str(HERE / "run_record.py"), *post_argv(root, projects_dir, a)],
+                       cwd=str(REPO), check=False)
 
 
 # ── the app, the code, the outcome ───────────────────────────────────────────────────────────────
@@ -203,12 +219,13 @@ def run_one(guide: str, entry: dict, a, projects_dir: str, commit: str | None, e
     root = runs_dir() / stamp
     argv = run_app_argv(guide, entry, root=root, projects_dir=projects_dir, api_url=a.api_url,
                         budget_usd=a.budget_usd, knowledge=a.knowledge, timeout_s=a.timeout_s,
-                        ask_why=a.ask_why, discovery=a.discovery)
+                        discovery=a.discovery)
     print(f"guide-run: {guide} → {root}", flush=True)
     t0, rc, proc = time.time(), None, None
     try:
         proc = subprocess.Popen([sys.executable, str(HERE / "run_app.py"), *argv], cwd=str(REPO))
         rc = proc.wait()
+        post_record(root, projects_dir, a)
     except KeyboardInterrupt:
         # Ctrl-C reached run_app too (same process group): let it stop the agent itself first
         _end(proc, grace_s=60)
