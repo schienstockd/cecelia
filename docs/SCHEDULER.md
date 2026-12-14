@@ -832,7 +832,11 @@ are exclusive (resume continues a run; replay starts another).
 
 A single task run has no run record of its own, so an image it drops is recorded in **that image's**
 `runlog.json` instead: a `skipped` entry with a `reason`, under the task id the rest of the selection
-ran with (`skip_run_log!`, `app/src/run_log.jl`).
+ran with (`skip_run_log!`, `app/src/run_log.jl`). A set-scope task that ran but found nothing to work
+on in some images (clustering over images with no tracks / cells in the chosen populations) names them
+in its result as `"skipped" => {uid => reason}`; the scheduler closes those images' entries `skipped`
+with that reason instead of `done` (`run_skipped`), and the page's result line reads "finished on 17
+images · 9 skipped".
 
 That freeze is load-bearing beyond reproducibility: it is *why* a template can be edited, renamed or
 deleted at all without a snapshot mechanism. Renaming one is a plain file move

@@ -219,8 +219,10 @@ function _execute_job!(job::TaskJob)
         # is how a killed segmentation left no trace at all — see run_log.jl). Never fail a task over a
         # log write.
         try
+            skipped = final === TASK_DONE ? run_skipped(result) : Dict{String,String}()
             for tgt in log_targets
-                close_run_log!(tgt, job.id, string(final);
+                why = get(skipped, tgt.uid, "")   # a set-scope run that left this image out
+                close_run_log!(tgt, job.id, isempty(why) ? string(final) : RUN_LOG_SKIPPED; reason = why,
                                fun_name = fun_name, value_name = value_name, params = log_params,
                                pool = rec.pool_name, by = rec.by, caller = rec.caller,
                                env = _run_env_with_scale(run_env_of(result), get(defaulted, tgt.uid, nothing),

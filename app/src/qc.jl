@@ -1211,6 +1211,24 @@ k-means) still records the seed.
 _cluster_run_env(qc_out_path::AbstractString) =
     merge(read_run_env(qc_out_path), Dict{String,Any}("seed" => _CLUSTER_SEED))
 
+"""
+    unclustered_images(imgs, segments, pops; unit = "cells", on_log) -> Dict{String,String}
+
+The images of a pooled clustering run (clustPops / clustTracks / clustRegions) that contributed no segment — no
+`unit` in `pops` there (e.g. never tracked) — each with the reason, as the task's `"skipped"` result
+(`run_skipped`): the run log then counts them as skipped, not as clustered. Logs one `[WARN]` naming them.
+"""
+function unclustered_images(imgs::AbstractVector, segments::AbstractVector, pops::AbstractVector;
+                            unit::AbstractString = "cells", on_log::Function = _ -> nothing)::Dict{String,String}
+    covered = Set(string(s["uID"]) for s in segments)
+    left = [img for img in imgs if !(img.uid in covered)]
+    isempty(left) && return Dict{String,String}()
+    why = "no $unit in $(join(pops, ", "))"
+    on_log("[WARN] $(length(left)) of $(length(imgs)) image(s) skipped — $why: " *
+           join((isempty(img.name) ? img.uid : img.name for img in left), ", "))
+    Dict{String,String}(img.uid => why for img in left)
+end
+
 # Bank a clustering run's QC from the per-segment JSON its Python runner wrote (see
 # clustering_utils.split_back_and_write → qcOutPath). Shared by clustPops + clustTracks (both are
 # set-scope, cluster all images at once, and write one QC doc per (image, segmentation) keyed by the
