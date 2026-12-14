@@ -698,7 +698,13 @@ function append_board(doc::BoardsDoc, name::AbstractString, layout::AbstractDict
     created_by === nothing || (tab["createdBy"] = created_by)
     tabs = vcat(doc.tabs, Any[tab])
     layouts = merge(doc.layouts, Dict{String,Any}("tab:$(id)" => layout))
-    # `activeId` is deliberately NOT moved to the new board: this is an additive write into a project
-    # the user may have open, and stealing their active tab is a modification of their view.
-    BoardsDoc(doc.version, tabs, doc.active_id, id, layouts, doc.present, doc.readable), id
+    # `activeId` is deliberately NOT moved to the new board when it names one of the user's boards: this
+    # is an additive write into a project they may have open, and stealing their active tab is a
+    # modification of their view. When it names NO board (a project with no boards yet, where it is 0)
+    # there is nothing to steal, and leaving it dangling opened /analysis on an empty `tab:0` beside the
+    # new board (#2948) — so the new board becomes the active one.
+    has_active = any(t -> t isa AbstractDict &&
+                          _boards_int(get(t, :id, get(t, "id", nothing)), -1) == doc.active_id, doc.tabs)
+    active = has_active ? doc.active_id : id
+    BoardsDoc(doc.version, tabs, active, id, layouts, doc.present, doc.readable), id
 end
