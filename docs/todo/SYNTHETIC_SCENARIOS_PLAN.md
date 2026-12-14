@@ -261,7 +261,33 @@ The independent review of the prototype found these generator bugs, which P1 mus
 See *What P0 found*. The prototype scripts (generator, contact sheet, run scorer) and the outputs are
 local to the maintainer's machine and are inputs to P1, not code to keep.
 
-### P1 — layered generator + intravital preset
+### P1 — layered generator + intravital preset — **done** (2026-12-14)
+Built in `scripts/agent_eval/synth/` (layers `placement` / `morphology` / `structures` / `dynamics` /
+`optics`, presets `presets/intravital_ln_2p.toml` and `presets/migration_2d.toml`, key checks
+`checks.py`, set writer `generate.py`, changelog `CHANGELOG.md`), run by `pixi run scenario-generate
+--preset <name> --out DIR [--pattern-from <set id>]`. The vault is `scenario_vault_dir()`
+(`python/cecelia/effectiveness/state.py`). Acceptance tests: `python/cecelia/tests/test_synth_scenarios.py`.
+- Every review finding is fixed and has a check that the P0 key fails (a local scratch run on P0's local
+  key): 7/8 DCs split, 147 walker frames covering a foreign nucleus, and 31 of 168 parked-cell frames
+  out of touch with the nearest DC (each parked cell against its nearest DC, every frame; the check's
+  "touching" allows one voxel between the labels, which is why it finds fewer than the review's 81 frames
+  without direct contact). The label files now carry the voxel size, and the contact-sheet finding is
+  `checks.objects_in_plane`. A set whose key fails a check is not written.
+- `fixture.py` writes the same pixels, `gt.json` and `labels.npz` as before, through the layers.
+- The default set (2 × 3 × 1, P0's size) takes about 50 s; one image about 8 s.
+- **Vault reach from the app tier** (the MCP check above): no observer or autonomous tool in
+  `run_app.py`'s config returns a file outside a project. `segment.importLabels`, through `run_task`, reads
+  any TIFF or zarr path, so the vault holds JSON and `.npz` only (tested). `run_scratch` reads anything,
+  and is registered only in GUI mode and no-GUI chat, never in the eval runner.
+- Not in P1: the vault on the sandbox deny lists (the fixed path in `SANDBOX_SETTINGS`) and its
+  sandboxed-read test go with the P5 groundwork (`agent_sandbox.py` / `run_overnight.py`), importing
+  `scenario_vault_dir()`. Until then `agent-eval-run` refuses a scenario set (`refuse_scenario_set`), so no
+  agent runs on a set the sandbox does not fence. Divisions are not planted. P2 reads the key in both
+  scorers: `score.py` and `run_overnight.score_outputs`, which still read the canary tier's `gt.json`.
+- `--pattern-from` refuses a set whose design (groups × replicates × images) differs from the one the
+  pattern was drawn for: every arm of a comparison shares it. `score.py` refuses a scenario set until P2.
+
+Spec:
 - Rewrite the prototype generator as the layered generator (Decision 1), with `fixture.py`'s
   movie as a second preset. That preset keeps all of `fixture.py`'s outputs, including
   `labels.npz`, so the canary tier keeps working.
@@ -273,8 +299,9 @@ local to the maintainer's machine and are inputs to P1, not code to keep.
 - P0's numbers are **not** a baseline. They mix Cecelia's behaviour with generator bugs. The first
   baseline is P3's run on a generator that passes the acceptance tests.
 - Add drift, bleaching, and tracks that enter and leave.
-- Add randomised nulls (Decision 5), and write the key to the vault (Decision 4). Add the vault to
-  the sandbox deny list, with a test that a sandboxed read fails.
+- Add randomised nulls (Decision 5), and write the key to the vault (Decision 4). ~~Add the vault to
+  the sandbox deny list, with a test that a sandboxed read fails.~~ Moved to the P5 groundwork (see the
+  done-note above).
 - Acceptance tests (Decision 7) in `python/cecelia/tests/`.
 
 ### P2 — scorer per layer

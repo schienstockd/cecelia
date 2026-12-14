@@ -250,7 +250,19 @@ def render_record(rec: dict) -> str:
 
 # ── main ─────────────────────────────────────────────────────────────────────────────────────────
 
+def refuse_scenario_set(fixture_dir) -> None:
+    """A scenario set (`scenario.py`) keeps its key in the vault: an agent on it needs the vault on its
+    sandbox's deny lists and scoring that reads the key, and neither exists yet
+    (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md, P5). Refuse before any setup or spend."""
+    with open(pathlib.Path(fixture_dir) / "fixture.json", encoding="utf-8") as f:
+        if "set" in json.load(f):
+            raise SystemExit("this is a scenario set: agent runs on scenario sets wait for the vault fence and "
+                             "key scoring (SYNTHETIC_SCENARIOS_PLAN.md, P5)")
+
+
 def run(a, runner=default_runner) -> dict:
+    if a.fixture:
+        refuse_scenario_set(a.fixture)
     root = pathlib.Path(a.root).resolve()
     setup_args = ["--root", str(root), "--images", str(a.images), "--seed", str(a.seed), "--prior", a.prior]
     if a.fixture:

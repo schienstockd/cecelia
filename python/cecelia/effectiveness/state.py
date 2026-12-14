@@ -2,7 +2,8 @@
 
 `state_dir()` is the folder beside the effectiveness log (`~/.cecelia-effectiveness/`, or wherever
 `CECELIA_EFFECTIVENESS_LOG` points, so tests get a temp dir). The weekly judge keeps its records,
-worktree and lock there; guide runs keep their traces, log and lock there.
+worktree and lock there; guide runs keep their traces, log and lock there; generated scenario sets keep
+their answer keys under `scenario_vault_dir()`.
 
 `try_lock(path)` takes an exclusive, non-blocking lock on `path` and returns the open file (hold it,
 or use it as a context manager, for as long as the job runs; closing it releases the lock), or `None`
@@ -26,6 +27,14 @@ def judge_worktree() -> pathlib.Path:
     """The judge's own worktree: the weekly pass pins it, `cron_pass.sh` resets it to main, and the
     systemd units run from it (`pixi run install-timers` links them into it)."""
     return state_dir() / "judge-worktree"
+
+
+def scenario_vault_dir() -> pathlib.Path:
+    """Where generated scenario sets keep their answer keys, one folder per set
+    (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md, Decision 4): outside every project and every arm's run
+    root. Every sandbox that runs an arm denies reads here; this is the one path they import. It holds
+    JSON and `.npz` only, never a TIFF or zarr: `segment.importLabels` reads any TIFF or zarr path."""
+    return state_dir() / "scenarios"
 
 
 def try_lock(path: pathlib.Path, *, wait: bool = False) -> _t.TextIO | None:

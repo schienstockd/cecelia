@@ -1,5 +1,6 @@
 # Build the agent-run fixture project (docs/todo/AGENT_OVERNIGHT_PLAN.md, P1): a project in an ISOLATED
-# dev dir (never the user's), one image per fixture source, imported through the real import task, and —
+# dev dir (never the user's), one image per fixture source (or per image of a scenario set, `scenario.py`,
+# with its group / replicate as image attributes), imported through the real import task, and —
 # with `--prior cellpose` — a "prior work" segmentation registered as `default`, the user's earlier
 # result an unattended run must leave alone. Driven by `setup.py`, which snapshots the result.
 #
@@ -58,14 +59,20 @@ function main()
     s    = add_set!(proj; name = String(fixture.kind))
     images = Dict{String,Any}[]
     for im in fixture.images
-        img = add_image!(s; name = String(im.name), meta = Dict{String,Any}("ori_path" => String(im.tif)))
+        # a scenario set (scenario.py) carries its design as image attributes (group, replicate)
+        attr = Dict{String,String}(string(k) => string(v) for (k, v) in pairs(get(im, :attributes, Dict())))
+        img = add_image!(s; name = String(im.name), meta = Dict{String,Any}("ori_path" => String(im.tif)),
+                         attr = attr)
         r = run_task(proj.uid, img.uid; fun_name = "importImages.omezarr")
         isnothing(r) && error("import failed for $(im.name)")
         if A["prior"] == "cellpose"
             r = run_task(proj.uid, img.uid; fun_name = "segment.cellposeMeasure", params = PRIOR_PARAMS)
             isnothing(r) && error("prior segmentation failed for $(im.name)")
         end
-        push!(images, Dict{String,Any}("name" => String(im.name), "uid" => img.uid, "gt" => String(im.gt)))
+        # a scenario set has no ground truth beside its images: its key is in the vault
+        entry = Dict{String,Any}("name" => String(im.name), "uid" => img.uid)
+        haskey(im, :gt) && (entry["gt"] = String(im.gt))
+        push!(images, entry)
     end
     write_json_atomic(A["out"], Dict{String,Any}(
         "devDir" => DEV, "projectUid" => proj.uid, "projectDir" => proj.root,
