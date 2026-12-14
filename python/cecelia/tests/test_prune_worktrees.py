@@ -371,5 +371,85 @@ class RemoteEndToEndTest(unittest.TestCase):
         self.assertTrue(any("kept origin/squashed" in line for line in log), log)
 
 
+class ClassifyPrimaryTest(unittest.TestCase):
+    def go(self, **kw):
+        return P.classify_primary(P.PrimaryFacts(**{"behind": 3, **kw}))
+
+    def test_an_untouched_main_behind_origin_is_fast_forwarded(self):
+        self.assertEqual(self.go(), (True, "3 commits behind origin/main"))
+
+    def test_each_guard_keeps_it(self):
+        for kw, word in ((dict(branch="fix-x"), "fix-x"), (dict(branch=None), "detached"),
+                         (dict(sessions=[("cecelia-56", "busy")]), "session cecelia-56"),
+                         (dict(changes=2), "2 uncommitted"), (dict(stashes=1), "stash"),
+                         (dict(local_commits=True), "commits that aren't"), (dict(behind=0), "up to date")):
+            go, why = self.go(**kw)
+            self.assertFalse(go, kw)
+            self.assertIn(word, why, kw)
+
+
+class AdvancePrimaryTest(unittest.TestCase):
+    """A real primary checkout one commit behind its origin."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        origin, self.primary, other = self.tmp / "origin.git", self.tmp / "ws" / "cecelia-feijoa", self.tmp / "other"
+        _git("init", "-q", "--bare", "-b", "main", str(origin), cwd=self.tmp)
+        _git("clone", "-q", str(origin), str(self.primary), cwd=self.tmp)
+        (self.primary / "f.txt").write_text("one\n", encoding="utf-8")
+        _git("add", "f.txt", cwd=self.primary)
+        _git("commit", "-qm", "one", cwd=self.primary)
+        _git("push", "-q", "origin", "HEAD:main", cwd=self.primary)
+        _git("clone", "-q", str(origin), str(other), cwd=self.tmp)
+        (other / "g.txt").write_text("landed\n", encoding="utf-8")
+        _git("add", "g.txt", cwd=other)
+        _git("commit", "-qm", "landed", cwd=other)
+        _git("push", "-q", "origin", "HEAD:main", cwd=other)
+        _git("fetch", "-q", "origin", cwd=self.primary)
+        self.sessions = []
+        patcher = mock.patch.object(P, "live_sessions", lambda: self.sessions)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def at_origin(self):
+        rev = lambda r: subprocess.run(["git", "rev-parse", r], cwd=str(self.primary), capture_output=True,
+                                       text=True, encoding="utf-8").stdout.strip()
+        return rev("HEAD") == rev("origin/main")
+
+    def test_it_fast_forwards_past_an_untracked_file(self):
+        (self.primary / "notes.txt").write_text("mine\n", encoding="utf-8")
+        line = P.advance_primary(str(self.primary))
+        self.assertTrue(line.startswith("advanced main"), line)
+        self.assertTrue(self.at_origin())
+        self.assertTrue((self.primary / "notes.txt").exists())
+
+    def test_a_tracked_edit_keeps_it_and_the_edit(self):
+        (self.primary / "f.txt").write_text("editing\n", encoding="utf-8")
+        self.assertIn("1 uncommitted change", P.advance_primary(str(self.primary)))
+        self.assertFalse(self.at_origin())
+        self.assertEqual((self.primary / "f.txt").read_text(encoding="utf-8"), "editing\n")
+
+    def test_a_local_commit_keeps_it(self):
+        (self.primary / "h.txt").write_text("local\n", encoding="utf-8")
+        _git("add", "h.txt", cwd=self.primary)
+        _git("commit", "-qm", "local", cwd=self.primary)
+        self.assertIn("commits that aren't", P.advance_primary(str(self.primary)))
+
+    def test_a_session_working_in_it_keeps_it(self):
+        self.sessions = [P.Session(7, "cecelia-56", "busy", str(self.primary / "app"))]
+        self.assertIn("session cecelia-56", P.advance_primary(str(self.primary)))
+        self.assertFalse(self.at_origin())
+
+    def test_another_branch_checked_out_keeps_it(self):
+        _git("checkout", "-q", "-b", "side", cwd=self.primary)
+        self.assertIn("on side", P.advance_primary(str(self.primary)))
+
+    def test_unreadable_sessions_keep_it(self):
+        self.sessions = None
+        self.assertIn("couldn't read", P.advance_primary(str(self.primary)))
+        self.assertFalse(self.at_origin())
+
+
 if __name__ == "__main__":
     unittest.main()

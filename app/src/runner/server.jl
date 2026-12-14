@@ -365,6 +365,16 @@ function _runner_threads_set(body_bytes::Vector{UInt8})
     _json(200, (; ok = true, workers = set_task_worker_threads!(n)))
 end
 
+# The runner `include`s the modules folder once, at start (api/runner.jl). A module dropped since —
+# `promote_scratch`'s kept analysis, a plugin install, the Reload button — exists only in the API
+# server's registry until this runs, and a task submitted here fails as unknown. The API server's
+# reload forwards to it (`_load_custom_modules_everywhere!`, api/src/routes.jl).
+function _runner_modules_reload()
+    res = load_custom_modules!()
+    _json(200, (; ok = true, loaded = res.loaded, removed = res.removed,
+                  failed = [(; path = p, error = m) for (p, m) in res.failed]))
+end
+
 function _runner_events(ws)
     q = Channel{String}(_RUNNER_OUT_CAP)
     lock(_runner_subs_lock) do; _runner_subs[ws] = q; end
@@ -421,6 +431,7 @@ function _runner_handler(req::HTTP.Request, body_bytes::Vector{UInt8})
             route == "/continue-chain" && return _runner_continue_chain(body_bytes)
             route == "/pools/set" && return _runner_pools_set(body_bytes)
             route == "/threads/set" && return _runner_threads_set(body_bytes)
+            route == "/modules/reload" && return _runner_modules_reload()
         end
         _json(404, (; error = "no route: $(req.method) $route"))
     catch e

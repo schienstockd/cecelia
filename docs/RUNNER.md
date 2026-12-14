@@ -117,7 +117,13 @@ go into the existing `ws_*` sinks unchanged. `ws.ts`, the task store and the tas
 **It speaks the task-rail API.** `/api/tasks`, `/api/tasks/recent`, `/api/pools`, `/api/health` — the
 API server's own paths and bare-array shapes — which is what makes `CECELIA_PORT=7657 pixi run console`
 work with no console changes. Control is `POST /submit`, `/cancel`, `/submit-chain`, `/cancel-chain`, `/continue-chain`,
-`/pools/set`; `/ping` reports identity; the WS carries the event stream.
+`/pools/set`, `/threads/set`, `/modules/reload`; `/ping` reports identity; the WS carries the event stream.
+
+**Custom modules load in both processes.** The runner `include`s the modules folder when it starts; a
+module added later (a `promote_scratch` kept analysis, a plugin install, Reload) reaches it through
+`POST /modules/reload`, which every API-side load forwards (`_load_custom_modules_everywhere!`,
+`api/src/routes.jl`). Without it the task was "Unknown task" on the runner until a runner restart —
+and a backend restart does not do that, since it adopts the running runner.
 
 **Adoption is the normal path**, unlike the preview worker. The runner is meant to outlive a restart, so
 on nearly every start-up one is already running with our work in it. Killing and relaunching would

@@ -277,3 +277,38 @@ end
     @test occursin("write_http_body!(stream, body)", src)
     @test !occursin("write(stream, ", src)
 end
+
+# The runner `include`s the modules folder once, at start. A module added later (promote_scratch's kept
+# analysis, a plugin install) was known to the API server only, and its task failed on the runner as
+# "Unknown task". `POST /modules/reload` loads it where the task runs.
+@testset "runner loads a module added after it started (POST /modules/reload)" begin
+    cfg  = mktempdir()
+    mods = joinpath(cfg, "modules", "runnerReloadCat"); mkpath(mods)
+    write(joinpath(mods, "probe.json"),
+          Cecelia.JSON3.write(Dict("fun_name" => "runnerReloadCat.probe", "label" => "p",
+                                   "resource_pool" => "cpu", "scope" => "image", "params" => [])))
+    write(joinpath(mods, "probe.jl"), """
+        struct RunnerReloadProbe <: Cecelia.CciaTask end
+        Cecelia.register_task!("runnerReloadCat.probe", RunnerReloadProbe(); spec = joinpath(@__DIR__, "probe.json"))
+        """)
+    old_tok = Cecelia._RUNNER_TOKEN[]
+    Cecelia._RUNNER_TOKEN[] = "rtok"
+    server = Cecelia.HTTP.listen!(Cecelia._runner_stream, "127.0.0.1", 0)
+    try
+        @test_throws ErrorException Cecelia._task_from_fun_name("runnerReloadCat.probe")
+        r = withenv("CECELIA_DEV_DIR" => cfg) do
+            Cecelia.HTTP.post("http://127.0.0.1:$(Cecelia.HTTP.port(server))/modules/reload",
+                              ["Content-Type" => "application/json", "Authorization" => "Bearer rtok"], "{}";
+                              status_exception = false, retry = false)
+        end
+        @test r.status == 200
+        body = Cecelia.JSON3.read(String(r.body), Dict{String,Any})
+        @test joinpath(mods, "probe.jl") in body["loaded"]
+        @test isempty(body["failed"])
+        @test Cecelia._task_from_fun_name("runnerReloadCat.probe") isa Cecelia.CciaTask
+    finally
+        try; close(server); catch; end
+        Cecelia._RUNNER_TOKEN[] = old_tok
+        Cecelia._unregister_task!("runnerReloadCat.probe")   # later testsets enumerate the registry
+    end
+end

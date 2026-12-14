@@ -1,0 +1,110 @@
+# Intravital lymph-node 2-photon movie (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md, recipe "Intravital
+# time-lapse"): packed tissue nuclei, dendritic cells with processes, CD8 T cells that walk or park,
+# rare true CD8+CD11c+ cells, collagen fibres, CD8 -> CD11c bleed-through, depth attenuation, drift
+# and bleaching. A range is [lo, hi] and is drawn per set (preset.py); the key in the vault records
+# what was drawn. Reading this file tells you what KIND of effect may be planted, never whether it is.
+
+name = "intravital_ln_2p"
+recipe = "Intravital time-lapse"
+dims = 3
+
+[grid]
+shape = [12, 16, 256, 256]                 # t, z, y, x
+voxel_um = [2.0, 0.5, 0.5]                 # z, y, x
+frame_interval_s = 60.0
+channels = ["Hoechst", "CD8", "CD11c", "Collagen"]
+identity_channel = "Hoechst"               # the nuclear stain every cell carries
+
+[set]
+groups = 2
+replicates = 3
+images_per_replicate = 1
+null_probability = 0.3
+
+[budget]                                   # Decision 3: reaching one stops the arm, and is recorded
+chain_wall_s = 1800
+agent_usd = 10.0
+maintainer_min = 30
+
+# ---- placement + morphology ----------------------------------------------------------------------
+[populations.tissue]
+count = [550, 750]                       # in the field; reaching more jams the hard-core packing
+shape = "ellipsoid"
+radius_um = 3.5                            # xy; z radius = radius_um * z_aspect
+z_aspect = 0.86
+size_spread = 0.15
+nucleus_scale = { z = 0.75, xy = 0.62 }     # nucleus radii / body radii
+expression = { Hoechst = 1.0 }
+motility = "static"
+
+[populations.dc]
+count = [6, 10]
+shape = "dendritic"
+radius_um = 5.0
+z_aspect = 0.7
+size_spread = 0.15
+nucleus_scale = { z = 0.75, xy = 0.62 }
+process_radius_um = 1.0
+per_cell = { processes = [5, 8], process_length_um = [8.0, 16.0] }   # drawn per cell, not per set
+expression = { Hoechst = 0.9, CD11c = 1.0 }
+motility = "static"
+
+[populations.t_cell]
+shape = "ellipsoid"
+radius_um = 3.2
+z_aspect = 0.94
+size_spread = 0.15
+nucleus_scale = { z = 0.75, xy = 0.62 }
+expression = { Hoechst = 1.0, CD8 = 1.0 }
+walkers = [12, 16]                         # persistent walkers, of which some enter or leave the field
+entering = [2, 4]
+leaving = [2, 4]
+
+[populations.double_positive]
+shape = "ellipsoid"
+radius_um = 3.4
+z_aspect = 0.88
+size_spread = 0.15
+nucleus_scale = { z = 0.75, xy = 0.62 }
+expression = { Hoechst = 1.0, CD8 = 0.9, CD11c = 0.8 }
+confine_um = 1.0
+
+[expression]
+spread = 0.3                               # per-cell level = base * U(1 - spread, 1 + spread)
+
+# ---- dynamics -------------------------------------------------------------------------------------
+[dynamics]
+walker_speed_um_per_min = [2.5, 4.0]
+walker_turn = 0.25                         # heading noise per frame (unit-vector units, xy)
+arrest_jitter_um = [0.5, 1.2]              # how far a parked cell moves around its spot per frame
+
+# ---- structures -----------------------------------------------------------------------------------
+[structures]
+channel = "Collagen"
+fibres = [5, 9]
+fibre_steps = 400
+fibre_step_um = 0.4
+
+# ---- optics ---------------------------------------------------------------------------------------
+[optics]
+bleed = { from = "CD8", to = "CD11c", fraction = [0.12, 0.22] }
+depth_decay_um = [30.0, 50.0]
+psf_sigma_vox = [0.6, 0.55, 0.55]          # z, y, x
+photons = [200.0, 300.0]
+background = 0.04
+offset = 100.0
+read_noise = 2.0
+drift_um_per_frame = [0.2, 0.6]            # xy random-walk step; z moves a quarter of it
+per_channel = { bleach_per_frame = [0.005, 0.03] }   # exp(-rate * t), drawn per channel
+detect_snr = 3.0                           # a cell is detectable when its true signal clears this SNR
+
+# ---- planted effects: each one can be a null (Decision 5) -----------------------------------------
+[effects.true_double_positives]            # null: no CD8+CD11c+ cell exists; every candidate is bleed
+count = [4, 8]
+
+[effects.contact_dependent_arrest]         # null: parked cells park away from every DC
+parked = [10, 16]
+per_cell = { contact_frames = [6, 12] }    # length of each parking window, drawn per cell
+
+[effects.group_speed]                      # null: both groups walk at the same speed
+ratio = [0.55, 0.8]                        # treated / control walker speed
