@@ -236,10 +236,11 @@ class PrLeftoversTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as fh:
             fh.write("Fix.\n\n- The other panel is left as is.\n")
         self.addCleanup(pathlib.Path(fh.name).unlink)
-        reason = guard.leftover_guard(f"gh pr create --title t --body-file {fh.name}", str(_ROOT))
+        path = pathlib.Path(fh.name).as_posix()   # as a bash command carries it; shlex drops `\` on Windows
+        reason = guard.leftover_guard(f"gh pr create --title t --body-file {path}", str(_ROOT))
         self.assertIn("left as is", reason)
         pathlib.Path(fh.name).write_text("Fix.\n\n- The other panel is left as is (#3001).\n", encoding="utf-8")
-        self.assertIsNone(guard.leftover_guard(f"gh pr create --title t --body-file {fh.name}", str(_ROOT)))
+        self.assertIsNone(guard.leftover_guard(f"gh pr create --title t --body-file {path}", str(_ROOT)))
 
     def test_test_counts_code_and_quotes_are_skipped(self):
         body = ("`pixi run test-pkg`: 29656 pass, 6 broken (pre-existing), 0 fail.\n"
