@@ -12,6 +12,9 @@ remote-crop idea of the archived cold-plunge brief
 ([`../archive/COLD_PLUNGE_ARCHITECTURE_AUDIT_PROMPT.md`](../archive/COLD_PLUNGE_ARCHITECTURE_AUDIT_PROMPT.md))
 and drops its time box.
 
+**Order (2026-12-14):** the chain and autonomous arms come first. Co-driving (P6) does not start
+until those two arms run, score and are presented (Decision 11).
+
 ## Goal
 
 The same question, asked three ways and scored the same way: **given an image set with a known
@@ -19,7 +22,8 @@ answer, how well does Cecelia get there with**
 
 1. **a predefined chain** (no agent; the **ceiling**, i.e. the check that the scenario is solvable),
 2. **an autonomous agent run** (the synthetic and app tiers of `AGENT_OVERNIGHT_PLAN.md`), and
-3. **a co-driving session** (the maintainer and Claude in the GUI, recorded with `codrive-record`)?
+3. **a co-driving session** (the maintainer and Claude in the GUI, recorded with `codrive-record`),
+   deferred until arms 1 and 2 are sorted out?
 
 Each arm is scored for accuracy against the planted answer and for cost: wall time, dollars and
 **the maintainer's minutes**. Console time is the scarce resource
@@ -217,7 +221,39 @@ The independent review of the prototype found these generator bugs, which P1 mus
     worth the minutes? Presets for co-driving are **not** picked by where the agent failed: at
     N = 1 a failure is partly bad luck on one seed, and choosing on it favours co-driving through
     regression to the mean. Each co-driving session is paired with an agent run on the same null
-    pattern.
+    pattern. Co-driving starts only once the chain and agent arms have run, been scored and been
+    presented (Decision 12), and it uses **fresh comparisons**: new null-pattern draws, each with its
+    own chain run and paired agent run (Decision 8), never the ones already presented, so the maintainer can't know which effects are null
+    (Decision 4).
+12. **Results are shown the way a paper shows them: on the image, drawn by the app.** Numbers alone
+    hide where an arm went wrong, and a look-alike drawn outside the app drifts from it. After deferred
+    scoring (Decision 4), the scorer writes the key's verdicts into a **copy** of the arm's project as
+    cell columns (through `LabelPropsView.add_obs`) and makes them filter populations (`add_filter_pop`).
+    Misses have no cell of the arm's to colour, so the key's own labels go into the copy as a
+    separate label set with a "missed" population (key cells no arm cell matched).
+    Cecelia then draws everything, on an isolated instance (own dev dir and port slot), headless:
+    - **the image panels** as figure specs rendered by `render_figure.py` (`figure_look_overlays`,
+      `FIGURES_PLAN.md` → Overlays): each segmentation's masks outlined and coloured by verdict population
+      (right / partial / wrong, the named failure such as a T cell segmented as a DC through bleed, and
+      missed), a z slab drawn as a max projection at one frame; the tracks as ribbons coloured per step by
+      a cell column the scorer writes from its own track matching, with verdict
+      levels, not key ids: *stays on its key cell*, *switched cell* (the step where a link leaves it,
+      so the panel shows the frame), *split* (the key cell's path also sits in another track: link
+      recall) and *no key cell* (a false-positive cell); precedence *no key cell* > *switched* > *split*
+      > *stays*. The look sets `colourBy` to that column and draws the `cell` ribbons of ONE pop
+      covering every tracked cell (a stored filter pop on `track_id > 0`, made next to the verdict pops; the derived `_tracked` never reaches the figure renderer): the segmentation's own tracks ignore the column, and the verdict
+      pops would cut each track where its verdict changes. Not the `class` ribbon mode: that calls a
+      class by majority, so a switch between two T cells looks clean. P0 drove
+      the live viewer in headed Chromium (`docshots/capture.mjs` args, `get_viewer_screenshot`) instead;
+      that stays the fallback for anything the renderer can't draw yet, and the gap gets fixed there.
+    - **an Analysis board** (`add_analysis_board`, rendered by `scripts/agent_eval/board_render.py`):
+      verdict shares per segmentation, and the readouts the brief asks for (track speed, straightness)
+      per true class.
+    The outline verdicts are a **figure view**, not the score: right / partial / wrong is an IoU split
+    (≥ 0.5 right, else partial), while the detection score matches by centroid (Decision 9). Both
+    come from the same per-frame matching code, and the figure's legend says which rule it shows.
+    Each arm × scenario gets the same layout, arms stacked in rows. The figure never runs during an
+    arm's run, and stays local (`~/Downloads/TMP` or the run root); none go into a PR.
 
 ## Phases
 
@@ -274,6 +310,12 @@ local to the maintainer's machine and are inputs to P1, not code to keep.
   the chain arm, to say what a correct analysis concludes on that set (cells vs images as n,
   `stats.cells_as_replicates`).
 - Unit tests in the style of `test_agent_eval.py`: 1.0 on the key, dropping on each injected fault.
+- The per-arm results figure (Decision 12): verdict columns, the per-step track column and the missed layer
+  from the scorer's own matching code, with the IoU split named as a figure view. A figure `look`
+  draws one mask set on its first row, so each arm needs one figure per segmentation, one for the
+  missed layer and one for the tracks, plus the board. A small compose step (P0's local `compose.py`
+  is the reference, with `mark_verdicts.py`) lays those PNGs out, arms stacked in rows; every pixel
+  inside a panel is still the app's.
 
 ### P3 — chain arm (the ceiling) for the intravital preset
 - One predefined chain per preset (`create_chain`-shaped, runnable through `run_chain` / `run_tasks`).
@@ -308,15 +350,16 @@ Each one comes with its acceptance tests, scorer layer and chain ceiling.
 - Co-driving Claude starts under the same per-run sandbox settings (Decision 4).
   Paired comparisons (P6) wait for both.
 
-### P6 — co-driving arm
-- Sessions on fresh pixels, with the null pattern shared with a paired agent run (Decision 8),
+### P6 — co-driving arm — waits for P3 and P5 to be presented (Decision 11)
+- Sessions on fresh pixels, with a fresh null pattern that also gets its own chain run and paired agent run (Decisions 8, 11),
   recorded with `codrive-record`, with the maintainer's minutes logged.
 - Before the key is opened, check the session transcript (through `codrive_record.py`'s parser)
   for any read of the comparison's off-limits set (Decision 4). A session that read it is not scored.
 - Pick presets up front, not by where the agent failed (Decision 11).
 
 ### P7 — comparison
-- One table per preset: accuracy per layer × arm, plus cost.
+- One table per preset: accuracy per layer × arm, plus cost, beside the stacked per-arm figures
+  (Decision 12). First comparison: chain vs autonomous; co-driving joins after P6.
 - The corrections from P6 become checks in code, the same route as `CODRIVE_RECORD_PLAN.md`.
 
 ## Open questions
