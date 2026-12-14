@@ -9,7 +9,7 @@ human ceiling, `agent-eval-run`), [`AGENT_RUN_REVIEW_PLAN.md`](AGENT_RUN_REVIEW_
 records), [`CODRIVE_RECORD_PLAN.md`](CODRIVE_RECORD_PLAN.md) (co-driven sessions) and
 [`QC_CORRECTNESS_PLAN.md`](QC_CORRECTNESS_PLAN.md) (real data with known results). Replaces the
 remote-crop idea of the archived cold-plunge brief
-([`../archive/COLD_PLUNGE_ARCHITECTURE_AUDIT_PROMPT.md`](../archive/COLD_PLUNGE_ARCHITECTURE_AUDIT_PROMPT.md))
+(`docs/archive/COLD_PLUNGE_ARCHITECTURE_AUDIT_PROMPT.md`, archived by PR #2939)
 and drops its time box.
 
 **Order (2026-12-14):** the chain and autonomous arms come first. Co-driving (P6) does not start
