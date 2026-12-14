@@ -26,6 +26,8 @@ _REPO = pathlib.Path(__file__).resolve().parents[3]
 
 def _load(name):
     key = f"agent_eval_{name}"
+    if key in sys.modules:                 # the instance the scripts' own sibling loads share
+        return sys.modules[key]
     spec = importlib.util.spec_from_file_location(key, _REPO / "scripts" / "agent_eval" / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[key] = mod                 # dataclasses resolve their module through sys.modules

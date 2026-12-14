@@ -18,7 +18,8 @@ it never reads as an agent that did nothing — and the runner exits 75 (`EX_TEM
 One arm of a paired comparison (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4) runs with
 `--defer-scoring`: it finishes with `scored: false`, `deferred: true`, no headline and no scores, so
 nothing about the planted answer is printed or written until every arm's verdict is in; scoring it
-afterwards is `score_outputs(run.json, parse_result_line(finalMessage))`. `--off-limits PATH` (repeat)
+afterwards is `score_outputs(run.json, parse_result_line(finalMessage))`, which for a scenario set
+`score_scenario.py --run-root` does. `--off-limits PATH` (repeat)
 read-denies the comparison's other arms' dev dirs and run roots to the agent, Bash and `Read` both;
 the scenario vault is denied to every agent already (`agent_sandbox.SANDBOX_SETTINGS`).
 """
@@ -44,6 +45,8 @@ BRIEFS = HERE / "briefs"
 
 
 def _load(path: pathlib.Path, key: str):
+    if key in sys.modules:   # one instance per sibling, shared with score_scenario's loads
+        return sys.modules[key]
     spec = importlib.util.spec_from_file_location(key, path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[key] = mod
@@ -183,11 +186,17 @@ def tasks_run(run: dict) -> dict[str, list[str]]:
     return out
 
 
-def score_outputs(run: dict, declared: dict | None) -> dict:
-    """Score every new label set; the declared one (if any) is the headline."""
+def score_outputs(run: dict, declared: dict | None, members=None, **scenario) -> dict:
+    """Score every new label set; the declared one (if any) is the headline. A scenario set is scored
+    against its key in the vault, per layer (`score_scenario.score_set`; `members` resolves the
+    populations the arm declared, `scenario` passes `biabench` / `vault` on). A set runs deferred only,
+    so its caller is `score_scenario.score_run_root`, after every arm's verdict."""
     fixture_dir = pathlib.Path(run["fixtureDir"])
     with open(fixture_dir / "fixture.json", encoding="utf-8") as f:
         manifest = json.load(f)
+    if "set" in manifest:
+        return _load(HERE / "score_scenario.py", "agent_eval_score_scenario").score_set(
+            run, declared, new_value_names(run), members, **scenario)
     gt_by_name = {i["name"]: i["gt"] for i in manifest["images"]}
     news = new_value_names(run)
     state_col = (declared or {}).get("stateColumn")
@@ -272,19 +281,20 @@ def render_record(rec: dict) -> str:
 
 # ── main ─────────────────────────────────────────────────────────────────────────────────────────
 
-def refuse_scenario_set(fixture_dir) -> None:
-    """A scenario set (`scenario.py`) keeps its key in the vault: an agent on it needs the vault on its
-    sandbox's deny lists and scoring that reads the key, and neither exists yet
-    (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md, P5). Refuse before any setup or spend."""
+def refuse_scenario_set(fixture_dir, deferred: bool = False) -> None:
+    """A scenario set (`scenario.py`) is one arm of a comparison: scoring it at the end of the run would
+    print and record the planted answer before the other arms' verdicts are in (Decision 4). So an agent
+    runs on one only with `--defer-scoring`, scored afterwards by `score_scenario.py --run-root`.
+    Refuse before any setup or spend."""
     with open(pathlib.Path(fixture_dir) / "fixture.json", encoding="utf-8") as f:
-        if "set" in json.load(f):
-            raise SystemExit("this is a scenario set: agent runs on scenario sets wait for the vault fence and "
-                             "key scoring (SYNTHETIC_SCENARIOS_PLAN.md, P5)")
+        if "set" in json.load(f) and not deferred:
+            raise SystemExit("this is a scenario set: run it with --defer-scoring, and score it after every arm "
+                             "with score_scenario.py --run-root (SYNTHETIC_SCENARIOS_PLAN.md, Decision 4)")
 
 
 def run(a, runner=default_runner) -> dict:
     if a.fixture:
-        refuse_scenario_set(a.fixture)
+        refuse_scenario_set(a.fixture, bool(getattr(a, "defer_scoring", False)))
     root = pathlib.Path(a.root).resolve()
     setup_args = ["--root", str(root), "--images", str(a.images), "--seed", str(a.seed), "--prior", a.prior]
     if a.fixture:
