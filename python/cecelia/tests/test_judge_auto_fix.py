@@ -148,6 +148,28 @@ def _answer(outcome="fixed", visual=False):
             "summary": "What broke; fanout-b1 fixed.", "visual": visual}
 
 
+class SessionTokensTest(_AutoFixture):
+    def test_a_session_logs_its_tokens_once_however_many_calls_and_bugs(self):
+        calls = {"input": 1, "cache_write": 10, "cache_read": 100, "output": 2}
+        inner = self.session(_answer(), {"tags": []})
+
+        def metered(prompt, cwd, schema, *, meter=None, **kw):
+            for k, n in calls.items():
+                meter[k] = meter.get(k, 0) + n
+            return inner(prompt, cwd, schema, **kw)
+        bugs = self.record["bugs"][:1]
+        self.af.work_one(self.record, bugs, main=self.main, out=io.StringIO(), session=metered, sh=self.sh(),
+                         path=self.log, auto_log=self.auto)
+        rows = [r for r in self.rv.read_events(self.auto) if "tokens" in r]
+        self.assertEqual(len(rows), 1)
+        n = len(self.prompts)
+        self.assertGreater(n, 1)   # the fix and the recital's tags: two calls, one row
+        self.assertEqual(rows[0]["tokens"], {k: v * n for k, v in calls.items()})
+        self.assertEqual(rows[0]["refs"], ["B1"])
+        self.assertNotIn("key", rows[0])   # never a bug's outcome
+        self.assertIn("fanout-b1", self.rv.read_auto(self.auto))
+
+
 class ItemsTest(_AutoFixture):
     def test_only_the_bugs_verify_called_fix(self):
         items = self.rv.auto_items(self.record, [])
@@ -417,7 +439,7 @@ class FenceTest(_AutoFixture):
         self.assertTrue(any(d.startswith("Edit(") and d.endswith("cecelia-feijoa/**)") for d in deny))
         self.assertIn("Write(~/.ssh/**)", deny)
 
-    def session(self, *events, code=0, stderr=""):
+    def session(self, *events, code=0, stderr="", meter=None):
         seen = {}
 
         class Popen:
@@ -436,7 +458,7 @@ class FenceTest(_AutoFixture):
         err = io.StringIO()
         with mock.patch.object(self.af, "resolve_claude_bin", return_value="claude"), \
                 mock.patch.object(self.af.subprocess, "Popen", Popen), mock.patch("sys.stdout", err):
-            got = self.af.default_session("p", self.tmp, {}, resume="s0", main=self.main)
+            got = self.af.default_session("p", self.tmp, {}, resume="s0", main=self.main, meter=meter)
         return got, seen, err.getvalue()
 
     def test_the_session_is_fenced_and_never_skips_permissions(self):
@@ -465,6 +487,17 @@ class FenceTest(_AutoFixture):
         self.af._log(self.record, [{"id": "B1", "key": "fanout-b1"}],
                      {"bugs": [{"key": "fanout-b1", "outcome": "fixed", "reason": "r"}], **answer}, "pr-url", self.auto)
         self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["models"], ["claude-opus-5-5"])
+
+    def test_each_call_s_usage_is_added_to_the_meter(self):
+        # a resumed call's `usage` is its own (total_cost_usd is the running total): summing counts each once
+        result = {"type": "result", "structured_output": {"tags": []}, "session_id": "s", "total_cost_usd": 0.4,
+                  "usage": {"input_tokens": 2, "cache_creation_input_tokens": 10, "cache_read_input_tokens": 100,
+                            "output_tokens": 3}}
+        meter = {"input": 1, "cache_write": 0, "cache_read": 0, "output": 0}
+        self.session(result, meter=meter)
+        self.session(result, meter=meter)
+        self.session(code=1, meter=meter)   # a call that died without a result reported nothing
+        self.assertEqual(meter, {"input": 5, "cache_write": 20, "cache_read": 200, "output": 6})
 
     def test_a_session_cut_off_by_the_usage_limit_waits_and_resumes_itself(self):
         limit = "You've hit your session limit · resets 2:20pm (Australia/Sydney)"
