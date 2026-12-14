@@ -646,3 +646,17 @@ end
         @test !(gone in cr_keys)
     end
 end
+
+# A pooled clustering run names the images it found nothing in, so they read as skipped, not clustered.
+@testset "unclustered_images names the images a pooled clustering left out" begin
+    proj = create_project!(name="uncl-$(rand(1000:9999))")
+    s = add_set!(proj; name = "s")
+    a = add_image!(s; name = "a"); b = add_image!(s; name = "b"); c = add_image!(s; name = "c")
+    logs = String[]
+    segs = [Dict{String,Any}("uID" => a.uid, "valueName" => "A"), Dict{String,Any}("uID" => c.uid, "valueName" => "A")]
+    left = Cecelia.unclustered_images([a, b, c], segs, ["A/_tracked"]; unit = "tracks", on_log = l -> push!(logs, l))
+    @test left == Dict(b.uid => "no tracks in A/_tracked")
+    @test only(logs) == "[WARN] 1 of 3 image(s) skipped — no tracks in A/_tracked: b"
+    @test isempty(Cecelia.unclustered_images([a, c], segs, ["A/_tracked"]))
+    rm(proj.root; recursive = true)
+end

@@ -135,6 +135,8 @@ function _run_task(::ClustPops, imgs::Vector{CciaImage}, params::Dict{String,Any
     # what it refines, per segment — each records its own source as it is now, before the run
     refines = [refine_source([img_by_uid[s["uID"]]], p.popsToCluster; value_name = s["valueName"]) for s in segments]
     on_log("[INFO] $(length(segments)) segment(s), $(nrow(df)) cells, $(length(p.clusterMeasures)) features")
+    skipped = unclustered_images(imgs, segments, p.popsToCluster; unit = "cells", on_log = on_log)
+    clustered = [uid for uid in uids if !haskey(skipped, uid)]
 
     # ── hand off to the Python engine runner ──
     task_params = Dict{String,Any}(
@@ -165,7 +167,7 @@ function _run_task(::ClustPops, imgs::Vector{CciaImage}, params::Dict{String,Any
     at = string(Dates.now())                  # one stamp for the whole run
     run_params = Dict{String,Any}(k => task_params[k] for k in _CLUST_RUN_PARAM_KEYS)
     for (seg, src) in zip(segments, refines)
-        _write_clust_features!(seg["propsPath"], p.valueNameSuffix, features, uids; at = at,
+        _write_clust_features!(seg["propsPath"], p.valueNameSuffix, features, clustered; at = at,
                                params = run_params, refines = src)
     end
     # bank per-image cluster QC (cell counts + cluster distribution + degenerate-run findings)
@@ -175,5 +177,6 @@ function _run_task(::ClustPops, imgs::Vector{CciaImage}, params::Dict{String,Any
     on_log("[INFO] clustPops done → clusters.$(p.valueNameSuffix)")
     Dict{String,Any}("suffix" => p.valueNameSuffix, "segments" => length(segments),
                      "cells" => nrow(df), "features" => length(p.clusterMeasures),   # runEnv → run log `env`
-                     "runEnv" => _cluster_run_env(qc_out_path))
+                     "runEnv" => _cluster_run_env(qc_out_path),
+                     "skipped" => skipped)                        # images with no cells → run log
 end

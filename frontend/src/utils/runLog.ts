@@ -16,7 +16,8 @@ export interface RunLogEntry {
   // `reap_run_log!` on project load) | "running" (live right now) | "skipped" (asked for, never
   // dispatched — `skip_run_log!`; see `reason`). Missing ⇒ done, on legacy entries.
   status?: string
-  // Why a "skipped" entry was left out (e.g. the image is excluded). Absent on every other status.
+  // Why a "skipped" entry was left out (the image is excluded; a set-scope run found nothing to work
+  // on there — `run_skipped`). Absent on every other status.
   reason?: string
   params?: Record<string, unknown>
   at: string

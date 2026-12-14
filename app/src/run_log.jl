@@ -96,6 +96,10 @@
 # before dispatch (today: the image is excluded), written once by `skip_run_log!` with a `reason`. Its
 # `taskId` is the one the rest of the selection ran under, so a set-level result that covers fewer
 # images can be traced to the images it left out. Like cancelled/interrupted it produced no output.
+# A set-scope task that RAN but found nothing to work on in some of its images (a track clustering
+# over images never tracked) names them in its result as `"skipped" => {uid => reason}` (`run_skipped`);
+# the scheduler closes those images' entries as `skipped` with that reason instead of `done`, and drops
+# their `replaces` — nothing was written there.
 # A chain node that REUSED a past run ("Reuse unchanged steps", tasks/chain/reuse.jl) is skipped too,
 # with reason `reused <taskId>` (`RUN_LOG_REUSED_PREFIX`) naming the `done` run whose output it kept and
 # an empty `taskId`: that run stays the output's maker for every reader (`_run_maker`, the staleness
@@ -334,6 +338,20 @@ scheduler passes it to `close_run_log!`, which stamps `unchanged` and drops `rep
 run_unchanged(result)::Bool =
     result isa AbstractDict && get(result, "unchanged", get(result, :unchanged, false)) === true
 
+"""
+    run_skipped(result) -> Dict{String,String}
+
+The images a set-scope run left out, and why: the task's `"skipped" => {uid => reason}`, or an empty
+Dict. The scheduler closes each one's run-log entry as `skipped` with that reason (see the header), so
+the result line and the history count only the images the run actually covered.
+"""
+function run_skipped(result)::Dict{String,String}
+    result isa AbstractDict || return Dict{String,String}()
+    s = get(result, "skipped", get(result, :skipped, nothing))
+    s isa AbstractDict || return Dict{String,String}()
+    Dict{String,String}(string(k) => string(v) for (k, v) in s)
+end
+
 # a `done` run that wrote nothing — never the maker of anything (see `unchanged` in the header)
 run_entry_unchanged(e)::Bool = _rl_get(e, "unchanged", false) === true
 
@@ -412,14 +430,17 @@ terminal status is never silently dropped; that is what makes `append_run_log!` 
 convenience wrapper rather than a second storage path.
 
 `env` (see `run_env_of`) is stamped as the entry's `env` when non-empty, and `usage` (the run's
-`RunUsage` total, app/src/run_usage.jl) as its `usage`.
+`RunUsage` total, app/src/run_usage.jl) as its `usage`. `reason` is stamped when given — with status
+`"skipped"`, for an image a set-scope run left out (`run_skipped`), which also drops `replaces`.
 """
 function close_run_log!(img::CciaImage, task_id::AbstractString, status::AbstractString;
                         fun_name::AbstractString = "", value_name::AbstractString = "",
                         params = nothing, pool::AbstractString = "", by::AbstractString = "",
                         caller::AbstractDict = Dict{String,Any}(), env::AbstractDict = Dict{String,Any}(),
                         usage::AbstractDict = Dict{String,Any}(),
-                        unchanged::Bool = false, source = nothing, at::AbstractString = _run_log_now())
+                        unchanged::Bool = false, reason::AbstractString = "", source = nothing,
+                        at::AbstractString = _run_log_now())
+    skipped = string(status) == RUN_LOG_SKIPPED
     _update_run_log!(img) do entries
         # newest-first: a re-run of the same task id should close its own entry, not an older one
         i = findlast(e -> _rl_str(e, "taskId") == string(task_id) &&
@@ -434,6 +455,7 @@ function close_run_log!(img::CciaImage, task_id::AbstractString, status::Abstrac
             isempty(env) || (e["env"] = Dict{String,Any}(String(k) => v for (k, v) in env))
             isempty(usage) || (e["usage"] = Dict{String,Any}(String(k) => v for (k, v) in usage))
             unchanged && (e["unchanged"] = true)
+            isempty(reason) || (e["reason"] = String(reason))
             push!(entries, e)
         else
             e = Dict{String,Any}(String(k) => v for (k, v) in pairs(entries[i]))
@@ -443,6 +465,9 @@ function close_run_log!(img::CciaImage, task_id::AbstractString, status::Abstrac
             isempty(usage) || (e["usage"] = Dict{String,Any}(String(k) => v for (k, v) in usage))
             # nothing was overwritten: the `replaces` stamped at open would claim otherwise
             unchanged && (e["unchanged"] = true; delete!(e, "replaces"))
+            # the run left this image out (`run_skipped`): nothing here was written, let alone replaced
+            skipped && delete!(e, "replaces")
+            isempty(reason) || (e["reason"] = String(reason))
             entries[i] = e
         end
         entries

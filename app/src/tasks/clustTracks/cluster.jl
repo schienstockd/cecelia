@@ -164,6 +164,8 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     end
     isempty(segments) && (on_log("[ERROR] clustTracks: no segments resolved"); return nothing)
     on_log("[INFO] $(length(segments)) segment(s), $(nrow(df)) tracks, $(length(present_cols)) features")
+    skipped = unclustered_images(imgs, segments, p.popsToCluster; unit = "tracks", on_log = on_log)
+    clustered = [uid for uid in uids if !haskey(skipped, uid)]
 
     # ── hand off to the Python engine runner (inline matrix; cf. module docstring) ──
     task_params = Dict{String,Any}(
@@ -200,7 +202,7 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     axes = isfile(axes_out_path) ? JSON3.read(read(axes_out_path, String), Dict{String,Any}) : nothing
     at = string(Dates.now())                  # one stamp for the whole run
     for seg in segments
-        _write_clust_features!(seg["propsPath"], p.valueNameSuffix, present_cols, uids;
+        _write_clust_features!(seg["propsPath"], p.valueNameSuffix, present_cols, clustered;
                                behaviour_axes = axes, at = at, labels = pop_fraction_labels(popfrac),
                                pop_fractions = pop_fraction_record(df, seg["uID"], seg["valueName"], popfrac))
     end
@@ -211,7 +213,8 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     on_log("[INFO] clustTracks done → clusters.$(p.valueNameSuffix) (per-track)")
     Dict{String,Any}("suffix" => p.valueNameSuffix, "segments" => length(segments),
                      "tracks" => nrow(df), "features" => length(present_cols),
-                     "runEnv" => _cluster_run_env(qc_out_path))   # device + seed → run log `env`
+                     "runEnv" => _cluster_run_env(qc_out_path),   # device + seed → run log `env`
+                     "skipped" => skipped)                        # images with no tracks → run log
 end
 
 # value_name of the first value-name-prefixed pop (for the set-wide motility-column probe). Pops

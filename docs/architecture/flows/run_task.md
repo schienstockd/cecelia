@@ -62,7 +62,7 @@ sequenceDiagram
 | 11 | stdout lines, PROGRESS n/total parsed by run_py, then exit code and termsignal |
 | 12 | task:progress and task:log, from on_progress and on_log via ws_progress and ws_log |
 | 13 | register_label_files! commits labels into ccid.json via commit_state!, bank_segment_qc! writes QC |
-| 14 | result Dict, then close_run_log! and final status done |
+| 14 | result Dict, then close_run_log! (`skipped` for an image the result says it left out) and final status done |
 | 15 | task:result then task:status done, result always before the terminal status |
 | 16 | setStatus and bumpDataVersion, then refreshImageMeta does HTTP GET /api/images/meta |
 
@@ -133,7 +133,7 @@ HPC (`target = hpc`), `run_py` hands off to `_run_py_remote` (the `PyDispatch` h
 | 13 | `app/src/segmentation.jl` | `function register_label_files!(` |
 | 13 | `app/src/model/project.jl` | `function commit_state!(f::Function, obj)` |
 | 13 | `app/src/tasks/segment/cellpose.jl` | `bank_segment_qc!(img, "segment.cellpose"` |
-| 14 | `app/src/tasks/scheduler/jobs.jl` | `close_run_log!(tgt, job.id, string(final);` |
+| 14 | `app/src/tasks/scheduler/jobs.jl` | `close_run_log!(tgt, job.id, isempty(why) ? string(final) : RUN_LOG_SKIPPED;` |
 | 15 | `app/src/tasks/scheduler/execute.jl` | `on_result(req.image_uid, result)` |
 | 15 | `api/src/sockets.jl` | `type="task:result"` |
 | 15 | `frontend/src/stores/ws.ts` | `if (type === 'task:result') {` |

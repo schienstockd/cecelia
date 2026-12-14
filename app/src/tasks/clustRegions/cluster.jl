@@ -133,6 +133,8 @@ function _run_task(::ClustRegions, imgs::Vector{CciaImage}, params::Dict{String,
         (on_log("[ERROR] clustRegions: need ≥2 basis populations to form a composition (got $(basis))"); return nothing)
     isempty(segments) && (on_log("[ERROR] clustRegions: no segments resolved"); return nothing)
     on_log("[INFO] clustRegions: $(length(imgs)) image(s), graph=$(p.graphSuffix), basis=$(basis), suffix=$(p.valueNameSuffix)")
+    skipped = unclustered_images(imgs, segments, p.basisPops; unit = "cells", on_log = on_log)
+    clustered = [uid for uid in uids if !haskey(skipped, uid)]
     on_progress(2, 4)
 
     qc_out_path = joinpath(task_run_dir(imgs[1]._dir), "region_qc.json")
@@ -192,7 +194,7 @@ function _run_task(::ClustRegions, imgs::Vector{CciaImage}, params::Dict{String,
     end
     at = string(Dates.now())                  # one stamp for the whole run
     for seg in segments
-        _write_clust_features!(seg["propsPath"], p.valueNameSuffix, feat_cols, uids;
+        _write_clust_features!(seg["propsPath"], p.valueNameSuffix, feat_cols, clustered;
                                family = "regions", labels = labels, at = at)
     end
     graph_findings = _region_graph_findings(qc_out_path, p.graphSuffix)
@@ -207,5 +209,6 @@ function _run_task(::ClustRegions, imgs::Vector{CciaImage}, params::Dict{String,
     on_log("[INFO] clustRegions done → regions.$(p.valueNameSuffix)")
     Dict{String,Any}("suffix" => p.valueNameSuffix, "segments" => length(segments),
                      "cells" => nrow(df), "basis" => length(basis),
-                     "runEnv" => _cluster_run_env(qc_out_path))   # device (Leiden only) + seed → run log `env`
+                     "runEnv" => _cluster_run_env(qc_out_path),   # device (Leiden only) + seed → run log `env`
+                     "skipped" => skipped)                        # images with no basis cells → run log
 end
