@@ -13,6 +13,8 @@ import { usePlotDark } from '../../composables/usePlotDark'
 import { applyPlotTheme, plotTheme } from '../../plots/overlays'
 import { rowsToCsv, downloadText, downloadDataUrl, elementToImageURL, svgOf } from '../../plots/export'
 import { buildScratchPlot, validateScratchPlot, type ScratchPlotSpec } from '../../plots/scratchPlot'
+import { fitAxisTitles } from '../../plots/plot'
+import PlotSpinner from './PlotSpinner.vue'
 
 const props = defineProps<{ src: string; file: string; missingText?: string }>()
 
@@ -45,7 +47,8 @@ function render() {
     // Plot's height is the svg's; a title, subtitle or caption is drawn outside it, so leave their room
     const s = spec.value
     const textRoom = (s.title ? 24 : 0) + (s.subtitle ? 18 : 0) + (s.caption ? 18 : 0)
-    node = Plot.plot(buildScratchPlot(s, { width: el.clientWidth, height: Math.max(60, el.clientHeight - textRoom), ink, ground }))
+    const opts = buildScratchPlot(s, { width: el.clientWidth, height: Math.max(60, el.clientHeight - textRoom), ink, ground })
+    node = Plot.plot(fitAxisTitles(opts as Record<string, unknown>, { fontSize: 11 }) as Plot.PlotOptions)
   } catch (e) {
     problem.value = `Plot spec could not be drawn: ${e instanceof Error ? e.message : String(e)}`
     return
@@ -54,7 +57,9 @@ function render() {
   applyPlotTheme((node.tagName.toLowerCase() === 'svg' ? node : node.querySelector('svg')) as SVGElement | null, dark)
   el.replaceChildren(node)
 }
-const plotBox = usePlotResize(host, render)
+// up to the row cap (20,000 dots): a redraw can be felt, so it shows the wheel
+const plotBox = usePlotResize(host, render, { slowPaint: true })
+const redrawing = plotBox.redrawing
 watch([spec, plotDark], () => nextTick(() => plotBox.redraw()))
 onBeforeUnmount(() => { node?.remove(); node = null })
 
@@ -88,9 +93,13 @@ defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
 
 <template>
   <div v-if="problem" class="cc-empty">{{ problem }}</div>
-  <div v-show="!problem" ref="host" class="spb-host" />
+  <div v-show="!problem" class="spb-wrap">
+    <div ref="host" class="spb-host" />
+    <PlotSpinner v-if="redrawing" label="Redrawing…" />
+  </div>
 </template>
 
 <style scoped>
+.spb-wrap { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; }
 .spb-host { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 </style>
