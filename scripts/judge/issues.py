@@ -6,6 +6,9 @@ Issues are written, never read: the one thing read back is each judge issue's nu
 open/closed state, from the REST list filtered by label `judge-bug` and creator = the `gh` user, and
 a number counts only if the record maps the bug to it. Bodies, comments and labels are never read,
 so an outsider's text can't reach an agent, and an edit is overwritten at the bug's next change.
+The one exception is `agent_found.py`: an issue an agent filed with the owner's `gh`, labelled
+`agent-found`, is read once by the weekly pass's intake (owner-authored and locked, so no outsider
+wrote it) and then followed here like a judge issue, except that its title and body stay the agent's.
 
 What gets an issue: an `open` bug verify called `fix` or `decide`, stranded commits, and a repeated
 agent error. Not stranded commits that were never pushed (`local`): GitHub has nothing to link, and the
@@ -66,8 +69,11 @@ STATUS_LABEL, STATUS_TITLE = "judge-status", "Judge status"
 DUPLICATE_LABEL = "duplication"
 #: An untested bug's extra label: mutants of its function survive the tests; the code may be right.
 UNTESTED_LABEL = "test-gap"
+#: An agent filed it itself (`agent_found.py`): the issue is the agent's, so the mirror never rewrites
+#: its title or body, only its labels, and closes it when the bug ends.
+AGENT_FOUND_LABEL = "agent-found"
 LABELS = {LABEL: "5319e7", DUPLICATE_LABEL: "a2eeef", UNTESTED_LABEL: "bfdadc", "fix": "d73a4a", "decide": "fbca04", "fix-landed": "0e8a16", "parked": "c5def5",
-          "in-progress": "1d76db", STATUS_LABEL: "bfdadc"}
+          "in-progress": "1d76db", STATUS_LABEL: "bfdadc", AGENT_FOUND_LABEL: "f9d0c4"}
 #: Issues created per pass, and the gap between creates. More are reported and filed next pass.
 MAX_CREATES = 20
 CREATE_GAP_S = 1.0
@@ -163,9 +169,10 @@ class Gh:
     def login(self) -> str:
         return json.loads(self("api", "user"))["login"]
 
-    def judge_issues(self, owner: str, label: str = LABEL) -> dict[int, dict]:
+    def judge_issues(self, owner: str, label: str = LABEL, *, bodies: bool = False) -> dict[int, dict]:
         """Every issue labelled `label` that `owner` opened, by number: `{state, title}`. The REST
-        list, not search (which lags), and each one's author checked again."""
+        list, not search (which lags), and each one's author checked again. `bodies` adds `body` and
+        `reason` (`state_reason`): only `agent_found.intake` asks, for issues an agent filed."""
         out: dict[int, dict] = {}
         page = 1
         while True:
@@ -173,7 +180,8 @@ class Gh:
                                            f"&state=all&per_page={_PAGE}&page={page}") or "[]")
             for i in batch:
                 if "pull_request" not in i and (i.get("user") or {}).get("login") == owner:
-                    out[i["number"]] = {"state": i["state"], "title": i["title"]}
+                    out[i["number"]] = {"state": i["state"], "title": i["title"],
+                                        **({"body": i.get("body") or "", "reason": i.get("state_reason")} if bodies else {})}
             if len(batch) < _PAGE:
                 return out
             page += 1
@@ -312,6 +320,7 @@ def _labels(b: dict) -> list[str]:
     out = [LABEL]
     out += [DUPLICATE_LABEL] if b.get("kind") == "duplicate" else []
     out += [UNTESTED_LABEL] if b.get("kind") == "untested" else []
+    out += [AGENT_FOUND_LABEL] if b.get("kind") == "agent_found" else []
     out += [_verdict(b)] if _verdict(b) in FILED_VERDICTS else []
     out += ["fix-landed"] if b.get("fix_landed") else []
     out += ["parked"] if b["status"] == "parked" else []
@@ -353,6 +362,7 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
     """
     owner = gh.login()
     listed = gh.judge_issues(owner)
+    listed |= gh.judge_issues(owner, AGENT_FOUND_LABEL)   # an agent filed them; intake mapped them to bugs
     by_key = {m[1]: n for n, i in listed.items() if (m := _TITLE_KEY.match(i["title"]))}
     sha = record["run"]["sha"]
     report: dict[str, list] = {k: [] for k in ("filed", "updated", "closed", "reopened", "held", "over_cap", "missing")}
@@ -450,18 +460,30 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
                 issue["labels"] = [*(issue.get("labels") or []), "parked"]
             close(str(n), b["key"], b, *closing)
             issue.update(state="closed")
-        elif filed(b) and state == "closed":
+        elif filed(b) and state == "closed" and (b.get("kind") != "agent_found" or issue.get("state") == "closed"
+                                                 and not b.get("reverify")):
+            # an agent-found issue is reopened once its bug is live: closed by the judge (parked, digest),
+            # or closed as completed on GitHub and verify has since found it live (`agent_found.settle`
+            # sets `reverify`; verify drops it when it answers)
             gh("issue", "reopen", str(n), "--comment", safe(f"Reopened by the judge: live again ({defuse(b.get('why') or '', uids)}).",
                                                         "Reopened by the judge: live again.", uids))
             listed[n]["state"] = "open"
+            issue.pop("by", None)
             issue.update(state="open")
             report["reopened"].append(b["key"])
         if filed(b):
             text, want = body(b, repo=gh.repo, sha=sha, uids=uids), _labels(b)
-            hits = leaks(text, uids)
+            hits = [] if b.get("kind") == "agent_found" else leaks(text, uids)   # its body isn't the judge's
             if hits:
                 report["held"].append({"key": b["key"], "why": "; ".join(hits)})
-            elif _sha(text) != issue.get("body") or want != issue.get("labels"):
+            elif b.get("kind") == "agent_found" and want != issue.get("labels"):   # the agent's text stays
+                have = issue.get("labels") or []
+                label(want)
+                gh("issue", "edit", str(n), *[a for lb in want if lb not in have for a in ("--add-label", lb)],
+                   *[a for lb in have if lb not in want for a in ("--remove-label", lb)])
+                issue.update(labels=want)
+                report["updated"].append(b["key"])
+            elif b.get("kind") != "agent_found" and (_sha(text) != issue.get("body") or want != issue.get("labels")):
                 have = issue.get("labels") or []
                 label(want)
                 gh("issue", "edit", str(n), "--title", title(b), "--body-file", "-",
@@ -483,8 +505,11 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
     # mirrored or not, it closes now
     mine, before = {b["key"]: b for b in record["bugs"]}, {b["key"]: b for b in (previous or {}).get("bugs", [])}
     lead = {k: b["key"] for b in record["bugs"] for k in (b.get("sources") or [b["key"]]) if k != b["key"]}
+    # an agent-found issue's title is the agent's: its key comes from the bug that took it in
+    taken = {(b.get("issue") or {}).get("number"): b["key"] for b in [*before.values(), *mine.values()]
+             if b.get("kind") == "agent_found"}
     for n, i in sorted(listed.items()):
-        k = (m := _TITLE_KEY.match(i["title"])) and m[1]
+        k = ((m := _TITLE_KEY.match(i["title"])) and m[1]) or taken.get(n)
         if not k or i["state"] != "open" or k in mine and not _closing(mine[k], uids) and k not in lead:
             continue
         b = mine.get(k) or before.get(k)

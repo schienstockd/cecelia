@@ -473,6 +473,10 @@ judge-record = "python scripts/judge/record.py"
 # applied by the next pass. `--date D` for another record. `-- --auto --detach` works the `fix` bugs in
 # the background (log in ~/.cecelia-effectiveness/cron/); `recital-console` shows the run's progress.
 judge-review = "python scripts/judge/review.py"
+# File a defect you saw and didn't fix as an `agent-found` issue, locked, under the owner's gh
+# (`-- --title T --where path:line --body-file F`; `--dry-run` prints it). The weekly pass takes it in:
+# verify, then a fix run or the owner's decide list. CLAUDE.md → Git & commits → *Found, not fixed*.
+agent-found = "python scripts/judge/agent_found.py"
 # Red dependency-bot PRs (Dependabot, update-deps): one unattended session each finds the bump that
 # broke CI and opens a PR with the bump plus the fix; never a merge. `-- --dry-run` prints the briefs.
 # The weekly pass runs it before `judge-review --auto` (scripts/judge/deps_fix.py).

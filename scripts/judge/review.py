@@ -409,6 +409,8 @@ def _origin(bug: dict) -> str:
     if bug.get("review"):
         return (f"marked bad (cause {bug.get('cause')}) by the reviewer of agent run {bug.get('run') or '?'}, "
                 f"Blackboard entry `{bug.get('entry')}` in project `{bug.get('project')}`")
+    if bug.get("kind") == "agent_found":
+        return f"filed as issue #{(bug.get('issue') or {}).get('number')} by an agent that saw it and didn't fix it"
     if bug.get("kind") == "agent_run":
         return f"hit in {bug.get('runs') or 1} agent run(s), first at commit `{(bug.get('commit') or '?')[:8]}`"
     return f"raised on branch `{bug.get('branch') or '?'}`"
