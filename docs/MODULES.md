@@ -761,6 +761,15 @@ could not write to. Validation accepts empty (the consumer's default) and a fold
 exist yet (destinations are created on demand), and rejects an existing **file** — the one
 unambiguous mistake, caught before the task does its work rather than after.
 
+**A run Claude starts is fenced.** When the run's caller stamp says Claude (`via: claude` — a
+`task:run` / `chain:run` from the autonomous MCP server, whose headers the router binds), every
+`filePath` and `dirPath` value must sit inside the run's project folder or the default export folder
+(`agent_path_fence`, `app/src/tasks/task/path_fence.jl`, applied by `run_task` through
+`validate_params(…; path_fence)`). Anything else is refused before the run, naming the param;
+symlinks and `..` are resolved first. A run started from the app or the REPL has no fence — an import
+from `~/Downloads` is normal there. A new path-typed param gets the fence for free; a path hidden in a
+`text` param would not, so declare paths with these two types.
+
 **`select`** — dropdown. Use `options` array; `multiple: true` for multi-select:
 ```json
 {
