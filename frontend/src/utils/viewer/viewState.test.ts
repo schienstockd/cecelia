@@ -194,4 +194,32 @@ describe('applyViewStateToBrowser (round-trip)', () => {
     expect(cd3?.hi).toBe(900)
     expect(cd3?.visible).toBe(false)
   })
+
+  // #2946: `set_viewer_view` with a channel `colormap` applied contrast + visibility and dropped the
+  // colour, silently — this mapping never carried it.
+  it('carries a colormap name or hex as the channel hex to apply', () => {
+    const vs = buildViewState({
+      cam: fakeCam(), meta: fakeMeta(), t: 0, zPlane: 0, ndisplay: 2,
+      canvasW: 512, canvasH: 512, viewHalfAngle: VIEW_HALF_ANGLE,
+    })
+    vs.layers.DAPI.colormap = 'magenta'
+    vs.layers.CD3.colormap = '#FF7F0E'
+    const applied = applyViewStateToBrowser({
+      vs, meta: fakeMeta(), currentCam: fakeCam(), canvasH: 512, viewHalfAngle: VIEW_HALF_ANGLE,
+    })
+    expect(applied.channels.map(c => c.hex)).toEqual(['#ff00ff', '#ff7f0e'])
+  })
+
+  it('keeps the LUT (hex null) for no colormap or one a channel LUT cannot draw', () => {
+    const vs = buildViewState({
+      cam: fakeCam(), meta: fakeMeta(), t: 0, zPlane: 0, ndisplay: 2,
+      canvasW: 512, canvasH: 512, viewHalfAngle: VIEW_HALF_ANGLE,
+    })
+    vs.layers.DAPI.colormap = null
+    vs.layers.CD3.colormap = 'viridis'
+    const applied = applyViewStateToBrowser({
+      vs, meta: fakeMeta(), currentCam: fakeCam(), canvasH: 512, viewHalfAngle: VIEW_HALF_ANGLE,
+    })
+    expect(applied.channels.map(c => c.hex)).toEqual([null, null])
+  })
 })

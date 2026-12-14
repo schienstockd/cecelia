@@ -29,7 +29,7 @@
 //    authored from the volume mode.
 
 import { visibleExtentUm, rotateQuarter, quarterTurns, type ViewerMeta, type OrbitCamera } from '../volumeViewer'
-import { viewerColormapForHex } from '../viewerColormap'
+import { viewerColormapForHex, channelColourHex } from '../viewerColormap'
 import { toHex } from '../colour'
 import type { RecordedLens } from './channelLens'
 
@@ -175,7 +175,8 @@ export interface AppliedViewState {
   /** The snapshot's loaded planes (`dims.zRange`), or null when it does not carry them. */
   zRange: [number, number] | null
   ndisplay: 2 | 3
-  channels: Array<{ name: string; lo: number; hi: number; visible: boolean }>
+  /** `hex`: the colour the snapshot names for the channel (`channelColourHex`), or null = keep its LUT. */
+  channels: Array<{ name: string; lo: number; hi: number; visible: boolean; hex: string | null }>
 }
 
 export interface ApplyViewStateInput {
@@ -233,18 +234,19 @@ export function applyViewStateToBrowser(input: ApplyViewStateInput): AppliedView
   const zRange: [number, number] | null = Array.isArray(zr) && zr.length === 2 &&
     Number.isFinite(Number(zr[0])) && Number.isFinite(Number(zr[1])) ? [Number(zr[0]), Number(zr[1])] : null
 
-  // Per-channel contrast + visibility. Colormap is null in browser-authored snapshots (see file
-  // header) — skipped here so re-applying doesn't blow away the LUT the user set. If a snapshot
-  // ever gains a real colormap it lands separately (setChannels re-derives the LUT).
+  // Per-channel contrast, visibility and colour. `colormap` is a picker name or a hex (see file header);
+  // `hex` is null when it names neither (absent, null, a perceptual map) — the caller keeps that
+  // channel's LUT.
   const channels = meta.channels.map(ch => {
     const l = vs.layers?.[ch.name]
-    if (!l) return { name: ch.name, lo: ch.lo, hi: ch.hi, visible: ch.visible }
+    if (!l) return { name: ch.name, lo: ch.lo, hi: ch.hi, visible: ch.visible, hex: null }
     const [lo, hi] = l.contrast_limits ?? [ch.lo, ch.hi]
     return {
       name: ch.name,
       lo: Number.isFinite(Number(lo)) ? Number(lo) : ch.lo,
       hi: Number.isFinite(Number(hi)) ? Number(hi) : ch.hi,
       visible: l.visible ?? ch.visible,
+      hex: channelColourHex(l.colormap),
     }
   })
 

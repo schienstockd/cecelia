@@ -2746,6 +2746,9 @@ def set_viewer_view(project_uid: str, image_uid: str, view: dict) -> dict:
     `view` is PARTIAL — only the fields you name change, the rest stay as the user has them:
       • `{"layers": {"GFP": {"contrast_limits": [120, 2400]}}}` — one channel's contrast (raw values)
       • `{"layers": {"CTV": {"visible": false}}}` — hide a channel
+      • `{"layers": {"CD3": {"colormap": "magenta"}}}` — a channel's colour: a name (red, green, blue,
+        cyan, magenta, yellow, gray, bop orange, bop purple, …) or "#rrggbb"; anything else (viridis)
+        ⇒ `{error}` naming the field, nothing changed
       • `{"dims": {"ndisplay": 3}}` — 3D; `{"dims": {"current_step": [40]}}` — timepoint 40, same z
       • `{"camera": {"zoom": 2, "angles": [30, 0, 0]}}` — zoom / tilt (3D angles in degrees)
       • `{"lens": {"x": 1200, "y": 800, "r": 150, "channels": ["CD3", "CD20"]}}` — pin the channel

@@ -102,7 +102,7 @@ end
     POST /api/viewer/view
 
 Body: `{ projectUid, imageUid, view: {camera?, dims?, layers?} }` — a PARTIAL view state, merged by
-the viewer onto the view it shows (a layer names a channel: `{visible?, contrast_limits?}`).
+the viewer onto the view it shows (a layer names a channel: `{visible?, contrast_limits?, colormap?}`).
 Reply: `{ view: {…} }` — the view after applying — or `{ view: null, reason: "no_viewer" }`.
 
 MCP `set_viewer_view`. The viewer applies it through the same restore a keyframe uses, and saves it

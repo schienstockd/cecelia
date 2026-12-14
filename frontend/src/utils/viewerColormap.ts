@@ -5,7 +5,7 @@
 // return null — they aren't a channel tint, so the channel legend skips them. Pure + unit-tested.
 import { hslCssToRgb } from './viewerLabels'
 import { distinctColors } from '../plots/plot'
-import { toHex } from './colour'
+import { toHex, parseHex } from './colour'
 
 const NAPARI_COLORMAP_HEX: Record<string, string> = {
   red: '#ff0000', green: '#00ff00', blue: '#0000ff',
@@ -31,6 +31,17 @@ export const channelsForRender = (channels: Record<string, string> | undefined):
 export function viewerColormapHex(name: string | null | undefined): string | null {
   if (!name) return null
   return NAPARI_COLORMAP_HEX[name] ?? NAPARI_COLORMAP_HEX[name.toLowerCase()] ?? null
+}
+
+/** A view layer's `colormap` as a channel's single hex (lowercase `#rrggbb`): a channel colormap name
+ *  (case-insensitive) or a hex (`#` optional), else null — a perceptual map such as viridis or a typo,
+ *  which a black→colour channel ramp cannot draw. The ONE reading of a view's channel colour: the
+ *  viewer applying a view and the view legend both go through it. */
+export function channelColourHex(colormap: unknown): string | null {
+  if (typeof colormap !== 'string') return null
+  const cm = colormap.trim()
+  const rgb = parseHex(cm)
+  return viewerColormapHex(cm) ?? (rgb ? toHex(rgb) : null)
 }
 
 // Reverse of `viewerColormapHex`. The browser viewer stores channel colour as a 2-stop black→hex LUT
