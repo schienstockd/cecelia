@@ -66,7 +66,11 @@ Two rules the expander enforces, both from one authored board that rendered comp
   `track_measures`' offered popTypes. So the expander checks reachability against
   `board_spec_populations` (the same enumeration the picker uses), derives the popType when it is
   omitted — walking past the spec's default when needed, so a `trackclust` cluster board still
-  authors — and refuses one that cannot reach the named pops.
+  authors — and refuses one that cannot reach the named pops. A population can be listed under more
+  than one family: a gate is `flow` everywhere and also `live` on a **tracked** segmentation (live
+  reads the flow map per track, so it has no data without tracks). Each slot tags it with the first
+  family its own popType reaches — `flow::` on a cell plot, `live::` on a track plot — and `live` on an
+  untracked segmentation is refused (#2945: it was written, and failed with `column "pop" not found`).
 - **Board names are stored as they will render** (`board_display_name`): stripped, HTML entities
   decoded. Vue escapes text, so a stored `&amp;` displays as `&amp;` on a tab the authoring tool
   cannot rename. Repaired rather than rejected — the intent is unambiguous.

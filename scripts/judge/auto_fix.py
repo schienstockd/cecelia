@@ -80,6 +80,7 @@ def _load_review():
 
 _rv = _load_review()
 _issues = _rv._load_sibling("issues")
+_judge = _rv._load_sibling("judge")   # the meter helpers: `add_tokens`, `usage`
 
 #: What the agent reports per bug: `fixed` (in its diff), `not_real` (nothing to fix) or `left`.
 OUTCOMES = ("fixed", "not_real", "left")
@@ -518,16 +519,18 @@ def detach(argv: _t.Sequence[str], script: pathlib.Path, *, out: _t.TextIO = sys
 
 def default_session(prompt: str, cwd: pathlib.Path, schema: dict, *, resume: str | None = None,
                     main: pathlib.Path, label: str = "agent working", out: _t.TextIO | None = None,
-                    budget_usd: float = SESSION_USD,
-                    timeout: float = TIMEOUT_SEC) -> tuple[dict | None, float, str | None, str | None]:
+                    budget_usd: float = SESSION_USD, timeout: float = TIMEOUT_SEC,
+                    meter: dict | None = None) -> tuple[dict | None, float, str | None, str | None]:
     """One fenced `claude -p` in `cwd`, streamed so `Progress` can show it working. (structured answer,
-    cost, session id, failure); the answer is None when it failed. Cut off by the usage limit, it waits
+    cost, session id, failure); the answer is None when it failed. `meter`: each call's tokens are added
+    into it (`judge.add_tokens`), a failed or cut-off call's too. Cut off by the usage limit, it waits
     for the reset and resumes the same session (`RESUME_PROMPT`); raises `RateLimited` when the reset
     is more than `MAX_WAIT` away, or the limit cut it off again after `MAX_LIMIT_WAITS` waits."""
     spent, waits = 0.0, 0
     while True:
         answer, total, sid, failed, limited = _one_session(prompt, cwd, schema, resume=resume, main=main, label=label,
-                                                           out=out, budget_usd=budget_usd, timeout=timeout)
+                                                           out=out, budget_usd=budget_usd, timeout=timeout,
+                                                           meter=meter)
         spent += _new_cost(sid or resume, total)
         if not limited:
             return answer, spent, sid, failed
@@ -553,7 +556,7 @@ def _new_cost(sid: str | None, total: float) -> float:
     return max(0.0, total - before)
 
 
-def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, timeout):
+def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, timeout, meter=None):
     """One `claude -p` run: `default_session`'s tuple plus the usage-limit message when it hit one."""
     claude = resolve_claude_bin()
     if not claude:
@@ -597,6 +600,9 @@ def _one_session(prompt, cwd, schema, *, resume, main, label, out, budget_usd, t
             stderr = err.read()
     except OSError as e:
         return None, 0.0, None, f"session failed: {e}", None
+    # a result's `usage` is that call's alone, a resumed one's too (its `total_cost_usd` and `modelUsage`
+    # are the session's running totals): summing the calls counts each token once
+    _judge.add_tokens(meter, _judge.usage(result))
     if timed_out.is_set():
         return None, 0.0, sid, f"session failed: timed out after {timeout:.0f}s", None
     cost = float(result.get("total_cost_usd") or 0.0)
@@ -703,6 +709,14 @@ def _log(record: dict, bugs: _t.Sequence[dict], answer: dict, pr: str, auto_log:
                          **({"models": answer[MODELS_KEY]} if answer.get(MODELS_KEY) else {}),
                          **({"tree": str(tree), "stage": stage if stage in STAGES else "staged"}
                             if stopped and tree else {}), **(mark or {})}, auto_log)
+
+
+def _log_tokens(record: dict, bugs: _t.Sequence[dict], counts: dict, auto_log: pathlib.Path | None,
+                mark: dict | None = None) -> None:
+    """One `auto_fix.jsonl` row for the session's tokens (`tokens`, `refs`: its bugs). It has no `key`, so
+    `read_auto` never takes it for a bug's outcome; the effectiveness chart sums it into panel f."""
+    _rv.append_auto({"record": record["date"], "refs": [b["id"] for b in bugs], "tokens": counts, **(mark or {})},
+                    auto_log)
 
 
 def _log_failed(record: dict, bugs: _t.Sequence[dict], why: str, auto_log: pathlib.Path | None,
@@ -940,7 +954,8 @@ class Job(_t.NamedTuple):
     (`stopped`: why it stopped short of a green PR); `handback(trusted)` is the line that says where
     the work went back to; `tool` is the command a follow-up commit names. `rechecks`: a PR whose CI
     GitHub couldn't run is left open for a later run's `recheck_infra` (stage `ci-infra`); without it,
-    an ordinary `pr` stop, back to the owner."""
+    an ordinary `pr` stop, back to the owner. `log_tokens(counts)`: the session's tokens, all its calls
+    summed, once when it ends however it ends."""
     brief: str
     log: _t.Callable[..., None]
     log_failed: _t.Callable[[str], None]
@@ -951,6 +966,7 @@ class Job(_t.NamedTuple):
     tool: str = "judge-review --auto"
     normalise: _t.Callable[[dict], dict] = lambda answer: answer   # the fix answer, as the rest reads it
     rechecks: bool = False
+    log_tokens: _t.Callable[[dict], None] = lambda counts: None
 
 
 def sayer(out: _t.TextIO) -> _t.Callable[..., None]:
@@ -982,7 +998,8 @@ def bug_job(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: s
                log_failed=lambda why: _log_failed(record, bugs, why, auto_log, mark),
                commit_message=lambda answer, tags, recital, stamp: commit_message(record, bugs, answer, tags, recital, stamp),
                pr_body=lambda answer, stamp: pr_body(record, bugs, answer, stamp),
-               handback=handback, on_green=on_green, normalise=lambda answer: _keyed(answer, bugs), rechecks=True)
+               handback=handback, on_green=on_green, normalise=lambda answer: _keyed(answer, bugs), rechecks=True,
+               log_tokens=lambda counts: _log_tokens(record, bugs, counts, auto_log, mark))
 
 
 def worktree_name(bugs: _t.Sequence[dict]) -> str:
@@ -1128,6 +1145,18 @@ def run_job(job: Job, tree: pathlib.Path, branch: str, *, main: pathlib.Path, ou
 
 
 def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str | None = None) -> float:
+    """`_work_metered`, its session's calls metered and the tokens logged (`Job.log_tokens`) once it ends:
+    on a hand-back, and on a usage limit that ends the run, too."""
+    meter: dict = {}
+    try:
+        return _work_metered(job, tree, branch, hooks, main=main, say=say, out=out, sh=sh, recap=recap,
+                             session=lambda *a, **kw: session(*a, meter=meter, **kw))
+    finally:
+        if any(meter.values()):
+            job.log_tokens(meter)
+
+
+def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str | None = None) -> float:
     """`job` from its fix session to a green PR (or a hand-back). `recap`: a resume's brief (`resume_one`):
     the fix is in `tree` already, so the session only reports it, and no way it ends removes the work."""
     before = snapshot(tree)

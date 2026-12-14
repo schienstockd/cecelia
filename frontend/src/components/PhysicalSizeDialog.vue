@@ -13,7 +13,7 @@ import { useProjectStore, type CciaImage } from '../stores/project'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
 import { postJson } from '../utils/api'
-import { axisEditFields, axisInSharedUnit, calibrationMixed, extraMetaAfterCalibrationEdit, type CalibField, type LengthAxis } from '../utils/physicalSize'
+import { axisEditFields, axisInSharedUnit, calibrationMixed, extraMetaAfterCalibrationEdit, settleCalibrationEdit, type CalibField, type LengthAxis } from '../utils/physicalSize'
 import { metadataWarning, flaggedFields, downstreamArtifactsNote, type PhysField as WarnField } from '../lib/imageMetadataWarnings'
 import ChipSelect, { type ChipOption } from './ChipSelect.vue'
 
@@ -180,7 +180,8 @@ function patchFrom(fields: Record<string, unknown>): Record<string, unknown> {
 // `patchFrom` plus the per-axis unit change the backend makes in this image's meta (extraMeta)
 function patchFor(uid: string, fields: Record<string, unknown>): Record<string, unknown> {
   const img = setImages.value.find(i => i.uid === uid)
-  return { ...patchFrom(fields), extraMeta: extraMetaAfterCalibrationEdit(img?.extraMeta, fields) }
+  // `img` as it was: a shared-unit change pins the axes not sent to their old unit, as the backend does
+  return { ...patchFrom(fields), extraMeta: extraMetaAfterCalibrationEdit(img?.extraMeta, fields, img) }
 }
 
 async function pushFieldsTo(fields: Record<string, unknown>, uids: string[]): Promise<boolean> {
@@ -194,6 +195,14 @@ async function pushFieldsTo(fields: Record<string, unknown>, uids: string[]): Pr
   return true
 }
 
+// the local patch at once, then each target as the backend saved it (it may have repaired an axis)
+function settleTargets(uids: string[], fields: Record<string, unknown>): Promise<void> {
+  const cleared = withAutoFlagsCleared(fields)
+  const projectUid = projectMeta.current?.uid
+  return settleCalibrationEdit(uids, u => patchFor(u, cleared), (u, p) => project.updateImageMeta(u, p),
+    u => (projectUid ? project.refreshImageMeta(projectUid, u) : Promise.resolve()))
+}
+
 const saving = ref(false)
 async function apply() {
   const fields = currentFields()
@@ -201,8 +210,7 @@ async function apply() {
   saving.value = true
   try {
     await pushFieldsTo(fields, targetUids.value)
-    const cleared = withAutoFlagsCleared(fields)
-    for (const uid of targetUids.value) project.updateImageMeta(uid, patchFor(uid, cleared))
+    await settleTargets(targetUids.value, fields)
     log.info(`Updated physical size/timing for ${targetUids.value.length} image(s).`, { source: 'metadata' })
     emit('close')
   } catch (e) {
@@ -223,8 +231,7 @@ async function copyToSelected() {
   copying.value = true
   try {
     await pushFieldsTo(fields, uids)
-    const cleared = withAutoFlagsCleared(fields)
-    for (const u of uids) project.updateImageMeta(u, patchFor(u, cleared))
+    await settleTargets(uids, fields)
     log.info(`Copied to ${uids.length} selected image(s).`, { source: 'metadata' })
   } catch (e) {
     log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })
@@ -247,8 +254,7 @@ async function fillFlagged() {
   propagating.value = true
   try {
     await pushFieldsTo(fields, targets.map(t => t.uid))
-    const cleared = withAutoFlagsCleared(fields)
-    for (const t of targets) project.updateImageMeta(t.uid, patchFor(t.uid, cleared))
+    await settleTargets(targets.map(t => t.uid), fields)
     log.info(`Filled ${targets.length} flagged image(s) from "${img.name}".`, { source: 'metadata' })
   } catch (e) {
     log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })

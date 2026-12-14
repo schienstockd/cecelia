@@ -58,7 +58,7 @@ hand-started `--auto` is running, and doesn't fire on battery or at boot for a m
 `JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service` drop-in pauses it.
 Both the nightly run and a weekly pass end with a tidy: `pixi run park-finish` stops the released
 sessions whose PR merged, then `pixi run prune-worktrees --remove` takes every merged, clean, unused
-worktree (`tidy-*.log`; `JUDGE_TIDY=0` skips it).
+worktree and fast-forwards the main checkout's untouched `main` (`tidy-*.log`; `JUDGE_TIDY=0` skips it).
 
 `park-release.timer` resumes every parked Claude Code session in the background at 20:00
 (`pixi run release`, then `prune-worktrees --remove`): park one with `! pixi run park` in its window and

@@ -21,6 +21,17 @@ describe('tabGroupOf', () => {
   it('defaults a missing or empty document', () => {
     expect(tabGroupOf(null)).toEqual({ tabs: [], activeId: 0, nextId: 0 })
   })
+
+  // #2948: add_analysis_board into a board-less project stored activeId 0 beside tab 1, and the page
+  // opened on an empty `tab:0` instead of the board that exists.
+  it('activates the first tab when activeId names none', () => {
+    const doc = { tabs: [{ id: 1, name: 'Motility' }, { id: 2, name: 'B' }], activeId: 0, nextId: 2 }
+    expect(tabGroupOf(doc).activeId).toBe(1)
+  })
+
+  it('keeps an activeId that names a tab', () => {
+    expect(tabGroupOf({ tabs: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], activeId: 2, nextId: 2 }).activeId).toBe(2)
+  })
 })
 
 describe('shouldReloadBoards', () => {

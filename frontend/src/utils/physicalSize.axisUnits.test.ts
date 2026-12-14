@@ -40,6 +40,25 @@ describe('extraMetaAfterCalibrationEdit', () => {
   it('an axis the edit did not touch keeps its unit', () => {
     expect(extraMetaAfterCalibrationEdit(em, { TimeIncrement: 5 })).toEqual(em)
   })
+  // a Z-only copy from an nm reference onto a µm target: the target's X/Y numbers stay µm
+  it('a shared-unit change pins each axis not sent to its old unit', () => {
+    const target = { physicalSizeX: 0.5, physicalSizeY: 0.5, physicalSizeZ: 3, physicalSizeUnit: 'micrometer', extraMeta: {} }
+    const fields = { PhysicalSizeZ: 2000, PhysicalSizeUnit: 'nm' }
+    const out = extraMetaAfterCalibrationEdit(target.extraMeta, fields, target)
+    expect(out).toEqual({ PhysicalSizeXUnit: 'micrometer', PhysicalSizeYUnit: 'micrometer' })
+    const after = { ...target, physicalSizeZ: 2000, physicalSizeUnit: 'nm', extraMeta: out }
+    expect(axisUnit(after, 'X')).toBe('micrometer')     // 0.5 µm, not 0.5 nm
+    expect(axisUnit(after, 'Z')).toBe('nm')
+  })
+  it('no old shared unit reads as µm; the same unit by another name pins nothing; an own unit stays', () => {
+    expect(extraMetaAfterCalibrationEdit({}, { PhysicalSizeZ: 2000, PhysicalSizeUnit: 'nm' },
+      { physicalSizeX: 0.5, physicalSizeUnit: null })).toEqual({ PhysicalSizeXUnit: 'micrometer' })
+    expect(extraMetaAfterCalibrationEdit({}, { PhysicalSizeZ: 2, PhysicalSizeUnit: 'micrometer' },
+      { physicalSizeX: 0.5, physicalSizeUnit: 'µm' })).toEqual({})
+    expect(extraMetaAfterCalibrationEdit({ PhysicalSizeXUnit: 'mm' }, { PhysicalSizeZ: 2000, PhysicalSizeUnit: 'nm' },
+      { physicalSizeX: 0.5, physicalSizeUnit: 'micrometer', extraMeta: { PhysicalSizeXUnit: 'mm' } }))
+      .toEqual({ PhysicalSizeXUnit: 'mm' })
+  })
 })
 
 describe('axisUnit', () => {

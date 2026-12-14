@@ -83,10 +83,13 @@ closed list), the footer saying what each was:
 - **e. Pre-commit review wait**: per reviewer, the median `duration_s` of the week's clean runs (an
   errored run, mostly a timeout, isn't a wait anyone sat through to a result).
 - **f. Tokens per week**: each reviewer's, from the `_run` rows (#1807 on; errored runs count: they
-  spent the tokens), and the weekly judge's, its passes' stages summed into the week they ran,
-  cache reads included. Until a whole week of reviewer rows exists this slot says when logging
-  began; weeks before it get a `*`, the week it began is drawn as outlines. Fix sessions don't log
-  their tokens yet, so they aren't in it.
+  spent the tokens); the `judge-review --auto` fix sessions', one keyless `auto_fix.jsonl` row per
+  session with all its calls summed (fix, recap, recital rounds, CI rounds, resumes after a usage
+  limit), in the week it ended; and the weekly judge's, its passes' stages summed into the week they
+  ran. Cache reads included. Until a whole week of reviewer rows exists this slot says when logging
+  began; weeks before it get a `*`, the week it began is drawn as outlines. The footer says when the
+  fix sessions began logging; weeks before that lack their share. The `judge-gaps` and `judge-deps`
+  sessions log none.
 - **The week still running isn't drawn**, as c has no pass that hasn't run: a week
   appears once it ends on Sunday (the Monday timer redraws it then). It's in `effectiveness.json`.
   The header's *Since*, the footer's *Data through* and its session count cover the same drawn span.

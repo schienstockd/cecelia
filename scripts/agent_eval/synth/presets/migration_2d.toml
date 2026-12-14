@@ -1,0 +1,47 @@
+# In vitro 2D migration movie (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md, recipe "In vitro migration"):
+# round cells switching between migrating and arrested at known frames, one channel. The canary
+# tier's fixed-spec movie (`scripts/agent_eval/fixture.py`) is this scene at its own fixed values.
+# A range is [lo, hi], drawn per set (preset.py).
+
+name = "migration_2d"
+recipe = "In vitro migration"
+dims = 2
+
+[grid]
+size_px = 192
+n_frames = 40
+px_um = 0.8
+frame_interval_s = 30.0
+channels = ["cells"]
+
+[set]
+groups = 2
+replicates = 3
+images_per_replicate = 1
+null_probability = 0.3
+
+[budget]
+chain_wall_s = 600
+agent_usd = 5.0
+maintainer_min = 20
+
+[populations.cells]
+count = [14, 20]
+radius_px = 5.0                            # 8 µm diameter at 0.8 µm/px
+amplitude = [700.0, 1100.0]
+
+[dynamics]
+speed_migrating_um_per_min = [4.0, 6.0]
+speed_arrested_um_per_min = 0.3
+persistence = [0.8, 0.9]                   # 1 = straight line; turn noise is (1 - persistence) * pi
+min_dwell_frames = 8
+
+[optics]
+background = 100.0
+read_noise = 6.0
+drift_um_per_frame = [0.0, 0.3]
+per_channel = { bleach_per_frame = [0.0, 0.01] }
+detect_snr = 3.0
+
+[effects.group_speed]                      # null: both groups migrate at the same speed
+ratio = [0.55, 0.8]                        # treated / control migrating speed

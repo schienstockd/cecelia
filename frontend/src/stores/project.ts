@@ -10,6 +10,8 @@ import type { AcquisitionSettings, AcquisitionMissing } from '../utils/acquisiti
 import type { CleanupFactsChannel } from '../utils/acquisitionLightPath'
 import { publishViewerImageMeta } from '../lib/viewerImageMetaChannel'
 import { getJson, postJson } from '../utils/api'
+import { clearFrameGeometryCache } from '../tasks/paramAdvisors'
+import { clearThumbCache } from '../utils/imageThumbs'
 import type { AttrRule } from '../utils/attrRules'
 import { fillFromRules } from '../utils/attrRulesApi'
 import { useLogStore } from './log'
@@ -120,6 +122,16 @@ export const useProjectStore = defineStore('project', () => {
   // `watch(() => dataVersionFor(itsImageUids), refetch)` and only fire when one of them bumps.
   const dataVersionFor = (uids: string[]): number =>
     uids.reduce((sum, u) => sum + (dataVersion.value[u] ?? 0), 0)
+  // A reset counts every image from 0 again, so a module cache keyed on (uid, rev) — frame geometry,
+  // thumbnails — goes with it; else a re-run's rev 1 becomes rev 0 again and hits the old store's entry.
+  // `dataEpoch` counts the resets, for a component's own map keyed on the rev (ImageTable's thumbnails).
+  const dataEpoch = ref(0)
+  function resetDataVersions() {
+    dataVersion.value = {}
+    dataEpoch.value++
+    clearFrameGeometryCache()
+    clearThumbCache()
+  }
 
   // Remembered per-page image selection (the run-table checkboxes), keyed by `${scope}|${setUid}`
   // so it survives navigating away from a module page and back. `scope` is the module name (so a
@@ -195,7 +207,7 @@ export const useProjectStore = defineStore('project', () => {
     activeSetUid.value = sets.value[0]?.uid ?? null
     imageSelection.value = {}     // selections are per-project; don't carry across loads
     imageSort.value = {}          // …nor the per-page table sort
-    dataVersion.value = {}        // per-image versions are per-project too (uids don't cross projects)
+    resetDataVersions()           // per-image versions are per-project too (uids don't cross projects)
     useCanvasPanelsStore().clear()   // open plots are per-project too
     useAnalysisTabsStore().clear()   // …and the Analysis-canvas boards
     useAnalysisLayoutStore().clear() // …and their grid layouts
@@ -209,7 +221,7 @@ export const useProjectStore = defineStore('project', () => {
     openImageUid.value = null
     imageSelection.value = {}
     imageSort.value = {}
-    dataVersion.value = {}
+    resetDataVersions()
     useCanvasPanelsStore().clear()
     useAnalysisTabsStore().clear()
     useAnalysisLayoutStore().clear()
@@ -463,7 +475,7 @@ export const useProjectStore = defineStore('project', () => {
         (now, before) => { for (const k of now) if (!before?.includes(k)) void runRuleFill(k.split(':')[0]) },
         { immediate: true })
 
-  return { focusImages, sets, loadedProjectUid, belongsToOpenProject, activeSetUid, viewerImageUid, openImageUid, dataVersion, bumpDataVersion, dataVersionFor, activeSet, setUidOfImage, imageByUid, getImageSelection, setImageSelection, getImageSort, setImageSort, loadFromApi, clear, addSetFromApi, renameSet, setSetRecipe, setSetAttrRules, deleteSet, addImages, addImagesFromApi, deleteImage, ensureSet, moveImage, updateImageStatus, updateImageMeta, refreshImageMeta, resyncImageMeta, addAttrKey, removeAttrKey, setAttrValues, imageAttr, imageAttrsFor, setInclusion, removeLabelSet }
+  return { focusImages, sets, loadedProjectUid, belongsToOpenProject, activeSetUid, viewerImageUid, openImageUid, dataVersion, dataEpoch, bumpDataVersion, dataVersionFor, activeSet, setUidOfImage, imageByUid, getImageSelection, setImageSelection, getImageSort, setImageSort, loadFromApi, clear, addSetFromApi, renameSet, setSetRecipe, setSetAttrRules, deleteSet, addImages, addImagesFromApi, deleteImage, ensureSet, moveImage, updateImageStatus, updateImageMeta, refreshImageMeta, resyncImageMeta, addAttrKey, removeAttrKey, setAttrValues, imageAttr, imageAttrsFor, setInclusion, removeLabelSet }
 })
 
 // Replace the live instance on hot-reload — see the note in `stores/customModules.ts`.

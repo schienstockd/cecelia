@@ -94,8 +94,8 @@ function _finalise_import(img::CciaImage, p::ImportOmezarrParams, src_path::Abst
                                   on_log = on_log, on_progress = on_progress, on_process = on_process)
         if !isnothing(sat)
             zarr_meta["saturation"] = sat
-            n = count(ch -> get(ch, "saturated", false) === true, sat["channels"])
-            n > 0 && on_log("[WARN] $n channel(s) clipped at acquisition — see QC")
+            line = saturation_log_line(Dict{String,Any}("saturation" => sat))
+            isnothing(line) || on_log(line)
         end
     end
 
