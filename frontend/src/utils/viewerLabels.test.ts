@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { hslCssToRgb, labelPaletteBytes, widenLabelSlab, labelBpv, maskStoreFor, maskStoreQuery, LABEL_PALETTE_N,
+import { hslCssToRgb, labelPaletteBytes, widenLabelSlab, labelBpv, maskStoreFor, maskStoreQuery, maskSlotVn, LABEL_PALETTE_N,
          drawnMaskVn, landscapeLabelsVn, shownLabelFiles,
          PICK_BITSET_CAPACITY, PICK_BITSET_WORDS, PICK_BUFFER_WORDS, PICK_BUFFER_BYTES,
          packPickBuffer, pickBufferHas, pickBufferFocus, emptyPickBuffer,
@@ -182,6 +182,36 @@ describe('maskStoreFor', () => {
     expect(maskStoreFor('cells', '', 'cells')).toBe('live')
     expect(maskStoreFor('cells', 'nuc', 'nuc')).toBeUndefined()
     expect(maskStoreFor('', '', '')).toBeUndefined()
+  })
+})
+
+describe('the mask slot with a scratch layer (SCRATCH_VIEWS_PLAN Decision 5)', () => {
+  it('ranks a task preview, then a watched run, then the scratch layer, then the ticked mask', () => {
+    expect(maskSlotVn('prev', 'run', 'blobs', 'cells')).toBe('prev')
+    expect(maskSlotVn('', 'run', 'blobs', 'cells')).toBe('run')
+    expect(maskSlotVn('', '', 'blobs', 'cells')).toBe('blobs')
+    expect(maskSlotVn('', '', '', 'cells')).toBe('cells')     // closing the layer gives the ticked mask back
+  })
+  it('reads the scratch store only while the layer holds the slot, whatever segmentation shares its name', () => {
+    // a layer named like a segmentation: in the slot it is the scratch store …
+    expect(maskStoreFor('cells', '', '', 'cells')).toBe('scratch')
+    // … under a preview or a watched run it is nobody's store, so the ticked `cells` stays the durable one
+    expect(maskStoreFor('cells', 'nuc', '', 'cells')).toBeUndefined()
+    expect(maskStoreFor('cells', '', 'nuc', 'cells')).toBeUndefined()
+    expect(maskStoreFor('cells', 'cells', '', 'cells')).toBe('preview')
+    expect(maskStoreFor('other', '', '', 'cells')).toBeUndefined()
+    expect(maskStoreFor('', '', '', '')).toBeUndefined()
+  })
+  it('sends the session and the layer stamp, and no derived files', () => {
+    expect(maskStoreQuery('scratch', 9, undefined, '20261215-0930-ef56')).toEqual({
+      preview: false, previewId: undefined, live: false, liveId: undefined, scratch: '20261215-0930-ef56', scratchId: 9 })
+    expect(maskStoreQuery('live', 4, undefined, 'sess')).not.toHaveProperty('scratch')
+    expect(shownLabelFiles('cells', ['halo'], new Set(), 'scratch')).toEqual([])
+    const u = new URL(slabUrl({ projectUid: 'P', imageUid: 'I', t: 0, c: 0, labels: 'cells', labelFiles: ['halo'],
+                                ...maskStoreQuery('scratch', 9, undefined, 'sess') }), 'http://x')
+    expect([u.searchParams.get('scratch'), u.searchParams.get('_sv'), u.searchParams.get('files')]).toEqual(['sess', '9', null])
+    // a mask-only mode: no labels, no flag
+    expect(slabUrl({ projectUid: 'P', imageUid: 'I', t: 0, c: 0, scratch: 'sess' })).not.toContain('scratch=')
   })
 })
 

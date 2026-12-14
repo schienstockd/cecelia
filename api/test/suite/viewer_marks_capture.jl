@@ -201,6 +201,68 @@
     end
 end
 
+@testset "API: viewer/scratch-layer — an agent's layer is announced and read only from scratch/" begin
+    # SCRATCH_VIEWS_PLAN S3: the kernel writes the store, this route announces it (`viewer:scratchLayer`),
+    # and the slab reads it through `scratch=<session>` — fenced to the project's scratch/.
+    conf = cecelia_conf(); dirs = get!(conf, "dirs", Dict{String,Any}())
+    had  = haskey(dirs, "projects"); old = get(dirs, "projects", nothing)
+    tmp  = mktempdir(); dirs["projects"] = tmp
+    cap = Channel{String}(64); key = gensym("test-scratch-layer")
+    lock(_ws_clients_lock) do; _ws_clients[key] = cap; end
+    drain() = (fs = []; while isready(cap); push!(fs, JSON3.read(take!(cap))); end; fs)
+    try
+        proj = create_project!(name = "api-scratch-layer")
+        img  = add_image!(add_set!(proj; name = "s"); name = "a")
+        sess = "20261215-0930-ef56"
+        post(b) = _post(api_viewer_scratch_layer, b)
+        body(; kw...) = merge(Dict("projectUid" => proj.uid, "imageUid" => img.uid, "session" => sess,
+                                   "kind" => "labels", "name" => "blobs"), Dict(String(k) => v for (k, v) in kw))
+        # nothing on disk yet: refused, and no frame goes out
+        drain()
+        @test post(body())[1] == 400
+        @test post(body(session = "../x"))[1] == 400
+        @test post(body(imageUid = "NOPE"))[1] == 404
+        @test post(delete!(body(), "name"))[1] == 400
+        @test isempty(drain())
+        store = joinpath(tmp, proj.uid, "scratch", sess, "layers", img.uid, "labels", "blobs.ome.zarr")
+        mkpath(store)
+        st, rb = post(body())
+        @test st == 200 && JSON3.read(rb).ok == true
+        f = only(drain())
+        @test String(f.type) == "viewer:scratchLayer"
+        @test (String(f.imageUid), String(f.kind), String(f.name), String(f.session)) == (img.uid, "labels", "blobs", sess)
+        # the version it was written on goes out with it (the viewer draws it only over that one); a
+        # bad one is refused
+        drain()
+        @test post(body(valueName = "../x"))[1] == 400
+        @test isempty(drain())
+        @test post(body(valueName = "default"))[1] == 200
+        @test String(only(drain()).valueName) == "default"
+
+        # the slab's resolver: the layer, by its own flag — never the segmentation of the same name
+        zp, err = scratch_labels_store_path(proj.uid, img.uid, sess, "blobs")
+        @test err === nothing && zp == realpath(store)
+        @test last(scratch_labels_store_path(proj.uid, img.uid, "a/b", "blobs")) == "invalid scratch session"
+        @test last(scratch_labels_store_path(proj.uid, img.uid, sess, "../blobs")) == "invalid layer name"
+        @test last(scratch_labels_store_path(proj.uid, "NOPE", sess, "blobs")) == "image not found"
+        # a missing layer is a 409 on the route, like a swept preview
+        srv = HTTP.listen!(s -> try_serve_slab(s, s.message.target) ||
+                                (HTTP.setstatus(s, 404); HTTP.startwrite(s)), "127.0.0.1", 0)
+        try
+            r = HTTP.get("http://127.0.0.1:$(HTTP.port(srv))/api/viewer/slab?projectUid=$(proj.uid)" *
+                         "&imageUid=$(img.uid)&labels=gone&scratch=$(sess)&t=0";
+                         status_exception = false, retry = false)
+            @test r.status == 409
+        finally
+            close(srv)
+        end
+    finally
+        lock(_ws_clients_lock) do; delete!(_ws_clients, key); end
+        had ? (dirs["projects"] = old) : delete!(dirs, "projects")
+        rm(tmp; recursive = true, force = true)
+    end
+end
+
 @testset "API: viewer/capture write + list + read round-trip" begin
     # BIDIR_CONTEXT_PLAN Part 2 (share-in). Envelope lands under <proj>/captures/<id>/{meta.json,
     # frame.png}; list returns newest-first with `address`; read inlines the frame as a data URL.

@@ -28,6 +28,8 @@ import type { PresentPopTypes } from '../../utils/viewerOverlays'
 import { popTypeInfo } from '../../plots/popTypeRegistry'
 import { BRANCH_TYPE_NAMES, branchTypeColour } from '../../utils/viewerOverlays'
 import { livePreviews, previewShown, togglePreview } from '../../composables/useLivePreview'
+import { scratchLayerOf, scratchLayerForVersion } from '../../utils/viewer/scratchLayers'
+import VwScratchLayerChip from './VwScratchLayerChip.vue'
 
 const props = defineProps<{
   /** the image's set — every switch here is per set. '' = no set context: nothing to switch */
@@ -146,8 +148,14 @@ watch([colourBy, colourCols], ([c, cols]) => {
   if (track !== settings.getColourByTrack(props.setUid)) settings.setColourBy(props.setUid, c, track)
 })
 
+// The agent's scratch labels layer on this image (`show_layer`): drawn in the mask slot, closed only by
+// its chip (VwScratchLayerChip).
+const scratchLayer = computed(() => scratchLayerOf(viewerStore.scratchLayers, props.imageUid, 'labels'))
+
 /** the folded pill's summary: the population types and ribbon families that are on */
 const summary = computed(() => [
+  // the summary names only a layer drawn over this version; the chip below says where another one is
+  ...(scratchLayerForVersion(scratchLayer.value, props.version) ? [`✦ ${scratchLayer.value!.name}`] : []),
   ...props.labelNames.filter(vn => labelVis.value[vn]),
   ...props.branchNames.filter(vn => branchVis.value[vn]).map(vn => `${vn} skeleton`),
   ...props.graphNames.filter(sfx => graphVis.value[sfx]).map(sfx => `${sfx} graph`),
@@ -173,6 +181,7 @@ const summary = computed(() => [
       </button>
     </div>
     <template v-if="open">
+      <div v-if="scratchLayer" class="vw-onimg-group"><VwScratchLayerChip :image-uid="imageUid" :version="version" /></div>
       <div v-if="rows.length" class="vw-onimg-group">
         <div class="cc-eyebrow cc-fs-3xs" v-tooltip.bottom="'One mask at a time; tracks per segmentation; ⚡ a run writing now'">Segmentation</div>
         <template v-for="r in shownRows" :key="r.valueName">

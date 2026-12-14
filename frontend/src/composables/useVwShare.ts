@@ -62,6 +62,8 @@ export interface VwShareDeps {
   maskName: () => string
   maskHidden: () => boolean
   previewVn: () => string
+  /** the mask on screen is an agent's scratch layer, not a segmentation */
+  maskIsScratch: () => boolean
   liveVn: () => string
   cellTableNames: () => string[]
   valueName: () => string
@@ -140,7 +142,8 @@ export function useVwShare(d: VwShareDeps) {
       trackVns: d.trackPayloads().keys(),
       trackclust: d.trackclustPayloads().entries(),
       drawn: new Map(d.trackSources().map(s => [s.vn, s.drawn])),   // source key → tails' colour
-      labelName: drawnMaskVn(d.maskName(), d.maskHidden()),
+      // a scratch layer's name is not a segmentation's: the capture records no mask for it
+      labelName: d.maskIsScratch() ? '' : drawnMaskVn(d.maskName(), d.maskHidden()),
     })
     return {
       png: frame.toDataURL('image/png'),
@@ -537,7 +540,10 @@ export function useVwShare(d: VwShareDeps) {
         const shot = await viewerScreenshot()
         const fit = await fitPngLongSide(shot.png, Number(args.maxSide) || undefined)
         const lens = d.lensReport()
-        result = { ...fit, view: d.liveViewState(d.shownT.value), ...(lens ? { lens } : {}) }
+        // the level-0 region on screen, the one the task preview reads — what a scratch layer's
+        // `show_layer(…, bounds=region)` takes (docs/todo/SCRATCH_VIEWS_PLAN.md → S3)
+        const region = viewerStore.openImage?.imageUid === imageUid ? viewerStore.visibleRegion : null
+        result = { ...fit, view: d.liveViewState(d.shownT.value), ...(lens ? { lens } : {}), ...(region ? { region } : {}) }
       } else if (data.kind === 'view') {
         const live = d.liveViewState()
         if (!live) throw new Error('viewer not ready')

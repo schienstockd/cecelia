@@ -98,7 +98,15 @@
             @test normpath(r.image.taskDir) == normpath(img2._dir)
             @test isdir(r.image.taskDir) && basename(rstrip(r.image.taskDir, ['/', '\\'])) == img2.uid
             @test r.image.uid == img2.uid && haskey(r.image, :channelNames)   # the rest unchanged
+            # …and its stores' paths, from the image's own accessors (the kernel's ImageView.pixels/labels)
+            @test isempty(r.image.imagePaths) && isempty(r.image.labelPaths)   # none registered yet
         end
+        img2.filepath["default"] = "ccidImage.ome.zarr"; img2.labels["seg"] = ["seg.zarr"]; save!(img2)
+        let r = JSON3.read(api_images_meta(HTTP.Request("GET", "/api/images/meta?projectUid=$uid&imageUid=$(img2.uid)&taskDir=1"))[2])
+            @test String(r.image.imagePaths.default) == joinpath(img_zero_dir(img2), "ccidImage.ome.zarr")
+            @test String(r.image.labelPaths.seg) == joinpath(img_labels_dir(img2), "seg.zarr")
+        end
+        delete!(img2.filepath, "default"); delete!(img2.labels, "seg"); save!(img2)
         @test api_images_meta(HTTP.Request("GET", "/api/images/meta?projectUid=$uid"))[1] == 400           # imageUid missing
         @test api_images_meta(HTTP.Request("GET", "/api/images/meta?projectUid=$uid&imageUid=nope"))[1] == 404
 

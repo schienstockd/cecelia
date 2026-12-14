@@ -2,6 +2,8 @@
 REAL replies — produced by calling the handlers (`api_images_list`, `api_projects_list`,
 `api_images_meta` with `taskDir=1`) on a project made with `create_project!` / `add_set!` /
 `add_image!` + `set_channel_names!(img, ["CD4", "CD8"])` in a throwaway config, as the API suite does.
+`imagePaths` / `labelPaths` (added with the kernel's `pixels` / `labels`) are `{}` there, as the handler
+answers for an image with no stores; a POST to `/api/viewer/scratch-layer` answers as its handler does.
 Only the machine-specific folder (`ROOT_IN_REPLY`) is rewritten, to the test's own temp dir.
 
 INVENTORY-EXEMPT: a test helper, not a shared component.
@@ -138,7 +140,9 @@ REPLIES = json.loads(r'''
    "acquisitionMissing": null,
    "runLog": [],
    "dataSource": null,
-   "taskDir": "/tmp/jl_vd5D3U/B34G8l/1/GD6gTu"
+   "taskDir": "/tmp/jl_vd5D3U/B34G8l/1/GD6gTu",
+   "imagePaths": {},
+   "labelPaths": {}
   }
  }
 }
@@ -161,6 +165,21 @@ def serve(projects_dir: str):
                 self.send_error(404)
                 return
             b = body.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def do_POST(self):
+            # `/api/viewer/scratch-layer` (api_viewer_scratch_layer): its reply echoes what it announced
+            u = urllib.parse.urlsplit(self.path)
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"))
+            seen.append((u.path, body))
+            if u.path != "/api/viewer/scratch-layer":
+                self.send_error(404)
+                return
+            b = json.dumps({"ok": True, **{k: body.get(k) for k in ("imageUid", "kind", "name", "session")}}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(b)))

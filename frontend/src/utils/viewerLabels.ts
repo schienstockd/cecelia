@@ -65,13 +65,26 @@ export function labelPaletteBytes(n = LABEL_PALETTE_N): Uint8Array {
 }
 
 /** Which store a shown mask is read from: a task preview's scratch store, a running segmentation's
- *  staging store, or (`undefined`) the durable labels store. The ONE pick — the flat, brick and tile
- *  paths all fetch through it, so they cannot disagree about which bytes a mask is. A preview wins
- *  over a live store of the same name, as it wins the mask slot (`maskName`). */
-export type MaskStore = 'preview' | 'live'
-export function maskStoreFor(vn: string, previewVn: string, liveVn: string): MaskStore | undefined {
+ *  staging store, an agent's scratch layer, or (`undefined`) the durable labels store. The ONE pick —
+ *  the flat, brick and tile paths all fetch through it, so they cannot disagree about which bytes a
+ *  mask is. A preview wins over a live store of the same name, as it wins the mask slot (`maskSlotVn`).
+ *  `scratchVn` is the image's scratch layer (`scratchLayerOf`), not a segmentation: it is its store only
+ *  while it holds the slot — nothing ranks above it — so a layer named like a segmentation never
+ *  stands in for that segmentation's store, nor a preview or live run for it. */
+export type MaskStore = 'preview' | 'live' | 'scratch'
+export function maskStoreFor(vn: string, previewVn: string, liveVn: string,
+                             scratchVn = ''): MaskStore | undefined {
   if (!vn) return undefined
-  return vn === previewVn ? 'preview' : vn === liveVn ? 'live' : undefined
+  if (vn === previewVn) return 'preview'
+  if (vn === liveVn) return 'live'
+  return !previewVn && !liveVn && vn === scratchVn ? 'scratch' : undefined
+}
+
+/** The mask slot (docs/todo/SCRATCH_VIEWS_PLAN.md → Decision 5): a task preview, then a run the user
+ *  watches, then the agent's scratch layer, then the ticked mask. The first two are the user's own
+ *  actions, so an agent's push never hides them; closing the scratch layer gives the ticked mask back. */
+export function maskSlotVn(previewVn: string, liveVn: string, scratchVn: string, tickedVn: string): string {
+  return previewVn || liveVn || scratchVn || tickedVn
 }
 
 /** The mask actually on screen: the mask slot (`maskName` — preview, then live, then the ticked
@@ -101,14 +114,17 @@ export function shownLabelFiles(vn: string, available: readonly string[] | undef
 /** The slab-query fields that point a labels read at `store`, `storeId` riding as the cache-buster
  *  (identical URLs across two preview runs would otherwise return the first run's bytes). */
 export function maskStoreQuery(store: MaskStore | undefined, storeId: number | undefined,
-                               liveSince?: string): {
+                               liveSince?: string, scratchSession?: string): {
   preview: boolean; previewId?: number; live: boolean; liveId?: number; liveSince?: string
+  scratch?: string; scratchId?: number
 } {
   return {
     preview: store === 'preview', previewId: store === 'preview' ? storeId : undefined,
     live: store === 'live', liveId: store === 'live' ? storeId : undefined,
     // the live run's start, so a store its composite already promoted still reads (`live` only)
     ...(store === 'live' && liveSince ? { liveSince } : {}),
+    // the agent's session folder the layer sits in (`scratch` only; the server checks it)
+    ...(store === 'scratch' && scratchSession ? { scratch: scratchSession, scratchId: storeId } : {}),
   }
 }
 

@@ -37,7 +37,7 @@ const props = defineProps<{
   valueName: string
   /** the labels shown ('' = none) and where they come from */
   labels: string
-  labelsState: '' | 'preview' | 'live'
+  labelsState: '' | 'preview' | 'live' | 'scratch'
   /** every registered version of the image, and the one tasks read */
   versions: string[]
   activeVersion: string

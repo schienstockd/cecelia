@@ -519,7 +519,7 @@ const {
   readGatingCurrent, cellTableNames, gatingCurrent, specSource, spec, selectModeActive,
   readSelectMode, toggleSelectMode, popEyes, popLayerRuns, hiddenPops, ribbonEyes,
   storeRibbonEyes, pointSize, pointBorder, colourBy, labelName, pickSelection,
-  pickLabelName, previewVn, liveVn, maskName, maskStoreOf, maskFilesOf,
+  pickLabelName, previewVn, liveVn, scratchVn, maskName, maskStoreOf, maskFilesOf,
   maskHidden, maskTrackclust, maskPopLayers, reconcileTrackclustEyesFor, applyTrackclustLook, maskTable,
   fetchTrackclustPayload, loadMaskTrackclust, loadMaskColourBy, overlayStyle, summary, trackDrawablePops,
   trackRibbonRows, trackClassInfo, setTrackClass, listedPopLayers, setPopLayerRuns, popLayerSegs,
@@ -629,6 +629,11 @@ const previewLabelsKey = computed(() => {
 // A fresh preview result is shown even if the last one was hidden — that is what was asked for. The
 // refetch itself is `maskSourceId`'s: the preview's stamp is part of it.
 watch(previewLabelsKey, () => { maskHidden.value = false })
+// …and so is a fresh scratch layer (`show_layer`, or a replacement under its name) — only one drawn
+// here (`scratchVn` is version-checked): a layer made on another version must not unhide the ticked mask
+const scratchLayerKey = computed(() =>
+  imageUid && scratchVn.value ? viewerStore.scratchLayers[imageUid]?.labels?.updateId ?? 0 : 0)
+watch(scratchLayerKey, k => { if (k) maskHidden.value = false })
 
 // P7.1: refetch whenever the AF preview for THIS image changes — a new AF run, a parameter edit or
 // a toggle-off. Every entry in the array shares one `updateId` (the store stamps them together), so
@@ -925,7 +930,7 @@ const colourLegendGroups = computed(() => popLayers.value.find(l => l.payload.va
 const maskColourNote = computed(() => {
   const mode = spec.maskColour
   if (mode === 'id') return ''
-  if (previewVn.value || liveVn.value) return 'Not for a preview mask'
+  if (previewVn.value || liveVn.value || scratchVn.value) return 'Not for a preview mask'
   if (mode === 'pops') return maskTable.value ? '' : 'No populations shown on this mask'
   if (mode === 'colourBy') return maskTable.value ? '' : 'No values on this mask'
   const tc = maskTrackclust.value, vn = maskName.value
@@ -1738,14 +1743,15 @@ async function fetchMaskSlab(
   }
   // A mask with fewer levels than the image has nothing at this zoom — skip it so the image
   // still draws; the sidebar flags the row. The server refuses the read (409) either way.
-  const short = labelLevelsShort(m, vn)
+  // (a scratch layer is not that segmentation: it is written with the image's levels)
+  const short = ms.store === 'scratch' ? null : labelLevelsShort(m, vn)
   if (short && lvl >= short.nLevels) return null
   // P7: when a task-preview is showing labels for THIS vn, flip to the scratch
   // `<vn>__preview.ome.zarr` — same reader, same headers, same shape guard, only the file on
   // disk differs. The taskPreview store clears `previewLabelsActive` on stop/error.
   const url = slabUrl({
     projectUid, imageUid, valueName: valueName.value, t: tp, c: 0, ...zq, enc, labels: vn, level: lvl,
-    ...maskStoreQuery(ms.store, ms.storeId, ms.liveSince), labelFiles: maskFilesOf(vn),
+    ...maskStoreQuery(ms.store, ms.storeId, ms.liveSince, ms.scratchSession), labelFiles: maskFilesOf(vn),
     // The mask's cache-buster for the durable labels store's own rewrites.
     rev: maskRev.value || undefined,
   })
@@ -1753,6 +1759,8 @@ async function fetchMaskSlab(
   let res: Response
   try { res = await apiFetch(url, { signal, quiet: true }) }
   catch (e) {
+    // a scratch layer stays: a 409 there is one zoom level its store lacks or a swap in flight, and
+    // only the user closes it (its chip)
     if (e instanceof ApiError && e.status === 409) return null
     throw e
   }
@@ -2307,7 +2315,7 @@ async function fetchTileLabelOnce(key: TileKey): Promise<boolean> {
   // mask with fewer levels than the image has nothing at this zoom. Previews and live stores are
   // written at the open image's geometry by construction.
   const ms = maskStoreOf(vn)
-  const short = labelLevelsShort(m, vn)
+  const short = ms.store === 'scratch' ? null : labelLevelsShort(m, vn)
   if ((!ms.store && m.labelDims && labelDimsMismatch(m, vn))
       || (short && key.level >= short.nLevels)) {
     tileLabelFailed.add(failKey)
@@ -2321,7 +2329,7 @@ async function fetchTileLabelOnce(key: TileKey): Promise<boolean> {
       projectUid, imageUid, valueName: valueName.value, t: key.t, c: 0, z: key.z, level: key.level,
       enc: settings.viewerCompress ? 'zstd' : 'identity', labels: vn,
       x: rect.x, xTo: rect.xTo, y: rect.y, yTo: rect.yTo,
-      ...maskStoreQuery(ms.store, ms.storeId, ms.liveSince), labelFiles: maskFilesOf(vn),
+      ...maskStoreQuery(ms.store, ms.storeId, ms.liveSince, ms.scratchSession), labelFiles: maskFilesOf(vn),
       rev: maskRev.value || undefined,
     })
     // quiet: every failure is logged here
@@ -2794,9 +2802,9 @@ function warnPickRefused(e: ApiError, what: string) {
 async function pickCellAt(e: PointerEvent, pickMode: 'replace' | 'add' | 'toggle' = 'replace') {
   const c = canvas.value, m = meta.value
   if (!c || !m) return
-  // A preview or live mask on screen has no cell table to pick from, and picking under the ticked
-  // store would outline whichever preview cell happens to share the id. Nothing to pick until it's gone.
-  if (previewVn.value || liveVn.value) return
+  // A preview, live or scratch mask on screen has no cell table to pick from, and picking under the
+  // ticked store would outline whichever preview cell happens to share the id. Nothing to pick until it's gone.
+  if (previewVn.value || liveVn.value || scratchVn.value) return
   if (pickMaskMismatched(m, labelName.value)) { vlog('warn', MASK_OTHER_VERSION); return }
   const rect = c.getBoundingClientRect()
   const cx = e.clientX - rect.left
@@ -2853,7 +2861,7 @@ async function pickRectAt(rect: { x: number; y: number; w: number; h: number },
                           pickMode: 'replace' | 'add' | 'toggle' = 'replace') {
   const c = canvas.value, m = meta.value
   if (!c || !m) return
-  if (previewVn.value || liveVn.value) return   // same as `pickCellAt`
+  if (previewVn.value || liveVn.value || scratchVn.value) return   // same as `pickCellAt`
   if (pickMaskMismatched(m, labelName.value)) { vlog('warn', MASK_OTHER_VERSION); return }
   const lvl = slabLevel.value
   const nx = renderNX.value, ny = renderNY.value
@@ -3419,7 +3427,8 @@ const { hoverAt, readout, readoutStyle, measureReadout, trackHover, onCanvasLeav
   mode: () => mode.value, canvas: () => canvas.value, canvasSize: () => canvasSize.value,
   renderNX: () => renderNX.value, renderNY: () => renderNY.value, zPlane: () => zPlane.value, t: () => t.value,
   valueName: () => valueName.value, slabLevel: () => slabLevel.value,
-  previewVn: () => previewVn.value, liveVn: () => liveVn.value, labelName: () => labelName.value,
+  // a scratch layer reads like a preview here: a drawn mask with no cell table behind it
+  previewVn: () => previewVn.value || scratchVn.value, liveVn: () => liveVn.value, labelName: () => labelName.value,
   maskHidden: () => maskHidden.value, popLayers: () => popLayers.value, popDrawn, vlog,
 })
 /** The overview thumbnail's `<canvas>` (template ref); `useVwOverview` paints it. */
@@ -3705,6 +3714,7 @@ function brickSource(): BrickSource {
     labelStore: vn ? ms.store : undefined,
     labelStoreId: vn ? ms.storeId : undefined,
     liveSince: vn ? ms.liveSince : undefined,
+    scratchSession: vn ? ms.scratchSession : undefined,
     labelFiles: maskFilesOf(vn),
     // The rev flips on a same-store rewrite (task re-run overwrites `ccidSmoothed.ome.zarr` in place),
     // which the projectUid/imageUid/valueName identity can't detect on its own. `setBrickSource` treats
@@ -4670,7 +4680,9 @@ const {
   useTiles: () => useTiles.value, tileDrawList, overlayExtent: () => overlayExtent.value,
   popLayers: () => popLayers.value, popDrawn, trackPayloads: () => trackPayloads.value,
   trackclustPayloads: () => trackclustPayloads.value, trackSources: () => trackSources.value,
-  maskName: () => maskName.value, maskHidden: () => maskHidden.value, previewVn: () => previewVn.value,
+  // a scratch layer counts like a preview for the landscape: no cell table to count (`landscapeLabelsVn`)
+  maskName: () => maskName.value, maskHidden: () => maskHidden.value, previewVn: () => previewVn.value || scratchVn.value,
+  maskIsScratch: () => maskStoreOf(maskName.value).store === 'scratch',
   liveVn: () => liveVn.value, cellTableNames, valueName: () => valueName.value, imageName: () => imageName.value,
   mode: () => mode.value, singlePlane: () => singlePlane.value, zLoaded: () => zLoaded.value,
   busy: () => busy.value, t: () => t.value, liveViewState, lensReport, placeLens,
@@ -4745,7 +4757,7 @@ onUnmounted(() => {
   <div class="vw-page">
   <!-- The window's header: way back, what is on screen, Help, Ask Kiwi (GUI_LAYOUT_PLAN V1) -->
   <VwHeader ref="vwHeader" :image-name="imageName || imageUid" :value-name="valueName" :labels="maskName"
-            :labels-state="previewVn ? 'preview' : liveVn ? 'live' : ''" :project-uid="projectUid" :image-uid="imageUid ?? ''" :set-uid="setUid"
+            :labels-state="maskStoreOf(maskName).store ?? ''" :project-uid="projectUid" :image-uid="imageUid ?? ''" :set-uid="setUid"
             :kiwi-ref="() => kiwiViewRef.ref" :kiwi-tip="kiwiViewRef.tip" @shortcuts="openKeys('header')"
             :versions="meta?.valueNames ?? []" :active-version="meta?.activeValueName ?? ''"
             @version="vn => { if (imageUid) settings.setImageVersion(imageUid, vn) }"
@@ -5203,7 +5215,7 @@ onUnmounted(() => {
                            @af-toggle="toggleAfSuspended" @colour="setChannelColour" @visible="setChannelVisible" @lens="setChannelLens" @lens-all="setAllChannelsLens"
                            @auto="autoContrast" @reset="resetContrast" @range="setChannelRange" />
 
-        <VwSegmentationSection :mask-name="maskName" :mask-state="previewVn ? 'preview' : liveVn ? 'live' : ''"
+        <VwSegmentationSection :mask-name="maskName" :mask-state="maskStoreOf(maskName).store ?? ''"
                                v-model:hidden="maskHidden" :shown-label-count="shownLabelCount"
                                :label-name="labelName" :colour-note="maskColourNote"
                                :truncated-past="maskTable?.truncated ? maskTable.width * maskTable.rows - 1 : null"

@@ -18,6 +18,8 @@ export interface BrickSourceFields {
   labelStore?: MaskStore
   labelStoreId?: number
   liveSince?: string
+  /** The agent's scratch session a `scratch` mask sits in — `SlabQuery.scratch`. */
+  scratchSession?: string
   rev?: string
   /** The mask's own rewrite stamp — a mask rewrite refetches the label atlas alone, never the image's
    *  bricks. Absent = `rev`. */

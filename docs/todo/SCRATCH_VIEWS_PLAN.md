@@ -1,6 +1,6 @@
 # Scratch views: the agent's own plots and layers, shown in the GUI
 
-**Status:** building (2026-12-15). S1 and S2 are built (below, *Built (S1)*, *Built (S2)*); S3 to S5 are not. Code read on `origin/main` 68bd407f8.
+**Status:** building (2026-12-15). S1, S2 and S3 are built (below, *Built (S1)*, *Built (S2)*, *Built (S3)*); S4 and S5 are not. Code read on `origin/main` 68bd407f8.
 Brief: `docs/archive/AGENT_SANDBOX_AUDIT_PROMPT.md` (on branch `docs/agent-sandbox-audit-archive`, not yet on main).
 Named "scratch views", not "agent sandbox": that name is the eval sandbox
 (`docs/audit/agent-sandbox-value-name.md`, `AGENT_OVERNIGHT_PLAN.md`).
@@ -83,7 +83,8 @@ we write for our subset in one file. ECharts the same: a second look to keep in 
   resolver beside `preview_labels_store_path` and `live_labels_store_path` (labels), or the `preview_af`-style
   channel swap (image), both resolved to the scratch path on the server.
 - **Errors:** a kernel exception comes back in the `run_scratch` reply, as now. A store the slab cannot
-  read answers 409 like a swept preview, so the viewer drops the layer instead of showing an error frame.
+  read answers 409 like a swept preview, so the viewer draws nothing there instead of an error frame
+  (built: the layer stays until the user closes it; *Built (S3)*).
 - **Timeouts and cancel:** the kernel's own. The viewer side only reads finished stores
   (`staged_store` promotes on completion).
 - **Memory:** the kernel is a separate process, so a blow-up costs the kernel (Linux OOM killer may still
@@ -117,7 +118,7 @@ so no process boundary stops intent.
   one scratch slot per image and kind, and nothing else points at it. No version history: the kernel's
   `_calls.jsonl` already records each call and its code.
 - The existing sweep (30 days unwritten, `KEEP_DAYS`) deletes them. An export skips `scratch/`. A unit
-  whose file is gone says so (Workbench Decision 9). A layer whose store is gone drops out of the viewer.
+  whose file is gone says so (Workbench Decision 9). A layer whose store is gone draws nothing until the user closes its chip (built, *Built (S3)*).
 - Draft layers are not persisted beyond the viewer's localStorage bag, like previews.
 
 ### 6. Promotion
@@ -311,6 +312,52 @@ Plots first: they need no viewer change and reuse a built view.
   `scratch/` changed (tripwire reply empty); the same name shown on a second image leaves the first
   image's layer as it was; a running task preview or a watched live run on that image still wins.
 
+**Built (S3), and where it differs from the above:**
+
+- **Store paths come from the backend.** `GET /api/images/meta?taskDir=1` also answers `imagePaths`
+  (value name → image store) and `labelPaths` (segmentation → mask store), resolved by `img_filepath` /
+  `img_labels_path`, so `ImageView.pixels(value_name=None)` / `.labels(value_name)` never build a path.
+  Both return `Levels`: the `open_as_zarr` level list plus `.axes`, `.path`, `.value_name`, `.kind`.
+- **`show_layer` lives in `cecelia/scratch/layers.py`** (preset in `scratch_env`, like `save_plot`).
+  `bounds` is `{axis: (lo, hi)}` in level-0 px or the screenshot's `region` as is (one plane, one
+  timepoint; axes the image lacks dropped). A YX array for a one-plane region is accepted (length-1
+  axes may be left out); ids are cast to uint32, and a float, a negative or an id past 2^32 is refused
+  rather than changed. `source` is a value name or a `.pixels()` handle; the reply names the version
+  used. Labels only: `kind="image"` is refused until S4.
+- **The fence is in the package**: `Cecelia.scratch_layer_store` (`kept_analysis.jl`, beside
+  `scratch_file`) checks the session and image uid (`valid_uid`), the kind and the name
+  (`value_name_problem`) and that the store resolves inside `scratch/`; the slab's
+  `scratch_labels_store_path` and the POST route both call it, so the route never announces a store
+  the slab's fence would refuse. The slab can still answer 409 for one zoom level the store lacks
+  (`label_level`), which the route does not check. The POST route is in `marks_api.jl` and keeps nothing.
+- **A layer is drawn only over the version it was written on.** `show_layer` posts the value name whose
+  geometry it used (`valueName`, checked by `value_name_problem`), the bag keeps it, and
+  `scratchLayerForVersion` hides the layer while another version is on screen (its ids would land
+  shifted on a padded version, and a deeper pyramid has levels the layer lacks). Its chip stays, with a
+  warning naming the version to open.
+- **Rank without name matching**: `maskSlotVn(preview, live, scratch, ticked)` picks the slot, and
+  `maskStoreFor(…, scratchVn)` answers `'scratch'` only while nothing ranks above the layer, so a layer
+  named `cells` never stands for the `cells` store or under a preview. The session reaches the slab as
+  `scratch=<session>` through `maskStoreQuery`, on the flat, tile and brick paths. While a scratch
+  layer is drawn the viewer treats it like a preview: no pick, no readout ids, no landscape `segCount`,
+  no derived files, no population colours, and the header reads "· scratch".
+- **A 409 does not drop the layer**: on the scratch path it can be one
+  zoom level the store lacks or a store swap in flight, and only the user closes a layer (Decision 7).
+  That fetch draws nothing; a swept store's chip stays until closed.
+- **A fresh layer unhides a hidden mask**, as a fresh preview does: it is what the agent was asked to show.
+  Only one drawn over the version on screen: a layer made on another version leaves the hide alone.
+- **A capture records no mask name for a scratch layer** (`maskIsScratch`), so a layer named like a
+  segmentation is never logged as that segmentation.
+- **Recording parity, deliberately not**: the layer is not a `ViewerDrawSpec` field, so movies and
+  stills never draw it (a draft, not a result; *Out of scope*).
+- **The chip is its own component**, `VwScratchLayerChip.vue` (✦, the name, a close), so a browser
+  test can mount it without the overlay's network reads.
+- **`get_viewer_screenshot` gains `region`**: the viewer store's `visibleRegion` when it is this
+  image's (capped at `PREVIEW_REGION_MAX_SIDE` per side, as the task preview reads it).
+- **Not run end to end** against a live backend and viewer: the pieces are tested separately (the
+  fence and route in the API suite, the writer and the POST against the fake API, the slot and the
+  bag in vitest, the chip in the browser). The *Done when* line still needs that run.
+
 ### S4. A scratch image layer
 
 - `show_layer(..., kind="image", channel=N)` swaps channel N, as `preview_af` does, badge "✦ scratch".
@@ -374,6 +421,7 @@ and napari-mcp, in a separate kernel in ours; a snippet becomes a plugin by a ma
    *Taken for S1: any session, the looser answer. Revisit if a unit should show only its own session's files.*
 3. **Layer size cap.** Refuse a scratch layer block over a size (a proposed 1 GiB, not measured), or
    no cap and rely on the kernel being separate?
+   *Taken for S3: the proposed 1 GiB cap on the block, not measured (`layers.MAX_LAYER_BYTES`).*
 4. **Workbench Decision 4.** Keep layers in the pop-out viewer (this plan), or do you want a viewer docked
    on the canvas?
 5. **Plot spec row cap.** Where Plot's SVG gets slow with dots was not measured here; S2 measures it on a

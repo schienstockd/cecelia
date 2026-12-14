@@ -28,7 +28,8 @@ import {
   heatUnit, type OverlayStyle, isTrackDrawable, type TrackColorMode, type UntrackedDots,
 } from '../utils/viewerOverlays'
 import { CELL_POP_TYPES } from '../utils/overlayAutoShow'
-import { maskStoreFor, drawnMaskVn, shownLabelFiles, type MaskStore } from '../utils/viewerLabels'
+import { maskStoreFor, maskSlotVn, drawnMaskVn, shownLabelFiles, type MaskStore } from '../utils/viewerLabels'
+import { scratchLayerOf, scratchLayerForVersion } from '../utils/viewer/scratchLayers'
 import {
   maskPopTable, popsMaskLayer, trackclustMaskLayer, colourByMaskLayer, type MaskPopLayer,
 } from '../utils/maskPopTable'
@@ -324,18 +325,28 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
     const l = viewerStore.liveLabels
     return l && l.imageUid === imageUid ? l.valueName : ''
   })
-  const maskName = computed(() => previewVn.value || liveVn.value || labelName.value)
+  // The agent's scratch labels layer on THIS image (`show_layer`), '' when none: its own name, never a
+  // segmentation's. Below a preview and a watched run, above the ticked mask; its ✦ chip closes it.
+  // Not in `ViewerDrawSpec`, so a movie or still never records it (a draft, not a result).
+  // Drawn only over the version it was written on (its geometry); over another its chip says so.
+  const scratchLayer = computed(() => scratchLayerForVersion(
+    scratchLayerOf(viewerStore.scratchLayers, imageUid, 'labels'), meta.value?.valueName ?? valueName.value))
+  const scratchVn = computed(() => scratchLayer.value?.name ?? '')
+  const maskName = computed(() => maskSlotVn(previewVn.value, liveVn.value, scratchVn.value, labelName.value))
   /** Which store a mask's bytes come from (`maskStoreFor`) plus that store's rewrite stamp — the
    *  cache-buster every mask fetch path sends. */
   function maskStoreOf(vn: string): {
     store: MaskStore | undefined; storeId: number | undefined; liveSince: string | undefined
+    scratchSession: string | undefined
   } {
-    const store = maskStoreFor(vn, previewVn.value, liveVn.value)
+    const store = maskStoreFor(vn, previewVn.value, liveVn.value, scratchVn.value)
     return { store, storeId: store === 'preview' ? viewerStore.previewLabels?.updateId
-      : store === 'live' ? viewerStore.liveLabels?.updateId : undefined,
+      : store === 'live' ? viewerStore.liveLabels?.updateId
+      : store === 'scratch' ? scratchLayer.value?.updateId : undefined,
       // when the run started — lets the server serve the store a composite's segment step already
       // promoted (see `live_labels_store_path`)
-      liveSince: store === 'live' ? viewerStore.liveLabels?.startedAt : undefined }
+      liveSince: store === 'live' ? viewerStore.liveLabels?.startedAt : undefined,
+      scratchSession: store === 'scratch' ? scratchLayer.value?.session : undefined }
   }
   /** The segmentation's derived files (`halo`, `nuc`) packed into its mask — the panel's file chips,
    *  `settings.getLabelFilesHidden` (docs/todo/MASK_FILE_LAYERS_PLAN.md). Every mask fetch sends them and
@@ -624,6 +635,7 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
     pickLabelName,
     previewVn,
     liveVn,
+    scratchVn,
     maskName,
     maskStoreOf,
     maskFilesOf,
