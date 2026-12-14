@@ -332,6 +332,25 @@ class JudgePassTest(_Fixture):
         self.assertIn(">3.0M</text>", svg)
         self.assertIn("Judge: 3.0M tokens.", svg)
 
+    def test_a_fix_session_s_tokens_join_its_week_in_panel_f_once_per_session(self):
+        rtok = {"input": 0, "cache_write": 0, "cache_read": 2_000_000, "output": 0}
+        session = {"input": 0, "cache_write": 1_000_000, "cache_read": 3_000_000, "output": 0}
+        fix_rows = [{"ts": "2026-10-07T01:00:00Z", "key": "k1", "outcome": "fixed"},   # a bug's outcome row
+                    {"ts": "2026-10-07T01:00:00Z", "key": "k2", "outcome": "left", "tokens": session},   # not a session's
+                    {"ts": "2026-10-07T01:00:01Z", "refs": ["B1", "B2"], "tokens": session}]   # `auto_fix._log_tokens`
+        reviews = [_ev("fanout_audit_run", "2026-09-28T00:00:00Z", {"duration_s": 5, "tokens": rtok})]
+        data = self.c.aggregate(reviews + _week(day="2026-09-28") + _week(day="2026-10-06"), [],
+                                as_of=dt.date(2026, 10, 20), fix_rows=fix_rows)
+        self.assertEqual([w["fix_tokens"] for w in data["weeks"]], [None, 4_000_000])
+        self.assertEqual(data["fix_tokens_from"], "2026-10-07")
+        svg = self.c.render_svg(data)
+        dim = self.c._style.DIM
+        fix = re.findall(rf'<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="([\d.]+)" fill="{dim}"/>', svg)
+        self.assertEqual(len([h for h in fix if h != "10"]), 1)   # Oct 5's week; the legend swatch is 10 high
+        self.assertIn(">fix sessions</text>", svg)
+        self.assertIn("Fix sessions: 4.0M tokens.", svg)
+        self.assertIn("fix sessions&#x27; from Oct 7", svg.replace("&#39;", "&#x27;"))
+
     def test_the_work_list_stacks_each_bug_by_where_it_stands(self):
         fix, decide = {"verdict": "fix"}, {"verdict": "decide"}
         records = [self._pass("2026-10-01", {"key": "k1", "status": "open", "verify": fix, "logged": "2026-09-01"},

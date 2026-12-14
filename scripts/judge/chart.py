@@ -139,6 +139,9 @@ OLD_DAYS = 14
 FIX_OUTCOMES = (("fixed", "fixed", "sky_blue", ("fixed", "landed")),
                 ("left", "handed back", "vermillion", ("left",)),
                 ("not_real", "not real / expired", _style.NEUTRAL, ("not_real", "expired")))
+#: Panel f's sources besides the reviewers, stacked above them in this order: week key, legend name,
+#: fill. Neutrals, as the reviewer hues are the reviewers' alone: the fix sessions dark, the judge light.
+OTHER_TOKENS = (("fix_tokens", "fix sessions", _style.DIM), ("judge_tokens", "judge", _style.NEUTRAL))
 #: Events the week panels mark with a numbered dotted rule, the footer saying what each was: a
 #: closed list, like the reviewers. (day, what changed)
 EVENTS = ((_dt.date(2026, 11, 4), "fix sessions run unattended"),
@@ -205,6 +208,7 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
     the runs that logged them (None before any did). A week is *partial* if logging began inside
     it, or it hasn't ended by `as_of` (default: the last logged day). `passes`: `judge_passes`.
     A week's *fix sessions*: the `auto_fix.jsonl` rows (`fix_rows`) logged in it, by `FIX_OUTCOMES`;
+    its *fix tokens*: the sessions' token rows logged in it (one per session, no `key`; None when none);
     its *judge tokens*: the tokens of the passes dated in it (None when none logged any)."""
     events = list(events)
     changes: dict[_dt.date, set] = collections.defaultdict(set)
@@ -247,18 +251,23 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
 
     passes = judge_passes(records)
     fixes: dict[_dt.date, collections.Counter] = collections.defaultdict(collections.Counter)
+    fix_tok: dict[_dt.date, int] = collections.defaultdict(int)
+    fix_tokens_from: _dt.date | None = None
     bucket = {o: k for k, _, _, outcomes in FIX_OUTCOMES for o in outcomes}
     for row in fix_rows:
         day = _day(row.get("ts"))
         if day and row.get("outcome") in bucket:
             fixes[week_of(day)][bucket[row["outcome"]]] += 1
+        if day and not row.get("key") and isinstance(row.get("tokens"), dict):   # `auto_fix._log_tokens`
+            fix_tok[week_of(day)] += _token_sum(row["tokens"])
+            fix_tokens_from = min(fix_tokens_from or day, day)
     judge_tok: dict[_dt.date, int] = collections.defaultdict(int)
     for p in passes:
         if p["tokens"]:
             judge_tok[week_of(_dt.date.fromisoformat(p["date"]))] += sum(p["tokens"].values())
     if not days:
         return {"weeks": [], "first_day": None, "last_day": None, "sessions": 0, "tokens_from": None,
-                "passes": passes}
+                "fix_tokens_from": None, "passes": passes}
     first_day, last_day = min(days), max(days)
     as_of = max(as_of or last_day, last_day)
     weeks = []
@@ -280,6 +289,7 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
                        for r, _, _ in REVIEWERS},
             "reviewer_tokens": {r: tokens[monday, r] for r, _, _ in REVIEWERS} if logged else None,
             "judge_tokens": judge_tok.get(monday),
+            "fix_tokens": fix_tok.get(monday),
             "fix_sessions": {k: fixes[monday][k] for k, _, _, _ in FIX_OUTCOMES},
             "prompt_edits": sum(max(monday, first_day) <= d <= sunday for d in prompt_edits),
             "rule_edits": sum(max(monday, first_day) <= d <= sunday for d in rule_edits),
@@ -293,7 +303,7 @@ def aggregate(events: _t.Iterable[dict], records: _t.Sequence[dict], *,
     all_sessions = set().union(*sessions.values()) - {None} if sessions else set()
     return {"weeks": weeks, "first_day": first_day.isoformat(), "last_day": last_day.isoformat(),
             "sessions": len(all_sessions), "tokens_from": tokens_from and tokens_from.isoformat(),
-            "passes": passes}
+            "fix_tokens_from": fix_tokens_from and fix_tokens_from.isoformat(), "passes": passes}
 
 
 def real_bug(b: dict) -> bool:
@@ -410,7 +420,8 @@ def describe(data: dict) -> str:
         fx = w.get("fix_sessions") or {}
         fixing = (" Fix sessions: " + ", ".join(f"{fx[k]} {name}" for k, name, _, _ in FIX_OUTCOMES) + "."
                   if sum(fx.values()) else "")
-        judging = f" Judge: {_mtok(w['judge_tokens'])} tokens." if w.get("judge_tokens") else ""
+        judging = (f" Fix sessions: {_mtok(w['fix_tokens'])} tokens." if w.get("fix_tokens") else "") \
+            + (f" Judge: {_mtok(w['judge_tokens'])} tokens." if w.get("judge_tokens") else "")
         thin_why = " (partial)" if w["partial"] else \
             f" (under {LOW_SESSIONS} sessions)" if w["sessions"] < LOW_SESSIONS else ""
         parts.append(f"Week of {_week_label(w['week'])}{thin_why}: "
@@ -511,6 +522,7 @@ class _Axes:
                 add(f'<circle cx="{lx + 8:.1f}" cy="{ly + 19:.1f}" r="3" fill="{colour}"/>')
             add(f'<text x="{lx + 19:.1f}" y="{ly + 23:.1f}" font-size="11">{esc(name)}</text>')
             lx += item + 12
+        self.top += ly - y   # a wrapped legend's rows push the plot's top down; its baseline stays put
         ticks = _ticks(peak, percent=percent)
         self.peak = ticks[-1]
         add(f'<path d="M{self.ax:.1f},{self.top:.1f} V{self.bot:.1f} H{x1:.1f}" fill="none" '
@@ -717,19 +729,20 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
               legend=reviewer_legend)
     e.events(weeks)
     _lines(e, wait)
-    # f: tokens per week, the reviewers' and the judge's, once a whole week of the reviewers' is logged
+    # f: tokens per week, the reviewers', the fix sessions' and the judge's, once a whole week of the
+    # reviewers' is logged
     if any(w["reviewer_tokens"] for w in weeks):
         def stack(w):
             parts = [(w["reviewer_tokens"][r] / 1e6, pal[swatch]) for r, _, swatch in REVIEWERS] \
                 if w["reviewer_tokens"] else []
-            return parts + [((w.get("judge_tokens") or 0) / 1e6, _style.NEUTRAL)] if parts or w.get("judge_tokens") \
-                else None
+            rest = [((w.get(k) or 0) / 1e6, fill) for k, _, fill in OTHER_TOKENS]
+            return parts + rest if parts or any(v for v, _ in rest) else None
         tt = [sum(v for v, _ in stack(w) or []) for w in weeks]
         began = week_of(_dt.date.fromisoformat(data["tokens_from"])).isoformat()
         f = _Axes(add, x=xs[2], y=row[1], w=col, letter="f", title="Tokens per week",
                   ylabel="Million tokens", labels=days, peak=max(tt) * 1.12 or 1, xlabel="Week starting",
                   legend=[("box", _SHORT[r], pal[swatch]) for r, _, swatch in REVIEWERS]
-                  + [("box", "judge", _style.NEUTRAL)])
+                  + [("box", name, fill) for _, name, fill in OTHER_TOKENS])
         f.events(weeks)
         _bars(f, [stack(w) for w in weeks],
               hollow=[h or w["week"] == began for h, w in zip(hollow, weeks)],
@@ -739,9 +752,9 @@ def render_svg(data: dict, *, palette: dict[str, str] | None = None) -> str:
                  else "not logged yet (#1807)")
         _note(add, xs[2], row[1], "f", f"Reviewer tokens: {since}",
               "Each review now logs its tokens and cost. Once a whole",
-              "week is logged, this panel plots the reviewers'",
-              "and the judge's tokens per week.")
-    add(_footer(span, weeks[0].get("sessions_since", 0), left, H))
+              "week is logged, this panel plots the reviewers',",
+              "the fix sessions' and the judge's tokens per week.")
+    add(_footer(span, weeks[0].get("sessions_since", 0), left, H, fix_tokens_from=data.get("fix_tokens_from")))
     add("</svg>")
     return "\n".join(out) + "\n"
 
@@ -754,8 +767,12 @@ def _note(add, x: float, y: float, letter: str, title: str, *lines: str) -> None
         add(f'<text x="{x + 18:.1f}" y="{y + 30 + 17 * k:.1f}" font-size="12" fill="{_style.DIM}">{esc(line)}</text>')
 
 
-def _footer(span: tuple[_dt.date, _dt.date] | None, sessions: int, x: int, H: int) -> str:
-    """`span`: `_window`; `sessions`: distinct ones in the drawn weeks."""
+def _footer(span: tuple[_dt.date, _dt.date] | None, sessions: int, x: int, H: int, *,
+            fix_tokens_from: str | None = None) -> str:
+    """`span`: `_window`; `sessions`: distinct ones in the drawn weeks; `fix_tokens_from`: the first day
+    a fix session logged its tokens (the weeks before it lack them)."""
+    fixes = (f"fix sessions' from {_fmt_day(fix_tokens_from)}" if fix_tokens_from
+             else "fix sessions' not logged yet")
     through = (f"Data through {_fmt_day(span[1].isoformat())} · {sessions} sessions"
                if span else "No data yet")
     lines = (
@@ -763,7 +780,7 @@ def _footer(span: tuple[_dt.date, _dt.date] | None, sessions: int, x: int, H: in
         "sit in the wrong place",
         "Result review: does a change make a result wrong · Plan review: does a parked plan hold up against the code",
         f"* beside a hollow point or bar: a week only partly logged, or under {LOW_SESSIONS} sessions · * on its own: "
-        "no tokens logged · tokens include cache reads; fix sessions don't log theirs yet",
+        "no tokens logged · tokens include cache reads; " + fixes,
         "c: every bug open or not yet judged, by verify's verdict · above each bar: old = logged over "
         f"{OLD_DAYS // 7} weeks before, fixed = on the last pass's list and gone now",
         "Dotted rules: " + " · ".join(f"{k} {_fmt_day(day.isoformat())} {what}" for k, (day, what) in enumerate(EVENTS, 1)),
