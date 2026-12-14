@@ -105,7 +105,14 @@ pixi run agent-eval-run --root /tmp/agent-night-3 --brief guided
 pixi run agent-eval-crop --project-dir ~/cecelia-feijoa/projects/zolIMa --image fXgbTl \
     --reference-vn flowTom --out /tmp/agent-crop                         # real-data tier source
 pixi run agent-eval-run --root /tmp/agent-night-4 --fixture /tmp/agent-crop
+pixi run agent-eval-run --root /tmp/arm-a --defer-scoring \
+    --off-limits /tmp/arm-b --off-limits /tmp/arm-b-dev                 # one arm of a paired comparison
 ```
+
+`--defer-scoring` finishes the run unscored: `scored: false`, `deferred: true`, no headline, and
+`record.md` says *scoring deferred*. `--off-limits PATH` (repeat) read-denies a path to the agent's
+Bash and `Read`. Both are for paired comparisons ([`SYNTHETIC_SCENARIOS_PLAN.md`](SYNTHETIC_SCENARIOS_PLAN.md)
+Decision 4); the scenario vault is denied to every sandboxed agent already.
 
 Each root gets `record.md` / `record.json` (scores, canary, cost, turns, tool errors, tasks run, the
 agent's final message) and `trace/` (prompt, command, stream.jsonl, stderr). `--root` must be fresh
@@ -200,7 +207,9 @@ one-line open-project context the app would give. Records in `~/.cecelia-effecti
 source project, per image the copy's label sets / gates / chains next to the source's, cohort QC on
 both sides, and a canary over the whole source project). The reviewable record is a blackboard entry
 in the SOURCE project, one section per decision (`run_record.py`,
-[`AGENT_RUN_REVIEW_PLAN.md`](AGENT_RUN_REVIEW_PLAN.md) P1). Started with
+[`AGENT_RUN_REVIEW_PLAN.md`](AGENT_RUN_REVIEW_PLAN.md) P1). `run_app.py` does not post it:
+`guide_run.py` runs `run_record.py` once the run is done (`--ask-why` goes there), and a paired
+comparison posts only after its last arm's verdict (`SYNTHETIC_SCENARIOS_PLAN.md` Decision 4). Started with
 `pixi run guide-run` (`guide_run.py`, above); the old crontab wrapper `cron_app.sh` is gone. A run the
 usage limit stopped carries `rateLimited: {message, resetAt}` in `record.json`, its blackboard entry
 says so in the title (*· stopped by usage limit*), at the top and in the `agentRun` marker, the CLI's

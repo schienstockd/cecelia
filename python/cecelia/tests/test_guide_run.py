@@ -108,7 +108,7 @@ class TestBrief(unittest.TestCase):
 class TestRunAppArgs(unittest.TestCase):
     def argv(self, **kw):
         base = dict(root=pathlib.Path("R"), projects_dir="P", api_url="http://a", budget_usd=5.0,
-                    knowledge=False, timeout_s=600, ask_why=False)
+                    knowledge=False, timeout_s=600)
         return guide_run.run_app_argv("intravital-timelapse", {**INTRAVITAL, "checklist": ["look at the gate"]},
                                       **{**base, **kw})
 
@@ -133,17 +133,16 @@ class TestRunAppArgs(unittest.TestCase):
         self.assertEqual((a.source_project, a.source_set, a.image), ("tSJpBI", "k58SK7", INTRAVITAL["images"]))
         self.assertEqual(a.brief, "Use the intravital timelapse guide to process the images in this project.")
         self.assertEqual(a.check, ["look at the gate"])
-        self.assertEqual((a.guide, a.budget_usd, a.knowledge, a.ask_why, a.root, a.projects_dir),
-                         ("intravital-timelapse", 5.0, False, False, "R", "P"))
+        self.assertEqual((a.guide, a.budget_usd, a.knowledge, a.root, a.projects_dir),
+                         ("intravital-timelapse", 5.0, False, "R", "P"))
 
-    def test_knowledge_and_why_pass_through(self):
-        a = self.parsed(self.argv(knowledge=True, ask_why=True))
-        self.assertTrue(a.knowledge)
-        self.assertTrue(a.ask_why)
+    def test_knowledge_passes_through(self):
+        self.assertTrue(self.parsed(self.argv(knowledge=True)).knowledge)
 
     def test_why_turn_is_opt_in(self):
         """~$6 a run (it resumes the whole session): never on unless asked, here or forwarded to the timer."""
-        self.assertNotIn("--ask-why", self.argv())
+        self.assertNotIn("--ask-why", guide_run.post_argv(pathlib.Path("R"), "P", _args()))
+        self.assertIn("--ask-why", guide_run.post_argv(pathlib.Path("R"), "P", _args(ask_why=True)))
         self.assertNotIn("--ask-why", guide_run.forward_args("intravital-timelapse", _args()))
         self.assertIn("--ask-why", guide_run.forward_args("intravital-timelapse", _args(ask_why=True)))
 
@@ -154,6 +153,40 @@ class TestRunAppArgs(unittest.TestCase):
         cfg = run_app.mcp_config("http://a", "C", "", a.discovery)["mcpServers"]
         self.assertEqual({s["env"][run_app.DISCOVERY_ENV] for s in cfg.values()}, {"off"})
         self.assertEqual(run_app.DISCOVERY_ENV, "CECELIA_MCP_DISCOVERY")   # the name discovery.py reads
+
+
+class TestRunAppPostsNothing(unittest.TestCase):
+    def test_a_finished_run_leaves_its_record_unposted(self):
+        """One arm of a paired comparison must not post before the last arm's verdict
+        (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4): posting is `run_record.py`'s, run apart."""
+        class Agent:
+            pid, returncode = 1, 0
+            stdin = mock.Mock()
+
+            def wait(self, timeout=None):
+                return 0
+        with tempfile.TemporaryDirectory() as d:
+            a = run_app.argparse.Namespace(root=d, projects_dir=d, source_project="SRC", image=["I"], knowledge=False,
+                                           api_url="http://127.0.0.1:1", prefix="", discovery="on", brief="b",
+                                           claude="claude", budget_usd=1.0, model=None, timeout_s=5, guide="",
+                                           check=[], source_set="", ask_why=False)
+            info = {"projectUid": "C", "setUid": "S", "images": [{"imageUid": "c1", "sourceImageUid": "I"}]}
+            trace = {"rateLimited": None, "costUsd": 0, "toolCallsTotal": 0, "toolErrors": 0}
+            with mock.patch.object(run_app.app_project, "build", return_value=info), \
+                    mock.patch.object(run_app, "subprocess", types.SimpleNamespace(   # the agent and `git`
+                        Popen=lambda *x, **k: Agent(), PIPE=-1, TimeoutExpired=TimeoutError,
+                        run=lambda *x, **k: types.SimpleNamespace(stdout="abc\n"))), \
+                    mock.patch.object(run_app.score, "snapshot", return_value={"files": {}}), \
+                    mock.patch.object(run_app.score, "check_canary", return_value={"intact": True}), \
+                    mock.patch.object(run_app, "summarise_trace", return_value=trace), \
+                    mock.patch.object(run_app, "analysis_state", return_value={}), \
+                    mock.patch.object(run_app, "cohort_qc", return_value={}), \
+                    mock.patch.object(run_app.run_findings, "emit", return_value=[]), \
+                    mock.patch.object(run_app.run_record, "write") as post:
+                rec = run_app.run(a)
+            post.assert_not_called()
+            self.assertNotIn("blackboard", rec)
+            self.assertNotIn("blackboard", json.loads((pathlib.Path(d) / "record.json").read_text(encoding="utf-8")))
 
 
 class _FakeProc:
@@ -189,14 +222,37 @@ class _FakeProc:
 class TestRunOne(_StateDir):
     def run_one(self, **fake):
         procs = []
+        self.posted = []
 
         def popen(cmd, cwd=None):
             root = pathlib.Path(cmd[cmd.index("--root") + 1])
             procs.append(_FakeProc(cmd, root, **fake))
             return procs[-1]
-        with mock.patch.object(guide_run.subprocess, "Popen", popen), mock.patch("builtins.print"):
+        with mock.patch.object(guide_run.subprocess, "Popen", popen), \
+                mock.patch.object(guide_run, "post_record", lambda root, pd, a: self.posted.append(root)), \
+                mock.patch("builtins.print"):
             rc = guide_run.run_one("intravital-timelapse", INTRAVITAL, _args(), "P", "abc123", {"dirty": False})
         return rc, procs
+
+    def test_the_wrapper_posts_the_record_after_the_run(self):
+        """`run_app.py` posts nothing (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4); a guide run's
+        record still reaches the Blackboard, through `run_record.py`, once the run is done."""
+        _, procs = self.run_one()
+        self.assertEqual(self.posted, [procs[0].root])
+
+    def test_an_aborted_run_posts_nothing(self):
+        with self.assertRaises(SystemExit):
+            self.run_one(raise_on_wait=SystemExit(143), entry=None)
+        self.assertEqual(self.posted, [])
+
+    def test_post_argv_is_run_records(self):
+        argv = guide_run.post_argv(pathlib.Path("R"), "P", _args(api_url="http://a"))
+        got = {}
+        with mock.patch.object(run_record, "write", lambda *x: got.setdefault("x", x) and {}), \
+                mock.patch("builtins.print"):
+            run_record.main(argv)
+        root, api, projects_dir, dry, why = got["x"][:5]
+        self.assertEqual((root.name, api, projects_dir.name, dry, why), ("R", "http://a", "P", None, False))
 
     def test_log_line(self):
         rc, procs = self.run_one()
@@ -224,7 +280,8 @@ class TestRunOne(_StateDir):
         def popen(cmd, cwd=None):
             procs.append(_FakeProc(cmd, pathlib.Path(cmd[cmd.index("--root") + 1])))
             return procs[-1]
-        with mock.patch.object(guide_run.subprocess, "Popen", popen), mock.patch("builtins.print"):
+        with mock.patch.object(guide_run.subprocess, "Popen", popen), \
+                mock.patch.object(guide_run, "post_record", lambda *x: None), mock.patch("builtins.print"):
             guide_run.run_one("intravital-timelapse", INTRAVITAL, _args(discovery="off"), "P", "abc",
                               {"discovery": "off"})
         [line] = self.log_lines()
