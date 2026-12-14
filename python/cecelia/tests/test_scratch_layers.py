@@ -160,9 +160,6 @@ class PixelsLabelsFixtureTest(unittest.TestCase):
             im.labels("nope")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class WriteRegionLevelsWithoutASourceTest(unittest.TestCase):
     """`zarr_utils.write_region_levels` with no source image (`im_path=None`): the defaults its
@@ -184,3 +181,7 @@ class WriteRegionLevelsWithoutASourceTest(unittest.TestCase):
             full = np.zeros((5, 6), dtype=np.uint32)
             full[1:3, 2:5] = block
             np.testing.assert_array_equal(np.asarray(levels[0][:]), full)
+
+
+if __name__ == "__main__":
+    unittest.main()
