@@ -540,6 +540,36 @@ end
     rm(proj.root; recursive=true)
 end
 
+# The incremental watcher calls `_run_task` itself, not `run_task`, so it applies the path fence of a run
+# Claude started on its own (path_fence.jl): a `dirPath` outside the project fails the node; the same
+# chain started from the app runs.
+@testset "Chain incremental node — path params fenced for a run Claude started" begin
+    spec = joinpath(mktempdir(), "incrOutDir.json")
+    write(spec, JSON3.write(Dict(
+        "fun_name" => "customTest.incrOutDir", "task" => "incrOutDir", "label" => "Incr out dir",
+        "scope" => "set", "resource_pool" => "cpu",
+        "params" => Any[Dict("key" => "outDir", "type" => "dirPath", "default" => ""),
+                        # what `_IncrEchoTask` echoes back
+                        Dict("key" => "newKey", "type" => "bool", "default" => true),
+                        Dict("key" => "extra", "type" => "int", "default" => 7)])))
+    register_task!("customTest.incrOutDir", _IncrEchoTask(); spec = spec)
+    proj = create_project!(name="chain-incr-fence-$(rand(1000:9999))")
+    img  = add_image!(add_set!(proj; name="s"); name="img-a")
+    elsewhere = mktempdir()
+    save_chain_template!(proj, ChainTemplate("incr-fence",
+        [ChainNode(id="n1", fn="testTasks.image_task", scope="image", params=Dict{String,Any}()),
+         ChainNode(id="p1", fn="customTest.incrOutDir", scope="incremental",
+                   params=Dict{String,Any}("outDir" => elsewhere))],
+        [ChainEdge("n1", "p1")]))
+    by_claude = run_chain(proj, [img.uid]; chain="incr-fence", on_log = _ -> nothing,
+                          caller = Dict{String,Any}("via" => "claude"))
+    @test by_claude.image_states[img.uid]["p1"].status != NODE_DONE
+    by_app = run_chain(proj, [img.uid]; chain="incr-fence", on_log = _ -> nothing,
+                       caller = Dict{String,Any}("via" => "app"))
+    @test by_app.image_states[img.uid]["p1"].status == NODE_DONE
+    rm(proj.root; recursive=true)
+end
+
 # ── Chain start dot — end-to-end run prunes to the reachable subgraph ─────
 # Reservation guard: pruning to a start dot must still work when the reachable subgraph contains a
 # picnic (set-scope barrier) node. The target becomes a root — its dropped upstream doesn't block

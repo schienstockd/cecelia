@@ -296,7 +296,8 @@ end
 
 function validate_params(task::CompositeTask, params::Dict{String,Any};
                          extra_options::Set{String} = Set{String}(),
-                         in_composite::Bool = false)
+                         in_composite::Bool = false,
+                         path_fence::Union{Nothing,Vector{String}} = nothing)
     # An unresolvable step is skipped here (`_composite_steps`) and hard-errors in `_run_task`, where
     # the run can actually be stopped — validation stays about the PARAMS.
     #
@@ -304,7 +305,7 @@ function validate_params(task::CompositeTask, params::Dict{String,Any};
     # composite, so its `hideInComposite` params are the composite's business, not the user's. (The
     # keyword is accepted and forwarded so a composite nested in a composite behaves the same.)
     for sub_task in _composite_steps(task)
-        validate_params(sub_task, params; extra_options, in_composite = true)
+        validate_params(sub_task, params; extra_options, in_composite = true, path_fence)
     end
 end
 

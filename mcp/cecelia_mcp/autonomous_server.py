@@ -147,7 +147,10 @@ def run_task(project_uid: str, fun_name: str, params: dict, image_uids: list[str
     image version or declares no output it can be checked by is refused, and so is any run that would
     replace an existing output — that refusal also names a free one. A new segmentation, measured or
     not, runs: a run you start never becomes the set the user's images open on. A measure is refused
-    on an image whose default segmentation is unclear (no default recorded, pages disagree)."""
+    on an image whose default segmentation is unclear (no default recorded, pages disagree).
+    A file or folder param (`labelsPath`, `outDir`, …) must be a path inside the project's folder or
+    the default export folder; any other path fails the task, naming the param. Leave `outDir` empty
+    for the default."""
     out = _client.run_task(project_uid, fun_name, params, image_uids, set_uid)
     return note_failed_runs(out, any(t.get("status") == "failed" for t in out.get("tasks") or []))
 
@@ -165,7 +168,8 @@ def wait_for_tasks(task_ids: list[str], timeout_s: int = 900) -> dict:
 def run_chain(project_uid: str, chain_name: str, image_uids: list[str]) -> dict:
     """Run a chain (authored with the observer's create_chain) over `image_uids` — the
     same `chain:run` the Chains page's Run button sends. Every node's params are checked against the
-    lock first. Returns `{runId}`; then wait_for_chain. To change a chain, create a new one under a
+    lock first. A node's file or folder param outside the project fails that node, as in run_task.
+    Returns `{runId}`; then wait_for_chain. To change a chain, create a new one under a
     new name (create_chain never overwrites) and run that — both stay on the Chains page as the record."""
     return _client.run_chain(project_uid, chain_name, image_uids)
 
