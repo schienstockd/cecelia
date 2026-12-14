@@ -91,8 +91,8 @@ defineExpose({ exportImage })
 </template>
 
 <style scoped>
-.fv { position: relative; display: flex; align-items: center; justify-content: center; height: 100%; min-height: 0; background: var(--cc-paper); }
-.fv-img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.fv { position: relative; display: flex; align-items: center; justify-content: center; height: 100%; min-height: 0; }
+.fv-img { max-width: 100%; max-height: 100%; object-fit: contain; background: var(--cc-paper); }   /* white behind the figure only: the empty line and controls follow the theme */
 .fv-ctrl { position: absolute; top: 0; left: 0; padding: 4px 6px; }
 .fv-empty { padding: 1rem; text-align: center; }
 .fv-open { position: absolute; top: 4px; right: 6px; }

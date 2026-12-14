@@ -30,7 +30,7 @@ const name = computed(() => file.value.split('/').pop() ?? '')   // the unit's t
 </template>
 
 <style scoped>
-.sfv { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--cc-paper); }
+.sfv { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .sfv-ctrl { padding: 4px 6px; }
 .sfv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

@@ -93,7 +93,7 @@ const methodsOpen = ref(false)
 </template>
 
 <style scoped>
-.kav { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--cc-paper); }
+.kav { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .kav-ctrl { padding: 4px 6px; }
 .kav-when { margin-left: auto; }
 .kav-empty { padding: 1rem; text-align: center; }

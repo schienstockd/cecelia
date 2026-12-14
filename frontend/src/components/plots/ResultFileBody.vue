@@ -40,7 +40,9 @@ const tableRows = computed(() => (table.value?.rows ?? []).map((r, ri) =>
 </template>
 
 <style scoped>
-.rfb-img { flex: 1; min-height: 0; object-fit: contain; max-width: 100%; }
+/* paper behind the figure only: a saved figure is drawn for white; a table follows the theme (white
+   behind theme-coloured text is unreadable on a dark theme) */
+.rfb-img { flex: 1; min-height: 0; object-fit: contain; max-width: 100%; background: var(--cc-paper); }
 .rfb-table { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 6px; }
 .rfb-more { padding-top: 4px; }
 </style>
