@@ -52,7 +52,10 @@ def _load_key(vault: pathlib.Path, set_id: str):
     for im in key["images"]:
         with open(vault / set_id / im["key"], encoding="utf-8") as f:
             k = json.load(f)
-        arrays = np.load(vault / set_id / im["labels"])
+        # Read every array now and close the file: an open NpzFile holds a handle, and Windows then
+        # cannot delete the temp vault in tearDownClass.
+        with np.load(vault / set_id / im["labels"]) as npz:
+            arrays = {name: npz[name] for name in npz.files}
         images.append((im, k, arrays))
     return key, images
 
