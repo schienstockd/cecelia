@@ -541,7 +541,8 @@ export function useVwShare(d: VwShareDeps) {
       } else if (data.kind === 'view') {
         const live = d.liveViewState()
         if (!live) throw new Error('viewer not ready')
-        const { view, unknown } = mergeViewState(live, args.view)
+        const { view, unknown, errors } = mergeViewState(live, args.view)
+        if (errors.length) throw new Error(`nothing changed — ${errors.join('; ')}`)
         viewerStore.setPendingViewState({ viewState: view, imageUid })
         const id = viewerStore.pendingViewState?.updateId
         // applied = the restore watcher consumed it; then let the frame it asked for land

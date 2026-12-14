@@ -95,7 +95,7 @@ import {
   playHealthSummary, trimSamples, type PlayHealthSample,
 } from '../utils/playHealth'
 import { distinctChannelHexes } from '../utils/viewerColormap'
-import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, isToggleChannelHex } from '../utils/viewerProps'
+import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, isToggleChannelHex, channelHexFrom } from '../utils/viewerProps'
 import {
   screenToImagePx, cameraViewL0, l0BoxToScreen, l0BoxCorners, BOX_EDGES,
 } from '../utils/viewerPick'
@@ -4214,6 +4214,9 @@ watch(() => [viewerStore.pendingViewState?.updateId, !!meta.value, !!canvas.valu
       dst.lo = src.lo
       dst.hi = src.hi
       dst.visible = src.visible
+      // the colour the view names, as the Channels picker sets it (`setChannelColour`); an unchanged
+      // one keeps the LUT as is — the server's own stops can be more than black→colour
+      if (src.hex && src.hex !== channelHexFrom(dst.lut).toLowerCase()) dst.lut = lutFromHex(src.hex)
     }
     // An explicit view asking for several channels outranks one-at-a-time, as "All on" does.
     if (m.channels.filter(ch => ch.visible).length > 1) soloChannel.value = false
