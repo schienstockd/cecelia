@@ -31,9 +31,21 @@ export function boardsPayload(
   }
 }
 
-/** Split a document back into what the two stores each own. */
+/**
+ * Split a document back into what the two stores each own.
+ *
+ * An `activeId` that names no tab is repaired to the first tab. The canvas renders `tab:<activeId>`, so
+ * a dangling id opened /analysis on an empty default board beside the real ones (#2948: a project whose
+ * only board came from `add_analysis_board` was stored with activeId 0).
+ */
 export function tabGroupOf(doc: Partial<BoardsDoc> | null | undefined): BoardTabGroup {
-  return { tabs: doc?.tabs ?? [], activeId: doc?.activeId ?? 0, nextId: doc?.nextId ?? 0 }
+  const tabs = doc?.tabs ?? []
+  const activeId = doc?.activeId ?? 0
+  return {
+    tabs,
+    activeId: tabs.length && !tabs.some(t => t.id === activeId) ? tabs[0].id : activeId,
+    nextId: doc?.nextId ?? 0,
+  }
 }
 
 /**

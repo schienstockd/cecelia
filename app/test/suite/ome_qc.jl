@@ -2230,6 +2230,14 @@ end
         @test doc2.next_id == 2 && doc2.version == doc.version   # version is stamped by the writer
         # the user's ACTIVE tab is not stolen — this writes into a project they may have open
         @test doc2.active_id == doc.active_id
+        # …but a project with NO boards has no active tab to steal (activeId 0 names nothing): the new
+        # board becomes active, or /analysis opens on an empty `tab:0` beside it (#2948)
+        doc0, id0 = append_board(BoardsDoc(), "First", lay)
+        @test id0 == 1 && doc0.active_id == 1
+        # and an activeId left dangling by a removed tab is repaired the same way
+        docd, idd = append_board(BoardsDoc(3, Any[Dict("id" => 1, "name" => "A")], 7, 7,
+                                           Dict{String,Any}(), true, true), "Next", lay)
+        @test docd.active_id == idd
         @test_throws BoardSpecError append_board(doc2, "B vs T", lay)          # duplicate name
         @test_throws BoardSpecError append_board(doc2, "  Track measures ", lay)  # …ignoring whitespace
         # authorship: the route passes `author_stamp()`; the REPL leaves it off
