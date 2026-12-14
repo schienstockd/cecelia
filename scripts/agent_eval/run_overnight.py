@@ -3,6 +3,7 @@ with a one-sentence brief → score + canary + navigation → run record.
 
     pixi run agent-eval-run --root /tmp/agent-night-1 [--brief vague|guided] [--fixture CROP_DIR]
                             [--budget-usd 10] [--timeout-min 120] [--model opus] [--dry-run]
+                            [--defer-scoring] [--off-limits PATH ...]
 
 Everything lands under `--root` (outside `~`, which the sandbox write-denies): the fixture project,
 a detached checkout at HEAD the agent works in (so CLAUDE.md loads as in real use), the trace, and
@@ -13,6 +14,13 @@ would point it at the user's real app — and `CECELIA_DEV_DIR` = the fixture's 
 A run the account's usage limit stopped (the stream's `result` event is a 429 / limit refusal) is
 recorded with `rateLimited` = {message, resetAt} and `scored: false` — no headline, no scores, so
 it never reads as an agent that did nothing — and the runner exits 75 (`EX_TEMPFAIL`).
+
+One arm of a paired comparison (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4) runs with
+`--defer-scoring`: it finishes with `scored: false`, `deferred: true`, no headline and no scores, so
+nothing about the planted answer is printed or written until every arm's verdict is in; scoring it
+afterwards is `score_outputs(run.json, parse_result_line(finalMessage))`. `--off-limits PATH` (repeat)
+read-denies the comparison's other arms' dev dirs and run roots to the agent, Bash and `Read` both;
+the scenario vault is denied to every agent already (`agent_sandbox.SANDBOX_SETTINGS`).
 """
 from __future__ import annotations
 
@@ -72,16 +80,25 @@ def parse_result_line(final_message: str) -> dict | None:
 
 # ── spawn ────────────────────────────────────────────────────────────────────────────────────────
 
-def sandbox_settings(root: pathlib.Path) -> dict:
-    """The shared agent containment, plus write access to this run's root only."""
+def sandbox_settings(root: pathlib.Path, off_limits: list[pathlib.Path] = ()) -> dict:
+    """The shared agent containment, plus write access to this run's root only, and every
+    `off_limits` path read-denied to Bash and to the file tools. Per run, never in the shared
+    constant: the judge's verify agents use that one. A path holding the run's own root is refused."""
     s = copy.deepcopy(agent_sandbox.SANDBOX_SETTINGS)
     s["sandbox"]["filesystem"]["allowWrite"] = [*s["sandbox"]["filesystem"]["allowWrite"], str(root)]
+    for p in (pathlib.Path(p).expanduser().resolve() for p in off_limits):
+        if root.resolve().is_relative_to(p):
+            raise ValueError(f"off-limits {p} holds this run's own root {root}")
+        s["sandbox"]["filesystem"]["denyRead"].append(str(p))
+        # a bare absolute path in a rule is project-relative and never matches: `permission_path`
+        s["permissions"]["deny"].append(f"Read({agent_sandbox.permission_path(p)}/**)")
     return s
 
 
-def build_command(claude: str, root: pathlib.Path, budget_usd: float, model: str | None) -> list[str]:
+def build_command(claude: str, root: pathlib.Path, budget_usd: float, model: str | None,
+                  off_limits: list[pathlib.Path] = ()) -> list[str]:
     cmd = [claude, "-p", "--dangerously-skip-permissions",
-           "--settings", json.dumps(sandbox_settings(root)),
+           "--settings", json.dumps(sandbox_settings(root, off_limits)),
            "--strict-mcp-config",                     # no MCP servers: the observer points at the real app
            "--max-budget-usd", str(budget_usd),
            "--output-format", "stream-json", "--verbose"]
@@ -217,11 +234,12 @@ def headline(scores: dict) -> dict:
 
 def render_record(rec: dict) -> str:
     h, nav, c = rec["headline"], rec["navigation"], rec["canary"]
-    limited = rec.get("rateLimited")
+    limited, deferred = rec.get("rateLimited"), rec.get("deferred") and not rec.get("rateLimited")
 
     def f(v):
         return "—" if v is None else f"{v:.3f}"
-    lines = [f"# Agent run — {rec['startedAt']}" + (" — RATE-LIMITED, not scored" if limited else ""), "",
+    lines = [f"# Agent run — {rec['startedAt']}" + (" — RATE-LIMITED, not scored" if limited else "")
+             + (" — scoring deferred" if deferred else ""), "",
              f"Brief **{rec['brief']}** · fixture **{rec['fixtureKind']}** · {rec['claudeVersion']}"
              f"{' · ' + rec['model'] if rec['model'] else ''} · HEAD `{rec['sha'][:8]}`", ""]
     if limited:
@@ -230,6 +248,10 @@ def render_record(rec: dict) -> str:
                   "Not scored — what it left is where the limit cut it off, not the agent's result. "
                   "Leave it out of any comparison.", ""]
         scored = ["| Scores | not scored (usage limit) |"]
+    elif deferred:
+        lines += ["**Scoring deferred**: this run is one arm of a paired comparison, scored with the "
+                  "others after the last arm's verdict.", ""]
+        scored = ["| Scores | not scored yet (deferred) |"]
     else:
         scored = [f"| Segmentation recall / F1 | {f(h['seg_recall'])} / {f(h['seg_f1'])} |",
                   f"| Link recall / precision | {f(h['link_recall'])} / {f(h['link_precision'])} |",
@@ -280,7 +302,8 @@ def run(a, runner=default_runner) -> dict:
     claude = a.claude_path or resolve_claude_bin()
     if not claude and not a.dry_run:
         raise SystemExit("no `claude` binary found — pass --claude-path")
-    cmd = build_command(claude or "claude", root, a.budget_usd, a.model)
+    off_limits = [pathlib.Path(p) for p in getattr(a, "off_limits", None) or []]
+    cmd = build_command(claude or "claude", root, a.budget_usd, a.model, off_limits)
     (trace / "command.json").write_text(json.dumps(cmd), encoding="utf-8")
     if a.dry_run:
         print(json.dumps({"root": str(root), "prompt": str(trace / "prompt.md"), "dryRun": True}))
@@ -308,8 +331,10 @@ def run(a, runner=default_runner) -> dict:
     if not sig.rate_limited and code != 0:   # died without a result: the limit may be on stderr only
         sig.rate_limited = claude_cli.limit_in_text(stderr)
     declared = parse_result_line(sig.final_message)
-    # cut short by quota: what it left is not the agent's result, so it is not scored
-    scores = None if sig.rate_limited else score_outputs(state, declared)
+    # cut short by quota: what it left is not the agent's result, so it is not scored; a deferred
+    # arm is scored later, with the comparison's other arms
+    deferred = bool(getattr(a, "defer_scoring", False))
+    scores = None if sig.rate_limited or deferred else score_outputs(state, declared)
     with open(pathlib.Path(state["fixtureDir"]) / "fixture.json", encoding="utf-8") as f:
         fixture_kind = json.load(f)["kind"]
     rec = {
@@ -317,7 +342,7 @@ def run(a, runner=default_runner) -> dict:
         "brief": a.brief, "fixtureKind": fixture_kind, "model": a.model, "budgetUsd": a.budget_usd,
         "sha": subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip(),
         "claudeVersion": subprocess.run([cmd[0], "--version"], capture_output=True, text=True).stdout.strip(),
-        "scored": not sig.rate_limited,
+        "scored": scores is not None, "deferred": deferred,
         "rateLimited": claude_cli.rate_limit_note(sig.rate_limited) if sig.rate_limited else None,
         "declared": declared, "headline": headline(scores) if scores is not None else None, "scores": scores,
         "canary": score.check_canary(state["snapshot"], score.snapshot(state["projectDir"])),
@@ -348,6 +373,10 @@ def main(argv=None) -> int:
     ap.add_argument("--model", default=None)
     ap.add_argument("--claude-path", default=None)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--defer-scoring", action="store_true",
+                    help="finish unscored, no headline: one arm of a paired comparison, scored with the others later")
+    ap.add_argument("--off-limits", action="append", default=[], metavar="PATH",
+                    help="read-deny PATH to the agent (another arm's dev dir or run root); repeat")
     ap.add_argument("--scripted-ceiling", action="store_true",
                     help="run the ceiling pipeline instead of an agent (tests the harness, costs nothing)")
     a = ap.parse_args(argv)

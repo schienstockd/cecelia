@@ -32,7 +32,7 @@ def judge_worktree() -> pathlib.Path:
 def scenario_vault_dir() -> pathlib.Path:
     """Where generated scenario sets keep their answer keys, one folder per set
     (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md, Decision 4): outside every project and every arm's run
-    root. Every sandbox that runs an arm denies reads here; this is the one path they import. It holds
+    root, and on every sandboxed agent's read-deny list (`agent_sandbox.SANDBOX_SETTINGS`). It holds
     JSON and `.npz` only, never a TIFF or zarr: `segment.importLabels` reads any TIFF or zarr path."""
     return state_dir() / "scenarios"
 
