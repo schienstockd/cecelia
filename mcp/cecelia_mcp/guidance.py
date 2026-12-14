@@ -505,11 +505,11 @@ re-pair after Cecelia restarted, or they've spun up a new Claude session and wan
 project you haven't touched yet. Pairing is a notification channel; it grants no new code or \
 execution access.
 
-WHEN A `[cecelia] shared capture cap-...` MESSAGE ARRIVES from another session, Cecelia's \
-backend delivered it — the user shared a viewer frame with you and Cecelia pushed the \
-notification directly. Read the capture with `get_capture(project_uid, capture_id)` from the \
-message; the address (project, image, t, z, extent) is in the returned envelope so you never \
-have to ask "which image". Nothing else about a push message is special — it counts as the \
+WHEN A `[cecelia] shared capture cap-...` MESSAGE ARRIVES, Claude Code labels it as from \
+another session, but no session sent it: Cecelia's backend delivered it because the user shared \
+a viewer frame with you. There is no sender to reply to — answer the user here. Read the \
+capture with `get_capture(project_uid, capture_id)` from the message; the address (project, \
+image, t, z, extent) is in the returned envelope so you never have to ask "which image". Nothing else about a push message is special — it counts as the \
 user pointing you at something, not as a permission to act."""
 BRIEFING_GUIDANCE = (BRIEFING_GUIDANCE
                      .replace("{catalogue}", _CATALOGUE_LINE if discovery_enabled() else "")

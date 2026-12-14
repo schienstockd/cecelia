@@ -30,6 +30,10 @@ using JSON3
 # Locked here as the ONE format so a chat-side grep for `"[cecelia] shared capture"` finds
 # every incident, past and future. The `content` string travels as-is inside the JSON message
 # frame — the socket writer wraps it, the string itself is human-readable prose.
+const CAPTURE_SENDER_LINE =
+    "Sent by the Cecelia app, not by another Claude session: the person driving the app shared " *
+    "it with you and reads your answer here."
+
 function format_capture_message(project_uid::AbstractString, capture_id::AbstractString,
                                 address, notes::AbstractString = "")::String
     surface  = address isa AbstractDict ? String(get(address, "surface",   "")) : ""
@@ -51,8 +55,12 @@ function format_capture_message(project_uid::AbstractString, capture_id::Abstrac
     # overlay / landscape / view-state bits the notes don't cover.
     notes_clean = strip(String(notes))
     notes_line = isempty(notes_clean) ? "" : string("\nUser said: ", notes_clean, "\n")
+    # Claude Code labels every inbox-socket message "Another Claude session sent a message", so
+    # the second sentence names the real sender: the app, on behalf of whoever is driving it.
+    # Generic on purpose — never a user's name. The first sentence must keep its shape:
+    # `codrive_record.py`'s SHARED_RE parses it.
     string("[cecelia] shared capture ", capture_id, " from project ", project_uid, coords,
-           ".", notes_line,
+           ". ", CAPTURE_SENDER_LINE, notes_line,
            " Read it with get_capture(\"", project_uid, "\", \"", capture_id, "\").")
 end
 
