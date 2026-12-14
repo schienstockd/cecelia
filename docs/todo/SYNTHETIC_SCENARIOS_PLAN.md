@@ -175,7 +175,11 @@ The independent review of the prototype found these generator bugs, which P1 mus
 
    No paired comparison runs before all of this exists (P5). The app tier (`run_app.py`) reaches
    files only through the observer / autonomous MCP tools, which serve projects. P1 checks that
-   none of them can read the vault, and records the result here. The key records the generator version, the seed, a
+   none of them can read the vault, and records the result here. Task path params are closed
+   (#2955, #2957): a run Claude starts (`via: claude`) is refused any `filePath` / `dirPath` value
+   outside its project or the export folder (`agent_path_fence`, `app/src/tasks/task/path_fence.jl`),
+   for `run_task` and every `run_chain` node (incremental ones too). Still open: `register_images` imports any file on disk
+   (#2958). The key records the generator version, the seed, a
    checksum of each image, and the units of every file. Images are generated and not committed
    (the `test-data/` cap stays). Only the generator, its tests and the presets are committed.
 5. **Randomised nulls, so that no arm can learn the generator.** The generator takes **two
@@ -349,6 +353,9 @@ Each one comes with its acceptance tests, scorer layer and chain ceiling.
   dir in `/tmp`, run root) fail.
 - Co-driving Claude starts under the same per-run sandbox settings (Decision 4).
   Paired comparisons (P6) wait for both.
+- MCP file reach (Decision 4), two routes settled so far: task path params fenced for
+  agent-started runs — done (#2955); `register_images` reading any file — open (#2958), needed
+  before a key holds an image. The P1 check of the remaining observer / autonomous tools stays open.
 
 ### P6 — co-driving arm — waits for P3 and P5 to be presented (Decision 11)
 - Sessions on fresh pixels, with a fresh null pattern that also gets its own chain run and paired agent run (Decisions 8, 11),

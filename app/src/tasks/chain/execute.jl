@@ -712,7 +712,9 @@ function _run_incremental_node!(run::ChainRun, node::ChainNode,
             # run-log entry: docs/TODO.md → *Incremental node subprocesses not killed on chain cancel*.
             # invokelatest: a plugin task reloaded while this watcher runs lives in a newer world
             p = Base.invokelatest(resolve_run_params, task_struct, run_params, imgs_snap)
-            Base.invokelatest(validate_params, task_struct, p)
+            # …and fenced as `run_task` fences a run Claude started (path_fence.jl)
+            Base.invokelatest(validate_params, task_struct, p;
+                              path_fence = agent_path_fence(run.caller, joinpath(projects_dir(), run.project_uid)))
             # bypasses the scheduler, so it takes no pool slot; the budget binds as a job's would
             with_run_cpu_budget(; holds_slot = false) do
                 Base.invokelatest(_run_task, task_struct, imgs_snap, p;

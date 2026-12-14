@@ -48,7 +48,8 @@ function _validate_range(key, v::Real, spec::AbstractDict)
 end
 
 function _validate_leaf(key, value, spec::Dict{String,Any};
-                        extra_options::Set{String} = Set{String}())
+                        extra_options::Set{String} = Set{String}(),
+                        path_fence::Union{Nothing,Vector{String}} = nothing)
     type_str = get(spec, "type", "")
 
     if type_str == "int"
@@ -108,6 +109,7 @@ function _validate_leaf(key, value, spec::Dict{String,Any};
         value isa AbstractString ||
             throw(ParamValidationError("'$key' must be a path string, got: $value"))
         p = strip(String(value))
+        isempty(p) || _check_path_fence(key, p, path_fence)   # path_fence.jl — a run Claude started
         (!isempty(p) && ispath(p) && !isdir(p)) &&
             throw(ParamValidationError("'$key' is a file, not a folder: $p"))
     elseif type_str == "filePath"
@@ -117,6 +119,7 @@ function _validate_leaf(key, value, spec::Dict{String,Any};
         # `dirExtensions` admits a DIRECTORY with one of those suffixes as one file — a zarr store.
         value isa AbstractString ||
             throw(ParamValidationError("'$key' must be a path, got: $value"))
+        _check_path_fence(key, String(value), path_fence)   # path_fence.jl — a run Claude started
         (isfile(String(value)) || _is_dir_file(String(value), get(spec, "dirExtensions", []))) ||
             throw(ParamValidationError("'$key' is not a file: $value"))
 
@@ -191,7 +194,8 @@ end
 function _validate_params_against_spec(params::Dict{String,Any}, spec_params::Vector;
                                        extra_options::Set{String} = Set{String}(),
                                        in_composite::Bool = false,
-                                       defaults::Union{Nothing,Dict{String,Any}} = nothing)
+                                       defaults::Union{Nothing,Dict{String,Any}} = nothing,
+                                       path_fence::Union{Nothing,Vector{String}} = nothing)
     # Computed once at the outermost call and handed down, so a section's `showIf` can name a
     # top-level param — which is the usual direction, the mode switch being above the section it
     # governs.
@@ -212,7 +216,7 @@ function _validate_params_against_spec(params::Dict{String,Any}, spec_params::Ve
         if type_str == "section"
             inner = get(p, "params", [])
             isempty(inner) || _validate_params_against_spec(params, inner; extra_options,
-                                                            in_composite, defaults)
+                                                            in_composite, defaults, path_fence)
             continue
         end
 
@@ -225,7 +229,7 @@ function _validate_params_against_spec(params::Dict{String,Any}, spec_params::Ve
                     entry isa AbstractDict || continue
                     entry_dict = Dict{String,Any}(string(k) => v for (k, v) in entry)
                     _validate_params_against_spec(entry_dict, inner; extra_options,
-                                                  in_composite, defaults)
+                                                  in_composite, defaults, path_fence)
                 end
             end
             continue
@@ -249,7 +253,8 @@ function _validate_params_against_spec(params::Dict{String,Any}, spec_params::Ve
             continue  # optional and absent — skip range/type checks
         end
 
-        _validate_leaf(key, val, Dict{String,Any}(string(k) => v for (k, v) in p); extra_options)
+        _validate_leaf(key, val, Dict{String,Any}(string(k) => v for (k, v) in p); extra_options,
+                       path_fence)
     end
 end
 
@@ -314,17 +319,20 @@ end
 Validate params against the task's co-located JSON spec.
 Throws ParamValidationError with a clear message if any constraint is violated.
 No-ops if the spec file is not found (allows tasks without a spec).
+`path_fence` (`agent_path_fence`, path_fence.jl): the folders every `filePath` / `dirPath` value must
+sit inside — set by `run_task` for a run Claude started, `nothing` (no fence) otherwise.
 """
 function validate_params(task::CciaTask, params::Dict{String,Any};
                          extra_options::Set{String} = Set{String}(),
-                         in_composite::Bool = false)
+                         in_composite::Bool = false,
+                         path_fence::Union{Nothing,Vector{String}} = nothing)
     # Pass the params through: a task whose options come from a file the user picked resolves them
     # against THESE values, so the validator checks against the same list the form offered.
     spec = _task_spec(task, params)
     isnothing(spec) && return
     spec_params = get(spec, "params", [])
     isempty(spec_params) && return
-    _validate_params_against_spec(params, spec_params; extra_options, in_composite)
+    _validate_params_against_spec(params, spec_params; extra_options, in_composite, path_fence)
 end
 
 # ── The name a run writes under ───────────────────────────────────────────────
