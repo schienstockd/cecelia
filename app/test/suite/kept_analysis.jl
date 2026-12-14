@@ -188,4 +188,13 @@ end
     end
     # resolve leaves a path that does not exist yet lexical, as before
     @test Cecelia.path_inside(proj, joinpath(proj, "not", "yet"); resolve = true)
+    # …also when the root is reached through a link (macOS temp dirs: /var → /private/var)
+    real = mktempdir(); via = joinpath(mktempdir(), "via")
+    try symlink(real, via) catch end
+    if islink(via)
+        @test Cecelia.path_inside(via, joinpath(via, "not", "yet"); resolve = true)
+        @test !Cecelia.path_inside(via, joinpath(via, "..", "elsewhere"); resolve = true)
+    else
+        @test_skip "symlinks need privileges on this OS"
+    end
 end
