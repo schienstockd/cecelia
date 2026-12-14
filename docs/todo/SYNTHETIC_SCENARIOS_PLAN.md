@@ -178,15 +178,16 @@ The independent review of the prototype found these generator bugs, which P1 mus
    No paired comparison runs before all of this exists (P5). The app tier (`run_app.py`) reaches
    files only through the observer / autonomous MCP tools, which serve projects. P1 checks that
    none of them can read the vault, and records the result here. **Checked (2026-12-14): one task
-   param can read it, and a second can write anywhere.** The read routes resolve under the backend's projects dir: `projectUid` is validated at the
+   param could read it, and a second could write anywhere.** The read routes resolve under the backend's projects dir: `projectUid` is validated at the
    door (`server.jl`, security audit F7), notebook names go through `_safe_nb_file`, and a task log is
    only `logs/<fun>.log` beside an image's `ccid.json`. `run_scratch` (a Python kernel outside any
    sandbox) and `register_images` (absolute paths) are not offered in `run_app.py`'s mode
-   (`scratch_enabled`, `no_gui_enabled`). But `run_task` takes any task, and `segment.import_labels`
-   reads its `labelsPath` / `nucLabelsPath` (`filePath` params) from anywhere through the backend,
-   which no sandbox fences: an app-tier agent that guesses the vault path can import the key's labels
-   as its own segmentation. `exportImages.ome_tiff` writes to its `outDir` (`dirPath`) anywhere, so
-   one arm could drop files into another's run root. P5 closes both before a paired run. `run_scratch` is offered in GUI mode,
+   (`scratch_enabled`, `no_gui_enabled`). Task path params are now closed (#2955, #2957): a run Claude
+   starts (`via: claude`) is refused any `filePath` / `dirPath` value outside its project or the export
+   folder (`agent_path_fence`, `app/src/tasks/task/path_fence.jl`), for `run_task` and every
+   `run_chain` node (incremental ones too); before that, `segment.import_labels` could read the key's
+   labels and `exportImages.ome_tiff` could write into another arm's run root. Still open:
+   `register_images` imports any file on disk (#2958). `run_scratch` is offered in GUI mode,
    so co-driving Claude has it: P6 turns it off or fences it before a session. The key records the generator version, the seed, a
    checksum of each image, and the units of every file. Images are generated and not committed
    (the `test-data/` cap stays). Only the generator, its tests and the presets are committed.
@@ -437,12 +438,11 @@ Each one comes with its acceptance tests, scorer layer and chain ceiling.
   - the arm's own key: `setup.py` writes the fixture, with `gt.json` / `labels.npz`, under `--root`,
     which the agent can read. The key moves to the vault (P1 writes it there) and the fixture
     manifest's `gt` paths point into it, with a test that a `Read` of the arm's own key is denied.
-  - task params that name a path: the backend reads `segment.import_labels`' `filePath` params
-    and writes `exportImages.ome_tiff`'s `outDir` (`dirPath`) anywhere (Decision 4). The app tier's
-    backend, or the autonomous server's `run_task`, refuses every `filePath` / `dirPath` value in
-    the comparison's off-limits set, reads and writes alike (#2955).
 - Co-driving Claude starts under the same per-run sandbox settings (Decision 4).
   Paired comparisons (P6) wait for both.
+- MCP file reach (Decision 4), two routes settled so far: task path params fenced for
+  agent-started runs — done (#2955); `register_images` reading any file — open (#2958), needed
+  before a key holds an image. The P1 check of the remaining observer / autonomous tools stays open.
 
 ### P6 — co-driving arm — waits for P3 and P5 to be presented (Decision 11)
 - Sessions on fresh pixels, with a fresh null pattern that also gets its own chain run and paired agent run (Decisions 8, 11),
