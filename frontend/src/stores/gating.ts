@@ -274,7 +274,10 @@ export function createGatingStore(initialPopType: string) {
       const data = (await postJson<{ tree?: PopTree; missingColumns?: Record<string, string[]>
           canUndo?: boolean; canRedo?: boolean } | null>(path,
         // `labelsVersion`: the reply's `missingColumns` answers in this session's pinned frame
-        { projectUid: proj, imageUid: uid, valueName: vn, popType: pt,
+        // `viewerTickFor`: this store ticks that image's viewer itself (below; held under manual
+        // apply), so the viewer leaves the server's push for this write alone (`pushTick`, #2947).
+        // Not on the mirrors: their images get no tick from here, so their viewers follow the push.
+        { projectUid: proj, imageUid: uid, valueName: vn, popType: pt, viewerTickFor: uid,
           ...(labelsVersionPin.value ? { labelsVersion: labelsVersionPin.value } : {}),
           ...body }, { quiet: true })) ?? {}
       // set-wide: replay the SAME mutation to the other clustered images (cluster pops only). The

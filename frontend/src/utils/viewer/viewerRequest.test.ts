@@ -41,6 +41,19 @@ describe('mergeViewState', () => {
     expect(base).toEqual(live())
   })
 
+  it('takes a channel colormap the viewer can draw (#2946)', () => {
+    const { view, errors } = mergeViewState(live(), { layers: { GFP: { colormap: 'magenta' }, CTV: { colormap: '#ff7f0e' } } })
+    expect(view.layers.GFP.colormap).toBe('magenta')
+    expect(view.layers.CTV.colormap).toBe('#ff7f0e')
+    expect(errors).toEqual([])
+  })
+
+  it('names a colormap it cannot draw instead of dropping it silently (#2946)', () => {
+    const { errors } = mergeViewState(live(), { layers: { GFP: { colormap: 'viridis', visible: false } } })
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatch(/^layers\.GFP\.colormap "viridis" is not a channel colour/)
+  })
+
   it('treats a non-object patch as no change', () => {
     expect(mergeViewState(live(), null).view).toEqual(live())
   })

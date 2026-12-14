@@ -482,7 +482,7 @@ give you. The user's Landscape overlay toggle plays no part. `{landscape: null, 
 
 SEEING AND ADJUSTING THE VIEWER. `get_viewer_screenshot(image_uid)` returns the open viewer's \
 picture (its Save image) plus its `view` (camera, 2D/3D, t/z, per-channel visible + \
-contrast_limits). `set_viewer_view(image_uid, view)` changes that view live — a PARTIAL view, only \
+contrast_limits + colormap). `set_viewer_view(image_uid, view)` changes that view live — a PARTIAL view, only \
 the fields named — and is saved as the image's viewer settings, so change only what the user \
 asked for. Loop: screenshot → adjust → screenshot; never ask the user to re-run anything for it. \
 "The lens" is the viewer's channel lens: the screenshot's `lens` says where it is and the cells and \
@@ -505,11 +505,11 @@ re-pair after Cecelia restarted, or they've spun up a new Claude session and wan
 project you haven't touched yet. Pairing is a notification channel; it grants no new code or \
 execution access.
 
-WHEN A `[cecelia] shared capture cap-...` MESSAGE ARRIVES from another session, Cecelia's \
-backend delivered it — the user shared a viewer frame with you and Cecelia pushed the \
-notification directly. Read the capture with `get_capture(project_uid, capture_id)` from the \
-message; the address (project, image, t, z, extent) is in the returned envelope so you never \
-have to ask "which image". Nothing else about a push message is special — it counts as the \
+WHEN A `[cecelia] shared capture cap-...` MESSAGE ARRIVES, Claude Code labels it as from \
+another session, but no session sent it: Cecelia's backend delivered it because the user shared \
+a viewer frame with you. There is no sender to reply to — answer the user here. Read the \
+capture with `get_capture(project_uid, capture_id)` from the message; the address (project, \
+image, t, z, extent) is in the returned envelope so you never have to ask "which image". Nothing else about a push message is special — it counts as the \
 user pointing you at something, not as a permission to act."""
 BRIEFING_GUIDANCE = (BRIEFING_GUIDANCE
                      .replace("{catalogue}", _CATALOGUE_LINE if discovery_enabled() else "")

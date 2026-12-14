@@ -19,6 +19,47 @@
 # pins is the contract that makes that safe: a step must not record ITSELF as an edit (or undo would
 # only ever toggle the last change), a fresh edit must drop the redo branch, and the pop types whose
 # edit is a re-tickable filter must not get history at all.
+# ── The push names the image whose viewer the writer ticks itself (#2947) ─────────────────────────
+# The viewer refreshes from every `gating:pop-tree` push EXCEPT one whose writer (the main window's
+# gating store) ticks that viewer itself, held under manual apply. The store says so with
+# `viewerTickFor`; a write that does not (Claude's `set_gate`, a copy target) pushes without it.
+@testset "API: gating:pop-tree push echoes viewerTickFor" begin
+  # MAINT-EXEMPT: plumbing — the push's fields do not depend on any property of the cell data
+  if !api_have_fixture(api_fixture("testpr"))
+    @test_skip "testpr fixture missing"
+  else
+    dir = mktempdir()
+    proj = joinpath(dir, "testpr")
+    cp(api_fixture("testpr"), proj)
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    empty!(_GATING_HISTORY)
+    cap = Channel{String}(64); key = gensym("test-viewer-tick-for")
+    lock(_ws_clients_lock) do; _ws_clients[key] = cap; end
+    pushes() = (fs = []; while isready(cap)
+                    f = JSON3.read(take!(cap)); get(f, :type, "") == "gating:pop-tree" && push!(fs, f)
+                end; fs)
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+        base = Dict{String,Any}("projectUid" => "testpr", "imageUid" => "KDIeEm", "valueName" => "B",
+                                "popType" => "flow")
+        post(h, extra) = h(Vector{UInt8}(JSON3.write(merge(base, extra))))
+        gate = Dict{String,Any}("kind" => "rectangle", "x_channel" => "c1", "y_channel" => "c2",
+                                "x_min" => 0.0, "x_max" => 1.0, "y_min" => 0.0, "y_max" => 1.0)
+        pushes()
+        post(api_gating_pop_add, Dict{String,Any}("name" => "qc", "gate" => gate, "viewerTickFor" => "KDIeEm"))
+        @test [String(f.viewerTickFor) for f in pushes()] == ["KDIeEm"]
+        post(api_gating_pop_update, Dict{String,Any}("path" => "/qc", "colour" => "#ff2d55"))
+        @test [String(f.viewerTickFor) for f in pushes()] == [""]
+        post(api_gating_undo, Dict{String,Any}("viewerTickFor" => "KDIeEm"))
+        @test [String(f.viewerTickFor) for f in pushes()] == ["KDIeEm"]
+    finally
+        lock(_ws_clients_lock) do; delete!(_ws_clients, key); end
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+        empty!(_GATING_HISTORY)
+    end
+  end
+end
+
 # ── pop/move + pop/delete childrenOnly ───────────────────────────────────────────────────────────
 # The population manager's ⋯ menu: re-parent a population (gate kept, membership re-derived) and prune
 # the subtree under one without deleting it. Both are ordinary mutations, so they persist, broadcast

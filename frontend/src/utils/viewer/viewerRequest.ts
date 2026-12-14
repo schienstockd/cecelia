@@ -6,6 +6,7 @@
 
 import type { ViewerViewState, ViewerLayerState } from './viewState'
 import { postJsonOrNull } from '../blackboardApi'
+import { channelColourHex, CHANNEL_COLORMAP_OPTIONS } from '../viewerColormap'
 
 /** A partial view state as Claude sends it: any subset of camera / dims / layers, a layer naming a
  *  channel with any of its fields. */
@@ -18,15 +19,21 @@ export interface ViewStatePatch {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** `patch` laid over `base`, field by field: a field the patch leaves out keeps the live value. A
- *  layer the image has no channel of is dropped (returned in `unknown`) rather than applied to nothing. */
-export function mergeViewState(base: ViewerViewState, patch: unknown): { view: ViewerViewState; unknown: string[] } {
+ *  layer the image has no channel of is dropped (returned in `unknown`) rather than applied to nothing.
+ *  A `colormap` the viewer cannot draw (not a channel colour name or a hex) is named in `errors`, one
+ *  line per field — the caller refuses the whole view rather than apply the rest and drop it (#2946). */
+export function mergeViewState(base: ViewerViewState, patch: unknown): { view: ViewerViewState; unknown: string[]; errors: string[] } {
   const p = isObj(patch) ? patch as ViewStatePatch : {}
   const layers: Record<string, ViewerLayerState> = {}
   for (const [name, l] of Object.entries(base.layers)) layers[name] = { ...l }
   const unknown: string[] = []
+  const errors: string[] = []
   for (const [name, l] of Object.entries(isObj(p.layers) ? p.layers : {})) {
     if (!layers[name]) { unknown.push(name); continue }
-    if (isObj(l)) Object.assign(layers[name], l)
+    if (!isObj(l)) continue
+    if ('colormap' in l && l.colormap != null && !channelColourHex(l.colormap))
+      errors.push(`layers.${name}.colormap ${JSON.stringify(l.colormap)} is not a channel colour: use ${CHANNEL_COLORMAP_OPTIONS.map(o => `"${o.value}"`).join(', ')} or "#rrggbb"`)
+    Object.assign(layers[name], l)
   }
   const dims = { ...base.dims, ...(isObj(p.dims) ? p.dims : {}) }
   // a new t or z given without the other: keep the live one in its slot of current_step
@@ -38,6 +45,7 @@ export function mergeViewState(base: ViewerViewState, patch: unknown): { view: V
   return {
     view: { ...base, camera: { ...base.camera, ...(isObj(p.camera) ? p.camera : {}) }, dims, layers },
     unknown,
+    errors,
   }
 }
 

@@ -33,6 +33,7 @@ import { useRoute } from 'vue-router'
 import { useSettingsStore } from '../stores/settings'
 import { bulkTurnsOn } from '../utils/tableSelection'
 import { useViewerStore } from '../stores/viewer'
+import { useWsStore } from '../stores/ws'
 import { useLogStore } from '../stores/log'
 import { useLivePreview } from '../composables/useLivePreview'
 import { useGpuLend } from '../composables/useGpuLend'
@@ -95,7 +96,7 @@ import {
   playHealthSummary, trimSamples, type PlayHealthSample,
 } from '../utils/playHealth'
 import { distinctChannelHexes } from '../utils/viewerColormap'
-import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, isToggleChannelHex } from '../utils/viewerProps'
+import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, isToggleChannelHex, channelHexFrom } from '../utils/viewerProps'
 import {
   screenToImagePx, cameraViewL0, l0BoxToScreen, l0BoxCorners, BOX_EDGES,
 } from '../utils/viewerPick'
@@ -113,7 +114,8 @@ import {
   type SkeletonPayload, type SpatialGraphPayload, type RegionEdgePayload, type OverlayPayload, type OverlayPop, type PointBuffer, type SegmentBuffer,
   type OverlayPopsPayload,
 } from '../utils/viewerOverlays'
-import { OVERLAY_TICK_KEY, parseOverlayTick, patchPopsLook, layerFetches, type OverlayTick } from '../utils/viewer/overlayTick'
+import { OVERLAY_TICK_KEY, parseOverlayTick, patchPopsLook, layerFetches, pushTick,
+         type OverlayTick, type PopTreePush, type PushSeen } from '../utils/viewer/overlayTick'
 import { seedRendererOverlays, setOverlayWindow, overlayPlaneWindow } from '../utils/viewerOverlays'
 import { trackPopSourceKey } from '../utils/overlayLayers'
 import { popTypeInfo } from '../plots/popTypeRegistry'
@@ -4214,6 +4216,9 @@ watch(() => [viewerStore.pendingViewState?.updateId, !!meta.value, !!canvas.valu
       dst.lo = src.lo
       dst.hi = src.hi
       dst.visible = src.visible
+      // the colour the view names, as the Channels picker sets it (`setChannelColour`); an unchanged
+      // one keeps the LUT as is — the server's own stops can be more than black→colour
+      if (src.hex && src.hex !== channelHexFrom(dst.lut).toLowerCase()) dst.lut = lutFromHex(src.hex)
     }
     // An explicit view asking for several channels outranks one-at-a-time, as "All on" does.
     if (m.channels.filter(ch => ch.visible).length > 1) soloChannel.value = false
@@ -4529,6 +4534,17 @@ function onOverlaysTick(e: StorageEvent) {
   // The gating store writes `cc.gatingCurrent` BEFORE the tick, so re-read the current selection
   // here rather than in a separate storage listener — one storage event, one refetch.
   gatingCurrent.value = readGatingCurrent()
+  applyOverlayTick(tick)
+}
+// A population write the main window's gating store did not make (Claude's `set_gate`, a copy, a
+// mirrored cluster write) sends no tick: the server's push is turned into one here (`pushTick`, #2947).
+const wsStore = useWsStore()
+const pushSeen = new Map<string, PushSeen>()
+function onPopTreePush(d: unknown) {
+  const tick = pushTick(pushSeen, d as PopTreePush, imageUid)
+  if (tick) applyOverlayTick(tick)
+}
+function applyOverlayTick(tick: OverlayTick) {
   // A gate write scopes its tick (`utils/viewer/overlayTick.ts`): a colour / show change fetches
   // nothing, a membership change only the edited layer's populations. Neither touches the cells or
   // the per-segmentation track payloads, so only a track-cluster document goes on to `loadTracks`.
@@ -4679,6 +4695,7 @@ onMounted(() => {
     }
   })
   window.addEventListener('storage', onOverlaysTick)
+  wsStore.on('gating:pop-tree', onPopTreePush)
   window.addEventListener('storage', onSelectModeTick)
   window.addEventListener('focus', publishViewerFocus)
   publishViewerFocus()
@@ -4707,6 +4724,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('storage', onOverlaysTick)
+  wsStore.off('gating:pop-tree', onPopTreePush)
   window.removeEventListener('storage', onSelectModeTick)
   window.removeEventListener('focus', publishViewerFocus)
   stopCacheClearWatch?.(); stopCacheClearWatch = null

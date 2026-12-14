@@ -2061,8 +2061,8 @@ end
         # that "a flow gate is legitimately usable as a live pop". That was a misreading of why the real
         # project stores `live::B/qc/_tracked`: it stores live because the PICKER TAGS those pops live
         # (`load_pop_tree(img, vn, "live")` returns the gate tree, and the derived `_tracked` pops are
-        # injected under live). Checked against the real project — its families are live (B/qc, T/qc,
-        # and their `_tracked` children), labels, region and trackclust; nothing is tagged flow. A
+        # injected under live). On a TRACKED segmentation a gate is now listed under both flow and live
+        # (board_spec_pop_types.jl); an untracked one's gate is flow only. A
         # genuinely flow-tagged population is NOT reachable on track_measures, which offers only
         # live/track/trackclust, and writing `live::` over it would have produced a blank panel.
         @test withpops["contents"][1]["state"]["sel"] == ["live::B/qc"]
@@ -2230,6 +2230,14 @@ end
         @test doc2.next_id == 2 && doc2.version == doc.version   # version is stamped by the writer
         # the user's ACTIVE tab is not stolen — this writes into a project they may have open
         @test doc2.active_id == doc.active_id
+        # …but a project with NO boards has no active tab to steal (activeId 0 names nothing): the new
+        # board becomes active, or /analysis opens on an empty `tab:0` beside it (#2948)
+        doc0, id0 = append_board(BoardsDoc(), "First", lay)
+        @test id0 == 1 && doc0.active_id == 1
+        # and an activeId left dangling by a removed tab is repaired the same way
+        docd, idd = append_board(BoardsDoc(3, Any[Dict("id" => 1, "name" => "A")], 7, 7,
+                                           Dict{String,Any}(), true, true), "Next", lay)
+        @test docd.active_id == idd
         @test_throws BoardSpecError append_board(doc2, "B vs T", lay)          # duplicate name
         @test_throws BoardSpecError append_board(doc2, "  Track measures ", lay)  # …ignoring whitespace
         # authorship: the route passes `author_stamp()`; the REPL leaves it off

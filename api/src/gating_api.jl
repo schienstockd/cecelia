@@ -329,13 +329,16 @@ function _missing_columns_by_pop(m::PopulationTree, img::CciaImage, vn;
     out
 end
 
-# broadcast the updated tree to all clients
+# broadcast the updated tree to all clients. `viewer_tick_for` echoes the request's `viewerTickFor`:
+# the image whose viewer the writer (the main window's gating store) ticks itself, held under manual
+# apply — so that viewer leaves this push alone. Every other push is what the viewer refreshes from
+# (`pushTick`, frontend/src/utils/viewer/overlayTick.ts, #2947).
 function _broadcast_pop_tree(project_uid, image_uid, vn, pop_type, m::PopulationTree, img::CciaImage;
-                           missing_cols = _missing_columns_by_pop(m, img, vn))
+                           missing_cols = _missing_columns_by_pop(m, img, vn), viewer_tick_for = "")
     broadcast_ws(Dict{String,Any}(
         "type" => "gating:pop-tree", "projectUid" => project_uid, "imageUid" => image_uid,
         "valueName" => vn, "popType" => pop_type, "tree" => to_tree(m),
-        "missingColumns" => missing_cols,
+        "missingColumns" => missing_cols, "viewerTickFor" => viewer_tick_for,
         # ride along with the tree so the undo/redo buttons settle in the same frame the edit lands
         # in — for THIS document, so a copy's target images report their own history, not the
         # source's (see the undo/redo block below)
@@ -416,7 +419,8 @@ function _persist_and_broadcast!(m::PopulationTree, img::CciaImage, body, vn, po
     # client's labels-version pin (the store sends it in the body), the same frame its counts use
     pin = _labels_version_pin(body)
     miss = _missing_columns_by_pop(m, img, vn)
-    _broadcast_pop_tree(proj, image_uid, vn, pop_type, m, img; missing_cols = miss)
+    _broadcast_pop_tree(proj, image_uid, vn, pop_type, m, img; missing_cols = miss,
+                        viewer_tick_for = _wstr(body, "viewerTickFor"))
     (; tree = to_tree(m),
        missingColumns = pin === nothing ? miss : _missing_columns_by_pop(m, img, vn; labels_version = pin),
        canUndo = _can_undo(proj, image_uid, vn, pop_type),
@@ -460,7 +464,7 @@ function _history_step(body_bytes::Vector{UInt8}, dir::Symbol)
             m = load_pop_tree(timg; value_name = vn, pop_type = pt)
             follow_pop_paths!(timg, vn, before, m)          # undoing a rename/move: its runs follow it back
             _inject_pick_pop!(m, timg)
-            _broadcast_pop_tree(proj, uid, vn, pt, m, timg)
+            _broadcast_pop_tree(proj, uid, vn, pt, m, timg; viewer_tick_for = _wstr(body, "viewerTickFor"))
         end
         push!(to, counter)
         m = load_pop_tree(img; value_name = vn, pop_type = pt)

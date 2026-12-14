@@ -18,6 +18,8 @@
 
 import type { OverlayPop } from '../viewerOverlays'
 import { isClusterPopType } from '../clusterMeasure'
+import { popPath } from '../popName'
+import { booleanDeps, changedPopPaths, gateSignatures, type SigNode } from '../popChanges'
 
 export const OVERLAY_TICK_KEY = 'cc.viewerOverlaysTick'
 
@@ -120,4 +122,80 @@ export function layerFetches(wanted: readonly { vn: string; popType: string }[],
     if (popType === tick.popType && vn !== tick.valueName && isClusterPopType(popType)) return 'pops'
     return 'reuse'
   })
+}
+
+// ── The server's `gating:pop-tree` push, as a tick ─────────────────────────────────────────────────
+// The main window's gating store ticks the viewer for its OWN writes (and holds the tick under manual
+// apply). A write it did not make — Claude's `set_gate`, a copy onto this image, a cluster write
+// mirrored here, another tool — sends no tick; the server's push is the only thing that reaches the
+// viewer, so the viewer turns that push into a tick itself (#2947). The store's writes name the image
+// it ticks (`viewerTickFor`, echoed on the push by `_broadcast_pop_tree`), so the viewer leaves those
+// to the tick — a held one would otherwise draw before Apply.
+
+/** The slice of a pop-tree node a push is read for. */
+export interface PushNode extends SigNode { colour?: string; show?: boolean; transient?: boolean; children?: PushNode[] }
+
+/** The slice of a `gating:pop-tree` push this reads. */
+export interface PopTreePush {
+  imageUid?: string; valueName?: string; popType?: string
+  tree?: { populations?: PushNode[] }
+  /** the image whose viewer the writer ticks itself (`stores/gating.ts` `_post`) */
+  viewerTickFor?: string
+}
+
+/** What the viewer last saw of one document, to scope the next push against. */
+export interface PushSeen { sigs: Map<string, string>; look: Record<string, PopLook> }
+
+/** A tree without its transient pops — the viewer's own pick selection, which no overlay payload carries
+ *  (a pick sends a push, and must not refetch the populations). */
+function persisted(nodes: readonly PushNode[]): PushNode[] {
+  return nodes.filter(n => !n.transient).map(n => ({ ...n, children: persisted(n.children ?? []) }))
+}
+
+function lookOfTree(nodes: readonly PushNode[]): Record<string, PopLook> {
+  const out: Record<string, PopLook> = {}
+  const walk = (ns: readonly PushNode[], parent: string) => {
+    for (const n of ns) {
+      const path = popPath(parent, n.name)
+      out[path] = { colour: n.colour ?? '', show: n.show ?? true }
+      walk(n.children ?? [], path)
+    }
+  }
+  walk(nodes, 'root')
+  return out
+}
+
+/** The paths of `next` whose colour or show differs from `prev` — only those, so a look the store holds
+ *  for Apply (its write is in `prev` already) is not drawn early by another writer's tick. */
+function lookChanges(prev: Readonly<Record<string, PopLook>>, next: Readonly<Record<string, PopLook>>):
+  Record<string, PopLook> {
+  const out: Record<string, PopLook> = {}
+  for (const [k, l] of Object.entries(next)) {
+    const p = prev[k]
+    if (!p || p.colour !== l.colour || p.show !== l.show) out[k] = l
+  }
+  return out
+}
+
+/**
+ * The tick a push asks of the viewer on `imageUid`, or null for none. `seen` (per `vn::popType`) is
+ * updated with every push for this image, a skipped one included, so the next is scoped against the
+ * tree as it now stands. A document seen for the first time refetches its populations (`pops`): there
+ * is no earlier tree to say whether only the look moved. A `look` tick lists only the paths that changed
+ * since the last push. A `pops` tick refetches what the server holds, a held membership edit included.
+ */
+export function pushTick(seen: Map<string, PushSeen>, push: PopTreePush, imageUid: string): OverlayTick | null {
+  if (!imageUid || push.imageUid !== imageUid || !push.valueName || !push.tree) return null
+  const own = push.viewerTickFor === imageUid
+  if (!push.popType) return own ? null : { imageUid, scope: 'all' }
+  const pops = persisted(push.tree.populations ?? [])
+  const next: PushSeen = { sigs: gateSignatures(pops), look: lookOfTree(pops) }
+  const key = `${push.valueName}::${push.popType}`
+  const prev = seen.get(key)
+  seen.set(key, next)
+  if (own) return null
+  const doc = { imageUid, valueName: push.valueName, popType: push.popType }
+  if (!prev || changedPopPaths(prev.sigs, next.sigs, booleanDeps(pops)).size) return { ...doc, scope: 'pops' }
+  const look = lookChanges(prev.look, next.look)
+  return Object.keys(look).length ? { ...doc, scope: 'look', look } : null
 }

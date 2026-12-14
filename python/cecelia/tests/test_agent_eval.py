@@ -182,6 +182,29 @@ class TestRunner(unittest.TestCase):
         self.assertIn(str(root), settings["sandbox"]["filesystem"]["allowWrite"])
         self.assertIn("Write(~/**)", settings["permissions"]["deny"])
 
+    @unittest.skipIf(sys.platform == "win32", "agents run on Linux/macOS")
+    def test_the_comparisons_off_limits_set_is_fenced_per_run(self):
+        """Decision 4 of docs/todo/SYNTHETIC_SCENARIOS_PLAN.md: the vault, another arm's dev dir and
+        another arm's run root, all in /tmp here, are denied to Bash and to `Read`; the shared constant
+        the judge's verify agents use never gets them."""
+        from cecelia.effectiveness import agent_sandbox, state
+        from cecelia.tests.test_agent_sandbox import bash_read_denied, read_tool_denied
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            root, other_dev, other_root = d / "run-a", d / "dev-b", d / "run-b"
+            settings = runner.sandbox_settings(root, off_limits=[other_dev, other_root])
+            for path in (state.scenario_vault_dir() / "s1" / "key.json",
+                         other_dev / "projects" / "P" / "ccid.json", other_root / "record.md"):
+                self.assertTrue(bash_read_denied(settings, path), path)
+                self.assertTrue(read_tool_denied(settings, path), path)
+            self.assertFalse(read_tool_denied(settings, root / "trace" / "prompt.md"))   # its own root
+            shared = agent_sandbox.SANDBOX_SETTINGS
+            self.assertFalse(bash_read_denied(shared, other_dev / "x") or read_tool_denied(shared, other_dev / "x"))
+            cmd = runner.build_command("claude", root, 1.0, None, off_limits=[other_dev])
+            self.assertTrue(read_tool_denied(json.loads(cmd[cmd.index("--settings") + 1]), other_dev / "x"))
+            with self.assertRaises(ValueError):   # a set that holds the run's own root would fence it out
+                runner.sandbox_settings(root, off_limits=[d])
+
     def test_new_value_names_and_headline(self):
         with tempfile.TemporaryDirectory() as d:
             ccid = pathlib.Path(d) / "1" / "img" / "ccid.json"
@@ -203,7 +226,7 @@ class TestRunnerRateLimit(unittest.TestCase):
     """A run the usage limit stopped is recorded as such — not scored, exit 75 — never as an agent
     that did nothing. The fixture, the checkout and the scorer are stubbed: nothing spawns."""
 
-    def _run(self, stdout: str):
+    def _run(self, stdout: str, defer_scoring: bool = False):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d) / "run"
             fixture_dir = pathlib.Path(d) / "fixture"
@@ -221,7 +244,8 @@ class TestRunnerRateLimit(unittest.TestCase):
             scored = mock.Mock(return_value={"one": {"declared": None, "byValueName": {}}})
             a = runner.argparse.Namespace(root=str(root), images=1, seed=0, prior="none", fixture=None,
                                           brief="vague", claude_path=sys.executable, budget_usd=1.0, model=None,
-                                          timeout_min=1, dry_run=False, scripted_ceiling=False)
+                                          timeout_min=1, dry_run=False, scripted_ceiling=False,
+                                          defer_scoring=defer_scoring, off_limits=[])
             with mock.patch.object(runner.setup, "main", fake_setup), \
                     mock.patch.object(runner, "make_checkout", return_value=pathlib.Path(d)), \
                     mock.patch.object(runner, "remove_checkout"), \
@@ -257,6 +281,26 @@ class TestRunnerRateLimit(unittest.TestCase):
         scored.assert_called_once()
         self.assertIn("Segmentation recall / F1", md)
         self.assertEqual(code, 0)
+
+    def test_a_deferred_run_is_recorded_not_scored(self):
+        """Decision 4: an arm of a paired comparison finishes unscored, with no headline, until the
+        last arm's verdict is in; a later call to `score_outputs` scores it."""
+        rec, md, scored, code = self._run(_trace(), defer_scoring=True)
+        self.assertFalse(rec["scored"])
+        self.assertTrue(rec["deferred"])
+        self.assertIsNone(rec["headline"])
+        self.assertIsNone(rec["scores"])
+        scored.assert_not_called()
+        self.assertIn("not scored yet (deferred)", md)
+        self.assertNotIn("Segmentation recall", md)
+        self.assertEqual(code, 0)
+
+    def test_the_switches_parse(self):
+        got = {}
+        with mock.patch.object(runner, "run", lambda a, runner=None: got.setdefault("a", a) and {}):
+            runner.main(["--root", "/tmp/r", "--defer-scoring", "--off-limits", "/tmp/x", "--off-limits", "/tmp/y"])
+        self.assertTrue(got["a"].defer_scoring)
+        self.assertEqual(got["a"].off_limits, ["/tmp/x", "/tmp/y"])
 
 
 class TestCanary(unittest.TestCase):
