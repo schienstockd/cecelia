@@ -2061,8 +2061,8 @@ end
         # that "a flow gate is legitimately usable as a live pop". That was a misreading of why the real
         # project stores `live::B/qc/_tracked`: it stores live because the PICKER TAGS those pops live
         # (`load_pop_tree(img, vn, "live")` returns the gate tree, and the derived `_tracked` pops are
-        # injected under live). Checked against the real project — its families are live (B/qc, T/qc,
-        # and their `_tracked` children), labels, region and trackclust; nothing is tagged flow. A
+        # injected under live). On a TRACKED segmentation a gate is now listed under both flow and live
+        # (board_spec_pop_types.jl); an untracked one's gate is flow only. A
         # genuinely flow-tagged population is NOT reachable on track_measures, which offers only
         # live/track/trackclust, and writing `live::` over it would have produced a blank panel.
         @test withpops["contents"][1]["state"]["sel"] == ["live::B/qc"]
