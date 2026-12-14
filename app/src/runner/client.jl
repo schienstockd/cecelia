@@ -260,6 +260,10 @@ runner_set_pool_limit(h::RunnerHandle, name::AbstractString, limit::Integer) =
 runner_set_task_workers(h::RunnerHandle, n::Integer) =
     _runner_post(h, "/threads/set", Dict{String,Any}("workers" => Int(n)))
 
+# The runner runs the tasks, so a module the API server just loaded must be loaded there too, or its
+# task is unknown where it executes. Longer timeout: a reload `include`s every new file.
+runner_reload_modules(h::RunnerHandle) = _runner_post(h, "/modules/reload", Dict{String,Any}(); timeout = 60)
+
 # ── Event stream ──────────────────────────────────────────────────────────────
 
 """

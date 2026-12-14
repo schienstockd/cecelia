@@ -56,7 +56,7 @@ function api_plugins_install(body::Vector{UInt8})
 
         # Pick up the newly-dropped .jl immediately — installing a plugin whose tasks only appear after
         # a manual Reload would read as a failed install.
-        load = Cecelia.load_custom_modules!()
+        load = _load_custom_modules_everywhere!()
         200, JSON3.write((; ok = true, name = res.name, dir = res.dir, source = src, ref = ref,
                             loaded = load.loaded, failed = [(; path = p, error = m) for (p, m) in load.failed],
                             restartRequired = was_loaded,
@@ -92,7 +92,7 @@ function api_plugins_install_local(body::Vector{UInt8})
     res = Cecelia.plugin_install_local!(name)
     res.ok || return 400, JSON3.write((; error = res.error))
 
-    load = Cecelia.load_custom_modules!()
+    load = _load_custom_modules_everywhere!()
     200, JSON3.write((; ok = true, name = res.name, dir = res.dir, source = "bundled:$name", ref = "",
                         loaded = load.loaded,
                         failed = [(; path = p, error = m) for (p, m) in load.failed],
@@ -112,10 +112,26 @@ function api_plugins_remove(body::Vector{UInt8})
     (occursin('/', name) || occursin('\\', name) || name in (".", "..")) &&
         return 400, JSON3.write((; error = "invalid plugin name"))
 
+    # `plugin_remove!` checks this process's tasks only. With the runner on, the plugin's tasks run
+    # THERE, so its live list is asked too — strictly: a runner that cannot be read is not "idle",
+    # and deleting the folder under a running `_run.py` is what the check exists to prevent.
+    mine = Set(e.fun_name for e in Cecelia.user_task_specs() if e.plugin == name)
+    remote = try
+        something(_runner_live_tasks(), Any[])
+    catch
+        return 409, JSON3.write((; error = "could not ask the task runner what is running — try again"))
+    end
+    busy = unique(String(get(t, "fun_name", "")) for t in remote
+                  if t isa AbstractDict && String(get(t, "fun_name", "")) in mine)
+    isempty(busy) ||
+        return 409, JSON3.write((; error = "still running: $(join(busy, ", ")) — cancel it first"))
+
     res = Cecelia.plugin_remove!(name)
     # 409, not 400: "still running" is a state that will pass later, not a malformed request.
     res.ok || return (occursin("still running", something(res.error, "")) ? 409 : 404),
                      JSON3.write((; error = res.error))
+    # Prunes the deleted files from the runner's registry as well; here they are already unregistered.
+    _load_custom_modules_everywhere!()
     200, JSON3.write((; ok = true, name = name, unregistered = res.removed,
                         _custom_modules_payload()...))
 end
