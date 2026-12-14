@@ -337,6 +337,35 @@ the tiles' own ticks merged, which interleave into one run of digits on the shor
 score's range is fixed at 0–1 server-side (`fixed_colour_range`), so an image with no places like the
 lens reads dark. This is how a Find similar result is seen across the run's images.
 
+## Agent plot specs — `<name>.plot.json` on a Scratch unit
+
+The one plot that is **not** a registry entry: a figure an agent made in `run_scratch` and wants the
+user to see in the house style instead of a matplotlib PNG (`docs/todo/SCRATCH_VIEWS_PLAN.md` → S2).
+The agent writes a declarative spec with `save_plot(spec, df, "name")` (`python/cecelia/scratch/plot_spec.py`,
+preset in the scratch kernel) and shows it with `add_to_workbench {"plot": "scratch", "file": …}`; the
+Scratch unit's `ResultFileBody` draws it with `ScratchPlotBody.vue` → `buildScratchPlot`
+(`frontend/src/plots/scratchPlot.ts`).
+
+```json
+{ "version": 1, "title": "Speed", "data": [{"v": 1.2, "pop": "OTI"}, …],
+  "marks": [{ "mark": "rectY", "options": {"x": "v", "fill": "pop"},
+              "transform": {"name": "binX", "outputs": {"y": "count"}, "options": {"thresholds": 30}} }],
+  "x": {"label": "Speed (µm/min)"}, "color": {"legend": true}, "grid": true }
+```
+
+- **No code, by construction.** Marks, transforms and reducers are named from ONE whitelist,
+  `frontend/src/plots/scratchPlotSpec.json`; every option value is a JSON scalar or a list of them, so
+  nothing in a spec is evaluated. Both checkers (`validateScratchPlot` and `plot_spec.validate`) read
+  that file and run the shared cases in `scratchPlotSpec.cases.json`; a refusal names every reason,
+  in `save_plot`'s exception and on the canvas ("Plot spec refused: …").
+- **Data is inline**, so the unit's sha256 pin (a redraw is a new unit) covers the numbers too. Capped
+  at `maxRows` (20,000 — drawing 20,000 dots measured at ~120 ms in the browser test); over it, bin
+  (`binX`, `hexbin`, `density`) or save a PNG.
+- **House style is the host's job:** `plotTheme`/`applyPlotTheme`, `usePlotResize`, the categorical
+  palette (`POPULATION_PALETTE`) unless the spec names a `scheme` or `range`. Export PNG/SVG (light)
+  and CSV (the rows) through the panel's usual export menu.
+- Not a result: it is scratch, never on a board. A number from it still needs `promote_scratch`.
+
 ## 0. Rendering engine — Observable Plot
 
 The summary canvas renders with **Observable Plot** (`@observablehq/plot`), NOT Vega-Lite. We started

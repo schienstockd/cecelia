@@ -1,0 +1,96 @@
+<!--
+  An agent's Plot spec (`<name>.plot.json`) drawn in the house look: fetched from `src`, checked against
+  the whitelist and built by `plots/scratchPlot.ts`, then drawn here with the panel's size and the app's
+  colour scheme. A spec it refuses shows the first reason. Exports are light, like every plot's.
+  docs/todo/SCRATCH_VIEWS_PLAN.md → S2.
+-->
+<script setup lang="ts">
+import { ref, watch, nextTick, onBeforeUnmount, useTemplateRef } from 'vue'
+import * as Plot from '@observablehq/plot'
+import { getText, tryApi } from '../../utils/api'
+import { usePlotResize } from '../../composables/usePlotResize'
+import { usePlotDark } from '../../composables/usePlotDark'
+import { applyPlotTheme, plotTheme } from '../../plots/overlays'
+import { rowsToCsv, downloadText, downloadDataUrl, elementToImageURL, svgOf } from '../../plots/export'
+import { buildScratchPlot, validateScratchPlot, type ScratchPlotSpec } from '../../plots/scratchPlot'
+
+const props = defineProps<{ src: string; file: string; missingText?: string }>()
+
+const host = useTemplateRef<HTMLElement>('host')
+const spec = ref<ScratchPlotSpec | null>(null)
+const problem = ref('')
+const plotDark = usePlotDark()
+const forceLight = ref(false)
+let node: Element | null = null
+
+watch(() => props.src, async url => {
+  spec.value = null; problem.value = ''
+  if (!url) return
+  const r = await tryApi(getText(url))
+  if (url !== props.src) return
+  if (!r.ok) { problem.value = props.missingText ?? 'Could not load this file'; return }
+  let parsed: unknown
+  try { parsed = JSON.parse(r.data) } catch { problem.value = 'Not a valid plot spec (bad JSON)'; return }
+  const errs = validateScratchPlot(parsed)
+  if (errs.length) { problem.value = `Plot spec refused: ${errs[0]}`; return }
+  spec.value = parsed as ScratchPlotSpec
+}, { immediate: true })
+
+function render() {
+  const el = host.value
+  if (!el || !spec.value) return
+  const dark = !forceLight.value && plotDark.value
+  const { ink, ground } = plotTheme(dark)
+  try {
+    // Plot's height is the svg's; a title, subtitle or caption is drawn outside it, so leave their room
+    const s = spec.value
+    const textRoom = (s.title ? 24 : 0) + (s.subtitle ? 18 : 0) + (s.caption ? 18 : 0)
+    node = Plot.plot(buildScratchPlot(s, { width: el.clientWidth, height: Math.max(60, el.clientHeight - textRoom), ink, ground }))
+  } catch (e) {
+    problem.value = `Plot spec could not be drawn: ${e instanceof Error ? e.message : String(e)}`
+    return
+  }
+  // a figure (title/caption) wraps the svg; the tip ground goes on the svg itself
+  applyPlotTheme((node.tagName.toLowerCase() === 'svg' ? node : node.querySelector('svg')) as SVGElement | null, dark)
+  el.replaceChildren(node)
+}
+const plotBox = usePlotResize(host, render)
+watch([spec, plotDark], () => nextTick(() => plotBox.redraw()))
+onBeforeUnmount(() => { node?.remove(); node = null })
+
+// ── export (the generic panel contract — plots/export.ts); every export is light ──
+const exportFormats = ['png', 'svg', 'csv']
+const stem = () => props.file.replace(/^.*\//, '').replace(/\.plot\.json$/i, '').replace(/[^\w.-]+/g, '_') || 'plot'
+async function lightImage(kind: 'png' | 'svg'): Promise<string | null> {
+  forceLight.value = true
+  await nextTick(); render()
+  const url = await elementToImageURL(host.value, kind, plotTheme(false).ground)
+  forceLight.value = false; render()
+  return url
+}
+function exportAs(kind: string) {
+  if (kind === 'csv') {
+    if (spec.value?.data.length) downloadText(`${stem()}.csv`, rowsToCsv(spec.value.data), 'text/csv')
+  } else if (kind === 'png' || kind === 'svg') {
+    return lightImage(kind).then(url => url && downloadDataUrl(`${stem()}.${kind}`, url))
+  }
+}
+const exportImage = () => lightImage('png')
+async function exportSvg(): Promise<string | null> {
+  forceLight.value = true
+  await nextTick(); render()
+  const svg = svgOf(host.value)?.outerHTML ?? null
+  forceLight.value = false; render()
+  return svg
+}
+defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
+</script>
+
+<template>
+  <div v-if="problem" class="cc-empty">{{ problem }}</div>
+  <div v-show="!problem" ref="host" class="spb-host" />
+</template>
+
+<style scoped>
+.spb-host { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+</style>

@@ -1,6 +1,6 @@
 # Scratch views: the agent's own plots and layers, shown in the GUI
 
-**Status:** building (2026-12-14). S1 is built (below, *Built (S1)*); S2 to S5 are not. Code read on `origin/main` 68bd407f8.
+**Status:** building (2026-12-15). S1 and S2 are built (below, *Built (S1)*, *Built (S2)*); S3 to S5 are not. Code read on `origin/main` 68bd407f8.
 Brief: `docs/archive/AGENT_SANDBOX_AUDIT_PROMPT.md` (on branch `docs/agent-sandbox-audit-archive`, not yet on main).
 Named "scratch views", not "agent sandbox": that name is the eval sandbox
 (`docs/audit/agent-sandbox-value-name.md`, `AGENT_OVERNIGHT_PLAN.md`).
@@ -156,7 +156,8 @@ piece with direct user value is S5 (sliders on a draft function), if built: the 
    "scratch, not kept", and never counts as a result. Keeping is `promote_scratch`.
 2. **Display only; execution stays in the scratch kernel.** No new runner for agent code in S1–S4.
 3. **Plots: files first, then a Plot spec.** No second grammar. The spec is an Observable Plot subset
-   with a schema, interpreted by a whitelist.
+   checked against one JSON whitelist of marks, transforms and option keys, then interpreted (built as a
+   whitelist file rather than a JSON Schema; *Built (S2)*).
 4. **Layers: the preview's store shape and slab route.** Full-image-geometry sparse OME-Zarr in scratch,
    one writer shared with the preview worker, read by the existing slab reader through a third store
    flag (`scratch=`) beside `preview=1` and `live=1`.
@@ -263,6 +264,34 @@ Plots first: they need no viewer change and reuse a built view.
   look, follows theme and resize, exports SVG/PNG, and a spec with a function or an unknown mark is
   refused with the reason before it is written.
 
+**Built (S2), and where it differs from the above:**
+
+- **Data inline, no sibling data file.** The spec carries `data: [rows]`, so S1's sha256 pin covers the
+  numbers as well as the marks; a sibling file could change under a pinned spec.
+- **`save_plot`, not `show_plot`.** The kernel gets `save_plot(spec, df, name)`, which checks the spec
+  and writes `SCRATCH/<name>.plot.json`; the agent still shows it with `add_to_workbench`. A
+  `show_plot` that posted units would be a write path from the agent's code around the MCP tool's
+  approval.
+- **A JSON whitelist, not a JSON Schema.** `plots/scratchPlotSpec.json` names the marks, transforms,
+  reducers and option keys; `validateScratchPlot` (TS) and `plot_spec.validate` (Python) both read it
+  and run the shared `scratchPlotSpec.cases.json`. A schema could not say "this transform needs
+  outputs, that one takes none" as plainly, and nothing else would read it.
+- **Open decision 5 taken: cap 20,000 rows, measured.** 20,000 dots drew in ~120 ms in the browser test
+  (`scratchPlot.browser.test.ts`, which logs `ROW_CAP_TIMINGS` and fails over 2 s): one run, headless
+  Chromium on the maintainer's Linux workstation, on synthetic rows rather than a real cell table (a
+  dot's cost does not depend on its value). `tip: true` adds per-pointer work that was not measured.
+  The over-cap reason tells the agent to bin (`binX`, `hexbin`, `density`) or save a PNG. Plus an 8 MB
+  spec cap in `save_plot`.
+- The whitelist ships in the release bundle (`release.yml` tar list, pinned in
+  `scripts/bundle_required_paths.txt`): `save_plot` reads it from `frontend/src/plots/` on an install.
+- A colour column gets the house palette only when its values are text or true/false; a numeric
+  column keeps Plot's sequential ramp. `save_plot` refuses a list cell and an integer past 2^53 (the
+  browser would round it) instead of writing them changed.
+- The body is `ScratchPlotBody.vue` inside the shared `ResultFileBody`, so a kept analysis that writes
+  a `.plot.json` draws it too (it ranks first among a run's files). Export PNG/SVG/CSV through the
+  panel's export menu; a figure or table unit offers none, as before.
+- The fence (`SCRATCH_SHOWN_EXT`) gains `.plot.json` by suffix; a bare `.json` is still refused.
+
 ### S3. A scratch labels layer in the viewer
 
 - `ImageView.pixels()` / `.labels()`; `get_viewer_screenshot` adds `region`.
@@ -349,6 +378,7 @@ and napari-mcp, in a separate kernel in ours; a snippet becomes a plugin by a ma
    on the canvas?
 5. **Plot spec row cap.** Where Plot's SVG gets slow with dots was not measured here; S2 measures it on a
    real cell table and sets the cap from that.
+   *Taken for S2: 20,000 rows (20,000 dots draw in ~120 ms; *Built (S2)*).*
 6. **Module promotion.** Does a scratch layer you want kept count as the `docs/FUTURE.md` trigger for
    `promote_scratch(to = "module")`, so it is built after S3?
 7. **Kept analyses on boards.** Flag the `analysis` view `analysisBoard` so a promoted plot can go to a

@@ -62,6 +62,9 @@ frontend/src/plots/palettes.json
 # it at import and app/src/figures.jl `figure_style_schema` reads it per style request — missing ⇒
 # every figure render and the style editor fail.
 frontend/src/lib/figureStyle.json
+# The agent Plot spec whitelist, shared with the canvas. python/cecelia/scratch/plot_spec.py reads it on
+# the scratch kernel's first save_plot — missing ⇒ every save_plot raises FileNotFoundError.
+frontend/src/plots/scratchPlotSpec.json
 # The viewer's shader directory, shared with Julia + Python. constants.json is read by
 # api/src/shader_constants.jl at server load — missing ⇒ server dies at load (same as #540). The
 # offline renderer (python/cecelia/utils/wgsl_utils.py SHADER_DIR) expands the *.wgsl from it for

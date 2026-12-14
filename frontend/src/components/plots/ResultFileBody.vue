@@ -1,13 +1,14 @@
 <!--
   One result file served by URL, shown as what it is (utils/keptAnalysis.ts → keptFileKind): a figure as
-  an image, a CSV / TSV as its first rows. The body of the Kept analysis and Scratch Workbench units.
+  an image, a CSV / TSV as its first rows, a Plot spec (`.plot.json`) drawn by `ScratchPlotBody`. The body of the Kept analysis and Scratch Workbench units.
   A file that does not load says `missingText`.
 -->
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, useTemplateRef } from 'vue'
 import { getText, tryApi } from '../../utils/api'
 import { keptFileKind, previewTable } from '../../utils/keptAnalysis'
 import SelectionTable, { type SelectionColumn } from '../SelectionTable.vue'
+import ScratchPlotBody from './ScratchPlotBody.vue'
 
 const props = defineProps<{ src: string; file: string; missingText?: string }>()
 
@@ -28,10 +29,19 @@ const tableColumns = computed<SelectionColumn[]>(() => (table.value?.header ?? [
   ({ key: `c${i}`, label: h || `(${i + 1})`, sortable: true, ellipsis: true })))
 const tableRows = computed(() => (table.value?.rows ?? []).map((r, ri) =>
   Object.fromEntries([['_id', String(ri)], ...r.map((c, i) => [`c${i}`, c])])))
+
+// a Plot spec exports like any plot; the panel asks the view, the view asks this
+const plotBody = useTemplateRef<InstanceType<typeof ScratchPlotBody>>('plotBody')
+const exportFormats = computed(() => kind.value === 'plot' ? (plotBody.value?.exportFormats ?? []) : [])
+const exportAs = (k: string) => plotBody.value?.exportAs(k)
+const exportImage = () => plotBody.value?.exportImage() ?? Promise.resolve(null)
+const exportSvg = () => plotBody.value?.exportSvg() ?? Promise.resolve(null)
+defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
 </script>
 
 <template>
   <div v-if="missing" class="cc-empty">{{ missingText ?? 'Could not load this file' }}</div>
+  <ScratchPlotBody v-else-if="kind === 'plot'" ref="plotBody" :src="src" :file="file" :missing-text="missingText" />
   <img v-else-if="kind === 'figure'" class="rfb-img" :src="src" :alt="file" @error="missing = true" />
   <div v-else-if="kind === 'table' && table" class="rfb-table">
     <SelectionTable selection-mode="none" density="compact" :columns="tableColumns" :rows="tableRows" id-key="_id" />
