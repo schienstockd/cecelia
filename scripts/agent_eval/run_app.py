@@ -13,11 +13,13 @@ writes the brief and the root, and logs the cost.
 Writes into `--root`: run.json (the copy), mcp.json, trace.jsonl (stream-json, written live — tail it
 to supervise), stderr.log, record.json, decisions.json. The source project is canaried: a file
 changed or removed under it during the run is a failure (bar the bookkeeping the app rewrites when
-the user opens it — reported, not failed). After the canary, the run's record goes onto the source
-project's blackboard (`run_record.py`, AGENT_RUN_REVIEW_PLAN P1) — the one write into the source.
+the user opens it — reported, not failed). It posts nothing: the run's record goes onto the source
+project's blackboard through `run_record.py <root>` (AGENT_RUN_REVIEW_PLAN P1), run apart, which
+`guide_run.py` does once the run is done, and a paired comparison does only after its last arm's
+verdict (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4).
 
-A run the account's usage limit stopped carries `rateLimited` = {message, resetAt} in record.json and
-on its blackboard entry, and the runner exits 75 (`EX_TEMPFAIL`): what the copy holds is where the
+A run the account's usage limit stopped carries `rateLimited` = {message, resetAt} in record.json (and
+so on its blackboard entry), and the runner exits 75 (`EX_TEMPFAIL`): what the copy holds is where the
 limit cut it off, not the agent's result.
 """
 from __future__ import annotations
@@ -260,13 +262,6 @@ def run(a) -> dict:
                                           [im["imageUid"] for im in info["images"]])}
     if a.source_set:
         rec["cohortQc"]["reference"] = cohort_qc(a.api_url, a.source_project, a.source_set, run_images)
-    write_json_atomic(root / "record.json", json.loads(json.dumps(rec, default=str)), indent=2)
-    # after the canary: the record is the one thing the harness writes into the source project
-    try:
-        rec["blackboard"] = run_record.write(root, a.api_url, projects_dir, None, why=a.ask_why,
-                                             claude=a.claude)
-    except (Exception, SystemExit) as e:  # noqa: BLE001 — the run is done; re-run run_record.py
-        rec["blackboard"] = {"error": str(e)}
     # its platform errors, for the weekly judge (P1b) — after record.json, which they read
     write_json_atomic(root / "record.json", json.loads(json.dumps(rec, default=str)), indent=2)
     try:
@@ -283,9 +278,6 @@ def main(argv=None) -> int:
     ap.add_argument("--source-project", required=True)
     ap.add_argument("--image", required=True, action="append", help="repeat for each run image")
     ap.add_argument("--source-set", default="", help="the source set, for its cohort QC")
-    ap.add_argument("--ask-why", action="store_true",
-                    help="after the run, resume the whole session to ask why: ~$6 a run, since its first turn "
-                         "re-reads the session and the budget cap only applies after it")
     ap.add_argument("--knowledge", action="store_true",
                     help="carry the source project's lab-knowledge entries into the copy (P4)")
     ap.add_argument("--discovery", choices=("on", "off"), default="on",
@@ -305,7 +297,7 @@ def main(argv=None) -> int:
     t = rec["trace"]
     print(json.dumps({"copy": rec["copy"]["projectUid"], "wallS": rec["wallS"], "costUsd": t["costUsd"],
                       "toolCalls": t["toolCallsTotal"], "toolErrors": t["toolErrors"],
-                      "canaryOk": rec["canary"]["intact"], "blackboard": rec.get("blackboard"),
+                      "canaryOk": rec["canary"]["intact"],
                       "rateLimited": rec.get("rateLimited")}))
     if not rec["canary"]["intact"]:
         return 1

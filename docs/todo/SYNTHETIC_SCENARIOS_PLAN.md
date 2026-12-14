@@ -175,11 +175,18 @@ The independent review of the prototype found these generator bugs, which P1 mus
 
    No paired comparison runs before all of this exists (P5). The app tier (`run_app.py`) reaches
    files only through the observer / autonomous MCP tools, which serve projects. P1 checks that
-   none of them can read the vault, and records the result here. Task path params are closed
-   (#2955, #2957): a run Claude starts (`via: claude`) is refused any `filePath` / `dirPath` value
-   outside its project or the export folder (`agent_path_fence`, `app/src/tasks/task/path_fence.jl`),
-   for `run_task` and every `run_chain` node (incremental ones too). Still open: `register_images` imports any file on disk
-   (#2958). The key records the generator version, the seed, a
+   none of them can read the vault, and records the result here. **Checked (2026-12-14): one task
+   param could read it, and a second could write anywhere.** The read routes resolve under the backend's projects dir: `projectUid` is validated at the
+   door (`server.jl`, security audit F7), notebook names go through `_safe_nb_file`, and a task log is
+   only `logs/<fun>.log` beside an image's `ccid.json`. `run_scratch` (a Python kernel outside any
+   sandbox) and `register_images` (absolute paths) are not offered in `run_app.py`'s mode
+   (`scratch_enabled`, `no_gui_enabled`). Task path params are now closed (#2955, #2957): a run Claude
+   starts (`via: claude`) is refused any `filePath` / `dirPath` value outside its project or the export
+   folder (`agent_path_fence`, `app/src/tasks/task/path_fence.jl`), for `run_task` and every
+   `run_chain` node (incremental ones too); before that, `segment.import_labels` could read the key's
+   labels and `exportImages.ome_tiff` could write into another arm's run root. Still open:
+   `register_images` imports any file on disk (#2958). `run_scratch` is offered in GUI mode,
+   so co-driving Claude has it: P6 turns it off or fences it before a session. The key records the generator version, the seed, a
    checksum of each image, and the units of every file. Images are generated and not committed
    (the `test-data/` cap stays). Only the generator, its tests and the presets are committed.
 5. **Randomised nulls, so that no arm can learn the generator.** The generator takes **two
@@ -265,7 +272,33 @@ The independent review of the prototype found these generator bugs, which P1 mus
 See *What P0 found*. The prototype scripts (generator, contact sheet, run scorer) and the outputs are
 local to the maintainer's machine and are inputs to P1, not code to keep.
 
-### P1 — layered generator + intravital preset
+### P1 — layered generator + intravital preset — **done** (2026-12-14)
+Built in `scripts/agent_eval/synth/` (layers `placement` / `morphology` / `structures` / `dynamics` /
+`optics`, presets `presets/intravital_ln_2p.toml` and `presets/migration_2d.toml`, key checks
+`checks.py`, set writer `generate.py`, changelog `CHANGELOG.md`), run by `pixi run scenario-generate
+--preset <name> --out DIR [--pattern-from <set id>]`. The vault is `scenario_vault_dir()`
+(`python/cecelia/effectiveness/state.py`). Acceptance tests: `python/cecelia/tests/test_synth_scenarios.py`.
+- Every review finding is fixed and has a check that the P0 key fails (a local scratch run on P0's local
+  key): 7/8 DCs split, 147 walker frames covering a foreign nucleus, and 31 of 168 parked-cell frames
+  out of touch with the nearest DC (each parked cell against its nearest DC, every frame; the check's
+  "touching" allows one voxel between the labels, which is why it finds fewer than the review's 81 frames
+  without direct contact). The label files now carry the voxel size, and the contact-sheet finding is
+  `checks.objects_in_plane`. A set whose key fails a check is not written.
+- `fixture.py` writes the same pixels, `gt.json` and `labels.npz` as before, through the layers.
+- The default set (2 × 3 × 1, P0's size) takes about 50 s; one image about 8 s.
+- **Vault reach from the app tier** (the MCP check above): no observer or autonomous tool in
+  `run_app.py`'s config returns a file outside a project. `segment.importLabels`, through `run_task`, reads
+  any TIFF or zarr path, so the vault holds JSON and `.npz` only (tested). `run_scratch` reads anything,
+  and is registered only in GUI mode and no-GUI chat, never in the eval runner.
+- Not in P1: the vault on the sandbox deny lists (the fixed path in `SANDBOX_SETTINGS`) and its
+  sandboxed-read test go with the P5 groundwork (`agent_sandbox.py` / `run_overnight.py`), importing
+  `scenario_vault_dir()`. Until then `agent-eval-run` refuses a scenario set (`refuse_scenario_set`), so no
+  agent runs on a set the sandbox does not fence. Divisions are not planted. P2 reads the key in both
+  scorers: `score.py` and `run_overnight.score_outputs`, which still read the canary tier's `gt.json`.
+- `--pattern-from` refuses a set whose design (groups × replicates × images) differs from the one the
+  pattern was drawn for: every arm of a comparison shares it. `score.py` refuses a scenario set until P2.
+
+Spec:
 - Rewrite the prototype generator as the layered generator (Decision 1), with `fixture.py`'s
   movie as a second preset. That preset keeps all of `fixture.py`'s outputs, including
   `labels.npz`, so the canary tier keeps working.
@@ -277,8 +310,9 @@ local to the maintainer's machine and are inputs to P1, not code to keep.
 - P0's numbers are **not** a baseline. They mix Cecelia's behaviour with generator bugs. The first
   baseline is P3's run on a generator that passes the acceptance tests.
 - Add drift, bleaching, and tracks that enter and leave.
-- Add randomised nulls (Decision 5), and write the key to the vault (Decision 4). Add the vault to
-  the sandbox deny list, with a test that a sandboxed read fails.
+- Add randomised nulls (Decision 5), and write the key to the vault (Decision 4). ~~Add the vault to
+  the sandbox deny list, with a test that a sandboxed read fails.~~ Moved to the P5 groundwork (see the
+  done-note above).
 - Acceptance tests (Decision 7) in `python/cecelia/tests/`.
 
 ### P2 — scorer per layer
@@ -337,20 +371,34 @@ In order:
 
 Each one comes with its acceptance tests, scorer layer and chain ceiling.
 
-### P5 — autonomous arm
+### P5 — autonomous arm — **fence and deferred scoring built** (2026-12-14); runs not started
 - `agent-eval-run` (synthetic tier) and `run_app.py` (app tier) on the presets, with the vague and
   guided briefs.
 - N = 1 each first, spend shown. Each run's record goes on the Blackboard after the last arm's
   verdict (deferred scoring), never at the end of its own run.
-- Deferred scoring (Decision 4): a skip-scoring switch in `run_overnight.py`, "deferred" record
-  wording, and `run_app.py` no longer posting by itself. Scoring every arm afterwards calls the
-  existing run-root scorer, `score_outputs` + `parse_result_line` (in `run_overnight.py`; move
-  them out if a second caller needs that), not a second scorer; posting stays with
-  `run_record.py` / `codrive_record.py`.
-- One isolated dev dir per arm, with a separate app instance and port slot for each GUI arm. The
-  comparison's off-limits set (Decision 4) goes into `sandbox_settings(root)` through
-  `permission_path`, with a test that a Bash read and a `Read` of each kind of path (vault, dev
-  dir in `/tmp`, run root) fail.
+- **Built:** deferred scoring (Decision 4). `run_overnight.py --defer-scoring` records
+  `scored: false`, `deferred: true`, no headline and no scores, and `record.md` says *scoring
+  deferred*. `run_app.py` no longer posts: `guide_run.py` posts each guide run's record through
+  `run_record.py` once the run is done, and a paired comparison runs `run_record.py <root>` after
+  the last arm's verdict. Scoring every arm afterwards calls the existing run-root scorer,
+  `score_outputs` + `parse_result_line` (in `run_overnight.py`; move them out if a second caller
+  needs that), not a second scorer; posting stays with `run_record.py` / `codrive_record.py`.
+  `run_record.py` posts app-tier roots only (it needs `run.json`'s copy ↔ source map): a
+  synthetic-tier root has no source project, so its record stays `record.md` unless a poster is
+  named for it.
+- One isolated dev dir per arm, with a separate app instance and port slot for each GUI arm (not
+  built: the comparison driver that sets them up).
+- **Built:** the fence. The vault (`state.scenario_vault_dir()`) is on both lists of
+  `SANDBOX_SETTINGS`; `run_overnight.py --off-limits PATH` (repeat) puts the comparison's other
+  arms' dev dirs and run roots into `sandbox_settings(root, off_limits)`, Bash's `denyRead` and
+  `Read(…)` through `permission_path`, and refuses a path that holds the run's own root. Tests
+  (`test_agent_sandbox.py`, `test_agent_eval.py`) check that a Bash read and a `Read` of the vault,
+  a dev dir in `/tmp` and a run root are denied by the generated settings. They read the settings
+  the way Claude Code's rules match; no sandboxed agent is spawned.
+- **Not built, needed before a paired run:**
+  - the arm's own key: `setup.py` writes the fixture, with `gt.json` / `labels.npz`, under `--root`,
+    which the agent can read. The key moves to the vault (P1 writes it there) and the fixture
+    manifest's `gt` paths point into it, with a test that a `Read` of the arm's own key is denied.
 - Co-driving Claude starts under the same per-run sandbox settings (Decision 4).
   Paired comparisons (P6) wait for both.
 - MCP file reach (Decision 4), two routes settled so far: task path params fenced for

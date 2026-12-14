@@ -4,6 +4,7 @@ isolated project (imported, optional prior segmentation) → canary snapshot. Ev
 
     pixi run python scripts/agent_eval/setup.py --root /tmp/agent-run-1 [--images 2] [--seed 0] [--prior none]
     pixi run python scripts/agent_eval/setup.py --root /tmp/agent-run-2 --fixture /tmp/agent-crop   # crop.py output
+    pixi run python scripts/agent_eval/setup.py --root /tmp/arm-chain --fixture /tmp/arm-chain-images  # scenario.py output
 
 Writes `<root>/run.json`: the project uid/dir, image uids, ground-truth paths and the pre-run snapshot.
 """
@@ -48,8 +49,9 @@ def main(argv=None) -> int:
     if a.fixture:
         fixture_dir = pathlib.Path(a.fixture).resolve()
         with open(fixture_dir / "fixture.json", encoding="utf-8") as f:
-            kind = json.load(f)["kind"]
-        prior = a.prior if kind == "synthetic" else "none"   # the prior is cellpose on the `cells` channel
+            fx = json.load(f)
+        # the prior is cellpose on fixture.py's `cells` channel: not a crop, not a scenario set
+        prior = a.prior if fx["kind"] == "synthetic" and "set" not in fx else "none"
     else:
         fixture_dir, prior = root / "fixture", a.prior
         fixture.write_fixture(fixture_dir, a.images, a.seed)
