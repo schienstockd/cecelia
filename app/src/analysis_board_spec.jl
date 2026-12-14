@@ -87,10 +87,14 @@ _bs_str(v, default = "") = v === nothing ? default : string(v)
 _bs_strs(v) = v isa AbstractVector ? String[string(x) for x in v] : String[]
 
 """
-    board_spec_populations(proj; pop_types = …) -> Dict{String,String}
+    board_spec_populations(proj; pop_types = …) -> Dict{String,Vector{String}}
 
 The populations a board may reference: `"valueName/pop"` (the vocabulary `board_summaries` reports and
-the spec accepts) → the `pop_type` to fetch it under, unioned over every image in the project.
+the spec accepts) → every `pop_type` it can be fetched under, in priority order, unioned over every
+image in the project. A gate is listed `["flow", "live"]` on a tracked segmentation and `["flow"]` on
+an untracked one: `live` reads the same flow map but evaluates it per track, so it has no data where
+there are no tracks (`is_tracked`).
+Each plot then picks the family its own popType reaches (`_pop_fam_in`), not the first one listed.
 
 Built with `plot_population_groups` — **the same enumerator that fills the board's own series picker**
 — so the validator accepts exactly what the GUI offers and nothing else. Walking the persisted
@@ -101,13 +105,15 @@ project's real boards actually plot.
 function board_spec_populations(proj::CciaProject;
                                 # POP-TYPES-OK: priority order (first type a pop resolves under wins); no
                                 # plot spec offers `branch`, so the board vocabulary leaves it out
-                                pop_types::Vector{String} = ["live", "track", "flow", "trackclust",
+                                pop_types::Vector{String} = ["flow", "live", "track", "trackclust",
                                                              "clust", "region", "labels"])
     imgs = CciaImage[]
     for s in proj._sets, img in images(s); push!(imgs, img); end
     isempty(imgs) && return Dict{String,String}()
     names_for = img -> versioned_keys(img.label_props)
-    load_map  = (img, vn, pt) -> load_pop_tree(img; value_name = vn, pop_type = pt)
+    # `live` only on a segmentation with tracks: an untracked one's gates are flow pops and nothing else
+    load_map  = (img, vn, pt) -> (pt == "live" && !is_tracked(img; value_name = vn)) ? nothing :
+        load_pop_tree(img; value_name = vn, pop_type = pt)
     # A derived `/_tracked` only where it is informative (the pop holds tracks no sub-population
     # already holds) — the same rule the picker applies, so we never accept a population the user
     # cannot select (plotting_api.jl `tracked_ok`). Cached per (image, value_name): the answer covers
@@ -119,7 +125,7 @@ function board_spec_populations(proj::CciaProject;
     end
     tracked_ok = (vn, _pt, parent, dpath) -> dpath != "/_tracked" ? true :
         any(im -> parent in tracked_parents(im, vn), imgs)
-    pops = Dict{String,String}()
+    pops = Dict{String,Vector{String}}()
     for pt in pop_types
         groups = try
             plot_population_groups(imgs, names_for, load_map, String[pt]; derived_ok = tracked_ok)
@@ -128,7 +134,8 @@ function board_spec_populations(proj::CciaProject;
             continue
         end
         for g in groups, p in g.populations
-            get!(pops, "$(g.value_name)$(p.path)", string(p.pop_type))
+            fams = get!(pops, "$(g.value_name)$(p.path)", String[])
+            string(p.pop_type) in fams || push!(fams, string(p.pop_type))
         end
     end
     pops
@@ -176,6 +183,13 @@ function _board_pop_refs(pops::AbstractDict, wanted::AbstractVector, i::Int,
         k
     end
 end
+
+# The families a `pops` entry lists, in priority order. A bare string is one family (an injected `pops`).
+_pop_fams(v)::Vector{String} = v isa AbstractString ? String[String(v)] : String[string(x) for x in v]
+# The first of `p`'s families inside `fam` (a plot's reachable families), or `nothing`.
+_pop_fam_in(pops::AbstractDict, p::AbstractString, fam) =
+    (i = findfirst(in(fam), _pop_fams(pops[p])); i === nothing ? nothing : _pop_fams(pops[p])[i])
+_pop_fam_label(pops::AbstractDict, p::AbstractString) = join(_pop_fams(pops[p]), "/")
 
 _TEMPLATE_RE = r"^(\d+)\s*[x×]\s*(\d+)$"
 
@@ -274,18 +288,19 @@ function _expand_plot(specs::AbstractDict, pops::AbstractDict, raw, i::Int; reso
     asked_pt = _bs_str(get(d, "popType", nothing))
 
     wanted = _board_pop_refs(pops, _bs_strs(get(d, "pops", nothing)), i, resolved)
-    needed = unique(String[pops[p] for p in wanted])          # the families the named pops live in
+    # does a popType's family set reach every named population (under any of the families it has)?
+    reaches = fam -> all(p -> _pop_fam_in(pops, p, fam) !== nothing, wanted)
 
     if isempty(asked_pt)
         # Derive: the spec's first offered popType that actually reaches every named population. With no
         # pops named there is nothing to reach, so the spec's own default stands.
         pop_type = first_pt
-        if !isempty(needed)
-            idx = findfirst(e -> issubset(needed, _families(_pt_of(e))), offered)
+        if !isempty(wanted)
+            idx = findfirst(e -> reaches(_families(_pt_of(e))), offered)
             idx === nothing && throw(BoardSpecError(
-                "plots[$i]: \"$id\" cannot plot $(join(("\"$p\" ($(pops[p]))" for p in wanted), ", ")) " *
+                "plots[$i]: \"$id\" cannot plot $(join(("\"$p\" ($(_pop_fam_label(pops, p)))" for p in wanted), ", ")) " *
                 "— it offers $(join((_pt_of(e) for e in offered), ", ")), and none of those reach " *
-                "$(join(needed, ", ")) populations. Pick a different plot or different populations."))
+                "all of them. Pick a different plot or different populations."))
             pop_type = _pt_of(offered[idx])
         end
     else
@@ -295,9 +310,10 @@ function _expand_plot(specs::AbstractDict, pops::AbstractDict, raw, i::Int; reso
             "Offers: $(join((_pt_of(e) for e in offered), ", ")) — and it is DERIVED from the " *
             "populations anyway, so omit it."))
         fam = _families(asked_pt)
-        issubset(needed, fam) || throw(BoardSpecError(
+        reaches(fam) || throw(BoardSpecError(
             "plots[$i]: popType \"$asked_pt\" cannot reach " *
-            "$(join(("\"$p\" (a $(pops[p]) population)" for p in wanted if !(pops[p] in fam)), ", ")). " *
+            "$(join(("\"$p\" (a $(_pop_fam_label(pops, p)) population)" for p in wanted
+                     if _pop_fam_in(pops, p, fam) === nothing), ", ")). " *
             "With popType \"$asked_pt\" this panel only lists $(join(sort(collect(fam)), ", ")) " *
             "populations, so the plot would render blank with no error. popType is DERIVED from the " *
             "populations — omit it."))
@@ -306,8 +322,10 @@ function _expand_plot(specs::AbstractDict, pops::AbstractDict, raw, i::Int; reso
 
     # Populations → `tkey`s ("popType::valueName/pop"), each tagged with ITS OWN family — which is how
     # the picker tags them, and why a track plot can legitimately overlay a `live` pop and a `track` pop
-    # in one panel (`plot_pop_types` unions them).
-    sel = String["$(pops[p])::$(p)" for p in wanted]
+    # in one panel (`plot_pop_types` unions them). A pop listed under several families takes the first
+    # one this popType reaches — a gate is `flow` on a cell plot and `live` on a track plot.
+    reach = isempty(pop_type) ? Set{String}() : _families(pop_type)
+    sel = String["$(something(_pop_fam_in(pops, p, reach), first(_pop_fams(pops[p]))))::$(p)" for p in wanted]
 
     state = Dict{String,Any}("specId" => id, "chartType" => chart)
     isempty(measure) || (state["measure"] = measure)
@@ -460,12 +478,14 @@ function _expand_view(key::AbstractString, d::AbstractDict, pops::AbstractDict, 
         state["name"] = nm
     elseif key in ("trackPaths", "trackDiagnostics")
         wanted = _board_pop_refs(pops, _bs_strs(get(d, "pops", nothing)), i, ctx.resolved)
-        for p in wanted
-            pops[p] in _TRACK_FAMILIES || throw(BoardSpecError(
-                "plots[$i]: \"$key\" draws tracks; \"$p\" is a $(pops[p]) population. " *
+        tags = map(wanted) do p
+            f = _pop_fam_in(pops, p, _TRACK_FAMILIES)
+            f === nothing && throw(BoardSpecError(
+                "plots[$i]: \"$key\" draws tracks; \"$p\" is a $(_pop_fam_label(pops, p)) population. " *
                 "It takes $(join(_TRACK_FAMILIES, ", ")) populations."))
+            "$f::$p"
         end
-        isempty(wanted) || (state["sel"] = String["$(pops[p])::$(p)" for p in wanted])
+        isempty(wanted) || (state["sel"] = String[tags...])
         mode = str("mode")
         if !isempty(mode)
             mode in ("paths", "star", "rose") || throw(BoardSpecError(
@@ -475,13 +495,15 @@ function _expand_view(key::AbstractString, d::AbstractDict, pops::AbstractDict, 
     elseif key == "popPositions"
         # any family, but ONE per plot (docs/PLOTS.md): the plot's family picker shows one at a time
         wanted = _board_pop_refs(pops, _bs_strs(get(d, "pops", nothing)), i, ctx.resolved)
-        fams = unique(pops[p] for p in wanted)
-        length(fams) <= 1 || throw(BoardSpecError(
-            "plots[$i]: \"popPositions\" shows one population type at a time; got $(join(fams, ", ")). " *
-            "Use one plot per type."))
         if !isempty(wanted)
-            state["sel"] = String["$(pops[p])::$(p)" for p in wanted]
-            state["popType"] = only(fams)
+            # the first family (in the first pop's priority order) every named pop is listed under
+            common = filter(f -> all(p -> f in _pop_fams(pops[p]), wanted), _pop_fams(pops[first(wanted)]))
+            isempty(common) && throw(BoardSpecError(
+                "plots[$i]: \"popPositions\" shows one population type at a time; got " *
+                "$(join(unique(_pop_fam_label(pops, p) for p in wanted), ", ")). Use one plot per type."))
+            fam = first(common)
+            state["sel"] = String["$fam::$(p)" for p in wanted]
+            state["popType"] = fam
         end
         if haskey(d, "frame")
             f = get(d, "frame", nothing)
