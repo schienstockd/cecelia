@@ -209,7 +209,8 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     `.pop_df(pops, cols, value_name, pop_type)` (a flow / clust / region population's cells on one
     existing segmentation, membership from Cecelia's gates), `.client`.
     `SCRATCH` (a Path): this session's folder in the project — save tables and figures there (matplotlib
-    is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools). It is a working
+    is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools; to show it to the
+    user, add_to_workbench with view "scratch" and that file). It is a working
     folder: an export drops it, and it is deleted 30 days after its last write (`scratch_kept_until` in
     the reply). Also `pd`, `np`,
     `LabelPropsView`, `PopUtils`. Read cell tables and images through these readers, never a raw .h5ad.

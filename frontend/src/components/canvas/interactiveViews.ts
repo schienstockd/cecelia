@@ -22,6 +22,7 @@ import PopPositionsView from '../plots/PopPositionsView.vue'
 import SetRunsView from '../plots/SetRunsView.vue'
 import SetPopulationsView from '../plots/SetPopulationsView.vue'
 import KeptAnalysisView from '../plots/KeptAnalysisView.vue'
+import ScratchFileView from '../plots/ScratchFileView.vue'
 
 // Registry of INTERACTIVE plot views (client/WebGL point clouds with per-point interaction, e.g.
 // 2D-canvas dot plots), keyed by a stable view id. This is the counterpart to SUMMARY plots — those are
@@ -53,6 +54,10 @@ export interface InteractiveView {
   // its panel holds (`filmstrip` captures frames) stays off, since clearing the canvas must lose only
   // the layout.
   workbench?: boolean
+  // Placed only by the agent, as one of its units (`add_to_workbench`): in no "+ Plot" picker, since the
+  // user has nothing to pick it with (the Scratch view's file is one only the agent knows). Its page
+  // flags still say where it shows, for the plot guide.
+  agentOnly?: boolean
   // NAMEABLE BY A PLUGIN, in `plugin.json` → `contributions.views` (PLUGINS_PLAN Decision 11), to show
   // on that plugin's custom module page. A separate opt-in rather than "any registered id", for two
   // reasons a plugin author cannot be expected to know: that page is the SUMMARY canvas, which renders
@@ -242,6 +247,12 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
     answers: 'What did a kept analysis run find — its tables and figures?',
     keywords: ['promoted', 'scratch', 'custom analysis', 'tables', 'results'],
     component: KeptAnalysisView, workbench: true, category: 'checks', sketch: 'resultFiles', rail: 'none' },
+  // One figure or table from the agent's scratch, shown and not kept (docs/todo/SCRATCH_VIEWS_PLAN.md →
+  // S1). Only the agent adds one (`add_to_workbench`, view "scratch"). Never on a board (not kept).
+  scratch: { label: 'Scratch',
+    answers: 'What did Claude just draw or tabulate in its scratch?',
+    keywords: ['agent', 'draft', 'not kept'],
+    component: ScratchFileView, workbench: true, agentOnly: true, category: 'checks', sketch: 'scratch', rail: 'none' },
   trackScheme: {
     label: 'Track timeline',
     answers: 'Which tracks overlap in time, to join or split them?',
@@ -347,7 +358,7 @@ export const viewOption = (key: string, v: Pick<InteractiveView, 'label' | 'answ
   ({ key, label: v.label, answers: v.answers, keywords: v.keywords, category: v.category, sketch: v.sketch })
 
 const options = (pick: (v: InteractiveView) => boolean): ViewOption[] =>
-  Object.entries(INTERACTIVE_VIEWS).filter(([, v]) => pick(v)).map(([key, v]) => viewOption(key, v))
+  Object.entries(INTERACTIVE_VIEWS).filter(([, v]) => !v.agentOnly && pick(v)).map(([key, v]) => viewOption(key, v))
 
 /** Views a MODULE PAGE offers in its "+ Plot" picker, by that page's flag. */
 export const pageViews = (flag: PageFlag): ViewOption[] => options(v => !!v[flag])

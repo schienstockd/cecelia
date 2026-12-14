@@ -756,7 +756,13 @@ def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
       - "populations" — one image's population tree, gates and counts, read-only: optional `image`
         (an image uid; default the set's first) and `popType` ("flow" gated cells, default, or "track");
       - "analysis" — one finished kept analysis run's tables and figures (promote_scratch keeps them):
-        `name` and `run`, both required (list_notebooks `keptAnalyses` lists the runs).
+        `name` and `run`, both required (list_notebooks `keptAnalyses` lists the runs);
+      - "scratch" — a figure or table YOU wrote with run_scratch (PNG, SVG, JPG, CSV, TSV), to show the
+        user a plot Cecelia does not have: `file` (a path from the reply's scratch_files_created, or
+        `<session>/<name>` under scratch/), optional `title`. Marked "Scratch" and not kept: it never
+        goes on a board, and it is gone when scratch is swept. A number you report from it still needs
+        promote_scratch. A unit shows the file as it was when added: after a redraw, add it again
+        (the earlier unit then says it was redrawn).
     The clustering views are not on the Workbench; put those on a board.
 
     There is no `compare_by`: what the plots compare across images is the Workbench's own control,
