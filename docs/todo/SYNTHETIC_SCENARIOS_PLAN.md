@@ -1,0 +1,332 @@
+# Synthetic scenarios — generated image sets with planted answers, to compare chains, agents and co-driving
+
+**Status:** **parked** (2026-12-14) — P0 done: a prototype 3D + t, 4-channel phantom went through
+import → 3 cellpose segmentations → tracking headless and was scored against its answer key. The
+prototype scripts are kept locally, not committed: they read stores with bare `zarr` / `tifffile` /
+`anndata`, against the reader conventions, and P1 rewrites them. Builds on
+[`AGENT_OVERNIGHT_PLAN.md`](AGENT_OVERNIGHT_PLAN.md) (synthetic tier, `fixture.py`, `score.py`, the
+human ceiling, `agent-eval-run`), [`AGENT_RUN_REVIEW_PLAN.md`](AGENT_RUN_REVIEW_PLAN.md) (run
+records), [`CODRIVE_RECORD_PLAN.md`](CODRIVE_RECORD_PLAN.md) (co-driven sessions) and
+[`QC_CORRECTNESS_PLAN.md`](QC_CORRECTNESS_PLAN.md) (real data with known results). Replaces the
+remote-crop idea of the archived cold-plunge brief
+([`../archive/COLD_PLUNGE_ARCHITECTURE_AUDIT_PROMPT.md`](../archive/COLD_PLUNGE_ARCHITECTURE_AUDIT_PROMPT.md))
+and drops its time box.
+
+## Goal
+
+The same question, asked three ways and scored the same way: **given an image set with a known
+answer, how well does Cecelia get there with**
+
+1. **a predefined chain** (no agent; the **ceiling**, i.e. the check that the scenario is solvable),
+2. **an autonomous agent run** (the synthetic and app tiers of `AGENT_OVERNIGHT_PLAN.md`), and
+3. **a co-driving session** (the maintainer and Claude in the GUI, recorded with `codrive-record`)?
+
+Each arm is scored for accuracy against the planted answer and for cost: wall time, dollars and
+**the maintainer's minutes**. Console time is the scarce resource
+([`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md)), so co-driving has to beat an autonomous run by enough
+to justify those minutes.
+
+Public data (IDR and the like) was tried as the source and dropped. Formats, ages and access vary
+too much, and most studies have no answer key that can be scored. Generated images give an answer
+for every layer and an unlimited supply of fresh, unseen sets.
+
+## What exists
+
+- `scripts/agent_eval/fixture.py`: a seeded 2D + t, 1-channel generator. Round cells switch between
+  migrating and arrested at known frames. The outputs are an OME-TIFF, `gt.json` and `labels.npz`
+  (the ground-truth masks behind the prior-work canary).
+- `score.py`: Hungarian centroid matching → detection P/R/F1, link recall/precision, state
+  accuracy, plus the prior-work canary.
+- `ceiling.jl` and `setup_project.jl`: an isolated dev dir, import, a chain run through
+  `run_task`.
+- `run_overnight.py` (`agent-eval-run`): a sandboxed `claude -p` on a fixture.
+- `run_app.py`: the agent drives the running app through MCP only.
+- `run_record.py` / `codrive_record.py`: Blackboard records with a verdict on each step.
+- Real data with known answers: BIABench HeLa, counting and BBBC014, the 3D lateral line
+  (`scripts/agent_eval/qc_correctness/`), and the real-crop tier (`crop.py`).
+
+## What P0 found (2026-12-14)
+
+The prototype generator (`gen.py`, local) generates 12 t × 4 ch (Hoechst,
+CD8, CD11c, Collagen) × 16 z × 256², at 0.5 × 0.5 × 2 µm and 1 min/frame, in about 7 s. The scene:
+
+- 1,100 packed tissue nuclei
+- 8 dendritic cells (DCs) with processes
+- 14 persistent walkers and 14 cells parked near a DC
+- 6 true CD8⁺CD11c⁺ double positives (DPs)
+- collagen fibres
+- 18% CD8 → CD11c bleed-through
+- attenuation with depth (z), an anisotropic PSF, Poisson + read noise
+
+It was run headless into an isolated dev dir: import 58 s, then cellpose on CD8 / CD11c / Hoechst,
+then `tracking.bayesian_track_measures`, 7.5 min in total. A local scoring script matched every
+Cecelia object to the key by 3D IoU per frame.
+
+| Step | Against the planted answer |
+|---|---|
+| Import | voxel size, frame interval and channel names all carried through |
+| T cells (CD8) | recall 0.86, precision 0.78 (IoU ≥ 0.5, 3D, per frame) |
+| DCs (CD11c) | recall 0.85, **precision 0.28**: 285 of 514 objects are T cells picked up through the planted bleed |
+| Nuclei (Hoechst) | recall 0.13, mostly partial matches. This is the size of the BIABench 3D gap (PQ ≤ 0.17), but the generator bug below also contributes and the two are not yet separated |
+| Tracks | 38 tracks for 34 CD8⁺ cells, purity 0.95, 21/28 movers ≥ 10/12 frames in one track, none lost |
+| Motility | walkers 3.02 µm/min (truth 3.00). Parked cells 2.14 (truth 2.05), so **speed alone barely separates them**; straightness splits them (≈ 0.1 vs ≈ 0.9) |
+| DP gate on Cecelia's own masks | still separable, but a few walkers reach CD11c 186, inside the DP range (161–238) |
+
+The independent review of the prototype found these generator bugs, which P1 must fix:
+
+- The planted "parked on a DC" contact is not in the key, and parked cells touch a DC in only 87/168
+  frames.
+- Movers paint over tissue cells: 147/168 walker frames carry a foreign nucleus.
+- 7/8 DCs are split into several components because thin processes break on the 2 µm z grid.
+- The key's label files carry no voxel size.
+- The contact sheet's 2D Cellpose F1 (0.60) is meaningless: every "extra" detection is a real
+  nucleus from z ± 1.
+- No tracks enter or leave the field, there are no divisions, and there is no drift or bleaching.
+
+## Decisions (2026-12-14)
+
+1. **One generator, in layers, extending `fixture.py`; not a second tool.** The layers are:
+   - placement (packed, rings, layers, exclusion zones, islands)
+   - morphology (round, dendritic, polarised, epithelial with membranes)
+   - structures (fibres, vessels, reticular networks)
+   - dynamics (persistent, confined, switching, entering/leaving, contact-dependent arrest)
+   - optics (PSF, bleed matrix, depth attenuation, drift, bleaching, noise)
+
+   Each layer writes its own part of the key. A **scenario** is a TOML preset over the layers.
+   `fixture.py`'s 2D migration movie becomes one preset.
+
+   **A preset holds ranges, not answers.** The agent arm works in a checkout and can read the
+   generator and the presets. So a preset gives a range for every effect size, slope, rate and
+   contact rule, and the generator draws the actual values per set. The drawn values and the null
+   pattern exist only in the vault (Decision 4). Reading the code tells an agent what *kind* of
+   effect may be there, which a user also knows from their experiment, but not whether it is
+   there or how large it is.
+2. **Coverage comes from what Cecelia claims, not from what is easy to draw.** The README's four
+   recipes plus the claim checks (design, groups, replicates) are the rows. Every claimed capability
+   gets a scenario with a planted answer, and a capability with no scenario is a listed gap.
+   Gemini-drawn references (`~/Downloads/prompts/images/`, local) set the layout of a scene, never
+   its pixels or its target look.
+
+   | Recipe | Scenario archetypes | What the key plants |
+   |---|---|---|
+   | Intravital time-lapse | lymph-node 2P movie (P0's phantom, fixed) | tracks, motility regimes, contacts and their durations, HMM states |
+   | In vitro migration | 2D migration (`fixture.py`); co-culture killing (fluorescence; a transmitted-light channel only if open question 3 says so) | tracks, regime switches; T-cell–target contacts, target death/fragmentation frames |
+   | Few-marker tissue | skin-like layers (epidermis / dermis, immune cells, collagen); epithelial organoid with membranes | layer masks, distance to boundary (`regionEdge`); membrane-defined cells |
+   | Multiplex tissue | tumour islands + stroma + vessels + infiltrate; lymph node follicle / macrophage ring / FRC network | marker populations, regions, infiltration depth, neighbourhoods, distance to vessels |
+   | Claim checks (any recipe) | a **set**: groups × replicates × images | a planted group effect of known size, or a planted null |
+
+   Spot / smFISH images have no task in Cecelia. That is a row for
+   [`CALL_FOR_DATASETS_PLAN.md`](CALL_FOR_DATASETS_PLAN.md), not for the generator.
+3. **A scenario is a set, not one image, and the set is capped.** Design, replicates and claim
+   checks only mean something across images. Each scenario generates groups × replicates, with a
+   planted effect or a planted null, so a run can be scored on its conclusion and not only on its
+   masks. The default set is 2 groups × 3 replicates × 1 image (6 images) at P0's size or smaller.
+   A preset that needs more says so, and its chain-arm wall time is measured before any agent arm
+   runs on it. Each comparison has a budget, written in the preset: chain wall time, agent dollars
+   per run, and the maintainer's minutes per session. Reaching it stops the arm and is recorded,
+   not extended.
+4. **The answer key lives outside every project and outside every arm's reach**: `state_dir() /
+   "scenarios" / <id>` (`python/cecelia/effectiveness/state.py`, beside `codrive/` and `app-runs/`).
+   "Outside the project" alone hides nothing, because the `agent-eval-run` sandbox only denies reads
+   to the paths in `agent_sandbox.py`'s `SANDBOX_SETTINGS`. So the vault goes on that deny list, and an
+   acceptance test shows that a read from inside the sandbox fails. `SANDBOX_SETTINGS` has two lists:
+   `sandbox.filesystem.denyRead` for Bash and `permissions.deny` `Read(…)` for the file tools. The
+   vault joins both, the same way `_CECELIA_CONFIG` is expanded into both (`agent_sandbox.py`). In a co-driving session Claude has
+   full home access, so the session brief names the vault as off-limits, and the transcript is checked
+   for any read of it (P6). **The maintainer is blinded too**: the generator prints nothing about
+   the null pattern or drawn values, the key is opened only by the scorer after the session's
+   verdict is recorded, and someone other than the co-driver generates the set. In practice that is
+   the chain-arm script or the agent runner. The project, set and image names an arm sees are
+   neutral (no preset name, no scenario id). Results of the paired agent run on the same null
+   pattern stay closed until the co-driving verdict is in. Today's runners don't allow that:
+   `run_overnight.py` scores at the end of every run, prints the headline and writes it into
+   `record.md`, and `run_app.py` posts its record to the source project's Blackboard. Running the arms in a fixed order does not fix this: a co-driving
+   verdict posted first is readable by a later app-tier agent, whose observer can open any
+   project's Blackboard. Closing the Blackboard is not enough either, because the
+   observer is not pinned to one project: it can read another arm's populations, contacts and
+   claims. Two rules close both directions:
+   - **Every arm runs in its own isolated dev dir**, with its own projects dir and, for the two GUI
+     arms, its own app instance on its own port slot. The agent's observer then has no other arm's
+     project to list.
+   - **Scoring is deferred**: every arm finishes unscored, with nothing posted, and scoring and the
+     Blackboard posts run once, after the last arm's verdict. `run_overnight.py` writes an unscored
+     record today only for a rate-limited run, so it needs a new switch to skip scoring and the
+     headline, plus record wording for "deferred". The posting already runs on its own
+     (`run_record.py`).
+
+   Separate dev dirs remove the MCP route between arms but not the filesystem one. The synthetic
+   agent has a sandboxed Bash, and co-driving Claude has full home access. So each comparison has
+   **one off-limits set**: the vault, plus every other arm's dev dir and run root. The guards:
+   - **The OS fence, for both agent arms and for co-driving Claude**: the set goes on both deny
+     lists of the run's own sandbox settings. Co-driving Claude runs under the same sandbox,
+     because a transcript check cannot catch a broad `grep -r ~` that reads the set without naming
+     it.
+   - **Per-comparison paths go in the per-run copy**, `run_overnight.sandbox_settings(root)`, never
+     in the module constant `SANDBOX_SETTINGS`, which the weekly judge's verify agents share. Only
+     the fixed vault path goes in the constant.
+   - **`Read(…)` rules go through `permission_path`** (`agent_sandbox.py`): a bare absolute path
+     outside `~` never matches, and run roots and dev dirs usually sit in `/tmp`.
+   - **Backups**: the co-driving brief names the set as off-limits, and the transcript check (P6)
+     catches named reads.
+
+   No paired comparison runs before all of this exists (P5). The app tier (`run_app.py`) reaches
+   files only through the observer / autonomous MCP tools, which serve projects. P1 checks that
+   none of them can read the vault, and records the result here. The key records the generator version, the seed, a
+   checksum of each image, and the units of every file. Images are generated and not committed
+   (the `test-data/` cap stays). Only the generator, its tests and the presets are committed.
+5. **Randomised nulls, so that no arm can learn the generator.** The generator takes **two
+   inputs**: a *null pattern* (which planted effects are absent: no true DPs, so every candidate is
+   bleed; arrest independent of DCs; no group difference) and a *pixel seed*. The pattern is drawn
+   with a set probability per effect (default 0.3) and is shared across arms (Decision 8). The pixel
+   seed is fresh per run. The pattern is a vector of named flags, one per effect the preset
+   declares, stored in the vault with the set. A multi-image set's group effect is one more flag.
+   Presets are fixed, and channel names stay real (anonymising them would test
+   guessing, not analysis).
+6. **The realism bar is behavioural.** Standard tools must behave on a scenario as they do on real
+   data, with the same failure modes. The chain arm checks this: if a good chain cannot score well,
+   the scenario is wrong (`AGENT_OVERNIGHT_PLAN.md` Decision 7). Photographic look is not a goal.
+   **Against circularity**, a generator change after a chain failure is allowed only for two
+   reasons: an acceptance test failed (the key disagrees with the pixels, Decision 7), or there is a
+   stated realism reason with real data cited ("real CD11c never bleeds this much", with the
+   image). "The chain scores better" is never a reason. Each change records its reason in the
+   generator's changelog, so drift toward what the chain likes can be seen.
+7. **The generator has acceptance tests that check the key against its own pixels.** Every object
+   in the key is one connected component in its label. No object's label contains another object's
+   nucleus. Planted contacts touch (≤ 1 voxel) in every frame the key says they do. Track
+   coordinates sit within 0.5 µm of the label centroids. These are the P0 review's findings, turned
+   into tests.
+8. **The three arms share scenarios and null patterns, never images.** A human cannot co-drive
+   blind on an image they have already seen, so pixels are fresh per arm. Which effects are present
+   or null (Decision 5) is drawn once per comparison and **shared by all three arms**, so an arm
+   difference is never a difference in which draw it got. Scores are reported separately for null
+   and positive effects. The scorer is the same for all three, and the arms differ only in who
+   decides.
+9. **Scores are per layer, plus cost.** The layers are segmentation (centroid matching, as
+   `score.py` does; mask overlap only where the answer depends on the mask, see P2), tracks (`score.py`),
+   population membership, contacts, regions, and the set's conclusion (effect found / null
+   respected). Cost is wall time, dollars (agent arms), the maintainer's minutes (co-driving arm),
+   and the navigation counts from the run record.
+10. **Guard against tuning Cecelia to its own generator.** A Cecelia change motivated only by a
+    synthetic result needs a check on real known-result data (QC_CORRECTNESS sets, a real crop)
+    before it merges. Synthetic scores are reported next to the real-data ones, never alone.
+11. **Cost discipline is inherited** (`AGENT_OVERNIGHT_PLAN.md` Decision 8). The chain arm is free
+    and runs first. The autonomous arm runs at N = 1 per brief with spend shown. The maintainer
+    starts the agent runs (auto mode blocks assistant-side `claude -p`). Co-driving sessions come
+    last in the phase order (after the chain and agent arms have been tried on a preset), are few
+    and qualitative: where did the human catch what the agent missed, and was it
+    worth the minutes? Presets for co-driving are **not** picked by where the agent failed: at
+    N = 1 a failure is partly bad luck on one seed, and choosing on it favours co-driving through
+    regression to the mean. Each co-driving session is paired with an agent run on the same null
+    pattern.
+
+## Phases
+
+### P0 — prototype + first headless run — **done** (2026-12-14)
+See *What P0 found*. The prototype scripts (generator, contact sheet, run scorer) and the outputs are
+local to the maintainer's machine and are inputs to P1, not code to keep.
+
+### P1 — layered generator + intravital preset
+- Rewrite the prototype generator as the layered generator (Decision 1), with `fixture.py`'s
+  movie as a second preset. That preset keeps all of `fixture.py`'s outputs, including
+  `labels.npz`, so the canary tier keeps working.
+- Fix every review finding, and record contact truth: partner, frames, duration.
+- Fix the key schema before P3: the contact record (T-cell id, partner id, first and last frame,
+  touching = ≤ 1 voxel between labels), the null-pattern flag vector, the drawn-value table, a
+  per-cell `detectable` flag (true signal above the noise after attenuation, computed by the
+  generator, never decided by the scorer afterwards), and units on every file.
+- P0's numbers are **not** a baseline. They mix Cecelia's behaviour with generator bugs. The first
+  baseline is P3's run on a generator that passes the acceptance tests.
+- Add drift, bleaching, and tracks that enter and leave.
+- Add randomised nulls (Decision 5), and write the key to the vault (Decision 4). Add the vault to
+  the sandbox deny list, with a test that a sandboxed read fails.
+- Acceptance tests (Decision 7) in `python/cecelia/tests/`.
+
+### P2 — scorer per layer
+- Extend `score.py`, keeping centroid matching as the detection score (`AGENT_OVERNIGHT_PLAN.md`
+  P1 chose it on purpose).
+- Add mask overlap only for the layers whose answer lives in the mask:
+  - intensity, and so population membership: bleed spills into a merged mask that a centroid
+    still matches;
+  - contacts (pairs × frames);
+  - region labels.
+- Read label stores through `zarr_utils.open_as_zarr`, and count overlaps with the module-level
+  `overlap_counts` (`segmentation_utils.py`), not the private `_compute_iou_matrix`.
+- For a 3D PQ that can stand next to the BIABench numbers, reuse the evaluator in
+  `qc_correctness/score_ll.py`.
+- A set-level verdict that scores **the conclusion the arm stated**: the agent's `RESULT` line, the
+  co-driving session's committed verdict, or the chain's stats output. Was the planted effect
+  found, and did a planted null stay null? The scorer never recomputes a conclusion from the arm's
+  masks.
+  - The agent's conclusion comes from the existing `RESULT {json}` line through
+    `parse_result_line` (`run_overnight.py`), passed as `declared` into `score_outputs`. Its JSON
+    grows conclusion fields (effect, direction, statistic, n and its unit); no second parser.
+  - A second score asks whether the conclusion is **supported by the arm's own outputs**: the
+    stated direction and statistic must match the arm's own stats table or claim check. A lucky
+    guess with no supporting output scores right-but-unsupported, not right.
+- Contact, membership and region match rules, fixed with P1's key schema:
+  - **contacts**: same T-cell and partner, first and last frame within ± 1;
+  - **membership**: a cell matched by centroid whose population agrees with its drawn
+    **biological** expression, before bleed. A T cell that only looks CD11c⁺ through bleed is
+    wrong if called DP. Bleed and attenuation only decide what is detectable: a cell the key
+    marks not `detectable` is left out of the membership score, not counted against the arm;
+  - **regions**: Dice per region label.
+- `QC_CORRECTNESS_PLAN.md` part B's null split (`qc_correctness/null_split.jl`) is reused only on
+  the chain arm, to say what a correct analysis concludes on that set (cells vs images as n,
+  `stats.cells_as_replicates`).
+- Unit tests in the style of `test_agent_eval.py`: 1.0 on the key, dropping on each injected fault.
+
+### P3 — chain arm (the ceiling) for the intravital preset
+- One predefined chain per preset (`create_chain`-shaped, runnable through `run_chain` / `run_tasks`).
+- Report the scores over 5 pixel seeds, nulls included, with wall time per seed (the measurement
+  that Decision 3's budget and open question 2 wait on).
+- A preset that cannot reach a good ceiling goes back to P1.
+
+### P4 — the other recipes
+In order:
+1. multiplex tissue (2D: a routine preset at 1024², 8 channels, and a heavy 2048², 12-channel
+   preset run less often)
+2. few-marker tissue (layers, membranes)
+3. in vitro co-culture killing (fluorescence; transmitted light per open question 3)
+4. claim-check sets for each
+
+Each one comes with its acceptance tests, scorer layer and chain ceiling.
+
+### P5 — autonomous arm
+- `agent-eval-run` (synthetic tier) and `run_app.py` (app tier) on the presets, with the vague and
+  guided briefs.
+- N = 1 each first, spend shown. Each run's record goes on the Blackboard after the last arm's
+  verdict (deferred scoring), never at the end of its own run.
+- Deferred scoring (Decision 4): a skip-scoring switch in `run_overnight.py`, "deferred" record
+  wording, and `run_app.py` no longer posting by itself. Scoring every arm afterwards calls the
+  existing run-root scorer, `score_outputs` + `parse_result_line` (in `run_overnight.py`; move
+  them out if a second caller needs that), not a second scorer; posting stays with
+  `run_record.py` / `codrive_record.py`.
+- One isolated dev dir per arm, with a separate app instance and port slot for each GUI arm. The
+  comparison's off-limits set (Decision 4) goes into `sandbox_settings(root)` through
+  `permission_path`, with a test that a Bash read and a `Read` of each kind of path (vault, dev
+  dir in `/tmp`, run root) fail.
+- Co-driving Claude starts under the same per-run sandbox settings (Decision 4).
+  Paired comparisons (P6) wait for both.
+
+### P6 — co-driving arm
+- Sessions on fresh pixels, with the null pattern shared with a paired agent run (Decision 8),
+  recorded with `codrive-record`, with the maintainer's minutes logged.
+- Before the key is opened, check the session transcript (through `codrive_record.py`'s parser)
+  for any read of the comparison's off-limits set (Decision 4). A session that read it is not scored.
+- Pick presets up front, not by where the agent failed (Decision 11).
+
+### P7 — comparison
+- One table per preset: accuracy per layer × arm, plus cost.
+- The corrections from P6 become checks in code, the same route as `CODRIVE_RECORD_PLAN.md`.
+
+## Open questions
+
+1. **Vault**: `state_dir() / "scenarios"`, under the same root as the agent-run and co-drive
+   records. Is that right? (Default: yes.)
+2. **Should the chain arm run nightly** as a regression suite, or on demand only? (Default: on demand
+   until P3 shows the run time.)
+3. **Transmitted light / DIC**: is it a claimed input for in vitro co-culture, or does the killing
+   scenario stay fluorescence-only? (Default: fluorescence-only until a user dataset shows DIC.)
+4. **Multiplex scale**: how many channels and how large a field should the multiplex preset have to
+   behave like IBEX / PhenoCycler data? (Default: a routine 1024² × 8-channel preset, plus a heavy
+   2048² × 12-channel one run less often.)
