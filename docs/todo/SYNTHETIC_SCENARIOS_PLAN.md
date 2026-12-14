@@ -12,6 +12,8 @@ remote-crop idea of the archived cold-plunge brief
 (`docs/archive/COLD_PLUNGE_ARCHITECTURE_AUDIT_PROMPT.md`, archived by PR #2939)
 and drops its time box.
 
+**P2 done (2026-12-15):** the scorer per layer and the per-arm results figure (see P2). P3 next.
+
 **Order (2026-12-14):** the chain and autonomous arms come first. Co-driving (P6) does not start
 until those two arms run, score and are presented (Decision 11).
 
@@ -292,11 +294,12 @@ Built in `scripts/agent_eval/synth/` (layers `placement` / `morphology` / `struc
   and is registered only in GUI mode and no-GUI chat, never in the eval runner.
 - Not in P1: the vault on the sandbox deny lists (the fixed path in `SANDBOX_SETTINGS`) and its
   sandboxed-read test go with the P5 groundwork (`agent_sandbox.py` / `run_overnight.py`), importing
-  `scenario_vault_dir()`. Until then `agent-eval-run` refuses a scenario set (`refuse_scenario_set`), so no
-  agent runs on a set the sandbox does not fence. Divisions are not planted. P2 reads the key in both
-  scorers: `score.py` and `run_overnight.score_outputs`, which still read the canary tier's `gt.json`.
+  `scenario_vault_dir()`. `agent-eval-run` refuses a scenario set unless `--defer-scoring`
+  (`refuse_scenario_set`). Divisions are not planted. P2 reads the key in `score_scenario.py`, reached
+  through `run_overnight.score_outputs`; `score.py`'s own CLI keeps the canary tier's `gt.json`.
 - `--pattern-from` refuses a set whose design (groups × replicates × images) differs from the one the
-  pattern was drawn for: every arm of a comparison shares it. `score.py` refuses a scenario set until P2.
+  pattern was drawn for: every arm of a comparison shares it. `score.py`'s CLI refuses a scenario set and
+  names `score_scenario.py --run-root`.
 
 Spec:
 - Rewrite the prototype generator as the layered generator (Decision 1), with `fixture.py`'s
@@ -315,7 +318,43 @@ Spec:
   done-note above).
 - Acceptance tests (Decision 7) in `python/cecelia/tests/`.
 
-### P2 — scorer per layer
+### P2 — scorer per layer — **done** (2026-12-15)
+Built: the layers in `scripts/agent_eval/score.py`, the run-root reader `score_scenario.py`
+(`--run-root ROOT [--declared FILE]` → `scored.json`, deferred; `run_overnight.score_outputs` delegates a
+scenario set to it), `pop_members.jl` (declared populations through `pop_df`), and the results figure
+`results_figure.py` + `results_figure.jl`. Tests: `python/cecelia/tests/test_synth_scorer.py`.
+- What an arm declares is its `RESULT {json}` line, grown with `segmentations` ({value name: marker}),
+  `populations` ({valueName, popType, path, markers}), `contacts` (a contact column and its partner
+  segmentation) and `conclusions` ({effect, direction, groups, statistic, value, n, nUnit, support}); the
+  field list is in `score_scenario.py`'s docstring. A chain arm has no record and passes `--declared`. A
+  segmentation with no declared marker is scored against the marker it fits best, marked `markerInferred`.
+  P3's chain arm declares every segmentation, so the baseline has no inferred rows.
+- Conclusion outcomes: right, right_unsupported (no row of the `support` file under the arm's project or
+  run root holds the stated statistic for the stated comparison — its groups, or for a no-group effect
+  its `measure`, and the stated measure where the row names one — and agrees with the stated direction:
+  read from the row's own medians in its own group order, `none` above p 0.05; a no-group row's
+  `direction`, else present / absent from its p), wrong, not_stated;
+  summed apart for planted effects and planted nulls. Rows are read in `_stats_result_dict`'s shape
+  (`plot_data.jl`), but Cecelia keeps no stats on disk (`stats.jl`: ephemeral), so P3 decides which
+  saved output an arm names as `support`. An arm can still write its own supporting file for a guess:
+  the score shows a consistent stated number exists, not that Cecelia computed it.
+- The briefs (`briefs/guided.md`, `vague.md`) still ask only for `valueName` / `stateColumn`: P5 adds the
+  `segmentations`, `populations`, `contacts` and `conclusions` fields to them, or every agent arm's
+  conclusions score `not_stated`.
+- Membership matches the arm's objects to every key cell, not only the segmentation's marker cells, so a
+  T cell in the DC segmentation called double positive is a false positive.
+- `agent-eval-run` now runs on a scenario set only with `--defer-scoring` (`refuse_scenario_set`).
+- First run (one chain on a 2 × 1 intravital set, CPU cellpose): T cells recall 0.98, precision 0.91–0.94,
+  link recall 0.90; DCs recall 1.0, precision 0.37–0.41, and 197/474 and 226/520 DC objects are T cells
+  through the bleed (the figure view's named failure). Not a baseline (P3 is).
+- The results figure rendered end to end on that set: per segmentation, the missed layer and the tracks,
+  drawn by `make_figure!`, plus the board. A mask coloured by populations draws cells outside them in the
+  parent's pale grey, so the missed layer carries both levels (`missed`, `found`) as pops.
+- Not built: no preset plants regions yet, so `score_regions` is tested on arrays only; `pq_3d` runs only
+  with a BIABench checkout (`--biabench`, `$BIABENCH`); the null split (`qc_correctness/null_split.jl`)
+  is for the chain arm's own stats and is wired in P3, which has the chain whose stats it reads.
+
+Spec:
 - Extend `score.py`, keeping centroid matching as the detection score (`AGENT_OVERNIGHT_PLAN.md`
   P1 chose it on purpose).
 - Add mask overlap only for the layers whose answer lives in the mask:

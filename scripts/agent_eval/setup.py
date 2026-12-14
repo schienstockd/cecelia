@@ -25,6 +25,8 @@ REPO = HERE.parents[1]
 
 def _load(name):
     key = f"agent_eval_{name}"
+    if key in sys.modules:   # one instance per sibling, as run_overnight's and score_scenario's loads
+        return sys.modules[key]
     spec = importlib.util.spec_from_file_location(key, HERE / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[key] = mod

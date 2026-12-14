@@ -209,15 +209,17 @@ class TestBlinding(_SetCase):
         out = json.loads(buf.getvalue())
         self.assertEqual(set(out), {"out", "set", "images"})
 
-    def test_agent_run_refuses_a_scenario_set(self):
-        """No agent run on a set until the vault is fenced and scoring reads the key: it would read the
-        key, then crash at scoring after spending its budget."""
+    def test_agent_run_refuses_a_scenario_set_unless_deferred(self):
+        """An agent run on a set scored at its own end would print and record the planted answer before the
+        comparison's other arms are in (Decision 4): refused, before any setup or spend, unless deferred."""
         import importlib.util
-        spec = importlib.util.spec_from_file_location("agent_eval_run_overnight", _AGENT_EVAL / "run_overnight.py")
-        runner = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = runner
-        spec.loader.exec_module(runner)
-        args = mock.Mock(fixture=str(self.out), root=str(self.out / "never"))
+        runner = sys.modules.get("agent_eval_run_overnight")   # the instance the scorer's loads share
+        if runner is None:
+            spec = importlib.util.spec_from_file_location("agent_eval_run_overnight", _AGENT_EVAL / "run_overnight.py")
+            runner = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = runner
+            spec.loader.exec_module(runner)
+        args = mock.Mock(fixture=str(self.out), root=str(self.out / "never"), defer_scoring=False)
         with mock.patch.object(runner.setup, "main") as setup_main, self.assertRaises(SystemExit):
             runner.run(args)
         setup_main.assert_not_called()
