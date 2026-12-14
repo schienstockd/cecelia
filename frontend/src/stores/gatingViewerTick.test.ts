@@ -91,6 +91,15 @@ describe('viewer tick after a gate write', () => {
     expect(held).toEqual([])
   })
 
+  it('a write names the image it ticks, so that viewer leaves the server push to the tick (#2947)', async () => {
+    const { g } = await setup()
+    reply = tree(0.1, '#00ff00')
+    await g.updatePop('/A', { colour: '#00ff00' })
+    const posts = (fetch as unknown as { mock: { calls: [string, { method?: string; body?: string }?][] } }).mock.calls
+      .filter(([, i]) => i?.method === 'POST')
+    expect(JSON.parse(posts.at(-1)![1]!.body!).viewerTickFor).toBe('img')
+  })
+
   it('the manager\'s viewer toggle refresh fetches nothing', async () => {
     const { g, tick } = await setup()
     await g.refreshOverlays()

@@ -594,6 +594,8 @@ coordinates live in **transformed** space; `xTicks`/`yTicks` give `{pos, label}`
 
 ### Mutate (POST, JSON body) — each returns `{tree, canUndo, canRedo}` and broadcasts `gating:pop-tree`
 
+An optional `viewerTickFor` (an image uid) in any mutation or undo/redo body is echoed on the push: the gating store sets it to the image whose viewer it pings itself, so that viewer skips the push (`docs/POPULATION.md` → *Live updates and manual apply*).
+
 | Path | Body (besides project/image/valueName/popType) |
 |---|---|
 | `/api/gating/pop/add` | `name`, `parent` (default `root`), `colour`, `show`, `gate` (gate spec) or `filter` `{measure,fun,values,default_all}` or `boolean` `{op,pops,not}`, `is_track`. Or `under` `[{parent, colour}]` with a `filter`: the same filter child under each parent, one change, all or none (the manager's bulk *Add tracked cells*). The GUI's — no MCP server may call it (they add through `add-gate`) |
