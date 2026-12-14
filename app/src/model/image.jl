@@ -1017,6 +1017,10 @@ const CALIBRATION_UNIT_META_KEYS = (AXIS_UNIT_META_KEYS..., PIXEL_UNIT_ASSUMED_K
 # a per-axis unit (PhysicalSizeXUnit) when the meta has one, else the shared PhysicalSizeUnit
 _meta_axis_length_unit(m, axis) = something(get(m, "PhysicalSize$(axis)Unit", nothing), get(m, "PhysicalSizeUnit", nothing), Some(nothing))
 
+# Two length-unit names for the same unit: same name, or both known with the same µm factor.
+_same_length_unit(a, b) = _unit_key(a) == _unit_key(b) ||
+    (fa = length_unit_um(a); fb = length_unit_um(b); !isnothing(fa) && fa == fb)
+
 # Whether a ratio of two axes' sizes means anything: both units convert to µm, or both are the same
 # unit. An unknown factor read as 1 makes a ratio between different units off by that factor.
 function _axes_um_comparable(m, a, b)

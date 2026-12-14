@@ -34,7 +34,7 @@ import { isTimeSeries } from '../utils/imageState'
 import { profileStorage } from '../utils/profileStorage'
 import { useSettingsStore } from '../stores/settings'
 import { bulkTurnsOn } from '../utils/tableSelection'
-import { allShown, loadThumb, parseShown, PREVIEW_PX, previewCaption, previewHtml, serializeShown, thumbsStorageKey, toggleAllShown, toggleShown } from '../utils/imageThumbs'
+import { allShown, loadThumb, parseShown, PREVIEW_PX, previewCaption, previewHtml, rowThumbKey, serializeShown, thumbsStorageKey, toggleAllShown, toggleShown } from '../utils/imageThumbs'
 import ThumbSlot from './ThumbSlot.vue'
 import type { TooltipBinding } from '../utils/tooltipOptions'
 import { setImageAttr } from '../utils/imageAttrApi'
@@ -664,14 +664,15 @@ function observeSlot(r: unknown, uid: string) {
 
 // `dataVersion` moves when a task finishes on the image, so a store rewritten in place is re-read.
 // (Read per uid: `bumpDataVersion` writes into the record in place, which a watch on the record misses.)
-watch([thumbsShown, thumbsSeen, images, () => images.value.map(i => project.dataVersion[i.uid] ?? 0).join()], () => {
+watch([thumbsShown, thumbsSeen, images, () => project.dataEpoch,
+       () => images.value.map(i => project.dataVersion[i.uid] ?? 0).join()], () => {
   const pu = projectMeta.current?.uid
   if (!pu) return
   for (const img of images.value) {
     if (!thumbShown(img)) continue
     if (thumbObserver && !thumbsSeen.value.has(img.uid)) continue
     const rev = project.dataVersion[img.uid] ?? 0
-    const key = `${img.uid}|${img.filepath ?? ''}|${rev}`
+    const key = rowThumbKey(img.uid, img.filepath, rev, project.dataEpoch)
     if (thumbKeys.get(img.uid) === key) continue
     thumbKeys.set(img.uid, key)
     thumbUrls.value = { ...thumbUrls.value, [img.uid]: '' }
@@ -686,7 +687,7 @@ watch([thumbsShown, thumbsSeen, images, () => images.value.map(i => project.data
 // Hover preview: a larger render of the same image (`PREVIEW_PX`, its own request, fetched on the first
 // hover) over its name and channels, through the app's tooltip. The row's thumbnail stands in until it lands.
 const previewUrls = ref<Record<string, string | null>>({})
-const previewKey = (img: CciaImage) => `${img.uid}|${img.filepath ?? ''}|${project.dataVersion[img.uid] ?? 0}`
+const previewKey = (img: CciaImage) => rowThumbKey(img.uid, img.filepath, project.dataVersion[img.uid] ?? 0, project.dataEpoch)
 function loadPreview(img: CciaImage) {
   const pu = projectMeta.current?.uid
   const key = previewKey(img)

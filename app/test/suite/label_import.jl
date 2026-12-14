@@ -133,6 +133,79 @@ end
           haskey(Cecelia.NOT_RUN_TASKS, "segment.importLabelsMeasure")
 end
 
+# A run Claude started (caller stamp `via: claude`, set from the autonomous MCP's headers) may not reach
+# outside its project through a `filePath` / `dirPath` param: `segment.importLabels` READS its paths,
+# `exportImages.ome_tiff` WRITES its `outDir`. The same params from the app (or the REPL) still pass.
+# docs/todo/SYNTHETIC_SCENARIOS_PLAN.md → Decision 4; issue #2955.
+@testset "path params of a run Claude started stay inside the project" begin
+    proj = create_project!(name = "fence-$(rand(1000:9999))")
+    img  = add_image!(add_set!(proj; name = "s"); name = "img")
+    pdir = Cecelia.img_project_dir(img)
+    claude, app = Dict{String,Any}("via" => "claude"), Dict{String,Any}("via" => "app")
+    fence = Cecelia.agent_path_fence(claude, pdir)
+    @test Cecelia.agent_path_fence(app, pdir) === nothing
+    @test Cecelia.agent_path_fence(Dict{String,Any}(), pdir) === nothing   # REPL: no stamp, no fence
+
+    imp, imp_m = Cecelia.ImportLabels(), Cecelia._task_from_fun_name("segment.importLabelsMeasure")
+    exp = Cecelia.ExportOmeTiff()
+    refused(f) = try f(); "" catch e; e isa ParamValidationError ? e.msg : rethrow() end
+    mktempdir() do vault                               # stands in for the scenario answer-key vault
+        key = joinpath(vault, "key_labels.tif"); touch(key)
+        inside = joinpath(pdir, "labels_in.tif"); touch(inside)
+        lab(p; nuc = "") = Dict{String,Any}("labelsPath" => p, "nucLabelsPath" => nuc)
+        out(d) = Dict{String,Any}("valueName" => "default", "outDir" => d)
+
+        # agent: a vault read and a write into another dir are refused, naming the param
+        m = refused(() -> Cecelia.validate_params(imp, lab(key); path_fence = fence))
+        @test occursin("'labelsPath'", m) && occursin("outside this project", m)
+        @test occursin("'nucLabelsPath'",
+                       refused(() -> Cecelia.validate_params(imp, lab(inside; nuc = key); path_fence = fence)))
+        @test occursin("'labelsPath'",                   # the composite a user picks forwards the fence
+                       refused(() -> Cecelia.validate_params(imp_m, lab(key); path_fence = fence)))
+        @test occursin("'outDir'", refused(() -> Cecelia.validate_params(exp, out(vault); path_fence = fence)))
+        # `..` and a not-yet-existing destination below an outside dir do not slip through
+        @test !isempty(refused(() -> Cecelia.validate_params(exp, out(joinpath(pdir, "..", "x")); path_fence = fence)))
+        @test !isempty(refused(() -> Cecelia.validate_params(exp, out(joinpath(vault, "new", "dir")); path_fence = fence)))
+        # nor does a link inside the project that points out of it
+        link = joinpath(pdir, "link_out")
+        if (try symlink(vault, link); true catch; false end)
+            @test !isempty(refused(() -> Cecelia.validate_params(imp, lab(joinpath(link, "key_labels.tif"));
+                                                                path_fence = fence)))
+            # a destination that does not exist yet is resolved through its existing parent
+            @test !isempty(refused(() -> Cecelia.validate_params(exp, out(joinpath(link, "new", "dir"));
+                                                                path_fence = fence)))
+        end
+        # the error does not say whether a path outside exists
+        @test occursin("outside this project",
+                       refused(() -> Cecelia.validate_params(imp, lab(joinpath(vault, "nope.tif")); path_fence = fence)))
+
+        # agent: inside the project, or the default export folder, passes
+        @test Cecelia.validate_params(imp, lab(inside); path_fence = fence) === nothing
+        @test Cecelia.validate_params(exp, out(joinpath(pdir, "exports", "new")); path_fence = fence) === nothing
+        @test Cecelia.validate_params(exp, out(Cecelia.default_export_dir()); path_fence = fence) === nothing
+        @test Cecelia.validate_params(exp, out(""); path_fence = fence) === nothing   # empty = the default
+
+        # app (GUI): the same params pass — an import from anywhere is normal there
+        gui = Cecelia.agent_path_fence(app, pdir)
+        @test Cecelia.validate_params(imp, lab(key; nuc = key); path_fence = gui) === nothing
+        @test Cecelia.validate_params(imp_m, lab(key); path_fence = gui) === nothing
+        @test Cecelia.validate_params(exp, out(vault); path_fence = gui) === nothing
+
+        # wiring: `run_task` fences on the run's caller stamp — what run_task (WS task:run) and every
+        # chain node (execute_task → run_task with the run's caller) go through — before queueing
+        @test_throws ParamValidationError run_task(imp, img, lab(key); caller = claude, on_log = _ -> nothing)
+        @test_throws ParamValidationError run_task(exp, img, out(vault); caller = claude, on_log = _ -> nothing)
+        # …and a chain Claude started fails the node on the fence
+        tpl = ChainTemplate("fence-chain",
+            [ChainNode(id = "n1", fn = "segment.importLabels", scope = "image", params = lab(key))], ChainEdge[])
+        logs = String[]
+        run = run_chain(proj, [img.uid]; template = tpl, caller = claude, on_log = l -> push!(logs, l))
+        @test run.image_states[img.uid]["n1"].status == NODE_FAILED
+        @test any(l -> occursin("'labelsPath' is outside this project", l), logs)
+    end
+    rm(proj.root; recursive = true)
+end
+
 @testset "label import end to end — import → registered labels → label_props" begin
     mktempdir() do dir
         img, paths = _label_import_project(dir)

@@ -16,6 +16,11 @@ nothing is lost) — is deleted by `--remove`, only if the branch hasn't moved s
 STRAY — no PR after two weeks, or commits pushed after its PR — is printed with the delete command
 for a person. Open PRs, `main` and `judge-assets` are never listed.
 
+`--remove` also fast-forwards the main checkout's `main` to origin/main (`--keep-main` skips it) —
+only when it is on `main` with no tracked change, no stash on `main`, no commit of its own and no
+Claude session working in it; otherwise it says why it was kept. Running processes don't stop it:
+they keep the code they loaded until they restart.
+
 Fact gathering (git, gh, /proc, Claude Code's session files) is kept apart from `classify`, which is pure, so the tests drive
 the bucket rules with made-up facts and never touch a real repo.
 """
@@ -386,6 +391,68 @@ def remove(rows, primary: str) -> list[str]:
     return log
 
 
+# ── the main checkout's `main` ──────────────────────────────────────────────────────────────
+
+@dataclasses.dataclass
+class PrimaryFacts:
+    """Everything `classify_primary` needs about the main checkout."""
+    branch: str | None = "main"
+    changes: int = 0                 # tracked files changed or staged (untracked ones don't count)
+    stashes: int = 0                 # stash entries on `main`
+    local_commits: bool = False      # HEAD is not an ancestor of origin/main
+    behind: int = 0                  # commits origin/main has that HEAD doesn't
+    sessions: list[tuple[str, str]] = dataclasses.field(default_factory=list)
+
+
+def classify_primary(p: PrimaryFacts) -> tuple[bool, str]:
+    """(fast-forward?, one-line reason). Only a plain fast-forward of an untouched `main` nobody is
+    working in: anything else is left for a person. A running process is no reason to wait — it keeps
+    the code it loaded until it restarts."""
+    if p.branch != "main":
+        return False, f"on {p.branch or '(detached)'}, not main"
+    if p.sessions:
+        return False, ", ".join(f"session {name} ({status})" for name, status in p.sessions)
+    if p.changes:
+        return False, f"{p.changes} uncommitted change{'s' if p.changes != 1 else ''}"
+    if p.stashes:
+        return False, f"{p.stashes} stash entr{'y' if p.stashes == 1 else 'ies'} on main"
+    if p.local_commits:
+        return False, "main has commits that aren't in origin/main"
+    if not p.behind:
+        return False, "up to date"
+    return True, f"{p.behind} commit{'s' if p.behind != 1 else ''} behind origin/main"
+
+
+def gather_primary(primary: str, sessions: list[Session] = ()) -> PrimaryFacts:
+    branch = git_output("symbolic-ref", "--quiet", "--short", "HEAD", cwd=primary)
+    status = git_output("status", "--porcelain", "--untracked-files=no", cwd=primary)
+    behind = git_output("rev-list", "--count", "HEAD..origin/main", cwd=primary)
+    return PrimaryFacts(
+        branch=branch.strip() if branch else None,
+        changes=len([l for l in status.splitlines() if l.strip()]) if status is not None else 1,
+        stashes=stash_counts(primary).get("main", 0),
+        local_commits=git_output("merge-base", "--is-ancestor", "HEAD", "origin/main", cwd=primary) is None,
+        behind=int(behind.strip()) if behind and behind.strip().isdigit() else 0,
+        sessions=sessions_under(primary, list(sessions)))
+
+
+def advance_primary(primary: str) -> str:
+    """Fast-forward the main checkout's `main` to origin/main when `classify_primary` allows it,
+    re-checked now. `merge --ff-only` itself refuses to overwrite a local change, so an edit made
+    between the check and the merge is kept. Returns one log line."""
+    sessions = live_sessions()
+    if sessions is None:
+        return "main checkout kept: couldn't read Claude sessions"
+    go, why = classify_primary(gather_primary(primary, sessions))
+    if not go:
+        return f"main checkout kept: {why}"
+    before = git_output("rev-parse", "--short", "HEAD", cwd=primary)
+    if git_output("merge", "--ff-only", "--quiet", "origin/main", cwd=primary) is None:
+        return f"FAILED  git merge --ff-only origin/main in {primary}"
+    after = git_output("rev-parse", "--short", "HEAD", cwd=primary)
+    return f"advanced main {(before or '').strip()}..{(after or '').strip()} ({why.split(' behind')[0]})"
+
+
 def delete_branch(branch: str, head: str, primary: str) -> str:
     """Delete the local branch of a SAFE worktree just removed; returns the log suffix.
 
@@ -411,6 +478,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--remove", action="store_true", help="remove SAFE worktrees and prune DEAD entries")
     ap.add_argument("--no-fetch", action="store_true", help="skip `git fetch --prune origin`")
     ap.add_argument("--local-only", action="store_true", help="leave GitHub branches out")
+    ap.add_argument("--keep-main", action="store_true",
+                    help="with --remove, don't fast-forward the main checkout's main to origin/main")
     ap.add_argument("--summary", action="store_true",
                     help="print only `N removable, M dead — …` (nothing when both are 0); "
                          "the bootstrap-worktree nudge")
@@ -440,8 +509,12 @@ def main(argv: list[str] | None = None) -> int:
         print()
         for line in remove(rows, primary) + remove_remote(remote, primary):
             print(line)
+        if not args.keep_main:
+            print(advance_primary(primary))
         print(f"\ndisk: {before} → {disk_free(primary)}")
     else:
+        go, why = classify_primary(gather_primary(primary, sessions))
+        print(f"\nmain checkout: {why}" + (" — --remove fast-forwards it" if go else ""))
         n = sum(b in (SAFE, DEAD) for _, b, _ in rows) + sum(b == GONE for _, b, _ in remote)
         print(f"\ndisk: {before}.  {n} removable — rerun with --remove." if n else f"\ndisk: {before}")
     return 0

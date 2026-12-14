@@ -313,7 +313,9 @@ function api_images_meta_set(body_bytes::Vector{UInt8})
         sync_fields = fields
         _mutate_images!(project_uid, [String(image_uid)]) do img
             # a JSON `null` deletes the key (e.g. clearing a stale PhysicalSizeZ_raw marker once a
-            # trusted value replaces an auto-corrected one); an edited axis drops its per-axis unit
+            # trusted value replaces an auto-corrected one); an edited axis drops its per-axis unit.
+            # A shared-unit change pins the axes not sent, so convert a legacy raw axis first.
+            Cecelia.repair_axes_before_unit_edit!(img.meta, img_filepath(img, VERSIONED_DEFAULT_VAL), fields)
             sync_fields = Cecelia.apply_calibration_edit!(img.meta, fields)
         end
 

@@ -1301,6 +1301,14 @@ Apply, or switching manual apply off, runs everything held; Discard leaves held 
 - **anything else** (a task rewrote the table, the document switched) — `all`, the whole payload,
   which is also what a bare `<imageUid>:<ts>` tick from an older pinger means.
 
+A write the main window's gating store did not make — Claude's `set_gate`, a copy onto this image,
+a cluster write mirrored here — sends no ping. The viewer also follows the server's `gating:pop-tree`
+push and turns it into the same tick (`pushTick`): the look of the pops whose colour / show moved,
+the populations when membership did, nothing for a pick. The store's own writes carry `viewerTickFor`
+(the image whose viewer it pings), echoed on the push, so that viewer leaves them to the ping and a
+held look stays held until Apply. A held membership edit does show early if another writer then moves
+a gate: that refetch reads the populations as the server has them.
+
 Held pings widen rather than replace (`widerScope`): a held gate move then a colour change still
 refetches the populations at Apply. Measured on a 608k-cell × 100-frame movie: the payload a gate
 ping fetched was the whole movie (42 MB, 0.12–0.3 s server, ~0.11 s to parse); a membership change

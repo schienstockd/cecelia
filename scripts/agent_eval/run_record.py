@@ -615,7 +615,7 @@ def main(argv=None) -> int:
                 pathlib.Path(a.projects_dir).expanduser() if a.projects_dir else None,
                 pathlib.Path(a.dry_run).expanduser() if a.dry_run else None, a.ask_why, a.claude,
                 not a.no_stage_boards)
-    if "entryId" in out:     # where the next re-run finds the entry to revise (run_app.py keeps it there too)
+    if "entryId" in out:     # where the next re-run finds the entry to revise
         rec_path = pathlib.Path(a.root).expanduser().resolve() / "record.json"
         rec = json.loads(rec_path.read_text(encoding="utf-8")) if rec_path.exists() else {}
         write_json_atomic(rec_path, {**rec, "blackboard": out}, indent=2)

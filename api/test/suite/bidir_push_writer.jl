@@ -20,19 +20,25 @@
         Dict{String,Any}("surface" => "viewer_frame", "imageUid" => "1SqevM",
                          "t" => 3, "z" => 7))
     @test m1 == "[cecelia] shared capture cap-20260919T140000-abcdef from project zolIMa " *
-                "(viewer_frame, image 1SqevM, t=3, z=7). Read it with " *
+                "(viewer_frame, image 1SqevM, t=3, z=7). " * CAPTURE_SENDER_LINE * " Read it with " *
                 "get_capture(\"zolIMa\", \"cap-20260919T140000-abcdef\")."
 
     # A UI-surface capture with no image / t / z reads cleanly — parts that are empty are
     # dropped rather than showing "()" or "image ".
     m2 = format_capture_message("p", "cap-x", Dict{String,Any}("surface" => "ui"))
-    @test m2 == "[cecelia] shared capture cap-x from project p (ui). Read it with " *
+    @test m2 == "[cecelia] shared capture cap-x from project p (ui). " * CAPTURE_SENDER_LINE *
+                " Read it with " *
                 "get_capture(\"p\", \"cap-x\")."
 
     # Zero-address capture (address stripped or absent) still names project + id.
     m3 = format_capture_message("p", "cap-y", nothing)
     @test occursin("[cecelia] shared capture cap-y from project p", m3)
     @test occursin("get_capture(\"p\", \"cap-y\")", m3)
+
+    # The receiver must learn the app sent it, not a Claude session (Claude Code's own label says
+    # otherwise) — and the line never names a person.
+    @test occursin("not by another Claude session", CAPTURE_SENDER_LINE)
+    @test occursin("person driving the app", CAPTURE_SENDER_LINE)
 end
 
 @testset "API: push_capture_notification without pairing ⇒ :not_paired, silent" begin

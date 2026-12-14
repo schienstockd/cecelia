@@ -137,3 +137,82 @@ end
     @test st == 200 && JSON3.read(body).replEnabled == true
     @test _repl("1+1")[1] == 200                      # enabled again
 end
+
+# ── A module reload reaches the runner ────────────────────────────────────────
+# The runner runs module-page and run_task tasks but loaded the modules folder only at start, so a
+# module added later (promote_scratch, a plugin install, Reload) was "Unknown task" there. Every API
+# load goes through `_load_custom_modules_everywhere!`, which forwards to a live runner — and does not
+# fail when the runner is down.
+@testset "API: a custom-modules reload is forwarded to the runner" begin
+    cfg = mktempdir(); mkpath(joinpath(cfg, "modules"))
+    hits = Ref(0)
+    server = Cecelia.HTTP.listen!("127.0.0.1", 0) do stream
+        Cecelia.HTTP.URI(stream.message.target).path == "/modules/reload" && (hits[] += 1)
+        Cecelia._runner_stream(stream)
+    end
+    old_port = _RUNNER.port
+    old_tok  = Cecelia._RUNNER_TOKEN[]
+    Cecelia._RUNNER_TOKEN[] = ""                       # the in-process runner accepts any caller
+    try
+        withenv("CECELIA_DEV_DIR" => cfg, "CECELIA_DEV" => "1", "CECELIA_RUNNER" => "1") do
+            _RUNNER.port = Cecelia.HTTP.port(server)
+            res = _load_custom_modules_everywhere!()
+            @test hits[] == 1
+            @test isempty(res.failed)
+            # Runner down: the local load still answers, nothing throws.
+            close(server)
+            @test _load_custom_modules_everywhere!() isa NamedTuple
+            # Each caller uses it: the helper's own call is the only direct load left. Another one is
+            # a reload that skips the runner — the bug again.
+            n = sum(f -> count("Cecelia.load_custom_modules!()", read(joinpath(API_TEST_DIR, "..", "src", f), String)),
+                    ("routes.jl", "plugins_api.jl"))
+            @test n == 1
+        end
+    finally
+        try; close(server); catch; end
+        _RUNNER.port = old_port
+        Cecelia._RUNNER_TOKEN[] = old_tok
+    end
+end
+
+# `plugin_remove!` checks this process's tasks only; with the runner on, a plugin's tasks run THERE.
+# Removing must ask the runner (and refuse when it cannot), then prune the runner's registry.
+@testset "API: removing a plugin asks the runner what is running" begin
+    cfg  = mktempdir()
+    plug = joinpath(Cecelia.plugins_dir(cfg), "probePlug"); mkpath(joinpath(plug, "probeCat"))
+    write(joinpath(plug, Cecelia.PLUGIN_MANIFEST), JSON3.write(Dict("name" => "probePlug")))
+    write(joinpath(plug, "probeCat", "x.json"),
+          JSON3.write(Dict("fun_name" => "probeCat.x", "label" => "x", "resource_pool" => "cpu",
+                           "scope" => "image", "params" => [])))
+    running = Ref(Any[Dict("id" => "t1", "fun_name" => "probeCat.x")])
+    reloads = Ref(0)
+    fake = Cecelia.HTTP.serve!("127.0.0.1", 0) do req
+        path = Cecelia.HTTP.URI(req.target).path
+        path == "/modules/reload" && (reloads[] += 1;
+            return Cecelia.HTTP.Response(200, JSON3.write((; ok = true, loaded = [], removed = [], failed = []))))
+        path == "/api/tasks" && return Cecelia.HTTP.Response(200, JSON3.write(running[]))
+        Cecelia.HTTP.Response(404, "{}")
+    end
+    old_port = _RUNNER.port
+    try
+        withenv("CECELIA_DEV_DIR" => cfg, "CECELIA_DEV" => "1", "CECELIA_RUNNER" => "1") do
+            _RUNNER.port = Cecelia.HTTP.port(fake)
+            body() = Vector{UInt8}(JSON3.write((; name = "probePlug")))   # fresh: `String(body)` empties it
+            st, msg = api_plugins_remove(body())
+            @test st == 409 && occursin("probeCat.x", msg)
+            @test isdir(plug)                                  # nothing deleted under the run
+            running[] = Any[]
+            st, _ = api_plugins_remove(body())
+            @test st == 200 && !isdir(plug)
+            @test reloads[] == 1                               # the runner drops the removed tasks
+            # A runner that cannot be read is not "idle".
+            mkpath(plug); write(joinpath(plug, Cecelia.PLUGIN_MANIFEST), JSON3.write(Dict("name" => "probePlug")))
+            close(fake)
+            st, _ = api_plugins_remove(body())
+            @test st == 409 && isdir(plug)
+        end
+    finally
+        try; close(fake); catch; end
+        _RUNNER.port = old_port
+    end
+end

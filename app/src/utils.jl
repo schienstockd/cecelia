@@ -17,21 +17,34 @@ outside the process (a bundle manifest, a request) before it becomes a path. Sam
 `_valid_asset_id`."""
 valid_uid(uid::AbstractString) = occursin(r"^[A-Za-z0-9_-]+\z", uid)
 
+# `realpath` of the deepest part of `p` that exists, the rest joined on lexically
+function _realpath_existing(p::AbstractString)::String
+    p = abspath(p)
+    rest = String[]
+    while !ispath(p)
+        parent = dirname(p)
+        parent == p && return joinpath(p, reverse(rest)...)     # nothing exists, not even the root
+        push!(rest, basename(p)); p = parent
+    end
+    isempty(rest) ? realpath(p) : joinpath(realpath(p), reverse(rest)...)
+end
+
 """
     path_inside(root, path; or_root = false, resolve = false) -> Bool
 
 Is `path` (made absolute, `..` resolved) strictly inside directory `root` — or, with `or_root`, `root`
 itself? Compares with a trailing separator, so `/x/dist_old/a` is not inside `/x/dist` — the
 bare-prefix bug (security audit F14). Lexical: symlinks are not followed, so a path that does not
-exist yet can be checked. With `resolve`, each of `root` and `path` that exists is `realpath`ed first,
+exist yet can be checked. With `resolve`, each of `root` and `path` is `realpath`ed first (a path that
+does not exist yet through its deepest existing folder, so a temp root behind a link, macOS `/var` →
+`/private/var`, still contains it),
 so a symlink inside `root` pointing out of it is outside: for serving files a third party wrote (the
 agent's scratch, `scratch_file`).
 """
 function path_inside(root::AbstractString, path::AbstractString; or_root::Bool = false,
                      resolve::Bool = false)::Bool
     if resolve
-        ispath(root) && (root = realpath(root))
-        ispath(path) && (path = realpath(path))
+        root, path = _realpath_existing(root), _realpath_existing(path)
     end
     r = rstrip(abspath(root), ['/', '\\'])
     p = abspath(path)

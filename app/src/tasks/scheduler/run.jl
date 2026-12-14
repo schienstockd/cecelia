@@ -73,7 +73,8 @@ function run_task(task::CciaTask, img::CciaImage, params::Dict{String,Any};
         pool_name = "hpc"
     end
     params = resolve_run_params(task, params, img)   # sections, group order, spec defaults, axis guards
-    validate_params(task, params)
+    # A run Claude started may not reach outside its project through a path param (path_fence.jl).
+    validate_params(task, params; path_fence = agent_path_fence(caller, img_project_dir(img)))
     # Axis gating — raises TaskApplicabilityError before we occupy a pool slot. Chain executor
     # calls task_applies directly and skips (rather than raising) so mixed-image chains work.
     task_applies(task, img) ||
@@ -127,7 +128,7 @@ function run_task(task::CciaTask, imgs::Vector{CciaImage}, params::Dict{String,A
     target === TARGET_HPC &&
         throw(ArgumentError("$(_fun_name_from_task(task)) runs over a whole set and cannot run on the cluster"))
     params = resolve_run_params(task, params, imgs)  # as above; axis guards intersect across the set
-    validate_params(task, params)
+    validate_params(task, params; path_fence = agent_path_fence(caller, img_project_dir(first(imgs))))
     # Set-scope tasks (behaviour/hmm) fit jointly across the whole vector — a static image inside
     # the set would break the fit, so gate on ALL images satisfying the requirement.
     for img in imgs

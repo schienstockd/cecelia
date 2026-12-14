@@ -1106,7 +1106,9 @@ export function activeGeometryOpts(
   return { version: img.activeValueName ?? null, rev: `${img.filepath ?? ''}|${dataRev ?? 0}` }
 }
 
-/** Drop cached geometry — call after anything that can change a version's extent (crop, correction). */
+/** Drop cached geometry — call after anything that can change a version's extent (crop, correction),
+ *  and wherever `project.dataVersion` is reset (a project load): a `rev` counted from 0 again would
+ *  otherwise hit the extent cached for the store before an in-place re-run. */
 export function clearFrameGeometryCache(): void { _geomCache.clear() }
 
 /** The advisory watch's key: the param, its value, its advisor's `reloadOn` and each image's data

@@ -141,13 +141,33 @@ export function axisInSharedUnit(img: AxisUnitImage, axis: LengthAxis): { value:
   return { value, unit: own }
 }
 
+/** Two length-unit names for the same unit: same name, or both known with the same µm factor. */
+function sameLengthUnit(a: unknown, b: unknown): boolean {
+  const key = (u: unknown) => (typeof u === 'string' && u.trim() ? u.trim().toLowerCase() : null)
+  if (key(a) === key(b)) return true
+  const fa = lengthUnitUm(key(a)), fb = lengthUnitUm(key(b))
+  return fa != null && fa === fb
+}
+
 /** The image's `extraMeta` after a calibration edit `fields` lands, mirroring
- *  `apply_calibration_edit!`: an edited axis takes the unit sent with it, or loses its own. */
+ *  `apply_calibration_edit!`: an edited axis takes the unit sent with it, or loses its own. Given the
+ *  image `before` the edit, an edit that changes the shared unit pins each axis it doesn't send to its
+ *  old unit (`_pin_untouched_axis_units!`) — else that axis's number is read in the new unit. */
 export function extraMetaAfterCalibrationEdit(
   extraMeta: Record<string, string | number | boolean> | undefined,
   fields: Record<string, unknown>,
+  before?: AxisUnitImage,
 ): Record<string, string | number | boolean> {
   const out = { ...(extraMeta ?? {}) }
+  if (before && 'PhysicalSizeUnit' in fields && !sameLengthUnit(before.physicalSizeUnit, fields.PhysicalSizeUnit)) {
+    const old = before.physicalSizeUnit?.trim() ? before.physicalSizeUnit : 'micrometer'
+    for (const A of ['X', 'Y', 'Z'] as const) {
+      const key = `PhysicalSize${A}Unit`
+      if (`PhysicalSize${A}` in fields || key in fields || typeof out[key] === 'string') continue
+      const v = before[`physicalSize${A}`]
+      if (typeof v === 'number' && Number.isFinite(v)) out[key] = old
+    }
+  }
   // an XY scale entered by a person is no longer the import's assumed one (`apply_calibration_edit!`);
   // the unit alone does not count — a Z-only edit sends it too
   if ('PhysicalSizeX' in fields || 'PhysicalSizeY' in fields) delete out.PhysicalSizeUnitAssumed
@@ -157,6 +177,19 @@ export function extraMetaAfterCalibrationEdit(
     else if (`PhysicalSize${A}` in fields) delete out[key]
   }
   return out
+}
+
+/** After a calibration edit is posted: patch each target's store copy at once (`patchFor`, the local
+ *  mirror), then re-read it from the backend, whose result wins. The mirror can't see what the backend
+ *  did beyond the merge — `repair_axes_before_unit_edit!` converting a legacy axis before the pin. */
+export async function settleCalibrationEdit(
+  uids: string[],
+  patchFor: (uid: string) => Record<string, unknown>,
+  update: (uid: string, patch: Record<string, unknown>) => void,
+  refresh: (uid: string) => Promise<void>,
+): Promise<void> {
+  for (const u of uids) update(u, patchFor(u))
+  await Promise.all(uids.map(refresh))
 }
 
 /** The calibration-edit fields for one axis of the editor form. The form shows each axis in the

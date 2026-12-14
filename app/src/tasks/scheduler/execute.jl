@@ -134,7 +134,9 @@ function execute_task(req::TaskRequest;
     task_struct = try
         _task_from_fun_name(req.fun_name)
     catch
-        on_log("[ERROR] Unknown task: $(req.fun_name)")
+        # Says which process: with the detached runner up, a module added since it started is known to
+        # the API server and not here until a modules reload reaches the runner.
+        on_log("[ERROR] Unknown task: $(req.fun_name) (not registered in this process; a module added since it started needs a modules reload)")
         on_status("failed", req.image_uid, String[], "")
         return :failed
     end

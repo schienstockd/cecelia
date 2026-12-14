@@ -17,6 +17,7 @@ import tempfile
 import uuid
 
 from cecelia.effectiveness.claude_cli import limit_resets_at, rate_limit, synthetic_limit, with_reset
+from cecelia.effectiveness.state import scenario_vault_dir
 
 #: The keyring's, ssh-agent's and gpg-agent's sockets (Linux): out of Bash's reach.
 _RUNTIME = [p for p in ([f"/run/user/{os.getuid()}"] if hasattr(os, "getuid") else []) if os.path.isdir(p)]
@@ -24,7 +25,22 @@ _RUNTIME = [p for p in ([f"/run/user/{os.getuid()}"] if hasattr(os, "getuid") el
 #: Cecelia's config dirs hold `api-token` — with it, the agent could drive the live backend (security
 #: audit F13). The installed app's, and a dev dir named in this process's env. Tests never need them:
 #: `app/test/runtests.jl` makes its own temp config.
-_CECELIA_CONFIG = ["~/.cecelia"] + [d for d in [os.environ.get("CECELIA_DEV_DIR", "").strip()] if d]
+_CECELIA_CONFIG = ["~/.cecelia"] + [str(pathlib.Path(d).expanduser().resolve())
+                                    for d in [os.environ.get("CECELIA_DEV_DIR", "").strip()] if d]
+
+
+def permission_path(path: pathlib.Path) -> str:
+    """`path` as a permission-rule path: `~/…` under home, `//…` (absolute) otherwise. A bare
+    absolute path in a rule is read as relative to the project, so it never matches."""
+    try:
+        return "~/" + path.resolve().relative_to(pathlib.Path.home().resolve()).as_posix()
+    except ValueError:
+        return "/" + path.resolve().as_posix()
+
+
+#: The synthetic scenarios' answer keys (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4). Resolved here,
+#: at import, like `_CECELIA_CONFIG`; `permission_path` turns it into a `Read(…)` rule that matches.
+_SCENARIO_VAULT = scenario_vault_dir().expanduser().resolve()
 
 # Probed against Claude Code: the sandbox wraps Bash only (bubblewrap on Linux; needs an AppArmor profile
 # for `bwrap` on Ubuntu 24.04); `permissions.deny` covers the file tools, and still holds under
@@ -38,13 +54,14 @@ SANDBOX_SETTINGS = {
         # Julia's caches only, so `julia --project=app` can precompile; the installed packages
         # (`environments`, `packages`, `registries`) stay read-only.
         "filesystem": {"denyRead": ["~/.ssh", "~/.gnupg", "~/.config/gh", "~/.claude", *_CECELIA_CONFIG,
-                                    *_RUNTIME],
+                                    str(_SCENARIO_VAULT), *_RUNTIME],
                        "allowWrite": ["~/.julia/compiled", "~/.julia/logs", "~/.julia/scratchspaces"]},
     },
     "permissions": {
         "deny": ["Write(~/**)", "Edit(~/**)", "NotebookEdit(~/**)",
                  "Read(~/.ssh/**)", "Read(~/.gnupg/**)", "Read(~/.config/gh/**)",
-                 "Read(~/.claude/**)", *(f"Read({d.rstrip('/')}/**)" for d in _CECELIA_CONFIG),
+                 "Read(~/.claude/**)", *(f"Read({permission_path(pathlib.Path(d).expanduser())}/**)" for d in _CECELIA_CONFIG),
+                 f"Read({permission_path(_SCENARIO_VAULT)}/**)",
                  "WebFetch", "WebSearch"],
     },
 }
@@ -106,15 +123,6 @@ def node_bin_dir(env: dict[str, str] | None = None, version_file: pathlib.Path |
             if (bin_dir / "node").is_file():
                 return str(bin_dir)
     return None
-
-
-def permission_path(path: pathlib.Path) -> str:
-    """`path` as a permission-rule path: `~/…` under home, `//…` (absolute) otherwise. A bare
-    absolute path in a rule is read as relative to the project, so it never matches."""
-    try:
-        return "~/" + path.resolve().relative_to(pathlib.Path.home().resolve()).as_posix()
-    except ValueError:
-        return "/" + path.resolve().as_posix()
 
 
 def agent_env(**extra: str) -> dict[str, str]:

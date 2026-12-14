@@ -35,6 +35,41 @@ _ADV_CHS = [Dict("index" => 0, "saturated" => true,  "zeroFrac" => 0.95),
     @test pl[1]["detail"]["channels"] == [0, 3]
 end
 
+# A trace pile-up — import's `info` finding, "usually harmless" — is not a channel the denoise gate
+# drops, nor one the pickers warn about: only the `warn`-level clip (_SATURATION_WARN_SIGNAL_FRAC) is.
+@testset "channel_signal_flags — a trace clip is not saturated for the gate" begin
+    thr = Cecelia._SATURATION_WARN_SIGNAL_FRAC
+    chs = [Dict("index" => 0, "saturated" => true, "clippedSignalFrac" => thr / 100),   # trace
+           Dict("index" => 1, "saturated" => true, "clippedSignalFrac" => thr),         # at the warn level
+           Dict("index" => 2, "saturated" => true)]                                     # no number: heavy
+    meta = _adv_meta(chs)
+    # import agrees on which is which. Channel 2 has no number, so import has no finding for it, but
+    # the gate still counts it as heavy: nothing says it is only a trace.
+    levels = Dict(f["detail"]["channel"] => f["level"] for f in Cecelia.saturation_qc_findings(meta))
+    @test levels == Dict(0 => "info", 1 => "warn")
+    @test Cecelia.channel_signal_flags(meta, [0, 1, 2]).saturated == [1, 2]
+    @test Cecelia._denoise_saturated_channels(meta, [0]) == Int[]
+    @test Cecelia._denoise_saturated_channels(meta, [0, 1]) == [1]
+    # The import run log says it at the same level: a trace pile-up alone is not a [WARN].
+    @test startswith(Cecelia.saturation_log_line(meta), "[WARN] 2 channel(s)")
+    @test startswith(Cecelia.saturation_log_line(_adv_meta(chs[1:1])), "[INFO] 1 channel(s)")
+    @test Cecelia.saturation_log_line(_adv_meta([Dict("index" => 0, "saturated" => false)])) === nothing
+
+    one = [_adv_img("a", ["T", "H", "N"], chs)]
+    v(fun, key, val) = Cecelia.validate_param(fun, key, val, one, Dict{String,Any}())
+    @test v("cleanupImages.denoise", "channels", ["T"]) === nothing
+    @test v("cleanupImages.afCorrect", "targetChannel", "T") === nothing
+    @test v("cleanupImages.denoise", "channels", ["H"]).message == "H saturated: skipped at Run"
+
+    # The model window follows the same gate: a trace-clipped channel is denoised, so its window counts.
+    bundle = (kind = :perChannel, rootPath = "", manifest = Dict{String,Any}("mode" => "perChannel"),
+              perChannel = Dict{String,Any}("A" => (ptPath = "", manifest = Dict("arch" => Dict("inputFrames" => 21))),
+                                            "B" => (ptPath = "", manifest = Dict("arch" => Dict("inputFrames" => 41)))))
+    tr = _adv_img("a", ["A", "B"], [Dict("index" => 1, "saturated" => true, "clippedSignalFrac" => thr / 100)]; t = 30)
+    @test Cecelia._denoise_model_advisory("m", [tr], Dict{String,Any}("channels" => ["A", "B"]);
+                                          models = () -> [1], resolve = _ -> bundle).severity == "fail"
+end
+
 @testset "channel_pick_advisory — under the channel picker, via the registry" begin
     v(fun, key, val, imgs) = Cecelia.validate_param(fun, key, val, imgs, Dict{String,Any}())
     one = [_adv_img("a", ["SHG", "mem-TOM", "CD8", "GFP"], _ADV_CHS)]

@@ -4,11 +4,41 @@ The agents run with `--dangerously-skip-permissions`, so these settings are thei
 Run with `pixi run test-py`.
 """
 import json
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
-from cecelia.effectiveness import agent_sandbox
+from cecelia.effectiveness import agent_sandbox, state
+
+
+def _rule_root(rule_path: str) -> pathlib.Path | None:
+    """Where a path in a Claude Code permission rule points: `~/` = home, `//` = absolute. A bare
+    `/x` is relative to the settings' project, so it names nothing a test can resolve: None."""
+    if rule_path.startswith("~/"):
+        return pathlib.Path.home() / rule_path[2:]
+    if rule_path.startswith("//"):
+        return pathlib.Path(rule_path[1:])
+    return None
+
+
+def _under(path: pathlib.Path, root: pathlib.Path | None) -> bool:
+    return root is not None and path.resolve().is_relative_to(root.resolve())
+
+
+def bash_read_denied(settings: dict, path: pathlib.Path) -> bool:
+    """The sandbox's `denyRead` (Bash) covers `path`: an entry is `~/…` or an absolute path, and
+    denies everything beneath it."""
+    return any(_under(path, pathlib.Path(d).expanduser())
+               for d in settings["sandbox"]["filesystem"]["denyRead"])
+
+
+def read_tool_denied(settings: dict, path: pathlib.Path) -> bool:
+    """A `Read(<dir>/**)` rule in `permissions.deny` covers `path` (the file tools)."""
+    return any(r.startswith("Read(") and r.endswith("/**)") and _under(path, _rule_root(r[5:-4]))
+               for r in settings["permissions"]["deny"])
 
 
 class SandboxTest(unittest.TestCase):
@@ -22,6 +52,34 @@ class SandboxTest(unittest.TestCase):
         # the config dir holds api-token, which drives the live backend (security audit F13)
         self.assertIn("~/.cecelia", s["sandbox"]["filesystem"]["denyRead"])
         self.assertIn("Read(~/.cecelia/**)", s["permissions"]["deny"])
+
+    @unittest.skipIf(sys.platform == "win32", "agents run on Linux/macOS")
+    def test_the_scenario_vault_is_out_of_both_reaches(self):
+        # the planted answers (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4): neither a Bash `cat`
+        # nor a `Read` of a key file may reach them
+        key = state.scenario_vault_dir() / "s1" / "key.json"
+        self.assertTrue(bash_read_denied(agent_sandbox.SANDBOX_SETTINGS, key))
+        self.assertTrue(read_tool_denied(agent_sandbox.SANDBOX_SETTINGS, key))
+
+    @unittest.skipIf(sys.platform == "win32", "agents run on Linux/macOS")
+    def test_a_dev_dir_named_by_absolute_path_is_read_denied(self):
+        # a dev dir given as an absolute path: a bare `Read(/abs/**)` rule is project-relative and denies nothing
+        import importlib
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                with mock.patch.dict(os.environ, {"CECELIA_DEV_DIR": d}):   # DEV-DIR-OK: sets it to a temp dir, never reads it
+                    fresh = importlib.reload(agent_sandbox).SANDBOX_SETTINGS
+            finally:
+                importlib.reload(agent_sandbox)   # back to this process's env
+            token = pathlib.Path(d) / "api-token"
+            self.assertTrue(bash_read_denied(fresh, token))
+            self.assertTrue(read_tool_denied(fresh, token))
+
+    def test_the_rule_reader_is_not_fooled_by_a_bare_absolute_path(self):
+        # a bare absolute path in a Read rule is project-relative: it must not count as a deny
+        tmp = pathlib.Path("/tmp/some-run/x")
+        self.assertFalse(read_tool_denied({"permissions": {"deny": ["Read(/tmp/some-run/**)"]}}, tmp))
+        self.assertTrue(read_tool_denied({"permissions": {"deny": ["Read(//tmp/some-run/**)"]}}, tmp))
 
     # Windows keeps its temp dir under the profile, and the Claude Code sandbox is Linux/macOS only.
     @unittest.skipIf(sys.platform == "win32", "agents run on Linux/macOS")

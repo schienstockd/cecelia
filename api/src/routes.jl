@@ -460,8 +460,28 @@ function api_custom_modules_status(::HTTP.Request)
     200, JSON3.write(_custom_modules_payload())
 end
 
-function api_custom_modules_reload(::Vector{UInt8})
+# Load new or deleted module files in BOTH processes that dispatch tasks. The runner `include`s the
+# folder only when it starts, and it is where module-page and `run_task` tasks execute, so a reload here
+# alone left a just-added task "Unknown" there (promote_scratch's kept analysis, a plugin install).
+# Best-effort on the runner, as the pool and thread controls are: a runner that is down loads the folder
+# when it next starts. Its failures are reported beside ours, so a module that breaks only there shows.
+function _load_custom_modules_everywhere!()
     res = Cecelia.load_custom_modules!()
+    _runner_enabled() || return res
+    remote = try
+        Cecelia.runner_reload_modules(_RUNNER)
+    catch e
+        @warn "Could not reload custom modules on the runner" exception = e
+        return res
+    end
+    seen = Set(p for (p, _) in res.failed)
+    extra = [(String(get(f, "path", "")), "runner: " * String(get(f, "error", "")))
+             for f in get(remote, "failed", Any[]) if f isa AbstractDict && !(String(get(f, "path", "")) in seen)]
+    isempty(extra) ? res : (; res..., failed = vcat(res.failed, extra))
+end
+
+function api_custom_modules_reload(::Vector{UInt8})
+    res = _load_custom_modules_everywhere!()
     200, JSON3.write((; _custom_modules_payload()...,
                         loaded     = res.loaded,
                         skipped    = res.skipped,

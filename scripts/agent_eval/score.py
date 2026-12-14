@@ -169,6 +169,8 @@ def main(argv=None) -> int:
     with open(pathlib.Path(a.fixture) / "fixture.json", encoding="utf-8") as f:
         manifest = json.load(f)
     paths = dict(s.split("=", 1) for s in a.h5ad)
+    if "set" in manifest:      # a scenario set's key is in the vault (SYNTHETIC_SCENARIOS_PLAN.md, P2)
+        raise SystemExit("this is a scenario set: its answer key is in the vault, which this scorer does not read yet")
     out = {}
     for img in manifest["images"]:
         if img["name"] not in paths:

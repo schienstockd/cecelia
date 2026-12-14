@@ -81,8 +81,9 @@ function _denoise_qc_findings(meta; export_channels::Vector{Int} = Int[])
 end
 
 # The saturation gate (DENOISE_INTEGRATION_PLAN.md D6). Reads `meta.saturation.channels` — the
-# same block `saturation_qc_findings` reads. Returns the list of user-selected channels that are
-# marked `saturated`, so the handler can log and the runner can refuse in one direction.
+# same block `saturation_qc_findings` reads. Returns the user-selected channels clipped at the level
+# import raises as `warn` (`channel_clipped_heavily`); a trace pile-up, `info` at import, is denoised
+# like any other channel. The handler logs and the runner refuses in one direction.
 _denoise_saturated_channels(meta::AbstractDict, wanted::Vector{Int})::Vector{Int} =
     channel_signal_flags(meta, wanted).saturated
 
