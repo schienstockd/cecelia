@@ -234,7 +234,21 @@ drift/depth/Z-crop nulls. **Dropped from it:** dependence on real tracks for CI,
 (CTRW, fBm, Lévy walks), the wrong physics for migrating T cells. celltrackR (R) simulates cell migration
 (Brownian, Beauchemin, bootstrap) but returns no state labels and cannot plant a switch; idea only.
 
-**Phasing when unparked:** (1) table entry point + one planted-effect test, one null and the invariance set
-for track measures; (2) behaviour (HMM switch times, track-cluster ARI); (3) 20-channel `clustPops` /
-`clustRegions`; (4) groups × replicates through the board stats path; (5) structure distance over time.
+**Phasing when unparked** (task functions; pages are covered through the data they read, not their
+rendering, which stays with the GUI tests):
+
+| Phase | Task functions | Pages |
+|---|---|---|
+| 1. Track measures | `tracking.track_measures`, `bayesian_track_measures`, plugin `tracking.importCsvTracks` (create) | Track, Behaviour |
+| 2. Behaviour | `behaviour.hmm`, `hmm_states`, `hmm_transitions`, `motif_discovery` (planted repeated motif), `clustTracks.cluster` | Behaviour, Cluster tracks |
+| 3. 20-channel clustering + gating | `clustPops.cluster`, `clustRegions.cluster`, `gate.manual_gate` on > 2 channels | Cluster cells, Cluster regions, Gate, Phenotype |
+| 4. Groups × replicates | claim checks (`claim_checks.jl`), the board comparison path, `qc_cohort.jl` | Phenotype, Analysis board |
+| 5. Structure distance over time | `spatialAnalysis.proximityProfile`, `contactsMeshes` | Spatial |
+| 6. Cell interactions, aggregates, regions | `spatialAnalysis.cellContacts`, `cellNeighbours`, `neighbourStats`, `spatialPattern` (planted contact pairs, clustered vs random layout), `detectAggregates`, `aggregatesMeshes` (planted aggregate), `regionEdge`, `roiDiscovery`, `clustRegions.lensQuery` | Spatial, Cluster regions |
+
+Out of scope by design: segmentation and its measure tasks (generator presets + segmentation golden),
+track correction (`tracking.correct`, `correct_measures`: rewrites stored state, a different kind of
+test), and pages that present rather than compute (Animation, Movies, Workbench, Blackboard, Notebooks,
+Chains, Tasks, Manage images, Metadata).
+
 Each phase is one PR adding rows to the recipe × step coverage matrix (section 10).
