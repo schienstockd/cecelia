@@ -37,8 +37,8 @@ _HEADING = re.compile(r"^\s{0,3}(?:#{1,6}\s|\*\*[^*]+\*\*\s*$)")
 #: How many offending lines the block message quotes.
 SHOWN = 5
 
-FIX = ("File each defect you saw and didn't fix with `pixi run agent-found -- --title \"…\" --where "
-       "path:line --body-file <file>` and put its #number on the line. A recital finding you shipped "
+FIX = ("File each defect you saw and didn't fix with `pixi run agent-found -- --where path:line "
+       "--body-file <file>` (first line: the title) and put its #number on the line. A recital finding you shipped "
        "with: name its slug (the weekly judge sweeps it). Kept on purpose: say so (by design, or the "
        "docs/todo plan that holds it). CLAUDE.md → Git & commits → *Found, not fixed*.")
 

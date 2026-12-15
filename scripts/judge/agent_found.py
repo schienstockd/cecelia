@@ -16,8 +16,8 @@ when it's filed, so only the owner and collaborators can comment, and comments a
 body can still be edited by a collaborator: collaborators are trusted, as they are for the code.
 
 Usage:
+    pixi run agent-found -- --where path/to/file.py:123 --body-file /tmp/x.md   # title = its first line
     pixi run agent-found -- --title "…" --where path/to/file.py:123 --body-file /tmp/x.md
-    pixi run agent-found -- --title "…" --body "one paragraph"     # no file:line to name
     pixi run agent-found -- --dry-run …                            # print the issue, file nothing
 """
 from __future__ import annotations
@@ -171,9 +171,15 @@ def settle(bugs: list[dict], closed: dict[int, str]) -> list[dict]:
     return out
 
 
+def split_title(text: str) -> tuple[str, str]:
+    """A body file's first non-empty line as the title (a leading `# ` dropped), and the rest."""
+    lines = text.strip().splitlines()
+    return (lines[0].lstrip("#").strip(), "\n".join(lines[1:]).strip()) if lines else ("", "")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--title", required=True, help="one line: what is wrong, where")
+    ap.add_argument("--title", help="one line: what is wrong, where (default: the body file's first line)")
     ap.add_argument("--where", help="repo-relative path:line of the defect")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--body", help="the issue text (what happens, what's right, how you saw it)")
@@ -181,14 +187,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="print the issue; file nothing")
     args = ap.parse_args(argv)
     text = args.body if args.body is not None else args.body_file.read_text(encoding="utf-8")
+    title = args.title
+    if title is None:   # the title in the file: no quoted text on the command line, which pixi's parser breaks on
+        if args.body is not None:
+            ap.error("--title is needed with --body")
+        title, text = split_title(text)
     gh = _issues.Gh(_issues.repo_slug(), dry=args.dry_run)
     try:
-        n, new = file_issue(gh, title=args.title, text=text, where=args.where, uids=_issues.known_uids())
+        n, new = file_issue(gh, title=title, text=text, where=args.where, uids=_issues.known_uids())
     except (AgentFoundError, _issues.GhError) as e:
         print(f"agent-found: {e}", file=sys.stderr)
         return 1
     if args.dry_run:
-        print(f"{args.title}\n\n{body(text, args.where)}")
+        print(f"{title}\n\n{body(text, args.where)}")
         return 0
     print(f"{'filed' if new else 'already open'}: {_issues.issue_url(gh.repo, n)}")
     return 0

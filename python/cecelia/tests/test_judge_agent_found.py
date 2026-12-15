@@ -78,6 +78,13 @@ class FileIssueTest(unittest.TestCase):
         self.assertEqual(BodyGitHub().issues, {})
 
 
+class TitleTest(unittest.TestCase):
+    def test_the_body_files_first_line_is_the_title(self):
+        self.assertEqual(af.split_title("\n# Box plot's Y max is ignored, a.ts:3\n\nBars run past.\n"),
+                         ("Box plot's Y max is ignored, a.ts:3", "Bars run past."))
+        self.assertEqual(af.split_title(""), ("", ""))
+
+
 class IntakeTest(unittest.TestCase):
     def setUp(self):
         self.github = BodyGitHub()
