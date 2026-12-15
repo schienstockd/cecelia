@@ -2322,7 +2322,7 @@ function _own_subtree(m::PopulationTree, path::AbstractString)
     what = theirs[1] == path ? "\"$path\" was not drawn by Claude" :
            "the user's population$(length(theirs) > 1 ? "s" : "") $(join(("\"$q\"" for q in theirs), ", ")) " *
            "sit$(length(theirs) > 1 ? "" : "s") under \"$path\""
-    (sub, (403, JSON3.write((; error = what * " — only the user changes it. Propose a new gate instead (add_gate).",
+    (sub, (403, JSON3.write((; error = what * " — only the user changes it. Propose a new gate instead (add_gate), or, if they asked you to redo a gate, move it with replace_gate.",
                               code = "not_claude_made", populations = theirs))))
 end
 
@@ -2337,7 +2337,7 @@ function _own_combinations(m::PopulationTree, path::AbstractString, sub::Abstrac
     isempty(theirs) && return (combos, nothing)
     (combos, (403, JSON3.write((; error = "the user's population$(length(theirs) > 1 ? "s" : "") " *
         join(("\"$q\"" for q in theirs), ", ") * " combine$(length(theirs) > 1 ? "" : "s") \"$path\" — " *
-        "moving it would change their cells; only the user changes it. Propose a new gate instead (add_gate).",
+        "moving it would change their cells; only the user changes it. Propose a new gate instead (add_gate), or, if they asked you to redo a gate, move it with replace_gate.",
         code = "not_claude_made", populations = theirs))))
 end
 
@@ -2345,14 +2345,14 @@ end
 # the tasks. A clustering, tracking or spatial run on a gate is a snapshot of its cells: moving the gate
 # under it would leave that result describing cells the gate no longer holds.
 function _unread_subtree(img::CciaImage, vn::AbstractString, sub::AbstractVector)
-    reads = run_pop_reads(img)
+    reads = run_pop_reads(img; current = true)   # a result already out of step is not guarded
     hit = [q for q in sub if haskey(reads, (String(vn), q))]
     isempty(hit) && return nothing
     tasks = unique(vcat((reads[(String(vn), q)] for q in hit)...))
     403, JSON3.write((; error = join(("\"$q\"" for q in hit), ", ") * " " *
                          (length(hit) > 1 ? "were" : "was") * " used by " * join(tasks, ", ") *
                          " — changing it would leave that result out of step; only the user changes it. " *
-                         "Propose a new gate instead (add_gate).",
+                         "Propose a new gate instead (add_gate), or, if they asked you to redo a gate, move it with replace_gate.",
                       code = "used_by_runs", populations = hit, tasks))
 end
 
@@ -2361,7 +2361,7 @@ end
 # preview and the write it previews report the same numbers.
 # `parts`: a split's populations — each `part` (its default suffix) with its path, count and colour, beside the first one's full reply.
 function _claude_gate_reply(m::PopulationTree, img::CciaImage, body, vn, path::AbstractString;
-                            parts = NamedTuple[])
+                            parts = NamedTuple[], superseded = nothing)
     dry = _wbool(body, "dryRun", false)
     if !dry
         saved = _persist_and_broadcast!(m, img, body, vn, "flow")
@@ -2382,16 +2382,33 @@ function _claude_gate_reply(m::PopulationTree, img::CciaImage, body, vn, path::A
                         gate = p.gate === nothing ? nothing : gate_spec(p.gate), boolean = boolean_spec(p),
                         filter = filter_spec(p),
                         colour = p.colour,
-                        createdBy = p.created_by, updatedBy = p.updated_by))
+                        createdBy = p.created_by, updatedBy = p.updated_by, superseded))
+end
+
+# What a `supersede` write overrides, for its reply: the user's populations it changes (the subtree and
+# the combinations on it) and the runs that read them — `_own_subtree` / `_own_combinations` /
+# `_unread_subtree`'s refusals, listed instead of refused. Those runs' results go stale by the gate hash
+# they stamped (`stale_outputs_for`), which is how the change shows downstream. `roots`: the population
+# and, for a moved split part, its sibling regions (`split_siblings`).
+function _superseded(m::PopulationTree, img::CciaImage, vn::AbstractString, roots::AbstractVector, moves::Bool)
+    sub = unique(vcat(([String(r); descendants(m, r)] for r in roots)...))
+    combos = moves ? unique([q for r in roots for q in pops_depending_on(m, r) if !(q in Set(sub))]) : String[]
+    pops = [sub; combos]
+    reads = moves ? run_pop_reads(img; current = true) : Dict{Tuple{String,String},Vector{String}}()
+    hit = [q for q in pops if haskey(reads, (String(vn), q))]
+    (; userPopulations = [q for q in pops if !claude_made(m.pops[q])], populationsRead = hit,
+       tasks = unique(vcat(String[], (reads[(String(vn), q)] for q in hit)...)))
 end
 
 # ── POST /api/gating/pop/set-own-gate — move, rename or recolour a gate Claude drew ──
-# { projectUid, imageUid, valueName, path, gate?, name?, colour?, dryRun? } → the add-gate reply, at the
+# { projectUid, imageUid, valueName, path, gate?, name?, colour?, dryRun?, supersede? } → the add-gate reply, at the
 # population's new path. 404 / 403 / 409 (a taken name) / 422. Any of the three, at least one; all checked
 # before anything changes. A combination or filter population Claude made takes a name and colour, not a gate. One part of a split is renamed or recoloured alone (its siblings keep theirs); a
 # moved part moves its siblings (`set_gate!`). Moving or renaming takes the full ownership rules (a rename
 # rewrites the paths the subtree, the combinations on it and any task that read it go by); a recolour
-# changes no cells, so it needs only the population and its subtree to be Claude's.
+# changes no cells, so it needs only the population and its subtree to be Claude's. `supersede: true`
+# lifts those rules for one call the user approved (`replace_gate`, autonomous server only): the reply's
+# `superseded` lists the user's populations it changed and the runs that read them, now stale.
 function api_gating_pop_set_own_gate(body_bytes::Vector{UInt8})
     img, vn, body, err = _claude_gate_body(body_bytes); err === nothing || return err
     path = String(strip(_wstr(body, "path")))
@@ -2417,11 +2434,24 @@ function api_gating_pop_set_own_gate(body_bytes::Vector{UInt8})
         p = m.pops[path]
         (gate === nothing || p.gate !== nothing) ||
             return _gerr(422, "\"$path\" is not a gate — only its name and colour can change")
-        sub, refusal = _own_subtree(m, path); refusal === nothing || return refusal
         newpath = name === nothing ? path : pop_path(p.parent, name)
-        if gate !== nothing || newpath != path
-            combos, refusal = _own_combinations(m, path, sub); refusal === nothing || return refusal
-            refusal = _unread_subtree(img, vn, [sub; combos]); refusal === nothing || return refusal
+        moves = gate !== nothing || newpath != path
+        # a moved split part moves its sibling regions too (`set_gate!`): they are checked as the part is
+        roots = gate === nothing ? [path] : [path; Cecelia.split_siblings(m, path)]
+        # `supersede`: the user approved this one call (the autonomous server's `replace_gate`, which
+        # only the user-approved session has): the ownership and used-by-runs refusals become a list
+        sup = _wbool(body, "supersede", false) ? _superseded(m, img, vn, roots, moves) : nothing
+        if sup === nothing
+            checked = String[]
+            for r in roots
+                sub, refusal = _own_subtree(m, r); refusal === nothing || return refusal
+                append!(checked, sub)
+                if moves
+                    combos, refusal = _own_combinations(m, r, sub); refusal === nothing || return refusal
+                    append!(checked, combos)
+                end
+            end
+            moves && (refusal = _unread_subtree(img, vn, unique(checked)); refusal === nothing || return refusal)
         end
         if newpath != path
             refusal = _claude_place_refusal(m, img, vn, p.parent, newpath, name); refusal === nothing || return refusal
@@ -2434,7 +2464,7 @@ function api_gating_pop_set_own_gate(body_bytes::Vector{UInt8})
         stamp_edit!(m, path)
         before = copy(m.uid_index)
         newpath == path || rename_pop!(m, path, name)
-        reply = _claude_gate_reply(m, img, body, vn, newpath)
+        reply = _claude_gate_reply(m, img, body, vn, newpath; superseded = sup)
         (first(reply) == 200 && !_wbool(body, "dryRun", false)) && follow_pop_paths!(img, vn, before, m)
         reply
     end

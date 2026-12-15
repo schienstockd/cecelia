@@ -258,20 +258,27 @@ function run_provenance(fun_name::AbstractString, img::CciaImage, params::Abstra
 end
 
 """
-    run_pop_reads(img) -> Dict{(value_name, path) => [fun, …]}
+    run_pop_reads(img; current = false) -> Dict{(value_name, path) => [fun, …]}
 
 The gated populations this image's runs READ, each with the tasks that read it — a clustering on
 `B/qc/_tracked` reads `("B", "/qc")`. Runs that finished, or are still running; a failed or cancelled
 run left nothing that depends on its input. Read through the task specs' population pickers
 (`gated_pop_refs`), so a task that no longer exists is skipped.
+
+`current = true` keeps only runs whose result still stands — what the own-gate routes guard: a run
+`stale_outputs_for` lists `out_of_step` (stale since, or its output gone) is
+already out of step with its gate, so moving the gate cannot put it further out. A run with no recorded
+output, or one the staleness record cannot judge, still counts.
 """
-function run_pop_reads(img::CciaImage)::Dict{Tuple{String,String},Vector{String}}
+function run_pop_reads(img::CciaImage; current::Bool = false)::Dict{Tuple{String,String},Vector{String}}
     out = Dict{Tuple{String,String},Vector{String}}()
     leaves = Dict{String,Any}()
+    gone = current ? stale_outputs_for(img).out_of_step : Set{String}()
     # the whole history: this guards a gate edit against runs that depend on it, however old
     for e in read_run_log_history(img)
         r = run_log_row(e)
         r.status in ("done", RUN_LOG_RUNNING) || continue
+        _rl_str(e, "taskId") in gone && continue
         lv = get!(() -> _history_leaves(r.fn), leaves, r.fn)
         lv === nothing && continue
         # every population picker: a track analysis on `B/qc/_tracked` reads the cell gate `/qc` too

@@ -1341,8 +1341,11 @@ what says it happened. All three fields are absent on older entries and when the
 **What is stale downstream** — `stale_outputs_for(img)` (`app/src/correction_staleness.jl`, beside the
 correction staleness enumerator) reads the two fields back. An output is stale when its current maker
 (the newest `done` run that wrote it) read an input a later `done` run `replaces`, or read one whose own
-maker is stale; each entry carries `because`, the chain of links (`{read, replacedBy}` /
-`{read, madeBy}`). A `replaces` with a version matches a read of that version only, so a step pinned to
+maker is stale, or read a gate that has moved or gone since (the `gates` hash it stamped, against the
+sidecar now; found by uid, so a rename keeps it current); each entry carries `because`, the chain of
+links (`{read, replacedBy}` / `{read, madeBy}` / `{gate, changed: "moved"|"removed"}`). `out_of_step`
+lists every writer whose own record says its result no longer stands — stale, or its output gone — for
+the own-gate guard (`run_pop_reads(img; current = true)`). A `replaces` with a version matches a read of that version only, so a step pinned to
 `v1` is not stale when `v2` is overwritten. A maker with no `inputs` for a task that reads names was
 logged before inputs were recorded: `unknown`, never stale — and so is what was made from it, and a read
 whose version has several possible makers that disagree (several plain writers, or a pinned version its

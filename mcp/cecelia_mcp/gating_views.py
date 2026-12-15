@@ -182,7 +182,8 @@ each part one call — while moving it moves its siblings. A combination or filt
 and colour, never a gate. 409 when the new name is taken. Moving or renaming:
 403 `not_claude_made` when it, anything gated under it, or a combination built on it is the user's —
 including one of yours they have since edited; 403 `used_by_runs` when a task (clustering, tracking, …)
-read it, anything under it, or a combination built on it, naming the tasks — only they change those (propose a new gate instead). `dry_run=True` answers with the new counts and writes nothing. The
+read it, anything under it, or a combination built on it and its result still stands, naming the tasks — only they change those
+(propose a new gate instead; or, when they asked you to redo it, cecelia-autonomous replace_gate). `dry_run=True` answers with the new counts and writes nothing. The
 reply is add_gate's."""
 
 ADD_CLUSTER_POPS_DOC = """GROUP a clustering run's clusters into populations — several clusters per population, the

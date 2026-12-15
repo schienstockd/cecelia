@@ -373,7 +373,7 @@ class GuiTools(unittest.TestCase):
             text = mod.INSTRUCTIONS
         importlib.reload(autonomous_server)
         self.assertEqual(names, {"get_lock", "run_task", "wait_for_tasks", "run_chain", "wait_for_chain",
-                                 "run_scratch", "promote_scratch"})
+                                 "run_scratch", "promote_scratch", "replace_gate"})
         self.assertIn("approving each call", text)
         self.assertIn("free name", text)
 
@@ -522,6 +522,47 @@ class GatingWrites(unittest.TestCase):
             self.assertEqual(req.call_args[0][:2], ("POST", "/api/gating/pop/delete-own"))
         for route in ("/api/gating/pop/add", "/api/gating/pop/set-gate", "/api/gating/pop/delete"):
             self.assertNotIn(("POST", route), au.AUTONOMOUS_ROUTES)
+
+
+class ReplaceGate(unittest.TestCase):
+    """replace_gate moves a gate set_gate refuses — only where the user approves each call, and only at
+    the count the call names."""
+
+    def test_never_offered_to_the_unattended_runner(self):
+        import importlib
+        from cecelia_mcp import autonomous_server
+        with mock.patch.dict(os.environ, {"CECELIA_MCP_GUI": "", "CECELIA_MCP_NO_GUI": ""}):
+            mod = importlib.reload(autonomous_server)
+            names = {t.name for t in asyncio.run(mod.mcp.list_tools())}
+        importlib.reload(autonomous_server)
+        self.assertNotIn("replace_gate", names)
+        self.assertIn("set_gate", names)
+
+    def test_dry_run_then_the_approved_count_or_nothing(self):
+        c = au.AutonomousClient("http://x")
+        calls = []
+
+        def answer(method, route, body=None, **_):
+            calls.append(body)
+            return {"ok": True, "count": 120, "dryRun": body["dryRun"]}
+        with mock.patch.dict(os.environ, {au.PROJECT_ENV: "copy01"}), \
+                mock.patch.object(c, "_require_measured"), \
+                mock.patch.object(c, "_request", side_effect=answer):
+            # no expect_count: the dry run alone
+            self.assertTrue(c.replace_gate("copy01", "img", "T", "/qc", {"kind": "rectangle"})["dryRun"])
+            self.assertEqual([b["dryRun"] for b in calls], [True])
+            self.assertTrue(all(b["supersede"] and b["path"] == "/qc" for b in calls))
+            # a count other than the one approved: refused, nothing written
+            calls.clear()
+            with self.assertRaises(au.ApiError) as e:
+                c.replace_gate("copy01", "img", "T", "/qc", {"kind": "rectangle"}, expect_count=119)
+            self.assertEqual(e.exception.status, 409)
+            self.assertEqual([b["dryRun"] for b in calls], [True])
+            # the approved count: written
+            calls.clear()
+            self.assertFalse(c.replace_gate("copy01", "img", "T", "/qc", {"kind": "rectangle"},
+                                            expect_count=120)["dryRun"])
+            self.assertEqual([b["dryRun"] for b in calls], [True, False])
 
 
 class GatingPictures(unittest.TestCase):

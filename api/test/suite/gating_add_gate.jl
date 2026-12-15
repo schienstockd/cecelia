@@ -276,6 +276,88 @@ end
   end
 end
 
+# `supersede: true` (cecelia-autonomous `replace_gate`, a call the user approved) moves the user's gate,
+# or one a run still in step read, where the plain call is refused — and lists what it overrode. The run
+# that read the gate is then stale through the gate hash it stamped.
+@testset "API: set-own-gate supersede moves the user's gate and stales the run that read it" begin
+  if !api_have_fixture(api_fixture("testpr"))   # MAINT-EXEMPT: gate routes and run-log records only; no data property is asserted
+    @test_skip "testpr fixture missing"
+  else
+    dir = mktempdir()
+    cp(api_fixture("testpr"), joinpath(dir, "testpr"))   # MAINT-EXEMPT: gate routes and run-log records only
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+        ids = Dict{String,Any}("projectUid" => "testpr", "imageUid" => "KDIeEm", "valueName" => "B")
+        rect(x0, x1) = Dict{String,Any}("kind" => "rectangle", "x_channel" => "mean_intensity_0", "y_channel" => "area",
+                                        "x_min" => x0, "x_max" => x1, "y_min" => 0.0, "y_max" => 1e9)
+        claude = ["X-Cecelia-Client" => "claude", "X-Cecelia-Session" => "s1"]
+        function call(route, obj)
+            r = handle_http(HTTP.Request("POST", route, claude), Vector{UInt8}(JSON3.write(merge(ids, obj))))
+            (r[1], JSON3.read(r[2]))
+        end
+        img = Cecelia.init_object("testpr", "KDIeEm")
+        sidecar() = read(gating_path(img._dir, "B"), String)
+        flow(o) = merge(ids, Dict{String,Any}("popType" => "flow"), o)
+
+        # the user's gate, with a child of theirs, and a clustering that read it and still stands
+        @test _post(api_gating_pop_add, flow(Dict("name" => "qc", "gate" => rect(0.0, 500.0))))[1] == 200
+        @test _post(api_gating_pop_add, flow(Dict("name" => "kat", "parent" => "/qc", "gate" => rect(0.0, 100.0))))[1] == 200
+        cp_ = Dict{String,Any}("valueName" => "B", "valueNameSuffix" => "agent", "popsToCluster" => ["B/qc/kat"])
+        pv = run_provenance("clustPops.cluster", img, cp_)
+        Cecelia.open_run_log!(img, "clustPops.cluster", "B", cp_; task_id = "cl1", inputs = pv.inputs, gates = pv.gates)
+        close_run_log!(img, "cl1", "done")
+
+        snap = sidecar()
+        st, e = call("/api/gating/pop/set-own-gate", Dict("path" => "/qc", "gate" => rect(0.0, 300.0)))
+        @test st == 403 && e.code == "not_claude_made" && occursin("replace_gate", e.error)
+        # the dry run lists what it would override, and writes nothing
+        st, r = call("/api/gating/pop/set-own-gate", Dict("path" => "/qc", "gate" => rect(0.0, 300.0),
+                                                           "supersede" => true, "dryRun" => true))
+        @test st == 200 && r.dryRun
+        @test collect(r.superseded.userPopulations) == ["/qc", "/qc/kat"]
+        @test collect(r.superseded.populationsRead) == ["/qc/kat"] && collect(r.superseded.tasks) == ["clustPops.cluster"]
+        @test sidecar() == snap
+        n = r.count
+        @test isempty(stale_outputs_for(img).stale)
+        # the write: the gate moves, stays the user's (created by the app), and the clustering is stale
+        st, r = call("/api/gating/pop/set-own-gate", Dict("path" => "/qc", "gate" => rect(0.0, 300.0), "supersede" => true))
+        @test st == 200 && !r.dryRun && r.count == n
+        p = pop_at(load_pop_tree(img; value_name = "B", pop_type = "flow"), "/qc")
+        @test p.gate.x_max == 300.0 && !claude_made(p)
+        s = only(filter(d -> d["run"]["taskId"] == "cl1", stale_outputs_for(img).stale))
+        @test only(s["because"])["gate"]["path"] == "/qc/kat" && only(s["because"])["changed"] == "moved"
+
+        # Claude's own gate a clustering read: refused while that result stands, free once it is out of step
+        @test call("/api/gating/pop/add-gate", Dict("name" => "mine", "gate" => rect(0.0, 500.0)))[1] == 200
+        mp_ = Dict{String,Any}("valueName" => "B", "valueNameSuffix" => "mine", "popsToCluster" => ["B/mine"])
+        pv = run_provenance("clustPops.cluster", img, mp_)
+        Cecelia.open_run_log!(img, "clustPops.cluster", "B", mp_; task_id = "cl2", inputs = pv.inputs, gates = pv.gates)
+        close_run_log!(img, "cl2", "done")
+        st, e = call("/api/gating/pop/set-own-gate", Dict("path" => "/mine", "gate" => rect(0.0, 400.0)))
+        @test st == 403 && e.code == "used_by_runs" && collect(e.tasks) == ["clustPops.cluster"]
+        @test call("/api/gating/pop/set-own-gate", Dict("path" => "/mine", "gate" => rect(0.0, 400.0), "supersede" => true))[1] == 200
+        st, r = call("/api/gating/pop/set-own-gate", Dict("path" => "/mine", "gate" => rect(0.0, 300.0)))
+        @test st == 200 && r.superseded === nothing          # a plain call: no list
+
+        # a moved split part moves its sibling regions: the user's sibling is listed, and guards a plain call
+        lin = Dict("kind" => "linear")
+        slice(side) = gate_from_spec(Dict{String,Any}("kind" => "slice", "x_channel" => "mean_intensity_0",
+            "y_channel" => "area", "x_transform" => lin, "y_transform" => lin,
+            "vertices" => [[100.0, 0.0], [100.0, 1.0]], "side" => side, "group" => "cut"))
+        m = load_pop_tree(img; value_name = "B", pop_type = "flow")
+        add_pop!(m, "cut+"; parent = ROOT, gate = slice(1)); add_pop!(m, "cut-"; parent = ROOT, gate = slice(-1))
+        save_pop_tree!(m, img._dir)
+        moved = Dict{String,Any}("kind" => "slice", "x_channel" => "mean_intensity_0", "y_channel" => "area",
+            "vertices" => [[200.0, 0.0], [200.0, 1.0]], "side" => 1, "group" => "cut")
+        st, r = call("/api/gating/pop/set-own-gate", Dict("path" => "/cut+", "gate" => moved, "supersede" => true, "dryRun" => true))
+        @test st == 200 && collect(r.superseded.userPopulations) == ["/cut+", "/cut-"]
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+    end
+  end
+end
+
 # `POST /api/gating/pop/add-boolean` — add-gate's twin for a combination ("qc but not OTI"). The new pop's
 # cells are exactly parent ∖ the excluded gate (no cell lost at a polygon's edge, none double-counted),
 # it follows that gate when the user moves it, it carries the same stamp so delete-own treats it as

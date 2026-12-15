@@ -14,7 +14,7 @@ import functools
 from mcp.server.mcpserver.exceptions import ToolError
 
 from cecelia_mcp.autonomous import (AutonomousClient, LockViolation, allowed_projects, locked_project,
-                                    required_prefix, scratch_enabled)
+                                    required_prefix, scratch_enabled, user_approves_each_call)
 from cecelia_mcp.caller import CallerMCPServer
 from cecelia_mcp.issue_report import failure_text, note_failed_runs
 from cecelia_mcp.gating_views import register_gating_tools
@@ -53,7 +53,8 @@ GUI_INSTRUCTIONS = (
     "names a free name to use instead. A new segmentation (measured or not: your runs never become the "
     "set their images open on; a measure is refused on an image whose default is unclear), measuring or tracking into a set you made, a new image (bin, crop, "
     "register) and a new cluster, region or HMM name run. Before a long or GPU run, say what it is and roughly how "
-    "long it takes."
+    "long it takes. replace_gate moves a gate the observer's set_gate refuses (the user's, or one a run read) — "
+    "only when they asked you to redo it: dry run, old → new count to them, then the call with expect_count."
 )
 # Both of those modes (scratch_enabled) also get run_scratch and promote_scratch.
 SCRATCH_INSTRUCTIONS = (
@@ -185,17 +186,18 @@ def wait_for_chain(project_uid: str, run_id: str, timeout_s: int = 1800) -> dict
                                      for s in (nodes or {}).values()))
 
 
-def _scratch_tool(fn):
+def _approved_tool(fn):
     """A tool that exists only where a user approves each call (GUI mode, no-GUI chat) — never in the eval
-    runner, which has no unapproved code path (`scratch_enabled`)."""
-    return _tool(fn) if scratch_enabled() else fn
+    runner, which has no unapproved code path (`user_approves_each_call`): run_scratch, promote_scratch,
+    replace_gate."""
+    return _tool(fn) if user_approves_each_call() else fn
 
 
 # This session's scratch kernel: one per MCP server process, i.e. per Claude session (scratch.py).
 _scratch = ScratchSupervisor(_client.project_dir)
 
 
-@_scratch_tool
+@_approved_tool
 def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     """Run Python against this session's Cecelia project and see the result — for EXPLORING: finding a
     number, checking a hunch, prototyping a step. A kernel: names you define stay for the next call
@@ -245,7 +247,7 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     return _scratch.run(project_uid, code, reset=reset, timeout_s=timeout_s)
 
 
-@_scratch_tool
+@_approved_tool
 def promote_scratch(name: str, code: str, image_set: str, run: str = "run1", label: str = "",
                     timeout_s: int = 1800) -> dict:
     """Keep an analysis you found in scratch, and prove it by a clean rerun: `code` becomes a kept
@@ -269,6 +271,19 @@ def promote_scratch(name: str, code: str, image_set: str, run: str = "run1", lab
     project_uid = _client.scratch_project()
     return promote_analysis(_client, project_uid, name, code, image_set, run, label,
                             min(max(timeout_s, 10), 1800))
+
+
+@_approved_tool
+def replace_gate(project_uid: str, image_uid: str, value_name: str, path: str, gate: dict,
+                 expect_count: int | None = None) -> dict:
+    """MOVE any gate — the user's, or one a clustering, tracking or HMM run read — where set_gate refuses
+    (`not_claude_made`, `used_by_runs`). Only for a gate the user asked you to redo. Two calls: without
+    `expect_count` it is a dry run (the new count, nothing written); tell the user old → new count, then
+    call again with `expect_count` = that count. That call re-checks it and refuses (409) if the gate
+    would hold any other number. `gate` has add_gate's shape. The reply is add_gate's plus `superseded`:
+    the user's populations it changed and the tasks that read them — those results are now stale
+    (lineage shows them); say which need a re-run."""
+    return _client.replace_gate(project_uid, image_uid, value_name, path, gate, expect_count)
 
 
 # The gating toolset — the observer's, defined ONCE in gating_views.py. This server's client adds the

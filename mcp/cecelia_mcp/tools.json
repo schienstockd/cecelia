@@ -125,6 +125,7 @@
     "run_task": "run",
     "run_chain": "run",
     "run_scratch": "run",
-    "promote_scratch": "run"
+    "promote_scratch": "run",
+    "replace_gate": "edit"
   }
 }

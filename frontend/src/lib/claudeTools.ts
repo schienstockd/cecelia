@@ -103,6 +103,9 @@ export const CAPABILITIES: Capability[] = [
   { group: 'builds', label: 'Plots on a set’s Workbench — marked ✦', tools: ['add_to_workbench'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A figure of a cell — still or strip; changes only its own', tools: ['add_figure', 'set_figure', 'delete_figure'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A gate, filter or X-but-not-Y population — marked ✦; changes only its own', tools: ['add_gate', 'add_boolean_pop', 'add_filter_pop', 'set_gate', 'delete_gate'], kiwi: false, terminal: true },
+  // cecelia-autonomous replace_gate: moves a gate set_gate refuses (yours, or one a run read), each call approved
+  { group: 'builds', label: 'Redraws a gate of yours you asked it to redo — asks first, with the new count',
+    tools: ['replace_gate'], kiwi: false, terminal: true },
   { group: 'builds', label: 'Populations that group a run’s clusters — marked ✦; regroups only its own', tools: ['add_cluster_pops', 'set_cluster_pops'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A Pluto notebook, or a new version of one',
     tools: ['create_notebook', 'revise_notebook', 'set_notebook_description'], kiwi: false, terminal: true },
