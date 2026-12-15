@@ -345,7 +345,11 @@ Plots first: they need no viewer change and reuse a built view.
   zoom level the store lacks or a store swap in flight, and only the user closes a layer (Decision 7).
   That fetch draws nothing; a swept store's chip stays until closed.
 - **A fresh layer unhides a hidden mask**, as a fresh preview does: it is what the agent was asked to show.
-  Only one drawn over the version on screen: a layer made on another version leaves the hide alone.
+  Only one drawn over the version on screen, and only when it arrives on its own timepoints and planes:
+  a layer made on another version, or pushed while the view is off its span, leaves the hide alone, and
+  scrubbing back onto the span does not undo a hide (the key moves on a push or on opening the layer's
+  version, never on a t / z move). So a hide made off the span also hides the layer when the user
+  scrubs onto it, until the next push: the user's last action on the slot wins.
 - **A capture records no mask name for a scratch layer** (`maskIsScratch`), so a layer named like a
   segmentation is never logged as that segmentation.
 - **Recording parity, deliberately not**: the layer is not a `ViewerDrawSpec` field, so movies and
@@ -354,9 +358,9 @@ Plots first: they need no viewer change and reuse a built view.
   test can mount it without the overlay's network reads.
 - **`get_viewer_screenshot` gains `region`**: the viewer store's `visibleRegion` when it is this
   image's (capped at `PREVIEW_REGION_MAX_SIDE` per side, as the task preview reads it).
-- **Not run end to end** against a live backend and viewer: the pieces are tested separately (the
-  fence and route in the API suite, the writer and the POST against the fake API, the slot and the
-  bag in vitest, the chip in the browser). The *Done when* line still needs that run.
+- **Run end to end** on 2026-12-15 (with S4): a kernel `show_layer` on RFtn9f 7b1jqm, in a live
+  backend and viewer, took the mask slot inside the written box, said "· scratch" in the header, and
+  gave the slot back to the ticked mask on close and off its timepoints.
 
 ### S4. A scratch image layer
 
@@ -376,8 +380,19 @@ Plots first: they need no viewer change and reuse a built view.
   `np.clip(np.rint(a), lo, hi).astype(…)` line to fit it. `channel` is an index or a channel name
   (`im.channel_names`, any case; a name on two channels is refused, the CHANNEL_NAMES_PLAN rule),
   required for an image, refused for labels.
-- **Outside the written region the channel reads 0**, as the AF preview's store does (sparse,
-  full-image geometry): a layer over the visible region shows black around it once you pan away.
+- **Drawn only on the timepoints and planes written.** The POST carries `t` / `z` (`[lo, hi)`, level 0)
+  and the frame keeps them. The image layer's channel is read from the layer only for a fetched
+  timepoint inside `t` (`scratchImageFor(c, tp)`), so a prefetched frame comes from the store that holds
+  it and a scrub or a looping movie across the span does not reallocate (from the code; not timed); the planes shown must meet `z`
+  (`scratchLayerOnZ`), and moving them across it reallocates. The labels layer takes the mask slot while
+  the timepoint shown is inside `t` and the planes shown meet `z` (`scratchLayerOnView`); the renderer
+  holds one mask source, so crossing the span refetches the mask (not the channels). Elsewhere the
+  source channel and the ticked mask are drawn, and the row's tooltip says where the layer is ("drawn at
+  t 0, z 6 only"). Seen live: a layer written on one frame of a 180-frame movie had blacked the channel
+  on the other 179. **Unwritten voxels still read 0** where the layer is drawn (the store is sparse at
+  full-image geometry, as the AF preview's): outside the written XY box, and on the unwritten planes of
+  a z window, MIP or 3D view that meets `z`. Drawing the source there would need the swap per voxel in
+  the shader, not per channel request.
 - **Slab flag `scratch=<session>&scratchImage=<name>`** (no `labels`), not `scratchLayer=…&sourceChannel=N`:
   the store is per layer, not per channel, so the server needs no channel; `c` stays the source channel
   and is a no-op on the channel-less store, as with `preview_af`. The slab resolver is now one
@@ -393,15 +408,15 @@ Plots first: they need no viewer change and reuse a built view.
   renderer draws, the channel card drops the badge and the layer's row in "On the image" carries a ⚠
   ("Not drawn with the Brick renderer: select Flat in Advanced to see it"), so the card never claims a
   swap the canvas does not show. The swap state is
-  part of `tileSourceId`, so tiles decoded before a push or a close are dropped, and a change of it
-  reallocates. The badge is a non-clickable "✦ scratch" on the channel card (no A/B toggle: closing the
+  part of `tileSourceId`, so tiles decoded before a push, a close or a move of the planes shown across
+  `z` are dropped, and a change of it reallocates (a move of t does not: each tile is fetched for its t). The badge is a non-clickable "✦ scratch" on the channel card (no A/B toggle: closing the
   layer is the compare); "On the image" lists one ✦ row per kind, the image row naming its channel,
   each with its own close.
 - **Recording parity, deliberately not**, as for labels: not a `ViewerDrawSpec` field.
-- **Not run end to end** against a live backend and viewer, as for S3: the writer and the POST against
-  the fake API, the route and a slab round trip (source → layer → other channel untouched, 409, the fence)
-  in the API suite, the bag, frame and rank in vitest, the chip in the browser. The *Done when* line
-  still needs that run.
+- **Run end to end** on 2026-12-15, beside a labels layer: the swap drew inside the box, the card
+  carried "✦ scratch", Brick dropped the badge and warned on the row, Flat brought it back, each close
+  restored its source. That run found the blacking above; re-run on the per-timepoint build, the source
+  channel and the ticked mask came back at t 5 and the layer at t 0 again.
 
 ### S5 (decision first). Sliders on a draft function
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { withScratchLayer, scratchLayerOf, scratchLayerFrame, scratchLayerForVersion, scratchImageChannel, type ScratchLayers } from './scratchLayers'
+import { withScratchLayer, scratchLayerOf, scratchLayerFrame, scratchLayerForVersion, scratchImageChannel, scratchLayerOnView, scratchLayerOnT, scratchLayerOnZ, scratchSpanText, type ScratchLayers } from './scratchLayers'
 
 const layer = (name: string, updateId = 1, valueName = 'default') => ({ name, session: 'sess', projectUid: 'P', valueName, updateId })
 
@@ -102,5 +102,46 @@ describe('a layer is drawn only over the version it was written on', () => {
   it('another version (a padded drift-corrected one, another pyramid): not drawn, its ids would land shifted', () => {
     expect(scratchLayerForVersion(layer('b', 1, 'default'), 'drift')).toBeNull()
     expect(scratchLayerForVersion(null, 'default')).toBeNull()
+  })
+})
+
+describe('a layer is drawn only on the timepoints and planes it was written on', () => {
+  // written at t 0, plane 6 of a movie: the store reads 0 on every other frame and plane
+  const one = { ...layer('e2e'), channel: 2, t: [0, 1] as [number, number], z: [6, 7] as [number, number] }
+  it('the frame carries the span; a malformed one is dropped, not the layer', () => {
+    const f = scratchLayerFrame({ imageUid: 'A', name: 'e2e', session: 's', kind: 'image', channel: 2, t: [0, 1], z: [6, 7] })
+    expect(f?.layer.t).toEqual([0, 1])
+    expect(f?.layer.z).toEqual([6, 7])
+    const bad = scratchLayerFrame({ imageUid: 'A', name: 'e2e', session: 's', kind: 'labels', t: [3, 3], z: [-1, 2] })
+    expect(bad?.layer.t).toBeUndefined()
+    expect(bad?.layer.z).toBeUndefined()
+  })
+  it('on its timepoint and a view whose planes meet its plane: drawn', () => {
+    expect(scratchLayerOnView(one, { t: 0, z: [6, 6] })).toBe(true)
+    expect(scratchLayerOnView(one, { t: 0, z: [4, 8] })).toBe(true)     // a ±2 window around it
+  })
+  it('another timepoint, or planes that miss it: not drawn', () => {
+    expect(scratchLayerOnView(one, { t: 5, z: [6, 6] })).toBe(false)
+    expect(scratchLayerOnView(one, { t: 0, z: [7, 9] })).toBe(false)
+    expect(scratchLayerOnView(one, { t: 0, z: [0, 5] })).toBe(false)
+  })
+  it('t and z apart: a prefetched frame asks t alone, the planes shown ask z alone', () => {
+    expect([0, 1, 5].map(t => scratchLayerOnT(one, t))).toEqual([true, false, false])
+    expect([scratchLayerOnZ(one, [4, 8]), scratchLayerOnZ(one, [7, 9])]).toEqual([true, false])
+    const all = { ...one, t: undefined, z: undefined }
+    expect([scratchLayerOnT(all, 99), scratchLayerOnZ(all, [0, 0])]).toEqual([true, true])
+  })
+  it('a layer naming no span, or no view yet: drawn', () => {
+    expect(scratchLayerOnView(layer('x'), { t: 99, z: [0, 0] })).toBe(true)
+    expect(scratchLayerOnView(one, null)).toBe(true)
+  })
+  it('off its span the channel reads the source again', () => {
+    expect(scratchImageChannel(one, 'default', [], { t: 0, z: [6, 6] })).toBe(2)
+    expect(scratchImageChannel(one, 'default', [], { t: 5, z: [6, 6] })).toBeNull()
+  })
+  it('the row says where it can be seen', () => {
+    expect(scratchSpanText(one)).toBe('t 0, z 6')
+    expect(scratchSpanText({ ...one, t: [0, 10] })).toBe('t 0–9, z 6')
+    expect(scratchSpanText(layer('x'))).toBe('')
   })
 })

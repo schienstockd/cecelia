@@ -18,8 +18,41 @@ export interface ScratchLayer {
   valueName: string
   /** an image layer: the source channel (0-based) it is drawn in place of */
   channel?: number
+  /** the timepoints / planes it was written on, `[lo, hi)` at level 0; absent = all */
+  t?: [number, number]
+  z?: [number, number]
   updateId: number
 }
+
+/** What the viewer shows: the timepoint, and the planes `[lo, hi]` inclusive (`zLoaded`). */
+export interface ScratchView { t: number; z: [number, number] }
+
+/** Whether `layer` holds anything on `view`: its timepoints hold `view.t` and its planes meet the
+ *  planes shown. Off them the store reads 0 (sparse, full-image geometry), so the layer is not drawn
+ *  there and the source channel or the ticked mask is. No view yet, or a layer naming no span: drawn. */
+export function scratchLayerOnView(layer: ScratchLayer | null, view: ScratchView | null): boolean {
+  if (!layer) return false
+  if (!view) return true
+  return scratchLayerOnT(layer, view.t) && scratchLayerOnZ(layer, view.z)
+}
+/** Whether `layer`'s timepoints hold `t` (a layer naming none holds every one). */
+export function scratchLayerOnT(layer: ScratchLayer, t: number): boolean {
+  return !layer.t || (layer.t[0] <= t && t < layer.t[1])
+}
+/** Whether `layer`'s planes meet the planes shown, `z` inclusive (a layer naming none meets all). */
+export function scratchLayerOnZ(layer: ScratchLayer, z: [number, number]): boolean {
+  return !layer.z || (layer.z[0] <= z[1] && z[0] < layer.z[1])
+}
+
+/** "t 0, z 6" — where a layer with a span can be seen, for its row; '' for a layer drawn everywhere. */
+export function scratchSpanText(layer: ScratchLayer): string {
+  const one = (ax: string, r?: [number, number]) => !r ? '' : r[1] - r[0] === 1 ? `${ax} ${r[0]}` : `${ax} ${r[0]}–${r[1] - 1}`
+  return [one('t', layer.t), one('z', layer.z)].filter(Boolean).join(', ')
+}
+
+const spanOf = (v: unknown): [number, number] | undefined =>
+  Array.isArray(v) && v.length === 2 && v.every(x => Number.isInteger(x) && x >= 0) && v[0] < v[1]
+    ? [v[0], v[1]] : undefined
 
 /** imageUid → kind → the layer. */
 export type ScratchLayers = Record<string, Partial<Record<ScratchLayerKind, ScratchLayer>>>
@@ -49,7 +82,10 @@ export function scratchLayerFrame(data: Record<string, unknown>):
   const imageUid = String(data.imageUid ?? ''), name = String(data.name ?? '')
   const session = String(data.session ?? ''), kind = String(data.kind ?? 'labels')
   if (!imageUid || !name || !session) return null
-  const layer = { name, session, projectUid: String(data.projectUid ?? ''), valueName: String(data.valueName ?? '') }
+  const layer: Omit<ScratchLayer, 'updateId'> = { name, session, projectUid: String(data.projectUid ?? ''), valueName: String(data.valueName ?? '') }
+  const t = spanOf(data.t), z = spanOf(data.z)
+  if (t) layer.t = t
+  if (z) layer.z = z
   if (kind === 'labels') return { imageUid, kind, layer }
   // an image layer is drawn in place of one channel, so a frame that names none is not drawable
   const ch = data.channel
@@ -67,12 +103,13 @@ export function scratchLayerForVersion(layer: ScratchLayer | null, openVersion: 
 }
 
 /** The channel `layer` (an image layer) is read in place of on screen, or null: not drawable over the
- *  open version (`scratchLayerForVersion`), or that channel has an AF / smoothing preview — a task
- *  preview is the user's own action, so it wins over an agent's push (Decision 5's rank). */
+ *  open version (`scratchLayerForVersion`), holding nothing on the timepoint / planes shown
+ *  (`scratchLayerOnView`), or that channel has an AF / smoothing preview — a task preview is the
+ *  user's own action, so it wins over an agent's push (Decision 5's rank). */
 export function scratchImageChannel(layer: ScratchLayer | null, openVersion: string,
-                                    previewedChannels: Iterable<number>): number | null {
+                                    previewedChannels: Iterable<number>, view: ScratchView | null = null): number | null {
   const l = scratchLayerForVersion(layer, openVersion)
-  if (!l || l.channel === undefined) return null
+  if (!l || l.channel === undefined || !scratchLayerOnView(l, view)) return null
   for (const c of previewedChannels) if (c === l.channel) return null
   return l.channel
 }

@@ -44,7 +44,7 @@ import { reconcilePopEyes, reconcileRibbonEyes, samePopEyes, setAllPopEyes, solo
          eyeKey, flipPopEye,
          eyeTurnedOn, type PopEyes, type ListedPop } from '../utils/viewer/popEyes'
 import { toggleFlip } from '../utils/viewer/channelCards'
-import { scratchLayerOf, scratchImageChannel } from '../utils/viewer/scratchLayers'
+import { scratchLayerOf, scratchLayerForVersion, scratchImageChannel, scratchLayerOnT, scratchLayerOnZ, type ScratchView } from '../utils/viewer/scratchLayers'
 import { buildViewState, applyViewStateToBrowser, type ViewerViewState } from '../utils/viewer/viewState'
 import { usePlotResize, observeBoxChanges } from '../composables/usePlotResize'
 import { useVwPlayback } from '../composables/useVwPlayback'
@@ -369,6 +369,9 @@ const starting = ref('')
 /** The timepoint asked for. `shownT` is what is actually on the canvas — they differ while loading. */
 const t = ref(0)
 const shownT = ref(-1)
+/** The timepoint and planes on screen, for a scratch layer's span (`scratchLayerOnView`). A ref
+ *  synced below `zLoaded` (declared later), so its readers above never touch `zLoaded` at setup. */
+const scratchView = ref<ScratchView | null>(null)
 const resident = ref<number[]>([])
 const loadingT = ref<number[]>([])
 const playing = ref(false)
@@ -526,7 +529,7 @@ const {
   trackRibbonRows, trackClassInfo, setTrackClass, listedPopLayers, setPopLayerRuns, popLayerSegs,
   popLayerTypes, colourLegend, rampStyle,
 } = useVwOverlayLook({
-  projectUid, imageUid, meta, valueName, setUid,
+  projectUid, imageUid, meta, valueName, setUid, scratchView,
   redraw: () => frame.redraw(),
   rebuildOverlays: () => rebuildOverlays(),
   loadOverlays: () => loadOverlays(),
@@ -631,10 +634,12 @@ const previewLabelsKey = computed(() => {
 // refetch itself is `maskSourceId`'s: the preview's stamp is part of it.
 watch(previewLabelsKey, () => { maskHidden.value = false })
 // …and so is a fresh scratch layer (`show_layer`, or a replacement under its name) — only one drawn
-// here (`scratchVn` is version-checked): a layer made on another version must not unhide the ticked mask
-const scratchLayerKey = computed(() =>
-  imageUid && scratchVn.value ? viewerStore.scratchLayers[imageUid]?.labels?.updateId ?? 0 : 0)
-watch(scratchLayerKey, k => { if (k) maskHidden.value = false })
+// over this version: a layer made on another version must not unhide the ticked mask. Not span-gated
+// (`scratchVn` is): scrubbing back onto the layer's timepoints must not undo the user's hide.
+const scratchLayerKey = computed(() => scratchLayerForVersion(
+  scratchLayerOf(viewerStore.scratchLayers, imageUid, 'labels'),
+  meta.value?.valueName ?? valueName.value)?.updateId ?? 0)
+watch(scratchLayerKey, k => { if (k && scratchVn.value) maskHidden.value = false })   // …and drawn here now
 
 // P7.1: refetch whenever the AF preview for THIS image changes — a new AF run, a parameter edit or
 // a toggle-off. Every entry in the array shares one `updateId` (the store stamps them together), so
@@ -691,15 +696,27 @@ function hasAfPreview(c: number) {
 const scratchImageLayer = computed(() => scratchLayerOf(viewerStore.scratchLayers, imageUid, 'image'))
 const scratchImageCh = computed(() => scratchImageChannel(
   scratchImageLayer.value, meta.value?.valueName ?? valueName.value ?? '',
-  (viewerStore.previewImages ?? []).filter(m => m.imageUid === imageUid).map(m => m.sourceChannel)))
-/** The scratch image layer when channel `c` reads it, else null. */
-function scratchImageFor(c: number) {
-  return scratchImageCh.value === c ? scratchImageLayer.value : null
+  (viewerStore.previewImages ?? []).filter(m => m.imageUid === imageUid).map(m => m.sourceChannel),
+  scratchView.value))
+/** The channel the layer replaces wherever it is drawn, whatever the view: the fetch decides per
+ *  timepoint (`scratchImageFor`), so a prefetched frame is read from the store that holds it. The planes
+ *  shown are one answer for every resident frame, so they stay in the key: moving them across the span
+ *  refetches; moving t across it (a scrub, a looping movie) does not. */
+const scratchImageChAny = computed(() => {
+  const l = scratchImageLayer.value, v = scratchView.value
+  if (!l || (v && !scratchLayerOnZ(l, v.z))) return null
+  return scratchImageChannel(l, meta.value?.valueName ?? valueName.value ?? '',
+    (viewerStore.previewImages ?? []).filter(m => m.imageUid === imageUid).map(m => m.sourceChannel))
+})
+/** The scratch image layer when channel `c` reads it at timepoint `tp`, else null. */
+function scratchImageFor(c: number, tp: number) {
+  const l = scratchImageLayer.value
+  return l && scratchImageChAny.value === c && scratchLayerOnT(l, tp) ? l : null
 }
-// A push, a replacement, a close or a version / preview change that moves the swap refetches, as the
-// AF preview's key does. Also part of `tileSourceId`, so resident tiles of the old bytes are dropped.
+// A push, a replacement, a close or a version / preview / plane change that moves the swap refetches, as
+// the AF preview's key does. Also part of `tileSourceId`, so resident tiles of the old bytes are dropped.
 const scratchImageKey = computed(() =>
-  scratchImageCh.value === null ? '' : `${scratchImageLayer.value?.updateId ?? 0}:${scratchImageCh.value}`)
+  scratchImageChAny.value === null ? '' : `${scratchImageLayer.value?.updateId ?? 0}:${scratchImageChAny.value}`)
 watch(scratchImageKey, () => reallocate())
 /** The brick renderer draws (bricks on, tiles off): it does not swap a scratch image's channel (as it
  *  does not for the AF preview), so the badge is dropped and the layer's row says so. */
@@ -836,6 +853,7 @@ const zLoaded = computed<[number, number]>(() => loadedPlanes(
   mode.value, zPlane.value, zRange.value,
   zWindowActive.value ? zWindowHalf.value : 0, meta.value?.nZ ?? 1))
 const zDepth = computed(() => zLoaded.value[1] - zLoaded.value[0] + 1)
+watch([t, zLoaded], ([tt, z]) => { scratchView.value = { t: tt, z: [z[0], z[1]] } }, { immediate: true })
 /** The planes FETCHED and held by the renderer — `zLoaded` plus, for a window at a stack end, the
  *  planes that keep it `2n+1` deep, so z moves never change the texture shape. The renderer draws
  *  only `zLoaded` of them (`setShownPlanes`). See `heldPlanes`. */
@@ -1855,7 +1873,7 @@ function fetchTimepoint(tp: number): Promise<boolean> {
         // stays the SOURCE image's vn so `resolve_image_version` finds the image dir the scratch
         // sits in; `previewValueName` carries the AF task's `outputValueName` (the scratch's key).
         const afPrev = previewImageFor(c)
-        const scr = scratchImageFor(c)   // S4: the agent's scratch image in place of this channel
+        const scr = scratchImageFor(c, tp)   // S4: the agent's scratch image in place of this channel, at this tp
         const url = slabUrl({
           projectUid, imageUid, valueName: valueName.value, t: tp, c, ...zq, enc, level: lvl,
           preview_af: !!afPrev,
@@ -2223,13 +2241,13 @@ async function fetchTile(key: TileKey): Promise<boolean> {
   // the tile, so it counts as resident and the loading chip clears.
   const want = tr.missingChannels(key, tileChannels())
   // An AF-preview channel comes from its own store, so it is a request of its own.
-  const runs = channelRuns(want, c => !!previewImageFor(c) || !!scratchImageFor(c))
+  const runs = channelRuns(want, c => !!previewImageFor(c) || !!scratchImageFor(c, key.t))
   try {
     // Runs in parallel — independent reads on the server's thread pool. One contiguous slab per
     // response, channel slowest, cut back into one buffer per channel.
     const got = await Promise.all(runs.map(async ([c, cTo]) => {
       const afPrev = previewImageFor(c)
-      const scr = scratchImageFor(c)
+      const scr = scratchImageFor(c, key.t)
       const url = slabUrl({
         projectUid, imageUid, valueName: valueName.value, t: key.t, c, enc, level: key.level,
         cTo: cTo > c ? cTo : undefined,

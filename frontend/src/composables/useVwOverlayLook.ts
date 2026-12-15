@@ -29,7 +29,7 @@ import {
 } from '../utils/viewerOverlays'
 import { CELL_POP_TYPES } from '../utils/overlayAutoShow'
 import { maskStoreFor, maskSlotVn, drawnMaskVn, shownLabelFiles, type MaskStore } from '../utils/viewerLabels'
-import { scratchLayerOf, scratchLayerForVersion } from '../utils/viewer/scratchLayers'
+import { scratchLayerOf, scratchLayerForVersion, scratchLayerOnView, type ScratchView } from '../utils/viewer/scratchLayers'
 import {
   maskPopTable, popsMaskLayer, trackclustMaskLayer, colourByMaskLayer, type MaskPopLayer,
 } from '../utils/maskPopTable'
@@ -54,6 +54,8 @@ export interface VwOverlayLookDeps {
   applyPopEyes: (next: Map<string, PopEyes>) => void
   /** the colour-by column the window's ribbon payloads were fetched with */
   trackclustPayloadsCb: () => string
+  /** the timepoint and planes on screen: a scratch layer is drawn only where it was written */
+  scratchView: Ref<ScratchView | null>
 }
 
 export function useVwOverlayLook(d: VwOverlayLookDeps) {
@@ -329,8 +331,12 @@ export function useVwOverlayLook(d: VwOverlayLookDeps) {
   // segmentation's. Below a preview and a watched run, above the ticked mask; its ✦ chip closes it.
   // Not in `ViewerDrawSpec`, so a movie or still never records it (a draft, not a result).
   // Drawn only over the version it was written on (its geometry); over another its chip says so.
-  const scratchLayer = computed(() => scratchLayerForVersion(
-    scratchLayerOf(viewerStore.scratchLayers, imageUid, 'labels'), meta.value?.valueName ?? valueName.value))
+  // Off the timepoints / planes it was written on the slot falls back to the ticked mask.
+  const scratchLayer = computed(() => {
+    const l = scratchLayerForVersion(
+      scratchLayerOf(viewerStore.scratchLayers, imageUid, 'labels'), meta.value?.valueName ?? valueName.value)
+    return scratchLayerOnView(l, d.scratchView.value) ? l : null
+  })
   const scratchVn = computed(() => scratchLayer.value?.name ?? '')
   const maskName = computed(() => maskSlotVn(previewVn.value, liveVn.value, scratchVn.value, labelName.value))
   /** Which store a mask's bytes come from (`maskStoreFor`) plus that store's rewrite stamp — the

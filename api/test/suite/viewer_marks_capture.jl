@@ -311,6 +311,16 @@ end
         @test st == 200 && JSON3.read(rb).channel == 1
         f = only(drain())
         @test (String(f.kind), String(f.name), f.channel, String(f.valueName)) == ("image", "blobs", 1, "default")
+        @test !haskey(f, :t) && !haskey(f, :z)           # no span sent: drawn on every frame and plane
+        # the span written, `[lo, hi)`: broadcast as given, so the viewer draws the layer only there
+        @test post(body(channel = 1, t = [2, 2]))[1] == 400
+        @test post(body(channel = 1, z = [-1, 1]))[1] == 400
+        @test post(body(channel = 1, t = [0.5, 1]))[1] == 400
+        @test post(body(channel = 1, z = [0]))[1] == 400
+        @test isempty(drain())
+        @test post(body(channel = 1, t = [0, 1], z = [0, 1]))[1] == 200
+        f = only(drain())
+        @test (collect(f.t), collect(f.z)) == ([0, 1], [0, 1])
 
         @test last(scratch_layer_store_path(proj.uid, img.uid, sess, "image", "blobs")) === nothing
         # no labels layer of that name yet: the kinds are separate stores

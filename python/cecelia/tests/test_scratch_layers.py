@@ -116,7 +116,8 @@ class ShowLayerTest(_FakeImageCase):
         posts = [b for p, b in self.seen if p == "/api/viewer/scratch-layer"]
         self.assertEqual(posts, [{"projectUid": fake.PROJECT_UID, "imageUid": fake.IMAGE_UID,
                                   "session": self.scratch.name, "kind": "labels", "name": "blobs",
-                                  "valueName": "default"}])   # the version it was written on
+                                  "valueName": "default",   # the version it was written on
+                                  "t": [0, 1], "z": [0, 1]}])   # and the frame and plane: drawn only there
         # nothing but the layer was written, and nothing outside SCRATCH
         self.assertEqual(sorted(p.name for p in (path.parent).iterdir()), ["blobs.ome.zarr"])
 
@@ -165,7 +166,7 @@ class ShowImageLayerTest(_FakeImageCase):
         posts = [b for p, b in self.seen if p == "/api/viewer/scratch-layer"]
         self.assertEqual(posts, [{"projectUid": fake.PROJECT_UID, "imageUid": fake.IMAGE_UID,
                                   "session": self.scratch.name, "kind": "image", "name": "denoised",
-                                  "valueName": "default", "channel": 1}])
+                                  "valueName": "default", "channel": 1, "t": [0, 1], "z": [0, 1]}])
 
     def test_the_channel_by_index_and_a_labels_layer_of_the_same_name_beside_it(self):
         bounds = {"Y": (0, 4), "X": (0, 4), "T": (0, 1), "Z": (0, 1)}
