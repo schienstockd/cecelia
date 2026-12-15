@@ -148,7 +148,7 @@ end
 
 # An agent's scratch layer for the viewer: `<session>/layers/<imageUid>/<kind>/<name>.ome.zarr`, written
 # by the kernel's `show_layer` (cecelia_client.py) with the task preview's writer (SCRATCH_VIEWS_PLAN → S3)
-const SCRATCH_LAYER_KINDS = ("labels",)
+const SCRATCH_LAYER_KINDS = ("labels", "image")   # a mask-slot layer; one channel in place of a source channel
 
 """
     scratch_layer_store(proj_dir, session, image_uid, kind, name) -> (path, err)

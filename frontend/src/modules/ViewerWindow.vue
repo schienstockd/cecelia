@@ -44,6 +44,7 @@ import { reconcilePopEyes, reconcileRibbonEyes, samePopEyes, setAllPopEyes, solo
          eyeKey, flipPopEye,
          eyeTurnedOn, type PopEyes, type ListedPop } from '../utils/viewer/popEyes'
 import { toggleFlip } from '../utils/viewer/channelCards'
+import { scratchLayerOf, scratchImageChannel } from '../utils/viewer/scratchLayers'
 import { buildViewState, applyViewStateToBrowser, type ViewerViewState } from '../utils/viewer/viewState'
 import { usePlotResize, observeBoxChanges } from '../composables/usePlotResize'
 import { useVwPlayback } from '../composables/useVwPlayback'
@@ -683,6 +684,27 @@ function hasAfPreview(c: number) {
   const arr = viewerStore.previewImages
   return !!arr?.some(m => m.imageUid === imageUid && m.sourceChannel === c)
 }
+/** The agent's scratch image layer on THIS image (`show_layer(kind="image")`, SCRATCH_VIEWS_PLAN → S4)
+ *  and the channel it is read in place of: only over the version it was written on, and never under a
+ *  task preview of that channel (the user's own action wins). Not in `ViewerDrawSpec`: a movie or
+ *  still never draws it (a draft, not a result). Closed only by its chip in "On the image". */
+const scratchImageLayer = computed(() => scratchLayerOf(viewerStore.scratchLayers, imageUid, 'image'))
+const scratchImageCh = computed(() => scratchImageChannel(
+  scratchImageLayer.value, meta.value?.valueName ?? valueName.value ?? '',
+  (viewerStore.previewImages ?? []).filter(m => m.imageUid === imageUid).map(m => m.sourceChannel)))
+/** The scratch image layer when channel `c` reads it, else null. */
+function scratchImageFor(c: number) {
+  return scratchImageCh.value === c ? scratchImageLayer.value : null
+}
+// A push, a replacement, a close or a version / preview change that moves the swap refetches, as the
+// AF preview's key does. Also part of `tileSourceId`, so resident tiles of the old bytes are dropped.
+const scratchImageKey = computed(() =>
+  scratchImageCh.value === null ? '' : `${scratchImageLayer.value?.updateId ?? 0}:${scratchImageCh.value}`)
+watch(scratchImageKey, () => reallocate())
+/** The brick renderer draws (bricks on, tiles off): it does not swap a scratch image's channel (as it
+ *  does not for the AF preview), so the badge is dropped and the layer's row says so. */
+const scratchImageNotDrawn = computed(() =>
+  scratchImageCh.value !== null && bricksEnabled.value && !useTiles.value)
 /** The badge text for this channel's preview — which task it previews (AF correction, smoothing). */
 function previewBadge(c: number): string {
   return viewerStore.previewImages?.find(m => m.imageUid === imageUid && m.sourceChannel === c)?.badge ?? 'AF'
@@ -1833,6 +1855,7 @@ function fetchTimepoint(tp: number): Promise<boolean> {
         // stays the SOURCE image's vn so `resolve_image_version` finds the image dir the scratch
         // sits in; `previewValueName` carries the AF task's `outputValueName` (the scratch's key).
         const afPrev = previewImageFor(c)
+        const scr = scratchImageFor(c)   // S4: the agent's scratch image in place of this channel
         const url = slabUrl({
           projectUid, imageUid, valueName: valueName.value, t: tp, c, ...zq, enc, level: lvl,
           preview_af: !!afPrev,
@@ -1841,6 +1864,7 @@ function fetchTimepoint(tp: number): Promise<boolean> {
           // Same cache-bust as the labels preview: identical (vn, t, z, preview_af=1) URL across
           // two runs would otherwise return the FIRST run's bytes from disk cache.
           previewAfId: afPrev?.updateId,
+          scratch: scr?.session, scratchImage: scr?.name, scratchId: scr?.updateId,
           // Store-rewrite cache-buster for the underlying image store — a drift-correct re-run leaves
           // slab URLs unchanged but the on-disk bytes and dims differ; `_r` invalidates the browser
           // HTTP cache alongside the client-side atlas.
@@ -2120,7 +2144,7 @@ function tileChannels(): number[] {
  *  by design (Phase F, decision 4 — no cross-t halo in MVP). */
 /** The store the tile atlas is filled from — see `tileRenderer.setImage`'s `sourceId`. ONE
  *  derivation, because a tile fetch snapshots it to prove its bytes still belong to the atlas. */
-const tileSourceId = () => `${imageUid}/${valueName.value}/${cacheClearRev.value}`
+const tileSourceId = () => `${imageUid}/${valueName.value}/${cacheClearRev.value}/${scratchImageKey.value}`
 
 function evictionKeepSet(): Set<string> {
   return new Set([...viewportTileKeys(), ...tilePrefetchKeys()].map(tileKeyStr))
@@ -2199,12 +2223,13 @@ async function fetchTile(key: TileKey): Promise<boolean> {
   // the tile, so it counts as resident and the loading chip clears.
   const want = tr.missingChannels(key, tileChannels())
   // An AF-preview channel comes from its own store, so it is a request of its own.
-  const runs = channelRuns(want, c => !!previewImageFor(c))
+  const runs = channelRuns(want, c => !!previewImageFor(c) || !!scratchImageFor(c))
   try {
     // Runs in parallel — independent reads on the server's thread pool. One contiguous slab per
     // response, channel slowest, cut back into one buffer per channel.
     const got = await Promise.all(runs.map(async ([c, cTo]) => {
       const afPrev = previewImageFor(c)
+      const scr = scratchImageFor(c)
       const url = slabUrl({
         projectUid, imageUid, valueName: valueName.value, t: key.t, c, enc, level: key.level,
         cTo: cTo > c ? cTo : undefined,
@@ -2219,6 +2244,8 @@ async function fetchTile(key: TileKey): Promise<boolean> {
         sourceChannel: afPrev ? c : undefined,
         previewValueName: afPrev?.valueName,
         previewAfId: afPrev?.updateId,
+        // S4: the agent's scratch image layer, a request of its own like an AF channel
+        scratch: scr?.session, scratchImage: scr?.name, scratchId: scr?.updateId,
         // Same-store rewrite cache-buster for the tile atlas — see the fetchTimepoint call above.
         rev: cacheClearRev.value || undefined,
       })
@@ -5087,13 +5114,14 @@ onUnmounted(() => {
         </button>
       </div>
       <VwOnImageOverlay v-if="meta" :set-uid="setUid" :clear-top="overlayClearTop"
+                        :channel-names="meta.channels.map(ch => ch.name)"
                         :image-uid="imageUid ?? ''" :label-names="meta.labelNames ?? []" :track-names="cellTableNames()"
                         :branch-names="meta.branchNames ?? []"
                         :graph-names="meta.spatialGraphNames ?? []"
                         :edge-names="meta.regionEdgeNames ?? []"
                         :label-files="meta.labelFiles ?? {}" :dims="viewerStore.labelsDimMismatch?.imageUid === imageUid ? viewerStore.labelsDimMismatch : null"
                         :project-uid="projectUid ?? ''" :version="meta.valueName ?? valueName ?? ''" :timecourse="nT > 1" :present="presentPopTypes"
-                        :columns-tick="lensQuery.columnsTick.value" />
+                        :columns-tick="lensQuery.columnsTick.value" :scratch-image-not-drawn="scratchImageNotDrawn" />
       <!-- The navigation widget (overview in 2D, axes in 3D), top right on its own; its height is
            measured (`navH`) so both floating boxes start under it, level with each other. -->
       <div ref="navEl" class="vw-corner-nav">
@@ -5208,7 +5236,7 @@ onUnmounted(() => {
         <VwChannelsSection :channels="meta!.channels.slice(0, MAX_CHANNELS)" :n-c="meta!.nC" :clipped="clipped" :lens-on="lensOn"
                            :all-visible="allChannelsVisible" :turns-on="channelsTurnOn" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
                            :compact="channelsCompact" :flips="channelFlips" :all-compact="allCardsCompact"
-                           :af-badge="c => hasAfPreview(c) ? previewBadge(c) : ''" :af-suspended="afSuspended"
+                           :af-badge="c => hasAfPreview(c) ? previewBadge(c) : ''" :af-suspended="afSuspended" :scratch-channel="scratchImageNotDrawn ? null : scratchImageCh"
                            :ch-max="chMax" :hi-ceiling="hiCeiling" :samples="channelSamples"
                            @set-all="setAllChannels" @auto-all="autoAllContrast" @reset-all="resetAllContrast"
                            @toggle-all-cards="toggleAllCards" @flip="c => (channelFlips = toggleFlip(channelFlips, c))"

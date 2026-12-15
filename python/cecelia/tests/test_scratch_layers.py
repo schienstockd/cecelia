@@ -65,9 +65,8 @@ class GeometryTest(unittest.TestCase):
             layers.fit_block(-np.ones((2, 3), int), (2, 3))
 
 
-class ShowLayerTest(unittest.TestCase):
-    """`show_layer` end to end against the fake API: the store under SCRATCH at the image's geometry,
-    every level the strided full layer, and one POST naming it."""
+class _FakeImageCase(unittest.TestCase):
+    """The fake API, a 2-channel uint16 image store it points at, and a session's SCRATCH."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -93,6 +92,11 @@ class ShowLayerTest(unittest.TestCase):
 
     def show(self, block, bounds, **kw):
         return layers.show_layer(self.im, block, bounds, project=self.view, scratch_dir=self.scratch, **kw)
+
+
+class ShowLayerTest(_FakeImageCase):
+    """`show_layer` end to end against the fake API: the store under SCRATCH at the image's geometry,
+    every level the strided full layer, and one POST naming it."""
 
     def test_the_layer_is_written_at_the_image_geometry_and_announced(self):
         block = np.arange(1, 1 + 11 * 15, dtype=np.uint32).reshape(11, 15)
@@ -128,11 +132,68 @@ class ShowLayerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "name"):
             self.show(np.ones((2, 2), int), {"Y": (0, 2), "X": (0, 2)}, name="../x")
         with self.assertRaisesRegex(ValueError, "kind"):
-            self.show(np.ones((2, 2), int), {"Y": (0, 2), "X": (0, 2)}, kind="image")
+            self.show(np.ones((2, 2), int), {"Y": (0, 2), "X": (0, 2)}, kind="volume")
         with self.assertRaisesRegex(ValueError, "does not fit"):
             self.show(np.ones((3, 3), int), {"Y": (0, 2), "X": (0, 2)})
         with self.assertRaisesRegex(KeyError, "image version 'denoised'"):
             self.show(np.ones((2, 2), int), {"Y": (0, 2), "X": (0, 2)}, source="denoised")
+        self.assertFalse((self.scratch / "layers").exists())
+        self.assertEqual([p for p, _ in self.seen if p == "/api/viewer/scratch-layer"], [])
+
+
+class ShowImageLayerTest(_FakeImageCase):
+    """`show_layer(kind="image")` (S4): one channel in place of a source channel — a channel-less store
+    at the image's geometry and dtype under `layers/<imageUid>/image/`, as the AF preview's per-channel
+    store, and the POST naming the channel it replaces."""
+
+    def test_the_image_layer_is_one_channel_at_the_image_geometry_and_announced(self):
+        block = (np.arange(11 * 15, dtype=np.float64).reshape(11, 15) * 3)   # whole values: they fit uint16
+        region = {"xy": {"X": [3, 18], "Y": [5, 16]}, "z": 0, "t": 0, "ndisplay": 2}
+        r = self.show(block, region, kind="image", name="denoised", channel="CD8")
+        path = self.scratch / "layers" / fake.IMAGE_UID / "image" / "denoised.ome.zarr"
+        self.assertEqual((Path(r["path"]), r["kind"], r["channel"]), (path, "image", 1))
+        # channel-less, like `{vn}__preview_af_ch{N}.ome.zarr`: the slab swaps it in for one channel
+        self.assertEqual(zarr_utils.read_axes(str(path)), ["t", "z", "y", "x"])
+        full = np.zeros((1, 1, 21, 26), dtype=np.uint16)
+        full[0, 0, 5:16, 3:18] = block
+        levels, _ = zarr_utils.open_as_zarr(str(path), as_dask=False)
+        self.assertEqual(len(levels), 3)
+        for lv in range(3):
+            got = np.asarray(levels[lv][:])
+            self.assertEqual(got.dtype, np.uint16, f"level {lv}: the source image's dtype")
+            np.testing.assert_array_equal(got, full[..., ::2 ** lv, ::2 ** lv], err_msg=f"level {lv}")
+        posts = [b for p, b in self.seen if p == "/api/viewer/scratch-layer"]
+        self.assertEqual(posts, [{"projectUid": fake.PROJECT_UID, "imageUid": fake.IMAGE_UID,
+                                  "session": self.scratch.name, "kind": "image", "name": "denoised",
+                                  "valueName": "default", "channel": 1}])
+
+    def test_the_channel_by_index_and_a_labels_layer_of_the_same_name_beside_it(self):
+        bounds = {"Y": (0, 4), "X": (0, 4), "T": (0, 1), "Z": (0, 1)}
+        r = self.show(np.full((4, 4), 9, np.uint16), bounds, kind="image", name="blobs", channel=0)
+        self.assertEqual(r["channel"], 0)
+        self.show(np.ones((4, 4), np.uint32), bounds, name="blobs")
+        kinds = self.scratch / "layers" / fake.IMAGE_UID
+        self.assertEqual(sorted(p.name for p in kinds.iterdir()), ["image", "labels"])
+        self.assertEqual([b["kind"] for p, b in self.seen if p == "/api/viewer/scratch-layer"], ["image", "labels"])
+
+    def test_image_refusals_write_nothing(self):
+        b = {"Y": (0, 2), "X": (0, 2)}
+        with self.assertRaisesRegex(ValueError, "needs channel"):
+            self.show(np.ones((2, 2)), b, kind="image")
+        with self.assertRaisesRegex(ValueError, "a labels layer has none"):
+            self.show(np.ones((2, 2), int), b, channel=0)
+        with self.assertRaisesRegex(ValueError, "'CD3' is not one of CD4, CD8"):
+            self.show(np.ones((2, 2)), b, kind="image", channel="CD3")
+        with self.assertRaisesRegex(ValueError, "outside the image's 0..1"):
+            self.show(np.ones((2, 2)), b, kind="image", channel=2)
+        with self.assertRaisesRegex(ValueError, "a channel index or name"):
+            self.show(np.ones((2, 2)), b, kind="image", channel=1.0)
+        # values the uint16 source cannot hold unchanged: refused with how to fit them, never rounded
+        for bad in (np.full((2, 2), 0.5), -np.ones((2, 2)), np.full((2, 2), 70000), np.full((2, 2), np.nan)):
+            with self.assertRaisesRegex(ValueError, r"uint16 .*np\.clip"):
+                self.show(bad, b, kind="image", channel=0)
+        with self.assertRaisesRegex(ValueError, "no C axis"):
+            self.show(np.ones((2, 2, 2)), b, kind="image", channel=0)
         self.assertFalse((self.scratch / "layers").exists())
         self.assertEqual([p for p, _ in self.seen if p == "/api/viewer/scratch-layer"], [])
 
@@ -181,6 +242,22 @@ class WriteRegionLevelsWithoutASourceTest(unittest.TestCase):
             full = np.zeros((5, 6), dtype=np.uint32)
             full[1:3, 2:5] = block
             np.testing.assert_array_equal(np.asarray(levels[0][:]), full)
+
+
+class LayerChannelTest(unittest.TestCase):
+    """A channel name resolves as the CHANNEL_NAMES_PLAN rule says: any case, and a name on two
+    channels is refused, never first-wins."""
+
+    def test_a_name_matches_in_any_case(self):
+        self.assertEqual(layers.layer_channel("cd8", ["CD4", "CD8"], 2), 1)
+
+    def test_a_name_on_two_channels_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "names channels 0, 2; pass the index"):
+            layers.layer_channel("GFP", ["GFP", "CD8", "gfp"], 3)
+
+    def test_an_unknown_name_lists_the_channels(self):
+        with self.assertRaisesRegex(ValueError, "'CD3' is not one of CD4, CD8"):
+            layers.layer_channel("CD3", ["CD4", "CD8"], 2)
 
 
 if __name__ == "__main__":

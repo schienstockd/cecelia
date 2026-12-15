@@ -275,10 +275,11 @@ def scratch_env(project_uid: str, scratch_dir) -> dict:
     - ``LabelPropsView``, ``PopUtils``  the readers, for a path or a client of your own
     - ``save_plot`` (spec, data=None, name="plot")  check a Plot spec and write ``SCRATCH/<name>.plot.json``,
                    which the user's canvas draws in the house style (`cecelia.scratch.plot_spec`)
-    - ``show_layer`` (image, array, bounds, kind="labels", name="scratch", source=None)  show a labels
-                   array over a region in the user's open viewer, marked ✦ and closed only by the user
-                   (`cecelia.scratch.layers`); per image ``.pixels(value_name)`` / ``.labels(value_name)``
-                   read the stores
+    - ``show_layer`` (image, array, bounds, kind="labels", name="scratch", source=None, channel=None)
+                   show a labels array (``kind="labels"``) or one channel's intensities in place of
+                   source ``channel`` (``kind="image"``, an index or name) over a region in the user's
+                   open viewer, marked ✦ and closed only by the user (`cecelia.scratch.layers`); per
+                   image ``.pixels(value_name)`` / ``.labels(value_name)`` read the stores
     """
     import numpy as np
     import pandas as pd

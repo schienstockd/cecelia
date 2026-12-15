@@ -222,6 +222,13 @@ export interface SlabQuery {
    */
   scratch?: string
   scratchId?: number
+  /**
+   * Read this IMAGE channel from an agent's scratch image layer instead (`scratch=<session>&
+   * scratchImage=<name>`, no `labels` — SCRATCH_VIEWS_PLAN → S4): one channel-less store at the image's
+   * geometry, as the AF preview's, so `c` stays the source channel and is a no-op on the server.
+   * `scratchId` busts the HTTP cache. Ignored with `labels` or `preview_af` (an AF preview wins).
+   */
+  scratchImage?: string
   /** A segmentation's derived files (`halo`, `nuc` — `ViewerMeta.labelFiles`) to pack into the mask
    *  as flag bits (docs/todo/MASK_FILE_LAYERS_PLAN.md). The durable store only: ignored with
    *  `preview` / `live`. Empty / absent = the base mask, today's URL. */
@@ -292,6 +299,11 @@ export function slabUrl(q: SlabQuery): string {
     p.set('sourceChannel', String(q.sourceChannel))
     p.set('previewValueName', q.previewValueName)
     if (q.previewAfId !== undefined) p.set('_pv', String(q.previewAfId))
+  }
+  if (!q.labels && !q.preview_af && q.scratch && q.scratchImage) {
+    p.set('scratch', q.scratch)
+    p.set('scratchImage', q.scratchImage)
+    if (q.scratchId !== undefined) p.set('_sv', String(q.scratchId))
   }
   // Only when asked for: an absent `z` means the whole stack, and `z=0` is a legitimate plane.
   if (q.z !== undefined) p.set('z', String(q.z))

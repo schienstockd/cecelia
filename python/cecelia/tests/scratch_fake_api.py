@@ -179,7 +179,10 @@ def serve(projects_dir: str):
             if u.path != "/api/viewer/scratch-layer":
                 self.send_error(404)
                 return
-            b = json.dumps({"ok": True, **{k: body.get(k) for k in ("imageUid", "kind", "name", "session")}}).encode("utf-8")
+            reply = {"ok": True, **{k: body.get(k) for k in ("imageUid", "kind", "name", "session")}}
+            if body.get("channel") is not None:   # the real route adds `channel` for an image layer only
+                reply["channel"] = body["channel"]
+            b = json.dumps(reply).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(b)))

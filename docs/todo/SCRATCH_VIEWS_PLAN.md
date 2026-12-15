@@ -1,6 +1,6 @@
 # Scratch views: the agent's own plots and layers, shown in the GUI
 
-**Status:** building (2026-12-15). S1, S2 and S3 are built (below, *Built (S1)*, *Built (S2)*, *Built (S3)*); S4 and S5 are not. Code read on `origin/main` 68bd407f8.
+**Status:** building (2026-12-15). S1–S4 are built (below, *Built (S1)* to *Built (S4)*); S5 is not. Code read on `origin/main` 68bd407f8.
 Brief: `docs/archive/AGENT_SANDBOX_AUDIT_PROMPT.md` (on branch `docs/agent-sandbox-audit-archive`, not yet on main).
 Named "scratch views", not "agent sandbox": that name is the eval sandbox
 (`docs/audit/agent-sandbox-value-name.md`, `AGENT_OVERNIGHT_PLAN.md`).
@@ -364,6 +364,44 @@ Plots first: they need no viewer change and reuse a built view.
 - Touchpoints: ~4 files (slab branch, viewer bag, channel swap watch, kernel helper).
 - **Done when** a denoised channel computed in scratch shows in place of its source with the badge, and
   clearing it brings the source back; a scratch labels layer on the same image, under the same name, stays shown throughout.
+
+**Built (S4), and where it differs from the above:**
+
+- **The store is the AF preview's shape.** `show_layer(..., kind="image", channel=…)` writes one
+  channel-less store (the image's axes without C, its levels) at
+  `SCRATCH/layers/<imageUid>/image/<name>.ome.zarr` with `write_region_levels(..., 'image')`, in the
+  **source image's dtype**, as `_stage_af_image_store` does: the viewer's texture and shape guard read
+  the source's bytes per voxel, so float32 is not written. Values are cast only when none changes; a
+  fraction, a negative into an unsigned type, a value past the range or a NaN is refused with the
+  `np.clip(np.rint(a), lo, hi).astype(…)` line to fit it. `channel` is an index or a channel name
+  (`im.channel_names`, any case; a name on two channels is refused, the CHANNEL_NAMES_PLAN rule),
+  required for an image, refused for labels.
+- **Outside the written region the channel reads 0**, as the AF preview's store does (sparse,
+  full-image geometry): a layer over the visible region shows black around it once you pan away.
+- **Slab flag `scratch=<session>&scratchImage=<name>`** (no `labels`), not `scratchLayer=…&sourceChannel=N`:
+  the store is per layer, not per channel, so the server needs no channel; `c` stays the source channel
+  and is a no-op on the channel-less store, as with `preview_af`. The slab resolver is now one
+  `scratch_layer_store_path(project, image, session, kind, name)` (was `scratch_labels_store_path`);
+  a missing store is 409 (the AF preview's is 404).
+- **The POST takes `channel` as an Int ≥ 0** (the kernel resolves a name first) and broadcasts it; a
+  labels layer with a channel is refused. The frame parser drops an image frame naming no channel.
+- **Rank:** `scratchImageChannel(layer, version, previewedChannels)` — drawn only over the version it was
+  written on, and not on a channel an AF / smoothing preview covers (a preview is the user's own
+  action), whether or not that preview is suspended for an A/B.
+- **Viewer:** the flat and tile paths swap that channel's request (a run of its own in `channelRuns`,
+  like an AF channel); the brick path does not, as it does not for the AF preview. While the Brick
+  renderer draws, the channel card drops the badge and the layer's row in "On the image" carries a ⚠
+  ("Not drawn with the Brick renderer: select Flat in Advanced to see it"), so the card never claims a
+  swap the canvas does not show. The swap state is
+  part of `tileSourceId`, so tiles decoded before a push or a close are dropped, and a change of it
+  reallocates. The badge is a non-clickable "✦ scratch" on the channel card (no A/B toggle: closing the
+  layer is the compare); "On the image" lists one ✦ row per kind, the image row naming its channel,
+  each with its own close.
+- **Recording parity, deliberately not**, as for labels: not a `ViewerDrawSpec` field.
+- **Not run end to end** against a live backend and viewer, as for S3: the writer and the POST against
+  the fake API, the route and a slab round trip (source → layer → other channel untouched, 409, the fence)
+  in the API suite, the bag, frame and rank in vitest, the chip in the browser. The *Done when* line
+  still needs that run.
 
 ### S5 (decision first). Sliders on a draft function
 

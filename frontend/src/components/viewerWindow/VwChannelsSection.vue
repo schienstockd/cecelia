@@ -47,6 +47,8 @@ const props = defineProps<{
   afBadge: (c: number) => string
   /** channels whose AF preview is switched off for an A/B */
   afSuspended: Set<number>
+  /** the channel an agent's scratch image layer is read in place of (S4), null for none */
+  scratchChannel?: number | null
   chMax: number[]
   hiCeiling: number[]
   samples: ((Uint16Array | Uint8Array) | undefined)[] | null
@@ -189,6 +191,10 @@ const channelHex = (ch: { lut: number[][] }): string => channelHexFrom(ch.lut ??
                 v-tooltip.top="afSuspended.has(c)
                   ? 'Reading SOURCE pixels — click to switch back to the preview'
                   : 'Reading previewed pixels — click to compare against the source'">{{ afBadge(c) }}</button>
+        <!-- S4: this channel reads an agent's scratch image (`show_layer(kind="image")`); its chip in
+             "On the image" closes it, which brings the source back -->
+        <span v-if="scratchChannel === c" class="cc-label-chip cc-label-chip-amber"
+              v-tooltip.top="'Claude\'s scratch image, not kept'">✦ scratch</span>
         <ColourPicker
           :model-value="channelHex(ch)" :palette="CHANNEL_PALETTE" :tip="'Colour for ' + ch.name"
           @update:model-value="v => emit('colour', c, v)"

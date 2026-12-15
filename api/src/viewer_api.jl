@@ -548,7 +548,14 @@ function try_serve_slab(stream::HTTP.Stream, target::AbstractString)::Bool
     # `show_layer` with the preview's writer, so the same full-image geometry). `labels` is then the
     # LAYER's name, not a segmentation — a layer named `cells` never reads the `cells` store. A missing
     # store is a 409, like a swept preview: the viewer drops the layer (SCRATCH_VIEWS_PLAN → S3).
+    #
+    # `scratch=<session>&scratchImage=<name>` (no `labels`) is the image twin (S4): one channel the agent
+    # computed (`show_layer(kind="image")`), at `…/layers/<imageUid>/image/<name>.ome.zarr`, channel-less
+    # like the AF preview's per-channel store, so the read for the channel it replaces flips onto it while
+    # the other channels keep coming from the image. `c` is then a no-op on the server, as with
+    # `preview_af`. A missing store is a 409, like the labels layer.
     scratch_sess   = get(q, "scratch", "")
+    scratch_image  = isempty(get(q, "labels", "")) ? get(q, "scratchImage", "") : ""
     preview_labels = get(q, "preview", "") == "1"
     live_labels    = isempty(scratch_sess) && get(q, "live", "") == "1"   # its level-0 striding is for a run's store only
     preview_af     = get(q, "preview_af", "") == "1"
@@ -556,8 +563,8 @@ function try_serve_slab(stream::HTTP.Stream, target::AbstractString)::Bool
     file_zps = Pair{String,String}[]
     if !isempty(lbl)
         if !isempty(scratch_sess)
-            zps, serr = scratch_labels_store_path(
-                get(q, "projectUid", ""), get(q, "imageUid", ""), scratch_sess, lbl)
+            zps, serr = scratch_layer_store_path(
+                get(q, "projectUid", ""), get(q, "imageUid", ""), scratch_sess, "labels", lbl)
             serr === nothing || return _slab_json_error(stream, 409, serr)
             zp = zps
         elseif live_labels
@@ -587,7 +594,12 @@ function try_serve_slab(stream::HTTP.Stream, target::AbstractString)::Bool
         zp, meta_dir, err = resolve_image_version(get(q, "projectUid", ""), get(q, "imageUid", ""), vnn;
                                                   version = vvn)
         err === nothing || return false
-        if preview_af
+        if !isempty(scratch_sess) && !isempty(scratch_image)
+            zpi, serr = scratch_layer_store_path(
+                get(q, "projectUid", ""), get(q, "imageUid", ""), scratch_sess, "image", scratch_image)
+            serr === nothing || return _slab_json_error(stream, 409, serr)
+            zp = zpi
+        elseif preview_af
             # `sourceChannel` must be present (the store is per-channel) and `previewValueName` names
             # the AF TASK's `outputValueName` — the same string the worker's `_stage_af_image_store`
             # used. Kept separate from `valueName`: `valueName` is what `resolve_image_version` above
@@ -972,18 +984,18 @@ function preview_labels_store_path(project_uid::AbstractString, image_uid::Abstr
 end
 
 """
-    scratch_labels_store_path(project_uid, image_uid, session, name) -> (path, err)
+    scratch_layer_store_path(project_uid, image_uid, session, kind, name) -> (path, err)
 
-An agent's scratch labels layer for one image (`show_layer` in the scratch kernel). The image must
-exist; the path is `Cecelia.scratch_layer_store`'s, which checks the session id (`valid_uid`), the name
-(`value_name_problem`) and that the store resolves inside `<project>/scratch/`. Chosen by the `scratch`
-flag, never by matching a segmentation's name.
+An agent's scratch layer of `kind` (`"labels"`, `"image"`) for one image (`show_layer` in the scratch
+kernel). The image must exist; the path is `Cecelia.scratch_layer_store`'s, which checks the session id
+(`valid_uid`), the kind, the name (`value_name_problem`) and that the store resolves inside
+`<project>/scratch/`. Chosen by the `scratch` flag, never by matching a segmentation's or a version's name.
 """
-function scratch_labels_store_path(project_uid::AbstractString, image_uid::AbstractString,
-                                   session::AbstractString, name::AbstractString)
+function scratch_layer_store_path(project_uid::AbstractString, image_uid::AbstractString,
+                                  session::AbstractString, kind::AbstractString, name::AbstractString)
     img, err = _gating_image(project_uid, image_uid)
     err === nothing || return (nothing, "image not found")
-    Cecelia.scratch_layer_store(joinpath(projects_dir(), project_uid), session, image_uid, "labels", name)
+    Cecelia.scratch_layer_store(joinpath(projects_dir(), project_uid), session, image_uid, kind, name)
 end
 
 """

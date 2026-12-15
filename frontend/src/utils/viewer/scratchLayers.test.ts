@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { withScratchLayer, scratchLayerOf, scratchLayerFrame, scratchLayerForVersion, type ScratchLayers } from './scratchLayers'
+import { withScratchLayer, scratchLayerOf, scratchLayerFrame, scratchLayerForVersion, scratchImageChannel, type ScratchLayers } from './scratchLayers'
 
 const layer = (name: string, updateId = 1, valueName = 'default') => ({ name, session: 'sess', projectUid: 'P', valueName, updateId })
 
@@ -37,9 +37,59 @@ describe('the viewer:scratchLayer frame', () => {
     expect(scratchLayerFrame(frame)).toEqual({ imageUid: 'I', kind: 'labels',
       layer: { name: 'blobs', session: '20261215-0930-ef56', projectUid: 'P', valueName: 'default' } })
   })
-  it('without an image, a name, a session, or of a kind the viewer does not draw yet, is dropped', () => {
+  it('without an image, a name, a session, or of a kind the viewer does not draw, is dropped', () => {
     for (const k of ['imageUid', 'name', 'session'] as const) expect(scratchLayerFrame({ ...frame, [k]: '' })).toBeNull()
-    expect(scratchLayerFrame({ ...frame, kind: 'image' })).toBeNull()
+    expect(scratchLayerFrame({ ...frame, kind: 'volume' })).toBeNull()
+  })
+  it('an image layer carries the channel it replaces; one naming no channel is dropped', () => {
+    expect(scratchLayerFrame({ ...frame, kind: 'image', channel: 1 })).toEqual({ imageUid: 'I', kind: 'image',
+      layer: { name: 'blobs', session: '20261215-0930-ef56', projectUid: 'P', valueName: 'default', channel: 1 } })
+    for (const channel of [undefined, -1, 1.5, '1', null])
+      expect(scratchLayerFrame({ ...frame, kind: 'image', channel })).toBeNull()
+  })
+  it('a labels frame carries no channel even if one is sent', () => {
+    expect(scratchLayerFrame({ ...frame, channel: 2 })?.layer).not.toHaveProperty('channel')
+  })
+})
+
+describe('an image layer and a labels layer on one image are independent (S4)', () => {
+  const img = (name: string, updateId: number, channel = 1) => ({ ...layer(name, updateId), channel })
+  it('pushing, replacing and closing the image layer leaves a labels layer of the same name as it was', () => {
+    let bag = withScratchLayer({}, 'A', 'labels', layer('blobs', 1))
+    const labels = scratchLayerOf(bag, 'A', 'labels')
+    bag = withScratchLayer(bag, 'A', 'image', img('blobs', 2))
+    expect(scratchLayerOf(bag, 'A', 'labels')).toBe(labels)
+    expect(scratchLayerOf(bag, 'A', 'image')?.channel).toBe(1)
+    bag = withScratchLayer(bag, 'A', 'image', img('blobs', 3, 0))       // replaced in place
+    expect(scratchLayerOf(bag, 'A', 'image')).toEqual(img('blobs', 3, 0))
+    expect(scratchLayerOf(bag, 'A', 'labels')).toBe(labels)
+    bag = withScratchLayer(bag, 'A', 'image', null)                     // the source is back
+    expect(scratchLayerOf(bag, 'A', 'image')).toBeNull()
+    expect(scratchLayerOf(bag, 'A', 'labels')).toBe(labels)
+  })
+  it('closing the labels layer leaves the image layer', () => {
+    let bag = withScratchLayer({}, 'A', 'image', img('blobs', 1))
+    bag = withScratchLayer(bag, 'A', 'labels', layer('blobs', 2))
+    bag = withScratchLayer(bag, 'A', 'labels', null)
+    expect(scratchLayerOf(bag, 'A', 'image')?.updateId).toBe(1)
+  })
+})
+
+describe('which channel reads the scratch image', () => {
+  const img = (channel: number | undefined, valueName = 'default') =>
+    ({ name: 'dn', session: 's', projectUid: 'P', valueName, channel, updateId: 1 })
+  it('its channel, over the version it was written on', () => {
+    expect(scratchImageChannel(img(1), 'default', [])).toBe(1)
+    expect(scratchImageChannel(img(0), '', [2])).toBe(0)
+  })
+  it('none over another version, for no layer, or a layer naming no channel', () => {
+    expect(scratchImageChannel(img(1), 'drift', [])).toBeNull()
+    expect(scratchImageChannel(null, 'default', [])).toBeNull()
+    expect(scratchImageChannel(img(undefined), 'default', [])).toBeNull()
+  })
+  it('a task preview on that channel (the user\'s own action) wins; on another channel it does not', () => {
+    expect(scratchImageChannel(img(1), 'default', [1])).toBeNull()
+    expect(scratchImageChannel(img(1), 'default', new Set([0, 2]))).toBe(1)
   })
 })
 
