@@ -193,6 +193,11 @@ def show_layer(image, array, bounds, kind: str = "labels", name: str = "scratch"
             "name": name, "valueName": px.value_name}
     if ch is not None:
         body["channel"] = ch
+    # the timepoints and planes written: the viewer draws the layer only on those, and the source
+    # (or the ticked mask) everywhere else — never a whole channel of zeros on frames not computed
+    for a, n in zip(axes, full):
+        if a in ("T", "Z"):
+            body[a.lower()] = list(b.get(a, (0, n)))
     im.client.post_json("/api/viewer/scratch-layer", body)
     out = {"shown": name, "image": im.uid, "kind": kind, "source": px.value_name,
            "bounds": {a: list(v) for a, v in b.items()}, "path": str(final)}

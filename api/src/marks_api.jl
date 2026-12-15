@@ -553,11 +553,13 @@ end
 """
     POST /api/viewer/scratch-layer
 
-Body: `{ projectUid, imageUid, session, kind: "labels" | "image", name, valueName?, channel? }`
+Body: `{ projectUid, imageUid, session, kind: "labels" | "image", name, valueName?, channel?, t?, z? }`
 Reply: `{ ok:true, imageUid, kind, name, session }` (+ `channel` for an image)
 
 `channel` (an Int ≥ 0) is required for `kind: "image"`: the source channel the layer is drawn in place
-of (SCRATCH_VIEWS_PLAN → S4); it is refused on a labels layer.
+of (SCRATCH_VIEWS_PLAN → S4); it is refused on a labels layer. `t` / `z` (`[lo, hi)`, level 0) are the
+timepoints and planes the layer was written on, broadcast as given: the viewer draws it only there and
+the source everywhere else; absent = all.
 
 An agent's scratch layer, already written by the kernel's `show_layer`
 (`<project>/scratch/<session>/layers/<imageUid>/<kind>/<name>.ome.zarr`), announced to the viewer as a
@@ -584,6 +586,16 @@ function api_viewer_scratch_layer(body_bytes::Vector{UInt8})
     elseif ch_raw !== nothing
         return 400, JSON3.write((; error = "channel is for an image layer"))
     end
+    # the timepoints / planes written, `[lo, hi)` at level 0: the viewer draws the layer only there
+    span = Dict{String,Vector{Int}}()
+    for ax in ("t", "z")
+        r = get(body, Symbol(ax), nothing)
+        r === nothing && continue
+        ok = r isa AbstractVector && length(r) == 2 && all(v -> v isa Integer && !(v isa Bool), r) &&
+             0 <= r[1] < r[2]
+        ok || return 400, JSON3.write((; error = "$ax: [lo, hi) with 0 ≤ lo < hi"))
+        span[ax] = [Int(r[1]), Int(r[2])]
+    end
     _, ierr = _gating_image(project_uid, image_uid)
     ierr === nothing || return ierr
     _, err = Cecelia.scratch_layer_store(joinpath(projects_dir(), project_uid), session, image_uid, kind, name)
@@ -592,6 +604,7 @@ function api_viewer_scratch_layer(body_bytes::Vector{UInt8})
                              "imageUid" => image_uid, "kind" => kind, "name" => name,
                              "session" => session, "valueName" => vn)
     channel === nothing || (frame["channel"] = channel)
+    merge!(frame, span)
     broadcast_ws(frame)
     reply = channel === nothing ? (; ok = true, imageUid = image_uid, kind, name, session) :
                                   (; ok = true, imageUid = image_uid, kind, name, session, channel)

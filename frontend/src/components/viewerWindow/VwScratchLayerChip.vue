@@ -9,7 +9,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useViewerStore } from '../../stores/viewer'
-import { scratchLayerOf, type ScratchLayerKind } from '../../utils/viewer/scratchLayers'
+import { scratchLayerOf, scratchSpanText, type ScratchLayerKind } from '../../utils/viewer/scratchLayers'
 
 const props = defineProps<{
   imageUid: string
@@ -30,7 +30,7 @@ const rows = computed(() => KINDS.flatMap(kind => {
   const ch = kind === 'image' && layer.channel !== undefined
     ? props.channelNames?.[layer.channel] ?? `channel ${layer.channel}` : ''
   const notDrawn = kind === 'image' && !otherVersion && !!props.imageNotDrawn
-  return [{ kind, layer, otherVersion, ch, notDrawn }]
+  return [{ kind, layer, otherVersion, ch, notDrawn, span: scratchSpanText(layer) }]
 }))
 function close(kind: ScratchLayerKind) {
   if (props.imageUid) viewerStore.setScratchLayer(props.imageUid, kind, null)
@@ -41,7 +41,8 @@ function close(kind: ScratchLayerKind) {
   <div v-for="r in rows" :key="r.kind" class="vw-scratch" :data-kind="r.kind">
     <i class="pi pi-sparkles vw-scratch-mark"
        v-tooltip.bottom="r.kind === 'image' ? 'Claude\'s scratch image, not kept' : 'Claude\'s scratch layer, not kept'" />
-    <span class="cc-fs-2xs vw-scratch-name" :title="r.layer.name">{{ r.layer.name }}</span>
+    <span class="cc-fs-2xs vw-scratch-name"
+          v-tooltip.bottom="r.span ? `${r.layer.name}: drawn at ${r.span} only` : r.layer.name">{{ r.layer.name }}</span>
     <span v-if="r.ch" class="cc-fs-3xs cc-muted" v-tooltip.bottom="`Shown in place of ${r.ch}`">{{ r.ch }}</span>
     <i v-if="r.otherVersion" class="pi pi-exclamation-triangle cc-muted-warn"
        v-tooltip.bottom="`Made on ${r.otherVersion}: open that version to see it`" />

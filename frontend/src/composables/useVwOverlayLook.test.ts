@@ -12,6 +12,7 @@ import { useViewerStore } from '../stores/viewer'
 import { eyeKey, popEyeOn } from '../utils/viewer/popEyes'
 import type { OverlayPayload } from '../utils/viewerOverlays'
 import type { ViewerMeta } from '../utils/volumeViewer'
+import type { ScratchView } from '../utils/viewer/scratchLayers'
 
 const IMG = 'img1', VN = 'B'
 const payload = (pops: { path: string; uid: string }[]) =>
@@ -25,12 +26,13 @@ function setup() {
   vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {} })
   setActivePinia(createPinia())
   const meta = ref<ViewerMeta | null>(null)
+  const scratchView = ref<ScratchView | null>(null)
   const look = useVwOverlayLook({
     projectUid: 'p', imageUid: IMG, meta, valueName: ref(''), setUid: computed(() => ''),
     redraw: () => {}, rebuildOverlays: () => {}, loadOverlays: async () => {}, loadTracks: async () => {},
-    applyPopEyes: () => {}, trackclustPayloadsCb: () => '',
+    applyPopEyes: () => {}, trackclustPayloadsCb: () => '', scratchView,
   })
-  return { look, settings: useSettingsStore() }
+  return { look, settings: useSettingsStore(), scratchView }
 }
 
 describe('useVwOverlayLook — track-cluster eyes across a refetch', () => {
@@ -76,7 +78,7 @@ describe('useVwOverlayLook — a failed mask-colour fetch is reported', () => {
     return useVwOverlayLook({
       projectUid: 'p', imageUid: IMG, meta: ref<ViewerMeta | null>(null), valueName: ref(''), setUid: computed(() => SET),
       redraw: () => {}, rebuildOverlays: () => {}, loadOverlays: async () => {}, loadTracks: async () => {},
-      applyPopEyes: () => {}, trackclustPayloadsCb: () => '',
+      applyPopEyes: () => {}, trackclustPayloadsCb: () => '', scratchView: ref(null),
     })
   }
 
@@ -101,5 +103,16 @@ describe('useVwOverlayLook — a failed mask-colour fetch is reported', () => {
     getJsonMock.mockRejectedValue(new Error('HTTP 404'))
     const look = maskSetup('trackclust')
     await expect(look.fetchTrackclustPayload(VN, '')).rejects.toThrow('HTTP 404')
+  })
+})
+
+describe('useVwOverlayLook — a scratch labels layer holds the mask slot only where it was written', () => {
+  it('on its timepoint it is the mask; on another the slot goes back to the ticked mask', async () => {
+    const { look, scratchView } = setup()
+    useViewerStore().setScratchLayer(IMG, 'labels', { name: 'blobs', session: 's', projectUid: 'p', valueName: '', t: [0, 1], z: [6, 7] })
+    scratchView.value = { t: 0, z: [6, 6] }
+    expect(look.scratchVn.value).toBe('blobs')
+    scratchView.value = { t: 5, z: [6, 6] }
+    expect(look.scratchVn.value).toBe('')
   })
 })
