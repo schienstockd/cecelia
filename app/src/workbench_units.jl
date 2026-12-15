@@ -131,10 +131,10 @@ function _workbench_own_unit(proj::CciaProject, key::AbstractString, p::Abstract
     elseif key == "scratch"
         file, title = field("file"), field("title")
         file isa AbstractString || throw(BoardSpecError(
-            "plots[$i]: \"scratch\" needs `file`, a figure or table run_scratch wrote (its scratch_files_created)"))
+            "plots[$i]: \"scratch\" needs `file`, a figure, table or plot spec run_scratch wrote (its scratch_files_created)"))
         rel = scratch_relpath(proj.root, file)
         rel === nothing && throw(BoardSpecError(
-            "plots[$i]: \"$file\" is not a figure or table in this project's scratch/ " *
+            "plots[$i]: \"$file\" is not a figure, table or plot spec in this project's scratch/ " *
             "($(join(SCRATCH_SHOWN_EXT, ", ")); it must exist, and a link out of scratch/ is refused)"))
         state["file"] = rel
         state["sha256"] = _file_sha256(joinpath(proj.root, SCRATCH_DIR, rel))   # this version only

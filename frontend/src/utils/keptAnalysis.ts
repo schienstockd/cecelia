@@ -12,20 +12,21 @@ export interface KeptRun {
   sha256?: string   // the code it ran (the run log's source stamp), when the log still has it
 }
 
-export type KeptFileKind = 'figure' | 'table' | 'other'
+export type KeptFileKind = 'plot' | 'figure' | 'table' | 'other'
 
 const FIGURE_EXT = new Set(['png', 'svg', 'jpg', 'jpeg', 'gif', 'webp'])
 const TABLE_EXT = new Set(['csv', 'tsv'])
 
 /** What a run's file is, by its extension: a figure is shown, a table previewed, anything else listed. */
 export function keptFileKind(file: string): KeptFileKind {
+  if (file.toLowerCase().endsWith('.plot.json')) return 'plot'   // a Plot spec (plots/scratchPlot.ts)
   const ext = file.split('.').pop()?.toLowerCase() ?? ''
   return FIGURE_EXT.has(ext) ? 'figure' : TABLE_EXT.has(ext) ? 'table' : 'other'
 }
 
 /** The run's files worth showing first: figures, then tables, then the rest, each in listed order. */
 export function keptShownFiles(files: readonly string[]): string[] {
-  const rank: Record<KeptFileKind, number> = { figure: 0, table: 1, other: 2 }
+  const rank: Record<KeptFileKind, number> = { plot: 0, figure: 1, table: 2, other: 3 }
   return files.map((f, i) => ({ f, i })).sort((a, b) =>
     rank[keptFileKind(a.f)] - rank[keptFileKind(b.f)] || a.i - b.i).map(x => x.f)
 }

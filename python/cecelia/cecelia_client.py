@@ -15,6 +15,7 @@ and per image its task dir, channel names and a bound `CeceliaClient`. The agent
 (`cecelia.scratch.kernel`, served by the cecelia-autonomous MCP's run_scratch) presets it.
 """
 import json
+from functools import partial
 import urllib.parse
 from pathlib import Path
 
@@ -222,12 +223,16 @@ def scratch_env(project_uid: str, scratch_dir) -> dict:
     - ``SCRATCH``  this session's folder (a Path; created) — write what you make here
     - ``pd``, ``np``
     - ``LabelPropsView``, ``PopUtils``  the readers, for a path or a client of your own
+    - ``save_plot`` (spec, data=None, name="plot")  check a Plot spec and write ``SCRATCH/<name>.plot.json``,
+                   which the user's canvas draws in the house style (`cecelia.scratch.plot_spec`)
     """
     import numpy as np
     import pandas as pd
     from cecelia.utils.label_props_utils import LabelPropsView
     from cecelia.utils.pop_utils import PopUtils
+    from cecelia.scratch import plot_spec
     scratch = Path(scratch_dir)
     scratch.mkdir(parents=True, exist_ok=True)
     return {"cc": ProjectView(project_uid), "SCRATCH": scratch, "pd": pd, "np": np,
-            "LabelPropsView": LabelPropsView, "PopUtils": PopUtils}
+            "LabelPropsView": LabelPropsView, "PopUtils": PopUtils,
+            "save_plot": partial(plot_spec.save_plot, scratch_dir=scratch)}

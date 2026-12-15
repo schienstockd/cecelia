@@ -55,7 +55,7 @@ class ProjectViewTest(_ViewCase):
         scratch = Path(self.tmp.name) / "s" / "sess"
         with mock.patch.dict(os.environ, {"CECELIA_API_URL": self.url, "CECELIA_API_TOKEN": "t"}):
             env = scratch_env(fake.PROJECT_UID, scratch)
-        self.assertEqual(set(env), {"cc", "SCRATCH", "pd", "np", "LabelPropsView", "PopUtils"})
+        self.assertEqual(set(env), {"cc", "SCRATCH", "pd", "np", "LabelPropsView", "PopUtils", "save_plot"})
         self.assertTrue(scratch.is_dir())
         self.assertEqual(env["SCRATCH"], scratch)
         for name in env:   # the docstring is what the agent reads: it names every preset

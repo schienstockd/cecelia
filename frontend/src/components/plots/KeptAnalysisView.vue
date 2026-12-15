@@ -5,7 +5,7 @@
   import it is not — bundles are untrusted, docs/CUSTOM_MODULES.md → *Kept analyses*).
 -->
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { getJson, tryApi } from '../../utils/api'
 import { useTaskDefsStore } from '../../stores/taskDefs'
@@ -60,6 +60,14 @@ function rerun() {
   void router.push(home.path)
 }
 const methodsOpen = ref(false)
+
+// a Plot spec's export (png / svg / csv) reaches the panel's footer through the view
+const body = useTemplateRef<InstanceType<typeof ResultFileBody>>('body')
+const exportFormats = computed(() => body.value?.exportFormats ?? [])
+const exportAs = (k: string) => body.value?.exportAs(k)
+const exportImage = () => body.value?.exportImage() ?? Promise.resolve(null)
+const exportSvg = () => body.value?.exportSvg() ?? Promise.resolve(null)
+defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
 </script>
 
 <template>
@@ -81,7 +89,7 @@ const methodsOpen = ref(false)
       <button v-if="current" class="cc-btn cc-btn-bare cc-btn-icon cc-btn-micro" :disabled="!installed"
               v-tooltip.top="installed ? 'Rerun from its page' : 'Its module is not installed'" @click="rerun"><i class="pi pi-replay" /></button>
     </div>
-    <ResultFileBody v-if="src" :src="src" :file="file" />
+    <ResultFileBody ref="body" v-if="src" :src="src" :file="file" />
     <div v-else-if="loaded" class="kav-empty cc-muted cc-fs-sm">
       {{ failed ? 'Could not list kept analyses' : current ? 'No tables or figures in this run'
         : state.name ? `${state.name}/${state.run} is gone` : !runs.length ? 'No kept analyses yet' : 'Pick a run' }}

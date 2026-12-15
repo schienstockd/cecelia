@@ -757,7 +757,8 @@ def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
         (an image uid; default the set's first) and `popType` ("flow" gated cells, default, or "track");
       - "analysis" — one finished kept analysis run's tables and figures (promote_scratch keeps them):
         `name` and `run`, both required (list_notebooks `keptAnalyses` lists the runs);
-      - "scratch" — a figure or table YOU wrote with run_scratch (PNG, SVG, JPG, CSV, TSV), to show the
+      - "scratch" — a figure, table or plot spec YOU wrote with run_scratch (PNG, SVG, JPG, CSV, TSV, or a
+        save_plot `.plot.json`, drawn in Cecelia's style), to show the
         user a plot Cecelia does not have: `file` (a path from the reply's scratch_files_created, or
         `<session>/<name>` under scratch/), optional `title`. Marked "Scratch" and not kept: it never
         goes on a board, and it is gone when scratch is swept. A number you report from it still needs

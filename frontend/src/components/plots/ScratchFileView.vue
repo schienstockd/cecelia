@@ -7,7 +7,7 @@
   unit never shows a figure redrawn under its name after it was added. It says so instead.
 -->
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { scratchFileUrl } from '../../utils/keptAnalysis'
 import ResultFileBody from './ResultFileBody.vue'
 
@@ -16,6 +16,14 @@ const props = defineProps<{ projectUid: string; state: { file?: string; sha256?:
 const file = computed(() => props.state.file ?? '')
 const src = computed(() => props.projectUid && file.value ? scratchFileUrl(props.projectUid, file.value, props.state.sha256) : '')
 const name = computed(() => file.value.split('/').pop() ?? '')   // the unit's title is the panel header
+
+// a Plot spec's export (png / svg / csv) reaches the panel's footer through the view
+const body = useTemplateRef<InstanceType<typeof ResultFileBody>>('body')
+const exportFormats = computed(() => body.value?.exportFormats ?? [])
+const exportAs = (k: string) => body.value?.exportAs(k)
+const exportImage = () => body.value?.exportImage() ?? Promise.resolve(null)
+const exportSvg = () => body.value?.exportSvg() ?? Promise.resolve(null)
+defineExpose({ exportFormats, exportAs, exportImage, exportSvg })
 </script>
 
 <template>
@@ -24,7 +32,7 @@ const name = computed(() => file.value.split('/').pop() ?? '')   // the unit's t
       <span class="cc-label-chip cc-label-chip-amber" v-tooltip.top="'Not kept: the agent can promote it'">Scratch</span>
       <span class="sfv-name cc-fs-sm" v-tooltip.top="file">{{ name }}</span>
     </div>
-    <ResultFileBody v-if="src" :src="src" :file="file" missing-text="Redrawn or removed since it was added" />
+    <ResultFileBody ref="body" v-if="src" :src="src" :file="file" missing-text="Redrawn or removed since it was added" />
     <div v-else class="cc-empty">No scratch file</div>
   </div>
 </template>

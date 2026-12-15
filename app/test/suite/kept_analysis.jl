@@ -157,7 +157,7 @@ end
     s1 = joinpath(proj, "scratch", "20261214-1200-ab12"); mkpath(s1)
     s2 = joinpath(proj, "scratch", "20261213-0900-cd34"); mkpath(s2)
     write(joinpath(s1, "hist.png"), "png"); write(joinpath(s2, "counts.csv"), "a,b\n1,2\n")
-    write(joinpath(s1, "notes.json"), "{}")
+    write(joinpath(s1, "notes.json"), "{}"); write(joinpath(s1, "hist.plot.json"), "{}")
     secret = joinpath(proj, "ccid.csv"); write(secret, "x")   # a project file outside scratch/
 
     @test Cecelia.scratch_file(proj, "20261214-1200-ab12/hist.png") == realpath(joinpath(s1, "hist.png"))
@@ -165,6 +165,7 @@ end
     @test Cecelia.scratch_relpath(proj, joinpath(s2, "counts.csv")) == "20261213-0900-cd34/counts.csv"  # another session's
     @test Cecelia.scratch_file(proj, "20261214-1200-ab12/missing.png") === nothing
     @test Cecelia.scratch_file(proj, "20261214-1200-ab12/notes.json") === nothing   # not a figure or table
+    @test Cecelia.scratch_file(proj, "20261214-1200-ab12/hist.plot.json") == realpath(joinpath(s1, "hist.plot.json"))  # a plot spec
     @test Cecelia.scratch_file(proj, "../ccid.csv") === nothing
     @test Cecelia.scratch_file(proj, secret) === nothing
     @test Cecelia.scratch_file(proj, "") === nothing

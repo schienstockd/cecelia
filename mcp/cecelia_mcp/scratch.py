@@ -43,8 +43,8 @@ KEEP_DAYS = 30               # a session folder untouched this long is swept
 SWEPT_LOG = "_swept.jsonl"   # in <project>/scratch/: one line per swept session folder
 #: On every reply that returned something or wrote a file: a scratch number is not a result until kept.
 # What a Workbench Scratch unit can show (`Cecelia.SCRATCH_SHOWN_EXT`, app/src/tasks/kept_analysis.jl).
-SHOWABLE_EXT = (".png", ".svg", ".jpg", ".jpeg", ".csv", ".tsv")
-SHOW_HINT = ('to show the user a figure or table, add_to_workbench with {"plot": "scratch", "file": <path>}: '
+SHOWABLE_EXT = (".png", ".svg", ".jpg", ".jpeg", ".csv", ".tsv", ".plot.json")
+SHOW_HINT = ('to show the user a figure, table or save_plot spec, add_to_workbench with {"plot": "scratch", "file": <path>}: '
              "it appears on their Workbench as Scratch, not kept")
 
 NOT_KEPT = (f"no: an export drops scratch and it is deleted after {KEEP_DAYS} days; before you report a number "
