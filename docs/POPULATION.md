@@ -196,7 +196,14 @@ the ✦ tooltip adds "edited by …", and Claude's routes refuse it. Claude movi
 `updatedBy` too, with `via: claude`, and it stays Claude's.
 A proposal a task has read (`run_pop_reads` over the image's run log — a clustering, tracking or
 spatial run on it or anything under it) is refused too (403 `used_by_runs`, naming the tasks): the
-run is a snapshot of the gate's cells, and moving the gate would leave it out of step. It cannot rename or move anything, and never reaches the general `/pop/*` routes;
+run is a snapshot of the gate's cells, and moving the gate would leave it out of step. Only runs whose
+result still stands count (`run_pop_reads(img; current = true)`): one `stale_outputs_for` lists
+`out_of_step` — stale since (a re-measure under it, or its gate already moved), or its output gone —
+is out of step already and guards nothing. `supersede: true` (the autonomous
+server's `replace_gate`, offered only where the user approves each call, with an `expect_count` the dry
+run must match) moves the user's gate, or one a run read, and lists what it overrode in the reply's
+`superseded` (`userPopulations`, `populationsRead`, `tasks`); those runs go stale through the gate hash
+they stamped. It cannot rename or move anything else, and never reaches the general `/pop/*` routes;
 the user deletes or undoes a proposal. Each write takes `dryRun` (the counts, nothing written), and
 `/api/gating/examples` shows the cells just inside and outside a gate — written or proposed — as
 crops, so a cut is judged on the cells before it lands.

@@ -324,3 +324,83 @@ end
     bare = add_image!(add_set!(proj; name = "s2"); name = "bare", meta = Dict{String,Any}("ori_path" => src))
     @test Cecelia.write_source_qc!(bare) === nothing
 end
+
+# A result whose gate moved is stale, and the own-gate guard (`run_pop_reads(img; current = true)`)
+# stops guarding a gate whose readers are all out of step: a re-measure under gated tracking, or the
+# gate itself moved since. The plain `run_pop_reads` still lists every reader (rename-following needs it).
+@testset "A moved gate stales what read it; the edit guard counts only results still in step" begin
+    have_fixture(fixture_path("testpr")) || return @test_skip "testpr fixture missing"   # MAINT-EXEMPT: run-log records only; no data property is read
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()   # in memory only — never set_projects_dir
+        img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        n = Ref(0)
+        function run!(fn, p)
+            tid = "mg$(n[] += 1)"
+            pv = run_provenance(fn, img, p)
+            Cecelia.open_run_log!(img, fn, string(get(p, "valueName", "")), p; task_id = tid,
+                                  inputs = pv.inputs, replaces = pv.replaces, gates = pv.gates)
+            close_run_log!(img, tid, "done")
+            tid
+        end
+        m = PopulationTree(pop_type = "flow", value_name = "B")
+        add_pop!(m, "qc"; parent = ROOT, gate = RectangleGate("area", "y", 0.0, 10.0, 0.0, 10.0))
+        save_pop_tree!(m, img._dir)
+        run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
+        gtrk = run!("tracking.bayesian_tracking", Dict{String,Any}("valueName" => "B", "popsToTrack" => ["/qc"]))
+        @test haskey(run_pop_reads(img; current = true), ("B", "/qc"))
+        @test !(gtrk in stale_outputs_for(img).out_of_step)
+
+        # the gate moves: the tracks were picked by the old gate — stale, and no longer guarded
+        set_gate!(m, "/qc", RectangleGate("area", "y", 2.0, 10.0, 0.0, 10.0)); save_pop_tree!(m, img._dir)
+        st = stale_outputs_for(img)
+        s = only(filter(d -> d["run"]["taskId"] == gtrk, st.stale))
+        @test only(s["because"]) == Dict{String,Any}("gate" => Dict{String,Any}("valueName" => "B", "path" => "/qc"),
+                                                     "changed" => "moved")
+        @test gtrk in st.out_of_step
+        @test !haskey(run_pop_reads(img; current = true), ("B", "/qc"))
+        @test haskey(run_pop_reads(img), ("B", "/qc"))
+        # a re-track on the moved gate is in step again, and guards it
+        gtrk2 = run!("tracking.bayesian_tracking", Dict{String,Any}("valueName" => "B", "popsToTrack" => ["/qc"]))
+        @test !any(d -> d["run"]["taskId"] == gtrk2, stale_outputs_for(img).stale)
+        @test gtrk in stale_outputs_for(img).out_of_step              # still stale on the gate it read
+        @test haskey(run_pop_reads(img; current = true), ("B", "/qc"))
+        # a rename keeps the hash: still in step, found by its uid
+        rename_pop!(m, "/qc", "cells"); save_pop_tree!(m, img._dir)
+        @test !(gtrk2 in stale_outputs_for(img).out_of_step)
+
+        # a re-measure rebuilds B's table under the gated tracks: out of step, so the gate is free
+        mp = run!("segment.measureLabels", Dict{String,Any}("outputValueName" => "B", "intensityValueName" => "default"))
+        s = only(filter(d -> d["run"]["taskId"] == gtrk2, stale_outputs_for(img).stale))
+        @test only(s["because"])["replacedBy"]["taskId"] == mp
+        @test isempty(run_pop_reads(img; current = true))
+
+        # the gate removed: stale with `removed`
+        Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
+        img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        m = PopulationTree(pop_type = "flow", value_name = "B")
+        add_pop!(m, "qc"; parent = ROOT, gate = RectangleGate("area", "y", 0.0, 10.0, 0.0, 10.0))
+        add_pop!(m, "keep"; parent = ROOT, gate = RectangleGate("area", "y", 0.0, 5.0, 0.0, 10.0))
+        save_pop_tree!(m, img._dir)
+        run!("segment.cellposeMeasure", Dict{String,Any}("valueName" => "default", "outputValueName" => "B"))
+        g3 = run!("tracking.bayesian_tracking", Dict{String,Any}("valueName" => "B", "popsToTrack" => ["/qc"]))
+        del_pop!(m, "/qc"); save_pop_tree!(m, img._dir)
+        s = only(filter(d -> d["run"]["taskId"] == g3, stale_outputs_for(img).stale))
+        @test only(s["because"])["changed"] == "removed"
+        @test occursin("read gate '/qc' on 'B', since removed", s["summary"])
+
+        # a later run under the same output name on ANOTHER label set is not a redo: a cluster suffix names
+        # no label set, so the run on B still stands and still guards B's gate
+        Cecelia.cecelia_conf()["dirs"]["projects"] = _rl_prov_fixture()
+        img = init_object("testpr", "KDIeEm")   # MAINT-EXEMPT: run-log records only; no data property is read
+        m = PopulationTree(pop_type = "flow", value_name = "B")
+        add_pop!(m, "qc"; parent = ROOT, gate = RectangleGate("area", "y", 0.0, 10.0, 0.0, 10.0))
+        save_pop_tree!(m, img._dir)
+        cb = run!("clustPops.cluster", Dict{String,Any}("valueName" => "B", "valueNameSuffix" => "s", "popsToCluster" => ["B/qc"]))
+        run!("clustPops.cluster", Dict{String,Any}("valueName" => "C", "valueNameSuffix" => "s", "popsToCluster" => ["C/x"]))
+        @test !(cb in stale_outputs_for(img).out_of_step)
+        @test "clustPops.cluster" in get(run_pop_reads(img; current = true), ("B", "/qc"), String[])
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+    end
+end

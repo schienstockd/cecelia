@@ -87,10 +87,16 @@ SCRATCH_ROUTES = frozenset({
     ("POST", "/api/tasks/custom-modules/reload"),   # WRITE-ish — includes newly dropped `.jl` files
 })
 
-def scratch_enabled() -> bool:
-    """run_scratch is offered where a user approves each call and the agent has its own file tools: GUI
-    mode and no-GUI chat. Never in the agent-eval runner, which has no unapproved code path."""
+def user_approves_each_call() -> bool:
+    """A user at the keyboard approves each call: GUI mode and no-GUI chat. Never the agent-eval
+    runner, which is unattended. What only a user's approval may allow — run_scratch, replace_gate —
+    is offered here and nowhere else."""
     return gui_mode_enabled() or no_gui_enabled()
+
+
+def scratch_enabled() -> bool:
+    """run_scratch is offered where a user approves each call and the agent has its own file tools."""
+    return user_approves_each_call()
 
 
 _TERMINAL = {"done", "failed", "cancelled", "interrupted", "skipped"}
@@ -558,6 +564,23 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
             raise ApiError(400, f"{value_name!r} has no measurements (label_props) on image {image_uid} — "
                                 "gating needs a measured segmentation: run a *Measure task (e.g. "
                                 "segment.cellposeMeasure, or segment.measureLabels on existing labels)")
+
+    def replace_gate(self, project_uid: str, image_uid: str, value_name: str, path: str, gate: dict,
+                     expect_count: int | None = None) -> dict:
+        # set-own-gate with `supersede`: the user's gate, or one a run read, moved in the one call they
+        # approve. No `expect_count` = the dry run. With one, the dry run must give that count, so the
+        # number the user approved is the number written — a gate that would land differently is refused.
+        self._gating_guard(project_uid, image_uid, value_name, True)
+        body = {**self._ids(project_uid, image_uid, value_name), "path": path, "gate": gate,
+                "supersede": True}
+        dry = self._request("POST", gv.SET_ROUTE, body={**body, "dryRun": True})
+        if expect_count is None:
+            return dry
+        if dry.get("count") != expect_count:
+            raise ApiError(409, f"{path!r} would hold {dry.get('count')} cells, not the expect_count "
+                                f"{expect_count} this call was approved with — show the user the new "
+                                "count and call again with it")
+        return self._request("POST", gv.SET_ROUTE, body={**body, "dryRun": False})
 
     def _gating_guard(self, project_uid: str, image_uid: str, value_name: str, write: bool) -> None:
         # the project lock is `_request`'s; a write also keeps to the session's label-set prefix

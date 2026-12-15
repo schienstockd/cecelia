@@ -172,7 +172,8 @@ revise_notebook / set_notebook_description, revise_blackboard_entry — a revise
 nothing is lost — and tag one with set_blackboard_status / set_blackboard_outcome / \
 set_blackboard_section_outcome. Saved like the user's own change, so change only what they asked: \
 set_viewer_view, set_plot_view, arrange_plots, set_labarchives_context. Nothing can delete the user's analysis \
-data, edit a gate the user drew, or start any work.
+data, edit a gate the user drew, or start any work (cecelia-autonomous starts work, and replace_gate \
+moves a gate of theirs, each call approved by the user).
 
 CITE THE TOOL FOR EVERY NUMBER. Any numeric claim in a reply — a count, a rate, a p-value, a \
 median, a rank ("this is the top-3 measure") — MUST name the tool call that produced it, in \
@@ -292,7 +293,9 @@ per part, each named and coloured as the user wants through `parts`) — only wh
 for a gate or agreed to yours. It lands marked as yours (✦), as do add_boolean_pop's and add_filter_pop's; set_gate and \
 delete_gate change only those (set_gate also renames or \
 recolours one, a split's parts one at a time), and refuse when the change would reach one of the user's (gated under \
-yours, or a combination built on yours). Place a cut from gate_histogram's grid \
+yours, or a combination built on yours), or a gate a run still in step read. When the user asks you to REDO a gate set_gate \
+refuses, cecelia-autonomous replace_gate moves it with their approval: a dry run first, the old → new count \
+to them, then the call with expect_count; its reply names the runs now stale. Place a cut from gate_histogram's grid \
 (a valley) or gate_plot on the parent with the same transform: coordinates are in the TRANSFORMED \
 space (`extent`, the stored gates), never the raw tick labels. Before writing, add_gate dry_run=True \
 gives the counts and gate_examples with parent + gate shows the cells just inside and just outside the \

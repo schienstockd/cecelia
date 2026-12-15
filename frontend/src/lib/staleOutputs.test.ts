@@ -41,6 +41,15 @@ describe('staleFindings — the QC-dot entries', () => {
     expect(trk.long).toBe("Re-run Cellpose on 'B', then Bayesian tracking on 'B'.")
   })
 
+  it('a moved or removed gate names the gate, and the run to redo', () => {
+    // the link shape `stale_outputs_for` gives (app/test/suite/run_log_followups.jl → "A moved gate stales …")
+    const [f] = staleFindings([{ name: 'B', ns: 'labels', into: true,
+      run: { fun: 'tracking.bayesian_tracking', taskId: 't1' },
+      because: [{ gate: { valueName: 'B', path: '/qc' }, changed: 'moved' }] }], labelFor)
+    expect(f).toMatchObject({ level: 'warn', code: STALE_CODE, funName: 'tracking.bayesian_tracking',
+      short: "Stale: gate '/qc' was moved", long: "Re-run Bayesian tracking on 'B'." })
+  })
+
   it('turns the dot warn even on an image with no QC sidecar, and clean stays clean without it', () => {
     expect(qcState(img('fHqhyb'), fs)).toBe('warn')
     expect(qcSummary(img('fHqhyb'), fs)?.count).toBe(2)

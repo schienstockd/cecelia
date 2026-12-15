@@ -84,20 +84,30 @@ function stamp_edit!(m::PopulationTree, path::AbstractString)::Bool
     true
 end
 
+"""
+    split_siblings(m, path; group = <its gate's group>) -> Vector{String}
+
+The other regions of `path`'s split gate — same parent, same `gate_group` — sorted; empty for a gate
+that is not part of a split. `set_gate!` moves exactly these with it, so a check of what a move changes
+asks here.
+"""
+function split_siblings(m::PopulationTree, path::AbstractString;
+                        group::AbstractString = (g = m.pops[String(path)].gate; g === nothing ? "" : gate_group(g)))::Vector{String}
+    isempty(group) && return String[]
+    parent = m.pops[String(path)].parent
+    sort([q for (q, o) in m.pops if q != path && o.parent == parent && o.gate !== nothing && gate_group(o.gate) == group])
+end
+
 function set_gate!(m::PopulationTree, path::AbstractString, gate::Gate)
     has_pop(m, path) || error("set_gate!: not found: $path")
     p = m.pops[String(path)]
-    p.gate = gate
     # a split gate's regions move together: every sibling of its group takes the new divider and keeps
     # its own region, so the regions still tile the plane (split_gates.jl)
-    grp = gate_group(gate)
-    if !isempty(grp)
-        for q in values(m.pops)
-            (q === p || q.parent != p.parent || q.gate === nothing || gate_group(q.gate) != grp) && continue
-            moved = with_divider(q.gate, gate)
-            moved === nothing || (q.gate = moved)
-        end
+    for q in split_siblings(m, path; group = gate_group(gate))
+        moved = with_divider(m.pops[q].gate, gate)
+        moved === nothing || (m.pops[q].gate = moved)
     end
+    p.gate = gate
     _invalidate!(m)
     m
 end

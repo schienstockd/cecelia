@@ -11,8 +11,13 @@ import type { SourcedFinding } from './qc'
 
 export interface StaleRun { fun: string; taskId?: string; at?: string }
 export interface StaleRead { name: string; ns?: string; version?: string }
-/** One link of why: the input was overwritten by a later run, or its maker is itself stale. */
-export interface StaleLink { read: StaleRead; replacedBy?: StaleRun; madeBy?: StaleRun }
+export interface StaleGate { valueName: string; path: string; popType?: string }
+/** One link of why: the input was overwritten by a later run, its maker is itself stale, or a gate the
+ *  run read has since moved or gone (`gate` + `changed`, no `read`). */
+export interface StaleLink {
+  read?: StaleRead; replacedBy?: StaleRun; madeBy?: StaleRun
+  gate?: StaleGate; changed?: 'moved' | 'removed'
+}
 /** One stale output as `stale_outputs_for` reports it. `into` = written INTO a label set (tracks). */
 export interface StaleOutput {
   name: string
@@ -47,15 +52,19 @@ export function staleFindings(stale: readonly StaleOutput[] | undefined,
                               labelFor: (fn: string) => string): SourcedFinding[] {
   return (stale ?? []).flatMap(s => {
     const first = s.because?.[0]
+    const label = labelFor(s.run.fun)
+    const detail = { name: s.name, ns: s.ns ?? '', into: !!s.into, summary: s.summary ?? '' }
+    if (first?.gate)
+      return [{ level: 'warn' as const, code: STALE_CODE, funName: s.run.fun, detail,
+                short: `Stale: gate '${first.gate.path}' was ${first.changed ?? 'moved'}`,
+                long: `Re-run ${label} on '${s.name}'.` }]
     if (!first?.read) return []
     const what = `${kindOf(first.read.ns)} '${first.read.name}'`
-    const label = labelFor(s.run.fun)
     const short = first.madeBy ? `Stale: ${what} is stale too` : `Stale: ${what} was re-run`
     const long = first.madeBy
       ? `Re-run ${labelFor(first.madeBy.fun)} on '${first.read.name}', then ${label} on '${s.name}'.`
       : `Re-run ${label} on '${s.name}'.`
-    return [{ level: 'warn' as const, code: STALE_CODE, short, long, funName: s.run.fun,
-              detail: { name: s.name, ns: s.ns ?? '', into: !!s.into, summary: s.summary ?? '' } }]
+    return [{ level: 'warn' as const, code: STALE_CODE, short, long, funName: s.run.fun, detail }]
   })
 }
 

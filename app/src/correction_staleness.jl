@@ -289,7 +289,7 @@ _stale_reads_names(leaves) =
     leaves !== nothing && any(l -> l.type == "valueNameSelection" && !l.writes, values(leaves))
 
 """
-    stale_outputs_for(img) -> (; stale, unknown)
+    stale_outputs_for(img) -> (; stale, unknown, out_of_step)
 
 Outputs on `img` whose producing run read an input that has since been replaced, from the run log
 (archive included). `stale` = `[{name, ns?, into?, run: {fun, taskId, at}, because: [link…], summary}]`,
@@ -298,7 +298,11 @@ overwritten by that later run) or `{read, madeBy: {fun, taskId, at}}` (the input
 stale; the next link says why). `unknown` = `[{name, ns?, into?, run, reason}]` — the maker, or the
 maker of something it read, predates recorded inputs, or the version it read has several possible
 makers (several logged writers, or a pinned version its one logged writer may not have made) that
-disagree. An output no longer on the image is left out. Read-only.
+disagree. An output no longer on the image is left out. A link may instead be `{gate: {valueName, path,
+popType?}, changed: "moved"|"removed"}`: a gate the run read (its stamped hash) has moved or gone since.
+`out_of_step` = the task ids of every run that wrote an output and whose own record says its result no
+longer stands: stale (current maker or not), or the current maker of an output now gone. A run merely
+followed by a later one of the same output name is not in it, nor is an `unknown` one. Read-only.
 """
 function stale_outputs_for(img::CciaImage)
     entries = [e for e in read_run_log_history(img) if e isa AbstractDict]
@@ -424,12 +428,46 @@ function stale_outputs_for(img::CciaImage)
         rs = Any[chain(j) for j in ks]
         all(isnothing, rs) ? (nothing, k) : (:unknown, k)
     end
+    # The gates a run read (`gates`, stamped at open with each one's content hash, `run_gates`), against
+    # the sidecar now: a gate moved or removed since leaves the run's result describing cells the gate no
+    # longer holds. Found by the stamped uid (a rename keeps uid and hash), else by path for a pre-uid
+    # stamp. A label set with no sidecar now, or a stamp with no hash, cannot be judged and is passed.
+    trees = Dict{Tuple{String,String},Any}()
+    function gate_now(vn, pt)
+        get!(trees, (vn, pt)) do
+            isfile(gating_path(img._dir, vn; pop_type = pt)) || return nothing
+            m = try load_pop_tree(img._dir, vn; pop_type = pt, backfill_save = false) catch; nothing end
+            m === nothing ? nothing : (m, pop_gate_hashes(m))
+        end
+    end
+    function gate_changed(i)
+        gs = _rl_get(entries[i], "gates", nothing)
+        gs isa AbstractVector || return nothing
+        for g in gs
+            g isa AbstractDict || continue
+            h = _rl_str(g, "hash"); isempty(h) && continue
+            vn, pt = _rl_str(g, "valueName"), _rl_str(g, "popType")
+            now = gate_now(vn, isempty(pt) ? "flow" : pt)
+            now === nothing && continue
+            m, hs = now
+            uid = _rl_str(g, "uid")
+            path = isempty(uid) ? _rl_str(g, "path") : something(pop_path_by_uid(m, uid), "")
+            cur = isempty(path) ? nothing : get(hs, path, nothing)
+            cur == h && continue
+            gate = Dict{String,Any}("valueName" => vn, "path" => isempty(path) ? _rl_str(g, "path") : path)
+            isempty(pt) || (gate["popType"] = pt)
+            return Dict{String,Any}("gate" => gate, "changed" => cur === nothing ? "removed" : "moved")
+        end
+        nothing
+    end
     # why run `i` is stale (the chain of links), `:unknown` (its record, or an input's maker's, predates
-    # recorded inputs), or nothing. Stale on any input beats unknown on another.
+    # recorded inputs), or nothing. A moved gate, or stale on any input, beats unknown on another.
     memo = Dict{Int,Any}()
     function chain(i)
         haskey(memo, i) && return memo[i]
         memo[i] = nothing                               # indices only decrease below; this is a guard
+        gl = gate_changed(i)
+        gl === nothing || return memo[i] = Any[gl]
         e = entries[i]
         inputs = _rl_get(e, "inputs", nothing)
         inputs isa AbstractVector ||
@@ -468,13 +506,21 @@ function stale_outputs_for(img::CciaImage)
     end
     current = [(ident[i], i) for i in cur]
     stale, unknown = Any[], Any[]
+    # Out of step = the run's OWN record says its result no longer stands: stale (a moved gate, a replaced
+    # input), or a current maker whose output is gone. Not "superseded by a later run of the same output":
+    # an output identity can omit the label set (a cluster suffix), so a later run on another set would
+    # look like a redo of this one.
+    gone_ids = Set{Int}()
     for ((name, ns, into), i) in current
-        into || _run_has_output(img, name, ns) !== false || continue
+        if !into && _run_has_output(img, name, ns) === false
+            push!(gone_ids, i)
+            continue
+        end
+        why = chain(i)
         e = entries[i]
         d = Dict{String,Any}("name" => name, "run" => _stale_run(e))
         isempty(ns) || (d["ns"] = ns)
         into && (d["into"] = true)
-        why = chain(i)
         why === nothing && continue
         if why === :unknown
             d["reason"] = _rl_get(e, "inputs", nothing) isa AbstractVector ?
@@ -488,13 +534,20 @@ function stale_outputs_for(img::CciaImage)
         d["summary"] = _stale_summary(name, e, why)
         push!(stale, d)
     end
-    (; stale, unknown)
+    out_of_step = Set{String}(_rl_str(entries[i], "taskId") for i in keys(ident)
+                              if i in gone_ids || chain(i) isa AbstractVector)
+    delete!(out_of_step, "")
+    (; stale, unknown, out_of_step)
 end
 
 # "B (segment.cellposeMeasure, 2026-…) read 'default' v2, which cleanupImages.smooth replaced at …"
 function _stale_summary(name, e, why)
     parts = String[]
     for l in why
+        if haskey(l, "gate")
+            push!(parts, "read gate '$(l["gate"]["path"])' on '$(l["gate"]["valueName"])', since $(l["changed"])")
+            continue
+        end
         r = l["read"]
         v = haskey(r, "version") ? " $(r["version"])" : ""
         if haskey(l, "replacedBy")

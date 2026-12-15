@@ -861,8 +861,8 @@ def get_analysis_lineage(project_uid: str, image_uid: str = "", set_uid: str = "
         - `gatedPops`: `[{valueName, popType, n, pops}]` — gate-defined populations (names/counts only).
         - `stale`: outputs whose producing run read an input a LATER run replaced (a re-smooth under a
           segmentation, a re-segmentation under its tracking) — `{name, ns?, into?, run, because,
-          summary}`; `because` is the chain of why, each link `{read, replacedBy}` or `{read, madeBy}`
-          (that maker is itself stale). Tell the user before quoting numbers from one. `staleUnknown`:
+          summary}`; `because` is the chain of why, each link `{read, replacedBy}`, `{read, madeBy}`
+          (that maker is itself stale) or `{gate, changed}` (a gate it read has moved or gone since). Tell the user before quoting numbers from one. `staleUnknown`:
           outputs the record cannot judge (`reason` says why: a maker from before inputs were recorded,
           or a version read whose possible makers disagree) — unknown, not stale.
       - `chains`: wired chain templates `[{name, tasks}]` — which steps were pipelined vs ad-hoc.
