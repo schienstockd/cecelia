@@ -74,6 +74,7 @@ _coherence = _load_sibling("coherence")
 _plan_postmortem = _load_sibling("plan_postmortem")
 _issues = _load_sibling("issues")
 _chart = _load_sibling("chart")
+_agent_found = _load_sibling("agent_found")
 
 
 #: Exit code of a pass stopped by the usage limit (sysexits `EX_TEMPFAIL`): `cron_pass.sh` retries it.
@@ -374,7 +375,7 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
            assign: _t.Callable | None = None, state: dict | None = None,
            projects: pathlib.Path | None = None, fixture_projects: pathlib.Path | None = None,
            coherence: _t.Callable[[pathlib.Path], dict] | None = None,
-           plan_judge: _t.Callable | None = None) -> dict:
+           plan_judge: _t.Callable | None = None, agent_found: _t.Callable | None = None) -> dict:
     """Run one pass; returns its record, unwritten.
 
     `live=False` checks the local `ref` without fetching or preparing the worktree (a re-run, a test).
@@ -384,7 +385,9 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
     `fixture_requests.ENV` variable, else the Cecelia config's projects dir; none → the step only lists
     the open requests). `coherence`: counts the checkout (default `coherence.run` on a live pass; a
     pass that isn't live counts nothing unless given one). `plan_judge`: the plan post-mortem's judge
-    call (default `plan_postmortem.default_judge`). With `persist`, it also stages a cut per matched request outside the repo
+    call (default `plan_postmortem.default_judge`). `agent_found(events, pass_ts, write)`: the open
+    agent-found issues as new event rows, and the closed ones (default `agent_found.intake` with the
+    owner's `gh` on a live pass; none otherwise). With `persist`, it also stages a cut per matched request outside the repo
     (`fixture_requests.stage_cuts`). `state` is
     updated as it goes (`stage`, `sha`), so a crash can say where it stopped.
     """
@@ -430,11 +433,22 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
     state["stage"] = "coherence"
     count = coherence or (_coherence.run if live else None)
     counts = _coherence.trend(count(wt or _REPO), history) if count else None
+    failed: dict = {}   # step → why its judge didn't run; a usage limit raises instead
+    # issues agents filed for what they saw and didn't fix: each joins the sweep as a bug
+    state["stage"] = "agent-found issues"
+    intake = agent_found or (_default_intake if live else None)
+    closed: dict[int, str] = {}
+    if intake:
+        try:
+            rows, closed = intake(events, ts, persist)
+            events += rows
+        except Exception as e:   # noqa: BLE001 — GitHub down or a bad issue: they wait for the next pass
+            failed["agent_found"] = f"{type(e).__name__}: {e}"[:300]
     state["stage"] = "bugs"
     sweep_tokens: dict = {}
-    failed: dict = {}   # step → why its judge didn't run; a usage limit raises instead
     bugs, sweep_usd = _bugs.sweep(events, date=date, sha=sha, previous=previous, judge=bug_judge,
                                   merged_prs=merged_prs, meter=sweep_tokens, failures=failed, rerun=rerun)
+    bugs = _agent_found.settle(bugs, closed)
     state["stage"] = "verify"
     bugs, verified = _verify.verify(bugs, date=date, sha=sha, agent=verifier)
     state["stage"] = "rules"
@@ -467,6 +481,10 @@ def weekly(*, ref: str = "origin/main", worktree: pathlib.Path | None = None, da
                          backlog_last=_record.backlog(previous["bugs"]) if previous else None,
                          **({"failed": failed} if failed else {}))
     return record
+
+
+def _default_intake(events: list[dict], pass_ts: str, write: bool) -> tuple[list[dict], dict[int, str]]:
+    return _agent_found.intake(_issues.Gh(_issues.repo_slug()), events, pass_ts=pass_ts, write=write)
 
 
 def newer_record(record: dict) -> str | None:

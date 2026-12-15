@@ -123,7 +123,7 @@ input any agent or tool reads.
 ### D7. One issue per actionable bug, written one way only
 
 **The one-line model:** the JSON is the only source. Issues give each bug an id and make it
-visible, and no agent ever reads one. The judge alone touches issues, and reads back only their
+visible, and no agent ever reads one (one exception: an `agent-found` issue's body, below). The judge alone touches issues, and reads back only their
 numbers and open/closed state.
 
 **What is filed:** a bug gets an issue once it is `open` after verify, with verdict `fix` or
@@ -132,18 +132,37 @@ numbers and open/closed state.
 **What is not filed:** `unjudged`, `unmerged`, `parked` (guard), `dismissed` and `gone`-on-arrival
 bugs. That is about 5–8 issues a week, not 100.
 
-**Write-only mirror.** The judge writes the issues. Nothing reads issue text back: no bodies, no
+**Agent-found issues (2026-12-14), the one issue the judge reads.** An agent that sees a defect and
+doesn't fix it files it with `pixi run agent-found` (`scripts/judge/agent_found.py`): the owner's
+`gh`, label `agent-found`, a fixed footer, locked at once. Each pass's intake reads the **body** of
+open `agent-found` issues the owner authored (REST list, the D14 GET) and logs each once as a
+`agent_found_issue` event; the sweep makes it bug `issue-<n>` (`kind: agent_found`), `open` straight
+to verify, with the issue already mapped. The mirror then follows it like a judge issue (labels,
+close when the bug ends, reopen one it closed itself) but never rewrites its title or body. Closed
+on GitHub by anyone but the judge: not planned ends the bug (`wont_fix`); completed sends it back to
+verify (`settle`), which confirms it (`gone`) or finds it live, and only then the mirror reopens
+the issue; until verify answers, the bug is sent back each pass, and after it the bug keeps
+verify's answer (a `guard` parks it like any bug). A fix says `Refs #n` like any judge bug (D9): the key in the commit sends it back to
+verify, which confirms it before the mirror closes the issue. Trust holds by the D8 argument plus
+one assumption: an outsider can't author as the owner, locking keeps comments to collaborators
+(comments are still never read), and collaborators, who can still edit a body, are trusted, as they
+are with the code. Why: agents listed what they left
+unfixed only in PR descriptions (48 of 400 PRs, 2026-11-24 → 12-14), where nothing tracked it.
+
+**Write-only mirror.** The judge writes the issues. Nothing reads issue text back (except the
+`agent-found` intake above): no bodies, no
 comments, no edits. The only things read back are each issue's **number and open/closed state**,
 from the REST list endpoint. The list is filtered by label `judge-bug` and creator = owner, and must
 match the number in the JSON mapping.
 
 This closes most of the brief's trust questions by construction:
 - **Forged issues:** they aren't in the mapping, so they're ignored.
-- **Edited bodies:** never read, and rewritten when the bug changes, so the JSON wins.
+- **Edited bodies:** never read, and rewritten when the bug changes, so the JSON wins. (An
+  `agent-found` body is read once, at intake, and never rewritten: see D7's exception.)
 - **Comments:** never read.
 
 So the brief's body-hash check isn't needed: it only exists to tell whether text that will be read is
-trustworthy, and none is read. A human edit to an issue is simply overwritten at the next change. To
+trustworthy, and none is read (`agent-found` bodies rest on D7's collaborator assumption instead). A human edit to an issue is simply overwritten at the next change. To
 change a bug, answer it in `judge-review` (D11).
 
 ### D8. Identity: the owner's own `gh`
@@ -175,7 +194,9 @@ brief also says "don't read the issue; the brief is the whole task", as a second
 
 **Closing comes only from the judge.** Fix briefs say `Refs #N` and name the bug key, never
 `fixes #N`. If a merge keyword closes the issue anyway, the next pass reopens it, unless the judge
-confirms `gone` in that same pass. The state comes from the JSON.
+confirms `gone` in that same pass. The state comes from the JSON. An `agent-found` issue closed
+as completed by anyone but the judge sends its bug back to verify instead (`settle`), and the
+mirror reopens it if verify finds it still live; closed as not planned, the bug is `wont_fix`.
 
 ### D10. Idempotency: intent first, then reconcile
 

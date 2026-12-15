@@ -71,6 +71,8 @@ jobs:
           # an isdir guard hides their absence, so installs just show no examples.
           # share: console_palette.json, read at load by api/task_console.jl — `pixi run console` is
           # documented for installs (README, docs/INSTALL.md), and dies at start without it.
+          # frontend/src/plots/scratchPlotSpec.json: the agent Plot spec whitelist — the scratch kernel's
+          # save_plot (python/cecelia/scratch/plot_spec.py) reads it on its first call.
           # frontend/src/lib/figureStyle.json: the figure house style — render_figure.py opens it at
           # import (every figure render) and figures.jl `figure_style_schema` serves the style editor.
           # docs/todo images (audit screenshots of lab projects, layout mocks) are review evidence for
@@ -90,6 +92,7 @@ jobs:
             --exclude=scripts/judge --exclude=scripts/agent_eval --exclude=scripts/docshots \
             api app pluto preview mcp python scripts app.py pixi.toml pixi.lock VERSION \
             frontend/dist frontend/src/lib/kiwiRef.schema.json frontend/src/plots/palettes.json \
+            frontend/src/plots/scratchPlotSpec.json \
             frontend/src/lib/figureStyle.json frontend/src/lib/webgpu/shaders notebooks share \
             install.sh install.ps1 uninstall.sh uninstall.ps1 README.md LICENSE THIRD_PARTY.md docs
           # SHA-256 beside the bundle, so the in-app updater and the installers can verify what they

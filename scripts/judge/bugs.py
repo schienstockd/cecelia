@@ -121,6 +121,8 @@ _record = _load_sibling("record")
 #: `kind: "review"`: a person's `bad` verdict with cause `guide` / `platform` on a run record's section
 #: (`run_reviews.py`), carrying `cause`, `note`, `guide`, `project`, `entry`, `section`, `run`.
 AGENT_RUN_EVENT = "agent_run_finding"
+#: An issue an agent filed (`agent_found.py`), taken in by the weekly pass: `agent_found.EVENT`.
+AGENT_FOUND_EVENT = "agent_found_issue"
 #: A tagged finding resolved one of these ways is handled; anything else may still be live.
 _HANDLED = HANDLED_OUTCOMES
 _VERDICT_STATUS = {"live_bug": "open", "gone": "gone", "not_a_bug": "dismissed"}
@@ -311,6 +313,14 @@ def candidates(events: _t.Iterable[dict], *, since: str, convention_since: str |
                 _hit_again(out[key], _agent_run(r))
             else:
                 out[key] = _agent_run(r)
+            continue
+        if r.get("event") == AGENT_FOUND_EVENT and (r.get("payload") or {}).get("number"):
+            p = r["payload"]
+            out[p["key"]] = {"key": p["key"], "kind": "agent_found", "marker": "agent found",
+                             "file": p.get("file") or _record.NO_FILE, "line": p.get("line") or 0,
+                             "desc": p.get("desc") or p.get("title") or "", "branch": None, "commit": None,
+                             "logged": r.get("ts"),
+                             "issue": {"number": p["number"], "state": "open", "labels": ["agent-found"]}}
             continue
         if r.get("event") == _RESULT_TEST_EDITED and (r.get("payload") or {}).get("slug"):
             p = r["payload"]
@@ -874,6 +884,10 @@ def sweep(events: _t.Sequence[dict], *, date: str, sha: str, previous: dict | No
                    "the fix is in" if b.get("review") else
                    "an agent run hit this error; no file:line to excerpt, so verify traces it")
             bugs.append({**_strip(b), "status": "open", "opened": _opened(b, date), "why": why})
+            continue
+        if b.get("kind") == "agent_found":   # an agent saw it and filed it: verify traces it, no excerpt judge
+            bugs.append({**_strip(b), "status": "open", "opened": _opened(b, date),
+                         "why": f"an agent filed issue #{(b.get('issue') or {}).get('number')}; verify traces it"})
             continue
         if not _landed(b.get("branch"), b.get("commit"), sha, repo, heads):
             # `?` (no location) names no place to merge on: its own key

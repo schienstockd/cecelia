@@ -392,6 +392,8 @@ def _render_bugs(bugs: _t.Sequence[dict]) -> list[str]:
             out += [f"**Run review** (cause `{b.get('cause')}`, run {b.get('run') or '?'}, entry `{b.get('entry')}` in "
                     f"`{b.get('project')}`" + (f", guide `{b['guide']}`" if b.get("guide") else "")
                     + f", first seen {b['first_seen']}): {b['desc']}", ""]
+        elif b.get("kind") == "agent_found":
+            out += [f"**Agent-found issue** (#{(b.get('issue') or {}).get('number')}, first seen {b['first_seen']}): {b['desc']}", ""]
         elif b.get("kind") == "agent_run":
             # first and last hit, both run dates: `first_seen` is the pass that listed it, after the run
             out += [f"**{'Repeated error' if b.get('repeat') else 'Error'}** (`{b.get('tool') or '?'}`, hit in {b.get('runs') or 1} run(s), first hit "

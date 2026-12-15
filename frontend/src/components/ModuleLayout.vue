@@ -70,7 +70,7 @@ import HeaderLaunchers from './HeaderLaunchers.vue'
 import TeleportPopover from './TeleportPopover.vue'
 import { useCopyFlash } from '../composables/useCopyFlash'
 import { moduleKeyFromFun } from '../utils/taskModule'
-import { resultLine, resultVerb } from '../utils/resultLine'
+import { resultLine, resultVerb, resultSkipped } from '../utils/resultLine'
 import { formatAgo } from '../utils/formatAgo'
 import { TASK_STATUS } from '../lib/taskStatus'
 import HandCheckButton from './HandCheckButton.vue'
@@ -466,6 +466,8 @@ const resultStyle = computed(() => result.value ? TASK_STATUS[result.value.statu
           <span v-if="result && resultStyle" class="result-line" data-guide="layout.resultLine">
             <i :class="['pi', resultStyle.icon]" :style="{ color: resultStyle.color }" />
             {{ taskDefs.labelFor(result.fun) }} {{ resultVerb(result) }}
+            <span v-if="result.skipped" class="cc-muted-warn"
+              v-tooltip.bottom="result.skipped.reason">· {{ resultSkipped(result) }}</span>
             <span v-if="formatAgo(result.at)" class="cc-muted">· {{ formatAgo(result.at) }}</span>
             <RouterLink to="/tasks" class="result-log cc-fs-xs"
               v-tooltip.bottom="'Logs and history on the Tasks page'">Log</RouterLink>

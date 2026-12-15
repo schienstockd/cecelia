@@ -1,0 +1,21 @@
+{
+  "_doc": "The Plot spec an agent writes as <name>.plot.json (docs/todo/SCRATCH_VIEWS_PLAN.md → S2): an Observable Plot subset with every function-valued part taken out. ONE whitelist read by the frontend interpreter (plots/scratchPlot.ts) and the kernel's save_plot (python/cecelia/scratch/plot_spec.py), so the two cannot disagree on what is allowed. Anything not named here is refused with the reason.",
+  "version": 1,
+  "maxRows": 20000,
+  "topKeys": ["version", "title", "subtitle", "caption", "data", "marks", "x", "y", "color", "fx", "fy", "r", "opacity", "symbol", "grid", "marginLeft", "marginRight", "marginTop", "marginBottom", "aspectRatio"],
+  "scales": ["x", "y", "color", "fx", "fy", "r", "opacity", "symbol"],
+  "scaleKeys": ["type", "domain", "range", "label", "scheme", "nice", "zero", "reverse", "grid", "tickFormat", "ticks", "legend", "percent", "base", "exponent", "clamp", "padding", "tickRotate", "axis", "inset", "unknown", "pivot"],
+  "marks": ["dot", "dotX", "dotY", "line", "lineX", "lineY", "barX", "barY", "rect", "rectX", "rectY", "cell", "cellX", "cellY", "text", "textX", "textY", "ruleX", "ruleY", "tickX", "tickY", "areaX", "areaY", "boxX", "boxY", "link", "arrow", "frame", "hexagon", "density", "contour"],
+  "markKeys": ["x", "y", "x1", "x2", "y1", "y2", "fill", "stroke", "r", "opacity", "fillOpacity", "strokeOpacity", "strokeWidth", "strokeDasharray", "symbol", "text", "title", "fx", "fy", "z", "sort", "reverse", "curve", "marker", "dx", "dy", "fontSize", "fontWeight", "textAnchor", "lineAnchor", "frameAnchor", "rotate", "inset", "insetLeft", "insetRight", "insetTop", "insetBottom", "rx", "ry", "tip", "interval", "bandwidth", "thresholds", "anchor"],
+  "transforms": {
+    "binX": "outputs", "binY": "outputs", "bin": "outputs",
+    "groupX": "outputs", "groupY": "outputs", "group": "outputs", "groupZ": "outputs",
+    "hexbin": "outputs",
+    "windowX": "options", "windowY": "options",
+    "stackX": "options", "stackY": "options",
+    "normalizeX": "options", "normalizeY": "options"
+  },
+  "transformKeys": ["thresholds", "interval", "cumulative", "domain", "k", "reduce", "anchor", "offset", "order", "basis", "binWidth", "strict", "shift"],
+  "reducers": ["count", "sum", "proportion", "proportion-facet", "mean", "median", "min", "max", "mode", "deviation", "variance", "first", "last", "distinct", "identity"],
+  "maxSpecBytes": 8000000
+}

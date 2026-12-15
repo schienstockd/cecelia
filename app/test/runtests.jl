@@ -218,6 +218,14 @@ Cecelia._run_task(::_UnchangedTask, ::CciaImage, ::Dict{String,Any};
                   on_process::Function = _ -> nothing) =
     Dict{String,Any}("ok" => true, "skipDownstream" => true, "unchanged" => true)
 
+# A set-scope task that runs but finds nothing to work on in its LAST image (a track clustering over an
+# image never tracked) — used to assert the scheduler closes that image's entry `skipped` with the reason.
+struct _SkipLastTask <: CciaTask end
+Cecelia._run_task(::_SkipLastTask, imgs::Vector{CciaImage}, ::Dict{String,Any};
+                  on_log::Function = _ -> nothing, on_progress::Function = (_, _) -> nothing,
+                  on_process::Function = _ -> nothing) =
+    Dict{String,Any}("ok" => true, "skipped" => Dict{String,Any}(imgs[end].uid => "no tracks in A/_tracked"))
+
 # A task that computes in microns (declares `requires.scale = [xy]`, as cellNeighbours does) — used to
 # assert the scheduler records and warns about a scale it had to assume (a 3D image's z step).
 struct _ScaleTask <: CciaTask end

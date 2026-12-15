@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Agent-found issues: a defect an agent saw and didn't fix gets an issue, and the judge works it.
+
+An agent that finds a defect outside its change files it with `pixi run agent-found` instead of
+leaving it in a PR description. The issue is authored by the owner's `gh`, labelled `agent-found`,
+signed and locked. Each weekly pass takes the open ones in (`intake`): each becomes a bug keyed
+`issue-<n>` that goes straight to verify, then to a fix session or the owner's `decide` list like any
+other bug. The mirror (`issues.py`) closes the issue when the bug ends. Closed on GitHub by someone
+else: not planned ends the bug, completed sends it back to verify (`settle`). A fix names the
+bug's key and says `Refs #n`, like any judge bug, so verify confirms it before the mirror closes
+the issue.
+
+Trust (docs/todo/JUDGE_WORKFLOW_PLAN.md → D7, D8, D14): this is the one place the judge reads an
+issue body. Only an issue the owner authored, labelled `agent-found`, is read. Every one is locked
+when it's filed, so only the owner and collaborators can comment, and comments are never read. The
+body can still be edited by a collaborator: collaborators are trusted, as they are for the code.
+
+Usage:
+    pixi run agent-found -- --title "…" --where path/to/file.py:123 --body-file /tmp/x.md
+    pixi run agent-found -- --title "…" --body "one paragraph"     # no file:line to name
+    pixi run agent-found -- --dry-run …                            # print the issue, file nothing
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import hashlib
+import importlib.util as _importlib_util
+import json
+import pathlib
+import re
+import sys
+import typing as _t
+
+_REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO / "python"))
+from cecelia.effectiveness.log import append_event  # noqa: E402
+from cecelia.effectiveness.public_text import defuse, leaks  # noqa: E402
+
+
+def _load_sibling(name: str):
+    spec = _importlib_util.spec_from_file_location(f"_judge_{name}", pathlib.Path(__file__).parent / f"{name}.py")
+    mod = _importlib_util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_issues = _load_sibling("issues")
+
+LABEL = "agent-found"
+#: The event a pass logs per issue it takes in: `bugs.candidates` reads it like a reviewer finding.
+EVENT = "agent_found_issue"
+#: The last line of every agent-found issue; `finding` cuts the body there.
+FOOTER = "🤖 Filed by Claude Code (`agent-found`): the weekly judge verifies it, then a fix run or the maintainer takes it."
+#: Where a defect is, as the body states it: one line, so intake reads it back without prose parsing.
+_WHERE = re.compile(r"^\*\*Where:\*\* `([^`:\s]+):(\d+)`", re.M)
+_WHERE_ARG = re.compile(r"^([^:\s]+):(\d+)$")
+#: What a bug's `desc` keeps of a long body: verify gets the rest by reading the code.
+DESC_MAX = 4000
+
+
+class AgentFoundError(RuntimeError):
+    pass
+
+
+def body(text: str, where: str | None, uids: _t.Collection[str] = ()) -> str:
+    lines = [f"**Where:** `{where}`", ""] if where else []
+    return "\n".join([*lines, defuse(text.strip(), uids), "", "---", FOOTER]) + "\n"
+
+
+def open_titles(gh: "_issues.Gh", owner: str) -> dict[str, int]:
+    """Open agent-found issues the owner filed, by title: a second filing of the same title is skipped."""
+    return {i["title"]: n for n, i in gh.judge_issues(owner, LABEL).items() if i["state"] == "open"}
+
+
+def file_issue(gh: "_issues.Gh", *, title: str, text: str, where: str | None = None,
+               uids: _t.Collection[str] = ()) -> tuple[int | None, bool]:
+    """File one agent-found issue, locked; (number, new). An open one with the same title is reused
+    (`new` False). None in a dry run. Refuses a body the public-text backstop still flags."""
+    if where and not _WHERE_ARG.match(where):
+        raise AgentFoundError(f"--where {where!r}: give a repo-relative path:line, e.g. app/src/qc.jl:694")
+    title = " ".join(title.split())
+    if not title:
+        raise AgentFoundError("an issue needs a title")
+    text_out = body(text, where, uids)
+    hits = leaks(title + "\n" + text_out, uids)
+    if hits:
+        raise AgentFoundError("not filed, the body still carries: " + "; ".join(hits))
+    owner = gh.login()
+    have = open_titles(gh, owner).get(title)
+    if have:
+        return have, False
+    gh("label", "create", LABEL, "--color", _issues.LABELS[LABEL], "--force")
+    out = gh("issue", "create", "--title", title, "--body-file", "-", "--label", LABEL, input=text_out)
+    if gh.dry:
+        return None, True
+    n = int(out.strip().rstrip("/").rsplit("/", 1)[-1])
+    gh("issue", "lock", str(n))
+    return n, True
+
+
+# ── what a pass takes in ───────────────────────────────────────────────────────────────────────
+
+def finding(n: int, issue: dict) -> dict:
+    """An issue as the payload of the event the sweep reads: its key, location and text."""
+    text = issue["body"].split("\n---\n" + FOOTER)[0].strip()
+    m = _WHERE.search(text)
+    text = _WHERE.sub("", text, count=1).strip() if m else text
+    desc = f"{issue['title']}\n\n{text}".strip()
+    return {"key": key(n), "number": n, "title": issue["title"],
+            "file": m[1] if m else None, "line": int(m[2]) if m else 0,
+            "desc": desc[:DESC_MAX] + (" …" if len(desc) > DESC_MAX else "")}
+
+
+def key(n: int) -> str:
+    return f"issue-{n}"
+
+
+def intake(gh: "_issues.Gh", events: _t.Iterable[dict], *, pass_ts: str, write: bool = True,
+           log_path: pathlib.Path | None = None) -> tuple[list[dict], dict[int, str]]:
+    """(new event rows, closed issues → `completed` / `not_planned`). Each open agent-found issue the
+    log hasn't taken yet is logged once, stamped a second before the pass (as `run_reviews.log_new`
+    does), so this pass's sweep reads it and the next one doesn't read it again."""
+    ts = (_dt.datetime.fromisoformat(pass_ts.replace("Z", "+00:00")) - _dt.timedelta(seconds=1)
+          ).isoformat().replace("+00:00", "Z")
+    seen = {(r.get("payload") or {}).get("number") for r in events if r.get("event") == EVENT}
+    rows, closed = [], {}
+    owner = gh.login()
+    for n, issue in sorted(gh.judge_issues(owner, LABEL, bodies=True).items()):
+        if issue["state"] != "open":
+            closed[n] = issue.get("reason") or "completed"
+            continue
+        if n in seen:
+            continue
+        payload = finding(n, issue)
+        row = {"event": EVENT, "ts": ts, "session": "weekly-judge", "commit": None, "branch": None, "payload": payload}
+        if write:
+            row = append_event(EVENT, payload, session="weekly-judge", ts=ts, log_path=log_path)
+        rows.append(row)
+    return rows, closed
+
+
+def _verdict_id(b: dict) -> str:
+    """Which verify answer a bug carries (none: ""): a new answer, whatever its date, changes it. The
+    `impact` tag isn't part of it: `verify.tag_impacts` adds one to bugs verify didn't reach."""
+    v = {k: x for k, x in (b.get("verify") or {}).items() if k != "impact"}
+    return hashlib.sha1(json.dumps(v, sort_keys=True).encode("utf-8")).hexdigest()[:12] if v else ""
+
+
+def settle(bugs: list[dict], closed: dict[int, str]) -> list[dict]:
+    """A live agent-found bug whose issue someone else closed on GitHub. Closed as not planned: the
+    bug is `wont_fix`. Closed as completed (by hand, or a merge keyword): verify checks the fix this
+    pass (`reverify`), as D9 has it for every judge bug; it finds it fixed (`gone`), or live and the
+    mirror reopens the issue. Until verify gives a new answer (`issue.before`: the answer the bug had
+    at the close), `issue.by: github` brings the bug back here each pass; after it, the bug keeps
+    whatever verify said (`gone`, `parked`, live). One the judge closed itself (parked,
+    digest: `state: closed` with no `by`) is left alone, so a later verify can reopen it."""
+    out = []
+    for b in bugs:
+        i = b.get("issue") or {}
+        n = i.get("number")
+        waiting = i.get("by") == "github" and _verdict_id(b) == i.get("before")
+        if (b.get("kind") == "agent_found" and n in closed and (i.get("state") != "closed" or waiting)
+                and b["status"] in ("open", "unjudged", "parked")):
+            shut = {**b["issue"], "state": "closed", "by": "github", "before": i.get("before") if waiting else _verdict_id(b)}
+            b = ({**b, "status": "wont_fix", "why": f"its issue #{n} was closed on GitHub as not planned", "issue": shut}
+                 if closed[n] == "not_planned" else
+                 {**b, "status": "open", "reverify": True, "issue": shut,
+                  "why": f"its issue #{n} was closed on GitHub as completed; verify checks the fix"})
+        out.append(b)
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--title", required=True, help="one line: what is wrong, where")
+    ap.add_argument("--where", help="repo-relative path:line of the defect")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--body", help="the issue text (what happens, what's right, how you saw it)")
+    src.add_argument("--body-file", type=pathlib.Path, help="read the issue text from this file")
+    ap.add_argument("--dry-run", action="store_true", help="print the issue; file nothing")
+    args = ap.parse_args(argv)
+    text = args.body if args.body is not None else args.body_file.read_text(encoding="utf-8")
+    gh = _issues.Gh(_issues.repo_slug(), dry=args.dry_run)
+    try:
+        n, new = file_issue(gh, title=args.title, text=text, where=args.where, uids=_issues.known_uids())
+    except (AgentFoundError, _issues.GhError) as e:
+        print(f"agent-found: {e}", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        print(f"{args.title}\n\n{body(text, args.where)}")
+        return 0
+    print(f"{'filed' if new else 'already open'}: {_issues.issue_url(gh.repo, n)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

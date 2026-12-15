@@ -210,7 +210,10 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     existing segmentation, membership from Cecelia's gates), `.client`.
     `SCRATCH` (a Path): this session's folder in the project — save tables and figures there (matplotlib
     is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools; to show it to the
-    user, add_to_workbench with view "scratch" and that file). It is a working
+    user, add_to_workbench with view "scratch" and that file). For a plot the user should see in
+    Cecelia's own style, `save_plot(spec, df, "name")` checks an Observable Plot spec (marks and
+    transforms by name, no code; refused with every reason) and writes `SCRATCH/name.plot.json`; show it
+    the same way. Shape and allowed names: docs/PLOTS.md → Agent plot specs. It is a working
     folder: an export drops it, and it is deleted 30 days after its last write (`scratch_kept_until` in
     the reply). Also `pd`, `np`,
     `LabelPropsView`, `PopUtils`. Read cell tables and images through these readers, never a raw .h5ad.

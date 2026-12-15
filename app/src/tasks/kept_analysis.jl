@@ -109,7 +109,8 @@ end
 # The agent's scratch (`<project>/scratch/<session>/`, mcp/cecelia_mcp/scratch.py): files it may show on a
 # canvas, marked "scratch, not kept" (docs/todo/SCRATCH_VIEWS_PLAN.md → S1). Shown, never a result.
 const SCRATCH_DIR = "scratch"
-const SCRATCH_SHOWN_EXT = (".png", ".svg", ".jpg", ".jpeg", ".csv", ".tsv")
+# `.plot.json`: a declarative plot spec the canvas draws (frontend/src/plots/scratchPlot.ts → S2); a bare `.json` is not shown
+const SCRATCH_SHOWN_EXT = (".png", ".svg", ".jpg", ".jpeg", ".csv", ".tsv", ".plot.json")
 
 """
     scratch_file(proj_dir, file; sha256 = nothing) -> Union{String,Nothing}
@@ -128,7 +129,8 @@ function scratch_file(proj_dir::AbstractString, file::AbstractString;
     root = joinpath(proj_dir, SCRATCH_DIR)
     isdir(root) || return nothing
     f = normpath(isabspath(file) ? file : joinpath(root, file))
-    lowercase(splitext(f)[2]) in SCRATCH_SHOWN_EXT || return nothing
+    lf = lowercase(f)
+    any(e -> endswith(lf, e), SCRATCH_SHOWN_EXT) || return nothing
     (isfile(f) && path_inside(root, f; resolve = true)) || return nothing
     (sha256 === nothing || _file_sha256(f) == sha256) ? realpath(f) : nothing
 end

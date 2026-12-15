@@ -91,6 +91,19 @@ end
     @test Cecelia.run_unchanged(Dict{String,Any}("unchanged" => true))
     @test !Cecelia.run_unchanged(Dict{String,Any}("skipDownstream" => true)) && !Cecelia.run_unchanged(nothing)
 
+    # a set-scope run that left an image out (`run_skipped`) closes ITS entry `skipped` with the reason,
+    # the rest `done` — so the result line counts only the images the run covered
+    b = add_image!(add_set!(proj; name = "s2"); name = "b")
+    tid4 = "prov4$(rand(1000:9999))"
+    run_task(_SkipLastTask(), CciaImage[img, b], Dict{String,Any}(); task_id = tid4)
+    ea = only(filter(e -> String(get(e, "taskId", "")) == tid4, read_run_log(img)))
+    eb = only(filter(e -> String(get(e, "taskId", "")) == tid4, read_run_log(b)))
+    @test String(ea["status"]) == "done" && !haskey(ea, "reason")
+    @test String(eb["status"]) == "skipped" && String(eb["reason"]) == "no tracks in A/_tracked"
+    @test !haskey(eb, "replaces")
+    @test Cecelia.run_skipped(Dict{String,Any}("skipped" => Dict("u" => "why"))) == Dict("u" => "why")
+    @test isempty(Cecelia.run_skipped(nothing)) && isempty(Cecelia.run_skipped(Dict{String,Any}("ok" => true)))
+
     # the caller survives the runner's wire format (the detached runner gets the request as JSON)
     req = Cecelia.TaskRequest(; task_id = "t", fun_name = "f", project_uid = "p", by = "alice", caller)
     @test Cecelia.task_request(JSON3.read(JSON3.write(Cecelia.task_request_dict(req)), Dict{String,Any})).caller == caller

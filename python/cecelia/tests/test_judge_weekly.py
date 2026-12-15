@@ -63,6 +63,10 @@ class _WeeklyFixture(_Fixture):
         guard = mock.patch.object(self.w._issues, "_default_run", no_gh)
         guard.start()
         self.addCleanup(guard.stop)
+        # a live pass reads the agent-found issues through that `gh`: none here, unless a test passes `agent_found=`
+        intake = mock.patch.object(self.w, "_default_intake", lambda events, ts, write: ([], {}))
+        intake.start()
+        self.addCleanup(intake.stop)
         # never the real coherence tools: a live pass would run npx/uvx over the checkout. A test that wants
         # counts passes `coherence=`
         self.counted = []
@@ -97,7 +101,7 @@ class _WeeklyFixture(_Fixture):
 
         def sweep(events, *, date, sha, previous, judge=None, merged_prs=None, meter=None, failures=None,
                   rerun=None):
-            self.swept.update(previous=previous, sha=sha, rerun=rerun)
+            self.swept.update(previous=previous, sha=sha, rerun=rerun, events=list(events))
             if isinstance(self.fail_steps.get("sweep"), BaseException):
                 raise self.fail_steps["sweep"]
             if self.fail_steps.get("sweep"):
@@ -137,6 +141,19 @@ class _WeeklyFixture(_Fixture):
 
 
 class WeeklyTest(_WeeklyFixture):
+    def test_agent_found_issues_join_the_sweep_and_a_closed_one_ends_its_bug(self):
+        row = {"event": "agent_found_issue", "ts": "2026-10-04T00:00:00Z", "payload": {"key": "issue-5", "number": 5}}
+        record = self.run_pass(agent_found=lambda events, ts, write: ([row], {1: "not_planned"}))
+        self.assertIn(row, self.swept["events"])
+        self.assertNotIn("agent_found", record["run"].get("failed") or {})
+
+    def test_a_failing_intake_is_said_and_the_pass_goes_on(self):
+        def down(events, ts, write):
+            raise RuntimeError("HTTP 502")
+        record = self.run_pass(agent_found=down)
+        self.assertIn("HTTP 502", record["run"]["failed"]["agent_found"])
+        self.assertEqual(len(record["bugs"]), 2)
+
     def test_a_live_pass_mutates_untested_functions_in_its_pinned_worktree(self):
         self.run_pass()
         self.assertIsNone(self.swept["rerun"])   # no worktree at the pinned SHA: nothing to mutate in
