@@ -207,13 +207,20 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     `.task_dir`, `.channel_names`, `.label_props(value_name)` (its cell table: `.view_cols([...])`,
     `.view_centroid_cols()`, `.filter_by_label(ids)`, `.as_df()`; intensity columns by channel name),
     `.pop_df(pops, cols, value_name, pop_type)` (a flow / clust / region population's cells on one
-    existing segmentation, membership from Cecelia's gates), `.client`.
+    existing segmentation, membership from Cecelia's gates), `.pixels(value_name=None)` /
+    `.labels(value_name)` (the image / mask store as pyramid levels, level 0 first, `.axes` names them;
+    slice what you need), `.client`.
     `SCRATCH` (a Path): this session's folder in the project — save tables and figures there (matplotlib
     is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools; to show it to the
     user, add_to_workbench with view "scratch" and that file). For a plot the user should see in
     Cecelia's own style, `save_plot(spec, df, "name")` checks an Observable Plot spec (marks and
     transforms by name, no code; refused with every reason) and writes `SCRATCH/name.plot.json`; show it
-    the same way. Shape and allowed names: docs/PLOTS.md → Agent plot specs. It is a working
+    the same way. Shape and allowed names: docs/PLOTS.md → Agent plot specs. To show label ids you
+    computed over a region in the user's open viewer: `show_layer(image, labels, bounds, name=…,
+    source=px)` — `bounds` `{axis: (lo, hi)}` in level-0 px, or the `region` get_viewer_screenshot
+    replies with; `source` the `.pixels()` you read (else the active version, named in the reply). It
+    is drawn in the mask slot marked ✦ (a task preview or a run the user watches still wins), a second
+    call under the name replaces it, and only the user closes it. It is a working
     folder: an export drops it, and it is deleted 30 days after its last write (`scratch_kept_until` in
     the reply). Also `pd`, `np`,
     `LabelPropsView`, `PopUtils`. Read cell tables and images through these readers, never a raw .h5ad.

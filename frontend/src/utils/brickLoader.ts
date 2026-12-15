@@ -127,7 +127,7 @@ export function brickSlabUrl(
  */
 export function brickLabelSlabUrl(
   base: { projectUid: string; imageUid: string; enc?: 'identity' | 'zstd'; rev?: string; labelRev?: string
-          labelStore?: MaskStore; labelStoreId?: number; liveSince?: string
+          labelStore?: MaskStore; labelStoreId?: number; liveSince?: string; scratchSession?: string
           labelFiles?: readonly string[] },
   labelName: string,
   brick: VirtualBrick,
@@ -151,7 +151,7 @@ export function brickLabelSlabUrl(
     zTo: b.zHi + zOffset,
     level: brick.level,
     rev: base.labelRev ?? base.rev,   // the mask's own stamp: a mask rewrite busts only the mask
-    ...maskStoreQuery(base.labelStore, base.labelStoreId, base.liveSince),
+    ...maskStoreQuery(base.labelStore, base.labelStoreId, base.liveSince, base.scratchSession),
     labelFiles: base.labelFiles,
   })
 }

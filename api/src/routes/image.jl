@@ -288,7 +288,15 @@ function api_images_meta(req::HTTP.Request)
     # `taskDir=1` (opt-in): the image's metadata dir `{proj}/1/{uid}`, where its labelProps/ and labels/
     # live — for the Python project view (`cecelia_client.ProjectView`), which reads the cell tables
     # through the readers by path. Off by default: the GUI and the observer's get_image_info never ask.
-    get(query, "taskDir", "") == "1" && (payload = merge(payload, (; taskDir = obj._dir)))
+    # With it, the stores' absolute paths too — `imagePaths` (value name → image store) and `labelPaths`
+    # (segmentation → mask store), resolved by the image-owned accessors so the kernel's
+    # `ImageView.pixels` / `.labels` never builds a path itself (SCRATCH_VIEWS_PLAN → S3).
+    if get(query, "taskDir", "") == "1"
+        payload = merge(payload, (; taskDir = obj._dir,
+            imagePaths = Dict(vn => img_filepath(obj, vn) for vn in img_value_names(obj; field = :filepath)
+                              if img_filepath(obj, vn) !== nothing),
+            labelPaths = Dict(vn => img_labels_path(obj, vn) for vn in img_value_names(obj; field = :labels))))
+    end
     200, JSON3.write((; image=payload))
 end
 

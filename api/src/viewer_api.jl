@@ -542,13 +542,25 @@ function try_serve_slab(stream::HTTP.Stream, target::AbstractString)::Bool
     # and 409 is what the viewer already reads as "no mask to draw" rather than as an error.
     # `liveSince` (the task's `started_at`) lets a run that promoted its store but is still going keep
     # showing it — see `live_labels_store_path`.
+    #
+    # `scratch=<session>` retargets a labels request to an agent's scratch layer
+    # (`<project>/scratch/<session>/layers/<imageUid>/labels/<name>.ome.zarr`, written by the kernel's
+    # `show_layer` with the preview's writer, so the same full-image geometry). `labels` is then the
+    # LAYER's name, not a segmentation — a layer named `cells` never reads the `cells` store. A missing
+    # store is a 409, like a swept preview: the viewer drops the layer (SCRATCH_VIEWS_PLAN → S3).
+    scratch_sess   = get(q, "scratch", "")
     preview_labels = get(q, "preview", "") == "1"
-    live_labels    = get(q, "live", "") == "1"
+    live_labels    = isempty(scratch_sess) && get(q, "live", "") == "1"   # its level-0 striding is for a run's store only
     preview_af     = get(q, "preview_af", "") == "1"
     lbl = get(q, "labels", "")
     file_zps = Pair{String,String}[]
     if !isempty(lbl)
-        if live_labels
+        if !isempty(scratch_sess)
+            zps, serr = scratch_labels_store_path(
+                get(q, "projectUid", ""), get(q, "imageUid", ""), scratch_sess, lbl)
+            serr === nothing || return _slab_json_error(stream, 409, serr)
+            zp = zps
+        elseif live_labels
             zpl, lerr = live_labels_store_path(get(q, "projectUid", ""), get(q, "imageUid", ""), lbl;
                                                live_since = get(q, "liveSince", ""))
             if lerr !== nothing
@@ -957,6 +969,21 @@ function preview_labels_store_path(project_uid::AbstractString, image_uid::Abstr
     zp = joinpath(img_labels_dir(img), "$(vn)__preview.ome.zarr")
     isdir(zp) || return (nothing, "preview labels store not on disk: $(basename(zp))")
     (zp, nothing)
+end
+
+"""
+    scratch_labels_store_path(project_uid, image_uid, session, name) -> (path, err)
+
+An agent's scratch labels layer for one image (`show_layer` in the scratch kernel). The image must
+exist; the path is `Cecelia.scratch_layer_store`'s, which checks the session id (`valid_uid`), the name
+(`value_name_problem`) and that the store resolves inside `<project>/scratch/`. Chosen by the `scratch`
+flag, never by matching a segmentation's name.
+"""
+function scratch_labels_store_path(project_uid::AbstractString, image_uid::AbstractString,
+                                   session::AbstractString, name::AbstractString)
+    img, err = _gating_image(project_uid, image_uid)
+    err === nothing || return (nothing, "image not found")
+    Cecelia.scratch_layer_store(joinpath(projects_dir(), project_uid), session, image_uid, "labels", name)
 end
 
 """

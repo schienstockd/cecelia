@@ -2733,7 +2733,9 @@ def get_viewer_screenshot(project_uid: str, image_uid: str, max_side: int = 1600
     clusters, share of `cells`); when drawn, `trackClusters` `{tracks, pops}` (share of the clustered
     tracks inside) and `regions` `{pops}` (share of `cells`); `missingLayers` `[{layer, state, task}]` says
     why a group is absent — `notDrawn` (the layer is off: not "none here") or `notRun` (`task` makes it)
-    — the user's "look at the lens" means this. `{reason: "no_viewer"}` ⇒ no viewer of that image is open: ask the
+    — the user's "look at the lens" means this. `region` `{xy: {X: [lo, hi], Y: [lo, hi]}, z, t,
+    ndisplay, capped?}` is the level-0 box on screen (capped per side, as the task preview reads it) —
+    run_scratch's `show_layer` takes it as `bounds`. `{reason: "no_viewer"}` ⇒ no viewer of that image is open: ask the
     user to open it. `{error: "no frame drawn …"}` ⇒ the viewer shows nothing yet (3D still loading,
     or stuck): tell the user, don't retry in a loop. Use it to check what a change looks like, not to
     guess from numbers.

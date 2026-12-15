@@ -16,6 +16,7 @@ import { fetchRecentOutcomes, newestFinishedAt, recoveredTaskFrames } from '../u
 import { fetchInFlightTasks, adoptableTasks, adoptsForeignTask, staleInFlightStatuses, expiredCancels } from '../utils/runningTasks'
 import { debouncedLatest } from '../utils/debouncedLatest'
 import { useViewerStore } from './viewer'
+import { scratchLayerFrame } from '../utils/viewer/scratchLayers'
 import { markTtlSeconds } from '../utils/viewer/markLifetime'
 import { pickBoardTab } from '../utils/boardNav'
 import { parseRailTime } from '../utils/taskElapsed'
@@ -396,6 +397,16 @@ export const useWsStore = defineStore('ws', () => {
           })
         }
       }
+    }
+
+    // An agent's scratch layer (`show_layer` in run_scratch → POST /api/viewer/scratch-layer): into the
+    // viewer's bag for that image, which the popup reads through the storage bridge. Create-only — no
+    // frame removes one; only the user's close does (docs/todo/SCRATCH_VIEWS_PLAN.md → S3).
+    if (type === 'viewer:scratchLayer') {
+      const openProj = useProjectMetaStore().current?.uid ?? ''
+      const push = scratchLayerFrame(data)
+      if (push && !(push.layer.projectUid && openProj && push.layer.projectUid !== openProj))
+        useViewerStore().setScratchLayer(push.imageUid, push.kind, push.layer)
     }
 
     // Viewer navigation — Claude's `seek_viewer` MCP tool (RUBBER_DUCK_FIT_PLAN P2). Fires when

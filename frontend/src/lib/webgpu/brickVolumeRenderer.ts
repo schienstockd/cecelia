@@ -83,6 +83,8 @@ export interface BrickSource {
   labelStoreId?: number
   /** The live run's `started_at` — `SlabQuery.liveSince`. */
   liveSince?: string
+  /** The agent's scratch session for a `scratch` mask — `SlabQuery.scratch`. */
+  scratchSession?: string
   /** The segmentation's derived files packed into the mask (`SlabQuery.labelFiles`). Part of the mask
    *  identity (`brickLabelSourceId`), so a toggle swaps the label atlas only. */
   labelFiles?: readonly string[]

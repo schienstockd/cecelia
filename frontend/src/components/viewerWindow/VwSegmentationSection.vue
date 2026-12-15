@@ -15,7 +15,7 @@ const props = defineProps<{
   /** the mask on screen ('' = none) */
   maskName: string
   /** a task preview or a live run's mask, not a stored one */
-  maskState: '' | 'preview' | 'live'
+  maskState: '' | 'preview' | 'live' | 'scratch'
   hidden: boolean
   /** stored segmentations ticked on ("On the image") — only the first renders */
   shownLabelCount: number

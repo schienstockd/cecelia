@@ -199,3 +199,30 @@ end
         @test_skip "symlinks need privileges on this OS"
     end
 end
+
+@testset "A scratch layer the viewer may read: checked session, image and name, inside scratch/" begin
+    # MAINT-EXEMPT: path fencing on a temp folder; no image data is read
+    proj = mktempdir()
+    sess, iu = "20261215-0930-ef56", "GD6gTu"
+    good = joinpath(proj, "scratch", sess, "layers", iu, "labels", "blobs.ome.zarr"); mkpath(good)
+    @test Cecelia.scratch_layer_store(proj, sess, iu, "labels", "blobs") == (realpath(good), nothing)
+    # every part joined onto the path is checked before the disk is touched
+    @test first(Cecelia.scratch_layer_store(proj, "..", iu, "labels", "blobs")) === nothing
+    @test first(Cecelia.scratch_layer_store(proj, "$sess/../$sess", iu, "labels", "blobs")) === nothing
+    @test first(Cecelia.scratch_layer_store(proj, sess, "../x", "labels", "blobs")) === nothing
+    @test first(Cecelia.scratch_layer_store(proj, sess, iu, "image", "blobs")) === nothing   # labels only (S3)
+    @test first(Cecelia.scratch_layer_store(proj, sess, iu, "labels", "../../x")) === nothing
+    @test first(Cecelia.scratch_layer_store(proj, sess, iu, "labels", "..")) === nothing
+    @test first(Cecelia.scratch_layer_store(proj, sess, iu, "labels", "missing")) === nothing
+    @test first(Cecelia.scratch_layer_store(proj, sess, "Other1", "labels", "blobs")) === nothing  # another image's
+    # a link the agent's code made, pointing a store out of scratch/: refused
+    outside = joinpath(proj, "1", iu, "labels", "cells.zarr"); mkpath(outside)
+    link = joinpath(dirname(good), "linked.ome.zarr")
+    try symlink(outside, link) catch; end
+    if islink(link)
+        @test isdir(link)
+        @test last(Cecelia.scratch_layer_store(proj, sess, iu, "labels", "linked")) == "scratch layer outside scratch/"
+    else
+        @test_skip "symlinks need privileges on this OS"
+    end
+end

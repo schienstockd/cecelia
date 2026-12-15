@@ -1639,6 +1639,58 @@ def write_multiscale_pyramid(multiscales_zarr, level_source, dim_utils, nscales,
                     on_progress(i * n_t + t + 1, total)
 
 
+def level_region(axes, full_shape, bounds, stride):
+    """``(level_shape, region, block_sub)`` for a pyramid level at XY ``stride``: the level's shape,
+    where the region lands in it, and which pixels of the region-sized block land there. Picks the
+    same source pixels as `write_multiscale_pyramid` (every ``stride``-th from 0), so
+    the preview's levels match what the run's label pyramid will show."""
+    shape, region, sub = [], [], []
+    for ax, n in zip(axes, full_shape):
+        if ax not in ('Y', 'X'):
+            shape.append(n)
+            b = bounds.get(ax) if bounds else None
+            region.append(slice(None) if b is None else slice(int(b[0]), int(b[1])))
+            sub.append(slice(None))
+            continue
+        shape.append(-(-n // stride))
+        b = bounds.get(ax) if bounds else None
+        lo, hi = (0, n) if b is None else (int(b[0]), int(b[1]))
+        j0, j1 = -(-lo // stride), -(-hi // stride)       # level pixels whose source is in [lo, hi)
+        region.append(slice(j0, j1))
+        sub.append(slice(j0 * stride - lo, j1 * stride - lo, stride) if j1 > j0 else slice(0, 0))
+    return tuple(shape), tuple(region), tuple(sub)
+
+
+def write_region_levels(staging, block, axes, full_shape, bounds, im_path, kind):
+    """Write a region-sized ``block`` into a FULL-image-sized multiscales group at ``staging``, with
+    as many levels as the source image — a zoomed-out viewer reads it at the image's level, exactly
+    as it reads the real store. Shared by the task preview (`preview_worker`) and the agent's scratch
+    layers (`cecelia_client.show_layer`). Only the chunks the region overlaps are written; the rest
+    read back as the fill value 0.
+
+    Zarr format, separator and XY chunk are inherited from the source image (`store_xy_tile`, so the
+    preview reads like the store it stands in for); the codec follows ``kind``
+    (`'labels'` / `'image'`) — the same rule `_open_label_store` in segmentation_utils follows."""
+    enc = store_encoding_of(im_path) if im_path else {'zarr_format': 2, 'separator': None}
+    fmt = enc.get('zarr_format', 2)
+    separator = enc.get('separator')
+    nscales = len(open_as_zarr(im_path, as_dask=False)[0]) if im_path else 1
+    xy = store_xy_tile(im_path) or DEFAULT_XY_TILE
+    full = tuple(int(x) for x in full_shape)
+    axes_up = [str(a).upper() for a in axes]
+
+    g = zarr.open_group(staging, mode='w', zarr_format=fmt)
+    write_multiscales_attrs(g, multiscales_metadata(axes_up, nscales), fmt)
+    for lv in range(nscales):
+        shape, region, sub = level_region(axes_up, full, bounds, 2 ** lv)
+        # Per-plane on Y/X so writing the region touches only the chunks that overlap it.
+        chunks = tuple(min(shape[i], xy) if ax in ('Y', 'X') else 1 for i, ax in enumerate(axes_up))
+        arr = g.create_array(
+            str(lv), shape=shape, chunks=chunks, dtype=block.dtype, fill_value=0,
+            **_codec_kwargs(kind, fmt, separator=separator))
+        arr[region] = np.ascontiguousarray(block[sub])
+
+
 def write_label_pyramid(multiscales_zarr, level0, axes, nscales, chunks):
     """`write_multiscale_pyramid` for a LABEL store: X/Y/T found by name in the label's own ``axes``
     (no channel axis, possibly no Z/T), downsampled nearest so ids stay ids. Every label writer

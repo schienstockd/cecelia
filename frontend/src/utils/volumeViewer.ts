@@ -214,6 +214,14 @@ export interface SlabQuery {
   /** The running task's `started_at`. Once the staging store is promoted (the task still running —
    *  a composite's later step), the server serves the final store only if it was written since. */
   liveSince?: string
+  /**
+   * Read the labels from an agent's scratch layer: `labels` is then the LAYER's name and this the
+   * scratch session it sits in (`scratch=<session>` — docs/todo/SCRATCH_VIEWS_PLAN.md → S3).
+   * `scratchId` (the layer's `updateId`) busts the HTTP cache when the agent replaces it. Ignored with
+   * `preview` / `live`.
+   */
+  scratch?: string
+  scratchId?: number
   /** A segmentation's derived files (`halo`, `nuc` — `ViewerMeta.labelFiles`) to pack into the mask
    *  as flag bits (docs/todo/MASK_FILE_LAYERS_PLAN.md). The durable store only: ignored with
    *  `preview` / `live`. Empty / absent = the base mask, today's URL. */
@@ -273,7 +281,11 @@ export function slabUrl(q: SlabQuery): string {
     if (q.liveId !== undefined) p.set('_lv', String(q.liveId))
     if (q.liveSince) p.set('liveSince', q.liveSince)
   }
-  if (q.labels && !q.preview && !q.live && q.labelFiles?.length) p.set('files', q.labelFiles.join(','))
+  if (q.labels && q.scratch && !q.preview && !q.live) {
+    p.set('scratch', q.scratch)
+    if (q.scratchId !== undefined) p.set('_sv', String(q.scratchId))
+  }
+  if (q.labels && !q.preview && !q.live && !q.scratch && q.labelFiles?.length) p.set('files', q.labelFiles.join(','))
   // AF preview (P7.1): only meaningful WITHOUT `labels` (this is an image swap, not a mask swap).
   if (!q.labels && q.preview_af && q.sourceChannel !== undefined && q.previewValueName) {
     p.set('preview_af', '1')

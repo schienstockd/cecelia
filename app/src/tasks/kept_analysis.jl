@@ -146,6 +146,32 @@ function scratch_relpath(proj_dir::AbstractString, file::AbstractString)::Union{
     f === nothing ? nothing : replace(relpath(f, realpath(joinpath(proj_dir, SCRATCH_DIR))), '\\' => '/')
 end
 
+# An agent's scratch layer for the viewer: `<session>/layers/<imageUid>/<kind>/<name>.ome.zarr`, written
+# by the kernel's `show_layer` (cecelia_client.py) with the task preview's writer (SCRATCH_VIEWS_PLAN → S3)
+const SCRATCH_LAYER_KINDS = ("labels",)
+
+"""
+    scratch_layer_store(proj_dir, session, image_uid, kind, name) -> (path, err)
+
+The store of one scratch layer, or `(nothing, reason)`. Every part joined onto the path is checked
+first: `session` and `image_uid` with `valid_uid`, `kind` against `SCRATCH_LAYER_KINDS`, `name` with
+`value_name_problem`; then the store must exist and sit inside `<proj_dir>/scratch/` once symlinks are
+resolved, so a link the agent's code made cannot serve a store elsewhere on disk. Any session's layer
+is allowed, as for `scratch_file`.
+"""
+function scratch_layer_store(proj_dir::AbstractString, session::AbstractString, image_uid::AbstractString,
+                             kind::AbstractString, name::AbstractString)
+    valid_uid(session) || return (nothing, "invalid scratch session")
+    valid_uid(image_uid) || return (nothing, "invalid imageUid")
+    kind in SCRATCH_LAYER_KINDS || return (nothing, "unknown layer kind '$kind'")
+    value_name_problem(name) === nothing || return (nothing, "invalid layer name")
+    root = joinpath(proj_dir, SCRATCH_DIR)
+    zp = joinpath(root, session, "layers", image_uid, kind, "$(name).ome.zarr")
+    isdir(zp) || return (nothing, "scratch layer not on disk: $(name)")
+    path_inside(root, zp; resolve = true) || return (nothing, "scratch layer outside scratch/")
+    (realpath(zp), nothing)
+end
+
 """
     kept_run_code_hash(ccid_dir, name, run) -> Union{String,Nothing}
 

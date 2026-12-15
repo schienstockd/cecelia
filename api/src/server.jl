@@ -592,6 +592,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/viewer/marks/tile"     => (req, body_bytes) -> (api_viewer_marks_tile(body_bytes)),
     "/api/viewer/marks/plot"     => (req, body_bytes) -> (api_viewer_marks_plot(body_bytes)),
     "/api/viewer/marks/select"   => (req, body_bytes) -> (api_viewer_marks_select(body_bytes)),
+    "/api/viewer/scratch-layer"  => (req, body_bytes) -> (api_viewer_scratch_layer(body_bytes)),   # an agent's scratch layer → viewer:scratchLayer
     "/api/viewer/seek"           => (req, body_bytes) -> (api_viewer_seek(body_bytes)),
     "/api/rois/review"           => (req, body_bytes) -> (api_rois_review(body_bytes)),
     "/api/viewer/navigate"       => (req, body_bytes) -> (api_viewer_navigate(body_bytes)),

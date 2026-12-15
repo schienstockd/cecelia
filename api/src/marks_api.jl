@@ -550,6 +550,39 @@ function api_viewer_marks_plot(body_bytes::Vector{UInt8})
     200, JSON3.write((; ok = true, markerId = m.id))
 end
 
+"""
+    POST /api/viewer/scratch-layer
+
+Body: `{ projectUid, imageUid, session, kind: "labels", name }`
+Reply: `{ ok:true, imageUid, kind, name, session }`
+
+An agent's scratch layer, already written by the kernel's `show_layer`
+(`<project>/scratch/<session>/layers/<imageUid>/<kind>/<name>.ome.zarr`), announced to the viewer as a
+`viewer:scratchLayer` frame. The store must exist inside `scratch/` (`Cecelia.scratch_layer_store`), so
+the frame never names a layer the slab route would refuse. Nothing is kept here: the viewer's bag is
+the only record, and only the user closes a layer (docs/todo/SCRATCH_VIEWS_PLAN.md → S3, Decision 7).
+"""
+function api_viewer_scratch_layer(body_bytes::Vector{UInt8})
+    body = _parse_body(body_bytes)
+    body isa Tuple && return body
+    project_uid = _wstr(body, :projectUid); image_uid = _wstr(body, :imageUid)
+    session = _wstr(body, :session); kind = _wstr(body, :kind, "labels"); name = _wstr(body, :name)
+    # the version whose geometry the layer was written on: the viewer draws it only over that one
+    vn = _wstr(body, :valueName)
+    isempty(vn) || Cecelia.value_name_problem(vn) === nothing ||
+        return 400, JSON3.write((; error = "invalid valueName"))
+    (isempty(project_uid) || isempty(image_uid) || isempty(session) || isempty(name)) &&
+        return 400, JSON3.write((; error = "projectUid, imageUid, session and name required"))
+    _, ierr = _gating_image(project_uid, image_uid)
+    ierr === nothing || return ierr
+    _, err = Cecelia.scratch_layer_store(joinpath(projects_dir(), project_uid), session, image_uid, kind, name)
+    err === nothing || return 400, JSON3.write((; error = err))
+    broadcast_ws(Dict{String,Any}("type" => "viewer:scratchLayer", "projectUid" => project_uid,
+                                  "imageUid" => image_uid, "kind" => kind, "name" => name,
+                                  "session" => session, "valueName" => vn))
+    200, JSON3.write((; ok = true, imageUid = image_uid, kind, name, session))
+end
+
 # Test-only reset. Not registered as a route — tests import the module and call it directly to
 # get a hermetic state between assertions. Deliberately private (no `export`).
 function _reset_marks!()

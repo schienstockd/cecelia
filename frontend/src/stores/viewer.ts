@@ -22,6 +22,7 @@ import type { CropPick } from '../utils/viewer/cropPick'
 import { expiresAtFrom, msUntil, liveOrNull } from '../utils/viewer/markLifetime'
 import { freshSeed, nextUpdateStamp } from '../utils/updateStamp'
 import type { ViewerRefLens } from '../utils/kiwiRef'
+import { withScratchLayer, type ScratchLayers, type ScratchLayer, type ScratchLayerKind } from '../utils/viewer/scratchLayers'
 
 /** What image is open in the browser viewer, in the same shape the preview worker's request needs. */
 export interface OpenImage {
@@ -56,6 +57,7 @@ const K_PENDING_VIEW     = 'cc.viewer.pendingViewState'
 const K_PREVIEW_LABELS   = 'cc.viewer.previewLabels'
 const K_PREVIEW_IMAGES   = 'cc.viewer.previewImages'
 const K_LIVE_LABELS      = 'cc.viewer.liveLabels'
+const K_SCRATCH_LAYERS   = 'cc.viewer.scratchLayers'
 const K_TRACK_HIGHLIGHT  = 'cc.viewer.trackHighlight'
 const K_LABELS_DIM_MISMATCH = 'cc.viewer.labelsDimMismatch'
 const K_PICK_HIGHLIGHT   = 'cc.viewer.pickHighlight'
@@ -350,6 +352,10 @@ export const useViewerStore = defineStore('viewer', () => {
   const previewLabels    = ref<PreviewLabels | null>(_readJson<PreviewLabels>(K_PREVIEW_LABELS))
   const previewImages    = ref<PreviewImage[] | null>(_readJson<PreviewImage[]>(K_PREVIEW_IMAGES))
   const liveLabels       = ref<LiveLabels | null>(_readJson<LiveLabels>(K_LIVE_LABELS))
+  /** The agent's scratch layers, per image and kind (`utils/viewer/scratchLayers.ts`). Set by the
+   *  `viewer:scratchLayer` frame in whichever window hears it, cleared only by the user (the ✦ chip in
+   *  "On the image"); bridged like `previewLabels`, so the popup viewer sees a push the main window got. */
+  const scratchLayers    = ref<ScratchLayers>(_readJson<ScratchLayers>(K_SCRATCH_LAYERS) ?? {})
   // The two highlight bags seed only if still live: an assistant mark must not come back after its TTL.
   const trackHighlight   = ref<TrackHighlight | null>(liveOrNull(_readJson<TrackHighlight>(K_TRACK_HIGHLIGHT), Date.now()))
   const labelsDimMismatch = ref<LabelsDimMismatch | null>(_readJson<LabelsDimMismatch>(K_LABELS_DIM_MISMATCH))
@@ -459,6 +465,15 @@ export const useViewerStore = defineStore('viewer', () => {
     const stamped: LiveLabels | null = next ? { ...next, updateId: (_updateIdSeq = nextUpdateStamp(_updateIdSeq)) } : null
     liveLabels.value = stamped
     _writeJson(K_LIVE_LABELS, stamped)
+  }
+
+  /** A scratch layer for `imageUid` (`next`, stamped here so a replacement under the same name
+   *  refetches), or `null` to close it. Only that image's `kind` changes. */
+  function setScratchLayer(imageUid: string, kind: ScratchLayerKind, next: Omit<ScratchLayer, 'updateId'> | null) {
+    const stamped = next ? { ...next, updateId: (_updateIdSeq = nextUpdateStamp(_updateIdSeq)) } : null
+    if (!stamped && !scratchLayers.value[imageUid]?.[kind]) return
+    scratchLayers.value = withScratchLayer(scratchLayers.value, imageUid, kind, stamped)
+    _writeJson(K_SCRATCH_LAYERS, Object.keys(scratchLayers.value).length ? scratchLayers.value : null)
   }
 
   /** taskPreview calls this after an AF run: `next` non-null flips each corrected channel's slab
@@ -617,6 +632,8 @@ export const useViewerStore = defineStore('viewer', () => {
         previewImages.value = e.newValue ? JSON.parse(e.newValue) : null
       } else if (e.key === K_LIVE_LABELS) {
         liveLabels.value = e.newValue ? JSON.parse(e.newValue) : null
+      } else if (e.key === K_SCRATCH_LAYERS) {
+        scratchLayers.value = e.newValue ? JSON.parse(e.newValue) : {}
       } else if (e.key === K_TRACK_HIGHLIGHT) {
         trackHighlight.value = e.newValue ? JSON.parse(e.newValue) : null
       } else if (e.key === K_LABELS_DIM_MISMATCH) {
@@ -631,11 +648,11 @@ export const useViewerStore = defineStore('viewer', () => {
     })
   }
 
-  return { openImage, visibleRegion, previewBox, setPreviewBox, cropPick, setCropPick, viewState, pendingViewState, previewLabels, previewImages, liveLabels,
+  return { openImage, visibleRegion, previewBox, setPreviewBox, cropPick, setCropPick, viewState, pendingViewState, previewLabels, previewImages, liveLabels, scratchLayers,
            trackHighlight, labelsDimMismatch, pickHighlight, pickSelectionTick,
            uiMarks, freeformMarks, plotMarks, tileMarks,
            setOpenImage, setVisibleRegion, setViewState, setPendingViewState,
-           consumePendingViewState, setPreviewLabels, setPreviewImages, setLiveLabels, setTrackHighlight,
+           consumePendingViewState, setPreviewLabels, setPreviewImages, setLiveLabels, setScratchLayer, setTrackHighlight,
            setLabelsDimMismatch, setPickHighlight, bumpPickSelectionTick,
            pushUiMark, dismissUiMark, pushFreeformMark, dismissFreeformMark,
            pushPlotMark, dismissPlotMark, pushTileMark }

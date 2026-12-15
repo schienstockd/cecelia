@@ -55,6 +55,16 @@ class CeceliaClient:
         with self._open(path, dict(params or {})) as r:
             return json.loads(r.read().decode("utf-8"))
 
+    def post_json(self, path: str, body: dict):
+        """POST a JSON body to a route of the backend (`/api/viewer/scratch-layer`, …), with the token;
+        returns the parsed reply. An HTTP error status is raised as-is (`urllib.error.HTTPError`)."""
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        with loopback.open_url(self.base_url, path, data=json.dumps(body).encode("utf-8"),
+                               headers=headers, method="POST", timeout=self.timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+
     def _common(self, value_name, pop_type):
         return {"projectUid": self.project_uid, "imageUid": self.image_uid,
                 "valueName": value_name, "popType": pop_type}
@@ -95,10 +105,25 @@ def project_folder(projects_reply: dict, project_uid: str) -> str:
 POP_DF_TYPES = ("flow", "clust", "region")   # ImageView.pop_df: membership answered as cell labels
 
 
+class Levels(list):
+    """A store's pyramid levels (`zarr_utils.open_as_zarr`), level 0 first, plus where they came from:
+    `kind` ("image" / "labels"), `value_name`, `path` and `axes` (upper-case NGFF axis letters, or None).
+    Pass it as `show_layer(..., source=…)` so the layer takes this version's geometry."""
+
+    def __init__(self, levels, kind: str, value_name: str, path: str, axes):
+        super().__init__(levels)
+        self.kind, self.value_name, self.path, self.axes = kind, value_name, path, axes
+
+    def __repr__(self):
+        shape = tuple(self[0].shape) if self else ()
+        return f"<{self.kind} {self.value_name!r}: {len(self)} levels, level 0 {shape} {self.axes}>"
+
+
 class ImageView:
     """One image of a `ProjectView`: `uid`, `name`, `set_uid`, `set_name`, `attr`, `included`,
     `status`; `task_dir` and `channel_names` (fetched on first use); `client`, a `CeceliaClient` bound
-    to this image. `label_props(vn)` opens its cell table, `pop_df(pops, …)` reads a population."""
+    to this image. `label_props(vn)` opens its cell table, `pop_df(pops, …)` reads a population,
+    `pixels(vn)` / `labels(vn)` its image and mask stores."""
 
     def __init__(self, project: "ProjectView", row: dict):
         self._project = project
@@ -128,6 +153,31 @@ class ImageView:
     @property
     def channel_names(self) -> list:
         return list(self.meta().get("channelNames") or [])
+
+    def _store_path(self, field: str, value_name: str, what: str) -> str:
+        paths = self.meta().get(field)
+        if paths is None:   # a backend from before the field: its meta has no store paths
+            raise RuntimeError(f"Cecelia's backend does not serve {field}; restart it to read {what}")
+        if value_name not in paths:
+            raise KeyError(f"{what} {value_name!r} is not on {self.name} (it has: {', '.join(sorted(paths)) or 'none'})")
+        return str(paths[value_name])
+
+    def _levels(self, kind: str, path: str, value_name: str) -> Levels:
+        from cecelia.utils import zarr_utils   # zarr: only when asked
+        levels, _ = zarr_utils.open_as_zarr(path, as_dask=False)
+        axes = zarr_utils.read_axes(path)
+        return Levels(levels, kind, value_name, path, [str(a).upper() for a in axes] if axes else None)
+
+    def pixels(self, value_name: str | None = None) -> Levels:
+        """The image's pyramid levels, read-only zarr arrays (level 0 first; `.axes` names them, e.g.
+        `['T','C','Z','Y','X']`). `value_name=None` = the version the image opens on. Slice what you
+        need (`px[0][t, c, z]`) — the whole store is not read."""
+        vn = value_name or self.meta().get("activeValueName") or "default"
+        return self._levels("image", self._store_path("imagePaths", vn, "image version"), vn)
+
+    def labels(self, value_name: str) -> Levels:
+        """The mask of segmentation `value_name` as pyramid levels (label ids; `.axes` without C)."""
+        return self._levels("labels", self._store_path("labelPaths", value_name, "segmentation"), value_name)
 
     def label_props(self, value_name: str = "default"):
         """The cell table of segmentation `value_name`, as a `LabelPropsView` with channel names wired:
@@ -225,14 +275,20 @@ def scratch_env(project_uid: str, scratch_dir) -> dict:
     - ``LabelPropsView``, ``PopUtils``  the readers, for a path or a client of your own
     - ``save_plot`` (spec, data=None, name="plot")  check a Plot spec and write ``SCRATCH/<name>.plot.json``,
                    which the user's canvas draws in the house style (`cecelia.scratch.plot_spec`)
+    - ``show_layer`` (image, array, bounds, kind="labels", name="scratch", source=None)  show a labels
+                   array over a region in the user's open viewer, marked ✦ and closed only by the user
+                   (`cecelia.scratch.layers`); per image ``.pixels(value_name)`` / ``.labels(value_name)``
+                   read the stores
     """
     import numpy as np
     import pandas as pd
     from cecelia.utils.label_props_utils import LabelPropsView
     from cecelia.utils.pop_utils import PopUtils
-    from cecelia.scratch import plot_spec
+    from cecelia.scratch import plot_spec, layers
     scratch = Path(scratch_dir)
     scratch.mkdir(parents=True, exist_ok=True)
-    return {"cc": ProjectView(project_uid), "SCRATCH": scratch, "pd": pd, "np": np,
+    cc = ProjectView(project_uid)
+    return {"cc": cc, "SCRATCH": scratch, "pd": pd, "np": np,
             "LabelPropsView": LabelPropsView, "PopUtils": PopUtils,
-            "save_plot": partial(plot_spec.save_plot, scratch_dir=scratch)}
+            "save_plot": partial(plot_spec.save_plot, scratch_dir=scratch),
+            "show_layer": partial(layers.show_layer, project=cc, scratch_dir=scratch)}
