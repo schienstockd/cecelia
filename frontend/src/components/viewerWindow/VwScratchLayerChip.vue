@@ -46,7 +46,7 @@ function close(kind: ScratchLayerKind) {
     <i v-if="r.otherVersion" class="pi pi-exclamation-triangle cc-muted-warn"
        v-tooltip.bottom="`Made on ${r.otherVersion}: open that version to see it`" />
     <i v-if="r.notDrawn" class="pi pi-exclamation-triangle cc-muted-warn"
-       v-tooltip.bottom="'Not drawn with the Brick renderer: pick Flat in Advanced to see it'" />
+       v-tooltip.bottom="'Not drawn with the Brick renderer: select Flat in Advanced to see it'" />
     <button class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" :aria-label="`Close ${r.layer.name} (${r.kind})`"
             v-tooltip.bottom="'Close it'" @click="close(r.kind)"><i class="pi pi-times" /></button>
   </div>

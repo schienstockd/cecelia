@@ -391,7 +391,7 @@ Plots first: they need no viewer change and reuse a built view.
 - **Viewer:** the flat and tile paths swap that channel's request (a run of its own in `channelRuns`,
   like an AF channel); the brick path does not, as it does not for the AF preview. While the Brick
   renderer draws, the channel card drops the badge and the layer's row in "On the image" carries a ⚠
-  ("Not drawn with the Brick renderer: pick Flat in Advanced to see it"), so the card never claims a
+  ("Not drawn with the Brick renderer: select Flat in Advanced to see it"), so the card never claims a
   swap the canvas does not show. The swap state is
   part of `tileSourceId`, so tiles decoded before a push or a close are dropped, and a change of it
   reallocates. The badge is a non-clickable "✦ scratch" on the channel card (no A/B toggle: closing the
