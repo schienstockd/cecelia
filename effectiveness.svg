@@ -1,0 +1,556 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 708" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#2a2a2a">
+<title id="t">Agent pre-commit reviews</title>
+<desc id="d">Week of Sep 28–Oct 4: 196 changes reviewed across 53 sessions, 149 PRs merged; 168 findings, 133 fixed before commit, 10 shipped knowingly, 5 called a false positive, 14 dropped, 6 no outcome logged (Fan-out audit: 100 findings, 75 fixed before commit, median wait 41.8 s; Convention check: 68 findings, 58 fixed before commit, median wait 39.1 s; Result review: 0 findings, 0 fixed before commit; Plan review: 0 findings, 0 fixed before commit). Judge: 2.5M tokens. Week of Oct 5–Oct 11: 236 changes reviewed across 59 sessions, 148 PRs merged; 159 findings, 146 fixed before commit, 2 shipped knowingly, 0 called a false positive, 1 dropped, 10 no outcome logged (Fan-out audit: 82 findings, 78 fixed before commit, median wait 36.5 s; Convention check: 77 findings, 68 fixed before commit, median wait 35.4 s; Result review: 0 findings, 0 fixed before commit; Plan review: 0 findings, 0 fixed before commit). Judge: 9.1M tokens. Week of Oct 12–Oct 18: 145 changes reviewed across 44 sessions, 88 PRs merged; 79 findings, 69 fixed before commit, 6 shipped knowingly, 1 called a false positive, 0 dropped, 3 no outcome logged (Fan-out audit: 38 findings, 29 fixed before commit, median wait 33.2 s; Convention check: 41 findings, 40 fixed before commit, median wait 34.6 s; Result review: 0 findings, 0 fixed before commit; Plan review: 0 findings, 0 fixed before commit). Fix sessions: 6 fixed, 12 handed back, 5 not real / expired. Judge: 6.5M tokens. Week of Oct 19–Oct 25 (under 10 sessions): 44 changes reviewed across 8 sessions, 20 PRs merged; 32 findings, 28 fixed before commit, 2 shipped knowingly, 0 called a false positive, 0 dropped, 2 no outcome logged (Fan-out audit: 12 findings, 8 fixed before commit, median wait 32.4 s; Convention check: 20 findings, 20 fixed before commit, median wait 36.6 s; Result review: 0 findings, 0 fixed before commit; Plan review: 0 findings, 0 fixed before commit). Fix sessions: 2 fixed, 0 handed back, 0 not real / expired. Judge: 3.0M tokens. Week of Oct 26–Nov 1: 172 changes reviewed across 44 sessions, 116 PRs merged; 106 findings, 105 fixed before commit, 1 shipped knowingly, 0 called a false positive, 0 dropped, 0 no outcome logged (Fan-out audit: 27 findings, 27 fixed before commit, median wait 29.9 s, 84.8M tokens; Convention check: 79 findings, 78 fixed before commit, median wait 33.9 s, 80.7M tokens; Result review: 0 findings, 0 fixed before commit, 0.0M tokens; Plan review: 0 findings, 0 fixed before commit, 0.0M tokens). Fix sessions: 3 fixed, 0 handed back, 1 not real / expired. Judge: 1.1M tokens. Week of Nov 2–Nov 8: 241 changes reviewed across 48 sessions, 147 PRs merged; 163 findings, 152 fixed before commit, 3 shipped knowingly, 0 called a false positive, 0 dropped, 8 no outcome logged (Fan-out audit: 64 findings, 61 fixed before commit, median wait 28.3 s, 162.1M tokens; Convention check: 57 findings, 55 fixed before commit, median wait 29.9 s, 143.3M tokens; Result review: 42 findings, 36 fixed before commit, median wait 48.8 s, 73.2M tokens; Plan review: 0 findings, 0 fixed before commit, 0.0M tokens). Fix sessions: 34 fixed, 55 handed back, 5 not real / expired. Judge: 5.7M tokens. Week of Nov 9–Nov 15: 281 changes reviewed across 65 sessions, 186 PRs merged; 257 findings, 235 fixed before commit, 7 shipped knowingly, 2 called a false positive, 0 dropped, 13 no outcome logged (Fan-out audit: 114 findings, 105 fixed before commit, median wait 27.1 s, 207.9M tokens; Convention check: 100 findings, 92 fixed before commit, median wait 28.8 s, 185.5M tokens; Result review: 43 findings, 38 fixed before commit, median wait 40.5 s, 98.0M tokens; Plan review: 0 findings, 0 fixed before commit, 0.0M tokens). Fix sessions: 28 fixed, 15 handed back, 1 not real / expired. Judge: 11.0M tokens. Week of Nov 16–Nov 22: 209 changes reviewed across 81 sessions, 162 PRs merged; 171 findings, 145 fixed before commit, 12 shipped knowingly, 3 called a false positive, 0 dropped, 11 no outcome logged (Fan-out audit: 48 findings, 39 fixed before commit, median wait 31 s, 181.9M tokens; Convention check: 82 findings, 74 fixed before commit, median wait 30.3 s, 149.6M tokens; Result review: 41 findings, 32 fixed before commit, median wait 54.9 s, 84.0M tokens; Plan review: 0 findings, 0 fixed before commit, 0.0M tokens). Fix sessions: 26 fixed, 33 handed back, 0 not real / expired. Judge: 13.3M tokens. Week of Nov 23–Nov 29: 226 changes reviewed across 45 sessions, 150 PRs merged; 189 findings, 167 fixed before commit, 11 shipped knowingly, 8 called a false positive, 0 dropped, 3 no outcome logged (Fan-out audit: 60 findings, 44 fixed before commit, median wait 27.8 s, 167.9M tokens; Convention check: 69 findings, 67 fixed before commit, median wait 29 s, 148.1M tokens; Result review: 52 findings, 49 fixed before commit, median wait 41.8 s, 110.8M tokens; Plan review: 8 findings, 7 fixed before commit, median wait 59.7 s, 2.5M tokens). Fix sessions: 20 fixed, 3 handed back, 2 not real / expired. Judge: 12.1M tokens. Week of Nov 30–Dec 6: 213 changes reviewed across 52 sessions, 149 PRs merged; 408 findings, 359 fixed before commit, 18 shipped knowingly, 2 called a false positive, 0 dropped, 29 no outcome logged (Fan-out audit: 103 findings, 85 fixed before commit, median wait 27.9 s, 192.5M tokens; Convention check: 70 findings, 64 fixed before commit, median wait 28.8 s, 164.9M tokens; Result review: 42 findings, 33 fixed before commit, median wait 50.3 s, 111.9M tokens; Plan review: 193 findings, 177 fixed before commit, median wait 52.6 s, 58.2M tokens). Fix sessions: 64 fixed, 45 handed back, 23 not real / expired. Judge: 15.5M tokens. Week of Dec 7–Dec 13: 176 changes reviewed across 67 sessions, 121 PRs merged; 289 findings, 252 fixed before commit, 10 shipped knowingly, 1 called a false positive, 0 dropped, 26 no outcome logged (Fan-out audit: 43 findings, 34 fixed before commit, median wait 25.1 s, 171.9M tokens; Convention check: 66 findings, 63 fixed before commit, median wait 27.3 s, 151.6M tokens; Result review: 28 findings, 18 fixed before commit, median wait 63.5 s, 107.4M tokens; Plan review: 152 findings, 137 fixed before commit, median wait 45.8 s, 53.0M tokens). Fix sessions: 30 fixed, 41 handed back, 3 not real / expired. Judge: 16.0M tokens. Judge pass of Nov 10: 62 bugs on the work list (20 fix, 21 decide, 20 unverified, 1 unjudged), 0 logged over 2 weeks before it; 48 fixed since the last pass. Judge pass of Nov 17: 77 bugs on the work list (33 fix, 37 decide, 5 unverified, 2 unjudged), 6 logged over 2 weeks before it; 23 fixed since the last pass. Judge pass of Nov 24: 145 bugs on the work list (64 fix, 46 decide, 16 unverified, 19 unjudged), 24 logged over 2 weeks before it; 24 fixed since the last pass. Judge pass of Dec 1: 236 bugs on the work list (100 fix, 45 decide, 19 unverified, 72 unjudged), 50 logged over 2 weeks before it; 26 fixed since the last pass. Judge pass of Dec 8: 215 bugs on the work list (79 fix, 22 decide, 0 unverified, 114 unjudged), 34 logged over 2 weeks before it; 126 fixed since the last pass. Judge pass of Dec 15: 167 bugs on the work list (67 fix, 13 decide, 41 unverified, 46 unjudged), 41 logged over 2 weeks before it; 98 fixed since the last pass.</desc>
+<rect width="1280" height="708" fill="#fafaf7"/>
+<text x="20" y="30" font-size="17" font-weight="700">Agent pre-commit reviews</text>
+<text x="20" y="50" font-size="12">Since Sep 28, 2026 · the reviewer prompts still change most weeks</text>
+<text x="20.0" y="96.0" font-size="15" font-weight="700">a</text>
+<text x="38.0" y="96.0" font-size="13">Changes reviewed and PRs merged, per week</text>
+<line x1="38.0" x2="54.0" y1="115.0" y2="115.0" stroke="#2a2a2a" stroke-width="2"/>
+<circle cx="46.0" cy="115.0" r="3" fill="#2a2a2a"/>
+<text x="57.0" y="119.0" font-size="11">changes reviewed</text>
+<line x1="163.4" x2="179.4" y1="115.0" y2="115.0" stroke="#CC79A7" stroke-width="2"/>
+<circle cx="171.4" cy="115.0" r="3" fill="#CC79A7"/>
+<text x="182.4" y="119.0" font-size="11">PRs merged</text>
+<path d="M72.0,144.0 V282.0 H400.7" fill="none" stroke="#6b6b66" stroke-width="1"/>
+<line x1="68.0" x2="72.0" y1="282.0" y2="282.0" stroke="#6b6b66"/>
+<text x="65.0" y="286.0" font-size="11" text-anchor="end">0</text>
+<line x1="68.0" x2="72.0" y1="236.0" y2="236.0" stroke="#6b6b66"/>
+<text x="65.0" y="240.0" font-size="11" text-anchor="end">100</text>
+<line x1="68.0" x2="72.0" y1="190.0" y2="190.0" stroke="#6b6b66"/>
+<text x="65.0" y="194.0" font-size="11" text-anchor="end">200</text>
+<line x1="68.0" x2="72.0" y1="144.0" y2="144.0" stroke="#6b6b66"/>
+<text x="65.0" y="148.0" font-size="11" text-anchor="end">300</text>
+<text x="32.0" y="213.0" font-size="11" text-anchor="middle" transform="rotate(-90 32.0 213.0)">Count per week</text>
+<line x1="92.7" x2="92.7" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="92.7" y="299.0" font-size="11" text-anchor="middle">Sep 28</text>
+<line x1="122.0" x2="122.0" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="151.3" x2="151.3" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="151.3" y="299.0" font-size="11" text-anchor="middle">Oct 12</text>
+<line x1="180.7" x2="180.7" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="210.0" x2="210.0" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="210.0" y="299.0" font-size="11" text-anchor="middle">Oct 26</text>
+<line x1="239.3" x2="239.3" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="268.7" x2="268.7" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="268.7" y="299.0" font-size="11" text-anchor="middle">Nov 9</text>
+<line x1="298.0" x2="298.0" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="327.3" x2="327.3" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="327.3" y="299.0" font-size="11" text-anchor="middle">Nov 23</text>
+<line x1="356.7" x2="356.7" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="386.0" x2="386.0" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="386.0" y="299.0" font-size="11" text-anchor="middle">Dec 7</text>
+<line x1="235.1" x2="235.1" y1="144.0" y2="282.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="235.1" y="141.0" font-size="9" text-anchor="middle" fill="#6b6b66">1</text>
+<line x1="314.8" x2="314.8" y1="144.0" y2="282.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="314.8" y="141.0" font-size="9" text-anchor="middle" fill="#6b6b66">2</text>
+<line x1="352.5" x2="352.5" y1="144.0" y2="282.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="352.5" y="141.0" font-size="9" text-anchor="middle" fill="#6b6b66">3</text>
+<line x1="92.7" y1="191.8" x2="122.0" y2="173.4" stroke="#2a2a2a" stroke-width="1.75"/>
+<line x1="122.0" y1="173.4" x2="151.3" y2="215.3" stroke="#2a2a2a" stroke-width="1.75"/>
+<line x1="151.3" y1="215.3" x2="180.7" y2="261.8" stroke="#2a2a2a" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="180.7" y1="261.8" x2="210.0" y2="202.9" stroke="#2a2a2a" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="210.0" y1="202.9" x2="239.3" y2="171.1" stroke="#2a2a2a" stroke-width="1.75"/>
+<line x1="239.3" y1="171.1" x2="268.7" y2="152.7" stroke="#2a2a2a" stroke-width="1.75"/>
+<line x1="268.7" y1="152.7" x2="298.0" y2="185.9" stroke="#2a2a2a" stroke-width="1.75"/>
+<line x1="298.0" y1="185.9" x2="327.3" y2="178.0" stroke="#2a2a2a" stroke-width="1.75"/>
+<line x1="327.3" y1="178.0" x2="356.7" y2="184.0" stroke="#2a2a2a" stroke-width="1.75"/>
+<line x1="356.7" y1="184.0" x2="386.0" y2="201.0" stroke="#2a2a2a" stroke-width="1.75"/>
+<circle cx="92.7" cy="191.8" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<circle cx="122.0" cy="173.4" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<circle cx="151.3" cy="215.3" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<circle cx="180.7" cy="261.8" r="3.5" stroke="#2a2a2a" fill="#fafaf7" stroke-width="1.5"/>
+<text x="185.7" y="262.8" font-size="15" font-weight="700" fill="#2a2a2a">*</text>
+<circle cx="210.0" cy="202.9" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<circle cx="239.3" cy="171.1" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<circle cx="268.7" cy="152.7" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<circle cx="298.0" cy="185.9" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<circle cx="327.3" cy="178.0" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<circle cx="356.7" cy="184.0" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<circle cx="386.0" cy="201.0" r="3.5" stroke="#2a2a2a" fill="#2a2a2a" stroke-width="0"/>
+<line x1="92.7" y1="213.5" x2="122.0" y2="213.9" stroke="#CC79A7" stroke-width="1.75"/>
+<line x1="122.0" y1="213.9" x2="151.3" y2="241.5" stroke="#CC79A7" stroke-width="1.75"/>
+<line x1="151.3" y1="241.5" x2="180.7" y2="272.8" stroke="#CC79A7" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="180.7" y1="272.8" x2="210.0" y2="228.6" stroke="#CC79A7" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="210.0" y1="228.6" x2="239.3" y2="214.4" stroke="#CC79A7" stroke-width="1.75"/>
+<line x1="239.3" y1="214.4" x2="268.7" y2="196.4" stroke="#CC79A7" stroke-width="1.75"/>
+<line x1="268.7" y1="196.4" x2="298.0" y2="207.5" stroke="#CC79A7" stroke-width="1.75"/>
+<line x1="298.0" y1="207.5" x2="327.3" y2="213.0" stroke="#CC79A7" stroke-width="1.75"/>
+<line x1="327.3" y1="213.0" x2="356.7" y2="213.5" stroke="#CC79A7" stroke-width="1.75"/>
+<line x1="356.7" y1="213.5" x2="386.0" y2="226.3" stroke="#CC79A7" stroke-width="1.75"/>
+<circle cx="92.7" cy="213.5" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<circle cx="122.0" cy="213.9" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<circle cx="151.3" cy="241.5" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<circle cx="180.7" cy="272.8" r="3.5" stroke="#CC79A7" fill="#fafaf7" stroke-width="1.5"/>
+<text x="185.7" y="273.8" font-size="15" font-weight="700" fill="#CC79A7">*</text>
+<circle cx="210.0" cy="228.6" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<circle cx="239.3" cy="214.4" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<circle cx="268.7" cy="196.4" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<circle cx="298.0" cy="207.5" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<circle cx="327.3" cy="213.0" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<circle cx="356.7" cy="213.5" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<circle cx="386.0" cy="226.3" r="3.5" stroke="#CC79A7" fill="#CC79A7" stroke-width="0"/>
+<text x="446.7" y="96.0" font-size="15" font-weight="700">b</text>
+<text x="464.7" y="96.0" font-size="13">Fixed before commit, per week</text>
+<line x1="464.7" x2="480.7" y1="115.0" y2="115.0" stroke="#0072B2" stroke-width="2"/>
+<circle cx="472.7" cy="115.0" r="3" fill="#0072B2"/>
+<text x="483.7" y="119.0" font-size="11">Fan-out</text>
+<line x1="537.0" x2="553.0" y1="115.0" y2="115.0" stroke="#E69F00" stroke-width="2"/>
+<circle cx="545.0" cy="115.0" r="3" fill="#E69F00"/>
+<text x="556.0" y="119.0" font-size="11">Convention</text>
+<line x1="627.0" x2="643.0" y1="115.0" y2="115.0" stroke="#009E73" stroke-width="2"/>
+<circle cx="635.0" cy="115.0" r="3" fill="#009E73"/>
+<text x="646.0" y="119.0" font-size="11">Result</text>
+<line x1="693.4" x2="709.4" y1="115.0" y2="115.0" stroke="#56B4E9" stroke-width="2"/>
+<circle cx="701.4" cy="115.0" r="3" fill="#56B4E9"/>
+<text x="712.4" y="119.0" font-size="11">Plan</text>
+<path d="M498.7,144.0 V282.0 H827.3" fill="none" stroke="#6b6b66" stroke-width="1"/>
+<line x1="494.7" x2="498.7" y1="282.0" y2="282.0" stroke="#6b6b66"/>
+<text x="491.7" y="286.0" font-size="11" text-anchor="end">0</text>
+<line x1="494.7" x2="498.7" y1="247.5" y2="247.5" stroke="#6b6b66"/>
+<text x="491.7" y="251.5" font-size="11" text-anchor="end">25</text>
+<line x1="494.7" x2="498.7" y1="213.0" y2="213.0" stroke="#6b6b66"/>
+<text x="491.7" y="217.0" font-size="11" text-anchor="end">50</text>
+<line x1="494.7" x2="498.7" y1="178.5" y2="178.5" stroke="#6b6b66"/>
+<text x="491.7" y="182.5" font-size="11" text-anchor="end">75</text>
+<line x1="494.7" x2="498.7" y1="144.0" y2="144.0" stroke="#6b6b66"/>
+<text x="491.7" y="148.0" font-size="11" text-anchor="end">100</text>
+<text x="458.7" y="213.0" font-size="11" text-anchor="middle" transform="rotate(-90 458.7 213.0)">Fixed before commit (%)</text>
+<line x1="519.3" x2="519.3" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="519.3" y="299.0" font-size="11" text-anchor="middle">Sep 28</text>
+<line x1="548.7" x2="548.7" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="578.0" x2="578.0" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="578.0" y="299.0" font-size="11" text-anchor="middle">Oct 12</text>
+<line x1="607.3" x2="607.3" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="636.7" x2="636.7" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="636.7" y="299.0" font-size="11" text-anchor="middle">Oct 26</text>
+<line x1="666.0" x2="666.0" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="695.3" x2="695.3" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="695.3" y="299.0" font-size="11" text-anchor="middle">Nov 9</text>
+<line x1="724.7" x2="724.7" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="754.0" x2="754.0" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="754.0" y="299.0" font-size="11" text-anchor="middle">Nov 23</text>
+<line x1="783.3" x2="783.3" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<line x1="812.7" x2="812.7" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="812.7" y="299.0" font-size="11" text-anchor="middle">Dec 7</text>
+<line x1="661.8" x2="661.8" y1="144.0" y2="282.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="661.8" y="141.0" font-size="9" text-anchor="middle" fill="#6b6b66">1</text>
+<line x1="741.4" x2="741.4" y1="144.0" y2="282.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="741.4" y="141.0" font-size="9" text-anchor="middle" fill="#6b6b66">2</text>
+<line x1="779.1" x2="779.1" y1="144.0" y2="282.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="779.1" y="141.0" font-size="9" text-anchor="middle" fill="#6b6b66">3</text>
+<line x1="519.3" y1="178.5" x2="548.7" y2="150.7" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="548.7" y1="150.7" x2="578.0" y2="176.7" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="578.0" y1="176.7" x2="607.3" y2="190.0" stroke="#0072B2" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="607.3" y1="190.0" x2="636.7" y2="144.0" stroke="#0072B2" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="636.7" y1="144.0" x2="666.0" y2="150.5" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="666.0" y1="150.5" x2="695.3" y2="154.9" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="695.3" y1="154.9" x2="724.7" y2="169.9" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="724.7" y1="169.9" x2="754.0" y2="180.8" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="754.0" y1="180.8" x2="783.3" y2="168.1" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="783.3" y1="168.1" x2="812.7" y2="172.9" stroke="#0072B2" stroke-width="1.75"/>
+<circle cx="519.3" cy="178.5" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="548.7" cy="150.7" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="578.0" cy="176.7" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="607.3" cy="190.0" r="3.5" stroke="#0072B2" fill="#fafaf7" stroke-width="1.5"/>
+<text x="612.3" y="191.0" font-size="15" font-weight="700" fill="#0072B2">*</text>
+<circle cx="636.7" cy="144.0" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="666.0" cy="150.5" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="695.3" cy="154.9" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="724.7" cy="169.9" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="754.0" cy="180.8" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="783.3" cy="168.1" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="812.7" cy="172.9" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<line x1="519.3" y1="164.3" x2="548.7" y2="160.1" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="548.7" y1="160.1" x2="578.0" y2="147.4" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="578.0" y1="147.4" x2="607.3" y2="144.0" stroke="#E69F00" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="607.3" y1="144.0" x2="636.7" y2="145.7" stroke="#E69F00" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="636.7" y1="145.7" x2="666.0" y2="148.8" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="666.0" y1="148.8" x2="695.3" y2="155.0" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="695.3" y1="155.0" x2="724.7" y2="157.5" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="724.7" y1="157.5" x2="754.0" y2="148.0" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="754.0" y1="148.0" x2="783.3" y2="155.8" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="783.3" y1="155.8" x2="812.7" y2="150.3" stroke="#E69F00" stroke-width="1.75"/>
+<circle cx="519.3" cy="164.3" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="548.7" cy="160.1" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="578.0" cy="147.4" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="607.3" cy="144.0" r="3.5" stroke="#E69F00" fill="#fafaf7" stroke-width="1.5"/>
+<text x="612.3" y="145.0" font-size="15" font-weight="700" fill="#E69F00">*</text>
+<circle cx="636.7" cy="145.7" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="666.0" cy="148.8" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="695.3" cy="155.0" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="724.7" cy="157.5" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="754.0" cy="148.0" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="783.3" cy="155.8" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="812.7" cy="150.3" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<line x1="666.0" y1="163.7" x2="695.3" y2="160.0" stroke="#009E73" stroke-width="1.75"/>
+<line x1="695.3" y1="160.0" x2="724.7" y2="174.3" stroke="#009E73" stroke-width="1.75"/>
+<line x1="724.7" y1="174.3" x2="754.0" y2="152.0" stroke="#009E73" stroke-width="1.75"/>
+<line x1="754.0" y1="152.0" x2="783.3" y2="173.6" stroke="#009E73" stroke-width="1.75"/>
+<line x1="783.3" y1="173.6" x2="812.7" y2="193.3" stroke="#009E73" stroke-width="1.75"/>
+<circle cx="666.0" cy="163.7" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="695.3" cy="160.0" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="724.7" cy="174.3" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="754.0" cy="152.0" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="783.3" cy="173.6" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="812.7" cy="193.3" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<line x1="754.0" y1="161.2" x2="783.3" y2="155.4" stroke="#56B4E9" stroke-width="1.75"/>
+<line x1="783.3" y1="155.4" x2="812.7" y2="157.6" stroke="#56B4E9" stroke-width="1.75"/>
+<circle cx="754.0" cy="161.2" r="3.5" stroke="#56B4E9" fill="#56B4E9" stroke-width="0"/>
+<circle cx="783.3" cy="155.4" r="3.5" stroke="#56B4E9" fill="#56B4E9" stroke-width="0"/>
+<circle cx="812.7" cy="157.6" r="3.5" stroke="#56B4E9" fill="#56B4E9" stroke-width="0"/>
+<text x="873.3" y="96.0" font-size="15" font-weight="700">c</text>
+<text x="891.3" y="96.0" font-size="13">Work list at each judge pass</text>
+<rect x="894.3" y="110.0" width="10" height="10" fill="#b8def4"/>
+<text x="910.3" y="119.0" font-size="11">fix</text>
+<rect x="943.0" y="110.0" width="10" height="10" fill="#D55E00"/>
+<text x="959.0" y="119.0" font-size="11">decide</text>
+<rect x="1009.4" y="110.0" width="10" height="10" fill="#b9b6ad"/>
+<text x="1025.4" y="119.0" font-size="11">unverified</text>
+<rect x="1099.4" y="110.0" width="10" height="10" fill="#dedbd2"/>
+<text x="1115.4" y="119.0" font-size="11">unjudged</text>
+<path d="M925.3,144.0 V282.0 H1254.0" fill="none" stroke="#6b6b66" stroke-width="1"/>
+<line x1="921.3" x2="925.3" y1="282.0" y2="282.0" stroke="#6b6b66"/>
+<text x="918.3" y="286.0" font-size="11" text-anchor="end">0</text>
+<line x1="921.3" x2="925.3" y1="236.0" y2="236.0" stroke="#6b6b66"/>
+<text x="918.3" y="240.0" font-size="11" text-anchor="end">100</text>
+<line x1="921.3" x2="925.3" y1="190.0" y2="190.0" stroke="#6b6b66"/>
+<text x="918.3" y="194.0" font-size="11" text-anchor="end">200</text>
+<line x1="921.3" x2="925.3" y1="144.0" y2="144.0" stroke="#6b6b66"/>
+<text x="918.3" y="148.0" font-size="11" text-anchor="end">300</text>
+<text x="885.3" y="213.0" font-size="11" text-anchor="middle" transform="rotate(-90 885.3 213.0)">Bugs</text>
+<line x1="958.2" x2="958.2" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="958.2" y="299.0" font-size="11" text-anchor="middle">Nov 10</text>
+<line x1="1012.0" x2="1012.0" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="1012.0" y="299.0" font-size="11" text-anchor="middle">Nov 17</text>
+<line x1="1065.8" x2="1065.8" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="1065.8" y="299.0" font-size="11" text-anchor="middle">Nov 24</text>
+<line x1="1119.6" x2="1119.6" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="1119.6" y="299.0" font-size="11" text-anchor="middle">Dec 1</text>
+<line x1="1173.3" x2="1173.3" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="1173.3" y="299.0" font-size="11" text-anchor="middle">Dec 8</text>
+<line x1="1227.1" x2="1227.1" y1="282.0" y2="286.0" stroke="#6b6b66"/>
+<text x="1227.1" y="299.0" font-size="11" text-anchor="middle">Dec 15</text>
+<text x="1089.7" y="316.0" font-size="11" text-anchor="middle">Judge pass</text>
+<rect x="943.2" y="272.8" width="30.0" height="9.2" fill="#b8def4"/>
+<rect x="943.2" y="263.1" width="30.0" height="8.2" fill="#D55E00"/>
+<rect x="943.2" y="253.9" width="30.0" height="7.7" fill="#b9b6ad"/>
+<rect x="943.2" y="253.5" width="30.0" height="0.5" fill="#dedbd2"/>
+<text x="958.2" y="238.5" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">0 old</text>
+<text x="958.2" y="249.5" font-size="10" font-weight="700" text-anchor="middle" fill="#0072B2">48 fixed</text>
+<rect x="997.0" y="266.8" width="30.0" height="15.2" fill="#b8def4"/>
+<rect x="997.0" y="249.8" width="30.0" height="15.5" fill="#D55E00"/>
+<rect x="997.0" y="247.5" width="30.0" height="0.8" fill="#b9b6ad"/>
+<rect x="997.0" y="246.6" width="30.0" height="0.5" fill="#dedbd2"/>
+<text x="1012.0" y="231.6" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">6 old</text>
+<text x="1012.0" y="242.6" font-size="10" font-weight="700" text-anchor="middle" fill="#0072B2">23 fixed</text>
+<rect x="1050.8" y="252.6" width="30.0" height="29.4" fill="#b8def4"/>
+<rect x="1050.8" y="231.4" width="30.0" height="19.7" fill="#D55E00"/>
+<rect x="1050.8" y="224.0" width="30.0" height="5.9" fill="#b9b6ad"/>
+<rect x="1050.8" y="215.3" width="30.0" height="7.2" fill="#dedbd2"/>
+<text x="1065.8" y="200.3" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">24 old</text>
+<text x="1065.8" y="211.3" font-size="10" font-weight="700" text-anchor="middle" fill="#0072B2">24 fixed</text>
+<rect x="1104.6" y="236.0" width="30.0" height="46.0" fill="#b8def4"/>
+<rect x="1104.6" y="215.3" width="30.0" height="19.2" fill="#D55E00"/>
+<rect x="1104.6" y="206.6" width="30.0" height="7.2" fill="#b9b6ad"/>
+<rect x="1104.6" y="173.4" width="30.0" height="31.6" fill="#dedbd2"/>
+<text x="1119.6" y="158.4" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">50 old</text>
+<text x="1119.6" y="169.4" font-size="10" font-weight="700" text-anchor="middle" fill="#0072B2">26 fixed</text>
+<rect x="1158.3" y="245.7" width="30.0" height="36.3" fill="#b8def4"/>
+<rect x="1158.3" y="235.5" width="30.0" height="8.6" fill="#D55E00"/>
+<rect x="1158.3" y="183.1" width="30.0" height="50.9" fill="#dedbd2"/>
+<text x="1173.3" y="168.1" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">34 old</text>
+<text x="1173.3" y="179.1" font-size="10" font-weight="700" text-anchor="middle" fill="#0072B2">126 fixed</text>
+<rect x="1212.1" y="251.2" width="30.0" height="30.8" fill="#b8def4"/>
+<rect x="1212.1" y="245.2" width="30.0" height="4.5" fill="#D55E00"/>
+<rect x="1212.1" y="226.3" width="30.0" height="17.4" fill="#b9b6ad"/>
+<rect x="1212.1" y="205.2" width="30.0" height="19.7" fill="#dedbd2"/>
+<text x="1227.1" y="190.2" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">41 old</text>
+<text x="1227.1" y="201.2" font-size="10" font-weight="700" text-anchor="middle" fill="#0072B2">98 fixed</text>
+<text x="20.0" y="376.0" font-size="15" font-weight="700">d</text>
+<text x="38.0" y="376.0" font-size="13">Fix sessions: bugs taken, per week</text>
+<rect x="41.0" y="390.0" width="10" height="10" fill="#56B4E9"/>
+<text x="57.0" y="399.0" font-size="11">fixed</text>
+<rect x="101.5" y="390.0" width="10" height="10" fill="#D55E00"/>
+<text x="117.5" y="399.0" font-size="11">handed back</text>
+<rect x="197.4" y="390.0" width="10" height="10" fill="#b9b6ad"/>
+<text x="213.4" y="399.0" font-size="11">not real / expired</text>
+<path d="M72.0,424.0 V562.0 H400.7" fill="none" stroke="#6b6b66" stroke-width="1"/>
+<line x1="68.0" x2="72.0" y1="562.0" y2="562.0" stroke="#6b6b66"/>
+<text x="65.0" y="566.0" font-size="11" text-anchor="end">0</text>
+<line x1="68.0" x2="72.0" y1="516.0" y2="516.0" stroke="#6b6b66"/>
+<text x="65.0" y="520.0" font-size="11" text-anchor="end">50</text>
+<line x1="68.0" x2="72.0" y1="470.0" y2="470.0" stroke="#6b6b66"/>
+<text x="65.0" y="474.0" font-size="11" text-anchor="end">100</text>
+<line x1="68.0" x2="72.0" y1="424.0" y2="424.0" stroke="#6b6b66"/>
+<text x="65.0" y="428.0" font-size="11" text-anchor="end">150</text>
+<text x="32.0" y="493.0" font-size="11" text-anchor="middle" transform="rotate(-90 32.0 493.0)">Bugs (label: share fixed)</text>
+<line x1="92.7" x2="92.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="92.7" y="579.0" font-size="11" text-anchor="middle">Sep 28</text>
+<line x1="122.0" x2="122.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="151.3" x2="151.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="151.3" y="579.0" font-size="11" text-anchor="middle">Oct 12</text>
+<line x1="180.7" x2="180.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="210.0" x2="210.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="210.0" y="579.0" font-size="11" text-anchor="middle">Oct 26</text>
+<line x1="239.3" x2="239.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="268.7" x2="268.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="268.7" y="579.0" font-size="11" text-anchor="middle">Nov 9</text>
+<line x1="298.0" x2="298.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="327.3" x2="327.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="327.3" y="579.0" font-size="11" text-anchor="middle">Nov 23</text>
+<line x1="356.7" x2="356.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="386.0" x2="386.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="386.0" y="579.0" font-size="11" text-anchor="middle">Dec 7</text>
+<text x="236.3" y="596.0" font-size="11" text-anchor="middle">Week starting</text>
+<line x1="235.1" x2="235.1" y1="424.0" y2="562.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="235.1" y="421.0" font-size="9" text-anchor="middle" fill="#6b6b66">1</text>
+<line x1="314.8" x2="314.8" y1="424.0" y2="562.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="314.8" y="421.0" font-size="9" text-anchor="middle" fill="#6b6b66">2</text>
+<line x1="352.5" x2="352.5" y1="424.0" y2="562.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="352.5" y="421.0" font-size="9" text-anchor="middle" fill="#6b6b66">3</text>
+<rect x="142.2" y="556.5" width="18.2" height="5.5" fill="#56B4E9"/>
+<rect x="142.2" y="545.4" width="18.2" height="9.5" fill="#D55E00"/>
+<rect x="142.2" y="540.8" width="18.2" height="3.1" fill="#b9b6ad"/>
+<text x="151.3" y="536.8" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">26%</text>
+<rect x="171.6" y="560.2" width="18.2" height="1.8" fill="#56B4E9"/>
+<text x="180.7" y="556.2" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">100%</text>
+<rect x="200.9" y="559.2" width="18.2" height="2.8" fill="#56B4E9"/>
+<rect x="200.9" y="558.3" width="18.2" height="0.5" fill="#b9b6ad"/>
+<text x="210.0" y="554.3" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">75%</text>
+<rect x="230.2" y="530.7" width="18.2" height="31.3" fill="#56B4E9"/>
+<rect x="230.2" y="480.1" width="18.2" height="49.1" fill="#D55E00"/>
+<rect x="230.2" y="475.5" width="18.2" height="3.1" fill="#b9b6ad"/>
+<text x="239.3" y="471.5" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">36%</text>
+<rect x="259.6" y="536.2" width="18.2" height="25.8" fill="#56B4E9"/>
+<rect x="259.6" y="522.4" width="18.2" height="12.3" fill="#D55E00"/>
+<rect x="259.6" y="521.5" width="18.2" height="0.5" fill="#b9b6ad"/>
+<text x="268.7" y="517.5" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">64%</text>
+<rect x="288.9" y="538.1" width="18.2" height="23.9" fill="#56B4E9"/>
+<rect x="288.9" y="507.7" width="18.2" height="28.9" fill="#D55E00"/>
+<text x="298.0" y="503.7" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">44%</text>
+<rect x="318.2" y="543.6" width="18.2" height="18.4" fill="#56B4E9"/>
+<rect x="318.2" y="540.8" width="18.2" height="1.3" fill="#D55E00"/>
+<rect x="318.2" y="539.0" width="18.2" height="0.5" fill="#b9b6ad"/>
+<text x="327.3" y="535.0" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">80%</text>
+<rect x="347.6" y="503.1" width="18.2" height="58.9" fill="#56B4E9"/>
+<rect x="347.6" y="461.7" width="18.2" height="39.9" fill="#D55E00"/>
+<rect x="347.6" y="440.6" width="18.2" height="19.7" fill="#b9b6ad"/>
+<text x="356.7" y="436.6" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">48%</text>
+<rect x="376.9" y="534.4" width="18.2" height="27.6" fill="#56B4E9"/>
+<rect x="376.9" y="496.7" width="18.2" height="36.2" fill="#D55E00"/>
+<rect x="376.9" y="493.9" width="18.2" height="1.3" fill="#b9b6ad"/>
+<text x="386.0" y="489.9" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">41%</text>
+<text x="446.7" y="376.0" font-size="15" font-weight="700">e</text>
+<text x="464.7" y="376.0" font-size="13">Pre-commit review wait, per week</text>
+<line x1="464.7" x2="480.7" y1="395.0" y2="395.0" stroke="#0072B2" stroke-width="2"/>
+<circle cx="472.7" cy="395.0" r="3" fill="#0072B2"/>
+<text x="483.7" y="399.0" font-size="11">Fan-out</text>
+<line x1="537.0" x2="553.0" y1="395.0" y2="395.0" stroke="#E69F00" stroke-width="2"/>
+<circle cx="545.0" cy="395.0" r="3" fill="#E69F00"/>
+<text x="556.0" y="399.0" font-size="11">Convention</text>
+<line x1="627.0" x2="643.0" y1="395.0" y2="395.0" stroke="#009E73" stroke-width="2"/>
+<circle cx="635.0" cy="395.0" r="3" fill="#009E73"/>
+<text x="646.0" y="399.0" font-size="11">Result</text>
+<line x1="693.4" x2="709.4" y1="395.0" y2="395.0" stroke="#56B4E9" stroke-width="2"/>
+<circle cx="701.4" cy="395.0" r="3" fill="#56B4E9"/>
+<text x="712.4" y="399.0" font-size="11">Plan</text>
+<path d="M498.7,424.0 V562.0 H827.3" fill="none" stroke="#6b6b66" stroke-width="1"/>
+<line x1="494.7" x2="498.7" y1="562.0" y2="562.0" stroke="#6b6b66"/>
+<text x="491.7" y="566.0" font-size="11" text-anchor="end">0</text>
+<line x1="494.7" x2="498.7" y1="527.5" y2="527.5" stroke="#6b6b66"/>
+<text x="491.7" y="531.5" font-size="11" text-anchor="end">20</text>
+<line x1="494.7" x2="498.7" y1="493.0" y2="493.0" stroke="#6b6b66"/>
+<text x="491.7" y="497.0" font-size="11" text-anchor="end">40</text>
+<line x1="494.7" x2="498.7" y1="458.5" y2="458.5" stroke="#6b6b66"/>
+<text x="491.7" y="462.5" font-size="11" text-anchor="end">60</text>
+<line x1="494.7" x2="498.7" y1="424.0" y2="424.0" stroke="#6b6b66"/>
+<text x="491.7" y="428.0" font-size="11" text-anchor="end">80</text>
+<text x="458.7" y="493.0" font-size="11" text-anchor="middle" transform="rotate(-90 458.7 493.0)">Median wait (s)</text>
+<line x1="519.3" x2="519.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="519.3" y="579.0" font-size="11" text-anchor="middle">Sep 28</text>
+<line x1="548.7" x2="548.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="578.0" x2="578.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="578.0" y="579.0" font-size="11" text-anchor="middle">Oct 12</text>
+<line x1="607.3" x2="607.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="636.7" x2="636.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="636.7" y="579.0" font-size="11" text-anchor="middle">Oct 26</text>
+<line x1="666.0" x2="666.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="695.3" x2="695.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="695.3" y="579.0" font-size="11" text-anchor="middle">Nov 9</text>
+<line x1="724.7" x2="724.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="754.0" x2="754.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="754.0" y="579.0" font-size="11" text-anchor="middle">Nov 23</text>
+<line x1="783.3" x2="783.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="812.7" x2="812.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="812.7" y="579.0" font-size="11" text-anchor="middle">Dec 7</text>
+<text x="663.0" y="596.0" font-size="11" text-anchor="middle">Week starting</text>
+<line x1="661.8" x2="661.8" y1="424.0" y2="562.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="661.8" y="421.0" font-size="9" text-anchor="middle" fill="#6b6b66">1</text>
+<line x1="741.4" x2="741.4" y1="424.0" y2="562.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="741.4" y="421.0" font-size="9" text-anchor="middle" fill="#6b6b66">2</text>
+<line x1="779.1" x2="779.1" y1="424.0" y2="562.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="779.1" y="421.0" font-size="9" text-anchor="middle" fill="#6b6b66">3</text>
+<line x1="519.3" y1="489.9" x2="548.7" y2="499.0" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="548.7" y1="499.0" x2="578.0" y2="504.7" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="578.0" y1="504.7" x2="607.3" y2="506.1" stroke="#0072B2" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="607.3" y1="506.1" x2="636.7" y2="510.4" stroke="#0072B2" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="636.7" y1="510.4" x2="666.0" y2="513.2" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="666.0" y1="513.2" x2="695.3" y2="515.3" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="695.3" y1="515.3" x2="724.7" y2="508.5" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="724.7" y1="508.5" x2="754.0" y2="514.0" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="754.0" y1="514.0" x2="783.3" y2="513.9" stroke="#0072B2" stroke-width="1.75"/>
+<line x1="783.3" y1="513.9" x2="812.7" y2="518.7" stroke="#0072B2" stroke-width="1.75"/>
+<circle cx="519.3" cy="489.9" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="548.7" cy="499.0" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="578.0" cy="504.7" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="607.3" cy="506.1" r="3.5" stroke="#0072B2" fill="#fafaf7" stroke-width="1.5"/>
+<text x="612.3" y="507.1" font-size="15" font-weight="700" fill="#0072B2">*</text>
+<circle cx="636.7" cy="510.4" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="666.0" cy="513.2" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="695.3" cy="515.3" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="724.7" cy="508.5" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="754.0" cy="514.0" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="783.3" cy="513.9" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<circle cx="812.7" cy="518.7" r="3.5" stroke="#0072B2" fill="#0072B2" stroke-width="0"/>
+<line x1="519.3" y1="494.6" x2="548.7" y2="500.9" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="548.7" y1="500.9" x2="578.0" y2="502.3" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="578.0" y1="502.3" x2="607.3" y2="498.9" stroke="#E69F00" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="607.3" y1="498.9" x2="636.7" y2="503.5" stroke="#E69F00" stroke-width="1.75" stroke-dasharray="4 3"/>
+<line x1="636.7" y1="503.5" x2="666.0" y2="510.4" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="666.0" y1="510.4" x2="695.3" y2="512.3" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="695.3" y1="512.3" x2="724.7" y2="509.7" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="724.7" y1="509.7" x2="754.0" y2="512.0" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="754.0" y1="512.0" x2="783.3" y2="512.3" stroke="#E69F00" stroke-width="1.75"/>
+<line x1="783.3" y1="512.3" x2="812.7" y2="514.9" stroke="#E69F00" stroke-width="1.75"/>
+<circle cx="519.3" cy="494.6" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="548.7" cy="500.9" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="578.0" cy="502.3" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="607.3" cy="498.9" r="3.5" stroke="#E69F00" fill="#fafaf7" stroke-width="1.5"/>
+<text x="612.3" y="499.9" font-size="15" font-weight="700" fill="#E69F00">*</text>
+<circle cx="636.7" cy="503.5" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="666.0" cy="510.4" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="695.3" cy="512.3" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="724.7" cy="509.7" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="754.0" cy="512.0" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="783.3" cy="512.3" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<circle cx="812.7" cy="514.9" r="3.5" stroke="#E69F00" fill="#E69F00" stroke-width="0"/>
+<line x1="666.0" y1="477.8" x2="695.3" y2="492.1" stroke="#009E73" stroke-width="1.75"/>
+<line x1="695.3" y1="492.1" x2="724.7" y2="467.3" stroke="#009E73" stroke-width="1.75"/>
+<line x1="724.7" y1="467.3" x2="754.0" y2="489.9" stroke="#009E73" stroke-width="1.75"/>
+<line x1="754.0" y1="489.9" x2="783.3" y2="475.2" stroke="#009E73" stroke-width="1.75"/>
+<line x1="783.3" y1="475.2" x2="812.7" y2="452.5" stroke="#009E73" stroke-width="1.75"/>
+<circle cx="666.0" cy="477.8" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="695.3" cy="492.1" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="724.7" cy="467.3" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="754.0" cy="489.9" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="783.3" cy="475.2" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<circle cx="812.7" cy="452.5" r="3.5" stroke="#009E73" fill="#009E73" stroke-width="0"/>
+<line x1="754.0" y1="459.0" x2="783.3" y2="471.3" stroke="#56B4E9" stroke-width="1.75"/>
+<line x1="783.3" y1="471.3" x2="812.7" y2="483.0" stroke="#56B4E9" stroke-width="1.75"/>
+<circle cx="754.0" cy="459.0" r="3.5" stroke="#56B4E9" fill="#56B4E9" stroke-width="0"/>
+<circle cx="783.3" cy="471.3" r="3.5" stroke="#56B4E9" fill="#56B4E9" stroke-width="0"/>
+<circle cx="812.7" cy="483.0" r="3.5" stroke="#56B4E9" fill="#56B4E9" stroke-width="0"/>
+<text x="873.3" y="376.0" font-size="15" font-weight="700">f</text>
+<text x="891.3" y="376.0" font-size="13">Tokens per week</text>
+<rect x="894.3" y="390.0" width="10" height="10" fill="#0072B2"/>
+<text x="910.3" y="399.0" font-size="11">Fan-out</text>
+<rect x="966.6" y="390.0" width="10" height="10" fill="#E69F00"/>
+<text x="982.6" y="399.0" font-size="11">Convention</text>
+<rect x="1056.6" y="390.0" width="10" height="10" fill="#009E73"/>
+<text x="1072.6" y="399.0" font-size="11">Result</text>
+<rect x="1123.0" y="390.0" width="10" height="10" fill="#56B4E9"/>
+<text x="1139.0" y="399.0" font-size="11">Plan</text>
+<rect x="894.3" y="405.0" width="10" height="10" fill="#6b6b66"/>
+<text x="910.3" y="414.0" font-size="11">fix sessions</text>
+<rect x="996.1" y="405.0" width="10" height="10" fill="#b9b6ad"/>
+<text x="1012.1" y="414.0" font-size="11">judge</text>
+<path d="M925.3,439.0 V562.0 H1254.0" fill="none" stroke="#6b6b66" stroke-width="1"/>
+<line x1="921.3" x2="925.3" y1="562.0" y2="562.0" stroke="#6b6b66"/>
+<text x="918.3" y="566.0" font-size="11" text-anchor="end">0</text>
+<line x1="921.3" x2="925.3" y1="531.2" y2="531.2" stroke="#6b6b66"/>
+<text x="918.3" y="535.2" font-size="11" text-anchor="end">200</text>
+<line x1="921.3" x2="925.3" y1="500.5" y2="500.5" stroke="#6b6b66"/>
+<text x="918.3" y="504.5" font-size="11" text-anchor="end">400</text>
+<line x1="921.3" x2="925.3" y1="469.8" y2="469.8" stroke="#6b6b66"/>
+<text x="918.3" y="473.8" font-size="11" text-anchor="end">600</text>
+<line x1="921.3" x2="925.3" y1="439.0" y2="439.0" stroke="#6b6b66"/>
+<text x="918.3" y="443.0" font-size="11" text-anchor="end">800</text>
+<text x="885.3" y="500.5" font-size="11" text-anchor="middle" transform="rotate(-90 885.3 500.5)">Million tokens</text>
+<line x1="946.0" x2="946.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="946.0" y="579.0" font-size="11" text-anchor="middle">Sep 28</text>
+<line x1="975.3" x2="975.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="1004.7" x2="1004.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="1004.7" y="579.0" font-size="11" text-anchor="middle">Oct 12</text>
+<line x1="1034.0" x2="1034.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="1063.3" x2="1063.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="1063.3" y="579.0" font-size="11" text-anchor="middle">Oct 26</text>
+<line x1="1092.7" x2="1092.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="1122.0" x2="1122.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="1122.0" y="579.0" font-size="11" text-anchor="middle">Nov 9</text>
+<line x1="1151.3" x2="1151.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="1180.7" x2="1180.7" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="1180.7" y="579.0" font-size="11" text-anchor="middle">Nov 23</text>
+<line x1="1210.0" x2="1210.0" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<line x1="1239.3" x2="1239.3" y1="562.0" y2="566.0" stroke="#6b6b66"/>
+<text x="1239.3" y="579.0" font-size="11" text-anchor="middle">Dec 7</text>
+<text x="1089.7" y="596.0" font-size="11" text-anchor="middle">Week starting</text>
+<line x1="1088.5" x2="1088.5" y1="439.0" y2="562.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="1088.5" y="436.0" font-size="9" text-anchor="middle" fill="#6b6b66">1</text>
+<line x1="1168.1" x2="1168.1" y1="439.0" y2="562.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="1168.1" y="436.0" font-size="9" text-anchor="middle" fill="#6b6b66">2</text>
+<line x1="1205.8" x2="1205.8" y1="439.0" y2="562.0" stroke="#b9b6ad" stroke-dasharray="1.5 2.5"/>
+<text x="1205.8" y="436.0" font-size="9" text-anchor="middle" fill="#6b6b66">3</text>
+<rect x="936.9" y="561.6" width="18.2" height="0.5" fill="#b9b6ad"/>
+<text x="946.0" y="557.6" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">2.5M</text>
+<rect x="966.2" y="560.6" width="18.2" height="1.4" fill="#b9b6ad"/>
+<text x="975.3" y="556.6" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">9.1M</text>
+<rect x="995.6" y="561.0" width="18.2" height="1.0" fill="#b9b6ad"/>
+<text x="1004.7" y="557.0" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">6.5M</text>
+<rect x="1024.9" y="561.5" width="18.2" height="0.5" fill="none" stroke="#b9b6ad" stroke-width="1.5"/>
+<text x="1044.1" y="571.5" font-size="15" font-weight="700" fill="#6b6b66">*</text>
+<text x="1034.0" y="557.5" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">3.0M</text>
+<rect x="1054.2" y="549.0" width="18.2" height="13.0" fill="none" stroke="#0072B2" stroke-width="1.5"/>
+<rect x="1054.2" y="536.6" width="18.2" height="10.9" fill="none" stroke="#E69F00" stroke-width="1.5"/>
+<rect x="1054.2" y="536.4" width="18.2" height="0.5" fill="none" stroke="#b9b6ad" stroke-width="1.5"/>
+<text x="1073.4" y="546.4" font-size="15" font-weight="700" fill="#6b6b66">*</text>
+<text x="1063.3" y="532.4" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">167M</text>
+<rect x="1083.6" y="537.1" width="18.2" height="24.9" fill="#0072B2"/>
+<rect x="1083.6" y="515.0" width="18.2" height="20.5" fill="#E69F00"/>
+<rect x="1083.6" y="503.8" width="18.2" height="9.8" fill="#009E73"/>
+<rect x="1083.6" y="502.9" width="18.2" height="0.5" fill="#b9b6ad"/>
+<text x="1092.7" y="498.9" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">384M</text>
+<rect x="1112.9" y="530.0" width="18.2" height="32.0" fill="#0072B2"/>
+<rect x="1112.9" y="501.5" width="18.2" height="27.0" fill="#E69F00"/>
+<rect x="1112.9" y="486.4" width="18.2" height="13.6" fill="#009E73"/>
+<rect x="1112.9" y="484.8" width="18.2" height="0.5" fill="#b9b6ad"/>
+<text x="1122.0" y="480.8" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">502M</text>
+<rect x="1142.2" y="534.0" width="18.2" height="28.0" fill="#0072B2"/>
+<rect x="1142.2" y="511.0" width="18.2" height="21.5" fill="#E69F00"/>
+<rect x="1142.2" y="498.1" width="18.2" height="11.4" fill="#009E73"/>
+<rect x="1142.2" y="496.1" width="18.2" height="0.5" fill="#b9b6ad"/>
+<text x="1151.3" y="492.1" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">429M</text>
+<rect x="1171.6" y="536.2" width="18.2" height="25.8" fill="#0072B2"/>
+<rect x="1171.6" y="513.4" width="18.2" height="21.3" fill="#E69F00"/>
+<rect x="1171.6" y="496.4" width="18.2" height="15.5" fill="#009E73"/>
+<rect x="1171.6" y="496.0" width="18.2" height="0.5" fill="#56B4E9"/>
+<rect x="1171.6" y="494.1" width="18.2" height="0.5" fill="#b9b6ad"/>
+<text x="1180.7" y="490.1" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">441M</text>
+<rect x="1200.9" y="532.4" width="18.2" height="29.6" fill="#0072B2"/>
+<rect x="1200.9" y="507.1" width="18.2" height="23.8" fill="#E69F00"/>
+<rect x="1200.9" y="489.8" width="18.2" height="15.7" fill="#009E73"/>
+<rect x="1200.9" y="480.9" width="18.2" height="7.4" fill="#56B4E9"/>
+<rect x="1200.9" y="478.5" width="18.2" height="0.9" fill="#b9b6ad"/>
+<text x="1210.0" y="474.5" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">543M</text>
+<rect x="1230.2" y="535.6" width="18.2" height="26.4" fill="#0072B2"/>
+<rect x="1230.2" y="512.3" width="18.2" height="21.8" fill="#E69F00"/>
+<rect x="1230.2" y="495.8" width="18.2" height="15.0" fill="#009E73"/>
+<rect x="1230.2" y="487.6" width="18.2" height="6.6" fill="#56B4E9"/>
+<rect x="1230.2" y="485.2" width="18.2" height="1.0" fill="#b9b6ad"/>
+<text x="1239.3" y="481.2" font-size="10" font-weight="700" text-anchor="middle" fill="#6b6b66">500M</text>
+<text x="20" y="616" font-size="11">Fan-out audit: does a fix need making elsewhere too · Convention check: does new code copy a helper or sit in the wrong place</text>
+<text x="20" y="632" font-size="11">Result review: does a change make a result wrong · Plan review: does a parked plan hold up against the code</text>
+<text x="20" y="648" font-size="11">* beside a hollow point or bar: a week only partly logged, or under 10 sessions · * on its own: no tokens logged · tokens include cache reads; fix sessions&#x27; not logged yet</text>
+<text x="20" y="664" font-size="11">c: every bug open or not yet judged, by verify&#x27;s verdict · above each bar: old = logged over 2 weeks before, fixed = on the last pass&#x27;s list and gone now</text>
+<text x="20" y="680" font-size="11">Dotted rules: 1 Nov 4 fix sessions run unattended · 2 Nov 23 plan review starts · 3 Dec 2 impact gate + nightly fix window</text>
+<text x="20" y="696" font-size="11">Data through Dec 15 · 532 sessions · how it is counted: docs/ai-assist/AGENT_RECORD.md</text>
+</svg>
