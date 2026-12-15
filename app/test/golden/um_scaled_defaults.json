@@ -57,6 +57,9 @@
     { "why": "a positive int length never rounds to 0: 5 × 0.05 = 0.25 → 1",
       "param": { "key": "gapUm", "type": "int", "unit": "um", "min": 0, "max": 100, "step": 1 },
       "value": 5, "scale": 0.05, "expect": 1 },
+    { "why": "a step landing exactly on a 1-2-5 value keeps it: 10 × 0.2 = 2 (not 5), so 7 × 0.2 = 1.4 → 2",
+      "param": { "key": "radiusUm", "type": "float", "unit": "um", "min": 0, "max": 100, "step": 10 },
+      "value": 7, "scale": 0.2, "expect": 2 },
     { "why": "a param without a unit is not a length",
       "param": { "key": "maxLost", "type": "int", "min": 1, "max": 20, "step": 1 },
       "value": 3, "scale": 0.1, "expect": 3 }
