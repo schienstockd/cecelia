@@ -220,7 +220,11 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     source=px)` — `bounds` `{axis: (lo, hi)}` in level-0 px, or the `region` get_viewer_screenshot
     replies with; `source` the `.pixels()` you read (else the active version, named in the reply). It
     is drawn in the mask slot marked ✦ (a task preview or a run the user watches still wins), a second
-    call under the name replaces it, and only the user closes it. It is a working
+    call under the name replaces it, and only the user closes it. To show one channel you computed (a
+    denoised channel, say) in place of its source: `show_layer(image, plane, bounds, kind="image",
+    channel="CD8", name=…, source=px)` — `channel` an index or a channel name; the values must fit the
+    source's dtype unchanged (scale and cast first; refused otherwise). It is badged "✦ scratch" on
+    that channel, a task preview of the same channel wins, and it is independent of a labels layer. It is a working
     folder: an export drops it, and it is deleted 30 days after its last write (`scratch_kept_until` in
     the reply). Also `pd`, `np`,
     `LabelPropsView`, `PopUtils`. Read cell tables and images through these readers, never a raw .h5ad.

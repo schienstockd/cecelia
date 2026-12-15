@@ -210,7 +210,12 @@ end
     @test first(Cecelia.scratch_layer_store(proj, "..", iu, "labels", "blobs")) === nothing
     @test first(Cecelia.scratch_layer_store(proj, "$sess/../$sess", iu, "labels", "blobs")) === nothing
     @test first(Cecelia.scratch_layer_store(proj, sess, "../x", "labels", "blobs")) === nothing
-    @test first(Cecelia.scratch_layer_store(proj, sess, iu, "image", "blobs")) === nothing   # labels only (S3)
+    @test first(Cecelia.scratch_layer_store(proj, sess, iu, "image", "blobs")) === nothing   # another kind's store
+    @test first(Cecelia.scratch_layer_store(proj, sess, iu, "volume", "blobs")) === nothing  # not a layer kind
+    # an image layer (S4) sits beside a labels layer of the same name, in its own kind folder
+    img_layer = joinpath(proj, "scratch", sess, "layers", iu, "image", "blobs.ome.zarr"); mkpath(img_layer)
+    @test Cecelia.scratch_layer_store(proj, sess, iu, "image", "blobs") == (realpath(img_layer), nothing)
+    @test Cecelia.scratch_layer_store(proj, sess, iu, "labels", "blobs") == (realpath(good), nothing)
     @test first(Cecelia.scratch_layer_store(proj, sess, iu, "labels", "../../x")) === nothing
     @test first(Cecelia.scratch_layer_store(proj, sess, iu, "labels", "..")) === nothing
     @test first(Cecelia.scratch_layer_store(proj, sess, iu, "labels", "missing")) === nothing

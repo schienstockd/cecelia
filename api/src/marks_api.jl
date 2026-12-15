@@ -553,8 +553,11 @@ end
 """
     POST /api/viewer/scratch-layer
 
-Body: `{ projectUid, imageUid, session, kind: "labels", name }`
-Reply: `{ ok:true, imageUid, kind, name, session }`
+Body: `{ projectUid, imageUid, session, kind: "labels" | "image", name, valueName?, channel? }`
+Reply: `{ ok:true, imageUid, kind, name, session }` (+ `channel` for an image)
+
+`channel` (an Int ≥ 0) is required for `kind: "image"`: the source channel the layer is drawn in place
+of (SCRATCH_VIEWS_PLAN → S4); it is refused on a labels layer.
 
 An agent's scratch layer, already written by the kernel's `show_layer`
 (`<project>/scratch/<session>/layers/<imageUid>/<kind>/<name>.ome.zarr`), announced to the viewer as a
@@ -573,14 +576,26 @@ function api_viewer_scratch_layer(body_bytes::Vector{UInt8})
         return 400, JSON3.write((; error = "invalid valueName"))
     (isempty(project_uid) || isempty(image_uid) || isempty(session) || isempty(name)) &&
         return 400, JSON3.write((; error = "projectUid, imageUid, session and name required"))
+    # an image layer names the source channel it replaces; a labels layer has none
+    ch_raw = get(body, :channel, nothing)
+    channel = ch_raw isa Integer && !(ch_raw isa Bool) && ch_raw >= 0 ? Int(ch_raw) : nothing
+    if kind == "image"
+        channel === nothing && return 400, JSON3.write((; error = "channel (an index ≥ 0) required for an image layer"))
+    elseif ch_raw !== nothing
+        return 400, JSON3.write((; error = "channel is for an image layer"))
+    end
     _, ierr = _gating_image(project_uid, image_uid)
     ierr === nothing || return ierr
     _, err = Cecelia.scratch_layer_store(joinpath(projects_dir(), project_uid), session, image_uid, kind, name)
     err === nothing || return 400, JSON3.write((; error = err))
-    broadcast_ws(Dict{String,Any}("type" => "viewer:scratchLayer", "projectUid" => project_uid,
-                                  "imageUid" => image_uid, "kind" => kind, "name" => name,
-                                  "session" => session, "valueName" => vn))
-    200, JSON3.write((; ok = true, imageUid = image_uid, kind, name, session))
+    frame = Dict{String,Any}("type" => "viewer:scratchLayer", "projectUid" => project_uid,
+                             "imageUid" => image_uid, "kind" => kind, "name" => name,
+                             "session" => session, "valueName" => vn)
+    channel === nothing || (frame["channel"] = channel)
+    broadcast_ws(frame)
+    reply = channel === nothing ? (; ok = true, imageUid = image_uid, kind, name, session) :
+                                  (; ok = true, imageUid = image_uid, kind, name, session, channel)
+    200, JSON3.write(reply)
 end
 
 # Test-only reset. Not registered as a route — tests import the module and call it directly to

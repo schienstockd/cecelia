@@ -1,35 +1,54 @@
 <!--
-  The agent's scratch labels layer on this image, as a ✦ row with a close (docs/todo/SCRATCH_VIEWS_PLAN.md
-  → S3). The layer comes from the kernel's `show_layer` through `viewer:scratchLayer`; closing it here is
-  the only way it goes (create-only, Decision 7), and the slot goes back to the ticked mask. Rendered in
-  "On the image" (VwOnImageOverlay).
+  The agent's scratch layers on this image, one ✦ row each with its own close
+  (docs/todo/SCRATCH_VIEWS_PLAN.md → S3, S4): the labels layer (drawn in the mask slot) and the image
+  layer (one channel drawn in place of its source). They come from the kernel's `show_layer` through
+  `viewer:scratchLayer`; closing a row is the only way that layer goes (create-only, Decision 7), and
+  the other stays. Closing the labels layer gives the slot back to the ticked mask; closing the image
+  layer brings the source channel back. Rendered in "On the image" (VwOnImageOverlay).
 -->
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useViewerStore } from '../../stores/viewer'
-import { scratchLayerOf } from '../../utils/viewer/scratchLayers'
+import { scratchLayerOf, type ScratchLayerKind } from '../../utils/viewer/scratchLayers'
 
-const props = defineProps<{ imageUid: string; /** the image version on screen */ version?: string }>()
+const props = defineProps<{
+  imageUid: string
+  /** the image version on screen */
+  version?: string
+  /** the image's channel names, to name the channel an image layer replaces */
+  channelNames?: string[]
+  /** the image layer is not drawn: the brick renderer does not swap its channel */
+  imageNotDrawn?: boolean
+}>()
 const viewerStore = useViewerStore()
-const layer = computed(() => scratchLayerOf(viewerStore.scratchLayers, props.imageUid, 'labels'))
-// written on another version: not drawn here (its ids would land shifted), and the chip says where
-const otherVersion = computed(() => {
-  const l = layer.value
-  return l?.valueName && props.version && l.valueName !== props.version ? l.valueName : ''
-})
-function close() {
-  if (props.imageUid) viewerStore.setScratchLayer(props.imageUid, 'labels', null)
+const KINDS: ScratchLayerKind[] = ['labels', 'image']
+const rows = computed(() => KINDS.flatMap(kind => {
+  const layer = scratchLayerOf(viewerStore.scratchLayers, props.imageUid, kind)
+  if (!layer) return []
+  // written on another version: not drawn here (its ids or pixels would land shifted), and the row says where
+  const otherVersion = layer.valueName && props.version && layer.valueName !== props.version ? layer.valueName : ''
+  const ch = kind === 'image' && layer.channel !== undefined
+    ? props.channelNames?.[layer.channel] ?? `channel ${layer.channel}` : ''
+  const notDrawn = kind === 'image' && !otherVersion && !!props.imageNotDrawn
+  return [{ kind, layer, otherVersion, ch, notDrawn }]
+}))
+function close(kind: ScratchLayerKind) {
+  if (props.imageUid) viewerStore.setScratchLayer(props.imageUid, kind, null)
 }
 </script>
 
 <template>
-  <div v-if="layer" class="vw-scratch">
-    <i class="pi pi-sparkles vw-scratch-mark" v-tooltip.bottom="'Claude\'s scratch layer, not kept'" />
-    <span class="cc-fs-2xs vw-scratch-name" :title="layer.name">{{ layer.name }}</span>
-    <i v-if="otherVersion" class="pi pi-exclamation-triangle cc-muted-warn"
-       v-tooltip.bottom="`Made on ${otherVersion}: open that version to see it`" />
-    <button class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" :aria-label="`Close ${layer.name}`"
-            v-tooltip.bottom="'Close it'" @click="close"><i class="pi pi-times" /></button>
+  <div v-for="r in rows" :key="r.kind" class="vw-scratch" :data-kind="r.kind">
+    <i class="pi pi-sparkles vw-scratch-mark"
+       v-tooltip.bottom="r.kind === 'image' ? 'Claude\'s scratch image, not kept' : 'Claude\'s scratch layer, not kept'" />
+    <span class="cc-fs-2xs vw-scratch-name" :title="r.layer.name">{{ r.layer.name }}</span>
+    <span v-if="r.ch" class="cc-fs-3xs cc-muted" v-tooltip.bottom="`Shown in place of ${r.ch}`">{{ r.ch }}</span>
+    <i v-if="r.otherVersion" class="pi pi-exclamation-triangle cc-muted-warn"
+       v-tooltip.bottom="`Made on ${r.otherVersion}: open that version to see it`" />
+    <i v-if="r.notDrawn" class="pi pi-exclamation-triangle cc-muted-warn"
+       v-tooltip.bottom="'Not drawn with the Brick renderer: pick Flat in Advanced to see it'" />
+    <button class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" :aria-label="`Close ${r.layer.name} (${r.kind})`"
+            v-tooltip.bottom="'Close it'" @click="close(r.kind)"><i class="pi pi-times" /></button>
   </div>
 </template>
 

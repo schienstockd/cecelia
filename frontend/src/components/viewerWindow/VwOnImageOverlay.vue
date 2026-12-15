@@ -57,6 +57,10 @@ const props = defineProps<{
   timecourse: boolean
   /** the pop types this image has pops of — a switch shows only for those; null = not known yet */
   present: PresentPopTypes | null
+  /** the image's channel names — the scratch image layer's row names the channel it replaces */
+  channelNames?: string[]
+  /** the scratch image layer is not drawn: the brick renderer does not swap its channel */
+  scratchImageNotDrawn?: boolean
   /** bumped when a cell column was written (the lens's Find similar): the colour-by list refetches */
   columnsTick?: number
 }>()
@@ -148,14 +152,16 @@ watch([colourBy, colourCols], ([c, cols]) => {
   if (track !== settings.getColourByTrack(props.setUid)) settings.setColourBy(props.setUid, c, track)
 })
 
-// The agent's scratch labels layer on this image (`show_layer`): drawn in the mask slot, closed only by
-// its chip (VwScratchLayerChip).
+// The agent's scratch layers on this image (`show_layer`): labels in the mask slot, an image in place of
+// one channel; each closed only by its row in VwScratchLayerChip.
 const scratchLayer = computed(() => scratchLayerOf(viewerStore.scratchLayers, props.imageUid, 'labels'))
+const scratchImage = computed(() => scratchLayerOf(viewerStore.scratchLayers, props.imageUid, 'image'))
 
 /** the folded pill's summary: the population types and ribbon families that are on */
 const summary = computed(() => [
   // the summary names only a layer drawn over this version; the chip below says where another one is
   ...(scratchLayerForVersion(scratchLayer.value, props.version) ? [`✦ ${scratchLayer.value!.name}`] : []),
+  ...(scratchLayerForVersion(scratchImage.value, props.version) ? [`✦ ${scratchImage.value!.name} image`] : []),
   ...props.labelNames.filter(vn => labelVis.value[vn]),
   ...props.branchNames.filter(vn => branchVis.value[vn]).map(vn => `${vn} skeleton`),
   ...props.graphNames.filter(sfx => graphVis.value[sfx]).map(sfx => `${sfx} graph`),
@@ -181,7 +187,9 @@ const summary = computed(() => [
       </button>
     </div>
     <template v-if="open">
-      <div v-if="scratchLayer" class="vw-onimg-group"><VwScratchLayerChip :image-uid="imageUid" :version="version" /></div>
+      <div v-if="scratchLayer || scratchImage" class="vw-onimg-group">
+        <VwScratchLayerChip :image-uid="imageUid" :version="version" :channel-names="channelNames" :image-not-drawn="scratchImageNotDrawn" />
+      </div>
       <div v-if="rows.length" class="vw-onimg-group">
         <div class="cc-eyebrow cc-fs-3xs" v-tooltip.bottom="'One mask at a time; tracks per segmentation; ⚡ a run writing now'">Segmentation</div>
         <template v-for="r in shownRows" :key="r.valueName">

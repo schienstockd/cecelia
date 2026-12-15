@@ -240,11 +240,15 @@ end
         @test String(only(drain()).valueName) == "default"
 
         # the slab's resolver: the layer, by its own flag — never the segmentation of the same name
-        zp, err = scratch_labels_store_path(proj.uid, img.uid, sess, "blobs")
+        zp, err = scratch_layer_store_path(proj.uid, img.uid, sess, "labels", "blobs")
         @test err === nothing && zp == realpath(store)
-        @test last(scratch_labels_store_path(proj.uid, img.uid, "a/b", "blobs")) == "invalid scratch session"
-        @test last(scratch_labels_store_path(proj.uid, img.uid, sess, "../blobs")) == "invalid layer name"
-        @test last(scratch_labels_store_path(proj.uid, "NOPE", sess, "blobs")) == "image not found"
+        @test last(scratch_layer_store_path(proj.uid, img.uid, "a/b", "labels", "blobs")) == "invalid scratch session"
+        @test last(scratch_layer_store_path(proj.uid, img.uid, sess, "labels", "../blobs")) == "invalid layer name"
+        @test last(scratch_layer_store_path(proj.uid, "NOPE", sess, "labels", "blobs")) == "image not found"
+        @test first(scratch_layer_store_path(proj.uid, img.uid, sess, "image", "blobs")) === nothing  # by kind
+        # a labels layer names no channel
+        @test post(body(channel = 0))[1] == 400
+        @test isempty(drain())
         # a missing layer is a 409 on the route, like a swept preview
         srv = HTTP.listen!(s -> try_serve_slab(s, s.message.target) ||
                                 (HTTP.setstatus(s, 404); HTTP.startwrite(s)), "127.0.0.1", 0)
@@ -253,6 +257,78 @@ end
                          "&imageUid=$(img.uid)&labels=gone&scratch=$(sess)&t=0";
                          status_exception = false, retry = false)
             @test r.status == 409
+        finally
+            close(srv)
+        end
+    finally
+        lock(_ws_clients_lock) do; delete!(_ws_clients, key); end
+        had ? (dirs["projects"] = old) : delete!(dirs, "projects")
+        rm(tmp; recursive = true, force = true)
+    end
+end
+
+@testset "API: viewer/scratch-layer — an image layer replaces one channel, beside a labels layer" begin
+    # SCRATCH_VIEWS_PLAN S4: `show_layer(kind="image")` writes one channel-less store; the route announces
+    # it with the channel it replaces, and the slab's `scratch=<session>&scratchImage=<name>` reads it in
+    # place of that channel only. A labels layer under the same name is a separate store.
+    axes_ms(names) = Dict("multiscales" => [Dict("axes" => [Dict("name" => n) for n in names],
+                                                 "datasets" => [Dict("path" => "0")])])
+    conf = cecelia_conf(); dirs = get!(conf, "dirs", Dict{String,Any}())
+    had  = haskey(dirs, "projects"); old = get(dirs, "projects", nothing)
+    tmp  = mktempdir(); dirs["projects"] = tmp
+    cap = Channel{String}(64); key = gensym("test-scratch-image")
+    lock(_ws_clients_lock) do; _ws_clients[key] = cap; end
+    drain() = (fs = []; while isready(cap); push!(fs, JSON3.read(take!(cap))); end; fs)
+    try
+        proj = create_project!(name = "api-scratch-image")
+        img  = add_image!(add_set!(proj; name = "s"); name = "a")
+        sess = "20261215-0930-ef56"
+        # the image: x-fastest 4×1, one plane, two channels (Julia dims x, y, z, c, t)
+        im_store = joinpath(tmp, proj.uid, "0", img.uid, "ccidImage.ome.zarr"); mkpath(dirname(im_store))
+        g = zgroup(Zarr.DirectoryStore(im_store); attrs = axes_ms(["t", "c", "z", "y", "x"]))
+        a = zcreate(UInt16, g, "0", 4, 1, 1, 2, 1; chunks = (4, 1, 1, 1, 1))
+        a[:, :, :, :, :] = reshape(UInt16[1, 2, 3, 4, 10, 20, 30, 40], 4, 1, 1, 2, 1)
+        img.filepath = Dict("default" => "ccidImage.ome.zarr", "_active" => "default")
+        save!(img)
+        # the layer, channel-less as `show_layer` writes it (and as the AF preview's per-channel store)
+        layer = joinpath(tmp, proj.uid, "scratch", sess, "layers", img.uid, "image", "blobs.ome.zarr")
+        lg = zgroup(Zarr.DirectoryStore(layer); attrs = axes_ms(["t", "z", "y", "x"]))
+        la = zcreate(UInt16, lg, "0", 4, 1, 1, 1; chunks = (4, 1, 1, 1))
+        la[:, :, :, :] = reshape(UInt16[7, 8, 9, 6], 4, 1, 1, 1)
+
+        post(b) = _post(api_viewer_scratch_layer, b)
+        body(; kw...) = merge(Dict{String,Any}("projectUid" => proj.uid, "imageUid" => img.uid, "session" => sess,
+                                               "kind" => "image", "name" => "blobs", "valueName" => "default"),
+                              Dict{String,Any}(String(k) => v for (k, v) in kw))
+        drain()
+        @test post(body())[1] == 400                     # no channel: which one it replaces is required
+        @test post(body(channel = -1))[1] == 400
+        @test post(body(channel = "CD4"))[1] == 400      # the kernel resolves a name; the route takes an index
+        @test post(body(channel = true))[1] == 400
+        @test post(body(channel = 1, name = "gone"))[1] == 400   # not on disk
+        @test isempty(drain())
+        st, rb = post(body(channel = 1))
+        @test st == 200 && JSON3.read(rb).channel == 1
+        f = only(drain())
+        @test (String(f.kind), String(f.name), f.channel, String(f.valueName)) == ("image", "blobs", 1, "default")
+
+        @test last(scratch_layer_store_path(proj.uid, img.uid, sess, "image", "blobs")) === nothing
+        # no labels layer of that name yet: the kinds are separate stores
+        @test first(scratch_layer_store_path(proj.uid, img.uid, sess, "labels", "blobs")) === nothing
+
+        srv = HTTP.listen!(s -> try_serve_slab(s, s.message.target) ||
+                                (HTTP.setstatus(s, 404); HTTP.startwrite(s)), "127.0.0.1", 0)
+        try
+            url(q) = "http://127.0.0.1:$(HTTP.port(srv))/api/viewer/slab?projectUid=$(proj.uid)" *
+                     "&imageUid=$(img.uid)&valueName=default&t=0&z=0$q"
+            px(q) = reinterpret(UInt16, HTTP.get(url(q); retry = false).body)
+            @test px("&c=1") == UInt16[10, 20, 30, 40]                                   # the source
+            @test px("&c=1&scratch=$(sess)&scratchImage=blobs") == UInt16[7, 8, 9, 6]   # the layer in its place
+            @test px("&c=0") == UInt16[1, 2, 3, 4]                                       # other channels untouched
+            r = HTTP.get(url("&c=1&scratch=$(sess)&scratchImage=gone"); status_exception = false, retry = false)
+            @test r.status == 409                                                        # swept: draw nothing
+            r = HTTP.get(url("&c=1&scratch=..&scratchImage=blobs"); status_exception = false, retry = false)
+            @test r.status == 409                                                        # the fence
         finally
             close(srv)
         end

@@ -37,6 +37,19 @@ describe('slab + meta urls', () => {
     expect(slabUrl({ projectUid: 'P', imageUid: 'I', t: 0, c: 0, live: true })).not.toContain('live=')
   })
 
+  it('a scratch image layer: scratch + scratchImage on an image read only; an AF preview or a mask read wins', () => {
+    const base = { projectUid: 'P', imageUid: 'I', t: 0, c: 1, scratch: 'sess', scratchImage: 'dn', scratchId: 4 }
+    const u = new URL(slabUrl(base), 'http://x')
+    expect([u.searchParams.get('scratch'), u.searchParams.get('scratchImage'), u.searchParams.get('_sv')])
+      .toEqual(['sess', 'dn', '4'])
+    expect(u.searchParams.get('c')).toBe('1')       // the source channel, a no-op on the channel-less store
+    const af = new URL(slabUrl({ ...base, preview_af: true, sourceChannel: 1, previewValueName: 'af' }), 'http://x')
+    expect(af.searchParams.get('preview_af')).toBe('1')
+    expect(af.searchParams.get('scratchImage')).toBeNull()
+    const mask = new URL(slabUrl({ ...base, labels: 'cells' }), 'http://x')
+    expect(mask.searchParams.get('scratchImage')).toBeNull()
+  })
+
   it('omits valueName when the active version is wanted', () => {
     const u = slabUrl({ projectUid: 'P', imageUid: 'I', t: 3, c: 1 })
     expect(u).toContain('t=3'); expect(u).toContain('c=1')
