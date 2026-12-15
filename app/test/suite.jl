@@ -577,6 +577,11 @@ include(joinpath(@__DIR__, "suite", "ai_label_props_pin.jl"))
 # import labels + measure → btrack + track measures → a rectangle gate → clustPops, asserted against
 # the truth by construction. ~22 s in the full suite (~45 s alone), mostly the Python subprocesses.
 include(joinpath(@__DIR__, "suite", "pipeline_golden.jl"))
+# ── Downstream harness ───────────────────────────────────────────────────────
+# Planted tracks with a known answer, entering through the track-import plugin on an image record with no
+# pixels, through the downstream tasks: planted effects, planted nulls, invariances
+# (docs/todo/SYNTHETIC_AUDIT_VERDICT.md section 11). After plugins.jl. ~35 s, mostly the imports.
+include(joinpath(@__DIR__, "suite", "harness_track_measures.jl"))
 # ── Declared task-spec tests ─────────────────────────────────────────────────
 # Every `tests` block in a spec (built-ins, docs/examples/, CECELIA_SPEC_TEST_MODULES) run against its
 # fixture, plus the evaluator's own unit tests. After plugins.jl and the `spec_dirs` helpers.
