@@ -71,3 +71,14 @@ harness_track_table(img, vn) =
 harness_qc_codes(img, vn) =
     [string(f["code"]) for f in something(read_qc(img, "tracking.track_measures", vn),
                                           Dict("findings" => []))["findings"]]
+
+# One row per cell (a detection), sorted by track then frame: `track_id` indexes the planted tracks and
+# `centroid_t + 1` the frame within one, so a planted per-frame truth lines up row for row.
+harness_cells(img, vn) =
+    sort!(label_props(img_label_props_path(img, vn)) |> as_df, [:track_id, :centroid_t])
+
+# What the behaviour module page sends for a 2-state HMM over one points segmentation (spec defaults are
+# filled by `run_task`, but a `required` measure list has to be given).
+harness_hmm_params(vn; num_states = 2) = Dict{String,Any}(
+    "pops" => ["$vn/_tracked"], "modelMeasurements" => ["live.cell.speed", "live.cell.angle"],
+    "numStates" => num_states)

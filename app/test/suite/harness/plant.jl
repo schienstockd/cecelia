@@ -107,3 +107,57 @@ function tracks_csv(path::AbstractString, tracks::Vector{PlantedTrack}; order = 
     end
     path
 end
+
+# ── Behaviour: tracks whose state at every frame is planted ──────────────────────────────────────────
+# The state of frame t is the state of the step INTO frame t (per-cell speed at t is that step), so frame
+# 1 has none. Fast = persistent walk at `fast` µm/min; slow = a near-arrested random walk at `slow` µm/min
+# with uniform headings. The two are far apart in both speed and turning angle, the measures `hmm_states`
+# models by default, so a 2-state fit has one right answer up to the naming of the states.
+
+"""
+    switching_walk(rng, start, n_frames; dt_min, switch_at, fast, slow, first) -> PlantedTrack
+
+Alternates fast and slow, starting with `first`, flipping at each frame in `switch_at` (the first frame of
+the new state). `truth.state[t]` is `:fast`/`:slow` for t ≥ 2 and `:none` at t = 1.
+"""
+function switching_walk(rng::AbstractRNG, start, n_frames::Int; dt_min::Real, switch_at,
+                        fast::Real = 12.0, slow::Real = 1.0, first::Symbol = :slow)
+    state = fill(:none, n_frames)
+    cur = first
+    for t in 2:n_frames
+        t in switch_at && (cur = cur == :fast ? :slow : :fast)
+        state[t] = cur
+    end
+    xy = zeros(n_frames, 2); xy[1, :] .= start
+    θ = 2π * rand(rng)
+    for t in 2:n_frames
+        if state[t] == :fast
+            θ += 0.15 * randn(rng); step = fast * dt_min
+        else
+            θ = 2π * rand(rng);     step = slow * dt_min
+        end
+        xy[t, :] .= xy[t - 1, :] .+ step .* (cos(θ), sin(θ))
+    end
+    PlantedTrack(:switch, xy, (; state, switch_at = collect(switch_at)))
+end
+
+"""
+    plant_switching(seed; n_tracks, n_frames, dt_min, centre) -> Vector{PlantedTrack}
+
+Switching tracks, each with 1–3 flips at random frames at least 6 apart, half starting fast, plus twins.
+"""
+function plant_switching(seed::Integer; n_tracks::Int = 12, n_frames::Int = 40, dt_min::Real = 0.5,
+                         centre = (500.0, 500.0))
+    rng = Xoshiro(seed)
+    base = map(1:n_tracks) do k
+        sw = Int[]
+        for _ in 1:(1 + k % 3)
+            lo = isempty(sw) ? 6 : last(sw) + 6
+            lo > n_frames - 6 && break
+            push!(sw, rand(rng, lo:min(lo + 10, n_frames - 6)))
+        end
+        switching_walk(rng, centre .+ 60 .* (2 .* rand(rng, 2) .- 1), n_frames; dt_min, switch_at = sw,
+                       first = isodd(k) ? :fast : :slow)
+    end
+    with_twins(base, (20.0, -20.0))
+end
