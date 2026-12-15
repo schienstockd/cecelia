@@ -58,6 +58,11 @@ def _sha256(path: pathlib.Path) -> str:
     return h.hexdigest()
 
 
+def group_names(n: int) -> list[str]:
+    """A set's neutral group names, `G1`…`Gn`: what the images' `group` attribute says and the briefs list."""
+    return [f"G{g + 1}" for g in range(n)]
+
+
 def load_pattern(set_id: str, vault: pathlib.Path | None = None) -> dict:
     """An earlier set's null pattern, to generate another arm's set on the same draw."""
     with open((vault or scenario_vault_dir()) / set_id / "key.json", encoding="utf-8") as f:
@@ -146,7 +151,7 @@ def generate_set(preset_name: str, out_dir, *, pixel_seed: int | None = None, pa
     out, vdir = pathlib.Path(out_dir), vault / set_id
     out.mkdir(parents=True, exist_ok=True)
     vdir.mkdir(parents=True, exist_ok=False)
-    group_names = [f"G{g + 1}" for g in range(design["groups"])]
+    groups = group_names(design["groups"])
     channels = values["grid"]["channels"]
 
     entries, n, written = [], 0, []
@@ -159,7 +164,7 @@ def generate_set(preset_name: str, out_dir, *, pixel_seed: int | None = None, pa
                     res, voxel, dt = _image(preset, values, pattern, g == pattern["treated_group"], seed)
                     written.append(out / f"{name}.ome.tif")
                     entries.append(_write_image(res, voxel, dt, channels, written[-1], vdir,
-                                                {"name": name, "group": group_names[g], "replicate": r + 1,
+                                                {"name": name, "group": groups[g], "replicate": r + 1,
                                                  "seed": seed}))
     except BaseException:              # a set whose key disagrees with its pixels leaves nothing behind
         shutil.rmtree(vdir, ignore_errors=True)
@@ -173,7 +178,7 @@ def generate_set(preset_name: str, out_dir, *, pixel_seed: int | None = None, pa
                    "overrides": overrides or {}},
         "pixel_seed": pixel_seed, "pattern": pattern,
         "null_pattern": {k: not v for k, v in pattern["flags"].items()},
-        "treated_group": group_names[pattern["treated_group"]],
+        "treated_group": groups[pattern["treated_group"]],
         "drawn": pattern["rows"] + rows, "budget": preset.get("budget", {}), "design": design,
         "images": [{**e, "tif": pathlib.Path(e["tif"]).name, "key": f"{e['name']}.key.json",
                     "labels": f"{e['name']}.labels.npz"} for e in entries],

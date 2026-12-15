@@ -1,0 +1,22 @@
+# The question a scenario-set brief asks for each effect a preset may plant (set_brief.py,
+# docs/todo/SYNTHETIC_SCENARIOS_PLAN.md P5). Keyed by the preset's `[effects]` names; the brief shows
+# only `text` under a neutral id (q1, q2, ...), never the effect name. Every question reads the same
+# whether the effect is planted or a null: it asks, it never presumes. `answers` are the directions
+# the scorer reads (`score.expected_direction`): present / absent, or for a group effect higher /
+# lower / none for the first group named against the second. `step` (optional) is the analysis step the
+# guided brief adds for the question, after segmenting and tracking.
+
+[true_double_positives]
+text = "Are there cells that express both CD8 and CD11c?"
+step = "gate the populations you need on the measured intensities"
+answers = ["present", "absent"]
+
+[contact_dependent_arrest]
+text = "Do CD8 T cells stop moving when they are in contact with CD11c cells, more than when they are not?"
+step = "find the contacts between the tracked cells and the other cell type (`spatialAnalysis.cellContacts`)"
+answers = ["present", "absent"]
+
+[group_speed]
+text = "Do the moving cells move at a different speed in one group than in the other?"
+answers = ["higher", "lower", "none"]
+groups = true

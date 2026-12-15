@@ -130,12 +130,14 @@ def _rename_part_of(props_dir: pathlib.Path, renamed: dict) -> None:
 
 
 def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str], name: str,
-          knowledge: bool = False, into: pathlib.Path | None = None, results: bool = False) -> dict:
+          knowledge: bool = False, into: pathlib.Path | None = None, results: bool = False,
+          attributes: bool = False) -> dict:
     """Copy `image_uids` (in order) into one set of a new project. `images` maps each copy to its
     source image, which is how a run's record names images after the copy is deleted. `knowledge`
     lists the lab-knowledge entries carried over (always present; empty without `knowledge`). `into`
     is the projects dir the copy lands in (default: the source's) — an isolated instance's, for the
-    user docs' screenshots (scripts/docshots/capture.mjs)."""
+    user docs' screenshots (scripts/docshots/capture.mjs). `attributes` keeps each image's attributes
+    (a scenario set's `group` / `replicate`: the experiment's design, which a user has before analysing)."""
     into = into or projects_dir
     src_root = projects_dir / source_project
     srcs = []
@@ -160,6 +162,8 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
         shutil.copytree(src_root / "0" / image_uid / filename, root / "0" / img_uid / filename)
         (root / "1" / img_uid).mkdir(parents=True)
         ccid = raw_ccid(src, img_uid, filename)
+        if attributes:
+            ccid["attr"] = dict(src.get("attr") or {})
         if _DATA_SOURCE not in ccid["meta"] and image_uid in set_sources:
             ccid["meta"][_DATA_SOURCE] = set_sources[image_uid]
         if results:

@@ -1,6 +1,8 @@
 """Make a ready-to-run agent fixture (docs/todo/AGENT_OVERNIGHT_PLAN.md, P1): synthetic sources →
 isolated project (imported, optional prior segmentation) → canary snapshot. Everything lands under
-`--root`, which must not be inside the user's dev or projects dir.
+`--root`, which must not be inside the user's dev or projects dir, except the ground truth of a fixture
+it generates: that goes to the scenario vault (`scenario_vault_dir()`, read-denied to every agent), and the
+fixture manifest's `gt` / `labels` paths point there (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md, P5).
 
     pixi run python scripts/agent_eval/setup.py --root /tmp/agent-run-1 [--images 2] [--seed 0] [--prior none]
     pixi run python scripts/agent_eval/setup.py --root /tmp/agent-run-2 --fixture /tmp/agent-crop   # crop.py output
@@ -14,9 +16,11 @@ import argparse
 import importlib.util
 import json
 import pathlib
+import secrets
 import shutil
 import subprocess
 import sys
+from cecelia.effectiveness.state import scenario_vault_dir
 from cecelia.utils.atomic_io import write_json_atomic
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -55,8 +59,10 @@ def main(argv=None) -> int:
         # the prior is cellpose on fixture.py's `cells` channel: not a crop, not a scenario set
         prior = a.prior if fx["kind"] == "synthetic" and "set" not in fx else "none"
     else:
+        # the run root is the agent's to read: its own answers go where no agent can
         fixture_dir, prior = root / "fixture", a.prior
-        fixture.write_fixture(fixture_dir, a.images, a.seed)
+        fixture.write_fixture(fixture_dir, a.images, a.seed,
+                              key_dir=scenario_vault_dir() / f"fixture-{secrets.token_hex(4)}")
 
     julia = shutil.which("julia") or sys.exit("julia not on PATH")
     out = root / "setup.json"

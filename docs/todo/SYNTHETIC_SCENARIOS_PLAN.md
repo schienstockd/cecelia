@@ -14,6 +14,10 @@ and drops its time box.
 
 **P2 done (2026-12-15):** the scorer per layer and the per-arm results figure (see P2). P3 next.
 
+**P5 built (2026-12-15):** set briefs, the arm's own key in the vault, the synthetic-tier poster and the
+comparison driver (`pixi run scenario-compare`); the N = 1 agent runs wait for P3's ceiling on the preset
+(Decision 11), then are the maintainer's to start (see P5).
+
 **Order (2026-12-14):** the chain and autonomous arms come first. Co-driving (P6) does not start
 until those two arms run, score and are presented (Decision 11).
 
@@ -333,14 +337,15 @@ scenario set to it), `pop_members.jl` (declared populations through `pop_df`), a
   run root holds the stated statistic for the stated comparison — its groups, or for a no-group effect
   its `measure`, and the stated measure where the row names one — and agrees with the stated direction:
   read from the row's own medians in its own group order, `none` above p 0.05; a no-group row's
-  `direction`, else present / absent from its p), wrong, not_stated;
+  `direction`, else present / absent from its p), wrong, not_stated (no conclusion, or, since P5, a planted
+  group effect's higher / lower that does not name two of the set's groups with one of them treated: it
+  compares in no order the arm could know; on a null any higher / lower is wrong);
   summed apart for planted effects and planted nulls. Rows are read in `_stats_result_dict`'s shape
   (`plot_data.jl`), but Cecelia keeps no stats on disk (`stats.jl`: ephemeral), so P3 decides which
   saved output an arm names as `support`. An arm can still write its own supporting file for a guess:
   the score shows a consistent stated number exists, not that Cecelia computed it.
-- The briefs (`briefs/guided.md`, `vague.md`) still ask only for `valueName` / `stateColumn`: P5 adds the
-  `segmentations`, `populations`, `contacts` and `conclusions` fields to them, or every agent arm's
-  conclusions score `not_stated`.
+- The canary briefs (`briefs/guided.md`, `vague.md`) ask only for `valueName` / `stateColumn`; a scenario
+  set gets the set briefs P5 built (`set_brief.py`), which ask for every field above.
 - Membership matches the arm's objects to every key cell, not only the segmentation's marker cells, so a
   T cell in the DC segmentation called double positive is a false positive.
 - `agent-eval-run` now runs on a scenario set only with `--defer-scoring` (`refuse_scenario_set`).
@@ -410,7 +415,7 @@ In order:
 
 Each one comes with its acceptance tests, scorer layer and chain ceiling.
 
-### P5 — autonomous arm — **fence and deferred scoring built** (2026-12-14); runs not started
+### P5 — autonomous arm — **built** (2026-12-15); the N = 1 runs wait for P3's ceiling, then the maintainer
 - `agent-eval-run` (synthetic tier) and `run_app.py` (app tier) on the presets, with the vague and
   guided briefs.
 - N = 1 each first, spend shown. Each run's record goes on the Blackboard after the last arm's
@@ -418,15 +423,8 @@ Each one comes with its acceptance tests, scorer layer and chain ceiling.
 - **Built:** deferred scoring (Decision 4). `run_overnight.py --defer-scoring` records
   `scored: false`, `deferred: true`, no headline and no scores, and `record.md` says *scoring
   deferred*. `run_app.py` no longer posts: `guide_run.py` posts each guide run's record through
-  `run_record.py` once the run is done, and a paired comparison runs `run_record.py <root>` after
-  the last arm's verdict. Scoring every arm afterwards calls the existing run-root scorer,
-  `score_outputs` + `parse_result_line` (in `run_overnight.py`; move them out if a second caller
-  needs that), not a second scorer; posting stays with `run_record.py` / `codrive_record.py`.
-  `run_record.py` posts app-tier roots only (it needs `run.json`'s copy ↔ source map): a
-  synthetic-tier root has no source project, so its record stays `record.md` unless a poster is
-  named for it.
-- One isolated dev dir per arm, with a separate app instance and port slot for each GUI arm (not
-  built: the comparison driver that sets them up).
+  `run_record.py` once the run is done. Scoring every arm afterwards calls the existing run-root scorer
+  (`score_scenario.score_run_root` → `run_overnight.score_outputs`), not a second scorer.
 - **Built:** the fence. The vault (`state.scenario_vault_dir()`) is on both lists of
   `SANDBOX_SETTINGS`; `run_overnight.py --off-limits PATH` (repeat) puts the comparison's other
   arms' dev dirs and run roots into `sandbox_settings(root, off_limits)`, Bash's `denyRead` and
@@ -434,10 +432,59 @@ Each one comes with its acceptance tests, scorer layer and chain ceiling.
   (`test_agent_sandbox.py`, `test_agent_eval.py`) check that a Bash read and a `Read` of the vault,
   a dev dir in `/tmp` and a run root are denied by the generated settings. They read the settings
   the way Claude Code's rules match; no sandboxed agent is spawned.
-- **Not built, needed before a paired run:**
-  - the arm's own key: `setup.py` writes the fixture, with `gt.json` / `labels.npz`, under `--root`,
-    which the agent can read. The key moves to the vault (P1 writes it there) and the fixture
-    manifest's `gt` paths point into it, with a test that a `Read` of the arm's own key is denied.
+- **Built:** the arm's own key. `setup.py` writes a fixture it generates (`fixture.py`) with its images
+  under `--root` and its `gt.json` / `labels.npz` in the vault (`<vault>/fixture-<id>/`); the manifest's
+  `gt` / `labels` paths point there. A scenario set's key was in the vault already (P1). Test: a `Read`
+  and a Bash read of the arm's own key are denied by its run's `sandbox_settings(root)`
+  (`test_agent_eval.py` → `TestOwnKeyIsOutOfReach`). A crop (`crop.py`) still keeps its reference rows
+  beside the crop; it is not a scenario arm.
+- **Built:** the briefs. `set_brief.py` renders `briefs/set_vague.md` / `set_guided.md` for either tier:
+  one question per effect the preset declares (`briefs/set_questions.toml`), worded the same whether it
+  is planted or a null, under a neutral id (`q1`, …), and the `RESULT` line with every field P2 reads
+  (`segmentations`, `populations`, `contacts`, `conclusions` with effect / direction / groups / statistic
+  / value / n + `nUnit` / `support`; `briefs/set_result.md`). No effect name, preset name or null word
+  reaches a brief (tested); the id → effect map stays with the driver, which maps the answers back
+  (`map_conclusions`) before scoring. The guided brief adds the steps (segment per channel, track, and a
+  step per question that needs one: gate, contacts) and "images as replicates". `agent-eval-run` takes
+  it as `--brief-file` (filling the project's name, uid and folder) and refuses a scenario set without
+  one; `run_app.py` takes `--brief-file`, `--keep-attributes` (the copy keeps `group` / `replicate`,
+  which `app_project.build` used to drop) and `--dev-dir` (the arm's instance's API token, for the MCP
+  servers and its own calls).
+- **Built:** the comparison driver, `compare.py` (`pixi run scenario-compare`). `setup` gives each arm a
+  neutral folder `<dir>/armK` (images, run root, dev dir; an app arm's project imported ahead into
+  `armK/setup`), its own set (fresh pixels, the first arm's null pattern), its own port slot (from
+  `--first-slot`, never 0) and its brief, and puts the comparison's off-limits set (every other arm's
+  folder and the driver's `<dir>/driver`; the vault is in the constant) on each synthetic arm's
+  `--off-limits`. It refuses a folder under `~` (the sandbox write-denies home) and never starts an agent:
+  it prints the commands. `--dry-run` writes nothing and prints every step. `score` refuses until every
+  arm has its record, maps the answers, scores each arm (an app arm through a `run.json` shim over the
+  copy it worked in) and writes `driver/scores.json`; `post` refuses until then, and posts each arm to
+  its own project through the instance on its slot: `run_record.py` for an app arm, the new
+  `synth_record.py` for a synthetic one (`record.md` + its scores; a deferred arm with no `scored.json` is
+  refused). Tests: `test_synth_compare.py`.
+- **Starting the N = 1 runs (the maintainer), once P3's chain has reached a good ceiling on the preset**
+  (Decision 11: the free chain arm runs first, and a preset that fails it goes back to P1, which would
+  leave paid agent runs on a preset that no longer exists). Default arms are synthetic × {vague, guided} and app ×
+  {vague, guided}, each capped at the preset's `agent_usd` ($10 for `intravital_ln_2p`): **at most $40 for
+  the four**. From the repo root:
+
+  ```bash
+  pixi run scenario-compare setup --preset intravital_ln_2p --dir /tmp/cmp-1 --dry-run   # read the plan
+  pixi run scenario-compare setup --preset intravital_ln_2p --dir /tmp/cmp-1             # sets + imports
+  ```
+
+  `setup` prints the rest, with the real paths and uids: one `CECELIA_DEV_DIR=… CECELIA_PORT_SLOT=N pixi
+  run prod` per app arm (own terminal), the four agent commands (`pixi run agent-eval-run … --brief-file …
+  --defer-scoring --off-limits …` and `pixi run python scripts/agent_eval/run_app.py … --brief-file …
+  --keep-attributes --dev-dir … --api-url …`), then, after the last arm, `pixi run scenario-compare score
+  --dir /tmp/cmp-1`, an instance per synthetic arm and `pixi run scenario-compare post --dir /tmp/cmp-1`.
+  `scenario-compare commands --dir /tmp/cmp-1` prints them again. Fewer arms: `--arm synthetic:vague`
+  (repeat); a smaller cap: `--budget-usd`.
+- Known gap: an app-tier arm cannot write a `support` file (it has no file tools, and Cecelia keeps no
+  stats on disk: P2), so its right conclusions score `right_unsupported` until P3 settles which saved
+  output names a statistic. Until then the right / right_unsupported split is compared within a tier
+  only (P7), and across tiers the two count as one outcome. An app arm's scores sit in
+  `armK/score/scored.json` and `driver/scores.json`; its Blackboard record (`run_record.py`) carries none.
 - Co-driving Claude starts under the same per-run sandbox settings (Decision 4).
   Paired comparisons (P6) wait for both.
 - MCP file reach (Decision 4), two routes settled so far: task path params fenced for
@@ -454,6 +501,9 @@ Each one comes with its acceptance tests, scorer layer and chain ceiling.
 ### P7 — comparison
 - One table per preset: accuracy per layer × arm, plus cost, beside the stacked per-arm figures
   (Decision 12). First comparison: chain vs autonomous; co-driving joins after P6.
+- Until P3 settles what an arm names as `support`, an app-tier arm cannot score `right` (P5's known gap):
+  the table compares right / right_unsupported apart only between synthetic-tier arms, and counts them as
+  one outcome in any comparison with an app-tier arm, the chain arm's included. `driver/scores.json` keeps the raw counts; the table does the merging.
 - The corrections from P6 become checks in code, the same route as `CODRIVE_RECORD_PLAN.md`.
 
 ## Open questions

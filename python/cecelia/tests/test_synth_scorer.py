@@ -414,12 +414,14 @@ class TestRunRootReader(unittest.TestCase):
 
 
 class TestAgentRunOnASet(unittest.TestCase):
-    def test_a_set_runs_only_deferred(self):
+    def test_a_set_runs_only_deferred_and_with_a_set_brief(self):
         with tempfile.TemporaryDirectory() as d:
             (pathlib.Path(d) / "fixture.json").write_text(json.dumps({"set": "s1", "images": []}), encoding="utf-8")
             with self.assertRaises(SystemExit):
-                runner.refuse_scenario_set(d)
-            runner.refuse_scenario_set(d, deferred=True)
+                runner.refuse_scenario_set(d, brief_file="brief.md")
+            with self.assertRaises(SystemExit):   # the canary briefs never ask for conclusions
+                runner.refuse_scenario_set(d, deferred=True)
+            runner.refuse_scenario_set(d, deferred=True, brief_file="brief.md")
 
 
 if __name__ == "__main__":

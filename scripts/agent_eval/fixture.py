@@ -63,25 +63,33 @@ def render(spec: FixtureSpec, rows: list[dict], seed: int) -> tuple[np.ndarray, 
     return poisson_read(image, spec.read_noise, rng), labels
 
 
-def write_image(out_dir: pathlib.Path, name: str, spec: FixtureSpec, seed: int) -> dict:
+def write_image(out_dir: pathlib.Path, name: str, spec: FixtureSpec, seed: int,
+                key_dir: pathlib.Path | None = None) -> dict:
+    """The image into `out_dir`; its ground truth (`gt.json`, `labels.npz`) into `key_dir`, default beside it."""
+    key_dir = key_dir or out_dir
     rows = simulate(spec, seed)
     image, labels = render(spec, rows, seed)
     tif = out_dir / f"{name}.ome.tif"
     write_ome_tif(tif, image[:, np.newaxis], [spec.px_um, spec.px_um], spec.dt_s, ["cells"])
-    with write_atomic(out_dir / f"{name}.labels.npz", "wb") as f:
+    with write_atomic(key_dir / f"{name}.labels.npz", "wb") as f:
         np.savez_compressed(f, labels=labels)
     gt = {"name": name, "seed": seed, "spec": asdict(spec), "rows": rows}
-    write_json_atomic(out_dir / f"{name}.gt.json", gt)
-    return {"name": name, "tif": str(tif), "gt": str(out_dir / f"{name}.gt.json"),
-            "labels": str(out_dir / f"{name}.labels.npz")}
+    write_json_atomic(key_dir / f"{name}.gt.json", gt)
+    return {"name": name, "tif": str(tif), "gt": str(key_dir / f"{name}.gt.json"),
+            "labels": str(key_dir / f"{name}.labels.npz")}
 
 
 def write_fixture(out_dir: str | pathlib.Path, n_images: int = 2, seed: int = 0,
-                  spec: FixtureSpec | None = None) -> dict:
+                  spec: FixtureSpec | None = None, key_dir: str | pathlib.Path | None = None) -> dict:
+    """`key_dir`: where the ground truth goes, when the images sit where an agent can read them
+    (`setup.py` puts it in the scenario vault); the manifest's `gt` / `labels` paths point there."""
     out = pathlib.Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    key = pathlib.Path(key_dir) if key_dir else None
+    if key:
+        key.mkdir(parents=True, exist_ok=True)
     spec = spec or FixtureSpec()
-    images = [write_image(out, f"synth{i + 1}", spec, seed * 1000 + i) for i in range(n_images)]
+    images = [write_image(out, f"synth{i + 1}", spec, seed * 1000 + i, key) for i in range(n_images)]
     manifest = {"kind": "synthetic", "seed": seed, "spec": asdict(spec), "images": images}
     write_json_atomic(out / "fixture.json", manifest, indent=2)
     return manifest

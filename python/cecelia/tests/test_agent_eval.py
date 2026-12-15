@@ -305,6 +305,52 @@ class TestRunnerRateLimit(unittest.TestCase):
         self.assertEqual(got["a"].off_limits, ["/tmp/x", "/tmp/y"])
 
 
+@unittest.skipIf(sys.platform == "win32", "agents run on Linux/macOS")
+class TestOwnKeyIsOutOfReach(unittest.TestCase):
+    """docs/todo/SYNTHETIC_SCENARIOS_PLAN.md P5: the fixture `setup.py` generates puts its ground truth in
+    the vault, not under the run root the agent works in, and the run's own sandbox settings deny a
+    `Read` (and a Bash read) of it. The vault is a temp one (CECELIA_EFFECTIVENESS_LOG), so the shared
+    sandbox constant is rebuilt around it and restored after; the import is stubbed (no julia)."""
+
+    def test_setup_writes_the_key_to_the_vault_and_the_run_cannot_read_it(self):
+        import importlib
+        import os
+        from cecelia.effectiveness import agent_sandbox, state
+        from cecelia.tests.test_agent_sandbox import bash_read_denied, read_tool_denied
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            root = d / "run"
+            env = mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(d / "eff" / "events.jsonl")})
+            env.start()
+            self.addCleanup(lambda: (env.stop(), importlib.reload(agent_sandbox)))
+            importlib.reload(agent_sandbox)
+
+            def fake_julia(cmd, **kw):
+                fixture_dir = pathlib.Path(cmd[cmd.index("--fixture") + 1])
+                with open(fixture_dir / "fixture.json", encoding="utf-8") as f:
+                    fx = json.load(f)
+                pathlib.Path(cmd[cmd.index("--out") + 1]).write_text(json.dumps({
+                    "devDir": str(root / "dev"), "projectUid": "P", "projectDir": str(root / "dev" / "P"),
+                    "prior": "none", "images": [{"name": i["name"], "uid": "u", "gt": i["gt"]}
+                                                for i in fx["images"]]}), encoding="utf-8")
+            with mock.patch.object(runner.setup.subprocess, "run", side_effect=fake_julia), \
+                    mock.patch.object(runner.setup.shutil, "which", return_value="julia"), \
+                    mock.patch.object(fixture, "FixtureSpec", lambda: SPEC), \
+                    mock.patch.object(runner.score, "snapshot", return_value={}):
+                runner.setup.main(["--root", str(root), "--images", "1", "--prior", "none"])
+            with open(root / "fixture" / "fixture.json", encoding="utf-8") as f:
+                img = json.load(f)["images"][0]
+            vault = state.scenario_vault_dir()
+            self.assertEqual([p.name for p in root.rglob("*") if p.name.endswith((".gt.json", ".labels.npz"))], [])
+            settings = runner.sandbox_settings(root)
+            for k in ("gt", "labels"):
+                key = pathlib.Path(img[k])
+                self.assertTrue(key.is_file() and key.is_relative_to(vault), key)
+                self.assertTrue(read_tool_denied(settings, key), key)
+                self.assertTrue(bash_read_denied(settings, key), key)
+            self.assertFalse(read_tool_denied(settings, pathlib.Path(img["tif"])))   # its images it reads
+
+
 class TestCanary(unittest.TestCase):
     def test_changed_file_and_moved_active(self):
         with tempfile.TemporaryDirectory() as d:
