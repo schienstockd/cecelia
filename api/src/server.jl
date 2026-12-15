@@ -595,6 +595,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/viewer/scratch-layer"  => (req, body_bytes) -> (api_viewer_scratch_layer(body_bytes)),   # an agent's scratch layer → viewer:scratchLayer
     "/api/viewer/seek"           => (req, body_bytes) -> (api_viewer_seek(body_bytes)),
     "/api/rois/review"           => (req, body_bytes) -> (api_rois_review(body_bytes)),
+    "/api/rois/add"              => (req, body_bytes) -> (api_rois_add(body_bytes)),
     "/api/viewer/navigate"       => (req, body_bytes) -> (api_viewer_navigate(body_bytes)),
     # bidir PR #8 — plot registry writes. Frontend authors via `stores/plotRegistry.ts` on panel
     # mount/unmount; not on the MCP surface (Claude only READS the registry via `list_open_plots`).

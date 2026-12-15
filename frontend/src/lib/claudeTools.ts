@@ -82,6 +82,7 @@ export const CAPABILITIES: Capability[] = [
   { group: 'results', label: 'Your boards, plots, chains and notebooks',
     tools: ['get_analysis_boards', 'get_plot_catalogue', 'list_open_plots', 'get_plot_image', 'get_chains', 'list_notebooks', 'get_notebook'], kiwi: true, terminal: true },
   { group: 'results', label: 'Your figures and how each was made', tools: ['list_figures'], kiwi: true, terminal: true },
+  { group: 'results', label: 'ROI sets and your verdict on each', tools: ['get_rois'], kiwi: true, terminal: true },
 
   { group: 'record', label: 'Frames you shared, and the viewer right now',
     tools: ['get_recent_captures', 'get_capture', 'get_capture_landscape_tiles', 'get_landscape', 'get_viewer_screenshot'], kiwi: true, terminal: true },
@@ -102,6 +103,7 @@ export const CAPABILITIES: Capability[] = [
   { group: 'builds', label: 'An analysis board', tools: ['add_analysis_board'], kiwi: false, terminal: true },
   { group: 'builds', label: 'Plots on a set’s Workbench — marked ✦', tools: ['add_to_workbench'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A figure of a cell — still or strip; changes only its own', tools: ['add_figure', 'set_figure', 'delete_figure'], kiwi: false, terminal: true },
+  { group: 'builds', label: 'An ROI set of events it found, to review in the viewer', tools: ['add_roi_set', 'propose_roi_label'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A gate, filter or X-but-not-Y population — marked ✦; changes only its own', tools: ['add_gate', 'add_boolean_pop', 'add_filter_pop', 'set_gate', 'delete_gate'], kiwi: false, terminal: true },
   // cecelia-autonomous replace_gate: moves a gate set_gate refuses (yours, or one a run read), each call approved
   { group: 'builds', label: 'Redraws a gate of yours you asked it to redo — asks first, with the new count',
