@@ -25,6 +25,16 @@
     end
 end
 
+# `_rounded_uniform` at the edges of its definition, the same hand-worked cases as Python's
+# `RoundedUniformTest` (test_ims_meta.py): interval 8, tol 0.25, so the allowed step is exactly [7, 9];
+# each true time within its stamp's 1 s band. An edge step, where a band collapses to a point, is steady.
+@testset "rounded-stamp uniformity: step bounds and a collapsed band are inclusive" begin
+    @test Cecelia._rounded_uniform([10.0, 8.0], 8.0, 0.25, 1.0)    # true 1, 10, 18: first step exactly 9
+    @test Cecelia._rounded_uniform([6.0, 8.0], 8.0, 0.25, 1.0)     # true 0, 7, 14: first step exactly 7
+    @test !Cecelia._rounded_uniform([10.0, 10.0], 8.0, 0.25, 1.0)  # t2 >= 20 but <= 1 + 9 + 9
+    @test !Cecelia._rounded_uniform([6.0, 6.0], 8.0, 0.25, 1.0)    # t2 <= 13 but >= 0 + 7 + 7
+end
+
 # The OME reader takes an irregular series' steady interval too (the Imaris reader's rule):
 # per-plane DeltaT with a fast start → the steady interval plus the `TimeIncrementIrregular` marker the
 # calibration QC, the T-crop re-index and the metadata dialog's clear already read. A uniform series
