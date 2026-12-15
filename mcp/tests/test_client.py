@@ -100,6 +100,10 @@ class ClientTest(unittest.TestCase):
             ("POST", "/api/notebooks/write"),
             ("POST", "/api/observer/labarchives/set"),
             ("POST", "/api/push/target"),
+            # create-only: a NEW ROI set of Claude's candidates (taken name → _001); replaces only
+            # a set Claude made (409 otherwise) — never a "Find ROIs" run's or the person's reviews
+            ("POST", "/api/rois/add"),
+            ("POST", "/api/rois/review"),  # Claude proposes (claudeLabel, flag); accept/reject are the person's (409)
             ("POST", "/api/viewer/landscape/request"),  # asks the viewer to compute; in-memory reply only
             ("POST", "/api/viewer/marks/cells"),
             ("POST", "/api/viewer/marks/freeform"),

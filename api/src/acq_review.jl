@@ -35,7 +35,7 @@ const ACQ_REVIEW_WITHHELD = Dict(
     "check_claim" => _ACQ_ANALYSIS, "get_module_params" => _ACQ_ANALYSIS, "get_chains" => _ACQ_ANALYSIS,
     "get_object_ids" => _ACQ_ANALYSIS, "get_plot_catalogue" => _ACQ_ANALYSIS,
     "gate_plot" => _ACQ_ANALYSIS, "gate_cells_view" => _ACQ_ANALYSIS, "gate_histogram" => _ACQ_ANALYSIS,
-    "gate_stats" => _ACQ_ANALYSIS, "gate_examples" => _ACQ_ANALYSIS)
+    "gate_stats" => _ACQ_ANALYSIS, "gate_examples" => _ACQ_ANALYSIS, "get_rois" => _ACQ_ANALYSIS)
 acq_review_tools() = String["mcp__" * OBSERVER_MCP_NAME * "__" * t for t in ACQ_REVIEW_TOOLS]
 
 # The two stages a plan's movies can be at (`Cecelia.acq_stage`): a test, the rest still to acquire, or

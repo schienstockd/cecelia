@@ -111,3 +111,131 @@ end
         rm(proj.root; recursive = true, force = true)
     end
 end
+
+# ── ROI sets Claude adds (add_roi_set!, build_roi_set) ────────────────────────────────────────────
+const _ROI_SHAPE = (t = 50, z = 10, y = 100, x = 100)
+_roi_cents() = Dict(11 => (t = 20.0, z = 4.0, y = 30.0, x = 40.0), 12 => (t = 22.0, z = 5.0, y = 34.0, x = 46.0))
+
+@testset "Claude ROI set: ids match the Python roi_id" begin
+    # golden: python/cecelia/utils/roi_utils.py::roi_id(2, 5, box) — sha1 of "2:5:1:2:3:4:0:1"
+    box = Dict("x0" => 1, "x1" => 2, "y0" => 3, "y1" => 4, "z0" => 0, "z1" => 1)
+    @test Cecelia.roi_id(2, 5, box) == "r26029778"
+end
+
+@testset "Claude ROI set: built from object ids, boxes and centres" begin
+    st, set = build_roi_set(Any[Dict{String,Any}("objects" => [11, 12], "reason" => "pieces split off"),
+                                Dict{String,Any}("t0" => 3, "t1" => 60, "center" => Dict("x" => 5, "y" => 95), "radius" => 10),
+                                Dict{String,Any}("t0" => 7, "box" => Dict("x0" => 10, "x1" => 20, "y0" => 10, "y1" => 20))],
+                            _roi_cents(), _ROI_SHAPE; suffix = "frag", value_name = "cells", labels = ["real", "flicker"],
+                            by = _ROI_CLAUDE)
+    @test st == 200
+    r1, r2, r3 = set["rois"]
+    # objects: frames from their own table, box = their centroids padded 10 px / 1 plane
+    @test (r1["t0"], r1["t1"]) == (20, 22) && r1["nObjects"] == 2 && r1["rank"] == 1
+    @test r1["box"] == Dict("x0" => 30, "x1" => 56, "y0" => 20, "y1" => 44, "z0" => 3, "z1" => 6)
+    @test [o["label"] for o in r1["objects"]] == [11, 12] && r1["reason"] == "pieces split off"
+    @test r1["id"] == Cecelia.roi_id(20, 22, r1["box"])
+    # a centre near the edge and frames past the end are clamped to the image
+    @test r2["box"]["x0"] == 0 && r2["box"]["y1"] == 99 && r2["t1"] == 49 && r2["box"]["z1"] == 9
+    @test (r3["t0"], r3["t1"]) == (7, 7) && r3["nObjects"] == 0 && (r3["box"]["z0"], r3["box"]["z1"]) == (0, 9)
+    @test set["labels"] == ["real", "flicker"] && set["madeBy"]["via"] == "claude" && set["valueName"] == "cells"
+    # a centre with a plane: that plane ± 1; a one-pixel-wide box is a box, not an inverted one
+    st, s2 = build_roi_set(Any[Dict{String,Any}("t0" => 1, "center" => Dict("x" => 50, "y" => 50, "z" => 4), "radius" => 3),
+                               Dict{String,Any}("t0" => 1, "box" => Dict("x0" => 10, "x1" => 10, "y0" => 10, "y1" => 12))],
+                           _roi_cents(), _ROI_SHAPE; suffix = "c")
+    @test st == 200 && (s2["rois"][1]["box"]["z0"], s2["rois"][1]["box"]["z1"]) == (3, 5)
+    @test s2["rois"][1]["box"]["x0"] == 47 && s2["rois"][1]["box"]["x1"] == 53 && s2["rois"][1]["box"]["y1"] == 53
+    @test s2["rois"][2]["centroid"]["x"] == 10 && s2["rois"][2]["centroid"]["y"] == 11   # a box's middle
+    @test (s2["rois"][2]["box"]["x0"], s2["rois"][2]["box"]["x1"]) == (10, 10)
+    @test roi_set_claude_made(set) && !roi_set_claude_made(Dict{String,Any}("rois" => Any[]))
+end
+
+@testset "Claude ROI set: stray ids and bad candidates are refused" begin
+    b(r; vn = "cells") = build_roi_set(Any[r], _roi_cents(), _ROI_SHAPE; suffix = "x", value_name = vn)
+    st, msg = b(Dict{String,Any}("objects" => [11, 99]))
+    @test st == 400 && occursin("99", msg) && occursin("rois[1]", msg)
+    @test b(Dict{String,Any}("objects" => [11]); vn = "")[1] == 400                 # ids need a segmentation
+    @test b(Dict{String,Any}("reason" => "nowhere"))[1] == 400                      # no place at all
+    @test b(Dict{String,Any}("t0" => 9, "t1" => 3, "center" => Dict("x" => 1, "y" => 1)))[1] == 400
+    @test b(Dict{String,Any}("objects" => [11], "reason" => "x"^(Cecelia.ROI_REASON_MAX + 1)))[1] == 400
+    @test build_roi_set(Any[], _roi_cents(), _ROI_SHAPE; suffix = "x")[1] == 400
+    @test b(Dict{String,Any}("t0" => 1, "center" => Dict("x" => 5, "y" => 5), "radius" => 0))[1] == 400
+    @test b(Dict{String,Any}("t0" => 1, "box" => Dict("x0" => 9, "x1" => 3, "y0" => 1, "y1" => 4)))[1] == 400   # x alone inverted
+    two = Dict{String,Any}("objects" => [11])
+    @test build_roi_set(Any[two, two], _roi_cents(), _ROI_SHAPE; suffix = "x", value_name = "cells")[1] == 400
+end
+
+@testset "Claude ROI set: names never overwrite, replace only Claude's own" begin
+    @test roi_free_suffix(["a"], "b") == "b"
+    @test roi_free_suffix(["a", "a_001"], "a") == "a_002"
+    @test roi_suffix_ok("frag_events-1") && !roi_suffix_ok("../x") && !roi_suffix_ok("")
+    proj = create_project!(name = "rois-add-$(rand(1000:9999))")
+    s = add_set!(proj; name = "s"); img = add_image!(s; name = "a")
+    img.meta["SizeT"] = "50"; img.meta["SizeZ"] = "10"; img.meta["SizeY"] = "100"; img.meta["SizeX"] = "100"
+    save!(img)
+    try
+        cand = Any[Dict{String,Any}("t0" => 5, "t1" => 9, "center" => Dict("x" => 50, "y" => 50), "reason" => "a split")]
+        st, out = add_roi_set!(img, "frag", cand, _ROI_CLAUDE)
+        @test st == 200 && out.suffix == "frag" && out.nRois == 1 && !out.replaced
+        # the viewer list reads it like a run's set, with the reason and the maker
+        pl = roi_list_payload(img, "frag")
+        @test pl["rois"][1]["reason"] == "a split" && pl["madeBy"]["via"] == "claude"
+        @test pl["geometry"]["shape"]["t"] == 50
+        # a taken name gets a new one; the first set is untouched
+        @test add_roi_set!(img, "frag", cand, _ROI_CLAUDE)[2].suffix == "frag_001"
+        # the person reviews; Claude replaces its own set and the review of the unchanged ROI stays
+        rid = pl["rois"][1]["id"]
+        @test roi_review!(img, "frag", rid, Dict{String,Any}("status" => "accepted"), _ROI_PERSON)[1] == 200
+        st, out = add_roi_set!(img, "frag", cand, _ROI_CLAUDE; replace = true)
+        @test st == 200 && out.replaced && out.suffix == "frag"
+        @test roi_list_payload(img, "frag")["rois"][1]["status"] == "accepted"
+        # …but a replace that moves the reviewed ROI (new frames → new id) would orphan the verdict: refused
+        moved = Any[Dict{String,Any}("t0" => 4, "t1" => 12, "center" => Dict("x" => 50, "y" => 50))]
+        st, msg = add_roi_set!(img, "frag", moved, _ROI_CLAUDE; replace = true)
+        @test st == 409 && occursin(rid, msg)
+        @test roi_list_payload(img, "frag")["rois"][1]["id"] == rid                  # the set is unchanged
+        # same frames and box (same id) but another reason: the verdict would sit on what they never saw
+        reworded = Any[merge(cand[1], Dict{String,Any}("reason" => "a merge, not a split"))]
+        @test add_roi_set!(img, "frag", reworded, _ROI_CLAUDE; replace = true)[1] == 409
+        # same frames, box and reason on another segmentation: the outlines would be other objects
+        @test add_roi_set!(img, "frag", cand, _ROI_CLAUDE; replace = true, value_name = "")[1] == 200   # unchanged: fine
+        img.labels["nuclei"] = ["nuclei.zarr"]
+        @test add_roi_set!(img, "frag", cand, _ROI_CLAUDE; replace = true, value_name = "nuclei")[1] == 409
+        # Claude's own label on an ROI is not a person's verdict: that one may move
+        rid2 = roi_list_payload(img, "frag_001")["rois"][1]["id"]
+        @test roi_review!(img, "frag_001", rid2, Dict{String,Any}("claudeLabel" => Dict{String,Any}(
+            "label" => "artefact", "confidence" => 0.5, "reason" => "r")), _ROI_CLAUDE)[1] == 200
+        @test add_roi_set!(img, "frag_001", moved, _ROI_CLAUDE; replace = true)[1] == 200
+        # a run's set (no madeBy) is never replaced, and a person's call cannot replace Claude's
+        write_json_atomic(img_rois_path(img, "run"), Dict{String,Any}("rois" => Any[]))
+        @test add_roi_set!(img, "run", cand, _ROI_CLAUDE; replace = true)[1] == 409
+        @test add_roi_set!(img, "frag", cand, _ROI_PERSON; replace = true)[1] == 409
+        @test add_roi_set!(img, "../x", cand, _ROI_CLAUDE)[1] == 400
+        @test add_roi_set!(img, "x", Any[Dict{String,Any}("objects" => [1])], _ROI_CLAUDE)[1] == 400   # ids, no segmentation
+        @test add_roi_set!(img, "x", Any[Dict{String,Any}("objects" => [1])], _ROI_CLAUDE; value_name = "nope")[1] == 404
+    finally
+        rm(proj.root; recursive = true, force = true)
+    end
+end
+
+@testset "Claude ROI set: objects are placed from the segmentation's own table" begin
+    fx = fixture_for(:cells, :movie)
+    td = mktempdir(); mkpath(joinpath(td, "labelProps"))
+    cp(fixture_table(fx), joinpath(td, "labelProps", "T.h5ad"))
+    img = CciaImage(; uid = "roiAddT", dir = td)
+    img.label_props = Dict{String,Any}("T" => "T.h5ad", "_active" => "T")
+    img.labels["T"] = ["T.zarr"]   # a registered segmentation (add_roi_set! checks the name)
+    df = label_props(img; value_name = "T") |> view_centroid_cols |> as_df
+    a, b = Int(df.label[1]), Int(df.label[end])
+    st, out = add_roi_set!(img, "ev", Any[Dict{String,Any}("objects" => [a, b])], _ROI_CLAUDE; value_name = "T")
+    @test st == 200
+    r = roi_list_payload(img, "ev"; objects = true)["rois"][1]
+    @test r["objectLabels"] == [a, b]
+    want_t = sort(round.(Int, [df.centroid_t[1], df.centroid_t[end]]))
+    @test (r["t0"], r["t1"]) == (want_t[1], want_t[2])
+    @test r["objects"][1]["x"] ≈ df.centroid_x[1] && r["objects"][2]["y"] ≈ df.centroid_y[end]
+    @test r["box"]["x0"] <= floor(Int, min(df.centroid_x[1], df.centroid_x[end]))
+    stray = maximum(df.label) + 1000
+    st, msg = add_roi_set!(img, "ev2", Any[Dict{String,Any}("objects" => [a, stray])], _ROI_CLAUDE; value_name = "T")
+    @test st == 400 && occursin(string(stray), msg)
+end

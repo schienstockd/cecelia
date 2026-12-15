@@ -17,7 +17,7 @@ import { useFieldDraft } from '../composables/useFieldDraft'
 import { buildFocusViewState } from '../utils/viewer/focusOnCell'
 import { nextIndex, prevIndex, clampIndex, pageSummary } from '../utils/reviewPager'
 import {
-  fetchRois, postRoiReview, filterRois, roiFocusTarget, roiKeyAction, nextRoiId, claudeLabelText, disagrees,
+  fetchRois, postRoiReview, filterRois, roiFocusTarget, roiKeyAction, nextRoiId, claudeLabelText, disagrees, roiRowTip, roiSetByClaude,
   ROI_STATUSES, type RoiChange, type RoiList, type RoiRow, type RoiSpot, type RoiStatus,
 } from '../utils/rois'
 
@@ -106,10 +106,7 @@ const tableRows = computed(() => rows.value.map(r => ({
   nObjects: r.nObjects, frames: `${r.t0}–${r.t1}`, label: r.review?.userLabel ?? '',
   claude: claudeLabelText(r.review) + (disagrees(r.review) ? ' ≠' : ''),
 })))
-const rowTooltip = (row: Record<string, unknown>) => {
-  const r = rows.value.find(x => x.id === row.id)
-  return r?.review?.claudeLabel?.reason ?? `${r?.nObjects ?? 0} objects · score ${r?.score.toFixed(1) ?? ''}`
-}
+const rowTooltip = (row: Record<string, unknown>) => roiRowTip(rows.value.find(x => x.id === row.id))
 
 const STATUS_LABEL: Record<RoiStatus, string> = {
   'pending': 'pending', 'claude-labelled': 'Claude', 'accepted': 'accepted', 'rejected': 'rejected', 'flagged': 'flagged',
@@ -169,6 +166,8 @@ defineExpose({ step, onKey })
                 :aria-pressed="settings.viewerRoiAutoNext" aria-label="Auto-next"
                 v-tooltip.bottom="'Next ROI after accept, reject or flag'"
                 @click="settings.viewerRoiAutoNext = !settings.viewerRoiAutoNext"><i class="pi pi-step-forward" /></button>
+        <span v-if="roiSetByClaude(list)" class="cc-muted cc-fs-2xs"
+              v-tooltip.bottom="list.note || 'Claude added this set — review it like any other'">✦ Claude</span>
         <span class="roi-grow" />
         <button class="cc-btn cc-btn-ghost cc-btn-icon" v-tooltip.bottom="'Previous ROI (↑)'"
                 aria-label="Previous ROI" @click="step(-1)"><i class="pi pi-chevron-left" /></button>
@@ -197,6 +196,7 @@ defineExpose({ step, onKey })
         <div v-if="active.review?.claudeLabel" class="cc-muted cc-fs-3xs">
           Claude: {{ claudeLabelText(active.review) }} — {{ active.review.claudeLabel.reason }}
         </div>
+        <div v-else-if="active.reason" class="cc-muted cc-fs-3xs">✦ {{ active.reason }}</div>
         <!-- one click per label, all in view — re-click the active one to clear it -->
         <ChipSelect :model-value="active.review?.userLabel ?? ''" :options="labelOptions" variant="pill"
                     allow-empty aria-label="Your label for this ROI"
@@ -223,7 +223,7 @@ defineExpose({ step, onKey })
 
     </template>
     <div v-else-if="!loading" class="cc-empty-inline cc-fs-2xs">
-      No ROIs yet — run Find ROIs
+      No ROIs yet — run Find ROIs, or ask Claude for a set
     </div>
   </div>
 </template>
