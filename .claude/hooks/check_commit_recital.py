@@ -103,6 +103,10 @@ _spec = importlib.util.spec_from_file_location(
     "_cecelia_claude_attribution", pathlib.Path(__file__).resolve().with_name("claude_attribution.py"))
 attribution = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(attribution)
+_spec = importlib.util.spec_from_file_location(
+    "_cecelia_pr_leftovers", pathlib.Path(__file__).resolve().with_name("pr_leftovers.py"))
+leftovers = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(leftovers)
 from cecelia.effectiveness.git_context import (  # noqa: E402
     current_branch as _current_branch,
     current_head_sha as _current_head_sha,
@@ -717,6 +721,16 @@ def pr_footer_guard(command: str, cwd: str | None, event: dict) -> str | None:
     return None
 
 
+def leftover_guard(command: str, cwd: str | None) -> str | None:
+    """None to allow, else which lines of this `gh pr create|edit` / `gh api …/pulls` body say a
+    defect was left unfixed without naming its issue, slug or reason (`pr_leftovers`)."""
+    for seg, target in _cecelia_targets(attribution.GH_PR_SEGMENT, command, cwd):
+        reason = leftovers.problem(attribution._body(seg, target))
+        if reason is not None:
+            return reason
+    return None
+
+
 def record_requests(command: str, cwd: str | None, event: dict) -> None:
     """Record the ask behind each `gh pr create` into a cecelia checkout in the request ledger's
     local store (`claude_attribution.record_request`). Never blocks: any error is swallowed."""
@@ -751,7 +765,8 @@ def main(argv: list[str] | None = None) -> int:
         return _EXIT_ALLOW
     command, cwd = data.get("tool_input", {}).get("command", ""), data.get("cwd")
     record_requests(command, cwd, data)
-    reason = guard(command, cwd) or pr_footer_guard(command, cwd, data) or reply_guard(command, cwd, data)
+    reason = (guard(command, cwd) or pr_footer_guard(command, cwd, data) or leftover_guard(command, cwd)
+              or reply_guard(command, cwd, data))
     if reason is not None:
         print(f"check_commit_recital: BLOCKED — {reason}", file=sys.stderr)
         return _EXIT_BLOCK

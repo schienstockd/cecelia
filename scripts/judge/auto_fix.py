@@ -97,8 +97,15 @@ FIX_SCHEMA = {
             "required": ["key", "outcome", "reason"], "additionalProperties": False}},
         "title": {"type": "string"},
         "summary": {"type": "string"},
-        "visual": {"type": "boolean"}},
+        "visual": {"type": "boolean"},
+        # defects seen outside these bugs and not fixed: each is filed as an `agent-found` issue
+        "found": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"title": {"type": "string"}, "where": {"type": "string"}, "what": {"type": "string"}},
+            "required": ["title", "what"], "additionalProperties": False}}},
     "required": ["bugs", "title", "summary", "visual"], "additionalProperties": False}
+#: Where `_work` puts the issues it filed for `found` on the answer (`[(number, title)]`); not a schema field.
+FOUND_KEY = "_found_issues"
 TAGS_SCHEMA = {
     "type": "object",
     "properties": {"tags": {"type": "array", "items": {"type": "string"}}},
@@ -236,7 +243,10 @@ def fix_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch:
     lines += ["", "Report every key. Open each `reason` with one short sentence that says it all (for `left`: "
               "what stopped you); the detail follows. `title` is the commit's subject line; `summary` is its body: what was wrong "
               "and what changed, naming each fixed bug's key. Set `visual` if the fix changes what is drawn on "
-              "screen: the owner looks at those before they merge."]
+              "screen: the owner looks at those before they merge.",
+              "", "A defect you see outside these bugs and don't fix: list it in `found` (`where` as "
+              "path:line, a one-line `title`, `what` goes wrong and how you saw it). Each becomes an issue "
+              "the judge verifies and a later run fixes; one left only in `summary` is lost."]
     return "\n".join(lines)
 
 
@@ -660,6 +670,7 @@ def pr_body(record: dict, bugs: _t.Sequence[dict], answer: dict, stamp: dict | N
     said = {r["key"]: r for r in answer["bugs"]}
     rows = [f"- `{b['key']}` ({b['id']}): **{said.get(b['key'], {}).get('outcome', 'left')}** — "
             f"{said.get(b['key'], {}).get('reason', '')}" for b in bugs]
+    rows += [f"- Found, not fixed: #{n} {t}" for n, t in answer.get(FOUND_KEY) or []]
     return "\n".join([answer["summary"].strip(), "", f"From the weekly judge record of {record['date']}, "
                       "worked unattended by `pixi run judge-review --auto`. Nothing here is merged until you merge it.",
                       *(["", "**Changes what is drawn on screen:** look at it before you merge."]
@@ -963,6 +974,8 @@ class Job(_t.NamedTuple):
     pr_body: _t.Callable[[dict, dict], str]
     handback: _t.Callable[[bool], str]
     on_green: _t.Callable[[dict, str], None] = lambda answer, pr: None
+    #: Files the answer's `found` defects as agent-found issues: `[(number, title)]`.
+    file_found: _t.Callable[[dict], list] = lambda answer: []
     tool: str = "judge-review --auto"
     normalise: _t.Callable[[dict], dict] = lambda answer: answer   # the fix answer, as the rest reads it
     rechecks: bool = False
@@ -999,7 +1012,29 @@ def bug_job(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: s
                commit_message=lambda answer, tags, recital, stamp: commit_message(record, bugs, answer, tags, recital, stamp),
                pr_body=lambda answer, stamp: pr_body(record, bugs, answer, stamp),
                handback=handback, on_green=on_green, normalise=lambda answer: _keyed(answer, bugs), rechecks=True,
-               log_tokens=lambda counts: _log_tokens(record, bugs, counts, auto_log, mark))
+               log_tokens=lambda counts: _log_tokens(record, bugs, counts, auto_log, mark),
+               file_found=file_found)
+
+
+def file_found(answer: dict, gh: "_t.Any | None" = None) -> list[tuple[int, str]]:
+    """File each `found` defect of `answer` as an agent-found issue; `[(number, title)]`. One that
+    can't be filed (the backstop, GitHub down) is printed and skipped: it must not stop the PR."""
+    found = answer.get("found") or []
+    if not found:
+        return []
+    af = _rv._load_sibling("agent_found")
+    gh = gh or _issues.Gh(_issues.repo_slug())
+    out = []
+    for f in found:
+        try:
+            n, _ = af.file_issue(gh, title=f["title"], text=f["what"], where=(f.get("where") or "").strip() or None,
+                                 uids=_issues.known_uids())
+        except (af.AgentFoundError, _issues.GhError) as e:
+            print(f"  found, not filed ({f['title'][:60]}): {e}", file=sys.stderr)
+            continue
+        if n:
+            out.append((n, " ".join(f["title"].split())))
+    return out
 
 
 def worktree_name(bugs: _t.Sequence[dict]) -> str:
@@ -1306,6 +1341,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
     stopped = ship(lambda tags, recital: job.commit_message(answer, tags, recital, stamp))
     if stopped is not None:
         return stopped
+    answer = {**answer, FOUND_KEY: job.file_found(answer)}
     opened = open_pr(branch, answer["title"].strip(), job.pr_body(answer, stamp), tree, sh)
     if opened.returncode != 0:
         return stop(f"gh pr create failed: {_tail(opened)}; branch {branch} is pushed", stage="pushed")

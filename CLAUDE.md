@@ -300,6 +300,16 @@ cleanup nudge (how many worktrees can be removed now), or a PR of yours has just
 suggest `pixi run prune-worktrees` (report first, `--remove` on the maintainer's go-ahead). One line, not a menu — and
 don't run `--remove` unasked. [`docs/DEV.md`](docs/DEV.md) → *Removing worktrees*.
 
+**Found, not fixed → file it.** A defect you see and don't fix in your change (out of scope,
+pre-existing, a sibling you left) gets an issue, not just a line in the PR description:
+`pixi run agent-found -- --title "<what is wrong, where>" --where <path:line> --body-file <file>`
+(what happens, what's right, how you saw it). The weekly judge takes it in, verifies it, and a fix
+run or the maintainer picks it up; the issue closes with the bug. Then put its `#number` on the PR
+line. A recital finding you ship with needs only its slug there (the judge already sweeps it); a
+choice kept on purpose says why (by design, or the `docs/todo` plan that holds it). The Bash guard
+blocks a `gh pr create|edit` body with an unpointed "left as is / out of scope / pre-existing /
+not in this PR" line (`.claude/hooks/pr_leftovers.py`).
+
 **Agents: ask before every commit and before opening/pushing a PR — explicitly, each time; don't
 commit or push proactively.** A "go ahead" to do the work is not approval to commit it.
 

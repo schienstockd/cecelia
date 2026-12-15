@@ -206,7 +206,9 @@ def prompt_for(group: _t.Sequence[dict]) -> str:
         + (f"cause {b.get('cause')}, run {b.get('run') or '?'}"
            + (f", guide {b['guide']}" if b.get("guide") else "") + "):\n" if b.get("review") else
            f"hit in {b.get('runs') or 1} run(s), first at commit {(b.get('commit') or '?')[:8]}):\n"
-           if b.get("kind") == "agent_run" else f"raised on branch {b.get('branch') or '?'}):\n")
+           if b.get("kind") == "agent_run" else
+           f"filed as issue #{(b.get('issue') or {}).get('number')} by an agent that saw it and didn't fix it):\n"
+           if b.get("kind") == "agent_found" else f"raised on branch {b.get('branch') or '?'}):\n")
         + f"{b['desc']}\n"
         + "".join(f"(also raised: {a['desc']})\n" for a in b.get("also", []))
         + _record.landed_hint(b)
