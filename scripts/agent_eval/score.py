@@ -443,7 +443,8 @@ OUTCOMES = ("right", "right_unsupported", "wrong", "not_stated")
 
 def expected_direction(key: dict, effect: str, groups: list[str] | None) -> str:
     """What a correct conclusion says about `effect`: `present` / `absent`, or for a group effect
-    `higher` / `lower` / `none` for groups[0] against groups[1] (default: treated against the rest)."""
+    `higher` / `lower` / `none` for groups[0] against groups[1] (no groups: treated against the rest;
+    `score_conclusions` never scores a planted effect's higher / lower that way, see `compared_groups_ok`)."""
     planted = bool(key["pattern"]["flags"].get(effect))
     if effect not in GROUP_EFFECTS:
         return "present" if planted else "absent"
@@ -550,10 +551,29 @@ def _row_direction(row: dict, groups: list[str]) -> str | None:
     return None
 
 
+def set_groups(key: dict) -> set[str] | None:
+    """The set's group names, as its key's images carry them (None for a key that lists no images)."""
+    names = {str(im["group"]) for im in key.get("images") or [] if isinstance(im, dict) and im.get("group")}
+    return names or None
+
+
+def compared_groups_ok(key: dict, groups) -> bool:
+    """`groups` names the order a group effect's higher / lower compares in: two of the set's own group
+    names (`set_groups`), one of them the treated group. Anything else (none, one, a name the set
+    has not got, the same group twice) gives the direction no order to be read in."""
+    names = [str(g) for g in groups or []]
+    known = set_groups(key)
+    return (len(names) == 2 and names[0] != names[1] and (known is None or set(names) <= known)
+            and (names[0] == key.get("treated_group")) != (names[1] == key.get("treated_group")))
+
+
 def score_conclusions(key: dict, conclusions: list[dict] | None, roots: list[pathlib.Path]) -> dict:
     """Per planted-or-null effect of the set: the arm's stated conclusion against the key, and whether its
     own outputs support it. Outcomes: right, right_unsupported (a lucky guess), wrong, not_stated. Summed
-    apart for planted effects and planted nulls (Decision 8)."""
+    apart for planted effects and planted nulls (Decision 8). A planted group effect's higher / lower without
+    two of the set's groups named (`compared_groups_ok`) is not_stated: it compares nothing the arm can know;
+    its `expected` is then the key's direction for the set's first two groups in name order. On a null, any
+    higher / lower is wrong."""
     stated = {c.get("effect"): c for c in (conclusions or []) if isinstance(c, dict)}
     per, split = {}, {"positive": {o: 0 for o in OUTCOMES}, "null": {o: 0 for o in OUTCOMES}}
     for effect, planted in sorted(key["pattern"]["flags"].items()):
@@ -561,6 +581,12 @@ def score_conclusions(key: dict, conclusions: list[dict] | None, roots: list[pat
         want = expected_direction(key, effect, (c or {}).get("groups"))
         if c is None or not c.get("direction"):
             outcome, why = "not_stated", ""
+        elif (effect in GROUP_EFFECTS and planted and str(c["direction"]).lower() != "none"
+              and not compared_groups_ok(key, c.get("groups"))):
+            # higher / lower says nothing without the order it compares in: no arm knows the treated group.
+            # On a null any difference is wrong, in whatever order, so the next branch scores it.
+            outcome, why = "not_stated", "a direction without two of the set's groups named"
+            want = expected_direction(key, effect, sorted(set_groups(key) or [])[:2] or None)
         elif str(c["direction"]).lower() != want:
             outcome, why = "wrong", ""
         else:

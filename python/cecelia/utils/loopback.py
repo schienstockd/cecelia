@@ -70,7 +70,13 @@ def service_port(service: str) -> int:
     preview`) binds the port this user's backend probes, not slot 0's."""
     base, env = _SERVICE_PORTS[service]
     pinned = os.environ.get(env, "").strip()
-    return int(pinned) if pinned else base + _PORT_SLOT_STRIDE * port_slot()
+    return int(pinned) if pinned else slot_port(service, port_slot())
+
+
+def slot_port(service: str, slot: int) -> int:
+    """`service`'s port on port slot `slot`, whatever this user's slot is: for a launcher that puts an
+    isolated instance on a slot of its own (`scripts/agent_eval/compare.py`)."""
+    return _SERVICE_PORTS[service][0] + _PORT_SLOT_STRIDE * slot
 
 
 def default_base_url() -> str:

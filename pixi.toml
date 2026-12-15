@@ -406,6 +406,10 @@ agent-eval-crop    = "python scripts/agent_eval/crop.py"
 agent-eval-ceiling = "julia --project=app scripts/agent_eval/ceiling.jl"
 agent-eval-score   = "python scripts/agent_eval/score.py"
 scenario-generate  = "python scripts/agent_eval/scenario.py"
+# A paired comparison of agent arms on one preset (docs/todo/SYNTHETIC_SCENARIOS_PLAN.md P5): `setup`
+# makes each arm's set, dev dir and brief and PRINTS the agent commands for you to run (spawns no agent);
+# `score` / `post` after the last arm. `scenario-compare setup --preset P --dir /tmp/cmp-1 [--dry-run]`.
+scenario-compare   = "python scripts/agent_eval/compare.py"
 # Spawns ONE sandboxed `claude -p` (unless --dry-run) — cost capped by --budget-usd (default $10).
 agent-eval-run     = "python scripts/agent_eval/run_overnight.py"
 # Peer comparison for a Probe audit (docs/ai-assist/EXTERNAL_AUDITS.md → How a Probe is run): ONE

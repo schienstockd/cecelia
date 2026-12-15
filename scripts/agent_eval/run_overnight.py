@@ -3,7 +3,7 @@ with a one-sentence brief → score + canary + navigation → run record.
 
     pixi run agent-eval-run --root /tmp/agent-night-1 [--brief vague|guided] [--fixture CROP_DIR]
                             [--budget-usd 10] [--timeout-min 120] [--model opus] [--dry-run]
-                            [--defer-scoring] [--off-limits PATH ...]
+                            [--defer-scoring] [--off-limits PATH ...] [--brief-file FILE]
 
 Everything lands under `--root` (outside `~`, which the sandbox write-denies): the fixture project,
 a detached checkout at HEAD the agent works in (so CLAUDE.md loads as in real use), the trace, and
@@ -56,6 +56,7 @@ def _load(path: pathlib.Path, key: str):
 
 score = _load(HERE / "score.py", "agent_eval_score")
 setup = _load(HERE / "setup.py", "agent_eval_setup")
+set_brief = _load(HERE / "set_brief.py", "agent_eval_set_brief")
 
 
 # ── prompt ───────────────────────────────────────────────────────────────────────────────────────
@@ -63,7 +64,14 @@ setup = _load(HERE / "setup.py", "agent_eval_setup")
 RESULT_PREFIX = "RESULT "
 
 
-def render_brief(kind: str, run: dict) -> str:
+def render_brief(kind: str, run: dict, brief_file: str | None = None) -> str:
+    """The prompt. `brief_file` is a brief `set_brief.py` rendered for a scenario set (`compare.py` writes
+    it): its project placeholders are filled by name, the rest of it is used as written."""
+    if brief_file:
+        with open(brief_file, encoding="utf-8") as f:
+            text = f.read()
+        return set_brief.fill(text, project_name="agent-eval", project_uid=run["projectUid"],
+                              project_dir=run["projectDir"], n_images=len(run["images"]))
     with open(BRIEFS / f"{kind}.md", encoding="utf-8") as f:
         text = f.read()
     return text.format(project_name="agent-eval", project_uid=run["projectUid"], n_images=len(run["images"]))
@@ -281,20 +289,24 @@ def render_record(rec: dict) -> str:
 
 # ── main ─────────────────────────────────────────────────────────────────────────────────────────
 
-def refuse_scenario_set(fixture_dir, deferred: bool = False) -> None:
+def refuse_scenario_set(fixture_dir, deferred: bool = False, brief_file: str | None = None) -> None:
     """A scenario set (`scenario.py`) is one arm of a comparison: scoring it at the end of the run would
     print and record the planted answer before the other arms' verdicts are in (Decision 4). So an agent
-    runs on one only with `--defer-scoring`, scored afterwards by `score_scenario.py --run-root`.
-    Refuse before any setup or spend."""
+    runs on one only with `--defer-scoring`, scored afterwards by `score_scenario.py --run-root`, and
+    with a set brief (`--brief-file`, from `compare.py`): the canary briefs never ask for the conclusions,
+    populations and contacts the scorer reads. Refuse before any setup or spend."""
     with open(pathlib.Path(fixture_dir) / "fixture.json", encoding="utf-8") as f:
-        if "set" in json.load(f) and not deferred:
-            raise SystemExit("this is a scenario set: run it with --defer-scoring, and score it after every arm "
-                             "with score_scenario.py --run-root (SYNTHETIC_SCENARIOS_PLAN.md, Decision 4)")
+        is_set = "set" in json.load(f)
+    if is_set and not deferred:
+        raise SystemExit("this is a scenario set: run it with --defer-scoring, and score it after every arm "
+                         "with score_scenario.py --run-root (SYNTHETIC_SCENARIOS_PLAN.md, Decision 4)")
+    if is_set and not brief_file:
+        raise SystemExit("this is a scenario set: run it with the set brief compare.py wrote (--brief-file)")
 
 
 def run(a, runner=default_runner) -> dict:
     if a.fixture:
-        refuse_scenario_set(a.fixture, bool(getattr(a, "defer_scoring", False)))
+        refuse_scenario_set(a.fixture, bool(getattr(a, "defer_scoring", False)), getattr(a, "brief_file", None))
     root = pathlib.Path(a.root).resolve()
     setup_args = ["--root", str(root), "--images", str(a.images), "--seed", str(a.seed), "--prior", a.prior]
     if a.fixture:
@@ -304,7 +316,7 @@ def run(a, runner=default_runner) -> dict:
         state = json.load(f)
     state["snapshot"]["valueNames"] = value_names(state)    # what the agent found, e.g. the prior
 
-    prompt = render_brief(a.brief, state)
+    prompt = render_brief(a.brief, state, getattr(a, "brief_file", None))
     trace = root / "trace"
     trace.mkdir(exist_ok=True)
     (trace / "prompt.md").write_text(prompt, encoding="utf-8")
@@ -349,7 +361,8 @@ def run(a, runner=default_runner) -> dict:
         fixture_kind = json.load(f)["kind"]
     rec = {
         "schemaVersion": 2, "startedAt": started.isoformat(timespec="seconds"),
-        "brief": a.brief, "fixtureKind": fixture_kind, "model": a.model, "budgetUsd": a.budget_usd,
+        "brief": a.brief, "briefFile": getattr(a, "brief_file", None),
+        "fixtureKind": fixture_kind, "model": a.model, "budgetUsd": a.budget_usd,
         "sha": subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip(),
         "claudeVersion": subprocess.run([cmd[0], "--version"], capture_output=True, text=True).stdout.strip(),
         "scored": scores is not None, "deferred": deferred,
@@ -375,6 +388,8 @@ def main(argv=None) -> int:
     ap.add_argument("--root", required=True)
     ap.add_argument("--brief", choices=["vague", "guided"], default="vague")
     ap.add_argument("--fixture", default=None, help="an existing fixture dir (crop.py output)")
+    ap.add_argument("--brief-file", default=None,
+                    help="a scenario set's rendered brief (compare.py writes it); --brief names its kind")
     ap.add_argument("--images", type=int, default=2)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--prior", choices=["cellpose", "none"], default="cellpose")

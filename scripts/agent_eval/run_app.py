@@ -66,11 +66,16 @@ COHORT_FUNS = ("segment.cellpose", "segment.measureLabels", "tracking.bayesian_t
 DISCOVERY_ENV = "CECELIA_MCP_DISCOVERY"
 
 
-def mcp_config(api_url: str, project_uid: str, prefix: str, discovery: str = "on") -> dict:
+def mcp_config(api_url: str, project_uid: str, prefix: str, discovery: str = "on",
+               dev_dir: str | None = None) -> dict:
+    """`dev_dir`: the config dir of the app `api_url` serves, when it is not this user's own (an arm of a
+    scenario comparison runs its own instance, docs/todo/SYNTHETIC_SCENARIOS_PLAN.md Decision 4): the
+    servers read that instance's API token from it."""
     py = str(REPO / ".pixi" / "envs" / "default" / "bin" / "python3")
     # mcp/ + python/ (`cecelia.utils.loopback`), pinned to this checkout like `observer_mcp_spec` does
     env = {"PYTHONPATH": os.pathsep.join([str(REPO / "mcp"), str(REPO / "python")]),
-           "CECELIA_API_URL": api_url, DISCOVERY_ENV: discovery}
+           "CECELIA_API_URL": api_url, DISCOVERY_ENV: discovery,
+           **({"CECELIA_DEV_DIR": str(dev_dir)} if dev_dir else {})}
     return {"mcpServers": {
         "cecelia-observer": {"command": py, "args": ["-m", "cecelia_mcp.server"],
                              # headless: never re-pair the user's open project
@@ -208,10 +213,15 @@ def run(a) -> dict:
     code_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(REPO), capture_output=True,
                               text=True).stdout.strip() or None
     name = f"Agent run {stamp}"
-    info = {**app_project.build(projects_dir, a.source_project, a.image, name, a.knowledge), "projectName": name}
+    info = {**app_project.build(projects_dir, a.source_project, a.image, name, a.knowledge,
+                                attributes=getattr(a, "keep_attributes", False)), "projectName": name}
     write_json_atomic(root / "run.json", info, indent=2)
     mcp_path = root / "mcp.json"
-    write_json_atomic(mcp_path, mcp_config(a.api_url, info["projectUid"], a.prefix, a.discovery), indent=2)
+    write_json_atomic(mcp_path, mcp_config(a.api_url, info["projectUid"], a.prefix, a.discovery,
+                                           getattr(a, "dev_dir", None)), indent=2)
+    if getattr(a, "brief_file", None):
+        with open(a.brief_file, encoding="utf-8") as f:
+            a.brief = f.read()
     prompt = CONTEXT.format(name=name, n=len(info["images"]), **info) + a.brief
     workdir = root / "cwd"                               # empty: no CLAUDE.md, no repo to read
     workdir.mkdir(exist_ok=True)
@@ -286,6 +296,11 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="append", help="a reviewer checklist item, shown atop the record (repeat)")
     ap.add_argument("--root", required=True)
     ap.add_argument("--brief", default=DEFAULT_BRIEF)
+    ap.add_argument("--brief-file", default=None, help="read the brief from a file (a scenario set's, compare.py)")
+    ap.add_argument("--keep-attributes", action="store_true",
+                    help="keep the images' attributes on the copy (a scenario set's group / replicate)")
+    ap.add_argument("--dev-dir", default=None,
+                    help="the config dir of the instance --api-url serves, when not yours (its API token)")
     ap.add_argument("--budget-usd", type=float, default=15.0)
     ap.add_argument("--timeout-s", type=int, default=3 * 3600)
     ap.add_argument("--model", default=None)
@@ -293,7 +308,11 @@ def main(argv=None) -> int:
     ap.add_argument("--api-url", default=default_base_url())
     ap.add_argument("--claude", default="claude")
     exit_on_sigterm()   # so a stopped run still tears down the agent
-    rec = run(ap.parse_args(argv))
+    a = ap.parse_args(argv)
+    if a.dev_dir:   # this process's own API calls (the record, findings) go to that instance too
+        os.environ["CECELIA_DEV_DIR"] = str(pathlib.Path(a.dev_dir).expanduser().resolve())
+        a.dev_dir = os.environ["CECELIA_DEV_DIR"]
+    rec = run(a)
     t = rec["trace"]
     print(json.dumps({"copy": rec["copy"]["projectUid"], "wallS": rec["wallS"], "costUsd": t["costUsd"],
                       "toolCalls": t["toolCallsTotal"], "toolErrors": t["toolErrors"],
