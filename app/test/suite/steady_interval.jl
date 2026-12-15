@@ -23,6 +23,11 @@
                   (haskey(want, :irregularFrames) ? [collect(Int, r) for r in want.irregularFrames] : nothing)
         end
     end
+    # the documented contract of `_summarise_gaps` (and Python's `summarise_gaps`): no gaps or a
+    # non-positive median is no interval and NOT uniform — `_steady_interval` reads `[2]` of a sub-run
+    @test Cecelia._summarise_gaps(Float64[]) === (nothing, false, nothing)
+    @test Cecelia._summarise_gaps([0.0, 0.0]) === (nothing, false, nothing)
+    @test Cecelia._summarise_gaps(Float64[]; resolution = 1.0) === (nothing, false, nothing)
 end
 
 # The OME reader takes an irregular series' steady interval too (the Imaris reader's rule):
