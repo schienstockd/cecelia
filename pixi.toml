@@ -479,7 +479,7 @@ judge-record = "python scripts/judge/record.py"
 # the background (log in ~/.cecelia-effectiveness/cron/); `recital-console` shows the run's progress.
 judge-review = "python scripts/judge/review.py"
 # File a defect you saw and didn't fix as an `agent-found` issue, locked, under the owner's gh
-# (`-- --title T --where path:line --body-file F`; `--dry-run` prints it). The weekly pass takes it in:
+# (`-- --where path:line --body-file F`, the file's first line the title; `--dry-run` prints it). The weekly pass takes it in:
 # verify, then a fix run or the owner's decide list. CLAUDE.md → Git & commits → *Found, not fixed*.
 agent-found = "python scripts/judge/agent_found.py"
 # Red dependency-bot PRs (Dependabot, update-deps): one unattended session each finds the bump that
