@@ -107,6 +107,9 @@ ALLOWED_ROUTES = frozenset(
         ("GET", "/api/viewer/captures"),   # bidir share-in: newest-first list of what the user shared
         ("GET", "/api/viewer/capture"),    # bidir share-in: one capture envelope + inlined PNG frame
         ("GET", "/api/labels/ids"),        # bidir follow-up: enumerate cell/track ids so mark_cells / mark_tracks stop guessing
+        ("GET", "/api/rois"),              # an image's ROI sets merged with their reviews (get_rois)
+        ("POST", "/api/rois/add"),         # add-only: Claude's candidates as a NEW ROI set (taken name → _001); replaces only a set Claude made
+        ("POST", "/api/rois/review"),      # propose-only for Claude: claudeLabel + flag; accept/reject/label/note are the person's (409)
         ("GET", "/api/viewer/plots"),      # bidir PR #8 — live plot registry; discover mounted panels so mark_plot's plot_id isn't guessed
         ("GET", "/api/blackboard"),        # bidir Part 4 — list a project's blackboard entries (title + version + updatedAt)
         ("GET", "/api/blackboard/entry"),  # bidir Part 4 — read one entry's Markdown (optionally at a snapshot version)
@@ -633,6 +636,26 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
         if sample:
             params["sample"] = "true"
         return self._request("GET", "/api/labels/ids", params)
+
+    def get_rois(self, project_uid: str, image_uid: str, name: str = "", objects: bool = False):
+        params = {"projectUid": project_uid, "imageUid": image_uid}
+        if name:
+            params["suffix"] = name
+        if objects:
+            params["objects"] = "1"
+        return self._request("GET", "/api/rois", params)
+
+    def add_roi_set(self, project_uid: str, image_uid: str, name: str, rois: list, value_name: str = "",
+                    labels: list | None = None, note: str = "", replace: bool = False):
+        body = {"projectUid": project_uid, "imageUid": image_uid, "name": name, "rois": rois,
+                "valueName": value_name, "note": note, "replace": bool(replace)}
+        if labels:
+            body["labels"] = labels
+        return self._request("POST", "/api/rois/add", body=body)
+
+    def propose_roi_label(self, project_uid: str, image_uid: str, name: str, roi_id: str, change: dict):
+        body = {"projectUid": project_uid, "imageUid": image_uid, "suffix": name, "roiId": roi_id, **change}
+        return self._request("POST", "/api/rois/review", body=body)
 
     def get_notebook(self, project_uid: str, file: str):
         # Returns {file, scope, content} — the notebook's current Pluto source (with the user's edits).

@@ -22,6 +22,12 @@ end
     end
     # the slider step: the 1-2-5 at or above spec step × factor (umRange.ts `niceStep`), whole on an int
     @test Cecelia._nice_step(1.0) == 1.0 && Cecelia._nice_step(0.1) == 0.1 && Cecelia._nice_step(3.0) == 5.0
+    # a 2 × 10^k is itself a 1-2-5 value: kept, not bumped to 5 (spec step 10 at ×0.2, 0.2 at ×0.1)
+    # (≈ at 0.02: 10.0^-2 is 0.010000000000000002 in Float64; `_scaled_step` rounds to 6 sigdigits)
+    @test Cecelia._nice_step(2.0) == 2.0 && Cecelia._nice_step(0.02) ≈ 0.02 && Cecelia._nice_step(20.0) == 20.0
+    # niceStep.ts: 1 for a non-positive or non-finite x
+    @test Cecelia._nice_step(0.0) == 1.0 && Cecelia._nice_step(-2.0) == 1.0
+    @test Cecelia._nice_step(Inf) == 1.0 && Cecelia._nice_step(NaN) == 1.0
     @test Cecelia._scaled_step(Dict{String,Any}("type" => "int", "step" => 10), 0.5) == 5.0
     @test Cecelia._scaled_step(Dict{String,Any}("type" => "int", "step" => 1), 0.1) == 1.0
     # the image read: a zero or negative pixel size is no calibration
@@ -99,6 +105,27 @@ end
     @test got["models"]["0"]["cellDiameter"] == 1.0
     @test !haskey(entry, "cellDiameter") && p["models"]["0"] === entry
     @test Cecelia._apply_spec_defaults(Cecelia.CellposeSegment(), p; um_scale = 0.1) !== p
+end
+
+@testset "a new group entry's start — the form's newEntryDefaults rule" begin
+    # child defaults, the group default's first entry at position 0, entryDefaults[min(pos, end)] later;
+    # a seed key that is no sub-param is ignored
+    child = Dict{String,Any}("dia" => 10, "model" => "cyto3")
+    g(first, table) = (; child, first, table)
+    # an empty group default (af_correct's afCombinations) or none: the child defaults
+    @test Cecelia._hp_entry_defaults(g(Dict{String,Any}(), nothing), 0) == child
+    @test Cecelia._hp_entry_defaults(g(nothing, nothing), 0) == child
+    # no entryDefaults (cellpose's models), or an empty list: a later entry starts at the child defaults
+    @test Cecelia._hp_entry_defaults(g(nothing, nothing), 1) == child
+    @test Cecelia._hp_entry_defaults(g(nothing, Any[]), 2) == child
+    # a group default whose entry differs from the child defaults: position 0 takes it
+    first = Dict{String,Any}("0" => Dict{String,Any}("dia" => 4, "junk" => 1))
+    @test Cecelia._hp_entry_defaults(g(first, nothing), 0) == Dict{String,Any}("dia" => 4, "model" => "cyto3")
+    # entryDefaults: position 1 takes entry 2 (1-based), a position past the end takes the last
+    table = Any[Dict{String,Any}("dia" => 6), Dict{String,Any}("dia" => 3, "model" => "nuclei")]
+    @test Cecelia._hp_entry_defaults(g(first, table), 1) == Dict{String,Any}("dia" => 3, "model" => "nuclei")
+    @test Cecelia._hp_entry_defaults(g(first, table), 5) == Dict{String,Any}("dia" => 3, "model" => "nuclei")
+    @test Cecelia._hp_entry_defaults(g(first, table), 0)["dia"] == 4       # position 0: the group default
 end
 
 @testset "a later pass left to the server starts from its position's seed, at the image's scale" begin

@@ -1,7 +1,8 @@
 # ROI discovery + Claude triage
 
 Status: **in progress** (2026-11-08) · P1 merged (#1793: generic discovery task, ROI sidecar + review
-routes, viewer ROI section, containment on mesh contacts); P2–P4 open; §10 (fragmentation events,
+routes, viewer ROI section, containment on mesh contacts); P2 MCP tools + Claude-added ROI sets
+built (Decision 13), montage + box-aware seek + P3–P4 open; §10 (fragmentation events,
 hAiGuB) has open scenarios. Brief:
 [`docs/archive/OPUS_ROI_TRIAGE_PROMPT.md`](../archive/OPUS_ROI_TRIAGE_PROMPT.md). Test case:
 zolIMa / `UMq4v3` (M2b MERTK, cropped; 181 t × 4 c × 35 z × 468 × 467, 0.33 µm xy, 2 µm z, 15 s/frame).
@@ -222,9 +223,24 @@ reviews `{img}/roiReviews/{suffix}.json` (API, under a lock; kept by an analysis
 (P1, built); `GET /api/rois/montage?…&roiId` (P2).
 
 **MCP tools** (P2; each with the add-a-tool checklist — `client.py` `ALLOWED_ROUTES`, the write-set
-test, `guidance.py`, `kiwi_turn.jl`, `docs/inventory/MCP.md`): `roi_list`, `roi_get` (montage +
-JSON), `roi_goto` (seek box + `mark_cells`), `roi_label` (`label` ∈ the set's labels, confidence,
+test, `guidance.py`, `kiwi_turn.jl`, `docs/inventory/MCP.md`): `roi_list` (built: `get_rois`), `roi_get` (montage +
+JSON; open), `roi_goto` (seek box + `mark_cells`; open), `roi_label` (built: `propose_roi_label`; `label` ∈ the set's labels, confidence,
 reason, object_ids, frames).
+
+**Claude's ROI sets (built).** `add_roi_set` → `POST /api/rois/add` → `add_roi_set!`: candidates
+Claude found another way (a scratch detector, a table) written as a set of this same shape, stamped
+`madeBy`, so the person reviews them in the ROI list and records them with *View | ROIs* — the gap a
+fragmentation session hit when its only options were figures or a checklist in a note. Objects are
+named by label id and placed from the segmentation's table (a stray id is refused); the box defaults
+to the objects padded by 10 px / 1 plane. Boxes clamp to the segmentation store's x/y/z when a
+`valueName` is given and its store reads, else to the import's `Size*` meta (frames always to
+`SizeT`), and the shape is widened to cover every named object — the import's SizeZ can be short of
+the store. Ids hash as `roi_utils.roi_id`; a taken name gets `_001` (`numbered_name`); `replace`
+rewrites only Claude's own, and is refused (409) when an ROI the person reviewed would vanish or
+change its objects, reason or segmentation under their verdict. Also built: `get_rois`
+(= `roi_list`; a missing name is an error, never another set) and `propose_roi_label` (= `roi_label`).
+Still open: `roi_goto` (`seek_viewer` takes only t/z, so Claude cannot frame a box — the box-aware
+seek in §8 P2) and the montage below (`add_figure` strips cover it meanwhile, without label ids).
 
 **Montage** (P2), from `render_view_stills` with one spec set: up to 6 timepoints over `[t0, t1]` ×
 (composite, each channel, composite with contours), label ids drawn at centroids, a ±2-plane z-slab,
@@ -247,7 +263,7 @@ travel; the geometry is read from the set server-side (`api/src/movie_rois.jl`).
 | Phase | Scope | Tests |
 |---|---|---|
 | **P1 — built** | `spatialAnalysis.roiDiscovery` (pooled-window HDBSCAN, excess ranking, sites → `rois/{suffix}.json`, QC); `roi_utils` pure core; containment on `contactsMeshes`; `allObs` on the measure picker; `GET /api/rois`, `POST /api/rois/review` (attribution, Claude guard, per-set labels, history, undo); viewer ROI section | py goldens (`test_roi_utils.py`, `test_mesh_containment.py`); Julia dispatch, bad params, QC, review guard, CONTMESH containment; API route test; `utils/rois.ts` |
-| P2 | Montage route; MCP `roi_*`; box-aware `viewer:seek`; a `figure` beside *Min objects* (`tasks/paramFigures.ts`) showing pooled groups at two densities | MCP write-set + guidance tests, montage golden |
+| P2 | Montage route; MCP `roi_get` + `roi_goto` (`get_rois`, `add_roi_set`, `propose_roi_label` built); box-aware `viewer:seek`; a `figure` beside *Min objects* (`tasks/paramFigures.ts`) showing pooled groups at two densities | MCP write-set + guidance tests, montage golden |
 | P3 | Blind toggle, disagreement sort, review CSV export, one-per-site view | export round-trip |
 | P4 | Validation (§6) on UMq4v3 with a CD169 segmentation + containment population | the acceptance bar |
 
@@ -372,3 +388,7 @@ nucleus; the biology of every ROI; any of the scenarios on a second image.
     Why: one clump broken by linking into a chain of events filled the list with near-copies (30
     `mem_clumps` ROIs on UMq4v3 held 12 such pairs; merged, 21 ROIs and 2). A windowed group's
     background is the sum of its parts'. Sites stay as they were — a label for review, not a merge.
+13. **Claude may ADD an ROI set** (amends 7). Candidates Claude found another way become a set of the
+    same shape, stamped `madeBy`, never over another set (a taken name is numbered); objects named by
+    id are checked against the segmentation's table. Replacing is Claude's own set only, and never
+    drops an ROI the person reviewed or changes its objects or reason. The person still decides every ROI; Claude only proposes.

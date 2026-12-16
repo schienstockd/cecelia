@@ -47,6 +47,8 @@ export interface RoiRow {
   nObjects: number
   nFrames?: number
   objectLabels: number[]
+  /** why Claude put this ROI in a set it added */
+  reason?: string
   status: RoiStatus
   review: RoiReview | null
 }
@@ -59,7 +61,20 @@ export interface RoiList {
   labels: string[]
   /** the measures the set was ranked by; empty = by object count */
   rankBy?: string[]
+  /** who added the set — absent on a "Find ROIs" run's; `via: 'claude'` on one Claude added */
+  madeBy?: { via?: string }
+  /** what the set is, in its maker's words */
+  note?: string
   rois: RoiRow[]
+}
+
+/** Was this ROI set added by Claude (not made by a "Find ROIs" run)? */
+export const roiSetByClaude = (l: RoiList | null | undefined): boolean => l?.madeBy?.via === 'claude'
+
+/** A row's hover text: Claude's label reason, else why Claude listed it, else its size and score. */
+export function roiRowTip(r: RoiRow | undefined): string {
+  if (!r) return ''
+  return r.review?.claudeLabel?.reason ?? r.reason ?? `${r.nObjects} objects · score ${r.score.toFixed(1)}`
 }
 
 const EMPTY: RoiList = { suffix: 'default', suffixes: [], labels: [], rois: [] }

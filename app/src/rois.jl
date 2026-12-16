@@ -271,11 +271,300 @@ function roi_list_payload(img::CciaImage, suffix::AbstractString; objects::Bool 
         objects || delete!(row, "objects")
         push!(rows, row)
     end
-    for k in ("version", "generatedAt", "params", "geometry", "valueName", "rankBy")
+    for k in ("version", "generatedAt", "params", "geometry", "valueName", "rankBy", "madeBy", "note")
         haskey(set, k) && (out[k] = set[k])
     end
     out["labels"] = roi_set_labels(set)
     out["rois"] = rows
     out["orphaned"] = Dict{String,Any}(k => v for (k, v) in reviews if !(k in ids))
     out
+end
+
+# ── ROI sets Claude adds (docs/todo/ROI_TRIAGE_PLAN.md §7 → *Claude's ROI sets*) ─────────────────
+#
+# A "Find ROIs" run is not the only way to a list worth stepping through: Claude, looking at the
+# data another way (a fragmentation detector in scratch, a table of tracks), ends with candidate
+# events — an image, frames, a place, the object ids. `add_roi_set!` writes those as an ROI set of
+# the same shape, so the person reviews them in the viewer's ROI list (accept / reject, labels,
+# keys) and records them with *View | ROIs*, exactly like a run's set. Rules:
+#
+# - Claude names objects by label id; their frames and places come from the segmentation's own table
+#   (`label_props`), so an id that is not there is refused, never stored.
+# - The set records who made it (`madeBy`); it never overwrites an existing set — a taken name gets
+#   `_001`, `_002`, … — except Claude's own (`replace = true`), whose reviews stay keyed by ROI id.
+
+const ROI_ADD_MAX_ROIS = 500
+const ROI_ADD_MAX_OBJECTS = 500
+const ROI_SET_NOTE_MAX = 2048
+# Padding about an ROI's objects when no box is given, in L0 pixels (xy) and planes (z): a box is
+# judged by what surrounds it, and the movies widen it further (`ROI_CONTEXT_MIN_PX`).
+const ROI_ADD_PAD_XY = 10
+const ROI_ADD_PAD_Z = 1
+const _ROI_SUFFIX_RE = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+# An image size the import did not record: nothing is clamped to it (a guess of 1 frame would pin
+# every ROI to frame 0), and a box with no planes given gets plane 0 only.
+const _ROI_SIZE_UNKNOWN = Int(typemax(Int32))
+
+"""
+    roi_id(t0, t1, box) -> String
+
+Stable ROI id from the time window and box — the Python `roi_utils.roi_id`, so a set Claude adds and
+a run's set name the same ROI the same way, and a replaced set keeps the reviews of unchanged ROIs.
+"""
+function roi_id(t0::Integer, t1::Integer, box::AbstractDict)::String
+    key = "$(Int(t0)):$(Int(t1)):" * join((string(Int(box[k])) for k in ("x0", "x1", "y0", "y1", "z0", "z1")), ":")
+    "r" * bytes2hex(SHA.sha1(key))[1:8]
+end
+
+"""Is `s` a usable ROI set name (a file stem: letters, digits, `_ . -`, ≤ 64 characters)?"""
+roi_suffix_ok(s::AbstractString)::Bool = occursin(_ROI_SUFFIX_RE, s)
+
+"""
+    roi_free_suffix(taken, want) -> String
+
+`want`, or the first `want_001`, `want_002`, … not in `taken` — `numbered_name`, the movies' and
+figures' never-overwrite rule.
+"""
+roi_free_suffix(taken, want::AbstractString)::String = numbered_name(want, in(taken))
+
+"""
+    roi_shape_covering(shape, centroids) -> NamedTuple
+
+`shape` widened on each axis to hold every object in `centroids` (label → `(; t, z, y, x)`): the
+segmentation's own table proves those frames and planes exist, so a size recorded too small (the
+import's `SizeZ` can be under the store's) never clamps an object out of its own ROI.
+"""
+function roi_shape_covering(shape, centroids::AbstractDict)
+    isempty(centroids) && return shape
+    top(k) = maximum(floor(Int, getfield(c, k)) for c in values(centroids)) + 1
+    (t = max(shape.t, top(:t)), z = max(shape.z, top(:z)), y = max(shape.y, top(:y)), x = max(shape.x, top(:x)))
+end
+
+_roi_last_plane(shape) = shape.z == _ROI_SIZE_UNKNOWN ? 0 : shape.z - 1
+_roi_num(v) = v isa Real && isfinite(v) ? Float64(v) : nothing
+_roi_int(v) = v isa Integer ? Int(v) : (v isa Real && isfinite(v) && isinteger(v) ? Int(v) : nothing)
+
+"""
+    build_roi_set(rois_in, centroids, shape; suffix, value_name, labels, note, by, at) -> (status, set_or_error)
+
+Turn Claude's candidates into an ROI set (`rois/{suffix}.json` shape). Pure: `centroids` maps each
+object label it names to `(; t, z, y, x)` in L0 pixels (from the segmentation's table), `shape` is
+`(; t, z, y, x)` in pixels. Each candidate in `rois_in` gives any of:
+
+- `objects`: label ids — their frames and places; refused (400) when an id is not in `centroids`
+- `t0`, `t1`: the frames (default: the objects' first and last frame)
+- `box`: `{x0, x1, y0, y1, z0, z1}` inclusive L0 pixels, or `center` `{x, y, z}` + `radius` (px);
+  default: the objects' centroids padded by $(ROI_ADD_PAD_XY) px ($(ROI_ADD_PAD_Z) plane)
+- `reason`: why it is a candidate (≤ $(ROI_REASON_MAX) characters), shown on the row
+- `score`: Claude's ranking number (default: none — ranked in the order given)
+
+Everything is clamped to `shape`. The order given is the rank. Returns `(200, set)`, else a 400 and
+the reason, naming the candidate (1-based) at fault.
+"""
+function build_roi_set(rois_in::AbstractVector, centroids::AbstractDict, shape;
+                       suffix::AbstractString, value_name::AbstractString = "",
+                       labels::AbstractVector{<:AbstractString} = roi_review_labels(ROI_LABELS_DEFAULT),
+                       note::AbstractString = "", by::AbstractDict = Dict{String,Any}(),
+                       at::String = string(now()))
+    isempty(rois_in) && return (400, "rois: give at least one ROI")
+    length(rois_in) > ROI_ADD_MAX_ROIS && return (400, "rois: at most $(ROI_ADD_MAX_ROIS) ROIs in one set")
+    length(note) > ROI_SET_NOTE_MAX && return (400, "note exceeds $(ROI_SET_NOTE_MAX) characters")
+    shape = roi_shape_covering(shape, centroids)
+    clampi(v, n) = clamp(v, 0, max(0, n - 1))
+    out = Any[]
+    seen = Set{String}()
+    for (i, r) in enumerate(rois_in)
+        at_i = "rois[$(i)]"
+        r isa AbstractDict || return (400, "$(at_i) must be an object")
+        rg(k) = get(r, k, get(r, Symbol(k), nothing))
+        ids_in = something(rg("objects"), Any[])
+        ids_in isa AbstractVector || return (400, "$(at_i).objects must be a list of label ids")
+        length(ids_in) > ROI_ADD_MAX_OBJECTS && return (400, "$(at_i).objects: at most $(ROI_ADD_MAX_OBJECTS)")
+        ids = Int[]
+        for o in ids_in
+            l = _roi_int(o)
+            l === nothing && return (400, "$(at_i).objects must be label ids (integers)")
+            push!(ids, l)
+        end
+        !isempty(ids) && isempty(value_name) && return (400, "valueName required to name objects")
+        missing_ids = [l for l in ids if !haskey(centroids, l)]
+        isempty(missing_ids) ||
+            return (400, "$(at_i).objects not in $(value_name): $(join(string.(missing_ids), ", "))")
+        objs = [(label = l, c = centroids[l]) for l in ids]
+
+        t0, t1 = _roi_int(rg("t0")), _roi_int(rg("t1"))
+        if isempty(objs)
+            t0 === nothing && return (400, "$(at_i): give t0 (and t1) or objects")
+            t1 === nothing && (t1 = t0)
+        else
+            ts = [Int(round(o.c.t)) for o in objs]
+            t0 === nothing && (t0 = minimum(ts))
+            t1 === nothing && (t1 = maximum(ts))
+        end
+        t0 > t1 && return (400, "$(at_i): t0 > t1")
+        t0, t1 = clampi(t0, shape.t), clampi(t1, shape.t)
+
+        box = rg("box"); center = rg("center")
+        bx = if box isa AbstractDict
+            bg(k) = _roi_num(get(box, k, get(box, Symbol(k), nothing)))
+            vals = Dict(k => bg(k) for k in ("x0", "x1", "y0", "y1"))
+            any(isnothing, values(vals)) && return (400, "$(at_i).box needs x0, x1, y0, y1 (z0, z1 optional)")
+            z0 = something(bg("z0"), 0.0); z1 = something(bg("z1"), Float64(_roi_last_plane(shape)))
+            (x0 = vals["x0"], x1 = vals["x1"], y0 = vals["y0"], y1 = vals["y1"], z0 = z0, z1 = z1)
+        elseif center isa AbstractDict
+            cg(k) = _roi_num(get(center, k, get(center, Symbol(k), nothing)))
+            cx, cy = cg("x"), cg("y")
+            (cx === nothing || cy === nothing) && return (400, "$(at_i).center needs x and y")
+            rad = something(_roi_num(rg("radius")), 16.0)
+            rad > 0 || return (400, "$(at_i).radius must be positive")
+            cz = cg("z")
+            (x0 = cx - rad, x1 = cx + rad, y0 = cy - rad, y1 = cy + rad,
+             z0 = cz === nothing ? 0.0 : cz - ROI_ADD_PAD_Z, z1 = cz === nothing ? Float64(_roi_last_plane(shape)) : cz + ROI_ADD_PAD_Z)
+        elseif !isempty(objs)
+            xs = [o.c.x for o in objs]; ys = [o.c.y for o in objs]; zs = [o.c.z for o in objs]
+            (x0 = minimum(xs) - ROI_ADD_PAD_XY, x1 = maximum(xs) + ROI_ADD_PAD_XY,
+             y0 = minimum(ys) - ROI_ADD_PAD_XY, y1 = maximum(ys) + ROI_ADD_PAD_XY,
+             z0 = minimum(zs) - ROI_ADD_PAD_Z, z1 = maximum(zs) + ROI_ADD_PAD_Z)
+        else
+            return (400, "$(at_i): give a box, a center, or objects")
+        end
+        b = Dict{String,Any}("x0" => clampi(floor(Int, bx.x0), shape.x), "x1" => clampi(ceil(Int, bx.x1), shape.x),
+                             "y0" => clampi(floor(Int, bx.y0), shape.y), "y1" => clampi(ceil(Int, bx.y1), shape.y),
+                             "z0" => clampi(floor(Int, bx.z0), shape.z), "z1" => clampi(ceil(Int, bx.z1), shape.z))
+        (b["x0"] > b["x1"] || b["y0"] > b["y1"] || b["z0"] > b["z1"]) && return (400, "$(at_i).box is inverted")
+
+        reason = String(strip(String(something(rg("reason"), ""))))
+        length(reason) > ROI_REASON_MAX && return (400, "$(at_i).reason exceeds $(ROI_REASON_MAX) characters")
+        score = rg("score")
+        score === nothing || _roi_num(score) !== nothing || return (400, "$(at_i).score must be a number")
+
+        id = roi_id(t0, t1, b)
+        id in seen && return (400, "$(at_i) repeats an earlier ROI (same frames and box)")
+        push!(seen, id)
+        cen = isempty(objs) ?
+            Dict{String,Any}("t" => (t0 + t1) / 2, "z" => (b["z0"] + b["z1"]) / 2,
+                             "y" => (b["y0"] + b["y1"]) / 2, "x" => (b["x0"] + b["x1"]) / 2) :
+            Dict{String,Any}(k => sum(getfield(o.c, Symbol(k)) for o in objs) / length(objs) for k in ("t", "z", "y", "x"))
+        row = Dict{String,Any}(
+            "id" => id, "rank" => i, "site" => i, "score" => score === nothing ? 0.0 : Float64(score),
+            "t0" => t0, "t1" => t1, "box" => b, "centroid" => cen,
+            "nObjects" => length(objs), "nFrames" => isempty(objs) ? t1 - t0 + 1 : length(unique(round(Int, o.c.t) for o in objs)),
+            "objects" => [Dict{String,Any}("label" => o.label, "t" => round(Int, o.c.t), "x" => o.c.x,
+                                           "y" => o.c.y, "z" => o.c.z) for o in objs])
+        isempty(reason) || (row["reason"] = reason)
+        push!(out, row)
+    end
+    set = Dict{String,Any}(
+        "version" => 2, "suffix" => String(suffix), "valueName" => String(value_name), "generatedAt" => at,
+        "params" => Dict{String,Any}(), "labels" => collect(String, labels), "rankBy" => String[],
+        "madeBy" => by, "rois" => out)
+    isempty(strip(note)) || (set["note"] = String(strip(note)))
+    (200, set)
+end
+
+# Does a replaced ROI show the person what they reviewed: the same objects and the same reason?
+_roi_same_content(a, b)::Bool = _roi_labels(a) == _roi_labels(b) && get(a, "reason", "") == get(b, "reason", "")
+
+"""
+    roi_person_reviewed(reviews, keep_ids) -> Vector{String}
+
+The ROI ids, not in `keep_ids`, whose review carries a change a person made (any history entry not by
+Claude) — what replacing a set without them would orphan from the person's list. Sorted.
+"""
+function roi_person_reviewed(reviews::AbstractDict, keep_ids)::Vector{String}
+    sort!([String(id) for (id, rev) in reviews
+           if !(String(id) in keep_ids) && rev isa AbstractDict &&
+              any(h -> !_by_claude(get(h, "by", nothing)), get(rev, "history", Any[]))])
+end
+
+"""
+    roi_set_claude_made(set) -> Bool
+
+Was this ROI set added by Claude (`madeBy.via == "claude"`)? A "Find ROIs" run's set has no `madeBy`.
+"""
+roi_set_claude_made(set)::Bool = set isa AbstractDict && _by_claude(get(set, "madeBy", nothing))
+
+# The image's size in L0 pixels per axis: the label store's x/y/z when the caller read them
+# (`store_dims`, `(; nX, nY, nZ)` — the store wins, the import's meta can disagree on SizeZ), else the
+# import's `Size*` meta (as `img_axes` reads it); an axis neither records is `_ROI_SIZE_UNKNOWN`, so
+# nothing is clamped on a guess.
+function _roi_image_shape(img::CciaImage, store_dims = nothing)
+    g(k) = (v = get(img.meta, k, nothing); something(v === nothing || v == "" ? nothing : tryparse_i(v), _ROI_SIZE_UNKNOWN))
+    store_dims === nothing && return (t = g("SizeT"), z = g("SizeZ"), y = g("SizeY"), x = g("SizeX"))
+    (t = g("SizeT"), z = Int(store_dims.nZ), y = Int(store_dims.nY), x = Int(store_dims.nX))
+end
+
+# Object label → (; t, z, y, x) L0 pixels, for the labels asked, from the segmentation's table.
+function _roi_object_centroids(img::CciaImage, value_name::AbstractString, labels::AbstractVector{<:Integer})
+    out = Dict{Int,NamedTuple{(:t, :z, :y, :x),NTuple{4,Float64}}}()
+    isempty(labels) && return out
+    df = label_props(img; value_name = value_name) |> view_centroid_cols |> lp -> filter_rows(lp, unique(labels)) |> as_df
+    col(n) = n in names(df) ? Float64.(coalesce.(df[!, n], NaN)) : zeros(nrow(df))
+    t, z, y, x = col("centroid_t"), col("centroid_z"), col("centroid_y"), col("centroid_x")
+    for (k, l) in enumerate(Int.(df.label))
+        all(isfinite, (t[k], z[k], y[k], x[k])) && (out[l] = (t = t[k], z = z[k], y = y[k], x = x[k]))
+    end
+    out
+end
+
+"""
+    add_roi_set!(img, name, rois_in, by; value_name, labels, note, replace, store_dims) -> (status, payload_or_error)
+
+Write Claude's candidates as the ROI set `name` (see `build_roi_set`): a taken name gets `_001`, …;
+`store_dims` is the segmentation store's `(; nX, nY, nZ)` when the caller could read it;
+`replace = true` overwrites the set `name` only when Claude made it (else 409). Returns
+`(200, (; suffix, nRois, replaced))`; 400 on a bad candidate, 404 on an unknown segmentation.
+"""
+function add_roi_set!(img::CciaImage, name::AbstractString, rois_in::AbstractVector, by::AbstractDict;
+                      value_name::AbstractString = "", labels::AbstractVector = String[],
+                      note::AbstractString = "", replace::Bool = false, store_dims = nothing)
+    roi_suffix_ok(name) || return (400, "name must be letters, digits, _ . - (≤ 64 characters)")
+    !isempty(value_name) && !haskey(img.labels, value_name) && return (404, "no segmentation $(value_name) on this image")
+    labs = isempty(labels) ? roi_review_labels(ROI_LABELS_DEFAULT) : roi_review_labels(join(string.(labels), ","))
+    ids = Int[]
+    for r in rois_in
+        r isa AbstractDict || continue
+        os = get(r, "objects", get(r, :objects, nothing))
+        os isa AbstractVector && append!(ids, [Int(o) for o in os if _roi_int(o) !== nothing])
+    end
+    cents = isempty(ids) || isempty(value_name) ? Dict{Int,Any}() : _roi_object_centroids(img, value_name, ids)
+    lock(_ROI_REVIEWS_LOCK) do
+        taken = img_rois_suffixes(img)
+        replaced = false
+        suffix = if replace && name in taken
+            roi_set_claude_made(load_roi_set(img, name)) && _by_claude(by) ||
+                return (409, "the ROI set $(name) is not one Claude made; add a new one instead")
+            replaced = true
+            String(name)
+        else
+            roi_free_suffix(taken, name)
+        end
+        shape = roi_shape_covering(_roi_image_shape(img, store_dims), cents)
+        st, set = build_roi_set(rois_in, cents, shape; suffix = suffix, value_name = value_name,
+                                labels = labs, note = note, by = by)
+        st == 200 || return (st, set)
+        if replaced
+            # an id hashes the frames and box, so a moved ROI is a new one: refuse to orphan a verdict
+            # the person gave (their decision, label or note) rather than drop it from their list — or
+            # to keep it on an ROI whose objects or reason changed under it
+            old = something(load_roi_set(img, suffix), Dict{String,Any}())
+            old_rows = Dict(String(r["id"]) => r for r in get(old, "rois", Any[]))
+            # label ids mean nothing across segmentations: another valueName changes every ROI's objects
+            same_seg = get(old, "valueName", "") == value_name
+            ids = Set(String(r["id"]) for r in set["rois"]
+                      if !haskey(old_rows, String(r["id"])) || (same_seg && _roi_same_content(old_rows[String(r["id"])], r)))
+            lost = roi_person_reviewed(load_roi_reviews(img, suffix), ids)
+            isempty(lost) || return (409, "replacing $(suffix) would drop or change the person's reviewed ROI " *
+                "$(join(lost, ", ")); keep those ROIs as they are (frames, box, objects, reason), or add a new set")
+        end
+        sizes, min_per_frame = img_physical_sizes(img)
+        set["geometry"] = Dict{String,Any}(
+            "shape" => Dict{String,Any}(String(k) => v for (k, v) in pairs(shape) if v != _ROI_SIZE_UNKNOWN),
+            "umPerPx" => Dict{String,Any}("z" => sizes[1], "y" => sizes[2], "x" => sizes[3]),
+            "frameIntervalS" => min_per_frame * 60)
+        p = img_rois_path(img, suffix)
+        mkpath(dirname(p))
+        write_json_atomic(p, set)
+        (200, (; suffix, nRois = length(set["rois"]), replaced))
+    end
 end

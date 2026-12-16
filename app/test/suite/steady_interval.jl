@@ -23,6 +23,21 @@
                   (haskey(want, :irregularFrames) ? [collect(Int, r) for r in want.irregularFrames] : nothing)
         end
     end
+    # the documented contract of `_summarise_gaps` (and Python's `summarise_gaps`): no gaps or a
+    # non-positive median is no interval and NOT uniform — `_steady_interval` reads `[2]` of a sub-run
+    @test Cecelia._summarise_gaps(Float64[]) === (nothing, false, nothing)
+    @test Cecelia._summarise_gaps([0.0, 0.0]) === (nothing, false, nothing)
+    @test Cecelia._summarise_gaps(Float64[]; resolution = 1.0) === (nothing, false, nothing)
+end
+
+# `_rounded_uniform` at the edges of its definition, the same hand-worked cases as Python's
+# `RoundedUniformTest` (test_ims_meta.py): interval 8, tol 0.25, so the allowed step is exactly [7, 9];
+# each true time within its stamp's 1 s band. An edge step, where a band collapses to a point, is steady.
+@testset "rounded-stamp uniformity: step bounds and a collapsed band are inclusive" begin
+    @test Cecelia._rounded_uniform([10.0, 8.0], 8.0, 0.25, 1.0)    # true 1, 10, 18: first step exactly 9
+    @test Cecelia._rounded_uniform([6.0, 8.0], 8.0, 0.25, 1.0)     # true 0, 7, 14: first step exactly 7
+    @test !Cecelia._rounded_uniform([10.0, 10.0], 8.0, 0.25, 1.0)  # t2 >= 20 but <= 1 + 9 + 9
+    @test !Cecelia._rounded_uniform([6.0, 6.0], 8.0, 0.25, 1.0)    # t2 <= 13 but >= 0 + 7 + 7
 end
 
 # The OME reader takes an irregular series' steady interval too (the Imaris reader's rule):

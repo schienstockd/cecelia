@@ -68,7 +68,12 @@ The test used a throwaway session (Haiku, two one-word turns).
    - `! pixi run park "<message>"` overrides it for one session.
 3. **Release resumes, it does not re-prompt.** `pixi run release` checks every parked record:
    - window still open (`claude agents --json` lists it, not as background): skipped and listed, never copied;
-   - its PR already merged: marked finished, not resumed. A resume that fails (a session that is gone)
+   - its PR already merged: resumed all the same (changed 2026-12-16). Sessions get parked right
+     after a merge with more work queued, and a finished one costs one turn to say so. `merged` reads
+     the checkout the session works in now (`session_checkout`: queued work goes on a fresh branch)
+     and counts a PR merged since the release; `finish` also counts the earlier PR while the head is
+     still its head (an idle session that committed nothing, unless the usage limit stopped it:
+     `park-resume` gets that one). A resume that fails (a session that is gone)
      prints the reason and stays parked; `pixi run parked -- --drop <name>` takes it out;
    - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd.
    Release then appends `{message, time, short id}` to the record's `releases` list, and prints one line per session.
@@ -98,8 +103,8 @@ The test used a throwaway session (Haiku, two one-word turns).
 8. **The night ends with a tidy (added 2026-12-03, his ask).** `cron_pass.sh` runs
    `pixi run park-finish` and then `pixi run prune-worktrees --remove` after the nightly fix window and
    after a weekly pass's fixers, and the 20:00 unit runs `prune-worktrees --remove` after releasing.
-   - `park-finish` stops each released background session whose PR merged at its worktree's head and
-     is idle, and marks its record `finished`. A stopped session keeps its conversation. Records are
+   - `park-finish` stops each released background session whose PR merged (`park.merged`, decision 3)
+     and is idle, and marks its record `finished`. A stopped session keeps its conversation. Records are
      never deleted: their `releases` are the ledger's marker (decision 6) for any later rescan.
    - A live session keeps its worktree *in use*, so without the stop nothing a released session
      worked in could ever be pruned.
