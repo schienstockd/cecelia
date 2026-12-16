@@ -451,9 +451,12 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
             {"projectUid": project_uid, "imageUid": image_uid, "fun": fun, "maxBytes": max_bytes},
         )
 
-    def get_task_history(self, project_uid: str, limit: int | None = None):
+    def get_task_history(self, project_uid: str, limit: int | None = None, image_uid: str = "",
+                         fun: str = "", output_name: str = ""):
         return self._request(
-            "GET", "/api/tasks/history", {"projectUid": project_uid, "limit": limit}
+            "GET", "/api/tasks/history",
+            {"projectUid": project_uid, "limit": limit, "imageUid": image_uid or None,
+             "fun": fun or None, "outputName": output_name or None},
         )
 
     def get_version(self) -> dict:

@@ -536,6 +536,18 @@ class ClientTest(unittest.TestCase):
             self.c.get_task_history("p", limit=5)
         self.assertIn("limit=5", u.call_args[0][0].full_url)
 
+    def test_task_history_sends_only_the_filters_given(self):
+        with _patch_urlopen({"history": []}) as u:
+            self.c.get_task_history("p")
+        url = u.call_args[0][0].full_url
+        for k in ("imageUid", "fun=", "outputName"):
+            self.assertNotIn(k, url)
+        with _patch_urlopen({"history": []}) as u:
+            self.c.get_task_history("p", None, "img1", "segment.coastalMeasure", "Bcells")
+        url = u.call_args[0][0].full_url
+        for k in ("imageUid=img1", "fun=segment.coastalMeasure", "outputName=Bcells"):
+            self.assertIn(k, url)
+
     def test_module_params_builds_url_and_trims_spec(self):
         self.assertIn(("GET", "/api/tasks/definitions"), ALLOWED_ROUTES)
         raw = {"tracking": [{

@@ -130,7 +130,8 @@ get_image_info (channels, dimensions, acquisition; a crop's source image + pixel
 be grouped by), get_experiment_design (the set's question, and which attributes are its group, unit \
 and parents), find_object (where a uid the user quotes lives — one call, never a sweep over \
 projects), list_projects.
-- How the data was produced: get_task_history, get_task_log, get_recent_logs (a Julia-side crash \
+- How the data was produced: get_task_history (the params behind any output — filter by \
+image_uid / fun / output_name; never read the project folder for them), get_task_log, get_recent_logs (a Julia-side crash \
 lands here, NOT in the task log; `detail` is the stacktrace, `source` the process that spoke: \
 backend, napari, preview, runner or notebooks), get_analysis_lineage (the pipeline behind an \
 image; `rollup.divergences` for the odd image out; per-image `stale` lists results made from an \

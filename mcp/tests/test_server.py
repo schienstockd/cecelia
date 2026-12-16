@@ -416,6 +416,15 @@ class TruncationIsSaidTest(unittest.TestCase):
             out = server.get_task_history("p", 1)
         self.assertEqual({"count": 1, "total": 2, "truncated": True, "history": [{"fun": "f"}]}, out)
 
+    def test_task_history_passes_its_filters_to_the_route(self):
+        seen = []
+        def fake(*a):
+            seen.append(a)
+            return {"history": []}
+        with unittest.mock.patch.object(server._client, "get_task_history", fake):
+            server.get_task_history("p", image_uid="i1", fun="segment.cellpose", output_name="Bcells")
+        self.assertEqual(("p", 100, "i1", "segment.cellpose", "Bcells"), seen[0])
+
 
 class ToolErrorSurfacingTest(unittest.TestCase):
     """mcp 2.x hides any non-`ToolError` message behind `Error executing tool <name>`. The client's

@@ -534,8 +534,14 @@ function api_images_tasklog(req::HTTP.Request)
                         exists=true, content, bytes=sizeof(content), totalBytes=total_bytes, truncated))
 end
 
-# GET /api/tasks/history?projectUid[&limit] → recent task runs across all images, newest first.
-# Aggregates each image's runlog.json (fun, valueName, timestamp) plus the image's current status.
+# GET /api/tasks/history?projectUid[&limit][&imageUid][&fun][&outputName] → recent task runs across
+# all images, newest first. Aggregates each image's runlog.json (fun, valueName, timestamp) plus the
+# image's current status. Each returned row carries `outputName`, what that run wrote
+# (`run_entry_output_name`; `valueName` is usually the INPUT version it read). `imageUid` / `fun` /
+# `outputName` (each exact, any combination) narrow the rows BEFORE `limit` and `total` apply, and a
+# filtered read also searches the rotated archive (`read_run_log_history`): "which params made this
+# output?" is then one small read, not a project-wide page the run may sit beyond. Unfiltered, it is
+# the recent window, as the other history views.
 # Read-only; backs the MCP observer's get_task_history tool. (Attempt counts arrive with the
 # per-node counter in a later slice.) limit caps the returned RUNS (default 100); `total` and
 # `truncated` say when it did, so a capped list never reads as the whole history. `skipped` rows (asked
@@ -553,30 +559,42 @@ function api_tasks_history(req::HTTP.Request)
     end
     # run-log entries may deserialise with String or Symbol keys depending on the JSON3 path — try both
     _rl(e, k) = (v = get(e, k, get(e, Symbol(k), nothing)); v === nothing ? "" : String(v))
+    # the optional narrowing filters — each exact, "" = any
+    want_img, want_fun, want_out = (get(query, k, "") for k in ("imageUid", "fun", "outputName"))
+    filtered = !(isempty(want_img) && isempty(want_fun) && isempty(want_out))
+    tasks = Dict{String,Any}()               # fun → task, resolved once per sweep
     rows = Vector{Any}()
-    for img in images(proj), e in read_run_log(img)
-        # per-RUN outcome; legacy entries have none → "done". An OPEN SET, not just done/failed:
-        # "cancelled" and "interrupted" (a run whose process died — see run_log.jl) both appear here,
-        # and "running" means the run is live right now. Don't assume a terminal value.
-        rs = _rl(e, "status")
-        row = Dict{String,Any}(
-            "imageUid" => img.uid, "imageName" => img.name, "status" => string(img.status),  # image's status
-            "runStatus" => (isempty(rs) ? "done" : rs),                              # this run's outcome
-            "fun" => _rl(e, "fun"), "valueName" => _rl(e, "valueName"), "at" => _rl(e, "at"),
-            # the tuning trail: the params this run used (run_log.jl; {} on legacy entries). Lets the
-            # observer suggest a param adjustment on an outlier without a second per-image call.
-            "params" => get(e, :params, get(e, "params", Dict{String,Any}())))
-        by = _rl(e, "by")                     # the profile that launched it; absent on older entries
-        isempty(by) || (row["by"] = by)
-        rsn = _rl(e, "reason")                # why a `skipped` run was left out; absent otherwise
-        isempty(rsn) || (row["reason"] = rsn)
-        row["ran"] = run_entry_ran(e)         # internal: dropped below, before the reply
-        # what made it, and what it used (run_log.jl header) — passed through only when the entry has it
-        for k in ("author", "ceceliaVersion", "ceceliaCommit", "source", "usage", "env")
-            v = get(e, k, get(e, Symbol(k), nothing))
-            v === nothing || (row[k] = v)
+    for img in images(proj)
+        isempty(want_img) || img.uid == want_img || continue
+        for e in (filtered ? read_run_log_history(img) : read_run_log(img))
+            isempty(want_fun) || _rl(e, "fun") == want_fun || continue
+            out = isempty(want_out) ? nothing : run_entry_output_name(e; tasks)
+            isnothing(out) || out == want_out || continue
+            # per-RUN outcome; legacy entries have none → "done". An OPEN SET, not just done/failed:
+            # "cancelled" and "interrupted" (a run whose process died — see run_log.jl) both appear here,
+            # and "running" means the run is live right now. Don't assume a terminal value.
+            rs = _rl(e, "status")
+            row = Dict{String,Any}(
+                "imageUid" => img.uid, "imageName" => img.name, "status" => string(img.status),  # image's status
+                "runStatus" => (isempty(rs) ? "done" : rs),                              # this run's outcome
+                "fun" => _rl(e, "fun"), "valueName" => _rl(e, "valueName"), "at" => _rl(e, "at"),
+                # the tuning trail: the params this run used (run_log.jl; {} on legacy entries). Lets the
+                # observer suggest a param adjustment on an outlier without a second per-image call.
+                "params" => get(e, :params, get(e, "params", Dict{String,Any}())))
+            by = _rl(e, "by")                     # the profile that launched it; absent on older entries
+            isempty(by) || (row["by"] = by)
+            rsn = _rl(e, "reason")                # why a `skipped` run was left out; absent otherwise
+            isempty(rsn) || (row["reason"] = rsn)
+            row["ran"] = run_entry_ran(e)         # internal: dropped below, before the reply
+            row["entry"] = e                      # internal: names the output of a KEPT row, then dropped
+            isnothing(out) || (row["outputName"] = out)
+            # what made it, and what it used (run_log.jl header) — passed through only when the entry has it
+            for k in ("author", "ceceliaVersion", "ceceliaCommit", "source", "usage", "env")
+                v = get(e, k, get(e, Symbol(k), nothing))
+                v === nothing || (row[k] = v)
+            end
+            push!(rows, row)
         end
-        push!(rows, row)
     end
     # newest first — the run-log timestamp is yyyy-mm-ddTHH:MM:SS, so lexicographic == chronological
     sort!(rows, by = r -> r["at"], rev = true)
@@ -590,7 +608,10 @@ function api_tasks_history(req::HTTP.Request)
         end
         push!(kept, r)
     end
-    foreach(r -> delete!(r, "ran"), kept)
+    for r in kept                             # named only for rows returned: a page, not every run
+        haskey(r, "outputName") || (r["outputName"] = run_entry_output_name(r["entry"]; tasks))
+        delete!(r, "ran"); delete!(r, "entry")
+    end
     200, JSON3.write((; projectUid=project_uid, count=length(kept), total, truncated = total > n,
                         history=kept))
 end

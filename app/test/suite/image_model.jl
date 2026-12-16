@@ -626,6 +626,21 @@ end
     rm(proj.root; recursive=true)
 end
 
+# A history row names what its run wrote — the name the lookup above matches, never the `valueName`
+# (the input read) — and answers "" when it cannot be told rather than guessing.
+@testset "run_entry_output_name: what a run-log entry wrote" begin
+    e(fun, vn, p) = Dict{String,Any}("fun" => fun, "valueName" => vn, "params" => p)
+    @test run_entry_output_name(e("segment.cellpose", "denoised",
+                                  Dict{String,Any}("outputValueName" => "Bcells"))) == "Bcells"
+    @test run_entry_output_name(e("tracking.bayesian_tracking", "B", Dict{String,Any}())) == "B"
+    @test run_entry_output_name(Dict{String,Any}("fun" => "segment.cellpose", "valueName" => "x")) == ""
+    @test run_entry_output_name(e("no.such.task", "B", Dict{String,Any}())) == ""
+    # the cache answers the same as a fresh lookup
+    tasks = Dict{String,Any}()
+    @test run_entry_output_name(e("tracking.bayesian_tracking", "T", Dict{String,Any}()); tasks) == "T"
+    @test run_entry_output_name(e("tracking.bayesian_tracking", "B", Dict{String,Any}()); tasks) == "B"
+end
+
 # A failed run never counts as having produced something. `nuc`'s measures predate the run log; a
 # later 3D re-measure FAILED, but dispatch had already written its params into `funParamsByName`.
 # Rebuilding with that `dims` measures the surviving tracks in 3D when the table on disk is 2D.

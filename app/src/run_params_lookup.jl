@@ -113,6 +113,30 @@ function run_log_params_for_output(ccid_dir::AbstractString, fun::AbstractString
     _params_for_output_in(read_run_log_archive(ccid_dir), task, fun, value_name)
 end
 
+# A run-log entry's params as the task saw them (`run_log_row`, which puts `valueName` back: for a task
+# that writes into its input, tracking, it IS the output name), or `nothing` when the entry carries no
+# params field at all. An empty `{}` still counts — a run whose only param was `valueName` logs that.
+_run_entry_params(e)::Union{Dict{String,Any},Nothing} =
+    _rl_get(e, "params", nothing) isa AbstractDict ? run_log_row(e).params : nothing
+
+"""
+    run_entry_output_name(e; tasks = Dict()) -> String
+
+The name a run-log entry's run wrote its output under (`task_params_name` over its params — the same
+name `run_log_params_for_output` matches), or `""` when it cannot be told: no params recorded, or a
+task that no longer exists. Not the entry's `valueName`, which for most tasks is the INPUT version
+read. `tasks` caches the fun → task lookup across a sweep of many entries.
+"""
+function run_entry_output_name(e; tasks::Dict{String,Any} = Dict{String,Any}())::String
+    params = _run_entry_params(e)
+    isnothing(params) && return ""
+    fun = _rl_str(e, "fun")
+    task = get!(tasks, fun) do
+        try _task_from_fun_name(fun) catch; nothing end
+    end
+    isnothing(task) ? "" : task_params_name(task, params)
+end
+
 function _params_for_output_in(entries, task, fun::AbstractString, value_name::AbstractString)
     for e in Iterators.reverse(entries)          # newest first — the most recent run under the name
         # legacy entries carry no status and are historical successes (the log was append-on-finish
@@ -121,12 +145,8 @@ function _params_for_output_in(entries, task, fun::AbstractString, value_name::A
         run_entry_status(e) == "done" || continue
         run_entry_unchanged(e) && continue       # wrote nothing, so it did not produce the output
         _rl_str(e, "fun") == String(fun) || continue
-        p = _rl_get(e, "params", nothing)
-        p isa AbstractDict || continue
-        params = Dict{String,Any}(String(k) => v for (k, v) in p)
-        # put `valueName` back first: for a task that writes into its input (tracking) it IS the name
-        vn = _rl_str(e, "valueName")
-        isempty(vn) || (params["valueName"] = vn)
+        params = _run_entry_params(e)
+        isnothing(params) && continue
         task_params_name(task, params) == String(value_name) || continue
         # what the run ran with: a param added since (`absentDefault`) restores as the old behaviour,
         # never as today's default. Only this run-log half: a banked funParamsByName blob is a form

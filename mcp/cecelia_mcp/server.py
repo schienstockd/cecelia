@@ -454,13 +454,21 @@ def get_task_log(project_uid: str, image_uid: str, fun: str, max_bytes: int = _T
 
 
 @_tool
-def get_task_history(project_uid: str, limit: int = 100) -> dict:
-    """Recent task runs across all images, newest first: `{count, total, truncated, history}`.
+def get_task_history(project_uid: str, limit: int = 100, image_uid: str = "", fun: str = "",
+                     output_name: str = "") -> dict:
+    """Recent task runs, newest first: `{count, total, truncated, history}`. **This is where the
+    settings behind an output live** — "which params made the Bcells segmentation on image X?" is
+    `image_uid` + `output_name="Bcells"` (add `fun`, e.g. "segment.coastalMeasure", to pin the task).
+    Each filter is exact, any combination; they narrow the rows BEFORE `limit` and `total` apply, and
+    a filtered read also reaches runs rotated out of the recent window. Unfiltered, a busy project's
+    older runs sit far beyond the first 100 rows — filter rather than raise `limit`, and never read
+    the project folder for params. Each row's `outputName` is what that run wrote; its `valueName` is
+    usually the INPUT version it read (a segmentation of `denoised` that wrote `Bcells`).
     `truncated: true` means `limit` cut the list — `total` runs exist, raise `limit` to see older
     ones. `skipped` rows (below) ride along inside the window but are not runs: they count in neither
     `limit` nor `total`, so `count` can exceed `limit`. Each `history` row: `imageUid`, `imageName`, `fun`,
     `valueName`, `at` (timestamp), `status` (the image's current status), **`runStatus`** — that run's
-    outcome — and **`params`**, the params that run used (the tuning trail; `{}` on older runs). Pair
+    outcome, `outputName` — and **`params`**, the params that run used (the tuning trail; `{}` on older runs). Pair
     `params` with get_module_params + get_cohort_qc to suggest a param adjustment on an outlier: what
     was tried, the valid range, the direction to try. It is "what was tried", not a params→outcome
     relationship — suggest, don't predict.
@@ -482,7 +490,7 @@ def get_task_history(project_uid: str, limit: int = 100) -> dict:
     to catch repeated failures** — a failed task leaves little other trace, and the live-pattern
     detector (`poll_observations`) starts empty each run, so it won't have older failures. Cross-check
     `get_task_log` / `get_recent_logs` for the actual error before surfacing."""
-    r = _client.get_task_history(project_uid, limit)
+    r = _client.get_task_history(project_uid, limit, image_uid, fun, output_name)
     out = {k: r.get(k) for k in ("count", "total", "truncated", "history")}
     return issue_report.note_failed_runs(
         out, any((h or {}).get("runStatus") == "failed" for h in out.get("history") or []))
@@ -517,8 +525,9 @@ def _report_context(project_uid: str, image_uid: str, fun: str) -> dict:
             pass
     if project_uid and image_uid and fun:
         try:
-            row = next((h for h in _client.get_task_history(project_uid, 200).get("history") or []
-                        if h.get("imageUid") == image_uid and h.get("fun") == fun), None)
+            # newest RUN of this fun on this image; a `skipped` row rides along but never ran
+            row = next((h for h in _client.get_task_history(project_uid, 1, image_uid, fun).get("history") or []
+                        if h.get("runStatus") != "skipped"), None)
             if row:
                 ctx["params"] = row.get("params")
                 ctx["names"].append(row.get("imageName"))
