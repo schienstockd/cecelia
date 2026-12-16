@@ -185,6 +185,15 @@ function project_gate(g::Gate, xcol::AbstractString, ycol::AbstractString,
     d === nothing ? nothing : _projected(g, d...)
 end
 
+"""
+    gate_raw(g) -> Dict
+
+`g`'s geometry in RAW values — its own channels on linear axes — as `project_gate` lays it out. A gate is
+stored on its transformed axes (a logicle cut of 1.5 is a position on the plot, not an intensity); this
+is the number a person checks against the plot's tick labels.
+"""
+gate_raw(g::Gate) = project_gate(g, g.x_channel, g.y_channel, LinearTransform(), LinearTransform())
+
 """A point in `g`'s own coordinates (its x/y channels, its transforms) on the plot of (`xcol`, `ycol`)
 under (`xt`, `yt`) — e.g. a follow rule's peak; `nothing` when the gate is not on these axes."""
 function project_point(g::Gate, xcol::AbstractString, ycol::AbstractString,

@@ -242,8 +242,9 @@ label sets land beside the user's and never become the default: the user stars o
 metadata dialog to use it.
 
 WHEN CECELIA IS THE PROBLEM — a tool or task fails in a way that looks like Cecelia's fault, a \
-result cannot be right, or the only way on is to edit Cecelia's files: call report_issue instead. \
-Give the user its draft path and link, and stop unless they ask you to go on (`workaround` records \
+result cannot be right, or the only way on is to edit Cecelia's files: call report_issue instead, \
+without asking first (it only drafts; nothing is posted). A run refused because Cecelia cannot check \
+what it writes is this too. Give the user its draft path and link, and stop unless they ask you to go on (`workaround` records \
 which). A step Cecelia lacks is not this: see WHEN ANOTHER TOOL DOES IT BETTER (report_issue kind \
 `missing` files the gap when the user wants it filed).
 
@@ -302,7 +303,11 @@ space (`extent`, the stored gates), never the raw tick labels. Before writing, a
 gives the counts and gate_examples with parent + gate shows the cells just inside and just outside the \
 cut — LOOK at them: a gate is judged on the cells, not the plot. After writing, gate_cells_view with \
 `pops` + a `region` and a few `z` planes shows the tree the way the viewer does. Give the user the \
-counts and say it is a proposal. A population that COMBINES others ("X but not Y", "X or Y", \
+counts and say it is a proposal; quote every cut in RAW values (the reply's `gateRaw`, gate_plot's \
+`raw`, gate_histogram's `raw`), never a transformed coordinate — a logicle 1.5 means nothing to them. \
+Asked for GATES, draw gates: a polygon traces any shape (an L, a box run to the plot's edge), and \
+add_filter_pop is for when the user asks for rules. Before telling the user a tool cannot do \
+something, read its description. A population that COMBINES others ("X but not Y", "X or Y", \
 "everything in qc except OTI") is add_boolean_pop over the existing paths, never a gate drawn around \
 the gap. A population picked by RULES on measures ("area > 50 and CD8 > 300", "clusters 3 and 7") is \
 add_filter_pop with AND-ed conditions (raw values; positions in µm when calibrated). Copying a tree from another image: get_populations \

@@ -279,6 +279,26 @@ end
         # the literal `default` a run with no `valueName` param would read — the column is still taken
         c = run_write_check("behaviour.hmm_states", [img], merge(hp, Dict{String,Any}("pops" => ["_tracked"])))
         @test c["columnsTaken"][img.uid] == [col]
+        # contacts name no output, and the columns they write depend on the image's populations
+        # (`task_written_columns`): declared, new here — then taken once the set has one of them
+        cp_ = Dict{String,Any}("popsA" => ["B/a"], "popsB" => ["B/c", "B/d"], "checkContained" => true)
+        c = run_write_check("spatialAnalysis.contactsMeshes", [img], cp_)
+        @test !haskey(c, "output") && !haskey(c, "columnsTaken")
+        @test "flow.cell.contained_by#flow.B_d" in c["columns"] && length(c["columns"]) == 10
+        @test run_write_check("spatialAnalysis.cellContacts", [img], cp_)["columns"] ==
+              sort(["flow.cell.$(k)#flow.B_$(t)" for k in ("contact", "min_distance", "contact_id") for t in ("c", "d")])
+        cc = "flow.cell.contact#flow.B_c"
+        label_props(lp.path) |> v -> add_obs(v, DataFrame("label" => lab, cc => fill(1.0, length(lab)))) |> save!
+        @test run_write_check("spatialAnalysis.contactsMeshes", [img], cp_)["columnsTaken"][img.uid] == [cc]
+        # no populations: nothing declared, so an AI run stays refused
+        @test !haskey(run_write_check("spatialAnalysis.contactsMeshes", [img], Dict{String,Any}()), "columns")
+        # deleting a contacts run (Analysis runs) takes the containment columns too, which a past mesh run
+        # may have written, and the approach column derived from them
+        @test sort(Cecelia._contact_cols("flow", "flow.B_c")) == sort(["flow.cell.$(k)#flow.B_c" for k in
+            ("contact", "min_distance", "contact_id", "contained_by", "contains_n")] ∪ [Cecelia.approach_cell_col("flow", "flow.B_c")])
+        # …nor with only one side picked: the run stops before writing (`select both an A and a B population`)
+        @test !haskey(run_write_check("spatialAnalysis.contactsMeshes", [img], Dict{String,Any}("popsB" => ["B/c"])), "columns")
+        @test !haskey(run_write_check("spatialAnalysis.cellContacts", [img], Dict{String,Any}("popsA" => ["B/a"])), "columns")
         # a name under the pre-registry `outputValueName` spelling, with no writing leaf, is still keyed
         # there; a fixed output no param names has no key (and so no free name is offered)
         @test Cecelia._run_output_key(Dict{String,Any}("outputValueName" => "x"), Dict{String,Any}(), "x") == "outputValueName"
