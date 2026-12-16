@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { viewerWindowQuery } from './viewerWindow'
+import { viewerWindowQuery, viewerOpenAnswer } from './viewerWindow'
 import viewerWindowSrc from '../modules/ViewerWindow.vue?raw'
 
 describe('viewerWindowQuery', () => {
@@ -17,6 +17,13 @@ describe('viewerWindowQuery', () => {
     expect(viewerWindowQuery({ projectUid: 'p', imageUid: 'i' })).toBe('project=p&image=i')
     expect(viewerWindowQuery({ projectUid: 'p', imageUid: 'i', valueName: '' }))
       .toBe('project=p&image=i')
+  })
+})
+
+describe('viewerOpenAnswer', () => {
+  it('a window is opened; none means the browser blocked it and the person opens it', () => {
+    expect(viewerOpenAnswer({} as Window)).toEqual({ opened: true })
+    expect(viewerOpenAnswer(null)).toEqual({ opened: false, reason: 'blocked' })
   })
 })
 

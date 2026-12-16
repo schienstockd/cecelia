@@ -15,7 +15,7 @@ import { useKiwiStore } from '../stores/kiwi'
 import { useWsStore } from '../stores/ws'
 import { useShareToast } from './useShareToast'
 import type { useCaptureDestination } from './useCaptureDestination'
-import { mergeViewState, replyToRequest } from '../utils/viewer/viewerRequest'
+import { mergeViewState, planOverlays, replyToRequest, type OverlayReport } from '../utils/viewer/viewerRequest'
 import { awaitIdle } from '../utils/awaitIdle'
 import { debouncedLatest } from '../utils/debouncedLatest'
 import type { L0Rect } from '../utils/viewerPick'
@@ -76,6 +76,12 @@ export interface VwShareDeps {
   liveViewState: (atT?: number) => ViewerViewState | null
   lensReport: () => Record<string, unknown> | null
   placeLens: (l: unknown, live: ViewerViewState | null) => void
+  /** what the viewer draws over the channels: the segmentation and the population rows' eyes */
+  overlayReport: () => OverlayReport
+  /** switch overlays as `planOverlays` laid them out, through the sections' own setters */
+  applyOverlays: (plan: ReturnType<typeof planOverlays>) => void
+  /** open the ROI list on set `suffix` and select ROI `id` as a row click does */
+  gotoRoi: (suffix: string, id: string) => Promise<{ roi?: Record<string, unknown>; error?: string }>
 }
 
 export function useVwShare(d: VwShareDeps) {
@@ -526,6 +532,12 @@ export function useVwShare(d: VwShareDeps) {
     await awaitIdle(() => d.busy() || d.shownT.value < 0, { timeoutMs: ms })
     for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(() => r(null)))
   }
+  /** Resolves once the restore watcher has consumed the pending view state (or after 20 s). */
+  async function viewApplied() {
+    const id = viewerStore.pendingViewState?.updateId
+    if (id === undefined) return
+    await awaitIdle(() => viewerStore.pendingViewState?.updateId === id, { timeoutMs: 20000, settleMs: 0 })
+  }
   async function onViewerRequest(data: Record<string, unknown>) {
     if (String(data.imageUid ?? '') !== imageUid || String(data.projectUid ?? '') !== projectUid) return
     const requestId = String(data.requestId ?? '')
@@ -543,20 +555,29 @@ export function useVwShare(d: VwShareDeps) {
         // the level-0 region on screen, the one the task preview reads — what a scratch layer's
         // `show_layer(…, bounds=region)` takes (docs/todo/SCRATCH_VIEWS_PLAN.md → S3)
         const region = viewerStore.openImage?.imageUid === imageUid ? viewerStore.visibleRegion : null
-        result = { ...fit, view: d.liveViewState(d.shownT.value), ...(lens ? { lens } : {}), ...(region ? { region } : {}) }
+        result = { ...fit, view: d.liveViewState(d.shownT.value), overlays: d.overlayReport(),
+                   ...(lens ? { lens } : {}), ...(region ? { region } : {}) }
       } else if (data.kind === 'view') {
         const live = d.liveViewState()
         if (!live) throw new Error('viewer not ready')
         const { view, unknown, errors } = mergeViewState(live, args.view)
+        const plan = planOverlays((args.view as Record<string, unknown> | undefined)?.overlays, d.overlayReport())
+        errors.push(...plan.errors)
         if (errors.length) throw new Error(`nothing changed — ${errors.join('; ')}`)
         viewerStore.setPendingViewState({ viewState: view, imageUid })
-        const id = viewerStore.pendingViewState?.updateId
-        // applied = the restore watcher consumed it; then let the frame it asked for land
-        await awaitIdle(() => viewerStore.pendingViewState?.updateId === id, { timeoutMs: 20000, settleMs: 0 })
+        await viewApplied()
         d.placeLens((args.view as Record<string, unknown> | undefined)?.lens, live)
+        d.applyOverlays(plan)
         await renderIdle()
         const lens = d.lensReport()
-        result = { view: d.liveViewState(), ...(lens ? { lens } : {}), ...(unknown.length ? { unknownLayers: unknown } : {}) }
+        result = { view: d.liveViewState(), overlays: d.overlayReport(),
+                   ...(lens ? { lens } : {}), ...(unknown.length ? { unknownLayers: unknown } : {}) }
+      } else if (data.kind === 'roi') {
+        const r = await d.gotoRoi(String(args.suffix ?? ''), String(args.roiId ?? ''))
+        if (r.error) throw new Error(r.error)
+        await viewApplied()
+        await renderIdle()
+        result = { roi: r.roi, view: d.liveViewState() }
       } else {
         result = { error: `unknown request ${String(data.kind)}` }
       }

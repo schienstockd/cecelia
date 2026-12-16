@@ -7,6 +7,7 @@
 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { awaitIdle } from '../utils/awaitIdle'
 import SelectionTable, { type SelectionColumn } from './SelectionTable.vue'
 import ChipSelect, { type ChipOption } from './ChipSelect.vue'
 import { useViewerStore } from '../stores/viewer'
@@ -34,10 +35,15 @@ const list = ref<RoiList | null>(null)
 const loading = ref(false)
 const activeId = ref('')
 
+// the latest load wins: a set picked (or asked for by `gotoId`) while the mount's load is in flight
+let loadSeq = 0
 async function load() {
   if (!props.projectUid || !props.imageUid) return
+  const seq = ++loadSeq
   loading.value = true
-  list.value = await fetchRois(props.projectUid, props.imageUid, settings.viewerRoiSuffix)
+  const l = await fetchRois(props.projectUid, props.imageUid, settings.viewerRoiSuffix)
+  if (seq !== loadSeq) return
+  list.value = l
   loading.value = false
 }
 
@@ -143,8 +149,26 @@ function onKey(e: KeyboardEvent): boolean {
   else setLabel(r, list.value!.labels[act.index])
   return true
 }
+/** MCP `seek_roi`: show set `suffix` and select ROI `id` as a click on its row does — the status filter
+ *  goes to all when it hides that ROI. An error names a set or ROI the image does not have. */
+async function gotoId(suffix: string, id: string): Promise<{ roi?: Record<string, unknown>; error?: string }> {
+  const was = settings.viewerRoiSuffix
+  if (was !== suffix) settings.viewerRoiSuffix = suffix
+  await load()
+  await awaitIdle(() => loading.value, { timeoutMs: 10000, settleMs: 0 })   // a later load (the suffix watch) wins
+  const l = list.value
+  if (!l || l.suffix !== suffix) {
+    if (was !== suffix) settings.viewerRoiSuffix = was
+    return { error: `no ROI set "${suffix}" on this image` + (l?.suffixes.length ? ` (there are ${l.suffixes.join(', ')})` : '') }
+  }
+  const r = l.rois.find(x => x.id === id)
+  if (!r) return { error: `no ROI ${id} in set "${suffix}"` }
+  if (!rows.value.some(x => x.id === id)) settings.viewerRoiStatus = 'all'
+  goto(r)
+  return { roi: { id: r.id, rank: r.rank, t0: r.t0, t1: r.t1, box: r.box } }
+}
 // the viewer's Up / Down step through the list, and its review keys land here, while this section is open
-defineExpose({ step, onKey })
+defineExpose({ step, onKey, gotoId })
 </script>
 
 <template>
