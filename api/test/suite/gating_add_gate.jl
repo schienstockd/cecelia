@@ -50,6 +50,11 @@
         @test r.count == stats.count && r.parentCount == stats.parentCount
         @test r.outside == r.parentCount - r.count && 0 < r.count < r.parentCount
         @test r.gate.x_transform.kind == "asinh" && r.gate.x_transform.cofactor == 150.0   # stored spelling
+        # `gateRaw`: the geometry in raw values — asinh's inverse is cof·sinh(v); the linear y axis is as given
+        @test r.gateRaw.vertices[2][1] ≈ 150 * sinh(mid) && r.gateRaw.vertices[3][2] == 1e9
+        # …and the summary's raw median on the asinh axis is that cut's raw value, up to how the two spaces
+        # interpolate between the middle cells (exact raw values: gating_summary_raw.jl)
+        @test isapprox(sm.x.raw.quantiles[:p50], 150 * sinh(mid); rtol = 0.02)
         @test String(r.createdBy.via) == "claude" && String(r.createdBy.model) == "claude-opus-5-5" &&
               String(r.createdBy.session) == sid
 

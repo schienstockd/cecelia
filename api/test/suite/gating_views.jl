@@ -114,6 +114,10 @@ end
         # in the logicle Taylor helper for low (near-zero) values
         st, b = get_(api_gating_plot_image, "x=mean_intensity_0&y=area&xt=logicle&yt=logicle")
         @test st == 200 && JSON3.read(b).x.transform.kind == "logicle"
+        # each gate's `raw` is its geometry in raw values, whatever the plot's axes: the linear 1000 cut
+        # stays 1000, while its logicle display coordinate does not
+        g1 = only(JSON3.read(b).gates)
+        @test g1.raw.x_max ≈ 1000.0 && !(g1.x_max ≈ 1000.0) && g1.raw.kind == "rectangle"
 
         # a swapped axis pair still draws the gate; a different pair does not
         st, b = get_(api_gating_plot_image, "x=area&y=mean_intensity_0")
