@@ -82,3 +82,27 @@ harness_cells(img, vn) =
 harness_hmm_params(vn; num_states = 2) = Dict{String,Any}(
     "pops" => ["$vn/_tracked"], "modelMeasurements" => ["live.cell.speed", "live.cell.angle"],
     "numStates" => num_states)
+
+"""
+Import planted cells (one detection each, frame 0) as points segmentation `vn`, then write the planted
+markers onto that same table as obs columns `m01`…`m20` (a points import has no intensities; this is the
+plan's `add_obs` route, not a second h5ad writer). Returns the cells sorted by label with `kind` added:
+`track_id` is the planted cell's index, so the truth lines up whatever order the rows were imported in.
+"""
+function harness_marker_cells!(img, field, vn::AbstractString; order = nothing, scale = Dict{Int,Float64}())
+    tracks = [PlantedTrack(:cell, reshape(field.xy[i, :], 1, 2), (;)) for i in axes(field.xy, 1)]
+    csv = tracks_csv(joinpath(mktempdir(), "$(vn).csv"), tracks; order = order)
+    harness_run("tracking.importCsvTracks", img, Dict(
+        "mode" => "create", "outputValueName" => vn, "csvPath" => csv, "template" => "trackmate"))
+    cells = sort!(label_props(img_label_props_path(img, vn)) |> as_df, :label)
+    df = DataFrame("label" => cells.label)
+    for j in 1:PLANTED_N_MARK
+        df[!, marker_name(j)] = field.M[cells.track_id, j] .* get(scale, j, 1.0)
+    end
+    label_props(img_label_props_path(img, vn)) |> add_obs(df) |> save!
+    cells.kind = field.kind[cells.track_id]
+    cells
+end
+
+"""A population's members as planted cell indices (`track_id`), sorted."""
+harness_pop_ids(img, vn, pop) = sort(Int.(pop_df(img, "flow", [pop]; value_name = vn).track_id))

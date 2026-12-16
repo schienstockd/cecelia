@@ -159,13 +159,13 @@ supplied**. It is strong there (mutation-checked, default CI). Several items in
 `HARDENING_RESULT_CORRECTNESS.md` §4–6 are now stale: S1 channel identity and S2 units are fixed,
 `app/test/distinct_segmentations.jl` exists, and region Leiden is checked by ARI.
 
-E = end-to-end known answer in CI · H = helper level · R = real known-result set, run once · W = wiring only · — = none
+E = end-to-end known answer in CI · H = helper level · R = real known-result set, run once · W = wiring only · — = none · ¹ = the downstream harness (§11), points import onward, no pixels
 
 | Recipe | Segment | Gate | Cluster cells | Track | HMM / track clusters | Spatial / regions | Stats |
 |---|---|---|---|---|---|---|---|
 | Few-marker tissue (3D still) | H (1-ch discs); multi-model —; R HeLa 2D | E (2 ch) | E (2 ch) | n/a | n/a | H; CONTMESH | H; claim checks W |
-| Multiplex (20–60 ch) | membrane-defined —; R closest | E (2 ch) | **— above 2 ch** | n/a | n/a | regions H (compositions only) | H |
-| Intravital (3D+t) | H weekly; flow — | E | E | **2D easy only; 3D —** | HMM H (asserts one flip); track clusters **—** | aggregates W | H |
+| Multiplex (20–60 ch) | membrane-defined —; R closest | E (2 ch); E¹ (6 ch, 3 nested) | E¹ (20 ch, 4 types) | n/a | n/a | regions E¹ (planted halves) | H |
+| Intravital (3D+t) | H weekly; flow — | E | E | **2D E¹ (planted speeds, frames); 3D —** | HMM E¹ (states, switch frames); track clusters E¹ | aggregates W | H |
 | Live + structures | 2 segmentations — | E | — | as above | — | static mesh H; **distance over time —** | — |
 | In vitro migration (2D+t) | H | E | — | E (easy) | H / — | n/a | — |
 
@@ -189,9 +189,9 @@ only for 2 (membrane), 8, and dense 3D. **Section 5's fixture list is extended b
 cut list keeps the `intravital_ln_2p` preset and adds a membrane-multiplex preset to the generator's
 remaining scope.**
 
-## 11. Plan: downstream harness (PARKED 2026-12-16)
+## 11. Plan: downstream harness (phases 1–3 built)
 
-Status: **parked**, not started. Written after the question "should the golden pipeline be replaced by the
+Status: **building** (see Progress at the end of this section). Written after the question "should the golden pipeline be replaced by the
 synthetic approach, for behaviour and every workflow downstream of labels?"
 
 **Keep `pipeline_golden.jl`; don't replace it.** It is the end-to-end plumbing check: 8 hand-planted cells,
@@ -252,3 +252,15 @@ test), and pages that present rather than compute (Animation, Movies, Workbench,
 Chains, Tasks, Manage images, Metadata).
 
 Each phase is one PR adding rows to the recipe × step coverage matrix (section 10).
+
+**Progress.** Phases 1–3 built (`app/test/suite/harness_*.jl`, marked ¹ in §10). What they found:
+- the example *Import tracks* plugin's frame-base default overrode the TrackMate template, so every
+  TrackMate import started at frame −1 (fixed, phase 2); the same shape for `skipRows` on Imaris is #3053;
+- motif discovery cannot find a pattern each track shows once (per-track self-join, #3052, pinned
+  `@test_broken`); it also reports classes on a null field;
+- a 2-state HMM splits a single-motion field with no QC finding (no test: a design question);
+- cluster tracks on a linear scale squashes arrested and confined tracks together; Log separates them,
+  and "Only these" now keeps the log to the heavy-tailed measures;
+- cells with no neighbour inside the graph radius get an empty composition and still a region; the
+  neighbour graph's QC flags the sparse graph (asserted in phase 3).
+The group null moves to phase 4 (claim checks, the board comparison path).

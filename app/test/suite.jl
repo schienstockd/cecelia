@@ -584,6 +584,7 @@ include(joinpath(@__DIR__, "suite", "pipeline_golden.jl"))
 # (docs/todo/SYNTHETIC_AUDIT_VERDICT.md section 11). After plugins.jl. ~35 s, mostly the imports.
 include(joinpath(@__DIR__, "suite", "harness_track_measures.jl"))
 include(joinpath(@__DIR__, "suite", "harness_behaviour.jl"))
+include(joinpath(@__DIR__, "suite", "harness_phenotypes.jl"))
 # ── Declared task-spec tests ─────────────────────────────────────────────────
 # Every `tests` block in a spec (built-ins, docs/examples/, CECELIA_SPEC_TEST_MODULES) run against its
 # fixture, plus the evaluator's own unit tests. After plugins.jl and the `spec_dirs` helpers.
