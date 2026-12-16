@@ -24,6 +24,7 @@ import CanvasExportMenu from './CanvasExportMenu.vue'
 import { useProjectStore } from '../../stores/project'
 import { useProjectMetaStore } from '../../stores/projectMeta'
 import { useWsStore } from '../../stores/ws'
+import { getJson } from '../../utils/api'
 import { arrangeRequestFor } from '../../utils/plotRequest'
 import { replyToRequest } from '../../utils/viewer/viewerRequest'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
@@ -54,7 +55,7 @@ import type { CaptureEnvelope } from '../../utils/kiwiCaptures'
 import { restorePanelsFromCapture, mergePanelsFromCapture, type CapturedPanel } from '../../utils/restorePanels'
 import { sendPanelToWorkbench, workbenchCanvasKey } from '../../utils/workbench'
 import { useToast } from '../../composables/useToast'
-import { boardFromCanvas, unplacedUnits, unitPanelState, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit } from '../../utils/workbenchUnits'
+import { boardFromCanvas, parseWorkbenchUnits, panelsByUnit, planPlacement, redrawState, unitPanelState, userCopy, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
 import { useCanvasShare, type SharePanelExported } from '../../composables/useCanvasShare'
 
@@ -382,22 +383,45 @@ watch(() => reshowStore.pending, () => {
 // Show a capture over this canvas — the Workbench page's handoff. A method, not a prop: reopening the
 // same capture twice must show it twice, and nothing stale is left behind once the canvas closes it.
 function reshow(env: CaptureEnvelope) { reshown.value = { ...env } }
-// The Workbench places the agent's units (utils/workbenchUnits.ts): each one once, as a panel built
-// from its board-slot state; the placed ids persist in `shared`, so a closed unit stays closed. A unit
-// naming its own populations needs local scope, flipped through the user's own scope switch, which
-// first gives every open panel a copy of the global selection so nothing already drawn changes.
+// The agent's units on this canvas's page (utils/workbenchUnits.ts; docs/todo/WORKBENCH_PLAN.md →
+// Step 1): each placed once, as a panel built from its board-slot state; the placed ids persist in
+// `shared`, so a closed unit stays closed. A redraw (`replaces`) swaps the plot of the panel showing the
+// unit it replaces, keeping its place and size and, when the redraw names none, its populations.
+// (`redrawState`; the server gives such a redraw the replaced unit's populations for a new panel.) A unit naming its own populations needs local scope,
+// flipped through the user's own scope switch, which first gives every open panel a copy of the global
+// selection so nothing already drawn changes.
 function placeAgentUnits(units: readonly WorkbenchUnit[]) {
-  const todo = unplacedUnits(units, shared.value[PLACED_KEY])
-  if (!todo.length) return
-  if (scope.value === 'global' && unitsNeedLocalScope(todo)) setScope('local')
-  for (const u of todo) {
+  const plan = planPlacement(units, shared.value[PLACED_KEY],
+                             panelsByUnit(panels.value as unknown as { id: number; state: Record<string, unknown> }[]))
+  if (!plan.placed.length) return
+  // only a NEW panel needs local scope for its own populations; a redraw keeps its panel's scope
+  if (scope.value === 'global' && unitsNeedLocalScope(plan.steps.filter(s => s.panelId === null).map(s => s.unit))) setScope('local')
+  for (const { unit: u, panelId } of plan.steps) {
+    const view = u.kind === 'interactive' ? INTERACTIVE_VIEWS[u.ref]?.initialState?.() : undefined
+    if (panelId !== null) {
+      const p = panels.value.find(q => q.id === panelId)
+      if (p) { p.state = redrawState(p.state, unitPanelState(u, view), { specId: '', sel: [], vis: defaultVis() }, u.inheritedPops === true) as PanelState; continue }
+    }
     add()
     const p = panels.value.at(-1)
-    if (p) p.state = { ...p.state, ...unitPanelState(u, u.kind === 'interactive'
-      ? INTERACTIVE_VIEWS[u.ref]?.initialState?.() : undefined) } as PanelState
+    if (p) p.state = { ...p.state, ...unitPanelState(u, view) } as PanelState
   }
   shared.value[PLACED_KEY] = [...(Array.isArray(shared.value[PLACED_KEY]) ? shared.value[PLACED_KEY] as string[] : []),
-                              ...todo.map(u => u.id)]
+                              ...plan.placed]
+}
+// The page these units belong to: the Workbench, or this module page (none for a canvas with no module).
+const unitPage = computed(() => (props.workbench ? 'workbench' : props.module) || null)
+// Read on mount, on a set switch, on coming back on screen and on `canvas:changed` for this set and
+// page. Only while on screen: a <KeepAlive>-hidden page sharing this key (the Chain page shows
+// Segment's canvas) must not place the same units a second time; it reads them when shown. A reply for
+// a set the user has since left is dropped.
+async function fetchAgentUnits() {
+  const pu = projectUid.value, sid = setUid.value, page = unitPage.value
+  if (!pu || !sid || !page || !onScreen.value) return
+  const raw = await getJson('/api/canvas/units', { query: { projectUid: pu, setUid: sid, page } })
+    .catch(() => null)                    // logged by the client; the canvas stays as the user left it
+  if (sid !== setUid.value || pu !== projectUid.value || !onScreen.value) return
+  placeAgentUnits(parseWorkbenchUnits(raw))
 }
 // "Send to board" (the Workbench, utils/workbenchUnits.ts → boardFromCanvas): this canvas's plots, in
 // the rows they sit in, as the Analysis board would hold them. The page makes the board.
@@ -448,6 +472,14 @@ function onArrange(data: Record<string, unknown>) {
 }
 ws.on('plot:request', onArrange)
 onScopeDispose(() => ws.off('plot:request', onArrange))
+const onCanvasChanged = (frame: unknown) => {
+  const f = frame as { projectUid?: string; setUid?: string; page?: string }
+  if (f.projectUid === projectUid.value && f.setUid === setUid.value && f.page === unitPage.value) void fetchAgentUnits()
+}
+ws.on('canvas:changed', onCanvasChanged)
+onScopeDispose(() => ws.off('canvas:changed', onCanvasChanged))
+watch(ckey, () => { void fetchAgentUnits() }, { immediate: true })
+onActivated(() => { void fetchAgentUnits() })
 // Address bag CaptureViewSurface expects.
 const reshownAddress = computed(() => resolveStoredAddress(reshown.value?.address, projectUid.value))
 const reshownAddressLine = computed(() => {
@@ -568,7 +600,7 @@ function addPanel(value: string) {
 function duplicatePanel(src: { id: number; state: PanelState }) {
   duplicate(src.id)
   const p = panels.value.at(-1)
-  if (p) p.state = { ...src.state, sel: [...src.state.sel], vis: { ...src.state.vis } }
+  if (p) p.state = { ...userCopy(src.state), sel: [...src.state.sel], vis: { ...src.state.vis } }
 }
 
 // "Show series": explode this panel by measurement — one duplicate per selected measure, so all the
@@ -581,7 +613,7 @@ function explodePanel(src: { id: number; state: PanelState }, measures: string[]
   const ids = duplicate(src.id, measures.length)
   ids.forEach((id, i) => {
     const p = panels.value.find(x => x.id === id)
-    if (p) p.state = { ...src.state, sel: [...src.state.sel], vis: { ...src.state.vis }, measure: measures[i] }
+    if (p) p.state = { ...userCopy(src.state), sel: [...src.state.sel], vis: { ...src.state.vis }, measure: measures[i] }
   })
 }
 

@@ -737,18 +737,25 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
 
 
 @_tool
-def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
-    """ADD plots to the WORKBENCH of one set — the /workbench page, where the user and you discuss a set
-    on one free canvas. NOT the Analysis page: when the user says "the workbench", use this tool, and
-    use add_analysis_board only when they ask for a board on the Analysis page.
+def add_to_canvas(project_uid: str, set_uid: str, plots: list, page: str = "workbench") -> dict:
+    """ADD plots to the plot canvas of one page for one set. `page` "workbench" (default) is the
+    /workbench page, where the user and you discuss a set on one free canvas; a module page's canvas is
+    named by its key: "segment", "phenotype", "behaviourAnalysis", "spatialAnalysis", or a custom
+    module's category. NOT the Analysis page: when the user says "the workbench", use page "workbench",
+    and use add_analysis_board only when they ask for a board on the Analysis page.
 
-    Additive: it cannot move, change or remove anything on the Workbench, yours included. The plots
-    appear on the user's open Workbench without a reload, marked as yours (✦), beside what they placed;
-    they move or close them like their own. `set_uid` is the set whose Workbench gets them (list_images
-    reports each image's set); it is never read from what the user has open, so name it.
+    Additive: it cannot move or remove anything on a canvas, yours included. The plots appear on that
+    page without a reload, marked as yours (✦), beside what the user placed; they move or close them
+    like their own. `set_uid` is the set whose canvas gets them (list_images reports each image's set);
+    it is never read from what the user has open, so name it.
+
+    A module page takes only its own summary plots, the ones its "+ Plot" picker offers (get_plot_catalogue
+    with that page as `module`), with a popType that page offers; a plot from another page, or a view below,
+    is refused with where it goes. The Workbench takes any summary plot and the views below.
 
     `plots` takes exactly the entries add_analysis_board takes (plot, measure, chart, pops, groupBy,
-    statUnit, imageAgg, perPop, title), validated the same way, with these views:
+    statUnit, imageAgg, perPop, title), validated the same way, plus `replaces`. On the Workbench, these
+    views too:
       - "gatingStrategy", "trackPaths", "trackDiagnostics", "popPositions", "hmmStateCards",
         "motifCards", "figure" — the fields as in add_analysis_board;
       - "runs" (the set's task runs, as the Task Manager lists them) — no fields. There is no images
@@ -762,15 +769,22 @@ def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
         user a plot Cecelia does not have: `file` (a path from the reply's scratch_files_created, or
         `<session>/<name>` under scratch/), optional `title`. Marked "Scratch" and not kept: it never
         goes on a board, and it is gone when scratch is swept. A number you report from it still needs
-        promote_scratch. A unit shows the file as it was when added: after a redraw, add it again
-        (the earlier unit then says it was redrawn).
+        promote_scratch. A unit shows the file as it was when added.
     The clustering views are not on the Workbench; put those on a board.
 
-    There is no `compare_by`: what the plots compare across images is the Workbench's own control,
+    `replaces`: the id of a unit you added earlier on the same page, of the same plot (the reply's `added`
+    lists the ids).
+    Use it for a redraw: the user's open canvas swaps that plot in place, where they put it, instead of
+    adding a second one. A summary redraw that names no `pops` draws the populations (and popType) of the
+    unit it replaces, and the open panel keeps the ones it draws (the user may have changed them); name
+    `pops` to draw others. Replace the latest unit of a chain, not one already replaced. Without it, every
+    add is a new plot.
+
+    There is no `compare_by`: what the plots compare across images is the canvas's own control,
     which follows the set's experiment design when it has one. Leave `statUnit` unset on such a set.
     Name what you added and which values you defaulted. The reply's `resolvedPops` is as in
     add_analysis_board."""
-    return _client.add_to_workbench(project_uid, set_uid, plots)
+    return _client.add_to_canvas(project_uid, set_uid, plots, page)
 
 
 @_tool
@@ -2690,6 +2704,34 @@ def open_analysis_board_plot(project_uid: str, plot_spec_id: str,
 
 
 @_gui_tool
+def open_in_viewer(project_uid: str, image_uid: str, value_name: str = "") -> dict:
+    """SHOW an image in the user's viewer window, as the eye in their image table does: an open viewer
+    switches to it, or a new one opens. `value_name` picks the segmentation (default: the image's own).
+
+    `{opened: true}`, then `get_viewer_screenshot` to see it (it waits for the first frame).
+    `{opened: false, reason: "blocked"}` ⇒ the browser refused a new window (it opens one only on a
+    click): ask the user to open the image, point_at_ui at the image table. `reason: "no_window"` ⇒ no
+    Cecelia window is on this project. Only open an image a data tool or the user named — it replaces
+    what the viewer showed.
+    """
+    return _client.open_in_viewer(project_uid, image_uid, value_name)
+
+
+@_gui_tool
+def seek_roi(project_uid: str, image_uid: str, name: str, roi_id: str) -> dict:
+    """GO TO one ROI in the user's viewer: its ROI list opens on set `name`, the ROI's row is selected
+    and the viewer moves to its box and frames, as their click on the row does. Their review keys then
+    act on it — the verdict stays theirs (nothing here accepts or rejects).
+
+    `roi_id` from `get_rois` (or `add_roi_set`'s set). Returns `{roi: {id, rank, t0, t1, box}, view}`
+    as it landed; `{error}` names a set or ROI the image does not have; `{reason: "no_viewer"}` ⇒ no
+    viewer shows that image (`open_in_viewer` first). Walk a set with it when the user asks to go
+    through it together, one ROI per turn.
+    """
+    return _client.seek_roi(project_uid, image_uid, name, roi_id)
+
+
+@_gui_tool
 def seek_viewer(project_uid: str, image_uid: str,
                 t: int | None = None, z: int | None = None) -> dict:
     """Move the user's VIEWER to a specific frame — your "look at t=40" imperative when you want
@@ -2763,7 +2805,12 @@ def set_viewer_view(project_uid: str, image_uid: str, view: dict) -> dict:
       • `{"lens": {"x": 1200, "y": 800, "r": 150, "channels": ["CD3", "CD20"]}}` — pin the channel
         lens there (level-0 px, 2D only; `channels` omitted = keep the picks, [] = a spotlight);
         `{"lens": false}` switches it off
-    Channel names and current values come from `get_viewer_screenshot`'s `view`; take one first.
+      • `{"camera": {"center": [z, y, x], "zoom": 4}}` — look at that level-0 pixel (frame a box: its
+        centre, zoom = `view.canvas.height` / the box's height in px)
+      • `{"overlays": {"segmentation": false}}` — the outlines off; `{"overlays": {"populations": {"/T": true},
+        "tracks": {"/T": true}}}` — a population's points / track ribbons on or off, by path or name
+    Channel names, current values and the overlay rows (`overlays`) come from `get_viewer_screenshot`; take
+    one first. An unknown channel colour or overlay ⇒ `{error}` naming it, nothing changed.
 
     Applied through the same restore a keyframe uses, and SAVED as that image's viewer settings
     like a change the user makes by hand — so change only what they asked for. Overlays (outlines,

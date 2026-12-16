@@ -39,6 +39,8 @@ import { useLivePreview } from '../composables/useLivePreview'
 import { useGpuLend } from '../composables/useGpuLend'
 import { pickLayerSelections, pickOutlineLabels } from '../utils/viewer/pickSelection'
 import { isStepMode, stepRgbFor } from '../utils/viewer/trackClass'
+import type { OverlayReport, planOverlays } from '../utils/viewer/viewerRequest'
+import { awaitIdle } from '../utils/awaitIdle'
 import { visibleRegion as computeVisibleRegion, type VisibleRegion } from '../utils/viewer/visibleRegion'
 import { reconcilePopEyes, reconcileRibbonEyes, samePopEyes, setAllPopEyes, soloPopEyes, popEyeOn,
          eyeKey, flipPopEye,
@@ -1469,6 +1471,30 @@ function setPopEye(l: PopLayer, pop: OverlayPop, visible: boolean) {
 // Ribbon eye for one pop — separate from its point eye on purpose (see `ribbonEyes`).
 // The row shows `drawn`, so with the cell-track ribbons off every row reads off: switching one on
 // turns the ribbons on with only that pop shown, rather than releasing every pop whose eye was on.
+/** MCP `get_viewer_screenshot` / `set_viewer_view` `overlays`: the segmentation, and each Populations
+ *  and Tracks row with its eye. */
+function overlayReport(): OverlayReport {
+  return {
+    segmentation: maskName.value ? { valueName: maskName.value, visible: !maskHidden.value } : null,
+    populations: listedPopLayers.value.flatMap(l => l.payload.pops.map(p => ({
+      vn: l.vn, popType: l.popType, path: p.path, name: p.name, on: popDrawn(l, p.path) }))),
+    tracks: trackRibbonRows.value.map(r => ({ vn: r.vn, popType: r.popType, path: r.path, name: r.name, on: r.drawn })),
+  }
+}
+/** Switch what `planOverlays` laid out, through the same setters the sections' eyes call. */
+function applyOverlays(plan: ReturnType<typeof planOverlays>) {
+  if (plan.segmentation !== undefined) maskHidden.value = !plan.segmentation
+  for (const { row, on } of plan.populations) {
+    const l = listedPopLayers.value.find(x => x.vn === row.vn && x.popType === row.popType)
+    const pop = l?.payload.pops.find(p => p.path === row.path)
+    if (l && pop) setPopEye(l, pop, on)
+  }
+  for (const { row } of plan.tracks) {
+    const r = trackRibbonRows.value.find(x => x.vn === row.vn && x.popType === row.popType && x.path === row.path)
+    if (r && r.drawn === row.on) toggleTrackPop(r)
+  }
+  frame.redraw()
+}
 function toggleTrackPop(pop: { vn: string; popType: string; path: string; show: boolean }) {
   const su = setUid.value
   // a track-cluster row: its switch is on (it is listed only then), so its eye is all there is
@@ -3371,7 +3397,14 @@ const {
 })
 /** The ROI under review (RoiSection's `focus`) and its box in canvas CSS px — the spotlight dims the
  *  rest of the image. Anchored to the image like the preview box, so pan and zoom keep it on the ROI. */
-const roiSection = ref<{ step: (dir: 1 | -1) => void, onKey: (e: KeyboardEvent) => boolean } | null>(null)
+const roiSection = ref<{ step: (dir: 1 | -1) => void, onKey: (e: KeyboardEvent) => boolean,
+                         gotoId: (suffix: string, id: string) => Promise<{ roi?: Record<string, unknown>; error?: string }> } | null>(null)
+/** MCP `seek_roi`: open the ROI section (it mounts only while open), then select the ROI there. */
+async function gotoRoi(suffix: string, id: string) {
+  openSection.value = 'rois'
+  await awaitIdle(() => !roiSection.value, { timeoutMs: 5000, settleMs: 0 })
+  return roiSection.value ? roiSection.value.gotoId(suffix, id) : { error: 'the ROI list did not open' }
+}
 const roiSpot = ref<RoiSpot | null>(null)
 const roiSpotScreen = computed(() => {
   const r = roiSpot.value, m = meta.value, { w, h } = canvasSize.value
@@ -4731,6 +4764,7 @@ const {
   liveVn: () => liveVn.value, cellTableNames, valueName: () => valueName.value, imageName: () => imageName.value,
   mode: () => mode.value, singlePlane: () => singlePlane.value, zLoaded: () => zLoaded.value,
   busy: () => busy.value, t: () => t.value, liveViewState, lensReport, placeLens,
+  overlayReport, applyOverlays, gotoRoi,
 })
 
 // a running segmentation's store, watched while it writes (⚡ rows in "On the image")

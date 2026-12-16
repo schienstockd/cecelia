@@ -93,3 +93,48 @@ end
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
     end
 end
+
+# MCP open_in_viewer / seek_roi: the open is answered by the project's MAIN window (`viewer:open`), the
+# ROI seek by the viewer showing the image (`viewer:request` kind `roi`).
+@testset "API: viewer open / roi — validate, reach the browser, its answer comes back" begin
+  fx = fixture_for(:cells)                       # any image: only its existence is read
+  if fx === nothing
+    @test_skip "image fixture missing"
+  else
+    dir = mktempdir()
+    pid, iid = basename(fx.project), fx.uid
+    cp(fx.project, joinpath(dir, pid))
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    cap = Channel{String}(64); key = gensym("test-vopen")
+    lock(_ws_clients_lock) do; _ws_clients[key] = cap; end
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+        @test _post(api_viewer_open, Dict("projectUid"=>pid))[1] == 400                    # imageUid required
+        @test _post(api_viewer_open, Dict("projectUid"=>pid, "imageUid"=>"NOPE"))[1] == 404 # no such image
+        @test _post(api_viewer_roi, Dict("projectUid"=>pid, "imageUid"=>iid, "name"=>"claude"))[1] == 400
+
+        main = @async begin
+            f = JSON3.read(take!(cap))
+            @test f.type == "viewer:open" && f.kind == "open" && f.imageUid == iid && f.args.valueName == "nuc"
+            _post(api_viewer_reply, Dict("requestId"=>String(f.requestId), "result"=>Dict("opened"=>true)))
+        end
+        st, b = _post(api_viewer_open, Dict("projectUid"=>pid, "imageUid"=>iid, "valueName"=>"nuc"))
+        @test st == 200 && JSON3.read(b).opened == true
+        wait(main)
+
+        viewer = @async begin
+            f = JSON3.read(take!(cap))
+            @test f.type == "viewer:request" && f.kind == "roi" && f.args.suffix == "claude" && f.args.roiId == "r1"
+            _post(api_viewer_reply, Dict("requestId"=>String(f.requestId),
+                                         "result"=>Dict("roi"=>Dict("id"=>"r1", "rank"=>1))))
+        end
+        st, b = _post(api_viewer_roi, Dict("projectUid"=>pid, "imageUid"=>iid, "name"=>"claude", "roiId"=>"r1"))
+        @test st == 200 && JSON3.read(b).roi.rank == 1
+        wait(viewer)
+        @test isempty(_VIEWER_REQUESTS)
+    finally
+        lock(_ws_clients_lock) do; delete!(_ws_clients, key); end
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+    end
+  end
+end

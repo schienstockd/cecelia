@@ -19,7 +19,7 @@ const _CELLS_OUT_COLOUR = "#ff2bd6"
 
 # ── GET /api/gating/plot-image ──────────────────────────────────────────────────
 # ?projectUid&imageUid&valueName&x&y[&pop][&xt…&yt… as plotmeta]
-# → { png, n, x:{channel, title, transform, extent}, y:{…}, gates:[{path, colour, kind, …display coords}] }
+# → { png, n, x:{channel, title, transform, extent}, y:{…}, gates:[{path, colour, kind, …display coords, raw}] }
 # Axes as the Gate page draws them by default: raw 0 → the WHOLE segmentation's max (so walking down
 # the tree keeps the scale), padded and grown to enclose child-gate edges near the data (`_display_extent`); a gate reaching past the axes is clipped
 # in the picture and stated in full in `gates`.
@@ -31,10 +31,22 @@ function api_gating_plot_image(req::HTTP.Request)
     x = get(q, "x", ""); y = get(q, "y", "")
     (isempty(x) || isempty(y)) && return _gerr(400, "x and y required")
     pop = get(q, "pop", ROOT)
-    r = _gate_plot_picture(img, vn, q, x, y, pop,
-                           (m, pt, xt, yt, raw) -> _child_gate_outlines(m, pop, x, y, xt, yt; parent_raw = raw))
+    r = _gate_plot_picture(img, vn, q, x, y, pop, (m, pt, xt, yt, raw) -> _with_raw_outlines(
+        _child_gate_outlines(m, pop, x, y, xt, yt; parent_raw = raw),
+        _child_gate_outlines(m, pop, x, y, LinearTransform(), LinearTransform(); parent_raw = raw)))
     r isa Tuple && return r
     200, JSON3.write(r)
+end
+
+# Each outline with its geometry in raw values beside it (`raw`): the same outlines resolved on linear
+# axes, so a rule gate's cut is the one it found here. The tick labels are raw; gate coordinates are not.
+function _with_raw_outlines(outlines, linear)
+    lin = Dict(o["path"] => o for o in linear)
+    for o in outlines
+        l = get(lin, o["path"], nothing)
+        l === nothing || (o["raw"] = filter(kv -> !(kv.first in ("path", "colour")), l))
+    end
+    outlines
 end
 
 # The gate plot of `pop` on this image as a PNG + the numbers that go with it, or an error response
