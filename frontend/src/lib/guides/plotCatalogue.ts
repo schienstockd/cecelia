@@ -90,7 +90,7 @@ export function plotCatalogueEntry(specs: readonly PlotSpecText[]): GuideTextEnt
   const boardKey = (key: string, onBoard?: boolean) => onBoard ? ` Board key \`${key}\`.` : ''
   for (const [key, v] of Object.entries(INTERACTIVE_VIEWS))
     rows.push({ title: v.label, answers: v.answers, asked: v.keywords, pages: viewPages(v, null),
-                detail: v.agentOnly ? 'Claude adds it (add_to_workbench); not in the + Plot picker.'
+                detail: v.agentOnly ? 'Claude adds it (add_to_canvas); not in the + Plot picker.'
                   : `Interactive view.${boardKey(key, v.analysisBoard)}` })
   for (const [key, p] of Object.entries(CLUSTER_PANELS))
     rows.push({ title: p.label, answers: p.answers, asked: p.keywords, pages: viewPages(p, p),

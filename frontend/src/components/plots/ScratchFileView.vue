@@ -2,7 +2,7 @@
   One figure or table from the agent's scratch on a Workbench (docs/todo/SCRATCH_VIEWS_PLAN.md → S1): what
   run_scratch wrote, shown so the user and the agent can look at it together. Not kept and never a
   result: scratch is swept 30 days after its last write, and keeping it is promote_scratch. The agent
-  adds it (`add_to_workbench`, view "scratch"); `state.file` is relative to `<project>/scratch/`, and
+  adds it (`add_to_canvas`, view "scratch"); `state.file` is relative to `<project>/scratch/`, and
   `state.sha256` is the file's content when it was added: the server serves only that version, so a
   unit never shows a figure redrawn under its name after it was added. It says so instead.
 -->

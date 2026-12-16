@@ -113,8 +113,9 @@ so no process boundary stops intent.
 - `<project>/scratch/<session>/` as now; plots anywhere in it, layers under `layers/`.
 - A plot unit is pinned to the file's content when it was added (`sha256`; not mtime, which a drive
   storing whole seconds would miss). A redraw under the
-  same name is shown by adding it again, and the earlier unit says it was redrawn, so no unit shows a
-  figure it was not added for. A layer is replaced in place (it refetches by `updateId`): the viewer has
+  same name is shown by adding it again, so no unit shows a figure it was not added for; with `replaces`
+  (open decision 8) the new unit takes the earlier one's panel, otherwise the earlier unit says it was
+  redrawn. A layer is replaced in place (it refetches by `updateId`): the viewer has
   one scratch slot per image and kind, and nothing else points at it. No version history: the kernel's
   `_calls.jsonl` already records each call and its code.
 - The existing sweep (30 days unwritten, `KEEP_DAYS`) deletes them. An export skips `scratch/`. A unit
@@ -169,8 +170,8 @@ piece with direct user value is S5 (sliders on a draft function), if built: the 
    `cells` segmentation. Stores are keyed by image and kind (`layers/<imageUid>/<kind>/<name>`), and so is the viewer's
    bag, so the same name on two images is two layers. A scratch image layer swaps one channel with a ✦ badge, like the AF preview.
 6. **The server fences what it serves** (Finding 4); the kernel keeps the tripwire.
-7. **Create-only, as every agent add:** the agent shows its own, and replaces only its layers (a plot
-   redraw is a new unit, Finding 5); only the user closes.
+7. **Create-only, as every agent add:** the agent shows its own, and replaces only its own: its layers,
+   and (since open decision 8 was taken) a plot unit it added, through `replaces`; only the user closes.
 
 ### Existing decisions this revises
 
@@ -240,7 +241,8 @@ Plots first: they need no viewer change and reuse a built view.
   The agent's code wrote the file, and an SVG opened on its own must not run script in the app's origin.
 - A unit is pinned to the file's content (`sha256`), and `GET /api/scratch/file` serves only that
   version. After a redraw the agent adds the file again, and the earlier unit says it was redrawn or
-  removed.
+  removed. (Later: the add can name the earlier unit in `replaces`, which swaps it in place; open
+  decision 8.)
 - The hint is in the `run_scratch` reply (`show_it`, when the call wrote a figure or table), not only
   in its docstring.
 - The kept-analysis route got the same fixes: the symlink fence (`kept_analysis_file`) and the sandbox
@@ -491,6 +493,9 @@ and napari-mcp, in a separate kernel in ours; a snippet becomes a plugin by a ma
    is the browser's check), as an exception to Workbench create-only? Or keep create-only? Building
    it needs each placed panel to carry its unit id: today `unitPanelState` drops it and the placed ids
    are a flat list (`PLACED_KEY`), with no link to a panel.
+   *Taken 2026-12-16 (parked session, Claude's recommendation; the maintainer's ask for co-driving to be
+   loose): `replaces`, built with WORKBENCH_PLAN step 1 (`add_to_canvas`). A redraw left beside its
+   predecessor is clutter on every iteration.*
 
 ## Not verified
 
