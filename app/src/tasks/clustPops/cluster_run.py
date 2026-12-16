@@ -15,7 +15,8 @@ Invoked by `app/src/tasks/clustPops/cluster.jl` via a params JSON. Params:
                         list (Julia resolved each channel name to this segment's column)
   featureCols           the features to cluster on (channel names + object measures) — the AnnData var names
   resolution, normaliseAxis, normaliseToMedian, maxFraction, normalisePercentile,
-  normalisePercentileBottom, transformation, logBase, createUmap, usePaga, pagaThreshold, randomState
+  normalisePercentileBottom, transformation, logBase, transformCols (feature names; absent = all),
+  createUmap, usePaga, pagaThreshold, randomState
 """
 
 import numpy as np
@@ -93,6 +94,7 @@ def run(params):
         percentile_bottom=script_utils.get_param(params, "normalisePercentileBottom", default=0.0),
         transformation=script_utils.get_param(params, "transformation", default="NONE"),
         log_base=script_utils.get_param(params, "logBase", default=0),
+        transform_cols=params.get("transformCols"),   # None = every feature
         create_umap=script_utils.get_param(params, "createUmap", default=True),
         use_paga=script_utils.get_param(params, "usePaga", default=False),
         paga_threshold=script_utils.get_param(params, "pagaThreshold", default=0.1),

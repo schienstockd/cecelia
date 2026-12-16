@@ -44,6 +44,7 @@ Base.@kwdef struct ClustTracksParams
     normalisePercentileBottom::Float64 = 0.0
     transformation::String             = "NONE"
     logBase::Int                       = 0
+    transformMeasures::Vector{String}  = String[]
     createUmap::Bool                    = true
     usePaga::Bool                      = false
     pagaThreshold::Float64             = 0.1
@@ -64,6 +65,7 @@ function parse_clust_tracks_params(d::AbstractDict)::ClustTracksParams
         normalisePercentileBottom  = Float64(get(d, "normalisePercentileBottom", 0.0)),
         transformation             = string(get(d, "transformation", "NONE")),
         logBase                    = _int_param(d, "logBase", 0),
+        transformMeasures          = _str_list(d, "transformMeasures"),
         createUmap                  = Bool(get(d, "createUmap", true)),
         usePaga                    = Bool(get(d, "usePaga", false)),
         pagaThreshold              = Float64(get(d, "pagaThreshold", 0.1)),
@@ -85,10 +87,12 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     # aggregates its own column and the matrix pools `CD4.mean`, one marker per column whatever the
     # channel order — docs/todo/CHANNEL_NAMES_PLAN.md
     popfrac = filter(is_pop_fraction, p.clusterMeasures)     # "Populations": a track's share in a pop
-    ch = pooled_channel_columns(imgs, p.popsToCluster, filter(!is_pop_fraction, p.clusterMeasures))
+    ch = pooled_channel_columns(imgs, p.popsToCluster, filter(!is_pop_fraction, p.clusterMeasures),
+                                filter(!is_pop_fraction, p.transformMeasures))
     isempty(ch.problems) ||
         (on_log("[ERROR] clustTracks: channels don't match across images — $(join(ch.problems, "; "))"); return nothing)
-    p = parse_clust_tracks_params(merge(params, Dict{String,Any}("clusterMeasures" => only(ch.cols))))
+    p = parse_clust_tracks_params(merge(params, Dict{String,Any}(
+        "clusterMeasures" => ch.cols[1], "transformMeasures" => vcat(ch.cols[2], filter(is_pop_fraction, p.transformMeasures)))))
 
     on_log("[INFO] clustTracks: $(length(imgs)) image(s), pops=$(p.popsToCluster), " *
            "features=$(p.clusterMeasures), suffix=$(p.valueNameSuffix)")
@@ -127,18 +131,20 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     # directly; a cell base expands to the columns whose base it is (`track_aggregate_base` — the rule
     # plots use to map them back; a bare prefix match would also claim a base `{f}.x`'s columns).
     sel_bases = Set(cell_measures); present_cols = String[]
+    cols_of = Dict{String,Vector{String}}(f => [f] for f in popfrac)   # each pick → the columns it produced
     for f in p.clusterMeasures
-        if f in mot_set
-            f in names(df) && push!(present_cols, f)
-        else
-            append!(present_cols, String[c for c in names(df)
-                                         if track_aggregate_base(c, mot_set; cell_cols=sel_bases) == f])
-        end
+        cols = f in mot_set ? (f in names(df) ? [f] : String[]) :
+               String[c for c in names(df) if track_aggregate_base(c, mot_set; cell_cols=sel_bases) == f]
+        cols_of[f] = cols
+        append!(present_cols, cols)
     end
     gaps = add_track_pop_fractions!(df, imgs, popfrac)       # a missing pop would read as 0 %: refuse
     isempty(gaps) || (on_log("[ERROR] clustTracks: population shares — $(join(gaps, "; "))"); return nothing)
     append!(present_cols, popfrac)
     present_cols = unique(present_cols)
+    tf = cluster_transform_cols(p.transformation, p.transformMeasures, vcat(p.clusterMeasures, popfrac),
+                                m -> get(cols_of, m, String[]))
+    tf.error === nothing || (on_log("[ERROR] clustTracks: $(tf.error)"); return nothing)
     isempty(present_cols) &&
         (on_log("[ERROR] clustTracks: none of the requested features produced track columns (check the selection)"); return nothing)
 
@@ -180,6 +186,7 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
         "normalisePercentileBottom" => p.normalisePercentileBottom,
         "transformation" => p.transformation,
         "logBase" => p.logBase,
+        "transformCols" => tf.cols,
         "createUmap" => p.createUmap,
         "usePaga" => p.usePaga,
         "pagaThreshold" => p.pagaThreshold,
@@ -204,7 +211,8 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     for seg in segments
         _write_clust_features!(seg["propsPath"], p.valueNameSuffix, present_cols, clustered;
                                behaviour_axes = axes, at = at, labels = pop_fraction_labels(popfrac),
-                               pop_fractions = pop_fraction_record(df, seg["uID"], seg["valueName"], popfrac))
+                               pop_fractions = pop_fraction_record(df, seg["uID"], seg["valueName"], popfrac),
+                               transform_cols = tf.cols)
     end
     # bank per-image cluster QC (track counts + cluster distribution + degenerate-run findings)
     write_cluster_qc!(imgs, "clustTracks.cluster", qc_out_path; unit = "tracks", suffix = p.valueNameSuffix, on_log = on_log)
