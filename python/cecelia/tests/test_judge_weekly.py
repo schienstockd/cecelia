@@ -296,6 +296,7 @@ class WeeklyTest(_WeeklyFixture):
         self.assertIn("**Plan review: 1 proposal(s).**", body)
         self.assertNotIn("Rules: 1 proposal", body)
         self.assertIn("and **1 plan review proposal(s)**", self.w._rules_body(record))
+        self.assertNotIn("~/", self.w._rules_body(record))   # a PR body names no local path
 
     def test_the_headline_counts_verified_bugs_and_landed_fixes(self):
         fix = {"commit": "abcdef0123" + "0" * 30, "subject": "fix: x (fanout-b1)", "pr": 1430}
@@ -338,11 +339,11 @@ class WeeklyTest(_WeeklyFixture):
         record = self.run_pass()
         self.rec.write(record)
         github = FakeGitHub()
-        report = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github))
+        report = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
         self.assertEqual(report["filed"], ["fanout-b2"])   # B2 is `decide`; B1 has no verdict yet
         self.assertEqual(self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")["run"]["issues"], report)
         github.crash_on = ["api", "user"]
-        broken = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github))
+        broken = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
         self.assertEqual(broken, {"error": "RuntimeError: pass died"})
         self.assertEqual(self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")["run"]["issues"], broken)
 
@@ -353,7 +354,7 @@ class WeeklyTest(_WeeklyFixture):
         record = self.run_pass()
         self.rec.write(record)
         github = FakeGitHub()
-        report = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github))
+        report = self.w.mirror_issues(record, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
         self.assertEqual(github.calls, [])
         self.assertIn("isn't the newest pass record (2026-10-12)", report["error"])
         # its status comment says it is superseded, not that the mirror failed
@@ -469,7 +470,7 @@ class IssueLayoutTest(_WeeklyFixture):
         record = self.run_pass()
         self.rec.write(record)
         github = FakeGitHub()
-        line = self.w.post_status(record, {"filed": []}, gh=self.w._issues.Gh(REPO, github))
+        line = self.w.post_status(record, {"filed": []}, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
         self.assertEqual(line, f"status comment on https://github.com/{REPO}/issues/1")
         self.assertIn("**Pass 2026-10-05**", github.issues[1]["comments"][0])
 
@@ -479,7 +480,7 @@ class IssueLayoutTest(_WeeklyFixture):
         self.rec.write(record)
         github = FakeGitHub()
         github.crash_on = ["api", "user"]
-        line = self.w.post_status(record, {"filed": []}, gh=self.w._issues.Gh(REPO, github))
+        line = self.w.post_status(record, {"filed": []}, gh=self.w._issues.Gh(REPO, github, sleep=lambda s: None))
         self.assertTrue(line.startswith("status comment failed"))
         stored = self.rec.load(self.tmp / "judge-runs" / "2026-10-05.json")
         self.assertEqual(stored["run"]["status_comment"], {"error": "RuntimeError: pass died"})

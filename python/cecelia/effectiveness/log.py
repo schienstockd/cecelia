@@ -116,6 +116,10 @@ EVENT_TYPES = frozenset({
     #: finding — an observation the emitter counts per `key` across runs to raise the repeats
     #: above. The judge never reads it. Payload: `key`, `tool`, `status`, `template`, `error`, `run`.
     "agent_run_misuse",
+    #: An issue an agent filed for a defect it saw and didn't fix (`scripts/judge/agent_found.py`),
+    #: logged once by the weekly pass that takes it in; the bug sweep reads it like a finding.
+    #: Payload: `key` ("issue-<n>"), `number`, `title`, `file`, `line`, `desc`.
+    "agent_found_issue",
     #: Maintainability lint — mechanical fourth recital step: warns when the staged diff pushes a
     #: task file past 200 lines or adds incident history to a source comment. Payload:
     #: `files_checked`, `warnings_emitted`, `findings` (check / path / line / detail),

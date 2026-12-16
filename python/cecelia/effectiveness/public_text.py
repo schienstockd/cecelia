@@ -78,6 +78,18 @@ def local_uids(repo: str | os.PathLike | None = None) -> set[str]:
     return known_uids(configured_projects(pathlib.Path(config_dir(repo)))) | known_uids(agent_app_projects())
 
 
+#: What a path becomes: `defuse(strict=True)` and `no_local_paths`.
+PATH_PLACEHOLDER = "<path>"
+
+
+def no_local_paths(text: str) -> str:
+    """Home paths (`/home/<user>/…`, `/Users/…`, `C:\\Users\\…`) and `~/` paths → `PATH_PLACEHOLDER`,
+    and nothing else (`defuse` also rewrites `@name`, `#N` and uids, which a committed file keeps): a
+    committed file or a PR body names repo-relative paths only. Used by the effectiveness rollup, the
+    weekly judge's PR body and its status comment."""
+    return TILDE_PATH.sub(PATH_PLACEHOLDER, HOME.sub("~", text))
+
+
 def hide_pastes(text: str) -> str:
     """Each pasted block, tags and text, → `PASTED`: a paste is someone else's words (a reply, a
     report), not the ask. `codrive_record` keeps the text and swaps only the tags (`PASTE_TAG`)."""
@@ -137,8 +149,8 @@ def defuse(text: str, uids: _t.Collection[str] = (), *, strict: bool = False, pr
         out = re.sub(rf"\b{re.escape(u)}\b", "<uid>", out)
     if strict:
         out = QUOTED_PATH.sub(lambda m: f"{m[1]}<path>{m[1]}", out)
-        out = TILDE_PATH.sub("<path>", SESSION_ID.sub("<session>", IPV4.sub("<host>", out)))
-        out = ROOT_PATH.sub("<path>", out)
+        out = TILDE_PATH.sub(PATH_PLACEHOLDER, SESSION_ID.sub("<session>", IPV4.sub("<host>", out)))
+        out = ROOT_PATH.sub(PATH_PLACEHOLDER, out)
         out = _SIX.sub(lambda m: "<uid>" if _is_uid_like(m[0]) else m[0], out)
         for m in reversed(_pr_numbers(out, pr_max)):
             out = out[:m.start(1)] + "<pr>" + out[m.end(1):]
