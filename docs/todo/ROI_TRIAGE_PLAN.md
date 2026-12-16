@@ -2,7 +2,7 @@
 
 Status: **in progress** (2026-11-08) · P1 merged (#1793: generic discovery task, ROI sidecar + review
 routes, viewer ROI section, containment on mesh contacts); P2 MCP tools + Claude-added ROI sets
-built (Decision 13), montage + box-aware seek + P3–P4 open; §10 (fragmentation events,
+built (Decision 13), `seek_roi` built, montage + P3–P4 open; §10 (fragmentation events,
 hAiGuB) has open scenarios. Brief:
 [`docs/archive/OPUS_ROI_TRIAGE_PROMPT.md`](../archive/OPUS_ROI_TRIAGE_PROMPT.md). Test case:
 zolIMa / `UMq4v3` (M2b MERTK, cropped; 181 t × 4 c × 35 z × 468 × 467, 0.33 µm xy, 2 µm z, 15 s/frame).
@@ -224,7 +224,7 @@ reviews `{img}/roiReviews/{suffix}.json` (API, under a lock; kept by an analysis
 
 **MCP tools** (P2; each with the add-a-tool checklist — `client.py` `ALLOWED_ROUTES`, the write-set
 test, `guidance.py`, `kiwi_turn.jl`, `docs/inventory/MCP.md`): `roi_list` (built: `get_rois`), `roi_get` (montage +
-JSON; open), `roi_goto` (seek box + `mark_cells`; open), `roi_label` (built: `propose_roi_label`; `label` ∈ the set's labels, confidence,
+JSON; open), `roi_goto` (built: `seek_roi` — the row selected as a click does, which frames the box and outlines the objects), `roi_label` (built: `propose_roi_label`; `label` ∈ the set's labels, confidence,
 reason, object_ids, frames).
 
 **Claude's ROI sets (built).** `add_roi_set` → `POST /api/rois/add` → `add_roi_set!`: candidates
@@ -239,8 +239,10 @@ the store. Ids hash as `roi_utils.roi_id`; a taken name gets `_001` (`numbered_n
 rewrites only Claude's own, and is refused (409) when an ROI the person reviewed would vanish or
 change its objects, reason or segmentation under their verdict. Also built: `get_rois`
 (= `roi_list`; a missing name is an error, never another set) and `propose_roi_label` (= `roi_label`).
-Still open: `roi_goto` (`seek_viewer` takes only t/z, so Claude cannot frame a box — the box-aware
-seek in §8 P2) and the montage below (`add_figure` strips cover it meanwhile, without label ids).
+`seek_roi` (= `roi_goto`) → `POST /api/viewer/roi` asks the open viewer (kind `roi`): the ROI
+section opens on that set and `RoiSection.gotoId` selects the row, so the move, the outline and the
+review keys are the click's own; `open_in_viewer` opens the image first. Still open: the montage below
+(`add_figure` strips cover it meanwhile, without label ids).
 
 **Montage** (P2), from `render_view_stills` with one spec set: up to 6 timepoints over `[t0, t1]` ×
 (composite, each channel, composite with contours), label ids drawn at centroids, a ±2-plane z-slab,
@@ -263,7 +265,7 @@ travel; the geometry is read from the set server-side (`api/src/movie_rois.jl`).
 | Phase | Scope | Tests |
 |---|---|---|
 | **P1 — built** | `spatialAnalysis.roiDiscovery` (pooled-window HDBSCAN, excess ranking, sites → `rois/{suffix}.json`, QC); `roi_utils` pure core; containment on `contactsMeshes`; `allObs` on the measure picker; `GET /api/rois`, `POST /api/rois/review` (attribution, Claude guard, per-set labels, history, undo); viewer ROI section | py goldens (`test_roi_utils.py`, `test_mesh_containment.py`); Julia dispatch, bad params, QC, review guard, CONTMESH containment; API route test; `utils/rois.ts` |
-| P2 | Montage route; MCP `roi_get` + `roi_goto` (`get_rois`, `add_roi_set`, `propose_roi_label` built); box-aware `viewer:seek`; a `figure` beside *Min objects* (`tasks/paramFigures.ts`) showing pooled groups at two densities | MCP write-set + guidance tests, montage golden |
+| P2 | Montage route; MCP `roi_get` (`get_rois`, `add_roi_set`, `propose_roi_label`, `seek_roi` built); a `figure` beside *Min objects* (`tasks/paramFigures.ts`) showing pooled groups at two densities | MCP write-set + guidance tests, montage golden |
 | P3 | Blind toggle, disagreement sort, review CSV export, one-per-site view | export round-trip |
 | P4 | Validation (§6) on UMq4v3 with a CD169 segmentation + containment population | the acceptance bar |
 

@@ -38,6 +38,9 @@ function parse_cell_contacts_params(d::AbstractDict)::CellContactsParams
         combineTargets = Bool(get(d, "combineTargets", false)))
 end
 
+task_written_columns(::CellContacts, img, params::AbstractDict) =
+    (p = parse_cell_contacts_params(params); _contact_columns(img, p.popsA, p.popsB; combine = p.combineTargets))
+
 # A µm point cloud (rows = points, cols = spatial dims) + labels, from a frame `pop_df` already returned
 # with `centroids = :physical`. Only the matrix assembly lives here — the read, the axis selection and
 # the pixel→µm conversion are all the accessor's (`scale_centroids!`), not this task's.

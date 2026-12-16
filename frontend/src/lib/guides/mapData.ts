@@ -61,7 +61,7 @@ export const MAP: Record<string, MapEntry> = {
 // these pages and the `claude` lines above must agree — so the ✦ can't drift from what Claude can do.
 export const CLAUDE_MAKES: Record<string, string | null> = {
   add_analysis_board: '/analysis',
-  add_to_workbench: '/workbench',
+  add_to_canvas: '/workbench',
   add_gate: '/gate',
   add_boolean_pop: '/gate',
   add_filter_pop: '/gate',

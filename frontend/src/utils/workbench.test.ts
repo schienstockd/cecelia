@@ -27,7 +27,8 @@ describe('sendPanelToWorkbench', () => {
 
   it('adds a copy drawing the populations shown, not the panel’s stale own pick', () => {
     const t = entry()
-    const src = { specId: 'track_measures', measure: 'speed', sel: ['old'], vis: { a: 1 } }
+    // an agent unit's panel: the copy is the user's, not the unit a redraw would swap
+    const src = { specId: 'track_measures', measure: 'speed', sel: ['old'], vis: { a: 1 }, unitId: 'u1' }
     const { id } = sendPanelToWorkbench(t, src, { sel: ['live::T/OTI'], vis: { a: 2 } }, null, [])
     expect(id).toBe(1)
     expect(t.panels[0].state).toEqual({ specId: 'track_measures', measure: 'speed', sel: ['live::T/OTI'], vis: { a: 2 } })

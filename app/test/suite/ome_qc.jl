@@ -2408,6 +2408,84 @@ end
         @test read(workbench_units_path(set), String) == "{not json"
     end
 
+    @testset "Canvas agent units: pages and replaces (WORKBENCH_PLAN Step 1)" begin
+        proj = CciaProject(; uid = "cvu", name = "cv"); proj.root = mktempdir()
+        pops = Dict("T/qc/OTI" => "live")
+        # one page test behind the picker and the add: a single page, or a page with its popType subset
+        @test spec_on_page(Dict("module" => "segment"), "segment") == (true, nothing)
+        @test spec_on_page(Dict("modules" => Dict("phenotype" => ["flow"])), "phenotype") == (true, ["flow"])
+        @test spec_on_page(Dict("modules" => Dict("phenotype" => ["flow"])), "segment") == (false, nothing)
+        pages = canvas_pages()
+        @test pages[1] == "workbench" && "phenotype" in pages && "behaviourAnalysis" in pages && "segment" in pages
+        # a module page takes the summary plots its own picker offers, stamped with the page
+        u = expand_workbench_units(proj, [Dict("plot" => "track_measures", "measure" => "live.track.speed",
+                                               "pops" => ["T/qc/OTI"])]; page = "behaviourAnalysis", pops = pops)
+        @test u[1]["kind"] == "summary" && u[1]["page"] == "behaviourAnalysis"
+        # the Workbench unit carries no page, as every unit written before pages
+        @test !haskey(expand_workbench_units(proj, [Dict("plot" => "runs")]; pops = pops)[1], "page")
+        why(page, p) = (try expand_workbench_units(proj, [p]; page, pops = pops); nothing catch e; e end)
+        # a plot from another page: refused, naming where it is
+        e = why("phenotype", Dict("plot" => "track_measures", "measure" => "live.track.speed", "pops" => ["T/qc/OTI"]))
+        @test e isa BoardSpecError && occursin("not offered on the phenotype page", e.msg) && occursin("behaviourAnalysis", e.msg)
+        # a view: Workbench only
+        e = why("phenotype", Dict("plot" => "runs"))
+        @test e isa BoardSpecError && occursin("Workbench", e.msg)
+        # a popType the page does not offer for a shared spec (Phenotype: flow / clust, not track)
+        e = (try expand_workbench_units(proj, [Dict("plot" => "population_summary", "popType" => "track",
+                                                     "pops" => ["T/qc/OTI"])];
+                                        page = "phenotype", pops = Dict("T/qc/OTI" => "track")); nothing catch err; err end)
+        @test e isa BoardSpecError && occursin("phenotype page offers popType", e.msg)
+        # an unknown page lists the pages
+        e = why("nowhere", Dict("plot" => "runs"))
+        @test e isa BoardSpecError && occursin("Pages: workbench", e.msg)
+
+        # replaces: kept on the unit; checked against this set's units on append
+        set = CciaSet(; uid = "cvset", dir = mktempdir())
+        a = append_workbench_units!(set, expand_workbench_units(proj, [Dict("plot" => "runs")]; pops = pops))
+        b = append_workbench_units!(set, u)                                   # a behaviour unit
+        r = expand_workbench_units(proj, [Dict("plot" => "runs", "replaces" => a[1]["id"])]; pops = pops)
+        @test r[1]["replaces"] == a[1]["id"] && !haskey(r[1]["state"], "replaces")
+        c = append_workbench_units!(set, r)
+        @test c[1]["replaces"] == a[1]["id"]
+        # replaced twice: refused (the redraw replaces the latest); unknown id; another page's unit
+        @test_throws BoardSpecError append_workbench_units!(set, r)
+        @test_throws BoardSpecError append_workbench_units!(set,
+            expand_workbench_units(proj, [Dict("plot" => "runs", "replaces" => "nope")]; pops = pops))
+        e = try append_workbench_units!(set, expand_workbench_units(proj,
+                [Dict("plot" => "runs", "replaces" => b[1]["id"])]; pops = pops)); nothing catch err; err end
+        @test e isa BoardSpecError && occursin("behaviourAnalysis page", e.msg)
+        @test_throws BoardSpecError expand_workbench_units(proj, [Dict("plot" => "runs", "replaces" => 3)]; pops = pops)
+        # a redraw naming no populations draws the replaced unit's, with their popType (not the spec's first)
+        set2 = CciaSet(; uid = "cvset2", dir = mktempdir())
+        bpops = Dict("T/qc/OTI" => "track")
+        o = append_workbench_units!(set2, expand_workbench_units(proj, [Dict("plot" => "population_summary",
+                "popType" => "track", "pops" => ["T/qc/OTI"])]; page = "behaviourAnalysis", pops = bpops))
+        @test o[1]["state"]["popType"] == "track"
+        rd = append_workbench_units!(set2, expand_workbench_units(proj, [Dict("plot" => "population_summary",
+                "replaces" => o[1]["id"])]; page = "behaviourAnalysis", pops = bpops))
+        @test rd[1]["state"]["popType"] == "track" && rd[1]["state"]["sel"] == o[1]["state"]["sel"]
+        @test rd[1]["inheritedPops"] === true && !haskey(rd[1], "_inheritPops")
+        # naming only the same popType still keeps the populations; another popType does not take them
+        same = append_workbench_units!(set2, expand_workbench_units(proj, [Dict("plot" => "population_summary",
+                "popType" => "track", "replaces" => rd[1]["id"])]; page = "behaviourAnalysis", pops = bpops))
+        @test same[1]["inheritedPops"] === true && same[1]["state"]["sel"] == o[1]["state"]["sel"]
+        rd = same
+        # one that names them keeps its own
+        own_pops = append_workbench_units!(set2, expand_workbench_units(proj, [Dict("plot" => "population_summary",
+                "popType" => "track", "pops" => ["T/qc/OTI"], "replaces" => rd[1]["id"])]; page = "behaviourAnalysis", pops = bpops))
+        @test !haskey(own_pops[1], "inheritedPops")
+        # a redraw is the same plot: a different view or spec in its place is refused
+        sd = joinpath(proj.root, "scratch", "s1"); mkpath(sd); write(joinpath(sd, "f.png"), "png")
+        e = try append_workbench_units!(set, expand_workbench_units(proj,
+                [Dict("plot" => "scratch", "file" => "s1/f.png", "replaces" => c[1]["id"])]; pops = pops)); nothing catch err; err end
+        @test e isa BoardSpecError && occursin("same plot", e.msg)
+        # per-page reads; a refused append wrote nothing
+        @test length(read_workbench_units(set)) == 3
+        @test [string(x[:id]) for x in read_workbench_units(set; page = "workbench")] == [a[1]["id"], c[1]["id"]]
+        @test [string(x[:id]) for x in read_workbench_units(set; page = "behaviourAnalysis")] == [b[1]["id"]]
+        @test read_workbench_units(set; page = "phenotype") == Any[]
+    end
+
     @testset "boards document — one reader, both shapes, versioned writes" begin
         # analysisBoards.json has had two shapes. The tab ARRAY used to sit at `tabs.tabs` (a TabGroup
         # nested under `tabs`) — the collision that made a second parser read `b.tabs` as the array and
