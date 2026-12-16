@@ -108,7 +108,7 @@ class KernelTest(_KernelCase):
     def test_files_in_scratch_are_listed(self):
         r = self.run_code("(SCRATCH / 'tab.csv').write_text('a\\n1\\n', encoding='utf-8')")
         self.assertEqual(r["scratch_files_created"], [str(self.proj / "scratch" / "sess01" / "tab.csv")])
-        self.assertIn("add_to_workbench", r["show_it"])          # a table the Workbench can show
+        self.assertIn("add_to_canvas", r["show_it"])          # a table the Workbench can show
         r = self.run_code("(SCRATCH / 'tab.csv').write_text('a\\n2\\n3\\n', encoding='utf-8')")
         self.assertIn("scratch_files_modified", r)
         r = self.run_code("(SCRATCH / 'notes.json').write_text('{}', encoding='utf-8')")
@@ -258,7 +258,7 @@ class Registration(unittest.TestCase):
 
 class ShowableExtTest(unittest.TestCase):
     def test_the_show_hint_offers_what_the_server_serves(self):
-        # `show_it` names add_to_workbench only for a file the Scratch unit can show: the same list as
+        # `show_it` names add_to_canvas only for a file the Scratch unit can show: the same list as
         # the Julia fence (`SCRATCH_SHOWN_EXT`, app/src/tasks/kept_analysis.jl)
         import re
         from cecelia_mcp import scratch

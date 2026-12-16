@@ -54,11 +54,12 @@ from cecelia_mcp.no_gui import no_gui_enabled
 # Keep this in sync with the backing routes in api/src/routes.jl; the test pins the exact write set.
 ALLOWED_ROUTES = frozenset(
     {
-        ("POST", "/api/workbench/add"),   # create-only: appends plots to ONE set's Workbench, never
-                                          # moves/edits/removes a unit. Validated as a board is (422
+        ("POST", "/api/canvas/add"),      # create-only: appends plots to ONE page's canvas of ONE set,
+                                          # never moves/removes a unit (a `replaces` swaps the plot
+                                          # of the agent's own earlier unit). Validated as a board is (422
                                           # before writing); the units go to a list the browser never
                                           # writes, so no autosave is allow-listed
-        ("GET", "/api/workbench/units"),
+        ("GET", "/api/canvas/units"),
         ("POST", "/api/boards/add"),      # WRITE 6/8 — create-only: adds ONE Analysis board, never
                                           # edits/deletes/reorders one. Server-validated against the
                                           # project (unknown plot id, chart the spec doesn't offer, a
@@ -1001,8 +1002,8 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
             body["compareBy"] = compare_by
         return self._request("POST", "/api/boards/add", body=body)
 
-    def add_to_workbench(self, project_uid: str, set_uid: str, plots: list):
-        # Create-only: appends plots to ONE set's Workbench (the set named here, never the active one).
-        # 422 on a plot the Workbench cannot show, before anything is written.
-        return self._request("POST", "/api/workbench/add",
-                             body={"projectUid": project_uid, "setUid": set_uid, "plots": plots})
+    def add_to_canvas(self, project_uid: str, set_uid: str, plots: list, page: str = "workbench"):
+        # Create-only: appends plots to ONE page's canvas of ONE set (the set named here, never the
+        # active one). 422 on a plot that page cannot show, before anything is written.
+        return self._request("POST", "/api/canvas/add",
+                             body={"projectUid": project_uid, "setUid": set_uid, "page": page, "plots": plots})

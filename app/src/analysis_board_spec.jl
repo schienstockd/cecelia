@@ -83,6 +83,24 @@ end
 
 plot_spec_index() = Dict{String,Any}(String(get(s, "id", "")) => s for s in plot_specs())
 
+"""
+    spec_on_page(spec, page) -> (on::Bool, popTypes::Union{Vector{String},Nothing})
+
+Does this plot spec belong on a module page, and which of its `dataSource.popTypes` that page offers
+(`nothing` = all). A spec names one page (`module`) or several (`modules: {page => [popType…]}`). The ONE
+test behind a page's "+ Plot" picker (`GET /api/plots/definitions?module=`) and the agent's add to that
+page's canvas (`expand_workbench_units`), so the two cannot disagree.
+"""
+function spec_on_page(spec::AbstractDict, page::AbstractString)
+    string(get(spec, "module", "")) == page && return (true, nothing)
+    mods = get(spec, "modules", nothing)
+    mods isa AbstractDict || return (false, nothing)
+    k = findfirst(x -> string(x) == page, collect(keys(mods)))
+    k === nothing && return (false, nothing)
+    allow = mods[collect(keys(mods))[k]]
+    (true, allow isa AbstractVector ? String[string(x) for x in allow] : nothing)
+end
+
 _bs_str(v, default = "") = v === nothing ? default : string(v)
 _bs_strs(v) = v isa AbstractVector ? String[string(x) for x in v] : String[]
 

@@ -189,7 +189,7 @@ def _unsafe_ints(v, where="spec"):
 def save_plot(spec: dict, data=None, name: str = "plot", *, scratch_dir) -> Path:
     """Check `spec` (its `data` replaced by `data` when given) and write `<scratch_dir>/<name>.plot.json`.
     Raises ValueError listing every reason the canvas would refuse it. Returns the path written:
-    show it with add_to_workbench {"plot": "scratch", "file": <path>}."""
+    show it with add_to_canvas {"plot": "scratch", "file": <path>}."""
     spec = dict(spec)
     if data is not None or "data" in spec:
         spec["data"] = rows(data if data is not None else spec.get("data"))
