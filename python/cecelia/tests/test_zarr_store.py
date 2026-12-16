@@ -412,6 +412,101 @@ class MultiscalesMetadataTest(unittest.TestCase):
         self.assertEqual(zu.ngff_axis_entry('c'), {'name': 'c', 'type': 'channel'})
 
 
+def _legacy_stub(path, nlevels, key='datasets', shape=(1, 1, 1, 16, 16), series=True):
+    """A legacy bioformats2raw v0.2-style store: a `multiscales` entry with levels and NO `axes`,
+    x/y halved per level (bioformats2raw's power-of-two pyramid). `key='labels'` is the non-standard
+    key old cecelia label stores used for the levels. Returns the group dir carrying `multiscales`."""
+    zarr.open_group(path, mode='w', zarr_format=2)
+    grp_path = os.path.join(path, '0') if series else path
+    g = zarr.open_group(grp_path, mode='a', zarr_format=2)
+    for lvl in range(nlevels):
+        s = shape[:-2] + (shape[-2] // 2 ** lvl, shape[-1] // 2 ** lvl)
+        g.create_array(str(lvl), shape=s, chunks=s, dtype=np.uint16)
+    g.attrs['multiscales'] = [{'version': '0.2', key: [{'path': str(i)} for i in range(nlevels)]}]
+    return grp_path
+
+
+class SetNgffAxesTest(unittest.TestCase):
+    """`set_ngff_axes` upgrading a legacy store. Expected values come from the NGFF multiscales spec
+    (one `datasets` entry per level, `path` naming that level's array, a per-level `scale`) and
+    bioformats2raw's pyramid (each level halves x and y; t/c/z are never downsampled) — not from the
+    function's own output."""
+
+    AXES = ['t', 'c', 'z', 'y', 'x']
+    SCALE = {'t': 7.0, 'c': 1.0, 'z': 2.0, 'y': 0.5, 'x': 0.25}
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def _ms(self, grp_path):
+        ms = dict(zarr.open_group(grp_path, mode='r').attrs)['multiscales']
+        return ms[0]
+
+    def test_every_pyramid_level_keeps_its_path_and_gets_its_own_scale(self):
+        p = os.path.join(self.d, 'img.ome.zarr')
+        grp = _legacy_stub(p, 3)
+        self.assertTrue(zu.set_ngff_axes(p, self.AXES, scale=self.SCALE))
+        ds = self._ms(grp)['datasets']
+        self.assertEqual([d['path'] for d in ds], ['0', '1', '2'])
+        # level i: t/c/z as given, y/x = level-0 × 2**i
+        expected = [[7.0, 1.0, 2.0, 0.5, 0.25],
+                    [7.0, 1.0, 2.0, 1.0, 0.5],
+                    [7.0, 1.0, 2.0, 2.0, 1.0]]
+        got = [d['coordinateTransformations'][0]['scale'] for d in ds]
+        self.assertEqual(got, expected)
+        self.assertEqual([d['coordinateTransformations'][0]['type'] for d in ds], ['scale'] * 3)
+        # every advertised level path resolves to a real array a reader can open
+        for d in ds:
+            self.assertTrue(os.path.isdir(os.path.join(grp, d['path'])), d['path'])
+
+    def test_flat_root_store_is_annotated_too(self):
+        p = os.path.join(self.d, 'flat.zarr')
+        grp = _legacy_stub(p, 2, series=False)
+        self.assertEqual(grp, p)
+        self.assertTrue(zu.set_ngff_axes(p, self.AXES, scale=self.SCALE))
+        self.assertEqual([a['name'] for a in self._ms(p)['axes']], self.AXES)
+        self.assertEqual([d['path'] for d in self._ms(p)['datasets']], ['0', '1'])
+
+    def test_legacy_labels_key_becomes_datasets(self):
+        p = os.path.join(self.d, 'labels.zarr')
+        grp = _legacy_stub(p, 2, key='labels', shape=(1, 1, 16, 16))
+        self.assertTrue(zu.set_ngff_axes(p, ['t', 'z', 'y', 'x'],
+                                         scale={'t': 1.0, 'z': 3.0, 'y': 0.5, 'x': 0.5}))
+        ms0 = self._ms(grp)
+        self.assertNotIn('labels', ms0)
+        self.assertEqual([d['path'] for d in ms0['datasets']], ['0', '1'])
+        self.assertEqual(ms0['datasets'][1]['coordinateTransformations'][0]['scale'],
+                         [1.0, 3.0, 1.0, 1.0])
+
+    def test_a_directory_without_multiscales_returns_false(self):
+        plain = os.path.join(self.d, 'plain')
+        os.makedirs(os.path.join(plain, '0'))
+        self.assertFalse(zu.set_ngff_axes(plain, self.AXES))
+        self.assertFalse(zu.set_ngff_axes(os.path.join(self.d, 'missing'), self.AXES))
+
+    def test_axis_count_not_matching_level0_rank_is_refused(self):
+        p = os.path.join(self.d, 'img.ome.zarr')
+        grp = _legacy_stub(p, 1)
+        self.assertFalse(zu.set_ngff_axes(p, ['y', 'x'], scale={'y': 1.0, 'x': 1.0}))
+        self.assertNotIn('axes', self._ms(grp))
+
+    def test_units_and_channels_are_written(self):
+        p = os.path.join(self.d, 'img.ome.zarr')
+        grp = _legacy_stub(p, 1)
+        self.assertTrue(zu.set_ngff_axes(p, self.AXES, units={'t': 's', 'x': 'um'},
+                                         channels=['DAPI']))
+        axes = self._ms(grp)['axes']
+        self.assertEqual(axes[0], {'name': 't', 'type': 'time', 'unit': 'second'})
+        self.assertEqual(axes[4], {'name': 'x', 'type': 'space', 'unit': 'micrometer'})
+        # no scale given → no transforms invented
+        self.assertNotIn('coordinateTransformations', self._ms(grp)['datasets'][0])
+        omero = dict(zarr.open_group(grp, mode='r').attrs)['omero']
+        self.assertEqual(omero, {'channels': [{'label': 'DAPI', 'active': True}]})
+
+
 def _write_store(path, value, nscales=2, shape=(2, 8, 6)):
     """Write a small complete 2-level store filled with `value`; return the level-0 array."""
     arr = np.full(shape, value, dtype=np.uint32)

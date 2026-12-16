@@ -119,6 +119,53 @@ function api_viewer_view(body_bytes::Vector{UInt8})
     200, JSON3.write(a)
 end
 
+const _VIEWER_OPEN_TIMEOUT_S = 10.0
+
+"""
+    POST /api/viewer/open
+
+Body: `{ projectUid, imageUid, valueName? }`. Asks the project's MAIN window (`viewer:open`, answered in
+`stores/ws.ts`) to show that image in the viewer window, as the image table's eye does: the open
+viewer switches to it, or a new one opens. Reply: `{ opened: true }`; `{ opened: false, reason:
+"blocked" }` when the browser refused a new window (no click to open it on: the person opens it);
+`{ opened: false, reason: "no_window" }` when no main window on this project answered. MCP
+`open_in_viewer`. Nothing on disk changes.
+"""
+function api_viewer_open(body_bytes::Vector{UInt8})
+    tgt = _viewer_request_target(body_bytes)
+    tgt isa Tuple{Int,String} && return tgt
+    body, project_uid, image_uid = tgt
+    _, err = _gating_image(project_uid, image_uid)
+    err === nothing || return err
+    args = Dict{String,Any}()
+    vn = _wstr(body, :valueName)
+    isempty(vn) || (args["valueName"] = vn)
+    a = _ask_browser("viewer:open", project_uid, "imageUid" => String(image_uid), "open", args,
+                     _VIEWER_OPEN_TIMEOUT_S)
+    a === nothing && return 200, JSON3.write((; opened = false, reason = "no_window"))
+    200, JSON3.write(a)
+end
+
+"""
+    POST /api/viewer/roi
+
+Body: `{ projectUid, imageUid, name, roiId }`. The viewer showing that image opens its ROI list on set
+`name`, selects the ROI and moves to it, as a click on its row does (kind `roi`). Reply: `{ roi: {id,
+rank, t0, t1}, view }` as it landed, `{ error }` naming a set or ROI the image does not have, or `{ roi:
+null, reason: "no_viewer" }`. MCP `seek_roi`. Nothing is reviewed.
+"""
+function api_viewer_roi(body_bytes::Vector{UInt8})
+    tgt = _viewer_request_target(body_bytes)
+    tgt isa Tuple{Int,String} && return tgt
+    body, project_uid, image_uid = tgt
+    name, roi_id = _wstr(body, :name), _wstr(body, :roiId)
+    (isempty(name) || isempty(roi_id)) && return 400, JSON3.write((; error = "name and roiId required"))
+    a = _ask_viewer(project_uid, image_uid, "roi", Dict{String,Any}("suffix" => name, "roiId" => roi_id),
+                    _VIEWER_VIEW_TIMEOUT_S)
+    a === nothing && return 200, JSON3.write((; roi = nothing, reason = "no_viewer"))
+    200, JSON3.write(a)
+end
+
 # A plot export re-renders the panel off-screen (a UMAP's dots at export resolution: ~1 s on 10k
 # points); a settings change refetches its data first. Both wait for every plot load to settle.
 const _PLOT_IMAGE_TIMEOUT_S = 25.0

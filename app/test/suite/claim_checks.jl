@@ -96,8 +96,8 @@ _cc_clean(; kw...) = [_cc_image(u; mouse = m, kw...) for (u, m) in zip(("a", "b"
     @test only(l["text"] for l in r["checks"] if l["id"] == "S2.unit") == "Mouse: n = 6"
     # …grouped by what they are about: the excluded image makes Images a warning, the rest pass
     cats = Dict(c["id"] => c["state"] for c in r["categories"])
-    @test [c["id"] for c in r["categories"]] == ["images", "record", "sameness", "replicates", "units"]
-    @test cats["images"] == "warn" && cats["units"] == "ok" && r["categories"][1]["label"] == "Images"
+    @test [c["id"] for c in r["categories"]] == ["images", "record", "sameness", "replicates", "units", "data"]
+    @test cats["images"] == "warn" && cats["units"] == "ok" && cats["data"] == "ok" && r["categories"][1]["label"] == "Images"
 
     # ── one param changed on one image ──
     imgs = _cc_clean(); imgs[1] = _cc_image("a"; mouse = "1", diameter = 15)
@@ -197,6 +197,34 @@ _cc_clean(; kw...) = [_cc_image(u; mouse = m, kw...) for (u, m) in zip(("a", "b"
     imgs = _cc_clean(); rm(qc_path(imgs[1], "tracking.track_measures", "T"))
     r = _cc_run(imgs)
     @test _cc_codes(r) == ["claim.dims_not_recorded"]
+
+    # ── segmentation QC flagged an image the claim runs on: the recital carries it, at the QC's level ──
+    # banked under the step that segments (`segment.cellpose`), not the composite the run log records
+    @test "S0.segQc" in clean["ran"] && isempty(_cc_find(clean, "claim.seg_qc"))
+    imgs = _cc_clean()
+    write_qc(imgs[2], "segment.cellpose", "B", [qc_finding("info", "seg.diameter_mismatch";
+        median = 30, given = 10)])
+    write_qc(imgs[4], "segment.cellpose", "B", [qc_finding("info", "other.code", "not seg", "x")])
+    r = _cc_run(imgs)
+    f = only(_cc_find(r, "claim.seg_qc"))
+    @test f["level"] == "info" && isempty(_cc_codes(r))           # an uncalibrated band stays info
+    @test f["detail"]["evidence"]["images"] == ["b"]              # a non-segmentation finding is not one
+    @test f["detail"]["check"] == "S0.segQc"
+    @test only(f["detail"]["evidence"]["byImage"]["b"]) == "B: Cells measure ~30 µm, Diameter is 10 µm"
+    # an excluded image is S0.membership's business, not this check's
+    imgs[2].included = false
+    @test isempty(_cc_find(_cc_run(imgs), "claim.seg_qc"))
+    # no cells is a warn at the source, so it warns here
+    imgs = _cc_clean()
+    write_qc(imgs[5], "segment.cellpose", "T", Cecelia.segment_qc_findings(Dict("base" => 0))[1])
+    @test _cc_codes(_cc_run(imgs)) == ["claim.seg_qc"]
+    # a composite whose segmenting step has no cohort metrics (ridges) still has its QC read
+    imgs = _cc_clean()
+    rid = imgs[6].meta["funParamsByName"]
+    rid["segment.ridgesMeasure"] = Dict{String,Any}("B" => rid["segment.cellposeMeasure"]["B"])
+    delete!(rid["segment.cellposeMeasure"], "B")
+    write_qc(imgs[6], "segment.ridges", "B", Cecelia.segment_qc_findings(Dict("base" => 0))[1])
+    @test only(_cc_find(_cc_run(imgs), "claim.seg_qc"))["detail"]["evidence"]["images"] == ["f"]
 
     # ── a setting present in one image's run and absent in another's is a difference ──
     imgs = _cc_clean()

@@ -272,7 +272,8 @@ One row per (image, population) over EVERY image in the set. Each row: `image`, 
 kind `preprocessing` for the cleanup steps behind the image the segmentation read, `claim_preprocessing`),
 `preprocessingUnrecorded` (image versions read that no logged run made) and `vars` — the processing
 variables as flat keys (`meta.*`, `params.<fun>.*`, `preprocessing`, `gate.*` and a parent gate's
-`gate@<path>::*`, `motionDims` for tracking measures, else `measureDims`). Read-only.
+`gate@<path>::*`, `motionDims` for tracking measures, else `measureDims`), and `segQc` (the findings
+segmentation QC banked for this name, `_claim_seg_qc`). Read-only.
 """
 function claim_record_table(scope::ClaimScope)::Vector{Dict{String,Any}}
     rows = Dict{String,Any}[]
@@ -312,6 +313,7 @@ function claim_record_table(scope::ClaimScope)::Vector{Dict{String,Any}}
             sources["preprocessing"] = pre
             isempty(unrecorded) && (vars["preprocessing"] = isempty(steps) ? "none" : join(steps, " → "))
         end
+        seg_qc = _claim_seg_qc(img, vn, keys(get(sources, "segment", Dict{String,Any}())))
         gate = _claim_gate_vars(img, vn, _claim_pop_gate_path(pop))
         isnothing(gate) || merge!(vars, gate)
         if _claim_needs_tracking(scope.measure)
@@ -332,12 +334,36 @@ function claim_record_table(scope::ClaimScope)::Vector{Dict{String,Any}}
         push!(rows, Dict{String,Any}(
             "image" => img.uid, "pop" => pop, "valueName" => vn, "included" => image_included(img),
             "group" => group, "cmp" => _claim_cmp(scope, pop, group),
-            "calibration" => calib,
+            "calibration" => calib, "segQc" => seg_qc,
             "hasData" => isfile(table), "hasGate" => !isnothing(gate),
             "unit" => isempty(scope.unit_attrs) ? "" : _claim_unit_of(img, scope.unit_attrs),
             "paramsSource" => sources, "preprocessingUnrecorded" => sort!(unique!(unrecorded)), "vars" => vars))
     end
     _claim_fill_axis_units!(rows)
+end
+
+# The findings segmentation QC banked for (image, name) — `{code, level, short}` per finding, from each
+# segment task that made it (`qc/segment.jl`: no cells, diameter mismatch, fragments, merges, seams,
+# unstable counts). The checks read the values through these, not by re-measuring. A composite's QC is
+# banked under the step that segments (`segment.cellposeMeasure` → `segment.cellpose`), so every declared
+# step is read — not `cohort_parts`, which keeps only steps with cohort metrics and drops `segment.ridges`.
+function _claim_seg_qc(img::CciaImage, vn::AbstractString, funs)::Vector{Dict{String,Any}}
+    out = Dict{String,Any}[]
+    banked = String[]
+    for f in funs, g in vcat(String(f), get(COHORT_COMPOSITE_STEPS, String(f), String[]))
+        g in banked || push!(banked, g)
+    end
+    for fun in sort!(banked)
+        doc = read_qc(img, fun, vn)
+        isnothing(doc) && continue
+        for f in get(doc, :findings, ())
+            code = string(get(f, :code, ""))
+            (startswith(code, "seg.") || startswith(code, "segment.")) || continue
+            push!(out, Dict{String,Any}("code" => code, "level" => string(get(f, :level, "info")),
+                                        "short" => string(get(f, :short, code))))
+        end
+    end
+    out
 end
 
 # Calibration as S1 compares it: lengths in µm, the frame interval in s. The import keeps the source's
@@ -490,6 +516,22 @@ function _claim_s0(rows, scope)
         detail = _claim_detail("S0", Dict{String,Any}("gaps" => missing, "images" => _claim_imgs_union(missing)))))
     isempty(flat) || push!(findings, qc_finding("info", "claim.params_last_run_only"; what = gaps(flat),
         detail = _claim_detail("S0", Dict{String,Any}("gaps" => flat, "images" => _claim_imgs_union(flat)))))
+
+    # segmentation QC flagged images the claim runs on: the one check that reads the measured values.
+    # Its level is the QC's own, so an uncalibrated size band stays `info` here too.
+    flagged = Dict{String,Vector{String}}(); lvl = "info"
+    for r in rows
+        (r["included"] && r["hasData"]) || continue
+        for q in get(r, "segQc", ())
+            v = get!(flagged, r["image"], String[])
+            s = string(_claim_pop_label(r["pop"], scope), ": ", q["short"])
+            s in v || push!(v, s)
+            q["level"] == "warn" && (lvl = "warn")
+        end
+    end
+    isempty(flagged) || push!(findings, qc_finding(lvl, "claim.seg_qc"; n = length(flagged),
+        imgs = _claim_imgs_text(sort!(collect(keys(flagged)))),
+        detail = _claim_detail("S0", Dict{String,Any}("images" => sort!(collect(keys(flagged))), "byImage" => flagged))))
 
     if _claim_needs_tracking(scope.measure)
         for pop in scope.populations
@@ -787,20 +829,21 @@ end
 
 # Every check in reading order. What each one looks at, and the fact it states when it finds nothing,
 # are copy: `claim.ok.<id>` in qc/text.jl. `S2.unit` always states a fact (the n), so it has no pass line.
-const CLAIM_CHECK_IDS = ("S0.membership", "S0.data", "S0.unit", "S0.params", "S0.dims",
+const CLAIM_CHECK_IDS = ("S0.membership", "S0.data", "S0.segQc", "S0.unit", "S0.params", "S0.dims",
                          "S1.acrossImages", "S1.betweenGroups", "S1.dims", "S2.unit", "S2.design", "S2.calibration")
 # What each check is about, for the reader: the categories the checks are listed under, in order
-# (labels in qc/text.jl, `claim.cat.<id>`). The model review uses the same ones, plus `data` (the
-# measured values themselves, which no rule reads) and `other`.
+# (labels in qc/text.jl, `claim.cat.<id>`). The model review uses the same ones, plus `other`; `data`
+# (the measured values) has one rule, S0.segQc, which reads them through segmentation QC.
 const CLAIM_CATEGORIES = ("images", "record", "sameness", "replicates", "units", "data", "other")
 const CLAIM_CATEGORY_OF = Dict(
-    "S0.membership" => "images", "S0.data" => "images", "S0.unit" => "images",
+    "S0.membership" => "images", "S0.data" => "images", "S0.segQc" => "data", "S0.unit" => "images",
     "S0.params" => "record", "S0.dims" => "record",
     "S1.acrossImages" => "sameness", "S1.betweenGroups" => "sameness", "S1.dims" => "sameness",
     "S2.unit" => "replicates", "S2.design" => "replicates", "S2.calibration" => "units")
 # The check each finding comes from.
 const CLAIM_CHECK_OF = Dict(
-    "claim.image_excluded" => "S0.membership", "claim.no_data" => "S0.data", "claim.unit_blank" => "S0.unit",
+    "claim.image_excluded" => "S0.membership", "claim.no_data" => "S0.data", "claim.seg_qc" => "S0.segQc",
+    "claim.unit_blank" => "S0.unit",
     "claim.group_blank" => "S0.unit", "claim.group_confounded" => "S1.betweenGroups",
     "claim.design_exploratory" => "S2.design", "claim.design_unconfirmed" => "S2.design",
     "claim.design_group_differs" => "S2.design", "claim.design_unit_differs" => "S2.design",
@@ -909,6 +952,7 @@ groups because one group has no record of them (an S0 gap, not a clean bill).
 function claim_checks(table::AbstractVector, scope::ClaimScope)::Dict{String,Any}
     ran = String["S0.membership", "S0.data"]
     skipped = Dict{String,String}()
+    any(r -> r["included"] && r["hasData"], table) ? push!(ran, "S0.segQc") : (skipped["S0.segQc"] = "no images with data")
     (isempty(scope.unit_attrs) && isempty(scope.group_attrs)) ? (skipped["S0.unit"] = "no replicate attribute given") : push!(ran, "S0.unit")
     push!(ran, "S0.params")
     _claim_needs_tracking(scope.measure) ? push!(ran, "S0.dims") : (skipped["S0.dims"] = "not a tracking measure")

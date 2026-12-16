@@ -2690,6 +2690,34 @@ def open_analysis_board_plot(project_uid: str, plot_spec_id: str,
 
 
 @_gui_tool
+def open_in_viewer(project_uid: str, image_uid: str, value_name: str = "") -> dict:
+    """SHOW an image in the user's viewer window, as the eye in their image table does: an open viewer
+    switches to it, or a new one opens. `value_name` picks the segmentation (default: the image's own).
+
+    `{opened: true}`, then `get_viewer_screenshot` to see it (it waits for the first frame).
+    `{opened: false, reason: "blocked"}` ⇒ the browser refused a new window (it opens one only on a
+    click): ask the user to open the image, point_at_ui at the image table. `reason: "no_window"` ⇒ no
+    Cecelia window is on this project. Only open an image a data tool or the user named — it replaces
+    what the viewer showed.
+    """
+    return _client.open_in_viewer(project_uid, image_uid, value_name)
+
+
+@_gui_tool
+def seek_roi(project_uid: str, image_uid: str, name: str, roi_id: str) -> dict:
+    """GO TO one ROI in the user's viewer: its ROI list opens on set `name`, the ROI's row is selected
+    and the viewer moves to its box and frames, as their click on the row does. Their review keys then
+    act on it — the verdict stays theirs (nothing here accepts or rejects).
+
+    `roi_id` from `get_rois` (or `add_roi_set`'s set). Returns `{roi: {id, rank, t0, t1, box}, view}`
+    as it landed; `{error}` names a set or ROI the image does not have; `{reason: "no_viewer"}` ⇒ no
+    viewer shows that image (`open_in_viewer` first). Walk a set with it when the user asks to go
+    through it together, one ROI per turn.
+    """
+    return _client.seek_roi(project_uid, image_uid, name, roi_id)
+
+
+@_gui_tool
 def seek_viewer(project_uid: str, image_uid: str,
                 t: int | None = None, z: int | None = None) -> dict:
     """Move the user's VIEWER to a specific frame — your "look at t=40" imperative when you want
@@ -2763,7 +2791,12 @@ def set_viewer_view(project_uid: str, image_uid: str, view: dict) -> dict:
       • `{"lens": {"x": 1200, "y": 800, "r": 150, "channels": ["CD3", "CD20"]}}` — pin the channel
         lens there (level-0 px, 2D only; `channels` omitted = keep the picks, [] = a spotlight);
         `{"lens": false}` switches it off
-    Channel names and current values come from `get_viewer_screenshot`'s `view`; take one first.
+      • `{"camera": {"center": [z, y, x], "zoom": 4}}` — look at that level-0 pixel (frame a box: its
+        centre, zoom = `view.canvas.height` / the box's height in px)
+      • `{"overlays": {"segmentation": false}}` — the outlines off; `{"overlays": {"populations": {"/T": true},
+        "tracks": {"/T": true}}}` — a population's points / track ribbons on or off, by path or name
+    Channel names, current values and the overlay rows (`overlays`) come from `get_viewer_screenshot`; take
+    one first. An unknown channel colour or overlay ⇒ `{error}` naming it, nothing changed.
 
     Applied through the same restore a keyframe uses, and SAVED as that image's viewer settings
     like a change the user makes by hand — so change only what they asked for. Overlays (outlines,

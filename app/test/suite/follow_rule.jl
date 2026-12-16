@@ -138,6 +138,65 @@ end
     @test follow_mode(x, y, (-100.0, -100.0)) === nothing
 end
 
+@testset "follow rule: the density needs FOLLOW_MIN_CELLS finite pairs, and leaves off-grid pairs out" begin
+    # FOLLOW_MIN_CELLS is the fewest finite (x, y) pairs a density is built from (its definition, the
+    # const's comment): exactly that many → a grid; one fewer → none. Non-finite pairs don't count.
+    nmin = Cecelia.FOLLOW_MIN_CELLS
+    xs = Float64.(1:nmin); ys = Float64.(mod.(7 .* (1:nmin), nmin))   # spread on both axes
+    xa = [xs; NaN; 3.0]; ya = [ys; 4.0; Inf]           # + two pairs with a non-finite member
+    @test Cecelia._follow_density(xa, ya, 1.0) !== nothing
+    @test Cecelia._follow_density(xa[2:end], ya[2:end], 1.0) === nothing
+    # no spread on either axis (sd 0 → bandwidth 0) → no density, whichever axis it is
+    @test Cecelia._follow_density(fill(2.0, nmin), ys, 1.0) === nothing
+    @test Cecelia._follow_density(xs, fill(2.0, nmin), 1.0) === nothing
+
+    # the bandwidth (docstring): 0.9·min(sd, IQR/1.34)·n^(-1/6)·adjust, and plain sd when the IQR is 0 —
+    # the grid starts 3 bandwidths below the 0.1 % quantile, so its origin shows the bandwidth.
+    bw(v) = begin q1, q3 = quantile(v, (0.25, 0.75)); 0.9 * min(std(v), (q3 - q1) / 1.34) * length(v)^(-1 / 6) end
+    _, (ax2, _), _ = Cecelia._follow_density(xs, ys, 2.0)
+    @test ax2 ≈ quantile(xs, 0.001) - 3 * 2 * bw(xs)
+    xz = [fill(5.0, 15); 0.0; 1.0; 9.0; 10.0; 11.0]   # 15 of 20 equal: q1 == q3, sd > 0
+    @test quantile(xz, 0.25) == quantile(xz, 0.75)
+    dz = Cecelia._follow_density(xz, ys, 1.0)
+    @test dz !== nothing && dz[2][1] ≈ quantile(xz, 0.001) - 3 * 0.9 * std(xz) * nmin^(-1 / 6)
+
+    # Pairs just past the grid's right / top edge (each axis's 99.9 % quantile + 3 bandwidths) are left
+    # out, and ones inside its outermost bins on all four sides count in full: the density at every grid
+    # point is the exact Gaussian product-kernel sum over the ON-grid cells only. The grid is computed
+    # from its definition (the testset above pins it); the edge cells are placed on it by iterating, as
+    # they shift it a little.
+    grid(v) = begin
+        h = bw(v); a = quantile(v, 0.001) - 3h; b = quantile(v, 0.999) + 3h
+        G = clamp(ceil(Int, 4 * (b - a) / h), Cecelia.FOLLOW_GRID...)
+        (a, (b - a) / (G - 1), G, h)
+    end
+    rng = MersenneTwister(13)
+    x0 = randn(rng, 3000); y0 = randn(rng, 3000)
+    x, y = x0, y0
+    for _ in 1:20
+        ax, dx, Gx, _ = grid(x); ay, dy, Gy, _ = grid(y)
+        xr, yt = ax + Gx * dx, ay + (Gy - 0.5) * dy  # one step past the right edge, half past the top
+        # off: 2 past the right, 2 past the top; on: one in each outermost bin (left, right, bottom, top)
+        x = [x0; xr; xr; 0.0; 0.0; ax + 0.5dx; ax + (Gx - 1.5) * dx; 0.0; 0.0]
+        y = [y0; 0.0; 0.3; yt; yt; 0.0; 0.0; ay + 0.5dy; ay + (Gy - 1.5) * dy]
+    end
+    ax, dx, Gx, hx = grid(x); ay, dy, Gy, hy = grid(y)
+    ongrid(a, b) = ax <= a <= ax + (Gx - 1) * dx && ay <= b <= ay + (Gy - 1) * dy
+    # the edge cells sit where they were meant to, in grid steps from the origin
+    tx, ty = (x[3001:end] .- ax) ./ dx, (y[3001:end] .- ay) ./ dy
+    @test all(Gx - 1 .< tx[1:2] .< Gx + 1) && all(Gy - 1 .< ty[3:4] .< Gy)
+    @test 0 < tx[5] < 1 && Gx - 2 < tx[6] < Gx - 1 && 0 < ty[7] < 1 && Gy - 2 < ty[8] < Gy - 1
+    @test all(ongrid(x[k], y[k]) for k in 3005:3008)
+    dens, (gx, ex), (gy, ey) = Cecelia._follow_density(x, y, 1.0)
+    @test size(dens) == (Gx, Gy) && gx ≈ ax && ex ≈ dx && gy ≈ ay && ey ≈ dy
+    on = [(a, b) for (a, b) in zip(x, y) if ongrid(a, b)]
+    kde(px, py) = sum(exp(-0.5 * (((px - a) / hx)^2 + ((py - b) / hy)^2)) for (a, b) in on)
+    exact = [kde(ax + (i - 1) * dx, ay + (j - 1) * dy) for i in 1:Gx, j in 1:Gy]
+    # every grid point, edges included: binning error ≲ 2 % plus a floor well under one cell's weight
+    # (a kernel peaks at 1), so one cell counted wrongly near an edge shows
+    @test all(abs.(dens .- exact) .<= 0.02 .* exact .+ 0.1)
+end
+
 @testset "follow rule: the climb starts at the grid point nearest the start, and none from zero density" begin
     # two clouds, one the exact mirror of the other through the midpoint 2: by that symmetry the density
     # is symmetric about 2, so 2 is the saddle between them along the axis that joins them. A start a

@@ -108,7 +108,7 @@ class _IssuesFixture(_Fixture):
 
     def mirror(self, record, previous=None, dry=False, **kw):
         self.saved = []
-        return self.i.mirror(record, gh=self.gh(dry), previous=previous, sleep=self.slept.append,
+        return self.i.mirror(record, gh=self.gh(dry), previous=previous,
                              persist=lambda r: self.saved.append(json.loads(json.dumps(r))), **kw)
 
 
@@ -116,16 +116,16 @@ class _Flaky:
     """`github` behind a gateway that answers the first `times` calls starting `prefix` with a 502, the
     way `gh` reports one. `lands`: GitHub did the write anyway (the reply was what got lost)."""
 
-    def __init__(self, github, prefix, *, times=1, lands=False):
-        self.github, self.prefix, self.times, self.lands = github, prefix, times, lands
+    def __init__(self, github, prefix, *, times=1, lands=False, error=None):
+        self.github, self.prefix, self.times, self.lands, self.error = github, prefix, times, lands, error
 
     def __call__(self, args, input):
         if self.times and args[:len(self.prefix)] == self.prefix:
             self.times -= 1
             if self.lands:
                 self.github(args, input)
-            raise self.i.GhError(f"gh {' '.join(args[:2])} exited 1: HTTP 502: 502 Bad Gateway "
-                                 "(https://api.github.com/graphql)")
+            raise self.i.GhError(f"gh {' '.join(args[:2])} exited 1: " + (self.error or "HTTP 502: 502 Bad Gateway "
+                                 "(https://api.github.com/graphql)"))
         return self.github(args, input)
 
 
@@ -136,7 +136,7 @@ class TransientTest(_IssuesFixture):
         f = _Flaky(self.github, prefix, **kw)
         f.i = self.i
         record = record or self.build(bugs=[_fix("B1"), _fix("B2"), _fix("B3")])
-        return self.i.mirror(record, gh=self.i.Gh(REPO, f, sleep=self.slept.append), sleep=self.slept.append)
+        return self.i.mirror(record, gh=self.i.Gh(REPO, f, sleep=self.slept.append))
 
     def test_a_502_on_a_create_that_did_not_land_is_retried_and_the_rest_are_filed(self):
         report = self.flaky(["issue", "create"])
@@ -155,6 +155,26 @@ class TransientTest(_IssuesFixture):
         self.flaky(["issue", "lock"])
         self.assertTrue(all(i["locked"] for i in self.github.issues.values()))
 
+    def test_a_network_timeout_is_retried_like_a_502(self):
+        # 2026-12-15: a TLS handshake timeout on `gh issue lock` stopped the whole mirror
+        self.flaky(["issue", "lock"], error='Post "https://api.github.com/graphql": net/http: TLS handshake timeout')
+        self.assertTrue(all(i["locked"] for i in self.github.issues.values()))
+        for msg in ("read tcp 10.0.0.2:5->1.2.3.4:443: read: connection reset by peer", "unexpected EOF",
+                    "dial tcp: lookup api.github.com: i/o timeout", "gh issue edit failed: Command timed out"):
+            self.assertTrue(self.i.transient(msg), msg)
+        self.assertFalse(self.i.transient("HTTP 422: Validation Failed"))
+
+    def test_the_secondary_rate_limit_waits_a_minute_then_retries(self):
+        self.flaky(["issue", "lock"], error="HTTP 403: You have exceeded a secondary rate limit")
+        self.assertTrue(all(i["locked"] for i in self.github.issues.values()))
+        self.assertIn(self.i.RATE_LIMIT_GAP_S, self.slept)
+
+    def test_a_rate_limited_create_waits_a_minute_too(self):
+        # a create is retried by `mirror`, not `Gh`: the same wait
+        self.flaky(["issue", "create"], error="HTTP 403: You have exceeded a secondary rate limit")
+        self.assertIn(self.i.RATE_LIMIT_GAP_S, self.slept)
+        self.assertEqual(self.i.retry_gap("HTTP 502: Bad Gateway"), self.i.RETRY_GAP_S)
+
     def test_a_502_that_persists_still_fails_the_mirror(self):
         with self.assertRaises(self.i.GhError):
             self.flaky(["issue", "create"], times=99)
@@ -171,8 +191,7 @@ class TransientTest(_IssuesFixture):
                 return s.github(args, input)
         run = Refused(self.github)
         with self.assertRaises(self.i.GhError):
-            self.i.mirror(self.build(bugs=[_fix("B1")]), gh=self.i.Gh(REPO, run, sleep=self.slept.append),
-                          sleep=self.slept.append)
+            self.i.mirror(self.build(bugs=[_fix("B1")]), gh=self.i.Gh(REPO, run, sleep=self.slept.append))
         self.assertEqual(run.n, 1)
 
 
@@ -386,7 +405,9 @@ class MirrorTest(_IssuesFixture):
     def test_over_the_cap_waits_for_the_next_pass(self):
         record = self.build(bugs=[_fix(f"B{i}") for i in range(1, 6)])
         report = self.mirror(record, max_creates=3)
-        self.assertEqual((len(report["filed"]), len(report["over_cap"]), len(self.slept)), (3, 2, 2))
+        self.assertEqual((len(report["filed"]), len(report["over_cap"])), (3, 2))
+        # every write after the first waits, not only each create (a create is also a lock)
+        self.assertEqual(self.slept, [self.i.WRITE_GAP_S] * (len(self.github.writes()) - 1))
 
     def test_an_over_cap_bug_says_it_isnt_filed_yet(self):
         record = self.build(bugs=[_fix("B1"), _fix("B2")])

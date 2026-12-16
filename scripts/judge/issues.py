@@ -48,7 +48,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import public_text as _public_text  # noqa: E402
 from cecelia.effectiveness.git_context import git_output, origin_slug  # noqa: E402
-from cecelia.effectiveness.public_text import defuse, leaks  # noqa: E402,F401 — the mirror's scrubber + backstop
+from cecelia.effectiveness.public_text import defuse, leaks, no_local_paths  # noqa: E402,F401 — the mirror's scrubber + backstop
 
 
 def _load_sibling(name: str):
@@ -74,9 +74,13 @@ UNTESTED_LABEL = "test-gap"
 AGENT_FOUND_LABEL = "agent-found"
 LABELS = {LABEL: "5319e7", DUPLICATE_LABEL: "a2eeef", UNTESTED_LABEL: "bfdadc", "fix": "d73a4a", "decide": "fbca04", "fix-landed": "0e8a16", "parked": "c5def5",
           "in-progress": "1d76db", STATUS_LABEL: "bfdadc", AGENT_FOUND_LABEL: "f9d0c4"}
-#: Issues created per pass, and the gap between creates. More are reported and filed next pass.
-MAX_CREATES = 20
-CREATE_GAP_S = 1.0
+#: Issues created per mirror run. More are reported and filed next pass. A guard against a runaway
+#: pass, not a pace: at 20 every pass from 2026-11-10 to 12-15 hit it, with up to 87 bugs waiting,
+#: and fixes never wait on an issue (`--auto` reads the record).
+MAX_CREATES = 100
+#: The gap before every write after the first (create, lock, label, comment, close …), as GitHub asks
+#: of mutating calls: a create is two or three writes, so spacing only the creates ran ~2 a second.
+WRITE_GAP_S = 1.0
 #: Verdicts whose open bug gets an issue.
 FILED_VERDICTS = ("fix", "decide")
 _PAGE = 100
@@ -89,11 +93,27 @@ class GhRefused(RuntimeError):
     """A `gh` call outside the allowlist: the pass's token is the owner's, so this is what bounds it."""
 
 
+#: GitHub's side failed (`HTTP 502`, `503`, …, or GraphQL's 5xx in words), or the network between did
+#: (a TLS handshake or connection that timed out, was reset or refused, a dropped stream, `gh` itself
+#: timing out).
+_TRANSIENT = re.compile(r"HTTP 5\d\d|Something went wrong while executing your query|TLS handshake timeout"
+                        r"|i/o timeout|connection (?:reset|refused)|unexpected EOF|timed out|Client\.Timeout"
+                        r"|no such host|network is unreachable", re.I)
+#: GitHub's secondary rate limit (HTTP 403 or 429 with this wording): it asks for a minute's wait.
+_RATE_LIMITED = re.compile(r"secondary rate limit|HTTP 429", re.I)
+RATE_LIMIT_GAP_S = 60.0
+
+
 def transient(message: str) -> bool:
-    """GitHub's side failed (`HTTP 502`, `503`, …, or GraphQL's `Something went wrong while executing
-    your query`, its 5xx in words): the same call can work a moment later. Also what `weekly.publish`
-    and `auto_fix` retry their own `gh pr` calls on."""
-    return bool(re.search(r"HTTP 5\d\d|Something went wrong while executing your query", message))
+    """The same call can work a moment later (`_TRANSIENT`). Also what `weekly.publish` and `auto_fix`
+    retry their own `gh pr` calls on: each create there looks its result up before trying again."""
+    return bool(_TRANSIENT.search(message) or _RATE_LIMITED.search(message))
+
+
+def retry_gap(message: str) -> float:
+    """How long to wait before trying a `transient` failure again: a minute on a rate limit, else
+    `RETRY_GAP_S`. Every retry loop of the judge's `gh` calls waits this."""
+    return RATE_LIMIT_GAP_S if _RATE_LIMITED.search(message) else RETRY_GAP_S
 
 
 class GhError(RuntimeError):
@@ -146,6 +166,7 @@ class Gh:
                  sleep: _t.Callable[[float], None] = time.sleep):
         self.repo, self._run, self.dry, self.sleep = repo, run or _default_run, dry, sleep
         self.planned: list[tuple[list[str], str | None]] = []
+        self._wrote = False
 
     def __call__(self, *args: str, input: str | None = None) -> str:
         args = list(args)
@@ -158,12 +179,16 @@ class Gh:
             return ""
         again = args[0] == "api" or tuple(args[:2]) in _IDEMPOTENT
         for attempt in range(RETRIES + 1):
+            if args[0] != "api":
+                if self._wrote:
+                    self.sleep(WRITE_GAP_S)
+                self._wrote = True
             try:
                 return self._run(args, input)
             except GhError as e:
                 if not (again and e.transient and attempt < RETRIES):
                     raise
-                self.sleep(RETRY_GAP_S)
+                self.sleep(retry_gap(str(e)))
         raise AssertionError("unreachable")
 
     def login(self) -> str:
@@ -349,8 +374,7 @@ def issue_note(record: dict, b: dict, repo: str | None) -> str | None:
 
 
 def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Callable[[dict], None] | None = None,
-           uids: _t.Collection[str] = (), sleep: _t.Callable[[float], None] = time.sleep,
-           max_creates: int = MAX_CREATES) -> dict:
+           uids: _t.Collection[str] = (), max_creates: int = MAX_CREATES) -> dict:
     """Bring the judge's issues in line with `record`; returns what it did (`report`).
 
     Each bug's issue is `bug["issue"] = {number, state, labels, body, landed}`, carried with the bug.
@@ -408,7 +432,7 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
             except GhError as e:
                 if not (e.transient and attempt < RETRIES):
                     raise
-                gh.sleep(RETRY_GAP_S)
+                gh.sleep(retry_gap(str(e)))
                 for num, i in gh.judge_issues(owner).items():
                     listed.setdefault(num, i)
                     if (m := _TITLE_KEY.match(i["title"])) and m[1] == b["key"]:
@@ -436,8 +460,6 @@ def mirror(record: dict, *, gh: Gh, previous: dict | None = None, persist: _t.Ca
             if creates >= max_creates:
                 report["over_cap"].append(b["key"])
                 continue
-            if creates:
-                sleep(CREATE_GAP_S)
             creates += 1
             label(_labels(b))
             if not gh.dry:
@@ -555,8 +577,8 @@ def status_text(record: dict, report: dict | None, *, repo: str, pr: str | None 
     failure points at the record and the cron log, which hold it)."""
     if record.get("kind") == "failure":
         return (f"**Pass {record['date']} failed** at `{record['run']['stage']}`. Nothing changed on the "
-                "issues: the last pass's bugs stay the work list. The record and the cron log "
-                "(`~/.cecelia-effectiveness/cron/`) have the error.\n")
+                "issues: the last pass's bugs stay the work list. The pass's local record and cron log "
+                "have the error.\n")
     bugs = record["bugs"]
     n = {s: sum(b["status"] == s for b in bugs) for s in ("open", "parked")}
     lines = [f"**Pass {record['date']}** at `{record['run']['sha'][:8]}`: {n['open']} open, {n['parked']} parked, "
@@ -600,7 +622,7 @@ def status_text(record: dict, report: dict | None, *, repo: str, pr: str | None 
 def post_status(gh: Gh, text: str) -> int | None:
     """Comment `text` on the status issue (filing it first if there is none); its number."""
     n = status_issue(gh, gh.login())
-    gh("issue", "comment", str(n) if n else "<new>", "--body-file", "-", input=text)
+    gh("issue", "comment", str(n) if n else "<new>", "--body-file", "-", input=no_local_paths(text))
     return n
 
 

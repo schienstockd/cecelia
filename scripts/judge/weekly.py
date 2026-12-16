@@ -49,6 +49,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness.attribution import footer, run_lines  # noqa: E402
 from cecelia.effectiveness import read_events  # noqa: E402
+from cecelia.effectiveness import public_text as _public_text  # noqa: E402
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
 from cecelia.effectiveness.judge_staleness import backlog_warning  # noqa: E402
 from cecelia.effectiveness.state import judge_worktree, state_dir, try_lock  # noqa: E402
@@ -159,7 +160,7 @@ def _gh_retry(run: _t.Callable[..., subprocess.CompletedProcess], cmd: list[str]
         except JudgeRunError as e:
             if not (_issues.transient(str(e)) and attempt < _issues.RETRIES):
                 raise
-            time.sleep(_issues.RETRY_GAP_S)
+            time.sleep(_issues.retry_gap(str(e)))
     raise AssertionError("unreachable")
 
 
@@ -179,7 +180,7 @@ def _create_pr(run: _t.Callable[..., subprocess.CompletedProcess], gh: str, bran
         except JudgeRunError as e:
             if not (_issues.transient(str(e)) and attempt < _issues.RETRIES):
                 raise
-            time.sleep(_issues.RETRY_GAP_S)
+            time.sleep(_issues.retry_gap(str(e)))
             made = next((p["url"] for p in _open_prs(run, gh) if p["headRefName"] == branch), None)
             if made:
                 return made
@@ -307,9 +308,9 @@ def _rules_body(record: dict) -> str:
     lines += [f"- {p['id']} · {p['kind']}: {p['summary']}" for p in (*rules, *plans)]
     lines += ["", "Answer them in `pixi run judge-review`, after the bugs: *edit the rule* starts a session on "
               "it, *reject* drops it. This PR only carries `docs/ai-assist/EFFECTIVENESS.md` (`pixi run "
-              "audit-rollup`) to main; merge it whenever. The full record, with each proposal's sources, is "
-              f"`~/.cecelia-effectiveness/judge-runs/{record['date']}.md`.", "", _footer(record)]
-    return "\n".join(lines) + "\n"
+              "audit-rollup`) to main; merge it whenever. `pixi run judge-review` also shows each "
+              "proposal's sources, from the pass's local record.", "", _footer(record)]
+    return _public_text.no_local_paths("\n".join(lines) + "\n")
 
 
 def publish(record: dict, *, worktree: pathlib.Path, run: _t.Callable[..., subprocess.CompletedProcess] = None,
