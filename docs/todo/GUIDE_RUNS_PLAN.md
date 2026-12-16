@@ -11,6 +11,8 @@ this replaces. The brief that asked the question:
 
 ## Parked (2026-10-09)
 
+**Reopened narrowly (2026-12-16):** [`RECIPE_AGENT_RUNS_PLAN.md`](RECIPE_AGENT_RUNS_PLAN.md) runs one guide per non-intravital recipe after a batch of new MCP tools lands, as a plumbing check.
+
 **What the runs showed.** The 2026-10-05/06 runs each surfaced platform bugs (about ten fixed). The
 2026-10-09 discovery on/off pair (one run per arm, ~$4 each without the why turn) surfaced none; only
 agent behaviour differed:
