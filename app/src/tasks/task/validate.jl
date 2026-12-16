@@ -13,14 +13,20 @@ Base.showerror(io::IO, e::ParamValidationError) = print(io, "ParamValidationErro
 # to the image (`frontend/src/tasks/umRange.ts`) — 5 µm is the floor of a 2P window and the ceiling of a
 # SIM one. So only the sign is checked: ≥ 0, or > 0 when the spec's own floor is above zero (there 0
 # means nothing, not "off"). docs/MODULES.md → *Length params (`unit`)*.
+# `_is_length_param` also gates DEFAULT scaling (um_scale.jl), so it stays µm-only. The bounds rule
+# covers every unit role: a duration (`"min"`) and a speed (`"um/min"`) are also physical values whose
+# spec range is a slider span, not a limit (tasks/task/time_params.jl, docs/MODULES.md → *Time params*).
 const _LENGTH_UNITS = ("um", "um2")
+const _TIME_UNITS   = ("min", "um/min")
 _is_length_param(spec::AbstractDict) = string(get(spec, "unit", "")) in _LENGTH_UNITS
+_is_unit_param(spec::AbstractDict) =
+    (u = string(get(spec, "unit", "")); u in _LENGTH_UNITS || u in _TIME_UNITS)
 
 # The nearest value `_validate_range` accepts — what a STORED value is pulled to (`_clamp_to_spec`).
 function _clamp_to_range(v::Real, spec::AbstractDict)
     mn = get(spec, "min", nothing)
     mx = get(spec, "max", nothing)
-    if _is_length_param(spec)
+    if _is_unit_param(spec)
         lo = get(spec, "hardMin", nothing); hi = get(spec, "hardMax", nothing)
         !isnothing(lo) && v < lo && return lo
         !isnothing(hi) && v > hi && return hi
@@ -33,7 +39,7 @@ end
 function _validate_range(key, v::Real, spec::AbstractDict)
     mn = get(spec, "min", nothing)
     mx = get(spec, "max", nothing)
-    if _is_length_param(spec)
+    if _is_unit_param(spec)
         # `hardMin`/`hardMax`: what the tool itself refuses at any scale (btrack's join distance ≥ 1 µm)
         lo = get(spec, "hardMin", nothing); hi = get(spec, "hardMax", nothing)
         (!isnothing(lo) && v < lo) && throw(ParamValidationError("'$key' = $v is below minimum $lo"))

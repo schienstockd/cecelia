@@ -38,6 +38,8 @@
       "key": "windowMinutes",
       "label": "Window (min)",
       "type": "float",
+      "unit": "min",
+      "timeAs": "interval",
       "min": 0,
       "max": 600,
       "step": 0.5,

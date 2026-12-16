@@ -100,3 +100,20 @@ describe('the slider holds hardMin / hardMax at any factor', () => {
     expect(clampToSpec(d, 0.5)).toBe(1)
   })
 })
+
+describe('time units (`min`, `um/min`) — bounds like a length, default never scaled', () => {
+  const dur = { key: 'gap', label: 'Gap (min)', type: 'float', unit: 'min', min: 0.25, max: 5, step: 0.25, default: 1 } as ParamDef
+  const speed = { key: 'v', label: 'Speed (µm/min)', type: 'float', unit: 'um/min', min: 0, max: 200, step: 1, default: 80 } as ParamDef
+  it('keeps a value past the slider span — the server checks only the sign', () => {
+    expect(clampToSpec(dur, 40)).toBe(40)
+    expect(clampToSpec(speed, 500)).toBe(500)
+  })
+  it('pulls a non-positive duration to the spec floor, a negative speed to 0', () => {
+    expect(clampToSpec(dur, 0)).toBe(0.25)
+    expect(clampToSpec(speed, -1)).toBe(0)
+  })
+  it('a duration or speed default is not scaled by the µm factor', () => {
+    expect(scaledDefault(dur, 1, 0.1)).toBe(1)
+    expect(scaledDefault(speed, 80, 0.1)).toBe(80)
+  })
+})

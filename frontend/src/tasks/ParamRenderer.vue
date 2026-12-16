@@ -5,7 +5,7 @@
 -->
 <script setup lang="ts">
 import { calibratedPixelSizesUm } from '../utils/physicalSize'
-import { isUmParam, umSliderRange, autoUmScale, finestPixelUm, badLength, scaledDefault, umScaleLabel } from './umRange'
+import { isUmParam, isUnitParam, umSliderRange, autoUmScale, finestPixelUm, badLength, scaledDefault, umScaleLabel } from './umRange'
 import { useFieldDraft } from '../composables/useFieldDraft'
 import { computed, ref, watch, onUnmounted, onDeactivated } from 'vue'
 import type { ParamDef, ParamValues } from './types'
@@ -139,6 +139,8 @@ const val = computed({
 // int/float slider range. A `unit` param's range follows the image scale (`umRange.ts`), and a typed
 // value outside it is kept — the slider just sits at its end.
 const umParam = computed(() => isUmParam(props.param))
+// any unit role (µm, min, µm/min): a typed value past the slider is kept, only its sign is checked
+const unitParam = computed(() => isUnitParam(props.param))
 const umScale = computed(() => props.context?.umScale ?? autoUmScale(finestPixelUm(props.context?.images)?.um))
 const sliderRange = computed(() => umSliderRange(props.param, umScale.value))
 // A µm value sitting at its scaled default says where it came from (the form fills it: `scaledDefault`)
@@ -146,9 +148,10 @@ const sliderRange = computed(() => umSliderRange(props.param, umScale.value))
 // `min`/`max` ARE bounds (`_validate_range`), so a typed value is clamped into them and the tip says so.
 const numTip = computed(() => {
   const p = props.param
-  if (!umParam.value) {
+  if (!unitParam.value) {
     return p.min !== undefined && p.max !== undefined ? `Range ${p.min}–${p.max}` : 'Type a value'
   }
+  if (!umParam.value) return 'Type a value outside the slider range'
   const d = p.default
   if (umScale.value === 1 || typeof d !== 'number' || val.value !== scaledDefault(props.param, d, umScale.value)) {
     return 'Type a value outside the slider range'
@@ -160,7 +163,7 @@ function commitNumber() {
   // an int is rounded, not truncated: parseInt cut a typed `2.7` to 2
   const f = parseFloat(numDraft.value)
   const n = props.param.type === 'int' ? Math.round(f) : f
-  if (Number.isFinite(n) && !(umParam.value && badLength(props.param, n))) {
+  if (Number.isFinite(n) && !(unitParam.value && badLength(props.param, n))) {
     val.value = clampToSpec(props.param, n)
   }
   // resync: a clamp to the value already held, or a refused entry, does not move `val`
@@ -848,7 +851,7 @@ function onChannelUpdate(next: string[]) {
       <!-- typed value: a length/area may go past the slider (its range is only the usual span at this
            scale); a plain number is clamped to its spec range -->
       <input type="number" class="cc-input-xs slider-num"
-        :min="umParam ? 0 : param.min" :max="umParam ? undefined : param.max"
+        :min="unitParam ? 0 : param.min" :max="unitParam ? undefined : param.max"
         :step="sliderRange.step" v-model="numDraft" :aria-label="param.label"
         v-tooltip.bottom="numTip"
         @change="commitNumber" />

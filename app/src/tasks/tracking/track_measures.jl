@@ -377,7 +377,7 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
     span = window_span(p.windowMinutes, time_step)
     if p.windowMinutes > 0
         tag = isapprox(span, p.windowMinutes; rtol = 1e-6) ? "[INFO]" : "[WARN]"
-        on_log("$tag Window $(p.windowMinutes) min → $(round(Int, span / time_step)) frames = $(span) min measured")
+        on_log("$tag Window $(p.windowMinutes) min → $(frames_in(p.windowMinutes, time_step)) frames = $(span) min measured")
     end
     for name in WINDOW_TRACK_COLS
         haskey(win.tracks, name) || continue

@@ -8,7 +8,7 @@
 
 import type { ParamDef, ParamValues, TaskDef } from '../tasks/types'
 import { imageNamesForField } from '../tasks/paramValues'
-import { isUmParam, badLength } from '../tasks/umRange'
+import { isUnitParam, badLength } from '../tasks/umRange'
 import { consumerField, isValueNameNamespace } from './taskOutput'
 import { registryNames } from '../tasks/paramAdvisors'
 
@@ -101,7 +101,7 @@ export function parseSweepValues(text: string, p: ParamDef): { values: SweepValu
   }
   for (const v of out as number[]) {
     if (isInt && !Number.isInteger(v)) return { values: [], error: `${v} is not a whole number` }
-    if (isUmParam(p)) {   // a length: only the sign is a bound, as on the server (umRange.ts)
+    if (isUnitParam(p)) {   // a length: only the sign is a bound, as on the server (umRange.ts)
       if (badLength(p, v)) return { values: [], error: `${v} is not a length` }
       continue
     }

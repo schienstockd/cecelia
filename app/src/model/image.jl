@@ -987,6 +987,16 @@ function img_physical_sizes(img::CciaImage)::Tuple{Vector{Float64}, Float64}
     ([sz, sy, sx], ts)   # skimage order: z, y, x
 end
 
+"""
+    frames_in(minutes, time_step) -> Int
+
+Whole frame intervals that fit in `minutes` at `time_step` min/frame — rounded DOWN (`0` when none
+fits, or when `time_step` is not positive). The one minutes→frames rule: the tracklet window
+(`window_span`) and every time param (`time_param_frames`, tasks/task/time_params.jl) use it.
+"""
+frames_in(minutes::Real, time_step::Real)::Int =
+    time_step > 0 && minutes > 0 ? floor(Int, minutes / time_step + 1e-9) : 0
+
 # Unit name → factor to the unit the measures are reported in. Both the NGFF names the import writes
 # ("micrometer", "second") and the OME-XML abbreviations ("µm", "ms") appear in `meta`.
 const _LENGTH_UNIT_UM = Dict(

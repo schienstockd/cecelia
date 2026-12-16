@@ -35,7 +35,14 @@ export interface ParamDef {
   // A length (`um`) or area (`um2`): the slider range scales with the selected images' pixel size and
   // a typed value outside it is allowed (`tasks/umRange.ts`; server checks sign only). Its default
   // scales with the slider (`scaledDefault`)
-  unit?: 'um' | 'um2'
+  unit?: 'um' | 'um2' | 'min' | 'um/min'
+  // A `min` param: what the minutes become once they are frames (docs/MODULES.md → Time params):
+  // a frame difference, consecutive missed frames, or a count of detections — then held to
+  // `minFrames`/`maxFrames`. `framesKey`: the key it was stored under in frames, which runs as stored.
+  timeAs?: 'interval' | 'missed' | 'points'
+  minFrames?: number
+  maxFrames?: number
+  framesKey?: string
   // A `unit` param's limits the TOOL enforces whatever the image (btrack: join distance ≥ 1 µm), which
   // scaling never crosses — slider, scaled default and the server check all hold them
   hardMin?: number

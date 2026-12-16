@@ -78,6 +78,7 @@ include("task/registry.jl")
 include("task/validate.jl")
 include("task/path_fence.jl")   # filePath/dirPath fence for a run Claude started
 include("task/um_scale.jl")
+include("task/time_params.jl")   # minutes / speed params -> frames per image (`time_param_frames`)
 include("task/sections.jl")
 include("task/composite.jl")
 include("task/spec_leaves.jl")   # what a spec's params read and write (`_history_leaves`, …)

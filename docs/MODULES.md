@@ -1295,6 +1295,30 @@ intravital 2P) — not bounds:
   length, but it is weighed against the noise covariances (µm², and `G` is squared into `Q`): scaled
   alone it fragments tracks on SIM. They scale together or not at all.
 
+**Time params (`unit: "min"`, `unit: "um/min"`)** — a setting the user enters as a duration in
+minutes, or as a speed in µm/min, that the task runs as frames on each image at its own frame
+interval (`img_physical_sizes` → `time_step`). Always a `float`; the label says `(min)` /
+`(µm/min)` (ratchets: *a length param declares its unit*, *a time param says what it counts*).
+Design and decisions: `docs/todo/TIME_PARAMS_PLAN.md`.
+
+- **Bounds** — sign only, as for a length (`_is_unit_param`, tasks/task/validate.jl). The **default is
+  never scaled**: a duration or a speed means the same thing at any pixel size or interval
+  (`_is_length_param`, which gates default scaling, stays µm-only).
+- **`timeAs`** (`"min"` only) — what the minutes become, `TIME_AS` in tasks/task/time_params.jl:
+  `"interval"` a frame difference (`frames_in`, whole intervals rounded down); `"missed"` consecutive
+  unobserved frames (intervals − 1: btrack's `max_lost`); `"points"` a count of detections
+  (intervals + 1).
+- **`minFrames` / `maxFrames`** — whole numbers the converted value is held to: the fewest frames the
+  setting means anything at, the most the tool accepts (btrack: `max_lost` ≤ 10). Applied after
+  `timeAs`, in the setting's own unit (detections for `"points"`).
+- **`framesKey`** — the key the setting was stored under while it was in frames (µm per frame for a
+  speed). A saved value under it runs **as stored**, unconverted, so a chain node or history re-run
+  saved before the change gives the frame count it always did. Not `formerKeys`, which would copy a
+  frame count across as minutes.
+- **Run time** — the handler calls `time_param_frames(task, key, params, time_step)` →
+  `(; frames, note)` or `speed_param_distance(…)` → `(; distance, note)` per image and logs `note`
+  (minutes, frames, interval, and any floor or cap).
+
 **`collapsed`** — a `section` starts closed. Use for Advanced; a section the user needs on first run
 should not be collapsed.
 

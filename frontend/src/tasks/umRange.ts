@@ -27,6 +27,13 @@ export function isUmParam(p: Pick<ParamDef, 'unit' | 'type'>): boolean {
   return (p.unit === 'um' || p.unit === 'um2') && (p.type === 'int' || p.type === 'float')
 }
 
+/** Any unit role — a length, an area, a duration (`min`) or a speed (`um/min`): its spec range is a
+ *  slider span, so only the sign is a bound (`badLength`, the server's `_is_unit_param`). Default
+ *  scaling stays µm-only (`isUmParam`): a duration or a speed means the same at any pixel size. */
+export function isUnitParam(p: Pick<ParamDef, 'unit' | 'type'>): boolean {
+  return isUmParam(p) || ((p.unit === 'min' || p.unit === 'um/min') && (p.type === 'int' || p.type === 'float'))
+}
+
 /** Is `v` a value a length param refuses? Only the sign is a bound: < 0, or ≤ 0 when the spec's floor
  *  is above 0 (there 0 means nothing, not "off"). The one frontend copy of `_validate_range`'s rule. */
 export function badLength(p: Pick<ParamDef, 'min' | 'hardMin' | 'hardMax'>, v: number): boolean {
