@@ -31,7 +31,7 @@ These change results when old work is re-run:
 
 ### Added
 
-- **Cluster tracks / Cluster cells → Transformation → Only these**: log just the picked measures (e.g. speed and displacement) and leave angles and fractions linear. Empty keeps the old behaviour: every measure.
+- **Cluster tracks / cells → Transformation → Only these**: log just the picked measures (speed, displacement), not angles. Empty logs all, as before.
 
 ## [0.2.14] — 2026-12-04
 
