@@ -357,14 +357,15 @@ class FindingsEmissionTest(unittest.TestCase):
 
         finding_events = [e for e in self._events() if e["event"].endswith("_finding")]
         self.assertEqual(finding_events, [])
-        advisories = [(e["event"], e["payload"]) for e in self._events()
-                      if e["event"].endswith("_advisory")]
+        # sorted: the reviewers run at once, so their rows land in the order they finish
+        advisories = sorted(((e["event"], e["payload"]) for e in self._events()
+                             if e["event"].endswith("_advisory")), key=lambda a: a[0])
         self.assertEqual(advisories, [
+            ("convention_check_advisory",
+             {"file": "bar.vue", "line": 2, "desc": "hmm", "marker": "potential duplicate"}),
             ("fanout_audit_advisory",
              {"file": "foo.jl", "line": 1, "desc": "maybe", "marker": "plausible",
               "slug": _slug("fanout", "foo.jl", 1, "plausible", "maybe")}),
-            ("convention_check_advisory",
-             {"file": "bar.vue", "line": 2, "desc": "hmm", "marker": "potential duplicate"}),
         ])
         # The plausible note shows its slug and the optional-tag note; a potential duplicate, which
         # no judge step re-checks, shows neither.
