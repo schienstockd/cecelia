@@ -362,7 +362,7 @@ end
 # contained_by / contains_n) — one run per (segmentation, pt, target). Points and mesh contacts share
 # the columns, so one run covers both tasks.
 const _CONTACT_RE = contact_col_regex("contact")
-_contact_cols(pt, t) = vcat(["$pt.cell.$(k)#$t" for k in ("contact", "min_distance", "contact_id", CONTAINMENT_COLS...)],
+_contact_cols(pt, t) = vcat(_contact_col_names(pt, t),
                             approach_cell_col(pt, t))   # derived by trackMeasures — goes with its source
 
 function _contacts_list(img)

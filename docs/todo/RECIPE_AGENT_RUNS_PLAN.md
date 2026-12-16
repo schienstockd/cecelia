@@ -22,7 +22,7 @@ analysis.
 - **New agent tools have landed since then with no agent run against them:** scratch views S2–S4 and
   bounds (#2968, #2969, #2983, #2984), `replace_gate` (#2991) and agent ROI sets (#3050). Queued for
   the 2026-12-16 park release: `add_to_canvas` with `replaces:`, stickies, Send to board, opening an
-  image in the viewer, overlays in `set_viewer_view` and `roi_goto`.
+  image in the viewer (`open_in_viewer`), overlays in `set_viewer_view` and `seek_roi`.
 - **Every agent run so far was intravital.** `guide_projects.json` knows only `intravital-timelapse`.
   `SYNTHETIC_AUDIT_VERDICT.md` §10 found that every `testedOn` in `maturityRecords.ts` is intravital,
   synthetic or a fixture, and that the other recipes have no end-to-end known-answer test.
@@ -67,7 +67,7 @@ analysis.
    on. A run on intravital data relabelled as this recipe would only repeat intravital.
 6. **A clean run counts only if it reached the new tools.** Nothing in the briefs points at them, and
    none of the four recipe guides in `mcp/cecelia_mcp/guides.json` names `replace_gate`, ROI sets,
-   `roi_goto`, `add_to_canvas`, stickies or `set_viewer_view`. Each record lists which new tools the
+   `seek_roi`, `add_to_canvas`, stickies or `set_viewer_view`. Each record lists which new tools the
    run called (`run_app.py` `summarise_trace` tool calls). A tool no run called is **not exercised**,
    not passed. If most stay unexercised after the round, that is itself the finding: the guides do
    not lead to them, which is the maintainer's call (guide text), not a reason to add hints.
@@ -80,7 +80,7 @@ analysis.
    launcher; `board_render.py` blocks `ws://`, which the viewer needs. That needs the
    copy to exist before `claude -p` starts: the compare path already builds it at `setup`; `run_app.run`
    builds it and launches in one call, so P0 splits that (build, then launch). A run without the tabs
-   marks the viewer tools (`set_viewer_view`, opening an image, `roi_goto`) out of scope for that run.
+   marks the viewer tools (`set_viewer_view`, `open_in_viewer`, `seek_roi`) out of scope for that run.
 8. **Budget:** `--budget-usd 5` per run (the 10-09 runs cost $3.6–4.0 without the why turn). Expect
    $15–30 in all, plus the maintainer's review of three run records.
 
