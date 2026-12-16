@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { boardFromCanvas, PLACED_KEY, panelHeading, panelsByUnit, parseWorkbenchUnits, planPlacement, redrawState, userCopy, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
+import { boardFromCanvas, sendToBoardText, PLACED_KEY, panelHeading, panelsByUnit, parseWorkbenchUnits, planPlacement, redrawState, userCopy, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
 
 const claude = { profile: 'default', via: 'claude', model: 'claude-opus-5-5' }
 const speed: WorkbenchUnit = { id: 'a1', kind: 'summary', ref: 'track_measures', createdBy: claude,
@@ -166,5 +166,19 @@ describe('boardFromCanvas', () => {
     const b = boardFromCanvas([...row(0, 5), ...row(310, 4)], onBoard, {})
     expect(b.cols).toBe(5)
     expect(b.slotAreas[5]).toBe('2 / 1 / 3 / 2')
+  })
+})
+
+describe('sendToBoardText', () => {
+  const c = { kind: 'summary' as const, ref: 'x', state: {} }
+  it('names the board, counts the plots, says what stayed and which carry notes', () => {
+    const t = sendToBoardText({ contents: [c, c], skipped: ['runs', 'runs'], noted: 1 }, 'Set A · Phenotype')
+    expect(t.summary).toBe('Board "Set A · Phenotype" made')
+    expect(t.log).toBe('Sent 2 plots to the Analysis board "Set A · Phenotype". 2 stay here: the board has no runs plot. 1 has open notes, kept here.')
+    expect(t.detail).toBe('2 plots · click to open 2 stay here: the board has no runs plot. 1 has open notes, kept here.')
+  })
+  it('one plot, no notes; nothing to send says so', () => {
+    expect(sendToBoardText({ contents: [c], skipped: [] }, 'S · Workbench').detail).toBe('1 plot · click to open')
+    expect(sendToBoardText({ contents: [], skipped: [] }, 'S · Workbench')).toEqual({ log: 'No plots to send.', summary: 'No plots to send', detail: undefined })
   })
 })

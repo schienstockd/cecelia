@@ -188,3 +188,17 @@ export function boardFromCanvas(panels: readonly CanvasPanelBox[], onBoard: (vie
   const { [PLACED_KEY]: _placed, ...rest } = shared
   return { cols, rows: rows.length, slotAreas, contents, shared: JSON.parse(JSON.stringify(rest)), skipped, sent }
 }
+
+/** The log line, toast summary and toast detail for Send to board (composables/useSendToBoard.ts).
+ *  `noted`: how many sent plots carry open notes, which stay on the canvas (WORKBENCH_PLAN step 3). */
+export function sendToBoardText(b: Pick<BoardFromCanvas, 'contents' | 'skipped'> & { noted?: number }, name: string):
+    { log: string; summary: string; detail?: string } {
+  const n = b.contents.length
+  const plots = `${n} plot${n === 1 ? '' : 's'}`
+  const left = b.skipped.length ? ` ${b.skipped.length} stay here: the board has no ${[...new Set(b.skipped)].join(' or ')} plot.` : ''
+  if (!n) return { log: `No plots to send.${left}`, summary: 'No plots to send', detail: left.trim() || undefined }
+  const noted = b.noted ?? 0
+  const notes = noted ? ` ${noted} ha${noted === 1 ? 's' : 've'} open notes, kept here.` : ''
+  return { log: `Sent ${plots} to the Analysis board "${name}".${left}${notes}`,
+           summary: `Board "${name}" made`, detail: `${plots} · click to open${left}${notes}` }
+}

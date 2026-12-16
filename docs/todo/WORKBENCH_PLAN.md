@@ -1,8 +1,8 @@
 # Workbench: one canvas system, the agent and stickies on every page
 
 **Status:** rewritten 2026-12-12 (the maintainer: "all i wanted is a unified workbench system that all
-module pages are built on, and stickies"). P1, P2, step 1 and step 3 are built (2026-12-16/17). P4 (pages as presets) and
-its open questions are dropped. Next: step 2. The full earlier plan, with the detail behind each built decision:
+module pages are built on, and stickies"). P1, P2 and steps 1–3 are built (2026-12-16/17). P4 (pages as presets) and
+its open questions are dropped. Nothing is next on this plan; the open checks are under *Still open*. The full earlier plan, with the detail behind each built decision:
 [`../archive/WORKBENCH_PLAN_V1.md`](../archive/WORKBENCH_PLAN_V1.md).
 
 ## Goal
@@ -70,7 +70,7 @@ Numbers are kept from the first plan; code comments cite them.
 | Populations | `SetPopulationsView` |
 | Kept analysis run | `KeptAnalysisView`, `GET /api/analyses/file` |
 
-### Still open (P2, step 1)
+### Still open (P2, steps 1–3)
 
 - The done-when check on real data: an agent's still beside the viewer, matching by eye. The still uses
   its spec's colours, not the viewer's (#2856).
@@ -78,6 +78,10 @@ Numbers are kept from the first plan; code comments cite them.
   on a running app: the plot landing on set B's Phenotype page while set A's is open, live.
 - A plugin's plot spec filed under a module category that is not installed makes a page no canvas shows:
   the add succeeds and nothing appears. `canvas_pages` reads the plot registry, not the installed modules.
+- Steps 2 and 3 were checked by tests, not live: a Phenotype canvas with rows of 3 and 2 becoming a
+  board with those rows; the agent noting a Phenotype plot and a gating plot, both badges without a reload.
+- Step 3's two known gaps: a just-added panel refused until its layout autosave lands (422), and the gate
+  scatter the agent cannot note (not in the plot registry). Detail under Step 3 → *As built*.
 
 ## Steps
 
@@ -125,6 +129,12 @@ The placing already lives in `SummaryCanvas`. Only the fetching is tied to the W
   toolbar button loses its `v-if="workbench"` gate. The board is named `<set> · <page>`.
 - Done when a Phenotype canvas with rows of 3 and 2 plots becomes a board with the same rows, and the
   Workbench behaves as before.
+
+**As built (2026-12-17).** `composables/useSendToBoard.ts` makes the board; `SummaryCanvas` calls it from
+its own toolbar button, now on every summary canvas. The page name is the page's menu label
+(`navLabelFor` over `moduleRouteFor(module)`), "Workbench" on the Workbench, the export title for a canvas
+with no menu page. The log and toast text is `utils/workbenchUnits.ts::sendToBoardText`, tested; the rows
+are `boardFromCanvas`, tested since P2. The done-when was not run on a live Phenotype canvas.
 
 ### Step 3: stickies on every canvas
 
