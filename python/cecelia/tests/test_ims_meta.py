@@ -104,6 +104,28 @@ class SummariseGapsTest(unittest.TestCase):
         self.assertEqual(ims_meta.summarise_gaps([0.0, 0.0]), (None, False, None))
 
 
+class RoundedUniformTest(unittest.TestCase):
+    """`_rounded_uniform` at the edges of its definition: every true time inside its stamp's band
+    `[stamp, stamp + resolution]`, every true step within `interval * (1 ± tol/2)`. Worked by hand
+    with interval 8 and tol 0.25, so the allowed step is exactly [7, 9] in binary floating point."""
+
+    def test_steps_at_the_upper_bound_are_steady(self):
+        # Stamps 0, 10, 18 (gaps 10, 8). True times 1, 10, 18: steps 9 and 8. The first step must be
+        # exactly 9 — t0 ≤ 1 and t1 ≥ 10 — so the band for t1 collapses to the single point 10.
+        self.assertTrue(ims_meta._rounded_uniform([10.0, 8.0], 8.0, 0.25, 1.0))
+
+    def test_steps_at_the_lower_bound_are_steady(self):
+        # Stamps 0, 6, 14 (gaps 6, 8). True times 0, 7, 14: steps 7 and 7. The first step must be
+        # exactly 7 — t0 ≥ 0 and t1 ≤ 7 — so the band for t1 collapses to the single point 7.
+        self.assertTrue(ims_meta._rounded_uniform([6.0, 8.0], 8.0, 0.25, 1.0))
+
+    def test_steps_past_either_bound_are_not_steady(self):
+        # Gaps of 10 and 10 need two steps of 9 + an extra second: t2 ≥ 20 but t2 ≤ 1 + 9 + 9 = 19.
+        self.assertFalse(ims_meta._rounded_uniform([10.0, 10.0], 8.0, 0.25, 1.0))
+        # Gaps of 6 and 6 need t2 ≤ 13 but t2 ≥ 0 + 7 + 7 = 14.
+        self.assertFalse(ims_meta._rounded_uniform([6.0, 6.0], 8.0, 0.25, 1.0))
+
+
 # The `TimePointN` gaps of VYZ9TQ (Zeiss Elyra SIM via Imaris, project I10ZTq), read from its store's
 # OME original metadata: three fast frames, then a steady ~5.26 s stamped to the whole second.
 _VYZ9TQ_GAPS = [2.0, 3.0, 2.0] + [float(g) for g in
@@ -208,6 +230,27 @@ class TimeIncrementTest(unittest.TestCase):
         r = ims_meta.time_increment(self._p())
         self.assertAlmostEqual(r['TimeIncrement'], 5.3)
         self.assertEqual(r['source'], 'DataSetInfo/TimeInfo')
+
+    def test_whole_second_stamps_are_rounded_to_one_second_not_more(self):
+        # 30 s series with one 2 s stall: stamps 0, 30, …, 270, 302 (gaps 30 ×9, then 32). Spread
+        # 2/30 = 6.7% > tol, so only the rounding allowance could pass it. Mean 30.2 s, allowed step
+        # 30.2 × (1 ± 0.025) = [29.445, 30.955]. A whole-second stamp hides at most 1 s, so the last
+        # true time is ≤ 271 + 30.955 = 301.955 < 302: a real stall, not rounding. (Were the stamps
+        # 2 s coarse, 272 + 30.955 ≥ 302 would pass it as uniform.) The steady part is frames 0–9 at
+        # 30 s, the stall between frames 9 and 10 flagged.
+        secs = [30 * i for i in range(10)] + [302]
+        _ims(self._p(), stamps=[f'2026-07-29 14:{s // 60:02d}:{s % 60:02d}' for s in secs])
+        r = ims_meta.time_increment(self._p())
+        self.assertFalse(r['uniform'])
+        self.assertEqual(r['TimeIncrement'], 30.0)
+        self.assertEqual(r['steadyFrames'], [0, 9])
+        self.assertEqual(r['irregularFrames'], [[9, 10]])
+
+    def test_two_stamps_are_one_interval(self):
+        # Two timepoints 30 s apart: one gap, one interval — the same as two `DataSetTimes` births.
+        _ims(self._p(), stamps=['2026-07-29 14:00:00', '2026-07-29 14:00:30'])
+        r = ims_meta.time_increment(self._p())
+        self.assertEqual((r['TimeIncrement'], r['source'], r['frames']), (30.0, 'DataSetInfo/TimeInfo', 2))
 
     def test_millisecond_stamps_keep_the_strict_tolerance(self):
         # The same 5/6 s gaps stamped to the millisecond ARE irregular: the allowance is for rounding.

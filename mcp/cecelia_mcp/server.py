@@ -3065,6 +3065,74 @@ def get_object_ids(project_uid: str, image_uid: str, value_name: str,
 
 
 @_tool
+def get_rois(project_uid: str, image_uid: str, name: str = "", objects: bool = False) -> dict:
+    """An image's ROI sets — a "Find ROIs" run's or one you added with add_roi_set — merged with the
+    person's review of each ROI. `name` picks the set (default: `default`, else the first); `suffixes`
+    lists them all. Each ROI: `id`, `rank`, `t0`–`t1`, `box` (inclusive level-0 px), `centroid`,
+    `objectLabels`, `reason` (yours, on a set you added), `status` (pending / accepted / rejected /
+    flagged / claude-labelled) and `review` (`userLabel`, `note`, `claudeLabel`). `labels` are the
+    review labels the set offers; `madeBy.via == "claude"` marks a set you added. `objects=True`
+    adds each ROI's objects with their frame and place. Read the person's verdicts here before
+    you count events or report a rate. A `name` the image has no set of is an error, never another set."""
+    out = _client.get_rois(project_uid, image_uid, name, objects)
+    # the list route falls back to the image's default set for the viewer's remembered name; asked by
+    # name, another set's ROIs and verdicts would be counted as this one's
+    if name and isinstance(out, dict) and out.get("suffix") != name:
+        return {"error": f"no ROI set {name!r} on this image", "suffixes": out.get("suffixes", [])}
+    return out
+
+
+@_tool
+def add_roi_set(project_uid: str, image_uid: str, rois: list[dict], name: str = "claude",
+                value_name: str = "", labels: list[str] | None = None, note: str = "",
+                replace: bool = False) -> dict:
+    """Save candidate events you found (a scratch detector, a table, your own look) as an ROI SET on
+    one image, for the person to step through in the viewer's ROI list: each row jumps the viewer to
+    the frames and place and outlines the objects; they accept / reject / label by key, and record
+    movies or figures of the ROIs from the viewer's Movie section (*View | ROIs*). The same list a
+    "Find ROIs" run makes — use it whenever you have more than a couple of places to show.
+
+    `rois`, in rank order (≤ 500), each with any of:
+      - `objects`: label ids in `value_name` (get_object_ids / pop tables) — their frames and places
+        are read from the segmentation, so an id it does not have is refused
+      - `t0`, `t1`: frames (default: the objects' first and last frame) — widen them to show what
+        happens before and after
+      - `box`: {x0, x1, y0, y1, z0, z1} inclusive level-0 px, or `center` {x, y, z} + `radius` px;
+        default: the objects padded by a few pixels
+      - `reason`: one short line — why this is a candidate (shown on the row)
+      - `score`: your ranking number
+    `labels`: the review choices offered, e.g. ["real", "flicker", "unsure"] (default: of interest,
+    artefact, unsure). `note`: one line on what the set is (how you found the candidates).
+    `name` never overwrites: a taken name gets `_001`, … — the reply's `suffix` is the name used.
+    `replace=True` rewrites a set YOU added (reviews of unchanged ROIs stay); anyone else's is refused,
+    and so is a replace that would move or change an ROI the person already reviewed.
+    One set per image; for many images, one call each with the same `name`. Tell the person where
+    to look: the viewer's ROIs section, set `<suffix>`."""
+    return _client.add_roi_set(project_uid, image_uid, name, rois, value_name, labels, note, replace)
+
+
+@_tool
+def propose_roi_label(project_uid: str, image_uid: str, name: str, roi_id: str, label: str = "",
+              confidence: float = 0.5, reason: str = "", object_ids: list[int] | None = None,
+              frames: list[int] | None = None, flag: bool = False, undo: bool = False) -> dict:
+    """Propose a verdict on one ROI of a set (`name`, `roi_id` from get_rois): `label` is one of the
+    set's `labels`, with `confidence` 0–1, a one-line `reason`, and the `object_ids` / `frames` (inside
+    the ROI) it rests on. It shows as your column beside the person's; it never accepts, rejects or
+    sets their label. `flag=True` marks an undecided ROI for a second look. `undo=True` reverts your
+    latest change on it. Label only what you actually looked at (a figure or the viewer)."""
+    if undo:
+        change: dict = {"undo": True}
+    else:
+        change = {}
+        if label:
+            change["claudeLabel"] = {"label": label, "confidence": confidence, "reason": reason,
+                                     "objectIds": list(object_ids or []), "frames": list(frames or [])}
+        if flag:
+            change["status"] = "flagged"
+    return _client.propose_roi_label(project_uid, image_uid, name, roi_id, change)
+
+
+@_tool
 def get_recent_logs(level: str = "", source: str = "", limit: int = 100) -> list:
     """Recent lines from the app's console — everything the backend SIDE says, newest last.
 

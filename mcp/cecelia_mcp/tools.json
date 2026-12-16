@@ -60,6 +60,7 @@
     "get_capture": "read",
     "get_capture_landscape_tiles": "read",
     "get_object_ids": "read",
+    "get_rois": "read",
     "get_recent_logs": "read",
     "gate_histogram": "read",
     "gate_plot": "read",
@@ -80,6 +81,8 @@
     "add_filter_pop": "add",
     "add_cluster_pops": "add",
     "add_figure": "add",
+    "add_roi_set": "add",
+    "propose_roi_label": "edit",
 
     "revise_blackboard_entry": "edit",
     "set_blackboard_status": "edit",

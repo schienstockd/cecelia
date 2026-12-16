@@ -1373,5 +1373,41 @@ class ReadOutputFiltersTest(unittest.TestCase):
                 self.assertIn(k, msg)
 
 
+
+class RoiToolsTest(unittest.TestCase):
+    """add_roi_set / propose_roi_label send what the ROI routes take (api/src/rois_api.jl)."""
+
+    def test_add_roi_set_sends_the_candidates_as_given(self):
+        sent = []
+        rois = [{"objects": [11, 12], "t0": 80, "t1": 95, "reason": "split at 21:30"}]
+        with unittest.mock.patch.object(server._client, "_request", lambda *a, **k: sent.append((a, k)) or {"ok": True}):
+            server.add_roi_set("P", "I", rois, name="frag", value_name="cells", labels=["real", "flicker"])
+        (method, path), kw = sent[0]
+        self.assertEqual(("POST", "/api/rois/add"), (method, path))
+        self.assertEqual({"projectUid": "P", "imageUid": "I", "name": "frag", "rois": rois, "valueName": "cells",
+                          "note": "", "replace": False, "labels": ["real", "flicker"]}, kw["body"])
+
+    def test_get_rois_by_name_never_returns_another_set(self):
+        reply = {"suffix": "default", "suffixes": ["default"], "rois": [{"id": "r1", "status": "accepted"}]}
+        with unittest.mock.patch.object(server._client, "_request", lambda *a, **k: reply):
+            self.assertEqual({"error": "no ROI set 'frag' on this image", "suffixes": ["default"]},
+                             server.get_rois("P", "I", name="frag"))
+            self.assertEqual(reply, server.get_rois("P", "I"))          # no name: the image's default
+
+    def test_propose_roi_label_only_proposes(self):
+        sent = []
+        with unittest.mock.patch.object(server._client, "_request", lambda *a, **k: sent.append(k["body"]) or {"ok": True}):
+            server.propose_roi_label("P", "I", "frag", "r1", label="flicker", confidence=0.7, reason="rejoins",
+                                     object_ids=[11], frames=[86], flag=True)
+            server.propose_roi_label("P", "I", "frag", "r1", undo=True)
+        label, undo = sent
+        # a label goes as claudeLabel, never userLabel; the only status it can send is "flagged"
+        self.assertEqual({"label": "flicker", "confidence": 0.7, "reason": "rejoins", "objectIds": [11], "frames": [86]},
+                         label["claudeLabel"])
+        self.assertEqual("flagged", label["status"])
+        self.assertNotIn("userLabel", label)
+        self.assertEqual((True, "frag", "r1"), (undo["undo"], undo["suffix"], undo["roiId"]))
+        self.assertNotIn("claudeLabel", undo)
+
 if __name__ == "__main__":
     unittest.main()

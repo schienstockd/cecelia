@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { claudeLabelText, disagrees, filterRois, roiFocusTarget, roiKeyAction, nextRoiId, type RoiRow } from './rois'
+import { claudeLabelText, disagrees, filterRois, roiFocusTarget, roiKeyAction, nextRoiId, roiRowTip, roiSetByClaude, type RoiRow } from './rois'
 
 const row = (id: string, rank: number, status: RoiRow['status']): RoiRow => ({
   id, rank, status, score: 1, t0: 10, t1: 21,
@@ -70,5 +70,23 @@ describe('nextRoiId', () => {
   it('is null for the only row, or one not in the list', () => {
     expect(nextRoiId([{ id: 'a' }], 'a')).toBeNull()
     expect(nextRoiId(rs, 'x')).toBeNull()
+  })
+})
+
+describe('ROI sets Claude added', () => {
+  it('a row says why Claude listed it, unless Claude labelled it since', () => {
+    const r = row('a', 1, 'pending')
+    expect(roiRowTip(r)).toBe('3 objects · score 1.0')
+    expect(roiRowTip({ ...r, reason: 'splits at 21:30' })).toBe('splits at 21:30')
+    expect(roiRowTip({ ...r, reason: 'splits at 21:30',
+      review: { claudeLabel: { label: 'flicker', confidence: 0.6, reason: 'rejoins at 22:00' } } })).toBe('rejoins at 22:00')
+    expect(roiRowTip(undefined)).toBe('')
+  })
+  it('only a set stamped via claude is Claude’s', () => {
+    const base = { suffix: 'x', suffixes: ['x'], labels: [], rois: [] }
+    expect(roiSetByClaude({ ...base, madeBy: { via: 'claude' } })).toBe(true)
+    expect(roiSetByClaude({ ...base, madeBy: { via: 'app' } })).toBe(false)
+    expect(roiSetByClaude(base)).toBe(false)
+    expect(roiSetByClaude(null)).toBe(false)
   })
 })

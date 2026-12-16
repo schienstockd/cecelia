@@ -421,6 +421,7 @@ end
         "/api/viewer/scratch-layer", # SCRATCH_VIEWS_PLAN S3 — an agent's scratch layer → viewer:scratchLayer
         "/api/viewer/seek",          # RUBBER_DUCK_FIT_PLAN P2A — imperative jump to (t, z)
         "/api/rois/review",          # ROI_TRIAGE_PLAN — attributed, guarded ROI review write
+        "/api/rois/add",             # Claude's candidates as a new ROI set (add_roi_set)
         "/api/viewer/navigate",      # RUBBER_DUCK_FIT_PLAN P2B — main-window router.push + optional tab select
         "/api/viewer/plots/register",   # bidir PR #8 — live plot registry write
         "/api/viewer/plots/deregister", # bidir PR #8 — live plot registry drop
@@ -519,7 +520,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 138 && length(POST_ROUTES) == 215
+    @test length(GET_ROUTES) == 138 && length(POST_ROUTES) == 216
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")
