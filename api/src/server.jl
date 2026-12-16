@@ -609,6 +609,8 @@ const _POST_ROUTES = Dict{String, Function}(
     # `/reply` is the browser's answer
     "/api/viewer/screenshot"     => (req, body_bytes) -> (api_viewer_screenshot(body_bytes)),
     "/api/viewer/view"           => (req, body_bytes) -> (api_viewer_view(body_bytes)),
+    "/api/viewer/open"           => (req, body_bytes) -> (api_viewer_open(body_bytes)),     # MCP open_in_viewer (the main window answers)
+    "/api/viewer/roi"            => (req, body_bytes) -> (api_viewer_roi(body_bytes)),      # MCP seek_roi
     "/api/viewer/plots/image"    => (req, body_bytes) -> (api_viewer_plot_image(body_bytes)),   # MCP get_plot_image
     "/api/viewer/plots/view"     => (req, body_bytes) -> (api_viewer_plot_view(body_bytes)),    # MCP set_plot_view
     "/api/viewer/plots/arrange"  => (req, body_bytes) -> (api_viewer_plot_arrange(body_bytes)), # MCP arrange_plots

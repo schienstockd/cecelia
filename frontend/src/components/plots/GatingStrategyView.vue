@@ -37,6 +37,7 @@ import { pairTransform } from '../../plots/pairsMatrix'
 import type { ColourBy, PanelDef } from '../../plots/montage'
 import type { VisProps } from '../../plots/plot'
 import GateMontage from './GateMontage.vue'
+import { gateGroups, type GateGroup } from '../../utils/gateHierarchy'
 import RenderModeToggle, { type RenderMode } from './RenderModeToggle.vue'
 import CcToggle from '../CcToggle.vue'
 import { useVisualPanel } from '../../composables/useVisualPanel'
@@ -165,8 +166,8 @@ const flatPaths = computed<string[]>(() => {
   return out
 })
 
-// ── build the montage tiles: for each parent, group its gated children by gate channel-pair ────────
-const pairKey = (a: string, b: string) => [a, b].sort().join('~~')
+// ── build the montage tiles: one per parent × gate channel-pair (utils/gateHierarchy, shared with the
+// Gate page's "All gates" mode) ───────────────────────────────────────────────────────────────────
 function childrenAt(root: string): { nodes: PopNode[]; name: string } {
   if (root === 'root') return { nodes: tree.value?.populations ?? [], name: 'all events' }
   let found: PopNode | null = null
@@ -177,26 +178,15 @@ function childrenAt(root: string): { nodes: PopNode[]; name: string } {
   const f = found as PopNode | null
   return { nodes: f?.children ?? [], name: f?.name ?? root }
 }
-// one LEVEL: group a parent's directly-gated children by their gate channel-pair → one tile each
-function groupsAt(parentPath: string, parentName: string, nodes: PopNode[]): PanelDef[] {
-  const acc: PanelDef[] = []
-  const groups = new Map<string, PopNode[]>()
-  for (const n of nodes) if (n.gate) {
-    const k = pairKey(n.gate.x_channel, n.gate.y_channel)
-    ;(groups.get(k) ?? (groups.set(k, []), groups.get(k)!)).push(n)
+// a gate group as a montage tile: every child's gate oriented onto the group's axes
+function toDef(gr: GateGroup): PanelDef {
+  const g0 = gr.gate
+  return {
+    key: gr.key, parentPath: gr.parentPath, parentName: gr.parentName,
+    xChan: g0.x_channel, yChan: g0.y_channel, xt: g0.x_transform, yt: g0.y_transform,
+    children: gr.children.map(({ path, node: n }) =>
+      ({ path, name: n.name, colour: n.colour, gate: orientGate(n.gate!, g0.x_channel, g0.y_channel) ?? n.gate! })),
   }
-  for (const [k, group] of groups) {
-    const g0 = group[0].gate!
-    acc.push({
-      key: `${parentPath}::${k}`, parentPath, parentName,
-      xChan: g0.x_channel, yChan: g0.y_channel, xt: g0.x_transform, yt: g0.y_transform,
-      children: group.map(n => {
-        const path = parentPath === 'root' ? `/${n.name}` : `${parentPath}/${n.name}`
-        return { path, name: n.name, colour: n.colour, gate: orientGate(n.gate!, g0.x_channel, g0.y_channel) ?? n.gate! }
-      }),
-    })
-  }
-  return acc
 }
 // locate a node by path AND its parent context (for the single defining-gate plot)
 function nodeWithParent(target: string): { node: PopNode; parentPath: string; parentName: string } | null {
@@ -213,17 +203,8 @@ function nodeWithParent(target: string): { node: PopNode; parentPath: string; pa
 }
 // FULL montage: recurse the tree beneath the selected pop, a tile per parent×channel-pair
 const hierarchyDefs = computed<PanelDef[]>(() => {
-  const acc: PanelDef[] = []
-  const collect = (parentPath: string, parentName: string, nodes: PopNode[]) => {
-    acc.push(...groupsAt(parentPath, parentName, nodes))
-    for (const n of nodes) {
-      const path = parentPath === 'root' ? `/${n.name}` : `${parentPath}/${n.name}`
-      collect(path, n.name, n.children ?? [])
-    }
-  }
   const start = childrenAt(rootPop.value)
-  collect(rootPop.value, start.name, start.nodes)
-  return acc
+  return gateGroups(start.nodes, rootPop.value, start.name).map(toDef)
 })
 // SINGLE plot: the plot that DEFINES the selected pop (its parent's density + this pop's own gate).
 const singleDef = computed<PanelDef | null>(() => {
@@ -241,7 +222,8 @@ const singleDef = computed<PanelDef | null>(() => {
     }
   }
   const start = childrenAt(rp)
-  return groupsAt(rp, start.name, start.nodes)[0] ?? null
+  const first = gateGroups(start.nodes, rp, start.name).find(gr => gr.parentPath === rp)
+  return first ? toDef(first) : null
 })
 const panelDefs = computed<PanelDef[]>(() =>
   showHierarchy.value ? hierarchyDefs.value : (singleDef.value ? [singleDef.value] : []))

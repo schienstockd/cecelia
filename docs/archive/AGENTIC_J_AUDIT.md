@@ -1,6 +1,7 @@
 > **ARCHIVED — not authoritative, do not act on this.** A frozen record of what was asked at the
 > time. It is not a description of how the code works now, and not instructions to re-run. Current
 > verdict is the Agentic-J row in [`docs/ai-assist/EXTERNAL_AUDITS.md`](../ai-assist/EXTERNAL_AUDITS.md) → *Registry*.
+> **Outcome:** idea 1 built — the claim recital's `S0.segQc` check (`app/src/claim_checks.jl`).
 
 # Agentic-J audit (2026-12-16)
 
