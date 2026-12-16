@@ -1,8 +1,8 @@
 # Time params in minutes — plan
 
-**Status:** **PARKED** (2026-12-16). Not started. Written after the maintainer asked whether time
-settings should get a scale like µm settings do. Un-park when a project mixes frame intervals, or a
-frame-count setting gives a different result than expected on a faster or slower movie.
+**Status:** **IN PROGRESS** (2026-12-16). Un-parked the same day by the maintainer; built in the
+phases below (*Phases*). Written after the maintainer asked whether time settings should get a scale
+like µm settings do.
 
 ## Problem
 
@@ -28,6 +28,9 @@ can't compare across studies.
 | Detect aggregates | `precededFrames` (Look back) | frames | 12 |
 | Motif discovery | `windowSize` (Window) | frames | 8 — converted **once**, see Design 4 |
 | Track measures | `windowMinutes` (Window) | minutes, fixed 0–600 span | 0 = off |
+| Bayesian tracking | `maxSearchRadius` (Max search radius) | µm **per frame** | 20 — becomes a speed, Decision 4 |
+
+`distThresh` (join distance) stays µm: Decision 5.
 
 **Stay frames** (they describe the filter or the training data, not biology): `smooth.temporalFrames`,
 `drift_correct.driftMaxLag`, `opticalFlow/train.maxFrames` + `cumulativeWindow`,
@@ -40,9 +43,15 @@ in minutes, not frames). This plan applies the same rule to the other time setti
 
 1. **New unit role `"min"`** beside `"um"` / `"um2"`: a `float` (never `int`: minutes rarely land on whole numbers, see *Migration*) whose label says `(min)`.
    The spec's `min`/`max`/`step` are the slider span at a reference interval, as for µm.
-2. **Slider**: a `timeRange.ts` twin of `frontend/src/tasks/umRange.ts`. The factor comes from the
-   selected images' frame interval (`img_physical_sizes` → `time_step`, min/frame), or the user picks
-   one. The reference interval is the one the defaults were tuned at (to be measured on zolIMa).
+   **Reference interval: 15 s/frame** (0.25 min), zolIMa/`UMq4v3`'s interval
+   (`ROI_TRIAGE_PLAN.md`), the intravital data the frame defaults were tuned on.
+2. **Slider**: the span math is `umSliderRange` (`frontend/src/tasks/umRange.ts:81`), which already
+   multiplies a spec span by a factor with 1-2-5 steps and the `hardMin`/`hardMax` clamp; it is
+   generalised from its `isUmParam` gate rather than copied. Only the factor source is new: the
+   selected images' frame interval (`runFrameSeconds`, `frontend/src/utils/frameDuration.ts`) over
+   the reference interval, or one the user picks. Beside the field, a param advisor (`paramAdvisors.ts`, the `searchRadiusSpeedAdvisory`
+   pattern) reads the value back as frames at each selected interval (`1 min ≈ 4 frames at
+   15 s/frame`), so the conversion is never hidden.
 3. **Server**: `_is_length_param` stays **µm-only**. It is the gate `um_scale.jl` uses to scale
    defaults (`_scaled_default`, `_scales_with_image`, the entry fill, `scale_spec_defaults!`, the
    legacy-chain filter, and `_history_without_um_defaults` in `tasks/chain/from_history.jl:81`), so widening it would multiply `"min"` defaults by the µm factor without
@@ -71,7 +80,11 @@ in minutes, not frames). This plan applies the same rule to the other time setti
      (`0 < t − last_t ≤ max_gap`, `aggregate_runs.jl:104`), look back, btrack `timeThresh`, and
      the tracklet window.
    - `"missed"`: frames a track may go unobserved, `frames_in(…) − 1`. Used for btrack `maxLost`.
-     Check btrack's own definition when building.
+     Checked in btrack's source: `Tracklet::append` counts consecutive dummy (unobserved) frames
+     and the track ends when that count exceeds `max_lost` (`src/tracklet.cc:49-60`), so a gap of
+     g intervals between two detections is g−1 missed frames. btrack refuses `max_lost > 10`
+     (`src/tracker.cc:97`, `ERROR_max_lost_out_of_range`), so the converted value is also capped
+     at 10 (`maxFrames: 10`), and the cap is logged. Today's spec allows 20, which btrack refuses.
    - `"points"`: a count of detections, `frames_in(…) + 1`, because N points span only (N−1)
      intervals. Used for minimum timepoints (rows per track) and the motif window (`(window, 3)`).
      Without the +1, a 10 min minimum at 2 min/frame becomes 5 detections and keeps 8 min tracks.
@@ -88,7 +101,8 @@ in minutes, not frames). This plan applies the same rule to the other time setti
    **Motif discovery is the exception.** It pools every selected image into one `mstump` run
    with a single window (`motif_discovery_run.py`), so it converts once. It refuses a selection
    with mixed frame intervals, and keeps its own `windowSize ≥ 3` check as the floor.
-5. **`minTimepoints` gets a floor of 3 frames** (a decision, below).
+5. **`minTimepoints` gets a floor of 3 frames** (a decision, below) — for a minutes value; an old
+   frame value runs as stored (*Migration*).
 6. **Images without a frame interval**: Bayesian tracking and track measures already require
    `scale: ["xy", "t"]`. Motif discovery and detect aggregates don't, so add `"t"` to their
    `requires`.
@@ -98,25 +112,41 @@ in minutes, not frames). This plan applies the same rule to the other time setti
 Stored values are frame counts. They live in saved chains, run history (`ccid.json` funParams),
 drafts and the methods text.
 
-- Rename the keys (`maxLost` → `maxGapMin`, etc.) so a stored frame count is never read as minutes.
-  Old keys are read once and converted with the image's own `time_step`.
-- **`formerKeys` can't be used as it stands.** The spec's existing rename mechanism
-  (`docs/MODULES.md` → `formerKeys`; read by `savedValueFor` and `_apply_spec_defaults`) copies the
-  value across unchanged, so a frame count would become minutes. It needs a converting variant
-  (`formerKeys` with `fromUnit: "frames"`) that **inverts the param's `timeAs`**, so the old value
-  converts back to the same frame count: `"interval"` v·Δt, `"missed"` (v+1)·Δt, `"points"`
-  (v−1)·Δt. Example: an old `maxLost` of 3 at 2 min/frame → 8 min → `frames_in(8, 2) − 1` = 3.
-  A round-trip test per kind pins it. Two conditions make the round trip hold. First, every
-  renamed key is a **`float`** (all six are `int` today), because 0.667 min at 10 s/frame is not an
-  integer. Second, the converted value must be at or above its floor: an old `minTimepoints`
-  below 3 (the spec allows 1) migrates to the floor and logs it. That changes results for those
-  runs, so it gets a `CHANGELOG.md` line under *Read this first*. Every reader of old
-  keys goes through it: the form's saved values, `_apply_spec_defaults`, `run_params_as_ran`,
-  and chain-from-history. The `analysis_runs.jl` rebuild carries only `dims` and `windowMinutes`,
-  neither of which is renamed, so it is unaffected.
-- `methodsText` reports minutes. A run made before the change keeps its stored text.
-- `MIN_USEFUL_TRACK_LENGTH` (`tracking/track_correction.jl:415`) mirrors `minTimepoints`'s
-  default. It either stays a frame count or follows the converted value. Decide when un-parking.
+**Revised at build time (2026-12-16): old keys keep running as frames — no conversion.** The
+earlier draft converted an old value to minutes through a `formerKeys` variant and back to frames
+at run time. That round trip needs the image's interval at load time (a chain node has none: it
+spans images), float keys, and a floor that changes old results. Not converting is exact instead:
+
+- The new keys are new names (`maxLost` → `maxGapMin`, …). **No `formerKeys`** on them: that
+  mechanism copies the value across unchanged (`_stored_key`, `validate.jl:387`), which would read
+  a frame count as minutes, the failure Decision 2 forbids.
+- Each new param names its old key in the spec, `framesKey: "maxLost"`. At run time, the shared
+  converter takes a stored **old key as frames, unchanged**, when the params hold it; otherwise it
+  converts the minutes value. A run, chain node or history re-run saved before the change gives
+  exactly the frame count it gave before, on every image. A saved old `minTimepoints` of 1 stays 1.
+- The form never writes an old key. Opening a saved node that holds one shows the minutes field at
+  the old frame count converted at the selected images' interval when they share one, and leaves
+  the old key out of what it saves only once the field is edited. A node edited and saved is
+  minutes from then on.
+- `methodsText` reports minutes (and the frames each image got, in the run log). A run made before
+  the change keeps its stored text.
+- `MIN_USEFUL_TRACK_LENGTH` (`tracking/track_correction.jl:415`) stays a frame count (5). It is a
+  correction-time QC rule about how many points a track needs, not the tracking setting; its comment
+  stops saying it mirrors `minTimepoints`.
+- New defaults reproduce the old frame defaults at the reference interval (15 s/frame):
+
+  | New key | Default | = old at 15 s/frame |
+  |---|---|---|
+  | `maxGapMin` | 1 min | `maxLost` 3 (4 intervals − 1) |
+  | `timeThreshMin` | 1.25 min | `timeThresh` 5 |
+  | `minDurationMin` | 1 min | `minTimepoints` 5 (4 intervals + 1) |
+  | `linkGapMin` | 0.75 min | `linkFrames` 3 |
+  | `lookBackMin` | 3 min | `precededFrames` 12 |
+  | `windowMin` (motif) | 1.75 min | `windowSize` 8 (7 intervals + 1) |
+  | `maxSpeed` | 80 µm/min | `maxSearchRadius` 20 µm/frame |
+
+  On any other interval a default run gives a different result than before, so each changed default
+  gets a `CHANGELOG.md` line under *Read this first*.
 
 ## Decisions
 
@@ -130,6 +160,38 @@ drafts and the methods text.
 2. **Rename keys rather than reinterpret them.** A silent unit change on a stored value is the one
    failure this plan must not cause.
 3. **Frame-only settings stay frames.** No role for them; their labels already say `(frames)`.
+4. **`maxSearchRadius` → `maxSpeed` in µm/min, with a minimum radius.** The radius really encodes
+   how fast cells move, which is what a user knows, and the form already reads it back as a speed
+   (`searchRadiusSpeedAdvisory`). Per image, radius = max(`maxSpeed` × interval, `minSearchRadius`).
+   The minimum is a µm param (`unit: "um"`, advanced, default 5 µm, so it scales with pixel size
+   like every other length): centroid jitter from segmentation doesn't shrink with the interval,
+   and at 10 s/frame 15 µm/min alone would be 2.5 µm. `"um/min"` is a unit role of its own:
+   sign-only bounds, **no** slider scaling (a speed is a property of the cells, not of the pixel
+   size or the interval), no default scaling. Old key `maxSearchRadius` runs as µm per frame
+   (`framesKey`, as Migration).
+5. **`distThresh` stays µm.** It gates track-end joins at every gap from 1 to `timeThresh` frames
+   with one distance, so there is no single interval to multiply a speed by, and btrack truncates
+   it to whole coordinate units (`MIN_DIST_THRESH`, `tracking_utils.py`), so a converted fraction
+   would silently lose joins.
+6. **`timeThresh` stays under Advanced.**
+
+## Phases
+
+Each phase is one PR, merged before the next starts.
+
+- **P1 — the roles, backend.** `"min"` and `"um/min"` units; `timeAs` / `minFrames` / `maxFrames`
+  / `framesKey` spec fields, checked by the spec tests; `_is_unit_param` for sign-only bounds
+  (`_is_length_param` untouched); `frames_in` beside `img_physical_sizes` with `window_span` as its
+  wrapper; one converter `time_param_frames(spec, params, key, time_step)` (old key as frames, else
+  convert, then floor and cap, returning the frames and a log line); the label ratchet extended.
+  No task uses it yet; tests use the converter on spec dicts at two intervals.
+- **P2 — the roles, frontend.** Types, `isUnitParam` bounds, `umSliderRange` generalised to a time factor, the
+  frames read-back advisor, `ParamRenderer` sites, a saved old key shown converted.
+- **P3 — Bayesian tracking.** `maxGapMin`, `timeThreshMin`, `minDurationMin`, `maxSpeed` +
+  `minSearchRadius`; the composite and methods text; `MIN_USEFUL_TRACK_LENGTH` comment; CHANGELOG.
+- **P4 — the rest.** Detect aggregates (`linkGapMin`, `lookBackMin`, `requires` `"t"`), motif
+  discovery (`windowMin`, converted once, mixed intervals refused, `requires` `"t"`), track
+  measures' `windowMinutes` span; CHANGELOG; docs (MODULES, TRACKING) and this plan → BUILT.
 
 ## Cost
 
@@ -141,10 +203,5 @@ interval chain.
 
 ## Open
 
-- **`maxSearchRadius` is µm per frame** (its tip says so). On a mixed-interval chain it is wrong in
-  the same way. Make it a speed (µm/min, converted per image by distance = speed × interval), or
-  keep it per frame and say why. It is left out of scope only because it is a µm param, so the
-  change touches the µm role as well. Decide this before building.
-
-- Reference frame interval for the span (measure the tuned-at interval on zolIMa).
-- Whether `timeThresh` stays advanced once it reads in minutes.
+- The 5 µm minimum search radius is reasoned (half a ~10 µm cell, the µm defaults' reference
+  scale), not measured; check it on real tracks.
