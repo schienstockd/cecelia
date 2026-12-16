@@ -891,7 +891,7 @@ def agents_block(state: "DashboardState", width: int, *, use_colour: bool,
     if state.agents_note:
         rows.append(_col(_DIM, f"  {state.agents_note}", use_colour=use_colour))
     if state.parked:
-        rows.append(_clip(_col(_DIM, f"  parked for 20:00: {', '.join(state.parked)}", use_colour=use_colour), width))
+        rows.append(_clip(_col(_DIM, f"  {len(state.parked)} parked for 20:00", use_colour=use_colour), width))
     hint = ("" if not (keys and state.agents) else
             " · ← counts only" if state.agents_expanded else " · → recaps + findings")
     if any(r.judge for r in state.agents or ()):
