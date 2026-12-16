@@ -586,6 +586,7 @@ include(joinpath(@__DIR__, "suite", "harness_track_measures.jl"))
 include(joinpath(@__DIR__, "suite", "harness_behaviour.jl"))
 include(joinpath(@__DIR__, "suite", "harness_phenotypes.jl"))
 include(joinpath(@__DIR__, "suite", "harness_groups.jl"))
+include(joinpath(@__DIR__, "suite", "harness_structure.jl"))
 # ── Declared task-spec tests ─────────────────────────────────────────────────
 # Every `tests` block in a spec (built-ins, docs/examples/, CECELIA_SPEC_TEST_MODULES) run against its
 # fixture, plus the evaluator's own unit tests. After plugins.jl and the `spec_dirs` helpers.
