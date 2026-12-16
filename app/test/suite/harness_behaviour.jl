@@ -7,10 +7,11 @@
 #                         planted frames; a 2-state fit must decode every frame's planted state, and do it
 #                         again on a rigidly moved field, shuffled rows, a finer pixel size and a slower
 #                         frame interval (speed halves for both states; which state a frame is in does not);
-#   2. HMM transitions  — the state changes land on the planted switch frames, and nowhere else;
-#   3. Cluster tracks   — walkers never share a cluster with arrested or confined cells, a track and its
-#                         mirrored twin (identical measures) always share one, and shuffled rows give the
-#                         same partition;
+#   2. HMM transitions  — the state changes land on the planted switch frames, and nowhere else; the
+#                         observer's behaviour summary reports the planted fast share and switch count;
+#   3. Cluster tracks   — with Log on, walkers, arrested and confined cells get one cluster each, a track
+#                         and its mirrored twin (identical measures) always share one, and shuffled rows
+#                         give the same partition;
 #   4. Motif discovery  — a burst that recurs within each track is found; a burst that occurs once in each
 #                         of many tracks is not (`@test_broken`, see there).
 
@@ -44,9 +45,9 @@ end
             img = image(name; kw...)
             harness_import_and_measure!(img, tracks, "pts"; order = order)
             harness_run("behaviour.hmm", [img], harness_hmm_params("pts"))
-            harness_cells(img, "pts")
+            img, harness_cells(img, "pts")
         end
-        cells   = hmm_cells("switching", sw)
+        img_sw, cells = hmm_cells("switching", sw)
         planted = [sw[r.track_id].truth.state[Int(r.centroid_t) + 1] for r in eachrow(cells)]
         st      = cells[!, state_col]
         decoded = .!isnan.(st)
@@ -61,6 +62,19 @@ end
         # state; a switch in the first two frames would be undecodable, and none is planted there
         @test all(k -> _flip_frames(cells, k, trans_col) == sw[k].truth.switch_at, eachindex(sw))
 
+        # the observer's behaviour summary reports the same run: one decoded cell per frame after the
+        # second, the planted share of fast frames, and one switch per planted switch
+        bs  = behaviour_summary(proj; image_uid = img_sw.uid).images[1].behaviour
+        sts = only(filter(e -> e.column == state_col, bs))
+        trs = only(filter(e -> e.column == trans_col, bs))
+        planted_fast = sum(count(==(:fast), tr.truth.state[3:end]) for tr in sw)
+        @test sts.n == length(sw) * (_H2_T - 2) && sts.nStates == 2
+        # fails if the summary drops or double-counts cells, or reports another column's states
+        @test isapprox(only(d.fraction for d in sts.distribution if d.value == string(fast)),
+                       planted_fast / sts.n; atol = 0.02)
+        @test sum(d.n for d in trs.distribution if ((a, b) = split(d.value, "_"); a != b)) ==
+              sum(length(tr.truth.switch_at) for tr in sw)
+
         # invariance: the states are a property of the motion, not of where it is, how the rows are
         # ordered, how big a pixel is, or the frame interval's unit of speed
         for (name, tracks, kw) in (
@@ -68,29 +82,33 @@ end
                 ("shuffled", sw, (; order = n -> randperm(Xoshiro(3), n))),
                 ("finer",    sw, (; sx = _H2_SX / 2, sy = _H2_SY / 3)),
                 ("slower",   sw, (; dt_s = 2 * _H2_DT_S)))
-            c = hmm_cells(name, tracks; kw...)
+            _, c = hmm_cells(name, tracks; kw...)
             @test _same_partition(c[!, state_col][decoded], st[decoded])
             # shuffled rows reach the transitions out of time order: they must sort within each track
             @test all(k -> _flip_frames(c, k, trans_col) == sw[k].truth.switch_at, eachindex(sw))
         end
 
         # ── 3. Cluster tracks ─────────────────────────────────────────────────────────────────────
-        field = plant_field(11; n_frames = _H2_T, dt_min = dt_min, n_walk = 17, n_park = 3, n_confined = 2)
+        # Equal numbers of walkers (6–14 µm/min), arrested cells (< 1 µm displaced) and confined cells
+        # (4–8 µm displaced). Each feature is rescaled to 0–1 over its own range, and walkers displace up
+        # to ~230 µm, so on a linear scale arrested and confined both sit near 0 (one seed of five put
+        # confined cells in a walker cluster); Log spreads the low end and separated all three on all five.
+        field = plant_field(11; n_frames = _H2_T, dt_min = dt_min, n_walk = 8, n_park = 8, n_confined = 8)
         kinds = [tr.kind for tr in field]
-        clust = Dict("popsToCluster" => ["pts/_tracked"], "valueNameSuffix" => "h", "createUmap" => false,
-                     "clusterMeasures" => ["live.track.speed", "live.track.straightness",
-                                           "live.track.displacement"])
         function clusters(name; order = nothing)
             img = image(name)
             harness_import_and_measure!(img, field, "pts"; order = order)
-            harness_run("clustTracks.cluster", [img], clust)
+            p = Dict{String,Any}("popsToCluster" => ["pts/_tracked"], "valueNameSuffix" => "h",
+                                 "createUmap" => false, "transformation" => "log",
+                                 "clusterMeasures" => ["live.track.speed", "live.track.straightness",
+                                                       "live.track.displacement"])
+            harness_run("clustTracks.cluster", [img], p)
             t = label_props(img_track_props_path(img, "pts")) |> select_cols(["clusters.h"]) |> as_df
             sort!(t, :label)[!, "clusters.h"]
         end
         cl = clusters("mixed")
-        moving = kinds .== :walk
-        # fails if a cluster mixes cells walking at ≥ 6 µm/min with cells that never leave an 8 µm disc
-        @test isdisjoint(Set(cl[moving]), Set(cl[.!moving]))
+        # fails if a cluster mixes kinds of motion, or splits one: three kinds, three clusters
+        @test _same_partition(cl, kinds)
         n = length(field) ÷ 2               # `with_twins`: track i + n is the mirror of track i
         # fails if identical measures can land in different clusters (feature rows misaligned with tracks)
         @test cl[1:n] == cl[n+1:end]
