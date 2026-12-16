@@ -121,7 +121,7 @@ function _ict_mapping(params::Dict{String,Any})
     tpl = string(get(params, "template", "imagej_manual"))
     dir = _ict_templates_dir()
     available = sort([splitext(f)[1] for f in readdir(dir) if endswith(f, ".json")])
-    map = Dict{String,Any}()
+    map = Dict{String,Any}("frameBase" => 1)       # custom with "Preset" picked: 1, the old default
     if tpl != "custom"
         path = joinpath(dir, "$tpl.json")
         isfile(path) || error("Unknown template '$tpl'. Available: $(join(available, ", ")), custom")
@@ -133,8 +133,11 @@ function _ict_mapping(params::Dict{String,Any})
     end
     for k in ("frameBase", "skipRows")
         # `frameBase` comes from a select, so it arrives as a STRING ("0"/"1"). An int slider for a
-        # two-value choice was the wrong control — it read as a range of numbers to tune.
-        haskey(params, k) && (map[k] = something(tryparse(Int, string(params[k])), 0))
+        # two-value choice was the wrong control — it read as a range of numbers to tune. Its blank
+        # default ("Preset") keeps the template's: the spec default is filled in on every run, so a
+        # non-blank one overrode every template — TrackMate's 0-based frames all landed one frame early.
+        n = tryparse(Int, string(get(params, k, "")))
+        isnothing(n) || (map[k] = n)
     end
     u = string(get(params, "spotUnit", ""))
     isempty(u) || (map["spotUnit"] = u)
