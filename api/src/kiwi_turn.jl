@@ -59,7 +59,7 @@ const KIWI_EXCLUDED_TOOLS = Dict(
     "add_analysis_board" => "write", "add_to_canvas" => "write", "add_plot_note" => "write", "add_gate" => "write", "add_boolean_pop" => "write", "add_filter_pop" => "write", "add_cluster_pops" => "write", "set_cluster_pops" => "write", "set_gate" => "write", "delete_gate" => "write",
     "add_roi_set" => "write", "propose_roi_label" => "write",
     "add_figure" => "write", "set_figure" => "write", "delete_figure" => "write", "open_analysis_board_plot" => "drives the user's UI",
-    "seek_viewer" => "drives the user's UI", "set_viewer_view" => "drives the user's UI", "set_plot_view" => "drives the user's UI", "arrange_plots" => "drives the user's UI", "point_at_ui" => "point-out — Kiwi points through refs",
+    "seek_viewer" => "drives the user's UI", "open_in_viewer" => "drives the user's UI", "seek_roi" => "drives the user's UI", "set_viewer_view" => "drives the user's UI", "set_plot_view" => "drives the user's UI", "arrange_plots" => "drives the user's UI", "point_at_ui" => "point-out — Kiwi points through refs",
     "mark_cells" => "point-out", "mark_tracks" => "point-out", "mark_plot" => "point-out",
     "mark_tile" => "point-out", "mark_freeform" => "point-out", "select_on_plot" => "point-out",
 )

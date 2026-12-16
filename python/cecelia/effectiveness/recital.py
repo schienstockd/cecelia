@@ -921,44 +921,58 @@ def run_recital(
         test_value = pool.submit(test_value_check)
         pool.shutdown(wait=False)
 
-    fanout_section = _run_reviewer(
-        event_name="fanout_audit_run",
-        finding_event_name="fanout_audit_finding",
-        advisory_event_name="fanout_audit_advisory",
-        mechanism="fanout",
-        title="Fanout audit",
-        tail_none="no fanout audit needed",
-        doc_path=_FANOUT_DOC,
-        diff=diff,
-        claude_runner=runner,
-        pr=pr,
-        commit=commit,
-        branch=branch,
-        rounds=rounds,
-    )
-    convention_section = _run_reviewer(
-        event_name="convention_check_run",
-        finding_event_name="convention_check_finding",
-        advisory_event_name="convention_check_advisory",
-        mechanism="convention",
-        title="Convention check",
-        tail_none="no convention check needed",
-        doc_path=_CONVENTION_DOC,
-        diff=diff,
-        claude_runner=runner,
-        pr=pr,
-        commit=commit,
-        branch=branch,
-        rounds=rounds,
-    )
-    result_section = run_result_review(diff, claim=claim, claude_runner=claude_runner,
-                                       pr=pr, commit=commit, branch=branch, rounds=rounds)
-    plan_section = run_plan_review(diff, claude_runner=claude_runner, pr=pr, commit=commit, branch=branch,
-                                   rounds=rounds)
-    inventory_section = run_inventory_check(diff, pr=pr, commit=commit, branch=branch)
-    lint_section = run_maintainability_lint(diff, pr=pr, commit=commit, branch=branch)
-    changelog_section = run_changelog_check(diff, pr=pr, commit=commit, branch=branch)
-    licence_section = run_licence_check(diff, pr=pr, commit=commit, branch=branch)
+    # The four reviewers are independent read-only passes over the same diff, each with its own
+    # rounds file and (result review) its own tree copy: run them at once, so a commit waits for the
+    # slowest, not the sum. The mechanical checks below run on this thread meanwhile.
+    def fanout() -> str:
+        return _run_reviewer(
+            event_name="fanout_audit_run",
+            finding_event_name="fanout_audit_finding",
+            advisory_event_name="fanout_audit_advisory",
+            mechanism="fanout",
+            title="Fanout audit",
+            tail_none="no fanout audit needed",
+            doc_path=_FANOUT_DOC,
+            diff=diff,
+            claude_runner=runner,
+            pr=pr,
+            commit=commit,
+            branch=branch,
+            rounds=rounds,
+        )
+
+    def convention() -> str:
+        return _run_reviewer(
+            event_name="convention_check_run",
+            finding_event_name="convention_check_finding",
+            advisory_event_name="convention_check_advisory",
+            mechanism="convention",
+            title="Convention check",
+            tail_none="no convention check needed",
+            doc_path=_CONVENTION_DOC,
+            diff=diff,
+            claude_runner=runner,
+            pr=pr,
+            commit=commit,
+            branch=branch,
+            rounds=rounds,
+        )
+
+    def result() -> str:
+        return run_result_review(diff, claim=claim, claude_runner=claude_runner,
+                                 pr=pr, commit=commit, branch=branch, rounds=rounds)
+
+    def plan() -> str:
+        return run_plan_review(diff, claude_runner=claude_runner, pr=pr, commit=commit, branch=branch,
+                               rounds=rounds)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as reviewers:
+        reviews = [reviewers.submit(f) for f in (fanout, convention, result, plan)]
+        inventory_section = run_inventory_check(diff, pr=pr, commit=commit, branch=branch)
+        lint_section = run_maintainability_lint(diff, pr=pr, commit=commit, branch=branch)
+        changelog_section = run_changelog_check(diff, pr=pr, commit=commit, branch=branch)
+        licence_section = run_licence_check(diff, pr=pr, commit=commit, branch=branch)
+        fanout_section, convention_section, result_section, plan_section = [r.result() for r in reviews]
     if test_value is None:
         test_value_section = f"_{_TEST_VALUE_TITLE}: skipped — not run_"
     else:

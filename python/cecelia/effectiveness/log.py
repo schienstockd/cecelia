@@ -35,6 +35,7 @@ import json
 import os
 import pathlib
 import re
+import threading
 import typing as _t
 
 SCHEMA_VERSION = 1
@@ -116,6 +117,10 @@ EVENT_TYPES = frozenset({
     #: finding — an observation the emitter counts per `key` across runs to raise the repeats
     #: above. The judge never reads it. Payload: `key`, `tool`, `status`, `template`, `error`, `run`.
     "agent_run_misuse",
+    #: An issue an agent filed for a defect it saw and didn't fix (`scripts/judge/agent_found.py`),
+    #: logged once by the weekly pass that takes it in; the bug sweep reads it like a finding.
+    #: Payload: `key` ("issue-<n>"), `number`, `title`, `file`, `line`, `desc`.
+    "agent_found_issue",
     #: Maintainability lint — mechanical fourth recital step: warns when the staged diff pushes a
     #: task file past 200 lines or adds incident history to a source comment. Payload:
     #: `files_checked`, `warnings_emitted`, `findings` (check / path / line / detail),
@@ -224,6 +229,10 @@ def _iso_now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+#: One writer at a time within the process (`append_event`).
+_APPEND_LOCK = threading.Lock()
+
+
 def append_event(
     event: str,
     payload: _t.Mapping[str, _t.Any] | None = None,
@@ -281,7 +290,9 @@ def append_event(
 
     line = json.dumps(row, separators=(",", ":"), sort_keys=True) + "\n"
     try:
-        with log_path.open("a", encoding="utf-8") as fh:
+        # Recital's reviewers emit from parallel threads; a buffered write longer than the buffer
+        # is several syscalls, so two rows could interleave without the lock.
+        with _APPEND_LOCK, log_path.open("a", encoding="utf-8") as fh:
             fh.write(line)
     except OSError as e:
         raise LogPathError(f"cannot append to {log_path}: {e}") from e

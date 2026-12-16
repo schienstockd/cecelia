@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mergeViewState, fitLongSide } from './viewerRequest'
+import { mergeViewState, fitLongSide, planOverlays } from './viewerRequest'
 import type { ViewerViewState } from './viewState'
 
 const live = (): ViewerViewState => ({
@@ -67,5 +67,39 @@ describe('fitLongSide', () => {
   it('never scales up, and no maxSide keeps the size', () => {
     expect(fitLongSide(800, 600, 1600)).toEqual({ width: 800, height: 600 })
     expect(fitLongSide(3200, 1600)).toEqual({ width: 3200, height: 1600 })
+  })
+})
+
+describe('planOverlays — set_viewer_view overlays as the sections\' own switches', () => {
+  const row = (path: string, name: string, on: boolean, vn = 'default') => ({ vn, popType: 'flow', path, name, on })
+  const report = {
+    segmentation: { valueName: 'default', visible: true },
+    populations: [row('/T', 'T cells', true), row('/B', 'B cells', false), row('/T', 'T cells', false, 'nuc')],
+    tracks: [row('/T', 'T cells', false)],
+  }
+
+  it('switches only what changes, by path or name, every row a key matches', () => {
+    const p = planOverlays({ segmentation: false, populations: { '/T': true, 'B cells': true }, tracks: { 'T cells': true } }, report)
+    expect(p.errors).toEqual([])
+    expect(p.segmentation).toBe(false)
+    // /T is already on in `default`, so only the `nuc` row switches; B by its name
+    expect(p.populations.map(x => [x.row.vn, x.row.path, x.on])).toEqual([['nuc', '/T', true], ['default', '/B', true]])
+    expect(p.tracks.map(x => [x.row.path, x.on])).toEqual([['/T', true]])
+  })
+
+  it('leaves the segmentation alone when it is already as asked, and an absent patch is no change', () => {
+    expect(planOverlays({ segmentation: true }, report).segmentation).toBeUndefined()
+    expect(planOverlays(undefined, report)).toEqual({ populations: [], tracks: [], errors: [] })
+  })
+
+  it('names an unknown population, overlay or value instead of switching the rest', () => {
+    const p = planOverlays({ populations: { '/NK': true }, outlines: true, tracks: { '/T': 'on' } }, report)
+    expect(p.errors).toEqual([
+      'overlays.outlines is not an overlay: use segmentation, populations or tracks',
+      'overlays.populations: no population "/NK" on the viewer (there are /T, /B)',
+      'overlays.tracks./T must be true or false',
+    ])
+    expect(planOverlays({ segmentation: true }, { ...report, segmentation: null }).errors)
+      .toEqual(['overlays.segmentation: this image draws no segmentation'])
   })
 })

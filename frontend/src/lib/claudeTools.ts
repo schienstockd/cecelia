@@ -96,7 +96,8 @@ export const CAPABILITIES: Capability[] = [
   { group: 'viewer', label: 'Mark a spot on a plot or a shared frame', tools: ['mark_plot', 'mark_freeform', 'select_on_plot'], kiwi: false, terminal: true },
   { group: 'viewer', label: 'Jump to a frame, open a plot, point at a control',
     tools: ['seek_viewer', 'open_analysis_board_plot', 'point_at_ui'], kiwi: false, terminal: true },
-  { group: 'viewer', label: 'Change contrast, channels and 3D on the viewer', tools: ['set_viewer_view'], kiwi: false, terminal: true },
+  { group: 'viewer', label: 'Open an image in the viewer, or go to one ROI of a set', tools: ['open_in_viewer', 'seek_roi'], kiwi: false, terminal: true },
+  { group: 'viewer', label: 'Change contrast, channels, 3D and overlays on the viewer', tools: ['set_viewer_view'], kiwi: false, terminal: true },
   { group: 'viewer', label: 'Change how a plot is coloured or drawn, or which populations it shows', tools: ['set_plot_view'], kiwi: false, terminal: true },
   { group: 'viewer', label: 'Lay out the plots on a canvas in rows', tools: ['arrange_plots'], kiwi: false, terminal: true },
 
