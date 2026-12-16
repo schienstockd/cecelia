@@ -12,7 +12,7 @@
   "notWhen": [
     "Grouping by measured features: use Cluster cells",
     "Large or live cells where surfaces matter: use Detect aggregates (meshes)",
-    "Leaving out cells that touch another population: gate on Cell contacts (meshes) first"
+    "Leaving out cells touching another: use Cell contacts (meshes)"
   ],
   "category": "Spatial analysis",
   "group": "Aggregates",
