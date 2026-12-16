@@ -23,11 +23,12 @@ import datetime as _dt
 import typing as _t
 
 from .git_context import pr_for_branch as _pr_for_branch
+from .public_text import no_local_paths
 from .log import OUTCOME_DISPLAY_ORDER, is_errored_run, per_branch_resolutions_by_slug
 
 _HEADER_TEMPLATE = """# AI-assist infrastructure — effectiveness
 
-_Rendered {rendered} from `~/.cecelia-effectiveness/events.jsonl` — this file is regenerated on demand by `pixi run audit-rollup`. Not auto-committed._
+_Rendered {rendered} from the local effectiveness log — this file is regenerated on demand by `pixi run audit-rollup`. Not auto-committed._
 
 **{n_total} events logged** across {n_live} live and {n_retrospective} retrospective rows{date_range}.
 
@@ -38,7 +39,7 @@ _NO_EVENTS = """# AI-assist infrastructure — effectiveness
 
 _Rendered {rendered} — no events logged yet._
 
-The AI-assist infrastructure (pre-commit fanout audit, CLAUDE.md ratchets, convention-check reviewer) writes structured rows to `~/.cecelia-effectiveness/events.jsonl` as it runs. This page renders those rows into an aggregate view of catch rate, false-positive rate, and what the infrastructure structurally cannot measure.
+The AI-assist infrastructure (pre-commit fanout audit, CLAUDE.md ratchets, convention-check reviewer) writes structured rows to a local effectiveness log as it runs. This page renders those rows into an aggregate view of catch rate, false-positive rate, and what the infrastructure structurally cannot measure.
 
 See [`EFFECTIVENESS_METHODOLOGY.md`](EFFECTIVENESS_METHODOLOGY.md) for the schema, event taxonomy, sample method, and the honest ceiling on what this log can and cannot tell you.
 """
@@ -385,7 +386,8 @@ def render_rollup(
     """Produce the public markdown artifact from an iterable of event rows.
 
     Called by `scripts/audit_rollup.py`; also directly usable in tests. `rendered_ts` lets
-    tests fix a deterministic timestamp; production leaves it None and uses now-UTC.
+    tests fix a deterministic timestamp; production leaves it None and uses now-UTC. Local paths
+    in finding text become `<path>` (`public_text.no_local_paths`): the file is committed.
     `pr_lookup(branch, cache) -> pr_or_None` is an injectable seam so tests skip the real gh
     call; production defaults to `_pr_from_branch` (one gh call per unique branch, cached
     within the render pass — findings-heavy branches only pay once).
@@ -457,4 +459,5 @@ def render_rollup(
             parts.append(section)
 
     parts.append(_CEILING)
-    return "\n".join(parts)
+    # findings quote repro commands and records by where they sit on this machine
+    return no_local_paths("\n".join(parts))

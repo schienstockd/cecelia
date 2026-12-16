@@ -338,7 +338,7 @@ frames, a short `reason` each, review `labels` that fit the question (e.g. real 
 They step through it in the viewer's ROI list and record movies or figures of the ROIs from it; \
 not a checklist in a note. Widen `t0`–`t1` past the flagged frame so the review shows when it \
 started. Read their verdicts back with get_rois before you count events; propose_roi_label only what you \
-looked at.
+looked at. To go through a set together, seek_roi moves their viewer to one ROI at a time.
 
 ON CHAINS. You DESIGN one here. create_chain writes a template that sits inert on the Chains page \
 until the user presses Run — no tool on this server starts it, so hand it over as something to review, \
@@ -466,8 +466,11 @@ get_contact_stats / get_spatial_patterns) and match it to the panel by `content`
 statistics off shared-frame pixels.
 
 POINTING AT SOMETHING NOT YET ON SCREEN. A mark only shows on what the user is looking at, and \
-list_open_plots only knows plots on pages they have opened. When the target ISN'T on screen, two navigation tools cover the \
-two shapes of "look over here":
+list_open_plots only knows plots on pages they have opened. When the target ISN'T on screen, these navigation tools cover the \
+shapes of "look over here":
+
+- `open_in_viewer(project_uid, image_uid)` — show an image in the viewer window, as the image \
+table's eye does. `reason: "blocked"` ⇒ the browser opens a NEW window only on a click: ask the user.
 
 - `seek_viewer(project_uid, image_uid, t?, z?)` — move the viewer to a specific frame. \
 Preserves camera pan/zoom and per-channel visibility (seek-only shape); at least one of `t` / `z` \
@@ -481,7 +484,7 @@ with add_analysis_board); 1 match → navigate; >1 → `{ok: false, ambiguous: [
 never pick arbitrarily. `plot_spec_id` is the `ref` field from `get_analysis_boards` (also \
 `get_plot_catalogue`'s spec id).
 
-Both are best-effort delivery. If no browser is paired the WS frame reaches nobody and the tool \
+seek_viewer and open_analysis_board_plot are best-effort delivery. If no browser is paired the WS frame reaches nobody and the tool \
 still returns success — only assume the nav landed when the user confirms. Do NOT seek or open \
 on a hunch — the user's attention is scarce; only navigate when a data tool has already named \
 the target.
@@ -499,7 +502,8 @@ picture (its Save image) plus its `view` (camera, 2D/3D, t/z, per-channel visibl
 contrast_limits + colormap). `set_viewer_view(image_uid, view)` changes that view live — a PARTIAL view, only \
 the fields named — and is saved as the image's viewer settings, so change only what the user \
 asked for. Loop: screenshot → adjust → screenshot; never ask the user to re-run anything for it. \
-"The lens" is the viewer's channel lens: the screenshot's `lens` says where it is and the cells and \
+`view.overlays` switches the segmentation outlines and \
+populations' points or tracks, as the screenshot's `overlays` lists them. "The lens" is the viewer's channel lens: the screenshot's `lens` says where it is and the cells and \
 populations inside; `view.lens` `{x, y, r, channels}` (level-0 px) pins one there.
 
 SEEING AND ADJUSTING A PLOT. `get_plot_image(plot_id)` returns an open plot panel's picture (a \

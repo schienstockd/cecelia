@@ -111,6 +111,8 @@
     "point_at_ui": "point",
 
     "seek_viewer": "drive",
+    "open_in_viewer": "drive",
+    "seek_roi": "drive",
     "open_analysis_board_plot": "drive",
 
     "report_issue": "report",

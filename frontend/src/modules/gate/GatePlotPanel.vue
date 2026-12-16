@@ -72,7 +72,7 @@ const props = defineProps<{
   persistKey?: string        // CanvasPanel geometry persistence key
   reloadToken?: number       // bumped by the host to force a refetch (canvas reload button)
 }>()
-const emit = defineEmits<{ activate: [number]; 'update:parent': [string]; remove: [] }>()
+const emit = defineEmits<{ activate: [number]; 'update:parent': [string]; remove: []; duplicate: [] }>()
 const g = useGatingStore()
 const log = useLogStore()
 
@@ -681,6 +681,8 @@ watch(() => props.reloadToken, fetchPlot)
     <!-- utility actions (export) in the footer, like the summary / cluster panels -->
     <template #footer>
       <ExportMenu :options="PLOT_EXPORT_OPTIONS" :run="exportAs" :disabled="!points" tooltip="Export the shown plot" />
+      <button class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
+              v-tooltip.top="'Duplicate this plot (same settings)'" aria-label="Duplicate plot"><i class="pi pi-copy" /></button>
     </template>
     <GateScatterCell ref="cell" :points="points" :labels="pointLabels"
                      :image-uid="g.imageUid ?? ''" :value-name="g.valueName ?? ''" :pop-type="g.popType ?? ''"

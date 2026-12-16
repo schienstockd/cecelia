@@ -1,0 +1,73 @@
+# ── Downstream harness: the entry point — a stub image and the plugin's points import ─────────────────
+#
+# No pixels and no labels: a motility analysis needs an image RECORD (calibration, frame interval, frame
+# count) and a table of tracked points. The record carries only the meta keys the pipeline reads —
+# `PhysicalSizeX/Y` (`img_physical_sizes`, `task_missing_scale`), `SizeT` (`img_axes`) and
+# `TimeIncrement` + unit (the frame interval) — and the points arrive through the in-repo example plugin
+# `ccia-importTracks` in "create" mode, the path a user with an external tracker takes, so its µm → pixel
+# conversion is under test as well. Same install as `plugins.jl` → "Import tracks with NO segmentation".
+
+const _HARNESS_PLUGIN_SRC = joinpath(dirname(dirname(dirname(pathof(Cecelia)))),
+                                     "docs", "examples", "plugins", "ccia-importTracks")
+
+# The loader includes a plugin file once and remembers it; a testset that removed the plugin since then
+# leaves that memory behind, and the reinstall would be skipped with the task unregistered. Loading once
+# with the directory absent prunes the stale entry first.
+function harness_install_plugin!()
+    cfg = Cecelia.config_dir()
+    dst = joinpath(cfg, "modules", Cecelia.PLUGINS_SUBDIR, "ccia-importTracks")
+    rm(dst; recursive = true, force = true)
+    load_custom_modules!(; dev_dir = cfg)
+    mkpath(dirname(dst)); cp(_HARNESS_PLUGIN_SRC, dst; force = true)
+    load_custom_modules!(; dev_dir = cfg)
+    _task_from_fun_name("tracking.importCsvTracks")
+end
+
+function harness_remove_plugin!()
+    cfg = Cecelia.config_dir()
+    rm(joinpath(cfg, "modules", Cecelia.PLUGINS_SUBDIR); recursive = true, force = true)
+    load_custom_modules!(; dev_dir = cfg)       # prunes: the task unregisters with its file
+end
+
+"""A bare image record: calibration and timing in meta, nothing on disk but its ccid.json."""
+function harness_image!(set; name::AbstractString, sx::Real, sy::Real, dt_s::Real, n_frames::Int)
+    img = add_image!(set; name = name)
+    mkpath(img_label_props_dir(img))
+    m = img.meta
+    m["PhysicalSizeX"] = sx; m["PhysicalSizeY"] = sy
+    m["PhysicalSizeXUnit"] = "µm"; m["PhysicalSizeYUnit"] = "µm"
+    m["SizeT"] = n_frames; m["SizeZ"] = 1
+    m["TimeIncrement"] = dt_s; m["TimeIncrementUnit"] = "s"
+    save!(img); save!(set)
+    img
+end
+
+# Run one task through the scheduler; a failure surfaces its log instead of a bare `nothing`.
+function harness_run(fun::AbstractString, img, params::AbstractDict)
+    log = String[]
+    res = run_task(_task_from_fun_name(fun), img, Dict{String,Any}(params); on_log = l -> push!(log, l))
+    res === nothing && error("$fun failed:\n" * join(log, "\n"))
+    res
+end
+
+"""Import `tracks` as points segmentation `vn` on `img`, then measure them. Returns the per-track table."""
+function harness_import_and_measure!(img, tracks::Vector{PlantedTrack}, vn::AbstractString;
+                                     order = nothing, dims = "2D")
+    csv = tracks_csv(joinpath(mktempdir(), "$(vn).csv"), tracks; order = order)
+    harness_run("tracking.importCsvTracks", img, Dict(
+        "mode" => "create", "outputValueName" => vn, "csvPath" => csv, "template" => "trackmate"))
+    harness_run("tracking.track_measures", img, Dict("valueName" => vn, "dims" => dims))
+    harness_track_table(img, vn)
+end
+
+const HARNESS_TRACK_COLS = ["live.track.speed", "live.track.duration", "live.track.trackLength",
+                            "live.track.displacement", "live.track.straightness",
+                            "live.track.meanTurningAngle"]
+
+# One row per track, sorted by track id (`label` on the track table is the track id).
+harness_track_table(img, vn) =
+    sort!(label_props(img_track_props_path(img, vn)) |> select_cols(HARNESS_TRACK_COLS) |> as_df, :label)
+
+harness_qc_codes(img, vn) =
+    [string(f["code"]) for f in something(read_qc(img, "tracking.track_measures", vn),
+                                          Dict("findings" => []))["findings"]]

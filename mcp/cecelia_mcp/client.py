@@ -159,7 +159,9 @@ ALLOWED_ROUTES = frozenset(
         ("POST", "/api/viewer/plots/image"), # ASK an open plot panel for its export picture now; nothing changes
         ("POST", "/api/viewer/plots/arrange"),  # lay one canvas's open plots out in rows, as Tile does (positions only; nothing closes)
         ("POST", "/api/viewer/plots/view"),  # change an open plot's settings (colouring, chart …) like its own controls (its answer: the settings after)
-        ("POST", "/api/viewer/view"),        # change the open viewer's contrast / channels / 3D / camera (its answer: the view it landed on)
+        ("POST", "/api/viewer/view"),        # change the open viewer's contrast / channels / 3D / camera / overlays (its answer: the view it landed on)
+        ("POST", "/api/viewer/open"),        # the main window shows an image in the viewer, as the image table's eye does; nothing on disk changes
+        ("POST", "/api/viewer/roi"),         # the open viewer selects one ROI in its list and moves to it; nothing is reviewed
         # NB: /api/viewer/reply is the BROWSER's answer to either — never on this surface.
         # bidir Part 5 (push pairing) — BIDIR_PUSH_PLAN PR #1. Ties this session's inbox socket
         # + auth token to the project so PR #2's Julia writer can push a capture-arrived
@@ -825,6 +827,19 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
         # it landed on, or `{view: null, reason: "no_viewer"}` (≤ 30 s: a 3D switch reallocates).
         return self._request("POST", "/api/viewer/view",
                              body={"projectUid": project_uid, "imageUid": image_uid, "view": view})
+
+    def open_in_viewer(self, project_uid: str, image_uid: str, value_name: str = ""):
+        # The project's main window opens (or switches) the viewer to this image; `{opened: false,
+        # reason: "blocked" | "no_window"}` when the browser refused a new window / no window answered.
+        body: dict = {"projectUid": project_uid, "imageUid": image_uid}
+        if value_name: body["valueName"] = value_name
+        return self._request("POST", "/api/viewer/open", body=body)
+
+    def seek_roi(self, project_uid: str, image_uid: str, name: str, roi_id: str):
+        # The viewer showing this image selects ROI `roi_id` of set `name` and moves to it, as a row
+        # click does; `{roi: null, reason: "no_viewer"}` when none answered (≤ 30 s).
+        return self._request("POST", "/api/viewer/roi",
+                             body={"projectUid": project_uid, "imageUid": image_uid, "name": name, "roiId": roi_id})
 
     def append_lab_log(self, project_uid: str, author: str, lines: list[str]):
         return self._request(

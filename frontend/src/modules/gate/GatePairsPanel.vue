@@ -52,7 +52,7 @@ const props = defineProps<{
   persistKey?: string
   reloadToken?: number       // bumped by the host to force a refetch (canvas reload button)
 }>()
-const emit = defineEmits<{ activate: [number]; 'update:parent': [string]; remove: [] }>()
+const emit = defineEmits<{ activate: [number]; 'update:parent': [string]; remove: []; duplicate: [] }>()
 const g = useGatingStore()
 
 // The default scale comes from the store's ONE rule (`defaultTransformFor`: logicle for a flow
@@ -254,6 +254,8 @@ useVisualPanel(
     </template>
     <template #footer>
       <ExportMenu :options="PLOT_EXPORT_OPTIONS" :run="exportAs" :disabled="!channels.length" tooltip="Export the matrix" />
+      <button class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" type="button" @click="emit('duplicate')"
+              v-tooltip.top="'Duplicate this plot (same settings)'" aria-label="Duplicate plot"><i class="pi pi-copy" /></button>
     </template>
 
     <PlotNotice v-if="heavy" variant="banner" text="Large matrix — may be slow to load" :tip="heavyTip" />

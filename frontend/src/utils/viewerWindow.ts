@@ -25,11 +25,19 @@ export function viewerWindowQuery(t: ViewerWindowTarget): string {
   return q.toString()
 }
 
-/** Open (or re-focus) the viewer window on this image. No-op without both uids — a viewer with no
- *  image to show is a window that opens onto an error. */
-export function openViewerWindow(t: ViewerWindowTarget): void {
-  if (!t.projectUid || !t.imageUid) return
-  openPopoutWindow('/viewer-window', 1200, 800, '?' + viewerWindowQuery(t))
+/** Open (or re-focus) the viewer window on this image: the window, or null when the browser blocked a
+ *  new one (no click to open it on). No-op without both uids — a viewer with no image to show is a
+ *  window that opens onto an error. */
+export function openViewerWindow(t: ViewerWindowTarget): Window | null {
+  if (!t.projectUid || !t.imageUid) return null
+  return openPopoutWindow('/viewer-window', 1200, 800, '?' + viewerWindowQuery(t))
+}
+
+/** MCP `open_in_viewer` (`viewer:open`, api/src/viewer_request.jl): the main window's answer once it
+ *  opened the viewer on the image — a window that is already open switches to it with no click, a new
+ *  one may be blocked, and then the person has to open it. */
+export function viewerOpenAnswer(w: Window | null): { opened: boolean; reason?: string } {
+  return w ? { opened: true } : { opened: false, reason: 'blocked' }
 }
 
 /** Bring the viewer window forward, or open it on `t` when this window holds no live handle to one.

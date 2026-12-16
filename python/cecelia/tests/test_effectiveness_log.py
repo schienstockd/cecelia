@@ -143,6 +143,30 @@ class AppendEventTest(unittest.TestCase):
         self.assertEqual(list(read_events(missing)), [])
 
 
+class EmittedEventsTest(unittest.TestCase):
+    """Every event a source file emits is in `EVENT_TYPES`: a test that fakes the log never reaches
+    `append_event`'s check, so a missing one fails only in the real run."""
+
+    _REPO = pathlib.Path(__file__).resolve().parents[3]
+    #: `append_event("x"`, and a module constant named EVENT / *_EVENT (how most emitters name theirs)
+    _LITERAL = __import__("re").compile(r"append_event\(\s*[\"']([a-z_]+)[\"']")
+    _CONSTANT = __import__("re").compile(r"^[A-Z_]*EVENT\s*=\s*[\"']([a-z_]+)[\"']", __import__("re").M)
+
+    def test_every_emitted_event_is_in_the_taxonomy(self):
+        roots = [self._REPO / "scripts", self._REPO / "python" / "cecelia", self._REPO / ".claude" / "hooks"]
+        found: dict[str, str] = {}
+        for root in roots:
+            for path in root.rglob("*.py"):
+                if "tests" in path.relative_to(self._REPO).parts:
+                    continue
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for m in [*self._LITERAL.finditer(text), *self._CONSTANT.finditer(text)]:
+                    found.setdefault(m[1], str(path.relative_to(self._REPO)))
+        self.assertIn("agent_found_issue", found)   # the scan reaches the emitters at all
+        missing = {e: where for e, where in found.items() if e not in EVENT_TYPES}
+        self.assertEqual(missing, {}, "add these to EVENT_TYPES in python/cecelia/effectiveness/log.py")
+
+
 class LogEventCliTest(unittest.TestCase):
     """`scripts/log_event.py` stores `--commit` as the full SHA: the commit hook's `_same_change`
     matches a hand-logged `_run` / `_finding` row against the full HEAD SHA by string."""
@@ -180,6 +204,18 @@ class LogEventCliTest(unittest.TestCase):
 
 
 class RollupTest(unittest.TestCase):
+    def test_rollup_names_no_local_path(self):
+        # the file is committed: a finding quoting a repro command or a record by its path on this machine
+        events = [{"event": "fanout_audit_finding", "source": "live", "ts": "2026-01-01T00:00:00Z", "branch": "b",
+                   "payload": {"slug": "fanout-x", "file": "a.py", "line": 3,
+                               "desc": "run `/home/someone/.cecelia-effectiveness/judge-worktree/.pixi/bin/python "
+                                       "_review/p.py`; `~/.cecelia-effectiveness/requests/` holds 8"}}]
+        md = render_rollup(events, rendered_ts="2026-02-01T00:00:00Z", pr_lookup=lambda b, c: None)
+        self.assertNotIn("/home/", md)
+        self.assertNotIn("~/", md)
+        self.assertIn("run `<path> _review/p.py`; `<path>` holds 8", md)
+        self.assertNotIn("~/", render_rollup([], rendered_ts="2026-02-01T00:00:00Z"))
+
     def test_rollup_with_zero_events_renders_placeholder(self):
         # The very first invocation on a fresh install must produce a valid public artifact,
         # not a crash.
