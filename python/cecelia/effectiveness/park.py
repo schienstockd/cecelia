@@ -16,7 +16,8 @@ usage limit, at whatever hour it lifts).
   spent limit, or a session the limit cuts off at any hour, goes on by itself, at most
   `MAX_LIMIT_RESUMES` times a day.
 - `finish` (end of the nightly fix window, start of each release, or by hand) stops every released
-  session whose PR merged at its worktree's head and is no longer working, and marks its record
+  session whose PR merged (`merged`; an earlier merge counts too unless the usage limit stopped it)
+  and is no longer working, and marks its record
   `finished`, so the `prune-worktrees --remove` that follows it can take the worktree. Records are
   kept, `releases` and all: a later rescan of the transcript (`request_ledger --backfill`,
   `pixi run request-block`) still needs them. `pixi run parked -- --drop <name>` forgets one parked by
@@ -73,7 +74,8 @@ MAX_LIMIT_RESUMES = 3
 #: After the reset, before resuming: the seat's clock and this machine's can disagree a little.
 RESET_GRACE = _dt.timedelta(minutes=2)
 
-#: `releases[].id` for an entry that sent nothing: taken out with `--drop`, or merged before release.
+#: `releases[].id` for an entry that sent nothing: taken out with `--drop`, or (records before
+#: 2026-12-16, when release still skipped a merged branch) merged before release.
 UNPARKED, MERGED_FIRST = "unparked", "merged"
 
 #: `ask_kind` of a record `pixi run ask` made: a bug ask, or a plan brief (ASK_QUEUE_PLAN P2). Absent
@@ -206,13 +208,34 @@ def fill_session(rec: dict, agents: _t.Sequence[dict], folder: pathlib.Path | No
         save(rec, folder)
 
 
-def merged(rec: dict) -> bool:
-    """Its branch has a PR that merged at the worktree's head (or at all, once the worktree is gone)."""
-    if not rec.get("branch"):
+def run_started(rec: dict) -> _dt.datetime | None:
+    """When the record's current run began: its first release since it was last parked, else None."""
+    parked = _when(rec.get("parked_at"))
+    starts = [_when(r.get("at")) for r in rec.get("releases") or [] if _when(r.get("at")) >= parked]
+    return min(starts) if starts else None
+
+
+def merged(rec: dict, *, before_run: bool = False) -> bool:
+    """The session's checkout has a PR that merged at its head (or at all, once the checkout is gone)
+    since the record's current run began. A session is often parked right after its PR merged with
+    more work queued for the release, so a never-released record is never merged, and the checkout is
+    the one the session works in now (`session_checkout`): the queued work goes on a fresh branch.
+    `before_run`: a PR merged before the run counts too, while the head is still that PR's: `finish`
+    on an idle session that committed nothing since (not one the usage limit stopped: `finish`
+    leaves that to `resume_limited`)."""
+    started = run_started(rec)
+    if started is None:
         return False
-    prs = merged_pr_heads(rec["branch"], cwd=rec.get("worktree") or None) or []
-    head = git_output("rev-parse", "HEAD", cwd=rec["worktree"]) if pathlib.Path(rec.get("worktree") or "/nonexistent").is_dir() else None
-    return any(p.get("mergedAt") and (head is None or p.get("headRefOid") == head) for p in prs)
+    checkout = (session_checkout(rec["session"]) if rec.get("session") else None) or rec.get("worktree") or ""
+    here = pathlib.Path(checkout or "/nonexistent").is_dir()
+    branch = git_output("branch", "--show-current", cwd=checkout) if here else None   # as `park` records it
+    branch = branch or rec.get("branch")   # a detached head or a gone checkout: the recorded one
+    if not branch:
+        return False
+    prs = merged_pr_heads(branch, cwd=checkout or None) or []
+    head = git_output("rev-parse", "HEAD", cwd=checkout) if here else None
+    return any(p.get("mergedAt") and (before_run or _when(p["mergedAt"].replace("Z", "+00:00")) >= started)
+               and (head is None or p.get("headRefOid") == head) for p in prs)
 
 
 def plan(records: _t.Iterable[dict], agents: _t.Sequence[dict]) -> list[tuple[dict, str, dict | None]]:
@@ -251,11 +274,6 @@ def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
         label = rec.get("name") or rec["session"][:8]
         if action == "start":
             _start(rec, claude, folder, run=run, out=out)
-            continue
-        if merged(rec):   # merged by hand since it was parked
-            rec["releases"] = [*(rec.get("releases") or []), {"message": "", "at": _now(), "id": MERGED_FIRST}]
-            mark_finished(rec, folder)
-            print(f"  skip  {label}: already merged", file=out)
             continue
         if action in ("open", "busy"):
             print(f"  skip  {label}: {'its window is still open' if action == 'open' else 'still working'}", file=out)
@@ -342,7 +360,7 @@ def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subproce
             print(f"  hold  {label}: resumed {len(day)} times after the limit today; left for you", file=out)
             continue
         if merged(rec):
-            continue   # `finish` stops and marks it
+            continue   # merged in this run: `finish` stops and marks it
         if live is not None:
             run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
                 timeout=60, check=False)
@@ -393,7 +411,7 @@ def finish(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
     by_session = {a.get("sessionId"): a for a in agents}
     for rec in load(folder):
         fill_session(rec, agents, folder)
-        if waiting(rec) or rec.get("finished") or not merged(rec):
+        if waiting(rec) or rec.get("finished") or not merged(rec, before_run=limit_stop(rec["session"]) is None):
             continue
         live = by_session.get(rec["session"]) if rec["session"] else None
         if live is not None and (live.get("kind") != "background" or live.get("status") == "busy"):

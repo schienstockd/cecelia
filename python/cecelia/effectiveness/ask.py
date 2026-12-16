@@ -42,8 +42,8 @@ def asks_dir() -> pathlib.Path:
 
 
 def branch_line(worktree: str, branch: str) -> str:
-    """Pins the branch: `docs/DEV.md` would have it `git switch -c fix/<slug>`, and `park.merged`
-    finds the PR by the recorded branch."""
+    """Pins the branch: a brief's phases stay on one branch, and `park.merged` falls back to the
+    recorded branch when the session's checkout is gone or detached."""
     return f"Work in {worktree} on branch `{branch}`; don't create another branch."
 
 
