@@ -20,6 +20,7 @@ end
     @test [x.label for x in b] == ["<−30 µm", "−30 to −15 µm", "−15 to 0 µm", "0 to 15 µm", "15 to 30 µm", ">30 µm"]
     @test [x.side for x in b] == ["inside", "inside", "inside", "outside", "outside", "outside"]
     @test isinf(b[1].lo) && b[1].hi == -30.0 && b[3].lo == -15.0 && b[3].hi == 0.0 && b[4].lo == 0.0 && isinf(b[6].hi)
+    @test b[2].lo == -30.0 && b[2].hi == -15.0 && b[5].hi == 30.0 && b[6].lo == 30.0
     idx(s) = Cecelia.proximity_edge_band_index(s, 15.0, 2)
     @test idx(-0.0) == 3 && idx(0.0) == 4        # an edge cell stays on its own side
     @test idx(-15.0) == 3 && idx(-15.01) == 2 && idx(-30.0) == 2 && idx(-31.0) == 1 && idx(-1e6) == 1
@@ -43,6 +44,21 @@ end
     s = Cecelia.proximity_edge_bands(0.25, 5; max_inside = 0.5, max_outside = 0.4)
     @test length(s) == 4 && all(x -> isfinite(x.lo) && isfinite(x.hi), s)
     @test s[1].lo == -0.5 && s[end].lo == 0.25 && s[end].hi == 0.4            # last outside band clipped at 0.4
+    # a sub-µm inside cap that is not a multiple of the width clips the deepest band: −0.4…−0.25
+    s4 = Cecelia.proximity_edge_bands(0.25, 5; max_inside = 0.4)
+    @test s4[1].lo == -0.4 && s4[1].hi == -0.25
+    # sub-µm labels: a positive edge reads unsigned, a negative one with U+2212 — never "−-0.5"
+    @test [x.label for x in Cecelia.proximity_edge_bands(0.5, 1)] == ["<−0.5 µm", "−0.5 to 0 µm", "0 to 0.5 µm", ">0.5 µm"]
+    # sub-µm cap inside (0.5 µm, width 0.25): bands −0.5…−0.25, −0.25…0, 0…0.25, 0.25…0.5, >0.5 — no open
+    # inside band, so the inside cells take positions 1–2 and the outside ones start at 3
+    sdx(x) = Cecelia.proximity_edge_band_index(x, 0.25, 2; max_inside = 0.5)
+    @test sdx(-0.4) == 1 && sdx(-0.1) == 2 && sdx(0.1) == 3 && sdx(0.3) == 4 && sdx(0.6) == 5 && sdx(-0.6) == 0
+    # a cell exactly at a side's maximum is in that side's last (clipped) band, even when the maximum over
+    # the width sits a rounding step above a whole number (0.1 + 0.2 = 0.30000000000000004 over 0.1):
+    # bands <−0.1, −0.1…0, 0…0.1, 0.1…0.2, 0.2…0.3 → the 5th
+    cap = 0.1 + 0.2
+    @test length(Cecelia.proximity_edge_bands(0.1, 1; max_outside = cap)) == 5
+    @test Cecelia.proximity_edge_band_index(cap, 0.1, 1; max_outside = cap) == 5
 
     # an edge band record says its side; an open inside band has no lo (JSON has no -Inf)
     recs = Cecelia.proximity_records(["A"], Dict("A" => Dict(("B", 1) => 1)), Dict(("B", 1) => 1), b)
@@ -78,6 +94,10 @@ end
     # FWHM counts a neighbour at exactly half the peak: 0.25 | 0.5 | 0.25 over a, b, c → −30…15 = 45
     half = only(Cecelia.proximity_wave_stats(["H"], [rec("H", 2, 0.25), rec("H", 3, 0.5), rec("H", 4, 0.25)]))
     @test half["fwhm"] ≈ 45.0
+    # onset with a share BEFORE its band: 0.05 | 0.1 | 0.85 over a, b, c (total 1) → 0.05 after band a, 0.15
+    # after b, so the 10% falls in b: −15 + ((0.1 − 0.05) / 0.1)·15 = −7.5
+    ons = only(Cecelia.proximity_wave_stats(["O"], [rec("O", 2, 0.05), rec("O", 3, 0.1), rec("O", 4, 0.85)]))
+    @test ons["onset"] ≈ -7.5
     # an open band written as ±Inf (not nothing) is still open: its share never counts
     inf = Dict{String,Any}("pop" => "I", "band" => "<−30", "lo" => -Inf, "hi" => -30.0, "fraction" => 0.9, "n" => 1)
     @test only(Cecelia.proximity_wave_stats(["I"], [inf, rec("I", 3, 0.1)]))["peakBand"] == "b"
