@@ -94,7 +94,7 @@ The pages are the Workbench plus every module the plot registry files a spec und
 module page also refuses a popType its picker does not offer for a shared spec. `SummaryCanvas` reads its
 page's units only while on screen, so a `<KeepAlive>`-hidden page sharing the key (Chain shows Segment's
 canvas) cannot place them twice; it reads them when shown again.
-Also built here: a plot's `replaces` (SCRATCH_VIEWS_PLAN open decision 8, taken). It names an earlier
+Also built here: a plot's `replaces` (SCRATCH_VIEWS_PLAN decision 8, taken). It names an earlier
 unit of the same plot (same `kind` and `ref`) on the same page that nothing replaces yet; the open canvas swaps the plot of the panel showing it
 (the panel carries `unitId` in its state; `planPlacement` follows a chain of redraws back to the one on
 screen), and a replaced unit not yet placed is never placed. A redraw of a closed unit comes back as a

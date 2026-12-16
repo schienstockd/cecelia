@@ -692,6 +692,8 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
         any population type, but ONE type per plot (regions, or behaviour clusters, not both).
       - "hmmStateCards" {valueName?, hmmCol?} · "motifCards" {valueName?} — example-cell cards.
       - "figure" {name} — a rendered figure (list_figures for the names), shown as made.
+      - "analysis" {name, run, file?} — one finished kept analysis run's tables and figures
+        (list_notebooks `keptAnalyses` lists the runs); `file` picks which one shows first.
       - clustering plots "clusterMap", "heatmap" (cell or track clustering) and "hmmStates", "hmmTransitions",
         "cellCards" (track clustering only) {suffix, popType?: clust|trackclust} — `suffix` is the run
         (get_cluster_summary). ONE run per board: a second suffix needs a second board. Here popType
@@ -763,7 +765,8 @@ def add_to_canvas(project_uid: str, set_uid: str, plots: list, page: str = "work
       - "populations" — one image's population tree, gates and counts, read-only: optional `image`
         (an image uid; default the set's first) and `popType` ("flow" gated cells, default, or "track");
       - "analysis" — one finished kept analysis run's tables and figures (promote_scratch keeps them):
-        `name` and `run`, both required (list_notebooks `keptAnalyses` lists the runs);
+        `name` and `run`, both required, and optional `file` it wrote to open on (list_notebooks
+        `keptAnalyses` lists the runs);
       - "scratch" — a figure, table or plot spec YOU wrote with run_scratch (PNG, SVG, JPG, CSV, TSV, or a
         save_plot `.plot.json`, drawn in Cecelia's style), to show the
         user a plot Cecelia does not have: `file` (a path from the reply's scratch_files_created, or

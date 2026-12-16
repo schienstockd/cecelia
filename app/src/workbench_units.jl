@@ -24,10 +24,10 @@ const WORKBENCH_SET_VIEWS = ("runs",)
 # Views the Workbench no longer has, with why: an add naming one is refused with that reason.
 const WORKBENCH_RETIRED_VIEWS = Dict("images" => "the Workbench page lists the set's images in its own image table, where the user selects them")
 # The Workbench's own views that take a field or two (`_workbench_own_unit`): one image's population tree
-# (`image`, `popType`), one kept analysis run's tables and figures (`name`, `run`), and one figure or
+# (`image`, `popType`), one kept analysis run's tables and figures (`name`, `run`, `file`), and one figure or
 # table from the agent's scratch, shown as not kept (`file`, `title`; docs/todo/SCRATCH_VIEWS_PLAN.md S1).
 const WORKBENCH_OWN_VIEWS = ("populations", "analysis", "scratch")
-const _WORKBENCH_OWN_FIELDS = Dict("populations" => ("image", "popType"), "analysis" => ("name", "run"),
+const _WORKBENCH_OWN_FIELDS = Dict("populations" => ("image", "popType"), "analysis" => ("name", "run", "file"),
                                    "scratch" => ("file", "title"))
 
 # The page a unit goes to: the Workbench, or a module page's summary canvas, named by its module key
@@ -221,15 +221,8 @@ function _workbench_own_unit(proj::CciaProject, key::AbstractString, p::Abstract
         title === nothing || (title isa AbstractString ? (state["title"] = String(title)) :
                               throw(BoardSpecError("plots[$i]: `title` must be text")))
     else
-        name, run = field("name"), field("run")
-        (name isa AbstractString && run isa AbstractString) ||
-            throw(BoardSpecError("plots[$i]: \"analysis\" needs the kept analysis's name and run"))
-        runs = kept === nothing ? [(String(r["name"]), String(r["run"])) for r in kept_analysis_runs(proj.root)
-                                   if r["finished"] === true] : kept
-        (name, run) in runs || throw(BoardSpecError(
-            "plots[$i]: no finished kept analysis \"$name\" run \"$run\". Kept: " *
-            (isempty(runs) ? "none" : join(("$n/$r" for (n, r) in runs), ", "))))
-        state["name"] = String(name); state["run"] = String(run)
+        state = kept_run_slot_state(kept === nothing ? finished_kept_runs(proj) : kept,
+                                    field("name"), field("run"), field("file"), i)
     end
     Dict{String,Any}("kind" => "interactive", "ref" => key, "state" => state)
 end
