@@ -56,21 +56,38 @@ def _resolve_backend(backend: str) -> str:
 
 
 # ── normalisation / transform (ports of scanpy_utils) ─────────────────────────────
-def apply_transform(adata, transformation: str = "NONE", log_base: float = 10):
-    """Log / reversed-log transform of `adata.X` in place (no-op for 'NONE')."""
-    if transformation == "NONE":
-        return
+def _log_cols(X, transformation: str, log_base: float):
+    """Log / reversed-log of a feature block `X` (rows = points, columns = features)."""
     if transformation == "log":
-        sc.pp.log1p(adata, base=(log_base if log_base and log_base > 0 else None))
-    elif transformation == "reversedLog":
-        col_max = np.max(adata.X, axis=0)
-        if log_base == 0:
-            adata.X = np.log((-adata.X + col_max) + 1)
-        elif log_base == 2:
-            adata.X = np.log2((-adata.X + col_max) + 1)
-        else:  # default base 10
-            adata.X = np.log10((-adata.X + col_max) + 1)
-        adata.X = -adata.X + np.max(adata.X, axis=0)
+        out = np.log1p(X)
+        return out / np.log(log_base) if log_base and log_base > 0 else out
+    col_max = np.max(X, axis=0)
+    log = np.log if log_base == 0 else (np.log2 if log_base == 2 else np.log10)  # default base 10
+    out = log((-X + col_max) + 1)
+    return -out + np.max(out, axis=0)
+
+
+def apply_transform(adata, transformation: str = "NONE", log_base: float = 10, cols=None):
+    """Log / reversed-log transform of `adata.X` in place (no-op for 'NONE').
+
+    `cols` names the features to transform; `None` transforms every feature. One log over a mix of
+    measures squashes the ones it should not (an angle in degrees, a bounded fraction) and depends on
+    each one's unit through the +1, so the caller can keep it to the heavy-tailed ones."""
+    if transformation not in ("log", "reversedLog"):
+        return
+    if cols is None:
+        if transformation == "log":
+            sc.pp.log1p(adata, base=(log_base if log_base and log_base > 0 else None))
+        else:
+            adata.X = _log_cols(adata.X, transformation, log_base)
+        return
+    names = list(adata.var_names)
+    missing = [c for c in cols if c not in names]
+    if missing:
+        raise ValueError(f"transform columns not among the features: {missing}")
+    idx = [names.index(c) for c in cols]
+    if idx:
+        adata.X[:, idx] = _log_cols(adata.X[:, idx], transformation, log_base)
 
 
 def normalise_per_channel(adata, percentile: float, percentile_bottom: float = 0.0,
@@ -119,7 +136,7 @@ def normalise_adata(adata, axis: str = "channels", to_median: bool = False,
 def find_populations(adata, resolution: float = 1.0, axis: str = "channels",
                      to_median: bool = False, max_fraction: float = 0.0,
                      percentile: float = 99.8, percentile_bottom: float = 0.0,
-                     transformation: str = "NONE", log_base: float = 0,
+                     transformation: str = "NONE", log_base: float = 0, transform_cols=None,
                      create_umap: bool = True, use_paga: bool = False,
                      paga_threshold: float = 0.1, backend: str = "auto",
                      random_state: int = 0, log=None, run_env: dict | None = None):
@@ -137,7 +154,7 @@ def find_populations(adata, resolution: float = 1.0, axis: str = "channels",
     # `DataFrame.to_numpy()` is a read-only view under pandas 3 copy-on-write, even when converting
     # the dtype; copy only then.
     adata.X = np.require(adata.X, requirements="W")
-    apply_transform(adata, transformation=transformation, log_base=log_base)
+    apply_transform(adata, transformation=transformation, log_base=log_base, cols=transform_cols)
     normalise_adata(adata, axis=axis, to_median=to_median, max_fraction=max_fraction,
                     percentile=percentile, percentile_bottom=percentile_bottom)
     adata.X[np.isnan(adata.X)] = 0

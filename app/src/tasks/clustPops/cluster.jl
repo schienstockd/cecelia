@@ -40,6 +40,17 @@ end
 _int_param(params, key, default)::Int =
     (v = get(params, key, default); v isa Integer ? Int(v) : parse(Int, string(v)))
 
+# The feature columns a log `transformation` applies to (clustPops and clustTracks). `picks` is the
+# `transformMeasures` selection and `cols_of(pick)` the matrix columns that pick produced. No picks, or
+# no transformation, gives `nothing`: every column, as before the option existed. A pick that is not
+# among the clustered measures is an error rather than a silent no-op.
+function cluster_transform_cols(transformation::AbstractString, picks, cluster_picks, cols_of::Function)
+    (transformation == "NONE" || isempty(picks)) && return (; cols = nothing, error = nothing)
+    bad = setdiff(picks, cluster_picks)
+    isempty(bad) || return (; cols = nothing, error = "Log only lists measures not clustered on: $(join(bad, ", "))")
+    (; cols = unique(reduce(vcat, [cols_of(m) for m in picks]; init = String[])), error = nothing)
+end
+
 # Typed shape of what `_run_task(::ClustPops, …)` reads from `params`. `popsToCluster` and
 # `clusterMeasures` are multi-select strings normalised via `_str_list` (drops blanks + NONE).
 Base.@kwdef struct ClustPopsParams
@@ -54,6 +65,7 @@ Base.@kwdef struct ClustPopsParams
     normalisePercentileBottom::Float64 = 0.0
     transformation::String             = "NONE"
     logBase::Int                       = 0
+    transformMeasures::Vector{String}  = String[]
     createUmap::Bool                    = true
     usePaga::Bool                      = false
     pagaThreshold::Float64             = 0.1
@@ -72,6 +84,7 @@ function parse_clust_pops_params(d::AbstractDict)::ClustPopsParams
         normalisePercentileBottom  = Float64(get(d, "normalisePercentileBottom", 0.0)),
         transformation             = string(get(d, "transformation", "NONE")),
         logBase                    = _int_param(d, "logBase", 0),
+        transformMeasures          = _str_list(d, "transformMeasures"),
         createUmap                  = Bool(get(d, "createUmap", true)),
         usePaga                    = Bool(get(d, "usePaga", false)),
         pagaThreshold              = Float64(get(d, "pagaThreshold", 0.1)))
@@ -132,6 +145,9 @@ function _run_task(::ClustPops, imgs::Vector{CciaImage}, params::Dict{String,Any
     resolved = _cluster_segments(df, img_by_uid, p.clusterMeasures; on_log = on_log)
     resolved === nothing && return nothing
     segments, features = resolved
+    tf = cluster_transform_cols(p.transformation, p.transformMeasures, p.clusterMeasures,
+                                m -> [features[findfirst(==(m), p.clusterMeasures)]])
+    tf.error === nothing || (on_log("[ERROR] clustPops: $(tf.error)"); return nothing)
     # what it refines, per segment — each records its own source as it is now, before the run
     refines = [refine_source([img_by_uid[s["uID"]]], p.popsToCluster; value_name = s["valueName"]) for s in segments]
     on_log("[INFO] $(length(segments)) segment(s), $(nrow(df)) cells, $(length(p.clusterMeasures)) features")
@@ -150,6 +166,7 @@ function _run_task(::ClustPops, imgs::Vector{CciaImage}, params::Dict{String,Any
         "normalisePercentileBottom" => p.normalisePercentileBottom,
         "transformation" => p.transformation,
         "logBase" => p.logBase,
+        "transformCols" => tf.cols,
         "createUmap" => p.createUmap,
         "usePaga" => p.usePaga,
         "pagaThreshold" => p.pagaThreshold,
@@ -166,9 +183,10 @@ function _run_task(::ClustPops, imgs::Vector{CciaImage}, params::Dict{String,Any
     # record the feature list + the clustered-together uIDs (partOf) per segment's sidecar
     at = string(Dates.now())                  # one stamp for the whole run
     run_params = Dict{String,Any}(k => task_params[k] for k in _CLUST_RUN_PARAM_KEYS)
+    run_params["transformMeasures"] = p.transformMeasures   # the picks, not the columns: what the form holds
     for (seg, src) in zip(segments, refines)
         _write_clust_features!(seg["propsPath"], p.valueNameSuffix, features, clustered; at = at,
-                               params = run_params, refines = src)
+                               params = run_params, refines = src, transform_cols = tf.cols)
     end
     # bank per-image cluster QC (cell counts + cluster distribution + degenerate-run findings)
     write_cluster_qc!(imgs, "clustPops.cluster", qc_out_path; unit = "cells", suffix = p.valueNameSuffix, on_log = on_log)
