@@ -157,9 +157,13 @@
           "label": "First frame is",
           "type": "select",
           "variant": "chips",
-          "default": "1",
-          "tip": "Which number the file calls the first frame",
+          "default": "",
+          "tip": "Which number the file calls the first frame; Preset uses the template's",
           "options": [
+            {
+              "value": "",
+              "label": "Preset"
+            },
             {
               "value": "0",
               "label": "0"
