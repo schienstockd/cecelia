@@ -1889,6 +1889,9 @@ working untouched; there is no migration.
   output identity; chain-from-history reads them to wire a reader of `…/_tracked` to its tracking and a
   column reader (Cluster tracks' `clusterMeasures`) to its HMM, and keys an HMM sweep one version per
   `colName` (`app/src/tasks/chain/from_history.jl`).
+  A task whose column names depend on the image (the contact routes: `<A kind>.cell.contact#<target>`)
+  answers `task_written_columns(task, img, params)` in Julia instead; `run_write_check` reads either, so
+  an AI run that only adds new declared columns may start (`app/src/tasks/chain/preflight.jl`).
 - **The name comes from the spec, not from a key.** `Cecelia.task_output_name(fun, params)` reads the
   `namespace` declaration, because six different keys can carry it. It is the Julia twin of
   `utils/taskOutput.taskOutput`, pinned against the same specs by *task_output_name agrees with the

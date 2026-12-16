@@ -108,8 +108,9 @@ same question — what a run will hit, before it starts — for one run, from th
              would be refused by the measure step, after any segmentation before it had run.
 
 A run that names no output reports instead, when its spec declares them (`producesColumns`, HMM's
-`colName`), the cell-table columns it writes — `columns` — and `columnsTaken`, `{imageUid => [col…]}`
-for each image where any label set already has one (`add_obs` overwrites a column in place).
+`colName`) or its task does (`task_written_columns`: the contact routes), the cell-table columns it
+writes — `columns` — and `columnsTaken`, `{imageUid => [col…]}` for each image where any label set
+already has one (`add_obs` overwrites a column in place).
 """
 function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params::AbstractDict)
     fn = String(fun_name)
@@ -122,7 +123,7 @@ function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params:
     eff = task_output_effect(task)
     eff === nothing || (out["effect"] = eff)
     name, ns, into = _run_output_identity(fn, p, leaves)
-    isempty(name) && return _run_column_check!(out, p, leaves, imgs)
+    isempty(name) && return _run_column_check!(out, task, p, leaves, imgs)
     key = into ? task_writes_into_key(fn) : _run_output_key(p, leaves, name)
     o = Dict{String,Any}("name" => name, "ns" => ns, "into" => into)
     isempty(key) || (o["key"] = key)
@@ -154,14 +155,21 @@ function run_write_check(fun_name::AbstractString, imgs::AbstractVector, params:
     out
 end
 
-# `run_write_check` for a run that names no output: the cell-table columns it writes (`_history_products`)
-# and, per image, those ANY of its label sets already has. Any set, not the one the run will pick: a
-# task without a `valueName` (HMM) resolves its populations against image 1's active set, which a
-# per-image read cannot mirror — so a name taken anywhere on the image counts as taken.
-function _run_column_check!(out::Dict{String,Any}, p::Dict{String,Any}, leaves, imgs)
-    cols, _ = _history_products(p, leaves)
-    isempty(cols) && return out
-    want = sort!(unique(last.(cols)))
+# `run_write_check` for a run that names no output: the cell-table columns it writes (`_history_products`,
+# or the task's own `task_written_columns` where the names depend on the image) and, per image, those ANY
+# of its label sets already has. Any set, not the one the run will pick: a task without a `valueName` (HMM)
+# resolves its populations against image 1's active set, which a per-image read cannot mirror — so a name
+# taken anywhere on the image counts as taken.
+function _run_column_check!(out::Dict{String,Any}, task, p::Dict{String,Any}, leaves, imgs)
+    spec_cols = sort!(unique(last.(first(_history_products(p, leaves)))))
+    per_img = Dict{String,Vector{String}}()
+    for img in imgs
+        # an answer that cannot be computed (a population the image lacks) declares nothing: refused
+        c = try task_written_columns(task, img, p) catch; return out end
+        per_img[img.uid] = something(c, spec_cols)
+    end
+    want = isempty(imgs) ? spec_cols : sort!(unique(reduce(vcat, values(per_img))))
+    isempty(want) && return out
     out["columns"] = want
     taken = Dict{String,Any}()
     for img in imgs
@@ -170,7 +178,7 @@ function _run_column_check!(out::Dict{String,Any}, p::Dict{String,Any}, leaves, 
             # a label set whose table is missing or unreadable has no columns to overwrite
             union!(have, try col_names(label_props(img; value_name = vn); data_type = :obs) catch; String[] end)
         end
-        hit = filter(in(have), want)
+        hit = filter(in(have), per_img[img.uid])
         isempty(hit) || (taken[img.uid] = hit)
     end
     isempty(taken) || (out["columnsTaken"] = taken)
