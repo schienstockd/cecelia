@@ -19,7 +19,8 @@ const ACQ_REVIEW_TOOLS = (
 const _ACQ_ANALYSIS = "the analysis record — this review is before analysis"
 const ACQ_REVIEW_WITHHELD = Dict(
     "list_blackboard_entries" => "the user's entries", "read_blackboard_entry" => "the user's entries",
-    "search_blackboard" => "the user's entries", "get_session_briefing" => "summarises the entries and notes",
+    "search_blackboard" => "the user's entries", "get_plot_notes" => "the user's notes on plots",
+    "get_session_briefing" => "summarises the entries and notes",
     "get_recent_captures" => "what the user pointed at", "get_capture" => "what the user pointed at",
     "get_capture_landscape_tiles" => "what the user pointed at", "get_image_notes" => "the user's notes",
     "get_labarchives_context" => "the user's ELN", "read_lab_log" => "session notes, the user's and the assistant's",

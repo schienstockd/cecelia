@@ -2152,6 +2152,30 @@ def create_blackboard_entry(project_uid: str, title: str, content_md: str,
 
 
 @_tool
+def add_plot_note(project_uid: str, text: str, plot_id: str = "", unit_id: str = "", set_uid: str = "") -> dict:
+    """ADD a short note to ONE plot on a canvas: a sticky the user sees as a badge on that plot, on any
+    page (the Workbench, a module page, gating). One remark per note, at most 140 characters; say the
+    rest in chat. Name the plot by `plot_id` (its plotId from list_open_plots: an open plot) or, for a
+    plot you just added with add_to_canvas, by `unit_id` (from its reply's `added`) with `set_uid`.
+    Only when there is something worth leaving on the plot itself (a doubt, a caveat, what to check);
+    not a log of what you did. The same text already open on that plot is refused.
+
+    The user resolves a note, never you: there is no tool for it, and set_blackboard_status refuses a
+    note. A note is a Blackboard entry, so read_blackboard_entry reads it too."""
+    return _client.add_plot_note(project_uid, text, plot_id, unit_id, set_uid)
+
+
+@_tool
+def get_plot_notes(project_uid: str, prefix: str = "") -> dict:
+    """READ the notes on canvas plots: the user's and yours, open and resolved, newest first →
+    `{notes: [{entryId, text, status, plotId?, unitId?, setUid?, createdBy, createdAt}]}`. `createdBy.via`
+    "claude" is yours. `prefix` narrows to one canvas (a plotId prefix, e.g. "summary:phenotype:<setUid>:")
+    or one set's agent units (its set uid). Read them when the user points you at a plot or asks what is
+    noted; an open note from the user is a question or a doubt for you to take up."""
+    return _client.get_plot_notes(project_uid, prefix)
+
+
+@_tool
 def revise_blackboard_entry(project_uid: str, entry_id: str, content_md: str,
                             attach_capture_ids: list[str] | None = None,
                             note: str = "") -> dict:

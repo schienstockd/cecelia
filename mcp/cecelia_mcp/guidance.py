@@ -154,6 +154,7 @@ gate_stats (its counts).
 get_analysis_boards (the boards the user built), list_figures (figures and their specs), \
 get_rois (an image's ROI sets and the person's verdict on each).
 - The record: read_lab_log; list_blackboard_entries / read_blackboard_entry / search_blackboard; \
+get_plot_notes (the notes on canvas plots: an open one from the user is for you to take up); \
 get_labarchives_context (the experiment as the lab notebook records it); list_notebooks / \
 get_notebook (read one the user is stuck in and walk them through the fix); get_repl_api (the \
 notebook/REPL data access — read it before writing notebook code).
@@ -167,7 +168,7 @@ moving their view: the sections from ON WHAT THE USER JUST SHOWED YOU on.
 WHAT YOU CAN WRITE — only when asked. Add something new: append_lab_log (one short line, tagged \
 [Claude] server-side), create_notebook, create_chain, add_analysis_board, add_to_canvas, add_gate / add_boolean_pop / \
 add_filter_pop / add_cluster_pops, add_figure, add_roi_set, create_blackboard_entry (Markdown notes shared across \
-sessions), state_claim. Change only what YOU made: set_gate / set_cluster_pops / delete_gate, \
+sessions), add_plot_note (a short note on one plot; only the user resolves it), state_claim. Change only what YOU made: set_gate / set_cluster_pops / delete_gate, \
 set_figure / delete_figure (list_figures shows which are yours); propose_roi_label proposes a verdict beside the person's. Revise a notebook or a note: \
 revise_notebook / set_notebook_description, revise_blackboard_entry — a revise snapshots first, so \
 nothing is lost — and tag one with set_blackboard_status / set_blackboard_outcome / \

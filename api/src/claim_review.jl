@@ -26,7 +26,8 @@ const CLAIM_REVIEW_TOOLS = (
 # plots — a review that reads those critiques the plots, not the claim.
 const CLAIM_REVIEW_WITHHELD = Dict(
     "list_blackboard_entries" => "the analyst's entries", "read_blackboard_entry" => "the analyst's entries",
-    "search_blackboard" => "the analyst's entries", "get_session_briefing" => "summarises the entries and notes",
+    "search_blackboard" => "the analyst's entries", "get_plot_notes" => "the analyst's notes on plots",
+    "get_session_briefing" => "summarises the entries and notes",
     "get_recent_captures" => "what the analyst pointed at", "get_capture" => "what the analyst pointed at",
     "get_capture_landscape_tiles" => "what the analyst pointed at", "get_image_notes" => "the analyst's notes",
     "get_labarchives_context" => "the analyst's ELN", "read_lab_log" => "session notes, the analyst's and the assistant's",

@@ -141,6 +141,8 @@ export interface BoardFromCanvas {
   shared: Record<string, unknown>
   /** Views the board does not offer (the Workbench's own: runs, populations, kept analyses, scratch): left on the Workbench. */
   skipped: string[]
+  /** Indices (into the panels given) of the plots that go to the board. */
+  sent: number[]
 }
 
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
@@ -158,10 +160,13 @@ const MAX_BOARD_COLS = 12
 export function boardFromCanvas(panels: readonly CanvasPanelBox[], onBoard: (view: string) => boolean,
                                 shared: Record<string, unknown>): BoardFromCanvas {
   const skipped: string[] = []
-  const kept = panels.filter(p => {
+  const sent: number[] = []
+  const kept = panels.filter((p, i) => {
     const view = typeof p.state.kind === 'string' ? p.state.kind : null
     if (view && !onBoard(view)) { skipped.push(view); return false }
-    return view !== null || (typeof p.state.specId === 'string' && !!p.state.specId)
+    const ok = view !== null || (typeof p.state.specId === 'string' && !!p.state.specId)
+    if (ok) sent.push(i)
+    return ok
   })
   const rows = rowsOf(kept)
   const lens = rows.map(r => r.length)
@@ -181,5 +186,5 @@ export function boardFromCanvas(panels: readonly CanvasPanelBox[], onBoard: (vie
     })
   })
   const { [PLACED_KEY]: _placed, ...rest } = shared
-  return { cols, rows: rows.length, slotAreas, contents, shared: JSON.parse(JSON.stringify(rest)), skipped }
+  return { cols, rows: rows.length, slotAreas, contents, shared: JSON.parse(JSON.stringify(rest)), skipped, sent }
 }

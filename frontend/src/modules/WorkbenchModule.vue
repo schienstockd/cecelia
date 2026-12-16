@@ -75,10 +75,12 @@ function sendToBoard() {
   entry.shared = b.shared
   entry.sheet = b.cols > b.rows ? 'a4-landscape' : 'a4-portrait'
   const sent = `Sent ${b.contents.length} plot${b.contents.length === 1 ? '' : 's'} to the Analysis board "${name}".`
-  log.info(sent + left, { source: 'workbench' })
+  // notes stay on the canvas: say so when a sent plot has open ones (docs/todo/WORKBENCH_PLAN.md → Step 3)
+  const notes = b.noted ? ` ${b.noted} ha${b.noted === 1 ? 's' : 've'} open notes, kept here.` : ''
+  log.info(sent + left + notes, { source: 'workbench' })
   // on screen too: the log rail alone left the click looking like it did nothing
   toast.add({ severity: 'success', summary: `Board "${name}" made`, life: 6000,
-              detail: `${b.contents.length} plot${b.contents.length === 1 ? '' : 's'} · click to open${left}`,
+              detail: `${b.contents.length} plot${b.contents.length === 1 ? '' : 's'} · click to open${left}${notes}`,
               onClick: () => { void router.push('/analysis') } })
 }
 </script>

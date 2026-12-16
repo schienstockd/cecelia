@@ -87,6 +87,7 @@ export const CAPABILITIES: Capability[] = [
   { group: 'record', label: 'Frames you shared, and the viewer right now',
     tools: ['get_recent_captures', 'get_capture', 'get_capture_landscape_tiles', 'get_landscape', 'get_viewer_screenshot'], kiwi: true, terminal: true },
   { group: 'record', label: 'Your Blackboard', tools: ['list_blackboard_entries', 'read_blackboard_entry', 'search_blackboard'], kiwi: true, terminal: true },
+  { group: 'record', label: 'Your notes on plots', tools: ['get_plot_notes'], kiwi: true, terminal: true },
   { group: 'record', label: 'The lab log', tools: ['read_lab_log'], kiwi: true, terminal: true },
   // the repeat-failure digest rides on the session briefing (RUBBER_DUCK_FIT_PLAN D1) — both see it
   { group: 'record', label: 'Warns when a bad-tagged failure keeps coming back', tools: [], kiwi: true, terminal: true },
@@ -102,6 +103,7 @@ export const CAPABILITIES: Capability[] = [
   { group: 'builds', label: 'A chain from what you ran', tools: ['suggest_chain', 'create_chain'], kiwi: false, terminal: true },
   { group: 'builds', label: 'An analysis board', tools: ['add_analysis_board'], kiwi: false, terminal: true },
   { group: 'builds', label: 'Plots on a set’s Workbench or a page’s canvas — marked ✦', tools: ['add_to_canvas'], kiwi: false, terminal: true },
+  { group: 'builds', label: 'A note on a plot — you resolve it', tools: ['add_plot_note'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A figure of a cell — still or strip; changes only its own', tools: ['add_figure', 'set_figure', 'delete_figure'], kiwi: false, terminal: true },
   { group: 'builds', label: 'An ROI set of events it found, to review in the viewer', tools: ['add_roi_set', 'propose_roi_label'], kiwi: false, terminal: true },
   { group: 'builds', label: 'A gate, filter or X-but-not-Y population — marked ✦; changes only its own', tools: ['add_gate', 'add_boolean_pop', 'add_filter_pop', 'set_gate', 'delete_gate'], kiwi: false, terminal: true },

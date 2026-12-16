@@ -790,6 +790,8 @@ refresh picks it up. PROJECT_MEMORY_PLAN Decision 3.
 
 Additive-write from Claude's side: allow-listed in the MCP client so a session can retire a thread
 it has finished with, but never delete an entry (delete stays user-driven, per Part 4's discipline).
+A note on a plot (`plotNote`, `blackboard_plot_notes.jl`) is the exception: only the user changes its
+status, so a Claude call gets 409.
 """
 function api_blackboard_status(body_bytes::Vector{UInt8})
     body = _parse_body(body_bytes)
@@ -810,6 +812,10 @@ function api_blackboard_status(body_bytes::Vector{UInt8})
     if prev == status
         return 200, JSON3.write((; ok = true, status = status, unchanged = true))
     end
+    # A note on a plot is the user's to resolve (WORKBENCH_PLAN step 3): Claude writes notes, never
+    # closes one, so a call from a Claude session that would change one's status is refused.
+    haskey(meta, "plotNote") && get(author_stamp(), "via", "") == "claude" &&
+        return 409, JSON3.write((; error = "only the user resolves a note on a plot"))
 
     ts = string(Dates.now())
     _write_bb_meta!(uid, id;

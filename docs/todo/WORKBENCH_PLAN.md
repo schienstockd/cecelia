@@ -1,8 +1,8 @@
 # Workbench: one canvas system, the agent and stickies on every page
 
 **Status:** rewritten 2026-12-12 (the maintainer: "all i wanted is a unified workbench system that all
-module pages are built on, and stickies"). P1, P2 and step 1 are built (2026-12-16). P4 (pages as presets) and
-its open questions are dropped. Next: step 3, then step 2. The full earlier plan, with the detail behind each built decision:
+module pages are built on, and stickies"). P1, P2, step 1 and step 3 are built (2026-12-16/17). P4 (pages as presets) and
+its open questions are dropped. Next: step 2. The full earlier plan, with the detail behind each built decision:
 [`../archive/WORKBENCH_PLAN_V1.md`](../archive/WORKBENCH_PLAN_V1.md).
 
 ## Goal
@@ -74,7 +74,6 @@ Numbers are kept from the first plan; code comments cite them.
 
 - The done-when check on real data: an agent's still beside the viewer, matching by eye. The still uses
   its spec's colours, not the viewer's (#2856).
-- `/api/blackboard/status` has no `_from_claude` guard, so the agent can resolve any entry. Step 3 fixes this.
 - Step 1's done-when was checked by tests (page routing, refusals, placement and redraw planning), not
   on a running app: the plot landing on set B's Phenotype page while set A's is open, live.
 - A plugin's plot spec filed under a module category that is not installed makes a page no canvas shows:
@@ -154,6 +153,33 @@ detection, and the #2420 claim/QC strip.
 
 - Done when the agent notes a Phenotype plot and a gating plot, the user sees both badges without a
   reload, replies to one and resolves the other, the agent cannot resolve either, and both notes survive a reload.
+
+**As built (2026-12-17).** Items 4, 5 and 6 as written; items 1, 2 and 3 differ:
+
+- Item 1 checks the panel against the canvas **as last saved** (`moduleCanvases.json`, written by the
+  layout's debounced autosave): a panel added a moment ago is refused (422, "not saved yet") until the
+  save lands. Known gap; a retry a second later works.
+- Item 2 guards notes on plots only (an entry with `plotNote`). Every other Blackboard entry stays open to
+  Claude's status changes, by PROJECT_MEMORY_PLAN Decision 3 (a session can retire a thread). Claude can
+  still revise a note's body through `revise_blackboard_entry`; the badge shows the title, which that
+  leaves alone.
+
+- The read is its own route, `GET /api/blackboard/plot-notes?projectUid&prefix` (a plotId prefix or a
+  set uid), not a filter on search: search returns snippets, the badge needs the anchor, status and
+  author of every note in one call. MCP: `add_plot_note` (an `add` tool) and `get_plot_notes`.
+- Writer and reader: `api/src/blackboard_plot_notes.jl`; the 140-character cap, the panel check and the
+  duplicate refusal live there. The status guard is in `api_blackboard_status` (409 for a Claude caller on
+  an entry with `plotNote`).
+- Badge: `components/canvas/PlotNotesButton.vue` on every `CanvasPanel` whose persist key is a saved
+  module canvas (`summary:`, `gate:`, `clust:`, `flow:`); list from `stores/plotNotes.ts`, re-read on
+  `blackboard:changed`; matching and the unit chain in `utils/plotNotes.ts`. "Replies to one" is a new
+  note on the same plot: a note has no thread.
+- Toast: Send to board adds "N have open notes, kept here." The notes do not travel to the board.
+- Not checked on a running app: the done-when above was run as tests (route, guard, matching), not live.
+- Known gap: the agent finds a plotId through `list_open_plots`, which lists only panels in the plot
+  registry. On a gating page that is the pairs matrix (`GatePairsPanel`) and the strategy view; the gate
+  scatter (`GatePlotPanel`) does not register, so the agent cannot note it (the user can). Registering it
+  would close the done-when's "a gating plot" for the main plot.
 
 ## Not doing
 

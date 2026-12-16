@@ -54,6 +54,8 @@ import { resolveStoredAddress, type OverlayMark } from '../../utils/captureAddre
 import type { CaptureEnvelope } from '../../utils/kiwiCaptures'
 import { restorePanelsFromCapture, mergePanelsFromCapture, type CapturedPanel } from '../../utils/restorePanels'
 import { sendPanelToWorkbench, workbenchCanvasKey } from '../../utils/workbench'
+import { usePlotNotesStore } from '../../stores/plotNotes'
+import { panelUnitIds, replacesOf } from '../../utils/plotNotes'
 import { useToast } from '../../composables/useToast'
 import { boardFromCanvas, parseWorkbenchUnits, panelsByUnit, planPlacement, redrawState, unitPanelState, userCopy, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
@@ -421,16 +423,30 @@ async function fetchAgentUnits() {
   const raw = await getJson('/api/canvas/units', { query: { projectUid: pu, setUid: sid, page } })
     .catch(() => null)                    // logged by the client; the canvas stays as the user left it
   if (sid !== setUid.value || pu !== projectUid.value || !onScreen.value) return
-  placeAgentUnits(parseWorkbenchUnits(raw))
+  const units = parseWorkbenchUnits(raw)
+  plotNotes.setUnitReplaces(replacesOf(units))
+  placeAgentUnits(units)
 }
+// A note on an agent unit shows on the panel that draws it (stores/plotNotes.ts): tell the store which
+// unit each panel here shows, whenever the panels change.
+const plotNotes = usePlotNotesStore()
+watch(() => panelUnitIds(ckey.value, panels.value as unknown as { id: number; state: Record<string, unknown> }[]),
+      map => plotNotes.setPanelUnits(`${ckey.value}:`, map), { immediate: true })
 // "Send to board" (the Workbench, utils/workbenchUnits.ts → boardFromCanvas): this canvas's plots, in
 // the rows they sit in, as the Analysis board would hold them. The page makes the board.
+// `noted`: how many of the plots it sends carry open notes (the notes stay on this canvas).
 function boardSnapshot() {
+  const ids: string[] = []
   const boxes = panels.value.flatMap(p => {
-    const geom = geomStore.getGeom(`${ckey.value}:${p.id}`)
-    return geom ? [{ state: p.state as unknown as Record<string, unknown>, geom }] : []
+    const id = `${ckey.value}:${p.id}`
+    const geom = geomStore.getGeom(id)
+    if (!geom) return []
+    ids.push(id)
+    return [{ state: p.state as unknown as Record<string, unknown>, geom }]
   })
-  return boardFromCanvas(boxes, v => !!INTERACTIVE_VIEWS[v]?.analysisBoard, shared.value)
+  const board = boardFromCanvas(boxes, v => !!INTERACTIVE_VIEWS[v]?.analysisBoard, shared.value)
+  const noted = board.sent.filter(i => plotNotes.forPanel(ids[i]).some(n => n.status === 'open')).length
+  return { ...board, noted }
 }
 const emit = defineEmits<{ 'send-to-board': [] }>()
 

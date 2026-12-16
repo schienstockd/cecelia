@@ -153,6 +153,10 @@ describe('boardFromCanvas', () => {
     expect(b.skipped).toEqual(['runs'])
     expect(b.slotAreas).toEqual(['1 / 1 / 2 / 2'])
   })
+  it('sent lists the given panels that go to the board, not those left behind or empty', () => {
+    const b = boardFromCanvas([at(0, 0, { kind: 'runs' }), at(310, 0, sum('a')), at(620, 0, {}), at(930, 0, { kind: 'gatingStrategy' })], onBoard, {})
+    expect(b.sent).toEqual([1, 3])
+  })
   it('the shared bag goes along without the placed-unit list', () => {
     const b = boardFromCanvas([at(0, 0, sum('a'))], onBoard, { scope: 'local', [PLACED_KEY]: ['u1'] })
     expect(b.shared).toEqual({ scope: 'local' })
