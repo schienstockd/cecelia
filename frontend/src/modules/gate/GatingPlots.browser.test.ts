@@ -127,7 +127,8 @@ describe('GatingPlots', () => {
     await vi.waitFor(() => expect(plots()).toBe(2))
     button('All gates').click()
     store().entries[KEY].shared.hl = ['/A/C', '/A']
-    await vi.waitFor(() => expect(plots()).toBe(2))
+    // already 2 plots before the ticks, so wait for what the ticks render: the Show all button
+    await vi.waitFor(() => expect(button('Show all')).toBeTruthy())
     button('Show all').click()
     await vi.waitFor(() => expect(plots()).toBe(3))
     await sendTree(JSON.parse(JSON.stringify(TREE).replaceAll('"C"', '"C2"')))
