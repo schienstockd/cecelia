@@ -64,6 +64,7 @@ class ParkTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = pathlib.Path(tmp.name)
+        self.real_merged = park.merged
         for p in (mock.patch.object(park, "resolve_claude_bin", return_value="/bin/claude"),
                   mock.patch.object(park, "merged", return_value=False)):
             self.patched = p.start()
@@ -128,14 +129,42 @@ class ParkTest(unittest.TestCase):
         self.assertIn("fail", out)
         self.assertTrue(park.waiting(park.load(self.dir)[0]))
 
-    def test_a_parked_session_merged_by_hand_is_dropped_not_released(self):
+    def test_a_parked_session_whose_pr_already_merged_is_still_released(self):
+        # parked right after its PR merged, with more work queued for the release
         self.parked()
         self.patched.return_value = True
         fake = FakeClaude([])
         self.release(fake)
-        self.assertEqual(fake.argv(), [])
-        self.assertFalse(park.waiting(park.load(self.dir)[0]))
-        self.assertEqual(park.released_texts(SID, self.dir), set())   # nothing was sent
+        self.assertEqual(fake.argv(), [["--bg", "--resume", SID, park.DEFAULT_MESSAGE]])
+        self.assertNotIn("finished", park.load(self.dir)[0])
+
+    def test_merged_counts_only_a_pr_merged_since_the_release(self):
+        rec = self.parked()
+        pr = {"headRefOid": "abc", "mergedAt": "2026-12-03T00:30:00Z"}   # 11:30 Sydney, after parking at 11:00
+        git = {("rev-parse", "HEAD"): "abc", ("branch", "--show-current"): "fix/x"}
+        with (mock.patch.object(park, "merged", self.real_merged),
+              mock.patch.object(park, "session_checkout", return_value=str(self.dir)),
+              mock.patch.object(park, "merged_pr_heads", return_value=[pr]),
+              mock.patch.object(park, "git_output", side_effect=lambda *a, cwd=None: git[a])):
+            self.assertFalse(park.merged(rec))   # never released: its merged PR is from before the run
+            rec["releases"] = [{"message": "m", "at": "2026-12-03T20:00:00+11:00", "id": "x"}]
+            self.assertFalse(park.merged(rec))   # merged before the release
+            self.assertTrue(park.merged(rec, before_run=True))   # finish: idle, head still that PR's
+            git[("rev-parse", "HEAD")] = "def"   # committed since
+            self.assertFalse(park.merged(rec, before_run=True))
+            pr.update(headRefOid="def", mergedAt="2026-12-03T10:00:00Z")   # 21:00 Sydney
+            self.assertTrue(park.merged(rec))
+            rec["parked_at"] = "2026-12-04T09:00:00+11:00"   # parked again: that release was an earlier run
+            self.assertFalse(park.merged(rec))
+
+    def test_merged_follows_the_branch_the_session_works_on_now(self):
+        rec = {**self.parked(), "releases": [{"message": "m", "at": "2026-12-03T20:00:00+11:00", "id": "x"}]}
+        pr = {"headRefOid": "new", "mergedAt": "2026-12-03T10:00:00Z"}
+        with (mock.patch.object(park, "merged", self.real_merged),
+              mock.patch.object(park, "session_checkout", return_value=str(self.dir)),
+              mock.patch.object(park, "merged_pr_heads", side_effect=lambda b, cwd=None: [pr] if b == "fix/y" else []),
+              mock.patch.object(park, "git_output", side_effect=lambda *a, cwd=None: "fix/y" if "--show-current" in a else "new")):
+            self.assertTrue(park.merged(rec))   # parked on fix/x; the queued work merged from fix/y
 
     def test_an_unparked_session_is_not_released(self):
         self.parked()
@@ -168,6 +197,15 @@ class ParkTest(unittest.TestCase):
         self.assertEqual(fake.argv(), [])
         self.release(fake)
         self.assertEqual(fake.argv(), [])
+
+    def test_finish_counts_an_earlier_merge_only_when_the_limit_did_not_stop_the_session(self):
+        self.parked()
+        self.release(FakeClaude([]))
+        for stop, before_run in ((None, True), (("limit", LIFTS), False)):
+            with self.subTest(limit=stop is not None), mock.patch.object(park, "limit_stop", return_value=stop):
+                self.patched.reset_mock()
+                park.finish(self.dir, run=FakeClaude([BG]), out=io.StringIO())
+                self.patched.assert_called_once_with(mock.ANY, before_run=before_run)
 
     def test_finish_leaves_a_parked_session_that_was_never_released(self):
         self.parked()

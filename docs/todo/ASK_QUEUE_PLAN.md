@@ -85,12 +85,12 @@ pasted in. The "get back to me" stop is wanted. Lane 2 batches the live back-and
    enters a repo except through the session's own work.
 2. **A fresh background session in its own worktree**, not a sandboxed job.
    - `ask` makes the worktree first (`bootstrap-worktree ask-<id>`) and records its path and branch:
-     `park.merged` looks the PR up by the recorded branch.
+     `park.merged` reads the branch the session's checkout is on, and falls back to the recorded one.
    - Then `claude --bg -n ask-<id> "<prompt>"` in that worktree. P1 checks it starts there without the
      trust prompt; if not, it starts at the workspace root and the prompt names the worktree.
-   - The prompt says "work on branch `ask-<id>` in this worktree; don't create another". Otherwise
-     `docs/DEV.md` would have it `git switch -c fix/<slug>`, and the night tidy would never see the
-     merge.
+   - The prompt says "work on branch `ask-<id>` in this worktree; don't create another". It keeps a
+     brief's phases on one branch (decision 10), and is the branch `park.merged` falls back to when
+     the checkout is gone or detached (since 2026-12-16 it otherwise follows the checkout's branch).
    - Same permission mode, plugin and MCP as a window, so it can look at the live app and his projects,
      and the same `CLAUDE.md` rules (recital, tags, CI).
 3. **The record is a parked record** (`park.py`), so release, the agents pane and the tidy already
@@ -159,9 +159,10 @@ pasted in. The "get back to me" stop is wanted. Lane 2 batches the live back-and
    - Sonnet stays his hand-off. If he wants Sonnet's view on the questions, he pastes them to Sonnet
      and sends the reply back with `--answer`. Nothing here talks to Sonnet.
 10. **A brief ends when he says so.** It merges one PR per phase on one branch, so a merged PR does
-    not mean it is done. Both of park's merged checks skip brief records: `finish`'s, and `release`'s
-    merged-first skip (`park.py`), which would otherwise mark a brief finished and drop his answer
-    after phase 1 merged. `pixi run ask --done <id>` ends it: `finish`'s per-record step without the
+    not mean it is done. `finish`'s merged check skips brief records, which would otherwise mark a
+    brief finished and drop his answer after phase 1 merged. (`release` had a merged-first skip too
+    until 2026-12-16; it now resumes a merged record. `finish` still counts a PR merged before the
+    release while the head is still its head, so the brief skip is still needed.) `pixi run ask --done <id>` ends it: `finish`'s per-record step without the
     merged gate. It marks the record `finished` and stops the idle background run; with a window open
     on it (he typed `--done` from the attached session) or a busy turn, it marks it and leaves the
     stop to the night tidy, and says so. `--done` then sets `stop_pending`, and `finish` gains one
@@ -189,7 +190,7 @@ pasted in. The "get back to me" stop is wanted. Lane 2 batches the live back-and
   without a window.
 - **P2 — briefs.** `--brief` (archive move and banner, the plan-first text), the stop line naming the
   plan's questions, `--answer --file`, the release line sent with the answers, `ASK_BRIEF`, `stop_pending` and its `finish` step,
-  `--done`, `park` updating an ask record, both merged checks skipping briefs. Done when: two briefs
+  `--done`, `park` updating an ask record, `finish`'s merged check skipping briefs. Done when: two briefs
   went from file to merged PRs with one answering round each and no window.
 - **P3 — after 3 weeks, from the data:** a notification if questions sit unanswered for hours; a
   concurrency cap if the daytime limit runs out; an `ask` from a `report_issue` draft,
