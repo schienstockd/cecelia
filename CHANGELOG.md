@@ -21,7 +21,7 @@ These change results when old work is re-run:
 - **Population summary plots** draw one point per mouse, not per image, when the set's design names replicates. Re-open the plot (#2854).
 - **TIFFs whose pixel size has no unit** no longer pass as µm: µm tasks wait until the pixel size is set in the metadata editor.
 - **3D shape measures** (axes, `ellipticity_*`, mesh surface/sphericity/feret) are in µm again; the PSF-stretched Z axis read as minor. Re-measure 3D labels; gates shift (#2812).
-- **Old placeholder channel names** (`Ch0, Ch1, …`) now read as `CH1, CH2, …`, so a legacy `Ch1` no longer matches another image's channel 0. Re-pick saved `Ch<n>` channels (#2906). A `Ch<n>` and a `CH<n>` never match each other in a pooled read: a ZEN image's `Ch2` or an old register output's `Ch1` reports a `CH2`/`CH1` pick as missing. Re-pick it there.
+- **Old placeholder channel names** (`Ch0, Ch1, …`) now read as `CH1, CH2, …`; `Ch<n>` and `CH<n>` never match: such a pick reads as missing. Re-pick it (#2906).
 - **TrackMate CSV track imports** (example *Import tracks* plugin) keep TrackMate's 0-based frames; they landed one frame early, and attach mode matched spots to the previous frame's cells. Re-import.
 
 ### Fixed
