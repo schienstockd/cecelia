@@ -339,8 +339,9 @@ test whether an agent can actually use the framework.
    ignored; an edited one is rewritten at the bug's next change. Bodies come from the record's
    fields; in the prose ones `@name` and `#N` go inside code spans, home paths become `~` and
    project/image uids `<uid>`, and a body that still carries any of those isn't filed (*held*).
-   `gh` is allowlisted to the issue subcommands this needs. At most 20 creates a pass, one a
-   second; the rest wait. GitHub's own 5xx (a `502 Bad Gateway`) is retried twice, 10 s apart: reads and
+   `gh` is allowlisted to the issue subcommands this needs. At most 100 creates a mirror run,
+   every write 1 s after the last; the rest wait. GitHub's own 5xx (a `502 Bad Gateway`) or a network
+   failure (a TLS or connection timeout, a reset) is retried twice, 10 s apart (a secondary rate limit 60 s): reads and
    repeatable writes as they are, a create only after the list shows it didn't land anyway. A mirror
    that still fails says so on `run.issues` and leaves the pass standing. The publish step's own
    `gh pr list` / `create` / `close` calls get the same retry. Only the newest pass record is

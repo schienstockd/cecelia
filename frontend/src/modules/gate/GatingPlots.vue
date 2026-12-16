@@ -15,7 +15,6 @@
 -->
 <script setup lang="ts">
 import { scopeCopy, scopeSetter } from '../../utils/scopeSwitch'
-import { isHistGate, HIST_AXIS } from '../../plots/histGeometry'
 import { isTrackFamily } from '../../plots/popTypeRegistry'
 import { DOT_R } from '../../plots/density'
 import type { RenderMode } from '../../components/plots/RenderModeToggle.vue'
@@ -25,6 +24,8 @@ import { remapPopKeys, watchPopRenames } from '../../utils/popRenameRemap'
 import { watchAppearingTransientPops } from '../../utils/transientPopHighlight'
 import { usePopSelectionMode } from '../../composables/usePopSelectionMode'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useCanvasPanelsStore } from '../../stores/canvasPanels'
+import { gateGroups, groupsToward, definingPlotState, narrowingPops, tickSignature } from '../../utils/gateHierarchy'
 import { useViewerStore, type TrackHighlight, type PickHighlight } from '../../stores/viewer'
 import { assistantMarkOn } from '../../utils/viewer/markLifetime'
 import { escapeClearsSelection } from '../../utils/typingTarget'
@@ -116,7 +117,10 @@ interface PlotState { [key: string]: unknown; kind: string; parent: string; hl: 
   xcof?: number; ycof?: number; zcof?: number
   // colour-by (single plot): the third measure painted as the dot colour, and its ramp scale.
   // Unset like xt/yt so the panel's per-measure transform default fires (see the comment on ckey).
-  z?: string; zt?: GateKind }
+  z?: string; zt?: GateKind
+  // "All gates" mode: the gate group (utils/gateHierarchy) this plot was laid out for. Unset = a plot
+  // the user added, which the mode never removes.
+  gateGroup?: string }
 // Per-image + segmentation: gating populations are per-value_name, so each (image, segmentation) keeps
 // its own plots/parents/highlights and the canvas rebinds when either the image or the segmentation
 // (g.valueName) changes.
@@ -132,6 +136,27 @@ const pageVn = ref<string>(
 )
 const ckey = computed(() => `gate:${props.popType}:${props.imageUid ?? 'none'}:${pageVn.value}`)
 const exportTitle = computed(() => `Gating plots (${props.popType})`)
+// The page's own settings (scope, ticks, line width, rail shown, …) live in the (image, segmentation)
+// canvas's bag whichever set of plots is on screen, so "All gates" swaps the PLOTS and nothing else.
+const panelsStore = useCanvasPanelsStore()
+watch(ckey, k => panelsStore.ensure(k), { immediate: true })
+const pageShared = computed<Record<string, unknown>>({
+  get: () => panelsStore.ensure(ckey.value).shared,
+  set: v => { panelsStore.ensure(ckey.value).shared = v },
+})
+// "All gates": one plot per gate group, on a canvas of its own (`…:tree`), so turning it off brings
+// back the plots the user built, untouched
+const allGates = computed<boolean>({ get: () => pageShared.value.allGates === true, set: v => { pageShared.value.allGates = v } })
+const panelKey = computed(() => allGates.value ? `${ckey.value}:tree` : ckey.value)
+// BOTH canvases' plots — for what follows the page rather than the plots on screen (a pop rename, a
+// scope switch), so the canvas that is off screen does not keep a stale parent or miss its copy
+// — and the "All gates" plots stashed while narrowed away, which come back with these settings
+const pagePanels = () => {
+  const tree = panelsStore.entries[`${ckey.value}:tree`]
+  const stashed = Object.values((tree?.shared.gateGroupStash ?? {}) as Record<string, PlotState>)
+  return [...(panelsStore.entries[ckey.value]?.panels ?? []), ...(tree?.panels ?? [])]
+    .map(p => p as { state: PlotState }).concat(stashed.map(state => ({ state })))
+}
 // Axis transforms (xt/yt) are intentionally LEFT UNSET here so the panels' own per-axis default
 // fires: GatePlotPanel/GatePairsPanel resolve `ui.xt ?? axisDefaultTransform(col)` (linear for
 // spatial/centroid axes via the store's defaultTransformFor, logicle for flow intensities). That fallback
@@ -145,23 +170,23 @@ const exportTitle = computed(() => `Gating plots (${props.popType})`)
 const {
   bindCanvas, bindZoom, workspaceStyle, hostStyle,
   panels, activeId, activePanel, shared, snap,
-  add, remove, removeAll, arrangeGrid, arrangeCascade,
+  add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade,
   zoom, fitWidth, fitHeight, setZoom, resetZoom,
 } = useFloatingCanvas<PlotState>(
-  ckey,
+  panelKey,
   () => ({ kind: 'single', parent: 'root', hl: [], lineWidth: 1.5, labels: true, fromZero: true, dotSize: DOT_R,
            x: '', y: '', renderMode: 'points', channels: [] }),
   { squareCells: true },
 )
 // show/hide the floating population manager — persisted per canvas in the `shared` bag (default shown)
-const showManager = computed<boolean>({ get: () => (shared.value.showManager as boolean) ?? true, set: v => (shared.value.showManager = v) })
+const showManager = computed<boolean>({ get: () => (pageShared.value.showManager as boolean) ?? true, set: v => (pageShared.value.showManager = v) })
 // Tile Columns knob (0 = Auto). Persisted per canvas so the last pick survives navigation.
-const tileCols = computed<number>({ get: () => (shared.value.tileCols as number) ?? 0, set: v => (shared.value.tileCols = v) })
+const tileCols = computed<number>({ get: () => (pageShared.value.tileCols as number) ?? 0, set: v => (pageShared.value.tileCols = v) })
 // add a read-only channel-pairs matrix panel (same canvas, same shared options as a single plot)
 function addPairs() { const id = add(); const p = panels.value.find(x => x.id === id); if (p) p.state.kind = 'pairs' }
 // A canvas persisted before a view was renamed still holds the old key; without this its panel falls
 // through the template's `v-if` chain and renders as a GATING PLOT carrying someone else's state.
-for (const p of panels.value) migrateViewKey(p.state as { kind: string })
+for (const p of pagePanels()) migrateViewKey(p.state as { kind: string })
 
 // TRACK ONLY. The correction workspace is a panel on this canvas rather than a page of its own: it is
 // read beside the track gating it will change, and a canvas panel already collapses, persists, zooms
@@ -219,7 +244,7 @@ const trackLink = computed(() => ({
 // navigation with no per-field wiring (the highlighted pops were resetting on remount). Add an
 // option to the defaults below and it persists automatically — see useViewState.ts.
 const { scope, hl: gHL, lineWidth: gLineWidth, labels: gLabels, fromZero: gFromZero, dotSize: gDotSize,
-        selTracks, trackPops } = useViewState(shared, {
+        selTracks, trackPops } = useViewState(pageShared, {
   scope: 'global' as 'global' | 'local',     // global = one value for every plot; local = active plot only
   hl: [] as string[],                         // global-scope highlighted pop paths
   lineWidth: 1.5, labels: true, fromZero: true,
@@ -252,7 +277,7 @@ const panelDotSize = (s: PlotState) => scope.value === 'global' ? gDotSize.value
 // and cluster hosts offer, from the shared composable. Only affects GLOBAL scope; local scope
 // commits per-click as before (docs/todo/POP_SYNC_PLAN.md).
 const { manualApply, stagedSel, hasStaged, stagedChangeCount, applyStaged, discardStaged,
-        remapStaged, deferUntilApply, dropHeld } = usePopSelectionMode({ shared, live: gHL })
+        remapStaged, deferUntilApply, dropHeld } = usePopSelectionMode({ shared: pageShared, live: gHL })
 // Manual apply also holds the viewer reload each gate write triggers — the plots here stay live.
 g.holdViewerPings({ defer: run => deferUntilApply('viewer', run), drop: () => dropHeld('viewer') })
 
@@ -382,7 +407,7 @@ function toggleHighlight(path: string) {
 }
 // global → local keeps what's drawn: every plot's own copy starts from the committed global values
 const setScope = scopeSetter(scope, () => {
-  for (const p of panels.value) Object.assign(p.state, {
+  for (const p of pagePanels()) Object.assign(p.state, {
     hl: scopeCopy(gHL.value), popSel: scopeCopy(trackPops.value), lineWidth: gLineWidth.value,
     labels: gLabels.value, fromZero: gFromZero.value, dotSize: gDotSize.value })
 })
@@ -393,6 +418,57 @@ function setFromZero(v: boolean) { if (scope.value === 'global') gFromZero.value
 
 // manager highlights the ACTIVE plot's population; clicking it again resets to root
 const selected = computed(() => activePanel.value?.state.parent ?? 'root')
+// Duplicate: a copy with the same settings, beside the source. A copy is the user's own plot, so
+// "All gates" never removes it.
+function duplicatePanel(srcId: number) {
+  const src = panels.value.find(x => x.id === srcId)
+  if (!src) return
+  const copy = JSON.parse(JSON.stringify(src.state)) as PlotState
+  delete copy.gateGroup
+  const id = duplicate(srcId)
+  const p = panels.value.find(x => x.id === id)
+  if (p) p.state = copy
+}
+
+// ── "All gates": one plot per gate group, depth-first; narrowed to the gating paths of the ticked pops ──
+// Ticks narrow only in global scope (per-plot ticks would make the set of plots follow the active
+// plot), only from two up (one tick is the everyday "colour this one"), and never on a viewer
+// selection. "Show all" keeps the ticks and shows every gate until the ticks change.
+const narrowPops = computed(() => scope.value === 'global' ? narrowingPops(gHL.value, g.transientPaths) : [])
+const allGroups = computed(() => gateGroups(g.tree.populations ?? []))
+const narrowedGroups = computed(() => {
+  if (!narrowPops.value.length || pageShared.value.allGatesShowAll === tickSignature(narrowPops.value)) return null
+  const n = groupsToward(allGroups.value, g.tree.populations ?? [], narrowPops.value)
+  return n.length ? n : null
+})
+function showAllGates() { pageShared.value.allGatesShowAll = tickSignature(narrowPops.value) }
+// the tree is this page's (image, segmentation) — not the previous one's while a switch loads
+const treeReady = computed(() => g.imageUid === props.imageUid && g.tree.value_name === pageVn.value)
+watch([allGates, treeReady, () => narrowedGroups.value ?? allGroups.value], ([on, ready, want]) => {
+  if (!on || !ready) return
+  const wantKeys = new Set(want.map(gr => gr.key))
+  // a plot that leaves (narrowed away, gate deleted) keeps its settings for when it comes back
+  const stash = (shared.value.gateGroupStash ??= {}) as Record<string, PlotState>
+  let changed = false
+  for (const p of [...panels.value]) {
+    const k = p.state.gateGroup
+    if (k && !wantKeys.has(k)) { stash[k] = JSON.parse(JSON.stringify(p.state)); remove(p.id); changed = true }
+  }
+  const have = new Set(panels.value.map(p => p.state.gateGroup))
+  for (const gr of want) if (!have.has(gr.key)) {
+    const id = add()
+    const p = panels.value.find(x => x.id === id)
+    if (p) Object.assign(p.state, stash[gr.key] ?? definingPlotState(gr.parentPath, gr.gate), { gateGroup: gr.key })
+    changed = true
+  }
+  if (!changed) return
+  // tree order, the user's own plots after; then Tile
+  const rank = new Map(want.map((gr, i) => [gr.key, i]))
+  const at = (p: { state: PlotState }) => rank.get(p.state.gateGroup ?? '') ?? want.length
+  panels.value = [...panels.value].sort((a, b) => at(a) - at(b))
+  arrangeGrid(tileCols.value)
+}, { immediate: true })
+
 function setParent(id: number, v: string) { const p = panels.value.find(x => x.id === id); if (p) p.state.parent = v }
 function onPickPop(path: string) {
   const s = activePanel.value?.state
@@ -438,16 +514,7 @@ function showDefiningPlot(pop: FlatPop) {
     ? active
     : (() => { const id = add(); return panels.value.find(x => x.id === id) })()
   if (!p) return
-  p.state.kind = 'single'
-  p.state.parent = pop.parent
-  p.state.x = pop.gate.x_channel
-  // a 1D gate (range / bisector) was drawn on its channel's histogram
-  p.state.y = isHistGate(pop.gate) ? HIST_AXIS : pop.gate.y_channel
-  p.state.xt = pop.gate.x_transform.kind
-  p.state.yt = pop.gate.y_transform.kind
-  // an asinh gate opens at its own cofactor, so its outline and the dots sit where they were drawn
-  p.state.xcof = pop.gate.x_transform.kind === 'asinh' ? pop.gate.x_transform.cofactor : undefined
-  p.state.ycof = pop.gate.y_transform.kind === 'asinh' ? pop.gate.y_transform.cofactor : undefined
+  Object.assign(p.state, definingPlotState(pop.parent, pop.gate))
 }
 
 // Remember the segmentation this page was last on, per (popType, image). The canvas key includes
@@ -496,13 +563,27 @@ watchAppearingTransientPops(() => g.transientPaths, (paths) => {
 // (grey) instead of reverting to pseudocolour/contour.
 watchPopRenames(() => g.flat, remap => {
   gHL.value = remapPopKeys(gHL.value, remap)
-  for (const p of panels.value) {
+  // an "All gates" plot's group key embeds its parent path: a rename re-keys it (and the stash), so
+  // the plot keeps its id and settings instead of being rebuilt; a delete leaves it to drop out
+  const regroup = (k: string) => {
+    const i = k.lastIndexOf('::'), parent = k.slice(0, i)
+    const mapped = parent === 'root' ? 'root' : remap(parent)
+    return mapped ? mapped + k.slice(i) : k
+  }
+  for (const p of pagePanels()) {
     p.state.hl = remapPopKeys(p.state.hl, remap)
     if (p.state.parent !== 'root') {
       const mapped = remap(p.state.parent)
       p.state.parent = mapped ?? 'root'
     }
+    if (p.state.gateGroup) p.state.gateGroup = regroup(p.state.gateGroup)
   }
+  // "Show all" remembers a tick set by path: carry it through too, or a rename would re-narrow
+  const shown = pageShared.value.allGatesShowAll
+  if (typeof shown === 'string') pageShared.value.allGatesShowAll = tickSignature(remapPopKeys(shown.split('\n'), remap))
+  const treeShared = panelsStore.entries[`${ckey.value}:tree`]?.shared
+  if (treeShared?.gateGroupStash) treeShared.gateGroupStash = Object.fromEntries(
+    Object.entries(treeShared.gateGroupStash as Record<string, PlotState>).map(([k, v]) => [regroup(k), v]))
   // Carry a rename through the staged bag too — a pending pop must not vanish because of a rename
   // mid-edit.
   remapStaged(remap)
@@ -515,9 +596,10 @@ onMounted(load)
 // image/segmentation switch (the reactive key rebinds to a fresh entry; the component doesn't remount).
 // Gated on valueNames being loaded so we don't seed a transient placeholder key, and skipped for
 // restored canvases (they come back non-empty). Persisted per (image, value_name), so no 2→4→6 stacking.
-watch([ckey, () => g.valueNames.length], () => {
+watch([panelKey, () => g.valueNames.length], () => {
   // `pageVn`, not `g.valueName`: the canvas key follows pageVn, and seeding must target that entry.
-  if (props.imageUid && pageVn.value && g.valueNames.includes(pageVn.value) && panels.value.length === 0) {
+  // Not in "All gates": that canvas is laid out from the tree.
+  if (!allGates.value && props.imageUid && pageVn.value && g.valueNames.includes(pageVn.value) && panels.value.length === 0) {
     add(); add()
   }
 }, { immediate: true })
@@ -536,7 +618,7 @@ watch(() => reshowStore.pending, () => {
 }, { immediate: true })
 const share = useCanvasShare({
   projectUid: () => projectUid.value,
-  canvasKey: () => ckey.value,
+  canvasKey: () => panelKey.value,
   panels: () => panels.value,
   label: () => `gate · ${props.popType} · plot canvas`,
   buildPlotSpec: ({ panelCount }) => ({ specId: 'gate-multi-panel',
@@ -607,6 +689,15 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                 @click="addPairs">
           <i class="pi pi-plus" /> Pairs
         </button>
+        <button class="cc-btn" :class="{ 'cc-btn-on cc-btn-on-tint': allGates }" @click="allGates = !allGates"
+                v-tooltip.bottom="allGates ? 'Back to your own plots' : 'A plot for every gate in the tree'">
+          <i class="pi pi-th-large" /> All gates
+        </button>
+        <span v-if="allGates && narrowedGroups" class="cc-row-group gp-narrow">
+          paths to {{ narrowPops.length }} populations
+          <button class="cc-btn cc-btn-dense" @click="showAllGates"
+                  v-tooltip.bottom="'Show every gate, keep the ticks'">Show all</button>
+        </span>
         <!-- TRACK: the paths themselves, and what looks wrong in them. ONE picker, not one button
              each — four `+ Xxx` buttons made this bar wider than the window. Built from the registry's
              `trackPage` flag (`pageViews`), so a new track view appears here with no edit to this file;
@@ -626,7 +717,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                               @update:cols="tileCols = $event" @update:snap="snap = $event"
                               @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
                               @close-all="removeAll" />
-        <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" source="gating" />
+        <CanvasExportMenu :canvas-key="panelKey" :panels="panels" :title="exportTitle" source="gating" />
         <div class="cc-btn-group">
           <button class="cc-btn cc-btn-bare cc-btn-icon" data-guide="gate.popManager"
                   :class="{ 'cc-btn-on cc-btn-on-tint': showManager }"
@@ -672,27 +763,30 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
         </button>
       </div>
       <FloatingCanvasHost :bind-canvas="bindCanvas" :bind-zoom="bindZoom" :workspace-style="workspaceStyle" :host-style="hostStyle">
-        <template v-for="(p, i) in panels" :key="`${ckey}:${p.id}`">
+        <template v-for="(p, i) in panels" :key="`${panelKey}:${p.id}`">
           <!-- registry views (track paths, the correction worklist) → generic InteractivePanel, the
                same host the cluster and optical-flow canvases use -->
           <InteractivePanel v-if="isInteractiveView(p.state.kind)" :index="i" :arrange="p.arrange"
                             :active="p.id === activeId" :view="p.state.kind"
-                            :context="ctxForView(p.state.kind, p.id)" :state="p.state" :persist-key="`${ckey}:${p.id}`"
-                            @activate="activeId = p.id" @remove="remove(p.id)" />
+                            :context="ctxForView(p.state.kind, p.id)" :state="p.state" :persist-key="`${panelKey}:${p.id}`"
+                            :duplicable="true"
+                            @activate="activeId = p.id" @remove="remove(p.id)" @duplicate="duplicatePanel(p.id)" />
           <GatePairsPanel v-else-if="p.state.kind === 'pairs'" :index="i" :arrange="p.arrange"
                           :active="p.id === activeId" :parent="p.state.parent" :highlight="panelHL(p.state)"
                           :gate-line-width="panelLineWidth(p.state)" :gate-labels="panelLabels(p.state)" :axis-from-zero="panelFromZero(p.state)"
                           :dot-size="panelDotSize(p.state)"
-                          :ui="p.state" :persist-key="`${ckey}:${p.id}`"
+                          :ui="p.state" :persist-key="`${panelKey}:${p.id}`"
                           :reload-token="reloadTokenLocal"
-                          @activate="activeId = p.id" @update:parent="setParent(p.id, $event)" @remove="remove(p.id)" />
+                          @activate="activeId = p.id" @update:parent="setParent(p.id, $event)" @remove="remove(p.id)"
+                          @duplicate="duplicatePanel(p.id)" />
           <GatePlotPanel v-else :index="i" :arrange="p.arrange"
                          :active="p.id === activeId" :parent="p.state.parent" :highlight="panelHL(p.state)"
                          :gate-line-width="panelLineWidth(p.state)" :gate-labels="panelLabels(p.state)" :axis-from-zero="panelFromZero(p.state)"
                          :dot-size="panelDotSize(p.state)"
-                         :ui="p.state" :persist-key="`${ckey}:${p.id}`"
+                         :ui="p.state" :persist-key="`${panelKey}:${p.id}`"
                          :reload-token="reloadTokenLocal"
-                         @activate="activeId = p.id" @update:parent="setParent(p.id, $event)" @remove="remove(p.id)" />
+                         @activate="activeId = p.id" @update:parent="setParent(p.id, $event)" @remove="remove(p.id)"
+                          @duplicate="duplicatePanel(p.id)" />
         </template>
         <!-- Share Phase 1 — panel selection overlay. Same shape as SummaryCanvas + ClusterPlots. -->
         <CanvasSelectionOverlay v-if="shareSel.active.value"
@@ -769,6 +863,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
 .gp-bar label { display: flex; align-items: center; gap: 6px; color: var(--cc-text-dim); }
 .gp-bar select { min-width: 9rem; }   /* visual styling from the global form base */
 .gp-hint { white-space: nowrap; }
+.gp-narrow { white-space: nowrap; }
 /* P3b — see the drift banner block in the template */
 .gp-pin { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
           border-radius: var(--cc-radius-pill); background: var(--cc-surface-2); color: var(--cc-accent);

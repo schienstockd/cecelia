@@ -3402,6 +3402,18 @@ highlight) lives in `GatingPlots` keyed by id. State otherwise lives in the canv
 `stores/gating.ts` (tree, columns, stats, CRUD, the `gating:pop-tree` WS push and the reconnect resync;
 `valueName` self-heals to a real segmentation). API: `docs/API.md` gating routes.
 
+**Duplicate and "All gates".** Every gate plot (scatter, pairs, track view) has a footer **Duplicate**
+(`useCanvasPanels.duplicate` + a deep copy of the panel state). **All gates** lays out one drawable gate
+plot per gate group — a parent × gate channel pair, siblings drawn together sharing one plot — depth-first
+then tiled (`utils/gateHierarchy.ts` `gateGroups`, the same grouping the board's Gating strategy montage
+uses). It is its own canvas (`<ckey>:tree`), so turning it off brings back the user's plots; the page's
+settings bag (scope, ticks, line width, …) stays on `<ckey>` for both. The plots follow the tree live
+(a new gate group adds a plot, a deleted one removes it; a removed plot's settings are stashed for its
+return); plots the user adds there are never removed. **Two or more global ticks** (viewer selections
+excluded) narrow it to the gating paths of the ticked pops (`groupsToward`); one tick is just colour,
+per-plot scope never narrows, and a manual-apply page narrows on Apply. **Show all** keeps the ticks
+and shows every gate until the tick set changes (`shared.allGatesShowAll`, `tickSignature`).
+
 **One gating store per canvas, owned by it.** The three canvases that work on a population tree —
 `GatingPlots` (Gate + Track pages), `ClusterPlots` (the three cluster pages) and `LayoutCanvas` (the
 Analysis board's cluster slots) — each call `provideGatingStore(popType)` and use the returned store

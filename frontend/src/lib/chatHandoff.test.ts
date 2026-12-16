@@ -16,6 +16,16 @@ describe('buildChatPrompt', () => {
     expect(p).toContain('cecelia-observer')
   })
 
+  it('without an entry, waits for the question instead of surveying the project', () => {
+    // "Have a look at it" cost ~97k tokens of context before the user asked anything.
+    expect(buildChatPrompt('NRUBxU')).toMatch(/wait for my question/i)
+    expect(buildChatPrompt('NRUBxU')).not.toMatch(/have a look/i)
+    // A Kiwi hand-off names the entry, which is the question: go straight to it.
+    const e = buildChatPrompt('NRUBxU', 'x', { entryId: 'bb-1', title: 't' })
+    expect(e).not.toMatch(/wait for my question/i)
+    expect(e).toMatch(/pick up from there/)
+  })
+
   it('falls back to the uid when no name', () => {
     expect(buildChatPrompt('NRUBxU')).toContain('project NRUBxU.')
   })
