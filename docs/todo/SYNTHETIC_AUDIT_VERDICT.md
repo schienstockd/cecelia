@@ -163,9 +163,9 @@ E = end-to-end known answer in CI · H = helper level · R = real known-result s
 
 | Recipe | Segment | Gate | Cluster cells | Track | HMM / track clusters | Spatial / regions | Stats |
 |---|---|---|---|---|---|---|---|
-| Few-marker tissue (3D still) | H (1-ch discs); multi-model —; R HeLa 2D | E (2 ch) | E (2 ch) | n/a | n/a | H; CONTMESH | H; claim checks W |
+| Few-marker tissue (3D still) | H (1-ch discs); multi-model —; R HeLa 2D | E (2 ch) | E (2 ch) | n/a | n/a | H; CONTMESH; contacts, aggregate, interactions, pattern, region edge E¹ | H; claim checks E¹ |
 | Multiplex (20–60 ch) | membrane-defined —; R closest | E (2 ch); E¹ (6 ch, 3 nested) | E¹ (20 ch, 4 types) | n/a | n/a | regions E¹ (planted halves) | E¹ (group effect per mouse, mouse-whole null, confounds) |
-| Intravital (3D+t) | H weekly; flow — | E | E | **2D E¹ (planted speeds, frames); 3D —** | HMM E¹ (states, switch frames); track clusters E¹ | aggregates W | H; cohort QC E¹ (wrong interval) |
+| Intravital (3D+t) | H weekly; flow — | E | E | **2D E¹ (planted speeds, frames); 3D —** | HMM E¹ (states, switch frames); track clusters E¹ | aggregates E¹ (still) | H; cohort QC E¹ (wrong interval) |
 | Live + structures | 2 segmentations — | E | — | as above | — | static mesh H; distance over time E¹ (proximity bands, moving structure); surface distance over time — | — |
 | In vitro migration (2D+t) | H | E | — | E (easy) | H / — | n/a | — |
 
@@ -189,9 +189,9 @@ only for 2 (membrane), 8, and dense 3D. **Section 5's fixture list is extended b
 cut list keeps the `intravital_ln_2p` preset and adds a membrane-multiplex preset to the generator's
 remaining scope.**
 
-## 11. Plan: downstream harness (phases 1–5 built)
+## 11. Plan: downstream harness (phases 1–6 built)
 
-Status: **building** (see Progress at the end of this section). Written after the question "should the golden pipeline be replaced by the
+Status: **built**, two task functions left (see Progress at the end of this section). Written after the question "should the golden pipeline be replaced by the
 synthetic approach, for behaviour and every workflow downstream of labels?"
 
 **Keep `pipeline_golden.jl`; don't replace it.** It is the end-to-end plumbing check: 8 hand-planted cells,
@@ -253,7 +253,7 @@ Chains, Tasks, Manage images, Metadata).
 
 Each phase is one PR adding rows to the recipe × step coverage matrix (section 10).
 
-**Progress.** Phases 1–5 built (`app/test/suite/harness_*.jl`, marked ¹ in §10). What they found:
+**Progress.** Phases 1–6 built (`app/test/suite/harness_*.jl`, marked ¹ in §10). What they found:
 - the example *Import tracks* plugin's frame-base default overrode the TrackMate template, so every
   TrackMate import started at frame −1 (fixed, phase 2); the same shape for `skipRows` on Imaris is #3053;
 - motif discovery cannot find a pattern each track shows once (per-track self-join, #3052, pinned
@@ -267,4 +267,10 @@ Each phase is one PR adding rows to the recipe × step coverage matrix (section 
   effect and keeps the mouse-whole null; cells as replicates turn that null "significant" and the stats flag
   it; claim checks catch a date or pixel size that splits the groups; cohort QC singles out a wrong interval;
 - phase 5 (structure distance) found nothing wrong: proximity bands measure each cell against the structure
-  in its own frame, in µm. `contactsMeshes` meshes label masks, so it stays with CONTMESH (no points path).
+  in its own frame, in µm. `contactsMeshes` meshes label masks, so it stays with CONTMESH (no points path);
+- phase 6 (interactions) found nothing wrong: centroid contacts pair each T cell with its own DC, the
+  aggregate is exactly the planted cells, T–DC is associated beyond chance, an aggregate reads as clustered
+  and a uniform population as random, and region-edge distances match a block's sides to 10 µm. A dense
+  random background forms a chance five-cell clump that DBSCAN rightly finds, so the plant spaces it.
+Not covered yet: `roiDiscovery` and `clustRegions.lensQuery` (rankings with no single planted answer
+designed yet); `aggregatesMeshes` and `contactsMeshes` mesh label masks (CONTMESH).

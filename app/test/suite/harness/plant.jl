@@ -250,3 +250,58 @@ function plant_structure(seed::Integer; n_frames::Int = 20, A = (250.0, 500.0), 
     end
     tracks
 end
+
+# ── Cell interactions: contacts, an aggregate and a random layout, on a still ────────────────────────
+# One frame, a 1000 µm field:
+#   :dc  — 16 cells on a 4 × 4 grid, 200 µm apart (200–800 µm);
+#   :tc  — 16 cells, the k-th 6 µm from the k-th DC (the planted contact pairs);
+#   :bc  — 16 cells on the grid shifted by (100, 100): ≥ 130 µm from every DC and T cell;
+#   :agg — 10 cells within 5 µm of (900, 100): the planted aggregate;
+#   :rnd — 40 cells placed uniformly at random (the planted null for a spatial pattern);
+#   :bg  — 400 cells placed uniformly at random (the tissue the graph is built over).
+# Random cells keep 20 µm away from the planted ones, so no random cell joins a pair or the aggregate;
+# background cells also keep 16 µm from every other random cell, or 400 of them form a chance clump of
+# five that an aggregate search rightly finds (the random population stays plain uniform).
+
+const PLANTED_INTERACTION_KINDS = (:dc, :tc, :bc, :agg, :rnd, :bg)
+
+"""
+    plant_interactions(seed) -> Vector{PlantedTrack}
+
+One-frame tracks, in the order DC 1–16, T 1–16 (T k touches DC k), B 1–16, aggregate, random, background.
+"""
+function plant_interactions(seed::Integer)
+    rng = Xoshiro(seed)
+    cell(kind, xy) = PlantedTrack(kind, reshape(Float64.(collect(xy)), 1, 2), (;))
+    grid = [(200.0 * i, 200.0 * j) for i in 1:4 for j in 1:4]
+    dcs = [cell(:dc, g) for g in grid]
+    tcs = [cell(:tc, g .+ 6.0 .* (cos(θ), sin(θ))) for (g, θ) in zip(grid, 2π .* rand(rng, 16))]
+    bcs = [cell(:bc, g .+ 100.0) for g in grid]
+    aggs = [cell(:agg, (900.0, 100.0) .+ 5.0 * sqrt(rand(rng)) .* (cos(θ), sin(θ))) for θ in 2π .* rand(rng, 10)]
+    planted = vcat(dcs, tcs, bcs, aggs)
+    away(p, trs, d) = all(tr -> hypot((tr.xy[1, :] .- p)...) > d, trs)
+    function scatter(kind, n, spaced)
+        out = PlantedTrack[]
+        while length(out) < n
+            p = 50.0 .+ 900.0 .* rand(rng, 2)
+            away(p, planted, 20.0) && away(p, spaced(out), 16.0) && push!(out, cell(kind, p))
+        end
+        out
+    end
+    rnd = scatter(:rnd, 40, _ -> PlantedTrack[])
+    vcat(planted, rnd, scatter(:bg, 400, out -> vcat(rnd, out)))
+end
+
+# ── A region with a known edge ───────────────────────────────────────────────────────────────────────
+# A block of cells on a 10 µm grid filling x 200–500, y 200–800 µm (kind :reg), and four probe cells at
+# known distances from its boundary: two inside (150 and 60 µm from the nearest side), two outside (60
+# and 200 µm from the right side). The probes are not region cells; the edge is the block's.
+
+const PLANTED_REGION_KINDS = (:reg, :probe)
+const PLANTED_PROBES = [(350.0, 500.0, true, 150.0), (260.0, 500.0, true, 60.0),
+                        (560.0, 500.0, false, 60.0), (700.0, 500.0, false, 200.0)]   # x, y, inside, µm
+
+"""One-frame tracks: the region block first, then the probes in `PLANTED_PROBES` order."""
+plant_region_block() =
+    vcat([PlantedTrack(:reg, [x y], (;)) for x in 200.0:10.0:500.0 for y in 200.0:10.0:800.0],
+         [PlantedTrack(:probe, [x y], (;)) for (x, y) in PLANTED_PROBES])

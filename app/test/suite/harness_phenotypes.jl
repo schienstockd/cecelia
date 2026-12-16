@@ -29,11 +29,7 @@
                                  "clusterMeasures" => markers)
             isempty(only_log) || merge!(p, Dict{String,Any}("transformation" => "log", "transformMeasures" => only_log))
             harness_run("clustPops.cluster", [img], p)
-            t = label_props(img_label_props_path(img, "pts")) |> select_cols(["clusters.c"]) |> as_df
-            of_label = Dict(zip(t.label, t[!, "clusters.c"]))
-            byplant = Vector{Any}(undef, nrow(cells))           # indexed by planted cell, not by row
-            for row in eachrow(cells); byplant[row.track_id] = of_label[row.label]; end
-            img, byplant
+            img, harness_by_plant(img, cells, "pts", "clusters.c")
         end
         _, cl = clusters("pheno")
         # fails if a cluster mixes types, or splits one: four types, four clusters
@@ -92,11 +88,7 @@
             harness_run("clustRegions.cluster", [img], Dict{String,Any}("graphSuffix" => "g", "valueNameSuffix" => "r",
                         "basisPops" => ["pts/A", "pts/B", "pts/C", "pts/D"], "clusterMethod" => "kmeans",
                         "numClusters" => 2, "createUmap" => false))
-            t = label_props(img_label_props_path(img, "pts")) |> select_cols(["regions.r"]) |> as_df
-            of_label = Dict(zip(t.label, t[!, "regions.r"]))
-            byplant = Vector{Any}(undef, nrow(cells))
-            for row in eachrow(cells); byplant[row.track_id] = of_label[row.label]; end
-            img, byplant
+            img, harness_by_plant(img, cells, "pts", "regions.r")
         end
         _, reg = regions("regions")
         # fails if a cell's region does not come from its own neighbourhood: two halves, two regions
