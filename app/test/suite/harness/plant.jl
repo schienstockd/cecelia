@@ -1,0 +1,109 @@
+# ── Downstream harness: planted tracks ───────────────────────────────────────────────────────────────
+#
+# Track tables whose answer is TRUE BY CONSTRUCTION, the method of `pipeline_golden.jl` carried past
+# labels (docs/todo/SYNTHETIC_AUDIT_VERDICT.md section 11). Every generator returns positions in µm,
+# frame by frame, plus the value the pipeline must report for it — never a value read back from the code.
+#
+# The motion kinds follow `scripts/agent_eval/synth/dynamics.py` (persistent walk, park, confined), ported
+# rather than called: app tests do not reach into the agent-eval scripts, and each is a few lines.
+# Planted so the truth is exact rather than statistical:
+# - a persistent walker takes steps of EXACTLY `speed * dt`, so its track speed (length / duration,
+#   celltrackR) is `speed` with no sampling error, whatever the headings do;
+# - every track has a point-mirrored twin (`with_twins`), so the mean step of the whole field is exactly
+#   zero — a field with no drift is planted, not hoped for — and an added drift is exactly the drift.
+
+using Random: AbstractRNG, Xoshiro, randperm
+using Statistics: mean
+
+"""One planted track: `xy` is an (n_frames × 2) matrix in µm (x, y); `kind` and `truth` say what it is."""
+struct PlantedTrack
+    kind::Symbol                     # :walk | :park | :confined
+    xy::Matrix{Float64}
+    truth::NamedTuple
+end
+
+# Constant step length, heading turned by a Gaussian each frame: persistence is `turn_sd` (radians).
+function persistent_walk(rng::AbstractRNG, start, n_frames::Int; speed::Real, dt_min::Real,
+                         turn_sd::Real = 0.4)
+    step = speed * dt_min
+    xy = zeros(n_frames, 2); xy[1, :] .= start
+    θ = 2π * rand(rng)
+    for t in 2:n_frames
+        θ += turn_sd * randn(rng)
+        xy[t, :] .= xy[t - 1, :] .+ step .* (cos(θ), sin(θ))
+    end
+    PlantedTrack(:walk, xy, (; speed = Float64(speed)))
+end
+
+# Arrested: Gaussian jitter of `jitter_um` around a fixed point. Its measured speed is small but not
+# zero (jitter is motion to a track measure); the planted claim is only that it stays under `speed_cap`.
+function park(rng::AbstractRNG, start, n_frames::Int; jitter_um::Real = 0.3)
+    xy = repeat(collect(Float64.(start))', n_frames) .+ jitter_um .* randn(rng, n_frames, 2)
+    PlantedTrack(:park, xy, (; jitter_um = Float64(jitter_um)))
+end
+
+# A walk reflected back into a disc of `radius_um`: it can never be displaced more than the diameter.
+function confined(rng::AbstractRNG, start, n_frames::Int; radius_um::Real, step_um::Real)
+    c = collect(Float64.(start))
+    xy = zeros(n_frames, 2); xy[1, :] .= c
+    for t in 2:n_frames
+        p = xy[t - 1, :] .+ step_um .* randn(rng, 2)
+        d = hypot((p .- c)...)
+        d > radius_um && (p = c .+ (p .- c) .* ((2radius_um - d) / d))   # reflect off the wall
+        xy[t, :] .= p
+    end
+    PlantedTrack(:confined, xy, (; radius_um = Float64(radius_um)))
+end
+
+"""Each track plus its point-mirror about its own start, placed at `offset`: the field's steps sum to zero."""
+with_twins(tracks::Vector{PlantedTrack}, offset) =
+    vcat(tracks, [PlantedTrack(tr.kind,
+                               (tr.xy[1:1, :] .+ collect(Float64.(offset))') .- (tr.xy .- tr.xy[1:1, :]),
+                               tr.truth) for tr in tracks])
+
+"""
+    plant_field(seed; n_frames, dt_min, n_walk, n_park, n_confined, centre) -> Vector{PlantedTrack}
+
+A mixed field: walkers at speeds drawn from 6–14 µm/min, arrested cells, confined cells, each with its
+mirrored twin, all starting within 100 µm of `centre` so no position goes negative over the movie.
+"""
+function plant_field(seed::Integer; n_frames::Int = 40, dt_min::Real = 0.5, n_walk::Int = 17,
+                     n_park::Int = 3, n_confined::Int = 0, centre = (500.0, 500.0))
+    rng = Xoshiro(seed)
+    near() = centre .+ 100 .* (2 .* rand(rng, 2) .- 1)
+    base = vcat([persistent_walk(rng, near(), n_frames; speed = 6 + 8rand(rng), dt_min) for _ in 1:n_walk],
+                [park(rng, near(), n_frames) for _ in 1:n_park],
+                [confined(rng, near(), n_frames; radius_um = 8.0, step_um = 2.0) for _ in 1:n_confined])
+    with_twins(base, (25.0, -25.0))
+end
+
+"""Every track moved by `drift_um_per_frame` (x, y) per frame: the drift-only confound."""
+add_drift(tracks::Vector{PlantedTrack}, drift) =
+    [PlantedTrack(tr.kind, tr.xy .+ (0:size(tr.xy, 1) - 1) .* collect(Float64.(drift))', tr.truth)
+     for tr in tracks]
+
+"""Every track rotated by `θ` about `pivot` and then shifted by `shift` (µm): rigid, so no measure changes."""
+function rigid_move(tracks::Vector{PlantedTrack}, θ::Real; pivot = (500.0, 500.0), shift = (0.0, 0.0))
+    R = [cos(θ) -sin(θ); sin(θ) cos(θ)]
+    p, s = collect(Float64.(pivot))', collect(Float64.(shift))'
+    [PlantedTrack(tr.kind, ((tr.xy .- p) * R') .+ p .+ s, tr.truth) for tr in tracks]
+end
+
+"""
+    tracks_csv(path, tracks; order) -> path
+
+The tracks as a TrackMate "spots in tracks" CSV (`TRACK_ID`, `FRAME` 0-based, `POSITION_X/Y` in µm), the
+`trackmate` template of the `ccia-importTracks` plugin. Track ids are the 1-based index into `tracks`.
+`order` permutes the ROWS (the row-shuffle invariance); the content is the same.
+"""
+function tracks_csv(path::AbstractString, tracks::Vector{PlantedTrack}; order = nothing)
+    rows = [(i, t - 1, tr.xy[t, 1], tr.xy[t, 2]) for (i, tr) in enumerate(tracks) for t in axes(tr.xy, 1)]
+    isnothing(order) || (rows = rows[order(length(rows))])
+    open(path, "w") do io
+        println(io, "TRACK_ID,FRAME,POSITION_X,POSITION_Y")
+        for r in rows
+            println(io, join(r, ","))
+        end
+    end
+    path
+end

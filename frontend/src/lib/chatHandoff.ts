@@ -23,14 +23,22 @@ export function buildChatPrompt(projectUid: string, projectName?: string,
                                 entry?: Pick<BlackboardEntrySummary, 'entryId' | 'title'>): string {
   const proj = projectName ? `${projectName} (${projectUid})` : projectUid
   // Naming the server orients an assistant whose registration went stale (it can say "those tools
-  // aren't here" instead of guessing what Cecelia is), and the second sentence stops it going off to
+  // aren't here" instead of guessing what Cecelia is), and the last sentence stops it going off to
   // install one — without the tools there is no `instructions` payload carrying that rule.
-  const base = `I'm working in the Cecelia project ${proj}. Have a look at it with the ` +
-    `cecelia-observer MCP tools. If they are not available in this session, just tell me — do not ` +
-    `try to install, register, or configure anything.`
-  if (!entry) return base
+  const guard = `If they are not available in this session, just tell me — do not try to install, ` +
+    `register, or configure anything.`
+  if (!entry) {
+    // No question yet, so no survey: "have a look at it" made the session read the briefing, the task
+    // history and a task log before the user had typed anything — ~97k tokens of context (30% of the
+    // window) in one measured session, all re-read on every later turn. The briefing still loads on
+    // the first real question (SERVER_INSTRUCTIONS asks for it), aimed at that question.
+    return `I'm working in the Cecelia project ${proj}. Wait for my question before you call the ` +
+      `cecelia-observer MCP tools. ${guard}`
+  }
   // Kiwi → terminal hand-off ("Continue in terminal"): the turn was just saved as a Blackboard entry,
-  // which is the only Kiwi state a terminal session can read. Like the project, this only says WHICH.
+  // which is the only Kiwi state a terminal session can read — and it IS the question, so the session
+  // goes straight to it. Like the project, this only says WHICH.
   const title = entry.title.replace(/[\s"<>]+/g, ' ').trim()
-  return `${base} I left off in Kiwi on the Blackboard entry "${title}" (${entry.entryId}) — pick up from there.`
+  return `I'm working in the Cecelia project ${proj}. Have a look at it with the cecelia-observer MCP ` +
+    `tools. ${guard} I left off in Kiwi on the Blackboard entry "${title}" (${entry.entryId}) — pick up from there.`
 }

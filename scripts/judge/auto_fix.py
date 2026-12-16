@@ -872,7 +872,7 @@ def open_pr(branch: str, title: str, body: str, tree: pathlib.Path, sh: _t.Calla
                          "--body-file", fh.name], tree)
             if opened.returncode == 0 or not (_issues.transient(_tail(opened)) and attempt < _issues.RETRIES):
                 return opened
-            _sleep(_issues.RETRY_GAP_S)
+            _sleep(_issues.retry_gap(_tail(opened)))
             made = sh(["gh", "pr", "view", branch, "--json", "url,state", "--jq", 'select(.state == "OPEN") | .url'], tree)
             if made.returncode == 0 and (made.stdout or "").strip():
                 return made

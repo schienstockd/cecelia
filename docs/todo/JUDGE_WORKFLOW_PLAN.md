@@ -210,8 +210,10 @@ mirror reopens it if verify finds it still live; closed as not planned, the bug 
 **On a usage-limit retry:** the attempt that hit the limit files nothing. Filing happens after verify,
 at publish time.
 
-**Throttle:** at most 1 create per second, and at most 20 per pass. More than that is reported, not
-filed.
+**Throttle:** every write (create, lock, label, comment, close) waits 1 s after the last, and at most
+100 creates per mirror run (was 20 until 2026-12-16: it bound every pass from 11-10, up to 87
+waiting). More than that is reported, not filed. The cap guards against a runaway pass; it is not a
+pace. A secondary rate limit is retried after 60 s.
 
 ### D11. What an issue body says, and what never goes in
 
