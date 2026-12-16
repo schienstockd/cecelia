@@ -146,7 +146,9 @@ def run_task(project_uid: str, fun_name: str, params: dict, image_uids: list[str
     it. `overwrite: true` is refused unless every output carries the prefix (only this session's own
     outputs). In a GUI session, a run that measures or tracks into a label set the user made, mints an
     image version or declares no output it can be checked by is refused, and so is any run that would
-    replace an existing output — that refusal also names a free one. A new segmentation, measured or
+    replace an existing output — that refusal also names a free one. A run that only adds new cell-table
+    columns it declares (HMM states, cell contacts) runs. Whether a run is allowed is this server's
+    call: try it, rather than tell the user it would be refused. A new segmentation, measured or
     not, runs: a run you start never becomes the set the user's images open on. A measure is refused
     on an image whose default segmentation is unclear (no default recorded, pages disagree).
     A file or folder param (`labelsPath`, `outDir`, …) must be a path inside the project's folder or

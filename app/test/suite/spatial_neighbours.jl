@@ -412,10 +412,15 @@ end
         add_pop!(m, "hi"; gate=RectangleGate("mean_intensity_0", "mean_intensity_1", thr, 1e12, -1e12, 1e12))
         add_pop!(m, "lo"; gate=RectangleGate("mean_intensity_0", "mean_intensity_1", -1e12, thr, -1e12, 1e12))
         save_pop_tree!(m, img)
+        obs0 = col_names(label_props(img; value_name="B"); data_type = :obs)
+        declared = Cecelia.task_written_columns(CellContacts(), img,
+                                                Dict{String,Any}("popsA" => ["B/hi"], "popsB" => ["B/lo"]))
         res = Cecelia._run_task(CellContacts(), img,
                                 Dict{String,Any}("popsA" => ["B/hi"], "popsB" => ["B/lo"], "maxContactDist" => 10.0);
                                 on_log = _ -> nothing)
         @test res !== nothing
+        # the columns it declares (run_write_check) are the ones it writes
+        @test sort(declared) == sort(setdiff(col_names(label_props(img; value_name="B"); data_type = :obs), obs0))
         @test res["targets"] == ["flow.B_lo"]
         idcol = "flow.cell.contact_id#$(only(res["targets"]))"
         out = label_props(img; value_name="B") |> select_cols([idcol, "centroid_t"]) |> as_df
@@ -556,9 +561,15 @@ end
             select_cols([col(k, t) for t in ts for k in ("contact", "min_distance", "contact_id")]) |> as_df,
             :label)[[1, 4], :]                                          # the A cells
 
+        # the columns a run declares (`task_written_columns`, what run_write_check lets an AI run add) are
+        # exactly the ones it writes
+        obs0 = col_names(label_props(img; value_name="seg"); data_type = :obs)
+        declared = Cecelia.task_written_columns(ContactsMeshes(), img,
+            Dict{String,Any}("popsA" => ["seg/A"], "popsB" => ["seg/near", "seg/far"]))
         # two targets → two column sets, each pairing only with its own target's cells
         res = run(["seg/near", "seg/far"])
         @test res !== nothing || error(join(logs, "\n"))
+        @test sort(declared) == sort(setdiff(col_names(label_props(img; value_name="seg"); data_type = :obs), obs0))
         @test res["targets"] == ["flow.seg_near", "flow.seg_far"]
         per = read_cols(res["targets"])
         @test per.label == [1, 4]

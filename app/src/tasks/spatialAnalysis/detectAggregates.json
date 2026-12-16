@@ -11,7 +11,8 @@
   ],
   "notWhen": [
     "Grouping by measured features: use Cluster cells",
-    "Large or live cells where surfaces matter: use Detect aggregates (meshes)"
+    "Large or live cells where surfaces matter: use Detect aggregates (meshes)",
+    "Leaving out cells that touch another population: gate on Cell contacts (meshes) first"
   ],
   "category": "Spatial analysis",
   "group": "Aggregates",
@@ -47,7 +48,7 @@
       "max": 100,
       "step": 1,
       "default": 15,
-      "tip": "Cells within this distance link into one aggregate"
+      "tip": "Cells whose centres are within this distance link into one aggregate"
     },
     {
       "key": "minCells",
@@ -101,7 +102,7 @@
           "max": 100,
           "step": 0.5,
           "default": 5,
-          "tip": "Distance to the excluded population"
+          "tip": "Centre-to-centre distance; for touching, gate on Cell contacts (meshes) first"
         }
       ]
     },

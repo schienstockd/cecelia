@@ -1452,7 +1452,8 @@ function api_gating_summary(req::HTTP.Request)
     pin = _labels_version_pin(q)           # the session pin, threaded like plotdata
     xt, yt = _auto_axes(q, img, vn, pop_type, x, y, _axis_transform(q, "x"), _axis_transform(q, "y");
                         labels_version = pin)
-    xv, yv = _plot_xy(img, vn, pop_type, x, y, pop, xt, yt; labels_version = pin)
+    rxv, ryv = _plot_xy_raw(img, vn, pop_type, x, y, pop; labels_version = pin)   # one read: raw + transformed
+    xv, yv = Float32.(transform_column(xt, rxv)), Float32.(transform_column(yt, ryv))
     if isempty(xv)
         # nothing read: a column the table lacks, a population that doesn't exist, or an empty one
         # (which is an answer, n = 0). The whole-segmentation read tells the first apart.
@@ -1465,10 +1466,24 @@ function api_gating_summary(req::HTTP.Request)
         "x" => merge(Dict{String,Any}("channel" => x, "transform" => transform_spec(xt)), axis_summary(xv; bins = bins)),
         "y" => merge(Dict{String,Any}("channel" => y, "transform" => transform_spec(yt)), axis_summary(yv; bins = bins)))
     x != y && (out["grid"] = grid_summary(xv, yv))
+    for (k, t, rv) in (("x", xt, rxv), ("y", yt, ryv))
+        _raw_quantiles!(out[k], t, rv)
+    end
     # the distribution of a stale cluster pop (or one built on it) is of whatever its old ids mean now
     out["stale"] = is_root(pop) ? nothing :
         cluster_pop_stale_in(_live_map(img, vn, pop_type; labels_version = pin), pop, img)
     200, JSON3.write(out)
+end
+
+# An axis summary's min / max / quantiles in raw values (`raw`) when its transform is not linear: the
+# transformed numbers are where a gate goes, the raw ones what a person reads off the tick labels. Taken
+# from the raw values themselves, not by inverting the transformed summary — log clamps at its floor, so
+# every cell at or below it would invert to the floor.
+function _raw_quantiles!(d::AbstractDict, t::AxisTransform, raw::AbstractVector)
+    (t isa LinearTransform || !haskey(d, "quantiles")) && return d
+    r = axis_summary(raw)
+    d["raw"] = Dict{String,Any}(k => r[k] for k in ("min", "max", "quantiles") if haskey(r, k))
+    d
 end
 
 # ── POST mutations (add / set-gate / delete / rename) ─────────────────────────
@@ -2379,7 +2394,8 @@ function _claude_gate_reply(m::PopulationTree, img::CciaImage, body, vn, path::A
                         parent = is_root(p.parent) ? "root" : p.parent,
                         count = s.count, parentCount = s.parent_count, outside = s.parent_count - s.count,
                         pctParent = round(s.pct_parent; digits = 2),
-                        gate = p.gate === nothing ? nothing : gate_spec(p.gate), boolean = boolean_spec(p),
+                        gate = p.gate === nothing ? nothing : gate_spec(p.gate),
+                        gateRaw = p.gate === nothing ? nothing : gate_raw(p.gate), boolean = boolean_spec(p),
                         filter = filter_spec(p),
                         colour = p.colour,
                         createdBy = p.created_by, updatedBy = p.updated_by, superseded))
