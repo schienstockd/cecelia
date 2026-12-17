@@ -51,11 +51,13 @@ Won't fire on battery (`ConditionACPower=true`), and won't fire on boot for a mi
 chart isn't a week behind waiting for Tuesday's pass. It costs nothing, so it does fire on boot for a
 missed Monday (`Persistent=true`), and it skips while a judge pass holds the cron lock.
 
-`nightly-fix.timer` runs the fix sessions every night at 00:45 (`cron_pass.sh --fix`: sync, then
-`judge-review --auto` on the newest record, no session started after 04:45, and no usage-limit wait
-past that). It skips a night another cron pass holds the lock (Tuesday's judge pass among them) or a
-hand-started `--auto` is running, and doesn't fire on battery or at boot for a missed night.
-`JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service` drop-in pauses it.
+`nightly-fix.timer` runs every fix session there is, every night at 00:45 (`cron_pass.sh --fix`: sync,
+agent-found intake and the verify top-up, `judge-deps`, `judge-review --auto` on the newest record,
+`judge-gaps` on Wednesdays; no session started after 04:45, and no usage-limit wait past that). The
+weekly pass opens no fix PR. A night another cron pass holds the lock (Tuesday's judge pass), it waits
+for it, up to 04:45; a hand-started `--auto` still makes it start nothing. It doesn't fire on battery
+or at boot for a missed night. `JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service`
+drop-in pauses the fix bugs (`JUDGE_DEPS_FIX`, `JUDGE_GAPS_FIX`, `JUDGE_VERIFY_TOPUP` the rest).
 Both the nightly run and a weekly pass end with a tidy: `pixi run park-finish` stops the released
 sessions whose PR merged, then `pixi run prune-worktrees --remove` takes every merged, clean, unused
 worktree and fast-forwards the main checkout's untouched `main` (`tidy-*.log`; `JUDGE_TIDY=0` skips it).
@@ -85,8 +87,8 @@ systemctl --user edit weekly-judge.service   # add the two lines below
 
 **The usage limit.** A pass that hits it exits 75. `cron_pass.sh` sleeps until 5 min after the reset
 the CLI names and reruns the pass (3 attempts at most, a reset at most 8h off), holding the cron lock,
-so that night's agent run is skipped. That is why `TimeoutStartSec` is 12h. A pass that succeeds then runs
-`judge-deps` (red dependency-bot PRs) and `judge-review --auto` in the same budget, starting no session 8h in ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *After every pass*). Each wait is in the cron
+so that night's fix window waits behind it. That is why `TimeoutStartSec` is 12h. The pass opens no fix
+PR: those are the nightly window's ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *Who does what*). Each wait is in the cron
 log: `usage limit, lifts …: waiting …s, then attempt 2/3`. Details:
 [`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *Waiting out the limit*.
 

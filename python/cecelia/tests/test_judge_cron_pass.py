@@ -145,70 +145,42 @@ class CronPassTest(unittest.TestCase):
         self.assertEqual(self.lines("calls"), [" run effectiveness-chart -- --push"])   # no JUDGE_RETRY_LEFT
         self.assertEqual(self.run_wrapper("1", "--chart").returncode, 1)   # a failed push shows red
 
-    def test_a_clean_pass_then_works_the_fix_bugs_before_a_deadline(self):
-        proc = self.run_wrapper("0,0")
+    def test_the_weekly_pass_runs_no_fix_session(self):
+        # deps, the fix bugs and gaps are the nightly window's: the pass finds and sorts
+        proc = self.run_wrapper("0", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        calls = self.lines("calls")
-        self.assertEqual(calls[0], "2 run judge-weekly --ref HEAD")
-        self.assertTrue(calls[1].startswith(" run judge-review --auto --until "), calls)   # no JUDGE_RETRY_LEFT
-        until = int(calls[1].split()[-1])   # 8h after the wrapper started, 4h before the unit's timeout
-        self.assertTrue(abs(until - (int(__import__("time").time()) + 8 * 3600)) < 120, until)
-        self.assertTrue(list((self.tmp / "cron").glob("auto-*.log")))
-
-    def test_a_failed_or_limited_auto_fix_never_fails_the_pass(self):
-        for plan, said in (("0,1", "exited 1"), ("0,75", "the rest wait for the next run")):
-            with self.subTest(plan=plan):
-                (self.tmp / "calls").unlink(missing_ok=True)
-                proc = self.run_wrapper(plan)
-                self.assertEqual((proc.returncode, len(self.lines("calls"))), (0, 2))
-                self.assertIn(said, proc.stderr)
-
-    def test_no_auto_fix_after_a_failed_pass_or_when_switched_off(self):
-        self.assertEqual(self.run_wrapper("1").returncode, 1)
-        self.assertEqual(len(self.lines("calls")), 1)
-        (self.tmp / "calls").unlink()
-        self.assertEqual(self.run_wrapper("0", JUDGE_AUTO_FIX="0").returncode, 0)
         self.assertEqual(self.lines("calls"), ["2 run judge-weekly --ref HEAD"])
+        self.assertFalse(list((self.tmp / "cron").glob("auto-*.log")))
 
-    def test_red_dependency_prs_are_worked_before_the_fix_bugs_with_the_same_deadline(self):
-        proc = self.run_wrapper("0,0,0", JUDGE_DEPS_FIX="1")
+    def test_the_nightly_fix_order_deps_then_fix_bugs_then_gaps_with_one_deadline(self):
+        proc = self.run_wrapper("0,0,0,0", "--fix", JUDGE_VERIFY_TOPUP="1", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1",
+                                JUDGE_GAPS_DAY=self.today)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         calls = self.lines("calls")
-        self.assertEqual(len(calls), 3, calls)
-        self.assertTrue(calls[1].startswith(" run judge-deps --until "), calls)
-        self.assertTrue(calls[2].startswith(" run judge-review --auto --until "), calls)
-        self.assertEqual(calls[1].split()[-1], calls[2].split()[-1])
-        self.assertTrue(list((self.tmp / "cron").glob("deps-*.log")))
+        self.assertEqual([" ".join(c.split()[1:3]) for c in calls],
+                         ["judge-verify --write", "judge-deps --until", "judge-review --auto", "judge-gaps --until"], calls)
+        self.assertEqual(len({c.split()[-1] for c in calls}), 1, calls)
+        for name in ("verify", "deps", "auto", "gaps"):
+            self.assertTrue(list((self.tmp / "cron").glob(f"{name}-*.log")), name)
 
-    def test_a_failed_or_limited_deps_fix_never_fails_the_pass_or_skips_the_fix_bugs(self):
-        for plan, said in (("0,1,0", "judge-deps exited 1"), ("0,75,0", "judge-deps stopped on the usage limit")):
+    today = __import__("time").strftime("%u")
+
+    def test_gaps_run_only_on_their_night(self):
+        other = str(int(self.today) % 7 + 1)
+        self.assertEqual(self.run_wrapper("0", "--fix", JUDGE_GAPS_FIX="1", JUDGE_GAPS_DAY=other).returncode, 0)
+        self.assertEqual([c.split()[1] for c in self.lines("calls")], ["judge-review"])
+
+    def test_a_failed_or_limited_deps_or_gaps_fix_never_fails_the_night_or_skips_the_rest(self):
+        for plan, said in (("1,0,0", "judge-deps exited 1"), ("75,0,0", "judge-deps stopped on the usage limit"),
+                           ("0,0,1", "judge-gaps exited 1")):
             with self.subTest(plan=plan):
                 (self.tmp / "calls").unlink(missing_ok=True)
-                proc = self.run_wrapper(plan, JUDGE_DEPS_FIX="1")
+                proc = self.run_wrapper(plan, "--fix", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1", JUDGE_GAPS_DAY=self.today)
                 self.assertEqual((proc.returncode, len(self.lines("calls"))), (0, 3))
                 self.assertIn(said, proc.stderr)
 
-    def test_coherence_gaps_are_worked_last_with_the_same_deadline(self):
-        proc = self.run_wrapper("0,0,0", JUDGE_GAPS_FIX="1")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        calls = self.lines("calls")
-        self.assertEqual(len(calls), 3, calls)
-        self.assertTrue(calls[1].startswith(" run judge-review --auto --until "), calls)
-        self.assertTrue(calls[2].startswith(" run judge-gaps --until "), calls)
-        self.assertEqual(calls[1].split()[-1], calls[2].split()[-1])
-        self.assertTrue(list((self.tmp / "cron").glob("gaps-*.log")))
-
-    def test_a_failed_gaps_fix_never_fails_the_pass(self):
-        proc = self.run_wrapper("0,0,1", JUDGE_GAPS_FIX="1")
-        self.assertEqual((proc.returncode, len(self.lines("calls"))), (0, 3))
-        self.assertIn("judge-gaps exited 1", proc.stderr)
-
-    def test_no_deps_fix_after_a_failed_pass(self):
-        self.assertEqual(self.run_wrapper("1", JUDGE_DEPS_FIX="1").returncode, 1)
-        self.assertEqual(len(self.lines("calls")), 1)
-
     def test_the_night_ends_by_finishing_released_sessions_then_pruning_worktrees(self):
-        for mode, plan, before in (("--fix", "0,0,0", 1), ("--pinned", "0,0,0,0", 2)):
+        for mode, plan, before in (("--fix", "0,0,0", 1), ("--pinned", "0,0,0", 1)):
             with self.subTest(mode=mode):
                 (self.tmp / "calls").unlink(missing_ok=True)
                 self.assertEqual(self.run_wrapper(plan, mode, JUDGE_TIDY="1").returncode, 0)
@@ -217,9 +189,9 @@ class CronPassTest(unittest.TestCase):
                                  ["run park-finish", "run prune-worktrees --remove"], calls)
 
     def test_a_failed_tidy_never_fails_the_run_and_a_failed_finish_still_prunes(self):
-        proc = self.run_wrapper("0,0,1,1", JUDGE_TIDY="1")
+        proc = self.run_wrapper("0,1,1", JUDGE_TIDY="1")
         self.assertEqual(proc.returncode, 0)
-        self.assertEqual([c.strip() for c in self.lines("calls")[2:]],
+        self.assertEqual([c.strip() for c in self.lines("calls")[1:]],
                          ["run park-finish", "run prune-worktrees --remove"])
 
     def test_no_tidy_after_a_failed_pass(self):
@@ -264,8 +236,19 @@ class CronPassTest(unittest.TestCase):
         with open(self.tmp / "cron" / ".lock", "wb") as held:
             fcntl.flock(held, fcntl.LOCK_EX)   # a pass's lock: flock(1) locks the same way
             for mode in ("--chart", "--sync", "--fix"):
-                self.assertEqual(self.run_wrapper("0", mode).returncode, 0)
+                self.assertEqual(self.run_wrapper("0", mode, CECELIA_JUDGE_LOCK_WAIT="1").returncode, 0)
         self.assertEqual((self.lines("git"), self.lines("calls")), ([], []))
+
+    def test_the_nightly_fix_waits_for_a_pass_holding_the_lock(self):
+        import fcntl
+        import threading
+        (self.tmp / "cron").mkdir()
+        held = open(self.tmp / "cron" / ".lock", "wb")
+        fcntl.flock(held, fcntl.LOCK_EX)
+        threading.Timer(2, held.close).start()   # the pass ends while the window waits
+        proc = self.run_wrapper("0", "--fix", CECELIA_JUDGE_LOCK_WAIT="30")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(self.lines("calls")[0].startswith(" run judge-review --auto --until "), self.lines("calls"))
 
 
 if __name__ == "__main__":

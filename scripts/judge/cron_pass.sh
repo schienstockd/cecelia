@@ -16,16 +16,10 @@
 # and redraws the public charts (systemd/weekly-chart.service). Both under the same lock, so neither
 # resets the worktree under a running pass.
 #
-# (e) Then the fixes. A pass that succeeds runs `judge-review --auto` on the record it just wrote: every
-# bug verify called `fix`, one sandboxed session and PR each, never a merge. Same lock, its own log
-# (`auto-*.log`). It starts no session past AUTO_UNTIL_SEC after this script started, so the last one
-# ends before the unit's 12h timeout kills it mid-way. Its exit never changes the pass's: a failed
-# session or the usage limit leaves the rest for next week. `JUDGE_AUTO_FIX=0` in the unit skips it.
-# Before it, `judge-deps` works the dependency-bot PRs whose CI is red (one session and PR each, the
-# same fence and deadline, `deps-*.log`): they block every update behind them, and are usually 0-2.
-# `JUDGE_DEPS_FIX=0` skips that. After it, `judge-gaps` closes the easiest few coherence gaps from
-# docs/architecture/gaps.md (one session and PR each, the same fence and deadline, `gaps-*.log`): last,
-# because a gap is never urgent. `JUDGE_GAPS_FIX=0` skips that.
+# (e) No fixes in the weekly pass: it finds and sorts (sweep, verify, impact tags, the issue mirror). Every
+# fix session (`judge-deps`, `judge-review --auto`, `judge-gaps`) runs in the nightly window (`--fix`),
+# so one place opens PRs and the pass never holds the lock through a night's fixing. Its record is
+# what the next night works.
 #
 # (f) Before the pass, the request ledger: `pixi run requests` opens this week's `requests/<date>` PR
 # from the local request store (docs/todo/REQUEST_LEDGER_PLAN.md, decision 8). Plain code, no model,
@@ -37,13 +31,20 @@
 # clean and no longer in use, theirs and the fix agent's. Plain code, its own log (`tidy-*.log`), never
 # fails the run. `JUDGE_TIDY=0` skips it.
 #
-# `--fix` is the nightly fix window (systemd/nightly-fix.timer): sync, verify the bugs the pass's verify cap
-# left waiting on the newest record (`judge-verify --write`, `verify-*.log`; unverified, `--auto` can't take
-# them and they reach the owner as cards; `JUDGE_VERIFY_TOPUP=0` skips it), then only `judge-review --auto` on
-# the newest record, starting no session FIX_UNTIL_SEC in, so the last one ends before the morning and the
-# usage window it opened has reset by then (a limit wait never runs past the deadline: `auto_fix.py`).
-# Same lock, so it skips a night a judge pass (or anything else here) is running; `--auto` itself
-# refuses while a hand-started run holds `auto_run.lock`.
+# `--fix` is the nightly fix window (systemd/nightly-fix.timer), every fix session there is: sync; take in the
+# agent-found issues filed since and verify what waits on the newest record (`judge-verify --write`,
+# `verify-*.log`; unverified, `--auto` can't take them and they reach the owner as cards;
+# `JUDGE_VERIFY_TOPUP=0` skips it); the red dependency-bot PRs (`judge-deps`, `deps-*.log`: they block
+# every update behind them, usually 0-2; `JUDGE_DEPS_FIX=0` skips it); `judge-review --auto` on the newest
+# record (`auto-*.log`; it first re-checks the PRs earlier runs left open, and opens no new one while
+# `auto_fix.OPEN_PR_CAP` fix PRs wait to merge; `JUDGE_AUTO_FIX=0` skips it); the easiest coherence gaps
+# from docs/architecture/gaps.md (`judge-gaps`, `gaps-*.log`, last because a gap is never urgent, and
+# only on the night the weekly pass ends, `JUDGE_GAPS_DAY` (ISO weekday, default 3): it stays a weekly
+# 3; `JUDGE_GAPS_FIX=0` skips it); the tidy. None starts a session FIX_UNTIL_SEC in, so the last one ends
+# before the morning and the usage window it opened has reset by then (a limit wait never runs past the
+# deadline: `auto_fix.py`). Same lock: a night the weekly pass still holds it, the window waits for it
+# (up to its deadline) instead of skipping the night; `--auto` itself refuses while a hand-started run
+# holds `auto_run.lock`.
 #
 # Called by systemd/weekly-judge.service — see that dir's README. Fails loudly (exit non-zero) so
 # `systemctl --user status weekly-judge.service` shows red. Design: docs/ai-assist/WEEKLY_JUDGE.md.
@@ -80,8 +81,7 @@ VERIFY_LOG_FILE="$LOG_DIR/verify-$TS.log"
 REQUESTS_LOG_FILE="$LOG_DIR/requests-$TS.log"
 TIDY_LOG_FILE="$LOG_DIR/tidy-$TS.log"
 STARTED_S=$(date +%s)
-# The unit's TimeoutStartSec is 12h: 4h left for the last session (the longest seen so far took ~2.5h,
-# most of it waiting on its PR's CI).
+# `--until` for anything a pass itself runs (the request ledger accepts and ignores it).
 AUTO_UNTIL_SEC=$((8 * 3600))
 # The nightly window (00:45 start): no session starts after 04:45, so the last ends about 05:30, or
 # later when a bundle waiting on CI (`CI_OVERLAP`) still has a CI round to go: the unit's 8h covers it.
@@ -156,9 +156,16 @@ sync_worktree() {   # this checkout to origin/main; the fetch retries because th
 
 main() {
     exec 200>"$LOG_DIR/.lock"
-    if ! flock -n 200; then
+    # The nightly window waits for a pass still holding the lock (Tuesday's), up to its own deadline:
+    # skipping would lose the night. Everything else skips at once.
+    local wait=0
+    if [ "$MODE" = fix ]; then wait="${CECELIA_JUDGE_LOCK_WAIT:-$FIX_UNTIL_SEC}"; fi
+    if ! flock -w "$wait" 200; then
         log "another cron pass holds the lock; exiting"
         exit 0
+    fi
+    if [ "$(( $(date +%s) - STARTED_S ))" -gt 60 ]; then
+        log "waited $(( ($(date +%s) - STARTED_S) / 60 )) min for the lock"
     fi
     case "$MODE" in
         sync) sync_worktree; return 0 ;;
@@ -166,7 +173,13 @@ main() {
             sync_worktree
             log "nightly fix window: no new session after $(date -Is -d "@$((STARTED_S + AUTO_UNTIL_SEC))")"
             run_unattended JUDGE_VERIFY_TOPUP "$VERIFY_LOG_FILE" judge-verify --write
+            run_unattended JUDGE_DEPS_FIX "$DEPS_LOG_FILE" judge-deps   # red bot PRs block every update behind them
+            # the log the consoles' judge --auto line points at (`effectiveness/auto_run.py`)
             CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
+            # gaps once a week, as when the pass ran them: the night it ends (Wednesday), `JUDGE_GAPS_DAY`
+            if [ "$(date +%u)" = "${JUDGE_GAPS_DAY:-3}" ]; then
+                run_unattended JUDGE_GAPS_FIX "$GAPS_LOG_FILE" judge-gaps
+            fi
             tidy
             return 0 ;;
         chart)
@@ -182,11 +195,7 @@ main() {
         rc=0
         run_pass "$attempt" || rc=$?
         if [ "$rc" -ne "$EX_TEMPFAIL" ] || [ ! -f "$LIMIT_FILE" ]; then
-            if [ "$rc" -eq 0 ]; then   # red bot PRs first: they block every update behind them
-                run_unattended JUDGE_DEPS_FIX "$DEPS_LOG_FILE" judge-deps
-                # the log the consoles' judge --auto line points at (`effectiveness/auto_run.py`)
-                CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
-                run_unattended JUDGE_GAPS_FIX "$GAPS_LOG_FILE" judge-gaps
+            if [ "$rc" -eq 0 ]; then   # the fixes are the nightly window's (`--fix`)
                 tidy
             fi
             return "$rc"

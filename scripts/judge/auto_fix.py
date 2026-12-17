@@ -63,6 +63,7 @@ from cecelia.effectiveness.claude_cli import (  # noqa: E402
     RateLimited, failure_text, limit_in_text, limit_resets_at, models, rate_limit, read_result, reset_at, resolve_claude_bin,
     synthetic_limit, with_reset)
 from cecelia.effectiveness.agents import ci_state  # noqa: E402
+from cecelia.effectiveness.git_context import merged_pr_heads  # noqa: E402
 from cecelia.effectiveness.attribution import coauthor_line, footer, trailer_lines  # noqa: E402
 from cecelia.effectiveness.claude_sessions import live_sessions, session_stamp, sessions_in  # noqa: E402
 from cecelia.effectiveness.recital import SLUG_PATTERN, reviewer_errors  # noqa: E402
@@ -130,6 +131,15 @@ INFRA_RE = re.compile(r"BlobNotFound|The specified blob does not exist")
 #: and each later run re-checks it, re-running the jobs up to `INFRA_RECHECKS` more times.
 INFRA_RERUNS = 2
 INFRA_RECHECKS = 3
+#: Checks a fix PR neither waits for nor counts: the macOS jobs. GitHub's macOS arm64 pool often can't
+#: take a job ("not acquired by Runner … capacity constraints": cancelled after 15 min, no runner), and
+#: when it can, its API job crashes its backend now and then: on 2026-12-16..17, 11 of 20 fix PRs were
+#: red from macOS alone, one from a real failure. `main` still runs them on every merge, and so does
+#: `verify-macos`, so a macOS-only break still shows, one step later; the PR shows their state.
+NON_GATING_RE = re.compile(r"^macos-")
+#: Fix PRs that may wait to merge before a run opens no new one: past it the fixer only outruns the
+#: merging, and each waiting PR drifts from main (conflicts) and from its bug's evidence.
+OPEN_PR_CAP = 12
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 SESSION_USD = 10.0   # each phase's budget
 #: Recital rounds before a diff that keeps changing goes back to the owner. Interactive sessions
@@ -785,7 +795,7 @@ def watch(pr: str, cwd: pathlib.Path, sh: _t.Callable, *, out: _t.TextIO,
                 step.note = "waiting for the push to reach the PR"
                 _sleep(CI_POLL)
                 continue
-            checks = state.get("statusCheckRollup") or []
+            checks = gating(state.get("statusCheckRollup") or [])
             if state.get("mergeable") == "CONFLICTING":
                 step.failed, step.note = True, "conflicts with main"
                 return "conflict", []
@@ -848,11 +858,31 @@ def failed_logs(failed: _t.Sequence[dict], cwd: pathlib.Path, sh: _t.Callable) -
     return "\n\n".join(parts)
 
 
+def gating(checks: _t.Iterable[dict]) -> list[dict]:
+    """The checks a fix PR waits for and counts: all but `NON_GATING_RE`'s."""
+    return [c for c in checks if not NON_GATING_RE.match(c.get("name") or c.get("context") or "")]
+
+
+def never_ran(check: dict, cwd: pathlib.Path, sh: _t.Callable) -> bool:
+    """A cancelled Actions job no runner ever took (GitHub had none free): nothing of the change ran."""
+    m = _job(check)
+    if (check.get("conclusion") or "").upper() != "CANCELLED" or not m:
+        return False
+    done = sh(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/jobs/{m[2]}", "--jq", '.runner_name // ""'], cwd)
+    return done.returncode == 0 and not (done.stdout or "").strip()
+
+
 def infra_failure(failed: _t.Sequence[dict], cwd: pathlib.Path, sh: _t.Callable) -> bool:
-    """Every failed check is an Actions job that never ran its tests: its log is GitHub's storage error
-    (`INFRA_RE`). Nothing for an agent to read or fix; its jobs are re-run instead. An empty log isn't
-    taken for one: nothing says why it failed."""
-    return bool(failed) and all(INFRA_RE.search(job_log(c, cwd, sh) or "") for c in failed)
+    """Every failed check is an Actions job that never ran its tests: no runner took it (`never_ran`), or
+    its log is GitHub's storage error (`INFRA_RE`). Nothing for an agent to read or fix; its jobs are
+    re-run instead. An empty log isn't taken for one: nothing says why it failed."""
+    return bool(failed) and all(never_ran(c, cwd, sh) or INFRA_RE.search(job_log(c, cwd, sh) or "") for c in failed)
+
+
+def open_fix_prs(cwd: pathlib.Path) -> int | None:
+    """Open PRs from fix branches (`fix-*`); None when `gh` can't say (the cap is then off)."""
+    prs = merged_pr_heads("", str(cwd), state="open", prefix="fix-")
+    return None if prs is None else len(prs)
 
 
 def rerun_failed(failed: _t.Sequence[dict], cwd: pathlib.Path, sh: _t.Callable) -> None:
@@ -1365,12 +1395,12 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             r -= 1
             names = ", ".join(c.get("name") or c.get("context") or "?" for c in red)
             if infra >= INFRA_RERUNS:
-                return stop(f"CI couldn't run on {pr} after {infra} re-run(s): GitHub couldn't serve the "
-                            f"logs of {names} (no test ran)"
+                return stop(f"CI couldn't run on {pr} after {infra} re-run(s): GitHub couldn't run {names} "
+                            f"(no runner, or its storage failed; no test ran)"
                             + ("; the next run checks the PR again" if job.rechecks else ""),
                             stage="ci-infra" if job.rechecks else "pr")
             infra += 1
-            say(f"GitHub's storage failed on {names} (no test ran): re-running them, no agent")
+            say(f"GitHub couldn't run {names} (no test ran): re-running them, no agent")
             rerun_failed(red, tree, sh)
             with _SLOT.lent():   # same head: until the re-run starts, its checks still read failed
                 _sleep(CI_POLL)
@@ -1566,7 +1596,7 @@ def recheck_infra(main: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = defau
         state = pr_state(pr, main, sh)
         if not state or state.get("state") == "MERGED":
             continue
-        checks = state.get("statusCheckRollup") or []
+        checks = gating(state.get("statusCheckRollup") or [])
         verdict = ci_state(checks)
         if state.get("state") == "CLOSED":
             mark(rows, "closed", stage="pr", reason=f"Its PR {pr} was closed while CI waited on a re-run.")
@@ -1675,6 +1705,12 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
                              "reason": why, "pr_url": ""}, auto_log)
     items = _without(items, by_id, done)
     limit = len(items) if limit is None else limit
+    waiting = None if dry_run or not items else open_fix_prs(main)
+    if waiting is not None and waiting + limit > OPEN_PR_CAP:
+        limit = max(0, OPEN_PR_CAP - waiting)
+        print(_col(_DIM, f"  {waiting} fix PR(s) wait to merge (cap {OPEN_PR_CAP}): "
+                         + (f"running {limit}" if limit else "no new session until some merge"),
+                   use_colour=colour), file=out, flush=True)
     n = sum(len(it.get("refs") or [it["ref"]]) for it in items)
     print(_col(_BOLD, "judge-review --auto", use_colour=colour)
           + _col(_DIM, f" · {record['date']} · {n} fix bug(s) in {len(items)} session(s)"
