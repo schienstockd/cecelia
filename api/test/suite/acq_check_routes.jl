@@ -78,6 +78,13 @@
         set_experiment_design!(proj, s.uid, experiment_design_from(Dict("group" => "Test", "expect" => "lower", "expectIn" => "B")))
         @test post(api_acqcheck_plan, Dict("projectUid" => proj.uid, "setUid" => s.uid, "plan" => plan))[1] == 200
         @test occursin("Plan: Measure movement of OT-I (expected lower in B)", entry()) && !occursin("higher in A", entry())
+        # a design saved through its route rewrites the entry now, not at the next plan save
+        rounds = length(_read_bb_meta(proj.uid, id)["acqCheck"]["rounds"])
+        st, _ = post(api_sets_experiment_design_save, Dict("projectUid" => proj.uid, "setUid" => s.uid,
+            "design" => Dict("group" => "Test", "expect" => "higher", "expectIn" => "C")))
+        @test st == 200
+        @test occursin("Plan: Measure movement of OT-I (expected higher in C)", entry()) && !occursin("lower in B", entry())
+        @test length(_read_bb_meta(proj.uid, id)["acqCheck"]["rounds"]) == rounds   # the plan didn't change: no new round
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         rm(tmp; recursive = true, force = true)
