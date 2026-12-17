@@ -254,6 +254,12 @@ end
         # a name this image does not have is an empty answer, not a 400: a segmentation can be absent
         # from some images of a set, and "no populations" is the honest reply for those
         @test isempty(ask("&valueName=nope"))
+        # neither segmentation is tracked: a TRACK-granularity plot reads `live` per track, so it is
+        # offered no live gate (the board validator refuses the same pick, #2950)…
+        trk = ask("&valueName=A&granularity=track")
+        @test !any(p -> p.popType == "live", (p for g in trk for p in g.populations))
+        # …while at cell granularity `live` is the cell-gate token and the gate stays listed
+        @test [p.path for p in ask("&valueName=A&granularity=cell")[1].populations] == ["/qc"]
     finally
         had ? (dirs["projects"] = old) : delete!(dirs, "projects")
         rm(tmp; recursive = true, force = true)
