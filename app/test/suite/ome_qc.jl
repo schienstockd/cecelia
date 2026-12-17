@@ -3559,6 +3559,16 @@ end
     steadyp(a, b) = legacy(irregular = Dict{String,Any}("steadyFrames" => [a, b]))
     @test Cecelia._declared_agrees(steadyp(20, 29), 1.5, 60) && !Cecelia._declared_agrees(steadyp(20, 30), 1.5, 60)
     @test !Cecelia._declared_agrees(legacy(), 1.5, 1)                 # one frame: no gaps, no bound
+    # two frames = ONE gap: the bound is the whole 1 s stamp resolution, so 0.5 s off agrees
+    half_off = Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 12.0))
+    @test Cecelia._declared_agrees(half_off, 12.5, 2)
+    # … as does a steady part one gap long ([4, 5]) inside a longer series
+    @test Cecelia._declared_agrees(legacy(irregular = Dict{String,Any}("steadyFrames" => [4, 5])), 1.5, 60)
+    # the bound is strict: off by exactly the bound (dyadic values, so no rounding) does not agree —
+    # 1 s over one gap, and a declared 0.5 s
+    @test !Cecelia._declared_agrees(Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}("value" => 13.5)), 12.5, 2)
+    @test !Cecelia._declared_agrees(Dict{String,Any}("declaredTimeIncrement" => Dict{String,Any}(
+        "value" => 2.0, "uncertainty" => 0.5)), 1.5, 10)
     @test Cecelia._declared_measured(dt) && !Cecelia._declared_measured(rate) &&
           !Cecelia._declared_measured(Dict{String,Any}())
     # no source file at all: straight to the declared tier at import…

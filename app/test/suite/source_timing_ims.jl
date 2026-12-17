@@ -104,4 +104,17 @@ _ims(p['none'])
     # a declared interval under a second is still an interval
     ok, m, _, _ = fill(tif; dt = declared(0.5))
     @test ok && m["TimeIncrement"] == 0.5
+
+    # the reader FAILS (run_py returns false, no result file — here: a dispatched task whose call
+    # declares no reads/writes, which run_py refuses): nothing was recovered, so the file tier reports
+    # false without throwing and sets nothing, and the declared tier applies. A readable .ims, so only
+    # the failed run explains the result.
+    m = Dict{String,Any}("SizeT" => 5)
+    rec = Base.ScopedValues.with(Cecelia.HPC_DISPATCH => _NoRunnerDispatch()) do
+        Cecelia._recover_ims_time_increment!(m, ims.uniform, mkpath(joinpath(dir, "run", "failed")))
+    end
+    @test rec === false && !haskey(m, "TimeIncrement") && !haskey(m, "TimeIncrementUnit")
+    ok, m, lines, run_dir = Base.ScopedValues.with(() -> fill(ims.uniform), Cecelia.HPC_DISPATCH => _NoRunnerDispatch())
+    @test ok && m["TimeIncrement"] == 99.0 && haskey(m, "TimeIncrementDeclared")
+    @test !any(contains("Declared frame interval not applied"), lines)   # a failed read is not an irregular file
 end
