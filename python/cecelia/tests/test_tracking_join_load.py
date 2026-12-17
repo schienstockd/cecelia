@@ -123,13 +123,41 @@ class TestJoinLoad(unittest.TestCase):
         starts, ends = tu.tracklet_ends(trk)
         self.assertEqual(tu.suggest_dist_thresh(starts, ends, 100, 5, False), 20)
 
+        # one end, one start 40 µm away: every step is healthy, and the largest 1-2-5 step below
+        # 100 µm — or below 52 µm — is 50
+        starts, ends = tu.tracklet_ends([_Tracklet(0, 0.0, 0.0), _Tracklet(1, 40.0, 0.0)])
+        self.assertEqual(tu.suggest_dist_thresh(starts, ends, 100, 5, False), 50)
+        self.assertEqual(tu.suggest_dist_thresh(starts, ends, 52, 5, False), 50)
+
+    def test_a_load_of_exactly_two_is_healthy(self):
+        """Six tracklets end at one spot; four start 15 µm away, two 30 µm away. Per tracklet (12):
+        6*4/12 = exactly 2 joins within 20 µm, 6*6/12 = 3 within 50. Healthy means at most 2, so 20
+        is the suggestion — not 10, the next step down (0 joins)."""
+        trk = [_Tracklet(0, 0.0, 0.0) for _ in range(6)] + \
+              [_Tracklet(1, 15.0, 0.0) for _ in range(4)] + \
+              [_Tracklet(1, -30.0, 0.0), _Tracklet(1, 0.0, 30.0)]
+        starts, ends = tu.tracklet_ends(trk)
+        self.assertEqual(tu.suggest_dist_thresh(starts, ends, 100, 5, False), 20)
+
+    def test_a_load_of_exactly_the_cap_is_solvable(self):
+        """20 tracklets end at one spot, 20 start 0.5 µm away a frame later: 20*20 = 400 links over 40
+        tracklets, exactly 10 per tracklet — at the cap, not over it, so the run goes on, and 1 µm
+        (load 10) is still a suggestion where no 1-2-5 step reaches the healthy 2."""
+        trk = [_Tracklet(0, 0.0, 0.0) for _ in range(20)] + \
+              [_Tracklet(1, 0.5, 0.0) for _ in range(20)]
+        log = _Log()
+        tu.BayesianTrackingUtils(_params(distThresh=5), log)._check_join_load(trk)
+        self.assertTrue(any("10.0 per tracklet" in line for line in log.lines), log.lines)
+        starts, ends = tu.tracklet_ends(trk)
+        self.assertEqual(tu.suggest_dist_thresh(starts, ends, 2, 5, False), tu.MIN_DIST_THRESH)
+
     def test_branching_hint_only_when_no_distance_is_enough(self):
         # one end, 30 starts within 1 µm: 30 links + 435 divisions over 31 tracklets, at any distance
         crowded = [_Tracklet(0, 0.0, 0.0)] + [_Tracklet(1, 0.03 * k, 0.0) for k in range(30)]
         utils = tu.BayesianTrackingUtils(_params(distThresh=5, trackBranching=True), _Log())
         with self.assertRaises(SystemExit) as stop:
             utils._check_join_load(crowded)
-        self.assertIn("turn off Track branching", str(stop.exception))
+        self.assertIn("lower Time threshold or turn off Track branching.", str(stop.exception))
         self.assertIn("even 1 µm is too far", str(stop.exception))
 
         # one partner within 2 µm, 30 more 3-4 µm out: 2 µm fits, so no branching hint
