@@ -134,9 +134,11 @@ def _channel_name_to_raw(var_names, chans):
 
 def _legacy_placeholder_shift(want: str, have: str) -> bool:
     """A pick in the old reader's 0-based placeholder spelling (`Ch1` = channel 1) that matches a channel
-    only in another case (`CH1`, channel 0) names a different channel: never resolve it. Mirror of the
-    Julia `_legacy_placeholder_shift` (`label_props.jl`)."""
-    return want != have and re.search(r"(?:^|_)Ch\d+$", want) is not None
+    only in another case (`CH1`, channel 0) names a different channel: never resolve it. Both ways round —
+    a kept `Ch1` here (ZEN's channel 0, or a register output's off-position legacy `Ch1`) is not matched by
+    a `CH1` pick either. Mirror of the Julia `_legacy_placeholder_shift` (`label_props.jl`)."""
+    pat = r"(?:^|_)Ch\d+$"
+    return want != have and (re.search(pat, want) is not None or re.search(pat, have) is not None)
 
 
 class LabelPropsView:

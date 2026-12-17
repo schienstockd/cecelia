@@ -389,9 +389,13 @@ end
 # A pick saved as the old reader's 0-based placeholder (`Ch1` = channel 1, optionally `nuc_`-prefixed)
 # that matches a channel only in another case (`CH1`, channel 0 — how those images' names now read, and
 # bioformats2raw's label) is the same spelling for a different channel: report it, never resolve it.
-# An exact-case `Ch1` (ZEN's own channel 0) still resolves — the string alone can't say which it meant.
+# Both ways round: a kept `Ch1` on this image (ZEN's channel 0, or a legacy placeholder off its own
+# position — a register output's `Ch0 (cycle 1), Ch0 (cycle 2), Ch1`, where `Ch1` is a cycle's channel 1)
+# is not matched by a `CH1`/`ch1` pick either. An exact-case `Ch1` still resolves — the string alone
+# can't say which it meant.
+const _CH_PLACEHOLDER = r"(?:^|_)Ch\d+$"
 _legacy_placeholder_shift(want::AbstractString, have::AbstractString) =
-    want != have && occursin(r"(?:^|_)Ch\d+$", want)
+    want != have && (occursin(_CH_PLACEHOLDER, want) || occursin(_CH_PLACEHOLDER, have))
 
 # The raw columns channel name `c` sits on (`_channel_label_index` `ix`, names `chans`), or `nothing` —
 # the ONE name lookup behind `resolve_channel_columns`, `as_df` and `selectable_cols`.
@@ -474,8 +478,8 @@ kept (a raw name, `area`, …); a channel name — any case, optionally prefixed
 per-track aggregate suffix (`CD4.mean`, one of `_TRACK_NUM_AGG_SUFFIXES`) — becomes the raw column it sits on here; anything else passes through
 (an obs column, a track-table column; the read decides whether it exists). `problems` holds
 `(column, channel, why)` with `why = :ambiguous` when the name sits on more than one channel here, and
-`:absent` for an old 0-based `Ch<n>` pick that matches a channel only in another case (`CH<n>` is a
-different channel — `_legacy_placeholder_shift`). Any other name on NO channel here is not a problem at
+`:absent` when a `Ch<n>` spelling, on either side, matches only in another case (`Ch1` vs `CH1` may be
+different channels — `_legacy_placeholder_shift`). Any other name on NO channel here is not a problem at
 this level — it may be an obs column; callers that know it is a channel check with `selectable_cols`
 (`missing_columns`).
 """
