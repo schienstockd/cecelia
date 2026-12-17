@@ -304,6 +304,34 @@
         end
     end
 
+    # NGFF v0.4 (https://ngff.openmicroscopy.org/0.4/#multiscale-md): a dataset's `scale` transform holds
+    # one value per axis. A dataset with no `coordinateTransformations` (the v0.1–v0.3 dataset shape,
+    # `{"path": "0"}`) has no scale at all, and a scale whose length differs from the axes is not aligned
+    # to them — both read as "no scale", never as an error or a misindexed value.
+    @testset "_ngff_axes_scale: no scale transform / wrong-length scale → nothing" begin
+        ms(json) = first(JSON3.read(json)[:multiscales])
+        axes_json = """[{"name":"z","type":"space","unit":"micrometer"},
+                        {"name":"Y","type":"space"},{"name":"x","type":"space","unit":"micrometer"}]"""
+        no_ct = ms("""{"multiscales":[{"axes":$axes_json,"datasets":[{"path":"0"}]}]}""")
+        axes, units, scale = Cecelia._ngff_axes_scale(no_ct)
+        @test axes == ["z", "y", "x"] && units == ["micrometer", nothing, "micrometer"]
+        @test scale === nothing
+        only_translation = ms("""{"multiscales":[{"axes":$axes_json,"datasets":[{"path":"0",
+            "coordinateTransformations":[{"type":"translation","translation":[0,0,0]}]}]}]}""")
+        @test Cecelia._ngff_axes_scale(only_translation)[3] === nothing
+        no_datasets = ms("""{"multiscales":[{"axes":$axes_json}]}""")
+        @test Cecelia._ngff_axes_scale(no_datasets)[3] === nothing
+        short = ms("""{"multiscales":[{"axes":$axes_json,"datasets":[{"path":"0",
+            "coordinateTransformations":[{"type":"scale","scale":[0.5,0.5]}]}]}]}""")
+        @test Cecelia._ngff_axes_scale(short)[3] === nothing
+        long = ms("""{"multiscales":[{"axes":$axes_json,"datasets":[{"path":"0",
+            "coordinateTransformations":[{"type":"scale","scale":[1.0,2.0,0.5,0.5]}]}]}]}""")
+        @test Cecelia._ngff_axes_scale(long)[3] === nothing
+        aligned = ms("""{"multiscales":[{"axes":$axes_json,"datasets":[{"path":"0",
+            "coordinateTransformations":[{"type":"scale","scale":[2,0.5,0.25]}]}]}]}""")
+        @test Cecelia._ngff_axes_scale(aligned)[3] == [2.0, 0.5, 0.25]
+    end
+
     # A time-lapse z-stack imported before per-axis units: the import synced its meta into the store,
     # writing the shared µm onto z, so the store now reads z = 2000 micrometer and the repair above has
     # nothing to go on. Resync leaves Z at 2000, so QC must say the unit may be unconverted.
