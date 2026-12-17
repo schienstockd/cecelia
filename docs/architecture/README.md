@@ -58,8 +58,8 @@ come) carries `# ARCH-EXEMPT: <reason>` on its line in `api/src/server.jl`; it i
 reason in `boundaries_reference.md` and counted by neither this test nor the weekly judge. Nothing
 else can be exempted: any other false alarm is fixed by making the name visible to the extractor.
 
-**Closing them is scheduled, not hoped for.** Each weekly judge pass ends with `judge-gaps`: the
-easiest few gaps, one unattended session and PR each, never merged by itself. Gaps that need a
+**Closing them is scheduled, not hoped for.** Once a week, the night the judge pass ends, the nightly
+fix window runs `judge-gaps`: the easiest few gaps, one unattended session and PR each, never merged by itself. Gaps that need a
 decision (deleting a route nobody calls, a design choice) come back to the maintainer instead.
 [`docs/ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) → *Coherence gaps*.
 

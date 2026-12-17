@@ -376,8 +376,8 @@ follows (`retry`: attempts left in `JUDGE_RETRY_LEFT`, and the reset at most 8h 
 does it opens no FAILED PR. The failure record is still written; the retry's pass record replaces
 it. The attempt that gives up opens the FAILED PR as before. A retry pins the same commit: the timer
 runs `--ref HEAD` in the judge worktree, and a pass stopped by the limit never commits there. The
-wrapper **keeps the cron lock through the wait**, so the nightly agent run is skipped: it would hit
-the same limit. The unit's `TimeoutStartSec=12h` covers one wait, then `judge-review --auto` (*After every pass*). Any other failed judge call
+wrapper **keeps the cron lock through the wait**, so the nightly fix window waits behind it (up to its
+own deadline): it would hit the same limit. The unit's `TimeoutStartSec=12h` covers the waits. Any other failed judge call
 doesn't stop the pass; the record's `run.failed` names the step, and the record and PR say that
 step didn't run instead of reporting a quiet week. The recital console warns when the newest record
 is more than 9 days old or failed, and when the backlog grew two passes in a row (`judge_staleness.py`).
@@ -452,14 +452,30 @@ add one comment (your words, defused like a body; on a bug filed that pass, righ
 create), and `[f]` labels it `in-progress` for one pass. A bug over the pass's create cap says
 *issue not filed yet*.
 
-**Every night: `nightly-fix.timer`.** At 00:45 `cron_pass.sh --fix` first verifies the bugs the pass's
-verify cap left waiting on the newest record (`judge-verify --write`, against origin/main, the same $20 cap,
-`verify-*.log`): unverified, `--auto` can't take them, and they used to reach you as cards (55 of the
-12-08 pass's). The verdicts go into the record; a new `decide` joins your queue. Then it runs `--auto` on
-the newest record, starting no session (and no verify agent) after 04:45, so the usage window it opens resets before the morning. It skips a
-night the judge pass (or a hand-started `--auto`) is running. Costs are each call's share: a resumed
-`claude -p` reports its session's running total, which earlier runs added up once per phase
-(`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
+**Who does what.** The weekly pass finds and sorts: sweep, verify, impact tags, the issue mirror, the
+rules, the request ledger. It opens no fix PR. Every fix session runs in the nightly window, so one
+place opens PRs, and a pass that runs long or hits the usage limit never costs a night of fixing.
+
+**Every night: `nightly-fix.timer`.** At 00:45 `cron_pass.sh --fix` runs, in order:
+
+1. **Intake and verify** (`judge-verify --write`, `verify-*.log`): the agent-found issues filed since the
+   pass join the newest record as open bugs (`agent_found.take_in`), so one filed on a Thursday is fixable
+   that night, not after the next pass; then the bugs the pass's verify cap left waiting, and those, are
+   verified against origin/main (the same $20 cap). Unverified, `--auto` can't take them, and they used to
+   reach you as cards (55 of the 12-08 pass's). A new `decide` joins your queue.
+2. **Red dependency PRs** (`judge-deps`, below).
+3. **`--auto`** on the newest record. It first re-checks the PRs earlier runs left at `ci-infra`, and
+   opens no new session while `OPEN_PR_CAP` (12) fix PRs wait to merge: past that the fixer only outruns
+   the merging, and the waiting PRs drift into conflicts.
+4. **Coherence gaps** (`judge-gaps`, below), only the night the weekly pass ends (`JUDGE_GAPS_DAY`, ISO
+   weekday 3): still three a week.
+5. **The tidy.**
+
+None starts a session (or a verify agent) after 04:45, so the usage window it opens resets before the
+morning. A night the weekly pass still holds the lock, the window waits for it, up to that deadline,
+instead of skipping; a hand-started `--auto` holding `auto_run.lock` still makes it start nothing. Costs
+are each call's share: a resumed `claude -p` reports its session's running total, which earlier runs
+added up once per phase (`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
 
 **Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every `fix` bug whose
 impact is `result`, `user` or `convention` (worst first) and every `decide` bug you answered `open`
@@ -482,7 +498,11 @@ so the rounds settle. Up to
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main
-as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. A job whose
+as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. The macOS
+jobs don't gate a fix PR (`NON_GATING_RE`): it neither waits for nor counts them, because GitHub's macOS
+arm64 pool often takes no job at all (11 of the 20 fix PRs of 2026-12-16..17 were red from macOS
+alone). `main` and `verify-macos` still run them on every merge, and the PR shows their state. A job no
+runner took (cancelled, no runner: `never_ran`) or whose
 log is GitHub's `BlobNotFound` storage error never ran its tests: no agent and no round, its jobs are
 re-run (`INFRA_RERUNS`, 2); still lost, the PR is left open at stage `ci-infra`, and each later run looks
 again (`recheck_infra`): green, its bugs are fixed; lost again, re-run (`INFRA_RECHECKS`, 3 runs);
@@ -510,13 +530,6 @@ reviewers are `claude -p` runs, which need the network), so this was deferred un
 routinely carried 5+ `fix` bugs (14 on 2026-10-09). The `[f]` sessions it was measured against had
 you in them; read the first few auto PRs for sibling call sites the agent missed.
 
-**After every pass.** The timer's pass (`cron_pass.sh`) runs `judge-review --auto` itself once the pass
-succeeds: no limit, on the record just written, under the same cron lock, logged to
-`~/.cecelia-effectiveness/cron/auto-*.log`. It starts no session 8h after the pass began (`--until`), so
-the last one (up to ~4h, CI included) ends inside the unit's 12h timeout instead of being killed mid-way. Its exit never changes
-the pass's: a failed session, the usage limit or the deadline leaves the rest for next week.
-`Environment=JUDGE_AUTO_FIX=0` in the unit (`systemctl --user edit weekly-judge.service`) skips it.
-
 **Run by hand, and where it is.** A run outlives the terminal it was started from: it ignores the
 hangup, and when the terminal goes its output moves to `cron/auto-<ts>-terminal-lost.log` (a closed
 tab once ended a run after two sessions). `--detach` starts it in the background straight away,
@@ -527,7 +540,7 @@ and `pixi run agents` show it as one line under the header: running (sessions do
 the bug it is on, the deadline, the log), finished and how (for 12 h), or **died**: the process gone
 with no end written, which a kill or a lost machine looks like, with the log to read.
 
-**Red dependency PRs.** Before `--auto`, the same pass runs `judge-deps` (`scripts/judge/deps_fix.py`)
+**Red dependency PRs.** Each night, before `--auto`, the window runs `judge-deps` (`scripts/judge/deps_fix.py`)
 on every open Dependabot or `update-deps` PR whose CI finished red. A green bot PR is yours to merge; a
 red one means a bump broke something, and finding which is the work this takes off you. One session per
 PR, through the same pipeline as `--auto` (`auto_fix.run_job`: fence, recital rounds, PR, CI rounds):
@@ -546,7 +559,7 @@ PR, through the same pipeline as `--auto` (`auto_fix.run_job`: fence, recital ro
   bump gets a fresh try. A worktree left from an earlier try (`cecelia-deps-<n>`) blocks a retry until
   you remove it.
 
-Logged to `cron/deps-*.log`, under the same 8h deadline; `Environment=JUDGE_DEPS_FIX=0` skips it.
+Logged to `cron/deps-*.log`, under the window's deadline; `Environment=JUDGE_DEPS_FIX=0` skips it.
 
 A bug you started a fix session for isn't offered again. The next pass marks it `gone` once the fix
 has merged; if it hasn't, the bug is still open there and back on the list. The bugs are also in
@@ -556,12 +569,12 @@ The rules-only PR only carries `EFFECTIVENESS.md` to main: merge it whenever, an
 proposals in `judge-review`.
 
 
-**Coherence gaps.** Last, after `--auto`, the same pass runs `judge-gaps` (`scripts/judge/gaps_fix.py`):
+**Coherence gaps.** Last, after `--auto`, on the night the weekly pass ends, the window runs `judge-gaps` (`scripts/judge/gaps_fix.py`):
 the gaps `docs/architecture/gaps.md` lists — where the code breaks its declared rules (two ends of a
 boundary that don't match, a Julia call up the layer order, the viewer engine reaching into an app store,
 an import loop). `test_architecture_gaps.py` already stops the list from growing; this makes it shrink.
 
-- The easiest few a pass (`WEEKLY` = 3, or `--limit N`): broken ends first, then in `gaps.md` order.
+- The easiest few a week (`WEEKLY` = 3, or `--limit N`): broken ends first, then in `gaps.md` order.
   `route-uncalled` is never taken: deleting a route, or keeping it for a consumer to come, is yours.
 - One session and PR per gap, off main, through the same pipeline as `--auto` (`auto_fix.run_job`). The
   agent closes the gap, regenerates the views, lowers the ceiling (`pixi run arch-gaps-baseline`) and
@@ -579,7 +592,7 @@ last week's ledger PR is open it does nothing; after it merges, the next run mar
 `published` and the ones you cut `withheld`. `JUDGE_REQUESTS=0` in the unit skips it; log
 `cron/requests-*.log`. Design: [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).
 
-**The tidy.** Last, after a pass's fixers and after the nightly fix window, `cron_pass.sh` runs
+**The tidy.** Last, after a pass and after the nightly fix window, `cron_pass.sh` runs
 `pixi run park-finish` (stops the parked sessions released at 20:00 whose PR merged:
 [`../todo/PARK_RELEASE_PLAN.md`](../todo/PARK_RELEASE_PLAN.md)) and then
 `pixi run prune-worktrees --remove`, which takes the merged, clean, unused worktrees, the fix agent's

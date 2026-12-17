@@ -261,6 +261,22 @@ class LandedTest(_AutoFixture):
         self.assertIn("desc B1", text)   # the card, as the `[f]` queue shows it
         self.assertLess(text.index("desc B1"), text.index("── 1 session(s)"))
 
+    def test_open_fix_prs_past_the_cap_start_fewer_or_no_sessions(self):
+        record = self.build(bugs=[_bug("B1", verify=FIX), _bug("B4", verify=FIX, file="c.py", branch="feat/y")])
+        for waiting, ran_n, said in ((self.af.OPEN_PR_CAP - 1, 1, "running 1"),
+                                     (self.af.OPEN_PR_CAP, 0, "no new session until some merge"),
+                                     (None, 2, None)):   # gh can't say: no cap
+            with self.subTest(waiting=waiting):
+                out = io.StringIO()
+                with mock.patch.object(self.af, "landed", return_value={}), \
+                        mock.patch.object(self.af, "open_fix_prs", return_value=waiting), \
+                        mock.patch.object(self.af, "work_one", return_value=0.0) as work:
+                    self.af.run(record, out=out, path=self.log, auto_log=self.auto, main=self.main,
+                                sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+                self.assertEqual(work.call_count, ran_n)
+                if said:
+                    self.assertIn(said, out.getvalue())
+
     def test_with_no_limit_it_works_every_bundle_and_a_handed_back_one_costs_none(self):
         record = self.build(bugs=[_bug("B1", verify=FIX), _bug("B4", verify=FIX, file="c.py", branch="feat/y"),
                                   _bug("B5", verify=FIX, file="d.py", branch="feat/z")])
@@ -1020,7 +1036,7 @@ class WorkTest(_AutoFixture):
         _, out = self.work(_answer(), {"tags": []})
         self.assertEqual(len(self.prompts), 2)   # the fix and its tags: no CI session
         self.assertIn(["gh", "run", "rerun", "5", "--failed"], self.calls)
-        self.assertIn("GitHub's storage failed on py (no test ran): re-running them, no agent", out)
+        self.assertIn("GitHub couldn't run py (no test ran): re-running them, no agent", out)
         self.assertIn("green and mergeable", out)
         self.assertEqual([r["value"] for r in self.rv.read_reviews(self.log)], ["fix_session"])
 
@@ -1517,6 +1533,37 @@ class ExpireTest(_AutoFixture):
             self.assertIn(self.af.NARROW_BRIEF, later)
             self.assertNotIn("**plausible**", later)
 
+
+
+class GatingTest(unittest.TestCase):
+    """macOS checks don't gate a fix PR; a job no runner took is GitHub's, not the change's."""
+    af = _load("auto_fix")
+
+    @staticmethod
+    def sh(*outs):
+        outs = list(outs)
+        return lambda argv, cwd, **k: subprocess.CompletedProcess(argv, *(outs.pop(0) if len(outs) > 1 else outs[0]))
+
+    def test_macos_checks_are_neither_waited_for_nor_counted(self):
+        view = {"statusCheckRollup": [_check("ubuntu-latest — py"), _check("macos-latest — py", "FAILURE"),
+                                      _check("macos-latest — julia", None, "QUEUED")], "mergeable": "MERGEABLE"}
+        verdict, red = self.af.watch("pr", pathlib.Path("."), self.sh((0, json.dumps(view), "")), out=io.StringIO())
+        self.assertEqual((verdict, red), ("pass", []))
+
+    def test_a_cancelled_job_no_runner_took_never_ran(self):
+        cancelled = _check("windows-latest — py", "CANCELLED", job=3)
+        self.assertTrue(self.af.never_ran(cancelled, pathlib.Path("."), self.sh((0, "\n", ""))))
+        self.assertFalse(self.af.never_ran(cancelled, pathlib.Path("."), self.sh((0, "GitHub Actions 1\n", ""))))
+        self.assertFalse(self.af.never_ran(cancelled, pathlib.Path("."), self.sh((1, "", "HTTP 502"))))
+        self.assertFalse(self.af.never_ran(_check("py", "FAILURE", job=3), pathlib.Path("."), self.sh((0, "", ""))))
+        self.assertTrue(self.af.infra_failure([cancelled], pathlib.Path("."), self.sh((0, "", ""))))
+
+    def test_open_fix_prs_counts_and_none_when_gh_cant_say(self):
+        with mock.patch.object(self.af, "merged_pr_heads", return_value=[{"headRefName": "fix-a"}] * 2) as heads:
+            self.assertEqual(self.af.open_fix_prs(pathlib.Path(".")), 2)
+        self.assertEqual((heads.call_args.kwargs["state"], heads.call_args.kwargs["prefix"]), ("open", "fix-"))
+        with mock.patch.object(self.af, "merged_pr_heads", return_value=None):
+            self.assertIsNone(self.af.open_fix_prs(pathlib.Path(".")))
 
 if __name__ == "__main__":
     unittest.main()
