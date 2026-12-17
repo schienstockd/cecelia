@@ -1,5 +1,5 @@
-import { ref, computed, provide, type Ref } from 'vue'
-import { CANVAS_SNAP_KEY, CANVAS_HOST_KEY } from './useFloatingPanel'
+import { ref, computed, provide, reactive, type Ref } from 'vue'
+import { CANVAS_SNAP_KEY, CANVAS_HOST_KEY, CANVAS_TRAY_KEY, type CanvasTray } from './useFloatingPanel'
 import { useCanvasPanels } from './useCanvasPanels'
 import { useCanvasWorkspace } from './useCanvasWorkspace'
 import { useCanvasZoom, CANVAS_ZOOM_KEY } from './useCanvasZoom'
@@ -50,6 +50,23 @@ export function useFloatingCanvas<S>(
   provide(CANVAS_SNAP_KEY, () => snap.value)
   // Maximise: a panel fills the canvas's outer box (the scroll viewport's parent, unzoomed) — see CanvasPanel.
   provide(CANVAS_HOST_KEY, computed(() => canvasEl.value?.parentElement ?? null))
+  // Minimise: the flag lives on the panel item (persisted, skipped by Tile/Cascade); the tray strip in
+  // FloatingCanvasHost lists the minimised panels by the titles they report here.
+  const titles = reactive(new Map<string, string>())
+  const idOf = (persistKey: string) => {
+    const pre = `${canvas.keyRef.value}:`
+    return persistKey.startsWith(pre) ? Number(persistKey.slice(pre.length)) : NaN
+  }
+  const tray: CanvasTray = {
+    isMinimised: k => !!canvas.panels.value.find(p => p.id === idOf(k))?.minimised,
+    setMinimised: (k, on) => { const id = idOf(k); if (!Number.isNaN(id)) canvas.setMinimised(id, on) },
+    setTitle: (k, t) => { if (t === null) titles.delete(k); else titles.set(k, t) },
+    items: computed(() => canvas.panels.value.filter(p => p.minimised).map(p => {
+      const key = `${canvas.keyRef.value}:${p.id}`
+      return { key, title: titles.get(key) ?? `Plot ${p.id}` }
+    })),
+  }
+  provide(CANVAS_TRAY_KEY, tray)
   const workspace = useCanvasWorkspace(canvasEl, zoomApi.zoom, () => canvas.contentBounds.value)
 
   return {
@@ -70,6 +87,7 @@ export function useFloatingCanvas<S>(
     arrangeGrid: canvas.arrangeGrid,
     arrangeRows: canvas.arrangeRows,
     arrangeCascade: canvas.arrangeCascade,
+    setMinimised: canvas.setMinimised,
     contentBounds: canvas.contentBounds,
     // useCanvasZoom
     zoom: zoomApi.zoom,

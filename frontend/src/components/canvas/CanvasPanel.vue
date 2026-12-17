@@ -8,7 +8,7 @@
 -->
 <script setup lang="ts">
 import { ref, computed, inject, onMounted, onBeforeUnmount, onUpdated, nextTick, useTemplateRef, watch, useSlots } from 'vue'
-import { useFloatingPanel, CANVAS_HOST_KEY, type ArrangeCmd } from '../../composables/useFloatingPanel'
+import { useFloatingPanel, CANVAS_HOST_KEY, CANVAS_TRAY_KEY, type ArrangeCmd } from '../../composables/useFloatingPanel'
 import { useResizeHandles } from '../../composables/useResizeHandles'
 import { useCanvasPanelsStore } from '../../stores/canvasPanels'
 import { useInjectedZoom } from '../../composables/useCanvasZoom'
@@ -197,6 +197,8 @@ function measureMax() {
   const sc = scrollerOf(host)
   maxH.value = Math.min(host.clientHeight, sc ? sc.clientHeight : window.innerHeight)
 }
+// scheduled, like every observer write in this file: the size lands on the panel the next frame
+const maxFrame = rafCoalesce(measureMax)
 function setMaximised(on: boolean) {
   if (on && !canMaximise.value) return
   maximised.value = on
@@ -206,7 +208,7 @@ function setMaximised(on: boolean) {
   measureMax()
   const host = canvasHost!.value!, sc = scrollerOf(host)
   if (typeof ResizeObserver !== 'undefined') {
-    maxRo = new ResizeObserver(measureMax)
+    maxRo = new ResizeObserver(() => maxFrame.schedule())
     maxRo.observe(host); if (sc) maxRo.observe(sc)
   }
   emit('activate', props.index)
@@ -219,6 +221,25 @@ function onHeadDblClick(e: MouseEvent) {
 }
 // Tile/Cascade lays out every panel — a maximised one included — so it comes back first
 watch(() => props.arrange, () => { if (maximised.value) setMaximised(false) })
+// ── minimise ──
+// Off to the canvas's tray (FloatingCanvasHost): the flag lives on the panel item, persisted and skipped
+// by Tile/Cascade. The panel stays mounted and keeps its size — only hidden — so its plot, its settings
+// and the exports Claude asks for (`get_plot_image` re-renders from the exporter) all carry on.
+const tray = inject(CANVAS_TRAY_KEY, null)
+const canMinimise = computed(() => !props.docked && !!tray && !!props.persistKey)
+const minimised = computed(() => canMinimise.value && tray!.isMinimised(props.persistKey!))
+function minimise() {
+  if (!canMinimise.value) return
+  if (maximised.value) setMaximised(false)   // comes back from the tray at its own size
+  tray!.setMinimised(props.persistKey!, true)
+}
+watch(() => [props.persistKey, props.title] as const, ([k, t], old) => {
+  if (!tray) return
+  if (old?.[0] && old[0] !== k) tray.setTitle(old[0], null)
+  if (k) tray.setTitle(k, t)
+}, { immediate: true })
+onBeforeUnmount(() => { if (tray && props.persistKey) tray.setTitle(props.persistKey, null) })
+
 const panelStyle = computed(() =>
   props.docked ? undefined
   : maximised.value ? { '--panel-max-h': maxH.value + 'px' }
@@ -263,7 +284,7 @@ onMounted(() => {
     ro = new ResizeObserver(() => { if (root.value?.isConnected) squareFrame.schedule() }); ro.observe(root.value)   // covers manual resize
   }
 })
-onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo?.disconnect(); maxRo = null })
+onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo?.disconnect(); maxRo = null; maxFrame.cancel() })
 </script>
 
 <template>
@@ -272,9 +293,9 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo
        wrapper is `display: contents` and the panel sits in the zoomed workspace as before -->
   <Teleport :to="maxTarget" :disabled="!maximised">
   <div :class="maximised ? 'panel-max-layer' : 'panel-max-off'">
-  <div ref="root" class="panel" :data-guide="persistKey ? `plot:${persistKey}` : undefined"
-       :data-snap-panel="docked || maximised ? undefined : ''"
-       :class="{ active, collapsed, docked, maximised,
+  <div ref="root" class="panel" :data-guide="persistKey && !minimised ? `plot:${persistKey}` : undefined"
+       :data-snap-panel="docked || maximised || minimised ? undefined : ''"
+       :class="{ active, collapsed, docked, maximised, minimised,
                                           'controls-pinned': chromeMode === 'visible',
                                           'controls-hidden': chromeMode === 'hidden' }"
        :style="panelStyle" @mousedown="emit('activate', index)" v-bind="$attrs">
@@ -297,6 +318,10 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo
       <AddToKiwiButton v-if="isLivePlot && !collapsed" class="panel-btn" size="dense"
                        :kiwi-ref="{ kind: 'plot', plotId: persistKey! }" />
       <PlotNotesButton v-if="notesKey" class="panel-btn" :plot-id="notesKey" />
+      <button v-if="canMinimise" class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-minimise"
+              v-tooltip.bottom="'Minimise'" @mousedown.stop @click.stop="minimise">
+        <i class="pi pi-window-tray" />
+      </button>
       <button v-if="canMaximise" class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-maximise"
               v-tooltip.bottom="maximised ? 'Restore' : 'Maximise'" @mousedown.stop @click.stop="toggleMaximise">
         <i :class="maximised ? 'pi pi-window-minimize' : 'pi pi-window-maximize'" />
@@ -359,6 +384,8 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo
 .panel.maximised { position: sticky; top: 0; width: 100% !important; height: var(--panel-max-h) !important;
   min-width: 0; min-height: 0; pointer-events: auto; border-radius: 0; }
 .panel.maximised .panel-head { cursor: default; }
+/* minimised: hidden in place, size kept (nothing re-lays-out, the plot keeps rendering) — see `minimise` */
+.panel.minimised { visibility: hidden; pointer-events: none; }
 /* collapsed: box shrinks to just the header (overrides any inline/resized height); handles hidden via v-if */
 .panel.collapsed { height: auto !important; min-height: 0 !important; }
 .panel-head { display: flex; align-items: center; gap: var(--cc-space-sm); padding: var(--cc-head-pad); cursor: move;

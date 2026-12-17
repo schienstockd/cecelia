@@ -61,3 +61,17 @@ describe('canvasPanels autosave', () => {
     expect(saved.panels[0].state).toEqual({ vis: { opts: { size: 3 } } })
   })
 })
+
+// A plot addressed from outside its canvas (Kiwi marking a point on it) comes out of the tray by its key.
+describe('canvasPanels.showPanel', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+  it('un-minimises exactly the panel the persist key names', () => {
+    const store = useCanvasPanelsStore()
+    const e = store.ensure(KEY)
+    e.panels.push({ id: 1, arrange: null, state: {}, minimised: true }, { id: 12, arrange: null, state: {}, minimised: true })
+    store.showPanel(`${KEY}:12`)
+    expect(e.panels.map(p => p.minimised)).toEqual([true, false])
+    store.showPanel('summary:other:IMG9:1')                       // another canvas: nothing to do
+    expect(e.panels[0]!.minimised).toBe(true)
+  })
+})
