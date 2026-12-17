@@ -110,3 +110,23 @@ class InstallTimersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnitPathTest(unittest.TestCase):
+    """Every judge unit that sets PATH reaches the repo's Node through fnm, ahead of /usr/bin.
+
+    pixi has no nodejs: a pass that ends in `judge-review --auto` runs `bootstrap-worktree` (`npm ci`)
+    and fix sessions that run vitest, and the system's /usr/bin/node is older than `.node-version`.
+    """
+    FNM = "%h/.local/share/fnm/aliases/default/bin"
+
+    def test_every_unit_path_puts_fnm_before_the_system_node(self):
+        units = sorted((pathlib.Path(__file__).resolve().parents[3] / timers.UNITS_SUBDIR).glob("*.service"))
+        self.assertTrue(units)
+        for unit in units:
+            for line in unit.read_text(encoding="utf-8").splitlines():
+                if line.startswith("Environment=PATH="):
+                    path = line.removeprefix("Environment=PATH=").split(":")
+                    with self.subTest(unit=unit.name):
+                        self.assertIn(self.FNM, path)
+                        self.assertLess(path.index(self.FNM), path.index("/usr/bin"))

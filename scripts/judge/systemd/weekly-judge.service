@@ -12,8 +12,11 @@ Type=oneshot
 Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
 # PATH must include `pixi` (~/.pixi/bin) and `claude` (~/.local/bin). Adjust with
 # `systemctl --user edit weekly-judge.service` if either lives elsewhere. `julia` needn't be: every
-# `pixi run` appends ~/.juliaup/bin when PATH has none (scripts/activate_juliaup.sh).
-Environment=PATH=%h/.pixi/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# `pixi run` appends ~/.juliaup/bin when PATH has none (scripts/activate_juliaup.sh). Node is: pixi
+# has no nodejs, and `judge-review --auto` runs `bootstrap-worktree` (`npm ci`) and fix sessions that
+# test the frontend. fnm's default alias puts the repo's Node (.node-version) ahead of the system's
+# older /usr/bin/node.
+Environment=PATH=%h/.pixi/bin:%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Reset it to origin/main first, so every pass runs today's code (cron_pass.sh `--sync`: fetch with
 # retries, detach, reset, under the cron lock).
 ExecStartPre=/bin/bash -c 'exec "$${REPO}/scripts/judge/cron_pass.sh" --sync'
