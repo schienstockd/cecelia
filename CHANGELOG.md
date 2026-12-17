@@ -29,6 +29,10 @@ These change results when old work is re-run:
 - **Label correction** rewrites the halo and nucleus stores too: no ghost rings around deleted or merged cells. Stale rings from earlier corrections go at the next one.
 - **Plot CSV per replicate** now has `replicate`, `n_images` and image attribute columns, not a replicate key under `uID`.
 
+### Added
+
+- **Cluster tracks / cells → Transformation → Only these**: log just the picked measures (speed, displacement), not angles. Empty logs all, as before.
+
 ## [0.2.14] — 2026-12-04
 
 ### Read this first
