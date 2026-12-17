@@ -658,16 +658,11 @@ function api_task_fun_params_sources(req::HTTP.Request)
         # 2. run log — retroactive backfill and provider of the `at` timestamp. Newest-first so the
         # first hit per name wins. `task` is nil for an unknown fun, so no log walk at all.
         if !isnothing(task)
+            tasks = Dict{String,Any}(String(fun) => task)   # already resolved: no second lookup
             for e in Iterators.reverse(read_run_log(obj_meta_dir(proj_root, uid)))
                 run_entry_status(e) == "done" || continue
                 string(get(e, "fun", get(e, :fun, ""))) == String(fun) || continue
-                p = get(e, "params", get(e, :params, nothing))
-                p isa AbstractDict || continue
-                params = Dict{String,Any}(String(k) => v for (k, v) in p)
-                # the log keeps `valueName` on the entry, not in params; tracking's name IS that input
-                vn = string(get(e, "valueName", get(e, :valueName, "")))
-                isempty(vn) || (params["valueName"] = vn)
-                name = Cecelia.task_params_name(task, params)
+                name = run_entry_output_name(e; tasks)    # what it wrote (tracking: the input it wrote into)
                 isempty(name) && continue
                 at = string(get(e, "at", get(e, :at, "")))
                 cur = get(seen, name, nothing)

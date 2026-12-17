@@ -454,6 +454,8 @@ class TaskStatesHistoryFallback(unittest.TestCase):
         row = {"fun": "segment.cellpose", "imageUid": "img1", "at": "2026-10-27T10:00:05", "runStatus": "failed"}
         def reply(method, route, params=None, *a, **k):
             if route == "/api/tasks/history":
+                # narrowed on the route, not paged project-wide
+                assert params["fun"] == "segment.cellpose" and params["imageUid"] == "img1", params
                 return ({"history": [row], "total": 201, "truncated": False} if params["limit"] == 201
                         else {"history": [], "total": 201, "truncated": True})
             return []

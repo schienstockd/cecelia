@@ -509,10 +509,13 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
                 # a run — never let it stand in for the task's outcome
                 return row.get("fun") == fun and (not uid or row.get("imageUid") == uid) and \
                     str(row.get("at", "")) >= at and row.get("runStatus") != "skipped"
-            hist = self._request("GET", "/api/tasks/history", {"projectUid": proj, "limit": 200})
+            # narrowed on the route (fun, and the image when there is one), so a busy project's other
+            # runs never fill the page; `ours` still checks time and skipped rows
+            q = {"projectUid": proj, "fun": fun, "imageUid": uid or None}
+            hist = self._request("GET", "/api/tasks/history", {**q, "limit": 200})
             row = next((r for r in hist.get("history", []) if ours(r)), None)
             if row is None and hist.get("truncated"):   # the run may sit past the cap: read them all
-                hist = self._request("GET", "/api/tasks/history", {"projectUid": proj, "limit": hist.get("total")})
+                hist = self._request("GET", "/api/tasks/history", {**q, "limit": hist.get("total")})
                 row = next((r for r in hist.get("history", []) if ours(r)), None)
             if row is not None:
                 state[tid] = row.get("runStatus") or row.get("status") or "done"
