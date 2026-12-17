@@ -108,9 +108,6 @@ class InstallTimersTest(unittest.TestCase):
         self.assertIn("daemon-reload failed", out2)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class UnitPathTest(unittest.TestCase):
     """Every judge unit that sets PATH reaches the repo's Node through fnm, ahead of /usr/bin.
@@ -130,3 +127,7 @@ class UnitPathTest(unittest.TestCase):
                     with self.subTest(unit=unit.name):
                         self.assertIn(self.FNM, path)
                         self.assertLess(path.index(self.FNM), path.index("/usr/bin"))
+
+
+if __name__ == "__main__":
+    unittest.main()
