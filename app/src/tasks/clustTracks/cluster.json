@@ -114,7 +114,10 @@
             { "value": 2,  "label": "Log2" },
             { "value": 10, "label": "Log10" }
           ],
-          "tip": "Base for the log transform (Ln when 0)" }
+          "tip": "Base for the log transform (Ln when 0)" },
+        { "key": "transformMeasures", "showIf": { "transformation": ["log", "reversedLog"] }, "label": "Only these",
+          "type": "labelPropsColsSelection", "popType": "track", "multiple": true, "default": [],
+          "tip": "Measures to transform, e.g. speed and displacement but not angles; empty: all" }
       ]
     },
     {
