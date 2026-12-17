@@ -351,6 +351,85 @@ class TestOwnKeyIsOutOfReach(unittest.TestCase):
             self.assertFalse(read_tool_denied(settings, pathlib.Path(img["tif"])))   # its images it reads
 
 
+class TestFixtureCliKeysGoToTheVault(unittest.TestCase):
+    """A fixture made OUTSIDE `setup.py` (`fixture.py`'s CLI, `crop.py`) and imported with
+    `setup.py --fixture DIR` puts DIR where the agent reads: its key must not be in DIR. Both default to a
+    vault folder; `--key-beside` keeps it in DIR, and `setup.py` refuses that fixture."""
+
+    def setUp(self):
+        import os
+        self._d = tempfile.TemporaryDirectory()
+        self.addCleanup(self._d.cleanup)
+        self.d = pathlib.Path(self._d.name)
+        env = mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(self.d / "eff" / "events.jsonl")})
+        env.start()
+        self.addCleanup(env.stop)
+        from cecelia.effectiveness import state
+        self.vault = state.scenario_vault_dir()
+
+    def _assert_keys_in_vault(self, out: pathlib.Path, keys=("gt", "labels")):
+        self.assertEqual([p.name for p in out.rglob("*") if p.name.endswith((".gt.json", ".labels.npz"))], [])
+        with open(out / "fixture.json", encoding="utf-8") as f:
+            for img in json.load(f)["images"]:
+                for k in keys:
+                    p = pathlib.Path(img[k])
+                    self.assertTrue(p.is_file() and p.is_relative_to(self.vault), p)
+                self.assertTrue(pathlib.Path(img["tif"]).is_relative_to(out))
+
+    def test_fixture_cli_writes_the_key_to_the_vault(self):
+        out = self.d / "fx"
+        with mock.patch.object(fixture, "FixtureSpec", lambda: SPEC), contextlib.redirect_stdout(io.StringIO()):
+            fixture.main(["--out", str(out), "--images", "1"])
+        self._assert_keys_in_vault(out)
+
+    def test_setup_refuses_a_fixture_with_its_key_beside(self):
+        out = self.d / "fx"
+        with mock.patch.object(fixture, "FixtureSpec", lambda: SPEC), contextlib.redirect_stdout(io.StringIO()):
+            fixture.main(["--out", str(out), "--images", "1", "--key-beside"])
+        self.assertTrue((out / "synth1.gt.json").is_file())
+        with mock.patch.object(runner.setup.subprocess, "run") as julia, self.assertRaises(SystemExit) as e:
+            runner.setup.main(["--root", str(self.d / "run"), "--fixture", str(out)])
+        self.assertIn("synth1.gt.json", str(e.exception))
+        julia.assert_not_called()
+
+    def test_crop_writes_its_reference_rows_to_the_vault(self):
+        crop = _load("crop")
+        proj = self.d / "proj"
+        (proj / "1" / "img").mkdir(parents=True)
+        (proj / "1" / "img" / "ccid.json").write_text(
+            json.dumps({"imChannelNames": {"default": ["a"]}}), encoding="utf-8")
+        level0 = np.zeros((4, 1, 2, 32, 32), dtype=np.uint16)
+        ref = pd.DataFrame({"track_id": [1.0, 1.0], "centroid_t": [0.0, 1.0], "centroid_z": [0.0, 0.0],
+                            "centroid_y": [5.0, 6.0], "centroid_x": [5.0, 6.0]})
+        view = mock.MagicMock()
+        view.return_value.view_centroid_cols.return_value.as_df.return_value = ref
+        out = self.d / "crop"
+        with mock.patch.object(crop.vn_versioning, "versioned_get_field_at", return_value="x"), \
+                mock.patch.object(crop.zarr_utils, "read_axes", return_value=list("tczyx")), \
+                mock.patch.object(crop.zarr_utils, "read_scale", return_value=[30.0, 1.0, 2.0, 0.5, 0.5]), \
+                mock.patch.object(crop.zarr_utils, "open_as_zarr", return_value=([level0], None)), \
+                mock.patch.object(crop, "LabelPropsView", view), contextlib.redirect_stdout(io.StringIO()):
+            crop.main(["--project-dir", str(proj), "--image", "img", "--reference-vn", "r", "--out", str(out),
+                       "--size", "16", "--z", "2", "--frames", "2"])
+        self._assert_keys_in_vault(out, keys=("gt",))
+        with open(out / "fixture.json", encoding="utf-8") as f:
+            gt = pathlib.Path(json.load(f)["images"][0]["gt"])
+        with open(gt, encoding="utf-8") as f:
+            self.assertEqual(len(json.load(f)["rows"]), 2)
+        self.assertEqual(runner.setup.key_outside_vault(
+            json.loads((out / "fixture.json").read_text(encoding="utf-8")), out), [])
+
+    def test_setup_refuses_a_key_dir_outside_the_vault(self):
+        out, key = self.d / "x" / "fx", self.d / "x" / "key"     # side by side, neither in the vault
+        with mock.patch.object(fixture, "FixtureSpec", lambda: SPEC), contextlib.redirect_stdout(io.StringIO()):
+            fixture.main(["--out", str(out), "--images", "1", "--key-dir", str(key)])
+        self.assertTrue((key / "synth1.gt.json").is_file())
+        with mock.patch.object(runner.setup.subprocess, "run") as julia, self.assertRaises(SystemExit) as e:
+            runner.setup.main(["--root", str(self.d / "run"), "--fixture", str(out)])
+        self.assertIn("synth1.gt.json", str(e.exception))
+        julia.assert_not_called()
+
+
 class TestCanary(unittest.TestCase):
     def test_changed_file_and_moved_active(self):
         with tempfile.TemporaryDirectory() as d:
