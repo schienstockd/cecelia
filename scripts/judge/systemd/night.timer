@@ -1,0 +1,12 @@
+[Unit]
+Description=Night scheduler — a tick every 15 min (parked sessions, weekly pass, nightly fix)
+Documentation=file://%h/.cecelia-effectiveness/judge-worktree/docs/todo/NIGHT_SCHEDULER_PLAN.md
+
+[Timer]
+# All day: by night the tick runs parked work, then the weekly pass, then the fix window (20:00 to the
+# 06:00 cut-off); by day it only resumes sessions started by day that the usage limit stopped.
+OnCalendar=*-*-* *:00/15:00
+Unit=night.service
+
+[Install]
+WantedBy=timers.target

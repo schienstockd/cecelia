@@ -1,6 +1,7 @@
 # Night scheduler — one queue for parked sessions, the weekly pass and the nightly fix
 
-**Status:** planning (2026-12-18), branch `night-scheduler` (worktree `cecelia-night-scheduler`).
+**Status:** P1 built (2026-12-18), branch `night-scheduler` (worktree `cecelia-night-scheduler`, PR #3122);
+P2 (two weeks of nights) after merge and the one-time install.
 Depends on: branch `fix-pipeline-split` (PR #3119: the weekly pass finds, the nightly window fixes).
 **Siblings:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md) (park, release, limit resume — this
 plan changes *when* they run, not what they do); `docs/ai-assist/WEEKLY_JUDGE.md` (the weekly pass and
@@ -81,11 +82,11 @@ turn (merged, needs the maintainer, or out of resumes), or its window is open.
    `park-resume.timer` does today (D5). Nothing else starts.
 2. **First tick of the night** (no `night/<evening-date>.json` yet) → `park.finish` and
    `prune-worktrees --remove`, as `park-release.service` does today; write the night file.
-3. **The weekly pass is overdue** (D6: not done since the last Tuesday, and tonight is not that
+3. **A usage limit holds** (a released session's last turn is the CLI's refusal and its reset has not
+   passed, `park.limit_stop`) → start nothing.
+4. **The weekly pass is overdue** (D6: not done since the last Tuesday, and tonight is not that
    Tuesday) → start it if it is not running, not started tonight and run fewer than 3 times this week
    (the same guards as step 6); while it runs, start nothing else (no parked session).
-4. **A usage limit holds** (a released session's last turn is the CLI's refusal and its reset has not
-   passed, `park.limit_stop`) → start nothing.
 5. **Parked work** (and the weekly pass not running) → fill up to D1's 4 running sessions (`claude agents --json`, background and busy):
    first the sessions the limit stopped whose reset has passed (`park.resume_limited`, the same checks
    and cap), then waiting records in parked order (`park.release`, one record at a time).
@@ -103,7 +104,8 @@ on or after tonight's 20:00. The tick starts either unit only while the cron loc
 once, which systemd would record as a run. A start that `ConditionACPower=true` skipped (on battery) leaves it
 unchanged, so a later tick tries again. The night file (`state_dir()/night/<evening-date>.json`) only
 says the tidy ran. "Weekly pass done" is a record in `judge-runs/` (`judge_staleness.judge_store()`)
-dated on or after the last Tuesday whose `kind` is not `failure`; it runs at most 3 times a week,
+dated on or after the last Tuesday that `scripts/judge/record.load` accepts as a pass (`kind: pass`, valid;
+the gaps check reads the same way, through `record.pass_records`); it runs at most 3 times a week,
 counted as the distinct `InactiveExitTimestamp`s seen since Tuesday (kept in `night/weekly.json`): a
 start systemd skipped is not a run, so a pass that keeps failing on something else stops
 retrying and its failure stays on the status issue.

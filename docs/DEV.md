@@ -183,16 +183,19 @@ Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 ### Park a session for the evening
 
 When a session is cleared to finish on its own, type `! pixi run park` in its window (no model turn),
-then close the window. At 20:00 a timer (`scripts/judge/systemd/park-release.timer`) resumes every parked
-session in the background with `claude --bg --resume`, telling it to work through the whole arc on its
+then close the window. From 20:00 the night scheduler (`night.timer`, `pixi run night`) resumes the parked
+sessions in the background, oldest first and at most 4 at once, with `claude --bg --resume`, telling it to work through the whole arc on its
 own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto`, fix CI and
 conflicts, stop when merged or when it needs you.
 `! pixi run park "<message>"` tells one session something else; `pixi run release` releases now;
 `pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out.
 
 - **Skipped:** a session whose window is still open (a resume would start a copy).
-- **Usage limit:** a released session the limit stops (at release, or any time after) is resumed
-  with "continue" within 15 min of the reset (`park-resume.timer`, every 15 min all day; at most 3 times a day).
+- **Usage limit:** a released session the limit stops is resumed with "continue" within 15 min of the
+  reset, before any new one starts (at most 3 times a day). Nothing new starts after 06:00: night work
+  the limit stopped waits for the next 20:00; work started by day is still resumed by day. Then
+  Tuesday's weekly pass and the nightly fix window run once the parked sessions are done
+  ([`todo/NIGHT_SCHEDULER_PLAN.md`](todo/NIGHT_SCHEDULER_PLAN.md)).
 - **Morning:** released sessions are background rows in `pixi run agents`, with their PR and CI;
   `claude attach <id>` opens one that asks something, and `! pixi run park` parks it again.
 - **Tidy:** the nightly fix run ends with `pixi run park-finish` (stops the released sessions whose PR
