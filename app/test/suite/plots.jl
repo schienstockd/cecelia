@@ -1041,6 +1041,16 @@ end
                                    "k" => rec(3, -50.0, "2026-11-04T10:00:00"; pops = ["B/_tracked"])])
     @test length(Cecelia.hmm_fit_curves(seg)) == 2
     @test all(p -> p["mixed"] === false, mv["points"])
+    # two segmentations' numStates sweeps both write k2…k4: each family keeps its own K→K+1 gains
+    sweep(pops, lls) = ["k$k" => (e = fam("k$k", k, ll; pops = pops); delete!(e, "run"); e)
+                        for (k, ll) in zip(2:4, lls)]
+    two = Cecelia.hmm_fit_curves(Cecelia._hmm_merge_runs(vcat(sweep(["T/_tracked"], [-1000.0, -900.0, -880.0]),
+                                                              sweep(["B/_tracked"], [-500.0, -450.0, -440.0]))))
+    @test length(two) == 2
+    gains(p) = [q["gain"] for q in only(filter(c -> c["pops"] == p, two))["points"]]
+    @test isequal(gains(["T/_tracked"]), [nothing, 100.0, 20.0])
+    @test isequal(gains(["B/_tracked"]), [nothing, 50.0, 10.0])
+    @test all(c -> all(p -> p["mixed"] === false, c["points"]), two)
 
     # read through the records on disk, deduplicated by run, via the plot route's entry point
     h5 = fixture_path("testpr", "1", "KDIeEm", "labelProps", "B.h5ad")

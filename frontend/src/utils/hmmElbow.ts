@@ -12,7 +12,7 @@ export interface HmmFitPoint {
   converged?: boolean | null
   nObs?: number | null
   gain?: number | null      // log-likelihood gained over the family's previous state count
-  mixed?: boolean           // another fit shares this run name (a subset re-run, another segmentation)
+  mixed?: boolean           // another fit of this family shares this run name (a subset re-run)
 }
 
 export interface HmmFitCurve {

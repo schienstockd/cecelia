@@ -1206,9 +1206,11 @@ different curve, since log-likelihood is of the preprocessed data); one line per
 log-likelihood (the elbow) or BIC (panel option). Values are drawn as recorded — no smoothing, unlike
 the trend line, because with 3–5 points a fitted curve would invent the elbow. A run that did not
 converge is a hollow dot; the tooltip carries the run name and the gain over the previous K. A run
-name holding more than one fit (a subset re-run, or two segmentations' runs) plots each fit as its own
-point, and their tooltips say another fit shares the name (`mixed`, as the profile heatmap's `fitMixed`); a mixed fit carries no gain
-and is no baseline for one, since its log-likelihood is of different observations. Spec
+name holding more than one fit OF ONE FAMILY (a subset re-run) plots each fit as its own point, and
+their tooltips — and the CSV's `mixed` column — say another fit shares the name (`mixed`, as the
+profile heatmap's `fitMixed`); a mixed fit carries no gain and is no baseline for one, since its
+log-likelihood is of different observations. Two segmentations' runs under one name are different
+families, so neither is mixed: each curve keeps its gains. Spec
 `dataSource.precomputed: "hmmFit"` → `isPrecomputedSpec` (no population selection, same as the
 interaction matrix); `plot_summary_data` intercepts `chartType == "elbow"` before any `pop_df` read
 (`app/src/plotting/hmm_fit_curve.jl`); rows built by `utils/hmmElbow.ts`, marks by `buildHmmElbow`.
