@@ -194,3 +194,28 @@ function plant_phenotypes(seed::Integer; n::Int = 400, field_um::Real = 1000.0)
     M = [exp(log(j in PLANTED_SIG[kind[i]] ? 1000.0 : 50.0) + 0.25 * randn(rng)) for i in 1:n, j in 1:PLANTED_N_MARK]
     (; xy, kind, M)
 end
+
+# ── Groups × replicates: mice whose condition effect is planted ──────────────────────────────────────
+# Each mouse is one image of `n_cells` cells. Marker 1 carries a planted condition effect: the mouse's
+# level is lognormal around 1000 (sd `mouse_sd` between mice), times `effect` in the second condition.
+# Marker 2 carries NO effect, only a wider mouse-to-mouse spread (`null_sd`): the planted null, where
+# a test that counts cells as replicates finds a "difference" between any two sets of mice.
+
+"""
+    plant_mice(seed; n_mice, n_cells, effect, mouse_sd, null_sd, cell_sd) -> Vector of (; cond, xy, M)
+
+Mice `1:n_mice÷2` are `"ctrl"`, the rest `"drug"`. `M` is n_cells × 20 (markers 3–20 constant).
+"""
+function plant_mice(seed::Integer; n_mice::Int = 12, n_cells::Int = 60, effect::Real = 2.0,
+                    mouse_sd::Real = 0.3, null_sd::Real = 0.5, cell_sd::Real = 0.25)
+    rng = Xoshiro(seed)
+    map(1:n_mice) do k
+        cond = k <= n_mice ÷ 2 ? "ctrl" : "drug"
+        lvl1 = 1000.0 * exp(mouse_sd * randn(rng)) * (cond == "drug" ? effect : 1.0)
+        lvl2 = 1000.0 * exp(null_sd * randn(rng))
+        M = ones(n_cells, PLANTED_N_MARK)
+        M[:, 1] = lvl1 .* exp.(cell_sd .* randn(rng, n_cells))
+        M[:, 2] = lvl2 .* exp.(cell_sd .* randn(rng, n_cells))
+        (; cond, xy = 1000.0 .* rand(rng, n_cells, 2), M)
+    end
+end
