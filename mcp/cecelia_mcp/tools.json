@@ -133,6 +133,7 @@
     "run_chain": "run",
     "run_scratch": "run",
     "promote_scratch": "run",
+    "record_roi_movies": "run",
     "replace_gate": "edit"
   }
 }

@@ -458,6 +458,35 @@ class AutonomousClient(gv.GatingClient, ft.FigureClient):
                              "status": "failed" if failed else "submitted", "log": logs[-5:]})
         return {"funName": fun_name, "tasks": launches}
 
+    def record_roi_movies(self, project_uid: str, image_uid: str, roi_set: str, roi_ids: list[str],
+                          label_set: str, version: str, fps: int, pad_frames: int, sheet: str,
+                          suffix: str, label_contour: int) -> dict:
+        """One mp4 per ROI of `roi_set` (+ a contact sheet): the viewer's Record → ROIs request
+        (`QuickMovie.vue` `recordRois`), without a viewer — so `run_roi_offline` renders it with the
+        image's own channel settings, numbers a taken name, and registers it on the Movies page."""
+        self.check_project(project_uid)
+        if not roi_set:
+            raise LockViolation("name the ROI set to record (get_rois lists an image's sets)")
+        if sheet not in ("", "also", "only"):
+            raise LockViolation(f"sheet must be '', 'also' or 'only' (got {sheet!r})")
+        tid = new_task_id()
+        msg = {"type": "movie:record", "taskId": tid, "projectUid": project_uid, "imageUid": image_uid,
+               "fps": min(max(int(fps), 1), 60), "suffix": suffix,
+               "numbered": True,   # never replaces a movie: a taken name gets a number
+               "valueNames": [version] if version else [],
+               "labelValueNames": [label_set] if label_set else [],
+               "labelContour": max(int(label_contour), 0),
+               "rois": {"suffix": roi_set, "ids": list(roi_ids), "sheet": bool(sheet),
+                        "sheetOnly": sheet == "only",
+                        "padFrames": int(pad_frames)}}   # the server clamps it (`ROI_PAD_MAX`)
+        self._launched[tid] = (project_uid, "movie:record", image_uid, time.strftime("%Y-%m-%dT%H:%M:%S"))
+        frames = self._ws_send(msg, lambda f: f.get("taskId") == tid)
+        failed = any(f.get("status") == "failed" for f in frames)
+        logs = [f.get("line") for f in frames if f.get("type") == "task:log" and f.get("line")]
+        return {"funName": "movie:record",
+                "tasks": [{"taskId": tid, "imageUid": image_uid, "scope": "image",
+                           "status": "failed" if failed else "submitted", "log": logs[-5:]}]}
+
     def run_chain(self, project_uid: str, chain_name: str, image_uids: list[str]) -> dict:
         self.check_project(project_uid)
         template = self._request("GET", "/api/chains/get", {"projectUid": project_uid, "name": chain_name})

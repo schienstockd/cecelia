@@ -72,6 +72,9 @@ export const CAPABILITIES: Capability[] = [
   // cecelia-autonomous promote_scratch: scratch code kept as a set-scope module, run once, outputs in analyses/
   { group: 'runs', label: 'Keeps an analysis it explored as a step, reruns it — asks first',
     tools: ['promote_scratch'], kiwi: false, terminal: true },
+  // cecelia-autonomous record_roi_movies: the viewer's Record → ROIs without the viewer, each call approved
+  { group: 'runs', label: 'Records movies of an ROI set onto the Movies page — asks first',
+    tools: ['record_roi_movies'], kiwi: false, terminal: true },
 
   { group: 'results', label: 'Populations, and gates as pictures', tools: ['get_populations', 'gate_plot', 'gate_cells_view'], kiwi: true, terminal: true },
   { group: 'results', label: 'A gate’s distribution, counts and example cells', tools: ['gate_histogram', 'gate_stats', 'gate_examples'], kiwi: true, terminal: true },

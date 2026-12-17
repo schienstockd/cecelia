@@ -54,7 +54,9 @@ GUI_INSTRUCTIONS = (
     "set their images open on; a measure is refused on an image whose default is unclear), measuring or tracking into a set you made, a new image (bin, crop, "
     "register) and a new cluster, region or HMM name run. Before a long or GPU run, say what it is and roughly how "
     "long it takes. replace_gate moves a gate the observer's set_gate refuses (the user's, or one a run read) — "
-    "only when they asked you to redo it: dry run, old → new count to them, then the call with expect_count."
+    "only when they asked you to redo it: dry run, old → new count to them, then the call with expect_count. "
+    "record_roi_movies renders an ROI set as movies onto their Movies page — the way to show candidate "
+    "events as movies."
 )
 # Both of those modes (scratch_enabled) also get run_scratch and promote_scratch.
 SCRATCH_INSTRUCTIONS = (
@@ -273,6 +275,30 @@ def promote_scratch(name: str, code: str, image_set: str, run: str = "run1", lab
     project_uid = _client.scratch_project()
     return promote_analysis(_client, project_uid, name, code, image_set, run, label,
                             min(max(timeout_s, 10), 1800))
+
+
+@_approved_tool
+def record_roi_movies(project_uid: str, image_uid: str, roi_set: str, roi_ids: list[str] | None = None,
+                      label_set: str = "", version: str = "", fps: int = 15, pad_frames: int = 2,
+                      sheet: str = "also", suffix: str = "", label_contour: int = 1) -> dict:
+    """Render movies of an ROI set (add_roi_set's, or a Find ROIs run's) onto the project's Movies
+    page — the viewer's Record → ROIs, without the viewer. When the user asks to SEE candidate events
+    as movies, this is the way: never a renderer of your own, never files copied into movies/.
+
+    One mp4 per ROI: a crop about twice its box, its z planes (max over them) and its frames ±
+    `pad_frames` (0–60), drawn
+    with the image's own channel colours and contrast, a timestamp and a scale bar. `roi_ids` picks
+    ROIs (get_rois lists them; empty = the whole set, by rank). `label_set` outlines that
+    segmentation (empty = no outlines; `label_contour` is the outline width, 0 = filled); `version` the
+    image version (empty = the default). `sheet`: "also" adds one contact-sheet movie of every ROI,
+    "only" makes just the sheet, "" none. `suffix` is added to the file names. A taken name gets a
+    number — nothing is replaced. One image per call; for a set on several images, one call each.
+
+    Returns run_task's shape: `{tasks: [{taskId, status, log}]}`; then wait_for_tasks. The movies are
+    tagged `roi` and the set's name, so the user finds them on the Movies page by the set's name."""
+    out = _client.record_roi_movies(project_uid, image_uid, roi_set, roi_ids or [], label_set, version,
+                                    fps, pad_frames, sheet, suffix, label_contour)
+    return note_failed_runs(out, any(t.get("status") == "failed" for t in out.get("tasks") or []))
 
 
 @_approved_tool

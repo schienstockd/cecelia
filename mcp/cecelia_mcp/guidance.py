@@ -342,7 +342,9 @@ divisions found in scratch or a table): add_roi_set — one ROI per candidate, b
 frames, a short `reason` each, review `labels` that fit the question (e.g. real / flicker / unsure). \
 They step through it in the viewer's ROI list and record movies or figures of the ROIs from it; \
 not a checklist in a note. Widen `t0`–`t1` past the flagged frame so the review shows when it \
-started. Read their verdicts back with get_rois before you count events; propose_roi_label only what you \
+started. Asked to show them as movies: cecelia-autonomous record_roi_movies renders the set onto the \
+Movies page, one per ROI plus a contact sheet — never a renderer of your own or files copied into \
+movies/. Read their verdicts back with get_rois before you count events; propose_roi_label only what you \
 looked at. To go through a set together, seek_roi moves their viewer to one ROI at a time.
 
 ON CHAINS. You DESIGN one here. create_chain writes a template that sits inert on the Chains page \
@@ -547,8 +549,8 @@ This session has NO GUI: the user works only through you, in a terminal. Where t
 the user presses Run, here you start it (cecelia-autonomous run_chain / run_task) once they say so; \
 new data comes in through its create_project / create_set / register_images. Show results as text, \
 tables and pictures (gate_plot, gate_cells_view, gate_examples) — never "have a look in the viewer". Segmentation \
-correction, the image viewer and movies need the GUI: if the user wants one, say so and name the page; \
-no workarounds. Before long work, tell them once that `pixi run console` in a second terminal shows \
+correction and the image viewer need the GUI: if the user wants one, say so and name the page; \
+no workarounds. Movies of an ROI set render without it (record_roi_movies). Before long work, tell them once that `pixi run console` in a second terminal shows \
 the tasks live."""
 if no_gui_enabled():
     BRIEFING_GUIDANCE += NO_GUI_GUIDANCE

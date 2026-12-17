@@ -92,6 +92,22 @@
             reg2 = _read_movies_registry(proj.uid)
             @test reg2["img_debris_only_sheet.mp4"]["config"]["rois"]["sheetOnly"] == true
             @test !any(k -> occursin("only_r", k), keys(reg2))
+            # the agent's request (cecelia-autonomous `record_roi_movies`, mcp/cecelia_mcp/autonomous.py):
+            # no viewer, so no `look` / `viewState` / `matchViewer` — through the WS handler as sent
+            agent = JSON3.read("""{"type": "movie:record", "taskId": "t-agent", "projectUid": "$(proj.uid)",
+                "imageUid": "$(img.uid)", "fps": 15, "suffix": "agent", "numbered": true, "valueNames": [],
+                "labelValueNames": [], "labelContour": 1,
+                "rois": {"suffix": "debris", "ids": [], "sheet": true, "sheetOnly": false, "padFrames": 2}}""")
+            handle_movie_record(nothing, agent)
+            want = ["img_debris_agent_r1.mp4", "img_debris_agent_r2.mp4", "img_debris_agent_sheet.mp4"]
+            t0 = time()
+            while !all(f -> haskey(_read_movies_registry(proj.uid), f), want) && time() - t0 < 120
+                sleep(0.25)
+            end
+            reg3 = _read_movies_registry(proj.uid)
+            @test all(f -> isfile(joinpath(mdir, f)) && haskey(reg3, f), want)
+            @test collect(String, reg3["img_debris_agent_sheet.mp4"]["tags"]) == ["roi", "debris", "sheet"]
+            @test reg3["img_debris_agent_r1.mp4"]["config"]["imageUid"] == img.uid
             # a set that isn't there fails cleanly, writing nothing
             run_roi_offline("t-roi2", proj.uid, img.uid; roi_suffix = "nope")
             @test !any(f -> occursin("nope", f), readdir(mdir))
