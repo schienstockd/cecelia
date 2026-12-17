@@ -101,15 +101,36 @@ A run-log entry's params (`run_log_row(e).params`) with each `absentDefault` the
 filled in — what the run ran with, as opposed to what a new run would get. Run-log params are
 stamped with every spec default at run time, so a key missing from them means the run predates the
 param. Params that are empty (a run logged before params were recorded) are returned as they are:
-unknown. For any record stamped with spec defaults: run-log params and a chain run's `node_params`
-(`_record_node_params`). Not for a chain template's own node params or a funParams form blob, which
-omit defaults.
+unknown. For any record stamped with spec defaults: run-log params, a chain run's `node_params`
+(`_record_node_params`). A banked `funParamsByName` blob goes through `_banked_as_ran`
+(run_params_lookup.jl), which asks the run log first because a partial caller may have banked it. Not
+for a chain template's own node params or a "Queue after" node's recorded params, which omit defaults.
 """
 function run_params_as_ran(fn::AbstractString, params::AbstractDict)::Dict{String,Any}
     out = Dict{String,Any}(string(k) => v for (k, v) in params)
     isempty(out) && return out
     for (k, v) in _absent_param_defaults(fn)
         haskey(out, k) || (out[k] = deepcopy(v))
+    end
+    out
+end
+
+"""
+    fun_params_to_bank(fn, params) -> Dict
+
+`params` as banked for the module form (`_remember_fun_params` → `funParamsByName`), with each
+`absentDefault` param the caller left out set to its spec `default` — what the run gets
+(`resolve_run_params`). The form sends every param, but an agent's `task:run` may send only some; without
+this its record would lack the key and read back as the `absentDefault` (the behaviour before the param
+existed), not what the run did. With it, a banked record lacking such a key predates this stamping.
+"""
+function fun_params_to_bank(fn::AbstractString, params::AbstractDict)::Dict{String,Any}
+    out = Dict{String,Any}(string(k) => v for (k, v) in params)
+    absent = _absent_param_defaults(fn)
+    isempty(absent) && return out
+    defaults = _history_param_defaults(String(fn))
+    for k in keys(absent)
+        (haskey(out, k) || !haskey(defaults, k)) || (out[k] = deepcopy(defaults[k]))
     end
     out
 end

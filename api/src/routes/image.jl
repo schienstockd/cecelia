@@ -574,13 +574,15 @@ function api_tasks_history(req::HTTP.Request)
             # "cancelled" and "interrupted" (a run whose process died — see run_log.jl) both appear here,
             # and "running" means the run is live right now. Don't assume a terminal value.
             rs = _rl(e, "status")
+            p  = get(e, :params, get(e, "params", nothing))
             row = Dict{String,Any}(
                 "imageUid" => img.uid, "imageName" => img.name, "status" => string(img.status),  # image's status
                 "runStatus" => (isempty(rs) ? "done" : rs),                              # this run's outcome
                 "fun" => _rl(e, "fun"), "valueName" => _rl(e, "valueName"), "at" => _rl(e, "at"),
                 # the tuning trail: the params this run used (run_log.jl; {} on legacy entries). Lets the
-                # observer suggest a param adjustment on an outlier without a second per-image call.
-                "params" => get(e, :params, get(e, "params", Dict{String,Any}())))
+                # observer suggest a param adjustment on an outlier without a second per-image call. As the
+                # run ran: a param added since reads as its `absentDefault`, never as today's default.
+                "params" => p isa AbstractDict ? Cecelia.run_params_as_ran(_rl(e, "fun"), p) : Dict{String,Any}())
             by = _rl(e, "by")                     # the profile that launched it; absent on older entries
             isempty(by) || (row["by"] = by)
             rsn = _rl(e, "reason")                # why a `skipped` run was left out; absent otherwise

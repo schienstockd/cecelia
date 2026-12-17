@@ -360,9 +360,15 @@ end
 # so a replay that is not a faithful one is visible in the log (both records are in the two run.json).
 function _log_replay_drift(src::ChainRun, run::ChainRun, on_log::Function)
     isnothing(src.node_params) && return
+    src_nodes = Dict(n.id => n for n in src.template_snapshot.nodes)
     for (nid, now) in something(run.node_params, Dict{String,Any}())
         was = get(src.node_params, nid, nothing)
         (was isa AbstractDict && now isa AbstractDict) || continue
+        # the source's record is stamped with its spec defaults: a key it lacks is a param added since,
+        # which it ran as its `absentDefault` (as `_mr_node_params` reads it). A "Queue after" node's
+        # record is unstamped and is read as stored.
+        n = get(src_nodes, nid, nothing)
+        (n === nothing || n.after_live) || (was = run_params_as_ran(n.fn, was))
         for k in sort!(collect(union(keys(was), keys(now))))
             a, b = get(was, k, nothing), get(now, k, nothing)
             isequal(a, b) && continue

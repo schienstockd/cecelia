@@ -1071,11 +1071,17 @@ logged params lack the key, and reading them against the spec default misdescrib
 text, the parameter table and chain-from-history would all say it ran the new behaviour. Set
 `absentDefault` to the option that matches the old behaviour; `run_params_as_ran(fn, params)`
 (`tasks/task/spec_leaves.jl`) fills it for a logged run without the key — the Methods text, a chain
-run's node table and RO-Crate (`node_params`), `_history_rows` (parameter table, chain-from-history) and
-`run_log_params_for_output` (the form's restore by output name, for a name with no banked
-`funParamsByName` blob) read through it. A run logged with no params stays unknown; a chain template's
-node params, a "Queue after" node and a banked funParams form blob (none stamped with defaults) are
-never filled, so a name banked before the param restores today's default.
+run's node table and RO-Crate (`node_params`), a replay's drift log (`_log_replay_drift`),
+`_history_rows` (parameter table, chain-from-history), the observer's task history
+(`/api/tasks/history`), the claim checks (`claim_preprocessing`, `_claim_params_for`) and the form's
+restore by output name (`read_module_fun_params_by_name`, `run_log_params_for_output`) read through it.
+A banked `funParamsByName` blob is stamped at banking with the default the run got for each such param
+the caller left out (`fun_params_to_bank`: an agent's `task:run` may send only some params); a blob
+that still lacks one (banked before) takes the value from the name's finished run in the run log (a
+set's record: its images' logs), else the `absentDefault` (`_banked_as_ran`). A run logged with no params stays unknown; a chain
+template's node params and a "Queue after" node (not stamped with defaults) are never filled. The flat
+last-run blob (`funParams`, the form's starting point for a name with nothing to restore) is returned
+as stored.
 Top-level params only.
 
 ```json
