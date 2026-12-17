@@ -39,7 +39,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "python"))
 from cecelia.effectiveness import read_events  # noqa: E402
 from cecelia.effectiveness.git_context import git_output  # noqa: E402
-from cecelia.effectiveness.log import OUTCOME_VOCABULARY, latest_resolutions_by_slug  # noqa: E402
+from cecelia.effectiveness.log import OUTCOME_VOCABULARY, per_branch_resolutions_by_slug  # noqa: E402
 from cecelia.effectiveness.recital import MARKERS  # noqa: E402
 
 
@@ -156,7 +156,14 @@ def plan_findings(events: _t.Iterable[dict]) -> tuple[list[dict], dict[str, list
     return findings, reviewed
 
 
-def outcome_of(slug: str, resolved: _t.Mapping[str, dict]) -> str:
+def plan_resolutions(events: _t.Iterable[dict]) -> dict[str, dict | None]:
+    """slug → the `plan_review_finding_resolved` row that answers for it (None while unresolved), by the
+    per-branch policy the bug sweep shares: a slug carries no branch, so two worktrees flagging the same
+    plan line share one, and one's later fix must not hide (or stand in for) what the other tagged."""
+    return per_branch_resolutions_by_slug(events, ("plan_review_finding",), ("plan_review_finding_resolved",))
+
+
+def outcome_of(slug: str, resolved: _t.Mapping[str, dict | None]) -> str:
     return ((resolved.get(slug) or {}).get("payload") or {}).get("outcome") or ""
 
 
@@ -185,11 +192,13 @@ def judge_edits(edits: _t.Sequence[dict], events: _t.Sequence[dict], *, git: Git
     nothing to hold to account. A failed call stops the step (`failures["plan_postmortem"]`); the edits
     not judged wait for the next pass."""
     findings, _ = plan_findings(events)
-    resolved = latest_resolutions_by_slug(events, ("plan_review_finding_resolved",))
+    resolved = plan_resolutions(events)
     cases, judged, cost = [], [], 0.0
     for edit in edits:
-        before = [e for e in findings if (e.get("payload") or {}).get("file") == edit["plan"]
-                  and _utc(e.get("ts") or edit["ts"]) < _utc(edit["ts"])]
+        # one row per slug: worktrees that flagged the same plan line share it, and the brief lists it once
+        before = list({(e.get("payload") or {}).get("slug"): e for e in reversed(findings)
+                       if (e.get("payload") or {}).get("file") == edit["plan"]
+                       and _utc(e.get("ts") or edit["ts"]) < _utc(edit["ts"])}.values())[::-1]
         diff = git("diff", f"{edit['sha']}^1", edit["sha"], "--", edit["plan"]) or ""
         if not diff.strip():
             judged.append(edit["sha"])
@@ -219,12 +228,15 @@ def judge_edits(edits: _t.Sequence[dict], events: _t.Sequence[dict], *, git: Git
 
 
 def noise_cases(events: _t.Sequence[dict], vindicated: _t.Collection[str]) -> list[dict]:
-    """A `false_positive` plan finding no later edit has vindicated: one case each, dated by its tag."""
+    """A `false_positive` plan finding no later edit has vindicated: one case per slug, dated by its tag."""
     findings, _ = plan_findings(events)
-    resolved = latest_resolutions_by_slug(events, ("plan_review_finding_resolved",))
-    out = []
+    resolved = plan_resolutions(events)
+    out, seen = [], set()
     for e in findings:
         p = e.get("payload") or {}
+        if p.get("slug") in seen:   # another worktree flagged the same plan line: one finding, one case
+            continue
+        seen.add(p.get("slug"))
         r = resolved.get(p.get("slug"))
         if r and outcome_of(p.get("slug", ""), resolved) == "false_positive" and p.get("slug") not in vindicated:
             out.append({"kind": "noise", "plan": p.get("file"), "marker": p.get("marker"), "slug": p.get("slug"),
