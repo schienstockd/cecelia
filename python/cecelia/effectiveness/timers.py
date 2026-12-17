@@ -73,7 +73,11 @@ def retired_links(worktree: pathlib.Path, dest: pathlib.Path) -> list[pathlib.Pa
             continue
         target = pathlib.Path(os.readlink(link))
         target = target if target.is_absolute() else link.parent / target
-        if target.parent.resolve() == folder and not target.exists():
+        try:   # samefile, not ==: Windows' readlink adds \\?\ and short names
+            into = target.parent.samefile(folder)
+        except OSError:   # its folder is gone too: not ours to judge
+            into = False
+        if into and not target.exists():
             out.append(link)
     return out
 
