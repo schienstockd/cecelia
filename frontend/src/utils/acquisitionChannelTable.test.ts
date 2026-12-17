@@ -83,8 +83,17 @@ describe('channelList — real 33-channel lambda stack (no cycles)', () => {
     const rows = channelList(spectral)
     expect(rows).toHaveLength(33)
     expect(rows[0]).toEqual({ id: '1', order: 1, name: '415', ex: 'HeNe633 + DPSS 561-10 + ArgonRemote + Diode 405-30',
-                              em: '—', detector: 'HV 630 · gain 1' })
+                              em: '—', detector: 'HV 630 · gain 1 · offset 0' })
     expect(rows[32].name).toBe('T PMT')
+  })
+
+  it('shows each channel’s recorded detector offset with its gain', () => {
+    // Real LSM 780 reader output: each channel records its own offset (3, 0.534, 0.237, 0, 0)
+    const lsm = CARD.lsm780_multitrack as unknown as AcquisitionSettings
+    expect(channelList(lsm).map(r => r.detector)).toEqual([
+      'HV 800 · gain 1 · offset 3', 'HV 580 · gain 1 · offset 0.534', 'HV 680 · gain 1 · offset 0.237',
+      'HV 660 · gain 1 · offset 0', 'HV 190 · gain 1 · offset 0',
+    ])
   })
 
   it('filters by name', () => {
