@@ -205,6 +205,8 @@ def land_bundle(model_path, bundle_dir, write_bundle, log=None):
     model; if that removal fails the bundle still wins in `denoise_model_resolve`, so it is the new
     model that is served.
     """
+    # VALID-BOX-EXEMPT: the staged dir is a model bundle (`.pt` + manifests), not an image store;
+    # there are no pixels and no canvas for a box to describe.
     with zarr_utils.staged_store(bundle_dir) as staging:
         os.makedirs(staging, exist_ok=True)
         write_bundle(Path(staging))
