@@ -2086,11 +2086,14 @@ export function plotDataToCsv(r: PlotDataResponse, meta?: CsvImageMeta): string 
       return tbl(e.header, e.rows)
     }
     case 'elbow':
-      // one row per recorded run: the family it belongs to, its K and every fit number
+      // one row per recorded run: the family it belongs to, its K and every fit number. `mixed` says the
+      // run name holds more than one fit of the family (its rows share `run` and carry no gain), as
+      // the tooltip does — a blank gain there is not a first K.
       return tbl(['family', 'pops', 'modelMeasurements', 'run', 'numStates', 'logLik', 'aic', 'bic',
-                  'gainOverPrevK', 'converged', 'nObs'],
+                  'gainOverPrevK', 'converged', 'nObs', 'mixed'],
         (r.curves ?? []).flatMap(c => c.points.map(p => [c.label, (c.pops ?? []).join(' '),
-          (c.modelMeasurements ?? []).join(' '), p.run, p.k, p.logLik, p.aic, p.bic, p.gain, p.converged, p.nObs])))
+          (c.modelMeasurements ?? []).join(' '), p.run, p.k, p.logLik, p.aic, p.bic, p.gain, p.converged, p.nObs,
+          p.mixed === true])))
     case 'histogram': {
       const e = r.binEdges ?? [], body: unknown[][] = []
       for (const s of r.series) (s.counts ?? []).forEach((c, i) => body.push([...id(s), e[i], e[i + 1], c]))
