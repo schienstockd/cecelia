@@ -128,6 +128,9 @@ ALLOWED_ROUTES = frozenset(
         ("POST", "/api/blackboard/status"),  # PROJECT_MEMORY_PLAN D3 — flip entry status open|resolved|parked (no snapshot; metadata-only)
         ("POST", "/api/blackboard/outcome"), # PROJECT_MEMORY_PLAN D11 — tag entry good|bad + required note (no snapshot; metadata-only)
         ("POST", "/api/blackboard/section-outcome"),  # AGENT_RUN_REVIEW_PLAN D7 — PROPOSE a verdict on one section; never replaces a person's (409)
+        ("POST", "/api/blackboard/plot-note"),  # WORKBENCH_PLAN step 3 — a NEW note on one canvas plot
+                                                 # (anchor checked, ≤140 chars); the user resolves it, never Claude (409)
+        ("GET", "/api/blackboard/plot-notes"),
         ("POST", "/api/blackboard/search"),  # PROJECT_MEMORY_PLAN D4 — case-insensitive substring over title+body; title matches beat body matches
         # NB: /api/blackboard/{restore,prune,delete} are NOT allow-listed — those are user-driven
         # via Kiwi / the /blackboard page, matching the notebooks discipline (Claude never restores
@@ -972,6 +975,22 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
         if limit is not None:
             body["limit"] = int(limit)
         return self._request("POST", "/api/blackboard/search", body=body)
+
+    def add_plot_note(self, project_uid: str, text: str, plot_id: str = "", unit_id: str = "", set_uid: str = ""):
+        # WORKBENCH_PLAN step 3: a note on one canvas plot (plotId) or one of Claude's units (unitId + setUid).
+        body: dict = {"projectUid": project_uid, "text": text}
+        if plot_id:
+            body["plotId"] = plot_id
+        if unit_id:
+            body["unitId"] = unit_id
+            body["setUid"] = set_uid
+        return self._request("POST", "/api/blackboard/plot-note", body=body)
+
+    def get_plot_notes(self, project_uid: str, prefix: str = ""):
+        params = {"projectUid": project_uid}
+        if prefix:
+            params["prefix"] = prefix
+        return self._request("GET", "/api/blackboard/plot-notes", params=params)
 
     def revise_notebook(self, project_uid: str, file: str, cells: list[str], description: str = ""):
         # New version of an EXISTING notebook: the server snapshots the current one (restorable via the

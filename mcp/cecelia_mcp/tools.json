@@ -51,6 +51,7 @@
     "list_blackboard_entries": "read",
     "read_blackboard_entry": "read",
     "search_blackboard": "read",
+    "get_plot_notes": "read",
     "list_open_plots": "read",
     "get_plot_image": "read",
     "get_viewer_screenshot": "read",
@@ -71,6 +72,7 @@
 
     "append_lab_log": "add",
     "create_blackboard_entry": "add",
+    "add_plot_note": "add",
     "state_claim": "add",
     "create_notebook": "add",
     "create_chain": "add",

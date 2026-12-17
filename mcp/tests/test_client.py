@@ -78,6 +78,7 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(writes, [
             ("POST", "/api/blackboard/create"),
             ("POST", "/api/blackboard/outcome"),
+            ("POST", "/api/blackboard/plot-note"),  # a NEW note on one plot; only the user resolves it
             ("POST", "/api/blackboard/revise"),
             ("POST", "/api/blackboard/search"),
             ("POST", "/api/blackboard/section-outcome"),

@@ -340,6 +340,7 @@ include(joinpath(@__DIR__, "suite", "bidir_push_writer.jl"))
 # Part 4): Markdown entries with snapshot-per-revise history + attached captureIds.
 include(joinpath(@__DIR__, "suite", "bidir_blackboard.jl"))
 include(joinpath(@__DIR__, "suite", "blackboard_run_review.jl"))
+include(joinpath(@__DIR__, "suite", "blackboard_plot_notes.jl"))
 
 # ── VN P3b pop tree + BIDIR landscape testsets ──────────────────
 # Five testsets: /api/gating/pop-tree breadcrumb + labelsVersion pin (VN P3b — drift banner),

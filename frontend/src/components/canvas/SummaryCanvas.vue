@@ -54,6 +54,11 @@ import { resolveStoredAddress, type OverlayMark } from '../../utils/captureAddre
 import type { CaptureEnvelope } from '../../utils/kiwiCaptures'
 import { restorePanelsFromCapture, mergePanelsFromCapture, type CapturedPanel } from '../../utils/restorePanels'
 import { sendPanelToWorkbench, workbenchCanvasKey } from '../../utils/workbench'
+import { usePlotNotesStore } from '../../stores/plotNotes'
+import { useSendToBoard } from '../../composables/useSendToBoard'
+import { NAV_GROUPS, navLabelFor } from '../../lib/navGroups'
+import { moduleRouteFor } from '../../utils/moduleRoute'
+import { panelUnitIds, replacesOf } from '../../utils/plotNotes'
 import { useToast } from '../../composables/useToast'
 import { boardFromCanvas, parseWorkbenchUnits, panelsByUnit, planPlacement, redrawState, unitPanelState, userCopy, unitsNeedLocalScope, PLACED_KEY, RETIRED_WORKBENCH_VIEWS, type WorkbenchUnit } from '../../utils/workbenchUnits'
 import { reresolvePops } from '../../plots/reresolvePops'
@@ -421,18 +426,42 @@ async function fetchAgentUnits() {
   const raw = await getJson('/api/canvas/units', { query: { projectUid: pu, setUid: sid, page } })
     .catch(() => null)                    // logged by the client; the canvas stays as the user left it
   if (sid !== setUid.value || pu !== projectUid.value || !onScreen.value) return
-  placeAgentUnits(parseWorkbenchUnits(raw))
+  const units = parseWorkbenchUnits(raw)
+  plotNotes.setUnitReplaces(replacesOf(units))
+  placeAgentUnits(units)
 }
-// "Send to board" (the Workbench, utils/workbenchUnits.ts → boardFromCanvas): this canvas's plots, in
-// the rows they sit in, as the Analysis board would hold them. The page makes the board.
+// A note on an agent unit shows on the panel that draws it (stores/plotNotes.ts): tell the store which
+// unit each panel here shows, whenever the panels change.
+const plotNotes = usePlotNotesStore()
+watch(() => panelUnitIds(ckey.value, panels.value as unknown as { id: number; state: Record<string, unknown> }[]),
+      map => plotNotes.setPanelUnits(`${ckey.value}:`, map), { immediate: true })
+// "Send to board" (utils/workbenchUnits.ts → boardFromCanvas): this canvas's plots, in the rows they sit
+// in, as the Analysis board would hold them; `sendToBoard` below makes the board.
+// `noted`: how many of the plots it sends carry open notes (the notes stay on this canvas).
 function boardSnapshot() {
+  const ids: string[] = []
   const boxes = panels.value.flatMap(p => {
-    const geom = geomStore.getGeom(`${ckey.value}:${p.id}`)
-    return geom ? [{ state: p.state as unknown as Record<string, unknown>, geom }] : []
+    const id = `${ckey.value}:${p.id}`
+    const geom = geomStore.getGeom(id)
+    if (!geom) return []
+    ids.push(id)
+    return [{ state: p.state as unknown as Record<string, unknown>, geom }]
   })
-  return boardFromCanvas(boxes, v => !!INTERACTIVE_VIEWS[v]?.analysisBoard, shared.value)
+  const board = boardFromCanvas(boxes, v => !!INTERACTIVE_VIEWS[v]?.analysisBoard, shared.value)
+  const noted = board.sent.filter(i => plotNotes.forPanel(ids[i]).some(n => n.status === 'open')).length
+  return { ...board, noted }
 }
-const emit = defineEmits<{ 'send-to-board': [] }>()
+// The board is named `<set> · <page>`: the page's menu label, or the export title for a page with none.
+const pageLabel = computed(() => {
+  if (props.workbench) return 'Workbench'
+  const route = props.module ? moduleRouteFor(props.module) : null
+  return route ? navLabelFor(NAV_GROUPS, route) : exportTitle.value
+})
+const { sendToBoard: makeBoard } = useSendToBoard()
+function sendToBoard() {
+  const setName = project.sets.find(s => s.uid === setUid.value)?.name ?? 'Plots'
+  makeBoard(boardSnapshot(), setName, pageLabel.value)
+}
 
 // "Send to Workbench" (a module page's plot, utils/workbench.ts → sendPanelToWorkbench): a copy on the
 // set's Workbench canvas, drawing the populations it draws here. Module pages only: not the Workbench
@@ -448,7 +477,7 @@ function sendToWorkbench(p: { id: number; state: PanelState }) {
   if (box) geomStore.setGeom(`${key}:${id}`, box)
   useToast().add({ severity: 'success', summary: 'Sent to the Workbench', life: 3000 })
 }
-defineExpose({ reshow, placeAgentUnits, boardSnapshot })
+defineExpose({ reshow, placeAgentUnits })
 
 // MCP `set_plot_view` `pops`: one plot's own populations. On a global-scope canvas the user's own scope
 // switch runs first, giving every plot a copy of the global selection, so nothing else drawn changes.
@@ -670,9 +699,9 @@ watch(segPops, () => {
                               @tile="arrangeGrid(tileCols)" @cascade="arrangeCascade"
                               @close-all="removeAllPanels" />
         <CanvasExportMenu :canvas-key="ckey" :panels="panels" :title="exportTitle" :source="module ?? 'analysis'" />
-        <div v-if="workbench" class="cc-btn-group">
+        <div class="cc-btn-group">
           <button class="cc-btn cc-btn-bare cc-btn-icon" :disabled="!panels.length"
-                  @click="emit('send-to-board')" v-tooltip.bottom="'Send these plots to a new Analysis board'">
+                  @click="sendToBoard" v-tooltip.bottom="'Send these plots to a new Analysis board'">
             <i class="pi pi-clone" />
           </button>
         </div>

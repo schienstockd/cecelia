@@ -71,6 +71,7 @@ export const CLAUDE_MAKES: Record<string, string | null> = {
   create_chain: '/chain',
   add_figure: '/movies',             // figures share the movie list
   add_roi_set: null,                 // the viewer's ROI list — a window, not a sidebar page
+  add_plot_note: null,               // a badge on the plot, on whichever page holds it
   state_claim: '/blackboard',        // a claim is a Blackboard entry with its checks as sections
   append_lab_log: null,   // the lab log is a panel, not a sidebar page
 }

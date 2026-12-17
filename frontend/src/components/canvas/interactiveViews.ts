@@ -246,7 +246,7 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   analysis: { label: 'Kept analysis',
     answers: 'What did a kept analysis run find — its tables and figures?',
     keywords: ['promoted', 'scratch', 'custom analysis', 'tables', 'results'],
-    component: KeptAnalysisView, workbench: true, category: 'checks', sketch: 'resultFiles', rail: 'none' },
+    component: KeptAnalysisView, analysisBoard: true, workbench: true, category: 'checks', sketch: 'resultFiles', rail: 'none' },
   // One figure or table from the agent's scratch, shown and not kept (docs/todo/SCRATCH_VIEWS_PLAN.md →
   // S1). Only the agent adds one (`add_to_canvas`, view "scratch"). Never on a board (not kept).
   scratch: { label: 'Scratch',

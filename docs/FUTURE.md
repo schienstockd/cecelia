@@ -344,6 +344,21 @@ step that writes into the project (module). The design is in the plan's Decision
 **Reference.** [`docs/todo/AGENT_SCRATCH_PLAN.md`](todo/AGENT_SCRATCH_PLAN.md) → P2;
 [`docs/CUSTOM_MODULES.md`](CUSTOM_MODULES.md) → *Kept analyses*.
 
+## Sliders on an agent's draft function (scratch views S5)
+
+**What.** The agent writes a function with a parameter header; the GUI shows its parameters as sliders,
+and a change reruns it over the visible region into a scratch layer, without the agent.
+
+**Why NOT — trigger-gated, decided 2026-12-17.** It puts agent code in the backend's shared preview
+worker, which has no per-request timeout (it would need one, or a child process per request). Today the
+agent reruns its draft when the user asks, and no session has shown that loop to be the friction.
+
+**Revisit when** a real co-driving session stalls on the rerun-on-ask loop (the user wants to sweep a
+parameter faster than asking allows). A scratch layer the user asks to keep is a different trigger: the
+module promotion above.
+
+**Reference.** [`docs/todo/SCRATCH_VIEWS_PLAN.md`](todo/SCRATCH_VIEWS_PLAN.md) → S5, decision 1.
+
 ## Adding entries
 
 Add an entry when you set something aside — a known-better approach, a non-goal, or work waiting on a

@@ -2325,6 +2325,24 @@ end
         @test_throws BoardSpecError ex([Dict("plot" => "figure", "name" => "nope.png")])
         @test_throws BoardSpecError ex([Dict("plot" => "figure")])
         @test ex([Dict("plot" => "figure", "name" => "x.png")]; figures = ["x.png"])["contents"][1]["ref"] == "figure"
+        # a kept analysis: a finished run by name and run, a file optional; anything else refused
+        ka = [("tracks", "r1"), ("tracks", "r2"), ("contacts", "r1")]
+        a = ex([Dict("plot" => "analysis", "name" => "tracks", "run" => "r2")]; analyses = ka)["contents"][1]
+        @test a["ref"] == "analysis" && a["state"]["name"] == "tracks" && a["state"]["run"] == "r2"
+        @test ex([Dict("plot" => "analysis", "name" => "tracks", "run" => "r1", "file" => "t.csv")];
+                 analyses = ka)["contents"][1]["state"]["file"] == "t.csv"      # files unknown: kept as named
+        # with the run's file list known, the file must be one it wrote (a typo would show another file)
+        kf = Dict(("tracks", "r1") => ["t.csv", "speed.png"])
+        @test ex([Dict("plot" => "analysis", "name" => "tracks", "run" => "r1", "file" => "speed.png")];
+                 analyses = kf)["contents"][1]["state"]["file"] == "speed.png"
+        @test_throws BoardSpecError ex([Dict("plot" => "analysis", "name" => "tracks", "run" => "r1", "file" => "t.cvs")]; analyses = kf)
+        # a file the view never opens (it lists it, then shows another) is refused even when listed
+        @test_throws BoardSpecError ex([Dict("plot" => "analysis", "name" => "tracks", "run" => "r1", "file" => "params.json")];
+                                       analyses = Dict(("tracks", "r1") => ["params.json", "t.csv"]))
+        @test_throws BoardSpecError ex([Dict("plot" => "analysis", "name" => "tracks")]; analyses = ka)
+        @test_throws BoardSpecError ex([Dict("plot" => "analysis", "run" => "r1")]; analyses = ka)
+        @test_throws BoardSpecError ex([Dict("plot" => "analysis", "name" => "contacts", "run" => "r2")]; analyses = ka)
+        @test_throws BoardSpecError ex([Dict("plot" => "analysis", "name" => "tracks", "run" => "r1")]; analyses = Tuple{String,String}[])
         # views and summary specs mix on one board
         mix = ex([Dict("plot" => "hmmStateCards", "valueName" => "Tcells"),
                   Dict("plot" => "track_measures", "measure" => "live.track.speed")])
@@ -2381,6 +2399,15 @@ end
         @test_throws BoardSpecError bad(Dict("plot" => "populations", "pops" => ["T/qc/OTI"]))
         @test_throws BoardSpecError bad(Dict("plot" => "analysis", "name" => "speeds"))
         @test_throws BoardSpecError bad(Dict("plot" => "analysis", "name" => "speeds", "run" => "r2"))
+        # read from disk: only a finished run (it has its record), and a file it wrote
+        kd = joinpath(proj.root, Cecelia.KEPT_ANALYSIS_DIR, "speeds")
+        mkpath(joinpath(kd, "r1")); mkpath(joinpath(kd, "r2"))          # r2 has no record: unfinished
+        write(joinpath(kd, "r1", Cecelia.KEPT_RUN_RECORD), """{"run":"r1","images":[],"files":["speed.png"]}""")
+        disk(p) = expand_workbench_units(proj, [p]; pops = pops)
+        @test disk(Dict("plot" => "analysis", "name" => "speeds", "run" => "r1", "file" => "speed.png"))[1]["state"] ==
+              Dict("name" => "speeds", "run" => "r1", "file" => "speed.png")
+        @test_throws BoardSpecError disk(Dict("plot" => "analysis", "name" => "speeds", "run" => "r2"))
+        @test_throws BoardSpecError disk(Dict("plot" => "analysis", "name" => "speeds", "run" => "r1", "file" => "nope.png"))
         # a scratch unit: a figure or table in the project's scratch/, stored relative to it
         sd = joinpath(proj.root, "scratch", "20261214-1200-ab12"); mkpath(sd); write(joinpath(sd, "h.png"), "png")
         sc = expand_workbench_units(proj, [Dict("plot" => "scratch", "file" => joinpath(sd, "h.png"), "title" => "Speeds")]; pops = pops)

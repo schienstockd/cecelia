@@ -36,3 +36,21 @@ describe('previewTable', () => {
     expect(previewTable('')).toEqual({ header: [], rows: [], more: 0 })
   })
 })
+
+// The backend refuses a board / Workbench `analysis` slot whose `file` the view would not open
+// (`KEPT_SHOWN_EXT`, app/src/analysis_board_spec.jl). It must be exactly the extensions `keptFileKind`
+// opens, or a slot would be refused for a file the view shows, or accepted for one it would swap out.
+const BOARD_SPEC_JL = Object.values(import.meta.glob('../../../app/src/analysis_board_spec.jl', {
+  query: '?raw', import: 'default', eager: true }) as Record<string, string>)[0] ?? ''
+
+describe('KEPT_SHOWN_EXT (Julia) matches keptFileKind', () => {
+  it('every listed extension is opened, and a sample of the rest is not', () => {
+    const m = BOARD_SPEC_JL.match(/const KEPT_SHOWN_EXT = \(([^)]*)\)/)
+    const exts = m ? [...m[1].matchAll(/"([^"]+)"/g)].map(x => x[1]) : []
+    expect(exts.length).toBeGreaterThan(5)                     // anti-vacuity: the constant was found
+    for (const e of exts) expect(keptFileKind(`x${e}`), e).not.toBe('other')
+    for (const e of ['png', 'svg', 'jpg', 'jpeg', 'gif', 'webp', 'csv', 'tsv']) expect(exts, e).toContain(`.${e}`)
+    expect(exts).toContain('.plot.json')
+    for (const f of ['x.json', 'x.txt', 'x.h5ad', 'x.pdf']) expect(keptFileKind(f), f).toBe('other')
+  })
+})
