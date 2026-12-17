@@ -67,6 +67,7 @@ class CronPassTest(unittest.TestCase):
     def run_wrapper(self, plan: str, mode: str = "--pinned", **env_extra: str) -> subprocess.CompletedProcess:
         env = {"PATH": f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin", "HOME": str(self.tmp), "PLAN": plan,
                "STUB_DIR": str(self.tmp), "STATE_DIR": str(self.tmp / "state"),
+               **({"TZ": os.environ["TZ"]} if "TZ" in os.environ else {}),   # the script reads the test's clock
                "CECELIA_EFFECTIVENESS_LOG": str(self.tmp / "state" / "events.jsonl"),
                "CECELIA_EVAL_CRON_LOG_DIR": str(self.tmp / "cron"), "CECELIA_JUDGE_SLEEP": "fake-sleep",
                "CECELIA_JUDGE_SYSTEMCTL": "fake-systemctl", "CECELIA_JUDGE_INSTALL_TIMERS": "fake-install --links-only",

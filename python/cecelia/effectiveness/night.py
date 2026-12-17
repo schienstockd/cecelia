@@ -192,12 +192,14 @@ def parked_state(records: _t.Sequence[dict], agents: _t.Sequence[dict], now: _dt
     return Parked(running, pending, max(holds) if holds else None)
 
 
-def started_by_day(rec: dict) -> bool:
+def started_by_day(rec: dict, tz: _dt.tzinfo | None = None) -> bool:
+    """`tz`: the clock the night is read on (the tick's `now`'s); the machine's when None."""
     started = park.run_started(rec)
-    return started is not None and not is_night(started.astimezone())
+    return started is not None and not is_night(started.astimezone(tz))
 
 
-def _weekly_runs(tuesday: _dt.date, stamp: float | None, folder: pathlib.Path) -> int:
+def _weekly_runs(tuesday: _dt.date, stamp: float | None, folder: pathlib.Path,
+                 tz: _dt.tzinfo | None = None) -> int:
     """Runs of the weekly pass since Tuesday's night began, as distinct `InactiveExitTimestamp`s seen
     (`night/weekly.json`)."""
     path = folder / "weekly.json"
@@ -206,7 +208,7 @@ def _weekly_runs(tuesday: _dt.date, stamp: float | None, folder: pathlib.Path) -
     except (OSError, ValueError):
         seen = {}
     runs = list(seen.get("runs") or []) if seen.get("week") == tuesday.isoformat() else []
-    begin = _dt.datetime.combine(tuesday, _dt.time(NIGHT_START)).astimezone().timestamp()
+    begin = _dt.datetime.combine(tuesday, _dt.time(NIGHT_START), tzinfo=tz).astimezone().timestamp()
     if stamp is not None and stamp >= begin and stamp not in runs:
         runs.append(stamp)
         folder.mkdir(parents=True, exist_ok=True)
@@ -230,7 +232,8 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
          cron_lock: pathlib.Path | None = None, tidy: _t.Callable[[_t.TextIO, Runner], None] = _tidy) -> str:
     """One tick. Returns what it did, one word (`day`, `weekly`, `wait-weekly`, `limit`, `parked`,
     `wait-parked`, `fix`, `wait`, `done`, `no-agents`), and prints a line saying why."""
-    now = (now or _dt.datetime.now()).astimezone()
+    # an aware `now` keeps its zone (a test's clock); a naive one or none is the machine's
+    now = now if now is not None and now.tzinfo is not None else (now or _dt.datetime.now()).astimezone()
     systemd = systemd or Systemd(run=run)
     folder = folder or night_dir()
     agents = park.background_agents(run)
@@ -247,7 +250,7 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
         went: list[str] = []
         busy = parked_state(records, agents, now, home).running
         park.resume_limited(parked_folder, run=run, out=out, now=now, home=home, limit=max(0, MAX_PARKED - busy),
-                            which=started_by_day, went=went)
+                            which=lambda r: started_by_day(r, now.tzinfo), went=went)
         return say("day", f"day: resumed {len(went)} session(s) started by day" if went else
                    "day: night work waits for 20:00")
 
@@ -263,13 +266,13 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
     tuesday = last_tuesday(night)
     weekly_running = systemd.running(WEEKLY_UNIT)
     weekly_stamp = systemd.started_at(WEEKLY_UNIT)
-    weekly_runs = _weekly_runs(tuesday, weekly_stamp, folder)
+    weekly_runs = _weekly_runs(tuesday, weekly_stamp, folder, now.tzinfo)
     weekly_due = not weekly_done(tuesday, store)
     weekly_may_start = (weekly_due and not weekly_running and weekly_runs < MAX_WEEKLY_RUNS
                         and not (weekly_stamp is not None and weekly_stamp >= begin))
     state = parked_state(records, agents, now, home)
     if state.limit_until is not None:   # anything started now would stop on it (a pass would use up a run)
-        return say("limit", f"usage limit until {state.limit_until.astimezone():%H:%M}; nothing starts")
+        return say("limit", f"usage limit until {state.limit_until.astimezone(now.tzinfo):%H:%M}; nothing starts")
     if weekly_due and night != tuesday:   # D6: overdue, first
         if weekly_running:
             return say("wait-weekly", "the overdue weekly pass is running; nothing else starts")
