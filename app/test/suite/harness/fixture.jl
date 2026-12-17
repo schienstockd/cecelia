@@ -131,3 +131,12 @@ function harness_kind_gates!(img, vn::AbstractString, kinds)
     end
     save_pop_tree!(m, img._dir)
 end
+
+"""Column `col` of the points table `vn`, indexed by planted cell (`track_id` in `cells`), not by row."""
+function harness_by_plant(img, cells, vn::AbstractString, col::AbstractString)
+    t = label_props(img_label_props_path(img, vn)) |> select_cols([col]) |> as_df
+    of_label = Dict(zip(t.label, t[!, col]))
+    out = Vector{Any}(undef, nrow(cells))
+    for row in eachrow(cells); out[row.track_id] = of_label[row.label]; end
+    out
+end
