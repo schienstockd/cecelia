@@ -94,8 +94,10 @@ add_figure                → ADD one figure (a still / strip / z-strip) from a 
 set_figure / delete_figure → re-make / remove a figure CLAUDE made — the server refuses (403) the user's, and Claude's once the user re-made it. `dry_run` too. list_figures = the figures, their saved specs and which are Claude's.
                             The figure toolset is ONE definition, `mcp/cecelia_mcp/figure_tools.py`, registered by the autonomous server too (docs/todo/FIGURES_PLAN.md).
 add_roi_set               → ADD candidate events as an ROI SET on one image (object ids + frames, a `reason` each, review `labels`) — the viewer's ROI list steps through it like a "Find ROIs" run's, and records movies/figures of it. Never overwrites (`_001`); `replace` only its own. get_rois reads any set with the person's verdicts; propose_roi_label proposes Claude's (never accepts/rejects).
+open_in_viewer            → SHOW an image in the viewer window (the main window opens it as the image table's eye does; a NEW window needs the person's click — `reason: "blocked"`).
+seek_roi                  → GO TO one ROI of a set in the viewer: the row selected, the box and frames framed; the person's keys review it.
 add_analysis_board        → ADD one board to /analysis. Add-only (409 on a duplicate name): cannot modify, rename, reorder or delete a board, so it sits beside the user's own. Server-validated against the project (422 rather than a board that renders blank).
-add_to_workbench          → ADD plots to ONE named set's Workbench (/workbench). Create-only; validated as a board is; the units go to `1/{setUid}/workbenchUnits.json`, which the browser never writes, and appear live via `workbench:changed` (docs/todo/WORKBENCH_PLAN.md → P2).
+add_to_canvas             → ADD plots to ONE page's canvas of ONE named set (the Workbench by default, or a module page's own summary plots). Create-only, except `replaces` swaps the agent's own earlier unit in place; validated as a board is; the units go to `1/{setUid}/workbenchUnits.json`, which the browser never writes, and appear live via `canvas:changed` (docs/todo/WORKBENCH_PLAN.md → Step 1).
 ```
 
 **Escaped newlines are repaired on the way in.** A model filling a JSON tool argument sometimes escapes

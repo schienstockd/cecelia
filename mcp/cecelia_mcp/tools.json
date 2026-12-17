@@ -75,7 +75,7 @@
     "create_notebook": "add",
     "create_chain": "add",
     "add_analysis_board": "add",
-    "add_to_workbench": "add",
+    "add_to_canvas": "add",
     "add_gate": "add",
     "add_boolean_pop": "add",
     "add_filter_pop": "add",
@@ -109,6 +109,8 @@
     "point_at_ui": "point",
 
     "seek_viewer": "drive",
+    "open_in_viewer": "drive",
+    "seek_roi": "drive",
     "open_analysis_board_plot": "drive",
 
     "report_issue": "report",

@@ -342,7 +342,7 @@ lens reads dark. This is how a Find similar result is seen across the run's imag
 The one plot that is **not** a registry entry: a figure an agent made in `run_scratch` and wants the
 user to see in the house style instead of a matplotlib PNG (`docs/todo/SCRATCH_VIEWS_PLAN.md` → S2).
 The agent writes a declarative spec with `save_plot(spec, df, "name")` (`python/cecelia/scratch/plot_spec.py`,
-preset in the scratch kernel) and shows it with `add_to_workbench {"plot": "scratch", "file": …}`; the
+preset in the scratch kernel) and shows it with `add_to_canvas {"plot": "scratch", "file": …}`; the
 Scratch unit's `ResultFileBody` draws it with `ScratchPlotBody.vue` → `buildScratchPlot`
 (`frontend/src/plots/scratchPlot.ts`).
 

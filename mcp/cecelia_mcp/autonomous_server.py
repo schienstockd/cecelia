@@ -146,7 +146,9 @@ def run_task(project_uid: str, fun_name: str, params: dict, image_uids: list[str
     it. `overwrite: true` is refused unless every output carries the prefix (only this session's own
     outputs). In a GUI session, a run that measures or tracks into a label set the user made, mints an
     image version or declares no output it can be checked by is refused, and so is any run that would
-    replace an existing output — that refusal also names a free one. A new segmentation, measured or
+    replace an existing output — that refusal also names a free one. A run that only adds new cell-table
+    columns it declares (HMM states, cell contacts) runs. Whether a run is allowed is this server's
+    call: try it, rather than tell the user it would be refused. A new segmentation, measured or
     not, runs: a run you start never becomes the set the user's images open on. A measure is refused
     on an image whose default segmentation is unclear (no default recorded, pages disagree).
     A file or folder param (`labelsPath`, `outDir`, …) must be a path inside the project's folder or
@@ -214,7 +216,7 @@ def run_scratch(code: str, reset: bool = False, timeout_s: int = 300) -> dict:
     slice what you need), `.client`.
     `SCRATCH` (a Path): this session's folder in the project — save tables and figures there (matplotlib
     is headless: `savefig(SCRATCH / "x.png")`, then read the PNG with your file tools; to show it to the
-    user, add_to_workbench with view "scratch" and that file). For a plot the user should see in
+    user, add_to_canvas with view "scratch" and that file). For a plot the user should see in
     Cecelia's own style, `save_plot(spec, df, "name")` checks an Observable Plot spec (marks and
     transforms by name, no code; refused with every reason) and writes `SCRATCH/name.plot.json`; show it
     the same way. Shape and allowed names: docs/PLOTS.md → Agent plot specs. To show label ids you

@@ -1,8 +1,8 @@
 # Workbench: one canvas system, the agent and stickies on every page
 
 **Status:** rewritten 2026-12-12 (the maintainer: "all i wanted is a unified workbench system that all
-module pages are built on, and stickies"). P1 and P2 are built. P4 (pages as presets) and its open questions
-are dropped. Next: steps 1–3 below. The full earlier plan, with the detail behind each built decision:
+module pages are built on, and stickies"). P1, P2 and step 1 are built (2026-12-16). P4 (pages as presets) and
+its open questions are dropped. Next: step 3, then step 2. The full earlier plan, with the detail behind each built decision:
 [`../archive/WORKBENCH_PLAN_V1.md`](../archive/WORKBENCH_PLAN_V1.md).
 
 ## Goal
@@ -24,7 +24,11 @@ Numbers are kept from the first plan; code comments cite them.
 4. **No live viewer on the canvas.** Images appear as stills (figures). A still opens the pop-out viewer
    at its own view. A still the agent renders takes the image's saved viewer contrast.
 5. **Units are the existing components.** No second implementation of a plot or a form.
-6. **The agent adds and lays out, never removes.** It adds with a create-only tool. It arranges with
+6. **The agent adds and lays out, never removes.** It adds with a create-only tool. The one exception
+   (2026-12-16, step 1): a redraw of a unit it added (`replaces`, the same plot: same view or spec, checked
+   on add) swaps that panel's settings in place. The panel keeps its place, size and, when the redraw
+   names no `pops` and its popType is still the panel's, the populations it draws (the user's pick
+   included); any other setting the user changed on that panel is the redraw's. It arranges with
    `arrange_plots` and sets a plot's populations with `set_plot_view`. It never closes, removes or deletes.
    Its units carry ✦ and `createdBy`. The add names the set explicitly and never reads the active set.
 7. **Runs follow today's rules** (`run_task`, new names only).
@@ -50,7 +54,7 @@ Numbers are kept from the first plan; code comments cite them.
   Share, and reshowing a capture taken from it.
 - The agent's add: `add_to_workbench` → `POST /api/workbench/add` → `1/{setUid}/workbenchUnits.json`.
   The browser never writes that list. The canvas places each unit once (`placeAgentUnits`, placed ids in
-  `shared`) and is told about new units by `workbench:changed`.
+  `shared`) and is told about new units by `workbench:changed`. Step 1 renamed all three (below).
 - Stills open the viewer at their view; the agent's still takes the saved viewer contrast.
 - Populations and Kept analysis units. The Images unit is dropped (the page's image table lists the set).
 - A gone measure, split, figure, image or run is named, not replaced (Decision 9).
@@ -66,15 +70,36 @@ Numbers are kept from the first plan; code comments cite them.
 | Populations | `SetPopulationsView` |
 | Kept analysis run | `KeptAnalysisView`, `GET /api/analyses/file` |
 
-### Still open from P2
+### Still open (P2, step 1)
 
 - The done-when check on real data: an agent's still beside the viewer, matching by eye. The still uses
   its spec's colours, not the viewer's (#2856).
 - `/api/blackboard/status` has no `_from_claude` guard, so the agent can resolve any entry. Step 3 fixes this.
+- Step 1's done-when was checked by tests (page routing, refusals, placement and redraw planning), not
+  on a running app: the plot landing on set B's Phenotype page while set A's is open, live.
+- A plugin's plot spec filed under a module category that is not installed makes a page no canvas shows:
+  the add succeeds and nothing appears. `canvas_pages` reads the plot registry, not the installed modules.
 
 ## Steps
 
-### Step 1: the agent adds to any summary canvas
+### Step 1: the agent adds to any summary canvas (built 2026-12-16)
+
+As built: `add_to_canvas(project_uid, set_uid, plots, page = "workbench")` → `POST /api/canvas/add` →
+the same `workbenchUnits.json`, each unit stamped with its `page` (none = the Workbench, so earlier
+files read unchanged); `GET /api/canvas/units?page=`; `canvas:changed {projectUid, setUid, page}`.
+The pages are the Workbench plus every module the plot registry files a spec under (`canvas_pages`); a
+module page also refuses a popType its picker does not offer for a shared spec. `SummaryCanvas` reads its
+page's units only while on screen, so a `<KeepAlive>`-hidden page sharing the key (Chain shows Segment's
+canvas) cannot place them twice; it reads them when shown again.
+Also built here: a plot's `replaces` (SCRATCH_VIEWS_PLAN open decision 8, taken). It names an earlier
+unit of the same plot (same `kind` and `ref`) on the same page that nothing replaces yet; the open canvas swaps the plot of the panel showing it
+(the panel carries `unitId` in its state; `planPlacement` follows a chain of redraws back to the one on
+screen), and a replaced unit not yet placed is never placed. A redraw of a closed unit comes back as a
+new panel. A summary redraw naming no `pops` is given the replaced unit's popType (unless it names one)
+and, under the same popType, its populations (`inheritedPops`); those skip the expander's existence check,
+so a population deleted since shows as gone (Decision 9), not a 422.
+
+The plan as written:
 
 The placing already lives in `SummaryCanvas`. Only the fetching is tied to the Workbench page.
 
@@ -121,7 +146,8 @@ for stickies directly.
 5. One line in the Send to board toast when plots that go to the board have open notes.
 6. A note may also anchor to an agent unit's id (`unitId`, as `GET /api/canvas/units` lists it), so the agent can note a unit
    it just added before any open page has placed it as a panel. Placing carries the id into the panel state,
-   and the badge matches on either.
+   and the badge matches on either. A redraw (`replaces`, step 1) hands the panel the new unit's id, so the
+   badge matches a unit or any unit it replaced (the chain the units list records).
 
 Left out, as in the audit: notes riding along with Share, a back-link from the Blackboard, drift
 detection, and the #2420 claim/QC strip.

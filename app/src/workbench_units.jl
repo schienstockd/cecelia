@@ -1,7 +1,10 @@
-# The agent's units on a set's Workbench (docs/todo/WORKBENCH_PLAN.md → P2, Decisions 6 and 11).
+# The agent's units on a set's summary canvases: the Workbench and every module page's canvas
+# (docs/todo/WORKBENCH_PLAN.md → P2, Decisions 6 and 11; Step 1).
 #
-# The agent ADDS plots to the Workbench of one named set, as `add_analysis_board` adds a board: create
-# only, never a move, change or remove. Each add is appended to `{proj}/1/{setUid}/workbenchUnits.json`,
+# The agent ADDS plots to one page's canvas of one named set, as `add_analysis_board` adds a board: create
+# only, never a move or remove. A unit may name an earlier unit it `replaces` (a redraw): the open canvas
+# then swaps that panel's plot in place, and an unplaced earlier unit is never placed. Each unit carries
+# its `page` (absent = the Workbench, as every unit written before pages had none). Each add is appended to `{proj}/1/{setUid}/workbenchUnits.json`,
 # a list the browser never writes. It is not the canvas layout (`moduleCanvases.json`), because that
 # layout is rewritten whole by the browser's debounced autosave, so a unit written there could be erased
 # by a stale tab's next save. The open Workbench places each unit it has not placed yet; from then on
@@ -27,18 +30,49 @@ const WORKBENCH_OWN_VIEWS = ("populations", "analysis", "scratch")
 const _WORKBENCH_OWN_FIELDS = Dict("populations" => ("image", "popType"), "analysis" => ("name", "run"),
                                    "scratch" => ("file", "title"))
 
+# The page a unit goes to: the Workbench, or a module page's summary canvas, named by its module key
+# (`segment`, `phenotype`, `behaviourAnalysis`, `spatialAnalysis`, a custom module's category: the
+# `module` the plot registry files a spec under). A module page takes its own summary plots only, the ones
+# its "+ Plot" picker offers (`GET /api/plots/definitions?module=`); its interactive views stay on the
+# Workbench (their per-page lists live only in the frontend's interactiveViews.ts).
+const WORKBENCH_PAGE = "workbench"
+
+"""
+    canvas_pages() -> Vector{String}
+
+Every page a unit can go to: the Workbench, then each module the plot registry files a spec under.
+"""
+function canvas_pages()
+    pages = String[]
+    for spec in plot_specs()
+        m = get(spec, "module", nothing)
+        m isa AbstractString && !isempty(m) && push!(pages, String(m))
+        mods = get(spec, "modules", nothing)
+        mods isa AbstractDict && append!(pages, String.(string.(keys(mods))))
+    end
+    vcat([WORKBENCH_PAGE], sort!(unique!(filter(!=(WORKBENCH_PAGE), pages))))
+end
+
 const _WORKBENCH_UNITS_FILE = "workbenchUnits.json"
 const _WORKBENCH_UNITS_LOCK = ReentrantLock()   # one read-append-write at a time, across sets
 
 workbench_units_path(s::CciaSet) = joinpath(s._dir, _WORKBENCH_UNITS_FILE)
 
-"""
-    read_workbench_units(s::CciaSet) -> Vector{Any}
+unit_page(u) = (p = get(u, "page", get(u, :page, nothing)); p isa AbstractString && !isempty(p) ? String(p) : WORKBENCH_PAGE)
 
-The agent's units on this set's Workbench, oldest first. Empty when none were added. An unreadable
-file is an error, not an empty list: an add must not write over units it could not read.
 """
-function read_workbench_units(s::CciaSet)
+    read_workbench_units(s::CciaSet; page = nothing) -> Vector{Any}
+
+The agent's units on this set's canvases, oldest first; with `page`, only that page's (a unit with no
+`page` is the Workbench's). Empty when none were added. An unreadable file is an error, not an empty
+list: an add must not write over units it could not read.
+"""
+function read_workbench_units(s::CciaSet; page::Union{AbstractString,Nothing} = nothing)
+    all = _read_all_units(s)
+    page === nothing ? all : Any[u for u in all if unit_page(u) == page]
+end
+
+function _read_all_units(s::CciaSet)
     f = workbench_units_path(s)
     isfile(f) || return Any[]
     d = read_state_json(f)   # names the file when it does not parse
@@ -48,26 +82,54 @@ function read_workbench_units(s::CciaSet)
 end
 
 """
-    expand_workbench_units(proj, plots; pops = nothing, figures = nothing, image_uids = nothing,
-                           resolved_pops = nothing) -> Vector{Dict}
+    expand_workbench_units(proj, plots; page = "workbench", pops = nothing, figures = nothing,
+                           image_uids = nothing, resolved_pops = nothing) -> Vector{Dict}
 
-Validate and expand the agent's plots into Workbench units, in order. A plot is a summary plot spec
-id, one of `WORKBENCH_BOARD_VIEWS` (with the fields the board spec takes) or one of
-`WORKBENCH_SET_VIEWS` / `WORKBENCH_OWN_VIEWS`. Throws `BoardSpecError` naming the bad value, before
+Validate and expand the agent's plots into units for `page`, in order. On the Workbench a plot is a
+summary plot spec id, one of `WORKBENCH_BOARD_VIEWS` (with the fields the board spec takes) or one of
+`WORKBENCH_SET_VIEWS` / `WORKBENCH_OWN_VIEWS`; on a module page only a summary plot that page offers,
+with a popType it offers. A plot's `replaces` (an earlier unit's id) is kept on its unit, unchecked
+here (`append_workbench_units!` checks it). Throws `BoardSpecError` naming the bad value, before
 anything is written. `pops` / `figures` / `image_uids` are injectable for tests, as in `expand_board`;
 `kept` too (`[(name, run)]`, the finished kept analysis runs).
 """
-function expand_workbench_units(proj::CciaProject, plots; pops = nothing, figures = nothing,
+function expand_workbench_units(proj::CciaProject, plots; page::AbstractString = WORKBENCH_PAGE,
+                                pops = nothing, figures = nothing,
                                 image_uids = nothing, resolved_pops = nothing, kept = nothing)
     plots isa AbstractVector || throw(BoardSpecError("`plots` must be a list"))
     isempty(plots) && throw(BoardSpecError("add at least one plot"))
+    pages = canvas_pages()
+    page in pages || throw(BoardSpecError("no page \"$page\". Pages: $(join(pages, ", "))"))
     specs = plot_spec_index()
     units = Vector{Any}(undef, length(plots))
+    replaces = Vector{Any}(nothing, length(plots))
+    named_pops = falses(length(plots)); named_pt = falses(length(plots))
+    allow_pt = Vector{Any}(nothing, length(plots))
     board = Any[]; at = Int[]
-    for (i, p) in enumerate(plots)
-        p isa AbstractDict || throw(BoardSpecError("plots[$i] must be an object"))
+    for (i, p0) in enumerate(plots)
+        p0 isa AbstractDict || throw(BoardSpecError("plots[$i] must be an object"))
+        r = get(p0, :replaces, get(p0, "replaces", nothing))
+        r === nothing || r isa AbstractString || throw(BoardSpecError("plots[$i]: `replaces` must be a unit id (text)"))
+        replaces[i] = r
+        named_pops[i] = any(k -> string(k) == "pops", keys(p0))
+        named_pt[i] = any(k -> string(k) == "popType", keys(p0))
+        p = Dict{Any,Any}(k => v for (k, v) in pairs(p0) if string(k) != "replaces")
         key = _bs_str(get(p, :plot, get(p, "plot", get(p, :specId, get(p, "specId", nothing)))))
         key = get(BOARD_VIEW_ALIASES, key, key)
+        if page != WORKBENCH_PAGE
+            haskey(specs, key) || throw(BoardSpecError(
+                "plots[$i]: \"$key\" is not a summary plot. The $page page takes its own summary plots " *
+                "only; put views on the Workbench (page \"workbench\")"))
+            on, allow = spec_on_page(specs[key], page)
+            on || throw(BoardSpecError("plots[$i]: \"$key\" is not offered on the $page page" *
+                (begin
+                    there = [pg for pg in pages if pg != WORKBENCH_PAGE && spec_on_page(specs[key], pg)[1]]
+                    isempty(there) ? "" : "; it is on $(join(there, ", ")) and the Workbench"
+                end)))
+            allow_pt[i] = allow
+            push!(board, p); push!(at, i)
+            continue
+        end
         if haskey(WORKBENCH_RETIRED_VIEWS, key)
             throw(BoardSpecError("plots[$i]: \"$key\" is not a Workbench unit: $(WORKBENCH_RETIRED_VIEWS[key])"))
         elseif key in WORKBENCH_SET_VIEWS
@@ -100,6 +162,24 @@ function expand_workbench_units(proj::CciaProject, plots; pops = nothing, figure
         end
         for (j, i) in enumerate(at)
             units[i] = layout["contents"][j]
+        end
+    end
+    for i in eachindex(units)
+        allow = allow_pt[i]
+        st = get(units[i], "state", nothing)
+        pt = st isa AbstractDict ? get(st, "popType", nothing) : nothing
+        inherit = replaces[i] !== nothing && !named_pops[i] && !named_pt[i]   # popType comes from the replaced unit
+        (allow === nothing || inherit || !(pt isa AbstractString) || pt in allow) || throw(BoardSpecError(
+            "plots[$i]: the $page page offers popType $(join(allow, ", ")) for \"$(units[i]["ref"])\", " *
+            "not \"$pt\"; name one of those, or use the Workbench"))
+        if page != WORKBENCH_PAGE || replaces[i] !== nothing
+            units[i] = Dict{String,Any}(string(k) => v for (k, v) in pairs(units[i]))
+            page != WORKBENCH_PAGE && (units[i]["page"] = String(page))
+            replaces[i] === nothing || (units[i]["replaces"] = String(replaces[i]))
+            # a redraw naming no populations draws the replaced unit's (`append_workbench_units!`)
+            # (a summary plot: a view names its population its own way, `pop`, and keeps it)
+            (replaces[i] !== nothing && !named_pops[i] && units[i]["kind"] == "summary") &&
+                (units[i]["_inheritPops"] = named_pt[i] ? "sel" : "all")
         end
     end
     Any[u for u in units]
@@ -158,15 +238,52 @@ end
     append_workbench_units!(s::CciaSet, units; created_by = nothing) -> Vector{Dict}
 
 Append expanded units to the set's list, each with a fresh `id`, an `at` time and the `createdBy`
-stamp. Never touches an existing unit. Returns the units as written.
+stamp. Never touches an existing unit. A unit's `replaces` must name an earlier unit of the same plot
+(`kind` and `ref`) on the same page that no other unit replaces yet (a redraw replaces the latest, so a canvas never has two claims on one
+panel); throws `BoardSpecError` otherwise, before writing. Returns the units as written.
 """
 function append_workbench_units!(s::CciaSet, units::AbstractVector; created_by = nothing)
     lock(_WORKBENCH_UNITS_LOCK) do
-        have = read_workbench_units(s)
+        have = _read_all_units(s)
+        byid = Dict(string(get(u, "id", get(u, :id, ""))) => u for u in have)
+        taken = Set(string(r) for u in have for r in (get(u, "replaces", get(u, :replaces, nothing)),) if r !== nothing)
+        for (i, u) in enumerate(units)
+            r = get(u, "replaces", nothing)
+            r === nothing && continue
+            old = get(byid, r, nothing)
+            old === nothing && throw(BoardSpecError("plots[$i]: `replaces` \"$r\" is not a unit you added to this set"))
+            unit_page(old) == unit_page(u) || throw(BoardSpecError(
+                "plots[$i]: `replaces` \"$r\" is on the $(unit_page(old)) page, not $(unit_page(u))"))
+            ref_of(x) = (string(get(x, "kind", get(x, :kind, ""))), string(get(x, "ref", get(x, :ref, ""))))
+            ref_of(old) == ref_of(u) || throw(BoardSpecError(
+                "plots[$i]: `replaces` \"$r\" is a $(ref_of(old)[2]), not a $(ref_of(u)[2]); a redraw is the same " *
+                "plot (add a different one without `replaces`)"))
+            r in taken && throw(BoardSpecError(
+                "plots[$i]: unit \"$r\" was already replaced; replace the unit that replaced it"))
+            push!(taken, r)
+            inh = get(u, "_inheritPops", nothing)
+            if inh !== nothing
+                # A summary redraw naming no `pops` takes the replaced unit's populations, and its popType
+                # unless it names one: the expander gave it the spec's first popType, which may not reach
+                # them, and the agent cannot see which panel shows its unit. The populations come over only
+                # under the same popType. The open panel then keeps what it draws (`redrawState`).
+                ost = get(old, "state", get(old, :state, nothing))
+                nst = get(u, "state", nothing)
+                if ost isa AbstractDict && nst isa AbstractDict
+                    opt = get(ost, "popType", get(ost, :popType, nothing))
+                    inh == "all" && opt !== nothing && (nst["popType"] = string(opt))
+                    osel = get(ost, "sel", get(ost, :sel, nothing))
+                    if opt !== nothing && get(nst, "popType", nothing) == string(opt)
+                        u["inheritedPops"] = true   # the open panel keeps what it draws, the user's pick included
+                        osel isa AbstractVector && (nst["sel"] = Any[string(x) for x in osel])
+                    end
+                end
+            end
+        end
         at = iso_utc(Dates.now(Dates.UTC))   # the one ISO-8601 UTC format (task_outcomes.jl)
         added = Any[]
         for u in units
-            d = Dict{String,Any}(string(k) => v for (k, v) in pairs(u))
+            d = Dict{String,Any}(string(k) => v for (k, v) in pairs(u) if string(k) != "_inheritPops")
             d["id"] = gen_uid()
             d["at"] = at
             created_by === nothing || (d["createdBy"] = created_by)

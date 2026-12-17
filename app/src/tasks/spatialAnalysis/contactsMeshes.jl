@@ -35,6 +35,11 @@ function parse_contacts_meshes_params(d::AbstractDict)::ContactsMeshesParams
         checkContained = Bool(get(d, "checkContained", false)))
 end
 
+task_written_columns(::ContactsMeshes, img, params::AbstractDict) =
+    (p = parse_contacts_meshes_params(params);
+     _contact_columns(img, p.popsA, p.popsB; combine = p.combineTargets, contained = p.checkContained,
+                      b_value_name = pops_value_name(p.popsB)))
+
 _label_zarr_path(img::CciaImage, vn::AbstractString) =
     joinpath(img._dir, "labels", first(unversion_value(img.labels[vn])))
 
