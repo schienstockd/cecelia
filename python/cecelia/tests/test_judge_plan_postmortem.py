@@ -32,14 +32,23 @@ def _run_row(plan: str, ts: str) -> dict:
     return {"event": "plan_review_run", "ts": ts, "payload": {"plans": [plan]}}
 
 
-def _finding(slug: str, plan: str, ts: str, marker: str = "design flaw") -> dict:
-    return {"event": "plan_review_finding", "ts": ts,
+def _finding(slug: str, plan: str, ts: str, marker: str = "design flaw", branch: str | None = None) -> dict:
+    return {"event": "plan_review_finding", "ts": ts, **({"branch": branch} if branch else {}),
             "payload": {"slug": slug, "file": plan, "line": 10, "marker": marker, "desc": f"desc {slug}"}}
 
 
-def _resolved(slug: str, outcome: str, ts: str, reason: str = "") -> dict:
-    return {"event": "plan_review_finding_resolved", "ts": ts,
+def _resolved(slug: str, outcome: str, ts: str, reason: str = "", branch: str | None = None) -> dict:
+    return {"event": "plan_review_finding_resolved", "ts": ts, **({"branch": branch} if branch else {}),
             "payload": {"slug": slug, "outcome": outcome, **({"reason": reason} if reason else {})}}
+
+
+def _two_branches(later: str) -> list[dict]:
+    """Two worktrees flag the same plan line (one slug): `a` tags it false_positive, then `b` tags it `later`."""
+    return [_run_row(_A, "2026-11-01T00:00:00Z"),
+            _finding("plan-1", _A, "2026-11-01T00:00:00Z", branch="a"),
+            _finding("plan-1", _A, "2026-11-01T01:00:00Z", branch="b"),
+            _resolved("plan-1", "false_positive", "2026-11-02T00:00:00Z", "a says no", branch="a"),
+            _resolved("plan-1", later, "2026-11-03T00:00:00Z", "b says no", branch="b")]
 
 
 class PlanEditsTest(unittest.TestCase):
@@ -126,6 +135,15 @@ class JudgeEditsTest(unittest.TestCase):
         self.assertIn("+Decision 1: new", self.prompts[0])
         self.assertEqual((judged, cost), ([self.edit["sha"]], 0.25))
 
+    def test_another_branchs_later_fix_does_not_hide_a_shipped_false_positive(self):
+        answer = {"vindicated": [{"slug": "plan-1", "why": "decision rewritten"}], "misses": []}
+        cases, _, _ = self.pm.judge_edits([self.edit], _two_branches("fixed_pre_commit"), git=self.git,
+                                          judge=self.judge(answer))
+        self.assertEqual([(c["kind"], c["slug"]) for c in cases], [("vindicated", "plan-1")])
+        self.assertIn("false_positive, fixed later", cases[0]["what"])
+        self.assertIn("tagged false_positive", self.prompts[0])
+        self.assertEqual(self.prompts[0].count("- plan-1 line"), 1)   # one finding, listed once
+
     def test_a_failed_call_stops_and_leaves_the_edit_for_the_next_pass(self):
         events = [_run_row(_A, "2026-11-01T00:00:00Z")]
 
@@ -176,6 +194,18 @@ class ProposalsTest(unittest.TestCase):
                   _resolved("plan-1", "false_positive", "2026-11-02T00:00:00Z", "no")]
         self.assertEqual(len(self.pm.noise_cases(events, vindicated=set())), 1)
         self.assertEqual(self.pm.noise_cases(events, vindicated={"plan-1"}), [])
+
+    def test_noise_reads_each_branchs_own_tag_and_counts_a_shared_slug_once(self):
+        # b's later fix must not hide a's shipped false_positive
+        hidden = self.pm.noise_cases(_two_branches("fixed_pre_commit"), vindicated=set())
+        self.assertEqual([(c["slug"], c["ts"], c["what"]) for c in hidden],
+                         [("plan-1", "2026-11-02T00:00:00Z", "tagged false_positive: a says no")])
+        # nor b's later false_positive stand in for a copy a shipped unfixed (shipped_with_finding is not noise)
+        events = _two_branches("false_positive")
+        events[3] = _resolved("plan-1", "shipped_with_finding", "2026-11-02T00:00:00Z", "later", branch="a")
+        self.assertEqual(self.pm.noise_cases(events, vindicated=set()), [])
+        # both branches false_positive: one finding, one case
+        self.assertEqual(len(self.pm.noise_cases(_two_branches("false_positive"), vindicated=set())), 1)
 
 
 class RunTest(unittest.TestCase):

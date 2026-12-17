@@ -276,7 +276,9 @@ test whether an agent can actually use the framework.
    - `miss`: the edit corrects an error (`wrong claim`, `already exists`, `design flaw`) that was in the
      plan when it was reviewed and that no finding flagged. A design revised by choice is not a miss.
 
-   `noise` is counted without a call: a `false_positive` plan finding no edit has vindicated. Cases
+   `noise` is counted without a call: a `false_positive` plan finding no edit has vindicated, one per
+   slug. A finding's tag is read per branch (`per_branch_resolutions_by_slug`, as the bug sweep does):
+   two worktrees flagging one plan line share a slug, and one's later fix can't hide the other's tag. Cases
    are kept on the record (`plan_postmortem.cases`, with the SHAs judged) and add up across passes.
    One kind on one marker in **2 or more plans** (noise: and 3 findings) gets an `M` proposal:
    `plan_miss` / `plan_noise` edit the reviewer prompt in `PLAN_REVIEW.md`, `plan_dismissed` the
