@@ -33,7 +33,8 @@ import { ref, computed, watch, useTemplateRef } from 'vue'
 import { useGatingStore, type GateSpec, type TransformSpec } from '../../stores/gating'
 import { popNameError, popDisplayLabels } from '../../utils/popName'
 import { useLogStore } from '../../stores/log'
-import { usePanelExport } from '../../stores/canvasPanelExports'
+import { useVisualPanel } from '../../composables/useVisualPanel'
+import { useRoute } from 'vue-router'
 import CanvasPanel from '../../components/canvas/CanvasPanel.vue'
 import type { ArrangeCmd } from '../../composables/useFloatingPanel'
 import GateScatterCell from '../../components/plots/GateScatterCell.vue'
@@ -521,11 +522,27 @@ function buildCsv(): string {
   if (showPops.value) for (const pl of popLayers.value) push(pl.points, names.get(pl.path)!)
   return rowsToCsv(rows)
 }
-// Register for the canvas figure export (and Share): the same light-ground PNG / vector SVG / CSV as
-// this panel's own Export. It registered nothing before, so the gating canvas exported without it.
+// Register with the plot registry (Claude finds it through `list_open_plots`, so it can point at it
+// and note it) and for the canvas figure export (and Share): the same light-ground PNG / vector SVG /
+// CSV as this panel's own Export. Family `gate-scatter` is the one GateScatterCell's point-out reads.
+const _route = useRoute()
 if (props.persistKey) {
-  usePanelExport(() => props.persistKey ?? '', async () => (await cell.value?.exportImage(PAPER, true)) ?? null, {
-    svg: () => cell.value?.exportSvg(PAPER, true) ?? null, csv: () => buildCsv() || null, name: exportStem })
+  useVisualPanel(
+    () => props.persistKey ?? '',
+    () => ({
+      family: 'gate-scatter',
+      title: `${isHist.value ? `Histogram ${g.colLabel(xChan.value)}` : `${g.colLabel(yChan.value)} vs ${g.colLabel(xChan.value)}`} — ${parent.value}`,
+      route: _route.path,
+      content: {
+        xChannel: xChan.value, xTransform: xt.value,
+        ...(isHist.value ? { histogram: true } : { yChannel: yChan.value, yTransform: yt.value }),
+        parent: parent.value,
+        ...(zChan.value ? { colourBy: zChan.value } : {}),
+      },
+    }),
+    async () => (await cell.value?.exportImage(PAPER, true)) ?? null,
+    { svg: () => cell.value?.exportSvg(PAPER, true) ?? null, csv: () => buildCsv() || null, name: exportStem },
+  )
 }
 
 // The X/Y options, headed by family (Morphology · Channels · Spatial / Time) instead of one flat run

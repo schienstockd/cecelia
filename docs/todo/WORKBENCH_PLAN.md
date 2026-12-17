@@ -186,10 +186,9 @@ detection, and the #2420 claim/QC strip.
   note on the same plot: a note has no thread.
 - Toast: Send to board adds "N have open notes, kept here." The notes do not travel to the board.
 - Not checked on a running app: the done-when above was run as tests (route, guard, matching), not live.
-- Known gap: the agent finds a plotId through `list_open_plots`, which lists only panels in the plot
-  registry. On a gating page that is the pairs matrix (`GatePairsPanel`) and the strategy view; the gate
-  scatter (`GatePlotPanel`) does not register, so the agent cannot note it (the user can). Registering it
-  would close the done-when's "a gating plot" for the main plot.
+- The agent finds a plotId through `list_open_plots`, which lists only panels in the plot registry. The
+  gate scatter (`GatePlotPanel`) registers too, as family `gate-scatter`, so the agent can note the main
+  gating plot.
 
 ## Not doing
 
