@@ -537,11 +537,24 @@ decision and two copies of it would drift on the next change to either.
 
 `move = true` when the source is a scratch extraction we own; `false` copies, which is what a local
 install must do (its source is the user's checkout).
+
+**Refuses (throws "still running: …") while `busy_funs` says one of the installed plugin's tasks
+still has work** — the same guard as `plugin_remove!`, because an UPDATE deletes the same folder: a
+run's `_run.py` and sibling files would vanish, or turn into the new version, partway through it.
+`busy_funs(fun_names) -> Vector{String}` is passed in (`plugin_busy_funs`, from the scheduler, which
+sits above this file in the layer order); the API routes pass it and add the runner's half
+(`_plugin_busy_reply`).
 """
 function _plugin_place!(root::AbstractString, target::AbstractString;
-                        url::AbstractString, ref::AbstractString, move::Bool)
+                        url::AbstractString, ref::AbstractString, move::Bool,
+                        dev_dir::Union{String,Nothing} = nothing,
+                        busy_funs::Function = _ -> String[])
     mkpath(dirname(target))
-    isdir(target) && rm(target; recursive = true, force = true)
+    if isdir(target)
+        busy = busy_funs(plugin_fun_names(basename(target); dev_dir))
+        isempty(busy) || error("still running: $(join(busy, ", ")) — cancel it first")
+        rm(target; recursive = true, force = true)
+    end
     move ? mv(root, target) : cp(root, target)
     # The record is a SIBLING of plugin.json, never inside it: plugin.json ships from the plugin's
     # own repo, so writing the resolved ref into it would dirty the checkout and be overwritten by
@@ -590,7 +603,15 @@ function bundled_plugins()
 end
 
 """
-    plugin_install_local!(name; dev_dir=nothing, on_log=…) -> NamedTuple
+    plugin_fun_names(name; dev_dir=nothing) -> Vector{String}
+
+The fun_names the installed plugin `name` declares (its task specs on disk).
+"""
+plugin_fun_names(name::AbstractString; dev_dir::Union{String,Nothing} = nothing)::Vector{String} =
+    String[e.fun_name for e in user_task_specs(; dev_dir) if e.plugin == String(name)]
+
+"""
+    plugin_install_local!(name; dev_dir=nothing, on_log=…, busy_funs=…) -> NamedTuple
 
 Install one of the [`bundled_plugins`](@ref) straight from this checkout. Returns `(; ok, name, dir,
 error)`, and never throws — same contract as `plugin_unpack!`.
@@ -604,7 +625,8 @@ checkout, and recording the repo it *would* have come from would make an out-of-
 look like the installed source.
 """
 function plugin_install_local!(name::AbstractString; dev_dir::Union{String,Nothing} = nothing,
-                               on_log::Function = _ -> nothing)
+                               on_log::Function = _ -> nothing,
+                               busy_funs::Function = _ -> String[])
     n = String(name)
     src = findfirst(p -> p.name == n, bundled_plugins())
     src === nothing && return (; ok = false, name = n, dir = "",
@@ -612,7 +634,7 @@ function plugin_install_local!(name::AbstractString; dev_dir::Union{String,Nothi
     dir = bundled_plugins()[src].dir
     try
         target = _plugin_place!(dir, joinpath(plugins_dir(dev_dir), n);
-                                url = "bundled:$n", ref = "", move = false)
+                                url = "bundled:$n", ref = "", move = false, dev_dir, busy_funs)
         on_log("Installed $n from this checkout")
         (; ok = true, name = n, dir = target, error = nothing)
     catch e
@@ -621,7 +643,7 @@ function plugin_install_local!(name::AbstractString; dev_dir::Union{String,Nothi
 end
 
 """
-    plugin_unpack!(tarball, url; ref="", dev_dir=nothing, job_id=…, on_log=…) -> NamedTuple
+    plugin_unpack!(tarball, url; ref="", dev_dir=nothing, job_id=…, on_log=…, busy_funs=…) -> NamedTuple
 
 Unpack an already-downloaded plugin tarball into place: extract to a temp dir → verify it looks like a
 plugin → **replace** the target directory → write `.install.json`. Returns `(; ok, name, dir, error)`.
@@ -640,7 +662,8 @@ function plugin_unpack!(tarball::AbstractString, url::AbstractString;
                         ref::AbstractString = "",
                         dev_dir::Union{String,Nothing} = nothing,
                         job_id::AbstractString = "plugin-install",
-                        on_log::Function = _ -> nothing)
+                        on_log::Function = _ -> nothing,
+                        busy_funs::Function = _ -> String[])
     _tar_available() ||
         return (; ok = false, name = "", dir = "", error = "`tar` was not found on PATH")
     isfile(tarball) ||
@@ -664,7 +687,7 @@ function plugin_unpack!(tarball::AbstractString, url::AbstractString;
             return (; ok = false, name, dir = "",
                       error = "not a plugin: no $PLUGIN_MANIFEST at the archive root")
 
-        _plugin_place!(root, target; url, ref, move = true)
+        _plugin_place!(root, target; url, ref, move = true, dev_dir, busy_funs)
         on_log("Installed $name")
         (; ok = true, name, dir = target, error = nothing)
     catch e

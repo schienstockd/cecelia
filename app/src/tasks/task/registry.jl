@@ -126,8 +126,11 @@ Idempotent: re-registering from the SAME file replaces the entry. See `load_cust
 docs/CUSTOM_MODULES.md.
 
 **A clash with a different file does not overwrite** (PLUGINS_PLAN Decision 3). Precedence is
-built-in > hand-dropped > plugin, and within a tier the first file loaded wins — `load_custom_modules!`
-loads in a fixed, path-sorted order so "first" is stable rather than whatever the filesystem returned.
+built-in > hand-dropped > plugin, and within a tier the file with the earlier PATH wins — whenever it
+was loaded. A fresh process loads path-sorted (`load_custom_modules!`), so there that is also "the
+first file loaded"; but a long-lived process (the detached runner) that loads `alpha/` after `zeta/`
+already holds the name must still hand it to `alpha/`, or it disagrees with a freshly started API
+process about whose handler a `fun_name` runs.
 The loser is recorded in [`custom_task_clashes`](@ref) and surfaced in Settings; it is never silently
 dropped. This is what stops an installed plugin quietly taking over a name the user's own drop-in
 module already uses.
@@ -156,12 +159,20 @@ function register_task!(fun_name::AbstractString, task::CciaTask; spec::Abstract
     lock(_CUSTOM_TASK_LOCK) do
         prev = get(_CUSTOM_TASK_SOURCE, fn, nothing)
         if prev !== nothing && prev.path != path
-            if prev.tier >= tier
+            # Decided by (tier, path) alone — never by which file happened to load first — so every
+            # process that has loaded both files names the same winner, whatever its load history.
+            # Path compared per COMPONENT, the order `user_task_specs` walks to pick the form: as whole
+            # strings `plugins/ccia-x/` sorts before `plugins/ccia/` ('-' < '/'), and the form would be
+            # one plugin's while the other's handler ran.
+            if prev.tier > tier || (prev.tier == tier && splitpath(prev.path) < splitpath(path))
                 _record_task_clash!(fn, path, plugin, tier, prev.path, prev.tier)
                 return   # incumbent keeps the slot
             end
             _record_task_clash!(fn, prev.path, prev.plugin, prev.tier, path, tier)
         end
+        # The winner is not a loser: a record left from when this file lost the name would keep
+        # naming a winner that no longer holds it.
+        delete!(_CUSTOM_TASK_CLASHES, string(path, "::", fn))
         _CUSTOM_TASKS[fn]                        = task
         _CUSTOM_SPEC_PATHS[_custom_spec_key(fn, task)] = String(spec)
         _CUSTOM_TASK_SOURCE[fn]                  = (; path, tier, plugin)
@@ -225,8 +236,7 @@ function _stamp_code_hash!(d::Dict{String,Any}, fn::String, path::String;
     files = vcat(module_code_files(fn, path), extra)
     isempty(files) && return files
     d["sha256"] = module_code_hash(files)
-    loaded = get(_CUSTOM_MODULES_MTIME, path, nothing)
-    loaded !== nothing && isfile(path) && mtime(path) > loaded && (d["changedSinceLoad"] = true)
+    _custom_module_stale(path) && (d["changedSinceLoad"] = true)
     files
 end
 

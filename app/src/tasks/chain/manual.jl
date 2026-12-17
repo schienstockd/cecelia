@@ -157,7 +157,7 @@ function continue_parked_on_disk!(proj::CciaProject, run_id::AbstractString, nod
     i    = findfirst(n -> n.id == node_id, run.template_snapshot.nodes)
     isnothing(i) && error("run $run_id has no node '$node_id'")
     node = run.template_snapshot.nodes[i]
-    task = _task_from_fun_name(node.fn)
+    task = _task_to_run(node.fn)   # its manual check runs the task's own code
     # the run's recorded overrides — the resume that follows keeps them (`run_chain`), so the hash must too
     ov     = something(run.overrides, Dict{String,Any}())
     params = _node_run_params(task, node, ov, _ -> nothing)

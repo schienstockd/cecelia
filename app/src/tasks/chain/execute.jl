@@ -351,7 +351,7 @@ function _execute_image_chain!(run::ChainRun, image_uid::String,
         # trigger, so downstream nodes on the same branch skip too (which is what we want: a
         # tracking-dependent branch shouldn't run on a static image).
         task_struct = try
-            _task_from_fun_name(node.fn)
+            _task_to_run(node.fn)
         catch e
             @warn "Unknown task fn in chain" fn=node.fn exception=e
             Base.invokelatest(on_log, "ERROR [$image_uid/$(node.id)] Unknown function: $(node.fn) — $(sprint(showerror, e))")
@@ -489,7 +489,7 @@ function _run_set_scope_node!(run::ChainRun, node::ChainNode,
     # prepare (chain/manual.jl).
     parked = [uid for uid in run.image_uids if run.image_states[uid][node.id].status == NODE_WAITING]
     if !isempty(parked)
-        task = _task_from_fun_name(node.fn)
+        task = _task_to_run(node.fn)   # the re-parked step's check runs the task's own code
         _await_manual_set!(run, node, parked, task,
                            _node_run_params(task, node, overrides, _ -> nothing), effective_params,
                            is_cancelled)
@@ -544,7 +544,7 @@ function _run_set_scope_node!(run::ChainRun, node::ChainNode,
     end
 
     task_struct = try
-        _task_from_fun_name(node.fn)
+        _task_to_run(node.fn)
     catch e
         @warn "Unknown task fn in set-scope node" fn=node.fn exception=e
         for uid in run.image_uids
@@ -688,7 +688,7 @@ function _run_incremental_node!(run::ChainRun, node::ChainNode,
     end
 
     task_struct = try
-        _task_from_fun_name(node.fn)
+        _task_to_run(node.fn)
     catch e
         @warn "Unknown fn in incremental node" fn=node.fn exception=e
         for uid in run.image_uids

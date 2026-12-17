@@ -216,7 +216,8 @@ export CciaTask
 export validate_params, ParamValidationError
 export _task_from_fun_name, task_scope
 export task_requires_axes, task_requires_scale, task_missing_scale, task_applies, task_applicability_reason, TaskApplicabilityError
-export register_task!, load_custom_modules!, custom_modules_dir, custom_modules_report
+export register_task!, load_custom_modules!, custom_modules_dir, custom_modules_report,
+       custom_task_stale_error, custom_modules_stale
 export register_param_validator!, validate_param, param_validator_keys, PARAM_VALIDATORS
 export custom_task_clashes
 export plugins_dir, plugin_roots, plugin_name_of, read_plugin_manifest, plugin_version_warning
@@ -282,7 +283,7 @@ export RUNNER_PROTOCOL, runner_serve, runner_identity, runner_emit
 export RunnerHandle, runner_launch!, runner_stop!, runner_ping, runner_alive, runner_subscribe!
 export runner_submit, runner_cancel, runner_tasks, runner_recent, runner_logs, runner_pools, runner_set_pool_limit
 export runner_set_task_workers, runner_reload_modules
-export runner_submit_chain, runner_cancel_chain, runner_continue_chain, runner_chain_runs
+export runner_submit_chain, runner_cancel_chain, runner_continue_chain, runner_chain_runs, runner_chain_funs
 
 # ── Chain event bus ───────────────────────────────────────────────────────────
 export subscribe_chain_events!, unsubscribe_chain_events!

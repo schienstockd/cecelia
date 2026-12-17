@@ -178,7 +178,7 @@ function run_task(proj_uid::String, img_uid::String;
                   on_process::Function       = _ -> nothing,
                   on_status_change::Function = _ -> nothing,
                   on_hpc::Function           = (stage, job) -> nothing)
-    task = _task_from_fun_name(fun_name)
+    task = _task_to_run(fun_name)
     img  = init_object(proj_uid, img_uid)
     img isa CciaImage || error("UID '$img_uid' in project '$proj_uid' is not an image")
     run_task(task, img, params; task_id, pool_name, chain_run_id, chain_node_id, by, caller, target, hpc,
@@ -218,7 +218,7 @@ function run_tasks(proj_uid::String, img_uids::Vector{String};
                    parallel::Bool           = false,
                    on_log::Function         = line -> println(line),
                    on_progress::Function    = (n, t) -> nothing)
-    task = _task_from_fun_name(fun_name)
+    task = _task_to_run(fun_name)
     imgs = [begin
         obj = init_object(proj_uid, uid)
         obj isa CciaImage || error("UID '$uid' in project '$proj_uid' is not an image")
