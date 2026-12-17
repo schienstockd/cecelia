@@ -239,13 +239,14 @@ function api_boards_add(body_bytes::Vector{UInt8})
     end
 end
 
-# POST /api/workbench/add  { projectUid, setUid, plots:[…] }
-# CREATE-ONLY: appends the agent's plots to ONE set's Workbench — the write behind the MCP
-# `add_to_workbench` tool (docs/todo/WORKBENCH_PLAN.md → P2). The set is named by the caller and never
-# read from the active set, so a unit cannot land on a set the user has just switched away from. The
-# units go to a list the browser never writes (`app/src/workbench_units.jl`), and `workbench:changed`
-# tells an open Workbench to place them. 422 on a plot the Workbench cannot show, before writing.
-function _workbench_set(body)
+# POST /api/canvas/add  { projectUid, setUid, page?, plots:[…] }
+# CREATE-ONLY: appends the agent's plots to ONE page's canvas of ONE set — the write behind the MCP
+# `add_to_canvas` tool (docs/todo/WORKBENCH_PLAN.md → P2, Step 1). `page` is "workbench" (default) or a
+# module page's key (`canvas_pages`). The set is named by the caller and never read from the active set,
+# so a unit cannot land on a set the user has just switched away from. The units go to a list the browser
+# never writes (`app/src/workbench_units.jl`), and `canvas:changed` (with the page) tells an open canvas
+# to place them. 422 on a plot the page cannot show, or a bad `replaces`, before writing.
+function _canvas_set(body)
     uid = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error="projectUid required"))
     sid = _wstr(body, :setUid)
@@ -260,33 +261,37 @@ function _workbench_set(body)
     uid, proj, sets(proj)[i]
 end
 
-function api_workbench_add(body_bytes::Vector{UInt8})
+_canvas_page(body) = (p = _wstr(body, :page); isempty(p) ? WORKBENCH_PAGE : p)
+
+function api_canvas_add(body_bytes::Vector{UInt8})
     body = _parse_body(body_bytes)
     body isa Tuple && return body
-    r = _workbench_set(body)
+    r = _canvas_set(body)
     r[1] isa Integer && return r
     uid, proj, set = r
+    page = _canvas_page(body)
     try
         resolved = Any[]
-        units = expand_workbench_units(proj, get(body, :plots, nothing); resolved_pops = resolved)
+        units = expand_workbench_units(proj, get(body, :plots, nothing); page, resolved_pops = resolved)
         added = append_workbench_units!(set, units; created_by = author_stamp())
-        broadcast_ws(Dict{String,Any}("type" => "workbench:changed", "projectUid" => uid, "setUid" => set.uid))
-        return 200, JSON3.write((; ok=true, setUid=set.uid, added=[u["id"] for u in added],
+        broadcast_ws(Dict{String,Any}("type" => "canvas:changed", "projectUid" => uid, "setUid" => set.uid,
+                                      "page" => page))
+        return 200, JSON3.write((; ok=true, setUid=set.uid, page, added=[u["id"] for u in added],
                                    units=length(added), resolvedPops=resolved))
     catch e
-        e isa BoardSpecError && return 422, JSON3.write((; error=e.msg, code="invalid_workbench_spec"))
+        e isa BoardSpecError && return 422, JSON3.write((; error=e.msg, code="invalid_canvas_spec"))
         return 500, JSON3.write((; error=sprint(showerror, e)))
     end
 end
 
-# GET /api/workbench/units?projectUid&setUid — the agent's units on that set's Workbench, oldest first.
-# Read by the Workbench page on open and on `workbench:changed`.
-function api_workbench_units(req::HTTP.Request)
+# GET /api/canvas/units?projectUid&setUid&page — the agent's units on that page's canvas of that set,
+# oldest first (page default "workbench"). Read by every summary canvas on open and on `canvas:changed`.
+function api_canvas_units(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
-    r = _workbench_set(Dict{Symbol,Any}(:projectUid => get(q, "projectUid", ""), :setUid => get(q, "setUid", "")))
+    r = _canvas_set(Dict{Symbol,Any}(:projectUid => get(q, "projectUid", ""), :setUid => get(q, "setUid", "")))
     r[1] isa Integer && return r
     try
-        return 200, JSON3.write((; units=read_workbench_units(r[3])))
+        return 200, JSON3.write((; units=read_workbench_units(r[3]; page = _canvas_page(Dict{Symbol,Any}(:page => get(q, "page", ""))))))
     catch e
         return 500, JSON3.write((; error=sprint(showerror, e)))
     end

@@ -17,6 +17,7 @@ import { fitSquare } from '../../utils/tileGrid'
 import { squareRect } from '../../utils/panelResize'
 import CcCycleButton, { type CycleOption } from '../CcCycleButton.vue'
 import AddToKiwiButton from '../kiwi/AddToKiwiButton.vue'
+import PlotNotesButton from './PlotNotesButton.vue'
 import { usePlotRegistryStore } from '../../stores/plotRegistry'
 
 const props = withDefaults(defineProps<{
@@ -95,6 +96,9 @@ const store = useCanvasPanelsStore()
 // because a plot ref to them would fail to resolve.
 const plotRegistry = usePlotRegistryStore()
 const isLivePlot = computed(() => !!props.persistKey && !!plotRegistry.getLast(props.persistKey))
+// Notes ("stickies") on a panel of a saved module canvas (summary, gating, cluster, model): the server
+// anchors them to that canvas in `moduleCanvases.json` (api/src/blackboard_plot_notes.jl).
+const notesKey = computed(() => props.persistKey && store.isModuleKey(props.persistKey) ? props.persistKey : '')
 const saved = props.persistKey ? store.getGeom(props.persistKey) : undefined
 // the host canvas may apply a visual zoom (transform:scale); inject it so drag deltas are zoom-correct
 const injectedZoom = useInjectedZoom()
@@ -229,6 +233,7 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null })
                      @mousedown.stop />
       <AddToKiwiButton v-if="isLivePlot && !collapsed" class="panel-btn" size="dense"
                        :kiwi-ref="{ kind: 'plot', plotId: persistKey! }" />
+      <PlotNotesButton v-if="notesKey" class="panel-btn" :plot-id="notesKey" />
       <button v-if="!docked" class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-collapse" v-tooltip.bottom="collapsed ? 'Expand' : 'Collapse'"
               @mousedown.stop @click.stop="collapsed = !collapsed">
         <i :class="collapsed ? 'pi pi-chevron-down' : 'pi pi-chevron-up'" />

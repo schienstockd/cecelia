@@ -363,6 +363,16 @@ served spec by `/api/tasks/definitions` as `outputEffect`. Composites fold acros
 task_output_effect(::CciaTask)::Union{String, Nothing} = nothing
 
 """
+    task_written_columns(task, img, params) -> Union{Vector{String}, Nothing}
+
+The cell-table columns a run of `task` on `img` writes, for a task whose column names depend on the image
+and so cannot be a spec `producesColumns` template (the contact routes: `<A kind>.cell.contact#<target>`).
+`nothing` (the default) = the spec's `producesColumns` answer. Read by `run_write_check`: a run that names
+no output may start from an AI session only when it declares its columns and none is taken.
+"""
+task_written_columns(::CciaTask, img, params::AbstractDict)::Union{Vector{String}, Nothing} = nothing
+
+"""
     preview_params(task, params, img) -> Dict
 
 The task's params as its OWN Python side needs them, for a preview. The base method passes them through.

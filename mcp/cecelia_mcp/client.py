@@ -54,11 +54,12 @@ from cecelia_mcp.no_gui import no_gui_enabled
 # Keep this in sync with the backing routes in api/src/routes.jl; the test pins the exact write set.
 ALLOWED_ROUTES = frozenset(
     {
-        ("POST", "/api/workbench/add"),   # create-only: appends plots to ONE set's Workbench, never
-                                          # moves/edits/removes a unit. Validated as a board is (422
+        ("POST", "/api/canvas/add"),      # create-only: appends plots to ONE page's canvas of ONE set,
+                                          # never moves/removes a unit (a `replaces` swaps the plot
+                                          # of the agent's own earlier unit). Validated as a board is (422
                                           # before writing); the units go to a list the browser never
                                           # writes, so no autosave is allow-listed
-        ("GET", "/api/workbench/units"),
+        ("GET", "/api/canvas/units"),
         ("POST", "/api/boards/add"),      # WRITE 6/8 — create-only: adds ONE Analysis board, never
                                           # edits/deletes/reorders one. Server-validated against the
                                           # project (unknown plot id, chart the spec doesn't offer, a
@@ -127,6 +128,9 @@ ALLOWED_ROUTES = frozenset(
         ("POST", "/api/blackboard/status"),  # PROJECT_MEMORY_PLAN D3 — flip entry status open|resolved|parked (no snapshot; metadata-only)
         ("POST", "/api/blackboard/outcome"), # PROJECT_MEMORY_PLAN D11 — tag entry good|bad + required note (no snapshot; metadata-only)
         ("POST", "/api/blackboard/section-outcome"),  # AGENT_RUN_REVIEW_PLAN D7 — PROPOSE a verdict on one section; never replaces a person's (409)
+        ("POST", "/api/blackboard/plot-note"),  # WORKBENCH_PLAN step 3 — a NEW note on one canvas plot
+                                                 # (anchor checked, ≤140 chars); the user resolves it, never Claude (409)
+        ("GET", "/api/blackboard/plot-notes"),
         ("POST", "/api/blackboard/search"),  # PROJECT_MEMORY_PLAN D4 — case-insensitive substring over title+body; title matches beat body matches
         # NB: /api/blackboard/{restore,prune,delete} are NOT allow-listed — those are user-driven
         # via Kiwi / the /blackboard page, matching the notebooks discipline (Claude never restores
@@ -155,7 +159,9 @@ ALLOWED_ROUTES = frozenset(
         ("POST", "/api/viewer/plots/image"), # ASK an open plot panel for its export picture now; nothing changes
         ("POST", "/api/viewer/plots/arrange"),  # lay one canvas's open plots out in rows, as Tile does (positions only; nothing closes)
         ("POST", "/api/viewer/plots/view"),  # change an open plot's settings (colouring, chart …) like its own controls (its answer: the settings after)
-        ("POST", "/api/viewer/view"),        # change the open viewer's contrast / channels / 3D / camera (its answer: the view it landed on)
+        ("POST", "/api/viewer/view"),        # change the open viewer's contrast / channels / 3D / camera / overlays (its answer: the view it landed on)
+        ("POST", "/api/viewer/open"),        # the main window shows an image in the viewer, as the image table's eye does; nothing on disk changes
+        ("POST", "/api/viewer/roi"),         # the open viewer selects one ROI in its list and moves to it; nothing is reviewed
         # NB: /api/viewer/reply is the BROWSER's answer to either — never on this surface.
         # bidir Part 5 (push pairing) — BIDIR_PUSH_PLAN PR #1. Ties this session's inbox socket
         # + auth token to the project so PR #2's Julia writer can push a capture-arrived
@@ -822,6 +828,19 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
         return self._request("POST", "/api/viewer/view",
                              body={"projectUid": project_uid, "imageUid": image_uid, "view": view})
 
+    def open_in_viewer(self, project_uid: str, image_uid: str, value_name: str = ""):
+        # The project's main window opens (or switches) the viewer to this image; `{opened: false,
+        # reason: "blocked" | "no_window"}` when the browser refused a new window / no window answered.
+        body: dict = {"projectUid": project_uid, "imageUid": image_uid}
+        if value_name: body["valueName"] = value_name
+        return self._request("POST", "/api/viewer/open", body=body)
+
+    def seek_roi(self, project_uid: str, image_uid: str, name: str, roi_id: str):
+        # The viewer showing this image selects ROI `roi_id` of set `name` and moves to it, as a row
+        # click does; `{roi: null, reason: "no_viewer"}` when none answered (≤ 30 s).
+        return self._request("POST", "/api/viewer/roi",
+                             body={"projectUid": project_uid, "imageUid": image_uid, "name": name, "roiId": roi_id})
+
     def append_lab_log(self, project_uid: str, author: str, lines: list[str]):
         return self._request(
             "POST",
@@ -957,6 +976,22 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
             body["limit"] = int(limit)
         return self._request("POST", "/api/blackboard/search", body=body)
 
+    def add_plot_note(self, project_uid: str, text: str, plot_id: str = "", unit_id: str = "", set_uid: str = ""):
+        # WORKBENCH_PLAN step 3: a note on one canvas plot (plotId) or one of Claude's units (unitId + setUid).
+        body: dict = {"projectUid": project_uid, "text": text}
+        if plot_id:
+            body["plotId"] = plot_id
+        if unit_id:
+            body["unitId"] = unit_id
+            body["setUid"] = set_uid
+        return self._request("POST", "/api/blackboard/plot-note", body=body)
+
+    def get_plot_notes(self, project_uid: str, prefix: str = ""):
+        params = {"projectUid": project_uid}
+        if prefix:
+            params["prefix"] = prefix
+        return self._request("GET", "/api/blackboard/plot-notes", params=params)
+
     def revise_notebook(self, project_uid: str, file: str, cells: list[str], description: str = ""):
         # New version of an EXISTING notebook: the server snapshots the current one (restorable via the
         # Notebooks page History) then overwrites its cells — real versioning, not a "-v2" copy. `file`
@@ -1001,8 +1036,8 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
             body["compareBy"] = compare_by
         return self._request("POST", "/api/boards/add", body=body)
 
-    def add_to_workbench(self, project_uid: str, set_uid: str, plots: list):
-        # Create-only: appends plots to ONE set's Workbench (the set named here, never the active one).
-        # 422 on a plot the Workbench cannot show, before anything is written.
-        return self._request("POST", "/api/workbench/add",
-                             body={"projectUid": project_uid, "setUid": set_uid, "plots": plots})
+    def add_to_canvas(self, project_uid: str, set_uid: str, plots: list, page: str = "workbench"):
+        # Create-only: appends plots to ONE page's canvas of ONE set (the set named here, never the
+        # active one). 422 on a plot that page cannot show, before anything is written.
+        return self._request("POST", "/api/canvas/add",
+                             body={"projectUid": project_uid, "setUid": set_uid, "page": page, "plots": plots})

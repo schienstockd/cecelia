@@ -54,7 +54,7 @@ export interface InteractiveView {
   // its panel holds (`filmstrip` captures frames) stays off, since clearing the canvas must lose only
   // the layout.
   workbench?: boolean
-  // Placed only by the agent, as one of its units (`add_to_workbench`): in no "+ Plot" picker, since the
+  // Placed only by the agent, as one of its units (`add_to_canvas`): in no "+ Plot" picker, since the
   // user has nothing to pick it with (the Scratch view's file is one only the agent knows). Its page
   // flags still say where it shows, for the plot guide.
   agentOnly?: boolean
@@ -246,9 +246,9 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   analysis: { label: 'Kept analysis',
     answers: 'What did a kept analysis run find — its tables and figures?',
     keywords: ['promoted', 'scratch', 'custom analysis', 'tables', 'results'],
-    component: KeptAnalysisView, workbench: true, category: 'checks', sketch: 'resultFiles', rail: 'none' },
+    component: KeptAnalysisView, analysisBoard: true, workbench: true, category: 'checks', sketch: 'resultFiles', rail: 'none' },
   // One figure or table from the agent's scratch, shown and not kept (docs/todo/SCRATCH_VIEWS_PLAN.md →
-  // S1). Only the agent adds one (`add_to_workbench`, view "scratch"). Never on a board (not kept).
+  // S1). Only the agent adds one (`add_to_canvas`, view "scratch"). Never on a board (not kept).
   scratch: { label: 'Scratch',
     answers: 'What did Claude just draw or tabulate in its scratch?',
     keywords: ['agent', 'draft', 'not kept'],

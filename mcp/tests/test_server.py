@@ -42,6 +42,7 @@ class ServerToolRegistrationTest(unittest.TestCase):
 
             "list_open_plots",                   # bidir PR #8 — live plot registry discovery
             "seek_viewer",                  # RUBBER_DUCK_FIT_PLAN P2A — imperative jump to (t, z) without a mark/capture
+            "open_in_viewer", "seek_roi",   # show an image in the viewer / go to one ROI of a set
             "get_viewer_screenshot", "set_viewer_view",   # look at / adjust the open viewer
             "get_plot_image", "set_plot_view",   # look at / adjust an open plot panel
             "get_thumbnails",           # a set's images as one montage (server-side render, no GUI needed)
@@ -62,6 +63,7 @@ class ServerToolRegistrationTest(unittest.TestCase):
             "set_blackboard_outcome",                             # PROJECT_MEMORY_PLAN P4 — outcome tag good|bad + required note
             "set_blackboard_section_outcome",                     # AGENT_RUN_REVIEW_PLAN P2 — propose a verdict on one section
             "search_blackboard",                                  # PROJECT_MEMORY_PLAN P2 — substring search over titles+bodies
+            "add_plot_note", "get_plot_notes",                    # WORKBENCH_PLAN step 3 — notes on a canvas plot
             "check_claim", "state_claim",                         # claim recital — read checks / state a claim
         ):
             self.assertIn(tool, self.names)
@@ -1197,7 +1199,7 @@ class NoGuiSurfaceTest(unittest.TestCase):
     are not registered, and the briefing says what replaces the GUI's half of the rules."""
 
     GUI_ONLY = {"mark_tracks", "mark_cells", "select_on_plot", "point_at_ui", "mark_freeform", "list_open_plots",
-                "mark_plot", "open_analysis_board_plot", "seek_viewer", "mark_tile", "get_landscape",
+                "mark_plot", "open_analysis_board_plot", "seek_viewer", "open_in_viewer", "seek_roi", "mark_tile", "get_landscape",
                 "get_viewer_screenshot", "set_viewer_view", "get_plot_image", "set_plot_view", "arrange_plots",
                 "get_recent_captures", "get_capture", "get_capture_landscape_tiles", "register_push_target",
                 "poll_observations", "set_observer_active", "get_observer_stats"}
@@ -1372,6 +1374,21 @@ class ReadOutputFiltersTest(unittest.TestCase):
             for k in ("solo", "mv@cell:base@i1", "mv@track:base@i1"):
                 self.assertIn(k, msg)
 
+
+
+class ViewerNavToolsTest(unittest.TestCase):
+    """open_in_viewer / seek_roi send what the ask routes take (api/src/viewer_request.jl)."""
+
+    def test_they_send_the_image_and_the_roi(self):
+        sent = []
+        with unittest.mock.patch.object(server._client, "_request", lambda *a, **k: sent.append((a, k["body"])) or {"ok": True}):
+            server.open_in_viewer("P", "I")
+            server.open_in_viewer("P", "I", value_name="nuc")
+            server.seek_roi("P", "I", "frag", "r1")
+        self.assertEqual([(("POST", "/api/viewer/open"), {"projectUid": "P", "imageUid": "I"}),
+                          (("POST", "/api/viewer/open"), {"projectUid": "P", "imageUid": "I", "valueName": "nuc"}),
+                          (("POST", "/api/viewer/roi"), {"projectUid": "P", "imageUid": "I", "name": "frag", "roiId": "r1"})],
+                         sent)
 
 
 class RoiToolsTest(unittest.TestCase):

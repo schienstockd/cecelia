@@ -51,6 +51,7 @@
     "list_blackboard_entries": "read",
     "read_blackboard_entry": "read",
     "search_blackboard": "read",
+    "get_plot_notes": "read",
     "list_open_plots": "read",
     "get_plot_image": "read",
     "get_viewer_screenshot": "read",
@@ -71,11 +72,12 @@
 
     "append_lab_log": "add",
     "create_blackboard_entry": "add",
+    "add_plot_note": "add",
     "state_claim": "add",
     "create_notebook": "add",
     "create_chain": "add",
     "add_analysis_board": "add",
-    "add_to_workbench": "add",
+    "add_to_canvas": "add",
     "add_gate": "add",
     "add_boolean_pop": "add",
     "add_filter_pop": "add",
@@ -109,6 +111,8 @@
     "point_at_ui": "point",
 
     "seek_viewer": "drive",
+    "open_in_viewer": "drive",
+    "seek_roi": "drive",
     "open_analysis_board_plot": "drive",
 
     "report_issue": "report",

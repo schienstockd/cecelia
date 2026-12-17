@@ -121,7 +121,7 @@ export const useCanvasPanelsStore = defineStore('canvasPanels', () => {
   watch(entries, () => _autosave.schedule(), { deep: true })
   watch(geom, () => _autosave.schedule(), { deep: 1 })
 
-  return { entries, geom, ensure, getGeom, setGeom, delGeom, drop, copyEntry, clear, load }
+  return { entries, geom, isModuleKey, ensure, getGeom, setGeom, delGeom, drop, copyEntry, clear, load }
 })
 
 // Replace the live instance on hot-reload — see the note in `stores/customModules.ts`.

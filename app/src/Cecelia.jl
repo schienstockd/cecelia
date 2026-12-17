@@ -132,7 +132,7 @@ export apply_transform, invert_transform, transform_spec, transform_from_spec, t
 export transform_kind, transform_collapses, effective_transform
 export Gate, RectangleGate, PolygonGate, SliceGate, QuadrantGate, quadrant_of, gate_group,
        RangeGate, BisectorGate, ValleyRule, valley_cut, FollowRule, follow_mode
-export inside, inside_t, point_in_polygon, gate_channels, gate_spec, gate_from_spec, project_gate, project_point
+export inside, inside_t, point_in_polygon, gate_channels, gate_spec, gate_from_spec, project_gate, project_point, gate_raw
 export Density2D, density_2d, axis_summary, grid_summary
 
 # ── Population manager ─────────────────────────────────────────────────────────
@@ -565,10 +565,10 @@ include("ai/labarchives.jl")   # before briefing.jl — session_briefing calls l
 include("ai/briefing.jl")
 export analysis_lineage, board_summaries, populations_summary, measure_summary, behaviour_summary, cluster_summary
 export BoardsDoc, boards_doc_path, normalise_boards, read_boards_doc, write_boards_doc, boards_doc_payload
-export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, board_template_grid,
+export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, spec_on_page, board_template_grid,
        BOARD_VIEWS, BOARD_VIEWS_UNSUPPORTED, board_spec_cluster_suffixes,
        board_slot_areas, board_display_name,
-       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path
+       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path, canvas_pages, unit_page, WORKBENCH_PAGE
 export chains_summary, session_briefing
 export NOTEBOOK_API, repl_api_reference, repl_api_section, write_repl_doc
 export spatial_summary, contact_matrix

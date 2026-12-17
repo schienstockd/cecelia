@@ -63,6 +63,24 @@ class RecitalTest(unittest.TestCase):
     def _events(self):
         return list(read_events(self.log_path))
 
+    def test_reviewers_run_at_once_and_the_body_keeps_their_order(self):
+        # Each fake waits until the other reviewer has started: run one after the other, the
+        # first one waits alone and the barrier times out.
+        import threading
+        met = threading.Barrier(2, timeout=10)
+
+        def fake(prompt: str) -> str:
+            met.wait()
+            mark = "fanout" if "FANOUT_AUDIT.md" in prompt else "convention"
+            return f"- **a.py:1** — {mark} note [**plausible**]" if mark == "fanout" else "_no convention check needed_"
+
+        body = run_recital("some diff", claude_runner=fake)
+
+        self.assertLess(body.index("_Fanout audit"), body.index("_no convention check needed_"))
+        self.assertLess(body.index("_no convention check needed_"), body.index("_Result review"))
+        runs = {e["event"] for e in self._events()}
+        self.assertTrue({"fanout_audit_run", "convention_check_run"} <= runs)
+
     def test_successful_run_emits_both_run_events(self):
         # The whole point of option 3 — emission can't be silently skipped.
         def fake(prompt: str) -> str:
@@ -339,14 +357,15 @@ class FindingsEmissionTest(unittest.TestCase):
 
         finding_events = [e for e in self._events() if e["event"].endswith("_finding")]
         self.assertEqual(finding_events, [])
-        advisories = [(e["event"], e["payload"]) for e in self._events()
-                      if e["event"].endswith("_advisory")]
+        # sorted: the reviewers run at once, so their rows land in the order they finish
+        advisories = sorted(((e["event"], e["payload"]) for e in self._events()
+                             if e["event"].endswith("_advisory")), key=lambda a: a[0])
         self.assertEqual(advisories, [
+            ("convention_check_advisory",
+             {"file": "bar.vue", "line": 2, "desc": "hmm", "marker": "potential duplicate"}),
             ("fanout_audit_advisory",
              {"file": "foo.jl", "line": 1, "desc": "maybe", "marker": "plausible",
               "slug": _slug("fanout", "foo.jl", 1, "plausible", "maybe")}),
-            ("convention_check_advisory",
-             {"file": "bar.vue", "line": 2, "desc": "hmm", "marker": "potential duplicate"}),
         ])
         # The plausible note shows its slug and the optional-tag note; a potential duplicate, which
         # no judge step re-checks, shows neither.

@@ -78,11 +78,13 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(writes, [
             ("POST", "/api/blackboard/create"),
             ("POST", "/api/blackboard/outcome"),
+            ("POST", "/api/blackboard/plot-note"),  # a NEW note on one plot; only the user resolves it
             ("POST", "/api/blackboard/revise"),
             ("POST", "/api/blackboard/search"),
             ("POST", "/api/blackboard/section-outcome"),
             ("POST", "/api/blackboard/status"),
             ("POST", "/api/boards/add"),
+            ("POST", "/api/canvas/add"),  # create-only: appends plots to one page's canvas of one set
             ("POST", "/api/chains/create"),
             ("POST", "/api/claim/state"),  # a Blackboard entry: create, or revise (snapshots first)
             ("POST", "/api/figures/delete-own"),  # removes only a figure Claude made (403 on the user's)
@@ -113,6 +115,8 @@ class ClientTest(unittest.TestCase):
             ("POST", "/api/viewer/marks/tracks"),
             ("POST", "/api/viewer/marks/ui"),
             ("POST", "/api/viewer/navigate"),
+            # shows an image in the viewer window as the image table's eye does — what is on screen, not data
+            ("POST", "/api/viewer/open"),
             # lays one canvas's open plots out in rows, as the user's Tile does: positions only
             ("POST", "/api/viewer/plots/arrange"),
             ("POST", "/api/viewer/plots/image"),  # asks a plot panel for its picture; nothing changes
@@ -120,12 +124,13 @@ class ClientTest(unittest.TestCase):
             # do, saved as that plot's settings on its board — which populations it draws included,
             # never the populations themselves (no data, no gates)
             ("POST", "/api/viewer/plots/view"),
+            # selects one ROI in the viewer's list and moves there, as a row click does — never a verdict
+            ("POST", "/api/viewer/roi"),
             ("POST", "/api/viewer/screenshot"),  # asks the viewer for its picture; nothing changes
             ("POST", "/api/viewer/seek"),
-            # changes the open viewer's contrast / channels / 3D / camera, which the viewer saves as
+            # changes the open viewer's contrast / channels / 3D / camera / overlays, which the viewer saves as
             # that image's display settings — no data, gates or pixels; the user resets it by hand
             ("POST", "/api/viewer/view"),
-            ("POST", "/api/workbench/add"),  # create-only: appends plots to one set's Workbench
         ])
 
     def test_every_route_the_client_calls_is_on_the_allow_list(self):
