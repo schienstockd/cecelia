@@ -219,3 +219,34 @@ function plant_mice(seed::Integer; n_mice::Int = 12, n_cells::Int = 60, effect::
         (; cond, xy = 1000.0 .* rand(rng, n_cells, 2), M)
     end
 end
+
+# ── Structure distance over time: a structure that moves, and cells planted at a distance from it ────
+# A compact structure (4 cells within 2 µm of its centre) sits at `A` for the first half of the movie
+# and at `B` for the second. Around it, at EVERY frame and measured to the structure in THAT frame:
+#   :near — 6 tracks 6–11 µm from the centre (≤ 13 µm from a structure cell: the first 15 µm band);
+#   :mid  — 6 tracks 21–26 µm from the centre (19–28 µm: the second band);
+#   :far  — 6 tracks next to where the structure is in the OTHER half (≥ 400 µm away now). A distance
+#           that ignored the frame would find them beside the structure.
+
+const PLANTED_STRUCTURE_KINDS = (:structure, :near, :mid, :far)
+
+"""
+    plant_structure(seed; n_frames, A, B) -> Vector{PlantedTrack}
+
+Structure cells first (kind `:structure`), then 6 each of `:near`, `:mid`, `:far`.
+"""
+function plant_structure(seed::Integer; n_frames::Int = 20, A = (250.0, 500.0), B = (750.0, 500.0))
+    rng = Xoshiro(seed)
+    centre(t) = collect(t <= n_frames ÷ 2 ? A : B)
+    other(t)  = collect(t <= n_frames ÷ 2 ? B : A)
+    offs = ([2.0, 0.0], [-2.0, 0.0], [0.0, 2.0], [0.0, -2.0])
+    tracks = [PlantedTrack(:structure, permutedims(reduce(hcat, [centre(t) .+ o for t in 1:n_frames])), (;))
+              for o in offs]
+    around(c, rlo, rhi) = (θ = 2π * rand(rng); c .+ (rlo + (rhi - rlo) * rand(rng)) .* [cos(θ), sin(θ)])
+    for (kind, at, rlo, rhi) in ((:near, centre, 6.0, 11.0), (:mid, centre, 21.0, 26.0), (:far, other, 6.0, 11.0))
+        for _ in 1:6
+            push!(tracks, PlantedTrack(kind, permutedims(reduce(hcat, [around(at(t), rlo, rhi) for t in 1:n_frames])), (;)))
+        end
+    end
+    tracks
+end

@@ -106,3 +106,28 @@ end
 
 """A population's members as planted cell indices (`track_id`), sorted."""
 harness_pop_ids(img, vn, pop) = sort(Int.(pop_df(img, "flow", [pop]; value_name = vn).track_id))
+
+"""
+Import `tracks` as points segmentation `vn` and write each cell's kind as marker `m01` (= `m02`): the
+index of `tracks[i].kind` in `kinds`, so a gate on m01 × m02 around `k` selects kind `k`. Returns the
+cells sorted by label with `.kind`.
+"""
+function harness_kind_cells!(img, tracks::Vector{PlantedTrack}, vn::AbstractString, kinds; order = nothing)
+    csv = tracks_csv(joinpath(mktempdir(), "$(vn).csv"), tracks; order = order)
+    harness_run("tracking.importCsvTracks", img, Dict(
+        "mode" => "create", "outputValueName" => vn, "csvPath" => csv, "template" => "trackmate"))
+    cells = sort!(label_props(img_label_props_path(img, vn)) |> as_df, :label)
+    code = Float64[findfirst(==(tracks[t].kind), kinds) for t in cells.track_id]
+    label_props(img_label_props_path(img, vn)) |> add_obs(DataFrame("label" => cells.label, "m01" => code, "m02" => code)) |> save!
+    cells.kind = [tracks[t].kind for t in cells.track_id]
+    cells
+end
+
+"""A gate per kind on `vn`: population `/<kind>` holds the cells whose m01 code is that kind's."""
+function harness_kind_gates!(img, vn::AbstractString, kinds)
+    m = PopulationTree(pop_type = "flow", value_name = vn)
+    for (k, kind) in enumerate(kinds)
+        add_pop!(m, string(kind); gate = RectangleGate("m01", "m02", k - 0.5, k + 0.5, k - 0.5, k + 0.5))
+    end
+    save_pop_tree!(m, img._dir)
+end

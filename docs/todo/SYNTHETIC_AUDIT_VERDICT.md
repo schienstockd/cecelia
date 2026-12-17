@@ -166,7 +166,7 @@ E = end-to-end known answer in CI · H = helper level · R = real known-result s
 | Few-marker tissue (3D still) | H (1-ch discs); multi-model —; R HeLa 2D | E (2 ch) | E (2 ch) | n/a | n/a | H; CONTMESH | H; claim checks W |
 | Multiplex (20–60 ch) | membrane-defined —; R closest | E (2 ch); E¹ (6 ch, 3 nested) | E¹ (20 ch, 4 types) | n/a | n/a | regions E¹ (planted halves) | E¹ (group effect per mouse, mouse-whole null, confounds) |
 | Intravital (3D+t) | H weekly; flow — | E | E | **2D E¹ (planted speeds, frames); 3D —** | HMM E¹ (states, switch frames); track clusters E¹ | aggregates W | H; cohort QC E¹ (wrong interval) |
-| Live + structures | 2 segmentations — | E | — | as above | — | static mesh H; **distance over time —** | — |
+| Live + structures | 2 segmentations — | E | — | as above | — | static mesh H; distance over time E¹ (proximity bands, moving structure); surface distance over time — | — |
 | In vitro migration (2D+t) | H | E | — | E (easy) | H / — | n/a | — |
 
 Ranked gaps and the cheapest credible check (letters: a = committed table/labels, b = generated, c = public set):
@@ -189,7 +189,7 @@ only for 2 (membrane), 8, and dense 3D. **Section 5's fixture list is extended b
 cut list keeps the `intravital_ln_2p` preset and adds a membrane-multiplex preset to the generator's
 remaining scope.**
 
-## 11. Plan: downstream harness (phases 1–4 built)
+## 11. Plan: downstream harness (phases 1–5 built)
 
 Status: **building** (see Progress at the end of this section). Written after the question "should the golden pipeline be replaced by the
 synthetic approach, for behaviour and every workflow downstream of labels?"
@@ -253,7 +253,7 @@ Chains, Tasks, Manage images, Metadata).
 
 Each phase is one PR adding rows to the recipe × step coverage matrix (section 10).
 
-**Progress.** Phases 1–4 built (`app/test/suite/harness_*.jl`, marked ¹ in §10). What they found:
+**Progress.** Phases 1–5 built (`app/test/suite/harness_*.jl`, marked ¹ in §10). What they found:
 - the example *Import tracks* plugin's frame-base default overrode the TrackMate template, so every
   TrackMate import started at frame −1 (fixed, phase 2); the same shape for `skipRows` on Imaris is #3053;
 - motif discovery cannot find a pattern each track shows once (per-track self-join, #3052, pinned
@@ -265,4 +265,6 @@ Each phase is one PR adding rows to the recipe × step coverage matrix (section 
   neighbour graph's QC flags the sparse graph (asserted in phase 3).
 - phase 4 (groups × replicates) found nothing wrong: per mouse, the board's comparison recovers the planted
   effect and keeps the mouse-whole null; cells as replicates turn that null "significant" and the stats flag
-  it; claim checks catch a date or pixel size that splits the groups; cohort QC singles out a wrong interval.
+  it; claim checks catch a date or pixel size that splits the groups; cohort QC singles out a wrong interval;
+- phase 5 (structure distance) found nothing wrong: proximity bands measure each cell against the structure
+  in its own frame, in µm. `contactsMeshes` meshes label masks, so it stays with CONTMESH (no points path).
