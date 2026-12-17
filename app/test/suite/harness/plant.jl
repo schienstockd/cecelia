@@ -161,3 +161,36 @@ function plant_switching(seed::Integer; n_tracks::Int = 12, n_frames::Int = 40, 
     end
     with_twins(base, (20.0, -20.0))
 end
+
+# ── Phenotypes: cells whose type, markers and place are planted ──────────────────────────────────────
+# Four types, each bright on its own block of four markers (1–4, 5–8, 9–12, 13–16) and dim on the rest;
+# markers 17–20 are dim noise on every cell. Bright and dim are lognormal around 1000 and 50, so the types
+# never overlap on their own markers: a gate on two of them, or a clustering on all 20, has one right
+# answer. Types A and B share the left half of the field, C and D the right, so the neighbourhood of a
+# cell tells its half — the planted regions.
+
+const PLANTED_TYPES  = (:A, :B, :C, :D)
+const PLANTED_SIG    = Dict(:A => 1:4, :B => 5:8, :C => 9:12, :D => 13:16)
+const PLANTED_N_MARK = 20
+marker_name(j) = "m" * lpad(j, 2, '0')
+
+"""
+    plant_phenotypes(seed; n, field_um) -> (; xy, kind, M)
+
+`n` cells: positions in µm (`xy`, n × 2), planted type per cell, and an n × 20 marker matrix. The first
+half of the cells sit in the left half of a `field_um` square and are A or B; the rest sit in the right
+half and are C or D. A 100 µm gap separates the halves.
+"""
+function plant_phenotypes(seed::Integer; n::Int = 400, field_um::Real = 1000.0)
+    rng = Xoshiro(seed)
+    half, gap = field_um / 2, 50.0
+    kind = Symbol[]; xy = zeros(n, 2)
+    for i in 1:n
+        left = i <= n ÷ 2
+        push!(kind, left ? rand(rng, (:A, :B)) : rand(rng, (:C, :D)))
+        x = gap + (half - 2gap) * rand(rng)
+        xy[i, :] = [left ? x : half + x, gap + (field_um - 2gap) * rand(rng)]
+    end
+    M = [exp(log(j in PLANTED_SIG[kind[i]] ? 1000.0 : 50.0) + 0.25 * randn(rng)) for i in 1:n, j in 1:PLANTED_N_MARK]
+    (; xy, kind, M)
+end

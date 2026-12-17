@@ -95,13 +95,12 @@ end
         # confined cells in a walker cluster); Log spreads the low end and separated all three on all five.
         field = plant_field(11; n_frames = _H2_T, dt_min = dt_min, n_walk = 8, n_park = 8, n_confined = 8)
         kinds = [tr.kind for tr in field]
-        function clusters(name; order = nothing)
-            img = image(name)
+        motility = ["live.track.speed", "live.track.straightness", "live.track.displacement"]
+        function clusters(name; order = nothing, measures = motility, only_log = String[], img = image(name))
             harness_import_and_measure!(img, field, "pts"; order = order)
             p = Dict{String,Any}("popsToCluster" => ["pts/_tracked"], "valueNameSuffix" => "h",
                                  "createUmap" => false, "transformation" => "log",
-                                 "clusterMeasures" => ["live.track.speed", "live.track.straightness",
-                                                       "live.track.displacement"])
+                                 "clusterMeasures" => measures, "transformMeasures" => only_log)
             harness_run("clustTracks.cluster", [img], p)
             t = label_props(img_track_props_path(img, "pts")) |> select_cols(["clusters.h"]) |> as_df
             sort!(t, :label)[!, "clusters.h"]
@@ -113,6 +112,20 @@ end
         # fails if identical measures can land in different clusters (feature rows misaligned with tracks)
         @test cl[1:n] == cl[n+1:end]
         @test _same_partition(clusters("mixed-shuffled"; order = n -> randperm(Xoshiro(3), n)), cl)
+
+        # Log on the heavy-tailed measures only ("Only these"): straightness and turning angle stay linear
+        # and the kinds still separate; the run logs exactly the columns those picks produce — a cell
+        # measure all its per-track aggregates, a track measure itself
+        img_sub = image("mixed-log-subset")
+        only_log = ["live.cell.speed", "live.track.displacement"]
+        cl_sub = clusters("mixed-log-subset"; img = img_sub, only_log = only_log,
+                          measures = vcat(motility, "live.track.meanTurningAngle", "live.cell.speed"))
+        @test _same_partition(cl_sub, kinds)
+        run = Cecelia._clustfeatures_entry(img_track_props_path(img_sub, "pts"), "h")   # what the run logged
+        aggs = [c for c in run["features"] if startswith(c, "live.cell.speed.")]
+        @test !isempty(aggs) && Set(run["transformCols"]) == Set(vcat(aggs, "live.track.displacement"))
+        # a pick that is not clustered on fails the run rather than doing nothing
+        @test_throws ErrorException clusters("mixed-log-stray"; only_log = ["live.track.duration"])
 
         # ── 4. Motif discovery ────────────────────────────────────────────────────────────────────
         # Slow tracks with 6-frame fast bursts; motif cells must sit in burst frames well above the

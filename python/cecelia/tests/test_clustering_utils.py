@@ -297,5 +297,43 @@ class TestSplitBackExtraObsm(unittest.TestCase):
         view.close()
 
 
+class TestApplyTransformColumns(unittest.TestCase):
+    """`apply_transform(cols=…)` logs only the named features; the others keep their values."""
+
+    def _adata(self):
+        import anndata as ad
+        X = np.array([[0.0, 0.5, 90.0], [9.0, 0.2, 180.0], [99.0, 1.0, 10.0]], dtype=np.float32)
+        a = ad.AnnData(X.copy())
+        a.var_names = ["displacement", "straightness", "angle"]
+        return a, X
+
+    def test_only_the_named_columns_are_logged(self):
+        from cecelia.utils.clustering_utils import apply_transform
+        a, X = self._adata()
+        apply_transform(a, "log", log_base=10, cols=["displacement"])
+        np.testing.assert_allclose(a.X[:, 0], [0.0, 1.0, 2.0], rtol=1e-6)   # log10(1 + x) of 0, 9, 99
+        np.testing.assert_array_equal(a.X[:, 1:], X[:, 1:])
+
+    def test_no_columns_named_logs_every_column(self):
+        from cecelia.utils.clustering_utils import apply_transform
+        a, X = self._adata()
+        apply_transform(a, "log", log_base=0, cols=None)
+        np.testing.assert_allclose(a.X, np.log1p(X), rtol=1e-6)
+
+    def test_reversed_log_on_a_subset_matches_the_whole_matrix_column(self):
+        from cecelia.utils.clustering_utils import apply_transform
+        whole, _ = self._adata(); part, X = self._adata()
+        apply_transform(whole, "reversedLog", log_base=2)
+        apply_transform(part, "reversedLog", log_base=2, cols=["angle"])
+        np.testing.assert_allclose(part.X[:, 2], whole.X[:, 2], rtol=1e-6)
+        np.testing.assert_array_equal(part.X[:, :2], X[:, :2])
+
+    def test_an_unknown_column_is_an_error(self):
+        from cecelia.utils.clustering_utils import apply_transform
+        a, _ = self._adata()
+        with self.assertRaises(ValueError):
+            apply_transform(a, "log", cols=["speed"])
+
+
 if __name__ == '__main__':
     unittest.main()

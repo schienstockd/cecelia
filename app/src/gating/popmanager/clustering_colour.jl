@@ -45,13 +45,15 @@ function _write_clust_features!(props_path::AbstractString, suffix::AbstractStri
                                 at::AbstractString = string(Dates.now()),
                                 params::AbstractDict = Dict{String,Any}(),
                                 refines::Union{Nothing,AbstractDict} = nothing,
-                                pop_fractions::Union{Nothing,AbstractDict} = nothing)
+                                pop_fractions::Union{Nothing,AbstractDict} = nothing,
+                                transform_cols::Union{Nothing,AbstractVector} = nothing)
     entry = Dict{String,Any}("features" => features, "partOf" => part_of,
                              "family" => String(family), "labels" => Dict{String,Any}(labels), "at" => String(at))
     behaviour_axes === nothing || (entry["behaviourAxes"] = behaviour_axes)
     isempty(params) || (entry["params"] = Dict{String,Any}(params))   # CLUSTER_REFINE_PLAN Decision 3
     refines === nothing || (entry["refines"] = refines)               # …and Decision 1 (cluster_refine.jl)
     pop_fractions === nothing || (entry["popFractions"] = pop_fractions)
+    transform_cols === nothing || (entry["transformCols"] = transform_cols)   # the features logged, when not all
     put_props_sidecar_entry!(_clustfeatures_path(props_path), _clustfeatures_key(suffix, family), entry)
 end
 
