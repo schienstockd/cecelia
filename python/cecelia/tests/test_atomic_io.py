@@ -16,7 +16,10 @@ import unittest
 import anndata as ad
 import numpy as np
 
-from cecelia.utils.atomic_io import (atomic_path, write_atomic, write_h5ad_atomic,
+from unittest import mock
+
+import cecelia.utils.atomic_io as atomic_io
+from cecelia.utils.atomic_io import (atomic_path, atomic_paths, write_atomic, write_h5ad_atomic,
                                      write_json_atomic)
 
 
@@ -110,6 +113,69 @@ class AtomicWriteTest(unittest.TestCase):
             self.assertNotEqual(a, b)
             pathlib.Path(a).write_text("{}", encoding="utf-8")
             pathlib.Path(b).write_text("{}", encoding="utf-8")
+
+
+class AtomicPathsTest(unittest.TestCase):
+    """`atomic_paths`: files that are only correct together (a checkpoint + its sidecar) change as a
+    set or not at all, never new weights paired with an old manifest."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.a = os.path.join(self.dir, "m.pt")
+        self.b = os.path.join(self.dir, "m.json")
+        for p, v in ((self.a, "old-a"), (self.b, "old-b")):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(v)
+
+    def _read(self, p):
+        with open(p, encoding="utf-8") as f:
+            return f.read()
+
+    def _write_both(self, ta, tb):
+        for p, v in ((ta, "new-a"), (tb, "new-b")):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(v)
+
+    def test_success_replaces_both_and_leaves_no_temps(self):
+        with atomic_paths(self.a, self.b) as (ta, tb):
+            self._write_both(ta, tb)
+        self.assertEqual((self._read(self.a), self._read(self.b)), ("new-a", "new-b"))
+        self.assertEqual(sorted(os.listdir(self.dir)), ["m.json", "m.pt"])
+
+    def test_writer_failure_after_the_first_file_changes_nothing(self):
+        with self.assertRaises(RuntimeError):
+            with atomic_paths(self.a, self.b) as (ta, tb):
+                with open(ta, "w", encoding="utf-8") as f:
+                    f.write("new-a")
+                raise RuntimeError("died before the sidecar")
+        self.assertEqual((self._read(self.a), self._read(self.b)), ("old-a", "old-b"))
+        self.assertEqual(sorted(os.listdir(self.dir)), ["m.json", "m.pt"])
+
+    def test_failed_second_swap_puts_the_old_pair_back(self):
+        real = os.replace
+
+        def flaky(src, dst):
+            if dst == self.b and ".tmp." in src and "new" in open(src, encoding="utf-8").read():
+                raise PermissionError("sidecar held open")
+            return real(src, dst)
+
+        with mock.patch.object(atomic_io.os, "replace", side_effect=flaky):
+            with self.assertRaises(PermissionError):
+                with atomic_paths(self.a, self.b) as (ta, tb):
+                    self._write_both(ta, tb)
+        self.assertEqual((self._read(self.a), self._read(self.b)), ("old-a", "old-b"))
+        self.assertEqual(sorted(os.listdir(self.dir)), ["m.json", "m.pt"])
+
+    def test_creates_a_missing_pair(self):
+        os.remove(self.a)
+        os.remove(self.b)
+        def save(t):
+            with open(t, "w", encoding="utf-8") as f:
+                f.write("new-a")
+
+        atomic_io.write_checkpoint_with_sidecar(self.a, save, self.b, {"v": 1})
+        self.assertEqual(self._read(self.a), "new-a")
+        self.assertEqual(json.loads(self._read(self.b)), {"v": 1})
 
 
 class AtomicH5adTest(unittest.TestCase):

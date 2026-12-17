@@ -50,7 +50,7 @@ import cecelia.utils.ome_xml_utils as ome_xml_utils
 import cecelia.utils.script_utils as script_utils
 from cecelia.utils.dim_utils import DimUtils
 from cecelia.utils.gpu_utils import torch_device
-from cecelia.utils.atomic_io import write_json_atomic
+from cecelia.utils.atomic_io import write_checkpoint_with_sidecar, write_json_atomic
 from cecelia.utils import coastal_utils
 from cecelia.utils import norm_cache
 from cecelia.utils import flow_probe
@@ -1030,10 +1030,7 @@ def run(params):
     # BOTH records, from one dict and before either is written: `save_model` embeds it in the
     # checkpoint and the sidecar is written from the same object. Updating between the two would give
     # a model two manifests that disagree about what it is.
-    save_model(model, model_path, metadata=manifest)
-    # Sidecar as well as the checkpoint's own metadata: the picker, the vault manager and
-    # `list_coastal_models` all need this without importing torch.
-    write_json_atomic(coastal_utils.manifest_path(model_path), manifest)
+    save_flow_model(save_model, model, model_path, manifest)
     log.log(f'>> saved {model_path}')
 
     qc_out_path = params.get('qcOutPath')
@@ -1054,6 +1051,20 @@ def run(params):
         log.log(f'>> saved training QC: {qc}')
 
     log.log('>> done')
+
+
+def save_flow_model(saver, model, model_path, manifest):
+    """Write the checkpoint and its sidecar so an existing model at `model_path` survives a failed save.
+
+    `saver` is `coastal.train.save_model`, which `torch.save`s straight onto the path it is given —
+    so it gets a temp sibling. Checkpoint and sidecar replace the old pair together, only once both
+    are written. Otherwise an overwrite retrain killed mid-save leaves a truncated `.pt`, or new weights
+    under the old sidecar. The picker, the vault manager and `list_coastal_models` read that sidecar
+    without importing torch, and inference falls back to coastal's defaults when it is missing.
+    """
+    write_checkpoint_with_sidecar(model_path,
+                                  lambda tmp_pt: saver(model, tmp_pt, metadata=manifest),
+                                  coastal_utils.manifest_path(model_path), manifest)
 
 
 def _now_iso():
