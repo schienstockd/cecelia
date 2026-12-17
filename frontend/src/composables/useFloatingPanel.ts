@@ -4,6 +4,9 @@ import type { Rect } from '../utils/panelBounds'
 
 /** The canvas's Snap toggle, provided by `useFloatingCanvas` from its persisted `shared` bag. */
 export const CANVAS_SNAP_KEY: InjectionKey<() => boolean> = Symbol('canvasSnap')
+/** The canvas's outer box (`.floating-canvas`, outside the zoom transform), provided by
+ *  `useFloatingCanvas`. A maximised `CanvasPanel` teleports into it and fills its visible part. */
+export const CANVAS_HOST_KEY: InjectionKey<Ref<HTMLElement | null>> = Symbol('canvasHost')
 /** Marks a floating panel's root, so a dragged panel can find the others to snap to. */
 export const SNAP_PANEL_ATTR = 'data-snap-panel'
 

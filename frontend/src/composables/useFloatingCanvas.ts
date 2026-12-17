@@ -1,5 +1,5 @@
 import { ref, computed, provide, type Ref } from 'vue'
-import { CANVAS_SNAP_KEY } from './useFloatingPanel'
+import { CANVAS_SNAP_KEY, CANVAS_HOST_KEY } from './useFloatingPanel'
 import { useCanvasPanels } from './useCanvasPanels'
 import { useCanvasWorkspace } from './useCanvasWorkspace'
 import { useCanvasZoom, CANVAS_ZOOM_KEY } from './useCanvasZoom'
@@ -48,6 +48,8 @@ export function useFloatingCanvas<S>(
   // persisted in its bag.
   const snap = computed<boolean>({ get: () => canvas.shared.value.snap !== false, set: v => { canvas.shared.value.snap = v } })
   provide(CANVAS_SNAP_KEY, () => snap.value)
+  // Maximise: a panel fills the canvas's outer box (the scroll viewport's parent, unzoomed) — see CanvasPanel.
+  provide(CANVAS_HOST_KEY, computed(() => canvasEl.value?.parentElement ?? null))
   const workspace = useCanvasWorkspace(canvasEl, zoomApi.zoom, () => canvas.contentBounds.value)
 
   return {
