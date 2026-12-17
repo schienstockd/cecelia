@@ -1303,6 +1303,17 @@ export function drawnColourScale(
   return pooledColourScale(layers.filter(layerDrawsAny).map(l => l.payload))
 }
 
+/**
+ * The colour-by legend's rows (the *Colour* column's cluster populations, `valueGroups`) — from the
+ * first layer that has them AND draws a pop, the same set `drawnColourScale` pools its levels over. A
+ * segmentation whose pops are all hidden must not name the rows beside another one's levels.
+ */
+export function drawnValueGroups(
+  layers: readonly { payload: OverlayPayload; hidden?: ReadonlySet<string> }[],
+): { name: string; colour: string }[] | null {
+  return layers.find(l => l.payload.valueGroups?.length && layerDrawsAny(l))?.payload.valueGroups ?? null
+}
+
 /** Whether a layer draws any pop of its own — one not in `hidden` (the viewer's eyes, not `show`). */
 export function layerDrawsAny(layer: { payload: { pops: readonly { path: string }[] }; hidden?: ReadonlySet<string> }): boolean {
   return layer.payload.pops.some(p => !layer.hidden?.has(p.path))

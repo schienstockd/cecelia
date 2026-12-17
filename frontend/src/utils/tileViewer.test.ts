@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   tileKeyStr, tileL0Span, tileFetchRect, viewportTiles, visibleTileCoords, tilesInHalo,
   tileCacheCapacity, tileEvictions, viewportCentreTile, levelMeta, tileGridDims, tileMapCells,
-  tileSlotShape, tileMaskSourceId, sameMaskLayer, retryWhenMaskMoved, channelRuns, splitChannelSlab,
+  tileSlotShape, tileMaskSourceId, tileImageSourceId, channelSwapDrawn, previewBadgeText, sameMaskLayer, retryWhenMaskMoved, channelRuns, splitChannelSlab,
   planeNeedsTiling, tilePrefetchDepth, tilePlaybackTimepoints,
 } from './tileViewer'
 import type { ViewerLevel, ViewerMeta } from './volumeViewer'
@@ -317,6 +317,48 @@ describe('sameMaskLayer', () => {
     // …but the very preview on screen is itself: its uploaded bytes draw
     expect(sameMaskLayer('DAPI|preview:1|0', 'DAPI|preview:1|0')).toBe(true)
     expect(sameMaskLayer('DAPI|labels|0', 'DAPI|preview:2|0')).toBe(false)
+  })
+})
+
+describe('channelSwapDrawn / previewBadgeText', () => {
+  // The brick renderer (bricks on, tiles off) fetches no preview_af and no scratch store, so the AF /
+  // smoothing badge would claim pixels the canvas does not show.
+  it('the brick renderer swaps no channel; tiles and the plain volume path do', () => {
+    expect(channelSwapDrawn(true, false)).toBe(false)
+    expect(channelSwapDrawn(true, true)).toBe(true)
+    expect(channelSwapDrawn(false, false)).toBe(true)
+    expect(channelSwapDrawn(false, true)).toBe(true)
+  })
+  it('drops the preview badge while the brick renderer draws', () => {
+    expect(previewBadgeText(true, 'AF', channelSwapDrawn(true, false))).toBe('')
+    expect(previewBadgeText(true, 'Smooth', channelSwapDrawn(true, true))).toBe('Smooth')
+    expect(previewBadgeText(false, 'AF', true)).toBe('')
+  })
+})
+
+describe('tileImageSourceId', () => {
+  // The atlas drops resident tiles only when this id moves, so anything that swaps a channel's bytes
+  // without changing the atlas shape must move it.
+  const base = { imageUid: 'img', valueName: 'default', rev: 0, scratchKey: '' }
+  it('moves on a new AF / smoothing preview run', () => {
+    expect(tileImageSourceId({ ...base, previewKey: '' }))
+      .not.toBe(tileImageSourceId({ ...base, previewKey: '7:1' }))
+    expect(tileImageSourceId({ ...base, previewKey: '7:1' }))
+      .not.toBe(tileImageSourceId({ ...base, previewKey: '8:1' }))
+  })
+  it('moves on an A/B flip of a previewed channel, and ignores set order', () => {
+    const on = tileImageSourceId({ ...base, previewKey: '7:1,2', afSuspended: new Set<number>() })
+    const off = tileImageSourceId({ ...base, previewKey: '7:1,2', afSuspended: new Set([1]) })
+    expect(on).not.toBe(off)
+    expect(tileImageSourceId({ ...base, afSuspended: new Set([2, 1]) }))
+      .toBe(tileImageSourceId({ ...base, afSuspended: new Set([1, 2]) }))
+  })
+  it('moves on a version, a re-read or a scratch image layer', () => {
+    const id = tileImageSourceId(base)
+    expect(tileImageSourceId({ ...base, valueName: 'v2' })).not.toBe(id)
+    expect(tileImageSourceId({ ...base, rev: 1 })).not.toBe(id)
+    expect(tileImageSourceId({ ...base, scratchKey: '3:0' })).not.toBe(id)
+    expect(tileImageSourceId({ ...base, imageUid: 'other' })).not.toBe(id)
   })
 })
 

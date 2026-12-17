@@ -358,6 +358,14 @@ end
                 # the look's eyes: every one of B's pops off → B draws no dot and leaves the pool
                 b_off = Dict("B" => Dict("flow::$(p.path)" => false for p in resolve_pops(img, "flow"; value_name = "B")))
                 @test lc(merge(on_t, Dict{Symbol,Any}(:popEyes => b_off))) == ["T"]
+                # a look's `popTypes` (the renderer's plan, `overlay_track_plan`) outrank the one `popType`:
+                # an unresolvable `popType` alone keeps B (a level kept), `popTypes = ["flow"]` drops it
+                odd = merge(on_t, Dict{Symbol,Any}(:popEyes => b_off, :popType => "no-such-type"))
+                @test Set(lc(odd)) == Set(["B", "T"])
+                @test lc(merge(odd, Dict{Symbol,Any}(:popTypes => ["flow"]))) == ["T"]
+                # string-keyed (a config read off JSON) reads the same
+                @test lc(Dict{String,Any}("popAllSegmentations" => true, "popValueName" => "T",
+                                          "showPopulations" => true, "popEyes" => b_off)) == ["T"]
                 @test lc(merge(every, Dict{Symbol,Any}(:showPopulations => false))) == ["B"]
                 @test lc(Dict{Symbol,Any}(:showPopulations => true, :popValueName => "B")) == ["B"]
             finally

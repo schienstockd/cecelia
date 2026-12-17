@@ -278,13 +278,14 @@ end
 # `img_physical_sizes`, the image-owned accessor, and `calibrated` says whether each axis is a REAL
 # measurement — that helper defaults a missing axis to 1.0 on purpose, indistinguishable from a genuine
 # 1 um/px, so a consumer that displays a scale must ask separately (see its docstring).
-# The unit the viewer labels lengths in (`spaceUnit`: scale bar, cursor readout, ruler). Those lengths
+# The unit the viewer labels lengths in (`spaceUnit`: scale bar, x readout; `spaceUnitY`: y readout; the
+# ruler takes both). Those lengths
 # are `voxelUm` — `img_physical_sizes`, already converted to µm — so the label is µm, never the stored
 # unit (an image stored in nm would print µm values labelled "nm"). The one exception is an X or Y
 # unit with no known factor: `img_physical_sizes` leaves that number as stored, so it keeps its own name.
 #
-# `axes`: a bar measured along X alone (a movie's, sized from the X pixel size) names X's unit only — a
-# Y with an unknown unit says nothing about a bar in µm of X.
+# `axes`: a bar measured along X alone (the viewer's and every movie's, sized from the X pixel size)
+# names X's unit only — a Y with an unknown unit says nothing about a bar in µm of X.
 function viewer_space_unit(meta::AbstractDict; axes = ("X", "Y"))::String
     for A in axes
         u = Cecelia._meta_axis_length_unit(meta, A)
@@ -314,7 +315,7 @@ function api_viewer_meta(req::HTTP.Request)
         # frame interval, the unit the scale bar is labelled in, and the IMAGE NAME (for the window
         # title — the client used to carry `name` in the URL query but the server owns it, so meta
         # is the one source and the URL only carries identity: project + image + optional vn).
-        names, vox, cal, unit, tmin, image_name = try
+        names, vox, cal, unit, unit_y, tmin, image_name = try
             img = init_object(pu, iu)
             sizes, ts = img_physical_sizes(img)        # [sz, sy, sx] um/px, minutes/frame
             ax = img_scale_axes(img)
@@ -322,11 +323,12 @@ function api_viewer_meta(req::HTTP.Request)
             (something(channel_names(img; value_name = vnn), String[]),
              [sizes[3], sizes[2], sizes[1]],           # → [x, y, z], the renderer's axis order
              (; xy = :XY in ax, z = :Z in ax, t = has_t),
-             viewer_space_unit(img.meta),
+             viewer_space_unit(img.meta; axes = ("X",)),   # the bar is X's extent, as the movie's is
+             viewer_space_unit(img.meta; axes = ("Y",)),   # a y readout / ruler's dy is Y's
              has_t ? ts : nothing,
              img.name)
         catch
-            (String[], [1.0, 1.0, 1.0], (; xy = false, z = false, t = false), nothing, nothing, "")
+            (String[], [1.0, 1.0, 1.0], (; xy = false, z = false, t = false), nothing, nothing, nothing, "")
         end
         # The set this image belongs to, for per-set viewer prefs (contrast, colour-by, point size).
         # Used to travel in the URL as `set=…`; moved server-side so the URL shrinks to identity.
@@ -448,7 +450,7 @@ function api_viewer_meta(req::HTTP.Request)
                             zarrPath = zp,
                             taskDir  = td,
                             bytesPerVoxel = bpv, slabBytes = nx * ny * nz * bpv,
-                            contrastSource = src, voxelUm = vox, spaceUnit = unit,
+                            contrastSource = src, voxelUm = vox, spaceUnit = unit, spaceUnitY = unit_y,
                             frameIntervalMin = tmin, calibrated = cal, channels, levels))
     catch e
         500, JSON3.write((; error = sprint(showerror, e)))
