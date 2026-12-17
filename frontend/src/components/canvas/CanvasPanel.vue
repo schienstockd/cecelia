@@ -7,8 +7,8 @@
   Drag/clamp/arrange come from useFloatingPanel so every floating panel behaves identically.
 -->
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, onUpdated, nextTick, useTemplateRef, watch, useSlots } from 'vue'
-import { useFloatingPanel, type ArrangeCmd } from '../../composables/useFloatingPanel'
+import { ref, computed, inject, onMounted, onBeforeUnmount, onUpdated, nextTick, useTemplateRef, watch, useSlots } from 'vue'
+import { useFloatingPanel, CANVAS_HOST_KEY, CANVAS_TRAY_KEY, type ArrangeCmd } from '../../composables/useFloatingPanel'
 import { useResizeHandles } from '../../composables/useResizeHandles'
 import { useCanvasPanelsStore } from '../../stores/canvasPanels'
 import { useInjectedZoom } from '../../composables/useCanvasZoom'
@@ -47,6 +47,10 @@ const props = withDefaults(defineProps<{
   claude?: string
 }>(), { active: false, removable: true, arrange: null, docked: false, autoHide: true, square: false })
 const emit = defineEmits<{ activate: [number]; remove: [] }>()
+// The root is a <Teleport> (maximise, below), so attributes a host puts on <CanvasPanel> (e.g.
+// GatePlotPanel's data-guide) are forwarded to the panel box by hand — LAST, so they win over the
+// box's own bindings as inherited attrs did.
+defineOptions({ inheritAttrs: false })
 
 const collapsed = ref(false)
 // 3-state chrome-visibility toggle for the auto-hide controls (local like `collapsed` — a
@@ -166,6 +170,81 @@ function fitted(a: ArrangeCmd | null): ArrangeCmd | null {
   return { ...a, ...fitSquare(a, chromeH) }
 }
 
+// ── maximise ──
+// Like a window manager: the panel fills the canvas, and toggling again puts it back where it was.
+// It TELEPORTS out of the zoomed workspace into the canvas's outer box, so it fills what you see at
+// 1:1 rather than a zoom-scaled copy of the workspace. The restore geometry is never touched: the
+// size lives in the inline width/height, which the `.maximised` rule only overrides, and `persist`
+// skips while maximised. Transient, like `collapsed`. Only where a floating canvas provides its box.
+const canvasHost = inject(CANVAS_HOST_KEY, null)
+const maximised = ref(false)
+const canMaximise = computed(() => !props.docked && !!canvasHost?.value)
+const maxTarget = computed(() => canvasHost?.value ?? 'body')   // 'body' only ever while disabled
+// The canvas box grows to its lowest panel and the PAGE scrolls it, so "fill the canvas" means the
+// part of it the scroller shows: as tall as the scroller's viewport, pinned there by `position: sticky`.
+const maxH = ref(0)
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY
+    if (oy === 'auto' || oy === 'scroll') return p
+  }
+  return null
+}
+let maxRo: ResizeObserver | null = null
+function measureMax() {
+  const host = canvasHost?.value
+  if (!host) return
+  const sc = scrollerOf(host)
+  maxH.value = Math.min(host.clientHeight, sc ? sc.clientHeight : window.innerHeight)
+}
+// scheduled, like every observer write in this file: the size lands on the panel the next frame
+const maxFrame = rafCoalesce(measureMax)
+function setMaximised(on: boolean) {
+  if (on && !canMaximise.value) return
+  maximised.value = on
+  maxRo?.disconnect(); maxRo = null
+  if (!on) return
+  collapsed.value = false
+  measureMax()
+  const host = canvasHost!.value!, sc = scrollerOf(host)
+  if (typeof ResizeObserver !== 'undefined') {
+    maxRo = new ResizeObserver(() => maxFrame.schedule())
+    maxRo.observe(host); if (sc) maxRo.observe(sc)
+  }
+  emit('activate', props.index)
+}
+const toggleMaximise = () => setMaximised(!maximised.value)
+// the header's dblclick also fires on two quick clicks of a header button — those aren't a toggle
+function onHeadDblClick(e: MouseEvent) {
+  if ((e.target as HTMLElement).closest('.panel-btn, button')) return
+  toggleMaximise()
+}
+// Tile/Cascade lays out every panel — a maximised one included — so it comes back first
+watch(() => props.arrange, () => { if (maximised.value) setMaximised(false) })
+// ── minimise ──
+// Off to the canvas's tray (FloatingCanvasHost): the flag lives on the panel item, persisted and skipped
+// by Tile/Cascade. The panel stays mounted and keeps its size — only hidden — so its plot, its settings
+// and the exports Claude asks for (`get_plot_image` re-renders from the exporter) all carry on.
+const tray = inject(CANVAS_TRAY_KEY, null)
+const canMinimise = computed(() => !props.docked && !!tray && !!props.persistKey)
+const minimised = computed(() => canMinimise.value && tray!.isMinimised(props.persistKey!))
+function minimise() {
+  if (!canMinimise.value) return
+  if (maximised.value) setMaximised(false)   // comes back from the tray at its own size
+  tray!.setMinimised(props.persistKey!, true)
+}
+watch(() => [props.persistKey, props.title] as const, ([k, t], old) => {
+  if (!tray) return
+  if (old?.[0] && old[0] !== k) tray.setTitle(old[0], null)
+  if (k) tray.setTitle(k, t)
+}, { immediate: true })
+onBeforeUnmount(() => { if (tray && props.persistKey) tray.setTitle(props.persistKey, null) })
+
+const panelStyle = computed(() =>
+  props.docked ? undefined
+  : maximised.value ? { '--panel-max-h': maxH.value + 'px' }
+  : { left: pos.value.x + 'px', top: pos.value.y + 'px' })
+
 // persist geometry (position + the CSS-resized size) so the layout survives navigation.
 let ro: ResizeObserver | null = null
 // keep the PLOT REGION (.panel-main) square by adjusting the box height, so a coord-fixed plot fills it
@@ -179,7 +258,7 @@ let ro: ResizeObserver | null = null
 // undelivered notifications" — the line observed in the log rail. The >1px guard bounds the
 // loop but not the message: the notification is already undeliverable after the FIRST write.
 function enforceSquare() {
-  if (!props.square || props.docked || collapsed.value || !root.value || !mainEl.value) return
+  if (!props.square || props.docked || collapsed.value || maximised.value || !root.value || !mainEl.value) return
   const chromeH = root.value.offsetHeight - mainEl.value.offsetHeight   // head + in-flow controls/footer + borders
   const target = mainEl.value.offsetWidth + chromeH                     // → main becomes square (w × w)
   if (Math.abs(root.value.offsetHeight - target) > 1) root.value.style.height = target + 'px'
@@ -188,7 +267,7 @@ function persist() {
   // detached = its page is hidden under <KeepAlive> (composables/useKeepAlive.ts) and measures 0×0 —
   // saving that would collapse the panel on the next mount
   if (!props.persistKey || !root.value || !root.value.isConnected) return
-  if (collapsed.value) return   // collapsed height is transient — don't overwrite the saved size
+  if (collapsed.value || maximised.value) return   // both sizes are transient — don't overwrite the saved one
   store.setGeom(props.persistKey, { x: pos.value.x, y: pos.value.y, w: root.value.offsetWidth, h: root.value.offsetHeight })
 }
 // ONE frame, one write — see `enforceSquare` for why this may not run inline in the observer
@@ -205,25 +284,30 @@ onMounted(() => {
     ro = new ResizeObserver(() => { if (root.value?.isConnected) squareFrame.schedule() }); ro.observe(root.value)   // covers manual resize
   }
 })
-onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null })
+onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo?.disconnect(); maxRo = null; maxFrame.cancel() })
 </script>
 
 <template>
   <!-- `plot:<persistKey>` — the anchor a Kiwi plot ref points at (utils/guideAnchor, PointerBubble) -->
-  <div ref="root" class="panel" :data-guide="persistKey ? `plot:${persistKey}` : undefined" :data-snap-panel="docked ? undefined : ''"
-       :class="{ active, collapsed, docked,
+  <!-- maximised: moved into the canvas's outer box, on a layer above the other panels; otherwise the
+       wrapper is `display: contents` and the panel sits in the zoomed workspace as before -->
+  <Teleport :to="maxTarget" :disabled="!maximised">
+  <div :class="maximised ? 'panel-max-layer' : 'panel-max-off'">
+  <div ref="root" class="panel" :data-guide="persistKey && !minimised ? `plot:${persistKey}` : undefined"
+       :data-snap-panel="docked || maximised || minimised ? undefined : ''"
+       :class="{ active, collapsed, docked, maximised, minimised,
                                           'controls-pinned': chromeMode === 'visible',
                                           'controls-hidden': chromeMode === 'hidden' }"
-       :style="docked ? undefined : { left: pos.x + 'px', top: pos.y + 'px' }" @mousedown="emit('activate', index)">
+       :style="panelStyle" @mousedown="emit('activate', index)" v-bind="$attrs">
     <!-- title row: the WHOLE row drags (like PopulationManager); buttons stop the drag -->
     <!-- the drag hint sits on the TITLE TEXT, not the row: the row also holds the collapse/remove
          buttons, and a tip there fired on top of theirs (docs/UI.md → nested tooltips) -->
-    <div class="panel-head" @mousedown.prevent="docked || startDrag($event)">
+    <div class="panel-head" @mousedown.prevent="docked || maximised || startDrag($event)" @dblclick="onHeadDblClick">
       <span class="panel-title"><i v-if="!docked" class="pi pi-arrows-alt drag-icon" /><!--
         --><i v-else class="pi pi-arrows-alt drag-icon grip" draggable="true"
              v-tooltip.bottom="'Drag to move / swap'" @mousedown.stop @click.stop /><!--
         --><span class="panel-title-txt"
-                 v-tooltip.bottom="docked ? undefined : 'Drag to move'">{{ title }}</span><!--
+                 v-tooltip.bottom="docked || maximised ? undefined : 'Drag to move'">{{ title }}</span><!--
         --><i v-if="claude" class="pi pi-sparkles panel-claude" v-tooltip.bottom="claude" :aria-label="claude" /></span>
       <span class="panel-spacer" />
       <!-- 3-state cycle: auto (default, hover to show) → always visible → always hidden. Only
@@ -234,7 +318,15 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null })
       <AddToKiwiButton v-if="isLivePlot && !collapsed" class="panel-btn" size="dense"
                        :kiwi-ref="{ kind: 'plot', plotId: persistKey! }" />
       <PlotNotesButton v-if="notesKey" class="panel-btn" :plot-id="notesKey" />
-      <button v-if="!docked" class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-collapse" v-tooltip.bottom="collapsed ? 'Expand' : 'Collapse'"
+      <button v-if="canMinimise" class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-minimise"
+              v-tooltip.bottom="'Minimise'" @mousedown.stop @click.stop="minimise">
+        <i class="pi pi-window-tray" />
+      </button>
+      <button v-if="canMaximise" class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-maximise"
+              v-tooltip.bottom="maximised ? 'Restore' : 'Maximise'" @mousedown.stop @click.stop="toggleMaximise">
+        <i :class="maximised ? 'pi pi-window-minimize' : 'pi pi-window-maximize'" />
+      </button>
+      <button v-if="!docked && !maximised" class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-collapse" v-tooltip.bottom="collapsed ? 'Expand' : 'Collapse'"
               @mousedown.stop @click.stop="collapsed = !collapsed">
         <i :class="collapsed ? 'pi pi-chevron-down' : 'pi pi-chevron-up'" />
       </button>
@@ -259,7 +351,7 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null })
     <div v-if="!autoHide && slots.footer && !collapsed" class="panel-foot inflow"><slot name="footer" /></div>
     <!-- 8-handle resize frame — shared with `FloatingPanel` via `useResizeHandles`. Docked/collapsed
          panels don't resize (docked = grid slot owns the size; collapsed = height is transient). -->
-    <template v-if="!docked && !collapsed">
+    <template v-if="!docked && !collapsed && !maximised">
       <div class="panel-edge panel-edge-n" @pointerdown="e => onResizeDown(e, { n: true })" />
       <div class="panel-edge panel-edge-s" @pointerdown="e => onResizeDown(e, { s: true })" />
       <div class="panel-edge panel-edge-e" @pointerdown="e => onResizeDown(e, { e: true })" />
@@ -270,6 +362,8 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null })
       <div class="panel-corner panel-corner-se" @pointerdown="e => onResizeDown(e, { s: true, e: true })" />
     </template>
   </div>
+  </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -283,6 +377,15 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null })
 .panel.docked { position: static; width: 100%; height: 100%; min-width: 0; min-height: 0;
   box-shadow: none; z-index: auto; }
 .panel.docked .panel-head { cursor: default; }
+/* maximised: fills the canvas box's width and the scroller's visible height, stuck to the top of the
+   view while the page scrolls. !important beats the inline restore size, which stays put underneath. */
+.panel-max-off { display: contents; }
+.panel-max-layer { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
+.panel.maximised { position: sticky; top: 0; width: 100% !important; height: var(--panel-max-h) !important;
+  min-width: 0; min-height: 0; pointer-events: auto; border-radius: 0; }
+.panel.maximised .panel-head { cursor: default; }
+/* minimised: hidden in place, size kept (nothing re-lays-out, the plot keeps rendering) — see `minimise` */
+.panel.minimised { visibility: hidden; pointer-events: none; }
 /* collapsed: box shrinks to just the header (overrides any inline/resized height); handles hidden via v-if */
 .panel.collapsed { height: auto !important; min-height: 0 !important; }
 .panel-head { display: flex; align-items: center; gap: var(--cc-space-sm); padding: var(--cc-head-pad); cursor: move;

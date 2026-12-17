@@ -23,6 +23,7 @@ import { expiresAtFrom, msUntil, liveOrNull } from '../utils/viewer/markLifetime
 import { freshSeed, nextUpdateStamp } from '../utils/updateStamp'
 import type { ViewerRefLens } from '../utils/kiwiRef'
 import { withScratchLayer, type ScratchLayers, type ScratchLayer, type ScratchLayerKind } from '../utils/viewer/scratchLayers'
+import { useCanvasPanelsStore } from './canvasPanels'
 
 /** What image is open in the browser viewer, in the same shape the preview worker's request needs. */
 export interface OpenImage {
@@ -561,6 +562,9 @@ export const useViewerStore = defineStore('viewer', () => {
    *  `(family, plotId, cell)` supersedes (like `pushUiMark`) — Claude retargeting the same panel
    *  is normal; stacking would leave a stale mark on top of the new one. */
   function pushPlotMark(m: Omit<PlotMark, 'expiresAt'> & { ttlSeconds: number }) {
+    // a mark drawn ON a plot needs that plot on screen — out of its canvas's minimise tray. Here, at the
+    // sink, so every caller (Kiwi, the MCP `mark_plot` frame) gets it.
+    useCanvasPanelsStore().showPanel(m.plotId)
     const expiresAt = expiresAtFrom(m.ttlSeconds, Date.now())
     const entry: PlotMark = { markerId: m.markerId, family: m.family, plotId: m.plotId,
                               u: m.u, v: m.v, ...(m.cell ? { cell: m.cell } : {}),

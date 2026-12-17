@@ -3524,6 +3524,13 @@ factored out of the gating page so every module canvas reuses them unchanged:
   `flex-wrap`s so it never clips at min width), the **body** (default slot), and an optional **footer
   row** (`#footer` slot, for utility actions). `resize:both`, active border. `GatePlotPanel` and
   `SummaryPanel` wrap their content in it.
+  **Window buttons** (free-floating panels only, not docked): **Maximise** (or double-click the title
+  row) teleports the panel into the canvas's outer box (`CANVAS_HOST_KEY`), filling its width and the
+  page scroller's visible height at 1:1, `position: sticky` so it stays in view; toggling restores the
+  untouched inline size and position. Transient. **Minimise** sets `minimised` on the panel item
+  (persisted; Tile/Cascade skip it) and hides the panel in place — `visibility: hidden`, size kept, so
+  the plot and its exporter keep working; `FloatingCanvasHost` lists minimised panels as a tray above
+  the canvas (`CANVAS_TRAY_KEY`), a click restores. Collapse (title row only, in place) stays.
 - **`composables/useCanvasPanels.ts`** — the workspace logic: the panels array (`{id, arrange,
   state}` with host-owned per-panel `state`), `add`/`remove`/`arrangeGrid`/`arrangeCascade`, the
   active panel, and a per-canvas **`shared`** bag for canvas-level options. **Takes a `key`** (e.g.

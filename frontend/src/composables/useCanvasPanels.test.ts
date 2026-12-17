@@ -61,3 +61,36 @@ describe('useCanvasPanels.duplicate — series', () => {
     for (const g of geoms) expect(g.x + g.w).toBeLessThanOrEqual(1400)
   })
 })
+
+// Minimise parks a panel in the canvas's tray. Tile/Cascade lay out the panels you can SEE: a minimised
+// one keeping a cell would leave a hole in the grid, and one Tiled while hidden would come back somewhere new.
+describe('useCanvasPanels — minimised panels', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('Tile and Cascade skip a minimised panel and leave it untouched', () => {
+    const c = useCanvasPanels(ref(null), () => ({}), KEY, { tileBox: () => ({ w: 1200, h: 800 }) })
+    const [a, b, d] = [c.add(), c.add(), c.add()]
+    c.setMinimised(a, true)
+    c.arrangeCascade()
+    const by = (id: number) => c.panels.value.find(p => p.id === id)!
+    expect(by(a).arrange).toBeNull()
+    expect([by(b).arrange!.x, by(d).arrange!.x]).toEqual([16, 50])   // first and second shown panel
+    c.arrangeGrid()
+    expect(by(a).arrange).toBeNull()
+    expect(by(b).arrange!.x).toBeLessThan(by(d).arrange!.x)          // two cells side by side, no hole
+    expect(by(b).arrange!.y).toBe(by(d).arrange!.y)
+  })
+
+  it('restoring makes it the active panel; arrange_plots asking for it by id brings it back', () => {
+    const c = useCanvasPanels(ref(null), () => ({}), KEY, { tileBox: () => ({ w: 1200, h: 800 }) })
+    const [a, b] = [c.add(), c.add()]
+    c.setMinimised(a, true)
+    c.setMinimised(a, false)
+    expect(c.activeId.value).toBe(a)
+    c.setMinimised(a, true)
+    c.arrangeRows([[b]])                                             // not asked → stays in the tray
+    expect(c.panels.value.find(p => p.id === a)!.minimised).toBe(true)
+    c.arrangeRows([[a, b]])
+    expect(c.panels.value.find(p => p.id === a)!.minimised).toBe(false)
+  })
+})

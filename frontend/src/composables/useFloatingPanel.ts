@@ -4,6 +4,18 @@ import type { Rect } from '../utils/panelBounds'
 
 /** The canvas's Snap toggle, provided by `useFloatingCanvas` from its persisted `shared` bag. */
 export const CANVAS_SNAP_KEY: InjectionKey<() => boolean> = Symbol('canvasSnap')
+/** The canvas's outer box (`.floating-canvas`, outside the zoom transform), provided by
+ *  `useFloatingCanvas`. A maximised `CanvasPanel` teleports into it and fills its visible part. */
+export const CANVAS_HOST_KEY: InjectionKey<Ref<HTMLElement | null>> = Symbol('canvasHost')
+/** The canvas's minimise tray, provided by `useFloatingCanvas`. Panels are addressed by their
+ *  `persistKey` (`${canvasKey}:${panelId}`); a panel reports its title so the tray chip can name it. */
+export interface CanvasTray {
+  isMinimised: (persistKey: string) => boolean
+  setMinimised: (persistKey: string, on: boolean) => void
+  setTitle: (persistKey: string, title: string | null) => void
+  items: Readonly<Ref<{ key: string; title: string }[]>>
+}
+export const CANVAS_TRAY_KEY: InjectionKey<CanvasTray> = Symbol('canvasTray')
 /** Marks a floating panel's root, so a dragged panel can find the others to snap to. */
 export const SNAP_PANEL_ATTR = 'data-snap-panel'
 

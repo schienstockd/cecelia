@@ -405,7 +405,8 @@ function placeAgentUnits(units: readonly WorkbenchUnit[]) {
     const view = u.kind === 'interactive' ? INTERACTIVE_VIEWS[u.ref]?.initialState?.() : undefined
     if (panelId !== null) {
       const p = panels.value.find(q => q.id === panelId)
-      if (p) { p.state = redrawState(p.state, unitPanelState(u, view), { specId: '', sel: [], vis: defaultVis() }, u.inheritedPops === true) as PanelState; continue }
+      // a redraw is new content the user asked for — out of the tray, like a new panel would show
+      if (p) { p.state = redrawState(p.state, unitPanelState(u, view), { specId: '', sel: [], vis: defaultVis() }, u.inheritedPops === true) as PanelState; p.minimised = false; continue }
     }
     add()
     const p = panels.value.at(-1)
