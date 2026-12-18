@@ -22,7 +22,7 @@ import { useViewerStore } from '../../stores/viewer'
 import { getBuffer, postJson, tryApi } from '../../utils/api'
 import type { ViewerViewState } from '../../utils/viewer/viewState'
 import { openViewerWindow } from '../../utils/viewerWindow'
-import { channelLegend, type LegendSection } from '../../utils/viewLegend'
+import { channelLegend, rampSection, type LegendSection } from '../../utils/viewLegend'
 import { elapsedLabel } from '../../utils/stillOverlay'
 import { captureViewLegend, type CapturedViewLegend } from '../../utils/viewerOverlays'
 import { parseOverlays, overlayPushConfig, type CapturedLayer } from '../../utils/overlayLayers'
@@ -227,7 +227,9 @@ function legendSections(c: Cell) {
     if (m) masks.push({ label: m[1], colour: OVERLAY_GREY })
   }
   const secs: LegendSection[] = []
+  const ramp = colourBy.length ? null : rampSection(cbyTitle, c.overlaysLegend?.colourBy?.range)
   if (colourBy.length)    secs.push({ title: cbyTitle, items: colourBy })
+  else if (ramp)          secs.push(ramp)
   if (populations.length) secs.push({ title: 'Populations', items: populations })
   if (masks.length)       secs.push({ title: 'Masks', items: masks })
   if (channels.length)    secs.push({ title: 'Channels', items: channels })

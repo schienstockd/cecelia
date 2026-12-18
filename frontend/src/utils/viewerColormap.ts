@@ -87,12 +87,25 @@ export function viewerColormapForHex(hex: string | null | undefined): string | n
   return HEX_TO_NAPARI_COLORMAP[hex.toLowerCase()] ?? null
 }
 
-/** Hex for channel `i` under the viewer's "Distinct" toggle — `distinctColors` (golden-angle hues) →
- *  hex. Per-index, independent of the channel count, so a movie recorded with Distinct on names the
- *  same colours whatever else changed. The viewer toggle and the movie picker both read this, so a
- *  restored Distinct look shows as "distinct N" rather than an unnamed hex. */
+/** The first Distinct channel colours: green, magenta, cyan, orange. Every pair stays apart under
+ *  red-green colour blindness (`cvdSeparation` ≥ 12; the golden-angle hues they replace put channels 2
+ *  and 4, green and yellow, at 5.5). The QUAREP-LiMi image checklist asks for CVD-accessible channel
+ *  colours at its Minimal tier (Schmied et al. 2024, doi:10.1038/s41592-023-01987-9). */
+const DISTINCT_CHANNEL_LEAD = ['green', 'magenta', 'cyan', 'bop orange'].map(n => NAPARI_COLORMAP_HEX[n])
+
+/** Hex for channel `i` under the viewer's "Distinct" toggle — `DISTINCT_CHANNEL_LEAD`, then
+ *  `distinctColors` (golden-angle hues) past it. Per-index, independent of the channel count, so a
+ *  movie recorded with Distinct on names the same colours whatever else changed. The viewer toggle and
+ *  the movie picker both read this, so a restored Distinct look shows as "distinct N" rather than an
+ *  unnamed hex. */
 export function distinctChannelHexes(n: number): string[] {
-  return distinctColors(n).map(hsl => toHex(hslCssToRgb(hsl)))
+  return distinctColors(n).map((hsl, i) => DISTINCT_CHANNEL_LEAD[i] ?? toHex(hslCssToRgb(hsl)))
+}
+
+/** Every colour channel `c` has been under Distinct — now and before the CVD-safe lead — so a view
+ *  saved with the old colours still restores as the toggle (`isToggleChannelHex`), not as a pick. */
+export function distinctChannelHexesEver(c: number): string[] {
+  return [distinctChannelHexes(c + 1)[c], toHex(hslCssToRgb(distinctColors(c + 1)[c]))]
 }
 
 /** The Distinct colours as picker options, `distinct 1` … `distinct n`. */

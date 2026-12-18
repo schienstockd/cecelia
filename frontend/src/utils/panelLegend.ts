@@ -99,3 +99,32 @@ export function viewLegend(letter: string, o: { label: string; title?: string; v
 export function boardLegendsMarkdown(board: string, legends: readonly string[]): string {
   return [`## ${board} — legends`, '', ...legends.flatMap(l => [l, ''])].join('\n')
 }
+
+/**
+ * An image strip's display settings, for its legend: each shown channel's display range (the viewer
+ * maps lo–hi linearly onto its colour), and whether every frame used the same — QUAREP-LiMi image
+ * checklist, Recommended: state the intensity adjustment (Schmied et al. 2024,
+ * doi:10.1038/s41592-023-01987-9). Read from each frame's captured snapshot; '' when none carries one.
+ */
+// a display limit as written: raw intensities are whole numbers past 10, a normalised one keeps 3 digits
+const fmtLimit = (v: number) => Math.abs(v) >= 10 ? String(Math.round(v)) : String(Number(v.toPrecision(3)))
+
+export function stripDisplayLine(cells: readonly { snapshot?: Record<string, unknown> | null }[]): string {
+  const ranges = new Map<string, string[]>()
+  const framed = cells.filter(c => c.snapshot)
+  for (const c of framed) {
+    const layers = (c.snapshot!.layers ?? {}) as Record<string, { contrast_limits?: unknown; visible?: boolean }>
+    for (const [name, l] of Object.entries(layers)) {
+      const cl = l?.contrast_limits
+      if (l?.visible === false || !Array.isArray(cl) || cl.length !== 2 || !cl.every(Number.isFinite)) continue
+      const r = `${fmtLimit(cl[0] as number)}–${fmtLimit(cl[1] as number)}`
+      ;(ranges.get(name) ?? ranges.set(name, []).get(name)!).push(r)
+    }
+  }
+  if (!ranges.size) return ''
+  const per = [...ranges].map(([name, rs]) => new Set(rs).size === 1 ? `${name} ${rs[0]}` : `${name} ${[...new Set(rs)].join(' / ')}`)
+  // a channel hidden in some frames is not a change of range: only differing ranges are
+  const same = [...ranges.values()].every(rs => new Set(rs).size === 1)
+  const frames = framed.length < 2 ? '' : same ? ', the same in every frame' : ', set per frame'
+  return `Display ranges (linear): ${per.join('; ')}${frames}.`
+}

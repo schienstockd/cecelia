@@ -11,6 +11,8 @@
 import { computed, ref } from 'vue'
 import { niceScaleBar } from '../utils/stillOverlay'
 import { usePlotResize } from '../composables/usePlotResize'
+import ViewLegend from './ViewLegend.vue'
+import type { LegendSection } from '../utils/viewLegend'
 
 const props = withDefaults(defineProps<{
   extentUm?: { x?: number; y?: number; unit?: string | null } | null
@@ -26,6 +28,8 @@ const props = withDefaults(defineProps<{
    * ("massive scale bar, tiny timestamp" — ) and, worse, changes size as you zoom.
    */
   chrome?: 'proportional' | 'fixed'
+  /** A channel key drawn bottom-left in the timestamp's ink (the viewer's Save image). */
+  keySections?: LegendSection[] | null
   /** Screen px for the scale-bar label / the timestamp, under `chrome: 'fixed'`. Separate numbers
    *  because they annotate different things and readable is not one size — the viewer exposes both. */
   barFontPx?: number
@@ -83,6 +87,8 @@ const barY = computed(() => ey.value - my.value - barH.value)
     <div v-if="showTimestamp && timeLabel" class="ovl-ts"
          :style="chrome === 'fixed' ? { fontSize: timeFontPx + 'px', top: '8px', left: '10px' } : undefined"
     >{{ timeLabel }}</div>
+    <ViewLegend v-if="keySections?.length" class="ovl-key" vertical :sections="keySections"
+                :style="chrome === 'fixed' ? { fontSize: timeFontPx + 'px' } : undefined" />
     <!-- vector scale bar, bottom-right: an SVG whose viewBox IS the frame's physical extent (µm), so the
          bar length is correct by construction and stays aligned to the letterboxed image. Needs the extent.
          Under `chrome: 'fixed'`, hold rendering until the host box has been measured (`perUnit > 0`):
@@ -104,6 +110,11 @@ const barY = computed(() => ey.value - my.value - barH.value)
 /* timestamp: white with a dark outline (four text-shadows ≈ SVG paint-order stroke) so it reads on any
    background, matching the channel legend's on-image styling (.is-legend). */
 .ovl-ts { position: absolute; top: 5px; left: 6px; color: var(--cc-hud-text); font-weight: 700; line-height: 1;
+  font-family: system-ui, sans-serif; font-size: var(--cc-fs-xs);
+  text-shadow: -1px -1px 0 var(--cc-hud-halo), 1px -1px 0 var(--cc-hud-halo),
+               -1px 1px 0 var(--cc-hud-halo), 1px 1px 0 var(--cc-hud-halo); }
+/* the channel key, bottom-left (clear of the bar, bottom-right), in the timestamp's ink */
+.ovl-key { position: absolute; left: 10px; bottom: 8px; color: var(--cc-hud-text); font-weight: 700; line-height: 1.2;
   font-family: system-ui, sans-serif; font-size: var(--cc-fs-xs);
   text-shadow: -1px -1px 0 var(--cc-hud-halo), 1px -1px 0 var(--cc-hud-halo),
                -1px 1px 0 var(--cc-hud-halo), 1px 1px 0 var(--cc-hud-halo); }

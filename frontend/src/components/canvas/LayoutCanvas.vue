@@ -610,9 +610,12 @@ function collectLegends(): string[] {
     const title = typeof st(c).vis === 'object' ? ((st(c).vis as { title?: string }).title || undefined) : undefined
     const facts = c.kind === 'summary' ? summaryRefs.get(i)?.legendFacts?.() : null
     const valueName = typeof st(c).valueName === 'string' ? st(c).valueName as string : undefined
-    out.push(facts ? summaryLegend(letter, facts)
+    const legend = facts ? summaryLegend(letter, facts)
                    : viewLegend(letter, { label: labelFor(c), title, valueName,
-                     pops: railOf(c) === 'pops' ? panelSel(c).map(k => k.split('::').pop() ?? k) : [] }))
+                     pops: railOf(c) === 'pops' ? panelSel(c).map(k => k.split('::').pop() ?? k) : [] })
+    // a view's own addition (the image strip: its display ranges)
+    const note = c.kind === 'interactive' ? INTERACTIVE_VIEWS[c.ref]?.legendNote?.(st(c)) : ''
+    out.push(note ? `${legend} ${note}` : legend)
   })
   return out
 }

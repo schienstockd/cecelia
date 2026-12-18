@@ -592,7 +592,8 @@ the lab log included.
   task re-made everything it made on every image it ran on; `trial` — nothing in the analysis reads it,
   and it ran on part of the set or is a sweep version whose sibling was read (an HMM sweep where the
   clustering read `movement_3`). A run that made a population still defined on the images (the cluster
-  run a region population filters on) is the analysis however few images it covered. The left-out runs
+  run a region population filters on, or the segmentation that wrote the label set gates were drawn on)
+  is the analysis however few images it covered, and so is every step it read. The left-out runs
   are one sentence (*Also run, not part of this analysis*) and stay in the CSV (`in_methods`);
 - **chain run** — `runId`: the run's images, the runs its nodes made (`history_params_table(…; task_ids)`,
   so later runs on the same images stay out), a table with one row per node — its parameters as the
@@ -615,8 +616,18 @@ section — *Image processing and segmentation*, *Populations*, *Tracking and be
   slot the spread is stated ("gBT-uGFP (9 images) or OTI-uGFP (7 images)"; a list per image points to
   the table), never one image's value as the method. A task with no template, or a slot the record
   cannot fill, gets a plain sentence from its changed parameters. In brackets: how many images when not
-  all, and **started by Claude (model)** from the run-log `author` stamp. A step that read populations
+  all, **started by Claude (model)** from the run-log `author` stamp, and the engine version, device
+  and seed from the run-log `env` ("Cellpose 4.2.1.1 on a CUDA GPU", `methods_env_phrase`). A hand
+  correction (`segment.correct`, `tracking.correct`) states its edits, counted from the op lists its
+  runs recorded ("3 merges and 1 removal", `_mr_correction_text`). A step that read populations
   no longer defined on the images (renamed or removed since) says so — the basis is not reproducible.
+- **Images** (`app/src/ai/methods_sections.jl`, before the steps): each distinct set of dimensions with
+  its image count — pixel size, z-planes and step, frames and interval, channels. A size the metadata
+  lacks reads "not recorded", never 1.
+- **Models** (after the steps): each model a step of the analysis trained or applied — the training
+  step, its image count and duration; each step that applied it, to how many images and how many of
+  those were among its training images; a model not trained in the record as "built-in, or from the
+  vault", with the weights fingerprint when the run recorded one (`modelWeights`).
 - **Populations** (`app/src/ai/methods_populations.jl`): the gating tree from the stored sidecars — each
   population, its parent and the two measures it was gated on, named through each image's own channels
   (a gate stores the raw column, and channel order can differ between images); combinations as what
@@ -649,7 +660,12 @@ from each panel's own state (`utils/panelLegend.ts`, collected by `LayoutCanvas.
   (`popDisplayLabels`), how many images it pools, what the chart draws, what a point is with n per
   population (tracks or cells; at the image or replicate level the image mean and the count), and the
   test it drew — or "No statistical test";
-- **any other view**: its label, label set and populations.
+- **any other view**: its label, label set and populations, plus what its registry entry adds
+  (`legendNote`): an **image strip** states each shown channel's display range (linear) and whether every
+  frame used the same one (`stripDisplayLine`, from the frames' captured snapshots).
+
+A strip frame coloured by a continuous measure draws a colour bar in its on-image legend: the overlay
+legend's `colourBy.range` (`rampSection`, the house ramp the viewer shades with).
 
 The short form of the same facts is the caption line under an exported plot (`plotCaption`).
 

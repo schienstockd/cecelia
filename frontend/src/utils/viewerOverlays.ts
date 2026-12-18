@@ -30,7 +30,8 @@ export interface CapturedViewLegend {
   channels: LegendItem[]
   /** `colour` null = no one swatch is true (tracks coloured by track id or speed). */
   populations: { name: string; colour: string | null }[]
-  colourBy?: { column: string; items: { value: string; colour: string; label: string }[] }
+  /** `range` = [lo, hi] of a continuous column (a ramp, so no items). */
+  colourBy?: { column: string; items: { value: string; colour: string; label: string }[]; range?: [number, number] | null }
 }
 export async function captureViewLegend(
   projectUid: string, imageUid: string,

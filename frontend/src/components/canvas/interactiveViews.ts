@@ -8,6 +8,7 @@ import { NAV_GROUPS, navLabelFor } from '../../lib/navGroups'
 import ClusterMapView from '../plots/ClusterMapView.vue'
 import GatingStrategyView from '../plots/GatingStrategyView.vue'
 import ImageStripView from '../plots/ImageStripView.vue'
+import { stripDisplayLine } from '../../utils/panelLegend'
 import FigureView from '../plots/FigureView.vue'
 import FlowMetricsView from '../plots/FlowMetricsView.vue'
 import FlowTrainingView from '../plots/FlowTrainingView.vue'
@@ -67,6 +68,9 @@ export interface InteractiveView {
   // (It was `trackCorrection` when this rule was written; the timeline replaced that worklist and
   // inherited the rule, which is the point of stating it about the BEHAVIOUR rather than the id.)
   pluginPage?: boolean
+  // A sentence the board's figure legend adds after the view's own (`collectLegends`), from the panel's
+  // saved state — the image strip states its display ranges (utils/panelLegend → stripDisplayLine).
+  legendNote?: (state: Record<string, unknown>) => string
   // Where the "+ Plot…" picker files it and the schematic it draws (plots/plotPicker.ts). Required, so
   // a new view cannot land in the picker ungrouped.
   category: PlotCategory
@@ -138,7 +142,8 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   filmstrip: { label: 'Image / strip',
     answers: 'What does the image look like — still or filmstrip?',
     keywords: ['screenshot'],
-    component: ImageStripView, analysisBoard: true, category: 'look', sketch: 'filmstrip', rail: 'none', pluginPage: true },
+    component: ImageStripView, analysisBoard: true, category: 'look', sketch: 'filmstrip', rail: 'none', pluginPage: true,
+    legendNote: s => Array.isArray(s.cells) ? stripDisplayLine(s.cells) : '' },
   // A rendered figure (docs/todo/FIGURES_PLAN.md), picked by name and shown as made — the paper-quality
   // counterpart of `filmstrip`'s viewer screenshots. Read-only; the Movies & figures page edits it.
   figure: { label: 'Figure',

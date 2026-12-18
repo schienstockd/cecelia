@@ -98,7 +98,7 @@ import type { PlaybackHint } from '../utils/pageTable'
 import {
   playHealthSummary, trimSamples, type PlayHealthSample,
 } from '../utils/playHealth'
-import { distinctChannelHexes } from '../utils/viewerColormap'
+import { distinctChannelHexesEver } from '../utils/viewerColormap'
 import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, isToggleChannelHex, channelHexFrom } from '../utils/viewerProps'
 import {
   screenToImagePx, cameraViewL0, l0BoxToScreen, l0BoxCorners, BOX_EDGES,
@@ -4054,7 +4054,7 @@ async function loadVersion(refit: boolean) {
           if (patch.lens !== undefined) ch.lens = patch.lens
           // A saved toggle colour follows the toggle (already applied above); a picked one wins —
           // otherwise every image opened before the default flipped would keep its old colours.
-          if (patch.hex && !isToggleChannelHex(patch.hex, initialLUTs.value[c], distinctChannelHexes(c + 1)[c]))
+          if (patch.hex && !isToggleChannelHex(patch.hex, initialLUTs.value[c], distinctChannelHexesEver(c)))
             ch.lut = lutFromHex(patch.hex)
         },
         applyCamera: c => { cam.value = { ...c } },
@@ -4750,7 +4750,7 @@ async function applyCacheClear(job: CacheClearJob): Promise<void> {
 let stopImageMetaWatch: (() => void) | null = null
 
 const {
-  saveViewImage, drawMode, drawBusy, shareToast, dismissShareToast, drawAddressLine,
+  saveViewImage, stillKey, drawMode, drawBusy, shareToast, dismissShareToast, drawAddressLine,
   beginDraw, captureView, closeCaptureView, landscape, onReannotate, onDrawSave, onDrawCancel,
 } = useVwShare({
   projectUid, imageUid, meta, cam, shownT, zPlane, spec, captureDest,
@@ -4951,7 +4951,7 @@ onUnmounted(() => {
         data-screenshot-keep
         v-if="meta && shownT >= 0" :extent-um="overlayExtent" :time-label="timeLabel" chrome="fixed"
         :show-scale-bar="spec.scaleBar" :show-timestamp="spec.timestamp && meta.nT > 1"
-        :bar-font-px="spec.scaleBarPx" :time-font-px="spec.timestampPx"
+        :bar-font-px="spec.scaleBarPx" :time-font-px="spec.timestampPx" :key-sections="stillKey"
       />
       <!-- Set-of-Mark grid — user-facing region names ("look at C4"). PR #2 of BIDIR_CONTEXT_PLAN.md.
            Viewport coords: at zoom-in "C4" is a quarter of the current view, not a quarter of the

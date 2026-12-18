@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { summaryLegend, viewLegend, measureWords, boardLegendsMarkdown, panelLetters, type SummaryLegendFacts } from './panelLegend'
+import { summaryLegend, viewLegend, measureWords, boardLegendsMarkdown, panelLetters, stripDisplayLine, type SummaryLegendFacts } from './panelLegend'
 
 // Board 1 of a real project: straightness of three track-cluster populations, a boxplot per track, no test
 const facts = (o: Partial<SummaryLegendFacts> = {}): SummaryLegendFacts => ({
@@ -74,5 +74,25 @@ describe('panelLetters', () => {
   })
   it('is empty for an empty board', () => {
     expect(panelLetters([null, null])).toEqual([null, null])
+  })
+})
+
+describe('stripDisplayLine — how an image strip displayed its intensities', () => {
+  const frame = (cd4: [number, number], extra: Record<string, unknown> = {}) =>
+    ({ snapshot: { layers: { CD4: { contrast_limits: cd4, visible: true }, ...extra } } })
+  it('names each shown channel range and says every frame matched', () => {
+    const hidden = { SHG: { contrast_limits: [0, 50], visible: false } }
+    expect(stripDisplayLine([frame([120, 3400.4], hidden), frame([120, 3400.4], hidden)]))
+      .toBe('Display ranges (linear): CD4 120–3400, the same in every frame.')
+  })
+  it('says the range was set per frame when frames differ', () => {
+    expect(stripDisplayLine([frame([0, 1000]), frame([0, 2000])]))
+      .toBe('Display ranges (linear): CD4 0–1000 / 0–2000, set per frame.')
+  })
+  it('keeps small normalised limits and leaves out the frames clause for one frame', () => {
+    expect(stripDisplayLine([frame([0.01234, 0.5])])).toBe('Display ranges (linear): CD4 0.0123–0.5.')
+  })
+  it('is empty when no frame carries a range', () => {
+    expect(stripDisplayLine([{}, { snapshot: { layers: {} } }])).toBe('')
   })
 })
