@@ -2,6 +2,7 @@
   "task": "resampleZ",
   "fun_name": "editImages.resampleZ",
   "label": "Resample Z (isotropic)",
+  "methodsText": ["Stacks were resampled in z to isotropic voxels", {"showIf": {"order": "nearest"}, "text": " (nearest-neighbour interpolation)"}, {"showIf": {"order": "linear"}, "text": " (linear interpolation)"}, {"showIf": {"order": "cubic"}, "text": " (cubic interpolation)"}, "."],
   "citations": ["10.1038/s41592-019-0686-2"],
   "purpose": "Interpolate Z so voxels are as deep as they are wide",
   "useWhen": ["A later method needs near-isotropic voxels"],

@@ -454,6 +454,7 @@ end
 #    over the column's levels on `value_names` — a movie's dot segmentations — else on every
 #    segmentation, as the viewer pools every loaded segmentation's levels) — or, for an id a cluster
 #    population claims, that population's colour (`cluster_pop_colours`, as the dots draw it).
+#  • colourBy.range: [lo, hi] when the column is continuous (a ramp, so no items) — the still's colour bar.
 #  • populations: [{name, colour}] for each requested point/track pop (deduped by name); `colour` is
 #    `nothing` (no swatch) for tracks coloured by track id / speed.
 # POP-TYPES-OK: priority order (first pop wins a shared value); every type that can filter a
@@ -495,6 +496,10 @@ function overlay_legend_content(img, column::AbstractString, overlay_pops, user_
     _apply_user_overrides!(colours, user_overrides)
     cby = [Dict{String,Any}("value" => k, "colour" => colours[k], "label" => get(labels, k, k))
            for k in sort(collect(keys(colours)); by = k -> category_sort_key(something(tryparse(Float64, k), k)))]
+    cbd = Dict{String,Any}("column" => column, "items" => cby)
+    # before the pop loop: it rebinds `drawn` to a row's track colour
+    rng = isempty(cby) ? _legend_range(img, column, drawn) : nothing
+    rng === nothing || (cbd["range"] = rng)
 
     pops = Vector{Dict{String,Any}}()
     if overlay_pops !== nothing
@@ -556,7 +561,17 @@ function overlay_legend_content(img, column::AbstractString, overlay_pops, user_
             push!(pops, Dict{String,Any}("name" => name, "colour" => r.colour))
         end
     end
-    (; colourBy = Dict{String,Any}("column" => column, "items" => cby), populations = pops)
+    (; colourBy = cbd, populations = pops)
+end
+
+# A continuous colour-by column's [lo, hi]: the span the viewer's ramp covers (`_cb_scale`, pooled over
+# the segmentations drawn, a fixed scale kept), so a still's colour bar reads the colours it shows.
+# `nothing` for no column, a categorical one or one with no values.
+function _legend_range(img, column::AbstractString, drawn::Function)
+    isempty(column) && return nothing
+    scale = _cb_scale(img, drawn(), column)
+    (scale === nothing || !scale.continuous || scale.range === nothing) && return nothing
+    Float64[scale.range[1], scale.range[2]]
 end
 
 # The per-segmentation tracks a movie draws (the translator's `trackSegs`), as legend rows: one per

@@ -300,7 +300,7 @@ export load_chain_run
 export run_chain
 export continue_chain_node!, continue_parked_on_disk!, chain_run_parked_here, task_manual, manual_check
 export chain_from_history, chain_preflight, history_params_table, board_export_provenance, board_designs, gate_file_edits
-export methods_report, methods_ai_phrase, history_params_csv, methods_measure_phrase, methods_pop_phrase
+export methods_report, methods_ai_phrase, methods_env_phrase, history_params_csv, methods_measure_phrase, methods_pop_phrase
 export chain_run_ro_crate, chain_run_ro_crate_files, chain_run_ro_crate_zip, write_stored_zip, crc32_ieee
 export chain_node, make_chain
 
@@ -552,6 +552,7 @@ include("ai/lineage.jl")
 include("analysis_export_provenance.jl")   # after ai/lineage.jl and tasks/chain.jl (`_parse_tkey`)
 include("ai/methods_text.jl")          # a step as a sentence: `methodsText`, value phrases, references
 include("ai/methods_populations.jl")   # how the populations were defined, for the Methods report
+include("ai/methods_sections.jl")      # versions, hand corrections, Images and Models sections
 include("ai/methods_report.jl")   # after analysis_export_provenance.jl: the draft Methods section
 include("stored_zip.jl")          # a stored-method ZIP writer (the RO-Crate download)
 include("ai/ro_crate.jl")         # after ai/methods_report.jl: a chain run as a Workflow Run Crate

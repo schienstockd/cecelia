@@ -32,7 +32,13 @@ These change results when old work is re-run:
 
 ### Added
 
+- **Methods report**: new Images and Models sections; each step states its engine version, device and seed, a hand correction its edits. Gated populations keep their segmentation.
+- **Board legends** state an image strip's display ranges; a strip frame coloured by a continuous measure shows a colour bar; **Save image** names its channels on the PNG.
 - **Cluster tracks / cells → Transformation → Only these**: log just the picked measures (speed, displacement), not angles. Empty logs all, as before.
+
+### Changed
+
+- **Viewer → Distinct colours** now start green, magenta, cyan, orange: the old order put green next to yellow, which colour-blind readers cannot tell apart.
 
 ## [0.2.14] — 2026-12-04
 

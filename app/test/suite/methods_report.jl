@@ -62,7 +62,8 @@ end
     # prose, not a log: the template's words and units, not `key=value`
     @test occursin("maximum search radius 10 µm", md) && !occursin("maxSearchRadius", md)
     # the step Claude started names the recorded model, in its sentence and in the AI section
-    @test occursin("(started by Claude ($model))", md)
+    # (the clustering's run-log env follows: the CPU it ran on and its seed)
+    @test occursin("(started by Claude ($model); run on the CPU, random seed 0)", md)
     @test occursin("- Step *Cluster tracks*: started by Claude ($model).", md)
     # the one without a model says so — never a guessed one
     @test occursin("started by Claude (model not recorded)", md)
@@ -497,5 +498,110 @@ end
     end
     tasks = [row["task"] for row in history_params_table(proj, [i.uid for i in imgs])]
     @test findfirst(==("segment.cellposeMeasure"), tasks) < findfirst(==("tracking.bayesian_track_measures"), tasks)
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods usage — the segmentation a gated population lives on is the analysis (_mr_pop_runs)" begin
+    # two images; segmentation (and everything after it) ran on the first only. Nothing full-set reads
+    # it, so on its own it is a trial — but gates drawn on its label set make it the analysis, and
+    # with it the steps it read (QUAREP-LiMi checklist: a novel workflow states its sequence)
+    proj, s, imgs = _mr_edited(2) do k, log
+        k == 1 ? log : filter(e -> e["fun"] in ("importImages.omezarr", "cleanupImages.driftCorrect"), log)
+    end
+    uids = [i.uid for i in imgs]
+    seg(runs) = only(row["usage"] for row in history_params_table(proj, uids; usage_runs = runs)
+                     if "xuTaCr" in row["taskIds"])
+    @test seg(_mr_none) == "trial"
+    gated = Cecelia._MrPop("flow", "Tcells", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false)
+    runs = Cecelia._mr_pop_runs(proj, uids, [gated])
+    @test ("labels", "Tcells", "segment.") in runs
+    @test seg(runs) == ""
+    # a population on another label set does not keep this segmentation
+    other = Cecelia._MrPop("flow", "nuclei", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false)
+    @test seg(Cecelia._mr_pop_runs(proj, uids, [other])) == "trial"
+    rm(proj.root; recursive = true)
+end
+
+# ── Sections the publishing checklists ask for (ai/methods_sections.jl) ──
+# Schmied et al. 2024 (doi:10.1038/s41592-023-01987-9): exact component versions, manual interventions,
+# image dimensions, model access and training-vs-applied images. Expected text from those definitions.
+
+@testset "Methods sections — engine version, device and seed from the run log env" begin
+    @test methods_env_phrase(Any[]) == ""
+    @test methods_env_phrase([Dict("blockSize" => 512, "overlap" => 31)]) == ""       # tiling: log only
+    @test methods_env_phrase([Dict("cellpose" => "4.2.1.1", "device" => "cuda", "blockSize" => 512)]) ==
+          "Cellpose 4.2.1.1 on a CUDA GPU"
+    # images that ran different versions or devices: both named, never one standing for the other
+    @test methods_env_phrase([Dict("cellpose" => "4.2.1.1", "device" => "cuda"),
+                              Dict("cellpose" => "4.0.6", "device" => "cpu")]) ==
+          "Cellpose 4.0.6 or 4.2.1.1 on a CUDA GPU or the CPU"
+    @test methods_env_phrase([Dict("device" => "cpu", "seed" => 0)]) == "run on the CPU, random seed 0"
+    # the real log: the segmentation states the Cellpose that ran it
+    proj, s, imgs = _mr_project("RFtn9f_TKufLV")
+    md = methods_report(proj; set_uid = s.uid)["markdown"]
+    @test occursin("Cellpose 4.2.1.1 on a CUDA GPU", md)
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods sections — a hand correction states its edits (_mr_correction_text)" begin
+    e(ops; status = "done") = Dict{String,Any}("fun" => "segment.correct", "status" => status,
+                                               "params" => Dict{String,Any}("labelOps" => JSON3.write(ops)))
+    merge_op = Dict("op" => "label.merge", "t" => 0, "ids" => [1, 2], "into" => 1)
+    remove_op = Dict("op" => "label.remove", "t" => 0, "ids" => [5])
+    @test Cecelia._mr_correction_text("segment.correct", [e([merge_op, merge_op, remove_op]), e([merge_op])]) ==
+          "Segmentation errors were corrected by hand: 3 merges and 1 removal."
+    # a failed run's edits were not applied; a run with no edits says so; another task is not one
+    @test Cecelia._mr_correction_text("segment.correct", [e([merge_op]), e([remove_op]; status = "failed")]) ==
+          "Segmentation errors were corrected by hand: 1 merge."
+    @test Cecelia._mr_correction_text("segment.correct", [e([])]) == "Segmentation errors were corrected by hand (no edit recorded)."
+    @test Cecelia._mr_correction_text("segment.cellpose", [e([merge_op])]) === nothing
+    t = Dict{String,Any}("fun" => "tracking.correct", "status" => "done",
+                         "params" => Dict{String,Any}("trackOps" => [Dict("op" => "track.join"), Dict("op" => "track.split")]))
+    @test Cecelia._mr_correction_text("tracking.correct", [t]) == "Tracks were corrected by hand: 1 join and 1 split."
+    # cell-level track edits count too (`points.*`, the cockpit's own vocabulary)
+    p = Dict{String,Any}("fun" => "tracking.correct", "status" => "done",
+                         "params" => Dict{String,Any}("trackOps" => [Dict("op" => "points.remove"), Dict("op" => "points.remove"),
+                                                                     Dict("op" => "points.add")]))
+    @test Cecelia._mr_correction_text("tracking.correct", [p]) ==
+          "Tracks were corrected by hand: 2 track-point removals and 1 track-point addition."
+end
+
+@testset "Methods sections — image dimensions, a missing size said missing (_mr_image_phrase)" begin
+    proj = create_project!(name = "methods-img-$(rand(1000:9999))")
+    s = add_set!(proj; name = "s")
+    img = add_image!(s; name = "img")
+    @test Cecelia._mr_image_phrase(img) == "pixel size not recorded (measures in pixels)"
+    merge!(img.meta, Dict{String,Any}("PhysicalSizeX" => 0.497, "PhysicalSizeY" => 0.497, "PhysicalSizeZ" => 2,
+                                      "PhysicalSizeUnit" => "µm", "SizeZ" => 21, "SizeT" => 41,
+                                      "TimeIncrement" => 30, "TimeIncrementUnit" => "s"))
+    @test Cecelia._mr_image_phrase(img) ==
+          "pixel size 0.497 µm; 21 z-planes, 2 µm apart; 41 frames, every 30 s"
+    img.meta["TimeIncrement"] = 120
+    delete!(img.meta, "PhysicalSizeZ")
+    @test Cecelia._mr_image_phrase(img) ==
+          "pixel size 0.497 µm; 21 z-planes, z step not recorded; 41 frames, every 2 min"
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods sections — a model trained here and applied: overlap stated (_mr_models_lines)" begin
+    proj, s, imgs = _mr_edited(1) do _, log
+        push!(log, Dict{String,Any}("fun" => "opticalFlow.trainSupportDenoise", "taskId" => "TRAIN1", "status" => "done",
+                                    "at" => "2026-11-15T15:00:00", "finishedAt" => "2026-11-15T16:05:00",
+                                    "valueName" => "driftCorrected",
+                                    "params" => Dict{String,Any}("modelName" => "supp.T", "epochs" => 30)))
+        push!(log, Dict{String,Any}("fun" => "cleanupImages.denoise", "taskId" => "APPLY1", "status" => "done",
+                                    "at" => "2026-11-15T16:10:00", "finishedAt" => "2026-11-15T16:20:00",
+                                    "valueName" => "driftCorrected",
+                                    "params" => Dict{String,Any}("model" => "supp.T")))
+        log
+    end
+    md = methods_report(proj; set_uid = s.uid)["markdown"]
+    @test occursin("### Models", md)
+    @test occursin("- *supp.T* was trained in this project by *Train denoise model (SUPPORT)* on 1 image " *
+                   "(finished 2026-11-15 16:05, training took 1 h 05 min). Applied by *Denoising (SUPPORT)* to 1 image, " *
+                   "which was among its training images.", md)
+    @test occursin("deposit them with the data", md)
+    # the real log's Cellpose model is not trained in this record
+    @test occursin(r"\*[^*]+\* was not trained in this record", md)
     rm(proj.root; recursive = true)
 end

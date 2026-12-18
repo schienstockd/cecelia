@@ -8,7 +8,7 @@
  * window's keyframe restore applies. The post-Save chip is `useShareToast`, shared with the plot
  * canvases' `useCanvasShare`.
  */
-import { ref, computed, watch, onMounted, onUnmounted, type Ref } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick, type Ref } from 'vue'
 import { useSettingsStore } from '../stores/settings'
 import { useViewerStore } from '../stores/viewer'
 import { useKiwiStore } from '../stores/kiwi'
@@ -36,6 +36,7 @@ import { quarterTurns, type OrbitCamera, type ViewerMeta } from '../utils/volume
 import type { ViewerViewState } from '../utils/viewer/viewState'
 import type { OverlayPayload, MultiTrackResult } from '../utils/viewerOverlays'
 import type { VwPopLayer } from '../components/viewerWindow/VwPopulationsSection.vue'
+import { stillChannelKey } from '../utils/viewLegend'
 
 export interface VwShareDeps {
   projectUid: string
@@ -171,7 +172,20 @@ export function useVwShare(d: VwShareDeps) {
   // the overlays through an SVG foreignObject wrapper, and drawImages canvas pixels + overlay onto
   // one target. The WebGPU canvas is fed in via the `hiRes` hook as `readViewerFrame`'s GPU read —
   // never the canvas itself, whose snapshot can read back blank.
+  // While Save image composites, the still overlay (a kept element) draws the channel key, so the PNG
+  // names its channels; the live view stays uncluttered. Null otherwise.
+  const capturing = ref(false)
+  const stillKey = computed(() => capturing.value && d.meta.value ? stillChannelKey(d.meta.value.channels) : null)
   async function viewerScreenshot(): Promise<{ png: string; imageName: string }> {
+    capturing.value = true
+    try {
+      await nextTick()
+      return await composeViewerScreenshot()
+    } finally {
+      capturing.value = false
+    }
+  }
+  async function composeViewerScreenshot(): Promise<{ png: string; imageName: string }> {
     const el = d.canvas()
     if (!el) throw new Error('viewer canvas not ready')
     const host = el.parentElement as HTMLElement | null
@@ -602,6 +616,7 @@ export function useVwShare(d: VwShareDeps) {
   return {
     viewerScreenshot,
     saveViewImage,
+    stillKey,
     drawMode,
     drawBusy,
     shareToast,

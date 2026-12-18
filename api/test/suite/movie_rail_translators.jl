@@ -707,6 +707,36 @@ end
     @test isempty(_legend_slots([0, 1], ["7"]))                                   # not held → no swatch
 end
 
+@testset "API: overlay legend — a continuous colour-by carries its range for the still's colour bar" begin
+    # A ramp has no items, so the strip had nothing to show for it. The range is the span of the
+    # column over the drawn cells — read here straight from the table, not from the scale helper.
+    fx = fixture_for(:cells)
+    if fx === nothing
+        @test_skip "cells fixture (missing)"
+    else
+        dir = mktempdir()
+        cp(fx.project, joinpath(dir, basename(fx.project)))
+        old = Cecelia.cecelia_conf()["dirs"]["projects"]
+        try
+            Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+            img, _ = _gating_image(basename(fx.project), fx.uid)
+            lp = label_props(img; value_name = fx.value_name)
+            view_centroid_cols(lp)
+            select_cols(lp, ["area"])
+            df = as_df(lp)
+            ok = [all(c -> (v = df[i, c]; v isa Real && isfinite(v)), [n for n in names(df) if startswith(n, "centroid_")])
+                  for i in 1:size(df, 1)]
+            area = Float64[v for v in df[ok, "area"] if v isa Real && isfinite(v)]
+            cby = overlay_legend_content(img, "area", nothing, nothing; value_names = [fx.value_name]).colourBy
+            @test isempty(cby["items"])
+            @test cby["range"] == [minimum(area), maximum(area)]
+            @test !haskey(overlay_legend_content(img, "", nothing, nothing; value_names = [fx.value_name]).colourBy, "range")
+        finally
+            Cecelia.cecelia_conf()["dirs"]["projects"] = old
+        end
+    end
+end
+
 @testset "API: overlay legend — a region population names its region, the region keeps its colour" begin
   if !api_have_fixture(api_fixture("testpr"))
     @test_skip "testpr fixture missing"
