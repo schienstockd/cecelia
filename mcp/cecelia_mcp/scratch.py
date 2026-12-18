@@ -8,7 +8,8 @@ interactive kernel, spawned through the Python process-tree helpers (`popen_tree
 
 One call at a time (a second is refused "busy"); a timeout interrupts the call (`interrupt`, POSIX) and kills
 the kernel if that does not stop it within `INTERRUPT_GRACE_S`, or at once on Windows. Each call is
-logged to `<scratch>/_calls.jsonl`, so "too slow" can be told from "not wanted".
+logged to `<scratch>/_calls.jsonl` with its code, so "too slow" can be told from "not wanted" and the
+path to a promoted result can be read back while scratch lasts.
 
 Scratch is a working folder, not a record: a session folder nothing has written to for `KEEP_DAYS` is
 deleted when a kernel next starts on that project (`sweep_old_sessions`), and each deletion is a line in
@@ -283,7 +284,7 @@ class ScratchSupervisor:
                "kernel_ms": r.get("duration_ms"), "ok": bool(r.get("ok")),
                "error": ((r.get("error") or "").strip().splitlines() or [None])[-1],
                "interrupted": bool(r.get("interrupted")), "killed": bool(r.get("killed")),
-               "reset": reset, "code_chars": len(code), "output_chars": r.get("output_chars", 0),
+               "reset": reset, "code_chars": len(code), "code": code, "output_chars": r.get("output_chars", 0),
                "value_chars": len(r.get("value") or ""), "walk_ms": r.get("walk_ms")}
         try:
             with open(scratch / CALLS_LOG, "a", encoding="utf-8") as f:

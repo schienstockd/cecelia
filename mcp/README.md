@@ -201,7 +201,7 @@ server (`cecelia_mcp/scratch.py`), so it is per Claude session and exits with it
 (the project view, `cecelia_client.ProjectView`), `SCRATCH` (`<project>/scratch/<session>/`, which export
 skips), `pd`, `np` and the readers. The reply names files it wrote in scratch, its own writes elsewhere
 (an audit hook) and files anyone changed in the project during the call (an mtime walk that skips
-stores). Each call is logged to `<scratch>/_calls.jsonl`. Scratch is a working folder: a session's
+stores). Each call is logged, with its code, to `<scratch>/_calls.jsonl`. Scratch is a working folder: a session's
 folder nothing wrote to for 30 days is deleted when a kernel next starts on the project (logged in
 `scratch/_swept.jsonl`). Scratch finds a number and is not kept: before answering, the agent promotes the
 code behind each number it reports (`promote_scratch`, below), and a reply that returned something or
