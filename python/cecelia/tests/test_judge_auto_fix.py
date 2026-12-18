@@ -1565,8 +1565,6 @@ class GatingTest(unittest.TestCase):
         with mock.patch.object(self.af, "merged_pr_heads", return_value=None):
             self.assertIsNone(self.af.open_fix_prs(pathlib.Path(".")))
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class RerunCancelledTest(unittest.TestCase):
@@ -1612,3 +1610,7 @@ class RerunCancelledTest(unittest.TestCase):
     def test_gh_failing_to_list_re_runs_nothing(self):
         bad = lambda argv, cwd, **_: subprocess.CompletedProcess(argv, 1, "", "HTTP 502")   # noqa: E731
         self.assertEqual(self.af.rerun_cancelled(pathlib.Path("."), out=io.StringIO(), sh=bad), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
