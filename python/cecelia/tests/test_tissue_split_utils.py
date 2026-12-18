@@ -201,6 +201,21 @@ class TestGeometry(unittest.TestCase):
         self.assertEqual(t.area_mm2, 0.5)                          # the area passed in for label 1
         self.assertEqual(t.centroid, (3 * 4.0, 4.5 * 4.0))         # rows 2–4, cols 3–6, × 4 px
 
+    def test_boxes_of_two_tissues_on_a_non_square_scan_clamp_to_their_own_axis(self):
+        # 10 × 20 detection grid at (4, 3) full-res px per px: 40 × 60, but the scan is 38 × 59 px
+        # (its last tile is partial), so a box reaching the grid's edge clamps to the scan's own Y / X
+        lab = np.zeros((10, 20), np.uint16)
+        lab[0:3, 15:20] = 1                                        # top right, touches the right edge
+        lab[7:10, 0:4] = 2                                         # bottom left, touches the bottom
+        t1, t2 = T.tissues_from_labels(lab, {1: 0.3, 2: 0.7}, (4.0, 3.0), (38, 59))
+        # 1: y 0·4 … 3·4 = 12; x 15·3 = 45 … 20·3 = 60 → the scan's 59 columns
+        self.assertEqual((t1.label, t1.area_mm2, t1.box), (1, 0.3, (0, 12, 45, 59)))
+        # 2: y 7·4 = 28 … 10·4 = 40 → the scan's 38 rows; x 0 … 4·3 = 12
+        self.assertEqual((t2.label, t2.area_mm2, t2.box), (2, 0.7, (28, 38, 0, 12)))
+        # centroids: rows 0–2 / cols 15–19 → (1·4, 17·3); rows 7–9 / cols 0–3 → (8·4, 1.5·3)
+        self.assertEqual(t1.centroid, (4.0, 51.0))
+        self.assertEqual(t2.centroid, (32.0, 4.5))
+
     def test_tissue_too_small_for_an_interior_is_its_outline(self):
         # `_tissue_areas` docstring: a tissue too small to have an interior is its outline — the
         # outline's pixel count, whatever its signal
