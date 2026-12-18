@@ -93,6 +93,8 @@ export interface AdvisorImage {
   activeValueName?: string
   /** every registered image version, valueName → filename */
   filepaths?: Record<string, string>
+  /** uncalibrated version (denoised) → the version to measure intensities from (server `_intensity_sources`) */
+  intensitySources?: Record<string, string>
   /** the active version's filename — changes when a re-run rewrites it */
   filepath?: string | null
   /** per-axis `PhysicalSize{X,Y,Z}Unit` overrides of `physicalSizeUnit` (`axisUnit`) */
@@ -159,6 +161,8 @@ export interface AdvisorParam {
   namespace?: string
   /** `outputRegistry` on a label writer's `valueNameInput` — `branch_labels` for branching. */
   outputRegistry?: string
+  /** `preferCalibrated` on an intensity-image picker (measureLabels) — judged against `intensitySources`. */
+  preferCalibrated?: boolean
 }
 
 export interface ParamAdvisor {
@@ -375,7 +379,7 @@ export function motionDimsAdvisory(value: unknown, m: MotionDims | null): ParamA
 // Applies only where `field` names image versions (`isImageVersionField`). Label sets and spatial
 // graphs use the same widget and have no "active", so there is nothing to compare them to.
 export function imageVersionAdvisory(
-  value: unknown, images: AdvisorImage[] | undefined,
+  value: unknown, images: AdvisorImage[] | undefined, preferCalibrated = false,
 ): ParamAdvisory | null {
   const chosen = typeof value === 'string' ? value : ''
   if (!chosen || !images?.length) return null
@@ -391,6 +395,34 @@ export function imageVersionAdvisory(
   if (known.every(i => Object.keys(i.filepaths ?? {}).length < 2)) return null
 
   const activeOf = (i: AdvisorImage) => i.activeValueName || DEFAULT_VALUE_NAME
+
+  // An intensity picker (`preferCalibrated`) judges against what intensities should come from, not the
+  // active version: a version holding denoised pixels reads dim signal low (`preselectVersion`).
+  if (preferCalibrated) {
+    const denoised = known.filter(i => i.intensitySources?.[chosen] !== undefined)
+    if (denoised.length) {
+      const sources = [...new Set(denoised.map(i => i.intensitySources![chosen]))]
+      return {
+        severity: 'warn',
+        message: `"${chosen}" holds denoised intensities`,
+        tip: sources.includes('')
+          ? 'Denoising dims weak signal unevenly, and no version without it lines up with these labels. '
+            + 'Re-run the steps after denoising on the version before it, then measure there.'
+          : sources.length > 1
+            ? 'Denoising dims weak signal unevenly. These images were denoised from different versions: measure them in separate runs.'
+            : `Denoising dims weak signal unevenly. Segment on "${chosen}", measure from "${sources[0]}".`,
+      }
+    }
+    if (known.every(i => i.intensitySources?.[activeOf(i)] === chosen)) {
+      const actives = [...new Set(known.map(activeOf))]
+      return {
+        severity: 'ok',
+        message: `source of "${actives.join('", "')}"`,
+        tip: `Intensities come from "${chosen}", the frames the denoised version was made from: denoising dims weak signal.`,
+      }
+    }
+  }
+
   const off = known.filter(i => activeOf(i) !== chosen)
 
   if (!off.length) {
@@ -1000,9 +1032,11 @@ export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
     // the active version changes under the form (a correction finishing mid-session re-points it), and
     // a task adds a version: the verdict reads both
     reloadOn: ctx => [(ctx.images ?? [])
-      .map(i => `${i.uid}:${i.activeValueName ?? ''}:${Object.keys(i.filepaths ?? {}).join('|')}`).join(',')],
+      .map(i => `${i.uid}:${i.activeValueName ?? ''}:${Object.keys(i.filepaths ?? {}).join('|')}`
+        + `:${JSON.stringify(i.intensitySources ?? {})}`).join(',')],
     advise: async (value, ctx, param) =>
-      isImageVersionField(param?.field) ? imageVersionAdvisory(value, ctx.images) : null,
+      isImageVersionField(param?.field)
+        ? imageVersionAdvisory(value, ctx.images, param?.preferCalibrated === true) : null,
   },
 
   // Smoothing's Gaussian. Registered under the KEY: `float` is the widget type and would match every

@@ -792,11 +792,15 @@ export const useWsStore = defineStore('ws', () => {
         const projectUid = String((data.projectUid as string | undefined) ?? '')
           || useProjectMetaStore().current?.uid || ''
         if (projectUid) {
-          getJson<{ image?: { qc?: CciaImage['qc']; runLog?: CciaImage['runLog'] } } | null>('/api/images/meta',
+          getJson<{ image?: { qc?: CciaImage['qc']; runLog?: CciaImage['runLog'];
+                              intensitySources?: CciaImage['intensitySources'] } } | null>('/api/images/meta',
             { query: { projectUid, imageUid } })
             .then(d => {
               if (d?.image?.qc !== undefined) useProjectStore().updateImageMeta(imageUid, { qc: d.image.qc })
               if (d?.image?.runLog !== undefined) useProjectStore().updateImageMeta(imageUid, { runLog: d.image.runLog })
+              // derived from the run log server-side, so a denoise finishing re-points it (measure form)
+              if (d?.image?.intensitySources !== undefined)
+                useProjectStore().updateImageMeta(imageUid, { intensitySources: d.image.intensitySources })
             })
             .catch(() => { /* the client logged it; the badge catches up on the next load */ })
         }

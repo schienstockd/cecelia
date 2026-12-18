@@ -187,6 +187,10 @@ class TestCompareDriver(unittest.TestCase):
             self.assertEqual(text.count("pixi run scenario-generate"), 4)
             self.assertEqual(text.count("pixi run agent-eval-setup"), 2)
             self.assertIn("pixi run scenario-compare score", text)
+            # each app arm opens a viewer per image, so the viewer tools can answer (RECIPE_AGENT_RUNS_PLAN D7)
+            runs = [line for line in text.splitlines() if "scripts/agent_eval/run_app.py" in line]
+            self.assertTrue(runs)
+            self.assertTrue(all("--viewers" in line for line in runs))
 
     def _set_up(self, d):
         cmp_dir = pathlib.Path(d) / "cmp"

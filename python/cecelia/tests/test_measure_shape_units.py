@@ -39,17 +39,17 @@ class _Log:
         pass
 
 
-def _psf_cell(shape=(21, 61, 61), semi_um=(10.0, 5.0, 5.0)):
+def _psf_cell(shape=(21, 61, 61), semi_um=(10.0, 5.0, 5.0), spacing=SPACING):
     """One solid ellipsoid with the given semi-axes in µm (Z, Y, X): 20 µm long in Z, 10 µm round in XY."""
     c = [(n - 1) / 2 for n in shape]
     z, y, x = np.ogrid[tuple(slice(0, n) for n in shape)]
-    r2 = sum((((g - ci) * s) / a) ** 2 for g, ci, s, a in zip((z, y, x), c, SPACING, semi_um))
+    r2 = sum((((g - ci) * s) / a) ** 2 for g, ci, s, a in zip((z, y, x), c, spacing, semi_um))
     return (r2 <= 1).astype(np.uint32)
 
 
-def _morph(vol, extended):
+def _morph(vol, extended, spacing=SPACING):
     mu = MeasureUtils({'taskDir': tempfile.mkdtemp(), 'extendedMeasures': extended}, dim_utils=None)
-    return mu._measure_morphology(vol, True, _Log(), spacing=SPACING)
+    return mu._measure_morphology(vol, True, _Log(), spacing=spacing)
 
 
 class AxesInMicronsTest(unittest.TestCase):
@@ -61,6 +61,44 @@ class AxesInMicronsTest(unittest.TestCase):
                                        spacing=SPACING)
         self.assertAlmostEqual(got['major_axis_length'], ref['axis_major_length'][0], places=4)
         self.assertAlmostEqual(got['minor_axis_length'], ref['axis_minor_length'][0], places=4)
+
+    def test_small_cell_axes_equal_skimage_with_spacing(self):
+        # Axes under 2·√5 ≈ 4.47 µm: every second-moment eigenvalue is below 1 µm², so a floor on
+        # the eigenvalues (anything but clip-at-0) would inflate them. Same oracle as above.
+        # Triaxial (three distinct semi-axes), so the interm slot cannot borrow the minor axis.
+        spacing = (0.25, 0.1, 0.1)
+        vol = _psf_cell(shape=(15, 25, 25), semi_um=(1.5, 1.0, 0.7), spacing=spacing)
+        got = _morph(vol, extended=False, spacing=spacing).iloc[0]
+        ref = skmeas.regionprops_table(vol, properties=['axis_major_length', 'axis_minor_length'],
+                                       spacing=spacing)
+        self.assertLess(ref['axis_major_length'][0], 4.0)
+        self.assertAlmostEqual(got['major_axis_length'], ref['axis_major_length'][0], places=4)
+        self.assertAlmostEqual(got['minor_axis_length'], ref['axis_minor_length'][0], places=4)
+        # a solid ellipsoid's full axes are twice its semi-axes: 3, 2 and 1.4 µm (voxelised, so loose)
+        self.assertAlmostEqual(got['major_axis_length'], 3.0, delta=0.3)
+        self.assertAlmostEqual(got['interm_axis_length'], 2.0, delta=0.15)
+        self.assertAlmostEqual(got['minor_axis_length'], 1.4, delta=0.15)
+        self.assertAlmostEqual(got['ellipticity_interm_oblate'], 0.7, delta=0.07)
+
+    def test_lines_of_voxels_have_zero_thickness_not_nan(self):
+        # A one-voxel-wide straight line has no extent across it: its second moments there are 0, and
+        # eigvalsh returns them as ±rounding (the sign depends on the BLAS, hence several lines).
+        # Those axes are 0, never NaN from √(negative).
+        for n in (7, 11, 17, 23, 29):                       # 3D diagonals of several lengths
+            for dz, dy, dx in ((1, 1, 1), (1, 1, -1), (1, -1, 1)):
+                vol = np.zeros((40, 40, 40), np.uint32)
+                z0, y0, x0 = 5, (5 if dy > 0 else 35), (5 if dx > 0 else 35)
+                for i in range(n):
+                    vol[z0 + dz * i, y0 + dy * i, x0 + dx * i] = 1
+                df = _morph(vol, extended=False)
+                axes = df[['major_axis_length', 'interm_axis_length', 'minor_axis_length']]
+                self.assertFalse(np.isnan(axes.to_numpy(float)).any(), msg=(n, dz, dy, dx))
+                self.assertAlmostEqual(float(axes['minor_axis_length'].iloc[0]), 0.0, delta=1e-5)
+
+    def test_raw_inertia_tensor_is_not_left_in_the_table(self):
+        # The inertia tensor is in voxel units and only an intermediate for the µm axes.
+        df = _morph(_psf_cell(), extended=False)
+        self.assertEqual([c for c in df.columns if c.startswith('inertia_tensor')], [])
 
     def test_psf_axis_is_major_and_cross_section_round(self):
         row = _morph(_psf_cell(), extended=False).iloc[0]

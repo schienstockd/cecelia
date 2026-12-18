@@ -5,12 +5,12 @@ usage limit, at whatever hour it lifts).
 - `park` (typed as `! pixi run park ["<message>"]` in the session's window, so no model turn) finds
   its own session (`claude_sessions.calling_session`) and writes `parked/<session-id>.json` under
   `state_dir()`. The maintainer then closes the window.
-- `release` (the 20:00 timer, `scripts/judge/systemd/park-release.timer`, or by hand) resumes each
+- `release` (the night scheduler's ticks from 20:00, `night.py`, or by hand) resumes each
   parked session with `claude --bg --resume <id> "<message>"` from the folder it was launched in, and
   appends `{message, at, id}` to the record's `releases`. A session whose window is still open is
   skipped (a resume would start a copy); one left running in the background from an earlier release
   is stopped first (`claude stop`, which keeps the conversation) unless it is busy.
-- `resume` (every 15 min, `park-resume.timer`, or by hand) finds released sessions whose
+- `resume` (the night scheduler's ticks, `night.py`, or by hand) finds released sessions whose
   last turn is the CLI's usage-limit refusal and, once the limit has lifted, resumes each with
   "continue" (`CONTINUE_MESSAGE`), stopping its idle background run first. A release that lands on a
   spent limit, or a session the limit cuts off at any hour, goes on by itself, at most
@@ -260,9 +260,12 @@ def plan(records: _t.Iterable[dict], agents: _t.Sequence[dict]) -> list[tuple[di
 
 
 def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
-            out: _t.TextIO = sys.stdout, only: str | None = None) -> int:
+            out: _t.TextIO = sys.stdout, only: str | None = None, limit: int | None = None,
+            went: list[str] | None = None) -> int:
     """Resume every waiting parked session in the background, and start every waiting ask; `only`:
-    just the record of that `key`. 0, or 1 when the list can't be read."""
+    just the record of that `key`; `limit`: at most that many, oldest parked first (the night
+    scheduler's cap, `night.MAX_PARKED`), each one's key appended to `went`. 0, or 1 when the list
+    can't be read."""
     claude, agents = resolve_claude_bin(), background_agents(run)
     if claude is None or agents is None:
         print("release: can't read `claude agents --json`; nothing released", file=out)
@@ -270,10 +273,16 @@ def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
     records = [r for r in load(folder) if only is None or key(r) == only]
     for r in records:
         fill_session(r, agents, folder)
+    went = [] if went is None else went
+    first = len(went)
     for rec, action, live in plan(records, agents):
         label = rec.get("name") or rec["session"][:8]
+        if limit is not None and len(went) - first >= limit and action in ("start", "release", "restart"):
+            print(f"  queue {label}: {limit} started this pass, the rest wait their turn", file=out)
+            continue
         if action == "start":
-            _start(rec, claude, folder, run=run, out=out)
+            if _start(rec, claude, folder, run=run, out=out):
+                went.append(key(rec))
             continue
         if action in ("open", "busy"):
             print(f"  skip  {label}: {'its window is still open' if action == 'open' else 'still working'}", file=out)
@@ -288,6 +297,7 @@ def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
         entry = {"message": message, "at": _now(), "id": short, **({"answer": True} if rec.pop("answering", False) else {})}
         rec["releases"] = [*(rec.get("releases") or []), entry]
         save(rec, folder)
+        went.append(key(rec))
         print(f"  went  {label} → claude attach {short}", file=out)
     return 0
 
@@ -332,18 +342,25 @@ def limit_stop(session: str, home: pathlib.Path | None = None) -> tuple[str, _dt
 
 
 def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run, out: _t.TextIO = sys.stdout,
-                   now: _dt.datetime | None = None, home: pathlib.Path | None = None) -> int:
+                   now: _dt.datetime | None = None, home: pathlib.Path | None = None, limit: int | None = None,
+                   which: _t.Callable[[dict], bool] | None = None, went: list[str] | None = None) -> int:
     """Resume, with `CONTINUE_MESSAGE`, each released session the usage limit stopped, once it has
-    lifted; one whose limit still holds waits for the next pass. 0, or 1 when the list can't be read."""
+    lifted; one whose limit still holds waits for the next pass. `which`: only records it accepts (the
+    night scheduler's day ticks take only runs started by day); `limit` / `went`: as `release`. 0, or
+    1 when the list can't be read."""
     claude, agents = resolve_claude_bin(), background_agents(run)
     if claude is None or agents is None:
         print("resume: can't read `claude agents --json`; nothing resumed", file=out)
         return 1
     now = now or _dt.datetime.now(_dt.timezone.utc)
     by_session = {a.get("sessionId"): a for a in agents}
+    went = [] if went is None else went
+    first = len(went)
     for rec in load(folder):
         fill_session(rec, agents, folder)   # a started ask saved before its id was listed
         if waiting(rec) or rec.get("finished") or not rec["session"] or not rec.get("releases"):
+            continue
+        if which is not None and not which(rec):
             continue
         stop = limit_stop(rec["session"], home)
         if stop is None:
@@ -361,6 +378,9 @@ def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subproce
             continue
         if merged(rec):
             continue   # merged in this run: `finish` stops and marks it
+        if limit is not None and len(went) - first >= limit:
+            print(f"  queue {label}: {limit} resumed this pass, the rest wait their turn", file=out)
+            continue
         if live is not None:
             run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
                 timeout=60, check=False)
@@ -369,11 +389,12 @@ def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subproce
             continue
         rec["releases"] = [*rec["releases"], {"message": CONTINUE_MESSAGE, "at": _now(), "id": short, "resume": True}]
         save(rec, folder)
+        went.append(key(rec))
         print(f"  went  {label}: limit lifted → claude attach {short}", file=out)
     return 0
 
 
-def _start(rec: dict, claude: str, folder: pathlib.Path | None, *, run: Runner, out: _t.TextIO) -> None:
+def _start(rec: dict, claude: str, folder: pathlib.Path | None, *, run: Runner, out: _t.TextIO) -> bool:
     """Start a never-run ask: a new background session named for it, in its worktree, told its ask
     with the instruction text last (the ledger cuts it off there). The start is its first `releases`
     entry, so release never sends it again, and the session id comes from `claude agents --json`."""
@@ -384,11 +405,11 @@ def _start(rec: dict, claude: str, folder: pathlib.Path | None, *, run: Runner, 
                    capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"  fail  {label}: {e}", file=out)
-        return
+        return False
     m = _BACKGROUNDED.search(proc.stdout or "")
     if proc.returncode != 0 or not m:
         print(f"  fail  {label}: {(proc.stderr or proc.stdout or '').strip()[:200]}", file=out)
-        return
+        return False
     for attempt in range(3):   # listed at once on 2.1.336; a slow daemon gets two more looks
         live = next((a for a in background_agents(run) or [] if a.get("id") == m[1]), {})
         if live.get("sessionId") or attempt == 2:
@@ -399,6 +420,7 @@ def _start(rec: dict, claude: str, folder: pathlib.Path | None, *, run: Runner, 
     save(rec, folder)
     print(f"  went  {label} → claude attach {m[1]}" + ("" if rec["session"] else
           " (its session id wasn't listed: the ledger can't tell its first prompt from the ask)"), file=out)
+    return True
 
 
 def finish(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,

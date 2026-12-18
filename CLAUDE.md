@@ -304,7 +304,7 @@ don't run `--remove` unasked. [`docs/DEV.md`](docs/DEV.md) → *Removing worktre
 pre-existing, a sibling you left) gets an issue, not just a line in the PR description:
 `pixi run agent-found -- --where <path:line> --body-file <file>`: the file's first line is the
 title (what is wrong, where), the rest says what happens, what's right and how you saw it. (Keep
-the title in the file: pixi's task parser breaks on an apostrophe in a quoted argument.) The weekly judge takes it in, verifies it, and a fix
+the title in the file: pixi's task parser breaks on an apostrophe in a quoted argument.) The nightly fix window takes it in, verifies it, and a fix
 run or the maintainer picks it up; the issue closes with the bug. Then put its `#number` on the PR
 line. A recital finding you ship with needs only its slug there (the judge already sweeps it); a
 choice kept on purpose says why (by design, or the `docs/todo` plan that holds it). The Bash guard

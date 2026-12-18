@@ -769,7 +769,10 @@ end
     old_chans = legacy(["Ch0", "Ch1", "Ch2"])
     picked = Cecelia.canonical_channel_columns(["mean_intensity_1"], old_chans)
     czi_vars = ["mean_intensity_0", "mean_intensity_1", "mean_intensity_2"]
-    @test Cecelia.resolve_channel_columns(picked, czi_vars, ["Ch1", "Ch2", "Ch3"]).cols == ["mean_intensity_1"]
+    # on a ZEN image its `CH2` matches `Ch2` only in another case — and a kept `Ch<n>` may be a legacy
+    # placeholder off its position (a register output), so it is reported, never read from channel 0
+    r = Cecelia.resolve_channel_columns(picked, czi_vars, ["Ch1", "Ch2", "Ch3"])
+    @test r.cols != ["mean_intensity_0"] && [p.why for p in r.problems] == [:absent]
     @test Cecelia.resolve_channel_columns(picked, czi_vars, ["CH1", "CH2", "CH3"]).cols == ["mean_intensity_1"]
     img.meta = merge(img.meta, meta)
     versioned_set!(img.im_channel_names, ["", "", ""], "default")   # as stored on disk, bypassing the setter

@@ -1,6 +1,6 @@
 # Park and release — hold a cleared session until evening, release them all with one command
 
-**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); the first release ran 2026-12-06 and hit the usage limit. P2 (limit resume) built 2026-12-07; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
+**Status:** release and limit resume are now run by the night scheduler's tick, not their own timers ([`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md), 2026-12-18). P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); the first release ran 2026-12-06 and hit the usage limit. P2 (limit resume) built 2026-12-07; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
 [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md) (banner
 point 4). **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md) records what was asked; this
 plan changes how the asks are run. **Schematic:** `~/Downloads/TMP/park_release_workflow_mock.png`.

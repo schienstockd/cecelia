@@ -1,6 +1,7 @@
 // The browser the repo's page scripts drive: playwright-core (a frontend devDependency) with a SYSTEM
 // Chromium — no browser download. CECELIA_CHROMIUM picks the binary (scripts/agent_eval/board_render.py
-// reads the same variable). Used by scripts/gui_capture.mjs and scripts/docshots/{capture,compose}.mjs.
+// reads the same variable). Used by scripts/gui_capture.mjs, scripts/docshots/{capture,compose}.mjs and
+// scripts/agent_eval/open_viewers.mjs.
 
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -22,4 +23,25 @@ export function findChromium() {
   const hit = c.find(p => existsSync(p))
   if (!hit) throw new Error('no Chromium found; set CECELIA_CHROMIUM')
   return hit
+}
+
+/** Launch args for a HEADED Chromium the pop-out viewer can draw in. WebGPU works only headed, with
+ *  ANGLE on Vulkan (X11 through Xwayland); headless gets no adapter or loses the device
+ *  (GUIDE_SCREENSHOTS_PLAN, T3 and *Viewer shot recipe*). The window goes on a second monitor when
+ *  there is one. */
+export function viewerArgs({ width, height }) {
+  return ['--enable-unsafe-webgpu', '--ozone-platform=x11', '--use-angle=vulkan',
+    '--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan', `--window-size=${width},${height}`,
+    ...secondScreen()]
+}
+
+/** Put the headed window on a non-primary monitor (`xrandr --listmonitors`), out of the way of whoever
+ *  is working on the main one; nothing when there is only one screen or no xrandr. */
+function secondScreen() {
+  try {
+    const m = execFileSync('xrandr', ['--listmonitors'], { encoding: 'utf-8' }).split('\n')
+      .map(l => l.match(/^\s*\d+:\s+\+(\*?)\S+\s+\d+\/\d+x\d+\/\d+\+(\d+)\+(\d+)/)).filter(Boolean)
+    const other = m.find(x => x[1] !== '*')
+    return other ? [`--window-position=${other[2]},${other[3]}`] : []
+  } catch { return [] }
 }

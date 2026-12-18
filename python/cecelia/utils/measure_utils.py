@@ -78,6 +78,11 @@ MARGIN_CAP = 512
 _GAUSS_TRUNCATE = 4.0
 
 
+
+#: The obs columns measuring itself writes (model-group keys, not quantities: `_to_anndata`). Every
+#: other obs column of a cell table was added later (clusters, regions, gates' pops, tracks).
+MEASURE_OBS_COLUMNS = ("pass",)
+
 def block_size_for(label_arr, target: int = DEFAULT_BLOCK_SIZE) -> int:
     """`target` rounded up to a whole number of `label_arr`'s XY chunks (the store's own tile)."""
     tile = zarr_utils.store_xy_tile(label_arr) or zarr_utils.DEFAULT_XY_TILE
@@ -668,7 +673,7 @@ class MeasureUtils:
         temporal_src  = ['t'] if 't' in df.columns else []
         # A model-group key, not a quantity — categorical in `obs`, never a float in X, where it
         # would join every distance and clustering computation as if a pass number were a measurement.
-        obs_src       = ['pass'] if 'pass' in df.columns else []
+        obs_src       = [c for c in MEASURE_OBS_COLUMNS if c in df.columns]
 
         # separate spatial/temporal into obsm; keep everything else in X
         obsm_spatial  = df[spatial_src].values.astype(np.float32) if spatial_src  else None

@@ -183,16 +183,19 @@ Design: [`todo/REQUEST_LEDGER_PLAN.md`](todo/REQUEST_LEDGER_PLAN.md).
 ### Park a session for the evening
 
 When a session is cleared to finish on its own, type `! pixi run park` in its window (no model turn),
-then close the window. At 20:00 a timer (`scripts/judge/systemd/park-release.timer`) resumes every parked
-session in the background with `claude --bg --resume`, telling it to work through the whole arc on its
+then close the window. From 20:00 the night scheduler (`night.timer`, `pixi run night`) resumes the parked
+sessions in the background, oldest first and at most 4 at once, with `claude --bg --resume`, telling it to work through the whole arc on its
 own, no check-ins: commit, open the PR, merge when green with `gh pr merge --auto`, fix CI and
 conflicts, stop when merged or when it needs you.
 `! pixi run park "<message>"` tells one session something else; `pixi run release` releases now;
 `pixi run parked` lists them, and `pixi run parked -- --drop <name>` takes one out.
 
 - **Skipped:** a session whose window is still open (a resume would start a copy).
-- **Usage limit:** a released session the limit stops (at release, or any time after) is resumed
-  with "continue" within 15 min of the reset (`park-resume.timer`, every 15 min all day; at most 3 times a day).
+- **Usage limit:** a released session the limit stops is resumed with "continue" within 15 min of the
+  reset, before any new one starts (at most 3 times a day). Nothing new starts after 06:00: night work
+  the limit stopped waits for the next 20:00; work started by day is still resumed by day. Then
+  Tuesday's weekly pass and the nightly fix window run once the parked sessions are done
+  ([`todo/NIGHT_SCHEDULER_PLAN.md`](todo/NIGHT_SCHEDULER_PLAN.md)).
 - **Morning:** released sessions are background rows in `pixi run agents`, with their PR and CI;
   `claude attach <id>` opens one that asks something, and `! pixi run park` parks it again.
 - **Tidy:** the nightly fix run ends with `pixi run park-finish` (stops the released sessions whose PR
@@ -406,7 +409,7 @@ validation* in the root `CLAUDE.md`).
 | A major breaks the tests and you want to fix it now | **Don't push fixes to `update-deps`.** The next run rebuilds that branch from `main` and force-pushes, which drops them. Branch off it instead (`git switch -c deps/pandas-3 origin/update-deps`), fix, and PR that to `main`. It carries the lock too, so close the bot PR. |
 | A major breaks the tests and the fix can wait | Cap it in `pixi.toml` (`pandas = ">=2.3,<3"`) with a comment, **and** add a `docs/TODO.md` item to lift the cap. Re-run the workflow (*Run workflow*) so the rest of the refresh lands. The cap then appears in every month's *held back* list. **A cap without a TODO item is how we get stuck on an old version.** |
 | One OS only | Usually a missing wheel on that platform. Cap it under that `[target.<platform>…]` table, not globally. |
-| Nobody has looked yet | The weekly judge pass runs `pixi run judge-deps` on every red bot PR: an unattended session finds the bump and opens a PR with the bump plus the fix, or reports the hold to make. [`ai-assist/WEEKLY_JUDGE.md`](ai-assist/WEEKLY_JUDGE.md) → *Red dependency PRs*. |
+| Nobody has looked yet | The nightly fix window runs `pixi run judge-deps` on every red bot PR: an unattended session finds the bump and opens a PR with the bump plus the fix, or reports the hold to make. [`ai-assist/WEEKLY_JUDGE.md`](ai-assist/WEEKLY_JUDGE.md) → *Red dependency PRs*. |
 
 The first CI run after a lock change is slower: every OS starts a fresh pixi cache.
 

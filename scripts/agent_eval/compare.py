@@ -145,7 +145,8 @@ def agent_command(cmp: dict, arm: dict) -> str:
     return _pixi(PY, "scripts/agent_eval/run_app.py", "--projects-dir", f"{arm['devDir']}/projects",
                  "--source-project", project, *[x for u in images for x in ("--image", u)],
                  "--root", arm["root"], "--brief-file", arm["brief_file"], "--keep-attributes",
-                 "--dev-dir", arm["devDir"], "--api-url", arm["apiUrl"], "--budget-usd", cmp["budgetUsd"], *model)
+                 "--dev-dir", arm["devDir"], "--api-url", arm["apiUrl"], "--budget-usd", cmp["budgetUsd"],
+                 "--viewers", *model)   # a viewer per image, so the viewer tools can answer (RECIPE_AGENT_RUNS_PLAN Decision 7)
 
 
 def commands(cmp: dict, dry_run: bool = False) -> str:

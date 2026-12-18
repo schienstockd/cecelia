@@ -261,6 +261,22 @@ class LandedTest(_AutoFixture):
         self.assertIn("desc B1", text)   # the card, as the `[f]` queue shows it
         self.assertLess(text.index("desc B1"), text.index("── 1 session(s)"))
 
+    def test_open_fix_prs_past_the_cap_start_fewer_or_no_sessions(self):
+        record = self.build(bugs=[_bug("B1", verify=FIX), _bug("B4", verify=FIX, file="c.py", branch="feat/y")])
+        for waiting, ran_n, said in ((self.af.OPEN_PR_CAP - 1, 1, "running 1"),
+                                     (self.af.OPEN_PR_CAP, 0, "no new session until some merge"),
+                                     (None, 2, None)):   # gh can't say: no cap
+            with self.subTest(waiting=waiting):
+                out = io.StringIO()
+                with mock.patch.object(self.af, "landed", return_value={}), \
+                        mock.patch.object(self.af, "open_fix_prs", return_value=waiting), \
+                        mock.patch.object(self.af, "work_one", return_value=0.0) as work:
+                    self.af.run(record, out=out, path=self.log, auto_log=self.auto, main=self.main,
+                                sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+                self.assertEqual(work.call_count, ran_n)
+                if said:
+                    self.assertIn(said, out.getvalue())
+
     def test_with_no_limit_it_works_every_bundle_and_a_handed_back_one_costs_none(self):
         record = self.build(bugs=[_bug("B1", verify=FIX), _bug("B4", verify=FIX, file="c.py", branch="feat/y"),
                                   _bug("B5", verify=FIX, file="d.py", branch="feat/z")])
@@ -1020,7 +1036,7 @@ class WorkTest(_AutoFixture):
         _, out = self.work(_answer(), {"tags": []})
         self.assertEqual(len(self.prompts), 2)   # the fix and its tags: no CI session
         self.assertIn(["gh", "run", "rerun", "5", "--failed"], self.calls)
-        self.assertIn("GitHub's storage failed on py (no test ran): re-running them, no agent", out)
+        self.assertIn("GitHub couldn't run py (no test ran): re-running them, no agent", out)
         self.assertIn("green and mergeable", out)
         self.assertEqual([r["value"] for r in self.rv.read_reviews(self.log)], ["fix_session"])
 
@@ -1374,6 +1390,55 @@ class ResumeTest(_AutoFixture):
         self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "fixed")
 
 
+class AutoMergeTest(_AutoFixture):
+    """A green bug PR merges on its own (`arm_merge`) unless it changes what is drawn or what a result says."""
+
+    def impact(self, impact):
+        self.record["bugs"][0]["verify"] = {**FIX, **({"impact": impact} if impact else {})}
+
+    def test_merges_itself_only_for_user_or_convention_and_never_visual(self):
+        for impact, visual, merges in (("user", False, True), ("convention", False, True), ("user", True, False),
+                                       ("result", False, False), (None, False, False)):
+            with self.subTest(impact=impact, visual=visual):
+                self.impact(impact)
+                self.assertEqual(self.af.merges_itself([self.record["bugs"][0]], _answer(visual=visual)), merges)
+
+    def test_a_green_user_impact_pr_is_set_to_merge_and_its_body_says_so(self):
+        self.impact("user")
+        _, out = WorkTest.work(self, _answer(), {"tags": []})
+        self.assertIn(["gh", "pr", "merge", "https://github.com/o/r/pull/9", "--auto", "--squash"], self.calls)
+        self.assertIn("auto-merge set", out)
+        self.assertIn("GitHub merges it on its own", self.bodies[0])
+        self.assertTrue(self.rv.read_auto(self.auto)["fanout-b1"]["merges"])
+
+    def test_a_result_impact_pr_waits_and_its_body_says_why(self):
+        self.impact("result")
+        WorkTest.work(self, _answer(), {"tags": []})
+        self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
+        self.assertIn("Changes what an analysis reports", self.bodies[0])
+        self.assertIn("Nothing here is merged until you merge it", self.bodies[0])
+        self.assertNotIn("merges", self.rv.read_auto(self.auto)["fanout-b1"])
+
+    def test_a_red_pr_that_stops_is_not_set_to_merge(self):
+        self.impact("user")
+        self.views = [WorkTest.RED]
+        WorkTest.work(self, _answer(), {"tags": []}, None)
+        self.assertFalse(any(c[:3] == ["gh", "pr", "merge"] for c in self.calls))
+
+    def test_a_ci_infra_pr_green_later_is_set_to_merge_when_its_row_says(self):
+        for merges in (True, False):
+            with self.subTest(merges=merges):
+                self.calls = []
+                self.rv.append_auto({"record": self.record["date"], "ref": "B1", "key": "fanout-b1", "outcome": "left",
+                                     "reason": "r", "pr_url": RecheckInfraTest.PR, "stage": "ci-infra",
+                                     **({"merges": True} if merges else {})}, self.auto)
+                self.views = [{**GREEN, "state": "OPEN"}]
+                said = self.af.recheck_infra(self.main, out=io.StringIO(), sh=self.sh(), auto_log=self.auto, path=self.log)
+                armed = ["gh", "pr", "merge", RecheckInfraTest.PR, "--auto", "--squash"] in self.calls
+                self.assertEqual(armed, merges)
+                self.assertEqual(said, {RecheckInfraTest.PR: "green: fixed" + (" · auto-merge set" if merges else "")})
+
+
 class RecheckInfraTest(_AutoFixture):
     PR = "https://github.com/o/r/pull/9"
 
@@ -1516,6 +1581,90 @@ class ExpireTest(_AutoFixture):
             later = self.af.tags_brief("body", n)
             self.assertIn(self.af.NARROW_BRIEF, later)
             self.assertNotIn("**plausible**", later)
+
+
+
+class GatingTest(unittest.TestCase):
+    """macOS checks don't gate a fix PR; a job no runner took is GitHub's, not the change's."""
+    af = _load("auto_fix")
+
+    @staticmethod
+    def sh(*outs):
+        outs = list(outs)
+        return lambda argv, cwd, **k: subprocess.CompletedProcess(argv, *(outs.pop(0) if len(outs) > 1 else outs[0]))
+
+    def test_macos_checks_are_neither_waited_for_nor_counted(self):
+        view = {"statusCheckRollup": [_check("ubuntu-latest — py"), _check("macos-latest — py", "FAILURE"),
+                                      _check("macos-latest — julia", None, "QUEUED")], "mergeable": "MERGEABLE"}
+        verdict, red = self.af.watch("pr", pathlib.Path("."), self.sh((0, json.dumps(view), "")), out=io.StringIO())
+        self.assertEqual((verdict, red), ("pass", []))
+
+    def test_a_cancelled_job_no_runner_took_never_ran(self):
+        cancelled = _check("windows-latest — py", "CANCELLED", job=3)
+        self.assertTrue(self.af.never_ran(cancelled, pathlib.Path("."), self.sh((0, "\n", ""))))
+        self.assertFalse(self.af.never_ran(cancelled, pathlib.Path("."), self.sh((0, "GitHub Actions 1\n", ""))))
+        self.assertFalse(self.af.never_ran(cancelled, pathlib.Path("."), self.sh((1, "", "HTTP 502"))))
+        self.assertFalse(self.af.never_ran(_check("py", "FAILURE", job=3), pathlib.Path("."), self.sh((0, "", ""))))
+        self.assertTrue(self.af.infra_failure([cancelled], pathlib.Path("."), self.sh((0, "", ""))))
+
+    def test_open_fix_prs_counts_and_none_when_gh_cant_say(self):
+        with mock.patch.object(self.af, "merged_pr_heads", return_value=[{"headRefName": "fix-a"}] * 2) as heads:
+            self.assertEqual(self.af.open_fix_prs(pathlib.Path(".")), 2)
+        self.assertEqual((heads.call_args.kwargs["state"], heads.call_args.kwargs["prefix"]), ("open", "fix-"))
+        with mock.patch.object(self.af, "merged_pr_heads", return_value=None):
+            self.assertIsNone(self.af.open_fix_prs(pathlib.Path(".")))
+
+
+
+class RerunHeldTest(unittest.TestCase):
+    """`rerun_held`: a fix PR's cancelled jobs and red macOS ones are re-run until GitHub's attempts run out."""
+
+    def setUp(self):
+        self.af = _load("auto_fix")
+        self.calls, self.prs, self.runs = [], [], {}
+
+    def sh(self, argv, cwd, input=None, **_):
+        self.calls.append(list(argv))
+        if argv[:3] == ["gh", "pr", "list"]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps(self.prs), "")
+        if argv[:2] == ["gh", "api"]:
+            run_id = argv[2].rsplit("/", 1)[1]
+            return subprocess.CompletedProcess(argv, 0, self.runs.get(run_id, "") + "\n", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def pr(self, *checks, branch="fix-fanout-b1"):
+        self.prs.append({"number": len(self.prs) + 1, "headRefName": branch, "statusCheckRollup": list(checks)})
+
+    def run_it(self):
+        return self.af.rerun_held(pathlib.Path("."), out=io.StringIO(), sh=self.sh)
+
+    def test_a_cancelled_macos_job_on_a_green_pr_is_re_run(self):
+        self.pr(_check("ubuntu-latest — py"), _check("macos-latest — py", "CANCELLED", job=7))
+        self.runs["5"] = "completed\t1"
+        self.assertEqual(self.run_it(), ["5"])
+        self.assertIn(["gh", "run", "rerun", "5", "--failed"], self.calls)
+
+    def test_a_red_macos_job_on_a_green_pr_is_re_run(self):
+        self.pr(_check("ubuntu-latest — py"), _check("macos-latest — api", "FAILURE", job=7))
+        self.runs["5"] = "completed\t2"
+        self.assertEqual(self.run_it(), ["5"])
+        self.assertIn(["gh", "run", "rerun", "5", "--failed"], self.calls)
+
+    def test_no_re_run_past_the_attempts_while_running_or_beside_a_real_failure(self):
+        cancelled = _check("macos-latest — py", "CANCELLED", job=7)
+        for runs, extra, branch in (({"5": f"completed\t{self.af.RERUN_ATTEMPTS}"}, [], "fix-a"),
+                                    ({"5": "in_progress\t1"}, [], "fix-a"),
+                                    ({"5": "completed\t1"}, [_check("ubuntu-latest — py", "FAILURE", job=8)], "fix-a"),
+                                    ({"5": "completed\t1"}, [], "feature-x")):
+            with self.subTest(runs=runs, extra=extra, branch=branch):
+                self.calls, self.prs, self.runs = [], [], runs
+                self.pr(cancelled, *extra, branch=branch)
+                self.assertEqual(self.run_it(), [])
+                self.assertFalse(any(c[:3] == ["gh", "run", "rerun"] for c in self.calls))
+
+    def test_gh_failing_to_list_re_runs_nothing(self):
+        bad = lambda argv, cwd, **_: subprocess.CompletedProcess(argv, 1, "", "HTTP 502")   # noqa: E731
+        self.assertEqual(self.af.rerun_held(pathlib.Path("."), out=io.StringIO(), sh=bad), [])
 
 
 if __name__ == "__main__":

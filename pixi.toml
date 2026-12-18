@@ -431,17 +431,21 @@ request-block      = "python -m cecelia.effectiveness.request_block"
 # `requests -- --dry-run` prints the entries and writes nothing; `--backfill` imports past transcripts.
 requests           = "python -m cecelia.effectiveness.request_ledger"
 # Park and release (docs/todo/PARK_RELEASE_PLAN.md): `! pixi run park ["<message>"]` in a cleared
-# session's window parks it (close the window after); the 20:00 timer (scripts/judge/systemd/
-# park-release.timer) or `pixi run release` resumes every parked session in the background. `park-finish`
+# session's window parks it (close the window after); the night scheduler (`pixi run night`, below) or
+# `pixi run release` resumes every parked session in the background. `park-finish`
 # stops released sessions whose PR merged, so `prune-worktrees --remove` can take their worktrees.
 park               = "python -m cecelia.effectiveness.park park"
 release            = "python -m cecelia.effectiveness.park release"
 park-finish        = "python -m cecelia.effectiveness.park finish"
-# Every 15 min (park-resume.timer): resume released sessions the usage limit stopped, once it lifts.
+# By hand: resume released sessions the usage limit stopped, once it lifts (the night scheduler does it).
 park-resume        = "python -m cecelia.effectiveness.park resume"
+# The night scheduler's tick (night.timer, every 15 min; docs/todo/NIGHT_SCHEDULER_PLAN.md): parked
+# sessions (≤4 at once) → Tuesday's weekly pass → the nightly fix window, 20:00 to a 06:00 cut-off.
+night              = "python -m cecelia.effectiveness.night"
 parked             = "python -m cecelia.effectiveness.park list"
-# Link scripts/judge/systemd units from the judge worktree into ~/.config/systemd/user, reload, enable
-# the timers (cecelia.effectiveness.timers). Once per machine; the nightly reset keeps them on main.
+# Link scripts/judge/systemd units from the judge worktree into ~/.config/systemd/user, retire links to
+# units main removed, reload, enable the timers (cecelia.effectiveness.timers). Once per machine; the
+# sync after each reset re-links with `--links-only` (enables nothing).
 install-timers     = "python -m cecelia.effectiveness.timers"
 # Ask queue (docs/todo/ASK_QUEUE_PLAN.md): `pixi run ask "<text>" [--image F…] [--clip] [--park]` hands a
 # bug ask to a background session in its own worktree (now, or at the 20:00 release); `ask --answer <id>

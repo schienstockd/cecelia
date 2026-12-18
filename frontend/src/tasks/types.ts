@@ -119,6 +119,9 @@ export interface ParamDef {
   dirExtensions?: string[]
   multiple?: boolean
   field?: string        // valueNameSelection: which image field to read names from ('filepaths' | 'labels' | 'spatialGraphs')
+  // valueNameSelection over image versions read for INTENSITIES (measureLabels): preselect the version an
+  // uncalibrated active one (denoised) was made from — `CciaImage.intensitySources`, `preferredValueName`
+  preferCalibrated?: boolean
   // valueNameInput: which storage namespace this param NAMES INTO — the registry entry that makes
   // "the name this task writes under" one greppable concept across six different key spellings
   // (`outputValueName`, `valueNameSuffix`, `graphSuffix`, `statsSuffix`, `colName`, `modelName`).
@@ -206,6 +209,8 @@ export interface TaskDef {
   outputField?: string    // which image field the output lands in ('filepath' | 'labels'); default 'filepath'.
                           // NOTE the singular spelling — consumer params say 'filepaths'. Normalise
                           // both through `utils/taskOutput.normaliseField`, never compare them raw.
+  intensityCalibrated?: boolean // false: the version this task writes changes pixel values (denoising) — segment
+                                // on it, don't measure intensities from it (`_intensity_sources`, api helpers.jl)
   writesInto?: string     // a task with no output of its own that writes INTO an input names that
                           // input's param key (tracking → 'valueName'); its params are remembered
                           // under that input. `taskParamsName` in utils/taskOutput.ts.

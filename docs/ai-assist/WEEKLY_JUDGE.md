@@ -17,7 +17,9 @@ test whether an agent can actually use the framework.
 
 ## What a pass does
 
-`pixi run judge-weekly` (`scripts/judge/weekly.py`), run by a systemd timer every Tuesday at 23:59:
+`pixi run judge-weekly` (`scripts/judge/weekly.py`), run every Tuesday night by the night scheduler
+(`night.timer`, `pixi run night`) once that night's parked sessions are done; a pass not done by the
+06:00 cut-off goes first the next night ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)):
 
 1. **Pin.** Fetch, resolve `origin/main` to a SHA, and reset the persistent worktree
    (`~/.cecelia-effectiveness/judge-worktree`) to it.
@@ -276,7 +278,9 @@ test whether an agent can actually use the framework.
    - `miss`: the edit corrects an error (`wrong claim`, `already exists`, `design flaw`) that was in the
      plan when it was reviewed and that no finding flagged. A design revised by choice is not a miss.
 
-   `noise` is counted without a call: a `false_positive` plan finding no edit has vindicated. Cases
+   `noise` is counted without a call: a `false_positive` plan finding no edit has vindicated, one per
+   slug. A finding's tag is read per branch (`per_branch_resolutions_by_slug`, as the bug sweep does):
+   two worktrees flagging one plan line share a slug, and one's later fix can't hide the other's tag. Cases
    are kept on the record (`plan_postmortem.cases`, with the SHAs judged) and add up across passes.
    One kind on one marker in **2 or more plans** (noise: and 3 findings) gets an `M` proposal:
    `plan_miss` / `plan_noise` edit the reviewer prompt in `PLAN_REVIEW.md`, `plan_dismissed` the
@@ -370,12 +374,14 @@ fixes found, and $10 of "spend" for five agents that never started.
 read from the CLI's message ("resets 1:40am (Australia/Sydney)") as the next time that clock reads
 1:40 in that zone, or an hour from now when it can't be read. `cron_pass.sh` sleeps until 5 min
 after the reset and reruns the whole pass, at most 3 attempts. weekly.py decides whether a retry
-follows (`retry`: attempts left in `JUDGE_RETRY_LEFT`, and the reset at most 8h off), and while one
+follows (`retry`: attempts left in `JUDGE_RETRY_LEFT`, and the reset at most 8h off; `cron_pass.sh`
+also makes none that would start after the 06:00 cut-off, and the night scheduler runs the pass the
+next night), and while one
 does it opens no FAILED PR. The failure record is still written; the retry's pass record replaces
 it. The attempt that gives up opens the FAILED PR as before. A retry pins the same commit: the timer
 runs `--ref HEAD` in the judge worktree, and a pass stopped by the limit never commits there. The
-wrapper **keeps the cron lock through the wait**, so the nightly agent run is skipped: it would hit
-the same limit. The unit's `TimeoutStartSec=12h` covers one wait, then `judge-review --auto` (*After every pass*). Any other failed judge call
+wrapper **keeps the cron lock through the wait**, so the nightly fix window waits behind it (up to its
+own deadline): it would hit the same limit. The unit's `TimeoutStartSec=12h` covers the waits. Any other failed judge call
 doesn't stop the pass; the record's `run.failed` names the step, and the record and PR say that
 step didn't run instead of reporting a quiet week. The recital console warns when the newest record
 is more than 9 days old or failed, and when the backlog grew two passes in a row (`judge_staleness.py`).
@@ -450,14 +456,35 @@ add one comment (your words, defused like a body; on a bug filed that pass, righ
 create), and `[f]` labels it `in-progress` for one pass. A bug over the pass's create cap says
 *issue not filed yet*.
 
-**Every night: `nightly-fix.timer`.** At 00:45 `cron_pass.sh --fix` first verifies the bugs the pass's
-verify cap left waiting on the newest record (`judge-verify --write`, against origin/main, the same $20 cap,
-`verify-*.log`): unverified, `--auto` can't take them, and they used to reach you as cards (55 of the
-12-08 pass's). The verdicts go into the record; a new `decide` joins your queue. Then it runs `--auto` on
-the newest record, starting no session (and no verify agent) after 04:45, so the usage window it opens resets before the morning. It skips a
-night the judge pass (or a hand-started `--auto`) is running. Costs are each call's share: a resumed
-`claude -p` reports its session's running total, which earlier runs added up once per phase
-(`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
+**Who does what.** The weekly pass finds and sorts: sweep, verify, impact tags, the issue mirror, the
+rules, the request ledger. It opens no fix PR. Every fix session runs in the nightly window, so one
+place opens PRs, and a pass that runs long or hits the usage limit never costs a night of fixing.
+
+**Every night: the night scheduler.** `night.timer` ticks every 15 min (`pixi run night`,
+`effectiveness/night.py`). From 20:00 it runs the parked sessions first, at most 4 at once, then
+Tuesday's weekly pass, and once both are done starts `nightly-fix.service`, once a night: one 5-hour
+usage window has to carry all three, and when they started on their own clocks the fix window found it
+spent ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)). `cron_pass.sh --fix`
+then runs, in order:
+
+1. **Intake and verify** (`judge-verify --write`, `verify-*.log`): the agent-found issues filed since the
+   pass join the newest record as open bugs (`agent_found.take_in`), so one filed on a Thursday is fixable
+   that night, not after the next pass; then the bugs the pass's verify cap left waiting, and those, are
+   verified against origin/main (the same $20 cap). Unverified, `--auto` can't take them, and they used to
+   reach you as cards (55 of the 12-08 pass's). A new `decide` joins your queue.
+2. **Red dependency PRs** (`judge-deps`, below).
+3. **`--auto`** on the newest record. It first re-checks the PRs earlier runs left at `ci-infra`, and
+   opens no new session while `OPEN_PR_CAP` (12) fix PRs wait to merge: past that the fixer only outruns
+   the merging, and the waiting PRs drift into conflicts.
+4. **Coherence gaps** (`judge-gaps`, below), only in the first window after a new weekly record (the
+   record's date kept in `gaps-record`): still three a week.
+5. **The tidy.**
+
+None starts a session (or a verify agent) after the 06:00 cut-off, so the morning keeps most of its
+usage window. The scheduler starts the window only while the cron lock is free and no hand-started
+`--auto` run is alive (it waits for one, rather than the night skipping). Costs
+are each call's share: a resumed `claude -p` reports its session's running total, which earlier runs
+added up once per phase (`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
 
 **Unattended: `--auto`.** `pixi run judge-review --auto [--limit N]` works every `fix` bug whose
 impact is `result`, `user` or `convention` (worst first) and every `decide` bug you answered `open`
@@ -480,13 +507,24 @@ so the rounds settle. Up to
 the bug `left` with the finding as the reason, no worktree), and commits, pushes and opens the PR itself, its body flagged
 when the fix changes what is drawn on screen (look before you merge). Then it waits for the PR's CI and mergeability: red CI goes back to the same
 session with the failed jobs' log excerpts (an unrelated failure is re-run once), a conflict with main
-as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. A job whose
+as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. The macOS
+jobs don't gate a fix PR (`NON_GATING_RE`): it neither waits for nor counts them, because GitHub's macOS
+arm64 pool often takes no job at all (11 of the 20 fix PRs of 2026-12-16..17 were red from macOS
+alone). `main` and `verify-macos` still run them on every merge, and the PR shows their state. `main`'s
+ruleset still requires them to merge, so each nightly run, at its start and its end, re-runs the cancelled
+jobs and the red macOS ones of every open fix PR none of whose gating checks failed (`rerun_held`, up to
+`RERUN_ATTEMPTS`, 4 runs, counted by GitHub). A job no
+runner took (cancelled, no runner: `never_ran`) or whose
 log is GitHub's `BlobNotFound` storage error never ran its tests: no agent and no round, its jobs are
 re-run (`INFRA_RERUNS`, 2); still lost, the PR is left open at stage `ci-infra`, and each later run looks
 again (`recheck_infra`): green, its bugs are fixed; lost again, re-run (`INFRA_RECHECKS`, 3 runs);
 red for a real reason, conflicting or closed, it is yours. A `gh pr create` that GitHub fails (`HTTP 5xx`,
 GraphQL's *Something went wrong*) is tried again, after checking the branch's PR wasn't opened anyway. A bug
-counts as fixed only once its PR is green and mergeable. It never merges. After the agent, nothing of the worktree's
+counts as fixed only once its PR is green and mergeable. Then it sets the PR to merge on its own
+(`arm_merge`: `gh pr merge --auto --squash`, so GitHub merges once `main`'s required checks pass, macOS's
+too), unless the fix changes what is drawn (`visual`) or a bug of it has impact `result` or none
+(`merges_itself`): those wait for you, their PR body says why. A `ci-infra` PR that turns green later
+(`recheck_infra`) is set the same way. Deps and gaps PRs never merge on their own. After the agent, nothing of the worktree's
 runs outside the sandbox: recital and the commit-msg hook run from your checkout, and git with the
 hooks path pointed there. The script stops, worktree left, if the agent changed the worktree's
 `.git` pointer, `.githooks`, `.claude` or `.mcp.json` (ignored files included), if the diff touches
@@ -508,24 +546,18 @@ reviewers are `claude -p` runs, which need the network), so this was deferred un
 routinely carried 5+ `fix` bugs (14 on 2026-10-09). The `[f]` sessions it was measured against had
 you in them; read the first few auto PRs for sibling call sites the agent missed.
 
-**After every pass.** The timer's pass (`cron_pass.sh`) runs `judge-review --auto` itself once the pass
-succeeds: no limit, on the record just written, under the same cron lock, logged to
-`~/.cecelia-effectiveness/cron/auto-*.log`. It starts no session 8h after the pass began (`--until`), so
-the last one (up to ~4h, CI included) ends inside the unit's 12h timeout instead of being killed mid-way. Its exit never changes
-the pass's: a failed session, the usage limit or the deadline leaves the rest for next week.
-`Environment=JUDGE_AUTO_FIX=0` in the unit (`systemctl --user edit weekly-judge.service`) skips it.
-
 **Run by hand, and where it is.** A run outlives the terminal it was started from: it ignores the
 hangup, and when the terminal goes its output moves to `cron/auto-<ts>-terminal-lost.log` (a closed
 tab once ended a run after two sessions). `--detach` starts it in the background straight away,
-logging to `cron/auto-<ts>.log`. One run at a time (`auto_run.lock`): a second one, the timer's
-included, starts nothing while one is going. Each run writes where it is to
+logging to `cron/auto-<ts>.log`. One run at a time (`auto_run.lock`): a second one, the nightly
+window's included, starts nothing while one is going (the night scheduler waits for a hand run instead
+of starting the window beside it). Each run writes where it is to
 `~/.cecelia-effectiveness/auto_run.json` (`effectiveness/auto_run.py`), and `pixi run recital-console`
 and `pixi run agents` show it as one line under the header: running (sessions done of total, spend,
 the bug it is on, the deadline, the log), finished and how (for 12 h), or **died**: the process gone
 with no end written, which a kill or a lost machine looks like, with the log to read.
 
-**Red dependency PRs.** Before `--auto`, the same pass runs `judge-deps` (`scripts/judge/deps_fix.py`)
+**Red dependency PRs.** Each night, before `--auto`, the window runs `judge-deps` (`scripts/judge/deps_fix.py`)
 on every open Dependabot or `update-deps` PR whose CI finished red. A green bot PR is yours to merge; a
 red one means a bump broke something, and finding which is the work this takes off you. One session per
 PR, through the same pipeline as `--auto` (`auto_fix.run_job`: fence, recital rounds, PR, CI rounds):
@@ -544,7 +576,7 @@ PR, through the same pipeline as `--auto` (`auto_fix.run_job`: fence, recital ro
   bump gets a fresh try. A worktree left from an earlier try (`cecelia-deps-<n>`) blocks a retry until
   you remove it.
 
-Logged to `cron/deps-*.log`, under the same 8h deadline; `Environment=JUDGE_DEPS_FIX=0` skips it.
+Logged to `cron/deps-*.log`, under the window's deadline; `Environment=JUDGE_DEPS_FIX=0` skips it.
 
 A bug you started a fix session for isn't offered again. The next pass marks it `gone` once the fix
 has merged; if it hasn't, the bug is still open there and back on the list. The bugs are also in
@@ -554,12 +586,12 @@ The rules-only PR only carries `EFFECTIVENESS.md` to main: merge it whenever, an
 proposals in `judge-review`.
 
 
-**Coherence gaps.** Last, after `--auto`, the same pass runs `judge-gaps` (`scripts/judge/gaps_fix.py`):
+**Coherence gaps.** Last, after `--auto`, on the night the weekly pass ends, the window runs `judge-gaps` (`scripts/judge/gaps_fix.py`):
 the gaps `docs/architecture/gaps.md` lists — where the code breaks its declared rules (two ends of a
 boundary that don't match, a Julia call up the layer order, the viewer engine reaching into an app store,
 an import loop). `test_architecture_gaps.py` already stops the list from growing; this makes it shrink.
 
-- The easiest few a pass (`WEEKLY` = 3, or `--limit N`): broken ends first, then in `gaps.md` order.
+- The easiest few a week (`WEEKLY` = 3, or `--limit N`): broken ends first, then in `gaps.md` order.
   `route-uncalled` is never taken: deleting a route, or keeping it for a consumer to come, is yours.
 - One session and PR per gap, off main, through the same pipeline as `--auto` (`auto_fix.run_job`). The
   agent closes the gap, regenerates the views, lowers the ceiling (`pixi run arch-gaps-baseline`) and
@@ -577,7 +609,7 @@ last week's ledger PR is open it does nothing; after it merges, the next run mar
 `published` and the ones you cut `withheld`. `JUDGE_REQUESTS=0` in the unit skips it; log
 `cron/requests-*.log`. Design: [`../todo/REQUEST_LEDGER_PLAN.md`](../todo/REQUEST_LEDGER_PLAN.md).
 
-**The tidy.** Last, after a pass's fixers and after the nightly fix window, `cron_pass.sh` runs
+**The tidy.** Last, after a pass and after the nightly fix window, `cron_pass.sh` runs
 `pixi run park-finish` (stops the parked sessions released at 20:00 whose PR merged:
 [`../todo/PARK_RELEASE_PLAN.md`](../todo/PARK_RELEASE_PLAN.md)) and then
 `pixi run prune-worktrees --remove`, which takes the merged, clean, unused worktrees, the fix agent's

@@ -3,7 +3,9 @@
 
 An agent that finds a defect outside its change files it with `pixi run agent-found` instead of
 leaving it in a PR description. The issue is authored by the owner's `gh`, labelled `agent-found`,
-signed and locked. Each weekly pass takes the open ones in (`intake`): each becomes a bug keyed
+signed and locked. Each weekly pass takes the open ones in (`intake`), and so does each night's fix
+window between passes (`take_in`, from `judge-verify --write`, into the newest record), so one filed on
+a Wednesday is verified and fixable that night, not six days later. Each becomes a bug keyed
 `issue-<n>` that goes straight to verify, then to a fix session or the owner's `decide` list like any
 other bug. The mirror (`issues.py`) closes the issue when the bug ends. Closed on GitHub by someone
 else: not planned ends the bug, completed sends it back to verify (`settle`). A fix names the
@@ -138,6 +140,37 @@ def intake(gh: "_issues.Gh", events: _t.Iterable[dict], *, pass_ts: str, write: 
             row = append_event(EVENT, payload, session="weekly-judge", ts=ts, log_path=log_path)
         rows.append(row)
     return rows, closed
+
+
+def take_in(record: dict, rows: _t.Sequence[dict], closed: dict[int, str], date: str) -> tuple[dict, list[str]]:
+    """`record` (the newest pass's) with the issues `intake` just logged added as open, unverified bugs,
+    numbered after its last, and the ones closed on GitHub settled; (record, the new bugs' ids). The next
+    weekly pass carries them like any bug of this record (same `issue-<n>` key), so none is taken twice."""
+    bugs_mod = _load_sibling("bugs")
+    known = {b["key"] for b in record.get("bugs", [])}
+    ids = [int(b["id"][1:]) for b in record.get("bugs", []) if str(b.get("id", ""))[1:].isdigit()]
+    nxt = max(ids, default=0) + 1
+    new = []
+    for r in rows:
+        b = bugs_mod.agent_found_bug(r)
+        if b["key"] in known:
+            continue
+        known.add(b["key"])
+        new.append({**b, "first_seen": date, "status": "open", "opened": date, "id": f"B{nxt}",
+                    "why": f"agent-found issue #{b['issue']['number']}, taken in by the nightly fix window"})
+        nxt += 1
+    return {**record, "bugs": settle([*record.get("bugs", []), *new], closed)}, [b["id"] for b in new]
+
+
+def nightly_intake(record: dict, date: str, *, gh: "_issues.Gh | None" = None,
+                   log_path: pathlib.Path | None = None) -> tuple[dict, list[str]]:
+    """`intake` with the owner's `gh` and the log, then `take_in` into `record`."""
+    from cecelia.effectiveness import read_events
+    gh = gh or _issues.Gh(_issues.repo_slug())
+    ts = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    rows, closed = intake(gh, list(read_events(log_path) if log_path else read_events()), pass_ts=ts,
+                          log_path=log_path)
+    return take_in(record, rows, closed, date)
 
 
 def _verdict_id(b: dict) -> str:
