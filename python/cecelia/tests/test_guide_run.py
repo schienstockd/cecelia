@@ -148,8 +148,9 @@ class TestRunAppArgs(unittest.TestCase):
         self.assertEqual((got.measured, got.results), (True, False))
 
     def test_dev_dir_and_viewers_pass_through(self):
-        a = self.parsed(self.argv(dev_dir="/iso", viewers=True))
-        self.assertEqual((a.dev_dir, a.viewers), ("/iso", True))
+        with mock.patch.dict(os.environ):   # run_app.main exports the dev dir for its own API calls
+            a = self.parsed(self.argv(dev_dir="/iso", viewers=True))
+        self.assertEqual((a.dev_dir, a.viewers), (str(pathlib.Path("/iso").expanduser().resolve()), True))
         a = self.parsed(self.argv())
         self.assertEqual((a.dev_dir, a.viewers), (None, False))
 
