@@ -395,6 +395,7 @@ cat > /dev/null
 '''
 
 
+@unittest.skipIf(os.name == "nt", "the fake `node` is a POSIX shell script; the viewers run on a Linux display")
 class TestViewers(unittest.TestCase):
     """`run_app.start_viewers` / `stop_viewers` against a fake `node`; no browser, no app."""
 
@@ -489,8 +490,6 @@ class TestRunSplit(unittest.TestCase):
         self.assertIn("--ask-why", guide_run.forward_args("intravital-timelapse", _args(ask_why=True)))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TestGuideProjects(unittest.TestCase):
@@ -502,3 +501,7 @@ class TestGuideProjects(unittest.TestCase):
                 got = guide_run.test_project(guide)
                 self.assertTrue(got["sourceProject"] and got["images"])
                 self.assertIsInstance(got.get("measured", False), bool)
+
+
+if __name__ == "__main__":
+    unittest.main()
