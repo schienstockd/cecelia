@@ -1,0 +1,45 @@
+# Publishes site/ to GitHub Pages (https://schienstockd.github.io/cecelia/).
+# The page's images are not duplicated into site/: they are copied in at build time
+# from user-docs/images (the README screenshots) and frontend/public (the logo).
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - user-docs/images/readme-lens.jpg
+      - user-docs/images/readme-viewer.jpg
+      - frontend/public/feijoa.svg
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/assets
+          cp site/index.html _site/
+          cp user-docs/images/readme-lens.jpg user-docs/images/readme-viewer.jpg _site/assets/
+          cp frontend/public/feijoa.svg _site/assets/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5

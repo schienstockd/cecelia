@@ -415,6 +415,12 @@ The first CI run after a lock change is slower: every OS starts a fresh pixi cac
 
 Design: [`docs/todo/DEPS_UPDATES_PLAN.md`](todo/DEPS_UPDATES_PLAN.md).
 
+### The website (`site/`)
+
+`.github/workflows/pages.yml` publishes `site/index.html` to <https://schienstockd.github.io/cecelia/>
+on a push to `main` that touches `site/`, the README screenshots or the logo. It is not a required
+check and has nothing to test; conventions in [`site/README.md`](../site/README.md).
+
 ## Releases
 
 Cut **off `main`** after the relevant PRs have merged, by pushing a tag:
