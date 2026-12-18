@@ -11,6 +11,7 @@ import { usePushStore } from '../../stores/push'
 import { apiFetch, getJson, tryApi } from '../../utils/api'
 import { movieStreamUrl, movieDisplayName, isFigure, sortMovies, type MovieEntry } from '../../utils/movies'
 import { useOpenMovieSource } from '../../composables/useOpenMovieSource'
+import ZoomableImage from '../ZoomableImage.vue'
 
 const props = defineProps<{ projectUid: string; state: { name?: string } }>()
 
@@ -77,7 +78,7 @@ defineExpose({ exportImage })
         <option v-for="f in figures" :key="f.name" :value="f.name">{{ movieDisplayName(f) }}</option>
       </select>
     </div>
-    <img v-if="src" class="fv-img" :src="src" :alt="current ? movieDisplayName(current) : ''" />
+    <ZoomableImage v-if="src" :src="src" :alt="current ? movieDisplayName(current) : ''" />
     <div v-else-if="loaded" class="fv-empty cc-muted cc-fs-sm">
       {{ failed ? 'Could not list figures' : gone ? `Figure ${state.name} is gone` : figures.length ? 'Pick a figure' : 'No figures yet — make one from the viewer' }}
     </div>
@@ -92,7 +93,6 @@ defineExpose({ exportImage })
 
 <style scoped>
 .fv { position: relative; display: flex; align-items: center; justify-content: center; height: 100%; min-height: 0; }
-.fv-img { max-width: 100%; max-height: 100%; object-fit: contain; background: var(--cc-paper); }   /* white behind the figure only: the empty line and controls follow the theme */
 .fv-ctrl { position: absolute; top: 0; left: 0; padding: 4px 6px; }
 .fv-empty { padding: 1rem; text-align: center; }
 .fv-open { position: absolute; top: 4px; right: 6px; }
