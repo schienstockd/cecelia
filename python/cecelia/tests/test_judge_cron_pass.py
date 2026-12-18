@@ -34,6 +34,14 @@ esac
 """
 _SLEEP = '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/sleeps"\n'
 _SYSTEMCTL = '#!/usr/bin/env bash\necho "$*" >> "$STUB_DIR/systemctl"\n'
+# `install-timers --links-only`: recorded, exits $INSTALL_RC
+_INSTALL = '#!/usr/bin/env bash\necho "$*" >> "$STUB_DIR/install"\nexit "${INSTALL_RC:-0}"\n'
+
+
+def _hm(minutes: float) -> str:
+    """The clock time `minutes` from now, as NIGHT_CUTOFF takes it."""
+    import datetime as dt
+    return (dt.datetime.now() + dt.timedelta(minutes=minutes)).strftime("%H:%M")
 # `git` fails `fetch` as often as $FETCH_FAILS says, then succeeds; every call is recorded
 _GIT = r"""#!/usr/bin/env bash
 echo "${*:3}" >> "$STUB_DIR/git"
@@ -51,7 +59,7 @@ class CronPassTest(unittest.TestCase):
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
         for name, text in (("pixi", _PIXI), ("fake-sleep", _SLEEP), ("git", _GIT),
-                           ("fake-systemctl", _SYSTEMCTL)):
+                           ("fake-systemctl", _SYSTEMCTL), ("fake-install", _INSTALL)):
             (self.bin / name).write_text(text, encoding="utf-8")
             (self.bin / name).chmod(0o755)
         (self.tmp / "state").mkdir()
@@ -59,9 +67,11 @@ class CronPassTest(unittest.TestCase):
     def run_wrapper(self, plan: str, mode: str = "--pinned", **env_extra: str) -> subprocess.CompletedProcess:
         env = {"PATH": f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin", "HOME": str(self.tmp), "PLAN": plan,
                "STUB_DIR": str(self.tmp), "STATE_DIR": str(self.tmp / "state"),
+               **({"TZ": os.environ["TZ"]} if "TZ" in os.environ else {}),   # the script reads the test's clock
                "CECELIA_EFFECTIVENESS_LOG": str(self.tmp / "state" / "events.jsonl"),
                "CECELIA_EVAL_CRON_LOG_DIR": str(self.tmp / "cron"), "CECELIA_JUDGE_SLEEP": "fake-sleep",
-               "CECELIA_JUDGE_SYSTEMCTL": "fake-systemctl",
+               "CECELIA_JUDGE_SYSTEMCTL": "fake-systemctl", "CECELIA_JUDGE_INSTALL_TIMERS": "fake-install --links-only",
+               "NIGHT_CUTOFF": _hm(6 * 60),   # a night deadline 6 h off; their own tests move it
                "JUDGE_DEPS_FIX": "0", "JUDGE_GAPS_FIX": "0", "JUDGE_REQUESTS": "0", "JUDGE_TIDY": "0",
                "JUDGE_VERIFY_TOPUP": "0",
                **env_extra}   # their own tests switch them on
@@ -92,6 +102,13 @@ class CronPassTest(unittest.TestCase):
         log = "".join(p.read_text(encoding="utf-8") for p in (self.tmp / "cron").glob("judge-*.log"))
         self.assertIn("then attempt 2/3 (lock held)", log)
         self.assertIn("(attempt 3/3)", log)
+
+    def test_no_retry_that_would_start_after_the_cut_off(self):
+        # the reset is 10 min off, the cut-off 5: the morning keeps its window, the next night reruns it
+        proc = self.run_wrapper("75r,0", JUDGE_AUTO_FIX="0", NIGHT_CUTOFF=_hm(5))
+        self.assertEqual(proc.returncode, 75, proc.stderr)
+        self.assertEqual((len(self.lines("calls")), self.lines("sleeps")), (1, []))
+        self.assertIn("cut-off, no retry", proc.stderr)
 
     def test_no_retry_stops_with_the_limit_exit(self):
         self.assertEqual(self.run_wrapper("75n").returncode, 75)
@@ -131,11 +148,18 @@ class CronPassTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(self.lines("git"), ["fetch --quiet origin"] * 3 + self._RESET)
         self.assertEqual((self.lines("sleeps"), self.lines("calls")), (["30", "30"], []))
-        self.assertEqual(self.lines("systemctl"), ["--user daemon-reload"])   # the linked units may have changed
+        # main may have added or removed a unit: re-link, enabling nothing
+        self.assertEqual((self.lines("install"), self.lines("systemctl")), (["--links-only"], []))
+
+    def test_a_failed_relink_still_reloads_and_never_fails_the_sync(self):
+        proc = self.run_wrapper("0", "--sync", INSTALL_RC="1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.lines("systemctl"), ["--user daemon-reload"])
+        self.assertIn("install-timers --links-only failed", proc.stderr)
 
     def test_a_missing_or_failing_systemctl_never_fails_the_sync(self):
         for cmd in ("no-such-systemctl", "false"):
-            proc = self.run_wrapper("0", "--sync", CECELIA_JUDGE_SYSTEMCTL=cmd)
+            proc = self.run_wrapper("0", "--sync", CECELIA_JUDGE_SYSTEMCTL=cmd, INSTALL_RC="1")
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_chart_resets_then_pushes_the_chart(self):
@@ -153,8 +177,8 @@ class CronPassTest(unittest.TestCase):
         self.assertFalse(list((self.tmp / "cron").glob("auto-*.log")))
 
     def test_the_nightly_fix_order_deps_then_fix_bugs_then_gaps_with_one_deadline(self):
-        proc = self.run_wrapper("0,0,0,0", "--fix", JUDGE_VERIFY_TOPUP="1", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1",
-                                JUDGE_GAPS_DAY=self.today)
+        self.record("2026-12-15")
+        proc = self.run_wrapper("0,0,0,0", "--fix", JUDGE_VERIFY_TOPUP="1", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         calls = self.lines("calls")
         self.assertEqual([" ".join(c.split()[1:3]) for c in calls],
@@ -163,19 +187,44 @@ class CronPassTest(unittest.TestCase):
         for name in ("verify", "deps", "auto", "gaps"):
             self.assertTrue(list((self.tmp / "cron").glob(f"{name}-*.log")), name)
 
-    today = __import__("time").strftime("%u")
+    def record(self, date: str, kind: str = "pass") -> None:
+        store = self.tmp / "state" / "judge-runs"
+        store.mkdir(exist_ok=True)
+        # the fields `scripts/judge/record.validate` requires: `pass_records` skips a record without them
+        rec = ({"schema_version": 1, "kind": "pass", "date": date, "run": {"ts": f"{date}T13:00:00Z", "sha": "abc", "spend": {}},
+                "bugs": [], "rules": [], "proposals": [], "queue": []} if kind == "pass" else
+               {"schema_version": 1, "kind": "failure", "date": date, "run": {"stage": "bugs", "error": "limit", "sha": "abc"}})
+        (store / f"{date}.json").write_text(__import__("json").dumps(rec), encoding="utf-8")
 
-    def test_gaps_run_only_on_their_night(self):
-        other = str(int(self.today) % 7 + 1)
-        self.assertEqual(self.run_wrapper("0", "--fix", JUDGE_GAPS_FIX="1", JUDGE_GAPS_DAY=other).returncode, 0)
-        self.assertEqual([c.split()[1] for c in self.lines("calls")], ["judge-review"])
+    def gaps_runs(self) -> int:
+        return sum(c.split()[1] == "judge-gaps" for c in self.lines("calls"))
+
+    def test_gaps_run_once_per_new_weekly_record(self):
+        # the fix window can start Tuesday evening, after midnight or Wednesday evening: the record decides
+        self.assertEqual(self.run_wrapper("0", "--fix", JUDGE_GAPS_FIX="1").returncode, 0)
+        self.assertEqual(self.gaps_runs(), 0)   # no record yet
+        self.record("2026-12-15")
+        for _ in range(2):
+            self.assertEqual(self.run_wrapper("0,0", "--fix", JUDGE_GAPS_FIX="1").returncode, 0)
+        self.assertEqual(self.gaps_runs(), 1)   # once for that record
+        self.record("2026-12-22", kind="failure")
+        self.run_wrapper("0,0", "--fix", JUDGE_GAPS_FIX="1")
+        self.assertEqual(self.gaps_runs(), 1)   # a failed pass is no new week
+        (self.tmp / "state" / "judge-runs" / "2026-12-22.json").write_text('{"kind": "pass"}', encoding="utf-8")
+        self.run_wrapper("0,0", "--fix", JUDGE_GAPS_FIX="1")
+        self.assertEqual(self.gaps_runs(), 1)   # nor is a file that isn't a valid record
+        self.record("2026-12-22")
+        self.run_wrapper("0,0", "--fix", JUDGE_GAPS_FIX="1")
+        self.assertEqual(self.gaps_runs(), 2)
 
     def test_a_failed_or_limited_deps_or_gaps_fix_never_fails_the_night_or_skips_the_rest(self):
         for plan, said in (("1,0,0", "judge-deps exited 1"), ("75,0,0", "judge-deps stopped on the usage limit"),
                            ("0,0,1", "judge-gaps exited 1")):
             with self.subTest(plan=plan):
                 (self.tmp / "calls").unlink(missing_ok=True)
-                proc = self.run_wrapper(plan, "--fix", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1", JUDGE_GAPS_DAY=self.today)
+                (self.tmp / "state" / "gaps-record").unlink(missing_ok=True)
+                self.record("2026-12-15")
+                proc = self.run_wrapper(plan, "--fix", JUDGE_DEPS_FIX="1", JUDGE_GAPS_FIX="1")
                 self.assertEqual((proc.returncode, len(self.lines("calls"))), (0, 3))
                 self.assertIn(said, proc.stderr)
 
@@ -198,17 +247,23 @@ class CronPassTest(unittest.TestCase):
         self.run_wrapper("1", JUDGE_TIDY="1")
         self.assertEqual(len(self.lines("calls")), 1)
 
-    def test_the_nightly_fix_syncs_then_works_the_fix_bugs_only_with_a_4h_deadline(self):
-        proc = self.run_wrapper("0", "--fix")
+    def test_the_nightly_fix_syncs_then_works_the_fix_bugs_only_until_the_cut_off(self):
+        proc = self.run_wrapper("0", "--fix")   # the cut-off 6 h off
         self.assertEqual(proc.returncode, 0, proc.stderr)
         calls = self.lines("calls")
         self.assertEqual(len(calls), 1, calls)   # no judge-weekly, no deps or gaps
         self.assertTrue(calls[0].startswith(" run judge-review --auto --until "), calls)
         until = int(calls[0].split()[-1])
-        self.assertTrue(abs(until - (int(__import__("time").time()) + 4 * 3600)) < 120, until)
+        self.assertTrue(abs(until - (int(__import__("time").time()) + 6 * 3600)) < 120, until)
         self.assertIn("reset --quiet --hard origin/main", self.lines("git"))
         self.assertTrue(list((self.tmp / "cron").glob("auto-*.log")))
         self.assertTrue(list((self.tmp / "cron").glob("fix-*.log")))
+
+    def test_a_fix_started_by_day_gets_4h(self):
+        # more than 10 h before the cut-off: by hand in the day, not the night's window
+        self.assertEqual(self.run_wrapper("0", "--fix", NIGHT_CUTOFF=_hm(11 * 60)).returncode, 0)
+        until = int(self.lines("calls")[0].split()[-1])
+        self.assertTrue(abs(until - (int(__import__("time").time()) + 4 * 3600)) < 120, until)
 
     def test_the_nightly_fix_verifies_what_waits_before_the_fix_bugs_with_the_same_deadline(self):
         proc = self.run_wrapper("0,0", "--fix", JUDGE_VERIFY_TOPUP="1")

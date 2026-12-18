@@ -76,6 +76,29 @@ class InstallTimersTest(unittest.TestCase):
         self.assertFalse(self.dest.exists())
         self.assertEqual(fake.calls, [])
 
+    def test_a_unit_main_removed_is_stopped_disabled_and_unlinked_before_the_reload(self):
+        self.install(FakeSystemctl())
+        (self.units / "park-resume.timer").unlink()   # retired on main; the reset removed it
+        stranger = self.dest / "other.timer"   # someone else's broken link: not ours to touch
+        stranger.symlink_to(self.worktree.parent / "elsewhere" / "other.timer")
+        fake = FakeSystemctl()
+        rc, out = self.install(fake)
+        self.assertEqual(rc, 0)
+        self.assertFalse((self.dest / "park-resume.timer").is_symlink())
+        self.assertTrue(stranger.is_symlink())
+        self.assertEqual(fake.calls[:3], [["--user", "stop", "park-resume.timer"], ["--user", "disable", "park-resume.timer"],
+                                          ["--user", "daemon-reload"]])
+        self.assertIn("retired  park-resume.timer", out)
+
+    def test_links_only_enables_nothing(self):
+        # the sync after each reset: a timer the maintainer disabled by hand stays off
+        fake = FakeSystemctl()
+        rc, out = self.install(fake, links_only=True)
+        self.assertEqual(rc, 0)
+        self.assertTrue((self.dest / "weekly-judge.timer").is_symlink())
+        self.assertEqual(fake.calls, [["--user", "daemon-reload"]])
+        self.assertNotIn("timers on", out)
+
     def test_no_worktree_or_a_failed_systemctl_says_so(self):
         out = io.StringIO()
         self.assertEqual(timers.install(self.worktree.parent / "missing", self.dest, run=FakeSystemctl(), out=out), 2)

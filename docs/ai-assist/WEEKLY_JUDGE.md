@@ -17,7 +17,9 @@ test whether an agent can actually use the framework.
 
 ## What a pass does
 
-`pixi run judge-weekly` (`scripts/judge/weekly.py`), run by a systemd timer every Tuesday at 23:59:
+`pixi run judge-weekly` (`scripts/judge/weekly.py`), run every Tuesday night by the night scheduler
+(`night.timer`, `pixi run night`) once that night's parked sessions are done; a pass not done by the
+06:00 cut-off goes first the next night ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)):
 
 1. **Pin.** Fetch, resolve `origin/main` to a SHA, and reset the persistent worktree
    (`~/.cecelia-effectiveness/judge-worktree`) to it.
@@ -372,7 +374,9 @@ fixes found, and $10 of "spend" for five agents that never started.
 read from the CLI's message ("resets 1:40am (Australia/Sydney)") as the next time that clock reads
 1:40 in that zone, or an hour from now when it can't be read. `cron_pass.sh` sleeps until 5 min
 after the reset and reruns the whole pass, at most 3 attempts. weekly.py decides whether a retry
-follows (`retry`: attempts left in `JUDGE_RETRY_LEFT`, and the reset at most 8h off), and while one
+follows (`retry`: attempts left in `JUDGE_RETRY_LEFT`, and the reset at most 8h off; `cron_pass.sh`
+also makes none that would start after the 06:00 cut-off, and the night scheduler runs the pass the
+next night), and while one
 does it opens no FAILED PR. The failure record is still written; the retry's pass record replaces
 it. The attempt that gives up opens the FAILED PR as before. A retry pins the same commit: the timer
 runs `--ref HEAD` in the judge worktree, and a pass stopped by the limit never commits there. The
@@ -456,7 +460,12 @@ create), and `[f]` labels it `in-progress` for one pass. A bug over the pass's c
 rules, the request ledger. It opens no fix PR. Every fix session runs in the nightly window, so one
 place opens PRs, and a pass that runs long or hits the usage limit never costs a night of fixing.
 
-**Every night: `nightly-fix.timer`.** At 00:45 `cron_pass.sh --fix` runs, in order:
+**Every night: the night scheduler.** `night.timer` ticks every 15 min (`pixi run night`,
+`effectiveness/night.py`). From 20:00 it runs the parked sessions first, at most 4 at once, then
+Tuesday's weekly pass, and once both are done starts `nightly-fix.service`, once a night: one 5-hour
+usage window has to carry all three, and when they started on their own clocks the fix window found it
+spent ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)). `cron_pass.sh --fix`
+then runs, in order:
 
 1. **Intake and verify** (`judge-verify --write`, `verify-*.log`): the agent-found issues filed since the
    pass join the newest record as open bugs (`agent_found.take_in`), so one filed on a Thursday is fixable
@@ -467,13 +476,13 @@ place opens PRs, and a pass that runs long or hits the usage limit never costs a
 3. **`--auto`** on the newest record. It first re-checks the PRs earlier runs left at `ci-infra`, and
    opens no new session while `OPEN_PR_CAP` (12) fix PRs wait to merge: past that the fixer only outruns
    the merging, and the waiting PRs drift into conflicts.
-4. **Coherence gaps** (`judge-gaps`, below), only the night the weekly pass ends (`JUDGE_GAPS_DAY`, ISO
-   weekday 3): still three a week.
+4. **Coherence gaps** (`judge-gaps`, below), only in the first window after a new weekly record (the
+   record's date kept in `gaps-record`): still three a week.
 5. **The tidy.**
 
-None starts a session (or a verify agent) after 04:45, so the usage window it opens resets before the
-morning. A night the weekly pass still holds the lock, the window waits for it, up to that deadline,
-instead of skipping; a hand-started `--auto` holding `auto_run.lock` still makes it start nothing. Costs
+None starts a session (or a verify agent) after the 06:00 cut-off, so the morning keeps most of its
+usage window. The scheduler starts the window only while the cron lock is free and no hand-started
+`--auto` run is alive (it waits for one, rather than the night skipping). Costs
 are each call's share: a resumed `claude -p` reports its session's running total, which earlier runs
 added up once per phase (`auto_fix._new_cost`; logs before 2026-12-02 overstate spend 2-4×).
 
@@ -533,8 +542,9 @@ you in them; read the first few auto PRs for sibling call sites the agent missed
 **Run by hand, and where it is.** A run outlives the terminal it was started from: it ignores the
 hangup, and when the terminal goes its output moves to `cron/auto-<ts>-terminal-lost.log` (a closed
 tab once ended a run after two sessions). `--detach` starts it in the background straight away,
-logging to `cron/auto-<ts>.log`. One run at a time (`auto_run.lock`): a second one, the timer's
-included, starts nothing while one is going. Each run writes where it is to
+logging to `cron/auto-<ts>.log`. One run at a time (`auto_run.lock`): a second one, the nightly
+window's included, starts nothing while one is going (the night scheduler waits for a hand run instead
+of starting the window beside it). Each run writes where it is to
 `~/.cecelia-effectiveness/auto_run.json` (`effectiveness/auto_run.py`), and `pixi run recital-console`
 and `pixi run agents` show it as one line under the header: running (sessions done of total, spend,
 the bug it is on, the deadline, the log), finished and how (for 12 h), or **died**: the process gone
