@@ -236,6 +236,32 @@ describe('imageVersionAdvisory', () => {
     expect(a.message).toBe('active version')
   })
 
+  it('an intensity picker warns on a denoised version and names the version to measure from', () => {
+    const img = { uid: 'a', activeValueName: 'denoised',
+                  filepaths: { default: 'i.zarr', driftCorrected: 'd.zarr', denoised: 'n.zarr' },
+                  intensitySources: { denoised: 'driftCorrected' } }
+    const warn = imageVersionAdvisory('denoised', [img], true)!
+    expect(warn.severity).toBe('warn')
+    expect(warn.message).toContain('denoised intensities')
+    expect(warn.tip).toContain('"driftCorrected"')
+    // the version it was made from is the right answer there, not "not the active version"
+    const ok = imageVersionAdvisory('driftCorrected', [img], true)!
+    expect(ok.severity).toBe('ok')
+    expect(ok.message).toContain('denoised')
+    // a plain version picker keeps judging against the active version
+    expect(imageVersionAdvisory('driftCorrected', [img])!.severity).toBe('warn')
+  })
+
+  it('an intensity picker warns on a version holding denoised pixels even when no source lines up', () => {
+    // denoised BEFORE drift correction: `driftCorrected` is denoised too and nothing aligned is calibrated
+    const img = { uid: 'a', activeValueName: 'driftCorrected',
+                  filepaths: { default: 'i.zarr', driftCorrected: 'd.zarr', denoised: 'n.zarr' },
+                  intensitySources: { denoised: 'default', driftCorrected: '' } }
+    const a = imageVersionAdvisory('driftCorrected', [img], true)!
+    expect(a.severity).toBe('warn')
+    expect(a.tip).toContain('no version without it lines up')
+  })
+
   it('says nothing when there is only one version — nothing to get wrong', () => {
     expect(imageVersionAdvisory('default', [
       { uid: 'a', activeValueName: 'default', filepaths: { default: 'i.zarr' } },

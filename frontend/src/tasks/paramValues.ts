@@ -889,6 +889,25 @@ export function preferredValueName(
 }
 
 /**
+ * The version a picker preselects as "the one the image is on": the first image's active version —
+ * except on an intensity picker (`preferCalibrated`, measureLabels) when the active versions hold
+ * denoised pixels: then the version they were denoised from (`intensitySources`, server
+ * `_intensity_sources`), if every selected image names the same one. Segmenting on the denoised version
+ * is fine; measuring intensities on it reads dim signal low, by an amount that differs between images.
+ * No shared source (none lines up, or the images disagree) keeps the active version, and the picker's
+ * advisory warns (`imageVersionAdvisory`).
+ */
+export function preselectVersion(param: { preferCalibrated?: boolean },
+                                 images: { activeValueName?: string | null; intensitySources?: Record<string, string> }[]):
+  string | null | undefined {
+  const active = images[0]?.activeValueName
+  if (!param.preferCalibrated || !active) return active
+  const sources = new Set(images.map(i => (i.activeValueName ? i.intensitySources?.[i.activeValueName] : undefined)))
+  const [src] = [...sources]
+  return sources.size === 1 && src ? src : active
+}
+
+/**
  * Has the user actually CHOSEN this value name, or is it just what the form started with?
  *
  * The distinction is the whole reason `preferredValueName` above reaches anything. Its caller keeps

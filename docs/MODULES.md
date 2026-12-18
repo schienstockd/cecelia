@@ -1861,6 +1861,13 @@ Params are therefore ALSO banked under the output name the run wrote, in a **sep
 which would make that blob ambiguous about whether a key is a param or a name. Old entries keep
 working untouched; there is no migration.
 
+- **A task whose output changes pixel values sets `intensityCalibrated` to false** (only
+  `cleanupImages.denoise`: SUPPORT dims weak signal, by an amount that differs between images). The
+  image payload's `intensitySources` maps each such version to the nearest stored version made by a
+  calibrated step (`_intensity_sources`, `api/src/routes/helpers.jl`), and a `valueNameSelection` param with
+  `preferCalibrated` set (measureLabels' `intensityValueName`, and so every segment + measure
+  composite) preselects that source instead of the active version and warns when the denoised one is
+  picked (`preselectVersion`, `imageVersionAdvisory`). Segmenting on the denoised version is unchanged.
 - **A task that writes INTO its input declares `writesInto`.** Tracking names no output: it writes
   track columns into the segmentation it read. Without a name its params were only ever banked as
   "the last run", so on an image with B and T tracked the form showed T's settings for B, and
