@@ -122,6 +122,23 @@ _AF_VAR_PREFIX = "af_"
 _EMBEDDING_PREFIX = "X_umap"
 
 
+def measured_run_log(src_img_dir: pathlib.Path, label_sets) -> list[dict]:
+    """The run log a `measured` copy keeps: for each label set it carries, the newest `done` run that
+    wrote it (`params.outputValueName`), and nothing else. A label set with no run behind it reads as
+    of unknown origin in the lineage, and an agent then segments again instead of using it."""
+    f = src_img_dir / "runlog.json"
+    if not f.is_file():
+        return []
+    with open(f, encoding="utf-8") as fh:
+        entries = json.load(fh)
+    newest = {}
+    for e in entries if isinstance(entries, list) else []:
+        out = (e.get("params") or {}).get("outputValueName")
+        if e.get("status") == "done" and out in label_sets and str(e.get("at", "")) >= str(newest.get(out, {}).get("at", "")):
+            newest[out] = e
+    return sorted(newest.values(), key=lambda e: str(e.get("at", "")))
+
+
 def strip_to_measured(h5ad: pathlib.Path) -> None:
     """Leave a copied cell table as segmenting + measuring wrote it: the measured features (X/var,
     less the AF-corrected ones), spatial and temporal obsm, and only the obs columns measuring writes
@@ -212,6 +229,10 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
             ccid["labels"] = src.get("labels") or {}
             ccid["label_props"] = src.get("label_props") or {}
             if measured:
+                kept = measured_run_log(src_root / "1" / image_uid,
+                                        {k for k in ccid["labels"] if not str(k).startswith("_")})
+                if kept:
+                    write_json_atomic(root / "1" / img_uid / "runlog.json", kept, indent=4)
                 tables = [f for k, f in ccid["label_props"].items() if not k.startswith("_") and isinstance(f, str)]
                 (root / "1" / img_uid / "labelProps").mkdir(exist_ok=True)
                 for f in tables:

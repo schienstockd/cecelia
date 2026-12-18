@@ -449,6 +449,22 @@ def save_entry(api: str, uid: str, prior: str | None, body: dict) -> dict:
     return {"entryId": r.get("entryId"), "revised": False}
 
 
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def as_png(b64: str) -> str:
+    """A picture the agent got, as base64 PNG: a tool may answer in JPEG (a figure preview does), and a
+    capture takes PNG only (`api/src/captures_api.jl` checks the magic bytes)."""
+    raw = base64.b64decode(b64)
+    if raw.startswith(_PNG_MAGIC):
+        return b64
+    import io
+    from PIL import Image   # only for a non-PNG picture
+    buf = io.BytesIO()
+    Image.open(io.BytesIO(raw)).save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
 def upload_capture(api: str, source_uid: str, png_b64: str, caption: str, address: dict) -> str:
     """One `agent_run` capture in the source project. Read back: an app that predates the surface
     files it as a viewer frame the user shared — removed again and refused."""
@@ -566,6 +582,11 @@ def write(root: pathlib.Path, api: str | None, projects_dir: pathlib.Path | None
         dry_run.mkdir(parents=True, exist_ok=True)
     for sid, got in pics.items():
         for k, (png, caption, address) in enumerate(got, 1):
+            try:
+                png = as_png(png)
+            except (ValueError, OSError):   # not a picture PIL can read: say so, keep the rest
+                caps.setdefault(sid, []).append(f"not kept (unreadable picture) — {caption}")
+                continue
             if dry_run:
                 name = f"{sid}-{k}.png"
                 with write_atomic(dry_run / name, "wb") as f:
