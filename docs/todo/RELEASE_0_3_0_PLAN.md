@@ -10,6 +10,7 @@ by 2027-02-28.
 [`DIRECTION_MAP_PLAN.md`](DIRECTION_MAP_PLAN.md) (the maturity registry as the matrix),
 [`FEATURE_MATURITY_PLAN.md`](FEATURE_MATURITY_PLAN.md) (tiers, the release sweep),
 [`SYNTHETIC_AUDIT_VERDICT.md`](SYNTHETIC_AUDIT_VERDICT.md) §11 (the downstream harness),
+[`MOTILITY_REWRITE_PLAN.md`](MOTILITY_REWRITE_PLAN.md) (G8, the celltrackR rewrite),
 [`../ai-assist/WEEKLY_JUDGE.md`](../ai-assist/WEEKLY_JUDGE.md) (the bug pipeline),
 [`../RELEASING.md`](../RELEASING.md), [`../MILESTONES.md`](../MILESTONES.md), [`../ROADMAP.md`](../ROADMAP.md).
 
@@ -131,6 +132,7 @@ the maintainer's judgement.
 | G5 | Every route in `frontend/src/lib/navGroups.ts` and every built-in task has a registry record (the main check), and unaudited records (no `next` checklist and no evidence, DIRECTION_MAP Decision 4) ≤ K, K set in P6's PR. If Decision 3 is rejected: the records only, no K | `frontend/src/utils/maturity.test.ts` | agent; maintainer reviews the record list and K |
 | G6 | No open `wrong-result` issue older than 14 days; each closed one cites a fix PR or the maintainer's not-a-bug comment; the three duplicate pairs closed | `gh issue list -l wrong-result`; the agent lists each closed issue with its fix PR | agent; maintainer for not-a-bug |
 | G7 | The cut's sweep table has no `read #n first` or `demote?` row; every browser pass it lists is ticked | `node scripts/maturity_sweep.mjs <dirs> --cut 0.3.0`, table posted in the release PR | agent runs it; maintainer clears rows and does the passes |
+| G8 | The celltrackR port is gone: `app/src/tracking/` holds no code derived from celltrackR (GPL-2 only), and `THIRD_PARTY.md` lists celltrackR as a method with no code reused | [`MOTILITY_REWRITE_PLAN.md`](MOTILITY_REWRITE_PLAN.md) P2 merged; its goldens and snapshot pass on `main` | agent (clean-room protocol, that plan's Decision 3) |
 
 ## Phases
 
@@ -191,3 +193,5 @@ Each is one PR unless noted. Order is cheapest first; P1–P4 do not depend on e
   problem, the 14-day limit stays, and the judge's priority change in P4 is revisited.
 - If harness phases 3–6 (G4) are not merged by 2027-02-28, cut 0.3.0 with the phases that are and move
   the rest to the v1.0 freeze.
+- If G8 is not met by 2027-02-28, cut 0.3.0 without it. The licence blocker in `docs/RELEASING.md`
+  stays open and carries over, and the release notes say the port is still being replaced.
