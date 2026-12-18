@@ -136,10 +136,14 @@ INFRA_RECHECKS = 3
 #: when it can, its API job crashes its backend now and then: on 2026-12-16..17, 11 of 20 fix PRs were
 #: red from macOS alone, one from a real failure. `main` still runs them on every merge, and so does
 #: `verify-macos`, so a macOS-only break still shows, one step later; the PR shows their state.
+#: `main`'s ruleset still requires them to merge: `rerun_cancelled` re-runs the ones no runner took.
 NON_GATING_RE = re.compile(r"^macos-")
 #: Fix PRs that may wait to merge before a run opens no new one: past it the fixer only outruns the
 #: merging, and each waiting PR drifts from main (conflicts) and from its bug's evidence.
 OPEN_PR_CAP = 12
+#: Runs of one workflow a fix PR's cancelled jobs get (`rerun_cancelled`): the first and 3 re-runs.
+#: GitHub counts them (`run_attempt`), so nothing is kept here; still cancelled after, it's the owner's.
+CANCELLED_ATTEMPTS = 4
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 SESSION_USD = 10.0   # each phase's budget
 #: Recital rounds before a diff that keeps changing goes back to the owner. Interactive sessions
@@ -888,6 +892,41 @@ def open_fix_prs(cwd: pathlib.Path) -> int | None:
 def rerun_failed(failed: _t.Sequence[dict], cwd: pathlib.Path, sh: _t.Callable) -> None:
     for run_id in {m[1] for m in map(_job, failed) if m}:
         sh(["gh", "run", "rerun", run_id, "--failed"], cwd)
+
+
+def rerun_cancelled(cwd: pathlib.Path, *, out: _t.TextIO, sh: _t.Callable = default_sh) -> list[str]:
+    """Re-run the cancelled jobs of every open fix PR (`fix-*`). `main`'s ruleset requires every check,
+    the macOS ones too, so a job no runner took holds the merge though `gating` counts the PR green. A
+    run is re-run once it has finished (`gh run rerun --failed` takes its failed and cancelled jobs) and
+    while its `run_attempt` is under `CANCELLED_ATTEMPTS`. A PR one of whose gating checks failed is
+    left alone: that failure is a fix session's, not the runners'. Returns the run ids re-run."""
+    done = sh(["gh", "pr", "list", "--search", "head:fix-", "--state", "open", "--limit", "200",
+               "--json", "number,headRefName,statusCheckRollup"], cwd)
+    try:
+        prs = json.loads(done.stdout) if done.returncode == 0 else []
+    except ValueError:
+        prs = []
+    rerun, colour = [], out.isatty()
+    for pr in prs:
+        if not (pr.get("headRefName") or "").startswith("fix-"):
+            continue
+        rollup = pr.get("statusCheckRollup") or []
+        if any(ci_state([c]) == "fail" and (c.get("conclusion") or "").upper() != "CANCELLED"
+               for c in gating(rollup)):
+            continue
+        cancelled = [c for c in rollup if (c.get("conclusion") or "").upper() == "CANCELLED" and _job(c)]
+        for run_id in sorted({_job(c)[1] for c in cancelled}):
+            got = sh(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}",
+                      "--jq", '[.status, .run_attempt] | @tsv'], cwd)
+            status, _, attempt = (got.stdout or "").strip().partition("\t")
+            if got.returncode != 0 or status != "completed" or not attempt.isdigit() \
+                    or int(attempt) >= CANCELLED_ATTEMPTS:
+                continue
+            rerun_failed([c for c in cancelled if _job(c)[1] == run_id], cwd, sh)
+            rerun.append(run_id)
+            print(f"  {_col(GREY, 'ci re-run', use_colour=colour)}  #{pr.get('number')} · cancelled jobs of "
+                  f"run {run_id} (attempt {int(attempt) + 1}/{CANCELLED_ATTEMPTS})", file=out, flush=True)
+    return rerun
 
 
 def open_pr(branch: str, title: str, body: str, tree: pathlib.Path, sh: _t.Callable) -> subprocess.CompletedProcess:
@@ -1683,6 +1722,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
     if not dry_run:   # first: an expired bug is back in the queue this run
         expire_stranded(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log)
         recheck_infra(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log, path=path)
+        rerun_cancelled(main, out=out, sh=kw.get("sh") or default_sh)
     reviews = _rv.read_reviews(path)
     record = _rv.apply_reviews(record, reviews, older)   # the briefs carry the owner's answers since the pass
     items = _rv.auto_items(record, reviews, older, _rv.read_auto(auto_log))
@@ -1800,7 +1840,8 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
                     started -= 1
     if raised is not None:
         raise raised
-    if not dry_run:
+    if not dry_run:   # the PRs this run opened, their macOS jobs cancelled while it worked
+        rerun_cancelled(main, out=out, sh=kw.get("sh") or default_sh)
         left = len(items) - ran - handed
         print("\n" + _hr(f"{ran} session(s) · ${spent:.2f}" + (f" · {handed} handed back" if handed else "")
                          + (f" · {left} left: run again" if left > 0 and not late else "")

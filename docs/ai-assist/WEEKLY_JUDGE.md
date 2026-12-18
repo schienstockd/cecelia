@@ -510,7 +510,10 @@ session with the failed jobs' log excerpts (an unrelated failure is re-run once)
 as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes back to you. The macOS
 jobs don't gate a fix PR (`NON_GATING_RE`): it neither waits for nor counts them, because GitHub's macOS
 arm64 pool often takes no job at all (11 of the 20 fix PRs of 2026-12-16..17 were red from macOS
-alone). `main` and `verify-macos` still run them on every merge, and the PR shows their state. A job no
+alone). `main` and `verify-macos` still run them on every merge, and the PR shows their state. `main`'s
+ruleset still requires them to merge, so each nightly run, at its start and its end, re-runs the cancelled
+jobs of every open fix PR none of whose gating checks failed (`rerun_cancelled`, up to `CANCELLED_ATTEMPTS`,
+4 runs, counted by GitHub). A job no
 runner took (cancelled, no runner: `never_ran`) or whose
 log is GitHub's `BlobNotFound` storage error never ran its tests: no agent and no round, its jobs are
 re-run (`INFRA_RERUNS`, 2); still lost, the PR is left open at stage `ci-infra`, and each later run looks

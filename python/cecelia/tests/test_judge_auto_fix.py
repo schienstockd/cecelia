@@ -1565,5 +1565,52 @@ class GatingTest(unittest.TestCase):
         with mock.patch.object(self.af, "merged_pr_heads", return_value=None):
             self.assertIsNone(self.af.open_fix_prs(pathlib.Path(".")))
 
+
+
+class RerunCancelledTest(unittest.TestCase):
+    """`rerun_cancelled`: a fix PR's cancelled jobs, macOS's too, are re-run until GitHub's attempts run out."""
+
+    def setUp(self):
+        self.af = _load("auto_fix")
+        self.calls, self.prs, self.runs = [], [], {}
+
+    def sh(self, argv, cwd, input=None, **_):
+        self.calls.append(list(argv))
+        if argv[:3] == ["gh", "pr", "list"]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps(self.prs), "")
+        if argv[:2] == ["gh", "api"]:
+            run_id = argv[2].rsplit("/", 1)[1]
+            return subprocess.CompletedProcess(argv, 0, self.runs.get(run_id, "") + "\n", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def pr(self, *checks, branch="fix-fanout-b1"):
+        self.prs.append({"number": len(self.prs) + 1, "headRefName": branch, "statusCheckRollup": list(checks)})
+
+    def run_it(self):
+        return self.af.rerun_cancelled(pathlib.Path("."), out=io.StringIO(), sh=self.sh)
+
+    def test_a_cancelled_macos_job_on_a_green_pr_is_re_run(self):
+        self.pr(_check("ubuntu-latest — py"), _check("macos-latest — py", "CANCELLED", job=7))
+        self.runs["5"] = "completed\t1"
+        self.assertEqual(self.run_it(), ["5"])
+        self.assertIn(["gh", "run", "rerun", "5", "--failed"], self.calls)
+
+    def test_no_re_run_past_the_attempts_while_running_or_beside_a_real_failure(self):
+        cancelled = _check("macos-latest — py", "CANCELLED", job=7)
+        for runs, extra, branch in (({"5": f"completed\t{self.af.CANCELLED_ATTEMPTS}"}, [], "fix-a"),
+                                    ({"5": "in_progress\t1"}, [], "fix-a"),
+                                    ({"5": "completed\t1"}, [_check("ubuntu-latest — py", "FAILURE", job=8)], "fix-a"),
+                                    ({"5": "completed\t1"}, [], "feature-x")):
+            with self.subTest(runs=runs, extra=extra, branch=branch):
+                self.calls, self.prs, self.runs = [], [], runs
+                self.pr(cancelled, *extra, branch=branch)
+                self.assertEqual(self.run_it(), [])
+                self.assertFalse(any(c[:3] == ["gh", "run", "rerun"] for c in self.calls))
+
+    def test_gh_failing_to_list_re_runs_nothing(self):
+        bad = lambda argv, cwd, **_: subprocess.CompletedProcess(argv, 1, "", "HTTP 502")   # noqa: E731
+        self.assertEqual(self.af.rerun_cancelled(pathlib.Path("."), out=io.StringIO(), sh=bad), [])
+
+
 if __name__ == "__main__":
     unittest.main()
