@@ -100,6 +100,21 @@ export interface GuideStep {
 export const guideStepsFor = (steps: GuideStep[], c: GuideCtx): GuideStep[] =>
   steps.filter(s => !s.onlyIf || s.onlyIf(c))
 
+/** The idea behind a guide's page, in a few short lines: what the clicks assume you already know. */
+export interface GuideIdea {
+  text: string                // ONE sentence, same budget as a step
+  bullets?: string[]          // at most 2 — a card, not an essay (guides.test.ts)
+}
+
+export const IDEA_TITLE = 'The idea'
+
+/** A guide's steps for this window, led by its idea card when it has one. The card is a plain
+ *  anchorless step, so it renders as the centred card and Next moves past it. */
+export const guideSteps = (g: Pick<GuideDef, 'steps' | 'idea'>, c: GuideCtx): GuideStep[] => [
+  ...(g.idea ? [{ title: IDEA_TITLE, text: g.idea.text, bullets: g.idea.bullets }] : []),
+  ...guideStepsFor(g.steps, c),
+]
+
 /** One step, two wordings: `on` names Kiwi or Claude and shows while AI is on; with AI off the same
  *  step shows with `off`'s fields over it. For a step that teaches something else (profiles, the
  *  blackboard) and only mentions AI in passing — gating the whole step would drop the lesson. */
@@ -186,6 +201,9 @@ export interface GuideDef {
   icon: string                // an icon class, e.g. 'pi-th-large'
   prereqs: Prereq[]
   steps: GuideStep[]
+  // The concept the page assumes, shown as the first card (`guideSteps`). Optional: write one only
+  // where the clicks make no sense without it.
+  idea?: GuideIdea
   maturity: Maturity          // the taught feature's tier — required, no silent default (Decision 5)
   // The function the guide runs, for a link that opens its page with it picked (`utils/guideMap.ts`
   // → `stepFunction`). Absent for a guide about a page with no function list (gate, metadata, …).

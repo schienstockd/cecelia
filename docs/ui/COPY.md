@@ -25,6 +25,7 @@ explanation belongs in `docs/`, which is where it actually gets looked up.
 | Empty state (`.cc-empty`) | one line; a following action, not a rationale. **Exception:** the two *first-run* states (no projects / no images) get title + ≤2 lines + one CTA — bounded in *Onboarding*, which is the rule for them |
 | Gesture line (`.cc-gesture-line`) | one line naming the gesture: `drag lassoes · Shift-drag a rectangle`. Verbs and keys, no reasons |
 | Guide step (`lib/guides/*.ts`) | **the second carve-out**, and bounded the same way: an optional short `title`, **one** sentence of `text` (≤140 chars), plus **at most four** imperative `bullets` (≤110 chars each). Enforced by `lib/guides/guides.test.ts`. Same reasoning as the first-run states — a guide step is read once, by someone who does not yet know the app, and then never again; it is not sitting on a page they use daily. Anything past the shape is what the budget exists to stop. See *Guides* |
+| Guide idea card (`GuideDef.idea`) | the concept a page assumes, shown as the guide's first card: one sentence (≤140 chars) plus **at most two** bullets (≤110 chars). A card, not an essay; no outside links. Write one only where the clicks make no sense without it |
 
 Rewriting long copy short is always in scope — it does not need its own task. When you catch yourself
 explaining, put it in the relevant `docs/<AREA>.md` and leave the UI silent.
