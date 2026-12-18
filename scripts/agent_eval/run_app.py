@@ -10,6 +10,11 @@ set (`app_project.py`) and a one-line brief. Everything it does lands in the cop
 `pixi run guide-run <guide>` (`guide_run.py`) is the usual way in: it picks the guide's test project,
 writes the brief and the root, and logs the cost.
 
+`prepare` builds the copy and `launch` runs the agent on it; `--viewers` opens one headed pop-out viewer
+per copy image in between (`open_viewers.mjs`) and closes them after, so `set_viewer_view` and
+`seek_roi` have a window to answer (docs/todo/RECIPE_AGENT_RUNS_PLAN.md Decision 7). `--measured`
+starts the run on the source's measured segmentations (nothing made after them) instead of raw images.
+
 Writes into `--root`: run.json (the copy), mcp.json, trace.jsonl (stream-json, written live — tail it
 to supervise), stderr.log, record.json, decisions.json. The source project is canaried: a file
 changed or removed under it during the run is a failure (bar the bookkeeping the app rewrites when
@@ -32,6 +37,7 @@ import pathlib
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -44,7 +50,7 @@ import run_record  # noqa: E402
 import score  # noqa: E402
 import trace_view  # noqa: E402
 from cecelia.effectiveness import claude_cli  # noqa: E402
-from cecelia.effectiveness.proc_tree import exit_on_sigterm  # noqa: E402
+from cecelia.effectiveness.proc_tree import exit_on_sigterm, kill_tree, popen_tree  # noqa: E402
 from cecelia.utils import vn_versioning  # noqa: E402
 from cecelia.utils.atomic_io import write_json_atomic  # noqa: E402
 from cecelia.utils.loopback import default_base_url  # noqa: E402
@@ -201,7 +207,59 @@ def _stop(proc: subprocess.Popen) -> int:
         return proc.wait()
 
 
-def run(a) -> dict:
+VIEWER_TOOLS = ("set_viewer_view", "open_in_viewer", "seek_roi")
+
+
+def start_viewers(base: str, config_dir: str, project: str, images: list[str], timeout_s: float = 300,
+                  node: str = "node") -> tuple[subprocess.Popen | None, dict]:
+    """A main window on the copy and one headed pop-out viewer per copy image (`open_viewers.mjs`), held
+    open until `stop_viewers`. Returns the process and what opened: {main, opened, failed} or {error}.
+    A tool whose window did not open is out of scope for the run (RECIPE_AGENT_RUNS_PLAN Decision 7):
+    `open_in_viewer` needs the main window, `set_viewer_view` and `seek_roi` every pop-out."""
+    argv = [node, str(HERE / "open_viewers.mjs"), "--base", base, "--config-dir", config_dir, "--project", project]
+    for im in images:
+        argv += ["--image", im]
+    try:
+        # its own session: node starts a Chromium tree, which `stop_viewers` must take down with it
+        proc = popen_tree(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                          encoding="utf-8", cwd=str(REPO))
+    except OSError as e:
+        return None, {"error": str(e), "outOfScope": list(VIEWER_TOOLS)}
+    line: list[str] = []
+    reader = threading.Thread(target=lambda: line.append(proc.stdout.readline()), daemon=True)
+    reader.start()
+    reader.join(timeout_s)
+    try:
+        got = json.loads(line[0]) if line and line[0].strip() else {"error": f"no answer in {timeout_s:.0f} s"}
+    except json.JSONDecodeError:
+        got = {"error": f"unreadable answer: {line[0][:200]}"}
+    if got.get("error"):
+        out = set(VIEWER_TOOLS)
+    else:
+        out = set() if got.get("main") is True else {"open_in_viewer"}
+        if got.get("failed") or set(got.get("opened") or []) != set(images):
+            out |= {"set_viewer_view", "seek_roi"}
+    if out:
+        got["outOfScope"] = [t for t in VIEWER_TOOLS if t in out]
+    return proc, got
+
+
+def stop_viewers(proc: subprocess.Popen | None) -> None:
+    """Close the windows: stdin closing ends `open_viewers.mjs`, which closes its browser; if it has not
+    within 15 s, its whole tree (node and Chromium) is killed."""
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.stdin.close()
+        proc.wait(timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        kill_tree(proc, term_grace=5)
+
+
+def prepare(a) -> dict:
+    """Build the run's copy, mcp.json and prompt, and snapshot the source for the canary — no agent
+    yet. `launch` runs the agent on it; anything that needs the copy before the agent starts (the
+    viewer windows) goes between the two."""
     root = pathlib.Path(a.root).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
     projects_dir = pathlib.Path(a.projects_dir).expanduser()
@@ -214,7 +272,9 @@ def run(a) -> dict:
                               text=True).stdout.strip() or None
     name = f"Agent run {stamp}"
     info = {**app_project.build(projects_dir, a.source_project, a.image, name, a.knowledge,
-                                attributes=getattr(a, "keep_attributes", False)), "projectName": name}
+                                attributes=getattr(a, "keep_attributes", False),
+                                results=getattr(a, "results", False),
+                                measured=getattr(a, "measured", False)), "projectName": name}
     write_json_atomic(root / "run.json", info, indent=2)
     mcp_path = root / "mcp.json"
     write_json_atomic(mcp_path, mcp_config(a.api_url, info["projectUid"], a.prefix, a.discovery,
@@ -225,6 +285,17 @@ def run(a) -> dict:
     prompt = CONTEXT.format(name=name, n=len(info["images"]), **info) + a.brief
     workdir = root / "cwd"                               # empty: no CLAUDE.md, no repo to read
     workdir.mkdir(exist_ok=True)
+    return {"root": root, "projectsDir": projects_dir, "srcRoot": src_root, "before": before,
+            "stamp": stamp, "startedUtc": started_utc, "codeSha": code_sha, "info": info,
+            "mcpPath": mcp_path, "prompt": prompt, "workdir": workdir}
+
+
+def launch(a, prep: dict, viewers: dict | None = None) -> dict:
+    """Run the agent on a prepared copy and write record.json. `viewers` is what `start_viewers`
+    opened, for the record."""
+    root, projects_dir, src_root, before = prep["root"], prep["projectsDir"], prep["srcRoot"], prep["before"]
+    stamp, started_utc, code_sha, info = prep["stamp"], prep["startedUtc"], prep["codeSha"], prep["info"]
+    mcp_path, prompt, workdir = prep["mcpPath"], prep["prompt"], prep["workdir"]
 
     cmd = build_command(a.claude, mcp_path, a.budget_usd, a.model)
     t0 = time.time()
@@ -257,7 +328,7 @@ def run(a) -> dict:
         trace["rateLimited"] = claude_cli.limit_in_text((root / "stderr.log").read_text(encoding="utf-8", errors="replace"))
     rec = {"startedAt": stamp, "startedAtUtc": started_utc, "codeSha": code_sha, "wallS": wall, "exitCode": rc, "timedOut": timed_out,
            "guide": a.guide or None, "checklist": a.check or [], "knowledgeOn": bool(a.knowledge), "discovery": a.discovery, "brief": a.brief, "prompt": prompt, "budgetUsd": a.budget_usd, "copy": info,
-           "trace": trace, "canary": canary,
+           "trace": trace, "canary": canary, "viewers": viewers,
            "rateLimited": claude_cli.rate_limit_note(trace["rateLimited"]) if trace["rateLimited"] else None}
     rec["agent"], rec["reference"] = {}, {}
     for im in info["images"]:
@@ -282,6 +353,22 @@ def run(a) -> dict:
     return rec
 
 
+def run(a) -> dict:
+    """Build the copy, open its viewers when asked (`--viewers`), run the agent, close the viewers."""
+    prep = prepare(a)
+    proc, viewers = None, None
+    if getattr(a, "viewers", False):
+        if not a.dev_dir:
+            raise SystemExit("--viewers needs --dev-dir: the viewer windows sign in with that instance's token")
+        proc, viewers = start_viewers(a.viewer_base or a.api_url, a.dev_dir, prep["info"]["projectUid"],
+                                      [im["imageUid"] for im in prep["info"]["images"]])
+        print(json.dumps({"viewers": viewers}), flush=True)
+    try:
+        return launch(a, prep, viewers)
+    finally:
+        stop_viewers(proc)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--projects-dir", required=True)
@@ -297,6 +384,14 @@ def main(argv=None) -> int:
     ap.add_argument("--root", required=True)
     ap.add_argument("--brief", default=DEFAULT_BRIEF)
     ap.add_argument("--brief-file", default=None, help="read the brief from a file (a scenario set's, compare.py)")
+    ap.add_argument("--results", action="store_true",
+                    help="carry each image's segmentations and everything made from them into the copy")
+    ap.add_argument("--measured", action="store_true",
+                    help="carry each segmentation as measuring left it (labels + measured cell table, nothing after)")
+    ap.add_argument("--viewers", action="store_true",
+                    help="open one headed pop-out viewer per copy image before the agent starts (needs --dev-dir)")
+    ap.add_argument("--viewer-base", default=None,
+                    help="the app URL the viewer windows load (default --api-url: prod serves the frontend there)")
     ap.add_argument("--keep-attributes", action="store_true",
                     help="keep the images' attributes on the copy (a scenario set's group / replicate)")
     ap.add_argument("--dev-dir", default=None,

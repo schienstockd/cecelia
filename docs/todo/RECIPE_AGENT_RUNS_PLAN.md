@@ -1,7 +1,8 @@
 # Recipe agent runs — one guide run per non-intravital recipe, to drive new MCP tools on untested paths
 
-**Status:** **parked** (2026-12-16), not started. On 2026-12-18 the tools it waits on had all
-merged (listed in Decision 6); the runs are on hold at the maintainer's word, and P0 can go ahead.
+**Status:** **in progress** (2026-12-18): the tools it waits on have all merged (listed in
+Decision 6), P0 is built, and the maintainer cleared the P1 runs once P0 and the validation-record
+plan have merged.
 Reopens [`GUIDE_RUNS_PLAN.md`](GUIDE_RUNS_PLAN.md) narrowly, as a plumbing check, not as the reasoning score that
 [`SYNTHETIC_AUDIT_VERDICT.md`](SYNTHETIC_AUDIT_VERDICT.md) §3 dropped. Started from an outside review
 that asked for "a pre-release behavioural eval" of the agent tools.
@@ -94,49 +95,64 @@ analysis.
 7. **A viewer is open on every image of the run's copy, on that run's port.** `set_viewer_view`
    answers `no_viewer` when no window shows that exact (project, image) (`api/src/viewer_request.jl`),
    which is neither a bug nor a pass. The agent picks the image, so one pop-out viewer per image
-   (few-marker has 5), opened by the session running the round, on the run's own port slot. Headed,
+   (few-marker has 5), opened by the session running the round, on the run's own port slot.
+   `open_in_viewer` is answered only by the project's MAIN window (`frontend/src/stores/ws.ts`: a
+   pop-out never answers `viewer:open`), so a main window on the copy is open too. Headed,
    not headless: headless Chromium gets no WebGPU device, so the tools would fail on the test setup.
    Start from docshots' viewer recipe (`scripts/docshots/capture.mjs`, `VIEWER_ARGS`), not a new
    launcher; `board_render.py` blocks `ws://`, which the viewer needs. That needs the
-   copy to exist before `claude -p` starts: the compare path already builds it at `setup`; `run_app.run`
-   builds it and launches in one call, so P0 splits that (build, then launch). A run without the tabs
-   marks the viewer tools (`set_viewer_view`, `open_in_viewer`, `seek_roi`) out of scope for that run.
+   copy to exist before `claude -p` starts. Both paths build it inside `run_app.py` (the compare arm
+   too: `compare.setup` only imports the set), which built and launched in one call, so P0 splits
+   that (build, then launch). A tool whose window did not open is out of scope for that run:
+   `open_in_viewer` without the main window, `set_viewer_view` and `seek_roi` without every pop-out.
 8. **Budget:** `--budget-usd 5` per run (the 10-09 runs cost $3.6–4.0 without the why turn). Expect
    $15–30 in all, plus the maintainer's review of three run records.
 
 ## Phases
 
-### P0 — test projects
+### P0 — test projects (built 2026-12-18)
 
-- Add `guide_projects.json` entries for `few-marker-tissue` (`nUVWZ6`, set `test`) and
-  `multiplex-tissue` (`mjphFQ`, a crop of image `3BprTf` that is already segmented), each with a
+- **`guide_projects.json`:** `few-marker-tissue` (`nUVWZ6`, set `7G2oE4` "test", 5 images, raw) and
+  `multiplex-tissue` (`mjphFQ`, set `xxHqjQ`, image `3BprTf` only, `measured: true`), each with a
   short `checklist`. The multiplex run starts on labels (decided 2026-12-17): a 60-channel
-  segmentation could use up the $5 before the run reaches the tools that need labels. P0 cuts the
-  crop inside the run's copy and segments it there before the agent starts, with Cecelia's own steps
-  and the model and channels of the `cells` labels `3BprTf` already has, recorded in the run record.
-  The copy then holds only the segmented crop: crops are new images and labels stay on the source
-  (`cropImage.json`), so a raw `3BprTf` left beside it would invite the 60-channel segmentation the
-  crop avoids. `scripts/agent_eval/crop.py` doesn't fit: it writes a raw window and a track
-  reference, no labels.
-- Migration goes through `scenario-compare setup --preset migration_2d --arm app:vague` (one agent arm;
-  `compare.py` takes a single arm, `migration_2d.toml` already sets `agent_usd = 5.0`). `guide-run`
-  cannot score it: its brief asks for no `RESULT` line, and `score_scenario.py` scores only a
-  comparison arm.
-- Split `run_app.run` so the copy is built before the agent launches (Decision 7), and open one
-  headed pop-out viewer per image on the run's port slot (the compare arm's slot for migration, not
-  the maintainer's app).
+  segmentation could use up the $5 before the run reaches the tools that need labels. No new crop
+  was needed: `3BprTf` is itself a 929 × 1312 crop of a whole tissue (`crop_source_uid`, `crop_box`
+  in its metadata) and already carries `cells` labels (cpsam on DAPI + CD45). `measured: true` copies
+  the segmentation as segmenting + measuring left it (`app_project.build(measured=True)`): the label
+  store and the cell table's measured features, with no obs columns but the `pass` column measuring
+  writes (`MEASURE_OBS_COLUMNS`), no `af_` features, no UMAP
+  embeddings, no sidecars and no QC. The source has those from its finished analysis, and they would
+  leave the checklist done before the agent starts. Measured, not bare labels: the multiplex guide's
+  only measuring step is segment + measure, so a bare label store would send the agent into a new
+  segmentation.
+- **Migration** goes through `scenario-compare setup --preset migration_2d --arm app:vague` (one
+  agent arm; `migration_2d.toml` already sets `agent_usd = 5.0`). `guide-run` cannot score it: its
+  brief asks for no `RESULT` line, and `score_scenario.py` scores only a comparison arm.
+- **`run_app.py` split:** `prepare` builds the copy, `launch` runs the agent. `--viewers` opens a
+  main window on the copy and one headed pop-out viewer per copy image in between (`scripts/agent_eval/open_viewers.mjs`, on
+  `viewerArgs` in `scripts/lib/chromium.mjs`, the docshots recipe), closes them after, and records
+  what opened; a tool whose window did not open is listed as out of scope (Decision 7).
+  `guide-run --dev-dir --viewers` and the compare app arm pass it on.
+- **Where the runs happen:** an isolated instance (own `CECELIA_DEV_DIR` whose `custom.toml` names
+  its own projects folder, `CECELIA_PORT_SLOT` ≥ 1, `pixi run prod` after `pixi run build`). The
+  two source projects are copied into that projects folder first: `nUVWZ6` whole, `mjphFQ`
+  trimmed to set `xxHqjQ` and `3BprTf`. A dry setup on 2026-12-18 (slot 3) built both copies with no
+  agent: the main window and every pop-out opened, and the multiplex copy held `3BprTf` with its
+  `cells` labels and measured table only (808 cells, 76 features; `3BprTf` has no `pass` column, so
+  keeping it changes nothing there).
 
 ### P1 — the three runs
 
 Migration, then few-marker, then multiplex, each after the previous record has been read. Stop the
 round after two runs if both found nothing **and** both reached most of the tools in scope for that run (Decision 6: the nine reachable ones, less
-the three viewer tools when it had no viewer tabs).
+the tools its record lists as out of scope).
 
 ### P2 — findings
 
 Each finding goes to an issue (or to the judge's `agent_run_finding`), one fix per PR, as usual.
-Record what each recipe's run reached (the last step that worked) in this plan, so the next round
-starts from there.
+Each run leaves a validation entry (`docs/todo/VALIDATION_RECORD_PLAN.md` Decision 3): its
+checklist of tools reached, not exercised or out of scope, its findings with issue numbers, and the
+last step that worked, so the next round starts from there.
 
 ## When to run it
 
