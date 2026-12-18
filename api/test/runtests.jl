@@ -87,6 +87,7 @@ include(joinpath(@__DIR__, "..", "..", "app", "test", "fixture_registry.jl"))
 # pattern as app/test/suite/*.jl). The extracted file loads at top level here, so any helpers
 # defined earlier (_post, api_fixture, api_have_fixture) are still in scope (lexical include).
 include(joinpath(@__DIR__, "suite", "payload_and_query.jl"))
+include(joinpath(@__DIR__, "suite", "intensity_sources.jl"))
 include(joinpath(@__DIR__, "suite", "import_immunemap.jl"))
 
 # ── Admin + install/update + app-lifecycle API testsets ─────────

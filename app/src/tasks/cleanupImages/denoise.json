@@ -19,6 +19,7 @@
   "env": ["local"],
   "resource_pool": "gpu",
   "outputValueName": "denoised",
+  "intensityCalibrated": false,
   "params": [
     {
       "key": "valueName",

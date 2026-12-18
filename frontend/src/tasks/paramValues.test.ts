@@ -1,13 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildParamValues, flattenParams, missingParamKeys,
-  preferredValueName, isKnownValueNameField, VALUE_NAME_FIELDS, isChosenValueName, autoValueName,
+  preferredValueName, isKnownValueNameField, VALUE_NAME_FIELDS, isChosenValueName, autoValueName, preselectVersion,
   resolveInitialParams, valueNameOptions, imageNamesForField,
   showIfSatisfied, showIfKeys, scopeValueName, scopeValueNames, siblingKeyOfType, popRefList, segmentationKey,
   missingRequired, groupOrderKeysFor, newEntryDefaults,
   paramAppliesToImages, paramApplies, resolveParamTip, findParamByKey, clampParamsToSpec,
   rescaleUmDefaults, topLevelDefaults, scaledParamDefault, type UmDefaulted } from './paramValues'
 import cellNeighbours from '../../../app/src/tasks/spatialAnalysis/cellNeighbours.json'
+import measureLabels from '../../../app/src/tasks/segment/measure_labels.json'
 import type { TaskDef, ParamValues, ParamDef } from './types'
 import type { CciaImage } from '../stores/project'
 
@@ -273,6 +274,35 @@ describe('buildParamValues — repeatable group entries', () => {
     const flat = flattenParams(AF_DEF, buildParamValues(AF_DEF, saved))
     expect(flat.afCombinations).toEqual(saved.afCombinations)
     expect(missingParamKeys(AF_DEF, flat)).toEqual([])
+  })
+})
+
+describe('preselectVersion', () => {
+  // The measure form read intensities from the ACTIVE version, so an image on `denoised` was measured on
+  // denoised pixels, which read dim signal low by an image-dependent amount.
+  const DENOISED = { activeValueName: 'denoised', intensitySources: { denoised: 'driftCorrected' } }
+  const measure = measureLabels as unknown as TaskDef
+  const intensityParam = measure.params.find(p => p.key === 'intensityValueName')!
+
+  it('the measure spec marks its intensity picker preferCalibrated', () => {
+    expect(intensityParam.preferCalibrated).toBe(true)
+  })
+  it('an intensity picker on a denoised image preselects the version it was denoised from', () => {
+    expect(autoValueName('default', 'default', ['default', 'driftCorrected', 'denoised'], undefined,
+                         preselectVersion(intensityParam, [DENOISED]))).toBe('driftCorrected')
+  })
+  it('any other version picker still preselects the active version', () => {
+    expect(preselectVersion({}, [DENOISED])).toBe('denoised')
+  })
+  it('an active version that does not change intensities is kept', () => {
+    expect(preselectVersion(intensityParam, [{ activeValueName: 'driftCorrected', intensitySources: {} }]))
+      .toBe('driftCorrected')
+  })
+  it('keeps the active version when no source lines up, or the selected images disagree', () => {
+    expect(preselectVersion(intensityParam, [{ activeValueName: 'driftCorrected', intensitySources: { driftCorrected: '' } }]))
+      .toBe('driftCorrected')
+    expect(preselectVersion(intensityParam, [DENOISED, { activeValueName: 'denoised', intensitySources: { denoised: 'default' } }]))
+      .toBe('denoised')
   })
 })
 
