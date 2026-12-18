@@ -152,6 +152,12 @@ pass and the fix window's own steps and limit waits (`cron_pass.sh`, `auto_fix.p
 - **P2 (two weeks of nights)**: check from the same sources as above: parked sessions done per night,
   fix sessions per night, limit stops per parked session, the window gauge at 09:00. Compare with
   6–17 Dec.
+- **Open: the agent eval's night run** (`AGENT_OVERNIGHT_PLAN.md` P4, built, not enabled). Its own
+  00:30 timer would share the cron lock with the fix: skipped when the fix holds it, or making the
+  fix wait when parked work still runs at 00:30, the race this plan removes. Before it is enabled
+  the tick gets a step for it, and a slot to decide with the maintainer against the whole order:
+  the weekly pass shares the lock too (Tuesday's D2 order, the overdue pass first by D6), and
+  before the fix it takes the fix's window.
 
 ## Kill criterion
 

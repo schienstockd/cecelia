@@ -153,9 +153,10 @@ publish gate.
    Only the generator writes the file, so parallel PRs never conflict on it. That conflict is why
    `docs/TODO.md` dropped its hand-kept "Fixed" log.
 8. **Run by the weekly judge, before the pass.** `cron_pass.sh` runs `pixi run requests` first, on
-   the same timer (`weekly-judge.timer`, Tuesday 23:59), lock and machine as the local store. The
-   post-pass steps run only when the pass succeeds, after any usage-limit waits and behind
-   `judge-review --auto`'s window. Plain code needs neither, so it does not wait on them, and a
+   the same run (`weekly-judge.service`, which the night scheduler's `night.timer` starts on Tuesday
+   night after the parked sessions, or first thing a later night when it is overdue), lock and
+   machine as the local store. The post-pass steps run
+   only when the pass succeeds, after any usage-limit waits. Plain code needs neither, so it does not wait on them, and a
    failed pass doesn't skip it. `JUDGE_REQUESTS=0` in the unit skips it, and it logs to
    `cron/requests-*.log`.
 9. **Linked where a reader looks.** From `docs/PROVENANCE.md` and the README's *How this software
