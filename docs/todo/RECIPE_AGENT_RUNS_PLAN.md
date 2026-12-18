@@ -1,7 +1,8 @@
 # Recipe agent runs — one guide run per non-intravital recipe, to drive new MCP tools on untested paths
 
-**Status:** **parked** (2026-12-16), not started. Reopens [`GUIDE_RUNS_PLAN.md`](GUIDE_RUNS_PLAN.md)
-narrowly, as a plumbing check, not as the reasoning score that
+**Status:** **parked** (2026-12-16), not started. On 2026-12-18 the tools it waits on had all
+merged (listed in Decision 6); the runs are on hold at the maintainer's word, and P0 can go ahead.
+Reopens [`GUIDE_RUNS_PLAN.md`](GUIDE_RUNS_PLAN.md) narrowly, as a plumbing check, not as the reasoning score that
 [`SYNTHETIC_AUDIT_VERDICT.md`](SYNTHETIC_AUDIT_VERDICT.md) §3 dropped. Started from an outside review
 that asked for "a pre-release behavioural eval" of the agent tools.
 
@@ -20,10 +21,15 @@ analysis.
   and filed four MCP plumbing bugs: #2945 `add_analysis_board` pop type, #2946 `set_viewer_view`
   colormap, #2947 stale colour after `set_gate`, #2948 empty board on open.
 - **New agent tools have landed since then with no agent run against them:** scratch views S2–S4 and
-  bounds (#2968, #2969, #2983, #2984), `replace_gate` (#2991) and agent ROI sets (#3050). Queued for
-  the 2026-12-16 park release: `add_to_canvas` with `replaces:`, stickies, Send to board, opening an
-  image in the viewer (`open_in_viewer`), overlays in `set_viewer_view` and `seek_roi`.
-- **Every agent run so far was intravital.** `guide_projects.json` knows only `intravital-timelapse`.
+  bounds (#2968, #2969, #2983, #2984; approval-only, Decision 6), `replace_gate` (#2991) and agent ROI sets (#3050). Queued for
+  the 2026-12-16 park release, all merged by 12-17: `add_to_canvas` with `replaces:` (#3077), plot
+  notes, opening an image in the viewer (`open_in_viewer`), overlays in `set_viewer_view` and
+  `seek_roi` (#3070), and `record_roi_movies` (#3105). Send to board (#3083) is a UI button, not a
+  tool. Four of these can't be reached by the runner as it stands (Decision 6).
+- **Every guide run and scenario-set run so far was intravital.** `guide_projects.json` knows only
+  `intravital-timelapse`. The one agent run on other data is the 2026-12-08 claim test on the
+  PhenoCycler project `mjphFQ` ([`AGENT_SCRATCH_PLAN.md`](AGENT_SCRATCH_PLAN.md)). It tested keeping
+  and quoting numbers through `run_scratch` and `promote_scratch`, not a recipe's steps.
   `SYNTHETIC_AUDIT_VERDICT.md` §10 found that every `testedOn` in `maturityRecords.ts` is intravital,
   synthetic or a fixture, and that the other recipes have no end-to-end known-answer test.
 - **No nightly run.** The `agent-eval-night` timer (`cron_night.sh`, `AGENT_OVERNIGHT_PLAN` P4) was
@@ -66,8 +72,22 @@ analysis.
    `guide_projects.json` entry then. Not a `NEEDS.toml` request: that list is for data a test skips
    on. A run on intravital data relabelled as this recipe would only repeat intravital.
 6. **A clean run counts only if it reached the new tools.** Nothing in the briefs points at them, and
-   none of the four recipe guides in `mcp/cecelia_mcp/guides.json` names `replace_gate`, ROI sets,
-   `seek_roi`, `add_to_canvas`, stickies or `set_viewer_view`. Each record lists which new tools the
+   none of the four recipe guides in `mcp/cecelia_mcp/guides.json` names any of them. Only the
+   `which-plot` guide names `add_to_canvas` (checked 2026-12-18). The checklist, by name in
+   `mcp/cecelia_mcp/tools.json`:
+   - ROI sets: `add_roi_set`, `get_rois`, `propose_roi_label`
+   - viewer: `open_in_viewer`, `seek_roi`, `set_viewer_view` (overlays)
+   - canvas: `add_to_canvas` (with `replaces:`), `add_plot_note`, `get_plot_notes`
+
+   **Approval-only, not reachable today:** `replace_gate`, `run_scratch`, `promote_scratch` (and the
+   scratch views behind it) and `record_roi_movies` are `@_approved_tool`. They are registered only
+   when a user approves each call (`user_approves_each_call()` in `mcp/cecelia_mcp/autonomous.py`:
+   GUI or no-GUI mode, "never the agent-eval runner"), and `run_app.py` sets neither mode. Reaching
+   them means running the round in GUI mode with no one approving, against that rule; that is the
+   maintainer's call (open, below). Until then they are **out of scope**, not "not exercised", and
+   the stop rule (P1) counts only the nine above.
+
+   Each record lists which of these the
    run called (`run_app.py` `summarise_trace` tool calls). A tool no run called is **not exercised**,
    not passed. If most stay unexercised after the round, that is itself the finding: the guides do
    not lead to them, which is the maintainer's call (guide text), not a reason to add hints.
@@ -89,7 +109,15 @@ analysis.
 ### P0 — test projects
 
 - Add `guide_projects.json` entries for `few-marker-tissue` (`nUVWZ6`, set `test`) and
-  `multiplex-tissue` (`mjphFQ`, image `3BprTf` only), each with a short `checklist`.
+  `multiplex-tissue` (`mjphFQ`, a crop of image `3BprTf` that is already segmented), each with a
+  short `checklist`. The multiplex run starts on labels (decided 2026-12-17): a 60-channel
+  segmentation could use up the $5 before the run reaches the tools that need labels. P0 cuts the
+  crop inside the run's copy and segments it there before the agent starts, with Cecelia's own steps
+  and the model and channels of the `cells` labels `3BprTf` already has, recorded in the run record.
+  The copy then holds only the segmented crop: crops are new images and labels stay on the source
+  (`cropImage.json`), so a raw `3BprTf` left beside it would invite the 60-channel segmentation the
+  crop avoids. `scripts/agent_eval/crop.py` doesn't fit: it writes a raw window and a track
+  reference, no labels.
 - Migration goes through `scenario-compare setup --preset migration_2d --arm app:vague` (one agent arm;
   `compare.py` takes a single arm, `migration_2d.toml` already sets `agent_usd = 5.0`). `guide-run`
   cannot score it: its brief asks for no `RESULT` line, and `score_scenario.py` scores only a
@@ -101,7 +129,8 @@ analysis.
 ### P1 — the three runs
 
 Migration, then few-marker, then multiplex, each after the previous record has been read. Stop the
-round after two runs if both found nothing **and** both reached most of the new tools (Decision 6).
+round after two runs if both found nothing **and** both reached most of the tools in scope for that run (Decision 6: the nine reachable ones, less
+the three viewer tools when it had no viewer tabs).
 
 ### P2 — findings
 
@@ -121,8 +150,26 @@ starts from there.
 - **If the runs that reached the new tools found nothing** (the P1 stop rule): first contact is not
   where the bugs are either. Stop; leave plumbing to the deterministic MCP tests
   (`mcp/tests/test_server.py`). Runs that did not reach them say nothing either way.
-- **If the multiplex run cannot get past segmentation in budget:** move it to a pre-segmented
-  fixture cut, so the run reaches the tools downstream of labels.
+- **If the multiplex run on the segmented crop still cannot reach the label tools in budget:** read
+  the trace first. If it segmented again, that is the finding (the guide or the copy sent it there);
+  otherwise record the last step that worked. Don't raise the budget.
+
+## Open for the maintainer
+
+- **Approval-only tools in the round.** Either mode that offers `replace_gate`, `run_scratch`,
+  `promote_scratch` and `record_roi_movies` changes more than those four, and no one would approve
+  the calls:
+  - **GUI mode** (`CECELIA_MCP_GUI`) locks to the project last opened in the run's backend instead of
+    the copy, tells the agent there is no output-name prefix while still enforcing the one
+    `run_app.py` sets, swaps in the GUI instructions, turns on the write-check refusals, and moves
+    gating and figure calls to the observer's copies (`mcp/cecelia_mcp/autonomous.py`
+    `check_project`, `autonomous_server.py` `get_lock`).
+  - **No-GUI mode** (`CECELIA_MCP_NO_GUI`) keeps the lock and prefix, but adds the creation tools and
+    the no-GUI instructions, and unregisters the observer's viewer tools (`_gui_tool`).
+
+  Either way it is a different run from the one P1 describes. Recommended: leave the four out of
+  this round. Approval is what those tools rely on, and the 12-08 claim test already drove the
+  scratch pair in a session a person approved.
 
 ## Out of scope
 
