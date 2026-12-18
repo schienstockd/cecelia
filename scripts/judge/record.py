@@ -87,6 +87,9 @@ def verify_verdict(verdict: str | None, b: dict) -> str | None:
 IMPACTS = ("result", "user", "convention", "perf", "hygiene")
 #: The impacts worth a fix session and an issue. `perf` and `hygiene` go to the report's digest instead.
 FIX_IMPACTS = ("result", "user", "convention")
+#: The impacts whose green fix PR merges on its own (`auto_fix.merges_itself`): a `result` one changes
+#: what an analysis reports, so the owner reads it first.
+AUTO_MERGE_IMPACTS = ("user", "convention")
 
 
 def impact(b: dict) -> str | None:

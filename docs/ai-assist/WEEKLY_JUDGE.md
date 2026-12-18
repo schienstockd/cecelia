@@ -512,15 +512,19 @@ jobs don't gate a fix PR (`NON_GATING_RE`): it neither waits for nor counts them
 arm64 pool often takes no job at all (11 of the 20 fix PRs of 2026-12-16..17 were red from macOS
 alone). `main` and `verify-macos` still run them on every merge, and the PR shows their state. `main`'s
 ruleset still requires them to merge, so each nightly run, at its start and its end, re-runs the cancelled
-jobs of every open fix PR none of whose gating checks failed (`rerun_cancelled`, up to `CANCELLED_ATTEMPTS`,
-4 runs, counted by GitHub). A job no
+jobs and the red macOS ones of every open fix PR none of whose gating checks failed (`rerun_held`, up to
+`RERUN_ATTEMPTS`, 4 runs, counted by GitHub). A job no
 runner took (cancelled, no runner: `never_ran`) or whose
 log is GitHub's `BlobNotFound` storage error never ran its tests: no agent and no round, its jobs are
 re-run (`INFRA_RERUNS`, 2); still lost, the PR is left open at stage `ci-infra`, and each later run looks
 again (`recheck_infra`): green, its bugs are fixed; lost again, re-run (`INFRA_RECHECKS`, 3 runs);
 red for a real reason, conflicting or closed, it is yours. A `gh pr create` that GitHub fails (`HTTP 5xx`,
 GraphQL's *Something went wrong*) is tried again, after checking the branch's PR wasn't opened anyway. A bug
-counts as fixed only once its PR is green and mergeable. It never merges. After the agent, nothing of the worktree's
+counts as fixed only once its PR is green and mergeable. Then it sets the PR to merge on its own
+(`arm_merge`: `gh pr merge --auto --squash`, so GitHub merges once `main`'s required checks pass, macOS's
+too), unless the fix changes what is drawn (`visual`) or a bug of it has impact `result` or none
+(`merges_itself`): those wait for you, their PR body says why. A `ci-infra` PR that turns green later
+(`recheck_infra`) is set the same way. Deps and gaps PRs never merge on their own. After the agent, nothing of the worktree's
 runs outside the sandbox: recital and the commit-msg hook run from your checkout, and git with the
 hooks path pointed there. The script stops, worktree left, if the agent changed the worktree's
 `.git` pointer, `.githooks`, `.claude` or `.mcp.json` (ignored files included), if the diff touches

@@ -27,7 +27,10 @@ loginctl enable-linger "$USER"   # fire when you're not logged in
 `install-timers` (`cecelia.effectiveness.timers`) links every unit in this folder **of the judge
 worktree** into `~/.config/systemd/user` (replacing a copy or an older link; a drop-in folder such as
 `weekly-judge.service.d/` stays), stops, disables and unlinks a link into this folder whose unit main
-removed, reloads systemd and enables the timers. Run it once per machine, and again when a timer is
+removed, reloads systemd and enables the timers. A unit installed as a **copy** whose file main
+removed (the park-release, park-resume and nightly-fix / weekly-judge timers, before the night
+scheduler) is not retired: `systemctl --user disable --now <unit>`, move the file out of
+`~/.config/systemd/user`, `systemctl --user daemon-reload`. Run it once per machine, and again when a timer is
 added. Because the units are links, a merged change to one goes live at the next reset of the judge
 worktree to main (`cron_pass.sh` `--sync` / `--fix` / `--chart`, which runs `install-timers
 --links-only` after it: link, retire, reload, enable nothing) — no copying after a PR. Before this, the units were copies, and each schedule
