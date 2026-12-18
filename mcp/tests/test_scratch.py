@@ -135,6 +135,7 @@ class KernelTest(_KernelCase):
         self.assertTrue(last["ok"])
         for k in ("wall_ms", "kernel_ms", "output_chars", "value_chars", "walk_ms", "code_chars"):
             self.assertIn(k, last)
+        self.assertEqual(last["code"], "1 + 1")
 
     def test_a_second_call_while_one_runs_is_refused(self):
         t = threading.Thread(target=self.run_code, args=("import time; time.sleep(3)",))
