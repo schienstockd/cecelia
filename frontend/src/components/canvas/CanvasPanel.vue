@@ -41,7 +41,7 @@ const props = withDefaults(defineProps<{
   autoHide?: boolean
   // coord-fixed plots (gate scatter, UMAP) want a 1:1 box so the square plot fills it with no blank
   // space — snap the free-floating panel's height to its width on resize. No-op when docked (the board
-  // grid owns slot size) or collapsed.
+  // grid owns slot size).
   square?: boolean
   // set when Claude added this panel (the Workbench's agent units): the tooltip for the ✦ in the title
   claude?: string
@@ -52,8 +52,7 @@ const emit = defineEmits<{ activate: [number]; remove: [] }>()
 // box's own bindings as inherited attrs did.
 defineOptions({ inheritAttrs: false })
 
-const collapsed = ref(false)
-// 3-state chrome-visibility toggle for the auto-hide controls (local like `collapsed` — a
+// 3-state chrome-visibility toggle for the auto-hide controls (local — a
 // transient chrome preference, not a persisted plot option). Only meaningful when autoHide is on
 // and there are controls to reveal.
 //   auto    — default; controls hidden, revealed on panel hover
@@ -175,7 +174,7 @@ function fitted(a: ArrangeCmd | null): ArrangeCmd | null {
 // It TELEPORTS out of the zoomed workspace into the canvas's outer box, so it fills what you see at
 // 1:1 rather than a zoom-scaled copy of the workspace. The restore geometry is never touched: the
 // size lives in the inline width/height, which the `.maximised` rule only overrides, and `persist`
-// skips while maximised. Transient, like `collapsed`. Only where a floating canvas provides its box.
+// skips while maximised. Transient. Only where a floating canvas provides its box.
 const canvasHost = inject(CANVAS_HOST_KEY, null)
 const maximised = ref(false)
 const canMaximise = computed(() => !props.docked && !!canvasHost?.value)
@@ -204,7 +203,6 @@ function setMaximised(on: boolean) {
   maximised.value = on
   maxRo?.disconnect(); maxRo = null
   if (!on) return
-  collapsed.value = false
   measureMax()
   const host = canvasHost!.value!, sc = scrollerOf(host)
   if (typeof ResizeObserver !== 'undefined') {
@@ -258,7 +256,7 @@ let ro: ResizeObserver | null = null
 // undelivered notifications" — the line observed in the log rail. The >1px guard bounds the
 // loop but not the message: the notification is already undeliverable after the FIRST write.
 function enforceSquare() {
-  if (!props.square || props.docked || collapsed.value || maximised.value || !root.value || !mainEl.value) return
+  if (!props.square || props.docked || maximised.value || !root.value || !mainEl.value) return
   const chromeH = root.value.offsetHeight - mainEl.value.offsetHeight   // head + in-flow controls/footer + borders
   const target = mainEl.value.offsetWidth + chromeH                     // → main becomes square (w × w)
   if (Math.abs(root.value.offsetHeight - target) > 1) root.value.style.height = target + 'px'
@@ -267,7 +265,7 @@ function persist() {
   // detached = its page is hidden under <KeepAlive> (composables/useKeepAlive.ts) and measures 0×0 —
   // saving that would collapse the panel on the next mount
   if (!props.persistKey || !root.value || !root.value.isConnected) return
-  if (collapsed.value || maximised.value) return   // both sizes are transient — don't overwrite the saved one
+  if (maximised.value) return   // its size is transient — don't overwrite the saved one
   store.setGeom(props.persistKey, { x: pos.value.x, y: pos.value.y, w: root.value.offsetWidth, h: root.value.offsetHeight })
 }
 // ONE frame, one write — see `enforceSquare` for why this may not run inline in the observer
@@ -295,12 +293,12 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo
   <div :class="maximised ? 'panel-max-layer' : 'panel-max-off'">
   <div ref="root" class="panel" :data-guide="persistKey && !minimised ? `plot:${persistKey}` : undefined"
        :data-snap-panel="docked || maximised || minimised ? undefined : ''"
-       :class="{ active, collapsed, docked, maximised, minimised,
+       :class="{ active, docked, maximised, minimised,
                                           'controls-pinned': chromeMode === 'visible',
                                           'controls-hidden': chromeMode === 'hidden' }"
        :style="panelStyle" @mousedown="emit('activate', index)" v-bind="$attrs">
     <!-- title row: the WHOLE row drags (like PopulationManager); buttons stop the drag -->
-    <!-- the drag hint sits on the TITLE TEXT, not the row: the row also holds the collapse/remove
+    <!-- the drag hint sits on the TITLE TEXT, not the row: the row also holds the window/remove
          buttons, and a tip there fired on top of theirs (docs/UI.md → nested tooltips) -->
     <div class="panel-head" @mousedown.prevent="docked || maximised || startDrag($event)" @dblclick="onHeadDblClick">
       <span class="panel-title"><i v-if="!docked" class="pi pi-arrows-alt drag-icon" /><!--
@@ -312,10 +310,10 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo
       <span class="panel-spacer" />
       <!-- 3-state cycle: auto (default, hover to show) → always visible → always hidden. Only
            renders when there ARE controls to reveal and auto-hide is active. -->
-      <CcCycleButton v-if="autoHide && hasControls() && !collapsed"
+      <CcCycleButton v-if="autoHide && hasControls()"
                      class="panel-btn" v-model="chromeMode" :options="CHROME_OPTIONS"
                      @mousedown.stop />
-      <AddToKiwiButton v-if="isLivePlot && !collapsed" class="panel-btn" size="dense"
+      <AddToKiwiButton v-if="isLivePlot" class="panel-btn" size="dense"
                        :kiwi-ref="{ kind: 'plot', plotId: persistKey! }" />
       <PlotNotesButton v-if="notesKey" class="panel-btn" :plot-id="notesKey" />
       <button v-if="canMinimise" class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-minimise"
@@ -326,10 +324,6 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo
               v-tooltip.bottom="maximised ? 'Restore' : 'Maximise'" @mousedown.stop @click.stop="toggleMaximise">
         <i :class="maximised ? 'pi pi-window-minimize' : 'pi pi-window-maximize'" />
       </button>
-      <button v-if="!docked && !maximised" class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-collapse" v-tooltip.bottom="collapsed ? 'Expand' : 'Collapse'"
-              @mousedown.stop @click.stop="collapsed = !collapsed">
-        <i :class="collapsed ? 'pi pi-chevron-down' : 'pi pi-chevron-up'" />
-      </button>
       <template v-if="removable">
         <span class="cc-toolbar-sep" />
         <button class="panel-btn cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense panel-remove" v-tooltip.bottom="'Remove this plot'"
@@ -339,19 +333,19 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo
       </template>
     </div>
     <!-- IN-FLOW controls (auto-hide OFF, e.g. the gate-drawing page): own rows so they never clip -->
-    <div v-if="!autoHide && slots.actions && !collapsed" class="panel-controls cc-row cc-row-tight inflow"><slot name="actions" /></div>
+    <div v-if="!autoHide && slots.actions" class="panel-controls cc-row cc-row-tight inflow"><slot name="actions" /></div>
     <!-- body always gets the whole box; in auto-hide mode the controls overlay it (see .cc-panel-controls) -->
-    <div v-show="!collapsed" ref="mainEl" class="panel-main">
+    <div ref="mainEl" class="panel-main">
       <div ref="bodyEl" class="panel-body"><slot /></div>
       <template v-if="autoHide">
         <div v-if="slots.actions" class="panel-controls cc-row cc-row-tight cc-panel-controls"><slot name="actions" /></div>
         <div v-if="slots.footer" class="panel-foot cc-panel-controls bottom"><slot name="footer" /></div>
       </template>
     </div>
-    <div v-if="!autoHide && slots.footer && !collapsed" class="panel-foot inflow"><slot name="footer" /></div>
-    <!-- 8-handle resize frame — shared with `FloatingPanel` via `useResizeHandles`. Docked/collapsed
-         panels don't resize (docked = grid slot owns the size; collapsed = height is transient). -->
-    <template v-if="!docked && !collapsed && !maximised">
+    <div v-if="!autoHide && slots.footer" class="panel-foot inflow"><slot name="footer" /></div>
+    <!-- 8-handle resize frame — shared with `FloatingPanel` via `useResizeHandles`. Docked panels
+         don't resize (the grid slot owns the size), nor does a maximised one. -->
+    <template v-if="!docked && !maximised">
       <div class="panel-edge panel-edge-n" @pointerdown="e => onResizeDown(e, { n: true })" />
       <div class="panel-edge panel-edge-s" @pointerdown="e => onResizeDown(e, { s: true })" />
       <div class="panel-edge panel-edge-e" @pointerdown="e => onResizeDown(e, { e: true })" />
@@ -386,8 +380,6 @@ onBeforeUnmount(() => { squareFrame.cancel(); ro?.disconnect(); ro = null; maxRo
 .panel.maximised .panel-head { cursor: default; }
 /* minimised: hidden in place, size kept (nothing re-lays-out, the plot keeps rendering) — see `minimise` */
 .panel.minimised { visibility: hidden; pointer-events: none; }
-/* collapsed: box shrinks to just the header (overrides any inline/resized height); handles hidden via v-if */
-.panel.collapsed { height: auto !important; min-height: 0 !important; }
 .panel-head { display: flex; align-items: center; gap: var(--cc-space-sm); padding: var(--cc-head-pad); cursor: move;
   border-bottom: 1px solid var(--cc-border); background: var(--cc-surface-2); }
 /* min-width:0 lets the title shrink; the text span truncates so it never shoves the head buttons */
