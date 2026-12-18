@@ -532,6 +532,25 @@ class TestAppProject(unittest.TestCase):
                    for im in info["images"]}
             self.assertEqual(got, {"imgA": hubmap, "imgB": own, "imgC": None})
 
+    def test_a_series_path_copies_its_whole_store(self):
+        """bioformats2raw's layout (as an import writes it): `filepath` names the series, the OME-XML
+        the tasks read sits at the store root. A copy without it fails segmentation on every image."""
+        with tempfile.TemporaryDirectory() as d:
+            projects = pathlib.Path(d)
+            store = projects / "SRC" / "0" / "imgA" / "ccidImage.ome.zarr"
+            (store / "0" / "0").mkdir(parents=True)
+            (store / "OME").mkdir()
+            (store / "OME" / "METADATA.ome.xml").write_text("<OME/>", encoding="utf-8")
+            (projects / "SRC" / "1" / "imgA").mkdir(parents=True)
+            (projects / "SRC" / "1" / "imgA" / "ccid.json").write_text(json.dumps(
+                {"uid": "imgA", "filepath": {"default": "ccidImage.ome.zarr/0", "_active": "default"}}), encoding="utf-8")
+            info = app_project.build(projects, "SRC", ["imgA"], "Agent run x")
+            copy = pathlib.Path(info["projectDir"]) / "0" / info["images"][0]["imageUid"] / "ccidImage.ome.zarr"
+            self.assertEqual((copy / "OME" / "METADATA.ome.xml").read_text(encoding="utf-8"), "<OME/>")
+            self.assertTrue((copy / "0" / "0").is_dir())
+            ccid = json.loads((copy.parent.parent.parent / "1" / info["images"][0]["imageUid"] / "ccid.json").read_text(encoding="utf-8"))
+            self.assertEqual(ccid["filepath"]["default"], "ccidImage.ome.zarr/0")
+
     def test_carries_only_knowledge_entries(self):
         with tempfile.TemporaryDirectory() as d:
             projects = pathlib.Path(d)

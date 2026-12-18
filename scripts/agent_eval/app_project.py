@@ -146,6 +146,16 @@ def _rename_part_of(props_dir: pathlib.Path, renamed: dict) -> None:
         write_json_atomic(f, side, indent=4)
 
 
+def _copy_store(src_dir: pathlib.Path, dst_dir: pathlib.Path, filepath: str) -> None:
+    """Copy the image store `filepath` names, whole. A bioformats2raw import names its series
+    (`ccidImage.ome.zarr/0`), and the OME-XML the tasks read sits beside it at the store's root
+    (`OME/METADATA.ome.xml`, `ome_xml_utils.load_ome_xml`): copying only the series leaves a copy
+    that opens in the viewer and fails the first task."""
+    top = pathlib.PurePosixPath(filepath).parts[0]
+    if not (dst_dir / top).exists():
+        shutil.copytree(src_dir / top, dst_dir / top)
+
+
 def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str], name: str,
           knowledge: bool = False, into: pathlib.Path | None = None, results: bool = False,
           attributes: bool = False, measured: bool = False) -> dict:
@@ -180,7 +190,7 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
     for image_uid, src, filename in srcs:
         img_uid = new_uid(taken)
         taken.add(img_uid)
-        shutil.copytree(src_root / "0" / image_uid / filename, root / "0" / img_uid / filename)
+        _copy_store(src_root / "0" / image_uid, root / "0" / img_uid, filename)
         (root / "1" / img_uid).mkdir(parents=True)
         ccid = raw_ccid(src, img_uid, filename)
         if attributes:
@@ -194,7 +204,7 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
             active = vn_versioning.versioned_get_field_at(src, "filepath")
             vn = (src.get("filepath") or {}).get("_active", "default")
             if vn != "default" and active:
-                shutil.copytree(src_root / "0" / image_uid / active, root / "0" / img_uid / active)
+                _copy_store(src_root / "0" / image_uid, root / "0" / img_uid, active)
                 ccid["filepath"] = {"default": filename, vn: active, "_active": vn}
             for d in (("labels",) if measured else _RESULT_DIRS):
                 if (src_root / "1" / image_uid / d).is_dir():
