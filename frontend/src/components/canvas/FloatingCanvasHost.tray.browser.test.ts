@@ -26,6 +26,14 @@ function page() {
 }
 
 describe('canvas minimise tray', () => {
+  it('the title row offers minimise and maximise, not a collapse beside them', async () => {
+    const host = page()
+    await frames(2)
+    const [a] = [...host.querySelectorAll<HTMLElement>('.panel')]
+    const btns = [...a!.querySelectorAll<HTMLElement>('.panel-head .panel-btn')].map(b => b.className.match(/panel-(minimise|maximise|collapse|remove)/)?.[1]).filter(Boolean)
+    expect(btns).toEqual(['minimise', 'maximise', 'remove'])
+  })
+
   it('minimise → hidden + chip by title; chip click → back where it was', async () => {
     const host = page()
     await frames(2)

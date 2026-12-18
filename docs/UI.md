@@ -3530,7 +3530,7 @@ factored out of the gating page so every module canvas reuses them unchanged:
   untouched inline size and position. Transient. **Minimise** sets `minimised` on the panel item
   (persisted; Tile/Cascade skip it) and hides the panel in place — `visibility: hidden`, size kept, so
   the plot and its exporter keep working; `FloatingCanvasHost` lists minimised panels as a tray above
-  the canvas (`CANVAS_TRAY_KEY`), a click restores. Collapse (title row only, in place) stays.
+  the canvas (`CANVAS_TRAY_KEY`), a click restores. No collapse: minimise to the tray does that job.
 - **`composables/useCanvasPanels.ts`** — the workspace logic: the panels array (`{id, arrange,
   state}` with host-owned per-panel `state`), `add`/`remove`/`arrangeGrid`/`arrangeCascade`, the
   active panel, and a per-canvas **`shared`** bag for canvas-level options. **Takes a `key`** (e.g.
