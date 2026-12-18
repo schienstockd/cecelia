@@ -30,7 +30,7 @@ import { useObserverStore } from './observer'
 import { allNavGroups, navLabelFor } from '../lib/navGroups'
 import { applyProfile, availablePaths, hiddenGuideRoutes } from '../utils/viewProfiles'
 import { GUIDES, guideById } from '../lib/guides'
-import { guideStepsFor, type GuideCtx, type GuideDef, type GuideStep, type Prereq, type Reveal } from '../lib/guides/types'
+import { guideSteps, type GuideCtx, type GuideDef, type GuideStep, type Prereq, type Reveal } from '../lib/guides/types'
 import { readAnchorValue, resolveAnchor, isReachable, routePathFromHash } from '../utils/guideAnchor'
 import { awaitedRun, highestSeq } from '../utils/guideAwait'
 import { getOpenPopoutWindow, isPopoutWindow } from '../lib/popout'
@@ -190,7 +190,7 @@ export const useGuideStore = defineStore('guide', () => {
   /** How many steps this window would walk — what the picker and a card's "Show me" advertise. Not
    *  `g.steps.length`: `onlyIf` drops steps, and an `aiVariants` pair counts once. */
   function stepCount(g: GuideDef): number {
-    return guideStepsFor(g.steps, ctx.value).length
+    return guideSteps(g, ctx.value).length
   }
 
   function start(id: string) {
@@ -198,7 +198,7 @@ export const useGuideStore = defineStore('guide', () => {
     if (!g) return
     syncPath()                                 // never start a guide against a stale route
     startSeq.value = highestSeq(tasks.tasks)   // runs from before now are not what a step waits for
-    active.value = { ...g, steps: guideStepsFor(g.steps, ctx.value) }
+    active.value = { ...g, steps: guideSteps(g, ctx.value) }
     index.value = 0
     resetStepState()
   }
@@ -349,7 +349,7 @@ export const useGuideStore = defineStore('guide', () => {
     availablePaths(applyProfile(profileNavGroups.value, useViewProfilesStore().activeItems)))
 
   const hiddenPagesOf = (g: GuideDef) =>
-    hiddenGuideRoutes(guideStepsFor(g.steps, ctx.value), profileVisiblePaths.value, profileCuratablePaths.value)
+    hiddenGuideRoutes(guideSteps(g, ctx.value), profileVisiblePaths.value, profileCuratablePaths.value)
 
   function profilePrereq(g: GuideDef): (Prereq & { met: boolean }) | null {
     const hidden = hiddenPagesOf(g)
