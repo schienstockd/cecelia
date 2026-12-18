@@ -180,8 +180,9 @@ this section doesn't try to invent one.
   [github.com/schienstockd/cecelia-legacy](https://github.com/schienstockd/cecelia-legacy).
 - The scientific tools this pipeline orchestrates, each with its own license and citation:
   **Cellpose**, **btrack**, **scanpy** / **anndata**, **scikit-image**, **PyTorch**.
-- **celltrackR** (Wortel & Textor): track-measurement algorithms ported in
-  `app/src/tasks/tracking/track_measures.jl`. Wortel et al. (2021), *ImmunoInformatics*,
+- **celltrackR** (Wortel & Textor): the track measures and track diagnostics are currently a Julia
+  port of it, being replaced by a clean-room rewrite because celltrackR is GPL-2 only. Wortel et al.
+  (2021), *ImmunoInformatics*,
   [doi:10.1016/j.immuno.2021.100003](https://doi.org/10.1016/j.immuno.2021.100003).
 - **radiatR** (J. D. Kirwan): circular model comparison and critical-ring display, ported for the
   track *Heading* diagnostic (`app/src/tracking/track_headings.jl`). Cite with Fitak & Johnsen
@@ -202,5 +203,7 @@ cross-cutting rules are in [`CLAUDE.md`](CLAUDE.md).
 ## License
 
 **GPL-3.0-or-later** ([`LICENSE`](LICENSE)), inherited from the original `cecelia` R package.
-Third-party software it derives from, bundles or depends on, including **celltrackR** (GPL-2.0),
-is acknowledged in [`THIRD_PARTY.md`](THIRD_PARTY.md).
+Third-party software it derives from, bundles or depends on is acknowledged in
+[`THIRD_PARTY.md`](THIRD_PARTY.md). One entry is not compatible: the track measures are a port of
+**celltrackR**, which is GPL-2 only. They are being replaced by a clean-room rewrite
+([`docs/todo/MOTILITY_REWRITE_PLAN.md`](docs/todo/MOTILITY_REWRITE_PLAN.md)).
