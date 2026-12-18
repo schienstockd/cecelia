@@ -181,7 +181,8 @@ class TestRunAppPostsNothing(unittest.TestCase):
                                            check=[], source_set="", ask_why=False)
             info = {"projectUid": "C", "setUid": "S", "images": [{"imageUid": "c1", "sourceImageUid": "I"}]}
             trace = {"rateLimited": None, "costUsd": 0, "toolCallsTotal": 0, "toolErrors": 0}
-            with mock.patch.object(run_app.app_project, "build", return_value=info), \
+            with mock.patch.object(run_app, "ensure_ai_on"), \
+                    mock.patch.object(run_app.app_project, "build", return_value=info), \
                     mock.patch.object(run_app, "subprocess", types.SimpleNamespace(   # the agent and `git`
                         Popen=lambda *x, **k: Agent(), PIPE=-1, TimeoutExpired=TimeoutError,
                         run=lambda *x, **k: types.SimpleNamespace(stdout="abc\n"))), \
@@ -459,7 +460,8 @@ class TestRunSplit(unittest.TestCase):
                 raise RuntimeError("agent died")
             return {"ok": True}
         a = types.SimpleNamespace(viewers=viewers, dev_dir="/iso", viewer_base=None, api_url="http://127.0.0.1:8085")
-        with mock.patch.object(run_app, "prepare", lambda a: calls.append(("prepare",)) or prep), \
+        with mock.patch.object(run_app, "ensure_ai_on", lambda *x: calls.append(("ai", x))), \
+                mock.patch.object(run_app, "prepare", lambda a: calls.append(("prepare",)) or prep), \
                 mock.patch.object(run_app, "start_viewers",
                                   lambda *x, **k: calls.append(("viewers", x)) or ("PROC", {"opened": ["i1", "i2"]})), \
                 mock.patch.object(run_app, "launch", launch), \
@@ -473,15 +475,35 @@ class TestRunSplit(unittest.TestCase):
 
     def test_viewers_open_on_the_copy_between_build_and_launch(self):
         calls = self.run_with(viewers=True)
-        self.assertEqual([c[0] for c in calls], ["prepare", "viewers", "launch", "stop"])
-        self.assertEqual(calls[1][1], ("http://127.0.0.1:8085", "/iso", "C", ["i1", "i2"]))
-        self.assertEqual(calls[2][1], {"opened": ["i1", "i2"]})
+        self.assertEqual([c[0] for c in calls], ["ai", "prepare", "viewers", "launch", "stop"])
+        self.assertEqual(calls[0][1], ("http://127.0.0.1:8085", True))
+        self.assertEqual(calls[2][1], ("http://127.0.0.1:8085", "/iso", "C", ["i1", "i2"]))
+        self.assertEqual(calls[3][1], {"opened": ["i1", "i2"]})
 
     def test_the_viewers_close_when_the_agent_fails(self):
         self.assertEqual(self.run_with(viewers=True, launch_raises=True)[-1], ("stop", "PROC"))
 
     def test_without_viewers_nothing_opens(self):
-        self.assertEqual([c[0] for c in self.run_with(viewers=False)], ["prepare", "launch", "stop"])
+        self.assertEqual([c[0] for c in self.run_with(viewers=False)], ["ai", "prepare", "launch", "stop"])
+
+    def test_an_isolated_instance_is_opted_in_and_an_own_one_is_never_switched(self):
+        """AI starts off on a fresh dev dir (ai_switch.jl), so every tool call answers 403 until a profile opts in."""
+        on = {"ai": {"enabled": True, "setBy": None}}
+        posts = []
+        with mock.patch.object(run_app.run_record, "_post", lambda api, path, body: posts.append((path, body))), \
+                mock.patch.object(run_app, "_get", lambda *x: on):
+            run_app.ensure_ai_on("http://x", isolated=True)
+            run_app.ensure_ai_on("http://x", isolated=False)
+        self.assertEqual(posts, [("/api/profile/settings/patch", {"aiEnabled": True})])
+
+    def test_ai_off_by_either_layer_stops_the_run_before_it_spends(self):
+        """The workstation ceiling outranks the profile, so the opt-in alone does not prove AI is on."""
+        for isolated in (True, False):
+            for status in ({"ai": {"enabled": False, "setBy": "workstation"}}, {"ai": {"enabled": False, "setBy": "profile"}}, {}):
+                with mock.patch.object(run_app.run_record, "_post", lambda *x: None), \
+                        mock.patch.object(run_app, "_get", lambda *x: status), \
+                        self.assertRaisesRegex(SystemExit, "AI is off"):
+                    run_app.ensure_ai_on("http://x", isolated=isolated)
 
     def test_why_turn_is_opt_in(self):
         """~$6 a run (it resumes the whole session): never on unless asked, here or forwarded to the timer."""

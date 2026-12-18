@@ -353,8 +353,23 @@ def launch(a, prep: dict, viewers: dict | None = None) -> dict:
     return rec
 
 
+def ensure_ai_on(api_url: str, isolated: bool) -> None:
+    """The agent's tools answer only while AI is on for the instance's profile, and it starts OFF
+    (`app/src/ai/ai_switch.jl`). An isolated instance (`--dev-dir`) is the harness's own: the run is
+    the opt-in. Someone's own instance is theirs to switch on. Either way the run stops first, instead
+    of spending its budget on refusals, unless the server's effective state (profile AND workstation
+    ceiling, `ai_state`) says on."""
+    if isolated:
+        run_record._post(api_url, "/api/profile/settings/patch", {"aiEnabled": True})
+    ai = _get(api_url, "/api/observer/status", {}).get("ai") or {}
+    if ai.get("enabled") is not True:
+        raise SystemExit(f"AI is off on {api_url} (set by {ai.get('setBy')}): turn it on in Preferences"
+                         + ("" if isolated else ", or run on an isolated instance with --dev-dir"))
+
+
 def run(a) -> dict:
     """Build the copy, open its viewers when asked (`--viewers`), run the agent, close the viewers."""
+    ensure_ai_on(a.api_url, bool(getattr(a, "dev_dir", None)))
     prep = prepare(a)
     proc, viewers = None, None
     if getattr(a, "viewers", False):
