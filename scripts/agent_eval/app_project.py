@@ -24,6 +24,8 @@ import string
 
 from cecelia.utils import vn_versioning
 from cecelia.utils.atomic_io import write_json_atomic
+from cecelia.utils.label_props_utils import LabelPropsView
+from cecelia.utils.measure_utils import MEASURE_OBS_COLUMNS
 
 _ALPHABET = string.ascii_letters + string.digits
 # the run's own provenance, not the source's: re-derived by whatever the agent runs
@@ -113,6 +115,21 @@ def copy_knowledge(src_root: pathlib.Path, root: pathlib.Path) -> list[dict]:
 # cell table, the cached metadata, QC) and kept registered, with the image version they were made on. Never gates: those are user work, and a
 # doc-shots fixture recreates the ones it shows.
 _RESULT_DIRS = ("labels", "labelProps", "data", "qc")
+# What `segment.afCells` adds beside the measured features ("af_ columns in the label set's base
+# table", app/src/analysis_runs.jl), and the embeddings clustering runs leave in obsm: made after
+# measuring, so a `measured` copy leaves them out.
+_AF_VAR_PREFIX = "af_"
+_EMBEDDING_PREFIX = "X_umap"
+
+
+def strip_to_measured(h5ad: pathlib.Path) -> None:
+    """Leave a copied cell table as segmenting + measuring wrote it: the measured features (X/var,
+    less the AF-corrected ones), spatial and temporal obsm, and only the obs columns measuring writes
+    (`MEASURE_OBS_COLUMNS`); clusters, regions, neighbourhoods and gates' pops were all made later."""
+    v = LabelPropsView(str(h5ad))
+    v.drop_obs([c for c in v.adata.obs.columns if c not in MEASURE_OBS_COLUMNS])
+    v.drop_obsm([k for k in v.obsm_keys() if k.startswith(_EMBEDDING_PREFIX)])
+    v.set_vars({}, drop_prefix=_AF_VAR_PREFIX).save()
 
 
 def _rename_part_of(props_dir: pathlib.Path, renamed: dict) -> None:
@@ -131,13 +148,17 @@ def _rename_part_of(props_dir: pathlib.Path, renamed: dict) -> None:
 
 def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str], name: str,
           knowledge: bool = False, into: pathlib.Path | None = None, results: bool = False,
-          attributes: bool = False) -> dict:
+          attributes: bool = False, measured: bool = False) -> dict:
     """Copy `image_uids` (in order) into one set of a new project. `images` maps each copy to its
     source image, which is how a run's record names images after the copy is deleted. `knowledge`
     lists the lab-knowledge entries carried over (always present; empty without `knowledge`). `into`
     is the projects dir the copy lands in (default: the source's) — an isolated instance's, for the
     user docs' screenshots (scripts/docshots/capture.mjs). `attributes` keeps each image's attributes
-    (a scenario set's `group` / `replicate`: the experiment's design, which a user has before analysing)."""
+    (a scenario set's `group` / `replicate`: the experiment's design, which a user has before analysing).
+    `measured` carries each segmentation as segmenting + measuring left it (the label stores and the
+    cell tables, `strip_to_measured`) and nothing made after: no clusters, regions, AF correction,
+    sidecars or QC. An agent run that starts after measuring and does the rest itself
+    (docs/todo/RECIPE_AGENT_RUNS_PLAN.md P0)."""
     into = into or projects_dir
     src_root = projects_dir / source_project
     srcs = []
@@ -166,7 +187,7 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
             ccid["attr"] = dict(src.get("attr") or {})
         if _DATA_SOURCE not in ccid["meta"] and image_uid in set_sources:
             ccid["meta"][_DATA_SOURCE] = set_sources[image_uid]
-        if results:
+        if results or measured:
             # the labels were made on the source's active version (a drift-corrected one has another
             # canvas): bring that store too and keep it active, or every outline and track is drawn
             # off the raw image
@@ -175,15 +196,22 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
             if vn != "default" and active:
                 shutil.copytree(src_root / "0" / image_uid / active, root / "0" / img_uid / active)
                 ccid["filepath"] = {"default": filename, vn: active, "_active": vn}
-            for d in _RESULT_DIRS:
+            for d in (("labels",) if measured else _RESULT_DIRS):
                 if (src_root / "1" / image_uid / d).is_dir():
                     shutil.copytree(src_root / "1" / image_uid / d, root / "1" / img_uid / d)
             ccid["labels"] = src.get("labels") or {}
             ccid["label_props"] = src.get("label_props") or {}
+            if measured:
+                tables = [f for k, f in ccid["label_props"].items() if not k.startswith("_") and isinstance(f, str)]
+                (root / "1" / img_uid / "labelProps").mkdir(exist_ok=True)
+                for f in tables:
+                    if (src_root / "1" / image_uid / "labelProps" / f).is_file():
+                        shutil.copy2(src_root / "1" / image_uid / "labelProps" / f, root / "1" / img_uid / "labelProps" / f)
+                        strip_to_measured(root / "1" / img_uid / "labelProps" / f)
         write_json_atomic(root / "1" / img_uid / "ccid.json", ccid, indent=4)
         images.append({"imageUid": img_uid, "imageName": src.get("name", img_uid),
                        "sourceImageUid": image_uid})
-    if results:
+    if results and not measured:
         renamed = {im["sourceImageUid"]: im["imageUid"] for im in images}
         for im in images:
             _rename_part_of(root / "1" / im["imageUid"] / "labelProps", renamed)

@@ -452,6 +452,38 @@ class TestAppProject(unittest.TestCase):
             hmm = json.loads((img / "labelProps" / "cells.hmmfit.json").read_text(encoding="utf-8"))
             self.assertEqual(hmm["movement"]["partOf"], [full["images"][0]["imageUid"]])
             self.assertIn("imgA", (src / "labelProps" / "cells__tracks.clustfeatures.json").read_text(encoding="utf-8"))
+            # `measured`: the label stores and the cell table as measuring left it; nothing made after
+            import anndata as ad   # file creation for the fixture table (CLAUDE.md: the sanctioned exception)
+            import numpy as np
+            import pandas as pd
+            (src / "qc").mkdir()
+            t = ad.AnnData(X=np.arange(8, dtype=float).reshape(4, 2),
+                           obs=pd.DataFrame({"clusters.run": ["a", "b", "a", "b"]}, index=["1", "2", "3", "4"]))
+            t.var_names = ["mean_intensity_0", "af_mean_intensity_0"]
+            t.obsm["spatial"] = np.zeros((4, 2))
+            t.obsm["X_umap.run"] = np.ones((4, 2))
+            t.write_h5ad(src / "labelProps" / "cells.h5ad")
+            ccid = json.loads((src / "ccid.json").read_text(encoding="utf-8"))
+            ccid["label_props"] = {"cells": "cells.h5ad", "_active": "cells"}
+            (src / "ccid.json").write_text(json.dumps(ccid), encoding="utf-8")
+            bare = app_project.build(projects, "SRC", ["imgA"], "Run", into=other, measured=True)
+            img = other / bare["projectUid"] / "1" / bare["images"][0]["imageUid"]
+            self.assertTrue((img / "labels" / "cells.zarr").is_dir())
+            self.assertEqual(sorted(p.name for p in (img / "labelProps").iterdir()), ["cells.h5ad"])  # no sidecars
+            self.assertFalse((img / "qc").exists())
+            got = json.loads((img / "ccid.json").read_text(encoding="utf-8"))
+            self.assertEqual((got["labels"], got["label_props"]),
+                             ({"cells": ["cells.zarr"]}, {"cells": "cells.h5ad", "_active": "cells"}))
+            from cecelia.utils.label_props_utils import LabelPropsView
+            v = LabelPropsView(str(img / "labelProps" / "cells.h5ad"))
+            self.assertEqual((v.var_names(), list(v.adata.obs.columns), v.obsm_keys()),
+                             (["mean_intensity_0"], [], ["spatial"]))
+            self.assertEqual(sorted(LabelPropsView(str(src / "labelProps" / "cells.h5ad")).obsm_keys()),
+                             ["X_umap.run", "spatial"])        # the source is untouched
+            (src / "labelProps" / "cells.h5ad").unlink()
+            ccid["label_props"] = {}
+            (src / "ccid.json").write_text(json.dumps(ccid), encoding="utf-8")
+            (src / "qc").rmdir()
             self.assertEqual(json.loads((img / "ccid.json").read_text(encoding="utf-8"))["filepath"],
                              {"default": "raw.ome.zarr", "_active": "default"})
             # results made on a drift-corrected version (another canvas) come with that version, active;

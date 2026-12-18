@@ -99,8 +99,9 @@ def brief_for(title: str) -> str:
 
 def run_app_argv(guide: str, entry: dict, *, root: pathlib.Path, projects_dir: str, api_url: str,
                  budget_usd: float, knowledge: bool, timeout_s: int,
-                 discovery: str = "on") -> list[str]:
-    """`run_app.py`'s arguments for one run of `guide` on its test project."""
+                 discovery: str = "on", dev_dir: str | None = None, viewers: bool = False) -> list[str]:
+    """`run_app.py`'s arguments for one run of `guide` on its test project. An entry with `measured`
+    starts the run on the source's measured segmentations (RECIPE_AGENT_RUNS_PLAN P0: the multiplex image)."""
     argv = ["--projects-dir", projects_dir, "--source-project", entry["sourceProject"],
             "--source-set", entry.get("sourceSet", "")]
     for im in entry["images"]:
@@ -110,7 +111,8 @@ def run_app_argv(guide: str, entry: dict, *, root: pathlib.Path, projects_dir: s
     argv += ["--guide", guide, "--brief", brief_for(entry["title"]), "--root", str(root),
              "--budget-usd", str(budget_usd), "--timeout-s", str(timeout_s), "--api-url", api_url,
              "--discovery", discovery]
-    return argv + (["--knowledge"] if knowledge else [])
+    return (argv + (["--knowledge"] if knowledge else []) + (["--measured"] if entry.get("measured") else [])
+            + (["--dev-dir", dev_dir] if dev_dir else []) + (["--viewers"] if viewers else []))
 
 
 def post_argv(root: pathlib.Path, projects_dir: str, a) -> list[str]:
@@ -219,7 +221,8 @@ def run_one(guide: str, entry: dict, a, projects_dir: str, commit: str | None, e
     root = runs_dir() / stamp
     argv = run_app_argv(guide, entry, root=root, projects_dir=projects_dir, api_url=a.api_url,
                         budget_usd=a.budget_usd, knowledge=a.knowledge, timeout_s=a.timeout_s,
-                        discovery=a.discovery)
+                        discovery=a.discovery, dev_dir=getattr(a, "dev_dir", None),
+                        viewers=getattr(a, "viewers", False))
     print(f"guide-run: {guide} → {root}", flush=True)
     t0, rc, proc = time.time(), None, None
     try:
@@ -267,7 +270,10 @@ def forward_args(guide: str, a) -> list[str]:
            "--api-url", a.api_url, "--discovery", a.discovery]
     if a.projects_dir:
         out += ["--projects-dir", a.projects_dir]
-    return out + (["--knowledge"] if a.knowledge else []) + (["--ask-why"] if a.ask_why else [])
+    if getattr(a, "dev_dir", None):
+        out += ["--dev-dir", a.dev_dir]
+    return (out + (["--knowledge"] if a.knowledge else []) + (["--ask-why"] if a.ask_why else [])
+            + (["--viewers"] if getattr(a, "viewers", False) else []))
 
 
 def schedule_argv(when: _dt.datetime, unit: str, command: list[str], path_env: str,
@@ -365,7 +371,15 @@ def main(argv=None) -> int:
     ap.add_argument("--projects-dir", default=None, help="default: the running app's projects dir")
     ap.add_argument("--timeout-s", type=int, default=3 * 3600)
     ap.add_argument("--api-url", default=DEFAULT_API)
+    ap.add_argument("--dev-dir", default=None,
+                    help="the config dir of the instance --api-url serves, when not yours (an isolated slot)")
+    ap.add_argument("--viewers", action="store_true",
+                    help="one headed pop-out viewer per image while the agent runs (needs --dev-dir; "
+                         "RECIPE_AGENT_RUNS_PLAN Decision 7)")
     a = ap.parse_args(argv)
+    if a.dev_dir:   # this process's own API calls (the record post) go to that instance too
+        os.environ["CECELIA_DEV_DIR"] = str(pathlib.Path(a.dev_dir).expanduser().resolve())
+        a.dev_dir = os.environ["CECELIA_DEV_DIR"]
     try:
         if a.runs < 1:
             raise GuideRunError("--runs must be at least 1")
