@@ -41,3 +41,6 @@ pluto/.plutosecret
 /UI_COPY_INVENTORY.md
 /gui-capture/
 /docshots-out/
+
+# Local preview copies of the site images (the Pages workflow copies them in)
+site/assets/

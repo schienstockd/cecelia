@@ -13,6 +13,7 @@ original R/Shiny [cecelia](https://github.com/schienstockd/cecelia-legacy) in Ju
 > [Claude Code](https://claude.com/claude-code) under the maintainer's direction, and has not yet
 > been independently tested by other users. See [How this software was built](#how-this-software-was-built).
 
+- **Website:** [schienstockd.github.io/cecelia](https://schienstockd.github.io/cecelia/) — a shorter tour, with a demo of how each step is recorded (source in [`site/`](site/))
 - **New to Cecelia:** [`user-docs/`](user-docs/README.md) — what each part is for and what you need on day one
 - **Developer setup:** [`docs/INSTALL.md`](docs/INSTALL.md) · **Architecture:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [diagrams and coherence gaps](docs/architecture/README.md) · **FAQ (why it's built this way):** [`FAQ.md`](FAQ.md)
 

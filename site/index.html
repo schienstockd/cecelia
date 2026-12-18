@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cecelia: image cytometry with a record of every step</title>
+<meta name="description" content="Cecelia: import, segmentation, gating, clustering, spatial and behavioural analysis for fixed tissue and live imaging. Each step is recorded, and the checks warn you but do not stop you.">
+<link rel="icon" href="assets/feijoa.svg" type="image/svg+xml">
+<style>
+/* Tokens: the README figures' paper-and-ink in light, the app's own dark tokens in dark
+   (frontend/src/style.css: --cc-bg, --cc-text, stage colours, kiwi, claude). */
+:root {
+  --paper: #f7f6f0; --card: #ffffff; --line: #d9d6cb; --line-strong: #2a2a2a;
+  --ink: #2a2a2a; --dim: #5c5751; --faint: #8a847c;
+  --design: #efeed6; --design-line: #d9d6b0;
+  --accent: #6a4bc4; --accent-fill: #7659cf; --on-accent: #fff;
+  --ok: #2f8a57; --warn: #b8740a; --warn-icon: #ef9d14; --ok-icon: #4fae78;
+  --kiwi: #0d7a70; --kiwi-bar: #14b8a6; --claude: #b4532f; --claude-bar: #d97757;
+  --st-data: #CEA966; --st-pop: #E9A587; --st-explore: #B98A93; --st-analysis: #F5EFD0;
+  --lime: #c5de66; --tile: #1b1b1d;
+  --code-bg: #1f1d1b; --code-ink: #ece8e3;
+  --radius: 14px; --shadow: 0 1px 0 rgba(0,0,0,.04), 0 6px 24px -12px rgba(40,30,10,.18);
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #121212; --card: #1b1a19; --line: #312e2b; --line-strong: #ece8e3;
+    --ink: #ece8e3; --dim: #b3ada6; --faint: #938d86;
+    --design: #24231b; --design-line: #3d3b2c;
+    --accent: #c4b5fd; --accent-fill: #7659cf;
+    --ok: #61c28e; --warn: #ef9d14; --ok-icon: #61c28e;
+    --kiwi: #5eead4; --claude: #e8977a;
+    --code-bg: #0f0f0f;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 17px/1.6 system-ui, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--accent-fill); outline-offset: 3px; border-radius: 6px; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--card); padding: 8px 14px; border-radius: 8px; z-index: 99; }
+.skip:focus { left: 12px; }
+h1, h2, h3 { line-height: 1.15; letter-spacing: -0.015em; margin: 0; }
+h2 { font-size: clamp(28px, 3.4vw, 40px); font-weight: 750; }
+h3 { font-size: 20px; font-weight: 700; }
+p { margin: 0; }
+.dim { color: var(--dim); }
+.eyebrow { font-size: 14px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+.num {
+  display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  background: var(--ink); color: var(--paper); font-weight: 750; font-size: 19px; flex: none;
+}
+section { padding: 88px 0; }
+section + section { border-top: 1px solid var(--line); }
+.sec-head { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
+.lede { font-size: 19px; color: var(--dim); max-width: 760px; margin-bottom: 40px; }
+
+/* header */
+header.top {
+  position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+}
+header.top .wrap { display: flex; align-items: center; gap: 24px; height: 62px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 19px; color: var(--ink); text-decoration: none; }
+.brand img { width: 30px; height: 30px; }
+.brand small { font-weight: 500; color: var(--faint); font-size: 15px; }
+nav.main { display: flex; gap: 4px; margin-left: auto; }
+nav.main a { color: var(--dim); text-decoration: none; font-size: 15px; font-weight: 550; padding: 6px 11px; border-radius: 8px; }
+nav.main a:hover { color: var(--ink); background: var(--card); }
+.gh { display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid var(--line-strong); color: var(--ink) !important; }
+@media (max-width: 860px) { nav.main a:not(.gh) { display: none; } }
+
+/* buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 999px;
+  font-weight: 650; font-size: 16px; text-decoration: none; border: 2px solid var(--line-strong);
+  color: var(--ink); background: var(--card); cursor: pointer; font-family: inherit;
+}
+.btn.primary { background: var(--ink); color: var(--paper); }
+.btn:hover { transform: translateY(-1px); }
+
+/* hero */
+.hero { padding: 72px 0 56px; }
+.hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; }
+.hero h1 { font-size: clamp(38px, 5vw, 60px); font-weight: 800; letter-spacing: -0.03em; margin: 14px 0 20px; }
+.hero h1 em { font-style: normal; background: linear-gradient(transparent 62%, color-mix(in srgb, var(--lime) 75%, transparent) 62%); }
+.hero .sub { font-size: 20px; color: var(--dim); max-width: 560px; }
+.hero .ctas { display: flex; gap: 12px; margin-top: 30px; flex-wrap: wrap; }
+.specimens { position: relative; min-height: 470px; }
+.specimen {
+  position: absolute; margin: 0; background: var(--card); border: 2px solid var(--line-strong);
+  border-radius: var(--radius); padding: 8px 8px 10px; box-shadow: var(--shadow); width: 70%;
+}
+.specimen img { display: block; width: 100%; border-radius: 8px; aspect-ratio: 600 / 642; object-fit: contain; background: #000; }
+.specimen figcaption { font-size: 13px; color: var(--dim); padding: 8px 4px 0; line-height: 1.4; }
+.specimen.a { left: 0; top: 0; width: 55%; transform: rotate(-2deg); }
+.specimen.a figcaption { padding-right: 12%; }
+.specimen.b { right: 0; top: 120px; transform: rotate(2.5deg); width: 53%; }
+.specimen .tag { position: absolute; top: -12px; left: 16px; background: var(--ink); color: var(--paper); font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; }
+@media (max-width: 900px) {
+  .hero .wrap { grid-template-columns: 1fr; }
+  .specimens { min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .specimen, .specimen.a, .specimen.b { position: relative; width: auto; transform: none; top: auto; left: auto; right: auto; }
+}
+
+.honest {
+  margin-top: 56px; display: flex; gap: 16px; align-items: flex-start; background: var(--card);
+  border: 1.5px dashed var(--faint); border-radius: var(--radius); padding: 18px 22px; font-size: 16px;
+}
+.honest svg { flex: none; margin-top: 2px; }
+
+/* principles */
+.principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 16px; }
+.pr {
+  background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 22px 20px 22px;
+  display: flex; flex-direction: column; gap: 10px; position: relative;
+}
+.pr svg { height: 64px; width: auto; align-self: flex-start; margin-bottom: 4px; }
+.pr p { font-size: 15.5px; color: var(--dim); }
+.pr .rule { font-family: var(--mono); font-size: 12.5px; color: var(--faint); margin-top: auto; padding-top: 8px; }
+
+/* record demo */
+.demo {
+  display: grid; grid-template-columns: 330px 1fr; gap: 22px; align-items: start;
+}
+@media (max-width: 980px) { .demo { grid-template-columns: 1fr; } }
+.design {
+  background: var(--design); border: 1.5px solid var(--design-line); border-radius: var(--radius); padding: 22px;
+}
+.design h3 { display: flex; justify-content: space-between; align-items: baseline; }
+.design h3 small { font-size: 13px; font-weight: 550; color: var(--dim); }
+.groups { margin: 16px 0 6px; display: grid; gap: 10px; }
+.grow { display: flex; align-items: center; gap: 8px; }
+.grow b { width: 22px; font-size: 20px; }
+.ring { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #3b6ea8; display: grid; place-items: center; background: var(--card); }
+.ring i { width: 5px; height: 5px; background: #3b6ea8; border-radius: 50%; display: block; box-shadow: 8px 0 0 #3b6ea8; transform: translateX(-4px); }
+.legend { font-size: 13px; color: var(--dim); margin-bottom: 14px; }
+.design dl { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--design-line); font-size: 15px; }
+.design dt { font-weight: 700; margin-top: 10px; }
+.design dd { margin: 2px 0 0; color: var(--dim); }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pill { font-size: 13px; padding: 4px 11px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--card); color: var(--dim); }
+.pill.on { background: #3b6ea8; border-color: #3b6ea8; color: #fff; }
+.pill.dash { border-style: dashed; }
+
+.runs { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 22px; }
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 16px 0 18px; }
+@media (max-width: 640px) { .steps { grid-template-columns: repeat(3, 1fr); } }
+.step {
+  position: relative; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  background: var(--paper); border: 2px solid var(--line); border-radius: 12px; padding: 10px 10px 9px;
+}
+.step[aria-pressed="true"] { border-color: var(--line-strong); background: var(--card); box-shadow: var(--shadow); }
+.step .stage { display: block; height: 5px; border-radius: 3px; margin-bottom: 8px; }
+.step strong { display: block; font-size: 15px; }
+.step span.v { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+.badge {
+  position: absolute; top: -10px; right: -8px; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 14px; border: 2px solid var(--card);
+}
+.badge.ok { background: var(--ok-icon); }
+.badge.warn { background: var(--warn-icon); color: #1a1410; }
+.recordcard {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 18px; border-top: 1px solid var(--line); padding-top: 18px;
+}
+@media (max-width: 640px) { .recordcard { grid-template-columns: 1fr; } }
+.kv { font-family: var(--mono); font-size: 13.5px; display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; }
+.kv dt { color: var(--faint); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.note { align-self: start; font-size: 15px; padding: 12px 14px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); }
+.note.warn { border-color: color-mix(in srgb, var(--warn-icon) 60%, transparent); background: color-mix(in srgb, var(--warn-icon) 10%, var(--card)); }
+.note.ok { border-color: color-mix(in srgb, var(--ok-icon) 55%, transparent); background: color-mix(in srgb, var(--ok-icon) 9%, var(--card)); }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.actions .btn { padding: 8px 15px; font-size: 14.5px; }
+.claim { margin-top: 22px; background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 22px; }
+.claim blockquote { margin: 10px 0 14px; font-size: 19px; font-weight: 650; }
+.unit { display: inline-flex; border: 1.5px solid var(--line); border-radius: 99px; overflow: hidden; vertical-align: middle; }
+.unit button { font: inherit; font-size: 14px; border: 0; background: transparent; color: var(--dim); padding: 5px 13px; cursor: pointer; }
+.unit button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.checks { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
+.checks li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; font-size: 15.5px; align-items: start; }
+.checks .ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; margin-top: 1px; }
+.checks .ic.ok { background: var(--ok-icon); color: #fff; }
+.checks .ic.warn { background: var(--warn-icon); color: #1a1410; }
+.checks .do { display: block; color: var(--dim); font-size: 14.5px; }
+.claim .foot { margin-top: 14px; font-size: 14px; color: var(--faint); }
+
+.gives { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 22px; }
+@media (max-width: 900px) { .gives { grid-template-columns: 1fr 1fr; } }
+.give { border: 1.5px solid var(--line); border-radius: var(--radius); padding: 18px; background: var(--card); }
+.give h3 { font-size: 17px; margin-bottom: 4px; }
+.give p { font-size: 14.5px; color: var(--dim); }
+.methods {
+  margin-top: 14px; font-family: Georgia, "Times New Roman", serif; font-size: 16px; line-height: 1.6;
+  background: var(--card); border: 1.5px solid var(--line); border-left: 5px solid var(--st-analysis); border-radius: 10px; padding: 18px 22px;
+}
+.methods .lbl { font-family: system-ui, sans-serif; font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); display: block; margin-bottom: 6px; }
+.methods mark { background: color-mix(in srgb, var(--warn-icon) 28%, transparent); color: inherit; padding: 0 2px; border-radius: 3px; }
+
+/* recipes */
+.recipes { display: grid; grid-template-columns: 330px 1fr; gap: 24px; align-items: start; }
+@media (max-width: 900px) { .recipes { grid-template-columns: 1fr; } }
+.rlist { display: grid; gap: 10px; }
+.rbtn {
+  display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-items: center; text-align: left; font: inherit; color: var(--ink);
+  background: var(--card); border: 2px solid var(--line); border-radius: var(--radius); padding: 10px; cursor: pointer;
+}
+.rbtn[aria-selected="true"] { border-color: var(--line-strong); box-shadow: var(--shadow); }
+.rbtn canvas { width: 64px; height: 64px; border-radius: 10px; display: block; }
+.rbtn strong { display: block; font-size: 16px; }
+.rbtn small { color: var(--dim); font-size: 13.5px; line-height: 1.35; display: block; }
+.rpanel { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 24px; }
+.rpanel .when { color: var(--dim); margin: 4px 0 18px; }
+ol.rsteps { list-style: none; counter-reset: s; padding: 0; margin: 0; display: grid; gap: 0; }
+ol.rsteps li { display: grid; grid-template-columns: 34px 1fr; gap: 12px; padding: 10px 0; border-top: 1px dashed var(--line); }
+ol.rsteps li::before { content: attr(data-n); width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line-strong); display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+ol.rsteps li.opt::before { border-style: dashed; color: var(--faint); border-color: var(--faint); }
+ol.rsteps .t { font-weight: 650; }
+ol.rsteps .opt-tag { font-size: 12px; font-weight: 650; color: var(--faint); border: 1px dashed var(--faint); border-radius: 99px; padding: 0 7px; margin-left: 6px; }
+ol.rsteps .why { color: var(--dim); font-size: 15px; display: block; }
+.assist { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-top: 4px; padding: 2px 9px 2px 7px; border-radius: 6px; }
+.assist.kiwi { color: var(--kiwi); background: color-mix(in srgb, var(--kiwi-bar) 12%, transparent); }
+.assist.terminal { color: var(--claude); background: color-mix(in srgb, var(--claude-bar) 13%, transparent); }
+.assist b { font-weight: 700; }
+.rnote { margin-top: 16px; font-size: 14.5px; color: var(--dim); }
+
+/* sidekicks */
+.kicks { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 760px) { .kicks { grid-template-columns: 1fr; } }
+.kick { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 24px; border-top: 6px solid; }
+.kick.kiwi { border-top-color: var(--kiwi-bar); }
+.kick.cc { border-top-color: var(--claude-bar); }
+.kick h3 { font-size: 22px; }
+.kick .where { font-size: 14px; color: var(--faint); margin: 2px 0 12px; }
+.kick ul { margin: 12px 0 0; padding-left: 20px; color: var(--dim); font-size: 15.5px; }
+.kick li + li { margin-top: 4px; }
+.offnote { margin-top: 18px; display: flex; gap: 12px; align-items: center; color: var(--dim); font-size: 15.5px; }
+.switch { width: 44px; height: 24px; border-radius: 99px; background: var(--line); position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+
+/* built */
+.built { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+@media (max-width: 900px) { .built { grid-template-columns: 1fr; } }
+.bcard { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 22px; }
+.bcard h3 { font-size: 18px; margin-bottom: 8px; }
+.bcard p { color: var(--dim); font-size: 15.5px; }
+.bcard p + p { margin-top: 10px; }
+.bcard a { font-size: 15px; }
+.quote { margin-top: 22px; padding: 18px 22px; border-left: 4px solid var(--lime); background: var(--card); border-radius: 0 10px 10px 0; color: var(--dim); }
+
+/* install */
+.install { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+@media (max-width: 900px) { .install { grid-template-columns: 1fr; } }
+.seg { display: inline-flex; border: 1.5px solid var(--line-strong); border-radius: 99px; padding: 3px; gap: 2px; margin: 0 10px 10px 0; }
+.seg button { font: inherit; font-size: 14.5px; font-weight: 600; border: 0; border-radius: 99px; padding: 6px 14px; cursor: pointer; background: transparent; color: var(--dim); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.cmd { position: relative; margin: 8px 0 18px; }
+.cmd .lbl { font-size: 14px; font-weight: 650; display: block; margin-bottom: 6px; }
+.cmd pre {
+  margin: 0; background: var(--code-bg); color: var(--code-ink); border-radius: 12px; padding: 16px 56px 16px 18px;
+  font: 14px/1.55 var(--mono); white-space: pre-wrap; word-break: break-all;
+}
+.copy {
+  position: absolute; right: 10px; bottom: 10px; font: 600 12.5px system-ui, sans-serif; color: var(--code-ink);
+  background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); border-radius: 7px; padding: 5px 9px; cursor: pointer;
+}
+.facts { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.facts li { background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px 16px; font-size: 15.5px; color: var(--dim); }
+.facts li b { color: var(--ink); }
+code { font-family: var(--mono); font-size: .88em; background: color-mix(in srgb, var(--line) 55%, transparent); padding: 1px 5px; border-radius: 5px; }
+
+/* stack */
+.stack { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+@media (max-width: 900px) { .stack { grid-template-columns: 1fr 1fr; } }
+.layer { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 18px; }
+.layer .lang { font-family: var(--mono); font-size: 13px; color: var(--faint); }
+.layer h3 { font-size: 17px; margin: 2px 0 6px; }
+.layer p { font-size: 14.5px; color: var(--dim); }
+.repl { margin-top: 18px; }
+
+footer { border-top: 1px solid var(--line); padding: 48px 0 60px; font-size: 15px; color: var(--dim); }
+footer .wrap { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 32px; }
+@media (max-width: 760px) { footer .wrap { grid-template-columns: 1fr; } }
+footer h4 { margin: 0 0 8px; font-size: 14px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink); }
+footer ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 5px; }
+.cite { font-family: var(--mono); font-size: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 10px; line-height: 1.5; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+ol.rsteps li.opt { display: none; }
+ol.rsteps.showopt li.opt { display: grid; }
+.optbtn { margin-top: 12px; font-size: 15px; padding: 8px 16px; }
+</style>
+<style>
+/* variation */
+:root { --serif: Charter, "Bitstream Charter", "Iowan Old Style", "Source Serif Pro", Georgia, serif; --dim: #4f4a44; }
+@media (prefers-color-scheme: dark) { :root { --dim: #d0cac3; --faint: #aea89f; --claude: #f2ab90; } }
+h1, h2 { font-family: var(--serif); letter-spacing: -.005em; font-weight: 700; }
+h2 { font-weight: 650; }
+#principles h2::before { content: "1  "; } #record h2::before { content: "2  "; } #recipes h2::before { content: "3  "; }
+#sidekicks h2::before { content: "4  "; } #built h2::before { content: "5  "; } #install h2::before { content: "6  "; } #stack h2::before { content: "7  "; }
+h2::before { color: var(--faint); font-weight: 400; }
+.principles { counter-reset: rule; }
+.pr { counter-increment: rule; }
+.pr h3::before { content: "Rule " counter(rule) ". "; color: var(--accent); }
+.pr p, .give p, .bcard p, .layer p, .kick ul, .facts li, ol.rsteps .why { font-size: 16px; }
+.assist { font-size: 14.5px; }
+
+.hy-hero { padding: 64px 0 72px; }
+.hero .wrap.hy-grid { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 44px; align-items: center;
+  max-width: none; padding-left: max(28px, calc((100vw - 1104px) / 2)); padding-right: 28px; }
+.hy-grid .nb-fig { max-width: 980px; }
+.hy-grid .nb-fig .plates { gap: 10px; }
+.hy-hero h1 { text-wrap: balance; }
+.hy-hero h1 { font-size: clamp(36px, 4vw, 52px); line-height: 1.07; margin: 12px 0 14px; }
+.hy-hero h1 em { font-style: normal; background: linear-gradient(transparent 62%, color-mix(in srgb, var(--lime) 75%, transparent) 62%); }
+.byline { font-size: 15px; color: var(--faint); padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.hy-hero .ctas { display: flex; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
+.lbl { display: block; font-size: 12.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
+.contrib { margin-top: 32px; padding: 14px 18px; border: 1.5px dashed var(--faint); border-radius: var(--radius); font-size: 16px; color: var(--dim); background: var(--card); }
+.nb-fig .plates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nb-fig figure { margin: 0; position: relative; }
+.nb-fig img { display: block; width: 100%; aspect-ratio: 600 / 642; object-fit: contain; border-radius: 10px; }
+.nb-fig figcaption { position: absolute; left: 10px; top: 6px; color: #fff; font: 700 18px system-ui, sans-serif; text-shadow: 0 1px 3px #000; }
+.figcap { font-size: 15px; color: var(--dim); margin-top: 10px; line-height: 1.5; }
+.ledger { margin-top: 22px; background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 14px 18px 8px; }
+.ledger ol { list-style: none; margin: 0; padding: 0; font-size: 15px; }
+.ledger li { display: grid; grid-template-columns: 52px 104px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); align-items: baseline; }
+.ledger time, .ledger span { color: var(--faint); font-size: 14px; }
+.ledger li p { margin: 0; }
+.ledger span.cc { color: var(--claude); font-weight: 600; }
+.ledger i { font-style: normal; font: 12.5px var(--mono); color: var(--faint); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
+.ledger li.w { background: color-mix(in srgb, var(--warn-icon) 12%, transparent); margin: 0 -18px; padding: 7px 18px; }
+.lnote { font-size: 14.5px; color: var(--dim); padding: 10px 0 8px; border-top: 1px solid var(--line); }
+.lnote b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--warn-icon); color: #1a1410; font-size: 12px; margin-right: 4px; }
+@media (max-width: 900px) { .hero .wrap.hy-grid { grid-template-columns: 1fr; } }
+
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="assets/feijoa.svg" alt=""> Cecelia <small>Feijoa</small></a>
+    <nav class="main" aria-label="Sections">
+      <a href="#principles">Principles</a>
+      <a href="#record">The record</a>
+      <a href="#recipes">Recipes</a>
+      <a href="#built">How it was built</a>
+      <a href="#install">Install</a>
+      <a class="gh" href="https://github.com/schienstockd/cecelia">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ============ HERO ============ -->
+<section class="hero hy-hero">
+  <div class="wrap hy-grid">
+    <div>
+      <p class="eyebrow">Cellular image cytometry</p>
+      <h1>Image analysis you can <em>hand off</em> and still check</h1>
+      <p class="byline">Cecelia Feijoa · Julia package, Python tools and a browser GUI · GPL-3.0-or-later</p>
+      <p class="sub">Segment, gate, cluster and track cells in fixed tissue and live imaging. Every step is
+        recorded, so anyone can see how a number was made.</p>
+      <div class="ctas">
+        <a class="btn primary" href="#recipes">Pick a recipe for your data →</a>
+        <a class="btn" href="#install">Install</a>
+      </div>
+      <div class="contrib" role="note">
+        <span class="lbl">Author contributions</span>
+        <p>Written almost entirely by Claude Code, directed and checked on real images by the maintainer.
+          Not yet tested independently. <a href="#built">How it was built →</a></p>
+      </div>
+    </div>
+    <div class="nb-fig">
+      <div class="plates">
+        <figure><img src="assets/readme-lens.jpg" alt="A PhenoCycler section of human small intestine, each cell coloured by its cluster, a spotlight lens counting the clusters inside it."></figure>
+        <figure><img src="assets/readme-viewer.jpg" alt="A two-photon time-lapse of three T cell subsets in 3D, its 558 tracks drawn as ribbons."></figure>
+      </div>
+      <p class="figcap"><b>Fig. 1 |</b> <b>Left</b>, human small intestine (PhenoCycler), each cell coloured by its
+        cluster; a lens counts the clusters under it. Data: HuBMAP <a href="https://doi.org/10.35079/HBM666.MCZF.973">HBM666.MCZF.973</a>. <b>Right</b>, two-photon time-lapse of three T cell
+        subsets in 3D, 558 tracks.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PRINCIPLES ============ -->
+<section id="principles">
+  <div class="wrap">
+    <p class="eyebrow">Principles</p>
+    <h2 style="margin:8px 0 14px">Five rules that apply everywhere in the software</h2>
+    <p class="lede">All pages and tasks follow them. Once you know how one page behaves, the others work the same way.</p>
+    <div class="principles">
+      <article class="pr">
+        <svg viewBox="0 0 100 64" aria-hidden="true"><text x="2" y="23" font-size="17" font-weight="800" fill="currentColor">A</text><circle cx="30" cy="17" r="10" fill="none" stroke="#3b6ea8" stroke-width="3.5"/><circle cx="55" cy="17" r="10" fill="none" stroke="#3b6ea8" stroke-width="3.5"/><circle cx="80" cy="17" r="10" fill="none" stroke="#3b6ea8" stroke-width="3.5"/><text x="2" y="53" font-size="17" font-weight="800" fill="currentColor">B</text><circle cx="30" cy="47" r="10" fill="none" stroke="#3b6ea8" stroke-width="3.5"/><circle cx="55" cy="47" r="10" fill="none" stroke="#3b6ea8" stroke-width="3.5"/></svg>
+        <h3>Start with the design</h3>
+        <p>Before analysing a set, you note the question, the groups and what counts as a replicate. If there is no hypothesis yet, you mark the set as exploratory.</p>
+        <span class="rule">replicate = mouse</span>
+      </article>
+      <article class="pr">
+        <svg viewBox="0 0 100 64" aria-hidden="true"><rect x="16" y="4" width="62" height="56" rx="7" fill="none" stroke="currentColor" stroke-width="3"/><path d="M27 19h40M27 30h32M27 41h36M27 51h20" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".55"/><circle cx="80" cy="10" r="9" fill="#4fae78"/><path d="m75.5 10 3 3 6-6" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h3>Everything is recorded</h3>
+        <p>Each step stores its settings, the software version, who ran it and when, what it read and what it replaced. This record is the analysis itself rather than a log kept next to it.</p>
+        <span class="rule">settings · version · who · when</span>
+      </article>
+      <article class="pr">
+        <svg viewBox="0 0 100 64" aria-hidden="true"><circle cx="22" cy="32" r="16" fill="#4fae78"/><path d="m14 32 6 6 11-12" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="64" cy="32" r="16" fill="#ef9d14"/><path d="M64 23v11M64 40.5v.5" stroke="#1a1410" stroke-width="4.4" stroke-linecap="round"/></svg>
+        <h3>Checks only warn</h3>
+        <p>The quality and claim checks read the record, point out what to look at and suggest what to do about it. Whether you act on it is up to you.</p>
+        <span class="rule">fine · look here</span>
+      </article>
+      <article class="pr">
+        <svg viewBox="0 0 100 64" aria-hidden="true"><rect x="4" y="16" width="40" height="32" rx="16" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="6 5"/><text x="12" y="37" font-size="13" font-weight="700" fill="currentColor">next</text><path d="M50 32h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="m60 26 6 6-6 6" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="70" y="16" width="26" height="32" rx="8" fill="currentColor"/><path d="m80 25 8 7-8 7z" fill="var(--paper)"/></svg>
+        <h3>Nothing runs without you</h3>
+        <p>Recipes and the AI can suggest a next step, but nothing runs until you press Run. The AI can only change things it added itself.</p>
+        <span class="rule">you press Run</span>
+      </article>
+      <article class="pr">
+        <svg viewBox="0 0 100 64" aria-hidden="true"><rect x="6" y="12" width="40" height="40" rx="6" fill="#1b1b1d" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="25" r="4" fill="#e05a7a"/><circle cx="32" cy="38" r="4" fill="#4cb8e0"/><circle cx="34" cy="22" r="3" fill="#d6c64a"/><path d="M52 32h10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="66" y="12" width="30" height="40" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><text x="72" y="37" font-size="13" font-weight="700" fill="currentColor">v2</text></svg>
+        <h3>Raw data is kept</h3>
+        <p>Drift and autofluorescence correction and denoising each write a new version of the image. The imported original is never overwritten.</p>
+        <span class="rule">corrections = new version</span>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ THE RECORD (interactive) ============ -->
+<section id="record">
+  <div class="wrap">
+    <div class="sec-head"><span class="num">↻</span><p class="eyebrow">Try it: the record</p></div>
+    <h2 style="margin-bottom:14px">The record, and what the checks do with it</h2>
+    <p class="lede">Here is a small example set, with five mice in group A and three in group B. Click a step
+      to see what was recorded for it. Then try segmenting group A again and see what changes.</p>
+
+    <div class="demo">
+      <aside class="design" aria-labelledby="d-h">
+        <h3 id="d-h">Design <small>set: spleen, day 8</small></h3>
+        <div class="groups" aria-label="Group A, five replicates; group B, three replicates">
+          <div class="grow"><b>A</b><span class="ring"><i></i></span><span class="ring"><i></i></span><span class="ring"><i></i></span><span class="ring"><i></i></span><span class="ring"><i></i></span></div>
+          <div class="grow"><b>B</b><span class="ring"><i></i></span><span class="ring"><i></i></span><span class="ring"><i></i></span></div>
+        </div>
+        <p class="legend">Each ring is one mouse (the replicate), and the dots are its images.</p>
+        <dl>
+          <dt>Question</dt><dd>Do CD8 T cells differ between A and B?</dd>
+          <dt>Expected</dt>
+          <dd><div class="pills"><span class="pill">not sure</span><span class="pill">no difference</span><span class="pill on">higher in A</span><span class="pill">lower in A</span><span class="pill dash">or: exploratory</span></div></dd>
+        </dl>
+      </aside>
+
+      <div>
+        <div class="runs">
+          <h3>Steps on this set</h3>
+          <div class="steps" id="steps" role="group" aria-label="Steps, click to read the record"></div>
+          <div class="recordcard" id="recordcard" aria-live="polite"></div>
+          <div class="actions">
+            <button class="btn" id="reseg" type="button">Segment group A again (bigger diameter)</button>
+            <button class="btn" id="fixb" type="button" hidden>Run the same on group B</button>
+            <button class="btn" id="reset" type="button" hidden>Reset</button>
+          </div>
+        </div>
+
+        <div class="claim" aria-labelledby="c-h">
+          <h3 id="c-h">Claim check</h3>
+          <blockquote>“CD8 T cells are more frequent in A than in B.”</blockquote>
+          <div>Replicate: <span class="unit" role="group" aria-label="Statistical unit">
+            <button type="button" data-unit="cell" aria-pressed="true">each cell</button>
+            <button type="button" data-unit="mouse" aria-pressed="false">each mouse</button></span>
+          </div>
+          <ul class="checks" id="checks" aria-live="polite"></ul>
+          <p class="foot">This only compares the claim with the design on the left. It doesn't block anything and doesn't compute a p-value.</p>
+        </div>
+      </div>
+    </div>
+
+    <h3 style="margin-top:56px">What you can do with the record</h3>
+    <div class="gives">
+      <div class="give"><h3>Trace</h3><p>Follow any number on a plot back to the settings and images it came from.</p></div>
+      <div class="give"><h3>Replay</h3><p>Put the steps into a <b>chain</b> and run it on new images, or on a cluster over SSH.</p></div>
+      <div class="give"><h3>Out of date</h3><p>If you segment again, gates and clusters made from the old cells get flagged.</p></div>
+      <div class="give"><h3>Write it up</h3><p>A draft Methods section and parameter table, based on what was actually run.</p></div>
+    </div>
+    <div class="methods" id="methods" aria-live="polite"></div>
+  </div>
+</section>
+
+<!-- ============ RECIPES ============ -->
+<section id="recipes">
+  <div class="wrap">
+    <p class="eyebrow">Recipes</p>
+    <h2 style="margin:8px 0 14px">Recipes for common types of data</h2>
+    <p class="lede">Choose what kind of data you have. In the app, the recipe highlights the pages you will need
+      and shows the next step with a short reason for it. It does not run anything itself. Any file Bio-Formats can
+      read will work, and it is converted to OME-Zarr on import.</p>
+    <div class="recipes">
+      <div class="rlist" role="tablist" aria-label="Recipes" id="rlist"></div>
+      <div class="rpanel" role="tabpanel" id="rpanel" tabindex="0"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SIDEKICKS ============ -->
+<section id="sidekicks">
+  <div class="wrap">
+    <p class="eyebrow">Optional AI help</p>
+    <h2 style="margin:8px 0 14px">The AI works from the same record you see</h2>
+    <p class="lede">There are two ways to use it, and both are optional. They only see what the record shows you,
+      and they don't change your gates, populations or results.</p>
+    <div class="kicks">
+      <article class="kick kiwi">
+        <h3>Kiwi</h3>
+        <p class="where">In the app, beside your images</p>
+        <p>Gives answers you can check: each sentence cites what it is based on.</p>
+        <ul>
+          <li>Points at suspect cells in a bad mask and names the setting to change</li>
+          <li>Describes a cluster from its marker profile and leaves the naming to you</li>
+          <li>Turns spatial and behaviour numbers into sentences with their sources</li>
+        </ul>
+      </article>
+      <article class="kick cc">
+        <h3>Claude Code</h3>
+        <p class="where">In a terminal, next to Cecelia</p>
+        <p>Makes things for you to review.</p>
+        <ul>
+          <li>Proposes gates (marked ✦), and will only move or remove those</li>
+          <li>Builds a chain from the steps you ran</li>
+          <li>Adds an analysis board that compares your groups, without editing your own boards</li>
+        </ul>
+      </article>
+    </div>
+    <p class="offnote"><span class="switch" aria-hidden="true"></span> AI is off by default. You can turn it on in Settings.</p>
+  </div>
+</section>
+
+<!-- ============ HOW IT WAS BUILT ============ -->
+<section id="built">
+  <div class="wrap">
+    <p class="eyebrow">How this software was built</p>
+    <h2 style="margin:8px 0 14px">Written by AI, with a scientist directing and checking the work</h2>
+    <p class="lede">Claude Code (Anthropic) wrote essentially all of the code, including the port of the original
+      R/Shiny <a href="https://github.com/schienstockd/cecelia-legacy">cecelia</a>. There is no agreed way yet to
+      disclose or validate AI-written scientific software, so here is what was done.</p>
+    <div class="built">
+      <article class="bcard">
+        <h3>Direction, and checking on real data</h3>
+        <p>The maintainer set the goals and design and checked results on real images. Tests show the code
+          does what it should; only the images show it caught the right cells.</p>
+        <p><a href="https://github.com/schienstockd/cecelia/blob/main/docs/requests/README.md">All merged changes, each with the request in the maintainer's words →</a></p>
+      </article>
+      <article class="bcard">
+        <h3>Reviewing the AI's changes</h3>
+        <p>Separate reviewer agents read each change before it is committed, and every finding needs a
+          recorded outcome. A weekly pass files what was left as bugs.</p>
+        <p><a href="https://github.com/schienstockd/cecelia/blob/main/docs/ai-assist/AGENT_RECORD.md">How the agents' work is checked →</a></p>
+      </article>
+      <article class="bcard">
+        <h3>Architecture checks</h3>
+        <p>Maps of the processes and language boundaries are generated from the code. A change that adds
+          a known kind of gap fails CI.</p>
+        <p><a href="https://github.com/schienstockd/cecelia/blob/main/docs/architecture/README.md">Architecture maps →</a></p>
+      </article>
+    </div>
+    <p class="quote">Early on, Claude suggested dropping temporal smoothing based on a metric with no ground truth.
+      On real intravital images, the smoothing was what captured the cells, so it stayed. <a href="https://github.com/schienstockd/cecelia/blob/main/docs/PROVENANCE.md">The full provenance record →</a></p>
+  </div>
+</section>
+
+<!-- ============ INSTALL ============ -->
+<section id="install">
+  <div class="wrap">
+    <p class="eyebrow">Install</p>
+    <h2 style="margin:8px 0 14px">Installing takes one command and no admin rights</h2>
+    <p class="lede">The installer sets up Pixi and Julia if you don't have them, downloads the latest release and
+      builds the environment (a few GB on the first run).</p>
+    <div class="install">
+      <div>
+        <div>
+          <span class="seg" role="group" aria-label="Operating system">
+            <button type="button" data-os="unix" aria-pressed="true">Linux / macOS</button>
+            <button type="button" data-os="win" aria-pressed="false">Windows</button>
+          </span>
+          <span class="seg" role="group" aria-label="Who it is for">
+            <button type="button" data-scope="user" aria-pressed="true">Just me</button>
+            <button type="button" data-scope="system" aria-pressed="false">Shared lab machine</button>
+          </span>
+        </div>
+        <div class="cmd"><span class="lbl">1 · Install</span><pre id="cmd-install"></pre><button class="copy" type="button" data-for="cmd-install">Copy</button></div>
+        <p class="dim" id="scope-note" style="font-size:15px;margin:-6px 0 16px"></p>
+        <div class="cmd"><span class="lbl">2 · Run</span><pre id="cmd-run"></pre><button class="copy" type="button" data-for="cmd-run">Copy</button></div>
+        <p class="dim" style="font-size:15px">You can also start <b>Cecelia</b> from your applications menu. It opens at
+          <code>http://localhost:8080</code>. On first launch, a wizard asks where to keep your projects.</p>
+      </div>
+      <ul class="facts">
+        <li><b>Update:</b> re-run the install line, use the in-app <b>Update</b> button, or <code>pixi run update</code> in the install folder.</li>
+        <li><b>Uninstall:</b> <code>uninstall.sh</code> (<code>uninstall.ps1</code> on Windows) in the install folder. It asks before deleting your settings and projects.</li>
+        <li><b>Big images on a cluster:</b> the Python part of a task can run on SLURM or PBS over SSH, with your laptop just controlling it.</li>
+        <li><b>Your own analysis step:</b> you write two files (a form and a Julia function) and the step shows up on the page you named. <a href="https://github.com/schienstockd/cecelia/blob/main/docs/CUSTOM_MODULES.md">Guide →</a> Custom steps are not sandboxed, so only run code you trust.</li>
+        <li><b>Everything else</b> (paths, logs, remote servers, the dev channel): <a href="https://github.com/schienstockd/cecelia/blob/main/docs/INSTALL.md">INSTALL.md</a></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STACK ============ -->
+<section id="stack">
+  <div class="wrap">
+    <p class="eyebrow">Under the hood</p>
+    <h2 style="margin:8px 0 14px">A Julia package with a browser interface</h2>
+    <p class="lede">You don't have to use the GUI. Everything it does can also be done with the package directly, from a REPL or a notebook.</p>
+    <div class="stack">
+      <div class="layer"><span class="lang">Julia</span><h3>The package</h3><p>The data model, the record, the scheduler, gating, and the spatial and track statistics. It works without the GUI.</p></div>
+      <div class="layer"><span class="lang">Python</span><h3>The imaging tools</h3><p>Cellpose, btrack, scanpy, scikit-image and PyTorch. Each is cited and runs as a recorded task.</p></div>
+      <div class="layer"><span class="lang">Vue · WebGPU</span><h3>The browser GUI</h3><p>A 2D/3D viewer for large OME-Zarr images and tracks, plus plots, boards and notebooks.</p></div>
+      <div class="layer"><span class="lang">Pixi</span><h3>The environment</h3><p>A single lockfile pins Julia, Python, Java and Node on Linux, macOS and Windows.</p></div>
+    </div>
+    <div class="cmd repl"><span class="lbl">Running the same task from the Julia REPL</span><pre id="cmd-repl">using Cecelia
+init_cecelia!()
+run_task("proj-uid", "img-uid"; fun_name="cleanupImages.smooth", params=params)</pre><button class="copy" type="button" data-for="cmd-repl">Copy</button></div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="#"><img src="assets/feijoa.svg" alt=""> Cecelia <small>Feijoa</small></a>
+      <p style="margin-top:10px">A rewrite from scratch of the R/Shiny cecelia, in Julia, Python and Vue. It is
+        free software, released under the GPL-3.0-or-later.</p>
+      <p class="cite">Schienstock D. et al. (2025). Nature Communications 16:1931.<br>
+        <a href="https://doi.org/10.1038/s41467-025-57193-y">doi:10.1038/s41467-025-57193-y</a></p>
+    </div>
+    <div>
+      <h4>Use it</h4>
+      <ul>
+        <li><a href="https://github.com/schienstockd/cecelia/blob/main/user-docs/README.md">User docs: all pages and recipes</a></li>
+        <li><a href="https://github.com/schienstockd/cecelia/blob/main/FAQ.md">FAQ, including why it is built the way it is</a></li>
+        <li><a href="https://github.com/schienstockd/cecelia/issues">Report a problem or ask for a recipe</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Build on it</h4>
+      <ul>
+        <li><a href="https://github.com/schienstockd/cecelia/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+        <li><a href="https://github.com/schienstockd/cecelia/blob/main/CONTRIBUTING.md">Contributing</a></li>
+        <li><a href="https://github.com/schienstockd/cecelia/blob/main/THIRD_PARTY.md">Third-party software</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<script>
+'use strict';
+// ---------- install ----------
+const RAW = 'https://raw.githubusercontent.com/schienstockd/cecelia/main';
+const inst = { os: 'unix', scope: 'user' };
+function renderInstall() {
+  const sys = inst.scope === 'system';
+  document.getElementById('cmd-install').textContent = inst.os === 'unix'
+    ? `curl -LsSf ${RAW}/install.sh | ${sys ? 'CECELIA_INSTALL_SCOPE=system ' : ''}sh`
+    : `${sys ? "$env:CECELIA_INSTALL_SCOPE='system'; " : ''}irm ${RAW}/install.ps1 | iex`;
+  document.getElementById('cmd-run').textContent = inst.os === 'unix'
+    ? 'cd ~/.local/share/cecelia && pixi run app'
+    : 'cd $env:LOCALAPPDATA\\cecelia ; pixi run app';
+  document.getElementById('scope-note').textContent = sys
+    ? (inst.os === 'unix' ? 'One install for every account. Run it as your admin account, without sudo.'
+                          : 'One install for every account. Run it in an administrator PowerShell.')
+    : 'Installs just for you.';
+}
+document.querySelectorAll('[data-os],[data-scope]').forEach(b => b.addEventListener('click', () => {
+  const key = b.dataset.os ? 'os' : 'scope';
+  inst[key] = b.dataset[key];
+  b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  renderInstall();
+}));
+document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(document.getElementById(b.dataset.for).textContent); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select + copy'; }
+  setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+}));
+renderInstall();
+
+// ---------- the record demo ----------
+const STAGE = { data: 'var(--st-data)', pop: 'var(--st-pop)', explore: 'var(--st-explore)', analysis: 'var(--st-analysis)' };
+const demo = { reseg: false, fixedB: false, unit: 'cell', sel: 'segment' };
+function steps() {
+  const segA = demo.reseg ? 2 : 1, segB = demo.fixedB ? 2 : 1;
+  const segV = segA === segB ? `v${segA}` : 'A v2 · B v1';
+  const stale = demo.reseg; // gates + clusters were made from v1 cells
+  return [
+    { id: 'import', name: 'Import', stage: 'data', v: 'v1', ok: true,
+      rec: { task: 'importImages.omezarr', settings: 'pyramidLevels = 4', read: '8 .czi files', replaced: '—', who: 'you', when: '3 Mar, 10:12' } },
+    { id: 'segment', name: 'Segment', stage: 'data', v: segV, ok: true,
+      rec: { task: 'segment.cellpose', settings: demo.reseg ? 'model = cyto3 · diameter = 14 µm' : 'model = cyto3 · diameter = 10 µm',
+             read: 'image v1 · channels DAPI, CD45', replaced: demo.reseg ? (demo.fixedB ? 'v1 on all 8 images' : 'v1 on the 5 A images') : '—',
+             who: 'you', when: demo.reseg ? '9 Mar, 16:40' : '3 Mar, 11:05' } },
+    { id: 'gate', name: 'Gate', stage: 'pop', v: 'v1', ok: !stale,
+      rec: { task: 'gating · CD8 T cells', settings: 'CD3+ → CD8+ (logicle)', read: 'segmentation v1', replaced: '—', who: 'Claude Code ✦, proposed for you to review', when: '4 Mar, 09:30' } },
+    { id: 'cluster', name: 'Cluster', stage: 'explore', v: 'v1', ok: !stale,
+      rec: { task: 'clustPops.leiden', settings: 'resolution = 0.8 · 12 markers', read: 'segmentation v1', replaced: '—', who: 'you', when: '4 Mar, 14:02' } },
+    { id: 'board', name: 'Board', stage: 'analysis', v: '—', ok: !stale,
+      rec: { task: 'analysis board · CD8 frequency', settings: 'per group, per replicate', read: 'gate CD8 T cells', replaced: '—', who: 'you', when: '5 Mar, 10:44' } },
+  ];
+}
+function renderSteps() {
+  const el = document.getElementById('steps');
+  const list = steps();
+  el.innerHTML = '';
+  list.forEach(s => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'step';
+    b.setAttribute('aria-pressed', String(demo.sel === s.id));
+    b.innerHTML = `<span class="stage" style="background:${STAGE[s.stage]}"></span><strong>${s.name}</strong><span class="v">${s.v}</span>` +
+      `<span class="badge ${s.ok ? 'ok' : 'warn'}" aria-hidden="true">${s.ok ? '✓' : '!'}</span>` +
+      `<span class="sr">${s.ok ? ', fine' : ', made from an older step'}</span>`;
+    b.addEventListener('click', () => { demo.sel = s.id; renderAll(); });
+    el.appendChild(b);
+  });
+  const s = list.find(x => x.id === demo.sel);
+  const r = s.rec;
+  let msg;
+  if (!s.ok) msg = `<div class="note warn"><b>Based on an older segmentation.</b> This step used the v1 cells, but group A has since been segmented again. Re-run it to update it. Nothing is deleted until you do.</div>`;
+  else if (s.id === 'segment' && demo.reseg && !demo.fixedB) msg = `<div class="note warn"><b>The groups were processed differently.</b> A used the v2 settings and B still has v1. That is fine while exploring, but the claim check below will point it out.</div>`;
+  else if (s.id === 'segment' && demo.reseg) msg = `<div class="note ok"><b>All images now use the same settings.</b> The old v1 masks are kept as a record of what was replaced.</div>`;
+  else {
+    const fine = {
+      import: `<b>Everything after this step reads these images.</b> Importing again makes a new version, and this one stays.`,
+      segment: `<b>The gate, the clusters and the board were all made from these cells.</b> If you segment again, each of them is flagged until you check it.`,
+      gate: `<b>Proposed by Claude Code and kept because you accepted it.</b> It was drawn on cells v1, so it gets flagged if the cells change.`,
+      cluster: `<b>Made from cells v1.</b> Flagged if the cells change. The old clusters stay until you re-run.`,
+      board: `<b>Reads the CD8 gate.</b> If the gate is flagged, so is this board, which keeps an out-of-date number out of a figure.`,
+    };
+    msg = `<div class="note ok">${fine[s.id]}</div>`;
+  }
+  document.getElementById('recordcard').innerHTML =
+    `<dl class="kv"><dt>task</dt><dd>${r.task}</dd><dt>settings</dt><dd>${r.settings}</dd><dt>read</dt><dd>${r.read}</dd>` +
+    `<dt>replaced</dt><dd>${r.replaced}</dd><dt>who</dt><dd>${r.who}</dd><dt>when</dt><dd>${r.when}</dd><dt>version</dt><dd>Cecelia 0.3.0</dd></dl>` + msg;
+  document.getElementById('reseg').hidden = demo.reseg;
+  document.getElementById('fixb').hidden = !demo.reseg || demo.fixedB;
+  document.getElementById('reset').hidden = !demo.reseg;
+}
+function renderChecks() {
+  const out = [];
+  out.push({ ok: true, t: 'Images: 8 of 8 in the design, 5 in A and 3 in B.' });
+  if (demo.reseg && !demo.fixedB) out.push({ ok: false, t: 'Same processing: A was segmented with diameter 14 µm, B with 10 µm.', d: 'Run the same segmentation on B, or compare at the old settings.' });
+  else out.push({ ok: true, t: `Same processing: every image went through the same ${demo.reseg ? 'v2' : 'v1'} steps.` });
+  if (demo.reseg) out.push({ ok: false, t: 'Processing record: the CD8 gate was drawn on the v1 cells.', d: 'Check the gate still fits the new cells, then re-apply it.' });
+  if (demo.unit === 'cell') out.push({ ok: false, t: 'Replicates: n = 4,812 vs 2,930 cells. The design says the replicate is the mouse.', d: 'Compare one value per mouse: n = 5 vs 3.' });
+  else out.push({ ok: true, t: 'Replicates: one value per mouse, n = 5 vs 3, as in the design.' });
+  out.push({ ok: true, t: 'Units: frequency of parent, the same on every image.' });
+  document.getElementById('checks').innerHTML = out.map(c =>
+    `<li><span class="ic ${c.ok ? 'ok' : 'warn'}" aria-hidden="true">${c.ok ? '✓' : '!'}</span><span><span class="sr">${c.ok ? 'Fine: ' : 'Look here: '}</span>${c.t}${c.d ? `<span class="do">→ ${c.d}</span>` : ''}</span></li>`).join('');
+}
+function renderMethods() {
+  const mixed = demo.reseg && !demo.fixedB;
+  const seg = !demo.reseg ? 'with a cell diameter of 10 µm'
+    : mixed ? '<mark>with a cell diameter of 14 µm (group A) and 10 µm (group B)</mark>'
+    : 'with a cell diameter of 14 µm';
+  document.getElementById('methods').innerHTML = `<span class="lbl">Methods draft · from the record · illustrative</span>` +
+    `Images were converted to OME-Zarr and nuclei segmented with Cellpose (cyto3) on DAPI and CD45 ${seg}. ` +
+    `CD8 T cells were gated as CD3<sup>+</sup>CD8<sup>+</sup> on logicle-transformed mean intensities` +
+    `${demo.reseg ? ' <mark>(gate drawn on an earlier segmentation)</mark>' : ''}. ` +
+    `Frequencies were compared ${demo.unit === 'mouse' ? 'per mouse (n = 5 vs 3)' : '<mark>per cell</mark>'}. Parameters in Table S1.`;
+}
+function renderAll() { renderSteps(); renderChecks(); renderMethods(); }
+document.getElementById('reseg').addEventListener('click', () => { demo.reseg = true; demo.sel = 'segment'; renderAll(); });
+document.getElementById('fixb').addEventListener('click', () => { demo.fixedB = true; demo.sel = 'segment'; renderAll(); });
+document.getElementById('reset').addEventListener('click', () => { demo.reseg = false; demo.fixedB = false; demo.sel = 'segment'; renderAll(); });
+document.querySelectorAll('[data-unit]').forEach(b => b.addEventListener('click', () => {
+  demo.unit = b.dataset.unit;
+  document.querySelectorAll('[data-unit]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  renderAll();
+}));
+renderAll();
+
+// ---------- recipes (adapted by hand from frontend/src/lib/guides/recipes.ts, reworded for visitors; see site/README.md) ----------
+const KIWI_SEG = ['kiwi', 'Show it a frame with a bad mask and it points at suspect cells and the setting to change'];
+const READOUT = ['kiwi', 'Turns the numbers into sentences, each citing what it rests on'];
+const BOARD = ['terminal', 'Adds a board comparing your groups and leaves your own boards alone'];
+const GATE_CC = ['terminal', 'Proposes a gate (✦) for you to review, and only moves or removes its own gates'];
+const TRACK_CC = ['terminal', 'Marks the tracks that look wrong and jumps to the frame'];
+const DESCRIBE = ['kiwi', 'Describes a behaviour cluster from its track measures; you name it'];
+const ACQ = { t: 'Check the acquisition', opt: true, why: 'For test images, what to change at the microscope before imaging the rest. For final data, what to watch out for.', a: ['kiwi', 'Reviews your plan against the images and adds one next step'] };
+const CHAIN = { t: 'Run it as a chain', why: 'Once the settings work on a few images, put the same steps into a chain and run it over the whole set.', a: ['terminal', 'Builds the chain from the steps you ran, for you to review and run'] };
+const RECIPES = [
+  { id: 'few', title: 'Few-marker tissue', sub: 'confocal', when: 'A fixed section with a handful of markers, e.g. a confocal stack of spleen.', tile: { n: 26, r: 5, moving: false, colors: ['#e05a7a', '#4fae78', '#e05a7a', '#3b6ea8'] },
+    steps: [
+      { t: 'Import images', why: 'One image per acquisition; group them into sets by mouse or condition.' }, ACQ,
+      { t: 'Fix metadata', why: 'Pixel size sets every distance and volume; channel names are what you gate on.' },
+      { t: 'Correct autofluorescence', opt: true, why: 'Only if autofluorescence or one channel’s signal shows in another.' },
+      { t: 'Segment', why: 'One model per population, grouped into one segmentation, because mixed shapes and sizes need it.', a: KIWI_SEG },
+      { t: 'Gate populations', why: 'Gate the populations the spatial steps will compare. Do the sparse ones first and the abundant ones last.', a: GATE_CC },
+      { t: 'Check populations', why: 'Check each gate caught the cells you meant: their markers, counts and proportions across images.' },
+      { t: 'Spatial analysis', why: 'The neighbour graph first, then who touches whom.', a: READOUT },
+      { t: 'Detect aggregates', opt: true, why: 'Groups of one population packed together, e.g. T cells clustering around their DCs.' },
+      { t: 'Build plots', why: 'Compare populations and interactions across mice on one board.', a: BOARD }, CHAIN ] },
+  { id: 'multi', title: 'Multiplex tissue', sub: 'IBEX, PhenoCycler', when: 'Many markers on one section, e.g. IBEX or PhenoCycler of a lymph node or spleen.', tile: { n: 70, r: 3, moving: false, colors: ['#e05a7a', '#4cb8e0', '#d6c64a', '#4fae78', '#b98ae0', '#f0a050'] },
+    steps: [
+      { t: 'Import images', why: 'One image per section; a cohort of sections becomes a set.' }, ACQ,
+      { t: 'Fix metadata', why: 'With dozens of channels, the names are what clustering and heatmaps show.' },
+      { t: 'Segment', why: 'Membrane and nuclear markers together, so cells of every shape are found.', a: KIWI_SEG },
+      { t: 'Cluster cells', why: 'With this many markers, gating by hand is not practical. Leiden finds the populations and you name them.', a: ['kiwi', 'Describes a cluster from its marker profile; you name it'] },
+      { t: 'Check populations', why: 'Check each named population is what you called it: its markers, counts and proportions across sections.' },
+      { t: 'Spatial analysis', why: 'The neighbour graph is what tissue regions are clustered from.', a: READOUT },
+      { t: 'Cluster regions', why: 'Neighbourhoods grouped into regions, e.g. B cell, T cell and macrophage zones.', a: READOUT },
+      { t: 'Branching (skeleton) analysis', opt: true, why: 'Only with a stromal marker: segment the stroma, then skeletonise it into a branch network.' },
+      { t: 'Build plots', why: 'Region and population frequencies across sections, on one board.', a: BOARD }, CHAIN ] },
+  { id: 'iv', title: 'Intravital time-lapse', sub: 'multiphoton', when: 'A time-lapse of cells moving in tissue, e.g. T cells in a lymph node.', tile: { n: 18, r: 4, moving: true, colors: ['#e05a7a', '#4cb8e0', '#d6c64a'] },
+    steps: [
+      { t: 'Import images', why: 'One movie per acquisition; group them into sets by mouse or condition.' }, ACQ,
+      { t: 'Fix metadata', why: 'Pixel size and frame interval set every speed; channel names are what you gate on.' },
+      { t: 'Correct drift', why: 'Otherwise tissue drift shows up as movement in every track, so remove it before any analysis.' },
+      { t: 'Correct autofluorescence', opt: true, why: 'Only if one channel’s signal shows in another (bleedthrough, shared autofluorescence): a cell counts in both.' },
+      { t: 'Train a denoising model', opt: true, why: 'Only for photon-limited movies: a model of your noise floor makes dim cells segmentable.' },
+      { t: 'Segment', why: 'Cellpose finds the cells in most movies, so start with it.', a: KIWI_SEG },
+      { t: 'Train a flow model', opt: true, why: 'Only if Cellpose misses dim cells: a flow model reads movement instead of brightness.' },
+      { t: 'Segment by motion', opt: true, why: 'With that model: on one dim movie, 0 of the 65 cells Cellpose found passed QC.' },
+      { t: 'Gate populations', why: 'You track what you gate: gate the cells you want to follow, e.g. leave out debris on size × intensity.', a: GATE_CC },
+      { t: 'Track cells', why: 'Use the composite task so the tracks come out already measured. Tracking on its own leaves every later page empty.', a: TRACK_CC },
+      { t: 'Detect aggregates', opt: true, why: 'Cells clustering together over time, e.g. T cells gathering where antigen is presented.' },
+      { t: 'Behaviour states', why: 'States per timepoint from speed and angle, plus the transitions between them in each track.', a: READOUT },
+      { t: 'Cluster tracks', why: 'Leiden on whole-track measures plus HMM states and transitions. This separates behaviours more finely than track averages.', a: DESCRIBE }, CHAIN ] },
+  { id: 'struct', title: 'Live cells and structures', sub: 'cells along vessels', when: 'A time-lapse where cells move along a structure, e.g. T cells and lymphatics in skin.', tile: { n: 14, r: 4, moving: true, structure: true, colors: ['#e05a7a', '#4cb8e0'] },
+    steps: [
+      { t: 'Import images', why: 'One movie per acquisition; group them into sets by condition.' }, ACQ,
+      { t: 'Fix metadata', why: 'Pixel size and frame interval set every speed and distance to the structure.' },
+      { t: 'Correct drift', why: 'Tissue drift would look like movement in every track, so remove it first.' },
+      { t: 'Correct autofluorescence', opt: true, why: 'Only if one channel’s signal shows in another.' },
+      { t: 'Segment', why: 'The cells and the structure as separate segmentations, each with its own model.', a: KIWI_SEG },
+      { t: 'Gate populations', why: 'You track what you gate: gate the cells you want to follow along the structure.' },
+      { t: 'Track cells', why: 'The composite, so tracks arrive measured.' },
+      { t: 'Cell contacts (meshes)', why: 'Each cell’s distance to the structure, per timepoint: the column behaviour clusters on.', a: READOUT },
+      { t: 'Behaviour states', why: 'Movement states per timepoint, from speed and angle.', a: READOUT },
+      { t: 'Cluster tracks', why: 'Add the distance to the structure as a feature, to separate behaviour near it from behaviour away from it.', a: DESCRIBE }, CHAIN ] },
+  { id: 'vitro', title: 'In vitro migration', sub: 'cells in a dish', when: 'Cells migrating in a dish or chamber, e.g. a cancer cell line under two treatments.', tile: { n: 6, r: 4, moving: true, dish: true, colors: ['#3b6ea8'] },
+    steps: [
+      { t: 'Import images', why: 'One movie per well or position; a treatment becomes a set.' }, ACQ,
+      { t: 'Fix metadata', why: 'Pixel size and frame interval set every speed.' },
+      { t: 'Segment', why: 'Cellpose on the nuclear stain finds the cells.', a: KIWI_SEG },
+      { t: 'Gate populations', why: 'You track what you gate: gate the cells you want to follow, e.g. leave out fragments.' },
+      { t: 'Track cells', why: 'The composite, so tracks arrive measured, e.g. straightness for directed motion.', a: TRACK_CC },
+      { t: 'Behaviour states', why: 'Movement states per timepoint, from speed and angle.', a: READOUT },
+      { t: 'Cluster tracks', why: 'Leiden on track measures, HMM states and transitions; compare treatments by cluster.', a: DESCRIBE }, CHAIN ] },
+];
+// Specimen tiles in the README figure's idiom: a dark field of coloured cells, tracks for movies.
+function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function drawTile(cv, t, seed) {
+  const dpr = window.devicePixelRatio || 1, W = 64;
+  cv.width = W * dpr; cv.height = W * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const R = rng(seed);
+  g.fillStyle = t.dish ? '#ecebe6' : '#1b1b1d'; g.fillRect(0, 0, W, W);
+  if (t.dish) { g.strokeStyle = '#8a847c'; g.lineWidth = 1.5; g.beginPath(); g.arc(32, 32, 26, 0, 7); g.stroke(); }
+  if (t.structure) { g.strokeStyle = '#b6e3d6'; g.globalAlpha = .55; g.lineWidth = 6; g.beginPath(); g.moveTo(-4, 50); g.bezierCurveTo(20, 30, 40, 52, 70, 18); g.stroke(); g.globalAlpha = 1; }
+  if (!t.dish) for (let i = 0; i < t.n; i++) { g.fillStyle = '#3a3a3e'; g.beginPath(); g.arc(R() * W, R() * W, t.r * .9, 0, 7); g.fill(); }
+  for (let i = 0; i < t.n; i++) {
+    const x = 6 + R() * (W - 12), y = 6 + R() * (W - 12), c = t.colors[i % t.colors.length];
+    if (t.moving && i % 2 === 0) {
+      g.strokeStyle = c; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y);
+      let px = x, py = y; for (let k = 0; k < 4; k++) { px += (R() - .5) * 12; py += (R() - .5) * 12; g.lineTo(px, py); } g.stroke();
+    }
+    g.fillStyle = c; g.beginPath(); g.arc(x, y, t.r, 0, 7); g.fill();
+  }
+}
+let rSel = 'few';
+let rShowOpt = false;
+function renderRecipes() {
+  const list = document.getElementById('rlist');
+  if (!list.children.length) RECIPES.forEach((r, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'rbtn'; b.role = 'tab'; b.id = 'tab-' + r.id;
+    b.setAttribute('aria-controls', 'rpanel');
+    b.innerHTML = `<canvas aria-hidden="true"></canvas><span><strong>${r.title}</strong><small>${r.sub}</small></span>`;
+    b.addEventListener('click', () => { rSel = r.id; renderRecipes(); });
+    b.addEventListener('keydown', e => {
+      const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+      if (!d) return; e.preventDefault();
+      const n = RECIPES[(i + d + RECIPES.length) % RECIPES.length]; rSel = n.id; renderRecipes(); document.getElementById('tab-' + n.id).focus();
+    });
+    list.appendChild(b);
+    drawTile(b.querySelector('canvas'), r.tile, 1000 + i * 7919);
+  });
+  RECIPES.forEach(r => { const b = document.getElementById('tab-' + r.id); b.setAttribute('aria-selected', String(r.id === rSel)); b.tabIndex = r.id === rSel ? 0 : -1; });
+  const r = RECIPES.find(x => x.id === rSel);
+  const nOpt = r.steps.filter(s => s.opt).length;
+  const p = document.getElementById('rpanel');
+  p.setAttribute('aria-labelledby', 'tab-' + r.id);
+  p.innerHTML = `<h3 style="font-size:24px">${r.title}</h3><p class="when">${r.when} <span style="white-space:nowrap">${r.steps.length} steps, ${nOpt} optional.</span></p>` +
+    `<ol class="rsteps${rShowOpt ? ' showopt' : ''}">${r.steps.map((s, k) => `<li data-n="${k + 1}" class="${s.opt ? 'opt' : ''}"><div><span class="t">${s.t}</span>${s.opt ? '<span class="opt-tag">optional</span>' : ''}` +
+      `<span class="why">${s.why}</span>` +
+      (s.a ? `<span class="assist ${s.a[0]}"><b>${s.a[0] === 'kiwi' ? 'Kiwi' : 'Claude Code'}</b> ${s.a[1]}</span>` : '') +
+      `</div></li>`).join('')}</ol>` +
+    (nOpt ? `<button type="button" class="btn optbtn" id="optbtn" aria-expanded="${rShowOpt}">${rShowOpt ? 'Hide' : 'Show'} the ${nOpt} optional step${nOpt > 1 ? 's' : ''}</button>` : '') +
+    `<p class="rnote">All recipes end the same way: once the settings work on a few images, you run them over the whole set.
+      If none fits your data, <a href="https://github.com/schienstockd/cecelia/issues/new">ask for one</a> and say what you image and what you want to find out.</p>`;
+}
+renderRecipes();
+document.getElementById('rpanel').addEventListener('click', e => { if (e.target.id === 'optbtn') { rShowOpt = !rShowOpt; renderRecipes(); } });
+</script>
+</body>
+</html>
