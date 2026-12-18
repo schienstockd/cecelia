@@ -228,7 +228,8 @@ def heading(s: dict) -> str:
 
 def pictures(secs: list[dict]) -> dict:
     """{sectionId: [(kind, payload, caption)]} — `png` with base64, `capture` with a capture id, or
-    `skipped` with the media type (the capture route keeps PNGs only)."""
+    `skipped` with the media type when the data is no readable picture. The capture route keeps PNGs
+    only, so any other format is converted (`run_record.as_png`)."""
     out: dict[str, list] = {}
     for s in secs:
         for c in s["calls"]:
@@ -236,9 +237,11 @@ def pictures(secs: list[dict]) -> dict:
                 out.setdefault(s["id"], []).append(("capture", c["input"]["capture_id"], _call_text(c)))
                 continue
             for im in c["images"]:
-                kind = "png" if im["mediaType"] in ("image/png", "") else "skipped"
-                out.setdefault(s["id"], []).append(
-                    (kind, im["data"] if kind == "png" else im["mediaType"], _call_text(c)))
+                try:   # a figure preview comes as JPEG; the capture route keeps PNGs only
+                    kind, payload = "png", run_record.as_png(im["data"])
+                except (ValueError, OSError):   # not a picture PIL can read
+                    kind, payload = "skipped", im["mediaType"] or "unknown"
+                out.setdefault(s["id"], []).append((kind, payload, _call_text(c)))
     return out
 
 

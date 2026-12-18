@@ -122,6 +122,23 @@ _AF_VAR_PREFIX = "af_"
 _EMBEDDING_PREFIX = "X_umap"
 
 
+def measured_run_log(src_img_dir: pathlib.Path, label_sets) -> list[dict]:
+    """The run log a `measured` copy keeps: for each label set it carries, the newest `done` run that
+    wrote it (`params.outputValueName`), and nothing else. A label set with no run behind it reads as
+    of unknown origin in the lineage, and an agent then segments again instead of using it."""
+    f = src_img_dir / "runlog.json"
+    if not f.is_file():
+        return []
+    with open(f, encoding="utf-8") as fh:
+        entries = json.load(fh)
+    newest = {}
+    for e in entries if isinstance(entries, list) else []:
+        out = (e.get("params") or {}).get("outputValueName")
+        if e.get("status") == "done" and out in label_sets and str(e.get("at", "")) >= str(newest.get(out, {}).get("at", "")):
+            newest[out] = e
+    return sorted(newest.values(), key=lambda e: str(e.get("at", "")))
+
+
 def strip_to_measured(h5ad: pathlib.Path) -> None:
     """Leave a copied cell table as segmenting + measuring wrote it: the measured features (X/var,
     less the AF-corrected ones), spatial and temporal obsm, and only the obs columns measuring writes
@@ -144,6 +161,16 @@ def _rename_part_of(props_dir: pathlib.Path, renamed: dict) -> None:
             if isinstance(entry, dict) and isinstance(entry.get("partOf"), list):
                 entry["partOf"] = [renamed[u] for u in entry["partOf"] if u in renamed]
         write_json_atomic(f, side, indent=4)
+
+
+def _copy_store(src_dir: pathlib.Path, dst_dir: pathlib.Path, filepath: str) -> None:
+    """Copy the image store `filepath` names, whole. A bioformats2raw import names its series
+    (`ccidImage.ome.zarr/0`), and the OME-XML the tasks read sits beside it at the store's root
+    (`OME/METADATA.ome.xml`, `ome_xml_utils.load_ome_xml`): copying only the series leaves a copy
+    that opens in the viewer and fails the first task."""
+    top = pathlib.PurePosixPath(filepath).parts[0]
+    if not (dst_dir / top).exists():
+        shutil.copytree(src_dir / top, dst_dir / top)
 
 
 def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str], name: str,
@@ -180,7 +207,7 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
     for image_uid, src, filename in srcs:
         img_uid = new_uid(taken)
         taken.add(img_uid)
-        shutil.copytree(src_root / "0" / image_uid / filename, root / "0" / img_uid / filename)
+        _copy_store(src_root / "0" / image_uid, root / "0" / img_uid, filename)
         (root / "1" / img_uid).mkdir(parents=True)
         ccid = raw_ccid(src, img_uid, filename)
         if attributes:
@@ -194,7 +221,7 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
             active = vn_versioning.versioned_get_field_at(src, "filepath")
             vn = (src.get("filepath") or {}).get("_active", "default")
             if vn != "default" and active:
-                shutil.copytree(src_root / "0" / image_uid / active, root / "0" / img_uid / active)
+                _copy_store(src_root / "0" / image_uid, root / "0" / img_uid, active)
                 ccid["filepath"] = {"default": filename, vn: active, "_active": vn}
             for d in (("labels",) if measured else _RESULT_DIRS):
                 if (src_root / "1" / image_uid / d).is_dir():
@@ -202,6 +229,10 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
             ccid["labels"] = src.get("labels") or {}
             ccid["label_props"] = src.get("label_props") or {}
             if measured:
+                kept = measured_run_log(src_root / "1" / image_uid,
+                                        {k for k in ccid["labels"] if not str(k).startswith("_")})
+                if kept:
+                    write_json_atomic(root / "1" / img_uid / "runlog.json", kept, indent=4)
                 tables = [f for k, f in ccid["label_props"].items() if not k.startswith("_") and isinstance(f, str)]
                 (root / "1" / img_uid / "labelProps").mkdir(exist_ok=True)
                 for f in tables:

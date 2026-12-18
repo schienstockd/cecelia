@@ -9,6 +9,7 @@ import contextlib
 import datetime as dt
 import importlib.util
 import io
+import base64
 import json
 import pathlib
 import sys
@@ -466,8 +467,23 @@ class TestAppProject(unittest.TestCase):
             ccid = json.loads((src / "ccid.json").read_text(encoding="utf-8"))
             ccid["label_props"] = {"cells": "cells.h5ad", "_active": "cells"}
             (src / "ccid.json").write_text(json.dumps(ccid), encoding="utf-8")
+            # the run log, in the shape run_log.jl writes it: only the newest finished run that made a
+            # kept label set comes along (the lineage shows where `cells` came from), nothing made after
+            seg = {"fun": "segment.cellposeMeasure", "valueName": "default", "format": 1}
+            (src / "runlog.json").write_text(json.dumps([
+                {**seg, "status": "failed", "at": "2026-11-18T15:39:02", "params": {"outputValueName": "cells"}},
+                {**seg, "status": "done", "at": "2026-11-18T15:40:58", "params": {"outputValueName": "cells", "cellDiameter": 10}},
+                {"fun": "clustPops.cluster", "status": "done", "valueName": "", "at": "2026-11-18T15:42:37", "params": {}},
+                {**seg, "status": "done", "at": "2026-11-18T09:00:00", "params": {"outputValueName": "cells", "cellDiameter": 8}},
+                {"fun": "segment.afCells", "status": "done", "valueName": "cells", "at": "2026-11-25T11:38:58", "params": {}},
+                {**seg, "status": "done", "at": "2026-11-26T09:00:00", "params": {"outputValueName": "nuclei"}}]),
+                encoding="utf-8")
             bare = app_project.build(projects, "SRC", ["imgA"], "Run", into=other, measured=True)
             img = other / bare["projectUid"] / "1" / bare["images"][0]["imageUid"]
+            log = json.loads((img / "runlog.json").read_text(encoding="utf-8"))
+            self.assertEqual([(e["at"], e["params"]) for e in log],
+                             [("2026-11-18T15:40:58", {"outputValueName": "cells", "cellDiameter": 10})])
+            (src / "runlog.json").unlink()
             self.assertTrue((img / "labels" / "cells.zarr").is_dir())
             self.assertEqual(sorted(p.name for p in (img / "labelProps").iterdir()), ["cells.h5ad"])  # no sidecars
             self.assertFalse((img / "qc").exists())
@@ -531,6 +547,25 @@ class TestAppProject(unittest.TestCase):
             got = {im["sourceImageUid"]: json.loads((root / "1" / im["imageUid"] / "ccid.json").read_text(encoding="utf-8"))["meta"].get("data_source")
                    for im in info["images"]}
             self.assertEqual(got, {"imgA": hubmap, "imgB": own, "imgC": None})
+
+    def test_a_series_path_copies_its_whole_store(self):
+        """bioformats2raw's layout (as an import writes it): `filepath` names the series, the OME-XML
+        the tasks read sits at the store root. A copy without it fails segmentation on every image."""
+        with tempfile.TemporaryDirectory() as d:
+            projects = pathlib.Path(d)
+            store = projects / "SRC" / "0" / "imgA" / "ccidImage.ome.zarr"
+            (store / "0" / "0").mkdir(parents=True)
+            (store / "OME").mkdir()
+            (store / "OME" / "METADATA.ome.xml").write_text("<OME/>", encoding="utf-8")
+            (projects / "SRC" / "1" / "imgA").mkdir(parents=True)
+            (projects / "SRC" / "1" / "imgA" / "ccid.json").write_text(json.dumps(
+                {"uid": "imgA", "filepath": {"default": "ccidImage.ome.zarr/0", "_active": "default"}}), encoding="utf-8")
+            info = app_project.build(projects, "SRC", ["imgA"], "Agent run x")
+            copy = pathlib.Path(info["projectDir"]) / "0" / info["images"][0]["imageUid"] / "ccidImage.ome.zarr"
+            self.assertEqual((copy / "OME" / "METADATA.ome.xml").read_text(encoding="utf-8"), "<OME/>")
+            self.assertTrue((copy / "0" / "0").is_dir())
+            ccid = json.loads((copy.parent.parent.parent / "1" / info["images"][0]["imageUid"] / "ccid.json").read_text(encoding="utf-8"))
+            self.assertEqual(ccid["filepath"]["default"], "ccidImage.ome.zarr/0")
 
     def test_carries_only_knowledge_entries(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1003,6 +1038,32 @@ class TestRunFindings(unittest.TestCase):
             self.skipTest("not a git checkout")
         self.assertEqual(run_findings.full_sha(head[:8]), head)
 
+
+
+class TestRecordPictures(unittest.TestCase):
+    """A capture takes PNG only (captures_api.jl checks the magic); a figure preview reaches the agent as JPEG."""
+
+    def encoded(self, fmt):
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (7, 5), (200, 30, 30)).save(buf, format=fmt)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    def test_a_jpeg_the_agent_got_is_uploaded_as_png(self):
+        import io
+        from PIL import Image
+        out = base64.b64decode(run_record.as_png(self.encoded("JPEG")))
+        self.assertTrue(out.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(Image.open(io.BytesIO(out)).size, (7, 5))
+
+    def test_unreadable_data_raises_what_the_writer_catches(self):
+        with self.assertRaises((ValueError, OSError)):
+            run_record.as_png(base64.b64encode(b"not a picture").decode("ascii"))
+
+    def test_a_png_passes_unchanged(self):
+        png = self.encoded("PNG")
+        self.assertEqual(run_record.as_png(png), png)
 
 
 class TestRunRecordRerun(unittest.TestCase):

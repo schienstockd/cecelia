@@ -227,6 +227,24 @@ class WroteTest(unittest.TestCase):
         self.assertIn("clust clusters into T", unit["did"])
 
 
+
+class TestCodrivePictures(unittest.TestCase):
+    """A figure preview reaches the agent as JPEG; the capture route keeps PNGs only."""
+
+    def test_a_jpeg_is_kept_as_png_and_unreadable_data_is_skipped(self):
+        import base64
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (4, 3)).save(buf, format="JPEG")
+        jpeg = base64.b64encode(buf.getvalue()).decode("ascii")
+        secs = [{"id": "s01", "calls": [{"name": "add_figure", "input": {}, "result": "", "images": [
+            {"data": jpeg, "mediaType": "image/jpeg"}, {"data": "zz", "mediaType": "image/jpeg"}]}]}]
+        got = cr.pictures(secs)["s01"]
+        self.assertEqual([k for k, _, _ in got], ["png", "skipped"])
+        self.assertTrue(base64.b64decode(got[0][1]).startswith(b"\x89PNG"))
+        self.assertEqual(got[1][1], "image/jpeg")
+
 if __name__ == "__main__":
     unittest.main()
 
