@@ -35,8 +35,8 @@ test of whether an agent can use the framework.
   then `init_cecelia!()` + `create_project!` (`app/test/runtests.jl:22-28`, `scripts/kiwi_eval.jl`).
 - **Agent rig:** `python/cecelia/effectiveness/agent_sandbox.py` — bwrap sandbox settings (network
   off, `~/**` write-denied), the detached checkout, stream-json cost/turns; `CECELIA_OBSERVER_NO_PAIR=1`.
-  `scripts/judge/cron_pass.sh` + `systemd/weekly-judge.{service,timer}` are the cron pattern (flock,
-  AC power, nice); the overnight run shares that lock.
+  `scripts/judge/cron_pass.sh` + `systemd/weekly-judge.service` are the cron pattern (flock,
+  AC power, nice; since 2026-12-18 `night.timer` starts the service); the overnight run shares that lock.
 
 ## What does not exist
 
@@ -69,8 +69,10 @@ test of whether an agent can use the framework.
 7. **A human ceiling before any agent run.** We run the pipeline ourselves on the fixture with good
    parameters first. If we can't get a good score, the fixture is wrong, not the agent.
 8. **Cost discipline.** First runs are N=1, started by hand, spend reported. Nightly only once a run's
-   cost is measured. A hard per-run cap in the runner. Never overlaps the Tuesday 23:59 weekly judge (shared
-   lock).
+   cost is measured. A hard per-run cap in the runner. Never overlaps the weekly judge or the nightly fix (shared
+   lock: busy = skip). Since 2026-12-18 the nightly fix holds that lock from the end of the parked
+   sessions to 06:00, so P4's own 00:30 timer would skip most nights: before P4 is enabled, the night
+   scheduler's tick ([`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md)) should start it instead.
 
 ## Phases
 
@@ -186,12 +188,13 @@ records copied to `~/.cecelia-effectiveness/agent-runs/<stamp>-<brief>.{json,md}
 `ConditionACPower`, not `Persistent`. Wiring verified with `CECELIA_AGENT_NIGHT_ARGS=--scripted-ceiling`
 and the lock-held skip.
 
-**Enable only after one manual vague + guided run has measured the cost (Decision 8):**
+**Enable only after one manual vague + guided run has measured the cost (Decision 8), and only
+through the night scheduler's tick, not its own 00:30 timer (`NIGHT_SCHEDULER_PLAN.md`, Phases, open item):**
 
-```bash
-cp scripts/agent_eval/systemd/agent-eval-night.{service,timer} ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now agent-eval-night.timer
-```
+Not yet: the tick has no step for it. With that step, `agent-eval-night.service` moves into
+`scripts/judge/systemd/` (the folder `install-timers` links), repointed like its neighbours at the
+judge worktree (`REPO=%h/.cecelia-effectiveness/judge-worktree`, and its `Documentation=`), and
+`agent-eval-night.timer` is deleted, since `install-timers` enables every timer there.
 
 Open: delta vs the previous night in the record (the CLAUDE.md eval's `record.py` delta is the model);
 a real-crop brief in the nightly set once the synthetic one is understood.

@@ -107,6 +107,17 @@ class ParkTest(unittest.TestCase):
         self.assertEqual(fake.argv(), [["stop", "ed431782"], ["--bg", "--resume", SID, "answer: use the default"]])
         self.assertEqual(len(park.load(self.dir)[0]["releases"]), 2)
 
+    def test_a_limit_releases_that_many_oldest_parked_first_and_the_rest_wait(self):
+        # the night scheduler's cap (night.MAX_PARKED): the rest stay parked for its next tick
+        sids = [f"{n}d431782-41f2-4903-b1bf-bcb0e5e08164" for n in "abc"]
+        for n, sid in enumerate(sids):
+            self.parked(session=sid, name=f"s{n}", parked_at=f"2026-12-03T1{n}:00:00+11:00")
+        went, out = [], io.StringIO()
+        self.assertEqual(park.release(self.dir, run=FakeClaude([]), out=out, limit=2, went=went), 0)
+        self.assertEqual(went, sids[:2])
+        self.assertIn("queue s2", out.getvalue())
+        self.assertEqual([park.waiting(r) for r in park.load(self.dir)], [False, False, True])
+
     def test_an_open_window_or_a_busy_background_run_is_skipped(self):
         for live, word in ((WINDOW, "window is still open"), ({**BG, "status": "busy"}, "still working")):
             with self.subTest(word=word):
@@ -313,6 +324,16 @@ class ParkTest(unittest.TestCase):
             for cmd in ("release", "finish", "resume"):
                 park.main([cmd])
         self.assertEqual(waits, {"release": True, "finish": True, "resume": False})
+
+    def test_which_picks_the_records_to_resume_and_limit_caps_them(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, LIMIT_ROW)
+        now = LIFTS + dt.timedelta(minutes=5)
+        for which, limit, resumed in ((lambda r: False, None, False), (None, 0, False), (lambda r: True, 1, True)):
+            fake, went = FakeClaude([BG]), []
+            park.resume_limited(self.dir, run=fake, out=io.StringIO(), now=now, home=self.dir / "home", which=which,
+                                limit=limit, went=went)
+            self.assertEqual((bool(went), any(a[0] == "--bg" for a in fake.argv())), (resumed, resumed))
 
     def test_resumes_after_the_limit_stop_at_the_day_cap(self):
         self.released()

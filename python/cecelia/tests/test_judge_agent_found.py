@@ -127,6 +127,21 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(out[0]["issue"]["state"], "closed")   # so the mirror reopens it if verify finds it live
 
 
+    def test_the_nightly_take_in_adds_new_bugs_after_the_last_id_and_settles_closed_ones(self):
+        rows, _ = af.intake(_gh(self.github), [], pass_ts="2026-12-17T13:45:00Z", write=False)
+        record = {"date": "2026-12-15", "bugs": [
+            {"id": "B7", "key": "issue-99", "kind": "agent_found", "status": "open", "issue": {"number": 99, "state": "open"}},
+            {"id": "B3", "key": "fanout-x", "status": "open"}]}
+        out, ids = af.take_in(record, rows, {99: "not_planned"}, "2026-12-18")
+        self.assertEqual(ids, ["B8"])
+        new = out["bugs"][-1]
+        self.assertEqual((new["key"], new["status"], new["opened"], new["first_seen"]),
+                         (f"issue-{self.n}", "open", "2026-12-18", "2026-12-18"))
+        self.assertNotIn("verify", new)   # unverified: the top-up that follows verifies it
+        self.assertEqual(out["bugs"][0]["status"], "wont_fix")
+        again, more = af.take_in(out, rows, {}, "2026-12-19")   # a key the record has is never added twice
+        self.assertEqual((more, len(again["bugs"])), ([], 3))
+
 class SweepTest(_Repo):
     def test_an_agent_found_issue_goes_straight_to_verify_with_its_issue_mapped(self):
         row = {"event": "agent_found_issue", "ts": "2026-10-05T00:00:00Z", "branch": None, "commit": None,

@@ -262,7 +262,7 @@ class OnBaseTimeoutTest(unittest.TestCase):
 
             def fe(root, tests, staged, timeout):   # spends the rest
                 seen["fe"] = timeout
-                time.sleep(timeout)
+                time.sleep(timeout + 0.05)   # Windows' sleep can wake ~15 ms early: Julia would get the sliver
                 raise tv.OnBaseTimeout(timeout)
 
             def jl(*a):

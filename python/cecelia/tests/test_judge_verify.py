@@ -363,5 +363,36 @@ class MainLimitTest(unittest.TestCase):
         self.assertEqual(err.getvalue().count("\n"), 1)
 
 
+
+class WriteTopupIntakeTest(unittest.TestCase):
+    """`judge-verify --write` takes in agent-found issues on the newest record before verifying."""
+
+    def run_topup(self, intake, date=None):
+        v = _load()
+        rec = {"date": "2026-12-15", "run": {"sha": "abc"}, "bugs": []}
+        written = []
+        with mock.patch.object(v._record, "pass_records", return_value=[rec]), \
+                mock.patch.object(v._record, "load", return_value=rec), \
+                mock.patch.object(v._record, "write", side_effect=lambda r, **k: written.append(r)), \
+                mock.patch.object(v, "git_output", return_value="abc"), \
+                mock.patch.object(v, "topup", side_effect=lambda r, **k: (r, None)), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            code = v.write_topup(date, ref="origin/main", cap_usd=1.0, until=None, intake=intake)
+        return code, written, err.getvalue()
+
+    def test_taken_in_bugs_are_written_even_with_nothing_else_to_verify(self):
+        code, written, _ = self.run_topup(lambda r, d: ({**r, "bugs": [{"id": "B1"}]}, ["B1"]))
+        self.assertEqual((code, [w["bugs"] for w in written]), (0, [[{"id": "B1"}]]))
+
+    def test_a_failed_intake_still_tops_up_and_a_past_record_takes_nothing_in(self):
+        def broken(r, d):
+            raise RuntimeError("GitHub down")
+        code, written, err = self.run_topup(broken)
+        self.assertEqual((code, written), (0, []))
+        self.assertIn("agent-found intake failed", err)
+        called = []
+        self.run_topup(lambda r, d: called.append(1) or (r, []), date="2026-12-15")
+        self.assertEqual(called, [])
+
 if __name__ == "__main__":
     unittest.main()
