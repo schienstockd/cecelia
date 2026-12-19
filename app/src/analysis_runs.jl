@@ -105,7 +105,7 @@ function _clust_run_keys(family, table, s, cols, shared::Bool; owned = nothing)
     drops, embeds
 end
 
-function _clust_delete!(img, run, family, table, fun; on_log = _ -> nothing)
+function _clust_delete!(img, run, family, table; on_log = _ -> nothing)
     s = run.key
     other = family == "regions" ? "clusters" : "regions"
     for vn in run.value_names
@@ -120,10 +120,9 @@ function _clust_delete!(img, run, family, table, fun; on_log = _ -> nothing)
         # the legacy family-less sidecar key matches every family — only take it when nothing else uses it
         drop_props_sidecar_keys!(_clustfeatures_path(p), _clustfeatures_raw(p),
                             shared ? [_clustfeatures_key(s, family)] : [_clustfeatures_key(s, family), s])
-        _rm_if(qc_path(img, fun, "$vn.$s"); on_log)
-        # QC banked before it was keyed per run sits under the bare `vn` (write_cluster_qc!), written by
-        # whichever run finished last — it may describe a surviving run, so it goes only with the last one
-        any(c -> startswith(c, family * "."), _run_obs_cols(p)) || _rm_if(qc_path(img, fun, vn); on_log)
+        # the run's `{vn}.{s}` QC, and the legacy bare-`vn` record with the family's last run — unless
+        # another segmentation's live run files under the same name (`B.x` beside `B`)
+        prune_stale_cluster_qc!(img, vn; table, on_log)
     end
 end
 
@@ -236,6 +235,7 @@ function _tracks_delete!(img, run; on_log = _ -> nothing)
     if isempty(label_track_sources(img, vn))
         _rm_if(img_track_props_path(img, vn); on_log)
         _rm_if(_clustfeatures_path(img_track_props_path(img, vn)); on_log)
+        prune_stale_cluster_qc!(img, vn; table = :track, on_log)   # the track clusterings' QC goes too
         return
     end
     rebuild === nothing && error("track set deleted, but $vn still has tracks from other sources — re-run track measures")
@@ -300,13 +300,9 @@ function _hmm_delete!(img, run; on_log = _ -> nothing)
         sidecar = hmm_fit_path(p)
         drop_props_sidecar_keys!(sidecar, read_props_sidecar(sidecar), [run.key])
     end
-    # per-run QC (`{vn}.{colName}`, hmm_states.jl / hmm_transitions.jl) — checked separately: the
-    # table can be gone
-    for vn in run.value_names, fun in _HMM_QC_FUNS
-        _rm_if(qc_path(img, fun, "$vn.$(run.key)"); on_log)
-    end
-    # QC banked before it was keyed per run sits under the bare `vn`, written by whichever HMM run
-    # finished last. It may describe a surviving run, so it goes only with the last HMM run on `vn`.
+    # the run's `{vn}.{colName}` QC (a missing table has no columns, so it goes too), and the legacy
+    # bare-`vn` record with the last HMM run on `vn` — unless another segmentation's live run files
+    # under the same name (`B.x.r1` is also B's run `x.r1` beside a segmentation `B.x`)
     for vn in run.value_names
         prune_stale_hmm_qc!(img, vn; on_log)
     end
@@ -361,7 +357,7 @@ end
 # `{pt}.cell.contact#{target}` (+ min_distance / contact_id, and the mesh route's optional
 # contained_by / contains_n) — one run per (segmentation, pt, target). Points and mesh contacts share
 # the columns, so one run covers both tasks.
-const _CONTACT_RE = contact_col_regex("contact")
+# `_CONTACT_RE` / `_CONTACT_QC_FUNS` live beside the contact targets (contact_targets.jl).
 _contact_cols(pt, t) = vcat(_contact_col_names(pt, t),
                             approach_cell_col(pt, t))   # derived by trackMeasures — goes with its source
 
@@ -384,6 +380,7 @@ function _contacts_delete!(img, run; on_log = _ -> nothing)
     approach_track_col(pt, t) in _run_obs_cols(tp) &&
         (label_props(tp) |> drop_obs([approach_track_col(pt, t)]) |> save!)
     on_log("[INFO] contacts $(run.label): dropped")
+    prune_stale_contact_qc!(img, run.value_name; on_log)   # the bare-`vn` QC, with the last contact run
 end
 
 # Lens score columns — one run per name (`clustRegions.lensQuery` → `spatial.lens.<name>`, `lens_score_col`),
@@ -408,8 +405,7 @@ function _lens_scores_delete!(img, run; on_log = _ -> nothing)
     # lensQuery banks its QC under the bare `vn`, written by whichever lens finished last — so it may
     # describe a surviving lens, and goes only with the last lens score column on `vn`
     for vn in run.value_names
-        any(c -> startswith(c, LENS_SCORE_PREFIX), _run_obs_cols(img_label_props_path(img, vn))) && continue
-        _rm_if(qc_path(img, "clustRegions.lensQuery", vn); on_log)
+        prune_stale_lens_qc!(img, vn; on_log)
     end
 end
 
@@ -426,8 +422,7 @@ drop_lens_scores!(img, key::AbstractString, value_name::AbstractString; on_log::
 # the run's family (`aggregate_run_cols`). A column without `#{name}` predates named runs and lists as
 # the unnamed run. Its auto-created filter pops stay (gating is never deleted — they apply again on a
 # re-run under the same name). Both aggregate routes write the same family, so one kind covers both.
-const _AGGREGATE_RE = r"^([^.]+)\.cell\.is\.aggregate(?:#(.+))?$"
-const _AGGREGATE_QC_FUNS = ("spatialAnalysis.detectAggregates", "spatialAnalysis.aggregatesMeshes")
+# `_AGGREGATE_RE` / `_AGGREGATE_QC_FUNS` live beside the column names (aggregate_runs.jl).
 
 function _aggregates_list(img)
     out = AnalysisRun[]
@@ -445,15 +440,7 @@ function _aggregates_delete!(img, run; on_log = _ -> nothing)
     pt, name = occursin("#", run.key) ? split(run.key, "#"; limit = 2) : (run.key, "")
     p = img_label_props_path(img, run.value_name)
     label_props(p) |> drop_obs(aggregate_run_cols(pt, name)) |> save!
-    for fun in _AGGREGATE_QC_FUNS
-        isempty(name) || _rm_if(qc_path(img, fun, aggregate_qc_key(run.value_name, name)); on_log)
-    end
-    # QC banked before runs had names sits under the bare `vn`, written by whichever unnamed run (one
-    # per pt) finished last — so it goes with the last unnamed run on `vn`. Named runs never wrote it.
-    any(c -> (m = match(_AGGREGATE_RE, c); m !== nothing && m.captures[2] === nothing), _run_obs_cols(p)) && return
-    for fun in _AGGREGATE_QC_FUNS
-        _rm_if(qc_path(img, fun, run.value_name); on_log)
-    end
+    prune_stale_aggregate_qc!(img, run.value_name; on_log)   # its QC, unless another run files under the name
 end
 
 # ── motifs: singleton per segmentation ─────────────────────────────────────────────────────────
@@ -514,13 +501,13 @@ const RUN_KINDS = RunKind[
     RunKind("motifs", "Motifs", ["behaviour.motif_discovery"], _motifs_list, _motifs_delete!),
     RunKind("clusters", "Cell clusters", ["clustPops.cluster"],
             img -> _clust_list("clusters", img, "clusters", :cell),
-            (img, run; on_log = _ -> nothing) -> _clust_delete!(img, run, "clusters", :cell, "clustPops.cluster"; on_log)),
+            (img, run; on_log = _ -> nothing) -> _clust_delete!(img, run, "clusters", :cell; on_log)),
     RunKind("trackClusters", "Track clusters", ["clustTracks.cluster"],
             img -> _clust_list("trackClusters", img, "clusters", :track),
-            (img, run; on_log = _ -> nothing) -> _clust_delete!(img, run, "clusters", :track, "clustTracks.cluster"; on_log)),
+            (img, run; on_log = _ -> nothing) -> _clust_delete!(img, run, "clusters", :track; on_log)),
     RunKind("regions", "Regions", ["clustRegions.cluster"],
             img -> _clust_list("regions", img, "regions", :cell),
-            (img, run; on_log = _ -> nothing) -> _clust_delete!(img, run, "regions", :cell, "clustRegions.cluster"; on_log)),
+            (img, run; on_log = _ -> nothing) -> _clust_delete!(img, run, "regions", :cell; on_log)),
     RunKind("graphs", "Neighbour graphs", ["spatialAnalysis.cellNeighbours"],
             img -> _file_runs("graphs", img_spatial_graph_suffixes(img)), _graph_delete!),
     RunKind("stats", "Neighbour stats", ["spatialAnalysis.neighbourStats"],

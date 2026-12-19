@@ -134,8 +134,12 @@ end
         @test delete_analysis_run!(img, "hmm", "other")
         @test !any(c -> startswith(c, "live.cell.hmm."), obs())
         @test !isfile(lhqc) && !isfile(ltqc)                # the last HMM run on B takes the legacy QC
+        # both contact tasks bank QC under the bare value name; the last contact run on B takes it
+        ccqc = Cecelia.qc_path(img, "spatialAnalysis.cellContacts", "B"); mkpath(dirname(ccqc)); write(ccqc, "{}")
+        cmqc = Cecelia.qc_path(img, "spatialAnalysis.contactsMeshes", "B"); mkpath(dirname(cmqc)); write(cmqc, "{}")
         @test delete_analysis_run!(img, "contacts", "flow#flow.T", "B")
         @test !any(c -> occursin("#flow.T", c), obs())
+        @test !isfile(ccqc) && !isfile(cmqc)
         @test !("flow.track.approachIndex#flow.T" in col_names(label_props(tprops); data_type = :obs))
         aqc = Cecelia.qc_path(img, "spatialAnalysis.detectAggregates", "B.single"); mkpath(dirname(aqc)); write(aqc, "{}")
         cqc = Cecelia.qc_path(img, "spatialAnalysis.detectAggregates", "B.clumps"); write(cqc, "{}")
@@ -203,6 +207,74 @@ end
                                                 "live.cell.hmm.state.x.r1" => ones(length(labs)))) |> save!
         Cecelia.prune_stale_hmm_qc!(img, "B.x")
         @test isfile(other) && isfile(xrun)
+        rm(proj.root; recursive = true)
+    end
+end
+
+# Value names may hold dots, so a QC file's name can't say whose it is: `B.x.json` is segmentation B's
+# run `x`, or segmentation `B.x`'s legacy bare record. A delete on one must not take the other's live QC.
+@testset "a run delete leaves QC another segmentation's live run files under the same name" begin
+    fx = fixture_for(:cells, :real)
+    if fx === nothing
+        @test_skip "QC name clash (no real cells fixture)"
+    else
+        proj = create_project!(name = "qcclash-test-$(rand(1000:9999))")
+        img  = add_image!(add_set!(proj; name = "s"); name = "a")
+        img.label_props = Dict("B" => "B.h5ad", "B.x" => "B.x.h5ad"); save!(img)
+        seed!(vn, cols) = begin
+            p = Cecelia.img_label_props_path(img, vn); mkpath(dirname(p)); cp(fixture_table(fx), p; force = true)
+            labs = (label_props(p) |> select_cols(["label"]) |> as_df).label
+            df = DataFrame("label" => labs)
+            for c in cols; df[!, c] = ones(length(labs)); end
+            label_props(p) |> add_obs(df) |> save!
+        end
+        # B: a named aggregate run `x`, a cell cluster run `x`, an HMM run `x.r1`
+        seed!("B", ["flow.cell.is.aggregate#x", "clusters.x", "live.cell.hmm.state.x.r1"])
+        # B.x: an unnamed (legacy) aggregate run, a cell cluster run `k`, an HMM run `r1`
+        seed!("B.x", ["flow.cell.is.aggregate", "clusters.k", "live.cell.hmm.state.r1"])
+        q(fun, k) = (f = Cecelia.qc_path(img, fun, k); mkpath(dirname(f)); write(f, "{}"); f)
+        agg  = [q(fun, "B.x") for fun in Cecelia._AGGREGATE_QC_FUNS]   # B's run x (or B.x's bare record)
+        clu  = q("clustPops.cluster", "B.x")                           # B's run x (or B.x's bare record)
+        hmm  = q("behaviour.hmm_states", "B.x.r1")                     # B's run x.r1 (or B.x's run r1)
+        img = init_object(proj.uid, img.uid)
+        @test delete_analysis_run!(img, "aggregates", "flow", "B.x")
+        @test all(isfile, agg)                     # B's run x is live: its nAggregates stay
+        @test delete_analysis_run!(init_object(proj.uid, img.uid), "clusters", "k")
+        @test isfile(clu)                          # B's cluster run x is live
+        @test delete_analysis_run!(init_object(proj.uid, img.uid), "hmm", "r1")
+        @test isfile(hmm)                          # B's HMM run x.r1 is live
+        # B's own runs go: now nothing owns the names, and the QC goes with them
+        @test delete_analysis_run!(init_object(proj.uid, img.uid), "aggregates", "flow#x", "B")
+        @test !any(isfile, agg)
+        @test delete_analysis_run!(init_object(proj.uid, img.uid), "clusters", "x")
+        @test !isfile(clu)
+        @test delete_analysis_run!(init_object(proj.uid, img.uid), "hmm", "x.r1")
+        @test !isfile(hmm)
+        rm(proj.root; recursive = true)
+    end
+end
+
+# The legacy bare-`vn` record of a track cluster run lives as long as a track cluster column does;
+# a re-track removes the per-track table, so it and the per-run QC go (`_after_write_back!`).
+@testset "a re-track write-back takes the track clusterings' QC with the track table" begin
+    fx = fixture_for(:cells, :real, Symbol("track-table"))
+    if fx === nothing
+        @test_skip "track cluster QC prune (no track table fixture)"
+    else
+        proj = create_project!(name = "tcqc-test-$(rand(1000:9999))")
+        img  = add_image!(add_set!(proj; name = "s"); name = "a")
+        img.label_props = Dict("B" => "B.h5ad"); save!(img)
+        props = Cecelia.img_label_props_path(img, "B"); mkpath(dirname(props)); cp(fixture_table(fx), props)
+        tp = Cecelia.img_track_props_path(img, "B")
+        cp(replace(fixture_table(fx), r"\.h5ad$" => "__tracks.h5ad"), tp)
+        @test "clusters.movement" in col_names(label_props(tp); data_type = :obs)
+        q(k) = (f = Cecelia.qc_path(img, "clustTracks.cluster", k); mkpath(dirname(f)); write(f, "{}"); f)
+        run, bare, gone = q("B.movement"), q("B"), q("B.gone")
+        img = init_object(proj.uid, img.uid)
+        Cecelia.prune_stale_cluster_qc!(img, "B"; table = :track)   # the table still carries `movement`
+        @test isfile(run) && isfile(bare) && !isfile(gone)
+        Cecelia._after_write_back!(img, "B", props)
+        @test !isfile(tp) && !isfile(run) && !isfile(bare)
         rm(proj.root; recursive = true)
     end
 end

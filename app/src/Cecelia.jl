@@ -450,6 +450,7 @@ include("tasks/gate/manual_gate.jl")
 include("tasks/segment/import_labels.jl")
 include("tasks/segment/correct.jl")     # manual label correction — pairs with `label_correction.jl`
 include("tasks/segment/carry_over_sidecars.jl")  # per-run sidecars the carry-over saves + restores
+include("tasks/segment/stale_run_qc.jl")  # QC of the runs a rebuilt cell table lost (`prune_stale_cell_run_qc!`)
 include("tasks/segment/carry_over.jl")  # obs carry-over across measureLabels in the correction composite
 include("tasks/tracking/bayesian_tracking_steps.jl")
 include("tasks/tracking/bayesian_tracking.jl")

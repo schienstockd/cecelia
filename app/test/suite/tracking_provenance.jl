@@ -38,6 +38,12 @@ end
 _hmm_run_gone(props) = !("live.cell.hmm.state.mv" in col_names(label_props(props); data_type = :obs)) &&
                        Cecelia.hmm_fit_entry(props, "mv") === nothing && !isfile(Cecelia.hmm_fit_path(props))
 
+# QC of the fixture's track cluster run `movement` (on `B__tracks.h5ad`): per run, and the legacy bare
+# record. A path that removes or rebuilds the per-track table takes the run's columns, so its QC too.
+_seed_track_cluster_qc!(img) = map(("B.movement", "B")) do k
+    f = Cecelia.qc_path(img, "clustTracks.cluster", k); mkpath(dirname(f)); write(f, "{}"); f
+end
+
 @testset "deleting the only track set takes the HMM fit records with the state columns" begin
     if !_have_kdieem_b()
         @test_skip "KDIeEm B fixture missing"
@@ -45,9 +51,11 @@ _hmm_run_gone(props) = !("live.cell.hmm.state.mv" in col_names(label_props(props
         img = _kdieem_b_img(); props = img_label_props_path(img, "B")
         _stamp_sources!(props, _ -> "popA")
         _seed_hmm_run!(props)
+        tqc = _seed_track_cluster_qc!(img)
         @test delete_analysis_run!(img, "tracks", "popA", "B")
         @test isempty(Cecelia.label_track_sources(img, "B"))
         @test _hmm_run_gone(props)
+        @test !isfile(img_track_props_path(img, "B")) && !any(isfile, tqc)
     end
 end
 
@@ -62,7 +70,11 @@ end
         fun = "tracking.track_measures"
         append_run_log!(img, fun, "B", "done", Dict{String,Any}("valueName" => "B", "dims" => "auto"))
         n_before = count(e -> Cecelia.run_log_row(e).fn == fun, Cecelia.read_run_log_history(img))
+        tqc = _seed_track_cluster_qc!(img)
         @test delete_analysis_run!(img, "tracks", "popA", "B")
+        # the rebuilt track table has no `clusters.movement`: the run's QC went with it
+        @test !("clusters.movement" in col_names(label_props(img_track_props_path(img, "B")); data_type = :obs))
+        @test !any(isfile, tqc)
         srcs = values(Cecelia.label_track_sources(img, "B"))
         @test "popB" in srcs && !("popA" in srcs)
         rows = [Cecelia.run_log_row(e) for e in Cecelia.read_run_log_history(img)]
@@ -157,6 +169,7 @@ end
         img = _kdieem_b_img()
         trk = img_track_props_path(img, "B")
         _seed_hmm_run!(img_label_props_path(img, "B"))
+        tqc = _seed_track_cluster_qc!(img)
         logs = String[]
         res = Cecelia._run_task(Cecelia.BayesianTracking(), img,
             Dict{String,Any}("valueName" => "B", "minTimepoints" => 2); on_log = l -> push!(logs, l))
@@ -164,6 +177,7 @@ end
         @test _hmm_run_gone(img_label_props_path(img, "B"))   # states dropped with `live.cell.*`, record too
         @test !isfile(trk)
         @test !isfile(Cecelia._clustfeatures_path(trk))
+        @test !any(isfile, tqc)                               # the track clusterings' QC went with the table
         # track measures rebuild it for the new ids
         @test Cecelia._run_task(Cecelia.TrackMeasures(), img,
             Dict{String,Any}("valueName" => "B"); on_log = _ -> nothing) !== nothing

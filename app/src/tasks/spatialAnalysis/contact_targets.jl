@@ -11,6 +11,10 @@
 # measure containment drops these rather than leave an earlier run's beside its fresh distances.
 const CONTAINMENT_COLS = ("contained_by", "contains_n")
 
+# A contact run's distance column `{pt}.cell.contact#{target}`; both routes bank QC under the bare `vn`.
+const _CONTACT_RE = contact_col_regex("contact")
+const _CONTACT_QC_FUNS = ("spatialAnalysis.cellContacts", "spatialAnalysis.contactsMeshes")
+
 _contact_target(pop_type_b, popsB) =
     replace(string(pop_type_b, ".", join(sort(collect(String, popsB)), "+")), "/" => "_")
 

@@ -69,6 +69,7 @@ function _after_write_back!(img::CciaImage, vn::AbstractString, props_path::Abst
     tpath = img_track_props_path(img, vn)
     if isfile(tpath)
         _rm_if(tpath; on_log); _rm_if(_clustfeatures_path(tpath); on_log)
+        prune_stale_cluster_qc!(img, vn; table = :track, on_log)   # the track clusterings' QC went with it
         on_log("[INFO] Track ids changed — run track measures to rebuild the per-track table")
     end
 end
