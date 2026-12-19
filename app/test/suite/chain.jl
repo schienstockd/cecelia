@@ -771,6 +771,23 @@ end
     lines = String[]
     run_chain(proj, uids[1:1]; from_run = run.id, on_log = l -> push!(lines, l))
     @test any(l -> occursin("step n1 'message' was \"what an older spec filled\" there, now \"from template\"", l), lines)
+    # a source recorded before a param existed ran it as its `absentDefault`, and the drift line says so
+    # (Cluster regions' `cellRegion`: a window-graph run before it took the per-tile "nearest" region)
+    old_src = load_chain_run(proj, run.id)
+    old_src.template_snapshot = ChainTemplate("x", [ChainNode(id = "n1", fn = "clustRegions.cluster", scope = "image",
+                                                              params = Dict{String,Any}())], ChainEdge[])
+    old_src.node_params = Dict{String,Any}("n1" => Dict{String,Any}("pooling" => "frame"))
+    replay = load_chain_run(proj, run.id)
+    replay.node_params = Dict{String,Any}("n1" => Dict{String,Any}("pooling" => "frame", "cellRegion" => "blended"))
+    lines = String[]
+    Cecelia._log_replay_drift(old_src, replay, l -> push!(lines, l))
+    @test only(lines) == "[INFO] Replaying run $(run.id): step n1 'cellRegion' was \"nearest\" there, now \"blended\""
+    # a "Queue after" node's record is unstamped: read as stored
+    old_src.template_snapshot = ChainTemplate("x", [ChainNode(id = "n1", fn = "clustRegions.cluster", scope = "image",
+                                                              params = Dict{String,Any}(), after_live = true)], ChainEdge[])
+    lines = String[]
+    Cecelia._log_replay_drift(old_src, replay, l -> push!(lines, l))
+    @test occursin("'cellRegion' was nothing there", only(lines))
 
     # RESULT-REVIEW: result-84fa9e9d — a resume (the GUI's sends no overrides) keeps the run's recorded
     # ones, so its :done nodes are not re-run without them

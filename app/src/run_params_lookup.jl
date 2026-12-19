@@ -52,9 +52,38 @@ function read_module_fun_params_by_name(ccid_dir::String, fun::String,
     if !isnothing(meta)
         hit = _fun_params_entry(_fun_params_entry(get(meta, FUN_PARAMS_BY_NAME_META_KEY, nothing), fun),
                                 String(value_name))
-        isnothing(hit) || return hit
+        isnothing(hit) || return _banked_as_ran(ccid_dir, fun, value_name, hit)
     end
     run_log_params_for_output(ccid_dir, fun, value_name)
+end
+
+# A banked by-name record with each `absentDefault` param it lacks filled with what the run under the
+# name ran with, so a re-run reproduces the output instead of taking today's default. The record lacks
+# the key when it predates the param, or when a partial caller (an agent's `task:run`) banked it before
+# `fun_params_to_bank` stamped the default the run got — two cases that need opposite answers. So the
+# run log answers first (stamped, so exact: this name's newest finished run, `absentDefault` if it
+# predates the param too). The set dir keeps no log, so a set's record asks its images' logs (a set run
+# logs on each image it ran on) and takes the NEWEST run among them — the one that banked the record,
+# whatever order the images are in. Only with no such run anywhere is it the `absentDefault`.
+function _banked_as_ran(ccid_dir::String, fun::String, value_name::AbstractString,
+                        hit::Dict{String,Any})::Dict{String,Any}
+    isempty(hit) && return hit
+    lacking = [k for k in keys(_absent_param_defaults(fun)) if !haskey(hit, k)]
+    isempty(lacking) && return hit
+    best = nothing
+    for d in [ccid_dir; set_member_meta_dirs(ccid_dir)]
+        h = _run_log_hit_for_output(d, fun, value_name)
+        # ISO `at` (yyyy-mm-ddTHH:MM:SS), so string order is time order; ties keep the first
+        (isnothing(h) || (!isnothing(best) && h[2] <= best[2])) && continue
+        best = h
+    end
+    logged = isnothing(best) ? Dict{String,Any}() : best[1]
+    as_ran = run_params_as_ran(fun, hit)
+    out = copy(hit)
+    for k in lacking
+        out[k] = deepcopy(haskey(logged, k) ? logged[k] : as_ran[k])
+    end
+    out
 end
 
 """
@@ -91,6 +120,13 @@ rotated into the archive, which is searched when the main file has no answer.
 """
 function run_log_params_for_output(ccid_dir::AbstractString, fun::AbstractString,
                                    value_name::AbstractString)::Union{Dict{String,Any},Nothing}
+    hit = _run_log_hit_for_output(ccid_dir, fun, value_name)
+    isnothing(hit) ? nothing : hit[1]
+end
+
+# `run_log_params_for_output` with the run's `at` beside its params — `(params, at)` or `nothing` — so a
+# caller asking several logs (a set's images) can take the newest run.
+function _run_log_hit_for_output(ccid_dir::AbstractString, fun::AbstractString, value_name::AbstractString)
     (isempty(fun) || isempty(value_name)) && return nothing
     entries = read_run_log(ccid_dir)
     isempty(entries) && !isfile(run_log_archive_path(ccid_dir)) && return nothing
@@ -149,9 +185,8 @@ function _params_for_output_in(entries, task, fun::AbstractString, value_name::A
         isnothing(params) && continue
         task_params_name(task, params) == String(value_name) || continue
         # what the run ran with: a param added since (`absentDefault`) restores as the old behaviour,
-        # never as today's default. Only this run-log half: a banked funParamsByName blob is a form
-        # default, not stamped, and is returned as stored (read_module_fun_params_by_name)
-        return run_params_as_ran(fun, params)
+        # never as today's default (the banked by-name blob gets the same, read_module_fun_params_by_name)
+        return (run_params_as_ran(fun, params), _rl_str(e, "at"))
     end
     nothing
 end

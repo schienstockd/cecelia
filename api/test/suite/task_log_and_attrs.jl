@@ -211,6 +211,22 @@
             "status" => "done", "params" => Dict{String,Any}("outputValueName" => "Tcells"))])
         @test JSON3.read(hist("projectUid=$uid&outputName=Tcells")[2]).count == 1
         @test !any(h -> h.at == "2001-01-01T00:00:00", JSON3.read(hist("projectUid=$uid")[2]).history)
+        # a run logged before a param existed reads as what it ran: Cluster regions before `cellRegion`
+        # took the per-tile region ("nearest", the absentDefault), not today's default "blended"
+        append_run_log!(img1, "clustRegions.cluster", "default", "done",
+                        Dict{String,Any}("pooling" => "frame"))
+        let r = JSON3.read(hist("projectUid=$uid")[2])
+            cr = only(h for h in r.history if h.fun == "clustRegions.cluster")
+            @test cr.params.cellRegion == "nearest" && cr.params.pooling == "frame"
+        end
+        # a caller that sends only some params (an agent's task:run) banks the default its run got, so
+        # picking the name restores "blended", not the pre-param "nearest" — on the set dir (no run log) too
+        _remember_fun_params(proj.root, "clustRegions.cluster",
+                             Dict{String,Any}("pooling" => "frame", "valueNameSuffix" => "agent"),
+                             "", [img1.uid], s.uid)
+        for d in (img1._dir, s._dir)
+            @test read_module_fun_params_by_name(d, "clustRegions.cluster", "agent")["cellRegion"] == "blended"
+        end
         # bad requests
         @test hist("")[1] == 400                     # projectUid missing
         @test hist("projectUid=nope")[1] == 404

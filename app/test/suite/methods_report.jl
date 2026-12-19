@@ -198,13 +198,60 @@ end
     # the parameter table (and chain-from-history, the same rows) reads the old run as Nearest window:
     # changed from today's default
     proj = create_project!(name = "methods-$(rand(1000:9999))")
-    img = add_image!(add_set!(proj; name = "s"); name = "img1")
+    st = add_set!(proj; name = "s")
+    img = add_image!(st; name = "img1")
     write(Cecelia.run_log_path(img._dir), JSON3.write([old]))
     rows = [r for r in history_params_table(proj, [img.uid]) if r["task"] == "clustRegions.cluster"]
     @test occursin("cellRegion=nearest", only(rows)["changedFromDefault"])
     # the form's restore by output name ("pick a name, get its settings back") restores Nearest window,
     # so a re-run reproduces the old output (valueNameSuffix default → regions.default)
     @test run_log_params_for_output(img._dir, "clustRegions.cluster", "default")["cellRegion"] == "nearest"
+    # ... and so does a name the module page banked (`funParamsByName`, every module-page run, set dir
+    # included) before the param existed: that blob answers before the run log does
+    for d in (img._dir, st._dir)
+        write_module_fun_params!(d, "clustRegions.cluster", base; value_name = "old")
+        @test read_module_fun_params_by_name(d, "clustRegions.cluster", "old")["cellRegion"] == "nearest"
+        @test read_module_fun_params(d, "clustRegions.cluster"; value_name = "old")["cellRegion"] == "nearest"
+        # a blob banked with the key keeps it
+        write_module_fun_params!(d, "clustRegions.cluster", newp; value_name = "new")
+        @test read_module_fun_params_by_name(d, "clustRegions.cluster", "new")["cellRegion"] == "blended"
+    end
+    # a caller that sends only some params (an agent's task:run) banks the default its run got ...
+    @test Cecelia.fun_params_to_bank("clustRegions.cluster", base)["cellRegion"] == "blended"
+    @test Cecelia.fun_params_to_bank("clustRegions.cluster", merge(base, Dict{String,Any}("cellRegion" => "nearest")))["cellRegion"] == "nearest"
+    # on a composite the banked default is the one the run takes — the first step's (`with_step_defaults`),
+    # not the `default` beside a later step's `absentDefault`; nor is it lost when that step has none
+    sel(k; kw...) = Dict{String,Any}("key" => k, "type" => "select", (String(a) => b for (a, b) in kw)...)
+    steps = Any[Dict{String,Any}("params" => Any[sel("m"; default = "A"), sel("n"; default = "A")]),
+                Dict{String,Any}("params" => Any[sel("m"; default = "B", absentDefault = "old"),
+                                                 sel("n"; absentDefault = "old")]),
+                Dict{String,Any}("params" => Any[])]
+    banked = Cecelia._params_to_bank(steps, Dict{String,Any}())
+    @test banked["m"] == "A" && banked["n"] == "A"
+    @test Cecelia._spec_field_by_key(steps, "absentDefault") == Dict{String,Any}("m" => "old", "n" => "old")
+    # ... and a partial record banked before that reads what the name's finished run logged (blended),
+    # not the absentDefault — on the set dir too, which keeps no log and asks its images' logs (`old` above,
+    # logged on no image, stays the absentDefault there)
+    agent = merge(base, Dict{String,Any}("valueNameSuffix" => "agent"))
+    write(Cecelia.run_log_path(img._dir),
+          JSON3.write([old, run(merge(agent, Dict{String,Any}("cellRegion" => "blended")))]))
+    for d in (img._dir, st._dir)
+        write_module_fun_params!(d, "clustRegions.cluster", agent; value_name = "agent")
+    end
+    @test read_module_fun_params_by_name(img._dir, "clustRegions.cluster", "agent")["cellRegion"] == "blended"
+    @test read_module_fun_params_by_name(st._dir, "clustRegions.cluster", "agent")["cellRegion"] == "blended"
+    # the set's record asks the NEWEST run among its images, not the first image listed: `R` was made on
+    # img (listed first) before the param, then re-run on img2 by a partial caller that ran "blended"
+    img2 = add_image!(st; name = "img2")
+    rr = merge(base, Dict{String,Any}("valueNameSuffix" => "R"))
+    write(Cecelia.run_log_path(img._dir), JSON3.write([old, run(rr)]))   # 2026-11-19, no cellRegion
+    newer = run(merge(rr, Dict{String,Any}("cellRegion" => "blended")))
+    newer["at"] = "2026-12-10T12:00:00"
+    write(Cecelia.run_log_path(img2._dir), JSON3.write([newer]))
+    write_module_fun_params!(st._dir, "clustRegions.cluster", rr; value_name = "R")
+    @test Cecelia.set_member_meta_dirs(st._dir) == [img._dir, img2._dir]
+    @test isempty(Cecelia.set_member_meta_dirs(img._dir))
+    @test read_module_fun_params_by_name(st._dir, "clustRegions.cluster", "R")["cellRegion"] == "blended"
     rm(proj.root; recursive = true)
     # a chain run's `node_params` recorded before the param: the node table (and RO-Crate, which reads it)
     np(p) = Cecelia._mr_node_params((; node_params = Dict("n" => p)), (; id = "n", fn = "clustRegions.cluster"))

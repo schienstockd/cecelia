@@ -31,11 +31,8 @@ as `resolve_run_params` filled them for that image — so a µm param left at it
 reads as the default.
 """
 function _history_param_defaults(fn::String; um_scale::Real = 1.0)::Dict{String,Any}
-    task = try _task_from_fun_name(fn) catch; nothing end
     out = Dict{String,Any}()
-    task === nothing && return out
-    specs = task isa CompositeTask ? Any[_task_spec(s) for s in _composite_steps(task)] : Any[]
-    push!(specs, _task_spec(task))
+    specs = _fn_specs(fn)
     # a composite's steps: the first step's default wins a shared key, and a later step's default for a
     # key an earlier step sets (`_step_default_counts`) never counts — as the run log is stamped
     # (`with_step_defaults`), so a name left at its default never reads as changed

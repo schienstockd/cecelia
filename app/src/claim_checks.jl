@@ -130,7 +130,8 @@ function _claim_params_for(img::CciaImage, vn::AbstractString, kind::AbstractStr
         for (fun, per) in byname
             (startswith(string(fun), kind * ".") && !haskey(found, string(fun))) || continue
             hit = _fun_params_entry(per, String(vn))
-            isnothing(hit) || (found[string(fun)] = (hit, "byName"))
+            # a param added since reads as what the run ran with, as the form restores it
+            isnothing(hit) || (found[string(fun)] = (_banked_as_ran(img._dir, string(fun), vn, hit), "byName"))
         end
     end
     flat = get(img.meta, FUN_PARAMS_META_KEY, nothing)
@@ -214,7 +215,8 @@ function _claim_version_producer(entries, v::AbstractString, ceiling::AbstractSt
         lv = _history_leaves(r.fn)
         lv === nothing && continue
         _history_output(r.fn, r.params, lv) == (String(v), "") || continue
-        return startswith(r.fn, "importImages.") ? :root : (r.fn, r.params, r.at)
+        # params as the run ran them: a param added since reads as its `absentDefault`
+        return startswith(r.fn, "importImages.") ? :root : (r.fn, run_params_as_ran(r.fn, r.params), r.at)
     end
     nothing
 end

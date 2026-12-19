@@ -309,3 +309,30 @@ _cc_clean(; kw...) = [_cc_image(u; mouse = m, kw...) for (u, m) in zip(("a", "b"
     # every claim finding renders from the catalog (no unfilled placeholder)
     @test all(f -> !occursin("{", f["short"] * f["long"]), r["findings"])
 end
+
+@testset "claim checks: a param added since a run reads as what the run ran with" begin
+    # a spec declaring an `absentDefault` (no segment or cleanup spec does yet): a record without `mode`
+    # predates it and ran "old", not today's default "new"
+    spec = joinpath(mktempdir(), "absentProbe.json")
+    write(spec, JSON3.write(Dict(
+        "fun_name" => "segment.absentProbe", "task" => "absentProbe", "label" => "Absent probe",
+        "resource_pool" => "cpu", "outputValueName" => "probed",
+        "params" => Any[Dict("key" => "mode", "type" => "select", "default" => "new", "absentDefault" => "old",
+                             "options" => Any[Dict("value" => "new"), Dict("value" => "old")])])))
+    register_task!("segment.absentProbe", _AbsentProbeTask(); spec = spec)
+    try
+        proj = create_project!(name = "claim-absent-$(rand(1000:9999))")
+        img = add_image!(add_set!(proj; name = "s"); name = "img1")
+        # the cleanup step behind a version the segmentation read (`claim_preprocessing`)
+        append_run_log!(img, "segment.absentProbe", "default", "done", Dict{String,Any}("x" => 1))
+        lin = Cecelia.claim_preprocessing(img, ["probed"])
+        @test lin.steps == ["segment.absentProbe"] && lin.params["segment.absentProbe"]["mode"] == "old"
+        # the by-name form record of a segmentation (`_claim_params_for`, source "byName")
+        img.meta["funParamsByName"] = Dict{String,Any}("segment.absentProbe" => Dict{String,Any}("B" => Dict{String,Any}("x" => 1)))
+        p, src = Cecelia._claim_params_for(img, "B", "segment")["segment.absentProbe"]
+        @test src == "byName" && p["mode"] == "old" && p["x"] == 1
+        rm(proj.root; recursive = true)
+    finally
+        Cecelia._unregister_task!("segment.absentProbe")   # never seen by a later registry walk
+    end
+end

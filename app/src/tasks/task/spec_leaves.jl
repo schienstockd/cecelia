@@ -70,19 +70,28 @@ end
 # `absentDefault`, by key: what a run logged WITHOUT that key ran with — the behaviour before the param
 # existed, which its `default` (what a new run gets) may not be. A repeatable group's entries are not
 # filled. docs/MODULES.md → *Fields any param may carry*.
-function _absent_param_defaults(fn::AbstractString)::Dict{String,Any}
+_absent_param_defaults(fn::AbstractString)::Dict{String,Any} = _spec_field_by_key(_fn_specs(fn), "absentDefault")
+
+# A task's specs in the order `_history_param_defaults` reads them: a composite's steps, then its own.
+function _fn_specs(fn::AbstractString)::Vector{Any}
     task = try _task_from_fun_name(String(fn)) catch; nothing end
-    out = Dict{String,Any}()
-    task === nothing && return out
+    task === nothing && return Any[]
     specs = task isa CompositeTask ? Any[_task_spec(s) for s in _composite_steps(task)] : Any[]
     push!(specs, _task_spec(task))
+end
+
+# `field` (`"absentDefault"`, `"default"`) of every top-level param that declares it, by key, across
+# `specs` by THE composite rule (`_step_default_counts`: a later step's value for a key an earlier step
+# sets never counts) — the rule `_history_param_defaults` and `with_step_defaults` apply to `default`.
+function _spec_field_by_key(specs, field::AbstractString)::Dict{String,Any}
+    out = Dict{String,Any}()
     walk!(d, ps) = for p in something(ps, Any[])
         p isa AbstractDict || continue
         t = string(get(p, "type", ""))
         t == "group" && get(p, "repeatable", false) == true && continue
         t in ("section", "group") && (walk!(d, get(p, "params", nothing)); continue)
         k = string(get(p, "key", ""))
-        isempty(k) || !haskey(p, "absentDefault") || haskey(d, k) || (d[k] = p["absentDefault"])
+        (isempty(k) || !haskey(p, field) || haskey(d, k)) || (d[k] = p[field])
     end
     for (i, sp) in enumerate(specs)
         sp isa AbstractDict || continue
@@ -101,15 +110,41 @@ A run-log entry's params (`run_log_row(e).params`) with each `absentDefault` the
 filled in — what the run ran with, as opposed to what a new run would get. Run-log params are
 stamped with every spec default at run time, so a key missing from them means the run predates the
 param. Params that are empty (a run logged before params were recorded) are returned as they are:
-unknown. For any record stamped with spec defaults: run-log params and a chain run's `node_params`
-(`_record_node_params`). Not for a chain template's own node params or a funParams form blob, which
-omit defaults.
+unknown. For any record stamped with spec defaults: run-log params, a chain run's `node_params`
+(`_record_node_params`). A banked `funParamsByName` blob goes through `_banked_as_ran`
+(run_params_lookup.jl), which asks the run log first because a partial caller may have banked it. Not
+for a chain template's own node params or a "Queue after" node's recorded params, which omit defaults.
 """
 function run_params_as_ran(fn::AbstractString, params::AbstractDict)::Dict{String,Any}
     out = Dict{String,Any}(string(k) => v for (k, v) in params)
     isempty(out) && return out
     for (k, v) in _absent_param_defaults(fn)
         haskey(out, k) || (out[k] = deepcopy(v))
+    end
+    out
+end
+
+"""
+    fun_params_to_bank(fn, params) -> Dict
+
+`params` as banked for the module form (`_remember_fun_params` → `funParamsByName`), with each
+`absentDefault` param the caller left out set to its spec `default` — what the run gets
+(`resolve_run_params`). The form sends every param, but an agent's `task:run` may send only some; without
+this its record would lack the key and read back as the `absentDefault` (the behaviour before the param
+existed), not what the run did. With it, a banked record lacking such a key predates this stamping.
+"""
+fun_params_to_bank(fn::AbstractString, params::AbstractDict)::Dict{String,Any} =
+    _params_to_bank(_fn_specs(fn), params)
+
+# The default each param with an `absentDefault` gets is whichever step's `default` the run takes
+# (`_spec_field_by_key` on `default`) — not necessarily the one beside the `absentDefault`.
+function _params_to_bank(specs, params::AbstractDict)::Dict{String,Any}
+    out = Dict{String,Any}(string(k) => v for (k, v) in params)
+    absent = _spec_field_by_key(specs, "absentDefault")
+    isempty(absent) && return out
+    defaults = _spec_field_by_key(specs, "default")
+    for k in keys(absent)
+        (haskey(out, k) || !haskey(defaults, k)) || (out[k] = deepcopy(defaults[k]))
     end
     out
 end
