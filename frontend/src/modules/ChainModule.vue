@@ -68,7 +68,7 @@ import InlineNote from '../components/InlineNote.vue'
 import { isLiveStatus } from '../lib/taskStatus'
 import { moduleRouteFor } from '../utils/moduleRoute'
 import { NAV_GROUPS, navItemFor } from '../lib/navGroups'
-import { groupTaskDefs, type TaskGroup } from '../utils/taskGroups'
+import { groupTaskDefs, sortTaskDefs, type TaskGroup } from '../utils/taskGroups'
 import { fetchVersions } from '../utils/versions'
 import { parseAuthorStamp, authorSummary, profileLabel } from '../utils/authorStamp'
 import { NEUTRAL } from '../plots/fixedColours'
@@ -1087,7 +1087,7 @@ const paletteCategories = computed(() => {
     .map(([name, { defs }]) => ({
       name,
       sections: groupTaskDefs(defs)
-        ?? [{ title: '', defs: [...defs].sort((x, y) => x.label.localeCompare(y.label)) }] as TaskGroup[],
+        ?? [{ title: '', defs: sortTaskDefs(defs) }] as TaskGroup[],
     }))
 })
 
