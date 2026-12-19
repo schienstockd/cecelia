@@ -436,8 +436,15 @@ Each one comes with its acceptance tests, scorer layer and chain ceiling.
   under `--root` and its `gt.json` / `labels.npz` in the vault (`<vault>/fixture-<id>/`); the manifest's
   `gt` / `labels` paths point there. A scenario set's key was in the vault already (P1). Test: a `Read`
   and a Bash read of the arm's own key are denied by its run's `sandbox_settings(root)`
-  (`test_agent_eval.py` → `TestOwnKeyIsOutOfReach`). A crop (`crop.py`) still keeps its reference rows
-  beside the crop; it is not a scenario arm.
+  (`test_agent_eval.py` → `TestOwnKeyIsOutOfReach`). The same holds for a fixture made outside
+  `setup.py`: `fixture.py`'s CLI and `crop.py` (whose reference rows are the score's comparison point)
+  write the key to `<vault>/fixture-<id>/` / `<vault>/crop-<id>/` by default (`--key-dir` picks another
+  folder, usable for a run only if it is under the vault; `--key-beside` keeps it beside, for inspection
+  only), and `setup.py --fixture DIR`
+  refuses a manifest whose `gt` / `labels` are not under the vault, the only key location every
+  agent's sandbox read-denies. Not yet closed for a crop: its reference rows are a copy of the user's
+  tracks, still readable in the source project, which the public `fixture.json`'s `source` names; a crop
+  run needs that project passed as `--off-limits` (or `source` kept out of the public manifest).
 - **Built:** the briefs. `set_brief.py` renders `briefs/set_vague.md` / `set_guided.md` for either tier:
   one question per effect the preset declares (`briefs/set_questions.toml`), worded the same whether it
   is planted or a null, under a neutral id (`q1`, …), and the `RESULT` line with every field P2 reads

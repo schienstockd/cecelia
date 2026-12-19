@@ -1,11 +1,13 @@
 """Real-data fixture tier (docs/todo/AGENT_OVERNIGHT_PLAN.md): a small window of an existing analysed
 image, with the user's own tracks inside it as the REFERENCE — a comparison point, not ground truth.
 
-Reads the source project (store via `zarr_utils`, tracks via `LabelPropsView`) and writes only under
-`--out`: `<name>.ome.tif` (all channels, the window), `<name>.gt.json` (reference rows: track_id as
-`cell`, frame, z/y/x in window pixels) and `fixture.json`, the same layout `fixture.py` writes, so
-`setup.py --fixture DIR` imports it unchanged. The window is placed where the reference has the most
-tracked cell-frames.
+Reads the source project (store via `zarr_utils`, tracks via `LabelPropsView`) and writes under `--out`
+`<name>.ome.tif` (all channels, the window) and `fixture.json`, the same layout `fixture.py` writes, so
+`setup.py --fixture DIR` imports it unchanged. `<name>.gt.json` (reference rows: track_id as `cell`,
+frame, z/y/x in window pixels) is the score's comparison point, so it goes where the agent cannot read
+it: a fresh scenario-vault folder (`state.fixture_key_dir("crop")`; `--key-dir` picks another), which
+the manifest's `gt` points to. `--key-beside` keeps it in `--out`, for inspection only: `setup.py`
+refuses such a fixture. The window is placed where the reference has the most tracked cell-frames.
 
     pixi run python scripts/agent_eval/crop.py --project-dir ~/…/projects/zolIMa --image fXgbTl \\
         --reference-vn flowTom --out /tmp/agent-crop
@@ -19,6 +21,7 @@ import pathlib
 import numpy as np
 import tifffile
 
+from cecelia.effectiveness.state import fixture_key_dir
 from cecelia.utils import vn_versioning, zarr_utils
 from cecelia.utils.label_props_utils import LabelPropsView
 from cecelia.utils.atomic_io import write_json_atomic
@@ -52,6 +55,10 @@ def main(argv=None) -> int:
     ap.add_argument("--size", type=int, default=128)
     ap.add_argument("--z", type=int, default=12)
     ap.add_argument("--frames", type=int, default=20)
+    key = ap.add_mutually_exclusive_group()
+    key.add_argument("--key-dir", default=None, help="where the reference rows go (default: a new vault folder)")
+    key.add_argument("--key-beside", action="store_true",
+                     help="reference rows beside the crop, for inspection only: not for an agent run")
     a = ap.parse_args(argv)
 
     proj = pathlib.Path(a.project_dir).expanduser()
@@ -95,12 +102,14 @@ def main(argv=None) -> int:
             "z_scale": scale["z"] / scale["x"], "px_um": scale["x"], "dt_s": scale["t"]}
     source = {"image": a.image, "valueName": a.value_name, "referenceVn": a.reference_vn,
               "window": {"t0": t0, "z0": z0, "y0": y0, "x0": x0, "size": a.size, "z": a.z, "frames": a.frames}}
-    write_json_atomic(out / f"{name}.gt.json",
-                      {"name": name, "kind": "reference", "source": source, "spec": spec, "rows": rows})
+    key_dir = out if a.key_beside else pathlib.Path(a.key_dir or fixture_key_dir("crop"))
+    key_dir.mkdir(parents=True, exist_ok=True)
+    gt = key_dir / f"{name}.gt.json"
+    write_json_atomic(gt, {"name": name, "kind": "reference", "source": source, "spec": spec, "rows": rows})
     manifest = {"kind": "reference-crop", "source": source, "spec": spec,
-                "images": [{"name": name, "tif": str(out / f"{name}.ome.tif"), "gt": str(out / f"{name}.gt.json")}]}
+                "images": [{"name": name, "tif": str(out / f"{name}.ome.tif"), "gt": str(gt)}]}
     write_json_atomic(out / "fixture.json", manifest, indent=2)
-    print(json.dumps({"out": str(out), "window": source["window"], "shape": list(image.shape),
+    print(json.dumps({"out": str(out), "key_dir": str(key_dir), "window": source["window"], "shape": list(image.shape),
                       "mb": round(image.nbytes / 1e6, 1), "reference_rows": len(rows),
                       "reference_tracks": len({r["cell"] for r in rows})}))
     return 0
