@@ -20,8 +20,9 @@ function seedsBody(ctx: CardFamilyContext): { seeds?: Record<string, number> } {
 }
 
 // Cell cards — one card per trackclust pop the manager ticks. `valueName` is omitted so the server
-// derives it from `co_clustered_value_names(suffix)` (established in cell_cards_api.jl — a Phase 2
-// change that let the cluster panel skip plumbing valueName). The footer strips the `live.track.`
+// derives it from `cluster_run_anchor(suffix)` on the root image (cell_cards_api.jl). On a set view
+// `setUid` + `imageUids` go too, so the server roots on the set-order first image — the heatmap and
+// cluster map's anchor — and the cards read their run, not the view's first image's. The footer strips the `live.track.`
 // prefix so the compact row reads "speed", "straightness" — not the fully-qualified name.
 export const cellFamily: CardFamily = {
   id: 'cell',
@@ -30,6 +31,7 @@ export const cellFamily: CardFamily = {
   buildRequestBody: ctx => ({
     projectUid: ctx.projectUid,
     rootUid: ctx.rootUid,
+    ...(ctx.setUid ? { setUid: ctx.setUid, imageUids: ctx.imageUids ?? [] } : {}),
     suffix: ctx.suffix,
     pops: ctx.shownPops.map(p => ({ path: p.path, clusterIds: p.clusterIds,
                                     ...(ctx.seeds?.[p.path] ? { seed: ctx.seeds[p.path] } : {}) })),

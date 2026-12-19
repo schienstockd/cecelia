@@ -268,6 +268,39 @@ end
     end
 end
 
+# A set view's cards root on the SET-ORDER first of the view's images — the image the heatmap
+# (`first(imgs)`) and the cluster map (`_set_anchor_index`) anchor their run on — not the view's own
+# first image, whose active segmentation can name another run under the same suffix.
+@testset "API: /api/cell_cards — a set view roots on the set-order first of its images" begin
+    conf = cecelia_conf(); dirs = get!(conf, "dirs", Dict{String,Any}())
+    had  = haskey(dirs, "projects"); old = get(dirs, "projects", nothing)
+    dirs["projects"] = mktempdir()
+    try
+        proj = create_project!(name = "api-cell-cards-set")
+        s    = add_set!(proj; name = "movies")
+        u1, u2, u3 = [add_image!(s; name = nm).uid for nm in ("a", "b", "c")]
+        root(uids, r = uids[1]) = _cell_cards_set_root(proj.uid, s.uid, uids, r)
+        @test root([u2, u1]) == (u1, nothing)          # click order u2-first still anchors on u1
+        @test root([u3, u2]) == (u2, nothing)
+        @test root(["nope"], u3) == (u3, nothing)      # none of the view's images in the set → rootUid
+        @test root(nothing, u2) == (u2, nothing)       # no imageUids → rootUid
+        @test _cell_cards_set_root(proj.uid, "noset", [u1], u1)[2] !== nothing
+
+        call(body) = api_cell_cards(Vector{UInt8}(JSON3.write(body)))
+        req = Dict{String,Any}("projectUid" => proj.uid, "rootUid" => u2, "suffix" => "movement",
+                               "setUid" => s.uid, "imageUids" => [u2, u1],
+                               "pops" => [Dict("path" => "/A", "clusterIds" => [0])])
+        # no run on these bare images: the 404 names the image the request rooted on — u1, not u2
+        st, b = call(req)
+        @test st == 404
+        @test occursin(u1, String(JSON3.read(b).error))
+        st, b = call(merge(req, Dict{String,Any}("setUid" => "noset")))
+        @test st == 400 && occursin("setUid", String(JSON3.read(b).error))
+    finally
+        had ? (dirs["projects"] = old) : delete!(dirs, "projects")
+    end
+end
+
 # A segmentation that borrows its trackclust map from a co-clustered sibling (T, no sidecar, clustered
 # with B) is stamped with the LENDER's names + colours, as the renderer draws them — a rename on B makes
 # T's cached cards stale.

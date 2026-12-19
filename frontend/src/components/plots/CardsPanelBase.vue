@@ -53,7 +53,7 @@ if (props.persistKey) usePanelExport(() => props.persistKey ?? '', exportImage, 
                :title="family.title" :docked="docked"
                @activate="emit('activate', $event)" @remove="emit('remove')">
     <CardsPanelInner ref="innerRef" :family="family"
-                     :project-uid="projectUid" :image-uids="imageUids"
+                     :project-uid="projectUid" :image-uids="imageUids" :set-uid="setUid"
                      :suffix="suffix" :shown-pops="shownPops" :state="state"
                      :point-out-family="pointOutFamily" :plot-id="persistKey"
                      :reload-token="reloadToken"

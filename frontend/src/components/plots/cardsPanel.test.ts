@@ -1,4 +1,4 @@
-import { describe, it, expectTypeOf } from 'vitest'
+import { describe, it, expect, expectTypeOf } from 'vitest'
 import type { Card, CardFamily, CardsRequest, CardsResponse, PoolMember } from './cardsPanel'
 import { cellFamily, motifFamily, CARD_FAMILIES } from './cardFamilies'
 
@@ -79,5 +79,26 @@ describe('CardFamily registry contract', () => {
     // panel would sit on the empty state forever waiting for a rail selection that isn't there.
     if (motifFamily.requireShownPops !== false) throw new Error('motifFamily.requireShownPops must be false')
     if (motifFamily.requireSuffix !== false)    throw new Error('motifFamily.requireSuffix must be false')
+  })
+})
+
+// A set view's cell cards must read the run the heatmap and cluster map anchor on — the set-order
+// first of the view's images, resolved server-side — so the body carries the set + every image, not
+// only the view's first image (`rootUid`).
+describe('cellFamily request body', () => {
+  const ctx = {
+    projectUid: 'p', rootUid: 'u2', suffix: 'movement', maxPx: 512, padPx: 24,
+    shownPops: [{ path: '/A', name: 'A', colour: '#000', clusterIds: [0] }],
+  }
+  it('a set view sends setUid and the view\'s imageUids', () => {
+    const body = cellFamily.buildRequestBody({ ...ctx, setUid: 's1', imageUids: ['u2', 'u1'] }) as Record<string, unknown>
+    expect(body.setUid).toBe('s1')
+    expect(body.imageUids).toEqual(['u2', 'u1'])
+    expect(body.rootUid).toBe('u2')
+  })
+  it('a single-image view sends neither', () => {
+    const body = cellFamily.buildRequestBody({ ...ctx, setUid: null, imageUids: ['u2'] }) as Record<string, unknown>
+    expect('setUid' in body).toBe(false)
+    expect('imageUids' in body).toBe(false)
   })
 })

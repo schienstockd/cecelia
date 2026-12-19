@@ -30,6 +30,8 @@ import { ApiError, getBuffer, postJson } from '../../utils/api'
 
 const props = defineProps<{
   projectUid: string; imageUids: string[]
+  /** A set view's set — forwarded so a set-wide family roots on the set's anchor image. */
+  setUid?: string | null
   suffix?: string
   shownPops?: ShownPop[]
   state: { maxPx?: number; padPx?: number; valueName?: string; hmmCol?: string
@@ -148,6 +150,8 @@ async function fetchCards() {
     const body = props.family.buildRequestBody({
       projectUid: props.projectUid,
       rootUid: rootUid.value,
+      setUid: props.setUid ?? null,
+      imageUids: props.imageUids,
       suffix: props.suffix ?? '',
       shownPops,
       maxPx: maxPx.value,
@@ -193,7 +197,8 @@ async function fetchCards() {
 // Name + colour are in the key: the server bakes the pop colour into the trace, so a recolour on the
 // rail refetches (and re-renders just that card). Channel contrast lives in the viewer's saved
 // display file, which this panel can't watch — that's what the host's Reload plots button is for.
-watch([rootUid, () => props.suffix, () => props.valueName, () => props.hmmCol,
+watch([rootUid, () => props.setUid, () => props.setUid ? [...props.imageUids].sort().join(',') : '',
+       () => props.suffix, () => props.valueName, () => props.hmmCol,
        () => JSON.stringify((props.shownPops ?? []).map(p => [p.path, p.clusterIds, p.name, p.colour])),
        () => JSON.stringify(seeds.value), () => props.reloadToken, reloadTick],
       fetchCards, { immediate: true })
