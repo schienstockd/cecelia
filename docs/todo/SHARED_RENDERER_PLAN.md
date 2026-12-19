@@ -109,7 +109,7 @@ renderer stays for that platform until one exists — Phase 0 finds out.
 - Measure: time per frame on the workstation GPU and on a software adapter; whether `wgpu-py` installs
   cleanly into the pixi env on Linux / macOS / Windows.
 - **Gate:** the frame matches the viewer by eye and within a small numeric tolerance, and the install
-  works on all three OSes. Fail → record why here and in `docs/FUTURE.md`, and stay on Viewer Parity.
+  works on all three OSes. Fail → record why here, and stay on Viewer Parity.
 
 **Result (2026-10-01): the frame passes; the install is verified on Linux only.** Scripts are in
 `docs/todo/spike/shared-renderer/`: `export_inputs.test.ts` runs the viewer's own TS to get the WGSL,

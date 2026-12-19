@@ -91,7 +91,7 @@ reader that needs to know asks `store_format(path)`; nothing keys off a setting 
 principle as the existing structural flat-vs-series detection.
 
 **D3 — Writing v3 and sharding are VISIBLE settings with stated trade-offs, not hardcoded
-constants.** Same call as `[zarr].imageCompressor` (`docs/FUTURE.md`, and the reasoning in
+constants.** Same call as `[zarr].imageCompressor` (`docs/FUTURE.md` → 8-bit non-goal, and the reasoning in
 `CLAUDE.md` → *the compressor is a decision, not a default*). Sharding trades "millions of small
 files" for "rewriting a shard to touch one chunk", which is a real cost on the correction tasks that
 rewrite a store plane by plane — so it must be a choice the user can see and revert, with the

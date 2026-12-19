@@ -76,6 +76,12 @@ produced by the same `plot_summary_data` matrix call as the panel — no second 
 relative (across the run's clusters), so it says which features push a cluster apart, not absolute
 values; the tool docstring says how to read it, and that a cluster's NAME stays the user's call.
 
+**No set-scope roll-up** (median across images per population) on the summary tools: behaviour and
+phenotype vary *within* an image per population, so a roll-up flattens the structure the observer needs
+to spot outlier images (the maintainer). The payload trim (`featuresByRun`, no `mean`, 4 significant
+figures) is what keeps set-scope calls small. If it ever proves insufficient, add the roll-up as an
+opt-in for the cross-set comparison question only; per-image stays the default.
+
 **Write (the non-destructive writes — none touch cell data / images / an existing gate / QC / notebook content):**
 ```
 append_lab_log            → append a dated [Claude] entry. Append-only, never edits existing content.

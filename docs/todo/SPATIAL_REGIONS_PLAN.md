@@ -316,7 +316,7 @@ meshes) are addressed by *how* it's used, not by switching engines (the maintain
 3. **Parallelise across timepoints** for live imaging (each frame independent; trimesh/fcl releases the
    GIL) — the second lever if the pre-filter isn't enough.
 
-**ImplicitBVH.jl stays parked** (→ `docs/FUTURE.md`): a new Julia geometry dep against the
+**ImplicitBVH.jl stays parked** (this decision is the record): a new Julia geometry dep against the
 Python-owns-geometry boundary, justified only if — *after* the pre-filter — mesh distance is still the
 measured bottleneck on large PhenoCycler volumes. Measure first.
 

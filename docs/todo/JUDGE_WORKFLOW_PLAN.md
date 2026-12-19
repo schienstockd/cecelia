@@ -504,5 +504,3 @@ whole bundle. Tests: `BundleTest` in `test_judge_review.py` covers:
 - **D2's warning fires two weeks running:** inflow outgrew the budget. Raise `SWEEP_USD` or cut
   inflow (D6).
 - **Outsiders start filing look-alike issues:** a GitHub App identity becomes worth its credential.
-- **`fix` bugs routinely reach 5+ a week:** revisit the unattended fix agent in
-  [`../FUTURE.md`](../FUTURE.md). That is already about the 2026-10-06 rate.

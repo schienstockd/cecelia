@@ -89,7 +89,7 @@ Numbered so code and other docs can cite them (`Decision 5`).
 4. **Search is plain substring in v1.** `search_blackboard(query, status?)` scans entry titles +
    bodies server-side, returns id + title + snippet + status, newest-match first. Blackboard
    bodies are already capped at 100 KiB per entry, so a full scan is cheap at the sizes this
-   store reaches. Semantic search is documented as a future gap in `docs/FUTURE.md`; revisit if
+   store reaches. Semantic search is the follow-up; revisit if
    substring stops surfacing what a real session needs.
 
 5. **Session-briefing composition.** `get_session_briefing` returns, in order: (a) the `profile`

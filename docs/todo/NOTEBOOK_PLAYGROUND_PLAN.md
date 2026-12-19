@@ -279,7 +279,6 @@ Spike artifacts (throwaway): `scratchpad/nbspike/` — `setup.jl`, `ttfp.jl`, `b
 
 - `docs/archive/python-audit-report.md` — Notebooks section (origin) + the Python-boundary context.
 - `docs/archive/julia-port-watchlist.md` — the porting discipline this feature complements.
-- `docs/FUTURE.md` — Julia-native viewer (the GLMakie half of the Makie house convention).
 - `docs/ANALYSIS.md`, `docs/PLOTS.md` — the `/analysis` canvas (browser-side; NOT this).
 - `docs/OBJECTMODEL.md` — `project.json`, disk layout, project lock.
 - `docs/SHIPPING.md` — where the release sysimage slots into packaging.
