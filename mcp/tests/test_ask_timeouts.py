@@ -24,7 +24,7 @@ ASK_CALL = re.compile(r"\b(_ask_viewer|_ask_browser|_ask_plot|_await_viewer_requ
 def _julia_constants() -> dict[str, float]:
     out = {}
     for f in API_SRC.glob("*.jl"):
-        for m in re.finditer(r"^const (_\w+_TIMEOUT_S)\s*=\s*([\d.]+)", f.read_text(), re.M):
+        for m in re.finditer(r"^const (_\w+_TIMEOUT_S)\s*=\s*([\d.]+)", f.read_text(encoding="utf-8"), re.M):
             out[m.group(1)] = float(m.group(2))
     return out
 
@@ -33,7 +33,7 @@ def _function_bodies() -> dict[str, str]:
     """Top-level `function name(...)` … `end` bodies of api/src."""
     out = {}
     for f in API_SRC.glob("*.jl"):
-        for m in re.finditer(r"^function (\w+)\(.*?^end\b", f.read_text(), re.M | re.S):
+        for m in re.finditer(r"^function (\w+)\(.*?^end\b", f.read_text(encoding="utf-8"), re.M | re.S):
             out[m.group(1)] = m.group(0)
     return out
 
@@ -41,7 +41,7 @@ def _function_bodies() -> dict[str, str]:
 def ask_route_waits() -> dict[str, float]:
     """route → the longest browser wait its handler can make, in s."""
     consts, bodies = _julia_constants(), _function_bodies()
-    server = (API_SRC / "server.jl").read_text()
+    server = (API_SRC / "server.jl").read_text(encoding="utf-8")
     routes = re.findall(r'"(/api/[^"]+)"\s*=>\s*\(req, body_bytes\)\s*->\s*\((\w+)\(', server)
     out = {}
     for path, fn in routes:
