@@ -77,6 +77,9 @@ include(joinpath(@__DIR__, "fixture_registry.jl"))
 # A second segmentation that DIFFERS from the first (shared with api/test/runtests.jl).
 include(joinpath(@__DIR__, "distinct_segmentations.jl"))
 
+# Warm an in-process stand-in server before a timed probe (shared with api/test/runtests.jl).
+include(joinpath(@__DIR__, "stand_in_server.jl"))
+
 # Custom drop-in task fixture — structs must live at module top level, not inside a @testset block.
 struct _TestCustomTask <: CciaTask end
 # A SECOND distinct type, so a fun_name precedence test can tell which registration actually won

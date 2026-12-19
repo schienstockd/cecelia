@@ -111,6 +111,7 @@ end
     end
     port = Int(HTTP.port(srv))
     url  = "http://localhost:$port/"
+    warm_stand_in(url * "auth-check"); empty!(paths)   # its compile, outside the probe's budget
     uid  = "nbforeign" * string(rand(UInt32); base = 16)
     mkpath(joinpath(projects_dir(), uid))
     try

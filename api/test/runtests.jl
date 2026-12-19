@@ -78,6 +78,8 @@ api_src_jl_files(src::AbstractString = joinpath(API_TEST_DIR, "..", "src")) =
 include(joinpath(@__DIR__, "..", "..", "app", "test", "distinct_segmentations.jl"))
 # Fixtures by property (app/test/fixture_registry.jl): fixture_for(:cells, :calibrated; need = …).
 include(joinpath(@__DIR__, "..", "..", "app", "test", "fixture_registry.jl"))
+# Warm an in-process stand-in server before a timed probe (app/test/stand_in_server.jl).
+include(joinpath(@__DIR__, "..", "..", "app", "test", "stand_in_server.jl"))
 
 # ── Image payload + narrow-query API testsets ─────────────────────
 # Five testsets covering payload shape (points-only value_name), run-log enrichment
