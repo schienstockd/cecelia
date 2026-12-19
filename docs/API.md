@@ -86,6 +86,15 @@ expired read deadline when the handler ends. Only routes that read go on the lis
 halfway. Add a check in a new long read loop the same way. Tests: `api/test/suite/client_cancel.jl`,
 `app/test/suite/request_cancel.jl`.
 
+#### A route that waits for a window
+
+The ask routes (`/api/viewer/{view,roi,screenshot,open,landscape/request}`, `/api/viewer/plots/{image,view,arrange}`)
+broadcast a request and wait up to their `_…_TIMEOUT_S` (≤ 30 s) for a browser window to answer, then
+reply `{reason: "no_viewer" | "not_on_screen" | …}` themselves. The MCP client waits `ASK_TIMEOUT_S`
+(45 s, `mcp/cecelia_mcp/client.py` `ASK_ROUTES`) on these, so that reply reaches the agent instead of a
+client timeout. A route's wait must stay ≥ 5 s under it: `mcp/tests/test_ask_timeouts.py` reads the
+waits from the Julia source and fails otherwise, or when a new ask route is missing from `ASK_ROUTES`.
+
 ## Route index
 
 | Method | Path | Purpose |

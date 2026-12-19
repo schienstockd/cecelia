@@ -179,6 +179,17 @@ ALLOWED_ROUTES = frozenset(
                        # delete, rename or move, which act on the user's populations
 
 
+# Routes that ask a browser window and wait for its answer (`_…_TIMEOUT_S` in api/src/viewer_request.jl
+# and landscape_api.jl, ≤ 30 s), then reply `{reason: "no_viewer" | "not_on_screen" | …}` themselves.
+# The client waits ASK_TIMEOUT_S on these, so that reply arrives before it gives up; a route that
+# waits longer than ASK_TIMEOUT_S − 5 s fails tests/test_ask_timeouts.py.
+ASK_ROUTES = frozenset({
+    "/api/viewer/landscape/request", "/api/viewer/screenshot", "/api/viewer/view",
+    "/api/viewer/open", "/api/viewer/roi",
+    "/api/viewer/plots/image", "/api/viewer/plots/view", "/api/viewer/plots/arrange",
+})
+ASK_TIMEOUT_S = 45.0
+
 # Per-param fields worth keeping for a suggestion: the key to name it, its type, the valid range, the
 # default, and the human label/tip. Everything else in a task spec — top-level UI plumbing
 # (env/resource_pool/task/category) and per-param widget internals (option lists, field bindings,
@@ -414,7 +425,8 @@ class CeceliaClient(gv.GatingClient, ft.FigureClient):
                 project_uid = str(params.get("projectUid", "") or "")
             if project_uid:
                 self._maybe_pair(project_uid)
-        return http_json(self.base_url, method, path, params, body, self.timeout)
+        timeout = max(self.timeout, ASK_TIMEOUT_S) if path in ASK_ROUTES else self.timeout
+        return http_json(self.base_url, method, path, params, body, timeout)
 
     # ── read tools ────────────────────────────────────────────────────────────────
     def get_projects(self):

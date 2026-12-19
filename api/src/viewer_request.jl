@@ -74,6 +74,9 @@ end
 
 # A screenshot is a GPU readback + a DOM composite (0.2–2 s on a 4K canvas); a view change can
 # reallocate the 3D volume first. Short enough that "no viewer open" answers inside one tool call.
+# Every ask wait here and in landscape_api.jl stays 5 s under the MCP client's ASK_TIMEOUT_S
+# (mcp/cecelia_mcp/client.py), so the route's own "no_viewer" reaches the agent; a new ask route
+# goes in its ASK_ROUTES. Pinned by mcp/tests/test_ask_timeouts.py.
 const _VIEWER_SCREENSHOT_TIMEOUT_S = 15.0
 const _VIEWER_VIEW_TIMEOUT_S = 30.0
 
@@ -169,7 +172,7 @@ end
 # A plot export re-renders the panel off-screen (a UMAP's dots at export resolution: ~1 s on 10k
 # points); a settings change refetches its data first. Both wait for every plot load to settle.
 const _PLOT_IMAGE_TIMEOUT_S = 25.0
-const _PLOT_VIEW_TIMEOUT_S = 25.0   # under the MCP client's 30 s; the panel gives up at 20 s
+const _PLOT_VIEW_TIMEOUT_S = 25.0   # the panel gives up at 20 s
 
 # Shared head + ask of the two plot routes: `plot:request` of `kind` to the panel registered under
 # `plotId`. "not_open" at once when no panel of that id is registered (no broadcast); "not_on_screen"
