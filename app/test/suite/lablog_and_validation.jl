@@ -621,10 +621,11 @@ end
                     checked_required += 1
                 end
 
-                if t in ("int", "float") && get(p, "unit", nothing) in ("um", "um2")
-                    # a length: the spec range is a slider span, so only the sign is a bound and a
-                    # value past the span runs (docs/MODULES.md → Length params)
-                    rejects(resolved, with(-1), key, "negative length")
+                if t in ("int", "float") && get(p, "unit", nothing) in ("um", "um2", "min", "um/min")
+                    # a physical value (length, duration, speed): the spec range is a slider span, so
+                    # only the sign is a bound and a value past the span runs (docs/MODULES.md →
+                    # Length params / Time params)
+                    rejects(resolved, with(-1), key, "negative value")
                     checked_bounds += 1
                     # …except `hardMin`/`hardMax`, what the tool itself refuses at any scale
                     if haskey(p, "hardMax")
