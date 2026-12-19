@@ -182,11 +182,80 @@ end
             save_pop_tree!(m, img)
             # its own tracks are exactly those
             @test nrow(r.table) == nrow(track_classes(img; value_name = vn, parent = "/all").table)   # not a sub-population
+
+            # per step, from the root: the root's sub-populations are its top-level pops — only `/all`,
+            # which holds every cell, so every tracked cell's step is `/all` (index 1)
+            st = track_step_children(img; value_name = vn, parent = ROOT)
+            @test st.children == ["/all"]
+            want = Dict{Tuple{Int,Int},Int}((Int(t), Int(round(f))) => 1
+                        for (t, f) in zip(frames.track_id, frames.centroid_t) if t isa Real && isfinite(t) && t > 0)
+            @test !isempty(want) && st.step == want
+            # a sub-population of ONE cell (a tracked cell of `small`, picked by label): its one step
+            i1 = findfirst(i -> (t = frames.track_id[i]; t isa Real && isfinite(t) && t > 0) && frames.area[i] <= cut,
+                           1:nrow(frames))
+            l1 = Cecelia.as_df(Cecelia.select_cols(Cecelia.label_props(img; value_name = vn), ["track_id"])).label[i1]
+            m = load_pop_tree(img; value_name = vn, pop_type = "flow")
+            add_pop!(m, "one"; parent = "/all/small", filter_measure = "label", filter_fun = "eq", filter_values = l1)
+            save_pop_tree!(m, img)
+            st = track_step_children(img; value_name = vn, parent = "/all/small")
+            @test st.children == ["/all/small/one"] &&
+                  st.step == Dict((Int(frames.track_id[i1]), Int(round(frames.centroid_t[i1]))) => 1)
+            # per step at the parent's STORED level 2: `big` widened down to the lower quartile (so it
+            # overlaps `small` on [cut2, cut]) and split in two at the upper quartile; `small` (no
+            # sub-populations once `one` goes) stands for itself → children small, big/lo, big/hi. A cell
+            # in two takes the FIRST in that order — `small`, though `big/lo` is the deeper pop.
+            cut2 = a[length(a) ÷ 4]; cut3 = a[3 * length(a) ÷ 4]
+            m = load_pop_tree(img; value_name = vn, pop_type = "flow")
+            Cecelia.del_pop!(m, "/all/small/one")
+            Cecelia.set_gate!(m, "/all/big", RectangleGate("area", "area", cut2, 1e12, -1e12, 1e12))
+            add_pop!(m, "lo"; parent = "/all/big", gate = RectangleGate("area", "area", -1e12, cut3, -1e12, 1e12))
+            add_pop!(m, "hi"; parent = "/all/big", gate = RectangleGate("area", "area", cut3, 1e12, -1e12, 1e12))
+            m.pops["/all"].track_class = Dict{String,Any}("level" => 2)
+            save_pop_tree!(m, img)
+            st = track_step_children(img; value_name = vn, parent = "/all")
+            @test st.children == ["/all/small", "/all/big/lo", "/all/big/hi"]
+            want = Dict{Tuple{Int,Int},Int}()
+            for (t, f, x) in zip(frames.track_id, frames.centroid_t, frames.area)
+                (t isa Real && isfinite(t) && t > 0) || continue
+                k = (Int(t), Int(round(f))); j = x <= cut ? 1 : x <= cut3 ? 2 : 3
+                want[k] = min(get(want, k, j), j)
+            end
+            @test all(j -> j in values(want), 1:3) && st.step == want
         finally
             old === nothing ? delete!(Cecelia.cecelia_conf()["dirs"], "projects") :
                               (Cecelia.cecelia_conf()["dirs"]["projects"] = old)
         end
     end
+end
+
+# An untracked image has no track steps: sub-populations or not, the per-step map is empty, never an error.
+@testset "track_step_children on an untracked still" begin
+    fx = fixture_for(:cells, :still)
+    td = mktempdir(); cp(fx.project, joinpath(td, basename(fx.project)))
+    old = get(Cecelia.cecelia_conf()["dirs"], "projects", nothing)
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = td
+        img = init_object(basename(fx.project), fx.uid); vn = fx.value_name
+        @test !Cecelia.is_tracked(img; value_name = vn)
+        m = load_pop_tree(img; value_name = vn, pop_type = "flow")
+        add_pop!(m, "all"; filter_measure = "label", filter_fun = "gt", filter_values = 0)
+        add_pop!(m, "some"; parent = "/all", filter_measure = "label", filter_fun = "gt", filter_values = 0)
+        save_pop_tree!(m, img)
+        st = track_step_children(img; value_name = vn, parent = "/all")
+        @test st.children == ["/all/some"] && isempty(st.step)
+    finally
+        old === nothing ? delete!(Cecelia.cecelia_conf()["dirs"], "projects") :
+                          (Cecelia.cecelia_conf()["dirs"]["projects"] = old)
+    end
+end
+
+# Feature labels for `popfrac:` tokens: the pop's display label (leaf name, climbing the path only where
+# two picked pops clash) + " share". Worked by hand: `/TOM+` has one segment and cannot climb, so it
+# stays "TOM+"; `/a/TOM+` climbs once to "a/TOM+". Nothing of the `popfrac:` prefix reaches a label.
+@testset "pop_fraction_labels — a root pop and a nested pop share a leaf" begin
+    @test Cecelia.pop_fraction_labels(["popfrac:/TOM+", "popfrac:/a/TOM+"]) ==
+          Dict("popfrac:/TOM+" => "TOM+ share", "popfrac:/a/TOM+" => "a/TOM+ share")
+    @test Cecelia.pop_fraction_labels(["popfrac:/TOM+"]) == Dict("popfrac:/TOM+" => "TOM+ share")
 end
 
 # "mostly <child>" (Decision 7): a stored pop under the tracked parent whose cells are the parent's cells
