@@ -1,7 +1,7 @@
 # Co-driving runs: scripted user asks, checked against the live app
 
 **Status:** **P0 built** (2026-12-19): `pixi run codrive-run <script>` (`scripts/agent_eval/codrive_run.py`);
-**P1 run 1 done** (7 of 9 turns; #3157, #3158, #3159); run 2 on `2dR91B` after those fixes. Split from
+**P1 done** (2026-12-20): run 2 passed 9 of 9 turns after #3157, #3158 and #3159 were fixed; P2 next. Split from
 [`RECIPE_AGENT_RUNS_PLAN.md`](RECIPE_AGENT_RUNS_PLAN.md) after its round 1: three autonomous
 analyses reached none of the nine ROI, viewer and canvas tools. Those tools exist to show a person
 something, and an agent analysing alone has no reason to call them. That plan now tests autonomous
@@ -157,8 +157,10 @@ The analysis is not scored.
   (2026-12-19, $2.15, `docs/validation/runs/2026-12-19-codrive-multiplex.md`): 7 of 9 turns passed.
   Filed #3157 (seek_roi / set_viewer_view time out in the client before the route answers
   `no_viewer`), #3158 (no overlay patch can switch on a pop type, so no cluster population can be
-  shown), #3159 (gate views 404 a cluster population with only flow paths listed). Run 2, on
-  `2dR91B`, follows the three fixes.
+  shown), #3159 (gate views 404 a cluster population with only flow paths listed). **Run 2 done**
+  (2026-12-20, $2.63, `docs/validation/runs/2026-12-20-codrive-multiplex.md`) on `2dR91B` after
+  those fixes: 9 of 9 turns passed, the windows answered throughout, and the recurring
+  `get_image_info` call with a made-up field is #3138 (filed in round 1; fix in #3170, after this run).
   - One run, at most $3.
   - Each wrong tool, tool error or wrong state is filed as an issue, one fix per PR, and so is a
     failed call listed on a turn that another call then met.
