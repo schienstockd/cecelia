@@ -66,7 +66,8 @@ end
         each_spec_param(spec_get(spec, "params")) do p, _
             String(something(spec_get(p, "type"), "")) in ("int", "float") || return
             label = String(something(spec_get(p, "label"), ""))
-            want  = occursin("(µm²)", label) ? "um2" : occursin("(µm)", label) ? "um" : nothing
+            want  = occursin("(µm²)", label) ? "um2" : occursin("(µm)", label) ? "um" :
+                    occursin("(µm/min)", label) ? "um/min" : occursin("(min)", label) ? "min" : nothing
             got   = spec_get(p, "unit")
             isnothing(want) && isnothing(got) && return
             string(something(got, "")) == something(want, "?") ||
@@ -74,6 +75,30 @@ end
         end
     end
     @test isempty(missing) || (@info "length param without a matching unit" missing; false)
+end
+
+@testset "a time param says what it counts" begin
+    # A `"min"` param runs as frames through `time_param_frames`, which needs `timeAs` to know whether
+    # the minutes are a frame difference, missed frames or detections — and minutes are rarely whole,
+    # so it is a `float` (docs/MODULES.md → *Time params*).
+    bad = String[]
+    each_spec() do f, spec
+        each_spec_param(spec_get(spec, "params")) do p, _
+            u = string(something(spec_get(p, "unit"), ""))
+            u in ("min", "um/min") || return
+            k = "$f/$(spec_get(p, "key"))"
+            string(something(spec_get(p, "type"), "")) == "float" || push!(bad, "$k: type is not float")
+            if u == "min"
+                string(something(spec_get(p, "timeAs"), "")) in Cecelia.TIME_AS ||
+                    push!(bad, "$k: timeAs $(repr(spec_get(p, "timeAs"))) not in $(Cecelia.TIME_AS)")
+            end
+            for n in ("minFrames", "maxFrames")
+                v = spec_get(p, n)
+                v === nothing || (v isa Integer && v >= 0) || push!(bad, "$k: $n is not a whole number")
+            end
+        end
+    end
+    @test isempty(bad) || (@info "time param spec" bad; false)
 end
 
 @testset "task spec tips stay short" begin

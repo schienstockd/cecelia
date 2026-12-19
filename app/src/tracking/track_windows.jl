@@ -69,7 +69,7 @@ frames that fits (`0` when none does). Equal to `window` when it is a multiple o
 otherwise shorter, and the task says so — "5 min" on 2-min frames measures 4.
 """
 window_span(window::Real, frame_interval::Real)::Float64 =
-    frame_interval > 0 ? floor(window / frame_interval + 1e-9) * frame_interval : 0.0
+    frame_interval > 0 ? frames_in(window, frame_interval) * frame_interval : 0.0
 
 """
     track_window_measures(tracks_with_labels, window, frame_interval) -> (cells, tracks)

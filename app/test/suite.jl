@@ -685,6 +685,7 @@ include(joinpath(@__DIR__, "suite", "bf2raw_series_subdir.jl"))
 # fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "typed_params.jl"))
 include(joinpath(@__DIR__, "suite", "um_scale.jl"))   # µm defaults scale with the image
+include(joinpath(@__DIR__, "suite", "time_params.jl"))   # minutes / speed params → frames per image
 include(joinpath(@__DIR__, "suite", "result_review_um_group_order.jl"))
 include(joinpath(@__DIR__, "suite", "history_um_defaults.jl"))   # history readers vs image-scaled µm defaults
 include(joinpath(@__DIR__, "suite", "result_review_history_um_group_order.jl"))
