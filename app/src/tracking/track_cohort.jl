@@ -445,7 +445,7 @@ end
 """
     track_group_diagnostics(g; max_lag, step_spacing) -> Union{Nothing,NamedTuple}
 
-One group's celltrackR battery — [`track_diagnostics`] over the group's sources POOLED through
+One group's diagnostic battery — [`track_diagnostics`] over the group's sources POOLED through
 [`pooled_track_frame`], so a condition is judged on all of its replicates at once and the O(n²) pair scan
 still never pairs two tracks from different movies.
 """
