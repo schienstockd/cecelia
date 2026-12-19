@@ -43,6 +43,7 @@ import ChipSelect, { type ChipOption } from '../../components/ChipSelect.vue'
 import type { PopLayer } from '../../components/plots/PlotLayers.vue'
 import { downloadDataUrl, downloadText, rowsToCsv, svgSizeWarning } from '../../plots/export'
 import { childGateSignature, liveGateColour } from '../../utils/childGateSig'
+import { visibleGates } from '../../utils/hiddenGates'
 import { axisLabelWithUnit, isImageYAxis } from '../../utils/gatingAxes'
 import { measureGroups, groupedCols, isTrackPopType, STRUCTURAL_COL } from '../../utils/measureGroups'
 import { splitTrackAxis, trackAxisColumn, TRACK_AGG_LABEL } from '../../utils/trackAxis'
@@ -60,6 +61,7 @@ import { PLOT_EXPORT_OPTIONS } from '../../utils/exportOptions'
 const props = defineProps<{
   index: number; active: boolean; parent: string; highlight: string[]
   gateLineWidth: number; gateLabels: boolean; axisFromZero: boolean; dotSize: number
+  hiddenGates?: string[]     // pops whose gate outline is not drawn here (Populations ⋯ → Hide gate)
   // persisted per-plot axis config (owned by GatingPlots' PlotState) — channels, transforms, render
   // mode. Read/written directly like the summary panels' `ui` bag so these survive navigation.
   ui: { x?: string; y?: string; xt?: 'linear' | 'log' | 'asinh' | 'logicle'
@@ -234,7 +236,8 @@ const cofTip = (axis: 'x' | 'y') => props.ui[`${axis}cof`] ? 'asinh cofactor —
 // effective transforms so a drag-edit round-trips (a moved gate is re-stored in the displayed transform).
 const serverGates = ref<SrvGate[]>([])
 // colour from the store, not plotmeta: a recolour doesn't move childGateSig, so no re-fetch brings it
-const currentGates = computed(() => { const colourOf = liveGateColour(g.flat); return serverGates.value.map(s => ({
+// A hidden gate (utils/hiddenGates.ts) is left out here, so it is neither drawn nor grabbable.
+const currentGates = computed(() => { const colourOf = liveGateColour(g.flat); return visibleGates(serverGates.value, props.hiddenGates).map(s => ({
   path: s.path, colour: colourOf(s.path, s.colour),
   gate: outlineToGate(s, xChan.value, yAxis.value, effXs.value, effYs.value) })) })
 

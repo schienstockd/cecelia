@@ -3703,7 +3703,9 @@ delete (`pop/delete`, cascades), and per-plot colour **highlight** (see below).
 
 **A population row keeps only what you toggle while reading it** — colour, highlight, napari
 visibility — and everything episodic is one **⋯ menu** (`.cc-actions-menu`, the same list the image
-table's row menu renders): *Show the gate's plot*, rectangle ⇄ polygon, **Move under…**, *Delete N
+table's row menu renders): *Show the gate's plot*, **Hide gate / Show gate** (the outline only, never
+the colour eye — a hidden one gets a muted eye-slash on its row; [`POPULATION.md`](POPULATION.md) →
+*Hiding a gate*), rectangle ⇄ polygon, **Move under…**, *Delete N
 below it* (`pop/delete` + `childrenOnly`, so the pop survives and it is ONE undo step) and *Delete
 population*. The panel is ~250px, so every icon parked beside a row came out of the name and the
 count — five of them was already one row's worth of controls per population. Destructive items arm in
