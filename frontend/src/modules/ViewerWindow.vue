@@ -39,7 +39,7 @@ import { useLivePreview } from '../composables/useLivePreview'
 import { useGpuLend } from '../composables/useGpuLend'
 import { pickLayerSelections, pickOutlineLabels } from '../utils/viewer/pickSelection'
 import { isStepMode, stepRgbFor } from '../utils/viewer/trackClass'
-import type { OverlayReport, planOverlays } from '../utils/viewer/viewerRequest'
+import { popTypeSwitches, type OverlayReport, type planOverlays } from '../utils/viewer/viewerRequest'
 import { awaitIdle } from '../utils/awaitIdle'
 import { visibleRegion as computeVisibleRegion, type VisibleRegion } from '../utils/viewer/visibleRegion'
 import { reconcilePopEyes, reconcileRibbonEyes, samePopEyes, setAllPopEyes, soloPopEyes, popEyeOn,
@@ -1473,7 +1473,7 @@ function setPopEye(l: PopLayer, pop: OverlayPop, visible: boolean) {
  *  and Tracks row with its eye. */
 function overlayReport(): OverlayReport {
   return {
-    segmentation: maskName.value ? { valueName: maskName.value, visible: !maskHidden.value } : null,
+    segmentation: maskName.value ? { valueName: maskName.value, visible: !maskHidden.value } : null, popTypes: popTypeSwitches(presentPopTypes.value, spec.popVisible),
     populations: listedPopLayers.value.flatMap(l => l.payload.pops.map(p => ({
       vn: l.vn, popType: l.popType, path: p.path, name: p.name, on: popDrawn(l, p.path) }))),
     tracks: trackRibbonRows.value.map(r => ({ vn: r.vn, popType: r.popType, path: r.path, name: r.name, on: r.drawn })),
@@ -4764,8 +4764,8 @@ const {
   maskIsScratch: () => maskStoreOf(maskName.value).store === 'scratch',
   liveVn: () => liveVn.value, cellTableNames, valueName: () => valueName.value, imageName: () => imageName.value,
   mode: () => mode.value, singlePlane: () => singlePlane.value, zLoaded: () => zLoaded.value,
-  busy: () => busy.value, t: () => t.value, liveViewState, lensReport, placeLens,
-  overlayReport, applyOverlays, gotoRoi,
+  busy: () => busy.value, t: () => t.value, liveViewState, lensReport, placeLens, overlayReport, applyOverlays, gotoRoi,
+  setUid: () => setUid.value, reloadOverlays: () => Promise.all([loadOverlays(), loadTracks()]),
 })
 
 // a running segmentation's store, watched while it writes (⚡ rows in "On the image")

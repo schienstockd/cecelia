@@ -511,7 +511,9 @@ contrast_limits + colormap). `set_viewer_view(image_uid, view)` changes that vie
 the fields named — and is saved as the image's viewer settings, so change only what the user \
 asked for. Loop: screenshot → adjust → screenshot; never ask the user to re-run anything for it. \
 `view.overlays` switches the segmentation outlines and \
-populations' points or tracks, as the screenshot's `overlays` lists them. "The lens" is the viewer's channel lens: the screenshot's `lens` says where it is and the cells and \
+populations' points or tracks, as the screenshot's `overlays` lists them. A population type that is \
+off (`overlays.popTypes`, e.g. `clust: false`) lists no populations: switch it on in the same view \
+(`{overlays: {popTypes: {clust: true}, populations: {"B cells": true}}}`), as the user's panel switch does. "The lens" is the viewer's channel lens: the screenshot's `lens` says where it is and the cells and \
 populations inside; `view.lens` `{x, y, r, channels}` (level-0 px) pins one there.
 
 SEEING AND ADJUSTING A PLOT. `get_plot_image(plot_id)` returns an open plot panel's picture (a \

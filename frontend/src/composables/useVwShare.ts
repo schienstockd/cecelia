@@ -15,7 +15,7 @@ import { useKiwiStore } from '../stores/kiwi'
 import { useWsStore } from '../stores/ws'
 import { useShareToast } from './useShareToast'
 import type { useCaptureDestination } from './useCaptureDestination'
-import { mergeViewState, planOverlays, replyToRequest, type OverlayReport } from '../utils/viewer/viewerRequest'
+import { mergeViewState, planOverlays, planPopTypes, replyToRequest, type OverlayReport } from '../utils/viewer/viewerRequest'
 import { awaitIdle } from '../utils/awaitIdle'
 import { debouncedLatest } from '../utils/debouncedLatest'
 import type { L0Rect } from '../utils/viewerPick'
@@ -81,6 +81,10 @@ export interface VwShareDeps {
   overlayReport: () => OverlayReport
   /** switch overlays as `planOverlays` laid them out, through the sections' own setters */
   applyOverlays: (plan: ReturnType<typeof planOverlays>) => void
+  /** the set whose panel switches (`settings.getPopVisible`) this viewer draws by */
+  setUid: () => string
+  /** refetch the population layers and track ribbons, resolving once they are drawn */
+  reloadOverlays: () => Promise<unknown>
   /** open the ROI list on set `suffix` and select ROI `id` as a row click does */
   gotoRoi: (suffix: string, id: string) => Promise<{ roi?: Record<string, unknown>; error?: string }>
 }
@@ -552,6 +556,14 @@ export function useVwShare(d: VwShareDeps) {
     if (id === undefined) return
     await awaitIdle(() => viewerStore.pendingViewState?.updateId === id, { timeoutMs: 20000, settleMs: 0 })
   }
+  /** MCP `set_viewer_view` `overlays.popTypes`: flip the panel's pop-type switches (the setter
+   *  "On the image" calls), then wait for the overlays they fetch, so their rows are listed. */
+  async function setPopTypes(changes: { popType: string; on: boolean }[]) {
+    const su = d.setUid()
+    if (!su) throw new Error('this viewer has no set, so no population type switches')
+    for (const { popType, on } of changes) settings.setPopVisible(su, popType, on)
+    await d.reloadOverlays()
+  }
   async function onViewerRequest(data: Record<string, unknown>) {
     if (String(data.imageUid ?? '') !== imageUid || String(data.projectUid ?? '') !== projectUid) return
     const requestId = String(data.requestId ?? '')
@@ -575,9 +587,22 @@ export function useVwShare(d: VwShareDeps) {
         const live = d.liveViewState()
         if (!live) throw new Error('viewer not ready')
         const { view, unknown, errors } = mergeViewState(live, args.view)
-        const plan = planOverlays((args.view as Record<string, unknown> | undefined)?.overlays, d.overlayReport())
-        errors.push(...plan.errors)
+        const overlays = (args.view as Record<string, unknown> | undefined)?.overlays
+        // pop types first: a type switched on lists its rows only once its overlays land, so the
+        // populations are planned against the report after that (and the switch undone on an error)
+        const types = planPopTypes(overlays, d.overlayReport())
+        errors.push(...types.errors)
+        let plan = planOverlays(overlays, d.overlayReport())
+        if (!types.popTypes.length) errors.push(...plan.errors)
         if (errors.length) throw new Error(`nothing changed — ${errors.join('; ')}`)
+        if (types.popTypes.length) {
+          await setPopTypes(types.popTypes)
+          plan = planOverlays(overlays, d.overlayReport())
+          if (plan.errors.length) {
+            await setPopTypes(types.popTypes.map(x => ({ popType: x.popType, on: !x.on })))
+            throw new Error(`nothing changed — ${plan.errors.join('; ')}`)
+          }
+        }
         viewerStore.setPendingViewState({ viewState: view, imageUid })
         await viewApplied()
         d.placeLens((args.view as Record<string, unknown> | undefined)?.lens, live)
