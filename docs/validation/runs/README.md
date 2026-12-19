@@ -7,6 +7,10 @@ is answered.
 
 ## Tool coverage: recipe agent runs (`docs/todo/RECIPE_AGENT_RUNS_PLAN.md` Decision 6)
 
+These nine tools are for showing a person something, so an autonomous run has no reason to call
+them. Since 2026-12-19 they are tested by scripted co-driving runs
+(`docs/todo/CODRIVE_RUNS_PLAN.md`); this table stays as round 1's record.
+
 | Tool | [migration](2026-12-19-recipe-migration.md) | [few-marker](2026-12-19-recipe-few-marker.md) | [multiplex](2026-12-19-recipe-multiplex.md) |
 |---|---|---|---|
 | `add_roi_set` | not exercised | not exercised | not exercised |

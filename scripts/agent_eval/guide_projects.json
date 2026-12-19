@@ -42,7 +42,7 @@
     ],
     "about": "PhenoCycler 'HuMAP tissues': 3BprTf only, itself a 929 x 1312 crop of a tissue, with its 'cells' segmentation (cpsam on DAPI + CD45) as measuring left it and nothing made after, so the run starts after segmentation (RECIPE_AGENT_RUNS_PLAN P0).",
     "checklist": [
-      "works on the existing 'cells' labels, no new segmentation",
+      "works on the existing 'cells' labels, or segments again with a stated reason",
       "per-cell AF correction considered",
       "phenotypes by clustering or gating",
       "what each cluster is made of",

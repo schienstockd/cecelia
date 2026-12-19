@@ -81,7 +81,8 @@ compares against*. That second fact is what an outside reader needs:
     (`AGENT_SCRATCH_PLAN.md` ~72–118)
 
   The nightly agent eval (`cron_night.sh`) was never enabled: on 2026-12-18 there was no timer on
-  the dev machine and `agent-runs/` was empty. The recipe runs (#3057) haven't run yet.
+  the dev machine and `agent-runs/` was empty. The recipe runs (#3057) ran on 2026-12-19 (`docs/validation/runs/`); their ROI, viewer
+  and canvas tools moved to the co-driving runs (`docs/todo/CODRIVE_RUNS_PLAN.md`).
 - Results live in `~/.cecelia-effectiveness/{app-runs,scenarios,claim-test}/` or in plan prose. The
   guide-run Blackboard records went with the deleted project `tSJpBI`.
 

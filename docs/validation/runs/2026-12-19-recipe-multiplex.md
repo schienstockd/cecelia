@@ -140,7 +140,7 @@ Each section is one decision the harness read from the run's trace. *Said before
 - #3137: global normalisation (`normaliseToWhole`, on by default) refuses every channel on a small image with a deep pyramid. The crop's lowest level is 8×11 pixels. The agent got through by turning it off.
 - #3139: `gate_cells_view` can't draw cluster or region populations; the 404 says the label set has none.
 - #3138: the `get_image_info` docstring names fields that don't exist.
-- The agent re-segmented on purpose, with a stated reason: the measured `cells` set used CD45 alone as its cell marker, so the epithelium was only partly outlined. The checklist's "works on the existing labels" is not met. Under RECIPE_AGENT_RUNS_PLAN's own rule that is the finding: the copy sent it there. The next round starts from a crop segmented with the epithelial markers too.
+- The agent re-segmented on purpose, with a stated reason: the measured `cells` set used CD45 alone as its cell marker, so the epithelium was only partly outlined. The checklist's "works on the existing labels" is not met. Under RECIPE_AGENT_RUNS_PLAN's rule at the time that was the finding. Reversed on 2026-12-19: segmenting again with a stated reason is the analysis working, the next round keeps the same copy, and the checklist now accepts it.
 - `add_analysis_board` with an unknown plot name answered 422 with the available plots; the agent corrected it: no finding.
 
 ## Attempts before this run
