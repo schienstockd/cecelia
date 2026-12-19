@@ -7,7 +7,7 @@ ConditionACPower=true
 Type=oneshot
 # The same worktree and PATH as weekly-judge.service (see its comments).
 Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
-Environment=PATH=%h/.pixi/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.pixi/bin:%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Syncs to origin/main, then runs the fix sessions until the 06:00 cut-off. No timer of its own: the night
 # scheduler (night.py) starts it once parked work is done (docs/todo/NIGHT_SCHEDULER_PLAN.md).
 ExecStart=/bin/bash -c 'exec "$${REPO}/scripts/judge/cron_pass.sh" --fix'

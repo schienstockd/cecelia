@@ -8,7 +8,7 @@ Type=oneshot
 # doc edits on main, not on a dev checkout. Same REPO and PATH as weekly-judge.service. It takes the
 # judge's cron lock; while a pass holds it this skips, and that pass draws the chart anyway.
 Environment=REPO=%h/.cecelia-effectiveness/judge-worktree
-Environment=PATH=%h/.pixi/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.pixi/bin:%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/bin/bash -c 'exec "$${REPO}/scripts/judge/cron_pass.sh" --chart'
 TimeoutStartSec=15min
 StandardOutput=journal
