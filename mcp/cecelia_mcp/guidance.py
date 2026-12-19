@@ -125,7 +125,7 @@ and Goal sections flips `newProject` off for future sessions.
 
 THE TOOLS, BY JOB. Every tool's own description has its arguments; this is which one to reach for.
 - The project: get_project_info, list_images (each image's `attr`, its grouping values), \
-get_image_info (channels, dimensions, acquisition; a crop's source image + pixel offset is \
+get_image_info (channelNames, sizeC/Z/T, acquisition; a crop's source image + pixel offset is \
 `cropSource`), get_image_notes (the user's own words), get_image_attributes (the axes images can \
 be grouped by), get_experiment_design (the set's question, and which attributes are its group, unit \
 and parents), find_object (where a uid the user quotes lives — one call, never a sweep over \
