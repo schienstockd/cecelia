@@ -130,8 +130,7 @@ function board_spec_populations(proj::CciaProject;
     isempty(imgs) && return Dict{String,String}()
     names_for = img -> versioned_keys(img.label_props)
     # `live` only on a segmentation with tracks: an untracked one's gates are flow pops and nothing else
-    load_map  = (img, vn, pt) -> (pt == "live" && !is_tracked(img; value_name = vn)) ? nothing :
-        load_pop_tree(img; value_name = vn, pop_type = pt)
+    load_map  = live_where_tracked((img, vn, pt) -> load_pop_tree(img; value_name = vn, pop_type = pt))
     # A derived `/_tracked` only where it is informative (the pop holds tracks no sub-population
     # already holds) — the same rule the picker applies, so we never accept a population the user
     # cannot select (plotting_api.jl `tracked_ok`). Cached per (image, value_name): the answer covers

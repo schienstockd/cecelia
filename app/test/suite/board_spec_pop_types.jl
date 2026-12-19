@@ -48,5 +48,21 @@
     tm(pops) = expand_board(proj, "t", [Dict{String,Any}("plot" => "track_measures", "pops" => pops)])
     @test tm(["T/big"])["contents"][1]["state"]["sel"] == ["live::T/big"]
     @test_throws BoardSpecError tm(["D/big"])
+
+    # The summary canvas's series picker agrees with the validator (#2950): at TRACK granularity `live`
+    # is per track, so the untracked D lists no live gate while the tracked T still does; at CELL
+    # granularity `live` is the cell-gate token and D's gate stays listed.
+    names_for = im -> versioned_keys(im.label_props)
+    load = (im, vn, pt) -> load_pop_tree(im; value_name = vn, pop_type = pt)
+    live_paths(groups, vn) = [p.path for g in groups if g.value_name == vn
+                              for p in g.populations if p.pop_type == "live"]
+    trk = plot_population_groups([img], names_for, live_where_tracked(load),
+                                 plot_pop_types("live", "track"))
+    @test "/big" in live_paths(trk, "T")
+    @test !("/big" in live_paths(trk, "D"))   # (a derived `/_tracked` is `derived_ok`'s call, not this one)
+    cell = plot_population_groups([img], names_for, load, plot_pop_types("live", "cell"))
+    @test "/big" in live_paths(cell, "D")
+    # the wrapper leaves every other pop type alone, tracked or not
+    @test live_where_tracked(load)(img, "D", "flow") !== nothing
     rm(td; recursive = true)
 end
