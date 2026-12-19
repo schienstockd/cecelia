@@ -216,7 +216,7 @@ def decisions(trace_path: str, images: list[dict]) -> dict:
             said.append(it["text"])
             continue
         name = it["name"]
-        if it["isError"]:
+        if trace_view.failed(it["isError"], it["result"]):
             errors.append({"tool": name, "error": it["result"], "input": it["input"]})
             tried.append(f"{name} → {_short(it['result'], 240)}")
             continue

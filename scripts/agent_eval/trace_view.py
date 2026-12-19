@@ -17,14 +17,31 @@ def _result_text(content) -> str:
         x.get("text", "") for x in content or [] if isinstance(x, dict))
 
 
+def failed(is_error: bool, text: str) -> bool:
+    """Whether a tool call failed: the MCP marked it an error, or the app refused it in an ordinary
+    reply, `{"error": …}` (`set_viewer_view` naming an overlay the viewer has no row for, say: the MCP
+    sets `is_error` only when the call itself broke, mcp/cecelia_mcp/caller.py)."""
+    if is_error:
+        return True
+    try:
+        body = json.loads(text)
+    except (TypeError, json.JSONDecodeError):
+        return False
+    return isinstance(body, dict) and bool(body.get("error"))
+
+
 def events(path: str) -> list[dict]:
-    """The trace in order, one dict per item: `init` {model, sessionId, tools, mcp}, `text` {text,
+    """The trace at `path` in order: `events_from_lines` on its lines."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return events_from_lines(f.readlines())
+
+
+def events_from_lines(raws: list[str]) -> list[dict]:
+    """Stream-json lines (a whole trace, or one turn's slice of it) in order, one dict per item: `init` {model, sessionId, tools, mcp}, `text` {text,
     rateLimited when it is the CLI's `<synthetic>` limit turn}, `call` {id, name, input}, `result` {id,
     text, isError, images: [base64 PNG]}, `final` {subtype, cost, turns, text, rateLimited (the CLI's message when the run ended on the usage limit, else
     None)}. A `rateLimited` message carries the stream's exact reset as `|<epoch>` when a refusal
     before it gave one (`claude_cli.with_reset`). Tool names lose their `mcp__<server>__` prefix."""
-    with open(path, encoding="utf-8", errors="replace") as f:
-        raws = f.readlines()
     out, resets = [], None
     for raw in raws:
         try:
@@ -69,7 +86,7 @@ def lines(path: str, width: int) -> list[str]:
         elif e["kind"] == "call":
             out.append(f"CALL {e['name']} {json.dumps(e['input'])[:width]}")
         elif e["kind"] == "result":
-            out.append(f"  {'ERR ' if e['isError'] else ''}→ {e['text'][:width]}")
+            out.append(f"  {'ERR ' if failed(e['isError'], e['text']) else ''}→ {e['text'][:width]}")
         elif e["kind"] == "final":
             limited = " RATE-LIMITED" if e["rateLimited"] else ""
             out.append(f"RESULT {e['subtype']}{limited} cost=${e['cost']} turns={e['turns']}\n{e['text']}")

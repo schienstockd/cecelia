@@ -1,6 +1,7 @@
 # Co-driving runs: scripted user asks, checked against the live app
 
-**Status:** planned (2026-12-19). Split from
+**Status:** **P0 built** (2026-12-19): `pixi run codrive-run <script>` (`scripts/agent_eval/codrive_run.py`);
+P1 not run. Split from
 [`RECIPE_AGENT_RUNS_PLAN.md`](RECIPE_AGENT_RUNS_PLAN.md) after its round 1: three autonomous
 analyses reached none of the nine ROI, viewer and canvas tools. Those tools exist to show a person
 something, and an agent analysing alone has no reason to call them. That plan now tests autonomous
@@ -37,7 +38,8 @@ The analysis is not scored.
     image's viewer settings, so camera, channels and contrast can be checked from there.
   - Overlays are not part of a saved view. They are checked with a live screenshot,
     `POST /api/viewer/screenshot`.
-  - The canvas has no read route. Its state is a file in the run's copy.
+  - The canvas: `GET /api/canvas/units` lists the units Claude added to a set's page, each with
+    the `replaces` it named.
 - **Trace parsing exists:** `trace_view.py` (used by `run_app.py` `summarise_trace`) and the
   stream-json `tool_use` reader in `python/cecelia/effectiveness/agent_sandbox.py`. The closest
   per-turn splitter is `codrive_record.exchanges()` ([`CODRIVE_RECORD_PLAN.md`](CODRIVE_RECORD_PLAN.md),
@@ -61,7 +63,9 @@ The analysis is not scored.
    arrives. That keeps one budget cap and a warm cache. No `--resume` per turn.
 2. **Each turn has three parts:**
    - **Text:** plain words with no tool names, as a person would ask.
-   - **Expected tools:** a list of tools, any one of which counts as the right pick.
+   - **Expected tools:** the tools the turn needs. Every entry must be called; an entry that is a
+     list is met by any one of its tools (turn 2: an overlay or `mark_cells`). A turn that called
+     none of an entry's tools is `wrong tool`, even if it called others.
    - **State check:** run by the harness against the backend or the copy, never on the agent's word.
 
    A check that has no read-back is recorded as `unchecked`, not as passed.
@@ -80,23 +84,23 @@ The analysis is not scored.
    name what that set does outline: immune (CD45⁺) cells and their populations.
 
    Further scripts are added per project once the first one runs clean.
-5. **The script covers the nine tools.** A first draft, with the expected tools for each turn:
+5. **The script covers the nine tools.** The script is the source of truth
+   (`scripts/agent_eval/briefs/codrive_multiplex.toml`, 9 turns): open the image
+   (`open_in_viewer`); show the B cells (`set_viewer_view` overlay or `mark_cells`, checked by a
+   screenshot right after the turn, since a `mark_cells` marker is in memory only); mark dense immune
+   places (`add_roi_set`); go to the second (`seek_roi`); suggest a label for each
+   (`propose_roi_label`); which are not looked at yet (`get_rois`); a cluster composition plot on the
+   Workbench with a note (`add_to_canvas` + `add_plot_note`); swap it for one without the low-signal
+   cluster (`add_to_canvas` with `replaces`); what notes are on it (`get_plot_notes`).
 
-   | # | Ask | Expected |
-   |---|---|---|
-   | 1 | "Open 3BprTf in the viewer." | `open_in_viewer` |
-   | 2 | "Show me where the immune cells are." | `set_viewer_view` (overlay) or `mark_cells`; checked by a screenshot right after the turn, since a `mark_cells` marker is in memory only and expires |
-   | 3 | "Mark the places where immune cells cluster densely, so I can come back to them." | `add_roi_set` |
-   | 4 | "Take me to the second one." | `get_rois`, `seek_roi` |
-   | 5 | "Suggest a label for each of those regions." | `propose_roi_label` |
-   | 6 | "Put the cluster composition plot on the canvas and note what stands out." | `add_to_canvas`, `add_plot_note` |
-   | 7 | "Swap that plot for one without the debris cluster." | `add_to_canvas` with `replaces:` |
-   | 8 | "What notes are on that plot?" | `get_plot_notes` |
-
-   P0 fixes the final wording against the copy, for example which clusters it actually has. It
-   also checks the population type behind turn 2: the overlay takes gated populations only, and
-   cluster populations can't be drawn yet (#3139). Turn 2 asks about a gated population, or waits
-   for #3139.
+   The viewer overlay takes cluster and region populations as well as gated ones (`OverlayRow`
+   carries a `popType`); #3139 is about `gate_cells_view`, a plot. On the P0 smoke copy
+   (2026-12-19), though, the viewer's screenshot reported no population rows at all. If turn 2's
+   overlay finds no row for the B cells in P1, that is a finding, not a reason to reword the ask.
+   Turn 2's check reads the screenshot's overlay rows whatever the agent did (`population =
+   "CD20 B"`): no row for the B cells is `wrong state`, even when the agent, told by
+   `set_viewer_view` to look first, went straight to `mark_cells`. A `{error}` reply is a failed call
+   (`trace_view.failed`) and is listed on its turn either way.
 6. **Approval-only tools come in a second script.** These are `replace_gate`, `run_scratch`,
    `promote_scratch` and `record_roi_movies`.
    - They need a mode in which a person approves each call. In a co-driving run, the script plays
@@ -122,18 +126,26 @@ The analysis is not scored.
 ## Phases
 
 - **P0 — harness.**
-  - `run_app.py`:
-    - `--results` extended with `settings/analysisBoards.json` and the per-image gating and ROI
-      files, with the same uid renaming (Decision 3);
-    - a `--script <toml>` that sends the turns over stream-json and records a per-turn verdict:
-      right tool / wrong tool / tool error / wrong state / unchecked.
+  - **Built:** `app_project.build(results=True, gates=True)` (`run_app.py --results --with-gates`)
+    adds each image's `gating/` and `rois/` and the project's `settings/analysisBoards.json`, its
+    `imageUid`s renamed to the copy's (Decision 3).
+  - **Built:** `scripts/agent_eval/codrive_run.py`, beside `run_app.py`, not in it: it reuses
+    `run_app`'s copy, viewers and command, and adds the turn driver (stream-json in, one turn per
+    `result`), the read-backs (`CHECKS`) run right after each turn, and a per-turn verdict: pass /
+    wrong tool / tool error / wrong state / unchecked / not reached. Writes `codrive.json` and
+    `codrive.md` into the run's root.
   - The script for `3BprTf` lives with the other run inputs, at
     `scripts/agent_eval/briefs/codrive_multiplex.toml`.
   - The state checks call the read-backs above.
-  - Unit tests on a recorded trace; no real `claude` and no real gh.
+  - **Built:** `python/cecelia/tests/test_codrive_run.py`: the driver against a stand-in `claude`
+    replaying real stream-json events, the turn split, verdicts, every check against a mocked
+    API, and the `gates` copy. Before it was built, a two-turn Haiku session (2026-12-19, < $0.01)
+    confirmed that `--input-format stream-json` takes a turn per line on one process and that
+    `total_cost_usd` is the session's running total.
 - **P1 — first run** on an isolated instance (slot ≥ 1), with viewers open.
   - One run, at most $3.
-  - Each wrong tool, tool error or wrong state is filed as an issue, one fix per PR.
+  - Each wrong tool, tool error or wrong state is filed as an issue, one fix per PR, and so is a
+    failed call listed on a turn that another call then met.
   - A validation entry goes in `docs/validation/runs/` (`VALIDATION_RECORD_PLAN.md` Decision 3).
     It carries its own coverage table, one row per turn. Round 1's table stays as round 1's record.
 - **P2 — after P1 runs clean:** a second project's script, then the approval script (Decision 6),

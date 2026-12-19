@@ -115,6 +115,13 @@ def copy_knowledge(src_root: pathlib.Path, root: pathlib.Path) -> list[dict]:
 # cell table, the cached metadata, QC) and kept registered, with the image version they were made on. Never gates: those are user work, and a
 # doc-shots fixture recreates the ones it shows.
 _RESULT_DIRS = ("labels", "labelProps", "data", "qc")
+# With `gates` on top of `results`: the user's work on that analysis too, for a run that starts from a
+# finished analysis (a co-driving script, docs/todo/CODRIVE_RUNS_PLAN.md Decision 3): each image's
+# gating (flow gates, cluster and region populations, `gating/{vn}[__{popType}].json`) and ROI sets
+# (`rois/`, `img_rois_dir`), and the project's Analysis boards. The per-image files name no image by
+# uid; a board does (`imageUid`), so its copy is renamed like a sidecar's `partOf` (`_rename_image_uids`).
+_GATE_DIRS = ("gating", "rois")
+_BOARDS = "analysisBoards.json"
 # What `segment.afCells` adds beside the measured features ("af_ columns in the label set's base
 # table", app/src/analysis_runs.jl), and the embeddings clustering runs leave in obsm: made after
 # measuring, so a `measured` copy leaves them out.
@@ -163,6 +170,17 @@ def _rename_part_of(props_dir: pathlib.Path, renamed: dict) -> None:
         write_json_atomic(f, side, indent=4)
 
 
+def _rename_image_uids(node, renamed: dict):
+    """Every `imageUid` in a board document, of a copied image, by its copy's uid. One of an image left
+    out stays as it is: the board then shows that plot empty, as it would for a deleted image."""
+    if isinstance(node, dict):
+        return {k: (renamed.get(v, v) if k == "imageUid" and isinstance(v, str) else _rename_image_uids(v, renamed))
+                for k, v in node.items()}
+    if isinstance(node, list):
+        return [_rename_image_uids(v, renamed) for v in node]
+    return node
+
+
 def _copy_store(src_dir: pathlib.Path, dst_dir: pathlib.Path, filepath: str) -> None:
     """Copy the image store `filepath` names, whole. A bioformats2raw import names its series
     (`ccidImage.ome.zarr/0`), and the OME-XML the tasks read sits beside it at the store's root
@@ -175,7 +193,7 @@ def _copy_store(src_dir: pathlib.Path, dst_dir: pathlib.Path, filepath: str) -> 
 
 def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str], name: str,
           knowledge: bool = False, into: pathlib.Path | None = None, results: bool = False,
-          attributes: bool = False, measured: bool = False) -> dict:
+          attributes: bool = False, measured: bool = False, gates: bool = False) -> dict:
     """Copy `image_uids` (in order) into one set of a new project. `images` maps each copy to its
     source image, which is how a run's record names images after the copy is deleted. `knowledge`
     lists the lab-knowledge entries carried over (always present; empty without `knowledge`). `into`
@@ -185,7 +203,10 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
     `measured` carries each segmentation as segmenting + measuring left it (the label stores and the
     cell tables, `strip_to_measured`) and nothing made after: no clusters, regions, AF correction,
     sidecars or QC. An agent run that starts after measuring and does the rest itself
-    (docs/todo/RECIPE_AGENT_RUNS_PLAN.md P0)."""
+    (docs/todo/RECIPE_AGENT_RUNS_PLAN.md P0). `gates` (with `results` only) adds each image's gating and
+    ROI sets and the project's Analysis boards: a run that starts from a finished analysis."""
+    if gates and (measured or not results):
+        raise ValueError("gates needs results, and not measured: it carries the work made after measuring")
     into = into or projects_dir
     src_root = projects_dir / source_project
     srcs = []
@@ -223,7 +244,7 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
             if vn != "default" and active:
                 _copy_store(src_root / "0" / image_uid, root / "0" / img_uid, active)
                 ccid["filepath"] = {"default": filename, vn: active, "_active": vn}
-            for d in (("labels",) if measured else _RESULT_DIRS):
+            for d in (("labels",) if measured else _RESULT_DIRS + (_GATE_DIRS if gates else ())):
                 if (src_root / "1" / image_uid / d).is_dir():
                     shutil.copytree(src_root / "1" / image_uid / d, root / "1" / img_uid / d)
             ccid["labels"] = src.get("labels") or {}
@@ -246,6 +267,12 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
         renamed = {im["sourceImageUid"]: im["imageUid"] for im in images}
         for im in images:
             _rename_part_of(root / "1" / im["imageUid"] / "labelProps", renamed)
+    if gates and (src_root / "settings" / _BOARDS).is_file():
+        with open(src_root / "settings" / _BOARDS, encoding="utf-8") as fh:
+            boards = json.load(fh)
+        renamed = {im["sourceImageUid"]: im["imageUid"] for im in images}
+        (root / "settings").mkdir(parents=True, exist_ok=True)
+        write_json_atomic(root / "settings" / _BOARDS, _rename_image_uids(boards, renamed), indent=2)
     (root / "1" / set_uid).mkdir(parents=True)
     write_json_atomic(root / "1" / set_uid / "ccid.json",
                       {"uid": set_uid, "class": "CciaSet", "name": "images",
