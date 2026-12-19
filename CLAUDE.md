@@ -66,7 +66,7 @@ sed -n '1918,2137p' docs/UI.md       # then read only the section you need
 | [`docs/RELEASING.md`](docs/RELEASING.md) | Release *policy*: when to tag, rc-vs-release-vs-milestone, pre-1.0 versioning, cutting checklist |
 | [`docs/USER_REPORTS.md`](docs/USER_REPORTS.md) | **A user sent a bug report** — private intake repo, triage against `main`, public issues, reply. Follow it for any report |
 | [`docs/PROVENANCE.md`](docs/PROVENANCE.md) | How this software was built and how we know it works — field context, per-subsystem validation record, attribution + publication position. Longer version of the README's *How this software was built* section |
-| [`docs/FUTURE.md`](docs/FUTURE.md) | **Deliberately deferred**: known-better alternatives, non-goals, work gated on a trigger that may never fire |
+| [`docs/FUTURE.md`](docs/FUTURE.md) | **Non-goals**: built, measured or decided against — don't rebuild these |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Temporary forward goals: phases + post-v1 backlog. Consult before starting a new phase |
 | [`docs/MILESTONES.md`](docs/MILESTONES.md) | Append-only ledger of what landed and how it was packaged. Add an entry at each freeze/release |
 
@@ -79,8 +79,10 @@ sed -n '1918,2137p' docs/UI.md       # then read only the section you need
   as `docs/TODO.md` → *Title*. **From code, prefer a permanent reference** — a `docs/<AREA>.md` section
   or a `docs/todo/X_PLAN.md` path, which cannot dangle when the work ships. There's a routing table at
   the top of TODO.md — check it before adding an entry.
-- **`docs/FUTURE.md` — nobody should act on it.** A deliberate non-goal, or something conditional on a
-  trigger that may never fire. **A fact worth recording that nobody should act on is not a TODO item.**
+- **`docs/FUTURE.md` — don't rebuild these.** Only something built, measured or decided against, with
+  a dated decision by the maintainer or a measurement. Work waiting on a trigger goes in the owning plan's
+  *Decisions*; a real gap is a TODO item. **A fact worth recording that nobody should act on is not a TODO
+  item** — and not a FUTURE entry either, unless someone decided it.
 - **`docs/todo/*_PLAN.md` — parked plans.** A standalone design doc for a feature too big for a TODO
   item: locked decisions + a phased build sequence + cross-file architecture. Created when a feature
   needs real design before/while building, when a topic is paused but the thinking must be preserved,

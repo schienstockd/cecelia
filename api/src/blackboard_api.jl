@@ -682,7 +682,7 @@ group, newer entries come first (id encodes a sortable timestamp; `profile` sort
 Case-insensitive substring over title + entry body. Not semantic search — a v1 that's cheap at
 the sizes this store reaches (Blackboard bodies are capped at 100 KiB per entry, and there are on
 the order of tens per project). PROJECT_MEMORY_PLAN Decision 4. If substring stops surfacing what
-sessions actually need, semantic is the FUTURE.md follow-up; the endpoint shape stays.
+sessions actually need, semantic search is the follow-up; the endpoint shape stays.
 
 `snippet` is ±_BB_SEARCH_SNIPPET_HALF chars around the first match in whichever field matched;
 for a title-only match the snippet is the (possibly truncated) title itself. Unreadable meta.json

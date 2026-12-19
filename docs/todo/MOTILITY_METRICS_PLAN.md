@@ -33,8 +33,8 @@ frames). The track-measures GUI call with `steps.subtracks = 10` is commented ou
 (`inst/app/modules/server/trackingImagesServer.R:244`).
 
 The port precomputes at native resolution, so the HMM knobs became no-ops and were dropped —
-recorded in `docs/FUTURE.md` → *Temporal downsampling / overlapping tracklets for behaviour*, which
-names the blocker as a **storage decision**. Decision 2 below is that decision.
+recorded in a former `docs/FUTURE.md` entry (*Temporal downsampling / overlapping tracklets*, removed
+once built), which named the blocker as a **storage decision**. Decision 2 below is that decision.
 
 ## Contact time — old-R prior art (analysis Rmds, not the package)
 
@@ -70,7 +70,7 @@ No bouts anywhere. Decision 1b makes these first-class.
    `subtracks(i, overlap = i-1)` — maximal overlap). One window per `valueName` run, recorded in the
    track table `uns` and shown in the form (*Auto shows what was picked*). Per-track: median of each
    windowed measure → `live.track.window.{speed,straightness}` (NaN for tracks shorter than the
-   window). This resolves all three routes in the FUTURE.md entry at once: minutes, not frames, make
+   window). This resolves all three routes that entry listed at once: minutes, not frames, make
    different frame rates comparable (old `skipTimesteps`); centred windows are the overlapping
    tracklets (old `subtrackOverlap`); and the per-cell columns feed HMM / motif / clustering as
    features with no change to those tasks.
@@ -160,8 +160,7 @@ in `app/test/suite.jl` (Fürth on a simulated PRW with known M/P/σ). About 7 fi
 ### P2 — windowed (tracklet) measures
 Decision 2. Touchpoints: `TrackMeasuresParams` + its JSON spec (`windowMinutes`), the per-cell block
 and `_TRACK_AGG_COLS` in `track_measures.jl`, `plotDefinitions/track_measures.json`, the
-`cell_cards.jl` list, `docs/TRACKING.md`, and the `docs/FUTURE.md` entry (point it here, mark it
-resolved). Tests: the window matches celltrackR `subtracks` + `straightness` on the golden fixture. About 7 files.
+`cell_cards.jl` list and `docs/TRACKING.md`. Tests: the window matches celltrackR `subtracks` + `straightness` on the golden fixture. About 7 files.
 
 ### P3 — dwell / bouts (arrest, contact, state)
 Decisions 1, 6 and 7. Touchpoints: `track_props.jl` (dwell family, suffix constant, the
@@ -241,5 +240,5 @@ free from `track_props`. About 3 files.
 - **Rayleigh test** — Hotelling already covers unknown-direction bias; Rayleigh adds a 2D-only
   variant.
 - **Per-image internal-control normalisation** (the review's fix for movie-to-movie variation) — an
-  analysis-board feature rather than a measure; belongs in `docs/FUTURE.md` if wanted.
+  analysis-board feature rather than a measure; a `docs/TODO.md` item if someone wants it.
 - **Simulation-based robustness checks** — celltrackR's simulators were not ported; out of scope.

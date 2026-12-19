@@ -342,8 +342,9 @@ skeletonises it, and the "angle correlation" is field-vs-field between the struc
 track grid, rendered as `geom_tile`. **That is not in Figure 4.** Panels B and D answer "how do
 tracks relate to the structure" with an overlay and a correlation; building a second
 rasterise→skeletonise→eigendecompose pipeline for a tile map nobody asked for is speculative scope.
-Recorded in `docs/FUTURE.md` with the trigger: *someone wants the per-box structure-vs-motion angle
-map*. If built, note that the vignette's 0–180° range splits one physical alignment across both
+Trigger: *someone wants the per-box structure-vs-motion angle map*. The cheap route is probably NOT
+the legacy one: the orientation grid already exists (`quiver_df`), so a per-box mean track vector from
+`pop_df` gives the same map without a second skeletonisation. If built, note that the vignette's 0–180° range splits one physical alignment across both
 ends of its scale — fold to 0–90°.
 
 ### Decision 12 — MCP surfaces summaries, not grids

@@ -130,7 +130,7 @@ so no process boundary stops intent.
   host, and the board spec takes it (`BOARD_VIEWS["analysis"]`, a finished run by `name` + `run`). A
   registered plot definition stays a developer change.
 - **A layer** → `promote_scratch(to = "module")`, designed in `AGENT_SCRATCH_PLAN.md` Decision 7, not
-  built, parked in `docs/FUTURE.md` → *Promoting agent scratch to a notebook or a module* until "a user
+  built, parked in `AGENT_SCRATCH_PLAN.md` → P2 until "a user
   asks an agent for a step that writes into the project". A layer worth keeping is that trigger.
 - Checks: the existing ones. The kept analysis passes GUI mode's write check and a clean rerun; a module
   must declare its output (`namespace` / `outputValueName` / `producesColumns`).
@@ -489,10 +489,10 @@ and napari-mcp, in a separate kernel in ours; a snippet becomes a plugin by a ma
 5. **Plot spec row cap.** Where Plot's SVG gets slow with dots was not measured here; S2 measures it on a
    real cell table and sets the cap from that.
    *Taken for S2: 20,000 rows (20,000 dots draw in ~120 ms; *Built (S2)*).*
-6. **Module promotion.** Does a scratch layer you want kept count as the `docs/FUTURE.md` trigger for
+6. **Module promotion.** Does a scratch layer you want kept count as the `AGENT_SCRATCH_PLAN.md` P2 trigger for
    `promote_scratch(to = "module")`, so it is built after S3?
    *Taken 2026-12-17 (parked session, Claude's recommendation): no, not yet. The trigger stays in
-   `docs/FUTURE.md`: it fires on a real ask to keep a scratch layer, not on S3 being built.*
+   `AGENT_SCRATCH_PLAN.md` P2: it fires on a real ask to keep a scratch layer, not on S3 being built.*
 7. **Kept analyses on boards.** Flag the `analysis` view `analysisBoard` so a promoted plot can go to a
    board (the board then needs to render it), or keep boards to registered plots?
    *Taken and built 2026-12-17 (parked session, Claude's recommendation): flagged. The board renders it

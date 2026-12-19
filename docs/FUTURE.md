@@ -1,187 +1,21 @@
-# Deliberately Deferred
+# Non-goals — don't rebuild these
 
-Things that are **not forgotten and not ruled out — just consciously set aside**: an optimisation not
-worth the complexity at the current scale, a library the ecosystem hasn't caught up with, a product
-non-goal, or work gated on a trigger that may never fire. Each entry states what it is, why it was
-deferred, and the concrete condition under which it becomes worth revisiting.
+Things that were **built, measured or decided against**, kept so nobody re-derives or rebuilds them.
+Every entry carries a dated decision by the maintainer or a measurement on real data — that is the
+bar for being here. Do not implement anything listed here without explicit instruction.
 
-This is distinct from `docs/TODO.md`: TODO is the working backlog of things we intend to do; FUTURE is
-what we have consciously **set aside** — a known-better alternative, a deliberate non-goal, or work
-gated on a trigger that may never fire. If nobody should act on it, it belongs here rather than in the
-backlog. Do not implement anything listed here without explicit instruction — this is a reference
-document, not a backlog.
-
-When generating or updating documentation, include a pointer to this file for any decision that
-involved a known-better alternative being deliberately set aside.
-
----
-
-## Zarr v3 + Sharding
-
-**What:** Replace the current OME-Zarr v2 image storage with Zarr v3, enabling the sharding codec
-(ZEP-2). Sharding stores multiple chunks in a single file, decoupling chunk size from file count.
-For large 3D timecourse microscopy images, small chunks (needed for fast random access in Napari)
-currently produce large numbers of files — a real filesystem and inode pressure problem at scale.
-
-**Why deferred:** As of the current implementation, OME-NGFF has accepted the Zarr v3 transition
-in RFC-2 but the spec has not fully landed in the OME-Zarr ecosystem. Napari's support for Zarr
-v3 / sharded arrays should be confirmed before adopting it as the default write format.
-Additionally, shard/chunk sizing requires careful tuning per image geometry — naive adoption with
-wrong sizing can make write performance significantly worse, not better (benchmarks show up to
-100× write slowdown with mismatched shard geometry).
-
-**Adopt when:**
-- OME-NGFF v0.5 (Zarr v3 based) is stable and widely supported
-- Napari reads sharded OME-Zarr without issues
-- Image import module is being touched anyway (avoid a standalone migration)
-- Images are large enough that file count is causing observable filesystem problems (typically
-  >10k chunks per image)
-
-**Reference:** `zarr-python` 3.x (released January 2025) already supports sharding. The bottleneck
-is ecosystem readiness, not library availability. See `docs/SEGMENTATION.md` / image import.
+**What does NOT go here** (pruned 2026-12-19 because the file had become a place to park things nobody
+picked up):
+- **Work waiting on a trigger** ("revisit when someone asks", "when the ecosystem is ready") → the
+  owning plan's *Decisions* section in `docs/todo/*_PLAN.md`, where the next person touching that area
+  reads it. No plan? Then it is a `docs/TODO.md` item or nothing.
+- **A real gap** (something the app computes but cannot show, a missing param) → `docs/TODO.md` or an
+  issue. It is open work, not a deferral.
+- **A library or optimisation idea with no measurement behind it** → nowhere. Profile first.
+- **A pointer "for the record"** whenever a better alternative exists → nowhere. Only a decision
+  someone actually took qualifies.
 
 ---
-
-## InMemoryDatasets.jl for large cross-image DataFrame operations
-
-**What:** Replace `DataFrames.jl` with `InMemoryDatasets.jl` for groupby, join, and aggregation
-operations. InMemoryDatasets.jl uses multithreaded, columnar-optimised algorithms — the closest
-Julia equivalent to R's `data.table`. It offers meaningfully faster groupby and joins for large
-in-memory tables.
-
-**Why deferred:** DataFrames.jl is the Julia ecosystem standard — all tooling, packages, and
-existing Cecelia code integrates with it. For Cecelia's current per-image scale (10k–100k cells
-per image), the expensive step is HDF5 I/O (handled lazily by the `LabelProps` chain before any
-DataFrame operation, see `docs/DATAMODEL.md`). What arrives in memory is small enough that
-DataFrames.jl with in-place `!` functions performs adequately. The data.table performance problem
-existed in R because R itself is slow for loops — Julia's JIT means that problem largely doesn't
-transfer.
-
-**Adopt when:**
-- Cross-image batch operations aggregate many images simultaneously in one DataFrame (e.g. spatial
-  analysis across 50+ images, large cohort HMM training)
-- Profiling shows groupby or join operations — not HDF5 I/O — as the bottleneck
-- The operation in question handles millions of rows in memory at once, not tens of thousands
-
-**Note:** InMemoryDatasets.jl is not a drop-in replacement — its API differs from DataFrames.jl.
-Adoption would require updating call sites. Do not switch speculatively; only switch when profiling
-identifies a specific bottleneck that InMemoryDatasets.jl addresses.
-
----
-
-## Interactive pan/zoom on the gating plots
-
-**What:** Let the user pan/zoom the gating scatter, changing the visible data range rather than just
-scaling the whole panel (which is what the canvas-level `useCanvasZoom` CSS transform does today).
-
-**Why deferred:** Deliberate product decision — the gating plots should not have zoom for now
-(the maintainer, 2026-07-27), and they don't. Recorded here because the *reason it was hard has gone away*
-and that is worth not re-deriving: the old blocker was the WebGL layer, where the overlays would have
-had to replicate regl's `projectionLocal · cameraView · model` transform and invert it for gate
-hit-testing. That layer was removed. The dots and the gate overlay are now both 2D canvases mapping
-data→px through the same `viewExtents`, and every layer already redraws when it changes.
-
-**Revisit when:** someone actually wants it. The work is then a wheel/drag handler that edits
-`viewExtents` — not a matrix-replication job. Hit-testing needs no change (`GateOverlay` already maps
-through the same extents).
-
-**Reference:** `docs/POPULATION.md` → *Gating plot — rendering & UX hacks*. (Was a `docs/TODO.md`
-item; moved here because a deliberate non-goal is not open work. It carried a numeric ID that had
-already been issued twice — one of the collisions that got numeric IDs retired, see `docs/TODO.md`.)
-
----
-
-## Observer summary set roll-up mode
-
-**What:** An optional set-scope roll-up for the observer's summary tools (`get_measure_summary`,
-`get_cluster_summary`): per-population median-across-images + range, instead of per-image detail.
-
-**Why deferred:** Set-scoped calls return per-image detail × many measures — large enough that the
-observer offloads them to a subagent (~80k tokens). But the first-pass payload trim (dedupe cluster
-`features` → `featuresByRun`, drop `mean`, round to 4 significant figures) is expected to shrink that
-a lot on its own, so the roll-up may never be needed. It is also **not obviously correct**: behaviour
-and phenotype vary *within* an image per population, so a median-per-image roll-up flattens real
-structure the observer needs in order to spot outliers (the maintainer).
-
-**Revisit when:** the payload trim proves insufficient in practice. Then add it as an explicit opt-in
-for the "compare T vs B across the set" question only — per-image stays the default.
-
-**Reference:** `docs/ai-assist/OBSERVER.md`. (Was a `docs/TODO.md` item; moved here because it is
-conditional on something that may never happen.)
-
----
-
-## Per-branch channel intensities
-
-**What.** `segment.branching` writes one row per skeleton path with skan's geometric measures
-(length, tortuosity, branch-type, endpoint coordinates, anisotropy). It does **not** fold in
-per-branch channel intensities (the old R version's `saveProps=TRUE` path).
-
-**Why deferred.** The old approach was: register the skeleton labels zarr as a normal label set
-under `{vn}.branch` and let the user run `segment.measureLabels` on it. That would work
-mechanically in the current framework too — but it puts the skeleton value_name into the generic
-`labels` picker (measure/track/segment dropdowns), which was the exact picker-pollution
-`BRANCHING_PLAN.md` Decision 6 dodges by giving branch labels a dedicated `img.branch_labels`
-field. It also creates a *second* branch table (`labelProps/{vn}.branch.h5ad`) alongside the
-sidecar (`labelProps/{vn}__branch.h5ad`), which pop_df can't cleanly reconcile.
-
-The clean fix is a `intensityChannels` param on `segment.branching` itself: extract each branch's
-channel means per timepoint inside the runner and fold them into the sidecar's `X`/`var`. That
-keeps the sidecar contract but is a small self-contained addition — deferred until someone asks.
-
-**Revisit when.** A user needs per-branch channel intensities (e.g. co-localisation of a marker
-with branch objects). Implementation is small — a mean-per-branch pass in `branching_run.py`
-using the skeleton labels + the raw image, plus a new task param.
-
-**Reference:** `docs/todo/BRANCHING_PLAN.md` Decisions 5 + 6.
-
----
-
-## Structure-vs-motion angle map (field-vs-field correlation)
-
-**What.** A tile map of the angle between the local collagen orientation and the local direction
-of cell motion — "where do cells move along the fibres vs across them". The legacy version
-(`behaviourTcells3P.Rmd:595-710`) got there by running the *whole* pipeline a second time on the
-tracks: `segment.binariseTracks` rasterised a `live` population's paths into a label image,
-`createBranching` skeletonised that, and the map was then field-vs-field between the two grids.
-
-**Why deferred.** It is not in Figure 4, and it was not what was asked for — panels B and D answer
-"how do tracks relate to the structure" with an overlay and a per-image correlation. Building a
-second rasterise → skeletonise → eigendecompose pipeline for a map nobody requested is speculative
-scope.
-
-**Revisit when.** Someone wants the per-box structure-vs-motion angle map. The cheap route is
-probably NOT the legacy one: the orientation grid already exists (`quiver_df`), so a per-box mean
-track vector from `pop_df` would give the same map without a second skeletonisation. Note the
-vignette's 0–180° range splits one physical alignment across both ends of its scale — fold to
-0–90°.
-
-**Reference:** `docs/todo/SPATIAL_ANISOTROPY_PLAN.md` Decision 11;
-`old-R-shiny-version/inst/modules/sources/segment/{binariseTracks.R,py/binarise_tracks.py}`.
-
----
-
-## Branch populations in the UI (gating page + plot picker)
-
-**What.** `branch` is a real pop type — the sidecar, the pop tree and `pop_df(img, "branch", …)` all
-work — but no UI surface can reach it. `/api/gating/channels` and `/api/plots/populations` both
-enumerate `label_props` value_names, and a branch value_name is a *segmentation* (`SHG`) that
-usually has no per-cell table, so the picker looks for `B__branch`/`T__branch` and finds nothing.
-The four branch types also list flat rather than as subpopulations of one `SHG` pop.
-
-**Why deferred.** Partial fixes were written during the anisotropy work and then reverted
-deliberately: repairing one link of a chain that is broken end to end just hides the breakage, and
-the readouts that motivated it turned out to belong in a notebook anyway (where `pop_df` reaches
-branch pops directly, no picker involved).
-
-**Revisit when.** Someone wants to select branch populations in the app — most likely the moment a
-branch-level measure (`anisotropy`, or `branch-weight` from the network-weights port) is worth
-plotting on a module page. The work is: value_name enumeration that includes
-`img_branch_value_names` (that helper exists), a `_resolve_vn` that doesn't silently redirect a
-branch value_name to the active cell one, a `channels` route branch that reads the branch sidecar,
-and a real parent/child hierarchy for the auto-created branch-type pops.
-
-**Reference:** `docs/todo/SPATIAL_ANISOTROPY_PLAN.md` → *Known limitation*; `docs/POPULATION.md`.
 
 ## Reducing image bit depth on import (8-bit conversion)
 
@@ -225,72 +59,6 @@ correction, segmentation normalisation and the import saturation check. `image_w
 **brought back for its own sake**: clipping at acquisition is worth reporting whatever the bit depth,
 and it is now a standard QC pass on every import (`saturation_run.py`, `qc.jl::saturation_qc_findings`).
 
-## Flag clipping per CELL, not as a voxel fraction
-
-**What.** Report how many CELLS have clipped voxels in a channel, at `segment.measureLabels` (or
-`tracking.track_measures`), instead of only what fraction of a channel's voxels piled at the detector
-ceiling at import.
-
-**Why it is better.** A voxel fraction is not answerable. "0.004% of signal voxels clipped" gives a
-user nothing to decide; "17 of 2 400 cells have truncated intensity in CH2" does — one affected cell in
-ten matters when you are comparing means, while 500 clipped voxels spread over a 377 M-voxel movie may
-not. It would also give the import check's threshold something real to be calibrated against: today
-`_SATURATION_WARN_SIGNAL_FRAC` is deliberately a smoke alarm, set when the worst observed clipping was
-0.007% of signal voxels (all 36 channels of nine movies); the worst since is 0.19%, still below it.
-
-**Why deferred.** It needs labels, and specifically labels good enough to trust a per-cell count from —
-so it waits on segmentation being reliable on real data (the maintainer, 2026-08-04). Building it against
-uncertain segmentation would produce a number nobody can act on either, for a different reason.
-
-**Revisit when.** Segmentation is dependable on real acquisitions. The import check stays as it is until
-then: detection + metrics on every import, an `info` finding for any detected clipping and `warn` only
-for unmistakable damage. The first truly clipped session (0.03–0.19 % of signal, laser power raised
-between movies) sat below the alarm, which is why detected clipping is no longer silent.
-
-**Reference:** `qc.jl::saturation_qc_findings` / `_SATURATION_WARN_SIGNAL_FRAC`,
-`intensity_utils.saturation_stats` (both denominators), `#456`/`#462`.
-
----
-
-## Temporal downsampling / overlapping tracklets for behaviour
-
-> **Resolved — built.** `trackMeasures` → **Window (min)** writes `live.cell.window.*` per cell (a
-> trailing window in minutes, every cell — overlapping by construction) and `live.track.window.*`
-> medians per track; HMM / motif / clustering select them like any `live.cell.*` column.
-> `docs/TRACKING.md` → per-cell measures. Kept below as the record of why it was deferred.
-
-**What.** Two celltrackR knobs the old R framework exposed on HMM: `skipTimesteps` (treat 10 s/frame
-data as if it were 30 s/frame, so movies acquired at different rates can be compared) and
-`subtrackOverlap` (generate overlapping tracklets rather than disjoint ones). The old stack could
-offer them for free because it computed track measures **on the fly**, so the knobs were just
-arguments passed down into celltrackR at analysis time.
-
-**Why deferred.** The new stack precomputes `live.cell.*` at native resolution
-(`app/src/tasks/tracking/track_measures.jl`), so there is nothing left to push the arguments into —
-they were silent no-ops on `behaviour.hmm_states` and were dropped rather than left as controls that
-did nothing. Restoring the capability is therefore not a parameter, it is a storage decision, and
-none of the three ways in is obviously right:
-- a track-measures variant that recomputes speed/angle over every k-th position (subtrack stride +
-  overlap) and writes `live.cell.speed@kN`-style columns the HMM can select;
-- a resampling step that emits overlapping sub-tracks as first-class rows;
-- a per-image frame-interval normalisation, so cross-rate comparison needs no manual skip at all.
-
-Each multiplies either the column count or the row count of every tracked image, which is why the
-storage/UX has to be settled before anything is built.
-
-**Revisit when.** Someone actually needs to compare behaviour across acquisitions taken at different
-frame intervals — that is the case the knobs existed for, and it is the one that picks between the
-three options above. (Option (c) is the only one that solves it without asking the user to guess a
-stride.) Nobody has hit it on current data.
-
-**Proposed resolution (2026-10-31).** `docs/todo/MOTILITY_METRICS_PLAN.md` Decision 2: per-cell
-centred-window columns with the window in minutes — one design that covers all three options.
-Parked, not yet agreed.
-
-**Reference:** `docs/TRACKING.md`, `app/src/tasks/tracking/track_measures.jl`. Old implementation:
-`old-R-shiny-version/R/trackHelpers.R` (`celltrackR::subtracks(x, steps.subtracks, steps.overlap)`),
-called from `inst/modules/sources/behaviourAnalysis/hmmStates.R:42-43`.
-
 ---
 
 ## StarDist segmentation
@@ -308,6 +76,8 @@ the kind of surface the hardening audit exists to catch.
 
 **Reference.** [`docs/SEGMENTATION.md`](SEGMENTATION.md) → extension points;
 [`docs/todo/HARDENING_AUDIT_PLAN.md`](todo/HARDENING_AUDIT_PLAN.md).
+
+---
 
 ## Frame-interval check that sees cumulative drift
 
@@ -327,44 +97,13 @@ pinned cases flipped.
 
 **Reference.** [`docs/inventory/DATA_ACCESS.md`](inventory/DATA_ACCESS.md) → Imaris `.ims` source metadata.
 
-## Promoting agent scratch to a notebook or a module
-
-**What.** Two more targets for `promote_scratch` beside the kept analysis: a Pluto notebook (needs a
-Julia scratch worker, so the agent prototypes in the notebook's language) and a module that writes into
-the project (new columns, a label set).
-
-**Why NOT — trigger-gated, decided 2026-12-08** when the agent scratch arc closed. The comparisons agents
-ran were all Python and all read-only, and the kept analysis keeps them: in the claim test's third round
-every number the answers reported survived an export. No session wrote Julia or wanted to write into
-the project.
-
-**Revisit when** an agent session reaches for Julia in scratch (notebook), or a user asks an agent for a
-step that writes into the project (module). The design is in the plan's Decisions and P2.
-
-**Reference.** [`docs/todo/AGENT_SCRATCH_PLAN.md`](todo/AGENT_SCRATCH_PLAN.md) → P2;
-[`docs/CUSTOM_MODULES.md`](CUSTOM_MODULES.md) → *Kept analyses*.
-
-## Sliders on an agent's draft function (scratch views S5)
-
-**What.** The agent writes a function with a parameter header; the GUI shows its parameters as sliders,
-and a change reruns it over the visible region into a scratch layer, without the agent.
-
-**Why NOT — trigger-gated, decided 2026-12-17.** It puts agent code in the backend's shared preview
-worker, which has no per-request timeout (it would need one, or a child process per request). Today the
-agent reruns its draft when the user asks, and no session has shown that loop to be the friction.
-
-**Revisit when** a real co-driving session stalls on the rerun-on-ask loop (the user wants to sweep a
-parameter faster than asking allows). A scratch layer the user asks to keep is a different trigger: the
-module promotion above.
-
-**Reference.** [`docs/todo/SCRATCH_VIEWS_PLAN.md`](todo/SCRATCH_VIEWS_PLAN.md) → S5, decision 1.
+---
 
 ## Adding entries
 
-Add an entry when you set something aside — a known-better approach, a non-goal, or work waiting on a
-trigger. Each one carries:
+Only when the maintainer decides against something, or a measurement kills it. Each entry carries:
 - **What** it is
-- **Why deferred** — complexity, ecosystem maturity, not needed at this scale, or an explicit decision
-- **Revisit when** — the concrete condition that would change the answer (for a non-goal: "someone
-  wants it", plus what the work actually is now, so the next reader doesn't re-derive it)
-- A **reference** to the relevant doc or external resource
+- **Why NOT** — the dated decision, or the measurement (numbers, data)
+- **Revisit when** — the concrete condition that would change the answer, plus what the work is now,
+  so the next reader doesn't re-derive it
+- A **reference** to the relevant doc

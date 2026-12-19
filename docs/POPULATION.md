@@ -1503,10 +1503,9 @@ WebGL/regl layer these notes originally described was removed; see `docs/PLOTS.m
   was a fixed identity camera. That whole class of bug is gone with the GPU layer.
 - **Still no interactive pan/zoom.** The layers redraw on any `viewExtents` change, so the plumbing is
   there, but no wheel/drag handler is wired to change the extents (the canvas-level zoom in
-  `useCanvasZoom` is a CSS transform over the whole panel, a different thing). Tracked in
-  `docs/FUTURE.md` → *Interactive pan/zoom on the gating plots* — re-scope before picking it up, as the
-  original write-up still described the removed regl camera. (It cited a `docs/TODO.md` ID that had been
-  issued twice — one of the collisions behind retiring numeric IDs.)
+  `useCanvasZoom` is a CSS transform over the whole panel, a different thing). No zoom is a
+  product decision (the maintainer, 2026-07-27). If it is ever wanted, the work is a wheel/drag handler that
+  edits `viewExtents`; hit-testing needs no change, since `GateOverlay` maps through the same extents.
 - **Active panel + manager link.** `GatingPlots` tracks an `activePanel` index (orange border
   via `.panel.active`); clicking a panel activates it; the active panel watches `selectedPop`
   and sets its parent so the manager selection "shows up on the plot".

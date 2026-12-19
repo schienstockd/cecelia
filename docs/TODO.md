@@ -8,8 +8,8 @@ adding, check the others:
 
 | If the item is… | It goes in |
 |---|---|
-| a deliberate **non-goal**, or conditional on something that may never happen | `docs/FUTURE.md` |
-| a **known-better approach set aside** (scale/ecosystem not ready) | `docs/FUTURE.md` |
+| something **built, measured or decided against** (a dated decision or a measurement) | `docs/FUTURE.md` |
+| **waiting on a trigger** ("when someone asks", "when the ecosystem is ready") | the owning plan's *Decisions* in `docs/todo/` |
 | big enough to need **locked decisions + phases** before building | a `docs/todo/<FEATURE>_PLAN.md` |
 | a **phase goal** for the current arc | `docs/ROADMAP.md` |
 | something that **already shipped** | `docs/MILESTONES.md` (or nowhere — git has it) |
