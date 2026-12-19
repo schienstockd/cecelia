@@ -273,38 +273,52 @@ Each post links to one place: the page, a section anchor, or the tester form. Ne
 ## 8. Bluesky
 
 One account, the maintainer's own. The R/Shiny announcement got no takers, so each post asks a named group
-for a small task. Pin the tester call; re-pin when a progress post lands.
+for a small task. Pin the tester call; re-pin when a progress post lands. **Image-first (decided
+2026-12-19):** every post leads with a still or a clip frame of real data and keeps the text to the lines
+below; the `[image: …]` tag names what each carries. Not copied from feeds like napari's: volume, event
+photos, holiday posts (they need a team and a community).
 
 **Tool clip posts**
 > Claude grouped 35 clusters of a human intestine section into cell types and marked each ✦. I kept one,
 > renamed it, and it lit up on the tissue. The record says Claude proposed it from which clusters, and that I
-> edited it. 30 s, no sound needed. [link → #sidekicks]
+> edited it. 30 s, no sound needed. [link → #sidekicks] [image: clip 1, the follicles lit up]
 
 > I asked Claude for the CD8 T cells. Its gate took in CD8-dim cells, so I tightened it. Now it says
-> "proposed by Claude, edited by me", and Claude can't move it back. [clip 2, link → #sidekicks]
+> "proposed by Claude, edited by me", and Claude can't move it back. [link → #sidekicks] [image: clip 2, the edited ✦ gate on CD3 × CD8]
 
 **Workflow posts**
 > How I check analysis code Claude wrote: every number is tied to the run that made it, and I look at the
 > cells, not the summary. Last month a gate Claude drew looked right on the plot and was wrong at the edge.
 > I caught it on crops of the edge cells. How do you verify AI-written analysis code? [link → #built]
+> [image: the `gate_examples` edge-cell crops from that gate]
 
 > Cecelia is almost entirely Claude-written. Tests didn't catch the bugs that mattered; looking at real
 > images did. Each fix records what I saw. What's your check before you trust an agent's pipeline? [→ #built]
+> [image: a cell overlay where the fix was seen]
 
 (Swap in the real correction story; the edge-cells one is an example, not a claim.)
 
 **Tester calls**
 > Looking for 5 people with their own microscopy data: run one recipe in Cecelia on one image, 30 minutes,
 > then tell me where you got stuck. Linux, Windows or Mac with a GPU. Not yet independently tested, which is
-> the point. [link → tester form]
+> the point. [link → tester form] [image: Fig. 1 left, the lens on the intestine]
 
 > Facility staff: I'd like one install report from a machine I've never touched. One line to install, no
-> admin rights. If it breaks, the report is what I need. [link → #test]
+> admin rights. If it breaks, the report is what I need. [link → #test] [image: the site's install block]
 
 **Progress posts (credited, with permission)**
-> Thanks to a tester for the first outside install report. It failed on <X>. Fixed in <version>. 1 of 5.
+> Thanks to a tester for the first outside install report. It failed on <X>. Fixed in <version>. 1 of 5. [image: the fixed step]
 
-> 3 testers have finished a run. What they changed: <two concrete fixes>. Two places left. [link → form]
+> 3 testers have finished a run. What they changed: <two concrete fixes>. Two places left. [link → form] [image: a tester's result, with permission]
+
+**Picture of the week (optional, no ask).** One image (a render, an overlay or a track plot) and one line.
+**Release post.** One screenshot of what changed, reusing the release's What's new shot
+(`FEATURE_CARDS[].shot`, `frontend/src/lib/whatsNew.ts:86`). **Tester images.** Once testers have finished
+runs, repost their images with permission. **Blocker:** picture of the week and the release post wait on
+"are fixtures publishable?" (open in `docs/archive/GUIDES_SHOWCASES_PLAN.md` §6); today's What's new shot
+renders the spleen fixture (`user-docs/shots/in-app.ts:22-23`). Until then the clearly safe source is the
+HuBMAP project `mjphFQ`, plus the T cell render already public as Fig. 1 right (that image only, not the
+rest of `RFtn9f`); tester images need the tester's own permission.
 
 **Cadence (6 weeks, about 2 a week)**
 
@@ -323,6 +337,8 @@ staff; developers of segmentation, tracking and viewer tools; people posting abo
 labs posting multiplex or intravital images. Find them in Bluesky search ("bioimage analysis", "imaging
 facility", "multiplex imaging", "intravital"), in microscopy feeds and starter packs, and among the people who
 reply to those posts. Reply with substance first. Tag at most 1–2 people per post, and only when the task fits them.
+
+**Revisit at week 3** if no tester call has been taken up (only then consider surveying other projects' feeds).
 
 **Success (6 weeks).** 5 testers finish a run (target). Also count: install failures reported, issues
 opened through the tester form, and replies to the workflow posts. Followers do not count.
