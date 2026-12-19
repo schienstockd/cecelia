@@ -508,7 +508,7 @@ def fix_brief(record: dict, bug: dict) -> str:
               + ("make sure the helper's tests cover what the copy did, " if bug.get("kind") == "duplicate" else
                  "add the test, " if bug.get("kind") == "untested" else
                  "add a test that fails without the fix, ")
-              + "run the matching tests and recital, "
+              + "run the matching tests, `pixi run test-ratchets` and recital, "
               f"and name `{bug['key']}` in the commit message. Ask before committing, as usual."]
     return "\n".join(lines)
 
@@ -529,7 +529,7 @@ def bundle_brief(record: dict, bugs: _t.Sequence[dict]) -> str:
     lines += ["", "Confirm each on origin/main first. One that isn't real: say so and leave it; I'll answer it "
               f"won't-fix. Then {where} Fix the real ones there, "
               "including every sibling call site with the same shape, add a test per fix that fails without it, "
-              f"run the matching tests and recital, and name each fixed bug's key ({keys}) in the commit that "
+              f"run the matching tests, `pixi run test-ratchets` and recital, and name each fixed bug's key ({keys}) in the commit that "
               "fixes it."
               + (f" The issues ({', '.join(issues)}) mirror the record: don't read them. Say `Refs #N` for each "
                  "one you fix, never `fixes` or `closes`: the judge closes it once it confirms the fix."

@@ -130,6 +130,7 @@ def deps_brief(pr: dict, failed: _t.Sequence[str], logs: str, tree: pathlib.Path
         "rerun the failing check until it passes. Keep the bump: never pin, downgrade or edit lockfiles, "
         "`pixi.toml`, `.github/` or `CLAUDE.md` (the commit is refused). A comment at the fix names the "
         "upstream cause when there is one.",
+        "", _af.RATCHETS_BRIEF,
         "", f"Report one entry, key `{key_of(pr)}`: `fixed` (your fix is in the worktree); `not_real` "
         "(the failure doesn't reproduce here or isn't from the bump: a flaky or unrelated check); or "
         "`left` (no fix in our code: an upstream regression to wait out). For `left`, change nothing and "

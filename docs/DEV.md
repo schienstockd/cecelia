@@ -448,6 +448,8 @@ toolchain.
   scheduler + chain logic. Some testsets `@test_skip` when their `test-data/` fixtures are absent.
   **Add testsets to `app/test/suite.jl`**, not `runtests.jl` — the latter is just the preamble plus
   the one aggregating `@testset` that includes the body.
+  `pixi run test-ratchets` runs only `app/test/suite/ratchets.jl` (~30 s): the ratchets a change most
+  often trips, checked before a push.
 - **API adapters:** `pixi run test-api` (`api/test/runtests.jl`). Loads `server.jl` with
   `CECELIA_NO_SERVE=1` so the handlers + shared state (`_BOUND_HOST`, `_repl_on`, …) are defined
   without binding a socket, then calls handlers directly (no live server, no ports). Fixture-free.

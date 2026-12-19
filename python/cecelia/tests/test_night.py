@@ -36,7 +36,7 @@ class FakeSystemd:
     `skip` (systemd's `ConditionACPower` on battery: nothing happens, no stamp)."""
 
     def __init__(self, now: dt.datetime, skip: bool = False):
-        self.now, self.skip = now, skip
+        self.now, self.skip, self.ac = now, skip, True
         self.active: set[str] = set()
         self.stamps: dict[str, float] = {}
         self.starts: list[str] = []
@@ -53,6 +53,9 @@ class FakeSystemd:
             self.active.add(unit)
             self.stamps[unit] = self.now.timestamp()
         return True
+
+    def on_ac(self) -> bool:
+        return self.ac
 
     def finish(self, unit: str) -> None:
         self.active.discard(unit)
@@ -223,6 +226,45 @@ class NightTickTest(unittest.TestCase):
         word, _, fake = self.tick(at(17, 6), systemd=systemd)
         self.assertEqual((word, self.resumed(fake), systemd.starts), ("day", [], []))
 
+    # --- from 00:45 the fix goes first (D9) -----------------------------------------------------------
+
+    def test_from_0045_no_parked_session_starts_and_the_fix_does(self):
+        self.record("2026-12-15")
+        for n in range(2):
+            self.park_one(n)
+        systemd = FakeSystemd(at(17, 0, 30))
+        word, _, fake = self.tick(at(17, 0, 30), systemd=systemd)   # before 00:45: parked first, as before
+        self.assertEqual((word, self.resumed(fake), systemd.starts), ("parked", [sid(0), sid(1)], []))
+        self.park_one(2)
+        busy = [{**BG, "sessionId": sid(n), "id": f"{n:08x}", "status": "busy"} for n in range(2)]
+        systemd.now = at(17, 0, 45)
+        word, out, fake = self.tick(at(17, 0, 45), agents=busy, systemd=systemd)
+        self.assertEqual((word, self.resumed(fake), systemd.starts), ("fix", [], [night.FIX_UNIT]))
+        self.assertIn("2 running, 1 waiting", out)   # the running ones keep running
+        word, _, fake = self.tick(at(17, 1), agents=busy, systemd=systemd)
+        self.assertEqual((word, self.resumed(fake)), ("done", []))   # the fix is running: still no parked start
+
+    def test_once_the_fix_has_run_parked_work_starts_again_until_the_cut_off(self):
+        self.record("2026-12-15")
+        self.park_one(1)
+        systemd = FakeSystemd(at(17, 1))
+        self.assertEqual(self.tick(at(17, 1), systemd=systemd)[0], "fix")
+        systemd.finish(night.FIX_UNIT)
+        word, _, fake = self.tick(at(17, 3), systemd=systemd)
+        self.assertEqual((word, self.resumed(fake)), ("parked", [sid(1)]))
+
+    def test_on_battery_the_fix_turn_holds_no_parked_work(self):
+        self.record("2026-12-15")
+        self.park_one(1)
+        systemd = FakeSystemd(at(17, 1), skip=True)   # ConditionACPower skips the fix's start
+        systemd.ac = False
+        word, _, fake = self.tick(at(17, 1), systemd=systemd)
+        self.assertEqual((word, self.resumed(fake)), ("parked", [sid(1)]))
+
+    def test_the_fix_window_belongs_to_the_small_hours_only(self):
+        self.assertEqual([night.fix_first(at(17, h, m)) for h, m in ((20, 0), (23, 59), (0, 44), (0, 45), (5, 59), (6, 0))],
+                         [False, False, False, True, True, False])
+
     # --- an overdue weekly pass ---------------------------------------------------------------------
 
     def test_an_overdue_weekly_pass_goes_first_and_holds_parked_work(self):
@@ -278,6 +320,51 @@ class NightTickTest(unittest.TestCase):
         systemd = FakeSystemd(at(16, 21))
         self.assertEqual(self.tick(at(16, 21), systemd=systemd, fake=FakeClaude(None))[0], "no-agents")
         self.assertEqual(systemd.starts, [])
+
+
+class UpkeepTest(unittest.TestCase):
+    """The fix PRs' GitHub upkeep runs every tick, in its own process; nothing it meets fails the tick.
+    `run` is faked: nothing reaches `gh`."""
+
+    def test_runs_auto_fix_upkeep_and_echoes_its_lines(self):
+        import subprocess
+        calls = []
+
+        def run(argv, **kw):
+            calls.append((argv, kw))
+            return subprocess.CompletedProcess(argv, 0, "  ci re-run  #3 · held jobs of run 5 (attempt 2/4)\n"
+                                                        "upkeep: 4 open fix PR(s) · 1 run(s) re-run · 0 set to auto-merge\n", "")
+        out = io.StringIO()
+        self.assertTrue(night.upkeep(out, run))
+        argv, kw = calls[0]
+        self.assertEqual(argv[1:], [str(night.REPO / "scripts" / "judge" / "auto_fix.py"), "--upkeep"])
+        self.assertEqual(kw["timeout"], night.UPKEEP_TIMEOUT)
+        self.assertEqual(out.getvalue().splitlines(), ["night: ci re-run  #3 · held jobs of run 5 (attempt 2/4)",
+                                                       "night: upkeep: 4 open fix PR(s) · 1 run(s) re-run · 0 set to auto-merge"])
+
+    def test_a_hang_a_missing_python_or_a_failure_is_one_line(self):
+        import subprocess
+
+        def hang(argv, **kw):
+            raise subprocess.TimeoutExpired(argv, kw["timeout"])
+
+        def gone(argv, **kw):
+            raise FileNotFoundError(argv[0])
+
+        def fails(argv, **kw):
+            return subprocess.CompletedProcess(argv, 1, "upkeep: couldn't list the open fix PRs (gh or the network); next tick\n",
+                                               "Traceback …\nOSError: network down\n")
+        for run, said in ((hang, "timed out"), (gone, "upkeep failed"), (fails, "OSError: network down")):
+            with self.subTest(said=said):
+                out = io.StringIO()
+                self.assertFalse(night.upkeep(out, run))
+                self.assertIn(said, out.getvalue())
+
+    def test_every_tick_runs_it_even_when_a_release_by_hand_holds_the_lock(self):
+        with mock.patch.object(night, "upkeep") as up, mock.patch.object(night, "try_lock", return_value=None), \
+                mock.patch.object(night, "tick") as tick:
+            self.assertEqual(night.main([]), 0)
+        self.assertEqual((up.call_count, tick.call_count), (1, 0))
 
 
 class SystemdTest(unittest.TestCase):

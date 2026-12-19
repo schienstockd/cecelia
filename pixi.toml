@@ -266,6 +266,9 @@ dev-runner = { cmd = "julia --project dev.jl", cwd = "api", env = { CECELIA_DEV 
 # 202s → 69s locally, same 2513 assertions. See app/test/suite.jl for the other half of the fix.
 test-pkg      = { cmd = "julia -O0 --project test/runtests.jl", cwd = "app" }
 test-api      = { cmd = "julia -O0 --project test/runtests.jl", cwd = "api" }   # same reason as above — measured 67s → 42s
+# Only the ratchet testsets (app/test/suite/ratchets.jl: layer order, spawn owners, typed params, zarr access),
+# ~30s instead of the whole package suite. test-pkg runs them too; this is the check before a push.
+test-ratchets = { cmd = "julia -O0 --project --startup-file=no -e 'using Cecelia, Test, JSON3; @testset \"ratchets\" begin include(\"test/suite/ratchets.jl\") end'", cwd = "app" }
 # The dev scripts' own unit tests (`scripts/test_*.jl`, stdlib only — no project to instantiate).
 test-scripts  = "julia --startup-file=no -e 'for f in filter(endswith(\".jl\"), readdir(\"scripts\"; join=true)); startswith(basename(f), \"test_\") && include(f); end'"
 # Detached-task-runner end-to-end: launches a REAL second Julia process. NOT in test-pkg — it pays a

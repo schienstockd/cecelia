@@ -107,6 +107,7 @@ def gaps_brief(gap: dict, meaning: str, close: str, tree: pathlib.Path, branch: 
         "ceiling, and run `pixi run test-py` plus the test category of the code you touched (`CLAUDE.md` → "
         "*Testing*). Never edit `pixi.toml`, `.github/` or a `CLAUDE.md` (the commit is refused), and never "
         "raise the baseline.",
+        "", _af.RATCHETS_BRIEF,
         "", f"Report one entry, key `{key_of(gap)}`: `fixed` (the gap is closed, the views regenerated and the "
         "baseline lowered); `not_real` (a false alarm — say what the extractor misread; change nothing); or "
         "`left` (closing it needs a decision that isn't yours — a design choice, or deleting a feature; "

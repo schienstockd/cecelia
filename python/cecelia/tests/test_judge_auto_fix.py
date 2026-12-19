@@ -1667,5 +1667,105 @@ class RerunHeldTest(unittest.TestCase):
         self.assertEqual(self.af.rerun_held(pathlib.Path("."), out=io.StringIO(), sh=bad), [])
 
 
+
+class UpkeepTest(_AutoFixture):
+    """`upkeep` (the night tick's, every 15 min): one GraphQL read of the open PRs, `rerun_held` on them,
+    then the green fix PRs a session would have set to merge on their own (`arm_green`)."""
+
+    def setUp(self):
+        super().setUp()
+        self.nodes, self.runs, self.graphql = [], {"5": "completed\t1"}, 0
+
+    def gh(self, argv, cwd, input=None, **_):
+        argv = list(argv)
+        self.calls.append(argv)
+        if argv[:3] == ["gh", "api", "graphql"]:
+            self.graphql += 1
+            data = {"data": {"repository": {"pullRequests": {"nodes": self.nodes}}}}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(data), "")
+        if argv[:2] == ["gh", "api"]:
+            return subprocess.CompletedProcess(argv, 0, self.runs.get(argv[2].rsplit("/", 1)[1], "") + "\n", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def node(self, n, *checks, branch=None, mergeable="MERGEABLE", armed=False, disabled=0):
+        """A PR as `_OPEN_PRS_QUERY` returns it (the shape checked against GitHub on 2026-12-19)."""
+        self.nodes.append({"number": n, "url": f"https://github.com/o/r/pull/{n}", "headRefName": branch or f"fix-k{n}",
+                           "mergeable": mergeable, "autoMergeRequest": {"enabledAt": "x"} if armed else None,
+                           "timelineItems": {"filteredCount": disabled},
+                           "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+                               {"__typename": "CheckRun", **c} for c in checks]}}}}]}})
+
+    def row(self, n, *, outcome="fixed", merges=True, key=None):
+        self.rv.append_auto({"record": self.record["date"], "ref": "B1", "key": key or f"k{n}", "outcome": outcome,
+                             "reason": "r", "pr_url": f"https://github.com/o/r/pull/{n}",
+                             **({"merges": True} if merges else {})}, self.auto)
+
+    def upkeep(self):
+        out = io.StringIO()
+        code = self.af.upkeep(self.main, out=out, sh=self.gh, auto_log=self.auto)
+        return code, out.getvalue()
+
+    def armed(self):
+        return [c[3] for c in self.calls if c[:3] == ["gh", "pr", "merge"]]
+
+    def test_green_fix_prs_a_session_would_arm_are_armed_and_held_jobs_re_run_from_one_read(self):
+        green = (_check("ubuntu-latest — py"),)
+        self.node(1, *green, _check("macos-latest — py", "CANCELLED", job=7))   # fixed, merges: armed, macOS re-run
+        self.node(2, *green)                       # result impact (no `merges`): waits for the owner
+        self.node(3, *green, armed=True)           # set already
+        self.node(4, *green, disabled=1)           # the owner turned it off
+        self.node(5, _check("ubuntu-latest — py", "FAILURE", job=8))   # red
+        self.node(6, *green, mergeable="CONFLICTING")
+        self.node(7, *green, branch="feature-x")   # not a fix PR
+        self.node(8, *green)                       # a bundle with one bug `left`: the owner's
+        for n in (1, 3, 4, 5, 6, 7):
+            self.row(n)
+        self.row(2, merges=False)
+        self.row(8, key="k8a")
+        self.row(8, key="k8b", outcome="left")
+        code, out = self.upkeep()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.graphql, 1)
+        self.assertEqual(self.armed(), ["https://github.com/o/r/pull/1"])
+        self.assertEqual([c for c in self.calls if c[:3] == ["gh", "run", "rerun"]], [["gh", "run", "rerun", "5", "--failed"]])
+        self.assertIn("7 open fix PR(s) · 1 run(s) re-run · 1 set to auto-merge", out)
+
+    def test_a_pr_with_no_row_is_left_alone(self):
+        self.node(1, _check("ubuntu-latest — py"))   # opened by hand, or before `merges` rows existed
+        self.assertEqual((self.upkeep()[0], self.armed()), (0, []))
+
+    def test_gh_or_the_network_failing_does_nothing_and_says_so(self):
+        for done in ((1, "", "error connecting to api.github.com"), (0, "<html>502</html>", ""), (0, '{"data": null}', "")):
+            with self.subTest(done=done):
+                self.calls = []
+                bad = lambda argv, cwd, **_: (self.calls.append(list(argv)),   # noqa: E731
+                                              subprocess.CompletedProcess(argv, *done))[1]
+                out = io.StringIO()
+                self.assertEqual(self.af.upkeep(self.main, out=out, sh=bad, auto_log=self.auto), 1)
+                self.assertEqual(len(self.calls), 1)
+                self.assertIn("couldn't list the open fix PRs", out.getvalue())
+
+    def test_the_script_runs_upkeep_on_its_own_checkout(self):
+        with mock.patch.object(self.af, "upkeep", return_value=0) as up:
+            self.assertEqual(self.af.main(["--upkeep"]), 0)
+        self.assertEqual(up.call_args.args[0], self.af._REPO)
+
+
+class RatchetsBriefTest(_AutoFixture):
+    """Every brief whose work is pushed asks for the Julia ratchets: #3100's fix went red on every OS from one."""
+
+    def test_fix_ci_and_conflict_briefs_name_the_ratchets_task(self):
+        bugs = [self.record["bugs"][0]]
+        for brief in (self.af.fix_brief(self.record, bugs, self.main, "fix-a"), self.af.ci_brief("pr", ["py"], "log"),
+                      self.af.conflict_brief(["a.py"])):
+            self.assertIn("pixi run test-ratchets", brief)
+
+    def test_the_ratchets_task_exists_and_runs_ratchets_jl(self):
+        import tomllib
+        tasks = tomllib.loads((_REPO / "pixi.toml").read_text(encoding="utf-8"))["tasks"]
+        self.assertIn("test/suite/ratchets.jl", tasks["test-ratchets"]["cmd"])
+        self.assertTrue((_REPO / tasks["test-ratchets"]["cwd"] / "test" / "suite" / "ratchets.jl").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

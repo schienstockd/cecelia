@@ -464,8 +464,13 @@ place opens PRs, and a pass that runs long or hits the usage limit never costs a
 `effectiveness/night.py`). From 20:00 it runs the parked sessions first, at most 4 at once, then
 Tuesday's weekly pass, and once both are done starts `nightly-fix.service`, once a night: one 5-hour
 usage window has to carry all three, and when they started on their own clocks the fix window found it
-spent ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)). `cron_pass.sh --fix`
-then runs, in order:
+spent ([`../todo/NIGHT_SCHEDULER_PLAN.md`](../todo/NIGHT_SCHEDULER_PLAN.md)). From 00:45 the fix goes
+first: no parked session starts until it has run, and the ones still running don't hold it (D9).
+Every tick, day or night and under a usage limit too, also does the open fix PRs' GitHub side, which
+spends no usage (`auto_fix.py --upkeep`): it re-runs their held CI jobs (`rerun_held`) and sets the
+green ones to merge on their own as a session would have (`arm_green`, below). On the night of
+2026-12-18 parked sessions started until 01:45 and again from 05:00, the limit held in between, no fix
+session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix window used to re-run. `cron_pass.sh --fix` then runs, in order:
 
 1. **Intake and verify** (`judge-verify --write`, `verify-*.log`): the agent-found issues filed since the
    pass join the newest record as open bugs (`agent_found.take_in`), so one filed on a Thursday is fixable
@@ -511,9 +516,9 @@ as a merge the agent resolves; after `CI_ROUNDS` (2) still red, the bundle goes 
 jobs don't gate a fix PR (`NON_GATING_RE`): it neither waits for nor counts them, because GitHub's macOS
 arm64 pool often takes no job at all (11 of the 20 fix PRs of 2026-12-16..17 were red from macOS
 alone). `main` and `verify-macos` still run them on every merge, and the PR shows their state. `main`'s
-ruleset still requires them to merge, so each nightly run, at its start and its end, re-runs the cancelled
-jobs and the red macOS ones of every open fix PR none of whose gating checks failed (`rerun_held`, up to
-`RERUN_ATTEMPTS`, 4 runs, counted by GitHub). A job no
+ruleset still requires them to merge, so every night-scheduler tick (and each `--auto` run, at its start and
+its end) re-runs the cancelled jobs and the red macOS ones of every open fix PR none of whose gating checks
+failed (`rerun_held`, up to `RERUN_ATTEMPTS`, 4 runs, counted by GitHub). A job no
 runner took (cancelled, no runner: `never_ran`) or whose
 log is GitHub's `BlobNotFound` storage error never ran its tests: no agent and no round, its jobs are
 re-run (`INFRA_RERUNS`, 2); still lost, the PR is left open at stage `ci-infra`, and each later run looks
@@ -524,7 +529,10 @@ counts as fixed only once its PR is green and mergeable. Then it sets the PR to 
 (`arm_merge`: `gh pr merge --auto --squash`, so GitHub merges once `main`'s required checks pass, macOS's
 too), unless the fix changes what is drawn (`visual`) or a bug of it has impact `result` or none
 (`merges_itself`): those wait for you, their PR body says why. A `ci-infra` PR that turns green later
-(`recheck_infra`) is set the same way. Deps and gaps PRs never merge on their own. After the agent, nothing of the worktree's
+(`recheck_infra`) is set the same way. Every tick sets any green, mergeable fix PR whose bugs are all
+`fixed` with `merges` on their `auto_fix.jsonl` rows and isn't set yet (`arm_green`): one that went
+green after its session, or whose `gh pr merge` failed. Never one whose auto-merge was ever turned off
+(`gh pr merge --disable-auto`): that stays off. Deps and gaps PRs never merge on their own. After the agent, nothing of the worktree's
 runs outside the sandbox: recital and the commit-msg hook run from your checkout, and git with the
 hooks path pointed there. The script stops, worktree left, if the agent changed the worktree's
 `.git` pointer, `.githooks`, `.claude` or `.mcp.json` (ignored files included), if the diff touches
