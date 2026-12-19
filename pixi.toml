@@ -426,6 +426,10 @@ guide-run          = "python scripts/agent_eval/guide_run.py"
 # (docs/todo/CODRIVE_RECORD_PLAN.md): `codrive-record <transcript.jsonl | sessionId> [--dry-run DIR]`.
 # `#fix` in your message marks a correction. Spawns nothing; posts to the RUNNING app unless --dry-run.
 codrive-record     = "python scripts/agent_eval/codrive_record.py"
+# A scripted co-driving run against an ISOLATED instance (docs/todo/CODRIVE_RUNS_PLAN.md): one agent
+# session fed a script's asks, each turn checked against the app. Spends real money, ≤ the script's budget.
+# `codrive-run <script.toml> --projects-dir … --dev-dir … --api-url … --root …`
+codrive-run        = "python scripts/agent_eval/codrive_run.py"
 # The PR `## Request` block a past session would produce (docs/todo/REQUEST_LEDGER_PLAN.md P1a):
 # `request-block -- --session <id | transcript.jsonl> [--all-prs]`. Prints locally; publishes nothing.
 request-block      = "python -m cecelia.effectiveness.request_block"

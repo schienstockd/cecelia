@@ -115,7 +115,7 @@ def summarise_trace(path: pathlib.Path, source_project: str) -> dict:
             if source_project in json.dumps(e["input"]):
                 leaks += 1
         elif e["kind"] == "result":
-            errors += e["isError"]
+            errors += trace_view.failed(e["isError"], e["text"])
         elif e["kind"] == "final":
             final = e
         elif e["kind"] == "text" and e.get("rateLimited"):
@@ -274,7 +274,8 @@ def prepare(a) -> dict:
     info = {**app_project.build(projects_dir, a.source_project, a.image, name, a.knowledge,
                                 attributes=getattr(a, "keep_attributes", False),
                                 results=getattr(a, "results", False),
-                                measured=getattr(a, "measured", False)), "projectName": name}
+                                measured=getattr(a, "measured", False),
+                                gates=getattr(a, "with_gates", False)), "projectName": name}
     write_json_atomic(root / "run.json", info, indent=2)
     mcp_path = root / "mcp.json"
     write_json_atomic(mcp_path, mcp_config(a.api_url, info["projectUid"], a.prefix, a.discovery,
@@ -401,6 +402,8 @@ def main(argv=None) -> int:
     ap.add_argument("--brief-file", default=None, help="read the brief from a file (a scenario set's, compare.py)")
     ap.add_argument("--results", action="store_true",
                     help="carry each image's segmentations and everything made from them into the copy")
+    ap.add_argument("--with-gates", action="store_true",
+                    help="with --results: the images' gating and ROI sets and the project's boards too (a finished analysis)")
     ap.add_argument("--measured", action="store_true",
                     help="carry each segmentation as measuring left it (labels + measured cell table, nothing after)")
     ap.add_argument("--viewers", action="store_true",

@@ -265,12 +265,13 @@ def render(meta: dict, secs: list[dict], caps: dict) -> str:
         groups = (("Looked at", lambda c: c["name"] not in POINT_TOOLS and not _wrote(c)),
                   ("Pointed at", lambda c: c["name"] in POINT_TOOLS),
                   ("Wrote", _wrote))
-        ok = [c for c in s["calls"] if not c["isError"]]
+        ok = [c for c in s["calls"] if not trace_view.failed(c["isError"], c["result"])]
         for label, keep in groups:
             got = [_call_text(c) for c in ok if keep(c)]
             if got:
                 lines.append(f"- **{label}:** " + " · ".join(got))
-        bad = [f"{_call_text(c)} → {run_record._short(c['result'], 240)}" for c in s["calls"] if c["isError"]]
+        bad = [f"{_call_text(c)} → {run_record._short(c['result'], 240)}" for c in s["calls"]
+               if trace_view.failed(c["isError"], c["result"])]
         if bad:
             lines.append("- **Tried first:** " + " · ".join(bad))
         lines += [f"- **Picture:** {c}" for c in caps.get(s["id"], [])]
