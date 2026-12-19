@@ -67,7 +67,7 @@ import { usePlotResize } from '../../composables/usePlotResize'
 import PlotPointOutMark from '../plots/PlotPointOutMark.vue'
 import ClaimStrip from './ClaimStrip.vue'
 import { DEFAULT_STAT_UNIT, plotCaption, statUnitApplies, unitCountLabel, type ImageAgg, type StatUnit } from '../../utils/statUnitState'
-import { canDividePerPopulation, perKey, splitPerTarget } from '../../utils/perPopulation'
+import { canDividePerPopulation, imageTotalOffered, perKey, splitPerTarget } from '../../utils/perPopulation'
 import type { SummaryLegendFacts } from '../../utils/panelLegend'
 import { dotLevels, replicateNoun, resolveDots, unitsBelowReplicate } from '../../utils/experimentDesign'
 import { atTooltip, compareOptions, imageMetricLayout, metricAt, metricSelectionBody,
@@ -337,7 +337,10 @@ const belowReplicate = computed(() => {
 // how each image is collapsed to its one point when statUnit==='image' (mean = average; median = robust)
 // "total" is a count's alone: a share or a count per nucleus summed is no longer one, and the server
 // takes the mean there (plot_data.jl), so a stored "total" reads as the mean the plot draws
-const sumOffered = computed(() => hasMeasure.value || (!normalize.value && !props.ui.perPop))
+// — judged on the denominator the request sends, not the stored perPop (utils/perPopulation.ts)
+const sumOffered = computed(() => imageTotalOffered({ hasMeasure: hasMeasure.value, normalize: normalize.value,
+  chartType: chartType.value, eligible: !imageMetric.value && !composition.value,
+  series: ownSeries.value, perPop: props.ui.perPop }))
 const imageAgg = computed<ImageAgg>({
   get: () => { const v = props.ui.imageAgg ?? 'mean'; return v === 'sum' && !sumOffered.value ? 'mean' : v },
   set: v => (props.ui.imageAgg = v) })
