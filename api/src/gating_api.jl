@@ -13,7 +13,12 @@ const _POP_404_SHOWN = 8
 
 # A population 404 names the paths that DO exist, so the caller (a person or an agent) corrects the
 # path in one step instead of guessing again. Those sharing the requested leaf name come first.
-function _pop_not_found(m::PopulationTree, pop::AbstractString)
+# Given `img` (the gate views, which read gates only), a path that IS a population of another pop type
+# on this segmentation — a cluster pop asked of `gate_cells_view` — says so instead (#3159).
+function _pop_not_found(m::PopulationTree, pop::AbstractString; img = nothing)
+    other = img === nothing ? nothing : _pop_other_type(img, m, pop)
+    other === nothing || return _gerr(404, "Population not found: $pop — it is a $other population and this view " *
+                                           "reads gates only; gate_stats and gate_histogram read any type")
     paths = String[p for p in pop_paths(m) if !pop_at(m, p).transient]
     isempty(paths) && return _gerr(404, "Population not found: $pop — this label set has no populations yet")
     parts = split(String(pop), '/'; keepempty = false)
@@ -23,6 +28,17 @@ function _pop_not_found(m::PopulationTree, pop::AbstractString)
     more   = length(ranked) - _POP_404_SHOWN
     _gerr(404, "Population not found: $pop — existing: " * join(first(ranked, _POP_404_SHOWN), ", ") *
                (more > 0 ? " (+$more more)" : ""))
+end
+
+# The pop type (other than `m`'s own map) whose stored map on this segmentation holds `pop`, or nothing.
+function _pop_other_type(img, m::PopulationTree, pop::AbstractString)
+    own = Cecelia._stored_pop_type(string(m.pop_type))
+    for pt in Cecelia.POP_TYPE_PROBE_ORDER
+        pt == own && continue
+        o = try load_pop_tree(img; value_name = m.value_name, pop_type = pt, backfill_save = false) catch; continue end
+        has_pop(o, String(pop)) && return pt
+    end
+    nothing
 end
 
 # ── Pick-selection registry (linked brushing) ────────────────────────────────

@@ -58,7 +58,7 @@ function _gate_plot_picture(img, vn, q, x, y, pop, gates_for; map_hook = nothing
     pt = read_pop_type(img, vn, pop, "flow")     # cell gates — or `live` for a derived `_tracked` set
     pin = _labels_version_pin(q)                 # the session labels pin, as the browser plot honours it
     m = _live_map(img, vn, pt; labels_version = pin, map_hook)
-    (is_root(pop) || has_pop(m, pop)) || return _pop_not_found(m, pop)
+    (is_root(pop) || has_pop(m, pop)) || return _pop_not_found(m, pop; img)
     xt = _axis_transform(q, "x"); yt = _axis_transform(q, "y")
     xt, yt = _auto_axes(q, img, vn, "flow", x, y, xt, yt; labels_version = pin)   # unparameterised → the channel's own, as on the GUI plot
     rxv, ryv = _plot_xy(img, vn, "flow", x, y, ROOT, xt, yt; labels_version = pin)
@@ -196,7 +196,7 @@ function api_gating_cells_image(req::HTTP.Request)
     pop = get(q, "pop", isempty(multi) ? ROOT : first(multi))
     m = _live_map(img, vn, read_pop_type(img, vn, pop, "flow"))   # `live` for a derived `_tracked` set
     for p in (isempty(multi) ? [pop] : multi)
-        (is_root(p) || has_pop(m, p)) || return _pop_not_found(m, p)
+        (is_root(p) || has_pop(m, p)) || return _pop_not_found(m, p; img)
     end
     lp = img_labels_path(img, vn)
     isdir(lp) || return _gerr(404, "No label store on disk for $vn")
@@ -343,13 +343,13 @@ function api_gating_examples(req::HTTP.Request)
     m = _live_map(img, vn, "flow")
     pop = _wstr(body, "pop", "")
     if !isempty(pop)
-        has_pop(m, pop) || return _pop_not_found(m, pop)
+        has_pop(m, pop) || return _pop_not_found(m, pop; img)
         parent = m.pops[pop].parent
         gate = m.pops[pop].gate
         members = Set{Int}(Int.(cells_in_pop(m, pop)))
     else
         parent = let p = strip(_wstr(body, "parent", ROOT)); is_root(p) ? ROOT : String(p) end
-        (is_root(parent) || has_pop(m, parent)) || return _pop_not_found(m, parent)
+        (is_root(parent) || has_pop(m, parent)) || return _pop_not_found(m, parent; img)
         gate, gerr = _proposed_gate(get(body, "gate", nothing), img, vn)
         gerr === nothing || return _gerr(422, "pop, or parent + gate, required: " * gerr)
         members = nothing
