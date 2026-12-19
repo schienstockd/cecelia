@@ -3,8 +3,10 @@
 `night.timer` ticks every 15 minutes (`pixi run night`, `python/cecelia/effectiveness/night.py`). From
 20:00 to the 06:00 cut-off it runs the parked Claude Code sessions (at most 4 at once), then Tuesday's
 weekly judge pass (`weekly-judge.service`), then the nightly fix window (`nightly-fix.service`), so
-the three no longer race for one usage window; by day it only resumes sessions started by day that
-the usage limit stopped. Design: [`docs/todo/NIGHT_SCHEDULER_PLAN.md`](../../../docs/todo/NIGHT_SCHEDULER_PLAN.md).
+the three no longer race for one usage window; from 00:45 the fix goes first (no parked session starts
+until it has run). By day it only resumes sessions started by day that the usage limit stopped. Every
+tick, day or night and under a usage limit too, it also re-runs the open fix PRs' held CI jobs and sets
+the green ones to merge (`auto_fix.py --upkeep`: only `gh`, no usage; its lines in the night journal). Design: [`docs/todo/NIGHT_SCHEDULER_PLAN.md`](../../../docs/todo/NIGHT_SCHEDULER_PLAN.md).
 What the pass does: [`docs/ai-assist/WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md).
 
 ## Install (Linux + systemd)

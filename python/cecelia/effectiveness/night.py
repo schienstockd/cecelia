@@ -3,7 +3,10 @@
 One 5-hour usage window is shared by the parked sessions (`park.py`), the weekly judge pass and the
 nightly fix window (`scripts/judge/cron_pass.sh`). Started on their own clocks they raced: the
 parked sessions took every window and the fix started on a spent one. The tick starts them in the
-order the maintainer chose (docs/todo/NIGHT_SCHEDULER_PLAN.md, decisions D1–D8):
+order the maintainer chose (docs/todo/NIGHT_SCHEDULER_PLAN.md, decisions D1–D9):
+
+- **Every tick**, day or night, limit or not: the fix PRs' GitHub upkeep (`upkeep`: re-run their held
+  CI jobs, set green ones to merge on their own). It only calls `gh`, so it spends no usage.
 
 - **Night** (20:00 to the 06:00 cut-off, D4):
   1. the first tick tidies (`park.finish`, then `prune-worktrees --remove`);
@@ -12,7 +15,8 @@ order the maintainer chose (docs/todo/NIGHT_SCHEDULER_PLAN.md, decisions D1–D8
   3. an overdue weekly pass (not done since Tuesday, tonight is later in the week) goes first: while
      it runs nothing else starts (D6);
   4. parked work: up to `MAX_PARKED` sessions run at once (D1); sessions the limit stopped first,
-     then waiting records, oldest parked first (D5, D8);
+     then waiting records, oldest parked first (D5, D8). From `FIX_START` (00:45) until tonight's fix
+     has run, no parked session starts and those still running don't hold the fix (D9);
   5. once parked work is done: Tuesday's weekly pass (D2), else the nightly fix, once a night, not
      while a hand-started `--auto` run is alive (D7).
 - **Day**: only sessions whose run started by day (an ask run at once, a release by hand) are
@@ -38,6 +42,7 @@ import sys
 import typing as _t
 
 from cecelia.effectiveness import auto_run, park
+from cecelia.effectiveness.proc_tree import run_tree
 from cecelia.effectiveness.judge_staleness import judge_store
 from cecelia.effectiveness.state import state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
@@ -46,6 +51,10 @@ from cecelia.utils.atomic_io import write_json_atomic
 MAX_PARKED = 4
 #: D4: the night runs from `NIGHT_START` to `CUTOFF` (local hours).
 NIGHT_START, CUTOFF = 20, 6
+#: D9: from here to the cut-off the nightly fix goes first: no parked session starts until it has run.
+FIX_START = _dt.time(0, 45)
+#: How long the fix PRs' upkeep may take before the tick gives up on it (one GraphQL read, a few re-runs).
+UPKEEP_TIMEOUT = 300
 #: The weekly pass: the most runs a week, so a pass failing on something other than the limit stops
 #: being retried (its failure is on the status issue).
 MAX_WEEKLY_RUNS = 3
@@ -68,6 +77,11 @@ def cron_lock_path() -> pathlib.Path:
 
 def is_night(now: _dt.datetime) -> bool:
     return now.hour >= NIGHT_START or now.hour < CUTOFF
+
+
+def fix_first(now: _dt.datetime) -> bool:
+    """D9: past `FIX_START` and before the cut-off, the fix's part of the night."""
+    return FIX_START <= now.time() and now.hour < CUTOFF
 
 
 def evening(now: _dt.datetime) -> _dt.date:
@@ -140,6 +154,17 @@ class Systemd:
 
     def start(self, unit: str) -> bool:
         return self._call("start", "--no-block", unit) is not None
+
+    def on_ac(self) -> bool:
+        """Mains power, as the units' `ConditionACPower=true` reads it (`systemd-ac-power`); True when it
+        can't say. On battery the fix can't start, so D9 doesn't hold parked work for it."""
+        binary = shutil.which("systemd-ac-power")
+        if binary is None:
+            return True
+        try:
+            return self.run([binary], capture_output=True, timeout=30, check=False).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return True
 
 
 def lock_free(path: pathlib.Path | None = None) -> bool:
@@ -271,6 +296,11 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
     weekly_may_start = (weekly_due and not weekly_running and weekly_runs < MAX_WEEKLY_RUNS
                         and not (weekly_stamp is not None and weekly_stamp >= begin))
     state = parked_state(records, agents, now, home)
+    fix_stamp = systemd.started_at(FIX_UNIT)
+    fix_ran = fix_stamp is not None and fix_stamp >= begin
+    # D9: from 00:45 parked work neither starts nor holds the fix, until the fix has run tonight (on
+    # battery the fix can't start, so parked work isn't held for it)
+    fix_turn = fix_first(now) and not (fix_ran and not systemd.running(FIX_UNIT)) and systemd.on_ac()
     if state.limit_until is not None:   # anything started now would stop on it (a pass would use up a run)
         return say("limit", f"usage limit until {state.limit_until.astimezone(now.tzinfo):%H:%M}; nothing starts")
     if weekly_due and night != tuesday:   # D6: overdue, first
@@ -281,7 +311,7 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
                 return say("wait-weekly", "the overdue weekly pass waits for the cron lock; nothing else starts")
             if systemd.start(WEEKLY_UNIT):
                 return say("weekly", f"started the overdue weekly pass (Tuesday {tuesday}, run {weekly_runs + 1})")
-    if state.pending and not weekly_running:
+    if state.pending and not weekly_running and not fix_turn:
         slots = MAX_PARKED - state.running
         if slots <= 0:
             return say("wait-parked", f"{state.running} parked session(s) running, {state.pending} waiting their turn")
@@ -290,15 +320,16 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
         if len(went) < slots:
             park.release(parked_folder, run=run, out=out, limit=slots - len(went), went=went)
         return say("parked", f"started {len(went)} parked session(s); {state.running} were running")
-    if state.running or state.pending:
+    if (state.running or state.pending) and not fix_turn:
         return say("wait-parked", f"{state.running} parked session(s) running, {state.pending} waiting")
+    done = ("parked work done" if not (state.running or state.pending) else
+            f"past {FIX_START:%H:%M}, parked work no longer holds the fix ({state.running} running, {state.pending} waiting)")
 
     if weekly_running:
         return say("wait", "the weekly pass is running")
     if weekly_may_start and lock_free(cron_lock) and systemd.start(WEEKLY_UNIT):
-        return say("weekly", f"parked work done: started the weekly pass (run {weekly_runs + 1} this week)")
-    fix_stamp = systemd.started_at(FIX_UNIT)
-    if fix_stamp is not None and fix_stamp >= begin:
+        return say("weekly", f"{done}: started the weekly pass (run {weekly_runs + 1} this week)")
+    if fix_ran:
         return say("done", "the fix window already ran tonight" if not systemd.running(FIX_UNIT)
                    else "the fix window is running")
     if hand_auto_alive():
@@ -306,13 +337,34 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
     if not lock_free(cron_lock):
         return say("wait", "another cron pass holds the lock")
     if systemd.start(FIX_UNIT):
-        return say("fix", "parked work done: started the nightly fix window")
+        return say("fix", f"{done}: started the nightly fix window")
     return say("wait", "couldn't start the nightly fix window (no systemctl?)")
+
+
+def upkeep(out: _t.TextIO = sys.stdout, run: Runner = run_tree) -> bool:
+    """The fix PRs' GitHub upkeep (`scripts/judge/auto_fix.py --upkeep`: `rerun_held`, then arming the
+    green ones), in its own process so that a hung `gh`, the network or an import error costs this tick
+    one line, not the tick. `run_tree`: a timeout kills the `gh` it started too, which would otherwise
+    hold the output pipe open. True when it ran through."""
+    try:
+        done = run([sys.executable, str(REPO / "scripts" / "judge" / "auto_fix.py"), "--upkeep"], cwd=REPO,
+                   text=True, encoding="utf-8", timeout=UPKEEP_TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"night: upkeep failed: {e}", file=out)
+        return False
+    for line in (done.stdout or "").splitlines():
+        if line.strip():
+            print(f"night: {line.strip()}", file=out)
+    if done.returncode != 0:
+        tail = (done.stderr or "").strip().splitlines()[-1:] or [f"exit {done.returncode}"]
+        print(f"night: upkeep failed: {tail[0]}", file=out)
+    return done.returncode == 0
 
 
 def main(argv: _t.Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.parse_args(argv)
+    upkeep()   # every tick, before the lock: a release by hand doesn't hold the PRs' upkeep
     lock = try_lock(park.parked_dir() / ".lock")   # a release, resume or finish by hand: next tick
     if lock is None:
         print("night: a release, resume or finish is running; next tick")

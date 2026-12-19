@@ -3,6 +3,8 @@
 **Status:** P1 built (2026-12-18), branch `night-scheduler` (worktree `cecelia-night-scheduler`, PR #3122);
 P2 (two weeks of nights) after merge and the one-time install.
 Depends on: branch `fix-pipeline-split` (PR #3119: the weekly pass finds, the nightly window fixes).
+Both merged. 2026-12-19: D9 (the fix first from 00:45) and the per-tick fix-PR upkeep, branch
+`judge/rerun-every-tick`; P2 also counts fix PRs the tick re-ran or set to merge (`night` journal).
 **Siblings:** [`PARK_RELEASE_PLAN.md`](PARK_RELEASE_PLAN.md) (park, release, limit resume — this
 plan changes *when* they run, not what they do); `docs/ai-assist/WEEKLY_JUDGE.md` (the weekly pass and
 the nightly fix window). **Schematics:** `~/Downloads/TMP/night_usage_collisions.png` (what happened),
@@ -67,6 +69,23 @@ reads its whole context again (cost not measured).
 8. **D8 — A parked session the limit stops is resumed by the scheduler after the reset**, with today's
    `CONTINUE_MESSAGE`, inside the 20:00–06:00 window only.
 
+9. **D9 — From 00:45 the fix goes first** (2026-12-19, after the night of 18–19 Dec: parked sessions
+   started until 01:45, the usage limit held from 02:00 to 04:52, parked sessions took the 05:00
+   window too, and no fix session ran). From `FIX_START`
+   (00:45) to the cut-off, no parked session starts (no release, no limit resume) until tonight's fix
+   has run; sessions still running keep running and no longer hold the fix. Once the fix has run,
+   parked work may start again until 06:00. On battery (`systemd-ac-power`) the fix can't start
+   (`ConditionACPower`), so parked work isn't held for it. Tuesday's weekly pass (and an overdue one,
+   D6) still comes before the fix, as in D2: the fix works off its record. Before 00:45, D2's order stands.
+
+**Every tick: the fix PRs' GitHub upkeep** (2026-12-19). `rerun_held` (re-run the cancelled and red
+macOS jobs of open fix PRs whose gating checks pass, up to 4 runs by GitHub's `run_attempt`) and
+arming green fix PRs (`auto_fix.arm_green`: the #3125 rules, read from `auto_fix.jsonl`'s `merges`;
+never a PR whose auto-merge was turned off) only call `gh`, so they spend no usage. On 18–19 Dec they
+ran nowhere: both lived only in the fix window, which the limit held off. The tick now runs them every
+15 min, day and night, under a limit too, before anything else (`night.upkeep`: `auto_fix.py --upkeep`
+in its own process, 5 min at most, one GraphQL read of the open PRs; any failure is one log line).
+
 "Parked work done" means no released session running and none waiting: every one has finished its
 turn (merged, needs the maintainer, or out of resumes), or its window is open.
 
@@ -74,8 +93,9 @@ turn (merged, needs the maintainer, or out of resumes), or its window is open.
 
 ### The tick (`pixi run night`, `python/cecelia/effectiveness/night.py`)
 
-`night.timer` fires every 15 min all day (`OnCalendar=*:00/15`). Each tick, under `parked/.lock`
-(the lock `release` / `resume` / `finish` take today):
+`night.timer` fires every 15 min all day (`OnCalendar=*:00/15`). Each tick first runs the fix PRs'
+upkeep (above, outside the lock), then, under `parked/.lock` (the lock `release` / `resume` / `finish`
+take today):
 
 1. **Day** (06:00 ≤ now < 20:00) → resume only sessions the limit stopped whose current run started by
    day (`park.run_started` between 06:00 and 20:00: an ask run at once, a release by hand), as
@@ -87,10 +107,11 @@ turn (merged, needs the maintainer, or out of resumes), or its window is open.
 4. **The weekly pass is overdue** (D6: not done since the last Tuesday, and tonight is not that
    Tuesday) → start it if it is not running, not started tonight and run fewer than 3 times this week
    (the same guards as step 6); while it runs, start nothing else (no parked session).
-5. **Parked work** (and the weekly pass not running) → fill up to D1's 4 running sessions (`claude agents --json`, background and busy):
+5. **Parked work** (and the weekly pass not running, and not D9's fix turn: 00:45 until tonight's fix
+   has run) → fill up to D1's 4 running sessions (`claude agents --json`, background and busy):
    first the sessions the limit stopped whose reset has passed (`park.resume_limited`, the same checks
    and cap), then waiting records in parked order (`park.release`, one record at a time).
-6. **Parked work done** →
+6. **Parked work done** (or D9's fix turn) →
    - Tuesday night (or overdue), the weekly pass not done since Tuesday, not running, not started
      tonight and started fewer than 3 times this week → start it
      (`systemctl --user start --no-block weekly-judge.service`).
@@ -142,7 +163,9 @@ retrying and its failure stays on the status issue.
 ### Not changed
 
 What a released session is told, the resume message and cap, how `finish` decides merged, the weekly
-pass and the fix window's own steps and limit waits (`cron_pass.sh`, `auto_fix.py`).
+pass and the fix window's own steps and limit waits (`cron_pass.sh`). D9 and the per-tick upkeep
+(2026-12-19) add `auto_fix.upkeep` / `arm_green` and the ratchets line in the fix briefs; the fix
+sessions' steps are otherwise as they were.
 
 ## Phases
 
