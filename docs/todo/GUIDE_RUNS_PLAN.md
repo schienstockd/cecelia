@@ -11,7 +11,7 @@ this replaces. The brief that asked the question:
 
 ## Parked (2026-10-09)
 
-**Reopened narrowly (2026-12-16):** [`RECIPE_AGENT_RUNS_PLAN.md`](RECIPE_AGENT_RUNS_PLAN.md) runs one guide per non-intravital recipe after a batch of new MCP tools lands, as a plumbing check.
+**Reopened narrowly (2026-12-16):** [`RECIPE_AGENT_RUNS_PLAN.md`](RECIPE_AGENT_RUNS_PLAN.md) runs one guide per non-intravital recipe, as a plumbing check, on its restart rule (*When to run it* there). Since 2026-12-19 it tests autonomous analysis only; co-driving tools are in [`CODRIVE_RUNS_PLAN.md`](CODRIVE_RUNS_PLAN.md).
 
 **What the runs showed.** The 2026-10-05/06 runs each surfaced platform bugs (about ten fixed). The
 2026-10-09 discovery on/off pair (one run per arm, ~$4 each without the why turn) surfaced none; only

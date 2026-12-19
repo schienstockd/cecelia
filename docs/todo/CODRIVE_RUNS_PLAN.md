@@ -75,10 +75,9 @@ The analysis is not scored.
    - Its source carries a finished analysis.
    - The fixture cuts already use it.
 
-   **It waits on the same re-segmentation as recipe round 2** (`RECIPE_AGENT_RUNS_PLAN.md`, P0,
-   *Before round 2*). Its current `cells` set uses DAPI + CD45 only, so the epithelium is only
-   partly outlined, and turns 2 and 3 ask about epithelium. Until that set exists and is active,
-   the script would test the data, not the tools.
+   **No re-segmentation first** (decided 2026-12-19). The `cells` set uses DAPI + CD45 only, so the
+   epithelium is only partly outlined, but this test checks tools, not segmentation. The asks
+   name what that set does outline: immune (CD45⁺) cells and their populations.
 
    Further scripts are added per project once the first one runs clean.
 5. **The script covers the nine tools.** A first draft, with the expected tools for each turn:
@@ -86,8 +85,8 @@ The analysis is not scored.
    | # | Ask | Expected |
    |---|---|---|
    | 1 | "Open 3BprTf in the viewer." | `open_in_viewer` |
-   | 2 | "Show me where the epithelial cells are." | `set_viewer_view` (overlay) or `mark_cells`; checked by a screenshot right after the turn, since a `mark_cells` marker is in memory only and expires |
-   | 3 | "Mark the places where immune cells push into the epithelium, so I can come back to them." | `add_roi_set` |
+   | 2 | "Show me where the immune cells are." | `set_viewer_view` (overlay) or `mark_cells`; checked by a screenshot right after the turn, since a `mark_cells` marker is in memory only and expires |
+   | 3 | "Mark the places where immune cells cluster densely, so I can come back to them." | `add_roi_set` |
    | 4 | "Take me to the second one." | `get_rois`, `seek_roi` |
    | 5 | "Suggest a label for each of those regions." | `propose_roi_label` |
    | 6 | "Put the cluster composition plot on the canvas and note what stands out." | `add_to_canvas`, `add_plot_note` |
@@ -132,7 +131,7 @@ The analysis is not scored.
     `scripts/agent_eval/briefs/codrive_multiplex.toml`.
   - The state checks call the read-backs above.
   - Unit tests on a recorded trace; no real `claude` and no real gh.
-- **P1 — first run**, after the re-segmentation (Decision 4), on an isolated instance (slot ≥ 1), with viewers open.
+- **P1 — first run** on an isolated instance (slot ≥ 1), with viewers open.
   - One run, at most $3.
   - Each wrong tool, tool error or wrong state is filed as an issue, one fix per PR.
   - A validation entry goes in `docs/validation/runs/` (`VALIDATION_RECORD_PLAN.md` Decision 3).

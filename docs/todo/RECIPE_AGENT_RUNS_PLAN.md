@@ -7,7 +7,9 @@ something and an agent analysing alone has no reason to call them. Those tools m
 [`CODRIVE_RUNS_PLAN.md`](CODRIVE_RUNS_PLAN.md) (scripted user asks against the live app). This
 plan now tests **autonomous analysis only**: whether an agent gets from a recipe's question to a
 finished, supported answer with the MCP tools, and which tool errors and dead ends it meets on the
-way. Round 2 waits on *Before round 2* (P0).
+way. Round 2 is not due yet: same data, brief and tools as round 1 would only repeat it (*Why
+now*). It runs on the restart rule (*When to run it*). Few-marker waits for a project with a
+question (Decision 5).
 Reopens [`GUIDE_RUNS_PLAN.md`](GUIDE_RUNS_PLAN.md) narrowly, as a plumbing check, not as the reasoning score that
 [`SYNTHETIC_AUDIT_VERDICT.md`](SYNTHETIC_AUDIT_VERDICT.md) §3 dropped. Started from an outside review
 that asked for "a pre-release behavioural eval" of the agent tools.
@@ -66,7 +68,7 @@ evidence (`check_claim`). It does not score the analysis, except where an answer
 ## Locked decisions
 
 1. **One run per recipe, one at a time, smallest first:** migration, then few-marker, then
-   multiplex. No fan-out, no timer.
+   multiplex (few-marker only once it has a project, Decision 5). No fan-out, no timer.
 2. **No intravital this round.** It already has runs, goldens and the weekly segmentation check.
 3. **No breadcrumbs.** Few-marker and multiplex use the stock guide-run sentence, so their guides are
    under test as they ship. Migration uses the scenario-set brief's neutral question
@@ -75,9 +77,11 @@ evidence (`check_claim`). It does not score the analysis, except where an answer
    and dead ends; they go to the weekly judge through `run_findings.py`, as today. A wrong analysis
    on real data is not a finding, because nothing tells it apart from a wrong tool. Only the migration
    run has an answer key, and its score is reported beside the findings, not instead of them.
-5. **Live + structures waits for a project, not a stand-in.** No local project pairs a short in vitro
+5. **Live + structures and few-marker wait for a project, not a stand-in.** No local project pairs a short in vitro
    or ex vivo movie with a structure channel; the maintainer names one when it exists, and it gets a
-   `guide_projects.json` entry then. Not a `NEEDS.toml` request: that list is for data a test skips
+   `guide_projects.json` entry then. Few-marker (added 2026-12-19): its entry `nUVWZ6` is a scanner
+   test with no question, and no better project exists yet; the entry is replaced when one does, and
+   few-marker sits out until then. Not a `NEEDS.toml` request: that list is for data a test skips
    on. A run on intravital data relabelled as this recipe would only repeat intravital.
 6. **Superseded 2026-12-19: the nine tools moved to [`CODRIVE_RUNS_PLAN.md`](CODRIVE_RUNS_PLAN.md).**
    An autonomous run is no longer judged on them; its record still lists them, for comparison.
@@ -134,14 +138,11 @@ evidence (`check_claim`). It does not score the analysis, except where an answer
   leave the checklist done before the agent starts. Measured, not bare labels: the multiplex guide's
   only measuring step is segment + measure, so a bare label store would send the agent into a new
   segmentation.
-  **Before round 2 (open):** round 1 showed that DAPI + CD45 alone sends the agent to segment again.
-  The maintainer segments `3BprTf` in the source on DAPI with CD45, cytokeratin, β-catenin and
-  vimentin as cell channels (round 1's `cellsAll`, which needed global normalisation off until
-  #3137 is fixed), under a new value name, and makes that set the active one. A `measured` copy
-  carries every label set and the `_active` mark with it, and the agent opens on the active set
-  (`helpers.jl`). With `cells` still active, round 2 would repeat round 1. `guide_projects.json`'s
-  `about` and `checklist` then describe the new set; they are for the reviewer and don't steer the
-  agent. Until then the `cells` lines above describe round 1.
+  **No re-segmentation before round 2** (decided 2026-12-19). Round 1's agent saw that DAPI + CD45
+  alone outlines the epithelium poorly and segmented again on its own. For an autonomous analysis
+  that is the right call, not a fault in the copy, and the run still finished at $2.21 of $5.
+  Round 2 starts from the same `cells` copy; the `checklist` in `guide_projects.json` now accepts a
+  second segmentation with a stated reason.
 - **Migration** goes through `scenario-compare setup --preset migration_2d --arm app:vague` (one
   agent arm; `migration_2d.toml` already sets `agent_usd = 5.0`). `guide-run` cannot score it: its
   brief asks for no `RESULT` line, and `score_scenario.py` scores only a comparison arm.
@@ -163,7 +164,8 @@ evidence (`check_claim`). It does not score the analysis, except where an answer
 Migration, then few-marker, then multiplex, each after the previous record has been read. Round 1
 used this stop rule: stop after two runs if both found nothing **and** both reached most of the
 tools in scope for that run (Decision 6). From round 2, a run counts if it reached the recipe's last
-step; stop the round after two that did and found nothing.
+step; stop the plan after two such runs that found nothing (the first item of *What would
+change this plan*). A confirmation rerun after a fix does not count (*When to run it*).
 
 **Round 1 (2026-12-19)** — $9.13 in all, of which $4.27 on four attempts that did not count: one hit the org spend limit, three hit harness faults (AI off on a
 fresh dev dir, copies without the store's `OME/`, measured copies without their run log). A fourth
@@ -177,11 +179,12 @@ counted runs:
 | multiplex | $2.21 | segment (again), cluster, graph, interactions, regions, board | finished | #3137, #3138, #3139; segmenting again (below) |
 
 The ROI, viewer and canvas tools were reached by none, which led to the split (Status). Few-marker
-needs a project with a question before it can reach past segmentation: the maintainer names one,
-or few-marker drops out of round 2. **The multiplex copy sent the agent to segment again**: its
-`cells` set was segmented on DAPI + CD45 alone, so the epithelium is only partly outlined, and the
-agent said so. Under the rule in *What would change this plan*, that is the finding. The next round
-starts from a crop whose segmentation uses the epithelial markers as well.
+needs a project with a question before it can reach past segmentation. None exists yet
+(2026-12-19), so few-marker waits like live + structures (Decision 5): it sits out, and its
+`guide_projects.json` entry is replaced when the maintainer names a project. **The multiplex agent
+segmented again**: its `cells` set was segmented on DAPI + CD45 alone, so the epithelium is only
+partly outlined, and the agent said so and fixed it. That is the analysis working, not a finding;
+round 2 starts from the same copy (P0).
 
 ### P2 — findings
 
@@ -192,22 +195,27 @@ last step that worked, so the next round starts from there.
 
 ## When to run it
 
-- After a batch of new agent-facing MCP tools has merged: the first trigger is the 2026-12-16 park
-  release (Workbench steps 1–3, the ROI and viewer tools).
-- **Restart rule (replaces the nightly idea):** one round per batch of new MCP tools, not per PR and
-  not on a timer.
+- Round 1's trigger was the 2026-12-16 park release (Workbench steps 1–3, the ROI and viewer
+  tools); those tools now belong to `CODRIVE_RUNS_PLAN.md`. From round 2 the restart rule below
+  is the only trigger.
+- **Restart rule (replaces the nightly idea):** one round per batch of new MCP tools that an
+  analysis uses, not per PR and not on a timer. Fixes on the recipe's path count too: once #3137
+  and #3139 are fixed, multiplex reruns to confirm that path. A confirmation rerun that finds
+  nothing means the fix held; it does not count toward the stop rule. A round with nothing new since the
+  last would only repeat it.
 
 ## What would change this plan
 
-- **If the runs that reached the new tools found nothing** (the P1 stop rule): first contact is not
-  where the bugs are either. Stop; leave plumbing to the deterministic MCP tests
-  (`mcp/tests/test_server.py`). Runs that did not reach them say nothing either way.
+- **If two runs that reached their recipe's last step found nothing** (the P1 stop rule, from
+  round 2): a whole recipe run on a new batch of tools is not where the bugs are either. Stop;
+  leave plumbing to the deterministic MCP tests (`mcp/tests/test_server.py`). Runs that stopped
+  early say nothing either way.
 - **If a round reaches none of the nine tools** (round 1 did): settled by the split. Those tools
   are tested by scripted asks ([`CODRIVE_RUNS_PLAN.md`](CODRIVE_RUNS_PLAN.md)), not by steering an
   autonomous brief toward them.
-- **If the multiplex run on the segmented crop still cannot reach the label tools in budget:** read
-  the trace first. If it segmented again, that is the finding (the guide or the copy sent it there);
-  otherwise record the last step that worked. Don't raise the budget.
+- **If the multiplex run cannot finish in budget:** read the trace first. Segmenting again is
+  allowed (round 1 did, and finished); record where the budget went and the last step that worked.
+  Don't raise the budget.
 
 ## Open for the maintainer
 
