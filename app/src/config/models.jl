@@ -330,6 +330,8 @@ function list_denoise_models(dev_dir::Union{String,Nothing} = nothing)::Vector{N
     isdir(dir) || return out
     for name in sort!(readdir(dir))
         startswith(name, ".") && continue
+        # A bundle mid-swap or left by a killed retrain (`zarr_utils.staged_store`) — not a model.
+        any(endswith(name, sfx) for sfx in STORE_TMP_SUFFIXES) && continue
         full = joinpath(dir, name)
 
         # A denoise model is EITHER a pooled `.pt` file OR a perChannel bundle folder
@@ -385,9 +387,11 @@ filename and that nothing is being clobbered. Creates the vault directory. Mirro
 
 `want_bundle = true` returns `(pt_path, bundle_dir)` — both target paths a SUPPORT training run may
 write to. The pooled path is `<name>.pt`; the perChannel bundle path is `<name>/`. The overwrite
-check refuses if EITHER exists (unless overwrite=true). With overwrite=true, BOTH sibling shapes
-are cleared before the run — one name is one model, so a pooled → perChannel retrain (or vice
-versa) does not leave the old shape orphaned next to the new one. See SUPPORT_PERCHANNEL_PLAN.md D2.
+check refuses if EITHER exists (unless overwrite=true). Nothing is deleted here: the existing model
+must survive a run that is refused, crashes or is cancelled. One name is one model, so the trainer
+(`land_pooled` / `land_bundle` in `train_support_denoise_run.py`) replaces it, and retires the
+sibling shape the run did not write, only once the new model is complete. See
+SUPPORT_PERCHANNEL_PLAN.md D2.
 """
 function denoise_model_target(name::AbstractString; overwrite::Bool = false,
                               want_bundle::Bool = false,
@@ -401,20 +405,12 @@ function denoise_model_target(name::AbstractString; overwrite::Bool = false,
     dir = denoise_models_dir(dev_dir)
     mkpath(dir)
     pt_target     = joinpath(dir, "$(stem).pt")
-    json_target   = joinpath(dir, "$(stem).json")
     bundle_target = joinpath(dir, stem)
     if !overwrite
         isfile(pt_target) && error(
             "A model named '$stem' already exists. Choose another name, or tick Overwrite existing.")
         isdir(bundle_target) && error(
             "A per-channel bundle named '$stem' already exists. Choose another name, or tick Overwrite existing.")
-    else
-        # Clear BOTH shapes at this stem — a pooled `<stem>.pt` sibling of a perChannel `<stem>/` (or
-        # vice versa) shows up twice in the picker and is the state a `pooled → perChannel` retrain
-        # would otherwise leave behind. Same reflex as `vault_delete`.
-        isfile(pt_target)     && rm(pt_target)
-        isfile(json_target)   && rm(json_target)
-        isdir(bundle_target)  && rm(bundle_target; recursive = true)
     end
     want_bundle ? (pt_target, bundle_target) : pt_target
 end
@@ -432,8 +428,9 @@ bundle folder. Returns a NamedTuple `(kind, rootPath, manifest, perChannel)`:
                            (ptPath, subManifest))` — one per trained channel.
   * `nothing`            — no such model in the vault.
 
-Bundle takes precedence over a file of the same name (they cannot both exist because
-[`denoise_model_target`](@ref)'s overwrite guard refuses either colliding shape).
+Bundle takes precedence over a file of the same name (they should not both exist:
+[`denoise_model_target`](@ref)'s guard refuses either colliding shape, and an overwrite retrain
+retires the other shape when it lands).
 See SUPPORT_PERCHANNEL_PLAN.md → D3.
 """
 function denoise_model_resolve(name::AbstractString,
