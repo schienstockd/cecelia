@@ -230,19 +230,24 @@ end
 # half that RAN may differ from the hashed one; the spec and `_run.py` are read fresh on every run.
 # `sha256` (+ `changedSinceLoad`) over a module's code files — a plugin's step too: its `version` is a
 # label a reinstall or a branch update keeps, so chain reuse (`_reuse_source_same`) compares the hash.
-# `extra` = further files the step runs (a plugin's shared package), hashed after its own.
+# `extra` = further files the step runs (the plugins' shared packages), hashed after its own. Returns the
+# step's OWN files only (`module_code_files`) — what a hand-dropped stamp lists and banks.
 function _stamp_code_hash!(d::Dict{String,Any}, fn::String, path::String;
                            extra::AbstractVector{<:Pair} = Pair{String,String}[])
-    files = vcat(module_code_files(fn, path), extra)
-    isempty(files) && return files
+    own = module_code_files(fn, path)
+    files = vcat(own, extra)
+    isempty(files) && return own
     d["sha256"] = module_code_hash(files)
     _custom_module_stale(path) && (d["changedSinceLoad"] = true)
-    files
+    own
 end
 
 function _hand_dropped_stamp(fn::String, path::String, tier::Int; bank_in = nothing)::Dict{String,Any}
     d = Dict{String,Any}("tier" => tier_name(tier), "file" => basename(path))
-    files = _stamp_code_hash!(d, fn, path)
+    # its runner can `import` any plugin's shared package — the ones `run_py` puts on PYTHONPATH, read off
+    # `plugins_dir()` as `_custom_modules_pydirs` reads them — so those count toward the hash; only its
+    # own files are listed and banked: plugin code has its own version and install record
+    files = _stamp_code_hash!(d, fn, path; extra = plugins_python_files(plugins_dir()))
     isempty(files) && return d
     d["files"]  = first.(files)
     if bank_in !== nothing
@@ -264,8 +269,10 @@ registered, and every `.py` in the `.jl`'s folder and below it — its `<stem>_r
 and packages it can import, since the runner's folder is on its `sys.path` (docs/CUSTOM_MODULES.md →
 *The three files*) — except other modules' code: a `<other>_run.py` beside an `<other>.jl` in the same
 folder or any folder below it (a subfolder holding another module's `.jl` is still walked, since this
-step's runner can import its other `.py` files), and `plugins/`. Python imported from anywhere else is
-not followed — but a plugin step's stamp adds every plugin's shared `python/` (`plugins_python_files`).
+step's runner can import its other `.py` files), and `plugins/`. A symlinked subfolder (a package
+developed in a checkout elsewhere) is followed like a real one (`_walk_code_tree`). Python imported from
+anywhere else is not followed — but every stamp, a hand-dropped step's and a plugin step's, adds every
+plugin's shared `python/` (`plugins_python_files`), which `run_py` puts on every runner's PYTHONPATH.
 """
 function module_code_files(fun_name::AbstractString, path::AbstractString)::Vector{Pair{String,String}}
     task = lock(_CUSTOM_TASK_LOCK) do
@@ -275,7 +282,7 @@ function module_code_files(fun_name::AbstractString, path::AbstractString)::Vect
     dir  = dirname(path)
     pys  = String[]
     if isdir(dir)
-        for (d, subs, fs) in walkdir(dir)
+        _walk_code_tree(dir) do d, subs, fs
             filter!(s -> s != "__pycache__" && s != PLUGINS_SUBDIR, subs)
             # another module's runner, beside its `.jl` — at the top or in a subfolder
             others = Set(string(splitext(f)[1], "_run.py") for f in fs
@@ -290,25 +297,48 @@ end
 """
     plugins_python_files(plugins_root) -> Vector{Pair{String,String}}
 
-The `.py` files of every plugin's shared package under `plugins_root` (`plugin_python_dirs`, the
-folders `run_py` puts on `PYTHONPATH`), as `"@plugins/<plugin>/python/<rel>" => path` sorted by name —
-the prefix keeps them apart from a step folder's own names. All plugins', not only the step's own: a
-top-level package name two plugins share resolves to whichever comes first on the path, and a step may
-import another plugin's package by name. Hashing more only costs a re-run. Empty when there are none.
+Every file of every plugin's shared package under `plugins_root` (`plugin_python_dirs`, the folders
+`run_py` puts on `PYTHONPATH`), as `"@plugins/<plugin>/python/<rel>" => path` sorted by name — the
+prefix keeps them apart from a step folder's own names. Every file, not only `.py`: a package also
+imports compiled extensions (`.so`/`.pyd`) and loads data it ships (a `.json`/`.yaml` table), and a
+reinstall can change only those. Skipped: `__pycache__/`, `*.pyc`/`*.pyo` (Python's own byproducts) and
+dot-folders (`.git`, which no import reads). A symlinked subfolder is followed (`_walk_code_tree`). All
+plugins', not only the step's own: a top-level package name two plugins share resolves to whichever
+comes first on the path, and a step may import another plugin's package by name. Hashing more only
+costs a re-run. Empty when there are none.
 """
 function plugins_python_files(plugins_root::AbstractString)::Vector{Pair{String,String}}
     out = Pair{String,String}[]
     for root in plugin_python_dirs(_plugin_roots_at(plugins_root))
-        for (d, subs, fs) in walkdir(root)
-            filter!(!=("__pycache__"), subs)
+        _walk_code_tree(root) do d, subs, fs
+            filter!(s -> s != "__pycache__" && !startswith(s, "."), subs)
             for f in fs
-                endswith(f, ".py") || continue
+                (endswith(f, ".pyc") || endswith(f, ".pyo")) && continue
                 p = joinpath(d, f)
                 push!(out, "@plugins/" * replace(relpath(p, plugins_root), '\\' => '/') => p)
             end
         end
     end
     sort!(out; by = first)
+end
+
+# `walkdir` for code a runner can import: calls `f(dir, subs, files)` top-down (`f` may `filter!` `subs`
+# to prune), FOLLOWING symlinked folders — Python imports through them, `walkdir` lists them as files —
+# with each real folder visited once, so a symlink cycle ends. A dangling link is neither, and skipped.
+function _walk_code_tree(f, root::AbstractString)
+    seen = Set{String}()
+    function visit(d)
+        real = try realpath(d) catch; return end
+        real in seen && return
+        push!(seen, real)
+        names = try readdir(d) catch; return end
+        subs  = String[n for n in names if isdir(joinpath(d, n))]
+        fs    = String[n for n in names if isfile(joinpath(d, n))]
+        f(d, subs, fs)
+        foreach(s -> visit(joinpath(d, s)), subs)
+    end
+    visit(String(root))
+    nothing
 end
 
 function _module_code_name(f::AbstractString, dir::AbstractString)::String
@@ -342,7 +372,7 @@ function bank_module_code!(project_dir::AbstractString, sha::AbstractString, fil
     for (name, f) in files
         out = joinpath(tmp, split(name, '/')...)
         mkpath(dirname(out))
-        cp(f, out; force = true)
+        cp(f, out; force = true, follow_symlinks = true)   # the code, not a link to code that moves on
     end
     try
         mv(tmp, dest)

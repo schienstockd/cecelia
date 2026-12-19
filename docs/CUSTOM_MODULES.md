@@ -137,12 +137,12 @@ Identical schema to the built-in specs in `app/src/tasks/*/*.json` (see
 Optional `"citations": ["10.xxxx/…"]` (bare DOIs) puts the methods your task runs in the `cite` column
 of the Parameters CSV. Every run of a custom task is recorded with where it came from (`source` in the
 run log): `{tier: "plugin", plugin, version, ref, sha256}` for a plugin, read from `plugin.json` and the install
-record, plus a SHA-256 over the step's code files as below and every installed plugin's shared `python/` package (all of them are on the runner's `PYTHONPATH`)
+record, plus a SHA-256 over the step's code files as below and every file of every installed plugin's shared `python/` package (all of them are on the runner's `PYTHONPATH`; compiled extensions and data tables count too, only `__pycache__/`, `*.pyc` and dot-folders are skipped)
 (chain reuse compares it, since a reinstall can keep the version) — still bump `version` when you change behaviour. A hand-dropped module has no version, so its run
 records the code itself: `{tier: "hand-dropped", file, sha256, files, snapshot}`, a SHA-256 over the
 `.jl`, its spec and every `.py` in its folder and below (`<name>_run.py` and any helper or package it
 imports from there, including a subfolder that holds another module's `.jl`, but not another module's
-`<other>_run.py` beside its `.jl`; Python imported from elsewhere is not followed), and a copy of those files in the project at `moduleCode/<sha256>/`
+`<other>_run.py` beside its `.jl`; a symlinked subfolder is followed), plus every installed plugin's shared `python/` package as above, since your runner can `import` those too (other Python imported from elsewhere is not followed), and a copy of the module's own files (not the plugins') in the project at `moduleCode/<sha256>/`
 (it travels with an export). `changedSinceLoad: true` says the `.jl` was edited after it was loaded, so
 the Julia that ran is the loaded one (only a restart loads the edit), and the methods report says so. The analysis lineage lists a
 step's `code`, and the methods report names the file and hash beside the step.
