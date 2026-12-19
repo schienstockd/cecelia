@@ -6,9 +6,9 @@ Brief: [`../archive/DEMO_CLIPS_PROMPT.md`](../archive/DEMO_CLIPS_PROMPT.md).
 ## Summary
 
 1. Clips 1 (cluster populations) and 2 (gate with a correction) are backed by built code (#2294, #2297, #1856,
-   `52ea3c96c`) and can be recorded on a copy of the HuBMAP intestine project once a dry take passes.
+   `52ea3c96c`) and can be recorded on the HuBMAP intestine project once a dry take passes.
 2. Clip 3 does not match the site: after re-segmenting, cluster and spatial runs are flagged stale (#2051,
-   #2098), but a gate is not. The site says it is (`site/index.html:491`). Fix the site wording or the code first.
+   #2098), but a gate is not. The site says it is (`site/index.html:491`); D1: fix the wording, the stamp waits.
 3. The T cell time-lapse cannot carry clips 1–3 (no CD8 channel, 27-min segmentation, lab data). It stays as Fig. 1.
 4. AI is off in a fresh install (`app/src/ai/ai_switch.jl:21`). A viewer needs three steps and a Claude account.
 5. Outreach: OG card, a tester CTA and a tester issue form on the site, then about 2 Bluesky posts a week for
@@ -19,12 +19,16 @@ Brief: [`../archive/DEMO_CLIPS_PROMPT.md`](../archive/DEMO_CLIPS_PROMPT.md).
 Recruit the first 5–10 testers. Clips show what a post alone cannot: Claude proposes, the maintainer decides,
 and the record shows who did what. Channels: `site/index.html` and the maintainer's own Bluesky account only.
 
-## Decisions (open, for the maintainer)
+## Decisions
 
-- D1. Clip 3: change the site's "gates … get flagged" claim (`site/index.html:491`, `:737`, `:754`), or build
-  a gate-drawn-on-segmentation stamp. Until then, clip 3 shows stale *runs* only. See *Clip check → 3*.
-- D2. Record on a project copy (Export → Import of `mjphFQ`), never on the source. Re-segmenting overwrites
-  `cells` in place (`docs/POPULATION.md:174-179`).
+- D1. **Decided (2026-12-19):** change the site's "gates … get flagged" claim (`site/index.html:491`, `:708`, `:733`,
+  `:735`, `:739-742`, `:758`, `:773`) in the site PR; the gate-drawn-on-segmentation stamp waits. Clip 3 shows stale *runs* only. See
+  *Clip check → 3*.
+- D2. **Decided (2026-12-19):** record on `mjphFQ` itself, no copy. It is also the source of the
+  `HUBMAP_INTESTINE` docshots fixture (`user-docs/shots/fixtures.ts:45-50`), which rebuilds its 11 cluster
+  populations by name for the README lens shot. So: back up `mjphFQ` before the first take and restore it
+  after recording; never rename one of those 11 (clip 1 renames a population Claude made on `tissues_af`,
+  not one of them).
 - D3. Hero clip = clip 1. README = a poster still of clip 1 linking to the site, outside the generated
   `docshots` block (a GIF would break the image caps, see D4).
 - D4. Where the clip files live. The pre-push hook checks every branch push: it refuses a video outside
@@ -54,14 +58,14 @@ and `tissues_af` (59 AF-corrected markers, res 1.2, 2 h 19 min). The 11 cluster 
 subsets are CD8 TCR-transgenic lines, so "find the CD8 T cells" means nothing on it. Its gates and track
 clusters already exist. It could carry a behaviour variant of clip 1 (Claude-named track clusters as
 ribbons) later. The `doc-fixture` copy (`scripts/agent_eval/app_project.py:112-117`) does not fit here: it
-copies no run log and no gates, so staleness (clip 3) and cluster profiles have nothing to read. Use a
-Project Manager Export → Import copy instead (`app/src/project_io.jl`, a full mirror of the project tree).
+copies no run log and no gates, so staleness (clip 3) and cluster profiles have nothing to read. Record on
+`mjphFQ` itself (D2).
 
 ### Clip 1: clusters become a population and light up on the tissue (lead)
 
 | Step | Code | Rating | Needs |
 |---|---|---|---|
-| Leiden clusters + UMAP on the cluster page | `app/src/tasks/clustPops/cluster.json:62` (`createUmap`); run `tissues_af` exists | ready | open `/cluster` on the copy with run `tissues_af` |
+| Leiden clusters + UMAP on the cluster page | `app/src/tasks/clustPops/cluster.json:62` (`createUmap`); run `tissues_af` exists | ready | open `/cluster` with run `tissues_af` |
 | Claude reads the marker profiles | `get_cluster_summary` → `profiles` (z per feature per cluster), `mcp/cecelia_mcp/server.py:1071-1100` | ready | one prompt |
 | Claude names likely types and writes them as ✦ populations | `add_cluster_pops` → `POST /api/gating/pop/add-cluster-pops`, `ef3f89ccd` (#2294); guidance says "propose, never assert" (`server.py:1098`) | fragile | dry take first. The #2294 commit lists "not seen in the app" as reservation 1, but the 11 ✦ populations on `tissues` show the route worked on this image |
 | The maintainer keeps one (renames it) | GUI rename stamps `updatedBy`; tooltip "Proposed by Claude · edited by …" (`frontend/src/utils/authorStamp.ts:45-55`, `52ea3c96c`) | ready | — |
@@ -100,7 +104,7 @@ intraepithelial cells). If every take is right, use the reserve clip below and d
 | Cluster populations flagged | the stale icon fires on a *re-clustering* (`runAt`, #2294), not on a re-segmentation; the cell table is rewritten, so the cluster populations probably empty (unverified) | fragile | — |
 | "Old masks kept" (site, `:735`) | contradicted: `cells` is overwritten in place (`POPULATION.md:174-176`) | site claim wrong | D1, same fix |
 
-**Swap rule.** Until D1 is settled, clip 3 shows only stale runs and drops "gates get flagged". If it still
+**Swap rule.** Per D1, clip 3 shows only stale runs and drops "gates get flagged". If it still
 reads weak (a dot changing colour), use the reserve clip. Reserve: *Claude adds a comparison to the Workbench*.
 It calls `add_to_canvas` (`mcp/cecelia_mcp/server.py:751`, `040ae5f5f` #3077; the brief's `add_to_workbench` is
 now this tool), the plot appears on the person's canvas, the person sends it to a board (#3083), and the
@@ -108,7 +112,7 @@ board names its source. Fast and visual. See `docs/todo/WORKBENCH_PLAN.md`.
 
 ## 2. Clip cards
 
-All clips: copy project "Small intestine (demo)" from Export → Import of `mjphFQ`, image `2dR91B`, light
+All clips: project `mjphFQ`, image `2dR91B`, light
 theme, AI on, and a Claude Code session already paired (started before recording, see §4).
 Every caption says what Claude did and what the maintainer decided. A cut is marked by a caption.
 
@@ -118,9 +122,9 @@ with the ✦ tooltip "Proposed by Claude · edited by …".
 | t (s) | Shot | Caption |
 |---|---|---|
 | 0–4 | cluster page: UMAP + heatmap, run `tissues_af` | 35 clusters, 59 markers, no names yet |
-| 4–10 | terminal: "group these clusters into cell types" | I ask Claude to group the clusters |
+| 4–10 | terminal: "group these clusters into cell types, with names not already in the tree" | I ask Claude to group the clusters |
 | 10–17 | terminal reply, then ✦ rows appear in the population manager | Claude reads the marker profiles and proposes 11 groups (✦) [cut: 40 s of reading] |
-| 17–24 | maintainer renames "CD20 B" to "B follicle" | I check CD20 and keep one, under my own name |
+| 17–24 | maintainer renames Claude's B-cell group to "B follicle" | I check CD20 and keep one, under my own name |
 | 24–31 | viewer: masks coloured by population, follicles light up | It lights up on the tissue |
 | 31–35 | tooltip + ticked cluster IDs | The record: Claude proposed it from clusters 7 and 12, and I edited it |
 
@@ -137,7 +141,7 @@ refusal line in the terminal (optional).
 | 24–32 | hover the ✦ | The record: proposed by Claude, edited by me |
 | 32–38 | terminal: "nudge it back" → refused | Claude can't move a gate I've changed |
 
-**Clip 3 · "Segment again, and the record says what is out of date."** 30–40 s, *only after D1*.
+**Clip 3 · "Segment again, and the record says what is out of date."** 30–40 s, after the site wording fix (D1); restore `mjphFQ` after it (D2).
 
 | t | Shot | Caption |
 |---|---|---|
@@ -145,7 +149,6 @@ refusal line in the terminal (optional).
 | 6–10 | progress bar → done | [cut: 10 min] |
 | 10–20 | image table: the QC dot turns amber; hover shows the stale clustering | The clusters were made from the old cells, and the record flags them |
 | 20–32 | terminal: "what is out of date?" → list | Claude reads the record and lists what to re-run. Re-running is my call |
-| 32–38 | (after D1) the gate is flagged | (only if built) |
 
 ## 3. Placement
 
@@ -154,7 +157,7 @@ refusal line in the terminal (optional).
   below the hero, unchanged, so its HuBMAP citation stays.
 - **Sidekicks** (`#sidekicks`, `:514-545`): clip 2 under the Claude Code card. Add clip 3, or the
   Workbench reserve, as a second clip. Both below the fold.
-- **Record** (`#record`, `:440-497`): keeps its interactive demo. Clip 3, once D1 is settled, sits under it
+- **Record** (`#record`, `:440-497`): keeps its interactive demo. Clip 3, once the site wording is fixed (D1), sits under it
   as "the same thing in the app".
 - **README**: clip 1's poster (≤ 120 kB, `user-docs/images/site/`) linking to the site's hero, under the
   docshots block. That block is generated and test-enforced (`README.md:19-21`), so the still goes outside it.
@@ -180,7 +183,7 @@ screen readers.
 
 ## 4. Recording (kept light)
 
-- **Instance**: a dev instance on slot ≥ 1 with its own config dir, never slot 0, holding the imported copy.
+- **Instance**: a dev instance on slot ≥ 1 with its own config dir, never slot 0, pointed at the projects dir holding `mjphFQ`.
   Profile named `demo` (it shows in "edited by …"). AI on through Preferences → Kiwi → AI features.
 - **Window**: OBS canvas 1920×1080. Browser 1280×1080 on the left, browser zoom 100%, app light theme.
   Terminal 640×1080 on the right, light theme, 16 pt font, prompt `$ `.
@@ -214,10 +217,12 @@ ffmpeg -sseof -1 -i clip1.mp4 -frames:v 1 -q:v 3 clip1.jpg                      
 
 ## 5. Prerequisites, ranked by impact on the clips
 
-1. **D1: the site's gate-flagging claim** (`site/index.html:491`, `:733-737`, `:754`). Clip 3 would
-   contradict it, and "old masks are kept" (`:735`) is wrong for label sets. Fix the wording, or build
-   the stamp.
-2. **Dry take of clips 1 and 2 on the copy.** It checks that `add_cluster_pops` and `add_gate` show up live
+1. **D1: the site's gate-flagging claim** (`site/index.html:491`, `:735`, `:739-742`, `:758`, `:773`). Clip 3 would
+   contradict it, and "old masks are kept" (`:735`) is wrong for label sets. Fixed in the site PR (D1),
+   including the demo's gate row and its note (`:708`, `:733`).
+2. **Dry take of clips 1 and 2.** Clip 1's prompt asks Claude for names that do not clash with the 11
+   fixture populations: all cluster populations share one tree, and `add-cluster-pops` refuses the whole
+   write on one taken name (409, `api/src/gating_api.jl:1931-1935`). It also checks that `add_cluster_pops` and `add_gate` show up live
    in the population manager and the viewer, and that the viewer recolours without a reload (unverified).
 3. **Claude latency.** A turn takes tens of seconds (not measured for these prompts). Mark cuts in the
    captions; never speed them up unmarked.
@@ -225,7 +230,6 @@ ffmpeg -sseof -1 -i clip1.mp4 -frames:v 1 -q:v 3 clip1.jpg                      
    (`frontend/src/components/PreferencesModal.vue:494-501`). Fix the word.
 5. **No history UI for gates** (`POPULATION.md:171`). "Who changed it" is the tooltip only. Acceptable, but
    say "the tooltip" in captions, not "the history".
-6. **Project copy**: Export → Import of `mjphFQ` (image store 2.5 GB). One-off, no code.
 
 ## 6. What a tester needs after watching
 
@@ -327,5 +331,5 @@ opened through the tester form, and replies to the workflow posts. Followers do 
 (`site/index.html:383`). Private data or prompts on screen: the §4 check. Going broad before the first 5–10
 testers have found the install problems. Clip 3 contradicting the site (D1).
 
-**What delays posting.** The install fails on a clean machine; a clip shows a bug or an outdated UI; D1 is
-not settled (delays clip 3 only); the tester form or OG card is not live.
+**What delays posting.** The install fails on a clean machine; a clip shows a bug or an outdated UI; the
+site wording fix (D1) is not merged (delays clip 3 only); the tester form or OG card is not live.
