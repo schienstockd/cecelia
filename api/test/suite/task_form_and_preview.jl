@@ -546,6 +546,7 @@ end
         Cecelia.write_http_body!(stream, "not authorized for this preview worker\n")
     end
     port = Int(HTTP.port(srv))
+    warm_stand_in("http://127.0.0.1:$port/")   # its compile, outside the probe's budget
     try
         _preview_ref[] = nothing
         withenv("CECELIA_PREVIEW_PORT" => string(port), "CECELIA_API_TOKEN" => "ours") do

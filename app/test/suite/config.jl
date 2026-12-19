@@ -662,6 +662,7 @@ end
     end
     try
         port = Int(Cecelia.HTTP.port(srv))
+        warm_stand_in("http://127.0.0.1:$port/ping")   # its compile, outside runner_ping's 2 s
         h = Cecelia.RunnerHandle(port, nothing, false)
         @test Cecelia.runner_is_foreign(Cecelia.runner_ping(h))
         @test_logs (:warn, r"belongs to another Cecelia") Cecelia.runner_stop!(h)

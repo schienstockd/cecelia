@@ -199,6 +199,7 @@ end
     try
         withenv("CECELIA_DEV_DIR" => cfg, "CECELIA_DEV" => "1", "CECELIA_RUNNER" => "1") do
             _RUNNER.port = Cecelia.HTTP.port(fake)
+            warm_stand_in("http://127.0.0.1:$(_RUNNER.port)/api/tasks")   # its compile, outside the 2 s ask
             body() = Vector{UInt8}(JSON3.write((; name = "probePlug")))   # fresh: `String(body)` empties it
             st, msg = api_plugins_remove(body())
             @test st == 409 && occursin("probeCat.x", msg)
