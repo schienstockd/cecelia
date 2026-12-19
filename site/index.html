@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cecelia: image cytometry with a record of every step</title>
 <meta name="description" content="Cecelia: import, segmentation, gating, clustering, spatial and behavioural analysis for fixed tissue and live imaging. Each step is recorded, and the checks warn you but do not stop you.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://schienstockd.github.io/cecelia/">
+<meta property="og:title" content="Cecelia: image analysis you can hand off and still check">
+<meta property="og:description" content="Segment, gate, cluster and track cells, with a record of every step. Optional AI help that proposes and you decide. Not yet independently tested.">
+<meta property="og:image" content="https://schienstockd.github.io/cecelia/assets/readme-lens.jpg">
+<meta property="og:image:alt" content="A PhenoCycler section of human small intestine, each cell coloured by its cluster.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/feijoa.svg" type="image/svg+xml">
 <style>
 /* Tokens: the README figures' paper-and-ink in light, the app's own dark tokens in dark
@@ -355,6 +362,7 @@ h2::before { color: var(--faint); font-weight: 400; }
       <a href="#recipes">Recipes</a>
       <a href="#built">How it was built</a>
       <a href="#install">Install</a>
+      <a href="#test">Help test</a>
       <a class="gh" href="https://github.com/schienstockd/cecelia">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
         GitHub</a>
@@ -376,6 +384,7 @@ h2::before { color: var(--faint); font-weight: 400; }
       <div class="ctas">
         <a class="btn primary" href="#recipes">Pick a recipe for your data →</a>
         <a class="btn" href="#install">Install</a>
+        <a class="btn" href="#test">Help test it</a>
       </div>
       <div class="contrib" role="note">
         <span class="lbl">Author contributions</span>
@@ -488,7 +497,7 @@ h2::before { color: var(--faint); font-weight: 400; }
     <div class="gives">
       <div class="give"><h3>Trace</h3><p>Follow any number on a plot back to the settings and images it came from.</p></div>
       <div class="give"><h3>Replay</h3><p>Put the steps into a <b>chain</b> and run it on new images, or on a cluster over SSH.</p></div>
-      <div class="give"><h3>Out of date</h3><p>If you segment again, gates and clusters made from the old cells get flagged.</p></div>
+      <div class="give"><h3>Out of date</h3><p>If you segment again, clusterings made from the old cells get flagged. Gates are not flagged yet, so check them yourself.</p></div>
       <div class="give"><h3>Write it up</h3><p>A draft Methods section and parameter table, based on what was actually run.</p></div>
     </div>
     <div class="methods" id="methods" aria-live="polite"></div>
@@ -539,7 +548,7 @@ h2::before { color: var(--faint); font-weight: 400; }
         </ul>
       </article>
     </div>
-    <p class="offnote"><span class="switch" aria-hidden="true"></span> AI is off by default. You can turn it on in Settings.</p>
+    <p class="offnote"><span class="switch" aria-hidden="true"></span> AI is off by default. Turn it on in Preferences → Kiwi → AI features.</p>
   </div>
 </section>
 
@@ -609,6 +618,24 @@ h2::before { color: var(--faint); font-weight: 400; }
         <li><b>Everything else</b> (paths, logs, remote servers, the dev channel): <a href="https://github.com/schienstockd/cecelia/blob/main/docs/INSTALL.md">INSTALL.md</a></li>
       </ul>
     </div>
+  </div>
+</section>
+
+<section id="test">
+  <div class="wrap">
+    <p class="eyebrow">Help test it</p>
+    <h2 style="margin:8px 0 14px">30 minutes, one recipe, your own image</h2>
+    <p class="lede">Cecelia has not been tested independently yet. I am looking for a few people to install it,
+      run one recipe on one of their own images, and tell me where they got stuck.</p>
+    <ul class="facts">
+      <li><b>1 · Install</b> with the line above, then pick the <a href="#recipes">recipe</a> closest to your data.</li>
+      <li><b>2 · Run it</b> on one image. AI help is optional; every step works without it.</li>
+      <li><b>3 · Tell me</b> where you got stuck, or that it worked:
+        <a href="https://github.com/schienstockd/cecelia/issues/new/choose">open an issue →</a>
+        The bug form asks for your version, OS and the log, which is usually all I need.</li>
+      <li><b>With AI help on:</b> you need a Claude account with Claude Code. Claude can draft the report for you
+        with your paths removed; it never posts it.</li>
+    </ul>
   </div>
 </section>
 
@@ -697,7 +724,7 @@ const demo = { reseg: false, fixedB: false, unit: 'cell', sel: 'segment' };
 function steps() {
   const segA = demo.reseg ? 2 : 1, segB = demo.fixedB ? 2 : 1;
   const segV = segA === segB ? `v${segA}` : 'A v2 · B v1';
-  const stale = demo.reseg; // gates + clusters were made from v1 cells
+  const stale = demo.reseg; // the clustering run was made from v1 cells; gates are not flagged yet
   return [
     { id: 'import', name: 'Import', stage: 'data', v: 'v1', ok: true,
       rec: { task: 'importImages.omezarr', settings: 'pyramidLevels = 4', read: '8 .czi files', replaced: '—', who: 'you', when: '3 Mar, 10:12' } },
@@ -705,11 +732,11 @@ function steps() {
       rec: { task: 'segment.cellpose', settings: demo.reseg ? 'model = cyto3 · diameter = 14 µm' : 'model = cyto3 · diameter = 10 µm',
              read: 'image v1 · channels DAPI, CD45', replaced: demo.reseg ? (demo.fixedB ? 'v1 on all 8 images' : 'v1 on the 5 A images') : '—',
              who: 'you', when: demo.reseg ? '9 Mar, 16:40' : '3 Mar, 11:05' } },
-    { id: 'gate', name: 'Gate', stage: 'pop', v: 'v1', ok: !stale,
-      rec: { task: 'gating · CD8 T cells', settings: 'CD3+ → CD8+ (logicle)', read: 'segmentation v1', replaced: '—', who: 'Claude Code ✦, proposed for you to review', when: '4 Mar, 09:30' } },
+    { id: 'gate', name: 'Gate', stage: 'pop', v: 'v1', ok: true,
+      rec: { task: 'gating · CD8 T cells', settings: 'CD3+ → CD8+ (logicle)', read: 'cells', replaced: '—', who: 'Claude Code ✦, edited by you', when: '4 Mar, 09:30' } },
     { id: 'cluster', name: 'Cluster', stage: 'explore', v: 'v1', ok: !stale,
       rec: { task: 'clustPops.leiden', settings: 'resolution = 0.8 · 12 markers', read: 'segmentation v1', replaced: '—', who: 'you', when: '4 Mar, 14:02' } },
-    { id: 'board', name: 'Board', stage: 'analysis', v: '—', ok: !stale,
+    { id: 'board', name: 'Board', stage: 'analysis', v: '—', ok: true,
       rec: { task: 'analysis board · CD8 frequency', settings: 'per group, per replicate', read: 'gate CD8 T cells', replaced: '—', who: 'you', when: '5 Mar, 10:44' } },
   ];
 }
@@ -730,16 +757,16 @@ function renderSteps() {
   const s = list.find(x => x.id === demo.sel);
   const r = s.rec;
   let msg;
-  if (!s.ok) msg = `<div class="note warn"><b>Based on an older segmentation.</b> This step used the v1 cells, but group A has since been segmented again. Re-run it to update it. Nothing is deleted until you do.</div>`;
+  if (!s.ok) msg = `<div class="note warn"><b>Based on an older segmentation.</b> This step used the v1 cells, but group A has since been segmented again. Re-run it to update it.</div>`;
   else if (s.id === 'segment' && demo.reseg && !demo.fixedB) msg = `<div class="note warn"><b>The groups were processed differently.</b> A used the v2 settings and B still has v1. That is fine while exploring, but the claim check below will point it out.</div>`;
-  else if (s.id === 'segment' && demo.reseg) msg = `<div class="note ok"><b>All images now use the same settings.</b> The old v1 masks are kept as a record of what was replaced.</div>`;
+  else if (s.id === 'segment' && demo.reseg) msg = `<div class="note ok"><b>All images now use the same settings.</b> The new masks replace the old ones, and the record keeps the settings each was made with.</div>`;
   else {
     const fine = {
       import: `<b>Everything after this step reads these images.</b> Importing again makes a new version, and this one stays.`,
-      segment: `<b>The gate, the clusters and the board were all made from these cells.</b> If you segment again, each of them is flagged until you check it.`,
-      gate: `<b>Proposed by Claude Code and kept because you accepted it.</b> It was drawn on cells v1, so it gets flagged if the cells change.`,
-      cluster: `<b>Made from cells v1.</b> Flagged if the cells change. The old clusters stay until you re-run.`,
-      board: `<b>Reads the CD8 gate.</b> If the gate is flagged, so is this board, which keeps an out-of-date number out of a figure.`,
+      segment: `<b>The gate, the clusters and the board were all made from these cells.</b> If you segment again, the clustering is flagged until you re-run it. Gates are not flagged yet, so check them yourself.`,
+      gate: `<b>Proposed by Claude Code (✦), then edited by you.</b> Once you have changed it, Claude can no longer move it. It is not flagged when the cells change, so check it after segmenting again.`,
+      cluster: `<b>Made from cells v1.</b> Flagged if the cells change, until you re-run it.`,
+      board: `<b>Reads the CD8 gate.</b> It is only as current as the gate it reads.`,
     };
     msg = `<div class="note ok">${fine[s.id]}</div>`;
   }
@@ -755,7 +782,6 @@ function renderChecks() {
   out.push({ ok: true, t: 'Images: 8 of 8 in the design, 5 in A and 3 in B.' });
   if (demo.reseg && !demo.fixedB) out.push({ ok: false, t: 'Same processing: A was segmented with diameter 14 µm, B with 10 µm.', d: 'Run the same segmentation on B, or compare at the old settings.' });
   else out.push({ ok: true, t: `Same processing: every image went through the same ${demo.reseg ? 'v2' : 'v1'} steps.` });
-  if (demo.reseg) out.push({ ok: false, t: 'Processing record: the CD8 gate was drawn on the v1 cells.', d: 'Check the gate still fits the new cells, then re-apply it.' });
   if (demo.unit === 'cell') out.push({ ok: false, t: 'Replicates: n = 4,812 vs 2,930 cells. The design says the replicate is the mouse.', d: 'Compare one value per mouse: n = 5 vs 3.' });
   else out.push({ ok: true, t: 'Replicates: one value per mouse, n = 5 vs 3, as in the design.' });
   out.push({ ok: true, t: 'Units: frequency of parent, the same on every image.' });
@@ -770,7 +796,7 @@ function renderMethods() {
   document.getElementById('methods').innerHTML = `<span class="lbl">Methods draft · from the record · illustrative</span>` +
     `Images were converted to OME-Zarr and nuclei segmented with Cellpose (cyto3) on DAPI and CD45 ${seg}. ` +
     `CD8 T cells were gated as CD3<sup>+</sup>CD8<sup>+</sup> on logicle-transformed mean intensities` +
-    `${demo.reseg ? ' <mark>(gate drawn on an earlier segmentation)</mark>' : ''}. ` +
+    `. ` +
     `Frequencies were compared ${demo.unit === 'mouse' ? 'per mouse (n = 5 vs 3)' : '<mark>per cell</mark>'}. Parameters in Table S1.`;
 }
 function renderAll() { renderSteps(); renderChecks(); renderMethods(); }
