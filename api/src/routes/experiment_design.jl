@@ -73,6 +73,9 @@ function api_sets_experiment_design_save(body_bytes::Vector{UInt8})
     err === nothing || return err
     set_experiment_design!(load_project(project_uid), set_uid, d; change = _wstr(body, :change))
     @info "Set experiment design" set = set_uid project = project_uid cleared = d === nothing
+    # the set's acquisition-check entry states the design's expectation on its Plan line
+    r = _acq_refresh_entry!(project_uid, set_uid)
+    r === nothing || r[1] == 200 || @warn "Acquisition-check entry not refreshed after a design save" set = set_uid status = r[1]
     200, _xd_reply(_cohort_set(project_uid, set_uid), d)
 end
 
