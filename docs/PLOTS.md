@@ -785,7 +785,7 @@ not in a plot setting. Two additions to the per-image collapse answer it:
   ratio and is dropped. With the replicate as the unit the replicate's total is divided by its summed
   count (a ratio of sums, not a mean of ratios), and no cells are drawn beneath a total — they are on
   another scale. The response names the denominator (`per`) and its `measure` reads "area per
-  nuclei/nuc", which is the axis title. Population summary: pick the specks and the nuclei, Per = the
+  nuclei/nuc", which is the axis title. A count divided per a population offers no *Total* (a ratio summed is no longer one); a stored Per that no longer applies — its population unpicked, one target left, another chart — divides nothing, so *Total* is offered again (`imageTotalOffered`). Population summary: pick the specks and the nuclei, Per = the
   nuclei. Cell properties: measure area, Datapoint image, Per image total, Per = the nuclei.
 
 **The replicate from the set's experiment design** (`statUnit:"replicate"` + `replicateAttrs`, the
