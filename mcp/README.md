@@ -86,7 +86,7 @@ its kind becomes the tool's MCP `readOnlyHint` / `destructiveHint`.
 | `get_project_info(project_uid)` | `GET /api/images` | name, kind, image count, sets, per-status breakdown |
 | `list_images(project_uid)` | `GET /api/images` | every image: uid, name, status, set |
 | `find_object(query, limit=50)` | `GET /api/objects/find` | which PROJECT a uid (or a name fragment) lives in — image, set or project. The only tool that takes no `project_uid`; it is how a uid quoted in a note gets one, instead of `list_images` over every project |
-| `get_image_info(project_uid, image_uid, fields=None)` | `GET /api/images/meta` | channels, dims, physical sizes, labels, QC, run log (note: `get_image_notes`); `fields` = only those top-level keys |
+| `get_image_info(project_uid, image_uid, fields=None)` | `GET /api/images/meta` | `channelNames`, `sizeC`/`Z`/`T`, `physicalSizeX`/`Y`/`Z`, `labels`, `qc`, `runLog` (note: `get_image_notes`); `fields` = only those top-level keys |
 | `get_image_notes(project_uid, image_uid)` | `GET /api/images/meta` | the user's note for the image |
 | `get_qc_metrics(project_uid, image_uid)` | `GET /api/images/meta` | per-image QC flags/metrics |
 | `get_task_log(project_uid, image_uid, fun, max_bytes=20000)` | `GET /api/images/tasklog` | raw log text for one task fn on one image — the newest `max_bytes`; a first line says when it was cut (`0` = whole log) |

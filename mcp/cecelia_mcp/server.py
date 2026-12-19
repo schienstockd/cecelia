@@ -251,8 +251,8 @@ def list_images(project_uid: str) -> list:
 
 @_tool
 def get_image_info(project_uid: str, image_uid: str, fields: list[str] | None = None) -> dict:
-    """One image's full metadata: channels, dimensions, physical sizes, label props, QC, run log,
-    and for a crop `cropSource` {uid, valueName, box} — add box x0/y0/z0/t0 to map its coordinates
+    """One image's full metadata: `channelNames`, `sizeC`, `sizeZ`, `sizeT`, `physicalSizeX`,
+    `physicalSizeY`, `physicalSizeZ`, `physicalSizeUnit`, `labelPropsNames`, `qc`, `runLog`, and for a crop `cropSource` {uid, valueName, box} — add box x0/y0/z0/t0 to map its coordinates
     into the source (-1 = axis kept whole). `acquisition` (when the source format has a reader) holds
     the microscope settings as recorded, and its `technology` (two-photon, widefield, ...) and `system`
     (the microscope): lasers + transmission %, Bright Z (`enabled` says whether the stored ramp was
@@ -267,7 +267,7 @@ def get_image_info(project_uid: str, image_uid: str, fields: list[str] | None = 
     it is null. The user's note is not here: get_image_notes reads it
     (one tool, so a turn that must not see the analyst's notes withholds just that one).
 
-    `fields` = the top-level keys to return (e.g. ["channels", "acquisition"]) when the whole record is
+    `fields` = the top-level keys to return (e.g. ["channelNames", "acquisition"]) when the whole record is
     more than you need; omit it for everything. An unknown key is an error listing the valid ones."""
     img = _strip_discovery_image(_client.get_image_meta(project_uid, image_uid).get("image", {}))
     if not isinstance(img, dict):
@@ -611,8 +611,8 @@ def get_module_params(category: str = "", fun_name: str = "", project_uid: str =
 
       | param `type`             | what it wants                  | get the candidates from |
       |--------------------------|--------------------------------|-------------------------|
-      | `channelSelection`       | a channel of the image         | get_image_info → `channels` |
-      | `channelRoles`           | `{channel: role}`, one role each (roles in `options`) | get_image_info → `channels` |
+      | `channelSelection`       | a channel of the image         | get_image_info → `channelNames` |
+      | `channelRoles`           | `{channel: role}`, one role each (roles in `options`) | get_image_info → `channelNames` |
       | `valueNameSelection`     | a versioned field's value_name | get_image_info (`field`, e.g. filepaths/labels) + get_analysis_lineage → `segmentations` |
       | `popSelection`           | a population path              | get_populations (`accepts` = the pop types it takes) |
       | `labelPropsColsSelection`| measure columns                | get_measure_summary → the `measures` names |
