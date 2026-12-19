@@ -488,3 +488,52 @@ end
     end
   end
 end
+
+# #3159: the gate views read gates only. A path that is a population of ANOTHER pop type on the same
+# segmentation (a cluster pop asked of gate_cells_view) says so and names what reads it, instead of a
+# "not found" that lists only the gates; a path that exists nowhere still gets the ranked flow list.
+@testset "API: gate views name a cluster population's pop type in the 404" begin
+  fx = fixture_for(:cells)                       # any cell table: the assertions count its own cells
+  if fx === nothing
+    @test_skip "cell-table fixture missing"
+  else
+    dir = mktempdir()
+    cp(fx.project, joinpath(dir, basename(fx.project)))
+    puid, uid, vn = basename(fx.project), fx.uid, fx.value_name
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+        img = Cecelia.init_object(puid, uid)
+        p = img_label_props_path(img, vn)
+        labs = (label_props(p) |> select_cols(["label"]) |> as_df)[!, "label"]
+        label_props(p) |> add_obs(Cecelia.DataFrames.DataFrame("label" => labs,
+            "clusters.immune" => Float64[mod(l, 5) for l in labs])) |> save!
+        cm = Cecelia.PopulationTree(; pop_type = "clust", value_name = vn)
+        add_pop!(cm, "CD20 B"; filter_measure = "clusters.immune", filter_fun = "in", filter_values = [1])
+        save_pop_tree!(cm, img)
+        gate = Dict{String,Any}("kind" => "rectangle", "x_channel" => "mean_intensity_0", "y_channel" => "area",
+                                "x_min" => 0.0, "x_max" => 1000.0, "y_min" => 0.0, "y_max" => 1e9)
+        _post(api_gating_pop_add, Dict{String,Any}("projectUid" => puid, "imageUid" => uid,
+              "valueName" => vn, "popType" => "flow", "name" => "dim", "gate" => gate, "colour" => "#e11d48"))
+        base = "projectUid=$puid&imageUid=$uid&valueName=$vn"
+        get_(route, q) = route(HTTP.Request("GET", "/x?$base&$q"))
+        hint = "Population not found: /CD20 B — it is a clust population and this view reads gates only; " *
+               "gate_stats and gate_histogram read any type"
+        for (route, q) in ((api_gating_plot_image, "x=mean_intensity_0&y=area&pop=/CD20%20B"),
+                           (api_gating_cells_image, "pop=/CD20%20B"),
+                           (api_gating_examples, "pop=/CD20%20B"))
+            st, b = get_(route, q)
+            @test st == 404 && String(JSON3.read(b).error) == hint
+        end
+        # what the hint points at does read it
+        st, b = get_(api_gating_stats, "pop=/CD20%20B")
+        @test st == 200 && JSON3.read(b).count == count(l -> mod(l, 5) == 1, labs)
+        @test get_(api_gating_summary, "x=mean_intensity_0&y=area&pop=/CD20%20B")[1] == 200
+        # a path in no map keeps the ranked list of the gates
+        msg = String(JSON3.read(get_(api_gating_plot_image, "x=mean_intensity_0&y=area&pop=/gone/dim")[2]).error)
+        @test msg == "Population not found: /gone/dim — existing: /dim"
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+    end
+  end
+end
