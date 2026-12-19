@@ -17,7 +17,9 @@
 # Request:
 #   POST /api/cell_cards
 #   { projectUid, rootUid, valueName, suffix, pops: [{path, clusterIds:[int], seed?:int}],
-#     maxPx?=320, padPx?=8 }
+#     maxPx?=320, padPx?=8, setUid?, imageUids? }
+#   `setUid` + `imageUids` (a set view): the cards root on the set-order first of `imageUids`, not
+#   `rootUid` — the image the heatmap and cluster map anchor their run on (`_cell_cards_set_root`).
 #   `seed` > 0 swaps that card's medoid for another representative track (`medoid_track`).
 # Response:
 #   { pool: [{uid, value_name}], cards: [ Card ] }   — matches CardsResponse.
@@ -112,6 +114,18 @@ function _cell_trace_history(med_img::CciaImage, value_name::String, pop_path::S
     hist
 end
 
+# The uid a set view's cards root on: the set-order first of the view's `image_uids`
+# (`_set_anchor_index`, as `api_plots_cluster_map`) — the image the heatmap anchors its run on. Falls
+# back to `root_uid` when none of the view's images is in the set. Returns (uid, error-or-nothing).
+function _cell_cards_set_root(pu::AbstractString, set_uid::AbstractString, image_uids,
+                              root_uid::AbstractString)::Tuple{String,Union{Nothing,String}}
+    sobj = try init_object(String(pu), String(set_uid)) catch; nothing end
+    sobj isa CciaSet || return String(root_uid), "setUid is not a set: $set_uid"
+    picked = image_uids isa AbstractVector ? String[string(u) for u in image_uids] : String[String(root_uid)]
+    k = _set_anchor_index(sobj.image_uids, picked)
+    (k === nothing ? String(root_uid) : String(sobj.image_uids[k])), nothing
+end
+
 function api_cell_cards(body_bytes::Vector{UInt8})
     data = try JSON3.read(String(body_bytes)); catch; nothing end
     data === nothing && return 400, JSON3.write((; error = "invalid JSON body"))
@@ -146,6 +160,14 @@ function api_cell_cards(body_bytes::Vector{UInt8})
     max_px = Int(round(Float64(get(data, :maxPx, get(data, :max_px, 320)))))
     pad_px = Int(round(Float64(get(data, :padPx, get(data, :pad_px, 8)))))
 
+    # A set view roots the cards on the SET-ORDER first of its images — the heatmap's `first(imgs)` and
+    # the cluster map's anchor — so all three read one run, whatever order the view lists them in.
+    set_uid = _wstr(data, :setUid)
+    if !isempty(set_uid)
+        root_uid, serr = _cell_cards_set_root(pu, set_uid, get(data, :imageUids, nothing), root_uid)
+        serr === nothing || return 400, JSON3.write((; error = serr))
+    end
+
     img, gerr = _gating_image(pu, root_uid)
     gerr === nothing || return gerr[1], gerr[2]["body"]
 
@@ -168,7 +190,7 @@ function api_cell_cards(body_bytes::Vector{UInt8})
         entry === nothing && error("no clustfeatures entry")
         Cecelia._clustfeatures_part_of(entry, img.uid)
     catch e
-        return 404, JSON3.write((; error = "clustering run '$suffix' not found: $(sprint(showerror, e))"))
+        return 404, JSON3.write((; error = "clustering run '$suffix' not found on $(img.uid): $(sprint(showerror, e))"))
     end
     stamp = try _cell_cards_stamp(pu, img, pool_uids, vn, pops, max_px, pad_px); catch; nothing end
     prev = read_cards_sidecar(sidecar)

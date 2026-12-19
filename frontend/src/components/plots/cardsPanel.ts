@@ -128,6 +128,13 @@ export interface ShownPop {
 export interface CardFamilyContext {
   projectUid: string
   rootUid: string
+  /**
+   * A set view's set + its images. A family whose run is set-wide (cellCards) sends both so the
+   * server roots on the set-order first image — the heatmap / cluster map's anchor — not `rootUid`
+   * (the view's own first image). Null / absent on a single-image view.
+   */
+  setUid?: string | null
+  imageUids?: string[]
   suffix: string
   shownPops: ShownPop[]
   maxPx: number
