@@ -2804,6 +2804,11 @@ def get_viewer_screenshot(project_uid: str, image_uid: str, max_side: int = 1600
     [t, z]}, layers: {<channel>: {visible, contrast_limits: [lo, hi], colormap}}, canvas}` — the
     same shape `set_viewer_view` takes, so read it, change a field, send it back.
 
+    `overlays` = `{segmentation: {valueName, visible} | null, popTypes: {flow: true, clust: false, …},
+    populations: [{vn, popType, path, name, on}], tracks: [...]}` — the rows `set_viewer_view` switches.
+    `popTypes` is every pop-type switch this image has (the panel's "On the image"): a type that is off
+    lists NO rows, so a cluster population you need is missing until you switch `clust` on.
+
     `max_side` caps the picture's long side in px (never upscales). Waits for the frame to finish
     loading. Nothing changes. With the channel lens on (2D) there is a `lens` too: `{pinned, x, y, r}`
     (level-0 px; pinned = the user parked it on the tissue), `channels` it draws (none = a spotlight:
@@ -2845,12 +2850,17 @@ def set_viewer_view(project_uid: str, image_uid: str, view: dict) -> dict:
         centre, zoom = `view.canvas.height` / the box's height in px)
       • `{"overlays": {"segmentation": false}}` — the outlines off; `{"overlays": {"populations": {"/T": true},
         "tracks": {"/T": true}}}` — a population's points / track ribbons on or off, by path or name
-    Channel names, current values and the overlay rows (`overlays`) come from `get_viewer_screenshot`; take
-    one first. An unknown channel colour or overlay ⇒ `{error}` naming it, nothing changed.
+      • `{"overlays": {"popTypes": {"clust": true}, "populations": {"B cells": true}}}` — switch a pop
+        type on (as the panel's switch does; every population of an off type is unlisted), then show
+        one of its populations, in one call
+    Channel names, current values and the overlay rows (`overlays`, with `popTypes` on / off) come from
+    `get_viewer_screenshot`; take one first. An unknown channel colour, pop type or population ⇒ `{error}`
+    naming it (and the population types that are off), nothing changed.
 
     Applied through the same restore a keyframe uses, and SAVED as that image's viewer settings
     like a change the user makes by hand — so change only what they asked for. Overlays (outlines,
-    tracks, populations) are not part of a view. Returns `{view}` as it landed (`unknownLayers`
+    tracks, populations) are not part of a view; a pop-type switch is the user's per-set panel
+    setting, like theirs. Returns `{view, overlays}` as it landed (`unknownLayers`
     lists names that matched no channel); `{reason: "no_viewer"}` ⇒ none open. Then
     `get_viewer_screenshot` to see the result.
     """
