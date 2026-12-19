@@ -61,23 +61,20 @@ FRAME_SNAP_UM = 20.0
 def _snap_to_frame(mask, step):
     """``mask`` extended straight to the frame, along each axis, wherever the region comes within
     `FRAME_SNAP_UM` of that side — the strip between a region that runs off the image and the frame.
-    Per axis, so a thin stack (every plane near its top or bottom) does not grow in x and y."""
-    from scipy import ndimage as ndi
+    Per axis, so a thin stack (every plane near its top or bottom) does not grow in x and y.
+
+    On the grid: along each line, when the region's grid point nearest a side lies at most ``k`` steps
+    from the frame's grid point (``k = ceil(FRAME_SNAP_UM / step)``), every point between them is set;
+    nothing else changes — no strip floats off a region further in, and none grows past the region."""
     k = max(1, int(np.ceil(FRAME_SNAP_UM / step)))
     out = mask.copy()
     for ax, n in enumerate(mask.shape):
-        line = np.zeros((2 * k + 1,) + (1,) * (mask.ndim - 1), bool); line[:] = True
-        line = np.moveaxis(line, 0, ax)
-        # only the k grid steps at each end can change, and they see at most 2k steps in: dilate those
-        # slabs alone, not the volume (sequential over axes, so corners fill too)
-        w = min(n, 2 * k + 1)
-        before = out.copy()                       # both ends grow from the same state (they may overlap)
-        for lo, hi, keep in ((0, w, slice(0, min(k, n))), (n - w, n, slice(max(0, w - k), w))):
-            sl = [slice(None)] * mask.ndim; sl[ax] = slice(lo, hi)
-            grown = ndi.binary_dilation(before[tuple(sl)], line)
-            dst = [slice(None)] * mask.ndim; dst[ax] = slice(lo + keep.start, lo + keep.stop)
-            src = [slice(None)] * mask.ndim; src[ax] = keep
-            out[tuple(dst)] |= grown[tuple(src)]
+        m = min(k + 1, n)                         # the frame's point and the k steps in from it
+        before = np.moveaxis(out, ax, 0).copy()   # both ends grow from the same state (they may overlap)
+        view = np.moveaxis(out, ax, 0)            # sequential over axes, so corners fill too
+        # a point within the k steps is set when a region point lies between it and step k (inclusive)
+        view[:m] |= np.logical_or.accumulate(before[:m][::-1], axis=0)[::-1]
+        view[n - m:] |= np.logical_or.accumulate(before[n - m:], axis=0)
     return out
 
 
