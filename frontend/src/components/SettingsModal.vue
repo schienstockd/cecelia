@@ -15,6 +15,7 @@ import ConfirmDeleteButton from './ConfirmDeleteButton.vue'
 import { notebooksState, previewState, stateInfo, formatUptime, type ServiceState } from '../utils/serviceStatus'
 import { notebooksApi, previewApi } from '../utils/serviceApi'
 import { getJson, postJson, tryApi } from '../utils/api'
+import { pluginRestartHint, type PluginRestartReply } from '../utils/pluginRestart'
 import { useAppControlStore } from '../stores/appControl'
 import { useCustomModulesStore, type PluginEntry } from '../stores/customModules'
 import { useViewProfilesStore, ALL_PROFILE_ID } from '../stores/viewProfiles'
@@ -300,23 +301,24 @@ const pluginMsg  = ref('')
 // Updating an already-loaded plugin needs a server restart — Julia cannot redefine a struct in place,
 // so `load_custom_modules!` skips a file it has already loaded. The server tells us which case it was;
 // saying nothing here is how "my edit did nothing" becomes a support question (Decision 7).
-const pluginRestart = ref(false)
+// The hint text — `pluginRestartHint` adds the task runner, which a server restart adopts, not replaces.
+const pluginRestart = ref<string | null>(null)
 
 // ONE install path, used by both the URL field and a row in the curated list. The list used to just
 // FILL the field above — invisible indirection: the button was two sections away from its own effect,
 // so it read as doing nothing. A row installs itself now, behind the same confirm.
 // what the plugin routes answer: the custom-modules payload, plus whether a restart is needed
-type PluginReply = Parameters<typeof customModules.apply>[0] & { restartRequired?: boolean }
+type PluginReply = Parameters<typeof customModules.apply>[0] & PluginRestartReply
 async function installPlugin(url: string, ref = '') {
   const u = url.trim()
   if (!u) return
-  pluginBusy.value = true; pluginMsg.value = ''; pluginRestart.value = false
+  pluginBusy.value = true; pluginMsg.value = ''; pluginRestart.value = null
   try {
-    const r = await tryApi(postJson<PluginReply>('/api/plugins/install', { url: u, ref: ref.trim() }))
+    const r = await tryApi(postJson<PluginReply>('/api/plugins/install', { url: u, ref: ref.trim() }, { quiet: [409] }))
     if (!r.ok) { pluginMsg.value = r.error; return }
     const data = r.data
     customModules.apply(data)
-    pluginRestart.value = !!data.restartRequired
+    pluginRestart.value = pluginRestartHint(data)
     // Only clear the URL field when it is what was submitted — clearing it after installing a listed
     // plugin would wipe a URL the user had half-typed for something else.
     if (u === pluginUrl.value.trim()) { pluginUrl.value = ''; pluginRef.value = '' }
@@ -331,13 +333,13 @@ async function installPlugin(url: string, ref = '') {
 // to GitHub and pulling the same files back, and the window where those two disagree is how a form
 // three commits stale reached the screen while the fix sat in the worktree.
 async function installLocalPlugin(name: string) {
-  pluginBusy.value = true; pluginMsg.value = ''; pluginRestart.value = false
+  pluginBusy.value = true; pluginMsg.value = ''; pluginRestart.value = null
   try {
-    const r = await tryApi(postJson<PluginReply>('/api/plugins/install-local', { name }))
+    const r = await tryApi(postJson<PluginReply>('/api/plugins/install-local', { name }, { quiet: [409] }))
     if (!r.ok) { pluginMsg.value = r.error; return }
     const data = r.data
     customModules.apply(data)
-    pluginRestart.value = !!data.restartRequired
+    pluginRestart.value = pluginRestartHint(data)
   } catch (e) {
     pluginMsg.value = String(e)
   } finally { pluginBusy.value = false }
@@ -347,13 +349,14 @@ async function installLocalPlugin(name: string) {
 const bundledNames = computed(() => new Set(customModules.bundled.map(b => b.name)))
 
 async function removePlugin(name: string) {
-  pluginBusy.value = true; pluginMsg.value = ''
+  pluginBusy.value = true; pluginMsg.value = ''; pluginRestart.value = null
   try {
     // 409 = one of its tasks is still running. That is a state, not a mistake, so it reads as a
     // message rather than an error the user has to interpret (and is not logged as a failure).
     const r = await tryApi(postJson<PluginReply>('/api/plugins/remove', { name }, { quiet: [409] }))
     if (!r.ok) { pluginMsg.value = r.error; return }
     customModules.apply(r.data)
+    pluginRestart.value = pluginRestartHint(r.data)   // the runner could not drop its tasks
   } catch (e) {
     pluginMsg.value = String(e)
   } finally { pluginBusy.value = false }
@@ -1157,7 +1160,7 @@ const active = computed({ get: () => settingsPane.value, set: v => { settingsPan
           <i class="pi pi-exclamation-triangle" /> {{ pluginMsg }}
         </span>
         <span v-if="pluginRestart" class="field-hint cc-muted cc-fs-xs">
-          Restart the server to pick up the update.
+          {{ pluginRestart }}
         </span>
       </div>
 

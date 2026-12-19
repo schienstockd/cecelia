@@ -428,8 +428,9 @@ a package plot by reusing its id.
 dropped at `modules/tracking/`. A plugin directory may be named anything a repo may be named; it is
 not required to be a Julia or Python identifier.
 
-**Name precedence: built-in > hand-dropped > plugin.** Within a tier the first module loaded keeps
-the `fun_name`. A module that loses a clash still loads fine — it just doesn't get the name — so it
+**Name precedence: built-in > hand-dropped > plugin.** Within a tier the module with the earlier path
+keeps the `fun_name` — decided by path, not by which loaded first, so a long-lived task runner that
+loaded the two files in a different order still picks the same winner as a freshly started server. A module that loses a clash still loads fine — it just doesn't get the name — so it
 reports `ok` in the module list and appears instead in the **clashes** list, which names the winner.
 That list is the only place explaining why a task is absent from the UI.
 
@@ -456,7 +457,14 @@ it straight from disk, no network and no GitHub. That copy is the SOURCE the pub
 mirrored from at release time, so on a checkout it is the newest by definition; going via GitHub means
 editing a file, pushing it, and pulling the same file back, with a window in which the two disagree.
 That window has already produced a task form three commits stale while the fix sat in the same
-worktree. (Then restart the server — a replaced `.jl` cannot be swapped into a running session.)
+worktree. (Then restart the server — a replaced `.jl` cannot be swapped into a running session. With
+the task runner on, also press Restart on its row: a server restart adopts the runner, which keeps the
+old handler. The reply's `runnerRestartRequired` drives that hint, and until then the runner refuses
+to run the updated task, so it runs in the backend with the current handler instead.)
+
+**An install, update or remove is refused while one of the plugin's tasks is running** — or still to
+run in a running chain, whose later steps are not tasks yet — in the backend or on the runner. All of
+them delete the plugin folder, which would pull `_run.py` out from under the run.
 
 > **A plugin is not sandboxed.** Its Julia is `Base.include`d into `Cecelia` with full access to your
 > machine, exactly like a module you dropped in yourself. Installing one is trusting whoever wrote it.

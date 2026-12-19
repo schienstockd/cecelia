@@ -187,6 +187,9 @@ include(joinpath(@__DIR__, "suite", "split_tissues.jl"))
 # The extracted file loads inside this file's aggregating testset scope, so any helpers defined
 # earlier in suite.jl are still in scope for the plugin fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "plugins.jl"))
+# API process and task runner agree on the handler a fun_name runs; no plugin deleted under work.
+include(joinpath(@__DIR__, "suite", "plugins_runner_parity.jl"))
+include(joinpath(@__DIR__, "suite", "stale_module_older_mtime.jl"))   # RESULT-REVIEW result-0479921d
 
 
 # ── Dispatch + param validation — ClustTracks (clustTracks.cluster, set-scope) ───

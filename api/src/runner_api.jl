@@ -254,9 +254,12 @@ executed either way. The cost is that the run is then attached to this process a
 function _submit_to_runner(req)::Symbol
     _runner_enabled() || return :unavailable
     try
-        ok = get(Cecelia.runner_submit(_RUNNER, req), "ok", false)
-        ok === true && return :accepted
-        @warn "Runner refused the task — running it in-process" task_id = req.task_id
+        reply = Cecelia.runner_submit(_RUNNER, req)
+        get(reply, "ok", false) === true && return :accepted
+        # The one refusal today: the runner holds an OLDER handler for this task's module than this
+        # process does (it outlived the restart that loaded the update). Running it here uses the
+        # current one; the reason names the runner restart that clears it.
+        @warn "Runner refused the task — running it in-process" task_id = req.task_id reason = get(reply, "error", "")
         :refused
     catch e
         @warn "Runner unreachable — running the task in-process" task_id = req.task_id exception = e

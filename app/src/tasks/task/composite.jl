@@ -350,7 +350,7 @@ function _run_task(task::CompositeTask, img::CciaImage, params::Dict{String,Any}
     for (i, step_fun_name) in enumerate(steps)
         on_log("[INFO] Composite step $i/$n_steps: $step_fun_name")
         step_task = try
-            _task_from_fun_name(step_fun_name)
+            _task_to_run(step_fun_name)   # a custom step updated since load is refused, not run old
         catch e
             on_log("[ERROR] Unknown composite step '$step_fun_name': $e")
             return nothing
@@ -473,7 +473,7 @@ function _run_task(task::CompositeTask, imgs::Vector{CciaImage}, params::Dict{St
     for (i, step_fun_name) in enumerate(steps)
         on_log("[INFO] Composite step $i/$n_steps: $step_fun_name")
         step_task = try
-            _task_from_fun_name(step_fun_name)
+            _task_to_run(step_fun_name)   # a custom step updated since load is refused, not run old
         catch e
             on_log("[ERROR] Unknown composite step '$step_fun_name': $e")
             return nothing

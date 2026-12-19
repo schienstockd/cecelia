@@ -253,23 +253,41 @@ end
 # ── Removing a plugin — gated on its tasks not being live ──
 # (The rest of the plugin lifecycle is tasks/plugins.jl.)
 """
+    plugin_busy_funs(funs) -> Vector{String}
+
+Which of `funs` THIS process is still going to execute: a live task (`list_tasks`) or a step a running
+chain has not reached or finished yet (`active_chain_funs`). The shared guard for anything that
+deletes or replaces a plugin's files — removal and update alike pull a `_run.py` out from under a
+run, and a chain's later step is not a task yet, so `list_tasks` alone misses it. The installers sit
+below the scheduler in the layer order, so they take it as their `busy_funs` argument.
+"""
+function plugin_busy_funs(funs)::Vector{String}
+    mine = Set{String}(String(f) for f in funs)
+    isempty(mine) && return String[]
+    busy = String[t.fun_name for t in list_tasks() if t.fun_name in mine]
+    append!(busy, f for f in active_chain_funs() if f in mine)
+    unique!(busy)
+end
+
+"""
     plugin_remove!(name; dev_dir=nothing) -> NamedTuple
 
 Unregister the plugin's tasks, then delete its directory. Returns `(; ok, removed, error)`.
 
-**Refuses while any of its tasks is running.** Deleting the directory under a live run pulls the
-runner's own `_run.py` out from under a `run_py` subprocess, and `_unregister_task!` only drops the
-registry entry — an in-flight `_run_task` already holds the instance. Decision 9.
+**Refuses while any of its tasks is running** — or still to run in a running chain
+(`plugin_busy_funs`). Deleting the directory under a live run pulls the runner's own `_run.py` out
+from under a `run_py` subprocess, and `_unregister_task!` only drops the registry entry — an
+in-flight `_run_task` already holds the instance. Decision 9.
 """
 function plugin_remove!(name::AbstractString; dev_dir::Union{String,Nothing} = nothing)
     dir = joinpath(plugins_dir(dev_dir), String(name))
     isdir(dir) || return (; ok = false, removed = String[], error = "no such plugin: $name")
 
-    mine = String[e.fun_name for e in user_task_specs(; dev_dir) if e.plugin == String(name)]
-    busy = [t.fun_name for t in list_tasks() if t.fun_name ∈ mine]
+    mine = plugin_fun_names(name; dev_dir)
+    busy = plugin_busy_funs(mine)
     isempty(busy) ||
         return (; ok = false, removed = String[],
-                  error = "still running: $(join(unique(busy), ", ")) — cancel it first")
+                  error = "still running: $(join(busy, ", ")) — cancel it first")
 
     removed = String[]
     for fn in mine

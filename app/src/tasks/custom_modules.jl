@@ -32,8 +32,20 @@ const _CUSTOM_MODULES_MTIME = Dict{String, Float64}()
 const _CUSTOM_MODULE_FUNS    = Dict{String, Vector{String}}()
 const _CUSTOM_MODULES_LOCK   = ReentrantLock()
 
-_custom_task_keys() = lock(_CUSTOM_TASK_LOCK) do
-    Set(keys(_CUSTOM_TASKS))
+# The fun_names `path` currently HOLDS — read off the ownership record, not diffed from the registry
+# around its `include`: a file that takes over a name another file already held (a higher tier, or an
+# earlier path in the same tier — `register_task!`) adds no new key, and the diff would leave the name
+# attributed to the file that lost it, so deleting THAT file would unregister the winner's task.
+_custom_funs_owned_by(path::AbstractString) = lock(_CUSTOM_TASK_LOCK) do
+    sort!(String[fn for (fn, s) in _CUSTOM_TASK_SOURCE if s.path == path])
+end
+
+# Re-derive every loaded file's attribution after an `include` — a takeover moves a name between two
+# files, and both entries have to say so.
+function _refresh_custom_module_funs!()
+    for path in keys(_CUSTOM_MODULES_LOADED)
+        _CUSTOM_MODULE_FUNS[path] = _custom_funs_owned_by(path)
+    end
 end
 
 """
@@ -53,7 +65,7 @@ function _custom_module_sources(root::AbstractString, dev_dir::Union{String,Noth
     for (dir, _, fs) in walkdir(root), f in fs
         endswith(f, ".jl") && push!(files, joinpath(dir, f))
     end
-    sort!(files)
+    sort!(files; by = splitpath)   # per path component, as `register_task!` and `user_task_specs` order
     is_plugin = f -> plugin_name_of(f; dev_dir = dev_dir) !== nothing
     vcat(filter(!is_plugin, files), filter(is_plugin, files))
 end
@@ -93,7 +105,7 @@ function load_custom_modules!(; dev_dir::Union{String,Nothing} = nothing)
         # 1) prune modules whose source file was deleted — unregister their tasks + clear the report
         for path in collect(keys(_CUSTOM_MODULES_LOADED))
             isfile(path) && continue
-            for fn in get(_CUSTOM_MODULE_FUNS, path, String[])
+            for fn in _custom_funs_owned_by(path)
                 _unregister_task!(fn)
             end
             delete!(_CUSTOM_MODULES_LOADED, path)
@@ -109,7 +121,6 @@ function load_custom_modules!(; dev_dir::Union{String,Nothing} = nothing)
                 continue
             end
             try
-                before = _custom_task_keys()
                 # Tell register_task! which file (and tier) is registering, so a fun_name clash is
                 # judged rather than blindly overwritten — see PLUGINS_PLAN Decision 3. Cleared in a
                 # `finally` so a module that throws mid-include cannot leave the context set and make
@@ -123,7 +134,6 @@ function load_custom_modules!(; dev_dir::Union{String,Nothing} = nothing)
                 finally
                     _LOADING_SOURCE[] = nothing
                 end
-                _CUSTOM_MODULE_FUNS[path] = collect(setdiff(_custom_task_keys(), before))
                 _CUSTOM_MODULES_LOADED[path] = :ok
                 _CUSTOM_MODULES_MTIME[path]  = mtime(path)
                 push!(loaded, path)
@@ -135,6 +145,7 @@ function load_custom_modules!(; dev_dir::Union{String,Nothing} = nothing)
                 @warn "Failed to load custom module" path exception = (e, catch_backtrace())
             end
         end
+        _refresh_custom_module_funs!()
     end
     isempty(loaded)  || @info "Loaded custom modules"       count = length(loaded)
     isempty(removed) || @info "Unloaded deleted modules"    count = length(removed)
@@ -161,13 +172,90 @@ iteration order would otherwise reshuffle the panel on every reload.
 Note this reports LOADING only. A module that loaded fine but lost a `fun_name` clash still reports
 `"ok"` here, because it did load; why its task is absent from the UI is [`custom_task_clashes`](@ref).
 """
+# Changed on disk since it was `include`d — the running handler is not the file's (see
+# `_CUSTOM_MODULES_MTIME`). ANY change of mtime, not only a newer one: `tar -xzf` keeps the archive's
+# mtimes, so installing an OLDER ref replaces the file with an earlier mtime than the one loaded.
+# Callers hold `_CUSTOM_MODULES_LOCK`.
+function _custom_module_stale(path::AbstractString)::Bool
+    loaded = get(_CUSTOM_MODULES_MTIME, path, nothing)
+    loaded !== nothing && isfile(path) && mtime(path) != loaded
+end
+
+# The plugin directory a registering file sits in (`…/plugins/<plugin>`), read off the path itself so
+# it does not depend on which config dir resolved it. `nothing` for a hand-dropped module.
+function _plugin_root_of(path::AbstractString, plugin)::Union{Nothing,String}
+    plugin === nothing && return nothing
+    parts = splitpath(abspath(String(path)))
+    i = findlast(j -> parts[j] == plugin && j > 1 && parts[j-1] == "plugins", eachindex(parts))
+    i === nothing ? nothing : joinpath(parts[1:i]...)
+end
+
+"""
+    custom_task_stale_error(fun_name) -> Union{Nothing,String}
+
+Why this process must not RUN `fun_name`, or `nothing` when it may: the file that registered it has
+changed on disk since it was `include`d. The form is built from the new `.json` on every request, so
+running the old handler would execute new params against old code — reading a param the form no
+longer sends, or applying an old default — and finish without an error. Reported, never run.
+
+The case that makes this a dispatch check and not only a Settings chip is the detached runner: it
+outlives a backend restart, so after a plugin update the API process has the new handler (and shows
+nothing stale) while the runner still holds the old one. `nothing` for a built-in or an unknown name.
+"""
+function custom_task_stale_error(fun_name::AbstractString)::Union{Nothing,String}
+    src = lock(_CUSTOM_TASK_LOCK) do
+        get(_CUSTOM_TASK_SOURCE, String(fun_name), nothing)
+    end
+    src === nothing && return nothing
+    # A plugin's handler is every `.jl` of the plugin (all are `include`d — a helper file that registers
+    # nothing still defines code the task calls), so any of them changing makes it stale. A hand-dropped
+    # module is judged by its own file.
+    stale_path = lock(_CUSTOM_MODULES_LOCK) do
+        _custom_module_stale(src.path) && return src.path
+        root = _plugin_root_of(src.path, src.plugin)
+        root === nothing && return nothing
+        for k in sort!(collect(keys(_CUSTOM_MODULES_LOADED)))
+            path_inside(root, k) && _custom_module_stale(k) && return k
+        end
+        nothing
+    end
+    stale_path === nothing && return nothing
+    "Task $(fun_name) was updated on disk after this process loaded it ($(stale_path)) — " *
+    "restart to run the new version (with the task runner on: Restart, then Restart on the runner row)"
+end
+
+"""
+    _task_to_run(fun_name) -> CciaTask
+
+`_task_from_fun_name` for a site about to EXECUTE the task: also throws when the handler is stale
+(`custom_task_stale_error`). Resolving a task for its spec, pool or params stays `_task_from_fun_name`
+— only running the old handler against the new form is the wrong-result case.
+"""
+function _task_to_run(fun_name::AbstractString)::CciaTask
+    task = _task_from_fun_name(String(fun_name))
+    msg  = custom_task_stale_error(fun_name)
+    isnothing(msg) || error(msg)
+    task
+end
+
+"""
+    custom_modules_stale() -> Vector{String}
+
+The loaded module paths whose file changed on disk since it was `include`d, path-sorted. The runner
+returns this on `/modules/reload`, so the API server can say the RUNNER is stale — its own
+`custom_modules_report` only describes itself.
+"""
+custom_modules_stale()::Vector{String} = lock(_CUSTOM_MODULES_LOCK) do
+    sort!(String[k for (k, v) in _CUSTOM_MODULES_LOADED if v === :ok && _custom_module_stale(k)])
+end
+
 function custom_modules_report()
     lock(_CUSTOM_MODULES_LOCK) do
         sort!([(; path = k,
                  plugin = plugin_name_of(k),
                  status = v === :ok ? "ok" : "error",
                  error  = v === :ok ? nothing : String(v),
-                 stale  = mtime(k) > get(_CUSTOM_MODULES_MTIME, k, Inf),
+                 stale  = _custom_module_stale(k),
                  funNames = sort(get(_CUSTOM_MODULE_FUNS, k, String[])))
                for (k, v) in _CUSTOM_MODULES_LOADED
                if isfile(k)],   # a deleted-but-not-yet-reloaded file must not still report as loaded

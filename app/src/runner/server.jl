@@ -39,7 +39,9 @@ _runner_authorized(req::HTTP.Request)::Bool =
 #
 # 1: initial — tasks only, no chains, no on-disk spool.
 # 2: every route but /ping needs the API token. An adopted protocol-1 runner answers anyone.
-const RUNNER_PROTOCOL = 2
+# 3: `/modules/reload` reports `stale`, `/chains` reports `funs`, and `/submit` refuses a task whose
+#    module changed on disk since this runner loaded it. A protocol-2 runner runs the old handler.
+const RUNNER_PROTOCOL = 3
 
 # ── Subscriber fan-out ────────────────────────────────────────────────────────
 # Per-subscriber bounded queue drained by its own task, exactly as `api/src/server.jl` does. A task
@@ -315,6 +317,11 @@ function _runner_submit(body_bytes::Vector{UInt8})
     end
     isempty(treq.task_id)  && return _json(400, (; error = "taskId required"))
     isempty(treq.fun_name) && return _json(400, (; error = "funName required"))
+    # This runner outlives backend restarts, so it can hold an OLD handler for a plugin the API process
+    # has already reloaded. Refuse rather than run new params against old code: the API server then
+    # runs it itself, where the handler is current (`_submit_to_runner` → `:refused`).
+    stale = custom_task_stale_error(treq.fun_name)
+    isnothing(stale) || return _json(200, (; ok = false, error = stale))
 
     Threads.@spawn begin
         try
@@ -369,10 +376,15 @@ end
 # `promote_scratch`'s kept analysis, a plugin install, the Reload button — exists only in the API
 # server's registry until this runs, and a task submitted here fails as unknown. The API server's
 # reload forwards to it (`_load_custom_modules_everywhere!`, api/src/routes.jl).
+#
+# `stale` = files this process loaded whose disk copy has changed since: a reload skips them, so the
+# runner keeps the old handler until IT restarts — which a backend restart does not do. The API server
+# reports them, since its own staleness check describes only itself.
 function _runner_modules_reload()
     res = load_custom_modules!()
     _json(200, (; ok = true, loaded = res.loaded, removed = res.removed,
-                  failed = [(; path = p, error = m) for (p, m) in res.failed]))
+                  failed = [(; path = p, error = m) for (p, m) in res.failed],
+                  stale  = custom_modules_stale()))
 end
 
 function _runner_events(ws)
@@ -413,7 +425,9 @@ function _runner_handler(req::HTTP.Request, body_bytes::Vector{UInt8})
             # rather than being a second dialect anyone has to know about.
             route in ("/api/tasks", "/tasks")  && return _json(200, list_tasks())
             route in ("/api/pools", "/pools")  && return _json(200, sort(pool_status(), by = p -> p.name))
-            route == "/chains" && return _json(200, (; runs = runner_chain_claims()))
+            # `funs`: the task names the running chains still have to run — a plugin removal must
+            # not pull one out from under a chain that has not reached it yet (`active_chain_funs`).
+            route == "/chains" && return _json(200, (; runs = runner_chain_claims(), funs = active_chain_funs()))
             route in ("/api/tasks/recent", "/tasks/recent") &&
                 return _json(200, recent_tasks(; since = get(HTTP.queryparams(uri), "since", "")))
             route == "/api/health" && return _json(200, (; ok = true, version = "CeceliaRunner"))

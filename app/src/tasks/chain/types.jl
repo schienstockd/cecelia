@@ -109,6 +109,8 @@ ChainTemplate(name, nodes, edges) = ChainTemplate(name, nodes, edges, String[])
 # On-disk (run.json) and on-wire (chain events) form is the lowercase name via
 # `Base.string(::ChainNodeStatus)`; `parse_chain_node_status` reads it back from disk.
 @enum ChainNodeStatus NODE_PENDING NODE_QUEUED NODE_RUNNING NODE_DONE NODE_FAILED NODE_CANCELLED NODE_SKIPPED NODE_WAITING
+# The terminal states named above, as one value — a step in one of these will not run its task again.
+const NODE_TERMINAL = (NODE_DONE, NODE_FAILED, NODE_CANCELLED, NODE_SKIPPED)
 const _NODE_STATUS_STR = Dict(
     NODE_PENDING   => "pending",
     NODE_QUEUED    => "queued",
