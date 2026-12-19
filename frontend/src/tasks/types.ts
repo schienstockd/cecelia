@@ -197,6 +197,7 @@ export interface TaskDef {
                         // "Correct", …). Presentational; see utils/taskGroups.ts + docs/MODULES.md.
   env: string[]
   params: ParamDef[]
+  composite?: string[]  // a composite's step fun_names, in run order (app/src/tasks/task/composite.jl)
   resource_pool?: string  // default resource profile for this task
   // Cluster job defaults when `env` lists "hpc" (docs/todo/HPC_PLAN.md; utils/hpcRun.ts).
   hpc?: { cpus?: number; mem_gb?: number; gpus?: number; walltime_min?: number; mem?: HpcMemModel[] }

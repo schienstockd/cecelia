@@ -34,9 +34,30 @@ function rank(title: string): number {
 }
 
 /**
+ * Label order, except that a composite sits directly BEFORE the first of its own steps found in the
+ * same group, so every "X + measure" lands just ahead of its plain "X" on every page. Plain alphabetical
+ * order paired them only by accident of wording: "Cellpose segment + measure" sorted before "Cellpose
+ * segmentation" but "Ridge segmentation + measure" after "Ridge segmentation". The composite comes
+ * first because it is the usual run, and the page opens on the first function. Hidden steps are
+ * skipped, so the chain palette (which lists them) orders like the module page (which doesn't). Also
+ * the order of an ungrouped list, so a single-group page pairs them the same way.
+ */
+export function sortTaskDefs(defs: TaskDef[]): TaskDef[] {
+  const byFun = new Map(defs.map(d => [d.fun_name, d]))
+  const key = (d: TaskDef): [string, number] => {
+    const anchor = d.composite?.map(f => byFun.get(f)).find(s => s && s !== d && !s.hidden)
+    return anchor ? [anchor.label, 0] : [d.label, 1]
+  }
+  return [...defs].sort((x, y) => {
+    const [ax, rx] = key(x), [ay, ry] = key(y)
+    return ax.localeCompare(ay) || rx - ry || x.label.localeCompare(y.label)
+  })
+}
+
+/**
  * Group defs under their `group` heading. Returns `null` when headings would not help — fewer than
  * two distinct groups — so the caller renders the flat list it already has. Within a group, defs keep
- * label order.
+ * label order, each composite just ahead of its step (`sortTaskDefs`).
  */
 export function groupTaskDefs(defs: TaskDef[]): TaskGroup[] | null {
   const byTitle = new Map<string, TaskDef[]>()
@@ -48,6 +69,6 @@ export function groupTaskDefs(defs: TaskDef[]): TaskGroup[] | null {
   if (byTitle.size < 2) return null
   return [...byTitle.entries()]
     .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-    .map(([title, ds]) => ({ title, defs: [...ds].sort((x, y) => x.label.localeCompare(y.label)) }))
+    .map(([title, ds]) => ({ title, defs: sortTaskDefs(ds) }))
 }
 
