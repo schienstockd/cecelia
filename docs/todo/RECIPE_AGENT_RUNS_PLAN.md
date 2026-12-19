@@ -1,10 +1,13 @@
-# Recipe agent runs — one guide run per non-intravital recipe, to drive new MCP tools on untested paths
+# Recipe agent runs — autonomous analysis, one run per non-intravital recipe
 
 **Status:** **first round run** (2026-12-19): P0 built, P1 run (all three recipes finished), P2
-filed. **None of the nine tools was reached in any run**, so the stop rule says nothing, and the
-guides not leading to them is the finding (Decision 6). The restart rule pauses until the
-guides lead there or the maintainer allows the brief to name them (*What would change this plan*). Entries:
-`docs/validation/runs/2026-12-19-recipe-*.md`.
+filed. Entries: `docs/validation/runs/2026-12-19-recipe-*.md`. **Re-scoped 2026-12-19:** round 1
+reached none of the nine ROI, viewer and canvas tools, because they are for showing a person
+something and an agent analysing alone has no reason to call them. Those tools moved to
+[`CODRIVE_RUNS_PLAN.md`](CODRIVE_RUNS_PLAN.md) (scripted user asks against the live app). This
+plan now tests **autonomous analysis only**: whether an agent gets from a recipe's question to a
+finished, supported answer with the MCP tools, and which tool errors and dead ends it meets on the
+way. Round 2 waits on *Before round 2* (P0).
 Reopens [`GUIDE_RUNS_PLAN.md`](GUIDE_RUNS_PLAN.md) narrowly, as a plumbing check, not as the reasoning score that
 [`SYNTHETIC_AUDIT_VERDICT.md`](SYNTHETIC_AUDIT_VERDICT.md) §3 dropped. Started from an outside review
 that asked for "a pre-release behavioural eval" of the agent tools.
@@ -12,9 +15,11 @@ that asked for "a pre-release behavioural eval" of the agent tools.
 ## Goal
 
 Run an agent once through each recipe that no agent and no end-to-end known-answer test has touched
-yet, using only the MCP tools a user's install gives it (`run_app.py`, no shell). Each run should turn
-up **tool errors, refusals and dead ends**, the same kind as #2945–#2948. It does not score the
-analysis.
+yet, using only the MCP tools a user's install gives it (`run_app.py`, no shell), on a project that
+**has a question**. Each run should turn up **tool errors, refusals and dead ends**, the same kind
+as #2945–#2948, and records the last step it reached and whether its answer is backed by saved
+evidence (`check_claim`). It does not score the analysis, except where an answer key exists
+(migration).
 
 ## Why now
 
@@ -74,7 +79,9 @@ analysis.
    or ex vivo movie with a structure channel; the maintainer names one when it exists, and it gets a
    `guide_projects.json` entry then. Not a `NEEDS.toml` request: that list is for data a test skips
    on. A run on intravital data relabelled as this recipe would only repeat intravital.
-6. **A clean run counts only if it reached the new tools.** Nothing in the briefs points at them, and
+6. **Superseded 2026-12-19: the nine tools moved to [`CODRIVE_RUNS_PLAN.md`](CODRIVE_RUNS_PLAN.md).**
+   An autonomous run is no longer judged on them; its record still lists them, for comparison.
+   The decision as round 1 ran it: **a clean run counts only if it reached the new tools.** Nothing in the briefs points at them, and
    none of the four recipe guides in `mcp/cecelia_mcp/guides.json` names any of them. Only the
    `which-plot` guide names `add_to_canvas` (checked 2026-12-18). The checklist, by name in
    `mcp/cecelia_mcp/tools.json`:
@@ -153,9 +160,10 @@ analysis.
 
 ### P1 — the three runs
 
-Migration, then few-marker, then multiplex, each after the previous record has been read. Stop the
-round after two runs if both found nothing **and** both reached most of the tools in scope for that run (Decision 6: the nine reachable ones, less
-the tools its record lists as out of scope).
+Migration, then few-marker, then multiplex, each after the previous record has been read. Round 1
+used this stop rule: stop after two runs if both found nothing **and** both reached most of the
+tools in scope for that run (Decision 6). From round 2, a run counts if it reached the recipe's last
+step; stop the round after two that did and found nothing.
 
 **Round 1 (2026-12-19)** — $9.13 in all, of which $4.27 on four attempts that did not count: one hit the org spend limit, three hit harness faults (AI off on a
 fresh dev dir, copies without the store's `OME/`, measured copies without their run log). A fourth
@@ -168,8 +176,9 @@ counted runs:
 | few-marker | $1.17 | segment | stopped by choice: the set is a scanner test with no question | #3138 |
 | multiplex | $2.21 | segment (again), cluster, graph, interactions, regions, board | finished | #3137, #3138, #3139; segmenting again (below) |
 
-The ROI, viewer and canvas tools were reached by none. Few-marker needs a project with a question
-before it can reach past segmentation. **The multiplex copy sent the agent to segment again**: its
+The ROI, viewer and canvas tools were reached by none, which led to the split (Status). Few-marker
+needs a project with a question before it can reach past segmentation: the maintainer names one,
+or few-marker drops out of round 2. **The multiplex copy sent the agent to segment again**: its
 `cells` set was segmented on DAPI + CD45 alone, so the epithelium is only partly outlined, and the
 agent said so. Under the rule in *What would change this plan*, that is the finding. The next round
 starts from a crop whose segmentation uses the epithelial markers as well.
@@ -193,17 +202,17 @@ last step that worked, so the next round starts from there.
 - **If the runs that reached the new tools found nothing** (the P1 stop rule): first contact is not
   where the bugs are either. Stop; leave plumbing to the deterministic MCP tests
   (`mcp/tests/test_server.py`). Runs that did not reach them say nothing either way.
-- **If a round reaches none of the nine tools** (round 1 did): the restart rule pauses. The next
-  round runs only once the recipe guides lead to the tools, or the maintainer allows the brief to
-  name them, which would make it a different run from the one P1 describes. Until then, another round
-  would spend ~$5–9 and say nothing about the tools.
+- **If a round reaches none of the nine tools** (round 1 did): settled by the split. Those tools
+  are tested by scripted asks ([`CODRIVE_RUNS_PLAN.md`](CODRIVE_RUNS_PLAN.md)), not by steering an
+  autonomous brief toward them.
 - **If the multiplex run on the segmented crop still cannot reach the label tools in budget:** read
   the trace first. If it segmented again, that is the finding (the guide or the copy sent it there);
   otherwise record the last step that worked. Don't raise the budget.
 
 ## Open for the maintainer
 
-- **Approval-only tools in the round.** Either mode that offers `replace_gate`, `run_scratch`,
+- **Approval-only tools in the round.** Moved to [`CODRIVE_RUNS_PLAN.md`](CODRIVE_RUNS_PLAN.md)
+  Decision 6; kept here as round 1's reasoning. Either mode that offers `replace_gate`, `run_scratch`,
   `promote_scratch` and `record_roi_movies` changes more than those four, and no one would approve
   the calls:
   - **GUI mode** (`CECELIA_MCP_GUI`) locks to the project last opened in the run's backend instead of
