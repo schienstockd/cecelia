@@ -109,6 +109,9 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
     new_props = joinpath(task_dir, "labelProps", h5ad_filename)
     prune_stale_clustfeatures!(new_props; on_log = on_log)
     prune_stale_hmmfit!(new_props; on_log = on_log)
+    # …and those runs' QC. Not inside the composite that snapshotted them: QC has no copy, so its
+    # restore prunes once it knows which columns came back (carry_over.jl)
+    _carryover_from_this_run(task_dir, params) || prune_stale_cell_run_qc!(img, p.outputValueName; on_log = on_log)
 
     # QC (advisory): bank the objective cell count so cohort stats can later flag anomalies. A count
     # of 0 (measured nothing) is the one unambiguous problem → an advisory finding. Read the count

@@ -427,8 +427,8 @@ end
 `mean_intensity_0.mean`) replaced by its channel NAME on the image whose channel names are `chans`
 (`CD4`, `nuc_CD4`, `CD4.mean`). Everything else is returned unchanged — including a raw column past the
 registered names, or when `chans` is `nothing`/empty (nothing to name it by; every image then agrees by
-index, as before). A name that a real column in `shadow` already carries (a channel called `area`) stays
-raw, so the result always resolves back to the same column.
+index, as before). A name that a real column in `shadow` already carries (a channel called `area`, or
+its per-track `area.mean`) stays raw, so the result always resolves back to the same column.
 """
 function canonical_channel_columns(cols, chans; shadow=())::Vector{String}
     out = String.(collect(cols))
@@ -442,7 +442,8 @@ function canonical_channel_columns(cols, chans; shadow=())::Vector{String}
         count(==(lc[sp.idx + 1]), lc) > 1 && continue           # duplicated name: the index is the only identity
         name = _channel_label("$(sp.head)$(sp.idx)", cs) * sp.tail
         base = name[1:end-ncodeunits(sp.tail)]
-        lowercase(base) in sh && continue
+        # `area` shadows channel `area`; on a track table `area.mean` shadows `area.mean` too
+        (lowercase(base) in sh || lowercase(name) in sh) && continue
         out[k] = name
     end
     out

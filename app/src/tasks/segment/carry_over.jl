@@ -145,13 +145,13 @@ function _run_task(task::SegmentCorrectCarryOverRestore, img::CciaImage, params:
 
     if !isfile(snap_path)
         on_log("[INFO] No snapshot at $snap_path — restore is a no-op (snapshot phase skipped or first run).")
-        prune_stale_hmm_qc!(img, p.valueName; on_log = on_log)   # nothing comes back: what measure dropped is gone
+        prune_stale_cell_run_qc!(img, p.valueName; on_log = on_log)   # nothing comes back: what measure dropped is gone
         return Dict{String,Any}("valueName" => p.valueName, "nRowsCarried" => 0, "nColsCarried" => 0)
     end
 
     if !_carryover_from_this_run(task_dir, params)
         on_log("[WARN] Snapshot at $snap_path is not from this 'Correct labels + measures' run — not restoring it.")
-        prune_stale_hmm_qc!(img, p.valueName; on_log = on_log)
+        prune_stale_cell_run_qc!(img, p.valueName; on_log = on_log)
         return Dict{String,Any}("valueName" => p.valueName, "nRowsCarried" => 0, "nColsCarried" => 0)
     end
 
@@ -174,7 +174,7 @@ function _run_task(task::SegmentCorrectCarryOverRestore, img::CciaImage, params:
         on_log = on_log, on_progress = on_progress, on_process = on_process)
     ok || return nothing
     _carryover_restore_sidecars!(task_dir, labelprops; on_log = on_log)
-    prune_stale_hmm_qc!(img, p.valueName; on_log = on_log)   # not restored = gone; measureLabels can't tell
+    prune_stale_cell_run_qc!(img, p.valueName; on_log = on_log)   # not restored = gone; measureLabels left them
     on_progress(2, 2)
 
     n_rows, n_cols_carried, n_cols_skipped = _carryover_counts(result_file, ("nRowsCarried", "nColsCarried", "nColsSkipped"), on_log)

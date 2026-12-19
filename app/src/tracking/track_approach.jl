@@ -9,7 +9,7 @@
 # not to one partner. Read it that way.
 
 # The contacts column grammar `<pt>.cell.<kind>#<target>` for readers that need the pop type and
-# target back (`_CONTACT_RE` in analysis_runs.jl is `contact_col_regex("contact")`). Name-class
+# target back (`_CONTACT_RE` in tasks/spatialAnalysis/contact_targets.jl is `contact_col_regex("contact")`). Name-class
 # checks like `_SPATIAL_NUMERIC_MEASURE` (track_props.jl) only test membership and keep their own.
 contact_col_regex(kind::AbstractString) = Regex("^([A-Za-z]+)\\.cell\\.$(kind)#(.+)\$")
 

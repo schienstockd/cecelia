@@ -63,21 +63,33 @@ end
         props = joinpath(img._dir, "labelProps", "imp.h5ad")
         measure = Dict{String,Any}("outputValueName" => "imp")
 
-        # (1) an aborted correction run left its snapshot behind: a plain re-measure still prunes
+        q(fun, k) = (f = Cecelia.qc_path(img, fun, k); mkpath(dirname(f)); write(f, "{}"); f)
+
+        # (1) an aborted correction run left its snapshot behind: a plain re-measure still prunes —
+        # the records, and the dropped runs' QC (per run, and the legacy bare-`vn` one)
         _seed_runs!(props)
         mkpath(dirname(Cecelia._carryover_snapshot_path(img._dir)))
         write(Cecelia._carryover_snapshot_path(img._dir), "{}")
+        run_qc = [q("clustPops.cluster", "imp.k1"), q("clustPops.cluster", "imp"), q("behaviour.hmm_states", "imp.tc"),
+                  # every other cell-table family's QC: the fresh table carries none of their columns
+                  q("spatialAnalysis.detectAggregates", "imp.single"), q("spatialAnalysis.detectAggregates", "imp"),
+                  q("spatialAnalysis.aggregatesMeshes", "imp"), q("spatialAnalysis.cellContacts", "imp"),
+                  q("spatialAnalysis.contactsMeshes", "imp"), q("clustRegions.lensQuery", "imp"),
+                  q("behaviour.motif_discovery", "imp")]
         @test Cecelia._run_task(Cecelia.MeasureLabels(), img, measure; on_log = _ -> nothing) !== nothing
         @test !("live.cell.hmm.state.tc" in col_names(label_props(props); data_type = :obs))
         @test Cecelia.hmm_fit_entry(props, "tc") === nothing
         @test Cecelia._clustfeatures_entry(props, "k1") === nothing
+        @test !any(isfile, run_qc)
 
         # (2) the composite's phases: snapshot → re-measure → restore — columns and records both back
         _seed_runs!(props)
         cparams = Dict{String,Any}("valueName" => "imp", Cecelia.COMPOSITE_RUN_ID_KEY => "run-a")
+        # the executor hands every step the run id (`composite.jl`), the re-measure too
+        cmeasure = merge(measure, Dict{String,Any}(Cecelia.COMPOSITE_RUN_ID_KEY => "run-a"))
         @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverSnapshot(), img, cparams;
                                 on_log = _ -> nothing) !== nothing
-        @test Cecelia._run_task(Cecelia.MeasureLabels(), img, measure; on_log = _ -> nothing) !== nothing
+        @test Cecelia._run_task(Cecelia.MeasureLabels(), img, cmeasure; on_log = _ -> nothing) !== nothing
         @test Cecelia.hmm_fit_entry(props, "tc") === nothing          # pruned with its column…
         @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverRestore(), img, cparams;
                                 on_log = _ -> nothing) !== nothing
@@ -94,14 +106,16 @@ end
         Cecelia.put_props_sidecar_entry!(Cecelia._carryover_sidecar_path(img._dir, "hmmfit"), "gone",
                                          Dict("numStates" => 3))
         # …and so does that run's QC, once the restore settles which columns are back
-        hq(k) = (f = Cecelia.qc_path(img, "behaviour.hmm_states", k); mkpath(dirname(f)); write(f, "{}"); f)
+        hq(k) = q("behaviour.hmm_states", k)
         gone_qc, tc_qc = hq("imp.gone"), hq("imp.tc")
-        @test Cecelia._run_task(Cecelia.MeasureLabels(), img, measure; on_log = _ -> nothing) !== nothing
+        cgone_qc, k1_qc = q("clustPops.cluster", "imp.gone"), q("clustPops.cluster", "imp.k1")
+        @test Cecelia._run_task(Cecelia.MeasureLabels(), img, cmeasure; on_log = _ -> nothing) !== nothing
         @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverRestore(), img, cparams;
                                 on_log = _ -> nothing) !== nothing
         @test Cecelia.hmm_fit_entry(props, "gone") === nothing
         @test Cecelia.hmm_fit_entry(props, "tc") !== nothing
         @test !isfile(gone_qc) && isfile(tc_qc)
+        @test !isfile(cgone_qc) && isfile(k1_qc)               # cluster QC the same way
 
         # (4) the real composite hands its steps one run id, so its own restore is accepted
         _seed_runs!(props)
@@ -119,7 +133,7 @@ end
         _seed_runs!(props)
         @test Cecelia._run_task(Cecelia.SegmentCorrectCarryOverSnapshot(), img, cparams;
                                 on_log = _ -> nothing) !== nothing
-        @test Cecelia._run_task(Cecelia.MeasureLabels(), img, measure; on_log = _ -> nothing) !== nothing
+        @test Cecelia._run_task(Cecelia.MeasureLabels(), img, cmeasure; on_log = _ -> nothing) !== nothing
         stale_qc = hq("imp.tc")                                 # its run's columns won't come back
         for other in (Dict{String,Any}("valueName" => "imp"),
                       Dict{String,Any}("valueName" => "imp", Cecelia.COMPOSITE_RUN_ID_KEY => "run-b"))
