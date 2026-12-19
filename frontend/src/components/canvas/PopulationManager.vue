@@ -36,6 +36,7 @@ import { parseFilterValues, filterSummary } from '../../utils/filterPopForm'
 import { termsToSpec, specToTerms, booleanSpecValid, booleanSummary,
          type BooleanTerm } from '../../utils/booleanPopForm'
 import { popNameError, popPath, isInSubtree, nextClusterPopName, popDisplayLabels } from '../../utils/popName'
+import { pooledNoteText } from '../../utils/popChanges'
 import { claudeProposal } from '../../utils/authorStamp'
 import { useInlineEdit } from '../../composables/useInlineEdit'
 import { useWindowListener } from '../../composables/useKeepAlive'
@@ -255,6 +256,8 @@ async function convertGate(p: FlatPop) {
 // cluster belongs to AT MOST ONE pop (ticking it into B moves it off A) — mirrors old R
 // setClusterForPop. Writes go set-wide via the store's mirrorUids. ────────────────────────────
 const clusterMode = computed(() => isClusterPopType(props.popType))
+// a tree mirrored to the run's other images counts over all of them (the store pools the stats) — say so
+const pooledNote = computed(() => pooledNoteText(g.mirrorUids.length + 1, g.mirrorUids.length ? g.pooledCounted : 0))
 const POP_PALETTE = POPULATION_PALETTE
 // PER-RUN scoping (cluster mode): a run's populations are exactly the pops whose filter targets THIS
 // run's `clusters.{suffix}` column. The store holds every run's pops for the segmentation in ONE
@@ -628,7 +631,7 @@ function addMenuPopsToKiwi() {
 </script>
 
 <template>
-  <CanvasSidePanel :count="visiblePops.length" :scope="scope" :vis="vis" :readout="readout" :docked="docked"
+  <CanvasSidePanel :count="visiblePops.length" :note="pooledNote" note-tip="Counts summed over these images" :scope="scope" :vis="vis" :readout="readout" :docked="docked"
                         :manual-apply="manualApply" :has-staged="hasStaged"
                         :staged-change-count="stagedChangeCount" :reloadable="reloadable"
                         @update:scope="emit('update:scope', $event)" @update:vis="emit('update:vis', $event)"

@@ -56,6 +56,8 @@ const props = withDefaults(defineProps<{
   title?: string
   icon?: string                    // header icon (an icon class, e.g. 'pi-database')
   count?: number | string          // shown at the right of the header (population count)
+  note?: string                    // a short muted scope note after the title (`8 images`), `noteTip` on hover
+  noteTip?: string
   width?: number                   // px; a wider list (the model vault's table) needs more room
   // when provided, the global/local footer renders (every manager passes it — see the header)
   scope?: 'global' | 'local'
@@ -82,7 +84,7 @@ const props = withDefaults(defineProps<{
   // The header chevron folds the LIST only (open by default, remembered per profile under `listKey`),
   // so a long list can be put away to reach the options and footer below it — docked or floating.
   listKey?: string
-}>(), { title: 'Populations', icon: 'pi-sitemap', count: undefined, width: 300, scope: undefined,
+}>(), { title: 'Populations', icon: 'pi-sitemap', count: undefined, note: undefined, noteTip: undefined, width: 300, scope: undefined,
         vis: undefined, optionsSections: undefined, readout: emptyReadout, docked: false,
         manualApply: null, hasStaged: false, stagedChangeCount: 0, reloadable: null,
         listKey: undefined })
@@ -153,6 +155,7 @@ function onHeaderDown(e: MouseEvent) { if (!props.docked) startDrag(e) }
     <div class="csp-header" @mousedown.prevent="onHeaderDown">
       <i class="pi" :class="icon" />
       <span class="csp-title">{{ title }}</span>
+      <span v-if="note" class="csp-note cc-muted cc-fs-xs" v-tooltip.bottom="noteTip">{{ note }}</span>
       <span v-if="count !== undefined" class="csp-count">{{ count }}</span>
       <button class="csp-fold cc-btn cc-btn-bare cc-btn-icon" v-tooltip.left="collapsed ? 'Show list' : 'Fold list'"
               :aria-expanded="!collapsed" @mousedown.stop @click.stop="listOpen = !listOpen">
