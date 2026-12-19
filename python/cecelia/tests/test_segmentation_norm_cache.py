@@ -174,5 +174,50 @@ class NormParamsCacheTest(unittest.TestCase):
         self.assertEqual(self._call(), want)
 
 
+
+class DeepPyramidWindowTest(unittest.TestCase):
+    """#3137: a small image whose writer pyramids it down below ~10 x 10. The lowest level then holds
+    fewer than the `> 100` non-zero voxels a window needs, so EVERY channel came back without one and
+    `_refuse_unwindowed_signal` stopped the run — on a 929 x 1312 crop, 8 levels, lowest 8 x 11."""
+    MODEL = {'cellChannels': [0], 'nucChannels': [1], 'normalise': 99.0}
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dims = _Dims('TCZYX', (1, 3, 1, 128, 96))
+        self.seg = SegmentationUtils({'taskDir': self._tmp.name}, self.dims)
+        rng = np.random.default_rng(3)
+        full = rng.integers(1, 250, size=(1, 3, 1, 128, 96)).astype(np.uint8)
+        full[:, 2] = 0                                   # a genuinely empty channel
+        # 2x strided downsampling, like a pyramid writer: 128x96 → … → 8x6 (48 px)
+        self.levels = [full]
+        while self.levels[-1].shape[-2] > 8:
+            self.levels.append(self.levels[-1][..., ::2, ::2])
+        assert self.levels[-1].shape[-2:] == (8, 6), self.levels[-1].shape
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_every_channel_with_signal_gets_a_window(self):
+        got = self.seg._compute_norm_params(self.levels, self.MODEL)
+        self.assertEqual(set(got), {0, 1}, 'a deep pyramid must not leave signal unwindowed')
+
+    def test_the_window_comes_from_the_coarsest_level_that_has_enough_pixels(self):
+        """Same statistic as a pyramid whose lowest level is already big enough: the coarsest level
+        with > 100 non-zero voxels — here 16 x 12 = 192."""
+        got = self.seg._compute_norm_params(self.levels, self.MODEL)
+        want = self.seg._compute_norm_params(self.levels[:-1], self.MODEL)
+        self.assertEqual(self.levels[-2].shape[-2:], (16, 12))
+        self.assertEqual(got, want)
+
+    def test_a_genuinely_empty_channel_still_gets_none(self):
+        got = self.seg._compute_norm_params(self.levels, {'cellChannels': [2], 'normalise': 99.0})
+        self.assertEqual(got, {})
+
+    def test_the_walk_stops_at_the_read_budget(self):
+        """An empty channel must not pull a slide scan's full-res level into memory to prove it."""
+        self.seg.MAX_WINDOW_LEVEL_VOXELS = 100          # the 8 x 6 level only
+        self.assertEqual(self.seg._compute_norm_params(self.levels, self.MODEL), {})
+
+
 if __name__ == '__main__':
     unittest.main()
