@@ -276,11 +276,10 @@ const PLUGIN_PYTHON_SUBDIR = "python"
     plugin_python_dirs(roots = plugin_roots()) -> Vector{String}
 
 Each plugin root's shared `python/` folder that exists, in `roots`' order — the ONE list both
-`run_py`'s `PYTHONPATH` (`_custom_modules_pydirs`) and a plugin step's code hash
-(`plugins_python_files`) are built from, so every plugin package a PLUGIN step's runner can import is
-in its hash. Not hashed: these packages in a hand-dropped step's stamp, and the `<config_dir>/modules`
-root ahead of them on `PYTHONPATH`, for either tier — Python imported from there is not followed
-(`module_code_files`).
+`run_py`'s `PYTHONPATH` (`_custom_modules_pydirs`) and a custom step's code hash
+(`plugins_python_files`) are built from, so every plugin package a custom step's runner — plugin or
+hand-dropped — can import is in its hash. Not hashed: the `<config_dir>/modules` root ahead of them on
+`PYTHONPATH`, for either tier — Python imported from there is not followed (`module_code_files`).
 """
 plugin_python_dirs(roots::AbstractVector{<:AbstractString} = plugin_roots())::Vector{String} =
     String[d for d in (joinpath(p, PLUGIN_PYTHON_SUBDIR) for p in roots) if isdir(d)]
