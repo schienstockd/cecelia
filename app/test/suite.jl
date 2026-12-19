@@ -663,6 +663,7 @@ include(joinpath(@__DIR__, "suite", "segmentation_selection.jl"))
 # inside this file's aggregating testset scope, so any helpers defined earlier in suite.jl
 # are still in scope for the tracking fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "tracking.jl"))
+include(joinpath(@__DIR__, "suite", "motility_snapshot.jl"))   # every motility output on two planted track tables
 include(joinpath(@__DIR__, "suite", "track_colour_built_cols.jl"))
 include(joinpath(@__DIR__, "suite", "track_built_cols_both_ways.jl"))   # built track columns on a plot; x.mean + x.1 gates
 include(joinpath(@__DIR__, "suite", "card_features_as_clustered.jl"))   # cards read a pooled run's features as it did
