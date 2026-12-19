@@ -6,6 +6,9 @@ this just asserts the wiring: e.g. `get_repl_api` is exposed as a tool, not mere
 `mcp` in the env, so it runs under `pixi run test-mcp`.
 """
 import asyncio
+import json
+import pathlib
+import re
 import unittest
 import unittest.mock
 
@@ -1308,7 +1311,7 @@ class ReadOutputFiltersTest(unittest.TestCase):
     result down to what was asked; the default is unchanged, and an unknown name is an error naming the
     valid ones, never an empty result."""
 
-    META = {"image": {"uid": "i1", "name": "a", "note": "n", "channels": ["GFP"],
+    META = {"image": {"uid": "i1", "name": "a", "note": "n", "channelNames": ["GFP"],
                       "acquisition": {"lasers": [1, 2]}, "runLog": ["x"] * 3}}
 
     CLUSTERS = {
@@ -1339,19 +1342,47 @@ class ReadOutputFiltersTest(unittest.TestCase):
         with unittest.mock.patch.object(server._client, "get_cluster_summary", lambda *a: self.CLUSTERS):
             return server.get_cluster_summary("p", **kw)
 
+    # the top-level keys `GET /api/images/meta` returned for a multiplex image on 2026-12-20 (slot 3)
+    REAL_KEYS = {
+        "acquisition", "acquisitionMissing", "activeLabelSet", "activeValueName", "attr", "branchLabels",
+        "channelNames", "cleanupFacts", "clusterSuffixes", "cropSource", "dataSource", "derivedFrom",
+        "extraMeta", "filepath", "filepaths", "gatedValueNames", "included", "intensitySources",
+        "labelPropsNames", "labels", "name", "note", "oriPath", "patternSuffixes", "physicalSizeUnit",
+        "physicalSizeX", "physicalSizeY", "physicalSizeZ", "physicalSizeZCorrected", "proximitySuffixes",
+        "qc", "rating", "regionEdgeSuffixes", "regionSuffixes", "roiSuffixes", "runLog", "sizeC", "sizeT",
+        "sizeZ", "spatialGraphs", "statsSuffixes", "status", "timeIncrement", "timeIncrementUnit",
+        "trackValueNames", "uid"}
+
+    def test_image_info_doc_names_only_real_keys(self):
+        # an agent's first `fields` call copies the docstring: a key named there that the record does
+        # not have fails that call (#3138: every agent run asked for "channels")
+        doc = server.get_image_info.__doc__
+        head = doc.split("and for a crop")[0]
+        example = re.search(r"e\.g\. (\[[^\]]*\])", doc).group(1)
+        named = set(re.findall(r"`(\w+)`", head)) | set(json.loads(example))
+        self.assertTrue(named)
+        self.assertEqual(named - self.REAL_KEYS, set())
+
+    def test_other_tools_point_at_real_image_info_keys(self):
+        # `get_module_params`' table sends an agent to "get_image_info → `<key>`" for a param's candidates
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        pointed = set(re.findall(r"get_image_info → `(\w+)`", src))
+        self.assertTrue(pointed)
+        self.assertEqual(pointed - self.REAL_KEYS, set())
+
     def test_image_info_default_is_every_field_but_the_note(self):
-        self.assertEqual(set(self._info()), {"uid", "name", "channels", "acquisition", "runLog"})
+        self.assertEqual(set(self._info()), {"uid", "name", "channelNames", "acquisition", "runLog"})
 
     def test_image_info_fields_returns_only_those_keys(self):
-        self.assertEqual(self._info(fields=["channels", "name"]), {"channels": ["GFP"], "name": "a"})
+        self.assertEqual(self._info(fields=["channelNames", "name"]), {"channelNames": ["GFP"], "name": "a"})
 
     def test_image_info_unknown_field_names_the_valid_ones(self):
         for bad in ("chanels", "note"):                    # the note stays get_image_notes'
             with self.assertRaises(server.ToolError) as cm:
-                self._info(fields=["channels", bad])
+                self._info(fields=["channelNames", bad])
             msg = str(cm.exception)
             self.assertIn(repr(bad), msg)
-            for k in ("acquisition", "channels", "runLog", "uid"):
+            for k in ("acquisition", "channelNames", "runLog", "uid"):
                 self.assertIn(k, msg)
 
     def test_cluster_summary_default_is_unchanged(self):
