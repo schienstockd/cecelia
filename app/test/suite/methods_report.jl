@@ -219,6 +219,16 @@ end
     # a caller that sends only some params (an agent's task:run) banks the default its run got ...
     @test Cecelia.fun_params_to_bank("clustRegions.cluster", base)["cellRegion"] == "blended"
     @test Cecelia.fun_params_to_bank("clustRegions.cluster", merge(base, Dict{String,Any}("cellRegion" => "nearest")))["cellRegion"] == "nearest"
+    # on a composite the banked default is the one the run takes — the first step's (`with_step_defaults`),
+    # not the `default` beside a later step's `absentDefault`; nor is it lost when that step has none
+    sel(k; kw...) = Dict{String,Any}("key" => k, "type" => "select", (String(a) => b for (a, b) in kw)...)
+    steps = Any[Dict{String,Any}("params" => Any[sel("m"; default = "A"), sel("n"; default = "A")]),
+                Dict{String,Any}("params" => Any[sel("m"; default = "B", absentDefault = "old"),
+                                                 sel("n"; absentDefault = "old")]),
+                Dict{String,Any}("params" => Any[])]
+    banked = Cecelia._params_to_bank(steps, Dict{String,Any}())
+    @test banked["m"] == "A" && banked["n"] == "A"
+    @test Cecelia._spec_field_by_key(steps, "absentDefault") == Dict{String,Any}("m" => "old", "n" => "old")
     # ... and a partial record banked before that reads what the name's finished run logged (blended),
     # not the absentDefault — on the set dir too, which keeps no log and asks its images' logs (`old` above,
     # logged on no image, stays the absentDefault there)
