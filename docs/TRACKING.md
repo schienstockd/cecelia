@@ -272,7 +272,7 @@ the composite
 
 | Layer | Path |
 |---|---|
-| Julia handler | `app/src/tasks/tracking/track_measures.jl` (`struct TrackMeasures`); `struct Track` + per-track measures in `app/src/tracking/track_metrics.jl` |
+| Julia handler | `app/src/tasks/tracking/track_measures.jl` (`struct TrackMeasures`); `struct Track` in `app/src/tracking/track_types.jl`; the measures in `app/src/tracking/port/` (*Track measure definitions*) |
 | Param spec | `app/src/tasks/tracking/track_measures.json` (`valueName`, `dims`, `forceRecompute`) |
 | Composite spec | `app/src/tasks/tracking/bayesian_track_measures.json` |
 
@@ -297,9 +297,9 @@ decision** governing every measure. It matters because a coarse/anisotropic z (t
 slices) often carries only **segmentation jitter**, not real migration — feeding it into the 3D
 turning angle + speed corrupts them (a fast cell appears to reverse). This was a real bug: on a
 z=5 µm / xy=0.5 µm, 8-slice set, 3D states came out `(slow/low-angle, …, fast/high-angle)` instead of
-the expected scanning(slow/high-angle) / directed(fast/low-angle). Our port is a **bit-exact**
-celltrackR match (verified by running celltrackR 1.2.2 on the same tracks → identical to 1e-16), so
-the fix is the input dimensionality, not the math.
+the expected scanning(slow/high-angle) / directed(fast/low-angle). The measures match
+celltrackR 1.2.2 run on the same tracks (identical to 1e-16), so the fix is the input
+dimensionality, not the math.
 
 `dims` param: **`auto` | `2D` | `3D`** (default `auto`). `detect_motion_dims(props_path, pixel_res,
 time_step)` (`track_measures.jl`, **cached by the h5ad mtime**) decides by testing whether z carries
@@ -321,23 +321,144 @@ surfaced **before running** via the run-form `motionDimsSelection` widget (which
 + warning; the user can override (e.g. force 3D). When resolved to 2D the tracks are collapsed to the
 in-plane (xy) axes before any measure is computed. The result dict carries `dims`/`dimsAuto`/`dimsReason`.
 
-### celltrackR port
+### Track measure definitions
 
-The measure functions are a Julia port of **celltrackR** (Wortel et al. 2021,
-doi:10.1016/j.immuno.2021.100003; GPL-2 only, which is not compatible with Cecelia's GPL-3). They
-are being replaced by a clean-room rewrite: [`todo/MOTILITY_REWRITE_PLAN.md`](todo/MOTILITY_REWRITE_PLAN.md). The attribution header is at the top of
-`tracking/track_metrics.jl` (`Track` + per-track measures) and `tasks/tracking/track_measures.jl`
-(per-cell measures + the task). celltrackR is **not** a runtime dependency — the port is pinned to it by
-**golden values cross-checked against celltrackR 1.2.2** in `app/test/runtests.jl` (the
-`Track measures (celltrackR golden)` testset, to 1e-6, plus single-step / single-position /
-zero-displacement edge cases). Ported: `trackLength`, `duration`, `speed`, `displacement`,
-`maxDisplacement`, `straightness`, `displacementRatio`, `outreachRatio`, `asphericity`,
-`overallAngle`, `meanTurningAngle`, `vecAngle`. **Not** ported: simulation (random walks,
-bootstrapping), MSD/autocorrelation, clustering, gap repair (btrack handles gap closing).
+This is the specification the motility functions are written against: formula, units, the value when a
+measure can't be computed, and which cell a per-step value belongs to. The methods are celltrackR's
+(Wortel et al. 2021, doi:10.1016/j.immuno.2021.100003) and the literature it cites; the values are
+pinned by **golden values from celltrackR 1.2.2** (`app/test/golden/celltrackr_golden.R` →
+`Track measures (celltrackR golden)`, `Track measure edge cases (celltrackR golden)` and the
+`diagnostics golden — …` testsets), by a **snapshot** of every output on two planted track tables
+(`app/test/golden/motility_snapshot.{jl,json}` → `motility snapshot — …`), and by a snapshot of the
+whole task on a real two-photon movie (`motility_task_snapshot.json`, the committed KDIeEm fixture). Where a convention below
+exists in no paper, the golden value is its source. The current implementation is a port of
+celltrackR's code (GPL-2 only, not compatible with Cecelia's GPL-3), being replaced by a clean-room
+rewrite: [`todo/MOTILITY_REWRITE_PLAN.md`](todo/MOTILITY_REWRITE_PLAN.md). celltrackR is not a runtime
+dependency.
 
-Edge-case conventions (match celltrackR, asserted in the golden test): `straightness` → `1.0`
-when `trackLength == 0`; `displacementRatio` → `NaN` when `maxDisplacement == 0`; `asphericity`
-→ `1.0` for <3 steps and `NaN` for 1-D; `vecAngle` clamps the cosine to `[-1, 1]`.
+Tolerance in all three: `isapprox(rtol = 1e-9, atol = 1e-6)`, with NaN equal to NaN; any angle gets
+`atol = 1e-4` degrees, because a truly zero angle through `acos` near 1 comes out at ~1e-6° under a
+different but correct order of operations.
+
+**Notation.** A track (`Track`, below) has `n` positions `p₁ … pₙ` (rows of `coords`, µm, `d` columns)
+at times `t₁ … tₙ` (sorted, in the task's time unit). Step `i` is `sᵢ = pᵢ₊₁ − pᵢ`, `i = 1 … n−1`.
+`|v|` is the Euclidean norm. The angle between two vectors `a`, `b` is
+`acos(clamp(â · b̂, −1, 1))` with `â = a/|a|`, and is **NaN when either has zero length**; measures
+report it in degrees.
+
+#### Per-track measures (`live.track.*`)
+
+| Measure | Function | Definition | n = 0 | n = 1 | n = 2 | Other "can't compute" |
+|---|---|---|---|---|---|---|
+| `trackLength` | `track_length` | Σ\|sᵢ\| | NaN | 0 | | |
+| `duration` | `track_duration` | tₙ − t₁ | 0 | 0 | | |
+| `speed` | `track_speed` | trackLength / duration | NaN | NaN | | NaN when duration = 0 (repeated timestamps) |
+| `displacement` | `track_displacement` | \|pₙ − p₁\| | 0 | 0 | | |
+| — | `max_displacement` | maxᵢ \|pᵢ − p₁\| | 0 | 0 | | |
+| `straightness` | `track_straightness` | displacement / trackLength (Beltman 2009's meandering index) | NaN | 1 | | **1** when trackLength = 0 |
+| `displacementRatio` | `track_displacement_ratio` | displacement / maxDisplacement | NaN | NaN | | NaN when maxDisplacement = 0 |
+| `outreachRatio` | `track_outreach_ratio` | maxDisplacement / trackLength | NaN | NaN | | NaN when trackLength = 0 |
+| `overallAngle` | `track_overall_angle` | angle(s₁, sₙ₋₁), degrees | NaN | NaN | **NaN** | NaN when s₁ or sₙ₋₁ has zero length |
+| `meanTurningAngle` | `track_mean_turning_angle` | mean of angle(sᵢ, sᵢ₊₁) over i = 1 … n−2, taken in radians and then converted to degrees | NaN | NaN | NaN | NaN steps (zero length) are left out of the mean; NaN only when every angle is NaN |
+| `asphericity` | `track_asphericity` | Σⱼ(λⱼ − λ̄)² / (d(d−1)λ̄²) over the eigenvalues λ of the sample covariance (n−1 denominator) of the positions, λ̄ their mean (Rudnick & Gaspari 1986) | 1 | 1 | 1 | **1** under 3 positions; NaN for d = 1 (checked first, so a 1-D track is NaN at any n); NaN when λ̄ = 0 (no spread) |
+
+`vec_angle(a, b)` is the angle above in **radians**; it is exported and has the same NaN rule.
+`n = 0` does not reach a task (a track has at least one cell) but is defined, so a direct caller gets
+the value in the table.
+
+#### Per-step values (`live.cell.*`), one per cell of the track
+
+Each value belongs to the cell **where the step ends**, so the vector has `n` entries:
+
+- **`step_speeds(tr)`** → `live.cell.speed`: entry 1 is NaN; entry `i ≥ 2` is `|sᵢ₋₁| / (tᵢ − tᵢ₋₁)`,
+  NaN when `tᵢ = tᵢ₋₁`. A missing frame lengthens `tᵢ − tᵢ₋₁`, so speed across a gap is still
+  distance over real time.
+- **`step_turning_angles(tr)`** → `live.cell.angle`: entries 1 and 2 are NaN; entry `i ≥ 3` is
+  `angle(sᵢ₋₂, sᵢ₋₁)` in degrees — the turn made at cell `i−1`, given to cell `i` so it lines up with
+  the step ending there. NaN when either step has zero length. Positions are taken as consecutive
+  whether or not a frame is missing between them.
+
+#### Ensemble diagnostics
+
+These read a cell table (`track_id`, `centroid_t` in **frames**, centroids in µm — `scale_centroids!`),
+grouped into time-sorted paths by `_track_paths` (`track_correction.jl`; untracked rows are dropped).
+Two positions are **consecutive** when their frame numbers differ by 1 (to `1e-6`). A **contiguous
+span** of `k` steps is `k + 1` positions in a row whose first and last frames differ by `k` — every
+frame in between is present.
+
+- **`track_msd(df, spatial; max_lag = 10)` → `(lag, msd, sem, n)`.** `max_lag` is raised to at least 1.
+  For each lag `L = 1 … max_lag`, every pair of positions `(pₖ, pₖ₊L)` of one track that is a
+  contiguous span of `L` steps contributes `|pₖ₊L − pₖ|²`: all overlapping pairs, every track pooled.
+  `msd` is their mean, `n` their count, `sem` = `_sem_from_moments(Σx, Σx², n)` (`track_diagnostics.jl`;
+  NaN under 2 samples). Lags with no pair are left out, so `lag` (Float64, in frames) can skip values;
+  no tracks → four empty vectors. MSD as the displacement measure: Beltman 2009.
+- **`track_autocorrelation(df, spatial; max_lag = 10)` → `(lag, acor, sem, n)`.** `max_lag` is raised
+  to at least 0. Per track, take the steps between consecutive positions, drop any of zero length, and
+  normalise the rest to unit vectors `ûₖ`. For lag `L = 0 … max_lag`, every pair `(ûₖ, ûₖ₊L)` whose
+  start frames differ by exactly `L` — `L` steps apart in that list and in time, so a missing frame or
+  a zero-length step in between breaks the span — contributes `clamp(ûₖ · ûₖ₊L, −1, 1)`. `acor` is the
+  mean (so lag 0 is 1), `sem` and `n` as for the MSD, lags with no pair left out.
+- **`plane_angle_profile(df, spatial; plane_z = nothing)` → `DataFrame(distance, angle)`.** 3D only:
+  with fewer than 3 spatial columns, or no tracks, an empty frame with those two columns. The plane is
+  horizontal at `z₀ = plane_z`, or the lowest z of any position when `nothing`. One row per step
+  between consecutive positions with non-zero length, tracks in ascending `track_id` and steps in time
+  order: `distance = |z_start − z₀|` (the step's START position), `angle = asin(|v_z| / |v|)` in degrees
+  (0–90, the argument clamped to [0, 1]). Unbiased 3D motion averages 32.7° (Beltman 2009).
+- **`drift_test(df, spatial; step_spacing = DRIFT_STEP_SPACING)` →
+  `(p, statistic, n, mean_step, drifting, step_spacing)`.** Per track, walk the steps between
+  consecutive positions in time order and keep one when its start frame is at least `step_spacing + 1`
+  frames after the start frame of the last kept step of that track (the first always qualifies); so
+  `step_spacing` counts frames **skipped**, and 0 keeps every step. `n` is the number kept and
+  `mean_step` their per-axis mean (NaN-filled when `n = 0`). With `n ≤ d + 1` (d = number of `spatial`
+  columns): `p` and `statistic` NaN, `drifting = false`. Otherwise Hotelling's one-sample T² of the `n × d`
+  step matrix against a zero mean (Hotelling 1931), via HypothesisTests' `OneSampleHotellingT2Test`:
+  `p = pvalue(test)`, `statistic = test.T²`, `drifting = p < DRIFT_ALPHA`. If the test throws (a singular
+  covariance — identical steps, or an axis that never moves) the result is the same as too few samples.
+  The roll-up passes x and y only.
+- **`analyze_cell_pairs(df, spatial)` → `DataFrame(track1, track2, angle, distance, n_shared)`.** One row
+  per pair of tracks, `track1 < track2`, rows in ascending (`track1`, `track2`) order. `angle` is the
+  angle in degrees between the two tracks' displacement vectors (last position − first), NaN when either
+  is zero. Shared timepoints are the frame numbers, rounded to integers, at which both tracks have a
+  position (a track with two positions at one rounded frame keeps the later one in time); `n_shared` is
+  their count, and `distance` is the minimum separation over them (`_dist`), NaN when there are none.
+  The analysis is Textor et al. 2011's.
+- **`find_duplicate_tracks(df, spatial; angle_deg = TRACK_DUP_ANGLE_DEG, dist_um = TRACK_DUP_DIST_UM,
+  min_shared = TRACK_DUP_MIN_SHARED, pairs = nothing)` → `Vector{TrackIssue}`.** Empty for an empty
+  `spatial`. `pairs` defaults to `analyze_cell_pairs(df, spatial)`. A pair is a duplicate when neither
+  angle nor distance is NaN and `angle ≤ angle_deg`, `distance ≤ dist_um`, `n_shared ≥ min_shared`.
+  With `keep, drop = minmax(track1, track2)`, the issue is
+  `TrackIssue("duplicate", Dict("op" => "track.remove", "trackIds" => [drop]), [keep, drop], t, pos,
+  severity, short, long)`, where `t` and `pos` are the first (earliest) frame and position of `drop`,
+  `severity = (dist_um − distance)/dist_um + (angle_deg − angle)/angle_deg`, `short` is
+  `"moves with track <keep> — <angle, 1 decimal>° apart, ≤<distance, 1 decimal> µm for <n_shared> frames"`
+  and `long` is `"Likely one cell tracked twice. Check them, then remove track <drop>."`. Sorted by
+  descending severity, ties in pair order (a stable sort).
+- **`track_pair_drift(pairs; far_quantile = 0.75, angle_thresh = 80.0)` →
+  `(mean_angle_far, n_far, drifting)`.** Over the pairs where neither angle nor distance is NaN:
+  `cut = quantile(distances, clamp(far_quantile, 0, 1))` (Statistics' default definition); the far pairs
+  are those with `distance ≥ cut`; `mean_angle_far` is their mean angle, `n_far` their count, and
+  `drifting = mean_angle_far < angle_thresh`. No usable pair → `(NaN, 0, false)`. Far-apart cells
+  moving independently average 90° (Textor 2011).
+
+#### Where the definitions deviate from celltrackR on purpose
+
+- **`overallAngle` under 3 positions is NaN** (celltrackR: 0). With one step there is no second step
+  to turn from; the edge-case golden records celltrackR's 0 and asserts NaN.
+- **A time gap is not a lag.** The MSD, the autocorrelation, the plane profile and the drift test use
+  only contiguous spans; celltrackR takes a track's positions as consecutive whatever their frames.
+  The two agree on gap-free tracks; the snapshot pins the gap behaviour.
+- **The drift test strides by frame number**, not by position in the track. Same agreement on
+  gap-free tracks; over a gap, a position stride samples steps further apart in time than asked.
+
+Not covered here, because they are Cecelia's own: the trailing-window measures (`track_windows.jl`),
+approach speed (`track_approach.jl`), and the diagnostics roll-up, its findings and fits
+(`track_diagnostics.jl`, `track_headings.jl`).
+
+**Sources.** Beltman, Marée & de Boer 2009, *Nat Rev Immunol* 9:789, doi:10.1038/nri2638 ·
+Rudnick & Gaspari 1986, *J Phys A* 19:L191, doi:10.1088/0305-4470/19/4/004 · Textor et al. 2011,
+*PNAS* 108:12401, doi:10.1073/pnas.1102288108 · Hotelling 1931, *Ann Math Stat* 2:360,
+doi:10.1214/aoms/1177732979 · Wortel et al. 2021, *ImmunoInformatics* 1–2:100003,
+doi:10.1016/j.immuno.2021.100003.
 
 ### The `Track` struct and physical units
 
@@ -367,13 +488,13 @@ Measures are split by their natural grain (no redundant broadcast):
 
 | obs column | scope | meaning |
 |---|---|---|
-| `live.cell.speed` | per-cell | step speed to this cell (celltrackR `subtracks(·,1)` speed; cell 1 = `NaN`) |
-| `live.cell.angle` | per-cell | turning angle at this cell, degrees (`subtracks(·,2)` `overallAngle`; cells 1–2 = `NaN`) |
+| `live.cell.speed` | per-cell | speed of the step ending at this cell (`step_speeds`; cell 1 = `NaN`) |
+| `live.cell.angle` | per-cell | turn between the two steps before this cell, degrees (`step_turning_angles`; cells 1–2 = `NaN`) |
 | `live.cell.window.{speed,displacement,straightness}` | per-cell | only with **Window (min)** > 0: over the window ENDING at this cell (`tracking/track_windows.jl`). Same duration for every value, so free of the track-length dependence of the whole-track measures; in minutes, so comparable across frame rates. `NaN` where the track does not cover the full window (its first minutes, or a window opening on a bridged gap) |
 | `<pt>.cell.approach#<target>` | per-cell | approach speed toward the target population, µm/min: −Δ`min_distance#<target>` / Δt, positive = closing in (cell 1 = `NaN`). Only for targets whose `min_distance#` column exists when the task runs — run contacts first, then re-run track measures |
 
-Per-cell angle assignment follows celltrackR's `increment.cell.id=TRUE` (the step measure is
-assigned to its endpoint cell). Untracked cells get `NaN`.
+A per-step value belongs to the cell where its step ends (*Track measure definitions*). Untracked
+cells get `NaN`.
 
 **Per-track → `labelProps/{value_name}__tracks.h5ad`** — ONE row per `track_id`:
 
@@ -385,7 +506,7 @@ assigned to its endpoint cell). Untracked cells get `NaN`.
 **Why trailing windows, snapped to whole frames.** A centred window is symmetric only for an even
 number of frames — 5 min on 1-min frames reaches ±2 frames (a 4-min span) while 0.5-min frames give the
 full 5 — which would break the cross-frame-rate comparison the window exists for. A window ending at its
-cell (celltrackR's `increment.cell.id`, as `live.cell.speed`) is exact for any whole number of frames.
+cell (like `live.cell.speed`) is exact for any whole number of frames.
 The task snaps the asked window to whole frames (`window_span`), logs a `[WARN]` when that shortens it
 ("5 min" on 2-min frames measures 4), and banks both in QC (`windowMinutes`, `windowSpanMinutes`), with the share of cells that got a value
 (`windowCellCoverage`) — low coverage means the window outlasts most tracks and the windowed measures
@@ -739,20 +860,20 @@ surface resolves through one helper, `resolveTrackValueName`: a persisted choice
 the active segmentation if it is tracked → the first tracked one. The picker disables the untracked
 entries rather than hiding them, so "why is this one not offered" has a visible answer.
 
-## Track diagnostics — the celltrackR QC battery (`track_diagnostics.jl`)
+## Track diagnostics — the QC battery (`track_diagnostics.jl`)
 
-"Can this tracking result be trusted, and what kind of motion is in it." Ported from celltrackR's
-source (not its vignette prose) and **validated against celltrackR 1.2.2 itself** — five golden
-testsets in `app/test/suite.jl` match its output to 10 decimals, which pins the CONVENTIONS as well as
-the arithmetic (see below).
+"Can this tracking result be trusted, and what kind of motion is in it." The first five checks are
+celltrackR's QC battery (Wortel et al. 2021), defined in *Track measure definitions* → *Ensemble
+diagnostics* and **validated against celltrackR 1.2.2** — the `diagnostics golden — …` testsets match its
+output, which pins the conventions as well as the arithmetic (see below).
 
 | Check | Statistic | Read it as |
 |---|---|---|
-| Displacement | MSD vs lag over every overlapping subtrack (`squareDisplacement`), log-log slope | 1 = random walk, 2 = directed, <1 = confined |
-| Persistence | mean cosine between two steps `lag` apart (`overallNormDot`), and the lag where it hits 1/e | slow decay = directional migration; flat at 0 = none; negative = jitter |
-| Volume edge | step angle vs distance to the lower z plane (`angleToPlane`/`distanceToPlane`), 3D only | unbiased 3D motion averages **32.7°** (Beltman 2009) at every distance; a sag ONLY near the edge is a tracking artefact |
-| Drift | Hotelling's T² on step displacement vectors (`hotellingsTest`) | a net field direction — stage drift *or* chemotaxis, the user decides |
-| Track pairs | angle vs distance between every pair of paths (`analyzeCellPairs`) | far-apart pairs average 90°; lower = the field moves together |
+| Displacement | MSD vs lag over every overlapping pair of positions (`track_msd`), log-log slope | 1 = random walk, 2 = directed, <1 = confined |
+| Persistence | mean cosine between two steps `lag` apart (`track_autocorrelation`), and the lag where it hits 1/e | slow decay = directional migration; flat at 0 = none; negative = jitter |
+| Volume edge | step angle vs distance to the lower z plane (`plane_angle_profile`), 3D only | unbiased 3D motion averages **32.7°** (Beltman 2009) at every distance; a sag ONLY near the edge is a tracking artefact |
+| Drift | Hotelling's T² on step displacement vectors (`drift_test`) | a net field direction — stage drift *or* chemotaxis, the user decides |
+| Track pairs | angle vs distance between every pair of paths (`analyze_cell_pairs`) | far-apart pairs average 90°; lower = the field moves together |
 | Fürth fit | `MSD = 2N·M·(τ − P(1 − e^(−τ/P))) + 2N·σ²` on the MSD curve (`msd_furth_fit`; Fürth 1920 + Michalet 2010 noise offset) | M (µm²/frame) and P (frames) don't depend on track length; σ (µm) is the detection-noise floor under every speed and angle. Field drift adds a ballistic term and inflates P — read P only when the drift finding is absent. P well above the 1/e lag usually means noise is scrambling step directions, which σ quantifies. P is only measured inside the fitted lags: below one frame it reads `<1 f` (unresolved; M and σ still fit), past the longest lag `ok = false` and M is dropped too (the two trade off) — neither reaches the cohort |
 | Track length | Spearman ρ of per-track speed vs duration (`track_duration_bias`) | fast cells leave the volume sooner; \|ρ\| ≥ 0.3 over ≥ 30 tracks = speed partly measures track length (`tracking.duration_bias`) |
 | Alignment | order index φ = \|Σv\|/Σ\|v\| per frame (`track_order_index`; Vicsek & Zafeiris 2012) | 1 = all cells one way; a step up over time = a field-wide event. Read against the dashed chance line (`order_chance`, from each frame's own step lengths), not 0: with three steps a frame reaches ≈ 0.5 by chance |
@@ -763,13 +884,15 @@ the arithmetic (see below).
 - **`step_spacing` is not optional.** Consecutive steps of a persistent cell are correlated, so
   Hotelling's T² on every step is significant for essentially any real dataset. On the golden fixture:
   every step → p = 5.2e-4, steps 3 frames apart → p = 0.11. Same data, opposite verdict. The parameter
-  counts frames SKIPPED (celltrackR's `overlap = -step.spacing`), so the stride is `step_spacing + 1`
-  and `0` means every step. Drift is tested in **xy only**, matching celltrackR's `dim = c("x","y")`.
-- **A time gap is not a lag.** celltrackR's subtracks are contiguous by construction; a btrack table's
-  are not — a dropped detection leaves non-consecutive frames, and indexing by position would average
-  a 4-frame displacement into the lag-1 MSD. Only pairs whose FRAME difference equals the lag count.
-- **A subtrack length is not a lag.** celltrackR's `subtrack.length = L` dots the first and last step
-  of an L-step subtrack, so its L maps to lag L−1 here; its L=1 is the trivial 1.0.
+  counts frames SKIPPED, so the stride is `step_spacing + 1` and `0` means every step. Drift is tested
+  in **xy only**: stage drift is an xy phenomenon, and z would fold focus drift into the same verdict.
+- **A time gap is not a lag.** A btrack table's tracks are not contiguous — a dropped detection leaves
+  non-consecutive frames, and indexing by position would average a 4-frame displacement into the lag-1
+  MSD. Only contiguous spans count (*Track measure definitions* → *Where the definitions deviate from
+  celltrackR on purpose*).
+- **The autocorrelation lag counts steps between the two steps compared.** Lag 0 is a step with
+  itself, the trivial 1.0; celltrackR numbers the same curve by the number of steps the span covers, so
+  its point `L` is lag `L − 1` here.
 
 **Not assessed is not zero.** A drift p with too few decorrelated samples, an sem at n=1, a plane angle
 for 2D data — all `NaN` in the package, all `null` on the wire, all absent from the plot. A verdict

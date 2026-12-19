@@ -65,3 +65,42 @@ cat("### CELLPAIRS (cell1,cell2,angle,distance)\n")
 cp <- analyzeCellPairs(X)
 for (i in seq_len(nrow(cp)))
   cat(sprintf("%s,%s,%.10f,%.10f\n", cp$cell1[i], cp$cell2[i], cp$angle[i], cp$dist[i]))
+
+# ── per-track and per-step measures, with edge cases ("Track measures (celltrackR golden)" and
+#    "Track measure edge cases (celltrackR golden)" in app/test/suite/labelprops.jl) ──
+cat("### TRACKS (per case: measure=value; ERR = celltrackR errors; EMPTY = no value)\n")
+mkt <- function(t, ...) { m <- cbind(t = t, ...); m }
+cases <- list(
+  G     = mkt(c(0,10,20,30,40), x=c(0,3,7,7,10), y=c(0,4,4,8,12), z=c(0,0,2,2,5)),
+  G2D   = mkt(c(0,10,20,30,40), x=c(0,3,7,7,10), y=c(0,4,4,8,12)),
+  ONE   = mkt(c(0,10), x=c(0,3), y=c(0,4), z=c(0,0)),
+  PT    = mkt(0, x=0, y=0, z=0),
+  LOOP  = mkt(c(0,1,2), x=c(0,1,0), y=c(0,0,0)),
+  THREE = mkt(c(0,1,2), x=c(0,1,1), y=c(0,0,1), z=c(0,0,0)),
+  STAT  = mkt(c(0,1,2,3), x=c(2,2,2,2), y=c(5,5,5,5), z=c(1,1,1,1)),
+  COLL  = mkt(c(0,1,2,3), x=c(0,1,2,3), y=c(0,2,4,6), z=c(0,0.5,1,1.5)),
+  ONED  = mkt(c(0,1,2,3), x=c(0,1,3,2)),
+  GAP   = mkt(c(0,1,3,4,5), x=c(0,1,3,3,4), y=c(0,1,1,2,2), z=c(0,0,1,1,1)),
+  PAUSE = mkt(c(0,1,2,3,4), x=c(0,1,1,2,2), y=c(0,0,0,1,2), z=c(0,0,0,0,0))
+)
+num <- function(v) if (length(v) == 0) "EMPTY" else paste(ifelse(is.na(v), "NaN", sprintf("%.10f", v)), collapse = ";")
+for (nm in names(cases)) {
+  x <- cases[[nm]]
+  g <- function(fun, ...) tryCatch(num(suppressWarnings(fun(x, ...))), error = function(e) "ERR")
+  cat(sprintf("### %s\n", nm))
+  cat("trackLength=", g(trackLength), "\n", sep = "")
+  cat("duration=", g(duration), "\n", sep = "")
+  cat("speed=", g(speed), "\n", sep = "")
+  cat("displacement=", g(displacement), "\n", sep = "")
+  cat("maxDisplacement=", g(maxDisplacement), "\n", sep = "")
+  cat("straightness=", g(straightness), "\n", sep = "")
+  cat("displacementRatio=", g(displacementRatio), "\n", sep = "")
+  cat("outreachRatio=", g(outreachRatio), "\n", sep = "")
+  cat("asphericity=", g(asphericity), "\n", sep = "")
+  cat("overallAngle=", g(overallAngle, degrees = TRUE), "\n", sep = "")
+  cat("meanTurningAngle=", g(meanTurningAngle, degrees = TRUE), "\n", sep = "")
+  st1 <- tryCatch(num(sapply(subtracks(x, 1), speed)), error = function(e) "ERR")
+  st2 <- tryCatch(num(sapply(subtracks(x, 2), overallAngle, degrees = TRUE)), error = function(e) "ERR")
+  cat("stepSpeeds=", st1, "\n", sep = "")
+  cat("stepAngles=", st2, "\n", sep = "")
+}

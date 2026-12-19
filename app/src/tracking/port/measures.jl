@@ -1,34 +1,14 @@
-# track_metrics.jl — the `Track` struct and the per-track measures (celltrackR ports).
-# Julia port of track measurement functions from the celltrackR R package
-# Original authors: Inge Wortel, Johannes Textor (MotilityLab / Radboud University)
-# Source: https://github.com/ingewortel/celltrackR
-# Reference: Wortel et al. (2021) ImmunoInformatics 1–2:100003, doi:10.1016/j.immuno.2021.100003
-# Port is not one-to-one — see inline notes where behaviour was corrected or extended.
+# Ported from celltrackR (Wortel et al. 2021, ImmunoInformatics 1–2:100003,
+# doi:10.1016/j.immuno.2021.100003; https://github.com/ingewortel/celltrackR), which is GPL-2 only.
+# This directory holds ONLY code derived from celltrackR, and is being replaced by a clean-room
+# rewrite (docs/todo/MOTILITY_REWRITE_PLAN.md). Do not add to it; do not read it if you are
+# implementing the rewrite.
 #
-# Pure geometry over one track, below the tasks tier: the `tracking.track_measures` task
-# (tasks/tracking/track_measures.jl) and the tracklet windows (tracking/track_windows.jl) both read it.
+# Per-track measures and per-step (per-cell) values. Ported from celltrackR's track measures.
+# Port is not one-to-one — see inline notes where behaviour was corrected or extended.
 
 using LinearAlgebra: dot, eigvals
 using Statistics: mean, cov
-
-# ── Track data structure ───────────────────────────────────────────────────────
-
-struct Track
-    id::Int
-    t::Vector{Float64}       # physical time (frame_index × time_step)
-    coords::Matrix{Float64}  # n_steps × n_dims; physical space (px × pixel_res); columns = TRACK_AXES
-end
-
-# The axis order of `Track.coords` columns (present axes only: a 2D track has x, y). The loader reads
-# the centroids in THIS order and every consumer that needs a particular axis looks it up here
-# (`_track_axis_cols`) rather than assuming a position.
-const TRACK_AXES = (:x, :y, :z)
-
-# Column indices of `axes` in a track with `n_dims` columns (absent axes are skipped).
-_track_axis_cols(n_dims::Integer, axes...)::Vector{Int} =
-    [i for (i, a) in enumerate(TRACK_AXES[1:n_dims]) if a in axes]
-
-n_steps(tr::Track) = size(tr.coords, 1)
 
 # ── Low-level measure functions (celltrackR ports) ─────────────────────────────
 
@@ -140,4 +120,45 @@ function track_asphericity(tr::Track)::Float64
     rav = mean(ev)
     rav == 0.0 && return NaN
     sum((v - rav)^2 for v in ev) / (d * (d - 1) * rav^2)
+end
+
+# ── Per-cell (subtrack) measures ───────────────────────────────────────────────
+
+"""
+Per-step speed for every cell in the track (physical units: µm/s or px/frame).
+Index i corresponds to cell_id=i (1-based):
+  cell_id 1  → NaN (no prior position)
+  cell_id i  → dist(pos[i-1], pos[i]) / Δt
+
+Matches celltrackR subtracks(i=1) speed with increment.cell.id=TRUE, which assigns
+each step speed to the endpoint cell.
+"""
+function step_speeds(tr::Track)::Vector{Float64}
+    n   = n_steps(tr)
+    out = fill(NaN, n)
+    for i in 2:n
+        dt = tr.t[i] - tr.t[i-1]
+        dt == 0.0 && continue
+        out[i] = sqrt(sum((tr.coords[i, :] .- tr.coords[i-1, :]).^2)) / dt
+    end
+    out
+end
+
+"""
+Per-cell turning angle in degrees (physical coords).
+Index i corresponds to cell_id=i (1-based):
+  cell_id 1, 2 → NaN
+  cell_id i≥3  → angle between step (i-2→i-1) and step (i-1→i)
+
+Matches celltrackR subtracks(i=2) overallAngle with increment.cell.id=TRUE and degrees=TRUE.
+The angle at position i-1 is assigned to cell_id i (to align with the step ending there).
+"""
+function step_turning_angles(tr::Track)::Vector{Float64}
+    n    = n_steps(tr)
+    out  = fill(NaN, n)
+    diffs = diff(tr.coords; dims=1)
+    for i in 3:n
+        out[i] = rad2deg(vec_angle(diffs[i-2, :], diffs[i-1, :]))
+    end
+    out
 end
