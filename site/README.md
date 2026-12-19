@@ -8,6 +8,8 @@ that touches it.
   `user-docs/images/readme-lens.jpg`, `user-docs/images/readme-viewer.jpg` (the README screenshots)
   and `frontend/public/feijoa.svg`, and serves them as `assets/`. Regenerating the README shots
   updates the site too.
+- **Link previews** (`og:*` / `twitter:card` in `<head>`) use the published `assets/readme-lens.jpg` by
+  absolute URL; check a change in Bluesky's post composer.
 - **The page restates the README** (principles, recipes, how it was built, install). When one of
   those changes in a way a visitor would notice, change the page in the same PR.
 - **The recipes are a hand-reworded copy** of `frontend/src/lib/guides/recipes.ts` (the source of the
