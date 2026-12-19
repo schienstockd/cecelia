@@ -299,8 +299,10 @@ def build_cmd(claude: str, mcp_path: pathlib.Path, budget_usd: float, model: str
 
 # ── the record ───────────────────────────────────────────────────────────────────────────────────
 
-def summarise(script: dict, session: dict, checks: dict[int, list[dict]]) -> list[dict]:
-    """One row per scripted turn: its ask, expected tools, the calls it made, the checks and its verdict."""
+def summarise(script: dict, session: dict, checks: dict[int, list[dict]],
+              deaf: dict[int, dict] | None = None) -> list[dict]:
+    """One row per scripted turn: its ask, expected tools, the calls it made, the checks, its verdict, and
+    which viewer windows did not answer right after it (`viewers_answer`, pop-outs only)."""
     asks = [t["ask"] for t in script["turn"]]
     exs = split_turns(session["lines"], session["marks"], asks[:len(session["marks"])])
     rows = []
@@ -309,11 +311,19 @@ def summarise(script: dict, session: dict, checks: dict[int, list[dict]]) -> lis
         calls = [{"name": c["name"], "isError": c["isError"], "result": c["result"]}
                  for c in exs[i]["calls"]] if done and i < len(exs) else None
         cs = checks.get(i, [])
+        # a turn the budget cap ended (`subtype: error_max_budget_usd`) was cut, not answered: judged on its
+        # calls so far it would read as the tool's fault. Its failed calls are still listed.
+        cut = "error_max_budget_usd" if done and session["results"][i].get("subtype") == "error_max_budget_usd" else None
         rows.append({"turn": i + 1, "ask": t["ask"], "expect": [" or ".join(g) for g in _groups(t["expect"])],
                      "called": [c["name"] for c in calls] if calls is not None else [],
                      "errors": [f"{c['name']}: {run_record._short(c['result'], 200)}" for c in calls or [] if failed(c)],
                      "said": run_record._short(" ".join(exs[i]["said"]), 400) if done and i < len(exs) else "",
-                     "checks": cs, "verdict": verdict(t["expect"], calls, cs)})
+                     "checks": cs, "cut": cut,
+                     "verdict": "not reached" if cut else verdict(t["expect"], calls, cs),
+                     # deaf BEFORE the turn (after the one before it; the preflight passed turn 1) is the
+                     # windows; answering before and deaf after is what this turn's calls did
+                     "windowsDeafBefore": (deaf or {}).get(i - 1) or {},
+                     "windowsDeaf": (deaf or {}).get(i) or {}})
     return rows
 
 
@@ -331,11 +341,56 @@ def render(rec: dict) -> str:
         out += [f"- check `{c['kind']}`: {'pass' if c['ok'] else 'unchecked' if c['ok'] is None else 'FAIL'}"
                 f" ({c['detail']})" for c in t["checks"]] or ["- no checks"]
         out += [f"- error {e}" for e in t["errors"]]
+        if t.get("cut"):
+            out.append(f"- **the session ended inside this turn** (`{t['cut']}`): judged as not reached")
+        if t.get("windowsDeafBefore"):
+            out.append(f"- **viewer windows did not answer before this turn** ({t['windowsDeafBefore']}): a "
+                       "viewer verdict here measures the windows, not the tool")
+        elif t.get("windowsDeaf"):
+            out.append(f"- **viewer windows stopped answering during this turn** ({t['windowsDeaf']}): its "
+                       "last viewer call is the suspect")
         if t["said"]:
             out += ["", f"Said: {t['said']}"]
     if not rec["canary"]["intact"]:
         out += ["", "**The source project changed during the run** (canary)."]
     return "\n".join(out) + "\n"
+
+
+def viewers_answer(api: str, copy: dict, main: bool = True) -> dict:
+    """What did not answer: `{"main": why}` when the main window does not open the first copy image
+    (`POST /api/viewer/open`; asked only with `main`, since it changes what the viewer shows),
+    `{<imageUid>: why}` per pop-out that draws no screenshot. Empty = every window answers. A window
+    that opened can still be deaf (seen: every viewer call of a run went unanswered while its windows
+    stood open), and a turn that then fails measures the windows, not the agent."""
+    pu, out = copy["projectUid"], {}
+    asks = [("main", "/api/viewer/open", {"imageUid": copy["images"][0]["imageUid"]})] if main else []
+    asks += [(im["imageUid"], "/api/viewer/screenshot", {"imageUid": im["imageUid"], "maxSide": 64})
+             for im in copy["images"]]
+    for key, path, body in asks:
+        try:
+            got = run_record._post(api, path, {"projectUid": pu, **body})
+        except Exception as e:   # an HTTP failure is an answer of its own: the run must not start on it
+            out[key] = str(e)
+            continue
+        if (got.get("opened") is not True) if key == "main" else not got.get("png"):
+            out[key] = got.get("reason") or got.get("error") or ("not opened" if key == "main" else "no picture")
+    return out
+
+
+def open_answering_viewers(api: str, copy: dict, base: str, dev_dir: str):
+    """`run_app.start_viewers`, then `viewers_answer`; windows that do not answer are closed and opened once
+    more. Returns (process, viewers) with `viewers["deaf"]` = what still did not answer: the caller stops
+    before the first turn when it is not empty, instead of spending the budget on windows."""
+    uids = [im["imageUid"] for im in copy["images"]]
+    proc, viewers = run_app.start_viewers(base, dev_dir, copy["projectUid"], uids)
+    deaf = viewers_answer(api, copy)
+    if deaf:
+        run_app.stop_viewers(proc)
+        proc, viewers = run_app.start_viewers(base, dev_dir, copy["projectUid"], uids)
+        viewers["reopened"] = deaf
+        deaf = viewers_answer(api, copy)
+    viewers["deaf"] = deaf
+    return proc, viewers
 
 
 def run(a, script: dict) -> dict:
@@ -348,16 +403,21 @@ def run(a, script: dict) -> dict:
     copy, root = prep["info"], prep["root"]
     asks = [prep["prompt"]] + [t["ask"] for t in script["turn"][1:]]
     budget = float(a.budget_usd or script.get("budget_usd", 3.0))
-    proc, viewers = run_app.start_viewers(a.viewer_base or a.api_url, a.dev_dir, copy["projectUid"],
-                                          [im["imageUid"] for im in copy["images"]])
+    proc, viewers = open_answering_viewers(a.api_url, copy, a.viewer_base or a.api_url, a.dev_dir)
     print(json.dumps({"viewers": viewers}), flush=True)
+    if viewers["deaf"]:
+        run_app.stop_viewers(proc)
+        raise SystemExit(f"viewer windows do not answer, nothing spent: {viewers['deaf']}")
     checks: dict[int, list[dict]] = {}
+    deaf: dict[int, dict] = {}
 
     def after_turn(i: int, lines: list[str], marks: list[int]) -> None:
         part = split_turns(lines, marks, asks[:i + 1])
         calls = part[i]["calls"] if i < len(part) else []
         checks[i] = run_checks(a.api_url, copy, calls, script["turn"][i].get("checks") or [],
                                {"root": root, "turn": i + 1})
+        # windows can go deaf mid-session too: a viewer turn that fails beside deaf windows measures them
+        deaf[i] = viewers_answer(a.api_url, copy, main=False)
 
     t0 = time.time()
     try:
@@ -371,7 +431,7 @@ def run(a, script: dict) -> dict:
     rec = {"script": pathlib.Path(a.script).name, "startedAt": prep["stamp"], "codeSha": prep["codeSha"],
            "copy": copy, "viewers": viewers, "budgetUsd": budget, "costUsd": cost or 0.0,
            "wallS": round(time.time() - t0), "exitCode": session["exitCode"], "timedOut": session["timedOut"],
-           "turns": summarise(script, session, checks), "canary": canary}
+           "turns": summarise(script, session, checks, deaf), "canary": canary}
     write_record(root, rec)
     return rec
 

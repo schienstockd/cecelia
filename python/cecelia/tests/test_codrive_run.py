@@ -138,6 +138,24 @@ class TestTurns(unittest.TestCase):
         self.assertEqual(rows[1]["called"], ["get_viewer_screenshot"])
         self.assertIn("rois must not be empty", rows[2]["errors"][0])
 
+    def test_only_the_budget_cap_cuts_a_turn(self):
+        lines = [ln + "\n" for turn in TURNS for ln in turn]
+        session = {"lines": lines, "marks": [0, 5, 9], "results": [{"subtype": "error_during_execution"}]}
+        rows = codrive_run.summarise(self.SCRIPT, session, {0: [{"kind": "ack", "ok": True, "detail": ""}]})
+        self.assertIsNone(rows[0]["cut"])
+        self.assertEqual(rows[0]["verdict"], "pass")
+
+    def test_a_turn_the_budget_cap_ended_is_not_reached_not_the_tools_fault(self):
+        # the result event `claude -p --max-budget-usd` sends when the cap fires (captured 2026-12-19, Haiku)
+        cap = {"type": "result", "subtype": "error_max_budget_usd", "is_error": True, "stop_reason": "end_turn",
+               "total_cost_usd": 0.0184256, "errors": ["Reached maximum budget ($0.00001)"]}
+        lines = [ln + "\n" for turn in TURNS for ln in turn]
+        session = {"lines": lines, "marks": [0, 5, 9], "results": [{"subtype": "success"}, cap]}
+        rows = codrive_run.summarise(self.SCRIPT, session, {0: [{"kind": "ack", "ok": True, "detail": ""}]})
+        self.assertEqual([r["verdict"] for r in rows], ["pass", "not reached", "not reached", "not reached"])
+        self.assertEqual(rows[1]["cut"], "error_max_budget_usd")
+        self.assertEqual(rows[1]["called"], ["get_viewer_screenshot"])   # what it did before the cut stays listed
+
     def test_a_failed_check_is_wrong_state_and_no_reading_is_unchecked(self):
         ok_call = [{"name": "add_roi_set", "isError": False, "result": "{}"}]
         self.assertEqual(codrive_run.verdict(["add_roi_set"], ok_call, [{"ok": False}]), "wrong state")
@@ -256,6 +274,79 @@ class TestChecks(unittest.TestCase):
         with mock.patch.object(codrive_run.run_record, "_get", boom):
             got = codrive_run.run_checks("", self.COPY, [], [{"kind": "notes"}], {})
         self.assertIsNone(got[0]["ok"])
+
+
+class TestViewerPreflight(unittest.TestCase):
+    """Windows that opened but do not answer stop the run before its first turn. The replies are the
+    app's own (slot 3, 2026-12-19): a deaf main window answers `{opened: false, reason: "no_window"}`, a
+    deaf pop-out `{png: null, reason: "no_viewer"}`."""
+    COPY = {"projectUid": "P", "images": [{"imageUid": "I"}]}
+    SHOT = {"png": "data:image/png;base64,iVBORw0K", "width": 64, "height": 37, "view": {},
+            "overlays": {"segmentation": None, "populations": [], "tracks": []}}
+
+    def _post(self, deaf: bool):
+        def post(api, path, body):
+            if path == "/api/viewer/open":
+                return {"opened": False, "reason": "no_window"} if deaf else {"opened": True}
+            return {"png": None, "reason": "no_viewer"} if deaf else self.SHOT
+        return post
+
+    def test_answering_windows_pass_and_deaf_ones_are_named(self):
+        with mock.patch.object(codrive_run.run_record, "_post", self._post(False)):
+            self.assertEqual(codrive_run.viewers_answer("", self.COPY), {})
+        with mock.patch.object(codrive_run.run_record, "_post", self._post(True)):
+            self.assertEqual(codrive_run.viewers_answer("", self.COPY), {"main": "no_window", "I": "no_viewer"})
+
+    def test_between_turns_only_the_pop_outs_are_asked_and_deafness_lands_on_the_turn(self):
+        paths = []
+
+        def post(api, path, body):
+            paths.append(path)
+            return self._post(True)(api, path, body)
+        with mock.patch.object(codrive_run.run_record, "_post", post):
+            self.assertEqual(codrive_run.viewers_answer("", self.COPY, main=False), {"I": "no_viewer"})
+        self.assertNotIn("/api/viewer/open", paths)   # opening again would change what the viewer shows
+        rec = {"startedAt": "s", "script": "x.toml", "codeSha": "abc", "costUsd": 0.1, "budgetUsd": 3.0,
+               "wallS": 1, "exitCode": 0, "timedOut": False, "canary": {"intact": True},
+               "turns": [{"turn": 1, "ask": "a", "expect": ["seek_roi"], "called": ["seek_roi"], "errors": [],
+                          "said": "", "checks": [], "verdict": "tool error", "windowsDeaf": {"I": "no_viewer"}}]}
+        self.assertIn("stopped answering during this turn", codrive_run.render(rec))
+        rec["turns"][0]["windowsDeafBefore"] = {"I": "no_viewer"}
+        self.assertIn("did not answer before this turn", codrive_run.render(rec))
+
+    def test_deafness_is_the_windows_only_when_it_was_there_before_the_turn(self):
+        lines = [ln + "\n" for turn in TURNS for ln in turn]
+        session = {"lines": lines, "marks": [0, 5, 9], "results": [{}, {}, {}]}
+        script = {"turn": [{"ask": "a", "expect": ["open_in_viewer"]}, {"ask": "b", "expect": ["set_viewer_view"]},
+                           {"ask": "c", "expect": ["add_roi_set"]}]}
+        rows = codrive_run.summarise(script, session, {}, {0: {}, 1: {"I": "no_viewer"}, 2: {"I": "no_viewer"}})
+        self.assertEqual([bool(r["windowsDeafBefore"]) for r in rows], [False, False, True])
+        self.assertEqual([bool(r["windowsDeaf"]) for r in rows], [False, True, True])
+
+    def test_deaf_windows_are_reopened_once_then_reported(self):
+        starts, answers = [], iter([True, False])
+        state = {"deaf": True}
+
+        def start(base, dev, pu, uids):
+            starts.append(uids)
+            state["deaf"] = next(answers)
+            return object(), {"main": True, "opened": uids, "failed": {}}
+
+        post = lambda api, path, body: self._post(state["deaf"])(api, path, body)
+        with mock.patch.object(codrive_run.run_app, "start_viewers", start), \
+             mock.patch.object(codrive_run.run_app, "stop_viewers", lambda p: None), \
+             mock.patch.object(codrive_run.run_record, "_post", post):
+            _, v = codrive_run.open_answering_viewers("", self.COPY, "", "")
+        self.assertEqual(len(starts), 2)
+        self.assertEqual(v["deaf"], {})
+        self.assertIn("main", v["reopened"])
+
+        answers = iter([True, True])
+        with mock.patch.object(codrive_run.run_app, "start_viewers", start), \
+             mock.patch.object(codrive_run.run_app, "stop_viewers", lambda p: None), \
+             mock.patch.object(codrive_run.run_record, "_post", post):
+            _, v = codrive_run.open_answering_viewers("", self.COPY, "", "")
+        self.assertEqual(v["deaf"], {"main": "no_window", "I": "no_viewer"})
 
 
 class TestScript(unittest.TestCase):
