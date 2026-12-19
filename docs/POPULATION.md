@@ -273,6 +273,14 @@ the UI restricts writes to the selected `partOf` images. The frontend applies th
 per-image `pop/add`/`pop/update`/… calls across those images (the gating store's `mirrorUids`); the
 old R `propagatePopMap` "populate to set" crutch is gone.
 
+**Counts on a set-wide panel are pooled.** With `mirrorUids` set, the manager's count and % of parent
+are over the primary image AND its mirrors — `GET /api/gating/stats` with `imageUids`, which sums each
+image's count and parent count (`_summed_pop_stats`, shared with the cluster-pops replies), so % parent
+reads the images as one cell table. The header names the scope (`3 images`). The mirror set arrives
+just after `selectImage` loads the tree, so the store refetches the counts when it changes, and an edit
+refetches its pops once the mirrors have it (the primary's broadcast refetched them before). An image
+of the set that lacks the segmentation or the population is left out and listed in `skipped`.
+
 **Cluster pops are GLOBAL to a run, across all its segmentations (docs/todo/CLUSTER_POOLING_PLAN.md).**
 A single clustering run may span several segmentations (value_names) — e.g. `clustTracks` over
 `B/qc/_tracked` + `T/qc/_tracked` writes ONE shared `clusters.{suffix}` column into *each* segment's
