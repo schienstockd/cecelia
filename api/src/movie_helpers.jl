@@ -312,18 +312,18 @@ function _config_overlay_pops(img, config)
     if Bool(get(config, :showPopulations, false))
         pt = String(get(config, :popType, "flow"))
         pf = get(config, :popsFilter, nothing)
-        all_segs = Bool(get(config, :popAllSegmentations, false))
+        # the renderer's plan: its pop types, all-segmentations flag and a look's point / ribbon eyes
+        # (`look_eye_on`); a batch has none — the manager's `show`. A pop whose points are off still has
+        # a row while its cell-track ribbon draws (`viewer_overlay_closure`: gated, not stood down for
+        # trackclust, track-drawable).
+        plan = overlay_track_plan(_overlays_raw_from_config(config, false))
+        all_segs = plan.pop_all_segs
         # `popsFilter` scopes the ONE batch pop layer; the renderer ignores it on a look's
         # all-segmentation layers (`viewer_overlay_closure` gets `pops_filter = nothing` there), so the
         # card must too, or it would drop rows for pops the movie draws.
         keep = (!all_segs && pf isa AbstractVector && !isempty(pf)) ? Set(String.(pf)) : nothing
         # A viewer look: these pop types on every segmentation. Else the ONE segmentation the movie
         # draws pops from (`_config_pop_segmentation`); none → none drawn.
-        pts_raw = get(config, :popTypes, nothing)
-        # the renderer's plan: a look's point / ribbon eyes (`look_eye_on`); a batch has none — the
-        # manager's `show`. A pop whose points are off still has a row while its cell-track ribbon
-        # draws (`viewer_overlay_closure`: gated, not stood down for trackclust, track-drawable).
-        plan = overlay_track_plan(_overlays_raw_from_config(config, false))
         pops_vn = _config_pop_segmentation(config)
         tc = plan.trackclust ? Set(trackclust_segmentations(img)) : Set{String}()
         ribbon_row(vn, lpt, L) = plan.gated && !(vn in tc) &&
@@ -331,7 +331,7 @@ function _config_overlay_pops(img, config)
             plan_ribbon_eye(plan, pops_vn, vn, lpt, L.path, Bool(L.show))
         layers = if all_segs
             [(vn, String(p)) for vn in _overlay_segmentations(img)
-                             for p in (pts_raw isa AbstractVector && !isempty(pts_raw) ? pts_raw : [pt])]
+                             for p in (isempty(plan.pop_types) ? [pt] : plan.pop_types)]
         else
             pop_vn = _config_pop_segmentation(config)
             isempty(pop_vn) ? Tuple{String,String}[] : [(pop_vn, pt)]
@@ -607,14 +607,14 @@ end
 
 # The segmentations a movie's Colour-by swatches take their levels from — the ones its mask's scale
 # pools over (`pooled_scale_segmentations`), so a swatch is the colour of the dots and mask cells it labels.
-_legend_colour_segmentations(img, config)::Vector{String} =
-    (vn = String(_config_pop_segmentation(config));
-     pts = _cfg_maybe(config, "popTypes");
-     pooled_scale_segmentations(dot_segmentations(img, _cfg_bool(config, "popAllSegmentations"), vn,
-                                                  _cfg_bool(config, "showPopulations");
-                                                  pop_types = pts isa AbstractVector ? String[String(x) for x in pts] : String[],
-                                                  pop_eyes = parse_look_eyes(_cfg_maybe(config, "popEyes")),
-                                                  pop_type = _cfg_str(config, "popType", "flow")), vn))
+# The pop types, eyes and all-segmentations flag come from the renderer's own plan (`overlay_track_plan`),
+# never re-parsed here. Pops off → no dots (and `_overlays_raw_from_config` may have no plan to give).
+function _legend_colour_segmentations(img, config)::Vector{String}
+    vn = String(_config_pop_segmentation(config))
+    _cfg_bool(config, "showPopulations") || return pooled_scale_segmentations(String[], vn)
+    plan = overlay_track_plan(_overlays_raw_from_config(config, false))
+    pooled_scale_segmentations(dot_segmentations(img, plan, vn, true; pop_type = _cfg_str(config, "popType", "flow")), vn)
+end
 
 # Assemble the Julia-side title-card content for an image under a movie config (Phase H). Title = image
 # name + its attribute values ("MERTK — mouse 1 — location B"); the Populations / Tracks / Colour-by

@@ -67,6 +67,36 @@ export function tileMaskSourceId(o: {
 }
 
 /**
+ * Whether the renderer drawing now reads a channel from another store in place of the source — the
+ * AF / smoothing preview (`preview_af`) or an agent's scratch image layer. The tile and volume paths do;
+ * the brick renderer (bricks on, tiles off) does not (`brickSlabQuery` has no such field), so a badge
+ * claiming those pixels must not show while it draws.
+ */
+export function channelSwapDrawn(bricksEnabled: boolean, useTiles: boolean): boolean {
+  return !bricksEnabled || useTiles
+}
+
+/** The badge text for channel `c`'s preview, or '' when there is none or it is not drawn. */
+export function previewBadgeText(hasPreview: boolean, badge: string, swapDrawn: boolean): string {
+  return hasPreview && swapDrawn ? badge : ''
+}
+
+/**
+ * The store the tile atlas's IMAGE tiles are decoded from (`tileRenderer.setImage`'s `sourceId`).
+ * Everything that swaps a channel's bytes without changing the atlas shape belongs here — the
+ * version, a re-read, a scratch image layer, the AF / smoothing preview run and which of its
+ * channels are flipped back to source (A/B) — because the atlas drops resident tiles only when
+ * this id moves; `reallocate()` alone keeps them.
+ */
+export function tileImageSourceId(o: {
+  imageUid: string; valueName: string; rev: string | number
+  scratchKey?: string; previewKey?: string; afSuspended?: Iterable<number>
+}): string {
+  const sus = [...(o.afSuspended ?? [])].sort((a, b) => a - b).join(',')
+  return `${o.imageUid}/${o.valueName}/${o.rev}/${o.scratchKey ?? ''}/${o.previewKey ?? ''}/${sus}`
+}
+
+/**
  * Whether a slot's mask, uploaded under `slotSource`, may still be drawn while `current` is fetched —
  * true when both name the same segmentation and file set and differ only in store or rewrite stamp
  * (a durable-store rewrite, a live run promoted to its final store). Drawing the previous bytes until

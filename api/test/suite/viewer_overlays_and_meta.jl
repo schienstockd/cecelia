@@ -311,6 +311,18 @@ end
         m3 = ask("projectUid=$(proj.uid)&imageUid=$(img.uid)")
         @test m3.voxelUm[1] ≈ 0.5
         @test m3.spaceUnit == "µm"
+
+        # X in µm, Y in a unit with no known factor: the viewer's bar is sized from X (`voxelUm[1]`,
+        # µm), so it is labelled µm — as the movie's bar of the same image is (`axes = ("X",)`).
+        merge!(img.meta, Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5,
+                                          "PhysicalSizeUnit" => "micrometer", "PhysicalSizeYUnit" => "furlong"))
+        save!(img)
+        m4 = ask("projectUid=$(proj.uid)&imageUid=$(img.uid)")
+        @test m4.voxelUm[1] ≈ 0.5
+        @test m4.spaceUnit == viewer_space_unit(img.meta; axes = ("X",)) == "µm"
+        # …and Y keeps its own name, for the y readout and the ruler (`cursorReadout.ts`)
+        @test m4.spaceUnitY == "furlong"
+        @test m3.spaceUnitY == "µm"
     finally
         old === nothing ? delete!(dirs, "projects") : (dirs["projects"] = old)
     end

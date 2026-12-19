@@ -4,7 +4,7 @@ import {
   appendSkeletonLines, skeletonLineRanges, SEG_STRIDE as SEG_W, type SkeletonPayload, type SpatialGraphPayload, graphEdgesBetween, graphCoversFrame, spatialGraphsUrl,
   SKELETON_BY_TYPE, BRANCH_TYPE_COLOURS, BRANCH_TYPE_NAMES,
   overlaysUrl, buildPointBuffer, buildPointBufferLayers, overlayLayersSummary, timepointRange, hexToUnit, overlaySummary,
-  buildTrackBuffer, buildMultiTrackBuffer, tailRange, tailHead, colourByValue, pooledColourScale, drawnColourScale, heatUnit, NO_VALUE_RGB,
+  buildTrackBuffer, buildMultiTrackBuffer, tailRange, tailHead, colourByValue, pooledColourScale, drawnColourScale, drawnValueGroups, heatUnit, NO_VALUE_RGB,
   filterPayloadByLabels, filterPayloadByTracks, filterPayloadByTrackSource,
   WHOLE_SEG_TRACK_SOURCE, seedRendererOverlays, setOverlayWindow, overlayPlaneWindow,
   isTrackDrawable, zPlaneOf, timeOrder, labelRows, trackedLabelCount, UNTRACKED_DIM, PICK_DIM,
@@ -643,6 +643,16 @@ describe('pooledColourScale — one colour-by scale over every segmentation', ()
     expect(pooledColourScale([payload(), null])).toBeNull()
     expect(pooledColourScale([cat(['b', 'a'], ['a'])])!.levels).toEqual(['a', 'b'])
     expect(pooledColourScale([cat([10, 2, 9], [2])])!.levels).toEqual([2, 9, 10])
+  })
+
+  it('takes the legend rows from a drawn layer, as the levels are', () => {
+    // C (listed first) has every pop hidden: its cluster groups must not name the rows beside A's levels
+    const a = { ...cat([1, 2], [1, 2]), valueGroups: [{ name: 'A-one', colour: '#ff0000' }] }
+    const c = { ...cat([1, 2], [1, 2]), valueGroups: [{ name: 'C-one', colour: '#00ff00' }] }
+    const allHidden = new Set(['/A', '/B'])
+    expect(drawnValueGroups([{ payload: c, hidden: allHidden }, { payload: a }])).toEqual(a.valueGroups)
+    expect(drawnValueGroups([{ payload: c }, { payload: a }])).toEqual(c.valueGroups)
+    expect(drawnValueGroups([{ payload: c, hidden: allHidden }])).toBeNull()
   })
 
   it('pools only the layers that draw a pop, as the capture and its legend do', () => {

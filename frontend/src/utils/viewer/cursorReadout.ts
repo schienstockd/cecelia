@@ -41,10 +41,15 @@ export function peekPoint(
   return { x: l0.x, y: l0.y, lx: lv.x, ly: lv.y, in: l0.in && lv.in }
 }
 
-/** Spatial unit the readouts print: the image's own unit as a symbol (OME spells `micrometer` out) when
- *  calibrated, else pixels. */
-function xyUnit(meta: Pick<ViewerMeta, 'calibrated' | 'spaceUnit'>): string {
-  return meta.calibrated.xy ? shortUnit(meta.spaceUnit) : 'px'
+type UnitMeta = Pick<ViewerMeta, 'calibrated' | 'spaceUnit' | 'spaceUnitY'>
+
+/** Spatial unit of each axis the readouts print: the image's own unit as a symbol (OME spells
+ *  `micrometer` out) when calibrated, else pixels. X and Y differ only when one has no known factor
+ *  (`spaceUnitY`), and then each number keeps its own axis's name. */
+function axisUnits(meta: UnitMeta): [string, string] {
+  if (!meta.calibrated.xy) return ['px', 'px']
+  const x = shortUnit(meta.spaceUnit)
+  return [x, meta.spaceUnitY === undefined ? x : shortUnit(meta.spaceUnitY)]
 }
 
 /** A length or coordinate, to a precision that suits its size. */
@@ -57,12 +62,14 @@ export function fmtMeasure(v: number): string {
  *  z and t are the plane and frame indices the viewer's own controls show. */
 export function fmtPosition(
   p: { x: number; y: number }, z: number, t: number,
-  meta: Pick<ViewerMeta, 'calibrated' | 'spaceUnit' | 'voxelUm' | 'nZ' | 'nT'>,
+  meta: Pick<ViewerMeta, 'calibrated' | 'spaceUnit' | 'spaceUnitY' | 'voxelUm' | 'nZ' | 'nT'>,
 ): string {
   const cal = meta.calibrated.xy
   const ux = cal ? meta.voxelUm[0] || 1 : 1
   const uy = cal ? meta.voxelUm[1] || 1 : 1
-  const xy = `x ${fmtMeasure((p.x + 0.5) * ux)} · y ${fmtMeasure((p.y + 0.5) * uy)} ${xyUnit(meta)}`
+  const [nx, ny] = axisUnits(meta)
+  const x = fmtMeasure((p.x + 0.5) * ux), y = fmtMeasure((p.y + 0.5) * uy)
+  const xy = nx === ny ? `x ${x} · y ${y} ${nx}` : `x ${x} ${nx} · y ${y} ${ny}`
   const zt = [meta.nZ > 1 ? `z ${z}` : '', meta.nT > 1 ? `t ${t}` : ''].filter(Boolean)
   return [xy, ...zt].join(' · ')
 }
@@ -73,15 +80,17 @@ export function fmtIntensity(v: number): string {
   return Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(3)))
 }
 
-/** A ruler's length between two L0 points (floats). x and y scale by their own voxel size first. */
+/** A ruler's length between two L0 points (floats). x and y scale by their own voxel size first —
+ *  unless X and Y are in different units (one with no known factor): no length adds them, so pixels. */
 export function rulerLength(
   a: readonly [number, number], b: readonly [number, number],
-  meta: Pick<ViewerMeta, 'calibrated' | 'spaceUnit' | 'voxelUm'>,
+  meta: Pick<ViewerMeta, 'calibrated' | 'spaceUnit' | 'spaceUnitY' | 'voxelUm'>,
 ): { value: number; unit: string } {
-  const cal = meta.calibrated.xy
+  const [nx, ny] = axisUnits(meta)
+  const cal = meta.calibrated.xy && nx === ny
   const dx = (b[0] - a[0]) * (cal ? meta.voxelUm[0] || 1 : 1)
   const dy = (b[1] - a[1]) * (cal ? meta.voxelUm[1] || 1 : 1)
-  return { value: Math.hypot(dx, dy), unit: xyUnit(meta) }
+  return { value: Math.hypot(dx, dy), unit: cal ? nx : 'px' }
 }
 
 /** A population the hovered cell is in, as the readout lists it. */

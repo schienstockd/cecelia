@@ -71,7 +71,7 @@ import { createBrickVolumeRenderer, type BrickSource } from '../lib/webgpu/brick
 import { createTileRenderer, type TileRenderer, type TileDraw } from '../lib/webgpu/tileRenderer'
 import {
   tileKeyStr, tileFetchRect, tilesInHalo, tileEvictions, viewportCentreTile, levelMeta,
-  tileGridDims, tileMaskSourceId, retryWhenMaskMoved, channelRuns, splitChannelSlab, planeNeedsTiling,
+  tileGridDims, tileMaskSourceId, tileImageSourceId, channelSwapDrawn, previewBadgeText, retryWhenMaskMoved, channelRuns, splitChannelSlab, planeNeedsTiling,
   tilePrefetchDepth, tilePlaybackTimepoints,
   type TileKey, type ViewportL0,
 } from '../utils/tileViewer'
@@ -529,7 +529,7 @@ const {
   maskHidden, maskTrackclust, maskPopLayers, reconcileTrackclustEyesFor, applyTrackclustLook, maskTable,
   fetchTrackclustPayload, loadMaskTrackclust, loadMaskColourBy, overlayStyle, summary, trackDrawablePops,
   trackRibbonRows, trackClassInfo, setTrackClass, listedPopLayers, setPopLayerRuns, popLayerSegs,
-  popLayerTypes, colourLegend, rampStyle,
+  popLayerTypes, colourLegend, colourLegendGroups, rampStyle,
 } = useVwOverlayLook({
   projectUid, imageUid, meta, valueName, setUid, scratchView,
   redraw: () => frame.redraw(),
@@ -720,10 +720,10 @@ function scratchImageFor(c: number, tp: number) {
 const scratchImageKey = computed(() =>
   scratchImageChAny.value === null ? '' : `${scratchImageLayer.value?.updateId ?? 0}:${scratchImageChAny.value}`)
 watch(scratchImageKey, () => reallocate())
-/** The brick renderer draws (bricks on, tiles off): it does not swap a scratch image's channel (as it
- *  does not for the AF preview), so the badge is dropped and the layer's row says so. */
-const scratchImageNotDrawn = computed(() =>
-  scratchImageCh.value !== null && bricksEnabled.value && !useTiles.value)
+/** The brick renderer draws (bricks on, tiles off): it swaps neither a scratch image's channel nor the
+ *  AF / smoothing preview's (`channelSwapDrawn`), so both badges are dropped and the layer's row says so. */
+const swapDrawn = computed(() => channelSwapDrawn(bricksEnabled.value, useTiles.value))
+const scratchImageNotDrawn = computed(() => scratchImageCh.value !== null && !swapDrawn.value)
 /** The badge text for this channel's preview — which task it previews (AF correction, smoothing). */
 function previewBadge(c: number): string {
   return viewerStore.previewImages?.find(m => m.imageUid === imageUid && m.sourceChannel === c)?.badge ?? 'AF'
@@ -966,8 +966,6 @@ const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },
 ]
-/** The *Colour* column's cluster populations (`valueGroups`) — the legend's rows when it has them. */
-const colourLegendGroups = computed(() => popLayers.value.find(l => l.payload.valueGroups?.length)?.payload.valueGroups ?? null)
 /** Why the mask (as the points, `maskColourFor`) draws the palette or all grey — '' when it draws what was asked. */
 const maskColourNote = computed(() => {
   const mode = spec.maskColour
@@ -2188,7 +2186,10 @@ function tileChannels(): number[] {
  *  by design (Phase F, decision 4 — no cross-t halo in MVP). */
 /** The store the tile atlas is filled from — see `tileRenderer.setImage`'s `sourceId`. ONE
  *  derivation, because a tile fetch snapshots it to prove its bytes still belong to the atlas. */
-const tileSourceId = () => `${imageUid}/${valueName.value}/${cacheClearRev.value}/${scratchImageKey.value}`
+const tileSourceId = () => tileImageSourceId({
+  imageUid, valueName: valueName.value, rev: cacheClearRev.value, scratchKey: scratchImageKey.value,
+  previewKey: previewImagesKey.value, afSuspended: afSuspended.value,
+})
 
 function evictionKeepSet(): Set<string> {
   return new Set([...viewportTileKeys(), ...tilePrefetchKeys()].map(tileKeyStr))
@@ -5288,7 +5289,7 @@ onUnmounted(() => {
         <VwChannelsSection :channels="meta!.channels.slice(0, MAX_CHANNELS)" :n-c="meta!.nC" :clipped="clipped" :lens-on="lensOn"
                            :all-visible="allChannelsVisible" :turns-on="channelsTurnOn" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
                            :compact="channelsCompact" :flips="channelFlips" :all-compact="allCardsCompact"
-                           :af-badge="c => hasAfPreview(c) ? previewBadge(c) : ''" :af-suspended="afSuspended" :scratch-channel="scratchImageNotDrawn ? null : scratchImageCh"
+                           :af-badge="c => previewBadgeText(hasAfPreview(c), previewBadge(c), swapDrawn)" :af-suspended="afSuspended" :scratch-channel="scratchImageNotDrawn ? null : scratchImageCh"
                            :ch-max="chMax" :hi-ceiling="hiCeiling" :samples="channelSamples"
                            @set-all="setAllChannels" @auto-all="autoAllContrast" @reset-all="resetAllContrast"
                            @toggle-all-cards="toggleAllCards" @flip="c => (channelFlips = toggleFlip(channelFlips, c))"
