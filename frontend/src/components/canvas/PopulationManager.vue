@@ -2,7 +2,8 @@
   Floating, collapsible population manager — shared across canvases (gating today; track-gating and
   the universal canvas next). Flat list (indented by depth): colour swatch, name (renamed inline,
   from the ⋯ menu), count + %parent, an EYE that toggles whether the pop is colour-highlighted on
-  the plots, viewer visibility, and delete. Clicking a row sets it as the displayed parent on the active plot.
+  the plots, viewer visibility, and delete. The gate OUTLINE is a separate switch (⋯ → Hide gate,
+  `hiddenGates`), so hiding a gate never changes the colour and showing it never turns colour on. Clicking a row sets it as the displayed parent on the active plot.
 
   Population SOURCE is its canvas's gating store (`useGatingStore()`), which is pop_type-agnostic
   (`g.popType` = flow / live / clust) — the manager renders whatever populations the store holds,
@@ -93,6 +94,9 @@ const props = withDefaults(defineProps<{
   hasStaged?: boolean
   stagedChangeCount?: number
   reloadable?: boolean | null      // forward to CanvasSidePanel — manual reload button (null = hide)
+  // pops whose gate OUTLINE the host's plots don't draw (utils/hiddenGates.ts). Unset = the host has
+  // no such choice, so the ⋯ menu offers no Hide gate. Independent of `highlighted` (the colour eye).
+  hiddenGates?: string[]
 }>(), { popType: 'flow', clusterIds: () => [], suffix: 'default', runs: () => ({}), vis: undefined, readout: emptyReadout, docked: false, readonly: false,
         manualApply: null, hasStaged: false, stagedChangeCount: 0, reloadable: null })
 const emit = defineEmits<{
@@ -108,6 +112,7 @@ const emit = defineEmits<{
   'discard:staged': []
   reload: []
   toggleHighlight: [string]
+  setGatesHidden: [paths: string[], hidden: boolean]   // ⋯ → Hide gate / Show gate (display only)
   showDefiningPlot: [FlatPop]      // open the plot where this pop's gate was drawn
   refine: [FlatPop]                // cluster mode: sub-cluster this population (fills the task form)
   'update:suffix': [string]        // cluster mode: show another run (a refine run, or the one above)
@@ -183,6 +188,10 @@ async function setViewer(pops: FlatPop[], on: boolean) {
   g.refreshOverlays()
 }
 const toggleViewer = (p: FlatPop) => setViewer([p], !viewerEyeOn(p))
+
+// Hide gate (⋯): the outline only — the colour eye, the cells and the counts are untouched. The menu's
+// pop decides the direction; on a multi-selection every selected pop that has a gate follows it.
+const gateHidden = (p: FlatPop) => !!p.gate && !!props.hiddenGates?.includes(p.path)
 
 // "All" row: one click instead of ticking every row. Mixed → the user's preference (`bulkTurnsOn`):
 // clear first by default, or complete the set.
@@ -609,6 +618,10 @@ const menuPops  = computed<FlatPop[]>(() => visiblePops.value.filter(p => menuPa
 const bulk      = computed(() => menuPaths.value.length > 1)
 const can       = (a: PopAction) => actionEnabled(a, menuPaths.value.length)
 const onlyTip   = (a: PopAction) => can(a) ? '' : SINGLE_ONLY_TIP
+const gatedMenuPaths = computed(() => menuPops.value.filter(p => p.gate && !p.transient).map(p => p.path))
+const toggleMenuGatesHidden = () => {
+  if (actionsPop.value) emit('setGatesHidden', gatedMenuPaths.value, !gateHidden(actionsPop.value))
+}
 // over the WHOLE map, not the listed rows: in cluster mode a pop's child can be on another measure
 // (not listed), and the server's cascade takes it all the same — the label must count it
 const deleteTotal = computed(() => deleteCount(g.flat, menuPaths.value))
@@ -886,6 +899,10 @@ function addMenuPopsToKiwi() {
              v-tooltip.top="claudeProposal(p.createdBy, p.updatedBy)"
              :aria-label="claudeProposal(p.createdBy, p.updatedBy)" />
 
+          <!-- its gate outline is hidden on the plots (⋯ → Show gate brings it back) -->
+          <i v-if="gateHidden(p)" class="pi pi-eye-slash pm-filter-badge pm-gate-hidden"
+             v-tooltip.top="'Gate hidden on plots'" aria-label="Gate hidden on plots" />
+
           <!-- why a pop reads 0 here: a column its gate/filter (or an ancestor's) reads is not in this
                image's table, e.g. `clusters.<run>` after a gating copy (#1769). Shape + colour, tip = the reason. -->
           <i v-if="missingReason(p.path)" class="pi pm-missing-col" :class="SEVERITY.warn.icon"
@@ -953,6 +970,11 @@ function addMenuPopsToKiwi() {
                     v-tooltip.right="onlyTip('plot')"
                     @click.stop="can('plot') && runAction(() => emit('showDefiningPlot', actionsPop!))">
               <i class="pi pi-search" /> Show the gate's plot
+            </button>
+            <button v-if="actionsPop.gate && hiddenGates && !actionsPop.transient" class="cc-actions-item pm-hide-gate"
+                    @click.stop="runAction(toggleMenuGatesHidden)">
+              <i :class="gateHidden(actionsPop) ? 'pi pi-eye' : 'pi pi-eye-slash'" />
+              {{ gateHidden(actionsPop) ? 'Show gate' : 'Hide gate' }}{{ gatedMenuPaths.length > 1 ? `s (${gatedMenuPaths.length})` : '' }}
             </button>
             <!-- rectangle ⇄ polygon on the SAME population (no delete-and-redraw). Widening
                  (poly → rect) arms first; the label names the shape you get. Armed items keep their
@@ -1170,6 +1192,7 @@ function addMenuPopsToKiwi() {
 button.pm-filter-badge { border: none; background: none; cursor: pointer; padding: 2px; }
 button.pm-filter-badge:hover { opacity: 1; }
 .pm-claude-badge { color: var(--cc-kiwi); }
+.pm-gate-hidden { color: var(--cc-text-dim); }
 .pm-clusters { padding: 4px 8px 6px; border-bottom: 1px solid var(--cc-border); }
 /* fixed height: the armed name + ✕ appearing must not push the chips down */
 .pm-clusters-head { height: 1rem; line-height: 1rem; color: var(--cc-text-dim); margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

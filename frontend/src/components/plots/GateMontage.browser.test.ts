@@ -63,3 +63,29 @@ describe('GateMontage gate colour', () => {
     vi.unstubAllGlobals()
   })
 })
+
+// Populations ⋯ → Hide gate: a hidden population's outline is not painted on an open tile, and showing
+// it again brings it back — both without a refetch (filtered at paint). utils/hiddenGates.test.ts pins
+// the filter; this pins that the tile paints through it.
+describe('GateMontage hidden gates', () => {
+  it('a hidden gate is not painted, and comes back on Show, with no reload', async () => {
+    const fetched = stubApi()
+    const hidden = ref<string[]>([])
+    const host = mountInto({
+      render: () => h('div', { style: 'width:300px;height:300px' }, [
+        h(GateMontage, { projectUid: 'p', imageUid: 'i', valueName: 'v', popType: 'flow',
+          defs: [def(RED)], colLabel: (c: string) => c, cols: 1, hiddenGates: hidden.value })]),
+    })
+    await vi.waitFor(() => expect(host.querySelector('canvas.gate-overlay')).toBeTruthy())
+    await vi.waitFor(() => expect(paints(host, RED)).toBe(true))
+    const calls = fetched.mock.calls.length
+    hidden.value = ['/nuc']
+    await frames(3)
+    expect(paints(host, RED)).toBe(false)
+    hidden.value = []
+    await frames(3)
+    expect(paints(host, RED)).toBe(true)
+    expect(fetched.mock.calls.length).toBe(calls)
+    vi.unstubAllGlobals()
+  })
+})
