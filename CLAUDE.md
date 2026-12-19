@@ -281,7 +281,8 @@ bad-param case), the fixture conventions and the enforced fixture size cap are i
 Tests must **not** depend on the dev projects dir — use the committed `test-data/` fixtures via
 `fixture_path(...)` + `have_fixture(...)`. Enforced on the Python side by
 `test_dev_dir_leakage_convention.py` (no `CECELIA_DEV_DIR` reads, no `cecelia_conf()["dirs"]
-["projects"]` reads, no hardcoded `~/cecelia*/dev/projects/` paths).
+["projects"]` reads, no hardcoded projects-dir paths). This is about tests only: sessions read the
+projects dir freely (see *Dev dir config*).
 
 **A test whose assertions depend on a property of the data (µm, still vs movie, markers, regions, 2D)
 asks for it — `fixture_for(:cells, :calibrated, …)` — and gets a fixture that has it, or none. None →
@@ -449,6 +450,12 @@ CECELIA_DEV_DIR=~/cecelia-feijoa/dev
 `init_cecelia!` reads it automatically — no env var export needed; the `CECELIA_DEV_DIR` env var still
 overrides it. `config_dir()` in `app/src/config.jl` is the **one resolver**: explicit arg →
 `CECELIA_DEV_DIR` env → `.env` → `~/.cecelia` (installed-app default). Don't re-derive the path.
+
+**The lab projects are readable.** Their directory is `[dirs] projects` in `<dev dir>/custom.toml`
+(`grep -A3 '^\[dirs\]' ~/cecelia-feijoa/dev/custom.toml`). Read and `find` it with plain commands,
+and run checks on real movies against temp copies (lab data is never committed). Don't `cat .env` to
+find a path: auto mode denies it as a secrets read. A denial blocks that one command, not the
+directory, so retry the read on its own before writing "can't access" anywhere.
 
 ```bash
 pixi run dev     # supervises BOTH the Revise backend (:8080) AND the frontend — ONE command
