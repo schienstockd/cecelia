@@ -3,13 +3,15 @@
 #
 # The copy carries the source image's segmentation (`cells`, cpsam on DAPI + CD45), its cluster
 # populations (B, plasma, myeloid, lymphoid, epithelial, ..., "Low signal"), its regions and its
-# gating. The asks name what that segmentation outlines well: immune cells. Asks are plain words with
+# gating. The asks name what that segmentation outlines well: immune cells. The image is tissue03, the
+# set's B-cell-rich one (16,004 "CD20 B" and 56,524 "Lymphoid, mixed" of 171,845 cells): an image with
+# none of the cells an ask names tests the image, not the co-driving. Asks are plain words with
 # no tool names; `expect` lists the tools the turn needs (each must be called; a list inside is met by
 # any one of its tools); `checks` are what the
 # harness reads back from the app after the turn (codrive_run.CHECKS).
 
 source_project = "mjphFQ"
-images = ["3BprTf"]
+images = ["2dR91B"]
 budget_usd = 3.0
 
 [[turn]]

@@ -1,7 +1,7 @@
 # Co-driving runs: scripted user asks, checked against the live app
 
 **Status:** **P0 built** (2026-12-19): `pixi run codrive-run <script>` (`scripts/agent_eval/codrive_run.py`);
-P1 not run. Split from
+**P1 run 1 done** (7 of 9 turns; #3157, #3158, #3159); run 2 on `2dR91B` after those fixes. Split from
 [`RECIPE_AGENT_RUNS_PLAN.md`](RECIPE_AGENT_RUNS_PLAN.md) after its round 1: three autonomous
 analyses reached none of the nine ROI, viewer and canvas tools. Those tools exist to show a person
 something, and an agent analysing alone has no reason to call them. That plan now tests autonomous
@@ -73,11 +73,13 @@ The analysis is not scored.
    source's populations, clusters, regions and boards. This extends `--results`; it is not a new
    mode. Boards are project-level (`settings/analysisBoards.json`), not per image, so P0 adds that
    file and whatever per-image gating and ROI files `results` leaves out, with the same uid renaming.
-4. **The first project is multiplex: `mjphFQ` image `3BprTf`.**
+4. **The first project is multiplex: `mjphFQ` image `2dR91B` (tissue03).**
    - It is not intravital.
-   - It is small (929 × 1312).
    - Its source carries a finished analysis.
-   - The fixture cuts already use it.
+   - It holds the cells the asks name: 16,004 "CD20 B" and 56,524 "Lymphoid, mixed" of 171,845
+     cells, and the "Low signal" cluster turn 8 names (8,011). The first pick, `3BprTf` (small, and the one the fixture cuts use), had none: 808 cells,
+     no B or lymphoid cluster cells, 1 myeloid (P1 run 1). An ask about cells the image does not
+     have tests the image, so a script's image is picked by counting the populations its asks name.
 
    **No re-segmentation first** (decided 2026-12-19). The `cells` set uses DAPI + CD45 only, so the
    epithelium is only partly outlined, but this test checks tools, not segmentation. The asks
@@ -93,10 +95,11 @@ The analysis is not scored.
    Workbench with a note (`add_to_canvas` + `add_plot_note`); swap it for one without the low-signal
    cluster (`add_to_canvas` with `replaces`); what notes are on it (`get_plot_notes`).
 
-   The viewer overlay takes cluster and region populations as well as gated ones (`OverlayRow`
-   carries a `popType`); #3139 is about `gate_cells_view`, a plot. On the P0 smoke copy
-   (2026-12-19), though, the viewer's screenshot reported no population rows at all. If turn 2's
-   overlay finds no row for the B cells in P1, that is a finding, not a reason to reword the ask.
+   The viewer draws cluster and region populations as well as gated ones (`OverlayRow` carries a
+   `popType`), but only for pop types switched on in its panel, and all start off. No overlay patch
+   could switch one on, so `set_viewer_view` could show no cluster population (P1 run 1, #3158).
+   #3139 is about `gate_cells_view`, a plot. A turn 2 with no row for the B cells is a finding, not a
+   reason to reword the ask.
    Turn 2's check reads the screenshot's overlay rows whatever the agent did (`population =
    "CD20 B"`): no row for the B cells is `wrong state`, even when the agent, told by
    `set_viewer_view` to look first, went straight to `mark_cells`. A `{error}` reply is a failed call
@@ -117,8 +120,9 @@ The analysis is not scored.
      (Decision 1) approve per turn. This is the per-call prompt of `AGENT_GUI_RUNS_PLAN.md` D2/D3,
      with the script answering it.
    - The maintainer decides whether this counts (open, below). The first script leaves them out.
-7. **Budget:** `--max-budget-usd 3` per script. Eight short turns on a warm cache should cost well
-   under that. If a script needs more, read the trace before raising the cap.
+7. **Budget:** `--max-budget-usd 3` per script. Run 1's nine turns cost $2.15 on an 808-cell image.
+   `2dR91B` has 171,845 cells, so replies are larger: if run 2 stops on the cap, its unreached turns
+   are `not reached`, not a regression; read the trace before raising the cap.
 8. **Rerun the script after each batch of new co-driving tools.** Because it is scripted, a rerun
    compares like with like. Each new tool adds a turn. Unlike the autonomous runs, a repeat is
    useful: it is a regression test of the full path.
@@ -134,18 +138,35 @@ The analysis is not scored.
     `result`), the read-backs (`CHECKS`) run right after each turn, and a per-turn verdict: pass /
     wrong tool / tool error / wrong state / unchecked / not reached. Writes `codrive.json` and
     `codrive.md` into the run's root.
-  - The script for `3BprTf` lives with the other run inputs, at
+  - The script lives with the other run inputs, at
     `scripts/agent_eval/briefs/codrive_multiplex.toml`.
   - The state checks call the read-backs above.
+  - **Built:** before the first turn, `open_answering_viewers` checks that the main window opens the
+    image and each pop-out draws a screenshot. Windows that do not answer are reopened once, and
+    then the run stops before spending anything. In P1 run 1 every viewer call of the session went
+    unanswered while the windows stood open; five later sessions and probes answered within 2 s, so
+    the cause is not traced, only guarded. After every turn the pop-outs are asked again
+    (screenshot only: opening again would change the view); a turn after which they did not answer
+    says so on its record (P1 says which of those are filed).
   - **Built:** `python/cecelia/tests/test_codrive_run.py`: the driver against a stand-in `claude`
     replaying real stream-json events, the turn split, verdicts, every check against a mocked
     API, and the `gates` copy. Before it was built, a two-turn Haiku session (2026-12-19, < $0.01)
     confirmed that `--input-format stream-json` takes a turn per line on one process and that
     `total_cost_usd` is the session's running total.
-- **P1 — first run** on an isolated instance (slot ≥ 1), with viewers open.
+- **P1 — first run** on an isolated instance (slot ≥ 1), with viewers open. **Run 1 done**
+  (2026-12-19, $2.15, `docs/validation/runs/2026-12-19-codrive-multiplex.md`): 7 of 9 turns passed.
+  Filed #3157 (seek_roi / set_viewer_view time out in the client before the route answers
+  `no_viewer`), #3158 (no overlay patch can switch on a pop type, so no cluster population can be
+  shown), #3159 (gate views 404 a cluster population with only flow paths listed). Run 2, on
+  `2dR91B`, follows the three fixes.
   - One run, at most $3.
   - Each wrong tool, tool error or wrong state is filed as an issue, one fix per PR, and so is a
     failed call listed on a turn that another call then met.
+    Not filed against a tool: the verdict of a turn the budget cap ended inside (`cut`:
+    `error_max_budget_usd` only; its verdict is `not reached`, and its failed calls are still filed),
+    and a viewer turn whose windows were already deaf before it (`windowsDeafBefore`): that is the
+    harness's to trace. Windows that answered before a turn and not after it (`windowsDeaf` only)
+    are filed against that turn's last viewer call.
   - A validation entry goes in `docs/validation/runs/` (`VALIDATION_RECORD_PLAN.md` Decision 3).
     It carries its own coverage table, one row per turn. Round 1's table stays as round 1's record.
 - **P2 — after P1 runs clean:** a second project's script, then the approval script (Decision 6),
