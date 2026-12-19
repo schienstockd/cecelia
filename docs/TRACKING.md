@@ -324,7 +324,8 @@ in-plane (xy) axes before any measure is computed. The result dict carries `dims
 ### celltrackR port
 
 The measure functions are a Julia port of **celltrackR** (Wortel et al. 2021,
-doi:10.1016/j.immuno.2021.100003; GPL-2). The attribution header is at the top of
+doi:10.1016/j.immuno.2021.100003; GPL-2 only, which is not compatible with Cecelia's GPL-3). They
+are being replaced by a clean-room rewrite: [`todo/MOTILITY_REWRITE_PLAN.md`](todo/MOTILITY_REWRITE_PLAN.md). The attribution header is at the top of
 `tracking/track_metrics.jl` (`Track` + per-track measures) and `tasks/tracking/track_measures.jl`
 (per-cell measures + the task). celltrackR is **not** a runtime dependency — the port is pinned to it by
 **golden values cross-checked against celltrackR 1.2.2** in `app/test/runtests.jl` (the

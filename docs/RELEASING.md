@@ -132,9 +132,13 @@ cycle if nothing changed). This is the whole schedule. It gives you:
 > than a debt against 1.0. If a specific absent capability ever blocks real work, that's a TODO item
 > on its own merits.
 
-**Hard blocker before *any* external handoff:** a root `LICENSE` (GPL-3-or-later) + third-party
-acknowledgements (celltrackR GPL-2). **Satisfied** — `LICENSE`, `THIRD_PARTY.md`, and the
-`license` key in `app/Project.toml` are all in place.
+**Hard blocker before *any* external handoff:** a root `LICENSE` (GPL-3-or-later), third-party
+acknowledgements, and no code under an incompatible licence. **Open.** `LICENSE`, `THIRD_PARTY.md`
+and the `license` key in `app/Project.toml` are in place, but the track measures are a port of
+celltrackR, which is GPL-2 only and so incompatible with GPL-3. It is being replaced by a
+clean-room rewrite ([`docs/todo/MOTILITY_REWRITE_PLAN.md`](todo/MOTILITY_REWRITE_PLAN.md), gate G8
+of 0.3.0). **Releases continue meanwhile** (that plan's Decision 8): each one ships the port again,
+and its notes say so (checklist step 3). The blocker closes when the rewrite merges.
 
 ## Cutting a release — the short checklist
 
@@ -149,6 +153,11 @@ acknowledgements (celltrackR GPL-2). **Satisfied** — `LICENSE`, `THIRD_PARTY.m
    one. Feature bullets are written here, not between releases, so they can't drift from what
    actually shipped; *Read this first* lines are the exception, written in the PR that changes
    results (see *Regenerating the CHANGELOG section*).
+
+   **While the licence blocker above is open**, the section ends with one line: "This release
+   still contains a Julia port of celltrackR (GPL-2 only); it is being replaced by a clean-room
+   rewrite (`docs/todo/MOTILITY_REWRITE_PLAN.md`)." Drop the line in the release after the rewrite
+   merges, and say there that the port was replaced, and why.
 
    **Check coverage against the merged PRs, not against the section.** Split the PRs since the last
    tag into batches of ~100 and have an agent per batch read each diff: does it change results on
