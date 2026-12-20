@@ -10,6 +10,7 @@ is answered.
 These nine tools are for showing a person something, so an autonomous run has no reason to call
 them. Since 2026-12-19 they are tested by scripted co-driving runs
 (`docs/todo/CODRIVE_RUNS_PLAN.md`); this table stays as round 1's record.
+Recipe round 2: [multiplex confirmation](2026-12-20-recipe-multiplex.md) (finished, 0 tool errors, after #3137/#3139 fixed).
 Co-drive runs: [run 1](2026-12-19-codrive-multiplex.md) (7/9 turns), [run 2](2026-12-20-codrive-multiplex.md) (9/9, after the fixes).
 
 | Tool | [migration](2026-12-19-recipe-migration.md) | [few-marker](2026-12-19-recipe-few-marker.md) | [multiplex](2026-12-19-recipe-multiplex.md) |

@@ -7,9 +7,10 @@ something and an agent analysing alone has no reason to call them. Those tools m
 [`CODRIVE_RUNS_PLAN.md`](CODRIVE_RUNS_PLAN.md) (scripted user asks against the live app). This
 plan now tests **autonomous analysis only**: whether an agent gets from a recipe's question to a
 finished, supported answer with the MCP tools, and which tool errors and dead ends it meets on the
-way. Round 2 is not due yet: same data, brief and tools as round 1 would only repeat it (*Why
-now*). It runs on the restart rule (*When to run it*). Few-marker waits for a project with a
-question (Decision 5).
+way. **Multiplex confirmation rerun done (2026-12-20)** after #3137 and #3139 were fixed: finished,
+0 tool errors, $2.15 (`docs/validation/runs/2026-12-20-recipe-multiplex.md`). It does not count
+toward the stop rule. The next round runs on the restart rule (*When to run it*). Few-marker waits
+for a project with a question (Decision 5).
 Reopens [`GUIDE_RUNS_PLAN.md`](GUIDE_RUNS_PLAN.md) narrowly, as a plumbing check, not as the reasoning score that
 [`SYNTHETIC_AUDIT_VERDICT.md`](SYNTHETIC_AUDIT_VERDICT.md) §3 dropped. Started from an outside review
 that asked for "a pre-release behavioural eval" of the agent tools.
@@ -186,6 +187,14 @@ segmented again**: its `cells` set was segmented on DAPI + CD45 alone, so the ep
 partly outlined, and the agent said so and fixed it. That is the analysis working, not a finding;
 round 2 starts from the same copy (P0).
 
+**Multiplex confirmation (2026-12-20)** — $2.15, on the same copy and brief, after #3137, #3138
+and #3139 were fixed (#3180, #3170, #3182). Finished with 0 tool errors in 28 calls. `get_image_info`
+worked on the first call (#3138 held). The agent kept the `cells` segmentation, said its CD45-only
+outlines may miss epithelium, and offered to segment again. So neither the global-normalisation path
+(#3137) nor `gate_cells_view` (#3139) came up, and both were checked by hand on the run's copy
+after the run: the crop's DAPI and CD45 now get a window, and the cells view draws the agent's cluster and
+region pops. Migration was not rerun: nothing on its path changed but #3138, a doc fix.
+
 ### P2 — findings
 
 Each finding goes to an issue (or to the judge's `agent_run_finding`), one fix per PR, as usual.
@@ -200,9 +209,11 @@ last step that worked, so the next round starts from there.
   is the only trigger.
 - **Restart rule (replaces the nightly idea):** one round per batch of new MCP tools that an
   analysis uses, not per PR and not on a timer. Fixes on the recipe's path count too: once #3137
-  and #3139 are fixed, multiplex reruns to confirm that path. A confirmation rerun that finds
-  nothing means the fix held; it does not count toward the stop rule. A round with nothing new since the
-  last would only repeat it.
+  and #3139 are fixed, multiplex reruns to confirm that path. A confirmation rerun that reaches the
+  fixed code and finds nothing means the fix held; one whose trace never reaches it says nothing about
+  the fix, which then gets a direct check on the run's copy (as the 2026-12-20 multiplex rerun did).
+  Either way it does not count toward the stop rule. A round with nothing new since the last would
+  only repeat it.
 
 ## What would change this plan
 
