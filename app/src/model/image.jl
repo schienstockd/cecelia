@@ -1349,6 +1349,30 @@ function derived_source_uid(meta::AbstractDict)::Union{String,Nothing}
 end
 
 """
+    derived_sources(meta) -> Vector{(; uid, value_name)}
+
+Every source image AND version an image's pixels were made from: the one source of a crop, split,
+copy, bin, projection or z-resample (its `<task>_source_value_name`, `default` when not recorded), or
+each cycle of a registration (which reads `default`). Empty for an imported image. The new image's
+pixels sit in its own `default`.
+"""
+function derived_sources(meta::AbstractDict)::Vector{NamedTuple{(:uid, :value_name),Tuple{String,String}}}
+    out = NamedTuple{(:uid, :value_name),Tuple{String,String}}[]
+    for k in DERIVED_SOURCE_UID_KEYS
+        uid = meta_str(meta, k)
+        (isnothing(uid) || isempty(uid)) && continue
+        vn = meta_str(meta, replace(k, r"_uid$" => "_value_name"))
+        push!(out, (uid = uid, value_name = (isnothing(vn) || isempty(vn)) ? VERSIONED_DEFAULT_VAL : vn))
+        return out
+    end
+    reg = get(meta, "register_source_uids", nothing)
+    reg isa AbstractVector && for u in reg
+        isempty(string(u)) || push!(out, (uid = string(u), value_name = VERSIONED_DEFAULT_VAL))
+    end
+    out
+end
+
+"""
 Task subdirs images used to be given at import that **no writer in the codebase has**. Ported over
 from the R version (`cciaImageCollection.R` created the same set) and pre-created ever since, so every
 image carried eight empty directories for features that either moved or never existed here:

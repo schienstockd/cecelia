@@ -936,6 +936,23 @@ end
     @test derived_source_uid(Dict{String,Any}("crop_source_uid" => "")) === nothing
 end
 
+# ── …and the VERSION it was made from (each task's `<task>_source_value_name`) ─────────────
+@testset "derived_sources" begin
+    @test isempty(derived_sources(Dict{String,Any}()))
+    for (uk, vk) in (("crop_source_uid", "crop_source_value_name"), ("copy_source_uid", "copy_source_value_name"),
+                     ("bin_source_uid", "bin_source_value_name"), ("zproj_source_uid", "zproj_source_value_name"),
+                     ("tproj_source_uid", "tproj_source_value_name"),
+                     ("resampleZ_source_uid", "resampleZ_source_value_name"))
+        @test derived_sources(Dict{String,Any}(uk => "src1", vk => "denoised")) ==
+              [(uid = "src1", value_name = "denoised")]
+        @test derived_sources(Dict{String,Any}(uk => "src1")) == [(uid = "src1", value_name = "default")]
+    end
+    # registration reads every cycle's `default`
+    @test derived_sources(Dict{String,Any}("register_source_uids" => ["c1", "c2"])) ==
+          [(uid = "c1", value_name = "default"), (uid = "c2", value_name = "default")]
+    @test isempty(derived_sources(Dict{String,Any}("crop_source_uid" => "")))
+end
+
 # ── Sink-agnostic task execution (tasks/scheduler/execute.jl) ──────────────────────────
 # `execute_task` is the body `handle_task_run` used to inline. It is tested HERE, in the package, with
 # no server and no socket — which is the whole point: the API server and the detached runner drive the
