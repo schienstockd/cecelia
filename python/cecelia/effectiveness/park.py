@@ -11,13 +11,15 @@ usage limit, at whatever hour it lifts).
   skipped (a resume would start a copy); one left running in the background from an earlier release
   is stopped first (`claude stop`, which keeps the conversation) unless it is busy.
 - `resume` (the night scheduler's ticks, `night.py`, or by hand) finds released sessions whose
-  last turn is the CLI's usage-limit refusal and, once the limit has lifted, resumes each with
-  "continue" (`CONTINUE_MESSAGE`), stopping its idle background run first. A release that lands on a
-  spent limit, or a session the limit cuts off at any hour, goes on by itself, at most
-  `MAX_LIMIT_RESUMES` times a day.
+  last real turn (not a background task's notification) is the CLI's usage-limit refusal or an API
+  error (`limit_stop`) and, once the limit has lifted (an error: `ERROR_BACKOFF` after it), resumes
+  each with "continue" (`CONTINUE_MESSAGE`, `ERROR_MESSAGE`), stopping its idle background run first.
+  A release that lands on a spent limit, or a session the limit cuts off at any hour, goes on by
+  itself, at most `MAX_LIMIT_RESUMES` times a day (an API error: `MAX_ERROR_RESUMES` times a run);
+  then it is `stalled`, which the console shows.
 - `finish` (end of the nightly fix window, start of each release, or by hand) stops every released
-  session whose PR merged (`merged`; an earlier merge counts too unless the usage limit stopped it)
-  and is no longer working, and marks its record
+  session whose PR merged (`merged`, an earlier merge too) and is no longer working, unless the CLI
+  stopped its last turn, and marks its record
   `finished`, so the `prune-worktrees --remove` that follows it can take the worktree. Records are
   kept, `releases` and all: a later rescan of the transcript (`request_ledger --backfill`,
   `pixi run request-block`) still needs them. `pixi run parked -- --drop <name>` forgets one parked by
@@ -49,10 +51,11 @@ import sys
 import time
 import typing as _t
 
-from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, limit_resets_at, parse_reset, resolve_claude_bin,
-                                              synthetic_limit)
+from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, api_error, limit_resets_at, parse_reset,
+                                              resolve_claude_bin, synthetic_limit)
 from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, recent_cwds,
-                                                   session_file_meta, session_name, session_transcripts)
+                                                   session_file_meta, session_name, session_transcripts,
+                                                   typed_by_a_person)
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads
 from cecelia.effectiveness.state import state_dir, try_lock
 from cecelia.utils.atomic_io import write_json_atomic
@@ -73,6 +76,14 @@ CONTINUE_MESSAGE = ("the usage limit has reset: continue where you left off, sam
 MAX_LIMIT_RESUMES = 3
 #: After the reset, before resuming: the seat's clock and this machine's can disagree a little.
 RESET_GRACE = _dt.timedelta(minutes=2)
+#: What a session an API error stopped (a server error, a dropped stream) is told: it has no reset to
+#: wait for, so it goes on `ERROR_BACKOFF` after the error, at most `MAX_ERROR_RESUMES` times a run (the
+#: day cap counts them too). Per run, not "in a row": no transcript entry tells a resumed turn that got
+#: work done from one that fails again later, so a reset on progress could let one retry forever.
+ERROR_MESSAGE = ("an API error stopped your last turn: continue where you left off, same instructions as "
+                 "before (the whole arc alone, no check-ins; stop when merged or when you need me).")
+ERROR_BACKOFF = _dt.timedelta(minutes=10)
+MAX_ERROR_RESUMES = 5
 
 #: `releases[].id` for an entry that sent nothing: taken out with `--drop`, or (records before
 #: 2026-12-16, when release still skipped a merged branch) merged before release.
@@ -319,26 +330,86 @@ def _resume(rec: dict, claude: str, message: str, *, run: Runner, out: _t.TextIO
     return m[1]
 
 
-def limit_stop(session: str, home: pathlib.Path | None = None) -> tuple[str, _dt.datetime] | None:
-    """(the CLI's limit message, when the limit lifts) when the session's last turn is the CLI's own
-    usage-limit refusal (`synthetic_limit`), else None: a turn after it means it went on. The lift is
-    the refusal's `resetsAt` when the row carries it, else the message's clock time read as of when it
-    was written (not now: "resets 8:50pm" read the next morning is last night's)."""
+class Stop(_t.NamedTuple):
+    """How a session's last real turn ended when the CLI, not the agent, ended it (`limit_stop`)."""
+    message: str
+    lifts: _dt.datetime   # when a resume may go: the limit's reset, or the error turn + `ERROR_BACKOFF`
+    limit: bool           # the usage/spend limit (everything waits for it); False: an API error
+
+
+def _real_turn(entry: dict) -> bool:
+    """A turn of the session's own conversation: an assistant entry, or a prompt sent to it (typed, or
+    a release's). Not a sidechain, a tool result, a reminder-only meta entry, or a background task's
+    notification, which arrive on their own and so say nothing about whether the session went on."""
+    if entry.get("type") not in ("user", "assistant") or entry.get("isSidechain"):
+        return False
+    if entry["type"] == "assistant":
+        return True
+    content = (entry.get("message") or {}).get("content")
+    first = content if isinstance(content, str) else next(
+        (c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text"), "")
+    return typed_by_a_person(entry) and not str(first).lstrip().startswith("<task-notification>")
+
+
+def limit_stop(session: str, home: pathlib.Path | None = None) -> Stop | None:
+    """A `Stop` when the session's last real turn (`_real_turn`) is the CLI's own refusal or error turn
+    (`synthetic_limit`, `api_error`), else None: a turn after it means it went on. A limit lifts at the
+    refusal's `resetsAt` when the row carries it, else at the message's clock time read as of when it
+    was written (not now: "resets 8:50pm" read the next morning is last night's); an API error has no
+    reset, so it may be resumed `ERROR_BACKOFF` after it."""
     for transcript in session_transcripts(session, home)[:1]:
-        try:   # newest first; turns from background notifications can follow, hence the recap's width
-            last = next((r for r in _tail_entries(transcript, RECAP_TAIL_BYTES)
-                         if r.get("type") in ("user", "assistant") and not r.get("isSidechain")), None)
+        try:   # newest first; notifications and reminders can follow, hence the recap's width
+            last = next((r for r in _tail_entries(transcript, RECAP_TAIL_BYTES) if _real_turn(r)), None)
         except OSError:
             return None
-        message = synthetic_limit(last) if last else None
+        if last is None:
+            return None
+        limit = synthetic_limit(last)
+        epoch = limit_resets_at(last)
+        message = limit or api_error(last)
         if not message:
             return None
         written = _when(str(last.get("timestamp") or "").replace("Z", "+00:00"))
-        epoch = limit_resets_at(last)
+        if not (limit or epoch or last.get("apiErrorStatus") == 429):
+            return Stop(message, written + ERROR_BACKOFF, False)
         lifts = (_dt.datetime.fromtimestamp(epoch, _dt.timezone.utc) if epoch
                  else parse_reset(message, written) or written + RESET_FALLBACK)
-        return message, lifts
+        return Stop(message, lifts, True)
     return None
+
+
+def out_of_resumes(rec: dict, stop: Stop, now: _dt.datetime) -> str | None:
+    """Why a stopped session isn't resumed now, or None while it may be: after an API error, resumed
+    `MAX_ERROR_RESUMES` times in this run (since it was last parked: left for the maintainer), or
+    `MAX_LIMIT_RESUMES` times within a day (it goes on once a day has passed)."""
+    rel = rec.get("releases") or []
+    started = run_started(rec)
+    errors = [r for r in rel if r.get("stop") == "error" and started is not None and _when(r.get("at")) >= started]
+    if not stop.limit and len(errors) >= MAX_ERROR_RESUMES:
+        return f"resumed {len(errors)} times after an API error this run: left for you"
+    day = [r for r in rel if r.get("resume") and now - _when(r.get("at")) < _dt.timedelta(days=1)]
+    if len(day) >= MAX_LIMIT_RESUMES:
+        return f"resumed {len(day)} times today, again once a day has passed"
+    return None
+
+
+def stalled(records: _t.Iterable[dict], busy: _t.Container[str] = (), home: pathlib.Path | None = None,
+            now: _dt.datetime | None = None) -> list[tuple[dict, str]]:
+    """(record, why) for each released, unfinished session whose last real turn the CLI stopped and
+    that isn't working (`busy`: session ids with a turn running): out of resumes, or waiting for one."""
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    out = []
+    for rec in records:
+        if waiting(rec) or rec.get("finished") or not rec["session"] or rec["session"] in busy:
+            continue
+        stop = limit_stop(rec["session"], home)
+        if stop is None:
+            continue
+        held = out_of_resumes(rec, stop, now)
+        kind = "limit" if stop.limit else "API error"
+        out.append((rec, f"{kind}, {held}" if held else
+                    f"{kind}, resumable {'from' if now < stop.lifts else 'since'} {stop.lifts.astimezone():%a %H:%M}"))
+    return out
 
 
 def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run, out: _t.TextIO = sys.stdout,
@@ -365,32 +436,34 @@ def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subproce
         stop = limit_stop(rec["session"], home)
         if stop is None:
             continue
-        label, (_, lifts) = rec.get("name") or rec["session"][:8], stop
+        label, lifts = rec.get("name") or rec["session"][:8], stop.lifts
         live = by_session.get(rec["session"])
         if live is not None and (live.get("kind") != "background" or live.get("status") == "busy"):
             continue   # a window someone opened on it, or a turn still running
         if now < lifts + RESET_GRACE:
-            print(f"  wait  {label}: limit lifts {lifts.astimezone():%a %H:%M}", file=out)
+            print(f"  wait  {label}: {'limit lifts' if stop.limit else 'API error, retry from'} {lifts.astimezone():%a %H:%M}",
+                  file=out)
             continue
-        day = [r for r in rec["releases"] if r.get("resume") and now - _when(r.get("at")) < _dt.timedelta(days=1)]
-        if len(day) >= MAX_LIMIT_RESUMES:
-            print(f"  hold  {label}: resumed {len(day)} times after the limit today; left for you", file=out)
+        held = out_of_resumes(rec, stop, now)
+        if held:
+            print(f"  hold  {label}: {held}", file=out)
             continue
-        if merged(rec):
-            continue   # merged in this run: `finish` stops and marks it
+        # a PR merged in this run doesn't end it: the stop may have cut off work after it (`finish`)
         if limit is not None and len(went) - first >= limit:
             print(f"  queue {label}: {limit} resumed this pass, the rest wait their turn", file=out)
             continue
         if live is not None:
             run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
                 timeout=60, check=False)
-        short = _resume(rec, claude, CONTINUE_MESSAGE, run=run, out=out)
+        message = CONTINUE_MESSAGE if stop.limit else ERROR_MESSAGE
+        short = _resume(rec, claude, message, run=run, out=out)
         if short is None:
             continue
-        rec["releases"] = [*rec["releases"], {"message": CONTINUE_MESSAGE, "at": _now(), "id": short, "resume": True}]
+        rec["releases"] = [*rec["releases"], {"message": message, "at": _now(), "id": short, "resume": True,
+                                              "stop": "limit" if stop.limit else "error"}]
         save(rec, folder)
         went.append(key(rec))
-        print(f"  went  {label}: limit lifted → claude attach {short}", file=out)
+        print(f"  went  {label}: {'limit lifted' if stop.limit else 'after an API error'} → claude attach {short}", file=out)
     return 0
 
 
@@ -424,8 +497,11 @@ def _start(rec: dict, claude: str, folder: pathlib.Path | None, *, run: Runner, 
 
 
 def finish(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
-           out: _t.TextIO = sys.stdout) -> int:
-    """Stop each released session whose PR merged and that isn't working; mark its record finished."""
+           out: _t.TextIO = sys.stdout, home: pathlib.Path | None = None) -> int:
+    """Stop each released session whose PR merged and that isn't working; mark its record finished.
+    Not one whose last real turn the CLI stopped (`limit_stop`): the stop may have cut off work after
+    the merge (a subagent's, in another worktree), so `resume_limited` resumes it, and it shows as
+    stalled (`stalled`) once out of resumes."""
     claude, agents = resolve_claude_bin(), background_agents(run)
     if claude is None or agents is None:
         print("finish: can't read `claude agents --json`; nothing stopped", file=out)
@@ -433,7 +509,8 @@ def finish(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
     by_session = {a.get("sessionId"): a for a in agents}
     for rec in load(folder):
         fill_session(rec, agents, folder)
-        if waiting(rec) or rec.get("finished") or not merged(rec, before_run=limit_stop(rec["session"]) is None):
+        if waiting(rec) or rec.get("finished") or rec["session"] and limit_stop(rec["session"], home) is not None \
+                or not merged(rec, before_run=True):
             continue
         live = by_session.get(rec["session"]) if rec["session"] else None
         if live is not None and (live.get("kind") != "background" or live.get("status") == "busy"):
