@@ -27,7 +27,7 @@ function parse_track_measures_params(d::AbstractDict)::TrackMeasuresParams
 end
 
 # `Track` (+ its axis order `TRACK_AXES`) lives in tracking/track_types.jl; the per-track measures
-# and the per-step values (`step_speeds`, `step_turning_angles`) in tracking/port/measures.jl.
+# and the per-step values (`step_speeds`, `step_turning_angles`) in tracking/motility/.
 
 """
 Load all tracked cells via the `LabelProps` reader (docs/DATAMODEL.md — the standard
