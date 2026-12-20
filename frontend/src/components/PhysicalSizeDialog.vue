@@ -12,6 +12,7 @@ import InlineNote from './InlineNote.vue'
 import { useProjectStore, type CciaImage } from '../stores/project'
 import { useProjectMetaStore } from '../stores/projectMeta'
 import { useLogStore } from '../stores/log'
+import { useAnnounce } from '../composables/useAnnounce'
 import { postJson } from '../utils/api'
 import { axisEditFields, axisInSharedUnit, calibrationMixed, extraMetaAfterCalibrationEdit, settleCalibrationEdit, type CalibField, type LengthAxis } from '../utils/physicalSize'
 import { metadataWarning, flaggedFields, downstreamArtifactsNote, type PhysField as WarnField } from '../lib/imageMetadataWarnings'
@@ -27,6 +28,10 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 const project     = useProjectStore()
 const projectMeta = useProjectMetaStore()
 const log         = useLogStore()
+// Copy / Fill flagged write to images that aren't on screen and the dialog stays open, so their
+// outcome (a refusal, a failure, a done copy) is a toast as well as a log line; so is a failed Apply,
+// which leaves the dialog open too
+const notify      = useAnnounce('metadata')
 
 const setImages = computed(() => project.sets.find(s => s.uid === props.setUid)?.images ?? [])
 const focusedImg = computed(() => setImages.value.find(i => i.uid === props.focusUid) ?? null)
@@ -214,7 +219,7 @@ async function apply() {
     log.info(`Updated physical size/timing for ${targetUids.value.length} image(s).`, { source: 'metadata' })
     emit('close')
   } catch (e) {
-    log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })
+    notify('error', e instanceof Error ? e.message : String(e))
   } finally {
     saving.value = false
   }
@@ -225,16 +230,16 @@ async function copyToSelected() {
   const img = focusedImg.value
   if (!img) return
   const fields = referenceFields(img)
-  if (!Object.keys(fields).length) { log.warn('No values to copy yet.', { source: 'metadata' }); return }
+  if (!Object.keys(fields).length) { notify('warn', 'No values to copy yet.'); return }
   const uids = targetUids.value.filter(u => u !== img.uid)
-  if (!uids.length) { log.warn('Select at least one other image first.', { source: 'metadata' }); return }
+  if (!uids.length) { notify('warn', 'Select at least one other image first.'); return }
   copying.value = true
   try {
     await pushFieldsTo(fields, uids)
     await settleTargets(uids, fields)
-    log.info(`Copied to ${uids.length} selected image(s).`, { source: 'metadata' })
+    notify('success', `Copied to ${uids.length} selected image(s).`)
   } catch (e) {
-    log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })
+    notify('error', e instanceof Error ? e.message : String(e))
   } finally {
     copying.value = false
   }
@@ -245,19 +250,19 @@ async function fillFlagged() {
   const img = focusedImg.value
   if (!img) return
   const fields = referenceFields(img)
-  if (!Object.keys(fields).length) { log.warn('No values to copy yet.', { source: 'metadata' }); return }
+  if (!Object.keys(fields).length) { notify('warn', 'No values to copy yet.'); return }
   const targets = props.selectedUids
     .filter(uid => uid !== img.uid)
     .map(uid => setImages.value.find(i => i.uid === uid))
     .filter((i): i is CciaImage => !!i && metadataWarning(i) !== null)
-  if (!targets.length) { log.warn('No other selected images are flagged.', { source: 'metadata' }); return }
+  if (!targets.length) { notify('warn', 'No other selected images are flagged.'); return }
   propagating.value = true
   try {
     await pushFieldsTo(fields, targets.map(t => t.uid))
     await settleTargets(targets.map(t => t.uid), fields)
-    log.info(`Filled ${targets.length} flagged image(s) from "${img.name}".`, { source: 'metadata' })
+    notify('success', `Filled ${targets.length} flagged image(s) from "${img.name}".`)
   } catch (e) {
-    log.error(e instanceof Error ? e.message : String(e), { source: 'metadata' })
+    notify('error', e instanceof Error ? e.message : String(e))
   } finally {
     propagating.value = false
   }
