@@ -237,8 +237,14 @@ end
 # `unchanged`), the most recent winning an output — `frontend/src/utils/versionLineage.ts` keeps
 # `unchanged` runs, so the lineage dialog may name a maker this skips. The measure form preselects the
 # source for its intensity image (`preferCalibrated` on `measure_labels.json`).
+#
+# `inherited`: versions of this image whose pixels were made from denoised pixels in ANOTHER image (a
+# crop, copy, bin, projection, z-resample or registration of a denoised version — `_inherited_taint`).
+# They are tainted with no edge here, and their calibrated counterpart lives in the other image, not
+# aligned with this one, so they get "".
 function _intensity_sources(entries::AbstractVector, versions;
-                            stale_out::Function = () -> Set{String}())::Dict{String,String}
+                            stale_out::Function = () -> Set{String}(),
+                            inherited::AbstractSet = Set{String}())::Dict{String,String}
     known = Set{String}(String(v) for v in versions)
     edges = Dict{String,NamedTuple{(:parent, :fun, :at),NTuple{3,String}}}()   # child → its maker
     written = Dict{String,String}()   # version → when a run last wrote it, a re-run over itself included
@@ -259,6 +265,7 @@ function _intensity_sources(entries::AbstractVector, versions;
     tainted = Dict{String,Bool}()
     function is_tainted(v, seen = Set{String}())
         haskey(tainted, v) && return tainted[v]
+        v in inherited && return (tainted[v] = true)
         (v in seen || !haskey(edges, v)) && return false
         push!(seen, v)
         tainted[v] = is_uncal(edges[v].fun) || is_tainted(edges[v].parent, seen)
@@ -274,7 +281,34 @@ function _intensity_sources(entries::AbstractVector, versions;
                   !(v in stale_set())
         out[v] = aligned ? src : ""
     end
+    for v in inherited
+        String(v) in known && (out[String(v)] = "")
+    end
     out
+end
+
+# The versions of `img` made from denoised pixels in another image (`inherited` above): its `default`,
+# where a crop / copy / bin / projection / z-resample / registration writes, when any source VERSION it
+# was made from (`derived_sources`) holds denoised pixels there — judged by that image's own
+# `_intensity_sources`, so a crop of a crop of a denoised version counts too. `seen` (the images on this
+# path only — two registration cycles may share a source) stops a cycle; a deleted source IMAGE counts
+# as clean (nothing left to judge it by), a deleted source VERSION does not (its run log is kept).
+function _inherited_taint(img::CciaImage, seen::Set{String} = Set{String}())::Set{String}
+    push!(seen, img.uid)
+    proj_dir = img_project_dir(img)
+    for ds in derived_sources(img.meta)
+        ds.uid in seen && continue
+        src_dir = obj_meta_dir(proj_dir, ds.uid)
+        isfile(state_file(src_dir)) || continue
+        src = try Cecelia._load_image(src_dir) catch; continue end
+        # the version it was made from existed then, even if removed from the source since
+        # (`remove_image_version!` keeps the run log, so its denoise edge is still there to follow)
+        versions = push!([String(k) for k in keys(src.filepath) if k != VERSIONED_ACTIVE_KEY], ds.value_name)
+        haskey(_intensity_sources(_enriched_run_log(src), versions;
+                                  inherited = _inherited_taint(src, copy(seen))), ds.value_name) &&
+            return Set{String}([VERSIONED_DEFAULT_VAL])
+    end
+    Set{String}()
 end
 
 # Image versions `stale_outputs_for` reports stale (an input it read was replaced since). Image versions
@@ -414,7 +448,9 @@ function _image_payload(img::CciaImage)
         # the image table shows it in a cog popover after the uid. Appended by the scheduler on success.
         runLog          = run_log,
         # version holding denoised pixels → the version to measure intensities from, "" = none lines up
-        intensitySources = _intensity_sources(run_log, keys(fps); stale_out = () -> _stale_image_versions(img)),
+        # (a crop / projection / bin of a denoised version holds denoised pixels too: `_inherited_taint`)
+        intensitySources = _intensity_sources(run_log, keys(fps); stale_out = () -> _stale_image_versions(img),
+                                              inherited = _inherited_taint(img)),
     )
 end
 

@@ -1898,6 +1898,9 @@ working untouched; there is no migration.
   `preferCalibrated` set (measureLabels' `intensityValueName`, and so every segment + measure
   composite) preselects that source instead of the active version and warns when the denoised one is
   picked (`preselectVersion`, `imageVersionAdvisory`). Segmenting on the denoised version is unchanged.
+  The taint crosses images: a crop, copy, bin, projection, z-resample or registration made from a
+  denoised version (`derived_sources(meta)`, `app/src/model/image.jl`) has its `default` mapped to
+  `""` — no aligned calibrated version in that image — so the picker warns there too (`_inherited_taint`).
 - **A task that writes INTO its input declares `writesInto`.** Tracking names no output: it writes
   track columns into the segmentation it read. Without a name its params were only ever banked as
   "the last run", so on an image with B and T tracked the form showed T's settings for B, and

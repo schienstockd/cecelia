@@ -392,7 +392,10 @@ export function imageVersionAdvisory(
 
   // Nowhere to go wrong where there is only one version to pick. Keeps the line off every task in a
   // project that has never run a correction, which is most of them on first use.
-  if (known.every(i => Object.keys(i.filepaths ?? {}).length < 2)) return null
+  // Not for an intensity picker on denoised pixels, though: a crop of a denoised version has only
+  // `default`, and it is denoised (server `_inherited_taint`).
+  const denoisedHere = preferCalibrated && known.some(i => i.intensitySources?.[chosen] !== undefined)
+  if (!denoisedHere && known.every(i => Object.keys(i.filepaths ?? {}).length < 2)) return null
 
   const activeOf = (i: AdvisorImage) => i.activeValueName || DEFAULT_VALUE_NAME
 
