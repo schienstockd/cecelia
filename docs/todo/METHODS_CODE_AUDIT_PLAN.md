@@ -1,0 +1,184 @@
+# Methods ↔ code audit: does the text describing a step match the code that runs it?
+
+**Status:** planning (2026-12-20). P0 starts when this plan merges. Branch `docs/methods-code-audit-plan`.
+
+## Goal
+
+For each analysis step, check that **what Cecelia says the step does** matches **what its code
+does**. This means the `methodsText` sentence a user pastes into a paper, the task spec's `purpose`
+and parameter labels, and its citations. A step's `docs/<AREA>.md` prose is out of scope: it isn't
+in the user's paper, and hashing free prose sections would be noisy. The audit checks
+agreement only. Whether the step is scientifically right is a separate question for the known-answer
+checks in [`VALIDATION_RECORD_PLAN.md`](VALIDATION_RECORD_PLAN.md) and
+[`SYNTHETIC_SCENARIOS_PLAN.md`](SYNTHETIC_SCENARIOS_PLAN.md).
+
+The idea comes from Erick Matsen's *bipartite* (matsen.fredhutch.org, 2026-06-06). Its
+`/bip-ms-audit` skill reads a paper and the code side by side and flags drift in formulas,
+algorithms, dimensions and complexity claims. He reports that it found bugs in human-written code.
+Pachter lab's `span` is a more formal take on the same idea; it hasn't been read for this plan.
+Cecelia's version of "the paper" is the text it generates for the user's paper.
+
+## Why
+
+- **A Methods section is a claim a user signs.** `methods_report.jl` assembles it deterministically
+  from `methodsText` templates, so nothing in it is invented. Nothing checks, though, that a template
+  still describes the code. A template edit and a code edit are separate changes. The existing test
+  (`app/test/suite/methods_report.jl` → *every built-in methodsText names real params*) checks that the slots are
+  real params. It doesn't check what the sentence says.
+- **Most steps have no stated method.** 22 of the 70 task specs carry `methodsText`. The rest
+  appear in a report as a plain sentence built from changed parameters. `afCorrect` is one of those:
+  its report line names the parameters and none of the behaviour the AF audit found. That behaviour
+  includes zeroing voxels, eating the dim rim of cells, depending on detector gain, and choosing a
+  bleedthrough estimator by experiment type
+  ([`AF_CORRECTION_AUDIT.md`](AF_CORRECTION_AUDIT.md)).
+- **What CI covers.** CI catches code that changes its output (snapshot tests). It doesn't catch
+  code that does the same thing every time but something different from what the text says.
+
+## The three checks
+
+| | Check | How | Runs |
+|---|---|---|---|
+| **C1** | **Stated → code.** Every claim in the text has the code that implements it | agent reads text and code | when either side changes |
+| **C2** | **Code → unstated.** Behaviour the text doesn't mention: clipping, zeroing, thresholds, fallbacks, edge-case branches, order of operations | agent reads code | when the code changes |
+| **C3** | **Claimed properties, measured.** A sentence that implies behaviour gets a small numeric test | a test in the suite | every CI run, once written |
+
+What C1 compares:
+- **Formula:** subtraction or division; multiplicative or additive weighting.
+- **Order of operations:** for example, smoothing before or after weighting. The AF audit found that
+  this order alone flips the result.
+- **Defaults and units:** σ in µm or in voxels; a percentile taken per image or per channel; the
+  units in a parameter label against the units the code uses.
+- **Scope:** which channels, which populations, per timepoint or whole stack, 2D or 3D.
+- **Citations:** the cited method is the one the code implements, and its variant matches. For
+  example, `afCorrect` cites triangle and Otsu for background detection.
+
+Each C2 finding resolves one of two ways: **state it** (edit the text, or record where it is stated:
+see below) or **remove it** (an issue
+against the code. A C3 test fails when the code stops doing what the text says. C3 tests go into the
+step's maturity record as `evidence` rows. When VALIDATION_RECORD P1 lands, they also get
+`mechanism: analytic | planted` (that plan's Decision 2; `mechanism` is a field on `Evidence`, not on
+the test).
+
+## Output
+
+One **validation entry** per audit, `docs/validation/runs/<date>-methods-audit-<task>.md`. This is
+the home VALIDATION_RECORD Decision 3 defines (`docs/validation/runs/README.md`), not a second
+directory. Of that shape it keeps the commit and the verdict. It has no command, data or numbers:
+an audit reads code and runs nothing. A C3 test it adds is cited by name instead. It adds two parts:
+- the **inputs** it read, each hashed (Decision 1): every function, by `file:function`, **callees
+  included**, and the task spec's `methodsText`, `purpose`, `citations`, param labels and defaults;
+- a table of claim → code location (`file:line`) → **match / drift / unstated / stated elsewhere**
+  → action taken (text edited, issue #, C3 test name, or the `docs/<AREA>.md` section or QC text that
+  states it). A behaviour Decision 7 keeps out of `methodsText` is recorded as **stated elsewhere**
+  with that pointer. A re-run re-reads the pointer's target and carries the row forward only if the
+  target still states the behaviour. Otherwise the row goes back to unstated. The pointer isn't
+  hashed (see Goal); the re-read replaces the hash.
+
+Drift becomes an issue, or a fix in the same PR when it changes no output (Decision 6). Unstated behaviour becomes a text
+edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is written in the audit PR, from the code.
+
+## Decisions (2026-12-20, proposed; locked when the maintainer accepts)
+
+1. **Triggered by change, not run on everything.** An audit goes stale when one of its hashed
+   inputs changes: a function it read, or a spec field. It does not go stale on any edit to a file it
+   read. The AF helpers sit in `correction_utils.py` (2878 lines, mostly drift and stack-alignment
+   code, edited 10 times since 2026-09), so file hashes would mark the AF audit stale on every drift
+   edit. Callees are listed because the formula often lives in one: `af_correct_frame` hands the
+   subtraction to `_af_subtract`. Spec fields are listed because the text and the defaults live
+   there, not in code.
+   - **The script reuses the function spans `scripts/mutate_changed.py` already computes**
+     (`py_funcs` for Python, `jl_owners` / `jl_names` for Julia). It doesn't add a third parser.
+   - It **reports and doesn't fail** CI, because failing on every edit to an audited step would teach
+     people to ignore it.
+   - **The release sweep prints the stale audits as a section after its table** (P3). It doesn't
+     use a per-record column. VALIDATION_RECORD Decision 3's entry column is fed only
+     through `checkedBy.entry`, and an audit isn't a `checkedBy` (Decision 4). It is not the
+     hand-check `STALE_AFTER` rule either: a hash change and a release count are different signals.
+2. **The agent part runs in sessions, not in CI.** CI has no Anthropic API access. C1 and C2 are
+   re-run by the session that changed the step, as part of that PR, when the stale script names it.
+   The nightly judge may pick up leftover stale audits. C3 tests run in CI like any other test.
+3. **Backfill by risk, not the whole list.** Audit first the steps that produce numbers users
+   publish (P2 order). Bookkeeping steps (crop, bin, project, import) are audited only when they
+   change, or never.
+4. **Not a `checkedBy`.** `checkedBy` is one hand attestation per record (`by-eye` /
+   `real-measured` under VALIDATION_RECORD), and an agent audit is neither. Linking an audit there
+   would also overwrite the maintainer's own check. The entry stands alone under `docs/validation/runs/`
+   and is found by task name, which is how the stale script finds it. That is the only link until
+   VALIDATION_RECORD P2 builds the page; that phase decides whether the page shows audits.
+5. **An agent's drift call is a hypothesis.** A C1 or C2 drift finding is confirmed by a C3 test or by
+   pointing at the line, before it becomes an issue. "The text says X, the code at `file:line` does Y"
+   is the minimum.
+
+6. **Drift that changes results is an issue, not an audit-PR fix.** When the code, not the text, is
+   wrong and fixing it would change a number a user may already have published, the audit PR files
+   it (`pixi run agent-found`) and states the current behaviour in the text. Text edits, new tests and
+   fixes that change no output land in the audit PR.
+7. **A limitation goes into `methodsText` only when it changes how a reader interprets the result**
+   (for example, voxels zeroed at cell rims). Anything else goes into the step's `docs/<AREA>.md` or
+   QC text. Decided 2026-12-20, on the maintainer's go-ahead to run the plan autonomously.
+8. **A task with no `methodsText` stays allowed.** No ratchet test. Revisit after P2.
+
+## Phases
+
+- **P0: pilot on `afCorrect` (one PR).** It has no `methodsText`, a measured audit to check against,
+  and known unstated behaviour, so the answer is partly known in advance.
+  - C2 first: write `methodsText` from the code that decides behaviour. That's
+    `af_correct/{run,translate,qc}.jl` (`af_correct.jl` itself is a 21-line stub), `af_correct_run.py`,
+    and the helpers in `correction_utils.py` (`af_bleedthrough_alphas`, `af_correct_frame`) and
+    `coloc_utils.py`. `translate.jl` matters: a channel listed both as competitor and as AF reference
+    is kept as reference, and channel names that no longer exist are dropped without notice. Include
+    what the audit found, the zeroing and the `exclusive` estimator choice among them.
+  - C1: check the `purpose` ("Remove autofluorescence and bleedthrough shared across channels"), the
+    parameter labels and both citations against the code.
+  - C3: **map each claim in the new text to an existing test first.** Several exist in
+    `python/cecelia/tests/test_correction_utils.py`: α recovered on an injected leak, the exclusive
+    estimator recovering the whole leak, a co-positive voxel kept, and co-labelling inflating the total
+    slope. Two of these are already `af-correct` evidence. Write a new test only for a claim with none.
+    Gain dependence (measured 2026-08-06) has none: re-measure it on current code before deciding
+    whether the text states it or a fix removes it.
+  - Write the audit entry and the function-hash stale script.
+- **P1: second pilot, on a step whose `methodsText` makes checkable claims.** Recommended:
+  `cleanupImages/drift_correct`. Its text states the method for each estimator (phase
+  cross-correlation between frames up to N apart or between consecutive frames, or SimpleITK rigid
+  registration with a rotation cap) and a smoothing σ. All of these can be checked against code, and
+  the default for each can drift. This is the real test of C1, which P0 can't be: P0's drift is known
+  in advance. (`measure_labels` was the first choice and is rejected: its text names no units,
+  formula, scope or citation, so C1 has nothing to contradict.)
+- **P2: backfill by risk.** In order:
+  1. measures and tracks: `track_measures` / `bayesian_track_measures`, then the motility metrics;
+  2. `smooth`, `denoise`;
+  3. clustering: `clustPops`, `clustTracks`, `clustRegions`;
+  4. spatial: `cellNeighbours`, `regionEdge`, then contacts and proximity;
+  5. behaviour: HMM, motifs.
+
+  One step per PR. Each one adds a `methodsText` where it's missing.
+- **P3: trigger.** `scripts/maturity_sweep.mjs` runs the stale script through `execFileSync`, the way
+  it already runs `git tag` and `gh issue list`, and prints a *Stale methods audits* section after its
+  table. Like `gh`, it falls back to printing nothing when the script can't run. That keeps one release
+  command. Add a mechanical recital check
+  beside the changelog check (`python/cecelia/effectiveness/changelog_check.py`): a staged diff that
+  changes a function an audit lists prints "audit stale: <task>, re-run C1/C2". The check is advisory,
+  like the licence check.
+
+## Kill / scope criteria
+
+- **If P1 finds no drift and nothing unstated worth writing down, stop.** P0 doesn't count here,
+  because its drift is known in advance. Keep the `methodsText` written in P0 and drop P2 and P3. If
+  P1 is ambiguous (one minor finding, say), audit one more claim-rich step from P2 before deciding.
+- **If the agent reading is unreliable, re-scope.** If more than about half of the C1/C2 drift calls in
+  P0–P1 don't hold up under Decision 5, the audit becomes C3 only: a human lists claims, and tests pin
+  them.
+- **No audit file without its hashes.** An audit nobody can tell is stale is worse than none.
+
+## Overlaps
+
+- [`VALIDATION_RECORD_PLAN.md`](VALIDATION_RECORD_PLAN.md) records evaluations and adds none
+  (its Decision 6). This plan is an evaluation. Its outputs land in that registry (Decision 4).
+- [`METHODS_REPORT_PLAN.md`](METHODS_REPORT_PLAN.md) P1 said a missing template would be a test
+  failure. On main, the test checks only the slots of the templates that exist. This plan fills
+  templates step by step. Making a missing template fail is left open (below).
+- [`AF_CORRECTION_AUDIT.md`](AF_CORRECTION_AUDIT.md) is the measured input to P0.
+
+## Open for the maintainer
+
+None left: the two open questions are settled by Decisions 7 and 8.
