@@ -240,9 +240,13 @@ These consume the ported functions' outputs. Their interfaces don't change.
      (`lanes2d`) beside the 3D table (`walks3d`), both with the roll-up summary and its findings
      (`app/test/golden/motility_snapshot.{jl,json}`). The task itself is snapshotted end to end on the
      committed real movie instead of the synthetic one: `tracking.track_measures` on KDIeEm (two-photon,
-     62 tracks, 21 with a missing frame), once in 3D and once collapsed to 2D with a 3-frame window,
+     62 tracks, 21 with a missing frame), once in 3D and once collapsed to 2D with a 3-minute window,
      every `live.track.*` and `live.cell.*` value (`motility_task_snapshot.json`). Its cells are already
-     in the repo, so the snapshot is committed rather than kept locally.
+     in the repo, so the snapshot is committed rather than kept locally. The larger real check
+     (2026-12-20) used two 3D T-cell movies from the RFtn9f project, J3ujwy (813 tracks) and Qpzc4V
+     (978 tracks). Both runs of the task and every function in `motility_snapshot_outputs` ran on
+     temp copies, once with main and once with P1, and all 4,716,055 values were identical. The
+     outputs stay local (lab data).
   3. Write *Track measure definitions* in `docs/TRACKING.md`, as a subsection of *Track measures*
      (Decision 4). This includes the deliberate deviations from celltrackR.
   4. Split the files (Decision 3): move every ported function into `app/src/tracking/port/`, so
@@ -265,7 +269,9 @@ These consume the ported functions' outputs. Their interfaces don't change.
 - **P2: the rewrite (clean side, fresh session, one PR).** Build `app/src/tracking/motility/` from the
   P1 spec (Decision 5) and point the callers at the new functions. A dirty-side session then deletes
   `app/src/tracking/port/` as the PR's last commit (Decision 3). Pass the goldens
-  and the snapshot (Decision 2). Time `tracking.track_measures` on the real movie before and after:
+  and the snapshot (Decision 2). Match the P1 outputs on J3ujwy and Qpzc4V (values only; regenerate them
+  from P2's merge base if a change to the measures has landed since), and time `tracking.track_measures`
+  on them before and after:
   the step table should make it no slower, and the PR reports the number. Update `THIRD_PARTY.md`:
   celltrackR moves from "Derived from / ported" to "method (no code reused)", like the CODEX row.
 - **P3: behaviour (the maintainer's call, after P2).** First count how many tracks have bridged gaps,
@@ -296,6 +302,3 @@ These consume the ported functions' outputs. Their interfaces don't change.
 
 - Decisions 8 and 9 (releases continue; G8 with a fallback) were Claude's call on a parked session.
   Reverse either at the PR.
-- Which real tracked movie to use for the P1 snapshot and the P2 timing. P1 used the committed
-  KDIeEm fixture (2P, gap-closed: 21 of 62 tracks have a missing frame); a larger movie from a
-  project is the maintainer's to run, since sessions here can't read the projects directory.
