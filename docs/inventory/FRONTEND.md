@@ -405,7 +405,11 @@
   `plots/flowColors.ts` → `BLUE_HEAT_RGB` (via `heatUnit`), the SAME lookup the gating dots use, so one
   cell is one colour on a plot and in the image — do not add a second ramp. Whether a column is
   categorical or numeric is the SERVER's answer (`valueKind`, from the same `_is_categorical_col` rule
-  the plots use), never re-derived here. Track tails are a third
+  the plots use), never re-derived here — and `track` for `track_id`: each cell its track's own colour,
+  `trackIdHex(id)` = `palette[|id| % n]`, the one rule the "track" ribbons use too (the movie's
+  `track_id_colour`), so a mask, its dot and its ribbon agree. A segmentation's own tracks draw a head dot
+  on each tracked cell in its ribbon's colour (`buildMultiTrackBuffer` `heads` → `trackHeadLayers`, the
+  movie's `_track_heads`), except a cell a shown pop of that segmentation already dots. Track tails are a third
   pipeline (`SEGMENTS_WGSL`, one screen-space quad per segment, since WebGPU draws 1px lines only) whose
   instances are ordered by the segment's END timepoint — which is what makes a tail of L frames one
   contiguous draw (`buildTrackBuffer`/`tailRange`).

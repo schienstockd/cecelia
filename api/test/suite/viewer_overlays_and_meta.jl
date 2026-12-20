@@ -94,8 +94,12 @@
                 # WHICH KIND of scale is the server's answer, through the same `_is_categorical_col`
                 # rule the plots use — so a column that plots as a code set shades as one in the
                 # viewer. Re-deriving it in TypeScript would be a second answer about one column.
-                @test String(got.valueKind) in ("categorical", "numeric")
-                if got.valueKind == "numeric"
+                # (`track`: a track id — each cell its ribbon's colour, no levels, no range)
+                @test String(got.valueKind) in ("categorical", "numeric", "track")
+                @test (got.valueKind == "track") == (c == "track_id")
+                if got.valueKind == "track"
+                    @test got.valueLevels === nothing && got.valueRange === nothing
+                elseif got.valueKind == "numeric"
                     @test got.valueRange !== nothing && length(got.valueRange) == 2
                     @test got.valueRange[1] <= got.valueRange[2]
                     @test got.valueLevels === nothing
@@ -110,7 +114,7 @@
                 # with no kind would silently fall through to the population colour
                 for col in got.colourColumns
                     one = ask("&colourBy=" * HTTP.escapeuri(String(col)))
-                    @test String(one.valueKind) in ("categorical", "numeric")
+                    @test String(one.valueKind) in ("categorical", "numeric", "track")
                 end
             end
             # no colour-by → no kind, no levels, no range: three fields that must not linger

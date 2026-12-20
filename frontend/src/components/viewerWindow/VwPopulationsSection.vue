@@ -151,6 +151,7 @@ const popLabels = computed(() => props.layers.map(l => {
         <div v-else-if="colourBy" class="cc-row cc-row-tight cc-fs-3xs" :title="colourBy">
           <span class="cc-fs-2xs vw-legend-name">{{ colourByLabel(colourBy) }}</span>
           <span v-if="legend?.kind === 'categorical' && !legendGroups?.length" class="cc-muted">{{ legend.levels.length }} levels</span>
+          <span v-else-if="legend?.kind === 'track'" class="cc-muted">by track, as the ribbons</span>
         </div>
         <div v-for="g in (colourBy ? legendGroups ?? [] : [])" :key="g.name" class="cc-row cc-row-tight">
           <span class="vw-swatch" :style="{ background: g.colour }" />

@@ -180,6 +180,15 @@ const _PALETTES_DATA = _load_palettes()
 # look, so a movie's tracks share colours with a look's tracks by construction.
 const CECELIA_TRACK_PALETTE = _PALETTES_DATA.palette
 
+# A track's own colour (RGB): `palette[|id| % n]` — the "track" ribbon mode (`_colour_hops`) and a colour-by
+# of `track_id` (`_cb_prepare`), so a cell's mask, its dot and its ribbon agree. The browser's
+# `trackIdHex` (`viewerOverlays.ts`).
+track_id_colour(id::Integer) = (pal = CECELIA_TRACK_PALETTE; pal[mod(abs(id), length(pal)) + 1])
+track_id_colour(id::Real) = track_id_colour(round(Int, id))
+
+# The column whose value IS a track's identity: coloured as its ribbon, not by a scale (`_cb_scale_of`).
+const TRACK_ID_COLUMN = "track_id"
+
 # The neutral grey for "every cell" / "every track" with no colour picked — the browser's
 # `ALL_TRACKS_GREY` / `TRACK_SOURCE_GREY`.
 const OVERLAY_GREY = "#9ca3af"
@@ -321,12 +330,15 @@ _val_key_of(v) = (v === nothing || ismissing(v)) ? "" : Cecelia._val_key(v)
 # apply the few-integer-levels rule to obs columns only.
 function _cb_scale_of(cols::AbstractVector, cb_col::AbstractString; kind_col = nothing, feature::Bool = false)
     isempty(cols) && return nothing
+    # a track id names a track: each its ribbon's colour (`track_id_colour`), never a ramp over the ids
+    cb_col == TRACK_ID_COLUMN && return (; continuous = false, track = true, range = nothing, levels = Any[])
     continuous = feature || !Cecelia._is_categorical_col(something(kind_col, cols[1]), cb_col)
     if continuous
         vals = Float64[Float64(v) for c in cols for v in c if v isa Real && isfinite(Float64(v))]
         # a column with its own scale (the lens scores' z) keeps it — one colour, one value, every image
         fixed = Cecelia.fixed_colour_range(cb_col)
-        return (; continuous, range = fixed !== nothing ? fixed : isempty(vals) ? nothing : (minimum(vals), maximum(vals)),
+        return (; continuous, track = false,
+                  range = fixed !== nothing ? fixed : isempty(vals) ? nothing : (minimum(vals), maximum(vals)),
                   levels = Any[])
     end
     present(c) = (v for v in c if !(v === nothing || ismissing(v)))
@@ -336,7 +348,7 @@ function _cb_scale_of(cols::AbstractVector, cb_col::AbstractString; kind_col = n
     kinds = filter(!isnothing, map(textual, cols))
     want = isempty(kinds) ? nothing : first(kinds)
     levels = sort(unique(Any[v for c in cols if textual(c) === want for v in present(c)]); by = category_sort_key)
-    (; continuous, range = nothing, levels)
+    (; continuous, track = false, range = nothing, levels)
 end
 
 # The rows whose every `cols` value is a finite number — the cells the viewer can draw (its overlays
@@ -457,7 +469,14 @@ function _cb_prepare(df, cb_col::Union{Nothing,String},
     sym in propertynames(df) || return nothing
     col = df[!, sym]
     scale = something(scale, _cb_scale_of([col], cb_col))
-    if scale.continuous
+    if scale.track
+        return (default, i) -> begin
+            v = col[i]
+            (v isa Real && isfinite(Float64(v)) && v > 0) || return NO_VALUE_COLOUR
+            cb_overrides === nothing || (k = string(round(Int, v)); haskey(cb_overrides, k) && return cb_overrides[k])
+            track_id_colour(v)
+        end
+    elseif scale.continuous
         (lo, hi) = something(scale.range, (0.0, 1.0))
         span = hi - lo
         return (default, i) -> begin
@@ -838,7 +857,7 @@ order; source `i`'s fallback colour is the palette's `i`-th, as there.
   * "subpop" / "class" — the source's `step(track id, frame)` (`_step_colours`: the arriving cell's
     sub-population, or the track's class); a source without one takes its "pop" colour.
 """
-function _colour_hops(sources, mode::AbstractString; um = (1.0, 1.0, 1.0))
+function _colour_hops(sources, mode::AbstractString; um = (1.0, 1.0, 1.0), heads = nothing)
     pal = CECELIA_TRACK_PALETTE; n = length(pal)
     len(h) = sqrt(((h[6] - h[3]) * um[1])^2 + ((h[7] - h[4]) * um[2])^2 + ((h[8] - h[5]) * um[3])^2)
     lo = Inf; hi = -Inf
@@ -859,7 +878,7 @@ function _colour_hops(sources, mode::AbstractString; um = (1.0, 1.0, 1.0))
                      mode == "pop"   ? popc :
                      mode == "cell"  ? (get(s, :cb, true) ? h[9] : popc) :
                      mode in TRACK_STEP_MODES ? (st = get(s, :step, nothing); st === nothing ? popc : st(h[2], h[1])) :
-                     pal[mod(abs(h[2]), n) + 1]
+                     track_id_colour(h[2])
             bag = get!(segs, h[1]) do
                 (; x0 = Float64[], y0 = Float64[], z0 = Float64[],
                    x1 = Float64[], y1 = Float64[], z1 = Float64[], colour = RGB{N0f8}[])
@@ -867,9 +886,43 @@ function _colour_hops(sources, mode::AbstractString; um = (1.0, 1.0, 1.0))
             push!(bag.x0, h[3]); push!(bag.y0, h[4]); push!(bag.z0, h[5])
             push!(bag.x1, h[6]); push!(bag.y1, h[7]); push!(bag.z1, h[8])
             push!(bag.colour, colour)
+            (heads !== nothing && get(s, :heads, false) === true) &&
+                _note_head!(get!(_HeadBag, heads, i), h, colour)
         end
     end
     segs
+end
+
+# A track's head dot (`_track_heads`): each tracked cell at its frame, in the colour of the hop that
+# ARRIVES at it — a track's first cell in its first hop's. Keyed `(t, x, y, z)`; a bag holds
+# `key => (colour, arrived)`, so an arrival overwrites a departure and never the reverse.
+# `_colour_hops(...; heads)` fills one bag per source marked `heads`, by source index.
+const _HeadBag = Dict{NTuple{4,Float64},Tuple{RGB{N0f8},Bool}}
+function _note_head!(heads::_HeadBag, h, colour)
+    heads[(h[1], h[6], h[7], h[8])] = (colour, true)
+    k0 = (h[1] - 1, h[3], h[4], h[5])
+    get(heads, k0, (colour, false))[2] || (heads[k0] = (colour, false))
+    heads
+end
+
+"""
+    _track_heads(heads, drawn) -> Dict{Int, points bag}
+
+The head dots of the per-segmentation tracks (`_colour_hops(...; heads)`, sources marked `heads`): a
+dot on every tracked cell in its ribbon's colour, so tracks drawn with no population still show where
+each cell is — except a cell a population already draws as a dot (`drawn`, the same `(t, x, y, z)`
+key). The viewer's `trackHeadLayers` (`viewerOverlays.ts`).
+"""
+function _track_heads(heads, drawn)
+    out = Dict{Int,NamedTuple{(:x, :y, :z, :colour),Tuple{Vector{Float64},Vector{Float64},Vector{Float64},Vector{RGB{N0f8}}}}}()
+    for (k, (colour, _)) in heads
+        k in drawn && continue
+        bag = get!(out, Int(k[1])) do
+            (; x = Float64[], y = Float64[], z = Float64[], colour = RGB{N0f8}[])
+        end
+        push!(bag.x, k[2]); push!(bag.y, k[3]); push!(bag.z, k[4]); push!(bag.colour, colour)
+    end
+    out
 end
 
 """
@@ -1120,11 +1173,13 @@ function viewer_overlay_closure(img; value_name::AbstractString, pop_type::PopTy
         # its "pop" colour the palette's; the unnamed batch source draws "pop" in its grey
         solid = isempty(src) ? nothing : rgb(isempty(col) ? get(plan.track_colours, svn, nothing) : col)
         push!(seg_srcs, (; hops = _hops_of(parts.track_hist), solid,
-                           pop = isempty(src) ? rgb(col) : nothing, cb = false))
+                           pop = isempty(src) ? rgb(col) : nothing, cb = false, heads = true, vn = svn))
     end
 
     # the cells of every pop drawn as a point — what a graph's "only between shown populations" keeps
     shown_cells = Set{Tuple{String,Int}}()
+    # the same, by `(t, x, y, z)` per segmentation — the cells a track head dot stands down for
+    dotted = Dict{String,Set{NTuple{4,Float64}}}()
     # Pop layers: dots (coloured by colour-by) + one cell-track ribbon source per pop.
     layers = !show_pops ? Tuple{String,String,Any}[] :
         plan.pop_all_segs ?
@@ -1145,6 +1200,9 @@ function viewer_overlay_closure(img; value_name::AbstractString, pop_type::PopTy
                                hide_untracked = lvn in get(plan, :hide_untracked, Set{String}()))
         has_t |= parts.hasT
         add_points!(parts.pts_by_t)
+        for (t, b) in parts.pts_by_t, i in eachindex(b.x)
+            push!(get!(Set{NTuple{4,Float64}}, dotted, lvn), (Float64(t), b.x[i], b.y[i], b.z[i]))
+        end
         if get(plan, :spatial_graph_pops_only, false)
             for L in _overlay_pops(img, lvn, lpt)
                 point_on(String(L.path), Bool(L.show)) || continue
@@ -1219,8 +1277,15 @@ function viewer_overlay_closure(img; value_name::AbstractString, pop_type::PopTy
     sources = vcat(seg_srcs, gated_srcs, tc_srcs)
     (isempty(pts) && all(s -> isempty(s.hops), sources) && isempty(skels)) && return nothing
     tracks_active = has_t && tail_length > 0 && !isempty(sources)
-    segs = tracks_active ? _colour_hops(sources, _track_mode(track_color_mode); um = _voxel_um(img)) :
-           Dict{Int,_SegBag}()
+    # one colouring for the ribbons AND the per-segmentation tracks' head dots — every source at once, so
+    # a head takes its hop's colour exactly (a speed range or a palette slot is the frame's, not one source's)
+    heads = Dict{Int,_HeadBag}()
+    coloured = (has_t && !isempty(sources)) ?
+        _colour_hops(sources, _track_mode(track_color_mode); um = _voxel_um(img), heads) : Dict{Int,_SegBag}()
+    for (i, bag) in heads
+        add_points!(_track_heads(bag, get(dotted, sources[i].vn, Set{NTuple{4,Float64}}())))
+    end
+    segs = tracks_active ? coloured : Dict{Int,_SegBag}()
     state = OverlayState(pts, segs, has_t, tail_length, tracks_active)
     return function(t::Int)
         p, sg = _state_at(state, t)
