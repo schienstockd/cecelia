@@ -749,6 +749,8 @@ class CoastalUtils(SegmentationUtils):
             # a local-maximum WINDOW, so it must be a whole number of pixels and at least 3
             seed_size=max(3, int(round(self.px_from_um(self.entry_param(model_params, 'seedSize'))))),
             prob_threshold=float(self.entry_param(model_params, 'probThreshold')),
+            # 0 = off: coastal's None keeps the outline at prob_threshold, today's behaviour
+            outline_threshold=float(self.entry_param(model_params, 'outlineThreshold')) or None,
             embedding_blur_sigma=self.px_from_um(self.entry_param(model_params, 'embeddingBlurSigma')),
             prob_blur_sigma=self.px_from_um(self.entry_param(model_params, 'probBlurSigma')),
             seed_blur_sigma=self.px_from_um(self.entry_param(model_params, 'seedBlurSigma')),

@@ -1401,5 +1401,38 @@ class CoastalRunnerTest(unittest.TestCase):
         self.assertEqual(out['runEnv'], {'device': 'cpu', 'blockSize': 512, 'overlap': 30})
 
 
+
+class OutlineThresholdTest(unittest.TestCase):
+    """`outlineThreshold` reaches coastal as `outline_threshold`, with the spec's 0 meaning off: coastal's
+    None keeps the outline at `prob_threshold`, so a run that leaves it at 0 is today's run."""
+
+    def _kwargs(self, value):
+        import sys
+        import types
+        import unittest.mock
+        from cecelia.utils.coastal_utils import CoastalUtils
+
+        seen = {}
+        seg = types.ModuleType('coastal.segment')
+        seg.LearnedAffinityInference = lambda model, **kw: seen.update(kw) or object()
+        train = types.ModuleType('coastal.train')
+        train.load_model = lambda path, device=None: object()
+        with tempfile.NamedTemporaryFile(suffix='.pt') as f, \
+                unittest.mock.patch.dict(sys.modules, {'coastal.segment': seg, 'coastal.train': train}):
+            mp = spec_entry('coastal', {'model': f.name, 'cellChannels': [0], 'outlineThreshold': value})
+            cu = CoastalUtils({'taskDir': '/tmp', 'models': {'0': mp}}, _DimUtils())
+            cu._device = lambda: 'cpu'
+            cu._get_inference(mp)
+        return seen
+
+    def test_zero_is_off(self):
+        self.assertIsNone(self._kwargs(0.0)['outline_threshold'])
+
+    def test_a_value_passes_through_unitless(self):
+        kw = self._kwargs(0.35)
+        self.assertEqual(kw['outline_threshold'], 0.35)
+        self.assertEqual(kw['prob_threshold'], float(spec_entry('coastal')['probThreshold']))
+
+
 if __name__ == '__main__':
     unittest.main()

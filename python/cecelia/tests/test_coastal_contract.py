@@ -57,7 +57,7 @@ class InstalledCoastalContractTest(unittest.TestCase):
                            ['affinity_threshold', 'merge_affinity_threshold', 'merge_max_distance',
                             'prob_weight', 'seed_size', 'prob_threshold', 'embedding_blur_sigma',
                             'prob_blur_sigma', 'seed_blur_sigma', 'max_iter',
-                            'min_component_size'])
+                            'min_component_size', 'outline_threshold'])
         self.assertEqual(missing, [], f'LearnedAffinityInference lacks {missing}')
 
     def test_the_smoothing_engine_is_there(self):

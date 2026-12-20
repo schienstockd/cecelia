@@ -15,6 +15,7 @@ Parameter contract (JSON written by Julia) — as cellpose_run.py, except `model
       normalise       - percentile for intensity normalisation (default 99.99)
       seedSize        - local-maximum window for seeding
       seedBlurSigma   - blur applied to the SEED map only (outline unaffected)
+      outlineThreshold - trims grown cells to prob above it; 0 = off (outline = probThreshold)
       probThreshold, affinityThreshold, minComponentSize, probBlurSigma,
       embeddingBlurSigma, mergeAffinityThreshold, mergeMaxDistance, probWeight, maxIter
       stitchThreshold - IoU for matching labels across Z (3D only)
