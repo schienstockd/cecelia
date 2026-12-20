@@ -161,7 +161,7 @@
           "max": 0.95,
           "step": 0.05,
           "default": 0.0,
-          "tip": "Trims grown cells to a tighter outline without losing seeds; 0 = off. Use the same value on every pass"
+          "tip": "Trims cells to a tighter outline, seeds kept; 0 = off, set it on every pass"
         },
         {
           "key": "advanced",
