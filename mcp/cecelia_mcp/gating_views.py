@@ -56,7 +56,8 @@ outlines on top of each other; give a few planes round the cells you are judging
 [x0, y0, x1, y1] in image pixels — zoom in; a whole frame is too small to judge an outline by.
 `channels`: channel indices to show (default those visible in the viewer; get_image_info lists names
 in index order). `image_version`: which image version is under the outlines (default the active one).
-Alongside the image: t, the frame count, and the cells at t per population."""
+Any cell population — gates, cluster and region pops (add_cluster_pops), tracked cells — and
+`pops` may mix them (track and branch populations are not drawn: gate_stats reads them). Alongside the image: t, the frame count, and the cells at t per population."""
 
 GATE_EXAMPLES_DOC = """Example cells to JUDGE a gate by — a sheet of crops, each cell at its own t, centred,
 z ± `z_half` planes max-projected: the raw crop, then the same crop with that one cell outlined.

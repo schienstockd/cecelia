@@ -490,7 +490,7 @@ end
 end
 
 # #3159: the gate views read gates only. A path that is a population of ANOTHER pop type on the same
-# segmentation (a cluster pop asked of gate_cells_view) says so and names what reads it, instead of a
+# segmentation (a cluster pop asked of gate_plot) says so and names what reads it, instead of a
 # "not found" that lists only the gates; a path that exists nowhere still gets the ranked flow list.
 @testset "API: gate views name a cluster population's pop type in the 404" begin
   fx = fixture_for(:cells)                       # any cell table: the assertions count its own cells
@@ -518,9 +518,9 @@ end
         base = "projectUid=$puid&imageUid=$uid&valueName=$vn"
         get_(route, q) = route(HTTP.Request("GET", "/x?$base&$q"))
         hint = "Population not found: /CD20 B — it is a clust population and this view reads gates only; " *
-               "gate_stats and gate_histogram read any type"
+               "gate_stats, gate_histogram and gate_cells_view read any type"
+        # (gate_cells_view draws any type since #3139 — its own testset below)
         for (route, q) in ((api_gating_plot_image, "x=mean_intensity_0&y=area&pop=/CD20%20B"),
-                           (api_gating_cells_image, "pop=/CD20%20B"),
                            (api_gating_examples, "pop=/CD20%20B"))
             st, b = get_(route, q)
             @test st == 404 && String(JSON3.read(b).error) == hint
@@ -532,6 +532,75 @@ end
         # a path in no map keeps the ranked list of the gates
         msg = String(JSON3.read(get_(api_gating_plot_image, "x=mean_intensity_0&y=area&pop=/gone/dim")[2]).error)
         @test msg == "Population not found: /gone/dim — existing: /dim"
+    finally
+        Cecelia.cecelia_conf()["dirs"]["projects"] = old
+    end
+  end
+end
+
+# #3139: gate_cells_view draws ANY population type — the path is looked up across the label set's pop
+# types (as gate_stats does), so a cluster pop just made by add_cluster_pops is drawn, alone or beside a
+# gate. A `popType` that does not hold the path names the type that does; a path in no map lists the
+# populations of every type.
+@testset "API: gate_cells_view draws cluster populations" begin
+  fx = fixture_for(:cells, Symbol("image-store"), Symbol("label-store"))   # the view renders the image
+  if fx === nothing
+    @test_skip "image + label store fixture missing"
+  else
+    dir = mktempdir()
+    cp(fx.project, joinpath(dir, basename(fx.project)))
+    puid, uid, vn = basename(fx.project), fx.uid, fx.value_name
+    old = Cecelia.cecelia_conf()["dirs"]["projects"]
+    try
+        Cecelia.cecelia_conf()["dirs"]["projects"] = dir
+        img = Cecelia.init_object(puid, uid)
+        p = img_label_props_path(img, vn)
+        labs = Int.((label_props(p) |> select_cols(["label"]) |> as_df)[!, "label"])
+        label_props(p) |> add_obs(Cecelia.DataFrames.DataFrame("label" => labs,
+            "clusters.k" => Float64[mod(l, 2) for l in labs])) |> save!
+        cm = Cecelia.PopulationTree(; pop_type = "clust", value_name = vn)
+        add_pop!(cm, "odd"; filter_measure = "clusters.k", filter_fun = "in", filter_values = [1],
+                 colour = "#0ea5e9")
+        save_pop_tree!(cm, img)
+        n_odd = count(isodd, labs)
+        @test 0 < n_odd < length(labs)
+        gate = Dict{String,Any}("kind" => "rectangle", "x_channel" => "label", "y_channel" => "label",
+                                "x_min" => -1.0, "x_max" => 1e9, "y_min" => -1.0, "y_max" => 1e9)
+        _post(api_gating_pop_add, Dict{String,Any}("projectUid" => puid, "imageUid" => uid,
+              "valueName" => vn, "popType" => "flow", "name" => "all", "gate" => gate, "colour" => "#e11d48"))
+        base = "projectUid=$puid&imageUid=$uid&valueName=$vn"
+        get_(route, q) = route(HTTP.Request("GET", "/x?$base&$q"))
+
+        st, b = get_(api_gating_cells_image, "pop=/odd")
+        r = JSON3.read(b)
+        @test st == 200
+        if st == 200
+            @test r.pop == "/odd" && r.parent == "root"
+            @test r.inside == n_odd && r.outside == length(labs) - n_odd
+            @test !isempty(base64decode(String(r.png)))
+        end
+        # a gate and a cluster pop side by side, each in its own colour
+        st, b = get_(api_gating_cells_image, "pops=/all,/odd")
+        @test st == 200
+        if st == 200
+            ps = JSON3.read(b).pops
+            @test [String(x.path) for x in ps] == ["/all", "/odd"]
+            @test ps[2].colour == "#0ea5e9" && ps[2].atT == n_odd && ps[1].atT == length(labs)
+        end
+        # an explicit popType reads that type: right → drawn; wrong → the type that holds it
+        @test get_(api_gating_cells_image, "pop=/odd&popType=clust")[1] == 200
+        st, b = get_(api_gating_cells_image, "pop=/odd&popType=flow")
+        @test st == 404 && String(JSON3.read(b).error) ==
+              "Population not found: /odd under popType flow — it is a clust population; leave popType out to find it"
+        # a track-grained population is refused, not drawn as the cells whose label equals a track id
+        tm = Cecelia.PopulationTree(; pop_type = "trackclust", value_name = vn)
+        add_pop!(tm, "slow"; filter_measure = "clusters.t", filter_fun = "in", filter_values = [1])
+        save_pop_tree!(tm, img)
+        st, b = get_(api_gating_cells_image, "pops=/odd,/slow")
+        @test st == 422 && occursin("/slow is a trackclust population", String(JSON3.read(b).error))
+        # a path in no map lists every type's populations, not only the gates
+        st, b = get_(api_gating_cells_image, "pop=/gone/odd")
+        @test st == 404 && String(JSON3.read(b).error) == "Population not found: /gone/odd — existing: /odd, /all, /slow"
     finally
         Cecelia.cecelia_conf()["dirs"]["projects"] = old
     end

@@ -14,12 +14,20 @@ const _POP_404_SHOWN = 8
 # A population 404 names the paths that DO exist, so the caller (a person or an agent) corrects the
 # path in one step instead of guessing again. Those sharing the requested leaf name come first.
 # Given `img` (the gate views, which read gates only), a path that IS a population of another pop type
-# on this segmentation — a cluster pop asked of `gate_cells_view` — says so instead (#3159).
-function _pop_not_found(m::PopulationTree, pop::AbstractString; img = nothing)
+# on this segmentation — a cluster pop asked of `gate_plot` — says so instead (#3159).
+# `any_type` (a view that reads every type — gate_cells_view, #3139): the other type is named as the
+# `popType` to ask for instead, since only an explicit wrong one gets here.
+function _pop_not_found(m::PopulationTree, pop::AbstractString; img = nothing, any_type::Bool = false)
     other = img === nothing ? nothing : _pop_other_type(img, m, pop)
-    other === nothing || return _gerr(404, "Population not found: $pop — it is a $other population and this view " *
-                                           "reads gates only; gate_stats and gate_histogram read any type")
-    paths = String[p for p in pop_paths(m) if !pop_at(m, p).transient]
+    other === nothing || return _gerr(404, any_type ?
+        "Population not found: $pop under popType $(m.pop_type) — it is a $other population; leave popType out to find it" :
+        "Population not found: $pop — it is a $other population and this view " *
+        "reads gates only; gate_stats, gate_histogram and gate_cells_view read any type")
+    _pop_not_found_in(String[p for p in pop_paths(m) if !pop_at(m, p).transient], pop)
+end
+
+# The 404 for `pop` given the population `paths` that do exist (ranked by the requested leaf name).
+function _pop_not_found_in(paths::AbstractVector{<:AbstractString}, pop::AbstractString)
     isempty(paths) && return _gerr(404, "Population not found: $pop — this label set has no populations yet")
     parts = split(String(pop), '/'; keepempty = false)
     leaf  = lowercase(isempty(parts) ? "" : String(parts[end]))
@@ -28,6 +36,20 @@ function _pop_not_found(m::PopulationTree, pop::AbstractString; img = nothing)
     more   = length(ranked) - _POP_404_SHOWN
     _gerr(404, "Population not found: $pop — existing: " * join(first(ranked, _POP_404_SHOWN), ", ") *
                (more > 0 ? " (+$more more)" : ""))
+end
+
+# Every population path of every stored pop type on segmentation `vn` (flow first, the probe order) —
+# what a view that reads any type lists when a path is in none of them.
+function _pop_paths_any_type(img, vn::AbstractString)
+    paths = String[]
+    for pt in Cecelia.POP_TYPE_PROBE_ORDER
+        o = try Cecelia.stored_pop_tree(img, vn, pt; backfill_save = false) catch; continue end
+        o === nothing && continue
+        for p in pop_paths(o)
+            pop_at(o, p).transient || p in paths || push!(paths, p)
+        end
+    end
+    paths
 end
 
 # The pop type (other than `m`'s own map) whose stored map on this segmentation holds `pop`, or nothing.
