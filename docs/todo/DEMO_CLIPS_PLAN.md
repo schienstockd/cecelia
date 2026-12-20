@@ -66,7 +66,7 @@ agents on our own microscopy data. Notes as I go."
   biological finding.
 - Analysis posts answer: *What Claude did / What I decided / What I checked / Still unverified.*
 - First person, plain, terse. No taglines. Numbers carry a date and a source. No posting schedule.
-- Bluesky posts are capped at 300 characters: the drafts below fit; the evidence goes in the link.
+- Bluesky posts are capped at 300 characters: the drafts below fit; the evidence goes in a link card, not the text.
 
 ## 1. Prior art [v2]
 
@@ -155,16 +155,17 @@ Figures for 4–19 Dec, from the findings log (`docs/ai-assist/EFFECTIVENESS.md`
 
 ## 4. Stage 1: start now, no new infrastructure [v2]
 
-**Pinned post** (with the epistemic status line):
-> Building Cecelia, a cell-cell interaction analyser, with Claude Code, and using agents on our own microscopy data.
-> Notes as I go, including what goes wrong. Status: not independently tested. A post here is a record of what
-> happened, not evidence the method works. Numbers are dated. [→ site #built]
+**Pinned post** (268 characters; the bio says who, this says what the account is and is not):
+> What this is: a working log of building an image analysis tool with AI agents, and of using them on real
+> microscopy data. Failures included.
+> What it is not: evidence the method works. Cecelia is not independently tested yet.
+> Numbers are dated and link to their source. [card → site #built]
 
 **Console post** [image: the recital console, after the §8 check]. The linked rollup has no window option
 and covers everything since 27 Sep, so the numbers come from the render committed on posting day, with its
 date range (the 4–19 Dec figures in §3 cannot be found by a reader there):
-> Since <start>: reviewer agents raised <n> findings on Claude's commits. <a> fixed before the commit,
-> <b> shipped knowingly, <c> false alarms, <d> not looked at yet. The noisiest check was wrong <x>% of the time.
+> Since [start]: reviewer agents raised [n] findings on Claude's commits. [a] fixed before the commit,
+> [b] shipped knowingly, [c] false alarms, [d] not looked at yet. The noisiest check was wrong [x]% of the time.
 > [→ docs/ai-assist/EFFECTIVENESS.md]
 
 **D1 post** [image: the site's old and new "Out of date" line]:
@@ -200,7 +201,7 @@ right, post that it was right; do not stage an error.
 | Claude previews before writing | `dryRun` on every write; `gate_examples` crops just inside/outside the edge (#1856) | ready, **not visible to the viewer** | a dry run shows only in the terminal (counts), not in the GUI |
 | Claude writes a ✦ gate | `add_gate` → `/pop/add-gate`, appears live (`gating:pop-tree`) | ready | — |
 | The maintainer moves its edge | GUI edit stamps `updatedBy` (`52ea3c96c`) | ready | — |
-| The record: who proposed, who changed it | ✦ tooltip "Proposed by Claude · edited by <profile>" (`authorStamp.ts:54`); every change in `gating/<vn>.history.jsonl` with its author (`docs/POPULATION.md:150-158`) | ready (tooltip); history has **no UI** (`POPULATION.md:171`) | — |
+| The record: who proposed, who changed it | ✦ tooltip "Proposed by Claude · edited by [profile]" (`authorStamp.ts:54`); every change in `gating/<vn>.history.jsonl` with its author (`docs/POPULATION.md:150-158`) | ready (tooltip); history has **no UI** (`POPULATION.md:171`) | — |
 | Claude can no longer move it | `set-own-gate` → 403 `not_claude_made` once a person edited it (`52ea3c96c`) | ready | optional end beat |
 
 A rejected dry run leaves no trace on screen, so "a rejected gate was never applied" cannot be shown in the GUI.
@@ -246,12 +247,13 @@ CD8 marker and took 27 min to segment, so it cannot carry these clips; it stays 
 ```bash
 ffmpeg -ss 4 -to 58 -i raw.mkv -c:v libx264 -crf 16 -an trim.mp4                  # trim (re-encode: exact cuts)
 ffmpeg -i trim.mp4 -vf "select='not(between(t,12,52))',setpts=N/FRAME_RATE/TB" -an cut.mp4   # drop a wait
-ffmpeg -i cut.mp4 -vf "scale=1280:-2,subtitles=clip1.srt:force_style='FontName=DejaVu Sans,FontSize=22,\
+ffmpeg -i cut.mp4 -vf "scale=1280:-2,subtitles=gate.srt:force_style='FontName=DejaVu Sans,FontSize=22,\
 BorderStyle=3,Outline=1,Shadow=0,MarginV=28'" -c:v libx264 -crf 24 -preset slow -profile:v high \
-  -pix_fmt yuv420p -movflags +faststart -an clip1.mp4                                 # captions + web MP4
-ffmpeg -i clip1.mp4 -c:v libvpx-vp9 -crf 36 -b:v 0 -an clip1.webm                    # optional WebM
-ffmpeg -ss 17 -to 31 -i clip1.mp4 -c copy hero.mp4                                    # hero loop
-ffmpeg -sseof -1 -i clip1.mp4 -frames:v 1 -q:v 3 clip1.jpg                          # poster: last frame
+  -pix_fmt yuv420p -movflags +faststart -an gate.mp4                                  # captions + web MP4
+ffmpeg -ss 17 -to 31 -i cut.mp4 -vf scale=1280:-2 -c:v libx264 -crf 26 -preset slow \
+  -pix_fmt yuv420p -movflags +faststart -an hero.mp4            # hero loop: re-encoded (exact cut), no captions
+ffmpeg -sseof -1 -i gate.mp4 -frames:v 1 -q:v 3 gate.jpg                            # poster: last frame
+ffmpeg -sseof -1 -i hero.mp4 -frames:v 1 -q:v 3 hero.jpg                            # hero poster
 ```
 
 **Placement.** Hero (`site/index.html` hero): the gate clip **[v2, D3]** as a 10–15 s loop with its last
@@ -262,16 +264,18 @@ docshots block (`README.md:19-21`). Pages wiring: `.github/workflows/pages.yml` 
 `site/README.md`.
 
 ```html
-<video autoplay muted loop playsinline preload="none" poster="assets/site/clip2.jpg" width="1280" height="720"
-       aria-describedby="clip2-text">
-  <source src="assets/site/clip2.webm" type="video/webm"><source src="assets/site/clip2.mp4" type="video/mp4">
+<video muted loop playsinline preload="none" poster="assets/site/gate.jpg" width="1280" height="720"
+       aria-describedby="gate-text">
+  <source src="assets/site/gate.mp4" type="video/mp4">
 </video>
-<p id="clip2-text" class="figcap">Claude proposed a CD8 gate (✦). <what the maintainer did, from the take>. The record shows both. Edited: cuts marked.</p>
+<p id="gate-text" class="figcap">Claude proposed a CD8 gate (✦). [what the maintainer did, from the take]. The record shows both. Edited: cuts marked. Data: [HuBMAP citation + DOI from the fixture record].</p>
 ```
 
-Play below-fold clips only in view (IntersectionObserver); `prefers-reduced-motion` gets the poster only. The
-hero uses `preload="metadata"`. Budget: hero loop ≤ 1.5 MB, each clip ≤ 2 MiB (D4), posters ≤ 120 kB, the
-first screen ≤ 3 MB. Captions burned in; the `<p>` is the text fallback.
+**[v2]** MP4 only (H.264 plays everywhere; WebM re-encoding costs text sharpness and repo size). No `autoplay`
+below the fold (it overrides `preload`): JS calls `.play()` in view; `prefers-reduced-motion` gets the poster.
+The hero uses `preload="metadata"` and the same JS path (no `autoplay` attribute). Budget: hero ≤ 1.5 MB, each clip ≤ 2 MiB (D4), posters ≤ 120 kB, the first
+screen ≤ 3 MB. Captions burned in; the `<p>` is the text fallback. Every clip and clip post credits HuBMAP from the
+record's `.citation`/`.doi`, never typed (`user-docs/shots/fixtures.ts:42-44`).
 
 ## 7. Stage 2 and Stage 3 [v2]
 
@@ -281,11 +285,11 @@ enough to check. Budget about 15 min a post, from the capture folder. Site clips
 | From | Format | Draft | Evidence |
 |---|---|---|---|
 | P1 | screenshot of the issue list | Every check passed. Then an agent used the tool for real and hit 3 gaps in one run. Since then I run agents on real tasks each week as a check. What finds your bugs: tests or use? | #3157–#3159, #3153 |
-| clip | gate clip | Claude drew the CD8 gate. I moved it because <real reason from the take> (or: I checked the edge cells and kept it). The tooltip says who did what. | clip; `52ea3c96c` |
+| clip | gate clip | Claude drew the CD8 gate. I moved it because [real reason from the take] (or: I checked the edge cells and kept it). The tooltip says who did what. | clip; `52ea3c96c` |
 | P2 | text + the fanout finding | One stale-reply bug fixed. A reviewer agent found the same bug in 4 more places; 3 more turned up two days later. Fixes now start with a search for the same shape. | fanout-90466ff0, #2916 |
-| P3 | text | A reviewer flags Claude when it rebuilds a helper that already exists. The 15 Dec weekly pass found 17 flagged ones shipped anyway, across 10 sessions. As of 20 Dec: 8 shipped knowingly, 4 marked false alarms, 5 with no recorded decision. | #2998 (17, 10 sessions); the 17 ids and the dated split go in a comment on #2998, which the post links |
+| P3 | text | A reviewer flags Claude when it rebuilds a helper that already exists. The 15 Dec weekly pass found 17 flagged ones shipped anyway, across 10 sessions. As of 20 Dec: 8 shipped knowingly, 4 marked false alarms, 5 with no recorded decision. | #2998 (17, 10 sessions); the 17 ids and the dated split go in a comment on #2998 (§8 hold grep run on them first), linked as a card |
 | P6 | analysis post (4 lines) | What Claude did / What I decided / What I checked / Still unverified, on the small-biopsy mask: a tissue under 0.5% of the scan read as the whole slide, no error. | #3128, #3178 |
-| P7 | text | The test-value check mutates the code and expects a test to fail. In <window> <x>% of its findings were false alarms. Still worth it? (Figure from the rollup rendered on posting day, as the console post.) | #2916, EFFECTIVENESS.md |
+| P7 | text | The test-value check mutates the code and expects a test to fail. In [window] [x]% of its findings were false alarms. Still worth it? (Figure from the rollup rendered on posting day, as the console post.) | #2916, EFFECTIVENESS.md |
 | P8 | text | The overnight fixer counted cancelled macOS jobs as failures and handed 24 bugs back to me. The guardrails need guardrails. | #3119 |
 | P9 | text | Claude used to write "out of scope, left as is" in PR notes: 48 of 400 PRs. Nobody tracked them. Now each one is filed as an issue, and a hook blocks a note with no issue number. | #2967 |
 | P5 | question, no data | About 28 times in two weeks I had to say "I meant the other one". Nothing checks that an agent understood which thing was meant. How do you catch that? | none public |
@@ -302,12 +306,13 @@ enough to check. Budget about 15 min a post, from the capture folder. Site clips
 
 ## 8. Privacy and safety [v2: extended]
 
-- Never on screen or in text: home path, username, hostname, project uid, session id, token,
+- Never on screen or in text: home path, username, hostname, a project uid other than `mjphFQ`
+  and its images (public HuBMAP data), session id, token,
   `CLAUDE_CONFIG_DIR`, org, account or enterprise config.
 - No other sessions, prompts, memory or CLAUDE.md the maintainer would not publish. Transcripts are
   paraphrased, never quoted, and never cited by session id.
-- Lab data: only the cleared Fig. 1 projects (`mjphFQ`; the T cell render already public as Fig. 1, that
-  image only). "Our own microscopy data" in the bio means describing work on it, not showing it, until a
+- Data on screen: `mjphFQ` (public HuBMAP data, `user-docs/shots/fixtures.ts:40-46`) and, of the lab's data,
+  only the T cell render already public as Fig. 1. "Our own microscopy data" in the bio means describing work on it, not showing it, until a
   dataset is cleared. Tester images need the tester's permission.
 - **Security findings:** hold until fixed. In the findings log, grep the text for
   `vault|sandbox|deny list|scrub|leak|secret|token|any file|outside the project|traversal|arbitrary`
