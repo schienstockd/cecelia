@@ -176,7 +176,7 @@ end
 
 # ── GET /api/gating/cells-image ─────────────────────────────────────────────────
 # ?projectUid&imageUid&valueName&pop[&pops=/a,/a/b][&t][&z=k|lo-hi][&region=x0,y0,x1,y1][&channels=0,2]
-#  [&imageVersion][&maxPx]
+#  [&imageVersion][&maxPx][&popType]
 # → { png, t, sizeT, z, region, imageVersion, pop, parent, inside, outside, colours:{inside, outside} }
 #   or, with `pops`: { …, pops:[{path, colour, atT}] }
 # One timepoint in the saved viewer contrast; the segmentation's outlines at that t. With `pop`: the
@@ -185,7 +185,8 @@ end
 # list a parent before its children), nothing else outlined — the viewer's look. `z` is one plane or
 # a range (its max; default the whole stack's max); `region` crops to native pixels (x1/y1 exclusive),
 # upscaled so a cell's outline can be judged. Outlines are per z-plane, so a cell spanning several
-# planes shows as stacked rings. Counts are cells (table rows) at that t.
+# planes shows as stacked rings. Counts are cells (table rows) at that t. Populations of any type —
+# gates, cluster and region pops, side by side — each found under the type that holds its path.
 function api_gating_cells_image(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     pu = get(q, "projectUid", ""); iu = get(q, "imageUid", "")
@@ -194,9 +195,22 @@ function api_gating_cells_image(req::HTTP.Request)
     vn = _resolve_vn(img, get(q, "valueName", ""))
     multi = _query_list(q, "pops")
     pop = get(q, "pop", isempty(multi) ? ROOT : first(multi))
-    m = _live_map(img, vn, read_pop_type(img, vn, pop, "flow"))   # `live` for a derived `_tracked` set
+    # Any pop type (#3139): each path is read under the type that holds it — `popType` if given, else
+    # discovered (a gate, a cluster or region pop, `live` for a derived `_tracked` set), as gate_stats.
+    maps = Dict{String,Any}()
+    map_of = Dict{String,Any}()
     for p in (isempty(multi) ? [pop] : multi)
-        (is_root(p) || has_pop(m, p)) || return _pop_not_found(m, p; img)
+        pt = _read_pop_type(q, img, vn, p)
+        # a track or branch population's members are track / branch ids, not cell labels to outline
+        Cecelia.pop_type_info(pt).grain === :cell ||
+            return _gerr(422, "$p is a $pt population (tracks or branches, not cells) — this view draws " *
+                              "cell populations; gate_stats reads it")
+        m = get!(() -> _live_map(img, vn, pt), maps, pt)
+        if !(is_root(p) || has_pop(m, p))
+            return isempty(get(q, "popType", "")) ? _pop_not_found_in(_pop_paths_any_type(img, vn), p) :
+                                                    _pop_not_found(m, p; img, any_type = true)
+        end
+        map_of[p] = m
     end
     lp = img_labels_path(img, vn)
     isdir(lp) || return _gerr(404, "No label store on disk for $vn")
@@ -214,6 +228,7 @@ function api_gating_cells_image(req::HTTP.Request)
                              "imageVersion" => isempty(ivn) ? "active" : ivn)
     colours = Dict{Int,RGB{N0f8}}()
     if isempty(multi)
+        m = map_of[pop]                                  # a population's parent is in its own map
         parent = is_root(pop) ? ROOT : m.pops[pop].parent
         inside = Set{Int}(Int.(cells_in_pop(m, pop)))
         in_parent = Int.(cells_in_pop(m, parent))
@@ -226,6 +241,7 @@ function api_gating_cells_image(req::HTTP.Request)
     else
         listed = Any[]
         for p in multi
+            m = map_of[p]
             hex = is_root(p) ? _CELLS_IN_COLOUR : m.pops[p].colour
             c = hex_to_rgb(hex); ls = Int.(cells_in_pop(m, p))
             for l in ls; colours[l] = c; end
