@@ -29,6 +29,7 @@ import { arrangeRequestFor } from '../../utils/plotRequest'
 import { replyToRequest } from '../../utils/viewer/viewerRequest'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
 import FloatingCanvasHost from './FloatingCanvasHost.vue'
+import CanvasTray from './CanvasTray.vue'
 import { useSummaryData } from '../../composables/useSummaryData'
 import SeriesPicker from './SeriesPicker.vue'
 import SummaryPanel from './SummaryPanel.vue'
@@ -132,7 +133,7 @@ interface PanelState {
 const {
   bindCanvas, bindZoom, workspaceStyle, hostStyle,
   panels, activeId, activePanel, shared, snap,
-  add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows,
+  add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows, setMinimised,
   zoom, fitWidth, fitHeight, setZoom, resetZoom,
 } = useFloatingCanvas<PanelState>(
   ckey,
@@ -406,7 +407,7 @@ function placeAgentUnits(units: readonly WorkbenchUnit[]) {
     if (panelId !== null) {
       const p = panels.value.find(q => q.id === panelId)
       // a redraw is new content the user asked for — out of the tray, like a new panel would show
-      if (p) { p.state = redrawState(p.state, unitPanelState(u, view), { specId: '', sel: [], vis: defaultVis() }, u.inheritedPops === true) as PanelState; p.minimised = false; continue }
+      if (p) { p.state = redrawState(p.state, unitPanelState(u, view), { specId: '', sel: [], vis: defaultVis() }, u.inheritedPops === true) as PanelState; setMinimised(p.id, false); continue }
     }
     add()
     const p = panels.value.at(-1)
@@ -714,6 +715,7 @@ watch(segPops, () => {
           </button>
         </div>
         <CanvasZoomControl :zoom="zoom" @update:zoom="setZoom" @fit-width="fitWidth" @fit-height="fitHeight" @reset="resetZoom" />
+        <CanvasTray />
         <!-- A declared view that resolves to nothing: say which id, and which plugin asked for it.
              Silently dropping it from the picker is the failure Decision 11 exists to avoid. -->
         <PlotNotice v-if="unusableViews.length" :text="unusableViewText"

@@ -39,6 +39,7 @@ import { useProjectMetaStore } from '../../stores/projectMeta'
 import { openViewerWindow } from '../../utils/viewerWindow'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
 import FloatingCanvasHost from '../../components/canvas/FloatingCanvasHost.vue'
+import CanvasTray from '../../components/canvas/CanvasTray.vue'
 import { useViewState } from '../../composables/useViewState'
 import GatePlotPanel from './GatePlotPanel.vue'
 import InteractivePanel from '../../components/canvas/InteractivePanel.vue'
@@ -743,6 +744,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
         <button class="cc-btn" v-tooltip.bottom="'Copy this gating to other images in the set'"
                 @click="showCopy = true"><i class="pi pi-copy" /> Copy to set…</button>
         <CanvasZoomControl :zoom="zoom" @update:zoom="setZoom" @fit-width="fitWidth" @fit-height="fitHeight" @reset="resetZoom" />
+        <CanvasTray />
         <!-- Shown only on an EMPTY canvas: orientation a user needs exactly once (docs/UI.md → UI
              copy). `white-space: nowrap`, so on a full bar it wraps to its own line as one piece. -->
         <span v-if="!panels.length" class="gp-hint cc-gesture-line">drag plots by their title · resize from the corner</span>
