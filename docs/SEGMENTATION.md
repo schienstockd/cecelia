@@ -1448,7 +1448,7 @@ the form, which is in µm — at 0.33 µm/px on `zolIMa/fXgbTl`. The pixel value
 |---|---|---|
 | Seed window | 4.5 µm (14 px) | 2.5 µm (7 px) |
 | Seed blur | 1.75 µm (5 px) | **0** |
-| Foreground threshold | 0.3 | 0.3 |
+| Seed / growth threshold | 0.3 | 0.3 |
 | Growing threshold | 0.3 | 0.4 |
 | Embedding blur | 0.5 µm (1.5 px) | 0.33 µm (1 px) |
 | Min fragment | 6.5 µm² (60 px) | 0.65 µm² (6 px) |
@@ -1461,6 +1461,14 @@ objects survive to pass 2, and low on pass 2 so they are kept. Give both passes 
 pass 1 claims every foreground pixel, pass 2 adds nothing, and the run costs twice as much for one
 pass's output. Keep `minCellSize`/`cellSizeMax` at 0 — those are top level, and a global floor would
 delete pass 2's objects after the fact.
+
+**Outline threshold (`outlineThreshold`, 0 = off).** "Seed / growth threshold" (`probThreshold`)
+decides where seeds may sit, what may be grown into and, unless this is set, the outline. A snug
+outline needs a high value, but then a dim cell touching a bright one gets no seed and is grown over.
+Set the seed / growth threshold low and the outline threshold high instead: coastal trims each grown
+cell to it before hole filling (coastal `outline_threshold`, schienstockd/coastal#38). **Use the same
+value on every pass.** Pass 2 fills whatever pass 1 left unlabelled, and that includes the rim pass 1
+trimmed off; a pass 2 without the trim fills that rim with slivers.
 
 **This table, and not `coastal/docs/SEGMENTATION.md`'s.** Coastal carries two two-pass references
 that disagree, and one of them fragments a run. Its own doc says seed 32/8 px, affinity 0.2/0.8,

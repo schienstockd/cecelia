@@ -72,6 +72,7 @@
           "seedSize": 4.0,
           "seedBlurSigma": 2.5,
           "probThreshold": 0.3,
+          "outlineThreshold": 0.0,
           "affinityThreshold": 0.5,
           "minComponentSize": 2.0,
           "stitchThreshold": 0.2,
@@ -143,13 +144,24 @@
         {
           "key": "probThreshold",
               "vis": "fraction",
-          "label": "Foreground threshold",
+          "label": "Seed / growth threshold",
           "type": "float",
           "min": 0.05,
           "max": 0.95,
           "step": 0.05,
           "default": 0.3,
-          "tip": "Cutoff on the probability map; raise to ignore dim regions"
+          "tip": "Where seeds may start and cells may grow; also the outline unless Outline threshold is set"
+        },
+        {
+          "key": "outlineThreshold",
+          "vis": "fraction",
+          "label": "Outline threshold",
+          "type": "float",
+          "min": 0.0,
+          "max": 0.95,
+          "step": 0.05,
+          "default": 0.0,
+          "tip": "Trims cells to a tighter outline, seeds kept; 0 = off, set it on every pass"
         },
         {
           "key": "advanced",

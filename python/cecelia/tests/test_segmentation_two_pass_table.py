@@ -29,7 +29,7 @@ _ROWS = {
     'Min fragment': ('min_component_size', 'min_component_size_small', 2, 'minComponentSize'),
 }
 _PLAIN_ROWS = {
-    'Foreground threshold': ('prob_threshold', 'prob_threshold'),
+    'Seed / growth threshold': ('prob_threshold', 'prob_threshold'),
     'Growing threshold': ('affinity_threshold_large', 'affinity_threshold_small'),
     'Merge threshold': ('merge_affinity_threshold_large', 'merge_affinity_threshold_small'),
 }

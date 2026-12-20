@@ -71,7 +71,7 @@ describe('ParamRenderer — number box', () => {
     await frames()
     return { value: () => value.value, box: box! }
   }
-  const threshold = { key: 'probThreshold', label: 'Foreground threshold', type: 'float',
+  const threshold = { key: 'probThreshold', label: 'Seed / growth threshold', type: 'float',
                       min: 0.05, max: 0.95, step: 0.05, default: 0.3 } as ParamDef
   const iters = { key: 'iters', label: 'Iterations', type: 'int', min: 1, max: 10, default: 3 } as ParamDef
 
