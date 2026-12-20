@@ -17,7 +17,8 @@ import unittest
 from unittest import mock
 
 from cecelia.effectiveness import night, park
-from cecelia.tests.test_park import BG, LIMIT_ROW, LIFTS, RELEASE_PROMPT, FakeClaude
+from cecelia.tests.test_park import (BG, LIMIT_ROW, LIFTS, RELEASE_PROMPT, SERVER_ERROR_AT, SERVER_ERROR_ROW,
+                                     SPEND_LIMIT_ROW, TASK_NOTIFICATION, FakeClaude)
 
 SYD = dt.timezone(dt.timedelta(hours=11))
 TUESDAY = dt.date(2026, 12, 15)
@@ -84,11 +85,11 @@ class NightTickTest(unittest.TestCase):
         park.save(rec, self.parked_dir)
         return rec
 
-    def limit_stopped(self, n: int) -> None:
-        """Its transcript ends on the CLI's limit refusal (lifts `LIFTS`, 6 Dec 20:50)."""
+    def limit_stopped(self, n: int, *rows: dict) -> None:
+        """Its transcript ends on the CLI's limit refusal (lifts `LIFTS`, 6 Dec 20:50), or on `rows`."""
         path = self.home / "projects" / "-ws" / f"{sid(n)}.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("".join(json.dumps(r) + "\n" for r in (RELEASE_PROMPT, LIMIT_ROW)), encoding="utf-8")
+        path.write_text("".join(json.dumps(r) + "\n" for r in (RELEASE_PROMPT, *(rows or (LIMIT_ROW,)))), encoding="utf-8")
 
     def record(self, date: str, kind: str = "pass") -> None:
         """A run record with the fields `scripts/judge/record.validate` requires (it skips one without)."""
@@ -172,6 +173,33 @@ class NightTickTest(unittest.TestCase):
         word, out, fake = self.tick(LIFTS.astimezone(SYD) - dt.timedelta(minutes=30))
         self.assertEqual((word, self.resumed(fake)), ("limit", []))
         self.assertIn("usage limit until", out)
+
+    def test_a_server_error_is_resumed_at_night_and_holds_nothing_else(self):
+        self.park_one(1, released="2026-12-16T20:00:00+11:00", parked_at="2026-12-16T09:00:00+11:00")
+        self.limit_stopped(1, SERVER_ERROR_ROW)
+        self.park_one(2)
+        self.record("2026-12-15")
+        soon = SERVER_ERROR_AT.astimezone(SYD) + dt.timedelta(minutes=1)   # 00:17, before D9's 00:45
+        word, _, fake = self.tick(soon)
+        self.assertEqual((word, self.resumed(fake)), ("parked", [sid(2)]))   # not "limit": the backoff is its own
+        word, out, fake = self.tick(soon + dt.timedelta(minutes=15))
+        self.assertEqual(self.resumed(fake), [sid(1)])
+        self.assertIn("after an API error", out)
+
+    def test_a_server_error_in_its_backoff_keeps_parked_work_from_reading_as_done(self):
+        self.park_one(1, released="2026-12-16T20:00:00+11:00", parked_at="2026-12-16T09:00:00+11:00")
+        self.limit_stopped(1, SERVER_ERROR_ROW)
+        self.record("2026-12-15")
+        systemd = FakeSystemd(SERVER_ERROR_AT.astimezone(SYD))
+        word, _, fake = self.tick(SERVER_ERROR_AT.astimezone(SYD) + dt.timedelta(minutes=1), systemd=systemd)
+        self.assertEqual((word, systemd.starts, self.resumed(fake)), ("wait-parked", [], []))   # not the fix
+
+    def test_a_limit_a_task_notification_follows_still_holds_the_night(self):
+        self.park_one(1, released="2026-12-19T20:00:00+11:00", parked_at="2026-12-19T09:00:00+11:00")
+        self.limit_stopped(1, SPEND_LIMIT_ROW, TASK_NOTIFICATION)
+        self.park_one(2)
+        word, _, fake = self.tick(at(19, 22))   # the spend cap's five-hour window lifts 00:50
+        self.assertEqual((word, self.resumed(fake)), ("limit", []))
 
     # --- then the weekly pass, then the fix --------------------------------------------------------
 

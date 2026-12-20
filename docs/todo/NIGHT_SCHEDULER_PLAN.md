@@ -102,15 +102,16 @@ take today):
    `park-resume.timer` does today (D5). Nothing else starts.
 2. **First tick of the night** (no `night/<evening-date>.json` yet) → `park.finish` and
    `prune-worktrees --remove`, as `park-release.service` does today; write the night file.
-3. **A usage limit holds** (a released session's last turn is the CLI's refusal and its reset has not
-   passed, `park.limit_stop`) → start nothing.
+3. **A usage limit holds** (a released session's last real turn is the CLI's refusal and its reset has
+   not passed, `park.limit_stop`) → start nothing. An API error's turn holds only its own session for
+   `park.ERROR_BACKOFF`, counted as parked work running (`PARK_RELEASE_PLAN.md` → P2, stalled sessions).
 4. **The weekly pass is overdue** (D6: not done since the last Tuesday, and tonight is not that
    Tuesday) → start it if it is not running, not started tonight and run fewer than 3 times this week
    (the same guards as step 6); while it runs, start nothing else (no parked session).
 5. **Parked work** (and the weekly pass not running, and not D9's fix turn: 00:45 until tonight's fix
    has run) → fill up to D1's 4 running sessions (`claude agents --json`, background and busy):
-   first the sessions the limit stopped whose reset has passed (`park.resume_limited`, the same checks
-   and cap), then waiting records in parked order (`park.release`, one record at a time).
+   first the sessions the limit or an API error stopped whose reset or backoff has passed
+   (`park.resume_limited`, the same checks and caps), then waiting records in parked order (`park.release`, one record at a time).
 6. **Parked work done** (or D9's fix turn) →
    - Tuesday night (or overdue), the weekly pass not done since Tuesday, not running, not started
      tonight and started fewer than 3 times this week → start it

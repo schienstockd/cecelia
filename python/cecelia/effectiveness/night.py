@@ -10,13 +10,13 @@ order the maintainer chose (docs/todo/NIGHT_SCHEDULER_PLAN.md, decisions D1–D9
 
 - **Night** (20:00 to the 06:00 cut-off, D4):
   1. the first tick tidies (`park.finish`, then `prune-worktrees --remove`);
-  2. while a usage limit holds (a released session's last turn is the CLI's refusal and its reset
-     has not passed), nothing starts;
+  2. while a usage limit holds (a released session's last real turn is the CLI's refusal and its
+     reset has not passed), nothing starts; an API error holds only its own session (`park.ERROR_BACKOFF`);
   3. an overdue weekly pass (not done since Tuesday, tonight is later in the week) goes first: while
      it runs nothing else starts (D6);
-  4. parked work: up to `MAX_PARKED` sessions run at once (D1); sessions the limit stopped first,
-     then waiting records, oldest parked first (D5, D8). From `FIX_START` (00:45) until tonight's fix
-     has run, no parked session starts and those still running don't hold the fix (D9);
+  4. parked work: up to `MAX_PARKED` sessions run at once (D1); sessions the limit or an API error
+     stopped first, then waiting records, oldest parked first (D5, D8). From `FIX_START` (00:45) until
+     tonight's fix has run, no parked session starts and those still running don't hold the fix (D9);
   5. once parked work is done: Tuesday's weekly pass (D2), else the nightly fix, once a night, not
      while a hand-started `--auto` run is alive (D7).
 - **Day**: only sessions whose run started by day (an ask run at once, a release by hand) are
@@ -183,8 +183,8 @@ def hand_auto_alive() -> bool:
 
 @dataclasses.dataclass
 class Parked:
-    running: int   # released, unfinished sessions whose background run is busy
-    pending: int   # waiting records, and limit-stopped ones whose limit has lifted (under the cap)
+    running: int   # released, unfinished sessions whose background run is busy, or in an API error's backoff
+    pending: int   # waiting records, and ones the CLI stopped (limit, API error) that may resume now
     limit_until: _dt.datetime | None   # the latest reset still ahead, when a limit holds
 
 
@@ -206,13 +206,15 @@ def parked_state(records: _t.Sequence[dict], agents: _t.Sequence[dict], now: _dt
             continue   # its window is open: his
         stop = park.limit_stop(rec["session"], home)
         if stop is None:
-            continue   # finished its turn: merged, waiting on him, or stuck
-        lifts = stop[1] + park.RESET_GRACE
+            continue   # finished its turn: merged, or waiting on him
+        lifts = stop.lifts + park.RESET_GRACE
         if now < lifts:
-            holds.append(lifts)
+            if stop.limit:
+                holds.append(lifts)
+            else:   # an API error's backoff holds only its own session, and counts as work going on, so
+                running += 1   # the fix or the weekly pass doesn't start as if parked work were done
             continue
-        day = [r for r in rec["releases"] if r.get("resume") and now - park._when(r.get("at")) < _dt.timedelta(days=1)]
-        if len(day) < park.MAX_LIMIT_RESUMES and not park.merged(rec):
+        if park.out_of_resumes(rec, stop, now) is None:   # out of resumes: stalled, the console shows it
             pending += 1
     return Parked(running, pending, max(holds) if holds else None)
 

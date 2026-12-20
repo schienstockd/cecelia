@@ -43,6 +43,37 @@ RELEASE_PROMPT = {"type": "user", "isSidechain": False, "timestamp": "2026-12-06
                   "message": {"role": "user", "content": park.DEFAULT_MESSAGE}}
 
 
+#: The org spend cap as 2.1.353 wrote it to a parked session's transcript (2026-12-19, a session
+#: released at 20:00), trimmed: no text the limit regex knows needs to be in it, `isApiErrorMessage`,
+#: `error` and `quotaLimits` say it.
+SPEND_LIMIT_ROW = {"type": "assistant", "isSidechain": False, "timestamp": "2026-12-19T09:12:23.387Z",
+                   "message": {"model": "<synthetic>", "role": "assistant", "type": "message", "content": [
+                       {"type": "text", "text": "You've hit your org's monthly spend limit · run /usage-credits to ask "
+                                                "your admin for a higher limit · your 5-hour limit resets 12:50am (Australia/Sydney)"}]},
+                   "apiError": "usage_limit_reached", "error": "rate_limit", "isApiErrorMessage": True, "apiErrorStatus": 429,
+                   "quotaLimits": {"status": "rejected", "resetsAt": 1797688200, "rateLimitType": "five_hour"}}
+SPEND_LIFTS = dt.datetime.fromtimestamp(1797688200, dt.timezone.utc)   # 2026-12-20 00:50 Sydney
+#: What followed it in that transcript: a reminder-only meta entry, then a background task's notification.
+META_REMINDER = {"type": "user", "isSidechain": False, "isMeta": True, "timestamp": "2026-12-19T09:12:26.704Z",
+                 "message": {"role": "user", "content": "<system-reminder>\n<tools-used-before-summary>Edit"
+                                                         "</tools-used-before-summary>\n</system-reminder>"}}
+TASK_NOTIFICATION = {"type": "user", "isSidechain": False, "timestamp": "2026-12-19T10:33:59.845Z",
+                     "origin": {"kind": "task-notification", "producer": "session-task"},
+                     "message": {"role": "user", "content": "<task-notification>\n<task-id>bjtmn117s</task-id>\n"
+                                 "<status>completed</status>\n<summary>Background command \"Watch PR CI\" completed "
+                                 "(exit code 0)</summary>\n</task-notification>"}}
+#: A server error as 2.1.348 wrote it (2026-12-16, a released session cut off mid-turn), trimmed.
+SERVER_ERROR_ROW = {"type": "assistant", "isSidechain": False, "timestamp": "2026-12-16T13:16:11.034Z",
+                    "message": {"model": "<synthetic>", "role": "assistant", "type": "message", "content": [
+                        {"type": "text", "text": "API Error: The response stopped arriving. The response above may be incomplete."}]},
+                    "apiError": "stream_idle_timeout", "error": "server_error", "isApiErrorMessage": True}
+SERVER_ERROR_AT = dt.datetime(2026, 12, 16, 13, 16, 11, 34000, dt.timezone.utc)
+#: The agent's own last word.
+DONE_ROW = {"type": "assistant", "isSidechain": False, "timestamp": "2026-12-19T10:30:00.000Z",
+            "message": {"model": "claude-opus-5-5", "role": "assistant", "type": "message",
+                        "content": [{"type": "text", "text": "Merged #3169; done."}]}}
+
+
 class FakeClaude:
     def __init__(self, agents: list[dict] | None, resume_out: str = BACKGROUNDED, resume_rc: int = 0):
         self.agents, self.resume_out, self.resume_rc, self.calls = agents, resume_out, resume_rc, []
@@ -209,14 +240,16 @@ class ParkTest(unittest.TestCase):
         self.release(fake)
         self.assertEqual(fake.argv(), [])
 
-    def test_finish_counts_an_earlier_merge_only_when_the_limit_did_not_stop_the_session(self):
+    def test_finish_counts_an_earlier_merge_and_leaves_a_session_the_cli_stopped(self):
         self.parked()
         self.release(FakeClaude([]))
-        for stop, before_run in ((None, True), (("limit", LIFTS), False)):
+        for stop, calls in ((park.Stop("limit", LIFTS, True), 0), (None, 1)):
             with self.subTest(limit=stop is not None), mock.patch.object(park, "limit_stop", return_value=stop):
                 self.patched.reset_mock()
                 park.finish(self.dir, run=FakeClaude([BG]), out=io.StringIO())
-                self.patched.assert_called_once_with(mock.ANY, before_run=before_run)
+                self.assertEqual(self.patched.call_count, calls)
+                if calls:
+                    self.patched.assert_called_once_with(mock.ANY, before_run=True)
 
     def test_finish_leaves_a_parked_session_that_was_never_released(self):
         self.parked()
@@ -346,6 +379,69 @@ class ParkTest(unittest.TestCase):
         fake = FakeClaude([BG])
         self.assertIn("hold", self.resume(fake, now))
         self.assertEqual(fake.argv(), [])
+
+
+    # --- stops the CLI made: hidden by a notification, an API error ------------------------------------
+
+    def test_a_limit_a_task_notification_follows_still_stops_the_session(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, SPEND_LIMIT_ROW, META_REMINDER, TASK_NOTIFICATION)
+        stop = park.limit_stop(SID, self.dir / "home")
+        self.assertEqual((stop.limit, stop.lifts), (True, SPEND_LIFTS))
+        fake = FakeClaude([BG])
+        self.assertIn("went", self.resume(fake, SPEND_LIFTS + dt.timedelta(minutes=5)))
+        self.assertEqual(fake.argv()[-1], ["--bg", "--resume", SID, park.CONTINUE_MESSAGE])
+
+    def test_finish_keeps_a_merged_session_the_limit_stopped_open_and_resume_takes_it(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, SPEND_LIMIT_ROW, TASK_NOTIFICATION)
+        self.patched.return_value = True   # its own PR merged; work it started elsewhere may not have
+        park.finish(self.dir, run=FakeClaude([BG]), out=io.StringIO(), home=self.dir / "home")
+        self.assertNotIn("finished", park.load(self.dir)[0])
+        fake = FakeClaude([BG])
+        self.assertIn("went", self.resume(fake, SPEND_LIFTS + dt.timedelta(minutes=5)))
+
+    def test_a_server_error_is_resumed_after_the_backoff_and_held_after_the_cap(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, SERVER_ERROR_ROW)
+        stop = park.limit_stop(SID, self.dir / "home")
+        self.assertEqual((stop.limit, stop.lifts), (False, SERVER_ERROR_AT + park.ERROR_BACKOFF))
+        self.assertEqual(stop.message, "API Error: The response stopped arriving. The response above may be incomplete.")
+        fake = FakeClaude([BG])
+        self.assertIn("wait", self.resume(fake, SERVER_ERROR_AT + dt.timedelta(minutes=1)))
+        self.assertEqual(fake.argv(), [])
+        later = SERVER_ERROR_AT + park.ERROR_BACKOFF + park.RESET_GRACE
+        self.assertIn("went", self.resume(fake, later))
+        self.assertEqual(fake.argv()[-1], ["--bg", "--resume", SID, park.ERROR_MESSAGE])
+        self.assertEqual(park.load(self.dir)[0]["releases"][-1]["stop"], "error")
+        resumed = {**RELEASE_PROMPT, "timestamp": "2026-12-16T13:30:00.000Z", "message": {"role": "user", "content": park.ERROR_MESSAGE}}
+        self.transcript(RELEASE_PROMPT, SERVER_ERROR_ROW, resumed)   # the resume's prompt: it went on
+        self.assertEqual(park.stalled(park.load(self.dir), home=self.dir / "home", now=later), [])
+        # it errors again each time: after MAX_ERROR_RESUMES this run it is left for him, and shows
+        rec = park.load(self.dir)[0]
+        iso = lambda t: t.astimezone().isoformat(timespec="seconds")
+        rec["releases"] = [{**rec["releases"][0], "at": iso(SERVER_ERROR_AT - dt.timedelta(hours=1))}] + [
+            {**rec["releases"][-1], "at": iso(SERVER_ERROR_AT - dt.timedelta(minutes=50 - 10 * k))}
+            for k in range(park.MAX_ERROR_RESUMES)]
+        park.save(rec, self.dir)
+        self.transcript(RELEASE_PROMPT, SERVER_ERROR_ROW)
+        far = SERVER_ERROR_AT + dt.timedelta(days=2)   # past the day cap: only the error cap holds it
+        fake = FakeClaude([BG])
+        self.assertIn("after an API error this run", self.resume(fake, far))
+        self.assertEqual(fake.argv(), [])
+        [(_, why)] = park.stalled(park.load(self.dir), home=self.dir / "home", now=far)
+        self.assertIn("API error", why)
+        self.assertEqual(park.stalled(park.load(self.dir), busy={SID}, home=self.dir / "home", now=far), [])
+
+    def test_a_finished_turn_a_notification_follows_is_not_a_stop_and_finishes(self):
+        self.released()
+        self.transcript(RELEASE_PROMPT, SPEND_LIMIT_ROW, {**RELEASE_PROMPT, "message": {"role": "user", "content": "go on"}},
+                        DONE_ROW, TASK_NOTIFICATION, META_REMINDER)
+        self.assertIsNone(park.limit_stop(SID, self.dir / "home"))
+        self.patched.return_value = True
+        park.finish(self.dir, run=FakeClaude([BG]), out=io.StringIO(), home=self.dir / "home")
+        self.assertIn("finished", park.load(self.dir)[0])
+        self.assertEqual(park.stalled(park.load(self.dir), home=self.dir / "home"), [])
 
 
 if __name__ == "__main__":
