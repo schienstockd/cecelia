@@ -335,5 +335,159 @@ class TestApplyTransformColumns(unittest.TestCase):
             apply_transform(a, "log", cols=["speed"])
 
 
+class TestCantComputeIsNotAValue(unittest.TestCase):
+    """A measure that could not be computed (a track's first turn angle, a still cell's straightness) is
+    NaN. It must not enter the clustering as a real value: it used to be set to 0, so a NaN angle read
+    as a perfectly persistent turn and joined the 0-valued cluster. The row is left out instead — no
+    cluster, no UMAP position, no graph edges — as the HMM fit leaves non-finite rows out.
+
+    The graph steps are stubbed (scanpy's neighbour graph segfaults on the macOS CI runner); the stub
+    Leiden splits on the first feature, so a NaN read as 0 lands in cluster "0"."""
+
+    @staticmethod
+    def _stubs():
+        from unittest import mock
+        from scipy.sparse import identity
+        from cecelia.utils import clustering_utils as cu
+
+        seen = {}
+
+        def fake_neighbors(adata, **_kw):
+            seen["X"] = np.asarray(adata.X).copy()
+            adata.obsp["connectivities"] = identity(adata.n_obs, format="csr")
+            adata.uns["neighbors"] = {"connectivities_key": "connectivities"}
+
+        def fake_leiden(adata, key_added, **_kw):
+            adata.obs[key_added] = pd.Categorical(np.where(np.asarray(adata.X)[:, 0] < .5, "0", "1"))
+
+        def fake_umap(adata, **_kw):
+            adata.obsm["X_umap"] = np.asarray(adata.X)[:, :2].astype(float)
+
+        return seen, (mock.patch.object(cu.sc.pp, "neighbors", side_effect=fake_neighbors),
+                      mock.patch.object(cu.sc.tl, "leiden", side_effect=fake_leiden),
+                      mock.patch.object(cu.sc.tl, "umap", side_effect=fake_umap))
+
+    def _adata(self):
+        import anndata as ad
+        rng = np.random.default_rng(0)
+        low = np.column_stack([rng.uniform(.0, .1, 20), rng.uniform(0, 1, 20)])
+        high = np.column_stack([rng.uniform(.9, 1., 20), rng.uniform(0, 1, 20)])
+        nan = np.column_stack([np.full(3, np.nan), rng.uniform(0, 1, 3)])
+        X = np.vstack([low, high, nan]).astype(np.float32)
+        a = ad.AnnData(X)
+        a.var_names = ["angle", "speed"]
+        return a
+
+    def test_nan_row_gets_no_cluster_instead_of_the_zero_cluster(self):
+        from cecelia.utils import clustering_utils as cu
+        a, logs = self._adata(), []
+        seen, (p1, p2, p3) = self._stubs()
+        with p1, p2, p3:
+            cu.find_populations(a, axis="channels", create_umap=True, backend="cpu", log=logs.append)
+        clusters = a.obs["clusters"]
+        self.assertTrue(clusters.iloc[40:].isna().all())             # left out, not cluster "0"
+        self.assertEqual(set(clusters.iloc[:20]), {"0"})
+        self.assertEqual(set(clusters.iloc[20:40]), {"1"})
+        self.assertEqual(seen["X"].shape[0], 40)                     # never reached the graph
+        self.assertTrue(np.isfinite(seen["X"]).all())
+        self.assertTrue(np.isnan(a.obsm["X_umap"][40:]).all())
+        self.assertTrue(np.isfinite(a.obsm["X_umap"][:40]).all())
+        self.assertEqual(a.obsp["connectivities"].shape, (43, 43))
+        self.assertEqual(a.obsp["connectivities"][40:].nnz, 0)       # no edges for the left-out rows
+        self.assertTrue(any("3 of 43 rows" in m for m in logs))
+
+    @unittest.skipIf(sys.platform == "darwin", "scanpy's neighbour graph segfaults on the macOS runner")
+    def test_real_graph_umap_paga_and_axes_with_left_out_rows(self):
+        """The whole track pipeline on scanpy's real graph: Leiden, UMAP (plain and PAGA-initialised)
+        and the behaviour axes all run with left-out rows, which get nothing."""
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        rng = np.random.default_rng(0)
+        X = np.vstack([rng.normal(0, .1, (150, 3)), rng.normal(3, .1, (150, 3))]).astype(np.float32)
+        X[:10, 0] = np.nan
+        for paga in (False, True):
+            a = ad.AnnData(X.copy()); a.var_names = ["a", "b", "c"]
+            cu.find_populations(a, create_umap=True, use_paga=paga, transformation="reversedLog",
+                                backend="cpu", random_state=0)
+            self.assertTrue(a.obs["clusters"].iloc[:10].isna().all())
+            self.assertFalse(a.obs["clusters"].iloc[10:].isna().any())
+            self.assertTrue(np.isnan(a.obsm["X_umap"][:10]).all())
+            self.assertTrue(np.isfinite(a.obsm["X_umap"][10:]).all())
+            self.assertIsNotNone(cu.behaviour_axes(a, features=X))
+            self.assertTrue(np.isnan(a.obs["path"].to_numpy()[:10]).all())
+
+    def test_normalisation_range_ignores_the_left_out_rows(self):
+        """The percentile range comes from the measured values: the lowest real angle maps to 0, not a
+        made-up 0 below it."""
+        from cecelia.utils import clustering_utils as cu
+        a = self._adata()
+        row = int(np.argmin(np.asarray(a.X)[:40, 0]))
+        self.assertGreater(float(a.X[row, 0]), 0.0)                  # the real minimum is above 0
+        seen, (p1, p2, p3) = self._stubs()
+        with p1, p2, p3:
+            cu.find_populations(a, axis="channels", percentile=100, create_umap=False, backend="cpu")
+        self.assertAlmostEqual(float(seen["X"][row, 0]), 0.0, places=6)
+
+    def test_every_row_unmeasurable_is_an_error(self):
+        import anndata as ad
+        from cecelia.utils import clustering_utils as cu
+        a = ad.AnnData(np.array([[np.nan, 1.], [2., np.nan]], dtype=np.float32))
+        with self.assertRaises(ValueError):
+            cu.find_populations(a, create_umap=False, backend="cpu")
+
+    def test_reversed_log_keeps_nan_to_its_own_cell(self):
+        """reversedLog subtracts from the column max: a NaN in the column must not make the whole
+        column NaN (every row would then be left out)."""
+        import anndata as ad
+        from cecelia.utils.clustering_utils import apply_transform
+        a = ad.AnnData(np.array([[1.], [np.nan], [10.]], dtype=np.float32))
+        apply_transform(a, "reversedLog", log_base=10)
+        self.assertTrue(np.isnan(a.X[1, 0]))
+        self.assertTrue(np.isfinite(a.X[[0, 2], 0]).all())
+
+    def test_behaviour_axes_leave_out_the_unclustered_points(self):
+        from scipy.stats import spearmanr
+        from cecelia.utils.clustering_utils import behaviour_axes
+        adata, t = _continuum_adata()
+        out = np.zeros(adata.n_obs, dtype=bool); out[[5, 70, 140]] = True
+        codes = np.array(adata.obs["clusters"], dtype=object); codes[out] = np.nan
+        adata.obs["clusters"] = pd.Categorical(codes)
+        for k in ("connectivities", "distances"):                  # as `find_populations` leaves them
+            m = adata.obsp[k].tolil(); m[out, :] = 0; m[:, out] = 0
+            adata.obsp[k] = m.tocsr()
+        raw = np.asarray(adata.X).copy(); raw[out, 0] = np.nan
+        meta = behaviour_axes(adata, features=raw)
+        self.assertEqual(meta["axes"][0]["top"][0]["feature"], "speed")
+        path = adata.obs["path"].to_numpy()
+        self.assertTrue(np.isnan(path[out]).all())
+        self.assertTrue(np.isnan(adata.obsm["X_diffmap_axes"][out]).all())
+        self.assertGreater(spearmanr(path[~out], t[~out])[0], 0.9)
+
+    def test_split_back_writes_no_code_for_an_unclustered_row(self):
+        import os, tempfile
+        import anndata as ad
+        from cecelia.utils.clustering_utils import split_back_and_write
+        from cecelia.utils.label_props_utils import LabelPropsView
+
+        p = os.path.join(tempfile.mkdtemp(), "T__tracks.h5ad")
+        f = ad.AnnData(X=np.zeros((3, 1)), obs=pd.DataFrame(index=["1", "2", "3"]))
+        f.var_names = ["f0"]; f.write_h5ad(p)
+        adata = ad.AnnData(np.zeros((3, 1), dtype=np.float32))
+        adata.obs["uID"] = ["img1"] * 3
+        adata.obs["valueName"] = ["T"] * 3
+        adata.obs["label"] = [1, 2, 3]
+        adata.obs["clusters"] = pd.Categorical(["0", np.nan, "1"], categories=["0", "1"])
+        adata.obsm["X_umap"] = np.array([[0., 1.], [np.nan, np.nan], [2., 3.]])
+        qc = split_back_and_write(adata, [{"uID": "img1", "valueName": "T", "propsPath": p}], "mv")
+        self.assertEqual((qc["nTotal"], qc["nUnclustered"], qc["nClusters"]), (2, 1, 2))
+        self.assertEqual(qc["perSegment"][0]["n"], 2)
+        view = LabelPropsView(p)
+        df = view.as_df().set_index("label")
+        self.assertEqual(float(df.loc[1, "clusters.mv"]), 0.0)
+        self.assertTrue(np.isnan(df.loc[2, "clusters.mv"]))
+        self.assertEqual(float(df.loc[3, "clusters.mv"]), 1.0)
+        view.close()
+
+
 if __name__ == '__main__':
     unittest.main()
