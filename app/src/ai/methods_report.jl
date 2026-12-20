@@ -95,7 +95,9 @@ function _mr_entries(proj::CciaProject, uids)
     end
     out
 end
-_mr_row_entries(row, ents) = [e for id in get(row, "taskIds", String[]) for (_, e) in get(ents, id, Tuple{String,Any}[])]
+# A row's run-log entries: its `taskIds` (one run per image, the newest), plus, for a hand correction,
+# every earlier done session on the same images and label set (`_mr_correction_sessions`)
+_mr_row_entries(row, ents) = [e for id in _mr_correction_sessions(row, ents) for (_, e) in get(ents, id, Tuple{String,Any}[])]
 
 # A row's `cite` (task citation DOIs) as text — a list or a string
 _mr_cite(row) = (c = get(row, "cite", ""); c isa AbstractVector ? join(string.(c), "; ") : string(something(c, "")))
