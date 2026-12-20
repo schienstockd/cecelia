@@ -19,7 +19,7 @@ export const TIPS: WhatNewCard[] = [
     id: 'about-cecelia',
     kind: 'about',
     title: 'Cecelia',
-    description: 'Immunological image analysis: segment cells, track them, gate populations, cluster phenotypes, and measure fibrous networks — all from a single project. Cycle through the sketches to see what it does.',
+    description: 'Measure, group, track and compare cells in tissue and time-lapse images, with a record of how every number was made. Cycle through the sketches to see what it does.',
     sketchAnimation: { id: 'logo' },
     // The welcome card gets the orientation tour, so "Show me" on the first card a new user sees
     // leads somewhere. Every other card's guide teaches a pipeline step and needs data; this one

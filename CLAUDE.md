@@ -1,6 +1,8 @@
 # Cecelia Feijoa — Project Guide
 
-Cecelia is an immunological image analysis tool (Nature Communications 2025).
+Cecelia: measure, group, track and compare cells in tissue and time-lapse images, with a record of how every number was made (Nature Communications 2025).
+**Scope** — what is in, what is out, how a request gets in: [README → Scope](README.md#scope). The
+object model decides scope, not the field: don't default to immunology or intravital framing.
 Stack: **Julia** (backend/WS server) · **Vue 3 + TypeScript** (frontend, WebGPU browser viewer) · **Python** (analysis env: cellpose/btrack/scanpy)
 
 ## How to read the docs without burning the context window

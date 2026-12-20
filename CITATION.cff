@@ -4,9 +4,9 @@ message: >-
   (this record) and the original Cecelia paper (see preferred-citation).
 title: "Cecelia Feijoa"
 abstract: >-
-  A Julia package with a graphical interface for cellular image cytometry —
-  import, segmentation, tracking, gating, behavioural analysis, and clustering
-  of multiplexed and live-cell microscopy data. A ground-up reimplementation of
+  Measure, group, track and compare cells in tissue and time-lapse images,
+  with a record of how every number was made. A Julia package with a browser
+  interface for fixed tissue and live imaging; a ground-up reimplementation of
   the original R/Shiny Cecelia in a Julia + Python + Vue stack.
 type: software
 authors:
