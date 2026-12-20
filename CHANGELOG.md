@@ -38,6 +38,7 @@ These change results when old work is re-run:
 
 ### Changed
 
+- **Track measures and track diagnostics** are a clean-room implementation now, not a port of celltrackR (GPL-2 only). Outputs are unchanged.
 - **Viewer → Distinct colours** now start green, magenta, cyan, orange: the old order put green next to yellow, which colour-blind readers cannot tell apart.
 
 ## [0.2.14] — 2026-12-04

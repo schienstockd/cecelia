@@ -1,7 +1,7 @@
 # Motility measures — clean-room rewrite of the celltrackR port
 
-**Status:** **in progress** (2026-12-19), branch `docs/celltrackr-rewrite-plan`. P0 → P1 → P2 run
-in order, one PR each. P2 runs under the clean-room rules (Decision 3). P3 waits for the maintainer.
+**Status:** **P2 built** (2026-12-20), branch `feat/motility-p2`. P0 (#3165) and P1 (#3166)
+merged first; P2 is its own PR. P2 runs under the clean-room rules (Decision 3). P3 waits for the maintainer.
 
 ## Goal
 
@@ -274,6 +274,14 @@ These consume the ported functions' outputs. Their interfaces don't change.
   on them before and after:
   the step table should make it no slower, and the PR reports the number. Update `THIRD_PARTY.md`:
   celltrackR moves from "Derived from / ported" to "method (no code reused)", like the CODEX row.
+
+  *As built (2026-12-20):* `app/src/tracking/motility/{steps,measures,ensemble}.jl`, written by
+  clean-side agents from the spec, the papers and the tests. Goldens, snapshots and the full suite
+  pass (32,070 passed, the same as the base). On J3ujwy and Qpzc4V, all 4,716,055 values match
+  main within the tolerance: the per-track and task outputs are bit-identical, and the rest
+  differ by float rounding (largest: 6e-9 relative, in the Fürth fit). The KDIeEm task took 2.10 s
+  against 2.03 s before (median of 3, with other jobs running). `port/` was deleted in the last
+  commit, and the frontend star plot's comment no longer calls it a port.
 - **P3: behaviour (the maintainer's call, after P2).** First count how many tracks have bridged gaps,
   and how much the angle measures change if steps across a gap are dropped, on the real movie. Then
   decide on the gap rule and the "can't compute" values. Each change is its own PR, and its own
