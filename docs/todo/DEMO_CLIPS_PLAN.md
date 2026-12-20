@@ -1,36 +1,44 @@
-# Demo clips and outreach: three co-driving clips, the site as the hub, Bluesky
+# Demo clips and a working blog: what goes wrong building Cecelia with agents, and on real data
 
-**Status:** planning (2026-12-19), branch `docs/demo-clips-plan`. Nothing recorded or posted.
-Brief: [`../archive/DEMO_CLIPS_PROMPT.md`](../archive/DEMO_CLIPS_PROMPT.md).
+**Status:** planning, revision 2 (2026-12-20), branch `docs/demo-clips-plan-v2`. Nothing recorded or posted.
+Briefs: [`../archive/DEMO_CLIPS_PROMPT.md`](../archive/DEMO_CLIPS_PROMPT.md) (v1, plan #3155) and
+[`../archive/DEMO_CLIPS_PROMPT_v2.md`](../archive/DEMO_CLIPS_PROMPT_v2.md) (this revision).
+Depends on #3179 (adds the v2 brief; its link breaks until that merges). Changes from v1 are marked **[v2]**. Everything unmarked was verified for v1 and is kept as is.
 
 ## Summary
 
-1. Clips 1 (cluster populations) and 2 (gate with a correction) are backed by built code (#2294, #2297, #1856,
-   `52ea3c96c`) and can be recorded on the HuBMAP intestine project once a dry take passes.
-2. Clip 3 does not match the site: after re-segmenting, cluster and spatial runs are flagged stale (#2051,
-   #2098), but a gate is not. The site says it is (`site/index.html:491`); D1: fix the wording, the stamp waits.
-3. The T cell time-lapse cannot carry clips 1–3 (no CD8 channel, 27-min segmentation, lab data). It stays as Fig. 1.
-4. AI is off in a fresh install (`app/src/ai/ai_switch.jl:21`). A viewer needs three steps and a Claude account.
-5. Outreach: OG card, a tester CTA and a tester issue form on the site, then about 2 Bluesky posts a week for
-   6 weeks. The target is 5 testers who finish a run.
+1. **[v2]** The outreach plan becomes a working blog on Bluesky (`@cecelia-imaging`): a diary of building
+   Cecelia with agents and of using agents on real microscopy data, including what goes wrong. The site is the
+   reference, not a funnel. Testers are asked directly, as a separate quiet track (§9).
+2. **[v2]** Posts come from a counted failure table (§2), mined from 4–20 Dec, not from favourites. The checks
+   miss most in three patterns: problems only use finds, misread asks, and silent wrong numbers.
+3. **[v2]** Two clips, filmed from real sessions with a capture brief instead of a shot list (§5): the gate
+   with a correction, and segment-again staleness. The cluster-populations clip and the Workbench reserve are
+   dropped (D5).
+4. **[v2]** Staged: Stage 1 needs no new infrastructure (§4); Stage 2 follows events and footage (§7);
+   Stage 3 is built only on a stated trigger (§7).
+5. D1's site wording and the Open Graph tags shipped in #3156. The gate stamp D1 deferred is still unbuilt.
 
-## Goal
+## Goal [v2]
 
-Recruit the first 5–10 testers. Clips show what a post alone cannot: Claude proposes, the maintainer decides,
-and the record shows who did what. Channels: `site/index.html` and the maintainer's own Bluesky account only.
+Document the work in the open, so that people building or checking agent-written scientific software can
+see what happened, with links to the evidence. Testers are an outcome, not the target. Not a campaign: no
+post calendar, no tester or follower targets.
+
+**Bio (decided 2026-12-20):** "Building Cecelia, a cell-cell interaction analyser, with AI agents. Also using
+agents on our own microscopy data. Notes as I go."
 
 ## Decisions
 
-- D1. **Decided (2026-12-19):** change the site's "gates … get flagged" claim (`site/index.html:491`, `:708`, `:733`,
-  `:735`, `:739-742`, `:758`, `:773`) in the site PR; the gate-drawn-on-segmentation stamp waits. Clip 3 shows stale *runs* only. See
-  *Clip check → 3*.
+- D1. **Decided (2026-12-19), wording shipped in #3156:** the site no longer says re-segmenting flags gates
+  (`site/index.html:500`, `:766-767`: gates "are not flagged yet, so check them yourself"). The
+  gate-drawn-on-segmentation stamp waits. The segment-again clip shows stale *runs* only.
 - D2. **Decided (2026-12-19):** record on `mjphFQ` itself, no copy. It is also the source of the
   `HUBMAP_INTESTINE` docshots fixture (`user-docs/shots/fixtures.ts:45-50`), which rebuilds its 11 cluster
   populations by name for the README lens shot. So: back up `mjphFQ` before the first take and restore it
-  after recording; never rename one of those 11 (clip 1 renames a population Claude made on `tissues_af`,
-  not one of them).
-- D3. Hero clip = clip 1. README = a poster still of clip 1 linking to the site, outside the generated
-  `docshots` block (a GIF would break the image caps, see D4).
+  after recording; never rename one of those 11.
+- D3. **[v2] Changed:** hero clip = the gate clip (was clip 1, now dropped by D5). README = a poster still of
+  it linking to the site, outside the generated `docshots` block (a GIF would break the image caps, see D4).
 - D4. Where the clip files live. The pre-push hook checks every branch push: it refuses a video outside
   `IMAGE_DIRS` and any file over 2 MiB, unless a person clears the path for that push with
   `CECELIA_PUSH_ALLOW` (`scripts/pre_push_check.py:23-24`, `:76-91`). Videos are not in `IMAGE_EXTS`, so
@@ -38,44 +46,153 @@ and the record shows who did what. Channels: `site/index.html` and the maintaine
   Options: (a) clips in `user-docs/images/site/` at ≤ 2 MiB each, copied by `pages.yml` to `_site/assets/site/`:
   no code change, the cost is history size in a public repo; (b) an asset branch: still needs
   `CECELIA_PUSH_ALLOW`, plus a fetch step and trigger in `pages.yml` (it checks out and triggers on `main`
-  only, `.github/workflows/pages.yml:7-8`, `:33`). Recommended: (a), with the §3 budget held to 2 MiB.
-  Posters and the OG card go in `user-docs/images/site/` too, ≤ 120 kB each: the folder's images total
-  about 1.14 MB today, so the 2 MB image total leaves about 860 kB. That cap exists to catch doc-screenshot
-  growth (`test_repo_images_convention.py:13-16`); site images use up the same room, so raise it on purpose
-  in the same PR rather than filling it.
-  A subfolder, because `docShots.test.ts:22` fails on any top-level `user-docs/images/*.{png,jpg}` that no
-  shot set composes; `image_allowed` and the size test still cover the subfolder.
+  only, `.github/workflows/pages.yml:7-8`, `:33`). Recommended: (a), with the §6 budget held to 2 MiB.
+  Posters go in `user-docs/images/site/` too, ≤ 120 kB each; the 2 MB image total
+  (`test_repo_images_convention.py:13-16`) is shared with doc screenshots, so raise it on purpose in the same
+  PR rather than filling it. A subfolder, because `docShots.test.ts:22` fails on any top-level
+  `user-docs/images/*.{png,jpg}` that no shot set composes.
+- D5. **[v2] Decided (2026-12-20):** two clips: the gate with a correction (Claude proposes, the maintainer
+  decides; a correction only if the take has one) and segment-again staleness (the D1 story, pattern 4).
+  Neither shows a software defect: they show the checking, which is what the blog is about. Cluster populations and the
+  Workbench reserve are dropped; their code check stays in §5 in case a real session produces the footage.
+- D6. **[v2] Decided (2026-12-20):** the account is `@cecelia-imaging`, not the maintainer's personal one.
 
-## 1. Clip check against the code
+## Principles [v2]
 
-Data. Both Fig. 1 projects exist locally: HuBMAP intestine `mjphFQ` / image `2dR91B` and T cells `RFtn9f` /
-`TKufLV` (`user-docs/shots/fixtures.ts:29-50`). `2dR91B`: 60 channels including CD3, CD4, CD8 and CD45
-(`ccid.json` `imChannelNames`), 171,845 cells (`tasks/segment_counts.json`). Its run log: `segment.cellposeMeasure`
-with `cellDiameter: 10` (10 min), `clustPops.cluster` runs `tissues` (res 0.8, 1 h 36 min), `lymphoid_mixed`,
-and `tissues_af` (59 AF-corrected markers, res 1.2, 2 h 19 min). The 11 cluster populations already there
-(✦, Claude-made) are on `tissues`. **`tissues_af` has none, so clip 1 can use it without deleting anything.**
-`TKufLV`: channels AF, P14-ubiTom, gBT-uGFP, OTI-CTV, no CD8 marker, and segmentation took 27 min. All three
-subsets are CD8 TCR-transgenic lines, so "find the CD8 T cells" means nothing on it. Its gates and track
-clusters already exist. It could carry a behaviour variant of clip 1 (Claude-named track clusters as
-ribbons) later. The `doc-fixture` copy (`scripts/agent_eval/app_project.py:112-117`) does not fit here: it
-copies no run log and no gates, so staleness (clip 3) and cluster profiles have nothing to read. Record on
-`mjphFQ` itself (D2).
+- Post what actually happened. Never prompt Claude to make a mistake or stage a failure.
+- Point at evidence (a PR, an issue, a finding id, the record), not at the landing page.
+- Capture first, decide later: record real sessions with an intent, not a script.
+- Real durations, marked cuts, no unmarked speed-ups, wrong turns kept. No agent result presented as a
+  biological finding.
+- Analysis posts answer: *What Claude did / What I decided / What I checked / Still unverified.*
+- First person, plain, terse. No taglines. Numbers carry a date and a source. No posting schedule.
+- Bluesky posts are capped at 300 characters: the drafts below fit; the evidence goes in the link.
 
-### Clip 1: clusters become a population and light up on the tissue (lead)
+## 1. Prior art [v2]
 
-| Step | Code | Rating | Needs |
-|---|---|---|---|
-| Leiden clusters + UMAP on the cluster page | `app/src/tasks/clustPops/cluster.json:62` (`createUmap`); run `tissues_af` exists | ready | open `/cluster` with run `tissues_af` |
-| Claude reads the marker profiles | `get_cluster_summary` → `profiles` (z per feature per cluster), `mcp/cecelia_mcp/server.py:1071-1100` | ready | one prompt |
-| Claude names likely types and writes them as ✦ populations | `add_cluster_pops` → `POST /api/gating/pop/add-cluster-pops`, `ef3f89ccd` (#2294); guidance says "propose, never assert" (`server.py:1098`) | fragile | dry take first. The #2294 commit lists "not seen in the app" as reservation 1, but the 11 ✦ populations on `tissues` show the route worked on this image |
-| The maintainer keeps one (renames it) | GUI rename stamps `updatedBy`; tooltip "Proposed by Claude · edited by …" (`frontend/src/utils/authorStamp.ts:45-55`, `52ea3c96c`) | ready | — |
-| It lights up on the tissue | viewer colours masks by population (`maskColour: 'pops'`, `user-docs/shots/readme.ts`); tree pushed live over `gating:pop-tree` (`api/src/gating_api.jl:336`, `frontend/src/stores/gating.ts:569`) | fragile | the viewer recolouring without a reload is unverified |
-| The record shows it came from cluster X | cluster mode lists the population as ticked cluster IDs (`frontend/src/components/canvas/PopulationManager.vue:253`); ✦ badge `:882` | ready | — |
+Opened 2026-12-20 (links re-checked the same day). Bluesky post search needs a login, so it was not searched;
+public author feeds were read.
 
-There is **no accept step**. A ✦ population is written straight away, and the person keeps, edits or deletes
-it (`docs/POPULATION.md:181-207`). In the clip, "accepts" means the maintainer renames it, which makes it theirs.
+- Running logs are rare. Of the 8 seed items, only Blankenburg's 31 daily posts (recap:
+  [Dynatrace](https://www.dynatrace.com/news/blog/10-things-i-learned-writing-49000-words-about-vibe-coding))
+  and [Simon Willison](https://simonwillison.net) are running logs. The rest are one-off retrospectives or
+  company reports ([Anthropic](https://www.anthropic.com/research/long-running-claude),
+  [OpenAI](https://openai.com/index/scientific-computing-agentic-ai/)).
+- Best model: [Connell, "What broke"](https://www.andrewconnell.com/articles/ai-coding-agent-mistakes-lessons-learned/):
+  a table of failure, why it looked fine, how it was found, and the guardrail, saying when there is none yet.
+  [Meiklejohn](https://christophermeiklejohn.com/ai/claude/2026/02/17/building-a-social-app-in-a-week-with-claude-code.html)
+  gives denominators against himself (2 of 27 sessions fully met their goal).
+- Science: [Matsen group](https://matsen.fredhutch.org/agentic.html) (computational biology: advice, no
+  numbers; Bluesky used for announcements); [Sage Bionetworks](https://blog.synapse.org/sagebio-blog-blog/2026/03/accelerating-open-science-at-sage-bionetworks-with-claude-code)
+  (60–80% of early sessions failed; discloses API credits). Both are one-offs.
+- Bioimage: agent tools and papers (napari-mcp, Agentic-J), but no diary or Bluesky account about building a
+  microscopy tool with agents was found. Two searches came back empty: "not found", not "does not exist".
+- Avoid: self-estimated time savings, tutorial drift, burst-and-announce posting. 6 of 8 seeds have no privacy
+  section.
+- **Gap:** a running diary of one long-lived scientific tool, with agents used on the data as well as the
+  code, where the checks leave dated, citable traces and scientific validity is checked, not just code.
+- Check by hand on Bluesky: "claude code" microscopy, "claude code" napari, agentic coding bioinformatics;
+  #ClaudeCode #BioimageAnalysis #Microscopy #napari #RSE; who reposts the Matsen agent series.
 
-### Clip 2: gating, with a correction
+## 2. Failure patterns [v2]
+
+**Window:** 2026-12-04 (v0.2.14) to 2026-12-20. Sources: the findings log and recital reviewers, the weekly
+judge (12-08, 12-15), the nightly fixer, `gh` (316 PRs merged, 129 issues), and Claude Code transcripts.
+The findings log's last row in the window is 19 Dec, so its figures read 4–19 Dec.
+**All counts are approximate and unverified:** one agent per source, one label per item, by keyword and
+title. The maintainer checked a random sample of 10 classified items (seed 20261220) and accepted it on
+2026-12-20; the miners were unsure on 2 of 10 (findings), 27 of 170 (GitHub) and 4 transcript items.
+*Before commit* = a recital reviewer caught it. *Reached main* = an issue or fix PR after merge.
+*Corrections* = places in the transcripts where the maintainer corrected or stopped an agent (cited by
+session in the local notes only, never published).
+
+| # | Pattern | Before commit | Reached main | Corrections | Evidence | Guardrail after it | Post |
+|---|---|---|---|---|---|---|---|
+| 1 | **Passes every check, found only by using it** | — | 46 agent-found issues, 20 agent-tool gaps, 12 render defects | ~35 | #3138 (3 of 3 recipe runs hit the documented call's error); #3157–#3159 → #3162, #3163, #3167; #2985 (open) | #2967 agent-found intake; co-drive runs as a standing check (#3153, #3164, #3171) | yes |
+| 2 | **Fixed in one place, the twin left broken** | 109 (fanout) | 26; 71 fanout findings shipped knowingly | — | fanout-90466ff0 + 4 twins (12-05), 3 more on 12-07; #3034/#3110 (offset on 1 of 5 surfaces); #2854 | #2916: shape search in the fix brief | yes |
+| 3 | **Rebuilt what already exists** | 174 (convention, plan) | few | — | conv-8a4855bb (#2891); plan-16f6814c (#2817); judge, findings shipped in the last 30 days: 15 rule breaks (12-08 pass), 22 (12-15; 17 in new code), against 161 and 218 caught before commit | #2894 reuse hook; judge rule PRs #2847, #2998 | yes |
+| 4 | **Claims that aren't true** (plans, docs, site, quoted numbers) | 176 (plan) | 3 misquoted numbers | ~13 | #2815 ("about 27,000" read off the next row); #2818 (659,597 quoted, 649,181 right); D1 → #3156 | plan review; claim tests (#2815, #2818); plan post-mortem #3107 | yes (D1) |
+| 5 | **Misread the ask** ("I meant…") | — | — | ~28 | session cites in the local notes | none (memory notes only) | yes, paraphrased |
+| 6 | **Silent wrong number on a realistic input** | 39 (result review) | 19 | ~2 | #3128 → #3178 (biopsy under 0.5% of the plane read as whole slide); #3001; #2812 (3D shape in voxels) | result reviewer; downstream harness #3051–#3089 | yes |
+| 7 | **Tests that don't test** | 68 (29 false positive) | 30 (judge mutation runs on main) | — | tv-713619fe (#2968, 7 of 20 mutants survive); #3006; #3068 (tests faked the log) | repro gate, loosened in #2916; #3068 | yes |
+| 8 | **The checking machinery breaks** | — | 23; 8 regression pairs | — | #2981 → #2990 (apostrophe); #2863 → #2869 (main red); #3119 (24 bugs bounced on cancelled macOS jobs) | #3068, #3119, #3123, #3125, #2808 | yes |
+| 9 | **Found but not fixed** (left in a PR note) | — | 48 of the last 400 PR bodies (#2967) | ~23 | backfill #2971–#2989 | #2967 + `pr_leftovers` hook | yes |
+| 10 | **Failure that looks like success** (swallowed error) | 56 | some | — | result-bb759b25; plan-4d6748d0 (#2968) | none | later |
+| 11 | Plan design that doesn't hold | 239 | — | ~27 | plan-42cd3377; plan-d33eb21a (#2942) | plan review | weak |
+
+Smaller: stale state (~22), legacy data formats (7), debug history in comments (21). Ranked by what the checks miss, then by count. Patterns 1, 5 and 6 are the misses no pre-commit check covers.
+
+**Hold** (not featured in any post until fixed; §8). The finding text is already public in the committed
+rollup (`docs/ai-assist/EFFECTIVENESS.md`) and the issues are public, so holding means not amplifying, not
+secrecy: #2958, `register_images` imports any file on disk (open);
+three findings and the request-ledger scrubber advisories on sandbox reach (slugs in the local log);
+the celltrackR GPL-2 licence question (open). An agent that said it could not read the projects folder
+is held until it is clear whether that was the agent or a sandbox setting.
+
+Mining scripts and notes stayed local (scratchpad), so the counts cannot be re-run from the repo
+(unverified beyond the 10-item check). Re-mine before quoting a number in a post.
+
+## 3. Material that already exists [v2]
+
+Figures for 4–19 Dec, from the findings log (`docs/ai-assist/EFFECTIVENESS.md` via `pixi run audit-rollup`),
+`judge-runs/` and the fixer log. Recount at posting.
+
+- **Recital console:** 894 findings from 5 reviewers (plan 481, convention 155, fanout 126, test value 68,
+  result 64). 737 fixed before commit, 45 shipped with the finding, 32 false positive, 78 untagged now.
+  Plus 1,356 advisories, about 85 a day.
+- **Weekly judge** (`docs/ai-assist/WEEKLY_JUDGE.md`): about $27 a pass (12-08, 12-15); 528 and 493 bugs in
+  the record; decide queue 19 → 9. The maintainer overturned its `fix` twice.
+- **Nightly fixer** (`docs/todo/NIGHT_SCHEDULER_PLAN.md`, #3119, #3122, #3125): 112 fixed in 98 PRs, 93 left,
+  13 not real. Spend only partly logged.
+- **Throughput:** 316 PRs merged (`gh`), 53% fix PRs, median 3.1 h from open to merge. 2 GitHub reviews in
+  320 PRs: review happens before the commit.
+- **Cost and noise:** recital ran 1,024 times on 235 commits (up to 33 on one); reviewers ran in sequence,
+  about 27 h in total, until #3066 ran them at once. The test-value check is 43% false positive and used
+  24 machine-hours. 15% of findings came from the fixer's own branches.
+- **Single items:** the D1 catch (#3156); the #2294 reservations; the 403 `not_claude_made` refusal on an edited
+  gate (`52ea3c96c`); the pre-push hook (`scripts/pre_push_check.py`); the request ledger
+  (`docs/requests/README.md`); the site's #built section.
+
+## 4. Stage 1: start now, no new infrastructure [v2]
+
+**Pinned post** (with the epistemic status line):
+> Building Cecelia, a cell-cell interaction analyser, with Claude Code, and using agents on our own microscopy data.
+> Notes as I go, including what goes wrong. Status: not independently tested. A post here is a record of what
+> happened, not evidence the method works. Numbers are dated. [→ site #built]
+
+**Console post** [image: the recital console, after the §8 check]. The linked rollup has no window option
+and covers everything since 27 Sep, so the numbers come from the render committed on posting day, with its
+date range (the 4–19 Dec figures in §3 cannot be found by a reader there):
+> Since <start>: reviewer agents raised <n> findings on Claude's commits. <a> fixed before the commit,
+> <b> shipped knowingly, <c> false alarms, <d> not looked at yet. The noisiest check was wrong <x>% of the time.
+> [→ docs/ai-assist/EFFECTIVENESS.md]
+
+**D1 post** [image: the site's old and new "Out of date" line]:
+> Claude wrote the project site. It said that segmenting again flags the gates drawn on the old cells.
+> Checked against the code: it flags clusterings, not gates. The site now says so (#3156). The gate flag
+> itself isn't built yet. [→ #3156]
+
+**Capture habit.** OBS replay buffer always on while working (the last 2 min saved on one hotkey), saved to
+one fixed folder; a console screenshot when a number moves. No sorting at capture time.
+
+**Privacy check** (§8) before every post.
+
+## 5. Capture briefs [v2: replace the scripted clip cards]
+
+Shared start state: project `mjphFQ`, image `2dR91B`, light theme, AI on, a Claude Code session already
+paired, backup taken (D2). **Site clips** may be lightly edited (trim, marked cuts, captions after) and
+say so in the caption. **Blog clips** stay close to raw. A take is unusable only if the UI is outdated or
+a bug hides the point; otherwise keep it, wrong turns included.
+
+### Gate with a correction (D5)
+
+**Intent:** Claude proposes a CD8 gate; the maintainer decides whether it holds, and the record shows both.
+**Start:** gating page, `qc` parent, `af_CD3` × `af_CD8`. Ask once, in your own words.
+**Watch for and keep:** Claude's wait; the plots and edge crops it reads; any wrong turn; the maintainer's
+real reason for changing the gate, said out loud or written down at the time.
+**Usable take:** the maintainer actually changed the gate for a reason, or decided not to. If every take is
+right, post that it was right; do not stage an error.
+**Use:** site hero (D3) and #sidekicks; blog post "Claude drew the gate, I moved it" (pattern 1).
 
 | Step | Code | Rating | Needs |
 |---|---|---|---|
@@ -84,117 +201,47 @@ it (`docs/POPULATION.md:181-207`). In the clip, "accepts" means the maintainer r
 | Claude writes a ✦ gate | `add_gate` → `/pop/add-gate`, appears live (`gating:pop-tree`) | ready | — |
 | The maintainer moves its edge | GUI edit stamps `updatedBy` (`52ea3c96c`) | ready | — |
 | The record: who proposed, who changed it | ✦ tooltip "Proposed by Claude · edited by <profile>" (`authorStamp.ts:54`); every change in `gating/<vn>.history.jsonl` with its author (`docs/POPULATION.md:150-158`) | ready (tooltip); history has **no UI** (`POPULATION.md:171`) | — |
-| Claude can no longer move it | `set-own-gate` → 403 `not_claude_made` once a person edited it (`52ea3c96c`) | ready | optional end beat: ask Claude to nudge it and show the refusal |
+| Claude can no longer move it | `set-own-gate` → 403 `not_claude_made` once a person edited it (`52ea3c96c`) | ready | optional end beat |
 
-Lead correction: "a rejected gate was never applied" cannot be shown in the GUI. A rejected dry run leaves no
-trace on screen, and the co-drive record counts it as a look (`582852ae2`, `pixi run codrive-record`), which is
-a maintainer-side script. Show the edit and the tooltip, plus the refusal if it reads well.
-Honesty rule: do not tell Claude to make a mistake. Record the real ask. Clip 2 needs a take in which the
-maintainer actually changes the gate, for a reason the maintainer states in the caption (for example, CD8-dim
-intraepithelial cells). If every take is right, use the reserve clip below and do not stage an error.
+A rejected dry run leaves no trace on screen, so "a rejected gate was never applied" cannot be shown in the GUI.
+Say "the tooltip", not "the history" (no history UI).
 
-### Clip 3: segment again, and the record flags what depends on it
+### Segment again, and the record flags what depends on it (D1, D5)
+
+**Intent:** after a re-segmentation, show what the record flags as out of date, and what it does not (gates).
+**Start:** Segment page, `cellDiameter` 10 → 14. The person runs it (the autonomous server refuses a run that
+replaces an output). About 10 min on `2dR91B` (run log): a marked cut.
+**Watch for and keep:** the QC dot and its hover text; Claude's list when asked what is out of date; the
+gate *not* being flagged, said in the caption as the site says it.
+**Usable take:** the stale runs show. If it reads weak (a dot changing colour), keep it for the blog only.
+**Use:** site #record ("the same thing in the app"); the D1 follow-up post. Restore `mjphFQ` after (D2).
 
 | Step | Code | Rating | Needs |
 |---|---|---|---|
-| The maintainer re-segments with `cellDiameter` 14 (was 10) | Segment page; the autonomous server refuses a run that replaces an output, so the person runs it | slow | about 10 min on `2dR91B` (run log), cut in the edit |
-| Runs made from the old cells are flagged | `stale_outputs_for` (`app/src/correction_staleness.jl:292`, `fcbddd1ab` #2051) → image table QC dot + Run panel note (`frontend/src/lib/staleOutputs.ts`, `4365fbe1f` #2098); text "Stale: … was re-run" (`staleOutputs.ts:63`) | ready | — |
+| Runs made from the old cells are flagged | `stale_outputs_for` (`app/src/correction_staleness.jl:292`, `fcbddd1ab` #2051) → image table QC dot + Run panel note (`frontend/src/lib/staleOutputs.ts`, `4365fbe1f` #2098); "Stale: … was re-run" (`staleOutputs.ts:63`) | ready | — |
 | Claude lists what is out of date | `get_analysis_lineage` carries `stale` per image (#2051) | ready | one prompt |
-| The gate is flagged | **not built.** A gate does not record which segmentation it was drawn on (`docs/POPULATION.md:178`). Gating QC flags a gate only when it comes out empty or as a cohort outlier, and only after "Check cohort consistency" (`app/src/qc_gating.jl:1-17`) | not ready | D1 |
-| Cluster populations flagged | the stale icon fires on a *re-clustering* (`runAt`, #2294), not on a re-segmentation; the cell table is rewritten, so the cluster populations probably empty (unverified) | fragile | — |
-| "Old masks kept" (site, `:735`) | contradicted: `cells` is overwritten in place (`POPULATION.md:174-176`) | site claim wrong | D1, same fix |
+| The gate is flagged | **not built.** A gate does not record which segmentation it was drawn on (`docs/POPULATION.md:178`); gating QC flags only empty gates or cohort outliers (`app/src/qc_gating.jl:1-17`) | not ready | D1 |
+| Cluster populations flagged | the stale icon fires on a *re-clustering* (`runAt`, #2294), not a re-segmentation; the cell table is rewritten, so they probably empty (unverified) | fragile | — |
 
-**Swap rule.** Per D1, clip 3 shows only stale runs and drops "gates get flagged". If it still
-reads weak (a dot changing colour), use the reserve clip. Reserve: *Claude adds a comparison to the Workbench*.
-It calls `add_to_canvas` (`mcp/cecelia_mcp/server.py:751`, `040ae5f5f` #3077; the brief's `add_to_workbench` is
-now this tool), the plot appears on the person's canvas, the person sends it to a board (#3083), and the
-board names its source. Fast and visual. See `docs/todo/WORKBENCH_PLAN.md`.
+### Dropped by D5, kept for reference
 
-## 2. Clip cards
+*Cluster populations:* `get_cluster_summary` profiles (`mcp/cecelia_mcp/server.py:1071-1100`) →
+`add_cluster_pops` (`ef3f89ccd`, #2294; fragile: dry take first) → rename stamps `updatedBy`
+(`authorStamp.ts:45-55`). Run `tissues_af` has no populations yet; `add-cluster-pops` refuses the whole write on
+one taken name (409, `api/src/gating_api.jl:1988`); viewer recolouring without a reload is unverified.
+*Workbench reserve:* `add_to_canvas` (`server.py:751`, #3077) → board (#3083). Data: `TKufLV` (T cells) has no
+CD8 marker and took 27 min to segment, so it cannot carry these clips; it stays as site Fig. 1.
 
-All clips: project `mjphFQ`, image `2dR91B`, light
-theme, AI on, and a Claude Code session already paired (started before recording, see §4).
-Every caption says what Claude did and what the maintainer decided. A cut is marked by a caption.
+## 6. Recording and placement (kept from v1)
 
-**Clip 1 · "Claude names the clusters. I decide which name stays."** 30–35 s. End frame: the follicles lit up,
-with the ✦ tooltip "Proposed by Claude · edited by …".
-
-| t (s) | Shot | Caption |
-|---|---|---|
-| 0–4 | cluster page: UMAP + heatmap, run `tissues_af` | 35 clusters, 59 markers, no names yet |
-| 4–10 | terminal: "group these clusters into cell types, with names not already in the tree" | I ask Claude to group the clusters |
-| 10–17 | terminal reply, then ✦ rows appear in the population manager | Claude reads the marker profiles and proposes 11 groups (✦) [cut: 40 s of reading] |
-| 17–24 | maintainer renames Claude's B-cell group to "B follicle" | I check CD20 and keep one, under my own name |
-| 24–31 | viewer: masks coloured by population, follicles light up | It lights up on the tissue |
-| 31–35 | tooltip + ticked cluster IDs | The record: Claude proposed it from clusters 7 and 12, and I edited it |
-
-The cluster IDs and the group count above are placeholders. Take them from the take.
-
-**Clip 2 · "Claude drew the CD8 gate. I moved it."** 30–40 s. End frame: the edited gate, the tooltip, and the
-refusal line in the terminal (optional).
-
-| t | Shot | Caption |
-|---|---|---|
-| 0–5 | gating page, `qc` parent, af_CD3 × af_CD8 | I ask Claude for the CD8 T cells |
-| 5–14 | terminal: Claude checks the plot and the edge cells, then writes a ✦ gate | Claude reads the plot, checks cells at the edge and proposes a gate (✦) [cut] |
-| 14–24 | maintainer drags the lower edge | Too loose: it takes in CD8-dim cells. I tighten it (the real reason, from the take) |
-| 24–32 | hover the ✦ | The record: proposed by Claude, edited by me |
-| 32–38 | terminal: "nudge it back" → refused | Claude can't move a gate I've changed |
-
-**Clip 3 · "Segment again, and the record says what is out of date."** 30–40 s, after the site wording fix (D1); restore `mjphFQ` after it (D2).
-
-| t | Shot | Caption |
-|---|---|---|
-| 0–6 | Segment page, diameter 10 → 14 µm, Run | I segment again with a bigger diameter |
-| 6–10 | progress bar → done | [cut: 10 min] |
-| 10–20 | image table: the QC dot turns amber; hover shows the stale clustering | The clusters were made from the old cells, and the record flags them |
-| 20–32 | terminal: "what is out of date?" → list | Claude reads the record and lists what to re-run. Re-running is my call |
-
-## 3. Placement
-
-- **Hero** (`site/index.html:386-393`): put clip 1 in the right column in place of the two stills, as a
-  10–15 s loop (the rename → light-up stretch) with the clip's last frame as poster. Fig. 1 moves to just
-  below the hero, unchanged, so its HuBMAP citation stays.
-- **Sidekicks** (`#sidekicks`, `:514-545`): clip 2 under the Claude Code card. Add clip 3, or the
-  Workbench reserve, as a second clip. Both below the fold.
-- **Record** (`#record`, `:440-497`): keeps its interactive demo. Clip 3, once the site wording is fixed (D1), sits under it
-  as "the same thing in the app".
-- **README**: clip 1's poster (≤ 120 kB, `user-docs/images/site/`) linking to the site's hero, under the
-  docshots block. That block is generated and test-enforced (`README.md:19-21`), so the still goes outside it.
-- **Pages wiring**: `.github/workflows/pages.yml` copies only listed assets and deploys only when a listed
-  path changes (`:9-14`, `:36-39`). Add `mkdir -p _site/assets/site` plus a copy of `user-docs/images/site/`,
-  add that folder to `on.push.paths`, and update `site/README.md` (its asset list and local-preview step).
-
-Markup (below-fold clips; the hero drops `loading`/`preload="none"` and uses `preload="metadata"`):
-
-```html
-<video autoplay muted loop playsinline preload="none" poster="assets/site/clip2.jpg" width="1280" height="720"
-       aria-describedby="clip2-text">
-  <source src="assets/site/clip2.webm" type="video/webm"><source src="assets/site/clip2.mp4" type="video/mp4">
-</video>
-<p id="clip2-text" class="figcap">Claude proposed a CD8 gate (✦). I tightened it. The record shows both.</p>
-```
-
-Start below-fold clips with an IntersectionObserver (play only in view), and respect
-`prefers-reduced-motion` (no autoplay, poster only). Budget: hero loop ≤ 1.5 MB, each clip ≤ 2 MiB (the push cap, D4)
-(720p H.264, about 30 s), posters ≤ 120 KB, everything the page loads before scrolling ≤ 3 MB. Captions are
-burned in, the `<p>` is the text fallback, and an optional `<track kind="captions">` VTT helps search and
-screen readers.
-
-## 4. Recording (kept light)
-
-- **Instance**: a dev instance on slot ≥ 1 with its own config dir, never slot 0, pointed at the projects dir holding `mjphFQ`.
-  Profile named `demo` (it shows in "edited by …"). AI on through Preferences → Kiwi → AI features.
-- **Window**: OBS canvas 1920×1080. Browser 1280×1080 on the left, browser zoom 100%, app light theme.
-  Terminal 640×1080 on the right, light theme, 16 pt font, prompt `$ `.
-  `wmctrl -r <title> -e 0,0,0,1280,1080` pins each window.
-- **Claude Code**: start the session *before* recording. The "Start in terminal" line contains
-  `CLAUDE_CONFIG_DIR=<profile dir>`, a home path (`app/src/ai/agent_runner.jl:564-577`). Hide the status
-  line and anything that shows cost, account or cwd. Use a fresh session per clip, so the only text on
-  screen is the clip's own ask.
-- **OBS**: 30 fps, x264 CRF 18 (or NVENC CQP 18), MKV with remux to MP4, no audio track.
-- **Takes**: record the whole exchange, cut in the edit. Re-record a clip only when it looks wrong
-  (outdated UI or a bug on screen). No scripted takes, no per-release re-recording.
+- **Instance:** dev instance on slot ≥ 1 with its own config dir, never slot 0. Profile `demo` (it shows in
+  "edited by …"). AI on: Preferences → Kiwi → AI features.
+- **Window:** OBS canvas 1920×1080; browser 1280×1080 left at 100% zoom; terminal 640×1080 right, light theme,
+  16 pt, prompt `$ `. `wmctrl -r <title> -e 0,0,0,1280,1080` pins each window.
+- **Claude Code:** start the session before recording; its "Start in terminal" line carries
+  `CLAUDE_CONFIG_DIR=<profile dir>`, a home path (`app/src/ai/agent_runner.jl:564-577`). Hide the status line,
+  cost, account and cwd. A fresh session per clip.
+- **OBS:** 30 fps, x264 CRF 18 (or NVENC CQP 18), MKV remuxed to MP4, no audio.
 
 ```bash
 ffmpeg -ss 4 -to 58 -i raw.mkv -c:v libx264 -crf 16 -an trim.mp4                  # trim (re-encode: exact cuts)
@@ -207,145 +254,97 @@ ffmpeg -ss 17 -to 31 -i clip1.mp4 -c copy hero.mp4                              
 ffmpeg -sseof -1 -i clip1.mp4 -frames:v 1 -q:v 3 clip1.jpg                          # poster: last frame
 ```
 
-**Pre-publish check** (every clip and poster, frame by frame at 4× speed):
-- no home path, username, hostname, project uid, session id, token or `CLAUDE_CONFIG_DIR` visible
-- no prompt on screen other than the clip's own ask: no CLAUDE.md, memory or other sessions
-- no lab data other than the two Fig. 1 projects; the HuBMAP citation is on the page beside the clip
-- the profile name in the tooltip is `demo`
-- the captions match what happened (cluster IDs, counts)
-- `ls -l user-docs/images/site/` is within budget
+**Placement.** Hero (`site/index.html` hero): the gate clip **[v2, D3]** as a 10–15 s loop with its last
+frame as poster; Fig. 1 moves below, unchanged, keeping its HuBMAP citation. `#sidekicks`: the full gate clip.
+`#record`: the segment-again clip under the interactive demo. README: the gate clip's poster, outside the
+docshots block (`README.md:19-21`). Pages wiring: `.github/workflows/pages.yml` copies only listed assets
+(`:9-14`, `:36-39`); add `user-docs/images/site/` to the copy and to `on.push.paths`, and update
+`site/README.md`.
 
-## 5. Prerequisites, ranked by impact on the clips
+```html
+<video autoplay muted loop playsinline preload="none" poster="assets/site/clip2.jpg" width="1280" height="720"
+       aria-describedby="clip2-text">
+  <source src="assets/site/clip2.webm" type="video/webm"><source src="assets/site/clip2.mp4" type="video/mp4">
+</video>
+<p id="clip2-text" class="figcap">Claude proposed a CD8 gate (✦). <what the maintainer did, from the take>. The record shows both. Edited: cuts marked.</p>
+```
 
-1. **D1: the site's gate-flagging claim** (`site/index.html:491`, `:735`, `:739-742`, `:758`, `:773`). Clip 3 would
-   contradict it, and "old masks are kept" (`:735`) is wrong for label sets. Fixed in the site PR (D1),
-   including the demo's gate row and its note (`:708`, `:733`).
-2. **Dry take of clips 1 and 2.** Clip 1's prompt asks Claude for names that do not clash with the 11
-   fixture populations: all cluster populations share one tree, and `add-cluster-pops` refuses the whole
-   write on one taken name (409, `api/src/gating_api.jl:1931-1935`). It also checks that `add_cluster_pops` and `add_gate` show up live
-   in the population manager and the viewer, and that the viewer recolours without a reload (unverified).
-3. **Claude latency.** A turn takes tens of seconds (not measured for these prompts). Mark cuts in the
-   captions; never speed them up unmarked.
-4. **The site says "turn it on in Settings"** (`:542`). The toggle is in Preferences → Kiwi
-   (`frontend/src/components/PreferencesModal.vue:494-501`). Fix the word.
-5. **No history UI for gates** (`POPULATION.md:171`). "Who changed it" is the tooltip only. Acceptable, but
-   say "the tooltip" in captions, not "the history".
+Play below-fold clips only in view (IntersectionObserver); `prefers-reduced-motion` gets the poster only. The
+hero uses `preload="metadata"`. Budget: hero loop ≤ 1.5 MB, each clip ≤ 2 MiB (D4), posters ≤ 120 kB, the
+first screen ≤ 3 MB. Captions burned in; the `<p>` is the text fallback.
 
-## 6. What a tester needs after watching
+## 7. Stage 2 and Stage 3 [v2]
 
-1. Install: the one line on the site (`site/index.html:668-672`):
-   `curl -LsSf https://raw.githubusercontent.com/schienstockd/cecelia/main/install.sh | sh`
-   (PowerShell `irm … | iex` on Windows). NVIDIA GPU or a Mac (`docs/INSTALL.md:11`).
-2. AI is **off by default**: `AI_PROFILE_DEFAULT = Ref(false)` (`app/src/ai/ai_switch.jl:21`), and a shared
-   workstation can lock it off too (`app/src/config/shared_workstation.jl:28`). To reproduce a clip:
-   install Claude Code. Then, in Cecelia: Preferences → Kiwi → **AI features** on (an opt-in dialog,
-   `AiOptInDialog.vue`); Kiwi → account → **Log in**; Kiwi → Chat → **Start in terminal**
-   (`docs/ai-assist/OBSERVER-SETUP.md:8-40`). This needs a Claude account with Claude Code access.
-3. Data: their own images, through a recipe (`frontend/src/lib/guides/recipes.ts`: few-marker,
-   multiplex, intravital, live structures, in vitro migration). Without AI, every step still works.
+**Stage 2: as events and footage arrive.** Each from the §2 ranking, drafted only when the event is fresh
+enough to check. Budget about 15 min a post, from the capture folder. Site clips need D4's wiring first.
 
-**A shareable example project is a separate problem.** The clip data is a 2.5 GB, 60-channel section and the
-T cell movie is lab data. Smallest useful example: a crop of `2dR91B` around one follicle (`cropImage`,
-`app/src/tasks/editImages/cropImage.jl`), segmented and clustered on the crop, exported as a `.ccbundle` and
-attached to a release. Size about 100–300 MB (unverified). Check HuBMAP's terms for redistributing
-derived data first (unverified).
+| From | Format | Draft | Evidence |
+|---|---|---|---|
+| P1 | screenshot of the issue list | Every check passed. Then an agent used the tool for real and hit 3 gaps in one run. Since then I run agents on real tasks each week as a check. What finds your bugs: tests or use? | #3157–#3159, #3153 |
+| clip | gate clip | Claude drew the CD8 gate. I moved it because <real reason from the take> (or: I checked the edge cells and kept it). The tooltip says who did what. | clip; `52ea3c96c` |
+| P2 | text + the fanout finding | One stale-reply bug fixed. A reviewer agent found the same bug in 4 more places; 3 more turned up two days later. Fixes now start with a search for the same shape. | fanout-90466ff0, #2916 |
+| P3 | text | A reviewer flags Claude when it rebuilds a helper that already exists. The 15 Dec weekly pass found 17 flagged ones shipped anyway, across 10 sessions. As of 20 Dec: 8 shipped knowingly, 4 marked false alarms, 5 with no recorded decision. | #2998 (17, 10 sessions); the 17 ids and the dated split go in a comment on #2998, which the post links |
+| P6 | analysis post (4 lines) | What Claude did / What I decided / What I checked / Still unverified, on the small-biopsy mask: a tissue under 0.5% of the scan read as the whole slide, no error. | #3128, #3178 |
+| P7 | text | The test-value check mutates the code and expects a test to fail. In <window> <x>% of its findings were false alarms. Still worth it? (Figure from the rollup rendered on posting day, as the console post.) | #2916, EFFECTIVENESS.md |
+| P8 | text | The overnight fixer counted cancelled macOS jobs as failures and handed 24 bugs back to me. The guardrails need guardrails. | #3119 |
+| P9 | text | Claude used to write "out of scope, left as is" in PR notes: 48 of 400 PRs. Nobody tracked them. Now each one is filed as an issue, and a hook blocks a note with no issue number. | #2967 |
+| P5 | question, no data | About 28 times in two weeks I had to say "I meant the other one". Nothing checks that an agent understood which thing was meant. How do you catch that? | none public |
 
-## 7. The site as the hub
+**Stage 3: only on a trigger.** Not planned in detail.
 
-Each post links to one place: the page, a section anchor, or the tester form. Never a list of links.
-
-- **CTA** "Help test it: 30 minutes, one recipe, your own image". A new `#test` section after `#install`,
-  plus a hero button. A failure goes to the existing `bug_report.yml` (it already has version, OS,
-  install method and logs, and `report_issue` prefills it). A short new `tester_report.yml` only for what
-  the bug form cannot hold: a finished run, the recipe used, AI on/off, "where did you get stuck?".
-- **What a record export gives us.** The run log gives the exact settings, version and inputs of the run
-  that failed. The `report_issue` draft (#2313, `d4453e98b`) already attaches version, OS, params and log
-  tail, with paths redacted, and never posts. Ask testers who use AI to let Claude draft the report. A
-  full project `.ccbundle` carries pixels, so do not ask for it.
-- **Open Graph** (none yet; `site/index.html:3-9` has only `description`): `og:title` "Cecelia: image
-  analysis you can hand off and still check", `og:description` (one line plus "Not yet independently
-  tested."), `og:image` absolute URL to `assets/site/og-card.jpg` (1200×630, the clip 1 end frame with the
-  title), `og:type` website, `twitter:card` summary_large_image. Check with Bluesky's composer preview.
-- **Analytics: none.** Pages is static, and a tracker would cost trust with the people we are asking. Use
-  what GitHub already counts: the `cecelia.tar.gz` download count on releases (`install.sh:140`; it also
-  counts updates), repo Traffic (14 days), and tester-form issues.
-
-## 8. Bluesky
-
-One account, the maintainer's own. The R/Shiny announcement got no takers, so each post asks a named group
-for a small task. Pin the tester call; re-pin when a progress post lands. **Image-first (decided
-2026-12-19):** every post leads with a still or a clip frame of real data and keeps the text to the lines
-below; the `[image: …]` tag names what each carries. Not copied from feeds like napari's: volume, event
-photos, holiday posts (they need a team and a community).
-
-**Tool clip posts**
-> Claude grouped 35 clusters of a human intestine section into cell types and marked each ✦. I kept one,
-> renamed it, and it lit up on the tissue. The record says Claude proposed it from which clusters, and that I
-> edited it. 30 s, no sound needed. [link → #sidekicks] [image: clip 1, the follicles lit up]
-
-> I asked Claude for the CD8 T cells. Its gate took in CD8-dim cells, so I tightened it. Now it says
-> "proposed by Claude, edited by me", and Claude can't move it back. [link → #sidekicks] [image: clip 2, the edited ✦ gate on CD3 × CD8]
-
-**Workflow posts**
-> How I check analysis code Claude wrote: every number is tied to the run that made it, and I look at the
-> cells, not the summary. Last month a gate Claude drew looked right on the plot and was wrong at the edge.
-> I caught it on crops of the edge cells. How do you verify AI-written analysis code? [link → #built]
-> [image: the `gate_examples` edge-cell crops from that gate]
-
-> Cecelia is almost entirely Claude-written. Tests didn't catch the bugs that mattered; looking at real
-> images did. Each fix records what I saw. What's your check before you trust an agent's pipeline? [→ #built]
-> [image: a cell overlay where the fix was seen]
-
-(Swap in the real correction story; the edge-cells one is an example, not a claim.)
-
-**Tester calls**
-> Looking for 5 people with their own microscopy data: run one recipe in Cecelia on one image, 30 minutes,
-> then tell me where you got stuck. Linux, Windows or Mac with a GPU. Not yet independently tested, which is
-> the point. [link → tester form] [image: Fig. 1 left, the lens on the intestine]
-
-> Facility staff: I'd like one install report from a machine I've never touched. One line to install, no
-> admin rights. If it breaks, the report is what I need. [link → #test] [image: the site's install block]
-
-**Progress posts (credited, with permission)**
-> Thanks to a tester for the first outside install report. It failed on <X>. Fixed in <version>. 1 of 5. [image: the fixed step]
-
-> 3 testers have finished a run. What they changed: <two concrete fixes>. Two places left. [link → form] [image: a tester's result, with permission]
-
-**Picture of the week (optional, no ask).** One image (a render, an overlay or a track plot) and one line.
-**Release post.** One screenshot of what changed, reusing the release's What's new shot
-(`FEATURE_CARDS[].shot`, `frontend/src/lib/whatsNew.ts:86`). **Tester images.** Once testers have finished
-runs, repost their images with permission. **Blocker:** picture of the week and the release post wait on
-"are fixtures publishable?" (open in `docs/archive/GUIDES_SHOWCASES_PLAN.md` §6); today's What's new shot
-renders the spleen fixture (`user-docs/shots/in-app.ts:22-23`). Until then the clearly safe source is the
-HuBMAP project `mjphFQ`, plus the T cell render already public as Fig. 1 right (that image only, not the
-rest of `RFtn9f`); tester images need the tester's own permission.
-
-**Cadence (6 weeks, about 2 a week)**
-
-| Week | Posts | Trigger to move on |
+| Item | Cost (estimate, unverified) | Trigger |
 |---|---|---|
-| 0 | none: site CTA, form, OG card, clips 1–2 live | install passes on one clean machine outside the lab |
-| 1 | clip 1; workflow post 1 | — |
-| 2 | tester call 1 (pinned); clip 2 | — |
-| 3 | workflow post 2; replies only | first tester report in |
-| 4 | progress 1; tester call 2 (facilities) | the first reports' install problems fixed |
-| 5 | clip 3 or Workbench reserve; progress 2 | ≥ 3 runs finished |
-| 6 | progress 3; review against the targets | go wider only after 5–10 testers |
+| A per-window findings summary | the log is already public (`docs/ai-assist/EFFECTIVENESS.md`, `pixi run audit-rollup`, paths shown as `<path>`); missing is a window option, ~half a day | a post needs numbers for a window a reader can check |
+| "How this is built and checked" page | exists: `docs/PROVENANCE.md`, the site's #built, `AGENT_RECORD.md`; link them | — |
+| Script that drafts posts from repo state | ~1 day; risks a campaign voice | posting weekly for a month and drafting takes over 15 min |
+| Site clips (D3, D4 wiring) | ~half a day once footage exists | a usable gate take |
+| Open Graph metadata | done (#3156) | — |
 
-**Targeting.** Follow, reply to and tag kinds of accounts, not names from memory: imaging-facility heads and
-staff; developers of segmentation, tracking and viewer tools; people posting about AI-assisted analysis code;
-labs posting multiplex or intravital images. Find them in Bluesky search ("bioimage analysis", "imaging
-facility", "multiplex imaging", "intravital"), in microscopy feeds and starter packs, and among the people who
-reply to those posts. Reply with substance first. Tag at most 1–2 people per post, and only when the task fits them.
+## 8. Privacy and safety [v2: extended]
 
-**Revisit at week 3** if no tester call has been taken up (only then consider surveying other projects' feeds).
+- Never on screen or in text: home path, username, hostname, project uid, session id, token,
+  `CLAUDE_CONFIG_DIR`, org, account or enterprise config.
+- No other sessions, prompts, memory or CLAUDE.md the maintainer would not publish. Transcripts are
+  paraphrased, never quoted, and never cited by session id.
+- Lab data: only the cleared Fig. 1 projects (`mjphFQ`; the T cell render already public as Fig. 1, that
+  image only). "Our own microscopy data" in the bio means describing work on it, not showing it, until a
+  dataset is cleared. Tester images need the tester's permission.
+- **Security findings:** hold until fixed. In the findings log, grep the text for
+  `vault|sandbox|deny list|scrub|leak|secret|token|any file|outside the project|traversal|arbitrary`
+  (bare `key` matches almost everything); an item stays held unless its newest tag is `fixed_pre_commit` or the
+  judge shows it `gone` or `fixed`. For issues, hold while open.
+- Redact by blurring or cropping only the sensitive field; do not tidy the rest.
+- Clips: frame by frame at 4×; screenshots zoomed. Check: the profile in tooltips is `demo`; captions match
+  what happened; `ls -l user-docs/images/site/` is within budget.
 
-**Success (6 weeks).** 5 testers finish a run (target). Also count: install failures reported, issues
-opened through the tester form, and replies to the workflow posts. Followers do not count.
+## 9. What a tester needs (quiet track, kept from v1)
 
-**Risks.** Overclaiming: every tool post or its reply says "not yet independently tested", as the site does
-(`site/index.html:383`). Private data or prompts on screen: the §4 check. Going broad before the first 5–10
-testers have found the install problems. Clip 3 contradicting the site (D1).
+Named testers are asked directly, not through posts. The site's #test section (#3156) carries the ask.
+1. Install: the one line on the site (`curl -LsSf …/install.sh | sh`; PowerShell `irm … | iex`). NVIDIA GPU
+   or a Mac (`docs/INSTALL.md:11`).
+2. AI is off by default (`app/src/ai/ai_switch.jl:21`); a shared workstation can lock it off
+   (`app/src/config/shared_workstation.jl:28`). To reproduce a clip: Claude Code installed, Preferences →
+   Kiwi → AI features, Kiwi → account → Log in, Kiwi → Chat → Start in terminal
+   (`docs/ai-assist/OBSERVER-SETUP.md:8-40`). Needs a Claude account with Claude Code access.
+3. Data: their own images through a recipe (`frontend/src/lib/guides/recipes.ts`); every step works without AI.
 
-**What delays posting.** The install fails on a clean machine; a clip shows a bug or an outdated UI; the
-site wording fix (D1) is not merged (delays clip 3 only); the tester form or OG card is not live.
+A shareable example project is a separate problem: a crop of `2dR91B` around one follicle (`cropImage`),
+segmented and clustered, exported as a `.ccbundle` on a release. About 100–300 MB (unverified); check
+HuBMAP's terms for derived data first (unverified). No analytics: the release download count, repo Traffic
+and issues are enough.
+
+## 10. Risks and measures [v2]
+
+| Risk | Measure |
+|---|---|
+| Read as proof the method works | the pinned status line; "not independently tested" on any tool post; agent results never presented as findings |
+| Stale numbers | every number dated and sourced; recount before posting (§2, §3) |
+| Overexposure: a hold item or private path slips out | §8 check before every post; hold list in §2 |
+| Reflects badly on a collaborator or another tool | describe our own failures only; name another tool only to credit it |
+| The blog crowds out the work | 15 min a post from captured material; no schedule, so a quiet week costs nothing |
+| Openness invites scrutiny before the gate stamp exists | the site already says gates are not flagged (D1); the segment-again clip says so too |
+
+**What counts:** replies from people describing their own setup, what the maintainer learns from them, and
+testers who arrive on their own. Not follower counts, not tester targets.
+
+**Removed from v1 [v2]:** the cadence table, the 5-tester target, the targeting list, the timed captions.
