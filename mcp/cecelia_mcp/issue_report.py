@@ -44,7 +44,8 @@ PARAMS_MAX = 1500
 REPORT_HINT = ("If this looks like a Cecelia bug rather than a wrong argument, call report_issue and "
                "tell the user — don't work around it.")
 
-_PATH_RE = re.compile(r"(?:[A-Za-z]:\\|~[/\\]|/)(?:[^\s\"'`<>|,;:()\[\]{}]+[/\\])+[^\s\"'`<>|,;:()\[\]{}]*")
+# A path starts at a word edge: `4/5/6 um` and `scratch/run1/x.md` are text, not paths (the lookbehind).
+_PATH_RE = re.compile(r"(?<![\w.~-])(?:[A-Za-z]:\\|~[/\\]|/)(?:[^\s\"'`<>|,;:()\[\]{}]+[/\\])+[^\s\"'`<>|,;:()\[\]{}]*")
 
 
 def redact(text: str, names: list[str] | tuple[str, ...] = ()) -> str:
@@ -123,7 +124,8 @@ def _os_label(platform: str) -> str:
 
 def issue_url(r: dict, names: list[str]) -> str:
     """A prefilled link to the public bug form — redacted, and cut to fit under `URL_MAX`. Drops the
-    patch first, then the settings, then shortens the log, so the description always survives."""
+    patch first, then the settings, then shortens the log; only then is the description itself cut,
+    ending with a pointer to the full local draft."""
     red = lambda s: redact(s, names)   # noqa: E731
     what = red(_what_happened(r)) + f"\n\n---\nDrafted by a Claude session (report {r['id']})."
     params = red(json.dumps(r["params"], indent=1)) if r.get("params") is not None else ""
@@ -155,6 +157,13 @@ def issue_url(r: dict, names: list[str]) -> str:
     while len(url) > URL_MAX and log:
         log = _cut(log, len(log) // 2) if len(log) > 200 else ""
         url = build("", log, "")
+    if len(url) > URL_MAX:
+        full, tail = what, f"\n\n… (cut to fit the link; the full text is in draft {r['id']})"
+        keep = len(full)
+        while len(url) > URL_MAX and keep > 200:
+            keep = int(keep * 0.9)
+            what = full[:keep] + tail
+            url = build("", "", "")
     return url
 
 
