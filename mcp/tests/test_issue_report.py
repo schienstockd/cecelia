@@ -36,6 +36,12 @@ class RedactTest(unittest.TestCase):
         home = os.path.expanduser("~")
         self.assertNotIn(home, issue_report.redact(f"see {home}/x.log"))
 
+    def test_slashes_inside_text_are_not_paths(self):
+        for text in ("seedSize 4/5/6 um", "a 1/2 ratio", "see scratch/run1/x.md"):
+            self.assertEqual(text, issue_report.redact(text))
+        for text in ("see /mnt/data/a/b", "(/mnt/data/a/b)", "at C:\\Users\\x\\y", "in ~/x/y"):
+            self.assertIn("<path>", issue_report.redact(text))
+
 
 class IssueUrlTest(unittest.TestCase):
     def _report(self, **kw):
@@ -59,6 +65,14 @@ class IssueUrlTest(unittest.TestCase):
         url = issue_report.issue_url(r, [])
         self.assertLessEqual(len(url), issue_report.URL_MAX)
         self.assertIn("the real complaint", _form(url)["what-happened"])
+
+    def test_a_huge_description_is_cut_to_fit_and_points_at_the_draft(self):
+        r = self._report(tried="sweep " * 3000, observed="tail complaint")
+        url = issue_report.issue_url(r, [])
+        self.assertLessEqual(len(url), issue_report.URL_MAX)
+        what = _form(url)["what-happened"]
+        self.assertTrue(what.startswith("**Kind:** bug"))
+        self.assertIn("full text is in draft abc", what)
 
     def test_a_short_report_keeps_its_patch(self):
         url = issue_report.issue_url(self._report(patch="-a\n+b"), [])
