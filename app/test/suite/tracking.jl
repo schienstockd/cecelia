@@ -5,12 +5,12 @@
 # how many suite/ layers a future split adds.
 const _SUITE_APP_SRC = joinpath(dirname(dirname(dirname(pathof(Cecelia)))), "app", "src")
 
-# ── celltrackR cell-pair analysis + double tracking ──────────────────────────
+# ── Cell-pair analysis + double tracking ─────────────────────────────────────
 #
-# Port check against celltrackR 1.2.2's own definitions (`doc/QC.Rmd` §2.3, §3.1): `angle` is between
-# the two tracks' DISPLACEMENT vectors, `dist` is the MINIMUM separation at a shared timepoint, and a
-# pair that never coexists has NO distance (celltrackR: NA → NaN here).
-@testset "analyze_cell_pairs (celltrackR)" begin
+# `angle` is between the two tracks' DISPLACEMENT vectors (first → last position), `distance` is the
+# MINIMUM separation at a timepoint both tracks have, and a pair that never coexists has NO distance
+# (NaN). Definitions: docs/TRACKING.md → *Track measure definitions*.
+@testset "analyze_cell_pairs" begin
     # two parallel tracks 4 µm apart, moving the same way, fully overlapping in time
     para = DataFrame(
         label      = Float64[1, 2, 3, 4, 5, 6],
@@ -21,20 +21,20 @@ const _SUITE_APP_SRC = joinpath(dirname(dirname(dirname(pathof(Cecelia)))), "app
     p = analyze_cell_pairs(para, ["centroid_x", "centroid_y"])
     @test nrow(p) == 1                                  # one PAIR, not two rows
     @test p.track1[1] == 1 && p.track2[1] == 2
-    @test p.angle[1] ≈ 0.0 atol=1e-9                    # same direction
+    @test p.angle[1] ≈ 0.0 atol=1e-4                    # same direction
     @test p.distance[1] ≈ 4.0 atol=1e-9                 # min separation at a shared t
     @test p.n_shared[1] == 3
 
     # opposite directions → 180°
     opp = copy(para)
     opp[4:6, :centroid_x] = Float64[2, 1, 0]
-    @test analyze_cell_pairs(opp, ["centroid_x", "centroid_y"]).angle[1] ≈ 180.0 atol=1e-6
+    @test analyze_cell_pairs(opp, ["centroid_x", "centroid_y"]).angle[1] ≈ 180.0 atol=1e-4
 
     # perpendicular → 90°, which is the reference line the drift read-off uses
     perp = copy(para)
     perp[4:6, :centroid_x] = Float64[0, 0, 0]
     perp[4:6, :centroid_y] = Float64[4, 5, 6]
-    @test analyze_cell_pairs(perp, ["centroid_x", "centroid_y"]).angle[1] ≈ 90.0 atol=1e-6
+    @test analyze_cell_pairs(perp, ["centroid_x", "centroid_y"]).angle[1] ≈ 90.0 atol=1e-4
 
     # NO overlap in time → distance undefined (NaN), exactly as celltrackR returns NA
     seq = copy(para)
@@ -58,7 +58,7 @@ const _SUITE_APP_SRC = joinpath(dirname(dirname(dirname(pathof(Cecelia)))), "app
     @test nrow(analyze_cell_pairs(three, ["centroid_x", "centroid_y"])) == 3
 end
 
-@testset "find_duplicate_tracks (celltrackR QC §3.1)" begin
+@testset "find_duplicate_tracks" begin
     # one cell segmented twice: near-identical paths, ~0.5 µm apart
     dup = DataFrame(
         label      = Float64.(1:8),
@@ -94,7 +94,7 @@ end
     @test Cecelia.track_ids_present(dup) == [1]
 end
 
-@testset "track_pair_drift (celltrackR QC §2.3)" begin
+@testset "track_pair_drift" begin
     # No global directionality: far-apart pairs average ~90°. Two perpendicular tracks, far apart —
     # ONE pair, so the mean is exactly 90 by construction rather than by luck.
     nodrift = DataFrame(label = Float64.(1:4), centroid_t = Float64[0, 1, 0, 1],
@@ -104,7 +104,7 @@ end
     pairs = analyze_cell_pairs(nodrift, ["centroid_x", "centroid_y"])
     v = track_pair_drift(pairs; far_quantile = 0.0)      # judge ALL pairs in this tiny fixture
     @test v.n_far == 1
-    @test v.mean_angle_far ≈ 90.0 atol=1e-6
+    @test v.mean_angle_far ≈ 90.0 atol=1e-4
     @test v.drifting == false
 
     # Everything marching the same way, even cells far apart → drift, not migration
@@ -113,7 +113,7 @@ end
                       centroid_x = Float64[0, 1, 50, 51, 100, 101],
                       centroid_y = zeros(6))
     dv = track_pair_drift(analyze_cell_pairs(drift, ["centroid_x", "centroid_y"]); far_quantile = 0.0)
-    @test dv.mean_angle_far ≈ 0.0 atol=1e-6
+    @test dv.mean_angle_far ≈ 0.0 atol=1e-4
     @test dv.drifting == true
 
     # nothing measurable → no verdict, no crash, and NOT a false "drifting"
@@ -205,7 +205,7 @@ const _DIAG_XYZ = ["centroid_x", "centroid_y", "centroid_z"]
     m = track_msd(df, _DIAG_XY; max_lag = 5)
     @test m.lag == [1.0, 2.0, 3.0, 4.0, 5.0]
     @test m.msd ≈ [1.0, 4.0, 9.0, 16.0, 25.0]
-    @test m.n == [10, 9, 8, 7, 6]                     # overlapping subtracks, celltrackR-style
+    @test m.n == [10, 9, 8, 7, 6]                     # every overlapping pair of positions `lag` apart
     @test all(isapprox.(m.sem, 0.0; atol = 1e-9))     # every sample identical → no spread
     @test msd_log_slope(m.lag, m.msd) ≈ MSD_SLOPE_DIRECTED
     @test msd_motion_kind(msd_log_slope(m.lag, m.msd)) == "directed"
@@ -386,12 +386,12 @@ end
     # equal xy and z components → exactly 45° to the plane; distance is read at the step's START
     df = _diag_df([1 => [(0.0, 0.0, 0.0, 10.0), (1.0, 1.0, 0.0, 11.0)]])
     prof = plane_angle_profile(df, _DIAG_XYZ; plane_z = 0.0)
-    @test nrow(prof) == 1 && prof.angle[1] ≈ 45.0 && prof.distance[1] ≈ 10.0
+    @test nrow(prof) == 1 && isapprox(prof.angle[1], 45.0; atol = 1e-4) && prof.distance[1] ≈ 10.0
 
     flat = _diag_df([1 => [(0.0, 0.0, 0.0, 3.0), (1.0, 1.0, 1.0, 3.0)]])
     up   = _diag_df([1 => [(0.0, 0.0, 0.0, 3.0), (1.0, 0.0, 0.0, 4.0)]])
-    @test plane_angle_profile(flat, _DIAG_XYZ; plane_z = 0.0).angle[1] ≈ 0.0
-    @test plane_angle_profile(up,   _DIAG_XYZ; plane_z = 0.0).angle[1] ≈ 90.0
+    @test plane_angle_profile(flat, _DIAG_XYZ; plane_z = 0.0).angle[1] ≈ 0.0 atol=1e-4
+    @test plane_angle_profile(up,   _DIAG_XYZ; plane_z = 0.0).angle[1] ≈ 90.0 atol=1e-4
 
     # 2D data has no boundary plane — an empty frame, not an error (the panel hides the mode)
     @test nrow(plane_angle_profile(df, _DIAG_XY)) == 0
@@ -493,11 +493,9 @@ end
 
 # ── celltrackR GOLDEN VALUES for the diagnostics battery ──────────────────────
 #
-# Produced by running celltrackR 1.2.2 ITSELF (from the old R version's renv) over the fixture below
-# and printing to 10 decimals — the same discipline as the logicle transform's FlowUtils goldens, and
-# worth more than hand-derived numbers because it pins the CONVENTIONS as well as the arithmetic:
-# which lag a subtrack length means, what step.spacing strides by, which point a distance is measured
-# from. Every one of those was a guess until this ran.
+# Produced by running celltrackR 1.2.2 itself over the fixture below and printing to 10 decimals —
+# the same discipline as the logicle transform's FlowUtils goldens. The behaviour they pin is written
+# down in docs/TRACKING.md → *Track measure definitions*.
 #
 # The generator is committed at `app/test/golden/celltrackr_golden.R` — NOT run by the suite or CI
 # (neither has R with celltrackR), but present so these numbers stay re-derivable. A golden value whose
@@ -537,54 +535,55 @@ _ctr_df() = DataFrame(label = Float64.(1:length(_CTR_TRACKS)),
 const _CTR_XY  = ["centroid_x", "centroid_y"]
 const _CTR_XYZ = ["centroid_x", "centroid_y", "centroid_z"]
 
-@testset "diagnostics golden — MSD matches celltrackR squareDisplacement" begin
+@testset "diagnostics golden — MSD matches celltrackR" begin
     m = track_msd(_ctr_df(), _CTR_XYZ; max_lag = 5)
     @test m.lag == [1.0, 2.0, 3.0, 4.0, 5.0]
     @test m.msd ≈ [3.6490476190, 9.8405555556, 19.2746666667, 33.8275000000, 45.9888888889] atol = 1e-9
-    # celltrackR's subtrack.length L IS lag L here: both count frames, both average over every
-    # overlapping subtrack of that length (21 = 3 tracks x 7 steps)
+    # lag in frames; every overlapping pair of positions that far apart counts (21 = 3 tracks x 7 steps)
     @test m.n == [21, 18, 15, 12, 9]
 end
 
-@testset "diagnostics golden — autocorrelation matches celltrackR overallNormDot" begin
+@testset "diagnostics golden — autocorrelation matches celltrackR" begin
     a = track_autocorrelation(_ctr_df(), _CTR_XYZ; max_lag = 4)
-    # THE CONVENTION, pinned: celltrackR dots the FIRST and LAST step of an L-step subtrack, so its
-    # L maps to lag L-1 here — its L=1 is the trivial 1.0, which is our lag 0.
+    # lag 0 is a step with itself, so exactly 1.0
     @test a.lag == [0.0, 1.0, 2.0, 3.0, 4.0]
     @test a.acor ≈ [1.0000000000, 0.2384705125, 0.3443271054, 0.3646898028, 0.1748312958] atol = 1e-9
 end
 
-@testset "diagnostics golden — plane angle/distance match celltrackR angleToPlane" begin
+@testset "diagnostics golden — plane angle/distance match celltrackR" begin
     prof = plane_angle_profile(_ctr_df(), _CTR_XYZ)
     @test nrow(prof) == 21
-    @test minimum(_ctr_df().centroid_z) ≈ 7.1000000000        # R's boundingBox(X)["min","z"]
-    # compared as a SET of (distance, angle): what matters is the pairing, not which track's steps
-    # celltrackR happens to emit first
-    got  = sort([(round(d; digits = 6), round(a; digits = 6)) for (d, a) in zip(prof.distance, prof.angle)])
-    @test got == sort([(2.900000, 2.383878), (2.800000, 11.095803), (3.200000, 8.130102), (3.000000, 32.235229), (1.700000, 24.021042), (0.500000, 19.824490), (1.100000, 2.274311), (2.900000, 43.651366), (2.000000, 20.620734), (1.600000, 9.644911), (1.200000, 21.912009), (0.000000, 0.000000), (0.000000, 5.710593), (0.100000, 6.050746), (2.900000, 8.829426), (3.200000, 15.501360), (3.300000, 60.334150), (1.800000, 2.692982), (1.900000, 17.548401), (1.700000, 2.383878), (1.800000, 24.094843)])
+    @test minimum(_ctr_df().centroid_z) ≈ 7.1000000000        # the plane: the lowest z in the data
+    # compared as a SET of (distance, angle): what matters is the pairing, not the row order. Sorted by
+    # (distance, angle), then each pair compared at 1e-6 µm and 1e-4 degrees.
+    got = sort(collect(zip(prof.distance, prof.angle)))
+    want = sort([(2.900000, 2.383878), (2.800000, 11.095803), (3.200000, 8.130102), (3.000000, 32.235229), (1.700000, 24.021042), (0.500000, 19.824490), (1.100000, 2.274311), (2.900000, 43.651366), (2.000000, 20.620734), (1.600000, 9.644911), (1.200000, 21.912009), (0.000000, 0.000000), (0.000000, 5.710593), (0.100000, 6.050746), (2.900000, 8.829426), (3.200000, 15.501360), (3.300000, 60.334150), (1.800000, 2.692982), (1.900000, 17.548401), (1.700000, 2.383878), (1.800000, 24.094843)])
+    @test length(got) == length(want)
+    @test all(isapprox(g[1], w[1]; atol = 1e-6) && isapprox(g[2], w[2]; atol = 1e-4) for (g, w) in zip(got, want))
 end
 
-@testset "diagnostics golden — drift p matches celltrackR hotellingsTest" begin
+@testset "diagnostics golden — drift p matches celltrackR" begin
     df = _ctr_df()
-    # spacing 0 = every step, as in R; xy only, as R's dim = c("x","y") default
+    # spacing 0 = every step; tested in xy only
     every = drift_test(df, _CTR_XY; step_spacing = 0)
     @test every.n == 21
     @test every.p ≈ 0.0005222153718 rtol = 1e-8
 
     # …and the entire reason the parameter exists: the SAME data, decorrelated, is not significant.
-    # step.spacing = 3 strides by 4 frames → 6 of the 21 steps.
+    # spacing 3 skips 3 frames between sampled steps, a stride of 4 frames → 6 of the 21 steps.
     spaced = drift_test(df, _CTR_XY; step_spacing = 3)
     @test spaced.n == 6
     @test spaced.p ≈ 0.1055968743 rtol = 1e-8
     @test every.p < DRIFT_ALPHA && spaced.p > DRIFT_ALPHA
 end
 
-@testset "diagnostics golden — pair angles match celltrackR analyzeCellPairs" begin
+@testset "diagnostics golden — pair angles match celltrackR" begin
     prs = analyze_cell_pairs(_ctr_df(), _CTR_XYZ)
-    got = Dict((r.track1, r.track2) => round(r.angle; digits = 8) for r in eachrow(prs))
-    @test got == Dict((1, 2) => 16.23356100, (1, 3) => 5.13519680, (2, 3) => 19.85983511)
-    # every track starts at the origin here, so the min shared-time distance is 0 — which is also
-    # what celltrackR's distanceCells reports (it, too, is a min over shared timepoints)
+    got = Dict((r.track1, r.track2) => r.angle for r in eachrow(prs))
+    want = Dict((1, 2) => 16.23356100, (1, 3) => 5.13519680, (2, 3) => 19.85983511)
+    @test Set(keys(got)) == Set(keys(want))
+    @test all(isapprox(got[k], want[k]; atol = 1e-4) for k in keys(want))
+    # every track starts at the origin here, so the min shared-time distance is 0
     @test all(r -> r.distance ≈ 0.0, eachrow(prs))
 end
 

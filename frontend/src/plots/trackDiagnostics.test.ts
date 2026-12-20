@@ -38,7 +38,7 @@ describe('availableModes', () => {
   })
 
   it('drops the volume-edge mode for 2D data rather than showing an empty box', () => {
-    // celltrackR's angleToPlane refuses 2D, and a 2D timelapse is the common case — an absent mode
+    // the plane angle is defined only in 3D, and a 2D timelapse is the common case — an absent mode
     // beats a mode that explains why it is blank
     const twoD = resp(group({ plane: { ...g1.plane!, distance: [], angle: [] } }))
     expect(availableModes(twoD)).toEqual(['msd', 'acor', 'pairs'])

@@ -1,11 +1,6 @@
-# track_measures.jl
-# Julia port of track measurement functions from the celltrackR R package
-# Original authors: Inge Wortel, Johannes Textor (MotilityLab / Radboud University)
-# Source: https://github.com/ingewortel/celltrackR
-# Reference: Wortel et al. (2021) ImmunoInformatics 1–2:100003, doi:10.1016/j.immuno.2021.100003
-# This port covers the measurement subset used by Cecelia. Simulation functions
-# (random walk models, bootstrapping) are not included.
-# Port is not one-to-one — see inline notes where behaviour was corrected or extended.
+# track_measures.jl — the `tracking.track_measures` task: load the tracks, compute the per-track and
+# per-cell measures, write them, bank QC. The measures themselves are defined in docs/TRACKING.md →
+# *Track measure definitions*; this file only runs them.
 
 using LinearAlgebra: dot, eigvals, norm
 using Statistics: mean, cov, cor, std
@@ -31,49 +26,8 @@ function parse_track_measures_params(d::AbstractDict)::TrackMeasuresParams
         windowMinutes  = Float64(something(get(d, "windowMinutes", 0.0), 0.0)))
 end
 
-# `Track` (+ its axis order `TRACK_AXES`) and the per-track measures (track_length, track_speed, …) live in
-# tracking/track_metrics.jl — the tracklet windows (tracking/track_windows.jl) read them too.
-
-# ── Per-cell (subtrack) measures ───────────────────────────────────────────────
-
-"""
-Per-step speed for every cell in the track (physical units: µm/s or px/frame).
-Index i corresponds to cell_id=i (1-based):
-  cell_id 1  → NaN (no prior position)
-  cell_id i  → dist(pos[i-1], pos[i]) / Δt
-
-Matches celltrackR subtracks(i=1) speed with increment.cell.id=TRUE, which assigns
-each step speed to the endpoint cell.
-"""
-function step_speeds(tr::Track)::Vector{Float64}
-    n   = n_steps(tr)
-    out = fill(NaN, n)
-    for i in 2:n
-        dt = tr.t[i] - tr.t[i-1]
-        dt == 0.0 && continue
-        out[i] = sqrt(sum((tr.coords[i, :] .- tr.coords[i-1, :]).^2)) / dt
-    end
-    out
-end
-
-"""
-Per-cell turning angle in degrees (physical coords).
-Index i corresponds to cell_id=i (1-based):
-  cell_id 1, 2 → NaN
-  cell_id i≥3  → angle between step (i-2→i-1) and step (i-1→i)
-
-Matches celltrackR subtracks(i=2) overallAngle with increment.cell.id=TRUE and degrees=TRUE.
-The angle at position i-1 is assigned to cell_id i (to align with the step ending there).
-"""
-function step_turning_angles(tr::Track)::Vector{Float64}
-    n    = n_steps(tr)
-    out  = fill(NaN, n)
-    diffs = diff(tr.coords; dims=1)
-    for i in 3:n
-        out[i] = rad2deg(vec_angle(diffs[i-2, :], diffs[i-1, :]))
-    end
-    out
-end
+# `Track` (+ its axis order `TRACK_AXES`) lives in tracking/track_types.jl; the per-track measures
+# and the per-step values (`step_speeds`, `step_turning_angles`) in tracking/port/measures.jl.
 
 """
 Load all tracked cells via the `LabelProps` reader (docs/DATAMODEL.md — the standard
@@ -183,7 +137,7 @@ end
 
 """
 Create the companion per-track h5ad via Python anndata (new-file creation is Python's job,
-docs/DATAMODEL.md). Julia computes the measures (the celltrackR port above) and hands Python a
+docs/DATAMODEL.md). Julia computes the measures and hands Python a
 per-track table: `trackIds` (obs index), `measureNames` (var), the `X` matrix, and obs `lineage`.
 Returns true on a clean subprocess exit.
 """
@@ -444,7 +398,7 @@ function _run_task(task::TrackMeasures, img::CciaImage, params::Dict{String,Any}
         findings = track_measures_qc_findings(n_tracks, p.dims, resolved, det.dims,
                                               det.confidence, det.reason)
 
-        # ── the celltrackR diagnostic battery, run whether or not anyone opens the plot ──
+        # ── the diagnostic battery, run whether or not anyone opens the plot ──
         # This is what makes the ports routine rather than available: drift, motion kind, persistence
         # and double-tracking are assessed on every measures run and land in the same QC doc as the
         # counts. The Track-page/board "Diagnostics" plot reads the SAME roll-up, so the picture and

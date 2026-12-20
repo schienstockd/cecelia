@@ -32,6 +32,8 @@ problem go away.
 | `track_msd`, `track_autocorrelation`, `drift_test`, `plane_angle_profile` | `aggregate(…, squareDisplacement)`, `aggregate(…, overallNormDot)`, `hotellingsTest`, `angleToPlane` / `distanceToPlane` | `app/src/tracking/track_diagnostics.jl` | the diagnostic checks, run on every measures run, and the Diagnostics plot |
 | `analyze_cell_pairs`, `find_duplicate_tracks`, `track_pair_drift`, `_vec_angle_deg` | `analyzeCellPairs`; QC vignette §2.3 and §3.1 | `app/src/tracking/track_correction.jl` (~807–925) | the diagnostic checks; track correction |
 
+P1 moved every row into `app/src/tracking/port/` (`measures.jl`, `ensemble.jl`, `pairs.jl`); the File column says where each was before.
+
 **Not ported, and out of scope:** celltrackR's simulation, bootstrap and clustering functions.
 
 **Our own code, which stays as it is:**
@@ -98,8 +100,9 @@ These consume the ported functions' outputs. Their interfaces don't change.
    `atol = 1e-4` degrees. A difference is a bug in the new code unless the celltrackR golden for that case shows
    the old port was wrong. In that case the PR lists it and keeps celltrackR's value.
    **Except where the port deviates from celltrackR on purpose.** The MSD and autocorrelation never
-   count a time gap as a lag (`track_diagnostics.jl` ~104), and `drift_test` strides by frame
-   number, not row index (~525). P1 lists every such deviation in the spec. For those cases the
+   count a time gap as a lag, `drift_test` strides by frame number, not row index, and
+   `overallAngle` is NaN under 3 positions where celltrackR gives 0. The complete list is the spec's
+   (`docs/TRACKING.md` → *Where the definitions deviate from celltrackR on purpose*). For those cases the
    expected value is the port's documented behaviour (from the snapshot, or worked by hand from the
    spec), not celltrackR's, and the rule above doesn't apply.
 3. **Clean-room protocol.**
@@ -232,6 +235,18 @@ These consume the ported functions' outputs. Their interfaces don't change.
 
      Also run once on one real tracked movie and keep the result locally (no lab data in the repo),
      for the P2 check.
+
+     *As built:* the function snapshot uses a planted 2D lane table of the synthetic movie's shape
+     (`lanes2d`) beside the 3D table (`walks3d`), both with the roll-up summary and its findings
+     (`app/test/golden/motility_snapshot.{jl,json}`). The task itself is snapshotted end to end on the
+     committed real movie instead of the synthetic one: `tracking.track_measures` on KDIeEm (two-photon,
+     62 tracks, 21 with a missing frame), once in 3D and once collapsed to 2D with a 3-minute window,
+     every `live.track.*` and `live.cell.*` value (`motility_task_snapshot.json`). Its cells are already
+     in the repo, so the snapshot is committed rather than kept locally. The larger real check
+     (2026-12-20) used two 3D T-cell movies from the RFtn9f project, J3ujwy (813 tracks) and Qpzc4V
+     (978 tracks). Both runs of the task and every function in `motility_snapshot_outputs` ran on
+     temp copies, once with main and once with P1, and all 4,716,055 values were identical. The
+     outputs stay local (lab data).
   3. Write *Track measure definitions* in `docs/TRACKING.md`, as a subsection of *Track measures*
      (Decision 4). This includes the deliberate deviations from celltrackR.
   4. Split the files (Decision 3): move every ported function into `app/src/tracking/port/`, so
@@ -254,7 +269,9 @@ These consume the ported functions' outputs. Their interfaces don't change.
 - **P2: the rewrite (clean side, fresh session, one PR).** Build `app/src/tracking/motility/` from the
   P1 spec (Decision 5) and point the callers at the new functions. A dirty-side session then deletes
   `app/src/tracking/port/` as the PR's last commit (Decision 3). Pass the goldens
-  and the snapshot (Decision 2). Time `tracking.track_measures` on the real movie before and after:
+  and the snapshot (Decision 2). Match the P1 outputs on J3ujwy and Qpzc4V (values only; regenerate them
+  from P2's merge base if a change to the measures has landed since), and time `tracking.track_measures`
+  on them before and after:
   the step table should make it no slower, and the PR reports the number. Update `THIRD_PARTY.md`:
   celltrackR moves from "Derived from / ported" to "method (no code reused)", like the CODEX row.
 - **P3: behaviour (the maintainer's call, after P2).** First count how many tracks have bridged gaps,
@@ -285,5 +302,3 @@ These consume the ported functions' outputs. Their interfaces don't change.
 
 - Decisions 8 and 9 (releases continue; G8 with a fallback) were Claude's call on a parked session.
   Reverse either at the PR.
-- Which real tracked movie to use for the P1 snapshot and the P2 timing. Recommended: one 2P movie
-  with gap-closed tracks, since it also feeds P3's gap count.

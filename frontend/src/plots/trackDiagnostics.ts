@@ -92,7 +92,7 @@ export const DIAG_LABEL: Record<DiagMode, string> = {
 /**
  * Which modes this image actually has data for.
  *
- * `plane` is 3D-only (celltrackR's `angleToPlane` refuses 2D), and a 2D timelapse is the common case —
+ * `plane` is 3D-only (the plane angle is defined only in 3D), and a 2D timelapse is the common case —
  * so the mode is ABSENT rather than an empty box with an explanation in it.
  */
 export function availableModes(d: DiagnosticsResponse | null): DiagMode[] {
