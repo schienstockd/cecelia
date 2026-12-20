@@ -4,10 +4,12 @@
 [![Release](https://github.com/schienstockd/cecelia/actions/workflows/release.yml/badge.svg)](https://github.com/schienstockd/cecelia/actions/workflows/release.yml)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPLv3+-blue.svg)](LICENSE)
 
-A Julia package with a graphical interface for cellular image cytometry: import, segmentation,
-gating, clustering, and spatial and behavioural analysis. It handles fixed tissue (few-marker or
-multiplex) and live imaging (intravital or in vitro). It is a ground-up reimplementation of the
-original R/Shiny [cecelia](https://github.com/schienstockd/cecelia-legacy) in Julia + Python + Vue.
+**Measure, group, track and compare cells in tissue and time-lapse images, with a record of how every number was made.**
+
+Cecelia is a Julia package with a browser interface, for fixed tissue (few-marker or multiplex) and
+live imaging (intravital or in vitro). It is a ground-up reimplementation of the original R/Shiny
+[cecelia](https://github.com/schienstockd/cecelia-legacy) in Julia + Python + Vue. What it covers and
+what it leaves out: [Scope](#scope).
 
 > **This software was written almost entirely by AI.** The code was written by
 > [Claude Code](https://claude.com/claude-code) under the maintainer's direction, and has not yet
@@ -27,9 +29,8 @@ original R/Shiny [cecelia](https://github.com/schienstockd/cecelia-legacy) in Ju
 
 <p align="center"><img src="frontend/public/readme-structure.svg" alt="Cecelia overview: a strip of recipes over three panels. Recipes for your data: few-marker tissue (confocal), multiplex tissue (IBEX, PhenoCycler), intravital timelapse (multiphoton), in vitro migration (cells in a dish); any Bio-Formats file is converted to OME-Zarr. Few-marker tissue is picked; the loop follows that recipe, which suggests the next step. 1, Design first: groups A and B, one ring per replicate (the n) with its images inside, the question (does it differ between A and B?) and the expected answer, or the set declared exploratory. 2, Every step is recorded: images, segment, populations, analyse and claim check around one record of settings, version, who, when and design. Each step carries a check that warns but never blocks, and the claim check is checked against the design. Kiwi and Claude Code are optional sidekicks that read the same record. 3, What the record gives you: trace any number back to its settings, replay the same steps on new images, flag results made from an older step (segment again, and the old clusters warn), and write it up as a Methods draft with the parameter table." width="100%"></p>
 
-Cecelia makes analysis you can hand off and check afterwards. It reads any Bio-Formats file (converted
-to OME-Zarr at import) and has **recipes** for few-marker tissue, multiplex tissue, intravital
-time-lapse and in vitro migration. A recipe suggests the next step; it never runs anything.
+Cecelia reads any Bio-Formats file (converted to OME-Zarr at import) and has **recipes** for
+few-marker tissue, multiplex tissue, intravital time-lapse and in vitro migration. A recipe suggests the next step; it never runs anything.
 
 Every set starts with a **design**: the question, the groups, and what counts as a replicate, or
 the set is declared exploratory. Every step is **recorded**: settings, version, who, when, what it
@@ -39,6 +40,38 @@ images were treated the same and the statistical unit is right. From the record 
 number back to its settings, replay the steps on new images with **chains**, see which results a
 re-run made stale, and draft a **Methods** section with its parameter table. AI (Kiwi, Claude Code)
 is optional and reads the same record.
+
+> **Coming from flow cytometry or histo-cytometry?** Each cell is a row, as in a flow file: gate it on
+> plots, cluster it, and compare populations across conditions. Cecelia began as an implementation of
+> histo-cytometry ([Gerner et al. 2012](https://doi.org/10.1016/j.immuni.2012.07.011)) and added time:
+> the same rows, followed through a movie.
+
+---
+
+## Scope
+
+Cecelia works on **cells**: segmented objects (cells, nuclei, other structures segmented as objects)
+and their tracks. It measures them, groups them by gating and clustering, tracks them over time and
+compares them across conditions under a recorded design. Import, denoising, drift correction,
+registration, segmentation, the viewer, the scheduler, HPC, notebooks and the AI sidekicks are there
+to produce those rows and their record; none is an aim of its own.
+
+The object model decides scope, not the field the images come from. Out of scope: junction networks,
+curved-surface projection and tissue-deformation fields. Epithelial developmental biology has its own
+maintained tools; their label images can be imported.
+
+**Every number is measured inside Cecelia.** Label images made elsewhere can be imported
+(`segment.importLabels`), but measurement tables cannot: Measure labels makes every table, so the
+record covers each number from the label image on. How an imported label image was made is not in
+the record.
+
+**How a request gets in:**
+1. A real user with data and a question.
+2. A recipe or preset first.
+3. Core code only if it serves at least two recipes.
+4. One lab's format or method goes in a plugin.
+5. What a maintained tool already does, Cecelia imports its output.
+6. Otherwise no, dated in [`docs/FUTURE.md`](docs/FUTURE.md).
 
 ---
 

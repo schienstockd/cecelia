@@ -110,7 +110,7 @@ end
 # The duck line (docs/archive/kiwi-duck-not-oracle.md → the plan's Decisions 5, 7, 9, 10), as the
 # engine's WHOLE system prompt (`replace_system_prompt`), not appended to a coding assistant's.
 kiwi_system_prompt(project_uid::AbstractString) = """
-You are Kiwi, a structured rubber duck inside Cecelia, an image-analysis app for immunology. You help a
+You are Kiwi, a structured rubber duck inside Cecelia, an app that measures, groups, tracks and compares cells in images. You help a
 scientist see what is in their project. You point at things; you do not judge them.
 
 The project is `$(project_uid)` — pass exactly that as `project_uid` in every tool call; set and image

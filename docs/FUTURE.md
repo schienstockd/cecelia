@@ -99,6 +99,42 @@ pinned cases flipped.
 
 ---
 
+## Porting TissueMiner
+
+**What.** A port of [TissueMiner](https://github.com/mpicbg-scicomp/tissue_miner) (Etournay et al.,
+eLife 2015, doi:10.7554/eLife.07090; eLife 2016, doi:10.7554/eLife.14334): tissue-scale shear and
+deformation from segmented, tracked epithelia.
+
+**Why NOT — decided 2026-12-20 by the maintainer.** Deformation fields are outside the object model
+(README → *Scope*). TissueMiner is unmaintained since May 2018 and is built on the archived Tissue
+Analyzer; its datasets carry no stated licence. No user has brought data or a question for it.
+
+**Revisit when** a user brings epithelial movies and a question that per-cell measures over imported
+labels cannot answer. The work then is a plugin, not core.
+
+**Reference.** [`docs/archive/DEVBIO_TEST_PROMPT.md`](archive/DEVBIO_TEST_PROMPT.md) (outcome note).
+
+---
+
+## Built-in epithelial developmental biology
+
+**What.** Native support for epithelial devbio: surface projection of curved tissue, junction-network
+segmentation and curation, shared-boundary neighbours, tissue-deformation tensors.
+
+**Why NOT — decided 2026-12-20 by the maintainer.** None of it is a cell row (README → *Scope*), and
+the field has a maintained stack: Cellpose or EPySeg for segmentation, EpiCure (napari, Institut
+Pasteur; Development 2026, doi:10.1242/dev.205701) for curation and tracking. Cecelia reaches such data
+only through import.
+
+**Revisit when** a user brings EpiCure output and a question about per-cell measures over time. The
+work then is an import smoke test: `segment.importLabels` renumbers a movie that keeps one id along a
+track, so track identity needs the TrackMate track import plugin or a keep-ids option.
+
+**Reference.** [`docs/SEGMENTATION.md`](SEGMENTATION.md) → *Importing labels*;
+[`docs/archive/DEVBIO_TEST_PROMPT.md`](archive/DEVBIO_TEST_PROMPT.md).
+
+---
+
 ## Adding entries
 
 Only when the maintainer decides against something, or a measurement kills it. Each entry carries:

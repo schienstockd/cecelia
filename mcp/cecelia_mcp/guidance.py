@@ -36,9 +36,9 @@ from cecelia_mcp.no_gui import no_gui_enabled
 # than through these tools: it never opens a briefing, so this is the only place that reaches it
 # (docs/todo/USER_CLAUDE_GUIDE_PLAN.md).
 SERVER_INSTRUCTIONS = """\
-Access to a running Cecelia project (immunological image analysis): read its images, processing, \
+Access to a running Cecelia project (measuring, grouping, tracking and comparing cells): read its images, processing, \
 QC, populations, measures, clusters, chains and notebooks; point at the user's screen; add to it \
-when asked. The user is typically an immunologist analysing microscopy data, often data someone else acquired.
+when asked. The user is typically a biologist analysing microscopy data, often data someone else acquired.
 
 When the user asks about "my project" / "my data" in Cecelia without naming one, call list_projects \
 — it is ordered most-recently-opened first, so the first entry is the one they are working in. Name \
