@@ -613,6 +613,29 @@ end
           "Tracks were corrected by hand: 2 track-point removals and 1 track-point addition."
 end
 
+@testset "Methods sections — every correction session on a label set counts, not only the newest" begin
+    # Two sessions edit image A's `default` labels in place: 12 merges, then 1 removal. The parameter
+    # table keeps the newest run per image (`taskIds` = ["s2"]); the report must state both sessions.
+    e(fn, vn, ops; status = "done") = Dict{String,Any}("fun" => fn, "status" => status, "valueName" => vn,
+                                                       "params" => Dict{String,Any}("labelOps" => JSON3.write(ops)))
+    merge_op = Dict("op" => "label.merge", "t" => 0, "ids" => [1, 2], "into" => 1)
+    remove_op = Dict("op" => "label.remove", "t" => 0, "ids" => [5])
+    ents = Dict{String,Vector{Tuple{String,Any}}}(
+        "s1" => [("A", e("segment.correct", "default", fill(merge_op, 12)))],
+        "s2" => [("A", e("segment.correct", "default", [remove_op]))],
+        "s3" => [("A", e("segment.correct", "nuclei", [remove_op]))],              # another label set
+        "s4" => [("B", e("segment.correct", "default", [remove_op]))],             # an image not in the row
+        "s5" => [("A", e("segment.correct", "default", [remove_op]; status = "failed"))],
+        "s6" => [("A", e("segment.correct_measures", "default", [remove_op]))])    # another task
+    row = Dict{String,Any}("task" => "segment.correct", "taskIds" => ["s2"])
+    @test Cecelia._mr_correction_sessions(row, ents) == ["s1", "s2"]
+    @test Cecelia._mr_correction_text("segment.correct", Cecelia._mr_row_entries(row, ents)) ==
+          "Segmentation errors were corrected by hand: 12 merges and 1 removal."
+    # any other task: the row's own runs only
+    seg = Dict{String,Any}("task" => "segment.cellpose", "taskIds" => ["s2"])
+    @test Cecelia._mr_correction_sessions(seg, ents) == ["s2"]
+end
+
 @testset "Methods sections — image dimensions, a missing size said missing (_mr_image_phrase)" begin
     proj = create_project!(name = "methods-img-$(rand(1000:9999))")
     s = add_set!(proj; name = "s")

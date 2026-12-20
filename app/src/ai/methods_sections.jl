@@ -68,6 +68,28 @@ _MR_CORRECTIONS["tracking.correct_measures"] = _MR_CORRECTIONS["tracking.correct
 _mr_count(n, word) = "$n $(word)$(n == 1 ? "" : "s")"
 
 """
+    _mr_correction_sessions(row, ents) -> Vector{String}
+
+The run-log task ids a parameter-table row stands for. The table keeps one run per image (the newest),
+but each correction session edits the same label set in place, so for a hand-correction task every
+done run of that task on the same image and value name counts: their ids are added to the row's own.
+Any other task: the row's `taskIds` unchanged. `ents` is `_mr_entries`' index (archive included).
+"""
+function _mr_correction_sessions(row, ents)::Vector{String}
+    own = String.(get(row, "taskIds", String[]))
+    fn = string(get(row, "task", ""))
+    haskey(_MR_CORRECTIONS, fn) || return own
+    vn(e) = (v = _rl_str(e, "valueName"); isempty(v) ? VERSIONED_DEFAULT_VAL : v)
+    edited = Set((u, vn(e)) for id in own for (u, e) in get(ents, id, Tuple{String,Any}[]) if _rl_str(e, "fun") == fn)
+    isempty(edited) && return own
+    ids = Set(own)
+    for (id, pairs) in ents, (u, e) in pairs
+        _rl_str(e, "fun") == fn && run_entry_status(e) == "done" && (u, vn(e)) in edited && push!(ids, id)
+    end
+    sort!(collect(ids))
+end
+
+"""
     _mr_correction_text(fn, entries) -> Union{String,Nothing}
 
 A hand-correction step as a sentence with its edit counts, from the op lists its done runs recorded
