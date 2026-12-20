@@ -234,6 +234,15 @@ end
     @test isempty(track_msd(none, _DIAG_XY).lag)
 end
 
+# docs/TRACKING.md → Track measure definitions: `max_lag` is raised to at least 1 (MSD), and the drift
+# test needs more than d + 1 kept steps.
+@testset "track_msd and drift_test — the floors the spec sets" begin
+    walk = _diag_df([1 => [(0.0, 0.0, 0.0), (1.0, 1.0, 0.0), (2.0, 1.0, 1.0), (3.0, 2.0, 2.0)]])
+    @test track_msd(walk, _DIAG_XY; max_lag = 0).lag == [1.0]
+    t = drift_test(walk, _DIAG_XY; step_spacing = 0)     # 3 non-collinear steps in 2D: n = d + 1
+    @test t.n == 3 && isnan(t.p) && isnan(t.statistic) && !t.drifting
+end
+
 @testset "track_autocorrelation — straight, reversing, turning" begin
     straight = _diag_df([1 => [(t, Float64(t), 0.0) for t in 0:8]])
     a = track_autocorrelation(straight, _DIAG_XY; max_lag = 4)

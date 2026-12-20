@@ -2,7 +2,7 @@
 Per-track table writer task entry point.
 
 Called by the Julia `tracking.track_measures` handler as a subprocess. Julia computes the
-per-track measures (celltrackR port) and passes them here; this script writes the companion
+per-track measures (docs/TRACKING.md → Track measure definitions) and passes them here; this script writes the companion
 per-track h5ad `{value_name}__tracks.h5ad` (one row per track, measures in X/var, lineage in
 obs). New-file creation is Python's job (docs/DATAMODEL.md). See
 `cecelia.utils.tracking_utils.write_track_props` for the parameter contract.

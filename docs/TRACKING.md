@@ -272,7 +272,7 @@ the composite
 
 | Layer | Path |
 |---|---|
-| Julia handler | `app/src/tasks/tracking/track_measures.jl` (`struct TrackMeasures`); `struct Track` in `app/src/tracking/track_types.jl`; the measures in `app/src/tracking/port/` (*Track measure definitions*) |
+| Julia handler | `app/src/tasks/tracking/track_measures.jl` (`struct TrackMeasures`); `struct Track` in `app/src/tracking/track_types.jl`; the measures in `app/src/tracking/motility/` (`steps.jl`, `measures.jl`, `ensemble.jl`; *Track measure definitions*) |
 | Param spec | `app/src/tasks/tracking/track_measures.json` (`valueName`, `dims`, `forceRecompute`) |
 | Composite spec | `app/src/tasks/tracking/bayesian_track_measures.json` |
 
@@ -331,10 +331,10 @@ pinned by **golden values from celltrackR 1.2.2** (`app/test/golden/celltrackr_g
 `diagnostics golden — …` testsets), by a **snapshot** of every output on two planted track tables
 (`app/test/golden/motility_snapshot.{jl,json}` → `motility snapshot — …`), and by a snapshot of the
 whole task on a real two-photon movie (`motility_task_snapshot.json`, the committed KDIeEm fixture). Where a convention below
-exists in no paper, the golden value is its source. The current implementation is a port of
-celltrackR's code (GPL-2 only, not compatible with Cecelia's GPL-3), being replaced by a clean-room
-rewrite: [`todo/MOTILITY_REWRITE_PLAN.md`](todo/MOTILITY_REWRITE_PLAN.md). celltrackR is not a runtime
-dependency.
+exists in no paper, the golden value is its source. The implementation (`app/src/tracking/motility/`) is a clean-room rewrite
+from this specification, the cited papers and the tests, not a port of celltrackR's code (GPL-2 only,
+not compatible with Cecelia's GPL-3): [`todo/MOTILITY_REWRITE_PLAN.md`](todo/MOTILITY_REWRITE_PLAN.md).
+celltrackR is not a runtime dependency.
 
 Tolerance in all three: `isapprox(rtol = 1e-9, atol = 1e-6)`, with NaN equal to NaN; any angle gets
 `atol = 1e-4` degrees, because a truly zero angle through `acos` near 1 comes out at ~1e-6° under a
@@ -521,7 +521,7 @@ a second segmentation run).
   contacts run (`_contacts_delete!`) can drop it with its per-cell sibling.
 - Created via Python `anndata` (`tracking_utils.write_track_props`, called by the
   `track_props_run.py` subprocess) — new-file creation is Python's job (`docs/DATAMODEL.md`).
-  Julia computes the measures (the celltrackR port) and hands the table over as JSON.
+  Julia computes the measures (`tracking/motility/`) and hands the table over as JSON.
 
 **Why a separate table, measures in `X`/`var`.** A track is the natural row, so per-track values
 live once per track — not broadcast across every cell (the old, redundant design). Putting them

@@ -16,7 +16,7 @@ stats + gating + API, Python = image I/O + ML; no fourth language) and the **lay
 The processing + analysis spine is working end-to-end in the new stack:
 
 - **Import** (OME-TIFF/Zarr, bf2raw, MIP) → **Segment** (Cellpose) → **Track** (btrack: `track_id`
-  + lineage) → **Track measures** (celltrackR port in `tasks/tracking/track_measures.jl`:
+  + lineage) → **Track measures** (celltrackR methods, `tasks/tracking/track_measures.jl`:
   per-cell `live.cell.*` and per-track `live.track.*` aggregates → companion `{vn}__tracks.h5ad`).
 - **Gating + population manager** — Julia-native engine, hierarchy with indentation, cell **and**
   track populations, one-point-per-track gating (`pop_type="track"`), napari linked-brushing,

@@ -655,7 +655,7 @@ include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names 
 include(joinpath(@__DIR__, "suite", "segmentation_selection.jl"))
 
 # ── Tracking / celltrackR testsets ─────────────────────────────────────────
-# 5 testsets covering: analyze_cell_pairs (celltrackR port + double-tracking + angle/dist
+# 5 testsets covering: analyze_cell_pairs (pair angles + double-tracking + angle/dist
 # semantics), the diagnostics battery (app/src/tracking/track_diagnostics.jl), golden values
 # cross-checked against celltrackR 1.2.2, image-pooled track_cohort readings, and the
 # (images × population) grouping the two track plots share. Extracted from this file to keep
