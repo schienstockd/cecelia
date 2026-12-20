@@ -61,10 +61,11 @@ def _log_cols(X, transformation: str, log_base: float):
     if transformation == "log":
         out = np.log1p(X)
         return out / np.log(log_base) if log_base and log_base > 0 else out
-    col_max = np.max(X, axis=0)
+    # nan-aware: one can't-compute value must not turn its whole column into NaN
+    col_max = np.nanmax(X, axis=0)
     log = np.log if log_base == 0 else (np.log2 if log_base == 2 else np.log10)  # default base 10
     out = log((-X + col_max) + 1)
-    return -out + np.max(out, axis=0)
+    return -out + np.nanmax(out, axis=0)
 
 
 def apply_transform(adata, transformation: str = "NONE", log_base: float = 10, cols=None):
@@ -121,8 +122,10 @@ def normalise_adata(adata, axis: str = "channels", to_median: bool = False,
                     max_fraction: float = 0.0, percentile: float = 99.8,
                     percentile_bottom: float = 0.0):
     """Normalise `adata.X` in place. axis='channels' -> per-channel percentile rescale;
-    'cells' -> `sc.pp.normalize_total` per cell; 'NONE' -> no-op."""
-    adata.X[np.isnan(adata.X)] = 0
+    'cells' -> `sc.pp.normalize_total` per cell; 'NONE' -> no-op.
+
+    Expects a finite matrix: `find_populations` leaves rows with a can't-compute value out before
+    calling this."""
     if axis == "cells":
         sc.pp.normalize_total(adata, target_sum=1,
                               exclude_highly_expressed=(max_fraction > 0),
@@ -147,18 +150,79 @@ def find_populations(adata, resolution: float = 1.0, axis: str = "channels",
     `(clusters, x_umap)` for convenience; the mutation on `adata` is the source of truth.
     `random_state` makes a run reproducible. `backend='auto'` uses the GPU when available and
     silently falls back to CPU (logged). Pass a dict as `run_env` to learn which one ran: `device` is
-    set to `"cuda"` (rapids_singlecell) or `"cpu"` once that path has succeeded — the run log's `env`."""
+    set to `"cuda"` (rapids_singlecell) or `"cpu"` once that path has succeeded — the run log's `env`.
+
+    A row with any non-finite feature in the input (a measure that could not be computed — a
+    track's first turn angle, a cell that never moved has no straightness) is LEFT OUT of the fit, as
+    the HMM fit leaves out non-finite rows (app/src/behaviour/hmm.jl): it gets no cluster (NaN in
+    `obs['clusters']`), a NaN UMAP position and no edges in the neighbour graph, and the count is
+    logged. Setting it to 0 instead made it a real value, often an extreme one after normalisation.
+    A measured value the transform cannot map (log of a value below -1) is an error naming the columns:
+    dropping those rows would silently cluster a biased subset."""
     _log = log if callable(log) else (lambda _m: None)
 
     # Every step below rewrites `adata.X` in place, so it must be writable. A matrix built with
     # `DataFrame.to_numpy()` is a read-only view under pandas 3 copy-on-write, even when converting
     # the dtype; copy only then.
     adata.X = np.require(adata.X, requirements="W")
+    # what is left out is decided on the INPUT: a value missing before the transform, never one the
+    # transform could not map (log1p of a measured value below -1, e.g. an orientation in radians)
+    fit = np.all(np.isfinite(np.asarray(adata.X)), axis=1)
     apply_transform(adata, transformation=transformation, log_base=log_base, cols=transform_cols)
-    normalise_adata(adata, axis=axis, to_median=to_median, max_fraction=max_fraction,
-                    percentile=percentile, percentile_bottom=percentile_bottom)
-    adata.X[np.isnan(adata.X)] = 0
+    made = ~np.isfinite(np.asarray(adata.X)) & fit[:, None]
+    if made.any():
+        cols = [str(c) for c, m in zip(adata.var_names, made.any(axis=0)) if m]
+        raise ValueError(f"the {transformation} transform has no value for measured values of {cols} "
+                         "(below -1 for log) — leave them out of the transform ('Only these') or "
+                         "choose no transform")
+    n_out = int((~fit).sum())
+    if n_out == adata.n_obs:
+        raise ValueError(f"every one of the {adata.n_obs} rows has a feature that could not be "
+                         "computed (NaN/inf) — nothing to cluster")
+    if n_out:
+        _log(f">> {n_out} of {adata.n_obs} rows have a feature that could not be computed (NaN/inf) "
+             "— left out of the clustering (no cluster, no UMAP position)")
+    target = adata if n_out == 0 else adata[fit].copy()
 
+    normalise_adata(target, axis=axis, to_median=to_median, max_fraction=max_fraction,
+                    percentile=percentile, percentile_bottom=percentile_bottom)
+    _cluster_rows(target, resolution=resolution, create_umap=create_umap, use_paga=use_paga,
+                  paga_threshold=paga_threshold, backend=backend, random_state=random_state,
+                  log=_log, run_env=run_env)
+    if target is not adata:
+        _merge_fit_back(adata, target, fit)
+    return adata.obs["clusters"], adata.obsm.get("X_umap")
+
+
+def _merge_fit_back(adata, sub, fit):
+    """Copy a fit made on the rows `fit` of `adata` (as `sub`) back onto every row of `adata`: the left-out
+    rows get a NaN cluster, a NaN UMAP position, NaN in X, and no edges in the neighbour graph."""
+    from scipy import sparse
+
+    n, idx = adata.n_obs, np.flatnonzero(fit)
+    X = np.full(adata.X.shape, np.nan, dtype=np.asarray(sub.X).dtype)
+    X[fit] = np.asarray(sub.X)
+    adata.X = X
+    codes = sub.obs["clusters"]
+    full = np.full(n, np.nan, dtype=object)
+    full[fit] = codes.astype(str).to_numpy()
+    adata.obs["clusters"] = pd.Categorical(full, categories=codes.cat.categories)
+    for key, emb in sub.obsm.items():
+        emb = np.asarray(emb)
+        out = np.full((n,) + emb.shape[1:], np.nan)
+        out[fit] = emb
+        adata.obsm[key] = out
+    for key, mat in sub.obsp.items():
+        coo = sparse.coo_matrix(mat)
+        adata.obsp[key] = sparse.csr_matrix((coo.data, (idx[coo.row], idx[coo.col])), shape=(n, n))
+    for key, val in sub.uns.items():
+        adata.uns[key] = val
+
+
+def _cluster_rows(adata, resolution, create_umap, use_paga, paga_threshold, backend, random_state,
+                  log, run_env):
+    """Neighbours -> Leiden (-> UMAP) on a finite, normalised `adata`, GPU first when available."""
+    _log = log
     use_rep = "X"
     backend = _resolve_backend(backend)
     if backend == "gpu":
@@ -168,7 +232,7 @@ def find_populations(adata, resolution: float = 1.0, axis: str = "channels",
                       random_state=random_state)
             if run_env is not None:
                 run_env["device"] = "cuda"   # rapids_singlecell is CUDA-only
-            return adata.obs["clusters"], adata.obsm.get("X_umap")
+            return
         except Exception as e:  # CUDA / import failure mid-run -> fall back, don't crash the task
             _log(f">> GPU clustering failed ({e}); falling back to CPU")
 
@@ -188,7 +252,6 @@ def find_populations(adata, resolution: float = 1.0, axis: str = "channels",
 
     if run_env is not None:
         run_env["device"] = "cpu"
-    return adata.obs["clusters"], adata.obsm.get("X_umap")
 
 
 def find_populations_on_distinct_rows(adata, log=None, **kwargs):
@@ -242,10 +305,28 @@ def behaviour_axes(adata, features=None, n_axes: int = 2, reverse: bool = False,
     Writes `adata.obsm['X_diffmap_axes']` (n × n_axes) and `adata.obs['path']` (0..1; NaN for points
     the root's graph component can't reach). Returns the metadata dict
     `{axes: [{name, top: [{feature, rho}]}], root: {end, cluster}, evals}`, or None (logged) when the
-    run is too small or has no neighbour graph."""
+    run is too small or has no neighbour graph.
+
+    Points `find_populations` left out of the fit (NaN cluster: a feature could not be computed) have no
+    edges, so they are left out here too and get NaN axes and path."""
     import scanpy as sc
 
     _log = log if callable(log) else (lambda _m: None)
+    if "clusters" in adata.obs:
+        fit = adata.obs["clusters"].notna().to_numpy()
+        if not fit.all():
+            sub = adata[fit].copy()
+            meta = behaviour_axes(sub, features=None if features is None else np.asarray(features)[fit],
+                                  n_axes=n_axes, reverse=reverse, n_comps=n_comps, top_n=top_n, log=log)
+            if meta is None:
+                return None
+            path = np.full(adata.n_obs, np.nan)
+            path[fit] = sub.obs["path"].to_numpy(dtype=float)
+            ax = np.full((adata.n_obs, n_axes), np.nan, dtype=np.float32)
+            ax[fit] = sub.obsm["X_diffmap_axes"]
+            adata.obs["path"] = path
+            adata.obsm["X_diffmap_axes"] = ax
+            return meta
     n = adata.n_obs
     if "neighbors" not in adata.uns or n <= n_comps + 1:
         _log(f">> behaviour axes skipped ({n} points, graph {'present' if 'neighbors' in adata.uns else 'missing'})")
@@ -347,11 +428,17 @@ def split_back_and_write(adata, segments, suffix: str, log=None, col_prefix: str
     cluster_col = f"{col_prefix}.{suffix}"
     umap_key    = f"X_umap.{suffix}"
 
-    codes      = adata.obs["clusters"].astype(int).to_numpy()
-    n_clusters = len(np.unique(codes))
+    # a row `find_populations` left out (a feature could not be computed) has no cluster: NaN code,
+    # like a cell outside the run's populations
+    clusters   = adata.obs["clusters"]
+    done       = clusters.notna().to_numpy()
+    codes      = np.full(adata.n_obs, np.nan)
+    codes[done] = clusters[done].astype(int).to_numpy()
+    n_clusters = len(np.unique(codes[done]))
     has_umap   = "X_umap" in adata.obsm
     _log(f">> {n_clusters} clusters; writing {cluster_col}"
-         + (f" + obsm['{umap_key}']" if has_umap else " (no UMAP)"))
+         + (f" + obsm['{umap_key}']" if has_umap else " (no UMAP)")
+         + (f"; {int((~done).sum())} row(s) left unclustered" if not done.all() else ""))
 
     uid_arr   = adata.obs["uID"].to_numpy()
     vn_arr    = adata.obs["valueName"].to_numpy()
@@ -376,11 +463,12 @@ def split_back_and_write(adata, segments, suffix: str, log=None, col_prefix: str
             view = view.add_obsm(key, sub_labels, np.asarray(mat)[mask])
         view.save()
         view.close()
-        stats = cluster_seg_stats(codes[mask])
+        stats = cluster_seg_stats(codes[mask & done])
         per_segment.append({"uID": seg["uID"], "valueName": seg["valueName"], **stats})
         _log(f"> wrote {seg['uID']}/{seg['valueName']}: {int(mask.sum())} rows")
 
-    return {"nClusters": int(n_clusters), "nTotal": int(codes.size), "perSegment": per_segment}
+    return {"nClusters": int(n_clusters), "nTotal": int(done.sum()),
+            "nUnclustered": int((~done).sum()), "perSegment": per_segment}
 
 
 def _find_gpu(adata, resolution: float, create_umap: bool, random_state: int):

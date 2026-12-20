@@ -269,6 +269,36 @@ function track_aggregate_base(col::AbstractString, direct;
 end
 
 """
+    fill_absent_level_shares!(df, bases, direct) -> df
+
+Per-track tables pooled across a set (`pop_df_multi`, `vcat(...; cols=:union)`): each image builds its
+`{base}.{level}` share columns from its OWN levels, so a level that never occurs on an image has no
+column there and its tracks read `missing`. That is a measured share of 0 — the track spent no time in
+the level — not a value that could not be computed. Sets it to 0.0 on every row where the base was
+measured (another of its share columns has a value); a row with none of them (the base is absent on
+that image, or the track had no cells) stays `missing`. Numeric aggregates (`.mean` …) are untouched.
+`bases` / `direct` as in `track_aggregate_base`.
+"""
+function fill_absent_level_shares!(df::DataFrame, bases, direct)
+    by_base = Dict{String,Vector{String}}()
+    for c in names(df)
+        b = track_aggregate_base(c, direct; cell_cols = bases)
+        b === nothing && continue
+        c[ncodeunits(b)+1:end] in _TRACK_NUM_AGG_SUFFIXES && continue
+        push!(get!(by_base, b, String[]), c)
+    end
+    has(v) = !(v isa Missing) && !(v isa Real && !isfinite(v))
+    for shares in values(by_base)
+        cols = [df[!, c] for c in shares]
+        measured = reduce((m, col) -> m .| has.(col), cols; init = falses(nrow(df)))
+        for c in shares
+            df[!, c] = [m && v isa Missing ? 0.0 : v for (m, v) in zip(measured, df[!, c])]
+        end
+    end
+    df
+end
+
+"""
     track_cell_measures(cols, motility_cols; cell_cols=nothing) -> Vector{String}
 
 Inverse of `track_props`'s column naming: given desired **track-property** column names (a gating

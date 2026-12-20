@@ -131,6 +131,7 @@ function _run_task(::ClustTracks, imgs::Vector{CciaImage}, params::Dict{String,A
     # directly; a cell base expands to the columns whose base it is (`track_aggregate_base` — the rule
     # plots use to map them back; a bare prefix match would also claim a base `{f}.x`'s columns).
     sel_bases = Set(cell_measures); present_cols = String[]
+    fill_absent_level_shares!(df, sel_bases, mot_set)   # a level absent on an image is a 0 share
     cols_of = Dict{String,Vector{String}}(f => [f] for f in popfrac)   # each pick → the columns it produced
     for f in p.clusterMeasures
         cols = f in mot_set ? (f in names(df) ? [f] : String[]) :

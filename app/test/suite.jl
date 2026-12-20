@@ -438,6 +438,7 @@ include(joinpath(@__DIR__, "suite", "channel_names_legacy_czi_renamed.jl"))   # 
 include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick_read.jl"))   # RESULT-REVIEW repro: … on the as_df read
 include(joinpath(@__DIR__, "suite", "channel_names_legacy_register.jl"))   # RESULT-REVIEW repro: … on a register output
 include(joinpath(@__DIR__, "suite", "channel_names_zen_ch_style.jl"))   # RESULT-REVIEW repro: ZEN names kept without acquisition settings
+include(joinpath(@__DIR__, "suite", "track_level_shares_pooled.jl"))   # RESULT-REVIEW repro: absent HMM level = 0 share
 include(joinpath(@__DIR__, "suite", "acq_camera_unlisted.jl"))   # RESULT-REVIEW repro: a camera's unlisted channels
 # test-acquisition check over a set (acq_check.jl): seeded facts, each rule firing and not
 include(joinpath(@__DIR__, "suite", "acq_check.jl"))

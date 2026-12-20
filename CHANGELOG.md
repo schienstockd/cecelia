@@ -18,6 +18,7 @@ stack. Per-tag notes are also on the
 These change results when old work is re-run:
 
 - **Turning angles** skip turns across a missing frame (~1 in 9; no HMM state there). Uncomputable **straightness** and **asphericity** are NaN, not 1. Re-run track measures, then HMM states.
+- **Cluster cells / tracks** leave out cells or tracks with an uncomputable (NaN) measure instead of clustering them as 0: no cluster, no UMAP point. Re-run clusterings on motility measures.
 - **Immunemap Zeiss/Olympus `.ims` with no file timestamps** take Immunemap's measured interval, not the requested one. Re-import, then re-run tracking measures.
 - **Population summary plots** draw one point per mouse, not per image, when the set's design names replicates. Re-open the plot (#2854).
 - **TIFFs whose pixel size has no unit** no longer pass as µm: µm tasks wait until the pixel size is set in the metadata editor.
