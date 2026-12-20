@@ -1,7 +1,7 @@
 # Motility measures — clean-room rewrite of the celltrackR port
 
-**Status:** **P2 built** (2026-12-20), branch `feat/motility-p2`. P0 (#3165) and P1 (#3166)
-merged first; P2 is its own PR. P2 runs under the clean-room rules (Decision 3). P3 waits for the maintainer.
+**Status:** **built** (2026-12-20). P0 (#3165), P1 (#3166) and P2 (#3187) merged in order; P3 is
+branch `feat/motility-p3`. The definitions live in `docs/TRACKING.md` → *Track measure definitions*.
 
 ## Goal
 
@@ -286,6 +286,16 @@ These consume the ported functions' outputs. Their interfaces don't change.
   and how much the angle measures change if steps across a gap are dropped, on the real movie. Then
   decide on the gap rule and the "can't compute" values. Each change is its own PR, and its own
   golden values come from the new definitions, no longer from celltrackR.
+
+  *As built (2026-12-20, the maintainer's decisions):* both changes in one PR, since they move the same
+  measures and need one re-run. A turn next to a step that is not one frame long is NaN (`Track`
+  carries its frame interval; the task passes the time step). "Can't compute" is NaN everywhere
+  except the true zeros of one position (length, duration, displacement, max displacement). Also: a
+  contiguous span breaks at two positions on one frame (MSD and autocorrelation), `track_order_index` uses
+  `_frames_apart` (#3186), and the spec no longer says `vec_angle` is exported. The celltrackR
+  goldens keep celltrackR's values and assert the deviations. Measured on KDIeEm, J3ujwy and Qpzc4V:
+  34–59% of tracks have a gap, 8–12% of per-cell angles are dropped, a track's mean turning angle
+  moves 3–11° at the median, population medians by ≤ 1.2°; the NaN rules touched no track.
 
 ## Kill / scope criteria
 

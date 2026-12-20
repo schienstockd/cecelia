@@ -344,25 +344,34 @@ different but correct order of operations.
 at times `t₁ … tₙ` (sorted, in the task's time unit). Step `i` is `sᵢ = pᵢ₊₁ − pᵢ`, `i = 1 … n−1`.
 `|v|` is the Euclidean norm. The angle between two vectors `a`, `b` is
 `acos(clamp(â · b̂, −1, 1))` with `â = a/|a|`, and is **NaN when either has zero length**; measures
-report it in degrees.
+report it in degrees. A track also carries its **frame interval** (the task passes the image's
+time step); step `i` is **not one frame long** when `tᵢ₊₁ − tᵢ` differs from it by more than `1e-6`
+relative — it bridges a missing frame, or joins two positions at one frame. A track built without
+one (`Track(id, t, coords)`) has no such steps.
+
+**"Can't compute" is NaN.** A value is a number only where it is defined: one position has length,
+duration, displacement and max displacement 0 (true zeros), but no straightness, shape or angle.
+Two distinct positions lie on a line: their asphericity is 1, by the formula.
 
 #### Per-track measures (`live.track.*`)
 
 | Measure | Function | Definition | n = 0 | n = 1 | n = 2 | Other "can't compute" |
 |---|---|---|---|---|---|---|
 | `trackLength` | `track_length` | Σ\|sᵢ\| | NaN | 0 | | |
-| `duration` | `track_duration` | tₙ − t₁ | 0 | 0 | | |
+| `duration` | `track_duration` | tₙ − t₁ | NaN | 0 | | |
 | `speed` | `track_speed` | trackLength / duration | NaN | NaN | | NaN when duration = 0 (repeated timestamps) |
-| `displacement` | `track_displacement` | \|pₙ − p₁\| | 0 | 0 | | |
-| — | `max_displacement` | maxᵢ \|pᵢ − p₁\| | 0 | 0 | | |
-| `straightness` | `track_straightness` | displacement / trackLength (Beltman 2009's meandering index) | NaN | 1 | | **1** when trackLength = 0 |
+| `displacement` | `track_displacement` | \|pₙ − p₁\| | NaN | 0 | | |
+| — | `max_displacement` | maxᵢ \|pᵢ − p₁\| | NaN | 0 | | |
+| `straightness` | `track_straightness` | displacement / trackLength (Beltman 2009's meandering index) | NaN | NaN | | NaN when trackLength = 0 (a cell that never moved) |
 | `displacementRatio` | `track_displacement_ratio` | displacement / maxDisplacement | NaN | NaN | | NaN when maxDisplacement = 0 |
 | `outreachRatio` | `track_outreach_ratio` | maxDisplacement / trackLength | NaN | NaN | | NaN when trackLength = 0 |
 | `overallAngle` | `track_overall_angle` | angle(s₁, sₙ₋₁), degrees | NaN | NaN | **NaN** | NaN when s₁ or sₙ₋₁ has zero length |
-| `meanTurningAngle` | `track_mean_turning_angle` | mean of angle(sᵢ, sᵢ₊₁) over i = 1 … n−2, taken in radians and then converted to degrees | NaN | NaN | NaN | NaN steps (zero length) are left out of the mean; NaN only when every angle is NaN |
-| `asphericity` | `track_asphericity` | Σⱼ(λⱼ − λ̄)² / (d(d−1)λ̄²) over the eigenvalues λ of the sample covariance (n−1 denominator) of the positions, λ̄ their mean (Rudnick & Gaspari 1986) | 1 | 1 | 1 | **1** under 3 positions; NaN for d = 1 (checked first, so a 1-D track is NaN at any n); NaN when λ̄ = 0 (no spread) |
+| `meanTurningAngle` | `track_mean_turning_angle` | mean of angle(sᵢ, sᵢ₊₁) over i = 1 … n−2, taken in radians and then converted to degrees | NaN | NaN | NaN | a turn at a zero-length step or next to a step that is not one frame long is NaN and left out of the mean; NaN only when every turn is NaN |
+| `asphericity` | `track_asphericity` | Σⱼ(λⱼ − λ̄)² / (d(d−1)λ̄²) over the eigenvalues λ of the sample covariance (n−1 denominator) of the positions, λ̄ their mean (Rudnick & Gaspari 1986) | NaN | NaN | 1 | NaN for one position (no covariance), for d = 1 and when λ̄ = 0 (no spread) |
 
-`vec_angle(a, b)` is the angle above in **radians**; it is exported and has the same NaN rule.
+`overallAngle` compares the first and last step as directions, so a gap step counts there.
+`vec_angle(a, b)` is the angle above in **radians**, with the same NaN rule; it is not exported
+(`Cecelia.vec_angle`).
 `n = 0` does not reach a task (a track has at least one cell) but is defined, so a direct caller gets
 the value in the table.
 
@@ -375,16 +384,17 @@ Each value belongs to the cell **where the step ends**, so the vector has `n` en
   distance over real time.
 - **`step_turning_angles(tr)`** → `live.cell.angle`: entries 1 and 2 are NaN; entry `i ≥ 3` is
   `angle(sᵢ₋₂, sᵢ₋₁)` in degrees — the turn made at cell `i−1`, given to cell `i` so it lines up with
-  the step ending there. NaN when either step has zero length. Positions are taken as consecutive
-  whether or not a frame is missing between them.
+  the step ending there. NaN when either step has zero length or is not one frame long (it bridges a
+  missing frame, or joins two positions at one frame): a turn across a gap is measured over another
+  time than one frame interval, so it is not the same quantity.
 
 #### Ensemble diagnostics
 
 These read a cell table (`track_id`, `centroid_t` in **frames**, centroids in µm — `scale_centroids!`),
 grouped into time-sorted paths by `_track_paths` (`track_correction.jl`; untracked rows are dropped).
 Two positions are **consecutive** when their frame numbers differ by 1 (to `1e-6`). A **contiguous
-span** of `k` steps is `k + 1` positions in a row whose first and last frames differ by `k` — every
-frame in between is present.
+span** of `k` steps is `k + 1` positions in a row, each consecutive with the one before it — every
+frame in between is present once (two positions at one frame break the span).
 
 - **`track_msd(df, spatial; max_lag = 10)` → `(lag, msd, sem, n)`.** `max_lag` is raised to at least 1.
   For each lag `L = 1 … max_lag`, every pair of positions `(pₖ, pₖ₊L)` of one track that is a
@@ -394,8 +404,8 @@ frame in between is present.
   no tracks → four empty vectors. MSD as the displacement measure: Beltman 2009.
 - **`track_autocorrelation(df, spatial; max_lag = 10)` → `(lag, acor, sem, n)`.** `max_lag` is raised
   to at least 0. Per track, take the steps between consecutive positions, drop any of zero length, and
-  normalise the rest to unit vectors `ûₖ`. For lag `L = 0 … max_lag`, every pair `(ûₖ, ûₖ₊L)` whose
-  start frames differ by exactly `L` — `L` steps apart in that list and in time, so a missing frame or
+  normalise the rest to unit vectors `ûₖ`. For lag `L = 0 … max_lag`, every pair `(ûₖ, ûₖ₊L)` in one
+  contiguous run whose start frames differ by exactly `L` — `L` steps apart in that list and in time, so a missing frame or
   a zero-length step in between breaks the span — contributes `clamp(ûₖ · ûₖ₊L, −1, 1)`. `acor` is the
   mean (so lag 0 is 1), `sem` and `n` as for the MSD, lags with no pair left out.
 - **`plane_angle_profile(df, spatial; plane_z = nothing)` → `DataFrame(distance, angle)`.** 3D only:
@@ -442,8 +452,16 @@ frame in between is present.
 
 #### Where the definitions deviate from celltrackR on purpose
 
-- **`overallAngle` under 3 positions is NaN** (celltrackR: 0). With one step there is no second step
-  to turn from; the edge-case golden records celltrackR's 0 and asserts NaN.
+- **"Can't compute" is NaN** (celltrackR reports a number): `overallAngle` under 3 positions
+  (celltrackR: 0; one step has nothing to turn from), `straightness` at zero path length and
+  `asphericity` of one position (celltrackR: 1). The edge-case golden records celltrackR's values
+  and asserts NaN. Measured on three real movies (2026-12-20): no track was affected, since every track
+  had at least 3 positions and moved.
+- **A turn next to a step that is not one frame long is NaN** (celltrackR treats the positions as
+  consecutive):
+  `live.cell.angle` and `meanTurningAngle`. On two 3D T-cell movies, 58–59% of tracks have a gap,
+  11–12% of the per-cell angles are dropped, and a track's mean turning angle moves by 3–4° at the
+  median (up to 69°); the population median moves by ≤ 1.2°.
 - **A time gap is not a lag.** The MSD, the autocorrelation, the plane profile and the drift test use
   only contiguous spans; celltrackR takes a track's positions as consecutive whatever their frames.
   The two agree on gap-free tracks; the snapshot pins the gap behaviour.
