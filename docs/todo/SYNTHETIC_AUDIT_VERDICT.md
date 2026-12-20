@@ -177,6 +177,21 @@ Ranked gaps and the cheapest credible check (letters: a = committed table/labels
    the lateral line as weekly task-path floors; (b) for membrane-only multiplex.
 3. **Tracking hard cases** (3D, crossings, divisions, gaps, density): (a) planted centroid tracks as
    labels; or (c) Cell Tracking Challenge Fluo-N3DH-SIM+ (BBBC035, existence checked).
+   Added 2026-12-20, after reviewing CTC-VIII (ISBI 2027):
+   - **Scope.** SIM+ is simulated. It gives division and link truth for this row. It does not close
+     the real-image gap in `VALIDATION_RECORD_PLAN.md` (gap 1).
+   - **Measures.** Report the score as CTC DET / TRA / LNK, plus branching correctness for divisions
+     (<https://celltrackingchallenge.net/evaluation-methodology/>). The CTC evaluation software reads
+     CTC-format results (mask TIFFs plus `res_track.txt`). Cecelia has no writer for that format, and
+     `TRACK_SCHEME_PLAN.md` decided not to adopt it for editing. So scoring needs either an export
+     for evaluation only, or the measures implemented again.
+   - **Terms.** BBBC035 is licensed CC BY 3.0 "with permission", but its page also says CTC's dataset
+     conditions apply. CTC forbids copying its datasets and needs permission for use outside the
+     challenge. Download it per run, don't commit it, and ask the organisers before publishing
+     scores. Its ground-truth zip hasn't been checked for lineage. The CTC page says simulated sets
+     carry a full lineage.
+   - CTC-VIII's own new track scores synthetic segmentation training data. That isn't this plan's
+     claim, so nothing else is taken from it.
 4. **Behaviour**: (a) planted state schedule and behaviour groups; assert switch times and track-cluster ARI.
 5. **Groups × replicates → comparison**: (a) a per-image table with a planted effect and a planted null
    through the board stats path.
