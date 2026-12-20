@@ -150,8 +150,11 @@ function isNavDisabled(item: NavItem): boolean {
       <RouterLink v-for="(row, i) in rows" :key="row.route + i" :to="row.route" class="nav-item flow-row"
                   :class="{ 'flow-optional': row.optional }" :style="row.group ? stageStyle(row.group) : undefined"
                   v-tooltip.right="row.next ? `Next: ${flowTip(row)}` : flowTip(row)" @click="pickRowFunction(row)">
-        <span :class="['cc-dot', dotClass(FLOW_TONE[row.status])]" :style="FLOW_TONE[row.status] ? undefined : { visibility: 'hidden' }" />
-        <span class="nav-label">{{ row.label }}<i v-if="row.next" class="pi pi-arrow-right flow-next" aria-label="next" /></span>
+        <!-- the next row's arrow takes the status dot's slot, so it costs no width: inline after the label
+             it wrapped the row onto two lines on the 190px sidebar. The count still says how far along it is. -->
+        <i v-if="row.next" class="pi pi-arrow-right flow-next" aria-label="next" />
+        <span v-else :class="['cc-dot', dotClass(FLOW_TONE[row.status])]" :style="FLOW_TONE[row.status] ? undefined : { visibility: 'hidden' }" />
+        <span class="nav-label">{{ row.label }}</span>
         <span class="flow-count cc-readout cc-fs-xs">{{ flowCount(row) }}</span>
       </RouterLink>
 
@@ -236,7 +239,11 @@ function isNavDisabled(item: NavItem): boolean {
 .place-next { position: absolute; top: -1px; right: -2px; font-size: var(--cc-fs-3xs); color: var(--cc-accent); }
 .flow-recipe { display: flex; align-items: center; padding: 0.35rem 0.6rem 0.1rem; min-width: 0; }
 .flow-optional .nav-label { color: var(--cc-text-dim); }
-.flow-next { margin-left: 0.4rem; color: var(--cc-accent); font-size: var(--cc-fs-xs); }
+/* sits in the dot's slot: same box width as `.cc-dot`, so labels stay aligned */
+.flow-next { flex-shrink: 0; width: 7px; display: flex; justify-content: center;
+             color: var(--cc-accent); font-size: var(--cc-fs-xs); }
+/* a flow row is always one line: a long label ellipsises rather than pushing the count down */
+.flow-row .nav-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flow-count { flex-shrink: 0; margin-left: auto; }
 .flow-others { padding: 0.75rem 0.85rem 0.25rem; }
 
