@@ -222,6 +222,27 @@ end
     @test m.n[2] == 1 && m.msd[2] ≈ 4.0                # lag 2 is 0→2 alone
 end
 
+@testset "track_msd — two positions at one frame break the span" begin
+    # frames 1, 1, 3 (docs/TRACKING.md → Ensemble diagnostics: every position one frame after the one
+    # before it). The first and last frames differ by 2 over two steps, but frame 2 is missing, so no
+    # pair is a contiguous span: no lag has a sample.
+    df = _diag_df([1 => [(1.0, 0.0, 0.0), (1.0, 0.5, 0.0), (3.0, 2.0, 0.0)]])
+    @test isempty(track_msd(df, _DIAG_XY; max_lag = 3).lag)
+    # and a fourth position at frame 4 gives exactly one span, 3 → 4
+    df4 = _diag_df([1 => [(1.0, 0.0, 0.0), (1.0, 0.5, 0.0), (3.0, 2.0, 0.0), (4.0, 3.0, 0.0)]])
+    m = track_msd(df4, _DIAG_XY; max_lag = 3)
+    @test m.lag == [1.0] && m.n == [1] && m.msd ≈ [1.0]
+end
+
+@testset "track_autocorrelation — two positions at one frame break the span" begin
+    # frames 1, 2, 2, 3: the steps 1→2 and (second) 2→3 start one frame apart, but the two positions at
+    # frame 2 break the run (docs/TRACKING.md → Ensemble diagnostics), so they are no lag-1 pair; the
+    # steps are perpendicular, so counting them would add a 0 to the lag-1 mean
+    df = _diag_df([1 => [(1.0, 0.0, 0.0), (2.0, 1.0, 0.0), (2.0, 5.0, 5.0), (3.0, 5.0, 6.0)]])
+    a = track_autocorrelation(df, _DIAG_XY; max_lag = 2)
+    @test a.lag == [0.0] && a.n == [2]
+end
+
 @testset "track_msd — stationary and untracked" begin
     still = _diag_df([1 => [(t, 5.0, 5.0) for t in 0:5]])
     m = track_msd(still, _DIAG_XY; max_lag = 3)

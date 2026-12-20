@@ -17,6 +17,7 @@ stack. Per-tag notes are also on the
 
 These change results when old work is re-run:
 
+- **Track turning angles** skip turns across a missing frame (`live.cell.angle`, `meanTurningAngle`): on gap-closed movies about 1 angle in 9 is dropped, a track's mean moves a few degrees, and HMM states leave those cells without a state. **Straightness** of a cell that never moved and **asphericity** of a single position are NaN, not 1. Re-run tracking measures, then HMM states.
 - **Immunemap Zeiss/Olympus `.ims` with no file timestamps** take Immunemap's measured interval, not the requested one. Re-import, then re-run tracking measures.
 - **Population summary plots** draw one point per mouse, not per image, when the set's design names replicates. Re-open the plot (#2854).
 - **TIFFs whose pixel size has no unit** no longer pass as µm: µm tasks wait until the pixel size is set in the metadata editor.

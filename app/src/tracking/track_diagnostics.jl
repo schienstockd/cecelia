@@ -329,7 +329,7 @@ against it, never against 0. Frames with fewer than two steps are omitted.
 function track_order_index(df::DataFrame, spatial::Vector{String})
     acc = Dict{Float64,Tuple{Vector{Float64},Float64,Float64,Int}}()
     for (_, p) in _track_paths(df, spatial), i in 1:(length(p) - 1)
-        isapprox(p[i + 1][1] - p[i][1], 1.0; atol = 1e-6) || continue
+        _frames_apart(p[i][1], p[i + 1][1], 1) || continue
         v = p[i + 1][2] .- p[i][2]
         m = sqrt(sum(v .^ 2))
         m > 0 || continue

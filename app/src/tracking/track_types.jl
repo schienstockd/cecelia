@@ -7,7 +7,12 @@ struct Track
     id::Int
     t::Vector{Float64}       # physical time (frame_index × time_step)
     coords::Matrix{Float64}  # n_steps × n_dims; physical space (px × pixel_res); columns = TRACK_AXES
+    frame_interval::Float64  # time between frames, in t's unit; NaN = unknown (no step is a gap)
 end
+
+# Without a frame interval no step can be told to bridge a missing frame: every step counts as one
+# frame (docs/TRACKING.md → *Track measure definitions*, Notation).
+Track(id::Integer, t::AbstractVector, coords::AbstractMatrix) = Track(Int(id), t, coords, NaN)
 
 # The axis order of `Track.coords` columns (present axes only: a 2D track has x, y). The loader reads
 # the centroids in THIS order and every consumer that needs a particular axis looks it up here

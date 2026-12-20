@@ -76,7 +76,7 @@ function _load_tracks_with_labels(props_path::String,
         t_vec     = [r[1] for r in sorted]
         coord_mat = Matrix{Float64}(reduce(hcat, [r[2] for r in sorted])')
         lbls      = [r[3] for r in sorted]
-        (Track(tid, t_vec, coord_mat), lbls)
+        (Track(tid, t_vec, coord_mat, Float64(time_step)), lbls)
     end
 end
 
@@ -175,7 +175,7 @@ end
 # in-plane: keep the x, y columns (by name, via TRACK_AXES), drop z
 _collapse_to_2d(tr::Track)::Track =
     size(tr.coords, 2) <= 2 ? tr :
-        Track(tr.id, tr.t, tr.coords[:, _track_axis_cols(size(tr.coords, 2), :x, :y)])
+        Track(tr.id, tr.t, tr.coords[:, _track_axis_cols(size(tr.coords, 2), :x, :y)], tr.frame_interval)
 
 _lag1(prev::Vector{Float64}, next::Vector{Float64})::Float64 =
     length(prev) < 3 ? NaN : cor(prev, next)

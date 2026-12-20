@@ -10,14 +10,23 @@ using LinearAlgebra: norm
     StepTable
 
 The `n − 1` steps of a track with `n` positions in `d` dimensions: `vectors` (`(n−1) × d`, row `i`
-is `sᵢ = pᵢ₊₁ − pᵢ`), their Euclidean `lengths` and time deltas `dt` (`tᵢ₊₁ − tᵢ`). A track with
-fewer than two positions has an empty table.
+is `sᵢ = pᵢ₊₁ − pᵢ`), their Euclidean `lengths`, time deltas `dt` (`tᵢ₊₁ − tᵢ`) and `gap`: true where
+the step is not one frame long — it bridges a missing frame, or joins two positions at one frame. A
+track with fewer than two positions has an empty table.
 """
 struct StepTable
     vectors::Matrix{Float64}
     lengths::Vector{Float64}
     dt::Vector{Float64}
+    gap::BitVector
 end
+
+# A step is not one frame long when its time differs from the frame interval by more than the relative
+# tolerance (`t` is frame × interval in floating point): longer bridges a missing frame, shorter joins
+# two positions at one frame. An unknown interval (NaN, or not positive) marks no step.
+_is_gap_step(dt::Real, frame_interval::Real)::Bool =
+    isfinite(frame_interval) && frame_interval > 0 &&
+    abs(dt - frame_interval) > frame_interval * _FRAME_TOL
 
 """
     step_table(tr::Track) -> StepTable
@@ -30,6 +39,7 @@ function step_table(tr::Track)::StepTable
     vectors = Matrix{Float64}(undef, m, d)
     lengths = Vector{Float64}(undef, m)
     dt = Vector{Float64}(undef, m)
+    gap = falses(m)
     @inbounds for i in 1:m
         s2 = 0.0
         for j in 1:d
@@ -39,8 +49,9 @@ function step_table(tr::Track)::StepTable
         end
         lengths[i] = sqrt(s2)
         dt[i] = tr.t[i + 1] - tr.t[i]
+        gap[i] = _is_gap_step(dt[i], tr.frame_interval)
     end
-    StepTable(vectors, lengths, dt)
+    StepTable(vectors, lengths, dt, gap)
 end
 
 n_step_rows(st::StepTable) = length(st.lengths)
@@ -74,6 +85,11 @@ end
 
 _vec_angle_deg(a, b) = rad2deg(vec_angle(a, b))
 
+# The turn between consecutive steps `i` and `i + 1`, in radians: NaN when either has zero length or is
+# not one frame long (a turn across a gap is measured over another time than one frame interval).
+_turn_angle(st::StepTable, i::Int)::Float64 =
+    (st.gap[i] || st.gap[i + 1]) ? NaN : _step_angle(st, i, i + 1)
+
 """
     step_speeds(tr::Track) -> Vector{Float64}
 
@@ -96,15 +112,16 @@ end
 
 `live.cell.angle`, degrees: one value per position. Entries 1 and 2 are `NaN`; entry `i ≥ 3` is the
 angle between `sᵢ₋₂` and `sᵢ₋₁` — the turn made at cell `i − 1`, given to cell `i` so it lines up with
-the step ending there. `NaN` when either step has zero length. Positions are taken as consecutive
-whether or not a frame is missing between them. docs/TRACKING.md → *Track measure definitions*
-(Per-step values); Beltman et al. 2009, doi:10.1038/nri2638.
+the step ending there. `NaN` when either step has zero length or is not one frame long (it bridges
+a missing frame, or joins two positions at one frame).
+docs/TRACKING.md → *Track measure definitions* (Per-step values); Beltman et al. 2009,
+doi:10.1038/nri2638.
 """
 function step_turning_angles(tr::Track)::Vector{Float64}
     st = step_table(tr)
     out = fill(NaN, n_steps(tr))
     for i in 3:n_steps(tr)
-        out[i] = rad2deg(_step_angle(st, i - 2, i - 1))
+        out[i] = rad2deg(_turn_angle(st, i - 2))
     end
     out
 end
@@ -127,4 +144,15 @@ function _consecutive_steps(path::AbstractVector)
         _frames_apart(f1, f2, 1) && push!(out, (f1, p1, p2 .- p1))
     end
     out
+end
+
+"""For each position of a time-sorted path, the index of its contiguous run: a run continues while
+each position is exactly one frame after the one before it, so a missing frame or two positions at
+one frame start a new run."""
+function _contiguous_runs(path::AbstractVector)::Vector{Int}
+    run = ones(Int, length(path))
+    for i in 2:length(path)
+        run[i] = run[i - 1] + (_frames_apart(path[i - 1][1], path[i][1], 1) ? 0 : 1)
+    end
+    run
 end

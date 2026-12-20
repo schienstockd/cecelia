@@ -25,7 +25,7 @@ Per position `i` of one track (`t` in physical time, `coords` `n × dims` in µm
 positions with `t_i − window ≤ t_j ≤ t_i` — the window ENDING at `i`:
 - `speed` = path length ÷ the window's time span (µm per time unit of `t`);
 - `displacement` = distance between the window's first and last position;
-- `straightness` = displacement ÷ path length (1 when nothing moved);
+- `straightness` = displacement ÷ path length (`NaN` when nothing moved);
 each by `track_speed` / `track_displacement` / `track_straightness` on the window as a sub-track.
 
 Every value spans EXACTLY `window`: the window needs a position at its start (`t_i − window`), so one

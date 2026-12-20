@@ -679,13 +679,13 @@ end
     @test Cecelia.track_straightness(one)      ≈ 1.0          # straight by definition
     @test isnan(Cecelia.track_overall_angle(one))            # n<3
     @test isnan(Cecelia.track_mean_turning_angle(one))
-    @test Cecelia.track_asphericity(one)       == 1.0         # under 3 positions: 1 by definition
+    @test Cecelia.track_asphericity(one)       ≈ 1.0          # two distinct points lie on a line
 
     # single-position track: no div-by-zero, sane fallbacks
     pt = Track(1, [0.0], reshape([0.0, 0, 0], 1, 3))
     @test Cecelia.track_length(pt)        == 0.0
     @test isnan(Cecelia.track_speed(pt))                     # duration 0
-    @test Cecelia.track_straightness(pt)  == 1.0             # length 0 → 1
+    @test isnan(Cecelia.track_straightness(pt))              # length 0: 0/0 (celltrackR: 1)
     @test isnan(Cecelia.track_displacement_ratio(pt))        # maxDisplacement 0
 
     # zero net displacement (returns to origin): straightness 0, no div-by-zero
@@ -750,8 +750,15 @@ end
     for (name, tr, exp, speeds, angles) in cases
         @testset "$name" begin
             for (k, v) in exp
-                # the one deviation: under 3 positions the overall angle is NaN, not celltrackR's 0
-                k == "overallAngle" && size(tr.coords, 1) < 3 && (@test isnan(fns[k](tr)); continue)
+                # the deviations (docs/TRACKING.md → *Where the definitions deviate from celltrackR on
+                # purpose*): where celltrackR reports a made-up value for "can't compute", the
+                # expected value is NaN — the overall angle under 3 positions (celltrackR: 0),
+                # straightness at zero path length and asphericity of one position (celltrackR: 1)
+                n_pos = size(tr.coords, 1)
+                deviates = (k == "overallAngle" && n_pos < 3) ||
+                           (k == "straightness" && Cecelia.track_length(tr) == 0) ||
+                           (k == "asphericity" && n_pos < 2)
+                deviates && (@test isnan(fns[k](tr)); continue)
                 atol = occursin("Angle", k) ? 1e-4 : 1e-6
                 @test same(fns[k](tr), Float64(v); atol = atol)
             end
@@ -764,6 +771,45 @@ end
             @test all(isnan, sa[1:min(2, end)])
             @test all(same.(sa[3:end], angles; atol = 1e-4))
         end
+    end
+    # A turn across a missing frame is no turning angle (docs/TRACKING.md → *Per-step values*). With
+    # its frame interval known (1), GAP's second step (t 1 → 3) bridges frame 2: the turns either
+    # side of it are NaN and only the turn between s₃ = (0,1,0) and s₄ = (1,0,0), 90°, is left. The
+    # overall angle, angle(s₁, s₄) = 45°, and every distance and speed are as without a frame interval.
+    @testset "GAP with its frame interval" begin
+        gap = Cecelia.Track(1, [0.0, 1, 3, 4, 5], [0.0 0 0; 1 1 0; 3 1 1; 3 2 1; 4 2 1], 1.0)
+        sa = Cecelia.step_turning_angles(gap)
+        @test all(isnan, sa[1:4]) && isapprox(sa[5], 90.0; atol = 1e-4)
+        @test isapprox(Cecelia.track_mean_turning_angle(gap), 90.0; atol = 1e-4)
+        @test isapprox(Cecelia.track_overall_angle(gap), 45.0; atol = 1e-4)
+        @test isapprox(Cecelia.track_length(gap), 5.6502815399; atol = 1e-6)
+        @test all(same.(Cecelia.step_speeds(gap)[2:end],
+                        [1.4142135624, 1.1180339887, 1.0, 1.0]; atol = 1e-6))
+        # every turn of a gap-free track is kept: the same track without the gap, at frames 0 … 4
+        nogap = Cecelia.Track(1, [0.0, 1, 2, 3, 4], gap.coords, 1.0)
+        @test count(!isnan, Cecelia.step_turning_angles(nogap)) == 3
+    end
+    # docs/TRACKING.md → Notation: a step is a gap when it takes longer than the frame interval by more
+    # than 1e-6 relative; an interval that is not a positive number is unknown, so no step is a gap.
+    @testset "the gap rule's edges" begin
+        c = [0.0 0 0; 1 0 0; 1 1 0; 2 1 0]
+        on_tol = Cecelia.Track(1, [0.0, 1.000001, 2.000001, 3.000001], c, 1.0)  # first step = 1 + 1e-6
+        @test !Cecelia.step_table(on_tol).gap[1]
+        @test count(!isnan, Cecelia.step_turning_angles(on_tol)) == 2
+        zero_fi = Cecelia.Track(1, [0.0, 1, 3, 4], c, 0.0)
+        @test !any(Cecelia.step_table(zero_fi).gap)
+        @test count(!isnan, Cecelia.step_turning_angles(zero_fi)) == 2
+        # two positions at one frame: the step between them is not one frame long, so the turns
+        # either side of it are NaN, as across a missing frame
+        same_t = Cecelia.Track(1, [0.0, 1, 1, 2], c, 1.0)
+        @test Cecelia.step_table(same_t).gap == [false, true, false]
+        @test all(isnan, Cecelia.step_turning_angles(same_t))
+    end
+    # docs/TRACKING.md → Per-track measures: speed is NaN when the duration is 0 (repeated timestamps);
+    # straightness is displacement / trackLength, a number whenever trackLength > 0.
+    @testset "speed at zero duration, straightness at unit length" begin
+        @test isnan(Cecelia.track_speed(Cecelia.Track(1, [5.0, 5.0], [0.0 0; 1 0])))
+        @test Cecelia.track_straightness(Cecelia.Track(1, [0.0, 1.0], [0.0 0; 1 0])) == 1.0
     end
 end
 

@@ -102,7 +102,8 @@ function _snapshot_tracks(df, spatial)
         sub = df[df.track_id .== tid, :]
         o = sortperm(sub.centroid_t)
         coords = hcat((Float64.(sub[o, "centroid_$c"]) for c in spatial)...)
-        push!(out, (Cecelia.Track(Int(tid), Float64.(sub.centroid_t[o]), coords), Int.(sub.label[o])))
+        # `centroid_t` is in frames here, so the frame interval is 1: a missing frame is a gap
+        push!(out, (Cecelia.Track(Int(tid), Float64.(sub.centroid_t[o]), coords, 1.0), Int.(sub.label[o])))
     end
     out
 end

@@ -28,7 +28,8 @@ end
     track_msd(df, spatial; max_lag = 10) -> (lag, msd, sem, n)
 
 Mean squared displacement per lag `L = 1 … max_lag` frames (`max_lag` raised to at least 1): every
-pair of positions of one track that spans `L` contiguous frames contributes `|pₖ₊L − pₖ|²`, all
+pair of positions of one track that spans `L` contiguous frames (each position one frame after the
+one before it, `_contiguous_runs`) contributes `|pₖ₊L − pₖ|²`, all
 overlapping pairs of every track pooled. `msd` is their mean, `n` their count, `sem` from
 `_sem_from_moments` (NaN under 2 samples). Lags with no pair are left out; no tracks → four empty
 vectors. docs/TRACKING.md → *Track measure definitions* (Ensemble diagnostics); MSD as the
@@ -39,9 +40,10 @@ function track_msd(df::DataFrame, spatial::Vector{String}; max_lag::Int = 10)
     s = zeros(L); s2 = zeros(L); cnt = zeros(Int, L)
     for (_, path) in _sorted_paths(df, spatial)
         n = length(path)
+        run = _contiguous_runs(path)
         for k in 1:(n - 1), lag in 1:min(L, n - k)
-            (fa, pa) = path[k]; (fb, pb) = path[k + lag]
-            _frames_apart(fa, fb, lag) || continue
+            run[k] == run[k + lag] || continue
+            (_, pa) = path[k]; (_, pb) = path[k + lag]
             x = sum(j -> (pb[j] - pa[j])^2, eachindex(pa, pb); init = 0.0)
             s[lag] += x; s2[lag] += x * x; cnt[lag] += 1
         end
@@ -55,7 +57,8 @@ end
 
 Step-direction autocorrelation per lag `L = 0 … max_lag` (`max_lag` raised to at least 0). Per track,
 the steps between consecutive positions, zero-length ones dropped, as unit vectors `ûₖ`; every pair
-`(ûₖ, ûₖ₊L)` whose start frames differ by exactly `L` contributes `clamp(ûₖ · ûₖ₊L, −1, 1)`. `acor`
+`(ûₖ, ûₖ₊L)` in one contiguous run (`_contiguous_runs`) whose start frames differ by exactly `L`
+contributes `clamp(ûₖ · ûₖ₊L, −1, 1)`. `acor`
 is the mean (lag 0 is 1), `sem` and `n` as for [`track_msd`], lags with no pair left out.
 docs/TRACKING.md → *Track measure definitions* (Ensemble diagnostics); Beltman et al. 2009,
 doi:10.1038/nri2638.
@@ -64,15 +67,18 @@ function track_autocorrelation(df::DataFrame, spatial::Vector{String}; max_lag::
     L = max(max_lag, 0)
     s = zeros(L + 1); s2 = zeros(L + 1); cnt = zeros(Int, L + 1)
     for (_, path) in _sorted_paths(df, spatial)
-        starts = Float64[]; units = Vector{Float64}[]
-        for (f, _, v) in _consecutive_steps(path)
+        run = _contiguous_runs(path)
+        starts = Float64[]; runs = Int[]; units = Vector{Float64}[]
+        for i in 1:(length(path) - 1)
+            run[i] == run[i + 1] || continue                 # not one frame apart
+            v = path[i + 1][2] .- path[i][2]
             len = norm(v)
             len == 0 && continue
-            push!(starts, f); push!(units, v ./ len)
+            push!(starts, path[i][1]); push!(runs, run[i]); push!(units, v ./ len)
         end
         m = length(units)
         for k in 1:m, lag in 0:min(L, m - k)
-            _frames_apart(starts[k], starts[k + lag], lag) || continue
+            runs[k] == runs[k + lag] && _frames_apart(starts[k], starts[k + lag], lag) || continue
             x = clamp(dot(units[k], units[k + lag]), -1.0, 1.0)
             s[lag + 1] += x; s2[lag + 1] += x * x; cnt[lag + 1] += 1
         end
