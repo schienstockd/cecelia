@@ -1352,7 +1352,8 @@ function api_viewer_overlays(req::HTTP.Request)
         # reads a column's scale through the same `_cb_scale_of`.
         scale = used === nothing ? nothing : _cb_scale_of([vals], used; kind_col = df[!, used],
                                                           feature = tv === nothing && !(used in obs))
-        kind = scale === nothing ? nothing : (scale.continuous ? "numeric" : "categorical")
+        # `track`: a track id, each cell its ribbon's colour (`track_id_colour`, the viewer's `trackIdHex`)
+        kind = scale === nothing ? nothing : scale.track ? "track" : (scale.continuous ? "numeric" : "categorical")
         levels = kind == "categorical" ? scale.levels : nothing
         range_ = (kind == "numeric" && scale.range !== nothing) ? collect(scale.range) : nothing
         # A cluster column with cluster populations draws the populations' colours (an id in none = no

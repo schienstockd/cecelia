@@ -111,7 +111,7 @@ import ViewerCropBar from '../components/ViewerCropBar.vue'
 import { debouncedSave } from '../utils/debouncedSave'
 import { isViewerOom } from '../utils/gpuErrors'
 import {
-  overlaysUrl, buildPointBufferLayers,
+  overlaysUrl, buildPointBufferLayers, trackHeadLayers, popDotCount, type PointLayer,
   buildMultiTrackBuffer, filterPayloadByLabels, filterPayloadByTracks,
   filterPayloadByTrackSource, appendSkeletonLines, skeletonsUrl, SKELETON_BY_TYPE, spatialGraphsUrl, graphCoversFrame, graphEdgesBetween, regionEdgesUrl,
   type SkeletonPayload, type SpatialGraphPayload, type RegionEdgePayload, type OverlayPayload, type OverlayPop, type PointBuffer, type SegmentBuffer,
@@ -1155,12 +1155,8 @@ function rebuildOverlays() {
   const dimmed = spec.dimUntracked, dropped = spec.hideUntracked
   // the viewer's pick selection: the dots outside it dim, so the picked cells stand out
   const picked = pickLayerSelections(pickSelection.value, popLayers.value.map(l => l.vn))
-  points = buildPointBufferLayers(popLayers.value.map((l, i) => ({ payload: l.payload, hidden: layerHidden(l),
-                                                             dimUntracked: dimmed.includes(l.vn),
-                                                             hideUntracked: dropped.includes(l.vn),
-                                                             selected: picked[i] })),
-                                 meta.value, POPULATION_PALETTE)
-  pointCount.value = points.count
+  const pointLayers: PointLayer[] = popLayers.value.map((l, i) => ({ payload: l.payload, hidden: layerHidden(l),
+    dimUntracked: dimmed.includes(l.vn), hideUntracked: dropped.includes(l.vn), selected: picked[i] }))
   // Track ribbons are drawn from EVERY ticked vn's own payload (see `trackPayloads`), not from the
   // population layers — one Tracks layer per segmentation, several at once. P7 of
   // docs/todo/VIEWER_CONTROLS_SPLIT_PLAN.md.
@@ -1229,7 +1225,7 @@ function rebuildOverlays() {
     // trackclust pops (empty payload → not cached) still shows the plain ribbon.
     if (trackclustOn && trackclustPayloads.value.has(vn)) continue
     const p = narrowByHighlight(vn, payload, { allowFallback: true })
-    if (p) sources.push({ vn, payload: p, colour: overrides[vn] })
+    if (p) sources.push({ vn, payload: p, colour: overrides[vn], heads: true })  // head dots: `trackHeadLayers`
   }
   // Cell-track ribbons: every population layer's track-drawable pops — every segmentation, every pop
   // type that is on, not just the pop manager's. Same suppression rule as the per-vn plain ribbons
@@ -1304,11 +1300,15 @@ function rebuildOverlays() {
     segments = result.segments
     trackSources.value = result.sources
     trackSpeedRange.value = result.speedRange
+    // the per-segmentation tracks' head dots, after the populations' — a cell a pop draws keeps its dot
+    pointLayers.push(...trackHeadLayers(result.heads, sources, popLayers.value.map(l => ({ ...l, hidden: layerHidden(l) }))))
   } else {
     segments = EMPTY_SEGMENTS
     trackSources.value = []
     trackSpeedRange.value = null
   }
+  points = buildPointBufferLayers(pointLayers, meta.value, POPULATION_PALETTE)
+  pointCount.value = popDotCount(points.count, pointLayers)
   // the skeletons ride in the same buffer, after the tracks (`appendSkeletonLines`)
   segments = appendSkeletonLines(segments, [...shownSkeletons(), ...shownGraphs(), ...shownEdges()], meta.value)
   segCount.value = segments.count
