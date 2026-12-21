@@ -112,7 +112,11 @@ take today):
    has run) → fill up to D1's 4 running sessions (`claude agents --json`, background and busy):
    first the sessions the limit or an API error stopped whose reset or backoff has passed
    (`park.resume_limited`, the same checks and caps), then waiting records in parked order (`park.release`, one record at a time).
-6. **Parked work done** (or D9's fix turn) →
+   If none of it would start (each crashed on start, or Claude's background service refuses new
+   sessions) and none is running, go on to step 6 (2026-12-22). The cost, against
+   D2: a passing failure lets that night's weekly pass or fix go ahead of the parked queue. Parked work
+   then waits for the pass, and from 00:45 for the fix window too (D9), which can cost it the night.
+6. **Parked work done** (or D9's fix turn, or nothing parked would start) →
    - Tuesday night (or overdue), the weekly pass not done since Tuesday, not running, not started
      tonight and started fewer than 3 times this week → start it
      (`systemctl --user start --no-block weekly-judge.service`).

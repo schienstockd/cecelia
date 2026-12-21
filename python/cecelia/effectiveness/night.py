@@ -17,7 +17,7 @@ order the maintainer chose (docs/todo/NIGHT_SCHEDULER_PLAN.md, decisions D1–D9
   4. parked work: up to `MAX_PARKED` sessions run at once (D1); sessions the limit or an API error
      stopped first, then waiting records, oldest parked first (D5, D8). From `FIX_START` (00:45) until
      tonight's fix has run, no parked session starts and those still running don't hold the fix (D9);
-  5. once parked work is done: Tuesday's weekly pass (D2), else the nightly fix, once a night, not
+  5. once parked work is done, or none of it would start (`park._launch`): Tuesday's weekly pass (D2), else the nightly fix, once a night, not
      while a hand-started `--auto` run is alive (D7).
 - **Day**: only sessions whose run started by day (an ask run at once, a release by hand) are
   resumed after a limit, as `park-resume.timer` did all day; night work waits for 20:00 (D5).
@@ -313,18 +313,22 @@ def tick(now: _dt.datetime | None = None, *, systemd: Systemd | None = None, run
                 return say("wait-weekly", "the overdue weekly pass waits for the cron lock; nothing else starts")
             if systemd.start(WEEKLY_UNIT):
                 return say("weekly", f"started the overdue weekly pass (Tuesday {tuesday}, run {weekly_runs + 1})")
+    none_started = False
     if state.pending and not weekly_running and not fix_turn:
         slots = MAX_PARKED - state.running
         if slots <= 0:
             return say("wait-parked", f"{state.running} parked session(s) running, {state.pending} waiting their turn")
         went: list[str] = []
-        park.resume_limited(parked_folder, run=run, out=out, now=now, home=home, limit=slots, went=went)
-        if len(went) < slots:
-            park.release(parked_folder, run=run, out=out, limit=slots - len(went), went=went)
-        return say("parked", f"started {len(went)} parked session(s); {state.running} were running")
-    if (state.running or state.pending) and not fix_turn:
+        refused = park.resume_limited(parked_folder, run=run, out=out, now=now, home=home, limit=slots, went=went)
+        if not refused and len(went) < slots:   # the service refusing one start refuses them all
+            park.release(parked_folder, run=run, out=out, limit=slots - len(went), went=went, home=home)
+        if went or state.running:
+            return say("parked", f"started {len(went)} parked session(s); {state.running} were running")
+        none_started = True   # no parked work is going on, so it doesn't hold what comes after it (D3)
+    if (state.running or state.pending) and not fix_turn and not none_started:
         return say("wait-parked", f"{state.running} parked session(s) running, {state.pending} waiting")
     done = ("parked work done" if not (state.running or state.pending) else
+            f"no parked session would start ({state.pending} waiting)" if none_started else
             f"past {FIX_START:%H:%M}, parked work no longer holds the fix ({state.running} running, {state.pending} waiting)")
 
     if weekly_running:
