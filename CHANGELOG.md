@@ -39,6 +39,7 @@ These change results when old work is re-run:
 - **Methods report**: new Images and Models sections; each step states its engine version, device and seed, a hand correction its edits. Gated populations keep their segmentation.
 - **Board legends** state an image strip's display ranges; a strip frame coloured by a continuous measure shows a colour bar; **Save image** names its channels on the PNG.
 - **Cluster tracks / cells → Transformation → Only these**: log just the picked measures (speed, displacement), not angles. Empty logs all, as before.
+- **Clipped cells**: Measure labels counts the cells with voxels at a channel's detector ceiling ("17 of 2400 cells have clipped intensity in CD8", a QC note) and stores each cell's count (`clipped_voxels_<c>`) to filter on. Channels the import found clipped, measured from the default image.
 
 ### Changed
 

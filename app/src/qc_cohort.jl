@@ -52,7 +52,10 @@ const COHORT_METRICS = Dict{String,Vector{String}}(
     "segment.cellpose"           => ["nCells"],
     "segment.coastal"            => ["nCells"],
     "segment.importLabels"       => ["nCells"],
-    "segment.measureLabels"      => ["nCells"],
+    # `maxClippedCellFrac`: the worst channel's share of cells with clipped voxels (qc/clipped_cells.jl)
+    # — an acquisition property like the import's clipping metrics, so an image far above its session
+    # peers is the relative signal its info-only finding leaves to the cohort.
+    "segment.measureLabels"      => ["nCells", "maxClippedCellFrac"],
     "segment.afCells"            => ["nCorrected", "sameDyeAfter"],
     # optical-flow training: one model per image, so the cohort question is whether a movie trained
     # like its peers. `finalLoss` is only comparable within a set trained at the same weights and

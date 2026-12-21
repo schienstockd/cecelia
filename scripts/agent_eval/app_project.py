@@ -25,7 +25,7 @@ import string
 from cecelia.utils import vn_versioning
 from cecelia.utils.atomic_io import write_json_atomic
 from cecelia.utils.label_props_utils import LabelPropsView
-from cecelia.utils.measure_utils import MEASURE_OBS_COLUMNS
+from cecelia.utils.measure_utils import is_measure_obs_column
 
 _ALPHABET = string.ascii_letters + string.digits
 # the run's own provenance, not the source's: re-derived by whatever the agent runs
@@ -149,9 +149,10 @@ def measured_run_log(src_img_dir: pathlib.Path, label_sets) -> list[dict]:
 def strip_to_measured(h5ad: pathlib.Path) -> None:
     """Leave a copied cell table as segmenting + measuring wrote it: the measured features (X/var,
     less the AF-corrected ones), spatial and temporal obsm, and only the obs columns measuring writes
-    (`MEASURE_OBS_COLUMNS`); clusters, regions, neighbourhoods and gates' pops were all made later."""
+    (`is_measure_obs_column`: the pass key, clipped-voxel counts); clusters, regions, neighbourhoods
+    and gates' pops were all made later."""
     v = LabelPropsView(str(h5ad))
-    v.drop_obs([c for c in v.adata.obs.columns if c not in MEASURE_OBS_COLUMNS])
+    v.drop_obs([c for c in v.adata.obs.columns if not is_measure_obs_column(c)])
     v.drop_obsm([k for k in v.obsm_keys() if k.startswith(_EMBEDDING_PREFIX)])
     v.set_vars({}, drop_prefix=_AF_VAR_PREFIX).save()
 
