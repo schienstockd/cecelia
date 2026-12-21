@@ -295,6 +295,10 @@ function api_canvas_add(body_bytes::Vector{UInt8})
         resolved = Any[]
         units = expand_workbench_units(proj, get(body, :plots, nothing); page, resolved_pops = resolved)
         added = append_workbench_units!(set, units; created_by = author_stamp(), thread)
+        # a round added to a thread already parked or resolved is kept at once (WORKBENCH_ROUNDS Decision 9)
+        if thread !== nothing && _bb_keeps_figures(_status_from_meta(something(_read_bb_meta(uid, thread[1]), Dict())))
+            _keep_into_closed_entry!(uid, thread[1], [set])
+        end
         broadcast_ws(Dict{String,Any}("type" => "canvas:changed", "projectUid" => uid, "setUid" => set.uid,
                                       "page" => page))
         return 200, JSON3.write((; ok=true, setUid=set.uid, page, added=[u["id"] for u in added],
@@ -306,13 +310,17 @@ function api_canvas_add(body_bytes::Vector{UInt8})
 end
 
 # GET /api/canvas/units?projectUid&setUid&page — the agent's units on that page's canvas of that set,
-# oldest first (page default "workbench"). Read by every summary canvas on open and on `canvas:changed`.
+# oldest first (page default "workbench"). With them `kept`, the Workbench's kept-figure records. Read by every summary canvas on open and on `canvas:changed`.
 function api_canvas_units(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     r = _canvas_set(Dict{Symbol,Any}(:projectUid => get(q, "projectUid", ""), :setUid => get(q, "setUid", "")))
     r[1] isa Integer && return r
     try
-        return 200, JSON3.write((; units=read_workbench_units(r[3]; page = _canvas_page(Dict{Symbol,Any}(:page => get(q, "page", ""))))))
+        page = _canvas_page(Dict{Symbol,Any}(:page => get(q, "page", "")))
+        # `kept`: the Workbench's figures kept with a parked or resolved thread (WORKBENCH_ROUNDS Decision 9);
+        # a module page keeps none
+        kept = page == WORKBENCH_PAGE ? read_workbench_kept(r[3]) : Any[]
+        return 200, JSON3.write((; units=read_workbench_units(r[3]; page), kept))
     catch e
         return 500, JSON3.write((; error=sprint(showerror, e)))
     end

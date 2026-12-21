@@ -2,9 +2,9 @@
 // first, the newest two open and older ones folded to one line; Pin hands the unit to the canvas; two
 // picked stills open Compare. A round that names a Blackboard entry sits in its thread, under its section.
 import { afterEach, describe, expect, it } from 'vitest'
-import { defineComponent, h, reactive } from 'vue'
+import { computed, defineComponent, h, provide, reactive } from 'vue'
 import WorkbenchRounds from './WorkbenchRounds.vue'
-import type { WorkbenchUnit } from '../../utils/workbenchUnits'
+import { KEPT_CAPTURES_KEY, keptCaptures, type WorkbenchUnit } from '../../utils/workbenchUnits'
 import { frames, mountInto } from '../../test/browser/mount'
 
 const unit = (id: string, at: string, file: string, title?: string): WorkbenchUnit =>
@@ -21,6 +21,7 @@ function page(units: WorkbenchUnit[] = UNITS) {
   const shared = reactive<Record<string, unknown>>({})
   const Host = defineComponent({
     setup() {
+      provide(KEPT_CAPTURES_KEY, computed(() => keptCaptures(units)))     // as SummaryCanvas does
       return () => h('div', { style: 'width:1200px;height:900px;display:flex;flex-direction:column' }, [
         h(WorkbenchRounds, { units, projectUid: 'P', shared, pinned: new Set<string>(),
           onPatch: (p: Record<string, unknown>) => Object.assign(shared, p), onPin: (u: WorkbenchUnit) => pins.push(u.id) })])
@@ -102,5 +103,37 @@ describe('Workbench threads', () => {
     const loose = [...host.querySelectorAll('.wbr-round')].filter(r => !r.closest('.wbr-thread'))
     expect(loose.map(r => r.textContent)).toEqual([expect.stringMatching(/Trim compare/)])
     expect(secs[0]!.textContent).toMatch(/Proposed|Claude/)                    // a Claude mark shows as a proposal
+  })
+})
+
+// A resolved thread's figures: the kept one shows its capture (the scratch file may be swept), the one
+// that could not be kept says so.
+describe('Workbench kept figures', () => {
+  const FRAME = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
+  let g: typeof fetch | null = null
+  afterEach(() => { if (g) { window.fetch = g; g = null } })
+  it('shows a kept unit from its capture, and marks the one that was not kept', async () => {
+    g = window.fetch
+    const guard = g
+    const asked: string[] = []
+    window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(input)
+      if (u.includes('/api/viewer/capture?')) {
+        asked.push(u)
+        return Promise.resolve(new Response(JSON.stringify({ capture: {}, frame: FRAME }), { status: 200 }))
+      }
+      return guard(input, init)
+    }) as typeof fetch
+    const kept: WorkbenchUnit[] = [
+      { ...UNITS[3]!, ref: 'scratch', kept: { captureId: 'cap-20261222T120000-abcdef' } },
+      { ...UNITS[2]!, ref: 'scratch', kept: { reason: 'redrawn since it was added' } },
+    ]
+    const { host } = page(kept)
+    await frames(6)
+    const cards = [...host.querySelectorAll('.wbr-card')]
+    expect(cards[0]!.textContent).toMatch(/Kept/)
+    expect(cards[0]!.querySelector('img')?.getAttribute('src')).toBe(FRAME)      // the capture, not the scratch URL
+    expect(asked.some(u => u.includes('captureId=cap-20261222T120000-abcdef'))).toBe(true)
+    expect(cards[1]!.textContent).toMatch(/Not kept/)
   })
 })

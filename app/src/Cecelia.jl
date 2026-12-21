@@ -574,7 +574,7 @@ export BoardsDoc, boards_doc_path, normalise_boards, read_boards_doc, write_boar
 export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, spec_on_page, board_template_grid,
        BOARD_VIEWS, BOARD_VIEWS_UNSUPPORTED, board_spec_cluster_suffixes,
        board_slot_areas, board_display_name,
-       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path, canvas_pages, unit_page, WORKBENCH_PAGE
+       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path, update_workbench_units!, read_workbench_kept, keep_workbench_figures!, workbench_kept_captures, canvas_pages, unit_page, WORKBENCH_PAGE
 export chains_summary, session_briefing
 export NOTEBOOK_API, repl_api_reference, repl_api_section, write_repl_doc
 export spatial_summary, contact_matrix

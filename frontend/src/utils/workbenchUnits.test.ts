@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { boardFromCanvas, sendToBoardText, PLACED_KEY, panelHeading, panelsByUnit, parseWorkbenchUnits, planPlacement, redrawState, userCopy, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
+import { boardFromCanvas, sendToBoardText, PLACED_KEY, panelHeading, panelsByUnit, parseWorkbenchUnits, keptCaptures, keptFileKey, planPlacement, redrawState, userCopy, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
 
 const claude = { profile: 'default', via: 'claude', model: 'claude-opus-5-5' }
 const speed: WorkbenchUnit = { id: 'a1', kind: 'summary', ref: 'track_measures', createdBy: claude,
@@ -19,6 +19,24 @@ describe('parseWorkbenchUnits', () => {
   it('reads a missing or malformed reply as no units', () => {
     expect(parseWorkbenchUnits(null)).toEqual([])
     expect(parseWorkbenchUnits({ units: 'no' })).toEqual([])
+  })
+  it('gives a scratch unit its kept record: the capture its thread kept, or why it could not', () => {
+    const sc = (id: string): WorkbenchUnit => ({ id, kind: 'interactive', ref: 'scratch', state: { file: `s/${id}.png` } })
+    const got = parseWorkbenchUnits({
+      units: [sc('k'), sc('r'), sc('n'), runs],
+      kept: [{ unitId: 'k', entryId: 'E', captureId: 'cap-1' }, { unitId: 'r', entryId: 'E', reason: 'gone from scratch' },
+             { unitId: runs.id, captureId: 'cap-x' }, { unitId: 'n' }, null, 'junk'],
+    })
+    expect(got.map(u => u.kept)).toEqual([{ captureId: 'cap-1' }, { reason: 'gone from scratch' }, undefined, undefined])
+    expect([...keptCaptures(got)]).toEqual([['k', 'cap-1']])     // only a kept capture, only a scratch unit
+    // a duplicated panel has no unitId: it finds the copy by its file at the same content
+    const withSha = parseWorkbenchUnits({ units: [{ ...sc('k'), state: { file: 's/k.png', sha256: 'ab' } }],
+                                          kept: [{ unitId: 'k', captureId: 'cap-1' }] })
+    const m = keptCaptures(withSha)
+    expect(m.get(keptFileKey({ file: 's/k.png', sha256: 'ab' }))).toBe('cap-1')
+    expect(m.get(keptFileKey({ file: 's/k.png', sha256: 'cd' }))).toBeUndefined()   // redrawn: another file
+    expect(keptFileKey({ file: 's/k.png' })).toBe('')
+    expect(parseWorkbenchUnits({ units: [sc('k')] })[0]!.kept).toBeUndefined()   // an older server sends no `kept`
   })
 })
 

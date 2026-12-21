@@ -2441,6 +2441,45 @@ end
         @test read(workbench_units_path(set), String) == "{not json"
     end
 
+    @testset "Canvas agent units: a parked or resolved thread keeps its figures (WORKBENCH_ROUNDS Decision 9)" begin
+        root = mktempdir(); sd = joinpath(root, "scratch", "s1"); mkpath(sd)
+        PNG = UInt8[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        put(name, bytes) = (write(joinpath(sd, name), bytes); bytes2hex(Cecelia.SHA.sha256(bytes)))
+        unit(name, sha) = Dict{String,Any}("kind" => "interactive", "ref" => "scratch",
+                                          "state" => Dict{String,Any}("file" => "s1/$name", "sha256" => sha))
+        ha = put("a.png", vcat(PNG, UInt8[1])); hb = put("b.png", vcat(PNG, UInt8[2]))
+        hc = put("t.csv", Vector{UInt8}("x\n1\n")); hd = put("d.png", vcat(PNG, UInt8[3]))
+        hbig = put("big.png", vcat(PNG, zeros(UInt8, 64)))
+        set = CciaSet(; uid = "keepset", dir = mktempdir())
+        add = append_workbench_units!(set, [unit("a.png", ha), unit("b.png", hb), unit("t.csv", hc), unit("d.png", hd),
+                                            unit("big.png", hbig)]; thread = ("E1", "s01"))
+        other = append_workbench_units!(set, [unit("a.png", ha)]; thread = ("E2", "s01"))
+        loose = append_workbench_units!(set, [unit("a.png", ha)])
+        put("b.png", vcat(PNG, UInt8[9]))                      # redrawn under the same name since
+        rm(joinpath(sd, "d.png"))                               # swept
+        written = Vector{UInt8}[]
+        fake(png, u) = (push!(written, png); "cap-$(length(written))")
+        keep() = keep_workbench_figures!(root, [set], "E1"; write_capture = fake, max_bytes = 32)
+        recs = keep()
+        byunit = Dict(r["unitId"] => r for r in recs)
+        @test length(recs) == 5                                  # every E1 scratch unit, no other thread's
+        @test byunit[add[1]["id"]]["captureId"] == "cap-1" && written == [vcat(PNG, UInt8[1])]   # the bytes added
+        @test byunit[add[2]["id"]]["reason"] == "redrawn since it was added"
+        @test byunit[add[3]["id"]]["reason"] == "not a picture"
+        @test byunit[add[4]["id"]]["reason"] == "gone from scratch"
+        @test startswith(byunit[add[5]["id"]]["reason"], "over")
+        @test all(r["entryId"] == "E1" for r in recs) && !any(haskey(byunit, u["id"]) for u in vcat(other, loose))
+        # add-only: a second keep (reopened, resolved again) copies nothing twice and retries no refusal
+        @test isempty(keep()) && length(written) == 1
+        # a later add keeps the kept list, and its own E1 unit is kept the next time
+        later = append_workbench_units!(set, [unit("a.png", ha)]; thread = ("E1", "s02"))
+        @test length(read_workbench_kept(set)) == 5
+        @test [r["unitId"] for r in keep()] == [later[1]["id"]]
+        @test workbench_kept_captures([set], "E1") == ["cap-1", "cap-2"]
+        @test isempty(workbench_kept_captures([set], "E2"))
+        @test length(read_workbench_units(set)) == 8             # a keep never touches the units
+    end
+
     @testset "Canvas agent units: pages and replaces (WORKBENCH_PLAN Step 1)" begin
         proj = CciaProject(; uid = "cvu", name = "cv"); proj.root = mktempdir()
         pops = Dict("T/qc/OTI" => "live")
@@ -3257,6 +3296,10 @@ end
             write(joinpath(proj.root, "scratch", "sess01", "explore.csv"), "a,b\n1,2\n")
             mkpath(joinpath(proj.root, "1", "img1", "scratch"))
             write(joinpath(proj.root, "1", "img1", "scratch", "keep.txt"), "mine")
+            # a Workbench figure kept with a resolved thread lives in captures/, so it goes with the export
+            # (WORKBENCH_ROUNDS Decision 9) while the scratch file it was copied from does not
+            mkpath(joinpath(proj.root, "captures", "cap-20261222T120000-abcdef"))
+            write(joinpath(proj.root, "captures", "cap-20261222T120000-abcdef", "frame.png"), "kept-figure")
 
             out    = joinpath(tmp, "exports")
             bundle = export_project(uid; out_dir = out)
@@ -3269,6 +3312,7 @@ end
             @test !ispath(joinpath(bundle, "settings", "push_target.json"))                 # pairing token skipped
             @test !ispath(joinpath(bundle, "scratch"))                                      # agent scratch skipped
             @test read(joinpath(bundle, "1", "img1", "scratch", "keep.txt"), String) == "mine" # nested `scratch` kept
+            @test read(joinpath(bundle, "captures", "cap-20261222T120000-abcdef", "frame.png"), String) == "kept-figure"
             # staging debris excluded entirely — neither packed nor mirrored as loose chunks
             @test !any(any(s -> endswith(n, s), Cecelia.STORE_TMP_SUFFIXES)
                        for (_, ds, _) in walkdir(bundle) for n in ds)
