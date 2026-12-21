@@ -1,6 +1,7 @@
 """The autonomous surface's guard: project lock, route allow-list, output-name prefix, spec lookup."""
 import asyncio
 import base64
+import json
 import os
 import unittest
 from unittest import mock
@@ -666,6 +667,27 @@ class GatingPictures(unittest.TestCase):
             q = r.call_args[0][2]
         self.assertEqual((q["t"], q["channels"], q["imageVersion"]), (7, "2,3", "driftCorrected"))
         self.assertIn(("GET", "/api/gating/cells-image"), au.AUTONOMOUS_ROUTES)
+
+    def test_gate_plot_overlays_go_as_camel_case_json_and_each_layer_is_guarded(self):
+        # the route reads `overlays` as a JSON list of {imageUid?, valueName?, pop} (gating_overlays.jl
+        # `_parse_overlays`); a layer's own image + segmentation is read, so it passes the guard too
+        c, req = self._client({"png": base64.b64encode(b"P").decode(), "layers": [], "skipped": []})
+        with mock.patch.dict(os.environ, {au.PROJECT_ENV: "copy01"}), \
+                mock.patch.object(c, "_require_measured") as measured, req as r:
+            c.gate_plot("copy01", "img", "B", "volume", "histogram", None, "/cells",
+                        [{"value_name": "B2", "pop": "/cells"}, {"image_uid": "other", "pop": "root"}])
+            q = r.call_args[0][2]
+            self.assertEqual(json.loads(q["overlays"]),
+                             [{"valueName": "B2", "pop": "/cells"}, {"imageUid": "other", "pop": "root"}])
+            self.assertEqual(q["y"], "histogram")
+            self.assertEqual([a[0][1:3] for a in measured.call_args_list],
+                             [("img", "B"), ("img", "B2"), ("other", "B")])
+            # no overlays → no key: an old picture's request is unchanged
+            c.gate_plot("copy01", "img", "B", "volume", "area", None, "/cells")
+            self.assertNotIn("overlays", r.call_args[0][2])
+            # a key the route can't read is refused, not dropped
+            with self.assertRaises(ValueError):
+                c.gate_plot("copy01", "img", "B", "volume", "area", None, "/cells", [{"population": "/x"}])
 
 
 class GatingPicturesShared(unittest.TestCase):

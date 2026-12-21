@@ -1117,6 +1117,40 @@ did; an image the copy would skip (no segmentation, channels that don't match, a
 a µm position gate) says why. Nothing is written. Cell gating only — its pictures are cell plots, and a track gate's rule runs on per-track rows. The picture is `plot-image`'s (`_gate_plot_picture`), which also dashes a missed rule and crosses
 a peak (white over dark, so it reads on the dense core), so the agent's `gate_plot` shows the same.
 
+### Overlays on a gating plot
+
+A gate plot's **overlay** row puts populations of **another segmentation** of the image, or of
+**another image** of the set, on the plot's axes and transforms with its gates on top — "where does my
+cut fall on the new segmentation", "does this gate hold on the other movies". Design and phases:
+`docs/todo/GATE_OVERLAYS_PLAN.md`.
+
+- **A layer** is an image + segmentation + pop type + population (`plots/gateOverlays.ts` `GateOverlay`),
+  saved with the plot (`PlotState.overlays`, local to the plot) beside the highlights (`hl`, this tree's
+  backgating). The **+** opens `GateOverlayPicker.vue`: From (this image first, then the set's), the
+  image's segmentations (the base's preselected), and its populations. A layer from another image is
+  marked *different image*: a crop has a subset of the cells, so it is not the same population.
+- **Columns by channel NAME.** Each layer is read from `/api/gating/plotdata` with the base's `x`/`y`,
+  its effective transform specs and the base's ids (`refImageUid`/`refValueName`).
+  `plan_overlay_columns` (`app/src/gating/popmanager/copy.jl`) points each column at the layer's channel
+  of the same name (`match_channel_columns`, the copy's rule) — a layer from an image with another channel
+  order plots the same marker, not the same index. Unlike a copy, a channel column across two images
+  that either image has no name for is refused, not read by index. Position columns are read in the layer tree's unit and
+  converted to the base plot's tree (its pop type's, `refPopType`); a µm↔px axis with no pixel size on the side that needs one is refused.
+- **A layer that can't be drawn says why**: the server answers 4xx with the reason (population not on
+  that tree, segmentation missing, channel missing or ambiguous, column not measured, no pixel size), and
+  the plot names it on one line under the chips. An empty layer is 0 cells.
+- **Drawing:** 2D — dots in the layer's colour over the dimmed base, after the highlights, in chip order;
+  the chips are the legend (drag to reorder, click to remove). 1D — an outline per layer
+  (`histGeometry.ts` `histogramView`). The y axis is **counts** or **% of mode**, the default once any
+  overlay is on: each source (the base, each overlay) is scaled to its own peak, a highlighted subset to
+  its base's, so a backgated subset still reads as a share and overlays compare by shape. **stagger**
+  lifts each overlay one axis unit above the last, filled at low alpha (a ridgeline).
+- **Renames:** a layer of the base's own tree follows a rename or delete like a highlight
+  (`remapOverlays` in `watchPopRenames`); a layer of another tree is left alone, and its own tree's rename
+  shows as "not found".
+- **MCP:** `gate_plot` takes `overlays: [{image_uid?, value_name?, pop}]` and `y="histogram"`; the
+  picture route (`/api/gating/plot-image`) draws them with the same rules and lists `layers` / `skipped`.
+
 ## Undo / redo
 
 **Server history is only for the hand-drawn pop types** — `flow` (cells) and `track` (tracks), i.e.
