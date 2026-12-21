@@ -74,6 +74,11 @@ _is_cluster_pop_type(pop_type)::Bool = (i = pop_type_info(pop_type); i !== nothi
 Every other pop_type's rows are cells (or branches)."""
 is_track_grained(pop_type)::Bool = (i = pop_type_info(pop_type); i !== nothing && i.grain === :track)
 
+"""True when a pop_type's populations are evaluated over the PER-BRANCH skeleton table
+(`{vn}__branch.h5ad`, one row per skeleton path): `branch`. Its value_names are the skeletons
+(`img_branch_value_names`), not the measured segmentations."""
+is_branch_grained(pop_type)::Bool = (i = pop_type_info(pop_type); i !== nothing && i.grain === :branch)
+
 """The stored map a pop type's populations live in, as a wire string (`live` → `"flow"`), or
 `nothing` (`labels`, unknown)."""
 function pop_tree_type(pop_type)::Union{String,Nothing}

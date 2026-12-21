@@ -10,7 +10,7 @@
   Rendered with Observable Plot (plots/plot.ts builds the options; PlotChart.vue renders + resizes).
 -->
 <script setup lang="ts">
-import { isTrackFamily } from '../../plots/popTypeRegistry'
+import { isTrackFamily, isBranchGrained } from '../../plots/popTypeRegistry'
 import { ref, computed, watch, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
 import CanvasPanel from './CanvasPanel.vue'
 import { claudeProposal } from '../../utils/authorStamp'
@@ -155,7 +155,7 @@ const temporalCols = ref<string[]>([])   // obsm temporal col(s) (e.g. "t") — 
 // because its obs carry measures the first one doesn't have.
 // …and on the GRAIN: a track-grained plot reads the per-track table, whose columns (motility, the
 // track-cluster `clusters.*` runs) are not the cell table's — switching family must reload them.
-const colsKey = () => `${props.imageUid ?? ''}|${distinctValueNames(ownSeries.value).join(',')}|${granularity.value}`
+const colsKey = () => `${props.imageUid ?? ''}|${distinctValueNames(ownSeries.value).join(',')}|${granularity.value}|${isBranchGrained(popType.value)}`
 const colsFor = ref('')
 const colsReady = computed(() => colsFor.value === colsKey())
 // channelMeasures: the image's markers (by name), shape and the spec's own measures, grouped for the
@@ -387,15 +387,17 @@ async function loadObsCols() {
     // these are small metadata reads and the panel already defers its fetch until they all land.
     const parts = await Promise.all(vns.map(async vn => {
       // `popType=track` asks for the per-track table's columns — the frame a track-grained plot reads
-      // (any track family reads the same table, so `track` stands for live/track/trackclust here).
-      const grain = granularity.value === 'track' ? '&popType=track' : ''
+      // (any track family reads the same table, so `track` stands for live/track/trackclust here);
+      // `popType=branch` the skeleton table's (skan measures + per-branch channel means).
+      const grain = granularity.value === 'track' ? '&popType=track'
+        : isBranchGrained(popType.value) ? `&popType=${popType.value}` : ''
       const q = `projectUid=${props.projectUid}&imageUid=${props.imageUid}&valueName=${encodeURIComponent(vn)}${grain}`
       const r = await tryApi(getJson<Partial<ColumnSets> & { trackObsColumns?: string[] }>(`/api/gating/channels?${q}`))
       if (!r.ok || !r.data) return {}
       const d = r.data
       // the track table's obs replace the cell obs — never fall back to the cell ones (a cell
       // `clusters.*` run would then pose as a track-cluster measure)
-      return grain ? { ...d, obsColumns: d.trackObsColumns ?? [] } : d
+      return granularity.value === 'track' ? { ...d, obsColumns: d.trackObsColumns ?? [] } : d
     }))
     if (colsKey() !== key) return          // image/segmentation switched mid-load — discard the stale response
     const merged = mergeColumnSets(parts)
@@ -411,7 +413,8 @@ async function loadObsCols() {
     colsFor.value = key
   }
 }
-watch([() => props.imageUid, () => distinctValueNames(ownSeries.value).join(','), () => granularity.value], loadObsCols, { immediate: true })
+watch([() => props.imageUid, () => distinctValueNames(ownSeries.value).join(','), () => granularity.value,
+       () => isBranchGrained(popType.value)], loadObsCols, { immediate: true })
 const groupByOpts = computed<string[]>(() => {
   // temporal cols live in obsm (not obs) but ARE groupable (the per-timepoint QC/consistency view),
   // so they count as "present" for spec hints alongside the discovered categorical obs columns.

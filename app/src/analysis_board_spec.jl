@@ -121,14 +121,14 @@ the gating sidecars misses `/_tracked` and would have rejected `B/qc/_tracked` â
 project's real boards actually plot.
 """
 function board_spec_populations(proj::CciaProject;
-                                # POP-TYPES-OK: priority order (first type a pop resolves under wins); no
-                                # plot spec offers `branch`, so the board vocabulary leaves it out
+                                # POP-TYPES-OK: priority order (first type a pop resolves under wins);
+                                # `branch` last â€” Cell properties offers it, on the skeletons
                                 pop_types::Vector{String} = ["flow", "live", "track", "trackclust",
-                                                             "clust", "region", "labels"])
+                                                             "clust", "region", "labels", "branch"])
     imgs = CciaImage[]
     for s in proj._sets, img in images(s); push!(imgs, img); end
     isempty(imgs) && return Dict{String,String}()
-    names_for = img -> versioned_keys(img.label_props)
+    names_for = img -> pop_value_names(img, pop_types)     # + the skeletons when `branch` is asked for
     # `live` only on a segmentation with tracks: an untracked one's gates are flow pops and nothing else
     load_map  = live_where_tracked((img, vn, pt) -> load_pop_tree(img; value_name = vn, pop_type = pt))
     # A derived `/_tracked` only where it is informative (the pop holds tracks no sub-population
