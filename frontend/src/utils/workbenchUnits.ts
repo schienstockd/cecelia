@@ -13,6 +13,7 @@
 // measure, sel, …), so the panel is built from it as zoom-to-source builds one from a capture.
 
 import { rowsOf } from './tileGrid'
+import { ROUNDS_KEYS } from './workbenchRounds'   // that file imports only a type from this one
 import type { SlotContent } from '../stores/analysisLayout'
 
 export interface WorkbenchUnit {
@@ -35,6 +36,9 @@ export const RETIRED_WORKBENCH_VIEWS: ReadonlySet<string> = new Set(['images'])
 
 /** The `shared` key holding the unit ids this canvas has placed. */
 export const PLACED_KEY = 'agentPlaced'
+/** The Workbench's own `shared` keys (placed ids, the Rounds view's state): layout of this page, never
+ *  carried to a board. */
+export const WORKBENCH_BOOKKEEPING: ReadonlySet<string> = new Set([PLACED_KEY, ...ROUNDS_KEYS])
 
 /** Parse the route's reply, dropping anything that is not a unit (a newer server's kind included) and
  *  any unit of a retired view. */
@@ -185,7 +189,7 @@ export function boardFromCanvas(panels: readonly CanvasPanelBox[], onBoard: (vie
         : { kind: 'summary', ref: String(st.specId), state: st })
     })
   })
-  const { [PLACED_KEY]: _placed, ...rest } = shared
+  const rest = Object.fromEntries(Object.entries(shared).filter(([k]) => !WORKBENCH_BOOKKEEPING.has(k)))
   return { cols, rows: rows.length, slotAreas, contents, shared: JSON.parse(JSON.stringify(rest)), skipped, sent }
 }
 
