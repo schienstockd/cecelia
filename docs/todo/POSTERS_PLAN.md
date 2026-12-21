@@ -2,6 +2,8 @@
 
 **Status:** planning (2026-12-22) · branch `docs/posters-plan`. Nothing in the repo yet. Two finished A1
 posters and six mock-ups exist on the maintainer's machine (`~/Downloads/TMP/training-directions/`).
+Depends on, for posters 3 and 6 only: branches `feat/gate-overlays-p1`, `feat/gate-overlays-p2`,
+`feat/workbench-rounds-view`, `feat/workbench-rounds-threads`, `feat/workbench-rounds-keep`.
 
 ## Goal
 
@@ -23,7 +25,7 @@ works we could produce more posters going forward and have them all in one place
 | 5 | How do they behave? | Movement states or track clusters? | mock-up |
 | 6 | From exploring to a figure | Workbench or analysis board? | mock-up |
 | A | One record in the middle | How do the parts of the app connect? | finished, older look |
-| B | The recital arc | How is a change to Cecelia checked? | finished, older look; for contributors |
+| B | The recital arc | How is a change to Cecelia checked? | finished, older look; under *How it is built* |
 
 ## What exists (read on `origin/main` 0a5f6eb7e)
 
@@ -39,18 +41,20 @@ works we could produce more posters going forward and have them all in one place
 
 **What the booklets decision means here** (`docs/archive/BOOKLETS_PLAN.md`). D9 ended the booklets because each
 reader had a better surface: the app, or a page on GitHub. A poster is read on a wall by someone not at a
-computer, which neither serves. D8 is the harder objection: showcases were dropped because preparing honest
+computer, which neither serves. In a workshop the reader does have the app open; there a poster answers *which way
+do I go*, on one sheet the trainer can point at, and the in-app guides answer *where do I click*. D8 is the harder objection: showcases were dropped because preparing honest
 examples, "then recapturing as the app changes", costs too much. The answer here is that captures are declared and
 rerun by script, a poster shows a few screens rather than a full walkthrough, and one that goes stale and is not worth
-recapturing is taken off the page (Decision 10). The stop rule puts a limit on that cost and tests it
-against an app that has changed.
+recapturing is taken off the page (Decision 10). The stop rule ends the build
+if poster 1 is turned down twice, and limits the upkeep afterwards.
 
-`DEMO_CLIPS_PLAN.md` also plans edits to `pages.yml` and `site/README.md`; whichever comes second rebases on the first.
+A post about a poster goes through the account and privacy checks in `DEMO_CLIPS_PLAN.md`; Decision 8 is the image clearance its §8 asks for, for posters. That plan also plans edits to `pages.yml` and `site/README.md`; whichever comes second rebases on the first.
 
-## Decisions (proposed 2026-12-22; the maintainer locks them)
+## Decisions (2026-12-22; 1, 9 and 11–13 are the maintainer's answers, the rest proposed)
 
-1. **Home: a Posters page on the project site**, `https://schienstockd.github.io/cecelia/posters/`. One
-   tile per poster: a thumbnail, the question it answers, A1 and A3 PDF. Linked from the site's nav, from
+1. **Home: a Posters page on the project site**, `https://schienstockd.github.io/cecelia/posters/`, in two groups:
+   **Using Cecelia** (1–6 and A) and **How it is built** (B). It explains the principles of both use and
+   development. One tile per poster: a thumbnail, the question it answers, A1 and A3 PDF. Linked from the site's nav, from
    `user-docs/README.md`, and from the app's **Help → Learn → Posters**. Not a second help system: the in-app
    guides stay the place for step-by-step, and a poster may name a guide.
 2. **Source in `user-docs/posters/`.** One content file per poster, one shared shell (`shell.ts`: type sizes,
@@ -64,8 +68,8 @@ against an app that has changed.
    or panel clips it. Compose, which knows the final crop, then fails a poster shot when the crop edge passes through a
    control, when a clipped control lies inside the crop, or when a control named in `Shot.expect` (its `text`
    becomes optional) is not inside it. Posters show shots with `contain`, never `cover`.
-5. **Topics are things a person tries to do**, worded as they would say them. Not how Cecelia works inside. B is the exception and is
-   tiled under *For contributors*.
+5. **Topics are things a person tries to do**, worded as they would say them. Not how Cecelia works inside. B is the
+   exception and sits under *How it is built*.
 6. **Mock first, then build.** A new poster starts as a mock-up with stand-ins. The maintainer picks and corrects
    it before any capture.
 7. **Only what the app does well.** Unreleased features are left out or marked *coming*; a feature marked
@@ -73,13 +77,21 @@ against an app that has changed.
 8. **Lab images may be shown** (maintainer, 2026-12-22: all images in the projects can be shown outside).
    Names of people, file paths and other projects' names stay out of every crop. Public data is credited in the
    footer from the source recorded on the image (`citation` / `doi` facts).
-9. **PDFs and thumbnails are built when the site is published, not committed.** Screens cannot be captured in CI
+9. **PDFs and thumbnails are built when the site is published, not committed, and again for each release**, where the A3 and A1
+   PDFs go into `cecelia-manuals.zip` beside the run sheet, so a facility can print them. Screens cannot be captured in CI
    (no lab data, no display for the viewer), so the crops are committed under `user-docs/posters/img/` with
    their own limits: 350 kB a file, 1 MB a poster. Raw captures stay local.
 10. **Stale posters are visible.** The version and commit the screens were captured at are committed beside the
     crops, and the PDF and tile print *that*, never the version at build time. Registering a poster's
     `ShotSet` in `SHOT_SETS` gives it the existing CI check on anchors. A changed screen that keeps its anchors is found by
     the next capture, not by CI. A stale poster is recaptured or taken off the page.
+11. **Mostly for workshops**, with someone there to answer. A poster gives the choice and the next step and leaves the rest to the
+    person beside the reader.
+12. **Each poster has its own address** (`posters/<id>/`) with its picture as the link preview, so it can be shared in a Bluesky
+    post. No posting schedule; the maintainer writes the posts.
+13. **Posters 3 and 6 are captured last**, once gate overlays (PRs #3225, #3229) and the Workbench rounds (#3227 and its
+    follow-ups on threads and kept figures) have merged. They are built from `main` but merged only with the
+    release PR that ships those features: merging is what publishes them.
 
 ## The look (the shell enforces it)
 
@@ -109,10 +121,11 @@ against an app that has changed.
   - the crop checks of Decision 4;
   - an image folder per shot set: `compose.mjs`, `images.json`, `docShots.test.ts` and `IMAGE_DIRS`
     (`repo_images.py`) all assume `user-docs/images/`.
-- **P2 — the other five, in parallel** (2–5 after the checkpoint, 6 after the cost limit below). One agent per poster, each owning only its content file and its shot
+- **P2 — the other five, in parallel** (2, 4 and 5 after the checkpoint; 3 and 6 last, Decision 13). One agent per poster, each owning only its content file and its shot
   set. The instance is shared, so one capture runs at a time and each shot starts in a fresh browser context;
   shell changes go through the lead session. The lead looks at every poster at full size before the maintainer does.
-- **P3 — the Posters page.** Site page, PDF and thumbnail build in `pages.yml`, links from the site, the user docs
+- **P3 — the Posters page.** Site page and one page per poster with its link preview, PDF and thumbnail build in `pages.yml`, the
+  same PDFs in `release.yml`'s manuals zip, `user-docs/posters/**` and the shell added to the paths that republish the site, links from the site, the user docs
   and the Help menu. `site/README.md` says today that the site has no build step; it changes here.
 - **P4 — A and B move in**, redrawn in the shell. A's viewer shot is recropped (its play bar is missing).
 
@@ -132,25 +145,25 @@ P1 is the test, and it can fail in two ways:
   rounds, drop the shell: finished posters stay hand-made, their PDFs go out with a release, and the Posters page
   links to those.
 - **The poster fails:** the layout holds, but the maintainer would not hang it. That is content or screens; go back to
-  the mock-up. It says nothing about the shell.
+  the mock-up. It says nothing about the shell. If poster 1 is turned down twice, 2–6 are not built.
 
-**The cost limit (D8).** Posters 1 and 6 are mostly app screens and go out of date fastest. Posters 2–5 are mostly about choosing a
-method, so they do not wait for this test. Which of their cards become screens and which stay drawings is agreed with the
-maintainer per poster, before capture. At the first release after poster 1
-is accepted, its shots are rerun. If the release changed nothing inside them, the test moves to the next
+**The cost limit (D8).** Posters 1 and 6 are mostly app screens and go out of date fastest; 2–5 are mostly about choosing a
+method. No poster waits for this test; it decides what is kept up afterwards. Which cards become screens and which stay drawings is
+agreed with the maintainer per poster, before capture. Before the first release tag after poster 1
+is accepted, its shots are rerun (a step in `docs/RELEASING.md`, added in P1 and repeated at every release: a poster found stale is left out of that release's zip). If the release changed nothing inside them, the test moves to the next
 one. If repairing the shots takes more than one hour of session time, or any of the maintainer's beyond looking at
-the result, poster 6 is not built, poster 1 is cut down to fewer screens, and
-in 2–5 a screen that breaks is not repaired: a plot that explains how to read something may become a drawing, and any other card is dropped (the exception to
-Decision 10). Until then poster 6 stays a mock-up.
+the result, posters 1 and 6 are cut down to fewer screens, and
+in 2–5 a screen that breaks is not repaired: a plot that explains how to read something may become a drawing, and any other card is
+dropped (the exception to Decision 10).
 
 ## Where they get used
 
-Prompted by a Gemini review the maintainer shared (2026-12-22). None of these is decided; each is a use of finished posters.
+Prompted by a Gemini review the maintainer shared (2026-12-22). Workshops are the main use (Decision 11); the rest are ideas.
 
 - **Workshops:** A3 copies of 1–5 beside the keyboard; A on the wall for "pick one box, follow its arrows".
 - **From the page it is about:** a link to the poster in the Gate, Spatial and Behaviour pages' existing guides. Not a
   pop-up on first open: that would be one more thing in the way. A guide step has no link field today (`lib/guides/types.ts`), so this needs a small change.
-- **Talks and papers:** A as the overview figure. B stays with contributors.
+- **Talks and papers:** A as the overview figure. B explains how Cecelia is developed.
 - **Later, if the posters are used:** cards on the Posters page that link to the matching guide.
 
 Also suggested there and left out: a demo project with a one-page checklist, and turning the green strips into in-app checks. Both are
@@ -159,12 +172,3 @@ features of their own. The segmentation and tracking poster it asks for is poste
 ## Not in this plan
 
 Slides, video, translations, a printed booklet, posters for a single lab's workflow.
-
-## Open for the maintainer
-
-- **Q1** Is the public site the right home, or should the page stay inside the app? (Proposed: the site, with a link from the app. A
-  poster is for people who may not have Cecelia open.)
-- **Q2** Unreleased parts: gate overlays (PRs #3225, #3229) and the Workbench rounds view (#3227) are open.
-  Proposed: posters 3 and 6 are captured after those merge, or go out without them.
-- **Q3** Who are they mainly for: people in a workshop with someone beside them, or people learning alone? It decides how much a
-  poster has to explain by itself. (Assumed: workshops first, readable alone.)
