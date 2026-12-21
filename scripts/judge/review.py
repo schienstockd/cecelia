@@ -381,15 +381,22 @@ def settle(record: dict, items: _t.Sequence[dict], tried: _t.Mapping[str, dict],
 
 
 def queued_for_auto(record: dict, reviews: _t.Iterable[dict], older: _t.Sequence[dict] = (),
-                    tried: _t.Mapping[str, dict] = {}) -> set[str]:
+                    tried: _t.Mapping[str, dict] = {}, newest: str | None = None) -> set[str]:
     """Bug ids `--auto` still has in hand, so a card would only ask the owner to start what the nightly
-    window starts anyway: every bug `auto_items` takes, and every bug whose PR waits on a CI re-check
-    (`auto_fix.recheck_infra`, stage `ci-infra`). One `--auto` gave up on (`left`, `not_real`, out of
-    attempts) or never may take (unverified, digest-only) isn't here: that is the owner's card."""
+    window starts anyway: every bug `auto_items` takes, every bug whose PR waits on a CI re-check
+    (`auto_fix.recheck_infra`, stage `ci-infra`, any record's), and every bug the usage limit stopped at
+    its PR, which the next run goes on from (`auto_fix.resume_at_pr`, stage `limit`, not `resumed` yet):
+    only while `record` is the newest (`newest`: its date, when it isn't this one) and the stop is
+    this record's, since `--auto` runs on the newest record only; any other stays the owner's. One `--auto`
+    gave up on (`left`, `not_real`, out of attempts) or never may take (unverified, digest-only) isn't
+    here: that is the owner's card."""
     reviews = list(reviews)
     queued = {r for it in auto_items(record, reviews, older, tried) for r in it.get("refs") or [it["ref"]]}
     waiting = {b["id"] for b in record.get("bugs", [])
-               if (row := tried.get(b["key"]) or {}).get("outcome") == "left" and row.get("stage") == "ci-infra"}
+               if (row := tried.get(b["key"]) or {}).get("outcome") == "left"
+               and (row.get("stage") == "ci-infra"
+                    or (row.get("stage") == "limit" and not row.get("resumed")
+                        and row.get("record") == record["date"] == (newest or record["date"])))}
     return queued | waiting
 
 
@@ -480,7 +487,9 @@ _STAGED = {"staged": "was stopped before its commit; its changes are staged ther
            "pr": "opened its PR, but was stopped there: CI still red, main still conflicting, or a step of a "
                  "follow-up fix failed",
            "ci-infra": "opened its PR, whose CI couldn't run (GitHub's storage failed, no test ran); the next "
-                       "`--auto` run re-checks it"}
+                       "`--auto` run re-checks it",
+           "limit": "opened its PR, then the usage limit stopped a follow-up (a CI fix or a recital round); "
+                    "anything it changed since is uncommitted there (`git status`)"}
 
 
 def _staged_line(tree: pathlib.Path, bugs: _t.Sequence[dict]) -> str:
@@ -911,7 +920,7 @@ def run_queue(record: dict, *, read: _t.Callable[[str], str] = input,
         left = [it for it in pending(rec, read_reviews(path), older) if (it["kind"], it["ref"]) not in skipped]
         left, gone[:] = settle(rec, left, tried, on_main, apart)
         if not show_all:
-            held = queued_for_auto(base, read_reviews(path), older, tried)
+            held = queued_for_auto(base, read_reviews(path), older, tried, newest)
             queued[:] = [it["ref"] for it in left if it["kind"] == "work" and it["ref"] in held]
             left = [it for it in left if not (it["kind"] == "work" and it["ref"] in held)]
         staged = [it for it in cut_items(test_data, cuts) if ("cut", it["ref"]) not in skipped]
