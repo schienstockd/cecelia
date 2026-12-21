@@ -119,7 +119,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zlib-1.3.2-h8088a28_3.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.5.7-hf451053_7.conda
       - pypi: ./python
-      - pypi: direct+https://github.com/schienstockd/coastal/archive/d9ebe3778c9410674da80a713c95c5e65ff283ce.tar.gz
+      - pypi: direct+https://github.com/schienstockd/coastal/archive/77ae4d4103d361de73aeb1a98101afb12888b2c5.tar.gz
       - pypi: https://files.pythonhosted.org/packages/01/a7/fec56dbac873a18930b2127d400794a91dd53898bff811aa4802ddbbfac9/multiscale_spatial_image-2.0.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/02/36/ecc85bc96c273dc8a11273ed4782272975e6338d4a3e9228621175edf0e3/jaraco_functools-4.6.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/02/96/5c48977168f32de067bfafce7f584dd04becf152152bf088636cc034828e/shapely-2.2.0-cp312-cp312-macosx_11_0_arm64.whl
@@ -470,7 +470,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/swig-abi-5-hc364b38_2.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
       - pypi: ./python
-      - pypi: direct+https://github.com/schienstockd/coastal/archive/d9ebe3778c9410674da80a713c95c5e65ff283ce.tar.gz
+      - pypi: direct+https://github.com/schienstockd/coastal/archive/77ae4d4103d361de73aeb1a98101afb12888b2c5.tar.gz
       - pypi: https://download-r2.pytorch.org/whl/cu124/torch-2.6.0%2Bcu124-cp312-cp312-linux_x86_64.whl
       - pypi: https://download-r2.pytorch.org/whl/cu124/torchvision-0.21.0%2Bcu124-cp312-cp312-linux_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/01/a7/fec56dbac873a18930b2127d400794a91dd53898bff811aa4802ddbbfac9/multiscale_spatial_image-2.0.3-py3-none-any.whl
@@ -785,7 +785,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zlib-1.3.2-h8088a28_3.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.5.7-hf451053_7.conda
       - pypi: ./python
-      - pypi: direct+https://github.com/schienstockd/coastal/archive/d9ebe3778c9410674da80a713c95c5e65ff283ce.tar.gz
+      - pypi: direct+https://github.com/schienstockd/coastal/archive/77ae4d4103d361de73aeb1a98101afb12888b2c5.tar.gz
       - pypi: https://files.pythonhosted.org/packages/01/a7/fec56dbac873a18930b2127d400794a91dd53898bff811aa4802ddbbfac9/multiscale_spatial_image-2.0.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/02/36/ecc85bc96c273dc8a11273ed4782272975e6338d4a3e9228621175edf0e3/jaraco_functools-4.6.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/02/96/5c48977168f32de067bfafce7f584dd04becf152152bf088636cc034828e/shapely-2.2.0-cp312-cp312-macosx_11_0_arm64.whl
@@ -1058,7 +1058,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/vs2015_runtime-14.52.37029-h17caf24_45.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/zstd-1.6.0-h49982e4_0.conda
       - pypi: ./python
-      - pypi: direct+https://github.com/schienstockd/coastal/archive/d9ebe3778c9410674da80a713c95c5e65ff283ce.tar.gz
+      - pypi: direct+https://github.com/schienstockd/coastal/archive/77ae4d4103d361de73aeb1a98101afb12888b2c5.tar.gz
       - pypi: https://download-r2.pytorch.org/whl/cu124/torch-2.6.0%2Bcu124-cp312-cp312-win_amd64.whl
       - pypi: https://download-r2.pytorch.org/whl/cu124/torchvision-0.21.0%2Bcu124-cp312-cp312-win_amd64.whl
       - pypi: https://files.pythonhosted.org/packages/01/a7/fec56dbac873a18930b2127d400794a91dd53898bff811aa4802ddbbfac9/multiscale_spatial_image-2.0.3-py3-none-any.whl
@@ -5982,7 +5982,7 @@ packages:
   - tqdm
   - threadpoolctl
   requires_python: '>=3.11'
-- pypi: direct+https://github.com/schienstockd/coastal/archive/d9ebe3778c9410674da80a713c95c5e65ff283ce.tar.gz
+- pypi: direct+https://github.com/schienstockd/coastal/archive/77ae4d4103d361de73aeb1a98101afb12888b2c5.tar.gz
   name: coastal
   version: 0.1.0
   requires_dist:
