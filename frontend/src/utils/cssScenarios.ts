@@ -15,6 +15,10 @@
 // them apart; ~60% of the matches wanted `.cc-btn`/`ChipSelect`/the global input base rather than
 // `.cc-card`. A check that wrong either gets ignored or grows an allow-list that stops meaning
 // anything, so card chrome stays a review-time rule in docs/UI.md.
+// The template of an SFC (a plain .css file passes through whole): markup in a <script> string or a
+// <style> block is not a call site.
+import { templateBlock } from './continuousControls'
+
 export type Scenario = 'muted' | 'empty' | 'eyebrow' | 'row' | 'dot'
 
 export interface CssRule {
@@ -248,7 +252,7 @@ export interface IconButton {
   classAttr: string
 }
 
-// A button whose whole content is a single <i>. Style blocks and HTML comments are removed first — a
+// A button whose whole content is a single <i>. Only the template is scanned, HTML comments removed — a
 // usage example inside a doc comment is not a call site (ConfirmButton's docs read as one).
 const ICON_BUTTON = /<button\b([^>]*)>\s*<i\b[^>]*\/>\s*<\/button>/g
 
@@ -262,9 +266,7 @@ export function findHandRolledIconButtons(
 ): IconButton[] {
   const out: IconButton[] = []
   for (const { path, text } of sources) {
-    const template = text
-      .replace(/<style[^>]*>[\s\S]*?<\/style>/g, ' ')
-      .replace(/<!--[\s\S]*?-->/g, ' ')
+    const template = templateBlock(text).replace(/<!--[\s\S]*?-->/g, ' ')
     for (const m of template.matchAll(ICON_BUTTON)) {
       const cls = /\bclass="([^"]*)"/.exec(m[1])
       // no class at all is also hand-rolled — it renders as a raw browser button
@@ -455,7 +457,7 @@ export function findRestatedInputBase(
 ): RestatedBase[] {
   const out: RestatedBase[] = []
   for (const { path, text } of sources) {
-    const template = text.replace(/<style[^>]*>[\s\S]*?<\/style>/g, ' ')
+    const template = templateBlock(text)
     const onFormEl = new Set<string>()
     for (const m of template.matchAll(/<(input|select|textarea)\b[^>]*?\bclass="([^"]*)"/g)) {
       for (const c of m[2].split(/\s+/)) if (c) onFormEl.add(c)
@@ -522,7 +524,7 @@ export function findRawValues(sources: Array<{ path: string, text: string }>): R
     // Inline `style="font-size:0.7rem"` in the TEMPLATE is just as hand-rolled, and lives outside every
     // <style> block — a blind spot that hid four icon sizes. Inline declarations can reference the
     // tokens too (they inherit from :root), so there's no reason to exempt them.
-    const template = text.replace(/<style[^>]*>[\s\S]*?<\/style>/g, ' ')
+    const template = templateBlock(text)
     for (const m of template.matchAll(LITERAL)) {
       if (keep(m[1], parseFloat(m[2]), m[3])) out.push({ path, selector: '(inline style)', decl: m[0] })
     }

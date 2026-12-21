@@ -665,3 +665,21 @@ describe('split pages', () => {
       expect(RAW['/src/' + p], p).toMatch(/<SplitPage\b/)
   })
 })
+
+describe('the markup scans read the template only, not a <script> string', () => {
+  const sfc = (script: string) => `<template><div /></template>\n<script setup lang="ts">${script}</script>`
+  it('findHandRolledIconButtons', () => {
+    expect(findHandRolledIconButtons([{ path: 'x.vue', text: sfc("const h = '<button class=\"x\"><i class=\"pi pi-x\" /></button>'") }]))
+      .toEqual([])
+  })
+  it('findRestatedInputBase', () => {
+    const text = sfc("const h = '<input class=\"a\">'") + '<style>.a { color: var(--cc-text) }</style>'
+    expect(findRestatedInputBase([{ path: 'x.vue', text }], { color: 'var(--cc-text)' })).toEqual([])
+  })
+  it('findRawValues (inline style)', () => {
+    expect(findRawValues([{ path: 'x.vue', text: sfc("const css = 'font-size: 0.7rem'") }])).toEqual([])
+    // still found in the template
+    expect(findRawValues([{ path: 'x.vue', text: '<template><i style="font-size: 0.7rem" /></template>' }])
+      .map(r => r.selector)).toEqual(['(inline style)'])
+  })
+})

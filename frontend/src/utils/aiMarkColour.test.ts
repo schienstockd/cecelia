@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { styleBlocks, cssRules } from './cssScenarios'
+import { templateBlock } from './continuousControls'
 
 // Claude's ✦ (`pi-sparkles`) on Claude's work is teal (`--cc-kiwi`): style.css reserves that hue for
 // "AI is involved" (docs/todo/KIWI_PLAN.md → Decision 2). Two ways it went wrong:
@@ -24,7 +25,7 @@ const CLAUDE_MARKS = [
 
 /** Static class lists of every `<i>` in the template. */
 function iconClasses(text: string): string[][] {
-  const tpl = text.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<script[\s\S]*?<\/script>/g, '')
+  const tpl = templateBlock(text)
   return [...tpl.matchAll(/<i\b[^>]*?\sclass="([^"]*)"/g)].map(m => m[1].split(/\s+/).filter(Boolean))
 }
 
