@@ -1,7 +1,7 @@
-// The Workbench's Rounds view (docs/todo/WORKBENCH_ROUNDS_PLAN.md → P1): one round per add call, newest
+// The Workbench's Rounds view (docs/todo/WORKBENCH_ROUNDS_PLAN.md → P1, P2): one round per add call, newest
 // first, the newest two open and older ones folded to one line; Pin hands the unit to the canvas; two
-// picked stills open Compare.
-import { describe, expect, it } from 'vitest'
+// picked stills open Compare. A round that names a Blackboard entry sits in its thread, under its section.
+import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h, reactive } from 'vue'
 import WorkbenchRounds from './WorkbenchRounds.vue'
 import type { WorkbenchUnit } from '../../utils/workbenchUnits'
@@ -16,13 +16,13 @@ const UNITS = [
   unit('u4', '2026-12-19T04:53:00Z', 's/d.png', 'Snug 0.35'),
 ]
 
-function page() {
+function page(units: WorkbenchUnit[] = UNITS) {
   const pins: string[] = []
   const shared = reactive<Record<string, unknown>>({})
   const Host = defineComponent({
     setup() {
       return () => h('div', { style: 'width:1200px;height:900px;display:flex;flex-direction:column' }, [
-        h(WorkbenchRounds, { units: UNITS, projectUid: 'P', shared, pinned: new Set<string>(),
+        h(WorkbenchRounds, { units, projectUid: 'P', shared, pinned: new Set<string>(),
           onPatch: (p: Record<string, unknown>) => Object.assign(shared, p), onPin: (u: WorkbenchUnit) => pins.push(u.id) })])
     },
   })
@@ -62,5 +62,45 @@ describe('Workbench rounds', () => {
     expect(shared.roundsHidden).toEqual(['2026-12-19T04:53:00Z'])
     expect([...host.querySelectorAll('.wbr-card .wbr-title')].map(e => e.textContent?.trim())).toEqual(['Trim compare', 'c.png'])   // the oldest stays folded
     expect(host.textContent).toMatch(/Show 1 hidden/)
+  })
+})
+
+// The Blackboard's two reads, answered here with the route's own reply shape; anything else reaches the
+// setup's guard and fails the test.
+const ENTRY = { entryId: 'E1', title: 'Foreground threshold', status: 'open', updatedAt: '2026-12-19T05:00:00Z',
+  content: 'Which threshold?\n\n### s01 · 0.05 vs 0.40\n- too loose\n\n### s02 · snug 0.35\n- holds\n',
+  sectionOutcomes: { s02: { verdict: 'good', note: '', at: '2026-12-19T05:01:00Z', by: { profile: 'default', via: 'claude' } } } }
+let guard: typeof fetch | null = null
+function serveBlackboard() {
+  guard = window.fetch
+  const g = guard
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const u = String(input)
+    if (u.includes('/api/blackboard/entry')) return Promise.resolve(new Response(JSON.stringify({ entry: ENTRY }), { status: 200 }))
+    if (u.includes('/api/blackboard?')) return Promise.resolve(new Response(JSON.stringify({ entries: [ENTRY] }), { status: 200 }))
+    return g(input, init)
+  }) as typeof fetch
+}
+afterEach(() => { if (guard) { window.fetch = guard; guard = null } })
+
+describe('Workbench threads', () => {
+  const threaded = [
+    { ...UNITS[0]!, entry: 'E1', section: 's01' },
+    { ...UNITS[3]!, entry: 'E1', section: 's02' },
+    UNITS[1]!, UNITS[2]!,
+  ]
+  it('puts each round under the section it answers, newest section first, and the rest under Loose', async () => {
+    serveBlackboard()
+    const { host } = page(threaded)
+    await frames(6)
+    expect(host.querySelector('.wbr-thread')?.textContent).toMatch(/Foreground threshold/)
+    const secs = [...host.querySelectorAll('.wbr-thread .wbr-sec')]
+    expect(secs.map(s => s.querySelector('.wbr-md')?.textContent?.trim())).toEqual(['s02 · snug 0.35', 's01 · 0.05 vs 0.40'])
+    expect(secs[0]!.textContent).toMatch(/Snug 0\.35/)
+    expect(secs[1]!.textContent).toMatch(/Foreground 0\.05/)
+    expect(host.querySelector('.wbr-loose')?.textContent).toMatch(/Loose/)
+    const loose = [...host.querySelectorAll('.wbr-round')].filter(r => !r.closest('.wbr-thread'))
+    expect(loose.map(r => r.textContent)).toEqual([expect.stringMatching(/Trim compare/)])
+    expect(secs[0]!.textContent).toMatch(/Proposed|Claude/)                    // a Claude mark shows as a proposal
   })
 })

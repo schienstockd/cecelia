@@ -228,14 +228,17 @@ function _workbench_own_unit(proj::CciaProject, key::AbstractString, p::Abstract
 end
 
 """
-    append_workbench_units!(s::CciaSet, units; created_by = nothing) -> Vector{Dict}
+    append_workbench_units!(s::CciaSet, units; created_by = nothing, thread = nothing) -> Vector{Dict}
 
 Append expanded units to the set's list, each with a fresh `id`, an `at` time and the `createdBy`
-stamp. Never touches an existing unit. A unit's `replaces` must name an earlier unit of the same plot
+stamp. `thread` (`(entry, section)`, checked by the caller) puts every unit of this add in that
+Blackboard entry's section: one add is one round of a thread (docs/todo/WORKBENCH_ROUNDS_PLAN.md →
+Decision 3). Never touches an existing unit. A unit's `replaces` must name an earlier unit of the same plot
 (`kind` and `ref`) on the same page that no other unit replaces yet (a redraw replaces the latest, so a canvas never has two claims on one
 panel); throws `BoardSpecError` otherwise, before writing. Returns the units as written.
 """
-function append_workbench_units!(s::CciaSet, units::AbstractVector; created_by = nothing)
+function append_workbench_units!(s::CciaSet, units::AbstractVector; created_by = nothing,
+                                 thread::Union{Nothing,Tuple{<:AbstractString,<:AbstractString}} = nothing)
     lock(_WORKBENCH_UNITS_LOCK) do
         have = _read_all_units(s)
         byid = Dict(string(get(u, "id", get(u, :id, ""))) => u for u in have)
@@ -280,6 +283,7 @@ function append_workbench_units!(s::CciaSet, units::AbstractVector; created_by =
             d["id"] = gen_uid()
             d["at"] = at
             created_by === nothing || (d["createdBy"] = created_by)
+            thread === nothing || ((d["entry"], d["section"]) = (String(thread[1]), String(thread[2])))
             push!(added, d)
         end
         write_json_atomic(workbench_units_path(s), Dict{String,Any}("units" => vcat(have, added)))

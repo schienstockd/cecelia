@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { roundsOf, roundOpen, setRoundOpen, shownRounds, unitTitle, isStill, workbenchView, roundTime,
+  threadsOf, threadOpen, setThreadOpen, threadConclusion, type Thread,
   OPENED_KEY, FOLDED_KEY, HIDDEN_KEY, VIEW_KEY } from './workbenchRounds'
 import type { WorkbenchUnit } from './workbenchUnits'
 
@@ -60,5 +61,46 @@ describe('units', () => {
     expect(roundTime(new Date('2026-12-19T09:30:00').toISOString(), now)).not.toMatch(/Dec/)
     expect(roundTime(new Date('2026-12-18T09:30:00').toISOString(), now)).toMatch(/18/)
     expect(roundTime('')).toBe('Undated')
+  })
+})
+
+describe('threads (P2)', () => {
+  const entry = (entryId: string, status: 'open' | 'parked' | 'resolved', content: string, updatedAt = '2026-12-01T00:00:00') =>
+    ({ entryId, title: entryId, status, content, updatedAt })
+  const tu = (id: string, at: string, e?: string, s?: string): WorkbenchUnit =>
+    ({ id, kind: 'interactive', ref: 'scratch', at, state: { file: `s/${id}.png` }, ...(e ? { entry: e, section: s } : {}) })
+  const content = 'Which threshold?\n\n### s01 · 0.05 vs 0.40\n- q1\n\n### s02 · seed 5 um\n- q2\n\n### s03 · merge off\n- q3\n'
+
+  it('puts each round under the section it named, and the rest in Loose', () => {
+    const units = [tu('a', '2026-12-17T01:00:00Z', 'E', 's01'), tu('b', '2026-12-18T01:00:00Z', 'E', 's02'),
+                   tu('c', '2026-12-18T02:00:00Z'), tu('d', '2026-12-18T03:00:00Z', 'GONE', 's01')]
+    const { threads, loose } = threadsOf(units, new Map([['E', entry('E', 'open', content)]]))
+    expect(threads).toHaveLength(1)
+    const th = threads[0]!
+    expect(th.intro).toBe('Which threshold?')
+    expect(th.sections.map(s => [s.id, s.rounds.map(r => r.units[0]!.id)])).toEqual([['s01', ['a']], ['s02', ['b']], ['s03', []]])
+    expect(loose.map(r => r.units[0]!.id)).toEqual(['d', 'c'])          // a deleted entry's round is loose
+    expect(th.latest).toBe('2026-12-18T01:00:00Z')
+    expect(threadConclusion(th)).toBe('merge off')
+  })
+  it('keeps a round whose section was removed from the text, as stray', () => {
+    const { threads } = threadsOf([tu('a', '2026-12-17T01:00:00Z', 'E', 's09')], new Map([['E', entry('E', 'open', content)]]))
+    expect(threads[0]!.stray.map(r => r.units[0]!.id)).toEqual(['a'])
+  })
+  it('orders open threads first, then parked, then resolved, newest activity first in each', () => {
+    const units = [tu('a', '2026-12-10T00:00:00Z', 'R', 's01'), tu('b', '2026-12-11T00:00:00Z', 'O1', 's01'),
+                   tu('c', '2026-12-12T00:00:00Z', 'P', 's01'), tu('d', '2026-12-13T00:00:00Z', 'O2', 's01')]
+    const es = new Map(['R', 'O1', 'P', 'O2'].map(id => [id, entry(id, id === 'R' ? 'resolved' : id === 'P' ? 'parked' : 'open', content)]))
+    expect(threadsOf(units, es).threads.map(t => t.entry.entryId)).toEqual(['O2', 'O1', 'P', 'R'])
+  })
+  it('folds a parked or resolved thread unless the user opened it; an open one stays open unless folded', () => {
+    const { threads } = threadsOf([tu('a', '2026-12-10T00:00:00Z', 'R', 's01'), tu('b', '2026-12-11T00:00:00Z', 'O', 's01')],
+      new Map([['R', entry('R', 'resolved', content)], ['O', entry('O', 'open', content)]]))
+    const [open, resolved] = threads as [Thread, Thread]
+    expect([threadOpen(open, {}), threadOpen(resolved, {})]).toEqual([true, false])
+    let shared: Record<string, unknown> = {}
+    shared = { ...shared, ...setThreadOpen(shared, 'R', true) }
+    shared = { ...shared, ...setThreadOpen(shared, 'O', false) }
+    expect([threadOpen(open, shared), threadOpen(resolved, shared)]).toEqual([false, true])
   })
 })
