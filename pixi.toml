@@ -127,6 +127,9 @@ btrack       = ">=0.7"
 # reuses ids on a plane with no overlap to the one above, so two cells come back as one label.
 # The floor also has `LearnedAffinityInference(outline_threshold=...)` (coastal #39): the
 # runner always passes it, so an older rev raises TypeError on the first tile.
+# The floor also has `LearnedAffinityInference(boundary_mode=, boundary_sigma=)` and
+# `match_masks_3d(stitch_cover=, stitch_cover_max_area=)` (coastal #40), passed on every run, and
+# `match_masks_3d` taking the best-IoU partner instead of the first one over the threshold.
 # An older rev mostly fails at RUN time (TypeError), not at install — the Python tests stub coastal
 # deliberately. The INSTALLED coastal is checked instead: `test_coastal_contract` checks the kwargs
 # above by signature, `test_cellpose_stitch_ids` calls `match_masks_3d`, and `smooth_run.py` imports
@@ -134,7 +137,7 @@ btrack       = ">=0.7"
 # past the floors (`history['floor_<term>']`), and it is silent: a rollback simply writes
 # `lossFloors: {}`, which the panel treats as "this model predates floors" and greys the toggle
 # out, so the feature disappears with no error anywhere.
-coastal      = { url = "https://github.com/schienstockd/coastal/archive/a9c84e3c70bf961c820d77cc80998586b9ca95a1.tar.gz" }
+coastal      = { url = "https://github.com/schienstockd/coastal/archive/d9ebe3778c9410674da80a713c95c5e65ff283ce.tar.gz" }
 # Leiden clustering (cells + tracks), CPU path. GPU (RAPIDS) is parked — see the gpu stub
 # below and docs/todo/CLUSTERING_PLAN.md.
 leidenalg    = ">=0.10"

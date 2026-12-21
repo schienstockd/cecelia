@@ -25,6 +25,7 @@ These change results when old work is re-run:
 - **3D shape measures** (axes, `ellipticity_*`, mesh surface/sphericity/feret) are in µm again; the PSF-stretched Z axis read as minor. Re-measure 3D labels; gates shift (#2812).
 - **Old placeholder channel names** (`Ch0, Ch1, …`) now read as `CH1, CH2, …`; `Ch<n>` and `CH<n>` never match: such a pick reads as missing. Re-pick it (#2906).
 - **Measuring a denoised image** reads intensities from the version it was denoised from: SUPPORT dims weak signal unevenly. Re-measure sets measured on `denoised`.
+- **3D optical-flow segmentation** joins each plane to its best-overlapping object, not the first one over the Z-stitch threshold; objects change across Z. Re-segment, then re-measure.
 - **TrackMate CSV track imports** (example *Import tracks* plugin) keep TrackMate's 0-based frames; they landed one frame early, and attach mode matched spots to the previous frame's cells. Re-import.
 
 ### Fixed
@@ -34,6 +35,7 @@ These change results when old work is re-run:
 
 ### Added
 
+- **Optical flow segmentation**: *Cell boundaries → Follow image valleys* splits touching cells at the dark gap (use Merge distance 0); *Z-stitch small pieces* joins a cell's end slice. Both off.
 - **Methods report**: new Images and Models sections; each step states its engine version, device and seed, a hand correction its edits. Gated populations keep their segmentation.
 - **Board legends** state an image strip's display ranges; a strip frame coloured by a continuous measure shows a colour bar; **Save image** names its channels on the PNG.
 - **Cluster tracks / cells → Transformation → Only these**: log just the picked measures (speed, displacement), not angles. Empty logs all, as before.
