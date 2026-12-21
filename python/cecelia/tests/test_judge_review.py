@@ -707,6 +707,21 @@ class AutoHeldTest(_ReviewFixture):
     def test_queued_and_ci_waiting_bugs_are_held_the_rest_are_the_owners(self):
         self.assertEqual(self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()), {"B1", "B5"})
 
+    def test_a_limit_stop_at_its_pr_is_held_until_its_one_resume(self):
+        row = {"record": "2026-10-05", "ref": "B2", "key": "fanout-b2", "outcome": "left",
+               "reason": "Stopped at its PR: usage limit.", "pr_url": "u2", "stage": "limit"}
+        self.rv.append_auto(row)
+        self.assertIn("B2", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()))
+        self.rv.append_auto({**row, "resumed": True})
+        self.assertNotIn("B2", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()))
+        # `--auto` runs on the newest record only, so it never resumes an older one's: the owner's card
+        self.rv.append_auto({**row, "record": "2026-09-28"})
+        self.assertNotIn("B2", self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto()))
+        self.rv.append_auto(row)   # this record's, but a newer record has landed since
+        tried = self.rv.read_auto()
+        self.assertIn("B2", self.rv.queued_for_auto(self.record, [], tried=tried, newest="2026-10-05"))
+        self.assertNotIn("B2", self.rv.queued_for_auto(self.record, [], tried=tried, newest="2026-10-12"))
+
     def test_the_queue_hides_them_and_says_so(self):
         _, out = self.queue("q", show_all=False)
         self.assertIn("2 not shown: queued for the nightly --auto fix, or its PR waits on a CI re-check", out)
