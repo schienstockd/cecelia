@@ -685,6 +685,8 @@ class DashboardState:
         self.agents_note: str | None = None
         #: Sessions parked and waiting for the 20:00 release (`park.py`), by name.
         self.parked: list[str] = []
+        #: Those whose last start failed (`park.failed_starts`), as "name: why".
+        self.not_started: list[str] = []
         #: Released sessions the CLI stopped (usage limit, API error) and nothing has resumed yet
         #: (`park.stalled`), as "name: why".
         self.stalled: list[str] = []
@@ -713,6 +715,7 @@ def refresh_agents(state: "DashboardState", log_path: pathlib.Path,
     state.auto_run = auto_run_line()
     records = park.load()
     state.parked = [r.get("name") or r["session"][:8] for r in records if park.waiting(r)]
+    state.not_started = [f"{r.get('name') or r['session'][:8]}: {why}" for r, why in park.failed_starts(records)]
     sessions = live_sessions()
     busy = {s.session_id for s in sessions or () if s.status == "busy"}
     state.stalled = [f"{r.get('name') or r['session'][:8]}: {why}" for r, why in park.stalled(records, busy)]
@@ -898,8 +901,12 @@ def agents_block(state: "DashboardState", width: int, *, use_colour: bool,
         rows.append(_col(_DIM, f"  {state.agents_note}", use_colour=use_colour))
     if state.parked:
         rows.append(_clip(_col(_DIM, f"  {len(state.parked)} parked for 20:00", use_colour=use_colour), width))
+    for line in state.not_started:
+        rows.append(_clip(_col(_YELLOW, f"  not started {line}", use_colour=use_colour), width))
     for line in state.stalled:
         rows.append(_clip(_col(_YELLOW, f"  stalled {line}", use_colour=use_colour), width))
+    if any(park.REFUSED_WHY in line for line in (*state.not_started, *state.stalled)):   # not clipped: see it
+        rows.append(_col(_YELLOW, f"  restart it: {park.RESTART_SERVICE}", use_colour=use_colour))
     hint = ("" if not (keys and state.agents) else
             " · ← counts only" if state.agents_expanded else " · → recaps + findings")
     if any(r.judge for r in state.agents or ()):
