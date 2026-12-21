@@ -91,6 +91,8 @@ the user just triggered and is waiting on (a cohort check, a longer save) — NO
 scheduler progress (that's the task manager) nor for every lab-log entry (those badge). Severity maps
 to the traffic-light scale: `info` (in progress) · `success` (done, all-clear) · `warn` (done, findings)
 · `error` (failed). First consumer: `CohortCheckButton.vue`.
+An action whose effect isn't on screen where it was clicked (it changed other images, or it refused)
+says its outcome with `useAnnounce(source)` — the log line and the toast in one call.
 
 The four notification surfaces — pick the one that fits, don't invent a fifth:
 - **Toast** — transient, auto-dismiss; a foreground op in progress / just done.
