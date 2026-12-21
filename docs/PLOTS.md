@@ -450,7 +450,9 @@ are THESE cells", which is per-cell. Contouring an overlay put rings around indi
 napari selection rendered as three sets of concentric circles, and a KDE of a handful of events is not a
 density estimate. So the base keeps its rings and its outlier tail (a contour figure stays a contour
 figure) and the overlay lands on top as coloured dots — which also keeps the categorical layer
-true-vector on SVG export in every mode, not just `points`.
+true-vector on SVG export in every mode, not just `points`. A gating plot's **overlay** layers (populations of another
+image or segmentation, docs/POPULATION.md → *Overlays on a gating plot*) follow the same rule, after the
+highlights; on its histogram they are outlines, scaled by counts or % of mode (`histogramView`).
 
 **Dimming the base is ONE composite — `plots/dimLayer.ts`.** Under a population overlay (a highlighted
 pop, or the napari cell selection) the base cloud is washed back to `alpha = 0.4` so the overlay reads.

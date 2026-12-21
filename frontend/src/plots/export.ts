@@ -304,10 +304,12 @@ export function svgClip(rect: { x?: number; y?: number; w: number; h: number }, 
   return `<clipPath id="${id}"><rect x="${r1(rect.x ?? 0)}" y="${r1(rect.y ?? 0)}" ` +
          `width="${r1(rect.w)}" height="${r1(rect.h)}"/></clipPath><g clip-path="url(#${id})">${inner}</g>`
 }
-export function svgPath(d: string, o: { stroke?: string; fill?: string; width?: number; opacity?: number }): string {
+// `opacity` is the STROKE's, `fillOpacity` the fill's (a translucent area under a solid outline)
+export function svgPath(d: string, o: { stroke?: string; fill?: string; width?: number; opacity?: number; fillOpacity?: number }): string {
   if (!d) return ''
   const attrs = [`fill="${o.fill ?? 'none'}"`, o.stroke ? `stroke="${o.stroke}"` : '',
     o.stroke ? `stroke-width="${r1(o.width ?? 1)}"` : '', o.opacity != null && o.opacity < 1 ? `stroke-opacity="${r1(o.opacity)}"` : '',
+    o.fill && o.fillOpacity != null && o.fillOpacity < 1 ? `fill-opacity="${o.fillOpacity}"` : '',
     'stroke-linejoin="round"', 'stroke-linecap="round"']
   return `<path d="${d}" ${attrs.filter(Boolean).join(' ')}/>`
 }

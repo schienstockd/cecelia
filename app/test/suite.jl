@@ -226,6 +226,7 @@ include(joinpath(@__DIR__, "suite", "chain_after_live.jl"))   # "Queue after": w
 include(joinpath(@__DIR__, "suite", "chain_after_live_sweep_early_review.jl"))
 include(joinpath(@__DIR__, "suite", "chain_after_live_peer_process.jl"))
 include(joinpath(@__DIR__, "suite", "gate_manual.jl"))
+include(joinpath(@__DIR__, "suite", "gate_overlays.jl"))   # a gate-plot layer from another image / segmentation
 include(joinpath(@__DIR__, "suite", "channel_names_dotted.jl"))   # a dotted channel name is a name, not an aggregate
 # Gating + statistics QC and the chain's end-of-run cohort QC (CECELIA_STRUCTURE_PLAN rank 8).
 include(joinpath(@__DIR__, "suite", "structure_qc.jl"))

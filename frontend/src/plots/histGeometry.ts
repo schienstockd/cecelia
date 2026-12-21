@@ -37,17 +37,60 @@ export function histCounts(points: Float32Array, lo: number, hi: number, n = HIS
   return out
 }
 
-/** Everything a histogram plot shows over the x view [xMin, xMax]: the bins (base + each overlay pop),
- *  the count axis's top (a little headroom over the tallest bin) and its ticks. One builder for the Gate
- *  page's plot and the gating-strategy montage's 1D tiles, so both draw the same histogram. */
-export function histogramView(points: Float32Array, layers: { colour: string; points: Float32Array }[],
-                              xMin: number, xMax: number) {
-  const base = histCounts(points, xMin, xMax)
-  const max = Math.max(1, ...base)
+/** A histogram's y axis: raw counts, or each source as a % of its own mode (FlowJo's "Normalized to
+ *  Mode"). */
+export type HistScale = 'count' | 'mode'
+
+/** One series the histogram draws over the base: a highlighted SUBSET of the base (`own` unset — the
+ *  backgating layer), or an overlay from another image / segmentation (`own`: a source of its own). */
+export interface HistLayerInput { colour: string; points: Float32Array; own?: boolean }
+
+export interface HistViewOpts {
+  /** default 'count' */
+  scale?: HistScale
+  /** 0 (default) overlays the sources; > 0 staggers them (a ridgeline): source k sits k × offset × the
+   *  axis unit (100 % in % of mode, the tallest source's peak in counts) above the base */
+  offset?: number
+}
+
+// the % of mode axis: quarters of the peak
+const MODE_TICKS = [0, 25, 50, 75, 100].map(pos => ({ pos, label: String(pos) }))
+
+/** The y-axis scale a gate plot defaults to: counts while it shows only its own population and its
+ *  highlights, % of mode once any overlay is on (docs/todo/GATE_OVERLAYS_PLAN.md decision 6). */
+export const defaultHistScale = (overlays: number): HistScale => overlays > 0 ? 'mode' : 'count'
+
+/** Everything a histogram plot shows over the x view [xMin, xMax]: the bins (base + each layer), the y
+ *  axis's top (a little headroom over the tallest series) and its ticks. One builder for the Gate page's
+ *  plot and the gating-strategy montage's 1D tiles, so both draw the same histogram.
+ *
+ *  Scaling (decision 6, one rule on one axis): in % of mode each SOURCE — the base, or one overlay — is
+ *  divided by its own peak, and a highlighted subset by its BASE's peak, so a backgated subset still reads
+ *  as a share of the base while overlays from other images compare by shape. The defaults (counts, no
+ *  offset) give the montage's tiles exactly what they always drew. */
+export function histogramView(points: Float32Array, layers: HistLayerInput[],
+                              xMin: number, xMax: number, opts: HistViewOpts = {}) {
+  const scale = opts.scale ?? 'count', offset = Math.max(0, opts.offset ?? 0)
+  const peak = (c: number[]) => Math.max(0, ...c)
+  const rawBase = histCounts(points, xMin, xMax)
+  const raw = layers.map(l => histCounts(l.points, xMin, xMax))
+  const basePeak = peak(rawBase)
+  const per = (c: number[], p: number) => scale === 'mode' && p > 0 ? c.map(v => v / p * 100) : c
+  const base = per(rawBase, basePeak)
+  // the sources in draw order: the base is 0, each overlay the next; a highlight rides on the base
+  let src = 0
+  const srcOf = layers.map(l => l.own ? ++src : 0)
+  const counts = layers.map((l, i) => per(raw[i], l.own ? peak(raw[i]) : basePeak))
+  const sourcePeaks = [peak(base), ...counts.filter((_, i) => layers[i].own).map(peak)]
+  const unit = scale === 'mode' ? 100 : Math.max(1, ...sourcePeaks)
+  const y0 = (k: number) => k * offset * unit
+  const top = Math.max(1, peak(base), ...counts.map((c, i) => y0(srcOf[i]) + peak(c)))
   return {
-    hist: { lo: xMin, hi: xMax, base, layers: layers.map(l => ({ colour: l.colour, counts: histCounts(l.points, xMin, xMax) })) },
-    yMax: max * 1.08,
-    yTicks: countTicks(max),
+    hist: { lo: xMin, hi: xMax, base,
+            layers: layers.map((l, i) => ({ colour: l.colour, counts: counts[i], y0: y0(srcOf[i]),
+                                            fill: !!l.own && offset > 0 })) },
+    yMax: top * 1.08,
+    yTicks: scale === 'mode' ? MODE_TICKS : countTicks(Math.max(1, ...sourcePeaks)),
   }
 }
 
