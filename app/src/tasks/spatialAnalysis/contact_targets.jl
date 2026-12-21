@@ -11,6 +11,10 @@
 # measure containment drops these rather than leave an earlier run's beside its fresh distances.
 const CONTAINMENT_COLS = ("contained_by", "contains_n")
 
+# A contact run's distance column `{pt}.cell.contact#{target}`; both routes bank QC under the bare `vn`.
+const _CONTACT_RE = contact_col_regex("contact")
+const _CONTACT_QC_FUNS = ("spatialAnalysis.cellContacts", "spatialAnalysis.contactsMeshes")
+
 _contact_target(pop_type_b, popsB) =
     replace(string(pop_type_b, ".", join(sort(collect(String, popsB)), "+")), "/" => "_")
 
@@ -43,4 +47,19 @@ function _log_stale_combined(on_log, props_path, pop_type, pop_type_b, popsB, gr
     pooled in col_names(label_props(props_path); data_type = :obs) &&
         on_log("[INFO] earlier combined columns `$(pooled)` (+ min_distance/contact_id) kept; " *
                "delete them under Analysis runs if not wanted")
+end
+
+# One (A kind `pt`, target `t`) pair's contact column names — what both routes write, and what the
+# analysis-runs listing deletes (`_contact_cols`, with containment always, as a past run may have it).
+_contact_col_names(pt, t; contained::Bool = true) =
+    String["$(pt).cell.$(k)#$(t)" for k in ("contact", "min_distance", "contact_id", (contained ? CONTAINMENT_COLS : ())...)]
+
+# The cell-table columns a contact run writes on `img`, named as the runs name them: what
+# `task_written_columns` answers for both routes, so `run_write_check` can tell new columns from taken
+# ones (the A kind and each target's kind depend on the image's populations — no spec template can say it).
+function _contact_columns(img, popsA, popsB; combine::Bool, contained::Bool = false, b_value_name = nothing)
+    (isempty(popsA) || isempty(popsB)) && return String[]
+    pt = pop_namespace(img, popsA; value_name = pops_value_name(popsA))
+    reduce(vcat, (_contact_col_names(pt, _contact_target(pop_namespace(img, refs; value_name = b_value_name), refs);
+                                     contained) for refs in _contact_target_groups(popsB; combine)); init = String[])
 end

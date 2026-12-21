@@ -83,6 +83,24 @@ end
 
 plot_spec_index() = Dict{String,Any}(String(get(s, "id", "")) => s for s in plot_specs())
 
+"""
+    spec_on_page(spec, page) -> (on::Bool, popTypes::Union{Vector{String},Nothing})
+
+Does this plot spec belong on a module page, and which of its `dataSource.popTypes` that page offers
+(`nothing` = all). A spec names one page (`module`) or several (`modules: {page => [popType…]}`). The ONE
+test behind a page's "+ Plot" picker (`GET /api/plots/definitions?module=`) and the agent's add to that
+page's canvas (`expand_workbench_units`), so the two cannot disagree.
+"""
+function spec_on_page(spec::AbstractDict, page::AbstractString)
+    string(get(spec, "module", "")) == page && return (true, nothing)
+    mods = get(spec, "modules", nothing)
+    mods isa AbstractDict || return (false, nothing)
+    k = findfirst(x -> string(x) == page, collect(keys(mods)))
+    k === nothing && return (false, nothing)
+    allow = mods[collect(keys(mods))[k]]
+    (true, allow isa AbstractVector ? String[string(x) for x in allow] : nothing)
+end
+
 _bs_str(v, default = "") = v === nothing ? default : string(v)
 _bs_strs(v) = v isa AbstractVector ? String[string(x) for x in v] : String[]
 
@@ -112,8 +130,7 @@ function board_spec_populations(proj::CciaProject;
     isempty(imgs) && return Dict{String,String}()
     names_for = img -> versioned_keys(img.label_props)
     # `live` only on a segmentation with tracks: an untracked one's gates are flow pops and nothing else
-    load_map  = (img, vn, pt) -> (pt == "live" && !is_tracked(img; value_name = vn)) ? nothing :
-        load_pop_tree(img; value_name = vn, pop_type = pt)
+    load_map  = live_where_tracked((img, vn, pt) -> load_pop_tree(img; value_name = vn, pop_type = pt))
     # A derived `/_tracked` only where it is informative (the pop holds tracks no sub-population
     # already holds) — the same rule the picker applies, so we never accept a population the user
     # cannot select (plotting_api.jl `tracked_ok`). Cached per (image, value_name): the answer covers
@@ -389,6 +406,8 @@ const BOARD_VIEWS = Dict{String,NamedTuple}(
     "cellCards"        => (; fields = ("popType", "suffix"), cluster = true, trackOnly = true),
     # a rendered figure from `{project}/figures/` (docs/todo/FIGURES_PLAN.md), named by its file
     "figure"           => (; fields = ("name",), cluster = false, trackOnly = false),
+    # one finished kept analysis run's tables and figures (`{project}/analyses/<name>/<run>/`)
+    "analysis"         => (; fields = ("name", "run", "file"), cluster = false, trackOnly = false),
 )
 # Board-flagged, but nothing a spec could name would make them render: they show a viewer screenshot
 # the user captured, or a model picked in the vault.
@@ -447,6 +466,44 @@ function _project_figure_names(proj::CciaProject)
     sort!(String[f for f in readdir(dir) if endswith(lowercase(f), ".png")])
 end
 
+# The finished kept analysis runs (`kept_analysis_runs`; finished = its `_run.json` exists), as
+# `(name, run) => files` (`nothing` when the record lists none). What a board or Workbench `analysis` slot
+# may name; tests inject a `[(name, run)]` list instead (files then unknown).
+finished_kept_runs(proj::CciaProject) =
+    Dict{Tuple{String,String},Any}((String(r["name"]), String(r["run"])) =>
+        (f = get(r, "files", nothing); f isa AbstractVector ? String[string(x) for x in f] : nothing)
+        for r in kept_analysis_runs(proj.root) if r["finished"] === true)
+# The files `KeptAnalysisView` opens on, by extension: figures, tables, Plot specs. Mirrors `keptFileKind`
+# (frontend/src/utils/keptAnalysis.ts); any other file is listed there, never opened, so a slot naming one
+# would silently open another.
+const KEPT_SHOWN_EXT = (".png", ".svg", ".jpg", ".jpeg", ".gif", ".webp", ".csv", ".tsv", ".plot.json")
+_kept_runs_dict(runs::AbstractDict) = runs
+_kept_runs_dict(runs::AbstractVector) = Dict{Tuple{String,String},Any}((String(n), String(r)) => nothing for (n, r) in runs)
+
+"""
+    kept_run_slot_state(runs, name, run, file, i) -> Dict
+
+The state of an `analysis` slot (board or Workbench): a finished kept run by `name` + `run`, and
+optionally the `file` it opens on: a figure, table or plot spec (`KEPT_SHOWN_EXT`) the run wrote. `runs` as `finished_kept_runs`.
+"""
+function kept_run_slot_state(runs, name, run, file, i::Integer)
+    nm, rn, f = _bs_str(name), _bs_str(run), _bs_str(file)
+    (isempty(nm) || isempty(rn)) && throw(BoardSpecError("plots[$i]: \"analysis\" needs the kept analysis's name and run"))
+    have = _kept_runs_dict(runs)
+    haskey(have, (nm, rn)) || throw(BoardSpecError("plots[$i]: no finished kept analysis \"$nm\" run \"$rn\". Kept: " *
+        (isempty(have) ? "none" : join(("$n/$r" for (n, r) in sort!(collect(keys(have)))), ", "))))
+    state = Dict{String,Any}("name" => nm, "run" => rn)
+    if !isempty(f)
+        any(e -> endswith(lowercase(f), e), KEPT_SHOWN_EXT) || throw(BoardSpecError(
+            "plots[$i]: `file` must be a figure, table or plot spec ($(join(KEPT_SHOWN_EXT, ", "))), got \"$f\""))
+        files = have[(nm, rn)]
+        files === nothing || f in files || throw(BoardSpecError(
+            "plots[$i]: \"$nm\" run \"$rn\" has no file \"$f\". Files: $(join(files, ", "))"))
+        state["file"] = f
+    end
+    state
+end
+
 # One VIEW entry of `plots` → (`SlotContent`, the clustering run it needs or `nothing`).
 function _expand_view(key::AbstractString, d::AbstractDict, pops::AbstractDict, ctx, i::Int)
     def = BOARD_VIEWS[key]
@@ -476,6 +533,9 @@ function _expand_view(key::AbstractString, d::AbstractDict, pops::AbstractDict, 
         nm in have || throw(BoardSpecError(
             "plots[$i]: no figure \"$nm\" in this project. Figures: $(join(have, ", "))"))
         state["name"] = nm
+    elseif key == "analysis"
+        merge!(state, kept_run_slot_state(ctx.analyses(), get(d, "name", nothing), get(d, "run", nothing),
+                                          get(d, "file", nothing), i))
     elseif key in ("trackPaths", "trackDiagnostics")
         wanted = _board_pop_refs(pops, _bs_strs(get(d, "pops", nothing)), i, ctx.resolved)
         tags = map(wanted) do p
@@ -628,6 +688,7 @@ function expand_board(proj::CciaProject, name::AbstractString, plots; template::
                       clusters::Union{AbstractDict,Nothing} = nothing,
                       image_uids::Union{Vector{String},Nothing} = nothing,
                       figures::Union{Vector{String},Nothing} = nothing,
+                      analyses = nothing,
                       resolved_pops::Union{AbstractVector,Nothing} = nothing)
     isempty(strip(String(name))) && throw(BoardSpecError("the board needs a name"))
     plots isa AbstractVector || throw(BoardSpecError("`plots` must be a list"))
@@ -649,6 +710,7 @@ function expand_board(proj::CciaProject, name::AbstractString, plots; template::
     ctx = (; clusters = () -> clust_memo[] === nothing ? (clust_memo[] = board_spec_cluster_suffixes(proj)) : clust_memo[],
              images = () -> img_memo[] === nothing ? (img_memo[] = _project_image_uids(proj)) : img_memo[],
              figures = () -> figures === nothing ? _project_figure_names(proj) : figures,
+             analyses = () -> analyses === nothing ? finished_kept_runs(proj) : analyses,
              resolved = resolved_pops)
     contents = Any[nothing for _ in 1:slots]
     run = nothing          # the board's ONE clustering run, as (popType, suffix)

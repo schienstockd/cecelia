@@ -9,7 +9,9 @@ import { contentBox } from './useCanvasWorkspace'
 /** How far a duplicated panel is offset from its source (px), so the copy doesn't hide it. */
 const DUP_OFFSET = 30
 
-export interface CanvasItem<S> { id: number; arrange: ArrangeCmd | null; state: S }
+// `minimised`: parked in the canvas's tray (FloatingCanvasHost) — still mounted, just hidden; Tile and
+// Cascade lay out the others. Persisted with the canvas, so a reload doesn't spread them back out.
+export interface CanvasItem<S> { id: number; arrange: ArrangeCmd | null; state: S; minimised?: boolean }
 
 /**
  * Workspace logic shared by every plot canvas (gating, summary, track-gating, the universal canvas):
@@ -106,39 +108,49 @@ export function useCanvasPanels<S>(
   const tileBoxNow = () => opts.tileBox?.() ??
     (canvasRef.value ? { w: canvasRef.value.clientWidth, h: canvasRef.value.clientHeight } : null)
   // Cascade ("windowed"): stagger overlapping windows at a default size
+  // Tile/Cascade lay out the panels that are SHOWN — a minimised one keeps its slot-less place in the tray
+  function arrangeShown(e: { panels: CanvasItem<unknown>[] }, at: (i: number) => ArrangeCmd) {
+    let i = 0
+    e.panels = e.panels.map(p => (p.minimised ? p : { ...p, arrange: at(i++) }))
+  }
   function arrangeCascade() {
     const e = cur()
-    e.panels = e.panels.map((p, i) =>
-      ({ ...p, arrange: { x: 16 + i * 34, y: 16 + i * 34, w: 460, h: 440, seq: ++e.arrangeSeq } }))
+    arrangeShown(e, i => ({ x: 16 + i * 34, y: 16 + i * 34, w: 460, h: 440, seq: ++e.arrangeSeq }))
   }
   // Tile (grid): fill the workspace with a near-square grid. `cols` (optional) pins the column
   // count — the UI's Columns knob (`CanvasArrangeButtons`) → escape hatch for the
   // narrow/unmeasured-viewport collapse to 1 column. Auto (undefined/0) keeps the default sqrt-shape.
   function arrangeGrid(cols?: number) {
     const e = cur()
-    const n = e.panels.length
+    const n = e.panels.filter(p => !p.minimised).length
     const box = tileBoxNow()
     if (!box || !n) return
     const g = tileGrid(n, box.w, box.h,
       { mode: opts.squareCells ? 'square' : 'fill', cols: cols && cols > 0 ? cols : undefined })
-    e.panels = e.panels.map((p, i) =>
-      ({ ...p, arrange: { ...tileCell(i, g), w: g.w, h: g.h, cell: true, seq: ++e.arrangeSeq } }))
+    arrangeShown(e, i => ({ ...tileCell(i, g), w: g.w, h: g.h, cell: true, seq: ++e.arrangeSeq }))
   }
   // Rows asked for by id (MCP `arrange_plots`): each row splits the width, the panels not named go in
   // rows below (utils/tileGrid.ts `completeRows` / `rowsLayout`). Written as Tile writes, so it persists.
   function arrangeRows(asked: number[][]): { arranged: number; unknown: number[] } {
     const e = cur()
     const box = tileBoxNow()
-    const { rows, unknown } = completeRows(asked, e.panels.map(p => p.id))
+    // a minimised panel joins the rows only when it is asked for by id — and then comes out of the tray
+    const askedIds = new Set(asked.flat())
+    const { rows, unknown } = completeRows(asked, e.panels.filter(p => !p.minimised || askedIds.has(p.id)).map(p => p.id))
     if (!box) return { arranged: 0, unknown }
     const cells = new Map(rowsLayout(rows, box.w, box.h).map(c => [c.id, c]))
     e.panels = e.panels.map(p => {
       const c = cells.get(p.id)
-      return c ? { ...p, arrange: { x: c.x, y: c.y, w: c.w, h: c.h, cell: true, seq: ++e.arrangeSeq } } : p
+      return c ? { ...p, minimised: false, arrange: { x: c.x, y: c.y, w: c.w, h: c.h, cell: true, seq: ++e.arrangeSeq } } : p
     })
     return { arranged: cells.size, unknown }
   }
   const activePanel = computed(() => panels.value.find(p => p.id === activeId.value))
+  function setMinimised(id: number, on: boolean) {
+    const p = cur().panels.find(q => q.id === id)
+    if (p) p.minimised = on
+    if (!on) activeId.value = id   // back from the tray = the one you're about to use
+  }
 
   // Bounding box of the placed panels (max right/bottom over this canvas's persisted geometry), in
   // unscaled workspace px. Hosts feed it to `useCanvasZoom` so "Fit" fits the actual plots, not the
@@ -147,5 +159,5 @@ export function useCanvasPanels<S>(
   // but that panel (see `contentBox`).
   const contentBounds = computed<{ w: number; h: number }>(prev => contentBox(store.geom, `${keyRef.value}:`, prev))
 
-  return { panels, activeId, activePanel, shared, add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows, contentBounds }
+  return { panels, activeId, activePanel, shared, add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows, setMinimised, keyRef, contentBounds }
 }

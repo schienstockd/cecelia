@@ -7,6 +7,7 @@
 //   would not be saved at all.
 // - The capture tag is a fixed `workbench`: the reshow store and `moduleRouteFor` match it exactly, so
 //   the set cannot ride in the tag. It rides beside it, in the capture's `plotSpec.params.setUid`.
+import { userCopy } from './workbenchUnits'
 import { capturePageTag, type CaptureEnvelope } from './kiwiCaptures'
 import { scopeCopy } from './scopeSwitch'
 import type { PanelGeom } from '../stores/canvasPanels'
@@ -48,7 +49,7 @@ export function sendPanelToWorkbench(target: CanvasEntryLike, state: Record<stri
     target.shared.scope = 'local'
   }
   const id = ++target.nextId
-  target.panels.push({ id, arrange: null, state: { ...scopeCopy(state), sel: scopeCopy(shown.sel ?? []), vis: scopeCopy(shown.vis) } })
+  target.panels.push({ id, arrange: null, state: { ...userCopy(scopeCopy(state)), sel: scopeCopy(shown.sel ?? []), vis: scopeCopy(shown.vis) } })
   target.activeId = id
   const bottom = boxes.reduce((m, b) => Math.max(m, b.y + b.h), 0)
   return { id, box: size ? { x: gap, y: bottom + gap, w: size.w, h: size.h } : null }

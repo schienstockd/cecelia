@@ -603,7 +603,7 @@ def write_track_props(params: dict, log):
     """
     Create the companion per-track h5ad `{value_name}__tracks.h5ad` — ONE row per track.
 
-    Track measures (computed in Julia via the celltrackR port) land in `X`/`var` so they are
+    Track measures (computed in Julia, `app/src/tracking/motility/`) land in `X`/`var` so they are
     gateable one-point-per-track; lineage goes in `obs`; the obs index is the `track_id`. This
     is the mirror of `measure_utils._to_anndata`: building a NEW .h5ad from scratch is the
     producing task's job and uses `anndata` directly (docs/DATAMODEL.md). The Julia

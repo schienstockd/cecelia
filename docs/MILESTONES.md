@@ -54,7 +54,7 @@ git-tag, and attach the built artifacts to a GitHub release (see ROADMAP Phases 
 - **Landed:** the full processing + analysis spine in the Julia/Python/Vue stack, ported from the
   R/Shiny `cecelia`:
   - Import (OME-TIFF/Zarr, bf2raw, MIP); Cellpose segmentation.
-  - Bayesian tracking (btrack) → `track_id` + lineage; **track measures** (celltrackR port:
+  - Bayesian tracking (btrack) → `track_id` + lineage; **track measures** (celltrackR methods:
     per-cell `live.cell.*`, per-track `live.track.*` → companion `{vn}__tracks.h5ad`).
   - Julia-native gating + population manager: hierarchical pops with indentation, cell **and**
     track populations, one-point-per-track gating, napari linked-brushing, derived `_tracked` pops.

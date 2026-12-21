@@ -38,7 +38,9 @@ Parameter contract (JSON written by Julia):
   unetSize            - "small"/"medium"/"large" — drives the VRAM pre-flight only
   midZOnly            - True = middle Z per movie (matches per-Z inference); False = all Z
 """
+import os
 import re
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -49,7 +51,8 @@ import cecelia.utils.ome_xml_utils as ome_xml_utils
 from cecelia.utils.dim_utils import DimUtils
 import cecelia.utils.script_utils as script_utils
 from cecelia.utils.gpu_utils import torch_device, require_free_vram_gb
-from cecelia.utils.atomic_io import atomic_path, write_json_atomic
+from cecelia.utils.atomic_io import (atomic_path, write_checkpoint_with_sidecar,
+                                     write_json_atomic)
 
 from coastal.support import train_support
 
@@ -162,6 +165,61 @@ def _slug(name):
     save time rather than mangling further."""
     s = re.sub(r'[^A-Za-z0-9._-]', '_', str(name).strip())
     return s or '_'
+
+
+def land_pooled(model_path, bundle_dir, save_pt, manifest):
+    """Write a pooled `<name>.pt` + `<name>.json`, replacing whatever model held the name — only now.
+
+    One name is one model: a perChannel bundle `<name>/` from an earlier run must go, or
+    `denoise_model_resolve` (bundle first) keeps serving the OLD weights under the new model's name.
+    It is renamed aside BEFORE the write and put back if the write fails, so the vault never ends up
+    holding the new `.pt` beside the old bundle, and a failed run leaves the old model in place.
+    `save_pt(path)` writes the checkpoint to the temp path it is given.
+    """
+    superseded = None
+    if bundle_dir and os.path.isdir(bundle_dir):
+        superseded = bundle_dir + zarr_utils.SUPERSEDED_SUFFIX
+        if os.path.exists(superseded):
+            shutil.rmtree(superseded)
+        zarr_utils.rename_store(bundle_dir, superseded)
+    try:
+        # The `.pt` and its manifest land together or not at all: new weights under an old pooled
+        # manifest would be applied with the old channels and arch, with no error.
+        write_checkpoint_with_sidecar(model_path, save_pt,
+                                      str(Path(model_path).with_suffix('.json')), manifest)
+    except BaseException:
+        if superseded and not os.path.exists(bundle_dir):
+            zarr_utils.rename_store(superseded, bundle_dir)
+        raise
+    if superseded:
+        shutil.rmtree(superseded, ignore_errors=True)
+
+
+def land_bundle(model_path, bundle_dir, write_bundle, log=None):
+    """Build a perChannel bundle in a staging dir and swap it onto `bundle_dir` only once complete.
+
+    `write_bundle(root)` fills the staging dir. `zarr_utils.staged_store` drops it if that raises
+    (a SystemExit refusal included) and `promote_store` swaps it in, so an existing model under this
+    name survives a failed or cancelled retrain, and a bundle retrain leaves no stale channel files.
+    After the swap a pooled `<name>.pt` / `.json` of the same name is removed — one name is one
+    model; if that removal fails the bundle still wins in `denoise_model_resolve`, so it is the new
+    model that is served.
+    """
+    # VALID-BOX-EXEMPT: the staged dir is a model bundle (`.pt` + manifests), not an image store;
+    # there are no pixels and no canvas for a box to describe.
+    with zarr_utils.staged_store(bundle_dir) as staging:
+        os.makedirs(staging, exist_ok=True)
+        write_bundle(Path(staging))
+    if not model_path:
+        return
+    for old in (model_path, str(Path(model_path).with_suffix('.json'))):
+        try:
+            os.remove(old)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            if log is not None:
+                log.log(f'[WARN] could not remove the previous pooled model {old}: {e}')
 
 
 def _train_one(vols_list, arch, epochs, batch_size, lr, device, log, label,
@@ -361,9 +419,7 @@ def run(params):
         # ── save (pooled) ──────────────────────────────────────────────────
         # `.pt` and manifest are two files; both must land atomically so a picker never sees a
         # half-pair (a .pt without a manifest is a hard error for the denoise runner — see D7).
-        with atomic_path(model_path) as tmp_pt:
-            torch.save(state_dict, tmp_pt)
-
+        # `land_pooled` also retires a perChannel bundle of the same name, only now the run succeeded.
         manifest = {
             'kind': 'denoise-support',
             'mode': 'pooled',
@@ -376,7 +432,7 @@ def run(params):
             **origin,
         }
         manifest_path = str(Path(model_path).with_suffix('.json'))
-        write_json_atomic(manifest_path, manifest)
+        land_pooled(model_path, bundle_dir, lambda tmp_pt: torch.save(state_dict, tmp_pt), manifest)
         log.log(f'>> saved {model_path}')
         log.log(f'>> saved {manifest_path}')
 
@@ -385,96 +441,98 @@ def run(params):
     else:  # perChannel
         # One bundle folder, one `.pt` + `.json` per channel, plus a top-level manifest listing the
         # covered channels. See SUPPORT_PERCHANNEL_PLAN.md → D2 for the on-disk shape.
-        bundle_root = Path(bundle_dir)
-        bundle_root.mkdir(parents=True, exist_ok=True)
+        # Built in a staging dir and swapped in by `land_bundle` only once complete, so the model
+        # this name held survives a refused, failed or cancelled run.
+        def write_bundle(bundle_root):
+            # Slug-collision guard: two channel names that map to the same filesystem-safe slug would
+            # silently overwrite each other's `.pt`. Detect up front and refuse with the pair.
+            slugs_seen = {}
+            for c in channels:
+                slug = _slug(ch_name_by_idx[int(c)])
+                if slug in slugs_seen:
+                    log.log(f'[ERROR] channel names "{slugs_seen[slug]}" and '
+                            f'"{ch_name_by_idx[int(c)]}" both map to slug "{slug}" — rename one '
+                            f'and retrain.')
+                    raise SystemExit(1)
+                slugs_seen[slug] = ch_name_by_idx[int(c)]
 
-        # Slug-collision guard: two channel names that map to the same filesystem-safe slug would
-        # silently overwrite each other's `.pt`. Detect up front and refuse with the pair.
-        slugs_seen = {}
-        for c in channels:
-            slug = _slug(ch_name_by_idx[int(c)])
-            if slug in slugs_seen:
-                log.log(f'[ERROR] channel names "{slugs_seen[slug]}" and '
-                        f'"{ch_name_by_idx[int(c)]}" both map to slug "{slug}" — rename one '
-                        f'and retrain.')
+            bundled_channels = []
+            for c in channels:
+                vols_c = vols_by_ch.get(int(c), [])
+                if not vols_c:
+                    log.log(f'[WARN] channel {c} ({ch_name_by_idx[int(c)]}) has no volumes — skipped')
+                    continue
+                state_dict, epoch_losses, summary = _train_one(
+                    vols_c, arch, epochs, batch_size, lr, device, log,
+                    f'perChannel {ch_name_by_idx[int(c)]}',
+                    patience=patience_val, min_delta=min_loss_delta)
+
+                slug = _slug(ch_name_by_idx[int(c)])
+                sub_pt = bundle_root / f'{slug}.pt'
+                sub_json = bundle_root / f'{slug}.json'
+                with atomic_path(str(sub_pt)) as tmp_pt:
+                    torch.save(state_dict, tmp_pt)
+                sub_manifest = {
+                    'kind': 'denoise-support',
+                    'mode': 'perChannel-sub',
+                    'channels': [ch_name_by_idx[int(c)]],
+                    'arch': arch,
+                    'training': dict(common_training,
+                                     channelIndices=[int(c)],
+                                     framesPerImage=[int(v.shape[0]) for v in vols_c],
+                                     **summary),
+                }
+                write_json_atomic(str(sub_json), sub_manifest)
+                log.log(f'>> saved {sub_pt}')
+                log.log(f'>> saved {sub_json}')
+
+                per_channel_summaries[ch_name_by_idx[int(c)]] = summary
+                bundled_channels.append({'index': int(c),
+                                         'name': ch_name_by_idx[int(c)],
+                                         'slug': slug,
+                                         'pt': f'{slug}.pt'})
+
+            if not bundled_channels:
+                log.log('[ERROR] perChannel run produced no models — nothing was trained')
                 raise SystemExit(1)
-            slugs_seen[slug] = ch_name_by_idx[int(c)]
 
-        bundled_channels = []
-        for c in channels:
-            vols_c = vols_by_ch.get(int(c), [])
-            if not vols_c:
-                log.log(f'[WARN] channel {c} ({ch_name_by_idx[int(c)]}) has no volumes — skipped')
-                continue
-            state_dict, epoch_losses, summary = _train_one(
-                vols_c, arch, epochs, batch_size, lr, device, log,
-                f'perChannel {ch_name_by_idx[int(c)]}',
-                patience=patience_val, min_delta=min_loss_delta)
-
-            slug = _slug(ch_name_by_idx[int(c)])
-            sub_pt = bundle_root / f'{slug}.pt'
-            sub_json = bundle_root / f'{slug}.json'
-            with atomic_path(str(sub_pt)) as tmp_pt:
-                torch.save(state_dict, tmp_pt)
-            sub_manifest = {
+            # Top-level bundle manifest — enumerated so the inference resolver can look up a channel
+            # without having to grep the directory. `training.perChannelLosses` carries one loss curve
+            # per trained channel so the Training convergence plot (FlowTrainingView) can draw them all
+            # as separate series, keyed by channel name (matches the chip labels).
+            # `perChannelStepLosses` / `perChannelStepIndices` carry the sub-epoch trace per channel so
+            # the plot's Detail view can render the log(step) descent + plateau per channel.
+            top_manifest = {
+                **origin,
                 'kind': 'denoise-support',
-                'mode': 'perChannel-sub',
-                'channels': [ch_name_by_idx[int(c)]],
+                'mode': 'perChannel',
+                'channels': [b['name'] for b in bundled_channels],
+                'perChannel': bundled_channels,
                 'arch': arch,
                 'training': dict(common_training,
-                                 channelIndices=[int(c)],
-                                 framesPerImage=[int(v.shape[0]) for v in vols_c],
-                                 **summary),
-            }
-            write_json_atomic(str(sub_json), sub_manifest)
-            log.log(f'>> saved {sub_pt}')
-            log.log(f'>> saved {sub_json}')
-
-            per_channel_summaries[ch_name_by_idx[int(c)]] = summary
-            bundled_channels.append({'index': int(c),
-                                     'name': ch_name_by_idx[int(c)],
-                                     'slug': slug,
-                                     'pt': f'{slug}.pt'})
-
-        if not bundled_channels:
-            log.log('[ERROR] perChannel run produced no models — nothing was trained')
-            raise SystemExit(1)
-
-        # Top-level bundle manifest — enumerated so the inference resolver can look up a channel
-        # without having to grep the directory. `training.perChannelLosses` carries one loss curve
-        # per trained channel so the Training convergence plot (FlowTrainingView) can draw them all
-        # as separate series, keyed by channel name (matches the chip labels).
-        # `perChannelStepLosses` / `perChannelStepIndices` carry the sub-epoch trace per channel so
-        # the plot's Detail view can render the log(step) descent + plateau per channel.
-        top_manifest = {
-            **origin,
-            'kind': 'denoise-support',
-            'mode': 'perChannel',
-            'channels': [b['name'] for b in bundled_channels],
-            'perChannel': bundled_channels,
-            'arch': arch,
-            'training': dict(common_training,
-                             perChannelLosses={name: s['epochLosses']
-                                               for name, s in per_channel_summaries.items()},
-                             perChannelStepLosses={name: s.get('stepLosses', [])
+                                 perChannelLosses={name: s['epochLosses']
                                                    for name, s in per_channel_summaries.items()},
-                             perChannelStepIndices={name: s.get('stepIndices', [])
-                                                    for name, s in per_channel_summaries.items()},
-                             # Aggregate early-stop signals (any-of / max-of) match the QC sidecar
-                             # shape; per-channel dicts let the Detail view annotate per series.
-                             stoppedEarly=any(bool(s.get('stoppedEarly', False))
-                                              for s in per_channel_summaries.values()),
-                             stopEpoch=max((int(s.get('stopEpoch', 0))
-                                            for s in per_channel_summaries.values()), default=0),
-                             epochBudget=int(epochs),
-                             perChannelStoppedEarly={name: bool(s.get('stoppedEarly', False))
-                                                     for name, s in per_channel_summaries.items()},
-                             perChannelStopEpoch={name: int(s.get('stopEpoch', 0))
-                                                  for name, s in per_channel_summaries.items()}),
-        }
-        top_manifest_path = str(bundle_root / 'manifest.json')
-        write_json_atomic(top_manifest_path, top_manifest)
-        log.log(f'>> saved {top_manifest_path}')
+                                 perChannelStepLosses={name: s.get('stepLosses', [])
+                                                       for name, s in per_channel_summaries.items()},
+                                 perChannelStepIndices={name: s.get('stepIndices', [])
+                                                        for name, s in per_channel_summaries.items()},
+                                 # Aggregate early-stop signals (any-of / max-of) match the QC sidecar
+                                 # shape; per-channel dicts let the Detail view annotate per series.
+                                 stoppedEarly=any(bool(s.get('stoppedEarly', False))
+                                                  for s in per_channel_summaries.values()),
+                                 stopEpoch=max((int(s.get('stopEpoch', 0))
+                                                for s in per_channel_summaries.values()), default=0),
+                                 epochBudget=int(epochs),
+                                 perChannelStoppedEarly={name: bool(s.get('stoppedEarly', False))
+                                                         for name, s in per_channel_summaries.items()},
+                                 perChannelStopEpoch={name: int(s.get('stopEpoch', 0))
+                                                      for name, s in per_channel_summaries.items()}),
+            }
+            top_manifest_path = str(bundle_root / 'manifest.json')
+            write_json_atomic(top_manifest_path, top_manifest)
+            log.log(f'>> saved {top_manifest_path}')
+
+        land_bundle(model_path, bundle_dir, write_bundle, log=log)
 
     # ── QC sidecar ──────────────────────────────────────────────────────────
     # Pooled: one loss curve at __pooled__ + arch + effective mode. PerChannel: one loss curve per

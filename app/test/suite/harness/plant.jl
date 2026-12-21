@@ -107,3 +107,201 @@ function tracks_csv(path::AbstractString, tracks::Vector{PlantedTrack}; order = 
     end
     path
 end
+
+# ── Behaviour: tracks whose state at every frame is planted ──────────────────────────────────────────
+# The state of frame t is the state of the step INTO frame t (per-cell speed at t is that step), so frame
+# 1 has none. Fast = persistent walk at `fast` µm/min; slow = a near-arrested random walk at `slow` µm/min
+# with uniform headings. The two are far apart in both speed and turning angle, the measures `hmm_states`
+# models by default, so a 2-state fit has one right answer up to the naming of the states.
+
+"""
+    switching_walk(rng, start, n_frames; dt_min, switch_at, fast, slow, first) -> PlantedTrack
+
+Alternates fast and slow, starting with `first`, flipping at each frame in `switch_at` (the first frame of
+the new state). `truth.state[t]` is `:fast`/`:slow` for t ≥ 2 and `:none` at t = 1.
+"""
+function switching_walk(rng::AbstractRNG, start, n_frames::Int; dt_min::Real, switch_at,
+                        fast::Real = 12.0, slow::Real = 1.0, first::Symbol = :slow)
+    state = fill(:none, n_frames)
+    cur = first
+    for t in 2:n_frames
+        t in switch_at && (cur = cur == :fast ? :slow : :fast)
+        state[t] = cur
+    end
+    xy = zeros(n_frames, 2); xy[1, :] .= start
+    θ = 2π * rand(rng)
+    for t in 2:n_frames
+        if state[t] == :fast
+            θ += 0.15 * randn(rng); step = fast * dt_min
+        else
+            θ = 2π * rand(rng);     step = slow * dt_min
+        end
+        xy[t, :] .= xy[t - 1, :] .+ step .* (cos(θ), sin(θ))
+    end
+    PlantedTrack(:switch, xy, (; state, switch_at = collect(switch_at)))
+end
+
+"""
+    plant_switching(seed; n_tracks, n_frames, dt_min, centre) -> Vector{PlantedTrack}
+
+Switching tracks, each with 1–3 flips at random frames at least 6 apart, half starting fast, plus twins.
+"""
+function plant_switching(seed::Integer; n_tracks::Int = 12, n_frames::Int = 40, dt_min::Real = 0.5,
+                         centre = (500.0, 500.0))
+    rng = Xoshiro(seed)
+    base = map(1:n_tracks) do k
+        sw = Int[]
+        for _ in 1:(1 + k % 3)
+            lo = isempty(sw) ? 6 : last(sw) + 6
+            lo > n_frames - 6 && break
+            push!(sw, rand(rng, lo:min(lo + 10, n_frames - 6)))
+        end
+        switching_walk(rng, centre .+ 60 .* (2 .* rand(rng, 2) .- 1), n_frames; dt_min, switch_at = sw,
+                       first = isodd(k) ? :fast : :slow)
+    end
+    with_twins(base, (20.0, -20.0))
+end
+
+# ── Phenotypes: cells whose type, markers and place are planted ──────────────────────────────────────
+# Four types, each bright on its own block of four markers (1–4, 5–8, 9–12, 13–16) and dim on the rest;
+# markers 17–20 are dim noise on every cell. Bright and dim are lognormal around 1000 and 50, so the types
+# never overlap on their own markers: a gate on two of them, or a clustering on all 20, has one right
+# answer. Types A and B share the left half of the field, C and D the right, so the neighbourhood of a
+# cell tells its half — the planted regions.
+
+const PLANTED_TYPES  = (:A, :B, :C, :D)
+const PLANTED_SIG    = Dict(:A => 1:4, :B => 5:8, :C => 9:12, :D => 13:16)
+const PLANTED_N_MARK = 20
+marker_name(j) = "m" * lpad(j, 2, '0')
+
+"""
+    plant_phenotypes(seed; n, field_um) -> (; xy, kind, M)
+
+`n` cells: positions in µm (`xy`, n × 2), planted type per cell, and an n × 20 marker matrix. The first
+half of the cells sit in the left half of a `field_um` square and are A or B; the rest sit in the right
+half and are C or D. A 100 µm gap separates the halves.
+"""
+function plant_phenotypes(seed::Integer; n::Int = 400, field_um::Real = 1000.0)
+    rng = Xoshiro(seed)
+    half, gap = field_um / 2, 50.0
+    kind = Symbol[]; xy = zeros(n, 2)
+    for i in 1:n
+        left = i <= n ÷ 2
+        push!(kind, left ? rand(rng, (:A, :B)) : rand(rng, (:C, :D)))
+        x = gap + (half - 2gap) * rand(rng)
+        xy[i, :] = [left ? x : half + x, gap + (field_um - 2gap) * rand(rng)]
+    end
+    M = [exp(log(j in PLANTED_SIG[kind[i]] ? 1000.0 : 50.0) + 0.25 * randn(rng)) for i in 1:n, j in 1:PLANTED_N_MARK]
+    (; xy, kind, M)
+end
+
+# ── Groups × replicates: mice whose condition effect is planted ──────────────────────────────────────
+# Each mouse is one image of `n_cells` cells. Marker 1 carries a planted condition effect: the mouse's
+# level is lognormal around 1000 (sd `mouse_sd` between mice), times `effect` in the second condition.
+# Marker 2 carries NO effect, only a wider mouse-to-mouse spread (`null_sd`): the planted null, where
+# a test that counts cells as replicates finds a "difference" between any two sets of mice.
+
+"""
+    plant_mice(seed; n_mice, n_cells, effect, mouse_sd, null_sd, cell_sd) -> Vector of (; cond, xy, M)
+
+Mice `1:n_mice÷2` are `"ctrl"`, the rest `"drug"`. `M` is n_cells × 20 (markers 3–20 constant).
+"""
+function plant_mice(seed::Integer; n_mice::Int = 12, n_cells::Int = 60, effect::Real = 2.0,
+                    mouse_sd::Real = 0.3, null_sd::Real = 0.5, cell_sd::Real = 0.25)
+    rng = Xoshiro(seed)
+    map(1:n_mice) do k
+        cond = k <= n_mice ÷ 2 ? "ctrl" : "drug"
+        lvl1 = 1000.0 * exp(mouse_sd * randn(rng)) * (cond == "drug" ? effect : 1.0)
+        lvl2 = 1000.0 * exp(null_sd * randn(rng))
+        M = ones(n_cells, PLANTED_N_MARK)
+        M[:, 1] = lvl1 .* exp.(cell_sd .* randn(rng, n_cells))
+        M[:, 2] = lvl2 .* exp.(cell_sd .* randn(rng, n_cells))
+        (; cond, xy = 1000.0 .* rand(rng, n_cells, 2), M)
+    end
+end
+
+# ── Structure distance over time: a structure that moves, and cells planted at a distance from it ────
+# A compact structure (4 cells within 2 µm of its centre) sits at `A` for the first half of the movie
+# and at `B` for the second. Around it, at EVERY frame and measured to the structure in THAT frame:
+#   :near — 6 tracks 6–11 µm from the centre (≤ 13 µm from a structure cell: the first 15 µm band);
+#   :mid  — 6 tracks 21–26 µm from the centre (19–28 µm: the second band);
+#   :far  — 6 tracks next to where the structure is in the OTHER half (≥ 400 µm away now). A distance
+#           that ignored the frame would find them beside the structure.
+
+const PLANTED_STRUCTURE_KINDS = (:structure, :near, :mid, :far)
+
+"""
+    plant_structure(seed; n_frames, A, B) -> Vector{PlantedTrack}
+
+Structure cells first (kind `:structure`), then 6 each of `:near`, `:mid`, `:far`.
+"""
+function plant_structure(seed::Integer; n_frames::Int = 20, A = (250.0, 500.0), B = (750.0, 500.0))
+    rng = Xoshiro(seed)
+    centre(t) = collect(t <= n_frames ÷ 2 ? A : B)
+    other(t)  = collect(t <= n_frames ÷ 2 ? B : A)
+    offs = ([2.0, 0.0], [-2.0, 0.0], [0.0, 2.0], [0.0, -2.0])
+    tracks = [PlantedTrack(:structure, permutedims(reduce(hcat, [centre(t) .+ o for t in 1:n_frames])), (;))
+              for o in offs]
+    around(c, rlo, rhi) = (θ = 2π * rand(rng); c .+ (rlo + (rhi - rlo) * rand(rng)) .* [cos(θ), sin(θ)])
+    for (kind, at, rlo, rhi) in ((:near, centre, 6.0, 11.0), (:mid, centre, 21.0, 26.0), (:far, other, 6.0, 11.0))
+        for _ in 1:6
+            push!(tracks, PlantedTrack(kind, permutedims(reduce(hcat, [around(at(t), rlo, rhi) for t in 1:n_frames])), (;)))
+        end
+    end
+    tracks
+end
+
+# ── Cell interactions: contacts, an aggregate and a random layout, on a still ────────────────────────
+# One frame, a 1000 µm field:
+#   :dc  — 16 cells on a 4 × 4 grid, 200 µm apart (200–800 µm);
+#   :tc  — 16 cells, the k-th 6 µm from the k-th DC (the planted contact pairs);
+#   :bc  — 16 cells on the grid shifted by (100, 100): ≥ 130 µm from every DC and T cell;
+#   :agg — 10 cells within 5 µm of (900, 100): the planted aggregate;
+#   :rnd — 40 cells placed uniformly at random (the planted null for a spatial pattern);
+#   :bg  — 400 cells placed uniformly at random (the tissue the graph is built over).
+# Random cells keep 20 µm away from the planted ones, so no random cell joins a pair or the aggregate;
+# background cells also keep 16 µm from every other random cell, or 400 of them form a chance clump of
+# five that an aggregate search rightly finds (the random population stays plain uniform).
+
+const PLANTED_INTERACTION_KINDS = (:dc, :tc, :bc, :agg, :rnd, :bg)
+
+"""
+    plant_interactions(seed) -> Vector{PlantedTrack}
+
+One-frame tracks, in the order DC 1–16, T 1–16 (T k touches DC k), B 1–16, aggregate, random, background.
+"""
+function plant_interactions(seed::Integer)
+    rng = Xoshiro(seed)
+    cell(kind, xy) = PlantedTrack(kind, reshape(Float64.(collect(xy)), 1, 2), (;))
+    grid = [(200.0 * i, 200.0 * j) for i in 1:4 for j in 1:4]
+    dcs = [cell(:dc, g) for g in grid]
+    tcs = [cell(:tc, g .+ 6.0 .* (cos(θ), sin(θ))) for (g, θ) in zip(grid, 2π .* rand(rng, 16))]
+    bcs = [cell(:bc, g .+ 100.0) for g in grid]
+    aggs = [cell(:agg, (900.0, 100.0) .+ 5.0 * sqrt(rand(rng)) .* (cos(θ), sin(θ))) for θ in 2π .* rand(rng, 10)]
+    planted = vcat(dcs, tcs, bcs, aggs)
+    away(p, trs, d) = all(tr -> hypot((tr.xy[1, :] .- p)...) > d, trs)
+    function scatter(kind, n, spaced)
+        out = PlantedTrack[]
+        while length(out) < n
+            p = 50.0 .+ 900.0 .* rand(rng, 2)
+            away(p, planted, 20.0) && away(p, spaced(out), 16.0) && push!(out, cell(kind, p))
+        end
+        out
+    end
+    rnd = scatter(:rnd, 40, _ -> PlantedTrack[])
+    vcat(planted, rnd, scatter(:bg, 400, out -> vcat(rnd, out)))
+end
+
+# ── A region with a known edge ───────────────────────────────────────────────────────────────────────
+# A block of cells on a 10 µm grid filling x 200–500, y 200–800 µm (kind :reg), and four probe cells at
+# known distances from its boundary: two inside (150 and 60 µm from the nearest side), two outside (60
+# and 200 µm from the right side). The probes are not region cells; the edge is the block's.
+
+const PLANTED_REGION_KINDS = (:reg, :probe)
+const PLANTED_PROBES = [(350.0, 500.0, true, 150.0), (260.0, 500.0, true, 60.0),
+                        (560.0, 500.0, false, 60.0), (700.0, 500.0, false, 200.0)]   # x, y, inside, µm
+
+"""One-frame tracks: the region block first, then the probes in `PLANTED_PROBES` order."""
+plant_region_block() =
+    vcat([PlantedTrack(:reg, [x y], (;)) for x in 200.0:10.0:500.0 for y in 200.0:10.0:800.0],
+         [PlantedTrack(:probe, [x y], (;)) for (x, y) in PLANTED_PROBES])

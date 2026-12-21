@@ -342,7 +342,7 @@ lens reads dark. This is how a Find similar result is seen across the run's imag
 The one plot that is **not** a registry entry: a figure an agent made in `run_scratch` and wants the
 user to see in the house style instead of a matplotlib PNG (`docs/todo/SCRATCH_VIEWS_PLAN.md` → S2).
 The agent writes a declarative spec with `save_plot(spec, df, "name")` (`python/cecelia/scratch/plot_spec.py`,
-preset in the scratch kernel) and shows it with `add_to_workbench {"plot": "scratch", "file": …}`; the
+preset in the scratch kernel) and shows it with `add_to_canvas {"plot": "scratch", "file": …}`; the
 Scratch unit's `ResultFileBody` draws it with `ScratchPlotBody.vue` → `buildScratchPlot`
 (`frontend/src/plots/scratchPlot.ts`).
 
@@ -785,7 +785,7 @@ not in a plot setting. Two additions to the per-image collapse answer it:
   ratio and is dropped. With the replicate as the unit the replicate's total is divided by its summed
   count (a ratio of sums, not a mean of ratios), and no cells are drawn beneath a total — they are on
   another scale. The response names the denominator (`per`) and its `measure` reads "area per
-  nuclei/nuc", which is the axis title. Population summary: pick the specks and the nuclei, Per = the
+  nuclei/nuc", which is the axis title. A count divided per a population offers no *Total* (a ratio summed is no longer one); a stored Per that no longer applies — its population unpicked, one target left, another chart — divides nothing, so *Total* is offered again (`imageTotalOffered`). Population summary: pick the specks and the nuclei, Per = the
   nuclei. Cell properties: measure area, Datapoint image, Per image total, Per = the nuclei.
 
 **The replicate from the set's experiment design** (`statUnit:"replicate"` + `replicateAttrs`, the
@@ -1206,9 +1206,11 @@ different curve, since log-likelihood is of the preprocessed data); one line per
 log-likelihood (the elbow) or BIC (panel option). Values are drawn as recorded — no smoothing, unlike
 the trend line, because with 3–5 points a fitted curve would invent the elbow. A run that did not
 converge is a hollow dot; the tooltip carries the run name and the gain over the previous K. A run
-name holding more than one fit (a subset re-run, or two segmentations' runs) plots each fit as its own
-point, and their tooltips say another fit shares the name (`mixed`, as the profile heatmap's `fitMixed`); a mixed fit carries no gain
-and is no baseline for one, since its log-likelihood is of different observations. Spec
+name holding more than one fit OF ONE FAMILY (a subset re-run) plots each fit as its own point, and
+their tooltips — and the CSV's `mixed` column — say another fit shares the name (`mixed`, as the
+profile heatmap's `fitMixed`); a mixed fit carries no gain and is no baseline for one, since its
+log-likelihood is of different observations. Two segmentations' runs under one name are different
+families, so neither is mixed: each curve keeps its gains. Spec
 `dataSource.precomputed: "hmmFit"` → `isPrecomputedSpec` (no population selection, same as the
 interaction matrix); `plot_summary_data` intercepts `chartType == "elbow"` before any `pop_df` read
 (`app/src/plotting/hmm_fit_curve.jl`); rows built by `utils/hmmElbow.ts`, marks by `buildHmmElbow`.

@@ -39,6 +39,8 @@ import { useLivePreview } from '../composables/useLivePreview'
 import { useGpuLend } from '../composables/useGpuLend'
 import { pickLayerSelections, pickOutlineLabels } from '../utils/viewer/pickSelection'
 import { isStepMode, stepRgbFor } from '../utils/viewer/trackClass'
+import { popTypeSwitches, type OverlayReport, type planOverlays } from '../utils/viewer/viewerRequest'
+import { awaitIdle } from '../utils/awaitIdle'
 import { visibleRegion as computeVisibleRegion, type VisibleRegion } from '../utils/viewer/visibleRegion'
 import { reconcilePopEyes, reconcileRibbonEyes, samePopEyes, setAllPopEyes, soloPopEyes, popEyeOn,
          eyeKey, flipPopEye,
@@ -69,7 +71,7 @@ import { createBrickVolumeRenderer, type BrickSource } from '../lib/webgpu/brick
 import { createTileRenderer, type TileRenderer, type TileDraw } from '../lib/webgpu/tileRenderer'
 import {
   tileKeyStr, tileFetchRect, tilesInHalo, tileEvictions, viewportCentreTile, levelMeta,
-  tileGridDims, tileMaskSourceId, retryWhenMaskMoved, channelRuns, splitChannelSlab, planeNeedsTiling,
+  tileGridDims, tileMaskSourceId, tileImageSourceId, channelSwapDrawn, previewBadgeText, retryWhenMaskMoved, channelRuns, splitChannelSlab, planeNeedsTiling,
   tilePrefetchDepth, tilePlaybackTimepoints,
   type TileKey, type ViewportL0,
 } from '../utils/tileViewer'
@@ -96,7 +98,7 @@ import type { PlaybackHint } from '../utils/pageTable'
 import {
   playHealthSummary, trimSamples, type PlayHealthSample,
 } from '../utils/playHealth'
-import { distinctChannelHexes } from '../utils/viewerColormap'
+import { distinctChannelHexesEver } from '../utils/viewerColormap'
 import { captureViewState, applyViewState, loadViewerProps, saveViewerProps, isToggleChannelHex, channelHexFrom } from '../utils/viewerProps'
 import {
   screenToImagePx, cameraViewL0, l0BoxToScreen, l0BoxCorners, BOX_EDGES,
@@ -109,7 +111,7 @@ import ViewerCropBar from '../components/ViewerCropBar.vue'
 import { debouncedSave } from '../utils/debouncedSave'
 import { isViewerOom } from '../utils/gpuErrors'
 import {
-  overlaysUrl, buildPointBufferLayers,
+  overlaysUrl, buildPointBufferLayers, trackHeadLayers, popDotCount, type PointLayer,
   buildMultiTrackBuffer, filterPayloadByLabels, filterPayloadByTracks,
   filterPayloadByTrackSource, appendSkeletonLines, skeletonsUrl, SKELETON_BY_TYPE, spatialGraphsUrl, graphCoversFrame, graphEdgesBetween, regionEdgesUrl,
   type SkeletonPayload, type SpatialGraphPayload, type RegionEdgePayload, type OverlayPayload, type OverlayPop, type PointBuffer, type SegmentBuffer,
@@ -527,7 +529,7 @@ const {
   maskHidden, maskTrackclust, maskPopLayers, reconcileTrackclustEyesFor, applyTrackclustLook, maskTable,
   fetchTrackclustPayload, loadMaskTrackclust, loadMaskColourBy, overlayStyle, summary, trackDrawablePops,
   trackRibbonRows, trackClassInfo, setTrackClass, listedPopLayers, setPopLayerRuns, popLayerSegs,
-  popLayerTypes, colourLegend, rampStyle,
+  popLayerTypes, colourLegend, colourLegendGroups, rampStyle,
 } = useVwOverlayLook({
   projectUid, imageUid, meta, valueName, setUid, scratchView,
   redraw: () => frame.redraw(),
@@ -718,10 +720,10 @@ function scratchImageFor(c: number, tp: number) {
 const scratchImageKey = computed(() =>
   scratchImageChAny.value === null ? '' : `${scratchImageLayer.value?.updateId ?? 0}:${scratchImageChAny.value}`)
 watch(scratchImageKey, () => reallocate())
-/** The brick renderer draws (bricks on, tiles off): it does not swap a scratch image's channel (as it
- *  does not for the AF preview), so the badge is dropped and the layer's row says so. */
-const scratchImageNotDrawn = computed(() =>
-  scratchImageCh.value !== null && bricksEnabled.value && !useTiles.value)
+/** The brick renderer draws (bricks on, tiles off): it swaps neither a scratch image's channel nor the
+ *  AF / smoothing preview's (`channelSwapDrawn`), so both badges are dropped and the layer's row says so. */
+const swapDrawn = computed(() => channelSwapDrawn(bricksEnabled.value, useTiles.value))
+const scratchImageNotDrawn = computed(() => scratchImageCh.value !== null && !swapDrawn.value)
 /** The badge text for this channel's preview — which task it previews (AF correction, smoothing). */
 function previewBadge(c: number): string {
   return viewerStore.previewImages?.find(m => m.imageUid === imageUid && m.sourceChannel === c)?.badge ?? 'AF'
@@ -964,8 +966,6 @@ const MODES = [
   { value: 'plane', label: '2D', tip: 'One z plane — the only view that plays a whole timecourse' },
   { value: 'volume', label: '3D', tip: 'Max projection through the whole stack' },
 ]
-/** The *Colour* column's cluster populations (`valueGroups`) — the legend's rows when it has them. */
-const colourLegendGroups = computed(() => popLayers.value.find(l => l.payload.valueGroups?.length)?.payload.valueGroups ?? null)
 /** Why the mask (as the points, `maskColourFor`) draws the palette or all grey — '' when it draws what was asked. */
 const maskColourNote = computed(() => {
   const mode = spec.maskColour
@@ -1155,12 +1155,8 @@ function rebuildOverlays() {
   const dimmed = spec.dimUntracked, dropped = spec.hideUntracked
   // the viewer's pick selection: the dots outside it dim, so the picked cells stand out
   const picked = pickLayerSelections(pickSelection.value, popLayers.value.map(l => l.vn))
-  points = buildPointBufferLayers(popLayers.value.map((l, i) => ({ payload: l.payload, hidden: layerHidden(l),
-                                                             dimUntracked: dimmed.includes(l.vn),
-                                                             hideUntracked: dropped.includes(l.vn),
-                                                             selected: picked[i] })),
-                                 meta.value, POPULATION_PALETTE)
-  pointCount.value = points.count
+  const pointLayers: PointLayer[] = popLayers.value.map((l, i) => ({ payload: l.payload, hidden: layerHidden(l),
+    dimUntracked: dimmed.includes(l.vn), hideUntracked: dropped.includes(l.vn), selected: picked[i] }))
   // Track ribbons are drawn from EVERY ticked vn's own payload (see `trackPayloads`), not from the
   // population layers — one Tracks layer per segmentation, several at once. P7 of
   // docs/todo/VIEWER_CONTROLS_SPLIT_PLAN.md.
@@ -1229,7 +1225,7 @@ function rebuildOverlays() {
     // trackclust pops (empty payload → not cached) still shows the plain ribbon.
     if (trackclustOn && trackclustPayloads.value.has(vn)) continue
     const p = narrowByHighlight(vn, payload, { allowFallback: true })
-    if (p) sources.push({ vn, payload: p, colour: overrides[vn] })
+    if (p) sources.push({ vn, payload: p, colour: overrides[vn], heads: true })  // head dots: `trackHeadLayers`
   }
   // Cell-track ribbons: every population layer's track-drawable pops — every segmentation, every pop
   // type that is on, not just the pop manager's. Same suppression rule as the per-vn plain ribbons
@@ -1304,11 +1300,15 @@ function rebuildOverlays() {
     segments = result.segments
     trackSources.value = result.sources
     trackSpeedRange.value = result.speedRange
+    // the per-segmentation tracks' head dots, after the populations' — a cell a pop draws keeps its dot
+    pointLayers.push(...trackHeadLayers(result.heads, sources, popLayers.value.map(l => ({ ...l, hidden: layerHidden(l) }))))
   } else {
     segments = EMPTY_SEGMENTS
     trackSources.value = []
     trackSpeedRange.value = null
   }
+  points = buildPointBufferLayers(pointLayers, meta.value, POPULATION_PALETTE)
+  pointCount.value = popDotCount(points.count, pointLayers)
   // the skeletons ride in the same buffer, after the tracks (`appendSkeletonLines`)
   segments = appendSkeletonLines(segments, [...shownSkeletons(), ...shownGraphs(), ...shownEdges()], meta.value)
   segCount.value = segments.count
@@ -1469,6 +1469,30 @@ function setPopEye(l: PopLayer, pop: OverlayPop, visible: boolean) {
 // Ribbon eye for one pop — separate from its point eye on purpose (see `ribbonEyes`).
 // The row shows `drawn`, so with the cell-track ribbons off every row reads off: switching one on
 // turns the ribbons on with only that pop shown, rather than releasing every pop whose eye was on.
+/** MCP `get_viewer_screenshot` / `set_viewer_view` `overlays`: the segmentation, and each Populations
+ *  and Tracks row with its eye. */
+function overlayReport(): OverlayReport {
+  return {
+    segmentation: maskName.value ? { valueName: maskName.value, visible: !maskHidden.value } : null, popTypes: popTypeSwitches(presentPopTypes.value, spec.popVisible),
+    populations: listedPopLayers.value.flatMap(l => l.payload.pops.map(p => ({
+      vn: l.vn, popType: l.popType, path: p.path, name: p.name, on: popDrawn(l, p.path) }))),
+    tracks: trackRibbonRows.value.map(r => ({ vn: r.vn, popType: r.popType, path: r.path, name: r.name, on: r.drawn })),
+  }
+}
+/** Switch what `planOverlays` laid out, through the same setters the sections' eyes call. */
+function applyOverlays(plan: ReturnType<typeof planOverlays>) {
+  if (plan.segmentation !== undefined) maskHidden.value = !plan.segmentation
+  for (const { row, on } of plan.populations) {
+    const l = listedPopLayers.value.find(x => x.vn === row.vn && x.popType === row.popType)
+    const pop = l?.payload.pops.find(p => p.path === row.path)
+    if (l && pop) setPopEye(l, pop, on)
+  }
+  for (const { row } of plan.tracks) {
+    const r = trackRibbonRows.value.find(x => x.vn === row.vn && x.popType === row.popType && x.path === row.path)
+    if (r && r.drawn === row.on) toggleTrackPop(r)
+  }
+  frame.redraw()
+}
 function toggleTrackPop(pop: { vn: string; popType: string; path: string; show: boolean }) {
   const su = setUid.value
   // a track-cluster row: its switch is on (it is listed only then), so its eye is all there is
@@ -2162,7 +2186,10 @@ function tileChannels(): number[] {
  *  by design (Phase F, decision 4 — no cross-t halo in MVP). */
 /** The store the tile atlas is filled from — see `tileRenderer.setImage`'s `sourceId`. ONE
  *  derivation, because a tile fetch snapshots it to prove its bytes still belong to the atlas. */
-const tileSourceId = () => `${imageUid}/${valueName.value}/${cacheClearRev.value}/${scratchImageKey.value}`
+const tileSourceId = () => tileImageSourceId({
+  imageUid, valueName: valueName.value, rev: cacheClearRev.value, scratchKey: scratchImageKey.value,
+  previewKey: previewImagesKey.value, afSuspended: afSuspended.value,
+})
 
 function evictionKeepSet(): Set<string> {
   return new Set([...viewportTileKeys(), ...tilePrefetchKeys()].map(tileKeyStr))
@@ -3371,7 +3398,14 @@ const {
 })
 /** The ROI under review (RoiSection's `focus`) and its box in canvas CSS px — the spotlight dims the
  *  rest of the image. Anchored to the image like the preview box, so pan and zoom keep it on the ROI. */
-const roiSection = ref<{ step: (dir: 1 | -1) => void, onKey: (e: KeyboardEvent) => boolean } | null>(null)
+const roiSection = ref<{ step: (dir: 1 | -1) => void, onKey: (e: KeyboardEvent) => boolean,
+                         gotoId: (suffix: string, id: string) => Promise<{ roi?: Record<string, unknown>; error?: string }> } | null>(null)
+/** MCP `seek_roi`: open the ROI section (it mounts only while open), then select the ROI there. */
+async function gotoRoi(suffix: string, id: string) {
+  openSection.value = 'rois'
+  await awaitIdle(() => !roiSection.value, { timeoutMs: 5000, settleMs: 0 })
+  return roiSection.value ? roiSection.value.gotoId(suffix, id) : { error: 'the ROI list did not open' }
+}
 const roiSpot = ref<RoiSpot | null>(null)
 const roiSpotScreen = computed(() => {
   const r = roiSpot.value, m = meta.value, { w, h } = canvasSize.value
@@ -4021,7 +4055,7 @@ async function loadVersion(refit: boolean) {
           if (patch.lens !== undefined) ch.lens = patch.lens
           // A saved toggle colour follows the toggle (already applied above); a picked one wins —
           // otherwise every image opened before the default flipped would keep its old colours.
-          if (patch.hex && !isToggleChannelHex(patch.hex, initialLUTs.value[c], distinctChannelHexes(c + 1)[c]))
+          if (patch.hex && !isToggleChannelHex(patch.hex, initialLUTs.value[c], distinctChannelHexesEver(c)))
             ch.lut = lutFromHex(patch.hex)
         },
         applyCamera: c => { cam.value = { ...c } },
@@ -4717,7 +4751,7 @@ async function applyCacheClear(job: CacheClearJob): Promise<void> {
 let stopImageMetaWatch: (() => void) | null = null
 
 const {
-  saveViewImage, drawMode, drawBusy, shareToast, dismissShareToast, drawAddressLine,
+  saveViewImage, stillKey, drawMode, drawBusy, shareToast, dismissShareToast, drawAddressLine,
   beginDraw, captureView, closeCaptureView, landscape, onReannotate, onDrawSave, onDrawCancel,
 } = useVwShare({
   projectUid, imageUid, meta, cam, shownT, zPlane, spec, captureDest,
@@ -4730,7 +4764,8 @@ const {
   maskIsScratch: () => maskStoreOf(maskName.value).store === 'scratch',
   liveVn: () => liveVn.value, cellTableNames, valueName: () => valueName.value, imageName: () => imageName.value,
   mode: () => mode.value, singlePlane: () => singlePlane.value, zLoaded: () => zLoaded.value,
-  busy: () => busy.value, t: () => t.value, liveViewState, lensReport, placeLens,
+  busy: () => busy.value, t: () => t.value, liveViewState, lensReport, placeLens, overlayReport, applyOverlays, gotoRoi,
+  setUid: () => setUid.value, reloadOverlays: () => Promise.all([loadOverlays(), loadTracks()]),
 })
 
 // a running segmentation's store, watched while it writes (⚡ rows in "On the image")
@@ -4917,7 +4952,7 @@ onUnmounted(() => {
         data-screenshot-keep
         v-if="meta && shownT >= 0" :extent-um="overlayExtent" :time-label="timeLabel" chrome="fixed"
         :show-scale-bar="spec.scaleBar" :show-timestamp="spec.timestamp && meta.nT > 1"
-        :bar-font-px="spec.scaleBarPx" :time-font-px="spec.timestampPx"
+        :bar-font-px="spec.scaleBarPx" :time-font-px="spec.timestampPx" :key-sections="stillKey"
       />
       <!-- Set-of-Mark grid — user-facing region names ("look at C4"). PR #2 of BIDIR_CONTEXT_PLAN.md.
            Viewport coords: at zoom-in "C4" is a quarter of the current view, not a quarter of the
@@ -5254,7 +5289,7 @@ onUnmounted(() => {
         <VwChannelsSection :channels="meta!.channels.slice(0, MAX_CHANNELS)" :n-c="meta!.nC" :clipped="clipped" :lens-on="lensOn"
                            :all-visible="allChannelsVisible" :turns-on="channelsTurnOn" v-model:distinct="distinctChannelColours" v-model:solo="soloChannel"
                            :compact="channelsCompact" :flips="channelFlips" :all-compact="allCardsCompact"
-                           :af-badge="c => hasAfPreview(c) ? previewBadge(c) : ''" :af-suspended="afSuspended" :scratch-channel="scratchImageNotDrawn ? null : scratchImageCh"
+                           :af-badge="c => previewBadgeText(hasAfPreview(c), previewBadge(c), swapDrawn)" :af-suspended="afSuspended" :scratch-channel="scratchImageNotDrawn ? null : scratchImageCh"
                            :ch-max="chMax" :hi-ceiling="hiCeiling" :samples="channelSamples"
                            @set-all="setAllChannels" @auto-all="autoAllContrast" @reset-all="resetAllContrast"
                            @toggle-all-cards="toggleAllCards" @flip="c => (channelFlips = toggleFlip(channelFlips, c))"

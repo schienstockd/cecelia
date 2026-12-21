@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canDividePerPopulation, perKey, splitPerTarget } from './perPopulation'
+import { canDividePerPopulation, imageTotalOffered, perKey, splitPerTarget } from './perPopulation'
 
 const specks = { valueName: 'specs', pop: '/specs/contact', popType: 'flow' }
 const nuclei = { valueName: 'nuclei', pop: '/nuc', popType: 'flow' }
@@ -37,5 +37,25 @@ describe('splitPerTarget', () => {
     expect(splitPerTarget([specks, nuclei], perKey(nuclei), false)).toEqual({ plotted: [specks, nuclei], per: null })
     expect(splitPerTarget([specks, nuclei], 'other/x', true)).toEqual({ plotted: [specks, nuclei], per: null })
     expect(splitPerTarget([specks, nuclei], undefined, true).per).toBeNull()
+  })
+})
+
+describe('imageTotalOffered', () => {
+  const count = { hasMeasure: false, normalize: false, chartType: 'boxplot', eligible: true,
+                  series: [specks, nuclei], perPop: perKey(nuclei) }
+  it('withholds "total" from a count divided per a picked population, and from a share', () => {
+    expect(imageTotalOffered(count)).toBe(false)
+    expect(imageTotalOffered({ ...count, perPop: undefined, normalize: true })).toBe(false)
+    expect(imageTotalOffered({ ...count, perPop: undefined })).toBe(true)
+  })
+  it('offers it while a stale perPop divides nothing the request sends', () => {
+    expect(imageTotalOffered({ ...count, series: [specks] })).toBe(true)              // its population unpicked
+    expect(imageTotalOffered({ ...count, perPop: 'other/x' })).toBe(true)             // names no picked population
+    expect(imageTotalOffered({ ...count, chartType: 'count' })).toBe(true)            // a chart without the option
+    expect(imageTotalOffered({ ...count, eligible: false })).toBe(true)               // image metric / composition
+    expect(imageTotalOffered({ ...count, series: [specks, { ...nuclei, popType: 'live' }] })).toBe(true)
+  })
+  it('always offers it for a measure', () => {
+    expect(imageTotalOffered({ ...count, hasMeasure: true })).toBe(true)
   })
 })

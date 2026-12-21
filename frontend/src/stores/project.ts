@@ -80,6 +80,7 @@ export interface CciaImage {
   rating?: import('../utils/inclusion').ImageRating
   qc?: Record<string, import('../lib/qc').QcDoc>  // "funName/valueName" → QC doc (docs/todo/QC_PLAN.md)
   runLog?: import('../utils/runLog').RunLogEntry[]  // automatic per-image run history (provenance)
+  intensitySources?: Record<string, string>  // version holding denoised pixels → the version to measure intensities from, '' = none lines up
   derivedFrom?: string | null   // the image it was made from (crop, copy, projection…), else null
 }
 

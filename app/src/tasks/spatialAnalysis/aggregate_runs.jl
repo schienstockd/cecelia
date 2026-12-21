@@ -33,6 +33,10 @@ aggregate_run_cols(pt::AbstractString, name::AbstractString) =
 aggregate_pop_names(name::AbstractString) =
     ("$(AGGREGATED_POP_NAME)_$name", "$(ISOLATED_POP_PREFIX)_$name")
 
+# A run's `is.aggregate` column: captures (pt, name — `nothing` for the unnamed legacy run); its QC funs.
+const _AGGREGATE_RE = r"^([^.]+)\.cell\.is\.aggregate(?:#(.+))?$"
+const _AGGREGATE_QC_FUNS = ("spatialAnalysis.detectAggregates", "spatialAnalysis.aggregatesMeshes")
+
 """Per-run QC key, as HMM keys `<vn>.<colName>`: runs under different names keep their own QC."""
 aggregate_qc_key(value_name::AbstractString, name::AbstractString) = "$value_name.$name"
 

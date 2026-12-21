@@ -63,11 +63,10 @@ end
 # needs no per-page knowledge. The universal Analysis board (no `module` query) gets the full list.
 # See docs/PLOTS.md → *Which page a plot belongs to*.
 function _narrow_spec_poptypes(spec::AbstractDict, want::AbstractString)
-    mods = get(spec, "modules", nothing)
-    (mods isa AbstractDict && !isempty(want)) || return spec
-    allow = get(mods, want, nothing)
-    allow isa AbstractVector || return spec
-    keep = Set(String(x) for x in allow)
+    isempty(want) && return spec
+    _, allow = spec_on_page(spec, want)
+    allow === nothing && return spec
+    keep = Set(allow)
     ds = get(spec, "dataSource", nothing)
     ds isa AbstractDict || return spec
     pts = get(ds, "popTypes", nothing)
@@ -88,10 +87,7 @@ function api_plot_definitions(req::HTTP.Request)
     # expander validates against exactly the specs this route serves. Narrowing stays here — it is a
     # per-request view, not a property of the registry.
     for spec in plot_specs()
-        mods = get(spec, "modules", nothing)
-        hit = isempty(want) || string(get(spec, "module", "")) == want ||
-              (mods isa AbstractDict && haskey(mods, want))
-        hit && push!(specs, _narrow_spec_poptypes(spec, want))
+        (isempty(want) || spec_on_page(spec, want)[1]) && push!(specs, _narrow_spec_poptypes(spec, want))
     end
     200, JSON3.write(specs)
 end
@@ -171,7 +167,11 @@ function api_plot_populations(req::HTTP.Request)
             population_scope_groups(imgs, names_for, load_map, scope;
                                     include_clusters = include_clusters, derived_ok = tracked_ok)
         else
-            plot_population_groups(imgs, names_for, load_map,
+            # A track-granularity plot reads `live` per track: an untracked segmentation has no live
+            # pops there (the board validator applies the same rule — `board_spec_populations`). At
+            # cell granularity `live` is the cell-gate token and keeps the untracked gates.
+            plot_load = granularity == "track" ? live_where_tracked(load_map) : load_map
+            plot_population_groups(imgs, names_for, plot_load,
                                    plot_pop_types(pop_type, granularity); derived_ok = tracked_ok)
         end
     catch e

@@ -78,7 +78,8 @@ def append_tried(row: dict, path: pathlib.Path | None = None) -> None:
 
 
 def red_prs(sh: _t.Callable, main: pathlib.Path) -> list[dict] | None:
-    """The open bot PRs whose CI finished red, oldest first; None when `gh` couldn't say."""
+    """The open bot PRs whose CI finished red, oldest first; None when `gh` couldn't say. Red as a fix PR
+    is (`auto_fix.gating`): macOS alone isn't, and neither is a job GitHub never ran (`infra_failure`)."""
     done = sh(["gh", "pr", "list", "--state", "open", "--limit", "100", "--json",
                "number,title,url,body,headRefName,headRefOid,statusCheckRollup"], main)
     try:
@@ -87,8 +88,14 @@ def red_prs(sh: _t.Callable, main: pathlib.Path) -> list[dict] | None:
         prs = None
     if prs is None:
         return None
-    return sorted((p for p in prs if is_bot_branch(p.get("headRefName") or "")
-                   and ci_state(p.get("statusCheckRollup") or []) == "fail"), key=lambda p: p["number"])
+    def red(p: dict) -> bool:
+        failed = _red_checks(p)
+        return bool(failed) and not _af.infra_failure(failed, main, sh)
+    return sorted((p for p in prs if is_bot_branch(p.get("headRefName") or "") and red(p)), key=lambda p: p["number"])
+
+
+def _red_checks(pr: dict) -> list[dict]:
+    return [c for c in _af.gating(pr.get("statusCheckRollup") or []) if ci_state([c]) == "fail"]
 
 
 def version_table(body: str) -> str:
@@ -123,6 +130,7 @@ def deps_brief(pr: dict, failed: _t.Sequence[str], logs: str, tree: pathlib.Path
         "rerun the failing check until it passes. Keep the bump: never pin, downgrade or edit lockfiles, "
         "`pixi.toml`, `.github/` or `CLAUDE.md` (the commit is refused). A comment at the fix names the "
         "upstream cause when there is one.",
+        "", _af.RATCHETS_BRIEF,
         "", f"Report one entry, key `{key_of(pr)}`: `fixed` (your fix is in the worktree); `not_real` "
         "(the failure doesn't reproduce here or isn't from the bump: a flaky or unrelated check); or "
         "`left` (no fix in our code: an upstream regression to wait out). For `left`, change nothing and "
@@ -190,7 +198,7 @@ def work_pr(pr: dict, *, main: pathlib.Path, out: _t.TextIO, session: _t.Callabl
     name = key_of(pr)
     tree = main.parent / f"cecelia-{name}"
     say = _af.sayer(out)
-    red = [c for c in pr.get("statusCheckRollup") or [] if ci_state([c]) == "fail"]
+    red = _red_checks(pr)
     failed = [c.get("name") or c.get("context") or "?" for c in red]
     brief = deps_brief(pr, failed, _af.failed_logs(red, main, sh), tree, name)
     if dry_run:

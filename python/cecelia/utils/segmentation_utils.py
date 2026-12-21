@@ -1196,7 +1196,7 @@ class SegmentationUtils:
         and give inconsistent masks — so the percentile is GLOBAL. Two ways to get it without a
         per-tile/frame dependency:
           • pyramided store → take it from the small lowest-res level (a cheap whole-image proxy),
-            exactly as before.
+            or the next finer one when that holds too few voxels (`_pyramid_percentile_range`).
           • single-level store (drift/AF/cellpose-corrected outputs, nscales=1) → `im_dat[-1]` IS the
             full-res level, so materialising it OOMs on large movies. Instead stream a per-value
             histogram (exact for integer data, ~256 KB/channel regardless of size) and read the
@@ -1245,11 +1245,8 @@ class SegmentationUtils:
                     fresh[ch] = (float(intensity_utils.hist_percentile(hist, 100 - normalise_perc)),
                                  float(intensity_utils.hist_percentile(hist, normalise_perc)))
         else:
-            low_res = np.asarray(im_dat[-1])
             for ch in todo:
-                idx = [slice(None)] * low_res.ndim
-                idx[c_idx] = ch
-                rng = self._percentile_range(low_res[tuple(idx)], normalise_perc)
+                rng = self._pyramid_percentile_range(im_dat, c_idx, ch, normalise_perc)
                 if rng is not None:
                     fresh[ch] = rng
 
@@ -1260,6 +1257,27 @@ class SegmentationUtils:
             cache.update({keys[ch]: v for ch, v in fresh.items()})
             norm_cache.write(im_path, fp, cache)
         return result
+
+    # Largest single-channel read the pyramid path walks up to, past the lowest level, looking for
+    # enough voxels. 16 M voxels is ~64 MB as float32; a channel still under the `> 100` cut-off at
+    # that size is empty, and reading a slide scan's full-res channel to prove it would not be bounded.
+    MAX_WINDOW_LEVEL_VOXELS = 1 << 24
+
+    def _pyramid_percentile_range(self, im_dat, c_idx, ch, normalise_perc):
+        """`_percentile_range` of channel `ch` from the COARSEST pyramid level with enough non-zero
+        voxels for one. A small image's lowest level can hold no more than the `> 100` cut-off in any
+        channel, so the lowest level alone would leave every channel unwindowed. The lowest level is
+        always read, as before, so every range it could give is unchanged; finer levels are read one
+        channel at a time and never past `MAX_WINDOW_LEVEL_VOXELS`."""
+        for i, level in enumerate(reversed(im_dat)):
+            if i and int(np.prod(level.shape)) // level.shape[c_idx] > self.MAX_WINDOW_LEVEL_VOXELS:
+                return None
+            idx = [slice(None)] * len(level.shape)
+            idx[c_idx] = ch
+            rng = self._percentile_range(np.asarray(level[tuple(idx)]), normalise_perc)
+            if rng is not None:
+                return rng
+        return None
 
     # Most non-zero voxels one frame of a tile may hold in a channel that has no frame/image window.
     # Below a cell's worth, so stretching them per tile cannot change which cells are found. Fixed on

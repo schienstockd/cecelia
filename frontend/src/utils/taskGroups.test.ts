@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupTaskDefs, UNGROUPED } from './taskGroups'
+import { groupTaskDefs, sortTaskDefs, UNGROUPED } from './taskGroups'
 import type { TaskDef } from '../tasks/types'
 
 const def = (label: string, group?: string): TaskDef =>
@@ -42,6 +42,45 @@ describe('groupTaskDefs', () => {
   it('sorts defs by label within a group', () => {
     const g = groupTaskDefs([def('Ridge', 'Segment'), def('Cellpose', 'Segment'), def('M', 'Measure')])!
     expect(g[0].defs.map(d => d.label)).toEqual(['Cellpose', 'Ridge'])
+  })
+
+  // Plain label order put "Cellpose segment + measure" first but "Ridge segmentation + measure" last.
+  const comp = (label: string, group: string, steps: string[]): TaskDef =>
+    ({ ...def(label, group), composite: steps.map(s => `m.${s}`) })
+
+  it('puts every composite directly before its own first step, whatever the wording', () => {
+    const g = groupTaskDefs([
+      def('Ridge segmentation', 'Segment'), comp('Ridge segmentation + measure', 'Segment', ['Ridge segmentation', 'Measure labels']),
+      def('Cellpose segmentation', 'Segment'), comp('Cellpose segment + measure', 'Segment', ['Cellpose segmentation', 'Measure labels']),
+      def('Measure labels', 'Measure'),
+      // first step lives in another group: anchor on the first step that is in this one
+      def('Correct labels', 'Correct'), def('Snapshot', 'Correction tools'),
+      comp('Correct labels + measures', 'Correct', ['Snapshot', 'Correct labels', 'Measure labels']),
+    ])!
+    expect(g[0].defs.map(d => d.label)).toEqual([
+      'Cellpose segment + measure', 'Cellpose segmentation', 'Ridge segmentation + measure', 'Ridge segmentation',
+    ])
+    expect(g[2].defs.map(d => d.label)).toEqual(['Correct labels + measures', 'Correct labels'])
+  })
+
+  it('sorts a composite with no step in its group by its own label', () => {
+    const g = groupTaskDefs([def('B', 'Segment'), comp('A + measure', 'Segment', ['Elsewhere']), def('M', 'Measure')])!
+    expect(g[0].defs.map(d => d.label)).toEqual(['A + measure', 'B'])
+  })
+
+  it('anchors past a hidden step, so the chain palette orders like the module page', () => {
+    const fetch = { ...def('Fetch', 'Import'), hidden: true }
+    const defs = [def('Convert', 'Import'), def('Download', 'Import'), def('M', 'Manage'),
+      comp('Import from X', 'Import', ['Fetch', 'Convert'])]
+    const page = groupTaskDefs(defs)![0].defs.map(d => d.label)
+    const palette = groupTaskDefs([...defs, fetch])![0].defs.filter(d => !d.hidden).map(d => d.label)
+    expect(page).toEqual(['Import from X', 'Convert', 'Download'])
+    expect(palette).toEqual(page)
+  })
+
+  it('pairs the same way in an ungrouped list (a single-group page)', () => {
+    const ds = sortTaskDefs([def('Ridge segmentation'), comp('Ridge segmentation + measure', '', ['Ridge segmentation'])])
+    expect(ds.map(d => d.label)).toEqual(['Ridge segmentation + measure', 'Ridge segmentation'])
   })
 
   it('returns null when there are fewer than two groups', () => {

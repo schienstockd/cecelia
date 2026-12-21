@@ -64,7 +64,8 @@
 
             # What a keyframe / 3D Record actually receives: the viewer's look through the ONE
             # translator (`_overlays_raw_from_config`), not a hand-built dict. Tracks on, pops off,
-            # one track source in its own colour: the viewer draws its tails in that colour, no dots.
+            # one track source in its own colour: the viewer draws its tails in that colour, and a head dot
+            # on each tracked cell in it too (`_track_heads` — no population draws them a dot here).
             look = Dict{String,Any}("showTracks" => true, "showGatedTracks" => true,
                                     "showPopulations" => false, "popType" => "flow",
                                     "popValueName" => "B", "tailLength" => 5,
@@ -77,7 +78,7 @@
             red = RGB{N0f8}(1, 0, 0)
             p3, s3 = b3(5)
             @test s3 !== nothing && length(s3.x0) > 0          # the tails are drawn
-            @test p3 === nothing                              # and no dots: points are populations
+            @test p3 !== nothing && all(==(red), p3.colour)   # the head dots, in the ribbon's colour
             @test all(==(red), s3.colour)                     # in the source's colour
             # two sources → one merged closure carrying both colours
             look2 = merge(look, Dict{String,Any}("trackSources" => Any[
@@ -358,6 +359,14 @@ end
                 # the look's eyes: every one of B's pops off → B draws no dot and leaves the pool
                 b_off = Dict("B" => Dict("flow::$(p.path)" => false for p in resolve_pops(img, "flow"; value_name = "B")))
                 @test lc(merge(on_t, Dict{Symbol,Any}(:popEyes => b_off))) == ["T"]
+                # a look's `popTypes` (the renderer's plan, `overlay_track_plan`) outrank the one `popType`:
+                # an unresolvable `popType` alone keeps B (a level kept), `popTypes = ["flow"]` drops it
+                odd = merge(on_t, Dict{Symbol,Any}(:popEyes => b_off, :popType => "no-such-type"))
+                @test Set(lc(odd)) == Set(["B", "T"])
+                @test lc(merge(odd, Dict{Symbol,Any}(:popTypes => ["flow"]))) == ["T"]
+                # string-keyed (a config read off JSON) reads the same
+                @test lc(Dict{String,Any}("popAllSegmentations" => true, "popValueName" => "T",
+                                          "showPopulations" => true, "popEyes" => b_off)) == ["T"]
                 @test lc(merge(every, Dict{Symbol,Any}(:showPopulations => false))) == ["B"]
                 @test lc(Dict{Symbol,Any}(:showPopulations => true, :popValueName => "B")) == ["B"]
             finally
@@ -560,6 +569,45 @@ end
         @test col(_colour_hops([(; hops, solid = nothing, pop = s2)], m)) == [s2]
         @test col(_colour_hops([(; hops, solid = nothing, pop = s2, step = nothing)], m)) == [s2]
     end
+end
+
+# Colour by `track_id`: each cell its track's ribbon colour (`track_id_colour`, the "track" mode) — the
+# viewer's `valueKind: 'track'` — never a heat ramp over the ids, which put a cell and its ribbon apart.
+@testset "API: colour by track_id — a cell is its ribbon's colour" begin
+    pal = CECELIA_TRACK_PALETTE; n = length(pal)
+    df = Cecelia.DataFrames.DataFrame(track_id = [3.0, 14.0, NaN, 15.0])
+    s = _cb_scale_of([df.track_id], "track_id"; kind_col = df.track_id)
+    @test s.track && !s.continuous && s.range === nothing
+    r = _cb_prepare(df, "track_id", nothing; scale = s)
+    d = RGB{N0f8}(0, 0, 0)
+    @test r(d, 1) == pal[3 % n + 1] && r(d, 2) == pal[14 % n + 1] && r(d, 4) == pal[15 % n + 1]
+    @test r(d, 3) == NO_VALUE_COLOUR
+    # the same id is the same colour as its "track" ribbon
+    hops = [(1, 14, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, d)]
+    @test only(_colour_hops([(; hops, solid = nothing, pop = nothing)], "track")[1].colour) == r(d, 2)
+    # any other column keeps its own scale
+    @test !_cb_scale_of([df.track_id], "live.cell.speed").track
+end
+
+# A per-segmentation track source's head dots (`_track_heads` ≡ the viewer's `trackHeadLayer`): each
+# tracked cell in its hop's colour — arrival over departure — less the cells a population draws.
+@testset "API: track head dots — `_colour_hops(...; heads)` + `_track_heads`" begin
+    c = RGB{N0f8}(0, 0, 0)
+    # track 7 over t 0, 1, 2: a 1-voxel hop then a 3-voxel hop
+    hops = [(1, 7, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, c), (2, 7, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0, c)]
+    heads = Dict{Int,_HeadBag}()
+    segs = _colour_hops([(; hops, solid = nothing, pop = nothing, heads = true),
+                         (; hops = [(1, 8, 9.0, 9.0, 0.0, 9.0, 8.0, 0.0, c)], solid = nothing, pop = nothing)],
+                        "speed"; heads)
+    @test collect(keys(heads)) == [1]              # only the source marked `heads`
+    slow, fast = _heat_ramp(0.0), _heat_ramp(1.0)
+    h = heads[1]
+    @test h[(0.0, 0.0, 0.0, 0.0)][1] == slow       # a first cell: its first hop
+    @test h[(1.0, 1.0, 0.0, 0.0)][1] == slow       # the hop ARRIVING at it, not the fast one leaving
+    @test h[(2.0, 4.0, 0.0, 0.0)][1] == fast
+    pts = _track_heads(h, Set([(1.0, 1.0, 0.0, 0.0)]))
+    @test sort(collect(keys(pts))) == [0, 2]       # the cell a population draws has no head dot
+    @test pts[2].x == [4.0] && pts[2].colour == [fast]
 end
 
 # The sub-population modes read `track_classes` / `track_step_children` per cell-track ribbon

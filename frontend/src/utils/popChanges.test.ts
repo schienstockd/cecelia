@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { gateSignatures, changedPopPaths, seriesReloadToken, clusterAwareFetchToken, statsToFetch, type SigNode } from './popChanges'
+import { gateSignatures, changedPopPaths, seriesReloadToken, clusterAwareFetchToken, statsToFetch, statsQuery, pooledNoteText, type SigNode } from './popChanges'
 
 const rect = (x: number) => ({ kind: 'rectangle', x_min: x })
 const tree = (tGate = 1, bGate = 2): SigNode[] => [
@@ -84,5 +84,27 @@ describe('statsToFetch', () => {
     const r = statsToFetch(['/T', '/T/CD4', '/B', '/new'], cur, changed)
     expect(r.fetch.sort()).toEqual(['/T', '/T/CD4', '/new'])
     expect(r.kept).toEqual({ '/B': 3 })
+  })
+})
+
+describe('statsQuery', () => {
+  it('one image asks for its own count, unchanged', () => {
+    expect(statsQuery('/T', 'A', [])).toEqual({ pop: '/T' })
+  })
+  it('a mirrored tree asks for the count over the primary and every mirror', () => {
+    expect(statsQuery('/T', 'A', ['B', 'C'])).toEqual({ pop: '/T', imageUids: 'A,B,C' })
+  })
+})
+
+describe('pooledNoteText', () => {
+  it('is empty off a pooled document', () => {
+    expect(pooledNoteText(1, 0)).toBe('')
+  })
+  it('names every image when all were counted, or before the counts land', () => {
+    expect(pooledNoteText(8, 8)).toBe('8 images')
+    expect(pooledNoteText(8, 0)).toBe('8 images')
+  })
+  it('says how many were counted when the server skipped some', () => {
+    expect(pooledNoteText(3, 2)).toBe('2 of 3 images')
   })
 })

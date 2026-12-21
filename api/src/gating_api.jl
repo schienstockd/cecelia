@@ -13,8 +13,21 @@ const _POP_404_SHOWN = 8
 
 # A population 404 names the paths that DO exist, so the caller (a person or an agent) corrects the
 # path in one step instead of guessing again. Those sharing the requested leaf name come first.
-function _pop_not_found(m::PopulationTree, pop::AbstractString)
-    paths = String[p for p in pop_paths(m) if !pop_at(m, p).transient]
+# Given `img` (the gate views, which read gates only), a path that IS a population of another pop type
+# on this segmentation — a cluster pop asked of `gate_plot` — says so instead (#3159).
+# `any_type` (a view that reads every type — gate_cells_view, #3139): the other type is named as the
+# `popType` to ask for instead, since only an explicit wrong one gets here.
+function _pop_not_found(m::PopulationTree, pop::AbstractString; img = nothing, any_type::Bool = false)
+    other = img === nothing ? nothing : _pop_other_type(img, m, pop)
+    other === nothing || return _gerr(404, any_type ?
+        "Population not found: $pop under popType $(m.pop_type) — it is a $other population; leave popType out to find it" :
+        "Population not found: $pop — it is a $other population and this view " *
+        "reads gates only; gate_stats, gate_histogram and gate_cells_view read any type")
+    _pop_not_found_in(String[p for p in pop_paths(m) if !pop_at(m, p).transient], pop)
+end
+
+# The 404 for `pop` given the population `paths` that do exist (ranked by the requested leaf name).
+function _pop_not_found_in(paths::AbstractVector{<:AbstractString}, pop::AbstractString)
     isempty(paths) && return _gerr(404, "Population not found: $pop — this label set has no populations yet")
     parts = split(String(pop), '/'; keepempty = false)
     leaf  = lowercase(isempty(parts) ? "" : String(parts[end]))
@@ -23,6 +36,31 @@ function _pop_not_found(m::PopulationTree, pop::AbstractString)
     more   = length(ranked) - _POP_404_SHOWN
     _gerr(404, "Population not found: $pop — existing: " * join(first(ranked, _POP_404_SHOWN), ", ") *
                (more > 0 ? " (+$more more)" : ""))
+end
+
+# Every population path of every stored pop type on segmentation `vn` (flow first, the probe order) —
+# what a view that reads any type lists when a path is in none of them.
+function _pop_paths_any_type(img, vn::AbstractString)
+    paths = String[]
+    for pt in Cecelia.POP_TYPE_PROBE_ORDER
+        o = try Cecelia.stored_pop_tree(img, vn, pt; backfill_save = false) catch; continue end
+        o === nothing && continue
+        for p in pop_paths(o)
+            pop_at(o, p).transient || p in paths || push!(paths, p)
+        end
+    end
+    paths
+end
+
+# The pop type (other than `m`'s own map) whose stored map on this segmentation holds `pop`, or nothing.
+function _pop_other_type(img, m::PopulationTree, pop::AbstractString)
+    own = Cecelia._stored_pop_type(string(m.pop_type))
+    for pt in Cecelia.POP_TYPE_PROBE_ORDER
+        pt == own && continue
+        o = try load_pop_tree(img; value_name = m.value_name, pop_type = pt, backfill_save = false) catch; continue end
+        has_pop(o, String(pop)) && return pt
+    end
+    nothing
 end
 
 # ── Pick-selection registry (linked brushing) ────────────────────────────────
@@ -831,18 +869,59 @@ function api_gating_pop_tree(req::HTTP.Request)
                             (try pop_track_sources(img, vn) catch; String[] end) : String[]))
 end
 
-# ── GET /api/gating/stats?...&pop=/cd4 ────────────────────────────────────────
+# ── GET /api/gating/stats?...&pop=/cd4[&imageUids=a,b] ────────────────────────
+# `imageUids` POOLS the count over those images too (the cluster pages: one population tree mirrored
+# to every image of a run). `imageUid` stays the image the path is checked on; the others are read on
+# the same segmentation and pop type, and one that lacks the segmentation or the population is left
+# out and named in `skipped`. Pooled `pctParent` = summed count / summed parent count — the images read
+# as one cell table, as `_cluster_pop_counts!` sums them. Without `imageUids` the reply is unchanged.
 function api_gating_stats(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
-    img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
+    proj = get(q, "projectUid", "")
+    img, err = _gating_image(proj, get(q, "imageUid", ""))
     err === nothing || return err
     vn = _resolve_vn(img, get(q, "valueName", "")); pop = get(q, "pop", ROOT)
-    m = _live_map(img, vn, _read_pop_type(q, img, vn, pop); labels_version = _labels_version_pin(q))
+    pt = _read_pop_type(q, img, vn, pop)
+    m = _live_map(img, vn, pt; labels_version = _labels_version_pin(q))
     (is_root(pop) || has_pop(m, pop)) || return _pop_not_found(m, pop)
-    s = pop_stats(m, pop)
     # a stale cluster pop (or one under it) still counts — the ids it picks may now be other clusters
-    stale = is_root(pop) ? nothing : cluster_pop_stale_in(m, pop, img)
-    200, JSON3.write((; count = s.count, parentCount = s.parent_count, pctParent = s.pct_parent, stale = stale))
+    stale_of(mm, im) = is_root(pop) ? nothing : cluster_pop_stale_in(mm, pop, im)
+    others = filter(!=(img.uid), unique(_query_list(q, "imageUids")))
+    if isempty(others)
+        s = pop_stats(m, pop)
+        return 200, JSON3.write((; count = s.count, parentCount = s.parent_count, pctParent = s.pct_parent,
+                                   stale = stale_of(m, img)))
+    end
+    maps, imgs, skipped = [m], [img], String[]
+    for u in others
+        oi, oerr = _gating_image(proj, u)
+        oerr === nothing || return oerr
+        # the session's labels-version pin is the primary image's; the others follow `_latest`
+        om = haskey(oi.label_props, vn) ? _live_map(oi, vn, pt) : nothing
+        if om === nothing || !(is_root(pop) || has_pop(om, pop))
+            push!(skipped, u); continue
+        end
+        push!(maps, om); push!(imgs, oi)
+    end
+    s = only(_summed_pop_stats(maps, [pop]))
+    stale = nothing                       # the first image whose population picked on an earlier run
+    for (mm, im) in zip(maps, imgs)
+        stale = stale_of(mm, im); stale === nothing || break
+    end
+    200, JSON3.write((; count = s.count, parentCount = s.parent_count,
+                        pctParent = s.parent_count > 0 ? 100 * s.count / s.parent_count : 0.0, stale = stale,
+                        imageUids = [im.uid for im in imgs], skipped))
+end
+
+# `pop_stats` of each of `paths` summed over `maps` (each computed) → [(; count, parent_count)]: a
+# population on several images counted as one cell table — a pooled stats read and a cluster-pops reply.
+function _summed_pop_stats(maps, paths::AbstractVector)
+    out = [(count = 0, parent_count = 0) for _ in paths]
+    for m in maps, (i, path) in enumerate(paths)
+        s = pop_stats(m, path)
+        out[i] = (count = out[i].count + s.count, parent_count = out[i].parent_count + s.parent_count)
+    end
+    out
 end
 
 # ── GET /api/gating/track-classes?...&pop=/frags[&threshold=0.6][&level=2][&tracks=1] ─────────────
@@ -1452,7 +1531,8 @@ function api_gating_summary(req::HTTP.Request)
     pin = _labels_version_pin(q)           # the session pin, threaded like plotdata
     xt, yt = _auto_axes(q, img, vn, pop_type, x, y, _axis_transform(q, "x"), _axis_transform(q, "y");
                         labels_version = pin)
-    xv, yv = _plot_xy(img, vn, pop_type, x, y, pop, xt, yt; labels_version = pin)
+    rxv, ryv = _plot_xy_raw(img, vn, pop_type, x, y, pop; labels_version = pin)   # one read: raw + transformed
+    xv, yv = Float32.(transform_column(xt, rxv)), Float32.(transform_column(yt, ryv))
     if isempty(xv)
         # nothing read: a column the table lacks, a population that doesn't exist, or an empty one
         # (which is an answer, n = 0). The whole-segmentation read tells the first apart.
@@ -1465,10 +1545,24 @@ function api_gating_summary(req::HTTP.Request)
         "x" => merge(Dict{String,Any}("channel" => x, "transform" => transform_spec(xt)), axis_summary(xv; bins = bins)),
         "y" => merge(Dict{String,Any}("channel" => y, "transform" => transform_spec(yt)), axis_summary(yv; bins = bins)))
     x != y && (out["grid"] = grid_summary(xv, yv))
+    for (k, t, rv) in (("x", xt, rxv), ("y", yt, ryv))
+        _raw_quantiles!(out[k], t, rv)
+    end
     # the distribution of a stale cluster pop (or one built on it) is of whatever its old ids mean now
     out["stale"] = is_root(pop) ? nothing :
         cluster_pop_stale_in(_live_map(img, vn, pop_type; labels_version = pin), pop, img)
     200, JSON3.write(out)
+end
+
+# An axis summary's min / max / quantiles in raw values (`raw`) when its transform is not linear: the
+# transformed numbers are where a gate goes, the raw ones what a person reads off the tick labels. Taken
+# from the raw values themselves, not by inverting the transformed summary — log clamps at its floor, so
+# every cell at or below it would invert to the floor.
+function _raw_quantiles!(d::AbstractDict, t::AxisTransform, raw::AbstractVector)
+    (t isa LinearTransform || !haskey(d, "quantiles")) && return d
+    r = axis_summary(raw)
+    d["raw"] = Dict{String,Any}(k => r[k] for k in ("min", "max", "quantiles") if haskey(r, k))
+    d
 end
 
 # ── POST mutations (add / set-gate / delete / rename) ─────────────────────────
@@ -2003,17 +2097,14 @@ end
 # map: the numbers a cluster-pops reply gives, written or dry. Not the populations' parent: that is every
 # cell of the segmentation, which a run that clustered a subset (a refine, filtered cells) is not.
 function _cluster_pop_counts!(maps, paths::AbstractVector, vn, pt, measure::AbstractString, universe::Set{Int})
-    counts = zeros(Int, length(paths)); total = 0
+    total = 0
     for (_, ti, m) in maps
         fetch = pop_membership_fetch(ti, vn, pt)
         recompute!(m, fetch)
-        for (i, path) in enumerate(paths)
-            counts[i] += pop_stats(m, path).count
-        end
         total += count(v -> (id = as_cluster_id(v); id !== nothing && id in universe),
                        fetch([String(measure)])[!, measure])
     end
-    (counts, total)
+    ([s.count for s in _summed_pop_stats([m for (_, _, m) in maps], paths)], total)
 end
 
 # ── POST /api/gating/pop/set-cluster-pops — change Claude's own grouping of a run (observer `set_cluster_pops`) ──
@@ -2379,7 +2470,8 @@ function _claude_gate_reply(m::PopulationTree, img::CciaImage, body, vn, path::A
                         parent = is_root(p.parent) ? "root" : p.parent,
                         count = s.count, parentCount = s.parent_count, outside = s.parent_count - s.count,
                         pctParent = round(s.pct_parent; digits = 2),
-                        gate = p.gate === nothing ? nothing : gate_spec(p.gate), boolean = boolean_spec(p),
+                        gate = p.gate === nothing ? nothing : gate_spec(p.gate),
+                        gateRaw = p.gate === nothing ? nothing : gate_raw(p.gate), boolean = boolean_spec(p),
                         filter = filter_spec(p),
                         colour = p.colour,
                         createdBy = p.created_by, updatedBy = p.updated_by, superseded))

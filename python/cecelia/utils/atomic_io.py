@@ -42,7 +42,8 @@ import math
 import os
 import uuid
 
-__all__ = ["atomic_path", "write_atomic", "write_json_atomic", "write_h5ad_atomic"]
+__all__ = ["atomic_path", "atomic_paths", "write_checkpoint_with_sidecar", "write_atomic",
+           "write_json_atomic", "write_h5ad_atomic"]
 
 
 def _tmp_path(path):
@@ -79,6 +80,73 @@ def atomic_path(path):
         except OSError:
             pass          # writer may have died before creating it
         raise
+
+
+@contextlib.contextmanager
+def atomic_paths(*paths):
+    """`atomic_path` for files that are only correct TOGETHER — a checkpoint and its manifest sidecar.
+
+    Yields one temp path per target. Nothing is replaced until the writer returns. The old files are
+    then moved aside, all the temps are moved in, and the old files are deleted. If any step fails,
+    whatever was moved in is removed and the old files are put back. A run that fails at any point
+    therefore leaves the previous set intact, never new weights paired with an old manifest. A SIGKILL
+    in the few microseconds between the renames can still leave the set incomplete (missing, not mixed).
+
+        with atomic_paths(pt_path, json_path) as (tmp_pt, tmp_json):
+            torch.save(state, tmp_pt)
+            with open(tmp_json, "w", encoding="utf-8") as f:
+                json.dump(manifest, f)
+    """
+    paths = [str(p) for p in paths]
+    for p in paths:
+        parent = os.path.dirname(p)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+    tmps = [_tmp_path(p) for p in paths]
+    asides, placed = [], []
+    try:
+        yield tmps
+        for p in paths:
+            if os.path.exists(p):
+                aside = _tmp_path(p)
+                os.replace(p, aside)
+                asides.append((p, aside))
+        for p, t in zip(paths, tmps):
+            os.replace(t, p)
+            placed.append(p)
+    except BaseException:
+        for p in placed:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        for p, aside in asides:
+            os.replace(aside, p)
+        for t in tmps:
+            try:
+                os.remove(t)
+            except OSError:
+                pass      # writer may have died before creating it
+        raise
+    for _, aside in asides:
+        try:
+            os.remove(aside)
+        except OSError:
+            pass          # a `.tmp.` leftover: discovery globs never match it
+
+
+def _dump_json(path, payload):
+    """Plain `json.dump` to a temp path that `atomic_paths` will commit."""
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(payload, f)
+
+
+def write_checkpoint_with_sidecar(pt_path, save_pt, sidecar_path, sidecar):
+    """Write a model checkpoint and its JSON sidecar as one unit (`atomic_paths`). `save_pt(tmp)`
+    writes the checkpoint to the path it is given. A failure anywhere leaves the old pair as it was."""
+    with atomic_paths(pt_path, sidecar_path) as (tmp_pt, tmp_json):
+        save_pt(tmp_pt)
+        _dump_json(tmp_json, sidecar)
 
 
 @contextlib.contextmanager

@@ -9,6 +9,7 @@ import contextlib
 import datetime as dt
 import importlib.util
 import io
+import base64
 import json
 import pathlib
 import sys
@@ -351,6 +352,85 @@ class TestOwnKeyIsOutOfReach(unittest.TestCase):
             self.assertFalse(read_tool_denied(settings, pathlib.Path(img["tif"])))   # its images it reads
 
 
+class TestFixtureCliKeysGoToTheVault(unittest.TestCase):
+    """A fixture made OUTSIDE `setup.py` (`fixture.py`'s CLI, `crop.py`) and imported with
+    `setup.py --fixture DIR` puts DIR where the agent reads: its key must not be in DIR. Both default to a
+    vault folder; `--key-beside` keeps it in DIR, and `setup.py` refuses that fixture."""
+
+    def setUp(self):
+        import os
+        self._d = tempfile.TemporaryDirectory()
+        self.addCleanup(self._d.cleanup)
+        self.d = pathlib.Path(self._d.name)
+        env = mock.patch.dict(os.environ, {"CECELIA_EFFECTIVENESS_LOG": str(self.d / "eff" / "events.jsonl")})
+        env.start()
+        self.addCleanup(env.stop)
+        from cecelia.effectiveness import state
+        self.vault = state.scenario_vault_dir()
+
+    def _assert_keys_in_vault(self, out: pathlib.Path, keys=("gt", "labels")):
+        self.assertEqual([p.name for p in out.rglob("*") if p.name.endswith((".gt.json", ".labels.npz"))], [])
+        with open(out / "fixture.json", encoding="utf-8") as f:
+            for img in json.load(f)["images"]:
+                for k in keys:
+                    p = pathlib.Path(img[k])
+                    self.assertTrue(p.is_file() and p.is_relative_to(self.vault), p)
+                self.assertTrue(pathlib.Path(img["tif"]).is_relative_to(out))
+
+    def test_fixture_cli_writes_the_key_to_the_vault(self):
+        out = self.d / "fx"
+        with mock.patch.object(fixture, "FixtureSpec", lambda: SPEC), contextlib.redirect_stdout(io.StringIO()):
+            fixture.main(["--out", str(out), "--images", "1"])
+        self._assert_keys_in_vault(out)
+
+    def test_setup_refuses_a_fixture_with_its_key_beside(self):
+        out = self.d / "fx"
+        with mock.patch.object(fixture, "FixtureSpec", lambda: SPEC), contextlib.redirect_stdout(io.StringIO()):
+            fixture.main(["--out", str(out), "--images", "1", "--key-beside"])
+        self.assertTrue((out / "synth1.gt.json").is_file())
+        with mock.patch.object(runner.setup.subprocess, "run") as julia, self.assertRaises(SystemExit) as e:
+            runner.setup.main(["--root", str(self.d / "run"), "--fixture", str(out)])
+        self.assertIn("synth1.gt.json", str(e.exception))
+        julia.assert_not_called()
+
+    def test_crop_writes_its_reference_rows_to_the_vault(self):
+        crop = _load("crop")
+        proj = self.d / "proj"
+        (proj / "1" / "img").mkdir(parents=True)
+        (proj / "1" / "img" / "ccid.json").write_text(
+            json.dumps({"imChannelNames": {"default": ["a"]}}), encoding="utf-8")
+        level0 = np.zeros((4, 1, 2, 32, 32), dtype=np.uint16)
+        ref = pd.DataFrame({"track_id": [1.0, 1.0], "centroid_t": [0.0, 1.0], "centroid_z": [0.0, 0.0],
+                            "centroid_y": [5.0, 6.0], "centroid_x": [5.0, 6.0]})
+        view = mock.MagicMock()
+        view.return_value.view_centroid_cols.return_value.as_df.return_value = ref
+        out = self.d / "crop"
+        with mock.patch.object(crop.vn_versioning, "versioned_get_field_at", return_value="x"), \
+                mock.patch.object(crop.zarr_utils, "read_axes", return_value=list("tczyx")), \
+                mock.patch.object(crop.zarr_utils, "read_scale", return_value=[30.0, 1.0, 2.0, 0.5, 0.5]), \
+                mock.patch.object(crop.zarr_utils, "open_as_zarr", return_value=([level0], None)), \
+                mock.patch.object(crop, "LabelPropsView", view), contextlib.redirect_stdout(io.StringIO()):
+            crop.main(["--project-dir", str(proj), "--image", "img", "--reference-vn", "r", "--out", str(out),
+                       "--size", "16", "--z", "2", "--frames", "2"])
+        self._assert_keys_in_vault(out, keys=("gt",))
+        with open(out / "fixture.json", encoding="utf-8") as f:
+            gt = pathlib.Path(json.load(f)["images"][0]["gt"])
+        with open(gt, encoding="utf-8") as f:
+            self.assertEqual(len(json.load(f)["rows"]), 2)
+        self.assertEqual(runner.setup.key_outside_vault(
+            json.loads((out / "fixture.json").read_text(encoding="utf-8")), out), [])
+
+    def test_setup_refuses_a_key_dir_outside_the_vault(self):
+        out, key = self.d / "x" / "fx", self.d / "x" / "key"     # side by side, neither in the vault
+        with mock.patch.object(fixture, "FixtureSpec", lambda: SPEC), contextlib.redirect_stdout(io.StringIO()):
+            fixture.main(["--out", str(out), "--images", "1", "--key-dir", str(key)])
+        self.assertTrue((key / "synth1.gt.json").is_file())
+        with mock.patch.object(runner.setup.subprocess, "run") as julia, self.assertRaises(SystemExit) as e:
+            runner.setup.main(["--root", str(self.d / "run"), "--fixture", str(out)])
+        self.assertIn("synth1.gt.json", str(e.exception))
+        julia.assert_not_called()
+
+
 class TestCanary(unittest.TestCase):
     def test_changed_file_and_moved_active(self):
         with tempfile.TemporaryDirectory() as d:
@@ -452,6 +532,53 @@ class TestAppProject(unittest.TestCase):
             hmm = json.loads((img / "labelProps" / "cells.hmmfit.json").read_text(encoding="utf-8"))
             self.assertEqual(hmm["movement"]["partOf"], [full["images"][0]["imageUid"]])
             self.assertIn("imgA", (src / "labelProps" / "cells__tracks.clustfeatures.json").read_text(encoding="utf-8"))
+            # `measured`: the label stores and the cell table as measuring left it; nothing made after
+            import anndata as ad   # file creation for the fixture table (CLAUDE.md: the sanctioned exception)
+            import numpy as np
+            import pandas as pd
+            (src / "qc").mkdir()
+            t = ad.AnnData(X=np.arange(8, dtype=float).reshape(4, 2),
+                           obs=pd.DataFrame({"clusters.run": ["a", "b", "a", "b"]}, index=["1", "2", "3", "4"]))
+            t.var_names = ["mean_intensity_0", "af_mean_intensity_0"]
+            t.obsm["spatial"] = np.zeros((4, 2))
+            t.obsm["X_umap.run"] = np.ones((4, 2))
+            t.write_h5ad(src / "labelProps" / "cells.h5ad")
+            ccid = json.loads((src / "ccid.json").read_text(encoding="utf-8"))
+            ccid["label_props"] = {"cells": "cells.h5ad", "_active": "cells"}
+            (src / "ccid.json").write_text(json.dumps(ccid), encoding="utf-8")
+            # the run log, in the shape run_log.jl writes it: only the newest finished run that made a
+            # kept label set comes along (the lineage shows where `cells` came from), nothing made after
+            seg = {"fun": "segment.cellposeMeasure", "valueName": "default", "format": 1}
+            (src / "runlog.json").write_text(json.dumps([
+                {**seg, "status": "failed", "at": "2026-11-18T15:39:02", "params": {"outputValueName": "cells"}},
+                {**seg, "status": "done", "at": "2026-11-18T15:40:58", "params": {"outputValueName": "cells", "cellDiameter": 10}},
+                {"fun": "clustPops.cluster", "status": "done", "valueName": "", "at": "2026-11-18T15:42:37", "params": {}},
+                {**seg, "status": "done", "at": "2026-11-18T09:00:00", "params": {"outputValueName": "cells", "cellDiameter": 8}},
+                {"fun": "segment.afCells", "status": "done", "valueName": "cells", "at": "2026-11-25T11:38:58", "params": {}},
+                {**seg, "status": "done", "at": "2026-11-26T09:00:00", "params": {"outputValueName": "nuclei"}}]),
+                encoding="utf-8")
+            bare = app_project.build(projects, "SRC", ["imgA"], "Run", into=other, measured=True)
+            img = other / bare["projectUid"] / "1" / bare["images"][0]["imageUid"]
+            log = json.loads((img / "runlog.json").read_text(encoding="utf-8"))
+            self.assertEqual([(e["at"], e["params"]) for e in log],
+                             [("2026-11-18T15:40:58", {"outputValueName": "cells", "cellDiameter": 10})])
+            (src / "runlog.json").unlink()
+            self.assertTrue((img / "labels" / "cells.zarr").is_dir())
+            self.assertEqual(sorted(p.name for p in (img / "labelProps").iterdir()), ["cells.h5ad"])  # no sidecars
+            self.assertFalse((img / "qc").exists())
+            got = json.loads((img / "ccid.json").read_text(encoding="utf-8"))
+            self.assertEqual((got["labels"], got["label_props"]),
+                             ({"cells": ["cells.zarr"]}, {"cells": "cells.h5ad", "_active": "cells"}))
+            from cecelia.utils.label_props_utils import LabelPropsView
+            v = LabelPropsView(str(img / "labelProps" / "cells.h5ad"))
+            self.assertEqual((v.var_names(), list(v.adata.obs.columns), v.obsm_keys()),
+                             (["mean_intensity_0"], [], ["spatial"]))
+            self.assertEqual(sorted(LabelPropsView(str(src / "labelProps" / "cells.h5ad")).obsm_keys()),
+                             ["X_umap.run", "spatial"])        # the source is untouched
+            (src / "labelProps" / "cells.h5ad").unlink()
+            ccid["label_props"] = {}
+            (src / "ccid.json").write_text(json.dumps(ccid), encoding="utf-8")
+            (src / "qc").rmdir()
             self.assertEqual(json.loads((img / "ccid.json").read_text(encoding="utf-8"))["filepath"],
                              {"default": "raw.ome.zarr", "_active": "default"})
             # results made on a drift-corrected version (another canvas) come with that version, active;
@@ -499,6 +626,25 @@ class TestAppProject(unittest.TestCase):
             got = {im["sourceImageUid"]: json.loads((root / "1" / im["imageUid"] / "ccid.json").read_text(encoding="utf-8"))["meta"].get("data_source")
                    for im in info["images"]}
             self.assertEqual(got, {"imgA": hubmap, "imgB": own, "imgC": None})
+
+    def test_a_series_path_copies_its_whole_store(self):
+        """bioformats2raw's layout (as an import writes it): `filepath` names the series, the OME-XML
+        the tasks read sits at the store root. A copy without it fails segmentation on every image."""
+        with tempfile.TemporaryDirectory() as d:
+            projects = pathlib.Path(d)
+            store = projects / "SRC" / "0" / "imgA" / "ccidImage.ome.zarr"
+            (store / "0" / "0").mkdir(parents=True)
+            (store / "OME").mkdir()
+            (store / "OME" / "METADATA.ome.xml").write_text("<OME/>", encoding="utf-8")
+            (projects / "SRC" / "1" / "imgA").mkdir(parents=True)
+            (projects / "SRC" / "1" / "imgA" / "ccid.json").write_text(json.dumps(
+                {"uid": "imgA", "filepath": {"default": "ccidImage.ome.zarr/0", "_active": "default"}}), encoding="utf-8")
+            info = app_project.build(projects, "SRC", ["imgA"], "Agent run x")
+            copy = pathlib.Path(info["projectDir"]) / "0" / info["images"][0]["imageUid"] / "ccidImage.ome.zarr"
+            self.assertEqual((copy / "OME" / "METADATA.ome.xml").read_text(encoding="utf-8"), "<OME/>")
+            self.assertTrue((copy / "0" / "0").is_dir())
+            ccid = json.loads((copy.parent.parent.parent / "1" / info["images"][0]["imageUid"] / "ccid.json").read_text(encoding="utf-8"))
+            self.assertEqual(ccid["filepath"]["default"], "ccidImage.ome.zarr/0")
 
     def test_carries_only_knowledge_entries(self):
         with tempfile.TemporaryDirectory() as d:
@@ -971,6 +1117,32 @@ class TestRunFindings(unittest.TestCase):
             self.skipTest("not a git checkout")
         self.assertEqual(run_findings.full_sha(head[:8]), head)
 
+
+
+class TestRecordPictures(unittest.TestCase):
+    """A capture takes PNG only (captures_api.jl checks the magic); a figure preview reaches the agent as JPEG."""
+
+    def encoded(self, fmt):
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (7, 5), (200, 30, 30)).save(buf, format=fmt)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    def test_a_jpeg_the_agent_got_is_uploaded_as_png(self):
+        import io
+        from PIL import Image
+        out = base64.b64decode(run_record.as_png(self.encoded("JPEG")))
+        self.assertTrue(out.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(Image.open(io.BytesIO(out)).size, (7, 5))
+
+    def test_unreadable_data_raises_what_the_writer_catches(self):
+        with self.assertRaises((ValueError, OSError)):
+            run_record.as_png(base64.b64encode(b"not a picture").decode("ascii"))
+
+    def test_a_png_passes_unchanged(self):
+        png = self.encoded("PNG")
+        self.assertEqual(run_record.as_png(png), png)
 
 
 class TestRunRecordRerun(unittest.TestCase):

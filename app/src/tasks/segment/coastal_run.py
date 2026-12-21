@@ -15,9 +15,13 @@ Parameter contract (JSON written by Julia) — as cellpose_run.py, except `model
       normalise       - percentile for intensity normalisation (default 99.99)
       seedSize        - local-maximum window for seeding
       seedBlurSigma   - blur applied to the SEED map only (outline unaffected)
+      outlineThreshold - trims grown cells to prob above it; 0 = off (outline = probThreshold)
       probThreshold, affinityThreshold, minComponentSize, probBlurSigma,
       embeddingBlurSigma, mergeAffinityThreshold, mergeMaxDistance, probWeight, maxIter
+      boundaryMode    - 'affinity' (split where growth meets) or 'watershed' (along image valleys)
+      boundarySmoothing - µm blur of the frame before the 'watershed' split
       stitchThreshold - IoU for matching labels across Z (3D only)
+      stitchCover, stitchCoverMaxArea - small-piece Z joining (0 = off; µm², 0 = no cap)
 
 Stacking a second `models` entry is how a second pass is run: the base offsets each group's label
 IDs and fills only unlabelled pixels, so a later group picks up what the first missed without

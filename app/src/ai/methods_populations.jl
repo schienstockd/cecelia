@@ -190,8 +190,15 @@ function _mr_populations(pops::Vector{_MrPop}, n::Int)
     lines, ai
 end
 
-# The cluster runs the populations filter on, `(namespace, name, task prefix)` — what a set's
-# Methods keeps however few images a run covered (`_history_usage`)
-_mr_pop_runs(proj::CciaProject, uids, pops::Vector{_MrPop}) =
-    _hp_cluster_runs(proj, uids, [_parse_tkey("$(e.pop_type)::$(e.value_name)$(e.path)")
-                                  for e in pops if _is_cluster_pop_type(e.pop_type)], String[])
+# The runs the populations stand on, `(namespace, name, task prefix)` — what a set's Methods keeps
+# however few images a run covered (`_history_usage`): the cluster runs they filter on, and the
+# segmentation that wrote each label set holding a population.
+function _mr_pop_runs(proj::CciaProject, uids, pops::Vector{_MrPop})
+    runs = _hp_cluster_runs(proj, uids, [_parse_tkey("$(e.pop_type)::$(e.value_name)$(e.path)")
+                                         for e in pops if _is_cluster_pop_type(e.pop_type)], String[])
+    for vn in sort!(unique(String[e.value_name for e in pops if !isempty(e.value_name)]))
+        r = ("labels", vn, "segment.")
+        r in runs || push!(runs, r)
+    end
+    runs
+end

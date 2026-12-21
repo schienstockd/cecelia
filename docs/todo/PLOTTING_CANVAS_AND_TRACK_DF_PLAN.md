@@ -42,7 +42,7 @@ Old-R reference: `plotCharsServer.R`, `plotFlowGatingServer.R`, `clustPopulation
 **Goal:** track measures normalised into `{vn}__tracks.h5ad`; `pop_dt` can read per-track.
 
 - Julia `app/src/tasks/tracking/track_measures.jl`: stop broadcasting `live.track.*` into
-  cell obs. Keep computing per-track measures (the celltrackR port is the source of truth);
+  cell obs. Keep computing per-track measures (`app/src/tracking/motility/` is the source of truth);
   build a per-track table (one row per `track_id`: measures + lineage). Keep writing per-cell
   `live.cell.speed/angle` to the cell h5ad obs (Julia append, as now). Drop any stale
   broadcast `live.track.*` columns from cell obs (`drop_obs`).

@@ -18,6 +18,13 @@ export const gatePopulationsGuide: GuideDef = {
   summary: 'Draw gates on two measures at a time to carve your cells into named populations.',
   keywords: ['gating', 'gate', 'threshold'],
   prereqs: [PREREQ.projectOpen, PREREQ.segmented],
+  idea: {
+    text: 'Each cell is a dot placed by two of its measures; a gate keeps the dots inside the shape you draw.',
+    bullets: [
+      'A population is a named gate. A gate drawn inside it narrows it further.',
+      'One blob where you expect groups? An axis transform often pulls them apart.',
+    ],
+  },
 
   steps: [
     {

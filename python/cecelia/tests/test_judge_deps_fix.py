@@ -63,6 +63,10 @@ class PickTest(_DepsFixture):
                     _pr(4, checks=[_check("py", None, "IN_PROGRESS")]), _pr(5, checks=[_check("py")])]
         self.assertEqual([p["number"] for p in self.df.red_prs(self.deps_sh(), self.main)], [1, 2])
 
+    def test_red_from_macos_alone_is_not_red(self):
+        self.prs = [_pr(1, checks=[_check("ubuntu-latest — py"), _check("macos-latest — py", "FAILURE")])]
+        self.assertEqual(self.df.red_prs(self.deps_sh(), self.main), [])
+
     def test_the_brief_has_the_version_table_and_the_failed_log_never_the_release_notes(self):
         _, out = self.run_deps(dry_run=True)
         self.assertIn("| [vue-tsc](https://x) | `3.3.11` | `3.3.13` |", out)

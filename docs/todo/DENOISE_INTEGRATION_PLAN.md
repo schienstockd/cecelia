@@ -58,7 +58,7 @@ pages (divergent-reimplementation trap), or keep name and add denoise under Opti
 ### D5 — Attribution UI is PARKED
 The maintainer: *"maybe leave it for now. and wait for my colleague. otherwise we would also need to cite
 scanpy and anything else"*. When a colleague contributes an algorithm, the question is forced and this
-gets designed. Belongs in `docs/FUTURE.md` at that point. **Do not build attribution UI in this plan.**
+gets designed; this decision is where the trigger lives. **Do not build attribution UI in this plan.**
 
 ### D6 — Saturation gate is mandatory
 Refuse or warn when the input's `rescale8bit.trueMax` is at (or very near) the dtype ceiling. c91ICQ
@@ -176,8 +176,6 @@ Purpose: composability and the durable references.
 - `docs/MODULES.md`: `cleanupImages.denoise` and `modelTraining.trainSupportDenoise` task specs.
 - `docs/ARCHITECTURE.md`: one paragraph on per-kind vault dirs as the pattern.
 - Remove or update the interim entry from Phase B in the OpticalFlow section.
-- Add a `docs/FUTURE.md` entry: *Attribution UI for verbatim third-party algorithms — deferred until a
-  colleague contributes an algorithm (D5)*.
 - Update `docs/todo/README.md`: mark this plan as **built** with the phases that landed.
 
 ## Runtime cost — the honest number

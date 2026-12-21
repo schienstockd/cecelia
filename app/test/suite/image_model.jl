@@ -626,6 +626,21 @@ end
     rm(proj.root; recursive=true)
 end
 
+# A history row names what its run wrote — the name the lookup above matches, never the `valueName`
+# (the input read) — and answers "" when it cannot be told rather than guessing.
+@testset "run_entry_output_name: what a run-log entry wrote" begin
+    e(fun, vn, p) = Dict{String,Any}("fun" => fun, "valueName" => vn, "params" => p)
+    @test run_entry_output_name(e("segment.cellpose", "denoised",
+                                  Dict{String,Any}("outputValueName" => "Bcells"))) == "Bcells"
+    @test run_entry_output_name(e("tracking.bayesian_tracking", "B", Dict{String,Any}())) == "B"
+    @test run_entry_output_name(Dict{String,Any}("fun" => "segment.cellpose", "valueName" => "x")) == ""
+    @test run_entry_output_name(e("no.such.task", "B", Dict{String,Any}())) == ""
+    # the cache answers the same as a fresh lookup
+    tasks = Dict{String,Any}()
+    @test run_entry_output_name(e("tracking.bayesian_tracking", "T", Dict{String,Any}()); tasks) == "T"
+    @test run_entry_output_name(e("tracking.bayesian_tracking", "B", Dict{String,Any}()); tasks) == "B"
+end
+
 # A failed run never counts as having produced something. `nuc`'s measures predate the run log; a
 # later 3D re-measure FAILED, but dispatch had already written its params into `funParamsByName`.
 # Rebuilding with that `dims` measures the surviving tracks in 3D when the table on disk is 2D.
@@ -754,7 +769,10 @@ end
     old_chans = legacy(["Ch0", "Ch1", "Ch2"])
     picked = Cecelia.canonical_channel_columns(["mean_intensity_1"], old_chans)
     czi_vars = ["mean_intensity_0", "mean_intensity_1", "mean_intensity_2"]
-    @test Cecelia.resolve_channel_columns(picked, czi_vars, ["Ch1", "Ch2", "Ch3"]).cols == ["mean_intensity_1"]
+    # on a ZEN image its `CH2` matches `Ch2` only in another case — and a kept `Ch<n>` may be a legacy
+    # placeholder off its position (a register output), so it is reported, never read from channel 0
+    r = Cecelia.resolve_channel_columns(picked, czi_vars, ["Ch1", "Ch2", "Ch3"])
+    @test r.cols != ["mean_intensity_0"] && [p.why for p in r.problems] == [:absent]
     @test Cecelia.resolve_channel_columns(picked, czi_vars, ["CH1", "CH2", "CH3"]).cols == ["mean_intensity_1"]
     img.meta = merge(img.meta, meta)
     versioned_set!(img.im_channel_names, ["", "", ""], "default")   # as stored on disk, bypassing the setter

@@ -68,6 +68,7 @@ include("rois_api.jl")       # ROI list + reviews (ROI_TRIAGE_PLAN)
 include("figures_api.jl")    # still figures in {proj}/figures/, one registry with the movies (FIGURES_PLAN)
 include("blackboard_api.jl") # bidirectional context — Blackboard entries (BIDIR_CONTEXT_PLAN Part 4)
 include("blackboard_run_review.jl") # agent run records: per-section verdicts (AGENT_RUN_REVIEW_PLAN P2)
+include("blackboard_plot_notes.jl") # notes on a canvas plot, the user resolves (WORKBENCH_PLAN step 3)
 include("viewer_request.jl") # ask the open viewer — request/answer over WS (screenshot, view, landscape)
 include("gpu_lend.jl")       # lend the GPU: open viewers free their VRAM for an offline movie render
 include("landscape_api.jl")  # bidirectional context — landscape heatmap (BIDIR_CONTEXT_PLAN PR #6, Decision 14)
@@ -303,7 +304,8 @@ const _GET_ROUTES = Dict{String, Function}(
     # NB same path as the POST autosave, different method — the cheap reload behind a 409'd write and
     # the boards:changed broadcast (see api_projects_boards_get).
     "/api/projects/boards" => (req, body_bytes) -> (api_projects_boards_get(req)),
-    "/api/workbench/units" => (req, body_bytes) -> (api_workbench_units(req)),
+    "/api/canvas/units" => (req, body_bytes) -> (api_canvas_units(req)),
+    "/api/blackboard/plot-notes" => (req, body_bytes) -> (api_blackboard_plot_notes(req)),   # notes on canvas plots
     "/api/analysis/measures" => (req, body_bytes) -> (api_analysis_measures(req)),
     "/api/analysis/behaviour" => (req, body_bytes) -> (api_analysis_behaviour(req)),
     "/api/analysis/clusters" => (req, body_bytes) -> (api_analysis_clusters(req)),
@@ -506,8 +508,8 @@ const _POST_ROUTES = Dict{String, Function}(
     # create-only: adds ONE board, never edits one. NOT /api/projects/boards, which overwrites the
     # whole document (see api_boards_add).
     "/api/boards/add" => (req, body_bytes) -> (api_boards_add(body_bytes)),
-    # create-only: the agent adds plots to one set's Workbench (see api_workbench_add)
-    "/api/workbench/add" => (req, body_bytes) -> (api_workbench_add(body_bytes)),
+    # create-only: the agent adds plots to one page's canvas of one set (see api_canvas_add)
+    "/api/canvas/add" => (req, body_bytes) -> (api_canvas_add(body_bytes)),
     "/api/chains/rename" => (req, body_bytes) -> (api_chains_rename(body_bytes)),
     "/api/chains/delete" => (req, body_bytes) -> (api_chains_delete(body_bytes)),
     "/api/optical-flow/inspect" => (req, body_bytes) -> (api_optical_flow_inspect(body_bytes)),
@@ -572,6 +574,8 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/blackboard/create"  => (req, body_bytes) -> (api_blackboard_create(body_bytes)),
     "/api/blackboard/revise"  => (req, body_bytes) -> (api_blackboard_revise(body_bytes)),
     "/api/blackboard/status"  => (req, body_bytes) -> (api_blackboard_status(body_bytes)),
+    # a note on one canvas plot (or agent unit): checked anchor, ≤140 chars, no duplicate (WORKBENCH_PLAN step 3)
+    "/api/blackboard/plot-note" => (req, body_bytes) -> (api_blackboard_plot_note(body_bytes)),
     "/api/blackboard/outcome" => (req, body_bytes) -> (api_blackboard_outcome(body_bytes)),
     "/api/blackboard/section-outcome" => (req, body_bytes) -> (api_blackboard_section_outcome(body_bytes)),
     "/api/blackboard/knowledge" => (req, body_bytes) -> (api_blackboard_knowledge(body_bytes)),
@@ -609,6 +613,8 @@ const _POST_ROUTES = Dict{String, Function}(
     # `/reply` is the browser's answer
     "/api/viewer/screenshot"     => (req, body_bytes) -> (api_viewer_screenshot(body_bytes)),
     "/api/viewer/view"           => (req, body_bytes) -> (api_viewer_view(body_bytes)),
+    "/api/viewer/open"           => (req, body_bytes) -> (api_viewer_open(body_bytes)),     # MCP open_in_viewer (the main window answers)
+    "/api/viewer/roi"            => (req, body_bytes) -> (api_viewer_roi(body_bytes)),      # MCP seek_roi
     "/api/viewer/plots/image"    => (req, body_bytes) -> (api_viewer_plot_image(body_bytes)),   # MCP get_plot_image
     "/api/viewer/plots/view"     => (req, body_bytes) -> (api_viewer_plot_view(body_bytes)),    # MCP set_plot_view
     "/api/viewer/plots/arrange"  => (req, body_bytes) -> (api_viewer_plot_arrange(body_bytes)), # MCP arrange_plots

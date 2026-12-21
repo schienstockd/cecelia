@@ -62,7 +62,8 @@ end
     # prose, not a log: the template's words and units, not `key=value`
     @test occursin("maximum search radius 10 µm", md) && !occursin("maxSearchRadius", md)
     # the step Claude started names the recorded model, in its sentence and in the AI section
-    @test occursin("(started by Claude ($model))", md)
+    # (the clustering's run-log env follows: the CPU it ran on and its seed)
+    @test occursin("(started by Claude ($model); run on the CPU, random seed 0)", md)
     @test occursin("- Step *Cluster tracks*: started by Claude ($model).", md)
     # the one without a model says so — never a guessed one
     @test occursin("started by Claude (model not recorded)", md)
@@ -197,13 +198,60 @@ end
     # the parameter table (and chain-from-history, the same rows) reads the old run as Nearest window:
     # changed from today's default
     proj = create_project!(name = "methods-$(rand(1000:9999))")
-    img = add_image!(add_set!(proj; name = "s"); name = "img1")
+    st = add_set!(proj; name = "s")
+    img = add_image!(st; name = "img1")
     write(Cecelia.run_log_path(img._dir), JSON3.write([old]))
     rows = [r for r in history_params_table(proj, [img.uid]) if r["task"] == "clustRegions.cluster"]
     @test occursin("cellRegion=nearest", only(rows)["changedFromDefault"])
     # the form's restore by output name ("pick a name, get its settings back") restores Nearest window,
     # so a re-run reproduces the old output (valueNameSuffix default → regions.default)
     @test run_log_params_for_output(img._dir, "clustRegions.cluster", "default")["cellRegion"] == "nearest"
+    # ... and so does a name the module page banked (`funParamsByName`, every module-page run, set dir
+    # included) before the param existed: that blob answers before the run log does
+    for d in (img._dir, st._dir)
+        write_module_fun_params!(d, "clustRegions.cluster", base; value_name = "old")
+        @test read_module_fun_params_by_name(d, "clustRegions.cluster", "old")["cellRegion"] == "nearest"
+        @test read_module_fun_params(d, "clustRegions.cluster"; value_name = "old")["cellRegion"] == "nearest"
+        # a blob banked with the key keeps it
+        write_module_fun_params!(d, "clustRegions.cluster", newp; value_name = "new")
+        @test read_module_fun_params_by_name(d, "clustRegions.cluster", "new")["cellRegion"] == "blended"
+    end
+    # a caller that sends only some params (an agent's task:run) banks the default its run got ...
+    @test Cecelia.fun_params_to_bank("clustRegions.cluster", base)["cellRegion"] == "blended"
+    @test Cecelia.fun_params_to_bank("clustRegions.cluster", merge(base, Dict{String,Any}("cellRegion" => "nearest")))["cellRegion"] == "nearest"
+    # on a composite the banked default is the one the run takes — the first step's (`with_step_defaults`),
+    # not the `default` beside a later step's `absentDefault`; nor is it lost when that step has none
+    sel(k; kw...) = Dict{String,Any}("key" => k, "type" => "select", (String(a) => b for (a, b) in kw)...)
+    steps = Any[Dict{String,Any}("params" => Any[sel("m"; default = "A"), sel("n"; default = "A")]),
+                Dict{String,Any}("params" => Any[sel("m"; default = "B", absentDefault = "old"),
+                                                 sel("n"; absentDefault = "old")]),
+                Dict{String,Any}("params" => Any[])]
+    banked = Cecelia._params_to_bank(steps, Dict{String,Any}())
+    @test banked["m"] == "A" && banked["n"] == "A"
+    @test Cecelia._spec_field_by_key(steps, "absentDefault") == Dict{String,Any}("m" => "old", "n" => "old")
+    # ... and a partial record banked before that reads what the name's finished run logged (blended),
+    # not the absentDefault — on the set dir too, which keeps no log and asks its images' logs (`old` above,
+    # logged on no image, stays the absentDefault there)
+    agent = merge(base, Dict{String,Any}("valueNameSuffix" => "agent"))
+    write(Cecelia.run_log_path(img._dir),
+          JSON3.write([old, run(merge(agent, Dict{String,Any}("cellRegion" => "blended")))]))
+    for d in (img._dir, st._dir)
+        write_module_fun_params!(d, "clustRegions.cluster", agent; value_name = "agent")
+    end
+    @test read_module_fun_params_by_name(img._dir, "clustRegions.cluster", "agent")["cellRegion"] == "blended"
+    @test read_module_fun_params_by_name(st._dir, "clustRegions.cluster", "agent")["cellRegion"] == "blended"
+    # the set's record asks the NEWEST run among its images, not the first image listed: `R` was made on
+    # img (listed first) before the param, then re-run on img2 by a partial caller that ran "blended"
+    img2 = add_image!(st; name = "img2")
+    rr = merge(base, Dict{String,Any}("valueNameSuffix" => "R"))
+    write(Cecelia.run_log_path(img._dir), JSON3.write([old, run(rr)]))   # 2026-11-19, no cellRegion
+    newer = run(merge(rr, Dict{String,Any}("cellRegion" => "blended")))
+    newer["at"] = "2026-12-10T12:00:00"
+    write(Cecelia.run_log_path(img2._dir), JSON3.write([newer]))
+    write_module_fun_params!(st._dir, "clustRegions.cluster", rr; value_name = "R")
+    @test Cecelia.set_member_meta_dirs(st._dir) == [img._dir, img2._dir]
+    @test isempty(Cecelia.set_member_meta_dirs(img._dir))
+    @test read_module_fun_params_by_name(st._dir, "clustRegions.cluster", "R")["cellRegion"] == "blended"
     rm(proj.root; recursive = true)
     # a chain run's `node_params` recorded before the param: the node table (and RO-Crate, which reads it)
     np(p) = Cecelia._mr_node_params((; node_params = Dict("n" => p)), (; id = "n", fn = "clustRegions.cluster"))
@@ -497,5 +545,133 @@ end
     end
     tasks = [row["task"] for row in history_params_table(proj, [i.uid for i in imgs])]
     @test findfirst(==("segment.cellposeMeasure"), tasks) < findfirst(==("tracking.bayesian_track_measures"), tasks)
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods usage — the segmentation a gated population lives on is the analysis (_mr_pop_runs)" begin
+    # two images; segmentation (and everything after it) ran on the first only. Nothing full-set reads
+    # it, so on its own it is a trial — but gates drawn on its label set make it the analysis, and
+    # with it the steps it read (QUAREP-LiMi checklist: a novel workflow states its sequence)
+    proj, s, imgs = _mr_edited(2) do k, log
+        k == 1 ? log : filter(e -> e["fun"] in ("importImages.omezarr", "cleanupImages.driftCorrect"), log)
+    end
+    uids = [i.uid for i in imgs]
+    seg(runs) = only(row["usage"] for row in history_params_table(proj, uids; usage_runs = runs)
+                     if "xuTaCr" in row["taskIds"])
+    @test seg(_mr_none) == "trial"
+    gated = Cecelia._MrPop("flow", "Tcells", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false)
+    runs = Cecelia._mr_pop_runs(proj, uids, [gated])
+    @test ("labels", "Tcells", "segment.") in runs
+    @test seg(runs) == ""
+    # a population on another label set does not keep this segmentation
+    other = Cecelia._MrPop("flow", "nuclei", "/qc", "qc", "/", :gate, Dict{String,Int}(), 1, Any[], false)
+    @test seg(Cecelia._mr_pop_runs(proj, uids, [other])) == "trial"
+    rm(proj.root; recursive = true)
+end
+
+# ── Sections the publishing checklists ask for (ai/methods_sections.jl) ──
+# Schmied et al. 2024 (doi:10.1038/s41592-023-01987-9): exact component versions, manual interventions,
+# image dimensions, model access and training-vs-applied images. Expected text from those definitions.
+
+@testset "Methods sections — engine version, device and seed from the run log env" begin
+    @test methods_env_phrase(Any[]) == ""
+    @test methods_env_phrase([Dict("blockSize" => 512, "overlap" => 31)]) == ""       # tiling: log only
+    @test methods_env_phrase([Dict("cellpose" => "4.2.1.1", "device" => "cuda", "blockSize" => 512)]) ==
+          "Cellpose 4.2.1.1 on a CUDA GPU"
+    # images that ran different versions or devices: both named, never one standing for the other
+    @test methods_env_phrase([Dict("cellpose" => "4.2.1.1", "device" => "cuda"),
+                              Dict("cellpose" => "4.0.6", "device" => "cpu")]) ==
+          "Cellpose 4.0.6 or 4.2.1.1 on a CUDA GPU or the CPU"
+    @test methods_env_phrase([Dict("device" => "cpu", "seed" => 0)]) == "run on the CPU, random seed 0"
+    # the real log: the segmentation states the Cellpose that ran it
+    proj, s, imgs = _mr_project("RFtn9f_TKufLV")
+    md = methods_report(proj; set_uid = s.uid)["markdown"]
+    @test occursin("Cellpose 4.2.1.1 on a CUDA GPU", md)
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods sections — a hand correction states its edits (_mr_correction_text)" begin
+    e(ops; status = "done") = Dict{String,Any}("fun" => "segment.correct", "status" => status,
+                                               "params" => Dict{String,Any}("labelOps" => JSON3.write(ops)))
+    merge_op = Dict("op" => "label.merge", "t" => 0, "ids" => [1, 2], "into" => 1)
+    remove_op = Dict("op" => "label.remove", "t" => 0, "ids" => [5])
+    @test Cecelia._mr_correction_text("segment.correct", [e([merge_op, merge_op, remove_op]), e([merge_op])]) ==
+          "Segmentation errors were corrected by hand: 3 merges and 1 removal."
+    # a failed run's edits were not applied; a run with no edits says so; another task is not one
+    @test Cecelia._mr_correction_text("segment.correct", [e([merge_op]), e([remove_op]; status = "failed")]) ==
+          "Segmentation errors were corrected by hand: 1 merge."
+    @test Cecelia._mr_correction_text("segment.correct", [e([])]) == "Segmentation errors were corrected by hand (no edit recorded)."
+    @test Cecelia._mr_correction_text("segment.cellpose", [e([merge_op])]) === nothing
+    t = Dict{String,Any}("fun" => "tracking.correct", "status" => "done",
+                         "params" => Dict{String,Any}("trackOps" => [Dict("op" => "track.join"), Dict("op" => "track.split")]))
+    @test Cecelia._mr_correction_text("tracking.correct", [t]) == "Tracks were corrected by hand: 1 join and 1 split."
+    # cell-level track edits count too (`points.*`, the cockpit's own vocabulary)
+    p = Dict{String,Any}("fun" => "tracking.correct", "status" => "done",
+                         "params" => Dict{String,Any}("trackOps" => [Dict("op" => "points.remove"), Dict("op" => "points.remove"),
+                                                                     Dict("op" => "points.add")]))
+    @test Cecelia._mr_correction_text("tracking.correct", [p]) ==
+          "Tracks were corrected by hand: 2 track-point removals and 1 track-point addition."
+end
+
+@testset "Methods sections — every correction session on a label set counts, not only the newest" begin
+    # Two sessions edit image A's `default` labels in place: 12 merges, then 1 removal. The parameter
+    # table keeps the newest run per image (`taskIds` = ["s2"]); the report must state both sessions.
+    e(fn, vn, ops; status = "done") = Dict{String,Any}("fun" => fn, "status" => status, "valueName" => vn,
+                                                       "params" => Dict{String,Any}("labelOps" => JSON3.write(ops)))
+    merge_op = Dict("op" => "label.merge", "t" => 0, "ids" => [1, 2], "into" => 1)
+    remove_op = Dict("op" => "label.remove", "t" => 0, "ids" => [5])
+    ents = Dict{String,Vector{Tuple{String,Any}}}(
+        "s1" => [("A", e("segment.correct", "default", fill(merge_op, 12)))],
+        "s2" => [("A", e("segment.correct", "default", [remove_op]))],
+        "s3" => [("A", e("segment.correct", "nuclei", [remove_op]))],              # another label set
+        "s4" => [("B", e("segment.correct", "default", [remove_op]))],             # an image not in the row
+        "s5" => [("A", e("segment.correct", "default", [remove_op]; status = "failed"))],
+        "s6" => [("A", e("segment.correct_measures", "default", [remove_op]))])    # another task
+    row = Dict{String,Any}("task" => "segment.correct", "taskIds" => ["s2"])
+    @test Cecelia._mr_correction_sessions(row, ents) == ["s1", "s2"]
+    @test Cecelia._mr_correction_text("segment.correct", Cecelia._mr_row_entries(row, ents)) ==
+          "Segmentation errors were corrected by hand: 12 merges and 1 removal."
+    # any other task: the row's own runs only
+    seg = Dict{String,Any}("task" => "segment.cellpose", "taskIds" => ["s2"])
+    @test Cecelia._mr_correction_sessions(seg, ents) == ["s2"]
+end
+
+@testset "Methods sections — image dimensions, a missing size said missing (_mr_image_phrase)" begin
+    proj = create_project!(name = "methods-img-$(rand(1000:9999))")
+    s = add_set!(proj; name = "s")
+    img = add_image!(s; name = "img")
+    @test Cecelia._mr_image_phrase(img) == "pixel size not recorded (measures in pixels)"
+    merge!(img.meta, Dict{String,Any}("PhysicalSizeX" => 0.497, "PhysicalSizeY" => 0.497, "PhysicalSizeZ" => 2,
+                                      "PhysicalSizeUnit" => "µm", "SizeZ" => 21, "SizeT" => 41,
+                                      "TimeIncrement" => 30, "TimeIncrementUnit" => "s"))
+    @test Cecelia._mr_image_phrase(img) ==
+          "pixel size 0.497 µm; 21 z-planes, 2 µm apart; 41 frames, every 30 s"
+    img.meta["TimeIncrement"] = 120
+    delete!(img.meta, "PhysicalSizeZ")
+    @test Cecelia._mr_image_phrase(img) ==
+          "pixel size 0.497 µm; 21 z-planes, z step not recorded; 41 frames, every 2 min"
+    rm(proj.root; recursive = true)
+end
+
+@testset "Methods sections — a model trained here and applied: overlap stated (_mr_models_lines)" begin
+    proj, s, imgs = _mr_edited(1) do _, log
+        push!(log, Dict{String,Any}("fun" => "opticalFlow.trainSupportDenoise", "taskId" => "TRAIN1", "status" => "done",
+                                    "at" => "2026-11-15T15:00:00", "finishedAt" => "2026-11-15T16:05:00",
+                                    "valueName" => "driftCorrected",
+                                    "params" => Dict{String,Any}("modelName" => "supp.T", "epochs" => 30)))
+        push!(log, Dict{String,Any}("fun" => "cleanupImages.denoise", "taskId" => "APPLY1", "status" => "done",
+                                    "at" => "2026-11-15T16:10:00", "finishedAt" => "2026-11-15T16:20:00",
+                                    "valueName" => "driftCorrected",
+                                    "params" => Dict{String,Any}("model" => "supp.T")))
+        log
+    end
+    md = methods_report(proj; set_uid = s.uid)["markdown"]
+    @test occursin("### Models", md)
+    @test occursin("- *supp.T* was trained in this project by *Train denoise model (SUPPORT)* on 1 image " *
+                   "(finished 2026-11-15 16:05, training took 1 h 05 min). Applied by *Denoising (SUPPORT)* to 1 image, " *
+                   "which was among its training images.", md)
+    @test occursin("deposit them with the data", md)
+    # the real log's Cellpose model is not trained in this record
+    @test occursin(r"\*[^*]+\* was not trained in this record", md)
     rm(proj.root; recursive = true)
 end

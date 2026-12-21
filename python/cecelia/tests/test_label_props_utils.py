@@ -105,6 +105,12 @@ class ChannelNameSelectionTest(unittest.TestCase):
         np.testing.assert_array_equal(df["CH2"].to_numpy(), [2., 5.])
         df = LabelPropsView(self.path, channel_names=["Ch1", "Ch2", "Ch3"]).view_cols(["Ch1"]).as_df()
         np.testing.assert_array_equal(df["Ch1"].to_numpy(), [1., 4.])   # ZEN's exact `Ch1` still resolves
+        # a kept `Ch1` here (a legacy register output's off-position placeholder: `Ch0 (cycle 1),
+        # Ch0 (cycle 2), Ch1`) is not matched by another image's `CH1` either
+        reg = ["Ch0 (cycle 1)", "Ch0 (cycle 2)", "Ch1"]
+        df = LabelPropsView(self.path, channel_names=reg).view_cols(["CH1", "ch1"]).as_df()
+        self.assertNotIn("CH1", df.columns)
+        self.assertNotIn("ch1", df.columns)
 
     def test_raw_names_still_work(self):                          # gates/clustering pass raw — unchanged
         df = LabelPropsView(self.path).view_cols(["mean_intensity_2"]).as_df()

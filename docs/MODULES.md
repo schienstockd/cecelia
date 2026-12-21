@@ -1071,11 +1071,17 @@ logged params lack the key, and reading them against the spec default misdescrib
 text, the parameter table and chain-from-history would all say it ran the new behaviour. Set
 `absentDefault` to the option that matches the old behaviour; `run_params_as_ran(fn, params)`
 (`tasks/task/spec_leaves.jl`) fills it for a logged run without the key — the Methods text, a chain
-run's node table and RO-Crate (`node_params`), `_history_rows` (parameter table, chain-from-history) and
-`run_log_params_for_output` (the form's restore by output name, for a name with no banked
-`funParamsByName` blob) read through it. A run logged with no params stays unknown; a chain template's
-node params, a "Queue after" node and a banked funParams form blob (none stamped with defaults) are
-never filled, so a name banked before the param restores today's default.
+run's node table and RO-Crate (`node_params`), a replay's drift log (`_log_replay_drift`),
+`_history_rows` (parameter table, chain-from-history), the observer's task history
+(`/api/tasks/history`), the claim checks (`claim_preprocessing`, `_claim_params_for`) and the form's
+restore by output name (`read_module_fun_params_by_name`, `run_log_params_for_output`) read through it.
+A banked `funParamsByName` blob is stamped at banking with the default the run got for each such param
+the caller left out (`fun_params_to_bank`: an agent's `task:run` may send only some params); a blob
+that still lacks one (banked before) takes the value from the name's finished run in the run log (a
+set's record: its images' logs), else the `absentDefault` (`_banked_as_ran`). A run logged with no params stays unknown; a chain
+template's node params and a "Queue after" node (not stamped with defaults) are never filled. The flat
+last-run blob (`funParams`, the form's starting point for a name with nothing to restore) is returned
+as stored.
 Top-level params only.
 
 ```json
@@ -1891,6 +1897,16 @@ Params are therefore ALSO banked under the output name the run wrote, in a **sep
 which would make that blob ambiguous about whether a key is a param or a name. Old entries keep
 working untouched; there is no migration.
 
+- **A task whose output changes pixel values sets `intensityCalibrated` to false** (only
+  `cleanupImages.denoise`: SUPPORT dims weak signal, by an amount that differs between images). The
+  image payload's `intensitySources` maps each such version to the nearest stored version made by a
+  calibrated step (`_intensity_sources`, `api/src/routes/helpers.jl`), and a `valueNameSelection` param with
+  `preferCalibrated` set (measureLabels' `intensityValueName`, and so every segment + measure
+  composite) preselects that source instead of the active version and warns when the denoised one is
+  picked (`preselectVersion`, `imageVersionAdvisory`). Segmenting on the denoised version is unchanged.
+  The taint crosses images: a crop, copy, bin, projection, z-resample or registration made from a
+  denoised version (`derived_sources(meta)`, `app/src/model/image.jl`) has its `default` mapped to
+  `""` — no aligned calibrated version in that image — so the picker warns there too (`_inherited_taint`).
 - **A task that writes INTO its input declares `writesInto`.** Tracking names no output: it writes
   track columns into the segmentation it read. Without a name its params were only ever banked as
   "the last run", so on an image with B and T tracked the form showed T's settings for B, and
@@ -1919,6 +1935,9 @@ working untouched; there is no migration.
   output identity; chain-from-history reads them to wire a reader of `…/_tracked` to its tracking and a
   column reader (Cluster tracks' `clusterMeasures`) to its HMM, and keys an HMM sweep one version per
   `colName` (`app/src/tasks/chain/from_history.jl`).
+  A task whose column names depend on the image (the contact routes: `<A kind>.cell.contact#<target>`)
+  answers `task_written_columns(task, img, params)` in Julia instead; `run_write_check` reads either, so
+  an AI run that only adds new declared columns may start (`app/src/tasks/chain/preflight.jl`).
 - **The name comes from the spec, not from a key.** `Cecelia.task_output_name(fun, params)` reads the
   `namespace` declaration, because six different keys can carry it. It is the Julia twin of
   `utils/taskOutput.taskOutput`, pinned against the same specs by *task_output_name agrees with the

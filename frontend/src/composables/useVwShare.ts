@@ -8,14 +8,14 @@
  * window's keyframe restore applies. The post-Save chip is `useShareToast`, shared with the plot
  * canvases' `useCanvasShare`.
  */
-import { ref, computed, watch, onMounted, onUnmounted, type Ref } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick, type Ref } from 'vue'
 import { useSettingsStore } from '../stores/settings'
 import { useViewerStore } from '../stores/viewer'
 import { useKiwiStore } from '../stores/kiwi'
 import { useWsStore } from '../stores/ws'
 import { useShareToast } from './useShareToast'
 import type { useCaptureDestination } from './useCaptureDestination'
-import { mergeViewState, replyToRequest } from '../utils/viewer/viewerRequest'
+import { mergeViewState, planOverlays, planPopTypes, replyToRequest, type OverlayReport } from '../utils/viewer/viewerRequest'
 import { awaitIdle } from '../utils/awaitIdle'
 import { debouncedLatest } from '../utils/debouncedLatest'
 import type { L0Rect } from '../utils/viewerPick'
@@ -36,6 +36,7 @@ import { quarterTurns, type OrbitCamera, type ViewerMeta } from '../utils/volume
 import type { ViewerViewState } from '../utils/viewer/viewState'
 import type { OverlayPayload, MultiTrackResult } from '../utils/viewerOverlays'
 import type { VwPopLayer } from '../components/viewerWindow/VwPopulationsSection.vue'
+import { stillChannelKey } from '../utils/viewLegend'
 
 export interface VwShareDeps {
   projectUid: string
@@ -76,6 +77,16 @@ export interface VwShareDeps {
   liveViewState: (atT?: number) => ViewerViewState | null
   lensReport: () => Record<string, unknown> | null
   placeLens: (l: unknown, live: ViewerViewState | null) => void
+  /** what the viewer draws over the channels: the segmentation and the population rows' eyes */
+  overlayReport: () => OverlayReport
+  /** switch overlays as `planOverlays` laid them out, through the sections' own setters */
+  applyOverlays: (plan: ReturnType<typeof planOverlays>) => void
+  /** the set whose panel switches (`settings.getPopVisible`) this viewer draws by */
+  setUid: () => string
+  /** refetch the population layers and track ribbons, resolving once they are drawn */
+  reloadOverlays: () => Promise<unknown>
+  /** open the ROI list on set `suffix` and select ROI `id` as a row click does */
+  gotoRoi: (suffix: string, id: string) => Promise<{ roi?: Record<string, unknown>; error?: string }>
 }
 
 export function useVwShare(d: VwShareDeps) {
@@ -165,7 +176,20 @@ export function useVwShare(d: VwShareDeps) {
   // the overlays through an SVG foreignObject wrapper, and drawImages canvas pixels + overlay onto
   // one target. The WebGPU canvas is fed in via the `hiRes` hook as `readViewerFrame`'s GPU read —
   // never the canvas itself, whose snapshot can read back blank.
+  // While Save image composites, the still overlay (a kept element) draws the channel key, so the PNG
+  // names its channels; the live view stays uncluttered. Null otherwise.
+  const capturing = ref(false)
+  const stillKey = computed(() => capturing.value && d.meta.value ? stillChannelKey(d.meta.value.channels) : null)
   async function viewerScreenshot(): Promise<{ png: string; imageName: string }> {
+    capturing.value = true
+    try {
+      await nextTick()
+      return await composeViewerScreenshot()
+    } finally {
+      capturing.value = false
+    }
+  }
+  async function composeViewerScreenshot(): Promise<{ png: string; imageName: string }> {
     const el = d.canvas()
     if (!el) throw new Error('viewer canvas not ready')
     const host = el.parentElement as HTMLElement | null
@@ -526,6 +550,20 @@ export function useVwShare(d: VwShareDeps) {
     await awaitIdle(() => d.busy() || d.shownT.value < 0, { timeoutMs: ms })
     for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(() => r(null)))
   }
+  /** Resolves once the restore watcher has consumed the pending view state (or after 20 s). */
+  async function viewApplied() {
+    const id = viewerStore.pendingViewState?.updateId
+    if (id === undefined) return
+    await awaitIdle(() => viewerStore.pendingViewState?.updateId === id, { timeoutMs: 20000, settleMs: 0 })
+  }
+  /** MCP `set_viewer_view` `overlays.popTypes`: flip the panel's pop-type switches (the setter
+   *  "On the image" calls), then wait for the overlays they fetch, so their rows are listed. */
+  async function setPopTypes(changes: { popType: string; on: boolean }[]) {
+    const su = d.setUid()
+    if (!su) throw new Error('this viewer has no set, so no population type switches')
+    for (const { popType, on } of changes) settings.setPopVisible(su, popType, on)
+    await d.reloadOverlays()
+  }
   async function onViewerRequest(data: Record<string, unknown>) {
     if (String(data.imageUid ?? '') !== imageUid || String(data.projectUid ?? '') !== projectUid) return
     const requestId = String(data.requestId ?? '')
@@ -543,20 +581,42 @@ export function useVwShare(d: VwShareDeps) {
         // the level-0 region on screen, the one the task preview reads — what a scratch layer's
         // `show_layer(…, bounds=region)` takes (docs/todo/SCRATCH_VIEWS_PLAN.md → S3)
         const region = viewerStore.openImage?.imageUid === imageUid ? viewerStore.visibleRegion : null
-        result = { ...fit, view: d.liveViewState(d.shownT.value), ...(lens ? { lens } : {}), ...(region ? { region } : {}) }
+        result = { ...fit, view: d.liveViewState(d.shownT.value), overlays: d.overlayReport(),
+                   ...(lens ? { lens } : {}), ...(region ? { region } : {}) }
       } else if (data.kind === 'view') {
         const live = d.liveViewState()
         if (!live) throw new Error('viewer not ready')
         const { view, unknown, errors } = mergeViewState(live, args.view)
+        const overlays = (args.view as Record<string, unknown> | undefined)?.overlays
+        // pop types first: a type switched on lists its rows only once its overlays land, so the
+        // populations are planned against the report after that (and the switch undone on an error)
+        const types = planPopTypes(overlays, d.overlayReport())
+        errors.push(...types.errors)
+        let plan = planOverlays(overlays, d.overlayReport())
+        if (!types.popTypes.length) errors.push(...plan.errors)
         if (errors.length) throw new Error(`nothing changed — ${errors.join('; ')}`)
+        if (types.popTypes.length) {
+          await setPopTypes(types.popTypes)
+          plan = planOverlays(overlays, d.overlayReport())
+          if (plan.errors.length) {
+            await setPopTypes(types.popTypes.map(x => ({ popType: x.popType, on: !x.on })))
+            throw new Error(`nothing changed — ${plan.errors.join('; ')}`)
+          }
+        }
         viewerStore.setPendingViewState({ viewState: view, imageUid })
-        const id = viewerStore.pendingViewState?.updateId
-        // applied = the restore watcher consumed it; then let the frame it asked for land
-        await awaitIdle(() => viewerStore.pendingViewState?.updateId === id, { timeoutMs: 20000, settleMs: 0 })
+        await viewApplied()
         d.placeLens((args.view as Record<string, unknown> | undefined)?.lens, live)
+        d.applyOverlays(plan)
         await renderIdle()
         const lens = d.lensReport()
-        result = { view: d.liveViewState(), ...(lens ? { lens } : {}), ...(unknown.length ? { unknownLayers: unknown } : {}) }
+        result = { view: d.liveViewState(), overlays: d.overlayReport(),
+                   ...(lens ? { lens } : {}), ...(unknown.length ? { unknownLayers: unknown } : {}) }
+      } else if (data.kind === 'roi') {
+        const r = await d.gotoRoi(String(args.suffix ?? ''), String(args.roiId ?? ''))
+        if (r.error) throw new Error(r.error)
+        await viewApplied()
+        await renderIdle()
+        result = { roi: r.roi, view: d.liveViewState() }
       } else {
         result = { error: `unknown request ${String(data.kind)}` }
       }
@@ -581,6 +641,7 @@ export function useVwShare(d: VwShareDeps) {
   return {
     viewerScreenshot,
     saveViewImage,
+    stillKey,
     drawMode,
     drawBusy,
     shareToast,

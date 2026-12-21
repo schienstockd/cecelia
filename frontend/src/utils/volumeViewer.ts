@@ -80,6 +80,9 @@ export interface ViewerMeta {
   calibrated: { xy: boolean; z: boolean; t: boolean }
   /** Unit `voxelUm` is really in, from the image's OME metadata. Null → µm, the accessor's contract. */
   spaceUnit: string | null
+  /** Y's unit when it differs: an X and a Y with no common factor keep their own names (`viewer_space_unit`
+   *  per axis). Absent → `spaceUnit`. The scale bar is X's; the y readout and the ruler need this. */
+  spaceUnitY?: string | null
   /** Minutes per frame, or null when the image has no real timecourse. */
   frameIntervalMin: number | null
   /**

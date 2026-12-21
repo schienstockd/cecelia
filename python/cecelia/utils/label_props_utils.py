@@ -134,9 +134,11 @@ def _channel_name_to_raw(var_names, chans):
 
 def _legacy_placeholder_shift(want: str, have: str) -> bool:
     """A pick in the old reader's 0-based placeholder spelling (`Ch1` = channel 1) that matches a channel
-    only in another case (`CH1`, channel 0) names a different channel: never resolve it. Mirror of the
-    Julia `_legacy_placeholder_shift` (`label_props.jl`)."""
-    return want != have and re.search(r"(?:^|_)Ch\d+$", want) is not None
+    only in another case (`CH1`, channel 0) names a different channel: never resolve it. Both ways round —
+    a kept `Ch1` here (ZEN's channel 0, or a register output's off-position legacy `Ch1`) is not matched by
+    a `CH1` pick either. Mirror of the Julia `_legacy_placeholder_shift` (`label_props.jl`)."""
+    pat = r"(?:^|_)Ch\d+$"
+    return want != have and (re.search(pat, want) is not None or re.search(pat, have) is not None)
 
 
 class LabelPropsView:
@@ -159,6 +161,7 @@ class LabelPropsView:
         self._pending_obs = None     # staged obs columns to write; flushed by save()
         self._pending_drop = None    # staged obs column names to delete; flushed by save()
         self._pending_obsm = None    # staged obsm matrices to write; flushed by save()
+        self._pending_obsm_drop = None  # staged obsm keys to delete; flushed by save()
         self._pending_cat = None     # staged categorical/string obs columns; flushed by save()
         self._pending_vars = None    # staged feature (X/var) columns; flushed by save()
         self._pending_var_drop_prefix = None  # var-name prefix to clear first; flushed by save()
@@ -359,6 +362,16 @@ class LabelPropsView:
                 self._pending_drop.append(nm)
         return self
 
+    def drop_obsm(self, keys):
+        """Stage obsm matrices to delete (by key), e.g. an embedding whose clustering run is gone. Keys
+        absent from the file are ignored. Terminal verb is ``save()``."""
+        if self._pending_obsm_drop is None:
+            self._pending_obsm_drop = []
+        for k in ([keys] if isinstance(keys, str) else keys):
+            if k not in self._pending_obsm_drop:
+                self._pending_obsm_drop.append(k)
+        return self
+
     def add_obsm(self, key, labels, values):
         """Stage a 2-D obsm matrix to write — e.g. a UMAP embedding ``add_obsm('X_umap', labels,
         xy)``. Aligned to the file's obs index **by label** (mirror of `add_obs`): ``values`` is
@@ -421,7 +434,7 @@ class LabelPropsView:
         can be dropped and re-added in one chain)."""
         if (not self._pending_obs and not self._pending_drop and not self._pending_obsm
                 and not self._pending_cat and not self._pending_vars
-                and not self._pending_var_drop_prefix):
+                and not self._pending_var_drop_prefix and not self._pending_obsm_drop):
             return self
         if self._pending_vars or self._pending_var_drop_prefix:
             self._apply_vars()
@@ -429,6 +442,9 @@ class LabelPropsView:
         for c in (self._pending_drop or []):
             if c in self.adata.obs.columns:
                 del self.adata.obs[c]
+        for k in (self._pending_obsm_drop or []):
+            if k in self.adata.obsm:
+                del self.adata.obsm[k]
         for k, v in (self._pending_obs or {}).items():
             self.adata.obs[k] = v
         for k, v in (self._pending_cat or {}).items():
@@ -448,6 +464,7 @@ class LabelPropsView:
         self._pending_obs = None
         self._pending_drop = None
         self._pending_obsm = None
+        self._pending_obsm_drop = None
         self._pending_cat = None
         self._pending_vars = None
         self._pending_var_drop_prefix = None

@@ -1,7 +1,13 @@
-# Weekly judge timer (Tuesday 23:59)
+# The judge's and the night's systemd units
 
-Systemd user timer that runs the weekly judge (`pixi run judge-weekly`) every Tuesday at 23:59 local
-time. What the pass does: [`docs/ai-assist/WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md).
+`night.timer` ticks every 15 minutes (`pixi run night`, `python/cecelia/effectiveness/night.py`). From
+20:00 to the 06:00 cut-off it runs the parked Claude Code sessions (at most 4 at once), then Tuesday's
+weekly judge pass (`weekly-judge.service`), then the nightly fix window (`nightly-fix.service`), so
+the three no longer race for one usage window; from 00:45 the fix goes first (no parked session starts
+until it has run). By day it only resumes sessions started by day that the usage limit stopped. Every
+tick, day or night and under a usage limit too, it also re-runs the open fix PRs' held CI jobs and sets
+the green ones to merge (`auto_fix.py --upkeep`: only `gh`, no usage; its lines in the night journal). Design: [`docs/todo/NIGHT_SCHEDULER_PLAN.md`](../../../docs/todo/NIGHT_SCHEDULER_PLAN.md).
+What the pass does: [`docs/ai-assist/WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md).
 
 ## Install (Linux + systemd)
 
@@ -22,10 +28,14 @@ loginctl enable-linger "$USER"   # fire when you're not logged in
 
 `install-timers` (`cecelia.effectiveness.timers`) links every unit in this folder **of the judge
 worktree** into `~/.config/systemd/user` (replacing a copy or an older link; a drop-in folder such as
-`weekly-judge.service.d/` stays), reloads systemd and enables the timers. Run it once per machine, and
-again only when a unit is added. Because the units are links, a merged change to one goes live at the
-next reset of the judge worktree to main (`cron_pass.sh` `--sync` / `--fix` / `--chart`, which reloads
-systemd after it) — no copying after a PR. Before this, the units were copies, and each schedule
+`weekly-judge.service.d/` stays), stops, disables and unlinks a link into this folder whose unit main
+removed, reloads systemd and enables the timers. A unit installed as a **copy** whose file main
+removed (the park-release, park-resume and nightly-fix / weekly-judge timers, before the night
+scheduler) is not retired: `systemctl --user disable --now <unit>`, move the file out of
+`~/.config/systemd/user`, `systemctl --user daemon-reload`. Run it once per machine, and again when a timer is
+added. Because the units are links, a merged change to one goes live at the next reset of the judge
+worktree to main (`cron_pass.sh` `--sync` / `--fix` / `--chart`, which runs `install-timers
+--links-only` after it: link, retire, reload, enable nothing) — no copying after a PR. Before this, the units were copies, and each schedule
 change needed a hand `cp` + `daemon-reload`.
 
 Coming from the CLAUDE.md eval timer, remove it first — its script is gone, so it would fail weekly:
@@ -39,33 +49,36 @@ systemctl --user daemon-reload
 Verify:
 
 ```bash
-systemctl --user list-timers weekly-judge.timer
+systemctl --user list-timers night.timer
+journalctl --user -u night.service --since today   # one line a tick: what it started, or why not
 systemctl --user start weekly-judge.service       # a pass now (spends real API $)
 journalctl --user -u weekly-judge.service -f
 ```
 
-Won't fire on battery (`ConditionACPower=true`), and won't fire on boot for a missed Tuesday
-(`Persistent=` omitted): the next pass sweeps from the last record, so nothing is lost.
+The weekly pass and the fix window won't start on battery (`ConditionACPower=true`); the tick tries
+again 15 min later. A Tuesday pass not done by the cut-off goes first the next night, at most 3 runs a
+week.
 
 `weekly-chart.timer` redraws the public charts Monday at 00:30, the night a week completes, so the
 chart isn't a week behind waiting for Tuesday's pass. It costs nothing, so it does fire on boot for a
 missed Monday (`Persistent=true`), and it skips while a judge pass holds the cron lock.
 
-`nightly-fix.timer` runs the fix sessions every night at 00:45 (`cron_pass.sh --fix`: sync, then
-`judge-review --auto` on the newest record, no session started after 04:45, and no usage-limit wait
-past that). It skips a night another cron pass holds the lock (Tuesday's judge pass among them) or a
-hand-started `--auto` is running, and doesn't fire on battery or at boot for a missed night.
-`JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service` drop-in pauses it.
+`nightly-fix.service` runs every fix session there is, once a night, when the tick starts it after the
+parked sessions (`cron_pass.sh --fix`: sync, agent-found intake and the verify top-up, `judge-deps`,
+`judge-review --auto` on the newest record, `judge-gaps` once after each new weekly record; no session
+started after 06:00, and no usage-limit wait past that). The weekly pass opens no fix PR. The tick
+starts it only while the cron lock is free and no hand-started `--auto` is alive. `JUDGE_AUTO_FIX=0` in a `systemctl --user edit nightly-fix.service`
+drop-in pauses the fix bugs (`JUDGE_DEPS_FIX`, `JUDGE_GAPS_FIX`, `JUDGE_VERIFY_TOPUP` the rest).
 Both the nightly run and a weekly pass end with a tidy: `pixi run park-finish` stops the released
 sessions whose PR merged, then `pixi run prune-worktrees --remove` takes every merged, clean, unused
 worktree and fast-forwards the main checkout's untouched `main` (`tidy-*.log`; `JUDGE_TIDY=0` skips it).
 
-`park-release.timer` resumes every parked Claude Code session in the background at 20:00
-(`pixi run release`, then `prune-worktrees --remove`): park one with `! pixi run park` in its window and
-close the window. It takes no cron lock (it starts sessions and returns in seconds) and does nothing
-when nothing is parked. `park-resume.timer` (every 15 min all day, `pixi run park-resume`) resumes a
-released session the usage limit stopped with "continue" once the limit has lifted — a release that
-lands on a spent limit, or a session the limit cuts off at any hour. Design: [`docs/todo/PARK_RELEASE_PLAN.md`](../../../docs/todo/PARK_RELEASE_PLAN.md).
+Parked sessions (park one with `! pixi run park` in its window and close the window) are released by
+the tick from 20:00, oldest first, at most 4 running at once; the first tick of a night tidies first
+(`park-finish`, `prune-worktrees --remove`). A session the usage limit stopped is resumed with
+"continue" once the limit lifts, before new ones; one the night released waits for the next 20:00
+after the cut-off. `pixi run release` / `park-resume` still do it by hand, with no cap. Design:
+[`docs/todo/PARK_RELEASE_PLAN.md`](../../../docs/todo/PARK_RELEASE_PLAN.md).
 
 ## Issues are the default
 
@@ -85,8 +98,9 @@ systemctl --user edit weekly-judge.service   # add the two lines below
 
 **The usage limit.** A pass that hits it exits 75. `cron_pass.sh` sleeps until 5 min after the reset
 the CLI names and reruns the pass (3 attempts at most, a reset at most 8h off), holding the cron lock,
-so that night's agent run is skipped. That is why `TimeoutStartSec` is 12h. A pass that succeeds then runs
-`judge-deps` (red dependency-bot PRs) and `judge-review --auto` in the same budget, starting no session 8h in ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *After every pass*). Each wait is in the cron
+so that night's fix window waits behind it, but makes no retry that would start after the 06:00
+cut-off. That is why `TimeoutStartSec` is 12h. The pass opens no fix
+PR: those are the nightly window's ([`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *Who does what*). Each wait is in the cron
 log: `usage limit, lifts …: waiting …s, then attempt 2/3`. Details:
 [`WEEKLY_JUDGE.md`](../../../docs/ai-assist/WEEKLY_JUDGE.md) → *Waiting out the limit*.
 
@@ -95,11 +109,13 @@ log: `usage limit, lifts …: waiting …s, then attempt 2/3`. Details:
 `systemctl --user edit weekly-judge.service` to override `REPO` or `PATH`;
 `julia` needn't be on it: every `pixi run` appends `~/.juliaup/bin` when no `julia` is on PATH
 (`scripts/activate_juliaup.sh`), which the fix sessions' `bootstrap-worktree` and Julia tests need.
-`systemctl --user edit weekly-judge.timer` to override `OnCalendar=` (`systemd.time(7)`).
+`systemctl --user disable --now night.timer` pauses the night (no release, no pass, no fix): the
+sync re-links but never re-enables it.
 
 ```bash
-systemctl --user disable --now weekly-judge.timer weekly-chart.timer nightly-fix.timer
-rm ~/.config/systemd/user/weekly-{judge,chart}.{service,timer}
+systemctl --user disable --now night.timer weekly-chart.timer
+rm ~/.config/systemd/user/{night,weekly-judge,nightly-fix}.service ~/.config/systemd/user/{night,weekly-chart}.timer
+rm ~/.config/systemd/user/weekly-chart.service
 systemctl --user daemon-reload
 ```
 

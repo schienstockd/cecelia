@@ -91,6 +91,8 @@ the user just triggered and is waiting on (a cohort check, a longer save) — NO
 scheduler progress (that's the task manager) nor for every lab-log entry (those badge). Severity maps
 to the traffic-light scale: `info` (in progress) · `success` (done, all-clear) · `warn` (done, findings)
 · `error` (failed). First consumer: `CohortCheckButton.vue`.
+An action whose effect isn't on screen where it was clicked (it changed other images, or it refused)
+says its outcome with `useAnnounce(source)` — the log line and the toast in one call.
 
 The four notification surfaces — pick the one that fits, don't invent a fifth:
 - **Toast** — transient, auto-dismiss; a foreground op in progress / just done.
@@ -3524,6 +3526,13 @@ factored out of the gating page so every module canvas reuses them unchanged:
   `flex-wrap`s so it never clips at min width), the **body** (default slot), and an optional **footer
   row** (`#footer` slot, for utility actions). `resize:both`, active border. `GatePlotPanel` and
   `SummaryPanel` wrap their content in it.
+  **Window buttons** (free-floating panels only, not docked): **Maximise** (or double-click the title
+  row) teleports the panel into the canvas's outer box (`CANVAS_HOST_KEY`), filling its width and the
+  page scroller's visible height at 1:1, `position: sticky` so it stays in view; toggling restores the
+  untouched inline size and position. Transient. **Minimise** sets `minimised` on the panel item
+  (persisted; Tile/Cascade skip it) and hides the panel in place — `visibility: hidden`, size kept, so
+  the plot and its exporter keep working; `FloatingCanvasHost` lists minimised panels as a tray above
+  the canvas (`CANVAS_TRAY_KEY`), a click restores. No collapse: minimise to the tray does that job.
 - **`composables/useCanvasPanels.ts`** — the workspace logic: the panels array (`{id, arrange,
   state}` with host-owned per-panel `state`), `add`/`remove`/`arrangeGrid`/`arrangeCascade`, the
   active panel, and a per-canvas **`shared`** bag for canvas-level options. **Takes a `key`** (e.g.
@@ -3696,7 +3705,9 @@ delete (`pop/delete`, cascades), and per-plot colour **highlight** (see below).
 
 **A population row keeps only what you toggle while reading it** — colour, highlight, napari
 visibility — and everything episodic is one **⋯ menu** (`.cc-actions-menu`, the same list the image
-table's row menu renders): *Show the gate's plot*, rectangle ⇄ polygon, **Move under…**, *Delete N
+table's row menu renders): *Show the gate's plot*, **Hide gate / Show gate** (the outline only, never
+the colour eye — a hidden one gets a muted eye-slash on its row; [`POPULATION.md`](POPULATION.md) →
+*Hiding a gate*), rectangle ⇄ polygon, **Move under…**, *Delete N
 below it* (`pop/delete` + `childrenOnly`, so the pop survives and it is ONE undo step) and *Delete
 population*. The panel is ~250px, so every icon parked beside a row came out of the name and the
 count — five of them was already one row's worth of controls per population. Destructive items arm in

@@ -218,6 +218,105 @@ function _enriched_run_log(img::CciaImage)
     out
 end
 
+# ── Which version to measure intensities from, per version that changes them ──────────────────────
+# A task whose spec declares `"intensityCalibrated": false` writes a version whose pixel values are
+# not the acquisition's: SUPPORT denoising (`cleanupImages.denoise`) suppresses dim signal and its
+# scale depends on the frame it was given (measured: docs/ai-assist/EXTERNAL_AUDITS.md → CAREamics
+# row). Segmenting on it is fine; measuring intensities on it is not.
+#
+# Returns every version that holds such pixels → the version to measure intensities from instead, or
+# "" when no stored version both keeps the acquisition's values and lines up with it. The taint
+# follows the lineage: `default → denoise → denoised → driftCorrect → driftCorrected` leaves
+# `driftCorrected` denoised too, and `default` is not aligned with it, so it gets "". A source counts
+# only as the DIRECT input of the uncalibrated step, untainted itself, and not rewritten since — then it
+# is the same frames the denoised version was made from. Rewritten = the denoised version is reported
+# stale (`stale_out()`, the canonical detector `stale_outputs_for`, asked only when a candidate exists),
+# or any run wrote the source after the denoise — a re-run over itself too, which records no `replaces`
+# when previous versions are kept, and runs logged before `inputs` were recorded.
+# Version edges are the enriched run log's (`_enriched_run_log`): done runs that wrote something (not
+# `unchanged`), the most recent winning an output — `frontend/src/utils/versionLineage.ts` keeps
+# `unchanged` runs, so the lineage dialog may name a maker this skips. The measure form preselects the
+# source for its intensity image (`preferCalibrated` on `measure_labels.json`).
+#
+# `inherited`: versions of this image whose pixels were made from denoised pixels in ANOTHER image (a
+# crop, copy, bin, projection, z-resample or registration of a denoised version — `_inherited_taint`).
+# They are tainted with no edge here, and their calibrated counterpart lives in the other image, not
+# aligned with this one, so they get "".
+function _intensity_sources(entries::AbstractVector, versions;
+                            stale_out::Function = () -> Set{String}(),
+                            inherited::AbstractSet = Set{String}())::Dict{String,String}
+    known = Set{String}(String(v) for v in versions)
+    edges = Dict{String,NamedTuple{(:parent, :fun, :at),NTuple{3,String}}}()   # child → its maker
+    written = Dict{String,String}()   # version → when a run last wrote it, a re-run over itself included
+    for e in entries
+        e isa AbstractDict || continue
+        (Cecelia.run_entry_status(e) == "done" && !Cecelia.run_entry_unchanged(e)) || continue
+        child  = strip(string(something(get(e, "outputValueName", nothing), "")))
+        parent = strip(string(something(get(e, "valueName", nothing), "")))
+        isempty(child) || (written[String(child)] = max(get(written, String(child), ""), string(get(e, "at", ""))))
+        (isempty(child) || isempty(parent) || child == parent || !(child in known)) && continue
+        edges[child] = (parent = String(parent), fun = string(get(e, "fun", "")), at = string(get(e, "at", "")))
+    end
+    uncal = Dict{String,Bool}()
+    is_uncal(fun) = get!(uncal, fun) do
+        spec = try Cecelia._task_spec(Cecelia._task_from_fun_name(fun)) catch; nothing end
+        spec isa AbstractDict && get(spec, "intensityCalibrated", true) === false
+    end
+    tainted = Dict{String,Bool}()
+    function is_tainted(v, seen = Set{String}())
+        haskey(tainted, v) && return tainted[v]
+        v in inherited && return (tainted[v] = true)
+        (v in seen || !haskey(edges, v)) && return false
+        push!(seen, v)
+        tainted[v] = is_uncal(edges[v].fun) || is_tainted(edges[v].parent, seen)
+    end
+    out = Dict{String,String}()
+    stale = Ref{Union{Nothing,Set{String}}}(nothing)
+    stale_set() = (stale[] === nothing && (stale[] = stale_out()); stale[])
+    for v in keys(edges)
+        is_tainted(v) || continue
+        e = edges[v]; src = e.parent
+        aligned = is_uncal(e.fun) && src in known && !is_tainted(src) &&
+                  get(written, src, "") <= e.at &&
+                  !(v in stale_set())
+        out[v] = aligned ? src : ""
+    end
+    for v in inherited
+        String(v) in known && (out[String(v)] = "")
+    end
+    out
+end
+
+# The versions of `img` made from denoised pixels in another image (`inherited` above): its `default`,
+# where a crop / copy / bin / projection / z-resample / registration writes, when any source VERSION it
+# was made from (`derived_sources`) holds denoised pixels there — judged by that image's own
+# `_intensity_sources`, so a crop of a crop of a denoised version counts too. `seen` (the images on this
+# path only — two registration cycles may share a source) stops a cycle; a deleted source IMAGE counts
+# as clean (nothing left to judge it by), a deleted source VERSION does not (its run log is kept).
+function _inherited_taint(img::CciaImage, seen::Set{String} = Set{String}())::Set{String}
+    push!(seen, img.uid)
+    proj_dir = img_project_dir(img)
+    for ds in derived_sources(img.meta)
+        ds.uid in seen && continue
+        src_dir = obj_meta_dir(proj_dir, ds.uid)
+        isfile(state_file(src_dir)) || continue
+        src = try Cecelia._load_image(src_dir) catch; continue end
+        # the version it was made from existed then, even if removed from the source since
+        # (`remove_image_version!` keeps the run log, so its denoise edge is still there to follow)
+        versions = push!([String(k) for k in keys(src.filepath) if k != VERSIONED_ACTIVE_KEY], ds.value_name)
+        haskey(_intensity_sources(_enriched_run_log(src), versions;
+                                  inherited = _inherited_taint(src, copy(seen))), ds.value_name) &&
+            return Set{String}([VERSIONED_DEFAULT_VAL])
+    end
+    Set{String}()
+end
+
+# Image versions `stale_outputs_for` reports stale (an input it read was replaced since). Image versions
+# carry no namespace there (`_run_output_identity`); label sets and track sets do.
+_stale_image_versions(img::CciaImage)::Set{String} =
+    try Set{String}(string(d["name"]) for d in Cecelia.stale_outputs_for(img).stale if isempty(string(get(d, "ns", ""))))
+    catch; Set{String}() end
+
 # Frontend-shaped payload for one image, sourced from the model. Response shaping
 # (camelCase, field selection) is the API's job; data access goes through CciaImage
 # so ccid.json parsing has a single home.
@@ -236,6 +335,7 @@ function _image_payload(img::CciaImage)
         fps["default"] = "ccidImage.ome.zarr"
     end
     active_vn = versioned_active(img.filepath)
+    run_log   = _enriched_run_log(img)
     active_fn = something(unversion_value(versioned_get(img.filepath)), get(fps, VERSIONED_DEFAULT_VAL, ""))
     ch        = channel_names(img)
     (;
@@ -346,7 +446,11 @@ function _image_payload(img::CciaImage)
         acquisitionMissing = haskey(img.meta, "acquisition") ? nothing : get(img.meta, "acquisitionMissing", nothing),
         # automatic provenance: which task functions ran on this image + when ({fun, valueName, at});
         # the image table shows it in a cog popover after the uid. Appended by the scheduler on success.
-        runLog          = _enriched_run_log(img),
+        runLog          = run_log,
+        # version holding denoised pixels → the version to measure intensities from, "" = none lines up
+        # (a crop / projection / bin of a denoised version holds denoised pixels too: `_inherited_taint`)
+        intensitySources = _intensity_sources(run_log, keys(fps); stale_out = () -> _stale_image_versions(img),
+                                              inherited = _inherited_taint(img)),
     )
 end
 

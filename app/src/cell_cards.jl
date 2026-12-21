@@ -46,7 +46,8 @@ images. When `partOf` is a single-image run the call works without it (skipping 
 Returns `(df, pool)` where `df` is stacked feature columns + `_uid` + `_value_name` + `_track_id` +
 `clusters.{suffix}` (cluster code). The order of rows follows the pool's iteration order (image ×
 value_name, first-appearance). Features are read like clustering read them (`track_props`: motility ⊕
-on-read aggregates); one a sibling still lacks degrades to `NaN` for those rows.
+on-read aggregates, each image detecting a base's kind itself, no override); one a sibling lacks — or
+never had, because the base read the other kind there — degrades to `NaN` for those rows.
 """
 function clustering_features_pooled(img::CciaImage, value_name::AbstractString,
                                     suffix::AbstractString;
@@ -82,11 +83,13 @@ function clustering_features_pooled(img::CciaImage, value_name::AbstractString,
             isfile(img_track_props_path(sib_img, vn)) || continue
             # the SAME per-track features clustering pooled: motility from `__tracks.h5ad` ⊕ the on-read
             # aggregates (`CD4.mean`, HMM-state frequencies) that table never holds — `track_props`,
-            # each image resolving channel names to its own columns
-            bases = track_aggregate_measures(sib_img, vn, feats)
-            frame = track_props(sib_img; value_name = vn, cell_measures = bases,
-                                numeric = track_numeric_bases(feats, bases),
-                                both = track_both_bases(feats, bases))   # `x.mean` and `x.1` both clustered
+            # each image resolving channel names to its own columns. NO `numeric`/`both` override: clustTracks
+            # read with none (`pop_df_multi(...; pop_cols = String[])`), so each image decided a base's kind
+            # itself — a base that is a code set here and a quantity on a sibling clustered `x.1` here and
+            # `x.mean` there, NaN for the rest. Forcing the kind here would hand the medoid values the
+            # clustering never saw.
+            frame = track_props(sib_img; value_name = vn,
+                                cell_measures = track_aggregate_measures(sib_img, vn, feats))
             "track_id" in names(frame) ||
                 error("clustering_features_pooled: no tracks for $(uid)/$(vn)")
             add_pop_fraction_cols!(frame, sib_img, vn, feats; key = :track_id)   # shares: not in track_props

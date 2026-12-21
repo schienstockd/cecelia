@@ -1,10 +1,12 @@
-// The agent's units on a set's Workbench (docs/todo/WORKBENCH_PLAN.md → P2): what the page does with
-// the list `GET /api/workbench/units` returns (written only by the agent's `add_to_workbench`,
-// `app/src/workbench_units.jl`).
+// The agent's units on a set's summary canvases, the Workbench and every module page's
+// (docs/todo/WORKBENCH_PLAN.md → P2, Step 1): what a canvas does with the list `GET /api/canvas/units`
+// returns for its page (written only by the agent's `add_to_canvas`, `app/src/workbench_units.jl`).
 //
 // Each unit is placed on the canvas ONCE, as a panel like any other; from then on its position, and
 // the user's remove, live in the canvas layout. The ids already placed are kept in the canvas's
-// persisted `shared` bag, so a unit the user closed stays closed after a reload.
+// persisted `shared` bag, so a unit the user closed stays closed after a reload. A unit that `replaces`
+// an earlier one (the agent's redraw) swaps that panel's plot in place, keeping where the user put it;
+// the panel knows its unit by `unitId` in its state.
 //
 // A unit is a board slot: `{kind: 'summary', ref: specId, state}` or `{kind: 'interactive', ref: view,
 // state}`. The slot's `state` is the panel state the module canvases already use (specId, chartType,
@@ -20,6 +22,10 @@ export interface WorkbenchUnit {
   state?: Record<string, unknown>
   createdBy?: unknown
   at?: string
+  /** An earlier unit on the same page this one redraws. */
+  replaces?: string
+  /** The redraw named no populations, so the server gave it the replaced unit's. */
+  inheritedPops?: boolean
 }
 
 /** Views the Workbench no longer has. `images` was the set's image table as a panel, beside the page's
@@ -40,12 +46,51 @@ export function parseWorkbenchUnits(raw: unknown): WorkbenchUnit[] {
     && ((u as WorkbenchUnit).kind === 'summary' || (u as WorkbenchUnit).kind === 'interactive')
     && typeof (u as WorkbenchUnit).ref === 'string'
     && !((u as WorkbenchUnit).kind === 'interactive' && RETIRED_WORKBENCH_VIEWS.has((u as WorkbenchUnit).ref)))
+    .map(u => (u.replaces === undefined || typeof u.replaces === 'string' ? u : { ...u, replaces: undefined }))
+    .map(u => (u.inheritedPops === undefined || u.inheritedPops === true ? u : { ...u, inheritedPops: undefined }))
 }
 
 /** The units this canvas has not placed yet, oldest first. */
 export function unplacedUnits(units: readonly WorkbenchUnit[], placed: unknown): WorkbenchUnit[] {
   const seen = new Set(Array.isArray(placed) ? placed.map(String) : [])
   return units.filter(u => !seen.has(u.id))
+}
+
+/** One step of placing: a new panel, or an open panel's plot swapped for a redraw. */
+export type UnitPlacement = { unit: WorkbenchUnit; panelId: number | null }
+/**
+ * What to do with the units not placed yet: each becomes a new panel (`panelId` null) or swaps the open
+ * panel showing the unit it `replaces` (followed back through the chain, since the panel shows whichever
+ * unit last landed on it). A unit some other unit replaces is never placed: its redraw is. `placed` is
+ * every id to record as placed, skipped ones included. `openPanels` maps a unit id to the panel showing it.
+ */
+export function planPlacement(units: readonly WorkbenchUnit[], placed: unknown,
+                              openPanels: ReadonlyMap<string, number>): { steps: UnitPlacement[]; placed: string[] } {
+  const todo = unplacedUnits(units, placed)
+  const byId = new Map(units.map(u => [u.id, u]))
+  const replaced = new Set(units.flatMap(u => (u.replaces ? [u.replaces] : [])))
+  const open = new Map(openPanels)
+  const steps: UnitPlacement[] = []
+  for (const u of todo) {
+    if (replaced.has(u.id)) continue
+    let panelId: number | null = null
+    const seen = new Set<string>()
+    for (let r = u.replaces; r && !seen.has(r); r = byId.get(r)?.replaces) {
+      seen.add(r)
+      const id = open.get(r)
+      if (id !== undefined) { panelId = id; open.delete(r); break }
+    }
+    if (panelId !== null) open.set(u.id, panelId)
+    steps.push({ unit: u, panelId })
+  }
+  return { steps, placed: todo.map(u => u.id) }
+}
+
+/** The open panels that show an agent unit, by unit id. */
+export function panelsByUnit(panels: readonly { id: number; state: Record<string, unknown> }[]): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const p of panels) if (typeof p.state.unitId === 'string' && !m.has(p.state.unitId)) m.set(p.state.unitId, p.id)
+  return m
 }
 
 /** The panel-state fields a unit sets, laid over the canvas's fresh-panel defaults. A summary unit
@@ -55,9 +100,26 @@ export function unplacedUnits(units: readonly WorkbenchUnit[], placed: unknown):
 export function unitPanelState(u: WorkbenchUnit, viewInitial?: Record<string, unknown>): Record<string, unknown> {
   const { title, ...st } = { ...(u.state ?? {}) } as Record<string, unknown>
   if (typeof title === 'string' && title) st.heading = title
-  const stamp = u.createdBy === undefined ? {} : { createdBy: u.createdBy }
+  const stamp = { unitId: u.id, ...(u.createdBy === undefined ? {} : { createdBy: u.createdBy }) }
   if (u.kind === 'interactive') return { ...(viewInitial ?? {}), ...st, kind: u.ref, ...stamp }
   return { ...st, specId: typeof st.specId === 'string' && st.specId ? st.specId : u.ref, ...stamp }
+}
+
+/** A copy the USER makes of a panel (duplicate, show series, send to the Workbench) is theirs: it drops
+ *  the agent unit it was placed from, so the agent's redraw lands on the original only. */
+export function userCopy<T extends Record<string, unknown>>(state: T): T {
+  const { unitId: _unit, ...rest } = state
+  return rest as T
+}
+
+/** A panel's state after the agent's redraw (`replaces`, always the same plot: the server checks it):
+ *  the new unit's settings over fresh defaults. When the redraw named no populations (the server then
+ *  gave it the replaced unit's, `inheritedPops`) and its popType is the panel's, the panel keeps the
+ *  populations it draws, the user's pick included. Its place and size are the layout's. */
+export function redrawState(old: Record<string, unknown>, next: Record<string, unknown>,
+                            defaults: Record<string, unknown>, inheritedPops = false): Record<string, unknown> {
+  const keep = inheritedPops && Array.isArray(old.sel) && next.popType === old.popType
+  return { ...defaults, ...next, ...(keep ? { sel: old.sel } : {}) }
 }
 
 /** A canvas panel's header: the heading a Workbench unit gave it, else its plot's label. */
@@ -79,6 +141,8 @@ export interface BoardFromCanvas {
   shared: Record<string, unknown>
   /** Views the board does not offer (the Workbench's own: runs, populations, kept analyses, scratch): left on the Workbench. */
   skipped: string[]
+  /** Indices (into the panels given) of the plots that go to the board. */
+  sent: number[]
 }
 
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
@@ -96,10 +160,13 @@ const MAX_BOARD_COLS = 12
 export function boardFromCanvas(panels: readonly CanvasPanelBox[], onBoard: (view: string) => boolean,
                                 shared: Record<string, unknown>): BoardFromCanvas {
   const skipped: string[] = []
-  const kept = panels.filter(p => {
+  const sent: number[] = []
+  const kept = panels.filter((p, i) => {
     const view = typeof p.state.kind === 'string' ? p.state.kind : null
     if (view && !onBoard(view)) { skipped.push(view); return false }
-    return view !== null || (typeof p.state.specId === 'string' && !!p.state.specId)
+    const ok = view !== null || (typeof p.state.specId === 'string' && !!p.state.specId)
+    if (ok) sent.push(i)
+    return ok
   })
   const rows = rowsOf(kept)
   const lens = rows.map(r => r.length)
@@ -111,7 +178,7 @@ export function boardFromCanvas(panels: readonly CanvasPanelBox[], onBoard: (vie
     const span = cols % row.length === 0 ? cols / row.length : 1
     row.forEach((p, c) => {
       slotAreas.push(`${r + 1} / ${c * span + 1} / ${r + 2} / ${(c + 1) * span + 1}`)
-      const { heading, kind, ...st } = JSON.parse(JSON.stringify(p.state)) as Record<string, unknown>
+      const { heading, kind, unitId: _unit, ...st } = JSON.parse(JSON.stringify(p.state)) as Record<string, unknown>
       if (typeof heading === 'string' && heading) st.title = heading
       contents.push(typeof kind === 'string'
         ? { kind: 'interactive', ref: kind, state: st }
@@ -119,5 +186,19 @@ export function boardFromCanvas(panels: readonly CanvasPanelBox[], onBoard: (vie
     })
   })
   const { [PLACED_KEY]: _placed, ...rest } = shared
-  return { cols, rows: rows.length, slotAreas, contents, shared: JSON.parse(JSON.stringify(rest)), skipped }
+  return { cols, rows: rows.length, slotAreas, contents, shared: JSON.parse(JSON.stringify(rest)), skipped, sent }
+}
+
+/** The log line, toast summary and toast detail for Send to board (composables/useSendToBoard.ts).
+ *  `noted`: how many sent plots carry open notes, which stay on the canvas (WORKBENCH_PLAN step 3). */
+export function sendToBoardText(b: Pick<BoardFromCanvas, 'contents' | 'skipped'> & { noted?: number }, name: string):
+    { log: string; summary: string; detail?: string } {
+  const n = b.contents.length
+  const plots = `${n} plot${n === 1 ? '' : 's'}`
+  const left = b.skipped.length ? ` ${b.skipped.length} stay here: the board has no ${[...new Set(b.skipped)].join(' or ')} plot.` : ''
+  if (!n) return { log: `No plots to send.${left}`, summary: 'No plots to send', detail: left.trim() || undefined }
+  const noted = b.noted ?? 0
+  const notes = noted ? ` ${noted} ha${noted === 1 ? 's' : 've'} open notes, kept here.` : ''
+  return { log: `Sent ${plots} to the Analysis board "${name}".${left}${notes}`,
+           summary: `Board "${name}" made`, detail: `${plots} · click to open${left}${notes}` }
 }

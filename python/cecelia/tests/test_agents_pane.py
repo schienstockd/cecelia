@@ -444,6 +444,13 @@ class PrCiTest(unittest.TestCase):
         state.parked = ["cecelia-47", "cecelia-5d"]
         self.assertIn("  2 parked for 20:00", console.agents_block(state, 100, use_colour=False))
 
+    def test_a_stalled_released_session_gets_its_own_line(self):
+        state = console.DashboardState()
+        state.agents = [AgentRow("b", "busy", "w", "x")]
+        state.stalled = ["cecelia-47: API error, resumed 5 times after an API error this run: left for you"]
+        self.assertIn("  stalled cecelia-47: API error, resumed 5 times after an API error this run: left for you",
+                      console.agents_block(state, 120, use_colour=False))
+
     def test_idle_waiting_on_running_ci_sorts_after_idle_and_done_but_before_shell(self):
         rows = [AgentRow("a", "idle", "w", "x", pr=1, pr_state="OPEN", ci="running"),
                 AgentRow("s", "shell", "w", "x"),

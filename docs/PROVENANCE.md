@@ -69,9 +69,10 @@ Python launcher — were written down the same way, learned in flight rather tha
 
 ### Ported subsystems — validated by matching the R reference
 
-- **celltrackR track measures** (`app/src/tracking/track_metrics.jl`, `app/src/tasks/tracking/track_measures.jl`) — the track-measurement
-  functions from the R `celltrackR` package, translated into Julia. Validated by matching the R
-  version's numeric output on the same input.
+- **celltrackR track measures** (`app/src/tracking/motility/`) — the track-measurement methods of
+  the R `celltrackR` package, written clean-room from `docs/TRACKING.md` → *Track measure
+  definitions* (no celltrackR code). Validated by matching celltrackR 1.2.2's numeric output on the
+  same input, and the earlier port's output on real movies.
 - **btrack pipeline** — the Bayesian cell tracker (`btrack`) is invoked identically to the prior
   stack; only the wrapper changed. There is no algorithmic delta to validate.
 - **Drift correction** — ported from the R version and believed output-equivalent. If a future

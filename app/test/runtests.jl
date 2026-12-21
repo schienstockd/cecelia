@@ -77,11 +77,17 @@ include(joinpath(@__DIR__, "fixture_registry.jl"))
 # A second segmentation that DIFFERS from the first (shared with api/test/runtests.jl).
 include(joinpath(@__DIR__, "distinct_segmentations.jl"))
 
+# Warm an in-process stand-in server before a timed probe (shared with api/test/runtests.jl).
+include(joinpath(@__DIR__, "stand_in_server.jl"))
+
 # Custom drop-in task fixture — structs must live at module top level, not inside a @testset block.
 struct _TestCustomTask <: CciaTask end
 # A SECOND distinct type, so a fun_name precedence test can tell which registration actually won
 # (`_CUSTOM_SPEC_PATHS` is keyed by concrete type, so two types is also the realistic case).
 struct _TestCustomTask2 <: CciaTask end
+# A task whose spec declares an `absentDefault` (suite/claim_checks.jl): the readers of a run record
+# must fill it, and no segment/cleanup spec declares one yet.
+struct _AbsentProbeTask <: CciaTask end
 
 # Composite intermediate-cleanup test (suite/task_machinery.jl): step 1 writes a store under the image's
 # `0/` dir that an in-place rm cannot remove (a read-only subdir) but a rename can, step 2 just finishes.

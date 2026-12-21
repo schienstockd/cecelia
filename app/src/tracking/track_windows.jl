@@ -7,8 +7,8 @@
 # different frame rates give comparable numbers, and every cell gets one, so every overlapping
 # tracklet is used.
 #
-# TRAILING, not centred: the window ENDS at its cell — celltrackR's `increment.cell.id` convention, the
-# same one `step_speeds` uses. A centred window is symmetric only when it is an even number of frames
+# TRAILING, not centred: the window ENDS at its cell — the convention `step_speeds` uses (a step's
+# value belongs to its end position). A centred window is symmetric only when it is an even number of frames
 # (5 min on 1-min frames reaches ±2 frames = a 4-min span, on 0.5-min frames the full 5), so it would
 # break exactly the cross-frame-rate comparison it exists for. A trailing window is exact whenever the
 # window is a whole number of frames.
@@ -25,7 +25,7 @@ Per position `i` of one track (`t` in physical time, `coords` `n × dims` in µm
 positions with `t_i − window ≤ t_j ≤ t_i` — the window ENDING at `i`:
 - `speed` = path length ÷ the window's time span (µm per time unit of `t`);
 - `displacement` = distance between the window's first and last position;
-- `straightness` = displacement ÷ path length (1 when nothing moved);
+- `straightness` = displacement ÷ path length (`NaN` when nothing moved);
 each by `track_speed` / `track_displacement` / `track_straightness` on the window as a sub-track.
 
 Every value spans EXACTLY `window`: the window needs a position at its start (`t_i − window`), so one
@@ -43,7 +43,7 @@ function window_measures(t::AbstractVector{<:Real}, coords::AbstractMatrix{<:Rea
         lo = i; while lo > 1 && t[i] - t[lo - 1] <= window + eps; lo -= 1; end
         hi = i
         (hi > lo && t[hi] - t[lo] >= window - eps) || continue
-        # the window as a sub-track, through the celltrackR-ported definitions — one meaning of
+        # the window as a sub-track, through the per-track measures — one meaning of
         # "speed" / "straightness" whether it covers a whole track or a window of one
         sub = Track(0, Float64.(t[lo:hi]), Matrix{Float64}(coords[lo:hi, :]))
         speed[i]    = track_speed(sub)

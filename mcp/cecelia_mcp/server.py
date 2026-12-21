@@ -251,8 +251,8 @@ def list_images(project_uid: str) -> list:
 
 @_tool
 def get_image_info(project_uid: str, image_uid: str, fields: list[str] | None = None) -> dict:
-    """One image's full metadata: channels, dimensions, physical sizes, label props, QC, run log,
-    and for a crop `cropSource` {uid, valueName, box} — add box x0/y0/z0/t0 to map its coordinates
+    """One image's full metadata: `channelNames`, `sizeC`, `sizeZ`, `sizeT`, `physicalSizeX`,
+    `physicalSizeY`, `physicalSizeZ`, `physicalSizeUnit`, `labelPropsNames`, `qc`, `runLog`, and for a crop `cropSource` {uid, valueName, box} — add box x0/y0/z0/t0 to map its coordinates
     into the source (-1 = axis kept whole). `acquisition` (when the source format has a reader) holds
     the microscope settings as recorded, and its `technology` (two-photon, widefield, ...) and `system`
     (the microscope): lasers + transmission %, Bright Z (`enabled` says whether the stored ramp was
@@ -267,7 +267,7 @@ def get_image_info(project_uid: str, image_uid: str, fields: list[str] | None = 
     it is null. The user's note is not here: get_image_notes reads it
     (one tool, so a turn that must not see the analyst's notes withholds just that one).
 
-    `fields` = the top-level keys to return (e.g. ["channels", "acquisition"]) when the whole record is
+    `fields` = the top-level keys to return (e.g. ["channelNames", "acquisition"]) when the whole record is
     more than you need; omit it for everything. An unknown key is an error listing the valid ones."""
     img = _strip_discovery_image(_client.get_image_meta(project_uid, image_uid).get("image", {}))
     if not isinstance(img, dict):
@@ -454,13 +454,21 @@ def get_task_log(project_uid: str, image_uid: str, fun: str, max_bytes: int = _T
 
 
 @_tool
-def get_task_history(project_uid: str, limit: int = 100) -> dict:
-    """Recent task runs across all images, newest first: `{count, total, truncated, history}`.
+def get_task_history(project_uid: str, limit: int = 100, image_uid: str = "", fun: str = "",
+                     output_name: str = "") -> dict:
+    """Recent task runs, newest first: `{count, total, truncated, history}`. **This is where the
+    settings behind an output live** — "which params made the Bcells segmentation on image X?" is
+    `image_uid` + `output_name="Bcells"` (add `fun`, e.g. "segment.coastalMeasure", to pin the task).
+    Each filter is exact, any combination; they narrow the rows BEFORE `limit` and `total` apply, and
+    a filtered read also reaches runs rotated out of the recent window. Unfiltered, a busy project's
+    older runs sit far beyond the first 100 rows — filter rather than raise `limit`, and never read
+    the project folder for params. Each row's `outputName` is what that run wrote; its `valueName` is
+    usually the INPUT version it read (a segmentation of `denoised` that wrote `Bcells`).
     `truncated: true` means `limit` cut the list — `total` runs exist, raise `limit` to see older
     ones. `skipped` rows (below) ride along inside the window but are not runs: they count in neither
     `limit` nor `total`, so `count` can exceed `limit`. Each `history` row: `imageUid`, `imageName`, `fun`,
     `valueName`, `at` (timestamp), `status` (the image's current status), **`runStatus`** — that run's
-    outcome — and **`params`**, the params that run used (the tuning trail; `{}` on older runs). Pair
+    outcome, `outputName` — and **`params`**, the params that run used (the tuning trail; `{}` on older runs). Pair
     `params` with get_module_params + get_cohort_qc to suggest a param adjustment on an outlier: what
     was tried, the valid range, the direction to try. It is "what was tried", not a params→outcome
     relationship — suggest, don't predict.
@@ -482,7 +490,7 @@ def get_task_history(project_uid: str, limit: int = 100) -> dict:
     to catch repeated failures** — a failed task leaves little other trace, and the live-pattern
     detector (`poll_observations`) starts empty each run, so it won't have older failures. Cross-check
     `get_task_log` / `get_recent_logs` for the actual error before surfacing."""
-    r = _client.get_task_history(project_uid, limit)
+    r = _client.get_task_history(project_uid, limit, image_uid, fun, output_name)
     out = {k: r.get(k) for k in ("count", "total", "truncated", "history")}
     return issue_report.note_failed_runs(
         out, any((h or {}).get("runStatus") == "failed" for h in out.get("history") or []))
@@ -517,8 +525,9 @@ def _report_context(project_uid: str, image_uid: str, fun: str) -> dict:
             pass
     if project_uid and image_uid and fun:
         try:
-            row = next((h for h in _client.get_task_history(project_uid, 200).get("history") or []
-                        if h.get("imageUid") == image_uid and h.get("fun") == fun), None)
+            # newest RUN of this fun on this image; a `skipped` row rides along but never ran
+            row = next((h for h in _client.get_task_history(project_uid, 1, image_uid, fun).get("history") or []
+                        if h.get("runStatus") != "skipped"), None)
             if row:
                 ctx["params"] = row.get("params")
                 ctx["names"].append(row.get("imageName"))
@@ -602,8 +611,8 @@ def get_module_params(category: str = "", fun_name: str = "", project_uid: str =
 
       | param `type`             | what it wants                  | get the candidates from |
       |--------------------------|--------------------------------|-------------------------|
-      | `channelSelection`       | a channel of the image         | get_image_info → `channels` |
-      | `channelRoles`           | `{channel: role}`, one role each (roles in `options`) | get_image_info → `channels` |
+      | `channelSelection`       | a channel of the image         | get_image_info → `channelNames` |
+      | `channelRoles`           | `{channel: role}`, one role each (roles in `options`) | get_image_info → `channelNames` |
       | `valueNameSelection`     | a versioned field's value_name | get_image_info (`field`, e.g. filepaths/labels) + get_analysis_lineage → `segmentations` |
       | `popSelection`           | a population path              | get_populations (`accepts` = the pop types it takes) |
       | `labelPropsColsSelection`| measure columns                | get_measure_summary → the `measures` names |
@@ -692,6 +701,8 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
         any population type, but ONE type per plot (regions, or behaviour clusters, not both).
       - "hmmStateCards" {valueName?, hmmCol?} · "motifCards" {valueName?} — example-cell cards.
       - "figure" {name} — a rendered figure (list_figures for the names), shown as made.
+      - "analysis" {name, run, file?} — one finished kept analysis run's tables and figures
+        (list_notebooks `keptAnalyses` lists the runs); `file` picks which one shows first.
       - clustering plots "clusterMap", "heatmap" (cell or track clustering) and "hmmStates", "hmmTransitions",
         "cellCards" (track clustering only) {suffix, popType?: clust|trackclust} — `suffix` is the run
         (get_cluster_summary). ONE run per board: a second suffix needs a second board. Here popType
@@ -737,18 +748,25 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
 
 
 @_tool
-def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
-    """ADD plots to the WORKBENCH of one set — the /workbench page, where the user and you discuss a set
-    on one free canvas. NOT the Analysis page: when the user says "the workbench", use this tool, and
-    use add_analysis_board only when they ask for a board on the Analysis page.
+def add_to_canvas(project_uid: str, set_uid: str, plots: list, page: str = "workbench") -> dict:
+    """ADD plots to the plot canvas of one page for one set. `page` "workbench" (default) is the
+    /workbench page, where the user and you discuss a set on one free canvas; a module page's canvas is
+    named by its key: "segment", "phenotype", "behaviourAnalysis", "spatialAnalysis", or a custom
+    module's category. NOT the Analysis page: when the user says "the workbench", use page "workbench",
+    and use add_analysis_board only when they ask for a board on the Analysis page.
 
-    Additive: it cannot move, change or remove anything on the Workbench, yours included. The plots
-    appear on the user's open Workbench without a reload, marked as yours (✦), beside what they placed;
-    they move or close them like their own. `set_uid` is the set whose Workbench gets them (list_images
-    reports each image's set); it is never read from what the user has open, so name it.
+    Additive: it cannot move or remove anything on a canvas, yours included. The plots appear on that
+    page without a reload, marked as yours (✦), beside what the user placed; they move or close them
+    like their own. `set_uid` is the set whose canvas gets them (list_images reports each image's set);
+    it is never read from what the user has open, so name it.
+
+    A module page takes only its own summary plots, the ones its "+ Plot" picker offers (get_plot_catalogue
+    with that page as `module`), with a popType that page offers; a plot from another page, or a view below,
+    is refused with where it goes. The Workbench takes any summary plot and the views below.
 
     `plots` takes exactly the entries add_analysis_board takes (plot, measure, chart, pops, groupBy,
-    statUnit, imageAgg, perPop, title), validated the same way, with these views:
+    statUnit, imageAgg, perPop, title), validated the same way, plus `replaces`. On the Workbench, these
+    views too:
       - "gatingStrategy", "trackPaths", "trackDiagnostics", "popPositions", "hmmStateCards",
         "motifCards", "figure" — the fields as in add_analysis_board;
       - "runs" (the set's task runs, as the Task Manager lists them) — no fields. There is no images
@@ -756,21 +774,29 @@ def add_to_workbench(project_uid: str, set_uid: str, plots: list) -> dict:
       - "populations" — one image's population tree, gates and counts, read-only: optional `image`
         (an image uid; default the set's first) and `popType` ("flow" gated cells, default, or "track");
       - "analysis" — one finished kept analysis run's tables and figures (promote_scratch keeps them):
-        `name` and `run`, both required (list_notebooks `keptAnalyses` lists the runs);
+        `name` and `run`, both required, and optional `file` it wrote to open on (list_notebooks
+        `keptAnalyses` lists the runs);
       - "scratch" — a figure, table or plot spec YOU wrote with run_scratch (PNG, SVG, JPG, CSV, TSV, or a
         save_plot `.plot.json`, drawn in Cecelia's style), to show the
         user a plot Cecelia does not have: `file` (a path from the reply's scratch_files_created, or
         `<session>/<name>` under scratch/), optional `title`. Marked "Scratch" and not kept: it never
         goes on a board, and it is gone when scratch is swept. A number you report from it still needs
-        promote_scratch. A unit shows the file as it was when added: after a redraw, add it again
-        (the earlier unit then says it was redrawn).
+        promote_scratch. A unit shows the file as it was when added.
     The clustering views are not on the Workbench; put those on a board.
 
-    There is no `compare_by`: what the plots compare across images is the Workbench's own control,
+    `replaces`: the id of a unit you added earlier on the same page, of the same plot (the reply's `added`
+    lists the ids).
+    Use it for a redraw: the user's open canvas swaps that plot in place, where they put it, instead of
+    adding a second one. A summary redraw that names no `pops` draws the populations (and popType) of the
+    unit it replaces, and the open panel keeps the ones it draws (the user may have changed them); name
+    `pops` to draw others. Replace the latest unit of a chain, not one already replaced. Without it, every
+    add is a new plot.
+
+    There is no `compare_by`: what the plots compare across images is the canvas's own control,
     which follows the set's experiment design when it has one. Leave `statUnit` unset on such a set.
     Name what you added and which values you defaulted. The reply's `resolvedPops` is as in
     add_analysis_board."""
-    return _client.add_to_workbench(project_uid, set_uid, plots)
+    return _client.add_to_canvas(project_uid, set_uid, plots, page)
 
 
 @_tool
@@ -2138,6 +2164,30 @@ def create_blackboard_entry(project_uid: str, title: str, content_md: str,
 
 
 @_tool
+def add_plot_note(project_uid: str, text: str, plot_id: str = "", unit_id: str = "", set_uid: str = "") -> dict:
+    """ADD a short note to ONE plot on a canvas: a sticky the user sees as a badge on that plot, on any
+    page (the Workbench, a module page, gating). One remark per note, at most 140 characters; say the
+    rest in chat. Name the plot by `plot_id` (its plotId from list_open_plots: an open plot) or, for a
+    plot you just added with add_to_canvas, by `unit_id` (from its reply's `added`) with `set_uid`.
+    Only when there is something worth leaving on the plot itself (a doubt, a caveat, what to check);
+    not a log of what you did. The same text already open on that plot is refused.
+
+    The user resolves a note, never you: there is no tool for it, and set_blackboard_status refuses a
+    note. A note is a Blackboard entry, so read_blackboard_entry reads it too."""
+    return _client.add_plot_note(project_uid, text, plot_id, unit_id, set_uid)
+
+
+@_tool
+def get_plot_notes(project_uid: str, prefix: str = "") -> dict:
+    """READ the notes on canvas plots: the user's and yours, open and resolved, newest first →
+    `{notes: [{entryId, text, status, plotId?, unitId?, setUid?, createdBy, createdAt}]}`. `createdBy.via`
+    "claude" is yours. `prefix` narrows to one canvas (a plotId prefix, e.g. "summary:phenotype:<setUid>:")
+    or one set's agent units (its set uid). Read them when the user points you at a plot or asks what is
+    noted; an open note from the user is a question or a doubt for you to take up."""
+    return _client.get_plot_notes(project_uid, prefix)
+
+
+@_tool
 def revise_blackboard_entry(project_uid: str, entry_id: str, content_md: str,
                             attach_capture_ids: list[str] | None = None,
                             note: str = "") -> dict:
@@ -2690,6 +2740,34 @@ def open_analysis_board_plot(project_uid: str, plot_spec_id: str,
 
 
 @_gui_tool
+def open_in_viewer(project_uid: str, image_uid: str, value_name: str = "") -> dict:
+    """SHOW an image in the user's viewer window, as the eye in their image table does: an open viewer
+    switches to it, or a new one opens. `value_name` picks the segmentation (default: the image's own).
+
+    `{opened: true}`, then `get_viewer_screenshot` to see it (it waits for the first frame).
+    `{opened: false, reason: "blocked"}` ⇒ the browser refused a new window (it opens one only on a
+    click): ask the user to open the image, point_at_ui at the image table. `reason: "no_window"` ⇒ no
+    Cecelia window is on this project. Only open an image a data tool or the user named — it replaces
+    what the viewer showed.
+    """
+    return _client.open_in_viewer(project_uid, image_uid, value_name)
+
+
+@_gui_tool
+def seek_roi(project_uid: str, image_uid: str, name: str, roi_id: str) -> dict:
+    """GO TO one ROI in the user's viewer: its ROI list opens on set `name`, the ROI's row is selected
+    and the viewer moves to its box and frames, as their click on the row does. Their review keys then
+    act on it — the verdict stays theirs (nothing here accepts or rejects).
+
+    `roi_id` from `get_rois` (or `add_roi_set`'s set). Returns `{roi: {id, rank, t0, t1, box}, view}`
+    as it landed; `{error}` names a set or ROI the image does not have; `{reason: "no_viewer"}` ⇒ no
+    viewer shows that image (`open_in_viewer` first). Walk a set with it when the user asks to go
+    through it together, one ROI per turn.
+    """
+    return _client.seek_roi(project_uid, image_uid, name, roi_id)
+
+
+@_gui_tool
 def seek_viewer(project_uid: str, image_uid: str,
                 t: int | None = None, z: int | None = None) -> dict:
     """Move the user's VIEWER to a specific frame — your "look at t=40" imperative when you want
@@ -2725,6 +2803,11 @@ def get_viewer_screenshot(project_uid: str, image_uid: str, max_side: int = 1600
     `view` = `{camera: {center, zoom, angles, perspective}, dims: {ndisplay: 2|3, current_step:
     [t, z]}, layers: {<channel>: {visible, contrast_limits: [lo, hi], colormap}}, canvas}` — the
     same shape `set_viewer_view` takes, so read it, change a field, send it back.
+
+    `overlays` = `{segmentation: {valueName, visible} | null, popTypes: {flow: true, clust: false, …},
+    populations: [{vn, popType, path, name, on}], tracks: [...]}` — the rows `set_viewer_view` switches.
+    `popTypes` is every pop-type switch this image has (the panel's "On the image"): a type that is off
+    lists NO rows, so a cluster population you need is missing until you switch `clust` on.
 
     `max_side` caps the picture's long side in px (never upscales). Waits for the frame to finish
     loading. Nothing changes. With the channel lens on (2D) there is a `lens` too: `{pinned, x, y, r}`
@@ -2763,11 +2846,21 @@ def set_viewer_view(project_uid: str, image_uid: str, view: dict) -> dict:
       • `{"lens": {"x": 1200, "y": 800, "r": 150, "channels": ["CD3", "CD20"]}}` — pin the channel
         lens there (level-0 px, 2D only; `channels` omitted = keep the picks, [] = a spotlight);
         `{"lens": false}` switches it off
-    Channel names and current values come from `get_viewer_screenshot`'s `view`; take one first.
+      • `{"camera": {"center": [z, y, x], "zoom": 4}}` — look at that level-0 pixel (frame a box: its
+        centre, zoom = `view.canvas.height` / the box's height in px)
+      • `{"overlays": {"segmentation": false}}` — the outlines off; `{"overlays": {"populations": {"/T": true},
+        "tracks": {"/T": true}}}` — a population's points / track ribbons on or off, by path or name
+      • `{"overlays": {"popTypes": {"clust": true}, "populations": {"B cells": true}}}` — switch a pop
+        type on (as the panel's switch does; every population of an off type is unlisted), then show
+        one of its populations, in one call
+    Channel names, current values and the overlay rows (`overlays`, with `popTypes` on / off) come from
+    `get_viewer_screenshot`; take one first. An unknown channel colour, pop type or population ⇒ `{error}`
+    naming it (and the population types that are off), nothing changed.
 
     Applied through the same restore a keyframe uses, and SAVED as that image's viewer settings
     like a change the user makes by hand — so change only what they asked for. Overlays (outlines,
-    tracks, populations) are not part of a view. Returns `{view}` as it landed (`unknownLayers`
+    tracks, populations) are not part of a view; a pop-type switch is the user's per-set panel
+    setting, like theirs. Returns `{view, overlays}` as it landed (`unknownLayers`
     lists names that matched no channel); `{reason: "no_viewer"}` ⇒ none open. Then
     `get_viewer_screenshot` to see the result.
     """

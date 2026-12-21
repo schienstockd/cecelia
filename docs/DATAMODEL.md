@@ -115,9 +115,15 @@ same `colName` that fits nothing. A re-measure, re-track, track correction or tr
 drops the state columns, so each one prunes every key whose state column the table no longer
 carries (`prune_stale_hmmfit!`). A record never outlives its column. The HMM run delete, track-set delete, re-track and track correction also drop the gone runs' QC
 (`prune_stale_hmm_qc!`: each `{vn}.{colName}` record whose columns are gone, and the legacy bare-`vn`
-record with the last HMM column). So does the correction composite's restore, once it knows which columns
-came back; a standalone re-measure doesn't — it can't tell it isn't inside that composite, and QC has no
-snapshot to restore from — so its stale HMM QC goes at the next of those paths. A re-measure prunes even inside
+record with the last HMM column). So does a standalone re-measure; inside the correction composite
+(its run id matches the snapshot's stamp, `_carryover_from_this_run`) the re-measure leaves the QC —
+QC has no snapshot to restore from — and the composite's restore prunes it once it knows which columns
+came back. Cluster QC follows the same rule on the same paths (`prune_stale_cluster_qc!`, beside
+`prune_stale_clustfeatures!`; a track-measures rebuild, a re-track and a track-set delete prune the
+per-track table's `clustTracks.cluster` QC). The re-measure and the restore prune every cell-table family's QC the same way — aggregates, contacts, lens scores and motifs too (`prune_stale_cell_run_qc!`). Both go through `prune_stale_run_qc!`
+(`app/src/qc/run_qc_prune.jl`), which keeps a record another segmentation's live run files under the
+same name — value names hold dots, so `B.x.json` is B's run `x` or segmentation `B.x`'s legacy
+record. The aggregate, contact and cluster run deletes use it too. A re-measure prunes even inside
 `segment.correct_measures`: that composite's snapshot phase keeps a copy of the `hmmfit` and
 `clustfeatures` sidecars, and its restore puts back the records whose columns it brought back
 (`app/src/tasks/segment/carry_over_sidecars.jl`) — only within the same composite run: the copies are
@@ -329,7 +335,7 @@ df = label_props(img; value_name="B") |> select_cols(["x","y"]) |>
 
 | Verb | Effect |
 |---|---|
-| `select_cols(lp, cols)` (alias `view_cols`) | read only these var/obs/centroid columns; an intensity column may be named by its **channel name** (e.g. `"CD4"`, `"nuc_CD4"`) — the reader resolves it to the raw `{measure}_intensity_{i}` column and returns it under the requested name (raw names still match first, so gates are unaffected; names compare case-insensitively and a name on two channels throws — `resolve_channel_columns`). This resolution is the one central place; `pop_df`'s `pop_cols` inherits it, and task params / stored feature lists name channels this way (`docs/todo/CHANNEL_NAMES_PLAN.md`). Python `LabelPropsView` mirrors it (given the image's `channel_names`). |
+| `select_cols(lp, cols)` (alias `view_cols`) | read only these var/obs/centroid columns; an intensity column may be named by its **channel name** (e.g. `"CD4"`, `"nuc_CD4"`) — the reader resolves it to the raw `{measure}_intensity_{i}` column and returns it under the requested name (raw names still match first, so gates are unaffected; names compare case-insensitively — except a `Ch<n>` spelling on either side, which matches only exactly (an old 0-based placeholder vs `CH<n>` / ZEN's `Ch<n>`: `_legacy_placeholder_shift`) — and a name on two channels throws — `resolve_channel_columns`). This resolution is the one central place; `pop_df`'s `pop_cols` inherits it, and task params / stored feature lists name channels this way (`docs/todo/CHANNEL_NAMES_PLAN.md`). Python `LabelPropsView` mirrors it (given the image's `channel_names`). |
 | `view_channel_cols(lp)` | add the per-channel intensity columns |
 | `view_centroid_cols(lp; order=…)` | add centroid columns from `obsm/spatial`+`temporal` |
 | `filter_rows(lp, ids; by=:label)` | restrict rows to these label IDs (read-time; **intersection** — IDs absent from the file are silently skipped, result is `≤ len(ids)` rows in file order, never `NaN`/error). Python: `filter_by_label(ids)`. |

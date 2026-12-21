@@ -171,7 +171,8 @@ class TestCompareDriver(unittest.TestCase):
             self.assertEqual(text.count("scripts/agent_eval/run_app.py"), 2)
             self.assertIn("CECELIA_PORT_SLOT=7 pixi run prod", text)
             self.assertNotIn("claude -p", text)
-            self.assertNotIn("s1", re.sub(r"--pattern-from \S+", "", text))   # set ids stay in the driver's file
+            # set ids stay in the driver's file; a whole word, as a random temp dir name can end in "s1"
+            self.assertIsNone(re.search(r"\bs1\b", re.sub(r"--pattern-from \S+", "", text)))
             with self.assertRaises(SystemExit):                          # a comparison dir is used once
                 compare.setup(_args(cmp_dir), generate=gen, do_import=imported.append)
 
@@ -186,6 +187,10 @@ class TestCompareDriver(unittest.TestCase):
             self.assertEqual(text.count("pixi run scenario-generate"), 4)
             self.assertEqual(text.count("pixi run agent-eval-setup"), 2)
             self.assertIn("pixi run scenario-compare score", text)
+            # each app arm opens a viewer per image, so the viewer tools can answer (RECIPE_AGENT_RUNS_PLAN D7)
+            runs = [line for line in text.splitlines() if "scripts/agent_eval/run_app.py" in line]
+            self.assertTrue(runs)
+            self.assertTrue(all("--viewers" in line for line in runs))
 
     def _set_up(self, d):
         cmp_dir = pathlib.Path(d) / "cmp"

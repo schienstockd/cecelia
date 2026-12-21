@@ -505,6 +505,31 @@ class TestMeshUtils2D(unittest.TestCase):
         self.assertAlmostEqual(d, 0.0, places=6)
         self.assertAlmostEqual(nearest_surface({1: meshes[1]}, {2: meshes[2]})[1][0], 5.0, places=6)
 
+    def test_builds_only_the_requested_labels(self):
+        # docstring: `labels` are the label ids to build — a label present in the image but not
+        # asked for (2 here) gets no surface, in 2D and in 3D
+        from cecelia.utils.mesh_utils import build_label_meshes
+        self.assertEqual(sorted(build_label_meshes(self._img(), [1, 3], [1.0, 1.0])), [1, 3])
+        v = np.zeros((4, 4, 16), dtype=np.int32)
+        v[1:3, 1:3, 0:3], v[1:3, 1:3, 6:9], v[1:3, 1:3, 12:15] = 1, 2, 3
+        self.assertEqual(sorted(build_label_meshes(v, [1, 3], [1.0] * 3)), [1, 3])
+
+    def test_origin_and_scale_place_the_surface(self):
+        """Docstring: vertices are offset by the submask origin plus `origin` (where a crop sits in the
+        larger image), THEN scaled. The surface runs along voxel faces, half a voxel out from the
+        outermost voxel centres."""
+        from cecelia.utils.mesh_utils import build_label_meshes
+        # 2D: rows 1–4, cols 0–4 → edges rows 0.5..4.5, cols -0.5..4.5; crop at (10, 20)
+        m = build_label_meshes(self._img(), [1], [1.0, 1.0], origin=(10, 20))[1]
+        np.testing.assert_allclose(m.vertices.min(axis=0), [10.5, 19.5])
+        np.testing.assert_allclose(m.vertices.max(axis=0), [14.5, 24.5])
+        # 3D: a 2x2x2 cube (exactly the 8-voxel floor, so it is kept) at z 1–2, y 1–2, x 3–4,
+        # crop at (5, 0, 0), 2 µm along z → faces z (5.5..7.5)*2, y 0.5..2.5, x 2.5..4.5
+        v = np.zeros((4, 4, 6), dtype=np.int32)
+        v[1:3, 1:3, 3:5] = 1
+        m = build_label_meshes(v, [1], [2.0, 1.0, 1.0], origin=(5, 0, 0))[1]
+        np.testing.assert_allclose(m.bounds, [[11.0, 0.5, 2.5], [15.0, 2.5, 4.5]])
+
     def test_scale_is_per_axis(self):
         # 0.5 µm/px along x, 3 µm/px along y: the 5 px gap runs along x → 2.5 µm
         from cecelia.utils.mesh_utils import build_label_meshes, nearest_surface
@@ -577,6 +602,22 @@ class TestMeshUtils2D(unittest.TestCase):
         a[:] = 0
         a[1, 2:8] = 5              # 3 px each: a tie goes to the lower label
         self.assertEqual(overlap_hosts(a, [5], b, {1, 2}), {5: 1})
+
+    def test_overlap_host_for_label_one(self):
+        """Label 1 is a cell like any other, on either side: an A cell 1 lying wholly inside B cell 2
+        is hosted by 2, one inside B cell 1 by 1 (docstring: the B covering most of its voxels)."""
+        from cecelia.utils.mesh_utils import overlap_hosts
+        b = np.zeros((4, 10), dtype=np.int32)
+        b[:, 0:5], b[:, 5:10] = 1, 2
+        a = np.zeros_like(b)
+        a[1:3, 6:9] = 1            # inside B2
+        a[1:3, 1:3] = 4            # inside B1
+        out = overlap_hosts(a, [1, 4], b, [1, 2])
+        self.assertEqual(out, {1: 2, 4: 1})
+        # labels are integer ids, keys and values alike (they become contact_id)
+        for k, v in out.items():
+            self.assertIsInstance(k, int)
+            self.assertIsInstance(v, int)
 
     def test_outline_extents_and_centre(self):
         # a 4 x 5 px block at rows 1–4, cols 0–4: its outline runs along the pixel edges, so it spans

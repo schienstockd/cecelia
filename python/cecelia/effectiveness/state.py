@@ -3,7 +3,7 @@
 `state_dir()` is the folder beside the effectiveness log (`~/.cecelia-effectiveness/`, or wherever
 `CECELIA_EFFECTIVENESS_LOG` points, so tests get a temp dir). The weekly judge keeps its records,
 worktree and lock there; guide runs keep their traces, log and lock there; generated scenario sets keep
-their answer keys under `scenario_vault_dir()`.
+their answer keys under `scenario_vault_dir()`, and agent fixtures theirs under `fixture_key_dir(kind)`.
 
 `try_lock(path)` takes an exclusive, non-blocking lock on `path` and returns the open file (hold it,
 or use it as a context manager, for as long as the job runs; closing it releases the lock), or `None`
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import secrets
 import typing as _t
 
 from cecelia.effectiveness.log import default_log_path
@@ -35,6 +36,12 @@ def scenario_vault_dir() -> pathlib.Path:
     root, and on every sandboxed agent's read-deny list (`agent_sandbox.SANDBOX_SETTINGS`). It holds
     JSON and `.npz` only, never a TIFF or zarr: `segment.importLabels` reads any TIFF or zarr path."""
     return state_dir() / "scenarios"
+
+
+def fixture_key_dir(kind: str) -> pathlib.Path:
+    """A fresh vault folder for one agent fixture's answers (`<vault>/<kind>-<id>/`): the ground truth of
+    `fixture.py`, the reference rows of `crop.py`. Not created; the writer makes it."""
+    return scenario_vault_dir() / f"{kind}-{secrets.token_hex(4)}"
 
 
 def try_lock(path: pathlib.Path, *, wait: bool = False) -> _t.TextIO | None:

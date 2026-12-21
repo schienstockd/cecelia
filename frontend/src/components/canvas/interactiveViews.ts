@@ -8,6 +8,7 @@ import { NAV_GROUPS, navLabelFor } from '../../lib/navGroups'
 import ClusterMapView from '../plots/ClusterMapView.vue'
 import GatingStrategyView from '../plots/GatingStrategyView.vue'
 import ImageStripView from '../plots/ImageStripView.vue'
+import { stripDisplayLine } from '../../utils/panelLegend'
 import FigureView from '../plots/FigureView.vue'
 import FlowMetricsView from '../plots/FlowMetricsView.vue'
 import FlowTrainingView from '../plots/FlowTrainingView.vue'
@@ -54,7 +55,7 @@ export interface InteractiveView {
   // its panel holds (`filmstrip` captures frames) stays off, since clearing the canvas must lose only
   // the layout.
   workbench?: boolean
-  // Placed only by the agent, as one of its units (`add_to_workbench`): in no "+ Plot" picker, since the
+  // Placed only by the agent, as one of its units (`add_to_canvas`): in no "+ Plot" picker, since the
   // user has nothing to pick it with (the Scratch view's file is one only the agent knows). Its page
   // flags still say where it shows, for the plot guide.
   agentOnly?: boolean
@@ -67,6 +68,9 @@ export interface InteractiveView {
   // (It was `trackCorrection` when this rule was written; the timeline replaced that worklist and
   // inherited the rule, which is the point of stating it about the BEHAVIOUR rather than the id.)
   pluginPage?: boolean
+  // A sentence the board's figure legend adds after the view's own (`collectLegends`), from the panel's
+  // saved state — the image strip states its display ranges (utils/panelLegend → stripDisplayLine).
+  legendNote?: (state: Record<string, unknown>) => string
   // Where the "+ Plot…" picker files it and the schematic it draws (plots/plotPicker.ts). Required, so
   // a new view cannot land in the picker ungrouped.
   category: PlotCategory
@@ -138,7 +142,8 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   filmstrip: { label: 'Image / strip',
     answers: 'What does the image look like — still or filmstrip?',
     keywords: ['screenshot'],
-    component: ImageStripView, analysisBoard: true, category: 'look', sketch: 'filmstrip', rail: 'none', pluginPage: true },
+    component: ImageStripView, analysisBoard: true, category: 'look', sketch: 'filmstrip', rail: 'none', pluginPage: true,
+    legendNote: s => Array.isArray(s.cells) ? stripDisplayLine(s.cells) : '' },
   // A rendered figure (docs/todo/FIGURES_PLAN.md), picked by name and shown as made — the paper-quality
   // counterpart of `filmstrip`'s viewer screenshots. Read-only; the Movies & figures page edits it.
   figure: { label: 'Figure',
@@ -246,9 +251,9 @@ export const INTERACTIVE_VIEWS: Record<string, InteractiveView> = {
   analysis: { label: 'Kept analysis',
     answers: 'What did a kept analysis run find — its tables and figures?',
     keywords: ['promoted', 'scratch', 'custom analysis', 'tables', 'results'],
-    component: KeptAnalysisView, workbench: true, category: 'checks', sketch: 'resultFiles', rail: 'none' },
+    component: KeptAnalysisView, analysisBoard: true, workbench: true, category: 'checks', sketch: 'resultFiles', rail: 'none' },
   // One figure or table from the agent's scratch, shown and not kept (docs/todo/SCRATCH_VIEWS_PLAN.md →
-  // S1). Only the agent adds one (`add_to_workbench`, view "scratch"). Never on a board (not kept).
+  // S1). Only the agent adds one (`add_to_canvas`, view "scratch"). Never on a board (not kept).
   scratch: { label: 'Scratch',
     answers: 'What did Claude just draw or tabulate in its scratch?',
     keywords: ['agent', 'draft', 'not kept'],

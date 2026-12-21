@@ -2,6 +2,7 @@
   "task": "tProject",
   "fun_name": "editImages.tProject",
   "label": "T-projection",
+  "methodsText": ["Time-lapses were projected over time ({op} intensity projection)."],
   "citations": [],
   "purpose": "Collapse time into one frame with a per-pixel statistic",
   "useWhen": [

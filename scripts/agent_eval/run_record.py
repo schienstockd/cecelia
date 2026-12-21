@@ -58,7 +58,8 @@ STEPS = ("cleanup", "segment", "measure", "gate", "track", "behaviour", "report"
 GATE_TOOLS = {"add_gate", "set_gate", "delete_gate", "add_boolean_pop", "add_filter_pop", "add_cluster_pops",
               "set_cluster_pops"}
 FIGURE_TOOLS = {"add_figure", "set_figure", "delete_figure"}
-REPORT_TOOLS = {"add_analysis_board", "add_to_workbench", "append_lab_log", "create_blackboard_entry", "revise_blackboard_entry",
+# add_to_workbench: the old name of add_to_canvas, in records made before the rename
+REPORT_TOOLS = {"add_analysis_board", "add_to_canvas", "add_to_workbench", "append_lab_log", "create_blackboard_entry", "revise_blackboard_entry",
                 "create_notebook", "revise_notebook"} | FIGURE_TOOLS
 # Tools whose `dry_run` only previews — a look, not an action.
 DRY_RUN_TOOLS = GATE_TOOLS | FIGURE_TOOLS
@@ -215,7 +216,7 @@ def decisions(trace_path: str, images: list[dict]) -> dict:
             said.append(it["text"])
             continue
         name = it["name"]
-        if it["isError"]:
+        if trace_view.failed(it["isError"], it["result"]):
             errors.append({"tool": name, "error": it["result"], "input": it["input"]})
             tried.append(f"{name} → {_short(it['result'], 240)}")
             continue
@@ -448,6 +449,22 @@ def save_entry(api: str, uid: str, prior: str | None, body: dict) -> dict:
     return {"entryId": r.get("entryId"), "revised": False}
 
 
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def as_png(b64: str) -> str:
+    """A picture the agent got, as base64 PNG: a tool may answer in JPEG (a figure preview does), and a
+    capture takes PNG only (`api/src/captures_api.jl` checks the magic bytes)."""
+    raw = base64.b64decode(b64)
+    if raw.startswith(_PNG_MAGIC):
+        return b64
+    import io
+    from PIL import Image   # only for a non-PNG picture
+    buf = io.BytesIO()
+    Image.open(io.BytesIO(raw)).save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
 def upload_capture(api: str, source_uid: str, png_b64: str, caption: str, address: dict) -> str:
     """One `agent_run` capture in the source project. Read back: an app that predates the surface
     files it as a viewer frame the user shared — removed again and refused."""
@@ -565,6 +582,11 @@ def write(root: pathlib.Path, api: str | None, projects_dir: pathlib.Path | None
         dry_run.mkdir(parents=True, exist_ok=True)
     for sid, got in pics.items():
         for k, (png, caption, address) in enumerate(got, 1):
+            try:
+                png = as_png(png)
+            except (ValueError, OSError):   # not a picture PIL can read: say so, keep the rest
+                caps.setdefault(sid, []).append(f"not kept (unreadable picture) — {caption}")
+                continue
             if dry_run:
                 name = f"{sid}-{k}.png"
                 with write_atomic(dry_run / name, "wb") as f:

@@ -9,8 +9,13 @@ ground-truth label masks, used only to build the "prior work" canary).
 
 This is the canary tier's FIXED-spec entry to the layered generator's `migration_2d` preset
 (`synth/`, docs/todo/SYNTHETIC_SCENARIOS_PLAN.md): the same dynamics and look at these exact values, no
-drift, no bleaching, the ground truth beside the images. A scenario SET of the preset, with ranges,
-nulls and its key in the vault, is `scenario.py --preset migration_2d`.
+drift, no bleaching. A scenario SET of the preset, with ranges, nulls and its key in the vault, is
+`scenario.py --preset migration_2d`.
+
+The CLI writes the images to `--out` and their ground truth to a fresh scenario-vault folder
+(`state.fixture_key_dir("fixture")`, read-denied to every agent; `--key-dir` picks another), so
+`setup.py --fixture DIR` can hand the agent the images without its key. `--key-beside` keeps the key in
+`--out`, for inspection only: `setup.py` refuses such a fixture.
 
     pixi run python scripts/agent_eval/fixture.py --out /tmp/agent-fixture --images 2 --seed 0
 """
@@ -23,6 +28,7 @@ import sys
 from dataclasses import asdict, dataclass
 
 import numpy as np
+from cecelia.effectiveness.state import fixture_key_dir
 from cecelia.utils.atomic_io import write_atomic, write_json_atomic
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))    # the synth package beside this file
@@ -100,9 +106,14 @@ def main(argv=None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--images", type=int, default=2)
     ap.add_argument("--seed", type=int, default=0)
+    key = ap.add_mutually_exclusive_group()
+    key.add_argument("--key-dir", default=None, help="where the ground truth goes (default: a new vault folder)")
+    key.add_argument("--key-beside", action="store_true",
+                     help="ground truth beside the images, for inspection only: not for an agent run")
     a = ap.parse_args(argv)
-    m = write_fixture(a.out, a.images, a.seed)
-    print(json.dumps({"out": a.out, "images": [i["name"] for i in m["images"]]}))
+    key_dir = a.out if a.key_beside else (a.key_dir or fixture_key_dir("fixture"))
+    m = write_fixture(a.out, a.images, a.seed, key_dir=key_dir)
+    print(json.dumps({"out": a.out, "key_dir": str(key_dir), "images": [i["name"] for i in m["images"]]}))
     return 0
 
 

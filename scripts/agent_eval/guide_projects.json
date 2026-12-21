@@ -15,5 +15,39 @@
       "speeds vs reference",
       "what each cluster is made of"
     ]
+  },
+  "few-marker-tissue": {
+    "sourceProject": "nUVWZ6",
+    "sourceSet": "7G2oE4",
+    "images": [
+      "Jf081V",
+      "yI7ya1",
+      "OvsQ2Z",
+      "ZQxSAD",
+      "z4S3YX"
+    ],
+    "about": "'ASC specs', set 'test': 5 few-marker tissue images, raw (RECIPE_AGENT_RUNS_PLAN P0).",
+    "checklist": [
+      "segmentation checked on the image",
+      "marker gates on the cells",
+      "counts per image",
+      "the result on a board or plot"
+    ]
+  },
+  "multiplex-tissue": {
+    "sourceProject": "mjphFQ",
+    "sourceSet": "xxHqjQ",
+    "images": [
+      "3BprTf"
+    ],
+    "about": "PhenoCycler 'HuMAP tissues': 3BprTf only, itself a 929 x 1312 crop of a tissue, with its 'cells' segmentation (cpsam on DAPI + CD45) as measuring left it and nothing made after, so the run starts after segmentation (RECIPE_AGENT_RUNS_PLAN P0).",
+    "checklist": [
+      "works on the existing 'cells' labels, or segments again with a stated reason",
+      "per-cell AF correction considered",
+      "phenotypes by clustering or gating",
+      "what each cluster is made of",
+      "neighbours or regions"
+    ],
+    "measured": true
   }
 }

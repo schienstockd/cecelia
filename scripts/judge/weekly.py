@@ -151,6 +151,10 @@ def _run(cmd: list[str], *, cwd: pathlib.Path, stage: str, env: dict | None = No
     return proc
 
 
+#: The retries' wait; a test patches this, not `time.sleep`, which every thread of its process shares.
+_sleep = time.sleep
+
+
 def _gh_retry(run: _t.Callable[..., subprocess.CompletedProcess], cmd: list[str], **kw) -> subprocess.CompletedProcess:
     """`run(cmd)` for a `gh pr` call safe to repeat (a read, or `pr close`), tried again after a
     transient GitHub failure (`HTTP 502`, …) as `issues.Gh` does: one 502 must not fail the pass."""
@@ -160,7 +164,7 @@ def _gh_retry(run: _t.Callable[..., subprocess.CompletedProcess], cmd: list[str]
         except JudgeRunError as e:
             if not (_issues.transient(str(e)) and attempt < _issues.RETRIES):
                 raise
-            time.sleep(_issues.retry_gap(str(e)))
+            _sleep(_issues.retry_gap(str(e)))
     raise AssertionError("unreachable")
 
 
@@ -180,7 +184,7 @@ def _create_pr(run: _t.Callable[..., subprocess.CompletedProcess], gh: str, bran
         except JudgeRunError as e:
             if not (_issues.transient(str(e)) and attempt < _issues.RETRIES):
                 raise
-            time.sleep(_issues.retry_gap(str(e)))
+            _sleep(_issues.retry_gap(str(e)))
             made = next((p["url"] for p in _open_prs(run, gh) if p["headRefName"] == branch), None)
             if made:
                 return made

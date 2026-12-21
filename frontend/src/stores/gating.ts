@@ -11,7 +11,7 @@ import { clusterMeasure } from '../utils/clusterMeasure'
 import { centroidLabel, defaultTransformForCol } from '../utils/gatingAxes'
 import { measureColumnLabel } from '../utils/trackAxis'
 import { popPath } from '../utils/popName'
-import { gateSignatures, changedPopPaths, booleanDeps, statsToFetch } from '../utils/popChanges'
+import { gateSignatures, changedPopPaths, booleanDeps, statsToFetch, statsQuery } from '../utils/popChanges'
 import { OVERLAY_TICK_KEY, encodeOverlayTick, lookOf, widerScope, writeScope, type OverlayTickScope } from '../utils/viewer/overlayTick'
 
 // Derived populations (e.g. `_tracked`, future clustering pops) own a reserved namespace:
@@ -304,6 +304,9 @@ export function createGatingStore(initialPopType: string) {
       const pops = data.tree?.populations ?? []
       const changed = data.tree
         ? changedPopPaths(gateSignatures(before), gateSignatures(pops), booleanDeps(pops)) : undefined
+      // pooled counts: the broadcast of the primary's write refetched them before the mirrors were
+      // written, so ask again now that every image of the run has the change
+      if (mirrors.length && changed?.size) void fetchStats(changed)
       _setHistory(data)
       // Any pop mutation (add/delete/rename/setGate/updatePop) changes what the viewer draws — the
       // /viewer-window popup has its own store, so it needs the localStorage ping. Scoped by what
@@ -414,33 +417,63 @@ export function createGatingStore(initialPopType: string) {
     await fetchChannels(); await fetchPopTree(); await fetchStats()
   }
 
+  // the document the counts answer for: the gating document plus the images they pool over
+  const _statsDoc = () => `${_params()}\u0000${mirrorUids.value.join(',')}`
+  // per pop, the newest stats request: an older reply that lands later (a pooled count asked before the
+  // mirrors were written) must not replace a newer one
+  let statsSeq = 0
+  const statsAsked = new Map<string, number>()
   /** Fetch the counts of `only` (every pop when absent); the others keep theirs — `statsToFetch`.
    *  The replies merge into the counts as they are when they land, not into a copy taken now: a second
    *  edit's refresh in flight must not put back a count the first one has since replaced. */
   async function fetchStats(only?: ReadonlySet<string>) {
-    const doc = _params()
+    const doc = _statsDoc()
+    const uid = imageUid.value, mirrors = [...mirrorUids.value]
     const paths = flat.value.map(p => p.path)
     const { fetch: want } = statsToFetch(paths, stats.value, only)
     const got: Record<string, { count: number; pctParent: number }> = {}
+    const gotImages: Record<string, number> = {}   // per pop, how many images its pooled reply counted
+    const seq = ++statsSeq
+    for (const path of want) statsAsked.set(path, seq)
     await Promise.all(want.map(async path => {
       try {
         // quiet: one request per pop, so a backend restart would log a line per population
-        const s = await getJson<{ count: number; pctParent: number }>(
-          `/api/gating/stats?${_params()}`, { query: { pop: path }, quiet: true })
+        const s = await getJson<{ count: number; pctParent: number; imageUids?: string[] }>(
+          `/api/gating/stats?${_params()}`, { query: statsQuery(path, uid, mirrors), quiet: true })
         got[path] = { count: s.count, pctParent: s.pctParent }
+        if (s.imageUids) gotImages[path] = s.imageUids.length
       } catch { /* ignore individual failures */ }
     }))
-    // answered for a document no longer shown (a quick image switch): another image's counts must not
-    // land on this one's pops — even where the two share a path. Not latest-wins: two edits' partial
-    // refreshes on the SAME document must both land.
-    if (_params() !== doc) return
+    // answered for a document no longer shown (a quick image switch, another image set): its counts
+    // must not land on this one's pops — even where the two share a path. Per pop latest-wins only:
+    // two edits' partial refreshes on the SAME document must both land.
+    if (_statsDoc() !== doc) return
     // the pops that exist NOW keep their latest count (a full refresh drops the ones it did not get)
     const live = new Set(flat.value.map(p => p.path))
     const next: Record<string, { count: number; pctParent: number }> = {}
-    if (only) for (const [p, v] of Object.entries(stats.value)) if (live.has(p)) next[p] = v
-    for (const [p, v] of Object.entries(got)) if (live.has(p)) next[p] = v
+    for (const [p, v] of Object.entries(stats.value)) if (live.has(p) && (only || statsAsked.get(p) !== seq)) next[p] = v
+    for (const [p, v] of Object.entries(got)) if (live.has(p) && statsAsked.get(p) === seq) next[p] = v
     stats.value = next
+    // the images behind each count move with it (the same per-pop latest-wins merge): the note reads the counts on screen
+    const nextImages: Record<string, number> = {}
+    for (const [p, v] of Object.entries(statsImages.value)) if (live.has(p) && (only || statsAsked.get(p) !== seq)) nextImages[p] = v
+    for (const [p, v] of Object.entries(gotImages)) if (live.has(p) && statsAsked.get(p) === seq) nextImages[p] = v
+    statsImages.value = mirrors.length ? nextImages : {}
   }
+  // how many of the run's images the pooled counts cover (0 = not pooled / not reported): an image
+  // without the segmentation or the population is left out by the server (`skipped`), and the panel's
+  // note must say so. The fewest over the pops shown — the note is one line above every row.
+  const statsImages = ref<Record<string, number>>({})
+  const pooledCounted = computed(() => {
+    const ns = Object.values(statsImages.value)
+    return ns.length ? Math.min(...ns) : 0
+  })
+  // the cluster page sets the mirror set just AFTER selectImage loaded the tree, so the counts that load
+  // fetched are the primary image's alone: refetch them over the run. (selectImage's own reset to []
+  // is followed by that load's full fetch.)
+  watch(() => mirrorUids.value.join(','), (now, before) => {
+    if (now && now !== before && imageUid.value) void fetchStats()
+  })
 
   const addPop = (name: string, gate: GateSpec, parent: string, colour: string) =>
     _post('/api/gating/pop/add', { name, gate, parent, colour })
@@ -520,6 +553,11 @@ export function createGatingStore(initialPopType: string) {
       // change. Cheap: the server evaluates the map once per edit and answers the rest from its cache.
       setTree(data.tree, labelsVersionPin.value ? missingColumns.value : data.missingColumns, true)
       _setHistory(data)
+    } else if (data.imageUid && mirrorUids.value.includes(data.imageUid) && data.valueName === valueName.value &&
+               (data.popType === undefined || data.popType === popType.value)) {
+      // a mirror's write (the observer's cluster-pops, another tab) moves the pooled counts: the primary's
+      // broadcast may have come first, so count again — the tree shown is the primary's, unchanged here
+      void fetchStats()
     }
   }
 
@@ -649,7 +687,7 @@ export function createGatingStore(initialPopType: string) {
   return {
     imageUid, valueName, popType, mirrorUids, tree, columns, obsColumns, channels, channelNames, valueNames,
     spatialColumns, temporalColumns, spatialAxes, isSpatialAxis, defaultTransformFor,
-    cellMeasures, trackAggregates, stats, missingColumns, popVersion, flat,
+    cellMeasures, trackAggregates, stats, pooledCounted, missingColumns, popVersion, flat,
     transientPaths,
     projectUid, viewerSetUid, colLabel, nameLabel, selectImage, fetchChannels, fetchPopTree, fetchStats,
     addPop, addClusterPop, addFilterPop, addFilterPopUnder, addTrackClassPops, updateFilterPop, addBooleanPop, updateBooleanPop, setGate, addSplit, deletePop, deletePopChildren, movePop, movePops, deletePops,

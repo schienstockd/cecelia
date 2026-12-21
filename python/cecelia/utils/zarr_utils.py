@@ -1000,6 +1000,11 @@ def _rename_store(src, dest):
             time.sleep(0.25)
 
 
+# Public for a caller that has to move a store-shaped directory ASIDE without promoting a staged one
+# (the denoise trainer clearing a perChannel bundle before a pooled write, `land_pooled`).
+rename_store = _rename_store
+
+
 def create_zarr_from_ndarray(im_array, dim_utils, reference_zarr=None, im_chunks=None,
                              store_path=None, ignore_channel=False, ignore_time=False,
                              copy_values=True, remove_previous=False, kind='image', zarr_format=None, separator=None):

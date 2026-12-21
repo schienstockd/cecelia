@@ -285,6 +285,17 @@ def tag(resolved: dict[str | None, dict[str, dict]], row: dict) -> dict:
     return ((resolved.get(row.get("branch")) or {}).get(_key(row)) or {}).get("payload") or {}
 
 
+def agent_found_bug(r: dict) -> dict:
+    """The bug an `AGENT_FOUND_EVENT` row stands for (no status yet): the sweep's candidate, and what the
+    nightly intake (`agent_found.take_in`) adds to the newest record."""
+    p = r["payload"]
+    return {"key": p["key"], "kind": "agent_found", "marker": "agent found",
+            "file": p.get("file") or _record.NO_FILE, "line": p.get("line") or 0,
+            "desc": p.get("desc") or p.get("title") or "", "branch": None, "commit": None,
+            "logged": r.get("ts"),
+            "issue": {"number": p["number"], "state": "open", "labels": ["agent-found"]}}
+
+
 def candidates(events: _t.Iterable[dict], *, since: str, convention_since: str | None = None,
                result_since: str | None = None, test_value_since: str | None = None) -> list[dict]:
     """Fanout findings logged since `since` that nobody fixed, `should reuse` convention findings
@@ -315,12 +326,8 @@ def candidates(events: _t.Iterable[dict], *, since: str, convention_since: str |
                 out[key] = _agent_run(r)
             continue
         if r.get("event") == AGENT_FOUND_EVENT and (r.get("payload") or {}).get("number"):
-            p = r["payload"]
-            out[p["key"]] = {"key": p["key"], "kind": "agent_found", "marker": "agent found",
-                             "file": p.get("file") or _record.NO_FILE, "line": p.get("line") or 0,
-                             "desc": p.get("desc") or p.get("title") or "", "branch": None, "commit": None,
-                             "logged": r.get("ts"),
-                             "issue": {"number": p["number"], "state": "open", "labels": ["agent-found"]}}
+            b = agent_found_bug(r)
+            out[b["key"]] = b
             continue
         if r.get("event") == _RESULT_TEST_EDITED and (r.get("payload") or {}).get("slug"):
             p = r["payload"]

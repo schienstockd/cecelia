@@ -875,6 +875,9 @@ function _remember_fun_params(proj_root::String, fun::String, params::Dict{Strin
     uids = !isempty(image_uids) ? image_uids : (isempty(image_uid) ? String[] : [image_uid])
     try
         vn = Cecelia.task_params_name(fun, params)
+        # a caller that sends only some params (an agent) banks the default its run gets for a param
+        # with an `absentDefault`, so the record never reads back as the pre-param behaviour
+        params = Cecelia.fun_params_to_bank(fun, params)
         for u in uids
             write_module_fun_params!(obj_meta_dir(proj_root, u), fun, params; value_name = vn)
         end

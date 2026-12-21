@@ -30,7 +30,8 @@ export interface CapturedViewLegend {
   channels: LegendItem[]
   /** `colour` null = no one swatch is true (tracks coloured by track id or speed). */
   populations: { name: string; colour: string | null }[]
-  colourBy?: { column: string; items: { value: string; colour: string; label: string }[] }
+  /** `range` = [lo, hi] of a continuous column (a ramp, so no items). */
+  colourBy?: { column: string; items: { value: string; colour: string; label: string }[]; range?: [number, number] | null }
 }
 export async function captureViewLegend(
   projectUid: string, imageUid: string,
@@ -107,7 +108,7 @@ export interface OverlayPayload {
   colourBy: string | null
   /** How to colour by it — the SERVER decides, through the same `_is_categorical_col` rule the plots
    *  use, so the viewer and a plot of the same column never disagree about its type. */
-  valueKind?: 'categorical' | 'numeric' | null
+  valueKind?: 'categorical' | 'numeric' | 'track' | null
   /** Distinct values, for `categorical`. */
   valueLevels?: (number | string)[] | null
   /** a cluster column with cluster populations: each claimed id → its population's colour (an id in
@@ -342,6 +343,8 @@ export interface PointLayer {
   /** The viewer's pick selection as it applies to this layer (`pickLayerSelection`): absent = no
    *  selection, every dot as usual; a set = dim every dot whose label is NOT in it (`PICK_DIM`). */
   selected?: ReadonlySet<number>
+  /** a colour per payload row that wins over the pop colour and colour-by (`trackHeadLayer`) */
+  rowRgb?: (row: number) => [number, number, number] | null
 }
 
 /** How much of its colour an untracked cell's dot keeps under "Tracked only" — dimmed, not hidden, so
@@ -399,7 +402,7 @@ export function buildPointBufferLayers(
   const cols = new Float32Array(cap * 3)
   let k = 0
   for (let li = 0; li < layers.length; li++) {
-    const { payload, hidden, dimUntracked, hideUntracked, selected } = layers[li]
+    const { payload, hidden, dimUntracked, hideUntracked, selected, rowRgb } = layers[li]
     const { label, x, y, track } = payload.cells
     const hasTracks = !!track && track.length > 0
     const dim = !!dimUntracked && hasTracks
@@ -421,7 +424,7 @@ export function buildPointBufferLayers(
         rows[k] = r
         // Colour-by wins over the population colour when it is on, which is what makes it useful: the
         // populations are still what SELECTS the cells, the column is what shades them.
-        const rgb = byValue ? byValue(r) : popRgb
+        const rgb = rowRgb?.(r) ?? (byValue ? byValue(r) : popRgb)
         const f = (dim && !isTrackedRow(track, r) ? UNTRACKED_DIM : 1) *
                   (selected && !selected.has(l) ? PICK_DIM : 1)
         cols[k * 3] = rgb[0] * f; cols[k * 3 + 1] = rgb[1] * f; cols[k * 3 + 2] = rgb[2] * f
@@ -765,7 +768,7 @@ export function buildTrackBuffer(
   for (const [id, rows] of byTrack) {
     if (rows.length < 2) continue                     // a single detection is a point, not a path
     rows.sort((p, q) => t[p] - t[q])
-    const rgb = hexToUnit(palette.length ? palette[Math.abs(id) % palette.length] : WHITE)
+    const rgb = hexToUnit(trackIdHex(id, palette))
     for (let k = 1; k < rows.length; k++) {
       const a = rows[k - 1], b = rows[k]
       if (Math.round(t[b]) - Math.round(t[a]) !== 1) continue    // a gap the tracker bridged
@@ -822,9 +825,12 @@ export interface MultiTrackResult {
   segments: SegmentBuffer
   sources: { vn: string; hex: string; count: number; drawn: string | null }[]
   speedRange: [number, number] | null
+  /** Per input payload, for a source asked for `heads`: payload row → its head dot's colour, the hop
+   *  arriving at the cell (a track's first cell: its first hop's) — `trackHeadLayer`. Else null. */
+  heads: (Map<number, [number, number, number]> | null)[]
 }
 
-const EMPTY_MULTI: MultiTrackResult = { segments: EMPTY_SEG, sources: [], speedRange: null }
+const EMPTY_MULTI: MultiTrackResult = { segments: EMPTY_SEG, sources: [], speedRange: null, heads: [] }
 
 /**
  * Merge multiple overlays payloads into ONE segment buffer for tracks, colouring by MODE:
@@ -859,6 +865,8 @@ export function buildMultiTrackBuffer(
   payloads: readonly {
     vn: string; payload: OverlayPayload; colour?: string; popColour?: string
     stepRgb?: ((row: number, track: number) => [number, number, number]) | null
+    /** collect this source's head dot colours (`MultiTrackResult.heads`) */
+    heads?: boolean
   }[],
   meta: ViewerMeta | null, palette: readonly string[], mode: TrackColorMode = 'track',
   /** `'cell'` only: the points' colour-by scale and categorical palette, so ribbons match the dots */
@@ -939,8 +947,7 @@ export function buildMultiTrackBuffer(
   const popRgb = (src: number): [number, number, number] => popCache[src] ?? [0.9, 0.9, 0.9]
   // By the track's OWN id — not the source-namespaced grouping key — so a track keeps its colour
   // whatever order the sources come in, and the movie (`_build_overlay_state`) can use the same rule.
-  const trackRgb = (id: number): [number, number, number] =>
-    hexToUnit(palette.length ? palette[Math.abs(Math.round(id)) % palette.length] : WHITE)
+  const trackRgb = (id: number): [number, number, number] => hexToUnit(trackIdHex(id, palette))
   // Per-source colour-by lookup (`'cell'` only) — null where the source carries no values.
   const byValue = mode === 'cell'
     ? payloads.map(p => colourByValue(p.payload, cell?.palette ?? palette, cell?.scale ?? null))
@@ -962,6 +969,8 @@ export function buildMultiTrackBuffer(
 
   const data = new Float32Array(segs.length * SEG_STRIDE)
   const sourceCounts: number[] = payloads.map(() => 0)
+  const heads: (Map<number, [number, number, number]> | null)[] = payloads.map(p => (p.heads ? new Map() : null))
+  const arrived: Set<number>[] = payloads.map(() => new Set())
   for (let n = 0; n < segs.length; n++) {
     const s = segs[n], a = rows[s.ai], b = rows[s.bi]
     const rgb = mode === 'speed' ? speedRgb(s.speedSq)
@@ -976,6 +985,12 @@ export function buildMultiTrackBuffer(
     data[o + 6] = rgb[0]; data[o + 7] = rgb[1]; data[o + 8] = rgb[2]
     data[o + 9] = zPlaneOf(b.z, vz)   // plane of segment END — the tail arrives on the plane you see
     data[o + 10] = s.end                 // end timepoint, for the tail fade
+    const h = heads[s.source]
+    if (h) {
+      // an arrival sets the cell's dot; a departure only a cell nothing arrives at (a track's first)
+      h.set(b.row, rgb); arrived[s.source].add(b.row)
+      if (!arrived[s.source].has(a.row)) h.set(a.row, rgb)
+    }
     sourceCounts[s.source]++
     perSource[s.source]++
   }
@@ -1013,7 +1028,62 @@ export function buildMultiTrackBuffer(
     segments: { data, firstAt, endAt, count: segs.length },
     sources,
     speedRange,
+    heads,
   }
+}
+
+/**
+ * Every head-dot layer of a `buildMultiTrackBuffer` result (`trackHeadLayer`), each source's cells less
+ * those a shown pop of ITS segmentation (`layers`, by `vn`, `hidden` pops left out) draws a dot for.
+ */
+export function trackHeadLayers(
+  heads: MultiTrackResult['heads'], sources: readonly { vn: string; payload: OverlayPayload }[],
+  layers: readonly { vn: string; payload: OverlayPayload; hidden: ReadonlySet<string> }[],
+): PointLayer[] {
+  const out: PointLayer[] = []
+  heads.forEach((h, i) => {
+    if (!h) return
+    const dotted = new Set<number>()
+    for (const l of layers) {
+      if (l.vn !== sources[i].vn) continue
+      for (const pop of l.payload.pops) if (!l.hidden.has(pop.path)) for (const x of pop.labels) dotted.add(x)
+    }
+    const layer = trackHeadLayer(sources[i].payload, h, dotted)
+    if (layer) out.push(layer)
+  })
+  return out
+}
+
+/** The population dots among `count` points built from `layers` — less the track head dots, which are no
+ *  population's: what the Populations panel's "drawn" readout counts. */
+export function popDotCount(count: number, layers: readonly PointLayer[]): number {
+  let heads = 0
+  for (const l of layers) for (const p of l.payload.pops) if (p.path === TRACK_HEAD_PATH) heads += p.labels.length
+  return count - heads
+}
+
+/** The path of the head-dot layer's one pop (`trackHeadLayer`) — not a stored population. */
+export const TRACK_HEAD_PATH = '/_heads'
+
+/**
+ * A segmentation's track head dots as a point layer: a dot on every tracked cell in its ribbon's colour
+ * (`heads`, from `buildMultiTrackBuffer`), so tracks drawn with no population still show where each cell
+ * is — except a cell a population already draws a dot for (`dotted` labels). Null when none is left.
+ * The movie's `_track_heads` (`api/src/overlay_author.jl`).
+ */
+export function trackHeadLayer(
+  payload: OverlayPayload, heads: ReadonlyMap<number, [number, number, number]> | null | undefined,
+  dotted: ReadonlySet<number>,
+): PointLayer | null {
+  const label = payload.cells.label
+  if (!heads?.size || !label) return null
+  const rgb = new Map<number, [number, number, number]>()
+  for (const [r, c] of heads) if (!dotted.has(label[r])) rgb.set(r, c)
+  if (!rgb.size) return null
+  const pop: OverlayPop = { path: TRACK_HEAD_PATH, name: 'Tracks', colour: WHITE, show: true, isTrack: false,
+                            labels: [...rgb.keys()].map(r => label[r]) }
+  // no colour-by of its own: the dots are the ribbons' colours, and must not join the dots' pooled scale
+  return { payload: { ...payload, pops: [pop], colourBy: null, values: null }, rowRgb: r => rgb.get(r) ?? null }
 }
 
 /**
@@ -1230,6 +1300,17 @@ export const NO_VALUE_RGB: [number, number, number] = hexToUnit(NO_VALUE_HEX)
  * something the data does not say. (`plots/valueColour.ts` → `normValues` makes the same three calls
  * for the same reasons; that convergence is why sharing the ramp is right.)
  */
+/** The house palette a track's own colour comes from — `palettes.json`, the movie's `CECELIA_TRACK_PALETTE`. */
+export const TRACK_PALETTE: readonly string[] = palettesJson.palettes.cecelia
+
+/**
+ * A track's own colour: `palette[|id| % n]` — the "track" ribbon mode (`buildMultiTrackBuffer`) and a
+ * colour-by of `track_id` (`valueKind` `'track'`), so a cell's mask, its dot and its ribbon agree. The
+ * movie's `track_id_colour` (`api/src/overlay_author.jl`).
+ */
+export const trackIdHex = (id: number, palette: readonly string[] = TRACK_PALETTE): string =>
+  palette.length ? palette[Math.abs(Math.round(id)) % palette.length] : WHITE
+
 export function colourByValue(
   payload: OverlayPayload, palette: readonly string[] = [], scale: ColourScale | null = null,
 ): ((row: number) => [number, number, number]) | null {
@@ -1237,6 +1318,13 @@ export function colourByValue(
   if (!payload.colourBy || !vals || vals.length === 0) return null
   const s = scale ?? pooledColourScale([payload])
 
+  if (s?.kind === 'track') {
+    // a track id: the track's ribbon colour, not a slot among the ids (`trackIdHex`)
+    return (r: number) => {
+      const v = vals[r]
+      return typeof v === 'number' && Number.isFinite(v) && v > 0 ? hexToUnit(trackIdHex(v)) : NO_VALUE_RGB
+    }
+  }
   if (s?.kind === 'categorical') {
     // THE category rule (plots/categoryColours.ts): every level its palette slot by sorted position —
     // what the movie draws (`category_colours`); a cluster column with cluster populations draws the
@@ -1262,7 +1350,8 @@ export function colourByValue(
 
 /** How colour-by maps a value: the levels a palette indexes, or the range the ramp spans. */
 export interface ColourScale {
-  kind: 'categorical' | 'numeric'
+  /** `track`: a track id — each value its track's colour (`trackIdHex`), no levels, no range */
+  kind: 'categorical' | 'numeric' | 'track'
   levels: (number | string)[]
   range: [number, number] | null
 }
@@ -1278,8 +1367,9 @@ export interface ColourScale {
 export function pooledColourScale(payloads: readonly (OverlayPayload | null | undefined)[]): ColourScale | null {
   const coloured = payloads.filter((p): p is OverlayPayload => !!p?.colourBy && !!p.values?.length)
   if (!coloured.length) return null
-  const kindOf = (p: OverlayPayload) => (p.valueKind === 'categorical' ? 'categorical' : 'numeric')
+  const kindOf = (p: OverlayPayload) => (p.valueKind === 'categorical' || p.valueKind === 'track' ? p.valueKind : 'numeric')
   const kind = kindOf(coloured[0])
+  if (kind === 'track') return { kind, levels: [], range: null }
   const same = coloured.filter(p => kindOf(p) === kind)
   if (kind === 'categorical') {
     const seen = new Map<string, number | string>()
@@ -1301,6 +1391,17 @@ export function drawnColourScale(
   layers: readonly { payload: OverlayPayload; hidden?: ReadonlySet<string> }[],
 ): ColourScale | null {
   return pooledColourScale(layers.filter(layerDrawsAny).map(l => l.payload))
+}
+
+/**
+ * The colour-by legend's rows (the *Colour* column's cluster populations, `valueGroups`) — from the
+ * first layer that has them AND draws a pop, the same set `drawnColourScale` pools its levels over. A
+ * segmentation whose pops are all hidden must not name the rows beside another one's levels.
+ */
+export function drawnValueGroups(
+  layers: readonly { payload: OverlayPayload; hidden?: ReadonlySet<string> }[],
+): { name: string; colour: string }[] | null {
+  return layers.find(l => l.payload.valueGroups?.length && layerDrawsAny(l))?.payload.valueGroups ?? null
 }
 
 /** Whether a layer draws any pop of its own — one not in `hidden` (the viewer's eyes, not `show`). */

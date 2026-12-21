@@ -24,6 +24,28 @@ export function canDividePerPopulation(o: {
     && ['boxplot', 'strip', 'bar'].includes(o.chartType)
 }
 
+/**
+ * Whether an image's "total" is a valid summary: always for a measure; for a count, unless it is a share
+ * (`normalize`) or is divided per a population. The denominator is the one the request sends — the stored
+ * `perPop` resolved like `splitPerTarget`, never the raw setting: a stale one (its population unpicked,
+ * one target left, a chart without it) divides nothing, so its count still totals. With no measure
+ * `canDividePerPopulation` doesn't read `imageAgg`, which is what lets the panel's `imageAgg` getter read
+ * this without a cycle through `perOffered`. `eligible` = the panel's own gate (no image metric, no
+ * composition).
+ */
+export function imageTotalOffered(o: {
+  hasMeasure: boolean; normalize: boolean; chartType: string; eligible: boolean
+  series: SeriesTarget[]; perPop: string | undefined
+}): boolean {
+  if (o.hasMeasure) return true
+  if (o.normalize) return false
+  const perActive = o.eligible && canDividePerPopulation({
+    hasMeasure: false, chartType: o.chartType, normalize: false, nTargets: o.series.length,
+    nPopTypes: new Set(o.series.map(t => t.popType)).size,
+    canStatUnit: false, statUnit: 'individual', imageAgg: 'mean' })   // unread on the count branch
+  return !splitPerTarget(o.series, o.perPop, perActive).per
+}
+
 /** The picked populations split into the ones drawn and the denominator (`null` when none applies). */
 export function splitPerTarget<T extends SeriesTarget>(series: T[], perPop: string | undefined,
                                                        active: boolean): { plotted: T[]; per: T | null } {

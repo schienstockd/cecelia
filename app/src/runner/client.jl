@@ -243,6 +243,15 @@ runner_continue_chain(h::RunnerHandle, run_id::AbstractString, node_id::Abstract
     _runner_post(h, "/continue-chain", Dict{String,Any}("runId" => string(run_id),
                  "nodeId" => string(node_id), "imageUids" => image_uids); timeout = 90)
 runner_chain_runs(h::RunnerHandle) = get(_runner_get(h, "/chains"), "runs", Any[])
+
+# The fun_names the runner's running chains have not finished yet (`active_chain_funs` there).
+# THROWS when it cannot say — an unreachable runner, or one too old to report `funs` — because the
+# caller (a plugin removal) must treat "cannot tell" as busy, not idle.
+function runner_chain_funs(h::RunnerHandle; timeout::Real = 2)::Vector{String}
+    d = _runner_get(h, "/chains"; timeout)
+    haskey(d, "funs") || error("the task runner is running older code that does not report its chains — restart it")
+    String[string(f) for f in d["funs"]]
+end
 runner_pools(h::RunnerHandle)  = _runner_get_array(h, "/api/pools")
 runner_recent(h::RunnerHandle; since::AbstractString = "") =
     _runner_get_array(h, "/api/tasks/recent?since=$(HTTP.escapeuri(since))")

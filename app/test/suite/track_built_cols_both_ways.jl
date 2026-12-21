@@ -67,11 +67,13 @@ end
                                   both = Cecelia.track_both_bases(["live.cell.n.mean", "live.cell.n.1"],
                                                                   ["live.cell.n"]))
         @test "live.cell.n.mean" in names(tp2) && "live.cell.n.1" in names(tp2)
-        # …and a track clustering run that pooled BOTH as features reads both back for its cards
+        # …but a track clustering run's cards read its features as the RUN did — no override, so on an
+        # image where the base is a code set only the shares, as clustTracks clustered them
+        # (card_features_as_clustered.jl has the pooled two-image case)
         write(joinpath(td, "labelProps", vn * "__tracks.clustfeatures.json"),
               JSON3.write(Dict("clusters.cc" => Dict("features" => ["live.cell.n.mean", "live.cell.n.1"]))))
         cf, _ = clustering_features_pooled(img, vn, "cc")
-        @test any(v -> v isa Real && isfinite(v), cf[!, "live.cell.n.mean"])
+        @test all(v -> ismissing(v) || isnan(v), cf[!, "live.cell.n.mean"])
         @test any(v -> v isa Real && isfinite(v), cf[!, "live.cell.n.1"])
     end
 end

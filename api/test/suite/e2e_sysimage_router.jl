@@ -309,7 +309,8 @@ end
         "/api/plots/cluster-map", "/api/plots/pop-positions", "/api/pools", "/api/tasks/threads", "/api/runner/status",
         "/api/preview/status", "/api/projects",
         "/api/projects/boards",   # GET; the POST at the same path is the autosave, listed below
-        "/api/workbench/units",   # the agent's units on one set's Workbench (WORKBENCH_PLAN P2)
+        "/api/canvas/units",   # the agent's units on one page's canvas of one set (WORKBENCH_PLAN Step 1)
+        "/api/blackboard/plot-notes",   # notes on canvas plots (WORKBENCH_PLAN step 3)
         "/api/projects/bundle-info", "/api/projects/bundles",
         "/api/qc/cohort", "/api/qc/cohort/runs", "/api/qc/cohort/state", "/api/claim/checks", "/api/claim/open", "/api/acqcheck", "/api/sets/experiment-design", "/api/data-source",
         "/api/repl/api", "/api/setup/defaults",
@@ -347,7 +348,8 @@ end
         "/api/app/switch-worktree", "/api/board-assets/copy",
         "/api/board-assets/delete", "/api/board-assets/save",
         "/api/boards/add",   # create-only board authoring (MCP write 6/6); NOT /api/projects/boards
-        "/api/workbench/add",   # create-only: the agent adds plots to one set's Workbench
+        "/api/canvas/add",   # create-only: the agent adds plots to one page's canvas of one set
+        "/api/blackboard/plot-note",   # a note on one canvas plot (WORKBENCH_PLAN step 3)
         "/api/cell_cards",   # docs/todo/CELL_CARDS_PLAN.md — snapshot cards on the offline renderer
         "/api/motif_cards",  # docs/todo/BEHAVIOUR_CARDS_PLAN.md Phase 2 — motif-class snapshot cards
         "/api/hmm_state_cards",  # docs/todo/BEHAVIOUR_CARDS_PLAN.md Phase 3 — HMM-state snapshot cards
@@ -429,6 +431,7 @@ end
         "/api/viewer/landscape/compute",   # bidir landscape complementary compute — per-channel per-tile stats
         "/api/viewer/landscape/request",   # MCP get_landscape — ask the open viewer for one now
         "/api/viewer/screenshot", "/api/viewer/view",   # MCP — ask the open viewer for its picture / to change its view
+        "/api/viewer/open", "/api/viewer/roi",          # MCP — show an image in the viewer / go to an ROI
         "/api/viewer/plots/arrange",   # MCP arrange_plots — rows of one canvas's plots
         "/api/viewer/plots/image", "/api/viewer/plots/view",   # MCP — ask a plot panel for its picture / to change its settings
         "/api/viewer/reply",         # the viewer's answer to either (browser only)
@@ -520,7 +523,7 @@ end
 
     # Anti-vacuity: a loop over nothing passes trivially.
     @test checked >= 130
-    @test length(GET_ROUTES) == 138 && length(POST_ROUTES) == 216
+    @test length(GET_ROUTES) == 139 && length(POST_ROUTES) == 219
 
     # A path nobody registered must still 404, else "dispatched" means nothing.
     @test !dispatched("GET",  "/api/definitely-not-a-route")

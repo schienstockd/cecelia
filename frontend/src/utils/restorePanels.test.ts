@@ -35,6 +35,12 @@ describe('mergePanelsFromCapture', () => {
     expect(Object.keys(s.geoms)).toEqual([])
   })
 
+  it('focusing a minimised panel brings it out of the tray', () => {
+    const s = fakeStore([images, { ...plot, minimised: true }], 2)
+    mergePanelsFromCapture(s, 'k', [cap('2', { specId: 's', measure: 'speed' })], build)
+    expect(s.entry.panels.find(p => p.id === 2)!.minimised).toBe(false)
+  })
+
   it('adds the captured plot beside the others when the live panel has changed since', () => {
     const s = fakeStore([images, plot], 2)
     const ids = mergePanelsFromCapture(s, 'k', [cap('2', { specId: 's', measure: 'angle' })], build, { x: 5, y: 5 })

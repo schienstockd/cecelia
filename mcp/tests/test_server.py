@@ -6,6 +6,9 @@ this just asserts the wiring: e.g. `get_repl_api` is exposed as a tool, not mere
 `mcp` in the env, so it runs under `pixi run test-mcp`.
 """
 import asyncio
+import json
+import pathlib
+import re
 import unittest
 import unittest.mock
 
@@ -42,6 +45,7 @@ class ServerToolRegistrationTest(unittest.TestCase):
 
             "list_open_plots",                   # bidir PR #8 — live plot registry discovery
             "seek_viewer",                  # RUBBER_DUCK_FIT_PLAN P2A — imperative jump to (t, z) without a mark/capture
+            "open_in_viewer", "seek_roi",   # show an image in the viewer / go to one ROI of a set
             "get_viewer_screenshot", "set_viewer_view",   # look at / adjust the open viewer
             "get_plot_image", "set_plot_view",   # look at / adjust an open plot panel
             "get_thumbnails",           # a set's images as one montage (server-side render, no GUI needed)
@@ -62,6 +66,7 @@ class ServerToolRegistrationTest(unittest.TestCase):
             "set_blackboard_outcome",                             # PROJECT_MEMORY_PLAN P4 — outcome tag good|bad + required note
             "set_blackboard_section_outcome",                     # AGENT_RUN_REVIEW_PLAN P2 — propose a verdict on one section
             "search_blackboard",                                  # PROJECT_MEMORY_PLAN P2 — substring search over titles+bodies
+            "add_plot_note", "get_plot_notes",                    # WORKBENCH_PLAN step 3 — notes on a canvas plot
             "check_claim", "state_claim",                         # claim recital — read checks / state a claim
         ):
             self.assertIn(tool, self.names)
@@ -414,6 +419,15 @@ class TruncationIsSaidTest(unittest.TestCase):
         with unittest.mock.patch.object(server._client, "get_task_history", lambda *a: reply):
             out = server.get_task_history("p", 1)
         self.assertEqual({"count": 1, "total": 2, "truncated": True, "history": [{"fun": "f"}]}, out)
+
+    def test_task_history_passes_its_filters_to_the_route(self):
+        seen = []
+        def fake(*a):
+            seen.append(a)
+            return {"history": []}
+        with unittest.mock.patch.object(server._client, "get_task_history", fake):
+            server.get_task_history("p", image_uid="i1", fun="segment.cellpose", output_name="Bcells")
+        self.assertEqual(("p", 100, "i1", "segment.cellpose", "Bcells"), seen[0])
 
 
 class ToolErrorSurfacingTest(unittest.TestCase):
@@ -1197,7 +1211,7 @@ class NoGuiSurfaceTest(unittest.TestCase):
     are not registered, and the briefing says what replaces the GUI's half of the rules."""
 
     GUI_ONLY = {"mark_tracks", "mark_cells", "select_on_plot", "point_at_ui", "mark_freeform", "list_open_plots",
-                "mark_plot", "open_analysis_board_plot", "seek_viewer", "mark_tile", "get_landscape",
+                "mark_plot", "open_analysis_board_plot", "seek_viewer", "open_in_viewer", "seek_roi", "mark_tile", "get_landscape",
                 "get_viewer_screenshot", "set_viewer_view", "get_plot_image", "set_plot_view", "arrange_plots",
                 "get_recent_captures", "get_capture", "get_capture_landscape_tiles", "register_push_target",
                 "poll_observations", "set_observer_active", "get_observer_stats"}
@@ -1297,7 +1311,7 @@ class ReadOutputFiltersTest(unittest.TestCase):
     result down to what was asked; the default is unchanged, and an unknown name is an error naming the
     valid ones, never an empty result."""
 
-    META = {"image": {"uid": "i1", "name": "a", "note": "n", "channels": ["GFP"],
+    META = {"image": {"uid": "i1", "name": "a", "note": "n", "channelNames": ["GFP"],
                       "acquisition": {"lasers": [1, 2]}, "runLog": ["x"] * 3}}
 
     CLUSTERS = {
@@ -1328,19 +1342,47 @@ class ReadOutputFiltersTest(unittest.TestCase):
         with unittest.mock.patch.object(server._client, "get_cluster_summary", lambda *a: self.CLUSTERS):
             return server.get_cluster_summary("p", **kw)
 
+    # the top-level keys `GET /api/images/meta` returned for a multiplex image on 2026-12-20 (slot 3)
+    REAL_KEYS = {
+        "acquisition", "acquisitionMissing", "activeLabelSet", "activeValueName", "attr", "branchLabels",
+        "channelNames", "cleanupFacts", "clusterSuffixes", "cropSource", "dataSource", "derivedFrom",
+        "extraMeta", "filepath", "filepaths", "gatedValueNames", "included", "intensitySources",
+        "labelPropsNames", "labels", "name", "note", "oriPath", "patternSuffixes", "physicalSizeUnit",
+        "physicalSizeX", "physicalSizeY", "physicalSizeZ", "physicalSizeZCorrected", "proximitySuffixes",
+        "qc", "rating", "regionEdgeSuffixes", "regionSuffixes", "roiSuffixes", "runLog", "sizeC", "sizeT",
+        "sizeZ", "spatialGraphs", "statsSuffixes", "status", "timeIncrement", "timeIncrementUnit",
+        "trackValueNames", "uid"}
+
+    def test_image_info_doc_names_only_real_keys(self):
+        # an agent's first `fields` call copies the docstring: a key named there that the record does
+        # not have fails that call (#3138: every agent run asked for "channels")
+        doc = server.get_image_info.__doc__
+        head = doc.split("and for a crop")[0]
+        example = re.search(r"e\.g\. (\[[^\]]*\])", doc).group(1)
+        named = set(re.findall(r"`(\w+)`", head)) | set(json.loads(example))
+        self.assertTrue(named)
+        self.assertEqual(named - self.REAL_KEYS, set())
+
+    def test_other_tools_point_at_real_image_info_keys(self):
+        # `get_module_params`' table sends an agent to "get_image_info → `<key>`" for a param's candidates
+        src = pathlib.Path(server.__file__).read_text(encoding="utf-8")
+        pointed = set(re.findall(r"get_image_info → `(\w+)`", src))
+        self.assertTrue(pointed)
+        self.assertEqual(pointed - self.REAL_KEYS, set())
+
     def test_image_info_default_is_every_field_but_the_note(self):
-        self.assertEqual(set(self._info()), {"uid", "name", "channels", "acquisition", "runLog"})
+        self.assertEqual(set(self._info()), {"uid", "name", "channelNames", "acquisition", "runLog"})
 
     def test_image_info_fields_returns_only_those_keys(self):
-        self.assertEqual(self._info(fields=["channels", "name"]), {"channels": ["GFP"], "name": "a"})
+        self.assertEqual(self._info(fields=["channelNames", "name"]), {"channelNames": ["GFP"], "name": "a"})
 
     def test_image_info_unknown_field_names_the_valid_ones(self):
         for bad in ("chanels", "note"):                    # the note stays get_image_notes'
             with self.assertRaises(server.ToolError) as cm:
-                self._info(fields=["channels", bad])
+                self._info(fields=["channelNames", bad])
             msg = str(cm.exception)
             self.assertIn(repr(bad), msg)
-            for k in ("acquisition", "channels", "runLog", "uid"):
+            for k in ("acquisition", "channelNames", "runLog", "uid"):
                 self.assertIn(k, msg)
 
     def test_cluster_summary_default_is_unchanged(self):
@@ -1372,6 +1414,21 @@ class ReadOutputFiltersTest(unittest.TestCase):
             for k in ("solo", "mv@cell:base@i1", "mv@track:base@i1"):
                 self.assertIn(k, msg)
 
+
+
+class ViewerNavToolsTest(unittest.TestCase):
+    """open_in_viewer / seek_roi send what the ask routes take (api/src/viewer_request.jl)."""
+
+    def test_they_send_the_image_and_the_roi(self):
+        sent = []
+        with unittest.mock.patch.object(server._client, "_request", lambda *a, **k: sent.append((a, k["body"])) or {"ok": True}):
+            server.open_in_viewer("P", "I")
+            server.open_in_viewer("P", "I", value_name="nuc")
+            server.seek_roi("P", "I", "frag", "r1")
+        self.assertEqual([(("POST", "/api/viewer/open"), {"projectUid": "P", "imageUid": "I"}),
+                          (("POST", "/api/viewer/open"), {"projectUid": "P", "imageUid": "I", "valueName": "nuc"}),
+                          (("POST", "/api/viewer/roi"), {"projectUid": "P", "imageUid": "I", "name": "frag", "roiId": "r1"})],
+                         sent)
 
 
 class RoiToolsTest(unittest.TestCase):

@@ -85,6 +85,18 @@ def synthetic_limit(ev: dict) -> str | None:
     return text.strip() if _LIMIT_TEXT.search(text) else None
 
 
+def api_error(ev: dict) -> str | None:
+    """The message when a transcript entry is the CLI's own error turn, else None: the assistant entry
+    it writes with `isApiErrorMessage` when a request fails (2.1.348+: a server error such as "API Error:
+    The response stopped arriving …", `error: "server_error"`, or a refusal such as the usage or spend
+    limit, `error: "rate_limit"`). `synthetic_limit` and `limit_resets_at` say whether it is the limit."""
+    if not isinstance(ev, dict) or ev.get("type") != "assistant" or not ev.get("isApiErrorMessage"):
+        return None
+    msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
+    text = " ".join(c.get("text", "") for c in msg.get("content") or [] if isinstance(c, dict)).strip()
+    return text or str(ev.get("error") or "API error")
+
+
 def limit_resets_at(ev: dict) -> int | None:
     """The Unix time the limit lifts when a stream-json event says the seat was refused, else None: a
     `rate_limit_event` whose `rate_limit_info.status` is `rejected`, or a turn carrying `quotaLimits`

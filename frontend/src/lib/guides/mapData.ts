@@ -61,7 +61,7 @@ export const MAP: Record<string, MapEntry> = {
 // these pages and the `claude` lines above must agree — so the ✦ can't drift from what Claude can do.
 export const CLAUDE_MAKES: Record<string, string | null> = {
   add_analysis_board: '/analysis',
-  add_to_workbench: '/workbench',
+  add_to_canvas: '/workbench',
   add_gate: '/gate',
   add_boolean_pop: '/gate',
   add_filter_pop: '/gate',
@@ -71,6 +71,7 @@ export const CLAUDE_MAKES: Record<string, string | null> = {
   create_chain: '/chain',
   add_figure: '/movies',             // figures share the movie list
   add_roi_set: null,                 // the viewer's ROI list — a window, not a sidebar page
+  add_plot_note: null,               // a badge on the plot, on whichever page holds it
   state_claim: '/blackboard',        // a claim is a Blackboard entry with its checks as sections
   append_lab_log: null,   // the lab log is a panel, not a sidebar page
 }

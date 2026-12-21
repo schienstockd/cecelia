@@ -1,6 +1,6 @@
 # Park and release — hold a cleared session until evening, release them all with one command
 
-**Status:** P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); the first release ran 2026-12-06 and hit the usage limit. P2 (limit resume) built 2026-12-07; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
+**Status:** release and limit resume are now run by the night scheduler's tick, not their own timers ([`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md), 2026-12-18). P1 built (2026-12-03): `pixi run park / release / park-finish / parked`, the 20:00 timer, the end-of-night tidy. The 2026-12-04 and 12-05 timer runs failed before releasing anything (no `pixi` on the unit's PATH, fixed); the first release ran 2026-12-06 and hit the usage limit. P2 (limit resume) built 2026-12-07; P3 is designed in [`ASK_QUEUE_PLAN.md`](ASK_QUEUE_PLAN.md) (gate lifted 2026-12-04). **Brief:**
 [`../archive/REQUIREMENTS_PIPELINE_PROMPT.md`](../archive/REQUIREMENTS_PIPELINE_PROMPT.md) (banner
 point 4). **Sibling:** [`REQUEST_LEDGER_PLAN.md`](REQUEST_LEDGER_PLAN.md) records what was asked; this
 plan changes how the asks are run. **Schematic:** `~/Downloads/TMP/park_release_workflow_mock.png`.
@@ -72,8 +72,9 @@ The test used a throwaway session (Haiku, two one-word turns).
      after a merge with more work queued, and a finished one costs one turn to say so. `merged` reads
      the checkout the session works in now (`session_checkout`: queued work goes on a fresh branch)
      and counts a PR merged since the release; `finish` also counts the earlier PR while the head is
-     still its head (an idle session that committed nothing, unless the usage limit stopped it:
-     `park-resume` gets that one). A resume that fails (a session that is gone)
+     still its head (an idle session that committed nothing). Never a session whose last real turn
+     the CLI stopped (limit or API error, `limit_stop`), merged or not: the stop may have cut off
+     work after the merge, so `park-resume` gets that one. A resume that fails (a session that is gone)
      prints the reason and stays parked; `pixi run parked -- --drop <name>` takes it out;
    - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd.
    Release then appends `{message, time, short id}` to the record's `releases` list, and prints one line per session.
@@ -91,7 +92,8 @@ The test used a throwaway session (Haiku, two one-word turns).
 5. **Morning is the existing console.** A released session is a live background session, so
    `pixi run agents` already shows it as a row marked background, with its PR, CI (merged, fail,
    conflict) and `asks` when its last reply is a question. Built: a dim *parked for 20:00* line under the
-   rows names the sessions still waiting. He answers with `claude attach <id>` (`pixi run parked` lists
+   rows names the sessions still waiting, and a yellow *stalled* line each released session the CLI
+   stopped and nothing has resumed yet (`park.stalled`: waiting for its reset, or out of resumes). He answers with `claude attach <id>` (`pixi run parked` lists
    the ids) and can `! pixi run park` again. No new view.
 6. **The ledger skips release prompts.** The released session's `gh pr create` still goes through the
    Bash guard. Release prompts look typed (see above), so the record's `releases` list is the marker.
@@ -138,7 +140,25 @@ The test used a throwaway session (Haiku, two one-word turns).
     first (the conversation is kept), then resume. Busy or open-window sessions are skipped.
   - At most `MAX_LIMIT_RESUMES` (3) resumes per record in 24 h. A weekly limit waits for its own
     reset (its `resetsAt`, or its dated text); one whose reset can't be read is taken as an hour away
-    (`RESET_FALLBACK`) and would otherwise be resumed every hour. Past that it prints `hold` and waits for him.
+    (`RESET_FALLBACK`) and would otherwise be resumed every hour. Past that it prints `hold` and waits
+    until a day has passed (the console lists it as stalled meanwhile); only the API-error cap below
+    leaves a session for him.
+  - **Stalled sessions (2026-12-20).** Three released sessions (19 Dec) ended on the org spend cap
+    with a background task's notification after it; the newest user/assistant entry was the
+    notification, so `limit_stop` saw no stop, and `finish` marked one finished on its merged PR
+    while work its subagents started sat uncommitted in other worktrees. Another (16 Dec) ended on
+    "API Error: The response stopped arriving", which nothing read as a stop. Now `limit_stop` reads
+    the last *real* turn within the transcript's last `RECAP_TAIL_BYTES` (512 KB, about a thousand
+    notifications; past that it sees none and the session reads as done, as before) and skips
+    notifications, tool results, reminder-only meta and sidechain entries. It also stops on any
+    `isApiErrorMessage` turn (`claude_cli.api_error`): an error has no reset, so it goes on
+    `ERROR_BACKOFF` (10 min) after it with `ERROR_MESSAGE`, at most `MAX_ERROR_RESUMES` (5) times a run,
+    i.e. until it is parked again (the day cap counts them too). Not "in a row": text written before a
+    dropped stream is part of the failed turn, and a resumed turn's first tool calls come before it
+    fails again, so no transcript entry marks progress well enough to reset a count on. Its
+    backoff holds only its own session (the night's "limit holds" is the limit's alone) and counts as
+    parked work still running, so the fix doesn't start early. `finish` leaves any stopped session
+    open; past its cap it shows as stalled.
   - A timer, not one process waiting for the reset (the earlier design, `auto_fix.wait_for_reset`):
     it also catches a session the limit cuts off mid-night, needs no deadline, and keeps no process
     alive between passes. It ran 20:15–06:45 at first, so no resume started in his day. Dropped

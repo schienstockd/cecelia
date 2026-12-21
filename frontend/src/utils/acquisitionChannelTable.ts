@@ -121,7 +121,7 @@ export function channelList(acq: AcquisitionSettings | null | undefined, names?:
     em: c.emissionFilter ?? '—',
     detector: join([c.detector, c.exposureMs != null && `${fmtNum(c.exposureMs)} ms`,
                     acq?.autoHV !== true && c.hv != null && `HV ${fmtNum(c.hv)}`,
-                    c.gain != null && `gain ${fmtNum(c.gain)}`]) || '—',
+                    c.gain != null && `gain ${fmtNum(c.gain)}`, c.offset != null && `offset ${fmtNum(c.offset)}`]) || '—',
   }))
 }
 

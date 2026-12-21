@@ -139,12 +139,21 @@ class TestRunAppArgs(unittest.TestCase):
     def test_knowledge_passes_through(self):
         self.assertTrue(self.parsed(self.argv(knowledge=True)).knowledge)
 
-    def test_why_turn_is_opt_in(self):
-        """~$6 a run (it resumes the whole session): never on unless asked, here or forwarded to the timer."""
-        self.assertNotIn("--ask-why", guide_run.post_argv(pathlib.Path("R"), "P", _args()))
-        self.assertIn("--ask-why", guide_run.post_argv(pathlib.Path("R"), "P", _args(ask_why=True)))
-        self.assertNotIn("--ask-why", guide_run.forward_args("intravital-timelapse", _args()))
-        self.assertIn("--ask-why", guide_run.forward_args("intravital-timelapse", _args(ask_why=True)))
+    def test_an_entry_with_measured_starts_on_measured_labels(self):
+        self.assertFalse(self.parsed(self.argv()).measured)
+        argv = guide_run.run_app_argv("multiplex-tissue", {**INTRAVITAL, "measured": True}, root=pathlib.Path("R"),
+                                      projects_dir="P", api_url="http://a", budget_usd=5.0, knowledge=False,
+                                      timeout_s=600)
+        got = self.parsed(argv)
+        self.assertEqual((got.measured, got.results), (True, False))
+
+    def test_dev_dir_and_viewers_pass_through(self):
+        with mock.patch.dict(os.environ):   # run_app.main exports the dev dir for its own API calls
+            a = self.parsed(self.argv(dev_dir="/iso", viewers=True))
+        self.assertEqual((a.dev_dir, a.viewers), (str(pathlib.Path("/iso").expanduser().resolve()), True))
+        a = self.parsed(self.argv())
+        self.assertEqual((a.dev_dir, a.viewers), (None, False))
+
 
     def test_discovery_passes_through_to_both_mcp_servers(self):
         self.assertEqual(self.parsed(self.argv()).discovery, "on")
@@ -172,7 +181,8 @@ class TestRunAppPostsNothing(unittest.TestCase):
                                            check=[], source_set="", ask_why=False)
             info = {"projectUid": "C", "setUid": "S", "images": [{"imageUid": "c1", "sourceImageUid": "I"}]}
             trace = {"rateLimited": None, "costUsd": 0, "toolCallsTotal": 0, "toolErrors": 0}
-            with mock.patch.object(run_app.app_project, "build", return_value=info), \
+            with mock.patch.object(run_app, "ensure_ai_on"), \
+                    mock.patch.object(run_app.app_project, "build", return_value=info), \
                     mock.patch.object(run_app, "subprocess", types.SimpleNamespace(   # the agent and `git`
                         Popen=lambda *x, **k: Agent(), PIPE=-1, TimeoutExpired=TimeoutError,
                         run=lambda *x, **k: types.SimpleNamespace(stdout="abc\n"))), \
@@ -378,6 +388,142 @@ class TestAt(unittest.TestCase):
         self.assertEqual(argv[:2], ["systemd-run", "--user"])
         self.assertIn("--on-calendar=2026-10-07 02:00:00", argv)   # a full date: one shot, not daily
         self.assertEqual(argv[argv.index("--") + 1:], ["pixi", "run", "guide-run", *fwd])
+
+
+# A stand-in for `node open_viewers.mjs`: prints the line it is given, then holds until stdin closes.
+_FAKE_NODE = '''#!/bin/sh
+printf '%s\\n' "$FAKE_VIEWERS_LINE"
+cat > /dev/null
+'''
+
+
+@unittest.skipIf(os.name == "nt", "the fake `node` is a POSIX shell script; the viewers run on a Linux display")
+class TestViewers(unittest.TestCase):
+    """`run_app.start_viewers` / `stop_viewers` against a fake `node`; no browser, no app."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.node = pathlib.Path(self._tmp.name) / "node"
+        self.node.write_text(_FAKE_NODE, encoding="utf-8")
+        self.node.chmod(0o755)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def start(self, line, images=("a", "b"), timeout_s=10):
+        with mock.patch.dict(os.environ, {"FAKE_VIEWERS_LINE": line}):
+            proc, got = run_app.start_viewers("http://127.0.0.1:8085", "/iso", "P", list(images),
+                                              timeout_s=timeout_s, node=str(self.node))
+        self.addCleanup(run_app.stop_viewers, proc)
+        return proc, got
+
+    def test_all_open_keeps_the_viewer_tools_in_scope(self):
+        proc, got = self.start(json.dumps({"main": True, "opened": ["a", "b"], "failed": {}}))
+        self.assertEqual(got["opened"], ["a", "b"])
+        self.assertNotIn("outOfScope", got)
+        self.assertIsNone(proc.poll())          # held open while the agent runs
+        run_app.stop_viewers(proc)
+        self.assertIsNotNone(proc.poll())
+
+    def test_one_failed_pop_out_puts_the_pop_out_tools_out_of_scope(self):
+        _, got = self.start(json.dumps({"main": True, "opened": ["a"], "failed": {"b": "no WebGPU adapter"}}))
+        self.assertEqual(got["outOfScope"], ["set_viewer_view", "seek_roi"])
+
+    def test_no_main_window_puts_open_in_viewer_out_of_scope(self):
+        _, got = self.start(json.dumps({"main": "could not open project P", "opened": ["a", "b"], "failed": {}}))
+        self.assertEqual(got["outOfScope"], ["open_in_viewer"])
+
+    def test_no_answer_is_an_error_not_a_hang(self):
+        with mock.patch.dict(os.environ, {"FAKE_VIEWERS_LINE": ""}):
+            self.node.write_text("#!/bin/sh\ncat > /dev/null\n", encoding="utf-8")
+            proc, got = run_app.start_viewers("http://x:8085", "/iso", "P", ["a"], timeout_s=1, node=str(self.node))
+        self.addCleanup(run_app.stop_viewers, proc)
+        self.assertIn("no answer", got["error"])
+        self.assertEqual(got["outOfScope"], list(run_app.VIEWER_TOOLS))
+
+    def test_a_missing_node_is_recorded(self):
+        proc, got = run_app.start_viewers("http://x:8085", "/iso", "P", ["a"], node=str(self.node) + "-nope")
+        self.assertIsNone(proc)
+        self.assertIn("outOfScope", got)
+
+
+class TestRunSplit(unittest.TestCase):
+    """`run_app.run`: the copy is built before the viewers open, and the agent launches after them."""
+
+    def run_with(self, *, viewers, launch_raises=False):
+        calls = []
+        prep = {"info": {"projectUid": "C", "images": [{"imageUid": "i1"}, {"imageUid": "i2"}]}}
+
+        def launch(a, p, v):
+            calls.append(("launch", v))
+            if launch_raises:
+                raise RuntimeError("agent died")
+            return {"ok": True}
+        a = types.SimpleNamespace(viewers=viewers, dev_dir="/iso", viewer_base=None, api_url="http://127.0.0.1:8085")
+        with mock.patch.object(run_app, "ensure_ai_on", lambda *x: calls.append(("ai", x))), \
+                mock.patch.object(run_app, "prepare", lambda a: calls.append(("prepare",)) or prep), \
+                mock.patch.object(run_app, "start_viewers",
+                                  lambda *x, **k: calls.append(("viewers", x)) or ("PROC", {"opened": ["i1", "i2"]})), \
+                mock.patch.object(run_app, "launch", launch), \
+                mock.patch.object(run_app, "stop_viewers", lambda p: calls.append(("stop", p))), \
+                mock.patch("builtins.print"):
+            try:
+                run_app.run(a)
+            except RuntimeError:
+                pass
+        return calls
+
+    def test_viewers_open_on_the_copy_between_build_and_launch(self):
+        calls = self.run_with(viewers=True)
+        self.assertEqual([c[0] for c in calls], ["ai", "prepare", "viewers", "launch", "stop"])
+        self.assertEqual(calls[0][1], ("http://127.0.0.1:8085", True))
+        self.assertEqual(calls[2][1], ("http://127.0.0.1:8085", "/iso", "C", ["i1", "i2"]))
+        self.assertEqual(calls[3][1], {"opened": ["i1", "i2"]})
+
+    def test_the_viewers_close_when_the_agent_fails(self):
+        self.assertEqual(self.run_with(viewers=True, launch_raises=True)[-1], ("stop", "PROC"))
+
+    def test_without_viewers_nothing_opens(self):
+        self.assertEqual([c[0] for c in self.run_with(viewers=False)], ["ai", "prepare", "launch", "stop"])
+
+    def test_an_isolated_instance_is_opted_in_and_an_own_one_is_never_switched(self):
+        """AI starts off on a fresh dev dir (ai_switch.jl), so every tool call answers 403 until a profile opts in."""
+        on = {"ai": {"enabled": True, "setBy": None}}
+        posts = []
+        with mock.patch.object(run_app.run_record, "_post", lambda api, path, body: posts.append((path, body))), \
+                mock.patch.object(run_app, "_get", lambda *x: on):
+            run_app.ensure_ai_on("http://x", isolated=True)
+            run_app.ensure_ai_on("http://x", isolated=False)
+        self.assertEqual(posts, [("/api/profile/settings/patch", {"aiEnabled": True})])
+
+    def test_ai_off_by_either_layer_stops_the_run_before_it_spends(self):
+        """The workstation ceiling outranks the profile, so the opt-in alone does not prove AI is on."""
+        for isolated in (True, False):
+            for status in ({"ai": {"enabled": False, "setBy": "workstation"}}, {"ai": {"enabled": False, "setBy": "profile"}}, {}):
+                with mock.patch.object(run_app.run_record, "_post", lambda *x: None), \
+                        mock.patch.object(run_app, "_get", lambda *x: status), \
+                        self.assertRaisesRegex(SystemExit, "AI is off"):
+                    run_app.ensure_ai_on("http://x", isolated=isolated)
+
+    def test_why_turn_is_opt_in(self):
+        """~$6 a run (it resumes the whole session): never on unless asked, here or forwarded to the timer."""
+        self.assertNotIn("--ask-why", guide_run.post_argv(pathlib.Path("R"), "P", _args()))
+        self.assertIn("--ask-why", guide_run.post_argv(pathlib.Path("R"), "P", _args(ask_why=True)))
+        self.assertNotIn("--ask-why", guide_run.forward_args("intravital-timelapse", _args()))
+        self.assertIn("--ask-why", guide_run.forward_args("intravital-timelapse", _args(ask_why=True)))
+
+
+
+
+class TestGuideProjects(unittest.TestCase):
+    """`guide_projects.json`: every entry names a guide the app ships, with images to copy."""
+
+    def test_every_entry_is_a_shipped_guide_with_images(self):
+        for guide, entry in guide_run.load_projects().items():
+            with self.subTest(guide=guide):
+                got = guide_run.test_project(guide)
+                self.assertTrue(got["sourceProject"] and got["images"])
+                self.assertIsInstance(got.get("measured", False), bool)
 
 
 if __name__ == "__main__":

@@ -52,6 +52,7 @@
       "label": "Image for intensities",
       "type": "valueNameSelection",
       "default": "default",
+      "preferCalibrated": true,
       "tip": "Which image version to measure intensities from"
     },
     {

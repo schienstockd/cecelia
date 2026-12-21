@@ -24,7 +24,8 @@ in the prompt; the answer is schema-validated. Per-pass cap: groups over it wait
 
 The pass's cap leaves bugs waiting (55 of 182 on 2026-12-08); unverified, `--auto` can't take them and
 they reach the owner as cards. `--write` (the nightly fix window, before `judge-review --auto`) verifies
-what waits on the newest record against origin/main and writes the verdicts into it (`topup`).
+what waits on the newest record against origin/main and writes the verdicts into it (`topup`), after
+taking in the agent-found issues filed since the pass (`agent_found.nightly_intake`).
 
 Usage:
     pixi run judge-verify --date 2026-10-02 --ref fff22d82 [--only B5,B7] [--cap 10]
@@ -449,7 +450,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.only or args.tag_impacts:
             print("judge-verify: --write goes without --only and --tag-impacts", file=sys.stderr)
             return 2
-        return write_topup(args.date, ref=args.ref or "origin/main", cap_usd=args.cap, until=args.until)
+        return write_topup(args.date, ref=args.ref or "origin/main", cap_usd=args.cap, until=args.until,
+                           intake=lambda record, today: _load_sibling("agent_found").nightly_intake(record, today))
     if not args.date:
         print("judge-verify: --date is required without --write", file=sys.stderr)
         return 2
@@ -480,8 +482,11 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | None) -> int:
-    """`--write`: top up the record of `date` (default: the newest pass record) and write it back."""
+def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | None,
+                intake: _t.Callable[[dict, str], tuple[dict, list[str]]] | None = None) -> int:
+    """`--write`: top up the record of `date` (default: the newest pass record) and write it back. On the
+    newest record, `intake(record, today)` first adds the agent-found issues filed since (the nightly
+    window's, `agent_found.nightly_intake`); its failure (GitHub down) leaves them for the next night."""
     if date:
         record = _record.load(_record.store_root() / f"{date}.json")
     else:
@@ -490,19 +495,33 @@ def write_topup(date: str | None, *, ref: str, cap_usd: float, until: float | No
             print(f"judge-verify: no pass records in {_record.store_root()}", file=sys.stderr)
             return 1
         record = records[-1]
+    today = _dt.date.today().isoformat()
+    took: list[str] = []
+    if intake and not date:
+        try:
+            record, took = intake(record, today)
+        except Exception as e:   # noqa: BLE001 — GitHub down or a bad issue: the next night takes them
+            print(f"judge-verify --write: agent-found intake failed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+        if took:
+            print(f"judge-verify --write: {record['date']}: took in {len(took)} agent-found issue(s) as "
+                  f"{', '.join(took)}")
     sha = git_output("rev-parse", ref, cwd=str(_REPO))
     try:
-        out, summary = topup(record, sha=sha, date=_dt.date.today().isoformat(), cap_usd=cap_usd, until=until)
+        out, summary = topup(record, sha=sha, date=today, cap_usd=cap_usd, until=until)
     except _judge.RateLimited as e:
+        if took:   # what was taken in is logged: it must reach the record, verified or not
+            _record.write(record, force=True)
         return _judge.limit_exit("judge-verify --write", e)
     if summary is None:
+        if took:
+            _record.write(record, force=True)
         print(f"judge-verify --write: {record['date']}: nothing waits for verify")
         return 0
     _record.write(out, force=True)
     counts: dict[str, int] = {}
     for b in out["bugs"]:
         v = (b.get("verify") or {})
-        if v.get("date") == _dt.date.today().isoformat() and v.get("sha") == sha:
+        if v.get("date") == today and v.get("sha") == sha:
             counts[v["verdict"]] = counts.get(v["verdict"], 0) + 1
     print(f"judge-verify --write: {record['date']} at {sha[:8]}: {summary['verified']} verified "
           f"({', '.join(f'{n} {k}' for k, n in sorted(counts.items())) or 'none'}), {summary['failed']} failed, "

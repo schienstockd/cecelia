@@ -104,6 +104,21 @@ class SetVars(unittest.TestCase):
             self.assertNotIn("af_mean_intensity_0", v.var_names())
             self.assertEqual(list(v.as_df()["af_mean_intensity_1"]), [4, 3, 2, 1])
 
+    def test_drops_obsm_matrices_and_keeps_the_rest(self):
+        from cecelia.utils.label_props_utils import LabelPropsView
+        with tempfile.TemporaryDirectory() as d:
+            p = self._table(d)
+            LabelPropsView(p).add_obsm("X_umap.run", [1, 2, 3, 4], np.ones((4, 2))).save()
+            self.assertIn("X_umap.run", LabelPropsView(p).obsm_keys())
+            LabelPropsView(p).drop_obsm(["X_umap.run", "absent"]).save()
+            v = LabelPropsView(p)
+            self.assertEqual(v.obsm_keys(), ["spatial"])
+            # one key as a plain string drops that key, not each of its letters
+            LabelPropsView(p).add_obsm("X_umap.b", [1, 2, 3, 4], np.ones((4, 2))).save()
+            LabelPropsView(p).drop_obsm("X_umap.b").save()
+            self.assertEqual(LabelPropsView(p).obsm_keys(), ["spatial"])
+            self.assertEqual(list(v.as_df()["mean_intensity_1"]), [2, 5, 8, 11])
+
     def test_rejects_a_column_of_the_wrong_length(self):
         from cecelia.utils.label_props_utils import LabelPropsView
         with tempfile.TemporaryDirectory() as d:

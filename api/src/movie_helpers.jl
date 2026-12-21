@@ -312,18 +312,18 @@ function _config_overlay_pops(img, config)
     if Bool(get(config, :showPopulations, false))
         pt = String(get(config, :popType, "flow"))
         pf = get(config, :popsFilter, nothing)
-        all_segs = Bool(get(config, :popAllSegmentations, false))
+        # the renderer's plan: its pop types, all-segmentations flag and a look's point / ribbon eyes
+        # (`look_eye_on`); a batch has none — the manager's `show`. A pop whose points are off still has
+        # a row while its cell-track ribbon draws (`viewer_overlay_closure`: gated, not stood down for
+        # trackclust, track-drawable).
+        plan = overlay_track_plan(_overlays_raw_from_config(config, false))
+        all_segs = plan.pop_all_segs
         # `popsFilter` scopes the ONE batch pop layer; the renderer ignores it on a look's
         # all-segmentation layers (`viewer_overlay_closure` gets `pops_filter = nothing` there), so the
         # card must too, or it would drop rows for pops the movie draws.
         keep = (!all_segs && pf isa AbstractVector && !isempty(pf)) ? Set(String.(pf)) : nothing
         # A viewer look: these pop types on every segmentation. Else the ONE segmentation the movie
         # draws pops from (`_config_pop_segmentation`); none → none drawn.
-        pts_raw = get(config, :popTypes, nothing)
-        # the renderer's plan: a look's point / ribbon eyes (`look_eye_on`); a batch has none — the
-        # manager's `show`. A pop whose points are off still has a row while its cell-track ribbon
-        # draws (`viewer_overlay_closure`: gated, not stood down for trackclust, track-drawable).
-        plan = overlay_track_plan(_overlays_raw_from_config(config, false))
         pops_vn = _config_pop_segmentation(config)
         tc = plan.trackclust ? Set(trackclust_segmentations(img)) : Set{String}()
         ribbon_row(vn, lpt, L) = plan.gated && !(vn in tc) &&
@@ -331,7 +331,7 @@ function _config_overlay_pops(img, config)
             plan_ribbon_eye(plan, pops_vn, vn, lpt, L.path, Bool(L.show))
         layers = if all_segs
             [(vn, String(p)) for vn in _overlay_segmentations(img)
-                             for p in (pts_raw isa AbstractVector && !isempty(pts_raw) ? pts_raw : [pt])]
+                             for p in (isempty(plan.pop_types) ? [pt] : plan.pop_types)]
         else
             pop_vn = _config_pop_segmentation(config)
             isempty(pop_vn) ? Tuple{String,String}[] : [(pop_vn, pt)]
@@ -454,6 +454,7 @@ end
 #    over the column's levels on `value_names` — a movie's dot segmentations — else on every
 #    segmentation, as the viewer pools every loaded segmentation's levels) — or, for an id a cluster
 #    population claims, that population's colour (`cluster_pop_colours`, as the dots draw it).
+#  • colourBy.range: [lo, hi] when the column is continuous (a ramp, so no items) — the still's colour bar.
 #  • populations: [{name, colour}] for each requested point/track pop (deduped by name); `colour` is
 #    `nothing` (no swatch) for tracks coloured by track id / speed.
 # POP-TYPES-OK: priority order (first pop wins a shared value); every type that can filter a
@@ -495,6 +496,10 @@ function overlay_legend_content(img, column::AbstractString, overlay_pops, user_
     _apply_user_overrides!(colours, user_overrides)
     cby = [Dict{String,Any}("value" => k, "colour" => colours[k], "label" => get(labels, k, k))
            for k in sort(collect(keys(colours)); by = k -> category_sort_key(something(tryparse(Float64, k), k)))]
+    cbd = Dict{String,Any}("column" => column, "items" => cby)
+    # before the pop loop: it rebinds `drawn` to a row's track colour
+    rng = isempty(cby) ? _legend_range(img, column, drawn) : nothing
+    rng === nothing || (cbd["range"] = rng)
 
     pops = Vector{Dict{String,Any}}()
     if overlay_pops !== nothing
@@ -556,7 +561,17 @@ function overlay_legend_content(img, column::AbstractString, overlay_pops, user_
             push!(pops, Dict{String,Any}("name" => name, "colour" => r.colour))
         end
     end
-    (; colourBy = Dict{String,Any}("column" => column, "items" => cby), populations = pops)
+    (; colourBy = cbd, populations = pops)
+end
+
+# A continuous colour-by column's [lo, hi]: the span the viewer's ramp covers (`_cb_scale`, pooled over
+# the segmentations drawn, a fixed scale kept), so a still's colour bar reads the colours it shows.
+# `nothing` for no column, a categorical one or one with no values.
+function _legend_range(img, column::AbstractString, drawn::Function)
+    isempty(column) && return nothing
+    scale = _cb_scale(img, drawn(), column)
+    (scale === nothing || !scale.continuous || scale.range === nothing) && return nothing
+    Float64[scale.range[1], scale.range[2]]
 end
 
 # The per-segmentation tracks a movie draws (the translator's `trackSegs`), as legend rows: one per
@@ -592,14 +607,14 @@ end
 
 # The segmentations a movie's Colour-by swatches take their levels from — the ones its mask's scale
 # pools over (`pooled_scale_segmentations`), so a swatch is the colour of the dots and mask cells it labels.
-_legend_colour_segmentations(img, config)::Vector{String} =
-    (vn = String(_config_pop_segmentation(config));
-     pts = _cfg_maybe(config, "popTypes");
-     pooled_scale_segmentations(dot_segmentations(img, _cfg_bool(config, "popAllSegmentations"), vn,
-                                                  _cfg_bool(config, "showPopulations");
-                                                  pop_types = pts isa AbstractVector ? String[String(x) for x in pts] : String[],
-                                                  pop_eyes = parse_look_eyes(_cfg_maybe(config, "popEyes")),
-                                                  pop_type = _cfg_str(config, "popType", "flow")), vn))
+# The pop types, eyes and all-segmentations flag come from the renderer's own plan (`overlay_track_plan`),
+# never re-parsed here. Pops off → no dots (and `_overlays_raw_from_config` may have no plan to give).
+function _legend_colour_segmentations(img, config)::Vector{String}
+    vn = String(_config_pop_segmentation(config))
+    _cfg_bool(config, "showPopulations") || return pooled_scale_segmentations(String[], vn)
+    plan = overlay_track_plan(_overlays_raw_from_config(config, false))
+    pooled_scale_segmentations(dot_segmentations(img, plan, vn, true; pop_type = _cfg_str(config, "popType", "flow")), vn)
+end
 
 # Assemble the Julia-side title-card content for an image under a movie config (Phase H). Title = image
 # name + its attribute values ("MERTK — mouse 1 — location B"); the Populations / Tracks / Colour-by

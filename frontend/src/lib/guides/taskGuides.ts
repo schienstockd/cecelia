@@ -418,7 +418,7 @@ export const segmentByMotionGuide = moduleTaskGuide({
     'Model — the one you trained; its manifest fixes the metrics and scales used.',
     'Cell channels — the same channels the model was trained on.',
     'Seed window (µm) — about one cell across; it decides what counts as one object.',
-    'Foreground threshold — raise it if background is coming through as cells.',
+    'Thresholds — raise seed / growth to drop background; set outline to tighten cells without merging them.',
   ],
   after: [
     {

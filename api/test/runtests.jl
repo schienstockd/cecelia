@@ -78,6 +78,8 @@ api_src_jl_files(src::AbstractString = joinpath(API_TEST_DIR, "..", "src")) =
 include(joinpath(@__DIR__, "..", "..", "app", "test", "distinct_segmentations.jl"))
 # Fixtures by property (app/test/fixture_registry.jl): fixture_for(:cells, :calibrated; need = …).
 include(joinpath(@__DIR__, "..", "..", "app", "test", "fixture_registry.jl"))
+# Warm an in-process stand-in server before a timed probe (app/test/stand_in_server.jl).
+include(joinpath(@__DIR__, "..", "..", "app", "test", "stand_in_server.jl"))
 
 # ── Image payload + narrow-query API testsets ─────────────────────
 # Five testsets covering payload shape (points-only value_name), run-log enrichment
@@ -87,6 +89,7 @@ include(joinpath(@__DIR__, "..", "..", "app", "test", "fixture_registry.jl"))
 # pattern as app/test/suite/*.jl). The extracted file loads at top level here, so any helpers
 # defined earlier (_post, api_fixture, api_have_fixture) are still in scope (lexical include).
 include(joinpath(@__DIR__, "suite", "payload_and_query.jl"))
+include(joinpath(@__DIR__, "suite", "intensity_sources.jl"))
 include(joinpath(@__DIR__, "suite", "import_immunemap.jl"))
 
 # ── Admin + install/update + app-lifecycle API testsets ─────────
@@ -168,11 +171,13 @@ include(joinpath(@__DIR__, "suite", "canvas_stores_and_plots.jl"))
 include(joinpath(@__DIR__, "suite", "gating_views.jl"))
 # ── The observer's add_gate — POST /api/gating/pop/add-gate (one proposed gate, additive only) ───
 include(joinpath(@__DIR__, "suite", "gating_add_gate.jl"))
+include(joinpath(@__DIR__, "suite", "gating_summary_raw.jl"))
 include(joinpath(@__DIR__, "suite", "split_reorient.jl"))
 include(joinpath(@__DIR__, "suite", "follow_rule_api.jl"))
 # ── The observer's add_cluster_pops — POST /api/gating/pop/add-cluster-pops (a grouping of a run) ───
 include(joinpath(@__DIR__, "suite", "gating_add_cluster_pops.jl"))
 include(joinpath(@__DIR__, "suite", "gating_cluster_refine.jl"))
+include(joinpath(@__DIR__, "suite", "gating_stats_pooled.jl"))
 # ── Project-ops testsets (lab log, chain, rename, delete, object find) ──
 # Six testsets covering the mutation/discovery API a project owner reaches for: lab log,
 # chain create (create-only + validated) + rename, set rename, project delete, delete-label-set
@@ -339,6 +344,7 @@ include(joinpath(@__DIR__, "suite", "bidir_push_writer.jl"))
 # Part 4): Markdown entries with snapshot-per-revise history + attached captureIds.
 include(joinpath(@__DIR__, "suite", "bidir_blackboard.jl"))
 include(joinpath(@__DIR__, "suite", "blackboard_run_review.jl"))
+include(joinpath(@__DIR__, "suite", "blackboard_plot_notes.jl"))
 
 # ── VN P3b pop tree + BIDIR landscape testsets ──────────────────
 # Five testsets: /api/gating/pop-tree breadcrumb + labelsVersion pin (VN P3b — drift banner),

@@ -71,3 +71,72 @@ harness_track_table(img, vn) =
 harness_qc_codes(img, vn) =
     [string(f["code"]) for f in something(read_qc(img, "tracking.track_measures", vn),
                                           Dict("findings" => []))["findings"]]
+
+# One row per cell (a detection), sorted by track then frame: `track_id` indexes the planted tracks and
+# `centroid_t + 1` the frame within one, so a planted per-frame truth lines up row for row.
+harness_cells(img, vn) =
+    sort!(label_props(img_label_props_path(img, vn)) |> as_df, [:track_id, :centroid_t])
+
+# What the behaviour module page sends for a 2-state HMM over one points segmentation (spec defaults are
+# filled by `run_task`, but a `required` measure list has to be given).
+harness_hmm_params(vn; num_states = 2) = Dict{String,Any}(
+    "pops" => ["$vn/_tracked"], "modelMeasurements" => ["live.cell.speed", "live.cell.angle"],
+    "numStates" => num_states)
+
+"""
+Import planted cells (one detection each, frame 0) as points segmentation `vn`, then write the planted
+markers onto that same table as obs columns `m01`…`m20` (a points import has no intensities; this is the
+plan's `add_obs` route, not a second h5ad writer). Returns the cells sorted by label with `kind` added:
+`track_id` is the planted cell's index, so the truth lines up whatever order the rows were imported in.
+"""
+function harness_marker_cells!(img, field, vn::AbstractString; order = nothing, scale = Dict{Int,Float64}())
+    tracks = [PlantedTrack(:cell, reshape(field.xy[i, :], 1, 2), (;)) for i in axes(field.xy, 1)]
+    csv = tracks_csv(joinpath(mktempdir(), "$(vn).csv"), tracks; order = order)
+    harness_run("tracking.importCsvTracks", img, Dict(
+        "mode" => "create", "outputValueName" => vn, "csvPath" => csv, "template" => "trackmate"))
+    cells = sort!(label_props(img_label_props_path(img, vn)) |> as_df, :label)
+    df = DataFrame("label" => cells.label)
+    for j in 1:PLANTED_N_MARK
+        df[!, marker_name(j)] = field.M[cells.track_id, j] .* get(scale, j, 1.0)
+    end
+    label_props(img_label_props_path(img, vn)) |> add_obs(df) |> save!
+    cells.kind = field.kind[cells.track_id]
+    cells
+end
+
+"""A population's members as planted cell indices (`track_id`), sorted."""
+harness_pop_ids(img, vn, pop) = sort(Int.(pop_df(img, "flow", [pop]; value_name = vn).track_id))
+
+"""
+Import `tracks` as points segmentation `vn` and write each cell's kind as marker `m01` (= `m02`): the
+index of `tracks[i].kind` in `kinds`, so a gate on m01 × m02 around `k` selects kind `k`. Returns the
+cells sorted by label with `.kind`.
+"""
+function harness_kind_cells!(img, tracks::Vector{PlantedTrack}, vn::AbstractString, kinds; order = nothing)
+    csv = tracks_csv(joinpath(mktempdir(), "$(vn).csv"), tracks; order = order)
+    harness_run("tracking.importCsvTracks", img, Dict(
+        "mode" => "create", "outputValueName" => vn, "csvPath" => csv, "template" => "trackmate"))
+    cells = sort!(label_props(img_label_props_path(img, vn)) |> as_df, :label)
+    code = Float64[findfirst(==(tracks[t].kind), kinds) for t in cells.track_id]
+    label_props(img_label_props_path(img, vn)) |> add_obs(DataFrame("label" => cells.label, "m01" => code, "m02" => code)) |> save!
+    cells.kind = [tracks[t].kind for t in cells.track_id]
+    cells
+end
+
+"""A gate per kind on `vn`: population `/<kind>` holds the cells whose m01 code is that kind's."""
+function harness_kind_gates!(img, vn::AbstractString, kinds)
+    m = PopulationTree(pop_type = "flow", value_name = vn)
+    for (k, kind) in enumerate(kinds)
+        add_pop!(m, string(kind); gate = RectangleGate("m01", "m02", k - 0.5, k + 0.5, k - 0.5, k + 0.5))
+    end
+    save_pop_tree!(m, img._dir)
+end
+
+"""Column `col` of the points table `vn`, indexed by planted cell (`track_id` in `cells`), not by row."""
+function harness_by_plant(img, cells, vn::AbstractString, col::AbstractString)
+    t = label_props(img_label_props_path(img, vn)) |> select_cols([col]) |> as_df
+    of_label = Dict(zip(t.label, t[!, col]))
+    out = Vector{Any}(undef, nrow(cells))
+    for row in eachrow(cells); out[row.track_id] = of_label[row.label]; end
+    out
+end

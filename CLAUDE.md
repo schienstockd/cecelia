@@ -1,6 +1,8 @@
 # Cecelia Feijoa — Project Guide
 
-Cecelia is an immunological image analysis tool (Nature Communications 2025).
+Cecelia: measure, group, track and compare cells in tissue and time-lapse images, with a record of how every number was made (Nature Communications 2025).
+**Scope** — what is in, what is out, how a request gets in: [README → Scope](README.md#scope). The
+object model decides scope, not the field: don't default to immunology or intravital framing.
 Stack: **Julia** (backend/WS server) · **Vue 3 + TypeScript** (frontend, WebGPU browser viewer) · **Python** (analysis env: cellpose/btrack/scanpy)
 
 ## How to read the docs without burning the context window
@@ -66,7 +68,7 @@ sed -n '1918,2137p' docs/UI.md       # then read only the section you need
 | [`docs/RELEASING.md`](docs/RELEASING.md) | Release *policy*: when to tag, rc-vs-release-vs-milestone, pre-1.0 versioning, cutting checklist |
 | [`docs/USER_REPORTS.md`](docs/USER_REPORTS.md) | **A user sent a bug report** — private intake repo, triage against `main`, public issues, reply. Follow it for any report |
 | [`docs/PROVENANCE.md`](docs/PROVENANCE.md) | How this software was built and how we know it works — field context, per-subsystem validation record, attribution + publication position. Longer version of the README's *How this software was built* section |
-| [`docs/FUTURE.md`](docs/FUTURE.md) | **Deliberately deferred**: known-better alternatives, non-goals, work gated on a trigger that may never fire |
+| [`docs/FUTURE.md`](docs/FUTURE.md) | **Non-goals**: built, measured or decided against — don't rebuild these |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Temporary forward goals: phases + post-v1 backlog. Consult before starting a new phase |
 | [`docs/MILESTONES.md`](docs/MILESTONES.md) | Append-only ledger of what landed and how it was packaged. Add an entry at each freeze/release |
 
@@ -79,8 +81,10 @@ sed -n '1918,2137p' docs/UI.md       # then read only the section you need
   as `docs/TODO.md` → *Title*. **From code, prefer a permanent reference** — a `docs/<AREA>.md` section
   or a `docs/todo/X_PLAN.md` path, which cannot dangle when the work ships. There's a routing table at
   the top of TODO.md — check it before adding an entry.
-- **`docs/FUTURE.md` — nobody should act on it.** A deliberate non-goal, or something conditional on a
-  trigger that may never fire. **A fact worth recording that nobody should act on is not a TODO item.**
+- **`docs/FUTURE.md` — don't rebuild these.** Only something built, measured or decided against, with
+  a dated decision by the maintainer or a measurement. Work waiting on a trigger goes in the owning plan's
+  *Decisions*; a real gap is a TODO item. **A fact worth recording that nobody should act on is not a TODO
+  item** — and not a FUTURE entry either, unless someone decided it.
 - **`docs/todo/*_PLAN.md` — parked plans.** A standalone design doc for a feature too big for a TODO
   item: locked decisions + a phased build sequence + cross-file architecture. Created when a feature
   needs real design before/while building, when a topic is paused but the thinking must be preserved,
@@ -279,7 +283,8 @@ bad-param case), the fixture conventions and the enforced fixture size cap are i
 Tests must **not** depend on the dev projects dir — use the committed `test-data/` fixtures via
 `fixture_path(...)` + `have_fixture(...)`. Enforced on the Python side by
 `test_dev_dir_leakage_convention.py` (no `CECELIA_DEV_DIR` reads, no `cecelia_conf()["dirs"]
-["projects"]` reads, no hardcoded `~/cecelia*/dev/projects/` paths).
+["projects"]` reads, no hardcoded projects-dir paths). This is about tests only: sessions read the
+projects dir freely (see *Dev dir config*).
 
 **A test whose assertions depend on a property of the data (µm, still vs movie, markers, regions, 2D)
 asks for it — `fixture_for(:cells, :calibrated, …)` — and gets a fixture that has it, or none. None →
@@ -304,7 +309,7 @@ don't run `--remove` unasked. [`docs/DEV.md`](docs/DEV.md) → *Removing worktre
 pre-existing, a sibling you left) gets an issue, not just a line in the PR description:
 `pixi run agent-found -- --where <path:line> --body-file <file>`: the file's first line is the
 title (what is wrong, where), the rest says what happens, what's right and how you saw it. (Keep
-the title in the file: pixi's task parser breaks on an apostrophe in a quoted argument.) The weekly judge takes it in, verifies it, and a fix
+the title in the file: pixi's task parser breaks on an apostrophe in a quoted argument.) The nightly fix window takes it in, verifies it, and a fix
 run or the maintainer picks it up; the issue closes with the bug. Then put its `#number` on the PR
 line. A recital finding you ship with needs only its slug there (the judge already sweeps it); a
 choice kept on purpose says why (by design, or the `docs/todo` plan that holds it). The Bash guard
@@ -447,6 +452,12 @@ CECELIA_DEV_DIR=~/cecelia-feijoa/dev
 `init_cecelia!` reads it automatically — no env var export needed; the `CECELIA_DEV_DIR` env var still
 overrides it. `config_dir()` in `app/src/config.jl` is the **one resolver**: explicit arg →
 `CECELIA_DEV_DIR` env → `.env` → `~/.cecelia` (installed-app default). Don't re-derive the path.
+
+**The lab projects are readable.** Their directory is `[dirs] projects` in `<dev dir>/custom.toml`
+(`grep -A3 '^\[dirs\]' ~/cecelia-feijoa/dev/custom.toml`). Read and `find` it with plain commands,
+and run checks on real movies against temp copies (lab data is never committed). Don't `cat .env` to
+find a path: auto mode denies it as a secrets read. A denial blocks that one command, not the
+directory, so retry the read on its own before writing "can't access" anywhere.
 
 ```bash
 pixi run dev     # supervises BOTH the Revise backend (:8080) AND the frontend — ONE command

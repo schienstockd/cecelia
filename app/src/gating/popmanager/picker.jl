@@ -66,6 +66,20 @@ plot_pop_types(pop_type::PopTypeArg, granularity::AbstractString)::Vector{String
     granularity == "track" ? unique(String[pop_type, "track"]) : String[pop_type]
 
 """
+    live_where_tracked(load_map; tracked = (img, vn) -> is_tracked(img; value_name = vn)) -> Function
+
+Wrap a picker `load_map(img, vn, pt)` so `live` yields `nothing` on a segmentation with no tracks. Use
+it wherever `live` means PER TRACK — a track-granularity summary plot and the board-spec validator:
+there `live` evaluates the flow gates one point per track, and an untracked segmentation has no tracks,
+so the plot fails (`column "pop" not found`, #2945). Do NOT use it where `live` is the cell-gate token
+(the cell-granularity picker, `population_accept_groups`, `population_scope_groups`): there an
+untracked segmentation's gates are exactly what should be listed.
+"""
+live_where_tracked(load_map::Function;
+                   tracked::Function = (img, vn) -> is_tracked(img; value_name = vn)) =
+    (img, vn, pt) -> (pt == "live" && !tracked(img, vn)) ? nothing : load_map(img, vn, pt)
+
+"""
     plot_population_groups(imgs, value_names_for, load_map, pop_types) -> Vector{NamedTuple}
 
 Build the summary-canvas picker list: populations available across `imgs`, grouped by segmentation

@@ -95,7 +95,9 @@ function _mr_entries(proj::CciaProject, uids)
     end
     out
 end
-_mr_row_entries(row, ents) = [e for id in get(row, "taskIds", String[]) for (_, e) in get(ents, id, Tuple{String,Any}[])]
+# A row's run-log entries: its `taskIds` (one run per image, the newest), plus, for a hand correction,
+# every earlier done session on the same images and label set (`_mr_correction_sessions`)
+_mr_row_entries(row, ents) = [e for id in _mr_correction_sessions(row, ents) for (_, e) in get(ents, id, Tuple{String,Any}[])]
 
 # A row's `cite` (task citation DOIs) as text — a list or a string
 _mr_cite(row) = (c = get(row, "cite", ""); c isa AbstractVector ? join(string.(c), "; ") : string(something(c, "")))
@@ -144,7 +146,8 @@ the images adds a line to `checks` (the report's *Check before use*), not to the
 function _mr_step_sentence(row, entries, n::Int, refs::Vector{String}, defined::Set{String},
                            checks::Vector{String} = String[])::String
     fn = string(get(row, "task", ""))
-    text = isempty(fn) ? nothing : _mr_methods_text(fn, entries, something(get(row, "spread", nothing), Dict{String,Any}()))
+    text = isempty(fn) ? nothing : something(_mr_correction_text(fn, entries),
+        _mr_methods_text(fn, entries, something(get(row, "spread", nothing), Dict{String,Any}())), Some(nothing))
     text === nothing && (text = _mr_plain_text(row))
     extras = String[]
     m = match(r"^(\d+)/(\d+)$", string(get(row, "images", "")))
@@ -157,6 +160,8 @@ function _mr_step_sentence(row, entries, n::Int, refs::Vector{String}, defined::
     isempty(ai) || push!(extras, "started by $ai")
     code = methods_custom_code_phrase(_rl_get(e, "source", nothing) for e in entries)
     isempty(code) || push!(extras, code)
+    env = methods_env_phrase(_rl_get(e, "env", nothing) for e in entries if run_entry_status(e) == "done")
+    isempty(env) || push!(extras, env)
     nums = Int[]
     for d in split(_mr_cite(row), "; ")
         d = strip(d); isempty(d) && continue
@@ -353,6 +358,7 @@ function methods_report(proj::CciaProject; image_uids::AbstractVector = String[]
     checks = String[]
     head = length(md)
     append!(md, _mr_data_lines(proj, uids))          # where the images came from, when recorded
+    append!(md, _mr_images_lines(proj, uids))        # their dimensions (methods_sections.jl)
     defined = Set("$(e.value_name)$(e.path)" for e in pops)
     pop_lines, ai_lines = _mr_populations(pops, n)
     isempty(analysis) && push!(md, "No recorded step ran on these images.", "")
@@ -365,6 +371,8 @@ function methods_report(proj::CciaProject; image_uids::AbstractVector = String[]
         isempty(body) && continue
         push!(md, "### $title", "", join(body, title == "Populations" ? "\n\n" : " "), "")
     end
+
+    append!(md, _mr_models_lines(analysis, ents))     # models trained or applied (methods_sections.jl)
 
     # what the record says the reader must look at before using the text — under the banner, once each
     isempty(checks) || splice!(md, head+1:head, ["**Check before use:**", "", ("- " .* unique(checks))..., ""])

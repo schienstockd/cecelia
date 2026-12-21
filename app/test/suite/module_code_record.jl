@@ -95,6 +95,102 @@ end
     end
 end
 
+# A symlink the OS refuses (Windows without developer mode) skips the symlink half, not the suite.
+_try_symlink(target, link) = try symlink(target, link; dir_target = true); true catch; false end
+
+@testset "a plugin's shared package is hashed whole: extensions, data tables, symlinked folders" begin
+    root = joinpath(mktempdir(), "plugins")
+    py   = joinpath(root, "p", "python"); pkg = joinpath(py, "helpers"); mkpath(pkg)
+    write(joinpath(pkg, "__init__.py"), "K = 1\n")
+    ext  = joinpath(pkg, "_fast.cpython-311-x86_64-linux-gnu.so"); write(ext, "ELF v1")
+    tbl  = joinpath(pkg, "thresholds.json"); write(tbl, "{\"t\": 1}")
+    mkpath(joinpath(pkg, "__pycache__")); write(joinpath(pkg, "__pycache__", "x.cpython-311.pyc"), "bc")
+    write(joinpath(pkg, "stale.pyc"), "bc")
+    mkpath(joinpath(py, ".git")); write(joinpath(py, ".git", "HEAD"), "ref: main")
+    names = first.(Cecelia.plugins_python_files(root))
+    @test names == ["@plugins/p/python/helpers/__init__.py",
+                    "@plugins/p/python/helpers/_fast.cpython-311-x86_64-linux-gnu.so",
+                    "@plugins/p/python/helpers/thresholds.json"]
+    h = Cecelia.module_code_hash(Cecelia.plugins_python_files(root))
+    write(ext, "ELF v2")                                         # a rebuilt extension, same version
+    h2 = Cecelia.module_code_hash(Cecelia.plugins_python_files(root)); @test h2 != h
+    write(tbl, "{\"t\": 2}")                                     # a changed lookup table
+    @test Cecelia.module_code_hash(Cecelia.plugins_python_files(root)) != h2
+
+    # a package developed in a checkout elsewhere and symlinked in: Python imports through the link
+    dev = mktempdir(); write(joinpath(dev, "core.py"), "V = 1\n")
+    if _try_symlink(dev, joinpath(py, "devpkg"))
+        _try_symlink(dev, joinpath(dev, "loop"))                 # a cycle must end, not recurse forever
+        files = Cecelia.plugins_python_files(root)
+        @test "@plugins/p/python/devpkg/core.py" in first.(files)
+        @test count(n -> endswith(n, "core.py"), first.(files)) == 1
+        hs = Cecelia.module_code_hash(files)
+        write(joinpath(dev, "core.py"), "V = 2\n")
+        @test Cecelia.module_code_hash(Cecelia.plugins_python_files(root)) != hs
+    else
+        @test_skip "symlinks not permitted here"
+    end
+end
+
+@testset "a hand-dropped step hashes the plugin packages it can import and its own symlinked folders" begin
+    # the module sits in an inner folder that happens to be called `modules`: the plugins its runner
+    # imports are still the ones `run_py` puts on PYTHONPATH (`plugins_dir()`), not `<inner>/plugins`
+    cfg  = mktempdir()
+    cat  = joinpath(cfg, "modules", "lab", "modules", "customY"); mkpath(cat)
+    jl   = joinpath(cat, "step.jl"); write(jl, "# h\n")
+    write(joinpath(cat, "step_run.py"), "import helpers\n")
+    spec = joinpath(cat, "step.json")
+    write(spec, JSON3.write(Dict("fun_name" => "x", "label" => "x", "resource_pool" => "cpu",
+                                 "scope" => "image", "params" => [])))
+    pname = "mcr-plug-$(rand(100000:999999))"                    # a fresh plugin in the hermetic config dir
+    proot = joinpath(Cecelia.plugins_dir(), pname)
+    @test !ispath(proot)
+    hp = joinpath(proot, "python", "helpers"); mkpath(hp)
+    @test joinpath(proot, "python") in Cecelia.plugin_python_dirs()   # on the runner's PYTHONPATH
+    helper = joinpath(hp, "__init__.py"); write(helper, "K = 1\n")
+    # a decoy under the inner `modules/plugins`: not on PYTHONPATH, so it must not stand in for the real one
+    mkpath(joinpath(cfg, "modules", "lab", "modules", "plugins", "d", "python"))
+    fn = "customY.step$(rand(1000:9999))"
+    Cecelia._LOADING_SOURCE[] = (; path = jl, tier = Cecelia.TIER_USER, plugin = nothing)
+    try register_task!(fn, _TestCustomTask(); spec = spec) finally Cecelia._LOADING_SOURCE[] = nothing end
+    Cecelia._CUSTOM_MODULES_MTIME[jl] = mtime(jl)
+    proj = mktempdir()
+    try
+        s = Cecelia.task_source_stamp(fn; bank_in = proj)
+        # the plugin's helper is in the hash, but not in the module's own file list or its banked copy
+        @test s["files"] == ["step.jl", "step.json", "step_run.py"]
+        @test !isdir(joinpath(proj, s["snapshot"], "@plugins"))
+        write(helper, "K = 2\n")                                  # the plugin is reinstalled with a new helper
+        s2 = Cecelia.task_source_stamp(fn)
+        @test s2["sha256"] != s["sha256"]
+        @test !Cecelia._reuse_source_same(s, s2)
+
+        # the module's own package, symlinked from a checkout: its edits are this step's code, and the
+        # banked copy holds the code itself, not a link to a file that moves on
+        dev = mktempdir(); devf = joinpath(dev, "m.py"); write(devf, "M = 1\n")
+        if _try_symlink(dev, joinpath(cat, "mypkg"))
+            s3 = Cecelia.task_source_stamp(fn; bank_in = proj)
+            @test "mypkg/m.py" in s3["files"]
+            banked = joinpath(proj, s3["snapshot"], "mypkg", "m.py")
+            @test !islink(banked) && read(banked, String) == "M = 1\n"
+            write(devf, "M = 2\n")
+            @test Cecelia.task_source_stamp(fn)["sha256"] != s3["sha256"]
+            @test read(banked, String) == "M = 1\n"
+            # a symlinked FILE is banked as its content too
+            lf = joinpath(dev, "single.py"); write(lf, "S = 1\n"); symlink(lf, joinpath(cat, "single.py"))
+            s5 = Cecelia.task_source_stamp(fn; bank_in = proj)
+            b5 = joinpath(proj, s5["snapshot"], "single.py")
+            @test !islink(b5) && read(b5, String) == "S = 1\n"
+        else
+            @test_skip "symlinks not permitted here"
+        end
+    finally
+        Cecelia._unregister_task!(fn)
+        delete!(Cecelia._CUSTOM_MODULES_MTIME, jl)
+        rm(proot; recursive = true, force = true)
+    end
+end
+
 @testset "lineage and the methods report name a step that ran custom code" begin
     src = Dict{String,Any}("tier" => "hand-dropped", "file" => "step.jl", "sha256" => "abcdef1234567890" * "0"^48)
     @test Cecelia.methods_custom_code_phrase([src, src]) == "custom code `step.jl` (sha256 abcdef123456)"

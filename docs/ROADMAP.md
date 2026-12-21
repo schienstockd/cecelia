@@ -3,7 +3,7 @@
 **Status: temporary goal-setting.** This is a lightweight direction sketch, not a contract — it
 gets rewritten as priorities shift. The *durable* record of what actually landed (and was packaged)
 lives in [`docs/MILESTONES.md`](MILESTONES.md). Fine-grained backlog is [`docs/TODO.md`](TODO.md);
-deliberately-deferred alternatives are [`docs/FUTURE.md`](FUTURE.md).
+non-goals are [`docs/FUTURE.md`](FUTURE.md).
 
 Guiding constraints (do not violate): the **language boundary** (Vue = UI, Julia = orchestration +
 stats + gating + API, Python = image I/O + ML; no fourth language) and the **layer boundary**
@@ -16,7 +16,7 @@ stats + gating + API, Python = image I/O + ML; no fourth language) and the **lay
 The processing + analysis spine is working end-to-end in the new stack:
 
 - **Import** (OME-TIFF/Zarr, bf2raw, MIP) → **Segment** (Cellpose) → **Track** (btrack: `track_id`
-  + lineage) → **Track measures** (celltrackR port in `tasks/tracking/track_measures.jl`:
+  + lineage) → **Track measures** (celltrackR methods, `tasks/tracking/track_measures.jl`:
   per-cell `live.cell.*` and per-track `live.track.*` aggregates → companion `{vn}__tracks.h5ad`).
 - **Gating + population manager** — Julia-native engine, hierarchy with indentation, cell **and**
   track populations, one-point-per-track gating (`pop_type="track"`), napari linked-brushing,
@@ -43,7 +43,7 @@ smoothing). States written as **numeric integer codes** (fast to gate/filter, au
 categorical); transitions as **categorical strings**. Set-scope wiring (`task_scope`,
 `run_task(imgs)`, `task:run` `imageUids`, `BehaviourModule` TaskRunner + `labelPropsColsSelection`
 widget) landed too and is reused by Phase 2. **Dropped** (no-ops): `skipTimesteps`/`subtrackOverlap`
-+ `seed` → `docs/FUTURE.md` → *Temporal downsampling / overlapping tracklets for behaviour*. **Not yet:** `hmmHybrid` standalone (transitions already does cross-model
++ `seed`; the capability came back as `trackMeasures` → **Window (min)** (`docs/TRACKING.md` → per-cell measures). **Not yet:** `hmmHybrid` standalone (transitions already does cross-model
 hybrid), `createPseudotime` (stretch), interpretive state relabelling (deferred to clustering).
 
 Original design notes (kept for reference):
@@ -143,4 +143,4 @@ more segmentation (Mesmer/donblo/watershed/blob/iLEE/branching), more cleanup
 (drift/AF/N2V/stripe/registration/filters), spatial analysis (neighbours/contacts/regions/meshes/
 distances), classifiers (object + pixel), signal peaks, flow (FCS) import, model training (N2V),
 region clustering, infra (HPC offload, mflux backup, launchpad), more import (Xenium/cellToLocation,
-normalise/rescale/crop/split). See `docs/TODO.md` and `docs/FUTURE.md`.
+normalise/rescale/crop/split). See `docs/TODO.md`.

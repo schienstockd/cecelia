@@ -682,7 +682,7 @@ group, newer entries come first (id encodes a sortable timestamp; `profile` sort
 Case-insensitive substring over title + entry body. Not semantic search — a v1 that's cheap at
 the sizes this store reaches (Blackboard bodies are capped at 100 KiB per entry, and there are on
 the order of tens per project). PROJECT_MEMORY_PLAN Decision 4. If substring stops surfacing what
-sessions actually need, semantic is the FUTURE.md follow-up; the endpoint shape stays.
+sessions actually need, semantic search is the follow-up; the endpoint shape stays.
 
 `snippet` is ±_BB_SEARCH_SNIPPET_HALF chars around the first match in whichever field matched;
 for a title-only match the snippet is the (possibly truncated) title itself. Unreadable meta.json
@@ -790,6 +790,8 @@ refresh picks it up. PROJECT_MEMORY_PLAN Decision 3.
 
 Additive-write from Claude's side: allow-listed in the MCP client so a session can retire a thread
 it has finished with, but never delete an entry (delete stays user-driven, per Part 4's discipline).
+A note on a plot (`plotNote`, `blackboard_plot_notes.jl`) is the exception: only the user changes its
+status, so a Claude call gets 409.
 """
 function api_blackboard_status(body_bytes::Vector{UInt8})
     body = _parse_body(body_bytes)
@@ -810,6 +812,10 @@ function api_blackboard_status(body_bytes::Vector{UInt8})
     if prev == status
         return 200, JSON3.write((; ok = true, status = status, unchanged = true))
     end
+    # A note on a plot is the user's to resolve (WORKBENCH_PLAN step 3): Claude writes notes, never
+    # closes one, so a call from a Claude session that would change one's status is refused.
+    haskey(meta, "plotNote") && get(author_stamp(), "via", "") == "claude" &&
+        return 409, JSON3.write((; error = "only the user resolves a note on a plot"))
 
     ts = string(Dates.now())
     _write_bb_meta!(uid, id;

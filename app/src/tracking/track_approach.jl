@@ -9,7 +9,7 @@
 # not to one partner. Read it that way.
 
 # The contacts column grammar `<pt>.cell.<kind>#<target>` for readers that need the pop type and
-# target back (`_CONTACT_RE` in analysis_runs.jl is `contact_col_regex("contact")`). Name-class
+# target back (`_CONTACT_RE` in tasks/spatialAnalysis/contact_targets.jl is `contact_col_regex("contact")`). Name-class
 # checks like `_SPATIAL_NUMERIC_MEASURE` (track_props.jl) only test membership and keep their own.
 contact_col_regex(kind::AbstractString) = Regex("^([A-Za-z]+)\\.cell\\.$(kind)#(.+)\$")
 
@@ -53,7 +53,7 @@ end
     step_approach(t, d) -> Vector{Float64}
 
 Per-step approach speed (µm/min) for one track: `−Δd / Δt`, positive = closing in. Assigned to the step's
-ENDPOINT cell, like `step_speeds` (celltrackR `increment.cell.id`), so cell 1 is `NaN`. `t` is physical
+ENDPOINT cell, like `step_speeds`, so cell 1 is `NaN`. `t` is physical
 time, so a bridged frame gap divides by the real interval. A non-finite distance on either side gives
 `NaN` (no target meshed at that timepoint, or the cell has no distance).
 """

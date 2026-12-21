@@ -22,7 +22,8 @@ Invoked by `app/src/tasks/clustTracks/cluster.jl` via a params JSON. Params:
   uIDs, valueNames      per-row segment tags (parallel to X rows)
   labels                per-row track_id (== the per-track table's obs label index)
   resolution, normaliseAxis, normaliseToMedian, maxFraction, normalisePercentile,
-  normalisePercentileBottom, transformation, logBase, createUmap, usePaga, pagaThreshold, randomState
+  normalisePercentileBottom, transformation, logBase, transformCols (feature names; absent = all),
+  createUmap, usePaga, pagaThreshold, randomState
   reversePath           root the path at the high end of DC1 instead of the low end
   axesOutPath           where to write the behaviour-axes metadata (axis names, root) for Julia
 
@@ -77,6 +78,7 @@ def run(params):
         percentile_bottom=script_utils.get_param(params, "normalisePercentileBottom", default=0.0),
         transformation=script_utils.get_param(params, "transformation", default="NONE"),
         log_base=script_utils.get_param(params, "logBase", default=0),
+        transform_cols=params.get("transformCols"),   # None = every feature
         create_umap=script_utils.get_param(params, "createUmap", default=True),
         use_paga=script_utils.get_param(params, "usePaga", default=False),
         paga_threshold=script_utils.get_param(params, "pagaThreshold", default=0.1),

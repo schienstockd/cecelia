@@ -571,7 +571,7 @@ means the whole field moves together) — reported as advisory only, because the
 
 The remaining three are a **track-vis canvas** rather than a correction feature, and want their own
 parked plan before building — MSD and autocorrelation both need Δt aggregation that belongs in Julia
-beside the existing celltrackR ports, not in the browser.
+beside the existing track measures, not in the browser.
 
 ## Cross-file architecture
 

@@ -189,3 +189,15 @@ function _acq_write!(uid::AbstractString, id::AbstractString, set, a::AbstractDi
     _set_review_kiwi_refs!(uid, id, get(a, "review", nothing))
     200, rb
 end
+
+# Re-render the set's plan entry against the set as it is now (no entry = nothing to do). For a writer of
+# what `_acq_entry_md` reads from the set rather than the plan — the experiment design's expectation —
+# so the entry's `Plan:` line doesn't wait for the next plan save. Returns `_acq_write!`'s pair, or nothing.
+function _acq_refresh_entry!(uid::AbstractString, set_uid::AbstractString)
+    id = _acq_entry_for(uid, set_uid)
+    isempty(id) && return nothing
+    set = _cohort_set(uid, set_uid)
+    set isa Tuple && return nothing
+    a = _to_str_dict(_read_bb_meta(uid, id)["acqCheck"])
+    _acq_write!(uid, id, set, a, Cecelia.acq_check(a["plan"], Cecelia.acq_set_facts(set)))
+end

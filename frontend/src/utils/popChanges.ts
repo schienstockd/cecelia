@@ -1,5 +1,6 @@
 import { isClusterColumn } from './clusterMeasure'
 import { popPath, isInSubtree } from './popName'
+import { queryList, type Query } from './api'
 
 // Which populations a gate write changed — THE rule every canvas refreshes by, so a gate write
 // refetches only what shows a changed population (docs/POPULATION.md → *Live updates and manual apply*).
@@ -87,6 +88,23 @@ export function statsToFetch<T>(paths: readonly string[], current: Readonly<Reco
     else kept[p] = current[p]
   }
   return { fetch, kept }
+}
+
+/**
+ * The query of one population's stats read. A tree mirrored to other images (the cluster pages: one
+ * run, one tree, `mirrorUids`) counts over all of them — `imageUids` makes the server sum the images'
+ * counts and parents; a single image asks for its own, in the unchanged shape.
+ */
+export function statsQuery(pop: string, imageUid: string | null, mirrors: readonly string[]): Query {
+  return imageUid && mirrors.length ? { pop, imageUids: queryList([imageUid, ...mirrors]) } : { pop }
+}
+
+/** The Populations panel's scope note on a run-wide (pooled) document: `total` images in the run, of
+ *  which the server counted `counted` (0 = not reported yet). Fewer counted means some were `skipped`
+ *  (no segmentation or no population there), and the note must not claim them. Empty when not pooled. */
+export function pooledNoteText(total: number, counted: number): string {
+  if (total < 2) return ''
+  return counted && counted < total ? `${counted} of ${total} images` : `${total} images`
 }
 
 /** Key of a pop's change counter — segmentation + path. Pop type is left out on purpose: the summary

@@ -137,12 +137,12 @@ Identical schema to the built-in specs in `app/src/tasks/*/*.json` (see
 Optional `"citations": ["10.xxxx/…"]` (bare DOIs) puts the methods your task runs in the `cite` column
 of the Parameters CSV. Every run of a custom task is recorded with where it came from (`source` in the
 run log): `{tier: "plugin", plugin, version, ref, sha256}` for a plugin, read from `plugin.json` and the install
-record, plus a SHA-256 over the step's code files as below and every installed plugin's shared `python/` package (all of them are on the runner's `PYTHONPATH`)
+record, plus a SHA-256 over the step's code files as below and every file of every installed plugin's shared `python/` package (all of them are on the runner's `PYTHONPATH`; compiled extensions and data tables count too, only `__pycache__/`, `*.pyc` and dot-folders are skipped)
 (chain reuse compares it, since a reinstall can keep the version) — still bump `version` when you change behaviour. A hand-dropped module has no version, so its run
 records the code itself: `{tier: "hand-dropped", file, sha256, files, snapshot}`, a SHA-256 over the
 `.jl`, its spec and every `.py` in its folder and below (`<name>_run.py` and any helper or package it
 imports from there, including a subfolder that holds another module's `.jl`, but not another module's
-`<other>_run.py` beside its `.jl`; Python imported from elsewhere is not followed), and a copy of those files in the project at `moduleCode/<sha256>/`
+`<other>_run.py` beside its `.jl`; a symlinked subfolder is followed), plus every installed plugin's shared `python/` package as above, since your runner can `import` those too (other Python imported from elsewhere is not followed), and a copy of the module's own files (not the plugins') in the project at `moduleCode/<sha256>/`
 (it travels with an export). `changedSinceLoad: true` says the `.jl` was edited after it was loaded, so
 the Julia that ran is the loaded one (only a restart loads the edit), and the methods report says so. The analysis lineage lists a
 step's `code`, and the methods report names the file and hash beside the step.
@@ -428,8 +428,9 @@ a package plot by reusing its id.
 dropped at `modules/tracking/`. A plugin directory may be named anything a repo may be named; it is
 not required to be a Julia or Python identifier.
 
-**Name precedence: built-in > hand-dropped > plugin.** Within a tier the first module loaded keeps
-the `fun_name`. A module that loses a clash still loads fine — it just doesn't get the name — so it
+**Name precedence: built-in > hand-dropped > plugin.** Within a tier the module with the earlier path
+keeps the `fun_name` — decided by path, not by which loaded first, so a long-lived task runner that
+loaded the two files in a different order still picks the same winner as a freshly started server. A module that loses a clash still loads fine — it just doesn't get the name — so it
 reports `ok` in the module list and appears instead in the **clashes** list, which names the winner.
 That list is the only place explaining why a task is absent from the UI.
 
@@ -456,7 +457,14 @@ it straight from disk, no network and no GitHub. That copy is the SOURCE the pub
 mirrored from at release time, so on a checkout it is the newest by definition; going via GitHub means
 editing a file, pushing it, and pulling the same file back, with a window in which the two disagree.
 That window has already produced a task form three commits stale while the fix sat in the same
-worktree. (Then restart the server — a replaced `.jl` cannot be swapped into a running session.)
+worktree. (Then restart the server — a replaced `.jl` cannot be swapped into a running session. With
+the task runner on, also press Restart on its row: a server restart adopts the runner, which keeps the
+old handler. The reply's `runnerRestartRequired` drives that hint, and until then the runner refuses
+to run the updated task, so it runs in the backend with the current handler instead.)
+
+**An install, update or remove is refused while one of the plugin's tasks is running** — or still to
+run in a running chain, whose later steps are not tasks yet — in the backend or on the runner. All of
+them delete the plugin folder, which would pull `_run.py` out from under the run.
 
 > **A plugin is not sandboxed.** Its Julia is `Base.include`d into `Cecelia` with full access to your
 > machine, exactly like a module you dropped in yourself. Installing one is trusting whoever wrote it.
@@ -504,11 +512,12 @@ methods report names the file and its hash.
   same `sha256` as the imported run's, which shows the code is the one that travelled. Check the name is
   free first: nothing refuses a copy by hand, and copying over another project's module changes what that
   project's next run does.
-- **On the Workbench.** A finished run is a unit (`add_to_workbench` `analysis` with `name` and `run`, or
-  **+ Plot… → Kept analysis**): its figures and tables (`GET /api/analyses/file`, only the files its
+- **On the Workbench and on boards.** A finished run is a unit (`add_to_canvas` `analysis` with `name`
+  and `run`, optional `file`, or **+ Plot… → Kept analysis**) and a board slot (`add_analysis_board`, the
+  same fields and checks, `kept_run_slot_state`; Send to board takes it along): its figures and tables (`GET /api/analyses/file`, only the files its
   `_run.json` lists), when it ran, the first 8 characters of its code's `sha256`, Methods for its images,
   and rerun, which opens the module's page and is off while the module is not installed here.
-- **Before it is kept.** A figure or table still in scratch can be shown too (`add_to_workbench`
+- **Before it is kept.** A figure or table still in scratch can be shown too (`add_to_canvas`
   `scratch` with `file`): a **Scratch** unit, not kept, never sent to a board, gone when scratch is
   swept (`GET /api/scratch/file`, `Cecelia.scratch_file`; `docs/todo/SCRATCH_VIEWS_PLAN.md` → S1).
 

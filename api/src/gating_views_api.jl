@@ -19,7 +19,7 @@ const _CELLS_OUT_COLOUR = "#ff2bd6"
 
 # ── GET /api/gating/plot-image ──────────────────────────────────────────────────
 # ?projectUid&imageUid&valueName&x&y[&pop][&xt…&yt… as plotmeta]
-# → { png, n, x:{channel, title, transform, extent}, y:{…}, gates:[{path, colour, kind, …display coords}] }
+# → { png, n, x:{channel, title, transform, extent}, y:{…}, gates:[{path, colour, kind, …display coords, raw}] }
 # Axes as the Gate page draws them by default: raw 0 → the WHOLE segmentation's max (so walking down
 # the tree keeps the scale), padded and grown to enclose child-gate edges near the data (`_display_extent`); a gate reaching past the axes is clipped
 # in the picture and stated in full in `gates`.
@@ -31,10 +31,22 @@ function api_gating_plot_image(req::HTTP.Request)
     x = get(q, "x", ""); y = get(q, "y", "")
     (isempty(x) || isempty(y)) && return _gerr(400, "x and y required")
     pop = get(q, "pop", ROOT)
-    r = _gate_plot_picture(img, vn, q, x, y, pop,
-                           (m, pt, xt, yt, raw) -> _child_gate_outlines(m, pop, x, y, xt, yt; parent_raw = raw))
+    r = _gate_plot_picture(img, vn, q, x, y, pop, (m, pt, xt, yt, raw) -> _with_raw_outlines(
+        _child_gate_outlines(m, pop, x, y, xt, yt; parent_raw = raw),
+        _child_gate_outlines(m, pop, x, y, LinearTransform(), LinearTransform(); parent_raw = raw)))
     r isa Tuple && return r
     200, JSON3.write(r)
+end
+
+# Each outline with its geometry in raw values beside it (`raw`): the same outlines resolved on linear
+# axes, so a rule gate's cut is the one it found here. The tick labels are raw; gate coordinates are not.
+function _with_raw_outlines(outlines, linear)
+    lin = Dict(o["path"] => o for o in linear)
+    for o in outlines
+        l = get(lin, o["path"], nothing)
+        l === nothing || (o["raw"] = filter(kv -> !(kv.first in ("path", "colour")), l))
+    end
+    outlines
 end
 
 # The gate plot of `pop` on this image as a PNG + the numbers that go with it, or an error response
@@ -46,7 +58,7 @@ function _gate_plot_picture(img, vn, q, x, y, pop, gates_for; map_hook = nothing
     pt = read_pop_type(img, vn, pop, "flow")     # cell gates — or `live` for a derived `_tracked` set
     pin = _labels_version_pin(q)                 # the session labels pin, as the browser plot honours it
     m = _live_map(img, vn, pt; labels_version = pin, map_hook)
-    (is_root(pop) || has_pop(m, pop)) || return _pop_not_found(m, pop)
+    (is_root(pop) || has_pop(m, pop)) || return _pop_not_found(m, pop; img)
     xt = _axis_transform(q, "x"); yt = _axis_transform(q, "y")
     xt, yt = _auto_axes(q, img, vn, "flow", x, y, xt, yt; labels_version = pin)   # unparameterised → the channel's own, as on the GUI plot
     rxv, ryv = _plot_xy(img, vn, "flow", x, y, ROOT, xt, yt; labels_version = pin)
@@ -164,7 +176,7 @@ end
 
 # ── GET /api/gating/cells-image ─────────────────────────────────────────────────
 # ?projectUid&imageUid&valueName&pop[&pops=/a,/a/b][&t][&z=k|lo-hi][&region=x0,y0,x1,y1][&channels=0,2]
-#  [&imageVersion][&maxPx]
+#  [&imageVersion][&maxPx][&popType]
 # → { png, t, sizeT, z, region, imageVersion, pop, parent, inside, outside, colours:{inside, outside} }
 #   or, with `pops`: { …, pops:[{path, colour, atT}] }
 # One timepoint in the saved viewer contrast; the segmentation's outlines at that t. With `pop`: the
@@ -173,7 +185,8 @@ end
 # list a parent before its children), nothing else outlined — the viewer's look. `z` is one plane or
 # a range (its max; default the whole stack's max); `region` crops to native pixels (x1/y1 exclusive),
 # upscaled so a cell's outline can be judged. Outlines are per z-plane, so a cell spanning several
-# planes shows as stacked rings. Counts are cells (table rows) at that t.
+# planes shows as stacked rings. Counts are cells (table rows) at that t. Populations of any type —
+# gates, cluster and region pops, side by side — each found under the type that holds its path.
 function api_gating_cells_image(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     pu = get(q, "projectUid", ""); iu = get(q, "imageUid", "")
@@ -182,9 +195,22 @@ function api_gating_cells_image(req::HTTP.Request)
     vn = _resolve_vn(img, get(q, "valueName", ""))
     multi = _query_list(q, "pops")
     pop = get(q, "pop", isempty(multi) ? ROOT : first(multi))
-    m = _live_map(img, vn, read_pop_type(img, vn, pop, "flow"))   # `live` for a derived `_tracked` set
+    # Any pop type (#3139): each path is read under the type that holds it — `popType` if given, else
+    # discovered (a gate, a cluster or region pop, `live` for a derived `_tracked` set), as gate_stats.
+    maps = Dict{String,Any}()
+    map_of = Dict{String,Any}()
     for p in (isempty(multi) ? [pop] : multi)
-        (is_root(p) || has_pop(m, p)) || return _pop_not_found(m, p)
+        pt = _read_pop_type(q, img, vn, p)
+        # a track or branch population's members are track / branch ids, not cell labels to outline
+        Cecelia.pop_type_info(pt).grain === :cell ||
+            return _gerr(422, "$p is a $pt population (tracks or branches, not cells) — this view draws " *
+                              "cell populations; gate_stats reads it")
+        m = get!(() -> _live_map(img, vn, pt), maps, pt)
+        if !(is_root(p) || has_pop(m, p))
+            return isempty(get(q, "popType", "")) ? _pop_not_found_in(_pop_paths_any_type(img, vn), p) :
+                                                    _pop_not_found(m, p; img, any_type = true)
+        end
+        map_of[p] = m
     end
     lp = img_labels_path(img, vn)
     isdir(lp) || return _gerr(404, "No label store on disk for $vn")
@@ -202,6 +228,7 @@ function api_gating_cells_image(req::HTTP.Request)
                              "imageVersion" => isempty(ivn) ? "active" : ivn)
     colours = Dict{Int,RGB{N0f8}}()
     if isempty(multi)
+        m = map_of[pop]                                  # a population's parent is in its own map
         parent = is_root(pop) ? ROOT : m.pops[pop].parent
         inside = Set{Int}(Int.(cells_in_pop(m, pop)))
         in_parent = Int.(cells_in_pop(m, parent))
@@ -214,6 +241,7 @@ function api_gating_cells_image(req::HTTP.Request)
     else
         listed = Any[]
         for p in multi
+            m = map_of[p]
             hex = is_root(p) ? _CELLS_IN_COLOUR : m.pops[p].colour
             c = hex_to_rgb(hex); ls = Int.(cells_in_pop(m, p))
             for l in ls; colours[l] = c; end
@@ -331,13 +359,13 @@ function api_gating_examples(req::HTTP.Request)
     m = _live_map(img, vn, "flow")
     pop = _wstr(body, "pop", "")
     if !isempty(pop)
-        has_pop(m, pop) || return _pop_not_found(m, pop)
+        has_pop(m, pop) || return _pop_not_found(m, pop; img)
         parent = m.pops[pop].parent
         gate = m.pops[pop].gate
         members = Set{Int}(Int.(cells_in_pop(m, pop)))
     else
         parent = let p = strip(_wstr(body, "parent", ROOT)); is_root(p) ? ROOT : String(p) end
-        (is_root(parent) || has_pop(m, parent)) || return _pop_not_found(m, parent)
+        (is_root(parent) || has_pop(m, parent)) || return _pop_not_found(m, parent; img)
         gate, gerr = _proposed_gate(get(body, "gate", nothing), img, vn)
         gerr === nothing || return _gerr(422, "pop, or parent + gate, required: " * gerr)
         members = nothing

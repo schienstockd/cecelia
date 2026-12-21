@@ -36,12 +36,11 @@
 // Then `pixi run doc-fixture` (fixture.mjs) copies the shot sets' lab images and creates their
 // profiles; a shot names those by key, and runs as its `profile` (default: `default`).
 
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromium, commit, findChromium, repo } from '../lib/chromium.mjs'
-import { closeDialogs, land, openProject, refuseSlotZero, selectProfile, settle, signIn, vue } from '../lib/app_page.mjs'
+import { chromium, commit, findChromium, repo, viewerArgs } from '../lib/chromium.mjs'
+import { closeDialogs, land, openProject, openViewerWindow, refuseSlotZero, selectProfile, settle, signIn, vue } from '../lib/app_page.mjs'
 
 const dir = join(repo, 'user-docs', 'shots')
 const { SHOT_SETS } = await import(pathToFileURL(join(dir, 'index.ts')).href)
@@ -79,23 +78,9 @@ function selector(anchor) {
 const loc = (page, anchor) => { const [s, n] = selector(anchor); return page.locator(s).nth(n) }
 
 // ── the pop-out viewer ───────────────────────────────────────────────────────────────────────────
-// WebGPU draws only in a HEADED Chromium with ANGLE on Vulkan (X11 through Xwayland); headless gets no
-// adapter or loses the device (GUIDE_SCREENSHOTS_PLAN, T3 and *Viewer shot recipe*). A shot with
-// `viewer` therefore runs in its own headed browser: it opens a window on the workstation's screen.
-const VIEWER_ARGS = ['--enable-unsafe-webgpu', '--ozone-platform=x11', '--use-angle=vulkan',
-  '--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan', `--window-size=${VIEWPORT.width},${VIEWPORT.height}`,
-  ...secondScreen()]
-
-/** Put the headed window on a non-primary monitor (`xrandr --listmonitors`), out of the way of whoever
- *  is working on the main one; nothing when there is only one screen or no xrandr. */
-function secondScreen() {
-  try {
-    const m = execFileSync('xrandr', ['--listmonitors'], { encoding: 'utf-8' }).split('\n')
-      .map(l => l.match(/^\s*\d+:\s+\+(\*?)\S+\s+\d+\/\d+x\d+\/\d+\+(\d+)\+(\d+)/)).filter(Boolean)
-    const other = m.find(x => x[1] !== '*')
-    return other ? [`--window-position=${other[2]},${other[3]}`] : []
-  } catch { return [] }
-}
+// WebGPU draws only in a HEADED Chromium (`viewerArgs`, scripts/lib/chromium.mjs): a shot with `viewer`
+// therefore runs in its own headed browser, which opens a window on the workstation's screen.
+const VIEWER_ARGS = viewerArgs(VIEWPORT)
 
 /** A partial view for the viewer window showing this image, through the route MCP `set_viewer_view`
  *  uses (the window answers it); the reply is the view as it landed, with the lens. */
@@ -108,10 +93,7 @@ const viewRequest = (page, projectUid, imageUid, view) => page.evaluate(async b 
  *  a plane with cells, reset view, contrast reset then auto (retried: auto on not-yet-loaded zeros
  *  saturates white), 2 px outlines, Segmentation on. */
 async function viewerReady(page, base, projectUid, imageUid, v, problems) {
-  await page.goto(`${base}/#/viewer-window?project=${projectUid}&image=${imageUid}`)
-  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
-  if (!(await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()))))
-    throw new Error('no WebGPU adapter: the viewer needs a headed Chromium on a display')
+  await openViewerWindow(page, base, projectUid, imageUid)
   // no lens: the last shot's pin is saved with the image (restored once it is read), and its chip covers
   // the controls; a shot that wants one pins it once the view is set
   await page.locator('[aria-label="View mode"]').waitFor({ state: 'attached', timeout: 90000 })

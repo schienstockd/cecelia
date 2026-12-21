@@ -27,6 +27,10 @@ lie closer than that along their whole shared edge read as one — the neck test
 Sections that touch only in places (the usual case) still come apart. A higher threshold tightens the
 foreground and opens such gaps.
 
+**Limit:** each channel's glass is one level, read from the slide edge. Glass whose brightness ramps
+across the scan (uneven illumination, not flat-field corrected) reads its ramp as noise, and its
+bright side can come out as a tissue; flat-field correct such a scan first.
+
 Tissues are numbered in reading order (rows top to bottom, left to right within a row), so the
 preview's numbers are the output images' numbers.
 """
@@ -125,12 +129,61 @@ def _tissue_level(c, scanned, cut):
     return float(np.percentile(c[scanned], 99.5))
 
 
+#: The glass/tissue cut is never below the glass level plus this many of its noise SDs.
+GLASS_CUT_SD = 5.0
+#: Rounds of re-reading the glass below a raised cut (`_glass_cut`); it settles in two or three.
+GLASS_CUT_ROUNDS = 5
+#: An edge frame with less than this share of its pixels below Otsu's cut is tissue, not glass, and
+#: sets no floor (`_glass_cut`).
+GLASS_FRAME_MIN_SHARE = 0.1
+
+
+def _glass_stats(rim, cut):
+    """`(bg, sd)` of the edge frame's pixels at or below `cut` (all of them when none is): median and
+    MAD-scaled SD. When the MAD is 0 (over half the glass one value: low-count integer glass, or a
+    background-subtracted channel's floor of exact zeros) the pile says nothing about the spread: the SD
+    is the RMS distance from the median of the glass off it, so neither a zero SD nor one diluted by the
+    pile leaves the cut's floor inside the noise."""
+    glass = rim[rim <= cut]
+    glass = glass if glass.size else rim
+    bg = float(np.median(glass))
+    sd = 1.4826 * float(np.median(np.abs(glass - bg)))
+    if sd > 0:
+        return bg, sd
+    off = glass[glass != bg] - bg
+    return bg, float(np.sqrt(np.mean(off * off))) if off.size else 0.0
+
+
+def _glass_cut(rim, cut):
+    """`(cut, bg, sd)`: the channel's glass/tissue cut, raised to at least `GLASS_CUT_SD` noise SDs
+    above the glass, and the glass level and noise SD read from the edge frame `rim` below it.
+
+    Otsu splits two comparable classes; when the tissue covers a fraction of a percent of the slide
+    (a 1 mm² biopsy on a 20 × 20 mm scan) the glass noise itself is the better split and Otsu's cut
+    falls inside it. The glass read below such a cut is its lower half, so the floor is re-read below
+    the raised cut until it stops moving. A cut already above the floor (tissue of any real share) is
+    kept, so a section along the edge still cannot pass for glass. An edge frame with under
+    `GLASS_FRAME_MIN_SHARE` of its pixels at or below the cut has no glass to read (tissue fills the
+    field, touching every side): no floor, the cut is Otsu's."""
+    bg, sd = _glass_stats(rim, cut)
+    if rim.size == 0 or float(np.mean(rim <= cut)) < GLASS_FRAME_MIN_SHARE:
+        return cut, bg, sd
+    for _ in range(GLASS_CUT_ROUNDS):
+        floor = bg + GLASS_CUT_SD * sd
+        if floor <= cut:
+            break
+        cut = floor
+        bg, sd = _glass_stats(rim, cut)
+    return cut, bg, sd
+
+
 def tissue_signal(planes):
     """`planes` [C, Y, X] → one [Y, X] float map, 0 on glass, towards 1 on tissue. Fluorescence:
     tissue is brighter than the glass.
 
     Each channel is measured above its own glass level — the median of the slide-edge frame's pixels
-    below the channel's Otsu cut, so a section that runs along the edge cannot pass for glass —
+    below the channel's cut (`_glass_cut`: Otsu's, never inside the glass noise), so a section that
+    runs along the edge cannot pass for glass —
     scaled to its tissue's typical level (`_tissue_level`: dust cannot set it, however much of the
     slide it covers), clipped to 1, and averaged over the channels. A channel whose contrast is under
     `MIN_CONTRAST_SD` noise SDs of the edge is left out, so a blank or offset channel cannot lift the
@@ -162,10 +215,7 @@ def tissue_signal(planes):
         lo = float(vals.min())
         off = vals[vals > lo] - lo
         cut = lo + (float(np.expm1(threshold_otsu(np.log1p(off)))) if off.size else 0.0)
-        glass = rim[rim <= cut]
-        glass = glass if glass.size else rim
-        bg = float(np.median(glass))
-        sd = 1.4826 * float(np.median(np.abs(glass - bg)))
+        cut, bg, sd = _glass_cut(rim, cut)
         hi = _tissue_level(c, scanned, cut) - bg
         if hi <= 0:
             continue

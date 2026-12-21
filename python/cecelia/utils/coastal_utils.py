@@ -749,6 +749,11 @@ class CoastalUtils(SegmentationUtils):
             # a local-maximum WINDOW, so it must be a whole number of pixels and at least 3
             seed_size=max(3, int(round(self.px_from_um(self.entry_param(model_params, 'seedSize'))))),
             prob_threshold=float(self.entry_param(model_params, 'probThreshold')),
+            # 0 = off: coastal's None keeps the outline at prob_threshold, today's behaviour
+            outline_threshold=float(self.entry_param(model_params, 'outlineThreshold')) or None,
+            # 'affinity' = where growth meets (today); 'watershed' = along the image's dark valley
+            boundary_mode=str(self.entry_param(model_params, 'boundaryMode')),
+            boundary_sigma=self.px_from_um(self.entry_param(model_params, 'boundarySmoothing')),
             embedding_blur_sigma=self.px_from_um(self.entry_param(model_params, 'embeddingBlurSigma')),
             prob_blur_sigma=self.px_from_um(self.entry_param(model_params, 'probBlurSigma')),
             seed_blur_sigma=self.px_from_um(self.entry_param(model_params, 'seedBlurSigma')),
@@ -841,9 +846,19 @@ class CoastalUtils(SegmentationUtils):
                                       value_range=(0.0, PROJECTION_MAX),
                                       flow_cache=flow_cache, window_offset=window_offset)
 
-    def _match_3d(self, planes, stitch_threshold):
+    def _match_3d(self, planes, model_params):
+        """Join per-plane labels into 3D objects with coastal's one joining rule (`link_planes`):
+        best IoU, plus the small-piece rule when `stitchCover` > 0. The piece cap is an area, so it
+        converts here. Only the spec's 0 means no cap (coastal's None): a set cap smaller than a
+        pixel is 1 px, not 0 px, or a tighter cap would join more."""
         from coastal.utils import match_masks_3d
-        return match_masks_3d(planes, stitch_threshold=stitch_threshold)
+        cap_um2 = float(self.entry_param(model_params, 'stitchCoverMaxArea'))
+        max_area = max(1, self.px_area_from_um2(cap_um2)) if cap_um2 > 0 else None
+        return match_masks_3d(
+            planes,
+            stitch_threshold=float(self.entry_param(model_params, 'stitchThreshold')),
+            stitch_cover=float(self.entry_param(model_params, 'stitchCover')),
+            stitch_cover_max_area=max_area)
 
     # ── Prediction ────────────────────────────────────────────────────────────
 
@@ -899,7 +914,7 @@ class CoastalUtils(SegmentationUtils):
             PREDICT_WORKERS, n_z,
             lambda z: np.asarray(inference.predict_frame(*features[z])[1]).astype(self.LABEL_DTYPE))
 
-        matched = self._match_3d(planes, float(self.entry_param(model_params, 'stitchThreshold')))
+        matched = self._match_3d(planes, model_params)
         return np.stack(matched).astype(self.LABEL_DTYPE)
 
     @staticmethod

@@ -238,6 +238,53 @@ function run_chain(proj::CciaProject, image_uids::Vector{String};
         _save_run!(run)
     end
 
+    _register_active_chain!(run)
+    try
+        _run_chain_nodes!(proj, run, ordered_nodes, overrides; on_log, on_cancel_check)
+    finally
+        _unregister_active_chain!(run)
+    end
+    run
+end
+
+# ── Chains running in THIS process ────────────────────────────────────────────
+#
+# A chain's later steps are not tasks yet — they are submitted as earlier ones finish — so neither
+# `list_tasks()` nor the runner's run-id claims (resumes only) say that a running chain is still going
+# to call some fun_name. A plugin removal needs exactly that: deleting a plugin under a chain that has
+# not reached its step yet makes that step fail as "Unknown task" partway through the run.
+const _ACTIVE_CHAIN_RUNS      = Dict{String,ChainRun}()
+const _ACTIVE_CHAIN_RUNS_LOCK = ReentrantLock()
+
+_register_active_chain!(run::ChainRun) =
+    (lock(_ACTIVE_CHAIN_RUNS_LOCK) do; _ACTIVE_CHAIN_RUNS[run.id] = run; end; nothing)
+_unregister_active_chain!(run::ChainRun) =
+    (lock(_ACTIVE_CHAIN_RUNS_LOCK) do; delete!(_ACTIVE_CHAIN_RUNS, run.id); end; nothing)
+
+"""
+    active_chain_funs() -> Vector{String}
+
+The fun_names of the steps that the chains running in THIS process have not settled yet on at least
+one image (pending, queued, running or waiting), sorted and unique. A step settled everywhere will not
+call its task again, so it does not hold a plugin. Served by the runner on `/chains` as `funs`.
+"""
+function active_chain_funs()::Vector{String}
+    runs = lock(_ACTIVE_CHAIN_RUNS_LOCK) do; collect(values(_ACTIVE_CHAIN_RUNS)); end
+    funs = Set{String}()
+    for run in runs
+        lock(run._lock) do
+            for n in run.template_snapshot.nodes
+                n.after_live && continue   # a "Queue after" step runs nothing itself
+                any(s -> haskey(s, n.id) && !(s[n.id].status in NODE_TERMINAL),
+                    values(run.image_states)) && push!(funs, n.fn)
+            end
+        end
+    end
+    sort!(collect(funs))
+end
+
+function _run_chain_nodes!(proj::CciaProject, run::ChainRun, ordered_nodes, overrides;
+                           on_log::Function, on_cancel_check::Function)
     # Build predecessor map for incremental nodes (upstream node_id per incremental node)
     direct_preds = Dict{String, Vector{String}}(n.id => String[] for n in ordered_nodes)
     for e in run.template_snapshot.edges
@@ -284,8 +331,7 @@ function run_chain(proj::CciaProject, image_uids::Vector{String};
     # over the run's sets: every step that finished on some image, plus the sets' gates. Skipped on a
     # cancelled run (the user stopped it; a half-run cohort judges nothing). Never throws.
     _is_cancelled() || chain_cohort_qc!(proj, run.image_uids, _chain_done_funs(run); on_log)
-
-    run
+    nothing
 end
 
 # The fns of the steps that finished (:done) on at least one image — what the end-of-run cohort QC checks.
@@ -314,9 +360,15 @@ end
 # so a replay that is not a faithful one is visible in the log (both records are in the two run.json).
 function _log_replay_drift(src::ChainRun, run::ChainRun, on_log::Function)
     isnothing(src.node_params) && return
+    src_nodes = Dict(n.id => n for n in src.template_snapshot.nodes)
     for (nid, now) in something(run.node_params, Dict{String,Any}())
         was = get(src.node_params, nid, nothing)
         (was isa AbstractDict && now isa AbstractDict) || continue
+        # the source's record is stamped with its spec defaults: a key it lacks is a param added since,
+        # which it ran as its `absentDefault` (as `_mr_node_params` reads it). A "Queue after" node's
+        # record is unstamped and is read as stored.
+        n = get(src_nodes, nid, nothing)
+        (n === nothing || n.after_live) || (was = run_params_as_ran(n.fn, was))
         for k in sort!(collect(union(keys(was), keys(now))))
             a, b = get(was, k, nothing), get(now, k, nothing)
             isequal(a, b) && continue

@@ -45,13 +45,15 @@ function _write_clust_features!(props_path::AbstractString, suffix::AbstractStri
                                 at::AbstractString = string(Dates.now()),
                                 params::AbstractDict = Dict{String,Any}(),
                                 refines::Union{Nothing,AbstractDict} = nothing,
-                                pop_fractions::Union{Nothing,AbstractDict} = nothing)
+                                pop_fractions::Union{Nothing,AbstractDict} = nothing,
+                                transform_cols::Union{Nothing,AbstractVector} = nothing)
     entry = Dict{String,Any}("features" => features, "partOf" => part_of,
                              "family" => String(family), "labels" => Dict{String,Any}(labels), "at" => String(at))
     behaviour_axes === nothing || (entry["behaviourAxes"] = behaviour_axes)
     isempty(params) || (entry["params"] = Dict{String,Any}(params))   # CLUSTER_REFINE_PLAN Decision 3
     refines === nothing || (entry["refines"] = refines)               # …and Decision 1 (cluster_refine.jl)
     pop_fractions === nothing || (entry["popFractions"] = pop_fractions)
+    transform_cols === nothing || (entry["transformCols"] = transform_cols)   # the features logged, when not all
     put_props_sidecar_entry!(_clustfeatures_path(props_path), _clustfeatures_key(suffix, family), entry)
 end
 
@@ -77,6 +79,31 @@ function prune_stale_clustfeatures!(props_path::AbstractString; on_log = _ -> no
            "re-run the clustering to restore them")
     drop_props_sidecar_keys!(_clustfeatures_path(props_path), raw, stale)
     stale
+end
+
+# The cluster QC funs per table, with the pop type whose obs-column prefix each one's runs write there.
+const _CLUSTER_QC_FUNS = Dict(:cell  => ("clustPops.cluster" => "clust", "clustRegions.cluster" => "region"),
+                              :track => ("clustTracks.cluster" => "trackclust",))
+
+"""
+    prune_stale_cluster_qc!(img, vn; table=:cell, on_log) -> nothing
+
+The QC counterpart of `prune_stale_clustfeatures!`: remove the cluster QC on segmentation `vn` whose run
+is gone from its `table` (`:cell` — cell clusters and regions; `:track` — track clusters, read off the
+per-track table). Each per-run `{vn}.{suffix}` record whose `{family}.{suffix}` column is gone goes, and
+the legacy bare-`vn` record (`write_cluster_qc!` before per-run keys) once no column of that family is
+left (`prune_stale_run_qc!`). Every path that drops cluster columns calls it: a run delete, a re-measure,
+the correction composite's restore, a track-measures rebuild, a re-track, a track-set delete.
+"""
+function prune_stale_cluster_qc!(img, vn::AbstractString; table::Symbol = :cell, on_log = _ -> nothing)
+    tpath = table === :track ? (s -> img_track_props_path(img, s)) : (s -> img_label_props_path(img, s))
+    for (fun, pop_type) in _CLUSTER_QC_FUNS[table]
+        prefix = _cluster_measure_prefix(pop_type)
+        prune_stale_run_qc!(img, vn, (fun,); table_path = tpath, on_log,
+                            live = (cols, k) -> prefix * k in cols,
+                            any_live = cols -> any(c -> startswith(c, prefix), cols))
+    end
+    nothing
 end
 
 """
@@ -246,6 +273,7 @@ function _clustfeatures_axes(props_path::AbstractString, suffix::AbstractString;
     part = _clustfeatures_part_of(e, own_uid)
     (chans_of === nothing || isempty(part)) && return a
     chans = _run_chans(chans_of, part, props_path, suffix, family)
+    shadow = _props_real_cols(props_path)
     out = Dict{String,Any}(String(k) => v for (k, v) in a)
     axes = get(out, "axes", nothing)
     axes isa AbstractVector || return out
@@ -256,7 +284,8 @@ function _clustfeatures_axes(props_path::AbstractString, suffix::AbstractString;
         top isa AbstractVector && (d["top"] = map(top) do t
             t isa AbstractDict || return t
             tt = Dict{String,Any}(String(k) => v for (k, v) in t)
-            haskey(tt, "feature") && (tt["feature"] = only(canonical_channel_columns([string(tt["feature"])], chans)))
+            haskey(tt, "feature") && (tt["feature"] = only(canonical_channel_columns([string(tt["feature"])], chans;
+                                                                                    shadow = shadow)))
             tt
         end)
         d
@@ -280,7 +309,21 @@ function _clustfeatures_features(props_path::AbstractString, suffix::AbstractStr
     chans_of === nothing && return feats
     part = _clustfeatures_part_of(e, own_uid)
     (isempty(part) || !any(c -> _split_channel_column(c) !== nothing, feats)) && return feats
-    canonical_channel_columns(feats, _run_chans(chans_of, part, props_path, suffix, family))
+    canonical_channel_columns(feats, _run_chans(chans_of, part, props_path, suffix, family);
+                              shadow = _props_real_cols(props_path))
+end
+
+# The table's real columns (vars + obs): a legacy raw feature is never renamed to one of them — a
+# channel called `area` would otherwise read back as the morphology column (`canonical_channel_columns`).
+# A per-track table also takes its cell table's: `track_props` builds `area.mean` on read from the cell
+# column `area`, which wins over a channel alias, so a channel `area` must not become `area.mean` either.
+function _props_real_cols(props_path::AbstractString)::Vector{String}
+    cols(p) = isfile(p) ? (lp = label_props(p);
+                           vcat(col_names(lp; data_type = :vars), col_names(lp; data_type = :obs))) : String[]
+    tail = "$(TRACK_PROPS_SUFFIX).h5ad"
+    endswith(props_path, tail) || return cols(props_path)
+    # the cell table beside it, `{vn}.h5ad` (img_track_props_path's own naming, read backwards)
+    vcat(cols(props_path), cols(chopsuffix(props_path, tail) * ".h5ad"))   # MAINT-EXEMPT: no img here to resolve it from
 end
 
 """

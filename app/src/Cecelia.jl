@@ -76,7 +76,7 @@ export img_filepath, img_zero_dir, img_project_dir, img_project_uid, img_physica
        image_included, IMAGE_EXCLUDED_REASON, ImageRating, RATING_NONE, RATING_GOOD, RATING_CAUTION,
        parse_image_rating
 export img_axes, img_has_time
-export meta_int, meta_float, meta_str, derived_source_uid, crop_source
+export meta_int, meta_float, meta_str, derived_source_uid, derived_sources, crop_source
 export img_label_props_dir, img_label_props_path, img_track_props_path, img_track_value_names, img_value_names, img_has_value_name, resolve_value_name, resolve_version
 export img_labels_dir, img_labels_path, img_label_files
 export img_spatial_graph_dir, img_spatial_graph_path, img_spatial_graph_suffixes
@@ -99,7 +99,7 @@ export cohort_qc_summary_lines, cohort_has_outliers
 export cohort_has_answer, cohort_reply, cohort_check!, chain_cohort_qc!, cohort_state, stamp_cohort_check!
 export gating_qc!, gating_qc_findings, gating_value_names, gating_qc_summary_lines
 export ClaimScope, claim_record_table, claim_checks, CLAIM_REL_TOLERANCE, claim_min_p_paired, claim_min_p_unpaired, claim_unit_attrs
-export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates
+export read_run_log, run_log_row, run_pop_reads, append_run_log!, run_log_path, run_log_params_for_output, run_entry_output_name, run_entry_status, run_entry_ran, run_entry_format, read_run_log_archive, read_run_log_history, run_log_archive_path, run_provenance, run_inputs, run_replaces, run_write_check, run_gates
 export open_run_log!, close_run_log!, reap_run_log!, skip_run_log!, set_hand_check!, RUN_LOG_RUNNING, RUN_LOG_INTERRUPTED, RUN_LOG_SKIPPED
 export run_author, run_env_of, read_run_env
 export RequestCancelledError, with_request_cancel, request_cancelled, check_request_cancelled
@@ -132,7 +132,7 @@ export apply_transform, invert_transform, transform_spec, transform_from_spec, t
 export transform_kind, transform_collapses, effective_transform
 export Gate, RectangleGate, PolygonGate, SliceGate, QuadrantGate, quadrant_of, gate_group,
        RangeGate, BisectorGate, ValleyRule, valley_cut, FollowRule, follow_mode
-export inside, inside_t, point_in_polygon, gate_channels, gate_spec, gate_from_spec, project_gate, project_point
+export inside, inside_t, point_in_polygon, gate_channels, gate_spec, gate_from_spec, project_gate, project_point, gate_raw
 export Density2D, density_2d, axis_summary, grid_summary
 
 # ── Population manager ─────────────────────────────────────────────────────────
@@ -149,7 +149,7 @@ export is_reserved_pop_name, DERIVED_POP_PREFIX, derived_pop_paths, tracked_pop_
 export GATING_POP_TYPES, is_gating_pop_type, STORED_POP_TYPES, CLUSTER_POP_TYPES, TRACK_FAMILY_POP_TYPES
 export POP_TYPE_REGISTRY, POP_TYPE_PROBE_ORDER, PopTypeInfo, pop_type_info, pop_tree_type
 export SPATIAL_UNIT_PX, SPATIAL_UNIT_UM, is_spatial_axis, has_spatial_gate
-export flatten_pop_tree, plot_pop_types, plot_population_groups
+export flatten_pop_tree, plot_pop_types, plot_population_groups, live_where_tracked
 export is_track_pop, pop_category, population_scope_groups, population_accept_groups
 export AGGREGATED_POP_NAME, ensure_filter_pop!
 export pop_at, has_pop, pop_paths, direct_children, descendants, topo_order
@@ -216,7 +216,8 @@ export CciaTask
 export validate_params, ParamValidationError
 export _task_from_fun_name, task_scope
 export task_requires_axes, task_requires_scale, task_missing_scale, task_applies, task_applicability_reason, TaskApplicabilityError
-export register_task!, load_custom_modules!, custom_modules_dir, custom_modules_report
+export register_task!, load_custom_modules!, custom_modules_dir, custom_modules_report,
+       custom_task_stale_error, custom_modules_stale
 export register_param_validator!, validate_param, param_validator_keys, PARAM_VALIDATORS
 export custom_task_clashes
 export plugins_dir, plugin_roots, plugin_name_of, read_plugin_manifest, plugin_version_warning
@@ -282,7 +283,7 @@ export RUNNER_PROTOCOL, runner_serve, runner_identity, runner_emit
 export RunnerHandle, runner_launch!, runner_stop!, runner_ping, runner_alive, runner_subscribe!
 export runner_submit, runner_cancel, runner_tasks, runner_recent, runner_logs, runner_pools, runner_set_pool_limit
 export runner_set_task_workers, runner_reload_modules
-export runner_submit_chain, runner_cancel_chain, runner_continue_chain, runner_chain_runs
+export runner_submit_chain, runner_cancel_chain, runner_continue_chain, runner_chain_runs, runner_chain_funs
 
 # ── Chain event bus ───────────────────────────────────────────────────────────
 export subscribe_chain_events!, unsubscribe_chain_events!
@@ -300,7 +301,7 @@ export load_chain_run
 export run_chain
 export continue_chain_node!, continue_parked_on_disk!, chain_run_parked_here, task_manual, manual_check
 export chain_from_history, chain_preflight, history_params_table, board_export_provenance, board_designs, gate_file_edits
-export methods_report, methods_ai_phrase, history_params_csv, methods_measure_phrase, methods_pop_phrase
+export methods_report, methods_ai_phrase, methods_env_phrase, history_params_csv, methods_measure_phrase, methods_pop_phrase
 export chain_run_ro_crate, chain_run_ro_crate_files, chain_run_ro_crate_zip, write_stored_zip, crc32_ieee
 export chain_node, make_chain
 
@@ -363,11 +364,14 @@ include("plotting/stats.jl")
 include("plotting/image_metrics.jl")   # per-image sidecar metrics → summary plots (SPATIAL_PATTERN_PLAN D8)
 include("plotting/edge_profile.jl")    # a measure along the signed distance to a region edge
 include("plotting/pop_positions.jl")   # every cell at its position, tagged by population (popPositions plot)
-include("tracking/track_metrics.jl")     # `Track` + per-track measures (celltrackR ports; the task + windows read them)
+include("tracking/track_types.jl")      # `Track` + its axis order (the measures, windows and task read it)
+include("tracking/motility/steps.jl")     # the step table + per-step values (docs/TRACKING.md → Track measure definitions)
+include("tracking/motility/measures.jl")  # per-track measures (same spec)
 include("tracking/track_props.jl")
 include("tracking/track_correction.jl")   # manual track edit ops + journal (pure; used by the task)
+include("tracking/motility/ensemble.jl")  # MSD, autocorrelation, plane angle, drift test, cell pairs (same spec)
 include("tracking/track_headings.jl")     # per-movie heading circular stats (radiatR port; the battery reads it)
-include("tracking/track_diagnostics.jl")  # celltrackR QC battery (pure; the plot AND the task QC)
+include("tracking/track_diagnostics.jl")  # track QC battery roll-up (pure; the plot AND the task QC)
 include("tracking/track_windows.jl")      # fixed-duration (tracklet) measures (pure; used by trackMeasures)
 include("tracking/track_approach.jl")     # approach toward a contacts target (pure; used by trackMeasures)
 include("tracking/track_cohort.jl")       # (images × population) grouping for the two track plots
@@ -449,6 +453,7 @@ include("tasks/gate/manual_gate.jl")
 include("tasks/segment/import_labels.jl")
 include("tasks/segment/correct.jl")     # manual label correction — pairs with `label_correction.jl`
 include("tasks/segment/carry_over_sidecars.jl")  # per-run sidecars the carry-over saves + restores
+include("tasks/segment/stale_run_qc.jl")  # QC of the runs a rebuilt cell table lost (`prune_stale_cell_run_qc!`)
 include("tasks/segment/carry_over.jl")  # obs carry-over across measureLabels in the correction composite
 include("tasks/tracking/bayesian_tracking_steps.jl")
 include("tasks/tracking/bayesian_tracking.jl")
@@ -552,6 +557,7 @@ include("ai/lineage.jl")
 include("analysis_export_provenance.jl")   # after ai/lineage.jl and tasks/chain.jl (`_parse_tkey`)
 include("ai/methods_text.jl")          # a step as a sentence: `methodsText`, value phrases, references
 include("ai/methods_populations.jl")   # how the populations were defined, for the Methods report
+include("ai/methods_sections.jl")      # versions, hand corrections, Images and Models sections
 include("ai/methods_report.jl")   # after analysis_export_provenance.jl: the draft Methods section
 include("stored_zip.jl")          # a stored-method ZIP writer (the RO-Crate download)
 include("ai/ro_crate.jl")         # after ai/methods_report.jl: a chain run as a Workflow Run Crate
@@ -565,10 +571,10 @@ include("ai/labarchives.jl")   # before briefing.jl — session_briefing calls l
 include("ai/briefing.jl")
 export analysis_lineage, board_summaries, populations_summary, measure_summary, behaviour_summary, cluster_summary
 export BoardsDoc, boards_doc_path, normalise_boards, read_boards_doc, write_boards_doc, boards_doc_payload
-export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, board_template_grid,
+export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, spec_on_page, board_template_grid,
        BOARD_VIEWS, BOARD_VIEWS_UNSUPPORTED, board_spec_cluster_suffixes,
        board_slot_areas, board_display_name,
-       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path
+       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path, canvas_pages, unit_page, WORKBENCH_PAGE
 export chains_summary, session_briefing
 export NOTEBOOK_API, repl_api_reference, repl_api_section, write_repl_doc
 export spatial_summary, contact_matrix

@@ -94,8 +94,12 @@
                 # WHICH KIND of scale is the server's answer, through the same `_is_categorical_col`
                 # rule the plots use — so a column that plots as a code set shades as one in the
                 # viewer. Re-deriving it in TypeScript would be a second answer about one column.
-                @test String(got.valueKind) in ("categorical", "numeric")
-                if got.valueKind == "numeric"
+                # (`track`: a track id — each cell its ribbon's colour, no levels, no range)
+                @test String(got.valueKind) in ("categorical", "numeric", "track")
+                @test (got.valueKind == "track") == (c == "track_id")
+                if got.valueKind == "track"
+                    @test got.valueLevels === nothing && got.valueRange === nothing
+                elseif got.valueKind == "numeric"
                     @test got.valueRange !== nothing && length(got.valueRange) == 2
                     @test got.valueRange[1] <= got.valueRange[2]
                     @test got.valueLevels === nothing
@@ -110,7 +114,7 @@
                 # with no kind would silently fall through to the population colour
                 for col in got.colourColumns
                     one = ask("&colourBy=" * HTTP.escapeuri(String(col)))
-                    @test String(one.valueKind) in ("categorical", "numeric")
+                    @test String(one.valueKind) in ("categorical", "numeric", "track")
                 end
             end
             # no colour-by → no kind, no levels, no range: three fields that must not linger
@@ -311,6 +315,18 @@ end
         m3 = ask("projectUid=$(proj.uid)&imageUid=$(img.uid)")
         @test m3.voxelUm[1] ≈ 0.5
         @test m3.spaceUnit == "µm"
+
+        # X in µm, Y in a unit with no known factor: the viewer's bar is sized from X (`voxelUm[1]`,
+        # µm), so it is labelled µm — as the movie's bar of the same image is (`axes = ("X",)`).
+        merge!(img.meta, Dict{String,Any}("PhysicalSizeX" => 0.5, "PhysicalSizeY" => 0.5,
+                                          "PhysicalSizeUnit" => "micrometer", "PhysicalSizeYUnit" => "furlong"))
+        save!(img)
+        m4 = ask("projectUid=$(proj.uid)&imageUid=$(img.uid)")
+        @test m4.voxelUm[1] ≈ 0.5
+        @test m4.spaceUnit == viewer_space_unit(img.meta; axes = ("X",)) == "µm"
+        # …and Y keeps its own name, for the y readout and the ruler (`cursorReadout.ts`)
+        @test m4.spaceUnitY == "furlong"
+        @test m3.spaceUnitY == "µm"
     finally
         old === nothing ? delete!(dirs, "projects") : (dirs["projects"] = old)
     end

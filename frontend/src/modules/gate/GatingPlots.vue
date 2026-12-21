@@ -18,7 +18,7 @@ import { scopeCopy, scopeSetter } from '../../utils/scopeSwitch'
 import { isTrackFamily } from '../../plots/popTypeRegistry'
 import { DOT_R } from '../../plots/density'
 import type { RenderMode } from '../../components/plots/RenderModeToggle.vue'
-import { toggleSelected, narrowToSingle } from '../../utils/selection'
+import { toggleSelected, narrowToSingle, addSelected } from '../../utils/selection'
 import { addBypassingStaging } from '../../utils/manualApplyStaging'
 import { remapPopKeys, watchPopRenames } from '../../utils/popRenameRemap'
 import { watchAppearingTransientPops } from '../../utils/transientPopHighlight'
@@ -244,9 +244,12 @@ const trackLink = computed(() => ({
 // navigation with no per-field wiring (the highlighted pops were resetting on remount). Add an
 // option to the defaults below and it persists automatically — see useViewState.ts.
 const { scope, hl: gHL, lineWidth: gLineWidth, labels: gLabels, fromZero: gFromZero, dotSize: gDotSize,
-        selTracks, trackPops } = useViewState(pageShared, {
+        selTracks, trackPops, hiddenGates } = useViewState(pageShared, {
   scope: 'global' as 'global' | 'local',     // global = one value for every plot; local = active plot only
   hl: [] as string[],                         // global-scope highlighted pop paths
+  // pops whose gate OUTLINE no plot on this page draws (Populations ⋯ → Hide gate). Not scoped: a
+  // hidden gate is hidden on every gate plot. Independent of `hl` (colour); never written to gating/*.json.
+  hiddenGates: [] as string[],
   lineWidth: 1.5, labels: true, fromZero: true,
   // dot radius on the scatters (plots/density DOT_R = the FlowJo speckle). Scoped like every other
   // plot option, so one slider can grow the dots on all plots or just the active one.
@@ -297,6 +300,10 @@ const activeFromZero = computed(() => scope.value === 'global' ? gFromZero.value
 const activeDotSize = computed(() => scope.value === 'global' ? gDotSize.value : (activePanel.value?.state.dotSize ?? DOT_R))
 
 // edits route to the global value or the active plot depending on scope
+// ⋯ → Hide gate / Show gate: the outline only (utils/hiddenGates.ts), page-wide, never the colour
+const setGatesHidden = (paths: string[], hidden: boolean) => {
+  hiddenGates.value = hidden ? [...addSelected(hiddenGates.value, paths)] : hiddenGates.value.filter(p => !paths.includes(p))
+}
 // the ONE selection toggle (utils/selection.ts) — four hosts had a copy of it each
 const toggle = (arr: string[], v: string) => toggleSelected(arr, v)
 
@@ -563,6 +570,7 @@ watchAppearingTransientPops(() => g.transientPaths, (paths) => {
 // (grey) instead of reverting to pseudocolour/contour.
 watchPopRenames(() => g.flat, remap => {
   gHL.value = remapPopKeys(gHL.value, remap)
+  hiddenGates.value = remapPopKeys(hiddenGates.value, remap)
   // an "All gates" plot's group key embeds its parent path: a rename re-keys it (and the stash), so
   // the plot keeps its id and settings instead of being rebuilt; a delete leaves it to drop out
   const regroup = (k: string) => {
@@ -774,7 +782,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
           <GatePairsPanel v-else-if="p.state.kind === 'pairs'" :index="i" :arrange="p.arrange"
                           :active="p.id === activeId" :parent="p.state.parent" :highlight="panelHL(p.state)"
                           :gate-line-width="panelLineWidth(p.state)" :gate-labels="panelLabels(p.state)" :axis-from-zero="panelFromZero(p.state)"
-                          :dot-size="panelDotSize(p.state)"
+                          :dot-size="panelDotSize(p.state)" :hidden-gates="hiddenGates"
                           :ui="p.state" :persist-key="`${panelKey}:${p.id}`"
                           :reload-token="reloadTokenLocal"
                           @activate="activeId = p.id" @update:parent="setParent(p.id, $event)" @remove="remove(p.id)"
@@ -782,7 +790,7 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
           <GatePlotPanel v-else :index="i" :arrange="p.arrange"
                          :active="p.id === activeId" :parent="p.state.parent" :highlight="panelHL(p.state)"
                          :gate-line-width="panelLineWidth(p.state)" :gate-labels="panelLabels(p.state)" :axis-from-zero="panelFromZero(p.state)"
-                         :dot-size="panelDotSize(p.state)"
+                         :dot-size="panelDotSize(p.state)" :hidden-gates="hiddenGates"
                          :ui="p.state" :persist-key="`${panelKey}:${p.id}`"
                          :reload-token="reloadTokenLocal"
                          @activate="activeId = p.id" @update:parent="setParent(p.id, $event)" @remove="remove(p.id)"
@@ -838,10 +846,11 @@ function onReshowReannotate(payload: { captureId: string; frameDataUrl: string; 
                         @toggle="togglePop" @reorder="reorderPops" @update:scope="setScope" />
           <PopulationManager v-else-if="showManager" :selected="selected" :highlighted="activeHL" :scope="scope" :pop-type="props.popType"
                              :line-width="activeLineWidth" :gate-labels="activeLabels" :axis-from-zero="activeFromZero"
-                             :dot-size="activeDotSize"
+                             :dot-size="activeDotSize" :hidden-gates="hiddenGates"
                              :manual-apply="manualApply" :has-staged="hasStaged"
                              :staged-change-count="stagedChangeCount" :reloadable="true"
                              @update:selected="onPickPop" @update:scope="setScope" @toggle-highlight="toggleHighlight"
+                             @set-gates-hidden="setGatesHidden"
                              @update:line-width="setLineWidth" @update:dot-size="setDotSize" @update:gate-labels="setLabels"
                              @update:axis-from-zero="setFromZero" @show-defining-plot="showDefiningPlot"
                              @update:manualApply="manualApply = $event"

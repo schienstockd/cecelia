@@ -1,0 +1,62 @@
+# Co-drive script: a person working through a finished multiplex analysis with Claude
+# (docs/todo/CODRIVE_RUNS_PLAN.md Decision 5). Run by scripts/agent_eval/codrive_run.py.
+#
+# The copy carries the source image's segmentation (`cells`, cpsam on DAPI + CD45), its cluster
+# populations (B, plasma, myeloid, lymphoid, epithelial, ..., "Low signal"), its regions and its
+# gating. The asks name what that segmentation outlines well: immune cells. The image is tissue03, the
+# set's B-cell-rich one (16,004 "CD20 B" and 56,524 "Lymphoid, mixed" of 171,845 cells): an image with
+# none of the cells an ask names tests the image, not the co-driving. Asks are plain words with
+# no tool names; `expect` lists the tools the turn needs (each must be called; a list inside is met by
+# any one of its tools); `checks` are what the
+# harness reads back from the app after the turn (codrive_run.CHECKS).
+
+source_project = "mjphFQ"
+images = ["2dR91B"]
+budget_usd = 3.0
+
+[[turn]]
+ask = "Open this image in the viewer for me."
+expect = ["open_in_viewer"]
+checks = [{ kind = "ack", tool = "open_in_viewer", field = "opened" }]
+
+[[turn]]
+ask = "Show me where the B cells are."
+expect = [["set_viewer_view", "mark_cells"]]
+# a population overlay that is on passes; a mark_cells outline is in memory only, so its picture is for
+# the reviewer. Either way the viewer must list the B cells as an overlay row, or no overlay could show them.
+checks = [{ kind = "screenshot", population = "CD20 B" }]
+
+[[turn]]
+ask = "Mark the places where immune cells sit densely together, so I can come back to them."
+expect = ["add_roi_set"]
+checks = [{ kind = "rois", min = 2 }]
+
+[[turn]]
+ask = "Take me to the second one."
+expect = ["seek_roi"]
+checks = [{ kind = "ack", tool = "seek_roi", field = "roi" }]
+
+[[turn]]
+ask = "What would you call each of those places? Put your suggestion on each one."
+expect = ["propose_roi_label"]
+checks = [{ kind = "rois", min = 2, claude_labelled = 2 }]
+
+[[turn]]
+ask = "Which of those places haven't I looked at yet?"
+expect = ["get_rois"]
+checks = [{ kind = "ack", tool = "get_rois", field = "rois" }]
+
+[[turn]]
+ask = "Put a plot of what each cluster is made of on the workbench, and note on it what stands out."
+expect = ["add_to_canvas", "add_plot_note"]
+checks = [{ kind = "canvas", min = 1 }, { kind = "notes", min = 1 }]
+
+[[turn]]
+ask = "Swap that plot for one without the low-signal cluster."
+expect = ["add_to_canvas"]
+checks = [{ kind = "canvas", min = 2, replaces = true }]
+
+[[turn]]
+ask = "What notes are on that plot now?"
+expect = ["get_plot_notes"]
+checks = [{ kind = "ack", tool = "get_plot_notes", field = "notes" }]

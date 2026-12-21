@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { viewerColormapHex, viewerColormapForHex, CHANNEL_COLORMAP_OPTIONS, distinctChannelHexes, distinctChannelOptions } from './viewerColormap'
+import { cvdSeparation, CVD_TARGET } from './cvd'
+import { viewerColormapHex, viewerColormapForHex, CHANNEL_COLORMAP_OPTIONS, distinctChannelHexes, distinctChannelOptions, distinctChannelHexesEver } from './viewerColormap'
+import { isToggleChannelHex } from './viewerProps'
 
 describe('viewerColormapHex', () => {
   it('maps single-hue channel colormaps', () => {
@@ -68,15 +70,31 @@ describe('CHANNEL_COLORMAP_OPTIONS (batch-movie swatch palette)', () => {
 })
 
 describe('distinctChannelHexes', () => {
-  it('matches the colours the viewer Distinct toggle wrote into a real movie config', () => {
-    // zolIMa fXgbTl "smoothed-with-pops": SHG hidden, channels 2-4 recorded with Distinct on
-    const [, nuc, mem, kat] = distinctChannelHexes(4)
-    expect([nuc, mem, kat]).toEqual(['#3ce26e', '#a862da', '#dec821'])
+  it('opens on green, magenta, cyan, orange: named colours, apart under red-green colour blindness', () => {
+    const lead = distinctChannelHexes(4)
+    expect(lead).toEqual(['green', 'magenta', 'cyan', 'bop orange'].map(n => viewerColormapHex(n)))
+    // every pair a viewer may overlay is told apart on colour alone (cvd.ts: ≥ CVD_TARGET)
+    for (let i = 0; i < lead.length; i++)
+      for (let j = i + 1; j < lead.length; j++) expect(cvdSeparation(lead[i], lead[j])).toBeGreaterThanOrEqual(CVD_TARGET)
+  })
+  it('goes on in golden-angle hues past the first four', () => {
+    const six = distinctChannelHexes(6)
+    expect(six[4]).toMatch(/^#[0-9a-f]{6}$/)
+    expect(new Set(six).size).toBe(6)
   })
   it('is per-index, so the channel count does not move a channel\'s colour', () => {
     expect(distinctChannelHexes(6).slice(0, 4)).toEqual(distinctChannelHexes(4))
   })
   it('labels them distinct 1..n for the movie picker', () => {
     expect(distinctChannelOptions(2).map(o => o.label)).toEqual(['distinct 1', 'distinct 2'])
+  })
+})
+
+describe('distinctChannelHexesEver — a view saved before the CVD-safe lead still reads as the toggle', () => {
+  it('recognises the former golden-angle colour and the current one, not a picked colour', () => {
+    // channel 2 under the former Distinct default (golden-angle hues): #3ce26e
+    expect(isToggleChannelHex('#3CE26E', undefined, distinctChannelHexesEver(1))).toBe(true)
+    expect(isToggleChannelHex(viewerColormapHex('magenta')!, undefined, distinctChannelHexesEver(1))).toBe(true)
+    expect(isToggleChannelHex('#123456', undefined, distinctChannelHexesEver(1))).toBe(false)
   })
 })

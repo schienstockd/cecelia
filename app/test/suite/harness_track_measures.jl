@@ -34,6 +34,9 @@ const _H1_SPEED_CAP  = 3.0               # µm/min: walkers are planted at ≥ 6
         # ── 1. planted effect ─────────────────────────────────────────────────────────────────────
         # fails if a track is lost, split or merged between the CSV and the track table
         @test base.label == collect(1:length(field))
+        # fails if the file's frame numbering is not undone: TrackMate counts from 0, as cecelia does,
+        # so frame 0 must stay frame 0 — off by one, attach mode pairs every spot with the wrong frame
+        @test extrema(harness_cells(img, "pts").centroid_t) == (0, _H1_T - 1)
         walk = findall(==(:walk), kinds)
         # fails if speed is not µm/min: a lost or seconds-vs-minutes frame interval, a pixel size read
         # from the wrong axis, or the plugin's µm → px conversion not undone by the measure

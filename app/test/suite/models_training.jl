@@ -267,33 +267,39 @@ end
     end
 end
 
-@testset "denoise_model_target clears both sibling shapes on overwrite" begin
-    # Retraining `<name>` as perChannel used to leave the previous pooled `<name>.pt` orphaned next
-    # to the new `<name>/` bundle, and the picker showed both rows under the same stem. `overwrite`
-    # now means "one name is one model" — clear whichever shape existed at that stem.
+@testset "denoise_model_target keeps the old model until a run succeeds" begin
+    # Overwrite used to delete the existing `.pt`/`.json` and bundle while resolving the target, before
+    # training started — a refused, crashed or cancelled retrain left the vault without the model.
     td = mktempdir()
     dir = Cecelia.denoise_models_dir(td)
     mkpath(dir)
 
-    # 1) pooled → perChannel: `.pt` + `.json` cleared before the bundle is written.
+    # 1) Resolving an overwrite target deletes nothing (either shape).
     pt   = joinpath(dir, "supX.pt")
     json = joinpath(dir, "supX.json")
-    open(io -> write(io, "stub"), pt, "w")
+    open(io -> write(io, "old"), pt, "w")
     write(json, """{"channels":["a"]}""")
+    bundle = joinpath(dir, "supX")
+    mkpath(bundle)
+    write(joinpath(bundle, "a.pt"), "oldbundle")
     pt_target, bundle_target =
         Cecelia.denoise_model_target("supX"; overwrite = true, want_bundle = true, dev_dir = td)
     @test pt_target == pt
-    @test bundle_target == joinpath(dir, "supX")
-    @test !isfile(pt) && !isfile(json)   # old pooled pair gone
-    @test !isdir(bundle_target)          # bundle path still available for the runner to create
+    @test bundle_target == bundle
+    @test isfile(pt) && isfile(json)             # old pooled pair untouched
+    @test isfile(joinpath(bundle, "a.pt"))       # old bundle untouched
+    rm(bundle; recursive = true)
 
-    # 2) perChannel → pooled: bundle folder cleared before the .pt is written.
-    bundle = joinpath(dir, "supY")
-    mkpath(bundle)
-    open(io -> write(io, "stub"), joinpath(bundle, "a.pt"), "w")
-    write(joinpath(bundle, "manifest.json"), """{"kind":"denoise-support","mode":"perChannel"}""")
-    Cecelia.denoise_model_target("supY"; overwrite = true, dev_dir = td)
-    @test !isdir(bundle)                 # old bundle gone
+    # 2) The trainer swaps bundles through `zarr_utils.staged_store` (`<name>.partial` while
+    #    training, `<name>.superseded` mid-swap). Debris a killed retrain leaves must not list as a
+    #    model — a `.superseded` bundle still carries its manifest.
+    for debris in ("supX.partial", "supX.superseded")
+        d = joinpath(dir, debris)
+        mkpath(d)
+        write(joinpath(d, "a.pt"), "x")
+        write(joinpath(d, "manifest.json"), """{"kind":"denoise-support","mode":"perChannel"}""")
+    end
+    @test [m.name for m in Cecelia.list_denoise_models(td)] == ["supX.pt"]
 
     # 3) overwrite = false still refuses either colliding shape.
     open(io -> write(io, "stub"), joinpath(dir, "supZ.pt"), "w")

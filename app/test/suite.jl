@@ -187,6 +187,9 @@ include(joinpath(@__DIR__, "suite", "split_tissues.jl"))
 # The extracted file loads inside this file's aggregating testset scope, so any helpers defined
 # earlier in suite.jl are still in scope for the plugin fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "plugins.jl"))
+# API process and task runner agree on the handler a fun_name runs; no plugin deleted under work.
+include(joinpath(@__DIR__, "suite", "plugins_runner_parity.jl"))
+include(joinpath(@__DIR__, "suite", "stale_module_older_mtime.jl"))   # RESULT-REVIEW result-0479921d
 
 
 # ── Dispatch + param validation — ClustTracks (clustTracks.cluster, set-scope) ───
@@ -433,7 +436,9 @@ include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick.jl"))   # RESULT-
 include(joinpath(@__DIR__, "suite", "channel_names_legacy_czi.jl"))   # RESULT-REVIEW repro: … on a legacy CZI
 include(joinpath(@__DIR__, "suite", "channel_names_legacy_czi_renamed.jl"))   # RESULT-REVIEW repro: … renamed channel
 include(joinpath(@__DIR__, "suite", "channel_names_legacy_pick_read.jl"))   # RESULT-REVIEW repro: … on the as_df read
+include(joinpath(@__DIR__, "suite", "channel_names_legacy_register.jl"))   # RESULT-REVIEW repro: … on a register output
 include(joinpath(@__DIR__, "suite", "channel_names_zen_ch_style.jl"))   # RESULT-REVIEW repro: ZEN names kept without acquisition settings
+include(joinpath(@__DIR__, "suite", "track_level_shares_pooled.jl"))   # RESULT-REVIEW repro: absent HMM level = 0 share
 include(joinpath(@__DIR__, "suite", "acq_camera_unlisted.jl"))   # RESULT-REVIEW repro: a camera's unlisted channels
 # test-acquisition check over a set (acq_check.jl): seeded facts, each rule firing and not
 include(joinpath(@__DIR__, "suite", "acq_check.jl"))
@@ -583,6 +588,11 @@ include(joinpath(@__DIR__, "suite", "pipeline_golden.jl"))
 # pixels, through the downstream tasks: planted effects, planted nulls, invariances
 # (docs/todo/SYNTHETIC_AUDIT_VERDICT.md section 11). After plugins.jl. ~35 s, mostly the imports.
 include(joinpath(@__DIR__, "suite", "harness_track_measures.jl"))
+include(joinpath(@__DIR__, "suite", "harness_behaviour.jl"))
+include(joinpath(@__DIR__, "suite", "harness_phenotypes.jl"))
+include(joinpath(@__DIR__, "suite", "harness_groups.jl"))
+include(joinpath(@__DIR__, "suite", "harness_structure.jl"))
+include(joinpath(@__DIR__, "suite", "harness_interactions.jl"))
 # ── Declared task-spec tests ─────────────────────────────────────────────────
 # Every `tests` block in a spec (built-ins, docs/examples/, CECELIA_SPEC_TEST_MODULES) run against its
 # fixture, plus the evaluator's own unit tests. After plugins.jl and the `spec_dirs` helpers.
@@ -646,7 +656,7 @@ include(joinpath(@__DIR__, "suite", "nonascii_value_names.jl"))   # value names 
 include(joinpath(@__DIR__, "suite", "segmentation_selection.jl"))
 
 # ── Tracking / celltrackR testsets ─────────────────────────────────────────
-# 5 testsets covering: analyze_cell_pairs (celltrackR port + double-tracking + angle/dist
+# 5 testsets covering: analyze_cell_pairs (pair angles + double-tracking + angle/dist
 # semantics), the diagnostics battery (app/src/tracking/track_diagnostics.jl), golden values
 # cross-checked against celltrackR 1.2.2, image-pooled track_cohort readings, and the
 # (images × population) grouping the two track plots share. Extracted from this file to keep
@@ -654,8 +664,10 @@ include(joinpath(@__DIR__, "suite", "segmentation_selection.jl"))
 # inside this file's aggregating testset scope, so any helpers defined earlier in suite.jl
 # are still in scope for the tracking fragments (Julia includes are lexical).
 include(joinpath(@__DIR__, "suite", "tracking.jl"))
+include(joinpath(@__DIR__, "suite", "motility_snapshot.jl"))   # every motility output on two planted track tables
 include(joinpath(@__DIR__, "suite", "track_colour_built_cols.jl"))
 include(joinpath(@__DIR__, "suite", "track_built_cols_both_ways.jl"))   # built track columns on a plot; x.mean + x.1 gates
+include(joinpath(@__DIR__, "suite", "card_features_as_clustered.jl"))   # cards read a pooled run's features as it did
 include(joinpath(@__DIR__, "suite", "result_review_heading_rayleigh_p.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_heading_small_n.jl"))
 include(joinpath(@__DIR__, "suite", "tracking_provenance.jl"))

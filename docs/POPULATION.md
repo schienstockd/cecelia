@@ -273,6 +273,14 @@ the UI restricts writes to the selected `partOf` images. The frontend applies th
 per-image `pop/add`/`pop/update`/… calls across those images (the gating store's `mirrorUids`); the
 old R `propagatePopMap` "populate to set" crutch is gone.
 
+**Counts on a set-wide panel are pooled.** With `mirrorUids` set, the manager's count and % of parent
+are over the primary image AND its mirrors — `GET /api/gating/stats` with `imageUids`, which sums each
+image's count and parent count (`_summed_pop_stats`, shared with the cluster-pops replies), so % parent
+reads the images as one cell table. The header names the scope (`3 images`). The mirror set arrives
+just after `selectImage` loads the tree, so the store refetches the counts when it changes, and an edit
+refetches its pops once the mirrors have it (the primary's broadcast refetched them before). An image
+of the set that lacks the segmentation or the population is left out and listed in `skipped`.
+
 **Cluster pops are GLOBAL to a run, across all its segmentations (docs/todo/CLUSTER_POOLING_PLAN.md).**
 A single clustering run may span several segmentations (value_names) — e.g. `clustTracks` over
 `B/qc/_tracked` + `T/qc/_tracked` writes ONE shared `clusters.{suffix}` column into *each* segment's
@@ -1425,6 +1433,20 @@ WebGL/regl layer these notes originally described was removed; see `docs/PLOTS.m
   (R `.flowMatchGatingParamsForPop`). `orientGate()` returns the gate as-is for the same
   orientation, or **transposed** (swap x/y coords + channels + transforms) when the axes are
   flipped, so changing X/Y to a combo that has a gate reveals it (reactively, via `currentGates`).
+- <a id="hiding-a-gate"></a>**Hiding a gate.** The manager's ⋯ → **Hide gate** / **Show gate** (only on a
+  population that has a gate; on a multi-selection it covers every selected gated pop) stops its
+  OUTLINE being drawn on every gate plot of the page — single plots, "All gates" and the pairs matrix —
+  so it can't be clicked, dragged or edited there either. Display only: cells, counts and children are
+  unchanged, and it is independent of the colour **eye** — hiding a gate leaves the highlight as it
+  was, and showing it again never turns the colour on. The row carries a muted eye-slash ("Gate hidden
+  on plots") so it can be found again. Stored as view state, not data: `hiddenGates` in the gate
+  canvas's `shared` bag (`GatingPlots` → `useViewState`, keyed `gate:<popType>:<image>:<valueName>`,
+  beside the eye's `hl`), never in `gating/*.json`; a rename carries it, a delete drops it. Not scoped
+  (global/local): a hidden gate is hidden on every plot. The filter is `utils/hiddenGates.ts`
+  (`visibleGates`) — `GatePlotPanel.currentGates` and `GateMontage`'s painted gates (at paint, so it
+  refetches nothing). The read-only **gating-strategy** view does NOT honour it: it is a registry plot
+  (Analysis board, summary canvases) whose job is to show what defines each population, it has no
+  access to the Gate page's canvas bag, and a figure silently missing a gate would misstate the strategy.
 - **Gate display options** live in `GatingPlots` (apply to all plots) and are edited in the
   manager's collapsible **Options** box (the panel header's chevron folds the population list
   away and keeps Options and the footer — every canvas side panel does this, open by default, remembered per profile; grouped into `plot` / `viewer` sub-headings): a **gate-labels** toggle (subtle
@@ -1481,10 +1503,9 @@ WebGL/regl layer these notes originally described was removed; see `docs/PLOTS.m
   was a fixed identity camera. That whole class of bug is gone with the GPU layer.
 - **Still no interactive pan/zoom.** The layers redraw on any `viewExtents` change, so the plumbing is
   there, but no wheel/drag handler is wired to change the extents (the canvas-level zoom in
-  `useCanvasZoom` is a CSS transform over the whole panel, a different thing). Tracked in
-  `docs/FUTURE.md` → *Interactive pan/zoom on the gating plots* — re-scope before picking it up, as the
-  original write-up still described the removed regl camera. (It cited a `docs/TODO.md` ID that had been
-  issued twice — one of the collisions behind retiring numeric IDs.)
+  `useCanvasZoom` is a CSS transform over the whole panel, a different thing). No zoom is a
+  product decision (the maintainer, 2026-07-27). If it is ever wanted, the work is a wheel/drag handler that
+  edits `viewExtents`; hit-testing needs no change, since `GateOverlay` maps through the same extents.
 - **Active panel + manager link.** `GatingPlots` tracks an `activePanel` index (orange border
   via `.panel.active`); clicking a panel activates it; the active panel watches `selectedPop`
   and sets its parent so the manager selection "shows up on the plot".

@@ -29,6 +29,21 @@ function save!(s::CciaSet)
     end
 end
 
+"""
+    set_member_meta_dirs(meta_dir) -> Vector{String}
+
+The metadata dirs (`obj_meta_dir`) of the images of the set whose metadata dir is `meta_dir`, from its
+`image_uids` and without loading them; empty when `meta_dir` holds no set (an image's, or none).
+"""
+function set_member_meta_dirs(meta_dir::AbstractString)::Vector{String}
+    path = state_file(String(meta_dir))
+    isfile(path) || return String[]
+    uids = get(read_state_json(path; as = Dict{String,Any}), "image_uids", nothing)
+    uids isa AbstractVector || return String[]
+    proj_dir = dirname(dirname(rstrip(meta_dir, ['/', '\\'])))   # meta_dir = obj_meta_dir(proj_dir, uid)
+    String[obj_meta_dir(proj_dir, String(u)) for u in uids]
+end
+
 # proj_dir = {projects_dir}/{proj_uid}/
 # Legacy ccid.jsons may still carry a `kind` key — silently ignored (project-wide static/live/flow
 # distinction was dropped in favour of per-image axis gating; see Cecelia.task_applies).

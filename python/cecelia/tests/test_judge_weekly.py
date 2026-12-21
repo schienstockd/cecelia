@@ -585,7 +585,7 @@ class PublishTest(_WeeklyFixture):
                 raise self.w.JudgeRunError("publish", f"{' '.join(cmd[:3])} exited 1: HTTP 502: 502 Bad Gateway "
                                                       "(https://api.github.com/graphql)")
             return run(cmd, input=input, **kw)
-        sleeps = mock.patch.object(self.w.time, "sleep")
+        sleeps = mock.patch.object(self.w, "_sleep")
         self.sleep = sleeps.start()
         self.addCleanup(sleeps.stop)
         return flaky

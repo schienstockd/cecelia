@@ -21,7 +21,7 @@ import InlineNote from '../components/InlineNote.vue'
 import SuggestInput from '../components/SuggestInput.vue'
 import { selectedOptionHelp, selectedOptionValue } from '../utils/optionHelp'
 import { spanAnchorRate, withDurationLabels } from '../utils/frameDuration'
-import { autoValueName, valueNameOptions, paramApplies,
+import { autoValueName, preselectVersion, valueNameOptions, paramApplies,
          resolveParamTip,
          scopeValueName, scopeValueNames, siblingKeyOfType, popReloadSources, colsReloadSources, valueNameAutoPickSources, versionsReloadSources, popChipValues, groupOrderKeys, newEntryDefaults, sharedChannels, scaledParamDefault, clampToSpec } from './paramValues'
 import { useViewerStore } from '../stores/viewer'
@@ -221,7 +221,7 @@ watch(valueNameAutoPickSources(() => props.context, () => availableValueNames.va
     const images = props.context?.images
     if (!images || images.length === 0) return
     const pick = autoValueName(props.modelValue, props.param.default, availableValueNames.value,
-                               props.param.field, images[0].activeValueName,
+                               props.param.field, preselectVersion(props.param, images),
                                props.context?.keepChosenNames === true)
     if (pick !== null) emit('update:modelValue', pick)
   }, { immediate: true })

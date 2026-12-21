@@ -7,7 +7,7 @@ import { TASK_RUN_USES } from './moduleTask'
 import { anchorSelector, NAV_PREFIX } from '../../utils/guideAnchor'
 import { allNavGroups } from '../navGroups'
 import { applyProfile, availablePaths, hiddenGuideRoutes } from '../../utils/viewProfiles'
-import { guideStepsFor, type GuideCtx, type GuideStep } from './types'
+import { guideStepsFor, guideSteps, IDEA_TITLE, type GuideCtx, type GuideStep } from './types'
 import { AI_ONLY_GUIDES, AI_OFF_ONLY_GUIDES } from '../../utils/aiSwitch'
 
 // THE ratchet for the guide system (plan D4). A guide's step points at a control by anchor id; if the
@@ -196,6 +196,31 @@ describe('the catalogue is well formed', () => {
       })
     }
     expect(over).toEqual([])
+  })
+
+  // The idea card (docs/ui/COPY.md → Guide idea card) is tighter than a step: it is read before any
+  // click, so it has to fit at a glance.
+  it('keeps idea cards to one sentence and two short lines', () => {
+    const over: string[] = []
+    for (const g of GUIDES) {
+      if (!g.idea) continue
+      if (g.idea.text.length > 140) over.push(`${g.id} idea text ${g.idea.text.length} chars`)
+      if ((g.idea.bullets?.length ?? 0) > 2) over.push(`${g.id} idea has ${g.idea.bullets!.length} bullets`)
+      for (const b of g.idea.bullets ?? []) if (b.length > 110) over.push(`${g.id} idea bullet ${b.length} chars`)
+      if (/https?:\/\//.test([g.idea.text, ...(g.idea.bullets ?? [])].join(' '))) over.push(`${g.id} idea links out`)
+    }
+    expect(over).toEqual([])
+  })
+
+  it('leads a guide with its idea card, and only one that has an idea', () => {
+    const c = { aiEnabled: true, canManageMachine: true } as GuideCtx
+    const gate = GUIDES.find(g => g.id === 'gate-populations')!
+    const steps = guideSteps(gate, c)
+    expect(steps[0]).toEqual({ title: IDEA_TITLE, text: gate.idea!.text, bullets: gate.idea!.bullets })
+    expect(steps[0].anchor).toBeUndefined()
+    expect(steps.length).toBe(guideStepsFor(gate.steps, c).length + 1)
+    const plain = GUIDES.find(g => !g.idea)!
+    expect(guideSteps(plain, c)).toEqual(guideStepsFor(plain.steps, c))
   })
 })
 

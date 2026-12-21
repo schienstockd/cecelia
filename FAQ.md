@@ -32,6 +32,11 @@ The Julia server serves its own frontend, and the window you see is your default
 `localhost:8080`. No Electron, Tauri, or bundled Chromium — no second runtime to ship or maintain.
 More in [`docs/SHIPPING.md`](docs/SHIPPING.md).
 
+**Where did napari go?**
+It's retired. The R version opened images in napari; Cecelia has its own WebGPU viewer in the
+browser, covering 2D/3D, mask outlines, overlays, movie recording and linked brushing. There is no second app to
+install.
+
 **Why is there no traditional per-OS installer?**
 The hard part is provisioning a multi-gigabyte Julia + Python + CUDA environment. A single bootstrap
 command sets up Pixi and Juliaup and builds that environment reproducibly; only the install script
@@ -46,7 +51,7 @@ to get wrong.
 **Everyone says "use Dask" for out-of-memory images. Why doesn't Cecelia?**
 Dask's default block layout over-fetches for the tiled/per-plane access Cecelia's hot paths use, and
 going per-frame (one frame in memory, written straight to the output store) beats it on both speed
-and peak RAM. Numbers and the `da.store` correctness edge case in
+and peak RAM. Numbers and the `da.store` correctness edge case are in the completed plan, kept for its reasoning:
 [`docs/todo/ZARR_STREAMING_PLAN.md`](docs/todo/ZARR_STREAMING_PLAN.md).
 
 **Then how do live task previews work, if not by re-evaluating a lazy graph?**
@@ -56,21 +61,54 @@ recompute the statistic *from* the crop, so the preview would disagree with the 
 [`docs/SEGMENTATION.md`](docs/SEGMENTATION.md) → *Previewing params BEFORE a run*.
 
 **Why does autofluorescence correction have almost no settings?**
-Because a knob nobody can set by eye is a fossil, not a setting. Background levels are derived per
-channel from the image itself (triangle thresholding, Zack et al. 1977), and competing channels
-share credit via `out = b × b²/Σbᵢ²` — no scale, no ceiling, output in input counts.
+Because a knob nobody can set by eye is a fossil, not a setting. You choose channels: which ones
+compete for the same signal, which are autofluorescence-only references, and whether the competing
+channels mark different cell types. The one other choice is the background method (triangle, Zack
+et al. 1977, or Otsu); the background level itself is derived per channel from the image. Competing
+channels split each voxel by `out = b × b²/Σbᵢ²`. There is no scale and no ceiling, and the output
+stays in input counts.
 
 ## How it was built
 
 **Was this really written by an AI?**
-Almost all of the source, yes — by Claude Code under the maintainer's direction. Cecelia is a port of an
-existing peer-reviewed tool (the R/Shiny `cecelia`, *Nature Communications* 2025), so the design and
-the science were already validated; the work was translating them into the new stack.
+Almost all of the source, yes — by Claude Code under the maintainer's direction. Much of Cecelia is a
+port of an existing peer-reviewed tool (the R/Shiny `cecelia`, *Nature Communications* 2025), and
+for those parts the original's design and science were the reference. Other parts have no
+predecessor: the WebGPU viewer, the offline renderer, the analysis board, notebooks and the chain
+executor. Those were checked only here. See
+[How this software was built](README.md#how-this-software-was-built).
 
 **Then who verified the science?**
-The maintainer. The AI never had access to a microscope or real imaging data beyond small test fixtures,
-so all scientific and visual validation was done by the human author. Early releases haven't yet
-been independently tested by other users — treat them accordingly.
+The maintainer. Claude works on real imaging data, reading projects and running tasks, but it
+implements and doesn't judge: whether a segmentation caught the cells that matter, or a result holds,
+was decided by the maintainer on the images. The per-part record is in
+[`docs/PROVENANCE.md`](docs/PROVENANCE.md). Early releases haven't yet been independently tested by
+other users — treat them accordingly.
+
+## The record and AI
+
+**What does Cecelia record, and why?**
+Every step: its settings, version, who ran it and when, what it read and what it replaced. From that
+record you can trace a number back to its settings, replay the steps on new images, see which
+results an upstream re-run made stale, and draft a Methods section with its parameter table.
+
+**What is a claim check?**
+Before you write a result down, you state it as one sentence from its summary plot, with the
+replicate. Cecelia checks it against the record, with no AI: were the compared images processed the
+same way, how many replicates, are units calibrated. It warns and never blocks. See
+[Checking a claim](user-docs/README.md#checking-a-claim).
+
+**Why is AI off by default?**
+Because what Claude reads is sent to Anthropic, and that is a decision for you and your institute.
+Everything in Cecelia works without it. Turn it on in Preferences; a dialog first lists what is sent.
+On a shared workstation, AI can be turned off for everyone. More in
+[Using AI in Cecelia](user-docs/using-ai.md).
+
+**Does the AI change my data?**
+Kiwi, the in-app assistant, can't change anything in your project. A Claude Code session can add
+things for you to review: chains, boards, notebooks, and proposed gates (marked ✦, undoable). It
+can't delete images or projects or edit cell data, and it runs a task only when you approve the
+call.
 
 **What license is it under?**
 GPL-3.0-or-later, inherited from the original `cecelia` R package rather than chosen fresh.

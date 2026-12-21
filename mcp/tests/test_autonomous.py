@@ -296,6 +296,62 @@ class GuiMode(unittest.TestCase):
                 gui_mode_enabled()
 
 
+class RecordRoiMovies(unittest.TestCase):
+    """record_roi_movies sends the viewer's Record → ROIs request (`QuickMovie.vue` `recordRois`) with no
+    viewer: `sockets.jl` `handle_movie_record` reads `rois` and hands it to `run_roi_offline`."""
+
+    GUI = GuiMode.GUI
+
+    def _record(self, frames=(), **kw):
+        c = au.AutonomousClient("http://x")
+        args = dict(project_uid="open01", image_uid="img1", roi_set="blebHits", roi_ids=[],
+                    label_set="", version="", fps=15, pad_frames=2, sheet="also", suffix="",
+                    label_contour=1)
+        args.update(kw)
+        with mock.patch.dict(os.environ, self.GUI), \
+                mock.patch.object(c, "_request", side_effect=lambda m, r, *a, **k: GuiMode.PROJECTS), \
+                mock.patch.object(c, "_ws_send", return_value=list(frames)) as ws:
+            out = c.record_roi_movies(**args)
+        return out, ws
+
+    def test_the_request_is_the_viewers_roi_record(self):
+        out, ws = self._record(roi_ids=["r1", "r2"], label_set="Bcells", pad_frames=99, fps=0)
+        msg = ws.call_args.args[0]
+        self.assertEqual(msg["type"], "movie:record")
+        self.assertEqual((msg["projectUid"], msg["imageUid"]), ("open01", "img1"))
+        self.assertEqual(msg["rois"], {"suffix": "blebHits", "ids": ["r1", "r2"], "sheet": True,
+                                       "sheetOnly": False, "padFrames": 99})
+        self.assertEqual(msg["labelValueNames"], ["Bcells"])
+        self.assertEqual(msg["valueNames"], [])          # empty = the image's default version
+        self.assertEqual(msg["fps"], 1)
+        self.assertTrue(msg["numbered"])                 # a taken name is numbered, never replaced
+        self.assertEqual(out["tasks"][0], {"taskId": msg["taskId"], "imageUid": "img1", "scope": "image",
+                                           "status": "submitted", "log": []})
+
+    def test_no_label_set_sends_no_masks(self):
+        _, ws = self._record(sheet="")
+        msg = ws.call_args.args[0]
+        self.assertEqual(msg["labelValueNames"], [])
+        self.assertEqual((msg["rois"]["sheet"], msg["rois"]["sheetOnly"]), (False, False))
+
+    def test_sheet_only(self):
+        _, ws = self._record(sheet="only")
+        self.assertEqual((ws.call_args.args[0]["rois"]["sheet"], ws.call_args.args[0]["rois"]["sheetOnly"]),
+                         (True, True))
+
+    def test_an_immediate_failure_is_reported(self):
+        out, _ = self._record(frames=[{"type": "task:log", "line": "[ERROR] no ROI set 'x' on this image"},
+                                      {"type": "task:status", "status": "failed"}])
+        self.assertEqual(out["tasks"][0]["status"], "failed")
+        self.assertIn("no ROI set", out["tasks"][0]["log"][0])
+
+    def test_refusals_send_nothing(self):
+        for kw, why in [({"project_uid": "older1"}, "not the one open"), ({"roi_set": ""}, "name the ROI set"),
+                        ({"sheet": "yes"}, "sheet must be")]:
+            with self.subTest(kw=kw), self.assertRaisesRegex(au.LockViolation, why):
+                self._record(**kw)
+
+
 class GuiWriteRefusals(unittest.TestCase):
     """What a GUI-mode run may write, from /api/tasks/write-check's answer (gui_mode.write_refusals)."""
 
@@ -373,7 +429,7 @@ class GuiTools(unittest.TestCase):
             text = mod.INSTRUCTIONS
         importlib.reload(autonomous_server)
         self.assertEqual(names, {"get_lock", "run_task", "wait_for_tasks", "run_chain", "wait_for_chain",
-                                 "run_scratch", "promote_scratch", "replace_gate"})
+                                 "run_scratch", "promote_scratch", "replace_gate", "record_roi_movies"})
         self.assertIn("approving each call", text)
         self.assertIn("free name", text)
 
@@ -454,6 +510,8 @@ class TaskStatesHistoryFallback(unittest.TestCase):
         row = {"fun": "segment.cellpose", "imageUid": "img1", "at": "2026-10-27T10:00:05", "runStatus": "failed"}
         def reply(method, route, params=None, *a, **k):
             if route == "/api/tasks/history":
+                # narrowed on the route, not paged project-wide
+                assert params["fun"] == "segment.cellpose" and params["imageUid"] == "img1", params
                 return ({"history": [row], "total": 201, "truncated": False} if params["limit"] == 201
                         else {"history": [], "total": 201, "truncated": True})
             return []

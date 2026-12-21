@@ -181,7 +181,7 @@ export const UNGUIDED: UnguidedFeature[] = [
     evidence: [
       { path: 'app/test/suite/labelprops.jl', test: 'Track measures (celltrackR golden)',
         failsIf: 'speed, straightness etc. deviate from celltrackR 1.2.2' },
-      { path: 'app/test/suite/tracking.jl', test: 'diagnostics golden — MSD matches celltrackR squareDisplacement',
+      { path: 'app/test/suite/tracking.jl', test: 'diagnostics golden — MSD matches celltrackR',
         failsIf: 'mean squared displacement drifts from celltrackR' },
     ],
     next: [

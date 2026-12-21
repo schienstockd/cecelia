@@ -121,7 +121,15 @@ export const useCanvasPanelsStore = defineStore('canvasPanels', () => {
   watch(entries, () => _autosave.schedule(), { deep: true })
   watch(geom, () => _autosave.schedule(), { deep: 1 })
 
-  return { entries, geom, ensure, getGeom, setGeom, delGeom, drop, copyEntry, clear, load }
+  // Bring a minimised panel out of its canvas's tray, by its persist key (`${canvasKey}:${panelId}`) —
+  // for callers that address a plot from outside its canvas (Kiwi marking a point on it).
+  function showPanel(persistKey: string) {
+    const cut = persistKey.lastIndexOf(':')
+    const p = entries.value[persistKey.slice(0, cut)]?.panels.find(q => String(q.id) === persistKey.slice(cut + 1))
+    if (p?.minimised) p.minimised = false
+  }
+
+  return { entries, geom, isModuleKey, ensure, getGeom, setGeom, delGeom, drop, copyEntry, clear, load, showPanel }
 })
 
 // Replace the live instance on hot-reload — see the note in `stores/customModules.ts`.

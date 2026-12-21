@@ -630,7 +630,7 @@ fully-graphical double-click installer (conda `constructor` / `pixi-pack`) if th
 command proves a barrier for users.
 
 **Possible future — Julia package registry.** Registering Cecelia.jl in the General Registry would
-allow `] add Cecelia` for REPL-only users. Not a priority. See `FUTURE.md`.
+allow `] add Cecelia` for REPL-only users. Not a priority.
 
 ---
 

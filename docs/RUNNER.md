@@ -125,6 +125,17 @@ module added later (a `promote_scratch` kept analysis, a plugin install, Reload)
 `api/src/routes.jl`). Without it the task was "Unknown task" on the runner until a runner restart —
 and a backend restart does not do that, since it adopts the running runner.
 
+**The same is true of an UPDATED module**, which a reload skips as already loaded. So the runner
+reports what it holds: `/modules/reload` returns `stale` (files changed on disk since it loaded them),
+the plugin routes turn that — or a reload that failed — into `runnerRestartRequired`, and `/submit`
+refuses a task whose module is stale there (`custom_task_stale_error`), which the backend then runs
+itself with the current handler. Both processes also pick the same winner for a clashing `fun_name`
+(the earlier path in a tier, whatever the load order). One known gap: two clashing plugins that
+define a struct of the SAME name share one type in the `Cecelia` module, so the last file included
+supplies its methods whichever plugin holds the name.
+`/chains` reports `funs`, the steps its running chains have not finished, so a plugin is not removed
+under a chain that has not reached it yet.
+
 **Adoption is the normal path**, unlike the preview worker. The runner is meant to outlive a restart, so
 on nearly every start-up one is already running with our work in it. Killing and relaunching would
 destroy exactly what it protects, so a protocol mismatch is *reported*, never repaired.

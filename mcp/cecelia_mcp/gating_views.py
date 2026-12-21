@@ -31,7 +31,8 @@ asinh sent without its parameters takes the channel's own (logicle top = its max
 `transform` says which). One spec sets both axes; `{"x": spec, "y": spec}` sets each (to match a gate
 stored with different axis transforms — its `x_transform`/`y_transform` pass as they are). Alongside
 the image: each axis's extent and the gates with their path and coordinates (a gate reaching past the
-axes is clipped in the picture, not in the list). The tick labels are RAW values; gate coordinates and
+axes is clipped in the picture, not in the list; each gate's `raw` is its geometry in raw values, what to
+quote). The tick labels are RAW values; gate coordinates and
 `extent` are in THIS plot's transformed space — a gate is re-projected into it, so its vertices match
 the stored ones only when the plot uses the gate's own transforms. With a non-linear transform, read
 vertices off gate_histogram's `grid`, not off the ticks. A split gate (one divider, a population per
@@ -55,7 +56,8 @@ outlines on top of each other; give a few planes round the cells you are judging
 [x0, y0, x1, y1] in image pixels — zoom in; a whole frame is too small to judge an outline by.
 `channels`: channel indices to show (default those visible in the viewer; get_image_info lists names
 in index order). `image_version`: which image version is under the outlines (default the active one).
-Alongside the image: t, the frame count, and the cells at t per population."""
+Any cell population — gates, cluster and region pops (add_cluster_pops), tracked cells — and
+`pops` may mix them (track and branch populations are not drawn: gate_stats reads them). Alongside the image: t, the frame count, and the cells at t per population."""
 
 GATE_EXAMPLES_DOC = """Example cells to JUDGE a gate by — a sheet of crops, each cell at its own t, centred,
 z ± `z_half` planes max-projected: the raw crop, then the same crop with that one cell outlined.
@@ -74,7 +76,8 @@ defaults to `x`. With a `y`, also `grid`: the joint x × y counts on a 20 × 20 
 y-bin j low → high, x-bin i; edges in gate coordinates) — the shape of the cloud, to trace a polygon
 round a population or put a cut in a valley. Which columns exist depends on the measure task (mesh
 measures such as `volume_mesh` only come from the mesh-measuring tasks); get_image_info lists channel
-names in index order.
+names in index order. On a non-linear axis, `raw` gives min / max / quantiles back in raw values — the
+numbers to quote.
 `transform`: {"kind": "linear"} (default) | {"kind": "asinh", "cof": 150} |
 {"kind": "log", "floor": 1} | {"kind": "logicle", "T": 4096, "W": 0.5, "M": 4.5, "A": 0}; a logicle or
 asinh sent without its parameters takes the channel's own (logicle top = its max), as gate_plot draws it.
@@ -134,8 +137,9 @@ names or colours differ — never a polygon instead of the split.
 Place it from gate_histogram's `grid` / gate_plot on `parent` with the SAME transform. Before writing,
 `dry_run=True` answers with the counts and writes nothing, and gate_examples with `parent` + `gate`
 shows the cells the cut decides. The reply carries the stored `path`, `count` (inside) and `outside`
-over `parentCount`, and the `gate` as stored; a split lists every part's `part` / `path` / `count` / `colour`
-in `parts` (all are added or none — one taken name refuses the split). Tell the user it is a proposal, with the numbers."""
+over `parentCount`, the `gate` as stored and `gateRaw`, its geometry in raw values; a split lists every
+part's `part` / `path` / `count` / `colour` in `parts` (all are added or none — one taken name refuses the
+split). Tell the user it is a proposal, with the numbers — cuts in raw values (`gateRaw`), never transformed ones."""
 
 ADD_BOOLEAN_POP_DOC = """ADD one COMBINED population — a set operation over populations that already exist, instead
 of a drawn shape. The way to say "everything in qc except OTI" (`parent="/qc"`, `not_pops=["/qc/OTI"]`), "GFP+

@@ -68,6 +68,15 @@ export async function settle(page, capMs = 60000) {
   return Date.now() - t0
 }
 
+/** Load the pop-out viewer on `imageUid` and check it can draw; throws when the page has no WebGPU
+ *  adapter (headless, or no display). The viewer's controls appear once the image has been read. */
+export async function openViewerWindow(page, base, projectUid, imageUid) {
+  await page.goto(`${base}/#/viewer-window?project=${projectUid}&image=${imageUid}`)
+  await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {})
+  if (!(await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()))))
+    throw new Error('no WebGPU adapter: the viewer needs a headed Chromium on a display')
+}
+
 export async function openProject(page, uid, { peek = false } = {}) {
   const ok = await vue(page, (g, a) => {
     const meta = g.$pinia._s.get('projectMeta')

@@ -132,9 +132,11 @@ cycle if nothing changed). This is the whole schedule. It gives you:
 > than a debt against 1.0. If a specific absent capability ever blocks real work, that's a TODO item
 > on its own merits.
 
-**Hard blocker before *any* external handoff:** a root `LICENSE` (GPL-3-or-later) + third-party
-acknowledgements (celltrackR GPL-2). **Satisfied** — `LICENSE`, `THIRD_PARTY.md`, and the
-`license` key in `app/Project.toml` are all in place.
+**Hard blocker before *any* external handoff:** a root `LICENSE` (GPL-3-or-later), third-party
+acknowledgements, and no code under an incompatible licence. **Closed** (2026-12-20): `LICENSE`, `THIRD_PARTY.md`
+and the `license` key in `app/Project.toml` are in place, and the Julia port of celltrackR (GPL-2
+only) was replaced by a clean-room rewrite ([`docs/todo/MOTILITY_REWRITE_PLAN.md`](todo/MOTILITY_REWRITE_PLAN.md),
+gate G8 of 0.3.0).
 
 ## Cutting a release — the short checklist
 
@@ -149,6 +151,9 @@ acknowledgements (celltrackR GPL-2). **Satisfied** — `LICENSE`, `THIRD_PARTY.m
    one. Feature bullets are written here, not between releases, so they can't drift from what
    actually shipped; *Read this first* lines are the exception, written in the PR that changes
    results (see *Regenerating the CHANGELOG section*).
+
+   **The first release after the celltrackR rewrite** says in its notes that the port was replaced
+   by a clean-room implementation (celltrackR is GPL-2 only) and that outputs did not change.
 
    **Check coverage against the merged PRs, not against the section.** Split the PRs since the last
    tag into batches of ~100 and have an agent per batch read each diff: does it change results on

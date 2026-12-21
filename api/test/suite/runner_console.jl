@@ -185,28 +185,45 @@ end
           JSON3.write(Dict("fun_name" => "probeCat.x", "label" => "x", "resource_pool" => "cpu",
                            "scope" => "image", "params" => [])))
     running = Ref(Any[Dict("id" => "t1", "fun_name" => "probeCat.x")])
+    chains  = Ref{Any}(Dict("runs" => [], "funs" => []))
     reloads = Ref(0)
     fake = Cecelia.HTTP.serve!("127.0.0.1", 0) do req
         path = Cecelia.HTTP.URI(req.target).path
         path == "/modules/reload" && (reloads[] += 1;
             return Cecelia.HTTP.Response(200, JSON3.write((; ok = true, loaded = [], removed = [], failed = []))))
         path == "/api/tasks" && return Cecelia.HTTP.Response(200, JSON3.write(running[]))
+        path == "/chains" && return Cecelia.HTTP.Response(200, JSON3.write(chains[]))
         Cecelia.HTTP.Response(404, "{}")
     end
     old_port = _RUNNER.port
     try
         withenv("CECELIA_DEV_DIR" => cfg, "CECELIA_DEV" => "1", "CECELIA_RUNNER" => "1") do
             _RUNNER.port = Cecelia.HTTP.port(fake)
+            warm_stand_in("http://127.0.0.1:$(_RUNNER.port)/api/tasks")   # its compile, outside the 2 s ask
             body() = Vector{UInt8}(JSON3.write((; name = "probePlug")))   # fresh: `String(body)` empties it
             st, msg = api_plugins_remove(body())
             @test st == 409 && occursin("probeCat.x", msg)
             @test isdir(plug)                                  # nothing deleted under the run
             running[] = Any[]
+            # A chain on the runner that has not reached the plugin's step yet holds it too.
+            chains[] = Dict("runs" => [], "funs" => ["probeCat.x"])
+            st, msg = api_plugins_remove(body())
+            @test st == 409 && occursin("probeCat.x", msg) && isdir(plug)
+            # A runner too old to report its chains' steps cannot vouch for them.
+            chains[] = Dict("runs" => [])
+            st, _ = api_plugins_remove(body())
+            @test st == 409 && isdir(plug)
+            chains[] = Dict("runs" => [], "funs" => [])
             st, _ = api_plugins_remove(body())
             @test st == 200 && !isdir(plug)
             @test reloads[] == 1                               # the runner drops the removed tasks
-            # A runner that cannot be read is not "idle".
-            mkpath(plug); write(joinpath(plug, Cecelia.PLUGIN_MANIFEST), JSON3.write(Dict("name" => "probePlug")))
+            # A runner that cannot be read is not "idle". (The plugin needs its task back: one that
+            # declares none has nothing that could be running, so the runner is not asked.)
+            mkpath(joinpath(plug, "probeCat"))
+            write(joinpath(plug, Cecelia.PLUGIN_MANIFEST), JSON3.write(Dict("name" => "probePlug")))
+            write(joinpath(plug, "probeCat", "x.json"),
+                  JSON3.write(Dict("fun_name" => "probeCat.x", "label" => "x", "resource_pool" => "cpu",
+                                   "scope" => "image", "params" => [])))
             close(fake)
             st, _ = api_plugins_remove(body())
             @test st == 409 && isdir(plug)
@@ -214,5 +231,65 @@ end
     finally
         try; close(fake); catch; end
         _RUNNER.port = old_port
+    end
+end
+
+# The runner outlives a backend restart, so after a plugin update — or a remove whose runner reload
+# failed, followed by a reinstall at the same path — it can hold the OLD handler while this process has
+# the new one and shows nothing stale. The install/remove replies must say the runner needs a restart,
+# and a busy plugin must not be replaced under its running task.
+@testset "API: plugin replies say when the task runner holds the old handlers" begin
+    cfg = mktempdir()
+    pdir = joinpath(Cecelia.plugins_dir(cfg), "ccia-importTracks")
+    stale   = Ref(Any[])
+    running = Ref(Any[])
+    reload_ok = Ref(true)
+    fake = Cecelia.HTTP.serve!("127.0.0.1", 0) do req
+        path = Cecelia.HTTP.URI(req.target).path
+        path == "/modules/reload" && return reload_ok[] ?
+            Cecelia.HTTP.Response(200, JSON3.write((; ok = true, loaded = [], removed = [], failed = [], stale = stale[]))) :
+            Cecelia.HTTP.Response(500, "{}")
+        path == "/api/tasks" && return Cecelia.HTTP.Response(200, JSON3.write(running[]))
+        path == "/chains" && return Cecelia.HTTP.Response(200, JSON3.write((; runs = [], funs = [])))
+        Cecelia.HTTP.Response(404, "{}")
+    end
+    old_port = _RUNNER.port
+    body() = Vector{UInt8}(JSON3.write((; name = "ccia-importTracks")))
+    try
+        withenv("CECELIA_DEV_DIR" => cfg, "CECELIA_DEV" => "1", "CECELIA_RUNNER" => "1") do
+            _RUNNER.port = Cecelia.HTTP.port(fake)
+            st, msg = api_plugins_install_local(body())
+            @test st == 200
+            r = JSON3.read(msg)
+            @test r.runnerRestartRequired == false && r.restartRequired == false   # a fresh install
+
+            # Updating while the runner runs one of its tasks deletes `_run.py` under it — refused.
+            running[] = Any[Dict("id" => "t1", "fun_name" => "tracking.importCsvTracks")]
+            marker = joinpath(pdir, "marker.txt"); write(marker, "old")
+            st, msg = api_plugins_install_local(body())
+            @test st == 409 && occursin("tracking.importCsvTracks", msg) && isfile(marker)
+            running[] = Any[]
+
+            # The runner still holds the old `.jl` → the update reply names the runner restart.
+            stale[] = Any[joinpath(pdir, "tracking", "importCsvTracks.jl")]
+            st, msg = api_plugins_install_local(body())
+            @test st == 200
+            r = JSON3.read(msg)
+            @test r.runnerRestartRequired == true && r.restartRequired == true
+            stale[] = Any[]
+
+            # A remove whose runner reload failed leaves the runner holding the plugin — say so.
+            reload_ok[] = false
+            st, msg = api_plugins_remove(body())
+            @test st == 200 && !isdir(pdir)
+            @test JSON3.read(msg).runnerRestartRequired == true
+        end
+    finally
+        try; close(fake); catch; end
+        _RUNNER.port = old_port
+        withenv("CECELIA_DEV_DIR" => cfg) do
+            rm(pdir; recursive = true, force = true)
+            Cecelia.load_custom_modules!()
+        end
     end
 end

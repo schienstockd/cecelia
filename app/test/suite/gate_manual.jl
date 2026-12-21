@@ -392,3 +392,31 @@ end
     @test feats(named) == ["CD8.mean", "live.track.speed"]
     @test named["root"]["end"] == "low"
 end
+
+@testset "_clustfeatures_features — a legacy run never names a channel after a real column of its table" begin
+    # A channel called `area`: the raw `mean_intensity_0` (or per-track `mean_intensity_0.mean`) must not
+    # come back as `area` / `area.mean` — every reader would then resolve the morphology column instead.
+    fx = fixture_for(:cells, :real, Symbol("track-table"))
+    if fx === nothing
+        @test_skip "legacy feature shadow (no real cells + track table fixture)"
+    else
+        d = mktempdir()
+        cell = joinpath(d, "B.h5ad");         cp(fixture_table(fx), cell)
+        trk  = joinpath(d, "B__tracks.h5ad"); cp(replace(fixture_table(fx), r"\.h5ad$" => "__tracks.h5ad"), trk)
+        # the track table never stores cell aggregates: `track_props` builds `area.mean` on read from the
+        # cell table's `area` — so the cell table's columns shadow the track run's features too
+        real_cols(p) = vcat(col_names(label_props(p); data_type = :vars), col_names(label_props(p); data_type = :obs))
+        @test "area" in real_cols(cell) && !("area.mean" in real_cols(trk))
+        of = u -> u == "uX" ? ["area", "CD8"] : nothing
+        Cecelia._write_clust_features!(cell, "m", ["mean_intensity_0", "mean_intensity_1"], ["uX"])
+        @test Cecelia._clustfeatures_features(cell, "m"; chans_of = of) == ["mean_intensity_0", "CD8"]
+        axes = Dict{String,Any}("axes" => [Dict{String,Any}("name" => "DC1", "top" => [
+                   Dict{String,Any}("feature" => "mean_intensity_0.mean", "rho" => 0.9),
+                   Dict{String,Any}("feature" => "mean_intensity_1.mean", "rho" => 0.5)])])
+        Cecelia._write_clust_features!(trk, "m", ["mean_intensity_0.mean", "mean_intensity_1.mean"], ["uX"];
+                                       behaviour_axes = axes)
+        @test Cecelia._clustfeatures_features(trk, "m"; chans_of = of) == ["mean_intensity_0.mean", "CD8.mean"]
+        @test [t["feature"] for t in Cecelia._clustfeatures_axes(trk, "m"; chans_of = of)["axes"][1]["top"]] ==
+              ["mean_intensity_0.mean", "CD8.mean"]
+    end
+end

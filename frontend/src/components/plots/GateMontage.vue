@@ -37,6 +37,7 @@ import { PAPER, PAPER_INK } from '../../plots/fixedColours'
 import { popDisplayLabels } from '../../utils/popName'
 import { getBuffer, getJson } from '../../utils/api'
 import { liveGateColour } from '../../utils/childGateSig'
+import { visibleGates } from '../../utils/hiddenGates'
 
 const isScatter = (d: PanelDef) => (d.role ?? 'scatter') === 'scatter'
 
@@ -62,6 +63,9 @@ const props = withDefaults(defineProps<{
   // bump to force a data refresh when tiles are unchanged but membership moved (ancestor gate edit,
   // viewer selection) — the parent's point cloud can change without any def changing.
   reloadKey?: string | number
+  // pops whose gate outline no tile draws (the Gate page's ⋯ → Hide gate; utils/hiddenGates.ts).
+  // Filtered at paint, not in `defs`, so hiding a gate refetches nothing.
+  hiddenGates?: string[]
   fontSize?: number                              // axis font size (px) forwarded to each tile (vis slider)
   dotSize?: number                               // dot radius (px) forwarded to each tile (see plots/density DOT_R)
   // BIDIR PR #4b — point-out family + panel plotId, forwarded to each `GateScatterCell` tile so it
@@ -251,7 +255,7 @@ watch(sig, loadPanels, { immediate: true })
 // tile for a colour would be heavy) — repaint from the defs' live child colours instead
 const liveGates = computed(() => Object.fromEntries(props.defs.filter(d => panelData.value[d.key]).map(d => {
   const colourOf = liveGateColour(d.children)
-  return [d.key, panelData.value[d.key].gates.map(g => ({ ...g, colour: colourOf(g.path, g.colour) }))]
+  return [d.key, visibleGates(panelData.value[d.key].gates, props.hiddenGates).map(g => ({ ...g, colour: colourOf(g.path, g.colour) }))]
 })))
 
 // ONE legend for the grid — see ColourBarLegend. Only when the dots are actually taking the ramp:

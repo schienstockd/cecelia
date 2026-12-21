@@ -171,6 +171,16 @@
             @test r.count == 1 && r.total == 2 && r.truncated == true
         end
         @test JSON3.read(hist("projectUid=$uid")[2]).truncated == false
+        # imageUid / fun / valueName narrow the rows before limit + total — "what made THIS output"
+        # must not depend on the run sitting inside the newest page of a busy project
+        let r = JSON3.read(hist("projectUid=$uid&imageUid=$(img2.uid)")[2])
+            @test r.count == 1 && r.total == 1 && r.history[1].imageUid == img2.uid
+        end
+        let r = JSON3.read(hist("projectUid=$uid&fun=segment.cellpose&limit=1")[2])
+            @test r.count == 1 && r.total == 1 && r.truncated == false
+            @test String(r.history[1].fun) == "segment.cellpose"
+        end
+        @test JSON3.read(hist("projectUid=$uid&imageUid=$(img1.uid)&fun=tracking.bayesian_tracking")[2]).count == 0
         # a skipped row (never dispatched) is returned but does not use up the limit or count as a run
         skip_run_log!(img1, "segment.cellpose", IMAGE_EXCLUDED_REASON; at = "2999-01-01T00:00:00")
         let r = JSON3.read(hist("projectUid=$uid&limit=1")[2])
@@ -181,6 +191,41 @@
         end
         let r = JSON3.read(hist("projectUid=$uid")[2])
             @test r.count == 3 && r.total == 2 && r.truncated == false
+        end
+        # outputName matches what the run WROTE, not its `valueName` (the input it read): a cellpose run
+        # on `default` that wrote `Bcells` — the lab case, where the row's valueName said `denoised`
+        append_run_log!(img1, "segment.cellpose", "default", "done",
+                        Dict{String,Any}("outputValueName" => "Bcells", "diameter" => 7))
+        let r = JSON3.read(hist("projectUid=$uid&outputName=Bcells")[2])
+            @test r.count == 1 && String(r.history[1].outputName) == "Bcells"
+            @test String(r.history[1].valueName) == "default" && r.history[1].params.diameter == 7
+        end
+        @test JSON3.read(hist("projectUid=$uid&outputName=Bcells&fun=tracking.bayesian_tracking")[2]).count == 0
+        # every returned row is labelled, filtered or not; tracking writes into the set it read
+        let byfun = Dict(String(h.fun) => h for h in JSON3.read(hist("projectUid=$uid")[2]).history)
+            @test String(byfun["tracking.bayesian_tracking"].outputName) == "default"
+        end
+        # a filtered read reaches runs rotated into the archive; the unfiltered window does not
+        Cecelia._append_run_log_archive!(img2._dir, Any[Dict{String,Any}(
+            "fun" => "segment.cellpose", "valueName" => "default", "at" => "2001-01-01T00:00:00",
+            "status" => "done", "params" => Dict{String,Any}("outputValueName" => "Tcells"))])
+        @test JSON3.read(hist("projectUid=$uid&outputName=Tcells")[2]).count == 1
+        @test !any(h -> h.at == "2001-01-01T00:00:00", JSON3.read(hist("projectUid=$uid")[2]).history)
+        # a run logged before a param existed reads as what it ran: Cluster regions before `cellRegion`
+        # took the per-tile region ("nearest", the absentDefault), not today's default "blended"
+        append_run_log!(img1, "clustRegions.cluster", "default", "done",
+                        Dict{String,Any}("pooling" => "frame"))
+        let r = JSON3.read(hist("projectUid=$uid")[2])
+            cr = only(h for h in r.history if h.fun == "clustRegions.cluster")
+            @test cr.params.cellRegion == "nearest" && cr.params.pooling == "frame"
+        end
+        # a caller that sends only some params (an agent's task:run) banks the default its run got, so
+        # picking the name restores "blended", not the pre-param "nearest" — on the set dir (no run log) too
+        _remember_fun_params(proj.root, "clustRegions.cluster",
+                             Dict{String,Any}("pooling" => "frame", "valueNameSuffix" => "agent"),
+                             "", [img1.uid], s.uid)
+        for d in (img1._dir, s._dir)
+            @test read_module_fun_params_by_name(d, "clustRegions.cluster", "agent")["cellRegion"] == "blended"
         end
         # bad requests
         @test hist("")[1] == 400                     # projectUid missing

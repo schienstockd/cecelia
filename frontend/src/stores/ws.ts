@@ -19,6 +19,9 @@ import { useViewerStore } from './viewer'
 import { scratchLayerFrame } from '../utils/viewer/scratchLayers'
 import { markTtlSeconds } from '../utils/viewer/markLifetime'
 import { pickBoardTab } from '../utils/boardNav'
+import { openViewerWindow, viewerOpenAnswer } from '../utils/viewerWindow'
+import { replyToRequest } from '../utils/viewer/viewerRequest'
+import { popoutRouteOfWindow } from '../lib/popout'
 import { parseRailTime } from '../utils/taskElapsed'
 import { adoptsRailJob, railJobRow } from '../utils/railJobs'
 import { invalidateSystemEnvs } from '../utils/systemEnvs'
@@ -433,6 +436,20 @@ export const useWsStore = defineStore('ws', () => {
       }
     }
 
+    // Claude's `open_in_viewer` MCP tool (`api/src/viewer_request.jl` → `api_viewer_open`): the MAIN
+    // window on that project opens the image in the viewer as the image table's eye does, and answers.
+    // A pop-out never does — it would open a viewer from the viewer.
+    if (type === 'viewer:open') {
+      const projectUid = String(data.projectUid ?? '')
+      const imageUid   = String(data.imageUid   ?? '')
+      const requestId  = String(data.requestId  ?? '')
+      if (popoutRouteOfWindow() !== null || !requestId || !imageUid) return
+      if (!projectUid || projectUid !== (useProjectMetaStore().current?.uid ?? '')) return
+      const valueName = String(((data.args ?? {}) as Record<string, unknown>).valueName ?? '') || undefined
+      useProjectStore().openImageUid = imageUid
+      replyToRequest(requestId, viewerOpenAnswer(openViewerWindow({ projectUid, imageUid, valueName })))
+    }
+
     // Viewer navigation — Claude's `open_analysis_board_plot` MCP tool (RUBBER_DUCK_FIT_PLAN P2B).
     // Fires when Claude wants the user to look at a plot that isn't currently on screen. Path is
     // a plain Vue Router route (`/analysis`, `/gate`, …); `boardName`, when set, selects the tab
@@ -775,11 +792,15 @@ export const useWsStore = defineStore('ws', () => {
         const projectUid = String((data.projectUid as string | undefined) ?? '')
           || useProjectMetaStore().current?.uid || ''
         if (projectUid) {
-          getJson<{ image?: { qc?: CciaImage['qc']; runLog?: CciaImage['runLog'] } } | null>('/api/images/meta',
+          getJson<{ image?: { qc?: CciaImage['qc']; runLog?: CciaImage['runLog'];
+                              intensitySources?: CciaImage['intensitySources'] } } | null>('/api/images/meta',
             { query: { projectUid, imageUid } })
             .then(d => {
               if (d?.image?.qc !== undefined) useProjectStore().updateImageMeta(imageUid, { qc: d.image.qc })
               if (d?.image?.runLog !== undefined) useProjectStore().updateImageMeta(imageUid, { runLog: d.image.runLog })
+              // derived from the run log server-side, so a denoise finishing re-points it (measure form)
+              if (d?.image?.intensitySources !== undefined)
+                useProjectStore().updateImageMeta(imageUid, { intensitySources: d.image.intensitySources })
             })
             .catch(() => { /* the client logged it; the badge catches up on the next load */ })
         }

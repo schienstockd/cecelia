@@ -465,19 +465,37 @@ end
 # alone left a just-added task "Unknown" there (promote_scratch's kept analysis, a plugin install).
 # Best-effort on the runner, as the pool and thread controls are: a runner that is down loads the folder
 # when it next starts. Its failures are reported beside ours, so a module that breaks only there shows.
+#
+# Two more fields say whether the RUNNER now runs what this process does — it outlives backend
+# restarts, so it can hold handlers this process has already replaced:
+#   runner_ok    — false when the runner is on but its reload failed: it may still hold removed files'
+#                  handlers, and a later reinstall at the same path is then skipped there as loaded.
+#   runner_stale — module paths whose file changed after the runner `include`d them (it reports them):
+#                  the runner keeps the old handler until it is restarted.
 function _load_custom_modules_everywhere!()
-    res = Cecelia.load_custom_modules!()
+    res = (; Cecelia.load_custom_modules!()..., runner_ok = true, runner_stale = String[])
     _runner_enabled() || return res
     remote = try
         Cecelia.runner_reload_modules(_RUNNER)
     catch e
-        @warn "Could not reload custom modules on the runner" exception = e
-        return res
+        @warn "Could not reload custom modules on the runner — restart it to pick up the change" exception = e
+        return (; res..., runner_ok = false)
     end
     seen = Set(p for (p, _) in res.failed)
     extra = [(String(get(f, "path", "")), "runner: " * String(get(f, "error", "")))
              for f in get(remote, "failed", Any[]) if f isa AbstractDict && !(String(get(f, "path", "")) in seen)]
-    isempty(extra) ? res : (; res..., failed = vcat(res.failed, extra))
+    # A runner too old to report `stale` cannot vouch for its handlers: treat it as a failed reload.
+    haskey(remote, "stale") || return (; res..., failed = vcat(res.failed, extra), runner_ok = false)
+    stale = String[string(p) for p in remote["stale"]]
+    isempty(stale) || @warn "The task runner holds older code for updated custom modules — restart it" paths = stale
+    (; res..., failed = vcat(res.failed, extra), runner_stale = stale)
+end
+
+# Does the runner need a restart for plugin `name` after a load: its reload failed, or it holds an old
+# handler for one of the plugin's files. `nothing` name = any module.
+function _runner_restart_needed(load, name::Union{AbstractString,Nothing} = nothing)::Bool
+    load.runner_ok || return true
+    any(p -> name === nothing || Cecelia.plugin_name_of(p) == String(name), load.runner_stale)
 end
 
 function api_custom_modules_reload(::Vector{UInt8})
@@ -486,6 +504,8 @@ function api_custom_modules_reload(::Vector{UInt8})
                         loaded     = res.loaded,
                         skipped    = res.skipped,
                         removed    = res.removed,
+                        runnerStale = res.runner_stale,
+                        runnerRestartRequired = _runner_restart_needed(res),
                         failed     = [(; path = p, error = m) for (p, m) in res.failed]))
 end
 
@@ -658,16 +678,11 @@ function api_task_fun_params_sources(req::HTTP.Request)
         # 2. run log — retroactive backfill and provider of the `at` timestamp. Newest-first so the
         # first hit per name wins. `task` is nil for an unknown fun, so no log walk at all.
         if !isnothing(task)
+            tasks = Dict{String,Any}(String(fun) => task)   # already resolved: no second lookup
             for e in Iterators.reverse(read_run_log(obj_meta_dir(proj_root, uid)))
                 run_entry_status(e) == "done" || continue
                 string(get(e, "fun", get(e, :fun, ""))) == String(fun) || continue
-                p = get(e, "params", get(e, :params, nothing))
-                p isa AbstractDict || continue
-                params = Dict{String,Any}(String(k) => v for (k, v) in p)
-                # the log keeps `valueName` on the entry, not in params; tracking's name IS that input
-                vn = string(get(e, "valueName", get(e, :valueName, "")))
-                isempty(vn) || (params["valueName"] = vn)
-                name = Cecelia.task_params_name(task, params)
+                name = run_entry_output_name(e; tasks)    # what it wrote (tracking: the input it wrote into)
                 isempty(name) && continue
                 at = string(get(e, "at", get(e, :at, "")))
                 cur = get(seen, name, nothing)

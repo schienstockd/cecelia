@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { boardFromCanvas, PLACED_KEY, panelHeading, parseWorkbenchUnits, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
+import { boardFromCanvas, sendToBoardText, PLACED_KEY, panelHeading, panelsByUnit, parseWorkbenchUnits, planPlacement, redrawState, userCopy, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
 
 const claude = { profile: 'default', via: 'claude', model: 'claude-opus-5-5' }
 const speed: WorkbenchUnit = { id: 'a1', kind: 'summary', ref: 'track_measures', createdBy: claude,
@@ -32,7 +32,7 @@ describe('unplacedUnits', () => {
 describe('unitPanelState', () => {
   it('a summary unit names its spec and keeps the plot state the board spec wrote', () => {
     expect(unitPanelState(speed)).toEqual({ specId: 'track_measures', chartType: 'boxplot',
-      measure: 'live.track.speed', sel: ['live::T/qc/OTI'], createdBy: claude })
+      measure: 'live.track.speed', sel: ['live::T/qc/OTI'], unitId: 'a1', createdBy: claude })
   })
   it("the slot title becomes the panel heading: the canvas has no caption above a panel", () => {
     const u: WorkbenchUnit = { ...speed, state: { ...speed.state, title: 'Track speed' } }
@@ -44,11 +44,67 @@ describe('unitPanelState', () => {
     expect(unitPanelState({ id: 'c', kind: 'summary', ref: 'pop_summary' }).specId).toBe('pop_summary')
   })
   it('an interactive unit is its view over the view initial state, stamped', () => {
-    expect(unitPanelState(runs, { hl: [] })).toEqual({ hl: [], kind: 'runs', createdBy: claude })
+    expect(unitPanelState(runs, { hl: [] })).toEqual({ hl: [], kind: 'runs', unitId: 'b2', createdBy: claude })
   })
   it('the unit state wins over the view initial state', () => {
     const u: WorkbenchUnit = { id: 'd', kind: 'interactive', ref: 'trackPaths', state: { mode: 'rose' } }
     expect(unitPanelState(u, { mode: 'paths' }).mode).toBe('rose')
+  })
+})
+
+describe('planPlacement: a redraw swaps the panel in place', () => {
+  const v1: WorkbenchUnit = { id: 'v1', kind: 'summary', ref: 'track_measures' }
+  const v2: WorkbenchUnit = { id: 'v2', kind: 'summary', ref: 'track_measures', replaces: 'v1' }
+  const v3: WorkbenchUnit = { id: 'v3', kind: 'summary', ref: 'track_measures', replaces: 'v2' }
+  it('new units become new panels', () => {
+    expect(planPlacement([v1, runs], [], new Map())).toEqual({
+      steps: [{ unit: v1, panelId: null }, { unit: runs, panelId: null }], placed: ['v1', 'b2'] })
+  })
+  it('a redraw of an open unit takes its panel', () => {
+    expect(planPlacement([v1, v2], ['v1'], new Map([['v1', 7]])).steps).toEqual([{ unit: v2, panelId: 7 }])
+  })
+  it('an unplaced unit that was redrawn is never placed, only its redraw', () => {
+    expect(planPlacement([v1, v2], [], new Map())).toEqual({ steps: [{ unit: v2, panelId: null }], placed: ['v1', 'v2'] })
+  })
+  it('follows the chain back to the unit on screen', () => {
+    // v1 on panel 4; v2 and v3 both arrive before the canvas reads them
+    expect(planPlacement([v1, v2, v3], ['v1'], new Map([['v1', 4]])).steps).toEqual([{ unit: v3, panelId: 4 }])
+  })
+  it('a redraw of a unit the user closed comes back as a new panel', () => {
+    expect(planPlacement([v1, v2], ['v1'], new Map()).steps).toEqual([{ unit: v2, panelId: null }])
+  })
+  it('a replaces loop ends', () => {
+    const a: WorkbenchUnit = { id: 'a', kind: 'summary', ref: 'x', replaces: 'b' }
+    const b: WorkbenchUnit = { id: 'b', kind: 'summary', ref: 'x', replaces: 'a' }
+    expect(planPlacement([a, b], [], new Map()).steps).toEqual([])
+  })
+  it('panelsByUnit maps the panels that show a unit', () => {
+    expect([...panelsByUnit([{ id: 1, state: { unitId: 'v1' } }, { id: 2, state: {} }, { id: 3, state: { unitId: 'v1' } }])])
+      .toEqual([['v1', 1]])
+  })
+  it('parse keeps a text replaces and drops any other', () => {
+    expect(parseWorkbenchUnits({ units: [v2, { ...v1, replaces: 3 }] }).map(u => u.replaces)).toEqual(['v1', undefined])
+  })
+})
+
+describe('a redraw and a user copy', () => {
+  const defaults = { specId: '', sel: [], vis: { dots: true } }
+  it('a redraw that named no populations keeps what the panel draws, the user pick included', () => {
+    // the server filled the redraw from the replaced unit (agent's live pops); the user had picked others
+    expect(redrawState({ specId: 'a', sel: ['live::T/mine'], popType: 'live', measure: 'm1', unitId: 'v1' },
+                       { specId: 'a', sel: ['live::T/x'], popType: 'live', measure: 'm2', unitId: 'v2' }, defaults, true))
+      .toEqual({ specId: 'a', sel: ['live::T/mine'], popType: 'live', vis: { dots: true }, measure: 'm2', unitId: 'v2' })
+  })
+  it('a redraw that names populations draws those', () => {
+    expect(redrawState({ sel: ['live::T/mine'], popType: 'live' }, { specId: 'a', sel: ['live::T/y'], popType: 'live' }, defaults))
+      .toMatchObject({ sel: ['live::T/y'] })
+  })
+  it('a panel the user moved to another popType takes the redraw whole', () => {
+    expect(redrawState({ sel: ['track::T/t'], popType: 'track' }, { specId: 'a', sel: ['live::T/x'], popType: 'live' }, defaults, true))
+      .toMatchObject({ sel: ['live::T/x'], popType: 'live' })
+  })
+  it('a user copy is no longer the agent unit', () => {
+    expect(userCopy({ specId: 'a', unitId: 'v1', createdBy: claude })).toEqual({ specId: 'a', createdBy: claude })
   })
 })
 
@@ -87,7 +143,7 @@ describe('boardFromCanvas', () => {
     expect(b.contents.map(c => c.state.measure)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
   })
   it('a summary panel is a summary slot by its spec, its heading the slot title', () => {
-    const b = boardFromCanvas([at(0, 0, sum('live.track.speed', { heading: 'Track speed', sel: ['live::T/a'] }))], onBoard, {})
+    const b = boardFromCanvas([at(0, 0, sum('live.track.speed', { heading: 'Track speed', sel: ['live::T/a'], unitId: 'u9' }))], onBoard, {})
     expect(b.contents).toEqual([{ kind: 'summary', ref: 'track_measures',
       state: { specId: 'track_measures', measure: 'live.track.speed', sel: ['live::T/a'], title: 'Track speed' } }])
   })
@@ -96,6 +152,10 @@ describe('boardFromCanvas', () => {
     expect(b.contents).toEqual([{ kind: 'interactive', ref: 'gatingStrategy', state: { x: 1 } }])
     expect(b.skipped).toEqual(['runs'])
     expect(b.slotAreas).toEqual(['1 / 1 / 2 / 2'])
+  })
+  it('sent lists the given panels that go to the board, not those left behind or empty', () => {
+    const b = boardFromCanvas([at(0, 0, { kind: 'runs' }), at(310, 0, sum('a')), at(620, 0, {}), at(930, 0, { kind: 'gatingStrategy' })], onBoard, {})
+    expect(b.sent).toEqual([1, 3])
   })
   it('the shared bag goes along without the placed-unit list', () => {
     const b = boardFromCanvas([at(0, 0, sum('a'))], onBoard, { scope: 'local', [PLACED_KEY]: ['u1'] })
@@ -106,5 +166,19 @@ describe('boardFromCanvas', () => {
     const b = boardFromCanvas([...row(0, 5), ...row(310, 4)], onBoard, {})
     expect(b.cols).toBe(5)
     expect(b.slotAreas[5]).toBe('2 / 1 / 3 / 2')
+  })
+})
+
+describe('sendToBoardText', () => {
+  const c = { kind: 'summary' as const, ref: 'x', state: {} }
+  it('names the board, counts the plots, says what stayed and which carry notes', () => {
+    const t = sendToBoardText({ contents: [c, c], skipped: ['runs', 'runs'], noted: 1 }, 'Set A · Phenotype')
+    expect(t.summary).toBe('Board "Set A · Phenotype" made')
+    expect(t.log).toBe('Sent 2 plots to the Analysis board "Set A · Phenotype". 2 stay here: the board has no runs plot. 1 has open notes, kept here.')
+    expect(t.detail).toBe('2 plots · click to open 2 stay here: the board has no runs plot. 1 has open notes, kept here.')
+  })
+  it('one plot, no notes; nothing to send says so', () => {
+    expect(sendToBoardText({ contents: [c], skipped: [] }, 'S · Workbench').detail).toBe('1 plot · click to open')
+    expect(sendToBoardText({ contents: [], skipped: [] }, 'S · Workbench')).toEqual({ log: 'No plots to send.', summary: 'No plots to send', detail: undefined })
   })
 })

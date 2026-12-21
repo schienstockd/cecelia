@@ -110,7 +110,8 @@ export function mergePanelsFromCapture<S extends Record<string, unknown>>(
   for (const cp of panels) {
     const state = buildState(cp)
     const live = entry.panels.find(p => String(p.id) === cp.panelId)
-    if (live && samePanelState(normalizeLive(live.state as S), state)) { ids.push(live.id); continue }
+    // focusing a minimised panel brings it out of the tray — focus on a hidden plot shows nothing
+    if (live && samePanelState(normalizeLive(live.state as S), state)) { live.minimised = false; ids.push(live.id); continue }
     const id = ++entry.nextId
     entry.panels.push({ id, arrange: null, state: state as unknown })
     store.setGeom(`${key}:${id}`, {
