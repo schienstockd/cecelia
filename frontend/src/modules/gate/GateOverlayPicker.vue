@@ -4,28 +4,35 @@
   plot*). The populations come from the summary canvas's read (`plots/populations.ts`) and its picker
   rows (`plots/series.ts` `pickerRows`) — not a new picker. Picking a population adds the layer and closes.
   A layer from another image is marked so: its cells are not the plot's cells (a crop has a subset).
+  "All images where <attribute> = <value>" pools a population over every image of that group
+  (plots/gateOverlays.ts `poolImages`), equal cells per image unless switched off.
 -->
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import TeleportPopover from '../../components/TeleportPopover.vue'
 import SearchSelect from '../../components/SearchSelect.vue'
+import CcToggle from '../../components/CcToggle.vue'
 import { fetchSegmentationPops } from '../../plots/populations'
 import { pickerRows } from '../../plots/series'
 import type { SegmentationPops } from '../../plots/types'
-import type { OverlayBase } from '../../plots/gateOverlays'
+import { poolImages, type OverlayBase } from '../../plots/gateOverlays'
+import { useProjectStore } from '../../stores/project'
 
 const props = defineProps<{
   modelValue: boolean
   anchor: HTMLElement | null
   projectUid: string
   base: OverlayBase
-  images: { uid: string; name: string }[]       // the set's images, this one among them
+  images: { uid: string; name: string; attr?: Record<string, string> }[]   // the set's images, this one among them
+  setUid: string
   tracks: boolean                               // a track gating page: track populations
 }>()
 const emit = defineEmits<{
   'update:modelValue': [boolean]
-  add: [layer: { imageUid: string; valueName: string; popType: string; pop: string }]
+  add: [layer: { imageUid: string; valueName: string; popType: string; pop: string
+                 attr?: { name: string; value: string }; equal?: boolean }]
 }>()
+const proj = useProjectStore()
 
 const open = computed({ get: () => props.modelValue, set: v => emit('update:modelValue', v) })
 const from = ref(props.base.imageUid)
@@ -36,19 +43,32 @@ const imageOptions = computed(() => [
   { uid: props.base.imageUid, name: 'this image' },
   ...props.images.filter(i => i.uid !== props.base.imageUid),
 ])
-const imageGroups = computed(() => [{ options: imageOptions.value.map(i => ({ value: i.uid, label: i.name })) }])
-const otherImage = computed(() => from.value !== props.base.imageUid)
+// … and, after the images, every attribute value of the set: a pooled layer (`ATTR` + JSON [name, value])
+const ATTR = 'attr:'
+const attrOptions = computed(() => proj.imageAttrsFor(props.images.map(i => i.uid))
+  .flatMap(a => a.values.map(v => ({ value: ATTR + JSON.stringify([a.name, v]), label: `${a.name} = ${v}` }))))
+const imageGroups = computed(() => [{ title: 'Image', options: imageOptions.value.map(i => ({ value: i.uid, label: i.name })) },
+  ...(attrOptions.value.length ? [{ title: 'All images where', options: attrOptions.value }] : [])])
+const attr = computed(() => {
+  if (!from.value.startsWith(ATTR)) return null
+  const [name, value] = JSON.parse(from.value.slice(ATTR.length)) as [string, string]
+  return { name, value }
+})
+const pooled = computed(() => attr.value ? poolImages(props.images, attr.value) : [from.value])
+const otherImage = computed(() => !attr.value && from.value !== props.base.imageUid)
+const equal = ref(true)
 
 async function load() {
-  const uid = from.value
-  const g = await fetchSegmentationPops({ projectUid: props.projectUid, imageUids: [uid], popType: props.base.popType,
-                                         granularity: props.tracks ? 'track' : 'cell' })
-  if (uid !== from.value) return                    // the pick moved on while this was in flight
+  const key = from.value, uids = pooled.value
+  const g = await fetchSegmentationPops({ projectUid: props.projectUid, imageUids: uids, popType: props.base.popType,
+                                         granularity: props.tracks ? 'track' : 'cell',
+                                         ...(attr.value ? { setUid: props.setUid } : {}) })
+  if (key !== from.value) return                    // the pick moved on while this was in flight
   groups.value = g
   // the base's segmentation where this image has it, else its first
   if (!g.some(x => x.valueName === vn.value)) vn.value = g.find(x => x.valueName === props.base.valueName)?.valueName ?? g[0]?.valueName ?? ''
 }
-watch(open, o => { if (o) { from.value = props.base.imageUid; vn.value = props.base.valueName; load() } })
+watch(open, o => { if (o) { from.value = props.base.imageUid; vn.value = props.base.valueName; equal.value = true; load() } })
 watch(from, () => { if (open.value) load() })
 
 // `<popType>|<path>`: a population, under the pop type the listing reports for it
@@ -61,7 +81,8 @@ const popGroups = computed(() => {
 })
 function pick(v: string) {
   const i = v.indexOf('|')
-  emit('add', { imageUid: from.value, valueName: vn.value, popType: v.slice(0, i), pop: v.slice(i + 1) })
+  const at = { valueName: vn.value, popType: v.slice(0, i), pop: v.slice(i + 1) }
+  emit('add', attr.value ? { ...at, imageUid: '', attr: attr.value, equal: equal.value } : { ...at, imageUid: from.value })
   open.value = false
 }
 </script>
@@ -72,6 +93,10 @@ function pick(v: string) {
       <div class="op-row cc-muted"><span class="op-lbl">From</span>
         <SearchSelect v-model="from" :groups="imageGroups" aria-label="Image to take the population from" /></div>
       <span v-if="otherImage" class="op-note cc-muted-warn" v-tooltip.bottom="'Not this plot’s cells'">different image</span>
+      <div v-if="attr" class="op-note">
+        <span class="cc-muted">{{ pooled.length }} image{{ pooled.length === 1 ? '' : 's' }}</span>
+        <CcToggle v-model="equal" label="equal cells per image"
+                  v-tooltip.bottom="'Each image capped at the smallest one’s count'" /></div>
       <label class="op-row cc-muted"><span class="op-lbl">Segmentation</span>
         <select v-model="vn" aria-label="Segmentation" v-tooltip.bottom="'Segmentation to take it from'">
           <option v-for="g in groups" :key="g.valueName" :value="g.valueName">{{ g.valueName }}</option>
@@ -88,5 +113,5 @@ function pick(v: string) {
 .op-row { display: flex; align-items: center; gap: 6px; }
 .op-lbl { width: 6rem; flex-shrink: 0; }
 .op-row select, .op-row :deep(.cc-select) { flex: 1; min-width: 0; }
-.op-note { margin-left: 6rem; padding-left: 6px; }
+.op-note { margin-left: 6rem; padding-left: 6px; display: flex; align-items: center; gap: 8px; }
 </style>

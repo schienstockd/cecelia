@@ -36,11 +36,12 @@ afterEach(() => vi.unstubAllGlobals())
 const layer = (pop: string, colour: string): GateOverlay =>
   ({ imageUid: 'imgB', valueName: 'B2', popType: 'flow', pop, colour })
 
+let store: ReturnType<typeof provideGatingStore>
 function mount(overlays: GateOverlay[]) {
   const ui = reactive({ x: 'mean_intensity_0', y: 'area', xt: 'linear' as const, yt: 'linear' as const, overlays })
   const Host = defineComponent({
     setup() {
-      const g = provideGatingStore('flow')
+      const g = store = provideGatingStore('flow')
       g.imageUid = 'imgA'; g.valueName = 'B'
       g.channels = ['mean_intensity_0']; g.columns = ['mean_intensity_0', 'area']
       return () => h('div', { style: 'position:relative;width:520px;height:640px' }, [h(GatePlotPanel, {
@@ -71,6 +72,18 @@ describe('GatePlotPanel overlays', () => {
     const chips = [...document.querySelectorAll<HTMLElement>('[aria-label="Overlays, in draw order"] button')]
       .map(b => b.textContent?.trim())
     expect(chips).toEqual(['imgB · B2 · /cells', 'imgB · B2 · /gone'])
+  })
+
+  it("re-reads a layer of the base's tree when its pop is edited, though the plot shows root", async () => {
+    stubApi()
+    mount([{ imageUid: 'imgA', valueName: 'B', popType: 'flow', pop: '/A/B', colour: '#1f77b4' }])
+    await until(() => asked.length === 1)
+    await frames(3)
+    const n = asked.length
+    store.popVersion = { ...store.popVersion, '/A/B': 1 }      // a gate edit on /A/B elsewhere
+    await until(() => asked.length > n)
+    expect(asked.length).toBe(n + 1)
+    expect(asked[n].get('pop')).toBe('/A/B')
   })
 
   it('no line when every layer is drawn', async () => {

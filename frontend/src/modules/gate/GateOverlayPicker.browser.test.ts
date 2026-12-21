@@ -3,8 +3,9 @@
 // population, and a layer from another image is marked as such (decision 10).
 // docs/POPULATION.md → Overlays on a gating plot.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { h, ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import GateOverlayPicker from './GateOverlayPicker.vue'
+import { useProjectStore, type CciaSet } from '../../stores/project'
 import { frames, mountInto } from '../../test/browser/mount'
 
 const pop = (path: string) => ({ path, name: path.split('/').pop(), colour: '#e41a1c', popType: 'flow', uid: path,
@@ -14,10 +15,18 @@ const LISTING: Record<string, unknown> = {
   imgA: [{ valueName: 'B', populations: [pop('/cells')] },
          { valueName: 'T', populations: [pop('/cells'), pop('/cells/big')] }],
   imgB: [{ valueName: 'B', populations: [pop('/cells')] }],
+  imgC: [{ valueName: 'B', populations: [pop('/cells')] }],
 }
+const IMAGES = [{ uid: 'imgA', name: 'movie A', attr: { genotype: 'MERTK' } },
+                { uid: 'imgB', name: 'movie B', attr: { genotype: 'WT' } },
+                { uid: 'imgC', name: 'movie C', attr: { genotype: 'MERTK' } }]
+const listed: URLSearchParams[] = []
 function stubApi() {
+  listed.length = 0
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const uid = new URL(String(url), 'http://x').searchParams.get('imageUid') ?? ''
+    const q = new URL(String(url), 'http://x').searchParams
+    listed.push(q)
+    const uid = q.get('imageUid') ?? q.get('imageUids')?.split(',')[0] ?? ''
     return new Response(JSON.stringify(LISTING[uid] ?? []), { headers: { 'Content-Type': 'application/json' } })
   }))
 }
@@ -30,17 +39,20 @@ async function until(ok: () => boolean) {
 function mount() {
   const added: unknown[] = []
   const open = ref(false), anchor = ref<HTMLElement | null>(null)
-  mountInto({
-    render: () => h('div', [
-      h('button', { ref: anchor, onClick: () => { open.value = true } }, '+'),
-      h(GateOverlayPicker, {
-        modelValue: open.value, 'onUpdate:modelValue': (v: boolean) => { open.value = v }, anchor: anchor.value,
-        projectUid: 'p', tracks: false,
-        base: { imageUid: 'imgA', valueName: 'B', popType: 'flow', pop: '/cells' },
-        images: [{ uid: 'imgA', name: 'movie A' }, { uid: 'imgB', name: 'movie B' }],
-        onAdd: (o: unknown) => added.push(o),
-      })]),
-  })
+  mountInto(defineComponent({
+    setup() {
+      useProjectStore().sets = [{ uid: 'set1', name: 'set', images: IMAGES }] as unknown as CciaSet[]
+      return () => h('div', [
+        h('button', { ref: anchor, onClick: () => { open.value = true } }, '+'),
+        h(GateOverlayPicker, {
+          modelValue: open.value, 'onUpdate:modelValue': (v: boolean) => { open.value = v }, anchor: anchor.value,
+          projectUid: 'p', tracks: false, setUid: 'set1',
+          base: { imageUid: 'imgA', valueName: 'B', popType: 'flow', pop: '/cells' },
+          images: IMAGES,
+          onAdd: (o: unknown) => added.push(o),
+        })])
+    },
+  }))
   return { added, open: async () => { open.value = true; await frames() } }
 }
 const segSelect = () => document.querySelector<HTMLSelectElement>('select[aria-label="Segmentation"]')!
@@ -73,5 +85,19 @@ describe('GateOverlayPicker', () => {
     expect(document.body.textContent).toContain('different image')
     await pickOption('Population to overlay', 'all cells')
     expect(p.added).toEqual([{ imageUid: 'imgB', valueName: 'B', popType: 'flow', pop: 'root' }])
+  })
+
+  it('"all images where" pools the group: its images listed together, equal cells by default', async () => {
+    stubApi()
+    const p = mount(); await p.open()
+    await until(() => segSelect()?.options.length === 2)
+    await pickOption('Image to take the population from', 'genotype = MERTK')
+    await until(() => listed.some(q => q.get('setUid') === 'set1'))
+    expect(listed.find(q => q.get('setUid') === 'set1')!.get('imageUids')).toBe('imgA,imgC')
+    expect(document.body.textContent).toContain('2 images')
+    expect(document.body.textContent).not.toContain('different image')
+    await pickOption('Population to overlay', 'cells')
+    expect(p.added).toEqual([{ imageUid: '', valueName: 'B', popType: 'flow', pop: '/cells',
+                               attr: { name: 'genotype', value: 'MERTK' }, equal: true }])
   })
 })

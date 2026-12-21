@@ -1,8 +1,8 @@
 # Overlays on the gating plot — populations, segmentations, images and treatments on one gate
 
-**Status:** in progress · P1 built (branch `feat/gate-overlays-p1`; the durable part is in
-`docs/POPULATION.md` → *Overlays on a gating plot*); P2 next. P1's **Check** (KiTRYL on the lab box) not
-yet run. Plan review rounds 1–3 folded in.
+**Status:** in progress · P1 + P2 built (branches `feat/gate-overlays-p1`, `feat/gate-overlays-p2`; the
+durable part is in `docs/POPULATION.md` → *Overlays on a gating plot*); P3 not started. The **Check**s
+(KiTRYL on the lab box) not yet run. Plan review rounds 1–3 folded in.
 
 ## Goal
 
