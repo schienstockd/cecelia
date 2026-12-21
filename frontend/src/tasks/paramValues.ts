@@ -19,6 +19,7 @@ import type { CciaImage } from '../stores/project'
 import { imageAxes, type Axis } from '../utils/taskGating'
 import { asRoleMap } from '../utils/channelRoles'
 import { isUmParam, isUnitParam, clampLength, scaledDefault, hasUmParam } from './umRange'
+import { framesKeysOf, heldFrames } from './timeParams'
 
 /** A param's saved value: its own key, else the first former key (a renamed param) holding one. */
 export function savedValueFor(p: ParamDef, saved: ParamValues): unknown {
@@ -49,7 +50,14 @@ export function storedValueFor(p: ParamDef, saved: ParamValues): unknown {
  *  flat copies dropped, so the run cannot read a stale flat value over the edit. */
 export function withStoredValue(p: ParamDef | undefined, key: string, value: unknown,
                                 saved: ParamValues): ParamValues {
-  const out: ParamValues = { ...saved, [key]: value as ParamValues[string] }
+  // a value saved in frames before the setting was in minutes runs over the minutes one
+  // (`time_param_frames`), so an edit drops it — flat, or inside the section value — and the edit runs
+  const retired = framesKeysOf(p, p?.type === 'section' ? storedValueFor(p, saved) : saved[key], value)
+  const kept = p?.type === 'section' && retired.length && value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value as ParamValues).filter(([k]) => !retired.includes(k)))
+    : value
+  const out: ParamValues = { ...saved, [key]: kept as ParamValues[string] }
+  for (const k of retired) delete out[k]
   if (p?.type === 'section') {
     for (const sp of p.params ?? []) for (const k of [sp.key, ...(sp.formerKeys ?? [])]) delete out[k]
   }
@@ -214,6 +222,9 @@ export function buildParamValues(def: TaskDef, saved: ParamValues, umScale = 1,
   for (const k of groupOrderKeysFor(def)) {
     if (saved[k] !== undefined) vals[k] = saved[k]
   }
+  // A value saved in frames before its setting was in minutes: kept flat, so the run gets it as stored
+  // (`time_param_frames`) and the advisory warns, until an edit of that setting drops it.
+  Object.assign(vals, heldFrames(def, saved))
   return vals
 }
 
@@ -408,6 +419,8 @@ export function flattenParams(def: TaskDef, vals: ParamValues): ParamValues {
   for (const k of groupOrderKeysFor(def)) {
     if (vals[k] !== undefined) flat[k] = vals[k]
   }
+  // old frame values run over their minutes setting (`time_param_frames`), so they travel as stored
+  Object.assign(flat, heldFrames(def, vals))
   return flat
 }
 

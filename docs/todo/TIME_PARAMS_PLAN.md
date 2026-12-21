@@ -49,7 +49,7 @@ in minutes, not frames). This plan applies the same rule to the other time setti
    multiplies a spec span by a factor with 1-2-5 steps and the `hardMin`/`hardMax` clamp; it is
    generalised from its `isUmParam` gate rather than copied. Only the factor source is new: the
    selected images' frame interval (`runFrameSeconds`, `frontend/src/utils/frameDuration.ts`) over
-   the reference interval, or one the user picks. Beside the field, a param advisor (`paramAdvisors.ts`, the `searchRadiusSpeedAdvisory`
+   the reference interval (automatic only: no picker, unlike µm). Beside the field, a param advisor (`paramAdvisors.ts`, the `searchRadiusSpeedAdvisory`
    pattern) reads the value back as frames at each selected interval (`1 min ≈ 4 frames at
    15 s/frame`), so the conversion is never hidden.
 3. **Server**: `_is_length_param` stays **µm-only**. It is the gate `um_scale.jl` uses to scale
@@ -123,11 +123,15 @@ spans images), float keys, and a floor that changes old results. Not converting 
 - Each new param names its old key in the spec, `framesKey: "maxLost"`. At run time, the shared
   converter takes a stored **old key as frames, unchanged**, when the params hold it; otherwise it
   converts the minutes value. A run, chain node or history re-run saved before the change gives
-  exactly the frame count it gave before, on every image. A saved old `minTimepoints` of 1 stays 1.
-- The form never writes an old key. Opening a saved node that holds one shows the minutes field at
-  the old frame count converted at the selected images' interval when they share one, and leaves
-  the old key out of what it saves only once the field is edited. A node edited and saved is
-  minutes from then on.
+  the frame count it gave before, on every image — rounded to nearest (ties to even), never floored,
+  and held to `maxFrames` (the one bound it shares with the minutes path), so an old `maxLost` above
+  10, which btrack refused, now runs at 10. A saved old `minTimepoints` of 1 stays 1.
+- The form never writes an old key, and never converts one. Opening a saved node that holds one
+  keeps it as stored, sends it to the run as is, and warns beside the minutes field that it runs as
+  N frames (rounded and capped, as the run does); an edit of that field drops it, so a node edited and saved is minutes from then on. A
+  sweep over the field drops it too. (A form-side conversion was built and removed: every round of
+  result review found another input — rounding ties, a zero or unitless interval, a floor — where
+  the shown minutes ran as different frames than the stored value.)
 - `methodsText` reports minutes (and the frames each image got, in the run log). A run made before
   the change keeps its stored text.
 - `MIN_USEFUL_TRACK_LENGTH` (`tracking/track_correction.jl:415`) stays a frame count (5). It is a
@@ -186,9 +190,11 @@ Each phase is one PR, merged before the next starts.
   convert, then floor and cap, returning the frames and a log line); the label ratchet extended.
   No task uses it yet; tests use the converter on spec dicts at two intervals.
 - **P2 — the roles, frontend.** Types, `isUnitParam` bounds, `umSliderRange` generalised to a time factor, the
-  frames read-back advisor, `ParamRenderer` sites, a saved old key shown converted.
+  frames read-back advisor, `ParamRenderer` sites, a saved old key kept as stored and warned about.
 - **P3 — Bayesian tracking.** `maxGapMin`, `timeThreshMin`, `minDurationMin`, `maxSpeed` +
-  `minSearchRadius`; the composite and methods text; `MIN_USEFUL_TRACK_LENGTH` comment; CHANGELOG.
+  `minSearchRadius`; the composite and methods text; `MIN_USEFUL_TRACK_LENGTH` comment; CHANGELOG;
+  the form's warning for a saved old `maxSearchRadius` (µm/frame) beside `maxSpeed`. An old radius
+  runs raw: `minSearchRadius` applies only to `maxSpeed × interval`, so a saved 2 µm stays 2 µm.
 - **P4 — the rest.** Detect aggregates (`linkGapMin`, `lookBackMin`, `requires` `"t"`), motif
   discovery (`windowMin`, converted once, mixed intervals refused, `requires` `"t"`), track
   measures' `windowMinutes` span; CHANGELOG; docs (MODULES, TRACKING) and this plan → BUILT.

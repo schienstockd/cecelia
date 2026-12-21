@@ -1318,6 +1318,12 @@ Design and decisions: `docs/todo/TIME_PARAMS_PLAN.md`.
 - **Run time** — the handler calls `time_param_frames(task, key, params, time_step)` →
   `(; frames, note)` or `speed_param_distance(…)` → `(; distance, note)` per image and logs `note`
   (minutes, frames, interval, and any floor or cap).
+- **In the form** (`frontend/src/tasks/timeParams.ts`) — the slider span scales by the coarsest
+  selected interval over 15 s/frame (`autoTimeScale`, 1-2-5); every `min` field gets an advisory with
+  the frames it runs as at each interval the selected images run at (`timeFramesAdvisory`; `runSeconds`
+  mirrors `img_physical_sizes`, so an image with none recorded reads back at 1 min/frame). A saved
+  `framesKey` value is never converted: the form keeps it (`heldFrames`), the run gets it as stored
+  and the advisory warns. An edit of that setting drops it (`framesKeysOf`), and so does a sweep over it.
 
 **`collapsed`** — a `section` starts closed. Use for Advanced; a section the user needs on first run
 should not be collapsed.
