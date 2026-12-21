@@ -1470,6 +1470,24 @@ cell to it before hole filling (coastal `outline_threshold`, schienstockd/coasta
 value on every pass.** Pass 2 fills whatever pass 1 left unlabelled, and that includes the rim pass 1
 trimmed off; a pass 2 without the trim fills that rim with slivers.
 
+**Cell boundaries (`boundaryMode`, default "Follow growth").** Growth is a race between the seeds of
+touching cells, and neighbouring cells look alike to the model, so where they split is decided by the
+race and often runs straight through a bright cell. "Follow image valleys" (coastal
+`boundary_mode='watershed'`, coastal#40) keeps the grown area and moves only the split, to the dark
+gap between the cells; "Boundary smoothing" (µm) blurs the frame first. The merge step then mostly
+joins two different cells, so set **Merge distance 0** with it. Measured on one dense B-cell movie
+only (sliver pieces handed to a neighbour 76 → 1.75 per frame); evidence in coastal's
+[segmentation boundaries summary](https://github.com/schienstockd/coastal/blob/main/docs/todo/SEG_BOUNDARIES_SESSION_SUMMARY.md).
+
+**Z stitching (`stitchThreshold`, `stitchCover`, `stitchCoverMaxArea`).** Coastal joins each plane to
+the plane below by best IoU, one-to-one (before coastal#40: the first object over the threshold). IoU
+cannot join a cell's top or bottom slice to the next plane — a 10 µm² cap inside a 100 µm² section has
+IoU 0.1 — so it came back as its own one-plane object, a fake fragment. "Z-stitch small pieces" > 0
+joins a piece when that share of it lies inside the object next to it, it is at most a third of that
+object, and at most "Small piece max" µm² (keep the cap: without it, separate cells stacked). A bleb
+directly above or below a cell is absorbed too, so detect blebs in-plane. The cellpose path
+(`cellpose_utils.stitch_planes`) keeps cellpose's own rule and has no small-piece option.
+
 **This table, and not `coastal/docs/SEGMENTATION.md`'s.** Coastal carries two two-pass references
 that disagree, and one of them fragments a run. Its own doc says seed 32/8 px, affinity 0.2/0.8,
 merge 0.90, min 10 px² and seed blur **0 on both passes**; `two_pass_movie.py` says the table above.
