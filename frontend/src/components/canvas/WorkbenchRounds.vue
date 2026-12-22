@@ -174,7 +174,7 @@ const stillSrc = (u: WorkbenchUnit) => (u.kept?.captureId && keptFrames.value[u.
 .wbr-md :deep(p), .wbr-md :deep(ul) { margin: 2px 0; }
 .wbr-md :deep(h3) { margin: 0; font-size: var(--cc-fs-sm, 0.85rem); }
 .wbr-loose { padding: 10px 0 2px; }
-.wbr-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wbr-title { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wbr-compare { display: grid; gap: 8px; height: 100%; min-height: 0; }
 .wbr-cmp-cell { display: flex; flex-direction: column; min-height: 0; }
 </style>

@@ -53,6 +53,10 @@ describe('Workbench rounds', () => {
     expect(btn().disabled).toBe(false)
     btn().click(); await frames(2)
     expect(document.querySelectorAll('.zi-img').length).toBeGreaterThanOrEqual(2)
+    // the title is one line; the figure gets the rest of the cell
+    const cell = document.querySelector<HTMLElement>('.wbr-cmp-cell')!, title = cell.querySelector<HTMLElement>('.wbr-title')!
+    expect(title.getBoundingClientRect().height).toBeLessThan(40)
+    expect(cell.lastElementChild!.getBoundingClientRect().height).toBeGreaterThan(cell.getBoundingClientRect().height * 0.8)
   })
 
   it('folds an open round and hides one, both as layout in shared', async () => {
