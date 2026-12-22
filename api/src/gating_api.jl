@@ -1263,10 +1263,15 @@ end
 # round-trip. Layout with labels: pairs → [x, y, label] (3 f32); triples → [x, y, z, label] (4 f32).
 # Old callers get the untouched 2/3-float layout. Small ints stay exact in Float32; the frontend
 # knows the grain from the popType it sent.
+#
+# Opt-in `refImageUid` (+ `refValueName`): the request is a LAYER on another image's / segmentation's
+# plot — `x`/`y` are named on that base and read by channel name here, spatial axes in its unit, and a
+# layer that can't be drawn answers 4xx with the reason (gating_overlays.jl). Without them, unchanged.
 function api_gating_plotdata(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     img, err = _gating_image(get(q, "projectUid", ""), get(q, "imageUid", ""))
     err === nothing || return err
+    isempty(get(q, "refImageUid", "")) || return _overlay_plotdata(q, img)
     vn = _resolve_vn(img, get(q, "valueName", ""))
     x = get(q, "x", ""); y = get(q, "y", "")
     (isempty(x) || isempty(y)) && return _gerr(400, "x and y required")

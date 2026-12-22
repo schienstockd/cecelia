@@ -1,0 +1,77 @@
+// The gating plot's Overlay "+" in a real browser: it lists the chosen image's segmentations (the base's
+// one first picked) and their populations, a pick reports the layer's image + segmentation + pop type +
+// population, and a layer from another image is marked as such (decision 10).
+// docs/POPULATION.md → Overlays on a gating plot.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h, ref } from 'vue'
+import GateOverlayPicker from './GateOverlayPicker.vue'
+import { frames, mountInto } from '../../test/browser/mount'
+
+const pop = (path: string) => ({ path, name: path.split('/').pop(), colour: '#e41a1c', popType: 'flow', uid: path,
+                                 run: '', runAt: '', granularity: 'cell', category: 'gate' })
+// what /api/plots/populations answers, per image
+const LISTING: Record<string, unknown> = {
+  imgA: [{ valueName: 'B', populations: [pop('/cells')] },
+         { valueName: 'T', populations: [pop('/cells'), pop('/cells/big')] }],
+  imgB: [{ valueName: 'B', populations: [pop('/cells')] }],
+}
+function stubApi() {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const uid = new URL(String(url), 'http://x').searchParams.get('imageUid') ?? ''
+    return new Response(JSON.stringify(LISTING[uid] ?? []), { headers: { 'Content-Type': 'application/json' } })
+  }))
+}
+afterEach(() => vi.unstubAllGlobals())
+
+async function until(ok: () => boolean) {
+  for (let i = 0; i < 80 && !ok(); i++) await new Promise(r => setTimeout(r, 25))
+  await frames()
+}
+function mount() {
+  const added: unknown[] = []
+  const open = ref(false), anchor = ref<HTMLElement | null>(null)
+  mountInto({
+    render: () => h('div', [
+      h('button', { ref: anchor, onClick: () => { open.value = true } }, '+'),
+      h(GateOverlayPicker, {
+        modelValue: open.value, 'onUpdate:modelValue': (v: boolean) => { open.value = v }, anchor: anchor.value,
+        projectUid: 'p', tracks: false,
+        base: { imageUid: 'imgA', valueName: 'B', popType: 'flow', pop: '/cells' },
+        images: [{ uid: 'imgA', name: 'movie A' }, { uid: 'imgB', name: 'movie B' }],
+        onAdd: (o: unknown) => added.push(o),
+      })]),
+  })
+  return { added, open: async () => { open.value = true; await frames() } }
+}
+const segSelect = () => document.querySelector<HTMLSelectElement>('select[aria-label="Segmentation"]')!
+const trigger = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+async function pickOption(label: string, text: string) {
+  trigger(label).click(); await frames()
+  const o = [...document.querySelectorAll<HTMLElement>('.ss-item')].find(b => b.textContent?.trim() === text)!
+  o.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await frames()
+}
+
+describe('GateOverlayPicker', () => {
+  it('a population of another segmentation of this image → the layer names that segmentation', async () => {
+    stubApi()
+    const p = mount(); await p.open()
+    await until(() => segSelect()?.options.length === 2)
+    expect([...segSelect().options].map(o => o.value)).toEqual(['B', 'T'])
+    expect(segSelect().value).toBe('B')                         // the base's segmentation first
+    expect(document.body.textContent).not.toContain('different image')
+    segSelect().value = 'T'; segSelect().dispatchEvent(new Event('change')); await frames()
+    await pickOption('Population to overlay', 'big')
+    expect(p.added).toEqual([{ imageUid: 'imgA', valueName: 'T', popType: 'flow', pop: '/cells/big' }])
+  })
+
+  it('another image is marked "different image" and lists its own segmentations', async () => {
+    stubApi()
+    const p = mount(); await p.open()
+    await until(() => segSelect()?.options.length === 2)
+    await pickOption('Image to take the population from', 'movie B')
+    await until(() => segSelect()?.options.length === 1)
+    expect(document.body.textContent).toContain('different image')
+    await pickOption('Population to overlay', 'all cells')
+    expect(p.added).toEqual([{ imageUid: 'imgB', valueName: 'B', popType: 'flow', pop: 'root' }])
+  })
+})

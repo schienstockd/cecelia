@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from cecelia.effectiveness import agents, console
+from cecelia.effectiveness import agents, console, park
 import subprocess
 import sys
 import threading
@@ -443,6 +443,18 @@ class PrCiTest(unittest.TestCase):
         self.assertFalse(any("parked" in line for line in console.agents_block(state, 100, use_colour=False)))
         state.parked = ["cecelia-47", "cecelia-5d"]
         self.assertIn("  2 parked for 20:00", console.agents_block(state, 100, use_colour=False))
+        state.not_started = ["cecelia-47: crashed on start: spawn failed"]
+        self.assertIn("  not started cecelia-47: crashed on start: spawn failed",
+                      console.agents_block(state, 100, use_colour=False))
+
+    def test_the_restart_command_is_shown_whole_in_a_narrow_console(self):
+        # cut before --keep-workers, it would end every background session
+        state = console.DashboardState()
+        state.agents = [AgentRow("b", "busy", "w", "x")]
+        state.not_started = [f"cecelia-47: {park.REFUSED_WHY}"]
+        for width in (40, 80, 120):
+            lines = [li for li in console.agents_block(state, width, use_colour=False) if "claude daemon" in li]
+            self.assertEqual(lines, ["  restart it: claude daemon stop --any --keep-workers"])
 
     def test_a_stalled_released_session_gets_its_own_line(self):
         state = console.DashboardState()

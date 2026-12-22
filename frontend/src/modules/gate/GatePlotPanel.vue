@@ -18,11 +18,19 @@
   `histogram` at the top of the Y picker makes it a 1D plot of the X channel (the server is asked for
   x = y = that channel; the client bins it, plots/histGeometry.ts), drawn with the 1D tools: range and
   bisector, a bisector optionally following the density valley. docs/POPULATION.md → 1D gates.
+
+  The Overlay row puts populations of another image and/or segmentation on this plot's axes, under its
+  gates (plots/gateOverlays.ts; docs/POPULATION.md → Overlays on a gating plot). The chips are the legend;
+  a layer the server can't draw is named under them with its reason.
 -->
 <script setup lang="ts">
 import { axisQ, outlineToGate, type SrvGate } from '../../plots/montage'
 import { isSplitGate, sliceRegions, quadrantRegions } from '../../plots/splitGeometry'
-import { histogramView, bisectorRegions, defaultRuleWindow, HIST_AXIS } from '../../plots/histGeometry'
+import { histogramView, bisectorRegions, defaultRuleWindow, defaultHistScale, HIST_AXIS, type HistScale } from '../../plots/histGeometry'
+import { type GateOverlay, type OverlayBase, overlayChips, overlayKey, overlayLabel, addOverlay, reorderOverlays,
+         nextOverlayColour, layerQ, skippedLine, sameTree } from '../../plots/gateOverlays'
+import GateOverlayPicker from './GateOverlayPicker.vue'
+import { useProjectStore } from '../../stores/project'
 import GateNameBar from './GateNameBar.vue'
 import { canFollow, follows, toggleFollow, FOLLOW_TIP } from '../../plots/followRule'
 import CcToggle from '../../components/CcToggle.vue'
@@ -48,7 +56,7 @@ import { axisLabelWithUnit, isImageYAxis } from '../../utils/gatingAxes'
 import { measureGroups, groupedCols, isTrackPopType, STRUCTURAL_COL } from '../../utils/measureGroups'
 import { splitTrackAxis, trackAxisColumn, TRACK_AGG_LABEL } from '../../utils/trackAxis'
 import { coalesceByKey } from '../../utils/coalesce'
-import { getBuffer, getJson } from '../../utils/api'
+import { getBuffer, getJson, refusalMessage } from '../../utils/api'
 import { useDataRefresh } from '../../composables/useDataRefresh'
 import { transformOverride, overrideTooltip } from '../../plots/autoOverride'
 import { splitXYL, splitXYZL } from '../../plots/valueColour'
@@ -69,7 +77,10 @@ const props = defineProps<{
         // colour-by: the third measure painted as the dot colour ('' = density pseudocolour)
         z?: string; zt?: 'linear' | 'log' | 'asinh' | 'logicle'
         // an asinh cofactor the user typed (unset = the server derives it from the data, `_auto_params`)
-        xcof?: number; ycof?: number; zcof?: number }
+        xcof?: number; ycof?: number; zcof?: number
+        // populations of other images / segmentations drawn on this plot (plots/gateOverlays.ts), in draw
+        // order; a histogram's y scale (unset = counts, % of mode once a layer is on) and its stagger
+        overlays?: GateOverlay[]; histScale?: HistScale; histOffset?: number }
   // window-arrangement command (Tile/Cascade); seq bumps to force re-apply
   arrange?: ArrangeCmd | null
   persistKey?: string        // CanvasPanel geometry persistence key
@@ -78,6 +89,7 @@ const props = defineProps<{
 const emit = defineEmits<{ activate: [number]; 'update:parent': [string]; remove: []; duplicate: [] }>()
 const g = useGatingStore()
 const log = useLogStore()
+const proj = useProjectStore()
 
 // the free-floating chrome (drag/clamp/resize/arrange/active/remove) lives in CanvasPanel now.
 
@@ -126,8 +138,32 @@ function drawModes(hist: boolean): ChipOption[] {
 }
 // a tool of the other kind is disarmed when the plot switches between 1D and 2D
 watch(isHist, () => { mode.value = 'off' })
-// pop-colour overlay is driven by the populations checked for THIS panel in the manager
-const showPops = computed(() => (props.highlight?.length ?? 0) > 0)
+// OVERLAYS: populations of other images / segmentations, saved with the plot. The base they are compared
+// against is this page's image + segmentation + pop type and the population shown.
+const overlays = computed<GateOverlay[]>({ get: () => props.ui.overlays ?? [], set: v => { props.ui.overlays = v } })
+const overlayBase = computed<OverlayBase>(() =>
+  ({ imageUid: g.imageUid ?? '', valueName: g.valueName ?? '', popType: g.popType ?? '', pop: props.parent }))
+const imageName = (uid: string) => proj.imageByUid(uid)?.name ?? uid
+const overlayOptions = computed(() => overlayChips(overlays.value, overlayBase.value, imageName))
+const setImages = computed(() => (proj.sets.find(s => s.uid === g.viewerSetUid())?.images ?? [])
+  .map(i => ({ uid: i.uid, name: i.name })))
+const overlayLayers = ref<PopLayer[]>([])
+const skipped = ref<{ label: string; reason: string }[]>([])
+const pickerOpen = ref(false)
+const addBtn = ref<HTMLElement | null>(null)
+function onAddOverlay(o: Omit<GateOverlay, 'colour'>) {
+  const colour = nextOverlayColour(overlays.value, POPULATION_PALETTE, popLayers.value.map(l => l.colour))
+  overlays.value = addOverlay(overlays.value, { ...o, colour })
+}
+// the histogram's y axis: counts while it shows only its own cells, % of mode once a layer is on
+// (decision 6) — until the user picks one
+const histScale = computed<HistScale>({ get: () => props.ui.histScale ?? defaultHistScale(overlays.value.length),
+                                        set: v => { props.ui.histScale = v } })
+const HIST_SCALES: ChipOption[] = [{ value: 'count', label: 'count', tip: 'Cells per bin' },
+                                   { value: 'mode', label: '% of mode', tip: 'Each source scaled to its own peak' }]
+const stagger = computed({ get: () => (props.ui.histOffset ?? 0) > 0, set: v => { props.ui.histOffset = v ? 1 : 0 } })
+// pop-colour overlay is driven by the populations checked for THIS panel in the manager, and the overlays
+const showPops = computed(() => (props.highlight?.length ?? 0) > 0 || overlayLayers.value.length > 0)
 
 const points = ref<Float32Array | null>(null)
 // BIDIR PR #4b Slice B — per-point labels aligned to `points` (cell label_id for flow/live, track_id
@@ -150,6 +186,8 @@ const livePopLayers = computed(() => {
   return live.every((c, i) => c === popLayers.value[i].colour) ? popLayers.value
     : popLayers.value.map((pl, i) => ({ ...pl, colour: live[i] }))
 })
+// highlights first, then the overlays in chip order (decision 2): one draw path for both
+const drawnLayers = computed(() => overlayLayers.value.length ? [...livePopLayers.value, ...overlayLayers.value] : livePopLayers.value)
 // colour-by: one transformed value per base point, plus the ramp's whole-dataset range and its
 // raw-value labels (both served by plotmeta — the client has no transform math to invert a logicle
 // ramp itself). Cleared whenever the colour measure is off.
@@ -244,7 +282,9 @@ const currentGates = computed(() => { const colourOf = liveGateColour(g.flat); r
 // The histogram (1D mode): the shown population's X values and each highlighted pop's, binned over the
 // X view — the count axis replaces Y (extent, ticks), so the bars and the axis agree.
 const histView = computed(() => isHist.value && points.value
-  ? histogramView(points.value, livePopLayers.value, viewExtents.value.xMin, viewExtents.value.xMax) : null)
+  ? histogramView(points.value, [...livePopLayers.value, ...overlayLayers.value.map(l => ({ ...l, own: true }))],
+                  viewExtents.value.xMin, viewExtents.value.xMax,
+                  { scale: histScale.value, offset: props.ui.histOffset ?? 0 }) : null)
 const hist = computed(() => histView.value?.hist ?? null)
 const cellExtents = computed(() => histView.value ? { ...extents.value, yMin: 0, yMax: histView.value.yMax } : extents.value)
 const cellViewExtents = computed(() => histView.value ? { ...viewExtents.value, yMin: 0, yMax: histView.value.yMax } : viewExtents.value)
@@ -350,7 +390,7 @@ async function fetchPlot() {
   try {
     await fetchMeta()
     await fetchPoints()
-    await loadPopLayers()
+    await Promise.all([loadPopLayers(), loadOverlayLayers()])
   } catch (e) {
     log.error(`Gating plot: ${e instanceof Error ? e.message : String(e)}`, { source: 'gating' })
   } finally { loading.value = false }
@@ -362,6 +402,8 @@ async function refreshMembership() {
     await fetchGates()                    // outlines are server-projected → refresh them on any gate change
     if (parent.value !== 'root') await fetchPoints()
     await loadPopLayers()
+    // a layer of this tree may have changed with it; another tree's can't have
+    if (overlays.value.some(o => sameTree(o, overlayBase.value))) await loadOverlayLayers()
   } catch (e) {
     log.error(`Gating refresh: ${e instanceof Error ? e.message : String(e)}`, { source: 'gating' })
   }
@@ -380,6 +422,35 @@ async function loadPopLayers() {
     log.error(`Gating population layers: ${e instanceof Error ? e.message : String(e)}`, { source: 'gating' })
   }
 }
+
+// the overlays, each on the base's columns and EFFECTIVE transforms with the base's ids as the ref: the
+// server remaps the columns by channel name and answers a layer it can't draw with the reason (4xx),
+// which goes on the line under the chips instead of the log rail
+async function loadOverlayLayers() {
+  const list = overlays.value
+  if (!list.length || notTracked.value || !g.imageUid || !g.valueName) { overlayLayers.value = []; skipped.value = []; return }
+  const viewKey = () => metaQ.value + JSON.stringify(overlays.value.map(overlayKey))
+  const key = viewKey()                          // drop a response the view moved on from
+  const refIds = { imageUid: g.imageUid, valueName: g.valueName, popType: g.popType }
+  const got = await Promise.all(list.map(async o => {
+    try {
+      const buf = await getBuffer(`/api/gating/plotdata?${layerQ(g.projectUid(), refIds, o, xChan.value, yAxis.value,
+                                   effXs.value, effYs.value, props.axisFromZero)}`, { quiet: [400, 404, 422] })
+      return { layer: { path: overlayKey(o), colour: o.colour, points: new Float32Array(buf) } }
+    } catch (e) {
+      return { skip: { label: overlayLabel(o, overlayBase.value, imageName), reason: refusalMessage(e, 'no reply') } }
+    }
+  }))
+  if (key !== viewKey()) return
+  overlayLayers.value = got.flatMap(r => r.layer ?? [])
+  skipped.value = got.flatMap(r => r.skip ?? [])
+}
+// a layer added, removed or moved refetches; a recolour only repaints
+watch(() => overlays.value.map(overlayKey).join('\n'), loadOverlayLayers)
+watch(() => overlays.value.map(o => o.colour).join(), () => {
+  const colourOf = new Map(overlays.value.map(o => [overlayKey(o), o.colour]))
+  overlayLayers.value = overlayLayers.value.map(l => ({ ...l, colour: colourOf.get(l.path) ?? l.colour }))
+})
 
 function onDraw(geom: Partial<GateSpec>) {
   // stamp the EFFECTIVE transform (what the axis is actually displayed in), not the preference — the
@@ -504,6 +575,7 @@ function buildCsv(): string {
     const push = (arr: Float32Array, pop: string) => { for (let i = 0; i < arr.length; i += 2) rows.push({ [xName]: arr[i], population: pop }) }
     push(pts, parent.value === 'root' ? 'root' : names.get(parent.value)!)
     if (showPops.value) for (const pl of popLayers.value) push(pl.points, names.get(pl.path)!)
+    for (const pl of overlayLayers.value) push(pl.points, overlayLabelOf(pl.path))
     return rowsToCsv(rows)
   }
   const yRaw = g.colLabel(yChan.value) || 'y'
@@ -523,8 +595,11 @@ function buildCsv(): string {
   push(pts, parent.value === 'root' ? 'root' : names.get(parent.value)!,
        colourOn.value && zVals?.length === pts.length / 2 ? zVals : null)
   if (showPops.value) for (const pl of popLayers.value) push(pl.points, names.get(pl.path)!)
+  for (const pl of overlayLayers.value) push(pl.points, overlayLabelOf(pl.path))
   return rowsToCsv(rows)
 }
+// an overlay's CSV population: its chip's name
+const overlayLabelOf = (key: string) => overlayOptions.value.find(c => c.value === key)?.label ?? key
 // Register with the plot registry (Claude finds it through `list_open_plots`, so it can point at it
 // and note it) and for the canvas figure export (and Share): the same light-ground PNG / vector SVG /
 // CSV as this panel's own Export. Family `gate-scatter` is the one GateScatterCell's point-out reads.
@@ -541,6 +616,7 @@ if (props.persistKey) {
         ...(isHist.value ? { histogram: true } : { yChannel: yChan.value, yTransform: yt.value }),
         parent: parent.value,
         ...(zChan.value ? { colourBy: zChan.value } : {}),
+        ...(overlays.value.length ? { overlays: overlays.value.map(({ imageUid, valueName, pop }) => ({ imageUid, valueName, pop })) } : {}),
       },
     }),
     async () => (await cell.value?.exportImage(PAPER, true)) ?? null,
@@ -673,6 +749,12 @@ watch(() => props.reloadToken, fetchPlot)
                  @change="setCof('y', yCofDraft)" />
           <i v-if="yOverride" class="pi pi-exclamation-triangle ax-warn"
              v-tooltip.bottom="overrideTooltip(yOverride, '')" /></label>
+        <!-- a div, not a label: the stagger switch is a label of its own -->
+        <div v-if="isHist" class="ax-row cc-muted"><span class="ax-lbl">scale</span>
+          <ChipSelect variant="segmented" :options="HIST_SCALES" :model-value="histScale" aria-label="Histogram scale"
+                      @update:model-value="v => histScale = v as HistScale" />
+          <CcToggle v-if="overlays.length" v-model="stagger" label="stagger"
+                    v-tooltip.bottom="'Offset each overlay above the last'" /></div>
         <label v-if="!isHist" class="ax-row cc-muted"><span class="ax-lbl">colour</span>
           <SearchSelect class="ax-chan" v-model="zBase" :groups="colourPickGroups"
                         aria-label="Colour the dots by"
@@ -696,7 +778,18 @@ watch(() => props.reloadToken, fetchPlot)
                     v-tooltip.bottom="'Where it lands on the other images'"
                     @click="previewPath = followCtl.path">Check images</button>
           </template></div>
+        <div class="ax-row cc-muted" data-guide="gate.overlay"><span class="ax-lbl">overlay</span>
+          <ChipSelect v-if="overlays.length" multiple reorderable :options="overlayOptions"
+                      :model-value="overlayOptions.map(c => c.value)" aria-label="Overlays, in draw order"
+                      v-tooltip.bottom="'Drag to reorder; click to remove'"
+                      @update:model-value="v => overlays = reorderOverlays(overlays, v as string[])" />
+          <button ref="addBtn" type="button" class="cc-btn cc-btn-ghost cc-btn-icon cc-btn-dense" aria-label="Add an overlay"
+                  v-tooltip.bottom="'Overlay a population of another image or segmentation'"
+                  :disabled="!g.imageUid" @click="pickerOpen = !pickerOpen"><i class="pi pi-plus" /></button></div>
+        <div v-if="skipped.length" class="ov-skipped cc-muted-warn" data-testid="overlay-skipped">{{ skippedLine(skipped) }}</div>
       </div>
+      <GateOverlayPicker v-if="g.imageUid" v-model="pickerOpen" :anchor="addBtn" :project-uid="g.projectUid()"
+                         :base="overlayBase" :images="setImages" :tracks="isTrack" @add="onAddOverlay" />
     </template>
     <!-- utility actions (export) in the footer, like the summary / cluster panels -->
     <template #footer>
@@ -710,10 +803,10 @@ watch(() => props.reloadToken, fetchPlot)
                      :flip-y="!isHist && isImageYAxis(yChan)"
                      :x-ticks="xTicks" :y-ticks="cellYTicks" :gates="currentGates"
                      :x-label="axisLabelWithUnit(g.colLabel(xChan), xUnit)"
-                     :y-label="isHist ? 'count' : axisLabelWithUnit(g.colLabel(yChan), yUnit)"
+                     :y-label="isHist ? (histScale === 'mode' ? '% of mode' : 'count') : axisLabelWithUnit(g.colLabel(yChan), yUnit)"
                      :base-values="baseValues" :value-extent="valueExtent" :value-ticks="valueTicks"
                      :value-label="axisLabelWithUnit(g.colLabel(zChan), zUnit)"
-                     :pop-layers="livePopLayers" :render-mode="renderMode" :show-pops="showPops"
+                     :pop-layers="drawnLayers" :render-mode="renderMode" :show-pops="showPops"
                      :dot-size="props.dotSize"
                      :mode="mode" :gate-line-width="gateLineWidth" :gate-labels="gateLabels"
                      :view-tick="viewTick" :loading="loading"
@@ -773,6 +866,8 @@ watch(() => props.reloadToken, fetchPlot)
 /* subtle draw-mode affordance (top-right of the plot); mirrors the naming bar (GateNameBar) but muted and non-interactive */
 /* inline affordance beside the pop selector (was overlaid on the plot, which obscured gating) */
 .gate-hint { margin-left: 2px; white-space: nowrap; }
+/* a layer that could not be drawn: one line under the overlay chips, aligned with the controls */
+.ov-skipped { padding-left: calc(4.2rem + 6px); }
 
 /* centred empty-state over the plot: track-grained pop type on an untracked segmentation.
    + .cc-empty-inline .cc-card — an inline empty wearing card chrome; only the centring is local */

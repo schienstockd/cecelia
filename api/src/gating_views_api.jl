@@ -18,8 +18,12 @@ const _CELLS_IN_COLOUR  = "#ffffff"
 const _CELLS_OUT_COLOUR = "#ff2bd6"
 
 # ── GET /api/gating/plot-image ──────────────────────────────────────────────────
-# ?projectUid&imageUid&valueName&x&y[&pop][&xt…&yt… as plotmeta]
-# → { png, n, x:{channel, title, transform, extent}, y:{…}, gates:[{path, colour, kind, …display coords, raw}] }
+# ?projectUid&imageUid&valueName&x&y[&pop][&xt…&yt… as plotmeta][&overlays=<JSON list>]
+# → { png, n, x:{channel, title, transform, extent}, y:{…}, gates:[{path, colour, kind, …display coords, raw}],
+#     layers:[{imageUid, valueName, pop, colour, n}], skipped:[{imageUid, valueName, pop, reason}][, scale] }
+# `y = histogram`: the 1D plot of x. `overlays` `[{imageUid?, valueName?, pop}]`: populations of other
+# images / segmentations drawn on these axes (gating_overlays.jl) — dots in 2D, outlines in 1D, where
+# the y axis is then % of mode (each by its own peak) instead of counts.
 # Axes as the Gate page draws them by default: raw 0 → the WHOLE segmentation's max (so walking down
 # the tree keeps the scale), padded and grown to enclose child-gate edges near the data (`_display_extent`); a gate reaching past the axes is clipped
 # in the picture and stated in full in `gates`.
@@ -30,10 +34,16 @@ function api_gating_plot_image(req::HTTP.Request)
     vn = _resolve_vn(img, get(q, "valueName", ""))
     x = get(q, "x", ""); y = get(q, "y", "")
     (isempty(x) || isempty(y)) && return _gerr(400, "x and y required")
+    # `y = histogram`: a 1D plot of x (its gates are drawn on x = y = that channel, as on the Gate page)
+    hist = y == HIST_Y
+    hist && (y = x)
     pop = get(q, "pop", ROOT)
+    overlays, oerr = _parse_overlays(q, img.uid, vn)
+    oerr === nothing || return oerr
     r = _gate_plot_picture(img, vn, q, x, y, pop, (m, pt, xt, yt, raw) -> _with_raw_outlines(
         _child_gate_outlines(m, pop, x, y, xt, yt; parent_raw = raw),
-        _child_gate_outlines(m, pop, x, y, LinearTransform(), LinearTransform(); parent_raw = raw)))
+        _child_gate_outlines(m, pop, x, y, LinearTransform(), LinearTransform(); parent_raw = raw));
+        overlays, hist)
     r isa Tuple && return r
     200, JSON3.write(r)
 end
@@ -54,7 +64,9 @@ end
 # with `path` and `colour`). Shared by plot-image (the pop's own child gates) and rule-preview (one gate
 # from another image, where it would land on this one). `map_hook` edits the loaded map first (the
 # preview swaps in the map a copy would write).
-function _gate_plot_picture(img, vn, q, x, y, pop, gates_for; map_hook = nothing)
+const HIST_Y = "histogram"
+
+function _gate_plot_picture(img, vn, q, x, y, pop, gates_for; map_hook = nothing, overlays = (), hist::Bool = false)
     pt = read_pop_type(img, vn, pop, "flow")     # cell gates — or `live` for a derived `_tracked` set
     pin = _labels_version_pin(q)                 # the session labels pin, as the browser plot honours it
     m = _live_map(img, vn, pt; labels_version = pin, map_hook)
@@ -78,13 +90,27 @@ function _gate_plot_picture(img, vn, q, x, y, pop, gates_for; map_hook = nothing
     xext, yext = xpad, ypad
     # titles name the pinned table's channels — its channel count picks the name version
     xtitle = _axis_title(img, vn, "flow", x; labels_version = pin); ytitle = _axis_title(img, vn, "flow", y; labels_version = pin)
-    png = render_gate_plot_png(xv, yv, xext, yext,
-                               _axis_ticks(xt, xtr[1], xtr[2]), _axis_ticks(yt, ytr[1], ytr[2]),
-                               gates; xtitle = xtitle, ytitle = ytitle)
+    yticks = _axis_ticks(yt, ytr[1], ytr[2])
+    layers, skipped = isempty(overlays) ? ([], []) :
+        _picture_layers(overlays, get(q, "projectUid", ""), img, vn, pt, x, y, xt, yt; labels_version = pin)
+    hd = nothing; scale = nothing
+    if hist
+        # counts alone; % of mode once there is a layer to compare by shape (docs/POPULATION.md)
+        scale = isempty(layers) ? "count" : "mode"
+        hv = _hist_view(xv, [l.xv for l in layers], xext[1], xext[2]; scale)
+        hd = (; lo = xext[1], hi = xext[2], series = hv.series, colours = [""; [l.colour for l in layers]])
+        yext = (0.0, hv.ymax); yticks = hv.yticks; ytitle = scale == "mode" ? "% of mode" : "count"
+    end
+    png = render_gate_plot_png(xv, yv, xext, yext, _axis_ticks(xt, xtr[1], xtr[2]), yticks,
+                               gates; xtitle = xtitle, ytitle = ytitle, hist = hd,
+                               layers = hist ? () : [(l.xv, l.yv, l.colour) for l in layers])
     (; png = base64encode(png), valueName = vn, pop = pop, n = count(isfinite, xv),
        x = (; channel = x, title = xtitle, transform = transform_spec(xt), extent = [xext[1], xext[2]]),
-       y = (; channel = y, title = ytitle, transform = transform_spec(yt), extent = [yext[1], yext[2]]),
-       gates = gates)
+       y = hist ? (; channel = HIST_Y, title = ytitle, extent = [yext[1], yext[2]]) :
+                  (; channel = y, title = ytitle, transform = transform_spec(yt), extent = [yext[1], yext[2]]),
+       gates = gates,
+       layers = [(; imageUid = l.imageUid, valueName = l.valueName, pop = l.pop, colour = l.colour, n = l.n) for l in layers],
+       skipped = skipped, (hist ? (; scale) : (;))...)
 end
 
 # ── GET /api/gating/rule-preview ────────────────────────────────────────────────

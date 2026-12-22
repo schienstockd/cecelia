@@ -77,7 +77,9 @@ Parked sessions (park one with `! pixi run park` in its window and close the win
 the tick from 20:00, oldest first, at most 4 running at once; the first tick of a night tidies first
 (`park-finish`, `prune-worktrees --remove`). A session the usage limit stopped is resumed with
 "continue" once the limit lifts, before new ones; one the night released waits for the next 20:00
-after the cut-off. `pixi run release` / `park-resume` still do it by hand, with no cap. Design:
+after the cut-off. A session that crashes on start stays parked for the next tick that starts parked work, and
+`pixi run agents` says why; if Claude's background service refuses new sessions, run the command it shows.
+`pixi run release` / `park-resume` still do it by hand, with no cap. Design:
 [`docs/todo/PARK_RELEASE_PLAN.md`](../../../docs/todo/PARK_RELEASE_PLAN.md).
 
 ## Issues are the default

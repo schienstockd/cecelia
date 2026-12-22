@@ -150,7 +150,10 @@ get_contact_stats (pairwise co-localisation), get_spatial_patterns (one populati
 random among the tissue's cells), get_proximity_profiles (which populations sit near a structure).
 - A population as pictures: gate_histogram / gate_plot (its distribution and gate plot), \
 gate_cells_view / gate_examples (its cells in the image — zoomed, and as example crops), \
-gate_stats (its counts).
+gate_stats (its counts). gate_plot `overlays` puts populations of another segmentation or image on \
+that gate's axes (`y="histogram"`: % of mode). To compare segmentations, segment THE SAME image into a \
+named segmentation (cecelia-autonomous run_task; a crop only when both are run on that crop), never \
+label stores in scratch, then overlay one on the other.
 - Boards, plots and figures: get_plot_catalogue (the plot types a board can hold), \
 get_analysis_boards (the boards the user built), list_figures (figures and their specs), \
 get_rois (an image's ROI sets and the person's verdict on each).

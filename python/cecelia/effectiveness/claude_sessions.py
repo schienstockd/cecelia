@@ -457,6 +457,16 @@ def session_file_meta(session_id: str, home: pathlib.Path | None = None) -> dict
     return None
 
 
+def job_state(short_id: str, home: pathlib.Path | None = None) -> dict:
+    """What Claude Code last wrote about a background session (`jobs/<short id>/state.json`: `state`
+    working / blocked / done / stopped / failed, `detail`, `updatedAt`), or {} when it can't be read."""
+    try:
+        state = json.loads(((home or claude_home()) / "jobs" / short_id / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
 def session_name(session_id: str, home: pathlib.Path | None = None) -> str | None:
     """The name Claude Code gave the session with this id (`cecelia-56`), or None."""
     return (session_file_meta(session_id, home) or {}).get("name") or None

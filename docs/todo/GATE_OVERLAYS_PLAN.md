@@ -1,7 +1,8 @@
 # Overlays on the gating plot — populations, segmentations, images and treatments on one gate
 
-**Status:** planning (2026-12-21) · branch `docs/gate-overlays-plan`. Nothing built. Plan review rounds 1–3
-folded in.
+**Status:** in progress · P1 built (branch `feat/gate-overlays-p1`; the durable part is in
+`docs/POPULATION.md` → *Overlays on a gating plot*); P2 next. P1's **Check** (KiTRYL on the lab box) not
+yet run. Plan review rounds 1–3 folded in.
 
 ## Goal
 
@@ -88,10 +89,15 @@ that names a population on **another** image or segmentation, with its columns r
    `pop_plot_cols` returns are converted to the **base** tree's unit afterwards (px ↔ µm with the layer
    image's pixel size). Rule preview's map hook is not the model here: it sets the unit membership is
    computed in, not the unit the values are plotted in.
+   *As built (P1):* the ref is three ids — `refImageUid`, `refValueName` and `refPopType` — because the
+   base's unit is that of the tree its dots were read in (a region or cluster tree can be in µm while the
+   flow tree is in px). And the overlay is **stricter than the copy**: a channel column across two images
+   that either image has no name for is refused (the copy reads it by index).
 5. **A layer that can't be drawn says why**, from the server: every overlay request carries the ref ids
    (also when they equal the layer's own), and plotdata answers any such request it can't draw with a
    4xx and the reason (channel name missing or ambiguous — the copy's skip reason; column
-   not measured — `_missing_column_hint`; population not on that tree). The panel shows one line under
+   not measured — `_missing_column_hint`; population not on that tree; as built, also a channel column
+   across two images that either image has no name for). The panel shows one line under
    the legend, like the summary plots' `nSkipped` notice. An empty buffer then only ever means 0 cells.
    An overlay on the **base's own tree** (same `MontageId`) follows a population rename the way `hl`
    does (`watchPopRenames` in `GatingPlots.vue`). That watcher knows only the base tree, so a cross-tree

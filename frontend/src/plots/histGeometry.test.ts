@@ -3,7 +3,7 @@ import type { GateSpec } from '../stores/gating'
 import { withDivider } from './splitGeometry'
 import {
   histCounts, countTicks, bisectorRegions, defaultRuleWindow, histRegion, histHandles, moveHistHandle, toggleRule,
-  histLines, histWindows, shiftRange, histogramView, histTip,
+  histLines, histWindows, shiftRange, histogramView, histTip, defaultHistScale,
 } from './histGeometry'
 
 // Expected values from the definitions (equal bins over [lo, hi]; + above the cut; a window a fifth of the
@@ -33,6 +33,46 @@ describe('histogramView', () => {
     expect(v.hist.layers[0]).toMatchObject({ colour: '#f00' })
     expect(v.yMax).toBeCloseTo(2 * 1.08)
     expect(v.yTicks.at(-1)!.pos).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('histogramView — counts or % of mode (decision 6), and the ridgeline offset', () => {
+  // x values on the [0, 4) view in 128 bins: 1 and 3 fall in different bins
+  const xs = (...v: number[]) => new Float32Array(v.flatMap(x => [x, 0]))
+  const base = xs(1, 1, 1, 1, 3, 3)                   // peak 4 at x = 1
+  const sub = xs(1, 1, 3)                             // a highlighted subset: half the base's peak bin
+  const other = xs(3, 3, 3, 3, 3, 3, 3, 3, 1)         // another image's cells: peak 8 at x = 3
+  it('by default (the montage tiles) every series is its counts, the axis tops the base', () => {
+    const v = histogramView(base, [{ colour: '#f00', points: sub }], 0, 4)
+    expect(Math.max(...v.hist.base)).toBe(4)
+    expect(Math.max(...v.hist.layers[0].counts)).toBe(2)
+    expect(v.hist.layers[0]).toMatchObject({ y0: 0, fill: false })
+    expect(v.yMax).toBeCloseTo(4 * 1.08)
+  })
+  it('counts: an overlay taller than the base raises the axis', () => {
+    const v = histogramView(base, [{ colour: '#0f0', points: other, own: true }], 0, 4)
+    expect(v.yMax).toBeCloseTo(8 * 1.08)
+  })
+  it('% of mode: a highlighted subset keeps its share of the base; an overlay peaks at 100 %', () => {
+    const v = histogramView(base, [{ colour: '#f00', points: sub }, { colour: '#0f0', points: other, own: true }],
+                            0, 4, { scale: 'mode' })
+    expect(Math.max(...v.hist.base)).toBe(100)
+    expect(Math.max(...v.hist.layers[0].counts)).toBe(50)       // 2 of the base's peak 4
+    expect(Math.max(...v.hist.layers[1].counts)).toBe(100)      // 8 of its own peak 8
+    expect(v.hist.layers[1].counts.filter(c => c > 0).sort((a, b) => a - b)).toEqual([12.5, 100])
+    expect(v.yTicks.map(t => t.pos)).toEqual([0, 25, 50, 75, 100])
+    expect(v.yMax).toBeCloseTo(108)
+  })
+  it('an offset stacks each overlay one step above the last; a highlight stays on its base', () => {
+    const v = histogramView(base, [{ colour: '#f00', points: sub }, { colour: '#0f0', points: other, own: true },
+                                   { colour: '#00f', points: other, own: true }], 0, 4, { scale: 'mode', offset: 0.5 })
+    expect(v.hist.layers.map(l => l.y0)).toEqual([0, 50, 100])
+    expect(v.hist.layers.map(l => l.fill)).toEqual([false, true, true])
+    expect(v.yMax).toBeCloseTo((100 + 100) * 1.08)
+  })
+  it('the default scale is counts until an overlay is on', () => {
+    expect(defaultHistScale(0)).toBe('count')
+    expect(defaultHistScale(1)).toBe('mode')
   })
 })
 

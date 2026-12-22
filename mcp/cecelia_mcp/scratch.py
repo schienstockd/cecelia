@@ -46,7 +46,8 @@ SWEPT_LOG = "_swept.jsonl"   # in <project>/scratch/: one line per swept session
 # What a Workbench Scratch unit can show (`Cecelia.SCRATCH_SHOWN_EXT`, app/src/tasks/kept_analysis.jl).
 SHOWABLE_EXT = (".png", ".svg", ".jpg", ".jpeg", ".csv", ".tsv", ".plot.json")
 SHOW_HINT = ('to show the user a figure, table or save_plot spec, add_to_canvas with {"plot": "scratch", "file": <path>}: '
-             "it appears on their Workbench as Scratch, not kept")
+             "it appears on their Workbench as Scratch, not kept. To compare segmentations, segment the same image "
+             "into a named segmentation (run_task) and draw them with gate_plot `overlays`, not label stores in scratch")
 
 NOT_KEPT = (f"no: an export drops scratch and it is deleted after {KEEP_DAYS} days; before you report a number "
             "from this call, promote_scratch the code that made it")
