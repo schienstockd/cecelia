@@ -12,7 +12,7 @@
 import { computed, inject, ref, useTemplateRef, watch } from 'vue'
 import { scratchFileUrl } from '../../utils/keptAnalysis'
 import { fetchCaptureFrame } from '../../utils/kiwiCaptures'
-import { KEPT_CAPTURES_KEY, keptFileKey } from '../../utils/workbenchUnits'
+import { KEPT_CAPTURES_KEY, keptCaptureId } from '../../utils/workbenchUnits'
 import { useDelayedLoading } from '../../composables/useDelayedLoading'
 import PlotSpinner from './PlotSpinner.vue'
 import ResultFileBody from './ResultFileBody.vue'
@@ -22,8 +22,7 @@ const props = defineProps<{ projectUid: string; state: { file?: string; sha256?:
 const file = computed(() => props.state.file ?? '')
 // the kept copy, a PNG capture, once the unit's thread was parked or resolved
 const keptMap = inject(KEPT_CAPTURES_KEY, ref(new Map<string, string>()))
-const keptId = computed(() => (props.state.unitId ? keptMap.value.get(props.state.unitId) : undefined)
-  ?? keptMap.value.get(keptFileKey(props.state)) ?? '')
+const keptId = computed(() => keptCaptureId(keptMap.value, props.state.unitId, props.state))
 const keptSrc = ref('')
 watch([keptId, () => props.projectUid], async ([id, pu]) => {
   keptSrc.value = ''

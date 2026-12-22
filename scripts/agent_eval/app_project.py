@@ -129,10 +129,8 @@ _AF_VAR_PREFIX = "af_"
 _EMBEDDING_PREFIX = "X_umap"
 
 
-def measured_run_log(src_img_dir: pathlib.Path, label_sets) -> list[dict]:
-    """The run log a `measured` copy keeps: for each label set it carries, the newest `done` run that
-    wrote it (`params.outputValueName`), and nothing else. A label set with no run behind it reads as
-    of unknown origin in the lineage, and an agent then segments again instead of using it."""
+def _newest_runs(src_img_dir: pathlib.Path, key, wanted) -> list[dict]:
+    """The newest `done` run per `key(entry)` in `wanted`, oldest first; none without a run log."""
     f = src_img_dir / "runlog.json"
     if not f.is_file():
         return []
@@ -140,10 +138,36 @@ def measured_run_log(src_img_dir: pathlib.Path, label_sets) -> list[dict]:
         entries = json.load(fh)
     newest = {}
     for e in entries if isinstance(entries, list) else []:
-        out = (e.get("params") or {}).get("outputValueName")
-        if e.get("status") == "done" and out in label_sets and str(e.get("at", "")) >= str(newest.get(out, {}).get("at", "")):
-            newest[out] = e
+        k = key(e)
+        if e.get("status") == "done" and k in wanted and str(e.get("at", "")) >= str(newest.get(k, {}).get("at", "")):
+            newest[k] = e
     return sorted(newest.values(), key=lambda e: str(e.get("at", "")))
+
+
+def measured_run_log(src_img_dir: pathlib.Path, label_sets) -> list[dict]:
+    """The run log a `measured` copy keeps: for each label set it carries, the newest `done` run that
+    wrote it (`params.outputValueName`), and nothing else. A label set with no run behind it reads as
+    of unknown origin in the lineage, and an agent then segments again instead of using it."""
+    return _newest_runs(src_img_dir, lambda e: (e.get("params") or {}).get("outputValueName"), label_sets)
+
+
+# What a run entry says about who ran it and where; a copy that is shown to others leaves it out.
+_RUN_WHO = ("by", "author", "handChecked")
+
+
+def shown_run_log(src_img_dir: pathlib.Path, funs: list[str]) -> list[dict]:
+    """The run history a `history` copy shows: the newest `done` run of each function in `funs`, oldest
+    first, without who ran it or on which machine. A gate a run read is matched on the copy by its path
+    and hash: the copy's gates are rebuilt under new uids, and a stamped uid would read as removed."""
+    out = []
+    for e in _newest_runs(src_img_dir, lambda e: e.get("fun"), funs):
+        e = {k: v for k, v in e.items() if k not in _RUN_WHO}
+        if isinstance(e.get("usage"), dict):
+            e["usage"] = {k: v for k, v in e["usage"].items() if k != "host"}
+        if isinstance(e.get("gates"), list):
+            e["gates"] = [{k: v for k, v in g.items() if k != "uid"} for g in e["gates"]]
+        out.append(e)
+    return out
 
 
 def strip_to_measured(h5ad: pathlib.Path) -> None:
@@ -193,7 +217,8 @@ def _copy_store(src_dir: pathlib.Path, dst_dir: pathlib.Path, filepath: str) -> 
 
 def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str], name: str,
           knowledge: bool = False, into: pathlib.Path | None = None, results: bool = False,
-          attributes: bool = False, measured: bool = False, gates: bool = False) -> dict:
+          attributes: bool = False, measured: bool = False, gates: bool = False,
+          history: list[str] | None = None) -> dict:
     """Copy `image_uids` (in order) into one set of a new project. `images` maps each copy to its
     source image, which is how a run's record names images after the copy is deleted. `knowledge`
     lists the lab-knowledge entries carried over (always present; empty without `knowledge`). `into`
@@ -204,7 +229,11 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
     cell tables, `strip_to_measured`) and nothing made after: no clusters, regions, AF correction,
     sidecars or QC. An agent run that starts after measuring and does the rest itself
     (docs/todo/RECIPE_AGENT_RUNS_PLAN.md P0). `gates` (with `results` only) adds each image's gating and
-    ROI sets and the project's Analysis boards: a run that starts from a finished analysis."""
+    ROI sets and the project's Analysis boards: a run that starts from a finished analysis.
+    `history` (with `results` only) names the functions whose newest run each copy's log shows
+    (`shown_run_log`)."""
+    if history and (measured or not results):
+        raise ValueError("history needs results, and not measured: a measured copy keeps its own log")
     if gates and (measured or not results):
         raise ValueError("gates needs results, and not measured: it carries the work made after measuring")
     into = into or projects_dir
@@ -249,6 +278,10 @@ def build(projects_dir: pathlib.Path, source_project: str, image_uids: list[str]
                     shutil.copytree(src_root / "1" / image_uid / d, root / "1" / img_uid / d)
             ccid["labels"] = src.get("labels") or {}
             ccid["label_props"] = src.get("label_props") or {}
+            if history:
+                shown = shown_run_log(src_root / "1" / image_uid, history)
+                if shown:
+                    write_json_atomic(root / "1" / img_uid / "runlog.json", shown, indent=4)
             if measured:
                 kept = measured_run_log(src_root / "1" / image_uid,
                                         {k for k in ccid["labels"] if not str(k).startswith("_")})
@@ -304,10 +337,14 @@ def main(argv=None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--into", help="projects dir the copy lands in (default: --projects-dir)")
     ap.add_argument("--with-results", action="store_true", help="also copy segmentation, cell table and QC")
+    ap.add_argument("--attributes", action="store_true", help="keep each image's attributes")
+    ap.add_argument("--history", action="append", metavar="FUN",
+                    help="with --with-results: show the newest run of this function (repeat)")
     ap.add_argument("--knowledge", action="store_true", help="carry the source's lab-knowledge entries")
     a = ap.parse_args(argv)
     info = build(pathlib.Path(a.projects_dir).expanduser(), a.source_project, a.image, a.name, a.knowledge,
-                 pathlib.Path(a.into).expanduser() if a.into else None, a.with_results)
+                 pathlib.Path(a.into).expanduser() if a.into else None, a.with_results,
+                 attributes=a.attributes, history=a.history)
     write_json_atomic(a.out, info, indent=2)
     print(json.dumps(info))
     return 0

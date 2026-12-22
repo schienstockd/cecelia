@@ -1,9 +1,8 @@
 # Posters — one look, one build, one page that holds them all
 
-**Status:** planning (2026-12-22) · branch `docs/posters-plan`. Nothing in the repo yet. Two finished A1
+**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2, 4 and 5 next. Two finished A1
 posters and six mock-ups exist on the maintainer's machine (`~/Downloads/TMP/training-directions/`).
-Depends on, for posters 3 and 6 only: branches `feat/gate-overlays-p1`, `feat/gate-overlays-p2`,
-`feat/workbench-rounds-view`, `feat/workbench-rounds-threads`, `feat/workbench-rounds-keep`.
+Depends on, for poster 6 only: branches `feat/workbench-rounds-threads`, `feat/workbench-rounds-keep`.
 
 ## Goal
 
@@ -18,7 +17,7 @@ works we could produce more posters going forward and have them all in one place
 
 | # | Poster | What the reader is asking | State |
 |---|---|---|---|
-| 1 | Every page works the same way | How do I get around and run something? | mock-up |
+| 1 | Every page works the same way | How do I get around and run something? | built: `user-docs/posters/around.ts` |
 | 2 | Find the cells, then follow them | Are the outlines and tracks right, and what do I change? | mock-up |
 | 3 | Which cells are these? | How do I gate, and when do I cluster? | mock-up |
 | 4 | Who lives next to whom? | What is a neighbour, a region, a contact? | mock-up |
@@ -32,7 +31,7 @@ works we could produce more posters going forward and have them all in one place
 | Piece | Where | What it gives this plan |
 |---|---|---|
 | Declared screenshots | `user-docs/shots/` (`spec.ts` `Shot`, `ShotSet`), `scripts/docshots/{capture,compose}.mjs`, `frontend/src/utils/docShots.test.ts` | Shots from an isolated instance at 2×, cropped to named anchors. The capture fails when an anchor is missing or a label changed. CI already checks that every `data-guide` id named by a set in `SHOT_SETS` exists in the app source |
-| Fixture copies | `scripts/docshots/fixture.mjs`; `scripts/agent_eval/app_project.py` `build(results=True, gates=True)` | Images with segmentation, cell table (cluster columns included) and QC; gating, cluster and region populations, ROI sets and analysis boards with uids renamed. `fixture.mjs` uses only `--with-results`; the `gates` half has no flag in `app_project.py`'s own CLI. **Not copied by either:** Workbench, chains, run history. Image data is copied, not linked |
+| Fixture copies | `scripts/docshots/fixture.mjs`; `scripts/agent_eval/app_project.py` `build(results=True, gates=True)` | Images with segmentation, cell table (cluster columns included) and QC; gating, cluster and region populations, ROI sets and analysis boards with uids renamed. `fixture.mjs` uses only `--with-results`; the `gates` half has no flag in `app_project.py`'s own CLI. Run history comes with `--history` (`shown_run_log`), and a set's chains are made through the app. **Not copied:** Workbench. Image data is copied, not linked |
 | Print to PDF | `scripts/docshots/pdf.mjs`; `.github/workflows/release.yml` | User-docs pages → A4 PDF through Chromium, never committed; each release ships them as `cecelia-manuals.zip`. The stamp is the version at **print** time |
 | Public site | `site/index.html`, `.github/workflows/pages.yml` | One static page, published on push to `main`; images are copied in at publish time |
 | Image rules | `python/cecelia/tests/test_repo_images_convention.py`, `cecelia/effectiveness/repo_images.py` | Images only in listed folders; `user-docs/images/` at most 350 kB a file, 2 MB in all |
@@ -108,16 +107,16 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
   starts before that. It needs:
   - the shell and the arrow layer moved into the repo;
   - the existing fixture route (`--with-results`, gates rebuilt with `fromSource`, tracks adopted), plus the two things
-    poster 1 needs that it lacks: a chain template and run history (extend `measured_run_log`). Run entries are
-    copied without any field that names a person or machine, and their gate uids are remapped to the rebuilt gates (the
-    map `adopt_tracks.py` builds), or the image table calls the results that read a gate stale. Every gate a copied run read is listed in the
-    fixture; a run that read an unlisted one is left out. The chain is saved afresh through the app, so it
+    poster 1 needs that it lacks: a chain template and run history (`shown_run_log`). Run entries are
+    copied without any field that names a person or machine, and without their gate uids: the app then matches a gate by
+    path and hash, so a gate unchanged since the run is not called stale. A gate edited on the source after the run
+    is rebuilt as it is now, and the app calls the run's results stale, as it does on the source. List in the
+    fixture every gate a copied run read: the app reports an unlisted one as removed. The chain is saved afresh through the app, so it
     carries no one's name. Boards wait for poster 6, which decides then how to get
     one without its author stamps;
-  - image data linked instead of copied, for the big movies, **with the lab projects folder mounted read-only for that
-    instance** (`bwrap --ro-bind`). Filtering requests is not enough: a pixel-size edit rewrites the image store's metadata,
-    and runs start over the WebSocket. Before the first link, P1 shows that a pixel-size edit in the app and a direct
-    write from inside the instance, and from its detached runner if one is on, are both refused. If the mount doesn't work, the images are copied;
+  - image data copied, not linked: linking would need the lab projects mounted read-only for the instance (a pixel-size
+    edit rewrites the store's metadata), and poster 1's four movies are 14 GB, deleted once the shots are taken
+    and copied again by `doc-fixture` for the next retake (machine time, outside the one-hour limit below);
   - the crop checks of Decision 4;
   - an image folder per shot set: `compose.mjs`, `images.json`, `docShots.test.ts` and `IMAGE_DIRS`
     (`repo_images.py`) all assume `user-docs/images/`.

@@ -191,6 +191,10 @@ gate G8 of 0.3.0).
    - `frontend/package-lock.json` (top-level `"version":` **and** `packages[""].version`) — npm
      rewrites the pair on install and CI would fail on the drift; bump both by hand to keep the
      next `npm ci`'s diff empty
+   Then retake the posters' screens on an isolated instance (`user-docs/shots/README.md` → *Posters*:
+   `doc-fixture`, which copies the movies again (14 GB), `doc-shots -- --only poster-<id>`,
+   `doc-images`, `doc-posters`) and look at each one. The version a poster prints is the one its screens were
+   captured at; one found stale and not retaken stays out of the release.
 6. **`bash scripts/bundle_check.sh --build --launch`** — packs the bundle `release.yml` will pack,
    extracts it, and boots the API server from it on `:8099` (~1 min, leaves the running app alone).
    Pass `--build`: without it the bundle carries whatever `frontend/dist` is already on disk, which
