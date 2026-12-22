@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
+import { drawnPicks,
   popTypeOptions, popTypeLabel, hasPopTypeChoice, resolvePopType, granularityFor,
   filterSeriesToPopType, migrateSpecId, SPEC_ALIASES, isPrecomputedSpec, imageMetricPicksPops,
 } from './popTypes'
@@ -178,5 +178,17 @@ describe('isPrecomputedSpec', () => {
   it('is false for an ordinary plot', () => {
     expect(isPrecomputedSpec({ dataSource: { popType: 'flow', granularity: 'cell' } })).toBe(false)
     expect(isPrecomputedSpec({ dataSource: {} })).toBe(false)
+  })
+})
+
+describe('drawnPicks', () => {
+  const spec = { dataSource: { popTypes: [{ popType: 'live', granularity: 'track' as const }, { popType: 'track', granularity: 'track' as const }] } }
+  const series = [{ popType: 'flow' }, { popType: 'live' }, { popType: 'track' }]
+  it('keeps only the family the plot draws, its chosen one or its first', () => {
+    expect(drawnPicks(spec, undefined, series)).toEqual({ popType: 'live', picks: [{ popType: 'live' }] })
+    expect(drawnPicks(spec, 'track', series)).toEqual({ popType: 'track', picks: [{ popType: 'track' }] })
+  })
+  it('keeps every pick for a plot that declares no family', () => {
+    expect(drawnPicks(null, 'live', series)).toEqual({ picks: series })
   })
 })

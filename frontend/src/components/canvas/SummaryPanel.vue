@@ -1163,7 +1163,7 @@ function legendFacts(): SummaryLegendFacts | null {
     measure: measure.value && props.spec.dataSource.measureLabels?.[measure.value] ? measureLabel(measure.value) : (measure.value || props.spec.label),
     chart: chartType.value,
     series: r.series.map(s => ({ pop: s.pop, uID: s.uID, n: s.n ?? s.points?.length ?? 0 })),
-    pointKind: r.pointIdKind, statUnit: canStatUnit.value ? statUnit.value : 'individual', imageAgg: imageAgg.value,
+    pointKind: r.pointIdKind, tracks: r.granularity === 'track' || isTrackFamily(popType.value), statUnit: canStatUnit.value ? statUnit.value : 'individual', imageAgg: imageAgg.value,
     unitNoun: unitNoun.value, test: vis.value.statsEnabled ? (r.comparisons?.methodNote ?? '') : '',
   }
 }

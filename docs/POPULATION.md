@@ -534,7 +534,8 @@ Returns a `DataFrame` with a `pop` column (+ `value_name`, requested cols). Capa
   the series picker shows ONE row named `P` that picks `P/_tracked` (`pickerRows`, `frontend/src/plots/series.ts`), greys
   a plain pop with no `_tracked` of its own, and names the root's `/_tracked` *All tracks*. Chips and
   legends follow (`popDisplayLabels(…, { tracks: true })` / `pop_display_labels(…; tracks = true)` →
-  `OTI`, `gBT`; summary-plot keys via `dimsOf(…, tracks)` in `plots/plot.ts`). Selections stay stored
+  `OTI`, `gBT`; summary-plot axes and legends via `seriesPopLabels` in `dimsOf`, `plots/plot.ts`, so a figure
+  says `gBT`, not `qc/non-OTI/gBT`; the CSV keeps the path). Selections stay stored
   as `…/_tracked` paths. On a cell-grain plot the fold applies too: the family switch reads
   *Tracked*, so a row named `P` there is P's tracked cells, not all of P. Phenotype offers that family
   on its cell plots (cell properties, proportion over time, population positions) beside Behaviour.
