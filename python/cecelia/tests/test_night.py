@@ -18,7 +18,7 @@ from unittest import mock
 
 from cecelia.effectiveness import night, park
 from cecelia.tests.test_park import (BG, LIMIT_ROW, LIFTS, RELEASE_PROMPT, SERVER_ERROR_AT, SERVER_ERROR_ROW,
-                                     SPEND_LIMIT_ROW, TASK_NOTIFICATION, FakeClaude)
+                                     SPEND_LIMIT_ROW, TASK_NOTIFICATION, CrashingClaude, FakeClaude, quiet_starts)
 
 SYD = dt.timezone(dt.timedelta(hours=11))
 TUESDAY = dt.date(2026, 12, 15)
@@ -71,6 +71,7 @@ class NightTickTest(unittest.TestCase):
                                                                  root / "home")
         self.cron_lock = root / "cron" / ".lock"
         self.tidies = 0
+        quiet_starts(self, self.home)
         for p in (mock.patch.object(park, "resolve_claude_bin", return_value="/bin/claude"),
                   mock.patch.object(park, "merged", return_value=False),
                   mock.patch.object(night, "hand_auto_alive", return_value=False)):
@@ -165,6 +166,20 @@ class NightTickTest(unittest.TestCase):
         word, out, fake = self.tick(at(16, 20))
         self.assertEqual(self.resumed(fake), [sid(1), sid(2), sid(3), sid(4)])
         self.assertIn("limit lifted", out)   # resumed with "continue", not released again
+
+    def test_a_service_that_refuses_a_resume_is_not_asked_to_start_the_rest(self):
+        self.park_one(1, released="2026-12-06T20:00:00+11:00", parked_at="2026-12-06T09:00:00+11:00")
+        self.limit_stopped(1)
+        self.park_one(2)
+        self.record("2026-12-15")
+        fake = FakeClaude([])
+        systemd = FakeSystemd(at(16, 20))
+        word, out, _ = self.tick(at(16, 20), systemd=systemd, fake=CrashingClaude(fake, self.home, "ed431782"))
+        self.assertEqual(self.resumed(fake), [sid(1)])
+        # nothing parked is running, so the fix doesn't wait for 00:45
+        self.assertEqual((word, systemd.starts), ("fix", [night.FIX_UNIT]))
+        self.assertIn("refuses new sessions", out)
+        self.assertTrue(park.waiting(next(r for r in park.load(self.parked_dir) if r["session"] == sid(2))))
 
     def test_nothing_starts_while_a_usage_limit_holds(self):
         self.park_one(1, released="2026-12-06T20:00:00+11:00", parked_at="2026-12-06T09:00:00+11:00")

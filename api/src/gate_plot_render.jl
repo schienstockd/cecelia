@@ -244,17 +244,24 @@ function _place_chips(chips, W::Real, H::Real; gap::Real = 2)
 end
 
 """
-    render_gate_plot(xv, yv, xext, yext, xticks, yticks, gates; xtitle = "", ytitle = "") -> Matrix{RGB{N0f8}}
+    render_gate_plot(xv, yv, xext, yext, xticks, yticks, gates; xtitle = "", ytitle = "",
+                     layers = (), hist = nothing) -> Matrix{RGB{N0f8}}
 
 The Gate page's scatter at 2×: dots (TRANSFORMED values) coloured by local density, painted in 64
 density buckets low → high; `gates` (`project_gate` outlines with `colour` and `path`) stroked in their
 colour and named above (below / inside when there is no room), as `GateOverlay` does; left + bottom
 axes with `_axis_ticks` ticks (labels formatted like the browser) and the axis titles. Points outside
 `xext`×`yext` are not drawn; gate outlines are clipped to it.
+
+`layers` — `(xv, yv, hex)` each: populations drawn over the base as dots in their colour, the base
+dimmed under them (docs/PLOTS.md → *A population overlay is always DOTS*). `hist` — `(; lo, hi, series,
+colours)`: a 1D plot instead of dots, each series a step outline over `[lo, hi]` (the first is the base,
+in the ink and filled, as `HistogramLayer.vue` draws it; the rest in `colours[k]`), on `yext`.
 """
 function render_gate_plot(xv::AbstractVector, yv::AbstractVector,
                           xext::Tuple{<:Real,<:Real}, yext::Tuple{<:Real,<:Real},
-                          xticks, yticks, gates; xtitle::AbstractString = "", ytitle::AbstractString = "")
+                          xticks, yticks, gates; xtitle::AbstractString = "", ytitle::AbstractString = "",
+                          layers = (), hist = nothing)
     s = _PLOT_SCALE
     P = _PLOT_SIDE * s
     L, T = _PLOT_PAD.left * s, _PLOT_PAD.top * s
@@ -267,19 +274,57 @@ function render_gate_plot(xv::AbstractVector, yv::AbstractVector,
     row(y) = T + (yhi - y) / yspan * P + 0.5
     B = T + P                                                  # last row of the plot area
 
-    # dots: anti-aliased discs, density buckets low → high so the dense core sits on top
-    dens = point_densities(xv, yv, xext, yext)
-    bucket = [min(_DOT_BUCKETS - 1, floor(Int, d * _DOT_BUCKETS)) for d in dens]
     r = _DOT_R * s
-    for k in sortperm(bucket)
-        x = float(xv[k]); y = float(yv[k])
-        (isfinite(x) && isfinite(y) && xlo <= x <= xhi && ylo <= y <= yhi) || continue
+    # one anti-aliased disc, clipped to the plot area
+    function dot!(x, y, colour)
+        (isfinite(x) && isfinite(y) && xlo <= x <= xhi && ylo <= y <= yhi) || return
         c0, r0 = col(x), row(y)
-        colour = _heat_ramp(bucket[k] / (_DOT_BUCKETS - 1))
         for i in max(T + 1, floor(Int, r0 - r)):min(B, ceil(Int, r0 + r)),
             j in max(L + 1, floor(Int, c0 - r)):min(L + P, ceil(Int, c0 + r))
             a = clamp(r + 0.5 - hypot(j - c0, i - r0), 0, 1)
             a > 0 && (img[i, j] = _mix(img[i, j], colour, a))
+        end
+    end
+    if hist === nothing
+        # dots: anti-aliased discs, density buckets low → high so the dense core sits on top
+        dens = point_densities(xv, yv, xext, yext)
+        bucket = [min(_DOT_BUCKETS - 1, floor(Int, d * _DOT_BUCKETS)) for d in dens]
+        for k in sortperm(bucket)
+            dot!(float(xv[k]), float(yv[k]), _heat_ramp(bucket[k] / (_DOT_BUCKETS - 1)))
+        end
+        if !isempty(layers)
+            # the base dimmed as ONE wash (plots/dimLayer.ts), then each layer's dots in its colour, in order
+            img[T + 1:B, L + 1:L + P] .= _mix.(img[T + 1:B, L + 1:L + P], Ref(_PLOT_BG), 0.75)
+            for (lx, ly, hex) in layers
+                c = hex_to_rgb(hex)
+                for k in eachindex(lx, ly); dot!(float(lx[k]), float(ly[k]), c); end
+            end
+        end
+    else
+        # 1D: each series a step outline up and across its bins; the base filled at low alpha
+        for (k, counts) in enumerate(hist.series)
+            colour = k == 1 ? _PLOT_TEXT : hex_to_rgb(hist.colours[k])
+            bw = (hist.hi - hist.lo) / length(counts)
+            pts = [(hist.lo, 0.0)]
+            for (i, c) in enumerate(counts)
+                push!(pts, (hist.lo + (i - 1) * bw, c), (hist.lo + i * bw, c))
+            end
+            push!(pts, (hist.hi, 0.0))
+            if k == 1
+                for (i, c) in enumerate(counts)
+                    c > 0 || continue
+                    a0, a1 = round(Int, col(hist.lo + (i - 1) * bw)), round(Int, col(hist.lo + i * bw)) - 1
+                    for ii in max(T + 1, round(Int, row(min(c, yhi)))):B, jj in max(L + 1, a0):min(L + P, a1)
+                        img[ii, jj] = _mix(img[ii, jj], colour, 0.35)
+                    end
+                end
+            end
+            segs = Tuple{Float64,Float64,Float64,Float64}[]
+            for i in 1:length(pts) - 1
+                sg = _clip_segment(pts[i]..., pts[i + 1]..., xlo, xhi, ylo, yhi)
+                sg === nothing || push!(segs, (col(sg[1]), row(sg[2]), col(sg[3]), row(sg[4])))
+            end
+            _stroke!(img, segs, colour, (k == 1 ? 1.0 : 1.5) * s)
         end
     end
 

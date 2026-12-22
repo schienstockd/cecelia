@@ -169,6 +169,7 @@ include(joinpath(@__DIR__, "suite", "canvas_stores_and_plots.jl"))
 # Two testsets: the pure gate-plot raster (clipping, numbered gates, white-gate ink) and the
 # plot-image / cells-image routes on the testpr fixture.
 include(joinpath(@__DIR__, "suite", "gating_views.jl"))
+include(joinpath(@__DIR__, "suite", "gating_overlays.jl"))   # a layer from another image / segmentation on a gate plot
 # ── The observer's add_gate — POST /api/gating/pop/add-gate (one proposed gate, additive only) ───
 include(joinpath(@__DIR__, "suite", "gating_add_gate.jl"))
 include(joinpath(@__DIR__, "suite", "gating_summary_raw.jl"))

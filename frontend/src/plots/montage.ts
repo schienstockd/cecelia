@@ -53,12 +53,19 @@ export function idQ(id: MontageId): string {
 // either way because a tile's x-range depends only on (x-channel, pop) and its y-range only on
 // (y-channel, pop) — never on the OTHER axis — so a matrix column (shared x) and row (shared y) still
 // line up when autoscaled. Mirrors GatePlotPanel's axisFromZero → x0/y0 flag.
+// `ref` — the BASE plot this query is a layer of (a population of another image / segmentation drawn on
+// its axes): xc/yc are named on the base, and the server reads the layer's column for the same channel
+// name, positions in the base's unit, or answers why it can't (docs/POPULATION.md → *Overlays on a
+// gating plot*). Sent on every layer, also when it equals the layer's own ids.
 export function plotQ(id: MontageId, pop: string, xc: string, yc: string, xt: TransformSpec, yt: TransformSpec,
-                      fromZero = true, autoLinear = false, colour: ColourBy | null = null): string {
+                      fromZero = true, autoLinear = false, colour: ColourBy | null = null, ref: RefIds | null = null): string {
   const z = fromZero ? 1 : 0
   return `${idQ(id)}&x=${encodeURIComponent(xc)}&y=${encodeURIComponent(yc)}&pop=${encodeURIComponent(pop)}${axisQ('x', xt)}${axisQ('y', yt)}&x0=${z}&y0=${z}${autoLinear ? '&autoLinear=1' : ''}` +
-    (colour ? `&z=${encodeURIComponent(colour.col)}${axisQ('z', colour.t)}` : '')
+    (colour ? `&z=${encodeURIComponent(colour.col)}${axisQ('z', colour.t)}` : '') +
+    (ref ? `&refImageUid=${ref.imageUid}&refValueName=${encodeURIComponent(ref.valueName)}&refPopType=${ref.popType}` : '')
 }
+/** The base plot a layer is drawn on: its image, segmentation and pop type (`plotQ`'s `ref`). */
+export type RefIds = Omit<MontageId, 'projectUid'>
 
 // ── Auto-linearise + server-projected gates (montage side) ──────────────────────────────────────────
 // plotmeta (with autoLinear=1) may substitute linear for a transform that would collapse a bounded

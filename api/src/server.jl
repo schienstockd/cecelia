@@ -28,6 +28,7 @@ include("movie_helpers.jl")   # shared movie / legend / view helpers (formerly n
 include("preview_api.jl")     # task preview; the browser viewer is authoritative for the open image
 include("observer_api.jl")
 include("gating_api.jl")
+include("gating_overlays.jl")   # a layer from another image / segmentation on a gate plot (plotdata + plot-image)
 include("plotting_api.jl")
 include("tracking_api.jl")
 include("task_validate_api.jl")     # POST /api/tasks/validate — uses _gating_image (gating_api.jl)

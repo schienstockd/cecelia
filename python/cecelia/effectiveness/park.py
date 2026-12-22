@@ -25,6 +25,12 @@ usage limit, at whatever hour it lifts).
   `pixi run request-block`) still needs them. `pixi run parked -- --drop <name>` forgets one parked by
   mistake.
 
+`claude --bg` prints a short id and exits 0 even when the session then crashes on start, so every
+start is watched for `START_WATCH` (`_launch`): a crashed one adds no `releases` entry, so it stays
+parked (a resume: stalled), and the reason is kept as `start_failed`, which the console shows. When
+Claude Code's background service itself refuses new sessions (`ServiceRefused`), the pass ends there:
+the rest of the queue would fail the same way.
+
 An ask (`pixi run ask`, `ask.py`) is a parked record too, named by its ask id (`ask`) rather
 than its session, which it has only once started: `release` starts a never-run ask with
 `claude --bg -n ask-<id>` in its own worktree, then looks its session up by that name.
@@ -53,8 +59,8 @@ import typing as _t
 
 from cecelia.effectiveness.claude_cli import (RESET_FALLBACK, api_error, limit_resets_at, parse_reset,
                                               resolve_claude_bin, synthetic_limit)
-from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, recent_cwds,
-                                                   session_file_meta, session_name, session_transcripts,
+from cecelia.effectiveness.claude_sessions import (RECAP_TAIL_BYTES, _tail_entries, calling_session, job_state,
+                                                   recent_cwds, session_file_meta, session_name, session_transcripts,
                                                    typed_by_a_person)
 from cecelia.effectiveness.git_context import git_output, merged_pr_heads
 from cecelia.effectiveness.state import state_dir, try_lock
@@ -97,7 +103,21 @@ _ASK_FIELDS = ("ask", "ask_kind", "prompt")
 
 _BACKGROUNDED = re.compile(r"backgrounded\s*\S\s*([0-9a-f]{6,})")
 
+#: Seconds a new background session is watched for a crash on start, and between looks. The service
+#: writes a refused start's `failed` within milliseconds; a session that gets past it is running.
+START_WATCH, START_POLL = 3.0, 0.25
+#: `detail` of a start the background service refused because its own program file was replaced under
+#: it by an update. It refuses every start until it is restarted.
+_SERVICE_REFUSED = re.compile(r"Claude Code is updating")
+REFUSED_WHY = "Claude's background service refuses new sessions"
+#: Shown on its own line, never clipped: cut short of --keep-workers it would end every background session.
+RESTART_SERVICE = "claude daemon stop --any --keep-workers"
+
 Runner = _t.Callable[..., subprocess.CompletedProcess]
+
+
+class ServiceRefused(Exception):
+    """Claude Code's background service starts no session until it is restarted (`RESTART_SERVICE`)."""
 
 
 def parked_dir() -> pathlib.Path:
@@ -272,11 +292,12 @@ def plan(records: _t.Iterable[dict], agents: _t.Sequence[dict]) -> list[tuple[di
 
 def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
             out: _t.TextIO = sys.stdout, only: str | None = None, limit: int | None = None,
-            went: list[str] | None = None) -> int:
+            went: list[str] | None = None, home: pathlib.Path | None = None) -> int:
     """Resume every waiting parked session in the background, and start every waiting ask; `only`:
     just the record of that `key`; `limit`: at most that many, oldest parked first (the night
     scheduler's cap, `night.MAX_PARKED`), each one's key appended to `went`. 0, or 1 when the list
-    can't be read."""
+    can't be read or the background service refuses new sessions (`ServiceRefused`: the rest stay
+    parked)."""
     claude, agents = resolve_claude_bin(), background_agents(run)
     if claude is None or agents is None:
         print("release: can't read `claude agents --json`; nothing released", file=out)
@@ -292,8 +313,11 @@ def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
             print(f"  queue {label}: {limit} started this pass, the rest wait their turn", file=out)
             continue
         if action == "start":
-            if _start(rec, claude, folder, run=run, out=out):
-                went.append(key(rec))
+            try:
+                if _start(rec, claude, folder, run=run, out=out, home=home):
+                    went.append(key(rec))
+            except ServiceRefused:
+                return 1
             continue
         if action in ("open", "busy"):
             print(f"  skip  {label}: {'its window is still open' if action == 'open' else 'still working'}", file=out)
@@ -302,7 +326,10 @@ def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
             run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
                 timeout=60, check=False)
         message = rec.get("message") or DEFAULT_MESSAGE
-        short = _resume(rec, claude, message, run=run, out=out)
+        try:
+            short = _resume(rec, claude, message, folder, run=run, out=out, home=home)
+        except ServiceRefused:
+            return 1
         if short is None:
             continue
         entry = {"message": message, "at": _now(), "id": short, **({"answer": True} if rec.pop("answering", False) else {})}
@@ -313,21 +340,63 @@ def release(folder: pathlib.Path | None = None, *, run: Runner = subprocess.run,
     return 0
 
 
-def _resume(rec: dict, claude: str, message: str, *, run: Runner, out: _t.TextIO) -> str | None:
-    """`claude --bg --resume` the record's session from the folder it was launched in: its new short
-    id, or None (and a `fail` line) when it didn't go."""
-    label = rec.get("name") or rec["session"][:8]
+def _start_crash(short: str, since: _dt.datetime, home: pathlib.Path | None) -> str | None:
+    """Why the background session `short`, launched at `since`, crashed on start, or None when it
+    hasn't within `START_WATCH`. A `failed` older than `since` is an earlier run's. A state that can't
+    be read counts as started: the file is undocumented."""
+    deadline = time.monotonic() + START_WATCH
+    while True:
+        state = job_state(short, home)
+        if state.get("state") == "failed" and _when(str(state.get("updatedAt")).replace("Z", "+00:00")) >= since:
+            return str(state.get("detail") or "no reason given")
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(START_POLL)
+
+
+def _launch(rec: dict, argv: list[str], cwd: str | None, folder: pathlib.Path | None, *, run: Runner,
+            out: _t.TextIO, home: pathlib.Path | None) -> str | None:
+    """Run a `claude --bg …` for the record: the new session's short id once it is past its start, or
+    None when it didn't go (a `fail` line, and the reason saved as `start_failed`; the caller's save
+    of a start that went drops an older one). Raises `ServiceRefused` when no other would go either."""
+    def failed(why: str) -> None:
+        print(f"  fail  {rec.get('name') or rec['session'][:8]}: {why}", file=out)
+        rec["start_failed"] = why
+        save(rec, folder)
+
+    since = _dt.datetime.now(_dt.timezone.utc)
+    since = since.replace(microsecond=since.microsecond // 1000 * 1000)   # `updatedAt` is cut to milliseconds
     try:
-        proc = run([claude, "--bg", "--resume", rec["session"], message], cwd=rec.get("cwd") or None,
-                   capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
+        proc = run(argv, cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"  fail  {label}: {e}", file=out)
+        failed(str(e))
         return None
     m = _BACKGROUNDED.search(proc.stdout or "")
     if proc.returncode != 0 or not m:
-        print(f"  fail  {label}: {(proc.stderr or proc.stdout or '').strip()[:200]}", file=out)
+        failed((proc.stderr or proc.stdout or "").strip()[:200])
         return None
-    return m[1]
+    crash = _start_crash(m[1], since, home)
+    if crash is None:
+        rec.pop("start_failed", None)
+        return m[1]
+    if _SERVICE_REFUSED.search(crash):
+        failed(REFUSED_WHY)
+        print(f"  restart it: {RESTART_SERVICE}", file=out)
+        raise ServiceRefused(crash)
+    failed(f"crashed on start: {crash[:200]}")
+    return None
+
+
+def _resume(rec: dict, claude: str, message: str, folder: pathlib.Path | None, *, run: Runner,
+            out: _t.TextIO, home: pathlib.Path | None) -> str | None:
+    """`claude --bg --resume` the record's session from the folder it was launched in (`_launch`)."""
+    return _launch(rec, [claude, "--bg", "--resume", rec["session"], message], rec.get("cwd") or None, folder,
+                   run=run, out=out, home=home)
+
+
+def failed_starts(records: _t.Iterable[dict]) -> list[tuple[dict, str]]:
+    """(record, why) for each parked record whose last start failed. A resume's is in `stalled`."""
+    return [(r, r["start_failed"]) for r in records if waiting(r) and r.get("start_failed")]
 
 
 class Stop(_t.NamedTuple):
@@ -407,8 +476,9 @@ def stalled(records: _t.Iterable[dict], busy: _t.Container[str] = (), home: path
             continue
         held = out_of_resumes(rec, stop, now)
         kind = "limit" if stop.limit else "API error"
-        out.append((rec, f"{kind}, {held}" if held else
-                    f"{kind}, resumable {'from' if now < stop.lifts else 'since'} {stop.lifts.astimezone():%a %H:%M}"))
+        why = (f"{kind}, {held}" if held else
+               f"{kind}, resumable {'from' if now < stop.lifts else 'since'} {stop.lifts.astimezone():%a %H:%M}")
+        out.append((rec, f"{why}; {rec['start_failed']}" if rec.get("start_failed") else why))
     return out
 
 
@@ -417,8 +487,8 @@ def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subproce
                    which: _t.Callable[[dict], bool] | None = None, went: list[str] | None = None) -> int:
     """Resume, with `CONTINUE_MESSAGE`, each released session the usage limit stopped, once it has
     lifted; one whose limit still holds waits for the next pass. `which`: only records it accepts (the
-    night scheduler's day ticks take only runs started by day); `limit` / `went`: as `release`. 0, or
-    1 when the list can't be read."""
+    night scheduler's day ticks take only runs started by day); `limit` / `went`, and the return: as
+    `release`."""
     claude, agents = resolve_claude_bin(), background_agents(run)
     if claude is None or agents is None:
         print("resume: can't read `claude agents --json`; nothing resumed", file=out)
@@ -456,7 +526,10 @@ def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subproce
             run([claude, "stop", str(live.get("id"))], capture_output=True, text=True, encoding="utf-8",
                 timeout=60, check=False)
         message = CONTINUE_MESSAGE if stop.limit else ERROR_MESSAGE
-        short = _resume(rec, claude, message, run=run, out=out)
+        try:
+            short = _resume(rec, claude, message, folder, run=run, out=out, home=home)
+        except ServiceRefused:
+            return 1
         if short is None:
             continue
         rec["releases"] = [*rec["releases"], {"message": message, "at": _now(), "id": short, "resume": True,
@@ -467,31 +540,25 @@ def resume_limited(folder: pathlib.Path | None = None, *, run: Runner = subproce
     return 0
 
 
-def _start(rec: dict, claude: str, folder: pathlib.Path | None, *, run: Runner, out: _t.TextIO) -> bool:
+def _start(rec: dict, claude: str, folder: pathlib.Path | None, *, run: Runner, out: _t.TextIO,
+           home: pathlib.Path | None) -> bool:
     """Start a never-run ask: a new background session named for it, in its worktree, told its ask
     with the instruction text last (the ledger cuts it off there). The start is its first `releases`
     entry, so release never sends it again, and the session id comes from `claude agents --json`."""
     label, message = rec.get("name") or rec["ask"], rec.get("message") or DEFAULT_MESSAGE
-    try:
-        proc = run([claude, "--bg", "-n", label, f"{rec.get('prompt', '').rstrip()}\n\n{message}"],
-                   cwd=rec.get("worktree") or rec.get("cwd") or None,
-                   capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"  fail  {label}: {e}", file=out)
-        return False
-    m = _BACKGROUNDED.search(proc.stdout or "")
-    if proc.returncode != 0 or not m:
-        print(f"  fail  {label}: {(proc.stderr or proc.stdout or '').strip()[:200]}", file=out)
+    short = _launch(rec, [claude, "--bg", "-n", label, f"{rec.get('prompt', '').rstrip()}\n\n{message}"],
+                    rec.get("worktree") or rec.get("cwd") or None, folder, run=run, out=out, home=home)
+    if short is None:
         return False
     for attempt in range(3):   # listed at once on 2.1.336; a slow daemon gets two more looks
-        live = next((a for a in background_agents(run) or [] if a.get("id") == m[1]), {})
+        live = next((a for a in background_agents(run) or [] if a.get("id") == short), {})
         if live.get("sessionId") or attempt == 2:
             break
         time.sleep(2)
     rec["session"] = str(live.get("sessionId") or "")
-    rec["releases"] = [*(rec.get("releases") or []), {"message": message, "at": _now(), "id": m[1]}]
+    rec["releases"] = [*(rec.get("releases") or []), {"message": message, "at": _now(), "id": short}]
     save(rec, folder)
-    print(f"  went  {label} → claude attach {m[1]}" + ("" if rec["session"] else
+    print(f"  went  {label} → claude attach {short}" + ("" if rec["session"] else
           " (its session id wasn't listed: the ledger can't tell its first prompt from the ask)"), file=out)
     return True
 
@@ -573,10 +640,15 @@ def main(argv: _t.Sequence[str] | None = None) -> int:
             ok = unpark(args.drop)
             print(f"{args.drop}: {'not released tonight' if ok else 'no parked session by that name'}")
             return 0 if ok else 1
-        for rec in load():
+        records = load()
+        failed = {key(r): why for r, why in failed_starts(records)}
+        for rec in records:
             state = (("parked" if rec["session"] else "starts at 20:00") if waiting(rec) else "finished" if rec.get("finished")
                      else f"released → claude attach {rec['releases'][-1].get('id')}")
-            print(f"  {rec.get('name') or rec['session'][:8]:<16} {rec.get('branch') or '—':<40} {state}")
+            why = f" (last start failed: {failed[key(rec)]})" if key(rec) in failed else ""
+            print(f"  {rec.get('name') or rec['session'][:8]:<16} {rec.get('branch') or '—':<40} {state}{why}")
+        if REFUSED_WHY in failed.values():
+            print(f"  restart it: {RESTART_SERVICE}")
         return 0
     # A release or finish waits its turn: losing the lock would skip the night's release or tidy (the
     # nightly fixer's `park-finish` can land inside a resume pass). A resume gives way: it runs again
