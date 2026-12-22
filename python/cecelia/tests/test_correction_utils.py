@@ -734,6 +734,33 @@ class AfWeightMechanismTest(unittest.TestCase):
         out = cu.af_correct_frame({0: a, 1: c}, 0, stats, np.uint8)
         np.testing.assert_array_equal(out, np.array([[2, 4]], dtype=np.uint8))
 
+    def test_the_split_depends_on_detector_gain_and_dims_a_dim_rim_most(self):
+        """The limitation the methodsText states (docs/validation/runs/2026-12-21-methods-audit-af-correct.md):
+        the weight compares channels in detector counts, so the same specimen acquired at a different
+        gain on the target keeps a different fraction of it, and against the same competitor a dim voxel
+        (a cell's rim) keeps a smaller fraction than a bright one (its core).
+
+        Expected values are the definition, ``kept = (g·t)² / ((g·t)² + c²)``, not the code's output. A
+        gain-invariant weight (each channel scaled by its own noise, AF_CORRECTION_AUDIT.md defect 1)
+        fails here, and that is the point: the text must change with it."""
+        stats = self._stats({0: 0.0, 1: 0.0}, nbins=65536)
+        t, c = 400.0, 300.0
+        kept = []
+        for g in (0.25, 1.0, 4.0):
+            out = cu.af_correct_frame({0: np.array([[t * g]], np.uint16), 1: np.array([[c]], np.uint16)},
+                                      0, stats, np.float32)
+            kept.append(float(out[0, 0]) / (t * g))
+            self.assertAlmostEqual(kept[-1], (t * g) ** 2 / ((t * g) ** 2 + c ** 2), places=4)
+        self.assertLess(kept[0], kept[1])
+        self.assertLess(kept[1], kept[2])
+        # rim and core of one cell, one competitor level under both
+        out = cu.af_correct_frame({0: np.array([[60, 600]], np.uint16), 1: np.array([[50, 50]], np.uint16)},
+                                  0, stats, np.float32)
+        rim, core = float(out[0, 0]) / 60, float(out[0, 1]) / 600
+        self.assertAlmostEqual(rim, 3600 / (3600 + 2500), places=4)
+        self.assertAlmostEqual(core, 360000 / (360000 + 2500), places=4)
+        self.assertLess(rim, core)
+
     def test_a_float_output_is_left_unrounded(self):
         stats = self._stats({0: 0.0, 1: 0.0})
         a = np.array([[5]], dtype=np.uint8)
@@ -1018,6 +1045,25 @@ class AfReferenceMaskTest(unittest.TestCase):
     def test_the_streamed_run_matches_the_in_ram_one_with_a_reference(self):
         du = _dim_utils(**self.SIZES)
         AfStreamingEquivalenceTest._run(self, du, {"0": {"competingChannels": [1], "afChannels": [2]}})
+
+    def test_the_reference_is_smoothed_at_the_stated_microns(self):
+        """σ in µm turned into voxels per axis (the methodsText states 1.2 / 0.6 µm laterally and
+        1.0 / 0.5 µm axially). The fixture's pixels are 0.5 µm in XY and 2 µm in Z, so by definition
+        the sigmas are 2.4 / 1.2 voxels in XY and 0.5 / 0.25 in Z, and 0 on T and C."""
+        du = _dim_utils(**self.SIZES)
+        want = {'X': (2.4, 1.2), 'Y': (2.4, 1.2), 'Z': (0.5, 0.25), 'T': (0.0, 0.0), 'C': (0.0, 0.0)}
+        got = cu.af_mask_sigmas(du)
+        for i, ax in enumerate(du.im_dim_order):
+            self.assertAlmostEqual(got[0][i], want[ax][0], places=6, msg=f'coarse {ax}')
+            self.assertAlmostEqual(got[1][i], want[ax][1], places=6, msg=f'fine {ax}')
+
+    def test_the_level_is_the_median_and_the_noise_a_robust_sigma(self):
+        """``(median, 1.4826 · MAD)`` — the "robust standard deviations above its median" the text
+        states. [0, 1, 2, 3, 100]: median 2, absolute deviations [2, 1, 0, 1, 98], MAD 1. The outlier
+        (an AF structure) moves neither, which a mean and std would."""
+        level, sigma = cu.af_mask_levels([0.0, 1.0, 2.0, 3.0, 100.0])
+        self.assertAlmostEqual(level, 2.0)
+        self.assertAlmostEqual(sigma, 1.4826)
 
     def test_a_flat_reference_masks_nothing(self):
         self.assertEqual(cu.af_mask_levels([5.0, 5.0, 5.0]), (5.0, 0.0))

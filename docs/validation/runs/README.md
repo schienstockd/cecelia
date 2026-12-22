@@ -5,6 +5,14 @@ verdict. Agent-run entries are `scripts/agent_eval/run_record.py`'s render text,
 pictures, and lab project and image identifiers withheld until the plan's open question on lab uids
 is answered.
 
+## Methods audits (`docs/todo/METHODS_CODE_AUDIT_PLAN.md`)
+
+`<date>-methods-audit-<task>.md`: does a step's Methods text match its code. An audit runs nothing,
+so it keeps the commit and the verdict and replaces command/data/numbers with its hashed inputs (a
+fenced `methods-audit` block) and a claim table. `python scripts/methods_audit_stale.py` re-hashes the
+inputs and prints the audits a later change made stale (advisory, exit 0).
+First: [`afCorrect`](2026-12-21-methods-audit-af-correct.md).
+
 ## Tool coverage: recipe agent runs (`docs/todo/RECIPE_AGENT_RUNS_PLAN.md` Decision 6)
 
 These nine tools are for showing a person something, so an autonomous run has no reason to call

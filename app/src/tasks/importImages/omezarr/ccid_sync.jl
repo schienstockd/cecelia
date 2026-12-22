@@ -37,7 +37,8 @@ user typed. Taking the fresh read verbatim on a *re*-import therefore silently r
 which is the same failure the fill-only merge guards against for a human calibration correction
 (see `resync_ome_meta!`), with a nastier tail: saved task params reference channels BY NAME
 (`af_combinations_for_python`, `cellpose_models_for_python`), so a reset turns a live `"CD169-Kat"`
-into a name that is no longer in the list and resolves to nothing instead of erroring.
+into a name that is no longer in the list, and every saved run that names it then stops on it
+(`channel_index`).
 
 So the fresh names are taken only when there is nothing to preserve (first import, or an image
 un-imported by `remove_image_version!`), or when the count no longer matches — stored names cannot
