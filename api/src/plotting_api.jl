@@ -138,8 +138,15 @@ function api_plot_populations(req::HTTP.Request)
     # The one place `valueName` acts: the enumerator's source list. An unknown name simply yields
     # nothing for that image rather than a 400 — a segmentation can legitimately be absent from some
     # images of a set, and the picker's answer for those is "no populations", not an error.
-    names_for = img -> (ks = versioned_keys(img.label_props);
+    # The source list is `pop_value_names` over the pop types this request loads: a skeleton (`SHG`)
+    # with a branch table but no cell table is a segmentation only for the branch pop type.
+    accepts_raw = get(q, "accepts", "")
+    req_pts = !isempty(accepts_raw) ?
+        Cecelia._accept_pop_types(Cecelia._normalise_accepts(split(accepts_raw, ","; keepempty = false))) :
+        isempty(scope) ? plot_pop_types(pop_type, granularity) : String[]
+    names_for = img -> (ks = pop_value_names(img, req_pts);
                         isempty(want_vn) ? ks : [v for v in ks if String(v) == want_vn])
+    has_cells = v -> any(im -> haskey(im.label_props, v), imgs)
     load_map = (img, vn, pt) -> load_pop_tree(img; value_name = vn, pop_type = pt)
     # A derived `/_tracked` is offered only where it is INFORMATIVE: the segmentation is tracked, that
     # population holds tracks, and no sub-population holds exactly the same ones (then the deeper pop
@@ -156,12 +163,11 @@ function api_plot_populations(req::HTTP.Request)
     # `accepts` (comma-sep pop_type allow-list, Decision 14) is the module-function picker: the exact
     # pop_types a task's popSelection declares (supersedes `popScope`, which stays as a shim). Then
     # `popScope` (cells|tracks). Absent both → legacy summary-canvas path (raw popType + granularity).
-    accepts_raw = get(q, "accepts", "")
     groups = try
         if !isempty(accepts_raw)
             population_accept_groups(imgs, names_for, load_map,
                                      split(accepts_raw, ","; keepempty = false);
-                                     derived_ok = tracked_ok)
+                                     derived_ok = tracked_ok, has_cells = has_cells)
         elseif !isempty(scope)
             include_clusters = get(q, "includeClusters", "true") != "false"
             population_scope_groups(imgs, names_for, load_map, scope;
@@ -183,7 +189,7 @@ function api_plot_populations(req::HTTP.Request)
                    "populations" => [Dict("path" => p.path, "name" => p.name,
                                           "colour" => p.colour, "popType" => string(p.pop_type),
                                           "uid" => p.uid, "run" => get(p, :run, ""), "runAt" => get(p, :run_at, ""),
-                                          "granularity" => is_track_pop(p.pop_type, p.path) ? "track" : "cell",
+                                          "granularity" => pop_granularity(p.pop_type, p.path),
                                           "category" => pop_category(p.pop_type, p.path))
                                      for p in g.populations])
               for g in groups]
@@ -476,7 +482,7 @@ function api_plot_data(body_bytes::Vector{UInt8})
                               # empty → nothing (pop_df falls back to the active segmentation, same as
                               # _resolve_vn); leaving it nothing lets the cluster run-resolver in
                               # plot_data.jl (_cluster_pop_vn) pick the run's value_name from `suffix`.
-                              value_name = isempty(vn_req) ? nothing : _resolve_vn(img, vn_req), granularity = gran,
+                              value_name = isempty(vn_req) ? nothing : _resolve_vn(img, vn_req, string(pop_type)), granularity = gran,
                               measure = measure, nbins = nbins, normalize = normalize,
                               group_by = group_by, collapse_series = collapse, raw_points = raw_pts, max_points = max_pts, raw = raw, stat_unit = (stat_unit == :replicate ? :image : stat_unit), image_agg = image_agg, composition = composition, per = per,
                               matrix_mode = matrix_mode, measures = measures, category = category,

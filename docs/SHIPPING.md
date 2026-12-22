@@ -196,8 +196,9 @@ OS-independent:
      file the bundle forgot, which is exactly how #540 reached users. Worth running before a tag.
 3. Publish a GitHub Release with `cecelia.tar.gz` + `install.sh` + `install.ps1` as assets, plus the
    user-docs pages as stamped PDFs in one `cecelia-manuals.zip` (every page `scripts/docshots/pdf.mjs`
-   prints from the committed markdown, zipped by glob so a new page needs no workflow change), for a
-   facility to read before installing.
+   prints from the committed markdown, zipped by glob so a new page needs no workflow change) and the posters in A1 and A3 (`posters/`, without
+   the ones that show something the version does not ship: `Poster.from`), for a facility to read and
+   print before installing.
 
 **bioformats2raw is NOT in the bundle.** The image-import binary (its `lib/` of Bio-Formats JARs +
 native codecs) is ~190 MB — it would have dwarfed the ~6 MB of actual app. Instead `install.sh` /

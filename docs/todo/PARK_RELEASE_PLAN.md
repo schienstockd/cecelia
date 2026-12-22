@@ -78,6 +78,15 @@ The test used a throwaway session (Haiku, two one-word turns).
      prints the reason and stays parked; `pixi run parked -- --drop <name>` takes it out;
    - otherwise: `claude --bg --resume <id> "<message>"` from the launch cwd.
    Release then appends `{message, time, short id}` to the record's `releases` list, and prints one line per session.
+   `claude --bg` reports success before the session has started, so a start is watched for a few seconds
+   first (`park._launch`): one that crashes gets no `releases` entry, so it stays parked (a P2 resume:
+   stalled, no resume counted) and the next tick that starts parked work tries it again. If Claude's background service refuses
+   every start (seen on 2026-12-22, after an update replaced its program file), the pass stops there.
+   Either way the reason shows in `pixi run agents`, with the command that restarts the service. While
+   nothing parked starts, the weekly pass and the nightly fix don't wait for it
+   ([`NIGHT_SCHEDULER_PLAN.md`](NIGHT_SCHEDULER_PLAN.md), the tick, step 5). The scheduler doesn't
+   restart the service itself: the restart kept every running session the one time it was done by hand,
+   too little to trust it with them unattended.
 4. **When release runs (decided 2026-12-03): 20:00 by timer.**
    - It is a systemd user timer in `scripts/judge/systemd/` beside `weekly-judge.timer`, installed with
      the others by `pixi run install-timers` (links into the judge worktree; a `cp` step until 2026-12-07).
@@ -93,7 +102,8 @@ The test used a throwaway session (Haiku, two one-word turns).
    `pixi run agents` already shows it as a row marked background, with its PR, CI (merged, fail,
    conflict) and `asks` when its last reply is a question. Built: a dim *parked for 20:00* line under the
    rows names the sessions still waiting, and a yellow *stalled* line each released session the CLI
-   stopped and nothing has resumed yet (`park.stalled`: waiting for its reset, or out of resumes). He answers with `claude attach <id>` (`pixi run parked` lists
+   stopped and nothing has resumed yet (`park.stalled`: waiting for its reset, or out of resumes; with why its last resume failed to start, if it did). A yellow
+   *not started* line names each parked session whose last start failed (`park.failed_starts`). He answers with `claude attach <id>` (`pixi run parked` lists
    the ids) and can `! pixi run park` again. No new view.
 6. **The ledger skips release prompts.** The released session's `gh pr create` still goes through the
    Bash guard. Release prompts look typed (see above), so the record's `releases` list is the marker.

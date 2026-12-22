@@ -417,9 +417,11 @@ Design: [`docs/todo/DEPS_UPDATES_PLAN.md`](todo/DEPS_UPDATES_PLAN.md).
 
 ### The website (`site/`)
 
-`.github/workflows/pages.yml` publishes `site/index.html` to <https://schienstockd.github.io/cecelia/>
-on a push to `main` that touches `site/`, the README screenshots or the logo. It is not a required
-check and has nothing to test; conventions in [`site/README.md`](../site/README.md).
+`.github/workflows/pages.yml` builds the site (`pixi run doc-site`: `site/index.html` and the Posters page) and
+publishes it to <https://schienstockd.github.io/cecelia/> on a push to `main` that touches it, and after
+each release. A pull request that touches it builds it without publishing. It is not a required check;
+the Posters page's parts are tested in `frontend/src/utils/postersPage.test.ts`. Conventions in
+[`site/README.md`](../site/README.md).
 
 ## Releases
 

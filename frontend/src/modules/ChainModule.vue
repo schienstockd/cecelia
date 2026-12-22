@@ -2318,7 +2318,7 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
   flex: 1;
   min-width: 0;
   border-radius: var(--cc-radius-sm);
-  padding: 0.25rem 0.4rem;
+  padding: 0.25rem 1.4rem 0.25rem 0.4rem;
   cursor: pointer;
 }
 .chain-select:focus { outline: 1px solid var(--cc-accent); }
@@ -2443,8 +2443,9 @@ const gridColour = computed(() => (schemeSettings.colourScheme, tokenColour('--c
 .config-select, .config-input {
   width: 100%;
   border-radius: var(--cc-radius-sm);
-  padding: 0.28rem 0.5rem;
 }
+.config-select { padding: 0.28rem 1.4rem 0.28rem 0.5rem; }
+.config-input { padding: 0.28rem 0.5rem; }
 .config-select:focus, .config-input:focus { outline: 1px solid var(--cc-accent); border-color: var(--cc-accent); }
 .config-input::placeholder { color: var(--cc-text-dim); font-style: italic; }
 

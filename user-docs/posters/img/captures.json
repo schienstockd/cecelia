@@ -1,0 +1,326 @@
+{
+ "p1-chain": {
+  "version": "0.2.14+",
+  "commit": "0a5f6eb7e",
+  "capturedAt": "2026-12-22",
+  "width": 642,
+  "height": 176,
+  "marks": {}
+ },
+ "p1-page": {
+  "version": "0.2.14+",
+  "commit": "0a5f6eb7e",
+  "capturedAt": "2026-12-22",
+  "width": 1310,
+  "height": 742,
+  "marks": {
+   "nav:/segment": [
+    0.0043,
+    0.2889,
+    0.1357,
+    0.036
+   ],
+   "images.table": [
+    0.145,
+    0.271,
+    1.2321,
+    0.3356
+   ],
+   "task.fun": [
+    0.7905,
+    0.1482,
+    0.2003,
+    0.042
+   ],
+   "task.run": [
+    0.7905,
+    0.8941,
+    0.1087,
+    0.048
+   ],
+   "css:.result-log": [
+    0.4217,
+    0.188,
+    0.0145,
+    0.022
+   ],
+   "launcher.viewer": [
+    0.7318,
+    0.0101,
+    0.0542,
+    0.0323
+   ]
+  }
+ },
+ "p1-tasks": {
+  "version": "0.2.14+",
+  "commit": "0a5f6eb7e",
+  "capturedAt": "2026-12-22",
+  "width": 960,
+  "height": 600,
+  "marks": {}
+ },
+ "p1-viewer": {
+  "version": "0.2.14+",
+  "commit": "0a5f6eb7e",
+  "capturedAt": "2026-12-22",
+  "width": 720,
+  "height": 780,
+  "marks": {}
+ },
+ "p2-check": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 395,
+  "height": 395,
+  "marks": {}
+ },
+ "p2-frame1": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 758,
+  "height": 552,
+  "marks": {}
+ },
+ "p2-frame2": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 758,
+  "height": 552,
+  "marks": {}
+ },
+ "p2-frame3": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 758,
+  "height": 552,
+  "marks": {}
+ },
+ "p2-frame4": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 758,
+  "height": 552,
+  "marks": {}
+ },
+ "p2-outlines": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 898,
+  "height": 792,
+  "marks": {}
+ },
+ "p3-markers": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 619,
+  "height": 378,
+  "marks": {}
+ },
+ "p4-edge": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 678,
+  "height": 732,
+  "marks": {}
+ },
+ "p4-made-of": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 708,
+  "height": 365,
+  "marks": {}
+ },
+ "p4-regions": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 678,
+  "height": 732,
+  "marks": {}
+ },
+ "p5-kind-map": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 436,
+  "height": 435,
+  "marks": {}
+ },
+ "p5-kind-meaning": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 424,
+  "height": 290,
+  "marks": {}
+ },
+ "p5-kind-share": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 366,
+  "height": 277,
+  "marks": {}
+ },
+ "p5-kind-time": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 376,
+  "height": 303,
+  "marks": {}
+ },
+ "p5-state-meaning": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 368,
+  "height": 303,
+  "marks": {}
+ },
+ "p5-state-next": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 368,
+  "height": 307,
+  "marks": {}
+ },
+ "p5-state-share": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 366,
+  "height": 277,
+  "marks": {}
+ },
+ "p5-tracks": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 694,
+  "height": 772,
+  "marks": {}
+ },
+ "p5-tracks-kinds": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 998,
+  "height": 369,
+  "marks": {}
+ },
+ "p5-tracks-states": {
+  "version": "0.2.14+",
+  "commit": "ecf79b5bf",
+  "capturedAt": "2026-12-22",
+  "width": 998,
+  "height": 369,
+  "marks": {}
+ },
+ "p6-board": {
+  "version": "0.2.14+",
+  "commit": "564fc41b8",
+  "capturedAt": "2026-12-22",
+  "width": 924,
+  "height": 656,
+  "marks": {}
+ },
+ "p6-canvas": {
+  "version": "0.2.14+",
+  "commit": "564fc41b8",
+  "capturedAt": "2026-12-22",
+  "width": 944,
+  "height": 684,
+  "marks": {}
+ },
+ "p6-pick": {
+  "version": "0.2.14+",
+  "commit": "564fc41b8",
+  "capturedAt": "2026-12-22",
+  "width": 186,
+  "height": 350,
+  "marks": {}
+ },
+ "p6-rounds": {
+  "version": "0.2.14+",
+  "commit": "564fc41b8",
+  "capturedAt": "2026-12-22",
+  "width": 626,
+  "height": 623,
+  "marks": {}
+ },
+ "p7-figure": {
+  "version": "0.2.14+",
+  "commit": "564fc41b8",
+  "capturedAt": "2026-12-22",
+  "width": 849,
+  "height": 603,
+  "marks": {}
+ },
+ "p7-legend": {
+  "version": "0.2.14+",
+  "commit": "564fc41b8",
+  "capturedAt": "2026-12-22",
+  "width": 514,
+  "height": 209,
+  "marks": {}
+ },
+ "p7-menu": {
+  "version": "0.2.14+",
+  "commit": "564fc41b8",
+  "capturedAt": "2026-12-22",
+  "width": 203,
+  "height": 249,
+  "marks": {
+   "css:.cc-actions-menu [role=\"menuitem\"]:has-text(\"SVG (vector)\")": [
+    -0.0049,
+    0.224,
+    0.9852,
+    0.1116
+   ],
+   "css:.cc-actions-menu [role=\"menuitem\"]:has-text(\"CSV only\")": [
+    -0.0049,
+    0.5587,
+    0.9852,
+    0.1116
+   ],
+   "css:.cc-actions-menu [role=\"menuitem\"]:has-text(\"Parameters (CSV)\")": [
+    -0.0049,
+    0.6703,
+    0.9852,
+    0.1116
+   ],
+   "css:.cc-actions-menu [role=\"menuitem\"]:has-text(\"Legends\")": [
+    -0.0049,
+    0.7819,
+    0.9852,
+    0.1116
+   ],
+   "css:.cc-actions-menu [role=\"menuitem\"]:has-text(\"Methods (draft)\")": [
+    -0.0049,
+    0.8934,
+    0.9852,
+    0.1116
+   ]
+  }
+ },
+ "p7-methods": {
+  "version": "0.2.14+",
+  "commit": "564fc41b8",
+  "capturedAt": "2026-12-22",
+  "width": 591,
+  "height": 131,
+  "marks": {}
+ }
+}

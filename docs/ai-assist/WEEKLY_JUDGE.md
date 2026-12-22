@@ -478,7 +478,8 @@ session ran, and ten fix PRs sat with cancelled macOS jobs that only the fix win
    verified against origin/main (the same $20 cap). Unverified, `--auto` can't take them, and they used to
    reach you as cards (55 of the 12-08 pass's). A new `decide` joins your queue.
 2. **Red dependency PRs** (`judge-deps`, below).
-3. **`--auto`** on the newest record. It first re-checks the PRs earlier runs left at `ci-infra`, and
+3. **`--auto`** on the newest record. It first re-checks the PRs earlier runs left at `ci-infra`, goes on
+   from the PRs the usage limit stopped at (`limit`, below), and
    opens no new session while `OPEN_PR_CAP` (12) fix PRs wait to merge: past that the fixer only outruns
    the merging, and the waiting PRs drift into conflicts.
 4. **Coherence gaps** (`judge-gaps`, below), only in the first window after a new weekly record (the
@@ -497,7 +498,7 @@ impact is `result`, `user` or `convention` (worst first) and every `decide` bug 
 and the *Digest* are left to you, one session per bundle, one working at a time; unattended (the nightly window, `--detach`) the next starts while one waits on its PR's CI, so the agents never overlap but the ~20 min CI wait is worked (`CI_OVERLAP` = 2); `--dry-run` prints the briefs, with a live line
 per step: spinner, elapsed time, the agent's tool calls and its latest; `pixi run agents` lists
 the agent as `auto-fix^`. On the usage limit it waits for the reset and resumes the same
-session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A bug with a landed fix
+session (a recital round runs again); a reset more than 6 h off (`MAX_WAIT`), or past the run's `--until`, stops the run instead (a scheduled run never spends the next usage window), and so does a third limit in a row (`MAX_LIMIT_WAITS` = 2: an unreadable reset waits an hour, so a weekly limit would otherwise loop for days). A limit that stops a bundle after its PR is open (a CI fix, its recital, a conflict) leaves it at stage `limit`, off your queue: the next run goes on from that PR before any new session (`resume_at_pr`): a recap session reports the fix, the follow-up the limit cut off (uncommitted in the worktree, if any) goes through recital onto the PR, and the CI rounds go on. Once only (`resumed`): stopped again, or the worktree has commits its PR lacks, or the PR isn't open, it is yours. Before this, PR #3210 sat red on a CodeQL alert whose fix was staged in its worktree. A bug with a landed fix
 (`fix_landed` on the record, or a commit naming its key on origin/main since) gets no session. The agent never
 holds a credential: `scripts/judge/auto_fix.py` bootstraps its worktree (`fix-<key>` /
 `fix-bundle-<key>`), runs it under the verify sandbox (no network, no `~/.config/gh`) with

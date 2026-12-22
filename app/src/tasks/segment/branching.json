@@ -49,6 +49,14 @@
       "tip": "Skeletonise only these cells; NONE = the whole segmentation"
     },
     {
+      "key": "intensityChannels",
+      "label": "Measure channels",
+      "type": "channelSelection",
+      "multiple": true,
+      "default": [],
+      "tip": "Mean of these channels along each branch"
+    },
+    {
       "key": "preDilationSize",
       "label": "Pre-dilation",
       "type": "int",

@@ -28,6 +28,7 @@ include("movie_helpers.jl")   # shared movie / legend / view helpers (formerly n
 include("preview_api.jl")     # task preview; the browser viewer is authoritative for the open image
 include("observer_api.jl")
 include("gating_api.jl")
+include("gating_overlays.jl")   # a layer from another image / segmentation on a gate plot (plotdata + plot-image)
 include("plotting_api.jl")
 include("tracking_api.jl")
 include("task_validate_api.jl")     # POST /api/tasks/validate — uses _gating_image (gating_api.jl)
@@ -510,6 +511,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/boards/add" => (req, body_bytes) -> (api_boards_add(body_bytes)),
     # create-only: the agent adds plots to one page's canvas of one set (see api_canvas_add)
     "/api/canvas/add" => (req, body_bytes) -> (api_canvas_add(body_bytes)),
+    "/api/canvas/link" => (req, body_bytes) -> (api_canvas_link(body_bytes)),
     "/api/chains/rename" => (req, body_bytes) -> (api_chains_rename(body_bytes)),
     "/api/chains/delete" => (req, body_bytes) -> (api_chains_delete(body_bytes)),
     "/api/optical-flow/inspect" => (req, body_bytes) -> (api_optical_flow_inspect(body_bytes)),

@@ -56,3 +56,23 @@ export const panBy = (v: PanZoom, dx: number, dy: number, box: Size, rect: Rect,
   clampView({ s: v.s, tx: v.tx + dx, ty: v.ty + dy }, box, rect, max)
 
 export const isFit = (v: PanZoom) => v.s <= 1.0001
+
+/** One zoom shared by figures of different sizes (the Workbench's Compare): the zoom over the fit, and
+ *  the point of the figure at the box's centre as fractions of its width and height. `PanZoom` is in one
+ *  box's pixels, so each figure converts to and from this. */
+export interface NormView { s: number; cx: number; cy: number }
+export const NORM_FIT: NormView = { s: 1, cx: 0.5, cy: 0.5 }
+
+export function toNorm(v: PanZoom, box: Size, rect: Rect): NormView {
+  if (rect.w <= 0 || rect.h <= 0) return NORM_FIT
+  // the figure point under box point p is (p - t) / s, in the fitted figure's box coordinates
+  return { s: v.s, cx: ((box.w / 2 - v.tx) / v.s - rect.x) / rect.w, cy: ((box.h / 2 - v.ty) / v.s - rect.y) / rect.h }
+}
+
+/** The view that puts `n`'s point at the box's centre at `n`'s zoom, clamped for THIS figure: one held at
+ *  its edge or its `max` stops there, without changing `n` for the others. */
+export function fromNorm(n: NormView, box: Size, rect: Rect, max = Infinity): PanZoom {
+  const s = Math.min(max, Math.max(1, n.s))
+  return clampView({ s, tx: box.w / 2 - s * (rect.x + n.cx * rect.w), ty: box.h / 2 - s * (rect.y + n.cy * rect.h) },
+                   box, rect, max)
+}

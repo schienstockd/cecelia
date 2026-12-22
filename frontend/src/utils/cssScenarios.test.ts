@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   styleBlocks, cssRules, scenarioFor, findReimplementedScenarios, findRawValues, findRawSpacing,
-  findHandRolledIconButtons, findColourLiterals, findScriptColourLiterals, findRestatedInputBase, inputBase,
+  findHandRolledIconButtons, findColourLiterals, findScriptColourLiterals, findRestatedInputBase, inputBase, findCoveredSelectArrows,
   findScopedUtilityOverride, utilityRules, SCENARIO_HINT, findShadowedUtilities, findDeepFillOverrides,
   findBoxedPanelSections,
 } from './cssScenarios'
@@ -497,6 +497,23 @@ describe('form controls', () => {
     }
   })
 
+  it('finds a select whose padding shorthand leaves no room for the arrow', () => {
+    const at = (css: string) => findCoveredSelectArrows([{ path: 'X.vue',
+      text: `<template><select class="a" /><input class="b" /></template><style scoped>${css}</style>` }], 18).map(r => r.selector)
+    expect(at('.a { padding: 2px 4px; }')).toEqual(['.a'])
+    expect(at('.row select { padding: 0.5rem; }')).toEqual(['.row select'])
+    expect(at('.a { padding: 2px 1.4rem 2px 4px; }')).toEqual([])
+    expect(at('.a { padding: 2px 4px; padding-right: 1.4rem; }')).toEqual([])
+    expect(at('.a { background: none; padding: 2px 4px; }')).toEqual([])   // no arrow drawn
+    expect(at('.b { padding: 2px 4px; } .a .x { padding: 2px; }')).toEqual([])
+  })
+
+  // style.css's own density steps: components/smallSelect.browser.test.ts
+  it("never take a select's arrow room away with a padding shorthand", () => {
+    const sources = Object.entries(RAW).filter(([path]) => path !== '/src/style.css').map(([path, text]) => ({ path, text }))
+    expect(findCoveredSelectArrows(sources, (0.55 + 0.62) * 16)).toEqual([])
+  })
+
   it('never re-state what the global input base already gives', () => {
     const base = inputBase(RAW['/src/style.css'] ?? '')
     expect(base['background']).toBeTruthy()          // the base rule was found and parsed
@@ -663,5 +680,23 @@ describe('split pages', () => {
   it('the three pages are built on it', () => {
     for (const p of ['modules/TasksModule.vue', 'modules/BlackboardModule.vue', 'modules/ChainModule.vue'])
       expect(RAW['/src/' + p], p).toMatch(/<SplitPage\b/)
+  })
+})
+
+describe('the markup scans read the template only, not a <script> string', () => {
+  const sfc = (script: string) => `<template><div /></template>\n<script setup lang="ts">${script}</script>`
+  it('findHandRolledIconButtons', () => {
+    expect(findHandRolledIconButtons([{ path: 'x.vue', text: sfc("const h = '<button class=\"x\"><i class=\"pi pi-x\" /></button>'") }]))
+      .toEqual([])
+  })
+  it('findRestatedInputBase', () => {
+    const text = sfc("const h = '<input class=\"a\">'") + '<style>.a { color: var(--cc-text) }</style>'
+    expect(findRestatedInputBase([{ path: 'x.vue', text }], { color: 'var(--cc-text)' })).toEqual([])
+  })
+  it('findRawValues (inline style)', () => {
+    expect(findRawValues([{ path: 'x.vue', text: sfc("const css = 'font-size: 0.7rem'") }])).toEqual([])
+    // still found in the template
+    expect(findRawValues([{ path: 'x.vue', text: '<template><i style="font-size: 0.7rem" /></template>' }])
+      .map(r => r.selector)).toEqual(['(inline style)'])
   })
 })

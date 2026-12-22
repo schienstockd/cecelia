@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useProjectStore } from '../../stores/project'
 import { useProjectMetaStore } from '../../stores/projectMeta'
 import { useLogStore } from '../../stores/log'
+import { useAnnounce } from '../../composables/useAnnounce'
 import { postJson, tryApi } from '../../utils/api'
 import { metadataWarning } from '../../lib/imageMetadataWarnings'
 import { extractWith, regexSampleFor, type BuilderSpec, type RegexSource } from '../../utils/regexBuilder'
@@ -46,6 +47,8 @@ async function loadSource() {
 }
 watch(() => [projectMeta.current?.uid, props.setUid], loadSource, { immediate: true })
 const log         = useLogStore()
+// a refused click (name taken, bad regex, no attribute yet) leaves the page as it was: say so on screen
+const announce    = useAnnounce('metadata')
 
 // ── Computed helpers ───────────────────────────────────────────────────────────
 
@@ -130,7 +133,7 @@ async function createAttr() {
   const name = newAttrName.value.trim()
   if (!name) return
   if (attrNames.value.includes(name)) {
-    log.warn(`Attribute "${name}" already exists.`, { source: 'metadata' }); return
+    announce('warn', `Attribute "${name}" already exists.`); return
   }
   const projectUid = projectMeta.current?.uid
   if (!projectUid || !props.setUid) return
@@ -231,7 +234,7 @@ async function assignRegexp() {
   if (!projectUid) return
 
   try { new RegExp(regexpValue.value) }
-  catch { log.warn('Invalid regular expression.', { source: 'metadata' }); return }
+  catch { announce('warn', 'Invalid regular expression.'); return }
 
   const values: Record<string, string> = {}
   for (const uid of targetUids.value) {
@@ -259,7 +262,7 @@ async function assignGroupSequences() {
   if (!projectUid || !props.setUid) return
   const allAttrs = attrNames.value.filter(n => n !== 'GroupSeq')
   if (allAttrs.length === 0) {
-    log.warn('Create at least one attribute before assigning group sequences.', { source: 'metadata' })
+    announce('warn', 'Create at least one attribute before assigning group sequences.')
     return
   }
 

@@ -149,20 +149,20 @@ export is_reserved_pop_name, DERIVED_POP_PREFIX, derived_pop_paths, tracked_pop_
 export GATING_POP_TYPES, is_gating_pop_type, STORED_POP_TYPES, CLUSTER_POP_TYPES, TRACK_FAMILY_POP_TYPES
 export POP_TYPE_REGISTRY, POP_TYPE_PROBE_ORDER, PopTypeInfo, pop_type_info, pop_tree_type
 export SPATIAL_UNIT_PX, SPATIAL_UNIT_UM, is_spatial_axis, has_spatial_gate
-export flatten_pop_tree, plot_pop_types, plot_population_groups, live_where_tracked
+export flatten_pop_tree, plot_pop_types, plot_population_groups, live_where_tracked, pop_value_names, pop_granularity
 export is_track_pop, pop_category, population_scope_groups, population_accept_groups
 export AGGREGATED_POP_NAME, ensure_filter_pop!
 export pop_at, has_pop, pop_paths, direct_children, descendants, topo_order
 export pop_uid, pop_path_by_uid, pop_by_uid
 export to_tree, from_tree, save_pop_tree!, load_pop_tree, gating_dir, gating_path, stored_pop_tree, pop_tree_sidecar, has_stored_pops, img_gated_value_names
 export pop_gate_hashes, gating_history_path, read_gating_history, gate_state_for_hash
-export copy_gating!, plan_gating_copy, has_gating, with_pop_tree_lock
+export copy_gating!, plan_gating_copy, plan_overlay_columns, has_gating, with_pop_tree_lock
 export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_run_at, cluster_pop_run_at, cluster_pop_stale, cluster_pop_stale_in, refine_source, refine_source_pop, cluster_refine_stale, cluster_run_info, cluster_pop_suffix, cluster_pop_suffixes, cluster_props_path, stamp_cluster_run!, cluster_pop_run_stamps,
        cluster_id_owners, as_cluster_id
 export clustering_features_pooled, medoid_track, pick_card_example, track_bbox, card_stats, cell_cards_metadata, CELL_CARD_STATS_MEASURES
 export category_colours, category_sort_key, pop_label_overrides, pop_name_colours, POPULATION_PALETTE
 export recompute!, cells_in_pop, pop_membership, pop_stats, pop_df, resolve_pops, missing_gate_columns, pop_membership_cols
-export pop_plot_cols, computed_pop_tree, recompute_cached!, pop_membership_fetch, is_track_grained, gates_in_um, gate_axis_scale
+export pop_plot_cols, computed_pop_tree, recompute_cached!, pop_membership_fetch, is_track_grained, is_branch_grained, gates_in_um, gate_axis_scale
 export pop_df_multi, resolve_pop_type, read_pop_type, pop_namespace, pop_name_conflict, pops_value_name
 export region_membership, region_enrichment
 export plot_summary_data
@@ -574,7 +574,7 @@ export BoardsDoc, boards_doc_path, normalise_boards, read_boards_doc, write_boar
 export BoardSpecError, expand_board, board_pop_ref, append_board, plot_specs, plot_spec_index, spec_on_page, board_template_grid,
        BOARD_VIEWS, BOARD_VIEWS_UNSUPPORTED, board_spec_cluster_suffixes,
        board_slot_areas, board_display_name,
-       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path, canvas_pages, unit_page, WORKBENCH_PAGE
+       expand_workbench_units, append_workbench_units!, read_workbench_units, workbench_units_path, update_workbench_units!, read_workbench_kept, read_workbench_links, workbench_unit_thread, link_workbench_units!, keep_workbench_figures!, workbench_kept_captures, canvas_pages, unit_page, WORKBENCH_PAGE
 export chains_summary, session_briefing
 export NOTEBOOK_API, repl_api_reference, repl_api_section, write_repl_doc
 export spatial_summary, contact_matrix

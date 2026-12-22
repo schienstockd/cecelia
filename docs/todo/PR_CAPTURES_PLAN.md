@@ -37,7 +37,7 @@ captures go and the checks that keep committed images small.
    shot ids it changed (or ad-hoc `data-guide` anchors). The sheet captures those.
 3. **"Before" is the committed image.** The sheet compares the branch's images with the ref's, so only
    the branch is captured; a new shot has no before.
-4. **Only images a page shows are committed**, under `user-docs/images/`, within the size limits below.
+4. **Only images a page shows are committed**, under `user-docs/images/` or another folder in `IMAGE_DIRS` (`repo_images.py`), within the size limits below.
 5. **No WebP.** Pictures of the image are already JPEG q80 at the width they are shown; the UI shots are
    small PNGs.
 
@@ -47,7 +47,7 @@ captures go and the checks that keep committed images small.
 |---|---|---|
 | Size limit, `user-docs/images/` | `test_repo_images_convention.py` (vitest cannot read file sizes under vue-tsc) | a file over 350 kB, or more than 2 MB in total; names the files |
 | No orphans | `docShots.test.ts` | an image file no shot composes, or a page citing an image that is missing. Turns compose's current warning into a failure |
-| Stray images | `test_repo_images_convention.py` | a committed image outside `user-docs/images/`, `frontend/public/icons/`, `frontend/src/assets/`; the existing `docs/todo` images listed by name |
+| Stray images | `test_repo_images_convention.py` | a committed image outside `IMAGE_DIRS` (`repo_images.py`); the existing `docs/todo` images listed by name |
 | Package | `release.yml` | (not a failure) `docs/todo` PNG/JPEG left out of the tarball with `--exclude` |
 | No rewrite when unchanged | `compose.mjs` | (not a failure) skip writing a file whose pixels match the committed one |
 

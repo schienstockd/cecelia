@@ -249,6 +249,22 @@ function _build_capture_envelope(body::AbstractDict, id::String, ts::String,
     envelope
 end
 
+# The one capture writer: `<proj>/captures/<captureId>/{frame.png, meta.json}`, both atomic. `body` is
+# the request shape `_build_capture_envelope` reads (Symbol keys). Used by the capture route and by the
+# Blackboard status route when it keeps a thread's Workbench figures (`_keep_thread_figures!`).
+function _write_capture!(uid::AbstractString, body::AbstractDict, png_bytes::Vector{UInt8})
+    id  = _new_capture_id()
+    ts  = string(Dates.now())
+    dir = joinpath(_captures_dir_for_project(uid), id)
+    mkpath(dir)
+    envelope = _build_capture_envelope(body, id, ts, png_bytes)
+    write_atomic(joinpath(dir, "frame.png")) do io
+        write(io, png_bytes)
+    end
+    write_json_atomic(joinpath(dir, "meta.json"), envelope)
+    id, dir, envelope
+end
+
 # ── Handlers ──────────────────────────────────────────────────────────────────
 
 """
@@ -286,16 +302,7 @@ function api_viewer_capture(body_bytes::Vector{UInt8})
     isnothing(png_bytes) &&
         return 400, JSON3.write((; error = "frames[0].png must be a PNG (data URL or base64, ≤ 8 MiB)"))
 
-    id  = _new_capture_id()
-    ts  = string(Dates.now())
-    dir = joinpath(_captures_dir_for_project(uid), id)
-    mkpath(dir)
-
-    envelope = _build_capture_envelope(body, id, ts, png_bytes)
-    write_atomic(joinpath(dir, "frame.png")) do io
-        write(io, png_bytes)
-    end
-    write_json_atomic(joinpath(dir, "meta.json"), envelope)
+    id, dir, envelope = _write_capture!(uid, body, png_bytes)
 
     # BIDIR PR #2: try to push a plain-text notification to the paired Claude Code session
     # over its inbox socket. Any failure ⇒ `:fallback`, and the frontend keeps the existing

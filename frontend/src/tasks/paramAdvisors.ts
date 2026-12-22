@@ -20,6 +20,7 @@
 // docs/MODULES.md → *Param advisories*.
 
 import type { Severity } from '../lib/severity'
+import { framesReadback, heldFrame, storedFramesRun } from './timeParams'
 import { axisUnit, pixelSizeUm } from '../utils/physicalSize'
 import { isImageVersionField } from './paramValues'
 import { DEFAULT_VALUE_NAME } from '../utils/imageDelete'
@@ -161,6 +162,12 @@ export interface AdvisorParam {
   namespace?: string
   /** `outputRegistry` on a label writer's `valueNameInput` — `branch_labels` for branching. */
   outputRegistry?: string
+  /** A time param's role and conversion (`unit: "min"`, docs/MODULES.md → Time params). */
+  unit?: string
+  timeAs?: 'interval' | 'missed' | 'points'
+  minFrames?: number
+  maxFrames?: number
+  framesKey?: string
   /** `preferCalibrated` on an intensity-image picker (measureLabels) — judged against `intensitySources`. */
   preferCalibrated?: boolean
 }
@@ -738,6 +745,38 @@ export function searchRadiusSpeedAdvisory(
 }
 
 /**
+ * A `min` param read back as the frames it runs with at the selected images' intervals — the
+ * conversion `time_param_frames` does per image at run time, so it is never hidden. A value still
+ * saved in frames from before the setting was in minutes (`framesKey`) runs as stored, and says so.
+ */
+export function timeFramesAdvisory(value: unknown, param: AdvisorParam | undefined,
+                                   ctx: Pick<AdvisorContext, 'images' | 'values'>): ParamAdvisory | null {
+  if (!param || param.unit !== 'min') return null
+  const old = param.framesKey ? heldFrame(ctx.values, param.framesKey) : undefined
+  if (typeof old === 'number' && Number.isFinite(old)) {
+    const run = storedFramesRun(param, old)
+    return { severity: 'warn', message: `Runs as ${run.frames} frames, saved before minutes${run.capped ? ' (capped)' : ''}`,
+             tip: 'Set a value to run in minutes instead.' }
+  }
+  const minutes = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(minutes)) return null
+  const rows = framesReadback(param, minutes, ctx.images)
+  if (!rows.length) return null
+  const bound = rows.some(r => r.capped) ? ' (capped)' : rows.some(r => r.floored) ? ' (raised to the minimum)' : ''
+  if (rows.length === 1) {
+    return { severity: 'ok', message: `≈ ${rows[0].frames} frames at ${intervalLabel(rows[0].secs)}/frame${bound}`,
+             tip: 'Each image runs this many whole frames at its own interval.' }
+  }
+  const fs = rows.map(r => r.frames)
+  return {
+    severity: 'ok',
+    message: `≈ ${Math.min(...fs)}–${Math.max(...fs)} frames across `
+           + `${intervalLabel(rows[0].secs)}–${intervalLabel(rows[rows.length - 1].secs)}/frame${bound}`,
+    tip: 'Each image runs this many whole frames at its own interval.',
+  }
+}
+
+/**
  * Fetch a form-time advisory from the Julia backend. Use this INSTEAD of writing a client-side
  * mirror of a rule the runner already enforces: the same helper the task's `_run_task` calls at Run
  * time also serves this endpoint, so the two cannot drift. The rule lives in Julia
@@ -933,6 +972,14 @@ export function pyramidLevelsAdvisory(
     message: parts.join('\n'),
     tip: `Deepest level shrinks by 2× per level. Suggested N picks the smallest that fits ${peek.targetChunk ?? '—'} px on the long XY side — 256 for a timelapse (each frame is a fetch, smaller is smoother), the import chunk for a still (matches the post-import QC finding qc.jl::pyramid_layout).`,
   }
+}
+
+// Every `unit: "min"` param, whatever its key: the frames it runs with at each selected interval.
+const MINUTES_ADVISOR: ParamAdvisor = {
+  reloadOn: (ctx, param) => [(ctx.images ?? [])
+    .map(i => `${i.timeIncrement ?? ''}:${i.timeIncrementUnit ?? ''}`).join(','),
+    param?.framesKey ? heldFrame(ctx.values, param.framesKey) ?? null : null],
+  advise: async (value, ctx, param) => timeFramesAdvisory(value, param, ctx),
 }
 
 export const PARAM_ADVISORS: Record<string, ParamAdvisor> = {
@@ -1162,6 +1209,7 @@ export function advisoryReloadKey(paramKey: string, value: unknown, reloadOn: un
 
 export function paramAdvisor(param: AdvisorParam): ParamAdvisor | undefined {
   if (param.backendAdvisory) return taskBackendAdvisor
+  if (param.unit === 'min') return MINUTES_ADVISOR
   return (param.type ? PARAM_ADVISORS[param.type] : undefined)
     ?? (param.key ? PARAM_ADVISORS[param.key] : undefined)
 }

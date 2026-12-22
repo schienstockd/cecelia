@@ -10,6 +10,7 @@ Base.@kwdef struct BranchingParams
     refPops::String                = "NONE"
     calcAnisotropy::Bool           = false
     fibreChannels::Any             = Any[]
+    intensityChannels::Any         = Any[]   # channel NAMES; resolved like fibreChannels
     anisotropySource::String       = "skeleton"
     structureTensorSigmaUm::Float64 = 7.0
     anisotropyBoxUm::Float64       = 5.0
@@ -32,6 +33,7 @@ function parse_branching_params(d::AbstractDict)::BranchingParams
         refPops                = string(get(d, "refPops", "NONE")),
         calcAnisotropy         = Bool(get(d, "calcAnisotropy", false)),
         fibreChannels          = get(d, "fibreChannels", Any[]),
+        intensityChannels      = get(d, "intensityChannels", Any[]),
         anisotropySource       = string(get(d, "anisotropySource", "skeleton")),
         structureTensorSigmaUm = Float64(get(d, "structureTensorSigmaUm", 7.0)),
         anisotropyBoxUm        = Float64(get(d, "anisotropyBoxUm", 5.0)),
@@ -56,6 +58,47 @@ const _BRANCH_TYPE_POP_NAME = Dict{Int,String}(
     2 => "junction-to-junction",
     3 => "isolated-cycle",
 )
+
+_branch_type_pop_name(bt::Integer) = get(_BRANCH_TYPE_POP_NAME, Int(bt), "branch-type-$(bt)")
+
+"""
+    _ensure_branch_type_pops!(img, value_name, branch_types) -> Vector{String}
+
+The branch-type populations of one skeleton, as a hierarchy: a parent pop named after the skeleton
+(`/SHG` — every branch, no filter of its own) holding one `branch-type == code` filter pop per code
+present (`/SHG/endpoint-to-junction`, …). They used to land flat at the map's root, four unrelated
+rows in a picker; grouped, the four read as the parts of one network.
+
+Idempotent: the parent is created once and never redefined (a user may recolour or rename its
+children's siblings), each child is replaced by `ensure_filter_pop!`. Root-level branch-type pops a
+run before this change created are removed — only when they are exactly the auto-created filter
+(same name, `branch-type == code`, no children), so a pop a user drew or gated under is kept. Returns the
+created child paths.
+"""
+function _ensure_branch_type_pops!(img::CciaImage, value_name::AbstractString, branch_types)::Vector{String}
+    isempty(branch_types) && return String[]
+    parent = "/" * String(value_name)
+    with_pop_tree_lock() do        # reentrant: ensure_filter_pop! takes it again below
+        m = load_pop_tree(img; value_name = value_name, pop_type = "branch")
+        changed = false
+        for bt in 0:3
+            old = "/" * _branch_type_pop_name(bt)
+            has_pop(m, old) || continue
+            q = m.pops[old]
+            (q.filter_measure == "branch-type" && q.filter_values == bt) || continue
+            any(k -> startswith(k, old * "/"), keys(m.pops)) && continue   # the user built on it
+            del_pop!(m, old); changed = true
+        end
+        if !has_pop(m, parent)
+            add_pop!(m, String(value_name); parent = ROOT, colour = "#7c93b8"); changed = true
+        end
+        changed && save_pop_tree!(m, img)
+        String[only(ensure_filter_pop!(img, "branch", value_name, [parent], _branch_type_pop_name(bt);
+                                       filter_measure = "branch-type", filter_fun = "eq",
+                                       filter_values = bt))
+               for bt in branch_types]
+    end
+end
 
 # Pure QC helper: objective branch count → advisory finding for the empty-skeleton case
 # (unambiguous failure mode: over-eroded input or an empty ref population).
@@ -144,6 +187,9 @@ function _run_task(task::Branching, img::CciaImage, params::Dict{String,Any};
     # corrected image with extra/renamed channels resolves correctly.
     ch_names = ccid_channel_names(raw, nothing)          # nothing → the ACTIVE version
     fibre_indices = channel_indices(p.fibreChannels, ch_names; what = "fibreChannels")
+    # Per-branch channel means (`mean_intensity_{i}` in the branch sidecar), kept inside the sidecar
+    # contract rather than routing the skeleton through measureLabels (BRANCHING_PLAN Decisions 5 + 6).
+    intensity_indices = channel_indices(p.intensityChannels, ch_names; what = "intensityChannels")
     # Only `anisotropySource="channel"` reads raw pixels; "skeleton"/"mask" work off the labels, so
     # an empty fibreChannels is only a problem for the channel source.
     if p.calcAnisotropy && p.anisotropySource == "channel" && isempty(fibre_indices)
@@ -244,6 +290,7 @@ function _run_task(task::Branching, img::CciaImage, params::Dict{String,Any};
            calcFlattened        = p.calcFlattened,
            anisotropySource     = p.anisotropySource,
            fibreChannels        = fibre_indices,
+           intensityChannels    = intensity_indices,
            # Python works in ARRAY space; the µm→px conversion happened above, where the image's
            # calibration lives. The µm values ride along so the runner can record what was asked.
            structureTensorSigma = st_sigma_px,
@@ -299,15 +346,9 @@ function _run_task(task::Branching, img::CciaImage, params::Dict{String,Any};
         end
     end
 
-    # Decision 3: auto-create one filter pop per unique branch-type at the branch pop tree's root.
-    # Idempotent (ensure_filter_pop! replaces an existing name), so re-runs stay clean.
-    for bt in branch_types
-        name = get(_BRANCH_TYPE_POP_NAME, bt, "branch-type-$(bt)")
-        ensure_filter_pop!(img, "branch", p.outputValueName, ["/"], name;
-                           filter_measure = "branch-type",
-                           filter_fun = "eq", filter_values = bt)
-    end
-    isempty(branch_types) || on_log("[INFO] Auto-created $(length(branch_types)) branch-type filter population(s).")
+    # Decision 3: one filter pop per unique branch-type, as children of ONE parent pop.
+    created = _ensure_branch_type_pops!(img, p.outputValueName, branch_types)
+    isempty(created) || on_log("[INFO] Auto-created $(length(created)) branch-type population(s) under /$(p.outputValueName).")
 
     Dict{String,Any}("outputValueName" => p.outputValueName,
                      "branchLabelFile" => branch_zarr,

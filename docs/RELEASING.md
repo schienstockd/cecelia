@@ -191,6 +191,12 @@ gate G8 of 0.3.0).
    - `frontend/package-lock.json` (top-level `"version":` **and** `packages[""].version`) — npm
      rewrites the pair on install and CI would fail on the drift; bump both by hand to keep the
      next `npm ci`'s diff empty
+   Then retake the posters' screens on an isolated instance (`user-docs/shots/README.md` → *Posters*:
+   `doc-fixture`, which copies the movies again (14 GB), `doc-shots -- --only poster-<id>`,
+   `doc-images`, `doc-posters`) and look at each one. The version a poster prints is the one its screens were
+   captured at; one found stale and not retaken stays out of the release. A poster with a `from`
+   (`user-docs/posters/shell.ts`) goes into the zip, and onto the site, with the first release that is not
+   earlier than it: check that `from` is the version being cut. An rc comes before its release, so it leaves them out.
 6. **`bash scripts/bundle_check.sh --build --launch`** — packs the bundle `release.yml` will pack,
    extracts it, and boots the API server from it on `:8099` (~1 min, leaves the running app alone).
    Pass `--build`: without it the bundle carries whatever `frontend/dist` is already on disk, which
@@ -214,7 +220,8 @@ gate G8 of 0.3.0).
    The suite checks the structure (every example is in the registry, has a README, and its manifest
    points at its own repo) but NOT the drift — comparing against a published repo needs the network,
    so it belongs here rather than in CI.
-8. Tag off `main` and push (`release.yml` builds + publishes). Hyphenated tag = prerelease.
+8. Tag off `main` and push (`release.yml` builds + publishes; `pages.yml` then republishes the site from
+   `main`, with the posters that waited for this release). Hyphenated tag = prerelease.
 9. If it's a demo/onboarding/external build: verify the published artifact **installs clean** on a
    fresh machine + the target dataset before relying on it.
 10. Only at a coarse boundary: add a MILESTONES entry (append-only).

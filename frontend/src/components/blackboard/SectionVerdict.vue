@@ -29,7 +29,8 @@ const mine = computed(() => proposal.value ? undefined : props.outcome)
 const draftVerdict = ref<SectionVerdict | null>(null)
 const draftNote = ref('')
 const draftCause = ref<SectionCause | null>(null)
-watch(() => props.outcome, () => { draftVerdict.value = null; draftNote.value = ''; draftCause.value = null })
+// by content, not identity: a reload hands an equal outcome as a new object, and must not wipe a draft
+watch(() => JSON.stringify(props.outcome ?? null), () => { draftVerdict.value = null; draftNote.value = ''; draftCause.value = null })
 const ready = computed(() =>
   sectionVerdictReady(draftVerdict.value, draftNote.value, draftCause.value, !!props.needsCause))
 
@@ -83,7 +84,7 @@ function setCause(c: string | string[]) {
     </template>
     <span v-if="proposal && outcome" class="sv-proposal cc-fs-xs"
           v-tooltip.top="'A proposal from Claude; it does not count until you mark the section'">
-      <i class="pi pi-sparkles" /> Claude proposes {{ outcome.verdict }}<template v-if="outcome.cause"> ({{ outcome.cause }})</template><template v-if="outcome.note">: {{ outcome.note }}</template>
+      <i class="pi pi-sparkles sv-claude-mark" /> Claude proposes {{ outcome.verdict }}<template v-if="outcome.cause"> ({{ outcome.cause }})</template><template v-if="outcome.note">: {{ outcome.note }}</template>
     </span>
   </div>
 </template>
@@ -98,4 +99,5 @@ function setCause(c: string | string[]) {
 .sv-note-input { flex: 1; min-width: 200px; font-size: var(--cc-fs-xs); }
 .sv-note { color: var(--cc-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .sv-proposal { color: var(--cc-text-dim); font-style: italic; }
+.sv-claude-mark { color: var(--cc-kiwi); }   /* the ✦ is teal, as on every Claude proposal; the text stays dim */
 </style>

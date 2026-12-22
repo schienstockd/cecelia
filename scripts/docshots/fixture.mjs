@@ -12,6 +12,7 @@
 // - Kiwi: a project's `kiwi` question is asked once, on `default` (the terminal's Claude login: one
 //   turn of that account's quota), and the reply saved to the Blackboard. A copy that already has a
 //   reply (`kiwi/turns.json`) is not asked again.
+// - Workbench: a project's `conversation` (made once) and its analysis `board` (set on every run).
 // - Facts: the numbers a caption may cite (`{{project.image.fact}}`, spec.ts → FACT_TOKEN) are read
 //   off the copy through the app — planes and channels from the image's geometry, each gate's count
 //   and % of parent from the population manager's stats — and recorded with the uids, so a caption
@@ -28,6 +29,8 @@ import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium, findChromium, repo } from '../lib/chromium.mjs'
 import { openProject, refuseSlotZero, selectProfile, signIn, vue } from '../lib/app_page.mjs'
+import { addGate, gatePath } from './gates.mjs'
+import { addConversation, setBoard } from './workbench.mjs'
 
 const { SHOT_SETS } = await import(pathToFileURL(join(repo, 'user-docs', 'shots', 'index.ts')).href)
 const { FIXTURE_RECORD, gateKey } = await import(pathToFileURL(join(repo, 'user-docs', 'shots', 'spec.ts')).href)
@@ -61,7 +64,8 @@ function copyProject(src, spec, into, owners, scratch) {
   const images = Object.keys(spec.images)
   const out = execFileSync('python', [join(repo, 'scripts', 'agent_eval', 'app_project.py'),
     '--projects-dir', src, '--source-project', spec.source, ...images.flatMap(i => ['--image', i]),
-    '--name', spec.name, '--into', into, '--out', scratch, ...(spec.results ? ['--with-results'] : [])], { encoding: 'utf-8' })
+    '--name', spec.name, '--into', into, '--out', scratch, ...(spec.results ? ['--with-results'] : []),
+    ...(spec.attributes ? ['--attributes'] : []), ...(spec.history ?? []).flatMap(f => ['--history', f])], { encoding: 'utf-8' })
   const info = JSON.parse(out.trim().split('\n').pop())
   const copy = { uid: info.projectUid, images: Object.fromEntries(info.images.map(im => [im.sourceImageUid, im.imageUid])) }
   applyNames(into, copy, spec, owners)
@@ -77,74 +81,6 @@ function applyNames(into, copy, spec, owners) {
   }
   const pj = join(into, copy.uid, 'project.json')
   writeJson(pj, { ...readJson(pj), name: spec.name, owners })
-}
-
-/** "2.8k" → 2800: plotmeta's tick labels are raw values, abbreviated. */
-const tickValue = s => { const m = String(s).trim().match(/^(-?[\d.]+)\s*([kM]?)$/); return m ? Number(m[1]) * (m[2] === 'k' ? 1e3 : m[2] === 'M' ? 1e6 : 1) : NaN }
-
-/** A raw value's position on a plotted axis, between the two ticks around it (geometric between
- *  positive ticks: logicle is log-like there). The plot's own ticks, so no transform is re-derived. */
-function axisPos(raw, ticks, extent, end) {
-  if (raw === null) return extent[end === 'min' ? 0 : 1]
-  const t = ticks.map(k => ({ pos: k.pos, v: tickValue(k.label) })).filter(k => Number.isFinite(k.v)).sort((a, b) => a.v - b.v)
-  for (let i = 0; i < t.length - 1; i++) {
-    const a = t[i], b = t[i + 1]
-    if (raw < a.v || raw > b.v) continue
-    const f = a.v > 0 ? Math.log(raw / a.v) / Math.log(b.v / a.v) : (raw - a.v) / (b.v - a.v)
-    return a.pos + f * (b.pos - a.pos)
-  }
-  throw new Error(`value ${raw} is outside the axis ticks ${t.map(k => k.v).join(', ')}`)
-}
-
-/** The source image's own population `g.name` (top level), as its gating file stores it. */
-function sourcePop(srcImageDir, g) {
-  const file = join(srcImageDir, 'gating', `${g.segmentation ?? 'cells'}${g.popType && g.popType !== 'flow' ? `__${g.popType}` : ''}.json`)
-  // under its `parent` path (the source's own tree), at the root when none
-  let pops = readJson(file).populations ?? []
-  for (const step of (g.parent ?? '').split('/').filter(Boolean)) pops = pops.find(p => p.name === step)?.children ?? []
-  const pop = pops.find(p => p.name === g.name)
-  if (!pop) throw new Error(`source ${file} has no population "${g.parent ?? ''}/${g.name}"`)
-  return pop
-}
-
-/** A fixture gate's population path on the copy (`/qc/OTI`). */
-const gatePath = g => `${g.parent ?? ''}/${g.name}`
-
-/** Recreate gate `g` as a person's gate (the population manager's own route); false when a population
- *  of that name exists already. A box is placed by its channels' names, as the plot lists them; a
- *  `fromSource` one takes the source population's gate, filter or combination as stored. A `parent`
- *  path puts it under a gate listed before it. */
-async function addGate(api, projectUid, imageUid, g, srcImageDir) {
-  const valueName = g.segmentation ?? 'cells', popType = g.popType ?? 'flow'
-  const q = `projectUid=${projectUid}&imageUid=${imageUid}&valueName=${valueName}&popType=${popType}`
-  const tree = (await api(`/api/gating/pop-tree?${q}`)).body.tree
-  // the parent's populations (docs/API.md's `{name,gate,filter,children}` is each node below the root's)
-  let level = tree?.populations ?? []
-  for (const step of (g.parent ?? '').split('/').filter(Boolean)) level = level.find(c => c.name === step)?.children ?? []
-  if (level.some(c => c.name === g.name)) return false
-  const parent = g.parent ?? 'root'
-  if (g.fromSource) {
-    const pop = sourcePop(srcImageDir, g)
-    const r = await api('/api/gating/pop/add', { projectUid, imageUid, valueName, popType, name: g.name, parent,
-      colour: pop.colour, show: pop.show ?? true, ...(pop.gate ? { gate: pop.gate } : pop.boolean ? { boolean: pop.boolean } : { filter: pop.filter }) })
-    if (!r.ok) throw new Error(`gate ${valueName}/${g.name}: ${r.body.error ?? JSON.stringify(r.body).slice(0, 160)}`)
-    return true
-  }
-  const ch = (await api(`/api/gating/channels?${q}`)).body
-  const col = name => {
-    const i = (ch.channelNames ?? []).indexOf(name)
-    if (i < 0 || !ch.channels?.[i]) throw new Error(`no gateable column for channel "${name}" (has ${(ch.channelNames ?? []).join(', ')})`)
-    return ch.channels[i]
-  }
-  const x = col(g.x), y = col(g.y)
-  const m = (await api(`/api/gating/plotmeta?${q}&x=${x}&y=${y}&pop=root&xt=logicle&yt=logicle`)).body
-  if (!m.xTicks) throw new Error(`plotmeta for ${g.x} × ${g.y}: ${JSON.stringify(m).slice(0, 160)}`)
-  const gate = { kind: 'rectangle', x_channel: x, y_channel: y, x_transform: m.xSpec, y_transform: m.ySpec,
-    x_min: axisPos(g.xRange[0], m.xTicks, m.xExtent, 'min'), x_max: axisPos(g.xRange[1], m.xTicks, m.xExtent, 'max'),
-    y_min: axisPos(g.yRange[0], m.yTicks, m.yExtent, 'min'), y_max: axisPos(g.yRange[1], m.yTicks, m.yExtent, 'max') }
-  const r = await api('/api/gating/pop/add', { projectUid, imageUid, valueName, popType, name: g.name, parent, gate })
-  if (!r.ok) throw new Error(`gate ${g.name}: ${r.body.error ?? JSON.stringify(r.body).slice(0, 160)}`)
-  return true
 }
 
 /** The facts a caption may cite, as the app shows them: the name, planes and channels of each copied image
@@ -234,10 +170,11 @@ async function main() {
   try {
     const page = await (await browser.newContext()).newPage()
     await signIn(page, a.base, a.configDir)
-    const api = (url, body) => page.evaluate(async ([u, b]) => {
-      const r = await fetch(u, b === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
+    // `claude`: sent as a Claude session would, so what it makes is marked as Claude's
+    const api = (url, body, claude = false) => page.evaluate(async ([u, b, c]) => {
+      const r = await fetch(u, b === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c ? { 'X-Cecelia-Client': 'claude' } : {}) }, body: JSON.stringify(b) })
       return { ok: r.ok, body: await r.json().catch(() => ({})) }
-    }, [url, body])
+    }, [url, body, claude])
 
     for (const b of sets) {
       const profiles = b.fixture.profiles ?? []
@@ -262,6 +199,14 @@ async function main() {
           console.log(`· ${b.id}: project ${key} already copied (${have.uid}); names re-applied`)
           continue
         }
+        // two sets on the same project (the same spec) share one copy: a movie is gigabytes
+        const twin = SHOT_SETS.filter(o => o !== b).flatMap(o => Object.entries(o.fixture?.projects ?? {}).map(([k, v]) => ({ spec: v, copy: record[o.id]?.projects?.[k] })))
+          .find(t => t.copy && existsSync(join(into, t.copy.uid)) && JSON.stringify(t.spec) === JSON.stringify(spec))
+        if (twin) {
+          rec.projects[key] = twin.copy
+          console.log(`· ${b.id}: project ${key} shares the copy ${twin.copy.uid}`)
+          continue
+        }
         rec.projects[key] = copyProject(resolve(a.sourceProjects), spec, into, owners, join(a.configDir, '.fixture-copy.json'))
         console.log(`✓ ${b.id}: project ${key} → ${rec.projects[key].uid}`)
       }
@@ -275,7 +220,31 @@ async function main() {
         for (const g of spec.gates ?? []) {
           const srcDir = join(resolve(a.sourceProjects), spec.source, '1', g.image)
           const made = await addGate(api, copy.uid, copy.images[g.image], g, srcDir)
-          console.log(`${made ? '✓' : '·'} ${b.id}: project ${key}: gate ${g.segmentation ?? 'cells'}${gatePath(g)}${made ? '' : ' already there'}`)
+          console.log(`${made ? '✓' : '·'} ${b.id}: project ${key}: gate ${g.segmentation ?? 'cells'}${gatePath(g)}${made ? '' : ' already there, re-applied'}`)
+        }
+        if (spec.set) {
+          const { images } = (await api(`/api/images?projectUid=${copy.uid}`)).body
+          const setUid = images[0].setUid
+          for (const [route, body] of [['rename', { name: spec.set.name }], ['recipe', { recipe: spec.set.recipe ?? '' }]]) {
+            const r = await api(`/api/sets/${route}`, { projectUid: copy.uid, setUid, ...body })
+            if (!r.ok && !/already exists/.test(r.body.error ?? '')) throw new Error(`set ${spec.set.name} on ${key}: ${r.body.error ?? 'failed'}`)
+          }
+        }
+        if (spec.conversation) {
+          const setUid = (await api(`/api/images?projectUid=${copy.uid}`)).body.images[0].setUid
+          const made = await addConversation(api, copy.uid, setUid, spec.conversation, join(repo, 'user-docs', 'shots', 'figures'), join(into, copy.uid))
+          console.log(`${made ? '✓' : '·'} ${b.id}: project ${key}: conversation${made ? '' : ' already there'}`)
+        }
+        if (spec.board) await setBoard(api, copy.uid, spec.board)
+        for (const c of spec.chains ?? []) {
+          const { positions, ...template } = c
+          const r = await api('/api/chains/create', { projectUid: copy.uid, template })
+          if (!r.ok && !/already exists/.test(r.body.error ?? '')) throw new Error(`chain ${c.name} on ${key}: ${r.body.error ?? 'failed'}`)
+          console.log(`${r.ok ? '✓' : '·'} ${b.id}: project ${key}: chain ${c.name}${r.ok ? '' : ' already there'}`)
+          if (positions) {
+            const w = await api('/api/chains/save', { projectUid: copy.uid, template: c })
+            if (!w.ok) throw new Error(`chain ${c.name} on ${key}: ${w.body.error ?? 'layout not saved'}`)
+          }
         }
         // the rebuilt gates take over their source gates' tracks, so their cell-track ribbons draw (a
         // cell is tracked by a person's gate: the flow sidecar)

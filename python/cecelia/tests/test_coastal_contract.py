@@ -57,8 +57,15 @@ class InstalledCoastalContractTest(unittest.TestCase):
                            ['affinity_threshold', 'merge_affinity_threshold', 'merge_max_distance',
                             'prob_weight', 'seed_size', 'prob_threshold', 'embedding_blur_sigma',
                             'prob_blur_sigma', 'seed_blur_sigma', 'max_iter',
-                            'min_component_size', 'outline_threshold'])
+                            'min_component_size', 'outline_threshold', 'boundary_mode',
+                            'boundary_sigma'])
         self.assertEqual(missing, [], f'LearnedAffinityInference lacks {missing}')
+
+    def test_match_masks_3d_takes_the_small_piece_rule(self):
+        """`CoastalUtils._match_3d` passes these on every 3D tile."""
+        from coastal.utils import match_masks_3d
+        missing = _accepts(match_masks_3d, ['stitch_threshold', 'stitch_cover', 'stitch_cover_max_area'])
+        self.assertEqual(missing, [], f'match_masks_3d lacks {missing}')
 
     def test_the_smoothing_engine_is_there(self):
         """`smooth_utils` (the smoothing run AND its preview) imports these LAZILY, inside the call that

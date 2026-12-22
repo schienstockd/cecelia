@@ -9,6 +9,7 @@
 import type { ParamDef, ParamValues, TaskDef } from '../tasks/types'
 import { imageNamesForField } from '../tasks/paramValues'
 import { isUnitParam, badLength } from '../tasks/umRange'
+import { framesKeysOf } from '../tasks/timeParams'
 import { consumerField, isValueNameNamespace } from './taskOutput'
 import { registryNames } from '../tasks/paramAdvisors'
 
@@ -144,6 +145,13 @@ export interface SweepPlan {
   replaces?: boolean   // no taken-name list for this output: an existing run of the same name is replaced
 }
 
+/** A swept minutes setting runs its own value: a value saved in frames before it was in minutes would
+ *  run over it on every run (`time_param_frames`), so it is dropped. */
+function withoutFrames(params: ParamValues, p: ParamDef): ParamValues {
+  for (const k of framesKeysOf(p)) delete params[k]
+  return params
+}
+
 /**
  * Expand the form's (flattened) params into one param set per value. Refused — `error`, no runs —
  * when the values don't parse, the template lacks `{v}`, two runs would share a name, or a name is
@@ -164,7 +172,7 @@ export function expandSweep(
   const runs = parsed.values.map(v => ({
     value: v,
     name: sweepRunName(state.names, base, v),
-    params: { ...params, [p.key]: v, [out.key]: sweepRunName(state.names, base, v) },
+    params: withoutFrames({ ...params, [p.key]: v, [out.key]: sweepRunName(state.names, base, v) }, p),
   }))
   const names = runs.map(r => r.name)
   if (names.some(n => !n || n.includes('/') || n.includes('\\'))) return { runs: [], error: 'Names must not contain / or \\' }

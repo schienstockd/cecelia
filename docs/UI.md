@@ -91,6 +91,8 @@ the user just triggered and is waiting on (a cohort check, a longer save) — NO
 scheduler progress (that's the task manager) nor for every lab-log entry (those badge). Severity maps
 to the traffic-light scale: `info` (in progress) · `success` (done, all-clear) · `warn` (done, findings)
 · `error` (failed). First consumer: `CohortCheckButton.vue`.
+An action whose effect isn't on screen where it was clicked (it changed other images, or it refused)
+says its outcome with `useAnnounce(source)` — the log line and the toast in one call.
 
 The four notification surfaces — pick the one that fits, don't invent a fifth:
 - **Toast** — transient, auto-dismiss; a foreground op in progress / just done.
@@ -1380,7 +1382,7 @@ nothing for anyone who already had the console open.
 ### The header's Help menu and outward links
 
 One worded **Help ▾** (`components/HelpMenu.vue`) holds what used to be six header icons, in two groups:
-**Learn** (Guides, Feature maturity, the icon key, the colour key, What's new) and **Get help** (GitHub issues,
+**Learn** (Guides, Feature maturity, the icon key, the colour key, What's new, Posters on the site) and **Get help** (GitHub issues,
 the Zulip chat, Call for datasets). The links are `<a target="_blank">` items in the shared
 `.cc-actions-menu`. The rest of the header: the project crumb on the left, then, right-aligned, the **jump search** (`JumpSearch.vue`, Ctrl K:
 pages, guides, task functions, images; nothing found → an "Ask Kiwi" row), the viewer chip, the lab-log button, **Ask Kiwi** and the avatar
@@ -1391,7 +1393,7 @@ it drops. Layout spec: `docs/todo/GUI_LAYOUT_PLAN.md`.
 
 Every outward URL lives in **`lib/links.ts`** — `CECELIA_REPO_URL`, `CECELIA_ISSUES_URL` (the list, for
 a browse-first entry point), `CECELIA_NEW_ISSUE_URL` (the form, for a "report this" action),
-`CECELIA_RELEASES_URL`, `CECELIA_CHAT_URL`. There were three hardcoded `github.com/schienstockd/cecelia`
+`CECELIA_RELEASES_URL`, `CECELIA_POSTERS_URL`, `CECELIA_CHAT_URL`. There were three hardcoded `github.com/schienstockd/cecelia`
 literals across the frontend before it and the header was about to add two more; a repo rename is
 pending (`docs/SHIPPING.md` → *Repo swap*) and should be one edit, not a grep. `lib/links.ts` is string
 constants only — anything that *asks* GitHub something (the update check) stays in

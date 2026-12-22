@@ -650,7 +650,7 @@ onUnmounted(() => { mermaidRenderSeq++ })
                    v-tooltip.top="'About this project — always at the top'" />
                 <i v-if="e.knowledge" class="pi pi-book bb-list-pin"
                    v-tooltip.top="'Lab knowledge — carried into agent runs on this project'" />
-                <i v-if="e.agentRun" class="pi pi-sparkles bb-list-pin"
+                <i v-if="e.agentRun" class="pi pi-sparkles bb-list-pin bb-list-claude"
                    v-tooltip.top="`Agent run — ${e.sectionsMarked ?? 0} of ${e.sectionCount ?? 0} decisions marked`" />
                 <i v-else-if="e.sectionCount" class="pi pi-list-check bb-list-pin"
                    v-tooltip.top="`${e.sectionsMarked ?? 0} of ${e.sectionCount} sections marked`" />
@@ -934,7 +934,8 @@ onUnmounted(() => { mermaidRenderSeq++ })
 .bb-list-table { width: 100%; }
 .bb-list-title { color: var(--cc-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bb-list-title-profile { font-weight: 600; }
-.bb-list-pin { color: var(--cc-kiwi); margin-right: 4px; font-size: 0.75em; }
+.bb-list-pin { color: var(--cc-accent); margin-right: 4px; font-size: 0.75em; }
+.bb-list-claude { color: var(--cc-kiwi); }   /* the agent run's ✦ only: teal is "AI is involved" */
 
 /* ── status + outcome chips (list cells + entry-pane outcome row) ────────────── */
 /* A compact one-letter status pill; colour-coded so the list is scannable without reading. */
