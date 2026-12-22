@@ -340,8 +340,15 @@ async function runAction(page, act) {
   await settle(page, 30000)
 }
 
-/** Put a shot's plot panels on their canvas, in the store the page reads (stores/canvasPanels.ts). */
+/** Put a shot's plot panels on their canvas, in the store the page reads (stores/canvasPanels.ts). Plots
+ *  Claude added to that canvas count as placed, so the page does not add them over the shot's own. */
 async function layCanvas(page, canvas, image) {
+  const placed = await vue(page, async (g, key) => {
+    const [kind, name] = key.split(':'), set = g.$pinia._s.get('project').sets[0].uid
+    if (kind !== 'summary') return []
+    const q = new URLSearchParams({ projectUid: g.$pinia._s.get('project').loadedProjectUid, setUid: set, page: name })
+    return ((await (await fetch(`/api/canvas/units?${q}`)).json()).units ?? []).map(u => u.id)
+  }, canvas.key)
   await vue(page, (g, cv) => {
     const store = g.$pinia._s.get('canvasPanels')
     const key = cv.key.includes('{image}') ? cv.key.replace('{image}', cv.image) : `${cv.key}:${g.$pinia._s.get('project').sets[0].uid}`
@@ -350,13 +357,26 @@ async function layCanvas(page, canvas, image) {
     let x = GAP, y = GAP, rowH = 0
     const panels = cv.panels.map((p, i) => {
       if (x + p.w > ROW) { x = GAP; y += rowH + TOOLBAR + GAP; rowH = 0 }
-      store.setGeom(`${key}:${i + 1}`, { x, y, w: p.w, h: p.h })
+      store.setGeom(`${key}:${i + 1}`, { x: p.x ?? x, y: p.y ?? y, w: p.w, h: p.h })
       x += p.w + GAP; rowH = Math.max(rowH, p.h)
       return { id: i + 1, arrange: null, state: p.state }
     })
     store.entries[key] = { panels, activeId: 0, nextId: panels.length, arrangeSeq: 0,
-      shared: { compareAttr: '', compareAttr2: '', attrOrder: {}, sel: [], designApplied: true, defaultsSeeded: true, showManager: false, vis: cv.panels[0].state.vis, ...cv.shared } }
-  }, { ...canvas, image })
+      shared: { compareAttr: '', compareAttr2: '', attrOrder: {}, sel: [], designApplied: true, defaultsSeeded: true, showManager: false, vis: cv.panels[0].state.vis, agentPlaced: cv.placed, ...cv.shared } }
+  }, { ...canvas, image, placed })
+}
+
+/** Export the open board through its menu and show the file it made, an SVG, on its own. */
+async function showExported(page, item) {
+  await page.evaluate(() => {
+    const make = URL.createObjectURL
+    URL.createObjectURL = b => { if (b instanceof Blob && b.type.startsWith('image/svg')) window.__exported = b; return make.call(URL, b) }
+  })
+  await loc(page, 'board.export').click({ timeout: 10000 })
+  await page.getByRole('menuitem', { name: item, exact: true }).click({ timeout: 10000 })
+  await page.waitForFunction(() => window.__exported, null, { timeout: 60000 })
+  const svg = await page.evaluate(() => window.__exported.text())
+  await page.evaluate(s => { document.body.innerHTML = s; document.querySelectorAll('metadata').forEach(m => m.remove()); document.body.style.cssText = 'margin:0;background:#fff' }, svg)
 }
 
 /** Every control a reader sees on the page, and whether something clips it (runs in the page). */
@@ -419,6 +439,7 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     await closeDialogs(page)
     for (const act of shot.actions ?? []) await runAction(page, act)
     await settle(page, 60000)            // what the last action or the landing started (a plot loading)
+    if (shot.exported) await showExported(page, shot.exported)
     await page.addStyleTag({ content: FREEZE })
 
     for (const m of shot.masks ?? []) await loc(page, m).evaluate(el => el.classList.add('doc-mask')).catch(() => problems.push(`mask ${m} not found`))

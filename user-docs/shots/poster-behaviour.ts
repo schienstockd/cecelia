@@ -5,17 +5,11 @@
 import { KIND_HUES } from '../posters/draw-behaviour.ts'
 import type { Shot, ShotCanvas, ShotSet } from './spec.ts'
 import { POSTER_TCELLS } from './poster-around.ts'
+import { EVERY_MOVIE, look as base, STATE, TYPES } from './tcell-board.ts'
 
-const STATE = 'live.cell.hmm.state.movement_3'
-const TYPES = ['/qc/OTI', '/qc/non-OTI/gBT', '/qc/non-OTI/P14'].map(p => `live::Tcells${p}/_tracked`)
 const KINDS = ['long migrating', 'slow', 'directed']
-/** The plots' settings: no legend (the poster's key names the colours) and type that reads on A1. An
- *  x title of ' ' is left blank: at this size it would sit on the tick labels, so the card's words say it. */
-const look = (o: Record<string, unknown> = {}) => ({
-  jitter: 'sina', pointSize: 2, pointOpacity: 0.5, colorData: true, superplot: true, legend: false, logScale: false, grid: false,
-  rotateXLabel: false, rotateXAngle: 45, rotate: false, facetBy: 'none', yMin: '', yMax: '', palette: 'standard', userColors: '',
-  title: '', labX: '', labY: '', fontSize: 20, heatmapScale: 'minmax', heatmapValues: false, statsEnabled: false, statsTest: 'auto',
-  statsShowNs: false, statsUseStars: false, statsUseLetters: false, statsPaired: false, ...o })
+/** The plots' settings: an x title of ' ' is left blank (at this size it would sit on the tick labels). */
+const look = (o: Record<string, unknown> = {}) => base({ pointSize: 2, pointOpacity: 0.5, labX: '', fontSize: 20, ...o })
 
 /** The plots on the set's Behaviour and Cluster tracks pages. */
 const CANVASES: (ShotCanvas & { route: string; scope: string })[] = [
@@ -42,14 +36,12 @@ const CANVASES: (ShotCanvas & { route: string; scope: string })[] = [
 /** A part of the plot titled `title` (Observable Plot names its marks and axes). */
 const part = (title: string, what: string) => `css:.panel:has(.panel-title-txt:text-is("${title}")) ${what}`
 const marks = (title: string, ...labels: string[]) => labels.map(l => part(title, `svg [aria-label="${l}"]`))
-const ALL = 'css:.sel-table thead input[type="checkbox"]'
 const X_NAMES = 'x-axis tick label'
 
 const plotShot = (id: string, page: 0 | 1, crop: string[], more: Partial<Shot> = {}): Shot => ({
   id, project: 'tcells', image: 'TKufLV', scope: CANVASES[page].scope, route: CANVASES[page].route, canvas: CANVASES[page],
   windowWidth: 2200, height: 2300, crop,
-  // every movie of the set: the first click clears the one in focus, the second ticks all
-  actions: [{ click: ALL }, { click: ALL }, { waitFor: crop[0] }],
+  actions: [...EVERY_MOVIE, { waitFor: crop[0] }],
   ...more,
 })
 
