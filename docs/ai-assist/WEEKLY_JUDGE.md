@@ -392,6 +392,8 @@ own deadline): it would hit the same limit. The unit's `TimeoutStartSec=12h` cov
 doesn't stop the pass; the record's `run.failed` names the step, and the record and PR say that
 step didn't run instead of reporting a quiet week. The recital console warns when the newest record
 is more than 9 days old or failed, and when the backlog grew two passes in a row (`judge_staleness.py`).
+The morning after a night that left its work undone it says so first (`night_warning`): no pass record, no
+fix session with bugs queued, or no trace of the scheduler at all.
 A console left open re-checks when a record lands or the day changes, so a later good pass clears it.
 The append-only `--stream` view (`--follow`) re-checks on each event and appends a line when the
 warning changes: the new warning, or `Weekly judge: earlier warning cleared`.

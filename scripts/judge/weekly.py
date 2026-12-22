@@ -600,7 +600,7 @@ def main(argv: list[str] | None = None) -> int:
     lock = try_lock(state_dir() / "judge.lock")   # on Windows two passes simply aren't guarded
     if lock is None:
         print("judge-weekly: another pass holds the lock; exiting", file=sys.stderr)
-        return 0
+        return 1
     state = {"stage": "start", "sha": None}
     try:
         record = weekly(ref=args.ref, worktree=args.worktree, date=args.date, persist=not args.dry_run,

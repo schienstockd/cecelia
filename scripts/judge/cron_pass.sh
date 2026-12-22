@@ -75,6 +75,7 @@ STATE_DIR="$(dirname "${CECELIA_EFFECTIVENESS_LOG:-$HOME/.cecelia-effectiveness/
 LIMIT_FILE="$STATE_DIR/judge-ratelimit.json"
 MAX_ATTEMPTS=3
 EX_TEMPFAIL=75
+EX_LOCKED=73   # another run held the lock, so this one did nothing
 AFTER_RESET_SEC=300
 SLEEP="${CECELIA_JUDGE_SLEEP:-sleep}"   # tests stand `true` in
 SYSTEMCTL="${CECELIA_JUDGE_SYSTEMCTL:-systemctl}"   # tests stand a recorder in
@@ -162,6 +163,8 @@ tidy() {   # the night's sessions are done: stop the released ones that merged, 
     return 0
 }
 
+# Called with the lock's descriptor closed (`200>&-`): `git fetch` can leave a `git gc` running, which would
+# inherit it and hold the lock after this script exits, against the very pass the sync ran for.
 sync_worktree() {   # this checkout to origin/main; the fetch retries because this machine's resolver drops
     # lookups now and then, and if it never succeeds the local origin/main is used. `--detach` first:
     # a pass leaves it on its `judge-run/*` branch, and a reset there would move that branch.
@@ -192,15 +195,19 @@ main() {
     if [ "$MODE" = fix ]; then wait="${CECELIA_JUDGE_LOCK_WAIT:-$FIX_UNTIL_SEC}"; fi
     if ! flock -w "$wait" 200; then
         log "another cron pass holds the lock; exiting"
+        # a pass or fix window that did no work must not read as a good run; a skipped sync or chart is fine
+        case "$MODE" in pass|fix) exit "$EX_LOCKED" ;; esac
         exit 0
     fi
     if [ "$(( $(date +%s) - STARTED_S ))" -gt 60 ]; then
         log "waited $(( ($(date +%s) - STARTED_S) / 60 )) min for the lock"
     fi
+    # The night scheduler counts these runs (`night.runs_since`): only one that got the lock is a run.
+    case "$MODE" in pass|fix) mkdir -p "$STATE_DIR/night" && date +%s >> "$STATE_DIR/night/runs-$MODE" ;; esac
     case "$MODE" in
-        sync) sync_worktree; return 0 ;;
+        sync) sync_worktree 200>&-; return 0 ;;
         fix)
-            sync_worktree
+            sync_worktree 200>&-
             log "nightly fix window: no new session after $(date -Is -d "@$((STARTED_S + AUTO_UNTIL_SEC))")"
             run_unattended JUDGE_VERIFY_TOPUP "$VERIFY_LOG_FILE" judge-verify --write
             run_unattended JUDGE_DEPS_FIX "$DEPS_LOG_FILE" judge-deps   # red bot PRs block every update behind them
@@ -218,7 +225,7 @@ main() {
             tidy
             return 0 ;;
         chart)
-            sync_worktree
+            sync_worktree 200>&-
             cd "$REPO_ROOT"
             nice -n 10 pixi run effectiveness-chart -- --push 2>&1 | tee -a "$LOG_FILE"
             return "${PIPESTATUS[0]}" ;;
