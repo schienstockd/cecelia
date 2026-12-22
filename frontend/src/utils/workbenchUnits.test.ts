@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { boardFromCanvas, sendToBoardText, PLACED_KEY, panelHeading, panelsByUnit, parseWorkbenchUnits, keptCaptures, keptFileKey, planPlacement, redrawState, userCopy, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
+import { boardFromCanvas, sendToBoardText, PLACED_KEY, panelHeading, panelsByUnit, parseWorkbenchUnits, keptCaptures, keptCaptureId, keptFileKey, planPlacement, redrawState, userCopy, unplacedUnits, unitPanelState, unitsNeedLocalScope, type WorkbenchUnit } from './workbenchUnits'
 
 const claude = { profile: 'default', via: 'claude', model: 'claude-opus-5-5' }
 const speed: WorkbenchUnit = { id: 'a1', kind: 'summary', ref: 'track_measures', createdBy: claude,
@@ -51,6 +51,10 @@ describe('parseWorkbenchUnits', () => {
     expect(m.get(keptFileKey({ file: 's/k.png', sha256: 'ab' }))).toBe('cap-1')
     expect(m.get(keptFileKey({ file: 's/k.png', sha256: 'cd' }))).toBeUndefined()   // redrawn: another file
     expect(keptFileKey({ file: 's/k.png' })).toBe('')
+    // a unit finds its capture by its id, else by its file at the same content
+    expect(keptCaptureId(m, 'k', {})).toBe('cap-1')
+    expect(keptCaptureId(m, 'copy', { file: 's/k.png', sha256: 'ab' })).toBe('cap-1')
+    expect(keptCaptureId(m, undefined, { file: 's/k.png', sha256: 'cd' })).toBe('')
     expect(parseWorkbenchUnits({ units: [sc('k')] })[0]!.kept).toBeUndefined()   // an older server sends no `kept`
   })
 })
@@ -196,7 +200,7 @@ describe('boardFromCanvas', () => {
   })
   it('nor the Rounds view state, the layout of this page', () => {
     const b = boardFromCanvas([at(0, 0, sum('a'))], onBoard, { scope: 'local', workbenchView: 'rounds',
-      roundsOpened: ['k'], roundsFolded: [], roundsHidden: ['h'] })
+      roundsOpen: { key: 'k', newest: 'k' }, threadOpen: { entryId: null, newest: 'k' }, roundsOpened: ['k'], roundsHidden: ['h'] })
     expect(b.shared).toEqual({ scope: 'local' })
   })
   it('rows whose counts share no small multiple get one column per plot', () => {
