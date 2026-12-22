@@ -172,12 +172,15 @@ function _apply_spec_defaults(task::CciaTask, params::Dict{String,Any};
                               only::Function = _ -> true)::Dict{String,Any}
     spec = _task_spec(task)
     isnothing(spec) && return params
-    out = params; copied = false
+    # a setting saved in frames runs from its old key: no minutes default beside it (time_params.jl)
+    out, in_frames = _fill_old_frames(spec, params; um_scale, only)
+    copied = out !== params
     function walk(ps)
         ps isa AbstractVector || return
         for p in ps
             p isa AbstractDict || continue
             key = string(get(p, "key", ""))
+            key in in_frames && continue
             only(p) || (walk(get(p, "params", nothing)); continue)
             # a renamed param: a value stored under a former key (old funParams, saved chains) wins
             # over the default — `formerKeys`, docs/MODULES.md → *Fields any param may carry*

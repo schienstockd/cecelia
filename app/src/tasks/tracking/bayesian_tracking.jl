@@ -1,15 +1,17 @@
 struct BayesianTracking <: CciaTask end
 register_builtin_task!("tracking.bayesian_tracking", BayesianTracking(); spec = joinpath(@__DIR__, "bayesian_tracking.json"))
 
-# Typed shape of what `_run_task(::BayesianTracking, …)` reads from `params`. Names mirror the
-# btrack Bayesian tracker's inputs (accuracy / probToAssign / noise* / lambda* / theta* / *Thresh);
-# defaults line up with the spec JSON so an omitted key parses identically to what the handler
-# used to fall back to.
+# Typed shape of what `_run_task(::BayesianTracking, …)` hands btrack. Names mirror the btrack Bayesian
+# tracker's inputs (accuracy / probToAssign / noise* / lambda* / theta* / *Thresh); defaults line up
+# with the spec JSON. The four per-frame fields — `maxSearchRadius`, `maxLost`, `minTimepoints`,
+# `timeThresh` — are not read here: the spec holds them in minutes and µm/min, and each image's run
+# fills them at its own interval (`_at_interval`, bayesian_tracking_steps.jl).
 Base.@kwdef struct BayesianTrackingParams
     valueName::String            = VERSIONED_DEFAULT_VAL
     popsToTrack::Vector{String}  = String[]   # pop refs; empty = the whole segmentation
     trackSourceForce::Bool       = false
-    maxSearchRadius::Float64     = 20.0  # µm: sub-µm on super-resolution data
+    maxSearchRadius::Float64     = 20.0  # µm per frame, from `maxSpeed` at the image's interval
+    minSearchRadius::Float64     = 5.0   # µm: scales with the image (spec `unit`)
     maxLost::Int                 = 3
     trackBranching::Bool         = false
     minTimepoints::Int           = 5
@@ -36,17 +38,14 @@ function parse_bayesian_tracking_params(d::AbstractDict)::BayesianTrackingParams
         # bare path; "NONE"/"" drop out, so an empty list IS the whole segmentation
         popsToTrack          = unique(_str_list(d, "popsToTrack")),
         trackSourceForce     = Bool(get(d, "trackSourceForce", false)),
-        maxSearchRadius      = Float64(get(d, "maxSearchRadius", 20)),
-        maxLost              = Int(get(d, "maxLost", 3)),
+        minSearchRadius      = Float64(get(d, "minSearchRadius", 5)),
         trackBranching       = Bool(get(d, "trackBranching", false)),
-        minTimepoints        = Int(get(d, "minTimepoints", 5)),
         accuracy             = Float64(get(d, "accuracy", 0.8)),
         probToAssign         = Float64(get(d, "probToAssign", 0.8)),
         noiseInital          = Int(get(d, "noiseInital", 300)),
         noiseProcessing      = Int(get(d, "noiseProcessing", 1)),
         noiseMeasurements    = Int(get(d, "noiseMeasurements", 100)),
         distThresh           = Float64(get(d, "distThresh", 10.0)),
-        timeThresh           = Int(get(d, "timeThresh", 5)),
         segmentationMissRate = Float64(get(d, "segmentationMissRate", 0.1)),
         lambdaLink           = Float64(get(d, "lambdaLink", 5)),
         lambdaBranch         = Int(get(d, "lambdaBranch", 50)),
@@ -138,7 +137,8 @@ function _run_task(task::BayesianTracking, img::CciaImage, params::Dict{String,A
     # µm per pixel, skimage order [sz, sy, sx] — the same accessor every other spatial task uses
     # (cellNeighbours, the mesh tasks, track_measures). Tracking was the only one not calling it, so
     # the linking ran in pixels while the measures computed on its own output ran in µm.
-    (pixel_res, _time_step) = img_physical_sizes(img)
+    (pixel_res, time_step) = img_physical_sizes(img)
+    p = _at_interval(task, p, params, time_step; on_log)
 
     nruns = length(runs)
     for (i, (what, label_ids, track_source, _)) in enumerate(runs)

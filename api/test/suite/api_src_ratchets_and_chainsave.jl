@@ -136,6 +136,27 @@ end
                                             "startTargets" => ["n1"])))
         @test save(Dict("name" => "old", "nodes" => [node("n1")], "edges" => [], "umScaled" => true))[1] == 200
         @test !haskey(stored("old"), :umScaled)
+        # A chain from before time settings were minutes (`CHAIN_MIN_STAMP`): the GET writes down the frame
+        # settings it left out, byte for byte otherwise, and a save stamps it — with those kept.
+        btnode = Dict("id" => "t", "fn" => "tracking.bayesian_track_measures", "params" => Dict("maxLost" => 3))
+        write(path("frames"), JSON3.write(Dict("name" => "frames", "nodes" => [btnode], "edges" => [], "startTargets" => ["t"])))
+        got = JSON3.read(api_chains_get(HTTP.Request("GET", "/api/chains/get?projectUid=$(uid)&name=frames"))[2])
+        @test got.nodes[1].params == Dict(:maxLost => 3, :minTimepoints => "old-default", :timeThresh => "old-default",
+                                          :maxSearchRadius => "old-default")
+        # a body that never read them is completed too
+        @test save(Dict("name" => "frames", "nodes" => [btnode], "edges" => [], "startTargets" => ["t"]))[1] == 200
+        @test stored("frames").timeInMinutes === true && stored("frames").nodes[1].params.maxSearchRadius == "old-default"
+        # a node added to an unstamped chain is new: its settings, left out in their section, are minutes
+        agg = Dict("id" => "a", "fn" => "spatialAnalysis.detectAggregates", "params" => Dict("overTime" => Dict("linkEvents" => true)))
+        write(path("frames"), JSON3.write(Dict("name" => "frames", "nodes" => [btnode], "edges" => [], "startTargets" => ["t"])))
+        @test save(Dict("name" => "frames", "nodes" => [btnode, agg], "edges" => [], "startTargets" => ["t", "a"]))[1] == 200
+        @test collect(keys(stored("frames").nodes[2].params)) == [:overTime]
+        @test stored("frames").nodes[1].params.timeThresh == "old-default"
+        # stamped: a node that leaves its time settings out is a new one, in minutes; nothing is added
+        newnode = merge(btnode, Dict("params" => Dict("distThresh" => 8)))
+        @test save(Dict("name" => "frames", "nodes" => [newnode], "edges" => [], "startTargets" => ["t"]))[1] == 200
+        @test collect(keys(stored("frames").nodes[1].params)) == [:distThresh]
+
         # an emptied chain has nothing to misread: stamped
         @test save(Dict("name" => "old", "nodes" => [], "edges" => []))[1] == 200
         @test get(stored("old"), :umScaled, false) === true

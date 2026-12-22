@@ -145,7 +145,7 @@ end
             harness_import_and_measure!(img, tracks, "pts"; order = n -> randperm(Xoshiro(4), n))
             harness_run("behaviour.hmm", [img], harness_hmm_params("pts"))
             harness_run("behaviour.motif_discovery", [img],
-                        Dict("pops" => ["pts/_tracked"], "windowSize" => 6, "topK" => 50))
+                        Dict("pops" => ["pts/_tracked"], "windowMin" => 5 * dt_min, "topK" => 50))
             c  = harness_cells(img, "pts")
             pl = [tracks[r.track_id].truth.state[Int(r.centroid_t) + 1] == :fast for r in eachrow(c)]
             mc = c[!, "motif.class"]

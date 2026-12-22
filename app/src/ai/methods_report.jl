@@ -423,7 +423,7 @@ function _mr_node_params(run, n; um_scales = (1.0,))::String
     # added since: read it as what the run ran (`absentDefault`), not today's default. A "Queue after"
     # node records its template params unstamped (it ran nothing), so it is read as stored.
     params = Dict{String,Any}(string(k) => v for (k, v) in np)
-    (hasproperty(n, :after_live) && n.after_live) || (params = run_params_as_ran(n.fn, params))
+    (hasproperty(n, :after_live) && n.after_live) || (params = run_params_as_ran(n.fn, params; logged = false))
     leaves = _history_leaves(n.fn)
     flats = [_hp_flat(params, _history_param_defaults(n.fn; um_scale = s), leaves)
              for s in unique(isempty(um_scales) ? [1.0] : collect(um_scales))]

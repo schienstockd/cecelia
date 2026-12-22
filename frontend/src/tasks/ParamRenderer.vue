@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { calibratedPixelSizesUm } from '../utils/physicalSize'
 import { autoTimeScale } from './timeParams'
-import { isUmParam, isUnitParam, umSliderRange, autoUmScale, finestPixelUm, badLength, scaledDefault, umScaleLabel } from './umRange'
+import { isUmParam, isUnitParam, umSliderRange, formUmScale, badLength, scaledDefault, umScaleLabel } from './umRange'
 import { useFieldDraft } from '../composables/useFieldDraft'
 import { computed, ref, watch, onUnmounted, onDeactivated } from 'vue'
 import type { ParamDef, ParamValues } from './types'
@@ -142,7 +142,7 @@ const val = computed({
 const umParam = computed(() => isUmParam(props.param))
 // any unit role (µm, min, µm/min): a typed value past the slider is kept, only its sign is checked
 const unitParam = computed(() => isUnitParam(props.param))
-const umScale = computed(() => props.context?.umScale ?? autoUmScale(finestPixelUm(props.context?.images)?.um))
+const umScale = computed(() => formUmScale(props.context))
 // a duration's span follows the selected images' frame interval instead (`timeParams.ts`)
 const sliderRange = computed(() => umSliderRange(props.param,
   props.param.unit === 'min' ? autoTimeScale(props.context?.images) : umScale.value))
@@ -571,6 +571,8 @@ const advisoryCtx = computed<AdvisorContext>(() => ({
   images: props.context?.images,
   values: props.context?.values,
   funName: props.context?.funName,
+  params: props.context?.params,
+  umScale: umScale.value,
   dataVersion: projectStore.dataVersion,
 }))
 

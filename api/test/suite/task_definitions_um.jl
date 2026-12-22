@@ -31,13 +31,14 @@
         @test st == 200
         bt = spec(d, "tracking", "tracking.bayesian_tracking")
         @test bt.umScale == sim_scale
-        @test leaf(bt, "maxSearchRadius").default == 2       # 20 µm × 0.1
+        @test leaf(bt, "minSearchRadius").default == 0.5     # 5 µm × 0.1
+        @test leaf(bt, "maxSpeed").default == 80             # a speed does not shrink with the pixel
         @test leaf(bt, "distThresh").default == 1            # 10 µm × 0.1, at hardMin
         @test leaf(bt, "lambdaLink").default == 0.5
         @test leaf(bt, "accuracy").default == 0.8            # btrack's noise multiplier: never scaled
-        @test leaf(bt, "maxLost").default == 3               # not a length
+        @test leaf(bt, "maxGapMin").default == 1             # not a length
         # a composite serves its step's params — scaled once, not twice
-        @test leaf(spec(d, "tracking", "tracking.bayesian_track_measures"), "maxSearchRadius").default == 2
+        @test leaf(spec(d, "tracking", "tracking.bayesian_track_measures"), "minSearchRadius").default == 0.5
 
         # a group's default entries: cellpose's diameter 10 µm → 1 µm, in the composite too
         st, d = defs("category=segment&projectUid=$(proj.uid)&setUid=$(s.uid)")
@@ -49,10 +50,10 @@
         # 2P data, and no images at all: the spec as written; only a named scope stamps `umScale`
         st, d = defs("category=tracking&projectUid=$(proj.uid)&imageUids=$(twoP.uid)")
         @test spec(d, "tracking", "tracking.bayesian_tracking").umScale == 1
-        @test leaf(spec(d, "tracking", "tracking.bayesian_tracking"), "maxSearchRadius").default == 20
+        @test leaf(spec(d, "tracking", "tracking.bayesian_tracking"), "minSearchRadius").default == 5
         st, d = defs("category=tracking")
         @test !haskey(spec(d, "tracking", "tracking.bayesian_tracking"), :umScale)
-        @test leaf(spec(d, "tracking", "tracking.bayesian_tracking"), "maxSearchRadius").default == 20
+        @test leaf(spec(d, "tracking", "tracking.bayesian_tracking"), "minSearchRadius").default == 5
 
         @test defs("category=tracking&imageUids=$(sim.uid)")[1] == 400                       # no project
         @test defs("category=tracking&projectUid=$(proj.uid)&imageUids=nope")[1] == 404

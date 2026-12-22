@@ -6,7 +6,7 @@
 import type { ParamDef, ParamValues, TaskDef } from './types'
 import { spanAnchorRate, type RateImage } from '../utils/frameDuration'
 import { toSeconds } from '../utils/timeAxis'
-import { nearestFactor } from './umRange'
+import { nearestFactor, scaledDefault } from './umRange'
 
 /** The frame interval the `min` defaults and slider spans were tuned at (15 s/frame, intravital 2P). */
 export const TIME_REFERENCE_SECONDS = 15
@@ -89,6 +89,20 @@ export function heldFrame(bag: ParamValues | undefined, key: string): unknown {
     if (v && typeof v === 'object' && !Array.isArray(v) && (v as ParamValues)[key] !== undefined) return (v as ParamValues)[key]
   }
   return undefined
+}
+
+/** An old key's value meaning "the default it had then" — Julia's `OLD_DEFAULT` (time_params.jl). */
+export const OLD_DEFAULT = 'old-default'
+
+/** The old value `param` runs from, if the bag holds one: as stored, or its old default — a speed's
+ *  (µm per frame) at the µm factor `umScale`, as `_fill_old_frames` resolves it per image. */
+export function oldFrameValue(param: { framesKey?: string; framesDefault?: number; unit?: string } | undefined,
+                              bag: ParamValues | undefined, umScale: number): number | undefined {
+  const held = param?.framesKey ? heldFrame(bag, param.framesKey) : undefined
+  if (held !== OLD_DEFAULT) return typeof held === 'number' && Number.isFinite(held) ? held : undefined
+  return param?.unit === 'um/min'
+    ? scaledDefault({ unit: 'um', type: 'float', min: 1, step: 1 }, param.framesDefault, umScale) as number
+    : param?.framesDefault
 }
 
 /** A `min` param's value read back as frames at each interval the selected images run at, for the

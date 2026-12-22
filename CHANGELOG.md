@@ -26,6 +26,8 @@ These change results when old work is re-run:
 - **Old placeholder channel names** (`Ch0, Ch1, …`) now read as `CH1, CH2, …`; `Ch<n>` and `CH<n>` never match: such a pick reads as missing. Re-pick it (#2906).
 - **Measuring a denoised image** reads intensities from the version it was denoised from: SUPPORT dims weak signal unevenly. Re-measure sets measured on `denoised`.
 - **3D optical-flow segmentation** joins each plane to its best-overlapping object, not the first one over the Z-stitch threshold; objects change across Z. Re-segment, then re-measure.
+- **Bayesian tracking** settings are minutes and µm/min; saved runs and chains keep their frames. New defaults track differently unless at 15 s/frame, and always on super-resolution images.
+- **Detect aggregates** linking and the **motif window** take minutes; saved runs and chains keep their frames. New defaults differ unless at 15 s/frame; motif discovery refuses mixed intervals.
 - **TrackMate CSV track imports** (example *Import tracks* plugin) keep TrackMate's 0-based frames; they landed one frame early, and attach mode matched spots to the previous frame's cells. Re-import.
 
 ### Fixed

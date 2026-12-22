@@ -587,7 +587,8 @@ evaluator), so one template covers every setting of a select:
 Values are filled from the run's params over the spec defaults and read as a reader says them
 (`app/src/ai/methods_text.jl`): a number takes the unit in its label's brackets (`"Radius (µm)"` → 50 µm),
 a select its option label, a channel/population/measure picker the names in words. Write the plural —
-"{maxLost} frames" — and a value of 1 reads "1 frame". Where the images disagree on a slot the report
+"{n} frames" — and a value of 1 reads "1 frame". A setting
+that was saved in frames (`framesKey`) is stated as those frames for the runs that hold them. Where the images disagree on a slot the report
 states the spread itself. A step whose template cannot be filled falls back to a plain sentence from its
 changed parameters. Write one for every task a Methods section would mention: the
 `every built-in methodsText names real params` testset checks each slot and `showIf` key is a param of
@@ -1319,7 +1320,12 @@ Design and decisions: `docs/todo/TIME_PARAMS_PLAN.md`.
   `timeAs`, in the setting's own unit (detections for `"points"`).
 - **`framesKey`** — the key the setting was stored under while it was in frames (µm per frame for a
   speed). A saved value under it runs **as stored**, unconverted, so a chain node or history re-run
-  saved before the change gives the frame count it always did. Not `formerKeys`, which would copy a
+  saved before the change gives the frame count it always did. **`framesDefault`** is what that key
+  defaulted to. A chain without the `timeInMinutes` stamp is from before the change: the old keys it left
+  out are written down as `"old-default"` when it is read (`complete_old_frames!`, which also completes a
+  record holding old keys and none of the new ones, e.g. from an old script). A setting converted later needs its own stamp. They run at
+  `framesDefault` (a speed's scaled to the image, as the µm default was), so it never runs half in
+  frames. Overriding a setting in minutes drops its old key (`_drop_overridden_frames`). Not `formerKeys`, which would copy a
   frame count across as minutes.
 - **Run time** — the handler calls `time_param_frames(task, key, params, time_step)` →
   `(; frames, note)` or `speed_param_distance(…)` → `(; distance, note)` per image and logs `note`
