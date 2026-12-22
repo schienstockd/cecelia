@@ -1377,7 +1377,7 @@ function showTaskList() { if (pane.value !== 'bottom') togglePane('bottom') }
 .fn-select {
   width: 100%;
   border-radius: var(--cc-radius-sm);
-  padding: 0.35rem 0.5rem;
+  padding: 0.35rem 1.4rem 0.35rem 0.5rem;
   cursor: pointer;
 }
 .fn-select:focus { outline: 1px solid var(--cc-accent); }

@@ -520,7 +520,7 @@ const attrKeys = computed(() => {
 const DEFAULT_WIDTHS: Record<string, number> = {
   // holds the eye + star gutter as well as the name (the movies table's arrangement), so it carries
   // what used to be a separate 52px column
-  name: 210,   // drag-resizable; the gutter never shrinks, the name ellipsises
+  name: 240,   // drag-resizable; the gutter never shrinks, the name ellipsises
 }
 function defaultWidth(key: string): number {
   if (DEFAULT_WIDTHS[key]) return DEFAULT_WIDTHS[key]
@@ -542,9 +542,9 @@ const COLUMNS = computed<SelectionColumn[]>(() => [
   // put them in the name cell, where they simply refuse to shrink and the name gives way instead.
   { key: 'name', label: 'Name', sortable: true, sticky: true, width: defaultWidth('name') },
   // The thumbnail column — the table's mini map. Header toggles the whole set, each cell its own row.
-  { key: 'thumb', label: '', fixed: true, width: anyThumbShown.value ? 128 : 40 },
+  { key: 'thumb', label: '', fixed: true, width: anyThumbShown.value ? 128 : 48 },
   // the channel count, and where the per-channel names fold to (its header toggles them)
-  { key: 'ch', label: 'Ch', sortable: true, fixed: true, width: channelCount.value ? 72 : 48 },
+  { key: 'ch', label: 'Ch', sortable: true, fixed: true, width: channelCount.value ? 88 : 48 },
   ...channelIndices.value.map(idx => ({ key: `ch:${idx}`, label: String(idx), width: 90 })),
   ...attrKeys.value.map(k => ({ key: `attr:${k}`, label: k, sortable: true, width: 110 })),
   ...(anyZStack.value ? [{ key: 'z', label: 'Z', sortable: true, fixed: true, width: 48 }] : []),
@@ -901,7 +901,7 @@ function thumbTip(img: CciaImage): TooltipBinding {
     </template>
 
     <template #head-ch>
-      <button v-if="channelCount" class="cc-btn cc-btn-bare cc-btn-icon" :class="{ 'cc-btn-on': channelNamesShown }"
+      <button v-if="channelCount" class="head-ch-btn cc-btn cc-btn-bare cc-btn-icon" :class="{ 'cc-btn-on': channelNamesShown }"
         @click.stop="toggleChannelNames"
         v-tooltip.bottom="channelNamesShown ? 'Hide the channel names' : 'Show the channel names'">
         <i class="pi pi-tag" />
@@ -1051,6 +1051,9 @@ function thumbTip(img: CciaImage): TooltipBinding {
 .select-flagged-btn.active:hover { color: var(--cc-ink-amber); }
 .select-flagged-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
+/* centred on the "Ch" text: on the baseline, the taller button pushes the word below the other headers */
+.head-ch-btn { vertical-align: middle; }
+
 /* Excluded: greyed but still visible — .cc-row-excluded (style.css), un-dimmed a touch on hover. */
 /* Blocked: stated in its own column rather than by dimming the row. An excluded row is dimmed
    because the user put it aside; a blocked one is still work they probably want to do, so hiding it
@@ -1180,12 +1183,12 @@ function thumbTip(img: CciaImage): TooltipBinding {
 .runlog-fun { font-weight: 600; color: var(--cc-text); font-family: var(--cc-mono); }
 .runlog-vn { color: var(--cc-accent); font-size: var(--cc-fs-2xs); }
 .runlog-at { margin-left: auto; color: var(--cc-text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* + .cc-uid (mono/tracking/dim/clip). This site's own half: the share of the uid row it takes. */
-.img-uid { flex: 1; min-width: 0; }
+/* + .cc-uid (mono/tracking/dim/clip). Its six letters keep their width; the tag beside it gives way. */
+.img-uid { flex: 1 0 auto; }
 
 /* last-successful-run tag: the shared `.cc-module-tag` (style.css) plus the one thing that is this
-   site's own — how much of the UID row it may take before the function label ellipsises. */
-.run-tag { max-width: 60%; }
+   site's own: it takes what the uid leaves of the row, then the function label ellipsises. */
+.run-tag { flex: 0 1 auto; min-width: 0; }
 
 .dim { color: var(--cc-text-dim); }
 

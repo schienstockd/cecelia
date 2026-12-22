@@ -403,12 +403,22 @@ export interface RestatedBase {
 // The element name as a SELECTOR, not as a fragment of a class name. `\b(select)\b` alone matches
 // inside `.chip-select` and `.select-flagged-btn`, because a hyphen is a word boundary — which
 // silently swept a chip wrapper and a plain button into the first run of this check.
-const FORM_EL = /(?<![\w.#-])(input|select|textarea)\b/
+const controlEl = (tags: string[]) => new RegExp(`(?<![\\w.#-])(${tags.join('|')})\\b`)
 
 // The SUBJECT of a selector is its last compound — what the rule actually styles. Without this,
 // `.cc-toggle-input:checked ~ .cc-toggle-track` counts as targeting an input when it styles the track.
 const subjects = (selector: string) =>
   selector.split(',').map(part => part.trim().split(/[\s>+~]+/).filter(Boolean).pop() ?? '')
+
+/** The scoped rules whose SUBJECT is one of these controls, or a class this file's template puts on one. */
+function controlRules(text: string, tags: string[]): CssRule[] {
+  const el = controlEl(tags), onEl = new Set<string>()
+  for (const m of templateBlock(text).matchAll(new RegExp(`<(?:${tags.join('|')})\\b[^>]*?\\bclass="([^"]*)"`, 'g'))) {
+    for (const c of m[1].split(/\s+/)) if (c) onEl.add(c)
+  }
+  return styleBlocks(text).flatMap(cssRules).filter(rule => subjects(rule.selector).some(s =>
+    el.test(s) || [...s.matchAll(/\.([\w-]+)/g)].some(m => onEl.has(m[1]))))
+}
 
 /**
  * The global `input`/`select`/`textarea` base rule in `style.css`, as property → value.
@@ -457,25 +467,35 @@ export function findRestatedInputBase(
 ): RestatedBase[] {
   const out: RestatedBase[] = []
   for (const { path, text } of sources) {
-    const template = templateBlock(text)
-    const onFormEl = new Set<string>()
-    for (const m of template.matchAll(/<(input|select|textarea)\b[^>]*?\bclass="([^"]*)"/g)) {
-      for (const c of m[2].split(/\s+/)) if (c) onFormEl.add(c)
-    }
-    for (const block of styleBlocks(text)) {
-      for (const rule of cssRules(block)) {
-        const hits = subjects(rule.selector).some(s =>
-          FORM_EL.test(s) || [...s.matchAll(/\.([\w-]+)/g)].some(m => onFormEl.has(m[1])))
-        if (!hits) continue
-        for (const d of rule.body.split(';')) {
-          const i = d.indexOf(':')
-          if (i < 0) continue
-          const prop = d.slice(0, i).trim()
-          const val  = d.slice(i + 1).trim()
-          if (base[prop] && base[prop] === val) {
-            out.push({ path, selector: rule.selector.replace(/\s+/g, ' '), decl: `${prop}: ${val}` })
-          }
+    for (const rule of controlRules(text, ['input', 'select', 'textarea'])) {
+      for (const d of rule.body.split(';')) {
+        const i = d.indexOf(':')
+        if (i < 0) continue
+        const prop = d.slice(0, i).trim()
+        const val  = d.slice(i + 1).trim()
+        if (base[prop] && base[prop] === val) {
+          out.push({ path, selector: rule.selector.replace(/\s+/g, ' '), decl: `${prop}: ${val}` })
         }
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * Scoped `padding` shorthands on a `<select>` that leave less room on the right than its arrow takes, so
+ * the words run under it. `room` = the arrow's px from the right edge (style.css → `select, .cc-select`).
+ * A rule that resets `background` draws no arrow.
+ */
+export function findCoveredSelectArrows(sources: Array<{ path: string, text: string }>, room: number): RestatedBase[] {
+  const out: RestatedBase[] = []
+  for (const { path, text } of sources) {
+    for (const { selector, body } of controlRules(text, ['select'])) {
+      const pad = body.match(/(?:^|[;\s])padding:\s*([^;]+)/)?.[1].trim().split(/\s+/)
+      if (!pad || /(?:^|[;\s])background:/.test(body)) continue
+      const right = body.match(/padding-right:\s*([^;]+)/)?.[1].trim() ?? pad[1] ?? pad[0]
+      if (toPx(parseFloat(right), right.replace(/[\d.]+/, '')) < room) {
+        out.push({ path, selector: selector.replace(/\s+/g, ' '), decl: `padding: ${pad.join(' ')}` })
       }
     }
   }
