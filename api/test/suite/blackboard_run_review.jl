@@ -175,3 +175,32 @@ end
         rm(tmp; recursive = true, force = true)
     end
 end
+
+@testset "API: an add to the canvas names its Blackboard thread (WORKBENCH_ROUNDS Decision 3)" begin
+    conf = cecelia_conf(); dirs = get!(conf, "dirs", Dict{String,Any}())
+    had  = haskey(dirs, "projects"); old = get(dirs, "projects", nothing)
+    tmp  = mktempdir(); dirs["projects"] = tmp
+    try
+        uid = "TESTCVTHREAD"; mkpath(joinpath(tmp, uid))
+        st, body = _post(api_blackboard_create, Dict("projectUid" => uid, "title" => "Foreground threshold",
+            "content" => "Which threshold keeps whole cells?\n\n### s01 · 0.05 vs 0.40\n- the question\n"))
+        @test st == 200
+        eid = String(JSON3.read(body).entryId)
+        thread(b) = _canvas_thread(uid, Dict{Symbol,Any}(Symbol(k) => v for (k, v) in b))
+        err(b) = (r = thread(b); r isa Tuple{Integer,String} ? (r[1], String(JSON3.read(r[2]).error)) : r)
+        @test thread(Dict()) === nothing                                   # a loose add
+        @test thread(Dict("entry" => eid, "section" => "s01")) == (eid, "s01")
+        st, msg = err(Dict("entry" => eid, "section" => "s02"))            # the round's question first
+        @test st == 422 && occursin("has no section \"s02\"", msg) && occursin("s01", msg)
+        st, msg = err(Dict("entry" => eid))
+        @test st == 422 && occursin("name the `section`", msg)
+        st, msg = err(Dict("section" => "s01"))
+        @test st == 422 && occursin("needs its `entry`", msg)
+        st, msg = err(Dict("entry" => "nosuchentry", "section" => "s01"))
+        @test st == 422 && occursin("no Blackboard entry", msg)
+        @test err(Dict("entry" => "../x", "section" => "s01"))[1] == 422   # never a path
+    finally
+        had ? (dirs["projects"] = old) : delete!(dirs, "projects")
+        rm(tmp; recursive = true, force = true)
+    end
+end

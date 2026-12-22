@@ -27,6 +27,10 @@ export interface WorkbenchUnit {
   replaces?: string
   /** The redraw named no populations, so the server gave it the replaced unit's. */
   inheritedPops?: boolean
+  /** The Blackboard entry and its `### sNN · ` section this add answered (one round of a thread;
+   *  docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 3). Absent on a loose add. */
+  entry?: string
+  section?: string
 }
 
 /** Views the Workbench no longer has. `images` was the set's image table as a panel, beside the page's
@@ -52,6 +56,8 @@ export function parseWorkbenchUnits(raw: unknown): WorkbenchUnit[] {
     && !((u as WorkbenchUnit).kind === 'interactive' && RETIRED_WORKBENCH_VIEWS.has((u as WorkbenchUnit).ref)))
     .map(u => (u.replaces === undefined || typeof u.replaces === 'string' ? u : { ...u, replaces: undefined }))
     .map(u => (u.inheritedPops === undefined || u.inheritedPops === true ? u : { ...u, inheritedPops: undefined }))
+    .map(u => (typeof u.entry === 'string' && typeof u.section === 'string' ? u
+      : { ...u, entry: undefined, section: undefined }))
 }
 
 /** The units this canvas has not placed yet, oldest first. */

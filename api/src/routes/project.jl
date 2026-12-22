@@ -246,6 +246,9 @@ end
 # so a unit cannot land on a set the user has just switched away from. The units go to a list the browser
 # never writes (`app/src/workbench_units.jl`), and `canvas:changed` (with the page) tells an open canvas
 # to place them. 422 on a plot the page cannot show, or a bad `replaces`, before writing.
+# `entry` + `section` (optional, together) put the add in a Blackboard thread as one round
+# (docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 3): the entry must be in this project and the section a
+# `### sNN · ` heading of its live text, so the round's question is written before its figures.
 function _canvas_set(body)
     uid = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error="projectUid required"))
@@ -263,6 +266,22 @@ end
 
 _canvas_page(body) = (p = _wstr(body, :page); isempty(p) ? WORKBENCH_PAGE : p)
 
+# The thread an add names: `nothing`, `(entry, section)`, or a 422 reply saying what is wrong.
+function _canvas_thread(uid::AbstractString, body)
+    entry, section = _wstr(body, :entry), _wstr(body, :section)
+    isempty(entry) && isempty(section) && return nothing
+    bad(msg) = (422, JSON3.write((; error = msg, code = "invalid_canvas_thread")))
+    isempty(entry) && return bad("`section` needs its `entry`")
+    isempty(section) && return bad("name the `section` of entry \"$entry\" this round answers (write it first)")
+    _valid_bb_entry_id(entry) && isfile(joinpath(_bb_entry_dir(uid, entry), "entry.md")) ||
+        return bad("no Blackboard entry \"$entry\" in this project")
+    ids = _bb_section_ids(uid, entry)
+    section in ids || return bad("entry \"$entry\" has no section \"$section\"" *
+        (isempty(ids) ? " (it has no `### sNN · ` sections yet)" : "; it has: $(join(ids, ", "))") *
+        ". Write the section first, then add its figures")
+    (entry, section)
+end
+
 function api_canvas_add(body_bytes::Vector{UInt8})
     body = _parse_body(body_bytes)
     body isa Tuple && return body
@@ -270,10 +289,12 @@ function api_canvas_add(body_bytes::Vector{UInt8})
     r[1] isa Integer && return r
     uid, proj, set = r
     page = _canvas_page(body)
+    thread = _canvas_thread(uid, body)
+    thread isa Tuple{Integer,String} && return thread
     try
         resolved = Any[]
         units = expand_workbench_units(proj, get(body, :plots, nothing); page, resolved_pops = resolved)
-        added = append_workbench_units!(set, units; created_by = author_stamp())
+        added = append_workbench_units!(set, units; created_by = author_stamp(), thread)
         broadcast_ws(Dict{String,Any}("type" => "canvas:changed", "projectUid" => uid, "setUid" => set.uid,
                                       "page" => page))
         return 200, JSON3.write((; ok=true, setUid=set.uid, page, added=[u["id"] for u in added],
