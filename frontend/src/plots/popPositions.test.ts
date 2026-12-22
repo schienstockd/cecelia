@@ -80,6 +80,14 @@ describe('population positions — populations', () => {
   it('nothing picked → no populations (the cells alone)', () => {
     expect(positionPops({ popType: 'flow' })).toEqual([])
   })
+  it('names tracked populations by the one they track, and same-named gates apart', () => {
+    const labels = (popType: string, pops: string[]) => positionPops({ popType,
+      series: pops.map(pop => ({ popType, valueName: 'T', pop })) }).map(p => p.label)
+    expect(labels('live', ['/qc/OTI/_tracked', '/qc/non-OTI/gBT/_tracked'])).toEqual(['OTI', 'gBT'])
+    expect(labels('flow', ['/a/CD8', '/b/CD8'])).toEqual(['a/CD8', 'b/CD8'])
+    const two = positionPops({ popType: 'live', series: ['A', 'B'].map(valueName => ({ popType: 'live', valueName, pop: '/_tracked' })) })
+    expect(two.map(p => p.label)).toEqual(['A All tracks', 'B All tracks'])
+  })
 })
 
 describe('population positions — tile size', () => {
