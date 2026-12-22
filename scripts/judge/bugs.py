@@ -8,7 +8,8 @@ verdict: the judge sees it and its reason next to the code. Each pass collects t
 record's open bugs, and asks one tool-less judge call whether each is still live at the pinned
 SHA. Python inlines the code around each `file:line` at that SHA, so the judge reads data, not
 the repo. The judge takes `BATCH_ITEMS` per call and is called again until nothing is left or the
-next call could take the sweep past `SWEEP_USD`: a bug with a landed fix first, then carried `open`
+next call could take the sweep past `SWEEP_USD`: a bug with a landed fix verify hasn't answered for
+(`record.unchecked_landed`) first, then carried `open`
 ones, then the rest oldest first. What the budget didn't reach is `unjudged`, the backlog: the record
 and PR say how it moved, and the recital console warns when it grew two passes in a row.
 
@@ -55,7 +56,8 @@ branch's stranded bug (`waiting`), pushed or local-only (`stranded-local-<branch
 
 A bug verify called `guard` (the flaw is there, nothing reachable triggers it) is `parked`: carried,
 off the sweep's work list, and not judged again; `judge-review --auto` adds its guard (`review.auto_items`).
-Each pass checks for free whether a commit names its key (`fix_landed`) or the function it sits in
+Each pass checks for free whether a commit verify hasn't answered for names its key (`fix_landed`,
+`record.unchecked_landed`) or the function it sits in
 changed since its verify SHA (its file, when there is no function; an agent-run error with no file:
 whether a run hit it again); if so, a file or function that no longer exists makes it `gone` for free,
 and otherwise it goes back to `open` with its verdict cleared, so verify looks at it again: every one
@@ -685,10 +687,12 @@ def _not_judged(b: dict, date: str, why: str) -> dict:
 
 def _reverify(b: dict) -> dict:
     """An `open` bug verify judged before a commit naming its key landed (`fix_landed` is found
-    afresh each pass, so the verdict predates it): verify looks again this pass. The excerpt judge
+    afresh each pass; the commits verify answered for, `verify.landed`, don't count): verify looks
+    again this pass. The excerpt judge
     alone can't close it, since a moved or out-of-function fix isn't in its excerpt. The old verdict
     stays until a new one replaces it, so a verify that doesn't reach it leaves the bug as it was."""
-    return {**b, "reverify": True} if b["status"] == "open" and b.get("fix_landed") and b.get("verify") else b
+    # a fix verify already answered for (a nightly top-up after it landed) doesn't send it back
+    return {**b, "reverify": True} if b["status"] == "open" and b.get("verify") and _record.unchecked_landed(b) else b
 
 
 def _verified_live(b: dict) -> bool:
@@ -719,8 +723,8 @@ def _touched(b: dict, sha: str, repo: pathlib.Path) -> str | None:
     with no file has nothing else to watch but its own runs: it goes back once a run hits it again
     after it was verified."""
     v = b.get("verify") or {}
-    if b.get("fix_landed"):
-        return f"a commit naming its key landed ({b['fix_landed'][-1]['commit'][:8]})"
+    if new := _record.unchecked_landed(b):   # one verify already answered for (parking it) doesn't count
+        return f"a commit naming its key landed ({new[-1]['commit'][:8]})"
     if not b.get("file"):
         seen, at = (b.get("last_seen") or "")[:10], v.get("date") or ""
         return f"an agent run hit it again on {seen}, after it was parked" if seen > at else None
@@ -743,15 +747,15 @@ def _touched(b: dict, sha: str, repo: pathlib.Path) -> str | None:
 
 def _unpark(fired: list[tuple[dict, str]], date: str) -> list[dict]:
     """Parked bugs whose re-check fired go back to verify as `open` with no verdict (`eligible` takes
-    those): every one a landed fix names, then PARKED_RECHECK more, the oldest parking first; the rest
+    those): every one a landed fix verify hasn't answered for names, then PARKED_RECHECK more, the oldest parking first; the rest
     stay parked, `recheck` saying why one is due, and wait for a slot."""
-    fired = sorted(fired, key=lambda f: (not f[0].get("fix_landed"), (f[0].get("verify") or {}).get("date") or ""))
+    fired = sorted(fired, key=lambda f: (not _record.unchecked_landed(f[0]), (f[0].get("verify") or {}).get("date") or ""))
     out, slots = [], PARKED_RECHECK
     for b, back in fired:
         v = b.get("verify") or {}
         said = f"parked {v.get('date') or '?'} as guard; {back}"
-        if b.get("fix_landed") or slots > 0:
-            slots -= 0 if b.get("fix_landed") else 1
+        if (landed := bool(_record.unchecked_landed(b))) or slots > 0:
+            slots -= 0 if landed else 1
             out.append({**_strip({k: x for k, x in b.items() if k != "verify"}), "status": "open", "opened": date,
                         "why": f"{said}, so verify checks it again"})
         else:
@@ -775,9 +779,10 @@ def _prompt(batch: _t.Sequence[dict]) -> str:
 
 
 def _queue_order(group: list[dict]) -> tuple:
-    """Who the judge sees first: a bug with a landed fix (the re-check it waits on), then a carried
+    """Who the judge sees first: a bug with a landed fix verify hasn't answered for (the re-check it
+    waits on), then a carried
     `open` one (on the work list already), then the oldest."""
-    return (not any(b.get("fix_landed") for b in group), not any(b.get("was") == "open" for b in group),
+    return (not any(_record.unchecked_landed(b) for b in group), not any(b.get("was") == "open" for b in group),
             min(b.get("first_seen") or b.get("logged") or "" for b in group))
 
 

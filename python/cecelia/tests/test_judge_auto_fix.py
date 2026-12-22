@@ -193,13 +193,30 @@ class ItemsTest(_AutoFixture):
         b3 = next(b for call in work.call_args_list for b in call.args[1] if b["id"] == "B3")
         self.assertEqual(b3.get("owner_answer"), "keep the copy, add a test")
 
+    def test_a_fix_session_whose_landed_fix_verify_found_wanting_is_offered_again(self):
+        self.rv.append_review("bug_work", "2026-10-05", "B1", "fix_session", path=self.log)
+        reviews = self.rv.read_reviews(self.log)
+        b1 = self.record["bugs"][0]
+        fixed = {**b1, "fix_landed": [{"commit": "e44eada5"}]}
+        later = "9999-12-31"   # verify answered after the session started
+        for b, offered in (({**fixed, "reverify": True}, []),   # waiting for verify
+                           ({**fixed, "verify": {**b1["verify"], "landed": ["e44eada5"], "date": later}}, ["B1"]),
+                           ({**fixed, "verify": {**b1["verify"], "landed": ["e44eada5"], "date": "2000-01-01"}}, [])):
+            record = {**self.record, "bugs": [b, *self.record["bugs"][1:]]}
+            self.assertEqual([it["ref"] for it in self.rv.auto_items(record, reviews)], offered, b.get("verify"))
+
     def test_a_bug_the_owner_or_an_auto_session_already_took_is_skipped(self):
         self.rv.append_review("bug_work", "2026-10-05", "B1", "fix_session", path=self.log)
         self.assertEqual(self.rv.auto_items(self.record, self.rv.read_reviews(self.log)), [])
         self.assertEqual(self.rv.auto_items(self.record, [], tried={"fanout-b1": {"outcome": "left"}}), [])
-        landed = {**self.record, "bugs": [{**self.record["bugs"][0], "fix_landed": [{"commit": "e44eada5"}]},
-                                          *self.record["bugs"][1:]]}
+        landed = {**self.record, "bugs": [{**self.record["bugs"][0], "fix_landed": [{"commit": "e44eada5"}],
+                                           "reverify": True}, *self.record["bugs"][1:]]}
         self.assertEqual(self.rv.auto_items(landed, []), [])
+        # verify answered after the fix and found it still live: worked again
+        live = {**landed, "bugs": [{**landed["bugs"][0], "reverify": False,
+                                    "verify": {**landed["bugs"][0]["verify"], "landed": ["e44eada5"]}},
+                                   *landed["bugs"][1:]]}
+        self.assertEqual([it["ref"] for it in self.rv.auto_items(live, [])], ["B1"])
         # a failed session logged nothing per bug: tried again
         self.assertEqual(len(self.rv.auto_items(self.record, [], tried={})), 1)
 
@@ -249,7 +266,20 @@ class LandedTest(_AutoFixture):
         self.assertIn("0 fix bug(s) in 0 session(s) · 1 already fixed on main", out.getvalue())
         row = self.rv.read_auto(self.auto)["fanout-b1"]
         self.assertEqual((row["outcome"], row["reason"]), ("landed", "e44eada5 fix(viewer): swatch (fanout-b1) (#12)"))
-        self.assertEqual(self.rv.auto_items(self.record, [], tried=self.rv.read_auto(self.auto)), [])
+
+    def test_a_landed_fix_verify_found_wanting_gets_a_session(self):
+        fix = {"commit": "e44eada5" + "0" * 32, "subject": "fix(viewer): swatch (fanout-b1)", "pr": 12}
+        b1 = self.record["bugs"][0]
+        record = {**self.record, "bugs": [{**b1, "fix_landed": [fix],
+                                           "verify": {**b1["verify"], "landed": [fix["commit"]]}},
+                                          *self.record["bugs"][1:]]}
+        self.rv.append_auto({"record": record["date"], "ref": "B1", "key": "fanout-b1", "outcome": "landed",
+                             "reason": "an earlier run", "pr_url": ""}, self.auto)
+        with mock.patch.object(self.af, "landed", return_value={"fanout-b1": [fix]}), \
+                mock.patch.object(self.af, "work_one", return_value=0.0) as work:
+            self.af.run(record, out=io.StringIO(), path=self.log, auto_log=self.auto, main=self.main,
+                        sh=lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+        self.assertIn("B1", [b["id"] for call in work.call_args_list for b in call.args[1]])
 
     def test_each_session_opens_with_its_bug_card(self):
         out = io.StringIO()

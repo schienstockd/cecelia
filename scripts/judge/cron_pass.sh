@@ -42,7 +42,9 @@
 # `JUDGE_VERIFY_TOPUP=0` skips it); the red dependency-bot PRs (`judge-deps`, `deps-*.log`: they block
 # every update behind them, usually 0-2; `JUDGE_DEPS_FIX=0` skips it); `judge-review --auto` on the newest
 # record (`auto-*.log`; it first re-checks the PRs earlier runs left open, and opens no new one while
-# `auto_fix.OPEN_PR_CAP` fix PRs wait to merge; `JUDGE_AUTO_FIX=0` skips it); the easiest coherence gaps
+# `auto_fix.OPEN_PR_CAP` fix PRs wait to merge; `JUDGE_AUTO_FIX=0` skips it); closing the issues whose fix
+# a commit on main names (`judge-issues --landed --apply`, no Claude call: verify re-checks them and the
+# weekly mirror reopens a live one; `JUDGE_CLOSE_LANDED=0` skips it); the easiest coherence gaps
 # from docs/architecture/gaps.md (`judge-gaps`, `gaps-*.log`, last because a gap is never urgent, and
 # only in the first window after a new weekly record, kept in `gaps-record`: it stays a weekly 3;
 # `JUDGE_GAPS_FIX=0` skips it); the tidy. No session starts after the cut-off (NIGHT_CUTOFF, 06:00;
@@ -204,6 +206,8 @@ main() {
             run_unattended JUDGE_DEPS_FIX "$DEPS_LOG_FILE" judge-deps   # red bot PRs block every update behind them
             # the log the consoles' judge --auto line points at (`effectiveness/auto_run.py`)
             CECELIA_JUDGE_AUTO_LOG="$AUTO_LOG_FILE" run_unattended JUDGE_AUTO_FIX "$AUTO_LOG_FILE" judge-review --auto
+            # issues whose fix is on main close now, not at the next weekly pass (no Claude call)
+            run_unattended JUDGE_CLOSE_LANDED "$LOG_FILE" judge-issues --landed --apply
             # gaps once a week, as when the pass ran them: the first window after a new weekly record
             local record
             record=$(newest_record)

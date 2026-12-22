@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import json
 import pathlib
 import re
@@ -108,6 +109,37 @@ def impact_rank(b: dict) -> int:
     """Sort key, worst first; an untagged bug after the tagged fixable ones."""
     i = impact(b)
     return IMPACTS.index(i) if i else len(FIX_IMPACTS)
+
+
+def unchecked_landed(b: dict, more: _t.Iterable[dict] = ()) -> list[dict]:
+    """The landed fixes (`fix_landed`, then `more` found since) verify hasn't answered for. A verdict keeps
+    the commits it saw (`verify.landed`); one given before verify kept them saw none."""
+    seen = set((b.get("verify") or {}).get("landed") or ())
+    out: list[dict] = []
+    for c in [*(b.get("fix_landed") or []), *more]:
+        if c["commit"] not in seen:
+            seen.add(c["commit"])
+            out.append(c)
+    return out
+
+
+def local_day(ts: str, tz: _dt.tzinfo | None = None) -> str:
+    """The local day (`tz`, default this machine's) of a UTC event timestamp, as the nightly verify dates
+    its verdicts (`date.today()`); a bare day is kept as it is."""
+    if len(ts) <= 10:
+        return ts
+    t = _dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    return (t if t.tzinfo else t.replace(tzinfo=_dt.timezone.utc)).astimezone(tz).date().isoformat()
+
+
+def awaiting_recheck(b: dict) -> bool:
+    """A live bug with a landed fix verify hasn't answered since: its issue closes as completed, and
+    the fixer and the owner's queue leave it alone until verify says. A verdict from before verify kept
+    its commits counts as an answer unless the bug waits for a re-check (`reverify`). Stranded commits
+    aren't verify's, so they never wait for it."""
+    v = b.get("verify") or {}
+    return (b["status"] == "open" and b.get("kind") != "stranded" and bool(unchecked_landed(b))
+            and (not v or "landed" in v or bool(b.get("reverify"))))
 
 
 def verified_fixed(b: dict) -> bool:
@@ -374,12 +406,13 @@ def _render_bugs(bugs: _t.Sequence[dict]) -> list[str]:
                 f"**Check:** {b['why']}", ""]
         if b.get("fix_landed"):
             out += [f"**Fix landed:** {_landed(b)} — "
-                    + ("confirmed fixed" if b["status"] in _CONFIRMED else "awaiting re-check"), ""]
+                    + ("confirmed fixed" if b["status"] in _CONFIRMED else
+                       "awaiting re-check" if awaiting_recheck(b) else "verify found it still live"), ""]
         if b.get("owner_answer"):
             out += [f"**Owner's answer** (follow this, not the recommendation): {b['owner_answer']}", ""]
         if v:
             out += [f"**Verified** ({v['verdict']}, {v.get('date')}"
-                    + (", before the fix landed; *re-check due*" if b.get("reverify") else "")
+                    + (", before the fix landed; *re-check due*" if awaiting_recheck(b) else "")
                     + f"): {v.get('effect', '')}",
                     *([f"- Question: {v['question']}"] if v.get("question") else []),
                     *([f"- Recommendation: {v['recommendation']}"] if v.get("recommendation") else []),

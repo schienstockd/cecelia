@@ -1983,7 +1983,9 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
             print(f"  {_col(VERMILLION, '✗', use_colour=colour)} git fetch failed: {_tail(fetched)}", file=out)
             return 0
     keys = {by_id[r]["key"]: by_id[r] for it in items for r in it.get("refs") or [it["ref"]]}
-    done = landed(record, keys, main) if items else {}
+    # a commit verify already answered for (it found the bug still live) doesn't take it off the queue
+    done = {k: cs for k, cs in (landed(record, keys, main) if items else {}).items()
+            if _record.unchecked_landed({**keys[k], "fix_landed": []}, cs)}
     rows = []
     for k, commits in done.items():
         c = commits[0]
