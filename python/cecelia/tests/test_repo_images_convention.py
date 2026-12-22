@@ -15,6 +15,8 @@ What this asserts:
   added (largest file 338 kB, 1.6 MB in all), so growth fails CI rather than going unnoticed. A
   picture of the image is a JPEG and a whole-window overview too (`user-docs/shots/spec.ts` →
   `imageFile`); a UI screenshot is a PNG at the width the page shows it.
+* **A poster's screens** (`user-docs/posters/img/`) stay within their own: the same per file, and
+  `_MAX_POSTER_BYTES` for all the images one poster shows (its shots' files share a prefix).
 
 Run with `pixi run test-py`.
 """
@@ -28,6 +30,8 @@ from cecelia.effectiveness.repo_images import ALLOWED_ELSEWHERE, IMAGE_DIRS, ima
 
 _MAX_FILE_BYTES = 350_000
 _MAX_TOTAL_BYTES = 2_000_000
+_MAX_POSTER_BYTES = 1_000_000
+_POSTER_DIR = 'user-docs/posters/img/'
 
 
 def _images():
@@ -56,6 +60,19 @@ class TestRepoImages(unittest.TestCase):
         self.assertLessEqual(total, _MAX_TOTAL_BYTES,
                              f'user-docs/images/ is {total // 1000} kB, over {_MAX_TOTAL_BYTES // 1000} kB: '
                              + ', '.join(f'{p} {n // 1000} kB' for p, n in sorted(sizes.items(), key=lambda x: -x[1])[:5]))
+
+
+    def test_poster_images_within_limits(self):
+        sizes = {p: os.path.getsize(os.path.join(_REPO, p)) for p in _images() if p.startswith(_POSTER_DIR)}
+        self.assertTrue(sizes, f'no images under {_POSTER_DIR}: the listing is broken')
+        big = {p: n for p, n in sizes.items() if n > _MAX_FILE_BYTES}
+        self.assertEqual(big, {}, f'over {_MAX_FILE_BYTES // 1000} kB each: give the shot a `width` nearer its size on the poster')
+        per = {}
+        for p, n in sizes.items():
+            prefix = p[len(_POSTER_DIR):].split('-')[0]
+            per[prefix] = per.get(prefix, 0) + n
+        self.assertEqual({k: n for k, n in per.items() if n > _MAX_POSTER_BYTES}, {},
+                         f'a poster over {_MAX_POSTER_BYTES // 1000} kB of screens')
 
 
 if __name__ == '__main__':

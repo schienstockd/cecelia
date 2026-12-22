@@ -61,7 +61,8 @@ function copyProject(src, spec, into, owners, scratch) {
   const images = Object.keys(spec.images)
   const out = execFileSync('python', [join(repo, 'scripts', 'agent_eval', 'app_project.py'),
     '--projects-dir', src, '--source-project', spec.source, ...images.flatMap(i => ['--image', i]),
-    '--name', spec.name, '--into', into, '--out', scratch, ...(spec.results ? ['--with-results'] : [])], { encoding: 'utf-8' })
+    '--name', spec.name, '--into', into, '--out', scratch, ...(spec.results ? ['--with-results'] : []),
+    ...(spec.attributes ? ['--attributes'] : []), ...(spec.history ?? []).flatMap(f => ['--history', f])], { encoding: 'utf-8' })
   const info = JSON.parse(out.trim().split('\n').pop())
   const copy = { uid: info.projectUid, images: Object.fromEntries(info.images.map(im => [im.sourceImageUid, im.imageUid])) }
   applyNames(into, copy, spec, owners)
@@ -276,6 +277,24 @@ async function main() {
           const srcDir = join(resolve(a.sourceProjects), spec.source, '1', g.image)
           const made = await addGate(api, copy.uid, copy.images[g.image], g, srcDir)
           console.log(`${made ? '✓' : '·'} ${b.id}: project ${key}: gate ${g.segmentation ?? 'cells'}${gatePath(g)}${made ? '' : ' already there'}`)
+        }
+        if (spec.set) {
+          const { images } = (await api(`/api/images?projectUid=${copy.uid}`)).body
+          const setUid = images[0].setUid
+          for (const [route, body] of [['rename', { name: spec.set.name }], ['recipe', { recipe: spec.set.recipe ?? '' }]]) {
+            const r = await api(`/api/sets/${route}`, { projectUid: copy.uid, setUid, ...body })
+            if (!r.ok && !/already exists/.test(r.body.error ?? '')) throw new Error(`set ${spec.set.name} on ${key}: ${r.body.error ?? 'failed'}`)
+          }
+        }
+        for (const c of spec.chains ?? []) {
+          const { positions, ...template } = c
+          const r = await api('/api/chains/create', { projectUid: copy.uid, template })
+          if (!r.ok && !/already exists/.test(r.body.error ?? '')) throw new Error(`chain ${c.name} on ${key}: ${r.body.error ?? 'failed'}`)
+          console.log(`${r.ok ? '✓' : '·'} ${b.id}: project ${key}: chain ${c.name}${r.ok ? '' : ' already there'}`)
+          if (positions) {
+            const w = await api('/api/chains/save', { projectUid: copy.uid, template: c })
+            if (!w.ok) throw new Error(`chain ${c.name} on ${key}: ${w.body.error ?? 'layout not saved'}`)
+          }
         }
         // the rebuilt gates take over their source gates' tracks, so their cell-track ribbons draw (a
         // cell is tracked by a person's gate: the flow sidecar)

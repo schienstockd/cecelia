@@ -5,7 +5,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -13,6 +13,12 @@ export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 /** Short commit of the checkout, for stamps; '?' outside git. */
 export function commit() {
   try { return execFileSync('git', ['-C', repo, 'rev-parse', '--short=9', 'HEAD'], { encoding: 'utf-8' }).trim() } catch { return '?' }
+}
+
+/** The app version as tools outside Julia read it: frontend/package.json, kept in step with
+ *  app/Project.toml by a testset (app/src/config.jl → cecelia_version). */
+export function version() {
+  return JSON.parse(readFileSync(join(repo, 'frontend', 'package.json'), 'utf-8')).version ?? '?'
 }
 
 export const { chromium } = createRequire(join(repo, 'frontend', 'package.json'))('playwright-core')
