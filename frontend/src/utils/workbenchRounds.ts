@@ -6,6 +6,8 @@
 
 import { keptFileKind } from './keptAnalysis'
 import { formatWhen } from './formatWhen'
+import { splitEntrySections } from './blackboardMd'
+import type { BlackboardStatus, SectionOutcome } from './blackboardApi'
 import type { WorkbenchUnit } from './workbenchUnits'
 
 /** The `shared` key holding which view the Workbench shows: `canvas` (default) or `rounds`. */
@@ -14,7 +16,11 @@ export const VIEW_KEY = 'workbenchView'
 export const OPENED_KEY = 'roundsOpened'
 export const FOLDED_KEY = 'roundsFolded'
 export const HIDDEN_KEY = 'roundsHidden'
-export const ROUNDS_KEYS: readonly string[] = [VIEW_KEY, OPENED_KEY, FOLDED_KEY, HIDDEN_KEY]
+/** The `shared` keys holding the threads the user opened or folded, by entry id. */
+export const THREADS_OPENED_KEY = 'threadsOpened'
+export const THREADS_FOLDED_KEY = 'threadsFolded'
+/** Every `shared` key the Rounds view keeps. */
+export const ROUNDS_KEYS: readonly string[] = [VIEW_KEY, OPENED_KEY, FOLDED_KEY, HIDDEN_KEY, THREADS_OPENED_KEY, THREADS_FOLDED_KEY]
 
 export type WorkbenchView = 'canvas' | 'rounds'
 export const workbenchView = (shared: Record<string, unknown>): WorkbenchView =>
@@ -78,4 +84,84 @@ export function roundTime(key: string, now: Date = new Date()): string {
   if (!key) return 'Undated'
   const d = new Date(key)
   return Number.isNaN(d.getTime()) ? key : formatWhen(d, now.getTime())
+}
+
+// ── Threads (P2): a round answers one section of a Blackboard entry ────────────────────────────────
+// An add that named an entry and a section (`add_to_canvas` entry + section, checked by the server) puts
+// its round under that section; the question, verdict and outcome are the entry's own text and marks.
+// Rounds naming no entry, or one since deleted, are loose.
+
+/** What the view needs of an entry: the list's summary plus the live text. */
+export interface ThreadEntry {
+  entryId: string; title: string; status: BlackboardStatus; updatedAt: string; content: string
+  sectionOutcomes?: Record<string, SectionOutcome>
+  agentRun?: boolean                // a run record: a Bad mark needs a cause
+}
+export interface ThreadSection { id: string; md: string; rounds: Round[] }
+export interface Thread {
+  entry: ThreadEntry
+  /** The text before the first section (what the thread is about). */
+  intro: string
+  /** In the entry's order; a section no round named has none ("no figures reached the Workbench"). */
+  sections: ThreadSection[]
+  /** Rounds naming a section the text no longer has (the user removed it). */
+  stray: Round[]
+  /** The newest round's `at`, else the entry's last change: what orders threads. */
+  latest: string
+}
+
+const STATUS_RANK: Record<BlackboardStatus, number> = { open: 0, parked: 1, resolved: 2 }
+
+/** The entry a round belongs to: the one its units name (one add names one, for all its units). */
+const entryOf = (r: Round): { entry: string; section: string } | null => {
+  const u = r.units.find(x => typeof x.entry === 'string' && x.entry)
+  return u ? { entry: String(u.entry), section: String(u.section ?? '') } : null
+}
+
+/** Threads (open first, then parked, then resolved; newest activity first in each) and the loose rounds. */
+export function threadsOf(units: readonly WorkbenchUnit[], entries: ReadonlyMap<string, ThreadEntry>):
+    { threads: Thread[]; loose: Round[] } {
+  const by = new Map<string, Thread>()
+  const loose: Round[] = []
+  for (const r of roundsOf(units)) {
+    const ref = entryOf(r)
+    const e = ref ? entries.get(ref.entry) : undefined
+    if (!ref || !e) { loose.push(r); continue }
+    let th = by.get(e.entryId)
+    if (!th) {
+      const parts = splitEntrySections(e.content)
+      const firstSec = parts.findIndex(p => p.kind === 'section')
+      th = { entry: e, stray: [], latest: '',
+             intro: parts.slice(0, firstSec < 0 ? parts.length : firstSec).map(p => p.md).join('\n\n').trim(),
+             sections: parts.flatMap(p => (p.kind === 'section' ? [{ id: p.id, md: p.md, rounds: [] as Round[] }] : [])) }
+      by.set(e.entryId, th)
+    }
+    const sec = th.sections.find(s => s.id === ref.section)
+    if (sec) sec.rounds.push(r); else th.stray.push(r)
+    if (r.key > th.latest) th.latest = r.key
+  }
+  const threads = [...by.values()]
+  for (const th of threads) if (!th.latest) th.latest = th.entry.updatedAt
+  threads.sort((a, b) => STATUS_RANK[a.entry.status] - STATUS_RANK[b.entry.status]
+    || (a.latest === b.latest ? 0 : a.latest < b.latest ? 1 : -1))
+  return { threads, loose }
+}
+
+/** An open thread is open; a parked or resolved one folds to its conclusion. The user's pick wins. */
+export function threadOpen(th: Thread, shared: Record<string, unknown>): boolean {
+  if (asSet(shared[THREADS_FOLDED_KEY]).has(th.entry.entryId)) return false
+  return th.entry.status === 'open' || asSet(shared[THREADS_OPENED_KEY]).has(th.entry.entryId)
+}
+export function setThreadOpen(shared: Record<string, unknown>, entryId: string, open: boolean): Record<string, string[]> {
+  const opened = asSet(shared[THREADS_OPENED_KEY]), folded = asSet(shared[THREADS_FOLDED_KEY])
+  if (open) { opened.add(entryId); folded.delete(entryId) } else { folded.add(entryId); opened.delete(entryId) }
+  return { [THREADS_OPENED_KEY]: [...opened], [THREADS_FOLDED_KEY]: [...folded] }
+}
+
+/** A folded thread's line: its last section's heading text (the conclusion so far), else its intro. */
+export function threadConclusion(th: Thread): string {
+  const last = th.sections.at(-1)
+  const md = last ? last.md : th.intro
+  const line = md.split('\n').find(l => l.trim()) ?? ''
+  return line.replace(/^### [dms][0-9]{2,3} · /, '').replace(/^#+\s*/, '').trim()
 }

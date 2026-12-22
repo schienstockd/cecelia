@@ -2429,6 +2429,12 @@ end
         @test [string(u[:id]) for u in have] == vcat([u["id"] for u in a], [u["id"] for u in b])
         @test length(unique(string(u[:id]) for u in have)) == 3
         @test string(have[1][:createdBy][:via]) == "claude" && !haskey(have[3], :createdBy)
+        # an add naming a Blackboard thread puts every unit of it in that section (one add = one round)
+        c = append_workbench_units!(set, units[1:2]; thread = ("ENTRY1", "s02"))
+        have = read_workbench_units(set)
+        @test all(string(u[:entry]) == "ENTRY1" && string(u[:section]) == "s02" for u in have[4:5])
+        @test all(!haskey(u, :entry) for u in have[1:3])
+        @test length(unique(string(u[:at]) for u in have[4:5])) == 1
         # an unreadable list is an error, so an add cannot write over units it could not read
         write(workbench_units_path(set), "{not json")
         @test_throws Exception append_workbench_units!(set, units[1:1])
