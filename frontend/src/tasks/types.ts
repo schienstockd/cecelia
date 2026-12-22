@@ -43,6 +43,8 @@ export interface ParamDef {
   minFrames?: number
   maxFrames?: number
   framesKey?: string
+  // What the old key defaulted to (µm per frame for a speed): `OLD_DEFAULT` runs at it.
+  framesDefault?: number
   // A `unit` param's limits the TOOL enforces whatever the image (btrack: join distance ≥ 1 µm), which
   // scaling never crosses — slider, scaled default and the server check all hold them
   hardMin?: number
@@ -297,4 +299,7 @@ export interface ChainTemplate {
   // Stamped on every chain saved since µm defaults scale with the image. Absent = an older chain, whose
   // omitted µm values the server fills at ×1 (`legacy_um_params`, chain/persistence.jl).
   umScaled?: boolean
+  // Absent in a file from before time settings were minutes; the server writes down its old frame
+  // settings when it hands the file out (`complete_template_frames!`).
+  timeInMinutes?: boolean
 }

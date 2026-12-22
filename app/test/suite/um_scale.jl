@@ -43,13 +43,14 @@ end
     task = Cecelia.BayesianTracking()
     sim  = Cecelia.resolve_run_params(task, Dict{String,Any}("valueName" => "default"), _um_img(0.041))
     twoP = Cecelia.resolve_run_params(task, Dict{String,Any}("valueName" => "default"), _um_img(0.33))
-    # btrack's lengths, SIM ×0.1 vs 2P ×1 (spec defaults: 20, 10, 5, 5, 5)
-    @test sim["maxSearchRadius"] == 2.0  && twoP["maxSearchRadius"] == 20
+    # btrack's lengths, SIM ×0.1 vs 2P ×1 (spec defaults: 5, 10, 5, 5, 5)
+    @test sim["minSearchRadius"] == 0.5  && twoP["minSearchRadius"] == 5
+    @test sim["maxSpeed"] == twoP["maxSpeed"] == 80          # a speed: a property of the cells
     @test sim["distThresh"] == 1.0       && twoP["distThresh"] == 10
     @test sim["lambdaLink"] == 0.5       && twoP["lambdaLink"] == 5
     @test sim["lambdaDist"] == 0.5       && twoP["lambdaDist"] == 5
     @test sim["thetaDist"] == 0.5        && twoP["thetaDist"] == 5
-    @test sim["maxLost"] == twoP["maxLost"] == 3              # not a length
+    @test sim["maxGapMin"] == twoP["maxGapMin"] == 1          # a duration, not a length
     # btrack's motion model is not scaled: `accuracy` alone at 0.08 splits tracks (result-75b11829)
     @test sim["accuracy"] == twoP["accuracy"] == 0.8
     # a value the caller (a saved run, a chain node) set is never rescaled
@@ -80,8 +81,8 @@ end
 @testset "a chain's node record leaves an omitted µm default to each image's run" begin
     rec = Cecelia.resolve_params_unscoped(Cecelia.BayesianTracking(), Dict{String,Any}("distThresh" => 3);
                                           um_scale = nothing)
-    @test !haskey(rec, "lambdaLink") && !haskey(rec, "maxSearchRadius")   # image-dependent: not stated
-    @test rec["distThresh"] == 3 && rec["maxLost"] == 3                    # set, and not a length
+    @test !haskey(rec, "lambdaLink") && !haskey(rec, "minSearchRadius")   # image-dependent: not stated
+    @test rec["distThresh"] == 3 && rec["maxGapMin"] == 1                  # set, and not a length
     @test !haskey(Cecelia.resolve_params_unscoped(Cecelia.CellposeSegment(), Dict{String,Any}();
                                                   um_scale = nothing), "models")
 end
@@ -209,18 +210,18 @@ end
     # omitted radius ran at the step handler's ×1 default on SIM data
     bt = Cecelia._task_from_fun_name("tracking.bayesian_track_measures")
     sim = Cecelia.resolve_run_params(bt, Dict{String,Any}("valueName" => "default"), _um_img(0.041))
-    @test sim["maxSearchRadius"] == 2.0 && sim["distThresh"] == 1.0 && sim["lambdaLink"] == 0.5
-    @test !haskey(sim, "maxLost")   # only the µm ones: any other key stays the step handler's
+    @test sim["minSearchRadius"] == 0.5 && sim["distThresh"] == 1.0 && sim["lambdaLink"] == 0.5
+    @test !haskey(sim, "maxGapMin")   # only the µm ones: any other key stays the step handler's
     twoP = Cecelia.resolve_run_params(bt, Dict{String,Any}("valueName" => "default"), _um_img(0.33))
-    @test twoP["maxSearchRadius"] == 20
-    @test Cecelia.resolve_run_params(bt, Dict{String,Any}("maxSearchRadius" => 9), _um_img(0.041))["maxSearchRadius"] == 9
+    @test twoP["minSearchRadius"] == 5
+    @test Cecelia.resolve_run_params(bt, Dict{String,Any}("minSearchRadius" => 9), _um_img(0.041))["minSearchRadius"] == 9
     # a step's group: a stored cellpose entry without a diameter, and no models at all
     cm = Cecelia._task_from_fun_name("segment.cellposeMeasure")
     p = Dict{String,Any}("models" => Dict{String,Any}("0" => Dict{String,Any}("model" => "cyto3")))
     @test Cecelia.resolve_run_params(cm, p, _um_img(0.041))["models"]["0"]["cellDiameter"] == 1.0
     @test Cecelia.resolve_run_params(cm, Dict{String,Any}(), _um_img(0.041))["models"]["0"]["cellDiameter"] == 1.0
     # the chain record still leaves them to each image's run
-    @test !haskey(Cecelia.resolve_params_unscoped(bt, Dict{String,Any}(); um_scale = nothing), "maxSearchRadius")
+    @test !haskey(Cecelia.resolve_params_unscoped(bt, Dict{String,Any}(); um_scale = nothing), "minSearchRadius")
 end
 
 @testset "a chain saved before µm defaults scaled runs its omitted µm values at ×1" begin

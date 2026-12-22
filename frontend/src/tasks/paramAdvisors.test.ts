@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   anisoGridEstimate, anisoGridAdvisory, motionDimsAdvisory, imageVersionAdvisory, formatBytes,
   paramAdvisor, spatialSigmaAdvisory, temporalSpanAdvisory, backendAdvisor, taskBackendAdvisor, popsCompatAdvisor,
-  cellposeModelAdvisory, pyramidLevelsAdvisory, searchRadiusSpeedAdvisory, pyramidDeepestDims, labelsTakenAdvisory, freeLabelName,
+  cellposeModelAdvisory, pyramidLevelsAdvisory, speedRadiusAdvisory, pyramidDeepestDims, labelsTakenAdvisory, freeLabelName,
   ANISO_BYTES_PER_BOX_PER_FRAME, ANISO_WARN_BYTES, ANISO_MIN_BOX_PX, type AdvisorParam, type AdvisorContext,
 } from './paramAdvisors'
 import { isImageVersionField, preferredValueName } from './paramValues'
@@ -604,53 +604,42 @@ describe('ParamRenderer advisory placement', () => {
   })
 })
 
-// ── what a per-frame search radius means as a speed ─────────────────────────────────────────────
-describe('searchRadiusSpeedAdvisory', () => {
+// ── what a speed runs as: the per-frame search radius ───────────────────────────────────────────
+describe('speedRadiusAdvisory', () => {
   const at = (uid: string, v: number | null, unit: string | null = 'second') =>
     ({ uid, timeIncrement: v, timeIncrementUnit: unit })
+  const param = { key: 'maxSpeed', unit: 'um/min', framesKey: 'maxSearchRadius' }
+  const adv = (speed: unknown, images: ReturnType<typeof at>[], values = {}, min = 5) =>
+    speedRadiusAdvisory(speed, param, { images, values }, min)
 
-  it('converts the radius to µm/min at the shared interval', () => {
-    const a = searchRadiusSpeedAdvisory(20, [at('a', 30), at('b', 30)])
-    expect(a?.message).toBe('20 µm/frame ≈ 40 µm/min at 30 s/frame')
-    expect(a?.severity).toBe('ok')
+  // radius = speed × interval: 80 µm/min is 20 µm/frame at 15 s, 160 at 2 min
+  it('reads back µm per frame at the shared interval', () => {
+    expect(adv(80, [at('a', 15), at('b', 15)])).toMatchObject({ severity: 'ok', message: '≈ 20 µm/frame at 15 s/frame' })
+    expect(adv(80, [at('a', 2, 'min')])?.message).toBe('≈ 160 µm/frame at 2 min/frame')
+  })
+  it('gives the range across intervals, no flag: the speed is the same on each', () => {
+    const a = adv(80, [at('a', 30), at('b', 2, 'min'), at('c', 60)])
+    expect(a?.message).toBe('≈ 40–160 µm/frame across 30 s–2 min/frame')
     expect(a?.flag).toBeUndefined()
   })
-
-  // The same radius is a quarter of the speed at 2 min/frame — the reason this exists.
-  it('reads minute intervals, and prints them as minutes', () => {
-    expect(searchRadiusSpeedAdvisory(20, [at('a', 2, 'min')])?.message)
-      .toBe('20 µm/frame ≈ 10 µm/min at 2 min/frame')
-    expect(searchRadiusSpeedAdvisory(20, [at('a', 7, 's')])?.message)
-      .toBe('20 µm/frame ≈ 171 µm/min at 7 s/frame')
+  it('never below the minimum radius', () => {
+    expect(adv(80, [at('a', 2)])?.message).toBe('≈ 5 µm/frame at 2 s/frame (raised to the minimum)')
+    expect(adv(80, [at('a', 2)], {}, 0)?.message).toBe('≈ 2.7 µm/frame at 2 s/frame')
   })
-
-  it('gives the range and flags mixed intervals', () => {
-    const a = searchRadiusSpeedAdvisory(20, [at('a', 30), at('b', 2, 'min'), at('c', 60)])
-    expect(a?.message).toBe('20 µm/frame ≈ 10–40 µm/min across 30 s–2 min/frame')
-    expect(a?.flag?.severity).toBe('warn')
+  it('an image with no interval runs at 1 min/frame, as img_physical_sizes reads it', () => {
+    expect(adv(80, [at('a', 15), at('b', null, null)])?.message).toBe('≈ 20–80 µm/frame across 15 s–1 min/frame')
   })
-
-  // An interval nobody recorded is not 1 s: no value, skip the image, never guess.
-  it('skips images without a usable interval and is silent when none has one', () => {
-    expect(searchRadiusSpeedAdvisory(20, [at('a', 30), at('b', null)])?.message)
-      .toBe('20 µm/frame ≈ 40 µm/min at 30 s/frame')
-    expect(searchRadiusSpeedAdvisory(20, [at('b', null)])).toBeNull()
-    expect(searchRadiusSpeedAdvisory(20, [])).toBeNull()
-    expect(searchRadiusSpeedAdvisory(20, undefined)).toBeNull()
+  it('warns when a radius saved before the speed still runs, as stored', () => {
+    expect(adv(80, [at('a', 15)], { maxSearchRadius: 2 }))
+      .toMatchObject({ severity: 'warn', message: 'Runs as 2 µm/frame, saved before speed' })
   })
-
-  it('reads an interval with no unit as seconds, as the runner does', () => {
-    expect(searchRadiusSpeedAdvisory(20, [at('c', 30, null)])?.message)
-      .toBe('20 µm/frame ≈ 40 µm/min at 30 s/frame')
+  it('says nothing without a positive speed or an image', () => {
+    expect(adv(0, [at('a', 30)])).toBeNull()
+    expect(adv('x', [at('a', 30)])).toBeNull()
+    expect(adv(80, [])).toBeNull()
   })
-
-  it('says nothing without a positive radius', () => {
-    expect(searchRadiusSpeedAdvisory(0, [at('a', 30)])).toBeNull()
-    expect(searchRadiusSpeedAdvisory('x', [at('a', 30)])).toBeNull()
-  })
-
   it('is registered under the key', () => {
-    expect(paramAdvisor({ key: 'maxSearchRadius', type: 'int' })).toBeDefined()
+    expect(paramAdvisor({ key: 'maxSpeed', type: 'float' })).toBeDefined()
   })
 })
 

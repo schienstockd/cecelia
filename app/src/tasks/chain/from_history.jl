@@ -69,7 +69,7 @@ end
 function _history_without_um_defaults(fn::AbstractString, params::Dict{String,Any}, um_scale::Real)::Dict{String,Any}
     task = try _task_from_fun_name(String(fn)) catch; nothing end
     task === nothing && return params
-    top = Set{String}(); grp = Dict{String,Set{String}}()
+    top = Set{String}(); old_um = Set{String}(); grp = Dict{String,Set{String}}()
     function walk(ps, into)
         for p in something(ps, Any[])
             p isa AbstractDict || continue
@@ -80,6 +80,8 @@ function _history_without_um_defaults(fn::AbstractString, params::Dict{String,An
                 walk(get(p, "params", nothing), into)
             elseif !isempty(k) && _is_length_param(p)
                 push!(into, k)
+            elseif get(p, "framesKey", nothing) !== nothing && _is_length_param(_old_frames_spec(p))
+                push!(old_um, string(p["framesKey"]))   # tracking's old radius: its default scaled too
             end
         end
     end
@@ -87,11 +89,15 @@ function _history_without_um_defaults(fn::AbstractString, params::Dict{String,An
         sp = _task_spec(sub)
         sp === nothing || walk(get(sp, "params", nothing), top)
     end
-    (isempty(top) && isempty(grp)) && return params
+    (isempty(top) && isempty(old_um) && isempty(grp)) && return params
     defaults = _history_param_defaults(String(fn); um_scale)
     out = copy(params)
     for k in top
         haskey(out, k) && haskey(defaults, k) && _hp_key(out[k]) == _hp_key(defaults[k]) && delete!(out, k)
+    end
+    # left out, an old setting would run in minutes: kept as the old default, which scales per image
+    for k in old_um
+        haskey(out, k) && haskey(defaults, k) && _hp_key(out[k]) == _hp_key(defaults[k]) && (out[k] = OLD_DEFAULT)
     end
     for (gk, cks) in grp
         g = get(defaults, gk, nothing); v = get(out, gk, nothing)
@@ -258,7 +264,7 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
     # Pushed BEFORE the run-log rows: a run's record is stamped when it starts, often in the same second
     # as its steps' run-log entries, and on a tie the later row wins (`_history_latest` sorts stably) —
     # the run-log row is the one that carries the task id and the params as run.
-    runs = _runs_dir(proj)
+    runs = _runs_dir(proj); scales = Dict{String,Float64}()
     for rid in (isdir(runs) ? readdir(runs) : String[])
         run = try load_chain_run(proj, rid) catch; continue end
         at = Dates.format(Dates.unix2datetime(run.created_at), "yyyy-mm-ddTHH:MM:SS")
@@ -269,8 +275,12 @@ function _history_rows(proj::CciaProject, exemplars::Vector{String}; archive::Bo
             (st === nothing || st.status != NODE_DONE) && continue
             st.reused === nothing || continue   # reused a past run: that run's own entry is the row
             # with the overrides the run recorded — what the step ran with, not just the template's values
-            params = _apply_overrides(Dict{String,Any}(node.params), node.id,
-                                      something(run.overrides, Dict{String,Any}()))
+            params = _apply_overrides(node, something(run.overrides, Dict{String,Any}()))
+            task = try _task_from_fun_name(node.fn) catch; nothing end
+            task === nothing || (params = _flatten_sections(task, params))   # as the run saw them
+            for sp in _fn_specs(node.fn)   # an old default a node left out (`OLD_DEFAULT`), as this image ran it
+                params, _ = _fill_old_frames(sp, params; um_scale = _history_um_scale(proj, uid, scales))
+            end
             # a chain record holds no task id; its node params keep their stored keys (no renumbering yet)
             push!(rows, (; fn = node.fn, params, at, uid, legacy = false, taskId = "",
                            group_keys = Dict{String,Vector{String}}()))

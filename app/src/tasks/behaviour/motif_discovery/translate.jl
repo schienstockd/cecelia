@@ -17,10 +17,22 @@ end
 Base.@kwdef struct MotifDiscoveryParams
     pops::Vector{String}   = String[]
     hmmState::Vector{String} = String[]   # empty → the only `live.cell.hmm.state.*` column present
-    windowSize::Int        = 8
+    windowSize::Int        = 8          # detections, from `windowMin` at the images' interval (`_motif_window`)
     topK::Int              = 100
     numClasses::Int        = 3
     resolutionLocked::Bool = false
+end
+
+# The one window every image shares, in detections, with its log line — or `(nothing, error)`. The images
+# are pooled into one matrix profile, so a window in minutes needs one frame interval (within 1%); one
+# saved in frames ran over any mix and still does.
+function _motif_window(task, params::AbstractDict, intervals::AbstractVector{<:Real})
+    lo, hi = extrema(intervals)
+    in_minutes = !haskey(params, string(_spec_param(task, "windowMin")["framesKey"]))
+    in_minutes && hi > lo * 1.01 &&
+        return (nothing, "images have different frame intervals ($(_interval_label(lo)) to $(_interval_label(hi))) — run each interval on its own")
+    r = time_param_frames(task, "windowMin", params, lo)
+    (r.frames, r.note)
 end
 
 _motif_pops(params)::Vector{String} = _str_list(params, "pops")

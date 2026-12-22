@@ -15,7 +15,7 @@
 
 # Units a param label may end with — "Max search radius (µm)" → 10 µm. Anything else in brackets is
 # not a unit ("Number of regions (k-means)").
-const _MR_UNITS = ("µm", "µm²", "µm³", "°", "frames", "min", "s", "px", "%")
+const _MR_UNITS = ("µm", "µm²", "µm³", "µm/min", "µm/frame", "°", "frames", "timepoints", "min", "s", "px", "%")
 const _MR_TIGHT_UNITS = ("°", "%")
 
 function _mr_unit(p)::String
@@ -205,6 +205,28 @@ function _mr_values(fn::AbstractString, entries, idx::Dict{String,Any})
     vals, groups, first_ix
 end
 
+# A slot whose setting was saved in frames before it was in minutes (`framesKey`) says what ran: the
+# stored number in its old unit (`time_param_frames` runs it over the minutes value). Returns the key to
+# read and the spec naming its unit; a setting with no stored frames is itself.
+function _mr_ran_slot(k::AbstractString, p, vals::AbstractDict, disputed::AbstractDict)
+    fk = p isa AbstractDict ? string(something(get(p, "framesKey", nothing), "")) : ""
+    (isempty(fk) || !(haskey(vals, fk) || haskey(disputed, fk))) && return (String(k), p)
+    unit = get(p, "unit", "") == "um/min" ? "µm/frame" : get(p, "timeAs", "") == "points" ? "timepoints" : "frames"
+    q = Dict{String,Any}("label" => "$fk ($unit)")
+    haskey(p, "maxFrames") && (q["maxFrames"] = p["maxFrames"])   # a stored value above it ran at it
+    (fk, q)
+end
+
+# The frames a minutes setting is held to on every image (`minFrames`/`maxFrames`), said beside it: at a
+# long interval that bound, not the minutes, is what ran.
+function _mr_frame_bounds(p)::String
+    (p isa AbstractDict && get(p, "unit", "") == "min") || return ""
+    lo, hi = get(p, "minFrames", nothing), get(p, "maxFrames", nothing)
+    unit = get(p, "timeAs", "") == "points" ? "timepoints" : "frames"
+    lo !== nothing && hi !== nothing ? " (within $(lo)–$(hi) $unit)" :
+        lo !== nothing ? " (never under $lo $unit)" : hi !== nothing ? " (never over $hi $unit)" : ""
+end
+
 _mr_template(spec) = (t = spec isa AbstractDict ? get(spec, "methodsText", nothing) : nothing;
                       t isa AbstractString ? (isempty(t) ? nothing : Any[t]) : t isa AbstractVector ? collect(t) : nothing)
 
@@ -240,10 +262,15 @@ function _mr_methods_text(fn::AbstractString, entries, spread::AbstractDict = Di
         end
         for m in eachmatch(r"\{([A-Za-z0-9_]+)\}", text)
             k = String(m.captures[1])
-            p = get(idx, k, nothing)
-            filled = haskey(disputed, k) ? _mr_spread_text(disputed[k], p) :
-                     haskey(vals, k) && !_hp_empty(vals[k]) ? _mr_value_text(vals[k], p) : nothing
+            sk, p = _mr_ran_slot(k, get(idx, k, nothing), vals, disputed)
+            # some images ran the setting in frames, others in minutes: no one unit says both
+            sk != k && any(((v, _),) -> v === nothing, get(disputed, sk, ())) && return nothing
+            hi = sk != k ? get(p, "maxFrames", nothing) : nothing
+            ran(v) = hi !== nothing && v isa Real ? min(v, hi) : v
+            filled = haskey(disputed, sk) ? _mr_spread_text([(ran(v), n) for (v, n) in disputed[sk]], p) :
+                     haskey(vals, sk) && !_hp_empty(vals[sk]) ? _mr_value_text(ran(vals[sk]), p) : nothing
             filled === nothing && return nothing
+            filled *= _mr_frame_bounds(p)
             text = replace(text, "{$k}" => filled)
         end
         print(out, text)

@@ -296,7 +296,7 @@ export parse_chain_scope, parse_chain_barrier_policy
 export NODE_PENDING, NODE_QUEUED, NODE_RUNNING, NODE_DONE, NODE_FAILED, NODE_CANCELLED, NODE_SKIPPED, NODE_WAITING
 export parse_chain_node_status
 export load_chain_template, save_chain_template!, load_template_from_cache
-export validate_chain_template, ChainTemplateError, chain_template_from_raw, chain_root_ids
+export validate_chain_template, ChainTemplateError, chain_template_from_raw, chain_root_ids, complete_template_frames!
 export load_chain_run
 export run_chain
 export continue_chain_node!, continue_parked_on_disk!, chain_run_parked_here, task_manual, manual_check

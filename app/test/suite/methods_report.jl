@@ -60,7 +60,9 @@ end
     @test occursin("3-state hidden Markov model", md)
     @test !occursin("2-state", md) && !occursin("6-state", md)
     # prose, not a log: the template's words and units, not `key=value`
-    @test occursin("maximum search radius 10 µm", md) && !occursin("maxSearchRadius", md)
+    @test occursin("maximum speed 10 µm/frame", md) && !occursin("maxSearchRadius", md)
+    # this log predates the minutes settings: what ran is its stored frames, not the new defaults
+    @test !occursin("µm/min, gaps", md) && occursin(r"gaps of up to \d+ frames?, tracks of at least \d+ timepoints", md)
     # the step Claude started names the recorded model, in its sentence and in the AI section
     # (the clustering's run-log env follows: the CPU it ran on and its seed)
     @test occursin("(started by Claude ($model); run on the CPU, random seed 0)", md)

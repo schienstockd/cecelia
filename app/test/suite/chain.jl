@@ -101,7 +101,7 @@ end
     # If this ever fails, Claude is forced to restate every default, which is the bug.
     @test validate_chain_template(
         tpl([node("n1", "tracking.bayesian_tracking";
-                  params=Dict{String,Any}("maxSearchRadius"=>35))], ChainEdge[])) === nothing
+                  params=Dict{String,Any}("maxSpeed"=>35))], ChainEdge[])) === nothing
     @test validate_chain_template(tpl([node("n1", "importImages.remove")], ChainEdge[])) === nothing
 
     bad(t) = @test_throws ChainTemplateError validate_chain_template(t)
@@ -127,7 +127,7 @@ end
             [ChainEdge("n1", "n2"), ChainEdge("n2", "n1")]))
     bad(tpl([ok_node("n1")], ChainEdge[]; starts=["ghost"]))        # startTargets must be a node
     bad(tpl([node("n1", "tracking.bayesian_tracking";               # param out of spec range
-                  params=Dict{String,Any}("maxLost"=>9999))], ChainEdge[]))
+                  params=Dict{String,Any}("minDurationMin"=>-1))], ChainEdge[]))
 
     # A configured pool name and the inherit-from-spec empty string are both fine
     @test validate_chain_template(

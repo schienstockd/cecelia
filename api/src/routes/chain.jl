@@ -24,12 +24,16 @@ function api_chains_get(req::HTTP.Request)
     path  = joinpath(_chains_dir_for_project(uid), "$(name).json")
     isfile(path) || return 404, JSON3.write((; error="Chain not found: $name"))
     # Return raw JSON — the template may contain extra fields (e.g. whiteboard positions)
-    # that the frontend added; preserve them verbatim. The one exception is a node pool that has since
+    # that the frontend added; preserve them verbatim. Two exceptions: a chain from before time settings
+    # were minutes gets the frame settings it left out written down (`complete_template_frames!`), so the
+    # form shows what runs and saves it; and a node pool that has since
     # been renamed (`network` → `hpc`): the editor's pool select offers only live pools, so the old
     # name would render blank. Only then is the document re-serialised.
     raw = read(path, String)
     doc = try json_native(JSON3.read(raw)) catch; nothing end
-    (doc isa AbstractDict && Cecelia.rename_template_pools!(doc)) || return 200, raw
+    doc isa AbstractDict || return 200, raw
+    changed = Cecelia.rename_template_pools!(doc) | complete_template_frames!(doc)
+    changed || return 200, raw
     200, JSON3.write(doc)
 end
 
@@ -268,8 +272,16 @@ function api_chains_save(body_bytes::Vector{UInt8})
     prior = isfile(path) ? (try read_ccid_raw(path) catch; Dict{String,Any}() end) : nothing
     um_scaled = prior === nothing || get(prior, Cecelia.CHAIN_UM_STAMP, false) === true ||
                 isempty(get(tmpl, :nodes, get(tmpl, "nodes", [])))
+    # Its frame settings, by contrast, are written down: the GET gave them to the canvas, and a body that
+    # never read them gets them here, so the saved file is stamped (`CHAIN_MIN_STAMP`).
+    out = Dict{String,Any}(String(k) => json_native(v) for (k, v) in tmpl)
+    out[Cecelia.CHAIN_MIN_STAMP] = prior === nothing || get(prior, Cecelia.CHAIN_MIN_STAMP, false) === true
+    # a node the stored file lacks was added since, in minutes: one naming no time setting is not an old one
+    ids(doc) = Set{String}(string(get(n, "id", "")) for n in something(get(doc, "nodes", nothing), []) if n isa AbstractDict)
+    complete_template_frames!(out; added = prior === nothing ? () : setdiff(ids(out), ids(prior)))
+    out[Cecelia.CHAIN_MIN_STAMP] = true
     template = try
-        t = chain_template_from_raw(tmpl; name = name, um_scaled)
+        t = chain_template_from_raw(out; name = name, um_scaled)
         # the STORED name, not the document's — a repaired name must not reach the filename unrepaired
         ChainTemplate(name, t.nodes, t.edges, t.start_targets)
     catch e
@@ -281,7 +293,6 @@ function api_chains_save(body_bytes::Vector{UInt8})
     # says so out loud, as a dot the user can see. Rejecting would break that documented mode and
     # hard-fail every chain saved before this route validated (two in the MERTK project alone).
     # Only this one field is ever rewritten; everything else is written back as it arrived.
-    out = Dict{String,Any}(String(k) => v for (k, v) in tmpl)
     out["name"] = name   # the stored (possibly repaired) name — the field must match the filename
     um_scaled ? (out[Cecelia.CHAIN_UM_STAMP] = true) : delete!(out, Cecelia.CHAIN_UM_STAMP)
     if isempty(template.start_targets)

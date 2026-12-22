@@ -219,6 +219,8 @@ function scale_spec_defaults!(spec::AbstractDict, scale::Real; seen::Base.IdSet{
         _is_length_param(p) && (found = true)
         if !(p in seen)
             push!(seen, p)
+            get(p, "framesDefault", nothing) === nothing || get(p, "framesKey", nothing) === nothing ||
+                (p["framesDefault"] = _scaled_default(_old_frames_spec(p), p["framesDefault"], scale))
             haskey(p, "default") && (p["default"] = _scaled_spec_default(p, p["default"], scale))
             tbl = get(p, "entryDefaults", nothing)
             tbl isa AbstractVector && (p["entryDefaults"] = Any[e isa AbstractDict ?
@@ -246,7 +248,8 @@ function legacy_um_params(task::CciaTask, params::AbstractDict)::Dict{String,Any
                                     um_scale = 1.0, only = _is_length_param)
     flat = _flatten_sections(task, p)
     filled = _apply_spec_defaults(task, flat; um_scale = 1.0, only = _scales_with_image)
-    added = [k for k in keys(filled) if !haskey(flat, k)]
+    # …and an old µm default the node ran with (`OLD_DEFAULT`) is ×1 too
+    added = [k for k in keys(filled) if !haskey(flat, k) || (flat[k] == OLD_DEFAULT && filled[k] != OLD_DEFAULT)]
     isempty(added) && return p
     p = copy(p)
     for k in added
