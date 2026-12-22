@@ -574,10 +574,6 @@ class AllowlistTest(_IssuesFixture):
         self.assertEqual([c[:2] for c, _ in self.github.calls], [["api", "user"], ["issue", "lock"]])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CloseLandedTest(_IssuesFixture):
     """The nightly settle (`--landed`): an issue whose fix is on main closes that night, not at the weekly
     pass, and reopens the night verify finds the bug still live."""
@@ -667,3 +663,7 @@ class CloseLandedTest(_IssuesFixture):
         n = len(self.github.writes())
         self.assertEqual(self.settle(record, self.landed("fanout-b1"), dry=True)["closed"], ["fanout-b1"])
         self.assertEqual((len(self.github.writes()), json.dumps(record, sort_keys=True)), (n, before))
+
+
+if __name__ == "__main__":
+    unittest.main()
