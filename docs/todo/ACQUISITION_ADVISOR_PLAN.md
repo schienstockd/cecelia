@@ -22,7 +22,10 @@ Evident FV4000.
   - `import.channel_saturated` — clipping at the detector ceiling: `info` whenever detected, `warn`
     from `_SATURATION_WARN_SIGNAL_FRAC = 1e-2`, a deliberate smoke alarm, set when the worst seen was
     0.007 % of signal voxels (4 of 9 real movies clip a channel); worst since 0.19 %, still below it. Per-cell clipping is
-    deferred until segmentation is dependable (`docs/FUTURE.md` → *Flag clipping per CELL*).
+    counted at measure time: `measure.cells_clipped` (`app/src/qc/clipped_cells.jl`, per-cell obs
+    `clipped_voxels_<c>`; `docs/DATAMODEL.md` → *Feature names*) — built once the maintainer lifted the
+    wait on dependable segmentation (2026-12: a per-cell count helps even with imperfect labels). Its
+    cohort metric `maxClippedCellFrac` is what a calibration of the import `warn` level could use.
   - `import.photon_limited` — high zero fraction.
   - Cohort comparison: `nChannelsSaturated` / `maxClippedSignalFrac` per set (`qc_cohort.jl`).
 - **Bleed-through** is estimated by AF correction (`maxBleedthrough`, `cleanupImages.afCorrect`) —

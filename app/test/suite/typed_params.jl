@@ -418,7 +418,8 @@ end
             "refPops" => "T/tracked", "calcAnisotropy" => true,
             "fibreChannels" => ["SHG"], "anisotropySource" => "channel",
             "structureTensorSigmaUm" => 5.0, "anisotropyBoxUm" => 3.0,
-            "integrateTime" => true))
+            "integrateTime" => true, "intensityChannels" => ["SHG", "GFP"]))
+        @test p.intensityChannels == ["SHG", "GFP"]   # names, resolved in the handler
         @test p.refPops == "T/tracked"
         @test p.calcAnisotropy === true
         @test p.fibreChannels == ["SHG"]
@@ -431,6 +432,7 @@ end
         @test p.refPops == "NONE"                # default: skeletonise whole segmentation
         @test p.calcAnisotropy === false
         @test p.anisotropySource == "skeleton"
+        @test isempty(p.intensityChannels)       # default: no per-branch intensities
     end
 
     # SegmentCorrect — same JSON-string trackOps pattern as tracking.correct.

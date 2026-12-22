@@ -5,7 +5,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -13,6 +13,26 @@ export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 /** Short commit of the checkout, for stamps; '?' outside git. */
 export function commit() {
   try { return execFileSync('git', ['-C', repo, 'rev-parse', '--short=9', 'HEAD'], { encoding: 'utf-8' }).trim() } catch { return '?' }
+}
+
+/** The newest commit of main this checkout holds, for stamps that outlive the branch: a squash merge drops
+ *  the branch's own commits. The checkout's commit when there is no origin/main. */
+export function mainCommit() {
+  try { return execFileSync('git', ['-C', repo, 'merge-base', 'HEAD', 'origin/main'], { encoding: 'utf-8' }).trim().slice(0, 9) } catch { return commit() }
+}
+
+/** The app version as tools outside Julia read it: frontend/package.json, kept in step with
+ *  app/Project.toml by a testset (app/src/config.jl → cecelia_version). */
+export function version() {
+  return JSON.parse(readFileSync(join(repo, 'frontend', 'package.json'), 'utf-8')).version ?? '?'
+}
+
+/** The version a screen shows: `0.3.0+` when the checkout is past the released 0.3.0, so a stamp does not
+ *  promise that release something only main has. */
+export function screenVersion() {
+  const v = version()
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  try { return +git('rev-list', '--count', `v${v}..HEAD`) ? `${v}+` : v } catch { return v }   // no such tag: this version is being cut
 }
 
 export const { chromium } = createRequire(join(repo, 'frontend', 'package.json'))('playwright-core')

@@ -129,6 +129,15 @@ export function filterSeriesToPopType<T extends { popType: string }>(series: T[]
   return series.filter(s => s.popType === popType)
 }
 
+/** The picks a slot's plot draws, and the family it draws them as: narrowed to the family it resolves to
+ *  when it declares any (`spec`), all of them otherwise. */
+export function drawnPicks<T extends { popType: string }>(spec: PopTypeSpecLike | null, chosen: string | undefined,
+                                                          series: T[]): { popType?: string; picks: T[] } {
+  if (!spec) return { picks: series }
+  const popType = resolvePopType(spec, chosen)
+  return { popType, picks: filterSeriesToPopType(series, popType) }
+}
+
 /**
  * Migration for canvases persisted before the collapse: the four per-popType population-summary specs
  * are gone, so a stored `specId` maps to the one surviving spec plus the pop type it used to mean.

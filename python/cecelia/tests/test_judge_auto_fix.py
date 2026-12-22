@@ -1059,7 +1059,7 @@ class WorkTest(_AutoFixture):
             _, out = self.work(_answer(), {"tags": []}, touch="a.py")
         self.assertNotIn("the next run checks the PR again", out)
         self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["stage"], "pr")
-        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1")
+        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
     def test_a_real_failure_beside_a_lost_job_still_goes_to_the_agent(self):
         self.views = [{"statusCheckRollup": [_check("py", "FAILURE", job=7), _check("mac", "FAILURE")],
@@ -1096,7 +1096,7 @@ class WorkTest(_AutoFixture):
         self.assertIn("`a.py`", self.prompts[2][0])   # the conflicted files
         self.assertIn(["git", "commit", "--no-edit"], self.calls)   # the merge commit
         self.assertIn("green and mergeable", out)
-        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1")
+        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
     def test_a_resolution_that_strays_beyond_the_conflicted_files_is_not_committed(self):
         # a merge commit skips recital: the agent may touch only what conflicted
@@ -1113,9 +1113,9 @@ class WorkTest(_AutoFixture):
             brief = self.rv.fix_brief(self.record, self.record["bugs"][0])
         self.assertIn("Its PR: https://github.com/o/r/pull/9", brief)
         self.assertTrue(row["reason"].startswith("Stopped at its PR https://github.com/o/r/pull/9: resolving"))
-        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1")
+        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
-    def test_a_weekly_limit_while_fixing_ci_hands_the_pr_back(self):
+    def test_a_weekly_limit_while_fixing_ci_leaves_the_pr_for_the_next_run(self):
         self.views = [self.RED]
         tree = self.main.parent / "cecelia-fix-fanout-b1"
         session = self.limited(_answer(), {"tags": []})
@@ -1129,9 +1129,54 @@ class WorkTest(_AutoFixture):
             self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out, session=touched,
                              sh=self.sh(), path=self.log, auto_log=self.auto)
         row = self.rv.read_auto(self.auto)["fanout-b1"]
-        self.assertEqual((row["outcome"], row["stage"], row["tree"]), ("left", "pr", str(tree)))
+        # stage `limit`, not `pr`: its fix is done, so the next run goes on from the PR (`resume_at_pr`)
+        self.assertEqual((row["outcome"], row["stage"], row["tree"]), ("left", "limit", str(tree)))
         self.assertIn("usage limit while fixing CI", out.getvalue())
+        self.assertIn("the next --auto run goes on from https://github.com/o/r/pull/9", out.getvalue())
+        self.assertNotIn("back in your judge-review queue", out.getvalue())
+        self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto),
+                         [([self.record["bugs"][0]], tree, "https://github.com/o/r/pull/9")])
         shutil.rmtree(tree)
+
+    def test_a_recital_cut_off_by_a_weekly_limit_after_the_pr_leaves_it_for_the_next_run(self):
+        # CI red, the CI fix staged, its recital cut off by a limit the run can't wait out
+        errored = ("_Fanout audit (evidence):_\n\n> **RECITAL SCRIPT ERROR** — claude exited 1; stdout:\n"
+                   "You've hit your org's monthly spend limit · your 5-hour limit resets 7:10am\n\n"
+                   "_Recital stamp: fix-fanout-b1@aaaaaaaaaaaa_\n")
+        bodies = iter([RECITAL])
+        inner = self.sh()
+
+        def sh(argv, cwd, **kw):
+            done = inner(argv, cwd, **kw)
+            if len(argv) > 1 and str(argv[1]).endswith("recital.py"):
+                done = subprocess.CompletedProcess(argv, 0, next(bodies, errored), "")
+            return done
+        self.views = [self.RED]
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        fixed = {"outcome": "fixed", "title": "fix: codeql", "summary": "Read the template block."}
+        out = io.StringIO()
+        with mock.patch.object(self.af, "wait_for_reset", return_value=False), \
+                self.assertRaises(self.af.RateLimited):
+            self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,
+                             session=self.session(_answer(), {"tags": []}, fixed), sh=sh, path=self.log,
+                             auto_log=self.auto)
+        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        self.assertEqual((row["stage"], row["pr_url"]), ("limit", "https://github.com/o/r/pull/9"))
+        self.assertEqual(len(self.messages), 1)   # the CI fix is not committed: the next run's recital does it
+        shutil.rmtree(tree, ignore_errors=True)
+
+    def test_a_limit_before_the_pr_stays_a_staged_stop(self):
+        out = io.StringIO()
+        errored = ("_Fanout audit (evidence):_\n\n> **RECITAL SCRIPT ERROR** — claude exited 1; stdout:\n"
+                   "You've hit your weekly limit\n\n_Recital stamp: fix-fanout-b1@aaaaaaaaaaaa_\n")
+        with mock.patch(f"{__name__}.RECITAL", errored), \
+                mock.patch.object(self.af, "wait_for_reset", return_value=False), \
+                self.assertRaises(self.af.RateLimited):
+            self.af.work_one(self.record, [self.record["bugs"][0]], main=self.main, out=out,
+                             session=self.session(_answer()), sh=self.sh(), path=self.log, auto_log=self.auto)
+        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["stage"], "staged")
+        self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [])
+        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
     def test_still_red_after_its_rounds_goes_back_to_the_owner_with_the_pr(self):
         self.views = [self.RED]
@@ -1141,7 +1186,7 @@ class WorkTest(_AutoFixture):
         row = self.rv.read_auto(self.auto)["fanout-b1"]
         self.assertEqual((row["outcome"], row["stage"]), ("left", "pr"))
         self.assertEqual(self.rv.read_reviews(self.log), [])   # not answered: back in the queue
-        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1")
+        shutil.rmtree(self.main.parent / "cecelia-fix-fanout-b1", ignore_errors=True)
 
     def test_a_failed_push_briefs_f_on_the_commit_not_a_staged_diff(self):
         tree = self.main.parent / "cecelia-fix-fanout-b1"
@@ -1338,6 +1383,28 @@ class ResumeTest(_AutoFixture):
                     (tree / path).write_text(before, encoding="utf-8")
         self.assertIn("isn't on branch", self.af.resume_problem(tree, "fix-other", self.main, self.af.default_sh))
 
+    def test_a_tree_stopped_at_its_open_pr_goes_on_only_with_nothing_unpushed(self):
+        tree = self.git_tree()
+        run = lambda *a: subprocess.run(["git", *a], cwd=str(tree), check=True,   # noqa: E731
+                                        capture_output=True, text=True, encoding="utf-8")
+        run("update-ref", "refs/remotes/origin/fix-fanout-b1", "HEAD")   # its PR's head, pushed
+        state = {"state": "OPEN"}
+
+        def sh(argv, cwd, **kw):   # git for real; `gh pr view` says what `state` holds
+            if argv[:3] == ["gh", "pr", "view"]:
+                return subprocess.CompletedProcess(argv, 0, json.dumps(state), "")
+            return self.af.default_sh(argv, cwd, **kw)
+        problem = lambda: self.af.pr_resume_problem(tree, "fix-fanout-b1", "u9", self.main, sh)   # noqa: E731
+        self.assertIsNone(problem())   # uncommitted work: the follow-up the limit cut off
+        state["state"] = "CLOSED"
+        self.assertEqual(problem(), "its PR is closed")
+        state["state"] = "OPEN"
+        run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "local")
+        self.assertEqual(problem(), "it has commits its PR lacks")
+        run("update-ref", "refs/remotes/origin/fix-fanout-b1", "HEAD")
+        self.assertIsNone(problem())   # nothing uncommitted either: it goes on to the PR's CI
+        self.assertIn("isn't on branch", self.af.pr_resume_problem(tree, "fix-other", "u9", self.main, sh))
+
     def test_resumable_takes_a_stopped_bundle_by_its_rows_and_worktree(self):
         bugs = self.record["bugs"]
         row = lambda b, ts, **kw: {"ts": ts, "record": self.record["date"], "ref": b["id"], "key": b["key"],   # noqa: E731
@@ -1388,6 +1455,114 @@ class ResumeTest(_AutoFixture):
         self.work({**_answer(), "bugs": [{"key": "B1", "outcome": "fixed", "reason": "because"}]},
                   {"tags": []})
         self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "fixed")
+
+
+class ResumeAtPrTest(_AutoFixture):
+    """A fix the usage limit stopped at its open PR (stage `limit`) goes on from there, once."""
+    PR = "https://github.com/o/r/pull/9"
+    RED = {"statusCheckRollup": [_check("py", "FAILURE", job=7)], "mergeable": "MERGEABLE"}
+
+    def row(self, b, ts="2026-12-20T18:19:46Z", **kw):
+        return {"ts": ts, "record": self.record["date"], "ref": b["id"], "key": b["key"], "outcome": "left",
+                "reason": "Stopped at its PR: usage limit.", "pr_url": self.PR, "stage": "limit",
+                "tree": str(self.main.parent / "cecelia-fix-bundle-fanout-b1"), **kw}
+
+    def test_resumable_at_pr_takes_limit_stops_by_pr_once(self):
+        bugs = self.record["bugs"]
+        for r in (self.row(bugs[0]), self.row(bugs[1]), self.row(bugs[2], stage="pr")):   # `pr`: the owner's
+            self.rv.append_auto(r, self.auto)
+        tree = self.main.parent / "cecelia-fix-bundle-fanout-b1"
+        self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [])   # no worktree
+        tree.mkdir()
+        self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [(bugs[:2], tree, self.PR)])
+        held = self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto(self.auto))
+        self.assertLessEqual({"B1", "B2"}, held)   # not on the owner's queue while the next run has it
+        for b in bugs[:2]:
+            self.rv.append_auto(self.row(b, ts="2026-12-21T01:00:00Z", resumed=True), self.auto)
+        self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [])
+        held = self.rv.queued_for_auto(self.record, [], tried=self.rv.read_auto(self.auto))
+        self.assertFalse({"B1", "B2"} & held)   # tried once: the owner's now
+
+    def resume(self, session):
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        tree.mkdir(exist_ok=True)
+        out = io.StringIO()
+        with mock.patch.object(self.af, "pr_resume_problem", return_value=None), \
+                mock.patch.object(self.af, "surface_strays", return_value=([], [])):
+            spent = self.af.resume_at_pr(self.record, [self.record["bugs"][0]], tree, self.PR, main=self.main,
+                                         out=out, session=session, sh=self.sh(), path=self.log, auto_log=self.auto)
+        return tree, spent, out.getvalue()
+
+    def recap(self):
+        return {**_answer(), "title": "fix(test): read the template block", "summary": "CodeQL: no regex strip."}
+
+    def test_the_cut_off_follow_up_goes_through_recital_onto_the_pr(self):
+        _, spent, out = self.resume(self.session(self.recap(), {"tags": ["[fanout-x1: fixed_pre_commit]"]}))
+        self.assertIn(f"opened {self.PR}", self.prompts[0][0])   # the recap knows it is at its PR
+        self.assertIn(["pixi", "run", "recital"], [c[:3] for c in self.calls])
+        self.assertFalse(any(c[:3] == ["gh", "pr", "create"] for c in self.calls))
+        self.assertEqual(len(self.messages), 1)
+        self.assertTrue(self.messages[0].startswith("fix(test): read the template block\n"))
+        self.assertIn(f"Unattended follow-up on {self.PR}", self.messages[0])
+        self.assertIn("[fanout-x1: fixed_pre_commit]", self.messages[0])
+        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        self.assertEqual((row["outcome"], row["pr_url"], row.get("resumed")), ("fixed", self.PR, True))
+        self.assertIn(f"green and mergeable: {self.PR}", out)
+        self.assertEqual(spent, 3.0)
+
+    def test_with_nothing_uncommitted_it_goes_straight_to_the_prs_ci(self):
+        self.porcelain = ""
+        _, _, out = self.resume(self.session(self.recap()))
+        self.assertFalse(any(c[:2] in (["git", "commit"], ["git", "push"]) for c in self.calls))
+        self.assertNotIn(["pixi", "run", "recital"], [c[:3] for c in self.calls])
+        self.assertEqual(self.rv.read_auto(self.auto)["fanout-b1"]["outcome"], "fixed")
+        self.assertIn(f"on from its PR {self.PR}", out)
+
+    def test_stopped_by_the_limit_again_it_is_the_owners(self):
+        self.porcelain, self.views = "", [self.RED]
+        inner = self.session(self.recap())
+        calls = iter([inner])
+
+        def session(prompt, cwd, schema, **kw):   # the recap answers; the CI fix hits the limit
+            run = next(calls, None)
+            if run is None:
+                raise self.af.RateLimited("You've hit your limit · resets 1:40am")
+            return run(prompt, cwd, schema, **kw)
+        with self.assertRaises(self.af.RateLimited):
+            self.resume(session)
+        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        self.assertEqual((row["stage"], row.get("resumed")), ("pr", True))
+        self.assertEqual(self.af.resumable_at_pr(self.record, self.main, self.auto), [])
+
+    def test_a_failed_recap_keeps_it_at_its_pr_for_f(self):
+        tree, _, out = self.resume(self.session(None))
+        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        self.assertEqual((row["stage"], row["pr_url"], row["tree"]), ("pr", self.PR, str(tree)))
+        self.assertIn("[f] there opens a session", out)
+
+    def test_a_problem_hands_it_to_the_owner_untouched(self):
+        tree = self.main.parent / "cecelia-fix-fanout-b1"
+        tree.mkdir()
+        out = io.StringIO()
+        with mock.patch.object(self.af, "pr_resume_problem", return_value="its PR is merged"):
+            spent = self.af.resume_at_pr(self.record, [self.record["bugs"][0]], tree, self.PR, main=self.main,
+                                         out=out, session=self.session(), sh=self.sh(), path=self.log,
+                                         auto_log=self.auto)
+        self.assertIsNone(spent)
+        row = self.rv.read_auto(self.auto)["fanout-b1"]
+        self.assertEqual((row["stage"], row.get("resumed")), ("pr", True))
+        self.assertIn("not resumed at", out.getvalue())
+
+    def test_resume_limited_starts_none_past_the_deadline(self):
+        self.rv.append_auto(self.row(self.record["bugs"][0]), self.auto)
+        (self.main.parent / "cecelia-fix-bundle-fanout-b1").mkdir()
+        with mock.patch.object(self.af, "resume_at_pr", return_value=1.0) as went:
+            self.assertEqual(self.af.resume_limited(self.record, self.main, out=io.StringIO(), until=10.0,
+                                                    clock=lambda: 11.0, auto_log=self.auto), 0.0)
+            went.assert_not_called()
+            self.assertEqual(self.af.resume_limited(self.record, self.main, out=io.StringIO(), until=10.0,
+                                                    clock=lambda: 9.0, auto_log=self.auto), 1.0)
+            went.assert_called_once()
 
 
 class AutoMergeTest(_AutoFixture):

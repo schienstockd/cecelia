@@ -1,6 +1,8 @@
 # Methods ↔ code audit: does the text describing a step match the code that runs it?
 
-**Status:** planning (2026-12-20). P0 starts when this plan merges. Branch `docs/methods-code-audit-plan`.
+**Status:** P0 built (2026-12-21): `afCorrect` audited ([entry](../validation/runs/2026-12-21-methods-audit-af-correct.md)),
+`scripts/methods_audit_stale.py` reports stale audits. **P1 next** (`drift_correct`). What P0 taught is under
+*Lessons from P0*.
 
 ## Goal
 
@@ -25,7 +27,7 @@ Cecelia's version of "the paper" is the text it generates for the user's paper.
   still describes the code. A template edit and a code edit are separate changes. The existing test
   (`app/test/suite/methods_report.jl` → *every built-in methodsText names real params*) checks that the slots are
   real params. It doesn't check what the sentence says.
-- **Most steps have no stated method.** 22 of the 70 task specs carry `methodsText`. The rest
+- **Most steps have no stated method.** Before P0, 23 of the 69 task specs carried `methodsText`. The rest
   appear in a report as a plain sentence built from changed parameters. `afCorrect` is one of those:
   its report line names the parameters and none of the behaviour the AF audit found. That behaviour
   includes zeroing voxels, eating the dim rim of cells, depending on detector gain, and choosing a
@@ -77,7 +79,7 @@ an audit reads code and runs nothing. A C3 test it adds is cited by name instead
 Drift becomes an issue, or a fix in the same PR when it changes no output (Decision 6). Unstated behaviour becomes a text
 edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is written in the audit PR, from the code.
 
-## Decisions (2026-12-20, proposed; locked when the maintainer accepts)
+## Decisions (2026-12-20, locked: the maintainer approved running the plan autonomously)
 
 1. **Triggered by change, not run on everything.** An audit goes stale when one of its hashed
    inputs changes: a function it read, or a spec field. It does not go stale on any edit to a file it
@@ -87,7 +89,7 @@ edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is writ
    subtraction to `_af_subtract`. Spec fields are listed because the text and the defaults live
    there, not in code.
    - **The script reuses the function spans `scripts/mutate_changed.py` already computes**
-     (`py_funcs` for Python, `jl_owners` / `jl_names` for Julia). It doesn't add a third parser.
+     (`py_spans`, which `py_funcs` now wraps, for Python; `jl_owners` for Julia). It doesn't add a third parser.
    - It **reports and doesn't fail** CI, because failing on every edit to an audited step would teach
      people to ignore it.
    - **The release sweep prints the stale audits as a section after its table** (P3). It doesn't
@@ -107,7 +109,9 @@ edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is writ
    VALIDATION_RECORD P2 builds the page; that phase decides whether the page shows audits.
 5. **An agent's drift call is a hypothesis.** A C1 or C2 drift finding is confirmed by a C3 test or by
    pointing at the line, before it becomes an issue. "The text says X, the code at `file:line` does Y"
-   is the minimum.
+   is the minimum. **The entry records every hypothesis**, the ones dropped on checking and the audit's
+   own claims a reviewer later overturned included (its *Hypotheses* table): that table, not the
+   surviving rows, is what the reliability kill criterion counts.
 
 6. **Drift that changes results is an issue, not an audit-PR fix.** When the code, not the text, is
    wrong and fixing it would change a number a user may already have published, the audit PR files
@@ -126,7 +130,9 @@ edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is writ
     `af_correct/{run,translate,qc}.jl` (`af_correct.jl` itself is a 21-line stub), `af_correct_run.py`,
     and the helpers in `correction_utils.py` (`af_bleedthrough_alphas`, `af_correct_frame`) and
     `coloc_utils.py`. `translate.jl` matters: a channel listed both as competitor and as AF reference
-    is kept as reference, and channel names that no longer exist are dropped without notice. Include
+    is kept as reference. (This plan first said channel names that no longer exist are dropped without
+    notice, after a docstring. P0 found the form prunes them before a run, with an advisory, or refuses the run when
+    that would empty a picker (a corrected channel the image lacks), and a backend caller that sends one gets the run stopped by name, `channel_index`.) Include
     what the audit found, the zeroing and the `exclusive` estimator choice among them.
   - C1: check the `purpose` ("Remove autofluorescence and bleedthrough shared across channels"), the
     parameter labels and both citations against the code.
@@ -160,14 +166,52 @@ edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is writ
   changes a function an audit lists prints "audit stale: <task>, re-run C1/C2". The check is advisory,
   like the licence check.
 
+## Lessons from P0 (2026-12-21)
+
+- **Docstrings drift too, and the plan inherited one.** Two of the three text drifts P0 found were in
+  comments or docstrings, not in the Methods text: a stale-name claim this plan had copied from
+  `translate.jl`, and an `envelope_slope` docstring telling callers to gate on R² when neither of its
+  two callers does. C2 reads the code a docstring describes, not the docstring.
+- **The text states numbers that live in constants.** The AF text names the 0.005 floor, 6–8 robust
+  SD and the smoothing σ, all module constants. `mutate_changed.py`'s Python spans covered functions
+  only, so `py_spans` now covers top-level assignments too, and an audit lists every constant its text
+  states as an input.
+- **Julia spans run to the next definition.** `jl_owners` gives a definition every line up to the next
+  column-0 definition, so a docstring above the NEXT function counts as this one's, and a
+  `Base.@kwdef struct` belongs to whatever precedes it (list that owner). Accepted noise; the script
+  drops blank and comment-only lines, so a whole-line comment edit never makes an audit stale; a
+  trailing comment or a docstring edit does (false stale, safe — the reader re-checks and re-hashes).
+- **"Stated elsewhere" needs an area doc, and cleanup had none.** P0 opened `docs/CLEANUP.md` (one
+  section per audited step); P1 adds `drift_correct` there.
+- **The renderer had its own drift.** A template naming no param of a repeatable group still got "the
+  run had N entries … the first is stated" appended; fixed in `methods_text.jl`, pinned in
+  `methods_report.jl`. A step with per-entry structure (AF's channel roles) states the method, and the
+  parameter table carries the entries.
+- **The audit's own claims need the second reader.** Of 9 hypotheses P0 recorded, 5 held as drift,
+  1 was dropped on checking (the "different cell types" flag, by design), and 3 were the audit's own
+  wrong claims, overturned by the commit's reviewers: "a stale channel name is never skipped" (the form
+  prunes it), a "match" on float images that was drift (no background is subtracted, #3221), and
+  "sampled on a regular grid" for a fit that samples only the start of a 1–2× frame (#3246).
+  Decision 5 now makes the entry record all of them, because a self-confirmed table can't fail the
+  reliability criterion. By that criterion's two rates (below) P0 stands at 1 of 6 drift calls dropped
+  and 3 of about 30 verdicts overturned. A spec-only audit PR does get a result review
+  (`RESULT_REVIEW.md`'s result paths include `app/src/tasks/*`); whether that reviewer checks a Methods
+  sentence against the code is what P1 watches.
+
 ## Kill / scope criteria
 
-- **If P1 finds no drift and nothing unstated worth writing down, stop.** P0 doesn't count here,
-  because its drift is known in advance. Keep the `methodsText` written in P0 and drop P2 and P3. If
-  P1 is ambiguous (one minor finding, say), audit one more claim-rich step from P2 before deciding.
-- **If the agent reading is unreliable, re-scope.** If more than about half of the C1/C2 drift calls in
-  P0–P1 don't hold up under Decision 5, the audit becomes C3 only: a human lists claims, and tests pin
-  them.
+- **If the agent reading is unreliable, re-scope.** Checked first. Two rates, from each entry's claim
+  rows and *Hypotheses* table (Decision 5), judged on P1 alone (P0's drift was mostly known in advance)
+  and reported pooled with P0 beside it: drift calls that don't hold up (dropped on checking, or
+  overturned) over all drift calls, and verdicts a reviewer overturned (a "match" that was drift
+  counts) over all verdicts, claim rows included. If more than about half of the drift calls don't
+  hold up, or more than about one verdict in five is overturned, the audit becomes C3 only: a human
+  lists claims, and tests pin them. So an agent that calls everything a match and is overturned is
+  recorded as an unreliable reader, not as clean code.
+- **If P1 finds no drift and nothing unstated worth writing down, stop** (once the reading passed the
+  check above). P0 doesn't count here, because its drift is known in advance. Keep the `methodsText`
+  written in P0 and drop P2 and P3. If P1 is ambiguous (one minor finding, say), audit one more
+  claim-rich step from P2 before deciding.
 - **No audit file without its hashes.** An audit nobody can tell is stale is worse than none.
 
 ## Overlaps
@@ -176,7 +220,7 @@ edit or a stated-elsewhere pointer (Decision 7). A missing `methodsText` is writ
   (its Decision 6). This plan is an evaluation. Its outputs land in that registry (Decision 4).
 - [`METHODS_REPORT_PLAN.md`](METHODS_REPORT_PLAN.md) P1 said a missing template would be a test
   failure. On main, the test checks only the slots of the templates that exist. This plan fills
-  templates step by step. Making a missing template fail is left open (below).
+  templates step by step. Making a missing template fail is settled by Decision 8: no ratchet test, revisit after P2.
 - [`AF_CORRECTION_AUDIT.md`](AF_CORRECTION_AUDIT.md) is the measured input to P0.
 
 ## Open for the maintainer

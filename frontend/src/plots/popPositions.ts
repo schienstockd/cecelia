@@ -8,6 +8,8 @@
  */
 import type { SeriesTarget } from './types'
 import { categoricalColours } from './plot'
+import { isTrackFamily } from './popTypeRegistry'
+import { popRowLabels } from '../utils/popName'
 import { roundTicks } from '../utils/niceStep'
 
 /** Floats per cell on the wire: x, y, t, popIdx, value. */
@@ -36,8 +38,10 @@ export function positionPops(input: {
   /** the colour a rail population carries in its gating map, when known */
   colourOf?: (t: SeriesTarget) => string | undefined
 }): PosPop[] {
+  // named like the summary plots' series: `_tracked` by its population, parents where two names clash
+  const names = popRowLabels((input.series ?? []).map(t => ({ vn: t.valueName, path: t.pop })), { tracks: isTrackFamily(input.popType) })
   const raw: { token: string; label: string; colour?: string }[] = input.series?.length
-    ? input.series.map(t => ({ token: popWireToken(t), label: t.pop.split('/').filter(Boolean).pop() ?? t.pop,
+    ? input.series.map((t, i) => ({ token: popWireToken(t), label: names[i]!,
                                colour: input.colourOf?.(t) }))
     : (input.shownPops ?? []).map(p => ({ token: `${input.popType}~${p.path}`, label: p.name, colour: p.colour }))
   const fallback = categoricalColours(raw.length)

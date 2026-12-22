@@ -1872,9 +1872,27 @@ MeasureUtils.measure_from_zarr
       → regionprops_table for morphology (2D: full set; 3D: skimage subset)
       → if extendedMeasures=True: trimesh marching-cubes mesh per cell, crop origin added back
       → per channel: read (+ Gaussian halo, smooth, trim), mean (bincount) or median intensities
-        for the base and each secondary type
+        for the base and each secondary type; on a channel in `clipCeilings`, each cell's voxels
+        at the ceiling (raw values, before the smooth) → obs `clipped_voxels_<c>`
   → concat, sort by (t, label) → AnnData → write .h5ad
 ```
+
+### Clipped cells
+
+The import probe says a channel clipped, as a share of its voxels (`import.channel_saturated`). At
+measure time the handler passes the probe's ceiling (`topValue`, from `intensity_utils.saturation_stats`)
+for each flagged channel as `clipCeilings` (`measure_clip_ceilings`, `app/src/qc/clipped_cells.jl`), and
+each cell's voxels at or above it land in obs `clipped_voxels_<c>` (`docs/DATAMODEL.md`). Only when the
+intensities come from the `default` store — the one the probe measured; a derived image has other values,
+so the run log says the count was skipped. QC then banks one `info` **`measure.cells_clipped`** per
+channel with clipped cells ("17 of 2400 cells have clipped intensity in CD8", by channel name;
+`nCellsClipped` + the column in `detail`) and the metric `maxClippedCellFrac` (the worst channel's share,
+cohort-compared; 0 when the image was checked and nothing clipped). On a movie a "cell" is a cell-frame, as in `nCells`.
+
+**No `warn` level.** There is no basis for one yet: the import's own `warn` level is an uncalibrated smoke
+alarm (`_SATURATION_WARN_SIGNAL_FRAC`), and nobody has measured what share of clipped cells changes a
+gate or a cluster. The relative signal is the cohort comparison of `maxClippedCellFrac`. Add a level,
+with its basis, in `qc/clipped_cells.jl` once real sets show where the share starts to matter.
 
 ### Bounded memory: block ownership
 
@@ -2068,9 +2086,26 @@ in a notebook. Three package accessors (`app/src/anisotropy.jl`) return tidy Dat
 `quiver_df` (the arrows), `branch_segments` (the network), `anisotropy_df` (the per-image scalar,
 across images). Tracks come from `pop_df` — there is no separate accessor. Recipe, and the three
 traps: `docs/NOTEBOOKS.md` → *Structure anisotropy*.
-9. Auto-create one filter pop per unique `branch-type` (`ensure_filter_pop!` under the branch pop
-   map's root) — semantic names (`endpoint-to-endpoint`, `endpoint-to-junction`,
-   `junction-to-junction`, `isolated-cycle`) so pickers show meaningful populations, not integer codes.
+9. Auto-create the branch-type pops as ONE hierarchy (`_ensure_branch_type_pops!`, `branching.jl`):
+   a parent pop named after the skeleton (`/SHG` — every branch, no filter of its own) holding one
+   `branch-type == code` filter pop per code present (`ensure_filter_pop!`), with semantic names
+   (`/SHG/endpoint-to-endpoint`, `…/endpoint-to-junction`, `…/junction-to-junction`,
+   `…/isolated-cycle`) so pickers show meaningful populations, not integer codes. Re-runs are
+   idempotent; a root-level branch-type pop an earlier run created flat is moved under the parent
+   (removed from the root only when it is exactly the auto-created filter and has no children).
+
+**Per-branch channel intensities (`intensityChannels`, *Measure channels*).** Channels picked by NAME
+(resolved with `channel_indices` like `fibreChannels`); each becomes a `mean_intensity_{i}` column in
+the branch sidecar's `X`/`var` (`i` = the image's channel index, the cell tables' convention, so the
+channel-name resolver labels it) with `uns['intensity_measure'] = "mean"` — the old R `saveProps`,
+kept inside the sidecar rather than routing the skeleton through `measureLabels` (BRANCHING_PLAN
+Decisions 5 + 6). The mean is over each path's pixels on the **thin** centreline — the same reduction
+as skan's `Skeleton.path_means`, golden-tested against it (`_path_channel_means`) — never over the
+post-dilated display labels, which would average in the background beside a thin fibre. The channel
+goes through the same reductions as the skeleton: Z-MIP when `flattenBranching`, `integrateTimeMode`
+over T when `integrateTime` (a running reduction, one frame in RAM). The columns are gateable/plottable
+like any branch measure: `/api/gating/channels?popType=branch` lists them, and the Analysis board's
+*Cell properties* plot offers **Branches** as a pop type (`docs/POPULATION.md` → `branch`).
 
 **Skeleton labels are NOT registered in `img.labels`.** They live in a dedicated
 `img.branch_labels` field (parallel shape: `Dict{String,Vector{String}}`) with

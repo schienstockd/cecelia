@@ -349,7 +349,8 @@ store's `omero.channels[].label`, so re-reading a store can never reproduce a re
 read verbatim on a **re**-import therefore reverted every renamed channel — silently, and worse than
 cosmetically: saved task params reference channels **by name**
 (`af_combinations_for_python`, `cellpose_models_for_python`), so a reset turned a live `"CD169-Kat"`
-into a name no longer in the list, which resolves to nothing instead of erroring. The rule: take the
+into a name no longer in the list, and every saved run naming it then stops on it (`channel_index`).
+The rule: take the
 fresh names only when there is nothing to preserve (first import, or an image un-imported by
 `remove_image_version!`) or when the channel **count** changed — stored names cannot describe a store
 with a different count. Keeping the stored list is logged, since the store and `ccid.json` then

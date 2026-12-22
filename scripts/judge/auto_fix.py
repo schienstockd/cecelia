@@ -89,8 +89,9 @@ _record = _rv._record
 #: What the agent reports per bug: `fixed` (in its diff), `not_real` (nothing to fix) or `left`.
 OUTCOMES = ("fixed", "not_real", "left")
 #: How far a stopped session's work got (`pr`: its PR is open; `ci-infra`: open, and CI couldn't run, so
-#: the next run looks again, `recheck_infra`): what `[f]` finds (`review._STAGED`).
-STAGES = ("staged", "committed", "pushed", "pr", "ci-infra")
+#: the next run looks again, `recheck_infra`; `limit`: open, and the usage limit stopped a follow-up, so
+#: the next run goes on from it once, `resume_at_pr`): what `[f]` finds (`review._STAGED`).
+STAGES = ("staged", "committed", "pushed", "pr", "ci-infra", "limit")
 FIX_SCHEMA = {
     "type": "object",
     "properties": {
@@ -1296,6 +1297,29 @@ def resume_problem(tree: pathlib.Path, branch: str, main: pathlib.Path, sh: _t.C
     return None
 
 
+def pr_resume_problem(tree: pathlib.Path, branch: str, pr: str, main: pathlib.Path, sh: _t.Callable) -> str | None:
+    """Why `tree`, stopped at its open PR `pr`, can't go on (`resume_at_pr`); None when it can: this repo's
+    worktree, on `branch` with nothing committed that its PR lacks, nothing under `EXEC_SURFACE` but
+    bytecode caches, and the PR still open. Uncommitted work is optional: the limit may have cut off a
+    follow-up before it changed anything."""
+    if not _ours(tree, main):
+        return "its .git pointer isn't this repo's worktree"
+    plain = git(pathlib.Path(os.devnull))
+    if (sh([*plain, "rev-parse", "--abbrev-ref", "HEAD"], tree).stdout or "").strip() != branch:
+        return f"it isn't on branch {branch}"
+    sh([*plain, "fetch", "-q", "origin", branch], tree)
+    unpushed = (sh([*plain, "rev-list", "--count", f"origin/{branch}..HEAD"], tree).stdout or "").strip()
+    if unpushed != "0":
+        return "it has commits its PR lacks"
+    _, other = surface_strays(tree, sh)
+    if other:
+        return f"it changed {', '.join(other[:5])}, which run outside its sandbox"
+    state = (pr_state(pr, main, sh) or {}).get("state")
+    if state != "OPEN":
+        return f"its PR is {(state or 'unreadable').lower()}"
+    return None
+
+
 def resumable(record: dict, main: pathlib.Path, auto_log: pathlib.Path | None = None
               ) -> list[tuple[list[dict], pathlib.Path]]:
     """The bundles of `record` whose fix stopped before recital with its work still in the worktree: no
@@ -1362,6 +1386,75 @@ def resume_one(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, *, mai
                      session=session, sh=sh, recap=resume_brief(record, bugs, tree, branch))
 
 
+def resumable_at_pr(record: dict, main: pathlib.Path, auto_log: pathlib.Path | None = None
+                    ) -> list[tuple[list[dict], pathlib.Path, str]]:
+    """The bundles of `record` the usage limit stopped at their open PR (stage `limit`), not `resumed`
+    already, with their worktree still there: (bugs, worktree, PR), one per PR."""
+    by_key = {b["key"]: b for b in record.get("bugs", [])}
+    order = {b["key"]: i for i, b in enumerate(record.get("bugs", []))}
+    groups: dict[tuple[str, str], list[str]] = {}
+    for key, row in _rv.read_auto(auto_log).items():
+        if (row.get("record") == record["date"] and key in by_key and row.get("outcome") == "left"
+                and row.get("stage") == "limit" and row.get("pr_url") and row.get("tree")
+                and not row.get("resumed")):
+            groups.setdefault((row["pr_url"], row["tree"]), []).append(key)
+    return [([by_key[k] for k in sorted(keys, key=order.__getitem__)], pathlib.Path(tree), pr)
+            for (pr, tree), keys in sorted(groups.items()) if pathlib.Path(tree).is_dir()]
+
+
+def resume_pr_brief(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, branch: str, pr: str) -> str:
+    return (fix_brief(record, bugs, tree, branch) + "\n\n---\n\n"
+            f"That brief was worked already: an earlier session fixed it, committed and opened {pr} "
+            "(`git log origin/main..HEAD`). The usage limit then cut it off during a follow-up (a CI fix or a "
+            "recital round), which may have left uncommitted changes (`git status`, `git diff HEAD`). Don't "
+            "change any file. Read the PR's commits and those changes, and report what that session would "
+            "have: per key, `fixed` only where they fix it and carry its test, otherwise `left` or `not_real` "
+            "with why; then `title`, `summary` and `visual` as above. With uncommitted changes, `title` and "
+            "`summary` describe them: they become a follow-up commit on the PR.")
+
+
+def resume_at_pr(record: dict, bugs: _t.Sequence[dict], tree: pathlib.Path, pr: str, *, main: pathlib.Path,
+                 out: _t.TextIO, session: _t.Callable = default_session, sh: _t.Callable = default_sh,
+                 path: pathlib.Path | None = None, auto_log: pathlib.Path | None = None) -> float | None:
+    """A bundle the usage limit stopped at its open PR, on from there: a recap session for the report,
+    then the uncommitted follow-up (if any) through recital, commit and push, and the PR's CI rounds,
+    as `_work` does them. Once (`resumed`): stopped again, it is the owner's. None, with the tree left
+    as it is, when `pr_resume_problem` finds one."""
+    branch, say = tree.name.removeprefix("cecelia-"), sayer(out)
+    why = pr_resume_problem(tree, branch, pr, main, sh)
+    if why:
+        for b in bugs:
+            _rv.append_auto({"record": record["date"], "ref": b["id"], "key": b["key"], "outcome": "left",
+                             "reason": f"Not resumed at its PR {pr}: {why}; its work is in {tree.name}.",
+                             "pr_url": pr, "tree": str(tree), "stage": "pr", "resumed": True}, auto_log)
+        say(f"not resumed at {pr}: {why}", bad=True)
+        say(f"back in your judge-review queue: {', '.join(b['id'] + ' ' + b['key'] for b in bugs)} · "
+            f"[f] there opens a session on the work in {tree.name}")
+        return None
+    cache, _ = surface_strays(tree, sh)
+    for f in cache:
+        (tree / f).unlink()
+    job = bug_job(record, bugs, tree, branch, path=path, auto_log=auto_log, mark={"resumed": True})
+    with tempfile.TemporaryDirectory(prefix="auto-fix-hooks-") as hooks_dir:
+        return _work(job, tree, branch, trusted_hooks(pathlib.Path(hooks_dir)), main=main, say=say, out=out,
+                     session=session, sh=sh, recap=resume_pr_brief(record, bugs, tree, branch, pr), pr=pr)
+
+
+def resume_limited(record: dict, main: pathlib.Path, *, out: _t.TextIO, until: float | None = None,
+                   clock: _t.Callable[[], float] = time.time, path: pathlib.Path | None = None,
+                   auto_log: pathlib.Path | None = None, **kw) -> float:
+    """Each `resumable_at_pr` bundle on from its PR (`resume_at_pr`), before the run's new sessions: its
+    fix is done and its PR open, so it is the cheapest to finish. None starts past `until`. What they spent."""
+    spent, colour = 0.0, out.isatty()
+    for bugs, tree, pr in resumable_at_pr(record, main, auto_log):
+        if until is not None and clock() >= until:
+            break
+        print("\n" + _hr(f"{' + '.join(b['id'] for b in bugs)} · on from {pr}", _width(), use_colour=colour),
+              file=out, flush=True)
+        spent += resume_at_pr(record, bugs, tree, pr, main=main, out=out, path=path, auto_log=auto_log, **kw) or 0.0
+    return spent
+
+
 def run_job(job: Job, tree: pathlib.Path, branch: str, *, main: pathlib.Path, out: _t.TextIO, say: _t.Callable,
             session: _t.Callable = default_session, sh: _t.Callable = default_sh, base: str = "origin/main") -> float:
     """`job` in a fresh worktree `tree` on `branch` off `base`, through to a green PR (or a hand-back);
@@ -1377,27 +1470,31 @@ def run_job(job: Job, tree: pathlib.Path, branch: str, *, main: pathlib.Path, ou
                      out=out, session=session, sh=sh)
 
 
-def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str | None = None) -> float:
+def _work(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str | None = None,
+          pr: str | None = None) -> float:
     """`_work_metered`, its session's calls metered and the tokens logged (`Job.log_tokens`) once it ends:
     on a hand-back, and on a usage limit that ends the run, too."""
     meter: dict = {}
     try:
-        return _work_metered(job, tree, branch, hooks, main=main, say=say, out=out, sh=sh, recap=recap,
+        return _work_metered(job, tree, branch, hooks, main=main, say=say, out=out, sh=sh, recap=recap, pr=pr,
                              session=lambda *a, **kw: session(*a, meter=meter, **kw))
     finally:
         if any(meter.values()):
             job.log_tokens(meter)
 
 
-def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str | None = None) -> float:
+def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, recap: str | None = None,
+                  pr: str | None = None) -> float:
     """`job` from its fix session to a green PR (or a hand-back). `recap`: a resume's brief (`resume_one`):
-    the fix is in `tree` already, so the session only reports it, and no way it ends removes the work."""
+    the fix is in `tree` already, so the session only reports it, and no way it ends removes the work.
+    `pr`: with `recap`, the PR it is open as already (`resume_at_pr`): no PR is opened, and uncommitted
+    work goes on it as a follow-up commit."""
     before = snapshot(tree)
     worked = _changes(tree, sh) if recap else None
 
     def keep(why: str, answer: dict | None = None) -> float:
         """A resume that stopped before recital: the earlier session's fix stays, for `[f]` there."""
-        job.log(answer or {"bugs": []}, "", stopped=why, tree=tree)
+        job.log(answer or {"bugs": []}, pr or "", stopped=why, tree=tree, stage="pr" if pr else "staged")
         say(why, bad=True)
         say(job.handback(True))
         return spent
@@ -1439,15 +1536,21 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
         say("nothing fixed: no PR, worktree removed")
         return spent
 
-    def stop(why: str, *, trusted: bool = True, stage: str = "staged") -> float:
+    def stop(why: str, *, trusted: bool = True, stage: str = "staged", limited: bool = False) -> float:
         """`trusted`: the worktree may be worked in. Not after the agent changed what runs outside its
         sandbox: a session or a commit there would run it, so `[f]` starts fresh. `stage`: how far the
-        work got (`STAGES`), for the `[f]` brief."""
+        work got (`STAGES`), for the `[f]` brief. `limited`: the usage limit stopped it; at an open PR of
+        a job a later run picks up (`rechecks`), and not on a resume, stage `limit`: the next run goes on
+        from there (`resume_at_pr`)."""
         # once its PR is open, a stop is at the PR, whatever step it came from
-        job.log(answer, opened_pr or "", stopped=why, tree=tree if trusted else None,
-                stage="pr" if opened_pr and stage != "ci-infra" else stage)
+        if opened_pr and limited and trusted and job.rechecks and not recap:
+            stage = "limit"
+        elif opened_pr and stage != "ci-infra":
+            stage = "pr"
+        job.log(answer, opened_pr or "", stopped=why, tree=tree if trusted else None, stage=stage)
         say(why, bad=True)
-        say(job.handback(trusted))
+        say(f"the next --auto run goes on from {opened_pr} in {tree.name}" if stage == "limit"
+            else job.handback(trusted))
         return spent
 
     def undone(n: int, said: _t.Sequence[str]) -> float:
@@ -1493,7 +1596,8 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                 if limited and waits < MAX_LIMIT_WAITS and wait_for_reset(limited, out=out):
                     waits += 1
                     continue
-                stop(f"recital's reviewers errored{' on the usage limit' if limited else ''} (round {n})")
+                stop(f"recital's reviewers errored{' on the usage limit' if limited else ''} (round {n})",
+                     limited=bool(limited))
                 if limited:
                     raise RateLimited(limited)
                 return spent
@@ -1501,7 +1605,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                 tagged, cost, _, failed = session(tags_brief(recital, n), tree, TAGS_SCHEMA, resume=sid, main=main,
                                                   label="agent acting on the recital" + round_, out=out)
             except RateLimited as e:   # the fix is done: keep it, for [f]
-                stop(f"usage limit during recital round {n}: {str(e)[:120]}")
+                stop(f"usage limit during recital round {n}: {str(e)[:120]}", limited=True)
                 raise
             spent += cost
             if failed:
@@ -1534,19 +1638,28 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
             os.unlink(fh.name)
         return None
 
-    opened_pr: str | None = None
+    opened_pr: str | None = pr
     stamp = session_stamp(sid or "")
-    stopped = ship(lambda tags, recital: job.commit_message(answer, tags, recital, stamp))
-    if stopped is not None:
-        return stopped
-    answer = {**answer, FOUND_KEY: job.file_found(answer)}
-    opened = open_pr(branch, answer["title"].strip(), job.pr_body(answer, stamp), tree, sh)
-    if opened.returncode != 0:
-        return stop(f"gh pr create failed: {_tail(opened)}; branch {branch} is pushed", stage="pushed")
-    pr = opened_pr = (opened.stdout or "").strip().splitlines()[-1]
-    print(f"  {_col(SKY_BLUE, '→', use_colour=out.isatty())} "
-          + _col(_BOLD, f"PR {pr}" + (" · changes what is drawn: look first" if answer.get("visual") else ""),
-                 use_colour=out.isatty()), file=out, flush=True)
+    if pr is not None:   # on from its open PR: what the limit cut off goes on it as a follow-up
+        if (sh(git(hooks, "status", "--porcelain"), tree).stdout or "").strip():
+            stopped = ship(lambda tags, recital: followup_message(
+                answer.get("title") or "fix: follow-up", answer.get("summary") or "", pr, tags, recital, stamp,
+                tool=job.tool))
+            if stopped is not None:
+                return stopped
+        say(f"on from its PR {pr}")
+    else:
+        stopped = ship(lambda tags, recital: job.commit_message(answer, tags, recital, stamp))
+        if stopped is not None:
+            return stopped
+        answer = {**answer, FOUND_KEY: job.file_found(answer)}
+        opened = open_pr(branch, answer["title"].strip(), job.pr_body(answer, stamp), tree, sh)
+        if opened.returncode != 0:
+            return stop(f"gh pr create failed: {_tail(opened)}; branch {branch} is pushed", stage="pushed")
+        pr = opened_pr = (opened.stdout or "").strip().splitlines()[-1]
+        print(f"  {_col(SKY_BLUE, '→', use_colour=out.isatty())} "
+              + _col(_BOLD, f"PR {pr}" + (" · changes what is drawn: look first" if answer.get("visual") else ""),
+                     use_colour=out.isatty()), file=out, flush=True)
 
     # Done only once the PR is green and mergeable: red CI or a conflict goes back to the agent.
     rerun, infra, r = False, 0, 0
@@ -1594,7 +1707,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                                                  label="agent resolving the conflict", out=out)
             except RateLimited as e:   # a weekly limit: the PR stays, the bundle goes back to the owner
                 sh(git(hooks, "merge", "--abort"), tree)
-                stop(f"usage limit while resolving the conflict with main: {str(e)[:120]}")
+                stop(f"usage limit while resolving the conflict with main: {str(e)[:120]}", limited=True)
                 raise
             spent += cost
             touched = [f for f in (sh(git(hooks, "diff", "--name-only"), tree).stdout or "").split("\n") if f]
@@ -1618,7 +1731,7 @@ def _work_metered(job, tree, branch, hooks, *, main, say, out, session, sh, reca
                                                  tree, FOLLOW_SCHEMA, resume=sid, main=main,
                                                  label="agent fixing CI", out=out)
             except RateLimited as e:
-                stop(f"usage limit while fixing CI: {str(e)[:120]}")
+                stop(f"usage limit while fixing CI: {str(e)[:120]}", limited=True)
                 raise
             spent += cost
             outcome = (reply or {}).get("outcome")
@@ -1858,6 +1971,7 @@ def run(record: dict, *, limit: int | None = None, dry_run: bool = False, out: _
         expire_stranded(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log)
         recheck_infra(main, out=out, sh=kw.get("sh") or default_sh, auto_log=auto_log, path=path)
         rerun_held(main, out=out, sh=kw.get("sh") or default_sh)
+        resume_limited(record, main, out=out, until=until, clock=clock, path=path, auto_log=auto_log, **kw)
     reviews = _rv.read_reviews(path)
     record = _rv.apply_reviews(record, reviews, older)   # the briefs carry the owner's answers since the pass
     items = _rv.auto_items(record, reviews, older, _rv.read_auto(auto_log))

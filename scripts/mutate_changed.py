@@ -276,19 +276,35 @@ def run_julia(rel: str, lines: set[int], touched: set[str], outdir: Path, timeou
 
 # ---------------------------------------------------------------- Python
 
-def py_funcs(path: Path, lines: set[int]) -> dict[str, int]:
-    """mutmut keys (`x_f`, `xǁClsǁm`) of the functions and methods holding a changed line → the
-    line of their `def`."""
+def py_spans(path: Path) -> dict[str, tuple[str, int, int, int]]:
+    """Each top-level function (`f`), class method (`Cls.m`) and top-level assigned name (`NAME`) →
+    `(kind, first line, def line, last line)`: kind `def` or `const`, the first line counting
+    decorators. The one Python span parser — `py_funcs` here, `scripts/methods_audit_stale.py` too."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    keys = {}
+    out: dict[str, tuple[str, int, int, int]] = {}
     for node in tree.body:
         fns = [(node, None)] if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
         if isinstance(node, ast.ClassDef):
             fns = [(n, node.name) for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for fn, cls in fns:
             start = min([fn.lineno] + [d.lineno for d in fn.decorator_list])
-            if any(start <= i <= fn.end_lineno for i in lines):
-                keys[f"xǁ{cls}ǁ{fn.name}" if cls else f"x_{fn.name}"] = fn.lineno
+            out[f"{cls}.{fn.name}" if cls else fn.name] = ("def", start, fn.lineno, fn.end_lineno)
+        targets = node.targets if isinstance(node, ast.Assign) else \
+            [node.target] if isinstance(node, ast.AnnAssign) else []
+        for t in targets:
+            if isinstance(t, ast.Name):
+                out[t.id] = ("const", node.lineno, node.lineno, node.end_lineno)
+    return out
+
+
+def py_funcs(path: Path, lines: set[int]) -> dict[str, int]:
+    """mutmut keys (`x_f`, `xǁClsǁm`) of the functions and methods holding a changed line → the
+    line of their `def`."""
+    keys = {}
+    for name, (kind, start, def_ln, end) in py_spans(path).items():
+        if kind == "def" and any(start <= i <= end for i in lines):
+            cls, _, fn = name.rpartition(".")
+            keys[f"xǁ{cls}ǁ{fn}" if cls else f"x_{fn}"] = def_ln
     return keys
 
 

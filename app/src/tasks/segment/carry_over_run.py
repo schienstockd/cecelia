@@ -30,6 +30,7 @@ import pandas as pd
 from cecelia.utils import script_utils
 from cecelia.utils.atomic_io import write_json_atomic
 from cecelia.utils.label_props_utils import LabelPropsUtils, LabelPropsView
+from cecelia.utils.measure_utils import is_clipped_obs_column
 
 
 def _is_categorical(series: pd.Series) -> bool:
@@ -144,8 +145,12 @@ def run_restore(params: dict, log) -> None:
     # Only carry columns NOT present in the fresh frame — measureLabels' own morphology (area,
     # mean_intensity_*, centroid_*, etc.) is authoritative for the re-measured labels. Carrying
     # them here would overwrite fresh numbers with pre-correction stale ones.
-    numeric_to_carry     = {c: v for c, v in numeric_snap.items()     if c not in fresh_cols}
-    categorical_to_carry = {c: v for c, v in categorical_snap.items() if c not in fresh_cols}
+    # Nor a clipped-voxel count (`is_clipped_obs_column`): the re-measure writes it whenever it
+    # applies, so one it did not write (measured from another image this time) is stale.
+    numeric_to_carry     = {c: v for c, v in numeric_snap.items()
+                            if c not in fresh_cols and not is_clipped_obs_column(c)}
+    categorical_to_carry = {c: v for c, v in categorical_snap.items()
+                            if c not in fresh_cols and not is_clipped_obs_column(c)}
     n_carried = len(numeric_to_carry) + len(categorical_to_carry)
     n_skipped = (len(numeric_snap) - len(numeric_to_carry)) + \
                 (len(categorical_snap) - len(categorical_to_carry))

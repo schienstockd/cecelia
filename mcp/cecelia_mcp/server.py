@@ -748,7 +748,8 @@ def add_analysis_board(project_uid: str, name: str, plots: list, template: str =
 
 
 @_tool
-def add_to_canvas(project_uid: str, set_uid: str, plots: list, page: str = "workbench") -> dict:
+def add_to_canvas(project_uid: str, set_uid: str, plots: list, page: str = "workbench",
+                  entry: str = "", section: str = "") -> dict:
     """ADD plots to the plot canvas of one page for one set. `page` "workbench" (default) is the
     /workbench page, where the user and you discuss a set on one free canvas; a module page's canvas is
     named by its key: "segment", "phenotype", "behaviourAnalysis", "spatialAnalysis", or a custom
@@ -792,11 +793,18 @@ def add_to_canvas(project_uid: str, set_uid: str, plots: list, page: str = "work
     `pops` to draw others. Replace the latest unit of a chain, not one already replaced. Without it, every
     add is a new plot.
 
+    `entry` + `section`: when you iterate with the user on the Workbench (a few figures, their verdict,
+    the next try), each add is one round of a thread, and the thread is a Blackboard entry. Name the
+    entry and the `### sNN · ` section this round answers; write that section (its question) first with
+    create_blackboard_entry / revise_blackboard_entry, or the add is refused. The Workbench's Rounds view
+    then shows the round under its question, and the verdict and outcome you write there beside it. An
+    add without them is a loose round.
+
     There is no `compare_by`: what the plots compare across images is the canvas's own control,
     which follows the set's experiment design when it has one. Leave `statUnit` unset on such a set.
     Name what you added and which values you defaulted. The reply's `resolvedPops` is as in
     add_analysis_board."""
-    return _client.add_to_canvas(project_uid, set_uid, plots, page)
+    return _client.add_to_canvas(project_uid, set_uid, plots, page, entry, section)
 
 
 @_tool
@@ -2236,6 +2244,10 @@ def set_blackboard_status(project_uid: str, entry_id: str, status: str) -> dict:
     when the topic is deliberately set aside for later without deleting the entry → `"parked"`; to
     revive a parked/resolved entry that has come back up → `"open"`. Don't blanket-close entries
     as noise — a real transition, not housekeeping.
+
+    Parking or resolving keeps the scratch figures you added to the Workbench naming this entry
+    (`add_to_canvas` with `entry`): each becomes a capture in the entry's attachments, so it outlives
+    the scratch sweep; the reply's `kept` counts the new ones.
 
     404 if the entry doesn't exist. Never deletes; delete stays user-driven."""
     return _client.set_blackboard_status(project_uid, entry_id, status)

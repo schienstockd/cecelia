@@ -42,7 +42,15 @@ drawn on that channel's histogram) lists as `range` (`lo`, `hi`) or `bisector` (
 a bisector with a `rule` cuts at the parent's density valley inside `rule.lo`–`rule.hi`, and `rule_ok`
 says whether it found one. A rectangle or polygon with `"rule": {"kind": "follow"}` is drawn where it moved
 to follow the cloud it was drawn on, a cross on the peak it found (`rule_peak`); `rule_ok` false = no such
-cloud here, so it stays where it was drawn, dashed."""
+cloud here, so it stays where it was drawn, dashed.
+`y="histogram"`: a 1D plot of `x` (its 1D gates drawn on it), y in cell counts — or in % of mode once
+there are overlays, each source scaled to its own peak (the reply's `scale`).
+`overlays`: [{"image_uid"?, "value_name"?, "pop"}] — populations of another image of the project and/or
+another segmentation (default: this image / `value_name`) drawn on the same axes and transforms, each in
+its own colour (2D: dots over the base dimmed; 1D: an outline). The base's `x`/`y` are matched by channel
+NAME on each, positions converted to the base's unit. The reply's `layers` gives each one's colour and n;
+one that can't be drawn is in `skipped` with the reason. To compare two segmentations, overlay one on
+the other on the SAME image (a crop is a different image, with a subset of the cells)."""
 
 GATE_CELLS_VIEW_DOC = """The image with populations marked — the check of a gate where it matters, on the cells.
 One timepoint `t` (default the middle frame) in the saved viewer contrast, with segmentation
@@ -304,6 +312,25 @@ def plot_query(project_uid: str, image_uid: str, value_name: str, x: str, y: str
             "x": x, "y": y, "pop": pop or "root", **axis_transform_query(transform)}
 
 
+OVERLAY_KEYS = {"image_uid": "imageUid", "value_name": "valueName", "pop": "pop"}
+
+
+def overlays_query(overlays: list[dict] | None) -> dict:
+    """gate_plot's `overlays` → the picture route's `overlays` (a JSON list, camelCase keys). A key the
+    route can't read is refused rather than dropped — it would draw a different layer than the one asked."""
+    if not overlays:
+        return {}
+    out = []
+    for o in overlays:
+        if not isinstance(o, dict) or not o.get("pop"):
+            raise ValueError('each overlay is {"image_uid"?, "value_name"?, "pop"} with a pop')
+        bad = [k for k in o if k not in OVERLAY_KEYS]
+        if bad:
+            raise ValueError(f"an overlay takes {list(OVERLAY_KEYS)}, not {bad}")
+        out.append({OVERLAY_KEYS[k]: str(v) for k, v in o.items() if v not in (None, "")})
+    return {"overlays": json.dumps(out)}
+
+
 def cells_query(project_uid: str, image_uid: str, value_name: str, pop: str, t: int,
                 channels: list[int] | None, image_version: str, pops: list[str] | None = None,
                 z: list[int] | None = None, region: list[int] | None = None) -> dict:
@@ -346,10 +373,13 @@ class GatingClient:
         return self._request("GET", SUMMARY_ROUTE, q)
 
     def gate_plot(self, project_uid: str, image_uid: str, value_name: str, x: str, y: str,
-                  transform: dict | None, pop: str) -> tuple[bytes, dict]:
+                  transform: dict | None, pop: str, overlays: list[dict] | None = None) -> tuple[bytes, dict]:
         self._gating_guard(project_uid, image_uid, value_name, False)
-        return split_png(self._request("GET", PLOT_ROUTE, plot_query(
-            project_uid, image_uid, value_name, x, y, transform, pop)))
+        oq = overlays_query(overlays)
+        for o in overlays or []:     # each layer's image + segmentation is read too
+            self._gating_guard(project_uid, o.get("image_uid") or image_uid, o.get("value_name") or value_name, False)
+        return split_png(self._request("GET", PLOT_ROUTE, {**plot_query(
+            project_uid, image_uid, value_name, x, y, transform, pop), **oq}))
 
     def gate_cells_view(self, project_uid: str, image_uid: str, value_name: str, pop: str, t: int,
                         channels: list[int] | None, image_version: str, pops: list[str] | None = None,
@@ -470,8 +500,8 @@ def register_gating_tools(tool, client: GatingClient) -> dict:
     @tool
     @with_doc(GATE_PLOT_DOC)
     def gate_plot(project_uid: str, image_uid: str, value_name: str, x: str, y: str,
-                  transform: dict | None = None, pop: str = "root") -> list:
-        return picture(*client.gate_plot(project_uid, image_uid, value_name, x, y, transform, pop))
+                  transform: dict | None = None, pop: str = "root", overlays: list[dict] | None = None) -> list:
+        return picture(*client.gate_plot(project_uid, image_uid, value_name, x, y, transform, pop, overlays))
 
     @tool
     @with_doc(GATE_CELLS_VIEW_DOC)

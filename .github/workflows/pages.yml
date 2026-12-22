@@ -1,6 +1,6 @@
-# Publishes site/ to GitHub Pages (https://schienstockd.github.io/cecelia/).
-# The page's images are not duplicated into site/: they are copied in at build time
-# from user-docs/images (the README screenshots) and frontend/public (the logo).
+# Publishes the site to GitHub Pages (https://schienstockd.github.io/cecelia/): site/index.html, and the
+# Posters page with its PDFs, pictures and movies. All of it is built by scripts/docshots/site.mjs from
+# committed files, nothing generated is committed. Conventions: site/README.md.
 name: pages
 
 on:
@@ -10,36 +10,96 @@ on:
       - site/**
       - user-docs/images/readme-lens.jpg
       - user-docs/images/readme-viewer.jpg
+      - user-docs/posters/**
+      - user-docs/shots/**
+      - user-docs/movies/**
       - frontend/public/feijoa.svg
+      - frontend/src/lib/links.ts
+      - frontend/src/plots/palettes.json
+      - frontend/src/tasks/neighbourGraphVis.ts
+      - frontend/src/utils/escapeHtml.ts
+      - scripts/docshots/site.mjs
+      - scripts/docshots/posters.mjs
+      - scripts/lib/chromium.mjs
       - .github/workflows/pages.yml
+  # builds the site without publishing it
+  pull_request:
+    paths:
+      - site/**
+      - user-docs/images/readme-lens.jpg
+      - user-docs/images/readme-viewer.jpg
+      - user-docs/posters/**
+      - user-docs/shots/**
+      - user-docs/movies/**
+      - frontend/public/feijoa.svg
+      - frontend/src/lib/links.ts
+      - frontend/src/plots/palettes.json
+      - frontend/src/tasks/neighbourGraphVis.ts
+      - frontend/src/utils/escapeHtml.ts
+      - scripts/docshots/site.mjs
+      - scripts/docshots/posters.mjs
+      - scripts/lib/chromium.mjs
+      - .github/workflows/pages.yml
+  # A new release brings out the posters that waited for it. Not `on: release`: a release made with the
+  # workflow token starts no workflow, and github-pages takes deployments from main only, which is where
+  # `workflow_run` runs.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pages-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  deploy:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # playwright-core drives the runner's own Chrome; the posters are laid out in Noto Sans
+      - name: Install what the posters are printed with
+        run: |
+          npm ci --prefix frontend
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-core
+      # Unknown (no release, or the call failed) = an empty version, which leaves out every poster that
+      # waits for a release and publishes the rest.
+      - name: Find the latest published release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --json tagName -q .tagName) || echo "::warning::latest release unknown: posters that wait for one are left out"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Build the site
+        env:
+          RELEASE: ${{ steps.release.outputs.tag }}
+        run: node scripts/docshots/site.mjs --release "$RELEASE" --out _site
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Assemble the site
-        run: |
-          mkdir -p _site/assets
-          cp site/index.html _site/
-          cp user-docs/images/readme-lens.jpg user-docs/images/readme-viewer.jpg _site/assets/
-          cp frontend/public/feijoa.svg _site/assets/
       - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: _site
       - id: deployment
         uses: actions/deploy-pages@v5

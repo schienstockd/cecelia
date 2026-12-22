@@ -40,7 +40,7 @@ describe('emptySeriesLabels', () => {
         s({ value_name: 'B', pop: 'B/qc/b' }),
       ],
     }
-    expect(emptySeriesLabels(r)).toEqual(['qc/b'])
+    expect(emptySeriesLabels(r)).toEqual(['b'])
   })
 
   it('de-duplicates repeated labels (one row per group, not per image)', () => {
@@ -57,20 +57,20 @@ describe('emptySeriesLabels', () => {
 
   it('names a _tracked series by the population it tracks on a track family, as the legend does', () => {
     // docs/POPULATION.md: on a Tracked family the picker's "OTI" row is /qc/OTI/_tracked and the
-    // legend calls it "qc/OTI" — the note must name the same series the same way
+    // legend calls it "OTI" — the note must name the same series the same way
     const r = {
       series: [
         s({ value_name: 'live', pop: 'live/qc/dead', n: 5 }),
         s({ value_name: 'live', pop: 'live/qc/OTI/_tracked' }),
       ],
     }
-    expect(emptySeriesLabels(r, true)).toEqual(['qc/OTI'])
-    expect(emptySeriesLabels({ ...r, granularity: 'track' })).toEqual(['qc/OTI'])
+    expect(emptySeriesLabels(r, true)).toEqual(['OTI'])
+    expect(emptySeriesLabels({ ...r, granularity: 'track' })).toEqual(['OTI'])
     // outside a track family the leaf stays (cell plots keep `_tracked`)
-    expect(emptySeriesLabels(r)).toEqual(['qc/OTI/_tracked'])
+    expect(emptySeriesLabels(r)).toEqual(['OTI/_tracked'])
     // the owner listed too: the leaf is what tells the two rows apart
     const both = { series: [s({ value_name: 'live', pop: 'live/qc/OTI', n: 3 }), r.series[1]] }
-    expect(emptySeriesLabels(both, true)).toEqual(['qc/OTI/_tracked'])
+    expect(emptySeriesLabels(both, true)).toEqual(['OTI/_tracked'])
   })
 
   it('returns nothing for no series', () => {

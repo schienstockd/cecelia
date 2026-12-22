@@ -67,6 +67,8 @@ class FileRefusalTest(unittest.TestCase):
     def test_images_pass_only_where_a_page_or_the_app_shows_them(self):
         self.assertIsNone(H.file_refusal("user-docs/images/gating.png", 10))
         self.assertIsNone(H.file_refusal("frontend/public/icons/cecelia-16.png", 10))
+        self.assertIsNone(H.file_refusal("user-docs/movies/tcell.mp4", 10))
+        self.assertIn("MB", H.file_refusal("user-docs/movies/tcell.mp4", 3 * 1024 * 1024))
         self.assertIsNone(H.file_refusal("docs/todo/gui-audit/4kS67f_gate.jpg", 10))   # a plan's named evidence
         # the class this exists for: a new screenshot beside a plan, or a capture pasted anywhere
         self.assertIsNotNone(H.file_refusal("docs/todo/gui-audit/new_capture.jpg", 10))

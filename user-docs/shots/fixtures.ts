@@ -4,7 +4,7 @@
 
 import type { Fixture } from './spec.ts'
 
-type FixtureProject = NonNullable<Fixture['projects']>[string]
+export type FixtureProject = NonNullable<Fixture['projects']>[string]
 
 /** A three-photon time-lapse of spleen (source project "unimelb 3P spleen"; channels THG, Tcells-uGFP,
  *  Bcells-ubiTom, SHG), its T and B cells segmented and tracked as `T` and `B`. Each population's `qc` gate is

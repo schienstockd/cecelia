@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { POP_TYPE_REGISTRY, STORED_CELL_POP_TYPES, TRACK_FAMILY_POP_TYPES, popTypeInfo } from '../plots/popTypeRegistry'
+import { POP_TYPE_REGISTRY, STORED_CELL_POP_TYPES, TRACK_FAMILY_POP_TYPES, popTypeInfo, isBranchGrained } from '../plots/popTypeRegistry'
 import { CELL_POP_TYPES } from './overlayAutoShow'
 import { isClusterPopType, isGatingPopType, clusterMeasurePrefix } from './clusterMeasure'
 import { isTrackPopType } from './measureGroups'
@@ -18,6 +18,9 @@ describe('pop-type registry', () => {
     expect(clusterMeasurePrefix('flow')).toBe('clusters.')
     expect(isTrackPopType(undefined)).toBe(false)
     expect(isClusterPopType('bogus')).toBe(false)
+    // a branch plot asks /api/gating/channels for the skeleton table (SummaryPanel)
+    expect(POP_TYPE_REGISTRY.filter(i => isBranchGrained(i.name)).map(i => i.name)).toEqual(['branch'])
+    expect(isBranchGrained(undefined)).toBe(false)
   })
 
   it('keeps the track plots picker order (the first is the default)', () => {

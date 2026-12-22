@@ -32,6 +32,7 @@ These change results when old work is re-run:
 
 ### Fixed
 
+- **Board legends** use the caption typed above a plot; stacked bars no longer claim points and n = 0. A board PDF names its CSVs by measure.
 - **Label correction** rewrites the halo and nucleus stores too: no ghost rings around deleted or merged cells. Stale rings from earlier corrections go at the next one.
 - **Plot CSV per replicate** now has `replicate`, `n_images` and image attribute columns, not a replicate key under `uID`.
 
@@ -41,9 +42,11 @@ These change results when old work is re-run:
 - **Methods report**: new Images and Models sections; each step states its engine version, device and seed, a hand correction its edits. Gated populations keep their segmentation.
 - **Board legends** state an image strip's display ranges; a strip frame coloured by a continuous measure shows a colour bar; **Save image** names its channels on the PNG.
 - **Cluster tracks / cells → Transformation → Only these**: log just the picked measures (speed, displacement), not angles. Empty logs all, as before.
+- **Clipped cells**: Measure labels counts the cells with voxels at a channel's detector ceiling, as a QC note, and stores each cell's count to filter on (#3218) (Experimental).
 
 ### Changed
 
+- **Plot axes and legends** show population names (`gBT`), not gate paths (`qc/non-OTI/gBT`), adding a parent only where names clash. CSVs keep the path.
 - **Track measures and track diagnostics** are a clean-room implementation now, not a port of celltrackR (GPL-2 only). Outputs are unchanged.
 - **Viewer → Distinct colours** now start green, magenta, cyan, orange: the old order put green next to yellow, which colour-blind readers cannot tell apart.
 

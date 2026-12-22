@@ -16,6 +16,7 @@ style*. The engine's history: [`docs/todo/GUIDE_SCREENSHOTS_PLAN.md`](../../docs
   (`in-app.ts`: What's new feature cards and tips, through `frontend/src/lib/docShots.ts`).
   `fixtures.ts`: lab-data fixture projects more than one set copies.
 - **`figure.ts`**: where a figure crops and where its pointer goes (pure, tested).
+- **`user-docs/posters/`**: the A1 and A3 posters, whose sets have the page `posters/<id>` (below).
 - **`scripts/docshots/`**: `fixture.mjs` → `capture.mjs` → `compose.mjs`.
 
 ## Making them
@@ -30,6 +31,8 @@ pixi run doc-images
 pixi run doc-pdf                                    # optional: stamped A4 PDFs of the pages → docshots-out/pdf/
 npx vitest run src/utils/usingAiDoc.test.ts -u      # in frontend/: the pages pick up the new widths
 npx vitest run src/utils/readmeShots.test.ts -u     #   and the README its captions' facts
+pixi run doc-posters                                # the posters: A1 and A3 PDF, PNG → docshots-out/posters/
+pixi run doc-site -- --release <latest version>     # the public site with its Posters page → docshots-out/site/
 pixi run doc-sheet                                  # before/after of every changed image, local only
 ```
 
@@ -68,12 +71,27 @@ fails an image no shot composes. `stable`
 lists text that reads like a time but is a fact of the image (a duration, a frame interval), which the
 check for stale times then passes over.
 
+**Posters.** `user-docs/posters/<id>.ts` holds a poster's words, screens and arrows; `shell.ts` holds
+everything about how it looks, so a poster file has no CSS and a new element goes in the shell. Its set's
+images go to `user-docs/posters/img/` (350 kB a file, 1 MB a poster), with `captures.json`: the version
+each was captured at, which the poster prints, and where the controls named in `marks` sit, which its
+numbered pins use. Compose fails a poster's shot that shows part of a control: one the crop runs
+through, or one the page itself clips (make the window taller, or fold a section with the `fold` action).
+A poster that shows something no release has yet names the first version that will, in `from`: it can merge
+any time, and the site and the release zip leave it out until then. `doc-posters` fails words that do not fit, text too small to read, and an arrow or its label over a block. The plan:
+[`docs/todo/POSTERS_PLAN.md`](../../docs/todo/POSTERS_PLAN.md).
+
 **Slots.** `column` (set) and `width` (shot) are the width an image is shown at; `aspect` trims a crop to
-its slot's shape (a tip's 2:1 frame); `inset` pulls a picture in from chrome over the canvas' edge.
+its slot's shape (a tip's 2:1 frame); `inset` pulls the crop in from chrome over the
+canvas' edge, or (0) drops the margin and the frame around it.
+
+**Plots.** `canvas` names the plot panels a shot's page shows, with their size and settings: capture lays
+them out itself, so a shot never depends on what the last one left on the canvas. `exported` shows the file an
+item of the board's Export menu makes (an SVG) instead of the page.
 
 `doc-fixture` sets up what a set's `fixture` names: lab images copied into the instance (never public
 data, never the source written; `results` also brings segmentation and cell tables), channel names,
-gates recreated through the app (a person's gate, not a ✦ one), profiles with AI on or off, and one
+gates recreated through the app (a person's gate, not a ✦ one), a Workbench `conversation` and an analysis `board`, profiles with AI on or off, and one
 saved Kiwi reply. A shot names those by key and runs as its `profile`. `doc-images` writes
 `user-docs/images/<id>.png` at 2× and their widths to `images.json`.
 

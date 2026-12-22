@@ -132,7 +132,8 @@ def answer(ref: str, text: str, *, run: Runner = subprocess.run, folder: pathlib
               f" `claude attach` it instead", file=out)
         return 1
     rec.update(message=text.strip(), parked_at=park._now(), answering=True)
-    rec.pop("finished", None)
+    for old in ("finished", "start_failed"):   # the last run's, not this one's
+        rec.pop(old, None)
     park.save(rec, folder)
     rc = park.release(folder, run=run, out=out, only=park.key(rec))
     if park.waiting(next(r for r in park.load(folder) if park.key(r) == park.key(rec))):
