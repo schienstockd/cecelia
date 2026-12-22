@@ -30,6 +30,7 @@ These change results when old work is re-run:
 
 ### Fixed
 
+- **Board legends** use the caption typed above a plot; stacked bars no longer claim points and n = 0. A board PDF names its CSVs by measure.
 - **Label correction** rewrites the halo and nucleus stores too: no ghost rings around deleted or merged cells. Stale rings from earlier corrections go at the next one.
 - **Plot CSV per replicate** now has `replicate`, `n_images` and image attribute columns, not a replicate key under `uID`.
 
@@ -42,6 +43,7 @@ These change results when old work is re-run:
 
 ### Changed
 
+- **Plot axes and legends** show population names (`gBT`), not gate paths (`qc/non-OTI/gBT`), adding a parent only where names clash. CSVs keep the path.
 - **Track measures and track diagnostics** are a clean-room implementation now, not a port of celltrackR (GPL-2 only). Outputs are unchanged.
 - **Viewer → Distinct colours** now start green, magenta, cyan, orange: the old order put green next to yellow, which colour-blind readers cannot tell apart.
 

@@ -63,10 +63,11 @@ const loose = computed(() => looseRows(grouped.value.loose, props.shared))
 const openRow = computed(() => openRowKey([...[...rowsOf.value.values()].flat(), ...loose.value], newest.value, props.shared,
   [...grouped.value.threads.flatMap(th => (th.entry.status === 'open' ? rowsOf.value.get(th.entry.entryId) ?? [] : [])), ...loose.value]))
 const openThread = computed(() => openThreadId(grouped.value.threads, openRow.value, newest.value, props.shared))
-const toggleRow = (r: RoundRow, o: boolean) => emit('patch', setOpenRow(o ? r.key : null, newest.value))
+const toggleRow = (r: RoundRow, o: boolean, th?: Thread) => emit('patch', setOpenRow(o ? r.key : null, newest.value, !!th && th.entry.status !== 'open'))
 function toggleThread(th: Thread, o: boolean) {
   const rows = rowsOf.value.get(th.entry.entryId) ?? []
-  emit('patch', setOpenThread(o ? th.entry.entryId : null, (newestRow(rows) ?? rows[0])?.key ?? null, newest.value))
+  emit('patch', setOpenThread(o ? th.entry.entryId : null, (newestRow(rows) ?? rows[0])?.key ?? null, newest.value,
+    th.entry.status !== 'open'))
 }
 const hide = (r: RoundRow) => emit('patch', { [HIDDEN_KEY]: [...hidden.value, ...r.rounds.map(x => x.key)] })
 const showHidden = () => emit('patch', { [HIDDEN_KEY]: [] })
@@ -148,7 +149,7 @@ const stillSrc = (u: WorkbenchUnit) => keptFrames.value[keptId(u)] ||
                         :open="openThread === th.entry.entryId && openRow === r.key" :shown="openThread === th.entry.entryId"
                         :outcome="r.section ? th.entry.sectionOutcomes?.[r.section.id] : undefined"
                         :project-uid="projectUid" :picked="picked" :pinned="pinned"
-                        @update:open="o => toggleRow(r, o)" @hide="hide(r)" @pick="togglePick" @pin="u => emit('pin', u)">
+                        @update:open="o => toggleRow(r, o, th)" @hide="hide(r)" @pick="togglePick" @pin="u => emit('pin', u)">
           <template v-if="r.section" #question><div class="wbr-md" v-html="md(splitQuestion(r.section.md)[0])" /></template>
           <template v-if="r.section">
             <div v-if="!r.rounds.length" class="cc-muted cc-fs-xs">No figures reached the Workbench</div>
@@ -184,7 +185,7 @@ const stillSrc = (u: WorkbenchUnit) => keptFrames.value[keptId(u)] ||
 .wbr-md :deep(p), .wbr-md :deep(ul) { margin: 2px 0; }
 .wbr-md :deep(h3) { margin: 0; font-size: var(--cc-fs-sm, 0.85rem); }
 .wbr-loose { padding: 10px 0 2px; }
-.wbr-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wbr-title { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wbr-compare { display: grid; gap: 8px; height: 100%; min-height: 0; }
 .wbr-cmp-cell { display: flex; flex-direction: column; min-height: 0; }
 </style>

@@ -611,7 +611,7 @@ const copyObserverFallback = () => copyCmdFlash(observerFallbackCommand.value)
    Only shape overrides live here so the ratchet in `cssScenarios.test.ts` stays green. */
 .pref-input {
   width: 100%;
-  padding: 0.3rem 0.4rem;
+  padding: 0.3rem 1.4rem 0.3rem 0.4rem;
   border-radius: var(--cc-radius-sm);
   font-size: var(--cc-fs-md);
 }

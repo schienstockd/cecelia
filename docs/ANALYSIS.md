@@ -655,9 +655,10 @@ filled panel, lettered in slot order (A, B, …), with **Copy** (Markdown) and a
 says what its panel shows now; how the data were made is the Methods report's. Built in the browser
 from each panel's own state (`utils/panelLegend.ts`, collected by `LayoutCanvas.collectLegends`):
 
-- a **summary panel** (`SummaryPanel.legendFacts()`): its title (or plot type), the measure in words
+- a **summary panel** (`SummaryPanel.legendFacts()`): the caption typed above it (else its own title, else the plot type), the measure in words
   (`measureWords`, the twin of the report's `methods_measure_phrase`), the populations
-  (`popDisplayLabels`), how many images it pools, what the chart draws, what a point is with n per
+  (`seriesPopLabels`, the names on its axis), how many images it pools, what the chart draws (stacked bars: what they are split by, without the run name), what a
+  point is ("value" on a chart that draws none; stacked bars state no n) with n per
   population (tracks or cells; at the image or replicate level the image mean and the count), and the
   test it drew — or "No statistical test";
 - **any other view**: its label, label set and populations, plus what its registry entry adds
