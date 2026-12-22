@@ -1,8 +1,9 @@
 // The Workbench's Rounds view (docs/todo/WORKBENCH_ROUNDS_PLAN.md → P1): the agent's units in the order it
 // added them, one round per add call. A call stamps every unit it adds with one `at`
-// (app/src/workbench_units.jl), so a round is the units sharing an `at`. Newest first; the newest two are
-// open, older ones fold to one line and open on click. What the user opened, folded or hid is layout
-// state, kept in the canvas's persisted `shared` bag beside the placed ids; nothing here is deleted.
+// (app/src/workbench_units.jl), so a round is the units sharing an `at`. Newest first, one open at a time
+// (an accordion): the newest, until the user opens another; a newer add opens itself again. The others
+// fold to one line. What the user opened or hid is layout state, kept in the canvas's persisted `shared`
+// bag beside the placed ids; nothing here is deleted.
 
 import { keptFileKind } from './keptAnalysis'
 import { formatWhen } from './formatWhen'
@@ -12,15 +13,15 @@ import type { ThreadRef, WorkbenchUnit } from './workbenchUnits'
 
 /** The `shared` key holding which view the Workbench shows: `canvas` (default) or `rounds`. */
 export const VIEW_KEY = 'workbenchView'
-/** The `shared` keys holding the rounds the user opened, folded and hid, by round key. */
-export const OPENED_KEY = 'roundsOpened'
-export const FOLDED_KEY = 'roundsFolded'
+/** The `shared` key holding the open row (`{ key, newest }`), the open thread (`{ entryId, newest }`) and
+ *  the rounds the user hid (round keys). `newest` is the newest round when the user chose: a newer add
+ *  outranks the choice, so the new round opens. */
+export const OPEN_ROW_KEY = 'roundsOpen'
+export const OPEN_THREAD_KEY = 'threadOpen'
 export const HIDDEN_KEY = 'roundsHidden'
-/** The `shared` keys holding the threads the user opened or folded, by entry id. */
-export const THREADS_OPENED_KEY = 'threadsOpened'
-export const THREADS_FOLDED_KEY = 'threadsFolded'
-/** Every `shared` key the Rounds view keeps. */
-export const ROUNDS_KEYS: readonly string[] = [VIEW_KEY, OPENED_KEY, FOLDED_KEY, HIDDEN_KEY, THREADS_OPENED_KEY, THREADS_FOLDED_KEY]
+/** Every `shared` key the Rounds view keeps, the retired ones included (an older canvas still has them). */
+export const ROUNDS_KEYS: readonly string[] = [VIEW_KEY, OPEN_ROW_KEY, OPEN_THREAD_KEY, HIDDEN_KEY,
+  'roundsOpened', 'roundsFolded', 'threadsOpened', 'threadsFolded']
 
 export type WorkbenchView = 'canvas' | 'rounds'
 export const workbenchView = (shared: Record<string, unknown>): WorkbenchView =>
@@ -46,19 +47,6 @@ export function roundsOf(units: readonly WorkbenchUnit[]): Round[] {
 }
 
 const asSet = (v: unknown) => new Set(Array.isArray(v) ? v.map(String) : [])
-
-/** Is this round open? The newest two are, unless the user folded one; any other the user opened is. */
-export function roundOpen(index: number, key: string, shared: Record<string, unknown>): boolean {
-  if (asSet(shared[FOLDED_KEY]).has(key)) return false
-  return index < 2 || asSet(shared[OPENED_KEY]).has(key)
-}
-
-/** The `shared` changes for opening or folding one round: one list gains the key, the other loses it. */
-export function setRoundOpen(shared: Record<string, unknown>, key: string, open: boolean): Record<string, string[]> {
-  const opened = asSet(shared[OPENED_KEY]), folded = asSet(shared[FOLDED_KEY])
-  if (open) { opened.add(key); folded.delete(key) } else { folded.add(key); opened.delete(key) }
-  return { [OPENED_KEY]: [...opened], [FOLDED_KEY]: [...folded] }
-}
 
 /** The rounds the user has not hidden. Hiding is layout: the units stay in the list and on the server. */
 export const shownRounds = (rounds: readonly Round[], shared: Record<string, unknown>): Round[] => {
@@ -163,21 +151,107 @@ export function threadsOf(units: readonly WorkbenchUnit[], entries: ReadonlyMap<
   return { threads, loose }
 }
 
-/** An open thread is open; a parked or resolved one folds to its conclusion. The user's pick wins. */
-export function threadOpen(th: Thread, shared: Record<string, unknown>): boolean {
-  if (asSet(shared[THREADS_FOLDED_KEY]).has(th.entry.entryId)) return false
-  return th.entry.status === 'open' || asSet(shared[THREADS_OPENED_KEY]).has(th.entry.entryId)
+/** A section's or an intro's first line, without its `### sNN · ` or `#` marks: what a fold line shows. */
+export function headingText(md: string): string {
+  const line = md.split('\n').find(l => l.trim()) ?? ''
+  return line.replace(/^### [dms][0-9]{2,3} · /, '').replace(/^#+\s*/, '').trim()
 }
-export function setThreadOpen(shared: Record<string, unknown>, entryId: string, open: boolean): Record<string, string[]> {
-  const opened = asSet(shared[THREADS_OPENED_KEY]), folded = asSet(shared[THREADS_FOLDED_KEY])
-  if (open) { opened.add(entryId); folded.delete(entryId) } else { folded.add(entryId); opened.delete(entryId) }
-  return { [THREADS_OPENED_KEY]: [...opened], [THREADS_FOLDED_KEY]: [...folded] }
+
+/** A section's question and the rest: the heading with the quote right under it (the user's ask, as the
+ *  agent and the backfill write it), then the verdict. Shown in that order around the figures. */
+export function splitQuestion(md: string): [string, string] {
+  const lines = md.split('\n')
+  let i = 1
+  while (i < lines.length && !lines[i]!.trim()) i++
+  if (i < lines.length && lines[i]!.startsWith('>')) { while (i < lines.length && lines[i]!.startsWith('>')) i++ }
+  else i = 1
+  return [lines.slice(0, i).join('\n').trimEnd(), lines.slice(i).join('\n').trim()]
 }
 
 /** A folded thread's line: its last section's heading text (the conclusion so far), else its intro. */
 export function threadConclusion(th: Thread): string {
   const last = th.sections.at(-1)
-  const md = last ? last.md : th.intro
-  const line = md.split('\n').find(l => l.trim()) ?? ''
-  return line.replace(/^### [dms][0-9]{2,3} · /, '').replace(/^#+\s*/, '').trim()
+  return headingText(last ? last.md : th.intro)
+}
+
+// ── Rows: what folds (Decision 2) ──────────────────────────────────────────────────────────────────
+// In a thread a row is one section with the rounds that answer it (the mock's question, figures and
+// verdict); anywhere else it is one round. One row is open at a time across the whole view, and one
+// thread: the accordion keeps the page to the round being looked at.
+
+export interface RoundRow {
+  /** A round's key, or `<entryId>#<sectionId>` for a section. */
+  key: string
+  /** Its newest round's `at`; '' for a section no figure reached. */
+  when: string
+  rounds: Round[]
+  /** The fold line's text: the section's heading, else the figures' titles. */
+  title: string
+  section?: ThreadSection
+}
+
+export const sectionRowKey = (entryId: string, sectionId: string): string => `${entryId}#${sectionId}`
+
+const roundRow = (r: Round): RoundRow => ({ key: r.key, when: r.key, rounds: [r], title: r.units.map(unitTitle).join(' · ') })
+
+/** A thread's rows, newest section first, then its stray rounds. A section whose every round was hidden
+ *  is gone with them; one no figure ever reached stays (its text says why). */
+export function threadRows(th: Thread, shared: Record<string, unknown>): RoundRow[] {
+  const rows = [...th.sections].reverse().flatMap((sec): RoundRow[] => {
+    const rounds = shownRounds(sec.rounds, shared)
+    if (sec.rounds.length && !rounds.length) return []
+    return [{ key: sectionRowKey(th.entry.entryId, sec.id), when: rounds[0]?.key ?? '', rounds, title: headingText(sec.md), section: sec }]
+  })
+  return [...rows, ...shownRounds(th.stray, shared).map(roundRow)]
+}
+
+/** The loose rounds' rows. */
+export const looseRows = (loose: readonly Round[], shared: Record<string, unknown>): RoundRow[] =>
+  shownRounds(loose, shared).map(roundRow)
+
+/** The row with the newest round, else undefined when none has one. */
+export const newestRow = (rows: readonly RoundRow[]): RoundRow | undefined =>
+  rows.reduce<RoundRow | undefined>((b, r) => (r.when && (!b || r.when > b.when) ? r : b), undefined)
+
+/** The newest round that could open by default (in an open thread, or loose), hidden ones included: what
+ *  a pick is made against. An add to a parked or resolved thread, or a hide, leaves it, so neither
+ *  cancels the user's pick. */
+export function newestOpenRound(threads: readonly Thread[], loose: readonly Round[]): string {
+  const rounds = [...threads.filter(t => t.entry.status === 'open').flatMap(t => [...t.sections.flatMap(s => s.rounds), ...t.stray]), ...loose]
+  return rounds.reduce((m, r) => (r.key > m ? r.key : m), '')
+}
+
+const pickOf = (v: unknown, id: 'key' | 'entryId'): { id: string | null; newest: string } | null => {
+  if (!v || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  const got = o[id]
+  return typeof o.newest === 'string' && (got === null || typeof got === 'string') ? { id: got, newest: o.newest } : null
+}
+
+/** The open row's key, or null when the user folded it. The user's pick holds until a newer round
+ *  arrives (`newest` moves past the one it was made against; `newestOpenRound`, so a hide, a status
+ *  change or an add to a closed thread never cancels it); then, and before any pick, the newest shown round's row among `candidates` (the
+ *  rows of open threads and the loose rounds: a parked or resolved thread never opens by default). */
+export function openRowKey(rows: readonly RoundRow[], newest: string, shared: Record<string, unknown>,
+                           candidates: readonly RoundRow[] = rows): string | null {
+  const pick = pickOf(shared[OPEN_ROW_KEY], 'key')
+  if (pick && pick.newest >= newest && (pick.id === null || rows.some(r => r.key === pick.id))) return pick.id
+  return (newestRow(candidates) ?? candidates[0])?.key ?? null
+}
+export const setOpenRow = (key: string | null, newest: string): Record<string, unknown> =>
+  ({ [OPEN_ROW_KEY]: { key, newest } })
+
+/** The open thread's entry id, or null. The user's pick holds as a row's does; else the thread holding
+ *  the open row, else the first open one (a parked or resolved thread folds to its conclusion). */
+export function openThreadId(threads: readonly Thread[], rowKey: string | null, newest: string,
+                             shared: Record<string, unknown>): string | null {
+  const pick = pickOf(shared[OPEN_THREAD_KEY], 'entryId')
+  if (pick && pick.newest >= newest && (pick.id === null || threads.some(t => t.entry.entryId === pick.id))) return pick.id
+  const holding = rowKey === null ? undefined : threads.find(t => t.entry.status === 'open'
+    && (rowKey.startsWith(`${t.entry.entryId}#`) || t.stray.some(r => r.key === rowKey)))
+  return (holding ?? threads.find(t => t.entry.status === 'open'))?.entry.entryId ?? null
+}
+/** Opening a thread opens its newest row too, so the thread does not open on a column of fold lines. */
+export function setOpenThread(entryId: string | null, firstRow: string | null, newest: string): Record<string, unknown> {
+  return { [OPEN_THREAD_KEY]: { entryId, newest }, ...(entryId && firstRow !== null ? setOpenRow(firstRow, newest) : {}) }
 }

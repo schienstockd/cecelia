@@ -64,6 +64,12 @@ export function keptCaptures(units: readonly WorkbenchUnit[]): Map<string, strin
   return out
 }
 
+/** The capture a unit's figure is kept in, from `keptCaptures`: by its unit id, else by its file at its
+ *  content; '' when it is not kept. */
+export const keptCaptureId = (kept: ReadonlyMap<string, string>, unitId: string | undefined,
+                              state: { file?: unknown; sha256?: unknown }): string =>
+  (unitId ? kept.get(unitId) : undefined) ?? kept.get(keptFileKey(state)) ?? ''
+
 /** A scratch figure's key in `keptCaptures`: its file at its `sha256`, or '' without both. */
 export const keptFileKey = (state: { file?: unknown; sha256?: unknown }): string =>
   typeof state.file === 'string' && typeof state.sha256 === 'string' && state.file && state.sha256
