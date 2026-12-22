@@ -33,6 +33,7 @@ These change results when old work is re-run:
 - **Methods text for Drift correction** names the method that ran (plain cross-correlation unless *Phase* is picked) and its smoothing. Check any Methods section already written from it.
 - **Board legends** use the caption typed above a plot; stacked bars no longer claim points and n = 0. A board PDF names its CSVs by measure.
 - **Label correction** rewrites the halo and nucleus stores too: no ghost rings around deleted or merged cells. Stale rings from earlier corrections go at the next one.
+- **Denoise (SUPPORT)**: a Z plane with one value over the whole movie no longer breaks the model. A model already broken (denoised channel all 0) is refused: retrain it.
 - **Plot CSV per replicate** now has `replicate`, `n_images` and image attribute columns, not a replicate key under `uID`.
 
 ### Added
