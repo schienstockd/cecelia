@@ -807,6 +807,21 @@ class LandedTest(_Repo):
         again, _ = self.sweep([], previous={**later, "bugs": done})
         self.assertEqual([(b.get("fix_landed"), b.get("reverify")) for b in again], [(None, None), (None, None)])
 
+    def test_a_fix_a_nightly_verify_already_answered_for_is_not_sent_back(self):
+        # the nightly top-up verified them after the fix and found them live; the record's sha didn't move
+        self.previous["bugs"] = [{**b, "verify": {"verdict": "fix", "date": "2026-10-07", "landed": [self.fix, self.squash]}}
+                                 for b in self.first]
+        bugs, _ = self.sweep([], previous=self.previous, judge=self.judge("live_bug"))
+        self.assertEqual([(b["status"], b.get("reverify")) for b in bugs], [("open", None), ("open", None)])
+
+    def test_a_parked_bug_is_not_sent_back_by_a_commit_verify_already_answered_for(self):
+        c = {"commit": "c" * 40, "subject": "guard it"}
+        parked = {"key": "fanout-x", "status": "parked", "fix_landed": [c],
+                  "verify": {"verdict": "guard", "date": "2026-10-07", "landed": [c["commit"]]}}
+        self.assertIsNone(self.b._touched(parked, self.sha, _REPO))
+        newer = {**parked, "fix_landed": [c, {"commit": "d" * 40, "subject": "again"}]}
+        self.assertEqual(self.b._touched(newer, self.sha, _REPO), "a commit naming its key landed (dddddddd)")
+
     def test_the_judge_still_decides_gone(self):
         bugs, _ = self.sweep([], previous=self.previous, judge=self.judge("gone"))
         self.assertEqual([(b["status"], len(b["fix_landed"])) for b in bugs], [("gone", 1), ("gone", 1)])

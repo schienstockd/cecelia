@@ -90,6 +90,7 @@ class VerifyTest(unittest.TestCase):
         # a dismiss after a fix landed is the fix, not a wrong finding: gone, counted `fixed`
         self.assertEqual((out[0]["status"], out[0]["verify"]["verdict"], out[0]["verify"]["date"], "reverify" in out[0]),
                          ("gone", "fixed", "2026-10-10", False))
+        self.assertEqual(out[0]["verify"]["landed"], ["f" * 40])   # answered for this commit
         self.assertIn("(a commit naming this key landed: fix: it (b) (ffffffff))", self.prompts[0])
         # over the cap: the old verdict stands, so the bug stays on the work list as it was
         out, _ = self.v.verify(bugs, date="2026-10-10", sha="s", agent=self.agent(), cap_usd=0)

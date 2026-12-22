@@ -518,6 +518,7 @@ class SettleTest(_ReviewFixture):
         self.record = self.build(bugs=[
             _bug(f"B{i}", file=f"{i}.py", branch=f"feat/{i}", verify=fix) for i in range(1, 6)])
         self.record["bugs"][0]["fix_landed"] = [{"commit": "c" * 40, "subject": "fix it", "pr": 9}]
+        self.record["bugs"][0]["reverify"] = True   # as the sweep marks a verified bug whose fix landed
         for ref, outcome in (("B3", "not_real"), ("B4", "left"), ("B5", "not_real")):
             self.rv.append_auto({"record": "2026-10-05", "ref": ref, "key": f"fanout-{ref.lower()}",
                                  "outcome": outcome, "reason": f"{ref} said {outcome}.", "pr_url": ""})
@@ -531,6 +532,14 @@ class SettleTest(_ReviewFixture):
         self.assertEqual(gone, ["B1", "B2"])
         self.assertEqual([(i["kind"], i["ref"], i.get("refs")) for i in items],
                          [("agreed", "B3", ["B3", "B5"]), ("work", "B4", None)])
+
+    def test_a_commit_verify_already_answered_for_hides_nothing(self):
+        c = {"commit": "d" * 40, "subject": "fix it"}
+        b2 = self.record["bugs"][1]
+        self.record["bugs"][1] = {**b2, "verify": {**b2["verify"], "landed": [c["commit"]]}}
+        _, gone = self.rv.settle(self.record, self.rv.pending(self.record, []), self.rv.read_auto(),
+                                 landed={"fanout-b2": [c], "fanout-b4": [c]})
+        self.assertEqual(gone, ["B1", "B4"])
 
     def test_the_queue_says_what_it_hid_and_won_t_fix_closes_the_whole_card(self):
         n, out = self.queue("w", "q", landed={"fanout-b2"})
