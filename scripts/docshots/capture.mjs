@@ -39,7 +39,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromium, findChromium, mainCommit, repo, version, viewerArgs } from '../lib/chromium.mjs'
+import { chromium, findChromium, mainCommit, repo, screenVersion, viewerArgs } from '../lib/chromium.mjs'
 import { closeDialogs, land, openProject, openViewerWindow, refuseSlotZero, selectProfile, settle, signIn, vue } from '../lib/app_page.mjs'
 
 const dir = join(repo, 'user-docs', 'shots')
@@ -480,7 +480,7 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     writeFileSync(join(out, file), shot_)
     writeFileSync(join(out, file.replace(/\.png$/, '.json')), JSON.stringify({
       id: shot.id, viewport: vp, scale: SCALE, boxes, point: shot.point ?? null, crop: shot.crop, theme, controls,
-      version: version(), commit: mainCommit(), capturedAt: new Date().toISOString(), pageErrors: errors,
+      version: screenVersion(), commit: mainCommit(), capturedAt: new Date().toISOString(), pageErrors: errors,
     }, null, 1))
   } catch (e) {
     problems.push(String(e.message ?? e).split('\n')[0].slice(0, 240))

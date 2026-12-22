@@ -14,6 +14,7 @@ export const FIND_FOLLOW: Poster = {
   area: 'Segmentation and tracking',
   title: 'Find the cells, then *follow* them',
   sub: 'Everything after this is built on the outlines and the tracks. Get them right on one image first.',
+  question: 'Are the outlines and tracks right, and what do I change?',
   rows: [
     { widths: [1], share: 0.86, blocks: [{ kind: 'group', name: 'find', title: '1 · Find the cells', note: 'segmentation: one outline per cell', colour: 'step', rows: [
       { widths: WIDTHS, gap: 130, blocks: [

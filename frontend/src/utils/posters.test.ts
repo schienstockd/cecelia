@@ -34,9 +34,9 @@ describe('posters', () => {
   it('every pin has a marked control, and the page carries the version its screens were captured at', () => {
     for (const p of POSTERS) {
       const html = posterHtml(p, Object.fromEntries(posterShots(p).map(s => [s, { src: `${s}.png`, cap: caps[s] }])))
-      expect(html).toContain(`Cecelia ${caps[posterShots(p)[0]].version}`)
+      expect(html).toContain(captureStamp([caps[posterShots(p)[0]]]))
     }
-    const bad: Poster = { id: 'b', area: 'a', title: 't', sub: 's', check: 'c', arrows: [],
+    const bad: Poster = { id: 'b', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', arrows: [],
       rows: [{ widths: [1], blocks: [{ kind: 'screen', name: 'x', shot: 's', pins: [{ n: 1, mark: 'gone', side: 'l' }] }] }] }
     expect(() => posterHtml(bad, { s: { src: 's.png', cap: cap() } })).toThrow('marks no "gone"')
     expect(() => posterHtml(bad, {})).toThrow('has no image')
@@ -44,6 +44,8 @@ describe('posters', () => {
 
   it('stamps the oldest capture, so one retaken screen does not make the poster look new', () => {
     expect(captureStamp([cap({ version: '2.0.0', capturedAt: '2026-05-01' }), cap()])).toBe('Cecelia 1.0.0 · screens from 2026-01-02 (abc)')
+    // taken on main past the release: the stamp must not say the release has it
+    expect(captureStamp([cap({ version: '1.0.0+' })])).toBe('Cecelia after 1.0.0 · screens from 2026-01-02 (abc)')
   })
 
   it('puts a pin outside the side it names, on the control for c', () => {
@@ -55,7 +57,7 @@ describe('posters', () => {
   })
 
   it('counts blocks inside groups: their shots are the poster\'s, their names and headings take arrows', () => {
-    const p: Poster = { id: 'g', area: 'a', title: 't', sub: 's', check: 'c', arrows: [], rows: [{ widths: [1], blocks: [
+    const p: Poster = { id: 'g', area: 'a', title: 't', sub: 's', question: 'q', check: 'c', arrows: [], rows: [{ widths: [1], blocks: [
       { kind: 'group', name: 'g', title: 'G', rows: [{ widths: [1, 1], blocks: [
         { kind: 'card', name: 'one', title: 'One', shot: 's1' }, { kind: 'card', name: 'two', title: 'Two', draw: ['<svg id="d"/>', '<svg/>'] }] }] }] }] }
     expect(posterShots(p)).toEqual(['s1'])

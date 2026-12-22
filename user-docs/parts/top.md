@@ -26,6 +26,9 @@ flowchart LR
 3. **No recipe fits?** Click **Ask for a recipe** under the recipe list in Guides: tell us what you image and what
    you want to know.
 
+Rather watch or print something? [**Posters and short movies**](https://schienstockd.github.io/cecelia/posters/) (Help ▾ →
+Posters): short movies from image to result, and A1 and A3 posters that help you choose the next step.
+
 Everything below "Scaling up" can wait.
 
 ## How your data is organised

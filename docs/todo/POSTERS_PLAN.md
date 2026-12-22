@@ -1,8 +1,8 @@
 # Posters — one look, one build, one page that holds them all
 
-**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2, 4 and 5 built (2026-12-22) on `feat/posters-p2`; 3, then 6, next. Two finished A1
+**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2, 4 and 5 built (2026-12-22), and P3, the Posters page; 3, then 6, next. Two finished A1
 posters and six mock-ups exist on the maintainer's machine (`~/Downloads/TMP/training-directions/`).
-Depends on, for poster 6 only: branch `feat/workbench-rounds-keep` (#3234).
+Poster 6 needed the Workbench rounds (#3234), merged.
 
 ## Goal
 
@@ -81,7 +81,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
    (no lab data, no display for the viewer), so the crops are committed under `user-docs/posters/img/` with
    their own limits: 350 kB a file, 1 MB a poster. Raw captures stay local.
 10. **Stale posters are visible.** The version the screens were captured at, and the newest `main` commit in that checkout, are committed beside the
-    crops, and the PDF and tile print *that*, never the version at build time. Registering a poster's
+    crops, and the PDF and tile print *that*, never the version at build time. A screen taken on `main` past a release says *after* that version. Registering a poster's
     `ShotSet` in `SHOT_SETS` gives it the existing CI check on anchors. A changed screen that keeps its anchors is found by
     the next capture, not by CI. A stale poster is recaptured or taken off the page.
 11. **Mostly for workshops**, with someone there to answer. A poster gives the choice and the next step and leaves the rest to the
@@ -89,8 +89,10 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 12. **Each poster has its own address** (`posters/<id>/`) with its picture as the link preview, so it can be shared in a Bluesky
     post. No posting schedule; the maintainer writes the posts.
 13. **Posters 3 and 6 are captured last**, once gate overlays (PRs #3225, #3229) and the Workbench rounds (#3227 and its
-    follow-ups on threads and kept figures) have merged. They are built from `main` but merged only with the
-    release PR that ships those features: merging is what publishes them.
+    follow-ups on threads and kept figures) have merged. A poster that shows something no
+    release has yet names the first version that ships it (`Poster.from`). It can merge any time: the site shows it once that
+    version is released, and the release zip has it from that version on. That is for a poster about the new thing; one that only shows it in passing (poster 1's sidebar)
+    says so in its footer. `from` holds the whole poster back, so do not retake a published one with something unreleased before that release.
 
 ## The look (the shell enforces it)
 
@@ -124,10 +126,10 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 - **P2 — the other five, in parallel** (2, 4 and 5 after the checkpoint; 3 and 6 last, Decision 13). One agent per poster, each owning only its content file and its shot
   set. The instance is shared, so one capture runs at a time and each shot starts in a fresh browser context;
   shell changes go through the lead session. The lead looks at every poster at full size before the maintainer does.
-- **P3 — the Posters page.** Site page and one page per poster with its link preview, PDF and thumbnail build in `pages.yml`, the
+- **P3 — the Posters page.** Built (2026-12-22): `scripts/docshots/site.mjs`, `user-docs/posters/{page,release}.ts`, `site/README.md`. Site page and one page per poster with its link preview, PDF and thumbnail build in `pages.yml`, the
   same PDFs in `release.yml`'s manuals zip, `user-docs/posters/**` and the shell added to the paths that republish the site, links from the site, the user docs
-  and the Help menu. `site/README.md` says today that the site has no build step; it changes here.
-- **P4 — A and B move in**, redrawn in the shell. A's viewer shot is recropped (its play bar is missing).
+  and the Help menu. Above the posters it shows short movies made elsewhere (`user-docs/movies/`: file, still, credit, and which posters cover the same steps).
+- **P4 — A and B move in**, redrawn in the shell. A's viewer shot is recropped (its play bar is missing). B needs a group on `Poster`: the page has one, *Using Cecelia*.
 
 P3 can ship with whichever posters are done.
 
@@ -171,4 +173,4 @@ features of their own. The segmentation and tracking poster it asks for is poste
 
 ## Not in this plan
 
-Slides, video, translations, a printed booklet, posters for a single lab's workflow.
+Slides, new movies (the page shows the ones it is given), translations, a printed booklet, posters for a single lab's workflow.

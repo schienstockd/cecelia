@@ -27,6 +27,14 @@ export function version() {
   return JSON.parse(readFileSync(join(repo, 'frontend', 'package.json'), 'utf-8')).version ?? '?'
 }
 
+/** The version a screen shows: `0.3.0+` when the checkout is past the released 0.3.0, so a stamp does not
+ *  promise that release something only main has. */
+export function screenVersion() {
+  const v = version()
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  try { return +git('rev-list', '--count', `v${v}..HEAD`) ? `${v}+` : v } catch { return v }   // no such tag: this version is being cut
+}
+
 export const { chromium } = createRequire(join(repo, 'frontend', 'package.json'))('playwright-core')
 
 export function findChromium() {

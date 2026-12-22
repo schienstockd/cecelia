@@ -1,6 +1,6 @@
 {
  "p1-chain": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "0a5f6eb7e",
   "capturedAt": "2026-12-22",
   "width": 642,
@@ -8,7 +8,7 @@
   "marks": {}
  },
  "p1-page": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "0a5f6eb7e",
   "capturedAt": "2026-12-22",
   "width": 1310,
@@ -53,7 +53,7 @@
   }
  },
  "p1-tasks": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "0a5f6eb7e",
   "capturedAt": "2026-12-22",
   "width": 960,
@@ -61,7 +61,7 @@
   "marks": {}
  },
  "p1-viewer": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "0a5f6eb7e",
   "capturedAt": "2026-12-22",
   "width": 720,
@@ -69,7 +69,7 @@
   "marks": {}
  },
  "p2-check": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 395,
@@ -77,7 +77,7 @@
   "marks": {}
  },
  "p2-frame1": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 758,
@@ -85,7 +85,7 @@
   "marks": {}
  },
  "p2-frame2": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 758,
@@ -93,7 +93,7 @@
   "marks": {}
  },
  "p2-frame3": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 758,
@@ -101,7 +101,7 @@
   "marks": {}
  },
  "p2-frame4": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 758,
@@ -109,7 +109,7 @@
   "marks": {}
  },
  "p2-outlines": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 898,
@@ -117,7 +117,7 @@
   "marks": {}
  },
  "p4-edge": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 678,
@@ -125,7 +125,7 @@
   "marks": {}
  },
  "p4-made-of": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 708,
@@ -133,7 +133,7 @@
   "marks": {}
  },
  "p4-regions": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 678,
@@ -141,7 +141,7 @@
   "marks": {}
  },
  "p5-kind-map": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 436,
@@ -149,7 +149,7 @@
   "marks": {}
  },
  "p5-kind-meaning": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 424,
@@ -157,7 +157,7 @@
   "marks": {}
  },
  "p5-kind-share": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 366,
@@ -165,7 +165,7 @@
   "marks": {}
  },
  "p5-kind-time": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 376,
@@ -173,7 +173,7 @@
   "marks": {}
  },
  "p5-state-meaning": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 368,
@@ -181,7 +181,7 @@
   "marks": {}
  },
  "p5-state-next": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 368,
@@ -189,7 +189,7 @@
   "marks": {}
  },
  "p5-state-share": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 366,
@@ -197,7 +197,7 @@
   "marks": {}
  },
  "p5-tracks": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 694,
@@ -205,7 +205,7 @@
   "marks": {}
  },
  "p5-tracks-kinds": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 998,
@@ -213,7 +213,7 @@
   "marks": {}
  },
  "p5-tracks-states": {
-  "version": "0.2.14",
+  "version": "0.2.14+",
   "commit": "ecf79b5bf",
   "capturedAt": "2026-12-22",
   "width": 998,

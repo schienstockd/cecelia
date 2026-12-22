@@ -44,8 +44,15 @@ jobs:
       # installing anything. Zipped by glob: a new page lands in the zip with no change here. Built from
       # the committed markdown and images (no capture here); `npm ci` above brought playwright-core and
       # marked, and the runner's Chrome prints. Never committed. scripts/docshots/pdf.mjs.
+      # The posters go in as A1 and A3 PDFs, without the ones that show something this version does not
+      # ship (`Poster.from`); they are laid out in Noto Sans. scripts/docshots/posters.mjs.
       - name: Print user-docs PDFs
+        env:
+          RELEASE: ${{ github.ref_name }}
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-core
+          node scripts/docshots/posters.mjs --pdf-only --release "$RELEASE" --out out/docs/cecelia-manuals/posters
           node scripts/docshots/pdf.mjs --out out/docs/cecelia-manuals
           mv out/docs/cecelia-manuals/training.pdf out/docs/cecelia-manuals/training-run-sheet.pdf
           (cd out/docs && zip -r -X cecelia-manuals.zip cecelia-manuals)

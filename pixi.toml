@@ -374,6 +374,8 @@ doc-sheet = "node scripts/docshots/sheet.mjs"
 doc-pdf = "node scripts/docshots/pdf.mjs"
 # The posters (user-docs/posters) as A1 and A3 PDFs and a PNG each, from their committed images.
 doc-posters = "node scripts/docshots/posters.mjs"
+# The public site as published: main page, Posters page, movies, PDFs → docshots-out/site/. Usage in the script.
+doc-site = "node scripts/docshots/site.mjs"
 
 # Rebuild frontend/src/icons.css (the vendored Lucide glyphs) from the `lucide` names in
 # frontend/src/lib/iconLegend.ts. Run after adding or changing a glyph; iconLegend.test.ts fails
