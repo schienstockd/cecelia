@@ -155,13 +155,12 @@ export function sortCats(keys: readonly string[]): string[] {
 export function attrGroupsOf(images: readonly { uid: string; attr?: Record<string, unknown> }[],
                              attrs: readonly string[]): string[] {
   if (!attrs.length) return []
-  const out = new Set<string>()
-  for (const im of images) {
-    const v = attrs.map(n => String(im.attr?.[n] ?? '')).filter(Boolean).join('.')
-    out.add(v || im.uid)
-  }
-  return [...out]
+  return [...new Set(images.map(im => attrGroupOf(im, attrs)))]
 }
+
+/** The one image's group under `attrs` (see `attrGroupsOf`). */
+export const attrGroupOf = (im: { uid: string; attr?: Record<string, unknown> }, attrs: readonly string[]): string =>
+  attrs.map(n => String(im.attr?.[n] ?? '')).filter(Boolean).join('.') || im.uid
 
 /** The groups in the user's `wanted` order (those still present), then the rest by `sortCats` — the
  *  order the server draws them in (`_ordered_cats`). */

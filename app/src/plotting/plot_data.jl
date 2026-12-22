@@ -391,13 +391,22 @@ function _merge_part_findings(fs::AbstractVector)
     out
 end
 
+# The indices `_downsample` and its pair/triple variants keep: `cap` of `1:n` at an even stride, both
+# ends kept (a cap of 1 keeps the first — `range(1, n; length = 1)` throws for n > 1). `1:n` when
+# n ≤ cap or cap ≤ 0.
+function _downsample_keep(n::Int, cap::Int)::Vector{Int}
+    (n <= cap || cap <= 0) && return collect(1:n)
+    cap == 1 && return [1]
+    round.(Int, range(1, n; length = cap))
+end
+
 # Evenly-strided downsample to ≤ cap values (keeps the distribution shape; deterministic, so it is
 # test-stable and resume-safe — no RNG). Used for raw-point overlays (boxplot/violin) + strip charts,
 # so payloads stay bounded regardless of N (docs/PLOTS.md §6.2).
 function _downsample(vals::Vector{Float64}, cap::Int)::Vector{Float64}
     n = length(vals)
     (n <= cap || cap <= 0) && return vals
-    vals[round.(Int, range(1, n; length = cap))]
+    vals[_downsample_keep(n, cap)]
 end
 
 # Same stride, but keeps a parallel id vector aligned so a downsampled point still knows which
@@ -408,7 +417,7 @@ function _downsample_pairs(vals::Vector{Float64}, ids::Vector{Int},
                            cap::Int)::Tuple{Vector{Float64}, Vector{Int}}
     n = length(vals)
     (n <= cap || cap <= 0) && return (vals, ids)
-    keep = round.(Int, range(1, n; length = cap))
+    keep = _downsample_keep(n, cap)
     (vals[keep], ids[keep])
 end
 
@@ -421,7 +430,7 @@ function _downsample_triples(vals::Vector{Float64}, ids::Vector{Int}, uids::Vect
                              cap::Int)::Tuple{Vector{Float64}, Vector{Int}, Vector{String}}
     n = length(vals)
     (n <= cap || cap <= 0) && return (vals, ids, uids)
-    keep = round.(Int, range(1, n; length = cap))
+    keep = _downsample_keep(n, cap)
     (vals[keep], ids[keep], uids[keep])
 end
 
@@ -783,10 +792,8 @@ function _superplot_values(groups, m::AbstractString, max_points::Int)
         keep = [i for i in eachindex(v) if v[i] isa Real && isfinite(v[i])]
         vals = Float64[v[i] for i in keep]; units = String[string(u[i]) for i in keep]
         perm = sortperm(vals); vals = vals[perm]; units = units[perm]
-        if max_points > 0 && length(vals) > max_points
-            idx = round.(Int, range(1, length(vals); length = max_points))
-            vals = vals[idx]; units = units[idx]
-        end
+        idx = _downsample_keep(length(vals), max_points)
+        vals = vals[idx]; units = units[idx]
         out[(String(g.sid), String(g.vn), String(g.uid), String(g.grp))] = (vals, units)
     end
     out

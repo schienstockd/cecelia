@@ -594,7 +594,7 @@ const fmt = (x: unknown) => (typeof x === 'number' && Number.isFinite(x)) ? (Mat
 
 // A COUNT is not a measurement: `fmt` switches to exponential at 1000, so "59190 observed contacts"
 // read as "5.92e+4" — precision notation for a number that is exact. Grouped integers instead.
-const fmtCount = (x: unknown) =>
+export const fmtCount = (x: unknown) =>
   (typeof x === 'number' && Number.isFinite(x)) ? Math.round(x).toLocaleString('en-US') : ''
 
 // PlotModule is the @observablehq/plot namespace (typed loosely to avoid pulling its types in).

@@ -81,3 +81,14 @@ end
         @test plan(cal, cal, ["centroid_x"]; rvn = "T", lpt = "region").scale ≈ [1 / um_x]
     end
 end
+
+# a pooled overlay asks every image for the smallest image's count — which can be 1
+@testset "_downsample_keep — an even stride, both ends kept, a cap of 1 keeps the first" begin
+    @test Cecelia._downsample_keep(10, 4) == [1, 4, 7, 10]
+    @test Cecelia._downsample_keep(10, 1) == [1]
+    @test Cecelia._downsample_keep(10, 0) == collect(1:10)
+    @test Cecelia._downsample_keep(10, 10) == collect(1:10) == Cecelia._downsample_keep(10, 11)
+    @test Cecelia._downsample_keep(0, 3) == Int[]
+    @test Cecelia._downsample([5.0, 6.0, 7.0], 1) == [5.0]
+    @test Cecelia._downsample_pairs([5.0, 6.0, 7.0], [1, 2, 3], 2) == ([5.0, 7.0], [1, 3])
+end

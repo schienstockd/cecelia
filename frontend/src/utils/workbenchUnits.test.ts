@@ -161,6 +161,11 @@ describe('boardFromCanvas', () => {
     const b = boardFromCanvas([at(0, 0, sum('a'))], onBoard, { scope: 'local', [PLACED_KEY]: ['u1'] })
     expect(b.shared).toEqual({ scope: 'local' })
   })
+  it('nor the Rounds view state, the layout of this page', () => {
+    const b = boardFromCanvas([at(0, 0, sum('a'))], onBoard, { scope: 'local', workbenchView: 'rounds',
+      roundsOpened: ['k'], roundsFolded: [], roundsHidden: ['h'] })
+    expect(b.shared).toEqual({ scope: 'local' })
+  })
   it('rows whose counts share no small multiple get one column per plot', () => {
     const row = (y: number, n: number) => Array.from({ length: n }, (_, i) => at(i * 310, y, sum(`${y}:${i}`)))
     const b = boardFromCanvas([...row(0, 5), ...row(310, 4)], onBoard, {})

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { containRect, clampView, zoomAt, zoomTo, panBy, nativeScale, maxScale, FIT } from './imagePanZoom'
+import { containRect, clampView, zoomAt, zoomTo, panBy, nativeScale, maxScale, FIT, toNorm, fromNorm, NORM_FIT } from './imagePanZoom'
 
 // a wide strip (16 frames side by side) in a squarish panel: letterboxed top and bottom
 const box = { w: 400, h: 300 }
@@ -50,5 +50,34 @@ describe('imagePanZoom', () => {
     const c = clampView(v, small, r2)
     expect(c.tx).toBeLessThanOrEqual(0)
     expect(c.tx + c.s * r2.w).toBeGreaterThanOrEqual(small.w - 1e-9)
+  })
+})
+
+describe('normalised view (one zoom across figures of different sizes)', () => {
+  // a square figure in a 400×200 box fits as 200×200 at x = 100
+  const box = { w: 400, h: 200 }
+  const rect = containRect(box, { w: 400, h: 400 })
+  it('reads the fit as the figure centre at zoom 1', () => {
+    expect(toNorm(FIT, box, rect)).toEqual(NORM_FIT)
+  })
+  it('puts the named figure point at the box centre at the named zoom', () => {
+    // figure point (0.4, 0.5) is box x = 100 + 0.4·200 = 180, y = 100; at zoom 4 the box centre (200, 100)
+    // sits over it when tx = 200 − 4·180 and ty = 100 − 4·100
+    expect(fromNorm({ s: 4, cx: 0.4, cy: 0.5 }, box, rect)).toEqual({ s: 4, tx: -520, ty: -300 })
+    const back = toNorm({ s: 4, tx: -520, ty: -300 }, box, rect)
+    expect(back.cx).toBeCloseTo(0.4); expect(back.cy).toBeCloseTo(0.5); expect(back.s).toBe(4)
+  })
+  it('clamps each figure on its own: a point one figure cannot reach stops that one only', () => {
+    const wide = containRect(box, { w: 800, h: 200 })          // fills the width: 400×100 at y = 50
+    const n = { s: 2, cx: 0.5, cy: 0.7 }
+    // at zoom 2 the wide figure is 200 px tall, exactly the box: it stays centred vertically
+    expect(toNorm(fromNorm(n, box, wide), box, wide).cy).toBeCloseTo(0.5)
+    // the square one is 400 px tall and goes on to 0.7: ty = 100 − 2·(0 + 0.7·200)
+    const sq = fromNorm(n, box, rect)
+    expect(sq.ty).toBeCloseTo(100 - 2 * 140)
+    expect(toNorm(sq, box, rect).cy).toBeCloseTo(0.7)
+  })
+  it('caps the zoom at the figure\'s own max', () => {
+    expect(fromNorm({ s: 50, cx: 0.5, cy: 0.5 }, box, rect, 8).s).toBe(8)
   })
 })

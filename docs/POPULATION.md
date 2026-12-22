@@ -1145,6 +1145,15 @@ cut fall on the new segmentation", "does this gate hold on the other movies". De
   overlay is on: each source (the base, each overlay) is scaled to its own peak, a highlighted subset to
   its base's, so a backgated subset still reads as a share and overlays compare by shape. **stagger**
   lifts each overlay one axis unit above the last, filled at low alpha (a ridgeline).
+- **Pooled layers** ("From: all images where `<attribute>` = `<value>`"): one layer over every image of
+  that attribute group (`poolImages`, the `attrGroupsOf` / `image_attr_groups` rule), picked on purpose —
+  drawing never pools by itself. By default **equal cells per image**: each image's population count
+  first (`/api/gating/stats`), then each read capped at the smallest non-empty count (plotdata `cap`,
+  the evenly strided `_downsample`), so one big image does not drown the rest; the picker's switch takes
+  all cells instead. The chip says what it drew (`MERTK · 4 images × 1,203`); an image it couldn't read
+  is named on the skipped line. A pooled layer is never the base's tree, so it doesn't follow renames;
+  it is re-read after a gate edit on a tree of its segmentation and pop type, since the base image may be
+  one of its images (`movesWithBase`).
 - **Renames:** a layer of the base's own tree follows a rename or delete like a highlight
   (`remapOverlays` in `watchPopRenames`); a layer of another tree is left alone, and its own tree's rename
   shows as "not found".

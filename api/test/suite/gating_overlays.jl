@@ -54,6 +54,22 @@ end
     # the same layer with its labels: one per point, the layer's own cells
     st, b = api_gating_plotdata(req("imageUid=$other&valueName=$vn&x=mean_intensity_0&y=area&$lin&$ref&withLabels=1"))
     @test st == 200 && length(reinterpret(Float32, b)) == 3 * length(want[1])
+    labs = reinterpret(Float32, b)[3:3:end]
+
+    # cap=<n>: n cells evenly strided, each cell's x, y and label kept together; a cap over the count is all
+    n = length(want[1])
+    @test n > 5
+    keep = round.(Int, range(1, n; length = 5))
+    st, b = api_gating_plotdata(req("imageUid=$other&valueName=$vn&x=mean_intensity_0&y=area&$lin&$ref&withLabels=1&cap=5"))
+    capped = reinterpret(Float32, b)
+    @test st == 200 && length(capped) == 15
+    @test capped[1:3:end] == Float32.(want[1][keep]) && capped[2:3:end] == Float32.(want[2][keep])
+    @test capped[3:3:end] == labs[keep]
+    # one cell each: the smallest image of a pool can have just one
+    st, b = api_gating_plotdata(req("imageUid=$other&valueName=$vn&x=mean_intensity_0&y=area&$lin&$ref&withLabels=1&cap=1"))
+    @test st == 200 && reinterpret(Float32, b) == Float32[want[1][1], want[2][1], labs[1]]
+    @test api_gating_plotdata(req("imageUid=$other&valueName=$vn&x=mean_intensity_0&y=area&$lin&$ref&cap=$(n + 1)"))[2] ==
+          api_gating_plotdata(req("imageUid=$other&valueName=$vn&x=mean_intensity_0&y=area&$lin&$ref"))[2]
 
     # what can't be drawn says why — never an empty layer that reads as 0 cells
     err(s) = (r = api_gating_plotdata(req(s)); (r[1], String(JSON3.read(r[2]).error)))
