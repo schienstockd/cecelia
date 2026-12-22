@@ -2,7 +2,9 @@
 
 **Status:** **built** (2026-12-22): P1 Rounds view #3227, P2 threads #3233, P3 keep figures #3234, P4 backfill
 #3236. MERTK session `823e5068` backfilled on the lab box (22 sections, 42 units linked, the 3 refused figures
-added in s07 and s08; a second run: nothing new), and session `b1fbea10` too. Open: live checks. Mocks: `~/Downloads/TMP/workbench_timeline_mocks.html`
+added in s07 and s08; a second run: nothing new), and session `b1fbea10` too. Accordion and fold lines #3238. Open: live checks, and Decision 10's
+4-in-5 check, which waits for sessions started after P2 (on `NcLzEi` every add so far came from a
+session started before it and was linked by the backfill). Mocks: `~/Downloads/TMP/workbench_timeline_mocks.html`
 (local to the maintainer's machine; sections A and D are the design, B and C were weighed and set aside).
 **Builds on:** [`WORKBENCH_PLAN.md`](WORKBENCH_PLAN.md) (units, `add_to_canvas`, stickies),
 [`SCRATCH_VIEWS_PLAN.md`](SCRATCH_VIEWS_PLAN.md) (scratch units, the 30-day sweep),
@@ -48,9 +50,10 @@ One session (`823e5068`, 16–21 Dec) tuned the B-cell segmentation with the mai
    (an accordion; the maintainer, 2026-12-22, after the build opened the newest two and kept every round he
    opened): the newest until he opens another, and a newer add opens itself again. By default that is the
    newest shown round of an open thread or a loose one: a parked or resolved thread never opens by itself
-   (Decision 5), and an add to one, a hide, or a status change does not cancel his pick: it lapses only
-   when a newer round of an open thread or a loose one arrives (reopening a thread that holds one counts
-   as that add). A pick made before its thread was parked or resolved holds until then, or a click. A row is a thread's
+   (Decision 5), and an add to one or a hide does not cancel his pick. It lapses when a newer round of an
+   open thread or a loose one arrives (reopening a thread that holds one counts as that add), or when
+   the open thread he picked in is parked or resolved: it folds to its conclusion. A pick made inside a
+   thread already parked or resolved holds. A row is a thread's
    section with the rounds that answer it, a loose round, or a thread's stray round (it names a section
    the entry no longer has). The others fold to one line (mini thumbnails, the question, the figure count,
    the outcome) and open on click. Open, a section reads as the mock does: the question and the ask quoted
