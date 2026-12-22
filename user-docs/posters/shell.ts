@@ -12,8 +12,8 @@ export const PAGE = { width: 3200, height: 2263 }
 /** The arrows' colours (Okabe-Ito, darkened where the plain one is too light for text on cream). */
 export const INK = { step: '#5a45b0', good: '#00805d', wrong: '#D55E00', blue: '#0072B2', pink: '#b0578c', yellow: '#a87400', plain: '#2a2a2a' } as const
 
-/** What compose recorded about a poster's image (user-docs/posters/img/captures.json): the version and
- *  commit it was captured at, and where its marked controls sit (x, y, width, height as fractions). */
+/** What compose recorded about a poster's image (user-docs/posters/img/captures.json): the version
+ *  (`0.3.0+` = on main, after that release) and commit it was captured at, and where its marked controls sit (x, y, width, height as fractions). */
 export interface Capture { version: string; commit: string; capturedAt: string; width: number; height: number; marks: Record<string, number[]> }
 
 /** A numbered pin on a screen, against a marked control (`Shot.marks`): just outside its `side`, or on it (`c`);
@@ -59,6 +59,10 @@ export interface Poster {
   /** `*word*` is highlighted. */
   title: string
   sub: string
+  /** What someone asks who needs this poster, in their words: its line on the Posters page. */
+  question: string
+  /** The first version that ships what it shows (`0.3.0`). Until then it is left out of the site and the release zip (release.ts). */
+  from?: string
   rows: Row[]
   /** Room between the rows, page px (84). */
   gap?: number
@@ -176,8 +180,12 @@ export const posterShots = (p: Poster): string[] => [...new Set(posterBlocks(p.r
 export function captureStamp(caps: Capture[]): string {
   if (!caps.length) return 'Cecelia'
   const c = [...caps].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))[0]
-  return `Cecelia ${c.version} · screens from ${c.capturedAt} (${c.commit})`
+  return `Cecelia ${c.version.replace(/^(.*)\+$/, 'after $1')} · screens from ${c.capturedAt} (${c.commit})`
 }
+
+/** The title's `*word*`: as `<em>`, or without its stars. */
+export const markedTitle = (s: string): string => escapeHtml(s).replace(/\*([^*]+)\*/g, '<em>$1</em>')
+export const plainTitle = (s: string): string => s.replace(/\*/g, '')
 
 /** The poster as one HTML page. `images` maps a shot id to its file's address and capture record. */
 export function posterHtml(p: Poster, images: Record<string, { src: string; cap: Capture }>): string {
@@ -186,9 +194,8 @@ export function posterHtml(p: Poster, images: Record<string, { src: string; cap:
     return images[shot]
   }
   const rows = p.rows.map(r => rowHtml(r, img, 44)).join('')
-  const title = escapeHtml(p.title).replace(/\*([^*]+)\*/g, '<em>$1</em>')
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(p.title.replace(/\*/g, ''))}</title><style>${CSS}</style></head><body>
-<header><div class="area">Cecelia · ${escapeHtml(p.area)}</div><h1>${title}</h1><div class="sub">${rich(p.sub)}</div></header>
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(plainTitle(p.title))}</title><style>${CSS}</style></head><body>
+<header><div class="area">Cecelia · ${escapeHtml(p.area)}</div><h1>${markedTitle(p.title)}</h1><div class="sub">${rich(p.sub)}</div></header>
 <main${p.lanes ? ` class="lanes"` : ''} style="--lane:${p.lanes ?? 0}px${p.gap ? `;gap:${p.gap}px;--gap:${p.gap}px` : ''}">${rows}<div class="tip" data-name="check"><b>Check it on the ${p.checkOn ?? 'image'}.</b> ${rich(p.check)}</div></main>
 <footer><span>${rich(p.foot ?? '')}</span><span>${escapeHtml(captureStamp(posterShots(p).map(s => img(s).cap)))}</span></footer>
 <script>window.drawPoster=()=>{document.getElementById('arrows')?.remove();return (${drawArrows.toString()})(${JSON.stringify(p.arrows)},${JSON.stringify(INK)}).concat((${layoutProblems.toString()})())};addEventListener('load',window.drawPoster)</script></body></html>`

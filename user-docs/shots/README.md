@@ -32,6 +32,7 @@ pixi run doc-pdf                                    # optional: stamped A4 PDFs 
 npx vitest run src/utils/usingAiDoc.test.ts -u      # in frontend/: the pages pick up the new widths
 npx vitest run src/utils/readmeShots.test.ts -u     #   and the README its captions' facts
 pixi run doc-posters                                # the posters: A1 and A3 PDF, PNG → docshots-out/posters/
+pixi run doc-site -- --release <latest version>     # the public site with its Posters page → docshots-out/site/
 pixi run doc-sheet                                  # before/after of every changed image, local only
 ```
 
@@ -76,7 +77,8 @@ images go to `user-docs/posters/img/` (350 kB a file, 1 MB a poster), with `capt
 each was captured at, which the poster prints, and where the controls named in `marks` sit, which its
 numbered pins use. Compose fails a poster's shot that shows part of a control: one the crop runs
 through, or one the page itself clips (make the window taller, or fold a section with the `fold` action).
-`doc-posters` fails words that do not fit, text too small to read, and an arrow or its label over a block. The plan:
+A poster that shows something no release has yet names the first version that will, in `from`: it can merge
+any time, and the site and the release zip leave it out until then. `doc-posters` fails words that do not fit, text too small to read, and an arrow or its label over a block. The plan:
 [`docs/todo/POSTERS_PLAN.md`](../../docs/todo/POSTERS_PLAN.md).
 
 **Slots.** `column` (set) and `width` (shot) are the width an image is shown at; `aspect` trims a crop to

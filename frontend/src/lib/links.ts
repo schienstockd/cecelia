@@ -13,12 +13,16 @@
 import type { MicroscopeRequest } from '../utils/acquisitionSettings'
 
 export const CECELIA_REPO_URL = 'https://github.com/schienstockd/cecelia'
+/** The project site (`site/`), served from the repo's name: a repo move changes both. */
+export const CECELIA_SITE_URL = 'https://schienstockd.github.io/cecelia/'
 
 /** The issues LIST — "here is where problems get reported", for a browse-first entry point. */
 export const CECELIA_ISSUES_URL = `${CECELIA_REPO_URL}/issues`
 /** Straight to the form — for a "report this" action, where the user already knows what they hit. */
 export const CECELIA_NEW_ISSUE_URL = `${CECELIA_REPO_URL}/issues/new`
 export const CECELIA_RELEASES_URL = `${CECELIA_REPO_URL}/releases`
+/** The site's Posters page: short movies, and posters to print (`user-docs/posters/page.ts`). */
+export const CECELIA_POSTERS_URL = `${CECELIA_SITE_URL}posters/`
 
 /**
  * A processing-recipe request, prefilled with the scenario the user clicked — the `Request` links in

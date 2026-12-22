@@ -15,6 +15,7 @@ export const BEHAVIOUR: Poster = {
   area: 'Behaviour',
   title: 'How do they *behave*?',
   sub: 'The same tracks, asked two questions: what is this cell doing now, and what kind of mover is it?',
+  question: 'Movement states or track clusters?',
   rows: [{ widths: [1, 0.66, 1], gap: 128, blocks: [
     { kind: 'group', name: 'states', title: 'Movement states', note: 'what is it doing right now?', colour: 'step', gap: ROWS, rows: [
       { widths: [1], share: 1.12, blocks: [

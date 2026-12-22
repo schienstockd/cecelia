@@ -7,6 +7,7 @@ export const AROUND: Poster = {
   area: 'Finding your way around',
   title: 'Every page works the *same way*',
   sub: 'Pick a page, tick images, set it up, run it, look at the result. Learn it once.',
+  question: 'How do I get around and run something?',
   rows: [
     { widths: [2020, 1048], blocks: [
       { kind: 'screen', name: 'page', shot: 'p1-page', pins: [
@@ -46,5 +47,5 @@ export const AROUND: Poster = {
     { from: 'viewer', side: 't', at: 0.75, to: 'again', toSide: 'b', toAt: '=', label: 'doesn’t look right', colour: 'wrong' },
   ],
   check: 'A finished run is not a good result. Look at a few images before you do them all.',
-  foot: 'Screens: T cells in a mouse, two-photon movies.',
+  foot: 'Screens: T cells in a mouse, two-photon movies. The sidebar’s steps and dots are newer than 0.2.14.',
 }

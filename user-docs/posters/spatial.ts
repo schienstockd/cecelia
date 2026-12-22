@@ -9,6 +9,7 @@ export const SPATIAL: Poster = {
   area: 'Spatial analysis',
   title: 'Who lives *next to* whom?',
   sub: 'First say what a neighbour is. Then find the regions, and ask who meets whom.',
+  question: 'What is a neighbour, a region, a contact?',
   gap: 100,
   lanes: 62,
   rows: [
