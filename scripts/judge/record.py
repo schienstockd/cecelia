@@ -123,13 +123,13 @@ def unchecked_landed(b: dict, more: _t.Iterable[dict] = ()) -> list[dict]:
     return out
 
 
-def local_day(ts: str) -> str:
-    """The local day of a UTC event timestamp, as verify dates its verdicts (`date.today()`); a bare day
-    is kept as it is."""
+def local_day(ts: str, tz: _dt.tzinfo | None = None) -> str:
+    """The local day (`tz`, default this machine's) of a UTC event timestamp, as the nightly verify dates
+    its verdicts (`date.today()`); a bare day is kept as it is."""
     if len(ts) <= 10:
         return ts
     t = _dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
-    return (t if t.tzinfo else t.replace(tzinfo=_dt.timezone.utc)).astimezone().date().isoformat()
+    return (t if t.tzinfo else t.replace(tzinfo=_dt.timezone.utc)).astimezone(tz).date().isoformat()
 
 
 def awaiting_recheck(b: dict) -> bool:

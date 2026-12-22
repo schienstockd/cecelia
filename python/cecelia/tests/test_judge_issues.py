@@ -646,12 +646,10 @@ class CloseLandedTest(_IssuesFixture):
         self.assertEqual(self.mirror(record)["filed"], [])   # its fix is on main: not filed while it waits
 
     def test_a_utc_timestamp_is_compared_as_its_local_day(self):
-        import time
-        self.addCleanup(time.tzset)   # after the env patch is undone
-        with mock.patch.dict("os.environ", {"TZ": "Australia/Sydney"}):
-            time.tzset()
-            self.assertEqual(self.i._record.local_day("2026-12-20T15:00:00Z"), "2026-12-21")
-            self.assertEqual(self.i._record.local_day("2026-12-20"), "2026-12-20")
+        import datetime as dt
+        sydney = dt.timezone(dt.timedelta(hours=11))   # a fixed offset: no tz database on every runner
+        self.assertEqual(self.i._record.local_day("2026-12-20T15:00:00Z", sydney), "2026-12-21")
+        self.assertEqual(self.i._record.local_day("2026-12-20", sydney), "2026-12-20")
 
     def test_stranded_commits_never_wait_for_verify(self):
         stranded = _bug("B1", kind="stranded", fix_landed=[self.C])
