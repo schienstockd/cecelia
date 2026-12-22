@@ -177,10 +177,30 @@ describe('threads (P2)', () => {
     const T = '2026-12-11T00:00:00Z'
     const es = new Map([['R', entry('R', 'resolved', content)], ['O', entry('O', 'open', content)]])
     const { threads } = threadsOf([tu('a', '2026-12-10T00:00:00Z', 'R', 's01'), tu('b', T, 'O', 's02')], es)
-    const shared = setOpenThread('R', 'R#s01', T)
+    const shared = setOpenThread('R', 'R#s01', T, true)                   // opened while resolved: it holds
     expect(openThreadId(threads, openRowKey(threads.flatMap(th => threadRows(th, shared)), T, shared), T, shared)).toBe('R')
     expect(openRowKey(threads.flatMap(th => threadRows(th, shared)), T, shared)).toBe('R#s01')
     expect(openThreadId(threads, null, '2026-12-12T00:00:00Z', shared)).toBe('O')   // a newer add outranks the pick
+  })
+  it('lets a pick made in an open thread lapse when the thread is resolved, so it folds to its conclusion', () => {
+    const T = '2026-12-11T00:00:00Z'
+    const units = [tu('a', '2026-12-10T00:00:00Z', 'E', 's01'), tu('b', T, 'O', 's02')]
+    const before = threadsOf(units, new Map([['E', entry('E', 'open', content)], ['O', entry('O', 'open', content)]])).threads
+    const after = threadsOf(units, new Map([['E', entry('E', 'resolved', content)], ['O', entry('O', 'open', content)]])).threads
+    const rowsAndOpen = (threads: typeof before) => [threads.flatMap(th => threadRows(th, {})),
+      threads.filter(th => th.entry.status === 'open').flatMap(th => threadRows(th, {}))] as const
+    for (const shared of [setOpenRow('E#s01', T), setOpenThread('E', 'E#s01', T)]) {    // by its row, or by its header
+      const [rs, open] = rowsAndOpen(before)
+      const row = openRowKey(rs, T, shared, open)
+      expect([row, openThreadId(before, row, T, shared)]).toEqual(['E#s01', 'E'])
+      const [rs2, open2] = rowsAndOpen(after)
+      const row2 = openRowKey(rs2, T, shared, open2)
+      expect([row2, openThreadId(after, row2, T, shared)]).toEqual(['O#s02', 'O'])  // the default again
+    }
+    // a pick made inside a closed thread holds
+    const [rs, open] = rowsAndOpen(after)
+    const held = setOpenRow('E#s01', T, true)
+    expect(openRowKey(rs, T, held, open)).toBe('E#s01')
   })
   it('makes a row per section, newest first, titled by its heading; a section whose rounds are all hidden goes', () => {
     const T1 = '2026-12-10T00:00:00Z', T2 = '2026-12-11T00:00:00Z'

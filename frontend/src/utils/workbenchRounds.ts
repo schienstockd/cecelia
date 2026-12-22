@@ -13,9 +13,8 @@ import type { ThreadRef, WorkbenchUnit } from './workbenchUnits'
 
 /** The `shared` key holding which view the Workbench shows: `canvas` (default) or `rounds`. */
 export const VIEW_KEY = 'workbenchView'
-/** The `shared` key holding the open row (`{ key, newest }`), the open thread (`{ entryId, newest }`) and
- *  the rounds the user hid (round keys). `newest` is the newest round when the user chose: a newer add
- *  outranks the choice, so the new round opens. */
+/** The `shared` keys holding the open row (`{ key, newest, closed? }`), the open thread (`{ entryId,
+ *  newest, closed? }`) and the rounds the user hid (round keys). When each pick lapses: `Pick`. */
 export const OPEN_ROW_KEY = 'roundsOpen'
 export const OPEN_THREAD_KEY = 'threadOpen'
 export const HIDDEN_KEY = 'roundsHidden'
@@ -221,37 +220,47 @@ export function newestOpenRound(threads: readonly Thread[], loose: readonly Roun
   return rounds.reduce((m, r) => (r.key > m ? r.key : m), '')
 }
 
-const pickOf = (v: unknown, id: 'key' | 'entryId'): { id: string | null; newest: string } | null => {
+// A pick: the row or thread the user opened (null: folded), the newest round it was made against, and
+// whether its thread was parked or resolved then. A pick made in an open thread lapses when the thread
+// closes, so a resolve folds it to its conclusion (Decision 5); one made in a closed thread holds.
+interface Pick { id: string | null; newest: string; closed: boolean }
+const pickOf = (v: unknown, id: 'key' | 'entryId'): Pick | null => {
   if (!v || typeof v !== 'object') return null
   const o = v as Record<string, unknown>
   const got = o[id]
-  return typeof o.newest === 'string' && (got === null || typeof got === 'string') ? { id: got, newest: o.newest } : null
+  return typeof o.newest === 'string' && (got === null || typeof got === 'string')
+    ? { id: got, newest: o.newest, closed: o.closed === true } : null
 }
 
 /** The open row's key, or null when the user folded it. The user's pick holds until a newer round
- *  arrives (`newest` moves past the one it was made against; `newestOpenRound`, so a hide, a status
- *  change or an add to a closed thread never cancels it); then, and before any pick, the newest shown round's row among `candidates` (the
- *  rows of open threads and the loose rounds: a parked or resolved thread never opens by default). */
+ *  arrives (`newest` moves past the one it was made against; `newestOpenRound`, so a hide or an add to a
+ *  closed thread never cancels it), or its open thread closes; then, and before any pick, the newest
+ *  shown round's row among `candidates` (the rows of open threads and the loose rounds: a parked or
+ *  resolved thread never opens by default). */
 export function openRowKey(rows: readonly RoundRow[], newest: string, shared: Record<string, unknown>,
                            candidates: readonly RoundRow[] = rows): string | null {
   const pick = pickOf(shared[OPEN_ROW_KEY], 'key')
-  if (pick && pick.newest >= newest && (pick.id === null || rows.some(r => r.key === pick.id))) return pick.id
+  if (pick && pick.newest >= newest && (pick.id === null
+      || (rows.some(r => r.key === pick.id) && (pick.closed || candidates.some(r => r.key === pick.id))))) return pick.id
   return (newestRow(candidates) ?? candidates[0])?.key ?? null
 }
-export const setOpenRow = (key: string | null, newest: string): Record<string, unknown> =>
-  ({ [OPEN_ROW_KEY]: { key, newest } })
+/** `closed`: the row is in a parked or resolved thread. */
+export const setOpenRow = (key: string | null, newest: string, closed = false): Record<string, unknown> =>
+  ({ [OPEN_ROW_KEY]: { key, newest, ...(closed ? { closed } : {}) } })
 
 /** The open thread's entry id, or null. The user's pick holds as a row's does; else the thread holding
  *  the open row, else the first open one (a parked or resolved thread folds to its conclusion). */
 export function openThreadId(threads: readonly Thread[], rowKey: string | null, newest: string,
                              shared: Record<string, unknown>): string | null {
   const pick = pickOf(shared[OPEN_THREAD_KEY], 'entryId')
-  if (pick && pick.newest >= newest && (pick.id === null || threads.some(t => t.entry.entryId === pick.id))) return pick.id
+  if (pick && pick.newest >= newest && (pick.id === null
+      || threads.some(t => t.entry.entryId === pick.id && (pick.closed || t.entry.status === 'open')))) return pick.id
   const holding = rowKey === null ? undefined : threads.find(t => t.entry.status === 'open'
     && (rowKey.startsWith(`${t.entry.entryId}#`) || t.stray.some(r => r.key === rowKey)))
   return (holding ?? threads.find(t => t.entry.status === 'open'))?.entry.entryId ?? null
 }
 /** Opening a thread opens its newest row too, so the thread does not open on a column of fold lines. */
-export function setOpenThread(entryId: string | null, firstRow: string | null, newest: string): Record<string, unknown> {
-  return { [OPEN_THREAD_KEY]: { entryId, newest }, ...(entryId && firstRow !== null ? setOpenRow(firstRow, newest) : {}) }
+export function setOpenThread(entryId: string | null, firstRow: string | null, newest: string, closed = false): Record<string, unknown> {
+  return { [OPEN_THREAD_KEY]: { entryId, newest, ...(closed ? { closed } : {}) },
+           ...(entryId && firstRow !== null ? setOpenRow(firstRow, newest, closed) : {}) }
 }
