@@ -1,6 +1,8 @@
 # Workbench rounds: the agent's iteration loop as a timeline, threaded through the Blackboard
 
-**Status:** planning, parked (2026-12-21). Nothing built. Mocks: `~/Downloads/TMP/workbench_timeline_mocks.html`
+**Status:** **built** (2026-12-22): P1 Rounds view #3227, P2 threads #3233, P3 keep figures #3234, P4 backfill
+(branch `feat/workbench-rounds-backfill`). Open: the MERTK session `823e5068` backfill (dry run checked on the lab box,
+the real run is the maintainer's after the lab box update) and live checks. Mocks: `~/Downloads/TMP/workbench_timeline_mocks.html`
 (local to the maintainer's machine; sections A and D are the design, B and C were weighed and set aside).
 **Builds on:** [`WORKBENCH_PLAN.md`](WORKBENCH_PLAN.md) (units, `add_to_canvas`, stickies),
 [`SCRATCH_VIEWS_PLAN.md`](SCRATCH_VIEWS_PLAN.md) (scratch units, the 30-day sweep),
