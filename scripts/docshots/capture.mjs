@@ -39,12 +39,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromium, commit, findChromium, repo, viewerArgs } from '../lib/chromium.mjs'
+import { chromium, commit, findChromium, repo, version, viewerArgs } from '../lib/chromium.mjs'
 import { closeDialogs, land, openProject, openViewerWindow, refuseSlotZero, selectProfile, settle, signIn, vue } from '../lib/app_page.mjs'
 
 const dir = join(repo, 'user-docs', 'shots')
 const { SHOT_SETS } = await import(pathToFileURL(join(dir, 'index.ts')).href)
-const { checkShotSets, fillFacts, FIXTURE_RECORD, isPicture, shotFile, shotPicked, shotThemes } = await import(pathToFileURL(join(dir, 'spec.ts')).href)
+const { checkShotSets, fillFacts, FIXTURE_RECORD, isPicture, isPoster, shotFile, shotPicked, shotThemes } = await import(pathToFileURL(join(dir, 'spec.ts')).href)
 const { isScreenshotChrome, SCREENSHOT_KEEP } = await import(pathToFileURL(join(repo, 'frontend', 'src', 'utils', 'viewerScreenshot.ts')).href)
 const { anchorSelector } = await import(pathToFileURL(join(repo, 'frontend', 'src', 'utils', 'guideAnchor.ts')).href)
 
@@ -284,7 +284,7 @@ async function viewerReady(page, base, projectUid, imageUid, v, problems) {
   if (!!got.ribbons !== !!v.ribbons) problems.push(`viewer: cell-track ribbons ${got.ribbons ? 'shown' : 'hidden'}, asked ${v.ribbons ? 'shown' : 'hidden'}`)
   if (got.volume !== !!v.volume) problems.push(`viewer: in ${got.volume ? '3D' : '2D'}, asked ${v.volume ? '3D' : '2D'}`)
   if (v.name && !got.text.includes(v.name)) problems.push(`viewer: does not show image "${v.name}"`)
-  if (recompact) await channelMenu('Compact every channel')
+  if (recompact || v.compact) await channelMenu('Compact every channel')
   // folded last: a folded box's switches are not on the page, so the state is read back before
   if (refold || v.folded) await page.locator('[aria-label="Fold how the image looks"]').first().click()
   const onImageFold = page.locator('[aria-label="Fold what is on the image"]')
@@ -319,16 +319,48 @@ async function runAction(page, act) {
     const t = loc(page, act.unpress)
     if (/\bcc-btn-on\b/.test((await t.getAttribute('class', { timeout: 10000 })) ?? '')) await t.click({ timeout: 10000 })
   }
+  else if ('fold' in act) {
+    const t = loc(page, act.fold)
+    if (await t.locator('.cs-body').first().isVisible()) await t.locator('.cs-toggle').first().click({ timeout: 10000 })
+  }
   else if ('open' in act) {
     const t = loc(page, act.open)
     if ((await t.getAttribute('aria-expanded', { timeout: 10000 })) !== 'true') await t.click({ timeout: 10000 })
   }
+  else if ('setting' in act) await vue(page, (g, o) => {
+    const s = g.$pinia._s.get('settings')
+    if (!(o.setting in s)) throw new Error(`no setting ${o.setting}`)
+    s[o.setting] = o.value
+  }, act)
   else if ('scroll' in act) await loc(page, act.scroll).evaluate(el => el.scrollIntoView({ block: 'end' }))
   else if ('panel' in act) await page.evaluate(a => {
     // FloatingPanel's own key and shape (components/FloatingPanel.vue → load)
     localStorage.setItem(`cc.floating.${a.panel}`, JSON.stringify({ x: 260, y: a.y ?? 70, w: a.w, h: a.h, collapsed: false, maximised: false }))
   }, act)
   await settle(page, 30000)
+}
+
+/** Every control a reader sees on the page, and whether something clips it (runs in the page). */
+function pageControls() {
+  const out = []
+  for (const el of document.querySelectorAll('button,input,select,textarea,a[href],[role="tab"],[role="menuitem"]')) {
+    const r = el.getBoundingClientRect(), st = getComputedStyle(el)
+    // a styled toggle's own checkbox is hidden under its label
+    if (r.width < 8 || r.height < 8 || st.visibility === 'hidden' || Number(st.opacity) === 0) continue
+    let [l, t, rt, b] = [Math.max(0, r.left), Math.max(0, r.top), Math.min(innerWidth, r.right), Math.min(innerHeight, r.bottom)]
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const s = getComputedStyle(p)
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') continue
+      const q = p.getBoundingClientRect()
+      l = Math.max(l, q.left); t = Math.max(t, q.top); rt = Math.min(rt, q.right); b = Math.min(b, q.bottom)
+    }
+    if (rt - l <= 2 || b - t <= 2) continue                       // scrolled or folded away
+    const at = document.elementFromPoint((l + rt) / 2, (t + b) / 2)
+    if (at && !el.contains(at) && !at.contains(el)) continue      // under another panel
+    out.push({ name: (el.getAttribute('aria-label') || el.innerText || el.placeholder || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 40),
+      x: r.x, y: r.y, width: r.width, height: r.height, clipped: rt - l < r.width - 2 || b - t < r.height - 2 })
+  }
+  return out
 }
 
 async function capture(browser, a, shot, fixture, out, b, theme) {
@@ -342,11 +374,14 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     await signIn(page, a.base, a.configDir)
     await selectProfile(page, shot.profile ?? 'default')
     await closeDialogs(page)
-    await vue(page, (g, t) => { const s = g.$pinia._s.get('settings'); s.colourScheme = t; s.plotsMaximised = false; s.kiwiOpen = false }, theme)
+    await vue(page, (g, t) => { const s = g.$pinia._s.get('settings'); s.colourScheme = t; s.plotsMaximised = false; s.kiwiOpen = false
+      // saved with the profile, so an earlier shot's choice would carry
+      s.sidebarCollapsed = false; s.chainPaletteCollapsed = false; s.tasksShowHistory = false }, theme)
     const proj = shot.project ? fixture?.projects[shot.project] : null
     if (shot.project && !proj) throw new Error(`fixture project "${shot.project}" is not set up: run pixi run doc-fixture`)
     if (proj) await openProject(page, proj.uid)
     const image = shot.image ? proj.images[shot.image] : null
+    if (shot.stored) await page.evaluate(o => { for (const k in o) localStorage.setItem(k, o[k]) }, shot.stored)
     // the name the instance shows, as doc-fixture measured it (the spec's is what a copy is renamed to)
     const name = shot.image ? fixture?.facts?.[`${shot.project}.${shot.image}.name`] ?? b.fixture.projects[shot.project].images[shot.image] : undefined
     if (shot.viewer) await viewerReady(page, a.base, proj.uid, image, { ...shot.viewer, name }, problems)
@@ -358,7 +393,8 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     await page.addStyleTag({ content: FREEZE })
 
     for (const m of shot.masks ?? []) await loc(page, m).evaluate(el => el.classList.add('doc-mask')).catch(() => problems.push(`mask ${m} not found`))
-    const named = [...new Set([...shot.crop, ...(shot.point ? [shot.point.anchor] : []), ...(shot.expect ?? []).map(e => e.anchor)])]
+    for (const r of shot.recorded ?? []) await loc(page, r).evaluate(el => el.classList.add('doc-recorded')).catch(() => problems.push(`${r} not found`))
+    const named = [...new Set([...shot.crop, ...(shot.marks ?? []), ...(shot.point ? [shot.point.anchor] : []), ...(shot.expect ?? []).map(e => e.anchor)])]
     const boxes = {}
     for (const an of named) {
       const box = await loc(page, an).boundingBox({ timeout: 3000 }).catch(() => null)
@@ -366,6 +402,7 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
       else boxes[an] = box
     }
     for (const e of shot.expect ?? []) {
+      if (!e.text) continue   // the control itself, checked with the other anchors above
       const want = fillFacts(e.text, fixture?.facts ?? {})
       if (want.missing.length) { problems.push(`expect cites ${want.missing.join(', ')}, which the fixture did not measure: run pixi run doc-fixture`); continue }
       // the app's label as written (textContent) or as shown (innerText: CSS may upper-case it)
@@ -375,7 +412,7 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     for (const an of shot.crop) {
       const text = await loc(page, an).evaluate(el => {
         // text of the anchor minus anything masked
-        const c = el.cloneNode(true); c.querySelectorAll('.doc-mask').forEach(x => x.remove())
+        const c = el.cloneNode(true); c.querySelectorAll('.doc-mask,.doc-recorded').forEach(x => x.remove())
         return el.classList.contains('doc-mask') ? '' : c.innerText ?? c.textContent ?? ''
       }).catch(() => '')
       const shown = (shot.stable ?? []).reduce((t, x) => t.split(fillFacts(x, fixture?.facts ?? {}).text).join(' '), text)
@@ -397,6 +434,7 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     // the scheme the pixels are in, read off the page (utils/colourScheme.ts: dark is no attribute)
     const shown = await page.evaluate(() => document.documentElement.dataset.theme ?? 'dark')
     if (shown !== theme) throw new Error(`the page is in the ${shown} scheme, not ${theme}`)
+    const controls = isPoster(b) ? await page.evaluate(pageControls) : undefined
     const file = shotFile(shot.id, theme)
     // the pixels once they stop changing: the viewer's histograms and loaded-range strip fill in as data
     // streams, and a capture taken mid-way differs on the next run (a new image in git for nothing)
@@ -410,8 +448,8 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     if (!still) problems.push('the page kept changing for 10 s: an animation or a spinner is in the crop')
     writeFileSync(join(out, file), shot_)
     writeFileSync(join(out, file.replace(/\.png$/, '.json')), JSON.stringify({
-      id: shot.id, viewport: vp, scale: SCALE, boxes, point: shot.point ?? null, crop: shot.crop, theme,
-      commit: commit(), capturedAt: new Date().toISOString(), pageErrors: errors,
+      id: shot.id, viewport: vp, scale: SCALE, boxes, point: shot.point ?? null, crop: shot.crop, theme, controls,
+      version: version(), commit: commit(), capturedAt: new Date().toISOString(), pageErrors: errors,
     }, null, 1))
   } catch (e) {
     problems.push(String(e.message ?? e).split('\n')[0].slice(0, 240))

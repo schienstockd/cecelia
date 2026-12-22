@@ -2,15 +2,15 @@
 //
 // A PR's contact sheet: every screenshot it changes, before and after, on one page for review.
 //
-//     pixi run doc-sheet [-- --ref origin/main] [--after user-docs/images] [--out DIR] [--all]
+//     pixi run doc-sheet [-- --ref origin/main] [--after DIR] [--out DIR] [--all]
 //
-// Before is the image at `--ref` (git show), after is the file in `--after`. Listed: every image that
-// is new, changed or removed against the ref (`--all`: unchanged ones too). Written to `--out`
+// Before is the image at `--ref` (git show), after is the file in the checkout, or in `--after`. Listed: every image that
+// is new, changed or removed against the ref, in every folder a shot set's images go to (`--all`: unchanged ones too). Written to `--out`
 // (default docshots-out/sheet/, git-ignored) as index.html and sheet.png.
 //
 // The sheet stays on this machine. The fixtures are lab data: their images never go into a PR body
-// or comment (docs/todo/PR_CAPTURES_PLAN.md). Only images a page shows are committed, and those under
-// user-docs/images/.
+// or comment (docs/todo/PR_CAPTURES_PLAN.md). Only images a page or a poster shows are committed, in the
+// folder their set names (user-docs/shots/spec.ts → imageDir).
 //
 // A review capture that is not a docs image: capture and compose it outside the repo, then point
 // the sheet at it (everything there counts as new, or changed against a docs image of the same name):
@@ -24,11 +24,14 @@ import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium, commit, findChromium, repo } from '../lib/chromium.mjs'
 
-const DOCS = 'user-docs/images'
+const shots = join(repo, 'user-docs', 'shots')
+const { SHOT_SETS } = await import(pathToFileURL(join(shots, 'index.ts')).href)
+const { imageDir } = await import(pathToFileURL(join(shots, 'spec.ts')).href)
+const FOLDERS = [...new Set(SHOT_SETS.map(imageDir))]
 const IMAGE = /\.(png|jpe?g)$/i
 
 function parseArgs(argv) {
-  const a = { ref: 'origin/main', after: join(repo, DOCS), out: join(repo, 'docshots-out', 'sheet'), all: false }
+  const a = { ref: 'origin/main', after: null, out: join(repo, 'docshots-out', 'sheet'), all: false }
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]
     if (k === '--ref') a.ref = argv[++i]
@@ -43,34 +46,44 @@ function parseArgs(argv) {
 const git = (...args) => execFileSync('git', args, { cwd: repo, maxBuffer: 1 << 28 })
 
 /** The image at `ref`, or null when the ref has no such file. */
-function before(ref, name) {
-  try { return git('show', `${ref}:${DOCS}/${name}`) } catch { return null }
+function before(ref, path) {
+  try { return execFileSync('git', ['show', `${ref}:${path}`], { cwd: repo, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }) } catch { return null }
 }
+/** The images of a folder at `ref`; none when the ref has no such folder. */
+const atRef = (ref, folder) => git('ls-tree', '--name-only', ref, `${folder}/`).toString().split('\n').filter(n => IMAGE.test(n))
+const imagesIn = dir => (existsSync(dir) ? readdirSync(dir).filter(n => IMAGE.test(n)) : [])
 
 const a = parseArgs(process.argv.slice(2))
 git('rev-parse', '--verify', `${a.ref}^{commit}`)   // fails loudly on a ref that does not exist
-const atRef = git('ls-tree', '--name-only', `${a.ref}:${DOCS}`).toString().split('\n').filter(n => IMAGE.test(n))
-const now = existsSync(a.after) ? readdirSync(a.after).filter(n => IMAGE.test(n)) : []
-// a review folder outside the docs holds only what was captured: what it lacks is not removed
-const isDocs = resolve(a.after) === resolve(join(repo, DOCS))
-const names = [...new Set([...now, ...(isDocs ? atRef : [])])].sort()
+// each image's path in the repo, and its file now. A review folder (`--after`) holds only what was
+// captured, matched by name to the folder that has it: what it lacks is not removed
+const files = new Map()
+if (a.after) for (const n of imagesIn(a.after)) {
+  const folder = FOLDERS.find(d => before(a.ref, `${d}/${n}`)) ?? FOLDERS[0]
+  files.set(`${folder}/${n}`, join(a.after, n))
+}
+else for (const d of FOLDERS) {
+  for (const p of atRef(a.ref, d)) files.set(p, null)
+  for (const n of imagesIn(join(repo, d))) files.set(`${d}/${n}`, join(repo, d, n))
+}
 
 const rows = []
-for (const name of names) {
-  const old = before(a.ref, name)
-  const cur = now.includes(name) ? readFileSync(join(a.after, name)) : null
+for (const [path, file] of [...files].sort(([p], [q]) => (p < q ? -1 : 1))) {
+  const old = before(a.ref, path)
+  const cur = file ? readFileSync(file) : null
   const status = !old ? 'new' : !cur ? 'removed' : old.equals(cur) ? 'unchanged' : 'changed'
   if (status === 'unchanged' && !a.all) continue
-  rows.push({ name, status, old, cur })
+  rows.push({ name: path, file, status, old, cur })
 }
 
 mkdirSync(join(a.out, 'before'), { recursive: true })
 const src = (r, which) => {
   const buf = which === 'before' ? r.old : r.cur
   if (!buf) return null
-  if (which === 'after') return pathToFileURL(join(a.after, r.name)).href
-  writeFileSync(join(a.out, 'before', r.name), buf)
-  return `before/${r.name}`
+  if (which === 'after') return pathToFileURL(r.file).href
+  const name = r.name.replaceAll('/', '_')
+  writeFileSync(join(a.out, 'before', name), buf)
+  return `before/${name}`
 }
 const kb = b => (b ? `${Math.round(b.length / 1000)} kB` : '')
 const cell = (r, which) => {

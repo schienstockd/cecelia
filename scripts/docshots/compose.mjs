@@ -25,11 +25,11 @@ import { chromium, findChromium, repo } from '../lib/chromium.mjs'
 
 const dir = join(repo, 'user-docs', 'shots')
 const { SHOT_SETS } = await import(pathToFileURL(join(dir, 'index.ts')).href)
-const { checkShotSets, imageFile, imageStem, isPicture, setImages, shotFile, shotPicked, shotThemes } = await import(pathToFileURL(join(dir, 'spec.ts')).href)
-const { figureGeometry } = await import(pathToFileURL(join(dir, 'figure.ts')).href)
+const { checkShotSets, imageDir, imageFile, imageStem, isPicture, isPoster, setImages, shotFile, shotPicked, shotThemes } = await import(pathToFileURL(join(dir, 'spec.ts')).href)
+const { cutControls, figureGeometry, insideFigure } = await import(pathToFileURL(join(dir, 'figure.ts')).href)
 
 function parseArgs(argv) {
-  const a = { shots: join(repo, 'docshots-out', 'shots'), out: join(repo, 'user-docs', 'images'), only: '', strict: false }
+  const a = { shots: join(repo, 'docshots-out', 'shots'), out: null, only: '', strict: false }
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]
     if (k === '--strict') a.strict = true
@@ -81,15 +81,25 @@ if (issues.length) {
 const shots = SHOT_SETS.flatMap(s => s.shots.filter(x => shotPicked(s, x, a.only))
   .flatMap(x => shotThemes(s, x).map(theme => [x, theme, s])))
 if (a.only && shots.length === 0) throw new Error(`no shot or set "${a.only}"`)
-mkdirSync(a.out, { recursive: true })
-const metaPath = join(a.out, 'images.json'), factsPath = join(a.out, 'facts.json')
-const widths = existsSync(metaPath) ? JSON.parse(readFileSync(metaPath, 'utf-8')) : {}
+// one folder per kind of set (spec.ts → imageDir); --out puts them all in one
+const outDir = set => a.out ?? join(repo, imageDir(set))
+const dirs = [...new Set(SHOT_SETS.map(outDir))]
+const readJson = f => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf-8')) : {})
+const widthsOf = {}, shownOf = {}
+for (const d of dirs) {
+  mkdirSync(d, { recursive: true })
+  widthsOf[d] = readJson(join(d, 'images.json'))
+  // a poster's images: the version each was captured at and where its marked controls sit (fractions)
+  shownOf[d] = readJson(join(d, 'captures.json'))
+}
+const factsPath = join(a.out ?? join(repo, 'user-docs', 'images'), 'facts.json')
 const facts = existsSync(factsPath) ? JSON.parse(readFileSync(factsPath, 'utf-8')) : {}
 for (const s of SHOT_SETS) {
+  if (isPoster(s)) continue   // a poster cites no fixture fact
   const f = join(a.shots, `${s.id}.facts.json`)
   if (existsSync(f)) facts[s.id] = JSON.parse(readFileSync(f, 'utf-8'))
 }
-const missing = [], stale = [], tooWide = [], wrongScheme = []
+const missing = [], stale = [], tooWide = [], wrongScheme = [], cut = []
 const halves = {}
 // the gap between a pair is the page's own colour (GitHub's README background), so it reads as two windows
 const PAGE = { light: '#ffffff', dark: '#0d1117' }
@@ -111,14 +121,21 @@ try {
     else if (spec.point) m.point = spec.point
     const g = figureGeometry(m, { column: spec.width ?? set.column, aspect: spec.aspect, pad: isPicture(spec) ? -(spec.inset ?? 0) : undefined })
     // a picture of the image has no app text to read at the app's size; an overview is not meant to be read
-    if (!g.legible && !isPicture(spec) && !spec.overview) tooWide.push(`${stem} (${Math.round(g.w)} px wide → text at ${Math.round(100 * g.k)}%)`)
+    // (a poster is printed, and its shell checks its own text)
+    if (!g.legible && !isPicture(spec) && !spec.overview && !isPoster(set)) tooWide.push(`${stem} (${Math.round(g.w)} px wide → text at ${Math.round(100 * g.k)}%)`)
     await page.setContent(figureHtml(m, png, g, theme), { waitUntil: 'load' })
     // a shot beside another is drawn into that one's image below, so its own figure is an intermediate
-    const dest = join(spec.beside ? a.shots : a.out, file)
+    const dest = join(spec.beside ? a.shots : outDir(set), file)
+    if (isPoster(set)) {
+      for (const c of cutControls(m.controls ?? [], g)) cut.push(`${stem}: ${c}`)
+      for (const e of spec.expect ?? []) if (!m.boxes[e.anchor] || !insideFigure(m.boxes[e.anchor], g)) cut.push(`${stem}: ${e.anchor} is not whole inside the image`)
+      shownOf[outDir(set)][stem] = { version: m.version, commit: m.commit, capturedAt: m.capturedAt.slice(0, 10), width: Math.floor(g.w), height: Math.floor(g.h),
+        marks: Object.fromEntries((spec.marks ?? []).map(k => [k, [(m.boxes[k].x - g.x0) / g.w, (m.boxes[k].y - g.y0) / g.h, m.boxes[k].width / g.w, m.boxes[k].height / g.h].map(v => Math.round(v * 1e4) / 1e4)])) }
+    }
     await page.locator('#f').screenshot(file.endsWith('.jpg') ? { path: dest, type: 'jpeg', quality: 80 } : { path: dest })
     const w = Math.floor(g.w * g.k)   // whole px: a fractional edge would show the page behind
     if (spec.beside) halves[`${spec.id}:${theme}`] = { file: dest, w }
-    else widths[stem] = w
+    else widthsOf[outDir(set)][stem] = w
     console.log(`✓ ${stem} → ${dest}`)
   }
   // one image per pair: the hero, then what sits beside it, a page-coloured gap between
@@ -126,15 +143,15 @@ try {
     if (!spec.beside) continue
     const half = halves[`${spec.id}:${theme}`]
     const hero = set.shots.find(o => o.id === spec.beside), file = imageFile(hero, theme), stem = imageStem(file)
-    const heroW = widths[stem]
-    if (!half || !heroW || !existsSync(join(a.out, file))) { missing.push(`${stem} + ${spec.id}`); continue }
+    const heroW = widthsOf[outDir(set)][stem]
+    if (!half || !heroW || !existsSync(join(outDir(set), file))) { missing.push(`${stem} + ${spec.id}`); continue }
     const uri = f => `data:image/${f.endsWith('.jpg') ? 'jpeg' : 'png'};base64,${readFileSync(f).toString('base64')}`
     await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:${PAGE[theme]}}</style></head><body>
       <div id="f" style="display:inline-flex;gap:${PAIR_GAP}px;align-items:flex-start;background:${PAGE[theme]}">
-      <img src="${uri(join(a.out, file))}" style="width:${heroW}px"><img src="${uri(half.file)}" style="width:${half.w}px"></div></body></html>`, { waitUntil: 'load' })
-    const out = join(a.out, file)
+      <img src="${uri(join(outDir(set), file))}" style="width:${heroW}px"><img src="${uri(half.file)}" style="width:${half.w}px"></div></body></html>`, { waitUntil: 'load' })
+    const out = join(outDir(set), file)
     await page.locator('#f').screenshot(file.endsWith('.jpg') ? { path: out, type: 'jpeg', quality: 80 } : { path: out })
-    widths[stem] = heroW + PAIR_GAP + half.w
+    widthsOf[outDir(set)][stem] = heroW + PAIR_GAP + half.w
     console.log(`✓ ${stem} + ${spec.id} → ${out}`)
   }
 } finally {
@@ -142,12 +159,15 @@ try {
 }
 // what every shot of every set composes to: a width for anything else is a removed shot's, and an image
 // file nothing composes is one to delete
-const expected = new Set(SHOT_SETS.flatMap(setImages))
-for (const k of Object.keys(widths)) if (![...expected].some(f => imageStem(f) === k)) delete widths[k]
-const orphans = readdirSync(a.out).filter(f => /\.(png|jpg)$/.test(f) && !expected.has(f))
-if (orphans.length) console.warn(`! no shot composes these, delete them: ${orphans.join(', ')}`)
 const sorted = o => JSON.stringify(Object.fromEntries(Object.entries(o).sort()), null, 1) + '\n'
-writeFileSync(metaPath, sorted(widths))
+for (const d of dirs) {
+  const expected = new Set(SHOT_SETS.filter(x => outDir(x) === d).flatMap(setImages))
+  for (const o of [widthsOf[d], shownOf[d]]) for (const k of Object.keys(o)) if (![...expected].some(f => imageStem(f) === k)) delete o[k]
+  const orphans = readdirSync(d).filter(f => /\.(png|jpg)$/.test(f) && !expected.has(f))
+  if (orphans.length) console.warn(`! no shot composes these, delete them: ${orphans.join(', ')}`)
+  writeFileSync(join(d, 'images.json'), sorted(widthsOf[d]))
+  if (Object.keys(shownOf[d]).length) writeFileSync(join(d, 'captures.json'), sorted(shownOf[d]))
+}
 writeFileSync(factsPath, sorted(facts))
 const warn = (list, what) => {
   if (!list.length) return
@@ -159,5 +179,9 @@ warn(stale, 'spec changed the pointer target or crop since capture, recapture')
 warn(missing, 'not captured (pixi run doc-shots)')
 if (wrongScheme.length) {
   console.error(`✗ captured in another colour scheme than the set's themes, recapture: ${wrongScheme.join(', ')}`)
+  process.exitCode = 1
+}
+if (cut.length) {
+  console.error(`✗ a poster shows whole controls only (docs/todo/POSTERS_PLAN.md Decision 4):\n${cut.map(c => `    ${c}`).join('\n')}`)
   process.exitCode = 1
 }

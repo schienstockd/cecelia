@@ -3,7 +3,7 @@
 (`scripts/pre_push_check.py`, before anything reaches the public repo).
 
 An image in git stays in its history for good, so what is committed is an image a page or the app
-shows: `user-docs/images/`, the app icons and assets. Anything else is named in `ALLOWED_ELSEWHERE`
+shows: `user-docs/images/`, the posters' `user-docs/posters/img/`, the app icons and assets. Anything else is named in `ALLOWED_ELSEWHERE`
 with the doc that cites it; a review capture stays on the developer's machine
 (`docs/todo/PR_CAPTURES_PLAN.md`).
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff', '.ico', '.icns', '.avif', '.heic')
 
-IMAGE_DIRS = ('user-docs/images/', 'frontend/public/icons/', 'frontend/src/assets/')
+IMAGE_DIRS = ('user-docs/images/', 'user-docs/posters/img/', 'frontend/public/icons/', 'frontend/src/assets/')
 
 #: Images outside `IMAGE_DIRS` that a plan cites as its evidence. Left out of the release bundle
 #: (`.github/workflows/release.yml` excludes `docs/todo` images); delete them when their plan is archived.
