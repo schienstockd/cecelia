@@ -266,3 +266,73 @@ end
         rm(proj.root; recursive = true, force = true)
     end
 end
+
+@testset "API: a transcript backfill's entry, dated adds and links (WORKBENCH_ROUNDS Decision 11)" begin
+    proj = create_project!(name = "api-wb-backfill")
+    s    = add_set!(proj; name = "rounds")
+    uid  = proj.uid
+    as_claude(f) = Base.ScopedValues.with(f, REQUEST_VIA => "claude")
+    try
+        q = "The rounds of a session.\n\n### s01 · first\n- quoted\n\n### s02 · second\n- quoted\n"
+        mk = Dict("projectUid" => uid, "title" => "Workbench rounds", "content" => q, "sourceKey" => "backfill:sess-1")
+        # only the script makes a backfill record; the same session finds the same entry again
+        @test as_claude(() -> _post(api_blackboard_create, mk))[1] == 409
+        st, body = _post(api_blackboard_create, mk)
+        @test st == 200
+        eid = String(JSON3.read(body).entryId)
+        @test _read_bb_meta(uid, eid)["backfill"] == "sess-1"
+        # the list names it, so the script finds its entry without making one
+        row = only(e for e in JSON3.read(api_blackboard_list(HTTP.Request("GET", "/api/blackboard?projectUid=$uid"))[2]).entries
+                   if String(e.entryId) == eid)
+        @test String(row.backfill) == "sess-1"
+        st, body = _post(api_blackboard_create, mk)
+        @test JSON3.read(body).existing == true && String(JSON3.read(body).entryId) == eid
+        @test _post(api_blackboard_create, merge(mk, Dict("sourceKey" => "backfill:../x")))[1] == 400
+        # a session's revise of it is refused; the script's append keeps the marker (a passthrough key)
+        rv = Dict("projectUid" => uid, "entryId" => eid, "content" => q * "\n### s03 · third\n- quoted\n")
+        @test as_claude(() -> _post(api_blackboard_revise, rv))[1] == 409
+        @test _post(api_blackboard_revise, rv)[1] == 200
+        @test _read_bb_meta(uid, eid)["backfill"] == "sess-1"
+
+        sd = joinpath(proj.root, "scratch", "s1"); mkpath(sd)
+        png = UInt8[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x05]
+        write(joinpath(sd, "a.png"), png); write(joinpath(sd, "b.png"), vcat(png, UInt8[1]))
+        plots = [Dict("plot" => "scratch", "file" => "s1/a.png")]
+        add(extra) = _post(api_canvas_add, merge(Dict("projectUid" => uid, "setUid" => s.uid, "plots" => plots), extra))
+        later = string(Dates.now(Dates.UTC) + Dates.Minute(5))[1:19] * ".000Z"
+        bfmark = Dict("session" => "sess-1", "call" => 3)
+        # a session's add naming the record is refused, as is a session dating its own add
+        @test as_claude(() -> add(Dict("entry" => eid, "section" => "s01")))[1] == 409
+        @test as_claude(() -> add(Dict("at" => later, "backfill" => bfmark)))[1] == 422
+        # the script's add: dated at the call, marked, stamped as that session's
+        st, body = add(Dict("entry" => eid, "section" => "s03", "at" => later, "backfill" => bfmark))
+        @test st == 200
+        u = read_workbench_units(s)[end]
+        @test u[:at] == later && u[:backfill][:call] == 3 && u[:section] == "s03"
+        @test u[:createdBy][:via] == "claude" && u[:createdBy][:session] == "sess-1"
+        # a figure written after the call is not what the call showed
+        st, body = add(Dict("entry" => eid, "section" => "s01", "at" => "2026-01-01T00:00:00.000Z", "backfill" => bfmark))
+        @test st == 422 && JSON3.read(body).code == "written_after_call"
+        @test add(Dict("at" => "yesterday", "backfill" => bfmark))[1] == 422
+
+        # links: a unit added loose goes into a section of the record
+        loose = append_workbench_units!(s, [Dict{String,Any}("kind" => "interactive", "ref" => "scratch", "state" =>
+            Dict{String,Any}("file" => "s1/b.png", "sha256" => bytes2hex(Cecelia.SHA.sha256(vcat(png, UInt8[1])))))])
+        lk(sec; unit = loose[1]["id"]) = Dict("projectUid" => uid, "setUid" => s.uid,
+                                              "links" => [Dict("unitId" => unit, "entry" => eid, "section" => sec)])
+        @test as_claude(() -> _post(api_canvas_link, lk("s02")))[1] == 409
+        @test _post(api_canvas_link, lk("s09"))[1] == 422                     # no such section
+        @test _post(api_canvas_link, lk("s02"; unit = "nope"))[1] == 422      # no such unit
+        st, body = _post(api_canvas_link, lk("s02"))
+        @test st == 200 && JSON3.read(body).linked == 1
+        @test JSON3.read(_post(api_canvas_link, lk("s02"))[2]).linked == 0     # already there
+        r = JSON3.read(api_canvas_units(HTTP.Request("GET", "/api/canvas/units?projectUid=$uid&setUid=$(s.uid)"))[2])
+        @test String(r.links[1].unitId) == loose[1]["id"] && String(r.links[1].section) == "s02"
+        # parking the record keeps the linked figure too
+        st, body = _post(api_blackboard_status, Dict("projectUid" => uid, "entryId" => eid, "status" => "parked"))
+        @test st == 200 && JSON3.read(body).kept == 2
+        @test Set(String(k[:unitId]) for k in read_workbench_kept(s)) == Set([String(u[:id]), loose[1]["id"]])
+    finally
+        rm(proj.root; recursive = true, force = true)
+    end
+end
