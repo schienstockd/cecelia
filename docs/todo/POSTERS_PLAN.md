@@ -129,7 +129,8 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
   and the Help menu. `site/README.md` says today that the site has no build step; it changes here.
 - **P4 — A and B move in**, redrawn in the shell. A's viewer shot is recropped (its play bar is missing).
 
-P3 can ship with whichever posters are done.
+P3 can ship with whichever posters are done. The page also gets a group of short movies above the posters
+(maintainer, 2026-12-22): [`TUTORIAL_MOVIES_PLAN.md`](TUTORIAL_MOVIES_PLAN.md) → Decision 4.
 
 ### What an agent gets in P2
 
