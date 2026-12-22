@@ -443,7 +443,7 @@ function pinUnit(u: WorkbenchUnit) {
   const byUnit = panelsByUnit(panels.value as unknown as { id: number; state: Record<string, unknown> }[])
   const open = byUnit.get(u.id)
   const have = open !== undefined ? panels.value.find(q => q.id === open) : undefined
-  if (have) { have.minimised = false; activeId.value = have.id; return }
+  if (have) { setMinimised(have.id, false); activeId.value = have.id; return }
   const step = planPlacement(agentUnits.value, agentUnits.value.filter(x => x.id !== u.id).map(x => x.id), byUnit)
     .steps.find(s => s.unit.id === u.id)
   applySteps([step ?? { unit: u, panelId: null }])
@@ -760,7 +760,8 @@ watch(segPops, () => {
           </button>
         </div>
         <CanvasZoomControl :zoom="zoom" @update:zoom="setZoom" @fit-width="fitWidth" @fit-height="fitHeight" @reset="resetZoom" />
-        <CanvasTray />
+        <!-- the tray restores onto the canvas: not while the Rounds view stands in for it -->
+        <CanvasTray v-if="wbView !== 'rounds'" />
         <!-- A declared view that resolves to nothing: say which id, and which plugin asked for it.
              Silently dropping it from the picker is the failure Decision 11 exists to avoid. -->
         <PlotNotice v-if="unusableViews.length" :text="unusableViewText"
