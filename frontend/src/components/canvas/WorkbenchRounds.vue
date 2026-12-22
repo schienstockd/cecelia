@@ -4,12 +4,14 @@
   named a Blackboard entry and section sits in that entry's thread, under the section it answers: the
   question, verdict and outcome are the entry's own text and marks, read here and marked here through the
   Blackboard's routes (a Claude mark shows as a proposal, SectionVerdict). Open threads come first, then
-  parked, then resolved, which fold to their conclusion; the rest are Loose. Pin puts a unit on the
-  canvas; Compare shows the picked stills with one zoom. Opening, folding and hiding are layout, kept in
-  the canvas's `shared` bag through `patch`; nothing here removes a unit.
+  parked, then resolved, which fold to their conclusion; the rest are Loose. One row (a section, or a loose
+  round) is open at a time, and one thread: an accordion, the newest open until the user picks another.
+  Pin puts a unit on the canvas; Compare shows the picked stills with one zoom. Opening and hiding are
+  layout, kept in the canvas's `shared` bag through `patch`; nothing here removes a unit.
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import CollapsibleSection from '../CollapsibleSection.vue'
 import BaseModal from '../BaseModal.vue'
 import ChipSelect from '../ChipSelect.vue'
@@ -17,15 +19,16 @@ import ZoomableImage from '../ZoomableImage.vue'
 import WorkbenchRound from './WorkbenchRound.vue'
 import SectionVerdictControl from '../blackboard/SectionVerdict.vue'
 import { scratchFileUrl } from '../../utils/keptAnalysis'
+import { fetchCaptureFrame } from '../../utils/kiwiCaptures'
 import { toggleSelected } from '../../utils/selection'
 import { NORM_FIT, type NormView } from '../../utils/imagePanZoom'
 import { renderBlackboardMarkdown } from '../../utils/blackboardMd'
 import { listBlackboardEntries, getBlackboardEntry, setBlackboardStatus, setSectionOutcome,
   type BlackboardStatus, type SectionVerdict, type SectionCause } from '../../utils/blackboardApi'
 import { useBlackboardStore } from '../../stores/blackboard'
-import { roundsOf, shownRounds, roundOpen, setRoundOpen, unitTitle, threadsOf, threadOpen, setThreadOpen, threadConclusion,
-  HIDDEN_KEY, type Round, type Thread, type ThreadEntry } from '../../utils/workbenchRounds'
-import type { WorkbenchUnit } from '../../utils/workbenchUnits'
+import { unitEntryIds, roundsOf, shownRounds, unitTitle, threadsOf, threadConclusion, threadRows, looseRows, newestRow, newestOpenRound,
+  openRowKey, setOpenRow, openThreadId, setOpenThread, splitQuestion, HIDDEN_KEY, type RoundRow, type Thread, type ThreadEntry } from '../../utils/workbenchRounds'
+import { KEPT_CAPTURES_KEY, keptCaptureId, type WorkbenchUnit } from '../../utils/workbenchUnits'
 
 const props = defineProps<{ units: WorkbenchUnit[]; projectUid: string; shared: Record<string, unknown>
                             pinned: ReadonlySet<string> }>()
@@ -35,7 +38,7 @@ const emit = defineEmits<{ patch: [Record<string, unknown>]; pin: [WorkbenchUnit
 const entries = ref<Map<string, ThreadEntry>>(new Map())
 async function loadEntries() {
   const uid = props.projectUid
-  const ids = [...new Set(props.units.flatMap(u => (u.entry ? [u.entry] : [])))]
+  const ids = [...new Set(props.units.flatMap(unitEntryIds))]
   if (!uid || !ids.length) { entries.value = new Map(); return }
   const live = new Set((await listBlackboardEntries(uid)).map(e => e.entryId))
   const got = await Promise.all(ids.filter(id => live.has(id)).map(id => getBlackboardEntry(uid, id)))
@@ -52,19 +55,27 @@ watch(() => bb.tick, () => { if (bb.lastProjectUid === props.projectUid) void lo
 const hidden = computed(() => new Set(Array.isArray(props.shared[HIDDEN_KEY]) ? (props.shared[HIDDEN_KEY] as string[]) : []))
 const all = computed(() => roundsOf(props.units))
 const grouped = computed(() => threadsOf(props.units, entries.value))
-const shown = (rs: readonly Round[]) => shownRounds(rs, props.shared)
 const hiddenCount = computed(() => all.value.length - shownRounds(all.value, props.shared).length)
-// open by position among ALL rounds, so hiding one does not open an older one
-const isOpen = (r: Round) => roundOpen(all.value.findIndex(x => x.key === r.key), r.key, props.shared)
-const hide = (r: Round) => emit('patch', { [HIDDEN_KEY]: [...hidden.value, r.key] })
+// the accordion: one row and one thread open, the newest until the user picks (a newer add reopens it)
+const newest = computed(() => newestOpenRound(grouped.value.threads, grouped.value.loose))
+const rowsOf = computed(() => new Map(grouped.value.threads.map(th => [th.entry.entryId, threadRows(th, props.shared)])))
+const loose = computed(() => looseRows(grouped.value.loose, props.shared))
+const openRow = computed(() => openRowKey([...[...rowsOf.value.values()].flat(), ...loose.value], newest.value, props.shared,
+  [...grouped.value.threads.flatMap(th => (th.entry.status === 'open' ? rowsOf.value.get(th.entry.entryId) ?? [] : [])), ...loose.value]))
+const openThread = computed(() => openThreadId(grouped.value.threads, openRow.value, newest.value, props.shared))
+const toggleRow = (r: RoundRow, o: boolean) => emit('patch', setOpenRow(o ? r.key : null, newest.value))
+function toggleThread(th: Thread, o: boolean) {
+  const rows = rowsOf.value.get(th.entry.entryId) ?? []
+  emit('patch', setOpenThread(o ? th.entry.entryId : null, (newestRow(rows) ?? rows[0])?.key ?? null, newest.value))
+}
+const hide = (r: RoundRow) => emit('patch', { [HIDDEN_KEY]: [...hidden.value, ...r.rounds.map(x => x.key)] })
 const showHidden = () => emit('patch', { [HIDDEN_KEY]: [] })
-const newestFirst = (th: Thread) => [...th.sections].reverse()
+const router = useRouter()
+const openOnBlackboard = (th: Thread) => void router.push({ path: '/blackboard', query: { entry: th.entry.entryId } })
 
 // ── marks, through the Blackboard's own routes ──
 const titleById = computed(() => new Map([...entries.value.values()].map(e => [e.entryId, e.title])))
 const md = (s: string) => renderBlackboardMarkdown(s, titleById.value)
-const headOf = (s: string) => { const nl = s.indexOf('\n'); return nl < 0 ? s : s.slice(0, nl) }
-const bodyOf = (s: string) => { const nl = s.indexOf('\n'); return nl < 0 ? '' : s.slice(nl + 1) }
 const STATUS_OPTIONS = [{ value: 'open', label: 'Open' }, { value: 'parked', label: 'Parked' }, { value: 'resolved', label: 'Resolved' }]
 const saving = ref(false)
 async function setStatus(th: Thread, s: BlackboardStatus) {
@@ -85,8 +96,18 @@ const comparing = ref(false)
 const compareView = ref<NormView>(NORM_FIT)
 const compareUnits = computed(() => picked.value.map(id => props.units.find(u => u.id === id))
   .filter((u): u is WorkbenchUnit => !!u))
-function openCompare() { compareView.value = NORM_FIT; comparing.value = true }
-const stillSrc = (u: WorkbenchUnit) =>
+// a kept figure compares as its capture, which outlives the scratch file (Decision 9)
+const keptMap = inject(KEPT_CAPTURES_KEY, ref(new Map<string, string>()))
+const keptId = (u: WorkbenchUnit) => keptCaptureId(keptMap.value, u.id, u.state ?? {})
+const keptFrames = ref<Record<string, string>>({})
+async function openCompare() {
+  compareView.value = NORM_FIT
+  const ids = compareUnits.value.flatMap(u => { const id = keptId(u); return id && !keptFrames.value[id] ? [id] : [] })
+  const got = await Promise.all(ids.map(id => fetchCaptureFrame(props.projectUid, id)))
+  keptFrames.value = { ...keptFrames.value, ...Object.fromEntries(ids.map((id, i) => [id, got[i]!])) }
+  comparing.value = true
+}
+const stillSrc = (u: WorkbenchUnit) => keptFrames.value[keptId(u)] ||
   scratchFileUrl(props.projectUid, String(u.state?.file ?? ''), typeof u.state?.sha256 === 'string' ? u.state.sha256 : undefined)
 </script>
 
@@ -103,48 +124,46 @@ const stillSrc = (u: WorkbenchUnit) =>
     </div>
     <div v-if="!all.length" class="cc-empty">No figures from the agent yet</div>
 
-    <!-- threads: one Blackboard entry each, its rounds under the sections they answer -->
-    <CollapsibleSection v-for="th in grouped.threads" :key="th.entry.entryId" class="wbr-thread"
+    <!-- threads: one Blackboard entry each, a row per section (its question, figures and verdict) -->
+    <CollapsibleSection v-for="th in grouped.threads" :key="th.entry.entryId" class="wbr-thread" max-height="none"
                         :label="th.entry.title || th.entry.entryId" tip="A Blackboard entry and its rounds"
-                        :open="threadOpen(th, shared)"
-                        @update:open="o => emit('patch', setThreadOpen(shared, th.entry.entryId, o))">
+                        :open="openThread === th.entry.entryId" @update:open="o => toggleThread(th, o)">
       <template #after-label>
         <span class="cc-label-chip" :class="{ 'cc-label-chip-blue': th.entry.status === 'open',
               'cc-label-chip-amber': th.entry.status === 'parked', 'cc-label-chip-green': th.entry.status === 'resolved' }">
           {{ th.entry.status }}</span>
-        <span v-if="!threadOpen(th, shared)" class="wbr-sum cc-muted cc-fs-xs">{{ threadConclusion(th) }}</span>
+        <span class="wbr-count cc-muted cc-fs-2xs">{{ rowsOf.get(th.entry.entryId)?.length ?? 0 }} rounds</span>
+        <span v-if="openThread !== th.entry.entryId" class="wbr-sum cc-muted cc-fs-xs">{{ threadConclusion(th) }}</span>
       </template>
       <template #actions>
         <ChipSelect variant="segmented" :options="STATUS_OPTIONS" :model-value="th.entry.status" :disabled="saving"
                     aria-label="Entry status" v-tooltip.top="'Open, parked or resolved: the Blackboard entry status'"
                     @update:model-value="s => setStatus(th, s as BlackboardStatus)" />
+        <button class="cc-btn cc-btn-bare cc-btn-icon cc-btn-micro" v-tooltip.top="'Open on the Blackboard'"
+                @click="openOnBlackboard(th)"><i class="pi pi-external-link" /></button>
       </template>
-      <template v-if="threadOpen(th, shared)">
+      <!-- mounted while folded (CollapsibleSection only hides it), so a half-typed verdict survives a fold -->
         <div v-if="th.intro" class="wbr-md" v-html="md(th.intro)" />
-        <div v-for="sec in newestFirst(th)" :key="sec.id" class="wbr-sec">
-          <div class="wbr-md" v-html="md(headOf(sec.md))" />
-          <SectionVerdictControl :outcome="th.entry.sectionOutcomes?.[sec.id]" :busy="saving"
-                                 :needs-cause="!!th.entry.agentRun" @save="(v, n, c) => mark(th, sec.id, v, n, c)" />
-          <div class="wbr-md" v-html="md(bodyOf(sec.md))" />
-          <WorkbenchRound v-for="r in shown(sec.rounds)" :key="r.key" :round="r" :open="isOpen(r)"
-                          :project-uid="projectUid" :picked="picked" :pinned="pinned"
-                          @update:open="o => emit('patch', setRoundOpen(shared, r.key, o))"
-                          @hide="hide(r)" @pick="togglePick" @pin="u => emit('pin', u)" />
-          <div v-if="!sec.rounds.length" class="cc-muted cc-fs-xs">No figures reached the Workbench</div>
-        </div>
-        <WorkbenchRound v-for="r in shown(th.stray)" :key="r.key" :round="r" :open="isOpen(r)"
+        <WorkbenchRound v-for="r in rowsOf.get(th.entry.entryId)" :key="r.key" :row="r"
+                        :open="openThread === th.entry.entryId && openRow === r.key" :shown="openThread === th.entry.entryId"
+                        :outcome="r.section ? th.entry.sectionOutcomes?.[r.section.id] : undefined"
                         :project-uid="projectUid" :picked="picked" :pinned="pinned"
-                        @update:open="o => emit('patch', setRoundOpen(shared, r.key, o))"
-                        @hide="hide(r)" @pick="togglePick" @pin="u => emit('pin', u)" />
-      </template>
+                        @update:open="o => toggleRow(r, o)" @hide="hide(r)" @pick="togglePick" @pin="u => emit('pin', u)">
+          <template v-if="r.section" #question><div class="wbr-md" v-html="md(splitQuestion(r.section.md)[0])" /></template>
+          <template v-if="r.section">
+            <div v-if="!r.rounds.length" class="cc-muted cc-fs-xs">No figures reached the Workbench</div>
+            <div class="wbr-md" v-html="md(splitQuestion(r.section.md)[1])" />
+            <SectionVerdictControl :outcome="th.entry.sectionOutcomes?.[r.section.id]" :busy="saving"
+                                   :needs-cause="!!th.entry.agentRun" @save="(v, n, c) => mark(th, r.section!.id, v, n, c)" />
+          </template>
+        </WorkbenchRound>
     </CollapsibleSection>
 
     <!-- loose: rounds that named no entry -->
-    <div v-if="grouped.threads.length && shown(grouped.loose).length" class="wbr-loose cc-eyebrow cc-fs-2xs">Loose</div>
-    <WorkbenchRound v-for="r in shown(grouped.loose)" :key="r.key" :round="r" :open="isOpen(r)"
+    <div v-if="grouped.threads.length && loose.length" class="wbr-loose cc-eyebrow cc-fs-2xs">Loose</div>
+    <WorkbenchRound v-for="r in loose" :key="r.key" :row="r" :open="openRow === r.key"
                     :project-uid="projectUid" :picked="picked" :pinned="pinned"
-                    @update:open="o => emit('patch', setRoundOpen(shared, r.key, o))"
-                    @hide="hide(r)" @pick="togglePick" @pin="u => emit('pin', u)" />
+                    @update:open="o => toggleRow(r, o)" @hide="hide(r)" @pick="togglePick" @pin="u => emit('pin', u)" />
 
     <BaseModal v-if="comparing" title="Compare" width="min(1400px, 94vw)" height="80vh" @close="comparing = false">
       <div class="wbr-compare" :style="{ gridTemplateColumns: `repeat(${Math.min(compareUnits.length, 3)}, 1fr)` }">
@@ -158,10 +177,10 @@ const stillSrc = (u: WorkbenchUnit) =>
 </template>
 
 <style scoped>
-.wbr { display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 6px; height: 100%; }
+.wbr { min-height: 0; overflow: auto; padding: 6px; height: 100%; }
 .wbr-bar { padding: 2px 0 6px; }
+.wbr-count { flex: none; }
 .wbr-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.wbr-sec { padding: 6px 0 6px 10px; border-left: 2px solid var(--cc-border); margin: 6px 0; }
 .wbr-md :deep(p), .wbr-md :deep(ul) { margin: 2px 0; }
 .wbr-md :deep(h3) { margin: 0; font-size: var(--cc-fs-sm, 0.85rem); }
 .wbr-loose { padding: 10px 0 2px; }

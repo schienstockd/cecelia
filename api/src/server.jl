@@ -511,6 +511,7 @@ const _POST_ROUTES = Dict{String, Function}(
     "/api/boards/add" => (req, body_bytes) -> (api_boards_add(body_bytes)),
     # create-only: the agent adds plots to one page's canvas of one set (see api_canvas_add)
     "/api/canvas/add" => (req, body_bytes) -> (api_canvas_add(body_bytes)),
+    "/api/canvas/link" => (req, body_bytes) -> (api_canvas_link(body_bytes)),
     "/api/chains/rename" => (req, body_bytes) -> (api_chains_rename(body_bytes)),
     "/api/chains/delete" => (req, body_bytes) -> (api_chains_delete(body_bytes)),
     "/api/optical-flow/inspect" => (req, body_bytes) -> (api_optical_flow_inspect(body_bytes)),

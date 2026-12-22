@@ -433,6 +433,10 @@ guide-run          = "python scripts/agent_eval/guide_run.py"
 # (docs/todo/CODRIVE_RECORD_PLAN.md): `codrive-record <transcript.jsonl | sessionId> [--dry-run DIR]`.
 # `#fix` in your message marks a correction. Spawns nothing; posts to the RUNNING app unless --dry-run.
 codrive-record     = "python scripts/agent_eval/codrive_record.py"
+# A session's Workbench adds as ONE Blackboard entry, a `### sNN` section per add, from its transcript
+# (docs/todo/WORKBENCH_ROUNDS_PLAN.md P4): `workbench-backfill [transcript.jsonl | sessionId] [--dry-run DIR]`.
+# Links the units the adds made, re-adds refused ones at their call's time. Posts to the RUNNING app.
+workbench-backfill = "python scripts/agent_eval/workbench_backfill.py"
 # A scripted co-driving run against an ISOLATED instance (docs/todo/CODRIVE_RUNS_PLAN.md): one agent
 # session fed a script's asks, each turn checked against the app. Spends real money, ≤ the script's budget.
 # `codrive-run <script.toml> --projects-dir … --dev-dir … --api-url … --root …`

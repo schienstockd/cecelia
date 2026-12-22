@@ -249,6 +249,10 @@ end
 # `entry` + `section` (optional, together) put the add in a Blackboard thread as one round
 # (docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 3): the entry must be in this project and the section a
 # `### sNN · ` heading of its live text, so the round's question is written before its figures.
+# `at` and `backfill` are route fields of a transcript backfill (`scripts/agent_eval/workbench_backfill.py`,
+# WORKBENCH_ROUNDS Decision 11), never in `tools.json` and refused from a Claude session: `at` dates the
+# add at the call it recovers (a scratch file written after it is refused), and `backfill {session, call}`
+# marks its units and stamps them as that session's (`createdBy` `via: "claude"`).
 function _canvas_set(body)
     uid = _wstr(body, :projectUid)
     isempty(uid) && return 400, JSON3.write((; error="projectUid required"))
@@ -273,13 +277,45 @@ function _canvas_thread(uid::AbstractString, body)
     bad(msg) = (422, JSON3.write((; error = msg, code = "invalid_canvas_thread")))
     isempty(entry) && return bad("`section` needs its `entry`")
     isempty(section) && return bad("name the `section` of entry \"$entry\" this round answers (write it first)")
-    _valid_bb_entry_id(entry) && isfile(joinpath(_bb_entry_dir(uid, entry), "entry.md")) ||
-        return bad("no Blackboard entry \"$entry\" in this project")
+    _bb_entry_exists(uid, entry) || return bad("no Blackboard entry \"$entry\" in this project")
+    refused = _bb_backfill_refusal(uid, entry)
+    refused === nothing || return refused
     ids = _bb_section_ids(uid, entry)
     section in ids || return bad("entry \"$entry\" has no section \"$section\"" *
         (isempty(ids) ? " (it has no `### sNN · ` sections yet)" : "; it has: $(join(ids, ", "))") *
         ". Write the section first, then add its figures")
     (entry, section)
+end
+
+# A backfill add's route fields: `(at, backfill, created_by)`, or a 422 reply. Both absent → the plain add.
+function _canvas_backfill(body)
+    at_in, bf_in = get(body, :at, nothing), get(body, :backfill, nothing)
+    at_in === nothing && bf_in === nothing && return (nothing, nothing, author_stamp())
+    bad(msg) = (422, JSON3.write((; error = msg, code = "invalid_canvas_backfill")))
+    get(author_stamp(), "via", "") == "claude" && return bad("`at` and `backfill` are written by workbench-backfill, not a session")
+    at = at_in isa AbstractString ? parse_iso_utc(at_in) : nothing
+    at === nothing && return bad("`at` must be an ISO-8601 UTC time (yyyy-mm-ddTHH:MM:SS.sssZ)")
+    bf_in isa AbstractDict || return bad("`backfill` must be {session, call}")
+    session, call = get(bf_in, :session, nothing), get(bf_in, :call, nothing)
+    # the session id as a Claude caller's stamp takes it (`request_caller`), since it becomes `createdBy.session`
+    session isa AbstractString && !isempty(request_caller("", session).session) || return bad("`backfill.session` must be a session id")
+    call isa Integer && call >= 1 || return bad("`backfill.call` must be a positive integer")
+    by = merge(author_stamp(), Dict{String,Any}("via" => "claude", "session" => String(session)))
+    (iso_utc(at), Dict{String,Any}("session" => String(session), "call" => Int(call)), by)
+end
+
+# A backfill add recovers a call made at `at`: a scratch figure written after it is not what that call
+# showed (the session redrew it since), so the add names it and is refused.
+function _written_after(proj_dir::AbstractString, units, at::AbstractString)
+    t = parse_iso_utc(at)
+    for u in units
+        string(get(u, "ref", "")) == "scratch" || continue
+        st = get(u, "state", nothing)
+        file = st isa AbstractDict ? string(get(st, "file", "")) : ""
+        f = Cecelia.scratch_file(proj_dir, file)
+        f !== nothing && Dates.unix2datetime(mtime(f)) > t && return file
+    end
+    nothing
 end
 
 function api_canvas_add(body_bytes::Vector{UInt8})
@@ -291,10 +327,20 @@ function api_canvas_add(body_bytes::Vector{UInt8})
     page = _canvas_page(body)
     thread = _canvas_thread(uid, body)
     thread isa Tuple{Integer,String} && return thread
+    bf = _canvas_backfill(body)
+    bf isa Tuple{Integer,String} && return bf
+    at, backfill, created_by = bf
     try
         resolved = Any[]
         units = expand_workbench_units(proj, get(body, :plots, nothing); page, resolved_pops = resolved)
-        added = append_workbench_units!(set, units; created_by = author_stamp(), thread)
+        late = at === nothing ? nothing : _written_after(joinpath(projects_dir(), uid), units, at)
+        late === nothing || return 422, JSON3.write((; error = "`$late` was written after the call ($at)",
+                                                        code = "written_after_call"))
+        added = append_workbench_units!(set, units; created_by, thread, at, backfill)
+        # a round added to a thread already parked or resolved is kept at once (WORKBENCH_ROUNDS Decision 9)
+        if thread !== nothing && _bb_keeps_figures(_status_from_meta(something(_read_bb_meta(uid, thread[1]), Dict())))
+            _keep_into_closed_entry!(uid, thread[1], [set])
+        end
         broadcast_ws(Dict{String,Any}("type" => "canvas:changed", "projectUid" => uid, "setUid" => set.uid,
                                       "page" => page))
         return 200, JSON3.write((; ok=true, setUid=set.uid, page, added=[u["id"] for u in added],
@@ -306,15 +352,63 @@ function api_canvas_add(body_bytes::Vector{UInt8})
 end
 
 # GET /api/canvas/units?projectUid&setUid&page — the agent's units on that page's canvas of that set,
-# oldest first (page default "workbench"). Read by every summary canvas on open and on `canvas:changed`.
+# oldest first (page default "workbench"). With them `kept`, the Workbench's kept-figure records. Read by every summary canvas on open and on `canvas:changed`.
 function api_canvas_units(req::HTTP.Request)
     q = HTTP.queryparams(HTTP.URI(req.target))
     r = _canvas_set(Dict{Symbol,Any}(:projectUid => get(q, "projectUid", ""), :setUid => get(q, "setUid", "")))
     r[1] isa Integer && return r
     try
-        return 200, JSON3.write((; units=read_workbench_units(r[3]; page = _canvas_page(Dict{Symbol,Any}(:page => get(q, "page", ""))))))
+        page = _canvas_page(Dict{Symbol,Any}(:page => get(q, "page", "")))
+        # `kept`: the Workbench's figures kept with a parked or resolved thread (WORKBENCH_ROUNDS Decision 9);
+        # a module page keeps none
+        kept = page == WORKBENCH_PAGE ? read_workbench_kept(r[3]) : Any[]
+        # `links`: units put in a thread after they were added (WORKBENCH_ROUNDS Decision 11)
+        links = page == WORKBENCH_PAGE ? read_workbench_links(r[3]) : Any[]
+        return 200, JSON3.write((; units=read_workbench_units(r[3]; page), kept, links))
     catch e
         return 500, JSON3.write((; error=sprint(showerror, e)))
+    end
+end
+
+# POST /api/canvas/link  { projectUid, setUid, links:[{unitId, entry, section}] }
+# Puts Workbench units already on the set into a Blackboard thread after the fact: the write behind a
+# transcript backfill (`scripts/agent_eval/workbench_backfill.py`, WORKBENCH_ROUNDS Decision 11), never a
+# Claude session's (409). Units are add-only, so a link is its own record (`link_workbench_units!`); a
+# unit already in that section is not linked again. Each entry must exist and have the section, as for an
+# add (`_canvas_thread`); a link into a parked or resolved thread keeps its figure at once (Decision 9).
+# → `{ok, setUid, linked}`; `canvas:changed` when something was linked.
+function api_canvas_link(body_bytes::Vector{UInt8})
+    body = _parse_body(body_bytes)
+    body isa Tuple && return body
+    get(author_stamp(), "via", "") == "claude" &&
+        return 409, JSON3.write((; error = "links are written by workbench-backfill, not a session", code = "backfill_record"))
+    r = _canvas_set(body)
+    r[1] isa Integer && return r
+    uid, _, set = r
+    raw = get(body, :links, nothing)
+    raw isa AbstractVector && !isempty(raw) || return 400, JSON3.write((; error = "links required"))
+    links = Tuple{String,String,String}[]
+    for (i, lk) in enumerate(raw)
+        lk isa AbstractDict || return 400, JSON3.write((; error = "links[$i] must be {unitId, entry, section}"))
+        unit = _wstr(lk, :unitId)
+        isempty(unit) && return 400, JSON3.write((; error = "links[$i]: unitId required"))
+        th = _canvas_thread(uid, lk)
+        th isa Tuple{Integer,String} && return th
+        th === nothing && return 400, JSON3.write((; error = "links[$i]: entry and section required"))
+        push!(links, (unit, th[1], th[2]))
+    end
+    try
+        added = link_workbench_units!(set, links; exists = e -> _bb_entry_exists(uid, e))
+        for e in unique(String(l["entryId"]) for l in added)
+            _bb_keeps_figures(_status_from_meta(something(_read_bb_meta(uid, e), Dict()))) &&
+                _keep_into_closed_entry!(uid, e, [set])
+        end
+        isempty(added) || broadcast_ws(Dict{String,Any}("type" => "canvas:changed", "projectUid" => uid,
+                                                        "setUid" => set.uid, "page" => WORKBENCH_PAGE))
+        return 200, JSON3.write((; ok = true, setUid = set.uid, linked = length(added)))
+    catch e
+        e isa BoardSpecError && return 422, JSON3.write((; error = e.msg, code = "invalid_canvas_link"))
+        return 500, JSON3.write((; error = sprint(showerror, e)))
     end
 end
 

@@ -2,7 +2,7 @@
 # `docs/todo/AGENT_RUN_REVIEW_PLAN.md` P2. An unattended agent run's record is one Blackboard entry
 # in the SOURCE project (`scripts/agent_eval/run_record.py`), one `### dNN · step · image · …`
 # section per decision. Any other entry can be cut the same way: its author writes one
-# `### sNN · …` heading per claim, and each gets its own verdict. Three meta fields live here, all
+# `### sNN · …` heading per claim, and each gets its own verdict. The meta fields below live here, all
 # carried unchanged through every other write (`_BB_PASSTHROUGH_KEYS` in `_write_bb_meta!`):
 #
 #   agentRun         — set once at create by the harness: `{copyProjectUid, startedAt, images,
@@ -22,6 +22,9 @@
 #   acqCheck         — a set's acquisition plan: the plan, its rounds and the last check
 #                      (`api/src/routes/acq_check.jl`, test-acquisition check). The checks are plain
 #                      lines; the model review's points (api/src/acq_review.jl) are `### sNN` sections.
+#   backfill         — the session id of a transcript backfill's entry (`backfill:<sessionId>` source
+#                      key, `scripts/agent_eval/workbench_backfill.py`, WORKBENCH_ROUNDS Decision 11). A
+#                      Claude session's add naming the entry, or revise of it, is refused.
 #   knowledge        — `{by, at, from?: {entryId, sectionId}}`. Marks the entry as lab knowledge for
 #                      this project (P4, Decision 11): the run harness carries these entries, and only
 #                      these, into a run's copy. `from` names the run section it was promoted from.
@@ -34,7 +37,7 @@
 # not counted; the page lists it under the entry, where a person can clear it. The revise reply
 # names the person-marked sections it removed (`removedMarked`) so a Claude caller can say so.
 
-const _BB_PASSTHROUGH_KEYS = ("agentRun", "sectionOutcomes", "knowledge", "claim", "acqCheck", "plotNote")
+const _BB_PASSTHROUGH_KEYS = ("agentRun", "sectionOutcomes", "knowledge", "claim", "acqCheck", "plotNote", "backfill")
 const _BB_SECTION_VERDICTS = ("good", "bad", "unsure")
 const _BB_SECTION_CAUSES = ("guide", "platform", "agent")
 const _BB_SECTION_ID_RE = r"^[dms][0-9]{2,3}$"
@@ -101,6 +104,8 @@ function _bb_put_run_review!(row::AbstractDict, meta; list_row::Bool = false)
     ar isa AbstractDict && (row["agentRun"] = ar)
     kn = get(meta, "knowledge", nothing)
     kn isa AbstractDict && (row["knowledge"] = kn)
+    bf = get(meta, "backfill", nothing)
+    bf isa AbstractString && (row["backfill"] = bf)   # a transcript backfill's session (WORKBENCH_ROUNDS Decision 11)
     so = _section_outcomes(meta)
     if list_row
         sids = _bb_live_section_ids(meta)

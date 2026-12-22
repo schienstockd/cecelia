@@ -29,7 +29,8 @@ const mine = computed(() => proposal.value ? undefined : props.outcome)
 const draftVerdict = ref<SectionVerdict | null>(null)
 const draftNote = ref('')
 const draftCause = ref<SectionCause | null>(null)
-watch(() => props.outcome, () => { draftVerdict.value = null; draftNote.value = ''; draftCause.value = null })
+// by content, not identity: a reload hands an equal outcome as a new object, and must not wipe a draft
+watch(() => JSON.stringify(props.outcome ?? null), () => { draftVerdict.value = null; draftNote.value = ''; draftCause.value = null })
 const ready = computed(() =>
   sectionVerdictReady(draftVerdict.value, draftNote.value, draftCause.value, !!props.needsCause))
 
