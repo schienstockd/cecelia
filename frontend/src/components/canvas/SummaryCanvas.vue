@@ -29,6 +29,7 @@ import { arrangeRequestFor } from '../../utils/plotRequest'
 import { replyToRequest } from '../../utils/viewer/viewerRequest'
 import { useFloatingCanvas } from '../../composables/useFloatingCanvas'
 import FloatingCanvasHost from './FloatingCanvasHost.vue'
+import CanvasTray from './CanvasTray.vue'
 import WorkbenchRounds from './WorkbenchRounds.vue'
 import ChipSelect from '../ChipSelect.vue'
 import { workbenchView, VIEW_KEY } from '../../utils/workbenchRounds'
@@ -135,7 +136,7 @@ interface PanelState {
 const {
   bindCanvas, bindZoom, workspaceStyle, hostStyle,
   panels, activeId, activePanel, shared, snap,
-  add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows,
+  add, duplicate, remove, removeAll, arrangeGrid, arrangeCascade, arrangeRows, setMinimised,
   zoom, fitWidth, fitHeight, setZoom, resetZoom,
 } = useFloatingCanvas<PanelState>(
   ckey,
@@ -428,7 +429,7 @@ function applySteps(steps: readonly UnitPlacement[]) {
     if (panelId !== null) {
       const p = panels.value.find(q => q.id === panelId)
       // a redraw is new content the user asked for — out of the tray, like a new panel would show
-      if (p) { p.state = redrawState(p.state, unitPanelState(u, view), { specId: '', sel: [], vis: defaultVis() }, u.inheritedPops === true) as PanelState; p.minimised = false; continue }
+      if (p) { p.state = redrawState(p.state, unitPanelState(u, view), { specId: '', sel: [], vis: defaultVis() }, u.inheritedPops === true) as PanelState; setMinimised(p.id, false); continue }
     }
     add()
     const p = panels.value.at(-1)
@@ -442,7 +443,7 @@ function pinUnit(u: WorkbenchUnit) {
   const byUnit = panelsByUnit(panels.value as unknown as { id: number; state: Record<string, unknown> }[])
   const open = byUnit.get(u.id)
   const have = open !== undefined ? panels.value.find(q => q.id === open) : undefined
-  if (have) { have.minimised = false; activeId.value = have.id; return }
+  if (have) { setMinimised(have.id, false); activeId.value = have.id; return }
   const step = planPlacement(agentUnits.value, agentUnits.value.filter(x => x.id !== u.id).map(x => x.id), byUnit)
     .steps.find(s => s.unit.id === u.id)
   applySteps([step ?? { unit: u, panelId: null }])
@@ -759,6 +760,8 @@ watch(segPops, () => {
           </button>
         </div>
         <CanvasZoomControl :zoom="zoom" @update:zoom="setZoom" @fit-width="fitWidth" @fit-height="fitHeight" @reset="resetZoom" />
+        <!-- the tray restores onto the canvas: not while the Rounds view stands in for it -->
+        <CanvasTray v-if="wbView !== 'rounds'" />
         <!-- A declared view that resolves to nothing: say which id, and which plugin asked for it.
              Silently dropping it from the picker is the failure Decision 11 exists to avoid. -->
         <PlotNotice v-if="unusableViews.length" :text="unusableViewText"

@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import type { CanvasItem } from '../composables/useCanvasPanels'
 import { debouncedSave } from '../utils/debouncedSave'
 import { postJson } from '../utils/api'
+import { unminimisePanel } from '../utils/canvasTray'
 
 // Persisted canvas state, keyed per canvas (e.g. `summary:behaviourAnalysis`, `gate:flow`). Lives in
 // a store rather than the component so the open plots SURVIVE navigating away from and back to a
@@ -125,8 +126,8 @@ export const useCanvasPanelsStore = defineStore('canvasPanels', () => {
   // for callers that address a plot from outside its canvas (Kiwi marking a point on it).
   function showPanel(persistKey: string) {
     const cut = persistKey.lastIndexOf(':')
-    const p = entries.value[persistKey.slice(0, cut)]?.panels.find(q => String(q.id) === persistKey.slice(cut + 1))
-    if (p?.minimised) p.minimised = false
+    const k = persistKey.slice(0, cut), e = entries.value[k]
+    if (e) unminimisePanel(e, Number(persistKey.slice(cut + 1)), id => geom.value[`${k}:${id}`])
   }
 
   return { entries, geom, isModuleKey, ensure, getGeom, setGeom, delGeom, drop, copyEntry, clear, load, showPanel }

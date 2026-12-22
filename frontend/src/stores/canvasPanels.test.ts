@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useCanvasPanelsStore } from './canvasPanels'
+import { useCanvasPanels } from '../composables/useCanvasPanels'
 
 // the save reads only the open project's uid; the real store needs a browser window
 vi.mock('./projectMeta', () => ({ useProjectMetaStore: () => ({ current: { uid: 'PRJ' } }) }))
@@ -73,5 +74,17 @@ describe('canvasPanels.showPanel', () => {
     expect(e.panels.map(p => p.minimised)).toEqual([true, false])
     store.showPanel('summary:other:IMG9:1')                       // another canvas: nothing to do
     expect(e.panels[0]!.minimised).toBe(true)
+  })
+  it('the same way back as the tray: a plot put on its spot meanwhile → a clear spot', () => {
+    const store = useCanvasPanelsStore()
+    const e = store.ensure(KEY)
+    e.panels.push({ id: 1, arrange: null, state: {} }, { id: 2, arrange: null, state: {} })
+    store.setGeom(`${KEY}:1`, { x: 0, y: 0, w: 300, h: 200 })
+    store.setGeom(`${KEY}:2`, { x: 600, y: 0, w: 300, h: 200 })
+    useCanvasPanels(ref(null), () => ({}), KEY).setMinimised(1, true)
+    store.setGeom(`${KEY}:2`, { x: 0, y: 0, w: 300, h: 200 })    // dragged onto 1's spot
+    store.showPanel(`${KEY}:1`)
+    expect(e.panels[0]!.minimised).toBe(false)
+    expect(e.panels[0]!.arrange).toMatchObject({ x: 0, y: 208 })
   })
 })

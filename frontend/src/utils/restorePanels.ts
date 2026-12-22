@@ -14,6 +14,7 @@
 
 import type { PanelGeom } from '../stores/canvasPanels'
 import type { CanvasItem } from '../composables/useCanvasPanels'
+import { unminimisePanel } from './canvasTray'
 
 /** One panel entry from a capture envelope. Loose typing on purpose — the envelope is authored
  *  per-module (behaviourAnalysis today) and we don't want a strict schema fight. */
@@ -92,7 +93,8 @@ export function samePanelState(a: Record<string, unknown>, b: Record<string, unk
 /** Merge a capture's panels into a canvas entry. Returns the ids focused or added, in capture order. */
 export function mergePanelsFromCapture<S extends Record<string, unknown>>(
   store: {
-    ensure: (k: string) => { panels: CanvasItem<unknown>[]; activeId: number; nextId: number }
+    ensure: (k: string) => { panels: CanvasItem<unknown>[]; activeId: number; nextId: number; arrangeSeq: number }
+    getGeom: (k: string) => PanelGeom | undefined
     setGeom: (k: string, g: PanelGeom) => void
   },
   key: string,
@@ -111,7 +113,10 @@ export function mergePanelsFromCapture<S extends Record<string, unknown>>(
     const state = buildState(cp)
     const live = entry.panels.find(p => String(p.id) === cp.panelId)
     // focusing a minimised panel brings it out of the tray — focus on a hidden plot shows nothing
-    if (live && samePanelState(normalizeLive(live.state as S), state)) { live.minimised = false; ids.push(live.id); continue }
+    if (live && samePanelState(normalizeLive(live.state as S), state)) {
+      unminimisePanel(entry, live.id, id => store.getGeom(`${key}:${id}`))
+      ids.push(live.id); continue
+    }
     const id = ++entry.nextId
     entry.panels.push({ id, arrange: null, state: state as unknown })
     store.setGeom(`${key}:${id}`, {

@@ -4,9 +4,9 @@ import type { CanvasItem } from '../composables/useCanvasPanels'
 import type { PanelGeom } from '../stores/canvasPanels'
 
 function fakeStore(panels: CanvasItem<unknown>[], nextId: number) {
-  const entry = { panels, activeId: 0, nextId }
+  const entry = { panels, activeId: 0, nextId, arrangeSeq: 0 }
   const geoms: Record<string, PanelGeom> = {}
-  return { entry, geoms, ensure: () => entry, setGeom: (k: string, g: PanelGeom) => { geoms[k] = g } }
+  return { entry, geoms, ensure: () => entry, getGeom: (k: string) => geoms[k], setGeom: (k: string, g: PanelGeom) => { geoms[k] = g } }
 }
 const cap = (panelId: string, ui: Record<string, unknown>): CapturedPanel =>
   ({ panelId, position: { x: 10, y: 20, w: 300, h: 200 }, plotRef: { specId: String(ui.specId), ui } })
