@@ -107,6 +107,12 @@ const QC_TEXT = Dict{String,@NamedTuple{short::String, long::String}}(
         short = "Channel {channel} clipped at the 8-bit file's ceiling",
         long  = "Judge detector clipping on the original acquisition file — this 8-bit file looks like a rescaled export, so its ceiling need not be the detector's."),
 
+    # cells with voxels at the import probe's ceiling, counted at measure time (qc/clipped_cells.jl);
+    # `{channel}` is the channel NAME here, `{count}` / `{n_all}` cells (cell-frames on a movie)
+    "measure.cells_clipped" => (
+        short = "{count} of {n_all} cells have clipped intensity in {channel}",
+        long  = "Their {channel} reads lower than it is — keep them out of {channel} comparisons, and lower the gain or exposure in the next acquisition."),
+
     # depth / time trends from the import profile (qc/profile.jl): the measurement, not a cause —
     # bleaching, drift and cells leaving read the same here. One finding per kind, channels listed.
     "import.signal_fades" => (

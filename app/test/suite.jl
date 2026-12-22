@@ -424,6 +424,7 @@ include(joinpath(@__DIR__, "suite", "track_classes.jl"))
 include(joinpath(@__DIR__, "suite", "result_review_pop_share_missing.jl"))
 
 include(joinpath(@__DIR__, "suite", "ome_qc.jl"))
+include(joinpath(@__DIR__, "suite", "clipped_cells.jl"))   # cells with clipped voxels, at measure time
 include(joinpath(@__DIR__, "suite", "board_spec_pop_types.jl"))   # a board slot keeps a gate's stored family (#2945)
 include(joinpath(@__DIR__, "suite", "ome_xml_units_legacy.jl"))   # per-axis spatial units, legacy root OME-XML
 include(joinpath(@__DIR__, "suite", "import_bf2raw_run.jl"))
@@ -574,6 +575,7 @@ include(joinpath(@__DIR__, "suite", "label_import.jl"))
 # After label_import.jl: its fixture project is what the dispatch end-to-end runs on.
 include(joinpath(@__DIR__, "suite", "hpc_dispatch.jl"))
 include(joinpath(@__DIR__, "suite", "hpc_job.jl"))
+include(joinpath(@__DIR__, "suite", "clipped_cells_measure.jl"))   # after label_import.jl: its fixture project
 # After label_import.jl too: re-measure prunes run records; the correction composite keeps them.
 include(joinpath(@__DIR__, "suite", "correct_carryover_sidecars.jl"))
 include(joinpath(@__DIR__, "suite", "agent_keeps_default.jl"))

@@ -82,6 +82,11 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
     n_threads = run_cpu_threads(; cap = 8)
     h5ad_path = joinpath(task_dir, "labelProps", "$(p.outputValueName).h5ad")
     had_af    = af_cells_had_columns(h5ad_path)   # the rebuilt table drops them; put back after
+    # Per-cell clipping, at the import probe's ceiling — only when measuring the store it probed
+    # (`measure_clip_ceilings`, qc/clipped_cells.jl).
+    ceilings  = measure_clip_ceilings(raw, im_filename)
+    isempty(ceilings) && !isempty(clip_ceilings(get(raw, "meta", Dict{String,Any}()))) &&
+        on_log("[INFO] Clipped cells not counted: the clipping ceiling is known for the default image only.")
 
     ok = run_py("tasks/segment/measure_labels_run.py",
         (; imPath            = im_path,
@@ -92,6 +97,7 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
            intensityMeasure  = p.intensityMeasure,
            gaussianFilter    = p.gaussianFilter,
            extendedMeasures  = p.extendedMeasures,
+           clipCeilings      = Dict(string(c) => v for (c, v) in ceilings),
            nThreads          = n_threads),
         task_run_dir(task_dir);
         reads  = vcat([im_path], [joinpath(label_dir, f) for f in label_files]),
@@ -118,14 +124,20 @@ function _run_task(task::MeasureLabels, img::CciaImage, params::Dict{String,Any}
     # from the just-written .h5ad by path (img.label_props in-memory isn't refreshed here yet).
     try
         h5ad_path = joinpath(task_dir, "labelProps", h5ad_filename)
-        n = n_obs(label_props(h5ad_path))
+        lp = label_props(h5ad_path)
+        n = n_obs(lp)
         findings = n == 0 ?
             [qc_finding("warn", "measure.no_cells", "No cells measured",
                 "The segmentation produced no measurable objects — check the segmentation and re-run this step.")] :
             Dict{String,Any}[]
+        clip_findings, clip_metrics = clipped_cells_qc(count_clipped_cells(lp), n,
+            something(channel_names(img; value_name = p.intensityValueName), String[]);
+            checked = clip_check_applies(raw, im_filename))
+        append!(findings, clip_findings)
         write_qc(img, "segment.measureLabels", p.outputValueName, findings;
-                 metrics = Dict{String,Any}("nCells" => n))
+                 metrics = merge(Dict{String,Any}("nCells" => n), clip_metrics))
         on_log("[QC] measured $n cell(s).")
+        foreach(f -> on_log("[QC] " * f["short"]), clip_findings)
     catch e
         on_log("[QC] could not compute measure QC: $e")
     end
