@@ -80,7 +80,11 @@ through, or one the page itself clips (make the window taller, or fold a section
 [`docs/todo/POSTERS_PLAN.md`](../../docs/todo/POSTERS_PLAN.md).
 
 **Slots.** `column` (set) and `width` (shot) are the width an image is shown at; `aspect` trims a crop to
-its slot's shape (a tip's 2:1 frame); `inset` pulls a picture in from chrome over the canvas' edge.
+its slot's shape (a tip's 2:1 frame); `inset` pulls the crop in from chrome over the
+canvas' edge, or (0) drops the margin and the frame around it.
+
+**Plots.** `canvas` names the plot panels a shot's page shows, with their size and settings: capture lays
+them out itself, so a shot never depends on what the last one left on the canvas.
 
 `doc-fixture` sets up what a set's `fixture` names: lab images copied into the instance (never public
 data, never the source written; `results` also brings segmentation and cell tables), channel names,

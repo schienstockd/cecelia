@@ -28,20 +28,30 @@ export interface Arrow {
   label?: string; colour?: keyof typeof INK
   /** Dotted, no head: the two are alternatives. */
   or?: boolean
-  /** Out to this x (page px) and back: a loop beside the blocks. */
+  /** Out to this x (page px) and back: a loop beside the blocks (`Poster.lanes` makes the room). */
   via?: number
+  /** Blocks that join this arrow from the same side as `from`: several lead to one. */
+  join?: string[]
 }
 
 /** Text takes `**bold**`; a new line is a new line. */
 export type Block =
   | { kind: 'card'; name: string; title: string; text?: string; lines?: string[]; shot?: string
       /** The picture left of the words, at the card's full height. */
-      beside?: boolean }
+      beside?: boolean
+      /** Schematics (drawings.ts), instead of a screen: one, or two with an arrow from the first to the second. */
+      draw?: string[]
+      /** What the colours in the picture mean, under the words. */
+      key?: { colour: string; label: string }[] }
+  /** Rows of blocks that belong together, under their own heading. An arrow to `name/title` ends on the heading. */
+  | { kind: 'group'; name: string; title?: string; note?: string; colour?: keyof typeof INK; rows: Row[]; gap?: number }
   | { kind: 'screen'; name: string; shot: string; pins?: Pin[] }
   | { kind: 'steps'; name: string; steps: { title: string; text: string }[]; tip?: { name: string; text: string } }
 
 /** Blocks side by side; `widths` are their shares. The first row that holds a `screen` is as high as it. */
-export interface Row { widths: number[]; blocks: Block[]; gap?: number }
+export interface Row { widths: number[]; blocks: Block[]; gap?: number
+  /** Its share of the height, against the other rows' (1). */
+  share?: number }
 
 export interface Poster {
   id: string
@@ -50,9 +60,15 @@ export interface Poster {
   title: string
   sub: string
   rows: Row[]
+  /** Room between the rows, page px (84). */
+  gap?: number
+  /** Room left and right of the blocks for arrows that go round them (`Arrow.via`), page px. */
+  lanes?: number
   arrows: Arrow[]
   /** The strip every poster ends on: how to see on the image whether it is right. */
   check: string
+  /** What to check on, in the strip's first words (`image`). */
+  checkOn?: 'image' | 'movie'
   /** Credits and what the screens show, before the version stamp. */
   foot?: string
 }
@@ -77,6 +93,15 @@ main{position:absolute;left:44px;right:44px;top:250px;bottom:78px;display:flex;f
 .card p{margin:6px 0 0;font-size:30px;line-height:1.3;color:var(--dim)}.card p.line{margin-top:12px}
 p b,.steps b{color:var(--text)}
 .card.beside{flex-direction:row;gap:26px}.card.beside>div{flex:1;min-width:0}.card.beside img{height:100%;width:auto}
+main.lanes{left:calc(44px + var(--lane));right:calc(44px + var(--lane))}
+.group{display:flex;flex-direction:column;min-width:0;min-height:0}
+.group>h2{margin:0 0 14px;font-size:50px;letter-spacing:-.02em;line-height:1.1;display:flex;align-items:baseline;gap:20px;border-bottom:5px solid var(--c);padding-bottom:10px}
+.group>h2 span{font-size:30px;font-weight:400;color:var(--dim);letter-spacing:0}
+.group>.rows{flex:1;min-height:0;display:flex;flex-direction:column}
+.key{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:8px;font-size:30px;color:var(--dim)}.key span{display:flex;align-items:center;gap:10px}.key i{width:26px;height:26px;border-radius:6px}
+.draw{flex:1;min-height:0;margin-top:14px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:56px;position:relative}
+.draw svg{width:100%;height:100%;min-height:0;display:block;border-radius:8px}
+.draw.two:after{content:'';position:absolute;left:50%;top:50%;width:40px;height:32px;transform:translate(-50%,-50%);background:var(--text);clip-path:polygon(0 36%,52% 36%,52% 0,100% 50%,52% 100%,52% 64%,0 64%)}
 .card img{border:1px solid var(--border);border-radius:8px;display:block}
 .pic{flex:1;min-height:0;margin-top:14px;display:flex;align-items:center;justify-content:center}
 .pic img{max-width:100%;max-height:100%;object-fit:contain}
@@ -86,8 +111,8 @@ p b,.steps b{color:var(--text)}
 .steps{display:flex;flex-direction:column;justify-content:space-between;min-width:0;padding-right:60px}
 .st{display:flex;gap:20px;align-items:flex-start}.st h2{margin:0;font-size:40px;line-height:1.15}.st p{margin:4px 0 0;line-height:1.28;color:var(--dim)}
 .tip{background:#f1f5dc;border:1.5px solid #d6e0a0;border-radius:14px;padding:14px 24px;line-height:1.35}
-main>.tip{margin-top:-54px}
-footer{position:absolute;left:44px;right:44px;bottom:18px;font-size:27px;line-height:1.2;color:var(--dim);display:flex;justify-content:space-between}
+main>.tip{margin-top:min(0px,30px - var(--gap,84px))}
+footer{position:absolute;left:44px;right:44px;bottom:18px;font-size:27px;line-height:1.2;color:var(--dim);display:flex;justify-content:space-between;gap:40px}footer span:last-child{white-space:nowrap}
 #arrows{position:absolute;inset:0;width:${PAGE.width}px;height:${PAGE.height}px;pointer-events:none;overflow:visible}
 #arrows text{font-size:28px;font-style:italic;font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:9px;stroke-linejoin:round}
 `
@@ -104,6 +129,10 @@ export function pinAt(p: Pin, box: number[]): { x: number; y: number; dx: number
   return { x: x + along * w, y: p.side === 't' ? y : y + h, dx: 0, dy: p.side === 't' ? -PIN : PIN }
 }
 
+const rowHtml = (r: Row, img: (shot: string) => { src: string; cap: Capture }, gap: number): string =>
+  `<div class="row${r.blocks.some(b => b.kind === 'screen') ? ' tall' : ''}" style="grid-template-columns:${
+    r.widths.map(w => `minmax(0,${w}fr)`).join(' ')};gap:${r.gap ?? gap}px${r.share ? `;flex-grow:${r.share}` : ''}">${r.blocks.map(b => blockHtml(b, img)).join('')}</div>`
+
 function blockHtml(b: Block, img: (shot: string) => { src: string; cap: Capture }): string {
   const attr = `data-name="${escapeHtml(b.name)}"`
   if (b.kind === 'screen') {
@@ -116,19 +145,32 @@ function blockHtml(b: Block, img: (shot: string) => { src: string; cap: Capture 
     })
     return `<div class="screen" ${attr}><img src="${src}">${pins.join('')}</div>`
   }
+  if (b.kind === 'group') {
+    const head = b.title ? `<h2 data-name="${escapeHtml(b.name)}/title">${rich(b.title)}${b.note ? `<span>${rich(b.note)}</span>` : ''}</h2>` : ''
+    return `<div class="group" ${attr} style="--c:${INK[b.colour ?? 'plain']}">${head}<div class="rows" style="gap:${b.gap ?? 22}px">${b.rows.map(r => rowHtml(r, img, 22)).join('')}</div></div>`
+  }
   if (b.kind === 'steps') {
     const tip = b.tip ? `<div class="tip" data-name="${escapeHtml(b.tip.name)}">${rich(b.tip.text)}</div>` : ''
     return `<div class="steps" ${attr}>${b.steps.map((s, i) =>
       `<div class="st" data-name="${escapeHtml(b.name)}/${i + 1}"><span class="n">${i + 1}</span><div><h2>${rich(s.title)}</h2><p>${rich(s.text)}</p></div></div>`).join('')}${tip}</div>`
   }
-  const words = `<h2>${rich(b.title)}</h2>${b.text ? `<p>${rich(b.text)}</p>` : ''}${(b.lines ?? []).map(l => `<p class="line">${rich(l)}</p>`).join('')}`
+  const words = `<h2>${rich(b.title)}</h2>${b.text ? `<p>${rich(b.text)}</p>` : ''}${(b.lines ?? []).map(l => `<p class="line">${rich(l)}</p>`).join('')}${
+    b.key ? `<div class="key">${b.key.map(k => `<span><i style="background:${escapeHtml(k.colour)}"></i>${rich(k.label)}</span>`).join('')}</div>` : ''}`
+  if (b.draw) return `<div class="card" ${attr}>${words}<div class="draw${b.draw.length === 2 ? ' two' : ''}">${b.draw.join('')}</div></div>`
   if (!b.shot) return `<div class="card" ${attr}>${words}</div>`
   const pic = `<img src="${img(b.shot).src}">`
   return b.beside ? `<div class="card beside" ${attr}>${pic}<div>${words}</div></div>` : `<div class="card" ${attr}>${words}<div class="pic">${pic}</div></div>`
 }
 
+/** Every block, those inside groups too. */
+export const posterBlocks = (rows: Row[]): Block[] => rows.flatMap(r => r.blocks).flatMap(b => (b.kind === 'group' ? [b, ...posterBlocks(b.rows)] : [b]))
+
+/** The names an arrow can join. */
+export const blockNames = (p: Poster): string[] => [...posterBlocks(p.rows).flatMap(b => b.kind === 'steps'
+  ? [b.name, ...b.steps.map((_, i) => `${b.name}/${i + 1}`), ...(b.tip ? [b.tip.name] : [])] : b.kind === 'group' && b.title ? [b.name, `${b.name}/title`] : [b.name]), 'check']
+
 /** The shots a poster shows. */
-export const posterShots = (p: Poster): string[] => [...new Set(p.rows.flatMap(r => r.blocks).flatMap(b => ('shot' in b && b.shot ? [b.shot] : [])))]
+export const posterShots = (p: Poster): string[] => [...new Set(posterBlocks(p.rows).flatMap(b => ('shot' in b && b.shot ? [b.shot] : [])))]
 
 /** "Cecelia 0.3.0 · screens from 22 Dec 2026 (abc123)": the oldest capture, never the build's own version. */
 export function captureStamp(caps: Capture[]): string {
@@ -143,12 +185,11 @@ export function posterHtml(p: Poster, images: Record<string, { src: string; cap:
     if (!images[shot]) throw new Error(`poster ${p.id} shows "${shot}", which has no image: pixi run doc-shots, then doc-images`)
     return images[shot]
   }
-  const rows = p.rows.map(r => `<div class="row${r.blocks.some(b => b.kind === 'screen') ? ' tall' : ''}" style="grid-template-columns:${
-    r.widths.map(w => `minmax(0,${w}fr)`).join(' ')};gap:${r.gap ?? 44}px">${r.blocks.map(b => blockHtml(b, img)).join('')}</div>`).join('')
+  const rows = p.rows.map(r => rowHtml(r, img, 44)).join('')
   const title = escapeHtml(p.title).replace(/\*([^*]+)\*/g, '<em>$1</em>')
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(p.title.replace(/\*/g, ''))}</title><style>${CSS}</style></head><body>
 <header><div class="area">Cecelia · ${escapeHtml(p.area)}</div><h1>${title}</h1><div class="sub">${rich(p.sub)}</div></header>
-<main>${rows}<div class="tip" data-name="check"><b>Check it on the image.</b> ${rich(p.check)}</div></main>
+<main${p.lanes ? ` class="lanes"` : ''} style="--lane:${p.lanes ?? 0}px${p.gap ? `;gap:${p.gap}px;--gap:${p.gap}px` : ''}">${rows}<div class="tip" data-name="check"><b>Check it on the ${p.checkOn ?? 'image'}.</b> ${rich(p.check)}</div></main>
 <footer><span>${rich(p.foot ?? '')}</span><span>${escapeHtml(captureStamp(posterShots(p).map(s => img(s).cap)))}</span></footer>
 <script>window.drawPoster=()=>{document.getElementById('arrows')?.remove();return (${drawArrows.toString()})(${JSON.stringify(p.arrows)},${JSON.stringify(INK)}).concat((${layoutProblems.toString()})())};addEventListener('load',window.drawPoster)</script></body></html>`
 }
@@ -188,6 +229,12 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>): string
     else if (upright && Math.abs(ax - zx) > 2) pts.push([ax, (ay + zy) / 2], [zx, (ay + zy) / 2])
     else if (!upright && Math.abs(ay - zy) > 2) pts.push([(ax + zx) / 2, ay], [(ax + zx) / 2, zy])
     pts.push(r.or ? [zx, zy] : [zx + n[0] * head * 0.8, zy + n[1] * head * 0.8])
+    const bend = (ay + zy) / 2, joins = (r.join ?? []).map(name => {
+      const b = box(name, r.side)
+      if (!b) { problems.push(`arrow ${name} → ${r.to}: no such block`); return [] }
+      const q = at(b, r.side, 0.5)
+      return [[q[0] + out[r.side][0] * gap, q[1] + out[r.side][1] * gap], [q[0], bend], [ax, bend]]
+    }).filter(j => j.length)
     // an arrow goes round the blocks, never over one
     for (const c of document.querySelectorAll('.card,.tip,.screen,.st')) {
       const name = c.getAttribute('data-name')!, b = c.getBoundingClientRect()
@@ -200,14 +247,18 @@ export function drawArrows(arrows: Arrow[], ink: Record<string, string>): string
     }
     add('path', { d: 'M' + pts.map(p => p.join()).join('L'), fill: 'none', stroke: colour, 'stroke-width': 6, 'stroke-linejoin': 'round',
       ...(r.or ? { 'stroke-dasharray': '2 12', 'stroke-linecap': 'round' } : {}) })
+    for (const j of joins) add('path', { d: 'M' + j.map(p => p.join()).join('L'), fill: 'none', stroke: colour, 'stroke-width': 6, 'stroke-linejoin': 'round' })
     if (!r.or) {
       const s = head * 0.62, p = [-n[1], n[0]]
       add('path', { d: `M${zx},${zy}L${zx + n[0] * head + p[0] * s},${zy + n[1] * head + p[1] * s}L${zx + n[0] * head - p[0] * s},${zy + n[1] * head - p[1] * s}Z`, fill: colour })
     }
     if (!r.label) continue
     const texts: Element[] = [], lines = r.label.split('|')
-    if (r.via) texts.push(add('text', { x: r.via + 32, y: (ay + zy) / 2, 'text-anchor': 'middle', fill: colour, transform: `rotate(-90 ${r.via + 32} ${(ay + zy) / 2})` }, lines.join(' ')))
-    else if (upright) texts.push(add('text', { x: Math.max(ax, zx) + 18, y: (ay + zy) / 2 + 9, fill: colour }, lines.join(' ')))
+    if (r.via) {
+      const x = r.via < document.body.clientWidth / 2 ? r.via - 14 : r.via + 32   // on the page's side of its line
+      texts.push(add('text', { x, y: (ay + zy) / 2, 'text-anchor': 'middle', fill: colour, transform: `rotate(-90 ${x} ${(ay + zy) / 2})` }, lines.join(' ')))
+    }
+    else if (upright) texts.push(add('text', { x: Math.max(ax, zx) + 18, y: (joins.length ? (bend + zy) / 2 : bend) + 9, fill: colour }, lines.join(' ')))
     else lines.forEach((l, i) => texts.push(add('text', { x: (ax + zx) / 2, y: (ay + zy) / 2 - 20 - (lines.length - 1 - i) * 31, 'text-anchor': 'middle', fill: colour }, l)))
     for (const t of texts) {
       const q = t.getBoundingClientRect()
@@ -232,8 +283,14 @@ export function layoutProblems(): string[] {
     if (r.bottom > main.bottom + 2 || r.right > main.right + 2) out.push(`${name} runs off the page`)
   }
   for (const e of document.querySelectorAll('header *,main *,footer *'))
-    if ([...e.childNodes].some(n => n.nodeType === 3 && n.textContent!.trim()) && parseFloat(getComputedStyle(e).fontSize) < 27)
+    if (!e.closest('.draw') && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent!.trim()) && parseFloat(getComputedStyle(e).fontSize) < 27)
       out.push(`text under 27 px: "${e.textContent!.trim().slice(0, 40)}"`)
+  // a drawing's words are set in its own units: what counts is their size on the page
+  for (const t of document.querySelectorAll<SVGTextElement>('.draw text')) {
+    const px = parseFloat(getComputedStyle(t).fontSize) * Math.hypot(t.getScreenCTM()?.a ?? 1, t.getScreenCTM()?.b ?? 0)   // turned words too
+    if (px < 24) out.push(`text in a drawing under 24 px: "${t.textContent}" (${Math.round(px)})`)
+  }
+  for (const e of document.querySelectorAll('footer span')) if (e.getBoundingClientRect().height > 40) out.push(`the footer takes more than one line: "${e.textContent!.slice(0, 40)}"`)
   for (const i of document.querySelectorAll('img')) if (!i.naturalWidth) out.push(`image did not load: ${i.getAttribute('src')!.slice(0, 60)}`)
   return [...new Set(out)]
 }
