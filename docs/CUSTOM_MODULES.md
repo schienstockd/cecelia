@@ -292,7 +292,8 @@ loaded/error status, and has a **Reload** button. (Under the hood: `GET /api/tas
 for status — `{ dir, modules: [{path,plugin,status,error}], plugins: [...], clashes: [...],
 categories: [...] }` — and `POST /api/tasks/custom-modules/reload` to rescan.) With the detached
 task runner on (`docs/RUNNER.md`), the reload reaches it too: tasks run there, and it otherwise loads
-the folder only when it starts.
+the folder only when it starts. An AI session loads a module it wrote with `reload_modules`
+(cecelia-autonomous, each call approved), which is the same rescan.
 
 Newly dropped `.jl` files are `include`d on reload; **edits to an already-loaded `.jl` need a full
 server restart** (re-`include`ing a Julia `struct` isn't allowed — the same rule as any `app/` struct
