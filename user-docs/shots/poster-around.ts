@@ -2,13 +2,47 @@
 // of one set, so the image table reads as a set and every row is whole; the first is segmented, gated
 // and tracked, and the one the viewer shows.
 
+import { KIND_HUES } from '../posters/draw-behaviour.ts'
 import type { FixtureGate, ShotSet } from './spec.ts'
-import { TCELL_TIMELAPSE } from './fixtures.ts'
+import { TCELL_TIMELAPSE, type FixtureProject } from './fixtures.ts'
 
 const MOVIES = { TKufLV: 'M2 pos 1', dcLYob: 'M1 pos 2', jcRERt: 'M3 pos 1', VNvvA8: 'M3 pos 2' }
 
 const CELL_TYPES = [{ id: 'oti', pop: '/qc/OTI' }, { id: 'gbt', pop: '/qc/non-OTI/gBT' }, { id: 'p14', pop: '/qc/non-OTI/P14' }]
 const TRACKED = CELL_TYPES.map(c => `Tcells${c.pop}/_tracked`)
+
+/** The four movies as posters show them; another poster's set names this same object to share the copy. */
+export const POSTER_TCELLS: FixtureProject = {
+  ...TCELL_TIMELAPSE,
+  name: 'T cells',
+  images: MOVIES,
+  set: { name: 'T cell movies', recipe: 'intravital-timelapse' },
+  attributes: true,
+  history: ['importImages.omezarr', 'cleanupImages.driftCorrect', 'segment.cellposeMeasure', 'tracking.bayesian_track_measures', 'behaviour.hmm'],
+  // every movie gets the first one's gates: the copied runs read them
+  gates: Object.keys(MOVIES).flatMap(image => [
+    ...(TCELL_TIMELAPSE.gates ?? []).map(g => ({ ...g, image }) as FixtureGate),
+    // the track clusters, as the source's owner named them; not in the colours the app gives the movement states
+    ...['long migrating', 'slow', 'directed'].map((name, i): [string, string] => [name, KIND_HUES[i]])
+      .map(([name, colour]): FixtureGate => ({ image, segmentation: 'Tcells', name, popType: 'trackclust', fromSource: true, colour })),
+  ]),
+  // as the whiteboard's From history builds it from one movie's runs: each cell type tracked on its own
+  chains: [{
+    name: 'From history',
+    nodes: [
+      { id: 'drift', fn: 'cleanupImages.driftCorrect', params: { driftChannel: ['gBT-uGFP'] } },
+      { id: 'segment', fn: 'segment.cellposeMeasure', params: { valueName: 'driftCorrected', outputValueName: 'Tcells' } },
+      { id: 'gate', fn: 'gate.manual_gate', params: { valueName: 'Tcells', popType: 'flow', requiredPops: '/qc/OTI, /qc/non-OTI/gBT, /qc/non-OTI/P14' } },
+      ...CELL_TYPES.map(c => ({ id: c.id, fn: 'tracking.bayesian_track_measures', params: { valueName: 'Tcells', popsToTrack: c.pop } })),
+      { id: 'hmm', fn: 'behaviour.hmm', params: { colName: 'movement', pops: TRACKED, modelMeasurements: ['live.cell.speed', 'live.cell.angle'], numStates: 3 } },
+      { id: 'cluster', fn: 'clustTracks.cluster', params: { valueNameSuffix: 'movement', popsToCluster: TRACKED, clusterMeasures: ['live.track.speed', 'live.track.straightness'] } },
+    ],
+    edges: [{ from: 'drift', to: 'segment' }, { from: 'segment', to: 'gate' },
+            ...CELL_TYPES.flatMap(c => [{ from: 'gate', to: c.id }, { from: c.id, to: 'hmm' }]), { from: 'hmm', to: 'cluster' }],
+    positions: { __start__: { x: -75, y: 120 }, drift: { x: 0, y: 120 }, segment: { x: 205, y: 120 }, gate: { x: 415, y: 120 },
+                 oti: { x: 605, y: 0 }, gbt: { x: 605, y: 120 }, p14: { x: 605, y: 240 }, hmm: { x: 820, y: 120 }, cluster: { x: 1030, y: 120 } },
+  }],
+}
 
 export const POSTER_AROUND_SHOTS: ShotSet = {
   id: 'poster-around',
@@ -16,32 +50,7 @@ export const POSTER_AROUND_SHOTS: ShotSet = {
   themes: ['light'],
   column: 1600,
   fixture: {
-    projects: { tcells: {
-      ...TCELL_TIMELAPSE,
-      name: 'T cells',
-      images: MOVIES,
-      set: { name: 'T cell movies', recipe: 'intravital-timelapse' },
-      attributes: true,
-      history: ['importImages.omezarr', 'cleanupImages.driftCorrect', 'segment.cellposeMeasure', 'tracking.bayesian_track_measures', 'behaviour.hmm'],
-      // every movie gets the first one's gates: the copied runs read them
-      gates: Object.keys(MOVIES).flatMap(image => (TCELL_TIMELAPSE.gates ?? []).map(g => ({ ...g, image }) as FixtureGate)),
-      // as the whiteboard's From history builds it from one movie's runs: each cell type tracked on its own
-      chains: [{
-        name: 'From history',
-        nodes: [
-          { id: 'drift', fn: 'cleanupImages.driftCorrect', params: { driftChannel: ['gBT-uGFP'] } },
-          { id: 'segment', fn: 'segment.cellposeMeasure', params: { valueName: 'driftCorrected', outputValueName: 'Tcells' } },
-          { id: 'gate', fn: 'gate.manual_gate', params: { valueName: 'Tcells', popType: 'flow', requiredPops: '/qc/OTI, /qc/non-OTI/gBT, /qc/non-OTI/P14' } },
-          ...CELL_TYPES.map(c => ({ id: c.id, fn: 'tracking.bayesian_track_measures', params: { valueName: 'Tcells', popsToTrack: c.pop } })),
-          { id: 'hmm', fn: 'behaviour.hmm', params: { colName: 'movement', pops: TRACKED, modelMeasurements: ['live.cell.speed', 'live.cell.angle'], numStates: 3 } },
-          { id: 'cluster', fn: 'clustTracks.cluster', params: { valueNameSuffix: 'movement', popsToCluster: TRACKED, clusterMeasures: ['live.track.speed', 'live.track.straightness'] } },
-        ],
-        edges: [{ from: 'drift', to: 'segment' }, { from: 'segment', to: 'gate' },
-                ...CELL_TYPES.flatMap(c => [{ from: 'gate', to: c.id }, { from: c.id, to: 'hmm' }]), { from: 'hmm', to: 'cluster' }],
-        positions: { __start__: { x: -75, y: 120 }, drift: { x: 0, y: 120 }, segment: { x: 205, y: 120 }, gate: { x: 415, y: 120 },
-                     oti: { x: 605, y: 0 }, gbt: { x: 605, y: 120 }, p14: { x: 605, y: 240 }, hmm: { x: 820, y: 120 }, cluster: { x: 1030, y: 120 } },
-      }],
-    } },
+    projects: { tcells: POSTER_TCELLS },
   },
   shots: [
     {

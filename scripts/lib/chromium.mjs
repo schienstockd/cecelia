@@ -15,6 +15,12 @@ export function commit() {
   try { return execFileSync('git', ['-C', repo, 'rev-parse', '--short=9', 'HEAD'], { encoding: 'utf-8' }).trim() } catch { return '?' }
 }
 
+/** The newest commit of main this checkout holds, for stamps that outlive the branch: a squash merge drops
+ *  the branch's own commits. The checkout's commit when there is no origin/main. */
+export function mainCommit() {
+  try { return execFileSync('git', ['-C', repo, 'merge-base', 'HEAD', 'origin/main'], { encoding: 'utf-8' }).trim().slice(0, 9) } catch { return commit() }
+}
+
 /** The app version as tools outside Julia read it: frontend/package.json, kept in step with
  *  app/Project.toml by a testset (app/src/config.jl → cecelia_version). */
 export function version() {

@@ -113,9 +113,13 @@ export interface Shot {
   aspect?: number
   /** Its slot's width in CSS px, when narrower than the set's `column` (one of two side by side). */
   width?: number
-  /** A picture's crop pulled in this many CSS px on every side: chrome the canvas runs under (the
-   *  viewer's status bar) or the image's own edge. */
+  /** The crop pulled in this many CSS px on every side: chrome the canvas runs under (the viewer's
+   *  status bar) or the image's own edge. Set (0 too) on a page's shot, it drops the default margin, and
+   *  with it the frame around what is cropped. */
   inset?: number
+  /** The plot panels on the page's canvas, laid out left to right in rows before the page opens: what a
+   *  person leaves by adding each from "+ Plot…". */
+  canvas?: ShotCanvas
   /** The whole window shown small, beside another (a README's overview of the app): its text is not
    *  meant to be read at that size, so compose does not refuse it as too wide. */
   overview?: boolean
@@ -156,6 +160,15 @@ export interface Shot {
   /** The line under the image where a page captions it (the README). Names the sample and its numbers
    *  by fact token (`{{project.image.name}}`), never typed: the caption says what the pixels show. */
   caption?: string
+}
+
+/** A plot canvas as the app keeps it (stores/canvasPanels.ts): its key without the set's uid, or with
+ *  `{image}` where an image's uid stands (the gating plots keep one canvas an image), the state
+ *  its panels share, and each panel's size and own state. */
+export interface ShotCanvas {
+  key: string
+  shared?: Record<string, unknown>
+  panels: { w: number; h: number; state: Record<string, unknown> }[]
 }
 
 /** Where doc-fixture records fixture key → the copy's uids, in the instance's config dir. */
@@ -203,7 +216,9 @@ export interface Fixture {
  *  before it. Recreated, never copied as a file: a copy carries no one's authorship. */
 export type FixtureGate = { image: string; name: string; segmentation?: string; parent?: string } & (
   | { x: string; y: string; xRange: [number | null, number | null]; yRange: [number | null, number | null]; fromSource?: never }
-  | { fromSource: true; popType?: 'flow' | 'clust' | 'trackclust' }
+  | { fromSource: true; popType?: 'flow' | 'clust' | 'trackclust'
+      /** Its colour on the copy, instead of the source's. */
+      colour?: string }
 )
 
 /** The shots one page shows, and the fixture they run on. */

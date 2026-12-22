@@ -2,7 +2,7 @@
 // pins point at blocks and controls that exist, and no screen in it cuts a control (figure.ts).
 import { describe, expect, it } from 'vitest'
 import { POSTERS } from '../../../user-docs/posters/index.ts'
-import { captureStamp, pinAt, posterHtml, posterShots, rich, type Capture, type Poster } from '../../../user-docs/posters/shell.ts'
+import { blockNames, captureStamp, pinAt, posterHtml, posterShots, rich, type Capture, type Poster } from '../../../user-docs/posters/shell.ts'
 import CAPTURES from '../../../user-docs/posters/img/captures.json'
 import { SHOT_SETS } from '../../../user-docs/shots/index.ts'
 import { imageDir, imageStem, isPoster, setImages } from '../../../user-docs/shots/spec.ts'
@@ -25,9 +25,8 @@ describe('posters', () => {
     for (const p of POSTERS) {
       const own = sets.find(s => s.page === `posters/${p.id}`)!.shots.map(s => s.id)
       expect(posterShots(p).filter(s => !own.includes(s)), p.id).toEqual([])
-      const names = p.rows.flatMap(r => r.blocks).flatMap(b => b.kind === 'steps'
-        ? [b.name, ...b.steps.map((_, i) => `${b.name}/${i + 1}`), ...(b.tip ? [b.tip.name] : [])] : [b.name])
-      expect(p.arrows.flatMap(a => [a.from, a.to]).filter(n => !names.includes(n)), p.id).toEqual([])
+      const names = blockNames(p)
+      expect(p.arrows.flatMap(a => [a.from, a.to, ...(a.join ?? [])]).filter(n => !names.includes(n)), p.id).toEqual([])
     }
   })
 
@@ -53,6 +52,17 @@ describe('posters', () => {
     expect([l.x, l.y]).toEqual([0.2, 0.5]); expect(l.dx).toBeLessThan(0)
     expect(r.x).toBeCloseTo(0.3); expect(r.dx).toBeGreaterThan(0)
     expect(c).toMatchObject({ x: 0.25, y: 0.5, dx: 0, dy: 0 })
+  })
+
+  it('counts blocks inside groups: their shots are the poster\'s, their names and headings take arrows', () => {
+    const p: Poster = { id: 'g', area: 'a', title: 't', sub: 's', check: 'c', arrows: [], rows: [{ widths: [1], blocks: [
+      { kind: 'group', name: 'g', title: 'G', rows: [{ widths: [1, 1], blocks: [
+        { kind: 'card', name: 'one', title: 'One', shot: 's1' }, { kind: 'card', name: 'two', title: 'Two', draw: ['<svg id="d"/>', '<svg/>'] }] }] }] }] }
+    expect(posterShots(p)).toEqual(['s1'])
+    expect(blockNames(p)).toEqual(['g', 'g/title', 'one', 'two', 'check'])
+    const html = posterHtml(p, { s1: { src: 's1.png', cap: cap() } })
+    expect(html).toContain('data-name="g/title"')
+    expect(html).toContain('<div class="draw two"><svg id="d"/><svg/></div>')
   })
 
   it('escapes text and takes bold', () => {

@@ -39,7 +39,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromium, commit, findChromium, repo, version, viewerArgs } from '../lib/chromium.mjs'
+import { chromium, findChromium, mainCommit, repo, version, viewerArgs } from '../lib/chromium.mjs'
 import { closeDialogs, land, openProject, openViewerWindow, refuseSlotZero, selectProfile, settle, signIn, vue } from '../lib/app_page.mjs'
 
 const dir = join(repo, 'user-docs', 'shots')
@@ -340,6 +340,25 @@ async function runAction(page, act) {
   await settle(page, 30000)
 }
 
+/** Put a shot's plot panels on their canvas, in the store the page reads (stores/canvasPanels.ts). */
+async function layCanvas(page, canvas, image) {
+  await vue(page, (g, cv) => {
+    const store = g.$pinia._s.get('canvasPanels')
+    const key = cv.key.includes('{image}') ? cv.key.replace('{image}', cv.image) : `${cv.key}:${g.$pinia._s.get('project').sets[0].uid}`
+    const GAP = 16, ROW = 1550, TOOLBAR = 80   // a panel with a toolbar stands taller than its own height
+    store.drop(key)
+    let x = GAP, y = GAP, rowH = 0
+    const panels = cv.panels.map((p, i) => {
+      if (x + p.w > ROW) { x = GAP; y += rowH + TOOLBAR + GAP; rowH = 0 }
+      store.setGeom(`${key}:${i + 1}`, { x, y, w: p.w, h: p.h })
+      x += p.w + GAP; rowH = Math.max(rowH, p.h)
+      return { id: i + 1, arrange: null, state: p.state }
+    })
+    store.entries[key] = { panels, activeId: 0, nextId: panels.length, arrangeSeq: 0,
+      shared: { compareAttr: '', compareAttr2: '', attrOrder: {}, sel: [], designApplied: true, defaultsSeeded: true, showManager: false, vis: cv.panels[0].state.vis, ...cv.shared } }
+  }, { ...canvas, image })
+}
+
 /** Every control a reader sees on the page, and whether something clips it (runs in the page). */
 function pageControls() {
   const out = []
@@ -363,6 +382,15 @@ function pageControls() {
   return out
 }
 
+/** What covers the middle of a cropped element, or '' (runs in the page). Another mark of the same plot does not. */
+function coveredBy(el) {
+  const r = el.getBoundingClientRect(), [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+  if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return 'the edge of the window'
+  const seen = e => { for (let p = e; p; p = p.parentElement) if (Number(getComputedStyle(p).opacity) === 0) return false; return true }   // hover-only chrome is not
+  const at = document.elementsFromPoint(x, y).find(seen), own = el.closest('svg') ?? el
+  return !at || own.contains(at) || at.contains(el) ? '' : `<${at.tagName.toLowerCase()} class="${at.getAttribute('class') ?? ''}">`
+}
+
 async function capture(browser, a, shot, fixture, out, b, theme) {
   const vp = { width: shot.windowWidth ?? VIEWPORT.width, height: shot.height ?? VIEWPORT.height }
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: SCALE })
@@ -381,6 +409,7 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     if (shot.project && !proj) throw new Error(`fixture project "${shot.project}" is not set up: run pixi run doc-fixture`)
     if (proj) await openProject(page, proj.uid)
     const image = shot.image ? proj.images[shot.image] : null
+    if (shot.canvas) await layCanvas(page, shot.canvas, image)
     if (shot.stored) await page.evaluate(o => { for (const k in o) localStorage.setItem(k, o[k]) }, shot.stored)
     // the name the instance shows, as doc-fixture measured it (the spec's is what a copy is renamed to)
     const name = shot.image ? fixture?.facts?.[`${shot.project}.${shot.image}.name`] ?? b.fixture.projects[shot.project].images[shot.image] : undefined
@@ -400,6 +429,8 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
       const box = await loc(page, an).boundingBox({ timeout: 3000 }).catch(() => null)
       if (!box || box.width === 0 || box.height === 0) problems.push(`anchor ${an} is missing or not visible`)
       else boxes[an] = box
+      const over = box && isPoster(b) && shot.crop.includes(an) ? await loc(page, an).evaluate(coveredBy) : ''
+      if (over) problems.push(`${an} is hidden behind ${over}: make the window or the plot fit`)
     }
     for (const e of shot.expect ?? []) {
       if (!e.text) continue   // the control itself, checked with the other anchors above
@@ -449,7 +480,7 @@ async function capture(browser, a, shot, fixture, out, b, theme) {
     writeFileSync(join(out, file), shot_)
     writeFileSync(join(out, file.replace(/\.png$/, '.json')), JSON.stringify({
       id: shot.id, viewport: vp, scale: SCALE, boxes, point: shot.point ?? null, crop: shot.crop, theme, controls,
-      version: version(), commit: commit(), capturedAt: new Date().toISOString(), pageErrors: errors,
+      version: version(), commit: mainCommit(), capturedAt: new Date().toISOString(), pageErrors: errors,
     }, null, 1))
   } catch (e) {
     problems.push(String(e.message ?? e).split('\n')[0].slice(0, 240))

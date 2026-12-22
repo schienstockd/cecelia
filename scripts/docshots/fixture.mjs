@@ -122,12 +122,18 @@ async function addGate(api, projectUid, imageUid, g, srcImageDir) {
   // the parent's populations (docs/API.md's `{name,gate,filter,children}` is each node below the root's)
   let level = tree?.populations ?? []
   for (const step of (g.parent ?? '').split('/').filter(Boolean)) level = level.find(c => c.name === step)?.children ?? []
-  if (level.some(c => c.name === g.name)) return false
+  if (level.some(c => c.name === g.name)) {
+    if (g.colour) {
+      const r = await api('/api/gating/pop/update', { projectUid, imageUid, valueName, popType, path: gatePath(g), colour: g.colour })
+      if (!r.ok) throw new Error(`colour of ${valueName}${gatePath(g)}: ${r.body.error ?? 'failed'}`)
+    }
+    return false
+  }
   const parent = g.parent ?? 'root'
   if (g.fromSource) {
     const pop = sourcePop(srcImageDir, g)
     const r = await api('/api/gating/pop/add', { projectUid, imageUid, valueName, popType, name: g.name, parent,
-      colour: pop.colour, show: pop.show ?? true, ...(pop.gate ? { gate: pop.gate } : pop.boolean ? { boolean: pop.boolean } : { filter: pop.filter }) })
+      colour: g.colour ?? pop.colour, show: pop.show ?? true, ...(pop.gate ? { gate: pop.gate } : pop.boolean ? { boolean: pop.boolean } : { filter: pop.filter }) })
     if (!r.ok) throw new Error(`gate ${valueName}/${g.name}: ${r.body.error ?? JSON.stringify(r.body).slice(0, 160)}`)
     return true
   }
@@ -261,6 +267,14 @@ async function main() {
         if (have && existsSync(join(into, have.uid))) {
           applyNames(into, have, spec, owners)
           console.log(`· ${b.id}: project ${key} already copied (${have.uid}); names re-applied`)
+          continue
+        }
+        // two sets on the same project (the same spec) share one copy: a movie is gigabytes
+        const twin = SHOT_SETS.filter(o => o !== b).flatMap(o => Object.entries(o.fixture?.projects ?? {}).map(([k, v]) => ({ spec: v, copy: record[o.id]?.projects?.[k] })))
+          .find(t => t.copy && existsSync(join(into, t.copy.uid)) && JSON.stringify(t.spec) === JSON.stringify(spec))
+        if (twin) {
+          rec.projects[key] = twin.copy
+          console.log(`· ${b.id}: project ${key} shares the copy ${twin.copy.uid}`)
           continue
         }
         rec.projects[key] = copyProject(resolve(a.sourceProjects), spec, into, owners, join(a.configDir, '.fixture-copy.json'))

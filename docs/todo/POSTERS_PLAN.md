@@ -1,8 +1,8 @@
 # Posters — one look, one build, one page that holds them all
 
-**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2, 4 and 5 next. Two finished A1
+**Status:** P1 built (2026-12-22) on `feat/posters-p1`: the shell and poster 1, accepted by the maintainer. Posters 2, 4 and 5 built (2026-12-22) on `feat/posters-p2`; 3, then 6, next. Two finished A1
 posters and six mock-ups exist on the maintainer's machine (`~/Downloads/TMP/training-directions/`).
-Depends on, for poster 6 only: branches `feat/workbench-rounds-threads`, `feat/workbench-rounds-keep`.
+Depends on, for poster 6 only: branch `feat/workbench-rounds-keep` (#3234).
 
 ## Goal
 
@@ -18,11 +18,11 @@ works we could produce more posters going forward and have them all in one place
 | # | Poster | What the reader is asking | State |
 |---|---|---|---|
 | 1 | Every page works the same way | How do I get around and run something? | built: `user-docs/posters/around.ts` |
-| 2 | Find the cells, then follow them | Are the outlines and tracks right, and what do I change? | mock-up |
+| 2 | Find the cells, then follow them | Are the outlines and tracks right, and what do I change? | built: `user-docs/posters/find-follow.ts` |
 | 3 | Which cells are these? | How do I gate, and when do I cluster? | mock-up |
-| 4 | Who lives next to whom? | What is a neighbour, a region, a contact? | mock-up |
-| 5 | How do they behave? | Movement states or track clusters? | mock-up |
-| 6 | From exploring to a figure | Workbench or analysis board? | mock-up |
+| 4 | Who lives next to whom? | What is a neighbour, a region, a contact? | built: `user-docs/posters/spatial.ts` |
+| 5 | How do they behave? | Movement states or track clusters? | built: `user-docs/posters/behaviour.ts` |
+| 6 | From exploring to a figure | Workbench (working something through, discussion) or analysis board (the final figures)? | mock-up |
 | A | One record in the middle | How do the parts of the app connect? | finished, older look |
 | B | The recital arc | How is a change to Cecelia checked? | finished, older look; under *How it is built* |
 
@@ -60,7 +60,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
    cards, arrows, header, footer strip). A poster file holds text, shot ids and its arrow list. No CSS in a poster file;
    a poster that needs a new element adds it to the shell.
 3. **Real screens only, through the docshots engine.** Each poster has a `ShotSet`. Drawings are allowed for an
-   idea (what a gate does, what "neighbour" means, how to read a kind of plot), never for app UI, and are never presented as data. Mock-ups
+   idea (what a gate does, what "neighbour" means, how to read a kind of plot, a typical cell), and where no good screen exists (maintainer, 2026-12-22), in the shared strokes of `drawings.ts`. Never for app UI, and never presented as data: the footer names them. Mock-ups
    may use stand-ins; a published poster may not.
 4. **No control is cut in half.** A shot shows the whole window, or is cropped so that every control in it is
    whole. The capture records the box of every visible button, input and tab, and whether its scroll container
@@ -80,7 +80,7 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
    PDFs go into `cecelia-manuals.zip` beside the run sheet, so a facility can print them. Screens cannot be captured in CI
    (no lab data, no display for the viewer), so the crops are committed under `user-docs/posters/img/` with
    their own limits: 350 kB a file, 1 MB a poster. Raw captures stay local.
-10. **Stale posters are visible.** The version and commit the screens were captured at are committed beside the
+10. **Stale posters are visible.** The version the screens were captured at, and the newest `main` commit in that checkout, are committed beside the
     crops, and the PDF and tile print *that*, never the version at build time. Registering a poster's
     `ShotSet` in `SHOT_SETS` gives it the existing CI check on anchors. A changed screen that keeps its anchors is found by
     the next capture, not by CI. A stale poster is recaptured or taken off the page.
@@ -95,8 +95,9 @@ A post about a poster goes through the account and privacy checks in `DEMO_CLIPS
 ## The look (the shell enforces it)
 
 - A1 landscape, cream page, white cards, one lime highlight in the title. The title is a question or a plain claim.
-- Smallest text that must be read: 27 px on the 3200 px page (about 7 mm on A1). A3 is a handout, read in the hand.
-- Okabe-Ito colours for cell groups (from `frontend/src/plots/palettes.json`); magnitudes in one hue; orange/blue only for above/below chance.
+- Smallest text that must be read: 27 px on the 3200 px page (about 7 mm on A1), 24 px inside a drawing. A3 is a handout, read in the hand.
+- Colours come from `frontend/src/plots/palettes.json`: Okabe-Ito for made-up cell groups, the app's own population colours for its populations, states and clusters.
+  Magnitudes in one hue; above/below chance in red/blue, as the app draws it. The shell does not check colours; look.
 - An arrow says what happens next, in words. Cards that are alternatives join with a dotted *or*.
 - Each poster ends with the green strip that starts **Check it on the image** (or **on the movie**).
 - No screen is used on two posters unless it is the point of both. The viewer window belongs to poster 1.

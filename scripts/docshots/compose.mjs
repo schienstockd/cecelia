@@ -108,6 +108,7 @@ const PAIR_GAP = 12
 const browser = await chromium.launch({ executablePath: findChromium(), headless: true })
 try {
   const page = await browser.newPage({ deviceScaleFactor: 2 })
+  const composed = new Set()   // the shots drawn in this run
   for (const [spec, theme, set] of shots) {
     const capture = shotFile(spec.id, theme), file = imageFile(spec, theme), stem = imageStem(file)
     const meta = join(a.shots, capture.replace(/\.png$/, '.json')), png = join(a.shots, capture)
@@ -119,13 +120,14 @@ try {
     // the boxes are the capture's. A different target or crop does need one.
     if (spec.point?.anchor !== m.point?.anchor || spec.crop.join() !== m.crop.join()) stale.push(stem)
     else if (spec.point) m.point = spec.point
-    const g = figureGeometry(m, { column: spec.width ?? set.column, aspect: spec.aspect, pad: isPicture(spec) ? -(spec.inset ?? 0) : undefined })
+    const g = figureGeometry(m, { column: spec.width ?? set.column, aspect: spec.aspect, pad: isPicture(spec) || spec.inset !== undefined ? -(spec.inset ?? 0) : undefined })
     // a picture of the image has no app text to read at the app's size; an overview is not meant to be read
     // (a poster is printed, and its shell checks its own text)
     if (!g.legible && !isPicture(spec) && !spec.overview && !isPoster(set)) tooWide.push(`${stem} (${Math.round(g.w)} px wide → text at ${Math.round(100 * g.k)}%)`)
     await page.setContent(figureHtml(m, png, g, theme), { waitUntil: 'load' })
     // a shot beside another is drawn into that one's image below, so its own figure is an intermediate
-    const dest = join(spec.beside ? a.shots : outDir(set), file)
+    // (under its own name: the capture is `file` too, and overwriting it would crop the crop next time)
+    const dest = spec.beside ? join(a.shots, `half-${file}`) : join(outDir(set), file)
     if (isPoster(set)) {
       for (const c of cutControls(m.controls ?? [], g)) cut.push(`${stem}: ${c}`)
       for (const e of spec.expect ?? []) if (!m.boxes[e.anchor] || !insideFigure(m.boxes[e.anchor], g)) cut.push(`${stem}: ${e.anchor} is not whole inside the image`)
@@ -133,6 +135,7 @@ try {
         marks: Object.fromEntries((spec.marks ?? []).map(k => [k, [(m.boxes[k].x - g.x0) / g.w, (m.boxes[k].y - g.y0) / g.h, m.boxes[k].width / g.w, m.boxes[k].height / g.h].map(v => Math.round(v * 1e4) / 1e4)])) }
     }
     await page.locator('#f').screenshot(file.endsWith('.jpg') ? { path: dest, type: 'jpeg', quality: 80 } : { path: dest })
+    composed.add(`${spec.id}:${theme}`)
     const w = Math.floor(g.w * g.k)   // whole px: a fractional edge would show the page behind
     if (spec.beside) halves[`${spec.id}:${theme}`] = { file: dest, w }
     else widthsOf[outDir(set)][stem] = w
@@ -144,7 +147,8 @@ try {
     const half = halves[`${spec.id}:${theme}`]
     const hero = set.shots.find(o => o.id === spec.beside), file = imageFile(hero, theme), stem = imageStem(file)
     const heroW = widthsOf[outDir(set)][stem]
-    if (!half || !heroW || !existsSync(join(outDir(set), file))) { missing.push(`${stem} + ${spec.id}`); continue }
+    // a hero this run did not draw is on disk with its half already beside it: pairing it again would add a second
+    if (!half || !composed.has(`${hero.id}:${theme}`)) { missing.push(`${stem} + ${spec.id}`); continue }
     const uri = f => `data:image/${f.endsWith('.jpg') ? 'jpeg' : 'png'};base64,${readFileSync(f).toString('base64')}`
     await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:${PAGE[theme]}}</style></head><body>
       <div id="f" style="display:inline-flex;gap:${PAIR_GAP}px;align-items:flex-start;background:${PAGE[theme]}">
