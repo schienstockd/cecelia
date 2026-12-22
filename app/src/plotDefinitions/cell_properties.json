@@ -20,7 +20,8 @@
       { "popType": "region",     "granularity": "cell", "label": "Regions" },
       { "popType": "live",       "granularity": "cell", "label": "Tracked" },
       { "popType": "track",      "granularity": "cell", "label": "Tracked (gated)" },
-      { "popType": "trackclust", "granularity": "cell", "label": "Track clusters" }
+      { "popType": "trackclust", "granularity": "cell", "label": "Track clusters" },
+      { "popType": "branch",     "granularity": "cell", "label": "Branches" }
     ],
     "measure": "live.cell.speed",
     "measureOptions": [

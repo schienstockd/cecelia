@@ -149,7 +149,7 @@ export is_reserved_pop_name, DERIVED_POP_PREFIX, derived_pop_paths, tracked_pop_
 export GATING_POP_TYPES, is_gating_pop_type, STORED_POP_TYPES, CLUSTER_POP_TYPES, TRACK_FAMILY_POP_TYPES
 export POP_TYPE_REGISTRY, POP_TYPE_PROBE_ORDER, PopTypeInfo, pop_type_info, pop_tree_type
 export SPATIAL_UNIT_PX, SPATIAL_UNIT_UM, is_spatial_axis, has_spatial_gate
-export flatten_pop_tree, plot_pop_types, plot_population_groups, live_where_tracked
+export flatten_pop_tree, plot_pop_types, plot_population_groups, live_where_tracked, pop_value_names, pop_granularity
 export is_track_pop, pop_category, population_scope_groups, population_accept_groups
 export AGGREGATED_POP_NAME, ensure_filter_pop!
 export pop_at, has_pop, pop_paths, direct_children, descendants, topo_order
@@ -162,7 +162,7 @@ export co_clustered_value_names, cluster_run_anchor, cluster_run_vns, cluster_ru
 export clustering_features_pooled, medoid_track, pick_card_example, track_bbox, card_stats, cell_cards_metadata, CELL_CARD_STATS_MEASURES
 export category_colours, category_sort_key, pop_label_overrides, pop_name_colours, POPULATION_PALETTE
 export recompute!, cells_in_pop, pop_membership, pop_stats, pop_df, resolve_pops, missing_gate_columns, pop_membership_cols
-export pop_plot_cols, computed_pop_tree, recompute_cached!, pop_membership_fetch, is_track_grained, gates_in_um, gate_axis_scale
+export pop_plot_cols, computed_pop_tree, recompute_cached!, pop_membership_fetch, is_track_grained, is_branch_grained, gates_in_um, gate_axis_scale
 export pop_df_multi, resolve_pop_type, read_pop_type, pop_namespace, pop_name_conflict, pops_value_name
 export region_membership, region_enrichment
 export plot_summary_data

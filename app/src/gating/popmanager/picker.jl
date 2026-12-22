@@ -191,6 +191,37 @@ function is_track_pop(pop_type::PopTypeArg, path::AbstractString)::Bool
 end
 
 """
+    pop_granularity(pop_type, path) -> String
+
+What a picker population's members ARE: `"track"` (`is_track_pop`), `"branch"` (a skeleton path —
+the registry's `:branch` grain) or `"cell"`. The one derivation behind every picker's `granularity`
+tag; the frontend groups on it (`utils/popGroups.ts`).
+"""
+function pop_granularity(pop_type::PopTypeArg, path::AbstractString)::String
+    is_track_pop(pop_type, path) && return "track"
+    is_branch_grained(pop_type) ? "branch" : "cell"
+end
+
+"""
+    pop_value_names(img, pop_types) -> Vector{String}
+
+The segmentations a population picker enumerates on `img` for `pop_types`: the measured ones
+(`label_props`), plus — only when a branch-grained type is asked for — the skeletons with a branch
+table (`img_branch_value_names`) — a skeleton need not have a cell table (an SHG mask is skeletonised,
+never measured). Asking for cell types only leaves the skeletons out: a skeleton-only segmentation has
+no cell populations to offer.
+"""
+function pop_value_names(img::CciaImage, pop_types)::Vector{String}
+    out = String[String(v) for v in versioned_keys(img.label_props)]
+    if any(is_branch_grained, pop_types)
+        for v in img_branch_value_names(img)
+            v in out || push!(out, v)
+        end
+    end
+    out
+end
+
+"""
     pop_category(pop_type, path) -> String
 
 The DISPLAY category of an enumerated population, for the grouped population picker (Decision 14):

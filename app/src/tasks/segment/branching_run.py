@@ -33,6 +33,9 @@ Parameter contract (JSON written by Julia):
   calcFlattened       - bool; run the anisotropy pass on a Z-MIP even when the labels stayed 3D
   anisotropySource    - "skeleton" | "mask" | "channel"; which array the structure tensor reads
   fibreChannels       - list[int]; 0-based channel indices, only used by source="channel"
+  intensityChannels   - list[int]; 0-based channel indices to measure along each branch → one
+                        `mean_intensity_{c}` column per channel in the sidecar's X/var. [] = none.
+                        See `_path_channel_means`.
   structureTensorSigma- float; Gaussian integration scale of the structure tensor, PIXELS
   anisotropyBoxSize   - int; side of the aggregation box, PIXELS
   structureTensorSigmaUm / anisotropyBoxUm / umPerPx
@@ -96,7 +99,8 @@ def _skeletonise(bin_im: np.ndarray, pre: int, is_3d: bool) -> np.ndarray:
     return skimage.morphology.skeletonize(bin_im)
 
 
-def _summarise_paths(skeleton_bool: np.ndarray, t_index, path_tolerance: float = 0.5):
+def _summarise_paths(skeleton_bool: np.ndarray, t_index, path_tolerance: float = 0.5,
+                     channel_frames: dict = None):
     """`skan.Skeleton` + `skan.summarize(separator='-')` → paths DataFrame + label column.
 
     Adds `label` (1..N, unique across timepoints via caller-tracked offset), `path-id`, and
@@ -104,13 +108,46 @@ def _summarise_paths(skeleton_bool: np.ndarray, t_index, path_tolerance: float =
     array (`np.asarray(skeleton)`) is the per-pixel path label — write it into the labels zarr; the
     polylines (one per row, `skeleton_paths.skeleton_polylines`) are what the viewer draws.
     `skeleton_bool` MUST be the thin, unmodified skeletonize() output (see `_skeletonise`).
+
+    `channel_frames` ({channel index: array of the skeleton's shape}) adds one
+    `mean_intensity_{c}` column per channel — see `_path_channel_means`.
     """
     sk = skan.Skeleton(skeleton_bool)
     df = skan.summarize(sk, separator=SKAN_SEPARATOR)
     df["path-id"] = np.arange(sk.n_paths)
+    for c, frame in (channel_frames or {}).items():
+        df[f"mean_intensity_{int(c)}"] = _path_channel_means(sk, frame)
     if t_index is not None:
         df["centroid_t"] = int(t_index)
     return df, np.asarray(sk), skeleton_polylines(sk, path_tolerance)
+
+
+def _path_channel_means(sk, channel: np.ndarray) -> np.ndarray:
+    """Mean of `channel` over each skeleton path's pixels → one value per path, in path order (the
+    row order of `skan.summarize`).
+
+    The same reduction as skan's own `Skeleton.path_means` (sum over the path's CSR row, divided by its
+    pixel count — endpoints and junction pixels included), but over a CHANNEL rather than the
+    `source_image` the Skeleton was built with, so N channels cost N gathers and not N graph builds.
+    Ref: skan `Skeleton.path_means`, https://github.com/jni/skan (src/skan/csr.py).
+
+    Measured on the THIN centreline, never on the post-dilated label image: dilation is for display
+    (`_dilate_label_image`) and would average in the background beside a thin fibre. Named
+    `mean_intensity_{c}` with `c` the image's channel index — the cell tables' column convention
+    (docs/DATAMODEL.md), so the channel-name resolver labels it like any other intensity column.
+    """
+    if sk.n_paths == 0:
+        return np.zeros(0, dtype=np.float32)
+    channel = np.asarray(channel)
+    if channel.shape != tuple(sk.skeleton_shape):
+        raise ValueError(f"intensity channel shape {channel.shape} does not match the skeleton "
+                         f"{tuple(sk.skeleton_shape)}")
+    coords = np.round(sk.coordinates).astype(np.intp)
+    vals = channel[tuple(coords.T)].astype(np.float64)
+    on_path = vals[sk.paths.indices]
+    sums = np.add.reduceat(on_path, sk.paths.indptr[:-1])
+    lengths = np.diff(sk.paths.indptr)
+    return (sums / np.maximum(lengths, 1)).astype(np.float32)
 
 
 def _dilate_label_image(label_arr: np.ndarray, post: int, is_3d: bool) -> np.ndarray:
@@ -267,22 +304,55 @@ def _spatial_scale(dim_utils: DimUtils, n_spatial: int):
     return [float(dim_utils.im_physical_size_um(a)) for a in axes]
 
 
+def _channel_band(im_data, dim_utils: DimUtils, c, t_index) -> np.ndarray:
+    """One channel of `im_data` (the level-0 array) at one timepoint — or, for a timeseries read with
+    `t_index=None` (the `integrateTime` case), every timepoint on a leading axis. Z/Y/X kept."""
+    sl = [slice(None)] * im_data.ndim
+    if dim_utils.is_timeseries() and t_index is not None:
+        sl[dim_utils.dim_idx("T")] = int(t_index)
+    sl[dim_utils.dim_idx("C")] = int(c)
+    return np.squeeze(np.asarray(im_data[tuple(sl)]))
+
+
 def _extract_fibre_image(im_data, dim_utils: DimUtils, fibre_channels, t_index):
     """Max-merge the selected fibre channels for one timepoint, return as a 2D (or 3D) array.
     `im_data` is the full multiscale level-0 array; `fibre_channels` are 0-based channel indices.
     Mirrors the old create_branching per-timepoint channel merge (`np.maximum` accumulation)."""
-    c_idx = dim_utils.dim_idx("C")
-    # Assemble a slice tuple that (a) picks a single T if timeseries, (b) keeps Z/Y/X, and (c) will
-    # be indexed per-channel below.
-    sl = [slice(None)] * im_data.ndim
-    if dim_utils.is_timeseries() and t_index is not None:
-        sl[dim_utils.dim_idx("T")] = int(t_index)
     merged = None
     for c in fibre_channels:
-        sl[c_idx] = int(c)
-        band = np.squeeze(np.asarray(im_data[tuple(sl)]))
+        band = _channel_band(im_data, dim_utils, c, t_index)
         merged = band if merged is None else np.maximum(merged, band)
     return merged.astype(np.float32) if merged is not None else None
+
+
+def _intensity_frames(im_data, dim_utils: DimUtils, channels, t_index, skeleton_ndim: int,
+                      integrate_time: bool, integrate_time_mode: str) -> dict:
+    """{channel index: that channel brought to the skeleton's frame} for `_path_channel_means`.
+
+    Read one channel × one timepoint at a time through `zarr_utils.read_timepoint`. The skeleton frame
+    can differ from a raw read in the two ways the labels were reduced: `integrateTime` (collapse T the
+    way the user asked — a RUNNING max / sum, one frame in RAM, same result as `_collapse_time`) and
+    `flattenBranching` (labels Z-MIPed → `_match_rank` Z-MIPs the channel too). Both are the reductions
+    the skeleton itself went through, so a branch's pixels index the same place in the channel."""
+    def band(c, t):
+        fr = zarr_utils.read_timepoint(im_data, dim_utils, int(t), channels=[int(c)])
+        return np.squeeze(np.asarray(fr)).astype(np.float32)
+
+    collapse = integrate_time and dim_utils.is_timeseries() and t_index is None
+    out = {}
+    for c in channels:
+        if collapse:
+            n_t = im_data.shape[dim_utils.dim_idx("T")]
+            acc = None
+            for t in range(n_t):
+                fr = band(c, t)
+                acc = fr if acc is None else (acc + fr if integrate_time_mode == "avg"
+                                              else np.maximum(acc, fr))
+            frame = acc / n_t if integrate_time_mode == "avg" else acc
+        else:
+            frame = band(c, 0 if t_index is None else t_index)
+        out[int(c)] = _match_rank(frame, skeleton_ndim)
+    return out
 
 
 # ── Anisotropy ────────────────────────────────────────────────────────────────
@@ -382,7 +452,8 @@ def _scalar_summary(aniso_im: np.ndarray, skeleton_bool: np.ndarray,
 
 
 def _write_branch_h5ad(paths_df: pd.DataFrame, is_3d: bool, has_time: bool, out_path: str,
-                       aniso_uns: dict = None, obs_cols: dict = None, polylines: list = None):
+                       aniso_uns: dict = None, obs_cols: dict = None, polylines: list = None,
+                       intensity_measure: str = None):
     """Create the {vn}__branch.h5ad sidecar. Producing-task exception — direct anndata write,
     same shape as `measure_utils._to_anndata` (docs/DATAMODEL.md 'Reading .h5ad' + CLAUDE.md).
     Optional `aniso_uns` merges the anisotropy outputs into `uns` under the `aniso_*` keys
@@ -413,6 +484,9 @@ def _write_branch_h5ad(paths_df: pd.DataFrame, is_3d: bool, has_time: bool, out_
     if obsm_temporal is not None:
         adata.obsm["temporal"] = obsm_temporal
         adata.uns["temporal_cols"] = ["centroid_t"]
+    if intensity_measure:
+        # the cell tables' key (docs/DATAMODEL.md): which statistic the `*_intensity_{c}` columns hold
+        adata.uns["intensity_measure"] = intensity_measure
     if aniso_uns:
         for k, v in aniso_uns.items():
             adata.uns[k] = v
@@ -442,6 +516,9 @@ def run(params: dict):
     calc_flattened       = bool(script_utils.get_param(params, "calcFlattened", default=False))
     fibre_channels       = script_utils.channel_indices(
         script_utils.get_param(params, "fibreChannels", default=[]), "fibreChannels",
+        "branching.jl")
+    intensity_channels   = script_utils.channel_indices(
+        script_utils.get_param(params, "intensityChannels", default=[]), "intensityChannels",
         "branching.jl")
     st_sigma             = float(script_utils.get_param(params, "structureTensorSigma", default=12.0))
     aniso_box_size       = int(script_utils.get_param(params, "anisotropyBoxSize", default=15))
@@ -514,6 +591,10 @@ def run(params: dict):
     # Anisotropy pass gets the raw pixels off the SAME im_list (single open above); no extra read.
     # Only source="channel" reads pixels at all — the other two work off the labels we already have.
     im_data = im_list[0] if (calc_anisotropy and aniso_source == "channel" and fibre_channels) else None
+    # Per-branch channel means read the same level-0 array (`intensityChannels`).
+    intensity_data = im_list[0] if intensity_channels else None
+    if intensity_channels:
+        log.log(f"> per-branch mean intensity for channel(s) {intensity_channels}")
 
     paths_tables = []
     path_lines = []           # one simplified polyline per paths row, in row order
@@ -570,7 +651,11 @@ def run(params: dict):
             log.log(f"> skeletonise{'' if t_index is None else f' T={t_index}'}")
             bin_im = _binary_mask(labels_slice, label_ids, use_borders)
             skeleton_bool = _skeletonise(bin_im, pre_dilation_size, is_3d)
-            df, skeleton_arr, polylines = _summarise_paths(skeleton_bool, t_index, path_tolerance)
+            channel_frames = (_intensity_frames(intensity_data, dim_utils, intensity_channels, t_index,
+                                                skeleton_bool.ndim, integrate_time, integrate_time_mode)
+                              if intensity_data is not None else None)
+            df, skeleton_arr, polylines = _summarise_paths(skeleton_bool, t_index, path_tolerance,
+                                                           channel_frames=channel_frames)
             skeleton_arr = _dilate_label_image(skeleton_arr, post_dilation_size, is_3d)
 
             df, arr, label_offset = _globalise_labels(df, skeleton_arr, label_offset)
@@ -635,6 +720,7 @@ def run(params: dict):
         paths_df = pd.DataFrame(
             columns=["label", "path-id", "skeleton-id", "node-id-src", "node-id-dst",
                      "branch-distance", "branch-type", "euclidean-distance"]
+                    + [f"mean_intensity_{int(c)}" for c in intensity_channels]
         )
 
     log.log(f"> {len(paths_df)} branch(es) across {n_skeletons_total} skeleton(s)")
@@ -700,7 +786,8 @@ def run(params: dict):
     # lands it is THAT flag, not this one, that suppresses the temporal axis.
     _write_branch_h5ad(paths_df, is_3d, has_time, branch_props_out, aniso_uns=aniso_uns,
                        polylines=path_lines,
-                       obs_cols=branch_obs)
+                       obs_cols=branch_obs,
+                       intensity_measure="mean" if intensity_channels else None)
 
     mean_branch_length = (
         float(paths_df["branch-distance"].mean()) if "branch-distance" in paths_df.columns and len(paths_df)
