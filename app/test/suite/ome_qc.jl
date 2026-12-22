@@ -2480,6 +2480,60 @@ end
         @test length(read_workbench_units(set)) == 8             # a keep never touches the units
     end
 
+    @testset "Canvas agent units: a backfill dates its add and links units into a thread (WORKBENCH_ROUNDS Decision 11)" begin
+        root = mktempdir(); sd = joinpath(root, "scratch", "s1"); mkpath(sd)
+        PNG = UInt8[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        put(name, bytes) = (write(joinpath(sd, name), bytes); bytes2hex(Cecelia.SHA.sha256(bytes)))
+        unit(name, sha) = Dict{String,Any}("kind" => "interactive", "ref" => "scratch",
+                                          "state" => Dict{String,Any}("file" => "s1/$name", "sha256" => sha))
+        ha = put("a.png", vcat(PNG, UInt8[1])); hb = put("b.png", vcat(PNG, UInt8[2]))
+        set = CciaSet(; uid = "linkset", dir = mktempdir())
+        loose = append_workbench_units!(set, [unit("a.png", ha)])
+        own = append_workbench_units!(set, [unit("b.png", hb)]; thread = ("OLD", "s01"))
+        # a backfill add is dated at the call it recovers and marked with it
+        bf = append_workbench_units!(set, [unit("b.png", hb)]; at = "2026-12-18T05:31:00.000Z",
+                                     backfill = Dict("session" => "sess-1", "call" => 7), thread = ("BF", "s07"))
+        @test bf[1]["at"] == "2026-12-18T05:31:00.000Z" && bf[1]["backfill"] == Dict("session" => "sess-1", "call" => 7)
+        @test !haskey(loose[1], "backfill")
+        # links: the thread a unit gets after it was added; its own entry wins while it exists
+        live = Set(["BF", "OLD"]); exists = e -> e in live
+        added = link_workbench_units!(set, [(loose[1]["id"], "BF", "s02"), (own[1]["id"], "BF", "s03")]; exists)
+        @test [(l["unitId"], l["entryId"], l["section"]) for l in added] ==
+              [(loose[1]["id"], "BF", "s02"), (own[1]["id"], "BF", "s03")]
+        links = read_workbench_links(set)
+        u(i) = read_workbench_units(set)[i]
+        @test workbench_unit_thread(u(1), links; exists) == ("BF", "s02")
+        @test workbench_unit_thread(u(2), links; exists) == ("OLD", "s01")       # its own entry still exists
+        delete!(live, "OLD")
+        @test workbench_unit_thread(u(2), links; exists) == ("BF", "s03")        # a deleted entry is no thread
+        # a unit already resolving to that section is not linked again; a newer link wins
+        @test isempty(link_workbench_units!(set, [(loose[1]["id"], "BF", "s02")]; exists))
+        link_workbench_units!(set, [(loose[1]["id"], "BF", "s05")]; exists)
+        @test workbench_unit_thread(u(1), read_workbench_links(set); exists) == ("BF", "s05")
+        delete!(live, "BF")
+        @test workbench_unit_thread(u(1), read_workbench_links(set); exists) === nothing
+        push!(live, "BF")
+        # an unknown unit is refused before writing
+        @test_throws BoardSpecError link_workbench_units!(set, [(loose[1]["id"], "BF", "s09"), ("nope", "BF", "s01")]; exists)
+        @test length(read_workbench_links(set)) == 3
+        # every writer keeps the others' lists: an add and a keep after links drop none
+        append_workbench_units!(set, [unit("a.png", ha)])
+        fake(png, u) = "cap-$(u["id"])"
+        recs = keep_workbench_figures!(root, [set], "BF"; write_capture = fake, max_bytes = 1 << 20, exists)
+        # BF's figures: its own add, and both linked units (OLD is gone, so `own` follows its link)
+        @test sort([r["unitId"] for r in recs]) == sort([bf[1]["id"], loose[1]["id"], own[1]["id"]])
+        @test length(read_workbench_links(set)) == 3 && length(read_workbench_units(set)) == 4
+        @test length(read_workbench_kept(set)) == 3
+        # the record is deleted and a re-run relinks into a new one: kept for it too, with the same capture
+        delete!(live, "BF"); push!(live, "BF2")
+        link_workbench_units!(set, [(loose[1]["id"], "BF2", "s01")]; exists)
+        copied = Ref(0)
+        again = keep_workbench_figures!(root, [set], "BF2"; write_capture = (png, u) -> (copied[] += 1; "new"),
+                                        max_bytes = 1 << 20, exists)
+        @test [(r["unitId"], r["captureId"]) for r in again] == [(loose[1]["id"], "cap-$(loose[1]["id"])")]
+        @test copied[] == 0 && workbench_kept_captures([set], "BF2") == ["cap-$(loose[1]["id"])"]
+    end
+
     @testset "Canvas agent units: pages and replaces (WORKBENCH_PLAN Step 1)" begin
         proj = CciaProject(; uid = "cvu", name = "cv"); proj.root = mktempdir()
         pops = Dict("T/qc/OTI" => "live")

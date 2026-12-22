@@ -83,6 +83,19 @@ describe('threads (P2)', () => {
     expect(th.latest).toBe('2026-12-18T01:00:00Z')
     expect(threadConclusion(th)).toBe('merge off')
   })
+  it('puts a linked round in its link\'s section; its own entry wins while it exists, else the newest live link', () => {
+    const linked = (id: string, at: string, links: { entry: string; section: string }[], e?: string, s?: string): WorkbenchUnit =>
+      ({ ...tu(id, at, e, s), links })
+    const units = [linked('a', '2026-12-17T01:00:00Z', [{ entry: 'B', section: 's02' }]),
+                   linked('b', '2026-12-18T01:00:00Z', [{ entry: 'B', section: 's01' }], 'E', 's01'),
+                   linked('c', '2026-12-18T02:00:00Z', [{ entry: 'B', section: 's01' }, { entry: 'GONE', section: 's03' }], 'GONE', 's01')]
+    const es = new Map([['E', entry('E', 'open', content)], ['B', entry('B', 'open', content)]])
+    const { threads, loose } = threadsOf(units, es)
+    const sec = (eid: string) => threads.find(t => t.entry.entryId === eid)!.sections.map(x => [x.id, x.rounds.map(r => r.units[0]!.id)])
+    expect(sec('B')).toEqual([['s01', ['c']], ['s02', ['a']], ['s03', []]])
+    expect(sec('E')).toEqual([['s01', ['b']], ['s02', []], ['s03', []]])
+    expect(loose).toEqual([])
+  })
   it('keeps a round whose section was removed from the text, as stray', () => {
     const { threads } = threadsOf([tu('a', '2026-12-17T01:00:00Z', 'E', 's09')], new Map([['E', entry('E', 'open', content)]]))
     expect(threads[0]!.stray.map(r => r.units[0]!.id)).toEqual(['a'])

@@ -8,7 +8,7 @@ import { keptFileKind } from './keptAnalysis'
 import { formatWhen } from './formatWhen'
 import { splitEntrySections } from './blackboardMd'
 import type { BlackboardStatus, SectionOutcome } from './blackboardApi'
-import type { WorkbenchUnit } from './workbenchUnits'
+import type { ThreadRef, WorkbenchUnit } from './workbenchUnits'
 
 /** The `shared` key holding which view the Workbench shows: `canvas` (default) or `rounds`. */
 export const VIEW_KEY = 'workbenchView'
@@ -112,10 +112,26 @@ export interface Thread {
 
 const STATUS_RANK: Record<BlackboardStatus, number> = { open: 0, parked: 1, resolved: 2 }
 
-/** The entry a round belongs to: the one its units name (one add names one, for all its units). */
-const entryOf = (r: Round): { entry: string; section: string } | null => {
-  const u = r.units.find(x => typeof x.entry === 'string' && x.entry)
-  return u ? { entry: String(u.entry), section: String(u.section ?? '') } : null
+/** A unit's thread: its own entry and section if that entry still exists, else its newest link whose
+ *  entry does; null when neither does (a deleted entry is no thread). Mirrors `workbench_unit_thread`. */
+export function unitThread(u: WorkbenchUnit, exists: (entry: string) => boolean): ThreadRef | null {
+  if (u.entry && exists(u.entry)) return { entry: u.entry, section: u.section ?? '' }
+  for (const l of [...(u.links ?? [])].reverse()) if (exists(l.entry)) return l
+  return null
+}
+
+/** Every entry a unit may belong to (its own and its links'): the ones to load. */
+export const unitEntryIds = (u: WorkbenchUnit): string[] =>
+  [...(u.entry ? [u.entry] : []), ...(u.links ?? []).map(l => l.entry)]
+
+/** The thread a round belongs to: its first unit's that has one (`unitThread`: its own entry, else a
+ *  backfill's link). One add names one thread for all its units, and a backfill links them all alike. */
+const entryOf = (r: Round, exists: (entry: string) => boolean): ThreadRef | null => {
+  for (const u of r.units) {
+    const t = unitThread(u, exists)
+    if (t) return t
+  }
+  return null
 }
 
 /** Threads (open first, then parked, then resolved; newest activity first in each) and the loose rounds. */
@@ -124,7 +140,7 @@ export function threadsOf(units: readonly WorkbenchUnit[], entries: ReadonlyMap<
   const by = new Map<string, Thread>()
   const loose: Round[] = []
   for (const r of roundsOf(units)) {
-    const ref = entryOf(r)
+    const ref = entryOf(r, e => entries.has(e))
     const e = ref ? entries.get(ref.entry) : undefined
     if (!ref || !e) { loose.push(r); continue }
     let th = by.get(e.entryId)

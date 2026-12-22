@@ -24,7 +24,7 @@ import { renderBlackboardMarkdown } from '../../utils/blackboardMd'
 import { listBlackboardEntries, getBlackboardEntry, setBlackboardStatus, setSectionOutcome,
   type BlackboardStatus, type SectionVerdict, type SectionCause } from '../../utils/blackboardApi'
 import { useBlackboardStore } from '../../stores/blackboard'
-import { roundsOf, shownRounds, roundOpen, setRoundOpen, unitTitle, threadsOf, threadOpen, setThreadOpen, threadConclusion,
+import { unitEntryIds, roundsOf, shownRounds, roundOpen, setRoundOpen, unitTitle, threadsOf, threadOpen, setThreadOpen, threadConclusion,
   HIDDEN_KEY, type Round, type Thread, type ThreadEntry } from '../../utils/workbenchRounds'
 import type { WorkbenchUnit } from '../../utils/workbenchUnits'
 
@@ -36,7 +36,7 @@ const emit = defineEmits<{ patch: [Record<string, unknown>]; pin: [WorkbenchUnit
 const entries = ref<Map<string, ThreadEntry>>(new Map())
 async function loadEntries() {
   const uid = props.projectUid
-  const ids = [...new Set(props.units.flatMap(u => (u.entry ? [u.entry] : [])))]
+  const ids = [...new Set(props.units.flatMap(unitEntryIds))]
   if (!uid || !ids.length) { entries.value = new Map(); return }
   const live = new Set((await listBlackboardEntries(uid)).map(e => e.entryId))
   const got = await Promise.all(ids.filter(id => live.has(id)).map(id => getBlackboardEntry(uid, id)))

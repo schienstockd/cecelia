@@ -20,6 +20,21 @@ describe('parseWorkbenchUnits', () => {
     expect(parseWorkbenchUnits(null)).toEqual([])
     expect(parseWorkbenchUnits({ units: 'no' })).toEqual([])
   })
+  it('keeps the capture when a unit has records for two threads, one a reason', () => {
+    const got = parseWorkbenchUnits({ units: [{ id: 'k', kind: 'interactive', ref: 'scratch' }],
+      kept: [{ unitId: 'k', entryId: 'OLD', captureId: 'cap-1' }, { unitId: 'k', entryId: 'NEW', reason: 'gone from scratch' }] })
+    expect(got[0]!.kept).toEqual({ captureId: 'cap-1' })
+  })
+  it('gives a unit its links in file order, dropping a record missing a field', () => {
+    const got = parseWorkbenchUnits({
+      units: [{ id: 'a', kind: 'interactive', ref: 'scratch' }, { id: 'b', kind: 'summary', ref: 'population_summary' }],
+      links: [{ unitId: 'a', entryId: 'E', section: 's01' }, { unitId: 'a', entryId: 'F', section: 's04' },
+              { unitId: 'b', entryId: 'E' }, { unitId: 'b', entryId: 'E', section: 's02' }],
+    })
+    expect(got.map(u => u.links)).toEqual([[{ entry: 'E', section: 's01' }, { entry: 'F', section: 's04' }],
+                                           [{ entry: 'E', section: 's02' }]])
+    expect(parseWorkbenchUnits({ units: [{ id: 'a', kind: 'interactive', ref: 'scratch' }] })[0]!.links).toBeUndefined()
+  })
   it('gives a scratch unit its kept record: the capture its thread kept, or why it could not', () => {
     const sc = (id: string): WorkbenchUnit => ({ id, kind: 'interactive', ref: 'scratch', state: { file: `s/${id}.png` } })
     const got = parseWorkbenchUnits({

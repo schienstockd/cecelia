@@ -288,7 +288,20 @@ end
 # Save then Continue in terminal, or either after a reload — returns the entry it already made instead
 # of a duplicate. Its own file rather than a meta.json field because every revise rewrites meta whole.
 # A key whose entry is gone (deleted) no longer resolves, so saving again makes a fresh one.
-const _BB_SOURCE_KEY_RE = r"^kiwi:[A-Za-z0-9_-]{1,64}(:claim:[0-9]{1,3})?$"
+# `backfill:<sessionId>` is a session's transcript backfill (`scripts/agent_eval/workbench_backfill.py`,
+# docs/todo/WORKBENCH_ROUNDS_PLAN.md → Decision 11): one entry per session, found again on a re-run.
+const _BB_SOURCE_KEY_RE = r"^(kiwi:[A-Za-z0-9_-]{1,64}(:claim:[0-9]{1,3})?|backfill:[A-Za-z0-9-]{1,64})$"
+const _BB_BACKFILL_KEY_RE = r"^backfill:(.+)$"
+
+# A backfill record is the script's and the user's, not the agent's (Decision 11): a Claude session's
+# add naming it, or revise of it, gets this reply; `nothing` when the write may go ahead.
+function _bb_backfill_refusal(uid::AbstractString, id::AbstractString)
+    get(author_stamp(), "via", "") == "claude" || return nothing
+    meta = _read_bb_meta(uid, id)
+    (meta === nothing || !haskey(meta, "backfill")) && return nothing
+    409, JSON3.write((; error = "entry \"$id\" is a backfill record of an earlier session: open a new entry",
+                       code = "backfill_record"))
+end
 _bb_sources_path(uid::AbstractString) = joinpath(_settings_dir_for_project(uid), "blackboard_sources.json")
 function _read_bb_sources(uid::AbstractString)::Dict{String,String}
     p = _bb_sources_path(uid)
@@ -801,10 +814,13 @@ function _keep_thread_figures!(uid::AbstractString, id::AbstractString, sets_)
         first(_write_capture!(uid, body, png))
     end
     keep_workbench_figures!(joinpath(projects_dir(), uid), sets_, id;
-                            write_capture, max_bytes = _CAPTURE_PNG_MAX_BYTES)
+                            write_capture, max_bytes = _CAPTURE_PNG_MAX_BYTES, exists = e -> _bb_entry_exists(uid, e))
 end
 
 _bb_keeps_figures(status::AbstractString) = status in ("resolved", "parked")
+
+_bb_entry_exists(uid::AbstractString, id::AbstractString) =
+    _valid_bb_entry_id(id) && isfile(joinpath(_bb_entry_dir(uid, id), "entry.md"))
 
 # Keep what is not kept yet and add it to the entry's `attachments` in place, for an entry already parked
 # or resolved: a status call that changes nothing, or a round added to it since (`api_canvas_add`).
@@ -1001,8 +1017,9 @@ end
     POST /api/blackboard/create
 
 Body: `{ projectUid, title, content, attachments?: [captureId, ...], status?, fingerprint?, kiwiRefs?, agentRun?, sourceKey? }`
-Reply: `{ ok:true, entryId }`, or `{ ok:true, entryId, existing:true }` when `sourceKey` (`kiwi:<turnId>[:claim:<n>]`)
-already made an entry that still exists — nothing is written then.
+Reply: `{ ok:true, entryId }`, or `{ ok:true, entryId, existing:true }` when `sourceKey` (`kiwi:<turnId>[:claim:<n>]`,
+or `backfill:<sessionId>`) already made an entry that still exists — nothing is written then. A
+`backfill:` key also stores the session id as the entry's `backfill` meta (refused from a Claude session).
 
 Creates `<proj>/blackboard/<entryId>/{entry.md, meta.json}` — no snapshot on create (current = 0
 mirrors notebooks; first revision produces v1). Additive-only from the MCP surface; this is one of
@@ -1025,7 +1042,10 @@ function api_blackboard_create(body_bytes::Vector{UInt8})
     source_key = _wstr(body, :sourceKey)
     if !isempty(source_key)
         occursin(_BB_SOURCE_KEY_RE, source_key) ||
-            return 400, JSON3.write((; error = "sourceKey must look like kiwi:<turnId>[:claim:<n>]"))
+            return 400, JSON3.write((; error = "sourceKey must look like kiwi:<turnId>[:claim:<n>] or backfill:<sessionId>"))
+        occursin(_BB_BACKFILL_KEY_RE, source_key) && get(author_stamp(), "via", "") == "claude" &&
+            return 409, JSON3.write((; error = "a backfill record is written by workbench-backfill, not a session",
+                                       code = "backfill_record"))
         known = _bb_entry_for_source(uid, source_key)
         known === nothing || return 200, JSON3.write((; ok = true, entryId = known, existing = true))
     end
@@ -1078,6 +1098,8 @@ function api_blackboard_create(body_bytes::Vector{UInt8})
         attachments = attachments, status = status, fingerprint = fingerprint,
         kiwiRefs = kiwi_refs, createdBy = _bb_create_stamp(uid, source_key))
     agent_run === nothing || _set_bb_meta_field!(uid, id, "agentRun", agent_run)
+    bf = match(_BB_BACKFILL_KEY_RE, source_key)
+    bf === nothing || _set_bb_meta_field!(uid, id, "backfill", String(bf.captures[1]))
 
     reg = _read_bb_registry(uid)
     reg[id] = Dict{String,Any}("title" => title, "current" => 0, "updatedAt" => ts, "status" => status)
@@ -1119,6 +1141,8 @@ function api_blackboard_revise(body_bytes::Vector{UInt8})
     isdir(joinpath(projects_dir(), uid)) || return 404, JSON3.write((; error = "Project not found"))
     meta = _read_bb_meta(uid, id)
     meta === nothing && return 404, JSON3.write((; error = "Entry not found"))
+    refused = _bb_backfill_refusal(uid, id)
+    refused === nothing || return refused
     content = String(get(body, :content, ""))
     _valid_bb_content(content) ||
         return 400, JSON3.write((; error = "content exceeds $_BB_CONTENT_MAX_BYTES bytes"))
