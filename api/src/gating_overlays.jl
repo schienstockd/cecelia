@@ -43,6 +43,8 @@ end
 # `GET /api/gating/plotdata` with `refImageUid` (+ `refValueName`, `refPopType`): the layer as
 # [x, y(, label)] Float32s on the base plot's axes. The transforms are the base's: the client echoes the
 # base's effective spec; a bare kind takes its parameters from the BASE's data, as its own axes did.
+# `cap=<n>`: at most n cells, evenly strided (`_downsample`'s stride, `_downsample_keep`) — a pooled layer reads every image
+# at the smallest one's count, so one big image doesn't drown the rest (decision 7).
 function _overlay_plotdata(q::AbstractDict, img::CciaImage)
     ref, err = _gating_image(get(q, "projectUid", ""), get(q, "refImageUid", ""))
     err === nothing || return err
@@ -57,12 +59,14 @@ function _overlay_plotdata(q::AbstractDict, img::CciaImage)
     r = _overlay_xy(img, get(q, "valueName", ""), get(q, "pop", ROOT), get(q, "popType", ""), ref, rvn, rpt,
                     x, y, xt, yt; labels_version = pin, with_labels)
     r isa Tuple && return r
-    n = length(r.xv)
+    cap = something(tryparse(Int, get(q, "cap", "")), 0)
+    keep = Cecelia._downsample_keep(length(r.xv), cap)   # the kept cells' indices
+    n = length(keep)
     stride = with_labels ? 3 : 2
     buf = Vector{Float32}(undef, stride * n)
-    @inbounds for i in 1:n
-        buf[stride*(i-1) + 1] = r.xv[i]; buf[stride*(i-1) + 2] = r.yv[i]
-        with_labels && (buf[stride*(i-1) + 3] = Float32(r.labs[i]))
+    @inbounds for (i, k) in enumerate(keep)
+        buf[stride*(i-1) + 1] = r.xv[k]; buf[stride*(i-1) + 2] = r.yv[k]
+        with_labels && (buf[stride*(i-1) + 3] = Float32(r.labs[k]))
     end
     200, collect(reinterpret(UInt8, buf))
 end

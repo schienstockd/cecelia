@@ -27,8 +27,9 @@
 import { axisQ, outlineToGate, type SrvGate } from '../../plots/montage'
 import { isSplitGate, sliceRegions, quadrantRegions } from '../../plots/splitGeometry'
 import { histogramView, bisectorRegions, defaultRuleWindow, defaultHistScale, HIST_AXIS, type HistScale } from '../../plots/histGeometry'
-import { type GateOverlay, type OverlayBase, overlayChips, overlayKey, overlayLabel, addOverlay, reorderOverlays,
-         nextOverlayColour, layerQ, skippedLine, sameTree } from '../../plots/gateOverlays'
+import { type GateOverlay, type OverlayBase, type PoolInfo, overlayChips, overlayKey, overlayLabel, addOverlay,
+         reorderOverlays, nextOverlayColour, layerQ, skippedLine, movesWithBase, poolImages, loadPooledLayer,
+         countQ } from '../../plots/gateOverlays'
 import GateOverlayPicker from './GateOverlayPicker.vue'
 import { useProjectStore } from '../../stores/project'
 import GateNameBar from './GateNameBar.vue'
@@ -144,9 +145,11 @@ const overlays = computed<GateOverlay[]>({ get: () => props.ui.overlays ?? [], s
 const overlayBase = computed<OverlayBase>(() =>
   ({ imageUid: g.imageUid ?? '', valueName: g.valueName ?? '', popType: g.popType ?? '', pop: props.parent }))
 const imageName = (uid: string) => proj.imageByUid(uid)?.name ?? uid
-const overlayOptions = computed(() => overlayChips(overlays.value, overlayBase.value, imageName))
+// what each pooled layer drew (images × cells), for its chip
+const pooledInfo = ref(new Map<string, PoolInfo>())
+const overlayOptions = computed(() => overlayChips(overlays.value, overlayBase.value, imageName, k => pooledInfo.value.get(k)))
 const setImages = computed(() => (proj.sets.find(s => s.uid === g.viewerSetUid())?.images ?? [])
-  .map(i => ({ uid: i.uid, name: i.name })))
+  .map(i => ({ uid: i.uid, name: i.name, attr: i.attr })))
 const overlayLayers = ref<PopLayer[]>([])
 const skipped = ref<{ label: string; reason: string }[]>([])
 const pickerOpen = ref(false)
@@ -402,8 +405,8 @@ async function refreshMembership() {
     await fetchGates()                    // outlines are server-projected → refresh them on any gate change
     if (parent.value !== 'root') await fetchPoints()
     await loadPopLayers()
-    // a layer of this tree may have changed with it; another tree's can't have
-    if (overlays.value.some(o => sameTree(o, overlayBase.value))) await loadOverlayLayers()
+    // a layer of this tree may have changed with it, and a pooled one that may hold this image; others can't have
+    if (overlays.value.some(o => movesWithBase(o, overlayBase.value))) await loadOverlayLayers()
   } catch (e) {
     log.error(`Gating refresh: ${e instanceof Error ? e.message : String(e)}`, { source: 'gating' })
   }
@@ -425,28 +428,46 @@ async function loadPopLayers() {
 
 // the overlays, each on the base's columns and EFFECTIVE transforms with the base's ids as the ref: the
 // server remaps the columns by channel name and answers a layer it can't draw with the reason (4xx),
-// which goes on the line under the chips instead of the log rail
+// which goes on the line under the chips instead of the log rail. A pooled layer is read image by image
+// (`loadPooledLayer`: counts first, then each capped at the smallest), an image it can't read named too.
 async function loadOverlayLayers() {
   const list = overlays.value
-  if (!list.length || notTracked.value || !g.imageUid || !g.valueName) { overlayLayers.value = []; skipped.value = []; return }
-  const viewKey = () => metaQ.value + JSON.stringify(overlays.value.map(overlayKey))
+  if (!list.length || notTracked.value || !g.imageUid || !g.valueName) {
+    overlayLayers.value = []; skipped.value = []; pooledInfo.value = new Map(); return
+  }
+  const viewKey = () => metaQ.value + JSON.stringify(overlays.value.map(o => [overlayKey(o), o.equal]))
   const key = viewKey()                          // drop a response the view moved on from
   const refIds = { imageUid: g.imageUid, valueName: g.valueName, popType: g.popType }
+  const quiet = { quiet: [400, 404, 422] }
+  const why = (e: unknown) => refusalMessage(e, 'no reply')
+  const read = async (o: GateOverlay, pool: { imageUid: string; cap: number } | null = null) => new Float32Array(
+    await getBuffer(`/api/gating/plotdata?${layerQ(g.projectUid(), refIds, o, xChan.value, yAxis.value,
+                                                   effXs.value, effYs.value, props.axisFromZero, pool)}`, quiet))
+  const info = new Map<string, PoolInfo>()
   const got = await Promise.all(list.map(async o => {
+    const label = overlayLabel(o, overlayBase.value, imageName)
     try {
-      const buf = await getBuffer(`/api/gating/plotdata?${layerQ(g.projectUid(), refIds, o, xChan.value, yAxis.value,
-                                   effXs.value, effYs.value, props.axisFromZero)}`, { quiet: [400, 404, 422] })
-      return { layer: { path: overlayKey(o), colour: o.colour, points: new Float32Array(buf) } }
+      if (!o.attr) return { layer: { path: overlayKey(o), colour: o.colour, points: await read(o) }, skip: [] }
+      const uids = poolImages(setImages.value, o.attr)
+      if (!uids.length) return { skip: [{ label, reason: 'no image has this value' }] }
+      const r = await loadPooledLayer(uids, o.equal !== false, {
+        count: async u => (await getJson<{ count: number }>(`/api/gating/stats?${countQ(g.projectUid(), u, o)}`, quiet)).count,
+        points: (u, cap) => read(o, { imageUid: u, cap }),
+      }, why)
+      info.set(overlayKey(o), r.info)
+      return { layer: r.info.images ? { path: overlayKey(o), colour: o.colour, points: r.points } : undefined,
+               skip: r.failed.map(f => ({ label: `${label} · ${imageName(f.uid)}`, reason: f.reason })) }
     } catch (e) {
-      return { skip: { label: overlayLabel(o, overlayBase.value, imageName), reason: refusalMessage(e, 'no reply') } }
+      return { skip: [{ label, reason: why(e) }] }
     }
   }))
   if (key !== viewKey()) return
   overlayLayers.value = got.flatMap(r => r.layer ?? [])
-  skipped.value = got.flatMap(r => r.skip ?? [])
+  skipped.value = got.flatMap(r => r.skip)
+  pooledInfo.value = info
 }
 // a layer added, removed or moved refetches; a recolour only repaints
-watch(() => overlays.value.map(overlayKey).join('\n'), loadOverlayLayers)
+watch(() => overlays.value.map(o => `${overlayKey(o)}|${o.equal}`).join('\n'), loadOverlayLayers)
 watch(() => overlays.value.map(o => o.colour).join(), () => {
   const colourOf = new Map(overlays.value.map(o => [overlayKey(o), o.colour]))
   overlayLayers.value = overlayLayers.value.map(l => ({ ...l, colour: colourOf.get(l.path) ?? l.colour }))
@@ -694,6 +715,10 @@ watch(childGateSig, fetchMeta)
 // a highlighted pop's membership changed elsewhere → refresh just its colour layer
 const hlVersion = computed(() => (props.highlight ?? []).reduce((s, p) => s + (g.popVersion[p] ?? 0), 0))
 watch(hlVersion, loadPopLayers)
+// the same for a layer an edit on this tree can move (`movesWithBase`): its pop is often not `parent`
+const ovVersion = computed(() => overlays.value.filter(o => movesWithBase(o, overlayBase.value))
+  .reduce((s, o) => s + (g.popVersion[o.pop] ?? 0), 0))
+watch(ovVersion, loadOverlayLayers)
 // a task finished on the image we show (e.g. tracking → track_id appears, so a track plot goes from
 // "not tracked" to populated) → full reload. Same universal mechanism every other plot uses; gated by
 // the global autoRefreshOnTask setting. Interactive gating was the one plot family not wired in.
@@ -789,7 +814,8 @@ watch(() => props.reloadToken, fetchPlot)
         <div v-if="skipped.length" class="ov-skipped cc-muted-warn" data-testid="overlay-skipped">{{ skippedLine(skipped) }}</div>
       </div>
       <GateOverlayPicker v-if="g.imageUid" v-model="pickerOpen" :anchor="addBtn" :project-uid="g.projectUid()"
-                         :base="overlayBase" :images="setImages" :tracks="isTrack" @add="onAddOverlay" />
+                         :base="overlayBase" :images="setImages" :set-uid="g.viewerSetUid()" :tracks="isTrack"
+                         @add="onAddOverlay" />
     </template>
     <!-- utility actions (export) in the footer, like the summary / cluster panels -->
     <template #footer>
