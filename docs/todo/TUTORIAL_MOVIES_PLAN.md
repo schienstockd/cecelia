@@ -1,7 +1,7 @@
 # Tutorial movies — a short movie, the data in it, one place to find both
 
-**Status:** planning (2026-12-22) · branch `docs/tutorial-movies-plan`. The first movie (T cells) and its example
-project are made and on the maintainer's machine; the second (multiplex) is not started. Nothing is published.
+**Status:** in progress (2026-12-22) · branch `docs/tutorial-movies-plan`. Both movies are final and may go public; both
+example projects are packed on the maintainer's machine. Left: the page (P1) and the two Zenodo records (P4). Nothing is published.
 Depends on: branch `feat/posters-p2` (worktree `cecelia-posters-p2`) for the Posters page (`POSTERS_PLAN.md` P3, not built).
 
 ## Goal
@@ -17,8 +17,8 @@ the multiplex", with "a parked plan and a spot for these movies".
 
 | Movie | Data | Steps shown | Ends on | State |
 |---|---|---|---|---|
-| **T cells** (`tcells`) | Three cropped two-photon movies of naive T cells, plus a raw one to try | steady the movie, find cells, draw gates, track | *Check their behaviour* | 23 s, made |
-| **Multiplex** (`multiplex`) | One crop of the public HuBMAP intestine section, 60 markers | find cells, group by markers, name the groups, find regions | *Check who lives where* | proposed below |
+| **T cells** (`tcell`) | Three cropped two-photon movies of naive T cells, plus a raw one to try | steady the movie, find cells, draw gates, track | *Check their behaviour* | 28 s, final |
+| **Multiplex** (`multiplex`) | One crop of the public HuBMAP intestine section, 60 markers | find cells, group by markers, name the groups, find regions | *Check who lives where* | 36 s, final |
 
 The T cell movie's point is that naive T cells move roughly alike. It does not end on a difference, and neither
 movie states a conclusion.
@@ -59,8 +59,10 @@ movie states a conclusion.
 6. **Real runs, honest times.** Every step is run through the app on the example data, and "sped up: took …" is the time
    the app recorded, with the machine named on the page. What is staged (cursor drawn on, waits cut) is said there too.
 7. **Nothing is published without these.**
-   - T cells: author list, co-authors' OK, licence.
-   - Multiplex: HuBMAP's terms for a cropped copy checked, and the dataset cited from the recorded data source, never typed.
+   - T cells: the movie is cleared by the maintainer, with its credit shown. The data has two authors, the maintainer and their
+     former supervisor, and goes out under CC BY 4.0 (maintainer).
+   - Multiplex: HuBMAP's public data is CC BY 4.0 (checked). The credit, the dataset's DOI, HuBMAP's acknowledgement sentence and
+     a note that it was cropped are shown with the movie and the download. The dataset is cited from the recorded data source, never typed.
      That record sits on the source *set*, so it is copied to the example's set and checked there.
    - **Both downloads cleaned and searched.** A crop keeps the original file's path, and export copies project files as they
      are, so a download would carry a username and home folders under a permanent DOI. P4 strips the source paths,
@@ -68,7 +70,7 @@ movie states a conclusion.
      final file is unpacked *with the image and label archives inside it*, and names, text, metadata (OME-XML) and tables are
      searched for usernames, home paths, host names, experimenters and other projects' names. It is uploaded only when that finds nothing.
 8. **Steps marked Experimental in the app say so in the movie.** Poster 4's footer says most spatial steps are. The T cell
-   movie's last plot, time in each movement state, is one too and is not labelled yet (P1).
+   movie's last plot, time in each movement state, is one too, and is labelled.
 
 ## The multiplex movie
 
@@ -80,13 +82,15 @@ Source: project `mjphFQ`, image `2dR91B`, HuBMAP HBM666.MCZF.973 (Stanford TMC):
 **The full project is too slow to repeat.** From the run logs: segmenting this section took 10 min. Clustering and regions
 were only run on all eight pieces together (659,597 cells): 96 min to 2 h 19 min, and 44 and 60 min. This section alone was
 never timed; a similar one (154,132 cells) clustered in about 15 min. The crop has a sixth of this section's cells and is also a
-smaller download. Its own times are not measured; P2 does that first.
+smaller download. Measured on it: finding cells 1 min 20 s, grouping 1 min 23 s, neighbours 22 s, regions 6 s.
 
 **So: one square, 3072 × 3072 px (1.56 mm), all 60 markers.** Around y 512–3584, x 6656–9728 there are about 28,000 cells,
 7,900 of them in the B cell cluster, with crypts and stroma in the same view. About 570 MB of pixels, perhaps 200 MB
 stored (from the full section's ratio; not measured). Cropped with `editImages.cropImage`.
 
-### Story (about 22 s)
+### Story (36 s)
+
+Steps 1, 2 and 4 show the real run: the choices clicked, Run, and the time it took.
 
 | | Caption | Left | Right |
 |---|---|---|---|
@@ -99,7 +103,7 @@ stored (from the full section's ratio; not measured). Cropped with `editImages.c
 
 A still image has no motion of its own, so the movement comes from markers changing, groups lighting up and the lens.
 
-### What has to be true first
+### What had to be true first (all met)
 
 - **The names must be right.** The source project's cluster names were set by an agent (`createdBy` on the populations),
   and one ("CD3-PGP95, CD45 low") has 7 cells in this section. Clusters are found again on the crop, and the
@@ -109,21 +113,19 @@ A still image has no motion of its own, so the movement comes from markers chang
 
 ## Phases
 
-- **P1 — the spot.** The T cell movie with its *Experimental* label, `user-docs/movies/` in the copy step and the trigger paths
+- **P1 — the spot.** Both movies, `user-docs/movies/` in the copy step and the trigger paths
   of `pages.yml`, the *See it done* group and the movie's page. Built with
-  or after `POSTERS_PLAN.md` P3, which creates the page. The movie can go up before the data does, with *Get the data* left out;
-  it still needs the co-authors' OK.
-- **P2 — multiplex data.** Crop, segment, group, regions, through the app, in an isolated instance. Record the times.
+  or after `POSTERS_PLAN.md` P3, which creates the page. The movie can go up before the data does, with *Get the data* left out.
+- **P2 — multiplex data (done).** Crop, segment, group, regions, through the app, in an isolated instance. Record the times.
   **Checkpoint: the maintainer names the groups and says whether the regions make sense.** Nothing is filmed before that.
-- **P3 — multiplex movie.** Rough cut, the maintainer's notes, final.
-- **P4 — the two Zenodo records**, after Decision 7. The `.tar` import (Decision 2). Then *Get the data* goes live, with the unpack note until a release has the import. One more link, in the app:
+- **P3 — multiplex movie (done).** Rough cut, the maintainer's notes, final.
+- **P4 — the two Zenodo records**, after Decision 7. Both packages are built, cleaned and searched; each imports.
+  Each names its source and licence. Still to do: the T cell record's DOI, once Zenodo reserves it, then pack that one again. The `.tar` import (Decision 2). Then *Get the data* goes live, with the unpack note until a release has the import. One more link, in the app:
   Help → Learn, beside the posters.
 - **P5 — the recorder into the repo**, only if a third movie is wanted or one has to be refilmed after a release. Today it
   is about 320 lines of throwaway scripts outside the repo. The docshots engine (`scripts/docshots/`) already starts an isolated
   instance and opens pages; `movie_io.movie_writer` is the one `.mp4` writer. New
   would be stepping through time or views, and the layout of a frame.
-
-P2 does not wait for P1.
 
 ## Stop rules
 
@@ -137,8 +139,7 @@ P2 does not wait for P1.
 
 ## Open for the maintainer
 
-1. T cell authors, their OK, and the licence (CC BY 4.0 suggested).
-2. Whether these T cells should be tracked as moving in 3D. The three finished movies carry the warning
+1. Whether these T cells should be tracked as moving in 3D. The three finished movies carry the warning
    "Motion dimensionality uncertain", which a new user will see. It is raised
    because they were tracked on *auto*; tracking them again with 2D or 3D set should clear it. Which one is right is the question.
 
